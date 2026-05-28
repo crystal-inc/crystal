@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // `vi.fn()` referenced inside the factory must be declared in `vi.hoisted`.
 const {
   registerFontMock,
-  bootstrapInterFromTtfMock,
+  bootstrapInterFromMsdfMock,
   scanDocFontsMock,
   loadCachedFontsMock,
   touchFontMock,
@@ -14,7 +14,7 @@ const {
   axiosGetMock,
 } = vi.hoisted(() => ({
   registerFontMock: vi.fn().mockResolvedValue(undefined),
-  bootstrapInterFromTtfMock: vi.fn().mockResolvedValue(undefined),
+  bootstrapInterFromMsdfMock: vi.fn().mockResolvedValue(undefined),
   scanDocFontsMock: vi.fn(() => [] as { family: string; weight: number; italic: boolean }[]),
   loadCachedFontsMock: vi.fn(async () => [] as unknown[]),
   touchFontMock: vi.fn().mockResolvedValue(undefined),
@@ -27,7 +27,7 @@ const {
   setSdfDocStrategyMock: vi.fn(),
   // bootstrapDocumentFonts uses axios for the cache-miss path indirectly
   // through the font loader. Bootstrap of Inter goes through
-  // `bootstrapInterFromTtfMock` above, not axios directly in this test.
+  // `bootstrapInterFromMsdfMock` above, not axios directly in this test.
   axiosGetMock: vi.fn(() => Promise.resolve({ data: new ArrayBuffer(0) })),
 }));
 
@@ -48,8 +48,8 @@ vi.mock('@repo/renderer', async () => {
 
 // Stub the Inter bootstrap module — assert that `bootstrapBundledFonts`
 // fires it as part of the boot sequence.
-vi.mock('@/features/editor/core/fonts/bootstrapInterFromTtf', () => ({
-  bootstrapInterFromTtf: bootstrapInterFromTtfMock,
+vi.mock('@/features/editor/core/fonts/bootstrapInterFromMsdf', () => ({
+  bootstrapInterFromMsdf: bootstrapInterFromMsdfMock,
 }));
 
 // Stub the SDF prewarm host — its real implementation calls `new Worker(...)`
@@ -94,7 +94,7 @@ async function loadFresh() {
 
 beforeEach(() => {
   registerFontMock.mockReset().mockResolvedValue(undefined);
-  bootstrapInterFromTtfMock.mockReset().mockResolvedValue(undefined);
+  bootstrapInterFromMsdfMock.mockReset().mockResolvedValue(undefined);
   scanDocFontsMock.mockReset().mockReturnValue([]);
   loadCachedFontsMock.mockReset().mockResolvedValue([]);
   touchFontMock.mockReset().mockResolvedValue(undefined);
@@ -103,20 +103,20 @@ beforeEach(() => {
   axiosGetMock.mockClear();
 });
 
-describe('bootstrapBundledFonts integration with Inter TTF bootstrap', () => {
-  it('triggers bootstrapInterFromTtf as part of bootstrap', async () => {
+describe('bootstrapBundledFonts integration with Inter MSDF bootstrap', () => {
+  it('triggers bootstrapInterFromMsdf as part of bootstrap', async () => {
     const bootstrapBundledFonts = await loadFresh();
     await bootstrapBundledFonts();
-    expect(bootstrapInterFromTtfMock).toHaveBeenCalled();
+    expect(bootstrapInterFromMsdfMock).toHaveBeenCalled();
   });
 
   it('rejects when Inter bootstrap fails — bundled font registration is required', async () => {
-    bootstrapInterFromTtfMock.mockRejectedValueOnce(new Error('ttf fetch failed'));
+    bootstrapInterFromMsdfMock.mockRejectedValueOnce(new Error('atlas fetch failed'));
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const bootstrapBundledFonts = await loadFresh();
 
-    await expect(bootstrapBundledFonts()).rejects.toThrow(/ttf fetch failed/);
-    expect(bootstrapInterFromTtfMock).toHaveBeenCalled();
+    await expect(bootstrapBundledFonts()).rejects.toThrow(/atlas fetch failed/);
+    expect(bootstrapInterFromMsdfMock).toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalled();
     errorSpy.mockRestore();
   });

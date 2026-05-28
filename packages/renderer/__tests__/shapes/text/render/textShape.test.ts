@@ -109,7 +109,7 @@ describe('TextShape — Inter routes to MSDF', () => {
   });
 
   it('Inter italic + bold variants key independently on the registry', () => {
-    // `bootstrapInterFromTtf` registers each Inter variant (Regular /
+    // `bootstrapInterFromMsdf` registers each Inter variant (Regular /
     // Italic / Bold / BoldItalic) as its own entry. The dispatch must
     // distinguish them so an italic run doesn't pick up the regular
     // face's BitmapFont.
