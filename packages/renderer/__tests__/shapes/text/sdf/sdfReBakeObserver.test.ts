@@ -86,8 +86,10 @@ function makePrewarmStub() {
   return {
     onFontRegistered: vi.fn(async (_entry: any) => {}),
     // Default: append SUCCEEDS — tests that want the fallback case opt in
-    // by mocking this to return false.
-    tryAppendNewCodepoints: vi.fn(async (_entry: any, _font: any) => true),
+    // by mocking this to return false. Signature now takes (entry, font,
+    // newCodepoints) — the observer computes the new-cp set and passes it
+    // through.
+    tryAppendNewCodepoints: vi.fn(async (_entry: any, _font: any, _newCps: ReadonlySet<number>) => true),
   };
 }
 
@@ -144,10 +146,43 @@ describe('attachSdfReBakeObserver', () => {
     attachSdfReBakeObserver({ scene: scene as any, prewarm });
     scene.fire(new Set(['n1']));
     await new Promise((r) => setTimeout(r, 0));
-    // Fast path: incremental append fired once, full rebake did NOT.
+    // Fast path: incremental append fired once with ONLY the new codepoint
+    // ('W' / 0x57) — not the full doc set. This is the Bug C fix in action:
+    // typing one new char triggers a 1-codepoint bake, not a full cmap bake.
     expect(prewarm.tryAppendNewCodepoints).toHaveBeenCalledTimes(1);
-    expect(prewarm.tryAppendNewCodepoints).toHaveBeenCalledWith(entry, existingFont);
+    const call = prewarm.tryAppendNewCodepoints.mock.calls[0]!;
+    expect(call[0]).toBe(entry);
+    expect(call[1]).toBe(existingFont);
+    expect(call[2]).toBeInstanceOf(Set);
+    expect([...call[2]]).toEqual([0x57]);
     expect(prewarm.onFontRegistered).not.toHaveBeenCalled();
+  });
+
+  it('passes ONLY the new codepoints (not full doc cps) — Bug C regression', async () => {
+    // Bug C: the observer used to call tryAppendNewCodepoints WITHOUT
+    // computing the diff, so the prewarm fell back to the eager extractor
+    // which returned the full cmap (~2800 codepoints for Inter). Typing one
+    // Polish char triggered a 2762-glyph bake. Now the observer computes
+    // the exact diff and passes it through.
+    const scene = makeScene({ textNodeIds: ['n1'] });
+    const entry = fakeFontEntry('Inter', 400, false);
+    registeredMock.mockReturnValue([entry]);
+    const tuple = fontTupleKey('Inter', 400, false);
+    // Doc has many existing covered chars (Basic Latin) plus one new
+    // Polish char (ą = 0x105). The observer should pass ONLY {0x105}.
+    const docCps = new Set<number>([0x61, 0x62, 0x63, 0x64, 0x105]);
+    scanMock.mockReturnValue(new Map([[tuple, docCps]]));
+    const existingFont = { chars: { a: {}, b: {}, c: {}, d: {} } };
+    Cache.set('Inter-400-normal-MSDF-bitmap', existingFont as any);
+    const prewarm = makePrewarmStub();
+    attachSdfReBakeObserver({ scene: scene as any, prewarm });
+    scene.fire(new Set(['n1']));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(prewarm.tryAppendNewCodepoints).toHaveBeenCalledTimes(1);
+    const passedNewCps = prewarm.tryAppendNewCodepoints.mock.calls[0]![2];
+    // Exactly one codepoint — the one not yet in font.chars.
+    expect(passedNewCps.size).toBe(1);
+    expect(passedNewCps.has(0x105)).toBe(true);
   });
 
   it('falls back to full rebake when incremental append returns false (atlas overflow)', async () => {

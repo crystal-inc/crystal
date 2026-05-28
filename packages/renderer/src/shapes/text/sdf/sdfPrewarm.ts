@@ -1,6 +1,6 @@
 import { Cache, type BitmapFont } from 'pixi.js';
 import type { RegisteredFont } from '../harfbuzzjs/fontRegistry';
-import { getRegistered } from '../harfbuzzjs/fontRegistry';
+import { getCoveringFont, getRegistered } from '../harfbuzzjs/fontRegistry';
 import type { SdfWorkerHost } from './sdfWorkerHost';
 import type { SdfWorkerPool } from './sdfWorkerPool';
 import type {
@@ -63,17 +63,27 @@ export interface CreateSdfPrewarmOpts {
 export interface SdfPrewarm {
   onFontRegistered(entry: RegisteredFont): Promise<void>;
   /**
-   * Attempt to append doc codepoints that aren't yet covered by an existing
-   * BitmapFont to its atlas in place, without rebuilding. Returns `true`
-   * when the append succeeded; `false` when the caller should fall back to
-   * a full re-bake via `onFontRegistered` (no existing font, no atlas
-   * state, or the new glyphs would overflow into a new atlas page).
+   * Append the supplied codepoints to an existing BitmapFont's atlas in
+   * place, without rebuilding. Returns `true` when the append succeeded;
+   * `false` when the caller should fall back to a full re-bake via
+   * `onFontRegistered` (no atlas state, or the new glyphs would overflow
+   * the atlas).
    *
-   * Cost: ~5ms per new codepoint vs ~1s for the full re-bake path. Used by
-   * the doc-mutation observer to keep typing-a-new-character on the fast
-   * path.
+   * `newCodepoints` is supplied by the caller (typically `sdfReBakeObserver`
+   * which already computed the diff between doc codepoints and `font.chars`).
+   * Routing the new-codepoint set through here — instead of re-querying the
+   * eager extractor — keeps the bake scoped to the chars the user just
+   * typed (1 codepoint ≈ 5ms) rather than the entire cmap (~2800 codepoints
+   * ≈ 5-15s, the bug this signature change fixes).
+   *
+   * Codepoints are bucketed by covering subset typeface via `getCoveringFont`,
+   * matching the multi-subset routing used by the full-bake path.
    */
-  tryAppendNewCodepoints(entry: RegisteredFont, font: BitmapFont): Promise<boolean>;
+  tryAppendNewCodepoints(
+    entry: RegisteredFont,
+    font: BitmapFont,
+    newCodepoints: ReadonlySet<number>,
+  ): Promise<boolean>;
 }
 
 /**
@@ -308,13 +318,14 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       });
     },
 
-    async tryAppendNewCodepoints(entry, font) {
+    async tryAppendNewCodepoints(entry, font, newCodepoints) {
       // [sdf-debug] Probe #7 — entry into the prewarm fast-path.
       console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.enter', {
         family: entry.family,
         weight: entry.weight,
         italic: entry.italic,
         hasStore: Boolean(opts.bitmapFontStore),
+        newCpCount: newCodepoints.size,
       });
       // Need the per-slot atlas state to know where to place new glyphs
       // and which page dimensions to blit into. No state ↔ paths-only
@@ -339,34 +350,42 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         return false;
       }
 
-      // Re-run the doc scan to find every codepoint the entry currently
-      // needs. The extractor is the same callback `onFontRegistered`
-      // uses, so the per-typeface bucketing logic stays in one place.
-      const byTypeface = await opts.scanUsedGlyphsFor(entry);
-      console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.scanned', {
-        typefaceCount: byTypeface.size,
-        totalCps: [...byTypeface.values()].reduce((acc, m) => acc + m.size, 0),
-      });
-      if (byTypeface.size === 0) return true;
+      if (newCodepoints.size === 0) {
+        console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.noop', { reason: 'no-new-cps' });
+        return true;
+      }
 
-      // Filter EACH bucket down to codepoints NOT already in the font's
-      // chars dict. Working at the per-typeface granularity preserves the
-      // subset → TTF → glyphId mapping; a flat diff would lose track of
-      // which typeface to shape each new codepoint against.
+      // Bucket the supplied codepoints by covering subset typeface. Per-
+      // typeface bucketing preserves the subset → TTF → glyphId mapping —
+      // a flat bake would resolve glyph IDs against the wrong TTF and
+      // produce `.notdef` tiles.
+      //
+      // Falls back to `entry` itself when no subset covers a codepoint
+      // (the canonical case: bundled TTF whose cmap covers everything
+      // natively). `font.nominalGlyph(cp)` returns undefined / 0 for
+      // codepoints the typeface doesn't have — we drop those silently;
+      // they will render as `.notdef` on canvas, signalling the font
+      // genuinely doesn't have the glyph.
       const chars = font.chars as Record<string, unknown>;
-      const newByTypeface: typeof byTypeface = new Map();
-      for (const [typefaceEntry, cpToGlyph] of byTypeface) {
-        const filtered = new Map<number, number>();
-        for (const [cp, gid] of cpToGlyph) {
-          if (!(String.fromCodePoint(cp) in chars)) filtered.set(cp, gid);
+      const newByTypeface: ExtractedGlyphsByTypeface = new Map();
+      for (const cp of newCodepoints) {
+        // Defense in depth: if a stale caller passes a cp already in font,
+        // skip it. The observer already filtered, so this is rare.
+        if (String.fromCodePoint(cp) in chars) continue;
+        const covering = getCoveringFont(entry.family, entry.weight, entry.italic, cp) ?? entry;
+        const gid = covering.font.nominalGlyph(cp);
+        if (gid === undefined || gid === 0) continue;
+        let bucket = newByTypeface.get(covering);
+        if (!bucket) {
+          bucket = new Map<number, number>();
+          newByTypeface.set(covering, bucket);
         }
-        if (filtered.size > 0) newByTypeface.set(typefaceEntry, filtered);
+        bucket.set(cp, gid);
       }
       if (newByTypeface.size === 0) {
-        // Everything's already covered — nothing to do, but it's a SUCCESS
-        // (the observer's gating already filtered for missing glyphs;
-        // a stale racing call could still arrive here as a no-op).
-        console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.noop', { reason: 'all-covered' });
+        // Everything filtered out (already covered, or no typeface has the
+        // glyph). It's a SUCCESS — nothing to do.
+        console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.noop', { reason: 'all-covered-or-unmapped' });
         return true;
       }
       console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.newCps', {

@@ -29,6 +29,11 @@ vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   // which keeps the test self-contained while still exercising the merge
   // behaviour.
   getRegistered: vi.fn(() => null),
+  // `tryAppendNewCodepoints` buckets supplied codepoints by covering subset
+  // via `getCoveringFont`. Returning null here forces the fallback to the
+  // entry itself (canonical-binary case) — what these single-entry tests
+  // exercise.
+  getCoveringFont: vi.fn(() => null),
 }));
 
 vi.mock('pixi.js', async () => {
@@ -48,14 +53,21 @@ vi.mock('pixi.js', async () => {
 import { createSdfPrewarm } from '../../../../src/shapes/text/sdf/sdfPrewarm';
 import type { RegisteredFont } from '../../../../src/shapes/text/harfbuzzjs/fontRegistry';
 
-function fakeEntry(family: string, weight: number, italic: boolean): RegisteredFont {
+function fakeEntry(
+  family: string,
+  weight: number,
+  italic: boolean,
+  cpToGid: Record<number, number> = {},
+): RegisteredFont {
   return {
     family,
     weight,
     italic,
     hash: 'canonical',
     face: {} as RegisteredFont['face'],
-    font: {} as RegisteredFont['font'],
+    font: {
+      nominalGlyph: (cp: number) => cpToGid[cp],
+    } as unknown as RegisteredFont['font'],
     fontFace: {} as RegisteredFont['fontFace'],
     buffer: new Uint8Array([1, 2, 3]).buffer as ArrayBuffer,
   };
@@ -80,7 +92,8 @@ describe('createSdfPrewarm.tryAppendNewCodepoints — paths', () => {
       }),
       destroy: vi.fn(),
     };
-    const entry = fakeEntry('Roboto', 400, false);
+    // entry's font.nominalGlyph(65) → 100, matching the worker's response.
+    const entry = fakeEntry('Roboto', 400, false, { 65: 100 });
     // 65 ('A') is brand new (font.chars is empty). The bake response below
     // emits a non-empty SVG path for it — exactly what HarfBuzz would emit
     // for a real outline glyph.
@@ -105,7 +118,11 @@ describe('createSdfPrewarm.tryAppendNewCodepoints — paths', () => {
       pxRange: 4,
       bitmapFontStore: store as never,
     });
-    const ok = await prewarm.tryAppendNewCodepoints(entry, { chars: {} } as never);
+    const ok = await prewarm.tryAppendNewCodepoints(
+      entry,
+      { chars: {} } as never,
+      new Set([65]),
+    );
     expect(ok).toBe(true);
     // The append happened — now the path commit must have fired so the
     // stroke pipeline can resolve outlines for codepoint 65.
@@ -139,7 +156,8 @@ describe('createSdfPrewarm.tryAppendNewCodepoints — paths', () => {
       }),
       destroy: vi.fn(),
     };
-    const entry = fakeEntry('Roboto', 400, false);
+    // entry's font.nominalGlyph(0x42) → 101, matching the worker's response.
+    const entry = fakeEntry('Roboto', 400, false, { [0x42]: 101 });
     const workerHost = {
       generate: vi.fn(async () => ({
         type: 'generated',
@@ -162,7 +180,11 @@ describe('createSdfPrewarm.tryAppendNewCodepoints — paths', () => {
       bitmapFontStore: store as never,
     });
     // font.chars contains 'A' so only 'B' (0x42) is new and gets baked.
-    const ok = await prewarm.tryAppendNewCodepoints(entry, { chars: { A: {} } } as never);
+    const ok = await prewarm.tryAppendNewCodepoints(
+      entry,
+      { chars: { A: {} } } as never,
+      new Set([0x42]),
+    );
     expect(ok).toBe(true);
     expect(setPathsCalls.length).toBeGreaterThan(0);
     const merged = setPathsCalls[setPathsCalls.length - 1]!;
