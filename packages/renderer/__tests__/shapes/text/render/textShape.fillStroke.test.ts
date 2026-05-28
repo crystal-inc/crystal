@@ -92,11 +92,14 @@ vi.mock('../../../../src/shapes/text/msdf', () => ({
   buildBitmapTextForRun: (...args: unknown[]) => {
     buildBitmapTextSpy(...args);
     return {
-      x: 0,
-      y: 0,
-      tint: 0xffffff,
-      alpha: 1,
-      destroy: vi.fn(),
+      bt: {
+        x: 0,
+        y: 0,
+        tint: 0xffffff,
+        alpha: 1,
+        destroy: vi.fn(),
+      },
+      missingCharsCount: 0,
     };
   },
   buildStrokeGraphics: (input: unknown) => {
