@@ -477,13 +477,24 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
   }
 
   /**
-   * Subsets we eager-fetch on every `ensureFontLoaded` call. `latin` is the
-   * basic-ASCII subset that every Western design uses; `latin-ext` adds the
-   * Polish / Czech / Slovak / Hungarian / Romanian / Vietnamese diacritics
-   * users hit immediately. Anything beyond (Cyrillic, Greek, etc.) is
-   * follow-up work — codepoint-driven lazy fetch.
+   * Eager subsets — fetched + registered at first ensureFontLoaded for a
+   * family. Covers ~99% of European users (Latin scripts) plus Russian /
+   * Ukrainian / Bulgarian / Serbian (Cyrillic) + Modern Greek + Vietnamese.
+   * Each subset is small (~10-30KB woff2). Total per font: ~70-100KB.
+   * Excluded: Arabic / Hebrew / Thai / Devanagari / CJK — lazy via the
+   * existing subsetLoadObserver path. Display fonts often missing Greek;
+   * `subsets.filter` against fontsource's reported `meta.subsets` handles
+   * that naturally — no 404 storm.
    */
-  const EAGER_SUBSETS: readonly string[] = ['latin', 'latin-ext'];
+  const EAGER_SUBSETS: readonly string[] = [
+    'latin',
+    'latin-ext',
+    'cyrillic',
+    'cyrillic-ext',
+    'vietnamese',
+    'greek',
+    'greek-ext',
+  ];
 
   /**
    * Drive ONE underlying fetch + register. Coalesces concurrent callers
@@ -677,9 +688,10 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
    * Shared register-subset routine consumed by BOTH the css-then-binary
    * path and the fontsource-api path. Caches the full subset list for
    * later `ensureSubsetForCodepoint` lookups, then fetches + registers
-   * the subset list filtered by `EAGER_SUBSETS` (latin + latin-ext).
-   * Non-eager subsets stay deferred until a codepoint encounter triggers
-   * `ensureSubsetForCodepoint`.
+   * the subset list filtered by `EAGER_SUBSETS` (Latin scripts + Cyrillic
+   * + Greek + Vietnamese — see the constant comment). Non-eager subsets
+   * (Arabic / Hebrew / Thai / Devanagari / CJK) stay deferred until a
+   * codepoint encounter triggers `ensureSubsetForCodepoint`.
    */
   async function registerEagerSubsets(
     entry: FontManifestEntry,
