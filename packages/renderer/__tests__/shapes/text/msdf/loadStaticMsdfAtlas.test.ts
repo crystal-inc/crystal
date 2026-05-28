@@ -71,11 +71,13 @@ describe('reshapeMsdfBmfontJson', () => {
     expect(i).toMatchObject({ id: 105, page: 0, x: 22, y: 0, width: 6, height: 27 });
   });
 
-  it('flattens info.size and common.lineHeight/base to top-level fields', () => {
+  it('flattens info.size + lineHeight, and derives baseLineOffset = lineHeight - base', () => {
     const out = reshapeMsdfBmfontJson(SAMPLE_JSON);
     expect(out.fontSize).toBe(32);
     expect(out.lineHeight).toBe(39);
-    expect(out.baseLineOffset).toBe(31);
+    // PixiJS convention: baseLineOffset is the gap BELOW the baseline
+    // (lineHeight - base), NOT `base`. 39 - 31 = 8.
+    expect(out.baseLineOffset).toBe(8);
   });
 
   it('renames distanceField.fieldType/distanceRange to type/range', () => {

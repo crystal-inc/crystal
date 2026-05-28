@@ -75,17 +75,12 @@ describe('createMsdfgenHost', () => {
     // xOffset = glyph.left*sdfSize - pxRange/2 = 0.087890625*64 - 2 ≈ 3.625
     expect(result.xOffset).toBeCloseTo(0.087890625 * 64 - 2, 6);
 
-    // yOffset = (basePx - glyph.top*sdfSize - pxRange/2) - baseLineOffsetPx
-    //         = (62.0 - 46.5625 - 2) - 15.4375
-    //         ≈ -2.00
+    // yOffset = standard AngelCode cell-top offset = basePx - glyph.top*sdfSize - pxRange/2
+    //         = 62.0 - 46.5625 - 2 ≈ 13.44
+    // (NOT pre-compensated — PixiJS adds the font's baseLineOffset itself.)
     const basePx = 0.96875 * 64; // ascenderY * sdfSize
-    const lineHeightPx = 1.2099609375 * 64;
-    const baseLineOffsetPx = lineHeightPx - basePx;
     const cellTopFromLineTop = basePx - 0.7275390625 * 64 - 2;
-    expect(result.yOffset).toBeCloseTo(
-      cellTopFromLineTop - baseLineOffsetPx,
-      6,
-    );
+    expect(result.yOffset).toBeCloseTo(cellTopFromLineTop, 6);
   });
 
   it('returns null for codepoints with no outline (soft hyphen U+00AD)', async () => {

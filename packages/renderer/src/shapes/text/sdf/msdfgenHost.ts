@@ -27,25 +27,24 @@
  *
  *   PixiJS BitmapText draws each glyph at
  *       glyphTop = bt.y + (font.baseLineOffset + char.yOffset) * scale
- *   so to land the cell top at `lineTop + cellTopFromLineTop` we encode
- *       yOffset = cellTopFromLineTop - baseLineOffset
- *   The `baseLineOffset` term cancels at render time, leaving exactly
- *   `cellTopFromLineTop` worth of pixels between line top and tile top.
+ *   We encode `yOffset` as the STANDARD AngelCode BMFont value —
+ *   `cellTopFromLineTop` (line top → tile top), NOT pre-compensated. PixiJS
+ *   adds the font's own `baseLineOffset` itself, and the worker sets that to
+ *   `lineHeight - ascender` (sdfWorker.ts). This is the same convention the
+ *   bundled static atlas (loadStaticMsdfAtlas) and `baselineAlignment.ts`
+ *   use, so glyphs from the two bakers share one baseline inside one
+ *   BitmapFont. (Pre-subtracting baseLineOffset here — the old behavior —
+ *   double-shifted worker-appended glyphs relative to static ones.)
  *
  *   Worked example for Inter Regular 'H' at sdfSize=64, pxRange=4 (FACTS
  *   captured via Spike 1):
  *     glyph.advance = 0.7431640625 → advance = 47.56 px
  *     glyph.left    = 0.087890625  → xOffset = 0.0879*64 - 2 = 3.625 px
- *     glyph.right   = 0.6552734375
  *     glyph.top     = 0.7275390625
  *     glyph.bottom  = 0.0
- *     dx = 0.5673828125 → bitmap.width  = round(36.31 + 4) = 40 ✓
  *     dy = 0.7275390625 → bitmap.height = round(46.56 + 4) = 51 ✓
  *     basePx (ascenderY=0.96875 * 64) = 62.0
- *     lineHeightPx (1.2099609375 * 64) = 77.4375
- *     baseLineOffsetPx = 15.4375
- *     cellTopFromLineTop = 62.0 - 46.56 - 2 = 13.435 px
- *     yOffset encoded = 13.435 - 15.4375 = -2.00 px
+ *     cellTopFromLineTop = 62.0 - 46.56 - 2 = 13.44 px → yOffset = 13.44
  *
  * No explicit cleanup — `Msdfgen` holds a module-level WASM module and a
  * single font blob at a time; `loadFont` cycles the blob. Bitmap memory is
@@ -211,12 +210,16 @@ export async function createMsdfgenHost(
           return null;
         }
 
-        // Encode metrics per the PixiJS-compensated yOffset convention.
-        // emSize is reported as 1 by msdfgen-wasm (all metrics in em
-        // fractions), so `1 normalized = sdfSize pixels`.
+        // Encode a STANDARD AngelCode BMFont yOffset: the distance from the
+        // line top down to the glyph tile's top edge. PixiJS renders each
+        // glyph at `font.baseLineOffset + char.yOffset` (it adds the font's
+        // baseLineOffset itself), and the worker sets the font's
+        // baseLineOffset = lineHeight - ascender (see sdfWorker.ts). So we do
+        // NOT pre-subtract it here — that's the convention the static atlas
+        // (loadStaticMsdfAtlas) and baselineAlignment.ts also use. `base`
+        // (cell-top → baseline) = ascender; emSize is 1 (em fractions), so
+        // `1 normalized = sdfSize px`.
         const basePx = (metrics.ascender / metrics.upem) * opts.sdfSize;
-        const lineHeightPx = (metrics.lineHeight / metrics.upem) * opts.sdfSize;
-        const baseLineOffsetPx = lineHeightPx - basePx;
         // msdfgen-wasm puts pxRange/2 of padding on each side of the inked
         // region (bitmap width = inked + pxRange split evenly). The cell
         // top sits `pxRange/2` above the inked top.
@@ -240,7 +243,7 @@ export async function createMsdfgenHost(
           height: rawBitmap.height,
           advance: glyph.advance * opts.sdfSize,
           xOffset: glyph.left * opts.sdfSize - halfRange,
-          yOffset: cellTopFromLineTop - baseLineOffsetPx,
+          yOffset: cellTopFromLineTop,
         };
       }
 
