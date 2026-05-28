@@ -63,6 +63,16 @@ export interface CachedFontEntry {
    * (variable-axis bundles, uploads, anything without per-subset URLs).
    */
   subsetTag?: string;
+  /**
+   * Variation-axis values stamped on the registered font (e.g.
+   * `{ wght: 500 }`). Persisted alongside the binary so a warm-cache
+   * registration can pass them through to `registerFont` — without this
+   * round-trip, a variable font cached for one weight would re-register
+   * without axes and the renderer would fall back to the font's default
+   * weight (typically 400) on every cold start. Undefined for static
+   * single-weight binaries.
+   */
+  axes?: Readonly<Record<string, number>>;
 }
 
 interface StoredFontRecord {
@@ -74,6 +84,7 @@ interface StoredFontRecord {
   lastUsed: number;
   source: FontSource;
   subsetTag?: string;
+  axes?: Readonly<Record<string, number>>;
 }
 
 function keyOf(
@@ -99,6 +110,7 @@ function recordToEntry(record: StoredFontRecord): CachedFontEntry {
     lastUsed: record.lastUsed,
     source: record.source,
     subsetTag: record.subsetTag,
+    axes: record.axes,
   };
 }
 
@@ -290,6 +302,7 @@ export async function persistFont(entry: CachedFontEntry): Promise<void> {
       lastUsed: entry.lastUsed,
       source: entry.source,
       subsetTag: entry.subsetTag,
+      axes: entry.axes,
     };
     tx.objectStore(storeName).put(record);
     await awaitTransaction(tx);

@@ -276,19 +276,27 @@ export async function bootstrapDocumentFonts(
   // fonts hits zero fontsource CDN fetches for the doc-scanned tuples.
   const cached = await loadCachedFonts();
   const cachedByTuple = new Map<string, CachedFontEntry>();
+  // Two-pass deterministic preference, independent of IDB enumeration order:
+  //   pass 1 — accept ONLY canonical multi-subset entries (`subsetTag === 'latin'`).
+  //   pass 2 — fill in legacy single-binary entries (`subsetTag === undefined`)
+  //            for tuples not already covered by pass 1.
+  // The previous one-pass loop with `Map.set` was last-write-wins, so on a
+  // tuple that had BOTH a 'latin' AND a legacy undefined entry the result
+  // depended on IDB's `getAll()` ordering. With the two-pass approach,
+  // 'latin' always wins when present — single source of truth for the
+  // warm-cache canonical pick.
+  // Non-canonical subset entries (`'cyrillic'`, `'greek-ext'`, …) are NOT
+  // eligible here — they get handled by the deferred-subset lazy loader
+  // when a covered codepoint actually appears.
   for (const entry of cached) {
-    // Per-tuple deterministic pick: only the canonical subset is eligible
-    // for warm-cache eager registration. Multi-subset fonts persist one
-    // entry per fetched subset (`'latin'`, `'cyrillic'`, …) — without this
-    // filter, `Map.set` would last-write-win on whatever subset the IDB
-    // getAll() loop yields last, so the wrong binary could reach
-    // `registerFont` and lock in the wrong canonical metrics. Single-binary
-    // fonts (variable-axis bundles, uploads) have `subsetTag === undefined`
-    // and stay eligible. Non-canonical persisted entries (`'cyrillic'`,
-    // `'greek-ext'`, …) get handled by the deferred-subset lazy loader
-    // when a covered codepoint actually appears.
-    if (entry.subsetTag !== undefined && entry.subsetTag !== 'latin') continue;
+    if (entry.subsetTag !== 'latin') continue;
     cachedByTuple.set(tupleKey(entry.family, entry.weight, entry.italic), entry);
+  }
+  for (const entry of cached) {
+    if (entry.subsetTag !== undefined) continue;
+    const k = tupleKey(entry.family, entry.weight, entry.italic);
+    if (cachedByTuple.has(k)) continue;
+    cachedByTuple.set(k, entry);
   }
 
   const failed: UsedFont[] = [];
@@ -301,9 +309,18 @@ export async function bootstrapDocumentFonts(
         // fetch entirely. Failures here drop through to the network path
         // below — a corrupt cached binary shouldn't black-hole the font.
         try {
+          // Preserve persisted axes when available (variable font with
+          // explicit `wght` stamp); otherwise default to `{ wght: weight }`
+          // so a variable-axis binary cached without axes (legacy entries)
+          // still instantiates at the requested weight rather than the
+          // font's default. Static single-weight binaries ignore the
+          // hint — HarfBuzz's setVariations is a no-op when the axis
+          // isn't declared on the font.
+          const axes = hit.axes ?? { wght: font.weight };
           await registerFont(font.family, hit.ttf, {
             weight: font.weight,
             italic: font.italic,
+            axes,
           });
           touchFont(font.family, font.weight, font.italic, hit.source, hit.subsetTag);
           return;
