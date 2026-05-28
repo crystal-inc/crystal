@@ -523,26 +523,33 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
       try {
         // Cache fast path — every remote-fetched slot (whether routed via
         // 'fontsource-api', 'css-then-binary', or plain 'binary') is keyed
-        // on (family, weight, italic) in IndexedDB under the `'google'`
-        // source tag (the tag name is a historical label baked into existing
-        // user caches; semantically it means "from a remote font catalog"
-        // as opposed to `'upload'`). A hit means we already have the
-        // canonical TTF (the `latin` subset for multi-subset fonts) from a
-        // prior session — skip both metadata/CSS fetch AND the binary fetch
-        // and register straight from the cached buffer.
+        // on (family, weight, italic, subsetTag) in IndexedDB under the
+        // `'google'` source tag (the tag name is a historical label baked
+        // into existing user caches; semantically it means "from a remote
+        // font catalog" as opposed to `'upload'`). A hit means we already
+        // have the canonical TTF (the `latin` subset for multi-subset
+        // fonts) from a prior session — skip both metadata/CSS fetch AND
+        // the binary fetch and register straight from the cached buffer.
         //
-        // Trade-off: deferred subsets (Cyrillic, Vietnamese, …) for a cache-
-        // hit family are NOT pre-populated, so `ensureSubsetForCodepoint`
-        // would no-op for codepoints outside the latin range on first
-        // encounter. Acceptable for the cache-hit fast path — the vast
-        // majority of users only ever type Latin, CJK routes through the
-        // system fallback chain regardless, and a one-line code change
-        // could re-fetch the CSS in the background if it ever bites.
+        // Multi-subset fonts (`'fontsource-api'`, `'css-then-binary'`)
+        // persist the canonical block under `subsetTag: 'latin'`; plain
+        // `'binary'` entries persist without a tag.
+        //
+        // Trade-off: non-latin subsets (Cyrillic, Vietnamese, …) for a
+        // cache-hit family are NOT re-registered here, so coverage outside
+        // the latin range falls back to `ensureSubsetForCodepoint` on
+        // first encounter. Acceptable for the cache-hit fast path — the
+        // vast majority of users only ever type Latin, CJK routes through
+        // the system fallback chain regardless.
+        const isMultiSubset =
+          entry.urlType === 'fontsource-api' || entry.urlType === 'css-then-binary';
+        const canonicalSubsetTag = isMultiSubset ? 'latin' : undefined;
         const cached = await loadCachedFontBinary(
           entry.family,
           canonicalWeight,
           canonicalItalic,
           'google',
+          canonicalSubsetTag,
         );
         if (cached) {
           await registerFont(entry.family, cached, {
@@ -550,7 +557,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
             italic: canonicalItalic,
           });
           // Fire-and-forget — bump LRU position without blocking the caller.
-          touchFont(entry.family, canonicalWeight, canonicalItalic, 'google');
+          touchFont(entry.family, canonicalWeight, canonicalItalic, 'google', canonicalSubsetTag);
           setState(entry.family, canonicalWeight, canonicalItalic, 'loaded');
           return;
         }
@@ -723,21 +730,21 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
         // path uses the canonical entry. Other subsets register WITH their
         // tag + unicode-range so per-codepoint routing works.
         const isCanonical = subset.subsetLabel === 'latin' || eager.length === 0;
-        // Persist ONLY the canonical binary (the latin subset for
-        // multi-subset Google Fonts, or the single block for unsubsetted
-        // variable fonts). That's what the cache-hit fast path in
-        // `startFetch` reads back and registers — non-canonical subsets
-        // (latin-ext, Cyrillic, …) re-fetch from CSS on the rare miss path.
-        if (isCanonical) {
-          persistFont({
-            family: entry.family,
-            weight: canonicalWeight,
-            italic: canonicalItalic,
-            ttf: buffer,
-            lastUsed: Date.now(),
-            source: 'google',
-          });
-        }
+        // Persist every fetched subset under its own subsetTag so warm-cache
+        // restarts skip the network for every script the user already has.
+        // The canonical (latin) entry is still keyed without a tag for
+        // back-compat with `getRegistered`, but in IDB it's stored with
+        // `subsetTag: subset.subsetLabel` so the cache-hit fast path in
+        // `startFetch` can re-hydrate it by label.
+        persistFont({
+          family: entry.family,
+          weight: canonicalWeight,
+          italic: canonicalItalic,
+          ttf: buffer,
+          lastUsed: Date.now(),
+          source: 'google',
+          subsetTag: subset.subsetLabel,
+        });
         await registerFont(entry.family, buffer, {
           weight: canonicalWeight,
           italic: canonicalItalic,
