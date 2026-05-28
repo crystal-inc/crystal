@@ -80,12 +80,12 @@ export {
   type MsdfFontEntry,
 } from './shapes/text/msdf';
 
-// Stage B SDF runtime — worker host + prewarm bridge + font builder +
-// used-glyph scanner + parity-check primitives. Apps/web wires these
-// together at boot in sdfPrewarmHost.ts. The worker entry itself is
-// exposed under the `./sdfWorker` subpath (see package.json#exports) so
-// Vite can pick it up via `new Worker(new URL('@repo/renderer/sdfWorker',
-// import.meta.url), { type: 'module' })`.
+// Dynamic SDF runtime — worker host + prewarm bridge + font builder +
+// re-bake observer. Apps/web wires these together at boot in
+// sdfPrewarmHost.ts. The worker entry itself is exposed under the
+// `./sdfWorker` subpath (see package.json#exports) so Vite can pick it
+// up via `new Worker(new URL('@repo/renderer/sdfWorker', import.meta.url),
+// { type: 'module' })`.
 export { createSdfWorkerHost } from './shapes/text/sdf/sdfWorkerHost';
 export {
   createSdfPrewarm,
