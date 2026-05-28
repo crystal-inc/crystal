@@ -497,12 +497,15 @@ describe('FontLoader', () => {
     const fetcher = vi.fn(async () => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer);
     const textFetcher = vi.fn(async () =>
       JSON.stringify({
-        subsets: ['latin', 'latin-ext', 'cyrillic', 'vietnamese'],
+        // Mix of eager (latin, latin-ext, cyrillic, vietnamese) and non-eager
+        // (arabic) subsets — exercises both the fan-out AND the deferral.
+        subsets: ['latin', 'latin-ext', 'cyrillic', 'vietnamese', 'arabic'],
         unicodeRange: {
           'latin': 'U+0000-00FF, U+0131',
           'latin-ext': 'U+0100-024F, U+1E00-1EFF',
           'cyrillic': 'U+0400-045F',
           'vietnamese': 'U+0102-0103, U+0110-0111, U+1EA0-1EF9',
+          'arabic': 'U+0600-06FF',
         },
       }),
     );
@@ -511,7 +514,8 @@ describe('FontLoader', () => {
 
     // Metadata fetched once.
     expect(textFetcher).toHaveBeenCalledWith('https://api.fontsource.org/v1/fonts/roboto');
-    // Eager subsets fetched: latin (canonical) + latin-ext.
+    // Eager subsets fetched: latin (canonical) + latin-ext + cyrillic +
+    // vietnamese (all part of EAGER_SUBSETS).
     const urlsFetched = (fetcher.mock.calls as unknown as Array<[string]>).map((c) => c[0]);
     expect(urlsFetched).toContain(
       'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/latin-400-normal.ttf',
@@ -519,14 +523,20 @@ describe('FontLoader', () => {
     expect(urlsFetched).toContain(
       'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/latin-ext-400-normal.ttf',
     );
-    // Non-eager subsets (cyrillic, vietnamese) deferred — not fetched yet.
-    expect(urlsFetched).not.toContain(
+    expect(urlsFetched).toContain(
       'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/cyrillic-400-normal.ttf',
+    );
+    expect(urlsFetched).toContain(
+      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/vietnamese-400-normal.ttf',
+    );
+    // Non-eager subset (arabic) deferred — not fetched yet.
+    expect(urlsFetched).not.toContain(
+      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/arabic-400-normal.ttf',
     );
     expect(loader.getLoadState('Roboto', 400, false)).toBe('loaded');
   });
 
-  it('fontsource-api urlType: lazy-fetches cyrillic subset on codepoint encounter via ensureSubsetForCodepoint', async () => {
+  it('fontsource-api urlType: lazy-fetches non-eager subset (arabic) on codepoint encounter via ensureSubsetForCodepoint', async () => {
     const { createFontLoader } = await importLoader();
     const manifest = {
       version: '1',
@@ -547,20 +557,22 @@ describe('FontLoader', () => {
     const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
     const textFetcher = vi.fn(async () =>
       JSON.stringify({
-        subsets: ['latin', 'cyrillic'],
+        // Use arabic — it's NOT in EAGER_SUBSETS, so it stays deferred
+        // until a codepoint encounter triggers ensureSubsetForCodepoint.
+        subsets: ['latin', 'arabic'],
         unicodeRange: {
           'latin': 'U+0000-00FF',
-          'cyrillic': 'U+0400-045F',
+          'arabic': 'U+0600-06FF',
         },
       }),
     );
     const loader = createFontLoader({ manifest, fetcher, textFetcher });
     await loader.ensureFontLoaded('Roboto', 400, false);
     fetcher.mockClear();
-    // Encountering a cyrillic codepoint should lazy-fetch the cyrillic subset.
-    await loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x0410); // Cyrillic 'А'
+    // Encountering an arabic codepoint should lazy-fetch the arabic subset.
+    await loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x0627); // Arabic 'ا'
     expect(fetcher).toHaveBeenCalledWith(
-      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/cyrillic-400-normal.ttf',
+      'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/arabic-400-normal.ttf',
     );
   });
 
