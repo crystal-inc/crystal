@@ -36,9 +36,8 @@
  * onFontRegistered stays silent. This observer fills exactly that gap.
  */
 import { Cache, type BitmapFont } from 'pixi.js';
-import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import { hasComponent, fontTupleKey, scanDocCodepoints, type BaseNode } from '@repo/engine/nodes';
 import { getAllRegistered } from '../harfbuzzjs/fontRegistry';
-import { fontTupleKey, scanDocCodepoints } from '../fonts/scanDocCodepoints';
 import type { SdfPrewarm } from './sdfPrewarm';
 
 interface SceneLike {

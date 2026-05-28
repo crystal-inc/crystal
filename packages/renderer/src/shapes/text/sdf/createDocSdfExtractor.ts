@@ -24,10 +24,9 @@
  * latin-ext-only TTF would resolve to `.notdef` and silently lose
  * coverage on every new subset arrival.
  */
-import type { BaseNode } from '@repo/engine/nodes';
+import { fontTupleKey, scanDocCodepoints, type BaseNode } from '@repo/engine/nodes';
 import { getCoveringFont, type RegisteredFont } from '../harfbuzzjs/fontRegistry';
 import { shapeCodepointsToGlyphs } from '../harfbuzzjs/shapeCodepointsToGlyphs';
-import { fontTupleKey, scanDocCodepoints } from '../fonts/scanDocCodepoints';
 import type { ExtractedGlyphsByTypeface } from './sdfPrewarm';
 
 interface SceneLike {

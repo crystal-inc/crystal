@@ -156,7 +156,6 @@ export {
   type FontLoaderOptions,
   type FontLoadState,
 } from './shapes/text/fonts/fontLoader';
-export { scanDocFonts, type UsedFont } from './shapes/text/fonts/scanDocFonts';
 export {
   loadCachedFonts,
   touchFont,

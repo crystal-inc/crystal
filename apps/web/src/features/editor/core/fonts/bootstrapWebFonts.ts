@@ -2,7 +2,6 @@ import {
   loadHarfBuzz,
   createFontLoader,
   createDocSdfExtractor,
-  scanDocFonts,
   loadCachedFonts,
   touchFont,
   attachSdfReBakeObserver,
@@ -14,8 +13,8 @@ import {
   type CachedFontEntry,
   type FontLoader,
   type FontManifest,
-  type UsedFont,
 } from '@repo/renderer';
+import { scanDocFonts, type UsedFont } from '@repo/engine/nodes';
 import type { WorkspacePage } from '@repo/workspace';
 import { FONT_LIST } from './fontList';
 import { buildFontManifest } from './fontManifest';

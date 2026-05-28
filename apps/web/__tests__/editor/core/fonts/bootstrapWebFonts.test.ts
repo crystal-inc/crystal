@@ -51,7 +51,6 @@ vi.mock('@repo/renderer', async () => {
   return {
     ...actual,
     registerFont: registerFontMock,
-    scanDocFonts: scanDocFontsMock,
     loadCachedFonts: loadCachedFontsMock,
     touchFont: touchFontMock,
     setCurrentDocFontCount: setCurrentDocFontCountMock,
@@ -60,6 +59,16 @@ vi.mock('@repo/renderer', async () => {
     attachSdfReBakeObserver: attachSdfReBakeObserverMock,
     attachSubsetLoadObserver: attachSubsetLoadObserverMock,
     attachFontLoadObserver: attachFontLoadObserverMock,
+  };
+});
+
+// `scanDocFonts` moved to @repo/engine/nodes; the bootstrap imports it from
+// there now, so the doc-scan stub lives on the engine module mock.
+vi.mock('@repo/engine/nodes', async () => {
+  const actual = await vi.importActual<typeof import('@repo/engine/nodes')>('@repo/engine/nodes');
+  return {
+    ...actual,
+    scanDocFonts: scanDocFontsMock,
   };
 });
 

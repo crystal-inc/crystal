@@ -10,10 +10,8 @@ const { scanMock, shapeMock, coveringMock } = vi.hoisted(() => ({
   coveringMock: vi.fn(),
 }));
 
-vi.mock('../../../../src/shapes/text/fonts/scanDocCodepoints', async () => {
-  const actual = await vi.importActual<
-    typeof import('../../../../src/shapes/text/fonts/scanDocCodepoints')
-  >('../../../../src/shapes/text/fonts/scanDocCodepoints');
+vi.mock('@repo/engine/nodes', async () => {
+  const actual = await vi.importActual<typeof import('@repo/engine/nodes')>('@repo/engine/nodes');
   return {
     ...actual,
     scanDocCodepoints: scanMock,
@@ -35,7 +33,7 @@ vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', async () => {
 });
 
 import { createDocSdfExtractor } from '../../../../src/shapes/text/sdf/createDocSdfExtractor';
-import { fontTupleKey } from '../../../../src/shapes/text/fonts/scanDocCodepoints';
+import { fontTupleKey } from '@repo/engine/nodes';
 import { registerMsdfFont, clearMsdfRegistry } from '../../../../src/shapes/text/msdf/msdfFontRegistry';
 
 function fakeEntry(family: string, weight: number, italic: boolean, subsetTag?: string): RegisteredFont {
