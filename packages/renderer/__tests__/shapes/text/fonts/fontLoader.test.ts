@@ -773,6 +773,46 @@ describe('FontLoader', () => {
     expect(subsets[0]?.url).toBe('https://x/unlabeled.woff2');
   });
 
+  it('extractAllSubsets correctly dedups bare blocks even when labeled blocks span more than 1000 chars', async () => {
+    // Regression — the previous heuristic flagged any bare block within
+    // 1000 chars of a labeled block as duplicate. Real CSS responses with
+    // big `unicode-range` lists exceed 1000 chars per block, which broke
+    // dedup (false negatives → duplicate entries; later false positives →
+    // legit blocks suppressed). Proper extent overlap tracking handles
+    // this regardless of block size.
+    const { extractAllSubsets } = await importLoader();
+    // Build a labeled block whose body is > 1000 chars by stuffing a long
+    // unicode-range list. Then immediately follow with a DIFFERENT bare
+    // block at a fresh URL — must NOT be deduped, must appear in output.
+    const longRange = Array.from({ length: 200 }, (_, i) => `U+${(0x100 + i * 16).toString(16).padStart(4, '0')}-${(0x100 + i * 16 + 15).toString(16).padStart(4, '0')}`).join(', ');
+    expect(longRange.length).toBeGreaterThan(1000);
+    const css =
+      `/* japanese */\n@font-face { src: url(https://cdn/japanese.woff2); unicode-range: ${longRange}; }\n` +
+      `@font-face { src: url(https://cdn/standalone-bare.woff2); unicode-range: U+0000-007F; }`;
+    const subsets = extractAllSubsets(css);
+    // Should produce TWO entries: japanese (labeled) and standalone-bare (bare).
+    // Old heuristic would have dropped the bare entry — it's within 1000
+    // chars of the labeled start position (depending on the long-range
+    // body length, this either misclassifies the bare or drops a
+    // subsequent labeled block).
+    expect(subsets).toHaveLength(2);
+    expect(subsets[0]?.url).toBe('https://cdn/japanese.woff2');
+    expect(subsets[0]?.subsetLabel).toBe('japanese');
+    expect(subsets[1]?.url).toBe('https://cdn/standalone-bare.woff2');
+  });
+
+  it('extractAllSubsets does NOT double-count a labeled block on the bare pass', async () => {
+    // The labeled regex matches `/* label */\n@font-face {...}`; the bare
+    // regex matches `@font-face {...}` standalone. The labeled block's
+    // inner `@font-face {...}` body WOULD match the bare regex too — extent
+    // overlap is what suppresses the duplicate.
+    const { extractAllSubsets } = await importLoader();
+    const css = `/* cyrillic */\n@font-face { src: url(https://cdn/a.woff2); unicode-range: U+0400-04FF; }`;
+    const subsets = extractAllSubsets(css);
+    expect(subsets).toHaveLength(1);
+    expect(subsets[0]?.subsetLabel).toBe('cyrillic');
+  });
+
   it('parseUnicodeRange handles single codepoints, ranges, wildcards, comma lists', async () => {
     const { parseUnicodeRange, rangesCover } = await importLoader();
     // Single codepoint
