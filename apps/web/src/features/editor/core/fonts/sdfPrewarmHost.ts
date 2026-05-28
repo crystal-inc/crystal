@@ -99,6 +99,22 @@ export function setSdfDocExtractor(
   docExtractor = extractor;
 }
 
+// Per-doc strategy slot, set by `bootstrapDocumentFonts` based on a count-
+// vs-cap decision. Default `eager-all` is the safe boot-time value: when no
+// doc is open, `scanUsedGlyphsFor` is never called anyway (no
+// onFontRegistered → no prewarm fan-out). On the first doc open the slot is
+// overwritten with the computed strategy BEFORE any per-tuple fetches fire.
+export interface SdfDocExtractorOptions {
+  strategy: 'eager-all' | 'eager-top-n' | 'lazy-all';
+  topNFamilies?: Set<string>;
+}
+
+let currentStrategyOpts: SdfDocExtractorOptions = { strategy: 'eager-all' };
+
+export function setSdfDocStrategy(opts: SdfDocExtractorOptions): void {
+  currentStrategyOpts = opts;
+}
+
 /**
  * Single call at app boot: spin up the SDF worker, register the
  * onFontRegistered → prewarm bridge. Future font registrations trigger
@@ -194,19 +210,37 @@ export function initSdfPrewarmHost(): void {
     workerHost,
     buildDynamicFont: buildDynamicBitmapFont,
     scanUsedGlyphsFor: async (entry) => {
-      // Try eager extraction from the registered face's cmap. For fonts
-      // whose cmap fits under EAGER_CODEPOINT_LIMIT (Inter, Roboto, Lobster
-      // etc.), this returns ALL codepoints the font advertises — typing
-      // any covered char is instant after register completes. Fonts above
-      // the limit (Noto Sans JP/SC/KR, Source Han Sans) fall back to the
-      // current doc-scan extractor (per-char lazy bake on first encounter).
+      // Strategy gate (set by `bootstrapDocumentFonts`):
+      //   eager-all   → bake every cmap codepoint per registered face
+      //   eager-top-n → eager bake for families in `topNFamilies`, lazy for
+      //                 the rest (memory-bounded for moderate font counts)
+      //   lazy-all    → per-codepoint bake via docExtractor only (last
+      //                 resort for docs with > 2*cap fonts)
+      if (currentStrategyOpts.strategy === 'lazy-all') {
+        if (!docExtractor) return new Map();
+        return docExtractor(entry);
+      }
+      if (
+        currentStrategyOpts.strategy === 'eager-top-n' &&
+        currentStrategyOpts.topNFamilies &&
+        !currentStrategyOpts.topNFamilies.has(entry.family)
+      ) {
+        if (!docExtractor) return new Map();
+        return docExtractor(entry);
+      }
+      // eager-all OR (eager-top-n AND family in top-N) → eager extraction.
+      // For fonts whose cmap fits under EAGER_CODEPOINT_LIMIT (Inter, Roboto,
+      // Lobster etc.), this returns ALL codepoints the font advertises —
+      // typing any covered char is instant after register completes. Fonts
+      // above the limit (Noto Sans JP/SC/KR, Source Han Sans) fall back to
+      // the doc-scan extractor (per-char lazy bake on first encounter).
       const eagerResult = extractAllCodepointsFromFace(entry.face);
       if (eagerResult.mode === 'eager' && eagerResult.codepoints) {
-        // Build the per-typeface map the prewarm expects.
-        // Single entry: the registered face owns its declared codepoints.
-        // `font.nominalGlyph(cp)` returns `undefined` for codepoints not
-        // in the cmap (or 0 for the .notdef glyph slot); we filter both
-        // out so the worker doesn't try to bake an unmapped/.notdef entry.
+        // Build the per-typeface map the prewarm expects. Single entry: the
+        // registered face owns its declared codepoints. `font.nominalGlyph
+        // (cp)` returns `undefined` for codepoints not in the cmap (or 0
+        // for the .notdef glyph slot); we filter both out so the worker
+        // doesn't try to bake an unmapped/.notdef entry.
         const cpToGlyph = new Map<number, number>();
         for (const cp of eagerResult.codepoints) {
           const glyphId = entry.font.nominalGlyph(cp);

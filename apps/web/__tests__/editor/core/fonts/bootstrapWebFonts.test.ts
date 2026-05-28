@@ -10,6 +10,7 @@ const {
   touchFontMock,
   createDocSdfExtractorMock,
   createFontLoaderMock,
+  setSdfDocStrategyMock,
   axiosGetMock,
 } = vi.hoisted(() => ({
   registerFontMock: vi.fn().mockResolvedValue(undefined),
@@ -23,6 +24,7 @@ const {
     setFallbackManifest: vi.fn(),
     destroy: vi.fn(),
   })),
+  setSdfDocStrategyMock: vi.fn(),
   // bootstrapDocumentFonts uses axios for the cache-miss path indirectly
   // through the font loader. Bootstrap of Inter goes through
   // `bootstrapInterFromTtfMock` above, not axios directly in this test.
@@ -59,6 +61,7 @@ vi.mock('@/features/editor/core/fonts/bootstrapInterFromTtf', () => ({
 vi.mock('@/features/editor/core/fonts/sdfPrewarmHost', () => ({
   initSdfPrewarmHost: vi.fn(),
   setSdfDocExtractor: vi.fn(),
+  setSdfDocStrategy: setSdfDocStrategyMock,
   // Returning null short-circuits the rebake-observer attach in
   // bootstrapDocumentFonts — fine for this test which only exercises
   // the bundled-font registration path, not the observer wiring.
@@ -96,6 +99,7 @@ beforeEach(() => {
   loadCachedFontsMock.mockReset().mockResolvedValue([]);
   touchFontMock.mockReset().mockResolvedValue(undefined);
   createDocSdfExtractorMock.mockReset().mockReturnValue({});
+  setSdfDocStrategyMock.mockReset();
   axiosGetMock.mockClear();
 });
 
@@ -297,5 +301,83 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
 
     expect(registerFontMock).not.toHaveBeenCalled();
     expect(ensureFontLoadedMock).toHaveBeenCalledWith('Roboto', 400, false);
+  });
+});
+
+describe('bootstrapDocumentFonts strategy gating', () => {
+  function makePageWithScannedFonts(
+    fonts: { family: string; weight: number; italic: boolean }[],
+  ) {
+    scanDocFontsMock.mockReturnValue(fonts);
+    return {
+      sceneGraph: {
+        getAllNodes: () => new Map(),
+        subscribeAll: () => () => {},
+      } as unknown as Parameters<
+        typeof import('@/features/editor/core/fonts/bootstrapWebFonts').bootstrapDocumentFonts
+      >[0]['sceneGraph'],
+    };
+  }
+
+  it('selects eager-all for docs under cap', async () => {
+    // jsdom has no `navigator.deviceMemory`; calculateActiveFontCap falls
+    // back to 4GB → cap = 16. A single-font doc is comfortably under cap.
+    vi.resetModules();
+    scanDocFontsMock.mockReturnValue([{ family: 'A', weight: 400, italic: false }]);
+    const { bootstrapDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    const page = makePageWithScannedFonts([{ family: 'A', weight: 400, italic: false }]);
+    await bootstrapDocumentFonts(page);
+    expect(setSdfDocStrategyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ strategy: 'eager-all' }),
+    );
+  });
+
+  it('selects lazy-all for docs with > 2× cap fonts and emits a console warning', async () => {
+    // cap = 16 under jsdom fallback; 60 distinct tuples blows past 2×.
+    vi.resetModules();
+    const many = Array.from({ length: 60 }, (_, i) => ({
+      family: `F${i}`,
+      weight: 400,
+      italic: false,
+    }));
+    scanDocFontsMock.mockReturnValue(many);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { bootstrapDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    const page = makePageWithScannedFonts(many);
+    await bootstrapDocumentFonts(page);
+    expect(setSdfDocStrategyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ strategy: 'lazy-all' }),
+    );
+    expect(warnSpy).toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  it('selects eager-top-n for docs between cap and 2× cap, populating topNFamilies', async () => {
+    // cap = 16; 20 distinct tuples sits in the (cap, 2*cap] band.
+    vi.resetModules();
+    const fonts = Array.from({ length: 20 }, (_, i) => ({
+      family: `F${i}`,
+      weight: 400,
+      italic: false,
+    }));
+    scanDocFontsMock.mockReturnValue(fonts);
+    const { bootstrapDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    const page = makePageWithScannedFonts(fonts);
+    await bootstrapDocumentFonts(page);
+    const call = setSdfDocStrategyMock.mock.calls.at(-1)?.[0] as
+      | { strategy: string; topNFamilies?: Set<string> }
+      | undefined;
+    expect(call?.strategy).toBe('eager-top-n');
+    // v1 ranking is scan order; first `cap` families land in the eager set.
+    expect(call?.topNFamilies?.size).toBe(16);
+    expect(call?.topNFamilies?.has('F0')).toBe(true);
+    expect(call?.topNFamilies?.has('F15')).toBe(true);
+    expect(call?.topNFamilies?.has('F16')).toBe(false);
   });
 });
