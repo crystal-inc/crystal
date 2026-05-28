@@ -11,6 +11,7 @@ import {
   type SdfPrewarm,
   type ExtractedGlyphsByTypeface,
 } from '@repo/renderer';
+import axios from 'axios';
 // Vite resolves this to a content-hashed URL at build time so the worker
 // fetches the msdfgen WASM via the same CDN/origin as the rest of the app.
 // The bytes are then transferred to the worker via the one-shot `init-wasm`
@@ -23,6 +24,50 @@ let initialized = false;
 // `getSdfPrewarm()` so apps/web can pass it into `attachSdfReBakeObserver`
 // at per-doc bootstrap time. Null until init.
 let prewarmInstance: SdfPrewarm | null = null;
+
+// In-flight bake tracker. Every onFontRegistered firing increments;
+// `.finally` decrements. `whenSdfIdle` resolves once the count hits zero,
+// or immediately if it's already zero. Workspace bootstrap awaits this so
+// the canvas only mounts once the bundled-font bakes have landed — text
+// renders correctly on first paint instead of going invisible while bakes
+// trickle in.
+let inFlightBakes = 0;
+let idleResolvers: Array<() => void> = [];
+
+function trackBake<T>(promise: Promise<T>): Promise<T> {
+  inFlightBakes++;
+  return promise.finally(() => {
+    inFlightBakes--;
+    if (inFlightBakes === 0 && idleResolvers.length > 0) {
+      const resolvers = idleResolvers;
+      idleResolvers = [];
+      for (const r of resolvers) r();
+    }
+  });
+}
+
+/**
+ * Resolves once every bake triggered so far has finished (success OR
+ * failure). If no bakes are in flight, resolves immediately on the next
+ * microtask.
+ *
+ * Consumers (workspace bootstrap) await this to keep the "Loading..."
+ * screen up until the bundled fonts are paintable. The wait is naturally
+ * adaptive: warm cache → bakes finish in <50ms (imperceptible); cold start
+ * → ~100-300ms (briefly visible, but text renders correctly on first
+ * paint with no FOUT flicker).
+ *
+ * To switch to progressive-load later, just stop awaiting this in
+ * `bootstrapBundledFonts` — the canvas will mount immediately and the
+ * existing `onMsdfRegistered → markDirty` chain repaints text as bakes
+ * land.
+ */
+export function whenSdfIdle(): Promise<void> {
+  if (inFlightBakes === 0) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    idleResolvers.push(resolve);
+  });
+}
 
 // Mutable per-doc extractor. Installed by `bootstrapDocumentFonts` when a
 // new doc opens (via `setSdfDocExtractor(createDocSdfExtractor(scene))`).
@@ -64,21 +109,45 @@ export function initSdfPrewarmHost(): void {
 
   // Vite worker URL — see vite.config.ts worker bundling config.
   const worker = new Worker(new URL('@repo/renderer/sdfWorker', import.meta.url), { type: 'module' });
-  // The worker bakes via msdfgen-wasm and needs the WASM binary before its
-  // first generate request. Fetch + transfer the bytes here so the worker
-  // stays environment-agnostic. Fire-and-forget — the worker's first
-  // `generate` await chains through `getMsdfgenHost`, which throws if
-  // init-wasm hasn't landed yet. In practice the fetch resolves long before
-  // any font is registered, so the gating is harmless.
-  void fetch(msdfgenWasmUrl)
-    .then((res) => res.arrayBuffer())
-    .then((bytes) => {
-      worker.postMessage({ type: 'init-wasm', bytes }, [bytes]);
+  // [sdf-debug] Probe #16/17 — surface any worker startup / message-protocol
+  // failure that would otherwise be silent (`new Worker` does NOT throw on
+  // module load failure; the error lands here asynchronously).
+  worker.onerror = (ev) => {
+    console.error('[sdf-debug] worker.onerror', {
+      message: ev.message,
+      filename: ev.filename,
+      lineno: ev.lineno,
+    });
+  };
+  worker.onmessageerror = (ev) => {
+    console.error('[sdf-debug] worker.onmessageerror', { data: ev.data });
+  };
+  const workerHost = createSdfWorkerHost(worker);
+
+  // Fetch the msdfgen WASM and hand it to the worker via the host's
+  // handshake-gated `initWasm`. Axios for symmetry with
+  // `bootstrapInterFromTtf` — non-2xx responses throw with a structured
+  // error so we don't post an HTML error-page body as if it were WASM.
+  //
+  // `workerHost.initWasm` internally awaits `worker-ready` before posting,
+  // so this is safe to fire while the worker is still loading; the post
+  // queues behind the readiness gate. Without that gate the message could
+  // race the worker's ESM module load and be silently dropped (the
+  // original "msdfgen WASM not loaded" production bug).
+  const wasmFetchStart = performance.now();
+  console.log('[sdf-debug] sdfPrewarmHost.fetchWasm.start', { url: msdfgenWasmUrl });
+  axios
+    .get<ArrayBuffer>(msdfgenWasmUrl, { responseType: 'arraybuffer' })
+    .then((res) => {
+      console.log('[sdf-debug] sdfPrewarmHost.fetchWasm.done', {
+        elapsedMs: Math.round(performance.now() - wasmFetchStart),
+        byteLength: res.data.byteLength,
+      });
+      return workerHost.initWasm(res.data);
     })
-    .catch((err) => {
+    .catch((err: unknown) => {
       console.warn('[SDF prewarm] failed to load msdfgen WASM', err);
     });
-  const workerHost = createSdfWorkerHost(worker);
 
   // Shared bitmap font store — the prewarm threads it through
   // `buildDynamicBitmapFont` so each slice's glyph paths land under the
@@ -112,9 +181,15 @@ export function initSdfPrewarmHost(): void {
   prewarmInstance = prewarm;
 
   onFontRegistered((entry) => {
-    prewarm.onFontRegistered(entry).catch((err) => {
-      console.warn('[SDF prewarm] generation failed for', entry.family, err);
-    });
+    // Track via `trackBake` so `whenSdfIdle()` can await the full backlog.
+    // Workspace bootstrap awaits idle to gate the canvas mount on text-
+    // ready; the same hook is used per-doc to know when the doc's used
+    // fonts are renderable.
+    trackBake(
+      prewarm.onFontRegistered(entry).catch((err: unknown) => {
+        console.warn('[SDF prewarm] generation failed for', entry.family, err);
+      }),
+    );
   });
 }
 

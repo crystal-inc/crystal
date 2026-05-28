@@ -1,8 +1,7 @@
 import { useState, useRef } from 'react';
 import { FONT_LIST, FONT_CATEGORIES, type FontCategory } from '@/features/editor/core/fonts/fontList';
-import { loadGoogleFont, loadGoogleFontPreview } from '@/features/editor/core/fonts/loadFont';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
-import { useClickOutside, useMountEffect, useHoverIntent } from '@repo/shared/react';
+import { useClickOutside, useHoverIntent } from '@repo/shared/react';
 import { fontFamilyWithFallback } from '@repo/renderer';
 
 const HOVER_INTENT_MS = 120;
@@ -21,7 +20,6 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState<FontCategory | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
   useClickOutside(containerRef, () => setOpen(false), open);
 
   const filtered = FONT_LIST.filter((f) => {
@@ -77,7 +75,7 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
             ))}
           </div>
 
-          <div ref={listRef} className="max-h-72 overflow-y-auto">
+          <div className="max-h-72 overflow-y-auto">
             {grouped.map((group) => (
               <div key={group.value}>
                 <div className="px-3 py-1.5 text-[10px] text-foreground-tertiary font-medium">
@@ -89,19 +87,17 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
                     family={font.family}
                     selected={font.family === value}
                     onClick={() => {
-                      // DOM @font-face — keeps the picker preview rows in
-                      // the right typeface. Canvas-side registration is
-                      // the caller's responsibility (TextInputs has the
-                      // current weight + italic in scope, so it fires
-                      // ensureFontLoaded for the right tuple from its
-                      // onChange handler — keyboard nav + fast clicks +
-                      // programmatic clicks all flow through onChange).
-                      loadGoogleFont(font.family, font.weights);
+                      // Canvas-side registration is the consumer's job —
+                      // TextInputs has the current (weight, italic) tuple
+                      // in scope and fires `ensureFontLoaded` from its
+                      // onChange. Both registries (harfbuzzjs + document.fonts)
+                      // are populated in one go by `registerFont` inside
+                      // the loader, so picker only needs to commit the
+                      // family change here.
                       onChange(font.family);
                       setOpen(false);
                       setSearch('');
                     }}
-                    listRef={listRef}
                   />
                 ))}
               </div>
@@ -138,39 +134,21 @@ function FontOption({
   family,
   selected,
   onClick,
-  listRef,
 }: {
   family: string;
   selected: boolean;
   onClick: () => void;
-  listRef: React.RefObject<HTMLDivElement | null>;
 }) {
-  const ref = useRef<HTMLButtonElement>(null);
-
-  useMountEffect(() => {
-    const el = ref.current;
-    const root = listRef.current;
-    if (!el || !root) return;
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) {
-          loadGoogleFontPreview(family);
-          observer.disconnect();
-        }
-      },
-      { root, threshold: 0 },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  });
-
-  // Hover-preload: settle on a row → kick off the canvas-side binary fetch
-  // so click→render is instant. `useHoverIntent` handles the 120ms delay,
-  // pointerleave/blur cancellation, focus mirror for keyboard nav, and
-  // unmount cleanup. Manifest-unknown families resolve as a no-op; the
-  // explicit `.catch` swallows fetch errors so a Google Fonts 404 doesn't
-  // surface as an unhandled rejection per hovered row.
+  // Hover-preload: settle on a row → fetch + register the font binary so
+  // click → canvas render is instant (matches the live-preview UX mature
+  // design tools converge on). One call covers BOTH canvas (harfbuzzjs)
+  // and DOM (`document.fonts`) because
+  // `registerFont` inside the loader handles both registries. `useHoverIntent`
+  // handles the 120ms intent delay, pointerleave/blur cancellation, focus
+  // mirror for keyboard nav, and unmount cleanup so a sweep through the
+  // picker doesn't fetch every hovered row. Manifest-unknown families
+  // resolve as a no-op; the explicit `.catch` swallows fetch errors so a
+  // CDN 404 doesn't surface as an unhandled rejection.
   const hoverBindings = useHoverIntent(() => {
     getSharedFontLoader()
       .ensureFontLoaded(family, 400, false)
@@ -178,12 +156,10 @@ function FontOption({
         // Loader marks the slot 'failed' so future hovers don't retry; no
         // need to log per-hover (one console.warn would spam during sweep).
       });
-    loadGoogleFontPreview(family);
   }, HOVER_INTENT_MS);
 
   return (
     <button
-      ref={ref}
       type="button"
       onClick={onClick}
       {...hoverBindings}

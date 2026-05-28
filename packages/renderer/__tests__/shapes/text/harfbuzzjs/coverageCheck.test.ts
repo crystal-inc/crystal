@@ -9,8 +9,9 @@ type FakeFontFace = {
   load: ReturnType<typeof vi.fn>;
 };
 
-// Real Inter Variable TTF — bundled with apps/web. Used so the hb.Font
-// handed to coverageCheck has a real cmap we can probe for known glyphs.
+// Inter Variable TTF — canonical copy lives in apps/web/src/assets/fonts/.
+// Used so the hb.Font handed to coverageCheck has a real cmap we can probe
+// for known glyphs.
 const INTER_TTF_PATH = join(
   __dirname,
   '../../../../../../apps/web/src/assets/fonts/InterVariable.ttf',

@@ -37,7 +37,7 @@ import { attachSelectionPruning } from './selectionPruning';
 import { installAi, type AiProviders } from '@repo/ai';
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
-import { bootstrapDocumentFonts } from '../fonts/bootstrapWebFonts';
+import { bootstrapBundledFonts, bootstrapDocumentFonts } from '../fonts/bootstrapWebFonts';
 
 type BootState =
   | { state: 'loading'; doc: null }
@@ -116,12 +116,19 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
 
     useActivePageStore.getState().setActivePageId(firstPage.id);
 
+    // Block the "Loading..." → "ready" transition until the bundled fonts
+    // (Inter + variants) are renderable on the canvas: harfbuzzjs ready,
+    // msdfgen WASM loaded, MSDF atlases baked. Naturally adaptive —
+    // resolves in <50ms on warm cache, ~100-300ms on cold start. See
+    // `bootstrapBundledFonts` header for the trade-off rationale and the
+    // one-line switch to progressive-load if we ever flip it.
+    await bootstrapBundledFonts();
+
     // Document pre-scan: fan out parallel fetches for every (family,
-    // weight, italic) tuple the doc references. Fire-and-forget — the
-    // bundled Inter fallback paints immediately while lazy fonts load,
-    // and the loader's `onFontLoaded` callback (wired in the renderer)
-    // triggers a re-render once each binary lands.
-    bootstrapDocumentFonts(firstPage).catch((err) => {
+    // weight, italic) tuple the doc references. Fire-and-forget — bundled
+    // Inter is already painting, and the loader's `onFontLoaded` callback
+    // triggers a re-render once each doc-specific binary lands.
+    bootstrapDocumentFonts(firstPage).catch((err: unknown) => {
       console.warn('[useBootstrapWorkspace] document font prescan failed', err);
     });
 

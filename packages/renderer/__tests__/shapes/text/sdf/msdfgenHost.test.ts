@@ -12,6 +12,10 @@ const WASM_PATH = join(
   __dirname,
   '../../../../node_modules/msdfgen-wasm/wasm/msdfgen.wasm',
 );
+// Inter Variable TTF — canonical copy lives in apps/web/src/assets/fonts/
+// (where Vite bundles it at runtime). Tests read directly from that location
+// to avoid an 843KB duplicate; the asset is conceptually shared between the
+// runtime entrypoint and the renderer's bake pipeline tests.
 const INTER_TTF_PATH = join(
   __dirname,
   '../../../../../../apps/web/src/assets/fonts/InterVariable.ttf',

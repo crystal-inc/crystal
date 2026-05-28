@@ -104,6 +104,16 @@ vi.mock('@/env', () => ({
   env: { MODE: 'test' },
 }));
 
+// The real bootstrap awaits `bootstrapBundledFonts` (which fetches Inter
+// TTFs, drives the SDF worker, and waits on `whenSdfIdle`). None of that
+// matters for the StrictMode-race tests that live here — stub it to a
+// resolved no-op so the bootstrap completes synchronously. `bootstrapDocumentFonts`
+// also has to resolve (the bootstrap fires it fire-and-forget).
+vi.mock('../../fonts/bootstrapWebFonts', () => ({
+  bootstrapBundledFonts: vi.fn(() => Promise.resolve()),
+  bootstrapDocumentFonts: vi.fn(() => Promise.resolve({ scanned: [], failed: [] })),
+}));
+
 // `useBootstrapWorkspace` also indirectly references `attachPagesPruning` and
 // `attachActivePageGuard` — they live in the same file's helpers, so they
 // don't need mocking. (If a future refactor moves them to a separate module,

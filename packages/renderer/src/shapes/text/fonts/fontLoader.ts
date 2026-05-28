@@ -14,7 +14,7 @@
  *   - For `variable: true` entries, a single URL covers every weight in the
  *     family; we register it once at `weight=400, italic=false` (matching
  *     the bundled-Inter convention) and consider every weight resolved.
- *   - For static fonts, one fetch + register per (weight, italic) pair.
+ *   - For single-weight entries, one fetch + register per (weight, italic) pair.
  *   - Fetch failures bubble out of the promise AND mark the slot `'failed'`
  *     so subsequent calls don't retry on every recompute tick. Callers can
  *     observe `getLoadState` to surface UI / telemetry.
@@ -92,8 +92,9 @@ export interface FontLoader {
   getLoadState(family: string, weight: number, italic: boolean): FontLoadState;
   /**
    * Subscribe to "a new (family, weight, italic) just finished loading".
-   * The atlas service uses this to nudge the engine to re-render once the
-   * font that was missing in the last paint becomes available.
+   * The SDF prewarm uses this to kick the bake pipeline once the font
+   * binary arrives; the engine re-renders when the resulting BitmapFont
+   * lands via `onMsdfRegistered`.
    */
   onFontLoaded(listener: (family: string, weight: number, italic: boolean) => void): () => void;
   /** Detach all listeners; in-flight fetches keep running but are orphaned. */
@@ -538,7 +539,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
             italic: canonicalItalic,
           });
           // Fire-and-forget — bump LRU position without blocking the caller.
-          void touchFont(entry.family, canonicalWeight, canonicalItalic, 'google');
+          touchFont(entry.family, canonicalWeight, canonicalItalic, 'google');
           setState(entry.family, canonicalWeight, canonicalItalic, 'loaded');
           return;
         }
@@ -562,7 +563,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           // Persist before registerFont so the cache is hot even if
           // registerFont throws (we still have the binary worth keeping).
           // Fire-and-forget — never block the user-facing path on IDB.
-          void persistFont({
+          persistFont({
             family: entry.family,
             weight: canonicalWeight,
             italic: canonicalItalic,
@@ -712,7 +713,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
         // `startFetch` reads back and registers — non-canonical subsets
         // (latin-ext, Cyrillic, …) re-fetch from CSS on the rare miss path.
         if (isCanonical) {
-          void persistFont({
+          persistFont({
             family: entry.family,
             weight: canonicalWeight,
             italic: canonicalItalic,

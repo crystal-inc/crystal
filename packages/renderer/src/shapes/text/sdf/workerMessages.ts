@@ -6,12 +6,23 @@
  * index into the concatenated sdfBitmaps buffer so callers can slice
  * without a memcpy.
  *
- * Two outbound message types from host to worker:
- *   - `init-wasm` — sent once at worker spin-up. Carries the msdfgen WASM
- *     binary the worker needs to bake glyphs. Must arrive before the first
- *     `generate` request, otherwise the worker rejects with an error.
- *   - `generate` — per-bake request. The worker uses msdfgenHost to bake
- *     one MSDF bitmap per codepoint and returns a batched response.
+ * Boot handshake (three messages, in order):
+ *   1. Worker → Host: `worker-ready`. Sent by the worker as soon as its
+ *      `self.onmessage` handler is registered. Tells the host it is safe to
+ *      send `init-wasm` — without this gate the host's `postMessage` can
+ *      race the worker's module load and the message silently disappears
+ *      under some browser / bundler combinations.
+ *   2. Host → Worker: `init-wasm`. Sent after `worker-ready`. Carries the
+ *      msdfgen WASM binary.
+ *   3. Worker → Host: `init-wasm-ack`. Sent after the worker stores the
+ *      bytes. The host treats this as the "WASM is loaded" gate; it holds
+ *      back every `generate` post until this lands.
+ *
+ * After the handshake completes, normal request/response begins:
+ *   - Host → Worker: `generate` — per-bake request. The worker uses
+ *     msdfgenHost to bake one MSDF bitmap per codepoint and returns a
+ *     batched response.
+ *   - Worker → Host: `generated` or `error` (correlated by `requestId`).
  */
 
 export interface SdfGenRequest {
@@ -157,5 +168,24 @@ export interface SdfGenError {
   message: string;
 }
 
-export type WorkerToHost = SdfGenResponse | SdfGenError;
+/**
+ * Boot handshake — worker → host. Sent once, right after the worker
+ * registers its `self.onmessage` handler. The host uses this as the gate
+ * for sending `init-wasm`; without it the WASM init message can race the
+ * worker's module load and be lost.
+ */
+export interface SdfWorkerReady {
+  type: 'worker-ready';
+}
+
+/**
+ * Boot handshake — worker → host. Sent once after the worker stores the
+ * msdfgen WASM bytes from `init-wasm`. Resolves the host-side `wasmReady`
+ * promise that gates every outgoing `generate`.
+ */
+export interface SdfInitWasmAck {
+  type: 'init-wasm-ack';
+}
+
+export type WorkerToHost = SdfGenResponse | SdfGenError | SdfWorkerReady | SdfInitWasmAck;
 export type HostToWorker = SdfGenRequest | SdfInitWasmRequest;

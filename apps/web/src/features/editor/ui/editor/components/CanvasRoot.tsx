@@ -1,7 +1,4 @@
 import { useRef, useMemo, type ReactNode } from 'react';
-import { useMountEffect } from '@repo/shared/react';
-import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
-import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { useImageDragDetection } from '../hooks/useImageDragDetection';
@@ -10,22 +7,11 @@ import { useImageDragDetection } from '../hooks/useImageDragDetection';
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { isDraggingImage, handlers } = useImageDragDetection();
-
-  useMountEffect(() => {
-    loadGoogleFont('Inter', [100, 200, 300, 400, 500, 600, 700, 800, 900]);
-    // Register the bundled Inter TTF with harfbuzzjs + the browser FontFace
-    // API. The engine's TextShape requires a registered typeface before any
-    // glyph rasterizes — TextShape skips runs whose family isn't yet
-    // registered and the next recompute picks up the now-registered face.
-    // `.catch()` so a transient bootstrap failure (e.g. network glitch on
-    // the bundled TTF) doesn't surface as an unhandled rejection. The
-    // bootstrap function itself resets its memoized promise on failure so
-    // a future caller can retry — for now we just log; UI-level retry is
-    // a follow-up if user reports come in.
-    bootstrapBundledFonts().catch((err) => {
-      console.error('[EditorCanvasRoot] font bootstrap failed:', err);
-    });
-  });
+  // Inter is registered with both harfbuzzjs (SDF) AND `document.fonts`
+  // (CSS @font-face / Canvas2D measurement) upstream in
+  // `bootstrapBundledFonts` — by the time this component mounts the
+  // canvas can paint Inter and the PM contenteditable can resolve the
+  // CSS face. No per-mount font-loading work belongs here.
 
   // Engine lifecycle + preview consumer + viewport-size tracking. All
   // container-mount concerns live behind this hook.

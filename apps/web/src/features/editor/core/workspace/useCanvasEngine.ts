@@ -62,7 +62,15 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       // the CSS FontFaceSet. Without this kick the engine never knows to
       // retry a text node whose first recompute happened before its MSDF
       // landed, and the run renders blank until something else dirties it.
-      const offMsdf = onMsdfRegistered(() => engine.markDirty());
+      const offMsdf = onMsdfRegistered((entry) => {
+        // [sdf-debug] Probe #9 — engine receives MSDF-registered notification.
+        console.log('[sdf-debug] engine.onMsdfRegistered → markDirty', {
+          family: entry.family,
+          weight: entry.weight,
+          italic: entry.italic,
+        });
+        engine.markDirty();
+      });
 
       fontTeardown = () => {
         document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);

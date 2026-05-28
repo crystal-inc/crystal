@@ -42,7 +42,10 @@ vi.mock('pixi.js', () => {
     alpha = 1;
     destroy = vi.fn();
   }
-  return { BitmapText: FakeBitmapText };
+  return {
+    BitmapText: FakeBitmapText,
+    Cache: { has: () => false, get: () => null },
+  };
 });
 
 import { BitmapText } from 'pixi.js';
@@ -106,9 +109,10 @@ describe('TextShape — Inter routes to MSDF', () => {
   });
 
   it('Inter italic + bold variants key independently on the registry', () => {
-    // Stage C registers each Inter variant (Regular / Italic / Bold /
-    // BoldItalic) as its own entry. The dispatch must distinguish them so
-    // an italic run doesn't pick up the regular face's BitmapFont.
+    // `bootstrapInterFromTtf` registers each Inter variant (Regular /
+    // Italic / Bold / BoldItalic) as its own entry. The dispatch must
+    // distinguish them so an italic run doesn't pick up the regular
+    // face's BitmapFont.
     registerMsdfFont({
       family: 'Inter',
       weight: 400,

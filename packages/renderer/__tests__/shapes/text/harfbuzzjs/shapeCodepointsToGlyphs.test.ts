@@ -9,7 +9,8 @@ type FakeFontFace = {
   load: ReturnType<typeof vi.fn>;
 };
 
-// Real Inter Variable TTF — bundled at apps/web/src/assets/fonts/.
+// Inter Variable TTF — canonical copy lives in apps/web/src/assets/fonts/.
+// Tests read directly from that runtime location to avoid an 843KB duplicate.
 const INTER_TTF_PATH = join(
   __dirname,
   '../../../../../../apps/web/src/assets/fonts/InterVariable.ttf',

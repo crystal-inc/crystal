@@ -15,7 +15,7 @@ import {
   type NodeReadMode,
   type TextEditScope,
 } from '@/features/editor/core/text/editScope';
-import type { Node as PMNode } from 'prosemirror-model';
+import type { Mark, Node as PMNode } from 'prosemirror-model';
 
 export type TextFieldValue<T> = WithMixed<T>;
 
@@ -110,7 +110,7 @@ function walkRuns(
  * stored cursor could lag the fragment. We clamp to the doc's bounds rather
  * than letting `resolve()` throw.
  */
-function resolveMarksAt(doc: PMNode, pos: number): readonly import('prosemirror-model').Mark[] | null {
+function resolveMarksAt(doc: PMNode, pos: number): readonly Mark[] | null {
   const clamped = Math.max(0, Math.min(pos, doc.content.size));
   try {
     return doc.resolve(clamped).marks();

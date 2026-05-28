@@ -62,11 +62,10 @@ export interface RegisteredFont {
    * when ONE variable-font buffer is registered under MULTIPLE
    * (weight, italic) slots — e.g. bundled `InterVariable-Italic.ttf`
    * registered at both (Inter, 400, italic) AND (Inter, 700, italic) so
-   * we can lazy-bake italic + bold-italic from one binary without
-   * shipping a separate static MSDF atlas for each. Each slot stores its
-   * own axes so the worker knows what weight to bake at.
+   * we can lazy-bake italic + bold-italic from one binary. Each slot
+   * stores its own axes so the worker knows what weight to bake at.
    *
-   * Absent (= empty axes) for static / single-weight registrations.
+   * Absent (= empty axes) for single-weight registrations.
    */
   defaultAxes?: Readonly<Record<string, number>>;
 }

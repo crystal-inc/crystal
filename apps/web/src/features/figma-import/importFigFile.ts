@@ -10,31 +10,16 @@
 import { WorkspaceDoc } from '@repo/workspace';
 import type { BaseNode } from '@repo/engine/nodes';
 import { maybeCleanupNode } from '@repo/engine/operations';
-import { parseFigFile, type FigmaNodeChange } from './parseFigFile';
+import { parseFigFile } from './parseFigFile';
 import { buildTree } from './buildTree';
 import { convertFigmaTree, buildComponentLibrary } from './convertNode';
-import { parseFontWeight } from './convertText';
-import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
 
-/**
- * Load every Google font the document actually uses (family + the weights that
- * appear), so PixiJS renders the imported text in the right typeface instead of
- * a fallback. The app otherwise only loads Inter on canvas mount.
- */
-function loadDocumentFonts(nodeChanges: FigmaNodeChange[]): void {
-  const byFamily = new Map<string, Set<number>>();
-  for (const nc of nodeChanges) {
-    if (nc.type !== 'TEXT') continue;
-    const family = nc.fontName?.family;
-    if (!family) continue;
-    const weights = byFamily.get(family) ?? new Set<number>();
-    weights.add(parseFontWeight(nc.fontName?.style));
-    byFamily.set(family, weights);
-  }
-  for (const [family, weights] of byFamily) {
-    loadGoogleFont(family, [...weights].sort((a, b) => a - b));
-  }
-}
+// Document fonts (Roboto, Pacifico, …) are NOT loaded at import time —
+// the parse step only produces a workspace doc on disk. When the user
+// later opens that workspace (`PrimaryLayout` → `useBootstrapWorkspace`
+// → `bootstrapDocumentFonts`), the boot scans the doc's text nodes and
+// fans out parallel `ensureFontLoaded` calls. Same flow as any other
+// workspace open.
 
 export interface FigmaImportResult {
   workspaceId: string;
@@ -45,7 +30,6 @@ export interface FigmaImportResult {
 
 export async function importFigFile(file: File): Promise<FigmaImportResult> {
   const { nodeChanges, blobs, zipImages } = await parseFigFile(file);
-  loadDocumentFonts(nodeChanges);
   const tree = buildTree(nodeChanges);
 
   // tree root is DOCUMENT, children are CANVAS (pages)
