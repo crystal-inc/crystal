@@ -81,7 +81,6 @@ export interface FontHandle {
    * single-glyph reload churn).
    */
   setCharset(codepoints: readonly number[]): void;
-  dispose(): void;
 }
 
 export interface FontMetrics {
@@ -245,12 +244,7 @@ export async function createMsdfgenHost(
         };
       }
 
-      function dispose(): void {
-        // No explicit teardown — Msdfgen holds a module-level instance and
-        // automatically unloads the prior font on the next loadFont call.
-      }
-
-      return { metrics, bakeGlyph, setCharset, dispose };
+      return { metrics, bakeGlyph, setCharset };
     },
   };
 }
