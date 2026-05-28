@@ -7,6 +7,7 @@ import {
   buildDynamicBitmapFont,
   clearMsdfFontEntry,
   extractAllCodepointsFromFace,
+  hasMsdfFont,
   SDF_PXRANGE,
   MSDF_GLYPH_SIZE,
   type RegisteredFont,
@@ -165,7 +166,7 @@ export function initSdfPrewarmHost(): void {
 
   // Fetch the msdfgen WASM and hand it to the worker via the host's
   // handshake-gated `initWasm`. Axios for symmetry with
-  // `bootstrapInterFromTtf` — non-2xx responses throw with a structured
+  // `bootstrapInterFromMsdf` — non-2xx responses throw with a structured
   // error so we don't post an HTML error-page body as if it were WASM.
   //
   // `workerHost.initWasm` internally awaits `worker-ready` before posting,
@@ -261,6 +262,23 @@ export function initSdfPrewarmHost(): void {
   prewarmInstance = prewarm;
 
   onFontRegistered((entry) => {
+    // Skip bake when a static MSDF atlas is already registered for this
+    // canonical slot. `bootstrapInterFromMsdf` lands the four Inter
+    // (weight, italic) atlases under the MSDF registry BEFORE registering
+    // the underlying TTF buffers with harfbuzzjs; by the time this
+    // listener fires for the Inter `registerFont` calls, hasMsdfFont
+    // returns true and we avoid the redundant ~2820-glyph cmap bake per
+    // slot that previously held the cold-start canvas mount for 60s+.
+    //
+    // Subset registrations (entry.subsetTag !== undefined — e.g. the
+    // latin-ext binary fetched on first Polish-codepoint encounter)
+    // bypass this gate so newly-arrived subsets bake normally; the
+    // static atlas doesn't cover those scripts. The sdfReBakeObserver
+    // independently handles the typed-new-character path inside the
+    // static-atlas coverage.
+    if (entry.subsetTag === undefined && hasMsdfFont(entry.family, entry.weight, entry.italic)) {
+      return;
+    }
     // Track via `trackBake` so `whenSdfIdle()` can await the full backlog.
     // Workspace bootstrap awaits idle to gate the canvas mount on text-
     // ready; the same hook is used per-doc to know when the doc's used

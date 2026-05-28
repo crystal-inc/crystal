@@ -19,7 +19,7 @@ import type { WorkspacePage } from '@repo/workspace';
 import { FONT_LIST } from './fontList';
 import { buildFontManifest } from './fontManifest';
 import { BUILTIN_CJK_FALLBACK_MANIFEST } from './cjkFallbackManifest';
-import { bootstrapInterFromTtf } from './bootstrapInterFromTtf';
+import { bootstrapInterFromMsdf } from './bootstrapInterFromMsdf';
 import {
   initSdfPrewarmHost,
   setSdfDocExtractor,
@@ -52,19 +52,18 @@ let bootstrapped: Promise<void> | null = null;
  * `loadHarfBuzz` internally) AFTER the first font arrives — serializing
  * the two steps on workspace open.
  *
- * Inter is bootstrapped through `bootstrapInterFromTtf` — a single
- * unified pipeline (same as every other dynamic font). Every font is baked
- * at runtime by the SDF worker through `msdfgen-wasm`, and the existing
- * `sdfPrewarm` / `sdfReBakeObserver` flow picks up Inter on
- * `onFontRegistered` just like Roboto, Montserrat, etc.
+ * Inter is bootstrapped through `bootstrapInterFromMsdf` — Basic Latin
+ * (0x20-0x7E) is paintable on first frame from pre-baked static MSDF
+ * atlases shipped at `public/fonts/inter-msdf/`. Other scripts
+ * (latin-ext / cyrillic / greek / vietnamese) still flow through the
+ * existing `subsetLoadObserver` → fontLoader → `onFontRegistered` →
+ * SDF prewarm bake pipeline the first time a covered codepoint appears
+ * in the doc.
  *
- * Progressive-load (post-eager-subset-bake): the returned Promise resolves
- * as soon as Inter is REGISTERED with harfbuzzjs — NOT after every glyph
- * bake completes. With eager subset extraction each Inter (weight, italic)
- * slot dispatches ~2800 glyph bakes; waiting for the full backlog held the
- * cold-cache user on "Loading..." for tens of seconds. The canvas mounts
- * immediately and `onMsdfRegistered → engine.markDirty()` repaints each
- * text run the moment its slot's bake lands.
+ * Net effect: the cold-cache boot drops from 60s+ (eager runtime bake of
+ * all four Inter (weight, italic) cmaps × ~2820 codepoints each) to
+ * ~1-2s (four atlas fetches in parallel + harfbuzzjs registration). The
+ * canvas mounts as soon as both phases land.
  */
 export function bootstrapBundledFonts(): Promise<void> {
   if (bootstrapped) return bootstrapped;
@@ -79,24 +78,18 @@ export function bootstrapBundledFonts(): Promise<void> {
     // bridge no-ops until an extractor lands.
     initSdfPrewarmHost();
     try {
-      // Register Inter (all 4 weight/italic slots) from bundled TTFs.
-      // This fires `onFontRegistered` for each slot, which kicks the SDF
-      // prewarm bake pipeline — identical flow to every other dynamic
-      // font registration.
-      await bootstrapInterFromTtf();
+      // Register Inter (all 4 weight/italic slots) from static MSDF
+      // atlases + bundled TTFs. The MSDF entries are placed under the
+      // canonical Cache + registry keys BEFORE harfbuzzjs registration
+      // fires onFontRegistered, so the SDF prewarm listener observes
+      // `hasMsdfFont === true` for each slot and skips re-baking the
+      // cmap at boot.
+      await bootstrapInterFromMsdf();
       // Belt-and-braces: ensure harfbuzzjs is fully ready before we
       // resolve. `registerFont` already awaits it internally, but if a
       // future caller observes `bootstrapped` resolution to gate
       // HB-dependent work, this guarantees the WASM is live.
       await hbPromise;
-      // Progressive-load: do NOT await `whenSdfIdle()`. With the eager-
-      // subset bake each Inter (weight, italic) slot dispatches ~2800
-      // glyph bakes — blocking the canvas mount on the full backlog kept
-      // the user on "Loading..." for tens of seconds on cold cache. The
-      // canvas mounts as soon as harfbuzzjs is ready; `onMsdfRegistered →
-      // engine.markDirty()` repaints each text run the moment its slot's
-      // bake lands. Brief invisible-text window for any pre-existing text
-      // node, but new docs are empty so the user sees nothing missing.
     } catch (err) {
       // Reset so a subsequent call can retry — without this, a transient
       // network failure permanently breaks text rendering until reload.

@@ -91,7 +91,7 @@ export function attachFontLoadObserver(
       // ANY variant of this family already has MSDF — the family was
       // bootstrapped, the exact tuple just hasn't finished baking yet.
       // Example: Inter Regular has registered + baked but Inter italic
-      // bake is still in flight (kicked off by `bootstrapInterFromTtf`
+      // bake is still in flight (kicked off by `bootstrapInterFromMsdf`
       // registering the italic TTF). Firing `ensureFontLoaded` here would
       // either no-op (the
       // loader's in-flight coalesce) OR — worse — race against the
