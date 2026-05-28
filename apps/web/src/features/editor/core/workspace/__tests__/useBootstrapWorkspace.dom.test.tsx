@@ -108,11 +108,13 @@ vi.mock('@/env', () => ({
 // static Inter MSDF atlases + registers the TTFs with harfbuzzjs). None
 // of that matters for the StrictMode-race tests that live here — stub
 // it to a resolved no-op so the bootstrap completes synchronously.
-// `bootstrapDocumentFonts` also has to resolve (the bootstrap fires it
-// fire-and-forget).
+// `loadDocumentFonts` also has to resolve (the bootstrap fires it
+// fire-and-forget), and the observer attach + dispose are no-ops here.
 vi.mock('../../fonts/bootstrapWebFonts', () => ({
   bootstrapBundledFonts: vi.fn(() => Promise.resolve()),
-  bootstrapDocumentFonts: vi.fn(() => Promise.resolve({ scanned: [], failed: [] })),
+  loadDocumentFonts: vi.fn(() => Promise.resolve({ scanned: [], failed: [] })),
+  attachDocObserversForScene: vi.fn(),
+  disposeBootstrappedDocumentFonts: vi.fn(),
 }));
 
 // `useBootstrapWorkspace` also indirectly references `attachPagesPruning` and

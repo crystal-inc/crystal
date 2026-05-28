@@ -37,7 +37,12 @@ import { attachSelectionPruning } from './selectionPruning';
 import { installAi, type AiProviders } from '@repo/ai';
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
-import { bootstrapBundledFonts, bootstrapDocumentFonts } from '../fonts/bootstrapWebFonts';
+import {
+  bootstrapBundledFonts,
+  loadDocumentFonts,
+  attachDocObserversForScene,
+  disposeBootstrappedDocumentFonts,
+} from '../fonts/bootstrapWebFonts';
 
 type BootState =
   | { state: 'loading'; doc: null }
@@ -124,11 +129,18 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     // one-line switch to progressive-load if we ever flip it.
     await bootstrapBundledFonts();
 
+    // Attach the per-doc font observers (SDF re-bake, subset load, font
+    // load) to the first page's scene BEFORE the document warm-cache fan-
+    // out — `loadDocumentFonts` may register fonts via warm cache, and the
+    // observers' subscribeAll listeners must already be wired so the SDF
+    // re-bake fires on the resulting registrations.
+    attachDocObserversForScene(firstPage.sceneGraph);
+
     // Document pre-scan: fan out parallel fetches for every (family,
     // weight, italic) tuple the doc references. Fire-and-forget — bundled
     // Inter is already painting, and the loader's `onFontLoaded` callback
     // triggers a re-render once each doc-specific binary lands.
-    bootstrapDocumentFonts(firstPage).catch((err: unknown) => {
+    loadDocumentFonts(firstPage).catch((err: unknown) => {
       console.warn('[useBootstrapWorkspace] document font prescan failed', err);
     });
 
@@ -150,6 +162,11 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
         sceneSync();
         pruningSync();
         activePageGuard();
+        // Detach the per-doc font observers BEFORE doc.destroy(). Without
+        // this, the observers stay attached to a freshly-destroyed
+        // SceneGraph, leaking their captured Sets (`attempted`, `inFlight`)
+        // + scene + loader refs on every workspace close.
+        disposeBootstrappedDocumentFonts();
         useActivePageStore.getState().setActivePageId(null);
         // Fire-and-forget: IDB teardown is async but we don't need to block
         // the effect cleanup on it.
@@ -200,6 +217,13 @@ async function stampWorkspaceIndex(workspaceId: string): Promise<void> {
 /**
  * Wire the active page's SceneGraph into the scene store shim and re-point it
  * whenever the user switches page. Returns a teardown that detaches both.
+ *
+ * Page switches ALSO re-attach the per-doc font observers to the new page's
+ * scene (`attachDocObserversForScene`). Without this, the SDF re-bake +
+ * subset-load + font-load observers stay subscribed to the FIRST page's
+ * SceneGraph forever — typing into page 2+ would silently fail to trigger
+ * SDF bakes when a new tuple lands, and page 1's stale scene would keep
+ * receiving callbacks the user can no longer observe.
  */
 function attachActivePageScene(doc: WorkspaceDoc, firstPage: WorkspacePage): () => void {
   let sceneUnsub = attachSceneGraph(firstPage.sceneGraph);
@@ -211,6 +235,7 @@ function attachActivePageScene(doc: WorkspaceDoc, firstPage: WorkspacePage): () 
     if (!nextPage) return;
     sceneUnsub();
     sceneUnsub = attachSceneGraph(nextPage.sceneGraph);
+    attachDocObserversForScene(nextPage.sceneGraph);
   });
 
   return () => {

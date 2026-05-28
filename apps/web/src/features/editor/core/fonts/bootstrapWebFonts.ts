@@ -73,9 +73,9 @@ export function bootstrapBundledFonts(): Promise<void> {
     // this same in-flight promise instead of starting a fresh init.
     const hbPromise = loadHarfBuzz();
     // Spin up SDF prewarm. The per-doc glyph extractor is installed
-    // separately by `bootstrapDocumentFonts` (via `setSdfDocExtractor`) so
-    // the host can be initialised before any doc has opened — the prewarm
-    // bridge no-ops until an extractor lands.
+    // separately by `attachDocObserversForScene` (via `setSdfDocExtractor`)
+    // so the host can be initialised before any doc has opened — the
+    // prewarm bridge no-ops until an extractor lands.
     initSdfPrewarmHost();
     try {
       // Register Inter (all 4 weight/italic slots) from static MSDF
@@ -110,7 +110,7 @@ let sharedLoader: FontLoader | null = null;
  * Lazily-constructed singleton font loader. Apps that wire their own
  * manifest source (paid catalog, brand-internal mirror, on-prem subset)
  * can swap it by calling `setSharedFontLoader(loader)` before any call to
- * `bootstrapDocumentFonts` — until then this defaults to a manifest built
+ * `loadDocumentFonts` — until then this defaults to a manifest built
  * from `FONT_LIST` (the designer-visible picker catalog) routed through
  * the Google Fonts CSS2 API via `urlType: 'css-then-binary'`.
  *
@@ -169,72 +169,103 @@ export interface DocumentFontBootstrapResult {
 }
 
 // Per-doc tear-down for the SDF re-bake observer + subset-load observer +
-// font-load observer. Each `bootstrapDocumentFonts` call detaches prior
+// font-load observer. Each `attachDocObserversForScene` call detaches prior
 // subscriptions (if any) before attaching fresh ones, so page switches
 // don't accumulate listeners against stale SceneGraphs.
 let activeReBakeUnsub: (() => void) | null = null;
 let activeSubsetLoadUnsub: (() => void) | null = null;
 let activeFontLoadUnsub: (() => void) | null = null;
 
-export async function bootstrapDocumentFonts(
-  page: Pick<WorkspacePage, 'sceneGraph'>,
+/**
+ * Attach the three per-doc observers (SDF re-bake, subset load, font load)
+ * to the supplied scene. Idempotent — detaches any previously-attached
+ * observers (typically from a previous page) before installing fresh ones.
+ *
+ * Also re-installs the SDF doc extractor (`setSdfDocExtractor(...)`) so the
+ * prewarm bridge resolves codepoints against the new scene's text nodes.
+ * Without this, dynamic font loads fired on page 2 would still walk page 1's
+ * doc for codepoints — typing into page 2 would have silently failed to
+ * trigger SDF re-bakes when a new tuple landed.
+ *
+ * Three observers:
+ *   - sdfReBake — closes the "type new chars into an already-baked font"
+ *     gap by re-firing prewarm.onFontRegistered on text mutations
+ *   - subsetLoad — closes the "non-latin char with subset not yet fetched"
+ *     gap by calling loader.ensureSubsetForCodepoint on each uncovered
+ *     codepoint that appears in the doc
+ *   - fontLoad — closes the "new (family, weight, italic) tuple introduced
+ *     post-bootstrap" gap (multiplayer peer / paste / AI / undo restoring
+ *     a node with previously-evicted font). Calls loader.ensureFontLoaded
+ *     for any unregistered tuple referenced by a text node.
+ *
+ * The prewarm host + loader are singletons created once at app boot, so we
+ * only refresh the per-scene binding here.
+ */
+export function attachDocObserversForScene(
+  scene: WorkspacePage['sceneGraph'],
   loader: FontLoader = getSharedFontLoader(),
-): Promise<DocumentFontBootstrapResult> {
-  // Defensive: `bootstrapBundledFonts` is the only caller of
-  // `initSdfPrewarmHost`, and it runs from CanvasRoot mount. Workspace
-  // bootstrap (which invokes `bootstrapDocumentFonts`) can fire BEFORE
-  // CanvasRoot mounts — in which case `getSdfPrewarm()` returns null and
-  // the re-bake observer below silently no-ops, leaving the typed-new-
-  // character gap open. Calling init here guarantees the prewarm singleton
-  // exists no matter which path mounts first. `initSdfPrewarmHost` is
-  // idempotent, so the CanvasRoot mount path stays a safe no-op.
+): void {
+  // Defensive: workspace bootstrap can fire BEFORE CanvasRoot mounts, in
+  // which case `getSdfPrewarm()` returns null and the re-bake observer
+  // below silently no-ops. `initSdfPrewarmHost` is idempotent — calling it
+  // here guarantees the prewarm singleton exists no matter which path
+  // mounts first.
   initSdfPrewarmHost();
 
   // Install the per-doc glyph extractor BEFORE any font binary can land —
   // dynamic font loads (FontPicker hover, ensureFontLoaded) fire
   // `onFontRegistered` whenever they finish, and the SDF prewarm bridge
-  // consults whatever extractor is currently installed. Without this set,
-  // dynamic fonts would fall through to the bitmap pipeline forever.
-  setSdfDocExtractor(createDocSdfExtractor(page.sceneGraph));
+  // consults whatever extractor is currently installed.
+  setSdfDocExtractor(createDocSdfExtractor(scene));
 
-  // Detach any prior observers, then attach fresh ones to the new scene.
-  // Without this, page switches leave prior subscriptions wired to an
-  // orphaned SceneGraph — harmless functionally, but the leak compounds
-  // across many opens. Three observers:
-  //   - sdfReBake — closes the "type new chars into an already-baked
-  //     font" gap by re-firing prewarm.onFontRegistered on text mutations
-  //   - subsetLoad — closes the "non-latin char with subset not yet
-  //     fetched" gap by calling loader.ensureSubsetForCodepoint on each
-  //     uncovered codepoint that appears in the doc
-  //   - fontLoad — closes the "new (family, weight, italic) tuple
-  //     introduced post-bootstrap" gap (multiplayer peer / paste / AI /
-  //     undo restoring a node with previously-evicted font). Calls
-  //     loader.ensureFontLoaded for any unregistered tuple referenced
-  //     by a text node.
-  // The prewarm host + loader are singletons created once at app boot, so
-  // we only refresh the per-scene binding here.
+  // Detach prior observers before installing the new ones so page switches
+  // don't accumulate listeners against stale SceneGraphs.
   activeReBakeUnsub?.();
   activeReBakeUnsub = null;
   activeSubsetLoadUnsub?.();
   activeSubsetLoadUnsub = null;
   activeFontLoadUnsub?.();
   activeFontLoadUnsub = null;
+
   const prewarm = getSdfPrewarm();
   if (prewarm) {
-    activeReBakeUnsub = attachSdfReBakeObserver({
-      scene: page.sceneGraph,
-      prewarm,
-    });
+    activeReBakeUnsub = attachSdfReBakeObserver({ scene, prewarm });
   }
-  activeSubsetLoadUnsub = attachSubsetLoadObserver({
-    scene: page.sceneGraph,
-    loader,
-  });
-  activeFontLoadUnsub = attachFontLoadObserver({
-    scene: page.sceneGraph,
-    loader,
-  });
+  activeSubsetLoadUnsub = attachSubsetLoadObserver({ scene, loader });
+  activeFontLoadUnsub = attachFontLoadObserver({ scene, loader });
+}
 
+/**
+ * Detach the three per-doc observers and clear the SDF doc extractor.
+ * Idempotent — safe to call when nothing was previously attached.
+ *
+ * MUST be called from workspace teardown (before `doc.destroy()`); without
+ * it, the observers' captured Sets (`attempted`, `inFlight`) plus their
+ * scene + loader references stay live on a closed doc, leaking on every
+ * workspace open/close cycle.
+ */
+export function disposeBootstrappedDocumentFonts(): void {
+  activeReBakeUnsub?.();
+  activeReBakeUnsub = null;
+  activeSubsetLoadUnsub?.();
+  activeSubsetLoadUnsub = null;
+  activeFontLoadUnsub?.();
+  activeFontLoadUnsub = null;
+  setSdfDocExtractor(null);
+}
+
+/**
+ * Document pre-scan: scan the doc for every (family, weight, italic) tuple
+ * referenced by text nodes, then fan out parallel warm-cache reads + loader
+ * fetches for each. Caller should also have called
+ * `attachDocObserversForScene(scene)` so subsequent dynamic font registers
+ * + text mutations re-trigger SDF bakes — `loadDocumentFonts` only does the
+ * one-shot warm-up.
+ */
+export async function loadDocumentFonts(
+  page: Pick<WorkspacePage, 'sceneGraph'>,
+  loader: FontLoader = getSharedFontLoader(),
+): Promise<DocumentFontBootstrapResult> {
   const scanned = scanDocFonts(page.sceneGraph);
 
   // Strategy gating: decide how `scanUsedGlyphsFor` should behave for the
@@ -257,7 +288,7 @@ export async function bootstrapDocumentFonts(
   } else {
     strategy = 'lazy-all';
     console.warn(
-      `[bootstrapDocumentFonts] doc has ${fontCount} fonts (cap ${cap}). ` +
+      `[loadDocumentFonts] doc has ${fontCount} fonts (cap ${cap}). ` +
         `Falling back to lazy bake — typing in new font will have ~50ms latency.`,
     );
   }
@@ -324,7 +355,7 @@ export async function bootstrapDocumentFonts(
           return;
         } catch (err) {
           console.warn(
-            `[bootstrapDocumentFonts] cached binary for ${font.family} ${font.weight}${font.italic ? ' italic' : ''} failed to register — refetching`,
+            `[loadDocumentFonts] cached binary for ${font.family} ${font.weight}${font.italic ? ' italic' : ''} failed to register — refetching`,
             err,
           );
           // Fall through to the loader path below.
@@ -335,7 +366,7 @@ export async function bootstrapDocumentFonts(
       } catch (err) {
         failed.push(font);
         console.warn(
-          `[bootstrapDocumentFonts] failed to load ${font.family} ${font.weight}${font.italic ? ' italic' : ''}`,
+          `[loadDocumentFonts] failed to load ${font.family} ${font.weight}${font.italic ? ' italic' : ''}`,
           err,
         );
       }
