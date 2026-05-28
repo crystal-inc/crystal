@@ -4,6 +4,7 @@ import {
   createSdfWorkerPool,
   createSdfPrewarm,
   createSdfBitmapFontStore,
+  type SdfBitmapFontStore,
   buildDynamicBitmapFont,
   clearMsdfFontEntry,
   extractAllCodepointsFromFace,
@@ -30,6 +31,11 @@ let initialized = false;
 // `getSdfPrewarm()` so apps/web can pass it into `attachSdfReBakeObserver`
 // at per-doc bootstrap time. Null until init.
 let prewarmInstance: SdfPrewarm | null = null;
+// Singleton bitmap font store — shared with the bundled-font bootstrap
+// path so it can route its prior-font deferred-destroy through the same
+// timer-tracking pipeline, and with future workspace-close teardown that
+// needs to flush every in-flight defer.
+let bitmapFontStoreInstance: SdfBitmapFontStore | null = null;
 
 // Mutable per-doc extractor. Installed by `bootstrapDocumentFonts` when a
 // new doc opens (via `setSdfDocExtractor(createDocSdfExtractor(scene))`).
@@ -201,6 +207,7 @@ export function initSdfPrewarmHost(): void {
     // callback returns — so live in-flight render passes finish gracefully.
     onEvict: (key) => clearMsdfFontEntry(key.family, key.weight, key.italic),
   });
+  bitmapFontStoreInstance = bitmapFontStore;
 
   const prewarm = createSdfPrewarm({
     workerHost: lazyWorkerHost,
@@ -313,4 +320,16 @@ export function initSdfPrewarmHost(): void {
  */
 export function getSdfPrewarm(): SdfPrewarm | null {
   return prewarmInstance;
+}
+
+/**
+ * Hand the singleton bitmap-font store to callers that need to route
+ * prior-font deferred-destroys through it (e.g. `registerStaticMsdfAtlas`).
+ * Without this, the bootstrap path used an untracked `setTimeout` whose
+ * handle outlived a torn-down store. Returns null if `initSdfPrewarmHost`
+ * hasn't been called yet — callers should fall back to the default
+ * untracked behavior in that case.
+ */
+export function getSdfBitmapFontStore(): SdfBitmapFontStore | null {
+  return bitmapFontStoreInstance;
 }

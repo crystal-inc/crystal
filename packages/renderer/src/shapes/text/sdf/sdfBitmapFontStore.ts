@@ -54,6 +54,19 @@ export interface SdfBitmapFontStore {
   get(key: SdfFontKey): BitmapFont | null;
   set(key: SdfFontKey, font: BitmapFont, upem?: number, atlasState?: SdfFontAtlasState): void;
   /**
+   * Schedule a deferred destroy for `font` after `DESTROY_AFTER_REPLACE_MS`.
+   * Tracks the timer handle so `store.destroy()` can flush it — without
+   * that bookkeeping, the timer would fire AFTER the store is torn down
+   * and `font.destroy()` would crash on already-destroyed GPU pages.
+   *
+   * Idempotent against repeated calls with the SAME font reference (the
+   * earliest scheduled timer wins; later schedules become no-ops).
+   * Centralizes the deferred-destroy policy so the cache-replacement path
+   * (sdfFontBuilder.ts / loadStaticMsdfAtlas.ts) doesn't need its own
+   * untracked setTimeout.
+   */
+  scheduleDeferredDestroy(font: BitmapFont): void;
+  /**
    * Per-font glyph paths (codepoint → SVG path string from HarfBuzz).
    * Populated by the dynamic SDF prewarm at bake time and consumed by the
    * stroke renderer. Returns `null` when the font key has no path data
@@ -173,6 +186,21 @@ export function createSdfBitmapFontStore(opts: CreateSdfBitmapFontStoreOpts = {}
   // callback can pass it back to the caller without re-parsing the str key.
   const cache = new Map<string, { entry: SdfFontEntry; key: SdfFontKey }>();
 
+  // Tracks every in-flight deferred-destroy timer so `destroy()` can
+  // cancel them. Without this, a workspace close while a re-bake's
+  // deferred destroy is still pending would let the timer fire AFTER the
+  // store + its consumers have torn down — `font.destroy()` would either
+  // crash on already-destroyed GPU pages or release pages a future
+  // workspace open is about to reuse.
+  //
+  // The `BitmapFont` reference dedups schedules: if the SAME font is
+  // scheduled twice (e.g. sdfFontBuilder routes through this from the
+  // Cache.set replace path AND `set(key, font)` also fires a defer on the
+  // same prior font), only the first schedule actually defers; the
+  // second short-circuits.
+  const pendingDestroyTimers = new Set<ReturnType<typeof setTimeout>>();
+  const scheduledFonts = new WeakSet<BitmapFont>();
+
   /**
    * Defer-destroy a BitmapFont once it's been removed from the cache.
    * `setTimeout` (not rAF) so the delay still elapses when the tab is
@@ -181,7 +209,10 @@ export function createSdfBitmapFontStore(opts: CreateSdfBitmapFontStoreOpts = {}
    * `DESTROY_AFTER_REPLACE_MS` for the reasoning.
    */
   function deferDestroy(font: BitmapFont): void {
-    setTimeout(() => {
+    if (scheduledFonts.has(font)) return;
+    scheduledFonts.add(font);
+    const handle = setTimeout(() => {
+      pendingDestroyTimers.delete(handle);
       try {
         font.destroy();
       } catch {
@@ -190,6 +221,7 @@ export function createSdfBitmapFontStore(opts: CreateSdfBitmapFontStoreOpts = {}
         // callback and lose other in-flight teardowns.
       }
     }, DESTROY_AFTER_REPLACE_MS);
+    pendingDestroyTimers.add(handle);
   }
 
   function getOrCreateEntry(str: string, key: SdfFontKey): SdfFontEntry {
@@ -286,7 +318,14 @@ export function createSdfBitmapFontStore(opts: CreateSdfBitmapFontStoreOpts = {}
       if (upem !== undefined) entry.upem = upem;
       promote(str);
     },
+    scheduleDeferredDestroy(font) {
+      deferDestroy(font);
+    },
     destroy() {
+      // Cancel pending deferred-destroys FIRST — without this, timers
+      // outlive the store and fire against destroyed GPU pages.
+      for (const handle of pendingDestroyTimers) clearTimeout(handle);
+      pendingDestroyTimers.clear();
       // Synchronous destroy — workspace close is the one path where we
       // KNOW no live sprite still references these fonts (the engine + all
       // TextShape instances have been torn down by the time the store's
