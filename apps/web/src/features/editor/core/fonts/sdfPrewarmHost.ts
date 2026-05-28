@@ -6,6 +6,7 @@ import {
   createSdfBitmapFontStore,
   buildDynamicBitmapFont,
   clearMsdfFontEntry,
+  extractAllCodepointsFromFace,
   SDF_PXRANGE,
   MSDF_GLYPH_SIZE,
   type RegisteredFont,
@@ -193,6 +194,29 @@ export function initSdfPrewarmHost(): void {
     workerHost,
     buildDynamicFont: buildDynamicBitmapFont,
     scanUsedGlyphsFor: async (entry) => {
+      // Try eager extraction from the registered face's cmap. For fonts
+      // whose cmap fits under EAGER_CODEPOINT_LIMIT (Inter, Roboto, Lobster
+      // etc.), this returns ALL codepoints the font advertises — typing
+      // any covered char is instant after register completes. Fonts above
+      // the limit (Noto Sans JP/SC/KR, Source Han Sans) fall back to the
+      // current doc-scan extractor (per-char lazy bake on first encounter).
+      const eagerResult = extractAllCodepointsFromFace(entry.face);
+      if (eagerResult.mode === 'eager' && eagerResult.codepoints) {
+        // Build the per-typeface map the prewarm expects.
+        // Single entry: the registered face owns its declared codepoints.
+        // `font.nominalGlyph(cp)` returns `undefined` for codepoints not
+        // in the cmap (or 0 for the .notdef glyph slot); we filter both
+        // out so the worker doesn't try to bake an unmapped/.notdef entry.
+        const cpToGlyph = new Map<number, number>();
+        for (const cp of eagerResult.codepoints) {
+          const glyphId = entry.font.nominalGlyph(cp);
+          if (glyphId !== undefined && glyphId !== 0) cpToGlyph.set(cp, glyphId);
+        }
+        const out = new Map<RegisteredFont, Map<number, number>>();
+        if (cpToGlyph.size > 0) out.set(entry, cpToGlyph);
+        return out;
+      }
+      // Fallback path — current docExtractor behavior (doc-used codepoints only).
       if (!docExtractor) return new Map();
       return docExtractor(entry);
     },
