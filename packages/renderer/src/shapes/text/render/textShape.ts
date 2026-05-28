@@ -33,7 +33,6 @@ import type {
   AutoResizeMode,
   LayoutOptions,
   LayoutResult,
-  LayoutRun,
   TextTruncation,
   VerticalAlign,
 } from '../types';
@@ -43,15 +42,16 @@ import {
   onMsdfRegistered,
   buildStrokeGraphics,
   findNearestMsdfInFamily,
-  getMsdfFontFamily,
-  type StrokeRunPlacement,
 } from '../msdf';
-import { getActiveFontStore } from '../sdf/activeFontStore';
-import type { SdfBitmapFontStore, SdfFontKey } from '../sdf/sdfBitmapFontStore';
-import { msdfBitmapCacheKeyFromFamily } from '../keys';
-import { getRegistered } from '../harfbuzzjs/fontRegistry';
 import { resolveNodeTextPaint } from './resolveNodeTextPaint';
 import { forEachRunPlacement } from './runPlacement';
+import { computeLineBaselineY, computePerFontTopY } from './baselineAlignment';
+import { buildTextOverlay } from './buildTextOverlay';
+import {
+  collectStrokeRunPlacements,
+  lookupGlyphPaths,
+  lookupFontUpem,
+} from './strokePlacement';
 
 interface TextState {
   doc: Y.XmlFragment;
@@ -513,10 +513,10 @@ export class TextShape extends BaseShape {
     // therefore ends up at sprites[0] — painted first, deepest behind the
     // glyphs. Each inward stroke layers above the previous one.
     if (nodeStrokes.length > 0) {
-      const codepointToPath = this.lookupGlyphPaths(layout);
+      const codepointToPath = lookupGlyphPaths(layout);
       if (codepointToPath) {
-        const placements = this.collectStrokeRunPlacements(layout);
-        const upem = this.lookupFontUpem(layout);
+        const placements = collectStrokeRunPlacements(layout, boxWidth);
+        const upem = lookupFontUpem(layout);
         for (let i = nodeStrokes.length - 1; i >= 0; i--) {
           const g = buildStrokeGraphics({
             runs: placements,
@@ -552,7 +552,7 @@ export class TextShape extends BaseShape {
       this.currentSprites.push(sprite);
     }
     // Decorations + list prefixes draw on TOP of glyphs in the same container.
-    const overlay = this.buildOverlay(layout, this.currentState.boxWidth);
+    const overlay = buildTextOverlay(layout, this.currentState.boxWidth);
     this.textContainer.addChild(overlay);
     this.currentSprites.push(overlay);
 
@@ -563,189 +563,6 @@ export class TextShape extends BaseShape {
     // (the rAF tick that triggered recompute may already be past the render
     // step by the time we land here).
     this.context.requestRender();
-  }
-
-  /**
-   * Build a container with non-glyph overlays — text decorations (underline,
-   * strike, underline-strike) and list-prefix glyphs (bullets, numbers).
-   * These render via legacy PIXI primitives (Graphics + Text) because they're
-   * fixed glyph counts per line and don't justify atlas/sprite complexity.
-   *
-   * Math mirrors the main glyph pipeline exactly: same `logicalToPhysical`
-   * line rect, same justify-slack distribution between runs.
-   */
-  private buildOverlay(layout: LayoutResult, boxWidth: number): PIXI.Container {
-    const container = new PIXI.Container();
-
-    for (const line of layout.lines) {
-      const lineRect = logicalToPhysical({
-        inlineStart: lineStartX(line, boxWidth),
-        blockStart: line.blockStart,
-        inlineSize: line.inlineSize,
-        blockSize: line.blockSize,
-        writingMode: layout.writingMode,
-        containerInlineSize: boxWidth,
-      });
-      const lineY = lineRect.y;
-
-      // List prefix sits at the listIndent edge (x=0, left of any
-      // paragraphIndent / justify offset). It hangs from the left margin
-      // regardless of the line's textAlign.
-      if (line.listPrefix) {
-        const prefixText = new PIXI.Text({
-          text: line.listPrefix.glyph,
-          style: { fontSize: line.blockSize * 0.7, fill: 0x000000 },
-        });
-        prefixText.x = 0;
-        prefixText.y = lineY;
-        container.addChild(prefixText);
-      }
-
-      forEachRunPlacement(line, lineRect.x, (run, runX) => {
-        const italic = run.fontStyle === 'italic';
-        if (!hasMsdfFont(run.fontFamily, run.fontWeight, italic)) {
-          // MSDF not registered yet — glyphs are skipped in `buildSprites`.
-          // Skip decoration too to avoid floating underlines with no text above
-          // them.
-          return;
-        }
-        if (run.textDecoration === 'underline' || run.textDecoration === 'underline-strike') {
-          drawDecoration(container, run, runX, lineY, 'underline');
-        }
-        if (run.textDecoration === 'strike' || run.textDecoration === 'underline-strike') {
-          drawDecoration(container, run, runX, lineY, 'strike');
-        }
-      });
-    }
-
-    return container;
-  }
-
-  /**
-   * Look up the codepoint→path map for the first run's font.
-   *
-   * v1 assumes uniform font across all runs of a text node — multi-font
-   * runs use the first run's font for stroke purposes. Mixed-font stroke
-   * is a v2 follow-up (one stroke graphics per font subset, then composed).
-   *
-   * Reads through the module-level active SDF font store (wired by the
-   * prewarm bootstrap). Every MSDF atlas is now baked by the SDF worker
-   * via msdfgen-wasm, and `buildDynamicBitmapFont` commits glyph paths
-   * alongside the atlas via `store.setPaths`. Available as soon as the
-   * bake completes.
-   *
-   * Returns null when:
-   *   - the layout has no runs (empty text node),
-   *   - no font store is active (test wiring missing),
-   *   - the first run's font isn't registered (still loading or the
-   *     bake hasn't landed yet).
-   */
-  private lookupGlyphPaths(layout: LayoutResult): ReadonlyMap<number, string> | null {
-    const resolved = this.resolveFirstRunStoreKey(layout);
-    if (!resolved) return null;
-    return resolved.store.getPaths(resolved.key);
-  }
-
-  /**
-   * Resolve the active font store + the `SdfFontKey` for the layout's first
-   * run — the shared lookup chain behind `lookupGlyphPaths` and
-   * `lookupFontUpem` (v1's single-font-per-node assumption: both stroke
-   * paths key off the first run's font).
-   *
-   * Maps (family, weight, italic) → the registered font's hash via the same
-   * harfbuzzjs registry the prewarm uses for its store keys. Both sides
-   * ALWAYS route through the canonical entry (no subsetTag) — strokes only
-   * need the full-coverage typeface; per-codepoint subset routing is a fill
-   * concern.
-   *
-   * Returns null when the layout has no runs (empty text node), no font store
-   * is active (test wiring missing), or the first run's font isn't registered
-   * yet (still loading / bake not landed).
-   */
-  private resolveFirstRunStoreKey(
-    layout: LayoutResult,
-  ): { store: SdfBitmapFontStore; key: SdfFontKey } | null {
-    if (layout.lines.length === 0) return null;
-    const firstRun = layout.lines[0]!.runs[0];
-    if (!firstRun) return null;
-    const store = getActiveFontStore();
-    if (!store) return null;
-    const italic = firstRun.fontStyle === 'italic';
-    const registered = getRegistered(firstRun.fontFamily, firstRun.fontWeight, italic);
-    if (!registered) return null;
-    return {
-      store,
-      key: {
-        family: firstRun.fontFamily,
-        fontHash: registered.hash,
-        weight: firstRun.fontWeight,
-        italic,
-        axesKey: '',
-      },
-    };
-  }
-
-  /**
-   * Flatten the layout into RunPlacements for stroke compositing.
-   *
-   * Each placement carries the run's pen origin: `baseX` is the leading
-   * edge of the run on the inline axis (matches the fill path's
-   * `runStartX`); `baseY` is the LINE BASELINE in node-local y-DOWN pixel
-   * coords — HarfBuzz's path origin y=0 lands here. The negative-Y scale
-   * in `buildStrokeGraphics` puts descenders BELOW this y.
-   *
-   * `line.baseline` semantics (verified in layout.ts:114): set to
-   * `lineBlockSize * 0.8` — the baseline's offset from `line.blockStart`
-   * along the block axis (i.e. y-down within the line in horizontal-tb).
-   * So `baseY = lineRect.y + line.baseline` lands on the typographic
-   * baseline. For non-horizontal writing modes (none currently shipped)
-   * this would need to swap axes; today's only mode is horizontal-tb.
-   */
-  private collectStrokeRunPlacements(layout: LayoutResult): StrokeRunPlacement[] {
-    if (!this.currentState) return [];
-    const boxWidth = this.currentState.boxWidth;
-    const out: StrokeRunPlacement[] = [];
-    for (const line of layout.lines) {
-      const lineRect = logicalToPhysical({
-        inlineStart: lineStartX(line, boxWidth),
-        blockStart: line.blockStart,
-        inlineSize: line.inlineSize,
-        blockSize: line.blockSize,
-        writingMode: layout.writingMode,
-        containerInlineSize: boxWidth,
-      });
-      const baseY = lineRect.y + line.baseline;
-      // Same justify-slack distribution the fill path uses, so the stroke
-      // glyphs land precisely under their painted fills.
-      forEachRunPlacement(line, lineRect.x, (run, runStartX) => {
-        out.push({ run, baseX: runStartX, baseY });
-      });
-    }
-    return out;
-  }
-
-  /**
-   * Font's units-per-em — drives the design-units → pixels scale in
-   * `buildStrokeGraphics`.
-   *
-   * Per-font lookup: read from the active `SdfBitmapFontStore`, which the
-   * dynamic SDF prewarm populates via `setPaths(..., upem)` /
-   * `set(..., upem)` once the bake commits. Fallback to 2048 (the
-   * most common modern TrueType value — Inter, Roboto, Lobster, Bebas
-   * Neue all inherit 2048) when the store has no upem yet — happens
-   * during the first frames after a font registers but before the bake
-   * has committed metrics. Wrong scale for ~one frame in that window is
-   * acceptable; the next pass picks up the real value.
-   *
-   * Looks up under the same store key the stroke pipeline already uses
-   * (first run's font), so multi-font text nodes share the same v1
-   * limitation that already exists in `lookupGlyphPaths`.
-   */
-  private lookupFontUpem(layout: LayoutResult): number {
-    const FALLBACK_UPEM = 2048;
-    const resolved = this.resolveFirstRunStoreKey(layout);
-    if (!resolved) return FALLBACK_UPEM;
-    return resolved.store.getUpem(resolved.key) ?? FALLBACK_UPEM;
   }
 
   /**
@@ -787,101 +604,4 @@ export class TextShape extends BaseShape {
     }
     this.currentSprites = [];
   }
-}
-
-/**
- * Compute the line's canonical baseline y in absolute coordinates. Uses
- * the first run's font as the anchor — for single-font lines the result
- * is identical to the pre-fallback behavior of "every BitmapText anchored
- * at lineTopY". For mixed-font lines (cross-family fallback), each run's
- * `computePerFontTopY` shifts bt.y so ITS own baseline lands HERE.
- *
- * Distance from line top to baseline = `base` in BMFont terminology, which
- * PixiJS stores as `font.lineHeight - font.baseLineOffset`. (`baseLineOffset`
- * is `lineHeight - base`, i.e. descent + linegap; NOT the ascent. Using
- * baseLineOffset alone here is wrong — that's the bug that pre-fix made
- * Inter fallback runs sit far below surrounding Lobster glyphs.)
- *
- * Falls back to `lineTopY + blockSize * 0.8` when the first font isn't in
- * PIXI's Cache yet. Matches the layout's own `line.baseline` approximation
- * and keeps cold-start stable.
- */
-function computeLineBaselineY(
-  line: { runs: readonly LayoutRun[]; blockSize: number },
-  lineTopY: number,
-): number {
-  const firstRun = line.runs[0];
-  if (firstRun) {
-    const italic = firstRun.fontStyle === 'italic';
-    const familyName = getMsdfFontFamily(firstRun.fontFamily, firstRun.fontWeight, italic);
-    const font = familyName ? lookupBitmapFont(familyName) : null;
-    if (font) {
-      const scale = firstRun.fontSize / font.baseMeasurementFontSize;
-      const baseFromTop = font.lineHeight - font.baseLineOffset;
-      return lineTopY + baseFromTop * scale;
-    }
-  }
-  return lineTopY + line.blockSize * 0.8;
-}
-
-/**
- * Shift the run's `bt.y` so the BitmapFont's baseline lands at the line's
- * shared baseline (`lineBaselineRefY`). PixiJS positions a font's baseline
- * at `bt.y + base * scale` where `base = lineHeight - baseLineOffset`, so
- * `bt.y = baseline - base * scale` guarantees baseline alignment across
- * different fonts in the same line.
- *
- * Falls back to `defaultLineTopY` (the shared lineTopY value) when the
- * font hasn't landed in Cache yet.
- */
-function computePerFontTopY(
-  run: LayoutRun,
-  fontOverride: { family: string; weight: number; italic: boolean } | null,
-  lineBaselineRefY: number,
-  defaultLineTopY: number,
-): number {
-  const family = fontOverride?.family ?? run.fontFamily;
-  const weight = fontOverride?.weight ?? run.fontWeight;
-  const italic = fontOverride?.italic ?? (run.fontStyle === 'italic');
-  const familyName = getMsdfFontFamily(family, weight, italic);
-  if (!familyName) return defaultLineTopY;
-  const font = lookupBitmapFont(familyName);
-  if (!font) return defaultLineTopY;
-  const scale = run.fontSize / font.baseMeasurementFontSize;
-  const baseFromTop = font.lineHeight - font.baseLineOffset;
-  return lineBaselineRefY - baseFromTop * scale;
-}
-
-/**
- * Resolve the BitmapFont registered under `msdfBitmapCacheKeyFromFamily`
- * (shapes/text/keys.ts) via PixiJS's global `Cache`. Returns null when the
- * bake hasn't completed yet (caller falls back to the lineTopY default).
- */
-function lookupBitmapFont(bitmapFontFamily: string): PIXI.BitmapFont | null {
-  const key = msdfBitmapCacheKeyFromFamily(bitmapFontFamily);
-  if (!PIXI.Cache.has(key)) return null;
-  return (PIXI.Cache.get(key) as PIXI.BitmapFont | undefined) ?? null;
-}
-
-/**
- * Render a single decoration line (underline or strike-through). Sub-marks
- * (offset/thickness/color/style) fall back to sensible defaults when null —
- * v1 doesn't implement dashed / wavy / dotted patterns, just solid lines.
- */
-function drawDecoration(
-  parent: PIXI.Container,
-  run: LayoutRun,
-  x: number,
-  y: number,
-  kind: 'underline' | 'strike',
-): void {
-  const thickness = run.textDecorationThickness ?? 1;
-  const color = run.textDecorationColor ?? run.color;
-  const offset = run.textDecorationOffset ?? run.fontSize * 0.1;
-  const lineY = kind === 'underline' ? y + run.blockSize - offset : y + run.blockSize * 0.5;
-  const g = new PIXI.Graphics();
-  g.moveTo(x, lineY)
-    .lineTo(x + run.inlineSize, lineY)
-    .stroke({ color, width: thickness });
-  parent.addChild(g);
 }
