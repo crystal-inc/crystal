@@ -173,7 +173,7 @@ let currentDocFontCount = 0;
  * grow to fit. Caller is `loadDocumentFonts` in apps/web's font
  * bootstrap; it must be called BEFORE the parallel `registerFont` fan-out
  * so the cap is set when the first eviction check fires. Reset to 0 on
- * workspace dispose via `disposeBootstrappedDocumentFonts`.
+ * workspace dispose via the per-workspace `DocObserverHandle.dispose()`.
  *
  * Also one-shot warns when the doc references more fonts than `HARD_CAP`
  * can hold — those fonts will render with system fallback because the

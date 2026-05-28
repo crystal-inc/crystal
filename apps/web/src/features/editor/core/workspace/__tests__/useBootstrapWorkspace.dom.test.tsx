@@ -113,8 +113,10 @@ vi.mock('@/env', () => ({
 vi.mock('../../fonts/bootstrapWebFonts', () => ({
   bootstrapBundledFonts: vi.fn(() => Promise.resolve()),
   loadDocumentFonts: vi.fn(() => Promise.resolve({ scanned: [], failed: [] })),
-  attachDocObserversForScene: vi.fn(),
-  disposeBootstrappedDocumentFonts: vi.fn(),
+  createDocObserverHandle: vi.fn(() => ({
+    rewireForScene: vi.fn(),
+    dispose: vi.fn(),
+  })),
 }));
 
 // `useBootstrapWorkspace` also indirectly references `attachPagesPruning` and

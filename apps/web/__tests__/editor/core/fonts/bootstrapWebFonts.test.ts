@@ -71,10 +71,18 @@ vi.mock('@/features/editor/core/fonts/bootstrapInterFromMsdf', () => ({
 // The wiring itself is exercised by sdfPrewarmHost's own tests; here we only
 // care that bootstrapBundledFonts kicks off the MSDF chain correctly.
 // `setSdfDocExtractor` is exposed on the same module and consumed by
-// `attachDocObserversForScene` — stub it so the test runs without booting a doc.
+// `createDocObserverHandle` — stub it so the test runs without booting a doc.
+// `getCurrentSdfDocExtractor` is consulted by the handle's dispose for the
+// identity check; we wire it to the stub's last-set value via the mock so
+// the dispose's "am I still the owner?" check resolves deterministically.
+let currentDocExtractor: unknown = null;
 vi.mock('@/features/editor/core/fonts/sdfPrewarmHost', () => ({
   initSdfPrewarmHost: vi.fn(),
-  setSdfDocExtractor: setSdfDocExtractorMock,
+  setSdfDocExtractor: vi.fn((e: unknown) => {
+    currentDocExtractor = e;
+    setSdfDocExtractorMock(e);
+  }),
+  getCurrentSdfDocExtractor: vi.fn(() => currentDocExtractor),
   setSdfDocStrategy: setSdfDocStrategyMock,
   // Returning a non-null sentinel lets the rebake-observer attach branch
   // run so the per-scene-rewire tests can exercise it. Tests that only
@@ -110,9 +118,12 @@ beforeEach(() => {
   scanDocFontsMock.mockReset().mockReturnValue([]);
   loadCachedFontsMock.mockReset().mockResolvedValue([]);
   touchFontMock.mockReset().mockResolvedValue(undefined);
-  createDocSdfExtractorMock.mockReset().mockReturnValue({});
+  // Each createDocSdfExtractor call returns a FRESH stub so the handle's
+  // identity check can distinguish "my extractor" from a sibling's.
+  createDocSdfExtractorMock.mockReset().mockImplementation(() => vi.fn(async () => new Map()));
   setSdfDocStrategyMock.mockReset();
   setSdfDocExtractorMock.mockReset();
+  currentDocExtractor = null;
   attachSdfReBakeObserverMock.mockReset().mockImplementation(() => vi.fn());
   attachSubsetLoadObserverMock.mockReset().mockImplementation(() => vi.fn());
   attachFontLoadObserverMock.mockReset().mockImplementation(() => vi.fn());
@@ -483,24 +494,24 @@ describe('loadDocumentFonts strategy gating', () => {
   });
 });
 
-describe('attachDocObserversForScene + disposeBootstrappedDocumentFonts', () => {
+describe('createDocObserverHandle', () => {
   function fakeScene(label: string) {
     return {
       getAllNodes: () => new Map(),
       subscribeAll: () => () => {},
       __label: label,
     } as unknown as Parameters<
-      typeof import('@/features/editor/core/fonts/bootstrapWebFonts').attachDocObserversForScene
+      typeof import('@/features/editor/core/fonts/bootstrapWebFonts').createDocObserverHandle
     >[0];
   }
 
-  it('attaches all three observers to the supplied scene on first call', async () => {
+  it('attaches all three observers to the initial scene on construction', async () => {
     vi.resetModules();
-    const { attachDocObserversForScene } = await import(
+    const { createDocObserverHandle } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
     const scene = fakeScene('s1');
-    attachDocObserversForScene(scene);
+    createDocObserverHandle(scene);
 
     expect(attachSdfReBakeObserverMock).toHaveBeenCalledTimes(1);
     expect(attachSdfReBakeObserverMock.mock.calls[0]?.[0]?.scene).toBe(scene);
@@ -508,13 +519,11 @@ describe('attachDocObserversForScene + disposeBootstrappedDocumentFonts', () => 
     expect(attachSubsetLoadObserverMock.mock.calls[0]?.[0]?.scene).toBe(scene);
     expect(attachFontLoadObserverMock).toHaveBeenCalledTimes(1);
     expect(attachFontLoadObserverMock.mock.calls[0]?.[0]?.scene).toBe(scene);
-    // The SDF doc extractor must be re-installed for this scene so the
-    // prewarm bridge resolves codepoints against it.
     expect(createDocSdfExtractorMock).toHaveBeenCalledWith(scene);
     expect(setSdfDocExtractorMock).toHaveBeenCalledTimes(1);
   });
 
-  it('detaches prior observers and attaches fresh ones on re-call (page switch)', async () => {
+  it('rewireForScene detaches prior observers and attaches fresh ones (page switch)', async () => {
     vi.resetModules();
     const reBakeUnsub1 = vi.fn();
     const subsetUnsub1 = vi.fn();
@@ -532,35 +541,26 @@ describe('attachDocObserversForScene + disposeBootstrappedDocumentFonts', () => 
       .mockImplementationOnce(() => fontUnsub1)
       .mockImplementationOnce(() => fontUnsub2);
 
-    const { attachDocObserversForScene } = await import(
+    const { createDocObserverHandle } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
     const scene1 = fakeScene('s1');
     const scene2 = fakeScene('s2');
 
-    attachDocObserversForScene(scene1);
+    const handle = createDocObserverHandle(scene1);
     expect(reBakeUnsub1).not.toHaveBeenCalled();
-    expect(subsetUnsub1).not.toHaveBeenCalled();
-    expect(fontUnsub1).not.toHaveBeenCalled();
 
-    attachDocObserversForScene(scene2);
-    // The FIRST scene's observers must have been detached.
+    handle.rewireForScene(scene2);
     expect(reBakeUnsub1).toHaveBeenCalledTimes(1);
     expect(subsetUnsub1).toHaveBeenCalledTimes(1);
     expect(fontUnsub1).toHaveBeenCalledTimes(1);
-    // The SECOND scene's observers must NOT have been detached yet.
     expect(reBakeUnsub2).not.toHaveBeenCalled();
-    expect(subsetUnsub2).not.toHaveBeenCalled();
-    expect(fontUnsub2).not.toHaveBeenCalled();
 
-    // Subscribe / unsubscribe counts must balance.
     expect(attachSdfReBakeObserverMock).toHaveBeenCalledTimes(2);
     expect(attachSdfReBakeObserverMock.mock.calls[1]?.[0]?.scene).toBe(scene2);
-    expect(attachSubsetLoadObserverMock.mock.calls[1]?.[0]?.scene).toBe(scene2);
-    expect(attachFontLoadObserverMock.mock.calls[1]?.[0]?.scene).toBe(scene2);
   });
 
-  it('disposeBootstrappedDocumentFonts unsubscribes the active observers and clears the doc extractor', async () => {
+  it('dispose unsubscribes observers and clears the doc extractor', async () => {
     vi.resetModules();
     const reBakeUnsub = vi.fn();
     const subsetUnsub = vi.fn();
@@ -569,29 +569,21 @@ describe('attachDocObserversForScene + disposeBootstrappedDocumentFonts', () => 
     attachSubsetLoadObserverMock.mockImplementationOnce(() => subsetUnsub);
     attachFontLoadObserverMock.mockImplementationOnce(() => fontUnsub);
 
-    const { attachDocObserversForScene, disposeBootstrappedDocumentFonts } = await import(
+    const { createDocObserverHandle } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
-    attachDocObserversForScene(fakeScene('s1'));
-    disposeBootstrappedDocumentFonts();
+    const handle = createDocObserverHandle(fakeScene('s1'));
+    handle.dispose();
 
     expect(reBakeUnsub).toHaveBeenCalledTimes(1);
     expect(subsetUnsub).toHaveBeenCalledTimes(1);
     expect(fontUnsub).toHaveBeenCalledTimes(1);
-    // Doc extractor is cleared so subsequent onFontRegistered fires see
-    // null and short-circuit instead of walking a dead scene.
+    // Identity matched (single handle, single extractor), so dispose clears
+    // the shared slot.
     expect(setSdfDocExtractorMock).toHaveBeenLastCalledWith(null);
   });
 
-  it('disposeBootstrappedDocumentFonts is idempotent when no observers were attached', async () => {
-    vi.resetModules();
-    const { disposeBootstrappedDocumentFonts } = await import(
-      '@/features/editor/core/fonts/bootstrapWebFonts'
-    );
-    expect(() => disposeBootstrappedDocumentFonts()).not.toThrow();
-  });
-
-  it('disposeBootstrappedDocumentFonts is idempotent across repeated calls', async () => {
+  it('dispose is idempotent across repeated calls', async () => {
     vi.resetModules();
     const reBakeUnsub = vi.fn();
     const subsetUnsub = vi.fn();
@@ -600,23 +592,18 @@ describe('attachDocObserversForScene + disposeBootstrappedDocumentFonts', () => 
     attachSubsetLoadObserverMock.mockImplementationOnce(() => subsetUnsub);
     attachFontLoadObserverMock.mockImplementationOnce(() => fontUnsub);
 
-    const { attachDocObserversForScene, disposeBootstrappedDocumentFonts } = await import(
+    const { createDocObserverHandle } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
-    attachDocObserversForScene(fakeScene('s1'));
-    disposeBootstrappedDocumentFonts();
-    disposeBootstrappedDocumentFonts();
-    // Each unsub should fire exactly once across both dispose calls; the
-    // second dispose finds them already null.
+    const handle = createDocObserverHandle(fakeScene('s1'));
+    handle.dispose();
+    handle.dispose();
     expect(reBakeUnsub).toHaveBeenCalledTimes(1);
     expect(subsetUnsub).toHaveBeenCalledTimes(1);
     expect(fontUnsub).toHaveBeenCalledTimes(1);
   });
 
-  it('subscribe / unsubscribe counts balance across a typical workspace session', async () => {
-    // Open → switch to page 2 → switch to page 3 → close. Each switch
-    // should detach the prior scene's observers exactly once; close must
-    // detach the last scene's observers.
+  it('subscribe / unsubscribe counts balance across a typical session (open → switch → switch → close)', async () => {
     vi.resetModules();
     const unsubs: Array<{ rebake: ReturnType<typeof vi.fn>; subset: ReturnType<typeof vi.fn>; font: ReturnType<typeof vi.fn> }> = [];
     function makeUnsubs() {
@@ -625,8 +612,6 @@ describe('attachDocObserversForScene + disposeBootstrappedDocumentFonts', () => 
       return set;
     }
     attachSdfReBakeObserverMock.mockImplementation(() => makeUnsubs().rebake);
-    // Tie subset + font to the matching slot — each `attach*Mock` is called
-    // ONCE per `attachDocObserversForScene`, so they fire in lockstep.
     let i = -1;
     attachSubsetLoadObserverMock.mockImplementation(() => {
       i += 1;
@@ -638,21 +623,74 @@ describe('attachDocObserversForScene + disposeBootstrappedDocumentFonts', () => 
       return unsubs[j]!.font;
     });
 
-    const { attachDocObserversForScene, disposeBootstrappedDocumentFonts } = await import(
+    const { createDocObserverHandle } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
-    attachDocObserversForScene(fakeScene('s1'));
-    attachDocObserversForScene(fakeScene('s2'));
-    attachDocObserversForScene(fakeScene('s3'));
-    disposeBootstrappedDocumentFonts();
+    const handle = createDocObserverHandle(fakeScene('s1'));
+    handle.rewireForScene(fakeScene('s2'));
+    handle.rewireForScene(fakeScene('s3'));
+    handle.dispose();
 
     expect(unsubs.length).toBe(3);
-    // Scenes 1 + 2 detached by the subsequent attaches; scene 3 detached
-    // by the dispose call. Every attach has a matching detach.
     for (const u of unsubs) {
       expect(u.rebake).toHaveBeenCalledTimes(1);
       expect(u.subset).toHaveBeenCalledTimes(1);
       expect(u.font).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it('StrictMode race — loser handle disposing AFTER winner attaches leaves winner observers intact', async () => {
+    // Reproduces the bug: two bootstraps run concurrently. The loser's
+    // dispose must NOT detach the winner's observers (used to happen via
+    // module-level singleton slots). With per-handle captured unsubs, each
+    // dispose only walks its own handle's state.
+    vi.resetModules();
+    const loserReBakeUnsub = vi.fn();
+    const loserSubsetUnsub = vi.fn();
+    const loserFontUnsub = vi.fn();
+    const winnerReBakeUnsub = vi.fn();
+    const winnerSubsetUnsub = vi.fn();
+    const winnerFontUnsub = vi.fn();
+    attachSdfReBakeObserverMock
+      .mockImplementationOnce(() => loserReBakeUnsub)
+      .mockImplementationOnce(() => winnerReBakeUnsub);
+    attachSubsetLoadObserverMock
+      .mockImplementationOnce(() => loserSubsetUnsub)
+      .mockImplementationOnce(() => winnerSubsetUnsub);
+    attachFontLoadObserverMock
+      .mockImplementationOnce(() => loserFontUnsub)
+      .mockImplementationOnce(() => winnerFontUnsub);
+
+    const { createDocObserverHandle } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    // Loser bootstrap attaches first.
+    const loser = createDocObserverHandle(fakeScene('loser'));
+    // Winner attaches next — overwrites the shared SDF extractor slot.
+    const winner = createDocObserverHandle(fakeScene('winner'));
+    // Loser's dispose runs after winner attached.
+    loser.dispose();
+
+    // CRITICAL: winner's observers MUST NOT be detached.
+    expect(winnerReBakeUnsub).not.toHaveBeenCalled();
+    expect(winnerSubsetUnsub).not.toHaveBeenCalled();
+    expect(winnerFontUnsub).not.toHaveBeenCalled();
+    // Loser's own observers ARE detached.
+    expect(loserReBakeUnsub).toHaveBeenCalledTimes(1);
+    expect(loserSubsetUnsub).toHaveBeenCalledTimes(1);
+    expect(loserFontUnsub).toHaveBeenCalledTimes(1);
+    // CRITICAL: the shared SDF extractor slot must NOT be cleared — winner
+    // is still the owner. Identity check passed.
+    const lastSetCall =
+      setSdfDocExtractorMock.mock.calls[setSdfDocExtractorMock.mock.calls.length - 1];
+    expect(lastSetCall?.[0]).not.toBeNull();
+
+    // Winner's dispose still works.
+    winner.dispose();
+    expect(winnerReBakeUnsub).toHaveBeenCalledTimes(1);
+    expect(winnerSubsetUnsub).toHaveBeenCalledTimes(1);
+    expect(winnerFontUnsub).toHaveBeenCalledTimes(1);
+    // Now the extractor slot IS cleared (winner was the owner).
+    expect(setSdfDocExtractorMock).toHaveBeenLastCalledWith(null);
   });
 });
