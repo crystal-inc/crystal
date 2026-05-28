@@ -21,6 +21,7 @@
  *   - position `inside`  → alignment 1
  */
 import { Graphics, GraphicsPath } from 'pixi.js';
+import { graphemeBoundaries } from '../graphemeBoundaries';
 import type { LayoutRun } from '../types';
 
 export interface ResolvedTextStroke {
@@ -78,21 +79,26 @@ export function buildStrokeGraphics(input: BuildStrokeGraphicsInput): Graphics {
   for (const { run, baseX, baseY } of input.runs) {
     const fontScale = run.fontSize / input.upem;
     const text = run.text;
-    for (let i = 0; i < text.length; i++) {
-      const cp = text.codePointAt(i);
+    // `glyphAdvances` is GRAPHEME-indexed (built per grapheme cluster in
+    // wrap.ts / truncate.ts; read per grapheme in caretPosition.ts), so we
+    // must walk grapheme clusters here too. Iterating UTF-16 code units
+    // drifts the index for astral codepoints (emoji = 2 code units, 1
+    // grapheme) and combining sequences (base+mark = 2 code units, 1
+    // grapheme), which mispositions every subsequent glyph's stroke and reads
+    // past the array end. `graphemeBoundaries` reuses the shared segmenter.
+    const graphemeStarts = graphemeBoundaries(text);
+    for (let g = 0; g < graphemeStarts.length; g++) {
+      const start = graphemeStarts[g]!;
+      const cp = text.codePointAt(start);
       if (cp === undefined) continue;
       const svgPath = input.codepointToPath.get(cp);
-      if (!svgPath) {
-        if (cp > 0xFFFF) i++;
-        continue;
-      }
-      // glyphAdvances[i] = cumulative advance AFTER glyph i.
-      // Glyph i's start x = glyphAdvances[i-1] (or 0 for i=0).
-      const glyphX = i === 0 ? 0 : run.glyphAdvances[i - 1] ?? 0;
+      if (!svgPath) continue;
+      // glyphAdvances[g] = cumulative advance AFTER grapheme g.
+      // Grapheme g's start x = glyphAdvances[g-1] (or 0 for g=0).
+      const glyphX = g === 0 ? 0 : run.glyphAdvances[g - 1] ?? 0;
       const tx = baseX + glyphX;
       const ty = baseY;
       appendTransformedSvgPath(composite, svgPath, fontScale, -fontScale, tx, ty);
-      if (cp > 0xFFFF) i++;
     }
   }
 
