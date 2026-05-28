@@ -134,13 +134,6 @@ export const DESTROY_AFTER_REPLACE_MS = 500;
  * render path that can pre-tessellate even while the fill is still
  * waiting for the atlas page upload.
  *
- * GPU budget:
- *   - Each BitmapFont owns a 2048×2048 RGBA8 atlas page = 16MB GPU.
- *   - Default cap 8 entries = 128MB worst case for fonts.
- *   - Leaves headroom for user images, instance snapshots, canvas
- *     framebuffer, and other browser tabs on shared-GPU low-end hardware
- *     (Intel iGPUs, Chromebooks, base-spec Macs).
- *
  * GPU teardown:
  *   - `set()` replacing a font: schedules the OLD font's `destroy()` after
  *     a short delay so live BitmapText sprites have time to swap to the

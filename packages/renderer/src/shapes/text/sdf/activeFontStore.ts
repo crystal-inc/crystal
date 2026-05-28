@@ -9,9 +9,9 @@
  * `getMsdfFontFamily`): single source of truth, no per-engine
  * indirection.
  *
- * Test isolation: callers can swap the active store via
- * `__resetActiveFontStoreForTests` to clear state between specs.
- * Production code never calls this — only the prewarm bootstrap does.
+ * Production code calls `setActiveFontStore` once at boot (from the SDF
+ * prewarm factory). Tests use `__resetActiveFontStoreForTests` to clear
+ * module state between specs.
  */
 import type { SdfBitmapFontStore } from './sdfBitmapFontStore';
 

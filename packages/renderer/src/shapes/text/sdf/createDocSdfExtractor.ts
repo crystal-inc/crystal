@@ -25,8 +25,7 @@
  * coverage on every new subset arrival.
  */
 import type { BaseNode } from '@repo/engine/nodes';
-import type { RegisteredFont } from '../harfbuzzjs/fontRegistry';
-import { getCoveringFont } from '../harfbuzzjs/fontRegistry';
+import { getCoveringFont, type RegisteredFont } from '../harfbuzzjs/fontRegistry';
 import { shapeCodepointsToGlyphs } from '../harfbuzzjs/shapeCodepointsToGlyphs';
 import { fontTupleKey, scanDocCodepoints } from '../fonts/scanDocCodepoints';
 import type { ExtractedGlyphsByTypeface } from './sdfPrewarm';
@@ -78,8 +77,8 @@ export function createDocSdfExtractor(
     if (cpsByTypeface.size === 0) return new Map();
 
     // Shape each bucket through ITS typeface — independent cmap lookups,
-    // parallel awaits. The per-typeface shape calls each instantiate their
-    // own throwaway ck.Font handle.
+    // parallel awaits. Each per-typeface shape call instantiates its own
+    // throwaway harfbuzzjs Font handle.
     const out: ExtractedGlyphsByTypeface = new Map();
     const entries = [...cpsByTypeface.entries()];
     const shaped = await Promise.all(

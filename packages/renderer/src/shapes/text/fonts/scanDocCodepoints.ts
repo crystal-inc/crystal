@@ -20,8 +20,7 @@
  */
 import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
-import type { BaseNode } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 
 interface SceneLike {
   getAllNodes(): ReadonlyMap<string, BaseNode>;

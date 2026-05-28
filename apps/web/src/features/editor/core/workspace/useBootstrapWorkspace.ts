@@ -37,7 +37,7 @@ import { attachSelectionPruning } from './selectionPruning';
 import { installAi, type AiProviders } from '@repo/ai';
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
-import { bootstrapDocumentFonts } from '../fonts/bootstrapCanvasKitFonts';
+import { bootstrapDocumentFonts } from '../fonts/bootstrapWebFonts';
 
 type BootState =
   | { state: 'loading'; doc: null }

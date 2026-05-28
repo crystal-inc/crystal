@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import { FONT_LIST, FONT_CATEGORIES, type FontCategory } from '@/features/editor/core/fonts/fontList';
 import { loadGoogleFont, loadGoogleFontPreview } from '@/features/editor/core/fonts/loadFont';
-import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapCanvasKitFonts';
+import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import { useClickOutside, useMountEffect, useHoverIntent } from '@repo/shared/react';
 import { fontFamilyWithFallback } from '@repo/renderer';
 

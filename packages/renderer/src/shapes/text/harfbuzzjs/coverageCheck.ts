@@ -139,15 +139,5 @@ export function checkCodepointsCovered(
   }
 }
 
-/** Test-only — wipe the coverage cache. Mirrors `clearFontRegistry`. */
-export function clearCoverageCache(): void {
-  // WeakMap can't be iterated/cleared. Reassign to a fresh WeakMap. Since
-  // this is test-only, the previous WeakMap GCs naturally.
-  (cache as unknown as { _swap?: WeakMap<hb.Font, CoverageMap> })._swap = new WeakMap();
-  // Above is a no-op in practice (WeakMap can't be cleared via mutation).
-  // The proper test-side approach is `vi.resetModules()` to re-import this
-  // file. Keep this stub for symmetry with the other test helpers.
-}
-
 // Internal — exported only for tests that need to inject a font stub.
 export const _internals = { isCodepointCoveredByFont, checkCodepointsCovered };

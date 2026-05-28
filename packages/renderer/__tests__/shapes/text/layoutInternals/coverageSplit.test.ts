@@ -4,15 +4,15 @@ import type { UnwrappedRun } from '../../../../src/shapes/text/wrap';
 
 // Mock the harfbuzzjs layer — coverage check needs hb + a font.
 // `null` from `getHarfBuzz` triggers the cold-start path (pass-through).
-const { getCanvasKitMock, registryMock, coveredCodepoints, registeredFamilies } = vi.hoisted(() => ({
-  getCanvasKitMock: vi.fn(() => null as unknown),
+const { getHarfBuzzMock, registryMock, coveredCodepoints, registeredFamilies } = vi.hoisted(() => ({
+  getHarfBuzzMock: vi.fn(() => null as unknown),
   registryMock: vi.fn(),
   coveredCodepoints: new Map<string, Set<number>>(),
   registeredFamilies: new Map<string, { font: { _id: string } }>(),
 }));
 
 vi.mock('../../../../src/shapes/text/harfbuzzjs/loader', () => ({
-  getHarfBuzz: getCanvasKitMock,
+  getHarfBuzz: getHarfBuzzMock,
   loadHarfBuzz: () => Promise.resolve(null),
 }));
 
@@ -76,12 +76,12 @@ function seedCoverage(family: string, codepoints: readonly number[]): void {
 beforeEach(() => {
   coveredCodepoints.clear();
   registeredFamilies.clear();
-  getCanvasKitMock.mockReturnValue({} as unknown);
+  getHarfBuzzMock.mockReturnValue({} as unknown);
 });
 
 describe('splitRunsByCoverage', () => {
   it('pass-through when HarfBuzz not loaded (cold start)', () => {
-    getCanvasKitMock.mockReturnValueOnce(null as unknown);
+    getHarfBuzzMock.mockReturnValueOnce(null as unknown);
     seedCoverage('Lobster', []); // registered but no coverage seed → returns nulls
     coveredCodepoints.delete('Lobster'); // force coverage check to return nulls
     const run = makeRun({ text: 'Hello' });

@@ -53,13 +53,13 @@ let bootstrapped: Promise<void> | null = null;
  * `sdfReBakeObserver` flow picks up Inter on `onFontRegistered` just like
  * Roboto, Montserrat, etc.
  */
-export function bootstrapCanvasKitFonts(): Promise<void> {
+export function bootstrapBundledFonts(): Promise<void> {
   if (bootstrapped) return bootstrapped;
   bootstrapped = (async () => {
     // Kick off harfbuzzjs init in parallel with the font fetches.
     // `loadHarfBuzz` is idempotent — the `registerFont` calls below share
     // this same in-flight promise instead of starting a fresh init.
-    const ckPromise = loadHarfBuzz();
+    const hbPromise = loadHarfBuzz();
     // Spin up SDF prewarm. The per-doc glyph extractor is installed
     // separately by `bootstrapDocumentFonts` (via `setSdfDocExtractor`) so
     // the host can be initialised before any doc has opened — the prewarm
@@ -75,13 +75,13 @@ export function bootstrapCanvasKitFonts(): Promise<void> {
       // resolve. `registerFont` already awaits it internally, but if a
       // future caller observes `bootstrapped` resolution to gate
       // HB-dependent work, this guarantees the WASM is live.
-      await ckPromise;
+      await hbPromise;
     } catch (err) {
       // Reset so a subsequent call can retry — without this, a transient
       // network failure permanently breaks text rendering until reload.
       // Re-throw so callers observing the promise see the failure.
       bootstrapped = null;
-      console.error('[bootstrapCanvasKitFonts] bundled font registration failed:', err);
+      console.error('[bootstrapBundledFonts] bundled font registration failed:', err);
       throw err;
     }
   })();
@@ -104,8 +104,8 @@ let sharedLoader: FontLoader | null = null;
  * `ensureFontLoaded` is a no-op for families absent from the manifest,
  * so the picker's 50+ Google Fonts would otherwise silently fall back to
  * bundled Inter on canvas. With this default, hovering Montserrat in the
- * picker fires a CSS-then-binary fetch and Skia has the typeface ready by
- * the time the user clicks.
+ * picker fires a CSS-then-binary fetch and the SDF worker has the typeface
+ * ready by the time the user clicks.
  */
 export function getSharedFontLoader(): FontLoader {
   if (!sharedLoader) {
@@ -166,7 +166,7 @@ export async function bootstrapDocumentFonts(
   page: Pick<WorkspacePage, 'sceneGraph'>,
   loader: FontLoader = getSharedFontLoader(),
 ): Promise<DocumentFontBootstrapResult> {
-  // Defensive: `bootstrapCanvasKitFonts` is the only caller of
+  // Defensive: `bootstrapBundledFonts` is the only caller of
   // `initSdfPrewarmHost`, and it runs from CanvasRoot mount. Workspace
   // bootstrap (which invokes `bootstrapDocumentFonts`) can fire BEFORE
   // CanvasRoot mounts — in which case `getSdfPrewarm()` returns null and

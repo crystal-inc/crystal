@@ -355,7 +355,7 @@ function keyOf(family: string, weight: number, italic: boolean): string {
  * For variable-font entries we register the SINGLE binary under one slot
  * (weight=400, italic=false) to match the bundled-Inter convention. The
  * rasterizer instances the requested weight from the `wght` axis at glyph
- * time — see `apps/web/.../bootstrapCanvasKitFonts.ts` for the same shape.
+ * time.
  *
  * That means for variable entries, EVERY (weight, italic) request the
  * caller makes effectively resolves to the same in-flight fetch / same

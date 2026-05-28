@@ -36,10 +36,8 @@
  * already-loaded subset — no new font binary registers, so onFontRegistered
  * stays silent. This observer fills exactly that gap.
  */
-import type { BitmapFont } from 'pixi.js';
-import { Cache } from 'pixi.js';
-import type { BaseNode } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { Cache, type BitmapFont } from 'pixi.js';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { getAllRegistered } from '../harfbuzzjs/fontRegistry';
 import { fontTupleKey, scanDocCodepoints } from '../fonts/scanDocCodepoints';
 import type { SdfPrewarm } from './sdfPrewarm';

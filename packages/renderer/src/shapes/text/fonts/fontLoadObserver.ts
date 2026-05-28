@@ -40,8 +40,7 @@
  *   - If the family isn't in the loader's manifest → loader's own no-op
  *     branch fires; we just log once and move on.
  */
-import type { BaseNode } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { getRegistered } from '../harfbuzzjs/fontRegistry';
 import { hasMsdfFont, findNearestMsdfInFamily } from '../msdf';
 import { scanDocFonts, type UsedFont } from './scanDocFonts';
