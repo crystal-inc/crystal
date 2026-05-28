@@ -1,5 +1,6 @@
 import { Cache, type BitmapFont } from 'pixi.js';
 import type { RegisteredFont } from '../harfbuzzjs/fontRegistry';
+import { getRegistered } from '../harfbuzzjs/fontRegistry';
 import type { SdfWorkerHost } from './sdfWorkerHost';
 import type { SdfWorkerPool } from './sdfWorkerPool';
 import type {
@@ -229,6 +230,39 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
             return;
           }
         }
+        // Merge appended glyph paths into the fontStore under the CANONICAL
+        // key so `lookupGlyphPaths` (which reads via the canonical entry's
+        // hash) can resolve outlines for the appended codepoints. Without
+        // this, strokes on subset-arrival glyphs (e.g. Polish ąęś via the
+        // latin-ext binary) silently fail because the static atlas seed
+        // committed an EMPTY path map under the canonical key and the
+        // append path never grew it. Mirror of the `tryAppendNewCodepoints`
+        // path-merge — kept here too because subset arrivals route through
+        // `onFontRegistered`, not the rebake observer.
+        //
+        // `sharedAtlasState` being truthy implies `opts.bitmapFontStore` is
+        // defined (its only producer was the `findAtlasStateByFamily` call
+        // above which itself required the store). Hoist into a local so
+        // TypeScript narrows.
+        const fontStoreForPaths = opts.bitmapFontStore;
+        if (fontStoreForPaths) {
+          const pathsKey = pathsStoreKeyFor(entry);
+          const existingPaths = fontStoreForPaths.getPaths(pathsKey);
+          const mergedPaths = new Map<number, string>(existingPaths ?? new Map());
+          for (const slice of slices) {
+            for (let i = 0; i < slice.codepoints.length; i++) {
+              const cp = slice.codepoints[i]!;
+              const svg = slice.glyphPathsSvg[i] ?? '';
+              if (svg.length === 0) continue; // skip whitespace / .notdef
+              if (!mergedPaths.has(cp)) mergedPaths.set(cp, svg);
+            }
+          }
+          fontStoreForPaths.setPaths(
+            pathsKey,
+            mergedPaths,
+            fontStoreForPaths.getUpem(pathsKey) ?? first.response.fontMetrics.upem,
+          );
+        }
         notifyMsdfUpdated(entry.family, entry.weight, entry.italic);
         return;
       }
@@ -392,8 +426,15 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       // (the stroke graphics path skips runs with no path data). Merge
       // INTO the existing Map rather than replacing — preserves any prior
       // paths committed by `buildDynamicBitmapFont` or `seedStaticAtlasAtlasState`.
-      const fontStoreKey = fontStoreKeyFor(entry);
-      const existingPaths = store.getPaths(fontStoreKey);
+      //
+      // Use the CANONICAL key (`pathsStoreKeyFor`) — `lookupGlyphPaths`
+      // queries via the canonical entry's hash, so commits must land in
+      // the same slot. `sdfReBakeObserver`'s canonical-first sort already
+      // passes a canonical `entry` here in production, but keying via
+      // canonical hash is defense-in-depth against future refactors that
+      // might re-route subset entries through this path.
+      const pathsKey = pathsStoreKeyFor(entry);
+      const existingPaths = store.getPaths(pathsKey);
       const mergedPaths = new Map<number, string>(existingPaths ?? new Map());
       for (const bake of bakes) {
         for (let i = 0; i < bake.codepoints.length; i++) {
@@ -405,7 +446,7 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       }
       // Preserve the existing upem (don't override with undefined). The
       // store's setPaths preserves upem when the arg is undefined.
-      store.setPaths(fontStoreKey, mergedPaths, store.getUpem(fontStoreKey) ?? undefined);
+      store.setPaths(pathsKey, mergedPaths, store.getUpem(pathsKey) ?? undefined);
       // Atlas was extended in place but PixiJS BitmapText instances built
       // BEFORE the append have already cached their layout — they will
       // paint the new chars as blank `.notdef` until something repaints.
@@ -440,6 +481,29 @@ function fontStoreKeyFor(entry: RegisteredFont) {
   return {
     family: entry.family,
     fontHash: entry.hash,
+    weight: entry.weight,
+    italic: entry.italic,
+    axesKey: '',
+  };
+}
+
+/**
+ * Path-commit key for a registered entry. Strokes look up paths via
+ * `lookupGlyphPaths` (textShape.ts) using `getRegistered(family, weight,
+ * italic).hash` — i.e. the CANONICAL entry's hash. If we commit paths
+ * under a subset entry's hash, the lookup misses and strokes silently
+ * fail for any glyph the subset contributed.
+ *
+ * Resolve the canonical entry's hash here so commits land in the slot
+ * the lookup queries. Falls back to the entry's own hash when no
+ * canonical is registered (single-binary case) so the function never
+ * returns null.
+ */
+function pathsStoreKeyFor(entry: RegisteredFont) {
+  const canonical = getRegistered(entry.family, entry.weight, entry.italic);
+  return {
+    family: entry.family,
+    fontHash: canonical?.hash ?? entry.hash,
     weight: entry.weight,
     italic: entry.italic,
     axesKey: '',

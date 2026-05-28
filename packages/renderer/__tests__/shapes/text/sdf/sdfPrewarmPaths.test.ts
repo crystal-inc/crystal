@@ -1,10 +1,12 @@
 /**
  * Regression coverage for the path-commit gap in
- * `sdfPrewarm.tryAppendNewCodepoints`. Before the fix, a successful
- * incremental atlas-append committed glyph cells into the BitmapFont but
- * NEVER called `fontStore.setPaths(...)` — so the stroke pipeline's
- * `lookupGlyphPaths` returned `null` for every codepoint added via the
- * fast-path and strokes silently failed to render.
+ * `sdfPrewarm.tryAppendNewCodepoints` AND
+ * `sdfPrewarm.onFontRegistered`'s existing-font fast path. Before the
+ * fixes, a successful incremental atlas-append committed glyph cells
+ * into the BitmapFont but NEVER called `fontStore.setPaths(...)` — so
+ * the stroke pipeline's `lookupGlyphPaths` returned `null` for every
+ * codepoint added via either fast-path and strokes silently failed to
+ * render.
  */
 import { describe, it, expect, vi } from 'vitest';
 
@@ -19,6 +21,29 @@ vi.mock('../../../../src/shapes/text/sdf/sdfFontBuilder', () => ({
 vi.mock('../../../../src/shapes/text/msdf', () => ({
   notifyMsdfUpdated: vi.fn(),
 }));
+
+vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
+  // The path-commit canonical-key lookup uses `getRegistered` to map an
+  // entry to the canonical hash for the (family, weight, italic) slot.
+  // Returning `null` here makes the fallback (entry's own hash) kick in,
+  // which keeps the test self-contained while still exercising the merge
+  // behaviour.
+  getRegistered: vi.fn(() => null),
+}));
+
+vi.mock('pixi.js', async () => {
+  // Minimal stub for the Cache surface used by `onFontRegistered`'s
+  // existing-font fast path.
+  const cache = new Map<string, unknown>();
+  return {
+    Cache: {
+      has: (k: string) => cache.has(k),
+      get: (k: string) => cache.get(k),
+      set: (k: string, v: unknown) => cache.set(k, v),
+      remove: (k: string) => cache.delete(k),
+    },
+  };
+});
 
 import { createSdfPrewarm } from '../../../../src/shapes/text/sdf/sdfPrewarm';
 import type { RegisteredFont } from '../../../../src/shapes/text/harfbuzzjs/fontRegistry';
@@ -143,5 +168,70 @@ describe('createSdfPrewarm.tryAppendNewCodepoints — paths', () => {
     const merged = setPathsCalls[setPathsCalls.length - 1]!;
     expect(merged.get(0x41)).toBe('M0 0 Z');
     expect(merged.get(0x42)).toBe('M10 10 L20 20 Z');
+  });
+});
+
+describe('createSdfPrewarm.onFontRegistered — existing-font fast path paths', () => {
+  it('commits glyph paths to the fontStore after the existing-font append branch', async () => {
+    // Scenario: a subset binary (e.g. latin-ext) registers for a slot
+    // that already has a BitmapFont in PIXI Cache (the static atlas).
+    // The existing-font fast path appends new glyph cells; pre-fix it
+    // never committed the bake's per-glyph SVG paths, so strokes on the
+    // subset's codepoints silently failed.
+    const { Cache } = await import('pixi.js');
+    const existingFont = {
+      chars: {},
+      pages: [{ texture: { source: { width: 1024, height: 1024 } } }],
+    };
+    Cache.set('Roboto-400-normal-MSDF-bitmap', existingFont);
+
+    const setPathsCalls: Array<{ paths: ReadonlyMap<number, string>; upem: number | undefined }> = [];
+    const store = {
+      get: vi.fn(() => existingFont as never),
+      set: vi.fn(),
+      getPaths: vi.fn(() => new Map<number, string>()),
+      getUpem: vi.fn(() => null),
+      getAtlasState: vi.fn(() => null),
+      findAtlasStateByFamily: vi.fn(() => ({
+        allocator: { allocCell: vi.fn(() => null) } as never,
+        pageWidth: 1024,
+        pageHeight: 1024,
+      })),
+      setPaths: vi.fn((_key: unknown, paths: ReadonlyMap<number, string>, upem?: number) => {
+        setPathsCalls.push({ paths, upem });
+      }),
+      destroy: vi.fn(),
+    };
+    const entry = fakeEntry('Roboto', 400, false);
+    const workerHost = {
+      generate: vi.fn(async () => ({
+        type: 'generated',
+        requestId: 1,
+        glyphIds: [200],
+        offsets: new Uint32Array([0]),
+        sdfBitmaps: new ArrayBuffer(64 * 64 * 4),
+        metrics: [{ glyphId: 200, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 }],
+        fontMetrics: { fontSize: 64, lineHeight: 75, baseLineOffset: 14, upem: 2048 },
+        glyphPathsSvg: ['M5 5 L15 15 Z'],
+      })),
+      destroy: vi.fn(),
+    };
+    const prewarm = createSdfPrewarm({
+      workerHost: workerHost as never,
+      buildDynamicFont: vi.fn(),
+      // The codepoint 0x105 ('ą') is what a subset arrival like latin-ext
+      // typically contributes.
+      scanUsedGlyphsFor: vi.fn(async () => new Map([[entry, new Map([[0x105, 200]])]])),
+      sdfSize: 64,
+      pxRange: 4,
+      bitmapFontStore: store as never,
+    });
+    await prewarm.onFontRegistered(entry);
+    // The path commit must have fired so the stroke pipeline can
+    // resolve outlines for codepoint 0x105.
+    expect(store.setPaths).toHaveBeenCalled();
+    expect(setPathsCalls.length).toBeGreaterThan(0);
+    const lastCall = setPathsCalls[setPathsCalls.length - 1]!;
+    expect(lastCall.paths.get(0x105)).toBe('M5 5 L15 15 Z');
   });
 });
