@@ -139,7 +139,9 @@ async function generate(req: SdfGenRequest): Promise<SdfGenResponse> {
   // extraction (HB makes its own internal copy via Blob, so the two paths
   // can't interfere even if msdfgen later moves the buffer).
   const ttfBytes = new Uint8Array(req.fontBuffer);
-  const handle = await host.loadFont(ttfBytes);
+  // Preload the full codepoint set so msdfgen parses the TTF once for the
+  // whole bake, not once per glyph (bakeGlyph's lazy charset widen).
+  const handle = await host.loadFont(ttfBytes, req.codepoints);
 
   // Open the same TTF in harfbuzzjs so we can call `glyphToPath(glyphId)`
   // per glyph below. The msdfgen and harfbuzzjs paths are independent —

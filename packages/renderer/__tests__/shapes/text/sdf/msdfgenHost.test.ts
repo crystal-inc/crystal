@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
+import { Msdfgen } from 'msdfgen-wasm';
 import {
   createMsdfgenHost,
   _resetMsdfgenHostCache,
@@ -156,6 +157,55 @@ describe('createMsdfgenHost', () => {
   it('dispose() is a no-op safe to call', async () => {
     const handle = await host.loadFont(loadInterTtf());
     expect(() => handle.dispose()).not.toThrow();
+  });
+});
+
+describe('loadFont charset preloading (one TTF parse per bake)', () => {
+  // The wasm Msdfgen instance is cached module-level across the host, so a
+  // single prototype spy observes every `loadFont` it makes regardless of
+  // which FontHandle invoked it. We call through to the original so baking
+  // still works against the real font.
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('parses the TTF exactly once when the full charset is preloaded — no per-glyph re-parse', async () => {
+    _resetMsdfgenHostCache();
+    const host = await createMsdfgenHost(loadWasm());
+
+    const loadFontSpy = vi.spyOn(Msdfgen.prototype, 'loadFont');
+
+    // Preload A/B/C, then bake each. Without preloading, bakeGlyph's lazy
+    // widen would call loadFont once per glyph (1 + 3 = 4 total). With the
+    // preload, loadFont fires exactly once and the bakes hit it not at all.
+    const charset = [0x41, 0x42, 0x43];
+    const handle = await host.loadFont(loadInterTtf(), charset);
+    expect(loadFontSpy).toHaveBeenCalledTimes(1);
+
+    for (const cp of charset) {
+      const result = handle.bakeGlyph(cp, { sdfSize: 64, pxRange: 4 });
+      expect(result).not.toBeNull();
+    }
+
+    // Still exactly one parse after all three bakes.
+    expect(loadFontSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('lazy-widen fallback still fires for codepoints outside the preloaded set', async () => {
+    _resetMsdfgenHostCache();
+    const host = await createMsdfgenHost(loadWasm());
+
+    // Preload only A. The initial loadFont counts as one parse.
+    const handle = await host.loadFont(loadInterTtf(), [0x41]);
+
+    const loadFontSpy = vi.spyOn(Msdfgen.prototype, 'loadFont');
+    // Baking A (preloaded) must NOT re-parse.
+    expect(handle.bakeGlyph(0x41, { sdfSize: 64, pxRange: 4 })).not.toBeNull();
+    expect(loadFontSpy).not.toHaveBeenCalled();
+
+    // Baking Z (NOT preloaded) widens the charset → one extra parse.
+    expect(handle.bakeGlyph(0x5a, { sdfSize: 64, pxRange: 4 })).not.toBeNull();
+    expect(loadFontSpy).toHaveBeenCalledTimes(1);
   });
 });
 
