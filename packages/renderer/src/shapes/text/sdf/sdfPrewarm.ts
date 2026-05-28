@@ -548,12 +548,15 @@ function pathsStoreKeyFor(entry: RegisteredFont) {
 
 /**
  * The smallest power-of-two square page that fits `glyphCount` cells of
- * size `sdfSize × sdfSize`, capped at 2048 (the single-page ceiling — a
- * doc with more glyphs than fit at 2048 silently falls back to the
- * 2048-page allocator, which the builder would then reject; multi-page
- * support is a follow-up). One row of headroom is added before rounding
- * so a doc that gains a few codepoints can land in the existing page
- * without forcing a full re-bake against a larger texture.
+ * size `sdfSize × sdfSize`, capped at 2048 (the per-page ceiling). Glyph
+ * counts beyond what one 2048 page holds aren't rejected — they spill to
+ * additional pages: `buildDynamicBitmapFont` + `appendGlyphsToFont` grow
+ * `font.pages`/`pageBytes` via the atlas allocator, so a large eager bake
+ * (e.g. a ~2857-glyph Inter coverage) legitimately lands across ~3 pages.
+ * This function only sizes the FIRST page; the builder handles overflow.
+ * One row of headroom is added before rounding so a doc that gains a few
+ * codepoints can land in the existing page without forcing a full re-bake
+ * against a larger texture.
  *
  * Memory shape with this packing (RGBA8 = 4 bytes/pixel):
  *
@@ -577,7 +580,8 @@ function computeAtlasPageSize(glyphCount: number, sdfSize: number): number {
   const rawSize = (cellsPerRow + 1) * sdfSize;
   // Round up to the next power of two so PixiJS / WebGL stay on their
   // happy path for power-of-two textures (mipmap support, smaller
-  // sampler state). Cap at 2048 — the renderer's single-page ceiling.
+  // sampler state). Cap at 2048 — the per-page ceiling; the builder
+  // spills any remainder onto additional pages.
   let size = 1;
   while (size < rawSize) size *= 2;
   return Math.min(size, 2048);
