@@ -6,10 +6,9 @@
  * hand that exact subset to the SDF worker.
  *
  * We use `hb.Font.nominalGlyph(unicode)` per codepoint — a direct cmap
- * lookup, the same operation Skia's `Font.getGlyphIDs` performed in the
- * canvaskit equivalent. No shaping is needed for this pre-bake step:
- * line breaking, BiDi, and ligatures don't matter when the question is
- * just "which glyph ID covers this codepoint?".
+ * lookup. No shaping is needed for this pre-bake step: line breaking,
+ * BiDi, and ligatures don't matter when the question is just "which
+ * glyph ID covers this codepoint?".
  *
  * Surrogate pairs: we iterate per codepoint, so an astral codepoint like
  * U+1F600 is asked about once with its full 0x1F600 value (not as two
@@ -27,7 +26,6 @@ export interface ShapeCodepointsOptions {
    * RegisteredFont entry — but since `nominalGlyph` is a pure cmap
    * lookup (independent of axes), the only effect of axes here is on
    * downstream `.notdef` outlines, NOT on which glyph id is returned.
-   * Kept for API parity with the canvaskit version.
    *
    * If the registered font slot already had `defaultAxes`, those were
    * baked in at registration time — caller is responsible for picking
@@ -73,8 +71,8 @@ export async function shapeCodepointsToGlyphs(
   const out = new Map<number, number>();
   for (const cp of cps) {
     // Undefined → cmap miss → treat as glyph id 0 (.notdef). hb does not
-    // return 0 on its own for misses; the canvaskit equivalent let Skia
-    // return 0 directly, but the meaning is the same: no real glyph.
+    // return 0 on its own for misses; we normalize to glyph id 0 so the
+    // Map shape stays uniform.
     const gid = font.nominalGlyph(cp);
     out.set(cp, gid ?? 0);
   }

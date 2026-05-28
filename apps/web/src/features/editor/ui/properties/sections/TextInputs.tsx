@@ -183,7 +183,7 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
 
   // Canvas-side font load — fired alongside any mark mutation that changes
   // the active (family, weight, italic) tuple. Without this kick the run
-  // mark mutation lands instantly but the new font isn't in CanvasKit's
+  // mark mutation lands instantly but the new font isn't in the font
   // registry yet, so MSDF dispatch skips the run and it paints blank until
   // something else triggers a font load (hover-intent on another picker
   // row, doc reopen, …). Italic is hardcoded false because the panel

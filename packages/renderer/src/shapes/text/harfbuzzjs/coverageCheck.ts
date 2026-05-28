@@ -12,8 +12,7 @@
  *   `null` as "don't split, render with primary font" — the existing FOUT
  *   mitigation in TextShape handles the cold-start case. Once hb loads,
  *   the next `onMsdfRegistered` or scene-dirty triggers a recompute and
- *   the split fires properly. Same pattern the static stroke path bridge
- *   uses for its cold-start.
+ *   the split fires properly.
  *
  * Cache strategy: process-lifetime `WeakMap<hb.Font, Map<codepoint, bool>>`.
  * Keyed by Font reference so a font that gets unregistered + re-registered
@@ -109,10 +108,9 @@ export function checkCodepointsCovered(
   }
   if (!needsLookup) return out;
 
-  // Per-codepoint lookup. Unlike Skia's `getGlyphIDs` which takes a string
-  // and batches, hb's `nominalGlyph` is a per-codepoint call — so we
-  // iterate. The cost is identical (cmap is hash-mapped internally),
-  // just no string materialization needed.
+  // Per-codepoint lookup. hb's `nominalGlyph` is a per-codepoint call —
+  // we iterate. The cost is small (cmap is hash-mapped internally) and
+  // requires no string materialization.
   try {
     for (let i = 0; i < codepoints.length; i++) {
       const cp = codepoints[i]!;

@@ -98,16 +98,16 @@ export function attachFontLoadObserver(
       // loader's in-flight coalesce) OR — worse — race against the
       // bundled bootstrap and double-register from fontsource. Skip.
       if (findNearestMsdfInFamily(font.family, font.weight, font.italic)) continue;
-      // No MSDF anywhere for the family, but the Skia typeface IS already
-      // registered (e.g. picker-loaded font whose bake hasn't completed).
-      // The SDF prewarm bridge is already wired against that registration —
-      // skip to avoid double-firing the loader.
+      // No MSDF anywhere for the family, but the harfbuzzjs font handle is
+      // already registered (e.g. picker-loaded font whose bake hasn't
+      // completed). The SDF prewarm bridge is already wired against that
+      // registration — skip to avoid double-firing the loader.
       if (getRegistered(font.family, font.weight, font.italic)) continue;
       const key = tupleKey(font);
       if (attempted.has(key)) continue;
       attempted.add(key);
       // Fire-and-forget — the loader's onFontRegistered hookup drives the
-      // rest of the pipeline (Skia typeface registration + prewarm +
+      // rest of the pipeline (harfbuzzjs Font registration + prewarm +
       // BitmapFont install). Errors are non-fatal; log + move on so a
       // single bad family doesn't break the observer for all others.
       loader.ensureFontLoaded(font.family, font.weight, font.italic).catch((err) => {

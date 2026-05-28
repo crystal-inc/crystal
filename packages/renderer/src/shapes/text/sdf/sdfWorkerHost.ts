@@ -29,10 +29,10 @@ interface PendingRequest {
  * Wraps a Web Worker exposing the typed SDF gen protocol. Tracks in-flight
  * requests by requestId so callers can run multiple parallel generates.
  *
- * Phase 4 note: the worker now requires a one-shot `init-wasm` message
- * carrying the msdfgen WASM binary BEFORE the first `generate`. The host
- * caller (e.g. apps/web's sdfPrewarmHost) is responsible for fetching the
- * WASM and posting that message — this wrapper deliberately stays
+ * The worker requires a one-shot `init-wasm` message carrying the msdfgen
+ * WASM binary BEFORE the first `generate`. The host caller (e.g.
+ * apps/web's sdfPrewarmHost) is responsible for fetching the WASM and
+ * posting that message — this wrapper deliberately stays
  * environment-agnostic so node tests can drive a fake worker without a
  * real WASM blob.
  */

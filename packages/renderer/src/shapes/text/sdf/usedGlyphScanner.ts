@@ -6,7 +6,7 @@
  *
  * Caller responsibility: pass texts already filtered to a single (font, axes)
  * tuple; this function does not group by font. The shaper callback is injected
- * so unit tests don't need a real CanvasKit instance.
+ * so unit tests don't need a real harfbuzzjs instance.
  */
 export type Shaper = (text: string) => Promise<readonly number[]>;
 
