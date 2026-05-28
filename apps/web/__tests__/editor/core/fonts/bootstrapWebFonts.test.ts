@@ -11,6 +11,10 @@ const {
   createDocSdfExtractorMock,
   createFontLoaderMock,
   setSdfDocStrategyMock,
+  setSdfDocExtractorMock,
+  attachSdfReBakeObserverMock,
+  attachSubsetLoadObserverMock,
+  attachFontLoadObserverMock,
   axiosGetMock,
 } = vi.hoisted(() => ({
   registerFontMock: vi.fn().mockResolvedValue(undefined),
@@ -25,7 +29,14 @@ const {
     destroy: vi.fn(),
   })),
   setSdfDocStrategyMock: vi.fn(),
-  // bootstrapDocumentFonts uses axios for the cache-miss path indirectly
+  setSdfDocExtractorMock: vi.fn(),
+  // Each observer-attach mock returns a fresh unsub spy so we can assert
+  // both the attach and the matching detach fired (and against which scene
+  // they were originally registered).
+  attachSdfReBakeObserverMock: vi.fn(() => vi.fn()),
+  attachSubsetLoadObserverMock: vi.fn(() => vi.fn()),
+  attachFontLoadObserverMock: vi.fn(() => vi.fn()),
+  // loadDocumentFonts uses axios for the cache-miss path indirectly
   // through the font loader. Bootstrap of Inter goes through
   // `bootstrapInterFromMsdfMock` above, not axios directly in this test.
   axiosGetMock: vi.fn(() => Promise.resolve({ data: new ArrayBuffer(0) })),
@@ -43,6 +54,9 @@ vi.mock('@repo/renderer', async () => {
     touchFont: touchFontMock,
     createDocSdfExtractor: createDocSdfExtractorMock,
     createFontLoader: createFontLoaderMock,
+    attachSdfReBakeObserver: attachSdfReBakeObserverMock,
+    attachSubsetLoadObserver: attachSubsetLoadObserverMock,
+    attachFontLoadObserver: attachFontLoadObserverMock,
   };
 });
 
@@ -57,15 +71,16 @@ vi.mock('@/features/editor/core/fonts/bootstrapInterFromMsdf', () => ({
 // The wiring itself is exercised by sdfPrewarmHost's own tests; here we only
 // care that bootstrapBundledFonts kicks off the MSDF chain correctly.
 // `setSdfDocExtractor` is exposed on the same module and consumed by
-// `bootstrapDocumentFonts` — stub it so the test runs without booting a doc.
+// `attachDocObserversForScene` — stub it so the test runs without booting a doc.
 vi.mock('@/features/editor/core/fonts/sdfPrewarmHost', () => ({
   initSdfPrewarmHost: vi.fn(),
-  setSdfDocExtractor: vi.fn(),
+  setSdfDocExtractor: setSdfDocExtractorMock,
   setSdfDocStrategy: setSdfDocStrategyMock,
-  // Returning null short-circuits the rebake-observer attach in
-  // bootstrapDocumentFonts — fine for this test which only exercises
-  // the bundled-font registration path, not the observer wiring.
-  getSdfPrewarm: vi.fn(() => null),
+  // Returning a non-null sentinel lets the rebake-observer attach branch
+  // run so the per-scene-rewire tests can exercise it. Tests that only
+  // care about font-load/warm-cache behaviour are unaffected — they don't
+  // assert against the prewarm reference.
+  getSdfPrewarm: vi.fn(() => ({})),
 }));
 
 // `import axios from 'axios'` resolves through the module's `default`
@@ -97,6 +112,10 @@ beforeEach(() => {
   touchFontMock.mockReset().mockResolvedValue(undefined);
   createDocSdfExtractorMock.mockReset().mockReturnValue({});
   setSdfDocStrategyMock.mockReset();
+  setSdfDocExtractorMock.mockReset();
+  attachSdfReBakeObserverMock.mockReset().mockImplementation(() => vi.fn());
+  attachSubsetLoadObserverMock.mockReset().mockImplementation(() => vi.fn());
+  attachFontLoadObserverMock.mockReset().mockImplementation(() => vi.fn());
   axiosGetMock.mockClear();
 });
 
@@ -119,7 +138,7 @@ describe('bootstrapBundledFonts integration with Inter MSDF bootstrap', () => {
   });
 });
 
-describe('bootstrapDocumentFonts hybrid lazy load', () => {
+describe('loadDocumentFonts hybrid lazy load', () => {
   function makePageWithScannedFonts(
     fonts: { family: string; weight: number; italic: boolean }[],
   ) {
@@ -132,7 +151,7 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
         // exercising the observer's mutation-driven probe loop.
         subscribeAll: () => () => {},
       } as unknown as Parameters<
-        typeof import('@/features/editor/core/fonts/bootstrapWebFonts').bootstrapDocumentFonts
+        typeof import('@/features/editor/core/fonts/bootstrapWebFonts').loadDocumentFonts
       >[0]['sceneGraph'],
     };
   }
@@ -157,11 +176,11 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
       destroy: vi.fn(),
     });
 
-    const { bootstrapDocumentFonts } = await import(
+    const { loadDocumentFonts } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
     const page = makePageWithScannedFonts([{ family: 'Roboto', weight: 400, italic: false }]);
-    const result = await bootstrapDocumentFonts(page);
+    const result = await loadDocumentFonts(page);
 
     expect(result.failed).toEqual([]);
     // Cache hit → registerFont called with the cached buffer + axes (default
@@ -190,13 +209,13 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
       destroy: vi.fn(),
     });
 
-    const { bootstrapDocumentFonts } = await import(
+    const { loadDocumentFonts } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
     const page = makePageWithScannedFonts([
       { family: 'Montserrat', weight: 700, italic: false },
     ]);
-    await bootstrapDocumentFonts(page);
+    await loadDocumentFonts(page);
 
     // Loader was asked to fetch.
     expect(ensureFontLoadedMock).toHaveBeenCalledWith('Montserrat', 700, false);
@@ -243,11 +262,11 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
       destroy: vi.fn(),
     });
 
-    const { bootstrapDocumentFonts } = await import(
+    const { loadDocumentFonts } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
     const page = makePageWithScannedFonts([{ family: 'Roboto', weight: 400, italic: false }]);
-    await bootstrapDocumentFonts(page);
+    await loadDocumentFonts(page);
 
     expect(registerFontMock).toHaveBeenCalledTimes(1);
     expect(registerFontMock).toHaveBeenCalledWith('Roboto', latinBuffer, {
@@ -294,11 +313,11 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
       destroy: vi.fn(),
     });
 
-    const { bootstrapDocumentFonts } = await import(
+    const { loadDocumentFonts } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
     const page = makePageWithScannedFonts([{ family: 'Roboto', weight: 400, italic: false }]);
-    await bootstrapDocumentFonts(page);
+    await loadDocumentFonts(page);
 
     expect(registerFontMock).not.toHaveBeenCalled();
     expect(ensureFontLoadedMock).toHaveBeenCalledWith('Roboto', 400, false);
@@ -327,11 +346,11 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
       setFallbackManifest: vi.fn(),
       destroy: vi.fn(),
     });
-    const { bootstrapDocumentFonts } = await import(
+    const { loadDocumentFonts } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
     const page = makePageWithScannedFonts([{ family: 'Inter', weight: 500, italic: false }]);
-    await bootstrapDocumentFonts(page);
+    await loadDocumentFonts(page);
     expect(registerFontMock).toHaveBeenCalledTimes(1);
     expect(registerFontMock).toHaveBeenCalledWith('Inter', buffer, {
       weight: 500,
@@ -377,16 +396,16 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
       setFallbackManifest: vi.fn(),
       destroy: vi.fn(),
     });
-    const { bootstrapDocumentFonts } = await import(
+    const { loadDocumentFonts } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
     const page = makePageWithScannedFonts([{ family: 'Roboto', weight: 400, italic: false }]);
-    await bootstrapDocumentFonts(page);
+    await loadDocumentFonts(page);
     expect(registerFontMock.mock.calls[0]?.[1]).toBe(latinBuffer);
   });
 });
 
-describe('bootstrapDocumentFonts strategy gating', () => {
+describe('loadDocumentFonts strategy gating', () => {
   function makePageWithScannedFonts(
     fonts: { family: string; weight: number; italic: boolean }[],
   ) {
@@ -396,7 +415,7 @@ describe('bootstrapDocumentFonts strategy gating', () => {
         getAllNodes: () => new Map(),
         subscribeAll: () => () => {},
       } as unknown as Parameters<
-        typeof import('@/features/editor/core/fonts/bootstrapWebFonts').bootstrapDocumentFonts
+        typeof import('@/features/editor/core/fonts/bootstrapWebFonts').loadDocumentFonts
       >[0]['sceneGraph'],
     };
   }
@@ -406,11 +425,11 @@ describe('bootstrapDocumentFonts strategy gating', () => {
     // back to 4GB → cap = 16. A single-font doc is comfortably under cap.
     vi.resetModules();
     scanDocFontsMock.mockReturnValue([{ family: 'A', weight: 400, italic: false }]);
-    const { bootstrapDocumentFonts } = await import(
+    const { loadDocumentFonts } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
     const page = makePageWithScannedFonts([{ family: 'A', weight: 400, italic: false }]);
-    await bootstrapDocumentFonts(page);
+    await loadDocumentFonts(page);
     expect(setSdfDocStrategyMock).toHaveBeenCalledWith(
       expect.objectContaining({ strategy: 'eager-all' }),
     );
@@ -426,11 +445,11 @@ describe('bootstrapDocumentFonts strategy gating', () => {
     }));
     scanDocFontsMock.mockReturnValue(many);
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { bootstrapDocumentFonts } = await import(
+    const { loadDocumentFonts } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
     const page = makePageWithScannedFonts(many);
-    await bootstrapDocumentFonts(page);
+    await loadDocumentFonts(page);
     expect(setSdfDocStrategyMock).toHaveBeenCalledWith(
       expect.objectContaining({ strategy: 'lazy-all' }),
     );
@@ -447,11 +466,11 @@ describe('bootstrapDocumentFonts strategy gating', () => {
       italic: false,
     }));
     scanDocFontsMock.mockReturnValue(fonts);
-    const { bootstrapDocumentFonts } = await import(
+    const { loadDocumentFonts } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
     const page = makePageWithScannedFonts(fonts);
-    await bootstrapDocumentFonts(page);
+    await loadDocumentFonts(page);
     const call = setSdfDocStrategyMock.mock.calls.at(-1)?.[0] as
       | { strategy: string; topNFamilies?: Set<string> }
       | undefined;
@@ -461,5 +480,179 @@ describe('bootstrapDocumentFonts strategy gating', () => {
     expect(call?.topNFamilies?.has('F0')).toBe(true);
     expect(call?.topNFamilies?.has('F15')).toBe(true);
     expect(call?.topNFamilies?.has('F16')).toBe(false);
+  });
+});
+
+describe('attachDocObserversForScene + disposeBootstrappedDocumentFonts', () => {
+  function fakeScene(label: string) {
+    return {
+      getAllNodes: () => new Map(),
+      subscribeAll: () => () => {},
+      __label: label,
+    } as unknown as Parameters<
+      typeof import('@/features/editor/core/fonts/bootstrapWebFonts').attachDocObserversForScene
+    >[0];
+  }
+
+  it('attaches all three observers to the supplied scene on first call', async () => {
+    vi.resetModules();
+    const { attachDocObserversForScene } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    const scene = fakeScene('s1');
+    attachDocObserversForScene(scene);
+
+    expect(attachSdfReBakeObserverMock).toHaveBeenCalledTimes(1);
+    expect(attachSdfReBakeObserverMock.mock.calls[0]?.[0]?.scene).toBe(scene);
+    expect(attachSubsetLoadObserverMock).toHaveBeenCalledTimes(1);
+    expect(attachSubsetLoadObserverMock.mock.calls[0]?.[0]?.scene).toBe(scene);
+    expect(attachFontLoadObserverMock).toHaveBeenCalledTimes(1);
+    expect(attachFontLoadObserverMock.mock.calls[0]?.[0]?.scene).toBe(scene);
+    // The SDF doc extractor must be re-installed for this scene so the
+    // prewarm bridge resolves codepoints against it.
+    expect(createDocSdfExtractorMock).toHaveBeenCalledWith(scene);
+    expect(setSdfDocExtractorMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('detaches prior observers and attaches fresh ones on re-call (page switch)', async () => {
+    vi.resetModules();
+    const reBakeUnsub1 = vi.fn();
+    const subsetUnsub1 = vi.fn();
+    const fontUnsub1 = vi.fn();
+    const reBakeUnsub2 = vi.fn();
+    const subsetUnsub2 = vi.fn();
+    const fontUnsub2 = vi.fn();
+    attachSdfReBakeObserverMock
+      .mockImplementationOnce(() => reBakeUnsub1)
+      .mockImplementationOnce(() => reBakeUnsub2);
+    attachSubsetLoadObserverMock
+      .mockImplementationOnce(() => subsetUnsub1)
+      .mockImplementationOnce(() => subsetUnsub2);
+    attachFontLoadObserverMock
+      .mockImplementationOnce(() => fontUnsub1)
+      .mockImplementationOnce(() => fontUnsub2);
+
+    const { attachDocObserversForScene } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    const scene1 = fakeScene('s1');
+    const scene2 = fakeScene('s2');
+
+    attachDocObserversForScene(scene1);
+    expect(reBakeUnsub1).not.toHaveBeenCalled();
+    expect(subsetUnsub1).not.toHaveBeenCalled();
+    expect(fontUnsub1).not.toHaveBeenCalled();
+
+    attachDocObserversForScene(scene2);
+    // The FIRST scene's observers must have been detached.
+    expect(reBakeUnsub1).toHaveBeenCalledTimes(1);
+    expect(subsetUnsub1).toHaveBeenCalledTimes(1);
+    expect(fontUnsub1).toHaveBeenCalledTimes(1);
+    // The SECOND scene's observers must NOT have been detached yet.
+    expect(reBakeUnsub2).not.toHaveBeenCalled();
+    expect(subsetUnsub2).not.toHaveBeenCalled();
+    expect(fontUnsub2).not.toHaveBeenCalled();
+
+    // Subscribe / unsubscribe counts must balance.
+    expect(attachSdfReBakeObserverMock).toHaveBeenCalledTimes(2);
+    expect(attachSdfReBakeObserverMock.mock.calls[1]?.[0]?.scene).toBe(scene2);
+    expect(attachSubsetLoadObserverMock.mock.calls[1]?.[0]?.scene).toBe(scene2);
+    expect(attachFontLoadObserverMock.mock.calls[1]?.[0]?.scene).toBe(scene2);
+  });
+
+  it('disposeBootstrappedDocumentFonts unsubscribes the active observers and clears the doc extractor', async () => {
+    vi.resetModules();
+    const reBakeUnsub = vi.fn();
+    const subsetUnsub = vi.fn();
+    const fontUnsub = vi.fn();
+    attachSdfReBakeObserverMock.mockImplementationOnce(() => reBakeUnsub);
+    attachSubsetLoadObserverMock.mockImplementationOnce(() => subsetUnsub);
+    attachFontLoadObserverMock.mockImplementationOnce(() => fontUnsub);
+
+    const { attachDocObserversForScene, disposeBootstrappedDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    attachDocObserversForScene(fakeScene('s1'));
+    disposeBootstrappedDocumentFonts();
+
+    expect(reBakeUnsub).toHaveBeenCalledTimes(1);
+    expect(subsetUnsub).toHaveBeenCalledTimes(1);
+    expect(fontUnsub).toHaveBeenCalledTimes(1);
+    // Doc extractor is cleared so subsequent onFontRegistered fires see
+    // null and short-circuit instead of walking a dead scene.
+    expect(setSdfDocExtractorMock).toHaveBeenLastCalledWith(null);
+  });
+
+  it('disposeBootstrappedDocumentFonts is idempotent when no observers were attached', async () => {
+    vi.resetModules();
+    const { disposeBootstrappedDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    expect(() => disposeBootstrappedDocumentFonts()).not.toThrow();
+  });
+
+  it('disposeBootstrappedDocumentFonts is idempotent across repeated calls', async () => {
+    vi.resetModules();
+    const reBakeUnsub = vi.fn();
+    const subsetUnsub = vi.fn();
+    const fontUnsub = vi.fn();
+    attachSdfReBakeObserverMock.mockImplementationOnce(() => reBakeUnsub);
+    attachSubsetLoadObserverMock.mockImplementationOnce(() => subsetUnsub);
+    attachFontLoadObserverMock.mockImplementationOnce(() => fontUnsub);
+
+    const { attachDocObserversForScene, disposeBootstrappedDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    attachDocObserversForScene(fakeScene('s1'));
+    disposeBootstrappedDocumentFonts();
+    disposeBootstrappedDocumentFonts();
+    // Each unsub should fire exactly once across both dispose calls; the
+    // second dispose finds them already null.
+    expect(reBakeUnsub).toHaveBeenCalledTimes(1);
+    expect(subsetUnsub).toHaveBeenCalledTimes(1);
+    expect(fontUnsub).toHaveBeenCalledTimes(1);
+  });
+
+  it('subscribe / unsubscribe counts balance across a typical workspace session', async () => {
+    // Open → switch to page 2 → switch to page 3 → close. Each switch
+    // should detach the prior scene's observers exactly once; close must
+    // detach the last scene's observers.
+    vi.resetModules();
+    const unsubs: Array<{ rebake: ReturnType<typeof vi.fn>; subset: ReturnType<typeof vi.fn>; font: ReturnType<typeof vi.fn> }> = [];
+    function makeUnsubs() {
+      const set = { rebake: vi.fn(), subset: vi.fn(), font: vi.fn() };
+      unsubs.push(set);
+      return set;
+    }
+    attachSdfReBakeObserverMock.mockImplementation(() => makeUnsubs().rebake);
+    // Tie subset + font to the matching slot — each `attach*Mock` is called
+    // ONCE per `attachDocObserversForScene`, so they fire in lockstep.
+    let i = -1;
+    attachSubsetLoadObserverMock.mockImplementation(() => {
+      i += 1;
+      return unsubs[i]!.subset;
+    });
+    let j = -1;
+    attachFontLoadObserverMock.mockImplementation(() => {
+      j += 1;
+      return unsubs[j]!.font;
+    });
+
+    const { attachDocObserversForScene, disposeBootstrappedDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    attachDocObserversForScene(fakeScene('s1'));
+    attachDocObserversForScene(fakeScene('s2'));
+    attachDocObserversForScene(fakeScene('s3'));
+    disposeBootstrappedDocumentFonts();
+
+    expect(unsubs.length).toBe(3);
+    // Scenes 1 + 2 detached by the subsequent attaches; scene 3 detached
+    // by the dispose call. Every attach has a matching detach.
+    for (const u of unsubs) {
+      expect(u.rebake).toHaveBeenCalledTimes(1);
+      expect(u.subset).toHaveBeenCalledTimes(1);
+      expect(u.font).toHaveBeenCalledTimes(1);
+    }
   });
 });
