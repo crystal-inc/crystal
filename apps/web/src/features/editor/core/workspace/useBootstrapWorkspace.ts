@@ -184,7 +184,13 @@ async function bootstrapWorkspace(workspaceId: string, bootId = 0): Promise<Boot
     // weight, italic) tuple the doc references. Fire-and-forget — bundled
     // Inter is already painting, and the loader's `onFontLoaded` callback
     // triggers a re-render once each doc-specific binary lands.
-    loadDocumentFonts(firstPage).catch((err: unknown) => {
+    //
+    // Pass the handle so the prescan can gate its shared module writes
+    // (`setCurrentDocFontCount` / `setSdfDocStrategy`) on still-being-the-
+    // current-owner — a StrictMode loser that resolves after the winner
+    // bails before trampling those slots. Same identity guard the handle's
+    // dispose uses for the extractor.
+    loadDocumentFonts(firstPage, undefined, docObserverHandle).catch((err: unknown) => {
       console.warn('[useBootstrapWorkspace] document font prescan failed', err);
     });
 

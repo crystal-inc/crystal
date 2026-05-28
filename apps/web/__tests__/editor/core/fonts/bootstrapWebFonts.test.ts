@@ -12,6 +12,7 @@ const {
   createFontLoaderMock,
   setSdfDocStrategyMock,
   setSdfDocExtractorMock,
+  setCurrentDocFontCountMock,
   attachSdfReBakeObserverMock,
   attachSubsetLoadObserverMock,
   attachFontLoadObserverMock,
@@ -30,6 +31,7 @@ const {
   })),
   setSdfDocStrategyMock: vi.fn(),
   setSdfDocExtractorMock: vi.fn(),
+  setCurrentDocFontCountMock: vi.fn(),
   // Each observer-attach mock returns a fresh unsub spy so we can assert
   // both the attach and the matching detach fired (and against which scene
   // they were originally registered).
@@ -52,6 +54,7 @@ vi.mock('@repo/renderer', async () => {
     scanDocFonts: scanDocFontsMock,
     loadCachedFonts: loadCachedFontsMock,
     touchFont: touchFontMock,
+    setCurrentDocFontCount: setCurrentDocFontCountMock,
     createDocSdfExtractor: createDocSdfExtractorMock,
     createFontLoader: createFontLoaderMock,
     attachSdfReBakeObserver: attachSdfReBakeObserverMock,
@@ -123,6 +126,7 @@ beforeEach(() => {
   createDocSdfExtractorMock.mockReset().mockImplementation(() => vi.fn(async () => new Map()));
   setSdfDocStrategyMock.mockReset();
   setSdfDocExtractorMock.mockReset();
+  setCurrentDocFontCountMock.mockReset();
   currentDocExtractor = null;
   attachSdfReBakeObserverMock.mockReset().mockImplementation(() => vi.fn());
   attachSubsetLoadObserverMock.mockReset().mockImplementation(() => vi.fn());
@@ -491,6 +495,96 @@ describe('loadDocumentFonts strategy gating', () => {
     expect(call?.topNFamilies?.has('F0')).toBe(true);
     expect(call?.topNFamilies?.has('F15')).toBe(true);
     expect(call?.topNFamilies?.has('F16')).toBe(false);
+  });
+});
+
+describe('loadDocumentFonts StrictMode loser-bootstrap gate (strategy + font-count)', () => {
+  function makePage(fonts: { family: string; weight: number; italic: boolean }[]) {
+    scanDocFontsMock.mockReturnValue(fonts);
+    return {
+      sceneGraph: {
+        getAllNodes: () => new Map(),
+        subscribeAll: () => () => {},
+      } as unknown as Parameters<
+        typeof import('@/features/editor/core/fonts/bootstrapWebFonts').loadDocumentFonts
+      >[0]['sceneGraph'],
+    };
+  }
+  function fakeScene(label: string) {
+    return {
+      getAllNodes: () => new Map(),
+      subscribeAll: () => () => {},
+      __label: label,
+    } as unknown as Parameters<
+      typeof import('@/features/editor/core/fonts/bootstrapWebFonts').createDocObserverHandle
+    >[0];
+  }
+
+  it('loser resolving AFTER winner does NOT write strategy / font-count (winner owns the extractor slot)', async () => {
+    // The reverse-order race for the last two unguarded shared writes. The
+    // loser's fire-and-forget `loadDocumentFonts` resolves after the winner
+    // already installed its own extractor + published its strategy. The
+    // loser's handle reads `isCurrent() === false` (winner overwrote the
+    // shared extractor slot) and bails BEFORE touching either slot.
+    vi.resetModules();
+    const { createDocObserverHandle, loadDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+
+    // Loser attaches first, then winner overwrites the shared extractor slot
+    // (mirrors `setSdfDocExtractor` last-write-wins; `getCurrentSdfDocExtractor`
+    // returns the winner's after this).
+    const loser = createDocObserverHandle(fakeScene('loser'));
+    createDocObserverHandle(fakeScene('winner'));
+    expect(loser.isCurrent()).toBe(false);
+
+    setSdfDocStrategyMock.mockClear();
+    setCurrentDocFontCountMock.mockClear();
+
+    // Loser's late prescan — must NOT trample the winner's published slots.
+    await loadDocumentFonts(makePage([{ family: 'A', weight: 400, italic: false }]), undefined, loser);
+
+    expect(setSdfDocStrategyMock).not.toHaveBeenCalled();
+    expect(setCurrentDocFontCountMock).not.toHaveBeenCalled();
+  });
+
+  it('current owner DOES write strategy / font-count', async () => {
+    // Control: the still-current handle (the winner, or a lone bootstrap)
+    // writes both slots — the gate only blocks losers.
+    vi.resetModules();
+    const { createDocObserverHandle, loadDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+
+    const winner = createDocObserverHandle(fakeScene('winner'));
+    expect(winner.isCurrent()).toBe(true);
+
+    setSdfDocStrategyMock.mockClear();
+    setCurrentDocFontCountMock.mockClear();
+
+    await loadDocumentFonts(makePage([{ family: 'A', weight: 400, italic: false }]), undefined, winner);
+
+    expect(setSdfDocStrategyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ strategy: 'eager-all' }),
+    );
+    expect(setCurrentDocFontCountMock).toHaveBeenCalledWith(1);
+  });
+
+  it('no handle (standalone caller) always writes', async () => {
+    // The `handle` param is optional — standalone tests / custom callers with
+    // no race context keep the original unconditional write behavior.
+    vi.resetModules();
+    const { loadDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+
+    setSdfDocStrategyMock.mockClear();
+    setCurrentDocFontCountMock.mockClear();
+
+    await loadDocumentFonts(makePage([{ family: 'A', weight: 400, italic: false }]));
+
+    expect(setSdfDocStrategyMock).toHaveBeenCalled();
+    expect(setCurrentDocFontCountMock).toHaveBeenCalledWith(1);
   });
 });
 

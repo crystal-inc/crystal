@@ -192,6 +192,15 @@ export interface DocObserverHandle {
    */
   rewireForScene(scene: WorkspacePage['sceneGraph']): void;
   /**
+   * True when THIS handle's extractor is still the active one (identity check
+   * via `getCurrentSdfDocExtractor()`). A loser bootstrap whose extractor was
+   * overwritten by the winner reads false here. Same identity mechanism the
+   * dispose path uses — lets the fire-and-forget `loadDocumentFonts` gate its
+   * shared strategy + font-count writes on "am I still the current owner?"
+   * so a loser that resolves AFTER the winner can't trample those slots.
+   */
+  isCurrent(): boolean;
+  /**
    * Detach this handle's observers. Idempotent — second call is a no-op.
    * Only resets the shared SDF doc extractor + doc font count when this
    * handle is still the current owner (identity check via
@@ -258,6 +267,9 @@ export function createDocObserverHandle(
 
   return {
     rewireForScene: attach,
+    isCurrent() {
+      return myExtractor !== null && getCurrentSdfDocExtractor() === myExtractor;
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -288,10 +300,19 @@ export function createDocObserverHandle(
  * `createDocObserverHandle(scene)` so subsequent dynamic font registers
  * + text mutations re-trigger SDF bakes — `loadDocumentFonts` only does the
  * one-shot warm-up.
+ *
+ * `handle` is THIS bootstrap's `DocObserverHandle`. It gates the shared
+ * `setCurrentDocFontCount` + `setSdfDocStrategy` writes: under a StrictMode
+ * double-mount the loser's fire-and-forget call can resolve AFTER the winner
+ * has published its own strategy/font-count, so we bail BEFORE touching
+ * either slot once `handle.isCurrent()` reads false. Same identity mechanism
+ * the handle's dispose uses for the extractor — no parallel guard. When no
+ * handle is passed (standalone tests, custom callers) the writes always run.
  */
 export async function loadDocumentFonts(
   page: Pick<WorkspacePage, 'sceneGraph'>,
   loader: FontLoader = getSharedFontLoader(),
+  handle?: DocObserverHandle,
 ): Promise<DocumentFontBootstrapResult> {
   const scanned = scanDocFonts(page.sceneGraph);
 
@@ -307,14 +328,6 @@ export async function loadDocumentFonts(
   const fontCount = new Set(
     scanned.map((f) => `${f.family}|${f.weight}|${f.italic}`),
   ).size;
-  // Tell the harfbuzzjs fontRegistry how many distinct fonts the doc
-  // references so its dynamic LRU cap grows to fit. Without this, a doc
-  // referencing more fonts than the device-memory-derived baseline would
-  // see its own fonts evicted by the parallel `registerFont` fan-out
-  // below — tofu / fallback rendering until each evicted font reloads on
-  // demand. MUST happen BEFORE the fan-out so the first eviction check
-  // already sees the inflated cap.
-  setCurrentDocFontCount(fontCount);
   let strategy: 'eager-all' | 'eager-top-n' | 'lazy-all';
   if (fontCount <= cap) {
     strategy = 'eager-all';
@@ -331,7 +344,24 @@ export async function loadDocumentFonts(
     strategy === 'eager-top-n'
       ? new Set(rankFontsByGlyphCount(scanned).slice(0, cap).map((f) => f.family))
       : undefined;
-  setSdfDocStrategy({ strategy, topNFamilies });
+
+  // Ownership gate for the two shared module writes below. A StrictMode loser
+  // bootstrap whose extractor the winner already overwrote reads `isCurrent()
+  // === false` and bails here — it never tramples the winner's font-count or
+  // strategy. The winner (and any standalone caller without a handle) writes.
+  if (handle === undefined || handle.isCurrent()) {
+    // Tell the harfbuzzjs fontRegistry how many distinct fonts the doc
+    // references so its dynamic LRU cap grows to fit. Without this, a doc
+    // referencing more fonts than the device-memory-derived baseline would
+    // see its own fonts evicted by the parallel `registerFont` fan-out
+    // below — tofu / fallback rendering until each evicted font reloads on
+    // demand. MUST happen BEFORE the fan-out so the first eviction check
+    // already sees the inflated cap.
+    setCurrentDocFontCount(fontCount);
+    setSdfDocStrategy({ strategy, topNFamilies });
+  } else {
+    console.log('[sdf-debug] loadDocumentFonts.skipSharedWrites (loser bootstrap, not current owner)');
+  }
 
   if (scanned.length === 0) return { scanned, failed: [] };
 
