@@ -3,22 +3,34 @@ import { parseColorToTint } from '../render/textShapeHelpers';
 import type { LayoutRun } from '../types';
 import { getMsdfFontFamily } from './msdfFontRegistry';
 
-// [sdf-debug] Probe #18 — inspect what chars the BitmapFont can render at
-// the moment a BitmapText is constructed. If a char that the run contains
-// is missing from `font.chars`, the painted glyph will be blank — the
-// classic "I typed a new char and it doesn't show up" symptom. Compare
-// the `missing` array against the run's text to spot atlas-vs-recompute
-// timing races. No-ops when PIXI.Cache isn't available (some unit tests
-// stub PixiJS down to just BitmapText).
-function logFontCoverageMismatch(bitmapFontFamily: string, text: string): void {
-  if (!PIXI.Cache?.has) return;
+// Per-codepoint coverage probe. Returns the number of characters in `text`
+// that the BitmapFont's `chars` dict doesn't have — those glyphs will paint
+// blank. Caller (TextShape) latches `hasMissingFontRuns` so the next
+// `onUpdate` retries once an append lands.
+//
+// Also keeps the existing [sdf-debug] log: a non-zero return correlates with
+// the typical "typed a new char that hasn't shown up yet" symptom.
+//
+// When the BitmapFont isn't yet in PixiJS Cache (or Cache isn't available
+// — some unit tests stub PixiJS down to just BitmapText), returns 0.
+// `hasMsdfFont` already returned true so the slot is registered; if the
+// Cache entry hasn't landed yet, that's a different race that the
+// onMsdfRegistered → markDirty path handles. Returning text.length here
+// would force every cold-start paint into a "missing-runs" retry loop
+// even when the bake is just behind by a frame.
+function probeFontCoverage(bitmapFontFamily: string, text: string): number {
+  if (!PIXI.Cache?.has) return 0;
   const cacheKey = `${bitmapFontFamily}-bitmap`;
-  const font = PIXI.Cache.has(cacheKey) ? PIXI.Cache.get(cacheKey) : null;
+  if (!PIXI.Cache.has(cacheKey)) {
+    console.log('[sdf-debug] buildBitmapTextForRun.no-cache-entry', { bitmapFontFamily, text });
+    return 0;
+  }
+  const font = PIXI.Cache.get(cacheKey);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const chars = font ? ((font as any).chars as Record<string, unknown> | undefined) : undefined;
   if (!chars) {
     console.log('[sdf-debug] buildBitmapTextForRun.no-font-chars', { bitmapFontFamily, text });
-    return;
+    return 0;
   }
   const missing: string[] = [];
   for (const ch of text) {
@@ -32,6 +44,7 @@ function logFontCoverageMismatch(bitmapFontFamily: string, text: string): void {
       existingCharCount: Object.keys(chars).length,
     });
   }
+  return missing.length;
 }
 
 export interface RunPlacement {
@@ -73,25 +86,37 @@ export interface BuildBitmapTextOptions {
 }
 
 /**
- * Build a PixiJS BitmapText for a single LayoutRun. Returns null if no MSDF
- * font is registered for (run.fontFamily, run.fontWeight, italic) — the caller
- * (TextShape.buildSprites) skips the run in that case.
+ * Build a PixiJS BitmapText for a single LayoutRun.
+ *
+ * Returns `{ bt, missingCharsCount }`:
+ *   - `bt` is the constructed BitmapText, or `null` when no MSDF font is
+ *     registered for the (family, weight, italic) tuple.
+ *   - `missingCharsCount` reports how many characters in the run text the
+ *     BitmapFont's `chars` dict doesn't yet have. Non-zero means some glyphs
+ *     will paint blank — `TextShape.buildSprites` latches its
+ *     `hasMissingFontRuns` flag so the next markDirty-triggered `onUpdate`
+ *     re-paints once an append/bake lands.
  *
  * BitmapText handles all SDF shader plumbing internally — uniform binding,
  * batching, world transform — through PixiJS's native AbstractBitmapTextPipe
  * (which routes through SdfShader when the font's distanceField.type !== 'none').
  */
+export interface BuildBitmapTextResult {
+  bt: PIXI.BitmapText | null;
+  missingCharsCount: number;
+}
+
 export function buildBitmapTextForRun(
   run: LayoutRun,
   placement: RunPlacement,
   opts: BuildBitmapTextOptions = {},
-): PIXI.BitmapText | null {
+): BuildBitmapTextResult {
   const resolvedFamily = opts.fontOverride?.family ?? run.fontFamily;
   const resolvedWeight = opts.fontOverride?.weight ?? run.fontWeight;
   const resolvedItalic =
     opts.fontOverride?.italic ?? (run.fontStyle === 'italic');
   const bitmapFontFamily = getMsdfFontFamily(resolvedFamily, resolvedWeight, resolvedItalic);
-  if (!bitmapFontFamily) return null;
+  if (!bitmapFontFamily) return { bt: null, missingCharsCount: 0 };
 
   // Node-level fill (when present) fully replaces the per-run mark color —
   // alpha included. Node-fill-wins-over-mark-color is the convention: a fill
@@ -101,7 +126,7 @@ export function buildBitmapTextForRun(
     ? opts.tintOverride
     : parseColorToTint(run.color);
 
-  logFontCoverageMismatch(bitmapFontFamily, run.text);
+  const missingCharsCount = probeFontCoverage(bitmapFontFamily, run.text);
   const bt = new PIXI.BitmapText({
     text: run.text,
     style: {
@@ -114,5 +139,5 @@ export function buildBitmapTextForRun(
   bt.y = placement.y;
   bt.tint = tint;
   bt.alpha = alpha;
-  return bt;
+  return { bt, missingCharsCount };
 }

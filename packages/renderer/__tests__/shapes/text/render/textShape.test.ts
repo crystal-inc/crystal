@@ -87,11 +87,14 @@ describe('TextShape — Inter routes to MSDF', () => {
     expect(hasMsdfFont(interRun.fontFamily, interRun.fontWeight, false)).toBe(true);
 
     // The dispatch's body — returns a BitmapText that gets pushed onto
-    // `sprites[]`.
-    const bt = buildBitmapTextForRun(interRun, { x: 10, y: 20 });
+    // `sprites[]`. `missingCharsCount` reports per-codepoint coverage —
+    // 0 here because the FakeBitmapText mock doesn't surface a chars dict
+    // (Cache.has returns false in this test environment).
+    const { bt, missingCharsCount } = buildBitmapTextForRun(interRun, { x: 10, y: 20 });
     expect(bt).toBeInstanceOf(BitmapText);
     expect(bt!.x).toBe(10);
     expect(bt!.y).toBe(20);
+    expect(missingCharsCount).toBe(0);
   });
 
   it('with the registry empty, the dispatch produces no sprite (run paints next frame after SDF worker bakes)', () => {
@@ -101,10 +104,10 @@ describe('TextShape — Inter routes to MSDF', () => {
     // BitmapFont) forces a recompute that repaints the run.
     expect(hasMsdfFont(interRun.fontFamily, interRun.fontWeight, false)).toBe(false);
 
-    // And the helper itself returns null — the defensive `if (bt)` check
+    // And the helper itself returns `bt: null` — the defensive `if (bt)` check
     // catches a stale `hasMsdfFont === true` that slipped past (race-
     // condition guard between predicate read and registry mutation).
-    const bt = buildBitmapTextForRun(interRun, { x: 0, y: 0 });
+    const { bt } = buildBitmapTextForRun(interRun, { x: 0, y: 0 });
     expect(bt).toBeNull();
   });
 

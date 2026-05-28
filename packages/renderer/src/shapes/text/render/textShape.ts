@@ -439,6 +439,7 @@ export class TextShape extends BaseShape {
         // `onUpdate` (fired by `onMsdfRegistered` → markDirty when the real
         // font registers) repaints, promoting the fallback to the real font.
         const realFontLoaded = hasMsdfFont(run.fontFamily, run.fontWeight, italic);
+        console.log(`[sdf-debug] TextShape.runFontCheck nodeId=${this.node.id} runIdx=${currentAbsRunIdx} text="${run.text.slice(0, 20)}" family=${run.fontFamily} weight=${run.fontWeight} italic=${italic} realFontLoaded=${realFontLoaded}`);
         let fontOverride: { family: string; weight: number; italic: boolean } | null = null;
         if (!realFontLoaded) {
           const prev = this.lastGoodFonts[currentAbsRunIdx];
@@ -475,13 +476,20 @@ export class TextShape extends BaseShape {
             lineBaselineRefY,
             lineTopY,
           );
-          const bt = buildBitmapTextForRun(
+          const { bt, missingCharsCount } = buildBitmapTextForRun(
             run,
             { x: runStartX, y: adjustedY },
             { tintOverride: fillOverride, fontOverride },
           );
           if (bt) {
             sprites.push(bt);
+            // Per-codepoint coverage check: `hasMsdfFont` only reports
+            // whether the (family, weight, italic) slot has SOMETHING
+            // registered — the static Inter atlas covers Basic Latin but
+            // typing `ą` lands in font.chars as a miss. Without latching
+            // here, `hasMissingFontRuns` stays false and the next onUpdate
+            // would skip the recompute that eventually paints the glyph.
+            if (missingCharsCount > 0) missingFontInThisPass = true;
             // Promote: if the REAL font landed this pass, the run's own tuple
             // becomes the new last-good. If we rendered with the fallback,
             // preserve the prior last-good (it's still what's on screen).
@@ -558,9 +566,7 @@ export class TextShape extends BaseShape {
     this.textContainer.addChild(overlay);
     this.currentSprites.push(overlay);
 
-    // Latch the missing-font state for the next `onUpdate`. If MSDF arrived
-    // since the previous pass, this pass finishes without skips and the
-    // flag clears — onUpdate stops force-dirtying.
+    console.log(`[sdf-debug] TextShape.recompute.summary nodeId=${this.node.id} missingFontInThisPass=${missingFontInThisPass} prevHadMissing=${this.hasMissingFontRuns}`);
     this.hasMissingFontRuns = missingFontInThisPass;
 
     // Force a render so the just-built sprites paint on the very next frame

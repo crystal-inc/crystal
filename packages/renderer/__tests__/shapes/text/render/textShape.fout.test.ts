@@ -86,15 +86,21 @@ vi.mock('../../../../src/shapes/text/msdf', () => ({
     loadedFonts.has(fontKey(family, weight, italic)),
   buildBitmapTextForRun: (...args: unknown[]) => {
     buildSpy(...args);
-    // Helper returns null if neither the run's tuple nor the override is
-    // loaded — mirror that semantics so the FOUT skip-render case is exercised.
+    // Helper returns { bt: null, missingCharsCount: 0 } if neither the run's
+    // tuple nor the override is loaded — mirror that semantics so the FOUT
+    // skip-render case is exercised.
     const run = args[0] as { fontFamily: string; fontWeight: number; fontStyle: string };
     const opts = args[2] as { fontOverride?: { family: string; weight: number; italic: boolean } | null } | undefined;
     const target = opts?.fontOverride
       ? { f: opts.fontOverride.family, w: opts.fontOverride.weight, i: opts.fontOverride.italic }
       : { f: run.fontFamily, w: run.fontWeight, i: run.fontStyle === 'italic' };
-    if (!loadedFonts.has(fontKey(target.f, target.w, target.i))) return null;
-    return { x: 0, y: 0, tint: 0xffffff, alpha: 1, destroy: vi.fn() };
+    if (!loadedFonts.has(fontKey(target.f, target.w, target.i))) {
+      return { bt: null, missingCharsCount: 0 };
+    }
+    return {
+      bt: { x: 0, y: 0, tint: 0xffffff, alpha: 1, destroy: vi.fn() },
+      missingCharsCount: 0,
+    };
   },
   onMsdfRegistered: () => () => {},
   findNearestMsdfInFamily: () => null,
@@ -300,3 +306,4 @@ describe('TextShape — FOUT-mitigation last-good-font fallback', () => {
     expect(buildSpy).toHaveBeenCalledTimes(0);
   });
 });
+
