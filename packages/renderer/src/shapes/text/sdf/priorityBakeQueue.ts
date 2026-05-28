@@ -41,10 +41,13 @@ export function createPriorityBakeQueue(): PriorityBakeQueue {
         if (!work) break;
         try {
           await work();
-        } catch {
+        } catch (e) {
           // Caller already has the rejection routed through the enqueue
           // Promise. Swallow here so the loop keeps draining subsequent
-          // jobs — one failure shouldn't halt the queue.
+          // jobs — one failure shouldn't halt the queue. Log so the
+          // failure is visible during debugging instead of silently
+          // disappearing into the catch.
+          console.warn('[priorityBakeQueue] work failed:', e);
         }
       }
     } finally {
