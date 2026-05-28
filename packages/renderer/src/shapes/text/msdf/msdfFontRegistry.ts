@@ -113,6 +113,10 @@ export function findNearestMsdfInFamily(
  * trigger a full-scene re-render when a BitmapFont becomes available — text
  * runs that previously skipped (no MSDF) can now paint.
  *
+ * Also fires for `notifyMsdfUpdated` — that path uses the same listener
+ * fan-out because the engine response is identical (mark dirty so
+ * TextShape re-builds its BitmapText off the now-updated `font.chars`).
+ *
  * Returns an unsubscribe function.
  */
 export function onMsdfRegistered(listener: (entry: MsdfFontEntry) => void): () => void {
@@ -120,6 +124,35 @@ export function onMsdfRegistered(listener: (entry: MsdfFontEntry) => void): () =
   return () => {
     registrationListeners.delete(listener);
   };
+}
+
+/**
+ * Re-fire the registration listeners for an EXISTING entry without
+ * mutating the registry. Used by the incremental atlas-append path:
+ * `appendGlyphsToFont` adds new glyphs into the BitmapFont's `chars` dict
+ * in place, but PixiJS `BitmapText` instances constructed BEFORE the
+ * append have already cached their layout with the old chars set. Without
+ * a re-paint signal those sprites stay blank for the newly-baked glyphs
+ * until something else dirties the scene.
+ *
+ * Calling this after a successful append wakes the engine's `markDirty`
+ * (wired via `onMsdfRegistered`) which dirty-flags every TextShape; the
+ * next `onUpdate` rebuilds the BitmapText off the updated `chars`.
+ *
+ * No-op when the (family, weight, italic) tuple isn't registered — the
+ * append couldn't have happened for an unknown font, so we never reach
+ * this branch in practice.
+ */
+export function notifyMsdfUpdated(family: string, weight: number, italic: boolean): void {
+  const entry = registry.get(keyOf(family, weight, italic));
+  if (!entry) return;
+  for (const listener of registrationListeners) {
+    try {
+      listener(entry);
+    } catch (e) {
+      console.warn('msdfFontRegistry update listener threw', e);
+    }
+  }
 }
 
 /** Test-only — wipe the registry between tests. */

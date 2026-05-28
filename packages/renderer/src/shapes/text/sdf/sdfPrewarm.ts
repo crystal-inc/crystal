@@ -9,6 +9,7 @@ import type {
 import { appendGlyphsToFont } from './sdfFontBuilder';
 import type { SdfBitmapFontStore } from './sdfBitmapFontStore';
 import { setActiveFontStore } from './activeFontStore';
+import { notifyMsdfUpdated } from '../msdf';
 
 /**
  * The extractor maps each covering subset typeface to the codepoints
@@ -294,11 +295,17 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         );
         if (!ok) return false;
       }
-      // [sdf-debug] Probe #19 — append succeeded. KEY QUESTION: who tells
-      // TextShape to re-render so the freshly-baked glyphs show up? If
-      // nothing fires `engine.markDirty()` after this point, BitmapTexts
-      // constructed before the append stay blank for the new chars until
-      // some OTHER mutation dirties the scene.
+      // Atlas was extended in place but PixiJS BitmapText instances built
+      // BEFORE the append have already cached their layout — they will
+      // paint the new chars as blank `.notdef` until something repaints.
+      // Re-fire the MSDF-registered listeners so the engine's
+      // `markDirty` runs and every TextShape's next `onUpdate` rebuilds
+      // its BitmapText off the now-extended `font.chars`. Without this,
+      // typing a new character into an already-baked font would render
+      // blank until the user typed ANOTHER mutation that happened to
+      // dirty the scene.
+      notifyMsdfUpdated(entry.family, entry.weight, entry.italic);
+      // [sdf-debug] Probe #19 — append succeeded + repaint signal fired.
       console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.appendDone', {
         family: entry.family,
         weight: entry.weight,
@@ -307,7 +314,7 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
           b.codepoints.map((cp) => String.fromCodePoint(cp)),
         ),
         charsInFontAfter: Object.keys(font.chars ?? {}).length,
-        note: 'no markDirty fired from this code path — TextShape only repaints if scene observer fires',
+        notifiedMsdfUpdated: true,
       });
       return true;
     },
