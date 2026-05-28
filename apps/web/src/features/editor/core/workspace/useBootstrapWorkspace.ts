@@ -51,6 +51,18 @@ type BootState =
 
 interface BootContext {
   doc: WorkspaceDoc;
+  /**
+   * Tear down ONLY this bootstrap's own subscriptions + destroy its own doc.
+   * Does NOT mutate shared module state (no `setActivePageId(null)`,
+   * no `setCurrentDoc(null)`). Used by the loser of a StrictMode-double-mount
+   * race so it doesn't trample the winner's published state.
+   */
+  disposeOwnedOnly: () => void;
+  /**
+   * Full teardown — own subscriptions + own doc + shared module-state reset
+   * (`setActivePageId(null)`). Used by the WINNING bootstrap's React cleanup
+   * when the workspace is actually being torn down.
+   */
   dispose: () => void;
 }
 
@@ -69,12 +81,25 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
       .then((boot) => {
         console.log(`[sdf-debug] useBoot.then bootId=${bootId} cancelled=${cancelled}`);
         if (cancelled) {
-          console.log(`[sdf-debug] useBoot.cancelled.dispose bootId=${bootId}`);
-          boot.dispose();
+          console.log(`[sdf-debug] useBoot.cancelled.disposeOwnedOnly bootId=${bootId}`);
+          // Loser: tear down OWNED resources only. Do NOT touch shared
+          // module state (setActivePageId, setSdfDocExtractor — both already
+          // overwritten by the winner). The handle's identity check + this
+          // owned-only dispose are paired: every shared mutation needs ONE
+          // guard. Identity for extractor (per-bootstrap object), absence
+          // for activePageId (both bootstraps set same value, no identity).
+          boot.disposeOwnedOnly();
           return;
         }
         console.log(`[sdf-debug] useBoot.winner bootId=${bootId}`);
         setCurrentDoc(boot.doc);
+        // Publish the first page id ONLY from the winning bootstrap. See the
+        // matching comment in `bootstrapWorkspace` for the StrictMode-race
+        // rationale.
+        const firstPageId = boot.doc.getPages()[0]?.id;
+        if (firstPageId !== undefined) {
+          useActivePageStore.getState().setActivePageId(firstPageId);
+        }
         dispose = () => {
           console.log(`[sdf-debug] useBoot.dispose.call bootId=${bootId}`);
           setCurrentDoc(null);
@@ -125,7 +150,13 @@ async function bootstrapWorkspace(workspaceId: string, bootId = 0): Promise<Boot
     const firstPage = doc.getPages()[0];
     if (!firstPage) throw new Error('WorkspaceDoc bootstrap produced no pages');
 
-    useActivePageStore.getState().setActivePageId(firstPage.id);
+    // NOTE: `setActivePageId(firstPage.id)` is intentionally deferred to the
+    // hook's winner branch in `useBootstrapWorkspace`. Calling it here would
+    // let a loser bootstrap that resolves AFTER the winner overwrite the
+    // winner's already-published page id with its own firstPage.id. Both
+    // bootstraps open the same workspaceId so the IDs match, but timing of
+    // resolves creates a last-write-wins race we sidestep by only ever
+    // publishing from the winning path.
 
     // Block the "Loading..." → "ready" transition until the bundled fonts
     // (Inter + variants) are renderable on the canvas: harfbuzzjs ready,
@@ -170,26 +201,31 @@ async function bootstrapWorkspace(workspaceId: string, bootId = 0): Promise<Boot
     // first page) — we deliberately leave per-doc state owned by whichever
     // bootstrap wins; only sceneSync/pruningSync/activePageGuard, which were
     // wired up in THIS bootstrap, are torn down here.
+    const disposeOwnedOnly = (): void => {
+      console.log(`[sdf-debug] bootContext.disposeOwnedOnly.body bootId=${bootId}`);
+      // All four owned subscriptions are closure-captured to THIS bootstrap.
+      // The handle's identity check additionally protects shared module state
+      // (extractor + font-count) from loser-bootstrap teardowns.
+      sceneSync();
+      pruningSync();
+      activePageGuard();
+      docObserverHandle.dispose();
+      doc.destroy().catch((err) =>
+        console.warn('[useBootstrapWorkspace] doc destroy failed', err),
+      );
+    };
     return {
       doc,
+      disposeOwnedOnly,
       dispose: () => {
         console.log(`[sdf-debug] bootContext.dispose.body bootId=${bootId}`);
-        sceneSync();
-        pruningSync();
-        activePageGuard();
-        // Detach the per-doc font observers BEFORE doc.destroy(). Without
-        // this, the observers stay attached to a freshly-destroyed
-        // SceneGraph, leaking their captured Sets (`attempted`, `inFlight`)
-        // + scene + loader refs on every workspace close. The handle's
-        // identity-check protects against loser-bootstrap teardowns
-        // nulling the winner's SDF extractor.
-        docObserverHandle.dispose();
+        disposeOwnedOnly();
+        // Shared module state reset — only the WINNER ever reaches here,
+        // gated by `useBootstrapWorkspace`'s cancelled branch. `setActivePageId`
+        // has no per-bootstrap identity (both bootstraps set the same
+        // `firstPage.id`), so we can't identity-check it; instead we never
+        // call it from the loser path.
         useActivePageStore.getState().setActivePageId(null);
-        // Fire-and-forget: IDB teardown is async but we don't need to block
-        // the effect cleanup on it.
-        doc.destroy().catch((err) =>
-          console.warn('[useBootstrapWorkspace] doc destroy failed', err),
-        );
       },
     };
   } catch (err) {

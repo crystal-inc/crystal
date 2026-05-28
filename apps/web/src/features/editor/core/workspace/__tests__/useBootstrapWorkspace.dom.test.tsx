@@ -89,9 +89,16 @@ vi.mock('../../stores/scene', () => ({
   attachSceneGraph: vi.fn(() => () => {}),
 }));
 
+const activePageState = { activePageId: null as string | null };
+const setActivePageIdMock = vi.fn((id: string | null) => {
+  activePageState.activePageId = id;
+});
 vi.mock('../../stores/activePage', () => ({
   useActivePageStore: {
-    getState: vi.fn(() => ({ setActivePageId: vi.fn() })),
+    getState: vi.fn(() => ({
+      activePageId: activePageState.activePageId,
+      setActivePageId: setActivePageIdMock,
+    })),
     subscribe: vi.fn(() => () => {}),
   },
 }));
@@ -134,6 +141,7 @@ function flushMicrotasks(): Promise<void> {
 beforeEach(() => {
   setCurrentDoc(null);
   openCalls.length = 0;
+  activePageState.activePageId = null;
   vi.clearAllMocks();
 });
 
@@ -264,5 +272,44 @@ describe('useBootstrapWorkspace', () => {
     expect(final?.id).toBe('B');
     expect(docA.destroyed).toBe(true);
     expect(docB.destroyed).toBe(false);
+  });
+
+  it('preserves activePageId when loser resolves AFTER winner (StrictMode race vs shared store)', async () => {
+    // Same reverse-order race as the historical bug above, but for
+    // `useActivePageStore.activePageId`. Without the dispose split, loser
+    // bootstrap's `bootContext.dispose` would call `setActivePageId(null)`
+    // unconditionally — wiping the page id the winner published, even though
+    // both bootstraps set the SAME firstPage.id (no identity check possible).
+    // Fix: split `bootContext.dispose` into `disposeOwnedOnly` (no shared
+    // module state) and `dispose` (full reset). Loser uses owned-only.
+    const hookA = renderHook(() => useBootstrapWorkspace('ws-page-race'));
+    hookA.unmount();
+    renderHook(() => useBootstrapWorkspace('ws-page-race'));
+
+    const docA = new FakeDoc('A');
+    const docB = new FakeDoc('B');
+
+    // Winner B resolves first → activePageId = 'B/page1'.
+    await act(async () => {
+      openCalls[1]!.resolve({ workspaceId: 'ws-page-race', doc: docB });
+      await flushMicrotasks();
+      await flushMicrotasks();
+    });
+    expect(activePageState.activePageId).toBe('B/page1');
+
+    // Loser A resolves second → its dispose runs. Must NOT null out the
+    // winner's activePageId.
+    await act(async () => {
+      openCalls[0]!.resolve({ workspaceId: 'ws-page-race', doc: docA });
+      await flushMicrotasks();
+      await flushMicrotasks();
+    });
+
+    // The critical assertion: B's published activePageId survived A's late dispose.
+    expect(activePageState.activePageId).toBe('B/page1');
+    // Sanity: loser never wrote null. (It only wrote 'A/page1' inside its own
+    // bootstrapWorkspace which the winner immediately overwrote with 'B/page1'.)
+    const nullWrites = setActivePageIdMock.mock.calls.filter(([id]) => id === null);
+    expect(nullWrites).toEqual([]);
   });
 });
