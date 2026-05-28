@@ -50,6 +50,7 @@ import { getActiveFontStore } from '../sdf/activeFontStore';
 import { msdfBitmapCacheKeyFromFamily } from '../keys';
 import { getRegistered } from '../harfbuzzjs/fontRegistry';
 import { resolveNodeTextPaint } from './resolveNodeTextPaint';
+import { forEachRunPlacement } from './runPlacement';
 
 interface TextState {
   doc: Y.XmlFragment;
@@ -380,15 +381,6 @@ export class TextShape extends BaseShape {
         containerInlineSize: boxWidth,
       });
 
-      // Justify-slack distribution mirrors the overlay/decoration logic —
-      // split evenly between (runs.length - 1) gaps. Single-run lines get
-      // no slack to distribute.
-      const slackPerGap =
-        line.justifySlack > 0 && line.runs.length > 1
-          ? line.justifySlack / (line.runs.length - 1)
-          : 0;
-
-      let runStartX = lineRect.x;
       // `PIXI.BitmapText` positions glyphs relative to `bt.y` using the
       // BitmapFont's internal `baseLineOffset + lineHeight * N` cadence
       // (where N is the line index inside that single BitmapText). One run
@@ -411,8 +403,7 @@ export class TextShape extends BaseShape {
       const lineTopY = lineRect.y;
       const lineBaselineRefY = computeLineBaselineY(line, lineTopY);
 
-      for (let runIdx = 0; runIdx < line.runs.length; runIdx++) {
-        const run = line.runs[runIdx]!;
+      forEachRunPlacement(line, lineRect.x, (run, runStartX) => {
         const italic = run.fontStyle === 'italic';
         const currentAbsRunIdx = absoluteRunIdx++;
 
@@ -509,10 +500,7 @@ export class TextShape extends BaseShape {
           // exceptional in practice.
           nextLastGoodFonts[currentAbsRunIdx] = this.lastGoodFonts[currentAbsRunIdx] ?? null;
         }
-
-        runStartX += run.inlineSize;
-        if (runIdx < line.runs.length - 1) runStartX += slackPerGap;
-      }
+      });
     }
 
     // Stroke layers — one PIXI.Graphics per resolved stroke, composed of
@@ -612,25 +600,13 @@ export class TextShape extends BaseShape {
         container.addChild(prefixText);
       }
 
-      // Distribute justify slack between runs evenly: split the slack across
-      // (runs.length - 1) gaps so the first run starts flush and subsequent
-      // runs are nudged right. Single-run lines get no slack to distribute.
-      const slackPerGap =
-        line.justifySlack > 0 && line.runs.length > 1
-          ? line.justifySlack / (line.runs.length - 1)
-          : 0;
-
-      let runX = lineRect.x;
-      for (let i = 0; i < line.runs.length; i++) {
-        const run = line.runs[i]!;
+      forEachRunPlacement(line, lineRect.x, (run, runX) => {
         const italic = run.fontStyle === 'italic';
         if (!hasMsdfFont(run.fontFamily, run.fontWeight, italic)) {
           // MSDF not registered yet — glyphs are skipped in `buildSprites`.
           // Skip decoration too to avoid floating underlines with no text above
           // them.
-          runX += run.inlineSize;
-          if (i < line.runs.length - 1) runX += slackPerGap;
-          continue;
+          return;
         }
         if (run.textDecoration === 'underline' || run.textDecoration === 'underline-strike') {
           drawDecoration(container, run, runX, lineY, 'underline');
@@ -638,9 +614,7 @@ export class TextShape extends BaseShape {
         if (run.textDecoration === 'strike' || run.textDecoration === 'underline-strike') {
           drawDecoration(container, run, runX, lineY, 'strike');
         }
-        runX += run.inlineSize;
-        if (i < line.runs.length - 1) runX += slackPerGap;
-      }
+      });
     }
 
     return container;
@@ -718,20 +692,12 @@ export class TextShape extends BaseShape {
         writingMode: layout.writingMode,
         containerInlineSize: boxWidth,
       });
+      const baseY = lineRect.y + line.baseline;
       // Same justify-slack distribution the fill path uses, so the stroke
       // glyphs land precisely under their painted fills.
-      const slackPerGap =
-        line.justifySlack > 0 && line.runs.length > 1
-          ? line.justifySlack / (line.runs.length - 1)
-          : 0;
-      let runStartX = lineRect.x;
-      const baseY = lineRect.y + line.baseline;
-      for (let i = 0; i < line.runs.length; i++) {
-        const run = line.runs[i]!;
+      forEachRunPlacement(line, lineRect.x, (run, runStartX) => {
         out.push({ run, baseX: runStartX, baseY });
-        runStartX += run.inlineSize;
-        if (i < line.runs.length - 1) runStartX += slackPerGap;
-      }
+      });
     }
     return out;
   }
