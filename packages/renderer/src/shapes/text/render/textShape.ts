@@ -47,6 +47,7 @@ import {
   type StrokeRunPlacement,
 } from '../msdf';
 import { getActiveFontStore } from '../sdf/activeFontStore';
+import type { SdfBitmapFontStore, SdfFontKey } from '../sdf/sdfBitmapFontStore';
 import { msdfBitmapCacheKeyFromFamily } from '../keys';
 import { getRegistered } from '../harfbuzzjs/fontRegistry';
 import { resolveNodeTextPaint } from './resolveNodeTextPaint';
@@ -640,27 +641,48 @@ export class TextShape extends BaseShape {
    *     bake hasn't landed yet).
    */
   private lookupGlyphPaths(layout: LayoutResult): ReadonlyMap<number, string> | null {
+    const resolved = this.resolveFirstRunStoreKey(layout);
+    if (!resolved) return null;
+    return resolved.store.getPaths(resolved.key);
+  }
+
+  /**
+   * Resolve the active font store + the `SdfFontKey` for the layout's first
+   * run — the shared lookup chain behind `lookupGlyphPaths` and
+   * `lookupFontUpem` (v1's single-font-per-node assumption: both stroke
+   * paths key off the first run's font).
+   *
+   * Maps (family, weight, italic) → the registered font's hash via the same
+   * harfbuzzjs registry the prewarm uses for its store keys. Both sides
+   * ALWAYS route through the canonical entry (no subsetTag) — strokes only
+   * need the full-coverage typeface; per-codepoint subset routing is a fill
+   * concern.
+   *
+   * Returns null when the layout has no runs (empty text node), no font store
+   * is active (test wiring missing), or the first run's font isn't registered
+   * yet (still loading / bake not landed).
+   */
+  private resolveFirstRunStoreKey(
+    layout: LayoutResult,
+  ): { store: SdfBitmapFontStore; key: SdfFontKey } | null {
     if (layout.lines.length === 0) return null;
     const firstRun = layout.lines[0]!.runs[0];
     if (!firstRun) return null;
     const store = getActiveFontStore();
     if (!store) return null;
-    // Map (family, weight, italic) → registered font's hash via the same
-    // registry the prewarm uses for its store keys. Both sides ALWAYS
-    // route through the canonical entry (no subsetTag) — strokes only
-    // need the full-coverage typeface; per-codepoint subset routing is
-    // a fill concern.
     const italic = firstRun.fontStyle === 'italic';
     const registered = getRegistered(firstRun.fontFamily, firstRun.fontWeight, italic);
     if (!registered) return null;
-    const storeKey = {
-      family: firstRun.fontFamily,
-      fontHash: registered.hash,
-      weight: firstRun.fontWeight,
-      italic,
-      axesKey: '',
+    return {
+      store,
+      key: {
+        family: firstRun.fontFamily,
+        fontHash: registered.hash,
+        weight: firstRun.fontWeight,
+        italic,
+        axesKey: '',
+      },
     };
-    return store.getPaths(storeKey);
   }
 
   /**
@@ -721,21 +743,9 @@ export class TextShape extends BaseShape {
    */
   private lookupFontUpem(layout: LayoutResult): number {
     const FALLBACK_UPEM = 2048;
-    if (layout.lines.length === 0) return FALLBACK_UPEM;
-    const firstRun = layout.lines[0]!.runs[0];
-    if (!firstRun) return FALLBACK_UPEM;
-    const store = getActiveFontStore();
-    if (!store) return FALLBACK_UPEM;
-    const italic = firstRun.fontStyle === 'italic';
-    const registered = getRegistered(firstRun.fontFamily, firstRun.fontWeight, italic);
-    if (!registered) return FALLBACK_UPEM;
-    return store.getUpem({
-      family: firstRun.fontFamily,
-      fontHash: registered.hash,
-      weight: firstRun.fontWeight,
-      italic,
-      axesKey: '',
-    }) ?? FALLBACK_UPEM;
+    const resolved = this.resolveFirstRunStoreKey(layout);
+    if (!resolved) return FALLBACK_UPEM;
+    return resolved.store.getUpem(resolved.key) ?? FALLBACK_UPEM;
   }
 
   /**
