@@ -138,7 +138,7 @@ vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   getRegistered: () => ({ hash: 'test-hash' }),
 }));
 
-// Mock the layout step so we don't need CanvasKit / measurement. Return a
+// Mock the layout step so we don't need harfbuzzjs / measurement. Return a
 // minimal LayoutResult with two runs on one line so we can count dispatches.
 vi.mock('../../../../src/shapes/text/layout', async () => {
   const real = await vi.importActual<typeof import('../../../../src/shapes/text/layout')>(

@@ -57,7 +57,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       const onFontsLoaded = (): void => engine.markDirty();
       document.fonts?.addEventListener?.('loadingdone', onFontsLoaded);
 
-      // MSDF BitmapFonts (Stage A bundled + Stage B dynamic worker output)
+      // MSDF BitmapFonts (baked by the dynamic SDF worker; see sdfPrewarm)
       // register OUTSIDE `document.fonts` — they live in PixiJS's Cache, not
       // the CSS FontFaceSet. Without this kick the engine never knows to
       // retry a text node whose first recompute happened before its MSDF

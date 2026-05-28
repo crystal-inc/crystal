@@ -410,8 +410,8 @@ export class TextShape extends BaseShape {
         //   2. Target NOT baked but a `lastGoodFonts[i]` from a prior pass IS
         //      baked → render with the previous tuple as a temporary
         //      stand-in. User keeps seeing readable text during the SDF
-        //      worker's ~100-500 ms bake window. The flicker on swap-in is
-        //      the same as Figma's font-load behavior.
+        //      worker's ~100-500 ms bake window. The flicker on swap-in
+        //      matches typical FOUT (Flash Of Unstyled Text) behavior.
         //   3. No lastGood (cold start) but ANOTHER variant of the same
         //      family IS baked → use it. Drives the "italic content shows
         //      upright Regular until italic bake lands" UX for fonts whose

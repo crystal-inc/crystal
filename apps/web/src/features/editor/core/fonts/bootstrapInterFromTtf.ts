@@ -1,16 +1,12 @@
 /**
- * Bootstrap Inter at app start. Registers 4 (weight, italic) tuples
- * from bundled InterVariable.ttf + InterVariable-Italic.ttf via
- * harfbuzzjs, then kicks off B+E hybrid bake queue:
- *   - Priority 0: doc-visible codepoints (Regular only)
- *   - Priority 1: ASCII range (Regular only)
- *   - Bold + Italic + Bold-Italic: registered but lazy-baked on first use
+ * Bootstrap Inter at app start. Registers 4 (weight, italic) tuples from
+ * bundled `InterVariable.ttf` + `InterVariable-Italic.ttf` via harfbuzzjs.
  *
  * Inter only needs to be REGISTERED here. The actual baking happens via
- * the existing sdfPrewarm / sdfReBakeObserver flow which fires on
+ * the existing `sdfPrewarm` / `sdfReBakeObserver` flow which fires on
  * `onFontRegistered`. So just register, and the SDF subsystem picks up
- * Inter the same way it picks up any other dynamic font — single
- * unified pipeline.
+ * Inter the same way it picks up any other dynamic font — single unified
+ * pipeline.
  */
 import interVariable from '@/assets/fonts/InterVariable.ttf?url';
 import interVariableItalic from '@/assets/fonts/InterVariable-Italic.ttf?url';
@@ -45,9 +41,9 @@ let bootstrapped: Promise<void> | null = null;
  * in-flight promise; on failure the memo resets so a later call can
  * retry from a clean state.
  *
- * Axios is used for symmetry with `bootstrapCanvasKitFonts` — non-2xx
- * responses throw automatically with a structured error so we don't
- * hand HTML error-page bytes to harfbuzzjs.
+ * Axios is used for symmetry with `bootstrapWebFonts` — non-2xx responses
+ * throw automatically with a structured error so we don't hand HTML
+ * error-page bytes to harfbuzzjs.
  */
 export function bootstrapInterFromTtf(): Promise<void> {
   if (bootstrapped) return bootstrapped;

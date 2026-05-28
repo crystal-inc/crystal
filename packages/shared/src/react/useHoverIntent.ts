@@ -12,10 +12,10 @@ export interface HoverIntentBindings {
  * on an element for `delayMs`. Cancels on `pointerleave` / `blur` so a cursor
  * sweep through a long list never triggers the callback for every row.
  *
- * Mirrors the pattern used by Figma's font picker, Excalidraw's font hover-
- * preview (PR #8012), and the CSS-Tricks "prerender on hover" article.
- * 100–150 ms is the sweet spot — short enough to feel responsive when the
- * user actually settles, long enough to suppress sweep noise.
+ * Mirrors the intent-on-hover pattern used by mature font pickers and the
+ * "prerender on hover" technique. 100–150 ms is the sweet spot — short enough
+ * to feel responsive when the user actually settles, long enough to suppress
+ * sweep noise.
  *
  * Focus mirrors enter (so keyboard arrow-key navigation fires the same
  * intent), blur mirrors leave. Unmount cancels any pending timer.

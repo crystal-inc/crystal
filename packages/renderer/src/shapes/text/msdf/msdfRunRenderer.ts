@@ -63,9 +63,9 @@ export function buildBitmapTextForRun(
   if (!bitmapFontFamily) return null;
 
   // Node-level fill (when present) fully replaces the per-run mark color —
-  // alpha included. This matches the Figma model where node fills override
-  // any text-mark color the run carries. With no override, fall back to the
-  // mark's CSS color parse.
+  // alpha included. Node-fill-wins-over-mark-color is the convention: a fill
+  // set on the text node takes precedence over any per-run mark color. With
+  // no override, fall back to the mark's CSS color parse.
   const { tint, alpha } = opts.tintOverride
     ? opts.tintOverride
     : parseColorToTint(run.color);

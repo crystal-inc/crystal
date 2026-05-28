@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 /**
  * Recompute-preemption + onDestroy-mid-recompute coverage lives in the
  * Playwright suite — pinning those flows at the unit-test boundary required
- * a CanvasKit + EngineContext mock chain past the maintenance threshold.
+ * a harfbuzzjs + EngineContext mock chain past the maintenance threshold.
  * This file pins the per-run MSDF dispatch contract instead.
  *
  * Per-run MSDF dispatch contract.
@@ -19,7 +19,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  *     }
  *
  * Both helpers come from `../msdf`. The full `buildSprites()` integration
- * test isn't reachable here (CanvasKit + EngineContext mock chain too large
+ * test isn't reachable here (harfbuzzjs + EngineContext mock chain too large
  * — see the skipped tests above), so we pin the contract at the helper
  * boundary instead: with Inter registered after the SDF worker bakes,
  * the predicate MUST be `true` and the helper MUST return a real

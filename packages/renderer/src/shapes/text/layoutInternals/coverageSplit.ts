@@ -16,7 +16,7 @@
  *   - Variation selectors (text vs emoji presentation — VS15/VS16)
  *   - Emoji ZWJ sequences (`👨‍👩‍👧` = woman + ZWJ + woman + ZWJ + girl)
  *   - Hangul Jamo clusters
- *   - Surrogate pairs (CK getGlyphIDs handles via numCodePoints param)
+ *   - Surrogate pairs (harfbuzzjs `font.nominalGlyph(cp)` handles natively)
  *
  * Positioning: NO re-measurement. The parent run was measured by Canvas2D
  * with the chain `"Family", "Inter", sans-serif`, so the browser already
@@ -181,7 +181,7 @@ export function splitRunsByCoverage(runs: readonly UnwrappedRun[]): UnwrappedRun
     for (let f = 1; f < facesToCheck.length; f++) {
       const next = checkCodepointsCovered(facesToCheck[f]!.font, flatCps);
       // Merge: union coverage. A codepoint is covered if ANY face has it.
-      // null (CK not loaded) preserves null only when EVERY face returns null.
+      // null (HB not loaded) preserves null only when EVERY face returns null.
       flatCoverage = flatCoverage.map((cur, i) => {
         const n = next[i]!;
         if (cur === true || n === true) return true;
@@ -191,8 +191,8 @@ export function splitRunsByCoverage(runs: readonly UnwrappedRun[]): UnwrappedRun
     }
 
     if (flatCoverage.every((c) => c === null)) {
-      // Cold-start path — CK isn't loaded yet. Pass through unchanged;
-      // next recompute after CK loads will produce real splits.
+      // Cold-start path — harfbuzzjs isn't loaded yet. Pass through unchanged;
+      // next recompute after the loader resolves will produce real splits.
       out.push(run);
       continue;
     }

@@ -47,8 +47,9 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
     // a glyph for a grapheme cluster, the cluster swaps to a fallback
     // font (Inter same weight+italic for most cases; Noto Sans JP/SC/KR
     // for CJK). Cluster-aware (combining marks, ZWJ emoji, variation
-    // selectors stay together). Cold-start (CK not loaded yet) passes
-    // runs through unchanged; FOUT mitigation in TextShape handles render.
+    // selectors stay together). Cold-start (harfbuzzjs not loaded yet)
+    // passes runs through unchanged; FOUT mitigation in TextShape handles
+    // render.
     const unwrappedRuns = splitRunsByCoverage(extractRuns(block, pmContentStart));
 
     const listInfo = computeListInfo(ancestors);

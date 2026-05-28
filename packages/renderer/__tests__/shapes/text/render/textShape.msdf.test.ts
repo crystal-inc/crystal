@@ -16,9 +16,9 @@ describe('TextShape.buildSprites per-run MSDF router', () => {
   });
 
   // The TextShape buildSprites flow is awkward to unit-test in isolation
-  // (CanvasKit + atlas service + EngineContext all need stubbing). Full
-  // coverage lives in Stage D Task 35 (Playwright visual regression).
-  // These skeleton tests assert the module loads cleanly + the mock surface
+  // (harfbuzzjs + atlas service + EngineContext all need stubbing). Full
+  // coverage lives in the Playwright visual regression suite. These
+  // skeleton tests assert the module loads cleanly + the mock surface
   // matches what the production code calls.
   it('skeleton — module loads and mocks resolve', () => {
     expect(buildBitmapTextMock).toBeDefined();

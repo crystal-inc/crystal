@@ -1,7 +1,7 @@
 import { useRef, useMemo, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
-import { bootstrapCanvasKitFonts } from '@/features/editor/core/fonts/bootstrapCanvasKitFonts';
+import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { useImageDragDetection } from '../hooks/useImageDragDetection';
@@ -22,7 +22,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
     // bootstrap function itself resets its memoized promise on failure so
     // a future caller can retry — for now we just log; UI-level retry is
     // a follow-up if user reports come in.
-    bootstrapCanvasKitFonts().catch((err) => {
+    bootstrapBundledFonts().catch((err) => {
       console.error('[EditorCanvasRoot] font bootstrap failed:', err);
     });
   });

@@ -22,8 +22,7 @@
  *   - More than 3 strokes per node — additional entries past index 2 are
  *     dropped silently (matches the spec ceiling).
  */
-import type { BaseNode } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { rgbaToPixi } from '@repo/paint';
 
 export interface NodeTextPaint {

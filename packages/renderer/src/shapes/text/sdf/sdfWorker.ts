@@ -5,8 +5,9 @@
  *
  * Two cooperating WASM modules in the worker:
  *   - **msdfgen-wasm** does the actual SDF baking (wraps the upstream
- *     Chlumsky msdfgen — true multi-channel MSDF via FreeType + the Skia
- *     overlap fix). Bakes one glyph at a time at variable-rect dimensions.
+ *     Chlumsky msdfgen — true multi-channel MSDF via FreeType, plus the
+ *     overlap-fix preprocess from upstream). Bakes one glyph at a time at
+ *     variable-rect dimensions.
  *   - **harfbuzzjs** extracts each glyph's outline as an SVG path string.
  *     msdfgen-wasm does NOT expose glyph outline paths — it only emits the
  *     pre-rasterized SDF tile. The vector-stroke pipeline (PIXI.Graphics in
@@ -14,11 +15,10 @@
  *     outline; without paths, every glyph silently renders nothing.
  *
  * Why two libraries: msdfgen-wasm is purpose-built for high-quality MSDF
- * baking and integrates FreeType + the Skia overlap fix that pure-JS
- * pipelines lack. harfbuzzjs already ships with the worker (the same font
- * binary is loaded into both so cmap lookups match). Combining them keeps
- * the SDF quality of msdfgen while regaining the path-extraction capability
- * the prior `harfbuzzjs + webgl-sdf-generator` worker had.
+ * baking via FreeType. harfbuzzjs ships in the worker alongside it (the same
+ * font binary is loaded into both so cmap lookups match) so the worker can
+ * extract glyph outline paths in the same pass — keeping SDF quality and
+ * path-based stroke rendering in one place.
  *
  * Message protocol:
  *   - `init-wasm` (one-shot at boot): main thread fetches the msdfgen WASM

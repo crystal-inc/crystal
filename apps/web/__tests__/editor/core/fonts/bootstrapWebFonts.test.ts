@@ -4,7 +4,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // `vi.fn()` referenced inside the factory must be declared in `vi.hoisted`.
 const {
   registerFontMock,
-  preloadCanvasKitMock,
   bootstrapInterFromTtfMock,
   scanDocFontsMock,
   loadCachedFontsMock,
@@ -14,7 +13,6 @@ const {
   axiosGetMock,
 } = vi.hoisted(() => ({
   registerFontMock: vi.fn().mockResolvedValue(undefined),
-  preloadCanvasKitMock: vi.fn().mockResolvedValue(undefined),
   bootstrapInterFromTtfMock: vi.fn().mockResolvedValue(undefined),
   scanDocFontsMock: vi.fn(() => [] as { family: string; weight: number; italic: boolean }[]),
   loadCachedFontsMock: vi.fn(async () => [] as unknown[]),
@@ -31,15 +29,13 @@ const {
   axiosGetMock: vi.fn(() => Promise.resolve({ data: new ArrayBuffer(0) })),
 }));
 
-// The CanvasKit bootstrap delegates the actual binary fetch + Skia
-// MakeTypefaceFromData dance to `@repo/renderer`. Stub the renderer surface
-// it depends on so the test runs without a real CanvasKit instance.
+// Stub the renderer surface the bootstrap depends on so the test runs
+// without harfbuzzjs WASM init / a real PixiJS Cache.
 vi.mock('@repo/renderer', async () => {
   const actual = await vi.importActual<typeof import('@repo/renderer')>('@repo/renderer');
   return {
     ...actual,
     registerFont: registerFontMock,
-    preloadCanvasKit: preloadCanvasKitMock,
     scanDocFonts: scanDocFontsMock,
     loadCachedFonts: loadCachedFontsMock,
     touchFont: touchFontMock,
@@ -48,7 +44,7 @@ vi.mock('@repo/renderer', async () => {
   };
 });
 
-// Stub the Inter bootstrap module — assert that `bootstrapCanvasKitFonts`
+// Stub the Inter bootstrap module — assert that `bootstrapBundledFonts`
 // fires it as part of the boot sequence.
 vi.mock('@/features/editor/core/fonts/bootstrapInterFromTtf', () => ({
   bootstrapInterFromTtf: bootstrapInterFromTtfMock,
@@ -57,7 +53,7 @@ vi.mock('@/features/editor/core/fonts/bootstrapInterFromTtf', () => ({
 // Stub the SDF prewarm host — its real implementation calls `new Worker(...)`
 // which is undefined in vitest's node environment for this unit project.
 // The wiring itself is exercised by sdfPrewarmHost's own tests; here we only
-// care that bootstrapCanvasKitFonts kicks off the MSDF chain correctly.
+// care that bootstrapBundledFonts kicks off the MSDF chain correctly.
 // `setSdfDocExtractor` is exposed on the same module and consumed by
 // `bootstrapDocumentFonts` — stub it so the test runs without booting a doc.
 vi.mock('@/features/editor/core/fonts/sdfPrewarmHost', () => ({
@@ -71,7 +67,7 @@ vi.mock('@/features/editor/core/fonts/sdfPrewarmHost', () => ({
 
 // `import axios from 'axios'` resolves through the module's `default`
 // export. Two consumers in the bundle:
-//   - apps/web's bootstrapCanvasKitFonts calls `axios.get(...)`.
+//   - apps/web's bootstrapWebFonts calls `axios.get(...)`.
 //   - @repo/renderer/fontLoader calls `axios.create({ timeout })` to make
 //     its OWN per-instance client, then `.get(...)` on that.
 // Both flow through `axiosGetMock` here — `create` returns the same shape
@@ -82,17 +78,16 @@ vi.mock('axios', () => {
   return { default: { ...instance, create: () => instance } };
 });
 
-// Dynamic import — `bootstrapCanvasKitFonts` memoises its in-flight promise
+// Dynamic import — `bootstrapBundledFonts` memoises its in-flight promise
 // on module scope, so `vi.resetModules()` between tests is what makes each
 // spec's "first call" actually first.
 async function loadFresh() {
   vi.resetModules();
-  return (await import('@/features/editor/core/fonts/bootstrapCanvasKitFonts')).bootstrapCanvasKitFonts;
+  return (await import('@/features/editor/core/fonts/bootstrapWebFonts')).bootstrapBundledFonts;
 }
 
 beforeEach(() => {
   registerFontMock.mockReset().mockResolvedValue(undefined);
-  preloadCanvasKitMock.mockReset().mockResolvedValue(undefined);
   bootstrapInterFromTtfMock.mockReset().mockResolvedValue(undefined);
   scanDocFontsMock.mockReset().mockReturnValue([]);
   loadCachedFontsMock.mockReset().mockResolvedValue([]);
@@ -101,19 +96,19 @@ beforeEach(() => {
   axiosGetMock.mockClear();
 });
 
-describe('bootstrapCanvasKitFonts integration with Inter TTF bootstrap', () => {
+describe('bootstrapBundledFonts integration with Inter TTF bootstrap', () => {
   it('triggers bootstrapInterFromTtf as part of bootstrap', async () => {
-    const bootstrapCanvasKitFonts = await loadFresh();
-    await bootstrapCanvasKitFonts();
+    const bootstrapBundledFonts = await loadFresh();
+    await bootstrapBundledFonts();
     expect(bootstrapInterFromTtfMock).toHaveBeenCalled();
   });
 
   it('rejects when Inter bootstrap fails — bundled font registration is required', async () => {
     bootstrapInterFromTtfMock.mockRejectedValueOnce(new Error('ttf fetch failed'));
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const bootstrapCanvasKitFonts = await loadFresh();
+    const bootstrapBundledFonts = await loadFresh();
 
-    await expect(bootstrapCanvasKitFonts()).rejects.toThrow(/ttf fetch failed/);
+    await expect(bootstrapBundledFonts()).rejects.toThrow(/ttf fetch failed/);
     expect(bootstrapInterFromTtfMock).toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalled();
     errorSpy.mockRestore();
@@ -133,7 +128,7 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
         // exercising the observer's mutation-driven probe loop.
         subscribeAll: () => () => {},
       } as unknown as Parameters<
-        typeof import('@/features/editor/core/fonts/bootstrapCanvasKitFonts').bootstrapDocumentFonts
+        typeof import('@/features/editor/core/fonts/bootstrapWebFonts').bootstrapDocumentFonts
       >[0]['sceneGraph'],
     };
   }
@@ -159,7 +154,7 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
     });
 
     const { bootstrapDocumentFonts } = await import(
-      '@/features/editor/core/fonts/bootstrapCanvasKitFonts'
+      '@/features/editor/core/fonts/bootstrapWebFonts'
     );
     const page = makePageWithScannedFonts([{ family: 'Roboto', weight: 400, italic: false }]);
     const result = await bootstrapDocumentFonts(page);
@@ -188,7 +183,7 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
     });
 
     const { bootstrapDocumentFonts } = await import(
-      '@/features/editor/core/fonts/bootstrapCanvasKitFonts'
+      '@/features/editor/core/fonts/bootstrapWebFonts'
     );
     const page = makePageWithScannedFonts([
       { family: 'Montserrat', weight: 700, italic: false },
