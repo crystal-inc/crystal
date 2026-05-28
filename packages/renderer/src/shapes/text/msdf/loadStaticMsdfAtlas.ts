@@ -105,6 +105,15 @@ export function reshapeMsdfBmfontJson(json: MsdfBmfontJson): {
     const right = String.fromCodePoint(k.second);
     if (chars[left]) chars[left].kerning[right] = k.amount;
   }
+  // The MSDF shader path assumes a true multi-channel field. msdf-bmfont-xml
+  // can emit 'sdf'/'psdf'/'msdf' depending on --field-type; if the static
+  // bake ever changes type, an unchecked cast would silently lie and PixiJS
+  // would render garbage. Fail loudly at load time instead.
+  if (json.distanceField.fieldType !== 'msdf') {
+    throw new Error(
+      `reshapeMsdfBmfontJson: expected fieldType 'msdf', got '${json.distanceField.fieldType}'`,
+    );
+  }
   return {
     pages: json.pages.map((file, id) => ({ id, file })),
     chars,
@@ -112,7 +121,7 @@ export function reshapeMsdfBmfontJson(json: MsdfBmfontJson): {
     lineHeight: json.common.lineHeight,
     baseLineOffset: json.common.base,
     distanceField: {
-      type: json.distanceField.fieldType as 'msdf',
+      type: 'msdf',
       range: json.distanceField.distanceRange,
     },
   };
