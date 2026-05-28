@@ -26,6 +26,7 @@ import {
   setSdfDocExtractor,
   setSdfDocStrategy,
   getSdfPrewarm,
+  getCurrentSdfDocExtractor,
 } from './sdfPrewarmHost';
 
 let bootstrapped: Promise<void> | null = null;
@@ -74,7 +75,7 @@ export function bootstrapBundledFonts(): Promise<void> {
     // this same in-flight promise instead of starting a fresh init.
     const hbPromise = loadHarfBuzz();
     // Spin up SDF prewarm. The per-doc glyph extractor is installed
-    // separately by `attachDocObserversForScene` (via `setSdfDocExtractor`)
+    // separately by `createDocObserverHandle` (via `setSdfDocExtractor`)
     // so the host can be initialised before any doc has opened — the
     // prewarm bridge no-ops until an extractor lands.
     initSdfPrewarmHost();
@@ -169,101 +170,122 @@ export interface DocumentFontBootstrapResult {
   failed: readonly UsedFont[];
 }
 
-// Per-doc tear-down for the SDF re-bake observer + subset-load observer +
-// font-load observer. Each `attachDocObserversForScene` call detaches prior
-// subscriptions (if any) before attaching fresh ones, so page switches
-// don't accumulate listeners against stale SceneGraphs.
-let activeReBakeUnsub: (() => void) | null = null;
-let activeSubsetLoadUnsub: (() => void) | null = null;
-let activeFontLoadUnsub: (() => void) | null = null;
-
 /**
- * Attach the three per-doc observers (SDF re-bake, subset load, font load)
- * to the supplied scene. Idempotent — detaches any previously-attached
- * observers (typically from a previous page) before installing fresh ones.
+ * Per-bootstrap handle owning the three per-doc observers (SDF re-bake,
+ * subset load, font load) plus the SDF doc extractor slot.
  *
- * Also re-installs the SDF doc extractor (`setSdfDocExtractor(...)`) so the
- * prewarm bridge resolves codepoints against the new scene's text nodes.
- * Without this, dynamic font loads fired on page 2 would still walk page 1's
- * doc for codepoints — typing into page 2 would have silently failed to
- * trigger SDF re-bakes when a new tuple landed.
- *
- * Three observers:
- *   - sdfReBake — closes the "type new chars into an already-baked font"
- *     gap by re-firing prewarm.onFontRegistered on text mutations
- *   - subsetLoad — closes the "non-latin char with subset not yet fetched"
- *     gap by calling loader.ensureSubsetForCodepoint on each uncovered
- *     codepoint that appears in the doc
- *   - fontLoad — closes the "new (family, weight, italic) tuple introduced
- *     post-bootstrap" gap (multiplayer peer / paste / AI / undo restoring
- *     a node with previously-evicted font). Calls loader.ensureFontLoaded
- *     for any unregistered tuple referenced by a text node.
- *
- * The prewarm host + loader are singletons created once at app boot, so we
- * only refresh the per-scene binding here.
+ * Replaces a previous module-level singleton design that broke under
+ * StrictMode-concurrent bootstraps: the loser's teardown could detach the
+ * winner's observers because both shared one set of module slots. Here each
+ * call to `createDocObserverHandle` gets its own captured unsubs; dispose
+ * only tears down THIS handle's state. The module-level SDF doc extractor
+ * is still shared (only one can be active at a time), but dispose only
+ * nulls it when identity matches — concurrent bootstraps no longer step on
+ * each other.
  */
-export function attachDocObserversForScene(
-  scene: WorkspacePage['sceneGraph'],
-  loader: FontLoader = getSharedFontLoader(),
-): void {
-  // Defensive: workspace bootstrap can fire BEFORE CanvasRoot mounts, in
-  // which case `getSdfPrewarm()` returns null and the re-bake observer
-  // below silently no-ops. `initSdfPrewarmHost` is idempotent — calling it
-  // here guarantees the prewarm singleton exists no matter which path
-  // mounts first.
-  initSdfPrewarmHost();
-
-  // Install the per-doc glyph extractor BEFORE any font binary can land —
-  // dynamic font loads (FontPicker hover, ensureFontLoaded) fire
-  // `onFontRegistered` whenever they finish, and the SDF prewarm bridge
-  // consults whatever extractor is currently installed.
-  setSdfDocExtractor(createDocSdfExtractor(scene));
-
-  // Detach prior observers before installing the new ones so page switches
-  // don't accumulate listeners against stale SceneGraphs.
-  activeReBakeUnsub?.();
-  activeReBakeUnsub = null;
-  activeSubsetLoadUnsub?.();
-  activeSubsetLoadUnsub = null;
-  activeFontLoadUnsub?.();
-  activeFontLoadUnsub = null;
-
-  const prewarm = getSdfPrewarm();
-  if (prewarm) {
-    activeReBakeUnsub = attachSdfReBakeObserver({ scene, prewarm });
-  }
-  activeSubsetLoadUnsub = attachSubsetLoadObserver({ scene, loader });
-  activeFontLoadUnsub = attachFontLoadObserver({ scene, loader });
+export interface DocObserverHandle {
+  /**
+   * Re-point this handle at a new scene (page switch). Detaches the prior
+   * observers attached by THIS handle and installs fresh ones, plus
+   * re-installs the SDF doc extractor so prewarm fans glyphs against the
+   * new scene's text nodes.
+   */
+  rewireForScene(scene: WorkspacePage['sceneGraph']): void;
+  /**
+   * Detach this handle's observers. Idempotent — second call is a no-op.
+   * Only resets the shared SDF doc extractor + doc font count when this
+   * handle is still the current owner (identity check via
+   * `getCurrentSdfDocExtractor()`), so a loser bootstrap's dispose can't
+   * clobber the winner's state.
+   */
+  dispose(): void;
 }
 
-/**
- * Detach the three per-doc observers and clear the SDF doc extractor.
- * Idempotent — safe to call when nothing was previously attached.
- *
- * MUST be called from workspace teardown (before `doc.destroy()`); without
- * it, the observers' captured Sets (`attempted`, `inFlight`) plus their
- * scene + loader references stay live on a closed doc, leaking on every
- * workspace open/close cycle.
- */
-export function disposeBootstrappedDocumentFonts(): void {
-  activeReBakeUnsub?.();
-  activeReBakeUnsub = null;
-  activeSubsetLoadUnsub?.();
-  activeSubsetLoadUnsub = null;
-  activeFontLoadUnsub?.();
-  activeFontLoadUnsub = null;
-  setSdfDocExtractor(null);
-  // Reset the dynamic cap to its baseline so the registry stops holding
-  // headroom for a doc that's no longer open. Cross-doc shared fonts
-  // still get the BASE cap + cross-doc buffer.
-  setCurrentDocFontCount(0);
+let handleCounter = 0;
+
+export function createDocObserverHandle(
+  initialScene: WorkspacePage['sceneGraph'],
+  loader: FontLoader = getSharedFontLoader(),
+): DocObserverHandle {
+  const handleId = ++handleCounter;
+  initSdfPrewarmHost();
+
+  let reBakeUnsub: (() => void) | null = null;
+  let subsetUnsub: (() => void) | null = null;
+  let fontLoadUnsub: (() => void) | null = null;
+  // Tracks the extractor THIS handle installed — the identity probe in
+  // dispose compares against `getCurrentSdfDocExtractor()` to avoid yanking
+  // a sibling bootstrap's extractor when this handle ran loser in a race.
+  let myExtractor: ReturnType<typeof createDocSdfExtractor> | null = null;
+  let disposed = false;
+
+  function attach(scene: WorkspacePage['sceneGraph']): void {
+    if (disposed) return;
+    const sceneTag = (scene as unknown as { __debugTag?: string }).__debugTag ?? 'unknown';
+    console.log(`[sdf-debug] docObs.attach handleId=${handleId} sceneTag=${sceneTag} prevReBake=${reBakeUnsub !== null} prevSubset=${subsetUnsub !== null} prevFontLoad=${fontLoadUnsub !== null}`);
+    if (sceneTag === 'unknown') {
+      (scene as unknown as { __debugTag?: string }).__debugTag = `scene-h${handleId}`;
+    }
+
+    // Detach prior subscriptions registered by THIS handle (page switch
+    // within the same workspace). New handles never see leftovers because
+    // their local closure starts empty.
+    reBakeUnsub?.();
+    reBakeUnsub = null;
+    subsetUnsub?.();
+    subsetUnsub = null;
+    fontLoadUnsub?.();
+    fontLoadUnsub = null;
+
+    const extractor = createDocSdfExtractor(scene);
+    myExtractor = extractor;
+    setSdfDocExtractor(extractor);
+
+    const prewarm = getSdfPrewarm();
+    console.log(`[sdf-debug] docObs.prewarmStatus handleId=${handleId} hasPrewarm=${prewarm !== null}`);
+    if (prewarm) {
+      reBakeUnsub = attachSdfReBakeObserver({ scene, prewarm });
+      console.log(`[sdf-debug] docObs.reBakeAttached handleId=${handleId}`);
+    } else {
+      console.log(`[sdf-debug] docObs.reBakeSKIPPED handleId=${handleId} (prewarm=null)`);
+    }
+    subsetUnsub = attachSubsetLoadObserver({ scene, loader });
+    fontLoadUnsub = attachFontLoadObserver({ scene, loader });
+    console.log(`[sdf-debug] docObs.done handleId=${handleId} reBakeAttached=${reBakeUnsub !== null}`);
+  }
+
+  attach(initialScene);
+
+  return {
+    rewireForScene: attach,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      console.log(`[sdf-debug] docObs.dispose handleId=${handleId} hadReBake=${reBakeUnsub !== null} hadSubset=${subsetUnsub !== null} hadFontLoad=${fontLoadUnsub !== null}`);
+      reBakeUnsub?.();
+      reBakeUnsub = null;
+      subsetUnsub?.();
+      subsetUnsub = null;
+      fontLoadUnsub?.();
+      fontLoadUnsub = null;
+      // Identity check — only reset shared module state when THIS handle's
+      // extractor is still the active one. A concurrent bootstrap that won
+      // the StrictMode race has already overwritten the slot; clearing it
+      // here would yank the winner's plumbing out from under it.
+      if (myExtractor !== null && getCurrentSdfDocExtractor() === myExtractor) {
+        setSdfDocExtractor(null);
+        setCurrentDocFontCount(0);
+      }
+      myExtractor = null;
+    },
+  };
 }
 
 /**
  * Document pre-scan: scan the doc for every (family, weight, italic) tuple
  * referenced by text nodes, then fan out parallel warm-cache reads + loader
  * fetches for each. Caller should also have called
- * `attachDocObserversForScene(scene)` so subsequent dynamic font registers
+ * `createDocObserverHandle(scene)` so subsequent dynamic font registers
  * + text mutations re-trigger SDF bakes — `loadDocumentFonts` only does the
  * one-shot warm-up.
  */

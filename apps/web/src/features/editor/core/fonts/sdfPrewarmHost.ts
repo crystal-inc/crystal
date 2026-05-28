@@ -65,6 +65,18 @@ export function setSdfDocExtractor(
   docExtractor = extractor;
 }
 
+/**
+ * Identity probe for the currently-installed extractor. Used by per-bootstrap
+ * dispose paths to check "am I still the active extractor?" before nulling
+ * the module slot — without this, a loser-bootstrap teardown after a winner
+ * has already overwritten the slot would yank out the winner's extractor.
+ */
+export function getCurrentSdfDocExtractor():
+  | ((entry: RegisteredFont) => Promise<ExtractedGlyphsByTypeface>)
+  | null {
+  return docExtractor;
+}
+
 // Per-doc strategy slot, set by `bootstrapDocumentFonts` based on a count-
 // vs-cap decision. Default `eager-all` is the safe boot-time value: when no
 // doc is open, `scanUsedGlyphsFor` is never called anyway (no
