@@ -10,7 +10,10 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest --watch",
-    "check-types": "tsc -b --noEmit"
+    "check-types": "tsc -b --noEmit",
+    "build-atlases": "node scripts/build-bundled-msdf-atlases.mjs",
+    "predev": "node scripts/build-bundled-msdf-atlases.mjs --if-missing",
+    "prebuild": "node scripts/build-bundled-msdf-atlases.mjs --if-missing"
   },
   "dependencies": {
     "@repo/ai": "workspace:*",

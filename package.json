@@ -39,6 +39,7 @@
     "setup:ai-platform": "bash scripts/setup-ai-platform.sh"
   },
   "devDependencies": {
+    "msdf-bmfont-xml": "^2.8.0",
     "prettier": "^3.7.4",
     "turbo": "^2.9.14"
   },
