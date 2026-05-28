@@ -134,6 +134,63 @@ describe('createSdfPrewarm.tryAppendNewCodepoints — paths', () => {
     expect(lastCall.upem).toBe(2048);
   });
 
+  it('falls back to the bake upem when the slot had none (static-seeded Inter)', async () => {
+    // A static-seeded Inter slot commits paths with `upem: undefined`, so
+    // `getUpem` returns null here. The first typed-new-codepoint append
+    // must carry the bake's reported upem forward — otherwise the stroke
+    // renderer scales the appended glyph's outline at the wrong physical
+    // size (paths present, upem null → default-scale fallback).
+    const setPathsCalls: Array<{ paths: ReadonlyMap<number, string>; upem: number | undefined }> = [];
+    const store = {
+      get: vi.fn(() => null),
+      set: vi.fn(),
+      getPaths: vi.fn(() => new Map<number, string>()),
+      getUpem: vi.fn(() => null),
+      getAtlasState: vi.fn(() => ({
+        allocator: {} as never,
+        pageWidth: 1024,
+        pageHeight: 1024,
+      })),
+      findAtlasStateByFamily: vi.fn(() => null),
+      setPaths: vi.fn((_key: unknown, paths: ReadonlyMap<number, string>, upem?: number) => {
+        setPathsCalls.push({ paths, upem });
+      }),
+      destroy: vi.fn(),
+    };
+    const entry = fakeEntry('Inter', 400, false, { 65: 100 });
+    const workerHost = {
+      generate: vi.fn(async () => ({
+        type: 'generated',
+        requestId: 1,
+        glyphIds: [100],
+        offsets: new Uint32Array([0]),
+        sdfBitmaps: new ArrayBuffer(64 * 64 * 4),
+        metrics: [{ glyphId: 100, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 }],
+        fontMetrics: { fontSize: 64, lineHeight: 75, baseLineOffset: 14, upem: 2048 },
+        glyphPathsSvg: ['M0 0 L10 10 Z'],
+      })),
+      destroy: vi.fn(),
+    };
+    const prewarm = createSdfPrewarm({
+      workerHost: workerHost as never,
+      buildDynamicFont: vi.fn(),
+      scanUsedGlyphsFor: vi.fn(async () => new Map([[entry, new Map([[65, 100]])]])),
+      sdfSize: 64,
+      pxRange: 4,
+      bitmapFontStore: store as never,
+    });
+    const ok = await prewarm.tryAppendNewCodepoints(
+      entry,
+      { chars: {} } as never,
+      new Set([65]),
+    );
+    expect(ok).toBe(true);
+    expect(setPathsCalls.length).toBeGreaterThan(0);
+    const lastCall = setPathsCalls[setPathsCalls.length - 1]!;
+    // upem fell back to the bake's reported value rather than undefined/null.
+    expect(lastCall.upem).toBe(2048);
+  });
+
   it('merges new paths with the pre-existing path map rather than replacing it', async () => {
     // Pre-existing path for codepoint 0x41 ('A') — e.g. from a prior bake
     // or the static-atlas seed (empty map case). Append for codepoint 0x42

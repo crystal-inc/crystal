@@ -472,9 +472,17 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
           if (!mergedPaths.has(cp)) mergedPaths.set(cp, svg);
         }
       }
-      // Preserve the existing upem (don't override with undefined). The
-      // store's setPaths preserves upem when the arg is undefined.
-      store.setPaths(pathsKey, mergedPaths, store.getUpem(pathsKey) ?? undefined);
+      // Fall back to the bake's reported upem when the slot has none —
+      // a static-seeded Inter slot commits paths with `upem: undefined`,
+      // so the FIRST typed-new-codepoint append (which routes here, the
+      // common case) must supply upem or the stroke renderer scales
+      // appended-glyph outlines at the wrong physical size. Mirror of the
+      // `onFontRegistered` append branch's `?? first.response.fontMetrics.upem`.
+      store.setPaths(
+        pathsKey,
+        mergedPaths,
+        store.getUpem(pathsKey) ?? bakes[0]?.response.fontMetrics.upem,
+      );
       // Atlas was extended in place but PixiJS BitmapText instances built
       // BEFORE the append have already cached their layout — they will
       // paint the new chars as blank `.notdef` until something repaints.
