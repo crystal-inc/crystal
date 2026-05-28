@@ -243,7 +243,14 @@ const CSS_BARE_BLOCK_PATTERN = /@font-face\s*\{([\s\S]*?)\}/g;
 export function extractAllSubsets(css: string): ParsedSubset[] {
   const stripped = css; // labels live in comments — DON'T strip first
   const out: ParsedSubset[] = [];
-  const matched = new Set<number>();
+  // Track the byte ranges of `@font-face { ... }` blocks already captured by
+  // the labeled pass. Each entry is `[blockStart, blockEnd)` for the inner
+  // `@font-face` block (NOT the whole labeled match, which also covers the
+  // preceding comment). The bare-block pass checks whether each bare match
+  // starts inside any of these ranges — proper extent overlap instead of
+  // a fragile distance heuristic that broke on real-world CSS where a
+  // single `unicode-range` list can run beyond 1000 chars.
+  const labeledBlockRanges: Array<[number, number]> = [];
 
   // First pass: labeled blocks (Google Fonts pattern).
   let m: RegExpExecArray | null;
@@ -251,7 +258,14 @@ export function extractAllSubsets(css: string): ParsedSubset[] {
   while ((m = CSS_LABEL_BLOCK_PATTERN.exec(stripped)) !== null) {
     const label = (m[1] ?? '').trim();
     const body = m[2] ?? '';
-    matched.add(m.index);
+    // Record the inner `@font-face { ... }` extent. m[0] starts at the
+    // comment open `/*`; the inner block lives at the end of m[0]. We
+    // compute its start by finding `@font-face` inside m[0] and offsetting
+    // from m.index. Falls back to m.index if not found (defensive).
+    const blockKeywordOffset = m[0].indexOf('@font-face');
+    const blockStart = m.index + (blockKeywordOffset >= 0 ? blockKeywordOffset : 0);
+    const blockEnd = m.index + m[0].length;
+    labeledBlockRanges.push([blockStart, blockEnd]);
     const url = urlFromMatch(body.match(CSS_URL_PATTERN));
     const rangeMatch = body.match(CSS_RANGE_PATTERN);
     if (!url) continue;
@@ -265,11 +279,11 @@ export function extractAllSubsets(css: string): ParsedSubset[] {
   // Second pass: bare blocks (no label) — only count ones NOT already matched.
   CSS_BARE_BLOCK_PATTERN.lastIndex = 0;
   while ((m = CSS_BARE_BLOCK_PATTERN.exec(stripped)) !== null) {
-    // Skip blocks already captured by the labeled pass (they overlap).
+    // Skip blocks already captured by the labeled pass (proper extent overlap).
     const blockStart = m.index;
     let overlaps = false;
-    for (const labeledStart of matched) {
-      if (Math.abs(labeledStart - blockStart) < 1000) {
+    for (const [labeledStart, labeledEnd] of labeledBlockRanges) {
+      if (blockStart >= labeledStart && blockStart < labeledEnd) {
         overlaps = true;
         break;
       }
