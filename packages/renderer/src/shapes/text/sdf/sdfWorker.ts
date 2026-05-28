@@ -50,11 +50,6 @@ import type {
 
 declare const self: DedicatedWorkerGlobalScope;
 
-// [sdf-debug] Probe #15 — proves the worker module successfully parsed +
-// executed top-level statements. If this log never appears in devtools, the
-// worker is failing to load (import resolution, parse error, etc.).
-console.log('[sdf-debug] worker.module-init');
-
 let cachedWasmBytes: ArrayBuffer | null = null;
 let cachedHost: Promise<MsdfgenHost> | null = null;
 
@@ -87,8 +82,6 @@ function getMsdfgenHost(): Promise<MsdfgenHost> {
 self.onmessage = (ev: MessageEvent<HostToWorker>): void => {
   const msg = ev.data;
   if (msg.type === 'init-wasm') {
-    // [sdf-debug] Probe #10 — worker receives WASM bytes.
-    console.log('[sdf-debug] worker.init-wasm', { byteLength: msg.bytes.byteLength });
     cachedWasmBytes = msg.bytes;
     // Ack the host so its `wasmReady` gate resolves and queued `generate`
     // posts can flow. Without this, the host would have to guess when the
@@ -98,13 +91,6 @@ self.onmessage = (ev: MessageEvent<HostToWorker>): void => {
     return;
   }
   if (msg.type !== 'generate') return;
-  // [sdf-debug] Probe #11 — worker receives generate; is WASM ready?
-  console.log('[sdf-debug] worker.generate', {
-    requestId: msg.requestId,
-    wasmReady: cachedWasmBytes !== null,
-    hostInstantiated: cachedHost !== null,
-    glyphCount: msg.glyphIds.length,
-  });
 
   // Async path — wrap in a promise so we can postMessage the response or
   // error from a single sink.

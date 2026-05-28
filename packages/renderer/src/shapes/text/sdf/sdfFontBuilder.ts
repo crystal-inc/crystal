@@ -428,12 +428,6 @@ export function appendGlyphsToFont(
   }
 
   const chars = font.chars as Record<string, RawCharEntry>;
-  // [sdf-debug] Probe #5 — entry into the incremental append blit.
-  console.log('[sdf-debug] appendGlyphsToFont.enter', {
-    incomingCps: Array.from(slice.codepoints),
-    existingCharCount: Object.keys(chars).length,
-    pageCountBefore: allocator.pageCount,
-  });
   const src = new Uint8Array(slice.sdfBitmaps);
 
   // Pre-scan: are we going to need a new atlas page for any of these
@@ -472,13 +466,6 @@ export function appendGlyphsToFont(
   // If we crossed into a new page, we can't extend the font safely.
   // Caller falls back to a full rebuild.
   if (allocator.pageCount > preAllocPages) {
-    // [sdf-debug] Probe #6a — append bailed out (page boundary).
-    console.log('[sdf-debug] appendGlyphsToFont.bail', {
-      reason: 'pageCount-grew',
-      preAllocPages,
-      postAllocPages: allocator.pageCount,
-      plannedGlyphs: plan.length,
-    });
     return false;
   }
 
@@ -556,12 +543,5 @@ export function appendGlyphsToFont(
     const source = font.pages[pageIndex]?.texture.source as BufferImageSource | undefined;
     source?.update();
   }
-  // [sdf-debug] Probe #6b — append succeeded.
-  console.log('[sdf-debug] appendGlyphsToFont.success', {
-    blittedGlyphs: plan.length,
-    zeroExtentAdded: zeroExtentNew.length,
-    dirtyPages: Array.from(dirtyPages),
-    existingCharCountAfter: Object.keys(chars).length,
-  });
   return true;
 }
