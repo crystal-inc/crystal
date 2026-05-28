@@ -8,17 +8,25 @@ export interface SdfWorkerPool {
 }
 
 /**
- * Wraps N `SdfWorkerHost` instances behind a round-robin scheduler. Each
- * call to `generate` advances a counter modulo pool size. WASM init fans
- * out to every worker (each worker owns its own `WebAssembly.Memory` —
- * no SharedArrayBuffer / COOP-COEP). Destroy tears down all workers.
+ * Wraps N `SdfWorkerHost` instances behind a font-affinity scheduler.
+ * WASM init fans out to every worker (each worker owns its own
+ * `WebAssembly.Memory` — no SharedArrayBuffer / COOP-COEP). Destroy tears
+ * down all workers.
  *
- * The pool is intentionally simple: fairness is "good enough" for our
- * workload of similar-sized batched bakes. Phase 0 Spike 3 validated
- * the approach — 4 workers give 3.42-3.90× speedup vs 1 (near-linear,
- * ~7% scheduler overhead). If observed worker-completion variance
- * exceeds 2× we'd switch to work-stealing; benchmarks suggest
- * round-robin is sufficient.
+ * Routing: each distinct `fontKey` is pinned to one worker. The first time
+ * a key is seen it's assigned the next worker via a round-robin counter
+ * (so distinct fonts still spread across the pool — preserves doc-open
+ * parallelism where many fonts bake at once); every subsequent bake of
+ * that same key routes to the same worker. This is what makes each
+ * worker's 1-entry per-font cache land: a typing burst into one font
+ * serializes onto one worker, reusing its already-loaded msdfgen +
+ * harfbuzzjs handles instead of re-parsing on a cache-miss elsewhere.
+ * Same-font serialization is intentional — msdfgen's single-font-module
+ * constraint means same-font bakes SHOULD serialize; cross-font
+ * parallelism (the real win) is preserved.
+ *
+ * Round-robin/affinity is sufficient for similar-sized batches; revisit
+ * (work-stealing) only if observed worker-completion variance exceeds 2×.
  *
  * `initWasm` slices the byte buffer per worker because `postMessage`
  * with transferables (which is what each `SdfWorkerHost.initWasm` does
@@ -31,14 +39,24 @@ export function createSdfWorkerPool(workers: readonly SdfWorkerHost[]): SdfWorke
     throw new Error('createSdfWorkerPool: at least one worker required');
   }
   let nextIndex = 0;
+  // fontKey → workerIndex. Grows with distinct fonts seen in a session
+  // (plain string→number entries) — bounded by the fonts in use, no
+  // eviction needed.
+  const affinity = new Map<string, number>();
   return {
     async initWasm(bytes: ArrayBuffer): Promise<void> {
       await Promise.all(workers.map((w) => w.initWasm(bytes.slice(0))));
     },
     generate(input: GenerateInput): Promise<SdfGenResponse> {
-      const worker = workers[nextIndex % workers.length]!;
-      nextIndex = (nextIndex + 1) % workers.length;
-      return worker.generate(input);
+      let index = affinity.get(input.fontKey);
+      if (index === undefined) {
+        // New font — assign the next worker round-robin so distinct fonts
+        // fan out, then pin this key to it.
+        index = nextIndex;
+        nextIndex = (nextIndex + 1) % workers.length;
+        affinity.set(input.fontKey, index);
+      }
+      return workers[index]!.generate(input);
     },
     destroy(): void {
       for (const w of workers) w.destroy();
