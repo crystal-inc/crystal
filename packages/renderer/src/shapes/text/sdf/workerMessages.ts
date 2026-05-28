@@ -67,11 +67,9 @@ export interface SdfInitWasmRequest {
  * Per-glyph BMFont-style positioning metrics, expressed in the same target
  * pixel space as the SDF tile (`sdfSize` pixels per tile dimension).
  *
- * Phase 4 update: `width` and `height` are now the VARIABLE per-glyph
- * bitmap dimensions returned by msdfgen-wasm (NOT a fixed sdfSize×sdfSize
- * tile). The downstream sdfFontBuilder (Phase 5) packs these variable
- * rects into the atlas; until then the builder's fixed-cell page-pack
- * mechanically loads but renders incorrectly.
+ * `width` and `height` are the VARIABLE per-glyph bitmap dimensions
+ * returned by msdfgen-wasm (NOT a fixed sdfSize×sdfSize tile); the
+ * downstream sdfFontBuilder packs these variable rects into the atlas.
  *
  * Per-glyph metrics consumed by PixiJS's `AbstractBitmapTextPipe`.
  */
@@ -118,9 +116,12 @@ export interface SdfFontMetrics {
    */
   baseLineOffset: number;
   /**
-   * Font's units-per-em. msdfgen-wasm reports normalized em fractions
-   * (upem=1), so this field is exposed for callers/tests but no longer
-   * load-bearing in the worker's own math.
+   * Font's units-per-em (e.g. 2048 for Inter/Roboto, 1000 for Pacifico).
+   * msdfgen-wasm's own metrics are normalized to em fractions, so this
+   * value comes from harfbuzzjs's `Face.upem` — the authoritative
+   * TrueType `head.unitsPerEm`. Consumed by the stroke pipeline to
+   * convert HarfBuzz SVG path coordinates (in design units) back into
+   * pixels at render time.
    */
   upem: number;
 }
@@ -142,10 +143,10 @@ export interface SdfGenResponse {
   fontMetrics: SdfFontMetrics;
   /**
    * SVG path strings parallel to `glyphIds`. Empty string for glyphs with
-   * no outline (whitespace / .notdef). Currently always empty — Phase 6
-   * will route msdfgen-wasm's path extraction here so the static stroke
-   * pipeline keeps working. Until then the bridge populates paths from
-   * harfbuzzjs on the main thread.
+   * no outline (whitespace / .notdef). Populated by the worker via
+   * harfbuzzjs's `Font.glyphToPath(glyphId)` alongside each SDF bake — the
+   * vector-stroke pipeline (`buildStrokeGraphics`) consumes them to
+   * tessellate text outlines as PIXI.Graphics paths.
    */
   glyphPathsSvg: readonly string[];
 }

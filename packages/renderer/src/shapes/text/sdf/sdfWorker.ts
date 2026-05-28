@@ -1,40 +1,43 @@
 /// <reference lib="webworker" />
 
 /**
- * SDF worker entry point — Phase 4 (msdfgen-wasm).
+ * SDF worker entry point — msdfgen-wasm baking + harfbuzzjs path extraction.
  *
- * Replaces the prior `harfbuzzjs + webgl-sdf-generator` path with a single
- * call into the `msdfgenHost` adapter. msdfgen-wasm wraps the upstream
- * Chlumsky msdfgen (true multi-channel MSDF via FreeType + the Skia overlap
- * fix) and bakes one glyph at a time at variable-rect dimensions.
+ * Two cooperating WASM modules in the worker:
+ *   - **msdfgen-wasm** does the actual SDF baking (wraps the upstream
+ *     Chlumsky msdfgen — true multi-channel MSDF via FreeType + the Skia
+ *     overlap fix). Bakes one glyph at a time at variable-rect dimensions.
+ *   - **harfbuzzjs** extracts each glyph's outline as an SVG path string.
+ *     msdfgen-wasm does NOT expose glyph outline paths — it only emits the
+ *     pre-rasterized SDF tile. The vector-stroke pipeline (PIXI.Graphics in
+ *     `buildStrokeGraphics`) renders text strokes by stroking each glyph's
+ *     outline; without paths, every glyph silently renders nothing.
+ *
+ * Why two libraries: msdfgen-wasm is purpose-built for high-quality MSDF
+ * baking and integrates FreeType + the Skia overlap fix that pure-JS
+ * pipelines lack. harfbuzzjs already ships with the worker (the same font
+ * binary is loaded into both so cmap lookups match). Combining them keeps
+ * the SDF quality of msdfgen while regaining the path-extraction capability
+ * the prior `harfbuzzjs + webgl-sdf-generator` worker had.
  *
  * Message protocol:
  *   - `init-wasm` (one-shot at boot): main thread fetches the msdfgen WASM
  *     via Vite's `?url` import + fetch and transfers the bytes to the
  *     worker. The worker caches them; the first `generate` request
- *     lazily instantiates the Msdfgen module.
+ *     lazily instantiates the Msdfgen module. (harfbuzzjs auto-initializes
+ *     on its first import — no separate init payload needed.)
  *   - `generate`: per-font batched bake request. The worker loads the
- *     supplied TTF into msdfgen, iterates `codepoints[i]`, and packs each
- *     result into the response buffer.
+ *     supplied TTF into BOTH msdfgen and harfbuzzjs, then iterates
+ *     `codepoints[i]` to produce parallel SDF + path arrays.
  *
- * Variable-rect output (Phase 4 → Phase 5 handoff):
+ * Variable-rect output:
  *   Each glyph's bitmap is `width × height × 4` bytes (RGBA8), where
  *   `width` and `height` are msdfgen's inked-region-plus-pxRange/2-padding
- *   dimensions — NOT the fixed `sdfSize × sdfSize` tiles the legacy worker
- *   emitted. The metrics arrays carry per-glyph dimensions so Phase 5's
- *   updated `sdfFontBuilder` can pack variable rects via shelf-pack.
- *
- *   TODO(phase-5): until `sdfFontBuilder` is updated, its fixed-cell
- *   page-pack loop reads `sdfSize * sdfSize * 3` bytes per cell from this
- *   buffer regardless of actual rect size — mechanically loadable but
- *   visually broken (wrong glyph alignment, channels offset, garbage
- *   tails). Phase 5 rewrites the builder to honor variable rects.
- *
- *   TODO(phase-6): glyph SVG paths land as empty strings here. The static
- *   stroke pipeline reads them from harfbuzzjs on the main thread until
- *   msdfgen-wasm's path extraction is plumbed through.
+ *   dimensions — NOT fixed `sdfSize × sdfSize` tiles. The metrics arrays
+ *   carry per-glyph dimensions for variable-rect atlas packing downstream.
  */
 
+import * as hb from 'harfbuzzjs';
 import { createMsdfgenHost, type MsdfgenHost } from './msdfgenHost';
 import type {
   HostToWorker,
@@ -99,19 +102,57 @@ async function generate(req: SdfGenRequest): Promise<SdfGenResponse> {
   }
 
   const host = await getMsdfgenHost();
-  const handle = await host.loadFont(new Uint8Array(req.fontBuffer));
+  // Load the TTF into msdfgen for SDF baking. msdfgen owns the bytes for
+  // FreeType's parser; the same bytes also feed harfbuzzjs below for path
+  // extraction (HB makes its own internal copy via Blob, so the two paths
+  // can't interfere even if msdfgen later moves the buffer).
+  const ttfBytes = new Uint8Array(req.fontBuffer);
+  const handle = await host.loadFont(ttfBytes);
 
-  // First pass: bake every glyph, collect per-glyph rects + bitmap buffers.
-  // Two-pass design because we don't know the total byte length until every
-  // bitmap is baked.
+  // Open the same TTF in harfbuzzjs so we can call `glyphToPath(glyphId)`
+  // per glyph below. The msdfgen and harfbuzzjs paths are independent —
+  // both libraries auto-reclaim their native memory (msdfgen cycles its
+  // font on the next `loadFont`; harfbuzzjs uses a FinalizationRegistry).
+  // We deliberately use the original `req.fontBuffer` here rather than
+  // `ttfBytes.buffer.slice(...)` — `hb.Blob` keeps a reference to the
+  // buffer, and copying would double the memory footprint per bake.
+  const hbBlob = new hb.Blob(req.fontBuffer);
+  const hbFace = new hb.Face(hbBlob, 0);
+  const hbFont = new hb.Font(hbFace);
+
+  // First pass: bake every glyph + extract its outline path. Collect
+  // per-glyph rects + bitmap buffers. Two-pass design because we don't
+  // know the total byte length until every bitmap is baked.
   const offsets = new Uint32Array(req.glyphIds.length);
   const metrics: SdfGlyphMetrics[] = new Array(req.glyphIds.length);
   const bitmaps: Array<Uint8Array | null> = new Array(req.glyphIds.length);
+  const glyphPathsSvg: string[] = new Array(req.glyphIds.length).fill('');
   let totalBytes = 0;
 
   for (let i = 0; i < req.codepoints.length; i++) {
     const cp = req.codepoints[i] as number;
     const gid = req.glyphIds[i] as number;
+
+    // Path extraction is done via harfbuzzjs. We re-derive the glyph id
+    // from the codepoint rather than trusting `req.glyphIds[i]` to keep
+    // the path-extraction step self-consistent with HB's own cmap — if
+    // the caller's glyph id was shaped against a different typeface (e.g.
+    // a fallback bake against the wrong TTF), we'd otherwise extract the
+    // wrong outline. `nominalGlyph` returns undefined for codepoints with
+    // no glyph; leave the entry as the default empty string so the
+    // stroke renderer skips it.
+    const hbGid = hbFont.nominalGlyph(cp);
+    if (hbGid !== undefined && hbGid !== 0) {
+      try {
+        glyphPathsSvg[i] = hbFont.glyphToPath(hbGid);
+      } catch {
+        // glyphToPath can throw for codepoints whose glyph has no outline
+        // (e.g. control characters that happen to resolve to a non-zero
+        // glyph id). Leave the path empty; the stroke renderer skips
+        // empty-path entries (see buildStrokeGraphics line 85).
+      }
+    }
+
     const result = handle.bakeGlyph(cp, {
       sdfSize: req.sdfSize,
       pxRange: req.pxRange,
@@ -163,19 +204,17 @@ async function generate(req: SdfGenRequest): Promise<SdfGenResponse> {
   // em fractions (upem reported as 1), so `1 normalized = sdfSize pixels`.
   const ascenderPx = handle.metrics.ascender * req.sdfSize;
   const lineHeightPx = handle.metrics.lineHeight * req.sdfSize;
+  // Upem reported by msdfgen-wasm is always 1 (normalized fractions). The
+  // stroke pipeline needs the FONT'S native upem to scale HB design-unit
+  // path coords back into pixels, so we read it from harfbuzzjs's Face —
+  // that's the authoritative TrueType `head.unitsPerEm` value.
+  const upem = hbFace.upem;
   const fontMetrics: SdfFontMetrics = {
     fontSize: req.sdfSize,
     lineHeight: lineHeightPx,
     baseLineOffset: lineHeightPx - ascenderPx,
-    // Threaded through for protocol compatibility — msdfgen-wasm normalizes
-    // to em fractions internally so this is always 1 from the new pipeline.
-    upem: handle.metrics.upem,
+    upem,
   };
-
-  // TODO(phase-6): wire msdfgen-wasm path extraction. Until then, every
-  // entry is the empty string and the static stroke bridge handles paths
-  // via main-thread harfbuzzjs.
-  const glyphPathsSvg: string[] = new Array(req.glyphIds.length).fill('');
 
   return {
     type: 'generated',
