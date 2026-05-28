@@ -208,17 +208,14 @@ describe('harfbuzzjs Font registry', () => {
   });
 
   it('LRU evicts the oldest slot once the cap is exceeded + deletes the FontFace from document.fonts', async () => {
-    const {
-      registerFont,
-      getFontHash,
-      FONT_REGISTRY_LRU_CAP,
-    } = await importRegistry();
+    const { registerFont, getFontHash, getCurrentCap } = await importRegistry();
 
-    // Register one MORE slot than the cap allows; each slot uses a unique
-    // family so they don't collapse into one entry.
-    const overflow = FONT_REGISTRY_LRU_CAP + 1;
-    const evictedFontFaces = documentFontsDelete.mock.calls;
-    expect(evictedFontFaces.length).toBe(0);
+    // Register one MORE slot than the current cap allows; each slot uses
+    // a unique family so they don't collapse into one entry. `currentDocFontCount`
+    // is left at its 0 baseline so the cap equals the BASE cap.
+    const cap = getCurrentCap();
+    const overflow = cap + 1;
+    expect(documentFontsDelete.mock.calls.length).toBe(0);
 
     for (let i = 0; i < overflow; i++) {
       await registerFont(`Family${i}`, new Uint8Array([i & 0xff]).buffer, { weight: 400 });
@@ -234,9 +231,10 @@ describe('harfbuzzjs Font registry', () => {
   });
 
   it('LRU promotes a slot to MRU on read so a touched slot survives further inserts', async () => {
-    const { registerFont, getFontHash, FONT_REGISTRY_LRU_CAP } = await importRegistry();
+    const { registerFont, getFontHash, getCurrentCap } = await importRegistry();
+    const cap = getCurrentCap();
     // Insert exactly cap slots so the next insert would normally evict slot 0.
-    for (let i = 0; i < FONT_REGISTRY_LRU_CAP; i++) {
+    for (let i = 0; i < cap; i++) {
       await registerFont(`Family${i}`, new Uint8Array([i & 0xff]).buffer, { weight: 400 });
     }
     // Touch slot 0 — it should now be MRU.
@@ -245,5 +243,125 @@ describe('harfbuzzjs Font registry', () => {
     await registerFont('FamilyNew', new Uint8Array([0xff]).buffer, { weight: 400 });
     expect(getFontHash('Family0')).not.toBeNull();
     expect(getFontHash('Family1')).toBeNull();
+  });
+
+  it('dynamic cap respects current doc count so the active doc is never evicted by its own fan-out', async () => {
+    const { registerFont, getFontHash, setCurrentDocFontCount, getCurrentCap } =
+      await importRegistry();
+    // Pick a doc font count that comfortably exceeds the BASE cap so we
+    // know the dynamic cap is doing the work. BASE cap is
+    // calculateActiveFontCap() * 2 (typically 32 in test env where
+    // navigator.deviceMemory is absent → 4GB fallback).
+    const baseCap = getCurrentCap();
+    const docCount = baseCap + 20;
+    setCurrentDocFontCount(docCount);
+    // Cap grew to docCount + buffer (10) since that exceeds baseCap.
+    expect(getCurrentCap()).toBe(docCount + 10);
+
+    for (let i = 0; i < docCount + 10; i++) {
+      await registerFont(`Family${i}`, new Uint8Array([i & 0xff]).buffer, { weight: 400 });
+    }
+
+    // No eviction — the doc's full working set survives even though it
+    // exceeds the BASE cap.
+    expect(documentFontsDelete).not.toHaveBeenCalled();
+    for (let i = 0; i < docCount + 10; i++) {
+      expect(getFontHash(`Family${i}`)).not.toBeNull();
+    }
+  });
+
+  it('dynamic cap respects HARD_CAP — pathological docs hit the ceiling', async () => {
+    const {
+      registerFont,
+      getFontHash,
+      setCurrentDocFontCount,
+      getCurrentCap,
+      FONT_REGISTRY_HARD_CAP,
+    } = await importRegistry();
+    // Silence the one-shot console.warn the setter fires for over-ceiling docs.
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    setCurrentDocFontCount(250);
+    expect(getCurrentCap()).toBe(FONT_REGISTRY_HARD_CAP);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+
+    for (let i = 0; i < 250; i++) {
+      await registerFont(`Family${i}`, new Uint8Array([i & 0xff]).buffer, { weight: 400 });
+    }
+
+    // Exactly HARD_CAP entries remain — the rest were evicted oldest-first.
+    let remaining = 0;
+    for (let i = 0; i < 250; i++) {
+      if (getFontHash(`Family${i}`) !== null) remaining += 1;
+    }
+    expect(remaining).toBe(FONT_REGISTRY_HARD_CAP);
+    // The most-recently-registered families survive.
+    expect(getFontHash('Family249')).not.toBeNull();
+    expect(getFontHash('Family0')).toBeNull();
+    warnSpy.mockRestore();
+  });
+
+  it('cross-doc accumulation is bounded by the BASE cap when no doc has a large working set', async () => {
+    const { registerFont, getFontHash, setCurrentDocFontCount, getCurrentCap } =
+      await importRegistry();
+    // Each doc references just 5 fonts; with buffer (10) added that's
+    // well under the BASE cap, so the cap stays at BASE.
+    const baseCap = getCurrentCap();
+    // Doc count drives the cap above baseCap only when count + buffer
+    // exceeds baseCap; 5 + 10 = 15 must be below baseCap for this test
+    // to exercise the cross-doc accumulation path.
+    expect(15).toBeLessThan(baseCap);
+
+    // Register fonts across docsToOverflow + 2 distinct docs to ensure
+    // we accumulate strictly more than baseCap unique fonts.
+    const fontsPerDoc = 5;
+    const docsToOverflow = Math.ceil(baseCap / fontsPerDoc) + 1;
+    let registered = 0;
+    for (let doc = 0; doc < docsToOverflow; doc++) {
+      setCurrentDocFontCount(fontsPerDoc);
+      for (let i = 0; i < fontsPerDoc; i++) {
+        await registerFont(`Doc${doc}-Font${i}`, new Uint8Array([doc, i]).buffer, {
+          weight: 400,
+        });
+        registered += 1;
+      }
+    }
+    expect(registered).toBeGreaterThan(baseCap);
+
+    // Cap dominated by baseCap → eviction fired once we crossed it.
+    expect(documentFontsDelete.mock.calls.length).toBeGreaterThan(0);
+    // The most-recently-registered doc survives in full.
+    const lastDoc = docsToOverflow - 1;
+    expect(getFontHash(`Doc${lastDoc}-Font0`)).not.toBeNull();
+    expect(getFontHash(`Doc${lastDoc}-Font4`)).not.toBeNull();
+    // The oldest doc's first font is the oldest entry → evicted first.
+    expect(getFontHash('Doc0-Font0')).toBeNull();
+  });
+
+  it('reset on dispose drops the cap back to baseline', async () => {
+    const { registerFont, getFontHash, setCurrentDocFontCount, getCurrentCap } =
+      await importRegistry();
+    // Open a doc with `baseCap + 20` fonts so the cap grows past baseline.
+    const baseCap = getCurrentCap();
+    const docCount = baseCap + 20;
+    setCurrentDocFontCount(docCount);
+    const inflatedCap = getCurrentCap();
+    expect(inflatedCap).toBe(docCount + 10);
+
+    for (let i = 0; i < docCount; i++) {
+      await registerFont(`Family${i}`, new Uint8Array([i & 0xff]).buffer, { weight: 400 });
+    }
+    expect(documentFontsDelete).not.toHaveBeenCalled();
+
+    // Simulate dispose: drop the doc count back to 0.
+    setCurrentDocFontCount(0);
+    // Cap returns to baseline — below the count of entries currently
+    // registered, so the very next insert triggers eviction.
+    expect(getCurrentCap()).toBe(baseCap);
+    expect(getCurrentCap()).toBeLessThan(docCount);
+
+    await registerFont('NewFont', new Uint8Array([0xfe]).buffer, { weight: 400 });
+    expect(documentFontsDelete).toHaveBeenCalled();
+    // The oldest doc-fonts are the ones that got evicted.
+    expect(getFontHash('Family0')).toBeNull();
   });
 });

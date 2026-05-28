@@ -123,31 +123,94 @@ export interface RegisterFontOptions {
 //
 // LRU semantics: `Map` preserves insertion order — `touchSlot(key)` re-
 // inserts the slot at the tail so the oldest-touched slot is always the
-// first one returned by `keys().next()`. Eviction drops the head slot when
-// the size exceeds `FONT_REGISTRY_LRU_CAP` (set to ≥ 2× the bitmap-font
-// store's cap so the GPU-bound store evicts first; by the time we evict
-// here, the matching BitmapFont is already gone). Eviction releases the
-// browser `FontFace` registration; the harfbuzzjs `Face`/`Font` handles
-// are FinalizationRegistry-managed so they self-clean once the array
-// reference drops.
+// first one returned by `keys().next()`. Eviction drops the head slot
+// when the size exceeds `getCurrentCap()` (dynamic — grows with the
+// active doc's font count up to `HARD_CAP`). The bitmap-font store's
+// cap sits below the registry's BASE cap so the GPU-bound store evicts
+// a slot's BitmapFont strictly before the registry evicts the matching
+// TTF metadata. Eviction releases the browser `FontFace` registration;
+// the harfbuzzjs `Face`/`Font` handles are FinalizationRegistry-managed
+// so they self-clean once the array reference drops.
 const registry = new Map<string, RegisteredFont[]>();
 
 /**
- * Cap on the number of distinct `(family, weight, italic)` slots kept in
- * the harfbuzzjs registry. Each slot holds 1–N RegisteredFont entries
- * (one canonical plus zero-or-more subsets); the total memory per slot is
- * dominated by the source TTF buffer (~150-500 KB each) plus the
- * harfbuzzjs `Face`/`Font`/`Blob` triple.
- *
- * Set to 2× the bitmap-font store's `calculateActiveFontCap()` so the
- * GPU-bound store evicts a slot's BitmapFont strictly before the registry
- * evicts the matching TTF metadata. That ordering means we don't need an
- * explicit liveness check against the store — by the time a slot reaches
- * the head of the LRU here, no live BitmapFont references it.
- *
- * Exported for tests that need to assert eviction ordering.
+ * Multiplier applied to `calculateActiveFontCap()` to compute the BASE
+ * cap. Sits above the bitmap-font store's cap so a slot's GPU-bound
+ * BitmapFont evicts strictly before the registry evicts its TTF metadata
+ * — no explicit liveness check needed.
  */
-export const FONT_REGISTRY_LRU_CAP = calculateActiveFontCap() * 2;
+const BASE_CAP_MULTIPLIER = 2;
+
+/**
+ * Headroom over `currentDocFontCount` so the active document's working
+ * set isn't evicted by cross-doc shared families (e.g. Inter still in the
+ * registry from a previous workspace) sneaking in over the cap. Without
+ * this, a doc whose font count exactly matches `baseCap` could lose
+ * entries the moment any cross-doc family raises the size by one.
+ */
+const BUFFER_FOR_CROSS_DOC_SHARED = 10;
+
+/**
+ * Absolute ceiling on the registry size. Each slot's source TTF buffer
+ * plus the harfbuzzjs `Face`/`Font`/`Blob` triple averages ~300KB; 200
+ * slots ≈ 60MB resident memory. Pathological docs that exceed this fall
+ * back to LRU eviction of the active working set; `setCurrentDocFontCount`
+ * one-shot warns when the doc count crosses the ceiling.
+ */
+const HARD_CAP = 200;
+
+/**
+ * Count of distinct `(family, weight, italic)` tuples referenced by the
+ * currently-open document. Set by the host's font bootstrap path BEFORE
+ * the parallel `registerFont` fan-out so the dynamic cap (see
+ * `getCurrentCap`) already accommodates the doc's working set when the
+ * first eviction check fires. Reset to 0 on workspace dispose.
+ */
+let currentDocFontCount = 0;
+
+/**
+ * Set the active document's distinct font count so the registry cap can
+ * grow to fit. Caller is `loadDocumentFonts` in apps/web's font
+ * bootstrap; it must be called BEFORE the parallel `registerFont` fan-out
+ * so the cap is set when the first eviction check fires. Reset to 0 on
+ * workspace dispose via `disposeBootstrappedDocumentFonts`.
+ *
+ * Also one-shot warns when the doc references more fonts than `HARD_CAP`
+ * can hold — those fonts will render with system fallback because the
+ * LRU evicts them under load.
+ */
+export function setCurrentDocFontCount(count: number): void {
+  if (count === currentDocFontCount) return;
+  currentDocFontCount = count;
+  if (count > 0 && count + BUFFER_FOR_CROSS_DOC_SHARED > HARD_CAP) {
+    const overflow = count + BUFFER_FOR_CROSS_DOC_SHARED - HARD_CAP;
+    console.warn(
+      `[fontRegistry] Document references ${count} fonts but the cap is ${HARD_CAP}. ` +
+        `Approximately ${overflow} fonts may render with system fallback.`,
+    );
+  }
+}
+
+/**
+ * Read the currently-applied dynamic cap. Grows with the active doc's
+ * font count (`currentDocFontCount + BUFFER_FOR_CROSS_DOC_SHARED`) but
+ * stays above `calculateActiveFontCap() * BASE_CAP_MULTIPLIER` so
+ * cross-doc accumulation can fill empty headroom, and below `HARD_CAP`
+ * so pathological docs hit a fixed memory ceiling.
+ */
+export function getCurrentCap(): number {
+  const baseCap = calculateActiveFontCap() * BASE_CAP_MULTIPLIER;
+  return Math.min(
+    HARD_CAP,
+    Math.max(baseCap, currentDocFontCount + BUFFER_FOR_CROSS_DOC_SHARED),
+  );
+}
+
+/**
+ * Exported so callers (apps/web font bootstrap, tests) can read the
+ * ceiling without re-deriving it.
+ */
+export const FONT_REGISTRY_HARD_CAP = HARD_CAP;
 
 /**
  * Re-insert a slot at the Map's tail (`Map` preserves insertion order) so
@@ -172,7 +235,7 @@ function touchSlot(key: string): void {
  * harfbuzzjs handles remained.
  */
 function evictOldestSlot(): void {
-  if (registry.size <= FONT_REGISTRY_LRU_CAP) return;
+  if (registry.size <= getCurrentCap()) return;
   // Walk oldest-first and pick the first slot whose entries are NOT in
   // the system-fallback chain. Skipping fallbacks here is load-bearing:
   // the fallback chain holds its own array references so eviction
@@ -619,6 +682,10 @@ export function clearFontRegistry(): void {
   firstFontPromise = new Promise((resolve) => {
     firstFontResolve = resolve;
   });
+  // Drop the doc-count signal so cap math returns to baseline. Tests
+  // depend on this; production also benefits if a full teardown ever
+  // gets paired with a re-bootstrap that won't re-call `setCurrentDocFontCount`.
+  currentDocFontCount = 0;
 }
 
 // ---------- internals ----------
