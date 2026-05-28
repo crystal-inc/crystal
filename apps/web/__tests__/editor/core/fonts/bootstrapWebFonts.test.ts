@@ -171,8 +171,9 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
     });
     // Loader fetch skipped entirely for the cached tuple.
     expect(ensureFontLoadedMock).not.toHaveBeenCalled();
-    // LRU touch fired so the cached font stays hot.
-    expect(touchFontMock).toHaveBeenCalledWith('Roboto', 400, false, 'google');
+    // LRU touch fired so the cached font stays hot. `undefined` subsetTag
+    // because the cached entry is a single-binary (Inter-style) font.
+    expect(touchFontMock).toHaveBeenCalledWith('Roboto', 400, false, 'google', undefined);
   });
 
   it('doc-used font NOT in cache → falls through to loader fetch path', async () => {
@@ -255,6 +256,12 @@ describe('bootstrapDocumentFonts hybrid lazy load', () => {
     // here instead — so this assertion is what proves the fix.
     expect(registerFontMock.mock.calls[0][1]).toBe(latinBuffer);
     expect(ensureFontLoadedMock).not.toHaveBeenCalled();
+    // LRU touch carries the canonical 'latin' subsetTag so the IDB key
+    // lookup matches the persisted entry — without it `touchFont` would
+    // build a key with empty subsetTag, `get(key)` would miss, and the
+    // LRU `lastUsed` bump would silently no-op for every warm-cached
+    // multi-subset font.
+    expect(touchFontMock).toHaveBeenCalledWith('Roboto', 400, false, 'google', 'latin');
   });
 
   it('only non-canonical subsets cached → falls through to loader (latin not yet fetched)', async () => {

@@ -281,7 +281,7 @@ export async function bootstrapDocumentFonts(
             weight: font.weight,
             italic: font.italic,
           });
-          touchFont(font.family, font.weight, font.italic, hit.source);
+          touchFont(font.family, font.weight, font.italic, hit.source, hit.subsetTag);
           return;
         } catch (err) {
           console.warn(
