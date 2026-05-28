@@ -1,7 +1,7 @@
 /**
  * Layout-snapshot golden corpus — the byte-equivalence contract between the
  * pre-cutover (PIXI.Text-based) `TextShape` and any future implementation
- * (Task 9's Skia/SDF rebuild).
+ * (Task 9's SDF rebuild).
  *
  * Each fixture under `__tests__/fixtures/layout-snapshots/*.json` carries:
  *   - the PM JSON tree to seed the `Y.XmlFragment`

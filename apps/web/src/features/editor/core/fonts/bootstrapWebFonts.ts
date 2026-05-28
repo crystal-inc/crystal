@@ -310,12 +310,10 @@ export async function bootstrapDocumentFonts(
         // below — a corrupt cached binary shouldn't black-hole the font.
         try {
           // Preserve persisted axes when available (variable font with
-          // explicit `wght` stamp); otherwise default to `{ wght: weight }`
-          // so a variable-axis binary cached without axes (legacy entries)
-          // still instantiates at the requested weight rather than the
-          // font's default. Static single-weight binaries ignore the
-          // hint — HarfBuzz's setVariations is a no-op when the axis
-          // isn't declared on the font.
+          // explicit `wght` stamp); otherwise default to `{ wght: weight }`.
+          // Static single-weight binaries don't carry axes — the hint is
+          // ignored when the binary lacks a wght axis, and used to pin the
+          // right weight when it has one.
           const axes = hit.axes ?? { wght: font.weight };
           await registerFont(font.family, hit.ttf, {
             weight: font.weight,

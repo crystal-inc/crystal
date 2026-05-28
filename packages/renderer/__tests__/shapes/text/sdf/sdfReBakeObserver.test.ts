@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Cache } from 'pixi.js';
 
 // Mocks for the registry + scan modules so we can simulate registered fonts +
-// doc codepoints without standing up a real Skia typeface.
+// doc codepoints without standing up a real SDF font.
 const { registeredMock, scanMock } = vi.hoisted(() => ({
   registeredMock: vi.fn(() => [] as any[]),
   scanMock: vi.fn(() => new Map<string, Set<number>>()),

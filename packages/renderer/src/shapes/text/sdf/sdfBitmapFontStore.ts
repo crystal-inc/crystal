@@ -44,8 +44,8 @@ interface SdfFontEntry {
   /**
    * Atlas allocator + page dimensions for incremental append. Null when no
    * font has been built yet (paths-only entries) or when the entry's
-   * allocator hasn't been committed (legacy callers that didn't pass one
-   * through `set()`).
+   * allocator hasn't been committed (callers that didn't pass one through
+   * `set()`).
    */
   atlasState: SdfFontAtlasState | null;
 }
@@ -72,7 +72,7 @@ export interface SdfBitmapFontStore {
    * sdfReBakeObserver can attempt an incremental `appendGlyphsToFont`
    * instead of triggering a full rebake when a user types a new
    * codepoint. Returns `null` when no font has been built for this key,
-   * or when the entry was committed without atlas state (legacy path).
+   * or when the entry was committed without atlas state.
    */
   getAtlasState(key: SdfFontKey): SdfFontAtlasState | null;
   /**

@@ -145,9 +145,9 @@ function awaitTransaction(tx: IDBTransaction): Promise<void> {
 
 /**
  * Open (or create on first use) the font cache DB. Schema upgrades happen
- * here — currently a single v1 schema with two object stores. Future bumps
- * (e.g. add a `meta` store for cache-warming heuristics) increment
- * DB_VERSION and add a branch in onupgradeneeded.
+ * here — current schema is v2 (introduced subset-tagged keys; pre-v2
+ * entries are dropped on upgrade since the key shape changed). Future
+ * bumps increment DB_VERSION and add a branch in onupgradeneeded.
  *
  * The promise rejects when IDB itself fails to open (corrupt DB, quota
  * blown, browser refusing to open). Callers wrap in try/catch and degrade.

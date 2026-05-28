@@ -17,7 +17,7 @@
  * The fixtures cover the slice of PM features the CURRENT (PIXI.Text-based)
  * `TextShape` handles correctly. RTL / CJK / emoji / variable-font scenarios
  * are deferred to Task 10's Playwright visual regression — those land where
- * the NEW (Skia/SDF) impl is the source of truth.
+ * the SDF (PixiJS BitmapText) impl is the source of truth.
  */
 import { writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
