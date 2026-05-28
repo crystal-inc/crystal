@@ -1,0 +1,147 @@
+/**
+ * Regression coverage for the path-commit gap in
+ * `sdfPrewarm.tryAppendNewCodepoints`. Before the fix, a successful
+ * incremental atlas-append committed glyph cells into the BitmapFont but
+ * NEVER called `fontStore.setPaths(...)` — so the stroke pipeline's
+ * `lookupGlyphPaths` returned `null` for every codepoint added via the
+ * fast-path and strokes silently failed to render.
+ */
+import { describe, it, expect, vi } from 'vitest';
+
+// Mock the font builder so we don't need a real PixiJS BitmapFont to
+// exercise the append-success branch. The real implementation lives in a
+// sibling unit test; here we only care that paths land in the store after
+// a successful append.
+vi.mock('../../../../src/shapes/text/sdf/sdfFontBuilder', () => ({
+  appendGlyphsToFont: vi.fn(() => true),
+}));
+
+vi.mock('../../../../src/shapes/text/msdf', () => ({
+  notifyMsdfUpdated: vi.fn(),
+}));
+
+import { createSdfPrewarm } from '../../../../src/shapes/text/sdf/sdfPrewarm';
+import type { RegisteredFont } from '../../../../src/shapes/text/harfbuzzjs/fontRegistry';
+
+function fakeEntry(family: string, weight: number, italic: boolean): RegisteredFont {
+  return {
+    family,
+    weight,
+    italic,
+    hash: 'canonical',
+    face: {} as RegisteredFont['face'],
+    font: {} as RegisteredFont['font'],
+    fontFace: {} as RegisteredFont['fontFace'],
+    buffer: new Uint8Array([1, 2, 3]).buffer as ArrayBuffer,
+  };
+}
+
+describe('createSdfPrewarm.tryAppendNewCodepoints — paths', () => {
+  it('commits glyph paths to the fontStore after a successful append', async () => {
+    const setPathsCalls: Array<{ paths: ReadonlyMap<number, string>; upem: number | undefined }> = [];
+    const store = {
+      get: vi.fn(() => null),
+      set: vi.fn(),
+      getPaths: vi.fn(() => new Map<number, string>()),
+      getUpem: vi.fn(() => 2048),
+      getAtlasState: vi.fn(() => ({
+        allocator: {} as never,
+        pageWidth: 1024,
+        pageHeight: 1024,
+      })),
+      findAtlasStateByFamily: vi.fn(() => null),
+      setPaths: vi.fn((_key: unknown, paths: ReadonlyMap<number, string>, upem?: number) => {
+        setPathsCalls.push({ paths, upem });
+      }),
+      destroy: vi.fn(),
+    };
+    const entry = fakeEntry('Roboto', 400, false);
+    // 65 ('A') is brand new (font.chars is empty). The bake response below
+    // emits a non-empty SVG path for it — exactly what HarfBuzz would emit
+    // for a real outline glyph.
+    const workerHost = {
+      generate: vi.fn(async () => ({
+        type: 'generated',
+        requestId: 1,
+        glyphIds: [100],
+        offsets: new Uint32Array([0]),
+        sdfBitmaps: new ArrayBuffer(64 * 64 * 4),
+        metrics: [{ glyphId: 100, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 }],
+        fontMetrics: { fontSize: 64, lineHeight: 75, baseLineOffset: 14, upem: 2048 },
+        glyphPathsSvg: ['M0 0 L10 10 Z'],
+      })),
+      destroy: vi.fn(),
+    };
+    const prewarm = createSdfPrewarm({
+      workerHost: workerHost as never,
+      buildDynamicFont: vi.fn(),
+      scanUsedGlyphsFor: vi.fn(async () => new Map([[entry, new Map([[65, 100]])]])),
+      sdfSize: 64,
+      pxRange: 4,
+      bitmapFontStore: store as never,
+    });
+    const ok = await prewarm.tryAppendNewCodepoints(entry, { chars: {} } as never);
+    expect(ok).toBe(true);
+    // The append happened — now the path commit must have fired so the
+    // stroke pipeline can resolve outlines for codepoint 65.
+    expect(store.setPaths).toHaveBeenCalled();
+    expect(setPathsCalls.length).toBeGreaterThan(0);
+    const lastCall = setPathsCalls[setPathsCalls.length - 1]!;
+    expect(lastCall.paths.get(65)).toBe('M0 0 L10 10 Z');
+    // upem is preserved (store.getUpem returned 2048 above).
+    expect(lastCall.upem).toBe(2048);
+  });
+
+  it('merges new paths with the pre-existing path map rather than replacing it', async () => {
+    // Pre-existing path for codepoint 0x41 ('A') — e.g. from a prior bake
+    // or the static-atlas seed (empty map case). Append for codepoint 0x42
+    // ('B') must preserve the 'A' path and add 'B'.
+    const existingPaths = new Map<number, string>([[0x41, 'M0 0 Z']]);
+    const setPathsCalls: Array<ReadonlyMap<number, string>> = [];
+    const store = {
+      get: vi.fn(() => null),
+      set: vi.fn(),
+      getPaths: vi.fn(() => existingPaths),
+      getUpem: vi.fn(() => 2048),
+      getAtlasState: vi.fn(() => ({
+        allocator: {} as never,
+        pageWidth: 1024,
+        pageHeight: 1024,
+      })),
+      findAtlasStateByFamily: vi.fn(() => null),
+      setPaths: vi.fn((_key: unknown, paths: ReadonlyMap<number, string>) => {
+        setPathsCalls.push(paths);
+      }),
+      destroy: vi.fn(),
+    };
+    const entry = fakeEntry('Roboto', 400, false);
+    const workerHost = {
+      generate: vi.fn(async () => ({
+        type: 'generated',
+        requestId: 1,
+        glyphIds: [101],
+        offsets: new Uint32Array([0]),
+        sdfBitmaps: new ArrayBuffer(64 * 64 * 4),
+        metrics: [{ glyphId: 101, width: 64, height: 64, xOffset: 0, yOffset: 0, xAdvance: 32 }],
+        fontMetrics: { fontSize: 64, lineHeight: 75, baseLineOffset: 14, upem: 2048 },
+        glyphPathsSvg: ['M10 10 L20 20 Z'],
+      })),
+      destroy: vi.fn(),
+    };
+    const prewarm = createSdfPrewarm({
+      workerHost: workerHost as never,
+      buildDynamicFont: vi.fn(),
+      scanUsedGlyphsFor: vi.fn(async () => new Map([[entry, new Map([[0x42, 101]])]])),
+      sdfSize: 64,
+      pxRange: 4,
+      bitmapFontStore: store as never,
+    });
+    // font.chars contains 'A' so only 'B' (0x42) is new and gets baked.
+    const ok = await prewarm.tryAppendNewCodepoints(entry, { chars: { A: {} } } as never);
+    expect(ok).toBe(true);
+    expect(setPathsCalls.length).toBeGreaterThan(0);
+    const merged = setPathsCalls[setPathsCalls.length - 1]!;
+    expect(merged.get(0x41)).toBe('M0 0 Z');
+    expect(merged.get(0x42)).toBe('M10 10 L20 20 Z');
+  });
+});
