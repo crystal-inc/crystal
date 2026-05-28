@@ -11,8 +11,12 @@
  *   The dynamic SDF pipeline discovers needed glyphs as the user types. Each
  *   bake call should add exactly one bitmap to the running atlas without
  *   re-baking previously-baked glyphs. msdfgen-wasm's `loadFont(data, [chars])`
- *   internally unloads any prior glyph set, so we lazily widen the in-loaded
- *   charset whenever a new codepoint is requested.
+ *   couples parsing the TTF (FreeType) with selecting the charset — every call
+ *   re-parses the whole font. Callers that know the full glyph set upfront
+ *   SHOULD preload it via `loadFont(bytes, charset)` so the parse runs exactly
+ *   once. `bakeGlyph` still lazily widens the in-loaded charset whenever it
+ *   sees a codepoint outside the preloaded set, but that path (one extra parse
+ *   per new codepoint) is now a fallback for callers that don't preload.
  *
  * Coordinate system encoding (verified against Spike 1 spike1-pixel-parity.ts):
  *   msdfgen-wasm bitmap layout: `width = round(dx*sdfSize + pxRange)`,
@@ -51,7 +55,14 @@
 import { Msdfgen, type Glyph } from 'msdfgen-wasm';
 
 export interface MsdfgenHost {
-  loadFont(ttfBytes: Uint8Array): Promise<FontHandle>;
+  /**
+   * Load a TTF into msdfgen. `initialCharset` preloads the glyph set so the
+   * FreeType parse + charset selection (which `loadFont` couples) runs ONCE
+   * for the whole bake instead of once per glyph. Callers with the full
+   * codepoint set upfront should pass it; `bakeGlyph` still lazily widens for
+   * any codepoint outside the preloaded set.
+   */
+  loadFont(ttfBytes: Uint8Array, initialCharset?: readonly number[]): Promise<FontHandle>;
 }
 
 export interface FontHandle {
@@ -143,9 +154,13 @@ export async function createMsdfgenHost(
   const msdfgen = await getMsdfgen(wasmBytes);
 
   return {
-    async loadFont(ttfBytes: Uint8Array): Promise<FontHandle> {
-      // Start with an empty charset; bakeGlyph widens lazily.
-      let currentCharset: number[] = [];
+    async loadFont(
+      ttfBytes: Uint8Array,
+      initialCharset: readonly number[] = [],
+    ): Promise<FontHandle> {
+      // Preload the full charset so the FreeType parse runs once. bakeGlyph
+      // widens lazily only for codepoints outside this set (fallback path).
+      let currentCharset: number[] = [...initialCharset];
       msdfgen.loadFont(ttfBytes, currentCharset);
 
       const raw = msdfgen.metrics;
