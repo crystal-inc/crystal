@@ -216,6 +216,33 @@ describe('attachSdfReBakeObserver', () => {
     expect(prewarm.onFontRegistered).toHaveBeenCalledTimes(2);
   });
 
+  it('prefers the canonical (subsetTag === undefined) entry as tuple representative', () => {
+    // Issue 7 regression: when multiple registered entries share the same
+    // (family, weight, italic), the rebake observer must pick the
+    // canonical entry as the representative regardless of enumeration
+    // order in getAllRegistered(). Without the canonical-first sort, the
+    // FIRST entry won — which is whatever the registry's iterator yielded
+    // first, often a non-canonical subset for fonts registered subset-
+    // first.
+    const scene = makeScene({ textNodeIds: ['n1'] });
+    const canonical = fakeFontEntry('Roboto', 400, false);
+    const subset: typeof canonical = { ...fakeFontEntry('Roboto', 400, false), subsetTag: 'cyrillic' };
+    // Order with subset FIRST — the previous code picked it as
+    // representative. The canonical-first sort flips this regardless of
+    // input order.
+    registeredMock.mockReturnValue([subset, canonical]);
+    scanMock.mockReturnValue(
+      new Map([[fontTupleKey('Roboto', 400, false), new Set([0x41])]]),
+    );
+    const prewarm = makePrewarmStub();
+    attachSdfReBakeObserver({ scene: scene as any, prewarm });
+    scene.fire(new Set(['n1']));
+    // No font in PixiJS Cache for this tuple → goes through onFontRegistered.
+    // Assert the entry passed IS the canonical one.
+    expect(prewarm.onFontRegistered).toHaveBeenCalledTimes(1);
+    expect(prewarm.onFontRegistered.mock.calls[0]?.[0]).toBe(canonical);
+  });
+
   it('skips per-tuple when the codepoint scan returns no codepoints for that tuple', () => {
     const scene = makeScene({ textNodeIds: ['n1'] });
     registeredMock.mockReturnValue([fakeFontEntry('Roboto', 400, false)]);

@@ -88,10 +88,19 @@ export function attachSdfReBakeObserver(
     // italic) tuple — the rebake refreshes ALL subsets at once (the
     // extractor buckets each codepoint into its covering subset), so
     // firing the prewarm twice for the same tuple would do redundant
-    // work. Pick the FIRST entry per tuple as the representative.
+    // work. Pick the CANONICAL entry per tuple as the representative
+    // (subsetTag === undefined wins); fall back to the first encountered
+    // subset entry only when no canonical is registered. Stable order
+    // within each bucket so the tie-breaker is deterministic regardless
+    // of `getAllRegistered()` enumeration order.
     const seenTuples = new Set<string>();
+    const canonicalFirst = [...registered].sort((a, b) => {
+      const aCanon = a.subsetTag === undefined ? 0 : 1;
+      const bCanon = b.subsetTag === undefined ? 0 : 1;
+      return aCanon - bCanon;
+    });
 
-    for (const entry of registered) {
+    for (const entry of canonicalFirst) {
       const tupleKey = fontTupleKey(entry.family, entry.weight, entry.italic);
       if (seenTuples.has(tupleKey)) continue;
       seenTuples.add(tupleKey);
