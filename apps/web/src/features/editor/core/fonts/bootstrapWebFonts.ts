@@ -25,7 +25,6 @@ import {
   setSdfDocExtractor,
   setSdfDocStrategy,
   getSdfPrewarm,
-  whenSdfIdle,
 } from './sdfPrewarmHost';
 
 let bootstrapped: Promise<void> | null = null;
@@ -59,18 +58,13 @@ let bootstrapped: Promise<void> | null = null;
  * `sdfPrewarm` / `sdfReBakeObserver` flow picks up Inter on
  * `onFontRegistered` just like Roboto, Montserrat, etc.
  *
- * Text-ready gate (block-until-paintable model): the returned Promise does
- * NOT resolve until `whenSdfIdle()` settles — i.e. every bake kicked off
- * by the bundled-font registrations has completed. Workspace bootstrap
- * awaits this, so the "Loading..." screen stays up until the canvas can
- * paint text correctly on first frame. Behaviour is naturally adaptive:
- *   - warm cache → bakes finish in <50ms, user barely notices
- *   - cold start → ~100-300ms extra, but no FOUT flicker
- *
- * To switch to progressive-load (canvas mounts immediately, text fills in
- * as bakes land) just stop awaiting `whenSdfIdle()` below — the existing
- * `onMsdfRegistered → engine.markDirty()` chain repaints text as fonts
- * become available.
+ * Progressive-load (post-eager-subset-bake): the returned Promise resolves
+ * as soon as Inter is REGISTERED with harfbuzzjs — NOT after every glyph
+ * bake completes. With eager subset extraction each Inter (weight, italic)
+ * slot dispatches ~2800 glyph bakes; waiting for the full backlog held the
+ * cold-cache user on "Loading..." for tens of seconds. The canvas mounts
+ * immediately and `onMsdfRegistered → engine.markDirty()` repaints each
+ * text run the moment its slot's bake lands.
  */
 export function bootstrapBundledFonts(): Promise<void> {
   if (bootstrapped) return bootstrapped;
@@ -95,10 +89,14 @@ export function bootstrapBundledFonts(): Promise<void> {
       // future caller observes `bootstrapped` resolution to gate
       // HB-dependent work, this guarantees the WASM is live.
       await hbPromise;
-      // Hold until every Inter (weight, italic) bake has landed — see the
-      // function header for the rationale. One line away from progressive
-      // load if the trade-off ever shifts.
-      await whenSdfIdle();
+      // Progressive-load: do NOT await `whenSdfIdle()`. With the eager-
+      // subset bake each Inter (weight, italic) slot dispatches ~2800
+      // glyph bakes — blocking the canvas mount on the full backlog kept
+      // the user on "Loading..." for tens of seconds on cold cache. The
+      // canvas mounts as soon as harfbuzzjs is ready; `onMsdfRegistered →
+      // engine.markDirty()` repaints each text run the moment its slot's
+      // bake lands. Brief invisible-text window for any pre-existing text
+      // node, but new docs are empty so the user sees nothing missing.
     } catch (err) {
       // Reset so a subsequent call can retry — without this, a transient
       // network failure permanently breaks text rendering until reload.
