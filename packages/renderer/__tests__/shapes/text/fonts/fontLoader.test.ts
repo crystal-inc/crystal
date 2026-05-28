@@ -935,8 +935,9 @@ describe('FontLoader', () => {
       const entry = getRegistered('Inter', 400, false);
       expect(entry).not.toBeNull();
       expect(entry!.buffer).toBe(cachedBuffer);
-      // LRU touched so the cached font stays hot.
-      expect(touchFontMock).toHaveBeenCalledWith('Inter', 400, false, 'google');
+      // LRU touched so the cached font stays hot. Inter is a single-binary
+      // entry (no urlType), so the lookup carries no subsetTag.
+      expect(touchFontMock).toHaveBeenCalledWith('Inter', 400, false, 'google', undefined);
       // No write — we already had it cached.
       expect(persistFontMock).not.toHaveBeenCalled();
       expect(loader.getLoadState('Inter', 400, false)).toBe('loaded');
@@ -977,7 +978,7 @@ describe('FontLoader', () => {
       expect(entry!.buffer).toBe(freshBuffer);
     });
 
-    it('cache miss for css-then-binary font persists ONLY the canonical (latin) subset', async () => {
+    it('cache miss for css-then-binary font persists every fetched subset keyed by subsetTag', async () => {
       loadCachedFontBinaryMock.mockResolvedValue(null);
       const { createFontLoader } = await importLoader();
 
@@ -998,7 +999,8 @@ describe('FontLoader', () => {
       };
 
       // Two subsets: latin (canonical) + latin-ext (auxiliary). Both get
-      // registered + fetched, but only the canonical hits persistFont.
+      // fetched, registered, AND persisted under their respective subsetTag
+      // so warm-cache restarts skip every subset's network round-trip.
       const css = `
         /* latin-ext */
         @font-face { font-family: 'Lato'; src: url(https://x/latin-ext.woff2) format('woff2'); unicode-range: U+0100-024F; }
@@ -1016,11 +1018,57 @@ describe('FontLoader', () => {
 
       await loader.ensureFontLoaded('Lato', 400, false);
 
-      // Both subset binaries fetched, but only the canonical was persisted.
       expect(fetcher).toHaveBeenCalledTimes(2);
-      expect(persistFontMock).toHaveBeenCalledTimes(1);
-      const persisted = persistFontMock.mock.calls[0]![0] as { family: string };
-      expect(persisted.family).toBe('Lato');
+      expect(persistFontMock).toHaveBeenCalledTimes(2);
+      const persistedTags = persistFontMock.mock.calls
+        .map((c) => (c[0] as { subsetTag?: string }).subsetTag)
+        .sort();
+      expect(persistedTags).toEqual(['latin', 'latin-ext']);
+      for (const call of persistFontMock.mock.calls) {
+        const entry = call[0] as { family: string; source: string };
+        expect(entry.family).toBe('Lato');
+        expect(entry.source).toBe('google');
+      }
+    });
+
+    it('cache hit on css-then-binary font looks up the latin subset by subsetTag', async () => {
+      const cachedBuffer = new Uint8Array([42]).buffer as ArrayBuffer;
+      loadCachedFontBinaryMock.mockResolvedValueOnce(cachedBuffer);
+
+      const { createFontLoader } = await importLoader();
+
+      const manifest = {
+        version: '1',
+        entries: [
+          {
+            family: 'Lato',
+            weights: [400],
+            hasItalic: false,
+            variable: false,
+            urlType: 'css-then-binary' as const,
+            urlTemplate:
+              'https://fonts.googleapis.com/css2?family=Lato:wght@400&display=swap',
+            approxBytes: 50_000,
+          },
+        ],
+      };
+
+      const fetcher = vi.fn(async () => new Uint8Array([0]).buffer as ArrayBuffer);
+      const textFetcher = vi.fn(async () => '');
+      const loader = createFontLoader({ manifest, fetcher, textFetcher });
+
+      await loader.ensureFontLoaded('Lato', 400, false);
+
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(textFetcher).not.toHaveBeenCalled();
+      expect(loadCachedFontBinaryMock).toHaveBeenCalledWith(
+        'Lato',
+        400,
+        false,
+        'google',
+        'latin',
+      );
+      expect(touchFontMock).toHaveBeenCalledWith('Lato', 400, false, 'google', 'latin');
     });
   });
 });

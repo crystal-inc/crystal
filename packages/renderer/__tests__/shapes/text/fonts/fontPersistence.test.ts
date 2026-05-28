@@ -101,6 +101,36 @@ describe('fontPersistence — basic round-trip', () => {
     const entries = await loadCachedFonts();
     expect(entries).toHaveLength(4);
   });
+
+  it('persists and retrieves entries keyed by subsetTag', async () => {
+    await persistFont(
+      makeEntry({
+        family: 'Roboto',
+        weight: 400,
+        ttf: makeBuffer(8, 0x11),
+        subsetTag: 'latin',
+      }),
+    );
+    await persistFont(
+      makeEntry({
+        family: 'Roboto',
+        weight: 400,
+        ttf: makeBuffer(16, 0x22),
+        subsetTag: 'cyrillic',
+      }),
+    );
+
+    const all = await loadCachedFonts();
+    const roboto = all.filter((e) => e.family === 'Roboto');
+    expect(roboto).toHaveLength(2);
+
+    const latin = await loadCachedFontBinary('Roboto', 400, false, 'google', 'latin');
+    const cyrillic = await loadCachedFontBinary('Roboto', 400, false, 'google', 'cyrillic');
+    expect(latin?.byteLength).toBe(8);
+    expect(new Uint8Array(latin!)[0]).toBe(0x11);
+    expect(cyrillic?.byteLength).toBe(16);
+    expect(new Uint8Array(cyrillic!)[0]).toBe(0x22);
+  });
 });
 
 describe('fontPersistence — LRU eviction (cache store)', () => {

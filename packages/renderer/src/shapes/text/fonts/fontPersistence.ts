@@ -20,7 +20,7 @@
  */
 
 const DB_NAME = 'glaze-fonts-v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 const STORE_CACHE = 'cache';
 const STORE_USER_ASSETS = 'userAssets';
@@ -55,6 +55,14 @@ export interface CachedFontEntry {
   lastUsed: number;
   /** Routes the entry to the right object store. 'upload' bypasses LRU. */
   source: FontSource;
+  /**
+   * Subset label the binary covers (e.g. `'latin'`, `'cyrillic'`, `'greek-ext'`).
+   * Multi-subset fonts (Google Fonts CSS API / fontsource API) persist one
+   * entry per fetched subset so warm-cache restarts skip the network for
+   * every script the user already has. Undefined for single-binary fonts
+   * (variable-axis bundles, uploads, anything without per-subset URLs).
+   */
+  subsetTag?: string;
 }
 
 interface StoredFontRecord {
@@ -65,10 +73,17 @@ interface StoredFontRecord {
   ttf: ArrayBuffer;
   lastUsed: number;
   source: FontSource;
+  subsetTag?: string;
 }
 
-function keyOf(source: FontSource, family: string, weight: number, italic: boolean): string {
-  return `${source}|${family}|${weight}|${italic ? 'italic' : 'normal'}`;
+function keyOf(
+  source: FontSource,
+  family: string,
+  weight: number,
+  italic: boolean,
+  subsetTag?: string,
+): string {
+  return `${source}|${family}|${weight}|${italic ? 'italic' : 'normal'}|${subsetTag ?? ''}`;
 }
 
 function storeNameFor(source: FontSource): string {
@@ -83,6 +98,7 @@ function recordToEntry(record: StoredFontRecord): CachedFontEntry {
     ttf: record.ttf,
     lastUsed: record.lastUsed,
     source: record.source,
+    subsetTag: record.subsetTag,
   };
 }
 
@@ -131,15 +147,23 @@ function openDb(): Promise<IDBDatabase> {
     const request = idb.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains(STORE_CACHE)) {
-        const store = db.createObjectStore(STORE_CACHE, { keyPath: 'key' });
-        // LRU eviction reads entries in ascending lastUsed order — index is
-        // mandatory for cache, redundant for userAssets (no eviction there).
-        store.createIndex(LAST_USED_INDEX, 'lastUsed', { unique: false });
+      // v1 → v2 schema change: keyOf now includes `subsetTag` so the same
+      // (source, family, weight, italic) tuple can hold one entry per
+      // fetched subset. Pre-bump entries don't carry the tag and would
+      // collide under the new key shape, so drop both stores cleanly.
+      // Acceptable data loss: returning users re-fetch font binaries on
+      // first visit after the bump (~120KB × N fonts).
+      if (db.objectStoreNames.contains(STORE_CACHE)) {
+        db.deleteObjectStore(STORE_CACHE);
       }
-      if (!db.objectStoreNames.contains(STORE_USER_ASSETS)) {
-        db.createObjectStore(STORE_USER_ASSETS, { keyPath: 'key' });
+      if (db.objectStoreNames.contains(STORE_USER_ASSETS)) {
+        db.deleteObjectStore(STORE_USER_ASSETS);
       }
+      const store = db.createObjectStore(STORE_CACHE, { keyPath: 'key' });
+      // LRU eviction reads entries in ascending lastUsed order — index is
+      // mandatory for cache, redundant for userAssets (no eviction there).
+      store.createIndex(LAST_USED_INDEX, 'lastUsed', { unique: false });
+      db.createObjectStore(STORE_USER_ASSETS, { keyPath: 'key' });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error('IDB open failed'));
@@ -199,6 +223,7 @@ export async function loadCachedFontBinary(
   weight: number,
   italic: boolean,
   source: FontSource,
+  subsetTag?: string,
 ): Promise<ArrayBuffer | null> {
   let db: IDBDatabase;
   try {
@@ -210,7 +235,9 @@ export async function loadCachedFontBinary(
   try {
     const storeName = storeNameFor(source);
     const tx = db.transaction(storeName, 'readonly');
-    const req = tx.objectStore(storeName).get(keyOf(source, family, weight, italic)) as IDBRequest<
+    const req = tx
+      .objectStore(storeName)
+      .get(keyOf(source, family, weight, italic, subsetTag)) as IDBRequest<
       StoredFontRecord | undefined
     >;
     const record = await awaitRequest(req);
@@ -255,13 +282,14 @@ export async function persistFont(entry: CachedFontEntry): Promise<void> {
     const storeName = storeNameFor(entry.source);
     const tx = db.transaction(storeName, 'readwrite');
     const record: StoredFontRecord = {
-      key: keyOf(entry.source, entry.family, entry.weight, entry.italic),
+      key: keyOf(entry.source, entry.family, entry.weight, entry.italic, entry.subsetTag),
       family: entry.family,
       weight: entry.weight,
       italic: entry.italic,
       ttf: entry.ttf,
       lastUsed: entry.lastUsed,
       source: entry.source,
+      subsetTag: entry.subsetTag,
     };
     tx.objectStore(storeName).put(record);
     await awaitTransaction(tx);
@@ -291,6 +319,7 @@ export async function touchFont(
   weight: number,
   italic: boolean,
   source: FontSource,
+  subsetTag?: string,
 ): Promise<void> {
   let db: IDBDatabase;
   try {
@@ -303,7 +332,7 @@ export async function touchFont(
     const storeName = storeNameFor(source);
     const tx = db.transaction(storeName, 'readwrite');
     const store = tx.objectStore(storeName);
-    const key = keyOf(source, family, weight, italic);
+    const key = keyOf(source, family, weight, italic, subsetTag);
     const existing = (await awaitRequest(store.get(key) as IDBRequest<StoredFontRecord | undefined>));
     if (!existing) {
       tx.abort();
