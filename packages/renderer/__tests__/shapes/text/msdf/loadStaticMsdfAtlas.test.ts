@@ -83,6 +83,17 @@ describe('reshapeMsdfBmfontJson', () => {
     expect(out.distanceField).toEqual({ type: 'msdf', range: 4 });
   });
 
+  it('throws on a non-msdf fieldType instead of silently casting', () => {
+    // msdf-bmfont-xml can emit sdf/psdf/msdf via --field-type. The MSDF
+    // shader path only renders true multi-channel fields correctly, so a
+    // mismatch must fail loudly rather than cast away the discrepancy.
+    const sdfJson = {
+      ...SAMPLE_JSON,
+      distanceField: { fieldType: 'sdf', distanceRange: 4 },
+    };
+    expect(() => reshapeMsdfBmfontJson(sdfJson)).toThrow(/expected fieldType 'msdf', got 'sdf'/);
+  });
+
   it('attaches kernings to the LEFT char keyed by the RIGHT char string', () => {
     const out = reshapeMsdfBmfontJson(SAMPLE_JSON);
     // 'H' is the left, 'i' is the right; kerning lives on H keyed by 'i'.
