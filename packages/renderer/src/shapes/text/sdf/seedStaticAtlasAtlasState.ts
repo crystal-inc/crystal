@@ -71,5 +71,15 @@ export function seedStaticAtlasAtlasState(input: SeedStaticAtlasAtlasStateInput)
     pageWidth,
     pageHeight,
   });
+  // Commit an EMPTY path map alongside the font so the entry's `paths` slot
+  // is non-null. The static atlas was baked offline (no harfbuzzjs path
+  // extraction at that time), so we have no outlines for the bundled
+  // codepoints — but the existence of the entry signals "this slot tracks
+  // paths" so the append path in `tryAppendNewCodepoints` can merge new
+  // paths into a defined Map rather than racing setPaths semantics. Strokes
+  // on the bundled Latin chars remain unsupported until the static atlas
+  // is replaced or rebaked; strokes on subsequently-appended codepoints
+  // will work because their paths get added to this Map by the append path.
+  input.store.setPaths(input.fontStoreKey, new Map<number, string>(), /* upem */ undefined);
   return true;
 }

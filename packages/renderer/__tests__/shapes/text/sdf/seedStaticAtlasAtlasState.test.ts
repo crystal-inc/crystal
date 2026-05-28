@@ -118,4 +118,25 @@ describe('seedStaticAtlasAtlasState', () => {
     expect(store.getAtlasState(KEY)).not.toBeNull();
     expect(store.get(KEY)).toBe(font);
   });
+
+  it('also commits an empty path map so the append path can merge new paths in', () => {
+    // Without an entry in the paths slot, `tryAppendNewCodepoints`' read-
+    // modify-write of the path map would race the very first setPaths call
+    // (`getPaths` returning null and then committing fresh). Seeding an
+    // empty Map makes the data structure consistent from the start —
+    // strokes on subsequently-appended codepoints will land in this Map.
+    const font = makeFakeStaticFont({ pixelWidth: 256, pixelHeight: 256 });
+    Cache.set('Inter-400-normal-MSDF-bitmap', font);
+    const store = createSdfBitmapFontStore();
+
+    seedStaticAtlasAtlasState({
+      store,
+      fontStoreKey: KEY,
+      bitmapFontFamily: 'Inter-400-normal-MSDF',
+    });
+
+    const paths = store.getPaths(KEY);
+    expect(paths).not.toBeNull();
+    expect(paths!.size).toBe(0);
+  });
 });

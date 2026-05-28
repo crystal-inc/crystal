@@ -361,6 +361,27 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         );
         if (!ok) return false;
       }
+      // Merge each bake's glyph paths into the fontStore so the stroke
+      // pipeline (`lookupGlyphPaths` → `fontStore.getPaths`) can resolve
+      // outlines for the newly-appended codepoints. Without this, strokes
+      // on any character added via `tryAppendNewCodepoints` silently fail
+      // (the stroke graphics path skips runs with no path data). Merge
+      // INTO the existing Map rather than replacing — preserves any prior
+      // paths committed by `buildDynamicBitmapFont` or `seedStaticAtlasAtlasState`.
+      const fontStoreKey = fontStoreKeyFor(entry);
+      const existingPaths = store.getPaths(fontStoreKey);
+      const mergedPaths = new Map<number, string>(existingPaths ?? new Map());
+      for (const bake of bakes) {
+        for (let i = 0; i < bake.codepoints.length; i++) {
+          const cp = bake.codepoints[i]!;
+          const svg = bake.response.glyphPathsSvg[i] ?? '';
+          if (svg.length === 0) continue; // skip whitespace / .notdef
+          if (!mergedPaths.has(cp)) mergedPaths.set(cp, svg);
+        }
+      }
+      // Preserve the existing upem (don't override with undefined). The
+      // store's setPaths preserves upem when the arg is undefined.
+      store.setPaths(fontStoreKey, mergedPaths, store.getUpem(fontStoreKey) ?? undefined);
       // Atlas was extended in place but PixiJS BitmapText instances built
       // BEFORE the append have already cached their layout — they will
       // paint the new chars as blank `.notdef` until something repaints.
