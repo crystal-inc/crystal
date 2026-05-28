@@ -1,6 +1,7 @@
 import type { BitmapFont } from 'pixi.js';
 import type { RegisteredFont } from '../harfbuzzjs/fontRegistry';
 import type { SdfWorkerHost } from './sdfWorkerHost';
+import type { SdfWorkerPool } from './sdfWorkerPool';
 import type {
   BakeSlice,
   BuildDynamicBitmapFontInput,
@@ -27,7 +28,13 @@ import { notifyMsdfUpdated } from '../msdf';
 export type ExtractedGlyphsByTypeface = Map<RegisteredFont, Map<number, number>>;
 
 export interface CreateSdfPrewarmOpts {
-  workerHost: SdfWorkerHost;
+  /**
+   * Bake dispatcher — either a single `SdfWorkerHost` (one worker) or a
+   * `SdfWorkerPool` (N workers, round-robin). Both expose the same
+   * `initWasm` / `generate` / `destroy` surface; the prewarm only ever
+   * calls `generate`, so it doesn't care which one it gets.
+   */
+  workerHost: SdfWorkerHost | SdfWorkerPool;
   buildDynamicFont: (input: BuildDynamicBitmapFontInput) => BuildDynamicBitmapFontResult;
   /**
    * For the just-registered font, return the per-typeface codepoint→glyphId

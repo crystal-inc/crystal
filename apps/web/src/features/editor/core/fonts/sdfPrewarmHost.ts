@@ -1,6 +1,7 @@
 import {
   onFontRegistered,
   createSdfWorkerHost,
+  createSdfWorkerPool,
   createSdfPrewarm,
   createSdfBitmapFontStore,
   buildDynamicBitmapFont,
@@ -107,22 +108,43 @@ export function initSdfPrewarmHost(): void {
   if (initialized) return;
   initialized = true;
 
-  // Vite worker URL — see vite.config.ts worker bundling config.
-  const worker = new Worker(new URL('@repo/renderer/sdfWorker', import.meta.url), { type: 'module' });
-  // [sdf-debug] Probe #16/17 — surface any worker startup / message-protocol
-  // failure that would otherwise be silent (`new Worker` does NOT throw on
-  // module load failure; the error lands here asynchronously).
-  worker.onerror = (ev) => {
-    console.error('[sdf-debug] worker.onerror', {
-      message: ev.message,
-      filename: ev.filename,
-      lineno: ev.lineno,
-    });
-  };
-  worker.onmessageerror = (ev) => {
-    console.error('[sdf-debug] worker.onmessageerror', { data: ev.data });
-  };
-  const workerHost = createSdfWorkerHost(worker);
+  // Worker pool size: navigator.hardwareConcurrency / 2, capped 4, floor 2.
+  // Rationale: PixiJS rendering competes for main thread; atlas uploads
+  // serialize on the main GL context anyway. iOS Safari clamps
+  // `hardwareConcurrency: 2` regardless of physical cores (WebKit
+  // behavior we can't bypass) — iPhone + iPad both get 2.
+  const poolSize = Math.max(
+    2,
+    Math.min(4, Math.floor((navigator.hardwareConcurrency ?? 4) / 2)),
+  );
+
+  // Construct N workers, each with its own onerror/onmessageerror surface
+  // for diagnostic visibility. Each owns its WebAssembly.Memory — no
+  // SharedArrayBuffer (would require COOP/COEP headers that break
+  // third-party font CDNs, image loaders, OAuth, embedded iframes).
+  const workers = Array.from({ length: poolSize }, (_, i) => {
+    const worker = new Worker(
+      new URL('@repo/renderer/sdfWorker', import.meta.url),
+      { type: 'module' },
+    );
+    worker.onerror = (ev) => {
+      console.error('[sdfWorkerPool] worker error', {
+        workerIndex: i,
+        message: ev.message,
+        filename: ev.filename,
+        lineno: ev.lineno,
+      });
+    };
+    worker.onmessageerror = (ev) => {
+      console.error('[sdfWorkerPool] worker messageerror', {
+        workerIndex: i,
+        data: ev.data,
+      });
+    };
+    return createSdfWorkerHost(worker);
+  });
+
+  const workerHost = createSdfWorkerPool(workers);
 
   // Fetch the msdfgen WASM and hand it to the worker via the host's
   // handshake-gated `initWasm`. Axios for symmetry with
