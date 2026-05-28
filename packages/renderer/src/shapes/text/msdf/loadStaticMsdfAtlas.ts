@@ -13,6 +13,7 @@
 import axios from 'axios';
 import { Assets, BitmapFont, Cache, type Texture } from 'pixi.js';
 import { registerMsdfFont } from './msdfFontRegistry';
+import { DESTROY_AFTER_REPLACE_MS } from '../sdf/sdfBitmapFontStore';
 
 /**
  * Raw shape of msdf-bmfont-xml's `.json` output (subset of fields we
@@ -165,6 +166,9 @@ export interface RegisterStaticMsdfAtlasInput {
  * Idempotent — `Cache.set` overwrites on the rare second call (e.g. a
  * host-app reload re-runs the bootstrap before the prior atlas has been
  * evicted); the registry handles duplicate registration via map upsert.
+ * The prior BitmapFont's GPU textures are released after a short
+ * deferred-destroy window so live BitmapText sprites can swap to the new
+ * font via the MSDF registry's onMsdfRegistered listener first.
  */
 export async function registerStaticMsdfAtlas(
   input: RegisterStaticMsdfAtlasInput,
@@ -176,7 +180,24 @@ export async function registerStaticMsdfAtlas(
     pngUrl: input.pngUrl,
     fontFamily,
   });
-  Cache.set(`${fontFamily}-bitmap`, bitmapFont);
+  // Peek the existing entry under the cache key so we can schedule its
+  // GPU teardown after the swap. Without this, repeated calls under the
+  // same (family, weight, italic) leak prior atlas page textures. Mirrors
+  // the deferred-destroy approach in sdfFontBuilder.ts so live BitmapText
+  // sprites have time to rebuild from the MSDF registry's notification.
+  const cacheKey = `${fontFamily}-bitmap`;
+  const oldFont = Cache.has(cacheKey) ? (Cache.get(cacheKey) as BitmapFont | undefined) : undefined;
+  if (oldFont) Cache.remove(cacheKey);
+  Cache.set(cacheKey, bitmapFont);
+  if (oldFont && oldFont !== bitmapFont) {
+    setTimeout(() => {
+      try {
+        oldFont.destroy();
+      } catch {
+        // Already destroyed via another path — swallow.
+      }
+    }, DESTROY_AFTER_REPLACE_MS);
+  }
   registerMsdfFont({
     family: input.cssFamily,
     weight: input.weight,
