@@ -230,4 +230,63 @@ describe('buildStrokeGraphics', () => {
       miterLimit: 10,
     });
   });
+
+  it('indexes glyphAdvances by grapheme for astral codepoints (emoji)', () => {
+    // "A😀B": A is 1 code unit (1 grapheme), 😀 (U+1F600) is a surrogate pair
+    // (2 code units, 1 grapheme), B is 1 code unit (1 grapheme). The run has
+    // 3 graphemes, so glyphAdvances is grapheme-indexed with 3 entries:
+    //   advances[0] = end of A   = 10
+    //   advances[1] = end of 😀  = 30
+    //   advances[2] = end of B   = 40
+    // The buggy code-unit walk read advances[3] (undefined → 0) for B's x and
+    // misaligned 😀. Grapheme walk must place:
+    //   A  at baseX + 0  = 0
+    //   😀 at baseX + advances[0] = 10
+    //   B  at baseX + advances[1] = 30
+    const text = 'A\u{1F600}B';
+    const run = makeRun(text, [10, 30, 40]);
+    buildStrokeGraphics({
+      runs: [{ run, baseX: 0, baseY: 0 }],
+      codepointToPath: new Map([
+        [0x41, 'M 0 0 Z'], // A
+        [0x1f600, 'M 0 0 Z'], // 😀
+        [0x42, 'M 0 0 Z'], // B
+      ]),
+      stroke: { tint: 0, alpha: 1, width: 1, position: 'center' },
+      upem: 1000,
+    });
+    const moves = pathInstances[0]!.calls.filter((c) => c.op === 'moveTo');
+    // Three glyphs paint, each at its grapheme-indexed x position.
+    expect(moves).toHaveLength(3);
+    expect(moves[0]!.args[0]).toBe(0); // A
+    expect(moves[1]!.args[0]).toBe(10); // 😀 at advances[0]
+    expect(moves[2]!.args[0]).toBe(30); // B at advances[1]
+  });
+
+  it('indexes glyphAdvances by grapheme for combining sequences', () => {
+    // "éX": e + combining acute = 2 code units but 1 grapheme (é),
+    // followed by X (1 grapheme). The run has 2 graphemes, so glyphAdvances
+    // is grapheme-indexed with 2 entries:
+    //   advances[0] = end of é = 12
+    //   advances[1] = end of X = 25
+    // The base 'e' carries the outline; the combining mark codepoint has no
+    // path entry. Grapheme walk reads the base codepoint at the grapheme
+    // start and places X at advances[0], not at a code-unit-drifted index.
+    const text = 'e\u0301X'; // e + combining acute (decomposed)
+    const run = makeRun(text, [12, 25]);
+    buildStrokeGraphics({
+      runs: [{ run, baseX: 0, baseY: 0 }],
+      codepointToPath: new Map([
+        [0x65, 'M 0 0 Z'], // e (base of the é grapheme)
+        [0x58, 'M 0 0 Z'], // X
+      ]),
+      stroke: { tint: 0, alpha: 1, width: 1, position: 'center' },
+      upem: 1000,
+    });
+    const moves = pathInstances[0]!.calls.filter((c) => c.op === 'moveTo');
+    // Two glyphs paint (é via its base codepoint, then X).
+    expect(moves).toHaveLength(2);
+    expect(moves[0]!.args[0]).toBe(0); // é at start
+    expect(moves[1]!.args[0]).toBe(12); // X at advances[0]
+  });
 });
