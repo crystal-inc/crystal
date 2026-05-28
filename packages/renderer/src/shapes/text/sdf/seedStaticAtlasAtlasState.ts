@@ -19,6 +19,7 @@
  * newly-typed codepoints, while the static Page 0 stays untouched.
  */
 import { Cache, type BitmapFont } from 'pixi.js';
+import { msdfBitmapCacheKeyFromFamily } from '../keys';
 import type { SdfBitmapFontStore, SdfFontKey } from './sdfBitmapFontStore';
 import { AtlasPageAllocator } from './atlasPageAllocator';
 
@@ -44,7 +45,7 @@ export interface SeedStaticAtlasAtlasStateInput {
 export function seedStaticAtlasAtlasState(input: SeedStaticAtlasAtlasStateInput): boolean {
   if (input.store.getAtlasState(input.fontStoreKey)) return false;
 
-  const cacheKey = `${input.bitmapFontFamily}-bitmap`;
+  const cacheKey = msdfBitmapCacheKeyFromFamily(input.bitmapFontFamily);
   const font = Cache.has(cacheKey) ? (Cache.get(cacheKey) as BitmapFont | undefined) : undefined;
   if (!font) return false;
 

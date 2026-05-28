@@ -1,6 +1,7 @@
 import { Cache, type BitmapFont } from 'pixi.js';
 import type { LetterSpacingValue, LineHeightValue } from './types';
 import { graphemeBoundaries } from './graphemeBoundaries';
+import { msdfBitmapCacheKeyFromFamily } from './keys';
 import { getMsdfFontFamily } from './msdf';
 
 /**
@@ -43,7 +44,7 @@ export function resolveLineHeight(
   if (fontFamily !== undefined && fontWeight !== undefined && fontItalic !== undefined) {
     const bitmapFontFamily = getMsdfFontFamily(fontFamily, fontWeight, fontItalic);
     if (bitmapFontFamily) {
-      const cacheKey = `${bitmapFontFamily}-bitmap`;
+      const cacheKey = msdfBitmapCacheKeyFromFamily(bitmapFontFamily);
       if (Cache.has(cacheKey)) {
         const font = Cache.get(cacheKey) as BitmapFont | undefined;
         if (font && font.baseMeasurementFontSize > 0) {

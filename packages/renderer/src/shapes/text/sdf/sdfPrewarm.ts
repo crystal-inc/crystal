@@ -1,6 +1,7 @@
 import { Cache, type BitmapFont } from 'pixi.js';
 import type { RegisteredFont } from '../harfbuzzjs/fontRegistry';
 import { getCoveringFont, getRegistered } from '../harfbuzzjs/fontRegistry';
+import { msdfBitmapCacheKeyFromFamily, msdfBitmapFontFamily } from '../keys';
 import type { SdfWorkerHost } from './sdfWorkerHost';
 import type { SdfWorkerPool } from './sdfWorkerPool';
 import type {
@@ -185,8 +186,8 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       // (family, weight, italic) rather than by entry hash because a subset
       // arrival uses a different TTF buffer (and thus a different hash) but
       // shares the same BitmapFont in PIXI Cache as the canonical entry.
-      const bitmapFontFamily = bitmapFontFamilyFor(entry);
-      const cacheKey = `${bitmapFontFamily}-bitmap`;
+      const bitmapFontFamily = msdfBitmapFontFamily(entry.family, entry.weight, entry.italic);
+      const cacheKey = msdfBitmapCacheKeyFromFamily(bitmapFontFamily);
       const existingFont = opts.bitmapFontStore && Cache.has(cacheKey)
         ? (Cache.get(cacheKey) as BitmapFont | undefined)
         : undefined;
@@ -294,7 +295,7 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       const pageSize = computeAtlasPageSize(totalGlyphs, opts.sdfSize);
 
       opts.buildDynamicFont({
-        fontFamily: bitmapFontFamilyFor(entry),
+        fontFamily: msdfBitmapFontFamily(entry.family, entry.weight, entry.italic),
         slices,
         sdfSize: opts.sdfSize,
         pxRange: opts.pxRange,
@@ -507,10 +508,6 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       return true;
     },
   };
-}
-
-function bitmapFontFamilyFor(entry: RegisteredFont): string {
-  return `${entry.family}-${entry.weight}-${entry.italic ? 'italic' : 'normal'}-MSDF`;
 }
 
 function fontStoreKeyFor(entry: RegisteredFont) {

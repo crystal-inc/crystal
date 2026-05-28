@@ -47,6 +47,7 @@ import {
   type StrokeRunPlacement,
 } from '../msdf';
 import { getActiveFontStore } from '../sdf/activeFontStore';
+import { msdfBitmapCacheKeyFromFamily } from '../keys';
 import { getRegistered } from '../harfbuzzjs/fontRegistry';
 import { resolveNodeTextPaint } from './resolveNodeTextPaint';
 
@@ -876,12 +877,12 @@ function computePerFontTopY(
 }
 
 /**
- * Resolve the BitmapFont registered under `${family}-${weight}-${slant}-MSDF-bitmap`
- * via PixiJS's global `Cache`. Returns null when the bake hasn't completed
- * yet (caller falls back to the lineTopY default).
+ * Resolve the BitmapFont registered under `msdfBitmapCacheKeyFromFamily`
+ * (shapes/text/keys.ts) via PixiJS's global `Cache`. Returns null when the
+ * bake hasn't completed yet (caller falls back to the lineTopY default).
  */
 function lookupBitmapFont(bitmapFontFamily: string): PIXI.BitmapFont | null {
-  const key = `${bitmapFontFamily}-bitmap`;
+  const key = msdfBitmapCacheKeyFromFamily(bitmapFontFamily);
   if (!PIXI.Cache.has(key)) return null;
   return (PIXI.Cache.get(key) as PIXI.BitmapFont | undefined) ?? null;
 }

@@ -35,8 +35,9 @@
  * in an already-loaded subset — no new font binary registers, so
  * onFontRegistered stays silent. This observer fills exactly that gap.
  */
-import { Cache, type BitmapFont } from 'pixi.js';
+import { type BitmapFont } from 'pixi.js';
 import { hasComponent, fontTupleKey, scanDocCodepoints, type BaseNode } from '@repo/engine/nodes';
+import { getCachedMsdfBitmapFont } from '../keys';
 import { getAllRegistered } from '../harfbuzzjs/fontRegistry';
 import type { SdfPrewarm } from './sdfPrewarm';
 
@@ -109,8 +110,7 @@ export function attachSdfReBakeObserver(
       // — if every doc codepoint is already covered, the bake is up-to-date
       // and we skip. The chars dict is keyed by character (String.fromCodePoint
       // of the codepoint) per the convention in `sdfFontBuilder.ts`.
-      const cacheKey = `${entry.family}-${entry.weight}-${entry.italic ? 'italic' : 'normal'}-MSDF-bitmap`;
-      const font = Cache.has(cacheKey) ? (Cache.get(cacheKey) as BitmapFont | undefined) : undefined;
+      const font = getCachedMsdfBitmapFont(entry.family, entry.weight, entry.italic);
       const covers = font ? coversAll(font, docCps) : null;
       // [sdf-debug] Probe #2 — per-tuple gating decision.
       console.log('[sdf-debug] reBakeObserver.tupleCheck', {
