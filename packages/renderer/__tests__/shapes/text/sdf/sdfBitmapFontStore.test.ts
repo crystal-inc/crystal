@@ -181,4 +181,9 @@ describe('sdfBitmapFontStore - atlas state support', () => {
     expect(store.getAtlasState(key1)).not.toBeNull();
     expect(store.getAtlasState(key1)!.allocator).toBe(allocator);
   });
+
+  it('DEFAULT_MAX_FONT_ENTRIES falls in the dynamic cap range [8, 25]', () => {
+    expect(DEFAULT_MAX_FONT_ENTRIES).toBeGreaterThanOrEqual(8);
+    expect(DEFAULT_MAX_FONT_ENTRIES).toBeLessThanOrEqual(25);
+  });
 });
