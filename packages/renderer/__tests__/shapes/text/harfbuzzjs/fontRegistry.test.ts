@@ -206,4 +206,44 @@ describe('harfbuzzjs Font registry', () => {
     const descriptors = lastCall[2] as { unicodeRange?: string };
     expect(descriptors.unicodeRange).toBe('U+0400-04FF');
   });
+
+  it('LRU evicts the oldest slot once the cap is exceeded + deletes the FontFace from document.fonts', async () => {
+    const {
+      registerFont,
+      getFontHash,
+      FONT_REGISTRY_LRU_CAP,
+    } = await importRegistry();
+
+    // Register one MORE slot than the cap allows; each slot uses a unique
+    // family so they don't collapse into one entry.
+    const overflow = FONT_REGISTRY_LRU_CAP + 1;
+    const evictedFontFaces = documentFontsDelete.mock.calls;
+    expect(evictedFontFaces.length).toBe(0);
+
+    for (let i = 0; i < overflow; i++) {
+      await registerFont(`Family${i}`, new Uint8Array([i & 0xff]).buffer, { weight: 400 });
+    }
+
+    // The first family is evicted; the rest remain.
+    expect(getFontHash('Family0')).toBeNull();
+    expect(getFontHash(`Family${overflow - 1}`)).not.toBeNull();
+    // document.fonts.delete fired exactly once — for the evicted FontFace.
+    expect(documentFontsDelete).toHaveBeenCalledTimes(1);
+    const deletedFace = documentFontsDelete.mock.calls[0]![0] as FakeFontFace;
+    expect(deletedFace.family).toBe('Family0');
+  });
+
+  it('LRU promotes a slot to MRU on read so a touched slot survives further inserts', async () => {
+    const { registerFont, getFontHash, FONT_REGISTRY_LRU_CAP } = await importRegistry();
+    // Insert exactly cap slots so the next insert would normally evict slot 0.
+    for (let i = 0; i < FONT_REGISTRY_LRU_CAP; i++) {
+      await registerFont(`Family${i}`, new Uint8Array([i & 0xff]).buffer, { weight: 400 });
+    }
+    // Touch slot 0 — it should now be MRU.
+    expect(getFontHash('Family0')).not.toBeNull();
+    // Insert one more — slot 1 (the new oldest) is evicted, NOT slot 0.
+    await registerFont('FamilyNew', new Uint8Array([0xff]).buffer, { weight: 400 });
+    expect(getFontHash('Family0')).not.toBeNull();
+    expect(getFontHash('Family1')).toBeNull();
+  });
 });

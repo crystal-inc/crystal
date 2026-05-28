@@ -1,5 +1,6 @@
 import * as hb from 'harfbuzzjs';
 import { loadHarfBuzz } from './loader';
+import { calculateActiveFontCap } from '../sdf/calculateActiveFontCap';
 
 /**
  * Shared registration of a font binary across two engines:
@@ -119,7 +120,74 @@ export interface RegisterFontOptions {
 //     parsed `unicodeRanges`. The shape pipeline picks per codepoint.
 //
 // Map key shape: `${family}|${weight}|${'italic' | 'normal'}` — see `keyOf`.
+//
+// LRU semantics: `Map` preserves insertion order — `touchSlot(key)` re-
+// inserts the slot at the tail so the oldest-touched slot is always the
+// first one returned by `keys().next()`. Eviction drops the head slot when
+// the size exceeds `FONT_REGISTRY_LRU_CAP` (set to ≥ 2× the bitmap-font
+// store's cap so the GPU-bound store evicts first; by the time we evict
+// here, the matching BitmapFont is already gone). Eviction releases the
+// browser `FontFace` registration; the harfbuzzjs `Face`/`Font` handles
+// are FinalizationRegistry-managed so they self-clean once the array
+// reference drops.
 const registry = new Map<string, RegisteredFont[]>();
+
+/**
+ * Cap on the number of distinct `(family, weight, italic)` slots kept in
+ * the harfbuzzjs registry. Each slot holds 1–N RegisteredFont entries
+ * (one canonical plus zero-or-more subsets); the total memory per slot is
+ * dominated by the source TTF buffer (~150-500 KB each) plus the
+ * harfbuzzjs `Face`/`Font`/`Blob` triple.
+ *
+ * Set to 2× the bitmap-font store's `calculateActiveFontCap()` so the
+ * GPU-bound store evicts a slot's BitmapFont strictly before the registry
+ * evicts the matching TTF metadata. That ordering means we don't need an
+ * explicit liveness check against the store — by the time a slot reaches
+ * the head of the LRU here, no live BitmapFont references it.
+ *
+ * Exported for tests that need to assert eviction ordering.
+ */
+export const FONT_REGISTRY_LRU_CAP = calculateActiveFontCap() * 2;
+
+/**
+ * Re-insert a slot at the Map's tail (`Map` preserves insertion order) so
+ * the next eviction skips it. No-op when the slot isn't registered.
+ */
+function touchSlot(key: string): void {
+  const entries = registry.get(key);
+  if (!entries) return;
+  registry.delete(key);
+  registry.set(key, entries);
+}
+
+/**
+ * Drop the oldest slot when the registry exceeds its cap. Removes the
+ * browser-side FontFace registrations for each entry; harfbuzzjs handles
+ * self-clean via FinalizationRegistry once the array reference drops.
+ *
+ * Skips canonical entries that are also registered in `systemFallbacks`:
+ * the fallback chain holds its own array reference, so an evicted entry
+ * would stay alive but its FontFace would still get yanked from
+ * document.fonts — breaking system-fallback rendering even though the
+ * harfbuzzjs handles remained.
+ */
+function evictOldestSlot(): void {
+  if (registry.size <= FONT_REGISTRY_LRU_CAP) return;
+  // Walk oldest-first and pick the first slot whose entries are NOT in
+  // the system-fallback chain. Skipping fallbacks here is load-bearing:
+  // the fallback chain holds its own array references so eviction
+  // wouldn't reclaim memory, but `teardown` would still drop the
+  // FontFace from document.fonts and break per-codepoint CJK fallback
+  // rendering. In the pathological case where every slot is a fallback,
+  // we accept the higher memory ceiling rather than evict one.
+  for (const key of registry.keys()) {
+    const slot = registry.get(key)!;
+    if (slot.some((e) => systemFallbacks.includes(e))) continue;
+    registry.delete(key);
+    for (const entry of slot) teardown(entry);
+    return;
+  }
+}
 
 /**
  * System fallback chain — typefaces registered globally rather than per
@@ -293,6 +361,8 @@ export async function registerFont(
       const arr = registry.get(mapKey);
       if (arr) {
         arr.push(entry);
+        // Re-insert at the tail so this slot becomes MRU.
+        touchSlot(mapKey);
       } else {
         registry.set(mapKey, [entry]);
       }
@@ -304,6 +374,11 @@ export async function registerFont(
         }
         systemFallbacks.push(entry);
       }
+      // LRU eviction: cap the slot count so a long picker-hover session
+      // doesn't accumulate dozens of ~500KB TTF buffers. The cap sits
+      // above the bitmap-font store's cap so any GPU-bound atlas has
+      // already been evicted before we drop the matching TTF metadata.
+      evictOldestSlot();
       markFirstFontReady();
       // Notify SDF subsystem (or other consumers) that a new font is ready.
       for (const listener of registrationListeners) {
@@ -328,8 +403,10 @@ export function getFontHash(
   weight: number = DEFAULT_WEIGHT,
   italic: boolean = DEFAULT_ITALIC,
 ): string | null {
-  const entries = registry.get(keyOf(family, weight, italic));
+  const key = keyOf(family, weight, italic);
+  const entries = registry.get(key);
   if (!entries || entries.length === 0) return null;
+  touchSlot(key);
   // Prefer the canonical entry; fall back to the first subset.
   return (entries.find((e) => e.subsetTag === undefined) ?? entries[0])?.hash ?? null;
 }
@@ -344,7 +421,11 @@ export function getRegisteredAllSubsets(
   weight: number = DEFAULT_WEIGHT,
   italic: boolean = DEFAULT_ITALIC,
 ): readonly RegisteredFont[] {
-  return registry.get(keyOf(family, weight, italic)) ?? [];
+  const key = keyOf(family, weight, italic);
+  const entries = registry.get(key);
+  if (!entries) return [];
+  touchSlot(key);
+  return entries;
 }
 
 /**
@@ -364,8 +445,10 @@ export function getCoveringFont(
   italic: boolean,
   codepoint: number,
 ): RegisteredFont | null {
-  const entries = registry.get(keyOf(family, weight, italic));
+  const key = keyOf(family, weight, italic);
+  const entries = registry.get(key);
   if (!entries || entries.length === 0) return null;
+  touchSlot(key);
   // Try entries with explicit unicodeRanges first — first match wins.
   // Canonical entries that were registered with a unicodeRange (e.g. the
   // `latin` subset of a Google Fonts family) ARE checked here so non-ASCII
@@ -451,8 +534,10 @@ export function getRegistered(
   weight: number = DEFAULT_WEIGHT,
   italic: boolean = DEFAULT_ITALIC,
 ): RegisteredFont | null {
-  const entries = registry.get(keyOf(family, weight, italic));
+  const key = keyOf(family, weight, italic);
+  const entries = registry.get(key);
   if (!entries || entries.length === 0) return null;
+  touchSlot(key);
   return entries.find((e) => e.subsetTag === undefined) ?? entries[0] ?? null;
 }
 
