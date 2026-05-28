@@ -732,10 +732,10 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
         const isCanonical = subset.subsetLabel === 'latin' || eager.length === 0;
         // Persist every fetched subset under its own subsetTag so warm-cache
         // restarts skip the network for every script the user already has.
-        // The canonical (latin) entry is still keyed without a tag for
-        // back-compat with `getRegistered`, but in IDB it's stored with
-        // `subsetTag: subset.subsetLabel` so the cache-hit fast path in
-        // `startFetch` can re-hydrate it by label.
+        // The in-memory `registerFont` call below keeps no tag on canonical
+        // entries so `getRegistered` can find them by `(family, weight, italic)`
+        // alone; IDB always stores the subsetLabel so the cache-hit fast path
+        // in `startFetch` can re-hydrate by label.
         persistFont({
           family: entry.family,
           weight: canonicalWeight,
@@ -748,13 +748,14 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
         await registerFont(entry.family, buffer, {
           weight: canonicalWeight,
           italic: canonicalItalic,
-          // Canonical entries keep no `subsetTag` for back-compat with
-          // `getRegistered`, but they DO retain their `unicodeRange` —
-          // `getCoveringFont` + `isCodepointCovered` walk that range to
-          // tell whether an incoming codepoint is actually covered by
-          // the canonical's binary or has fallen through. Without this,
-          // every non-ASCII Latin char (è, ñ, …) would trigger spurious
-          // uncovered-callback fires from the segmenter.
+          // Canonical entries register without a `subsetTag` so
+          // `getRegistered`/`getNearestRegistered` find them by
+          // `(family, weight, italic)` alone, but they DO retain their
+          // `unicodeRange` — `getCoveringFont` + `isCodepointCovered` walk
+          // that range to tell whether an incoming codepoint is actually
+          // covered by the canonical's binary or has fallen through.
+          // Without this, every non-ASCII Latin char (è, ñ, …) would
+          // trigger spurious uncovered-callback fires from the segmenter.
           subsetTag: isCanonical ? undefined : subset.subsetLabel,
           unicodeRange: subset.unicodeRange,
         });
