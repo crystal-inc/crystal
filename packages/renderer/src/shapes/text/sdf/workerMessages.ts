@@ -29,6 +29,13 @@ export interface SdfGenRequest {
   type: 'generate';
   /** Caller-assigned monotonic id; mirrored in the response for correlation. */
   requestId: number;
+  /**
+   * Stable content key for the font binary (the registry's SHA-256 hash).
+   * The worker caches the loaded msdfgen + harfbuzzjs handles per fontKey
+   * (1 entry — msdfgen holds a single font module-globally) so consecutive
+   * bakes of the same font skip re-parsing it in both libraries.
+   */
+  fontKey: string;
   /** Raw TTF/OTF binary. Transferred to worker — caller must not reuse. */
   fontBuffer: ArrayBuffer;
   /**
