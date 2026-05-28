@@ -3,8 +3,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('pixi.js', () => {
   class FakeTexture {
     source: any;
-    constructor(opts: { source: any }) {
+    frame: any;
+    orig: any;
+    rotate: number;
+    constructor(opts: { source: any; frame?: any; orig?: any; rotate?: number }) {
       this.source = opts.source;
+      this.frame = opts.frame ?? null;
+      this.orig = opts.orig ?? null;
+      this.rotate = opts.rotate ?? 0;
     }
   }
   class FakeBufferImageSource {
@@ -23,6 +29,27 @@ vi.mock('pixi.js', () => {
     }
     destroy = vi.fn();
   }
+  class FakeRectangle {
+    constructor(public x = 0, public y = 0, public width = 0, public height = 0) {}
+  }
+  // Real PixiJS `groupD8.transformRectCoords` applies a rotation matrix
+  // to map a sub-rect into the page's frame space. For rotate=0 it's the
+  // identity translate (out.x = source.x, out.y = source.y, w/h copied).
+  // The append-path tests all use rotate=0 so identity is sufficient.
+  const groupD8 = {
+    transformRectCoords: (
+      src: { x: number; y: number; width: number; height: number },
+      _pageFrame: any,
+      _rotate: number,
+      out: FakeRectangle,
+    ) => {
+      out.x = src.x;
+      out.y = src.y;
+      out.width = src.width;
+      out.height = src.height;
+      return out;
+    },
+  };
   // Cache mock mirrors PixiJS v8's API surface used by buildDynamicBitmapFont:
   // `set` (always) plus `has` + `get` + `remove` (used by the re-bake-safe
   // teardown path that destroys a prior BitmapFont under the same key).
@@ -40,6 +67,8 @@ vi.mock('pixi.js', () => {
     Texture: FakeTexture,
     BufferImageSource: FakeBufferImageSource,
     BitmapFont: FakeBitmapFont,
+    Rectangle: FakeRectangle,
+    groupD8,
     Cache,
   };
 });
@@ -544,6 +573,16 @@ describe('appendGlyphsToFont', () => {
     // not at (0, 0) like a fresh allocator would have placed it.
     expect(chars['B'].x).toBe(31); // 30 + 1 padding
     expect(chars['B'].y).toBe(0);
+    // CRITICAL: the appended char must carry a `texture` sub-Texture that
+    // matches the shape PixiJS BitmapFont's constructor produces — without
+    // it, `AbstractBitmapTextPipe` guards on `charData?.texture` and
+    // silently skips painting the glyph. This is the regression-guard for
+    // the bug where appended chars laid out (xAdvance worked) but never
+    // painted on canvas.
+    expect(chars['B'].texture).toBeDefined();
+    expect(chars['B'].texture.source).toBe((result.font as any).pages[0].texture.source);
+    expect(chars['B'].texture.orig).toMatchObject({ width: 28, height: 42 });
+    expect(chars['B'].texture.frame).toMatchObject({ x: 31, y: 0, width: 28, height: 42 });
     // The atlas texture's source was marked dirty so PixiJS re-uploads it.
     const pageSource = (result.font as any).pages[0].texture.source;
     expect(pageSource.update).toHaveBeenCalled();

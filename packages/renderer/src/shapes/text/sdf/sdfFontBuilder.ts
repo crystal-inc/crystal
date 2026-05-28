@@ -1,4 +1,4 @@
-import { BitmapFont, BufferImageSource, Cache, Texture } from 'pixi.js';
+import { BitmapFont, BufferImageSource, Cache, Rectangle, Texture, groupD8 } from 'pixi.js';
 import { registerMsdfFont } from '../msdf';
 import type { SdfGlyphMetrics } from './workerMessages';
 import {
@@ -108,9 +108,14 @@ export interface BuildDynamicBitmapFontResult {
   allocator: AtlasPageAllocator;
 }
 
-// Mirrors PixiJS's `RawCharData` shape — `kerning` is required by the
-// BitmapFont ctor signature even when empty. We don't emit kerning pairs
-// from the SDF worker, so every entry gets an empty record.
+// Mirrors PixiJS's `RawCharData` shape (the data the BitmapFont ctor
+// expects), PLUS the optional `texture` field that the runtime chars
+// entry needs for paint to fire (`AbstractBitmapTextPipe` guards on
+// `charData?.texture`). The initial bake routes through the BitmapFont
+// constructor, which builds this field internally; the
+// `appendGlyphsToFont` incremental path skips the ctor and so must
+// supply it. `kerning` is required by the ctor signature even when
+// empty — the SDF worker doesn't emit kerning pairs.
 type RawCharEntry = {
   id: number;
   page: number;
@@ -123,6 +128,7 @@ type RawCharEntry = {
   xAdvance: number;
   letter: string;
   kerning: Record<string, number>;
+  texture?: Texture;
 };
 
 /**
@@ -477,6 +483,19 @@ export function appendGlyphsToFont(
   }
 
   // Pass 2: blit + extend chars dict + mark each touched page texture dirty.
+  //
+  // IMPORTANT: PixiJS BitmapFont's constructor transforms the raw
+  // `{ x, y, width, height, page, letter, ... }` shape into a runtime shape
+  // `{ id, xOffset, yOffset, xAdvance, kerning, texture }` — where `texture`
+  // is a sub-`Texture` of the page source with the correct `frame` /
+  // `orig` / `rotate`. The renderer pipe (`AbstractBitmapTextPipe`) reads
+  // `charData?.texture` per glyph and silently skips painting when it's
+  // missing. The initial bake goes through the constructor so this is set
+  // up automatically; the incremental-append path skips the constructor
+  // and so must construct the per-glyph `Texture` itself — otherwise
+  // appended chars layout correctly (cursor advances via `xAdvance`) but
+  // never paint (canonical pattern: `BitmapFont.mjs:24-35` + sequel
+  // `DynamicBitmapFont.mjs:123-150` in pixi.js@8.x).
   const dirtyPages = new Set<number>();
   for (const entry of plan) {
     const pageTexture = font.pages[entry.cell.pageIndex]?.texture;
@@ -491,6 +510,22 @@ export function appendGlyphsToFont(
     const sourceBytes = src.subarray(entry.sourceOffset, entry.sourceOffset + glyphByteLength);
     blitGlyph(resource, pageWidth, entry.cell, sourceBytes, entry.m.width, entry.m.height);
 
+    // Build the per-glyph sub-`Texture` matching the shape PixiJS's own
+    // BitmapFont ctor produces — `frame` is the rect inside the source
+    // (post-rotation transform), `orig` is the un-rotated logical size.
+    const frame = groupD8.transformRectCoords(
+      new Rectangle(entry.cell.x, entry.cell.y, entry.m.width, entry.m.height),
+      pageTexture.frame,
+      pageTexture.rotate ?? 0,
+      new Rectangle(),
+    );
+    const glyphTexture = new Texture({
+      source,
+      frame,
+      orig: new Rectangle(0, 0, entry.m.width, entry.m.height),
+      rotate: pageTexture.rotate ?? 0,
+    });
+
     const key = String.fromCodePoint(entry.cp);
     chars[key] = {
       id: entry.cp,
@@ -504,6 +539,7 @@ export function appendGlyphsToFont(
       xAdvance: entry.m.xAdvance,
       letter: key,
       kerning: {},
+      texture: glyphTexture,
     };
     dirtyPages.add(entry.cell.pageIndex);
   }
