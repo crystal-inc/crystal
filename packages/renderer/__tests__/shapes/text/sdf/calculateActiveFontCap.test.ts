@@ -38,4 +38,16 @@ describe('calculateActiveFontCap', () => {
     withDeviceMemory(undefined);
     expect(calculateActiveFontCap()).toBe(16);
   });
+
+  it('falls back to 4GB-equivalent when deviceMemory is NaN (spoofed/malformed)', () => {
+    withDeviceMemory(Number.NaN);
+    expect(calculateActiveFontCap()).toBe(16);
+  });
+
+  it('falls back to 4GB-equivalent when deviceMemory is 0 or negative', () => {
+    withDeviceMemory(0);
+    expect(calculateActiveFontCap()).toBe(16);
+    withDeviceMemory(-1);
+    expect(calculateActiveFontCap()).toBe(16);
+  });
 });
