@@ -50,9 +50,13 @@ test-results/
 
 # Local verification screenshots / snapshots (debug-only, never commit to repo root)
 /v[0-9]*.png
+/v[0-9]*.yml
 /phase[0-9]*.png
+/phase[0-9]*-*.png
 /snap*.yml
+/snap-*.yml
 /snapshot*.yml
+/spike-output/
 
 # AI submodule rule — kept local.
 .oneagent/rules/packages-ai-architecture.md
