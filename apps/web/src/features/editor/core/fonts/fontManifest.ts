@@ -9,13 +9,12 @@
  *
  *   1. **HarfBuzz can't read WOFF2.** Google Fonts CDN serves WOFF2 by
  *      default and `harfbuzzjs@1.x` ships without the brotli decompressor
- *      its `Face` parser would need. Skia accepts WOFF2 fine — so layout
- *      sizing succeeds — but the SDF worker's `font.glyphToPath(gid)` then
- *      returns the empty string for every glyph and the baked SDF tiles
- *      paint as fully-transparent. The bug is silent end-to-end (no
- *      exceptions, all the success-path logging fires) and rendered text
- *      is invisible. Fontsource's TTFs sidestep this — bytes arrive in
- *      the format HarfBuzz parses directly.
+ *      its `Face` parser would need. The SDF worker's
+ *      `font.glyphToPath(gid)` returns the empty string for every glyph
+ *      and the baked SDF tiles paint as fully-transparent. The bug is
+ *      silent end-to-end (no exceptions, all the success-path logging
+ *      fires) and rendered text is invisible. Fontsource's TTFs sidestep
+ *      this — bytes arrive in the format HarfBuzz parses directly.
  *
  *   2. **Stable URL pattern, predictable per (family, weight, style, subset).**
  *      Google's CDN rotates binary URLs per font version (`/v25/`, `/v26/`,

@@ -64,12 +64,12 @@ export function initSdfPrewarmHost(): void {
 
   // Vite worker URL — see vite.config.ts worker bundling config.
   const worker = new Worker(new URL('@repo/renderer/sdfWorker', import.meta.url), { type: 'module' });
-  // Phase 4: the worker bakes via msdfgen-wasm and needs the WASM binary
-  // before its first generate request. Fetch + transfer the bytes here so
-  // the worker stays environment-agnostic. Fire-and-forget — the worker's
-  // first `generate` await chains through `getMsdfgenHost`, which throws
-  // if init-wasm hasn't landed yet. In practice the fetch resolves long
-  // before any font is registered, so the gating is harmless.
+  // The worker bakes via msdfgen-wasm and needs the WASM binary before its
+  // first generate request. Fetch + transfer the bytes here so the worker
+  // stays environment-agnostic. Fire-and-forget — the worker's first
+  // `generate` await chains through `getMsdfgenHost`, which throws if
+  // init-wasm hasn't landed yet. In practice the fetch resolves long before
+  // any font is registered, so the gating is harmless.
   void fetch(msdfgenWasmUrl)
     .then((res) => res.arrayBuffer())
     .then((bytes) => {

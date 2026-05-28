@@ -1,15 +1,16 @@
 /**
- * Lazy-load harfbuzzjs WASM. Mirrors canvaskit/loader.ts so the rest of the
- * text pipeline can use sync `getHarfBuzz()` after async `loadHarfBuzz()`
- * resolved.
+ * Lazy-load harfbuzzjs WASM. Exposes sync `getHarfBuzz()` after async
+ * `loadHarfBuzz()` resolved so the rest of the text pipeline can read
+ * the module synchronously once initialization completes.
  *
  * Concurrent callers share the same in-flight promise — no double-load.
  * Singleton state is module-level — process-wide, not test-isolated.
  * Tests must `vi.resetModules()` between cases.
  *
- * harfbuzzjs is already used in the SDF worker (sdfWorker.ts imports it).
- * This module brings the same library to the main thread so we can drop
- * CanvasKit's font-loading + cmap-lookup role.
+ * harfbuzzjs is also used in the SDF worker (sdfWorker.ts imports it for
+ * glyph outline extraction). This module is the main-thread counterpart —
+ * fontRegistry uses it for `(family, weight, italic)` cmap lookups and
+ * the run segmenter uses it for codepoint coverage checks.
  */
 import * as hb from 'harfbuzzjs';
 

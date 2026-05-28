@@ -27,9 +27,9 @@
  * with its own font and we get matching widths because the browser used
  * the same font during the parent measurement.
  *
- * Cold-start: when CanvasKit isn't loaded yet, `coverageCheck` returns
+ * Cold-start: when harfbuzzjs isn't loaded yet, `coverageCheck` returns
  * null and we skip the split (return runs unchanged). The existing FOUT
- * mitigation in TextShape covers cold-start rendering. Once CK loads,
+ * mitigation in TextShape covers cold-start rendering. Once HB loads,
  * the next scene-dirty recompute splits properly.
  */
 import { graphemeBoundaries } from '../graphemeBoundaries';
@@ -52,12 +52,12 @@ import type { UnwrappedRun } from '../wrap';
  * Resolution order:
  *   1. CJK system fallback chain (`getCoveringSystemFallback`) — Noto
  *      Sans JP / SC / KR per script. Hits first for CJK codepoints.
- *   2. Inter at the primary's same weight + italic. Inter ships with
- *      Latin-ext + Cyrillic + Greek + Vietnamese static MSDF coverage, so
- *      the vast majority of non-CJK fallback needs resolve here.
- *   3. Inter Regular (400, upright) — always present as static MSDF, so
- *      this branch always returns something when the family is Inter
- *      (italic + bold-italic in cold-start before dynamic bake lands).
+ *   2. Inter at the primary's same weight + italic. Inter is bundled
+ *      with Latin-ext + Cyrillic + Greek + Vietnamese coverage, so the
+ *      vast majority of non-CJK fallback needs resolve here.
+ *   3. Inter Regular (400, upright) — registered at boot, so this branch
+ *      always returns something when the family is Inter (italic +
+ *      bold-italic in cold-start before dynamic bake lands).
  *   4. null — pathological case (Inter Regular not yet registered, doc
  *      opened before bootstrap completed). Caller keeps cluster on primary.
  */
@@ -76,17 +76,16 @@ export function resolveFallbackFont(
 
   // Inter at exact weight + italic — preserves typographic intent for
   // Bold and Italic content. Inter italic + bold-italic are dynamic
-  // MSDF so they might not be baked yet at cold start; the registry
-  // still has the Skia typeface (registered at bootstrap), so this
-  // returns truthy and TextShape's FOUT mitigation handles the bake
-  // window via findNearestMsdfInFamily.
+  // MSDF so they might not be baked yet at cold start; the harfbuzzjs
+  // font handles are still registered at bootstrap, so this returns
+  // truthy and TextShape's FOUT mitigation handles the bake window via
+  // findNearestMsdfInFamily.
   if (getRegistered('Inter', primaryWeight, primaryItalic)) {
     return { family: 'Inter', weight: primaryWeight, italic: primaryItalic };
   }
 
-  // Inter Regular — always present (static MSDF, loaded at boot before
-  // any text node can render). Visible style mismatch (bold/italic intent
-  // lost) but no tofu.
+  // Inter Regular — registered at boot before any text node can render.
+  // Visible style mismatch (bold/italic intent lost) but no tofu.
   if (getRegistered('Inter', 400, false)) {
     return { family: 'Inter', weight: 400, italic: false };
   }

@@ -1,6 +1,6 @@
 /**
  * FontLoader — lazy fetcher that turns a (family, weight, italic) request
- * into a registered CanvasKit Typeface + browser FontFace, on demand.
+ * into a registered harfbuzzjs Font + browser FontFace, on demand.
  *
  * Sits on top of the bundled-font bootstrap: bundled families (the Inter
  * fallback we register at app boot for instant first paint) keep that path,
@@ -35,9 +35,9 @@ export type FontLoadState = 'idle' | 'loading' | 'loaded' | 'failed';
 export interface FontLoader {
   /**
    * Ensure the binary covering `(family, weight, italic)` has been fetched
-   * and registered. Resolves once the matching Skia Typeface is live in the
-   * fontRegistry. Rejects on fetch / register failure (and marks the slot
-   * `'failed'` so subsequent ticks don't retry-storm).
+   * and registered. Resolves once the matching harfbuzzjs Font handle is
+   * live in the fontRegistry. Rejects on fetch / register failure (and
+   * marks the slot `'failed'` so subsequent ticks don't retry-storm).
    *
    * If `family` isn't in the manifest, resolves immediately as a no-op —
    * callers (`TextShape`) should fall back to the bundled font in that case.
@@ -237,7 +237,7 @@ const CSS_BARE_BLOCK_PATTERN = /@font-face\s*\{([\s\S]*?)\}/g;
  * if present in a `/* … *​/` comment above the block.
  *
  * Used by the multi-subset registration path to fetch Polish (latin-ext),
- * Cyrillic, etc. subsets and feed each as its own typeface to Skia.
+ * Cyrillic, etc. subsets and feed each as its own typeface to harfbuzzjs.
  */
 export function extractAllSubsets(css: string): ParsedSubset[] {
   const stripped = css; // labels live in comments — DON'T strip first

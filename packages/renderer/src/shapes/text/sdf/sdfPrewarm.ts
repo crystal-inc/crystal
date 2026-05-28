@@ -110,7 +110,7 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
             const response = await opts.workerHost.generate({
               fontBuffer: typefaceEntry.buffer.slice(0), // copy — worker will transfer
               glyphIds,
-              // Codepoints parallel to glyphIds — Phase 4 worker bakes via
+              // Codepoints parallel to glyphIds — the worker bakes via
               // msdfgen-wasm which takes Unicode codepoints (FreeType
               // resolves the cmap internally), not font-specific glyph IDs.
               codepoints,
@@ -193,9 +193,9 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
 
     async tryAppendNewCodepoints(entry, font) {
       // Need the per-slot atlas state to know where to place new glyphs
-      // and which page dimensions to blit into. No state ↔ legacy
-      // build that predates Phase 5 (or paths-only entry that was never
-      // turned into a font) ↔ caller falls back to full rebake.
+      // and which page dimensions to blit into. No state ↔ paths-only
+      // entry that was never turned into a font ↔ caller falls back to
+      // full rebake.
       const store = opts.bitmapFontStore;
       if (!store) return false;
       const atlasState = store.getAtlasState(fontStoreKeyFor(entry));

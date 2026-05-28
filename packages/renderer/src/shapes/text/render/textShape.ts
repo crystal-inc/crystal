@@ -102,7 +102,8 @@ export class TextShape extends BaseShape {
    * On a cold start (first paint, no prior good state), entries are `null` →
    * no fallback available → skip-render until the real font lands. This is
    * acceptable because the very first paint after node creation defaults to
-   * Inter, which is always loaded as static MSDF (zero swap window).
+   * Inter, which is loaded at boot and bakes through the same dynamic SDF
+   * pipeline as every other font (short swap window).
    */
   private lastGoodFonts: Array<{ family: string; weight: number; italic: boolean } | null> = [];
   /**
@@ -515,12 +516,11 @@ export class TextShape extends BaseShape {
           sprites.unshift(g);
         }
       } else {
-        // Paths not ready yet — either the SDF worker hasn't committed the
-        // first run's font, or this is a static-MSDF font whose paths come
-        // from the async main-thread HB extractor (wired in a later task).
-        // Same FOUT-mitigation pattern the fill path uses: latch the
-        // missing-font flag so the next `onUpdate` (fired when SDF lands)
-        // retries the stroke build.
+        // Paths not ready yet — the SDF worker hasn't committed the first
+        // run's font yet (typical FOUT window between registration and
+        // bake completion). Same FOUT-mitigation pattern the fill path
+        // uses: latch the missing-font flag so the next `onUpdate` (fired
+        // when SDF lands) retries the stroke build.
         missingFontInThisPass = true;
       }
     }
@@ -560,7 +560,7 @@ export class TextShape extends BaseShape {
    * Build a container with non-glyph overlays — text decorations (underline,
    * strike, underline-strike) and list-prefix glyphs (bullets, numbers).
    * These render via legacy PIXI primitives (Graphics + Text) because they're
-   * fixed glyph counts per line and don't justify Skia/atlas/sprite complexity.
+   * fixed glyph counts per line and don't justify atlas/sprite complexity.
    *
    * Math mirrors the main glyph pipeline exactly: same `logicalToPhysical`
    * line rect, same justify-slack distribution between runs.
@@ -721,8 +721,8 @@ export class TextShape extends BaseShape {
    * `buildStrokeGraphics`.
    *
    * Per-font lookup: read from the active `SdfBitmapFontStore`, which the
-   * dynamic SDF prewarm and the static stroke path bridge BOTH populate
-   * via `setPaths(..., upem)` / `set(..., upem)`. Fallback to 2048 (the
+   * dynamic SDF prewarm populates via `setPaths(..., upem)` /
+   * `set(..., upem)` once the bake commits. Fallback to 2048 (the
    * most common modern TrueType value — Inter, Roboto, Lobster, Bebas
    * Neue all inherit 2048) when the store has no upem yet — happens
    * during the first frames after a font registers but before the bake

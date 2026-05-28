@@ -100,7 +100,7 @@ export interface FontManifest {
  *     serves Georgia (system font) — production hosts MUST swap the
  *     template before relying on this family. Default fetcher attempts
  *     against `.invalid` fail loudly at the DNS layer rather than silently
- *     handing 404 HTML to Skia.
+ *     handing 404 HTML to the font parser.
  *   - Source Sans 3 — variable, 200–900. Truncated weight range from the
  *     bottom (no 100).
  */

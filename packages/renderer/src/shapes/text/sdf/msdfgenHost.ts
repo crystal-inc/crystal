@@ -18,9 +18,8 @@
  *   msdfgen-wasm bitmap layout: `width = round(dx*sdfSize + pxRange)`,
  *   `height = round(dy*sdfSize + pxRange)`, with `dx = right - left` and
  *   `dy = top - bottom` (all in NORMALIZED em fractions, NOT raw design units).
- *   Padding around the inked region is split — pxRange/2 on each side. This
- *   differs from the webgl-sdf-generator pipeline which uses pxRange per side,
- *   so the per-glyph metric offsets below use pxRange/2.
+ *   Padding around the inked region is split — pxRange/2 on each side. The
+ *   per-glyph metric offsets below use pxRange/2 accordingly.
  *
  *   PixiJS BitmapText draws each glyph at
  *       glyphTop = bt.y + (font.baseLineOffset + char.yOffset) * scale
@@ -28,9 +27,6 @@
  *       yOffset = cellTopFromLineTop - baseLineOffset
  *   The `baseLineOffset` term cancels at render time, leaving exactly
  *   `cellTopFromLineTop` worth of pixels between line top and tile top.
- *   Matches the convention already used by sdfWorker.ts (webgl-sdf-generator
- *   path) so static MSDF, dynamic SDF, and msdfgen-wasm paths all route
- *   through PixiJS's `AbstractBitmapTextPipe` identically.
  *
  *   Worked example for Inter Regular 'H' at sdfSize=64, pxRange=4 (FACTS
  *   captured via Spike 1):
