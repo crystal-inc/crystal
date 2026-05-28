@@ -9,6 +9,7 @@ import {
   attachSubsetLoadObserver,
   attachFontLoadObserver,
   registerFont,
+  setCurrentDocFontCount,
   calculateActiveFontCap,
   type CachedFontEntry,
   type FontLoader,
@@ -252,6 +253,10 @@ export function disposeBootstrappedDocumentFonts(): void {
   activeFontLoadUnsub?.();
   activeFontLoadUnsub = null;
   setSdfDocExtractor(null);
+  // Reset the dynamic cap to its baseline so the registry stops holding
+  // headroom for a doc that's no longer open. Cross-doc shared fonts
+  // still get the BASE cap + cross-doc buffer.
+  setCurrentDocFontCount(0);
 }
 
 /**
@@ -280,6 +285,14 @@ export async function loadDocumentFonts(
   const fontCount = new Set(
     scanned.map((f) => `${f.family}|${f.weight}|${f.italic}`),
   ).size;
+  // Tell the harfbuzzjs fontRegistry how many distinct fonts the doc
+  // references so its dynamic LRU cap grows to fit. Without this, a doc
+  // referencing more fonts than the device-memory-derived baseline would
+  // see its own fonts evicted by the parallel `registerFont` fan-out
+  // below — tofu / fallback rendering until each evicted font reloads on
+  // demand. MUST happen BEFORE the fan-out so the first eviction check
+  // already sees the inflated cap.
+  setCurrentDocFontCount(fontCount);
   let strategy: 'eager-all' | 'eager-top-n' | 'lazy-all';
   if (fontCount <= cap) {
     strategy = 'eager-all';

@@ -136,6 +136,8 @@ export { fontFamilyWithFallback } from './shapes/text/fontString';
 // for these.
 export {
   registerFont,
+  setCurrentDocFontCount,
+  FONT_REGISTRY_HARD_CAP,
   type RegisterFontOptions,
 } from './shapes/text/harfbuzzjs/fontRegistry';
 
