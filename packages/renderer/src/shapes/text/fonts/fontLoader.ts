@@ -560,9 +560,13 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           );
         } else {
           const buffer = await fetcher(url);
-          // Persist before registerFont so the cache is hot even if
-          // registerFont throws (we still have the binary worth keeping).
-          // Fire-and-forget — never block the user-facing path on IDB.
+          // Kick off persistence and registration in parallel. Persist
+          // is fire-and-forget — never block first-paint on IDB; register
+          // is awaited because the registry handle is what the renderer
+          // needs before it can shape this font. If `registerFont` throws,
+          // the in-flight persist still completes — we keep the binary
+          // cached so the next session can retry register from local
+          // bytes instead of refetching the network.
           persistFont({
             family: entry.family,
             weight: canonicalWeight,
@@ -948,16 +952,36 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
 
     // Static fonts: fetch + register the specific (weight, italic) pair.
     // If the requested weight isn't in the manifest, snap to the nearest
-    // available weight per CSS Fonts L4 (simple absolute-distance pick is
-    // sufficient here — the registry's own getNearestRegistered handles
-    // the precise selection algorithm at lookup time).
+    // available weight per CSS Fonts L4. The registry's getNearestRegistered
+    // handles the precise selection algorithm at lookup time.
+    //
+    // We mirror load state into BOTH the requested slot (what the caller
+    // asked about — drives UI/telemetry via `getLoadState`) and the
+    // snapped target slot (what actually gets registered). `startFetch`
+    // writes the target slot internally; we mirror to the requested slot
+    // here so `getLoadState(family, requestedWeight, italic)` stays
+    // accurate across the whole loading → loaded/failed lifecycle when
+    // the caller asked about a non-canonical weight.
     const targetWeight = nearestWeight(entry.weights, weight);
     const slotKey = keyOf(family, targetWeight, italic);
     const requestState = states.get(slotKey);
     if (requestState === 'loaded') return;
-    await startFetch(entry, targetWeight, italic);
-    if (destroyed) return;
-    notify(family, targetWeight, italic);
+    if (weight !== targetWeight) setState(family, weight, italic, 'loading');
+    try {
+      await startFetch(entry, targetWeight, italic);
+      if (destroyed) return;
+      if (weight !== targetWeight) setState(family, weight, italic, 'loaded');
+      notify(family, targetWeight, italic);
+      // Notify on the requested slot too when it differs from target —
+      // SDF prewarm + msdf-registered listeners are keyed by what the
+      // caller originally asked for, not the snapped slot. Without this,
+      // a subscriber that requested `Lato 200` never wakes up even
+      // though Lato 100 (or 300) is now in the registry.
+      if (weight !== targetWeight) notify(family, weight, italic);
+    } catch (err) {
+      if (weight !== targetWeight) setState(family, weight, italic, 'failed');
+      throw err;
+    }
   }
 
   /**
