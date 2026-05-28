@@ -39,9 +39,6 @@
     "fake-indexeddb": "^6.0.0",
     "fast-check": "catalog:testing",
     "jsdom": "catalog:testing",
-    "opentype.js": "^2.0.0",
-    "pngjs": "^7.0.0",
-    "tsx": "catalog:",
     "typescript": "catalog:typescript-5",
     "vitest": "catalog:testing"
   }
