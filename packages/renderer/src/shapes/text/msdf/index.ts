@@ -34,6 +34,7 @@ export {
   clearMsdfFontEntry,
   findNearestMsdfInFamily,
   onMsdfRegistered,
+  notifyMsdfUpdated,
   clearMsdfRegistry,
   type MsdfFontEntry,
 } from './msdfFontRegistry';

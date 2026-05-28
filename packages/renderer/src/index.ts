@@ -75,6 +75,7 @@ export {
   hasMsdfFont,
   getMsdfFontFamily,
   onMsdfRegistered,
+  notifyMsdfUpdated,
   MSDF_GLYPH_SIZE,
   SDF_PXRANGE,
   type MsdfFontEntry,
