@@ -19,7 +19,12 @@ import { FONT_LIST } from './fontList';
 import { buildFontManifest } from './fontManifest';
 import { BUILTIN_CJK_FALLBACK_MANIFEST } from './cjkFallbackManifest';
 import { bootstrapInterFromTtf } from './bootstrapInterFromTtf';
-import { initSdfPrewarmHost, setSdfDocExtractor, getSdfPrewarm } from './sdfPrewarmHost';
+import {
+  initSdfPrewarmHost,
+  setSdfDocExtractor,
+  getSdfPrewarm,
+  whenSdfIdle,
+} from './sdfPrewarmHost';
 
 let bootstrapped: Promise<void> | null = null;
 
@@ -47,11 +52,23 @@ let bootstrapped: Promise<void> | null = null;
  * the two steps on workspace open.
  *
  * Inter is bootstrapped through `bootstrapInterFromTtf` — a single
- * unified pipeline (same as every other dynamic font). The legacy
- * pre-baked-atlas path is gone; every font is baked at runtime by the
- * SDF worker through `msdfgen-wasm`, and the existing `sdfPrewarm` /
- * `sdfReBakeObserver` flow picks up Inter on `onFontRegistered` just like
- * Roboto, Montserrat, etc.
+ * unified pipeline (same as every other dynamic font). Every font is baked
+ * at runtime by the SDF worker through `msdfgen-wasm`, and the existing
+ * `sdfPrewarm` / `sdfReBakeObserver` flow picks up Inter on
+ * `onFontRegistered` just like Roboto, Montserrat, etc.
+ *
+ * Text-ready gate (block-until-paintable model): the returned Promise does
+ * NOT resolve until `whenSdfIdle()` settles — i.e. every bake kicked off
+ * by the bundled-font registrations has completed. Workspace bootstrap
+ * awaits this, so the "Loading..." screen stays up until the canvas can
+ * paint text correctly on first frame. Behaviour is naturally adaptive:
+ *   - warm cache → bakes finish in <50ms, user barely notices
+ *   - cold start → ~100-300ms extra, but no FOUT flicker
+ *
+ * To switch to progressive-load (canvas mounts immediately, text fills in
+ * as bakes land) just stop awaiting `whenSdfIdle()` below — the existing
+ * `onMsdfRegistered → engine.markDirty()` chain repaints text as fonts
+ * become available.
  */
 export function bootstrapBundledFonts(): Promise<void> {
   if (bootstrapped) return bootstrapped;
@@ -76,6 +93,10 @@ export function bootstrapBundledFonts(): Promise<void> {
       // future caller observes `bootstrapped` resolution to gate
       // HB-dependent work, this guarantees the WASM is live.
       await hbPromise;
+      // Hold until every Inter (weight, italic) bake has landed — see the
+      // function header for the rationale. One line away from progressive
+      // load if the trade-off ever shifts.
+      await whenSdfIdle();
     } catch (err) {
       // Reset so a subsequent call can retry — without this, a transient
       // network failure permanently breaks text rendering until reload.
@@ -170,10 +191,10 @@ export async function bootstrapDocumentFonts(
   // `initSdfPrewarmHost`, and it runs from CanvasRoot mount. Workspace
   // bootstrap (which invokes `bootstrapDocumentFonts`) can fire BEFORE
   // CanvasRoot mounts — in which case `getSdfPrewarm()` returns null and
-  // the re-bake observer below silently no-ops, leaving Bug 1's gap open.
-  // Calling init here guarantees the prewarm singleton exists no matter
-  // which path mounts first. `initSdfPrewarmHost` is idempotent, so the
-  // CanvasRoot mount path stays a safe no-op.
+  // the re-bake observer below silently no-ops, leaving the typed-new-
+  // character gap open. Calling init here guarantees the prewarm singleton
+  // exists no matter which path mounts first. `initSdfPrewarmHost` is
+  // idempotent, so the CanvasRoot mount path stays a safe no-op.
   initSdfPrewarmHost();
 
   // Install the per-doc glyph extractor BEFORE any font binary can land —
@@ -249,7 +270,7 @@ export async function bootstrapDocumentFonts(
             weight: font.weight,
             italic: font.italic,
           });
-          void touchFont(font.family, font.weight, font.italic, hit.source);
+          touchFont(font.family, font.weight, font.italic, hit.source);
           return;
         } catch (err) {
           console.warn(

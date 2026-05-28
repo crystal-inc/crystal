@@ -18,8 +18,7 @@
  *   to `scene.subscribeAll(dirtyIds)` — fires once per CRDT batch with the
  *   ids of every node that changed. When ANY dirty id corresponds to a
  *   text node, we re-fire `prewarm.onFontRegistered(entry)` for every
- *   currently-registered font binary that targets the SDF (non-static-MSDF)
- *   bake path. The prewarm extractor rescans the doc fresh on each call,
+ *   currently-registered font binary. The prewarm extractor rescans the doc fresh on each call,
  *   sees the new codepoints, the worker re-bakes, and
  *   `buildDynamicBitmapFont` replaces the BitmapFont in PixiJS's Cache
  *   (it destroys the prior font + re-`Cache.set`s under the same key).
@@ -30,11 +29,11 @@
  *   common case cheap; the actual re-bake fires once per batch only when
  *   it's needed.
  *
- * Why not just listen on `onFontRegistered`? That covers Bug 1 trivially
- * for the case where a NEW subset binary registers (e.g. Bug 2's lazy-subset
- * fetch). It does NOT cover the typed-new-character case in an
- * already-loaded subset — no new font binary registers, so onFontRegistered
- * stays silent. This observer fills exactly that gap.
+ * Why not just listen on `onFontRegistered`? That fires when a NEW subset
+ * binary registers (e.g. the subset-load observer's lazy-fetch on a Polish
+ * codepoint into latin-ext). It does NOT cover the typed-new-character case
+ * in an already-loaded subset — no new font binary registers, so
+ * onFontRegistered stays silent. This observer fills exactly that gap.
  */
 import { Cache, type BitmapFont } from 'pixi.js';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
@@ -67,7 +66,14 @@ export function attachSdfReBakeObserver(
   const inFlight = new Map<string, Promise<void>>();
 
   return scene.subscribeAll((dirtyIds) => {
-    if (!hasTextNodeIn(scene, dirtyIds)) return;
+    const textTouched = hasTextNodeIn(scene, dirtyIds);
+    // [sdf-debug] Probe #1 — observer fired.
+    console.log('[sdf-debug] reBakeObserver.subscribeAll', {
+      dirtyCount: dirtyIds.size,
+      dirtyIds: Array.from(dirtyIds),
+      textNodeTouched: textTouched,
+    });
+    if (!textTouched) return;
 
     const registered = getAllRegistered();
     // Per-call rescan of doc codepoints — cheap (PM JSON walk, no Yjs read
@@ -99,7 +105,18 @@ export function attachSdfReBakeObserver(
       // of the codepoint) per the convention in `sdfFontBuilder.ts`.
       const cacheKey = `${entry.family}-${entry.weight}-${entry.italic ? 'italic' : 'normal'}-MSDF-bitmap`;
       const font = Cache.has(cacheKey) ? (Cache.get(cacheKey) as BitmapFont | undefined) : undefined;
-      if (font && coversAll(font, docCps)) continue;
+      const covers = font ? coversAll(font, docCps) : null;
+      // [sdf-debug] Probe #2 — per-tuple gating decision.
+      console.log('[sdf-debug] reBakeObserver.tupleCheck', {
+        tupleKey,
+        docCpCount: docCps.size,
+        docCps: Array.from(docCps),
+        fontInCache: Boolean(font),
+        existingCharCount: font ? Object.keys(font.chars ?? {}).length : 0,
+        coversAllDocCps: covers,
+        inFlight: inFlight.has(tupleKey),
+      });
+      if (font && covers) continue;
 
       // Coalesce — never spin up a parallel re-bake for the same tuple.
       if (inFlight.has(tupleKey)) continue;
@@ -112,10 +129,23 @@ export function attachSdfReBakeObserver(
       // Without an existing font (first paint after registration, or post-
       // eviction), there's nothing to append into — go straight to the
       // full bake.
+      // [sdf-debug] Probe #3 — choosing append-vs-full-rebake path.
+      console.log('[sdf-debug] reBakeObserver.dispatch', {
+        tupleKey,
+        path: font ? 'tryAppendNewCodepoints' : 'onFontRegistered (full)',
+      });
       const work = (font
         ? prewarm
             .tryAppendNewCodepoints(entry, font)
-            .then((appended) => (appended ? undefined : prewarm.onFontRegistered(entry)))
+            .then((appended) => {
+              // [sdf-debug] Probe #4 — append-path outcome.
+              console.log('[sdf-debug] reBakeObserver.appendResult', {
+                tupleKey,
+                appended,
+                charsAfter: Object.keys(font.chars ?? {}).length,
+              });
+              return appended ? undefined : prewarm.onFontRegistered(entry);
+            })
         : prewarm.onFontRegistered(entry)
       )
         .catch((err) => {

@@ -63,6 +63,9 @@ vi.mock('@/features/editor/core/fonts/sdfPrewarmHost', () => ({
   // bootstrapDocumentFonts — fine for this test which only exercises
   // the bundled-font registration path, not the observer wiring.
   getSdfPrewarm: vi.fn(() => null),
+  // bootstrapBundledFonts awaits this; the real prewarm tracks in-flight
+  // bakes, but here no bakes ever fire so it should resolve immediately.
+  whenSdfIdle: vi.fn(() => Promise.resolve()),
 }));
 
 // `import axios from 'axios'` resolves through the module's `default`

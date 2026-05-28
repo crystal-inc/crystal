@@ -245,13 +245,6 @@ export function convertText(node: NodeChange): TextComponent {
 
   const paragraphAttrs = { textAlign, paragraphSpacing, paragraphIndent };
 
-  // listSpacing is read off the source node for completeness; it lives on
-  // list_item attrs, and today the importer always emits a single paragraph
-  // with no list wrapper, so there is no list_item to stamp it onto. Kept as
-  // a captured-but-unused expression so the static analyzer flags the unused
-  // read path if we ever drop it before learning to detect list structure.
-  void (typeof node.listSpacing === 'number' ? node.listSpacing : 0);
-
   const docJson = {
     type: 'doc',
     content: [

@@ -50,8 +50,26 @@ import type {
 
 declare const self: DedicatedWorkerGlobalScope;
 
+// [sdf-debug] Probe #15 — proves the worker module successfully parsed +
+// executed top-level statements. If this log never appears in devtools, the
+// worker is failing to load (import resolution, parse error, etc.).
+console.log('[sdf-debug] worker.module-init');
+
 let cachedWasmBytes: ArrayBuffer | null = null;
 let cachedHost: Promise<MsdfgenHost> | null = null;
+
+// Announce readiness to the host as soon as `self.onmessage` is registered
+// below. The handshake replaces the previous fire-and-forget `init-wasm`
+// post — without it, the host's WASM-init message could race the worker's
+// ESM module load and be silently dropped under some browser/bundler combos
+// (Vite dev + Chromium ESM workers + transferable buffers).
+//
+// Posted from inside `queueMicrotask` so it lands AFTER the `self.onmessage
+// = ...` assignment further down — guarantees the worker's own onmessage
+// is wired before the host could possibly start its handshake reply.
+queueMicrotask(() => {
+  self.postMessage({ type: 'worker-ready' });
+});
 
 function getMsdfgenHost(): Promise<MsdfgenHost> {
   if (cachedHost) return cachedHost;
@@ -69,10 +87,24 @@ function getMsdfgenHost(): Promise<MsdfgenHost> {
 self.onmessage = (ev: MessageEvent<HostToWorker>): void => {
   const msg = ev.data;
   if (msg.type === 'init-wasm') {
+    // [sdf-debug] Probe #10 — worker receives WASM bytes.
+    console.log('[sdf-debug] worker.init-wasm', { byteLength: msg.bytes.byteLength });
     cachedWasmBytes = msg.bytes;
+    // Ack the host so its `wasmReady` gate resolves and queued `generate`
+    // posts can flow. Without this, the host would have to guess when the
+    // worker has the bytes (and racing this guess is exactly what produced
+    // the original "msdfgen WASM not loaded" production bug).
+    self.postMessage({ type: 'init-wasm-ack' });
     return;
   }
   if (msg.type !== 'generate') return;
+  // [sdf-debug] Probe #11 — worker receives generate; is WASM ready?
+  console.log('[sdf-debug] worker.generate', {
+    requestId: msg.requestId,
+    wasmReady: cachedWasmBytes !== null,
+    hostInstantiated: cachedHost !== null,
+    glyphCount: msg.glyphIds.length,
+  });
 
   // Async path — wrap in a promise so we can postMessage the response or
   // error from a single sink.

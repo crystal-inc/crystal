@@ -13,10 +13,10 @@ let fontFaceCtor: ReturnType<typeof vi.fn>;
 let documentFontsAdd: ReturnType<typeof vi.fn>;
 let documentFontsDelete: ReturnType<typeof vi.fn>;
 
-// Real Inter Variable TTF — the bundled font shipped with apps/web. Loaded
-// once for tests that need a valid OpenType buffer (e.g. asserting hb.Face
-// reports a sensible upem). For pure registry-bookkeeping tests we use
-// short synthetic buffers since HarfBuzz constructors don't validate.
+// Inter Variable TTF — canonical copy lives in apps/web/src/assets/fonts/.
+// Loaded once for tests that need a valid OpenType buffer (e.g. asserting
+// hb.Face reports a sensible upem). For pure registry-bookkeeping tests we
+// use short synthetic buffers since HarfBuzz constructors don't validate.
 const INTER_TTF_PATH = join(
   __dirname,
   '../../../../../../apps/web/src/assets/fonts/InterVariable.ttf',

@@ -155,6 +155,13 @@ export class TextShape extends BaseShape {
     // markAll path brought us here, so the BitmapFont may have arrived
     // since. Cleared by a clean build that doesn't skip anything.
     if (this.hasMissingFontRuns) this.dirty = true;
+    // [sdf-debug] Probe #8 — TextShape pass on this node.
+    console.log('[sdf-debug] TextShape.onUpdate', {
+      nodeId: this.node.id,
+      dirty: this.dirty,
+      hasMissingFontRuns: this.hasMissingFontRuns,
+      willRecompute: this.dirty,
+    });
     if (this.dirty) {
       // Belt-and-braces wrapper — `recompute()` itself catches and logs
       // layout/build failures (preserving `dirty` so the next frame retries),
@@ -258,6 +265,12 @@ export class TextShape extends BaseShape {
   private recompute(): void {
     if (!this.currentDoc || !this.currentState) return;
     if (this.destroyed) return;
+    // [sdf-debug] Probe #20 — recompute actually fired (vs onUpdate which
+    // checks dirty first). Pairs with `buildBitmapTextForRun.missing-chars`
+    // — if those two appear together, the recompute is running BEFORE
+    // appendGlyphsToFont's added the new chars to font.chars, i.e. the
+    // missing markDirty after append.
+    console.log('[sdf-debug] TextShape.recompute.enter', { nodeId: this.node.id });
 
     const myToken = ++this.recomputeToken;
 

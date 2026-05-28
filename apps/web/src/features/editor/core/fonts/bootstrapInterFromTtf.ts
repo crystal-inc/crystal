@@ -1,12 +1,11 @@
 /**
  * Bootstrap Inter at app start. Registers 4 (weight, italic) tuples from
- * bundled `InterVariable.ttf` + `InterVariable-Italic.ttf` via harfbuzzjs.
- *
- * Inter only needs to be REGISTERED here. The actual baking happens via
- * the existing `sdfPrewarm` / `sdfReBakeObserver` flow which fires on
- * `onFontRegistered`. So just register, and the SDF subsystem picks up
- * Inter the same way it picks up any other dynamic font — single unified
- * pipeline.
+ * bundled `InterVariable.ttf` + `InterVariable-Italic.ttf` via
+ * `registerFont` — which under the hood registers BOTH with harfbuzzjs
+ * (drives SDF baking + canvas paint) AND with `document.fonts` (drives
+ * Canvas2D `measureText` in `wrap.ts` / `truncate.ts` and the PM-editor
+ * contenteditable's CSS @font-face). One bundled TTF, one register call
+ * per slot, two registries kept in lockstep.
  */
 import interVariable from '@/assets/fonts/InterVariable.ttf?url';
 import interVariableItalic from '@/assets/fonts/InterVariable-Italic.ttf?url';

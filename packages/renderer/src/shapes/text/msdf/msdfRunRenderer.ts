@@ -3,6 +3,37 @@ import { parseColorToTint } from '../render/textShapeHelpers';
 import type { LayoutRun } from '../types';
 import { getMsdfFontFamily } from './msdfFontRegistry';
 
+// [sdf-debug] Probe #18 — inspect what chars the BitmapFont can render at
+// the moment a BitmapText is constructed. If a char that the run contains
+// is missing from `font.chars`, the painted glyph will be blank — the
+// classic "I typed a new char and it doesn't show up" symptom. Compare
+// the `missing` array against the run's text to spot atlas-vs-recompute
+// timing races. No-ops when PIXI.Cache isn't available (some unit tests
+// stub PixiJS down to just BitmapText).
+function logFontCoverageMismatch(bitmapFontFamily: string, text: string): void {
+  if (!PIXI.Cache?.has) return;
+  const cacheKey = `${bitmapFontFamily}-bitmap`;
+  const font = PIXI.Cache.has(cacheKey) ? PIXI.Cache.get(cacheKey) : null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const chars = font ? ((font as any).chars as Record<string, unknown> | undefined) : undefined;
+  if (!chars) {
+    console.log('[sdf-debug] buildBitmapTextForRun.no-font-chars', { bitmapFontFamily, text });
+    return;
+  }
+  const missing: string[] = [];
+  for (const ch of text) {
+    if (!(ch in chars)) missing.push(ch);
+  }
+  if (missing.length > 0) {
+    console.log('[sdf-debug] buildBitmapTextForRun.missing-chars', {
+      bitmapFontFamily,
+      text,
+      missing,
+      existingCharCount: Object.keys(chars).length,
+    });
+  }
+}
+
 export interface RunPlacement {
   /** Inline-axis position of the run's leading edge (logical text coordinates). */
   x: number;
@@ -70,6 +101,7 @@ export function buildBitmapTextForRun(
     ? opts.tintOverride
     : parseColorToTint(run.color);
 
+  logFontCoverageMismatch(bitmapFontFamily, run.text);
   const bt = new PIXI.BitmapText({
     text: run.text,
     style: {

@@ -16,7 +16,7 @@ describe('TextShape.buildSprites per-run MSDF router', () => {
   });
 
   // The TextShape buildSprites flow is awkward to unit-test in isolation
-  // (harfbuzzjs + atlas service + EngineContext all need stubbing). Full
+  // (harfbuzzjs + SDF prewarm + EngineContext all need stubbing). Full
   // coverage lives in the Playwright visual regression suite. These
   // skeleton tests assert the module loads cleanly + the mock surface
   // matches what the production code calls.

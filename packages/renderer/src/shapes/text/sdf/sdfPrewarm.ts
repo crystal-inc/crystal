@@ -192,19 +192,36 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
     },
 
     async tryAppendNewCodepoints(entry, font) {
+      // [sdf-debug] Probe #7 — entry into the prewarm fast-path.
+      console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.enter', {
+        family: entry.family,
+        weight: entry.weight,
+        italic: entry.italic,
+        hasStore: Boolean(opts.bitmapFontStore),
+      });
       // Need the per-slot atlas state to know where to place new glyphs
       // and which page dimensions to blit into. No state ↔ paths-only
       // entry that was never turned into a font ↔ caller falls back to
       // full rebake.
       const store = opts.bitmapFontStore;
-      if (!store) return false;
+      if (!store) {
+        console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.bail', { reason: 'no-store' });
+        return false;
+      }
       const atlasState = store.getAtlasState(fontStoreKeyFor(entry));
-      if (!atlasState) return false;
+      if (!atlasState) {
+        console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.bail', { reason: 'no-atlasState' });
+        return false;
+      }
 
       // Re-run the doc scan to find every codepoint the entry currently
       // needs. The extractor is the same callback `onFontRegistered`
       // uses, so the per-typeface bucketing logic stays in one place.
       const byTypeface = await opts.scanUsedGlyphsFor(entry);
+      console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.scanned', {
+        typefaceCount: byTypeface.size,
+        totalCps: [...byTypeface.values()].reduce((acc, m) => acc + m.size, 0),
+      });
       if (byTypeface.size === 0) return true;
 
       // Filter EACH bucket down to codepoints NOT already in the font's
@@ -224,8 +241,13 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         // Everything's already covered — nothing to do, but it's a SUCCESS
         // (the observer's gating already filtered for missing glyphs;
         // a stale racing call could still arrive here as a no-op).
+        console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.noop', { reason: 'all-covered' });
         return true;
       }
+      console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.newCps', {
+        typefaceCount: newByTypeface.size,
+        newCps: [...newByTypeface.values()].flatMap((m) => [...m.keys()]),
+      });
 
       // One worker call per typeface for JUST the new codepoints. Cost
       // scales with the new glyph count (typically 1-3 per keystroke),
@@ -272,6 +294,21 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         );
         if (!ok) return false;
       }
+      // [sdf-debug] Probe #19 — append succeeded. KEY QUESTION: who tells
+      // TextShape to re-render so the freshly-baked glyphs show up? If
+      // nothing fires `engine.markDirty()` after this point, BitmapTexts
+      // constructed before the append stay blank for the new chars until
+      // some OTHER mutation dirties the scene.
+      console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.appendDone', {
+        family: entry.family,
+        weight: entry.weight,
+        italic: entry.italic,
+        newCharsAddedToFont: bakes.flatMap((b) =>
+          b.codepoints.map((cp) => String.fromCodePoint(cp)),
+        ),
+        charsInFontAfter: Object.keys(font.chars ?? {}).length,
+        note: 'no markDirty fired from this code path — TextShape only repaints if scene observer fires',
+      });
       return true;
     },
   };

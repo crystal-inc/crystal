@@ -10,7 +10,12 @@ vi.mock('pixi.js', () => {
     alpha = 1;
     destroy = vi.fn();
   }
-  return { BitmapText: FakeBitmapText };
+  // `Cache` is consulted by msdfRunRenderer's debug coverage probe — stub
+  // with a `has` that always returns false so the probe no-ops cleanly.
+  return {
+    BitmapText: FakeBitmapText,
+    Cache: { has: () => false, get: () => null },
+  };
 });
 
 import { BitmapText } from 'pixi.js';
