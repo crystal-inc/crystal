@@ -105,6 +105,10 @@ export {
   type SdfBitmapFontStore,
   type SdfFontKey,
 } from './shapes/text/sdf/sdfBitmapFontStore';
+export {
+  calculateActiveFontCap,
+  AVG_FONT_GPU_MB,
+} from './shapes/text/sdf/calculateActiveFontCap';
 export { attachSdfReBakeObserver } from './shapes/text/sdf/sdfReBakeObserver';
 export { onFontRegistered } from './shapes/text/harfbuzzjs/fontRegistry';
 export type { RegisteredFont } from './shapes/text/harfbuzzjs/fontRegistry';
