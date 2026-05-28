@@ -104,11 +104,12 @@ vi.mock('@/env', () => ({
   env: { MODE: 'test' },
 }));
 
-// The real bootstrap awaits `bootstrapBundledFonts` (which fetches Inter
-// TTFs, drives the SDF worker, and waits on `whenSdfIdle`). None of that
-// matters for the StrictMode-race tests that live here — stub it to a
-// resolved no-op so the bootstrap completes synchronously. `bootstrapDocumentFonts`
-// also has to resolve (the bootstrap fires it fire-and-forget).
+// The real bootstrap awaits `bootstrapBundledFonts` (which loads the
+// static Inter MSDF atlases + registers the TTFs with harfbuzzjs). None
+// of that matters for the StrictMode-race tests that live here — stub
+// it to a resolved no-op so the bootstrap completes synchronously.
+// `bootstrapDocumentFonts` also has to resolve (the bootstrap fires it
+// fire-and-forget).
 vi.mock('../../fonts/bootstrapWebFonts', () => ({
   bootstrapBundledFonts: vi.fn(() => Promise.resolve()),
   bootstrapDocumentFonts: vi.fn(() => Promise.resolve({ scanned: [], failed: [] })),
