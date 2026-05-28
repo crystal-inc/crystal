@@ -29,9 +29,8 @@
  *   without waiting for a mutation. Otherwise the bug "appears" only on
  *   first edit.
  */
-import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import { hasComponent, scanDocCodepoints, type BaseNode } from '@repo/engine/nodes';
 import { isCodepointCovered } from '../harfbuzzjs/fontRegistry';
-import { scanDocCodepoints } from './scanDocCodepoints';
 import type { FontLoader } from './fontLoader';
 
 interface SceneLike {

@@ -12,10 +12,8 @@ vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   getAllRegistered: registeredMock,
 }));
 
-vi.mock('../../../../src/shapes/text/fonts/scanDocCodepoints', async () => {
-  const actual = await vi.importActual<
-    typeof import('../../../../src/shapes/text/fonts/scanDocCodepoints')
-  >('../../../../src/shapes/text/fonts/scanDocCodepoints');
+vi.mock('@repo/engine/nodes', async () => {
+  const actual = await vi.importActual<typeof import('@repo/engine/nodes')>('@repo/engine/nodes');
   return {
     ...actual,
     scanDocCodepoints: scanMock,
@@ -23,7 +21,7 @@ vi.mock('../../../../src/shapes/text/fonts/scanDocCodepoints', async () => {
 });
 
 import { attachSdfReBakeObserver } from '../../../../src/shapes/text/sdf/sdfReBakeObserver';
-import { fontTupleKey } from '../../../../src/shapes/text/fonts/scanDocCodepoints';
+import { fontTupleKey } from '@repo/engine/nodes';
 
 function makeScene(opts: {
   textNodeIds: readonly string[];
