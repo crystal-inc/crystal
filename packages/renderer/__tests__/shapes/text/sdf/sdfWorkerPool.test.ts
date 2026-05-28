@@ -34,6 +34,7 @@ function makeFakeHost(id: number): SdfWorkerHost & { _id: number; _calls: number
 }
 
 const baseInput: GenerateInput = {
+  fontKey: 'font-a',
   fontBuffer: new ArrayBuffer(0),
   glyphIds: [65],
   codepoints: [65],

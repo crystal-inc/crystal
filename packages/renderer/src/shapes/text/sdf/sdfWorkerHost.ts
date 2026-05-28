@@ -14,6 +14,12 @@ export class SdfWorkerHostDestroyedError extends Error {
 }
 
 export interface GenerateInput {
+  /**
+   * Stable content key for the font binary (the registry's SHA-256 hash).
+   * Threaded into the worker so it can cache the loaded font handles per
+   * key and skip re-parsing the same font on consecutive bakes.
+   */
+  fontKey: string;
   fontBuffer: ArrayBuffer;
   glyphIds: readonly number[];
   /**
@@ -179,6 +185,7 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
         const req: SdfGenRequest = {
           type: 'generate',
           requestId,
+          fontKey: input.fontKey,
           fontBuffer: input.fontBuffer,
           glyphIds: input.glyphIds,
           codepoints: input.codepoints,

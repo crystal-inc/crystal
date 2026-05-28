@@ -58,6 +58,7 @@ describe('createSdfWorkerHost', () => {
     await host.initWasm(new ArrayBuffer(8));
     const fontBuffer = new ArrayBuffer(100);
     const result = await host.generate({
+      fontKey: 'font-a',
       fontBuffer,
       glyphIds: [65, 66, 67],
       codepoints: [65, 66, 67],
@@ -75,8 +76,8 @@ describe('createSdfWorkerHost', () => {
     const host = createSdfWorkerHost(fakeWorker as unknown as Worker);
     await host.initWasm(new ArrayBuffer(8));
     const [a, b] = await Promise.all([
-      host.generate({ fontBuffer: new ArrayBuffer(0), glyphIds: [1], codepoints: [1], axes: {}, sdfSize: 64, pxRange: 4 }),
-      host.generate({ fontBuffer: new ArrayBuffer(0), glyphIds: [2], codepoints: [2], axes: {}, sdfSize: 64, pxRange: 4 }),
+      host.generate({ fontKey: 'font-a', fontBuffer: new ArrayBuffer(0), glyphIds: [1], codepoints: [1], axes: {}, sdfSize: 64, pxRange: 4 }),
+      host.generate({ fontKey: 'font-a', fontBuffer: new ArrayBuffer(0), glyphIds: [2], codepoints: [2], axes: {}, sdfSize: 64, pxRange: 4 }),
     ]);
     expect(a.glyphIds).toEqual([1]);
     expect(b.glyphIds).toEqual([2]);
@@ -100,7 +101,7 @@ describe('createSdfWorkerHost', () => {
     const fakeWorker = new NoReplyFakeWorker();
     const host = createSdfWorkerHost(fakeWorker as unknown as Worker);
     await host.initWasm(new ArrayBuffer(8));
-    const pending = host.generate({ fontBuffer: new ArrayBuffer(0), glyphIds: [1], codepoints: [1], axes: {}, sdfSize: 64, pxRange: 4 });
+    const pending = host.generate({ fontKey: 'font-a', fontBuffer: new ArrayBuffer(0), glyphIds: [1], codepoints: [1], axes: {}, sdfSize: 64, pxRange: 4 });
     // Give the generate microtask a chance to register in `pending` before
     // we destroy — the await on wasmReady is already resolved, so the
     // postMessage runs in this microtask too.
@@ -128,7 +129,7 @@ describe('createSdfWorkerHost', () => {
     const fakeWorker = new NoReplyFakeWorker();
     const host = createSdfWorkerHost(fakeWorker as unknown as Worker);
     await host.initWasm(new ArrayBuffer(8));
-    const pending = host.generate({ fontBuffer: new ArrayBuffer(0), glyphIds: [1], codepoints: [1], axes: {}, sdfSize: 64, pxRange: 4 });
+    const pending = host.generate({ fontKey: 'font-a', fontBuffer: new ArrayBuffer(0), glyphIds: [1], codepoints: [1], axes: {}, sdfSize: 64, pxRange: 4 });
     await Promise.resolve();
     host.destroy();
     await expect(pending).rejects.toBeInstanceOf(SdfWorkerHostDestroyedError);
@@ -155,7 +156,7 @@ describe('createSdfWorkerHost', () => {
     // worker never emits the ready post.
     const initPromise = host.initWasm(new ArrayBuffer(8));
     // Also kick off a generate so we prove the wasmReady path rejects.
-    const generatePromise = host.generate({ fontBuffer: new ArrayBuffer(0), glyphIds: [1], codepoints: [1], axes: {}, sdfSize: 64, pxRange: 4 });
+    const generatePromise = host.generate({ fontKey: 'font-a', fontBuffer: new ArrayBuffer(0), glyphIds: [1], codepoints: [1], axes: {}, sdfSize: 64, pxRange: 4 });
     host.destroy();
     await expect(initPromise).rejects.toBeInstanceOf(SdfWorkerHostDestroyedError);
     await expect(generatePromise).rejects.toBeInstanceOf(SdfWorkerHostDestroyedError);
@@ -202,6 +203,7 @@ describe('createSdfWorkerHost', () => {
     const host = createSdfWorkerHost(fakeWorker as unknown as Worker);
     await host.initWasm(new ArrayBuffer(8));
     const result = await host.generate({
+      fontKey: 'font-a',
       fontBuffer: new ArrayBuffer(100),
       glyphIds: [65, 66],
       codepoints: [65, 66],

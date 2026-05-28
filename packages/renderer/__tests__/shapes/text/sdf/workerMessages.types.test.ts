@@ -17,6 +17,7 @@ describe('SDF worker message types', () => {
     expectTypeOf<SdfGenRequest>().toMatchTypeOf<{
       type: 'generate';
       requestId: number;
+      fontKey: string;
       fontBuffer: ArrayBuffer;
       glyphIds: readonly number[];
       codepoints: readonly number[];

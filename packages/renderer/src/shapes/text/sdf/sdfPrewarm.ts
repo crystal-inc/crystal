@@ -128,6 +128,12 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
               glyphIds.push(gid);
             }
             const response = await opts.workerHost.generate({
+              // The SHA-256 buffer hash is the worker's font-cache key. The
+              // hash alone is correct: msdfgen ignores axes (it bakes the
+              // font's default configuration), so the same buffer always
+              // produces the same bake regardless of `axes`. Axes will need
+              // to join the key only once msdfgen gains real axis support.
+              fontKey: typefaceEntry.hash,
               fontBuffer: typefaceEntry.buffer.slice(0), // copy — worker will transfer
               glyphIds,
               // Codepoints parallel to glyphIds — the worker bakes via
@@ -405,6 +411,9 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
             glyphIds.push(gid);
           }
           const response = await opts.workerHost.generate({
+            // SHA-256 buffer hash is the worker's font-cache key — see the
+            // onFontRegistered call site for why axes aren't part of it yet.
+            fontKey: typefaceEntry.hash,
             fontBuffer: typefaceEntry.buffer.slice(0),
             glyphIds,
             codepoints,
