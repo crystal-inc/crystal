@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * Build static MSDF atlases for bundled Inter (4 weight/italic slots,
  * Basic Latin charset 0x20–0x7E). Output lands under
@@ -25,9 +24,27 @@
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+interface Variant {
+  slot: 'regular' | 'bold' | 'italic' | 'bold-italic';
+  ttf: 'InterVariable.ttf' | 'InterVariable-Italic.ttf';
+}
+
+interface MsdfBmfontJson {
+  pages: string[];
+  // The full schema has chars/kernings/info/common/distanceField, but we
+  // only touch `pages` in this script — leave the rest as opaque carry-through.
+  [key: string]: unknown;
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = resolve(__dirname, '..');
@@ -36,7 +53,7 @@ const ATLAS_DIR = join(WEB_ROOT, 'public/fonts/inter-msdf');
 const FONTS_DIR = join(WEB_ROOT, 'src/assets/fonts');
 const MSDF_BMFONT = join(REPO_ROOT, 'node_modules/.bin/msdf-bmfont');
 
-const VARIANTS = [
+const VARIANTS: readonly Variant[] = [
   { slot: 'regular',     ttf: 'InterVariable.ttf' },
   { slot: 'bold',        ttf: 'InterVariable.ttf' },
   { slot: 'italic',      ttf: 'InterVariable-Italic.ttf' },
@@ -53,7 +70,7 @@ const CHARSET = Array.from({ length: 0x7F - 0x20 }, (_, i) =>
   String.fromCodePoint(0x20 + i),
 ).join('');
 
-function allOutputsExist() {
+function allOutputsExist(): boolean {
   for (const variant of VARIANTS) {
     const json = join(ATLAS_DIR, `inter-${variant.slot}.json`);
     const png = join(ATLAS_DIR, `inter-${variant.slot}.png`);
@@ -62,7 +79,7 @@ function allOutputsExist() {
   return true;
 }
 
-async function runOne(variant) {
+async function runOne(variant: Variant): Promise<void> {
   const outPrefix = join(ATLAS_DIR, `inter-${variant.slot}`);
   const ttfPath = join(FONTS_DIR, variant.ttf);
   const charsetFile = join(ATLAS_DIR, `charset-basic-latin.txt`);
@@ -80,7 +97,7 @@ async function runOne(variant) {
     ttfPath,
   ];
   console.log(`[build-atlases] baking ${variant.slot}…`);
-  await new Promise((res, rej) => {
+  await new Promise<void>((res, rej) => {
     const child = spawn(MSDF_BMFONT, args, { stdio: 'inherit' });
     child.on('error', rej);
     child.on('close', (code) =>
@@ -97,17 +114,11 @@ async function runOne(variant) {
   const ttfFaceName = basename(variant.ttf, '.ttf');
   const generatedJson = join(ATLAS_DIR, `${ttfFaceName}.json`);
   const targetJson = `${outPrefix}.json`;
-  if (existsSync(generatedJson) && generatedJson !== targetJson) {
-    const raw = JSON.parse(readFileSync(generatedJson, 'utf8'));
-    raw.pages = [`inter-${variant.slot}.png`];
-    writeFileSync(targetJson, JSON.stringify(raw, null, 2));
-    unlinkSync(generatedJson);
-  } else if (existsSync(generatedJson)) {
-    // Same name — just rewrite pages defensively.
-    const raw = JSON.parse(readFileSync(generatedJson, 'utf8'));
-    raw.pages = [`inter-${variant.slot}.png`];
-    writeFileSync(targetJson, JSON.stringify(raw, null, 2));
-  }
+  if (!existsSync(generatedJson)) return;
+  const raw = JSON.parse(readFileSync(generatedJson, 'utf8')) as MsdfBmfontJson;
+  raw.pages = [`inter-${variant.slot}.png`];
+  writeFileSync(targetJson, JSON.stringify(raw, null, 2));
+  if (generatedJson !== targetJson) unlinkSync(generatedJson);
 }
 
 const ifMissing = process.argv.includes('--if-missing');
