@@ -5,12 +5,14 @@
  * `Cache.set(...)` lands the freshly-baked BitmapFont).
  *
  * The bitmapFontFamily name is whatever the bake emits — convention is
- * `${family}-${weight}-${normal|italic}-MSDF` (see `sdfFontBuilder.ts`).
+ * `msdfBitmapFontFamily` (see `shapes/text/keys.ts`).
  * We index by the CSS family + weight + italic triple so
  * `TextShape.buildSprites` can dispatch per-run without caring about MSDF
  * naming.
  */
 import { Cache } from 'pixi.js';
+import { fontTupleKey as keyOf } from '@repo/engine/nodes';
+import { msdfBitmapCacheKey } from '../keys';
 
 export interface MsdfFontEntry {
   family: string;       // CSS family, e.g. 'Inter'
@@ -21,10 +23,6 @@ export interface MsdfFontEntry {
 
 const registry = new Map<string, MsdfFontEntry>();
 const registrationListeners = new Set<(entry: MsdfFontEntry) => void>();
-
-function keyOf(family: string, weight: number, italic: boolean): string {
-  return `${family}|${weight}|${italic ? 'italic' : 'normal'}`;
-}
 
 export function registerMsdfFont(entry: MsdfFontEntry): void {
   registry.set(keyOf(entry.family, entry.weight, entry.italic), entry);
@@ -145,6 +143,7 @@ export function onMsdfRegistered(listener: (entry: MsdfFontEntry) => void): () =
  */
 export function notifyMsdfUpdated(family: string, weight: number, italic: boolean): void {
   const entry = registry.get(keyOf(family, weight, italic));
+  console.log(`[sdf-debug] notifyMsdfUpdated family=${family} weight=${weight} italic=${italic} entryExists=${entry !== undefined} listenerCount=${registrationListeners.size}`);
   if (!entry) return;
   for (const listener of registrationListeners) {
     try {
@@ -182,13 +181,11 @@ export function unregisterMsdfFont(family: string, weight: number, italic: boole
  * sample about-to-be-destroyed GPU pages.
  *
  * Lives in the renderer (not the host app) so the cache-key derivation
- * convention `${family}-${weight}-${normal|italic}-MSDF-bitmap` stays
- * co-located with `sdfFontBuilder`'s `Cache.set` call site that uses the
- * exact same shape.
+ * convention stays co-located with `sdfFontBuilder`'s `Cache.set` call site
+ * — both route through `msdfBitmapCacheKey` (shapes/text/keys.ts).
  */
 export function clearMsdfFontEntry(family: string, weight: number, italic: boolean): void {
-  const slant = italic ? 'italic' : 'normal';
-  const cacheKey = `${family}-${weight}-${slant}-MSDF-bitmap`;
+  const cacheKey = msdfBitmapCacheKey(family, weight, italic);
   if (Cache.has(cacheKey)) Cache.remove(cacheKey);
   unregisterMsdfFont(family, weight, italic);
 }

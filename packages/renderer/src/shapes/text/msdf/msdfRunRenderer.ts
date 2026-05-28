@@ -1,6 +1,7 @@
 import * as PIXI from 'pixi.js';
 import { parseColorToTint } from '../render/textShapeHelpers';
 import type { LayoutRun } from '../types';
+import { msdfBitmapCacheKeyFromFamily } from '../keys';
 import { getMsdfFontFamily } from './msdfFontRegistry';
 
 // Per-codepoint coverage probe. Returns the number of characters in `text`
@@ -20,7 +21,7 @@ import { getMsdfFontFamily } from './msdfFontRegistry';
 // even when the bake is just behind by a frame.
 function probeFontCoverage(bitmapFontFamily: string, text: string): number {
   if (!PIXI.Cache?.has) return 0;
-  const cacheKey = `${bitmapFontFamily}-bitmap`;
+  const cacheKey = msdfBitmapCacheKeyFromFamily(bitmapFontFamily);
   if (!PIXI.Cache.has(cacheKey)) {
     console.log('[sdf-debug] buildBitmapTextForRun.no-cache-entry', { bitmapFontFamily, text });
     return 0;

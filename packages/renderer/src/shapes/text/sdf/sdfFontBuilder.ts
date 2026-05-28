@@ -1,5 +1,6 @@
 import { BitmapFont, BufferImageSource, Cache, Rectangle, Texture, groupD8 } from 'pixi.js';
 import { registerMsdfFont } from '../msdf';
+import { msdfBitmapCacheKeyFromFamily, parseMsdfBitmapFontFamily } from '../keys';
 import type { SdfGlyphMetrics } from './workerMessages';
 import {
   DESTROY_AFTER_REPLACE_MS,
@@ -7,19 +8,6 @@ import {
   type SdfFontKey,
 } from './sdfBitmapFontStore';
 import { AtlasPageAllocator, type AtlasCellRect } from './atlasPageAllocator';
-
-// Convention from sdfPrewarm: `${family}-${weight}-${normal|italic}-MSDF`.
-// E.g. 'Roboto-700-italic-MSDF' → family='Roboto', weight=700, italic=true.
-function deriveCssFamily(bitmapFontFamily: string): string {
-  return bitmapFontFamily.replace(/-\d+-(normal|italic)-MSDF$/, '');
-}
-function deriveCssWeight(bitmapFontFamily: string): number {
-  const m = bitmapFontFamily.match(/-(\d+)-(normal|italic)-MSDF$/);
-  return m ? parseInt(m[1]!, 10) : 400;
-}
-function deriveItalic(bitmapFontFamily: string): boolean {
-  return /-italic-MSDF$/.test(bitmapFontFamily);
-}
 
 /**
  * One bake slice — the per-typeface output of ONE SDF worker call. Multi-
@@ -195,7 +183,8 @@ function makeZeroExtentChar(cp: number, m: SdfGlyphMetrics): RawCharEntry {
  * PixiJS routes the draw through SdfShader because
  * `distanceField.type === 'msdf'`).
  *
- * Registration shape: `Cache.set(`${fontFamily}-bitmap`, font)` — same key
+ * Registration shape: `Cache.set(msdfBitmapCacheKeyFromFamily(fontFamily), font)`
+ * (`${fontFamily}-bitmap` — see shapes/text/keys.ts) — same key
  * shape PixiJS's own `bitmapFontCachePlugin` writes after a successful
  * BitmapFont parse. `BitmapFontManager` has no public "register a pre-built
  * font" API in v8 (its `install(options)` always generates from style); the
@@ -325,7 +314,7 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
   // The store dedups against the same font reference, so the matching
   // `sdfBitmapFontStore.set(key, font)` deferred destroy (if any) is a
   // no-op when this builder already scheduled the same font.
-  const cacheKey = `${input.fontFamily}-bitmap`;
+  const cacheKey = msdfBitmapCacheKeyFromFamily(input.fontFamily);
   const oldFont = Cache.has(cacheKey) ? (Cache.get(cacheKey) as BitmapFont | undefined) : undefined;
   if (oldFont) {
     Cache.remove(cacheKey);
@@ -345,10 +334,11 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
       }
     }, DESTROY_AFTER_REPLACE_MS);
   }
+  const parsed = parseMsdfBitmapFontFamily(input.fontFamily);
   registerMsdfFont({
-    family: deriveCssFamily(input.fontFamily),
-    weight: deriveCssWeight(input.fontFamily),
-    italic: deriveItalic(input.fontFamily),
+    family: parsed.family,
+    weight: parsed.weight,
+    italic: parsed.italic,
     bitmapFontFamily: input.fontFamily,
   });
 

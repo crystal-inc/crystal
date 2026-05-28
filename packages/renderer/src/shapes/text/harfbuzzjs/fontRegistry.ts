@@ -1,4 +1,5 @@
 import * as hb from 'harfbuzzjs';
+import { fontTupleKey as keyOf } from '@repo/engine/nodes';
 import { loadHarfBuzz } from './loader';
 import { calculateActiveFontCap } from '../sdf/calculateActiveFontCap';
 
@@ -119,7 +120,8 @@ export interface RegisterFontOptions {
 //   - Zero or more SUBSET entries (one per `subsetTag`), each carrying a
 //     parsed `unicodeRanges`. The shape pipeline picks per codepoint.
 //
-// Map key shape: `${family}|${weight}|${'italic' | 'normal'}` — see `keyOf`.
+// Map key shape: `${family}|${weight}|${'italic' | 'normal'}` — engine's
+// `fontTupleKey` (imported as `keyOf`).
 //
 // LRU semantics: `Map` preserves insertion order — `touchSlot(key)` re-
 // inserts the slot at the tail so the oldest-touched slot is always the
@@ -312,9 +314,6 @@ export function waitForFirstFont(): Promise<void> {
   return firstFontPromise;
 }
 
-function keyOf(family: string, weight: number, italic: boolean): string {
-  return `${family}|${weight}|${italic ? 'italic' : 'normal'}`;
-}
 
 const DEFAULT_WEIGHT = 400;
 const DEFAULT_ITALIC = false;

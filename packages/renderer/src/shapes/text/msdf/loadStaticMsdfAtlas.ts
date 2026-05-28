@@ -13,6 +13,7 @@
 import axios from 'axios';
 import { Assets, BitmapFont, Cache, type Texture } from 'pixi.js';
 import { registerMsdfFont } from './msdfFontRegistry';
+import { msdfBitmapCacheKeyFromFamily, msdfBitmapFontFamily } from '../keys';
 import { DESTROY_AFTER_REPLACE_MS, type SdfBitmapFontStore } from '../sdf/sdfBitmapFontStore';
 
 /**
@@ -45,7 +46,7 @@ export interface StaticAtlasInput {
   pngUrl: string;
   /**
    * Maps onto `BitmapFontData.fontFamily` — must follow the runtime
-   * convention `${cssFamily}-${weight}-${normal|italic}-MSDF` so the MSDF
+   * convention `msdfBitmapFontFamily` (shapes/text/keys.ts) so the MSDF
    * dispatch path resolves it via Cache lookup.
    */
   fontFamily: string;
@@ -179,7 +180,7 @@ export interface RegisterStaticMsdfAtlasInput {
 /**
  * One-call host-app entry point: fetch a static atlas pair, place the
  * resulting BitmapFont in PixiJS's global Cache under the canonical
- * `${family}-${weight}-${slant}-MSDF-bitmap` key, and register it with
+ * `msdfBitmapCacheKey` (shapes/text/keys.ts), and register it with
  * the MSDF registry so `TextShape` dispatch picks it up.
  *
  * Idempotent — `Cache.set` overwrites on the rare second call (e.g. a
@@ -192,8 +193,7 @@ export interface RegisterStaticMsdfAtlasInput {
 export async function registerStaticMsdfAtlas(
   input: RegisterStaticMsdfAtlasInput,
 ): Promise<void> {
-  const slant = input.italic ? 'italic' : 'normal';
-  const fontFamily = `${input.cssFamily}-${input.weight}-${slant}-MSDF`;
+  const fontFamily = msdfBitmapFontFamily(input.cssFamily, input.weight, input.italic);
   const bitmapFont = await loadStaticMsdfAtlas({
     jsonUrl: input.jsonUrl,
     pngUrl: input.pngUrl,
@@ -204,7 +204,7 @@ export async function registerStaticMsdfAtlas(
   // same (family, weight, italic) leak prior atlas page textures. Mirrors
   // the deferred-destroy approach in sdfFontBuilder.ts so live BitmapText
   // sprites have time to rebuild from the MSDF registry's notification.
-  const cacheKey = `${fontFamily}-bitmap`;
+  const cacheKey = msdfBitmapCacheKeyFromFamily(fontFamily);
   const oldFont = Cache.has(cacheKey) ? (Cache.get(cacheKey) as BitmapFont | undefined) : undefined;
   if (oldFont) Cache.remove(cacheKey);
   Cache.set(cacheKey, bitmapFont);
