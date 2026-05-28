@@ -1,5 +1,6 @@
 import type { BitmapFont } from 'pixi.js';
 import type { AtlasPageAllocator } from './atlasPageAllocator';
+import { calculateActiveFontCap } from './calculateActiveFontCap';
 
 export interface SdfFontKey {
   /**
@@ -87,21 +88,12 @@ function keyToStr(k: SdfFontKey): string {
 }
 
 /**
- * Default LRU cap for the font store. With dynamic atlas page sizing the
- * actual per-entry GPU cost is typically 1-4MB (sized to the doc's used
- * glyph count), not the 16MB worst-case of a maxed-out 2048×2048 page.
- *
- * 16 entries gives heavy designer sessions (3-5 fonts × 4 weight/italic
- * combinations = 12-20 tuples) headroom without forcing eviction. Realistic
- * total cost: ~16-64MB GPU. Worst case (every entry maxed at 16MB): 256MB,
- * but the GPU budget headroom check in the renderer's ContextLost handler
- * makes this a soft ceiling.
- *
- * Exported so the test suite can pin the budget and so apps that know they
- * need more (large enterprise design system catalogues) can lift the cap
- * explicitly via `createSdfBitmapFontStore({ maxEntries })`.
+ * Default LRU cap for the font store, sized to the device's available
+ * memory via `calculateActiveFontCap` (mobile 2GB → 8; desktop 4GB → 16;
+ * workstation 8GB+ → 25). Apps that know they need a different budget
+ * pass `createSdfBitmapFontStore({ maxEntries })` explicitly.
  */
-export const DEFAULT_MAX_FONT_ENTRIES = 16;
+export const DEFAULT_MAX_FONT_ENTRIES = calculateActiveFontCap();
 
 /**
  * Defer the GPU destroy of a replaced font by this many milliseconds. After
