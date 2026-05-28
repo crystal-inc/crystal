@@ -241,7 +241,6 @@ const CSS_BARE_BLOCK_PATTERN = /@font-face\s*\{([\s\S]*?)\}/g;
  * Cyrillic, etc. subsets and feed each as its own typeface to harfbuzzjs.
  */
 export function extractAllSubsets(css: string): ParsedSubset[] {
-  const stripped = css; // labels live in comments — DON'T strip first
   const out: ParsedSubset[] = [];
   // Track the byte ranges of `@font-face { ... }` blocks already captured by
   // the labeled pass. Each entry is `[blockStart, blockEnd)` for the inner
@@ -255,7 +254,7 @@ export function extractAllSubsets(css: string): ParsedSubset[] {
   // First pass: labeled blocks (Google Fonts pattern).
   let m: RegExpExecArray | null;
   CSS_LABEL_BLOCK_PATTERN.lastIndex = 0;
-  while ((m = CSS_LABEL_BLOCK_PATTERN.exec(stripped)) !== null) {
+  while ((m = CSS_LABEL_BLOCK_PATTERN.exec(css)) !== null) {
     const label = (m[1] ?? '').trim();
     const body = m[2] ?? '';
     // Record the inner `@font-face { ... }` extent. m[0] starts at the
@@ -278,7 +277,7 @@ export function extractAllSubsets(css: string): ParsedSubset[] {
 
   // Second pass: bare blocks (no label) — only count ones NOT already matched.
   CSS_BARE_BLOCK_PATTERN.lastIndex = 0;
-  while ((m = CSS_BARE_BLOCK_PATTERN.exec(stripped)) !== null) {
+  while ((m = CSS_BARE_BLOCK_PATTERN.exec(css)) !== null) {
     // Skip blocks already captured by the labeled pass (proper extent overlap).
     const blockStart = m.index;
     let overlaps = false;

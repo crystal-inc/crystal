@@ -202,7 +202,13 @@ async function generate(req: SdfGenRequest): Promise<SdfGenResponse> {
     // parse; 'reuse' means every cp is already loaded and we skip it). The
     // harfbuzzjs handles need no widening — glyphToPath works for any glyph
     // id.
-    cf = cachedFont as CachedFont;
+    // `decideFontCache` only returns 'reuse'/'widen' when a cached font was
+    // passed in, so this is non-null here — assert the invariant rather than
+    // casting past it.
+    if (cachedFont === null) {
+      throw new Error('decideFontCache returned reuse/widen with no cached font');
+    }
+    cf = cachedFont;
     if (decision.action === 'widen') {
       cf.loadedCps = decision.nextLoadedCps;
       cf.handle.setCharset([...cf.loadedCps]);
@@ -285,9 +291,8 @@ async function generate(req: SdfGenRequest): Promise<SdfGenResponse> {
   // length `metrics[i].width * metrics[i].height * 4`.
   const combined = new ArrayBuffer(totalBytes);
   const combinedView = new Uint8Array(combined);
-  for (let i = 0; i < bitmaps.length; i++) {
-    const bm = bitmaps[i];
-    if (bm === null || bm === undefined) continue;
+  for (const [i, bm] of bitmaps.entries()) {
+    if (bm === null) continue;
     combinedView.set(bm, offsets[i] as number);
   }
 
