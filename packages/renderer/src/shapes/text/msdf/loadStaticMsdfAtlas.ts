@@ -1,0 +1,186 @@
+/**
+ * Load a single `(family, weight, italic)` MSDF atlas pair produced by a
+ * static msdf-bmfont-xml bake (e.g. `apps/web/scripts/build-bundled-msdf-atlases.mjs`).
+ * Translates the JSON shape into the `BitmapFontData` shape PixiJS 8's
+ * `new BitmapFont({ data, textures })` constructor expects, then returns
+ * the BitmapFont ready for caller-driven registration.
+ *
+ * The renderer-side helper `registerStaticMsdfAtlas` wraps `loadStaticMsdfAtlas`
+ * with the `Cache.set(...)` + `registerMsdfFont(...)` pair using the canonical
+ * key shape — so apps that ship bundled atlases never have to know the
+ * key conventions or import `pixi.js` directly.
+ */
+import axios from 'axios';
+import { Assets, BitmapFont, Cache, type Texture } from 'pixi.js';
+import { registerMsdfFont } from './msdfFontRegistry';
+
+/**
+ * Raw shape of msdf-bmfont-xml's `.json` output (subset of fields we
+ * consume). Arrays of chars + kernings are flat — PixiJS expects them
+ * keyed by letter, so the mapper reshapes them.
+ */
+interface MsdfBmfontJson {
+  pages: string[];
+  chars: Array<{
+    id: number;
+    char: string;
+    width: number;
+    height: number;
+    xoffset: number;
+    yoffset: number;
+    xadvance: number;
+    x: number;
+    y: number;
+    page: number;
+  }>;
+  info: { face: string; size: number; padding: number[] };
+  common: { lineHeight: number; base: number; scaleW: number; scaleH: number };
+  distanceField: { fieldType: string; distanceRange: number };
+  kernings: Array<{ first: number; second: number; amount: number }>;
+}
+
+export interface StaticAtlasInput {
+  jsonUrl: string;
+  pngUrl: string;
+  /**
+   * Maps onto `BitmapFontData.fontFamily` — must follow the runtime
+   * convention `${cssFamily}-${weight}-${normal|italic}-MSDF` so the MSDF
+   * dispatch path resolves it via Cache lookup.
+   */
+  fontFamily: string;
+}
+
+/** Mapper output type — matches the PixiJS BitmapFont char dict entry. */
+interface PixiCharEntry {
+  id: number;
+  page: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  xOffset: number;
+  yOffset: number;
+  xAdvance: number;
+  letter: string;
+  kerning: Record<string, number>;
+}
+
+/**
+ * Reshape an msdf-bmfont-xml JSON payload into a PixiJS-compatible
+ * `BitmapFontData`. Pure, side-effect free — exposed so the unit test
+ * can exercise the field renames without touching the network or
+ * Assets.load.
+ */
+export function reshapeMsdfBmfontJson(json: MsdfBmfontJson): {
+  pages: Array<{ id: number; file: string }>;
+  chars: Record<string, PixiCharEntry>;
+  fontSize: number;
+  lineHeight: number;
+  baseLineOffset: number;
+  distanceField: { type: 'msdf'; range: number };
+} {
+  const chars: Record<string, PixiCharEntry> = {};
+  for (const c of json.chars) {
+    chars[c.char] = {
+      id: c.id,
+      page: c.page,
+      x: c.x,
+      y: c.y,
+      width: c.width,
+      height: c.height,
+      xOffset: c.xoffset,
+      yOffset: c.yoffset,
+      xAdvance: c.xadvance,
+      letter: c.char,
+      kerning: {},
+    };
+  }
+  // Kerning pairs key by codepoint in the source JSON; PixiJS expects
+  // them attached to the LEFT char's `kerning` dict keyed by the RIGHT
+  // char string. msdf-bmfont-xml emits zero kernings for Inter today,
+  // but the shape is preserved for fonts that ship kerning tables.
+  for (const k of json.kernings) {
+    const left = String.fromCodePoint(k.first);
+    const right = String.fromCodePoint(k.second);
+    if (chars[left]) chars[left].kerning[right] = k.amount;
+  }
+  return {
+    pages: json.pages.map((file, id) => ({ id, file })),
+    chars,
+    fontSize: json.info.size,
+    lineHeight: json.common.lineHeight,
+    baseLineOffset: json.common.base,
+    distanceField: {
+      type: json.distanceField.fieldType as 'msdf',
+      range: json.distanceField.distanceRange,
+    },
+  };
+}
+
+/**
+ * Fetch + load a `.json` / `.png` pair and produce a PixiJS BitmapFont.
+ * Caller is responsible for registering the result via Cache + the MSDF
+ * registry; `registerStaticMsdfAtlas` (below) handles both for callers
+ * that don't have their own registration flow.
+ */
+export async function loadStaticMsdfAtlas(input: StaticAtlasInput): Promise<BitmapFont> {
+  const [{ data: json }, texture] = await Promise.all([
+    axios.get<MsdfBmfontJson>(input.jsonUrl),
+    Assets.load<Texture>(input.pngUrl),
+  ]);
+  // PixiJS's SdfShader expects linear filtering on the atlas texture;
+  // Assets.load defaults to linear, but spell it out for clarity and to
+  // survive a future PixiJS default-flip.
+  texture.source.scaleMode = 'linear';
+  const reshaped = reshapeMsdfBmfontJson(json);
+  return new BitmapFont({
+    data: {
+      pages: reshaped.pages,
+      chars: reshaped.chars,
+      fontSize: reshaped.fontSize,
+      lineHeight: reshaped.lineHeight,
+      baseLineOffset: reshaped.baseLineOffset,
+      fontFamily: input.fontFamily,
+      distanceField: reshaped.distanceField,
+    },
+    textures: [texture],
+  });
+}
+
+export interface RegisterStaticMsdfAtlasInput {
+  /** CSS family name (e.g. 'Inter'). Used for the MSDF registry key. */
+  cssFamily: string;
+  weight: number;
+  italic: boolean;
+  jsonUrl: string;
+  pngUrl: string;
+}
+
+/**
+ * One-call host-app entry point: fetch a static atlas pair, place the
+ * resulting BitmapFont in PixiJS's global Cache under the canonical
+ * `${family}-${weight}-${slant}-MSDF-bitmap` key, and register it with
+ * the MSDF registry so `TextShape` dispatch picks it up.
+ *
+ * Idempotent — `Cache.set` overwrites on the rare second call (e.g. a
+ * host-app reload re-runs the bootstrap before the prior atlas has been
+ * evicted); the registry handles duplicate registration via map upsert.
+ */
+export async function registerStaticMsdfAtlas(
+  input: RegisterStaticMsdfAtlasInput,
+): Promise<void> {
+  const slant = input.italic ? 'italic' : 'normal';
+  const fontFamily = `${input.cssFamily}-${input.weight}-${slant}-MSDF`;
+  const bitmapFont = await loadStaticMsdfAtlas({
+    jsonUrl: input.jsonUrl,
+    pngUrl: input.pngUrl,
+    fontFamily,
+  });
+  Cache.set(`${fontFamily}-bitmap`, bitmapFont);
+  registerMsdfFont({
+    family: input.cssFamily,
+    weight: input.weight,
+    italic: input.italic,
+    bitmapFontFamily: fontFamily,
+  });
+}
