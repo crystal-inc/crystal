@@ -48,17 +48,56 @@ describe('createSdfWorkerPool', () => {
     expect(() => createSdfWorkerPool([])).toThrow(/at least one worker/i);
   });
 
-  it('round-robin dispatches across N workers', async () => {
+  it('pins all same-fontKey bakes to one worker (cache stays warm)', async () => {
     const hosts = [makeFakeHost(0), makeFakeHost(1), makeFakeHost(2), makeFakeHost(3)];
     const pool = createSdfWorkerPool(hosts);
-    // 8 calls → each worker gets 2
+    // A typing burst into ONE font — every bake must land on the same worker
+    // so its 1-entry per-font cache is reused instead of re-parsing.
     for (let i = 0; i < 8; i++) {
-      await pool.generate({ ...baseInput, fontBuffer: new ArrayBuffer(0) });
+      await pool.generate({ ...baseInput, fontKey: 'font-a', fontBuffer: new ArrayBuffer(0) });
     }
-    expect(hosts[0]!._calls).toBe(2);
-    expect(hosts[1]!._calls).toBe(2);
-    expect(hosts[2]!._calls).toBe(2);
-    expect(hosts[3]!._calls).toBe(2);
+    const handled = hosts.filter((h) => h._calls > 0);
+    expect(handled).toHaveLength(1);
+    expect(handled[0]!._calls).toBe(8);
+  });
+
+  it('spreads distinct fontKeys round-robin across workers', async () => {
+    const hosts = [makeFakeHost(0), makeFakeHost(1), makeFakeHost(2), makeFakeHost(3)];
+    const pool = createSdfWorkerPool(hosts);
+    // Four distinct fonts (doc-open) → one per worker, fanned out.
+    for (const fontKey of ['font-a', 'font-b', 'font-c', 'font-d']) {
+      await pool.generate({ ...baseInput, fontKey, fontBuffer: new ArrayBuffer(0) });
+    }
+    expect(hosts[0]!._calls).toBe(1);
+    expect(hosts[1]!._calls).toBe(1);
+    expect(hosts[2]!._calls).toBe(1);
+    expect(hosts[3]!._calls).toBe(1);
+  });
+
+  it('keeps the same worker for a fontKey across interleaved fonts', async () => {
+    const hosts = [makeFakeHost(0), makeFakeHost(1)];
+    const pool = createSdfWorkerPool(hosts);
+    // font-a assigned worker 0, font-b assigned worker 1 (round-robin on
+    // first sight); re-baking either routes back to its pinned worker.
+    await pool.generate({ ...baseInput, fontKey: 'font-a', fontBuffer: new ArrayBuffer(0) });
+    await pool.generate({ ...baseInput, fontKey: 'font-b', fontBuffer: new ArrayBuffer(0) });
+    await pool.generate({ ...baseInput, fontKey: 'font-a', fontBuffer: new ArrayBuffer(0) });
+    await pool.generate({ ...baseInput, fontKey: 'font-b', fontBuffer: new ArrayBuffer(0) });
+    await pool.generate({ ...baseInput, fontKey: 'font-a', fontBuffer: new ArrayBuffer(0) });
+    expect(hosts[0]!._calls).toBe(3); // font-a × 3
+    expect(hosts[1]!._calls).toBe(2); // font-b × 2
+  });
+
+  it('wraps the round-robin assignment counter when distinct fonts exceed pool size', async () => {
+    const hosts = [makeFakeHost(0), makeFakeHost(1), makeFakeHost(2)];
+    const pool = createSdfWorkerPool(hosts);
+    // 7 distinct fonts, 3 workers — assignment wraps: w0,w1,w2,w0,w1,w2,w0.
+    for (const fontKey of ['f0', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6']) {
+      await pool.generate({ ...baseInput, fontKey, fontBuffer: new ArrayBuffer(0) });
+    }
+    expect(hosts[0]!._calls).toBe(3); // f0, f3, f6
+    expect(hosts[1]!._calls).toBe(2); // f1, f4
+    expect(hosts[2]!._calls).toBe(2); // f2, f5
   });
 
   it('returns the response from the worker that handled the request', async () => {
@@ -106,12 +145,12 @@ describe('createSdfWorkerPool', () => {
     expect(hosts[1]!.destroy).toHaveBeenCalledOnce();
   });
 
-  it('round-robin continues across many calls without overflow / wrap bugs', async () => {
+  it('round-robin assignment continues across many distinct fonts without overflow / wrap bugs', async () => {
     const hosts = [makeFakeHost(0), makeFakeHost(1), makeFakeHost(2)];
     const pool = createSdfWorkerPool(hosts);
-    // 30 calls, 3 workers — each gets exactly 10
+    // 30 distinct fonts, 3 workers — assignment wraps evenly, each gets 10.
     for (let i = 0; i < 30; i++) {
-      await pool.generate({ ...baseInput, fontBuffer: new ArrayBuffer(0) });
+      await pool.generate({ ...baseInput, fontKey: `font-${i}`, fontBuffer: new ArrayBuffer(0) });
     }
     expect(hosts[0]!._calls).toBe(10);
     expect(hosts[1]!._calls).toBe(10);
