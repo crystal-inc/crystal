@@ -9,7 +9,7 @@ type FakeFontFace = {
   load: ReturnType<typeof vi.fn>;
 };
 
-// Real Inter Variable TTF — same buffer the canvaskit tests use indirectly.
+// Real Inter Variable TTF — bundled at apps/web/src/assets/fonts/.
 const INTER_TTF_PATH = join(
   __dirname,
   '../../../../../../apps/web/src/assets/fonts/InterVariable.ttf',
