@@ -126,6 +126,7 @@ describe('createSdfPrewarm.tryAppendNewCodepoints', () => {
     const ok = await prewarm.tryAppendNewCodepoints(
       fakeEntry('Roboto', 400, false),
       { chars: {} } as any,
+      new Set([65]),
     );
     expect(ok).toBe(false);
   });
@@ -152,12 +153,13 @@ describe('createSdfPrewarm.tryAppendNewCodepoints', () => {
     const ok = await prewarm.tryAppendNewCodepoints(
       fakeEntry('Roboto', 400, false),
       { chars: {} } as any,
+      new Set([65]),
     );
     expect(ok).toBe(false);
     expect(store.getAtlasState).toHaveBeenCalled();
   });
 
-  it('returns true (no-op success) when every doc codepoint is already in the font', async () => {
+  it('returns true (no-op success) when the supplied new-codepoint set is empty', async () => {
     const store = {
       get: vi.fn(() => null),
       set: vi.fn(),
@@ -178,15 +180,17 @@ describe('createSdfPrewarm.tryAppendNewCodepoints', () => {
     const prewarm = createSdfPrewarm({
       workerHost: workerHost as any,
       buildDynamicFont: vi.fn(),
-      // Extractor reports 'A' is in the doc — already in the font's chars.
-      scanUsedGlyphsFor: vi.fn(async () => new Map([[entry, new Map([[65, 100]])]])),
+      scanUsedGlyphsFor: vi.fn(async () => new Map()),
       sdfSize: 64,
       pxRange: 4,
       bitmapFontStore: store as any,
     });
-    const ok = await prewarm.tryAppendNewCodepoints(entry, { chars: { A: {} } } as any);
+    const ok = await prewarm.tryAppendNewCodepoints(
+      entry,
+      { chars: { A: {} } } as any,
+      new Set(),
+    );
     expect(ok).toBe(true);
-    // No worker call — there were no new codepoints to bake.
     expect(workerHost.generate).not.toHaveBeenCalled();
   });
 });

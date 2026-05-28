@@ -56,23 +56,21 @@ export interface AttachSdfReBakeObserverOpts {
  * gains codepoints not covered by the current BitmapFont. Returns an
  * unsubscribe function the caller invokes on page-switch / doc-close.
  */
+let observerInstanceCounter = 0;
+
 export function attachSdfReBakeObserver(
   opts: AttachSdfReBakeObserverOpts,
 ): () => void {
+  const obsId = ++observerInstanceCounter;
   const { scene, prewarm } = opts;
-  // Track in-flight re-bakes per tuple so a burst of keystrokes inside one
-  // CRDT batch coalesces — the second call awaits the first instead of
-  // racing the worker. Cleared on resolution.
+  const sceneTag = (scene as unknown as { __debugTag?: string }).__debugTag ?? 'untagged';
+  console.log(`[sdf-debug] reBakeObserver.attach obsId=${obsId} sceneTag=${sceneTag}`);
   const inFlight = new Map<string, Promise<void>>();
 
-  return scene.subscribeAll((dirtyIds) => {
+  const innerUnsub = scene.subscribeAll((dirtyIds) => {
     const textTouched = hasTextNodeIn(scene, dirtyIds);
-    // [sdf-debug] Probe #1 — observer fired.
-    console.log('[sdf-debug] reBakeObserver.subscribeAll', {
-      dirtyCount: dirtyIds.size,
-      dirtyIds: Array.from(dirtyIds),
-      textNodeTouched: textTouched,
-    });
+    const dirtyArr = Array.from(dirtyIds);
+    console.log(`[sdf-debug] reBakeObserver.subscribeAll obsId=${obsId} sceneTag=${sceneTag} dirtyCount=${dirtyIds.size} dirtyIds=${dirtyArr.slice(0, 5).join(',')}${dirtyArr.length > 5 ? '...' : ''} textNodeTouched=${textTouched}`);
     if (!textTouched) return;
 
     const registered = getAllRegistered();
@@ -138,14 +136,31 @@ export function attachSdfReBakeObserver(
       // Without an existing font (first paint after registration, or post-
       // eviction), there's nothing to append into — go straight to the
       // full bake.
+      //
+      // Compute the exact new-codepoint set (doc cps minus those already in
+      // font.chars) and pass it through to `tryAppendNewCodepoints`. The
+      // previous design re-queried the eager extractor inside the prewarm,
+      // which for Inter returned ~2857 codepoints (full cmap) — typing one
+      // Polish char triggered a 2762-glyph worker bake taking 5-15s. Now
+      // the bake is scoped to exactly what the user just typed.
+      const fontCharsDict = font ? (font.chars as Record<string, unknown>) : null;
+      const newCps = new Set<number>();
+      if (fontCharsDict) {
+        for (const cp of docCps) {
+          if (!(String.fromCodePoint(cp) in fontCharsDict)) newCps.add(cp);
+        }
+        if (newCps.size === 0) continue;
+      }
+
       // [sdf-debug] Probe #3 — choosing append-vs-full-rebake path.
       console.log('[sdf-debug] reBakeObserver.dispatch', {
         tupleKey,
         path: font ? 'tryAppendNewCodepoints' : 'onFontRegistered (full)',
+        newCpCount: newCps.size,
       });
       const work = (font
         ? prewarm
-            .tryAppendNewCodepoints(entry, font)
+            .tryAppendNewCodepoints(entry, font, newCps)
             .then((appended) => {
               // [sdf-debug] Probe #4 — append-path outcome.
               console.log('[sdf-debug] reBakeObserver.appendResult', {
@@ -169,6 +184,11 @@ export function attachSdfReBakeObserver(
       inFlight.set(tupleKey, work);
     }
   });
+
+  return () => {
+    console.log(`[sdf-debug] reBakeObserver.unsub obsId=${obsId} sceneTag=${sceneTag}`);
+    innerUnsub();
+  };
 }
 
 /**
