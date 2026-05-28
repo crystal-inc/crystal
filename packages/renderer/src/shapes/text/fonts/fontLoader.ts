@@ -998,11 +998,37 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
       if (!pendingCss) {
         pendingCss = (async () => {
           try {
-            const cssUrl = urlFor(entry, DEFAULT_WEIGHT, false);
-            const css = await textFetcher(cssUrl);
-            const parsedSubsets = extractAllSubsets(css);
+            const metaUrl = urlFor(entry, DEFAULT_WEIGHT, false);
+            const raw = await textFetcher(metaUrl);
+            // Two metadata formats supported, mirroring the picker path
+            // (`primeDeferredSubsetsForSlot`):
+            //   - `'fontsource-api'`  → JSON `{ subsets, weights, ... }`
+            //   - `'css-then-binary'` → CSS @font-face blocks
+            // harfbuzzjs can't decode WOFF2, so production fallbacks should
+            // be `'fontsource-api'` (uncompressed TTF from jsdelivr). The
+            // CSS branch is kept for self-hosted mirrors that prefer to
+            // override via `setFallbackManifest` with a CSS endpoint.
+            let parsedSubsets: ParsedSubset[];
+            if (entry.urlType === 'fontsource-api') {
+              if (!entry.subsetUrlTemplate) {
+                throw new Error(
+                  `Fallback "${entry.family}" missing subsetUrlTemplate for fontsource-api`,
+                );
+              }
+              const meta = JSON.parse(raw) as FontsourceMeta;
+              parsedSubsets = buildSubsetsFromFontsourceMeta(
+                meta,
+                entry.subsetUrlTemplate,
+                DEFAULT_WEIGHT,
+                false,
+              );
+            } else {
+              parsedSubsets = extractAllSubsets(raw);
+            }
             if (parsedSubsets.length === 0) {
-              throw new Error(`Fallback CSS at ${cssUrl} contained no @font-face blocks`);
+              throw new Error(
+                `Fallback metadata at ${metaUrl} produced no subsets for ${targetFamily}`,
+              );
             }
             fallbackCaches.set(cacheKey, {
               subsets: parsedSubsets,
