@@ -9,17 +9,17 @@ import { lodFlagsFor, nextLodFlags, type LodFlags } from '../core/lod';
  * publishes them on `ctx.lodFlags` for shapes + renderers to read at redraw
  * time.
  *
- * Registered EARLY in the system layer (before NodeSyncRenderer / CullingRenderer
- * in the rendering layer) so the flags are already current when shapes redraw
+ * Registered EARLY in the system layer (before NodeSyncRenderer in the
+ * rendering layer) so the flags are already current when shapes redraw
  * this same frame.
  *
  * Cheap on pan: it only does work when `dirty.viewport` is set, and only calls
  * `dirtyTracker.markAll()` when a flag actually CHANGES. Each flag has its own
  * hysteresis dead-band (`nextLodFlags`), so a scale jittering at a threshold
  * holds the prior flag — a pan (same scale) or an in-band zoom is a no-op. Only
- * a real threshold crossing flips a flag and triggers a resync — Phase 2
- * viewport culling bounds that resync to the visible node set, so even on a huge
- * page the step-crossing redraw is O(visible).
+ * a real threshold crossing flips a flag and triggers a full `markAll()` resync
+ * (O(N)); the hysteresis is what keeps those crossings rare, and LOD flags only
+ * change at far zoom-out, so the full resync is infrequent in practice.
  *
  * NOTE: a debounced gesture-freeze (skip recompute mid-zoom-gesture, apply once
  * on settle) could be layered on later for huge pages — see core/lod.ts header.

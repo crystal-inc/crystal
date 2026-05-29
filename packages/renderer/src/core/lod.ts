@@ -15,11 +15,12 @@
 //      zoom step (a ladder band), and the step itself is chosen with HYSTERESIS
 //      so panning/jittering exactly at a boundary keeps the prior step.
 //
-// NOTE: a debounced gesture-freeze (skip LOD recompute mid-zoom-gesture, apply
-// once on settle) could be layered on top later if huge pages need it. It's
-// intentionally NOT implemented here — Phase 2 viewport culling already bounds
-// each step-crossing redraw to O(visible) nodes, and the hysteresis below stops
-// oscillation, so the freeze is an unneeded refinement for now.
+// NOTE: a flag flip triggers a full `markAll()` resync (O(N)); the hysteresis
+// below is what keeps those flips rare (only on a real threshold crossing, never
+// mid-band jitter). A debounced gesture-freeze (skip LOD recompute mid-zoom-
+// gesture, apply once on settle) could be layered on top later if huge pages
+// make the per-crossing resync noticeable — not implemented for now since
+// crossings are infrequent and only happen at far zoom-out.
 
 import {
   LOD_SHADOWS,

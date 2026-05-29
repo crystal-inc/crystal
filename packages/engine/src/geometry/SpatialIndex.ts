@@ -32,7 +32,7 @@ function toItem(id: string, bounds: Bounds): SpatialItem {
  * rect?" in roughly O(log n + k) instead of the O(n) brute-force scan.
  *
  * The renderer keeps one of these in step with the scene's visual bounds and
- * queries it for viewport culling, marquee selection, and hit-testing.
+ * queries it for hit-test candidate pre-filtering.
  */
 export class SpatialIndex {
   private tree = new RBush<SpatialItem>();

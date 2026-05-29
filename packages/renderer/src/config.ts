@@ -49,12 +49,6 @@ export const LOD_SOLID_FILLS = 0.35;
 /** Container labels show at >= this scale; below, they're hidden. */
 export const LOD_MIN_LABEL = 0.2;
 
-// Culling — the viewport world rect is inflated by this factor on each axis to
-// form an "interest area" so off-screen nodes near the edge stay rendered and
-// don't pop in when the user pans. 1.0 = one extra viewport-width of margin on
-// each side (the rect grows to 3× its width/height, centered on the viewport).
-export const CULL_INTEREST_MARGIN = 1.0;
-
 // Interaction
 export const MIN_SIZE = 1;
 export const MIN_DRAG_THRESHOLD = 1;

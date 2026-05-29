@@ -459,7 +459,7 @@ overlapsFrame(item, frame, threshold)         // drop-target helper
 
 ### SpatialIndex (`@repo/engine/geometry`)
 
-`SpatialIndex` is a pure spatial structure over node AABBs, backed by an R-tree (`rbush`). It maps string ids → axis-aligned bounding boxes and answers "which ids intersect this rect?" in ~O(log n + k) instead of an O(n) brute-force scan. Consumers (the renderer) keep one in step with the scene's visual bounds and query it for viewport culling, marquee selection, and hit-test candidate pre-filtering.
+`SpatialIndex` is a pure spatial structure over node AABBs, backed by an R-tree (`rbush`). It maps string ids → axis-aligned bounding boxes and answers "which ids intersect this rect?" in ~O(log n + k) instead of an O(n) brute-force scan. Consumers (the renderer) keep one in step with the scene's visual bounds and query it for hit-test candidate pre-filtering.
 
 ```ts
 const index = new SpatialIndex();

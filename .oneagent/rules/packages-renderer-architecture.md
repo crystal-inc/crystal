@@ -59,7 +59,6 @@ src/
 ├── rendering/                  — renderers (produce PixiJS display objects)
 │   ├── RenderingLayer.ts
 │   ├── NodeSyncRenderer.ts     — mirrors scene graph → shapes
-│   ├── CullingRenderer.ts      — viewport culling via spatial index (toggles container.renderable; runs after NodeSync)
 │   ├── SelectionRenderer.ts
 │   ├── ContainerLabelRenderer.ts — screen-space horizontal labels above frame/section/component-set bounds (selection-aware color, hover dim, ellipsis truncation, collision avoidance)
 │   ├── BackgroundRenderer.ts
@@ -178,14 +177,13 @@ The rAF loop is **not** continuous — it sleeps when idle and produces zero fra
 
 > LocalScene preview overlays are NOT polled by the `DirtyTracker` — they are woken externally from `apps/web` (`useCanvasEngine` does `localScene.subscribe(() => engine.markDirty())`). A renderer-only consumer that drives a `LocalScene` must replicate that wiring or its overlay edits won't trigger a frame.
 
-## Spatial index + viewport culling
+## Spatial index
 
 `EngineContext.spatialIndex: SpatialIndex` (the engine's R-tree) holds every node's rotated visual AABB in world space.
 
 - **`systems/SpatialIndexSystem.ts`** (registered first, in the systems phase) keeps it current from the dirty node ids each frame. `'__all__'` → a full `bulkLoad`. Incremental → for each dirty id, remove it (gone from the graph) or `update` its AABB AND re-derive all its descendants' AABBs (an ancestor move shifts descendant world AABBs but the engine fires no per-descendant signal). A detected removal triggers a ghost sweep — a world-spanning `search` recovers every indexed id, dropping any the graph no longer knows about (recursive removal takes descendants that never surface as their own removed ids).
-- **`rendering/CullingRenderer.ts`** runs in the rendering phase immediately AFTER `NodeSyncRenderer` (so the shape containers it toggles already exist; a System running in `systems.update` would see no container for a node created that frame). It toggles `container.renderable` — NOT `visible`, so world transforms stay valid for the selection / label overlays that read off-screen bounds. The keep-on set is the ids whose AABB intersects `spatialIndex.search(viewportRect + CULL_INTEREST_MARGIN)`, unioned with all their ancestors (Pixi `renderable=false` on a parent hides the whole subtree, so a visible child inside an off-screen frame must keep its ancestors renderable). `'__all__'` → O(N) full pass; incremental → a cheap `diffSets(prevKeepOn, keepOn)` transition-diff touching only flipped containers PLUS a per-dirty-id reconcile (so a node created off-screen this frame is culled on the frame it appears, even though the transition diff never sees it).
 
-Hit-test handlers (`SelectionHandler`, `NodeDragInteraction`) pre-filter candidates with `spatialIndex.search(point)` and pass the result as `hitTest`'s `candidateIds` — the per-node bounds-containment work is then skipped for non-candidates (sub-linear hit-test).
+Hit-test handlers (`SelectionHandler`, `NodeDragInteraction`) pre-filter candidates with `spatialIndex.search(point)` and pass the result as `hitTest`'s `candidateIds` — the per-node bounds-containment work is then skipped for non-candidates (sub-linear hit-test). This candidate pre-filtering is the index's consumer in the renderer today.
 
 `SystemLayer.update(dirty)` now forwards the flushed `DirtyFlags` to each system; systems that recompute unconditionally (auto-layout, viewport) ignore the argument.
 
@@ -361,7 +359,7 @@ These mappers are the renderer's contribution to text editing. The in-canvas car
 
 ## Config (`src/config.ts`)
 
-All canvas constants live here — `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `SLICE_OUTLINE_HIT_PX`, `CULL_INTEREST_MARGIN`, `LOD_*` (`LOD_SHADOWS`, `LOD_SOLID_FILLS`, `LOD_HIDE_TEXT`, `LOD_MIN_LABEL`), `PANEL_WIDTH`, `CONTAINER_LABEL_*`, etc. Never hardcode these in individual plugins.
+All canvas constants live here — `DOT_SPACING`, `SELECTION_HANDLE_SIZE`, `CORNER_RADIUS_*`, `MIN_SCALE`, `MAX_SCALE`, `ZOOM_SENSITIVITY`, `MIN_DRAG_THRESHOLD`, `DROP_OVERLAP_THRESHOLD`, `FRAME_ENTER_DELAY`, `SLICE_OUTLINE_HIT_PX`, `LOD_*` (`LOD_SHADOWS`, `LOD_SOLID_FILLS`, `LOD_HIDE_TEXT`, `LOD_MIN_LABEL`), `PANEL_WIDTH`, `CONTAINER_LABEL_*`, etc. Never hardcode these in individual plugins.
 
 ## House rules
 

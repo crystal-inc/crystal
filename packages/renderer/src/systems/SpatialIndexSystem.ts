@@ -72,8 +72,10 @@ export function reconcileSpatialIndex(
 }
 
 /**
- * Maintains the viewport `SpatialIndex` from scene changes. Runs first in the
- * systems phase so any culling / hit-test consumer queries a current index.
+ * Maintains the `SpatialIndex` from scene changes each frame. Hit-test
+ * consumers (SelectionHandler / NodeDragInteraction candidate pre-filtering)
+ * read it at pointer-event time, so it only needs to be current as of the last
+ * completed frame — there is no intra-frame ordering dependency.
  */
 export class SpatialIndexSystem implements EngineSystem {
   readonly name = 'spatialIndex';

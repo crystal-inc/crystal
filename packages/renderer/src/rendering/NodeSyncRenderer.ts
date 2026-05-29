@@ -198,18 +198,6 @@ export class NodeSyncRenderer extends BaseRenderer {
     return this.pageGroups.get(this.activePageId)?.shapes.get(id);
   }
 
-  /**
-   * The Pixi Container hosting a node's shape in the active page, or undefined
-   * if the node isn't tracked. Used by `CullingRenderer` to toggle `renderable`
-   * on off-screen subtrees. Returns the shape's own container (not the clipped
-   * child container) — toggling `renderable=false` on it hides the whole
-   * subtree while leaving world transforms intact for selection/label overlays.
-   */
-  getContainerForNode(id: string): Container | undefined {
-    if (!this.activePageId) return undefined;
-    return this.pageGroups.get(this.activePageId)?.shapes.get(id)?.container;
-  }
-
   /** Returns the Pixi Container hosting a page's display tree, or undefined if the page is unknown. */
   getPageContainer(pageId: string): Container | undefined {
     return this.pageGroups.get(pageId)?.container;

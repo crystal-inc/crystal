@@ -54,7 +54,6 @@ export { PenPreviewRenderer } from './rendering/PenPreviewRenderer';
 export { PencilPreviewRenderer } from './rendering/PencilPreviewRenderer';
 export { SnapRenderer } from './rendering/SnapRenderer';
 export { InstanceRenderer } from './rendering/InstanceRenderer';
-export { CullingRenderer, diffSets } from './rendering/CullingRenderer';
 
 // Handlers
 export { NavigationHandler } from './interactions/handlers/NavigationHandler';

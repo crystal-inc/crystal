@@ -46,8 +46,8 @@ export interface EngineContext {
   worldTransformCache: WorldTransformCache;
   /**
    * R-tree of node visual AABBs in world space, kept in step with the scene by
-   * `SpatialIndexSystem`. Plugins query it for viewport culling, marquee
-   * selection, and hit-test candidate filtering — O(log n + k) instead of an
+   * `SpatialIndexSystem`. Plugins query it for hit-test candidate filtering
+   * (SelectionHandler / NodeDragInteraction) — O(log n + k) instead of an
    * O(n) brute-force scan over every node.
    */
   spatialIndex: SpatialIndex;
@@ -64,8 +64,7 @@ export interface EngineContext {
    * `LodSystem` (with hysteresis). Mutated IN PLACE by `LodSystem` on a zoom
    * step change — shapes + renderers read it at redraw time, so they always see
    * the live flags. Constructed all-on (`FULL_DETAIL`) at scale 1. A step
-   * change triggers `dirtyTracker.markAll()` so dependent work re-runs (Phase 2
-   * culling bounds that to visible nodes).
+   * change triggers `dirtyTracker.markAll()` so dependent work re-runs.
    */
   lodFlags: LodFlags;
 }
