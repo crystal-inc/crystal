@@ -1,48 +1,26 @@
 /**
  * Build static MSDF atlases for bundled Inter (4 weight/italic slots).
  *
- * Charset: the "real-script" set (~1280 codepoints) — Basic Latin,
- * Latin-Ext A/B, Greek, Cyrillic(+supplement), Vietnamese
- * (Latin-Extended-Additional), general punctuation + super/subscript +
- * currency. Excludes the ~1170 rare blocks (math, box-drawing, dingbats,
- * technical symbols) nobody types in a design tool — those lazy-bake
- * per-char from the bundled TTF via the SDF re-bake observer the first
- * time they appear. The charset is committed at
- * `scripts/inter-real-scripts.charset.txt` so this Node build needs no
- * Python. Regenerate it AND the bold TTFs when `InterVariable*.ttf`
- * changes:
+ * Charset: the "real-script" set (~1280 codepoints) — Basic + Extended Latin,
+ * Greek, Cyrillic, Vietnamese, general punctuation, currency — committed at
+ * `scripts/inter-real-scripts.charset.txt`. The rare blocks (math,
+ * box-drawing, dingbats) nobody types in a design tool are excluded; they
+ * lazy-bake per-char from the bundled TTF the first time they appear.
  *
- *   python3 - <<'PY'
- *   from fontTools.ttLib import TTFont
- *   from fontTools.varLib.instancer import instantiateVariableFont
- *   def keep(c): return (0x20<=c<=0x24F) or (0x370<=c<=0x52F) or (0x1E00<=c<=0x1EFF) or (0x2000<=c<=0x20CF)
- *   F="apps/web/src/assets/fonts"
- *   cps=set()
- *   for s in ("InterVariable.ttf","InterVariable-Italic.ttf"):
- *       cps |= {c for c in TTFont(f"{F}/{s}",lazy=True).getBestCmap() if keep(c)}
- *   open("apps/web/scripts/inter-real-scripts.charset.txt","w",encoding="utf-8").write("".join(map(chr,sorted(cps))))
- *   for s,d in [("InterVariable.ttf","InterVariable-Bold.ttf"),("InterVariable-Italic.ttf","InterVariable-BoldItalic.ttf")]:
- *       f=TTFont(f"{F}/{s}"); instantiateVariableFont(f,{"wght":700},inplace=True); f.save(f"{F}/{d}")
- *   PY
- *
- * Output: `inter-{regular,bold,italic,bold-italic}.json` plus one or more
- * `inter-{slot}.{N}.png` atlas pages under
- * `apps/web/public/fonts/inter-msdf/` (1280 glyphs span ~3 pages at 1024²).
- * The runtime path (`bootstrapInterFromMsdf`) loads each JSON and ALL of its
- * `pages` (multi-page aware), so every real-script Inter glyph paints on the
- * first frame with no msdfgen-wasm at app boot.
+ * Output: `inter-{regular,bold,italic,bold-italic}.json` + multi-page
+ * `inter-{slot}.{N}.png` under `apps/web/public/fonts/inter-msdf/` (~3 pages
+ * per slot at 1024²). `bootstrapInterFromMsdf` loads each JSON and all its
+ * `pages`, so every real-script Inter glyph paints on the first frame.
  *
  * Real bold: msdf-bmfont-xml can't instantiate a variable-font axis, so the
- * bold slots bake from pre-instantiated wght=700 static TTFs
- * (`InterVariable-Bold.ttf` / `InterVariable-BoldItalic.ttf`, committed,
- * produced by the snippet above). Regular/italic bake the wght=400 variable
- * defaults directly. The harfbuzz side (`bootstrapInterFromMsdf`) registers
- * the variable buffers with `axes: { wght }`, so layout metrics and the
- * painted glyphs agree on weight.
+ * bold slots bake from pre-instantiated wght=700 TTFs (`InterVariable-Bold.ttf`
+ * / `InterVariable-BoldItalic.ttf`, committed). SDF size/range MUST match the
+ * runtime worker (MSDF_GLYPH_SIZE / SDF_PXRANGE) so appended rare glyphs share
+ * the static atlas's metrics.
  *
- * SDF size/range MUST match the runtime worker (MSDF_GLYPH_SIZE /
- * SDF_PXRANGE) so dynamically-appended rare glyphs share the static atlas's
- * metrics.
+ * Regenerate the charset + bold TTFs with fontTools when `InterVariable*.ttf`
+ * changes (charset = real-script-filtered cmap; bold = instantiateVariableFont
+ * at wght=700).
  */
 
 import { spawn } from 'node:child_process';
@@ -103,9 +81,8 @@ const PADDING = '2';
 // static + runtime-appended glyphs share one distance-field range.
 const DISTANCE_RANGE = '4';
 
-// Real-script charset, committed alongside this script (see header for the
-// blocks it covers + the regen snippet). Read once at module load; a missing
-// file fails fast in main() with a clear message.
+// Real-script charset, committed alongside this script. A missing file fails
+// fast in main() with a clear message.
 const CHARSET_FILE = join(__dirname, 'inter-real-scripts.charset.txt');
 
 function allOutputsExist(): boolean {
