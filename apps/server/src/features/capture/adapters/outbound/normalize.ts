@@ -72,14 +72,21 @@ function num(value: unknown, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
+/** Opacity/alpha must be 0..1 (schema-enforced) — the library can emit values outside that range. */
+function clampOpacity(value: unknown): number {
+  return Math.min(1, Math.max(0, num(value, 1)))
+}
+
 function asRawNode(value: unknown): RawNode {
   return typeof value === 'object' && value !== null ? (value as RawNode) : {}
 }
 
 function toColor(raw: RawColor | undefined, opacity: number | undefined): Color {
   if (!raw) return BLACK
-  return { r: num(raw.r), g: num(raw.g), b: num(raw.b), a: opacity ?? 1 }
+  return { r: num(raw.r), g: num(raw.g), b: num(raw.b), a: clampOpacity(opacity) }
 }
+
+type ContractFill = { type: 'solid'; color: Color } | { type: 'image'; assetId: string }
 
 function cornerRadius(node: RawNode): number {
   // The library emits per-corner radii; collapse to a single representative value (max corner).
@@ -114,7 +121,7 @@ export function normalizeLayerTree(flatNodes: unknown[], assets: WebImportAsset[
     kind: 'frame',
     name: rawRoot.name ?? 'root',
     rect: { x: rootX, y: rootY, width: num(rawRoot.width), height: num(rawRoot.height) },
-    opacity: rawRoot.opacity ?? 1,
+    opacity: clampOpacity(rawRoot.opacity),
     fills: [],
     cornerRadius: 0,
     children,
@@ -137,7 +144,7 @@ function mapNode(
     width: num(node.width),
     height: num(node.height),
   }
-  const opacity = node.opacity ?? 1
+  const opacity = clampOpacity(node.opacity)
   const radius = cornerRadius(node)
   const base = { name, rect, opacity, cornerRadius: radius }
 
@@ -159,7 +166,7 @@ function mapNode(
       message: `image asset missing for ${url ?? '<unknown url>'}`,
       path: [name],
     })
-    return { ...base, kind: 'rect', fills: mapSolidFills(node) }
+    return { ...base, kind: 'rect', fills: [] }
   }
 
   if (type === 'TEXT') {
@@ -179,11 +186,11 @@ function mapNode(
 
   if (type === 'FRAME') {
     // Flat mode: non-root frames become leaf frames with no reconstructed children.
-    return { ...base, kind: 'frame', fills: mapSolidFills(node), children: [] }
+    return { ...base, kind: 'frame', fills: mapFills(node, assetIds, warnings, name), children: [] }
   }
 
   if (type === 'RECTANGLE') {
-    return { ...base, kind: 'rect', fills: mapSolidFills(node) }
+    return { ...base, kind: 'rect', fills: mapFills(node, assetIds, warnings, name) }
   }
 
   // Unknown/other type → fall back to rect, and warn (never silent).
@@ -193,16 +200,38 @@ function mapNode(
     message: `unsupported node type ${type ?? '<none>'} -> rect`,
     path: [name],
   })
-  return { ...base, kind: 'rect', fills: mapSolidFills(node) }
+  return { ...base, kind: 'rect', fills: mapFills(node, assetIds, warnings, name) }
 }
 
-/** Map only SOLID fills to our contract; IMAGE fills on non-image nodes are not supported in v1. */
-function mapSolidFills(node: RawNode): { type: 'solid'; color: Color }[] {
-  const fills: { type: 'solid'; color: Color }[] = []
+/**
+ * Map a node's fills to our contract. SOLID -> solid; a background IMAGE fill -> image fill when its
+ * asset was inlined; anything dropped (image w/o asset, other fill types) is WARNED, never silent.
+ */
+function mapFills(node: RawNode, assetIds: Set<string>, warnings: CaptureWarning[], name: string): ContractFill[] {
+  const fills: ContractFill[] = []
   for (const fill of node.fills ?? []) {
     if (fill?.type === 'SOLID') {
       const solid = fill as RawSolidFill
       fills.push({ type: 'solid', color: toColor(solid.color, solid.opacity) })
+    } else if (fill?.type === 'IMAGE') {
+      const url = (fill as RawImageFill).url
+      if (url && assetIds.has(url)) {
+        fills.push({ type: 'image', assetId: url })
+      } else {
+        warnings.push({
+          code: 'EXTRACTOR_PARTIAL',
+          severity: 'warning',
+          message: `background image asset missing for ${url ?? '<unknown url>'}`,
+          path: [name],
+        })
+      }
+    } else if (fill?.type) {
+      warnings.push({
+        code: 'STYLE_UNSUPPORTED',
+        severity: 'warning',
+        message: `dropped unsupported fill type ${fill.type}`,
+        path: [name],
+      })
     }
   }
   return fills

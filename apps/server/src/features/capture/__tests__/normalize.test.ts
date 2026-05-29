@@ -137,4 +137,47 @@ describe('normalizeLayerTree', () => {
     expect(layerTree.root.children).toEqual([])
     expect(warnings).toEqual([])
   })
+
+  it('clamps out-of-range opacity (node + color alpha) so output stays schema-valid', () => {
+    const flat = [
+      { type: 'FRAME', x: 0, y: 0, width: 100, height: 100, opacity: 5 },
+      {
+        type: 'RECTANGLE', x: 0, y: 0, width: 10, height: 10, opacity: 1.5,
+        fills: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 }, opacity: 2 }],
+      },
+      { type: 'RECTANGLE', x: 0, y: 0, width: 10, height: 10, opacity: -0.2 },
+    ]
+    const { layerTree } = normalizeLayerTree(flat, [])
+    expect(() => WebImportLayerTreeSchema.parse(layerTree)).not.toThrow()
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    expect(layerTree.root.opacity).toBe(1)
+    expect(layerTree.root.children[0]?.opacity).toBe(1)
+    expect(layerTree.root.children[1]?.opacity).toBe(0)
+    const solid = layerTree.root.children[0]?.fills.find((f) => f.type === 'solid')
+    if (solid?.type === 'solid') expect(solid.color.a).toBe(1)
+  })
+
+  it('maps a background IMAGE fill on a non-image node when the asset exists', () => {
+    const url = 'data:image/png;base64,BG'
+    const flat = [
+      { type: 'FRAME', x: 0, y: 0, width: 100, height: 100 },
+      { type: 'FRAME', x: 0, y: 0, width: 50, height: 50, name: 'card', fills: [{ type: 'IMAGE', url, scaleMode: 'FILL', imageHash: null }] },
+    ]
+    const { layerTree, warnings } = normalizeLayerTree(flat, [{ id: url, dataUrl: 'data:image/png;base64,AAAA' }])
+    expect(() => WebImportLayerTreeSchema.parse(layerTree)).not.toThrow()
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    expect(layerTree.root.children[0]?.fills).toContainEqual({ type: 'image', assetId: url })
+    expect(warnings).toEqual([])
+  })
+
+  it('warns (never silently drops) when a background fill cannot be mapped', () => {
+    const flat = [
+      { type: 'FRAME', x: 0, y: 0, width: 100, height: 100 },
+      { type: 'FRAME', x: 0, y: 0, width: 50, height: 50, name: 'noasset', fills: [{ type: 'IMAGE', url: 'data:image/png;base64,GONE' }] },
+      { type: 'FRAME', x: 0, y: 0, width: 50, height: 50, name: 'grad', fills: [{ type: 'GRADIENT_LINEAR' }] },
+    ]
+    const { warnings } = normalizeLayerTree(flat, [])
+    expect(warnings.some((w) => w.code === 'EXTRACTOR_PARTIAL' && w.message.includes('GONE'))).toBe(true)
+    expect(warnings.some((w) => w.code === 'STYLE_UNSUPPORTED' && w.message.includes('GRADIENT_LINEAR'))).toBe(true)
+  })
 })
