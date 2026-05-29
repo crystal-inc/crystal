@@ -61,7 +61,102 @@ export { BaseShape, clearPatternCache } from './shapes/BaseShape';
 export { RectShape } from './shapes/RectShape';
 export { EllipseShape } from './shapes/EllipseShape';
 export { FrameShape } from './shapes/FrameShape';
-export { TextShape } from './shapes/text/TextShape';
+export { TextShape } from './shapes/text/render/textShape';
+// MSDF font registry. The SDF worker bakes each (family, weight, italic)
+// tuple via msdfgen-wasm (see ./sdf/*) and registers the resulting
+// BitmapFont here so `TextShape.buildSprites` can dispatch per-run to
+// PixiJS's native SDF pipeline. Single unified pipeline — Inter and every
+// other font flow through the same worker bake path.
+export {
+  registerMsdfFont,
+  clearMsdfFontEntry,
+  hasMsdfFont,
+  getMsdfFontFamily,
+  onMsdfRegistered,
+  MSDF_GLYPH_SIZE,
+  SDF_PXRANGE,
+  // Static-atlas registration (used by apps that ship pre-baked MSDF atlases
+  // generated via msdf-bmfont-xml — see
+  // apps/web/scripts/build-bundled-msdf-atlases.ts). Bundled atlases let
+  // the canvas paint on first frame instead of waiting for the runtime
+  // msdfgen-wasm bake of every cmap codepoint at cold start.
+  registerStaticMsdfAtlas,
+} from './shapes/text/msdf';
+
+// Dynamic SDF runtime — worker host + prewarm bridge + font builder +
+// re-bake observer. Apps/web wires these together at boot in
+// sdfPrewarmHost.ts. The worker entry itself is exposed under the
+// `./sdfWorker` subpath (see package.json#exports) so Vite can pick it
+// up via `new Worker(new URL('@repo/renderer/sdfWorker', import.meta.url),
+// { type: 'module' })`.
+export { createSdfWorkerHost, SdfWorkerHostDestroyedError } from './shapes/text/sdf/sdfWorkerHost';
+export { createSdfWorkerPool, type SdfWorkerPool } from './shapes/text/sdf/sdfWorkerPool';
+export { extractAllCodepointsFromFace } from './shapes/text/sdf/eagerCodepointExtractor';
+export {
+  createSdfPrewarm,
+  type SdfPrewarm,
+  type ExtractedGlyphsByTypeface,
+} from './shapes/text/sdf/sdfPrewarm';
+export { buildDynamicBitmapFont } from './shapes/text/sdf/sdfFontBuilder';
+export {
+  createSdfBitmapFontStore,
+  sdfFontKeyForHash,
+  type SdfBitmapFontStore,
+} from './shapes/text/sdf/sdfBitmapFontStore';
+export { calculateActiveFontCap } from './shapes/text/sdf/calculateActiveFontCap';
+export { attachSdfReBakeObserver } from './shapes/text/sdf/sdfReBakeObserver';
+export { seedStaticAtlasAtlasState } from './shapes/text/sdf/seedStaticAtlasAtlasState';
+export { onFontRegistered } from './shapes/text/harfbuzzjs/fontRegistry';
+export type { RegisteredFont } from './shapes/text/harfbuzzjs/fontRegistry';
+// CSS font-family string helper — quotes the family + appends the same
+// Inter / sans-serif fallback chain `buildCanvasFontString` uses. Surface
+// from the barrel so apps that set fontFamily on DOM elements (PM
+// contenteditable, font-picker preview rows) stay in lockstep with the
+// renderer's canvas-side measurement and avoid metric drift when a font
+// hasn't loaded yet.
+export { fontFamilyWithFallback } from './shapes/text/fontString';
+// Narrowed export surface — only the font-registry symbols apps/web actually
+// uses are part of the public renderer API. Internal callers import from the
+// deep path directly, so nothing inside the package depends on the barrel
+// for these.
+export {
+  registerFont,
+  setCurrentDocFontCount,
+  FONT_REGISTRY_HARD_CAP,
+  type RegisterFontOptions,
+} from './shapes/text/harfbuzzjs/fontRegistry';
+
+// Lazy font catalog + loader + document pre-scan. Apps/web composes these
+// at workspace boot — the manifest is host-supplied (Google Fonts subset,
+// brand library, on-prem mirror), the loader is the lazy fetcher, and the
+// scanner extracts every (family, weight, italic) tuple the open doc
+// references so they can be warmed in parallel before first render.
+export {
+  type FontManifest,
+  type FontManifestEntry,
+} from './shapes/text/fonts/manifest';
+export {
+  createFontLoader,
+  type FontLoader,
+  type FontLoaderOptions,
+  type FontLoadState,
+} from './shapes/text/fonts/fontLoader';
+export {
+  loadCachedFonts,
+  touchFont,
+  type CachedFontEntry,
+} from './shapes/text/fonts/fontPersistence';
+export { attachSubsetLoadObserver } from './shapes/text/fonts/subsetLoadObserver';
+export { attachFontLoadObserver } from './shapes/text/fonts/fontLoadObserver';
+export { createDocSdfExtractor } from './shapes/text/sdf/createDocSdfExtractor';
+
+/**
+ * Eagerly start loading harfbuzzjs. Apps that know they'll render text
+ * should call this at workspace mount to overlap module init with font
+ * fetches + initial render — without it, harfbuzzjs only initializes
+ * inside the first `registerFont`, serializing the two steps.
+ */
+export { loadHarfBuzz, getHarfBuzz } from './shapes/text/harfbuzzjs/loader';
 export { LineShape } from './shapes/LineShape';
 export { ArrowShape } from './shapes/ArrowShape';
 export { ImageShape } from './shapes/ImageShape';

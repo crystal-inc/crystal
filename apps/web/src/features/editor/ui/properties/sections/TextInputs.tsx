@@ -13,6 +13,7 @@ import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useNodeVariableBindings, useDetachOnEdit } from '@/features/variables/shared/hooks';
 import { getBindingForTarget } from '@/features/variables/shared/domain';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useTextEditScope } from '@/features/editor/core/text/editScope';
 import {
@@ -180,6 +181,23 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
     );
   };
 
+  // Canvas-side font load — fired alongside any mark mutation that changes
+  // the active (family, weight, italic) tuple. Without this kick the run
+  // mark mutation lands instantly but the new font isn't in the font
+  // registry yet, so MSDF dispatch skips the run and it paints blank until
+  // something else triggers a font load (hover-intent on another picker
+  // row, doc reopen, …). Italic is hardcoded false because the panel
+  // doesn't expose a fontStyle toggle today — when one ships, plumb the
+  // current italic state in here too.
+  const ensureCanvasFont = (family: string, weight: number) => {
+    getSharedFontLoader()
+      .ensureFontLoaded(family, weight, false)
+      .catch(() => {
+        // Loader marks 'failed' internally — UI surfacing is a separate
+        // concern; silently swallow to avoid unhandled rejection noise.
+      });
+  };
+
   const fontFamily = result?.fontFamily;
   const weightOptions = useMemo(() => {
     const family = fontFamily === MIXED || fontFamily == null ? null : fontFamily;
@@ -220,6 +238,11 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
           onChange={(v) => {
             detach(FONT_FAMILY_TARGET);
             mark('fontFamily', v);
+            // Preload the (new family, current weight) tuple — MIXED weight
+            // falls back to 400 because there's no single tuple to preload;
+            // the per-weight load fires when the user touches that select.
+            const weight = isMixed(fontWeight) ? 400 : Number(fontWeight);
+            ensureCanvasFont(v, weight);
           }}
         />
         <Properties.Grid>
@@ -229,6 +252,9 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
               if (v === MIXED_SENTINEL) return;
               detach(FONT_WEIGHT_TARGET);
               mark('fontWeight', Number(v));
+              if (!isMixed(fontFamily) && typeof fontFamily === 'string') {
+                ensureCanvasFont(fontFamily, Number(v));
+              }
             }}
             options={isMixed(fontWeight) ? [MIXED_OPTION, ...weightOptions] : weightOptions}
           />

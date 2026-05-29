@@ -11,7 +11,9 @@ catalogMode: strict
 # Default catalog — shared deps that are NOT a strategic version island.
 # Bumping these doesn't ripple through the rest of the toolchain.
 catalog:
+  axios: ^1.16.1
   lucide-react: ^0.577.0
+  tsx: ^4.22.3
   zod: ^3.23.0
 
 # Named catalogs — strategic version islands. Each group bumps as a unit
@@ -24,6 +26,11 @@ catalogs:
     "@types/react": ^19.2.14
     "@types/react-dom": ^19.2.3
     "babel-plugin-react-compiler": ^1.0.0
+    # @tanstack/react-query peer-deps on React; lives in this catalog so a
+    # future React-version bump moves the query client in lockstep with the
+    # framework (avoids the "RQ vN works only with React vM" gotcha).
+    "@tanstack/react-query": ^5.100.14
+    "@tanstack/react-query-devtools": ^5.100.14
 
   typescript-5:
     typescript: ^5.9.3

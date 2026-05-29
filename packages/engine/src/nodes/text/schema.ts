@@ -1,5 +1,6 @@
 import { Schema, type Mark, type Node as PMNode, type NodeSpec } from 'prosemirror-model';
 import { bulletList, orderedList, listItem } from 'prosemirror-schema-list';
+import { DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_FONT_STYLE } from './fontDefaults';
 
 /**
  * Build inline CSS for a paragraph from its attrs. Mirrors what the PixiJS
@@ -189,10 +190,10 @@ const DEFAULT_LETTER_SPACING: LetterSpacingValue = { unit: 'px', value: 0 };
 const marks = {
   // Run-level typography — emit CSS so PM measurement matches canvas paint.
   fontSize:       { attrs: markAttrs(16),                       toDOM: styledSpan('fontSize') },
-  fontFamily:     { attrs: markAttrs('Inter'),                  toDOM: styledSpan('fontFamily') },
-  fontWeight:     { attrs: markAttrs(400),                      toDOM: styledSpan('fontWeight') },
+  fontFamily:     { attrs: markAttrs(DEFAULT_FONT_FAMILY),      toDOM: styledSpan('fontFamily') },
+  fontWeight:     { attrs: markAttrs(DEFAULT_FONT_WEIGHT),      toDOM: styledSpan('fontWeight') },
   // 'normal' | 'italic'
-  fontStyle:      { attrs: markAttrs('normal'),                 toDOM: styledSpan('fontStyle') },
+  fontStyle:      { attrs: markAttrs(DEFAULT_FONT_STYLE),       toDOM: styledSpan('fontStyle') },
   color:          { attrs: markAttrs('#000000'),                toDOM: SPAN_TODOM },
   lineHeight:     { attrs: markAttrs(DEFAULT_LINE_HEIGHT),      toDOM: styledSpan('lineHeight') },
   letterSpacing:  { attrs: markAttrs(DEFAULT_LETTER_SPACING),   toDOM: styledSpan('letterSpacing') },

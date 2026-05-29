@@ -22,11 +22,10 @@ export class ImageShape extends BaseShape {
   }
 
   protected onUpdate(): void {
-    this.imageLoader.update(this.node, (n) => {
+    this.imageLoader.update(this.node, () => {
       this.graphics.clear();
       this.drawFills();
       this.drawStrokes();
-      void n; // node reference used by drawFills/drawStrokes via this.node
     });
   }
 

@@ -4,6 +4,7 @@ import { keymap } from 'prosemirror-keymap';
 import { ySyncPlugin } from 'y-prosemirror';
 import type * as Y from 'yjs';
 import { textSchema, type TextPreset } from '@repo/engine/nodes';
+import { fontFamilyWithFallback } from '@repo/renderer';
 import { buildNavigationKeymap, buildTextKeymap } from './keymap';
 import { buildPresetStoredMarks } from './storedMarks';
 import {
@@ -238,7 +239,13 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   // line-height collapses to the unitless multiplier 1.2 to match
   // `AUTO_LINE_HEIGHT_MULTIPLIER` in `shapes/text/measure.ts`.
   const { runs } = preset;
-  editable.style.fontFamily = runs.fontFamily;
+  // Mirror the EXACT fallback chain `buildCanvasFontString` uses for canvas
+  // measurement (see `shapes/text/fontString.ts`). Without this, PM's DOM
+  // measurement falls back to system serif when the font isn't loaded yet,
+  // while the canvas falls back to Inter — caret coords from `coordsAtPos`
+  // then land at PM's serif x-position which is many pixels off the
+  // canvas-rendered glyph trailing edge.
+  editable.style.fontFamily = fontFamilyWithFallback(runs.fontFamily);
   editable.style.fontSize = `${runs.fontSize}px`;
   editable.style.fontWeight = String(runs.fontWeight);
   editable.style.lineHeight =
