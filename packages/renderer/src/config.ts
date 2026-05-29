@@ -80,8 +80,8 @@ export const SKELETON_BORDER_RADIUS = 2;
 // Light, subtle grey-pink/lavender palette (dusty-pink → periwinkle-grey → mauve),
 // cyclic — a thin border that flows as a soft, low-contrast shimmer (1:1 with the
 // reference: light grey panel + a barely-there animated border), not a vivid rainbow.
-export const GENERATING_BORDER_PALETTE: readonly number[] = [0xd6b9c8, 0xc3c0d2, 0xd2c2cd];
-export const GENERATING_BORDER_WIDTH = 1.5;
+export const GENERATING_BORDER_PALETTE: readonly number[] = [0xc98bb0, 0x9aa3d6, 0xcfa8d2];
+export const GENERATING_BORDER_WIDTH = 2;
 export const GENERATING_BORDER_ALPHA = 0.95;
 /** Cycles per second the gradient travels around the perimeter (visibly flowing). */
 export const GENERATING_BORDER_SPEED = 0.8;
