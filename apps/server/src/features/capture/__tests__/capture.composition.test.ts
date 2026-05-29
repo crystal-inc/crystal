@@ -48,11 +48,15 @@ describe('capture composition (real DI wiring)', () => {
     const container = composeContainer(testConfig)
     container.register({ browserCapture: asValue({ capture: async () => fakeResult }) })
 
-    // Sanity: the use-case resolves and is built from the (overridden) port.
+    // Sanity: the (scoped) use-case resolves and is built from the (overridden) port. composeContainer
+    // also registers a fallback `logger`, so scoped builds that touch it don't throw.
     expect(container.resolve('captureWebPageUseCase')).toBeTypeOf('function')
+    expect(container.resolve('logger')).toBeDefined()
 
     app = createServer(testConfig, container)
 
+    // The handler resolves the use-case from `req.diScope`, which inherits the composed container
+    // (including the `browserCapture` override). A 200 proves the full scoped resolution chain.
     const res = await app.inject({
       method: 'POST',
       url: RPC_URL,

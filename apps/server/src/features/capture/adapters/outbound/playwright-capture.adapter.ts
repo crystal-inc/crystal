@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import type { Browser, BrowserContext, Page, Route } from 'playwright'
+import type { Logger } from 'pino'
 import type { CaptureMetrics, CaptureResult, CaptureWarning, WebImportAsset } from '@repo/api-contracts'
 import type { BrowserCapturePort } from '../../domain/ports/browser-capture.port'
 import type { CaptureRequest } from '../../domain/capture.types'
@@ -21,6 +22,8 @@ export interface PlaywrightCaptureDeps {
   /** Yields a connected browser. Prod: a remote session; test: a local chromium launch. */
   connect: () => Promise<Browser>
   limits?: Partial<CaptureLimits>
+  /** Request-scoped logger; cleanup failures are logged here (best-effort, no-op if absent). */
+  logger?: Logger
   /** ONLY the test sets this — relaxes URL/host SSRF checks so `file://` fixtures can be loaded. */
   allowLocalFileForTest?: boolean
 }
@@ -210,11 +213,11 @@ export function createPlaywrightCaptureAdapter(deps: PlaywrightCaptureDeps): Bro
         // 12. Cleanup: never let a cleanup error mask the original throw.
         if (context) {
           await context.close().catch((err: unknown) => {
-            console.error('capture cleanup: context.close failed', err)
+            deps.logger?.error({ err }, 'capture cleanup: context.close failed')
           })
         }
         await browser.close().catch((err: unknown) => {
-          console.error('capture cleanup: browser.close failed', err)
+          deps.logger?.error({ err }, 'capture cleanup: browser.close failed')
         })
       }
     },
