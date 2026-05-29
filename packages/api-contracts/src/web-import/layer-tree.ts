@@ -16,6 +16,18 @@ const BaseNode = z.object({
   cornerRadius: z.number().nonnegative().default(0),
 })
 
+/**
+ * Node kinds. Two distinct image concepts (both resolve their asset id against `assets`):
+ *  - `kind: 'image'` = an image ELEMENT/region (e.g. an `<img>`) → maps to the engine `image`
+ *    node; for an image node, `fills` is normally empty.
+ *  - a `type: 'image'` FILL on any node = a BACKGROUND image (CSS background-image) → maps to an
+ *    engine image fill. The normalizer chooses which, based on the source element.
+ *
+ * MAINTENANCE: this union type is hand-mirrored with `WebImportLayerNodeSchema` below (zod's
+ * recursive discriminated-union limitation — the explicit `z.ZodType<…>` annotation makes
+ * `z.infer` tautological, so it cannot catch drift). The schema is the runtime source of truth;
+ * keep the two in sync and rely on the per-kind tests to catch schema drift.
+ */
 export type WebImportLayerNode =
   | (z.infer<typeof BaseNode> & { kind: 'frame'; children: WebImportLayerNode[] })
   | (z.infer<typeof BaseNode> & { kind: 'rect' })
