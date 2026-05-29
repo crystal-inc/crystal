@@ -82,7 +82,7 @@ export const SKELETON_BORDER_RADIUS = 2;
 // perimeter; the rest of the outline is transparent. Drawn per segment: each
 // segment's alpha = the nearest comet's falloff at that perimeter fraction.
 export const GENERATING_BORDER_COLOR = 0xd946ef; // fuchsia-pink streak
-export const GENERATING_BORDER_WIDTH = 2;
+export const GENERATING_BORDER_WIDTH = 1;
 /** Peak alpha at a streak's center (fades to 0 at its ends). */
 export const GENERATING_BORDER_PEAK_ALPHA = 1;
 /** Cycles per second the streaks travel around the perimeter — SLOW. */
