@@ -93,30 +93,35 @@ export const FRAME_EDGE_GLOW_SIZE_PX = 80;
 export const FRAME_EDGE_GLOW_ALPHA = 0.35;
 
 // --- Element dot-field skeleton (small dots, perlin-animated, grey↔pink) ------
-// The element skeleton is a field of SMALL dots filling the element's shape
-// (box → its rounded-rect; bars → the bar regions), drawn with plain `Graphics`
-// (one circle per grid cell, redrawn each tick). Each dot's value `v ∈ [0,1]`
-// comes from organic PERLIN noise over (cellX*freq, cellY*freq, t*speed) — NOT a
-// sine wave — so the field flows like a living grey-pink cloud. Per dot:
-//   radius = SKELETON_DOT_MAX_RADIUS_FRAC * spacing * v
-//   colour = lerp(SKELETON_DOT_COLOR_LO grey → AI_PINK) by v
-//   alpha  = (0.4 + 0.6*v) * SKELETON_DOT_INTENSITY
+// The element skeleton is a field of SMALL, near-uniform dots filling the
+// element's shape (box → its rounded-rect; bars → the bar regions), drawn with
+// plain `Graphics` (one circle per grid cell, redrawn each tick). Each dot's
+// value `v ∈ [0,1]` comes from organic PERLIN noise over
+// (cellX*freq, cellY*freq, t*speed) — NOT a sine wave — so the field flows like a
+// living grey-rose cloud. The look is tuned CLEAN + SUBTLE (Linear-like): big
+// soft blobs (low freq), low contrast, muted rose, calm flow. Shimmer is carried
+// mostly by COLOUR + ALPHA, not dot size (size stays near-uniform so the field
+// never reads as a busy LED matrix). Per dot:
+//   radius = SKELETON_DOT_MAX_RADIUS_FRAC * spacing * (0.55 + 0.45*v)   (near-uniform)
+//   colour = lerp(SKELETON_DOT_COLOR_LO grey → SKELETON_DOT_COLOR_HI muted-rose) by v
+//   alpha  = (0.12 + 0.40*v) * SKELETON_DOT_INTENSITY
 // The dots ARE the skeleton (no flat grey rect underneath).
 //
-// Perf note: small dots are cheap per element, but at 8px spacing a 220×140 card
-// ≈ 27×17 ≈ 460 dots; a few elements → a few thousand dots redrawn per tick.
+// Perf note: small dots are cheap per element, but at 11px spacing a 220×140 card
+// ≈ 20×13 ≈ 260 dots; a few elements → a couple thousand dots redrawn per tick.
 // Acceptable. If heavy, bump SKELETON_DOT_SPACING.
-export const SKELETON_DOT_COLOR_LO = 0x3a3a40;
-/** Cell pitch (screen px) of the element dot grid — small dots. */
-export const SKELETON_DOT_SPACING = 8;
-/** Max dot radius as a fraction of the cell pitch (small → ≈ 0.45). */
-export const SKELETON_DOT_MAX_RADIUS_FRAC = 0.45;
-/** Spatial frequency fed into perlin per cell — lower = larger, softer blobs. */
-export const SKELETON_DOT_NOISE_FREQ = 0.15;
-/** Perlin time-axis speed (units/sec) — how fast the cloud flows. */
-export const SKELETON_DOT_SPEED = 0.4;
-/** Overall dot-field alpha multiplier. */
-export const SKELETON_DOT_INTENSITY = 0.9;
+export const SKELETON_DOT_COLOR_LO = 0x3a3a40; // dim neutral grey (trough)
+export const SKELETON_DOT_COLOR_HI = 0x9a5072; // muted dusty rose (peak — NOT neon AI_PINK)
+/** Cell pitch (screen px) of the element dot grid — small dots, airy spacing. */
+export const SKELETON_DOT_SPACING = 11;
+/** Max dot radius as a fraction of the cell pitch (small). */
+export const SKELETON_DOT_MAX_RADIUS_FRAC = 0.32;
+/** Spatial frequency fed into perlin per cell — LOW = large, soft blobs (clean). */
+export const SKELETON_DOT_NOISE_FREQ = 0.045;
+/** Perlin time-axis speed (units/sec) — calm flow. */
+export const SKELETON_DOT_SPEED = 0.22;
+/** Overall dot-field alpha multiplier — subtle. */
+export const SKELETON_DOT_INTENSITY = 0.55;
 /** Corner radius (screen px) used to clip the box dot-field to a rounded rect. */
 export const SKELETON_RADIUS = 6;
 /** Text-bar skeleton geometry (screen px) — where the bar dot-fields sit. */
