@@ -18,7 +18,8 @@ import type { NodeTransformOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import type { SelectionHit } from '../../rendering/SelectionRenderer';
 import type { SnapRenderer } from '../../rendering/SnapRenderer';
-import { isKey, hasMod } from '../../shortcuts/matching';
+import { hasMod } from '@repo/shared';
+import { isKey } from '../../shortcuts/matching';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
 

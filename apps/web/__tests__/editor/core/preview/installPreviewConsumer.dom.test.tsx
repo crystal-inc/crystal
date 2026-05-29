@@ -57,18 +57,21 @@ function setup() {
   const localScene = new LocalScene(mainScene);
 
   const ctrl = new AbortController();
+  const onPreviewActiveChange = vi.fn();
   installPreviewConsumer({
     presence,
     sceneGraph,
     localScene,
     signal: ctrl.signal,
     keyPattern: 'ai/preview/*',
+    onPreviewActiveChange,
   });
 
   return {
     subscribers,
     ctrl,
     localScene,
+    onPreviewActiveChange,
     fireStructure: (removed: string[]) => structureListener?.({ added: [], removed }),
   };
 }
@@ -150,6 +153,43 @@ describe('installPreviewConsumer', () => {
     useSelectionStore.getState().setSelection(['pframe']);
     expect(localScene.isEnabled()).toBe(false);
     expect(localScene.size().ghosts).toBe(1);
+  });
+
+  it('signals onPreviewActiveChange(true) when a payload produces ghost content', () => {
+    const { subscribers, onPreviewActiveChange } = setup();
+    const cb = subscribers.get('ai/preview/*')!;
+    cb('local', 'ai/preview/run-1', {
+      experimentId: 't',
+      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+    });
+    expect(onPreviewActiveChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it('signals onPreviewActiveChange(false) when every op silently no-ops (LocalScene stays empty)', () => {
+    // Regression: chip used to be shown without a ghost because the consumer
+    // fired `true` unconditionally. Payloads whose ops all no-op (e.g.
+    // addVariant against a non-existent set) must surface as inactive so the
+    // key-hint chip doesn't lie about a ghost the user can't see.
+    const { subscribers, localScene, onPreviewActiveChange } = setup();
+    const cb = subscribers.get('ai/preview/*')!;
+    cb('local', 'ai/preview/run-1', {
+      experimentId: 't',
+      ops: [
+        // addVariant targets a setId that doesn't exist → applyOpToLocalScene
+        // silently returns without writing anything.
+        { kind: 'addVariant', input: { setId: 'no-such-set' } },
+      ],
+    });
+    expect(localScene.isEmpty()).toBe(true);
+    expect(onPreviewActiveChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('signals onPreviewActiveChange(false) when payload carries an empty ops array', () => {
+    const { subscribers, localScene, onPreviewActiveChange } = setup();
+    const cb = subscribers.get('ai/preview/*')!;
+    cb('local', 'ai/preview/run-1', { experimentId: 't', ops: [] });
+    expect(localScene.isEmpty()).toBe(true);
+    expect(onPreviewActiveChange).toHaveBeenLastCalledWith(false);
   });
 
   it('cascades real-node removal: subscribeStructure removed ids release any overlay state on them', () => {
