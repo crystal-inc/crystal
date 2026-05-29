@@ -77,25 +77,27 @@ export const SKELETON_BORDER_RADIUS = 2;
 // (pink → violet → indigo) travels around the outline, like the AI "thinking"
 // glow-border. Drawn as short perimeter segments, each coloured from the palette
 // sampled at (perimeterFraction + time*speed) so the colours flow.
-// Light, subtle grey-pink/lavender palette (dusty-pink → periwinkle-grey → mauve),
-// cyclic — a thin border that flows as a soft, low-contrast shimmer (1:1 with the
-// reference: light grey panel + a barely-there animated border), not a vivid rainbow.
-export const GENERATING_BORDER_PALETTE: readonly number[] = [0xc98bb0, 0x9aa3d6, 0xcfa8d2];
+// The border is NOT a full outline — it's a pink "streak" (a comet: bright in the
+// middle, fading to transparent at both ends) that slowly travels AROUND the
+// perimeter; the rest of the outline is transparent. Drawn per segment: each
+// segment's alpha = the nearest comet's falloff at that perimeter fraction.
+export const GENERATING_BORDER_COLOR = 0xd946ef; // fuchsia-pink streak
 export const GENERATING_BORDER_WIDTH = 2;
-export const GENERATING_BORDER_ALPHA = 0.95;
-/** Cycles per second the gradient travels around the perimeter (visibly flowing). */
-export const GENERATING_BORDER_SPEED = 0.8;
-/** How many times the palette repeats around the perimeter — INTEGER so the loop
- *  is seamless. >1 makes the moving bands clearly visible on large frames. */
-export const GENERATING_BORDER_CYCLES = 2;
-/** Perimeter sampling step (screen px) — smaller = smoother flow, more segments. */
+/** Peak alpha at a streak's center (fades to 0 at its ends). */
+export const GENERATING_BORDER_PEAK_ALPHA = 1;
+/** Cycles per second the streaks travel around the perimeter — SLOW. */
+export const GENERATING_BORDER_SPEED = 0.16;
+/** Number of streaks, evenly spaced around the perimeter (2 → opposite edges). */
+export const GENERATING_BORDER_COMETS = 2;
+/** Each streak's span as a fraction of the perimeter (full bright→transparent width). */
+export const GENERATING_BORDER_COMET_WIDTH = 0.3;
+/** Perimeter sampling step (screen px) — smaller = smoother streak, more segments. */
 export const GENERATING_BORDER_SEG_PX = 8;
-// Grey-pink placeholder FILL drawn behind the animated border (leaves only — a
-// filled card while it generates, like the reference). Theme-aware: a light
-// grey-pink on light themes, a dark grey-pink on dark.
-export const GENERATING_FILL_LIGHT = 0xeae8ec; // light neutral grey (faint warm tint)
-export const GENERATING_FILL_DARK = 0x2c2a2e; // dark neutral grey
-export const GENERATING_FILL_ALPHA = 0.9;
+// Placeholder FILL behind the border (leaves only): #FAFAFA on light themes (1:1
+// with the reference), a near-black grey on dark.
+export const GENERATING_FILL_LIGHT = 0xfafafa; // near-white grey (#FAFAFA)
+export const GENERATING_FILL_DARK = 0x1f1f22; // near-black grey
+export const GENERATING_FILL_ALPHA = 1;
 
 // Stitch-style IMAGE placeholder — the ONLY generation-theatre treatment.
 // A rounded rect with a FAINT theme-aware fill + a thin AI_PINK border and a
