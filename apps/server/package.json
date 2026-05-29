@@ -9,20 +9,20 @@
     "test": "vitest run",
     "lint": "eslint . --max-warnings 0",
     "check-types": "tsc --noEmit",
-    "export:openapi": "tsx scripts/export-openapi.mts"
+    "export:openapi": "tsx scripts/export-openapi.ts"
   },
   "dependencies": {
     "@repo/api-contracts": "workspace:*",
-    "@orpc/contract": "^1.14.4",
-    "@orpc/server": "^1.14.4",
-    "@orpc/openapi": "^1.14.4",
-    "@orpc/zod": "^1.14.4",
+    "@orpc/contract": "catalog:orpc",
+    "@orpc/server": "catalog:orpc",
+    "@orpc/openapi": "catalog:orpc",
+    "@orpc/zod": "catalog:orpc",
     "@fastify/awilix": "^8.2.0",
     "awilix": "^13.0.3",
     "fastify": "^5",
     "ipaddr.js": "^2.4.0",
     "pino": "^10.3.1",
-    "zod": "^3.23.0",
+    "zod": "catalog:",
     "playwright": "^1.60.0",
     "@browserbasehq/sdk": "^2.12.0",
     "@builder.io/html-to-figma": "^0.0.3"
