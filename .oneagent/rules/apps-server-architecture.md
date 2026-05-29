@@ -18,5 +18,4 @@ glaze's backend (Fastify + TypeScript) — part of the pnpm/Turborepo monorepo. 
 - `test` — Vitest
 - `lint` — ESLint (fails on any warning)
 - `check-types` — `tsc --noEmit`
-- `build:extractor` — bundle the in-page capture extractor
 - `export:openapi` — emit `openapi.json` from the oRPC contracts
