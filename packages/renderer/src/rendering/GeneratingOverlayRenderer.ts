@@ -344,10 +344,6 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
       : { borderAlpha: 1 };
     // Flow clock: seconds while animating, frozen at 0 under reduce-motion.
     const timeSec = this.animationsEnabled ? this.elapsedMs / 1000 : 0;
-    // Theme-aware skeleton palette (resolved once per frame).
-    const theme = this.context.state.getTheme().theme;
-    const loRgb = theme === 'dark' ? DOT_LO_RGB_DARK : DOT_LO_RGB_LIGHT;
-    const ghostColor = theme === 'dark' ? SKELETON_GHOST_COLOR_DARK : SKELETON_GHOST_COLOR_LIGHT;
 
     for (const marker of this.markers.values()) {
       if (marker.kind === 'frame') {
@@ -358,6 +354,7 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
       }
       const bounds = this.nodeScreenBounds(marker.id, marker.bounds);
       if (!bounds) continue;
+      const { loRgb, ghostColor } = this.skeletonPalette(marker.id);
       this.drawElementDots(dots, marker.shape, bounds, timeSec, 1, this.seededParams(marker.id), loRgb, ghostColor);
     }
 
@@ -382,6 +379,7 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
         this.removing.delete(id);
         continue;
       }
+      const { loRgb, ghostColor } = this.skeletonPalette(rem.marker.id);
       this.drawElementDots(dots, rem.marker.shape, bounds, timeSec, fade, this.seededParams(rem.marker.id), loRgb, ghostColor);
     }
   }
@@ -560,6 +558,42 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
       driftMul: 0.8 + rnd() * 0.6, // 0.80–1.40
       speedMul: 0.7 + rnd() * 0.7, // 0.70–1.40
     };
+  }
+
+  /** Skeleton palette (baseline dot grey + ghost wash) chosen from the BACKGROUND
+   *  the element sits on — a light frame gets dark dots + a dark ghost wash, a dark
+   *  frame the reverse — so the skeleton reads correctly on both light and dark
+   *  designs regardless of the app's own theme. */
+  private skeletonPalette(id: string): {
+    loRgb: readonly [number, number, number];
+    ghostColor: number;
+  } {
+    return this.backgroundIsLight(id)
+      ? { loRgb: DOT_LO_RGB_LIGHT, ghostColor: SKELETON_GHOST_COLOR_LIGHT }
+      : { loRgb: DOT_LO_RGB_DARK, ghostColor: SKELETON_GHOST_COLOR_DARK };
+  }
+
+  /** Walk up the element's ancestors to the nearest opaque solid fill and decide
+   *  if the background behind it is light (luminance > 0.5). Falls back to the
+   *  app theme when no opaque fill is found in the chain. */
+  private backgroundIsLight(id: string): boolean {
+    const graph = this.context.state.getGraph();
+    let cur = graph.getNode(id);
+    let guard = 0;
+    while (cur && guard < 64) {
+      const fills = cur.components.fills?.fills;
+      if (fills) {
+        for (const f of fills) {
+          if (f.visible && f.opacity > 0 && f.paint.type === 'solid' && f.paint.color.a > 0.5) {
+            const { r, g, b } = f.paint.color; // 0–1
+            return 0.299 * r + 0.587 * g + 0.114 * b > 0.5;
+          }
+        }
+      }
+      cur = cur.parentId ? graph.getNode(cur.parentId) : undefined;
+      guard += 1;
+    }
+    return this.context.state.getTheme().theme === 'light';
   }
 
   /** True when a point lies outside a rounded-rect's rounded corner (used to
