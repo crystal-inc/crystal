@@ -8,9 +8,6 @@ import {
   GENERATING_BORDER_COLOR,
   GENERATING_BORDER_WIDTH,
   SKELETON_RADIUS,
-  SKELETON_BAR_HEIGHT,
-  SKELETON_BAR_GAP,
-  SKELETON_BAR_MAX,
   SKELETON_DOT_COLOR_LO,
   SKELETON_DOT_COLOR_LO_LIGHT,
   SKELETON_DOT_COLOR_HI,
@@ -310,26 +307,13 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     return null;
   }
 
-  /** The dot-field region rects for a shape, within the given screen bounds.
-   *  - 'box'  → a single rect filling the bounds (clipped to a rounded rect).
-   *  - 'bars' → 2–3 stacked horizontal bars (text-line placeholders). */
-  private skeletonRects(shape: SkeletonShape, b: ScreenBounds): ScreenBounds[] {
-    if (shape === 'box') return [b];
-
-    const rects: ScreenBounds[] = [];
-    const barH = SKELETON_BAR_HEIGHT;
-    const gap = SKELETON_BAR_GAP;
-    // How many bars fit (cap at SKELETON_BAR_MAX, min 1).
-    const fit = Math.floor((b.height + gap) / (barH + gap));
-    const count = Math.max(1, Math.min(SKELETON_BAR_MAX, fit));
-    const totalH = count * barH + (count - 1) * gap;
-    const startY = b.y + Math.max(0, (b.height - totalH) / 2);
-    // Last bar is shorter (~70%) so it reads as a text paragraph; others full-ish.
-    for (let i = 0; i < count; i += 1) {
-      const widthFrac = i === count - 1 && count > 1 ? 0.7 : 1;
-      rects.push({ x: b.x, y: startY + i * (barH + gap), width: b.width * widthFrac, height: barH });
-    }
-    return rects;
+  /** The skeleton region for an element — ALWAYS its full bounds. We ghost the
+   *  element's real box rather than synthesizing thin centered text-line bars,
+   *  which made tall text blocks read as a few narrow floating lines. A genuinely
+   *  thin element stays thin (its real bounds are thin); a tall text block ghosts
+   *  at full height. `shape` only influences corner rounding downstream. */
+  private skeletonRects(_shape: SkeletonShape, b: ScreenBounds): ScreenBounds[] {
+    return [b];
   }
 
   private draw(): void {
@@ -484,8 +468,8 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     ghostColor: number,
   ): void {
     const spacing = SKELETON_DOT_SPACING;
-    // Box: cull dots outside a rounded-rect corner so the field reads as a card.
-    const rounded = shape === 'box' ? SKELETON_RADIUS : 0;
+    // Cull dots outside a rounded-rect corner so the field reads as a card.
+    const rounded = SKELETON_RADIUS;
     // Per-element blob drift/speed (seeded) so adjacent elements look distinct.
     const { fx, fy } = blobCenterFrac(
       timeSec,
