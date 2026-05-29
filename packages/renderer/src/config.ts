@@ -71,8 +71,8 @@ export const GENERATING_SHIMMER_COLOR = AI_PINK;
 export const GENERATING_SHIMMER_ALPHA = 0.1;
 /** Border-alpha pulse: ~1.2s period, oscillating between these bounds. */
 export const GENERATING_PULSE_PERIOD_MS = 1200;
-export const GENERATING_PULSE_MIN_ALPHA = 0.4;
-export const GENERATING_PULSE_MAX_ALPHA = 1;
+export const GENERATING_PULSE_MIN_ALPHA = 0.25;
+export const GENERATING_PULSE_MAX_ALPHA = 0.55;
 /** Shimmer scroll wraps once per this period (also drives the skeleton sweep). */
 export const GENERATING_SHIMMER_PERIOD_MS = 1600;
 
@@ -91,7 +91,7 @@ export const SKELETON_BASE_DARK = 0x3a3a3a;
 export const SKELETON_RADIUS = 6;
 /** Pink shimmer-sweep band, expressed as a fraction of the shape width, + alpha. */
 export const SKELETON_SWEEP_WIDTH_FRAC = 0.3;
-export const SKELETON_SWEEP_ALPHA = 0.35;
+export const SKELETON_SWEEP_ALPHA = 0.16;
 /** Text-bar skeleton geometry (screen px). */
 export const SKELETON_BAR_HEIGHT = 12;
 export const SKELETON_BAR_GAP = 8;
