@@ -22,7 +22,12 @@ import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { hasComponent } from '../guards';
 import type { BaseNode } from '../types';
-import { DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_ITALIC } from './fontDefaults';
+import {
+  DEFAULT_FONT_FAMILY,
+  DEFAULT_FONT_WEIGHT,
+  DEFAULT_ITALIC,
+  resolveLeafFontTuple,
+} from './fontDefaults';
 
 interface SceneLike {
   getAllNodes(): ReadonlyMap<string, BaseNode>;
@@ -96,22 +101,14 @@ function walk(
   out: Map<string, Set<number>>,
 ): void {
   if (block.type === 'text') {
-    // PM marks override inherited values for THIS leaf. Marks absent on
-    // the run leave the inherited value alone — same shape as the layout
-    // pipeline + scanDocFonts.
-    let family = inheritedFamily;
-    let weight = inheritedWeight;
-    let italic = inheritedItalic;
-    for (const mark of block.marks ?? []) {
-      const value = mark.attrs?.value;
-      if (mark.type === 'fontFamily' && typeof value === 'string' && value.length > 0) {
-        family = value;
-      } else if (mark.type === 'fontWeight' && typeof value === 'number') {
-        weight = value;
-      } else if (mark.type === 'fontStyle' && typeof value === 'string') {
-        italic = value === 'italic';
-      }
-    }
+    // PM marks override inherited values for THIS leaf (marks-absent runs keep
+    // the inherited value) — shared resolution, see resolveLeafFontTuple.
+    const { family, weight, italic } = resolveLeafFontTuple(
+      block.marks,
+      inheritedFamily,
+      inheritedWeight,
+      inheritedItalic,
+    );
     const text = block.text;
     if (text === undefined || text.length === 0) return;
     const key = fontTupleKey(family, weight, italic);

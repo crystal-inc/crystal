@@ -302,8 +302,6 @@ export function parseUnicodeRange(rangeText: string): CodepointRanges {
   return parsed;
 }
 
-export { rangesCover };
-
 const DEFAULT_WEIGHT = 400;
 
 /**
@@ -500,14 +498,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
             url,
           );
         } else {
-          const tFetch = performance.now();
           const buffer = await fetcher(url);
-          console.log('[sdf-perf] fontFetch', {
-            ms: Math.round(performance.now() - tFetch),
-            family: entry.family,
-            subsetTag: canonicalSubsetTag,
-            bytes: buffer.byteLength,
-          });
           // Kick off persistence and registration in parallel. Persist
           // is fire-and-forget — never block first-paint on IDB; register
           // is awaited because the registry handle is what the renderer
@@ -657,14 +648,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
 
     await Promise.all(
       toRegister.map(async (subset) => {
-        const tFetch = performance.now();
         const buffer = await fetcher(subset.url);
-        console.log('[sdf-perf] fontFetch', {
-          ms: Math.round(performance.now() - tFetch),
-          family: entry.family,
-          subsetTag: subset.subsetLabel,
-          bytes: buffer.byteLength,
-        });
         // `latin` (and any unsubsetted fallback) registers as CANONICAL —
         // the rest of the engine's `getRegistered` / `getNearestRegistered`
         // path uses the canonical entry. Other subsets register WITH their
@@ -853,14 +837,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
 
     const work = (async () => {
       try {
-        const tFetch = performance.now();
         const buffer = await fetcher(subset.url);
-        console.log('[sdf-perf] fontFetch', {
-          ms: Math.round(performance.now() - tFetch),
-          family,
-          subsetTag: subset.subsetLabel,
-          bytes: buffer.byteLength,
-        });
         if (destroyed) return;
         await registerFont(family, buffer, {
           weight,

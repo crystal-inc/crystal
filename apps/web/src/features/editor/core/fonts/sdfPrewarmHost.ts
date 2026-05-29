@@ -105,7 +105,6 @@ let poolPromise: Promise<SdfWorkerPool> | null = null;
 function ensureWorkerPool(): Promise<SdfWorkerPool> {
   if (poolPromise) return poolPromise;
   poolPromise = (async () => {
-    const tStart = performance.now();
     // Worker pool size: navigator.hardwareConcurrency / 2, capped 4, floor 2.
     // Rationale: PixiJS rendering competes for main thread; atlas uploads
     // serialize on the main GL context anyway. iOS Safari clamps
@@ -120,7 +119,6 @@ function ensureWorkerPool(): Promise<SdfWorkerPool> {
     // for diagnostic visibility. Each owns its WebAssembly.Memory — no
     // SharedArrayBuffer (would require COOP/COEP headers that break
     // third-party font CDNs, image loaders, OAuth, embedded iframes).
-    const tConstruct = performance.now();
     const workers = Array.from({ length: poolSize }, (_, i) => {
       const worker = new Worker(
         new URL('@repo/renderer/sdfWorker', import.meta.url),
@@ -142,7 +140,6 @@ function ensureWorkerPool(): Promise<SdfWorkerPool> {
       };
       return createSdfWorkerHost(worker);
     });
-    const constructMs = performance.now() - tConstruct;
 
     const pool = createSdfWorkerPool(workers);
 
@@ -152,21 +149,10 @@ function ensureWorkerPool(): Promise<SdfWorkerPool> {
     // the post queues behind the readiness gate. Without that gate the
     // message could race the worker's ESM module load and be silently
     // dropped (the original "msdfgen WASM not loaded" production bug).
-    const tWasmFetch = performance.now();
     const wasmBytes = await axios
       .get<ArrayBuffer>(msdfgenWasmUrl, { responseType: 'arraybuffer' })
       .then((res) => res.data);
-    const wasmFetchMs = performance.now() - tWasmFetch;
-    const tInitWasm = performance.now();
     await pool.initWasm(wasmBytes);
-    const initWasmMs = performance.now() - tInitWasm;
-    console.log('[sdf-perf] workerPool.init', {
-      ms: Math.round(performance.now() - tStart),
-      constructMs: Math.round(constructMs),
-      wasmFetchMs: Math.round(wasmFetchMs),
-      initWasmMs: Math.round(initWasmMs),
-      poolSize,
-    });
     return pool;
   })().catch((err: unknown) => {
     // Reset memo so a later trigger can retry instead of being stuck on
