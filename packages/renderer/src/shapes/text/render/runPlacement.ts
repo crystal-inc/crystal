@@ -14,7 +14,33 @@
  * `(runs.length - 1)` gaps so the first run starts flush at `lineStartX` and
  * each subsequent run is nudged right. Single-run lines get no slack.
  */
-import type { LayoutLine, LayoutRun } from '../types';
+import type { LayoutLine, LayoutResult, LayoutRun } from '../types';
+import { logicalToPhysical } from '../logicalToPhysical';
+import { lineStartX } from '../layout';
+
+/**
+ * Physical (screen-axis) rect for a layout line — the line's logical inline /
+ * block extents resolved through `lineStartX` (alignment offset) and the
+ * writing-mode rotation. Shared by the same three per-run consumers as
+ * `forEachRunPlacement` (fill, overlay, stroke); each used to inline a
+ * byte-identical copy of this block, and all three MUST agree or
+ * strokes / underlines drift off the painted glyphs. The returned `.x` is what
+ * `forEachRunPlacement` expects as its `lineStartX` argument.
+ */
+export function lineToPhysicalRect(
+  line: LayoutLine,
+  layout: LayoutResult,
+  boxWidth: number,
+): ReturnType<typeof logicalToPhysical> {
+  return logicalToPhysical({
+    inlineStart: lineStartX(line, boxWidth),
+    blockStart: line.blockStart,
+    inlineSize: line.inlineSize,
+    blockSize: line.blockSize,
+    writingMode: layout.writingMode,
+    containerInlineSize: boxWidth,
+  });
+}
 
 /**
  * Walk a line's runs, invoking `cb` with each run, its resolved inline-axis

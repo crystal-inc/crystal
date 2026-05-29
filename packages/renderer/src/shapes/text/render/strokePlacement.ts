@@ -7,15 +7,13 @@
  * first run via `resolveFirstRunStoreKey`. Multi-font stroke is a v2 follow-up
  * (one stroke graphics per font subset, then composed).
  */
-import { lineStartX } from '../layout';
-import { logicalToPhysical } from '../logicalToPhysical';
 import type { LayoutResult } from '../types';
 import type { StrokeRunPlacement } from '../msdf';
 import { getActiveFontStore } from '../sdf/activeFontStore';
 import type { SdfBitmapFontStore, SdfFontKey } from '../sdf/sdfBitmapFontStore';
 import { getRegistered } from '../harfbuzzjs/fontRegistry';
 import { getMsdfFontFamily } from '../msdf';
-import { forEachRunPlacement } from './runPlacement';
+import { forEachRunPlacement, lineToPhysicalRect } from './runPlacement';
 import { computeLineBaselineY, lookupBitmapFont } from './baselineAlignment';
 
 /** Fallback units-per-em used when the store has no upem committed yet. */
@@ -51,14 +49,7 @@ export function collectStrokeRunPlacements(
 ): StrokeRunPlacement[] {
   const out: StrokeRunPlacement[] = [];
   for (const line of layout.lines) {
-    const lineRect = logicalToPhysical({
-      inlineStart: lineStartX(line, boxWidth),
-      blockStart: line.blockStart,
-      inlineSize: line.inlineSize,
-      blockSize: line.blockSize,
-      writingMode: layout.writingMode,
-      containerInlineSize: boxWidth,
-    });
+    const lineRect = lineToPhysicalRect(line, layout, boxWidth);
     const baseY = computeLineBaselineY(line, lineRect.y);
     // Same justify-slack distribution the fill path uses, so the stroke
     // glyphs land precisely under their painted fills.
