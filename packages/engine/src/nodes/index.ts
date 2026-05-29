@@ -33,4 +33,4 @@ export {
   type ListKind,
 } from './text/markOps';
 export { scanDocFonts, type UsedFont } from './text/scanDocFonts';
-export { scanDocCodepoints, fontTupleKey } from './text/scanDocCodepoints';
+export { scanDocCodepoints, fontTupleKey, parseFontTupleKey } from './text/scanDocCodepoints';

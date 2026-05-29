@@ -31,7 +31,7 @@
  * Inter covers stays on Inter; a genuinely-uncovered one redistributes to its
  * render-time fallback.
  */
-import { fontTupleKey } from '@repo/engine/nodes';
+import { fontTupleKey, parseFontTupleKey } from '@repo/engine/nodes';
 import { isCodepointCoveredByCmap } from '../harfbuzzjs/fontRegistry';
 import { resolveFallbackFont } from './resolveFallbackFont';
 
@@ -81,17 +81,13 @@ export function resolveRenderFonts(
   };
 
   for (const [tupleKey, cps] of codepointsByTuple) {
-    const parts = tupleKey.split('|');
-    const family = parts[0];
-    const weightStr = parts[1];
-    const italicStr = parts[2];
     // Malformed key — pass its codepoints through untouched rather than drop.
-    if (!family || !weightStr || !italicStr) {
+    const parsed = parseFontTupleKey(tupleKey);
+    if (!parsed) {
       for (const cp of cps) add(tupleKey, cp);
       continue;
     }
-    const weight = parseInt(weightStr, 10);
-    const italic = italicStr === 'italic';
+    const { family, weight, italic } = parsed;
 
     for (const cp of cps) {
       if (isCovered(family, weight, italic, cp)) {

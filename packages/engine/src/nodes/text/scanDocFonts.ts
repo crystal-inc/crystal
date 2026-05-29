@@ -26,6 +26,7 @@ import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { hasComponent } from '../guards';
 import type { BaseNode } from '../types';
 import { DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_ITALIC } from './fontDefaults';
+import { fontTupleKey } from './scanDocCodepoints';
 
 export interface UsedFont {
   family: string;
@@ -96,7 +97,7 @@ function walk(
         italic = value === 'italic';
       }
     }
-    const key = `${family}|${weight}|${italic ? 'italic' : 'normal'}`;
+    const key = fontTupleKey(family, weight, italic);
     if (!out.has(key)) {
       out.set(key, { family, weight, italic });
     }

@@ -29,7 +29,7 @@
  *   without waiting for a mutation. Otherwise the bug "appears" only on
  *   first edit.
  */
-import { hasComponent, scanDocCodepoints, type BaseNode } from '@repo/engine/nodes';
+import { hasComponent, parseFontTupleKey, scanDocCodepoints, type BaseNode } from '@repo/engine/nodes';
 import { isCodepointCovered, isBundledFont } from '../harfbuzzjs/fontRegistry';
 import type { FontLoader } from './fontLoader';
 
@@ -68,10 +68,9 @@ export function attachSubsetLoadObserver(
   const probe = (): void => {
     const codepointsByTuple = scanDocCodepoints(scene);
     for (const [tupleKey, cps] of codepointsByTuple) {
-      const [family, weightStr, italicStr] = tupleKey.split('|');
-      if (!family || !weightStr || !italicStr) continue;
-      const weight = parseInt(weightStr, 10);
-      const italic = italicStr === 'italic';
+      const parsed = parseFontTupleKey(tupleKey);
+      if (!parsed) continue;
+      const { family, weight, italic } = parsed;
       // Bundled full-coverage fonts (e.g. Inter) ship the whole TTF locally,
       // so remote per-subset fetching is always wasted work: glyphs they
       // cover bake per-char from the bundled binary via the re-bake observer,

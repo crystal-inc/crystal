@@ -1,5 +1,5 @@
 import type { LayoutRun } from './types';
-import { applyTextCase, getMeasureContext, measureRunWidth } from './measure';
+import { applyTextCase, computeGlyphAdvances, getMeasureContext, measureRunWidth } from './measure';
 import { buildCanvasFontString } from './fontString';
 import { graphemeBoundaries } from './graphemeBoundaries';
 
@@ -329,34 +329,10 @@ function buildRunsFromGlyphs(
     const lastGlyph = sliced[sliced.length - 1]!;
     const lastCharEndIndex = lastGlyph.charIndex + lastGlyph.text.length;
     setFont(ctx, source);
-    // Build per-grapheme cumulative advances incrementally — measure each
-    // grapheme's segment in isolation and accumulate. O(G) measureText calls
-    // total instead of the O(G²) cost of slicing `text.slice(0, end)` per
-    // grapheme.
-    //
-    // Trade-off: incremental segment measurement loses kerning between
-    // graphemes. Canvas2D's `measureText("AV")` is NOT equal to
-    // `measureText("A") + measureText("V")` for kerned pairs. For our v1
-    // canvas fallback this is acceptable — Latin proportional kerning is
-    // sub-pixel and we already accept similar discrepancies elsewhere in the
-    // layout pipeline. A proper fix would use a shaping engine (HarfBuzz)
-    // that returns per-glyph advances directly.
-    const graphemeStarts = graphemeBoundaries(text);
-    const glyphAdvances: number[] = [];
-    let prev = 0;
-    let cumWidth = 0;
-    for (let g = 0; g < graphemeStarts.length; g++) {
-      const end = g + 1 < graphemeStarts.length
-        ? graphemeStarts[g + 1]!
-        : text.length;
-      const segWidth = ctx.measureText(text.slice(prev, end)).width;
-      cumWidth += segWidth + (g > 0 ? source.letterSpacing : 0);
-      glyphAdvances.push(cumWidth);
-      prev = end;
-    }
-    const measuredWidth = graphemeStarts.length === 0
-      ? 0
-      : glyphAdvances[glyphAdvances.length - 1]!;
+    // Per-grapheme cumulative advances (shared with truncate.ts's rebuildRun
+    // via the single source in measure.ts — the two must agree glyph-for-glyph).
+    const { graphemeStarts, glyphAdvances, inlineSize: measuredWidth } =
+      computeGlyphAdvances(ctx, text, source.letterSpacing);
     // Derive the source slice corresponding to this transformed slice. The
     // transformed→source map gives us source code-unit offsets for the
     // transformed slice endpoints. For each grapheme of the LayoutRun's
