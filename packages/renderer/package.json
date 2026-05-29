@@ -25,7 +25,7 @@
     "@repo/shared": "workspace:*",
     "pixi.js": "^8.9.2",
     "y-prosemirror": "catalog:prosemirror",
-    "yjs": "^13.6.30"
+    "yjs": "catalog:"
   },
   "devDependencies": {
     "@fast-check/vitest": "catalog:testing",
