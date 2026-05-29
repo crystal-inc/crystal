@@ -89,11 +89,21 @@ export class MarqueeInteraction implements CanvasInteraction {
     if (mw < MIN_DRAG_THRESHOLD && mh < MIN_DRAG_THRESHOLD) return;
 
     const graph = this.context.state.getGraph();
-    const allNodes = graph.getAllNodes();
     const marqueeBounds: Bounds = { x: mx, y: my, width: mw, height: mh };
+
+    // Candidate pre-filter via the spatial index: search() returns every node
+    // whose indexed AABB intersects the marquee rect. The index stores the
+    // rotated visual AABB, which is a superset of getNodeVisualBounds(), so the
+    // candidate set is a sound superset of the precise predicate below — a node
+    // the brute-force scan would select can never be excluded. This turns the
+    // per-move cost from O(n) into O(log n + k). (Same pattern as the hit-test
+    // candidate filter in SelectionHandler / NodeDragInteraction.)
+    const candidateIds = this.context.spatialIndex.search(marqueeBounds);
     const intersecting: string[] = [];
 
-    for (const [id, node] of allNodes) {
+    for (const id of candidateIds) {
+      const node = graph.getNode(id);
+      if (!node) continue;
       const nodeBounds = getNodeVisualBounds(graph, id);
       const selected = getHitTestConfig(node).outlineOnly
         ? marqueeOverlapsOutline(nodeBounds, marqueeBounds)

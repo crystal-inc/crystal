@@ -1,11 +1,22 @@
 // packages/renderer/__tests__/core/renderLoopDecision.test.ts
 //
 // CanvasEngine's tick() combines two pure, individually-tested pieces to decide
-// whether to re-arm rAF or sleep:
+// whether to run/paint a frame and whether to re-arm rAF or sleep:
 //
-//   renderFrame():  poll() → dirty = flush(); consumeRender() BEFORE render work
+//   renderFrame():  poll() → dirty = flush();
+//                   shouldRun = scheduler.shouldRun(dirty.isEmpty, hasPending)  // BEFORE consume
+//                   consumeRender() BEFORE render work
+//                   if (shouldRun) { pipeline iff !dirty.isEmpty; stage render }
 //   tick():         if scheduler.shouldKeepLooping(tracker.hasPending()) re-arm
 //                   else sleep (rafId = null)
+//
+// shouldRun is the SINGLE source of truth for "does this woken frame paint" —
+// it covers the empty-diff explicit-paint case (requestRender/markDirty) and
+// the animation-frame case (paint every frame even with an empty diff). The
+// paint-gate truth table is unit-tested deterministically in
+// RenderScheduler.test.ts; this file pins the integration ORDERING + the
+// re-arm/sleep decision (which is what the mirror below can faithfully model —
+// the mock provider intentionally churns, so the diff here is never "empty").
 //
 // A full CanvasEngine test needs a real PixiJS Application (WebGL context),
 // which isn't available under jsdom. Instead this exercises the exact
@@ -53,21 +64,23 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
 
 /**
  * Mirror of CanvasEngine.renderFrame's scheduler/tracker bookkeeping, minus the
- * Pixi render calls. Returns whether the loop should re-arm afterwards.
+ * Pixi render calls. Captures shouldRun BEFORE consume (exactly as renderFrame
+ * does — needsRender still set), then returns whether the loop should re-arm.
  */
 function runFrame(scheduler: RenderScheduler, tracker: DirtyTracker, opts: { throwsInRender?: boolean } = {}): boolean {
   tracker.poll();
-  tracker.flush();
+  const dirty = tracker.flush();
+  const shouldRun = scheduler.shouldRun(dirty.isEmpty, tracker.hasPending());
   scheduler.consumeRender(); // BEFORE render work
-  if (opts.throwsInRender) {
-    // Error-recovery path: pipeline threw → re-mark everything dirty.
+  if (shouldRun && opts.throwsInRender) {
+    // Error-recovery / LOD path: markAll fires only on a frame that ran work.
     tracker.markAll();
   }
   return scheduler.shouldKeepLooping(tracker.hasPending());
 }
 
 describe('render loop re-arm decision', () => {
-  it('sleeps when idle: a frame with no work does not re-arm', () => {
+  it('sleeps when idle: a frame with no pending work does not re-arm', () => {
     const scheduler = new RenderScheduler();
     const tracker = new DirtyTracker(mockProvider());
     expect(runFrame(scheduler, tracker)).toBe(false);

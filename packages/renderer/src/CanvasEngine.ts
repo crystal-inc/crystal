@@ -299,29 +299,32 @@ export class CanvasEngine {
     this.dirtyTracker.poll();
     const dirty = this.dirtyTracker.flush();
 
-    // Consume the one-shot render flag BEFORE the render work so an invalidate()
-    // arriving mid-frame (a subscription firing synchronously during render)
-    // re-arms the loop for the next frame instead of being cleared by us.
-    const wantedRender = this.scheduler.needsRender;
+    // Single source of truth: ask the RenderScheduler whether this woken frame
+    // does any work. Capture the decision BEFORE consumeRender() clears the
+    // one-shot needsRender flag — consume must run before the render work so an
+    // invalidate() arriving mid-frame (a subscription firing synchronously
+    // during render) re-arms the loop for next frame instead of being cleared.
+    const shouldRun = this.scheduler.shouldRun(dirty.isEmpty, this.dirtyTracker.hasPending());
     this.scheduler.consumeRender();
 
-    if (!dirty.isEmpty) {
-      try {
-        this.systems.update(dirty);
-        this.rendering.render(dirty);
-      } catch (err) {
-        // If sync/render pipeline threw (e.g. PixiJS TexturePool crash during
-        // shape destroy), re-mark everything dirty so the next frame retries
-        // from a consistent state. Otherwise the canvas would freeze with
-        // stale display objects until the next external change. hasPending()
-        // now reports true, so tick() re-arms the loop to run that retry.
-        console.warn('Render pipeline error, re-marking dirty:', err);
-        this.dirtyTracker.markAll();
+    if (shouldRun) {
+      // The pipeline only has work when the diff is non-empty; an explicit paint
+      // (requestRender / external markDirty) or an active animation still wants a
+      // bare stage render even with an empty diff.
+      if (!dirty.isEmpty) {
+        try {
+          this.systems.update(dirty);
+          this.rendering.render(dirty);
+        } catch (err) {
+          // If sync/render pipeline threw (e.g. PixiJS TexturePool crash during
+          // shape destroy), re-mark everything dirty so the next frame retries
+          // from a consistent state. Otherwise the canvas would freeze with
+          // stale display objects until the next external change. hasPending()
+          // now reports true, so tick() re-arms the loop to run that retry.
+          console.warn('Render pipeline error, re-marking dirty:', err);
+          this.dirtyTracker.markAll();
+        }
       }
-      this.needsStageRender = true;
-    } else if (wantedRender) {
-      // An explicit invalidate (requestRender / external markDirty) asked for a
-      // paint even though the diff came up empty — honor it with a stage render.
       this.needsStageRender = true;
     }
 
