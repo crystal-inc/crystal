@@ -4,6 +4,25 @@ import { drawRoundedRect } from '../shapes/helpers';
 
 type LoadingState = 'loading' | 'loaded' | 'error' | undefined;
 
+type Theme = 'light' | 'dark';
+
+interface PlaceholderColors {
+  /** Box background fill. */
+  bg: string;
+  /** Icon / X-mark stroke + fill. */
+  mark: string;
+}
+
+/**
+ * Theme-appropriate placeholder colors. Re-evaluated on every draw so a
+ * light/dark toggle updates the placeholder without rebuilding the shape.
+ */
+function placeholderColors(theme: Theme): PlaceholderColors {
+  return theme === 'dark'
+    ? { bg: '#262626', mark: '#555555' }
+    : { bg: '#E8E8E8', mark: '#AAAAAA' };
+}
+
 /**
  * Trait that handles async texture loading, sprite creation, and fit modes
  * for image nodes.
@@ -16,10 +35,12 @@ export class ImageLoader {
   private destroyed = false;
   private readonly container: Container;
   private readonly graphics: Graphics;
+  private readonly getTheme: () => Theme;
 
-  constructor(container: Container, graphics: Graphics) {
+  constructor(container: Container, graphics: Graphics, getTheme: () => Theme) {
     this.container = container;
     this.graphics = graphics;
+    this.getTheme = getTheme;
   }
 
   /**
@@ -30,8 +51,10 @@ export class ImageLoader {
     const { width, height } = node.components.transform;
     const cr = node.components.cornerRadius?.cornerRadius ?? 0;
 
+    const colors = placeholderColors(this.getTheme());
+
     drawRoundedRect(this.graphics, 0, 0, width, height, cr, 0);
-    this.graphics.fill({ color: '#E8E8E8' });
+    this.graphics.fill({ color: colors.bg });
 
     const cx = width / 2;
     const cy = height / 2;
@@ -39,7 +62,7 @@ export class ImageLoader {
 
     if (iconSize > 4) {
       this.graphics.rect(cx - iconSize, cy - iconSize * 0.75, iconSize * 2, iconSize * 1.5);
-      this.graphics.stroke({ color: '#AAAAAA', width: 1.5 });
+      this.graphics.stroke({ color: colors.mark, width: 1.5 });
 
       this.graphics.moveTo(cx - iconSize * 0.6, cy + iconSize * 0.4);
       this.graphics.lineTo(cx - iconSize * 0.1, cy - iconSize * 0.1);
@@ -47,10 +70,10 @@ export class ImageLoader {
       this.graphics.lineTo(cx + iconSize * 0.6, cy - iconSize * 0.2);
       this.graphics.lineTo(cx + iconSize * 0.6, cy + iconSize * 0.4);
       this.graphics.lineTo(cx - iconSize * 0.6, cy + iconSize * 0.4);
-      this.graphics.fill({ color: '#CCCCCC' });
+      this.graphics.fill({ color: colors.mark });
 
       this.graphics.circle(cx - iconSize * 0.3, cy - iconSize * 0.25, iconSize * 0.15);
-      this.graphics.fill({ color: '#CCCCCC' });
+      this.graphics.fill({ color: colors.mark });
     }
   }
 
@@ -66,7 +89,7 @@ export class ImageLoader {
     const { width, height } = node.components.transform;
     const cr = node.components.cornerRadius?.cornerRadius ?? 0;
     drawRoundedRect(this.graphics, 0, 0, width, height, cr, 0);
-    this.graphics.fill({ color: '#E8E8E8' });
+    this.graphics.fill({ color: placeholderColors(this.getTheme()).bg });
     this.graphics.visible = true;
 
     Assets.load(src)
@@ -101,8 +124,9 @@ export class ImageLoader {
         this.graphics.clear();
         const { width, height } = node.components.transform;
         const cr = node.components.cornerRadius?.cornerRadius ?? 0;
+        const colors = placeholderColors(this.getTheme());
         drawRoundedRect(this.graphics, 0, 0, width, height, cr, 0);
-        this.graphics.fill({ color: '#E8E8E8' });
+        this.graphics.fill({ color: colors.bg });
 
         const cx = width / 2;
         const cy = height / 2;
@@ -112,7 +136,7 @@ export class ImageLoader {
           this.graphics.lineTo(cx + s, cy + s);
           this.graphics.moveTo(cx + s, cy - s);
           this.graphics.lineTo(cx - s, cy + s);
-          this.graphics.stroke({ color: '#AAAAAA', width: 2 });
+          this.graphics.stroke({ color: colors.mark, width: 2 });
         }
         this.graphics.visible = true;
       });
