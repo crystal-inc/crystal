@@ -77,7 +77,9 @@ export const SKELETON_BORDER_RADIUS = 2;
 // (pink → violet → indigo) travels around the outline, like the AI "thinking"
 // glow-border. Drawn as short perimeter segments, each coloured from the palette
 // sampled at (perimeterFraction + time*speed) so the colours flow.
-export const GENERATING_BORDER_PALETTE: readonly number[] = [0xec4899, 0xa78bfa, 0x6366f1];
+// Muted grey-pink palette (rose → warm-grey → pale-pink), cyclic — the animated
+// border flows as a subtle grey-pink shimmer, not a vivid rainbow.
+export const GENERATING_BORDER_PALETTE: readonly number[] = [0xc97ba0, 0x8e8389, 0xddb9cb];
 export const GENERATING_BORDER_WIDTH = 2.5;
 export const GENERATING_BORDER_ALPHA = 0.95;
 /** Cycles per second the gradient travels around the perimeter (visibly flowing). */
