@@ -13,6 +13,8 @@
     "check-types": "tsc -b --noEmit"
   },
   "dependencies": {
+    "@orpc/client": "catalog:orpc",
+    "@orpc/contract": "catalog:orpc",
     "@repo/ai": "workspace:*",
     "@repo/api-contracts": "workspace:*",
     "@repo/engine": "workspace:*",
@@ -61,6 +63,7 @@
     "eslint": "catalog:eslint-9",
     "eslint-plugin-react-hooks": "catalog:eslint-9",
     "eslint-plugin-react-refresh": "catalog:eslint-9",
+    "fake-indexeddb": "^6.0.0",
     "fast-check": "catalog:testing",
     "globals": "^17.4.0",
     "jsdom": "catalog:testing",
