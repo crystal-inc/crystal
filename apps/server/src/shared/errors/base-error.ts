@@ -18,6 +18,11 @@ export class CaptureFailedError extends AppError {
   readonly httpStatus = 502
 }
 
+export class CaptureLimitExceededError extends AppError {
+  readonly code = 'CAPTURE_LIMIT_EXCEEDED'
+  readonly httpStatus = 413
+}
+
 export class ConfigError extends AppError {
   readonly code = 'CONFIG_ERROR'
   readonly httpStatus = 500

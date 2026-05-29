@@ -9,7 +9,6 @@
     "test": "vitest run",
     "lint": "eslint . --max-warnings 0",
     "check-types": "tsc --noEmit",
-    "build:extractor": "tsx scripts/build-extractor.mts",
     "export:openapi": "tsx scripts/export-openapi.mts"
   },
   "dependencies": {

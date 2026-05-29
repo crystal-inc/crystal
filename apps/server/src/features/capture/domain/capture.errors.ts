@@ -1,1 +1,1 @@
-export { CaptureFailedError, UnsafeUrlError } from '../../../shared/errors/base-error'
+export { CaptureFailedError, CaptureLimitExceededError, UnsafeUrlError } from '../../../shared/errors/base-error'
