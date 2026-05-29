@@ -53,11 +53,31 @@ export function computeLineBaselineY(
 }
 
 /**
- * Shift the run's `bt.y` so the BitmapFont's baseline lands at the line's
- * shared baseline (`lineBaselineRefY`). PixiJS positions a font's baseline
- * at `bt.y + base * scale` where `base = lineHeight - baseLineOffset`, so
- * `bt.y = baseline - base * scale` guarantees baseline alignment across
- * different fonts in the same line.
+ * Shift the run's `bt.y` so the painted glyphs' baseline lands on the line's
+ * shared baseline (`lineBaselineRefY`, computed by `computeLineBaselineY`).
+ *
+ * CRITICAL — must mirror PixiJS's ACTUAL render math, not the intuitive one.
+ * `AbstractBitmapTextPipe._updateContext` draws each glyph at font-unit y
+ * `baseLineOffset + char.yOffset + linePositionYShift`, then scales by
+ * `fontSize / baseMeasurementFontSize`. A glyph's baseline sits at `base`
+ * (= lineHeight − baseLineOffset) below its cell-top, and yOffset is measured
+ * from that same cell-top, so the baseline lands `baseLineOffset + base +
+ * linePositionYShift = lineHeight + linePositionYShift` (font units) below
+ * `bt.y`. Therefore:
+ *
+ *     bt.y = baseline − (lineHeight + linePositionYShift) · scale
+ *
+ * The earlier formula used `base` (= lineHeight − baseLineOffset) here, which
+ * dropped the `baseLineOffset` term and painted every glyph `baseLineOffset ·
+ * scale` too LOW — a FONT-DEPENDENT offset (≈ 3.75px for Inter at 16px). It
+ * stayed invisible until strokes (drawn at the true baseline via
+ * `computeLineBaselineY`) started rendering on Inter and exposed the gap.
+ *
+ * `linePositionYShift` replicates PixiJS exactly: `(lineHeight − fontMetrics
+ * .fontSize) / 2`, clamped to 0 when it would pull glyphs above baseLineOffset.
+ * For our atlases (fontMetrics.fontSize === baseMeasurementFontSize === the
+ * bake size) it's 0 for Inter but can be nonzero for other fonts — include it
+ * so alignment is pixel-perfect across families.
  *
  * Falls back to `defaultLineTopY` (the shared lineTopY value) when the
  * font hasn't landed in Cache yet.
@@ -76,8 +96,23 @@ export function computePerFontTopY(
   const font = lookupBitmapFont(familyName);
   if (!font) return defaultLineTopY;
   const scale = run.fontSize / font.baseMeasurementFontSize;
-  const baseFromTop = font.lineHeight - font.baseLineOffset;
-  return lineBaselineRefY - baseFromTop * scale;
+  const shift = pixiLinePositionYShift(font);
+  return lineBaselineRefY - (font.lineHeight + shift) * scale;
+}
+
+/**
+ * Mirror of PixiJS `AbstractBitmapTextPipe._updateContext`'s
+ * `linePositionYShift`: the extra vertical centering it adds to every glyph
+ * (font units). `(lineHeight − fontMetrics.fontSize) / 2`, clamped to 0 when
+ * it would lift glyphs above the baseLineOffset. We never set `style.lineHeight`
+ * on the per-run BitmapText, so PixiJS uses `font.lineHeight` /
+ * `font.fontMetrics.fontSize` here — read the same two off the BitmapFont.
+ */
+function pixiLinePositionYShift(font: PIXI.BitmapFont): number {
+  const fontSizeFu = font.fontMetrics?.fontSize ?? font.baseMeasurementFontSize;
+  let shift = (font.lineHeight - fontSizeFu) / 2;
+  if (shift - font.baseLineOffset < 0) shift = 0;
+  return shift;
 }
 
 /**
