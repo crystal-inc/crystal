@@ -5,7 +5,6 @@ import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import {
-  AI_PINK,
   GENERATING_BORDER_COLOR,
   GENERATING_BORDER_WIDTH,
   SKELETON_RADIUS,
@@ -13,6 +12,7 @@ import {
   SKELETON_BAR_GAP,
   SKELETON_BAR_MAX,
   SKELETON_DOT_COLOR_LO,
+  SKELETON_DOT_COLOR_HI,
   SKELETON_DOT_SPACING,
   SKELETON_DOT_MAX_RADIUS_FRAC,
   SKELETON_DOT_INTENSITY,
@@ -119,7 +119,7 @@ function channels(hex: number): [number, number, number] {
   return [(hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff];
 }
 const DOT_LO_RGB = channels(SKELETON_DOT_COLOR_LO);
-const DOT_HI_RGB = channels(AI_PINK);
+const DOT_HI_RGB = channels(SKELETON_DOT_COLOR_HI);
 
 /** Frame edge-glow colour channels (baked into per-stop rgba() strings). */
 const [GLOW_R, GLOW_G, GLOW_B] = channels(FRAME_EDGE_GLOW_COLOR);
@@ -436,10 +436,11 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
   }
 
   /**
-   * Element dot-field skeleton: a grid of SMALL dots filling the element's shape,
-   * each dot's value `v ∈ [0,1]` from organic PERLIN noise (`dotFieldValue`).
-   * Per dot: radius = `maxR * v`, colour = lerp(grey→pink, v), alpha =
-   * `(0.4 + 0.6*v) * intensity * fade`. Drawn with plain `Graphics` (one circle
+   * Element dot-field skeleton: a grid of SMALL, near-uniform dots filling the
+   * element's shape, each dot's value `v ∈ [0,1]` from organic PERLIN noise
+   * (`dotFieldValue`). Per dot: radius = `maxR * (0.55 + 0.45*v)` (near-uniform so
+   * the field stays calm/clean), colour = lerp(grey→muted-rose, v), alpha =
+   * `(0.12 + 0.4*v) * intensity * fade`. Drawn with plain `Graphics` (one circle
    * per cell), redrawn each tick. Box → clipped to a rounded rect; bars → dots
    * fill the bar regions. Under reduce-motion the caller passes a frozen
    * `timeSec` → a static cloud.
@@ -472,9 +473,11 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
           if (centerX > r.x + r.width) continue;
           if (rounded > 0 && this.outsideRoundedRect(centerX, centerY, r, rounded)) continue;
           const v = dotFieldValue(baseCellX + cx, baseCellY + cy, timeSec);
-          const radius = maxR * v;
-          if (radius < 0.25) continue; // trough dots are invisible — skip the draw
-          const alpha = (0.4 + 0.6 * v) * SKELETON_DOT_INTENSITY * fade;
+          // Near-uniform radius (size never collapses to 0) → the field reads as a
+          // calm even texture, not a busy LED matrix. Shimmer rides on colour+alpha.
+          const radius = maxR * (0.55 + 0.45 * v);
+          if (radius < 0.25) continue;
+          const alpha = (0.12 + 0.4 * v) * SKELETON_DOT_INTENSITY * fade;
           if (alpha <= 0.001) continue;
           g.circle(centerX, centerY, radius);
           g.fill({ color: lerpHex(v), alpha });
