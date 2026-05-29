@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convertFills } from '@/features/web-import/convert/convertPaint';
+import { convertFills, hasImageFill } from '@/features/web-import/convert/convertPaint';
 
 describe('convertFills', () => {
   it('converts a solid fill to an engine fill with a solid paint', () => {
@@ -28,5 +28,27 @@ describe('convertFills', () => {
 
   it('returns an empty array for an empty fill list', () => {
     expect(convertFills([])).toEqual([]);
+  });
+});
+
+describe('hasImageFill', () => {
+  it('returns the image fill when one is present', () => {
+    const imageFill = { type: 'image', assetId: 'asset-1' } as const;
+    expect(hasImageFill([imageFill])).toEqual(imageFill);
+  });
+
+  it('finds the image fill among solid fills', () => {
+    const imageFill = { type: 'image', assetId: 'asset-1' } as const;
+    expect(
+      hasImageFill([{ type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, imageFill]),
+    ).toEqual(imageFill);
+  });
+
+  it('returns undefined when there is no image fill', () => {
+    expect(hasImageFill([{ type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } }])).toBeUndefined();
+  });
+
+  it('returns undefined for an empty fill list', () => {
+    expect(hasImageFill([])).toBeUndefined();
   });
 });

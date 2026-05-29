@@ -24,3 +24,16 @@ export function convertFills(fills: readonly WebFill[]): Fill[] {
   }
   return result;
 }
+
+type WebImageFill = Extract<WebFill, { type: 'image' }>;
+
+/**
+ * Return the first `image`-type fill (a CSS background-image) on a node, or
+ * `undefined`. An image fill is NOT an engine fill — the engine `@repo/paint`
+ * Paint model has no image type — so it is handled via node-type promotion in
+ * the converter (a node with an image fill becomes an engine `image` node).
+ * Mirrors the helper of the same name in the existing import converters.
+ */
+export function hasImageFill(fills: readonly WebFill[]): WebImageFill | undefined {
+  return fills.find((f): f is WebImageFill => f.type === 'image');
+}
