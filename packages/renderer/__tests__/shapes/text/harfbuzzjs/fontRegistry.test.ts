@@ -364,4 +364,19 @@ describe('harfbuzzjs Font registry', () => {
     // The oldest doc-fonts are the ones that got evicted.
     expect(getRegistered('Family0', 400, false)).toBeNull();
   });
+
+  it('isCodepointCoveredByCmap: null for an unregistered slot, cmap-probed once registered', async () => {
+    const { registerFont, isCodepointCoveredByCmap } = await importRegistry();
+    // No face registered → coverage UNKNOWN (null). The bake-trigger
+    // (resolveRenderFonts) treats null as "keep on the marked tuple" so a
+    // codepoint isn't redistributed before its font loads — the same
+    // cold-start rule coverageSplit uses, which is what keeps the bake set in
+    // lockstep with the render set (BUG-D guard).
+    expect(isCodepointCoveredByCmap('Nope', 400, false, 0x41)).toBeNull();
+    // A registered face resolves to a definitive answer probed from the actual
+    // cmap (not declared unicode-range metadata). The stub buffer has no real
+    // cmap, so 'A' is not covered.
+    await registerFont('Stub', new Uint8Array([0, 1, 2, 3]).buffer, { weight: 400 });
+    expect(isCodepointCoveredByCmap('Stub', 400, false, 0x41)).toBe(false);
+  });
 });
