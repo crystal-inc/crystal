@@ -40,15 +40,11 @@
  *   - If the family isn't in the loader's manifest → loader's own no-op
  *     branch fires; we just log once and move on.
  */
-import { fontTupleKey, hasComponent, scanDocFonts, type BaseNode } from '@repo/engine/nodes';
+import { fontTupleKey, scanDocFonts } from '@repo/engine/nodes';
 import { getRegistered } from '../harfbuzzjs/fontRegistry';
 import { hasMsdfFont, findNearestMsdfInFamily } from '../msdf';
 import type { FontLoader } from './fontLoader';
-
-interface SceneLike {
-  getAllNodes(): ReadonlyMap<string, BaseNode>;
-  subscribeAll(cb: (dirtyIds: ReadonlySet<string>) => void): () => void;
-}
+import { attachTextNodeProbe, type SceneLike } from './textNodeProbe';
 
 interface AttachFontLoadObserverOpts {
   scene: SceneLike;
@@ -123,22 +119,8 @@ export function attachFontLoadObserver(
     }
   };
 
-  // Initial probe — covers the "doc scanned at bootstrap-then-CRDT-sync
-  // added more text before observer attach" race AND the "page switched
-  // to a doc with previously-unseen fonts" case.
-  probe();
-
-  return scene.subscribeAll((dirtyIds) => {
-    if (!hasTextNodeIn(scene, dirtyIds)) return;
-    probe();
-  });
-}
-
-function hasTextNodeIn(scene: SceneLike, dirtyIds: ReadonlySet<string>): boolean {
-  const all = scene.getAllNodes();
-  for (const id of dirtyIds) {
-    const node = all.get(id);
-    if (node && hasComponent(node, 'text')) return true;
-  }
-  return false;
+  // Initial probe (covers the "doc scanned at bootstrap-then-CRDT-sync added
+  // more text before observer attach" race AND the "page switched to a doc
+  // with previously-unseen fonts" case) + the text-node-gated subscription.
+  return attachTextNodeProbe(scene, probe);
 }

@@ -23,6 +23,18 @@ import type * as hb from 'harfbuzzjs';
 import { getHarfBuzz } from './loader';
 
 /**
+ * Does a cmap glyph-id lookup result represent a REAL covered glyph? HarfBuzz's
+ * `nominalGlyph(cp)` returns `undefined` for a cmap miss and `0` for the
+ * `.notdef` slot; a defined id `> 0` is the only "this font actually has this
+ * glyph" answer. One predicate so the "real glyph" test reads identically
+ * across the cmap-lookup sites (coverage probes, shaping, prewarm, stroke
+ * outline extraction).
+ */
+export function glyphIdCovers(gid: number | undefined): gid is number {
+  return gid !== undefined && gid > 0;
+}
+
+/**
  * Map<codepoint, isCovered>. `true` = font has a real glyph for the
  * codepoint (nominalGlyph returns a non-zero glyph id). `false` = .notdef
  * / missing (nominalGlyph returned undefined or 0).
@@ -61,7 +73,7 @@ export function isCodepointCoveredByFont(
     // would be .notdef, but HarfBuzz returns undefined for misses rather
     // than handing back glyph 0, so a defined id > 0 means covered).
     const gid = font.nominalGlyph(codepoint);
-    const covered = gid !== undefined && gid > 0;
+    const covered = glyphIdCovers(gid);
     map.set(codepoint, covered);
     return covered;
   } catch {
@@ -108,7 +120,7 @@ export function checkCodepointsCovered(
         continue;
       }
       const gid = font.nominalGlyph(cp);
-      const covered = gid !== undefined && gid > 0;
+      const covered = glyphIdCovers(gid);
       map.set(cp, covered);
       out[i] = covered;
     }

@@ -7,7 +7,11 @@ import type {
   LineHeightValue,
   TextAlign,
 } from './types';
-import { resolveLineHeight } from './measure';
+import {
+  DEFAULT_FONT_FAMILY,
+  DEFAULT_FONT_WEIGHT,
+} from '@repo/engine/nodes';
+import { AUTO_LINE_HEIGHT_MULTIPLIER, DEFAULT_FONT_SIZE, resolveLineHeight } from './measure';
 import { wrapRunsIntoLines } from './wrap';
 import { computeAlignmentOffset, computeJustifySlack } from './align';
 import { applyTruncation } from './truncate';
@@ -198,13 +202,13 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
 
 function defaultEmptyLineHeight(paragraph: Block): number {
   // An empty paragraph still needs a caret-tall line. Honour the first run's
-  // marks if present, otherwise fall back to 16px * 1.2.
+  // marks if present, otherwise fall back to DEFAULT_FONT_SIZE * AUTO_LINE_HEIGHT_MULTIPLIER.
   const first = (paragraph.content ?? [])[0];
   if (first && first.type === 'text') {
     const marks = Object.fromEntries((first.marks ?? []).map((m) => [m.type, m.attrs?.value]));
-    const fontSize = (marks.fontSize as number) ?? 16;
-    const fontFamily = (marks.fontFamily as string) ?? 'Inter';
-    const fontWeight = (marks.fontWeight as number) ?? 400;
+    const fontSize = (marks.fontSize as number) ?? DEFAULT_FONT_SIZE;
+    const fontFamily = (marks.fontFamily as string) ?? DEFAULT_FONT_FAMILY;
+    const fontWeight = (marks.fontWeight as number) ?? DEFAULT_FONT_WEIGHT;
     const fontItalic = (marks.fontStyle as string) === 'italic';
     return resolveLineHeight(
       marks.lineHeight as LineHeightValue | undefined,
@@ -214,7 +218,7 @@ function defaultEmptyLineHeight(paragraph: Block): number {
       fontItalic,
     );
   }
-  return 16 * 1.2;
+  return DEFAULT_FONT_SIZE * AUTO_LINE_HEIGHT_MULTIPLIER;
 }
 
 /**

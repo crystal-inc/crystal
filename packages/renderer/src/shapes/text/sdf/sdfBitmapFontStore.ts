@@ -18,6 +18,22 @@ export interface SdfFontKey {
 }
 
 /**
+ * Build an `SdfFontKey` with the empty `axesKey` sentinel — the one shape every
+ * current call site uses (msdfgen-wasm doesn't honor axes yet, so the bake is
+ * always the font's default configuration). Centralizes the `axesKey: ''`
+ * literal so the sentinel has a single definition; once axis-aware baking lands,
+ * the per-axis key only needs threading here.
+ */
+export function sdfFontKeyForHash(
+  family: string,
+  fontHash: string,
+  weight: number,
+  italic: boolean,
+): SdfFontKey {
+  return { family, fontHash, weight, italic, axesKey: '' };
+}
+
+/**
  * Atlas state carried alongside a BitmapFont entry. Lets the observer-driven
  * incremental append path (`appendGlyphsToFont`) extend an existing font's
  * atlas without re-baking from scratch. `allocator` holds the row cursor;

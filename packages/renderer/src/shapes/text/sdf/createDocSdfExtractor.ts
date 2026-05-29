@@ -24,15 +24,12 @@
  * latin-ext-only TTF would resolve to `.notdef` and silently lose
  * coverage on every new subset arrival.
  */
-import { fontTupleKey, scanDocCodepoints, type BaseNode } from '@repo/engine/nodes';
+import { fontTupleKey, scanDocCodepoints } from '@repo/engine/nodes';
 import { getCoveringFont, type RegisteredFont } from '../harfbuzzjs/fontRegistry';
 import { shapeCodepointsToGlyphs } from '../harfbuzzjs/shapeCodepointsToGlyphs';
 import { resolveRenderFonts } from '../fonts/resolveRenderFonts';
+import type { SceneLike } from '../fonts/textNodeProbe';
 import type { ExtractedGlyphsByTypeface } from './sdfPrewarm';
-
-interface SceneLike {
-  getAllNodes(): ReadonlyMap<string, BaseNode>;
-}
 
 /**
  * Build the per-font glyph extractor for a single open doc. The returned
@@ -47,7 +44,7 @@ interface SceneLike {
  * cost nothing beyond a single scan walk.
  */
 export function createDocSdfExtractor(
-  scene: SceneLike,
+  scene: Pick<SceneLike, 'getAllNodes'>,
 ): (entry: RegisteredFont) => Promise<ExtractedGlyphsByTypeface> {
   return async (entry) => {
     // Re-attribute codepoints to their render-time font (matching

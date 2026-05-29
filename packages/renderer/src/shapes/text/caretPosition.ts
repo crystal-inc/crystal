@@ -1,8 +1,7 @@
 import type { LayoutLine, LayoutResult, LayoutRun } from './types';
-import { AUTO_LINE_HEIGHT_MULTIPLIER } from './measure';
+import { AUTO_LINE_HEIGHT_MULTIPLIER, DEFAULT_FONT_SIZE } from './measure';
 import { lineStartX } from './layout';
 
-const DEFAULT_FONT_SIZE = 16;
 const DEFAULT_COLOR = '#000000';
 
 /**

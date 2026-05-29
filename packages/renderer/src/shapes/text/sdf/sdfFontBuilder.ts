@@ -1,12 +1,9 @@
-import { BitmapFont, BufferImageSource, Cache, Rectangle, Texture, groupD8 } from 'pixi.js';
+import { BitmapFont, BufferImageSource, Rectangle, Texture, groupD8 } from 'pixi.js';
 import { registerMsdfFont } from '../msdf';
-import { msdfBitmapCacheKeyFromFamily, parseMsdfBitmapFontFamily } from '../keys';
+import { parseMsdfBitmapFontFamily } from '../keys';
 import type { SdfGlyphMetrics } from './workerMessages';
-import {
-  DESTROY_AFTER_REPLACE_MS,
-  type SdfBitmapFontStore,
-  type SdfFontKey,
-} from './sdfBitmapFontStore';
+import { type SdfBitmapFontStore, type SdfFontKey } from './sdfBitmapFontStore';
+import { replaceCachedBitmapFont } from './replaceCachedBitmapFont';
 import { AtlasPageAllocator, type AtlasCellRect } from './atlasPageAllocator';
 
 /**
@@ -302,26 +299,7 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
   // The store dedups against the same font reference, so the matching
   // `sdfBitmapFontStore.set(key, font)` deferred destroy (if any) is a
   // no-op when this builder already scheduled the same font.
-  const cacheKey = msdfBitmapCacheKeyFromFamily(input.fontFamily);
-  const oldFont = Cache.has(cacheKey) ? (Cache.get(cacheKey) as BitmapFont | undefined) : undefined;
-  if (oldFont) {
-    Cache.remove(cacheKey);
-  }
-  Cache.set(cacheKey, font);
-  if (oldFont && oldFont !== font && input.fontStore) {
-    input.fontStore.scheduleDeferredDestroy(oldFont);
-  } else if (oldFont && oldFont !== font) {
-    // No store wired — synchronous-with-defer fallback. Untracked timer:
-    // ok because callers that go through this path don't tear the engine
-    // down within the 500ms window (test fixtures + legacy callers).
-    setTimeout(() => {
-      try {
-        oldFont.destroy();
-      } catch {
-        // Already destroyed by another path — swallow.
-      }
-    }, DESTROY_AFTER_REPLACE_MS);
-  }
+  replaceCachedBitmapFont(input.fontFamily, font, input.fontStore);
   const parsed = parseMsdfBitmapFontFamily(input.fontFamily);
   registerMsdfFont({
     family: parsed.family,

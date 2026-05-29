@@ -1,3 +1,8 @@
+import {
+  DEFAULT_FONT_FAMILY,
+  DEFAULT_FONT_STYLE,
+  DEFAULT_FONT_WEIGHT,
+} from '@repo/engine/nodes';
 import { resolveLetterSpacing, resolveLineHeight } from '../measure';
 import type { UnwrappedRun } from '../wrap';
 import type { LetterSpacingValue, LineHeightValue, TextCase, TextDecoration } from '../types';
@@ -22,9 +27,9 @@ export function extractRuns(paragraph: Block, pmContentStart: number): Unwrapped
       (child.marks ?? []).map((m) => [m.type, m.attrs?.value]),
     ) as Record<string, unknown>;
     const fontSize = (marks.fontSize as number) ?? 16;
-    const fontFamily = (marks.fontFamily as string) ?? 'Inter';
-    const fontWeight = (marks.fontWeight as number) ?? 400;
-    const fontStyle = ((marks.fontStyle as UnwrappedRun['fontStyle'] | undefined) ?? 'normal');
+    const fontFamily = (marks.fontFamily as string) ?? DEFAULT_FONT_FAMILY;
+    const fontWeight = (marks.fontWeight as number) ?? DEFAULT_FONT_WEIGHT;
+    const fontStyle = ((marks.fontStyle as UnwrappedRun['fontStyle'] | undefined) ?? DEFAULT_FONT_STYLE);
     const color = (marks.color as string) ?? '#000000';
     const lineHeightPx = resolveLineHeight(
       marks.lineHeight as LineHeightValue | undefined,

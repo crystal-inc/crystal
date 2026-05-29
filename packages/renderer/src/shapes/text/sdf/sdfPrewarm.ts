@@ -1,7 +1,12 @@
 import { Cache, type BitmapFont } from 'pixi.js';
 import type { RegisteredFont } from '../harfbuzzjs/fontRegistry';
 import { getCoveringFont, getRegistered } from '../harfbuzzjs/fontRegistry';
-import { msdfBitmapCacheKeyFromFamily, msdfBitmapFontFamily } from '../keys';
+import { glyphIdCovers } from '../harfbuzzjs/coverageCheck';
+import {
+  getCachedMsdfBitmapFontByFamily,
+  msdfBitmapCacheKeyFromFamily,
+  msdfBitmapFontFamily,
+} from '../keys';
 import type { SdfWorkerHost } from './sdfWorkerHost';
 import type { SdfWorkerPool } from './sdfWorkerPool';
 import type {
@@ -10,7 +15,8 @@ import type {
   BuildDynamicBitmapFontResult,
 } from './sdfFontBuilder';
 import { appendGlyphsToFont } from './sdfFontBuilder';
-import type { SdfBitmapFontStore } from './sdfBitmapFontStore';
+import type { SdfGenResponse } from './workerMessages';
+import { sdfFontKeyForHash, type SdfBitmapFontStore } from './sdfBitmapFontStore';
 import { setActiveFontStore } from './activeFontStore';
 import { notifyMsdfUpdated } from '../msdf';
 import { seedStaticAtlasAtlasState } from './seedStaticAtlasAtlasState';
@@ -157,44 +163,9 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       const bakes = await Promise.all(
         [...byTypeface.entries()]
           .filter(([, cpToGlyph]) => cpToGlyph.size > 0)
-          .map(async ([typefaceEntry, cpToGlyph]) => {
-            const codepoints: number[] = [];
-            const glyphIds: number[] = [];
-            for (const [cp, gid] of cpToGlyph) {
-              codepoints.push(cp);
-              glyphIds.push(gid);
-            }
-            const response = await opts.workerHost.generate({
-              // The SHA-256 buffer hash is the worker's font-cache key. The
-              // hash alone is correct: msdfgen ignores axes (it bakes the
-              // font's default configuration), so the same buffer always
-              // produces the same bake regardless of `axes`. Axes will need
-              // to join the key only once msdfgen gains real axis support.
-              fontKey: typefaceEntry.hash,
-              fontBuffer: typefaceEntry.buffer.slice(0), // copy — worker will transfer
-              glyphIds,
-              // Codepoints parallel to glyphIds — the worker bakes via
-              // msdfgen-wasm which takes Unicode codepoints (FreeType
-              // resolves the cmap internally), not font-specific glyph IDs.
-              codepoints,
-              // Forward whatever axes the bootstrap stamped on this slot.
-              // Empty `{}` for static / single-weight binaries; per-(family,
-              // weight, italic) pairs that share one variable-TTF buffer
-              // carry their own axis vector. msdfgen-wasm does NOT yet honor
-              // axes (it bakes at the font's default configuration); the
-              // field is preserved here so callers can still identify each
-              // tuple's source TTF and so axis-aware bakers can plug in
-              // later without re-threading the pipeline.
-              axes: typefaceEntry.defaultAxes ?? {},
-              sdfSize: opts.sdfSize,
-              pxRange: opts.pxRange,
-            });
-            return {
-              typefaceEntry,
-              codepoints,
-              response,
-            };
-          }),
+          .map(([typefaceEntry, cpToGlyph]) =>
+            bakeTypeface(opts.workerHost, typefaceEntry, cpToGlyph, opts.sdfSize, opts.pxRange),
+          ),
       );
       if (bakes.length === 0) return;
 
@@ -204,14 +175,7 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       // first bake; the prior architecture's assumption (one bake = one
       // font, one set of metrics) holds.
       const first = bakes[0]!;
-      const slices: BakeSlice[] = bakes.map((bake) => ({
-        codepoints: bake.codepoints,
-        glyphIds: bake.response.glyphIds,
-        metrics: bake.response.metrics,
-        offsets: bake.response.offsets,
-        sdfBitmaps: bake.response.sdfBitmaps,
-        glyphPathsSvg: bake.response.glyphPathsSvg,
-      }));
+      const slices: BakeSlice[] = bakes.map(responseToBakeSlice);
 
       // Existing-font fast path: when a BitmapFont is already in PIXI Cache
       // for the slot (static atlas bootstrap, or a prior bake), extend it
@@ -223,9 +187,8 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       // arrival uses a different TTF buffer (and thus a different hash) but
       // shares the same BitmapFont in PIXI Cache as the canonical entry.
       const bitmapFontFamily = msdfBitmapFontFamily(entry.family, entry.weight, entry.italic);
-      const cacheKey = msdfBitmapCacheKeyFromFamily(bitmapFontFamily);
-      const existingFont = opts.bitmapFontStore && Cache.has(cacheKey)
-        ? (Cache.get(cacheKey) as BitmapFont | undefined)
+      const existingFont = opts.bitmapFontStore
+        ? getCachedMsdfBitmapFontByFamily(bitmapFontFamily)
         : undefined;
       let sharedAtlasState = opts.bitmapFontStore
         ? opts.bitmapFontStore.findAtlasStateByFamily(entry.family, entry.weight, entry.italic)
@@ -240,7 +203,12 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       if (opts.bitmapFontStore && existingFont && !sharedAtlasState) {
         console.warn(
           '[sdfPrewarm] existing BitmapFont found in Cache but no atlasState committed — auto-seeding to avoid clobbering bundled glyphs',
-          { family: entry.family, weight: entry.weight, italic: entry.italic, cacheKey },
+          {
+            family: entry.family,
+            weight: entry.weight,
+            italic: entry.italic,
+            cacheKey: msdfBitmapCacheKeyFromFamily(bitmapFontFamily),
+          },
         );
         seedStaticAtlasAtlasState({
           store: opts.bitmapFontStore,
@@ -292,16 +260,7 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         const fontStoreForPaths = opts.bitmapFontStore;
         if (fontStoreForPaths) {
           const pathsKey = pathsStoreKeyFor(entry);
-          const existingPaths = fontStoreForPaths.getPaths(pathsKey);
-          const mergedPaths = new Map<number, string>(existingPaths ?? new Map());
-          for (const slice of slices) {
-            for (let i = 0; i < slice.codepoints.length; i++) {
-              const cp = slice.codepoints[i]!;
-              const svg = slice.glyphPathsSvg[i] ?? '';
-              if (svg.length === 0) continue; // skip whitespace / .notdef
-              if (!mergedPaths.has(cp)) mergedPaths.set(cp, svg);
-            }
-          }
+          const mergedPaths = mergeGlyphPaths(fontStoreForPaths.getPaths(pathsKey), slices);
           fontStoreForPaths.setPaths(
             pathsKey,
             mergedPaths,
@@ -424,7 +383,7 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         if (String.fromCodePoint(cp) in chars) continue;
         const covering = getCoveringFont(entry.family, entry.weight, entry.italic, cp) ?? entry;
         const gid = covering.font.nominalGlyph(cp);
-        if (gid === undefined || gid === 0) continue;
+        if (!glyphIdCovers(gid)) continue;
         let bucket = newByTypeface.get(covering);
         if (!bucket) {
           bucket = new Map<number, number>();
@@ -442,45 +401,22 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       // scales with the new glyph count (typically 1-3 per keystroke),
       // not the full doc coverage.
       const bakes = await Promise.all(
-        [...newByTypeface.entries()].map(async ([typefaceEntry, cpToGlyph]) => {
-          const codepoints: number[] = [];
-          const glyphIds: number[] = [];
-          for (const [cp, gid] of cpToGlyph) {
-            codepoints.push(cp);
-            glyphIds.push(gid);
-          }
-          const response = await opts.workerHost.generate({
-            // SHA-256 buffer hash is the worker's font-cache key — see the
-            // onFontRegistered call site for why axes aren't part of it yet.
-            fontKey: typefaceEntry.hash,
-            fontBuffer: typefaceEntry.buffer.slice(0),
-            glyphIds,
-            codepoints,
-            axes: typefaceEntry.defaultAxes ?? {},
-            sdfSize: opts.sdfSize,
-            pxRange: opts.pxRange,
-          });
-          return { codepoints, response };
-        }),
+        [...newByTypeface.entries()].map(([typefaceEntry, cpToGlyph]) =>
+          bakeTypeface(opts.workerHost, typefaceEntry, cpToGlyph, opts.sdfSize, opts.pxRange),
+        ),
       );
+      const slices = bakes.map(responseToBakeSlice);
 
       // Try to fit each bake's glyphs into the existing atlas via
       // appendGlyphsToFont. If ANY slice reports overflow (return false),
       // the caller falls back to a full rebuild — partial appends would
       // leave the font in an inconsistent state where some new codepoints
       // are in the chars dict and others aren't.
-      for (const bake of bakes) {
+      for (const slice of slices) {
         const ok = appendGlyphsToFont(
           font,
           atlasState.allocator,
-          {
-            codepoints: bake.codepoints,
-            glyphIds: bake.response.glyphIds,
-            metrics: bake.response.metrics,
-            offsets: bake.response.offsets,
-            sdfBitmaps: bake.response.sdfBitmaps,
-            glyphPathsSvg: bake.response.glyphPathsSvg,
-          },
+          slice,
           atlasState.pageWidth,
           atlasState.pageHeight,
         );
@@ -501,16 +437,7 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       // canonical hash is defense-in-depth against future refactors that
       // might re-route subset entries through this path.
       const pathsKey = pathsStoreKeyFor(entry);
-      const existingPaths = store.getPaths(pathsKey);
-      const mergedPaths = new Map<number, string>(existingPaths ?? new Map());
-      for (const bake of bakes) {
-        for (let i = 0; i < bake.codepoints.length; i++) {
-          const cp = bake.codepoints[i]!;
-          const svg = bake.response.glyphPathsSvg[i] ?? '';
-          if (svg.length === 0) continue; // skip whitespace / .notdef
-          if (!mergedPaths.has(cp)) mergedPaths.set(cp, svg);
-        }
-      }
+      const mergedPaths = mergeGlyphPaths(store.getPaths(pathsKey), slices);
       // Fall back to the bake's reported upem when the slot has none —
       // a static-seeded Inter slot commits paths with `upem: undefined`,
       // so the FIRST typed-new-codepoint append (which routes here, the
@@ -542,14 +469,88 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
   };
 }
 
-function fontStoreKeyFor(entry: RegisteredFont) {
+/** One typeface's bake result — the worker response plus the codepoints baked. */
+interface TypefaceBake {
+  typefaceEntry: RegisteredFont;
+  codepoints: number[];
+  response: SdfGenResponse;
+}
+
+/**
+ * Flatten one typeface's `(codepoint → glyphId)` map into the parallel arrays
+ * the SDF worker takes, fire ONE `generate` call, and return the response
+ * alongside the baked codepoints. The single home for the worker-input
+ * construction shared by `bakeFont` (full bake) and `tryAppendNewCodepoints`
+ * (incremental append).
+ *
+ * `fontKey` is the typeface's SHA-256 buffer hash — msdfgen ignores axes (bakes
+ * the font's default configuration) so the hash alone is the right cache key
+ * until axis-aware baking lands. `axes` is still forwarded so callers can
+ * identify each tuple's source TTF.
+ */
+async function bakeTypeface(
+  workerHost: SdfWorkerHost | SdfWorkerPool,
+  typefaceEntry: RegisteredFont,
+  cpToGlyph: Map<number, number>,
+  sdfSize: number,
+  pxRange: number,
+): Promise<TypefaceBake> {
+  const codepoints: number[] = [];
+  const glyphIds: number[] = [];
+  for (const [cp, gid] of cpToGlyph) {
+    codepoints.push(cp);
+    glyphIds.push(gid);
+  }
+  const response = await workerHost.generate({
+    fontKey: typefaceEntry.hash,
+    fontBuffer: typefaceEntry.buffer.slice(0), // copy — worker will transfer
+    glyphIds,
+    codepoints,
+    axes: typefaceEntry.defaultAxes ?? {},
+    sdfSize,
+    pxRange,
+  });
+  return { typefaceEntry, codepoints, response };
+}
+
+/** Map one typeface bake into the `BakeSlice` the font builder / appender takes. */
+function responseToBakeSlice(bake: TypefaceBake): BakeSlice {
   return {
-    family: entry.family,
-    fontHash: entry.hash,
-    weight: entry.weight,
-    italic: entry.italic,
-    axesKey: '',
+    codepoints: bake.codepoints,
+    glyphIds: bake.response.glyphIds,
+    metrics: bake.response.metrics,
+    offsets: bake.response.offsets,
+    sdfBitmaps: bake.response.sdfBitmaps,
+    glyphPathsSvg: bake.response.glyphPathsSvg,
   };
+}
+
+/**
+ * Merge each slice's `glyphPathsSvg` into the existing path map (codepoint →
+ * SVG), copied so the caller's stored map is never mutated in place. Empty
+ * paths (whitespace / `.notdef`) are skipped; earlier entries win on overlap,
+ * matching the chars-dict policy in the page-pack loop. Shared by the two
+ * append path-merge sites (`onFontRegistered` subset arrival +
+ * `tryAppendNewCodepoints`).
+ */
+function mergeGlyphPaths(
+  existing: ReadonlyMap<number, string> | null,
+  slices: readonly Pick<BakeSlice, 'codepoints' | 'glyphPathsSvg'>[],
+): Map<number, string> {
+  const merged = new Map<number, string>(existing ?? new Map());
+  for (const slice of slices) {
+    for (let i = 0; i < slice.codepoints.length; i++) {
+      const cp = slice.codepoints[i]!;
+      const svg = slice.glyphPathsSvg[i] ?? '';
+      if (svg.length === 0) continue; // skip whitespace / .notdef
+      if (!merged.has(cp)) merged.set(cp, svg);
+    }
+  }
+  return merged;
+}
+
+function fontStoreKeyFor(entry: RegisteredFont) {
+  return sdfFontKeyForHash(entry.family, entry.hash, entry.weight, entry.italic);
 }
 
 /**
@@ -566,13 +567,12 @@ function fontStoreKeyFor(entry: RegisteredFont) {
  */
 function pathsStoreKeyFor(entry: RegisteredFont) {
   const canonical = getRegistered(entry.family, entry.weight, entry.italic);
-  return {
-    family: entry.family,
-    fontHash: canonical?.hash ?? entry.hash,
-    weight: entry.weight,
-    italic: entry.italic,
-    axesKey: '',
-  };
+  return sdfFontKeyForHash(
+    entry.family,
+    canonical?.hash ?? entry.hash,
+    entry.weight,
+    entry.italic,
+  );
 }
 
 /**

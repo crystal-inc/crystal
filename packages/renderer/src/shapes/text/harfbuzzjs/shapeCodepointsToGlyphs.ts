@@ -16,6 +16,7 @@
  */
 import type { RegisteredFont } from './fontRegistry';
 import { loadHarfBuzz } from './loader';
+import { glyphIdCovers } from './coverageCheck';
 
 /**
  * Look up the glyph IDs the font assigns to `codepoints`. Returns a
@@ -57,7 +58,7 @@ export async function shapeCodepointsToGlyphs(
     // Skip cmap misses and .notdef resolutions — symmetric with
     // extractAllCodepointsFromFace, which only yields codepoints with
     // valid cmap entries.
-    if (gid === undefined || gid === 0) continue;
+    if (!glyphIdCovers(gid)) continue;
     out.set(cp, gid);
   }
   return out;

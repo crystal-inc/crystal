@@ -10,7 +10,7 @@
 import type { LayoutResult } from '../types';
 import type { StrokeRunPlacement } from '../msdf';
 import { getActiveFontStore } from '../sdf/activeFontStore';
-import type { SdfBitmapFontStore, SdfFontKey } from '../sdf/sdfBitmapFontStore';
+import { sdfFontKeyForHash, type SdfBitmapFontStore, type SdfFontKey } from '../sdf/sdfBitmapFontStore';
 import { getRegistered } from '../harfbuzzjs/fontRegistry';
 import { getMsdfFontFamily } from '../msdf';
 import { forEachRunPlacement, lineToPhysicalRect } from './runPlacement';
@@ -149,12 +149,6 @@ function resolveFirstRunStoreKey(
   if (!registered) return null;
   return {
     store,
-    key: {
-      family: firstRun.fontFamily,
-      fontHash: registered.hash,
-      weight: firstRun.fontWeight,
-      italic,
-      axesKey: '',
-    },
+    key: sdfFontKeyForHash(firstRun.fontFamily, registered.hash, firstRun.fontWeight, italic),
   };
 }
