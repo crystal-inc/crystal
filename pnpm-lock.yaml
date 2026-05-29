@@ -227,6 +227,9 @@ importers:
       '@fastify/awilix':
         specifier: ^8.2.0
         version: 8.2.0(awilix@13.0.3)(fastify@5.8.5)
+      '@orpc/contract':
+        specifier: ^1.14.4
+        version: 1.14.4(@opentelemetry/api@1.9.1)
       '@orpc/openapi':
         specifier: ^1.14.4
         version: 1.14.4(@opentelemetry/api@1.9.1)(fastify@5.8.5)(ws@8.20.0)
