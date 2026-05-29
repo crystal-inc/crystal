@@ -3,33 +3,50 @@
  *
  * Sibling to the existing import action — same visual language (raw Tailwind,
  * `importing` boolean + `error` string state). Delegates the entire flow
- * (capture → convert → new workspace → insert) to `importWebPage`; the only
- * domain logic here is calling it and surfacing its rejection.
+ * (capture → convert → new workspace → insert) to `importWebPage`; the domain
+ * logic here is calling it, surfacing a friendly message on rejection, and
+ * gating navigation behind a warning summary so the user SEES any fidelity
+ * losses before leaving the picker.
  */
 import { useState } from 'react';
 import { importWebPage } from '@/features/web-import/core/importWebPage';
+import { captureErrorMessage } from '@/features/web-import/api/captureClient';
 
 interface ImportFromWebButtonProps {
-  /** Called with the new workspace id once the import succeeds. */
+  /** Called with the new workspace id once the user proceeds. */
   onImported: (workspaceId: string) => void;
+}
+
+/** A completed-but-imperfect import the user hasn't navigated away from yet. */
+interface PendingResult {
+  workspaceId: string;
+  warnings: string[];
 }
 
 export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
   const [url, setUrl] = useState('');
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingResult | null>(null);
 
   const handleImport = async () => {
     const trimmed = url.trim();
     if (!trimmed || importing) return;
     setImporting(true);
     setError(null);
+    setPending(null);
     try {
-      const { workspaceId } = await importWebPage(trimmed);
-      onImported(workspaceId);
+      const { workspaceId, warnings } = await importWebPage(trimmed);
+      if (warnings.length > 0) {
+        console.warn('web import warnings:', warnings);
+        // Hold navigation so the user reads the warnings first.
+        setPending({ workspaceId, warnings });
+      } else {
+        onImported(workspaceId);
+      }
     } catch (err) {
       console.error('web import error:', err);
-      setError(err instanceof Error ? err.message : 'Import failed');
+      setError(captureErrorMessage(err));
     } finally {
       setImporting(false);
     }
@@ -64,6 +81,29 @@ export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
           className='p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-sm text-red-400'
         >
           {error}
+        </div>
+      )}
+      {pending && (
+        <div
+          role='status'
+          className='flex flex-col gap-2 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-sm text-amber-500'
+        >
+          <span className='font-medium'>
+            Imported with {pending.warnings.length} warning
+            {pending.warnings.length === 1 ? '' : 's'}
+          </span>
+          <ul className='list-disc list-inside space-y-0.5 text-amber-500/90'>
+            {pending.warnings.map((warning, i) => (
+              <li key={i}>{warning}</li>
+            ))}
+          </ul>
+          <button
+            type='button'
+            onClick={() => onImported(pending.workspaceId)}
+            className='self-start px-3 py-1.5 rounded-lg border border-amber-500/30 text-xs font-medium text-amber-500 hover:bg-amber-500/10 transition-colors cursor-pointer'
+          >
+            Open workspace
+          </button>
         </div>
       )}
     </div>
