@@ -25,6 +25,7 @@ import {
   SKELETON_GHOST_COLOR_DARK,
   SKELETON_GHOST_COLOR_LIGHT,
   SKELETON_GHOST_ALPHA,
+  SKELETON_DOT_MIN_REGION_PX,
   FRAME_EDGE_GLOW_COLOR,
   FRAME_EDGE_GLOW_SIZE_PX,
   FRAME_EDGE_GLOW_ALPHA,
@@ -493,17 +494,28 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
       SKELETON_BLOB_SPEED * params.speedMul,
     );
 
+    // Gentle per-element ghost breathe so even dot-less pills feel alive (desynced
+    // by phase). 0.78–1.0 of the base ghost alpha.
+    const breathe = 0.89 + 0.11 * Math.sin(timeSec * 1.5 + params.phase);
+
     for (const r of this.skeletonRects(shape, bounds)) {
       if (r.width <= 0 || r.height <= 0) continue;
 
       // Ghost body UNDER the dots — a faint filled (rounded) rect so the skeleton
       // reads as a solid placeholder of the element, not loose dots on bare canvas.
-      if (rounded > 0) {
-        g.roundRect(r.x, r.y, r.width, r.height, Math.min(rounded, r.width / 2, r.height / 2));
-      } else {
-        g.rect(r.x, r.y, r.width, r.height);
+      // Thin regions get a fully rounded "pill" so a text-line skeleton reads right.
+      const ghostRadius =
+        r.height < SKELETON_DOT_MIN_REGION_PX
+          ? r.height / 2
+          : Math.min(rounded || SKELETON_RADIUS, r.width / 2, r.height / 2);
+      g.roundRect(r.x, r.y, r.width, r.height, ghostRadius);
+      g.fill({ color: ghostColor, alpha: SKELETON_GHOST_ALPHA * breathe * fade });
+
+      // Thin / short regions (text-line bars, slim elements) → clean ghost pill,
+      // NO dot field (a cramped blob in a ~12px strip reads as a smudge).
+      if (r.width < SKELETON_DOT_MIN_REGION_PX || r.height < SKELETON_DOT_MIN_REGION_PX) {
+        continue;
       }
-      g.fill({ color: ghostColor, alpha: SKELETON_GHOST_ALPHA * fade });
 
       // Blob center (px) within this region + its (seeded) gaussian sigma (px).
       const blobX = r.x + fx * r.width;

@@ -120,7 +120,12 @@ export const SKELETON_DOT_COLOR_HI = AI_PINK; // hot center of the drifting blob
 // theme-aware: a faint LIGHT wash on dark themes, a faint DARK wash on light.
 export const SKELETON_GHOST_COLOR_DARK = 0xffffff;
 export const SKELETON_GHOST_COLOR_LIGHT = 0x000000;
-export const SKELETON_GHOST_ALPHA = 0.06;
+export const SKELETON_GHOST_ALPHA = 0.07;
+/** Min region dimension (screen px) to draw the dot-blob field. Thin/short regions
+ *  (text-line bars, slim elements) render as a clean ghost pill instead — a
+ *  cramped dot field in a ~12px-tall strip reads as a smudge, a pill reads as a
+ *  proper loading bar. */
+export const SKELETON_DOT_MIN_REGION_PX = 40;
 /** Cell pitch (screen px) of the element dot grid — airy, tiny dots. */
 export const SKELETON_DOT_SPACING = 12;
 /** Dot radius (screen px) far from the blob — the faint baseline grid. */
