@@ -457,17 +457,29 @@ export function appendGlyphsToFont(
   // landed on. PixiJS's `pages` field is typed readonly but the runtime
   // array is mutable; the renderer reads it per-glyph via
   // `charData.texture`, so a fresh push is picked up immediately.
+  // Grow `font.pages` so it covers EVERY page the allocator will place glyphs
+  // on. Critically this compares against the FONT's current page count, not
+  // the allocator's pre-append count: `seedStaticAtlasAtlasState` hands us an
+  // allocator that already `seekToNextPage`'d past the bundled static page 0,
+  // so `allocator.pageCount` (2) exceeds `font.pages.length` (1) BEFORE this
+  // call opens anything. A small append that fits on the seeded page 1 opens
+  // no NEW allocator page, so the old `postAllocPages > preAllocPages` check
+  // skipped the grow and the blit hit a missing `font.pages[1]` → `return
+  // false` → slow full-rebake fallback (the first append into a bundled static
+  // atlas was silently broken). Growing to `allocator.pageCount` whenever the
+  // font has fewer pages closes that gap and stays a no-op for in-sync fonts.
   const postAllocPages = allocator.pageCount;
-  if (postAllocPages > preAllocPages) {
+  // `font.pages` is declared readonly in the typings but the array itself is
+  // plain; cast for the mutating push.
+  const livePages = font.pages as Array<{ texture: Texture }>;
+  if (postAllocPages > livePages.length) {
     // [sdf-debug] Probe #6c — append grew the atlas onto a new page(s).
     console.log('[sdf-debug] appendGlyphsToFont.growPages', {
       preAllocPages,
       postAllocPages,
+      fontPagesBefore: livePages.length,
       plannedGlyphs: plan.length,
     });
-    // `font.pages` is declared readonly in the typings but the array
-    // itself is plain; cast for the mutating push.
-    const livePages = font.pages as Array<{ texture: Texture }>;
     while (livePages.length < postAllocPages) {
       const bytes = newPageBuffer(pageWidth, pageHeight);
       const source = new BufferImageSource({

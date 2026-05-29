@@ -39,6 +39,7 @@ import { type BitmapFont } from 'pixi.js';
 import { hasComponent, fontTupleKey, scanDocCodepoints, type BaseNode } from '@repo/engine/nodes';
 import { getCachedMsdfBitmapFont } from '../keys';
 import { getAllRegistered } from '../harfbuzzjs/fontRegistry';
+import { resolveRenderFonts } from '../fonts/resolveRenderFonts';
 import type { SdfPrewarm } from './sdfPrewarm';
 
 interface SceneLike {
@@ -67,12 +68,16 @@ export function attachSdfReBakeObserver(
   console.log(`[sdf-debug] reBakeObserver.attach obsId=${obsId} sceneTag=${sceneTag}`);
   const inFlight = new Map<string, Promise<void>>();
 
-  const innerUnsub = scene.subscribeAll((dirtyIds) => {
-    const textTouched = hasTextNodeIn(scene, dirtyIds);
-    const dirtyArr = Array.from(dirtyIds);
-    console.log(`[sdf-debug] reBakeObserver.subscribeAll obsId=${obsId} sceneTag=${sceneTag} dirtyCount=${dirtyIds.size} dirtyIds=${dirtyArr.slice(0, 5).join(',')}${dirtyArr.length > 5 ? '...' : ''} textNodeTouched=${textTouched}`);
-    if (!textTouched) return;
-
+  // The per-tuple bake pass: for every registered font, append any doc
+  // codepoints its atlas is missing. Called on each scene mutation AND once at
+  // attach. The attach call matters because a pre-populated doc (page reload,
+  // undo-to-state) carries codepoints needing a bake with NO subsequent
+  // mutation to drive subscribeAll — and critically it covers boot-registered
+  // Inter, whose `onFontRegistered` fired before the doc was attached, so the
+  // prewarm bridge never baked the doc's Inter-fallback codepoints (e.g. Greek
+  // in a Lobster node → Inter). Without the attach pass those paint blank
+  // forever (BUG D).
+  const runReBakePass = (): void => {
     const registered = getAllRegistered();
     // Per-call rescan of doc codepoints — cheap (PM JSON walk, no Yjs read
     // amplification per the scanDocCodepoints contract) and exactly what
@@ -80,7 +85,14 @@ export function attachSdfReBakeObserver(
     // Doing it once here lets us early-exit per tuple BEFORE entering the
     // prewarm path, saving worker spin-up for tuples whose codepoint set
     // didn't actually grow.
-    const codepointsByTuple = scanDocCodepoints(scene);
+    //
+    // `resolveRenderFonts` re-attributes codepoints from their marked font to
+    // the font that will actually render them — so a Lobster node's Greek
+    // "Ξξ" (Lobster has no Greek) lands under Inter here and Inter's Greek
+    // subset gets baked, matching coverageSplit's render-time fallback. Without
+    // this, the fallback font's atlas is never asked to bake those glyphs and
+    // they paint blank forever (BUG D).
+    const codepointsByTuple = resolveRenderFonts(scanDocCodepoints(scene));
 
     // Coalesce sibling registry entries for the same (family, weight,
     // italic) tuple — the rebake refreshes ALL subsets at once (the
@@ -182,6 +194,17 @@ export function attachSdfReBakeObserver(
         });
       inFlight.set(tupleKey, work);
     }
+  };
+
+  // Initial pass over the already-loaded doc (see runReBakePass doc).
+  runReBakePass();
+
+  const innerUnsub = scene.subscribeAll((dirtyIds) => {
+    const textTouched = hasTextNodeIn(scene, dirtyIds);
+    const dirtyArr = Array.from(dirtyIds);
+    console.log(`[sdf-debug] reBakeObserver.subscribeAll obsId=${obsId} sceneTag=${sceneTag} dirtyCount=${dirtyIds.size} dirtyIds=${dirtyArr.slice(0, 5).join(',')}${dirtyArr.length > 5 ? '...' : ''} textNodeTouched=${textTouched}`);
+    if (!textTouched) return;
+    runReBakePass();
   });
 
   return () => {

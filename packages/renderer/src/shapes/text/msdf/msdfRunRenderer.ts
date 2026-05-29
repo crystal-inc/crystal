@@ -48,6 +48,28 @@ function probeFontCoverage(bitmapFontFamily: string, text: string): number {
   return missing.length;
 }
 
+/**
+ * How many codepoints in `text` the (family, weight, italic) font's MSDF
+ * atlas doesn't yet have — `text.length` when the slot isn't even registered.
+ * Zero means the run can paint every glyph right now.
+ *
+ * Exposed for the swap-readiness check (`render/fontReadiness.ts`): the
+ * atomic-font-swap hold needs per-run atlas coverage BEFORE building any
+ * BitmapText, so it can decide whether to keep painting the previous
+ * fully-good layout. Wraps the same private probe `buildBitmapTextForRun`
+ * uses, so the readiness decision and the actual paint never disagree.
+ */
+export function runMissingCharCount(
+  family: string,
+  weight: number,
+  italic: boolean,
+  text: string,
+): number {
+  const bitmapFontFamily = getMsdfFontFamily(family, weight, italic);
+  if (!bitmapFontFamily) return text.length;
+  return probeFontCoverage(bitmapFontFamily, text);
+}
+
 export interface RunPlacement {
   /** Inline-axis position of the run's leading edge (logical text coordinates). */
   x: number;
