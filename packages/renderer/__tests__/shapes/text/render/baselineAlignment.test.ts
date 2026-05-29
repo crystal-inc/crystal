@@ -7,10 +7,15 @@
  * If this drifts, fallback glyphs sit above/below the surrounding primary
  * glyphs (the pre-fix Inter-under-Lobster bug).
  *
- * PixiJS positions a font's baseline at `bt.y + base * scale` where
- * `base = lineHeight - baseLineOffset` and `scale = fontSize / baseMeasurementFontSize`.
- * The alignment is correct iff, for each run:
- *   computePerFontTopY(run) + (run.font.base * scale) === lineBaselineRefY
+ * PixiJS renders a font's baseline at `bt.y + (lineHeight + linePositionYShift)
+ * * scale` (verified against `AbstractBitmapTextPipe._updateContext` —
+ * NOT `bt.y + base * scale`; the earlier model dropped the `baseLineOffset`
+ * term and painted glyphs `baseLineOffset * scale` too low, a font-dependent
+ * offset exposed once Inter strokes rendered). `scale = fontSize /
+ * baseMeasurementFontSize`; `linePositionYShift = (lineHeight - fontMetrics
+ * .fontSize) / 2` clamped to 0 below baseLineOffset. The alignment is correct
+ * iff, for each run, the PixiJS-rendered baseline (`pixiBaselineY` below)
+ * lands on `lineBaselineRefY`.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -76,10 +81,18 @@ function run(
   } as unknown as LayoutRun;
 }
 
-/** Where a font's baseline lands given the run's bt.y. */
-function baselineY(font: FakeFont, fontSize: number, btY: number): number {
+/**
+ * Where PixiJS ACTUALLY renders a font's baseline given the run's bt.y —
+ * mirrors `AbstractBitmapTextPipe._updateContext`: baseline lands at
+ * `bt.y + (lineHeight + linePositionYShift) * scale`. Fonts here carry no
+ * `fontMetrics`, so the production `font.fontMetrics?.fontSize ??
+ * baseMeasurementFontSize` fallback uses `baseMeasurementFontSize` — match it.
+ */
+function pixiBaselineY(font: FakeFont, fontSize: number, btY: number): number {
   const scale = fontSize / font.baseMeasurementFontSize;
-  return btY + (font.lineHeight - font.baseLineOffset) * scale;
+  let shift = (font.lineHeight - font.baseMeasurementFontSize) / 2;
+  if (shift - font.baseLineOffset < 0) shift = 0;
+  return btY + (font.lineHeight + shift) * scale;
 }
 
 describe('baselineAlignment', () => {
@@ -111,7 +124,7 @@ describe('baselineAlignment', () => {
     const primary: FakeFont = { lineHeight: 100, baseLineOffset: 20, baseMeasurementFontSize: 50 };
     const fallback: FakeFont = { lineHeight: 120, baseLineOffset: 45, baseMeasurementFontSize: 50 };
 
-    it('the anchor run resolves back to ~lineTopY; the fallback run is shifted so both baselines coincide', () => {
+    it('both runs land their PixiJS-rendered baseline on the shared refY despite different baseLineOffset', () => {
       registerFont('Primary', 400, false, primary);
       registerFont('Fallback', 400, false, fallback);
 
@@ -123,21 +136,37 @@ describe('baselineAlignment', () => {
       const line = { runs: [primaryRun], blockSize: 20 };
       const refY = computeLineBaselineY(line, lineTopY);
 
-      // Anchor run: bt.y should round-trip to lineTopY (the baseline was
-      // derived from THIS font), so its baseline lands exactly at refY.
+      // Anchor run: its PixiJS-rendered baseline must land exactly at refY.
       const primaryTopY = computePerFontTopY(primaryRun, null, refY, lineTopY);
-      expect(primaryTopY).toBeCloseTo(lineTopY, 10);
-      expect(baselineY(primary, fontSize, primaryTopY)).toBeCloseTo(refY, 10);
+      expect(pixiBaselineY(primary, fontSize, primaryTopY)).toBeCloseTo(refY, 10);
 
       // Fallback run: DIFFERENT baseLineOffset → DIFFERENT bt.y, but its
       // baseline must still coincide with refY. This is the whole point of
       // the helper — without the shift, the fallback would sit off-baseline.
       const fallbackTopY = computePerFontTopY(fallbackRun, null, refY, lineTopY);
-      expect(baselineY(fallback, fontSize, fallbackTopY)).toBeCloseTo(refY, 10);
+      expect(pixiBaselineY(fallback, fontSize, fallbackTopY)).toBeCloseTo(refY, 10);
 
       // And the two bt.y values genuinely differ (the fonts have distinct
       // baseLineOffset) — guards against a no-op extraction.
       expect(fallbackTopY).not.toBeCloseTo(primaryTopY, 5);
+    });
+
+    it('REGRESSION: bt.y subtracts (lineHeight + shift)·scale, NOT base·scale — guards the baseLineOffset-too-low bug', () => {
+      // The pre-fix formula used `base` (= lineHeight - baseLineOffset),
+      // dropping the baseLineOffset term and rendering glyphs
+      // (baseLineOffset + shift)·scale too LOW. Pin the correct distance so a
+      // revert fails here instead of silently mis-centering text.
+      registerFont('Primary', 400, false, primary);
+      const fontSize = 50; // scale = 1
+      const refY = 200;
+      const btY = computePerFontTopY(run('Primary', 400, false, fontSize), null, refY, 0);
+      let shift = (primary.lineHeight - primary.baseMeasurementFontSize) / 2;
+      if (shift - primary.baseLineOffset < 0) shift = 0;
+      const scale = fontSize / primary.baseMeasurementFontSize;
+      expect(btY).toBeCloseTo(refY - (primary.lineHeight + shift) * scale, 10);
+      // The OLD (buggy) formula would have produced this — must NOT match.
+      const oldBtY = refY - (primary.lineHeight - primary.baseLineOffset) * scale;
+      expect(btY).not.toBeCloseTo(oldBtY, 5);
     });
 
     it('fontOverride wins over the run tuple when resolving the font', () => {
@@ -152,7 +181,7 @@ describe('baselineAlignment', () => {
         refY,
         lineTopY,
       );
-      expect(baselineY(primary, 25, overridden)).toBeCloseTo(refY, 10);
+      expect(pixiBaselineY(primary, 25, overridden)).toBeCloseTo(refY, 10);
     });
 
     it('falls back to defaultLineTopY when the resolved font is not cached', () => {
