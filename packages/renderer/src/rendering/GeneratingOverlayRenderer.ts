@@ -6,6 +6,7 @@ import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import {
   SKELETON_RADIUS,
+  SKELETON_BORDER_RADIUS,
   SKELETON_IMAGE_FILL_DARK,
   SKELETON_IMAGE_FILL_LIGHT,
   SKELETON_IMAGE_FILL_ALPHA,
@@ -319,7 +320,7 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
    */
   private drawBorder(g: Graphics, b: ScreenBounds, fade: number): void {
     if (b.width <= 0 || b.height <= 0 || fade <= 0.001) return;
-    const radius = Math.min(SKELETON_RADIUS, b.width / 2, b.height / 2);
+    const radius = Math.min(SKELETON_BORDER_RADIUS, b.width / 2, b.height / 2);
     g.roundRect(b.x, b.y, b.width, b.height, radius);
     g.stroke({
       width: SKELETON_IMAGE_BORDER_WIDTH,

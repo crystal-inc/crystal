@@ -69,6 +69,8 @@ export const AI_PINK = 0xec4899; // rose-500
 
 /** Corner radius (screen px) of the image placeholder box. */
 export const SKELETON_RADIUS = 6;
+/** Corner radius (screen px) of the 'border' marker outline — small (near-sharp). */
+export const SKELETON_BORDER_RADIUS = 2;
 
 // Stitch-style IMAGE placeholder — the ONLY generation-theatre treatment.
 // A rounded rect with a FAINT theme-aware fill + a thin AI_PINK border and a
