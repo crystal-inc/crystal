@@ -8,8 +8,8 @@
  */
 
 import { WorkspaceDoc } from '@repo/workspace';
+import { insertNodeForest } from '@repo/workspace/operations';
 import type { BaseNode } from '@repo/engine/nodes';
-import { maybeCleanupNode } from '@repo/engine/operations';
 import { parseFigFile, type FigmaNodeChange } from './parseFigFile';
 import { buildTree } from './buildTree';
 import { convertFigmaTree, buildComponentLibrary } from './convertNode';
@@ -34,6 +34,42 @@ function loadDocumentFonts(nodeChanges: FigmaNodeChange[]): void {
   for (const [family, weights] of byFamily) {
     loadGoogleFont(family, [...weights].sort((a, b) => a - b));
   }
+}
+
+/**
+ * Reorder a converted node list parents-before-children.
+ *
+ * The converter appends each node AFTER its subtree (children-first), but
+ * `insertNodeForest` needs every node's parent already present when `addNode`
+ * runs. Walk the tree breadth-first from the roots: emit a node once its parent
+ * is in, then queue its children. Nodes unreachable from `rootIds` (shouldn't
+ * happen, but cheap to guard) are dropped — they'd have no live parent anyway.
+ */
+function orderParentsFirst(nodes: readonly BaseNode[], rootIds: readonly string[]): BaseNode[] {
+  const byId = new Map<string, BaseNode>();
+  for (const node of nodes) byId.set(node.id, node);
+
+  const childrenByParent = new Map<string, string[]>();
+  for (const node of nodes) {
+    if (node.parentId == null) continue;
+    const siblings = childrenByParent.get(node.parentId) ?? [];
+    siblings.push(node.id);
+    childrenByParent.set(node.parentId, siblings);
+  }
+
+  const ordered: BaseNode[] = [];
+  const seen = new Set<string>();
+  const queue: string[] = [...rootIds];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    if (seen.has(id)) continue;
+    const node = byId.get(id);
+    if (!node) continue;
+    seen.add(id);
+    ordered.push(node);
+    for (const childId of childrenByParent.get(id) ?? []) queue.push(childId);
+  }
+  return ordered;
 }
 
 export interface FigmaImportResult {
@@ -79,42 +115,18 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
   const firstCanvasName = canvasNodes[0]!.node.name;
   if (firstCanvasName) doc.renamePage(firstPageId, firstCanvasName);
 
-  await doc.atomic('Import Figma file', () => {
+  // One outer atomic spanning every canvas, so the whole multi-page import is
+  // a single undo step. Each per-canvas `insertNodeForest` opens a reentrant
+  // inner atomic whose writes flow into this outer label.
+  await doc.atomic('Import Figma file', async () => {
     for (let i = 0; i < canvasNodes.length; i++) {
       const canvas = canvasNodes[i]!;
       const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs, zipImages, componentLibrary);
-      const page = doc.getPage(pageIds[i]!)!;
-      page.sceneGraph.batchUpdate(() => {
-        // Insert nodes in dependency-respecting order: parents before
-        // children. `convertFigmaTree` already returns them in this order;
-        // we just need to ensure every node has a parent that exists.
-        const existingIds = new Set<string>(rootIds);
-        const byId = new Map<string, BaseNode>();
-        for (const node of nodes) byId.set(node.id, node);
-
-        // Walk the tree breadth-first: add a node once its parent is in.
-        const queue: string[] = [...rootIds];
-        while (queue.length > 0) {
-          const id = queue.shift()!;
-          const node = byId.get(id);
-          if (!node) continue;
-          page.sceneGraph.addNode(node, node.parentId ?? null);
-          existingIds.add(id);
-          // Queue children
-          for (const other of nodes) {
-            if (other.parentId === id && !existingIds.has(other.id)) {
-              queue.push(other.id);
-            }
-          }
-        }
-
-        // Drop any imported node that satisfies maybeCleanupNode (zero-size
-        // geometry, empty text frame, etc.). Upstream tools occasionally emit
-        // degenerate nodes; cleaning them up here keeps the workspace free of
-        // ghosts the user can't see or interact with.
-        for (const node of nodes) {
-          maybeCleanupNode(page.sceneGraph, node.id);
-        }
+      // The converter emits children-before-parents (a node is appended after
+      // its subtree). `insertNodeForest` assumes parents-first, so walk the
+      // tree breadth-first from the roots to reorder before handing it off.
+      await insertNodeForest(doc, pageIds[i]!, orderParentsFirst(nodes, rootIds), {
+        label: 'Import Figma file',
       });
     }
   });
