@@ -7,11 +7,12 @@ import type { DirtyFlags } from '../types';
 import {
   SKELETON_RADIUS,
   SKELETON_BORDER_RADIUS,
-  GENERATING_BORDER_PALETTE,
+  GENERATING_BORDER_COLOR,
   GENERATING_BORDER_WIDTH,
-  GENERATING_BORDER_ALPHA,
+  GENERATING_BORDER_PEAK_ALPHA,
   GENERATING_BORDER_SPEED,
-  GENERATING_BORDER_CYCLES,
+  GENERATING_BORDER_COMETS,
+  GENERATING_BORDER_COMET_WIDTH,
   GENERATING_BORDER_SEG_PX,
   GENERATING_FILL_LIGHT,
   GENERATING_FILL_DARK,
@@ -39,25 +40,25 @@ const GENERATING_KEY_PATTERN = 'ai/generating/*';
 
 type ScreenBounds = { x: number; y: number; width: number; height: number };
 
-/** Palette channels for the flowing border gradient (precomputed). */
-const BORDER_PAL: ReadonlyArray<readonly [number, number, number]> = GENERATING_BORDER_PALETTE.map(
-  (hex) => [(hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff] as const,
-);
-
-/** Cyclic gradient sample at fraction `f` (wraps): the last palette stop blends
- *  back into the first, so the colour loops seamlessly around the perimeter. */
-function flowColor(f: number): number {
-  const n = BORDER_PAL.length;
-  const x = ((((f % 1) + 1) % 1) * n) % n;
-  const i = Math.floor(x) % n;
-  const j = (i + 1) % n;
-  const t = x - Math.floor(x);
-  const a = BORDER_PAL[i]!;
-  const b = BORDER_PAL[j]!;
-  const r = Math.round(a[0] + (b[0] - a[0]) * t);
-  const g = Math.round(a[1] + (b[1] - a[1]) * t);
-  const bl = Math.round(a[2] + (b[2] - a[2]) * t);
-  return (r << 16) | (g << 8) | bl;
+/** Streak intensity (0..1) at perimeter fraction `f`, given the lead streak head
+ *  position `head` (0..1, moving with time). `GENERATING_BORDER_COMETS` streaks
+ *  are spaced evenly around the perimeter; each is bright (1) at its center and
+ *  fades to 0 over `GENERATING_BORDER_COMET_WIDTH`. Returns the strongest streak's
+ *  intensity at `f` (0 where no streak reaches → transparent). */
+function streakIntensity(f: number, head: number): number {
+  const half = GENERATING_BORDER_COMET_WIDTH / 2;
+  let best = 0;
+  for (let k = 0; k < GENERATING_BORDER_COMETS; k += 1) {
+    const center = (head + k / GENERATING_BORDER_COMETS) % 1;
+    let d = Math.abs(f - center);
+    if (d > 0.5) d = 1 - d; // circular distance around the loop
+    if (d < half) {
+      const x = d / half; // 0 at center → 1 at edge
+      const v = (Math.cos(x * Math.PI) + 1) / 2; // smooth 1 → 0
+      if (v > best) best = v;
+    }
+  }
+  return best;
 }
 
 /** Sample a rounded-rect outline into ~`step`-px-spaced points, clockwise from the
@@ -412,19 +413,22 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
 
     const pts = roundedRectPerimeter(b, radius, GENERATING_BORDER_SEG_PX);
     if (pts.length < 2) return;
-    const phase = timeSec * GENERATING_BORDER_SPEED;
-    const alpha = GENERATING_BORDER_ALPHA * fade;
+    const head = (timeSec * GENERATING_BORDER_SPEED) % 1; // streak position, moving
     const n = pts.length;
     for (let i = 0; i < n; i += 1) {
+      // Only segments under a travelling streak are drawn (bright→transparent);
+      // the rest of the outline stays invisible.
+      const intensity = streakIntensity(i / n, head);
+      if (intensity <= 0.01) continue;
       const a = pts[i]!;
       const c = pts[(i + 1) % n]!;
-      // Colour from the cyclic gradient: the palette repeats CYCLES times around
-      // the perimeter (visible bands) and the whole thing is shifted by time so the
-      // bands travel around the border.
-      const color = flowColor((i / n) * GENERATING_BORDER_CYCLES + phase);
       g.moveTo(a.x, a.y);
       g.lineTo(c.x, c.y);
-      g.stroke({ width: GENERATING_BORDER_WIDTH, color, alpha });
+      g.stroke({
+        width: GENERATING_BORDER_WIDTH,
+        color: GENERATING_BORDER_COLOR,
+        alpha: intensity * GENERATING_BORDER_PEAK_ALPHA * fade,
+      });
     }
   }
 
