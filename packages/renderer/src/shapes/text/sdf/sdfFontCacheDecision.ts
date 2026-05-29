@@ -29,7 +29,7 @@ interface SdfFontCacheState {
   loadedCps: ReadonlySet<number>;
 }
 
-export interface SdfFontCacheDecision {
+interface SdfFontCacheDecision {
   action: SdfFontCacheAction;
   /**
    * The codepoint set that should be loaded after applying this decision.
