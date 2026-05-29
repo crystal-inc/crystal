@@ -30,28 +30,18 @@ export {
   hasMsdfFont,
   getMsdfFontFamily,
   registerMsdfFont,
-  unregisterMsdfFont,
   clearMsdfFontEntry,
   findNearestMsdfInFamily,
   onMsdfRegistered,
   notifyMsdfUpdated,
   clearMsdfRegistry,
-  type MsdfFontEntry,
 } from './msdfFontRegistry';
-export { buildBitmapTextForRun, type RunPlacement, type BuildBitmapTextOptions } from './msdfRunRenderer';
-export {
-  loadStaticMsdfAtlas,
-  registerStaticMsdfAtlas,
-  reshapeMsdfBmfontJson,
-  type StaticAtlasInput,
-  type RegisterStaticMsdfAtlasInput,
-} from './loadStaticMsdfAtlas';
+export { buildBitmapTextForRun } from './msdfRunRenderer';
+export { registerStaticMsdfAtlas } from './loadStaticMsdfAtlas';
 export {
   buildStrokeGraphics,
-  type BuildStrokeGraphicsInput,
-  type ResolvedTextStroke,
-  // Renamed at the barrel because msdfRunRenderer also exports a `RunPlacement` type
-  // with a different shape ({ x, y }: line-top position). Stroke pipeline uses
-  // `{ run, baseX, baseY }`. Both names retained at module level — distinct path.
+  // Aliased because msdfRunRenderer also has a `RunPlacement` type (a different
+  // shape: { x, y } line-top position). The stroke pipeline uses
+  // `{ run, baseX, baseY }` and imports it as `StrokeRunPlacement`.
   type RunPlacement as StrokeRunPlacement,
 } from './buildStrokeGraphics';

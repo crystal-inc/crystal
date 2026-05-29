@@ -32,11 +32,5 @@ export {
   applyListKindToYFragment,
   type ListKind,
 } from './text/markOps';
-export {
-  DEFAULT_FONT_FAMILY,
-  DEFAULT_FONT_WEIGHT,
-  DEFAULT_FONT_STYLE,
-  DEFAULT_ITALIC,
-} from './text/fontDefaults';
 export { scanDocFonts, type UsedFont } from './text/scanDocFonts';
 export { scanDocCodepoints, fontTupleKey } from './text/scanDocCodepoints';

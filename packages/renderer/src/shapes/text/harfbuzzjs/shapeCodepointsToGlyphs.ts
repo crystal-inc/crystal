@@ -14,25 +14,8 @@
  * U+1F600 is asked about once with its full 0x1F600 value (not as two
  * UTF-16 halves). No need for a separate `numCodePoints` arg here.
  */
-import type * as hb from 'harfbuzzjs';
 import type { RegisteredFont } from './fontRegistry';
 import { loadHarfBuzz } from './loader';
-
-interface ShapeCodepointsOptions {
-  /**
-   * Variable-font axes (e.g. `wght`, `ital`, `slnt`). Applied via
-   * `hb.Font.setVariations` so the registered font handle inherits the
-   * axes for this lookup. Note: this mutates the shared `hb.Font` on the
-   * RegisteredFont entry — but since `nominalGlyph` is a pure cmap
-   * lookup (independent of axes), the only effect of axes here is on
-   * downstream `.notdef` outlines, NOT on which glyph id is returned.
-   *
-   * If the registered font slot already had `defaultAxes`, those were
-   * baked in at registration time — caller is responsible for picking
-   * the right slot.
-   */
-  axes?: Readonly<Record<string, number>>;
-}
 
 /**
  * Look up the glyph IDs the font assigns to `codepoints`. Returns a
@@ -54,7 +37,6 @@ interface ShapeCodepointsOptions {
 export async function shapeCodepointsToGlyphs(
   registeredFont: RegisteredFont,
   codepoints: Iterable<number>,
-  options: ShapeCodepointsOptions = {},
 ): Promise<Map<number, number>> {
   // Materialize the distinct codepoints in first-seen order.
   const seen = new Set<number>();
@@ -66,9 +48,8 @@ export async function shapeCodepointsToGlyphs(
   }
   if (cps.length === 0) return new Map();
 
-  const hbModule = await loadHarfBuzz();
+  await loadHarfBuzz();
   const font = registeredFont.font;
-  applyAxesIfSupported(hbModule, font, options.axes);
 
   const out = new Map<number, number>();
   for (const cp of cps) {
@@ -80,24 +61,4 @@ export async function shapeCodepointsToGlyphs(
     out.set(cp, gid);
   }
   return out;
-}
-
-function applyAxesIfSupported(
-  hbModule: typeof hb,
-  font: hb.Font,
-  axes: Readonly<Record<string, number>> | undefined,
-): void {
-  if (!axes) return;
-  const entries = Object.entries(axes);
-  if (entries.length === 0) return;
-  // hb.Font.setVariations is part of the declared d.ts API; guard the call
-  // so a host-only stub font (test path) without it stays safe.
-  const setVariations = (font as unknown as {
-    setVariations?: (vars: hb.Variation[]) => void;
-  }).setVariations;
-  if (typeof setVariations !== 'function') return;
-  const VariationCtor = (hbModule as unknown as { Variation?: typeof hb.Variation }).Variation;
-  if (typeof VariationCtor !== 'function') return;
-  const variations = entries.map(([axis, value]) => new VariationCtor(axis, value));
-  setVariations.call(font, variations);
 }

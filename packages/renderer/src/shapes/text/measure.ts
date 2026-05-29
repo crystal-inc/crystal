@@ -96,7 +96,7 @@ interface MeasureContext {
  * Estimate text width when no canvas is available (jsdom / SSR). The 0.6
  * coefficient is a reasonable average for proportional fonts at common sizes.
  */
-export class EstimatedMeasureContext implements MeasureContext {
+class EstimatedMeasureContext implements MeasureContext {
   private _font = '';
   private avgCharWidth = 8;
 

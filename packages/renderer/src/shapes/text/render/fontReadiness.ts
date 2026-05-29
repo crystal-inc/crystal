@@ -115,7 +115,7 @@ export type RunReadyCheck = (
  * the user sees their prior font rather than blank/tofu, and a re-pick
  * recovers.)
  */
-export const defaultRunReady: RunReadyCheck = (family, weight, italic, text) => {
+const defaultRunReady: RunReadyCheck = (family, weight, italic, text) => {
   if (!hasMsdfFont(family, weight, italic)) return false;
   const missing = collectRunMissingCodepoints(family, weight, italic, text);
   return runReadyFromMissing(missing, (cp) =>
