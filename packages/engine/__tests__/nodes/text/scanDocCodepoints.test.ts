@@ -7,6 +7,7 @@ import type { BaseNode } from '../../../src/nodes/types';
 import {
   scanDocCodepoints,
   fontTupleKey,
+  parseFontTupleKey,
 } from '../../../src/nodes/text/scanDocCodepoints';
 
 // Same helper shape as scanDocFonts.test.ts — build a Y.XmlFragment containing
@@ -55,6 +56,29 @@ describe('fontTupleKey', () => {
   it('formats family, weight, and italic-flag', () => {
     expect(fontTupleKey('Inter', 400, false)).toBe('Inter|400|normal');
     expect(fontTupleKey('Inter', 700, true)).toBe('Inter|700|italic');
+  });
+});
+
+describe('parseFontTupleKey', () => {
+  it('round-trips with fontTupleKey (incl. spaced / hyphenated families)', () => {
+    const cases: ReadonlyArray<readonly [string, number, boolean]> = [
+      ['Inter', 400, false],
+      ['Noto Sans', 700, true],
+      ['PT-Sans', 300, false],
+    ];
+    for (const [family, weight, italic] of cases) {
+      expect(parseFontTupleKey(fontTupleKey(family, weight, italic))).toEqual({
+        family,
+        weight,
+        italic,
+      });
+    }
+  });
+
+  it('returns null for a malformed key (missing segment)', () => {
+    expect(parseFontTupleKey('Inter')).toBeNull();
+    expect(parseFontTupleKey('Inter|400')).toBeNull();
+    expect(parseFontTupleKey('')).toBeNull();
   });
 });
 

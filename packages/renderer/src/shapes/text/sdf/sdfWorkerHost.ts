@@ -165,7 +165,6 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
       // worker. Callers don't need to sequence on `initWasm()` themselves.
       await wasmReady;
       if (destroyed) throw new SdfWorkerHostDestroyedError();
-      const t0 = performance.now();
       const result = new Promise<SdfGenResponse>((resolve, reject) => {
         if (destroyed) {
           reject(new SdfWorkerHostDestroyedError());
@@ -187,14 +186,6 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
         // The fontBuffer is transferred — caller relinquishes ownership.
         worker.postMessage(req, [input.fontBuffer]);
       });
-      result
-        .then(() =>
-          console.log('[sdf-perf] worker.generate', {
-            ms: Math.round(performance.now() - t0),
-            glyphs: input.glyphIds.length,
-          }),
-        )
-        .catch(() => {});
       return result;
     },
     destroy() {

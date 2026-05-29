@@ -148,3 +148,13 @@ describe('harfbuzzjs coverageCheck', () => {
     expect(result === true || result === false).toBe(true);
   });
 });
+
+describe('glyphIdCovers', () => {
+  it('treats a real glyph id (> 0) as covered; undefined (cmap miss) / 0 (.notdef) as not', async () => {
+    const { glyphIdCovers } = await importCoverageCheck();
+    expect(glyphIdCovers(5)).toBe(true);
+    expect(glyphIdCovers(1)).toBe(true);
+    expect(glyphIdCovers(0)).toBe(false);
+    expect(glyphIdCovers(undefined)).toBe(false);
+  });
+});

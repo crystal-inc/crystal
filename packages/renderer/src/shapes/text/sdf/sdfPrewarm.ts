@@ -125,7 +125,6 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
   const inFlightBakes = new Map<string, Promise<void>>();
 
   const bakeFont = async (entry: RegisteredFont): Promise<void> => {
-    const t0 = performance.now();
     const byTypeface = await opts.scanUsedGlyphsFor(entry);
     if (byTypeface.size === 0) return;
 
@@ -268,11 +267,6 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
           );
         }
         notifyMsdfUpdated(entry.family, entry.weight, entry.italic);
-        console.log('[sdf-perf] prewarm.onFontRegistered', {
-          ms: Math.round(performance.now() - t0),
-          family: entry.family,
-          subsetTag: entry.subsetTag,
-        });
         return;
       }
 
@@ -315,11 +309,6 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
           ? fontStoreKeyFor(entry)
           : undefined,
       });
-      console.log('[sdf-perf] prewarm.onFontRegistered', {
-        ms: Math.round(performance.now() - t0),
-        family: entry.family,
-        subsetTag: entry.subsetTag,
-      });
   };
 
   return {
@@ -338,7 +327,6 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
     },
 
     async tryAppendNewCodepoints(entry, font, newCodepoints) {
-      const t0 = performance.now();
       // Need the per-slot atlas state to know where to place new glyphs
       // and which page dimensions to blit into. No state ↔ paths-only
       // entry that was never turned into a font ↔ caller falls back to
@@ -459,11 +447,6 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       // blank until the user typed ANOTHER mutation that happened to
       // dirty the scene.
       notifyMsdfUpdated(entry.family, entry.weight, entry.italic);
-      console.log('[sdf-perf] prewarm.append', {
-        ms: Math.round(performance.now() - t0),
-        family: entry.family,
-        subsetTag: entry.subsetTag,
-      });
       return true;
     },
   };

@@ -181,7 +181,6 @@ function makeZeroExtentChar(cp: number, m: SdfGlyphMetrics): RawCharEntry {
  * carried as additional textures in `font.pages`.
  */
 export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): BuildDynamicBitmapFontResult {
-  const t0 = performance.now();
   const { pageWidth, pageHeight, slices } = input;
   if (slices.length === 0) {
     throw new Error('buildDynamicBitmapFont: at least one bake slice is required');
@@ -343,11 +342,6 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     });
   }
 
-  console.log('[sdf-perf] buildDynamicFont', {
-    ms: Math.round(performance.now() - t0),
-    glyphs: Object.keys(chars).length,
-  });
-
   return { font };
 }
 
@@ -388,7 +382,6 @@ export function appendGlyphsToFont(
     );
   }
 
-  const t0 = performance.now();
   const chars = font.chars as Record<string, RawCharEntry>;
   const src = new Uint8Array(slice.sdfBitmaps);
 
@@ -472,10 +465,6 @@ export function appendGlyphsToFont(
       // Defensive — the page-growth loop above ensures `font.pages` covers
       // every planned pageIndex. If we still miss, abort rather than blit
       // into a wrong (or freshly-evicted) source.
-      console.log('[sdf-perf] appendGlyphs', {
-        ms: Math.round(performance.now() - t0),
-        added: plan.length + zeroExtentNew.length,
-      });
       return false;
     }
     const source = pageTexture.source as BufferImageSource;
@@ -530,9 +519,5 @@ export function appendGlyphsToFont(
     const source = font.pages[pageIndex]?.texture.source as BufferImageSource | undefined;
     source?.update();
   }
-  console.log('[sdf-perf] appendGlyphs', {
-    ms: Math.round(performance.now() - t0),
-    added: plan.length + zeroExtentNew.length,
-  });
   return true;
 }

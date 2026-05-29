@@ -1,4 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+// Pure, stateless — imported directly from its leaf home (fontLoader no longer
+// re-exports it; the re-export existed only for this test).
+import { rangesCover } from '../../../../src/shapes/text/harfbuzzjs/unicodeRange';
 
 type FakeFontFace = { family: string; load: ReturnType<typeof vi.fn> };
 
@@ -792,7 +795,7 @@ describe('FontLoader', () => {
   });
 
   it('parseUnicodeRange handles single codepoints, ranges, wildcards, comma lists', async () => {
-    const { parseUnicodeRange, rangesCover } = await importLoader();
+    const { parseUnicodeRange } = await importLoader();
     // Single codepoint
     expect(parseUnicodeRange('U+0041')).toEqual([[0x41, 0x41]]);
     // Range
@@ -808,7 +811,7 @@ describe('FontLoader', () => {
   });
 
   it('rangesCover correctly identifies Polish diacritics in latin-ext range', async () => {
-    const { parseUnicodeRange, rangesCover } = await importLoader();
+    const { parseUnicodeRange } = await importLoader();
     // latin-ext range from real Google Fonts CSS (Roboto)
     const ranges = parseUnicodeRange('U+0100-02BA, U+02BD-02C5, U+1D00-1DBF');
     expect(rangesCover(ranges, 0x0105)).toBe(true);  // ą
