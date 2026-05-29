@@ -241,7 +241,7 @@ importers:
         version: 1.14.4(@opentelemetry/api@1.9.1)(@orpc/contract@1.14.4(@opentelemetry/api@1.9.1))(@orpc/server@1.14.4(@opentelemetry/api@1.9.1)(fastify@5.8.5)(ws@8.20.0))(fastify@5.8.5)(ws@8.20.0)(zod@3.25.76)
       '@repo/api-contracts':
         specifier: workspace:*
-        version: link:../../packages/api-contracts
+        version: link:../../packages/server/api-contracts
       awilix:
         specifier: ^13.0.3
         version: 13.0.3
@@ -522,28 +522,6 @@ importers:
         specifier: ^1.0.0
         version: 1.0.0
 
-  packages/api-contracts:
-    dependencies:
-      '@orpc/contract':
-        specifier: ^1.14.4
-        version: 1.14.4(@opentelemetry/api@1.9.1)
-      zod:
-        specifier: ^3.23.0
-        version: 3.25.76
-    devDependencies:
-      '@repo/eslint-config':
-        specifier: workspace:*
-        version: link:../eslint-config
-      '@repo/typescript-config':
-        specifier: workspace:*
-        version: link:../typescript-config
-      typescript:
-        specifier: catalog:typescript-5
-        version: 5.9.3
-      vitest:
-        specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(happy-dom@20.9.0)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)(tsx@4.22.3)
-
   packages/engine:
     dependencies:
       '@repo/paint':
@@ -699,6 +677,28 @@ importers:
       jsdom:
         specifier: catalog:testing
         version: 29.0.1
+      typescript:
+        specifier: catalog:typescript-5
+        version: 5.9.3
+      vitest:
+        specifier: catalog:testing
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(happy-dom@20.9.0)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)(tsx@4.22.3)
+
+  packages/server/api-contracts:
+    dependencies:
+      '@orpc/contract':
+        specifier: ^1.14.4
+        version: 1.14.4(@opentelemetry/api@1.9.1)
+      zod:
+        specifier: ^3.23.0
+        version: 3.25.76
+    devDependencies:
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../../eslint-config
+      '@repo/typescript-config':
+        specifier: workspace:*
+        version: link:../../typescript-config
       typescript:
         specifier: catalog:typescript-5
         version: 5.9.3
