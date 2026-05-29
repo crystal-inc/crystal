@@ -1,6 +1,7 @@
 packages:
   - "apps/*"
   - "packages/*"
+  - "packages/server/*"
 
 # Strict mode — every dep declared in a catalog MUST be referenced via
 # `catalog:` (or `catalog:<name>`) from any workspace that depends on it.
