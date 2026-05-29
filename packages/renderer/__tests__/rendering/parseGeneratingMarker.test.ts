@@ -1,15 +1,15 @@
 /**
  * Unit tests for `parseGeneratingMarker` — the defensive parser the generating
  * overlay uses to turn opaque keyed-presence values into typed markers. It
- * accepts THREE shapes: the legacy `{ frameId, bounds }`, the explicit
- * `{ kind: 'frame', id, bounds }`, and the new element skeleton
- * `{ kind: 'element', id, bounds?, shape }` (`shape` defaults to `'box'`).
- * Anything else → `null`.
+ * accepts THREE shapes: the legacy `{ frameId, bounds? }`, the explicit
+ * `{ kind: 'frame', id, bounds? }`, and the element skeleton
+ * `{ kind: 'element', id, bounds?, shape }` (`shape` defaults to `'box'`). For
+ * BOTH frame and element markers `bounds` is OPTIONAL — the renderer resolves
+ * bounds live from the scene by id. Anything else → `null`.
  *
  * PixiJS is mocked minimally because the parser is exported from a module that
- * constructs a `Graphics` + a `HalftoneWaveFilter` at runtime; the parser itself
- * never touches pixi. The mock also covers the filter so a light "constructs
- * without throwing" smoke test for `HalftoneWaveFilter` can run without a GPU.
+ * constructs a `Graphics` + `Container` at runtime; the parser itself never
+ * touches pixi.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -35,41 +35,12 @@ vi.mock('pixi.js', () => {
     stroke(): this { return this; }
     destroy(): void {}
   }
-  // Halftone filter mock: the renderer constructs a `HalftoneWaveFilter`
-  // (extends `Filter`) which calls `GlProgram.from(...)` and `super({ resources })`.
-  // PixiJS wraps each `{ key: { value, type } }` resource map into a UniformGroup
-  // exposing the live values under `.uniforms` — we mirror that wrapping so the
-  // filter's `setTime` / `setFade` / `setSpacing` setters work.
-  class Filter {
-    resources: Record<string, { uniforms: Record<string, unknown> }> = {};
-    constructor(opts: {
-      resources: Record<string, Record<string, { value: unknown; type: string }>>;
-    }) {
-      for (const [groupKey, descriptors] of Object.entries(opts.resources)) {
-        const uniforms: Record<string, unknown> = {};
-        for (const [k, d] of Object.entries(descriptors)) uniforms[k] = d.value;
-        this.resources[groupKey] = { uniforms };
-      }
-    }
-    destroy(): void {}
-  }
-  const GlProgram = { from: () => ({}) };
-  return { Container, Graphics, Filter, GlProgram };
+  return { Container, Graphics };
 });
 
 import { parseGeneratingMarker } from '../../src/rendering/GeneratingOverlayRenderer';
-import { HalftoneWaveFilter } from '../../src/rendering/HalftoneWaveFilter';
 
 const BOUNDS = { x: 1, y: 2, width: 3, height: 4 };
-
-describe('HalftoneWaveFilter', () => {
-  it('constructs without throwing and exposes uniform setters', () => {
-    const filter = new HalftoneWaveFilter(14);
-    expect(() => filter.setTime(1.5)).not.toThrow();
-    expect(() => filter.setFade(0.5)).not.toThrow();
-    expect(() => filter.setSpacing(18)).not.toThrow();
-  });
-});
 
 describe('parseGeneratingMarker', () => {
   it('accepts the legacy { frameId, bounds } frame shape', () => {
@@ -80,11 +51,40 @@ describe('parseGeneratingMarker', () => {
     });
   });
 
+  it('accepts the legacy { frameId } frame shape WITHOUT bounds (resolved live)', () => {
+    expect(parseGeneratingMarker({ frameId: 'f1b' })).toEqual({
+      kind: 'frame',
+      id: 'f1b',
+      bounds: undefined,
+    });
+  });
+
   it('accepts the explicit { kind: "frame", id, bounds } shape', () => {
     expect(parseGeneratingMarker({ kind: 'frame', id: 'f2', bounds: BOUNDS })).toEqual({
       kind: 'frame',
       id: 'f2',
       bounds: BOUNDS,
+    });
+  });
+
+  it('accepts the explicit { kind: "frame", id } shape WITHOUT bounds', () => {
+    expect(parseGeneratingMarker({ kind: 'frame', id: 'f2b' })).toEqual({
+      kind: 'frame',
+      id: 'f2b',
+      bounds: undefined,
+    });
+  });
+
+  it('drops a malformed bounds object on a frame marker (bounds → undefined)', () => {
+    expect(parseGeneratingMarker({ frameId: 'f3', bounds: { x: 1 } })).toEqual({
+      kind: 'frame',
+      id: 'f3',
+      bounds: undefined,
+    });
+    expect(parseGeneratingMarker({ kind: 'frame', id: 'f3b', bounds: { x: 1 } })).toEqual({
+      kind: 'frame',
+      id: 'f3b',
+      bounds: undefined,
     });
   });
 
@@ -136,10 +136,6 @@ describe('parseGeneratingMarker', () => {
     expect(parseGeneratingMarker(42)).toBeNull();
     expect(parseGeneratingMarker('frame')).toBeNull();
     expect(parseGeneratingMarker({})).toBeNull();
-    // frame shape but bounds missing/invalid
-    expect(parseGeneratingMarker({ frameId: 'f' })).toBeNull();
-    expect(parseGeneratingMarker({ frameId: 'f', bounds: { x: 1 } })).toBeNull();
-    expect(parseGeneratingMarker({ kind: 'frame', id: 'f' })).toBeNull();
     // explicit kind but non-string id
     expect(parseGeneratingMarker({ kind: 'element', id: 5, shape: 'box' })).toBeNull();
     // unknown kind

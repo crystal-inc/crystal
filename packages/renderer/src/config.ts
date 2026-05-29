@@ -80,27 +80,33 @@ export const GENERATING_PULSE_MIN_ALPHA = 0.18;
 export const GENERATING_PULSE_MAX_ALPHA = 0.4;
 
 // --- Frame halftone dot-wave (the hero) --------------------------------------
-// A field of dots filling the generating frame, drawn by a GLSL fragment shader
-// (custom PixiJS Filter on a covering rect, clipped to the frame). Each dot's
-// RADIUS + COLOR is driven by a flowing wave field: low wave → small dim grey
-// dots, high wave → large pink dots, so bright bands sweep across the frame.
-// Reads as a premium, techy "AI is generating" texture. These are the dials.
+// A field of dots filling the generating frame, drawn with plain PixiJS
+// `Graphics` (one circle per grid cell, redrawn each tick). Each dot's RADIUS +
+// COLOR + ALPHA is driven by a flowing wave field computed in JS (`halftoneWave`
+// in generatingOverlayPhase.ts): low wave → small dim grey dots, high wave →
+// large pink dots, so bright bands sweep across the frame. Reads as a premium,
+// techy "AI is generating" texture. These are the dials.
 //
-// `AI_PINK` (0xec4899) is the high-wave colour. `HALFTONE_COLOR_LO_*` is the
-// dim grey of low-wave dots (slightly blue-grey so it reads cool, not muddy).
-export const HALFTONE_COLOR_LO_R = 0.22;
-export const HALFTONE_COLOR_LO_G = 0.22;
-export const HALFTONE_COLOR_LO_B = 0.25;
-/** Cell pitch (screen px) of the dot grid — smaller = finer halftone. */
-export const HALFTONE_SPACING = 14;
+// Graphics (not a GLSL Filter) so it's reliable, debuggable, and the wave math
+// is unit-testable. Perf note: at HALFTONE_SPACING px a 1440×1024 frame is
+// ~(1440/20)×(1024/20) ≈ 72×51 ≈ 3700 dots — acceptable for the 1 generating
+// frame at a time the agent produces. Bump the spacing if a lighter field is
+// wanted.
+//
+// `AI_PINK` (0xec4899) is the high-wave colour. `HALFTONE_COLOR_LO` is the dim
+// grey of low-wave dots (slightly blue-grey so it reads cool, not muddy).
+export const HALFTONE_COLOR_LO = 0x3a3a40;
+/** Cell pitch (screen px) of the dot grid — smaller = finer halftone (more
+ *  dots). 20px keeps the dot count reasonable for a full-screen frame. */
+export const HALFTONE_SPACING = 20;
 /** Max dot radius as a fraction of the cell pitch (≤ 0.5 keeps dots inside
  *  their cell; ~0.46 lets peak dots nearly kiss without merging). */
 export const HALFTONE_MAX_RADIUS_FRAC = 0.46;
 /** Wave animation speed (radians/sec advanced into the sine field). */
 export const HALFTONE_SPEED = 1.6;
 /** Overall texture intensity (peak dot alpha multiplier) — keep it a texture,
- *  not a wall. ~0.5 reads premium without obscuring the frame. */
-export const HALFTONE_INTENSITY = 0.55;
+ *  not a wall. ~0.6 reads premium without obscuring the frame. */
+export const HALFTONE_INTENSITY = 0.6;
 /** Spatial frequencies (radians per cell) of the two combined sine waves — a
  *  diagonal primary + a slower cross wave for an organic flowing field. */
 export const HALFTONE_FREQ_X = 0.42;

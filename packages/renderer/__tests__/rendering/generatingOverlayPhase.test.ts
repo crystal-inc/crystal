@@ -3,6 +3,7 @@ import {
   computeGeneratingPhase,
   skeletonBreatheAlpha,
   removeFadeAlpha,
+  halftoneWave,
 } from '../../src/rendering/generatingOverlayPhase';
 import {
   GENERATING_PULSE_PERIOD_MS,
@@ -79,6 +80,44 @@ describe('skeletonBreatheAlpha', () => {
     const zero = skeletonBreatheAlpha(0);
     expect(skeletonBreatheAlpha(-10)).toBeCloseTo(zero, 5);
     expect(skeletonBreatheAlpha(Number.NaN)).toBeCloseTo(zero, 5);
+  });
+});
+
+describe('halftoneWave', () => {
+  it('stays within [0, 1] for any cell index + time', () => {
+    for (let cx = -5; cx <= 80; cx += 7) {
+      for (let cy = -5; cy <= 60; cy += 5) {
+        for (let t = 0; t <= 6; t += 0.5) {
+          const w = halftoneWave(cx, cy, t);
+          expect(w).toBeGreaterThanOrEqual(0 - 1e-9);
+          expect(w).toBeLessThanOrEqual(1 + 1e-9);
+        }
+      }
+    }
+  });
+
+  it('is deterministic for the same inputs', () => {
+    expect(halftoneWave(3, 4, 1.25)).toBe(halftoneWave(3, 4, 1.25));
+  });
+
+  it('animates over time (a fixed cell changes as t advances)', () => {
+    const a = halftoneWave(2, 2, 0);
+    const b = halftoneWave(2, 2, 0.5);
+    expect(a).not.toBeCloseTo(b, 6);
+  });
+
+  it('varies across cells at a fixed time (a field, not a flat value)', () => {
+    const a = halftoneWave(0, 0, 1);
+    const b = halftoneWave(10, 7, 1);
+    expect(a).not.toBeCloseTo(b, 6);
+  });
+
+  it('treats non-finite cell indices / time as zero', () => {
+    const base = halftoneWave(0, 0, 0);
+    expect(halftoneWave(Number.NaN, 0, 0)).toBeCloseTo(base, 9);
+    expect(halftoneWave(0, Number.NaN, 0)).toBeCloseTo(base, 9);
+    expect(halftoneWave(0, 0, Number.NaN)).toBeCloseTo(base, 9);
+    expect(halftoneWave(0, 0, Number.POSITIVE_INFINITY)).toBeCloseTo(base, 9);
   });
 });
 
