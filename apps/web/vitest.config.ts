@@ -44,6 +44,10 @@ export default defineConfig({
           environment: 'node',
           include,
           exclude: ['**/*.dom.test.tsx', '**/*.types.test.ts'],
+          // `WorkspaceDoc.open()` attaches y-indexeddb persistence; the unit
+          // (node) env has no IndexedDB, so shim it. Tests that open in-memory
+          // docs via `WorkspaceTesting.open` ignore it.
+          setupFiles: ['fake-indexeddb/auto'],
           typecheck: {
             enabled: true,
             include: typesInclude,
