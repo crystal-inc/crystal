@@ -12,11 +12,12 @@
  * Zero codegen: the client type is inferred from the contract via
  * `ContractRouterClient`, so a contract change surfaces here at compile time.
  */
-import { createORPCClient, ORPCError } from '@orpc/client';
+import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { ContractRouterClient } from '@orpc/contract';
 import { apiContract, type CaptureResult } from '@repo/api-contracts';
 import { env } from '@/env';
+import { resolveOrpcErrorMessage } from '@/shared/api/orpcError';
 
 type CaptureClient = ContractRouterClient<typeof apiContract.capture>;
 
@@ -35,22 +36,20 @@ export function renderWebLayers(url: string, width = 1440): Promise<CaptureResul
 }
 
 /**
- * Map a thrown capture error to a user-facing message. This is the transport
- * boundary's job: the server surfaces failures as `ORPCError`s carrying a stable
- * `code` (mapped from its domain `AppError`s), and here we translate that code
- * into something a user can act on. Anything we don't recognise — an unknown
- * code, a network failure, a non-oRPC throw — collapses to a generic retry hint.
+ * The capture endpoint's `code → user message` policy. The shared
+ * `resolveOrpcErrorMessage` owns the detect-code + fallback structure; this map
+ * is the only capture-specific part (future server features bring their own).
+ */
+const CAPTURE_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  UNSAFE_URL: "That URL can't be imported (blocked for safety).",
+  CAPTURE_LIMIT_EXCEEDED: 'That page is too large to import.',
+  CAPTURE_FAILED: "Couldn't capture that page — it may block automated browsers or be unreachable.",
+};
+
+/**
+ * Map a thrown capture error to a user-facing message (unknown code / network
+ * failure → a generic retry hint).
  */
 export function captureErrorMessage(err: unknown): string {
-  if (err instanceof ORPCError) {
-    switch (err.code) {
-      case 'UNSAFE_URL':
-        return "That URL can't be imported (blocked for safety).";
-      case 'CAPTURE_LIMIT_EXCEEDED':
-        return 'That page is too large to import.';
-      case 'CAPTURE_FAILED':
-        return "Couldn't capture that page — it may block automated browsers or be unreachable.";
-    }
-  }
-  return 'Import failed. Please try again.';
+  return resolveOrpcErrorMessage(err, CAPTURE_ERROR_MESSAGES, 'Import failed. Please try again.');
 }
