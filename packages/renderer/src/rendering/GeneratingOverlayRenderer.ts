@@ -14,8 +14,11 @@ import {
   SKELETON_DOT_COLOR_LO,
   SKELETON_DOT_COLOR_HI,
   SKELETON_DOT_SPACING,
-  SKELETON_DOT_MAX_RADIUS_FRAC,
-  SKELETON_DOT_INTENSITY,
+  SKELETON_DOT_BASE_RADIUS,
+  SKELETON_DOT_MAX_RADIUS,
+  SKELETON_DOT_BASE_ALPHA,
+  SKELETON_DOT_PEAK_ALPHA,
+  SKELETON_BLOB_SIGMA_FRAC,
   FRAME_EDGE_GLOW_COLOR,
   FRAME_EDGE_GLOW_SIZE_PX,
   FRAME_EDGE_GLOW_ALPHA,
@@ -23,7 +26,8 @@ import {
 import {
   computeGeneratingPhase,
   removeFadeAlpha,
-  dotFieldValue,
+  blobCenterFrac,
+  gaussianFalloff,
 } from './generatingOverlayPhase';
 
 /**
@@ -334,7 +338,7 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
       }
       const bounds = this.nodeScreenBounds(marker.id, marker.bounds);
       if (!bounds) continue;
-      this.drawElementDots(dots, marker.shape, bounds, timeSec, 1);
+      this.drawElementDots(dots, marker.shape, bounds, timeSec, 1, this.idPhase(marker.id));
     }
 
     // In-flight removal fades — keep drawing each marker, fading out.
@@ -358,7 +362,7 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
         this.removing.delete(id);
         continue;
       }
-      this.drawElementDots(dots, rem.marker.shape, bounds, timeSec, fade);
+      this.drawElementDots(dots, rem.marker.shape, bounds, timeSec, fade, this.idPhase(rem.marker.id));
     }
   }
 
@@ -436,14 +440,19 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
   }
 
   /**
-   * Element dot-field skeleton: a grid of SMALL, near-uniform dots filling the
-   * element's shape, each dot's value `v ∈ [0,1]` from organic PERLIN noise
-   * (`dotFieldValue`). Per dot: radius = `maxR * (0.55 + 0.45*v)` (near-uniform so
-   * the field stays calm/clean), colour = lerp(grey→muted-rose, v), alpha =
-   * `(0.12 + 0.4*v) * intensity * fade`. Drawn with plain `Graphics` (one circle
-   * per cell), redrawn each tick. Box → clipped to a rounded rect; bars → dots
-   * fill the bar regions. Under reduce-motion the caller passes a frozen
-   * `timeSec` → a static cloud.
+   * Element dot-field skeleton — the ChatGPT "Creating image" look. A UNIFORM grid
+   * of tiny faint dots fills the element's shape; a SINGLE soft gaussian "blob"
+   * (one moving spotlight, position from `blobCenterFrac`) drifts around the region
+   * and raises each dot's radius / alpha / pinkness by its `gaussianFalloff`
+   * intensity `v ∈ [0,1]`:
+   *   radius = BASE_RADIUS + (MAX_RADIUS - BASE_RADIUS) * v
+   *   alpha  = (BASE_ALPHA + (PEAK_ALPHA - BASE_ALPHA) * v) * fade
+   *   colour = lerp(grey → pink, v)
+   * One smooth concentration per element → clean + premium, never a busy matrix.
+   * Drawn with plain `Graphics` (one circle per cell), redrawn each tick. Box →
+   * clipped to a rounded rect; bars → dots fill the bar regions. `phase`
+   * desyncs blobs across elements. Under reduce-motion the caller passes a frozen
+   * `timeSec` → a static blob.
    */
   private drawElementDots(
     g: Graphics,
@@ -451,20 +460,24 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     bounds: ScreenBounds,
     timeSec: number,
     fade: number,
+    phase: number,
   ): void {
     const spacing = SKELETON_DOT_SPACING;
-    const maxR = spacing * SKELETON_DOT_MAX_RADIUS_FRAC;
     // Box: cull dots outside a rounded-rect corner so the field reads as a card.
     const rounded = shape === 'box' ? SKELETON_RADIUS : 0;
+    const { fx, fy } = blobCenterFrac(timeSec, phase);
 
     for (const r of this.skeletonRects(shape, bounds)) {
       if (r.width <= 0 || r.height <= 0) continue;
+      // Blob center (px) within this region + its gaussian sigma (px). Sigma scales
+      // with the region's MIN dimension so the spotlight stays circular and fits.
+      const blobX = r.x + fx * r.width;
+      const blobY = r.y + fy * r.height;
+      const sigma = Math.max(spacing * 1.5, Math.min(r.width, r.height) * SKELETON_BLOB_SIGMA_FRAC);
+      const sigma2 = sigma * sigma;
+
       const cols = Math.ceil(r.width / spacing);
       const rows = Math.ceil(r.height / spacing);
-      // Stable cell origin in screen space so the noise field doesn't crawl as
-      // bounds shift sub-pixel — index off the region's top-left.
-      const baseCellX = Math.round(r.x / spacing);
-      const baseCellY = Math.round(r.y / spacing);
       for (let cy = 0; cy < rows; cy += 1) {
         const centerY = r.y + cy * spacing + spacing / 2;
         if (centerY > r.y + r.height) continue;
@@ -472,18 +485,28 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
           const centerX = r.x + cx * spacing + spacing / 2;
           if (centerX > r.x + r.width) continue;
           if (rounded > 0 && this.outsideRoundedRect(centerX, centerY, r, rounded)) continue;
-          const v = dotFieldValue(baseCellX + cx, baseCellY + cy, timeSec);
-          // Near-uniform radius (size never collapses to 0) → the field reads as a
-          // calm even texture, not a busy LED matrix. Shimmer rides on colour+alpha.
-          const radius = maxR * (0.55 + 0.45 * v);
-          if (radius < 0.25) continue;
-          const alpha = (0.12 + 0.4 * v) * SKELETON_DOT_INTENSITY * fade;
-          if (alpha <= 0.001) continue;
+          const dx = centerX - blobX;
+          const dy = centerY - blobY;
+          const v = gaussianFalloff(dx * dx + dy * dy, sigma2);
+          const radius = SKELETON_DOT_BASE_RADIUS + (SKELETON_DOT_MAX_RADIUS - SKELETON_DOT_BASE_RADIUS) * v;
+          const alpha = (SKELETON_DOT_BASE_ALPHA + (SKELETON_DOT_PEAK_ALPHA - SKELETON_DOT_BASE_ALPHA) * v) * fade;
+          if (alpha <= 0.001 || radius < 0.2) continue;
           g.circle(centerX, centerY, radius);
           g.fill({ color: lerpHex(v), alpha });
         }
       }
     }
+  }
+
+  /** Stable per-element phase ∈ [0, 2π) from the marker id (FNV-1a hash) so blobs
+   *  across simultaneously-generating elements drift out of lockstep. */
+  private idPhase(id: string): number {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < id.length; i += 1) {
+      h ^= id.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return ((h >>> 0) / 0xffffffff) * Math.PI * 2;
   }
 
   /** True when a point lies outside a rounded-rect's rounded corner (used to
