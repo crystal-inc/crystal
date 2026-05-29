@@ -38,7 +38,7 @@ type ScreenBounds = { x: number; y: number; width: number; height: number };
  *    their real content with no skeleton; their transparent layout placeholder
  *    just reserves the slot. These shape values are accepted by the parser for
  *    back-compat but render nothing. */
-export type SkeletonShape = 'image' | 'box' | 'bars' | 'surface';
+export type SkeletonShape = 'image' | 'box' | 'bars' | 'surface' | 'border';
 
 /**
  * The two marker shapes the overlay accepts, parsed defensively (the renderer
@@ -102,11 +102,13 @@ export function parseGeneratingMarker(v: unknown): GeneratingMarker | null {
     const shape: SkeletonShape =
       m.shape === 'image'
         ? 'image'
-        : m.shape === 'bars'
-          ? 'bars'
-          : m.shape === 'surface'
-            ? 'surface'
-            : 'box';
+        : m.shape === 'border'
+          ? 'border'
+          : m.shape === 'bars'
+            ? 'bars'
+            : m.shape === 'surface'
+              ? 'surface'
+              : 'box';
     const bounds = isBounds(m.bounds) ? m.bounds : undefined;
     return { kind: 'element', id: m.id, bounds, shape };
   }
@@ -296,15 +298,34 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
 
   /**
    * Draw one marker. Frame markers draw NOTHING (the frame gets no treatment).
-   * Element markers with `shape: 'image'` draw the Stitch image placeholder;
-   * every other element shape draws nothing.
+   * Element markers: `'image'` → the Stitch image placeholder; `'border'` → a thin
+   * pink outline at the element's bounds (the "incoming element" box drawn just
+   * before the real element fills it — Stitch's border→element rhythm); every other
+   * shape draws nothing.
    */
   private drawMarker(base: Graphics, marker: GeneratingMarker, fade: number): void {
     if (marker.kind === 'frame') return; // frame gets no treatment
-    if (marker.shape !== 'image') return; // only images get a placeholder
+    if (marker.shape !== 'image' && marker.shape !== 'border') return;
     const bounds = this.nodeScreenBounds(marker.id, marker.bounds);
     if (!bounds) return;
-    this.drawImagePlaceholder(base, marker.id, bounds, fade);
+    if (marker.shape === 'image') this.drawImagePlaceholder(base, marker.id, bounds, fade);
+    else this.drawBorder(base, bounds, fade);
+  }
+
+  /**
+   * A thin AI_PINK rounded outline at the element's bounds — the "border" shown
+   * just before the real element appears (border → element). No fill; the real
+   * element fills it on reveal.
+   */
+  private drawBorder(g: Graphics, b: ScreenBounds, fade: number): void {
+    if (b.width <= 0 || b.height <= 0 || fade <= 0.001) return;
+    const radius = Math.min(SKELETON_RADIUS, b.width / 2, b.height / 2);
+    g.roundRect(b.x, b.y, b.width, b.height, radius);
+    g.stroke({
+      width: SKELETON_IMAGE_BORDER_WIDTH,
+      color: SKELETON_IMAGE_BORDER_COLOR,
+      alpha: SKELETON_IMAGE_BORDER_ALPHA * fade,
+    });
   }
 
   /**
