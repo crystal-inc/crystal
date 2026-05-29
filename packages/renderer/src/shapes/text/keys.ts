@@ -70,14 +70,27 @@ export function parseMsdfBitmapFontFamily(s: string): { family: string; weight: 
 
 /**
  * Folded form of the repeated `Cache.has(key) ? Cache.get(key) as BitmapFont
- * : undefined` lookup idiom for a font tuple. Returns the cached BitmapFont,
- * or `undefined` when the bake hasn't landed in PixiJS's Cache yet.
+ * : undefined` lookup idiom, keyed by an already-built BitmapFont family name
+ * (convention A). Returns the cached BitmapFont, or `undefined` when the bake
+ * hasn't landed in PixiJS's Cache yet. `Cache?.has` is guarded so unit tests
+ * that stub PixiJS down (no `Cache.has`) get `undefined` rather than throwing.
+ */
+export function getCachedMsdfBitmapFontByFamily(
+  bitmapFontFamily: string,
+): BitmapFont | undefined {
+  const key = msdfBitmapCacheKeyFromFamily(bitmapFontFamily);
+  if (!Cache?.has?.(key)) return undefined;
+  return Cache.get(key) as BitmapFont | undefined;
+}
+
+/**
+ * Same lookup keyed by a `(family, weight, italic)` tuple. Delegates to
+ * {@link getCachedMsdfBitmapFontByFamily} so the peek idiom has one home.
  */
 export function getCachedMsdfBitmapFont(
   family: string,
   weight: number,
   italic: boolean,
 ): BitmapFont | undefined {
-  const key = msdfBitmapCacheKey(family, weight, italic);
-  return Cache.has(key) ? (Cache.get(key) as BitmapFont | undefined) : undefined;
+  return getCachedMsdfBitmapFontByFamily(msdfBitmapFontFamily(family, weight, italic));
 }

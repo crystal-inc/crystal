@@ -11,11 +11,9 @@
  * decorations land precisely under their painted glyphs.
  */
 import * as PIXI from 'pixi.js';
-import { lineStartX } from '../layout';
-import { logicalToPhysical } from '../logicalToPhysical';
 import type { LayoutResult, LayoutRun } from '../types';
 import { hasMsdfFont } from '../msdf';
-import { forEachRunPlacement } from './runPlacement';
+import { forEachRunPlacement, lineToPhysicalRect } from './runPlacement';
 import { parseColorToTint } from './textShapeHelpers';
 
 /**
@@ -34,14 +32,7 @@ export function buildTextOverlay(
   const container = new PIXI.Container();
 
   for (const line of layout.lines) {
-    const lineRect = logicalToPhysical({
-      inlineStart: lineStartX(line, boxWidth),
-      blockStart: line.blockStart,
-      inlineSize: line.inlineSize,
-      blockSize: line.blockSize,
-      writingMode: layout.writingMode,
-      containerInlineSize: boxWidth,
-    });
+    const lineRect = lineToPhysicalRect(line, layout, boxWidth);
     const lineY = lineRect.y;
 
     // List prefix sits at the listIndent edge (x=0, left of any

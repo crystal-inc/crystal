@@ -27,8 +27,7 @@ import type * as Y from 'yjs';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../../../core/EnginePlugin';
 import { BaseShape } from '../../BaseShape';
-import { layoutTextDoc, lineStartX } from '../layout';
-import { logicalToPhysical } from '../logicalToPhysical';
+import { layoutTextDoc } from '../layout';
 import type {
   AutoResizeMode,
   LayoutOptions,
@@ -44,7 +43,7 @@ import {
   findNearestMsdfInFamily,
 } from '../msdf';
 import { resolveNodeTextPaint } from './resolveNodeTextPaint';
-import { forEachRunPlacement } from './runPlacement';
+import { forEachRunPlacement, lineToPhysicalRect } from './runPlacement';
 import { computeLineBaselineY, computePerFontTopY } from './baselineAlignment';
 import { concatLayoutText, isLayoutFullyBaked } from './fontReadiness';
 import { buildTextOverlay } from './buildTextOverlay';
@@ -421,14 +420,7 @@ export class TextShape extends BaseShape {
       }
 
       const line = layout.lines[lineIdx]!;
-      const lineRect = logicalToPhysical({
-        inlineStart: lineStartX(line, boxWidth),
-        blockStart: line.blockStart,
-        inlineSize: line.inlineSize,
-        blockSize: line.blockSize,
-        writingMode: layout.writingMode,
-        containerInlineSize: boxWidth,
-      });
+      const lineRect = lineToPhysicalRect(line, layout, boxWidth);
 
       // `PIXI.BitmapText` positions glyphs relative to `bt.y` using the
       // BitmapFont's internal `baseLineOffset + lineHeight * N` cadence
