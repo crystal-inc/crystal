@@ -1,8 +1,12 @@
 const loaded = new Set<string>();
 
 export function loadGoogleFont(family: string, weights?: number[]): void {
-  // No-op outside a browser document (e.g. a node test environment): font
-  // loading mutates the DOM and the Font Loading API, neither of which exists.
+  // Defensive ENVIRONMENT guard — not text-rendering logic. `loadGoogleFont` is
+  // now also called from the import orchestration flows (web-import / .fig
+  // import) to preload the font families an imported document uses; those flows
+  // are exercised by tests that run under node, where `document` and the Font
+  // Loading API don't exist, so an unguarded call throws. Browser behavior is
+  // unchanged: when `document` exists the full loader below runs exactly as before.
   if (typeof document === 'undefined') return;
 
   const key = `${family}:${(weights ?? [400]).join(',')}`;
