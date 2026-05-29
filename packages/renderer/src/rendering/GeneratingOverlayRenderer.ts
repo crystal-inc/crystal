@@ -12,6 +12,7 @@ import {
   SKELETON_BAR_GAP,
   SKELETON_BAR_MAX,
   SKELETON_DOT_COLOR_LO,
+  SKELETON_DOT_COLOR_LO_LIGHT,
   SKELETON_DOT_COLOR_HI,
   SKELETON_DOT_SPACING,
   SKELETON_DOT_BASE_RADIUS,
@@ -19,6 +20,11 @@ import {
   SKELETON_DOT_BASE_ALPHA,
   SKELETON_DOT_PEAK_ALPHA,
   SKELETON_BLOB_SIGMA_FRAC,
+  SKELETON_BLOB_DRIFT_FRAC,
+  SKELETON_BLOB_SPEED,
+  SKELETON_GHOST_COLOR_DARK,
+  SKELETON_GHOST_COLOR_LIGHT,
+  SKELETON_GHOST_ALPHA,
   FRAME_EDGE_GLOW_COLOR,
   FRAME_EDGE_GLOW_SIZE_PX,
   FRAME_EDGE_GLOW_ALPHA,
@@ -29,6 +35,15 @@ import {
   blobCenterFrac,
   gaussianFalloff,
 } from './generatingOverlayPhase';
+
+/** Per-element randomized dot-field params, seeded from the element id so adjacent
+ *  simultaneously-generating elements look distinct (not a repeating grid). */
+interface BlobParams {
+  phase: number;
+  sigmaMul: number;
+  driftMul: number;
+  speedMul: number;
+}
 
 /**
  * Marker key prefix written by the AI agent producer (`@repo/ai`) on run start.
@@ -122,17 +137,18 @@ interface RemovingState {
 function channels(hex: number): [number, number, number] {
   return [(hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff];
 }
-const DOT_LO_RGB = channels(SKELETON_DOT_COLOR_LO);
+const DOT_LO_RGB_DARK = channels(SKELETON_DOT_COLOR_LO);
+const DOT_LO_RGB_LIGHT = channels(SKELETON_DOT_COLOR_LO_LIGHT);
 const DOT_HI_RGB = channels(SKELETON_DOT_COLOR_HI);
 
 /** Frame edge-glow colour channels (baked into per-stop rgba() strings). */
 const [GLOW_R, GLOW_G, GLOW_B] = channels(FRAME_EDGE_GLOW_COLOR);
 
-/** Lerp grey→pink by t∈[0,1] → 0xRRGGBB int. */
-function lerpHex(t: number): number {
-  const r = Math.round(DOT_LO_RGB[0] + (DOT_HI_RGB[0] - DOT_LO_RGB[0]) * t);
-  const g = Math.round(DOT_LO_RGB[1] + (DOT_HI_RGB[1] - DOT_LO_RGB[1]) * t);
-  const b = Math.round(DOT_LO_RGB[2] + (DOT_HI_RGB[2] - DOT_LO_RGB[2]) * t);
+/** Lerp the (theme-aware) baseline grey → pink by t∈[0,1] → 0xRRGGBB int. */
+function lerpHex(loRgb: readonly [number, number, number], t: number): number {
+  const r = Math.round(loRgb[0] + (DOT_HI_RGB[0] - loRgb[0]) * t);
+  const g = Math.round(loRgb[1] + (DOT_HI_RGB[1] - loRgb[1]) * t);
+  const b = Math.round(loRgb[2] + (DOT_HI_RGB[2] - loRgb[2]) * t);
   return (r << 16) | (g << 8) | b;
 }
 
@@ -328,6 +344,10 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
       : { borderAlpha: 1 };
     // Flow clock: seconds while animating, frozen at 0 under reduce-motion.
     const timeSec = this.animationsEnabled ? this.elapsedMs / 1000 : 0;
+    // Theme-aware skeleton palette (resolved once per frame).
+    const theme = this.context.state.getTheme().theme;
+    const loRgb = theme === 'dark' ? DOT_LO_RGB_DARK : DOT_LO_RGB_LIGHT;
+    const ghostColor = theme === 'dark' ? SKELETON_GHOST_COLOR_DARK : SKELETON_GHOST_COLOR_LIGHT;
 
     for (const marker of this.markers.values()) {
       if (marker.kind === 'frame') {
@@ -338,7 +358,7 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
       }
       const bounds = this.nodeScreenBounds(marker.id, marker.bounds);
       if (!bounds) continue;
-      this.drawElementDots(dots, marker.shape, bounds, timeSec, 1, this.idPhase(marker.id));
+      this.drawElementDots(dots, marker.shape, bounds, timeSec, 1, this.seededParams(marker.id), loRgb, ghostColor);
     }
 
     // In-flight removal fades — keep drawing each marker, fading out.
@@ -362,7 +382,7 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
         this.removing.delete(id);
         continue;
       }
-      this.drawElementDots(dots, rem.marker.shape, bounds, timeSec, fade, this.idPhase(rem.marker.id));
+      this.drawElementDots(dots, rem.marker.shape, bounds, timeSec, fade, this.seededParams(rem.marker.id), loRgb, ghostColor);
     }
   }
 
@@ -460,20 +480,40 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     bounds: ScreenBounds,
     timeSec: number,
     fade: number,
-    phase: number,
+    params: BlobParams,
+    loRgb: readonly [number, number, number],
+    ghostColor: number,
   ): void {
     const spacing = SKELETON_DOT_SPACING;
     // Box: cull dots outside a rounded-rect corner so the field reads as a card.
     const rounded = shape === 'box' ? SKELETON_RADIUS : 0;
-    const { fx, fy } = blobCenterFrac(timeSec, phase);
+    // Per-element blob drift/speed (seeded) so adjacent elements look distinct.
+    const { fx, fy } = blobCenterFrac(
+      timeSec,
+      params.phase,
+      SKELETON_BLOB_DRIFT_FRAC * params.driftMul,
+      SKELETON_BLOB_SPEED * params.speedMul,
+    );
 
     for (const r of this.skeletonRects(shape, bounds)) {
       if (r.width <= 0 || r.height <= 0) continue;
-      // Blob center (px) within this region + its gaussian sigma (px). Sigma scales
-      // with the region's MIN dimension so the spotlight stays circular and fits.
+
+      // Ghost body UNDER the dots — a faint filled (rounded) rect so the skeleton
+      // reads as a solid placeholder of the element, not loose dots on bare canvas.
+      if (rounded > 0) {
+        g.roundRect(r.x, r.y, r.width, r.height, Math.min(rounded, r.width / 2, r.height / 2));
+      } else {
+        g.rect(r.x, r.y, r.width, r.height);
+      }
+      g.fill({ color: ghostColor, alpha: SKELETON_GHOST_ALPHA * fade });
+
+      // Blob center (px) within this region + its (seeded) gaussian sigma (px).
       const blobX = r.x + fx * r.width;
       const blobY = r.y + fy * r.height;
-      const sigma = Math.max(spacing * 1.5, Math.min(r.width, r.height) * SKELETON_BLOB_SIGMA_FRAC);
+      const sigma = Math.max(
+        spacing * 1.5,
+        Math.min(r.width, r.height) * SKELETON_BLOB_SIGMA_FRAC * params.sigmaMul,
+      );
       const sigma2 = sigma * sigma;
 
       const cols = Math.ceil(r.width / spacing);
@@ -492,21 +532,34 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
           const alpha = (SKELETON_DOT_BASE_ALPHA + (SKELETON_DOT_PEAK_ALPHA - SKELETON_DOT_BASE_ALPHA) * v) * fade;
           if (alpha <= 0.001 || radius < 0.2) continue;
           g.circle(centerX, centerY, radius);
-          g.fill({ color: lerpHex(v), alpha });
+          g.fill({ color: lerpHex(loRgb, v), alpha });
         }
       }
     }
   }
 
-  /** Stable per-element phase ∈ [0, 2π) from the marker id (FNV-1a hash) so blobs
-   *  across simultaneously-generating elements drift out of lockstep. */
-  private idPhase(id: string): number {
+  /** Per-element dot-field params seeded from the marker id (FNV-1a → mulberry32),
+   *  so adjacent simultaneously-generating elements get distinct blob size / drift
+   *  / speed / phase and don't read as a repeating grid. Stable per id. */
+  private seededParams(id: string): BlobParams {
     let h = 0x811c9dc5;
     for (let i = 0; i < id.length; i += 1) {
       h ^= id.charCodeAt(i);
       h = Math.imul(h, 0x01000193);
     }
-    return ((h >>> 0) / 0xffffffff) * Math.PI * 2;
+    let s = h >>> 0;
+    const rnd = () => {
+      s = (s + 0x6d2b79f5) | 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    return {
+      phase: rnd() * Math.PI * 2,
+      sigmaMul: 0.75 + rnd() * 0.6, // 0.75–1.35
+      driftMul: 0.8 + rnd() * 0.6, // 0.80–1.40
+      speedMul: 0.7 + rnd() * 0.7, // 0.70–1.40
+    };
   }
 
   /** True when a point lies outside a rounded-rect's rounded corner (used to
