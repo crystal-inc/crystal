@@ -1,5 +1,5 @@
 // packages/renderer/src/rendering/GeneratingOverlayRenderer.ts
-import { Graphics } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
@@ -7,13 +7,18 @@ import type { DirtyFlags } from '../types';
 import {
   GENERATING_BORDER_COLOR,
   GENERATING_BORDER_WIDTH,
-  GENERATING_BORDER_RADIUS,
   GENERATING_SHIMMER_COLOR,
   GENERATING_SHIMMER_ALPHA,
-  GENERATING_SKELETON_ALPHA,
-  GENERATING_SETTLE_MS,
+  SKELETON_BASE_LIGHT,
+  SKELETON_BASE_DARK,
+  SKELETON_RADIUS,
+  SKELETON_SWEEP_WIDTH_FRAC,
+  SKELETON_SWEEP_ALPHA,
+  SKELETON_BAR_HEIGHT,
+  SKELETON_BAR_GAP,
+  SKELETON_BAR_MAX,
 } from '../config';
-import { computeGeneratingPhase, settleAlpha } from './generatingOverlayPhase';
+import { computeGeneratingPhase, sweepBandX, removeFadeAlpha } from './generatingOverlayPhase';
 
 /**
  * Marker key prefix written by the AI agent producer (`@repo/ai`) on run start.
@@ -24,22 +29,28 @@ const GENERATING_KEY_PATTERN = 'ai/generating/*';
 
 type ScreenBounds = { x: number; y: number; width: number; height: number };
 
+/** Element skeleton shape hint — drives the grey placeholder geometry. */
+export type SkeletonShape = 'box' | 'bars';
+
 /**
  * The two marker shapes the overlay accepts, parsed defensively (the renderer
  * must NOT import `@repo/ai`):
  *
- *  - FRAME (existing + back-compat): a pulsing pink border + light shimmer over
- *    a ghost frame. Does NOT cover the frame's content.
+ *  - FRAME (existing + back-compat): a pulsing pink SHARP-cornered border + light
+ *    shimmer over a ghost frame. Does NOT cover the frame's content.
  *      `{ frameId, bounds }`                — legacy shape
  *      `{ kind: 'frame', id, bounds }`      — explicit shape
  *
- *  - ELEMENT (new): an opaque pink skeleton COVERING the element, which fades
- *    out (cross-fade morph) on `phase: 'settling'` or marker removal.
- *      `{ kind: 'element', id, bounds?, phase: 'skeleton' | 'settling' }`
+ *  - ELEMENT (new): a classic skeleton loader COVERING the element — a neutral
+ *    grey base shape (a box, or stacked text bars) with a pink shimmer band that
+ *    sweeps across right→left. Shows while the marker exists; quick-fades out on
+ *    removal.
+ *      `{ kind: 'element', id, bounds?, shape: 'box' | 'bars' }`
+ *      (`shape` defaults to `'box'` when absent.)
  */
 type GeneratingMarker =
   | { kind: 'frame'; id: string; bounds: ScreenBounds }
-  | { kind: 'element'; id: string; bounds?: ScreenBounds; phase: 'skeleton' | 'settling' };
+  | { kind: 'element'; id: string; bounds?: ScreenBounds; shape: SkeletonShape };
 
 function isBounds(v: unknown): v is ScreenBounds {
   if (typeof v !== 'object' || v === null) return false;
@@ -55,8 +66,9 @@ function isBounds(v: unknown): v is ScreenBounds {
 /**
  * Parse an opaque keyed-presence value into a `GeneratingMarker`, or `null` if
  * malformed. Accepts the legacy `{ frameId, bounds }` shape, the explicit
- * `{ kind: 'frame', id, bounds }` shape, and the new
- * `{ kind: 'element', id, bounds?, phase }` shape.
+ * `{ kind: 'frame', id, bounds }` shape, and the new element skeleton
+ * `{ kind: 'element', id, bounds?, shape }` shape. The `shape` field defaults to
+ * `'box'` when absent or unrecognized (any element marker is "show skeleton").
  */
 export function parseGeneratingMarker(v: unknown): GeneratingMarker | null {
   if (typeof v !== 'object' || v === null) return null;
@@ -75,78 +87,93 @@ export function parseGeneratingMarker(v: unknown): GeneratingMarker | null {
   }
 
   if (m.kind === 'element') {
-    if (m.phase !== 'skeleton' && m.phase !== 'settling') return null;
+    const shape: SkeletonShape = m.shape === 'bars' ? 'bars' : 'box';
     const bounds = isBounds(m.bounds) ? m.bounds : undefined;
-    return { kind: 'element', id: m.id, bounds, phase: m.phase };
+    return { kind: 'element', id: m.id, bounds, shape };
   }
 
   return null;
 }
 
-/** Per-element settle (cross-fade) tracking — set when a skeleton begins fading. */
-interface SettleState {
+/** Per-id removal-fade tracking — set when a marker is cleared. */
+interface RemovingState {
   /** elapsedMs value at which the fade began. */
-  settleStartMs: number;
+  removeStartMs: number;
+  /** The marker snapshot to keep drawing (faded) until the fade completes. */
+  marker: GeneratingMarker;
 }
 
 /**
  * Draws the AI "generation theatre" treatments over `ai/generating/{id}` keyed
  * presence markers. Two kinds:
  *
- *  - FRAME markers → a pulsing pink border + low-alpha scrolling shimmer over a
- *    ghost frame (does not cover content).
- *  - ELEMENT markers → an opaque pink rounded-rect skeleton COVERING the element
- *    (the committed node renders underneath, so the skeleton hides it). When the
- *    element settles — phase `'settling'` or the marker is removed outright — the
- *    skeleton fades 1→0 over `GENERATING_SETTLE_MS`, cross-fading into the real
- *    element. Element bounds are looked up LIVE from the scene by id so the
- *    skeleton TRACKS auto-layout reflow, falling back to the payload `bounds`.
+ *  - FRAME markers → a pulsing pink SHARP-cornered border + low-alpha scrolling
+ *    shimmer over a ghost frame (does not cover content).
+ *  - ELEMENT markers → a classic skeleton loader COVERING the element: a neutral
+ *    theme-aware GREY base shape (a box for image-ish elements, stacked bars for
+ *    text-ish ones) with a pink shimmer band that SWEEPS right→left in a loop.
+ *    The skeleton shows while the marker exists and quick-fades out on removal —
+ *    the driver swaps the placeholder node for the real one, so there's no
+ *    settle/cross-fade phase. Element bounds are looked up LIVE from the scene by
+ *    id so the skeleton TRACKS auto-layout reflow, falling back to payload bounds.
  *
  * Lives on the UI (screen-space) layer and animates from the `tick(deltaMs)`
  * hook, re-arming `requestAnimation` every frame while any marker (or in-flight
- * settle) exists so idle scenes stay cheap.
+ * removal fade) exists so idle scenes stay cheap.
  */
 export class GeneratingOverlayRenderer extends BaseRenderer {
   readonly name = 'generatingOverlay';
-  private graphics: Graphics | null = null;
+  /** Holds the base/border graphics + the masked sweep layer. */
+  private root: Container | null = null;
+  /** Grey skeleton bodies + frame borders (everything except the sweep band). */
+  private base: Graphics | null = null;
+  /** The pink shimmer sweep band (clipped to the skeleton geometry by `sweepMask`). */
+  private sweep: Graphics | null = null;
+  /** Mask graphics matching the union of all skeleton shapes — clips the sweep. */
+  private sweepMask: Graphics | null = null;
   /** Active markers keyed by element/frame id (last writer wins per id). */
   private markers = new Map<string, GeneratingMarker>();
-  /** Element ids mid cross-fade (skeleton fading out into the real node). */
-  private settling = new Map<string, SettleState>();
+  /** Ids mid removal fade (skeleton fading out after its marker cleared). */
+  private removing = new Map<string, RemovingState>();
   private elapsedMs = 0;
   private hasDrawn = false;
   private offKeyed: (() => void) | null = null;
 
   /** Single gate so OS reduce-motion can suppress animation. When false, the
-   *  border renders static at max alpha and the skeleton is static full (no
-   *  shimmer); settle still fades. */
+   *  border renders static at max alpha and the skeleton shows its grey base
+   *  with no sweep. */
   private animationsEnabled = true;
 
   init(context: EngineContext): void {
     super.init(context);
-    this.graphics = new Graphics();
-    this.graphics.interactive = false;
-    context.layers.ui.addChild(this.graphics);
+    this.root = new Container();
+    this.root.interactive = false;
+    this.base = new Graphics();
+    this.base.interactive = false;
+    this.sweep = new Graphics();
+    this.sweep.interactive = false;
+    this.sweepMask = new Graphics();
+    this.sweepMask.interactive = false;
+    // Mask must be in the display tree to take effect.
+    this.sweep.mask = this.sweepMask;
+    this.root.addChild(this.base);
+    this.root.addChild(this.sweep);
+    this.root.addChild(this.sweepMask);
+    context.layers.ui.addChild(this.root);
 
     this.offKeyed = context.presence.subscribeKeyed(
       GENERATING_KEY_PATTERN,
       (_userId, key, value) => {
         const id = this.idFromKey(key);
         if (value == null) {
-          // Marker cleared. Element markers quick-fade rather than hard-pop;
-          // frame markers (and unknown ids) just drop.
-          this.beginSettleOrDrop(id);
+          // Marker cleared. Element markers quick-fade out; frames just drop.
+          this.beginRemoveOrDrop(id);
         } else {
           const marker = parseGeneratingMarker(value);
           if (!marker) return; // ignore malformed pushes (don't nuke a live skeleton)
-          if (marker.kind === 'element' && marker.phase === 'settling') {
-            this.markers.set(marker.id, marker);
-            this.beginSettle(marker.id);
-          } else {
-            this.markers.set(marker.id, marker);
-            // A fresh non-settling marker for this id cancels any prior fade.
-            this.settling.delete(marker.id);
-          }
+          this.markers.set(marker.id, marker);
+          // A fresh marker for this id cancels any in-flight removal fade.
+          this.removing.delete(marker.id);
         }
         // Wake the loop so tick() picks up the change immediately.
         context.requestRender();
@@ -160,26 +187,17 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     return slash >= 0 ? key.slice(slash + 1) : key;
   }
 
-  /** Mark an element id as settling (start its fade), if not already. */
-  private beginSettle(id: string): void {
-    if (!this.settling.has(id)) {
-      this.settling.set(id, { settleStartMs: this.elapsedMs });
-    }
-  }
-
   /**
-   * Marker removed for `id`. If it's an element we keep its last bounds and
-   * fade it out (quick cross-fade, never a hard pop). Frame markers just drop.
+   * Marker removed for `id`. Element markers quick-fade out (we keep the last
+   * marker snapshot so we still have its shape + bounds); frames drop instantly.
    */
-  private beginSettleOrDrop(id: string): void {
+  private beginRemoveOrDrop(id: string): void {
     const existing = this.markers.get(id);
-    if (existing?.kind === 'element') {
-      // Keep the marker around (so we still have bounds) but force-fade it.
-      this.markers.set(id, { ...existing, phase: 'settling' });
-      this.beginSettle(id);
-    } else {
-      this.markers.delete(id);
-      this.settling.delete(id);
+    this.markers.delete(id);
+    if (existing?.kind === 'element' && !this.removing.has(id)) {
+      this.removing.set(id, { removeStartMs: this.elapsedMs, marker: existing });
+    } else if (existing?.kind !== 'element') {
+      this.removing.delete(id);
     }
   }
 
@@ -195,21 +213,22 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
   }
 
   tick(deltaMs: number): void {
-    if (!this.graphics) return;
+    if (!this.base) return;
 
-    if (this.markers.size === 0) {
+    if (this.markers.size === 0 && this.removing.size === 0) {
       // Idle: clear once, don't re-arm animation.
       if (this.hasDrawn) {
-        this.graphics.clear();
+        this.base.clear();
+        this.sweep?.clear();
+        this.sweepMask?.clear();
         this.hasDrawn = false;
         this.context.requestRender();
       }
       this.elapsedMs = 0;
-      this.settling.clear();
       return;
     }
 
-    // Advance the clock even when reduce-motion is on so settle fades progress.
+    // Advance the clock even when reduce-motion is on so removal fades progress.
     this.elapsedMs += deltaMs;
     this.draw();
     // Keep the rAF loop warm for the next frame while anything is generating.
@@ -218,12 +237,19 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
 
   /** Resolve an element's screen bounds: prefer LIVE scene bounds (tracks
    *  auto-layout reflow), fall back to the payload bounds. */
-  private elementScreenBounds(marker: Extract<GeneratingMarker, { kind: 'element' }>): ScreenBounds | null {
+  private elementScreenBounds(
+    marker: Extract<GeneratingMarker, { kind: 'element' }>,
+  ): ScreenBounds | null {
     const { x: vpX, y: vpY, scale } = this.context.state.getViewport();
     const graph = this.context.state.getGraph();
     if (graph.getNode(marker.id)) {
       const w = getNodeWorldBounds(graph, marker.id);
-      return { x: w.x * scale + vpX, y: w.y * scale + vpY, width: w.width * scale, height: w.height * scale };
+      return {
+        x: w.x * scale + vpX,
+        y: w.y * scale + vpY,
+        width: w.width * scale,
+        height: w.height * scale,
+      };
     }
     if (marker.bounds) {
       const b = marker.bounds;
@@ -232,81 +258,164 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     return null;
   }
 
+  /** The grey skeleton-body rects for a shape, within the given screen bounds.
+   *  - 'box'  → a single rect filling the bounds.
+   *  - 'bars' → 2–3 stacked horizontal bars (text-line placeholders). */
+  private skeletonRects(shape: SkeletonShape, b: ScreenBounds): ScreenBounds[] {
+    if (shape === 'box') return [b];
+
+    const rects: ScreenBounds[] = [];
+    const barH = SKELETON_BAR_HEIGHT;
+    const gap = SKELETON_BAR_GAP;
+    // How many bars fit (cap at SKELETON_BAR_MAX, min 1).
+    const fit = Math.floor((b.height + gap) / (barH + gap));
+    const count = Math.max(1, Math.min(SKELETON_BAR_MAX, fit));
+    const totalH = count * barH + (count - 1) * gap;
+    const startY = b.y + Math.max(0, (b.height - totalH) / 2);
+    // Last bar is shorter (~70%) so it reads as a text paragraph; others full-ish.
+    for (let i = 0; i < count; i += 1) {
+      const widthFrac = i === count - 1 && count > 1 ? 0.7 : 1;
+      rects.push({ x: b.x, y: startY + i * (barH + gap), width: b.width * widthFrac, height: barH });
+    }
+    return rects;
+  }
+
   private draw(): void {
-    const g = this.graphics;
-    if (!g) return;
-    g.clear();
+    const base = this.base;
+    const sweep = this.sweep;
+    const mask = this.sweepMask;
+    if (!base || !sweep || !mask) return;
+    base.clear();
+    sweep.clear();
+    mask.clear();
     this.hasDrawn = true;
 
     const { x: vpX, y: vpY, scale } = this.context.state.getViewport();
     const phase = this.animationsEnabled
       ? computeGeneratingPhase(this.elapsedMs)
       : { borderAlpha: 1, shimmerOffset: 0 };
-    const radius = GENERATING_BORDER_RADIUS;
 
-    // Shimmer alpha multiplier — breathes with the scroll offset (a full
-    // tiling-gradient sprite is overkill; this reads as "working").
+    // Shimmer alpha multiplier for the FRAME wash — breathes with the offset.
     const shimmerPulse = this.animationsEnabled
       ? 0.5 + 0.5 * Math.sin(phase.shimmerOffset * Math.PI * 2)
       : 1;
 
-    for (const [id, marker] of this.markers) {
+    const greyBase =
+      this.context.state.getTheme().theme === 'dark' ? SKELETON_BASE_DARK : SKELETON_BASE_LIGHT;
+
+    for (const marker of this.markers.values()) {
       if (marker.kind === 'frame') {
-        const { x, y, width, height } = marker.bounds;
-        const sx = x * scale + vpX;
-        const sy = y * scale + vpY;
-        const sw = width * scale;
-        const sh = height * scale;
-
-        // Low-alpha pink shimmer wash (does NOT cover content).
-        g.roundRect(sx, sy, sw, sh, radius);
-        g.fill({ color: GENERATING_SHIMMER_COLOR, alpha: GENERATING_SHIMMER_ALPHA * shimmerPulse });
-
-        // Pulsing pink border.
-        g.roundRect(sx, sy, sw, sh, radius);
-        g.stroke({ width: GENERATING_BORDER_WIDTH, color: GENERATING_BORDER_COLOR, alpha: phase.borderAlpha });
+        this.drawFrame(base, marker.bounds, scale, vpX, vpY, phase.borderAlpha, shimmerPulse);
         continue;
       }
-
-      // Element skeleton — opaque pink rounded-rect COVERING the element.
       const bounds = this.elementScreenBounds(marker);
       if (!bounds) continue;
-      const { x: sx, y: sy, width: sw, height: sh } = bounds;
-
-      // Settle (cross-fade) multiplier, 1 while building, easing to 0 once it
-      // begins settling. Removing the marker entirely once fully faded.
-      const settle = this.settling.get(id);
-      let fade = 1;
-      if (settle) {
-        fade = settleAlpha(this.elapsedMs - settle.settleStartMs);
-        if (fade <= 0) {
-          // Fully revealed — retire the skeleton.
-          this.markers.delete(id);
-          this.settling.delete(id);
-          continue;
-        }
-      }
-
-      const baseAlpha = GENERATING_SKELETON_ALPHA * fade;
-
-      // Opaque skeleton body hides the committed node beneath it.
-      g.roundRect(sx, sy, sw, sh, radius);
-      g.fill({ color: GENERATING_SHIMMER_COLOR, alpha: baseAlpha });
-
-      // Scrolling shimmer wash on top of the body — only while still building.
-      if (!settle) {
-        g.roundRect(sx, sy, sw, sh, radius);
-        g.fill({ color: 0xffffff, alpha: GENERATING_SHIMMER_ALPHA * shimmerPulse * fade });
-      }
+      this.drawSkeleton(base, sweep, mask, marker.shape, bounds, greyBase, phase.shimmerOffset, 1);
     }
+
+    // In-flight removal fades — keep drawing each element skeleton, fading out.
+    for (const [id, rem] of this.removing) {
+      const fade = removeFadeAlpha(this.elapsedMs - rem.removeStartMs);
+      if (fade <= 0) {
+        this.removing.delete(id);
+        continue;
+      }
+      if (rem.marker.kind !== 'element') {
+        this.removing.delete(id);
+        continue;
+      }
+      const bounds = this.elementScreenBounds(rem.marker);
+      if (!bounds) {
+        this.removing.delete(id);
+        continue;
+      }
+      this.drawSkeleton(base, sweep, mask, rem.marker.shape, bounds, greyBase, phase.shimmerOffset, fade);
+    }
+  }
+
+  /** Pink SHARP-cornered border + low-alpha shimmer wash over a ghost frame. */
+  private drawFrame(
+    g: Graphics,
+    b: ScreenBounds,
+    scale: number,
+    vpX: number,
+    vpY: number,
+    borderAlpha: number,
+    shimmerPulse: number,
+  ): void {
+    const sx = b.x * scale + vpX;
+    const sy = b.y * scale + vpY;
+    const sw = b.width * scale;
+    const sh = b.height * scale;
+
+    // Low-alpha pink shimmer wash (does NOT cover content). Sharp corners.
+    g.rect(sx, sy, sw, sh);
+    g.fill({ color: GENERATING_SHIMMER_COLOR, alpha: GENERATING_SHIMMER_ALPHA * shimmerPulse });
+
+    // Pulsing pink border — corner radius 0 (sharp), matching the frame.
+    g.rect(sx, sy, sw, sh);
+    g.stroke({ width: GENERATING_BORDER_WIDTH, color: GENERATING_BORDER_COLOR, alpha: borderAlpha });
+  }
+
+  /**
+   * Classic skeleton loader: grey base shape(s) + a diagonal pink shimmer band
+   * that sweeps right→left. The grey bodies go on `g`; the sweep band goes on
+   * `sweep` (clipped to the union of bodies via `mask`).
+   */
+  private drawSkeleton(
+    g: Graphics,
+    sweep: Graphics,
+    mask: Graphics,
+    shape: SkeletonShape,
+    bounds: ScreenBounds,
+    greyBase: number,
+    shimmerOffset: number,
+    fade: number,
+  ): void {
+    const rects = this.skeletonRects(shape, bounds);
+
+    // Grey base bodies.
+    for (const r of rects) {
+      g.roundRect(r.x, r.y, r.width, r.height, SKELETON_RADIUS);
+      g.fill({ color: greyBase, alpha: fade });
+    }
+
+    if (!this.animationsEnabled) return; // static grey skeleton, no sweep.
+
+    // Mask = union of the body rects, so the sweep band only paints inside them.
+    for (const r of rects) {
+      mask.roundRect(r.x, r.y, r.width, r.height, SKELETON_RADIUS);
+      mask.fill({ color: 0xffffff });
+    }
+
+    // Diagonal pink sweep band traveling right→left over the WHOLE bounds. Drawn
+    // as a slanted parallelogram (a tall rect skewed by its own width) so it
+    // reads as a diagonal highlight; clipped to the bodies by the mask.
+    const bandW = Math.max(8, bounds.width * SKELETON_SWEEP_WIDTH_FRAC);
+    const bandLeft = sweepBandX(bounds.x, bounds.width, bandW, shimmerOffset);
+    const top = bounds.y;
+    const bottom = bounds.y + bounds.height;
+    const slant = bounds.height; // 45-ish degree slant relative to band height.
+    // Parallelogram: top edge shifted right, bottom edge shifted left → diagonal.
+    sweep.poly([
+      bandLeft + slant, top,
+      bandLeft + slant + bandW, top,
+      bandLeft + bandW, bottom,
+      bandLeft, bottom,
+    ]);
+    sweep.fill({ color: GENERATING_SHIMMER_COLOR, alpha: SKELETON_SWEEP_ALPHA * fade });
   }
 
   destroy(): void {
     this.offKeyed?.();
     this.offKeyed = null;
     this.markers.clear();
-    this.settling.clear();
-    this.graphics?.destroy();
-    this.graphics = null;
+    this.removing.clear();
+    if (this.sweep) this.sweep.mask = null;
+    this.root?.destroy({ children: true });
+    this.root = null;
+    this.base = null;
+    this.sweep = null;
+    this.sweepMask = null;
   }
 }
