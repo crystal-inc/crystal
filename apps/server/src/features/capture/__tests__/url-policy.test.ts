@@ -32,6 +32,14 @@ describe('isPrivateIp', () => {
     '11.0.0.1', // adjacent to 10.0.0.0/8 but public
     '1.1.1.1',
   ])('allows adjacent-but-public %s', (ip) => expect(isPrivateIp(ip)).toBe(false))
+
+  // SSRF regression: hex-form IPv4-mapped IPv6 — the form new URL()/dns actually emit.
+  it.each([
+    '::ffff:a9fe:a9fe', // 169.254.169.254 (cloud metadata)
+    '::ffff:7f00:1', // 127.0.0.1 loopback
+    '::ffff:0a00:0001', // 10.0.0.1 RFC1918
+    '[::ffff:c0a8:0001]', // 192.168.0.1 bracketed
+  ])('flags hex-form IPv4-mapped IPv6 %s', (ip) => expect(isPrivateIp(ip)).toBe(true))
 })
 
 describe('assertSafeUrl', () => {
@@ -64,5 +72,8 @@ describe('assertSafeUrl', () => {
     'http://[fe80::1]/',
     'http://user@example.com', // username only, no password
     'http://192.168.0.1',
+    'http://[::ffff:169.254.169.254]/', // hex-mapped cloud metadata (URL normalizes to ::ffff:a9fe:a9fe)
+    'http://[::ffff:127.0.0.1]/', // hex-mapped loopback
+    'http://[::ffff:10.0.0.1]/', // hex-mapped RFC1918
   ])('rejects bypass attempt %s', (url) => expect(() => assertSafeUrl(url)).toThrow(/UNSAFE_URL|unsafe|blocked/i))
 })

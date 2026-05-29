@@ -21,6 +21,14 @@ export function isPrivateIp(host: string): boolean {
     if (h === '::1' || h === '::') return true
     const mapped = h.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/)
     if (mapped) return isPrivateIp(mapped[1]!)
+    // IPv4-mapped in HEX form — this is what `new URL()` and `dns.lookup` actually emit
+    // (e.g. ::ffff:169.254.169.254 -> ::ffff:a9fe:a9fe). Reconstruct the embedded IPv4.
+    const hexMapped = h.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)
+    if (hexMapped) {
+      const hi = parseInt(hexMapped[1]!, 16)
+      const lo = parseInt(hexMapped[2]!, 16)
+      return isPrivateIp(`${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`)
+    }
     if (/^fe[89ab]/.test(h)) return true // fe80::/10 link-local
     if (/^f[cd]/.test(h)) return true // fc00::/7 ULA
     return false
