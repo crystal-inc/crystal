@@ -14,7 +14,7 @@ async function importLoader() {
 }
 
 async function importManifest() {
-  return import('../../../../src/shapes/text/fonts/manifest');
+  return import('./_sampleManifest');
 }
 
 describe('FontLoader', () => {

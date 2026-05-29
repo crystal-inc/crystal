@@ -69,26 +69,18 @@ export { TextShape } from './shapes/text/render/textShape';
 // other font flow through the same worker bake path.
 export {
   registerMsdfFont,
-  unregisterMsdfFont,
   clearMsdfFontEntry,
-  clearMsdfRegistry,
   hasMsdfFont,
   getMsdfFontFamily,
   onMsdfRegistered,
-  notifyMsdfUpdated,
   MSDF_GLYPH_SIZE,
   SDF_PXRANGE,
-  type MsdfFontEntry,
-  // Static-atlas loader (used by apps that ship pre-baked MSDF atlases
+  // Static-atlas registration (used by apps that ship pre-baked MSDF atlases
   // generated via msdf-bmfont-xml — see
-  // apps/web/scripts/build-bundled-msdf-atlases.mjs). Bundled atlases let
+  // apps/web/scripts/build-bundled-msdf-atlases.ts). Bundled atlases let
   // the canvas paint on first frame instead of waiting for the runtime
   // msdfgen-wasm bake of every cmap codepoint at cold start.
-  loadStaticMsdfAtlas,
   registerStaticMsdfAtlas,
-  reshapeMsdfBmfontJson,
-  type StaticAtlasInput,
-  type RegisterStaticMsdfAtlasInput,
 } from './shapes/text/msdf';
 
 // Dynamic SDF runtime — worker host + prewarm bridge + font builder +
@@ -99,11 +91,7 @@ export {
 // { type: 'module' })`.
 export { createSdfWorkerHost, SdfWorkerHostDestroyedError } from './shapes/text/sdf/sdfWorkerHost';
 export { createSdfWorkerPool, type SdfWorkerPool } from './shapes/text/sdf/sdfWorkerPool';
-export {
-  extractAllCodepointsFromFace,
-  EAGER_CODEPOINT_LIMIT,
-  type EagerExtractResult,
-} from './shapes/text/sdf/eagerCodepointExtractor';
+export { extractAllCodepointsFromFace } from './shapes/text/sdf/eagerCodepointExtractor';
 export {
   createSdfPrewarm,
   type SdfPrewarm,
@@ -113,12 +101,8 @@ export { buildDynamicBitmapFont } from './shapes/text/sdf/sdfFontBuilder';
 export {
   createSdfBitmapFontStore,
   type SdfBitmapFontStore,
-  type SdfFontKey,
 } from './shapes/text/sdf/sdfBitmapFontStore';
-export {
-  calculateActiveFontCap,
-  AVG_FONT_GPU_MB,
-} from './shapes/text/sdf/calculateActiveFontCap';
+export { calculateActiveFontCap } from './shapes/text/sdf/calculateActiveFontCap';
 export { attachSdfReBakeObserver } from './shapes/text/sdf/sdfReBakeObserver';
 export { seedStaticAtlasAtlasState } from './shapes/text/sdf/seedStaticAtlasAtlasState';
 export { onFontRegistered } from './shapes/text/harfbuzzjs/fontRegistry';
