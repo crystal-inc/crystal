@@ -384,11 +384,10 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
     expect(strokeInput.stroke.tint).toBe(0x0000ff); // stroke blue
   });
 
-  it('node with 3 stacked strokes → 3 Graphics stroke layers pushed ON TOP of the fill in spec order', () => {
-    // Strokes paint OVER the fill (standard paint-order: fill then stroke).
-    // TextShape iterates nodeStrokes FORWARD and `push`-es each, so the call
-    // order mirrors the spec order and stroke[0] sits just above the fill,
-    // stroke[N-1] on top.
+  it('node with 3 stacked strokes → 3 buildStrokeGraphics calls in spec order', () => {
+    // TextShape iterates nodeStrokes FORWARD (call order mirrors spec order).
+    // Z-order vs the fill is position-dependent (center behind, inside/outside
+    // on top) — asserted visually, not here; this pins the dispatch contract.
     const strokes: Stroke[] = [
       { paint: solid(1, 0, 0, 1), opacity: 1, width: 1, visible: true, position: 'center' },
       { paint: solid(0, 1, 0, 1), opacity: 1, width: 3, visible: true, position: 'center' },

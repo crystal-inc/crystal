@@ -562,14 +562,18 @@ export class TextShape extends BaseShape {
       });
     }
 
-    // Stroke layers — one PIXI.Graphics per resolved stroke, composed of
-    // every glyph's vector path. Built AFTER all fill BitmapTexts and
-    // appended (`push`) so they land ON TOP of the fills — the standard
-    // paint order (SVG `paint-order: fill stroke`, and what design tools do):
-    // fill paints first, stroke over it. PixiJS array order = paint order
-    // (child[0] paints first). Iterating `nodeStrokes` FORWARD keeps the
-    // spec's inter-stroke stacking: stroke[0] sits just above the fill,
-    // each subsequent stroke layers over the previous, stroke[N-1] on top.
+    // Stroke layers — one PIXI.Graphics per resolved stroke, composed of every
+    // glyph's vector path. Pushed AFTER the fills so they paint ON TOP (standard
+    // paint-order: fill then stroke). PixiJS array order = paint order
+    // (child[0] first). Forward iteration keeps spec stacking: stroke[0] just
+    // above the fill, stroke[N-1] on top.
+    //
+    // KNOWN LIMITATION: this is a tessellated path-stroke (PixiJS `.stroke()`),
+    // not a boolean offset-fill, so a center/inside band SELF-OVERLAPS inside
+    // the glyph at acute junctions ('A' crossbar, 'D' corners, 'x' crossing,
+    // 'y' V) and piles up. Round joins (see buildStrokeGraphics) tame the
+    // convex-corner spikes but not the interior overlap — a proper fix renders
+    // the stroke as a filled offset region (needs polygon offsetting).
     if (nodeStrokes.length > 0) {
       // Bundled fonts (Inter) paint fills from a static atlas with no vector
       // outlines, so populate their glyph paths on demand straight from the

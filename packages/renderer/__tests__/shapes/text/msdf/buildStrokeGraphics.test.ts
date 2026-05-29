@@ -267,7 +267,7 @@ describe('buildStrokeGraphics', () => {
     });
   });
 
-  it('defaults join to "miter", cap to "butt", miterLimit to 10 when omitted', () => {
+  it('defaults join to "round" (avoids miter spikes at acute glyph junctions), cap "butt", miterLimit 10', () => {
     buildStrokeGraphics({
       runs: [{ run: makeRun('A'), baseX: 0, baseY: 0 }],
       codepointToPath: new Map([[65, 'M 0 0 Z']]),
@@ -276,7 +276,7 @@ describe('buildStrokeGraphics', () => {
       ...adv({ 65: 10 }),
     });
     expect(graphicsInstances[0]!.strokeOpts).toMatchObject({
-      join: 'miter',
+      join: 'round',
       cap: 'butt',
       miterLimit: 10,
     });
