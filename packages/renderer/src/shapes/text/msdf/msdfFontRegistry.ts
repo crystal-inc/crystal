@@ -143,7 +143,6 @@ export function onMsdfRegistered(listener: (entry: MsdfFontEntry) => void): () =
  */
 export function notifyMsdfUpdated(family: string, weight: number, italic: boolean): void {
   const entry = registry.get(keyOf(family, weight, italic));
-  console.log(`[sdf-debug] notifyMsdfUpdated family=${family} weight=${weight} italic=${italic} entryExists=${entry !== undefined} listenerCount=${registrationListeners.size}`);
   if (!entry) return;
   for (const listener of registrationListeners) {
     try {

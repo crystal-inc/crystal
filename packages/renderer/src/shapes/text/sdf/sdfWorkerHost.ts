@@ -130,12 +130,10 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
   worker.onmessage = (ev: MessageEvent<WorkerToHost>) => {
     const msg = ev.data;
     if (msg.type === 'worker-ready') {
-      console.log('[sdf-debug] sdfWorkerHost.recv.worker-ready');
       workerReadyResolve();
       return;
     }
     if (msg.type === 'init-wasm-ack') {
-      console.log('[sdf-debug] sdfWorkerHost.recv.init-wasm-ack');
       wasmReadyResolve();
       return;
     }
@@ -158,9 +156,7 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
         return wasmReady;
       }
       initWasmCalled = true;
-      console.log('[sdf-debug] sdfWorkerHost.initWasm.await-worker-ready');
       await workerReady;
-      console.log('[sdf-debug] sdfWorkerHost.initWasm.post', { byteLength: bytes.byteLength });
       worker.postMessage({ type: 'init-wasm', bytes }, [bytes]);
       return wasmReady;
     },
@@ -169,19 +165,14 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
       // worker. Callers don't need to sequence on `initWasm()` themselves.
       await wasmReady;
       if (destroyed) throw new SdfWorkerHostDestroyedError();
-      return new Promise<SdfGenResponse>((resolve, reject) => {
+      const t0 = performance.now();
+      const result = new Promise<SdfGenResponse>((resolve, reject) => {
         if (destroyed) {
           reject(new SdfWorkerHostDestroyedError());
           return;
         }
         const requestId = nextRequestId++;
         pending.set(requestId, { resolve, reject });
-        // [sdf-debug] Probe #14 — host posts generate to worker.
-        console.log('[sdf-debug] sdfWorkerHost.generate.post', {
-          requestId,
-          glyphCount: input.glyphIds.length,
-          codepoints: Array.from(input.codepoints),
-        });
         const req: SdfGenRequest = {
           type: 'generate',
           requestId,
@@ -196,6 +187,15 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
         // The fontBuffer is transferred — caller relinquishes ownership.
         worker.postMessage(req, [input.fontBuffer]);
       });
+      result
+        .then(() =>
+          console.log('[sdf-perf] worker.generate', {
+            ms: Math.round(performance.now() - t0),
+            glyphs: input.glyphIds.length,
+          }),
+        )
+        .catch(() => {});
+      return result;
     },
     destroy() {
       if (destroyed) return;

@@ -197,6 +197,7 @@ function makeZeroExtentChar(cp: number, m: SdfGlyphMetrics): RawCharEntry {
  * carried as additional textures in `font.pages`.
  */
 export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): BuildDynamicBitmapFontResult {
+  const t0 = performance.now();
   const { pageWidth, pageHeight, slices } = input;
   if (slices.length === 0) {
     throw new Error('buildDynamicBitmapFont: at least one bake slice is required');
@@ -377,6 +378,11 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     });
   }
 
+  console.log('[sdf-perf] buildDynamicFont', {
+    ms: Math.round(performance.now() - t0),
+    glyphs: Object.keys(chars).length,
+  });
+
   return { font, texture: textures[0]!, allocator };
 }
 
@@ -417,13 +423,8 @@ export function appendGlyphsToFont(
     );
   }
 
+  const t0 = performance.now();
   const chars = font.chars as Record<string, RawCharEntry>;
-  // [sdf-debug] Probe #5 — entry into the incremental append blit.
-  console.log('[sdf-debug] appendGlyphsToFont.enter', {
-    incomingCps: Array.from(slice.codepoints),
-    existingCharCount: Object.keys(chars).length,
-    pageCountBefore: allocator.pageCount,
-  });
   const src = new Uint8Array(slice.sdfBitmaps);
 
   // Two-pass: pass 1 builds an in-memory plan (cell rects for each new
@@ -435,7 +436,6 @@ export function appendGlyphsToFont(
   type PlanEntry = { cp: number; m: SdfGlyphMetrics; sourceOffset: number; cell: AtlasCellRect };
   const plan: PlanEntry[] = [];
   const zeroExtentNew: Array<{ cp: number; m: SdfGlyphMetrics }> = [];
-  const preAllocPages = allocator.pageCount;
 
   for (let i = 0; i < slice.glyphIds.length; i++) {
     const cp = slice.codepoints[i]!;
@@ -473,13 +473,6 @@ export function appendGlyphsToFont(
   // plain; cast for the mutating push.
   const livePages = font.pages as Array<{ texture: Texture }>;
   if (postAllocPages > livePages.length) {
-    // [sdf-debug] Probe #6c — append grew the atlas onto a new page(s).
-    console.log('[sdf-debug] appendGlyphsToFont.growPages', {
-      preAllocPages,
-      postAllocPages,
-      fontPagesBefore: livePages.length,
-      plannedGlyphs: plan.length,
-    });
     while (livePages.length < postAllocPages) {
       const bytes = newPageBuffer(pageWidth, pageHeight);
       const source = new BufferImageSource({
@@ -514,6 +507,10 @@ export function appendGlyphsToFont(
       // Defensive — the page-growth loop above ensures `font.pages` covers
       // every planned pageIndex. If we still miss, abort rather than blit
       // into a wrong (or freshly-evicted) source.
+      console.log('[sdf-perf] appendGlyphs', {
+        ms: Math.round(performance.now() - t0),
+        added: plan.length + zeroExtentNew.length,
+      });
       return false;
     }
     const source = pageTexture.source as BufferImageSource;
@@ -568,12 +565,9 @@ export function appendGlyphsToFont(
     const source = font.pages[pageIndex]?.texture.source as BufferImageSource | undefined;
     source?.update();
   }
-  // [sdf-debug] Probe #6b — append succeeded.
-  console.log('[sdf-debug] appendGlyphsToFont.success', {
-    blittedGlyphs: plan.length,
-    zeroExtentAdded: zeroExtentNew.length,
-    dirtyPages: Array.from(dirtyPages),
-    existingCharCountAfter: Object.keys(chars).length,
+  console.log('[sdf-perf] appendGlyphs', {
+    ms: Math.round(performance.now() - t0),
+    added: plan.length + zeroExtentNew.length,
   });
   return true;
 }

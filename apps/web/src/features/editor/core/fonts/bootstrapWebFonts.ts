@@ -209,13 +209,10 @@ export interface DocObserverHandle {
   dispose(): void;
 }
 
-let handleCounter = 0;
-
 export function createDocObserverHandle(
   initialScene: WorkspacePage['sceneGraph'],
   loader: FontLoader = getSharedFontLoader(),
 ): DocObserverHandle {
-  const handleId = ++handleCounter;
   initSdfPrewarmHost();
 
   let reBakeUnsub: (() => void) | null = null;
@@ -229,11 +226,6 @@ export function createDocObserverHandle(
 
   function attach(scene: WorkspacePage['sceneGraph']): void {
     if (disposed) return;
-    const sceneTag = (scene as unknown as { __debugTag?: string }).__debugTag ?? 'unknown';
-    console.log(`[sdf-debug] docObs.attach handleId=${handleId} sceneTag=${sceneTag} prevReBake=${reBakeUnsub !== null} prevSubset=${subsetUnsub !== null} prevFontLoad=${fontLoadUnsub !== null}`);
-    if (sceneTag === 'unknown') {
-      (scene as unknown as { __debugTag?: string }).__debugTag = `scene-h${handleId}`;
-    }
 
     // Detach prior subscriptions registered by THIS handle (page switch
     // within the same workspace). New handles never see leftovers because
@@ -250,16 +242,11 @@ export function createDocObserverHandle(
     setSdfDocExtractor(extractor);
 
     const prewarm = getSdfPrewarm();
-    console.log(`[sdf-debug] docObs.prewarmStatus handleId=${handleId} hasPrewarm=${prewarm !== null}`);
     if (prewarm) {
       reBakeUnsub = attachSdfReBakeObserver({ scene, prewarm });
-      console.log(`[sdf-debug] docObs.reBakeAttached handleId=${handleId}`);
-    } else {
-      console.log(`[sdf-debug] docObs.reBakeSKIPPED handleId=${handleId} (prewarm=null)`);
     }
     subsetUnsub = attachSubsetLoadObserver({ scene, loader });
     fontLoadUnsub = attachFontLoadObserver({ scene, loader });
-    console.log(`[sdf-debug] docObs.done handleId=${handleId} reBakeAttached=${reBakeUnsub !== null}`);
   }
 
   attach(initialScene);
@@ -272,7 +259,6 @@ export function createDocObserverHandle(
     dispose() {
       if (disposed) return;
       disposed = true;
-      console.log(`[sdf-debug] docObs.dispose handleId=${handleId} hadReBake=${reBakeUnsub !== null} hadSubset=${subsetUnsub !== null} hadFontLoad=${fontLoadUnsub !== null}`);
       reBakeUnsub?.();
       reBakeUnsub = null;
       subsetUnsub?.();
@@ -358,8 +344,6 @@ export async function loadDocumentFonts(
     // already sees the inflated cap.
     setCurrentDocFontCount(fontCount);
     setSdfDocStrategy({ strategy, topNFamilies });
-  } else {
-    console.log('[sdf-debug] loadDocumentFonts.skipSharedWrites (loser bootstrap, not current owner)');
   }
 
   if (scanned.length === 0) return { scanned, failed: [] };

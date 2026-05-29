@@ -32,9 +32,6 @@ function missingCharsFor(bitmapFontFamily: string, text: string): string[] | nul
 // blank. Caller (TextShape) latches `hasMissingFontRuns` so the next
 // `onUpdate` retries once an append lands.
 //
-// Also keeps the existing [sdf-debug] log: a non-zero return correlates with
-// the typical "typed a new char that hasn't shown up yet" symptom.
-//
 // When the BitmapFont isn't yet in PixiJS Cache (or Cache isn't available
 // — some unit tests stub PixiJS down to just BitmapText), returns 0.
 // `hasMsdfFont` already returned true so the slot is registered; if the
@@ -45,13 +42,6 @@ function missingCharsFor(bitmapFontFamily: string, text: string): string[] | nul
 function probeFontCoverage(bitmapFontFamily: string, text: string): number {
   const missing = missingCharsFor(bitmapFontFamily, text);
   if (missing === null) return 0;
-  if (missing.length > 0) {
-    console.log('[sdf-debug] buildBitmapTextForRun.missing-chars', {
-      bitmapFontFamily,
-      text,
-      missing,
-    });
-  }
   return missing.length;
 }
 
