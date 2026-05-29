@@ -625,7 +625,8 @@ export class TextShape extends BaseShape {
       this.currentSprites.push(sprite);
     }
     // Decorations + list prefixes draw on TOP of glyphs in the same container.
-    const overlay = buildTextOverlay(layout, this.currentState.boxWidth);
+    // Pass the node-fill override so underlines/strikes match the painted text.
+    const overlay = buildTextOverlay(layout, this.currentState.boxWidth, fillOverride);
     this.textContainer.addChild(overlay);
     this.currentSprites.push(overlay);
 

@@ -425,13 +425,33 @@ function charBreak(
 ): { fitted: string; remainder: string } {
   if (text.length === 0) return { fitted: '', remainder: '' };
   setFont(ctx, run);
+  // Break ONLY at grapheme boundaries so a surrogate pair (astral emoji) or a
+  // combining / ZWJ cluster is never split across lines — a raw code-unit cut
+  // would leave a lone surrogate that renders as a .notdef box. `grapheme
+  // Boundaries` returns grapheme START offsets; the valid cut points are those
+  // starts past 0, plus the string end.
+  const starts = graphemeBoundaries(text);
+  const cuts: number[] = [];
+  for (let i = 1; i < starts.length; i++) cuts.push(starts[i]!);
+  cuts.push(text.length);
+  // Largest cut whose prefix still fits. Prefix width is monotonic in cut, so
+  // binary-search over the cut list.
   let lo = 0;
-  let hi = text.length;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >>> 1;
-    const w = measureRunWidth(ctx, text.slice(0, mid), run.letterSpacing);
-    if (w <= availableWidth) lo = mid;
-    else hi = mid - 1;
+  let hi = cuts.length - 1;
+  let best = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const w = measureRunWidth(ctx, text.slice(0, cuts[mid]!), run.letterSpacing);
+    if (w <= availableWidth) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
   }
-  return { fitted: text.slice(0, lo), remainder: text.slice(lo) };
+  // Nothing fits — force-emit the first WHOLE grapheme (cuts[0]) so the caller
+  // always makes progress (no infinite loop on a single too-wide grapheme)
+  // without splitting it into lone surrogates.
+  const cut = best === -1 ? cuts[0]! : cuts[best]!;
+  return { fitted: text.slice(0, cut), remainder: text.slice(cut) };
 }
