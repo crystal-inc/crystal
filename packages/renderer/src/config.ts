@@ -144,6 +144,26 @@ export const SKELETON_BLOB_DRIFT_FRAC = 0.22;
 export const SKELETON_BLOB_SPEED = 0.55;
 /** Corner radius (screen px) used to clip the box dot-field to a rounded rect. */
 export const SKELETON_RADIUS = 6;
+
+// Stitch-style IMAGE placeholder — the ONLY skeleton kind in the sample flow.
+// A rounded rect with a FAINT theme-aware fill + a thin AI_PINK border and a
+// centered "image" glyph (a mountain triangle + a small sun circle) in AI_PINK.
+// Shown on image leaves until the real image arrives.
+/** Faint fill behind the image glyph, theme-aware (light wash on dark bg, dark on light). */
+export const SKELETON_IMAGE_FILL_DARK = 0xffffff;
+export const SKELETON_IMAGE_FILL_LIGHT = 0x000000;
+export const SKELETON_IMAGE_FILL_ALPHA = 0.05;
+/** The accent (pink) border around the image placeholder box. */
+export const SKELETON_IMAGE_BORDER_COLOR = AI_PINK;
+export const SKELETON_IMAGE_BORDER_WIDTH = 1.5;
+export const SKELETON_IMAGE_BORDER_ALPHA = 0.7;
+/** The centered "image" glyph (mountain + sun), drawn in AI_PINK. */
+export const SKELETON_IMAGE_GLYPH_COLOR = AI_PINK;
+export const SKELETON_IMAGE_GLYPH_ALPHA = 0.85;
+/** Glyph size as a fraction of min(box) dimension, clamped to [min, max] screen px. */
+export const SKELETON_IMAGE_GLYPH_FRAC = 0.4;
+export const SKELETON_IMAGE_GLYPH_MIN_PX = 14;
+export const SKELETON_IMAGE_GLYPH_MAX_PX = 48;
 /** Text-bar skeleton geometry (screen px) — where the bar dot-fields sit. */
 export const SKELETON_BAR_HEIGHT = 12;
 export const SKELETON_BAR_GAP = 8;

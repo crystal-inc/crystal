@@ -23,6 +23,17 @@ import {
   SKELETON_GHOST_COLOR_LIGHT,
   SKELETON_GHOST_ALPHA,
   SKELETON_DOT_MIN_REGION_PX,
+  SKELETON_IMAGE_FILL_DARK,
+  SKELETON_IMAGE_FILL_LIGHT,
+  SKELETON_IMAGE_FILL_ALPHA,
+  SKELETON_IMAGE_BORDER_COLOR,
+  SKELETON_IMAGE_BORDER_WIDTH,
+  SKELETON_IMAGE_BORDER_ALPHA,
+  SKELETON_IMAGE_GLYPH_COLOR,
+  SKELETON_IMAGE_GLYPH_ALPHA,
+  SKELETON_IMAGE_GLYPH_FRAC,
+  SKELETON_IMAGE_GLYPH_MIN_PX,
+  SKELETON_IMAGE_GLYPH_MAX_PX,
   FRAME_EDGE_GLOW_COLOR,
   FRAME_EDGE_GLOW_SIZE_PX,
   FRAME_EDGE_GLOW_ALPHA,
@@ -53,13 +64,16 @@ const GENERATING_KEY_PATTERN = 'ai/generating/*';
 
 type ScreenBounds = { x: number; y: number; width: number; height: number };
 
-/** Element skeleton shape hint — drives the dot-field geometry.
- *  - `box`     — full dot-field blob inside a rounded rect (image / rect leaf).
- *  - `bars`    — same field, text-oriented (thin regions render a clean pill).
- *  - `surface` — a FLAT ghost card body with NO dot-field (a container surface).
- *    Used so a card's body ghosts as a uniform neutral panel during the ghost
- *    phase — no shadows, no colors, no dots — then materializes on reveal. */
-export type SkeletonShape = 'box' | 'bars' | 'surface';
+/** Element skeleton shape hint — drives the placeholder geometry.
+ *  - `image`   — Stitch-style IMAGE placeholder: a rounded rect with a faint
+ *    theme-aware fill + a thin AI_PINK border and a centered "image" glyph
+ *    (mountain + sun) in AI_PINK. The ONLY placeholder kind in the sample flow,
+ *    shown on image leaves until the real image arrives.
+ *  - `box`     — full dot-field blob inside a rounded rect (legacy, stream-mode).
+ *  - `bars`    — same field, text-oriented (legacy, stream-mode).
+ *  - `surface` — a FLAT ghost card body with NO dot-field (legacy container
+ *    ghost; unused by the Stitch sample flow). */
+export type SkeletonShape = 'image' | 'box' | 'bars' | 'surface';
 
 /**
  * The two marker shapes the overlay accepts, parsed defensively (the renderer
@@ -122,7 +136,13 @@ export function parseGeneratingMarker(v: unknown): GeneratingMarker | null {
 
   if (m.kind === 'element') {
     const shape: SkeletonShape =
-      m.shape === 'bars' ? 'bars' : m.shape === 'surface' ? 'surface' : 'box';
+      m.shape === 'image'
+        ? 'image'
+        : m.shape === 'bars'
+          ? 'bars'
+          : m.shape === 'surface'
+            ? 'surface'
+            : 'box';
     const bounds = isBounds(m.bounds) ? m.bounds : undefined;
     return { kind: 'element', id: m.id, bounds, shape };
   }
@@ -355,8 +375,7 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
       }
       const bounds = this.nodeScreenBounds(marker.id, marker.bounds);
       if (!bounds) continue;
-      const { loRgb, ghostColor } = this.skeletonPalette(marker.id);
-      this.drawElementDots(dots, marker.shape, bounds, timeSec, appear, this.seededParams(marker.id), loRgb, ghostColor);
+      this.drawElement(dots, base, marker.id, marker.shape, bounds, timeSec, appear);
     }
 
     // In-flight removal fades — keep drawing each marker, fading out.
@@ -380,9 +399,84 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
         this.removing.delete(id);
         continue;
       }
-      const { loRgb, ghostColor } = this.skeletonPalette(rem.marker.id);
-      this.drawElementDots(dots, rem.marker.shape, bounds, timeSec, fade, this.seededParams(rem.marker.id), loRgb, ghostColor);
+      this.drawElement(dots, base, rem.marker.id, rem.marker.shape, bounds, timeSec, fade);
     }
+  }
+
+  /**
+   * Dispatch an element marker to its drawing path. `image` → the Stitch-style
+   * image-icon placeholder (pink-bordered box + mountain/sun glyph) on the BASE
+   * graphics. Everything else → the legacy dot-field skeleton on the DOTS
+   * graphics (stream-mode back-compat).
+   */
+  private drawElement(
+    dots: Graphics,
+    base: Graphics,
+    id: string,
+    shape: SkeletonShape,
+    bounds: ScreenBounds,
+    timeSec: number,
+    fade: number,
+  ): void {
+    if (shape === 'image') {
+      this.drawImagePlaceholder(base, id, bounds, fade);
+      return;
+    }
+    const { loRgb, ghostColor } = this.skeletonPalette(id);
+    this.drawElementDots(dots, shape, bounds, timeSec, fade, this.seededParams(id), loRgb, ghostColor);
+  }
+
+  /**
+   * Stitch-style IMAGE placeholder: a rounded rect with a FAINT theme-aware fill
+   * + a thin AI_PINK border, and a CENTERED "image" glyph drawn in AI_PINK — a
+   * mountain (filled triangle) plus a small sun (circle) in the upper area. The
+   * glyph scales to ~40% of the box's min dimension, clamped to a sane screen-px
+   * range, centered. `fade` carries the appear/remove fade so the placeholder
+   * eases in/out. Theme-aware fill via the same bg-luminance palette the dot
+   * skeleton uses.
+   */
+  private drawImagePlaceholder(g: Graphics, id: string, b: ScreenBounds, fade: number): void {
+    if (b.width <= 0 || b.height <= 0 || fade <= 0.001) return;
+    const radius = Math.min(SKELETON_RADIUS, b.width / 2, b.height / 2);
+    const light = this.backgroundIsLight(id);
+    const fillColor = light ? SKELETON_IMAGE_FILL_LIGHT : SKELETON_IMAGE_FILL_DARK;
+
+    // Faint box fill + thin pink border.
+    g.roundRect(b.x, b.y, b.width, b.height, radius);
+    g.fill({ color: fillColor, alpha: SKELETON_IMAGE_FILL_ALPHA * fade });
+    g.roundRect(b.x, b.y, b.width, b.height, radius);
+    g.stroke({
+      width: SKELETON_IMAGE_BORDER_WIDTH,
+      color: SKELETON_IMAGE_BORDER_COLOR,
+      alpha: SKELETON_IMAGE_BORDER_ALPHA * fade,
+    });
+
+    // Centered "image" glyph (mountain triangle + sun circle), scaled to the box.
+    const glyph = Math.max(
+      SKELETON_IMAGE_GLYPH_MIN_PX,
+      Math.min(SKELETON_IMAGE_GLYPH_MAX_PX, Math.min(b.width, b.height) * SKELETON_IMAGE_GLYPH_FRAC),
+    );
+    // Don't draw a glyph that won't fit inside the box at all.
+    if (glyph > b.width || glyph > b.height) return;
+    const cx = b.x + b.width / 2;
+    const cy = b.y + b.height / 2;
+    const half = glyph / 2;
+    const left = cx - half;
+    const top = cy - half;
+    const glyphAlpha = SKELETON_IMAGE_GLYPH_ALPHA * fade;
+
+    // Mountain: a filled triangle sitting on the glyph's lower edge, peak in the
+    // lower-middle so it reads as a hill against the box.
+    g.poly([
+      left, top + glyph, // bottom-left
+      left + glyph * 0.42, top + glyph * 0.45, // peak
+      left + glyph, top + glyph, // bottom-right
+    ]);
+    g.fill({ color: SKELETON_IMAGE_GLYPH_COLOR, alpha: glyphAlpha });
+
+    // Sun: a small circle in the upper-right area.
+    g.circle(left + glyph * 0.74, top + glyph * 0.26, glyph * 0.13);
+    g.fill({ color: SKELETON_IMAGE_GLYPH_COLOR, alpha: glyphAlpha });
   }
 
   /**
