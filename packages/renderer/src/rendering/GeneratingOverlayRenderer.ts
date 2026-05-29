@@ -11,6 +11,7 @@ import {
   GENERATING_BORDER_WIDTH,
   GENERATING_BORDER_ALPHA,
   GENERATING_BORDER_SPEED,
+  GENERATING_BORDER_CYCLES,
   GENERATING_BORDER_SEG_PX,
   SKELETON_IMAGE_FILL_DARK,
   SKELETON_IMAGE_FILL_LIGHT,
@@ -398,9 +399,10 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     for (let i = 0; i < n; i += 1) {
       const a = pts[i]!;
       const c = pts[(i + 1) % n]!;
-      // Colour from the cyclic gradient at this segment's perimeter fraction,
-      // shifted by time so the gradient travels around the border.
-      const color = flowColor(i / n + phase);
+      // Colour from the cyclic gradient: the palette repeats CYCLES times around
+      // the perimeter (visible bands) and the whole thing is shifted by time so the
+      // bands travel around the border.
+      const color = flowColor((i / n) * GENERATING_BORDER_CYCLES + phase);
       g.moveTo(a.x, a.y);
       g.lineTo(c.x, c.y);
       g.stroke({ width: GENERATING_BORDER_WIDTH, color, alpha });
