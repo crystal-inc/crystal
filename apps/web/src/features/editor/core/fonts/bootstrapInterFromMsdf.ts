@@ -33,30 +33,16 @@ interface InterSlot {
   weight: number;
   italic: boolean;
   jsonUrl: string;
-  pngUrl: string;
 }
 
+// Each atlas is multi-page (~3-4 pages of real-script glyphs); the loader
+// resolves every page PNG from the JSON's own `pages` array, so only the
+// JSON url is listed here.
 const SLOTS: readonly InterSlot[] = [
-  {
-    weight: 400, italic: false,
-    jsonUrl: '/fonts/inter-msdf/inter-regular.json',
-    pngUrl:  '/fonts/inter-msdf/inter-regular.png',
-  },
-  {
-    weight: 700, italic: false,
-    jsonUrl: '/fonts/inter-msdf/inter-bold.json',
-    pngUrl:  '/fonts/inter-msdf/inter-bold.png',
-  },
-  {
-    weight: 400, italic: true,
-    jsonUrl: '/fonts/inter-msdf/inter-italic.json',
-    pngUrl:  '/fonts/inter-msdf/inter-italic.png',
-  },
-  {
-    weight: 700, italic: true,
-    jsonUrl: '/fonts/inter-msdf/inter-bold-italic.json',
-    pngUrl:  '/fonts/inter-msdf/inter-bold-italic.png',
-  },
+  { weight: 400, italic: false, jsonUrl: '/fonts/inter-msdf/inter-regular.json' },
+  { weight: 700, italic: false, jsonUrl: '/fonts/inter-msdf/inter-bold.json' },
+  { weight: 400, italic: true,  jsonUrl: '/fonts/inter-msdf/inter-italic.json' },
+  { weight: 700, italic: true,  jsonUrl: '/fonts/inter-msdf/inter-bold-italic.json' },
 ];
 
 let bootstrapped: Promise<void> | null = null;
@@ -64,8 +50,9 @@ let bootstrapped: Promise<void> | null = null;
 /**
  * Idempotent. Concurrent callers share the in-flight promise; on failure
  * the memo resets so a later retry runs from a clean state. Memory cost
- * after success: ~120KB of decoded PNG textures (4 atlases × ~30KB) plus
- * the four BitmapFont objects.
+ * after success: the four multi-page atlases (real-script coverage, ~3-4
+ * pages of 1024² each) decode to ~50MB of GPU texture total — the price of
+ * every real-script Inter glyph being paint-ready with zero runtime bake.
  */
 export function bootstrapInterFromMsdf(): Promise<void> {
   if (bootstrapped) return bootstrapped;
@@ -88,7 +75,6 @@ export function bootstrapInterFromMsdf(): Promise<void> {
             weight: slot.weight,
             italic: slot.italic,
             jsonUrl: slot.jsonUrl,
-            pngUrl: slot.pngUrl,
             fontStore,
           }),
         ),
@@ -114,6 +100,12 @@ export function bootstrapInterFromMsdf(): Promise<void> {
             weight: slot.weight,
             italic: slot.italic,
             axes: { wght: slot.weight },
+            // Mark as bundled full-coverage so the subset-load observer never
+            // fires a remote fontsource fetch for Inter: the static atlas
+            // covers real-script glyphs, the re-bake observer bakes any rare
+            // uncovered codepoint per-char from this local TTF, and CJK routes
+            // through the system-fallback chain.
+            bundled: true,
           }),
         ),
       );

@@ -1,26 +1,48 @@
 /**
- * Build static MSDF atlases for bundled Inter (4 weight/italic slots,
- * Basic Latin charset 0x20–0x7E). Output lands under
- * `apps/web/public/fonts/inter-msdf/inter-{regular,bold,italic,bold-italic}.{json,png}`
- * and is served as a static asset at runtime.
+ * Build static MSDF atlases for bundled Inter (4 weight/italic slots).
  *
- * The runtime path (`bootstrapInterFromMsdf`) loads these JSON/PNG pairs
- * and registers the resulting PixiJS BitmapFonts directly — no
- * msdfgen-wasm touched at app boot for Inter Basic Latin. Other scripts
- * (Latin-Ext, Cyrillic, Greek, Vietnamese) lazy-bake via the SDF worker
- * the first time a covered codepoint appears in the doc.
+ * Charset: the "real-script" set (~1280 codepoints) — Basic Latin,
+ * Latin-Ext A/B, Greek, Cyrillic(+supplement), Vietnamese
+ * (Latin-Extended-Additional), general punctuation + super/subscript +
+ * currency. Excludes the ~1170 rare blocks (math, box-drawing, dingbats,
+ * technical symbols) nobody types in a design tool — those lazy-bake
+ * per-char from the bundled TTF via the SDF re-bake observer the first
+ * time they appear. The charset is committed at
+ * `scripts/inter-real-scripts.charset.txt` so this Node build needs no
+ * Python. Regenerate it AND the bold TTFs when `InterVariable*.ttf`
+ * changes:
  *
- * Bold/bold-italic limitation: msdf-bmfont-xml does NOT expose a CLI
- * flag for variable-font axis instantiation. `InterVariable.ttf` is
- * wght=400 by default, so the "bold" + "bold-italic" outputs of this
- * script ship at visual weight 400, not 700. The runtime registry still
- * distinguishes the slots (so `font-weight: 700` resolves to the bold
- * atlas), but the glyphs themselves render at regular thickness until
- * proper variable-axis baking lands. Follow-up options ranked by effort:
- *   1. Patch msdf-bmfont-xml to expose opentype.js `Font.variations`.
- *   2. Switch to Chlumsky's `msdf-atlas-gen` (C++ CLI, supports axes).
- *   3. Pre-instantiate static bold TTFs with fonttools, bake those.
- * TODO(font-bold-axis): bake bold/bold-italic at wght=700.
+ *   python3 - <<'PY'
+ *   from fontTools.ttLib import TTFont
+ *   from fontTools.varLib.instancer import instantiateVariableFont
+ *   def keep(c): return (0x20<=c<=0x24F) or (0x370<=c<=0x52F) or (0x1E00<=c<=0x1EFF) or (0x2000<=c<=0x20CF)
+ *   F="apps/web/src/assets/fonts"
+ *   cps=set()
+ *   for s in ("InterVariable.ttf","InterVariable-Italic.ttf"):
+ *       cps |= {c for c in TTFont(f"{F}/{s}",lazy=True).getBestCmap() if keep(c)}
+ *   open("apps/web/scripts/inter-real-scripts.charset.txt","w",encoding="utf-8").write("".join(map(chr,sorted(cps))))
+ *   for s,d in [("InterVariable.ttf","InterVariable-Bold.ttf"),("InterVariable-Italic.ttf","InterVariable-BoldItalic.ttf")]:
+ *       f=TTFont(f"{F}/{s}"); instantiateVariableFont(f,{"wght":700},inplace=True); f.save(f"{F}/{d}")
+ *   PY
+ *
+ * Output: `inter-{regular,bold,italic,bold-italic}.json` plus one or more
+ * `inter-{slot}.{N}.png` atlas pages under
+ * `apps/web/public/fonts/inter-msdf/` (1280 glyphs span ~3 pages at 1024²).
+ * The runtime path (`bootstrapInterFromMsdf`) loads each JSON and ALL of its
+ * `pages` (multi-page aware), so every real-script Inter glyph paints on the
+ * first frame with no msdfgen-wasm at app boot.
+ *
+ * Real bold: msdf-bmfont-xml can't instantiate a variable-font axis, so the
+ * bold slots bake from pre-instantiated wght=700 static TTFs
+ * (`InterVariable-Bold.ttf` / `InterVariable-BoldItalic.ttf`, committed,
+ * produced by the snippet above). Regular/italic bake the wght=400 variable
+ * defaults directly. The harfbuzz side (`bootstrapInterFromMsdf`) registers
+ * the variable buffers with `axes: { wght }`, so layout metrics and the
+ * painted glyphs agree on weight.
+ *
+ * SDF size/range MUST match the runtime worker (MSDF_GLYPH_SIZE /
+ * SDF_PXRANGE) so dynamically-appended rare glyphs share the static atlas's
+ * metrics.
  */
 
 import { spawn } from 'node:child_process';
@@ -36,7 +58,11 @@ import { fileURLToPath } from 'node:url';
 
 interface Variant {
   slot: 'regular' | 'bold' | 'italic' | 'bold-italic';
-  ttf: 'InterVariable.ttf' | 'InterVariable-Italic.ttf';
+  ttf:
+    | 'InterVariable.ttf'
+    | 'InterVariable-Bold.ttf'
+    | 'InterVariable-Italic.ttf'
+    | 'InterVariable-BoldItalic.ttf';
 }
 
 interface MsdfBmfontJson {
@@ -55,9 +81,9 @@ const MSDF_BMFONT = join(REPO_ROOT, 'node_modules/.bin/msdf-bmfont');
 
 const VARIANTS: readonly Variant[] = [
   { slot: 'regular',     ttf: 'InterVariable.ttf' },
-  { slot: 'bold',        ttf: 'InterVariable.ttf' },
+  { slot: 'bold',        ttf: 'InterVariable-Bold.ttf' },
   { slot: 'italic',      ttf: 'InterVariable-Italic.ttf' },
-  { slot: 'bold-italic', ttf: 'InterVariable-Italic.ttf' },
+  { slot: 'bold-italic', ttf: 'InterVariable-BoldItalic.ttf' },
 ];
 
 // MUST match @repo/renderer MSDF_GLYPH_SIZE (packages/renderer/src/shapes/text/msdf/index.ts).
@@ -77,16 +103,22 @@ const PADDING = '2';
 // static + runtime-appended glyphs share one distance-field range.
 const DISTANCE_RANGE = '4';
 
-// Basic Latin 0x20–0x7E (95 codepoints, excludes control chars).
-const CHARSET = Array.from({ length: 0x7F - 0x20 }, (_, i) =>
-  String.fromCodePoint(0x20 + i),
-).join('');
+// Real-script charset, committed alongside this script (see header for the
+// blocks it covers + the regen snippet). Read once at module load; a missing
+// file fails fast in main() with a clear message.
+const CHARSET_FILE = join(__dirname, 'inter-real-scripts.charset.txt');
 
 function allOutputsExist(): boolean {
   for (const variant of VARIANTS) {
     const json = join(ATLAS_DIR, `inter-${variant.slot}.json`);
-    const png = join(ATLAS_DIR, `inter-${variant.slot}.png`);
-    if (!existsSync(json) || !existsSync(png)) return false;
+    if (!existsSync(json)) return false;
+    // Multi-page: every page listed in the JSON must be on disk, not just a
+    // single `inter-${slot}.png`.
+    const { pages } = JSON.parse(readFileSync(json, 'utf8')) as MsdfBmfontJson;
+    if (!pages?.length) return false;
+    for (const page of pages) {
+      if (!existsSync(join(ATLAS_DIR, page))) return false;
+    }
   }
   return true;
 }
@@ -94,7 +126,7 @@ function allOutputsExist(): boolean {
 async function runOne(variant: Variant): Promise<void> {
   const outPrefix = join(ATLAS_DIR, `inter-${variant.slot}`);
   const ttfPath = join(FONTS_DIR, variant.ttf);
-  const charsetFile = join(ATLAS_DIR, `charset-basic-latin.txt`);
+  const charsetFile = CHARSET_FILE;
   const args = [
     '-f', 'json',
     '-o', outPrefix,
@@ -116,21 +148,24 @@ async function runOne(variant: Variant): Promise<void> {
       code === 0 ? res() : rej(new Error(`msdf-bmfont exited ${code}`)),
     );
   });
-  // msdf-bmfont-xml ignores the -o filename for the JSON output (it
-  // always writes `<font-face>.json`, see CLI help: "font filename
-  // always set to font-face name"). Multiple variants that share the
-  // same source TTF (regular+bold from InterVariable.ttf,
-  // italic+bold-italic from InterVariable-Italic.ttf) therefore clobber
-  // each other's JSON. Rename to the slot's canonical name and rewrite
-  // the embedded `pages` reference so runtime fetch + texture load match.
+  // msdf-bmfont-xml ignores the -o filename for the JSON output (it always
+  // writes `<font-face>.json`, see CLI help: "font filename always set to
+  // font-face name"). Each slot now bakes from a DISTINCT TTF
+  // (regular/bold/italic/bold-italic → four different faces), so the JSONs no
+  // longer clobber — but they still land under the face name. Rename to the
+  // slot's canonical name. The `-o` prefix already named the page PNG(s)
+  // `inter-${slot}.{N}.png` and the embedded `pages` array references them
+  // verbatim, so it's left untouched — multi-page aware (single-page bakes
+  // emit `inter-${slot}.png`; either way the array is authoritative for the
+  // runtime loader).
   const ttfFaceName = basename(variant.ttf, '.ttf');
   const generatedJson = join(ATLAS_DIR, `${ttfFaceName}.json`);
   const targetJson = `${outPrefix}.json`;
   if (!existsSync(generatedJson)) return;
-  const raw = JSON.parse(readFileSync(generatedJson, 'utf8')) as MsdfBmfontJson;
-  raw.pages = [`inter-${variant.slot}.png`];
-  writeFileSync(targetJson, JSON.stringify(raw, null, 2));
-  if (generatedJson !== targetJson) unlinkSync(generatedJson);
+  if (generatedJson !== targetJson) {
+    writeFileSync(targetJson, readFileSync(generatedJson, 'utf8'));
+    unlinkSync(generatedJson);
+  }
 }
 
 const ifMissing = process.argv.includes('--if-missing');
@@ -148,8 +183,26 @@ if (!existsSync(MSDF_BMFONT)) {
   process.exit(1);
 }
 
+if (!existsSync(CHARSET_FILE)) {
+  console.error(
+    `[build-atlases] charset not found at ${CHARSET_FILE} — ` +
+      `regenerate it with the fonttools snippet in this file's header.`,
+  );
+  process.exit(1);
+}
+
+for (const variant of VARIANTS) {
+  const ttfPath = join(FONTS_DIR, variant.ttf);
+  if (!existsSync(ttfPath)) {
+    console.error(
+      `[build-atlases] source font not found at ${ttfPath} — ` +
+        `the bold/bold-italic TTFs are fonttools-instanced (see header).`,
+    );
+    process.exit(1);
+  }
+}
+
 mkdirSync(ATLAS_DIR, { recursive: true });
-writeFileSync(join(ATLAS_DIR, 'charset-basic-latin.txt'), CHARSET);
 
 for (const variant of VARIANTS) {
   await runOne(variant);

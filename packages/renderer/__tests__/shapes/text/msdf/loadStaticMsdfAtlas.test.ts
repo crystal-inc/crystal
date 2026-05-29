@@ -44,6 +44,28 @@ describe('reshapeMsdfBmfontJson', () => {
     expect(out.pages).toEqual([{ id: 0, file: 'inter-regular.png' }]);
   });
 
+  it('maps a MULTI-PAGE atlas to one entry per page (id === index) and keeps each char.page', () => {
+    // Real-script Inter spans ~3-4 pages; the loader uses this mapping to
+    // fetch every page PNG and PixiJS uses char.page to index the textures
+    // array, so the id↔index alignment + per-char page must survive reshape.
+    const multiPage = {
+      ...SAMPLE_JSON,
+      pages: ['inter-regular.0.png', 'inter-regular.1.png', 'inter-regular.2.png'],
+      chars: [
+        { ...SAMPLE_JSON.chars[0]!, page: 0 },
+        { ...SAMPLE_JSON.chars[1]!, char: 'ж', id: 1078, page: 2 },
+      ],
+    };
+    const out = reshapeMsdfBmfontJson(multiPage);
+    expect(out.pages).toEqual([
+      { id: 0, file: 'inter-regular.0.png' },
+      { id: 1, file: 'inter-regular.1.png' },
+      { id: 2, file: 'inter-regular.2.png' },
+    ]);
+    expect(out.chars.H!.page).toBe(0);
+    expect(out.chars['ж']!.page).toBe(2);
+  });
+
   it('reshapes the chars array into a dict keyed by letter', () => {
     const out = reshapeMsdfBmfontJson(SAMPLE_JSON);
     expect(Object.keys(out.chars).sort()).toEqual(['H', 'i']);

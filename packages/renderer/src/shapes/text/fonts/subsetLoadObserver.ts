@@ -30,7 +30,7 @@
  *   first edit.
  */
 import { hasComponent, scanDocCodepoints, type BaseNode } from '@repo/engine/nodes';
-import { isCodepointCovered } from '../harfbuzzjs/fontRegistry';
+import { isCodepointCovered, isBundledFont } from '../harfbuzzjs/fontRegistry';
 import type { FontLoader } from './fontLoader';
 
 interface SceneLike {
@@ -72,6 +72,15 @@ export function attachSubsetLoadObserver(
       if (!family || !weightStr || !italicStr) continue;
       const weight = parseInt(weightStr, 10);
       const italic = italicStr === 'italic';
+      // Bundled full-coverage fonts (e.g. Inter) ship the whole TTF locally,
+      // so remote per-subset fetching is always wasted work: glyphs they
+      // cover bake per-char from the bundled binary via the re-bake observer,
+      // and scripts they lack (CJK) route through the system-fallback chain.
+      // Skipping the slot is what stops typing latin-ext/cyrillic/greek into
+      // Inter from firing a redundant fontsource fetch + multi-hundred-glyph
+      // full-subset bake (the multi-second stall). Intermediate Inter weights
+      // (300/500/…) aren't bundled, so they still fetch normally.
+      if (isBundledFont(family, weight, italic)) continue;
       for (const cp of cps) {
         if (isCodepointCovered(family, weight, italic, cp)) continue;
         const key = `${tupleKey}|${cp}`;

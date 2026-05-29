@@ -24,20 +24,21 @@ beforeEach(() => {
 // `pages[0].texture.source.{pixelWidth, pixelHeight}`. PixiJS exposes these on
 // every source class; the seeder uses them to derive page dimensions for the
 // allocator without round-tripping through the original JSON.
-function makeFakeStaticFont(opts: { pixelWidth: number; pixelHeight: number }): unknown {
+function makeFakeStaticFont(opts: {
+  pixelWidth: number;
+  pixelHeight: number;
+  pageCount?: number;
+}): unknown {
+  const source = {
+    pixelWidth: opts.pixelWidth,
+    pixelHeight: opts.pixelHeight,
+    width: opts.pixelWidth,
+    height: opts.pixelHeight,
+  };
   return {
-    pages: [
-      {
-        texture: {
-          source: {
-            pixelWidth: opts.pixelWidth,
-            pixelHeight: opts.pixelHeight,
-            width: opts.pixelWidth,
-            height: opts.pixelHeight,
-          },
-        },
-      },
-    ],
+    pages: Array.from({ length: opts.pageCount ?? 1 }, () => ({
+      texture: { source },
+    })),
   };
 }
 
@@ -64,6 +65,24 @@ describe('seedStaticAtlasAtlasState', () => {
     // atlas and re-allocating into it would clobber the bundled glyphs.
     const rect = state!.allocator.allocCell(40, 30);
     expect(rect.pageIndex).toBe(1);
+  });
+
+  it('skips ALL static pages of a MULTI-PAGE atlas so the first append lands on page N', () => {
+    // Real-script Inter ships ~3-4 static pages. The allocator must advance
+    // once per static page; seeking only once would let the first append
+    // clobber static pages 1..N-1.
+    const font = makeFakeStaticFont({ pixelWidth: 1024, pixelHeight: 1024, pageCount: 3 });
+    Cache.set('Inter-400-normal-MSDF-bitmap', font);
+    const store = createSdfBitmapFontStore();
+
+    seedStaticAtlasAtlasState({
+      store,
+      fontStoreKey: KEY,
+      bitmapFontFamily: 'Inter-400-normal-MSDF',
+    });
+
+    const rect = store.getAtlasState(KEY)!.allocator.allocCell(40, 30);
+    expect(rect.pageIndex).toBe(3);
   });
 
   it('returns false (no-op) when the BitmapFont is not in PixiJS Cache', () => {

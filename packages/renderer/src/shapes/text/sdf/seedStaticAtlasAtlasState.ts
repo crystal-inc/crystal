@@ -60,12 +60,18 @@ export function seedStaticAtlasAtlasState(input: SeedStaticAtlasAtlasStateInput)
   if (!pageWidth || !pageHeight) return false;
 
   const allocator = new AtlasPageAllocator({ pageWidth, pageHeight });
-  // Skip page 0 — that's the static page, owned by `font.pages[0]` and
-  // already saturated with the bundled glyph layout that we can't
-  // reproduce. The first `allocCell` will open page 1, which
-  // `appendGlyphsToFont` then materializes by pushing a fresh page texture
-  // onto `font.pages`.
-  allocator.seekToNextPage();
+  // Skip ALL static pages — they're owned by `font.pages[0..N-1]` and
+  // already saturated with the externally-built glyph layout we can't
+  // reproduce. A fresh allocator sits on page 0; advance once per static
+  // page so the first `allocCell` opens page N (the first runtime-owned
+  // page), which `appendGlyphsToFont` materializes by pushing a fresh
+  // texture onto `font.pages`. Real-script Inter ships a MULTI-PAGE static
+  // atlas (~3-4 pages) — seeking only once (the old single-page assumption)
+  // would let runtime-appended glyphs clobber static pages 1..N-1.
+  const staticPageCount = font.pages.length;
+  for (let i = 0; i < staticPageCount; i++) {
+    allocator.seekToNextPage();
+  }
 
   input.store.set(input.fontStoreKey, font, /* upem */ undefined, {
     allocator,
@@ -78,9 +84,11 @@ export function seedStaticAtlasAtlasState(input: SeedStaticAtlasAtlasStateInput)
   // codepoints — but the existence of the entry signals "this slot tracks
   // paths" so the append path in `tryAppendNewCodepoints` can merge new
   // paths into a defined Map rather than racing setPaths semantics. Strokes
-  // on the bundled Latin chars remain unsupported until the static atlas
-  // is replaced or rebaked; strokes on subsequently-appended codepoints
-  // will work because their paths get added to this Map by the append path.
+  // on the bundled codepoints are filled in lazily by
+  // `ensureBundledGlyphPaths` (render path): it extracts each stroked glyph's
+  // outline straight from the registered HarfBuzz face into this Map on first
+  // stroke. Strokes on subsequently-appended (rare) codepoints get their
+  // paths from the worker bake via the append path.
   input.store.setPaths(input.fontStoreKey, new Map<number, string>(), /* upem */ undefined);
   return true;
 }

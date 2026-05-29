@@ -43,7 +43,6 @@ interface MsdfBmfontJson {
 
 export interface StaticAtlasInput {
   jsonUrl: string;
-  pngUrl: string;
   /**
    * Maps onto `BitmapFontData.fontFamily` — must follow the runtime
    * convention `msdfBitmapFontFamily` (shapes/text/keys.ts) so the MSDF
@@ -144,15 +143,25 @@ export function reshapeMsdfBmfontJson(json: MsdfBmfontJson): {
  * that don't have their own registration flow.
  */
 export async function loadStaticMsdfAtlas(input: StaticAtlasInput): Promise<BitmapFont> {
-  const [{ data: json }, texture] = await Promise.all([
-    axios.get<MsdfBmfontJson>(input.jsonUrl),
-    Assets.load<Texture>(input.pngUrl),
-  ]);
-  // PixiJS's SdfShader expects linear filtering on the atlas texture;
-  // Assets.load defaults to linear, but spell it out for clarity and to
-  // survive a future PixiJS default-flip.
-  texture.source.scaleMode = 'linear';
+  const { data: json } = await axios.get<MsdfBmfontJson>(input.jsonUrl);
   const reshaped = reshapeMsdfBmfontJson(json);
+  // Page filenames in the JSON are bare (no directory). Resolve each against
+  // the JSON's own directory so a MULTI-PAGE atlas (inter-{slot}.0.png,
+  // .1.png, …) loads every page, not just page 0. Load in `reshaped.pages`
+  // order (id === index) so each char's `page` index lines up with the
+  // textures array PixiJS receives — a mismatch would paint glyphs from the
+  // wrong page.
+  const baseDir = input.jsonUrl.slice(0, input.jsonUrl.lastIndexOf('/') + 1);
+  const textures = await Promise.all(
+    reshaped.pages.map(async ({ file }) => {
+      const texture = await Assets.load<Texture>(baseDir + file);
+      // PixiJS's SdfShader expects linear filtering on the atlas texture;
+      // Assets.load defaults to linear, but spell it out for clarity and to
+      // survive a future PixiJS default-flip.
+      texture.source.scaleMode = 'linear';
+      return texture;
+    }),
+  );
   return new BitmapFont({
     data: {
       pages: reshaped.pages,
@@ -163,7 +172,7 @@ export async function loadStaticMsdfAtlas(input: StaticAtlasInput): Promise<Bitm
       fontFamily: input.fontFamily,
       distanceField: reshaped.distanceField,
     },
-    textures: [texture],
+    textures,
   });
 }
 
@@ -172,8 +181,11 @@ export interface RegisterStaticMsdfAtlasInput {
   cssFamily: string;
   weight: number;
   italic: boolean;
+  /**
+   * URL of the atlas `.json`. Page PNG(s) are resolved relative to it from
+   * the JSON's `pages` array — multi-page atlases need no extra URLs.
+   */
   jsonUrl: string;
-  pngUrl: string;
   /**
    * Optional bitmap font store. When provided, the deferred-destroy of the
    * prior BitmapFont (under the same cache key) is routed through
@@ -205,7 +217,6 @@ export async function registerStaticMsdfAtlas(
   const fontFamily = msdfBitmapFontFamily(input.cssFamily, input.weight, input.italic);
   const bitmapFont = await loadStaticMsdfAtlas({
     jsonUrl: input.jsonUrl,
-    pngUrl: input.pngUrl,
     fontFamily,
   });
   // Peek the existing entry under the cache key so we can schedule its
