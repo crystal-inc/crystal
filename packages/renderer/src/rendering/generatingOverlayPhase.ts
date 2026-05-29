@@ -9,6 +9,7 @@ import {
   GENERATING_PULSE_PERIOD_MS,
   GENERATING_PULSE_MIN_ALPHA,
   GENERATING_PULSE_MAX_ALPHA,
+  GENERATING_APPEAR_FADE_MS,
   GENERATING_REMOVE_FADE_MS,
   SKELETON_BLOB_DRIFT_FRAC,
   SKELETON_BLOB_SPEED,
@@ -85,6 +86,22 @@ export function blobCenterFrac(
 export function gaussianFalloff(d2: number, sigma2: number): number {
   if (!(sigma2 > 0) || !Number.isFinite(d2) || d2 < 0) return 0;
   return Math.exp(-d2 / (2 * sigma2));
+}
+
+/**
+ * Fade-IN applied when a marker first APPEARS, easing the ghost in instead of
+ * popping. Maps elapsed-since-appear ms to an alpha multiplier rising 0 → 1 over
+ * `GENERATING_APPEAR_FADE_MS` on a cosine ease-in-out.
+ *
+ * - `0` at t=0, `1` at t ≥ GENERATING_APPEAR_FADE_MS, monotonic in between.
+ *
+ * Pure + deterministic. Non-finite / negative input → 0 (just appeared).
+ */
+export function appearFadeAlpha(elapsedSinceAppearMs: number): number {
+  const t = safeElapsed(elapsedSinceAppearMs);
+  if (t >= GENERATING_APPEAR_FADE_MS) return 1;
+  const progress = t / GENERATING_APPEAR_FADE_MS; // 0..1
+  return (1 - Math.cos(progress * Math.PI)) / 2; // 0 → 1, ease-in-out
 }
 
 /**

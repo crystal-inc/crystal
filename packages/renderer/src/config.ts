@@ -148,8 +148,13 @@ export const SKELETON_RADIUS = 6;
 export const SKELETON_BAR_HEIGHT = 12;
 export const SKELETON_BAR_GAP = 8;
 export const SKELETON_BAR_MAX = 3;
-/** Quick fade-out (ms) when a marker is removed — softens the pop. */
-export const GENERATING_REMOVE_FADE_MS = 120;
+/** Fade-IN (ms) when a marker first appears — eases the ghost in (cosine) so it
+ *  doesn't pop. Combined with the sample's stagger this gives a smooth "one in,
+ *  one in, one in" cascade. */
+export const GENERATING_APPEAR_FADE_MS = 300;
+/** Fade-out (ms) when a marker is removed — softens the swap (the ghost dissolves
+ *  over the freshly-placed real content). */
+export const GENERATING_REMOVE_FADE_MS = 300;
 
 // AI cursor — a roving pointer drawn over `ai/cursor/*` keyed presence by
 // `AiCursorRenderer` (UI layer). Eases toward the SCREEN center of the node the
