@@ -1,23 +1,40 @@
+/**
+ * Typed, validated, fail-fast environment access for @repo/server.
+ *
+ * Built on @t3-oss/env-core — the SAME tool as apps/web, one env approach across
+ * the monorepo. This is a SERVER-ONLY env: every var is a `server` var, so nothing
+ * here can leak into a client bundle (the server is a separate app, and secrets
+ * additionally flow through the `SecretsProvider` seam). Validation runs at boot;
+ * a missing/invalid var throws `ConfigError` so the process never starts
+ * half-configured.
+ *
+ * The hand-mapped `AppConfig` keeps the structured capture/secrets view consumers
+ * + tests already use. `parseConfig(raw)` is the testable seam (inject a custom
+ * runtime env); `loadConfig()` is the production entry (reads `process.env`).
+ */
+import { createEnv } from '@t3-oss/env-core'
 import { z } from 'zod'
+import { ConfigError } from '../errors/base-error'
 
-const Schema = z.object({
+const serverSchema = {
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3001),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   BROWSERBASE_API_KEY: z.string().min(1),
   BROWSERBASE_PROJECT_ID: z.string().min(1),
-  // Provider tokens are server-side ONLY (never VITE_/frontend) and OPTIONAL: a provider proxy
-  // is a future feature, so absence must not break boot. Read through `SecretsProvider`.
+  // Provider tokens are server-side ONLY (never VITE_/frontend) and OPTIONAL: a
+  // provider proxy is a future feature, so absence must not break boot. Read
+  // through `SecretsProvider`.
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
   OPENAI_API_KEY: z.string().min(1).optional(),
   GOOGLE_API_KEY: z.string().min(1).optional(),
   MOONSHOT_API_KEY: z.string().min(1).optional(),
-})
+} as const
 
 export interface AppConfig {
   env: 'development' | 'test' | 'production'
   port: number
-  logLevel: z.infer<typeof Schema>['LOG_LEVEL']
+  logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace'
   capture: { browserbaseApiKey: string; browserbaseProjectId: string }
   /** Server-side provider secrets (optional until a proxy feature consumes them). */
   secrets: {
@@ -28,13 +45,34 @@ export interface AppConfig {
   }
 }
 
-export function parseConfig(raw: NodeJS.ProcessEnv | Record<string, unknown>): AppConfig {
-  const r = Schema.safeParse(raw)
-  if (!r.success) {
-    const issues = r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
-    throw new Error(`Invalid environment configuration: ${issues}`)
-  }
-  const e = r.data
+function validateEnv(runtimeEnv: Record<string, string | undefined>) {
+  return createEnv({
+    server: serverSchema,
+    runtimeEnv,
+    // `KEY=` (blank) is treated as absent so optionals + defaults behave and a
+    // blank line never becomes an accidental empty secret.
+    emptyStringAsUndefined: true,
+    // Fail fast with our own error type (maps to 500 via the AppError chain),
+    // naming the offending vars — never boot half-configured.
+    onValidationError: (issues) => {
+      const detail = issues
+        .map((issue) => {
+          const path = (issue.path ?? [])
+            .map((seg) =>
+              typeof seg === 'object' && seg !== null
+                ? String((seg as { key: PropertyKey }).key)
+                : String(seg),
+            )
+            .join('.')
+          return `${path || '(root)'}: ${issue.message}`
+        })
+        .join('; ')
+      throw new ConfigError(`Invalid environment configuration: ${detail}`)
+    },
+  })
+}
+
+function toAppConfig(e: ReturnType<typeof validateEnv>): AppConfig {
   return {
     env: e.NODE_ENV,
     port: e.PORT,
@@ -50,6 +88,13 @@ export function parseConfig(raw: NodeJS.ProcessEnv | Record<string, unknown>): A
       moonshotApiKey: e.MOONSHOT_API_KEY,
     },
   }
+}
+
+/** Validate a runtime env (defaults to `process.env`) into the structured config. */
+export function parseConfig(
+  raw: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): AppConfig {
+  return toAppConfig(validateEnv(raw as Record<string, string | undefined>))
 }
 
 export const loadConfig = (): AppConfig => parseConfig(process.env)

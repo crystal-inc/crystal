@@ -17,7 +17,7 @@ describe('parseConfig', () => {
   })
 
   it('throws a readable error when a required var is missing', () => {
-    const withoutKey: Record<string, unknown> = { ...base }
+    const withoutKey: Record<string, string | undefined> = { ...base }
     delete withoutKey.BROWSERBASE_API_KEY
     expect(() => parseConfig(withoutKey)).toThrow(/BROWSERBASE_API_KEY/)
   })

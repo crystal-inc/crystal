@@ -13,6 +13,8 @@ catalogMode: strict
 catalog:
   lucide-react: ^0.577.0
   zod: ^3.23.0
+  yjs: ^13.6.30
+  "@t3-oss/env-core": ^0.13.0
 
 # Named catalogs — strategic version islands. Each group bumps as a unit
 # (e.g. moving to React 20 = renaming `react-19` and updating every

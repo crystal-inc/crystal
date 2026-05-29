@@ -44,6 +44,6 @@
     "svgpath": "^2.6.0",
     "svgson": "^5.3.1",
     "y-prosemirror": "catalog:prosemirror",
-    "yjs": "^13.6.30"
+    "yjs": "catalog:"
   }
 }

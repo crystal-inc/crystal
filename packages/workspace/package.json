@@ -28,6 +28,6 @@
     "@repo/shared": "workspace:*",
     "y-indexeddb": "^9.0.12",
     "y-prosemirror": "catalog:prosemirror",
-    "yjs": "^13.6.30"
+    "yjs": "catalog:"
   }
 }
