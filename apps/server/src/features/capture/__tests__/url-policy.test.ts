@@ -40,6 +40,14 @@ describe('isPrivateIp', () => {
     '::ffff:0a00:0001', // 10.0.0.1 RFC1918
     '[::ffff:c0a8:0001]', // 192.168.0.1 bracketed
   ])('flags hex-form IPv4-mapped IPv6 %s', (ip) => expect(isPrivateIp(ip)).toBe(true))
+
+  // Broader non-public ranges now covered by ipaddr.js classification (beyond RFC1918).
+  it.each([
+    '224.0.0.1', // IPv4 multicast
+    '255.255.255.255', // IPv4 broadcast
+    '240.0.0.1', // IPv4 reserved (240/4)
+    'ff02::1', // IPv6 multicast
+  ])('flags other non-public ranges %s', (ip) => expect(isPrivateIp(ip)).toBe(true))
 })
 
 describe('assertSafeUrl', () => {
