@@ -78,12 +78,15 @@ export const SKELETON_BORDER_RADIUS = 2;
 // glow-border. Drawn as short perimeter segments, each coloured from the palette
 // sampled at (perimeterFraction + time*speed) so the colours flow.
 export const GENERATING_BORDER_PALETTE: readonly number[] = [0xec4899, 0xa78bfa, 0x6366f1];
-export const GENERATING_BORDER_WIDTH = 2;
+export const GENERATING_BORDER_WIDTH = 2.5;
 export const GENERATING_BORDER_ALPHA = 0.95;
-/** Cycles per second the gradient travels around the perimeter. */
-export const GENERATING_BORDER_SPEED = 0.35;
+/** Cycles per second the gradient travels around the perimeter (visibly flowing). */
+export const GENERATING_BORDER_SPEED = 0.8;
+/** How many times the palette repeats around the perimeter — INTEGER so the loop
+ *  is seamless. >1 makes the moving bands clearly visible on large frames. */
+export const GENERATING_BORDER_CYCLES = 2;
 /** Perimeter sampling step (screen px) — smaller = smoother flow, more segments. */
-export const GENERATING_BORDER_SEG_PX = 10;
+export const GENERATING_BORDER_SEG_PX = 8;
 
 // Stitch-style IMAGE placeholder — the ONLY generation-theatre treatment.
 // A rounded rect with a FAINT theme-aware fill + a thin AI_PINK border and a
