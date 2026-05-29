@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { computeGeneratingPhase } from '../../src/rendering/generatingOverlayPhase';
+import { computeGeneratingPhase, settleAlpha } from '../../src/rendering/generatingOverlayPhase';
 import {
   GENERATING_PULSE_PERIOD_MS,
   GENERATING_PULSE_MIN_ALPHA,
   GENERATING_PULSE_MAX_ALPHA,
   GENERATING_SHIMMER_PERIOD_MS,
+  GENERATING_SETTLE_MS,
 } from '../../src/config';
 
 describe('computeGeneratingPhase', () => {
@@ -55,5 +56,37 @@ describe('computeGeneratingPhase', () => {
     expect(computeGeneratingPhase(-10)).toEqual(zero);
     expect(computeGeneratingPhase(Number.NaN)).toEqual(zero);
     expect(computeGeneratingPhase(Number.POSITIVE_INFINITY)).toEqual(zero);
+  });
+});
+
+describe('settleAlpha', () => {
+  it('is fully opaque at t=0 and fully faded at t >= SETTLE_MS', () => {
+    expect(settleAlpha(0)).toBeCloseTo(1, 5);
+    expect(settleAlpha(GENERATING_SETTLE_MS)).toBe(0);
+    expect(settleAlpha(GENERATING_SETTLE_MS + 100)).toBe(0);
+  });
+
+  it('is monotonically decreasing over the settle window', () => {
+    let prev = settleAlpha(0);
+    for (let t = 5; t <= GENERATING_SETTLE_MS; t += 5) {
+      const cur = settleAlpha(t);
+      expect(cur).toBeLessThanOrEqual(prev + 1e-9);
+      prev = cur;
+    }
+  });
+
+  it('stays within [0, 1] for any input', () => {
+    for (let t = -50; t <= GENERATING_SETTLE_MS * 2; t += 7) {
+      const a = settleAlpha(t);
+      expect(a).toBeGreaterThanOrEqual(0);
+      expect(a).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('treats non-finite or negative elapsed time as fully opaque (t=0)', () => {
+    expect(settleAlpha(-10)).toBeCloseTo(1, 5);
+    expect(settleAlpha(Number.NaN)).toBeCloseTo(1, 5);
+    // Non-finite is coerced to 0 (matches computeGeneratingPhase), so opaque.
+    expect(settleAlpha(Number.POSITIVE_INFINITY)).toBeCloseTo(1, 5);
   });
 });

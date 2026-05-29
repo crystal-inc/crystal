@@ -47,7 +47,7 @@ function isAiCursorMarker(v: unknown): v is AiCursorMarker {
 }
 
 /**
- * Roving "AI cursor" — an indigo pointer with a pulsing "…" bubble that eases
+ * Roving "AI cursor" — a pink pointer with a pulsing "…" bubble that eases
  * toward the SCREEN-space center of the node the agent is currently placing
  * (read from `ai/cursor/{runId}` keyed presence). Lives on the UI (screen-space)
  * layer, tweens via the `tick(deltaMs)` hook, and re-arms `requestAnimation`
