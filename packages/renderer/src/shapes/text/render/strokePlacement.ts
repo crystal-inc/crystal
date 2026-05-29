@@ -14,8 +14,9 @@ import type { StrokeRunPlacement } from '../msdf';
 import { getActiveFontStore } from '../sdf/activeFontStore';
 import type { SdfBitmapFontStore, SdfFontKey } from '../sdf/sdfBitmapFontStore';
 import { getRegistered } from '../harfbuzzjs/fontRegistry';
+import { getMsdfFontFamily } from '../msdf';
 import { forEachRunPlacement } from './runPlacement';
-import { computeLineBaselineY } from './baselineAlignment';
+import { computeLineBaselineY, lookupBitmapFont } from './baselineAlignment';
 
 /** Fallback units-per-em used when the store has no upem committed yet. */
 const FALLBACK_UPEM = 2048;
@@ -81,6 +82,38 @@ export function lookupGlyphPaths(layout: LayoutResult): ReadonlyMap<number, stri
   const resolved = resolveFirstRunStoreKey(layout);
   if (!resolved) return null;
   return resolved.store.getPaths(resolved.key);
+}
+
+/**
+ * Resolve the per-codepoint pen advance the stroke must use to stay in
+ * lockstep with the fill. The fill is a `PIXI.BitmapText`, which positions
+ * glyphs by the atlas `xAdvance`; we read those exact advances off the same
+ * `BitmapFont` so the stroke pen matches glyph-for-glyph (instead of the
+ * layout's Canvas2D `glyphAdvances`, which drift — see `buildStrokeGraphics`).
+ *
+ * Returns `null` when the layout has no runs or the first run's BitmapFont
+ * hasn't landed in PixiJS's Cache yet (caller skips the stroke that pass).
+ * v1 single-font-per-node: keys off the first run's font, matching
+ * `lookupGlyphPaths` / `lookupFontUpem`.
+ */
+export function lookupGlyphAdvances(layout: LayoutResult): {
+  advanceForCodepoint: (codepoint: number) => number | undefined;
+  advanceFontSize: number;
+} | null {
+  if (layout.lines.length === 0) return null;
+  const firstRun = layout.lines[0]!.runs[0];
+  if (!firstRun) return null;
+  const italic = firstRun.fontStyle === 'italic';
+  const familyName = getMsdfFontFamily(firstRun.fontFamily, firstRun.fontWeight, italic);
+  if (!familyName) return null;
+  const font = lookupBitmapFont(familyName);
+  if (!font) return null;
+  const chars = font.chars;
+  return {
+    // BitmapFont.chars is keyed by the LETTER string; map the codepoint back.
+    advanceForCodepoint: (cp) => chars[String.fromCodePoint(cp)]?.xAdvance,
+    advanceFontSize: font.baseMeasurementFontSize,
+  };
 }
 
 /**

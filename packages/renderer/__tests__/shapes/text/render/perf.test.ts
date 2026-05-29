@@ -206,6 +206,8 @@ describe('Stroke tessellation perf gate', () => {
         codepointToPath,
         stroke: { tint: 0, alpha: 1, width: 2, position: 'center' },
         upem: 1000,
+        advanceForCodepoint: () => 30,
+        advanceFontSize: 64,
       });
     }
     const start = performance.now();
@@ -214,6 +216,8 @@ describe('Stroke tessellation perf gate', () => {
       codepointToPath,
       stroke: { tint: 0, alpha: 1, width: 2, position: 'center' },
       upem: 1000,
+      advanceForCodepoint: () => 30,
+      advanceFontSize: 64,
     });
     const elapsed = performance.now() - start;
     console.log(
@@ -232,6 +236,8 @@ describe('Stroke tessellation perf gate', () => {
         codepointToPath,
         stroke: { tint: 0, alpha: 1, width: 2, position: 'center' },
         upem: 1000,
+        advanceForCodepoint: () => 30,
+        advanceFontSize: 64,
       });
     }
     const elapsed = performance.now() - start;
@@ -254,18 +260,24 @@ describe('Stroke tessellation perf gate', () => {
         codepointToPath,
         stroke: { tint: 0xff0000, alpha: 1, width: 1, position: 'center' },
         upem: 1000,
+        advanceForCodepoint: () => 30,
+        advanceFontSize: 64,
       });
       buildStrokeGraphics({
         runs: placements,
         codepointToPath,
         stroke: { tint: 0x00ff00, alpha: 1, width: 3, position: 'center' },
         upem: 1000,
+        advanceForCodepoint: () => 30,
+        advanceFontSize: 64,
       });
       buildStrokeGraphics({
         runs: placements,
         codepointToPath,
         stroke: { tint: 0x0000ff, alpha: 1, width: 5, position: 'center' },
         upem: 1000,
+        advanceForCodepoint: () => 30,
+        advanceFontSize: 64,
       });
     }
     const elapsed = performance.now() - start;

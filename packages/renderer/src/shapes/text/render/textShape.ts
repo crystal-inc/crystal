@@ -52,6 +52,7 @@ import {
   collectStrokeRunPlacements,
   lookupGlyphPaths,
   lookupFontUpem,
+  lookupGlyphAdvances,
 } from './strokePlacement';
 import { ensureBundledGlyphPaths } from './ensureBundledGlyphPaths';
 
@@ -562,13 +563,13 @@ export class TextShape extends BaseShape {
     }
 
     // Stroke layers — one PIXI.Graphics per resolved stroke, composed of
-    // every glyph's vector path. Built AFTER all fill BitmapTexts have been
-    // pushed and `unshift`-ed onto `sprites` so they land BEHIND the fills
-    // in the final container (PixiJS array order = paint order, child[0]
-    // paints first). Iterating `nodeStrokes` in REVERSE so the outermost
-    // stroke (last in the spec's stack order) is unshifted last and
-    // therefore ends up at sprites[0] — painted first, deepest behind the
-    // glyphs. Each inward stroke layers above the previous one.
+    // every glyph's vector path. Built AFTER all fill BitmapTexts and
+    // appended (`push`) so they land ON TOP of the fills — the standard
+    // paint order (SVG `paint-order: fill stroke`, and what design tools do):
+    // fill paints first, stroke over it. PixiJS array order = paint order
+    // (child[0] paints first). Iterating `nodeStrokes` FORWARD keeps the
+    // spec's inter-stroke stacking: stroke[0] sits just above the fill,
+    // each subsequent stroke layers over the previous, stroke[N-1] on top.
     if (nodeStrokes.length > 0) {
       // Bundled fonts (Inter) paint fills from a static atlas with no vector
       // outlines, so populate their glyph paths on demand straight from the
@@ -577,17 +578,22 @@ export class TextShape extends BaseShape {
       // bake. No-op for dynamic fonts + already-extracted codepoints.
       ensureBundledGlyphPaths(layout);
       const codepointToPath = lookupGlyphPaths(layout);
-      if (codepointToPath) {
+      // Pen advances come from the fill's BitmapFont (atlas), not the layout —
+      // so the stroke sits on the fill glyph-for-glyph (incl. with letterSpacing).
+      const advances = lookupGlyphAdvances(layout);
+      if (codepointToPath && advances) {
         const placements = collectStrokeRunPlacements(layout, boxWidth);
         const upem = lookupFontUpem(layout);
-        for (let i = nodeStrokes.length - 1; i >= 0; i--) {
+        for (let i = 0; i < nodeStrokes.length; i++) {
           const g = buildStrokeGraphics({
             runs: placements,
             codepointToPath,
             stroke: nodeStrokes[i]!,
             upem,
+            advanceForCodepoint: advances.advanceForCodepoint,
+            advanceFontSize: advances.advanceFontSize,
           });
-          sprites.unshift(g);
+          sprites.push(g);
         }
       } else {
         // Paths not ready yet — the SDF worker hasn't committed the first
