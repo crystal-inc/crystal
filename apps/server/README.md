@@ -1,8 +1,76 @@
 # @repo/server
 
-glaze's backend (Fastify + TypeScript) — part of the pnpm/Turborepo monorepo. This is the project's first server.
+glaze's backend (Fastify + TypeScript), part of the pnpm/Turborepo monorepo. This is the project's first server. Full design: `docs/superpowers/specs/2026-05-29-backend-platform-architecture-design.md`.
 
-**Architecture:** hexagonal, feature-based. Business logic lives in `src/features/<name>/{domain,application,adapters}`; Fastify is the HTTP delivery layer only; dependencies are wired with awilix at a composition root (`src/main`). Request/response contracts are oRPC (`@repo/api-contracts`). The web-capture feature renders URLs in a managed headless browser behind the `browser-capture` port. Full design: `docs/superpowers/specs/2026-05-29-backend-platform-architecture-design.md`.
+## Architecture (read this before adding code)
+
+**Modular monolith — feature-based (vertical slices) + hexagonal (ports & adapters).** Fastify is the *delivery layer only*; business logic never imports it. Dependencies are wired with awilix at a composition root and resolved per-request via `@fastify/awilix`.
+
+**Dependency rule** (enforced by `@repo/eslint-config/server` → `eslint-plugin-boundaries`; a violation fails lint):
+
+```
+domain  ←  application  ←  adapters  ←  main          (arrows = "may import")
+                 ▲                ▲
+               shared ───────────┘        platform ← adapters/main
+```
+
+- **`domain/`** — pure types, business rules, and **port interfaces**. May import only its own `domain` + `shared`. No framework, no infra, no other feature.
+- **`application/`** — use-cases that orchestrate ports. Imports its own `domain` (+ `shared`).
+- **`adapters/`** — `inbound/` (HTTP/oRPC, WS, worker → call use-cases) and `outbound/` (implement ports against Playwright/S3/DB/…). May import application + domain + platform + shared.
+- **`platform/`** — framework/infra glue (Fastify, queue, db, object-storage). Imported only by adapters/main.
+- **`shared/`** — cross-cutting (config, DI, observability, errors, events). Imports only `shared`.
+- **`main/`** — the only place that knows all features + concrete adapters; builds the DI container and starts process entrypoints.
+
+A feature **never** imports another feature's internals — cross-feature goes through shared contracts (`@repo/api-contracts`), the event bus, or DI-registered ports.
+
+## Folder structure
+
+```
+src/
+  main/                      # composition + process entrypoints (knows all features)
+    compose.ts               # build awilix container, register feature modules
+    api.ts                   # HTTP entrypoint (Fastify)        [realtime.ts / worker.ts / dev.ts to come]
+  platform/                  # framework/infra glue (imported only by adapters/main)
+    http/                    # Fastify factory + oRPC mount + error mapping
+    realtime/ queue/ database/ object-storage/   # scaffolded slots for upcoming infra
+  shared/                    # cross-cutting
+    config/ di/ observability/ errors/ events/
+  features/                  # one folder per vertical slice; each is hexagonal
+    capture/                 # ✅ reference implementation — copy its shape for new features
+      domain/{*.types.ts, *.errors.ts, ports/*.port.ts}
+      application/*.usecase.ts
+      adapters/{inbound/*.http.ts, outbound/*.adapter.ts}
+      <name>.module.ts       # awilix registrations: port → adapter
+      **/__tests__/          # tests colocated with the source they cover (see Conventions)
+    web-import/ documents/ realtime/   # scaffolded hexagonal skeletons (next up)
+    ai/ assets/ exports/ auth/ comments/ billing/   # placeholders (feature map; build when prioritized)
+```
+
+> The empty `.gitkeep` folders intentionally pre-impose the convention — a new feature drops into an existing slot and follows `capture`'s shape; deep single-purpose folders are fine.
+
+## Conventions
+
+- **New feature:** mirror `features/capture/` — `domain` (types + ports), `application` (use-cases), `adapters/{inbound,outbound}`, a `<name>.module.ts` binding ports→adapters, registered in `main/compose.ts`. The hexagonal skeleton is pre-scaffolded for `web-import` / `documents` / `realtime`.
+- **Tests:** colocated in a `__tests__/` directory **next to the source they cover** (mirrors the source tree — same as `apps/web`). Fixtures live in `__tests__/fixtures/`. Test-first (TDD).
+- **DI:** register dependencies in `<feature>.module.ts` (`port → adapter`), composed in `main/compose.ts`. Use-cases/services/adapters go in the container; pure helpers are imported directly. Per-request scope (auth context, request logger, trace id) flows via `@fastify/awilix` `req.diScope`.
+- **Contracts:** request/response APIs are oRPC + zod in `@repo/api-contracts` (zero codegen on the TS path; `openapi.json` exported for non-TS consumers). The live transport is the oRPC RPC protocol at `/rpc/*`.
+- **Errors:** throw an `AppError` subclass (stable `code` + `httpStatus`); inbound adapters map it to `ORPCError`. Domain never throws framework errors.
+- **Security:** any feature that fetches a user-supplied URL/headless-renders MUST go through the capture SSRF model (structural `assertSafeUrl` + DNS `resolveAndAssertPublicHost` + per-request interception). Provider secrets are read server-side from validated config only.
+- **Logging:** structured pino via DI (`req.log` per request). No `console.*` in features.
+
+## Feature map (target)
+
+| Feature | Role |
+|---|---|
+| `capture` ✅ | render a URL/HTML in a managed headless browser → normalized `WebImportLayerTree` (SSRF-hardened) |
+| `web-import` | orchestrate capture → convert → insert (the product flow on top of `capture`) |
+| `documents` | document lifecycle, persistence, snapshots, versioning, validation |
+| `realtime` | rooms, presence, connection auth, broadcast, reconnect (neutral transport) |
+| `ai` | secure provider proxy + assistant |
+| `assets` | image/file storage |
+| `exports` `auth` `comments` `billing` | later |
+
+**Document-layer decomposition (target, realized incrementally):** `document-model` (neutral types/commands) ← `document-runtime` (port: applyCommand/applyUpdate/snapshot) ← `document-yjs` (Yjs adapter) + `document-protocol` (persisted/sync formats, versions, migrations). Yjs is the document core *behind ports*, so it can later be swapped for a custom server-authoritative model without rewriting consumers.
 
 ## Scripts (run via `pnpm --filter @repo/server <script>`)
 
