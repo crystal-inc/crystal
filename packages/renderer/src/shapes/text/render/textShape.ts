@@ -53,6 +53,7 @@ import {
   lookupGlyphPaths,
   lookupFontUpem,
 } from './strokePlacement';
+import { ensureBundledGlyphPaths } from './ensureBundledGlyphPaths';
 
 interface TextState {
   doc: Y.XmlFragment;
@@ -569,6 +570,12 @@ export class TextShape extends BaseShape {
     // therefore ends up at sprites[0] — painted first, deepest behind the
     // glyphs. Each inward stroke layers above the previous one.
     if (nodeStrokes.length > 0) {
+      // Bundled fonts (Inter) paint fills from a static atlas with no vector
+      // outlines, so populate their glyph paths on demand straight from the
+      // HarfBuzz face before the lookup — keeps strokes working on Inter
+      // (incl. Basic Latin) without coupling outline availability to the MSDF
+      // bake. No-op for dynamic fonts + already-extracted codepoints.
+      ensureBundledGlyphPaths(layout);
       const codepointToPath = lookupGlyphPaths(layout);
       if (codepointToPath) {
         const placements = collectStrokeRunPlacements(layout, boxWidth);

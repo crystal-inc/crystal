@@ -70,6 +70,17 @@ export interface RegisteredFont {
    * Absent (= empty axes) for single-weight registrations.
    */
   defaultAxes?: Readonly<Record<string, number>>;
+  /**
+   * True when this entry came from a BUNDLED full-coverage binary the app
+   * ships locally (e.g. Inter's `InterVariable.ttf`). Read by `isBundledFont`
+   * so the subset-load observer skips remote per-subset fetches for the slot:
+   * the local binary already covers every real glyph, rare uncovered symbols
+   * bake per-char from it via the re-bake observer, and scripts it lacks
+   * (CJK) route through the system-fallback chain. Distinct from a
+   * canonical-no-range entry — Google fonts register one of those too for
+   * their first subset, so that alone can't mark "don't fetch subsets".
+   */
+  bundled?: boolean;
 }
 
 export interface RegisterFontOptions {
@@ -107,6 +118,12 @@ export interface RegisterFontOptions {
    * `RegisteredFont.defaultAxes`.
    */
   axes?: Readonly<Record<string, number>>;
+  /**
+   * Mark this binary as a BUNDLED full-coverage font (whole TTF shipped
+   * locally, e.g. Inter). The subset-load observer skips bundled slots —
+   * see `RegisteredFont.bundled` / `isBundledFont`.
+   */
+  bundled?: boolean;
 }
 
 // Module-level singleton, mirrors the loader's pattern. Process-wide; tests
@@ -427,6 +444,7 @@ export async function registerFont(
         subsetTag,
         unicodeRanges,
         defaultAxes: options.axes,
+        bundled: options.bundled,
       };
       const arr = registry.get(mapKey);
       if (arr) {
@@ -566,6 +584,25 @@ export function isCodepointCovered(
     }
   }
   return false;
+}
+
+/**
+ * True when the slot has a BUNDLED full-coverage entry (registered with
+ * `{ bundled: true }`, e.g. Inter's local `InterVariable.ttf`). The
+ * subset-load observer uses this to skip remote per-subset fetches: the
+ * bundled binary already covers every real glyph, rare uncovered symbols
+ * bake per-char from it via the re-bake observer, and scripts it lacks (CJK)
+ * route through the system-fallback chain — so fetching a remote subset for
+ * a bundled slot is always wasted work.
+ */
+export function isBundledFont(
+  family: string,
+  weight: number = DEFAULT_WEIGHT,
+  italic: boolean = DEFAULT_ITALIC,
+): boolean {
+  const entries = registry.get(keyOf(family, weight, italic));
+  if (!entries) return false;
+  return entries.some((e) => e.bundled === true);
 }
 
 /**

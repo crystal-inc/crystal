@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { scanMock, isCoveredMock } = vi.hoisted(() => ({
+const { scanMock, isCoveredMock, isBundledMock } = vi.hoisted(() => ({
   scanMock: vi.fn(),
   isCoveredMock: vi.fn(),
+  isBundledMock: vi.fn(),
 }));
 
 vi.mock('@repo/engine/nodes', async () => {
@@ -15,6 +16,7 @@ vi.mock('@repo/engine/nodes', async () => {
 
 vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   isCodepointCovered: isCoveredMock,
+  isBundledFont: isBundledMock,
 }));
 
 import { attachSubsetLoadObserver } from '../../../../src/shapes/text/fonts/subsetLoadObserver';
@@ -55,8 +57,10 @@ function makeScene(opts: {
 beforeEach(() => {
   scanMock.mockReset();
   isCoveredMock.mockReset();
+  isBundledMock.mockReset();
   scanMock.mockReturnValue(new Map());
   isCoveredMock.mockReturnValue(true);
+  isBundledMock.mockReturnValue(false);
 });
 
 describe('attachSubsetLoadObserver', () => {
@@ -65,6 +69,34 @@ describe('attachSubsetLoadObserver', () => {
     const cps = new Set([0x17c]); // 'ż'
     scanMock.mockReturnValue(new Map([[fontTupleKey('Roboto', 400, false), cps]]));
     isCoveredMock.mockReturnValue(false);
+    const loader = { ensureSubsetForCodepoint: vi.fn(async () => {}) };
+    attachSubsetLoadObserver({ scene: scene as any, loader });
+    expect(loader.ensureSubsetForCodepoint).toHaveBeenCalledWith('Roboto', 400, false, 0x17c);
+  });
+
+  it('skips BUNDLED full-coverage fonts entirely — no remote subset fetch for Inter', () => {
+    // Inter is bundled (whole TTF local). Even an uncovered-by-range
+    // latin-ext codepoint (ż) must NOT trigger a fontsource fetch — the
+    // bundled binary + re-bake observer handle it. This is what kills the
+    // multi-second full-subset-bake stall on typing.
+    const scene = makeScene({ textNodeIds: ['n1'] });
+    scanMock.mockReturnValue(
+      new Map([[fontTupleKey('Inter', 400, false), new Set([0x17c])]]),
+    );
+    isCoveredMock.mockReturnValue(false); // range metadata: "uncovered"…
+    isBundledMock.mockImplementation((family: string) => family === 'Inter'); // …but bundled
+    const loader = { ensureSubsetForCodepoint: vi.fn(async () => {}) };
+    attachSubsetLoadObserver({ scene: scene as any, loader });
+    expect(loader.ensureSubsetForCodepoint).not.toHaveBeenCalled();
+  });
+
+  it('still fetches subsets for non-bundled fonts (Roboto) even when Inter is bundled', () => {
+    const scene = makeScene({ textNodeIds: ['n1'] });
+    scanMock.mockReturnValue(
+      new Map([[fontTupleKey('Roboto', 400, false), new Set([0x17c])]]),
+    );
+    isCoveredMock.mockReturnValue(false);
+    isBundledMock.mockImplementation((family: string) => family === 'Inter');
     const loader = { ensureSubsetForCodepoint: vi.fn(async () => {}) };
     attachSubsetLoadObserver({ scene: scene as any, loader });
     expect(loader.ensureSubsetForCodepoint).toHaveBeenCalledWith('Roboto', 400, false, 0x17c);

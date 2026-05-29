@@ -144,6 +144,10 @@ vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   // faces → nothing bakeable → the run counts as ready, so these
   // dispatch-count tests render normally instead of entering a hold.
   getRegisteredAllSubsets: () => [],
+  // The stroke path calls ensureBundledGlyphPaths → isBundledFont first.
+  // These dispatch-count tests use a non-bundled mock font, so → false makes
+  // it a no-op (paths come from the mocked active-store getPaths above).
+  isBundledFont: () => false,
 }));
 
 // Mock the layout step so we don't need harfbuzzjs / measurement. Return a
