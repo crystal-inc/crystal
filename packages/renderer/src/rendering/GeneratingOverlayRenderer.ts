@@ -5,6 +5,7 @@ import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import {
+  AI_PINK,
   GENERATING_BORDER_COLOR,
   GENERATING_BORDER_WIDTH,
   SKELETON_BASE_LIGHT,
@@ -14,13 +15,16 @@ import {
   SKELETON_BAR_GAP,
   SKELETON_BAR_MAX,
   HALFTONE_SPACING,
+  HALFTONE_COLOR_LO,
+  HALFTONE_MAX_RADIUS_FRAC,
+  HALFTONE_INTENSITY,
 } from '../config';
 import {
   computeGeneratingPhase,
   skeletonBreatheAlpha,
   removeFadeAlpha,
+  halftoneWave,
 } from './generatingOverlayPhase';
-import { HalftoneWaveFilter } from './HalftoneWaveFilter';
 
 /**
  * Marker key prefix written by the AI agent producer (`@repo/ai`) on run start.
@@ -40,9 +44,11 @@ export type SkeletonShape = 'box' | 'bars';
  *
  *  - FRAME (existing + back-compat): a flowing grey↔pink HALFTONE DOT-WAVE
  *    filling the frame's bounds (the hero AI signal) + a SUBTLE sharp pink
- *    accent border.
- *      `{ frameId, bounds }`                — legacy shape
- *      `{ kind: 'frame', id, bounds }`      — explicit shape
+ *    accent border. Frame `bounds` is OPTIONAL — the renderer live-looks-up the
+ *    frame's bounds by id from the scene (so the marker can be written before
+ *    the renderer has settled the committed frame); `bounds` is a fallback.
+ *      `{ frameId, bounds? }`               — legacy shape
+ *      `{ kind: 'frame', id, bounds? }`     — explicit shape
  *
  *  - ELEMENT (new): a CLEAN theme-aware GREY skeleton COVERING the element — a
  *    box for image-ish elements, stacked bars for text-ish ones — with a gentle
@@ -52,7 +58,7 @@ export type SkeletonShape = 'box' | 'bars';
  *      (`shape` defaults to `'box'` when absent.)
  */
 type GeneratingMarker =
-  | { kind: 'frame'; id: string; bounds: ScreenBounds }
+  | { kind: 'frame'; id: string; bounds?: ScreenBounds }
   | { kind: 'element'; id: string; bounds?: ScreenBounds; shape: SkeletonShape };
 
 function isBounds(v: unknown): v is ScreenBounds {
@@ -68,25 +74,28 @@ function isBounds(v: unknown): v is ScreenBounds {
 
 /**
  * Parse an opaque keyed-presence value into a `GeneratingMarker`, or `null` if
- * malformed. Accepts the legacy `{ frameId, bounds }` shape, the explicit
- * `{ kind: 'frame', id, bounds }` shape, and the element skeleton
- * `{ kind: 'element', id, bounds?, shape }` shape. The `shape` field defaults to
- * `'box'` when absent or unrecognized (any element marker is "show skeleton").
+ * malformed. Accepts the legacy `{ frameId, bounds? }` shape, the explicit
+ * `{ kind: 'frame', id, bounds? }` shape, and the element skeleton
+ * `{ kind: 'element', id, bounds?, shape }` shape. For BOTH frame and element
+ * markers `bounds` is OPTIONAL — the renderer resolves bounds live from the
+ * scene by id and uses payload `bounds` only as a fallback. The `shape` field
+ * defaults to `'box'` when absent or unrecognized (any element marker is "show
+ * skeleton").
  */
 export function parseGeneratingMarker(v: unknown): GeneratingMarker | null {
   if (typeof v !== 'object' || v === null) return null;
   const m = v as Record<string, unknown>;
 
-  // Legacy frame shape: { frameId, bounds }.
+  // Legacy frame shape: { frameId, bounds? }.
   if (typeof m.frameId === 'string') {
-    return isBounds(m.bounds) ? { kind: 'frame', id: m.frameId, bounds: m.bounds } : null;
+    return { kind: 'frame', id: m.frameId, bounds: isBounds(m.bounds) ? m.bounds : undefined };
   }
 
   // Explicit shapes require a string id.
   if (typeof m.id !== 'string') return null;
 
   if (m.kind === 'frame') {
-    return isBounds(m.bounds) ? { kind: 'frame', id: m.id, bounds: m.bounds } : null;
+    return { kind: 'frame', id: m.id, bounds: isBounds(m.bounds) ? m.bounds : undefined };
   }
 
   if (m.kind === 'element') {
@@ -106,10 +115,19 @@ interface RemovingState {
   marker: GeneratingMarker;
 }
 
-/** A pooled halftone surface: a covering rect Graphics carrying its own filter. */
-interface HalftoneCell {
-  rect: Graphics;
-  filter: HalftoneWaveFilter;
+/** Channels of a 0xRRGGBB int — used by the dot-grid grey→pink colour lerp. */
+function channels(hex: number): [number, number, number] {
+  return [(hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff];
+}
+const HALFTONE_LO_RGB = channels(HALFTONE_COLOR_LO);
+const HALFTONE_HI_RGB = channels(AI_PINK);
+
+/** Lerp two 0xRRGGBB colours by t∈[0,1], back to a 0xRRGGBB int. */
+function lerpHex(t: number): number {
+  const r = Math.round(HALFTONE_LO_RGB[0] + (HALFTONE_HI_RGB[0] - HALFTONE_LO_RGB[0]) * t);
+  const g = Math.round(HALFTONE_LO_RGB[1] + (HALFTONE_HI_RGB[1] - HALFTONE_LO_RGB[1]) * t);
+  const b = Math.round(HALFTONE_LO_RGB[2] + (HALFTONE_HI_RGB[2] - HALFTONE_LO_RGB[2]) * t);
+  return (r << 16) | (g << 8) | b;
 }
 
 /**
@@ -117,11 +135,12 @@ interface HalftoneCell {
  * presence markers. Two kinds:
  *
  *  - FRAME markers → a flowing grey↔pink HALFTONE DOT-WAVE filling the frame
- *    bounds: a field of dots whose radius + colour flow on an animated wave
- *    (low wave → small dim grey, high wave → large pink), generated by a GLSL
- *    fragment-shader Filter (`HalftoneWaveFilter`) applied to a covering rect
- *    clipped to the frame. Plus a SUBTLE sharp pink accent border. The halftone
- *    is the hero AI signal.
+ *    bounds: a grid of plain `Graphics` dots whose radius + colour + alpha flow
+ *    on an animated wave (`halftoneWave` — low wave → small dim grey, high wave
+ *    → large pink), redrawn each tick + clipped to the frame bounds. Plus a
+ *    SUBTLE sharp pink accent border. The halftone is the hero AI signal. The
+ *    frame's bounds are looked up LIVE from the scene by id so the dot-grid
+ *    tracks the committed frame, falling back to payload bounds.
  *  - ELEMENT markers → a CLEAN theme-aware GREY skeleton COVERING the element (a
  *    box, or stacked text bars) with a gentle opacity breathe — no halftone. The
  *    skeleton shows while the marker exists and quick-fades out on removal.
@@ -131,21 +150,15 @@ interface HalftoneCell {
  * Lives on the UI (screen-space) layer and animates from the `tick(deltaMs)`
  * hook, re-arming `requestAnimation` every frame while any marker (or in-flight
  * removal fade) exists so idle scenes stay cheap.
- *
- * The halftone uses a WebGL fragment shader — the host initializes PixiJS with
- * the default (WebGL) renderer, so a `GlProgram` is enough. See
- * `HalftoneWaveFilter` for the WebGPU caveat.
  */
 export class GeneratingOverlayRenderer extends BaseRenderer {
   readonly name = 'generatingOverlay';
-  /** Holds the halftone cells (behind) + the base (skeletons + frame borders). */
+  /** Root holding the dot-grid (behind) + the base (skeletons + frame borders). */
   private root: Container | null = null;
-  /** Layer holding the per-frame halftone covering rects (each with its filter). */
-  private halftoneLayer: Container | null = null;
-  /** Grey skeleton bodies + frame accent borders (everything except halftone). */
+  /** Graphics holding the per-frame halftone dot-grid (drawn each tick). */
+  private dots: Graphics | null = null;
+  /** Grey skeleton bodies + frame accent borders (everything except dots). */
   private base: Graphics | null = null;
-  /** Pool of halftone surfaces, grown on demand and reused across frames. */
-  private halftonePool: HalftoneCell[] = [];
   /** Active markers keyed by element/frame id (last writer wins per id). */
   private markers = new Map<string, GeneratingMarker>();
   /** Ids mid removal fade (skeleton/frame fading out after its marker cleared). */
@@ -155,7 +168,7 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
   private offKeyed: (() => void) | null = null;
 
   /** Single gate so OS reduce-motion can suppress animation. When false, the
-   *  halftone renders as a static field (time frozen), the border is static,
+   *  dot-grid renders as a static field (time frozen), the border is static,
    *  and the skeleton shows its grey base with no breathe. */
   private animationsEnabled = true;
 
@@ -164,15 +177,14 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     this.root = new Container();
     this.root.interactive = false;
 
-    // Halftone goes BEHIND the base so the subtle border + grey skeletons read
-    // on top. Each frame's halftone is a covering rect carrying its own filter.
-    this.halftoneLayer = new Container();
-    this.halftoneLayer.interactive = false;
+    // Dots go BEHIND the base so the subtle border + grey skeletons read on top.
+    this.dots = new Graphics();
+    this.dots.interactive = false;
 
     this.base = new Graphics();
     this.base.interactive = false;
 
-    this.root.addChild(this.halftoneLayer);
+    this.root.addChild(this.dots);
     this.root.addChild(this.base);
     context.layers.ui.addChild(this.root);
 
@@ -226,13 +238,13 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
   }
 
   tick(deltaMs: number): void {
-    if (!this.base) return;
+    if (!this.base || !this.dots) return;
 
     if (this.markers.size === 0 && this.removing.size === 0) {
       // Idle: clear once, don't re-arm animation.
       if (this.hasDrawn) {
         this.base.clear();
-        this.hideAllHalftoneCells();
+        this.dots.clear();
         this.hasDrawn = false;
         this.context.requestRender();
       }
@@ -247,15 +259,14 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     this.context.requestAnimation();
   }
 
-  /** Resolve an element's screen bounds: prefer LIVE scene bounds (tracks
-   *  auto-layout reflow), fall back to the payload bounds. */
-  private elementScreenBounds(
-    marker: Extract<GeneratingMarker, { kind: 'element' }>,
-  ): ScreenBounds | null {
+  /** Resolve a node's screen bounds: prefer LIVE scene bounds (tracks
+   *  auto-layout reflow / late-settling frames), fall back to the payload
+   *  bounds. Shared by frame + element markers. */
+  private nodeScreenBounds(id: string, fallback?: ScreenBounds): ScreenBounds | null {
     const { x: vpX, y: vpY, scale } = this.context.state.getViewport();
     const graph = this.context.state.getGraph();
-    if (graph.getNode(marker.id)) {
-      const w = getNodeWorldBounds(graph, marker.id);
+    if (graph.getNode(id)) {
+      const w = getNodeWorldBounds(graph, id);
       return {
         x: w.x * scale + vpX,
         y: w.y * scale + vpY,
@@ -263,16 +274,15 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
         height: w.height * scale,
       };
     }
-    if (marker.bounds) {
-      const b = marker.bounds;
-      return { x: b.x * scale + vpX, y: b.y * scale + vpY, width: b.width * scale, height: b.height * scale };
+    if (fallback) {
+      return {
+        x: fallback.x * scale + vpX,
+        y: fallback.y * scale + vpY,
+        width: fallback.width * scale,
+        height: fallback.height * scale,
+      };
     }
     return null;
-  }
-
-  /** Frame bounds in screen space (world → screen via the viewport). */
-  private frameScreenBounds(b: ScreenBounds, scale: number, vpX: number, vpY: number): ScreenBounds {
-    return { x: b.x * scale + vpX, y: b.y * scale + vpY, width: b.width * scale, height: b.height * scale };
   }
 
   /** The grey skeleton-body rects for a shape, within the given screen bounds.
@@ -297,46 +307,14 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     return rects;
   }
 
-  /** Index of the next free halftone cell to hand out this draw pass. */
-  private halftoneCursor = 0;
-
-  /** Grow-or-reuse a halftone surface for this draw pass. */
-  private acquireHalftoneCell(): HalftoneCell {
-    const layer = this.halftoneLayer!;
-    let cell = this.halftonePool[this.halftoneCursor];
-    if (!cell) {
-      const filter = new HalftoneWaveFilter(HALFTONE_SPACING);
-      const rect = new Graphics();
-      rect.interactive = false;
-      rect.filters = [filter];
-      layer.addChild(rect);
-      cell = { rect, filter };
-      this.halftonePool[this.halftoneCursor] = cell;
-    }
-    this.halftoneCursor += 1;
-    cell.rect.visible = true;
-    return cell;
-  }
-
-  /** Hide any pooled cells not used this pass. */
-  private hideUnusedHalftoneCells(): void {
-    for (let i = this.halftoneCursor; i < this.halftonePool.length; i += 1) {
-      this.halftonePool[i]!.rect.visible = false;
-    }
-  }
-
-  private hideAllHalftoneCells(): void {
-    for (const cell of this.halftonePool) cell.rect.visible = false;
-  }
-
   private draw(): void {
     const base = this.base;
-    if (!base) return;
+    const dots = this.dots;
+    if (!base || !dots) return;
     base.clear();
-    this.halftoneCursor = 0;
+    dots.clear();
     this.hasDrawn = true;
 
-    const { x: vpX, y: vpY, scale } = this.context.state.getViewport();
     const phase = this.animationsEnabled
       ? computeGeneratingPhase(this.elapsedMs)
       : { borderAlpha: 1 };
@@ -349,12 +327,13 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
 
     for (const marker of this.markers.values()) {
       if (marker.kind === 'frame') {
-        const fb = this.frameScreenBounds(marker.bounds, scale, vpX, vpY);
-        this.drawHalftone(fb, timeSec, 1);
+        const fb = this.nodeScreenBounds(marker.id, marker.bounds);
+        if (!fb) continue;
+        this.drawHalftone(dots, fb, timeSec, 1);
         this.drawFrameBorder(base, fb, phase.borderAlpha);
         continue;
       }
-      const bounds = this.elementScreenBounds(marker);
+      const bounds = this.nodeScreenBounds(marker.id, marker.bounds);
       if (!bounds) continue;
       this.drawSkeleton(base, marker.shape, bounds, greyBase, skeletonAlpha);
     }
@@ -367,38 +346,57 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
         continue;
       }
       if (rem.marker.kind === 'frame') {
-        const fb = this.frameScreenBounds(rem.marker.bounds, scale, vpX, vpY);
-        this.drawHalftone(fb, timeSec, fade);
+        const fb = this.nodeScreenBounds(rem.marker.id, rem.marker.bounds);
+        if (!fb) {
+          this.removing.delete(id);
+          continue;
+        }
+        this.drawHalftone(dots, fb, timeSec, fade);
         this.drawFrameBorder(base, fb, phase.borderAlpha * fade);
         continue;
       }
-      const bounds = this.elementScreenBounds(rem.marker);
+      const bounds = this.nodeScreenBounds(rem.marker.id, rem.marker.bounds);
       if (!bounds) {
         this.removing.delete(id);
         continue;
       }
       this.drawSkeleton(base, rem.marker.shape, bounds, greyBase, skeletonAlpha * fade);
     }
-
-    this.hideUnusedHalftoneCells();
   }
 
   /**
-   * Flowing grey↔pink HALFTONE DOT-WAVE inside a frame. A pooled covering rect
-   * Graphics provides the bounds (the filter clips to the rect's pixels), and a
-   * per-cell `HalftoneWaveFilter` generates the dot field in GLSL: each dot's
-   * radius + colour flows on an animated wave, dim grey at the trough, pink at
-   * the crest. `fade` (0..1) drives the removal fade-out. Under reduce-motion the
-   * caller passes a frozen `timeSec` so the field is static.
+   * Flowing grey↔pink HALFTONE DOT-WAVE inside a frame, drawn with plain
+   * `Graphics` (one circle per grid cell). For each cell the JS `halftoneWave`
+   * gives `w` ∈ [0,1]: dot radius = `maxR * w`, colour = lerp(grey→pink, w),
+   * alpha = `w * intensity * fade`. The grid is clipped to the frame bounds
+   * (cells outside are skipped). Redrawn every tick (caller cleared the
+   * Graphics). Under reduce-motion the caller passes a frozen `timeSec`.
+   *
+   * Perf: ~3700 dots for a full-screen frame at HALFTONE_SPACING — acceptable
+   * for the single generating frame the agent produces at a time.
    */
-  private drawHalftone(b: ScreenBounds, timeSec: number, fade: number): void {
+  private drawHalftone(g: Graphics, b: ScreenBounds, timeSec: number, fade: number): void {
     if (b.width <= 0 || b.height <= 0) return;
-    const cell = this.acquireHalftoneCell();
-    cell.rect.clear();
-    cell.rect.rect(b.x, b.y, b.width, b.height);
-    cell.rect.fill({ color: 0xffffff, alpha: 1 }); // stencil only — colour ignored by the shader
-    cell.filter.setTime(timeSec);
-    cell.filter.setFade(fade);
+    const spacing = HALFTONE_SPACING;
+    const maxR = spacing * HALFTONE_MAX_RADIUS_FRAC;
+    const cols = Math.ceil(b.width / spacing);
+    const rows = Math.ceil(b.height / spacing);
+    for (let cy = 0; cy < rows; cy += 1) {
+      // Cell-centre y; skip cells whose centre falls outside the bounds.
+      const centerY = b.y + cy * spacing + spacing / 2;
+      if (centerY > b.y + b.height) continue;
+      for (let cx = 0; cx < cols; cx += 1) {
+        const centerX = b.x + cx * spacing + spacing / 2;
+        if (centerX > b.x + b.width) continue;
+        const w = halftoneWave(cx, cy, timeSec);
+        const radius = maxR * w;
+        if (radius < 0.25) continue; // trough dots are invisible — skip the draw
+        const alpha = w * HALFTONE_INTENSITY * fade;
+        if (alpha <= 0.001) continue;
+        g.circle(centerX, centerY, radius);
+        g.fill({ color: lerpHex(w), alpha });
+      }
+    }
   }
 
   /** SUBTLE sharp-cornered pink accent border around a generating frame (the
@@ -430,14 +428,9 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     this.offKeyed = null;
     this.markers.clear();
     this.removing.clear();
-    for (const cell of this.halftonePool) {
-      cell.rect.filters = [];
-      cell.filter.destroy();
-    }
-    this.halftonePool = [];
     this.root?.destroy({ children: true });
     this.root = null;
     this.base = null;
-    this.halftoneLayer = null;
+    this.dots = null;
   }
 }

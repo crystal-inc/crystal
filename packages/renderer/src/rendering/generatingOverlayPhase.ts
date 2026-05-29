@@ -13,6 +13,11 @@ import {
   SKELETON_BREATHE_MIN_ALPHA,
   SKELETON_BREATHE_MAX_ALPHA,
   SKELETON_BREATHE_PERIOD_MS,
+  HALFTONE_SPEED,
+  HALFTONE_FREQ_X,
+  HALFTONE_FREQ_Y,
+  HALFTONE_FREQ2_X,
+  HALFTONE_FREQ2_Y,
 } from '../config';
 
 const TWO_PI = Math.PI * 2;
@@ -60,6 +65,30 @@ export function skeletonBreatheAlpha(elapsedMs: number): number {
     SKELETON_BREATHE_MIN_ALPHA +
     pulse * (SKELETON_BREATHE_MAX_ALPHA - SKELETON_BREATHE_MIN_ALPHA)
   );
+}
+
+/**
+ * Halftone dot-wave field value for a single grid cell at a point in time.
+ *
+ * Combines two sine waves — a diagonal primary that flows with `+timeSec` and a
+ * slower cross wave that flows with `-timeSec` — into a single 0..1 value. The
+ * `GeneratingOverlayRenderer` maps this to each dot's radius (`maxR * w`),
+ * colour (lerp grey→pink by `w`) and alpha (`w * intensity`), so bands of large
+ * pink dots sweep across the frame while the troughs stay small + grey.
+ *
+ * `cellX` / `cellY` are integer grid-cell indices; `timeSec` is the wave clock
+ * (frozen at a constant under reduce-motion → a static field). The output is
+ * always within [0, 1] (mean of two `0.5 + 0.5*sin` terms).
+ *
+ * Pure and deterministic. Non-finite cell indices / time collapse to 0.
+ */
+export function halftoneWave(cellX: number, cellY: number, timeSec: number): number {
+  const cx = Number.isFinite(cellX) ? cellX : 0;
+  const cy = Number.isFinite(cellY) ? cellY : 0;
+  const t = (Number.isFinite(timeSec) ? timeSec : 0) * HALFTONE_SPEED;
+  const w1 = 0.5 + 0.5 * Math.sin(cx * HALFTONE_FREQ_X + cy * HALFTONE_FREQ_Y + t);
+  const w2 = 0.5 + 0.5 * Math.sin(cx * HALFTONE_FREQ2_X + cy * HALFTONE_FREQ2_Y - t * 0.6);
+  return (w1 + w2) / 2;
 }
 
 /**
