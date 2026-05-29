@@ -126,6 +126,3 @@ export function checkCodepointsCovered(
     return out;
   }
 }
-
-// Internal — exported only for tests that need to inject a font stub.
-export const _internals = { isCodepointCoveredByFont, checkCodepointsCovered };
