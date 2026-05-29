@@ -64,14 +64,14 @@ export const AI_PINK = 0xec4899; // rose-500
 // Generating overlay — the AI "generation theatre" treatment drawn over
 // `ai/generating/*` keyed presence by `GeneratingOverlayRenderer` (UI layer),
 // animated via tick(). Two parts:
-//   - FRAME marker → a dreamy breathing PINK AURORA inside the frame's bounds
-//     (the hero AI signal) + a SUBTLE sharp pink accent border.
+//   - FRAME marker → a flowing grey↔pink HALFTONE DOT-WAVE filling the frame's
+//     bounds (the hero AI signal) + a SUBTLE sharp pink accent border.
 //   - ELEMENT marker → a CLEAN theme-aware GREY skeleton (box or stacked bars)
-//     with a gentle opacity breathe. No pink on elements.
+//     with a gentle opacity breathe. No halftone on elements.
 //
 // The frame border is SHARP-cornered (radius 0) — the frame itself has sharp
 // corners, so a rounded overlay border would read as a mismatch. It's a quiet
-// accent now (thin, low pulse); the aurora is the hero.
+// accent now (thin, low pulse); the halftone is the hero.
 export const GENERATING_BORDER_COLOR = AI_PINK;
 export const GENERATING_BORDER_WIDTH = 1.5;
 /** Border-alpha pulse: ~1.2s period, oscillating between these bounds (subtle). */
@@ -79,31 +79,34 @@ export const GENERATING_PULSE_PERIOD_MS = 1200;
 export const GENERATING_PULSE_MIN_ALPHA = 0.18;
 export const GENERATING_PULSE_MAX_ALPHA = 0.4;
 
-// --- Frame aurora (the hero) -------------------------------------------------
-// A dreamy pink aurora drawn INSIDE the generating frame: a few soft pink radial
-// blobs that drift + breathe, heavily blurred so they melt into a smooth glow,
-// clipped to the frame bounds. Reads strongest in the empty/dark areas of the
-// frame. The aurora is the primary AI signal — these are the dials to taste.
-export const AURORA_COLOR = AI_PINK;
-/** How many soft pink blobs make up the aurora. */
-export const AURORA_BLOB_COUNT = 3;
-/** Peak alpha of the aurora glow (soft — not a wash). */
-export const AURORA_PEAK_ALPHA = 0.38;
-/** Blur strength (screen px) applied to the aurora Graphics so blobs melt into
- *  a smooth gradient. Created once + reused (BlurFilter is expensive to rebuild). */
-export const AURORA_BLUR = 60;
-/** Each blob's base radius as a fraction of min(frame width, height). */
-export const AURORA_BLOB_RADIUS_FRAC = 0.45;
-/** Blobs drift on a slow sine; this is the BASE period (each blob offsets it). */
-export const AURORA_DRIFT_PERIOD_MS = 4500;
-/** Drift amplitude as a fraction of the frame's smaller dimension. */
-export const AURORA_DRIFT_AMP_FRAC = 0.18;
-/** The whole aurora breathes (alpha + radius) on this period. */
-export const AURORA_BREATHE_PERIOD_MS = 2600;
-/** Breathe alpha floor as a fraction of peak (peak × this … peak). */
-export const AURORA_BREATHE_MIN_FRAC = 0.55;
-/** Breathe radius swing as a fraction of base radius (±). */
-export const AURORA_BREATHE_RADIUS_FRAC = 0.12;
+// --- Frame halftone dot-wave (the hero) --------------------------------------
+// A field of dots filling the generating frame, drawn by a GLSL fragment shader
+// (custom PixiJS Filter on a covering rect, clipped to the frame). Each dot's
+// RADIUS + COLOR is driven by a flowing wave field: low wave → small dim grey
+// dots, high wave → large pink dots, so bright bands sweep across the frame.
+// Reads as a premium, techy "AI is generating" texture. These are the dials.
+//
+// `AI_PINK` (0xec4899) is the high-wave colour. `HALFTONE_COLOR_LO_*` is the
+// dim grey of low-wave dots (slightly blue-grey so it reads cool, not muddy).
+export const HALFTONE_COLOR_LO_R = 0.22;
+export const HALFTONE_COLOR_LO_G = 0.22;
+export const HALFTONE_COLOR_LO_B = 0.25;
+/** Cell pitch (screen px) of the dot grid — smaller = finer halftone. */
+export const HALFTONE_SPACING = 14;
+/** Max dot radius as a fraction of the cell pitch (≤ 0.5 keeps dots inside
+ *  their cell; ~0.46 lets peak dots nearly kiss without merging). */
+export const HALFTONE_MAX_RADIUS_FRAC = 0.46;
+/** Wave animation speed (radians/sec advanced into the sine field). */
+export const HALFTONE_SPEED = 1.6;
+/** Overall texture intensity (peak dot alpha multiplier) — keep it a texture,
+ *  not a wall. ~0.5 reads premium without obscuring the frame. */
+export const HALFTONE_INTENSITY = 0.55;
+/** Spatial frequencies (radians per cell) of the two combined sine waves — a
+ *  diagonal primary + a slower cross wave for an organic flowing field. */
+export const HALFTONE_FREQ_X = 0.42;
+export const HALFTONE_FREQ_Y = 0.32;
+export const HALFTONE_FREQ2_X = -0.18;
+export const HALFTONE_FREQ2_Y = 0.27;
 
 // --- Element skeletons (clean grey, no pink) ---------------------------------
 // A clean theme-aware GREY base shape (box for image-ish, stacked bars for

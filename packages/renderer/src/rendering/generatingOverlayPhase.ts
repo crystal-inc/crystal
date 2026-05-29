@@ -13,10 +13,6 @@ import {
   SKELETON_BREATHE_MIN_ALPHA,
   SKELETON_BREATHE_MAX_ALPHA,
   SKELETON_BREATHE_PERIOD_MS,
-  AURORA_PEAK_ALPHA,
-  AURORA_BREATHE_MIN_FRAC,
-  AURORA_BREATHE_PERIOD_MS,
-  AURORA_DRIFT_PERIOD_MS,
 } from '../config';
 
 const TWO_PI = Math.PI * 2;
@@ -36,7 +32,7 @@ export interface GeneratingPhase {
  *
  * Border alpha is a sine pulse over `GENERATING_PULSE_PERIOD_MS`, mapped onto
  * [MIN, MAX]. At t=0 it sits at the midpoint and rises. The border is now a
- * quiet accent (the aurora is the hero), so MIN/MAX are low.
+ * quiet accent (the halftone is the hero), so MIN/MAX are low.
  *
  * Pure and deterministic — no time source of its own, no clamping needed (the
  * sine keeps the output in range for any finite input).
@@ -64,48 +60,6 @@ export function skeletonBreatheAlpha(elapsedMs: number): number {
     SKELETON_BREATHE_MIN_ALPHA +
     pulse * (SKELETON_BREATHE_MAX_ALPHA - SKELETON_BREATHE_MIN_ALPHA)
   );
-}
-
-/**
- * Drift offset (in [-1, 1]) for an aurora blob along one axis. Each blob passes
- * a distinct `phase` (radians) and a `periodScale` (so blobs wander at slightly
- * different speeds) so the blobs don't move in lockstep. The caller multiplies
- * this normalized offset by a pixel amplitude.
- *
- * Pure, deterministic, bounded to [-1, 1] for any finite input (a sine).
- */
-export function auroraDriftOffset(elapsedMs: number, phase: number, periodScale = 1): number {
-  const t = safeElapsed(elapsedMs);
-  const period = AURORA_DRIFT_PERIOD_MS * (periodScale || 1);
-  const ph = Number.isFinite(phase) ? phase : 0;
-  return Math.sin((t / period) * TWO_PI + ph);
-}
-
-/**
- * Whole-aurora breathe alpha — oscillates between `AURORA_PEAK_ALPHA × MIN_FRAC`
- * and `AURORA_PEAK_ALPHA` on a sine over `AURORA_BREATHE_PERIOD_MS`. Multiply by
- * any removal fade before drawing.
- *
- * Pure and deterministic. Always within [peak × MIN_FRAC, peak].
- */
-export function auroraBreatheAlpha(elapsedMs: number): number {
-  const t = safeElapsed(elapsedMs);
-  const pulse = (Math.sin((t / AURORA_BREATHE_PERIOD_MS) * TWO_PI) + 1) / 2; // 0..1
-  const min = AURORA_PEAK_ALPHA * AURORA_BREATHE_MIN_FRAC;
-  return min + pulse * (AURORA_PEAK_ALPHA - min);
-}
-
-/**
- * Normalized aurora-radius breathe in [-1, 1] (same curve as the alpha breathe
- * but exposed as a signed swing the caller scales by a radius amplitude). Kept
- * separate from `auroraBreatheAlpha` so callers can grow/shrink the blob radius
- * independently of the global alpha.
- *
- * Pure, deterministic, bounded to [-1, 1].
- */
-export function auroraBreatheRadiusSwing(elapsedMs: number): number {
-  const t = safeElapsed(elapsedMs);
-  return Math.sin((t / AURORA_BREATHE_PERIOD_MS) * TWO_PI);
 }
 
 /**

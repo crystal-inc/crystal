@@ -2,9 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
   computeGeneratingPhase,
   skeletonBreatheAlpha,
-  auroraDriftOffset,
-  auroraBreatheAlpha,
-  auroraBreatheRadiusSwing,
   removeFadeAlpha,
 } from '../../src/rendering/generatingOverlayPhase';
 import {
@@ -15,9 +12,6 @@ import {
   SKELETON_BREATHE_MIN_ALPHA,
   SKELETON_BREATHE_MAX_ALPHA,
   SKELETON_BREATHE_PERIOD_MS,
-  AURORA_PEAK_ALPHA,
-  AURORA_BREATHE_MIN_FRAC,
-  AURORA_BREATHE_PERIOD_MS,
 } from '../../src/config';
 
 describe('computeGeneratingPhase', () => {
@@ -85,78 +79,6 @@ describe('skeletonBreatheAlpha', () => {
     const zero = skeletonBreatheAlpha(0);
     expect(skeletonBreatheAlpha(-10)).toBeCloseTo(zero, 5);
     expect(skeletonBreatheAlpha(Number.NaN)).toBeCloseTo(zero, 5);
-  });
-});
-
-describe('auroraDriftOffset', () => {
-  it('is bounded to [-1, 1] for any elapsed time, phase, and scale', () => {
-    for (let t = 0; t <= 8000; t += 41) {
-      for (const ph of [0, 1.7, 2.1, 4.0]) {
-        for (const s of [0.8, 1, 1.35]) {
-          const o = auroraDriftOffset(t, ph, s);
-          expect(o).toBeGreaterThanOrEqual(-1 - 1e-9);
-          expect(o).toBeLessThanOrEqual(1 + 1e-9);
-        }
-      }
-    }
-  });
-
-  it('phase offsets the curve (two blobs with distinct phases differ in general)', () => {
-    // At t=0 with phase 0 the offset is sin(0)=0; phase π/2 gives sin(π/2)=1.
-    expect(auroraDriftOffset(0, 0)).toBeCloseTo(0, 5);
-    expect(auroraDriftOffset(0, Math.PI / 2)).toBeCloseTo(1, 5);
-  });
-
-  it('is periodic at its (scaled) drift period', () => {
-    // periodScale defaults to 1; one base drift period later the value repeats.
-    const PERIOD = 4500; // AURORA_DRIFT_PERIOD_MS — assert via the function itself
-    const a = auroraDriftOffset(700, 1.2, 1);
-    const b = auroraDriftOffset(700 + PERIOD, 1.2, 1);
-    expect(b).toBeCloseTo(a, 5);
-  });
-
-  it('treats a zero / falsy periodScale as the base period (no divide-by-zero)', () => {
-    expect(Number.isFinite(auroraDriftOffset(123, 0.5, 0))).toBe(true);
-  });
-
-  it('treats non-finite time / phase defensively', () => {
-    expect(auroraDriftOffset(Number.NaN, 0)).toBeCloseTo(0, 5); // t→0, phase 0 → sin 0
-    expect(Number.isFinite(auroraDriftOffset(100, Number.NaN))).toBe(true);
-  });
-});
-
-describe('auroraBreatheAlpha', () => {
-  const MIN = AURORA_PEAK_ALPHA * AURORA_BREATHE_MIN_FRAC;
-
-  it('stays within [peak × MIN_FRAC, peak] for any elapsed time', () => {
-    for (let t = 0; t <= 6000; t += 29) {
-      const a = auroraBreatheAlpha(t);
-      expect(a).toBeGreaterThanOrEqual(MIN - 1e-9);
-      expect(a).toBeLessThanOrEqual(AURORA_PEAK_ALPHA + 1e-9);
-    }
-  });
-
-  it('reaches peak at a quarter period and floor at three-quarters', () => {
-    expect(auroraBreatheAlpha(AURORA_BREATHE_PERIOD_MS / 4)).toBeCloseTo(AURORA_PEAK_ALPHA, 5);
-    expect(auroraBreatheAlpha((AURORA_BREATHE_PERIOD_MS * 3) / 4)).toBeCloseTo(MIN, 5);
-  });
-
-  it('is periodic over the breathe period', () => {
-    expect(auroraBreatheAlpha(333 + AURORA_BREATHE_PERIOD_MS)).toBeCloseTo(auroraBreatheAlpha(333), 5);
-  });
-});
-
-describe('auroraBreatheRadiusSwing', () => {
-  it('is bounded to [-1, 1] and periodic over the breathe period', () => {
-    for (let t = 0; t <= 6000; t += 33) {
-      const s = auroraBreatheRadiusSwing(t);
-      expect(s).toBeGreaterThanOrEqual(-1 - 1e-9);
-      expect(s).toBeLessThanOrEqual(1 + 1e-9);
-    }
-    expect(auroraBreatheRadiusSwing(444 + AURORA_BREATHE_PERIOD_MS)).toBeCloseTo(
-      auroraBreatheRadiusSwing(444),
-      5,
-    );
   });
 });
 
