@@ -73,8 +73,9 @@ export const GENERATING_SHIMMER_ALPHA = 0.1;
 export const GENERATING_PULSE_PERIOD_MS = 1200;
 export const GENERATING_PULSE_MIN_ALPHA = 0.25;
 export const GENERATING_PULSE_MAX_ALPHA = 0.55;
-/** Shimmer scroll wraps once per this period (also drives the skeleton sweep). */
-export const GENERATING_SHIMMER_PERIOD_MS = 1600;
+/** Shimmer scroll wraps once per this period (also drives the skeleton sweep).
+ *  ~1.2s reads as a clearly-moving highlight without feeling frantic. */
+export const GENERATING_SHIMMER_PERIOD_MS = 1200;
 
 // Per-element skeleton overlay — a classic skeleton-loader look drawn over each
 // `ai/generating/*` ELEMENT marker (kind: 'element'). A neutral GREY base shape
@@ -89,9 +90,23 @@ export const SKELETON_BASE_LIGHT = 0xe2e2e2;
 export const SKELETON_BASE_DARK = 0x3a3a3a;
 /** Corner radius (screen px) for skeleton box shapes + bars. */
 export const SKELETON_RADIUS = 6;
-/** Pink shimmer-sweep band, expressed as a fraction of the shape width, + alpha. */
-export const SKELETON_SWEEP_WIDTH_FRAC = 0.3;
-export const SKELETON_SWEEP_ALPHA = 0.16;
+// Pink shimmer-sweep band — a SOFT, thin moving highlight (NOT a hard fat
+// stripe). The band is drawn as a stack of slanted sub-strips whose alpha rises
+// then falls across the band width, faking a feathered transparent → pink →
+// transparent gradient (PixiJS `FillGradient` has no clean per-stop alpha here,
+// and a moving gradient would need re-creation every frame — stacked strips give
+// the same soft look while reusing the pure `sweepBandX` math).
+/** Band width as a fraction of shape width — thin (~0.18) so it reads as a sweep. */
+export const SKELETON_SWEEP_WIDTH_FRAC = 0.18;
+/** Minimum band width (screen px) so the sweep stays visible on narrow shapes. */
+export const SKELETON_SWEEP_MIN_WIDTH = 80;
+/** Peak alpha of the soft highlight at the band centre (fades to 0 at both edges). */
+export const SKELETON_SWEEP_ALPHA = 0.22;
+/** Number of slanted sub-strips used to fake the alpha falloff. Odd = sharp peak. */
+export const SKELETON_SWEEP_STRIPS = 7;
+/** Diagonal slant as a fraction of shape width, clamped to the shape height —
+ *  keeps the slant a moderate diagonal on very wide boxes (not near-vertical). */
+export const SKELETON_SWEEP_SLANT_FRAC = 0.3;
 /** Text-bar skeleton geometry (screen px). */
 export const SKELETON_BAR_HEIGHT = 12;
 export const SKELETON_BAR_GAP = 8;

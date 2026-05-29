@@ -13,7 +13,10 @@ import {
   SKELETON_BASE_DARK,
   SKELETON_RADIUS,
   SKELETON_SWEEP_WIDTH_FRAC,
+  SKELETON_SWEEP_MIN_WIDTH,
   SKELETON_SWEEP_ALPHA,
+  SKELETON_SWEEP_STRIPS,
+  SKELETON_SWEEP_SLANT_FRAC,
   SKELETON_BAR_HEIGHT,
   SKELETON_BAR_GAP,
   SKELETON_BAR_MAX,
@@ -388,22 +391,41 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
       mask.fill({ color: 0xffffff });
     }
 
-    // Diagonal pink sweep band traveling right→left over the WHOLE bounds. Drawn
-    // as a slanted parallelogram (a tall rect skewed by its own width) so it
-    // reads as a diagonal highlight; clipped to the bodies by the mask.
-    const bandW = Math.max(8, bounds.width * SKELETON_SWEEP_WIDTH_FRAC);
+    // SOFT, thin diagonal pink highlight that sweeps right→left over the WHOLE
+    // bounds. We fake a feathered "transparent → pink → transparent" gradient by
+    // stacking N slanted sub-strips across the band width, each with a triangular
+    // alpha falloff (0 at the edges, peak in the centre). All strips are clipped
+    // to the bodies by the mask, so the result reads as a narrow moving shimmer.
+    const bandW = Math.max(SKELETON_SWEEP_MIN_WIDTH, bounds.width * SKELETON_SWEEP_WIDTH_FRAC);
     const bandLeft = sweepBandX(bounds.x, bounds.width, bandW, shimmerOffset);
     const top = bounds.y;
     const bottom = bounds.y + bounds.height;
-    const slant = bounds.height; // 45-ish degree slant relative to band height.
-    // Parallelogram: top edge shifted right, bottom edge shifted left → diagonal.
-    sweep.poly([
-      bandLeft + slant, top,
-      bandLeft + slant + bandW, top,
-      bandLeft + bandW, bottom,
-      bandLeft, bottom,
-    ]);
-    sweep.fill({ color: GENERATING_SHIMMER_COLOR, alpha: SKELETON_SWEEP_ALPHA * fade });
+    // Moderate diagonal: slant grows with width but is clamped to the height so
+    // very wide boxes don't get a near-vertical band, and tall boxes don't tip
+    // past 45°. Floor at 1px so the math stays well-defined for zero-height bars.
+    const slant = Math.max(
+      1,
+      Math.min(bounds.height, bounds.width * SKELETON_SWEEP_SLANT_FRAC),
+    );
+
+    const strips = Math.max(1, SKELETON_SWEEP_STRIPS);
+    const stripW = bandW / strips;
+    for (let i = 0; i < strips; i += 1) {
+      // Triangular falloff: centre strip(s) at peak alpha, edges → ~0.
+      const center = (strips - 1) / 2;
+      const falloff = center === 0 ? 1 : 1 - Math.abs(i - center) / (center + 1);
+      const alpha = SKELETON_SWEEP_ALPHA * falloff * fade;
+      if (alpha <= 0) continue;
+      const x0 = bandLeft + i * stripW;
+      // Each sub-strip is a thin slanted parallelogram (top edge shifted by slant).
+      sweep.poly([
+        x0 + slant, top,
+        x0 + slant + stripW, top,
+        x0 + stripW, bottom,
+        x0, bottom,
+      ]);
+      sweep.fill({ color: GENERATING_SHIMMER_COLOR, alpha });
+    }
   }
 
   destroy(): void {
