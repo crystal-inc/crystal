@@ -1,11 +1,11 @@
 /**
  * Insert a converted web-import tree into an existing workspace page.
  *
- * Mirrors the existing import flow's insert step: a single labeled
- * `doc.atomic(...)` so the whole insert collapses to ONE undo entry, the
- * parents-before-children add loop, and the per-node `maybeCleanupNode` sweep
- * that drops degenerate nodes (zero-size geometry, empty text, etc.) upstream
- * tools occasionally emit.
+ * Delegates the insert step to the shared `insertNodeForest` op so the
+ * atomic / batch / cleanup shape lives in one place (`@repo/workspace`).
+ * `result.nodes` is already in parents-before-children order with each node's
+ * `parentId` set (null for the tree root), which is exactly what the op
+ * assumes.
  *
  * Decoupled from where the import comes from (network capture, paste, …) and
  * from new-workspace orchestration — `importWebPage` composes this with a fresh
@@ -13,7 +13,7 @@
  * unchanged.
  */
 import type { WorkspaceDoc } from '@repo/workspace';
-import { maybeCleanupNode } from '@repo/engine/operations';
+import { insertNodeForest } from '@repo/workspace/operations';
 import type { ConvertResult } from '@/features/web-import/convert';
 
 export interface WebImportTarget {
@@ -29,24 +29,5 @@ export async function addWebImportToTarget(
   target: WebImportTarget,
 ): Promise<void> {
   const { doc, pageId, parentId } = target;
-  const page = doc.getPage(pageId);
-  if (!page) {
-    throw new Error(`addWebImportToTarget: no page with id "${pageId}"`);
-  }
-
-  await doc.atomic('Import web page', () => {
-    page.sceneGraph.batchUpdate(() => {
-      // `result.nodes` is already in parents-before-children order, with each
-      // node's `parentId` set (null for the tree root). Root nodes are
-      // re-homed under `parentId` when the caller supplied one.
-      for (const node of result.nodes) {
-        page.sceneGraph.addNode(node, node.parentId ?? parentId ?? null);
-      }
-
-      // Drop any degenerate node the converter produced.
-      for (const node of result.nodes) {
-        maybeCleanupNode(page.sceneGraph, node.id);
-      }
-    });
-  });
+  await insertNodeForest(doc, pageId, result.nodes, { label: 'Import web page', parentId });
 }
