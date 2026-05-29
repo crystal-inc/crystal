@@ -87,6 +87,12 @@ export const GENERATING_BORDER_SPEED = 0.8;
 export const GENERATING_BORDER_CYCLES = 2;
 /** Perimeter sampling step (screen px) — smaller = smoother flow, more segments. */
 export const GENERATING_BORDER_SEG_PX = 8;
+// Grey-pink placeholder FILL drawn behind the animated border (leaves only — a
+// filled card while it generates, like the reference). Theme-aware: a light
+// grey-pink on light themes, a dark grey-pink on dark.
+export const GENERATING_FILL_LIGHT = 0xefe6ec; // light grey-pink
+export const GENERATING_FILL_DARK = 0x322b34; // dark grey-pink
+export const GENERATING_FILL_ALPHA = 0.85;
 
 // Stitch-style IMAGE placeholder — the ONLY generation-theatre treatment.
 // A rounded rect with a FAINT theme-aware fill + a thin AI_PINK border and a

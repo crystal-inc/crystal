@@ -13,6 +13,9 @@ import {
   GENERATING_BORDER_SPEED,
   GENERATING_BORDER_CYCLES,
   GENERATING_BORDER_SEG_PX,
+  GENERATING_FILL_LIGHT,
+  GENERATING_FILL_DARK,
+  GENERATING_FILL_ALPHA,
   SKELETON_IMAGE_FILL_DARK,
   SKELETON_IMAGE_FILL_LIGHT,
   SKELETON_IMAGE_FILL_ALPHA,
@@ -125,7 +128,7 @@ export type SkeletonShape = 'image' | 'box' | 'bars' | 'surface' | 'border';
  */
 type GeneratingMarker =
   | { kind: 'frame'; id: string; bounds?: ScreenBounds }
-  | { kind: 'element'; id: string; bounds?: ScreenBounds; shape: SkeletonShape };
+  | { kind: 'element'; id: string; bounds?: ScreenBounds; shape: SkeletonShape; filled?: boolean };
 
 function isBounds(v: unknown): v is ScreenBounds {
   if (typeof v !== 'object' || v === null) return false;
@@ -176,7 +179,7 @@ export function parseGeneratingMarker(v: unknown): GeneratingMarker | null {
               ? 'surface'
               : 'box';
     const bounds = isBounds(m.bounds) ? m.bounds : undefined;
-    return { kind: 'element', id: m.id, bounds, shape };
+    return { kind: 'element', id: m.id, bounds, shape, filled: m.filled === true };
   }
 
   return null;
@@ -377,7 +380,7 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     const bounds = this.nodeScreenBounds(marker.id, marker.bounds);
     if (!bounds) return;
     if (marker.shape === 'image') this.drawImagePlaceholder(base, marker.id, bounds, fade);
-    else this.drawBorder(base, bounds, fade, timeSec);
+    else this.drawBorder(base, marker.id, bounds, fade, timeSec, marker.filled === true);
   }
 
   /**
@@ -388,9 +391,25 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
    * `(perimeterFraction + time*speed)` so the colours travel. No fill; the real
    * element fills the box on reveal. `fade` carries the appear/remove easing.
    */
-  private drawBorder(g: Graphics, b: ScreenBounds, fade: number, timeSec: number): void {
+  private drawBorder(
+    g: Graphics,
+    id: string,
+    b: ScreenBounds,
+    fade: number,
+    timeSec: number,
+    filled: boolean,
+  ): void {
     if (b.width <= 0 || b.height <= 0 || fade <= 0.001) return;
     const radius = Math.min(SKELETON_BORDER_RADIUS, b.width / 2, b.height / 2);
+
+    // Grey-pink placeholder fill behind the border (leaves only) — a filled card
+    // while it generates, theme-aware via the background luminance.
+    if (filled) {
+      const fillColor = this.backgroundIsLight(id) ? GENERATING_FILL_LIGHT : GENERATING_FILL_DARK;
+      g.roundRect(b.x, b.y, b.width, b.height, radius);
+      g.fill({ color: fillColor, alpha: GENERATING_FILL_ALPHA * fade });
+    }
+
     const pts = roundedRectPerimeter(b, radius, GENERATING_BORDER_SEG_PX);
     if (pts.length < 2) return;
     const phase = timeSec * GENERATING_BORDER_SPEED;

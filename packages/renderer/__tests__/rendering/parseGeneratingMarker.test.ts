@@ -91,19 +91,19 @@ describe('parseGeneratingMarker', () => {
   it('accepts an element skeleton marker with a box shape + bounds', () => {
     expect(
       parseGeneratingMarker({ kind: 'element', id: 'e1', bounds: BOUNDS, shape: 'box' }),
-    ).toEqual({ kind: 'element', id: 'e1', bounds: BOUNDS, shape: 'box' });
+    ).toEqual({ kind: 'element', id: 'e1', bounds: BOUNDS, shape: 'box', filled: false });
   });
 
   it('accepts an element skeleton marker with a bars shape', () => {
     expect(
       parseGeneratingMarker({ kind: 'element', id: 'e1b', bounds: BOUNDS, shape: 'bars' }),
-    ).toEqual({ kind: 'element', id: 'e1b', bounds: BOUNDS, shape: 'bars' });
+    ).toEqual({ kind: 'element', id: 'e1b', bounds: BOUNDS, shape: 'bars', filled: false });
   });
 
   it('accepts an element skeleton marker with an image shape (Stitch image placeholder)', () => {
     expect(
       parseGeneratingMarker({ kind: 'element', id: 'eImg', bounds: BOUNDS, shape: 'image' }),
-    ).toEqual({ kind: 'element', id: 'eImg', bounds: BOUNDS, shape: 'image' });
+    ).toEqual({ kind: 'element', id: 'eImg', bounds: BOUNDS, shape: 'image', filled: false });
   });
 
   it('accepts an image-shape element marker WITHOUT bounds (resolved live from scene)', () => {
@@ -112,13 +112,14 @@ describe('parseGeneratingMarker', () => {
       id: 'eImg2',
       bounds: undefined,
       shape: 'image',
+      filled: false,
     });
   });
 
   it('accepts an element skeleton marker with a surface shape (flat container ghost)', () => {
     expect(
       parseGeneratingMarker({ kind: 'element', id: 'e1c', bounds: BOUNDS, shape: 'surface' }),
-    ).toEqual({ kind: 'element', id: 'e1c', bounds: BOUNDS, shape: 'surface' });
+    ).toEqual({ kind: 'element', id: 'e1c', bounds: BOUNDS, shape: 'surface', filled: false });
   });
 
   it('accepts an element marker WITHOUT bounds (bounds resolved live from scene)', () => {
@@ -127,6 +128,7 @@ describe('parseGeneratingMarker', () => {
       id: 'e2',
       bounds: undefined,
       shape: 'box',
+      filled: false,
     });
   });
 
@@ -136,19 +138,21 @@ describe('parseGeneratingMarker', () => {
       id: 'e3',
       bounds: BOUNDS,
       shape: 'box',
+      filled: false,
     });
     expect(parseGeneratingMarker({ kind: 'element', id: 'e3b', bounds: BOUNDS, shape: 'wat' })).toEqual({
       kind: 'element',
       id: 'e3b',
       bounds: BOUNDS,
       shape: 'box',
+      filled: false,
     });
   });
 
   it('drops a malformed bounds object on an element marker', () => {
     expect(
       parseGeneratingMarker({ kind: 'element', id: 'e4', bounds: { x: 1 }, shape: 'box' }),
-    ).toEqual({ kind: 'element', id: 'e4', bounds: undefined, shape: 'box' });
+    ).toEqual({ kind: 'element', id: 'e4', bounds: undefined, shape: 'box', filled: false });
   });
 
   it('rejects malformed values', () => {
