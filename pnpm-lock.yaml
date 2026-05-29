@@ -301,6 +301,9 @@ importers:
       '@repo/ai':
         specifier: workspace:*
         version: link:../../packages/ai
+      '@repo/api-contracts':
+        specifier: workspace:*
+        version: link:../../packages/server/api-contracts
       '@repo/engine':
         specifier: workspace:*
         version: link:../../packages/engine
