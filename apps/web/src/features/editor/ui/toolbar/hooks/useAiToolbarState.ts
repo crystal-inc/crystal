@@ -22,7 +22,7 @@ const CHAT_EXPAND_MS = 300
 export function useAiToolbarState() {
   // `aiActive` is the toolbar's view of the single AI-mode source of truth in
   // the aiAgent store — `stateProvider.getTheme` reads the same flag to turn
-  // the selection highlight purple, and the agent reads selection as context
+  // the selection highlight pink, and the agent reads selection as context
   // only while it's on.
   const aiActive = useAiAgentStore((s) => s.aiMode)
   const toggleAiMode = useAiAgentStore((s) => s.toggleAiMode)

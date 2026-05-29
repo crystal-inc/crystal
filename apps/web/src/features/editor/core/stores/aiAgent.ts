@@ -8,7 +8,7 @@ export type AgentStatus = 'idle' | 'running' | 'done' | 'error';
 interface AiAgentState {
   /**
    * AI mode — single source of truth for "the user is talking to the AI".
-   * When on, the canvas selection highlight turns purple (see
+   * When on, the canvas selection highlight turns pink (see
    * `stateProvider.getTheme`) and the agent reads the live selection as context.
    * Lives here (not in component-local state) so non-React consumers like the
    * renderer's state provider can read it.
