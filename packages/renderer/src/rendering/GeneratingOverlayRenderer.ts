@@ -1,5 +1,5 @@
 // packages/renderer/src/rendering/GeneratingOverlayRenderer.ts
-import { Container, Graphics } from 'pixi.js';
+import { Container, FillGradient, Graphics } from 'pixi.js';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
@@ -8,22 +8,22 @@ import {
   AI_PINK,
   GENERATING_BORDER_COLOR,
   GENERATING_BORDER_WIDTH,
-  SKELETON_BASE_LIGHT,
-  SKELETON_BASE_DARK,
   SKELETON_RADIUS,
   SKELETON_BAR_HEIGHT,
   SKELETON_BAR_GAP,
   SKELETON_BAR_MAX,
-  HALFTONE_SPACING,
-  HALFTONE_COLOR_LO,
-  HALFTONE_MAX_RADIUS_FRAC,
-  HALFTONE_INTENSITY,
+  SKELETON_DOT_COLOR_LO,
+  SKELETON_DOT_SPACING,
+  SKELETON_DOT_MAX_RADIUS_FRAC,
+  SKELETON_DOT_INTENSITY,
+  FRAME_EDGE_GLOW_COLOR,
+  FRAME_EDGE_GLOW_SIZE_PX,
+  FRAME_EDGE_GLOW_ALPHA,
 } from '../config';
 import {
   computeGeneratingPhase,
-  skeletonBreatheAlpha,
   removeFadeAlpha,
-  halftoneWave,
+  dotFieldValue,
 } from './generatingOverlayPhase';
 
 /**
@@ -35,25 +35,24 @@ const GENERATING_KEY_PATTERN = 'ai/generating/*';
 
 type ScreenBounds = { x: number; y: number; width: number; height: number };
 
-/** Element skeleton shape hint — drives the grey placeholder geometry. */
+/** Element skeleton shape hint — drives the dot-field geometry. */
 export type SkeletonShape = 'box' | 'bars';
 
 /**
  * The two marker shapes the overlay accepts, parsed defensively (the renderer
  * must NOT import `@repo/ai`):
  *
- *  - FRAME (existing + back-compat): a flowing grey↔pink HALFTONE DOT-WAVE
- *    filling the frame's bounds (the hero AI signal) + a SUBTLE sharp pink
- *    accent border. Frame `bounds` is OPTIONAL — the renderer live-looks-up the
- *    frame's bounds by id from the scene (so the marker can be written before
- *    the renderer has settled the committed frame); `bounds` is a fallback.
+ *  - FRAME (existing + back-compat): an EDGE-only pink glow fading inward from
+ *    the frame's border (content area stays clear) + a SUBTLE sharp pink accent
+ *    line. No dot field. Frame `bounds` is OPTIONAL — the renderer live-looks-up
+ *    the frame's bounds by id from the scene; `bounds` is a fallback.
  *      `{ frameId, bounds? }`               — legacy shape
  *      `{ kind: 'frame', id, bounds? }`     — explicit shape
  *
- *  - ELEMENT (new): a CLEAN theme-aware GREY skeleton COVERING the element — a
- *    box for image-ish elements, stacked bars for text-ish ones — with a gentle
- *    opacity BREATHE. No halftone. Shows while the marker exists; quick-fades
- *    out on removal.
+ *  - ELEMENT (new): a field of SMALL grey↔pink dots filling the element's shape
+ *    (a box, or stacked bar regions), each dot driven by organic PERLIN noise.
+ *    The dots ARE the skeleton. Shows while the marker exists; quick-fades out on
+ *    removal.
  *      `{ kind: 'element', id, bounds?, shape: 'box' | 'bars' }`
  *      (`shape` defaults to `'box'` when absent.)
  */
@@ -115,18 +114,21 @@ interface RemovingState {
   marker: GeneratingMarker;
 }
 
-/** Channels of a 0xRRGGBB int — used by the dot-grid grey→pink colour lerp. */
+/** Channels of a 0xRRGGBB int — used by the dot grey→pink colour lerp. */
 function channels(hex: number): [number, number, number] {
   return [(hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff];
 }
-const HALFTONE_LO_RGB = channels(HALFTONE_COLOR_LO);
-const HALFTONE_HI_RGB = channels(AI_PINK);
+const DOT_LO_RGB = channels(SKELETON_DOT_COLOR_LO);
+const DOT_HI_RGB = channels(AI_PINK);
 
-/** Lerp two 0xRRGGBB colours by t∈[0,1], back to a 0xRRGGBB int. */
+/** Frame edge-glow colour channels (baked into per-stop rgba() strings). */
+const [GLOW_R, GLOW_G, GLOW_B] = channels(FRAME_EDGE_GLOW_COLOR);
+
+/** Lerp grey→pink by t∈[0,1] → 0xRRGGBB int. */
 function lerpHex(t: number): number {
-  const r = Math.round(HALFTONE_LO_RGB[0] + (HALFTONE_HI_RGB[0] - HALFTONE_LO_RGB[0]) * t);
-  const g = Math.round(HALFTONE_LO_RGB[1] + (HALFTONE_HI_RGB[1] - HALFTONE_LO_RGB[1]) * t);
-  const b = Math.round(HALFTONE_LO_RGB[2] + (HALFTONE_HI_RGB[2] - HALFTONE_LO_RGB[2]) * t);
+  const r = Math.round(DOT_LO_RGB[0] + (DOT_HI_RGB[0] - DOT_LO_RGB[0]) * t);
+  const g = Math.round(DOT_LO_RGB[1] + (DOT_HI_RGB[1] - DOT_LO_RGB[1]) * t);
+  const b = Math.round(DOT_LO_RGB[2] + (DOT_HI_RGB[2] - DOT_LO_RGB[2]) * t);
   return (r << 16) | (g << 8) | b;
 }
 
@@ -134,18 +136,18 @@ function lerpHex(t: number): number {
  * Draws the AI "generation theatre" treatments over `ai/generating/{id}` keyed
  * presence markers. Two kinds:
  *
- *  - FRAME markers → a flowing grey↔pink HALFTONE DOT-WAVE filling the frame
- *    bounds: a grid of plain `Graphics` dots whose radius + colour + alpha flow
- *    on an animated wave (`halftoneWave` — low wave → small dim grey, high wave
- *    → large pink), redrawn each tick + clipped to the frame bounds. Plus a
- *    SUBTLE sharp pink accent border. The halftone is the hero AI signal. The
- *    frame's bounds are looked up LIVE from the scene by id so the dot-grid
- *    tracks the committed frame, falling back to payload bounds.
- *  - ELEMENT markers → a CLEAN theme-aware GREY skeleton COVERING the element (a
- *    box, or stacked text bars) with a gentle opacity breathe — no halftone. The
- *    skeleton shows while the marker exists and quick-fades out on removal.
- *    Element bounds are looked up LIVE from the scene by id so the skeleton
- *    TRACKS auto-layout reflow, falling back to payload bounds.
+ *  - FRAME markers → an EDGE-only pink glow: four inward linear-gradient strips
+ *    (top / bottom / left / right) in `AI_PINK` fading edge → transparent over
+ *    `FRAME_EDGE_GLOW_SIZE_PX`, plus a SUBTLE sharp pink accent line. The content
+ *    area stays clear — no dots on the frame. The frame's bounds are looked up
+ *    LIVE from the scene by id so the glow tracks the committed frame, falling
+ *    back to payload bounds.
+ *  - ELEMENT markers → a field of SMALL grey↔pink dots filling the element's
+ *    shape (box → its rounded-rect; bars → the bar regions), each dot driven by
+ *    organic PERLIN noise (radius / colour / alpha all from the noise value), so
+ *    the skeleton reads as a living grey-pink cloud. Element bounds are looked up
+ *    LIVE from the scene by id so the dot-field TRACKS auto-layout reflow,
+ *    falling back to payload bounds.
  *
  * Lives on the UI (screen-space) layer and animates from the `tick(deltaMs)`
  * hook, re-arming `requestAnimation` every frame while any marker (or in-flight
@@ -153,11 +155,11 @@ function lerpHex(t: number): number {
  */
 export class GeneratingOverlayRenderer extends BaseRenderer {
   readonly name = 'generatingOverlay';
-  /** Root holding the dot-grid (behind) + the base (skeletons + frame borders). */
+  /** Root holding the dot-fields (behind) + the base (frame edge-glow + lines). */
   private root: Container | null = null;
-  /** Graphics holding the per-frame halftone dot-grid (drawn each tick). */
+  /** Graphics holding the per-element dot-fields (drawn each tick). */
   private dots: Graphics | null = null;
-  /** Grey skeleton bodies + frame accent borders (everything except dots). */
+  /** Frame edge-glow strips + accent lines (everything except element dots). */
   private base: Graphics | null = null;
   /** Active markers keyed by element/frame id (last writer wins per id). */
   private markers = new Map<string, GeneratingMarker>();
@@ -168,8 +170,8 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
   private offKeyed: (() => void) | null = null;
 
   /** Single gate so OS reduce-motion can suppress animation. When false, the
-   *  dot-grid renders as a static field (time frozen), the border is static,
-   *  and the skeleton shows its grey base with no breathe. */
+   *  dot-field renders as a static cloud (time frozen) and the frame glow is
+   *  static. */
   private animationsEnabled = true;
 
   init(context: EngineContext): void {
@@ -177,7 +179,9 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     this.root = new Container();
     this.root.interactive = false;
 
-    // Dots go BEHIND the base so the subtle border + grey skeletons read on top.
+    // Dot-fields go BEHIND the base so the frame edge-glow + accent lines read on
+    // top (frame + element markers don't overlap in practice, but the layering
+    // keeps the frame treatment crisp if they ever do).
     this.dots = new Graphics();
     this.dots.interactive = false;
 
@@ -285,8 +289,8 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     return null;
   }
 
-  /** The grey skeleton-body rects for a shape, within the given screen bounds.
-   *  - 'box'  → a single rect filling the bounds.
+  /** The dot-field region rects for a shape, within the given screen bounds.
+   *  - 'box'  → a single rect filling the bounds (clipped to a rounded rect).
    *  - 'bars' → 2–3 stacked horizontal bars (text-line placeholders). */
   private skeletonRects(shape: SkeletonShape, b: ScreenBounds): ScreenBounds[] {
     if (shape === 'box') return [b];
@@ -318,24 +322,19 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     const phase = this.animationsEnabled
       ? computeGeneratingPhase(this.elapsedMs)
       : { borderAlpha: 1 };
-    // Wave clock: seconds while animating, frozen at 0 under reduce-motion.
+    // Flow clock: seconds while animating, frozen at 0 under reduce-motion.
     const timeSec = this.animationsEnabled ? this.elapsedMs / 1000 : 0;
-
-    const greyBase =
-      this.context.state.getTheme().theme === 'dark' ? SKELETON_BASE_DARK : SKELETON_BASE_LIGHT;
-    const skeletonAlpha = this.animationsEnabled ? skeletonBreatheAlpha(this.elapsedMs) : 1;
 
     for (const marker of this.markers.values()) {
       if (marker.kind === 'frame') {
         const fb = this.nodeScreenBounds(marker.id, marker.bounds);
         if (!fb) continue;
-        this.drawHalftone(dots, fb, timeSec, 1);
-        this.drawFrameBorder(base, fb, phase.borderAlpha);
+        this.drawFrameEdgeGlow(base, fb, phase.borderAlpha, 1);
         continue;
       }
       const bounds = this.nodeScreenBounds(marker.id, marker.bounds);
       if (!bounds) continue;
-      this.drawSkeleton(base, marker.shape, bounds, greyBase, skeletonAlpha);
+      this.drawElementDots(dots, marker.shape, bounds, timeSec, 1);
     }
 
     // In-flight removal fades — keep drawing each marker, fading out.
@@ -351,8 +350,7 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
           this.removing.delete(id);
           continue;
         }
-        this.drawHalftone(dots, fb, timeSec, fade);
-        this.drawFrameBorder(base, fb, phase.borderAlpha * fade);
+        this.drawFrameEdgeGlow(base, fb, phase.borderAlpha, fade);
         continue;
       }
       const bounds = this.nodeScreenBounds(rem.marker.id, rem.marker.bounds);
@@ -360,67 +358,144 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
         this.removing.delete(id);
         continue;
       }
-      this.drawSkeleton(base, rem.marker.shape, bounds, greyBase, skeletonAlpha * fade);
+      this.drawElementDots(dots, rem.marker.shape, bounds, timeSec, fade);
     }
   }
 
   /**
-   * Flowing grey↔pink HALFTONE DOT-WAVE inside a frame, drawn with plain
-   * `Graphics` (one circle per grid cell). For each cell the JS `halftoneWave`
-   * gives `w` ∈ [0,1]: dot radius = `maxR * w`, colour = lerp(grey→pink, w),
-   * alpha = `w * intensity * fade`. The grid is clipped to the frame bounds
-   * (cells outside are skipped). Redrawn every tick (caller cleared the
-   * Graphics). Under reduce-motion the caller passes a frozen `timeSec`.
-   *
-   * Perf: ~3700 dots for a full-screen frame at HALFTONE_SPACING — acceptable
-   * for the single generating frame the agent produces at a time.
+   * EDGE-only pink glow for a generating frame: four inward linear-gradient
+   * strips (top / bottom / left / right) in `FRAME_EDGE_GLOW_COLOR`, each fading
+   * from full glow at the frame border to transparent `FRAME_EDGE_GLOW_SIZE_PX`
+   * inward — so the content area stays clear. The peak alpha gently breathes via
+   * `borderAlpha` (shared with the accent line). Plus a SUBTLE sharp-cornered
+   * pink accent line just on the border. Glow strips are clipped to the frame
+   * (the inward depth is capped at half the frame's extent so a thin frame
+   * doesn't double-cover its center).
    */
-  private drawHalftone(g: Graphics, b: ScreenBounds, timeSec: number, fade: number): void {
+  private drawFrameEdgeGlow(
+    g: Graphics,
+    b: ScreenBounds,
+    borderAlpha: number,
+    fade: number,
+  ): void {
     if (b.width <= 0 || b.height <= 0) return;
-    const spacing = HALFTONE_SPACING;
-    const maxR = spacing * HALFTONE_MAX_RADIUS_FRAC;
-    const cols = Math.ceil(b.width / spacing);
-    const rows = Math.ceil(b.height / spacing);
-    for (let cy = 0; cy < rows; cy += 1) {
-      // Cell-centre y; skip cells whose centre falls outside the bounds.
-      const centerY = b.y + cy * spacing + spacing / 2;
-      if (centerY > b.y + b.height) continue;
-      for (let cx = 0; cx < cols; cx += 1) {
-        const centerX = b.x + cx * spacing + spacing / 2;
-        if (centerX > b.x + b.width) continue;
-        const w = halftoneWave(cx, cy, timeSec);
-        const radius = maxR * w;
-        if (radius < 0.25) continue; // trough dots are invisible — skip the draw
-        const alpha = w * HALFTONE_INTENSITY * fade;
-        if (alpha <= 0.001) continue;
-        g.circle(centerX, centerY, radius);
-        g.fill({ color: lerpHex(w), alpha });
+    const peak = FRAME_EDGE_GLOW_ALPHA * borderAlpha * fade;
+    const depthV = Math.min(FRAME_EDGE_GLOW_SIZE_PX, b.height / 2);
+    const depthH = Math.min(FRAME_EDGE_GLOW_SIZE_PX, b.width / 2);
+
+    // FillGradient color stops don't carry a separate alpha, so the alpha is
+    // baked into a CSS `rgba()` string per stop: peak-alpha pink at the edge →
+    // transparent pink inward.
+    const edgeColor = `rgba(${GLOW_R}, ${GLOW_G}, ${GLOW_B}, ${peak})`;
+    const innerColor = `rgba(${GLOW_R}, ${GLOW_G}, ${GLOW_B}, 0)`;
+
+    // Each strip is a rect filled with a global-space linear gradient that runs
+    // peak-alpha pink (at the edge) → transparent pink (inward). textureSpace
+    // 'global' so the gradient is positioned in the same screen space as the
+    // rect we draw.
+    const strip = (
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      start: { x: number; y: number },
+      end: { x: number; y: number },
+    ) => {
+      if (w <= 0 || h <= 0) return;
+      const gradient = new FillGradient({
+        type: 'linear',
+        start,
+        end,
+        colorStops: [
+          { offset: 0, color: edgeColor },
+          { offset: 1, color: innerColor },
+        ],
+        textureSpace: 'global',
+      });
+      g.rect(x, y, w, h);
+      g.fill(gradient);
+    };
+
+    const left = b.x;
+    const top = b.y;
+    const right = b.x + b.width;
+    const bottom = b.y + b.height;
+
+    // Top: gradient runs top edge → down.
+    strip(left, top, b.width, depthV, { x: 0, y: top }, { x: 0, y: top + depthV });
+    // Bottom: gradient runs bottom edge → up.
+    strip(left, bottom - depthV, b.width, depthV, { x: 0, y: bottom }, { x: 0, y: bottom - depthV });
+    // Left: gradient runs left edge → right.
+    strip(left, top, depthH, b.height, { x: left, y: 0 }, { x: left + depthH, y: 0 });
+    // Right: gradient runs right edge → left.
+    strip(right - depthH, top, depthH, b.height, { x: right, y: 0 }, { x: right - depthH, y: 0 });
+
+    // Subtle sharp pink accent line on the border.
+    g.rect(b.x, b.y, b.width, b.height);
+    g.stroke({ width: GENERATING_BORDER_WIDTH, color: GENERATING_BORDER_COLOR, alpha: borderAlpha * fade });
+  }
+
+  /**
+   * Element dot-field skeleton: a grid of SMALL dots filling the element's shape,
+   * each dot's value `v ∈ [0,1]` from organic PERLIN noise (`dotFieldValue`).
+   * Per dot: radius = `maxR * v`, colour = lerp(grey→pink, v), alpha =
+   * `(0.4 + 0.6*v) * intensity * fade`. Drawn with plain `Graphics` (one circle
+   * per cell), redrawn each tick. Box → clipped to a rounded rect; bars → dots
+   * fill the bar regions. Under reduce-motion the caller passes a frozen
+   * `timeSec` → a static cloud.
+   */
+  private drawElementDots(
+    g: Graphics,
+    shape: SkeletonShape,
+    bounds: ScreenBounds,
+    timeSec: number,
+    fade: number,
+  ): void {
+    const spacing = SKELETON_DOT_SPACING;
+    const maxR = spacing * SKELETON_DOT_MAX_RADIUS_FRAC;
+    // Box: cull dots outside a rounded-rect corner so the field reads as a card.
+    const rounded = shape === 'box' ? SKELETON_RADIUS : 0;
+
+    for (const r of this.skeletonRects(shape, bounds)) {
+      if (r.width <= 0 || r.height <= 0) continue;
+      const cols = Math.ceil(r.width / spacing);
+      const rows = Math.ceil(r.height / spacing);
+      // Stable cell origin in screen space so the noise field doesn't crawl as
+      // bounds shift sub-pixel — index off the region's top-left.
+      const baseCellX = Math.round(r.x / spacing);
+      const baseCellY = Math.round(r.y / spacing);
+      for (let cy = 0; cy < rows; cy += 1) {
+        const centerY = r.y + cy * spacing + spacing / 2;
+        if (centerY > r.y + r.height) continue;
+        for (let cx = 0; cx < cols; cx += 1) {
+          const centerX = r.x + cx * spacing + spacing / 2;
+          if (centerX > r.x + r.width) continue;
+          if (rounded > 0 && this.outsideRoundedRect(centerX, centerY, r, rounded)) continue;
+          const v = dotFieldValue(baseCellX + cx, baseCellY + cy, timeSec);
+          const radius = maxR * v;
+          if (radius < 0.25) continue; // trough dots are invisible — skip the draw
+          const alpha = (0.4 + 0.6 * v) * SKELETON_DOT_INTENSITY * fade;
+          if (alpha <= 0.001) continue;
+          g.circle(centerX, centerY, radius);
+          g.fill({ color: lerpHex(v), alpha });
+        }
       }
     }
   }
 
-  /** SUBTLE sharp-cornered pink accent border around a generating frame (the
-   *  halftone is the hero; the border is a quiet delineation). */
-  private drawFrameBorder(g: Graphics, b: ScreenBounds, borderAlpha: number): void {
-    g.rect(b.x, b.y, b.width, b.height);
-    g.stroke({ width: GENERATING_BORDER_WIDTH, color: GENERATING_BORDER_COLOR, alpha: borderAlpha });
-  }
-
-  /**
-   * Clean skeleton loader: theme-aware GREY base shape(s) at the breathe alpha.
-   * No halftone — the grey + gentle opacity breathe carry the "loading" read.
-   */
-  private drawSkeleton(
-    g: Graphics,
-    shape: SkeletonShape,
-    bounds: ScreenBounds,
-    greyBase: number,
-    alpha: number,
-  ): void {
-    for (const r of this.skeletonRects(shape, bounds)) {
-      g.roundRect(r.x, r.y, r.width, r.height, SKELETON_RADIUS);
-      g.fill({ color: greyBase, alpha });
-    }
+  /** True when a point lies outside a rounded-rect's rounded corner (used to
+   *  clip the box dot-field so corners read as rounded). */
+  private outsideRoundedRect(px: number, py: number, r: ScreenBounds, radius: number): boolean {
+    const rad = Math.min(radius, r.width / 2, r.height / 2);
+    if (rad <= 0) return false;
+    // Distance into each corner zone; only the rounded corner regions can clip.
+    const dxLeft = r.x + rad - px;
+    const dxRight = px - (r.x + r.width - rad);
+    const dyTop = r.y + rad - py;
+    const dyBottom = py - (r.y + r.height - rad);
+    const cx = dxLeft > 0 ? dxLeft : dxRight > 0 ? dxRight : 0;
+    const cy = dyTop > 0 ? dyTop : dyBottom > 0 ? dyBottom : 0;
+    return cx * cx + cy * cy > rad * rad;
   }
 
   destroy(): void {

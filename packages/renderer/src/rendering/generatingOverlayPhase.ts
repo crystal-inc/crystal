@@ -10,15 +10,10 @@ import {
   GENERATING_PULSE_MIN_ALPHA,
   GENERATING_PULSE_MAX_ALPHA,
   GENERATING_REMOVE_FADE_MS,
-  SKELETON_BREATHE_MIN_ALPHA,
-  SKELETON_BREATHE_MAX_ALPHA,
-  SKELETON_BREATHE_PERIOD_MS,
-  HALFTONE_SPEED,
-  HALFTONE_FREQ_X,
-  HALFTONE_FREQ_Y,
-  HALFTONE_FREQ2_X,
-  HALFTONE_FREQ2_Y,
+  SKELETON_DOT_NOISE_FREQ,
+  SKELETON_DOT_SPEED,
 } from '../config';
+import { noise3 } from './noise';
 
 const TWO_PI = Math.PI * 2;
 
@@ -51,44 +46,29 @@ export function computeGeneratingPhase(elapsedMs: number): GeneratingPhase {
 }
 
 /**
- * Element-skeleton global-opacity breathe. Maps elapsed ms to an alpha that
- * gently oscillates between `SKELETON_BREATHE_MIN_ALPHA` and
- * `SKELETON_BREATHE_MAX_ALPHA` on a sine over `SKELETON_BREATHE_PERIOD_MS`,
- * so the clean grey reads as "loading" without any pink.
+ * Element dot-field value for a single grid cell at a point in time, driven by
+ * organic PERLIN noise (not a sine wave). Returns `v ∈ [0, 1]`.
  *
- * Pure and deterministic. Always within [MIN, MAX].
+ * `v = 0.5 + 0.5 * noise3(cellX*freq, cellY*freq, timeSec*speed)`, clamped to
+ * [0, 1] (Perlin's bound keeps it inside in practice, but the clamp guards the
+ * rare ±0.866 peak from lerp rounding). The `GeneratingOverlayRenderer` maps `v`
+ * to each dot's radius, colour (lerp grey→pink by `v`) and alpha, so the element
+ * skeleton reads as a living grey-pink cloud flowing organically rather than the
+ * mechanical bands a sine field produced.
+ *
+ * `cellX` / `cellY` are integer grid-cell indices; `timeSec` is the flow clock
+ * (frozen at a constant under reduce-motion → a static cloud). Pure and
+ * deterministic (the noise permutation is fixed). Non-finite inputs collapse to
+ * the noise of 0 via `noise3`'s own guard.
  */
-export function skeletonBreatheAlpha(elapsedMs: number): number {
-  const t = safeElapsed(elapsedMs);
-  const pulse = (Math.sin((t / SKELETON_BREATHE_PERIOD_MS) * TWO_PI) + 1) / 2; // 0..1
-  return (
-    SKELETON_BREATHE_MIN_ALPHA +
-    pulse * (SKELETON_BREATHE_MAX_ALPHA - SKELETON_BREATHE_MIN_ALPHA)
+export function dotFieldValue(cellX: number, cellY: number, timeSec: number): number {
+  const n = noise3(
+    cellX * SKELETON_DOT_NOISE_FREQ,
+    cellY * SKELETON_DOT_NOISE_FREQ,
+    timeSec * SKELETON_DOT_SPEED,
   );
-}
-
-/**
- * Halftone dot-wave field value for a single grid cell at a point in time.
- *
- * Combines two sine waves — a diagonal primary that flows with `+timeSec` and a
- * slower cross wave that flows with `-timeSec` — into a single 0..1 value. The
- * `GeneratingOverlayRenderer` maps this to each dot's radius (`maxR * w`),
- * colour (lerp grey→pink by `w`) and alpha (`w * intensity`), so bands of large
- * pink dots sweep across the frame while the troughs stay small + grey.
- *
- * `cellX` / `cellY` are integer grid-cell indices; `timeSec` is the wave clock
- * (frozen at a constant under reduce-motion → a static field). The output is
- * always within [0, 1] (mean of two `0.5 + 0.5*sin` terms).
- *
- * Pure and deterministic. Non-finite cell indices / time collapse to 0.
- */
-export function halftoneWave(cellX: number, cellY: number, timeSec: number): number {
-  const cx = Number.isFinite(cellX) ? cellX : 0;
-  const cy = Number.isFinite(cellY) ? cellY : 0;
-  const t = (Number.isFinite(timeSec) ? timeSec : 0) * HALFTONE_SPEED;
-  const w1 = 0.5 + 0.5 * Math.sin(cx * HALFTONE_FREQ_X + cy * HALFTONE_FREQ_Y + t);
-  const w2 = 0.5 + 0.5 * Math.sin(cx * HALFTONE_FREQ2_X + cy * HALFTONE_FREQ2_Y - t * 0.6);
-  return (w1 + w2) / 2;
+  const v = 0.5 + 0.5 * n;
+  return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
 /**

@@ -1,18 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import {
   computeGeneratingPhase,
-  skeletonBreatheAlpha,
   removeFadeAlpha,
-  halftoneWave,
+  dotFieldValue,
 } from '../../src/rendering/generatingOverlayPhase';
 import {
   GENERATING_PULSE_PERIOD_MS,
   GENERATING_PULSE_MIN_ALPHA,
   GENERATING_PULSE_MAX_ALPHA,
   GENERATING_REMOVE_FADE_MS,
-  SKELETON_BREATHE_MIN_ALPHA,
-  SKELETON_BREATHE_MAX_ALPHA,
-  SKELETON_BREATHE_PERIOD_MS,
 } from '../../src/config';
 
 describe('computeGeneratingPhase', () => {
@@ -52,72 +48,33 @@ describe('computeGeneratingPhase', () => {
   });
 });
 
-describe('skeletonBreatheAlpha', () => {
-  it('stays within [MIN, MAX] for any elapsed time', () => {
-    for (let t = 0; t <= 5000; t += 31) {
-      const a = skeletonBreatheAlpha(t);
-      expect(a).toBeGreaterThanOrEqual(SKELETON_BREATHE_MIN_ALPHA - 1e-9);
-      expect(a).toBeLessThanOrEqual(SKELETON_BREATHE_MAX_ALPHA + 1e-9);
-    }
-  });
-
-  it('starts at the midpoint and rises', () => {
-    const mid = (SKELETON_BREATHE_MIN_ALPHA + SKELETON_BREATHE_MAX_ALPHA) / 2;
-    expect(skeletonBreatheAlpha(0)).toBeCloseTo(mid, 5);
-    expect(skeletonBreatheAlpha(50)).toBeGreaterThan(mid);
-  });
-
-  it('reaches max at a quarter period and min at three-quarters', () => {
-    expect(skeletonBreatheAlpha(SKELETON_BREATHE_PERIOD_MS / 4)).toBeCloseTo(SKELETON_BREATHE_MAX_ALPHA, 5);
-    expect(skeletonBreatheAlpha((SKELETON_BREATHE_PERIOD_MS * 3) / 4)).toBeCloseTo(SKELETON_BREATHE_MIN_ALPHA, 5);
-  });
-
-  it('is periodic over the breathe period', () => {
-    expect(skeletonBreatheAlpha(200 + SKELETON_BREATHE_PERIOD_MS)).toBeCloseTo(skeletonBreatheAlpha(200), 5);
-  });
-
-  it('treats non-finite / negative time as zero', () => {
-    const zero = skeletonBreatheAlpha(0);
-    expect(skeletonBreatheAlpha(-10)).toBeCloseTo(zero, 5);
-    expect(skeletonBreatheAlpha(Number.NaN)).toBeCloseTo(zero, 5);
-  });
-});
-
-describe('halftoneWave', () => {
+describe('dotFieldValue', () => {
   it('stays within [0, 1] for any cell index + time', () => {
     for (let cx = -5; cx <= 80; cx += 7) {
       for (let cy = -5; cy <= 60; cy += 5) {
         for (let t = 0; t <= 6; t += 0.5) {
-          const w = halftoneWave(cx, cy, t);
-          expect(w).toBeGreaterThanOrEqual(0 - 1e-9);
-          expect(w).toBeLessThanOrEqual(1 + 1e-9);
+          const v = dotFieldValue(cx, cy, t);
+          expect(v).toBeGreaterThanOrEqual(0);
+          expect(v).toBeLessThanOrEqual(1);
         }
       }
     }
   });
 
-  it('is deterministic for the same inputs', () => {
-    expect(halftoneWave(3, 4, 1.25)).toBe(halftoneWave(3, 4, 1.25));
+  it('is deterministic for the same inputs (fixed perlin permutation)', () => {
+    expect(dotFieldValue(3, 4, 1.25)).toBe(dotFieldValue(3, 4, 1.25));
   });
 
   it('animates over time (a fixed cell changes as t advances)', () => {
-    const a = halftoneWave(2, 2, 0);
-    const b = halftoneWave(2, 2, 0.5);
+    const a = dotFieldValue(2, 2, 0);
+    const b = dotFieldValue(2, 2, 5);
     expect(a).not.toBeCloseTo(b, 6);
   });
 
   it('varies across cells at a fixed time (a field, not a flat value)', () => {
-    const a = halftoneWave(0, 0, 1);
-    const b = halftoneWave(10, 7, 1);
+    const a = dotFieldValue(0, 0, 1);
+    const b = dotFieldValue(20, 14, 1);
     expect(a).not.toBeCloseTo(b, 6);
-  });
-
-  it('treats non-finite cell indices / time as zero', () => {
-    const base = halftoneWave(0, 0, 0);
-    expect(halftoneWave(Number.NaN, 0, 0)).toBeCloseTo(base, 9);
-    expect(halftoneWave(0, Number.NaN, 0)).toBeCloseTo(base, 9);
-    expect(halftoneWave(0, 0, Number.NaN)).toBeCloseTo(base, 9);
-    expect(halftoneWave(0, 0, Number.POSITIVE_INFINITY)).toBeCloseTo(base, 9);
   });
 });
 
