@@ -1,6 +1,10 @@
 const loaded = new Set<string>();
 
 export function loadGoogleFont(family: string, weights?: number[]): void {
+  // No-op outside a browser document (e.g. a node test environment): font
+  // loading mutates the DOM and the Font Loading API, neither of which exists.
+  if (typeof document === 'undefined') return;
+
   const key = `${family}:${(weights ?? [400]).join(',')}`;
   if (loaded.has(key)) return;
   loaded.add(key);
