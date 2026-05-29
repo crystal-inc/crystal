@@ -176,8 +176,18 @@ export function wrapRunsIntoLines(
   // for each LayoutRun slice.
   const sourceMaps: RunSourceMap[] = new Array(runs.length);
 
-  const flushLine = (): void => {
-    lines.push({ runs: buildRunsFromGlyphs(lineGlyphs, runs, sourceMaps) });
+  const flushLine = (trimTrailingWhitespace = true): void => {
+    let glyphs = lineGlyphs;
+    if (trimTrailingWhitespace) {
+      // Soft-wrapped lines drop trailing whitespace (CSS `white-space: normal`).
+      // A space that fit right at the wrap point would otherwise inflate the
+      // line's inlineSize — shifting center / right alignment — and extend the
+      // line's pmEnd so a select-to-line-end over-highlights the dangling space.
+      let end = glyphs.length;
+      while (end > 0 && /^\s+$/.test(glyphs[end - 1]!.text)) end--;
+      if (end < glyphs.length) glyphs = glyphs.slice(0, end);
+    }
+    lines.push({ runs: buildRunsFromGlyphs(glyphs, runs, sourceMaps) });
     lineGlyphs = [];
     lineWidth = 0;
   };
@@ -196,10 +206,19 @@ export function wrapRunsIntoLines(
 
     for (const token of tokens) {
       const tokenWidth = widthOf(token.text, run);
+      // buildRunsFromGlyphs lays out a source run's glyphs with a letterSpacing
+      // gap between EVERY consecutive grapheme — including across the whitespace
+      // boundaries `tokenize` split on. So a token appended after another glyph
+      // of the SAME run on this line costs one extra letterSpacing gap the
+      // per-token width doesn't include. Counting it keeps the fit check in
+      // step with the final laid-out width (no-op when letterSpacing is 0 or at
+      // a run boundary), so a line no longer accepts slightly too much text.
+      const prevGlyph = lineGlyphs[lineGlyphs.length - 1];
+      const joiningLS = prevGlyph && prevGlyph.fromRun === runIdx ? run.letterSpacing : 0;
 
-      if (lineWidth + tokenWidth <= availableWidth) {
+      if (lineWidth + joiningLS + tokenWidth <= availableWidth) {
         appendToken(lineGlyphs, token.text, runIdx, token.startIndex);
-        lineWidth += tokenWidth;
+        lineWidth += joiningLS + tokenWidth;
         continue;
       }
 
@@ -264,7 +283,10 @@ export function wrapRunsIntoLines(
     }
   }
 
-  flushLine();
+  // Final line keeps its trailing whitespace — only SOFT-WRAPPED lines hang it.
+  // This preserves the caret/selection position at the very end of the doc
+  // (a user's trailing spaces stay addressable).
+  flushLine(false);
   return lines;
 }
 
