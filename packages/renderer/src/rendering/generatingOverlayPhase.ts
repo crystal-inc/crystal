@@ -10,10 +10,9 @@ import {
   GENERATING_PULSE_MIN_ALPHA,
   GENERATING_PULSE_MAX_ALPHA,
   GENERATING_REMOVE_FADE_MS,
-  SKELETON_DOT_NOISE_FREQ,
-  SKELETON_DOT_SPEED,
+  SKELETON_BLOB_DRIFT_FRAC,
+  SKELETON_BLOB_SPEED,
 } from '../config';
-import { noise3 } from './noise';
 
 const TWO_PI = Math.PI * 2;
 
@@ -46,29 +45,39 @@ export function computeGeneratingPhase(elapsedMs: number): GeneratingPhase {
 }
 
 /**
- * Element dot-field value for a single grid cell at a point in time, driven by
- * organic PERLIN noise (not a sine wave). Returns `v ∈ [0, 1]`.
+ * The drifting blob center for an element dot-field, as fractions `∈ [0,1]` of the
+ * element's bounds (`fx` along width, `fy` along height). Returns the position of
+ * the single soft "spotlight" that, in the renderer, raises each dot's radius /
+ * alpha / pinkness by its gaussian falloff — the ChatGPT "Creating image" look.
  *
- * `v = 0.5 + 0.5 * noise3(cellX*freq, cellY*freq, timeSec*speed)`, clamped to
- * [0, 1] (Perlin's bound keeps it inside in practice, but the clamp guards the
- * rare ±0.866 peak from lerp rounding). The `GeneratingOverlayRenderer` maps `v`
- * to each dot's radius, colour (lerp grey→pink by `v`) and alpha, so the element
- * skeleton reads as a living grey-pink cloud flowing organically rather than the
- * mechanical bands a sine field produced.
+ * The center wanders on a slow Lissajous-ish path around the region center:
+ *   fx = 0.5 + DRIFT * sin(timeSec*SPEED + phase)
+ *   fy = 0.5 + DRIFT * cos(timeSec*SPEED*0.8 + phase*1.7)
+ * The two axes use incommensurate rates so the path never visibly loops. `phase`
+ * (per-element, derived from its id) desynchronizes blobs across elements so
+ * several generating elements don't pulse in lockstep.
  *
- * `cellX` / `cellY` are integer grid-cell indices; `timeSec` is the flow clock
- * (frozen at a constant under reduce-motion → a static cloud). Pure and
- * deterministic (the noise permutation is fixed). Non-finite inputs collapse to
- * the noise of 0 via `noise3`'s own guard.
+ * `timeSec` is the flow clock (frozen at a constant under reduce-motion → a
+ * static blob). Pure + deterministic. Non-finite `timeSec` collapses to 0; the
+ * output always stays within `0.5 ± DRIFT` ⊂ [0,1] (DRIFT < 0.5).
  */
-export function dotFieldValue(cellX: number, cellY: number, timeSec: number): number {
-  const n = noise3(
-    cellX * SKELETON_DOT_NOISE_FREQ,
-    cellY * SKELETON_DOT_NOISE_FREQ,
-    timeSec * SKELETON_DOT_SPEED,
-  );
-  const v = 0.5 + 0.5 * n;
-  return v < 0 ? 0 : v > 1 ? 1 : v;
+export function blobCenterFrac(timeSec: number, phase: number): { fx: number; fy: number } {
+  const t = Number.isFinite(timeSec) ? timeSec : 0;
+  const p = Number.isFinite(phase) ? phase : 0;
+  const fx = 0.5 + SKELETON_BLOB_DRIFT_FRAC * Math.sin(t * SKELETON_BLOB_SPEED + p);
+  const fy = 0.5 + SKELETON_BLOB_DRIFT_FRAC * Math.cos(t * SKELETON_BLOB_SPEED * 0.8 + p * 1.7);
+  return { fx, fy };
+}
+
+/**
+ * Gaussian falloff `exp(-d² / (2σ²))` → the dot-field intensity `v ∈ (0,1]` for a
+ * dot at squared-distance `d2` from the blob center, with squared sigma `sigma2`.
+ * `1` at the center, decaying smoothly to ~0 far away. Guards `sigma2 ≤ 0` → 0
+ * (degenerate blob = no concentration) and non-finite inputs → 0.
+ */
+export function gaussianFalloff(d2: number, sigma2: number): number {
+  if (!(sigma2 > 0) || !Number.isFinite(d2) || d2 < 0) return 0;
+  return Math.exp(-d2 / (2 * sigma2));
 }
 
 /**

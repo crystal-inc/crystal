@@ -2,13 +2,15 @@ import { describe, it, expect } from 'vitest';
 import {
   computeGeneratingPhase,
   removeFadeAlpha,
-  dotFieldValue,
+  blobCenterFrac,
+  gaussianFalloff,
 } from '../../src/rendering/generatingOverlayPhase';
 import {
   GENERATING_PULSE_PERIOD_MS,
   GENERATING_PULSE_MIN_ALPHA,
   GENERATING_PULSE_MAX_ALPHA,
   GENERATING_REMOVE_FADE_MS,
+  SKELETON_BLOB_DRIFT_FRAC,
 } from '../../src/config';
 
 describe('computeGeneratingPhase', () => {
@@ -48,33 +50,63 @@ describe('computeGeneratingPhase', () => {
   });
 });
 
-describe('dotFieldValue', () => {
-  it('stays within [0, 1] for any cell index + time', () => {
-    for (let cx = -5; cx <= 80; cx += 7) {
-      for (let cy = -5; cy <= 60; cy += 5) {
-        for (let t = 0; t <= 6; t += 0.5) {
-          const v = dotFieldValue(cx, cy, t);
-          expect(v).toBeGreaterThanOrEqual(0);
-          expect(v).toBeLessThanOrEqual(1);
-        }
+describe('blobCenterFrac', () => {
+  it('stays within 0.5 ± DRIFT (⊂ [0,1]) for any time + phase', () => {
+    for (let t = 0; t <= 20; t += 0.37) {
+      for (const p of [0, 1, 2.5, 4.2, 6]) {
+        const { fx, fy } = blobCenterFrac(t, p);
+        expect(fx).toBeGreaterThanOrEqual(0.5 - SKELETON_BLOB_DRIFT_FRAC - 1e-9);
+        expect(fx).toBeLessThanOrEqual(0.5 + SKELETON_BLOB_DRIFT_FRAC + 1e-9);
+        expect(fy).toBeGreaterThanOrEqual(0.5 - SKELETON_BLOB_DRIFT_FRAC - 1e-9);
+        expect(fy).toBeLessThanOrEqual(0.5 + SKELETON_BLOB_DRIFT_FRAC + 1e-9);
       }
     }
   });
 
-  it('is deterministic for the same inputs (fixed perlin permutation)', () => {
-    expect(dotFieldValue(3, 4, 1.25)).toBe(dotFieldValue(3, 4, 1.25));
+  it('is deterministic for the same inputs', () => {
+    expect(blobCenterFrac(1.25, 2)).toEqual(blobCenterFrac(1.25, 2));
   });
 
-  it('animates over time (a fixed cell changes as t advances)', () => {
-    const a = dotFieldValue(2, 2, 0);
-    const b = dotFieldValue(2, 2, 5);
-    expect(a).not.toBeCloseTo(b, 6);
+  it('drifts over time (the center moves as t advances)', () => {
+    const a = blobCenterFrac(0, 0);
+    const b = blobCenterFrac(3, 0);
+    expect(a.fx === b.fx && a.fy === b.fy).toBe(false);
   });
 
-  it('varies across cells at a fixed time (a field, not a flat value)', () => {
-    const a = dotFieldValue(0, 0, 1);
-    const b = dotFieldValue(20, 14, 1);
-    expect(a).not.toBeCloseTo(b, 6);
+  it('desyncs across phases (different elements land at different centers)', () => {
+    const a = blobCenterFrac(1, 0);
+    const b = blobCenterFrac(1, 2.5);
+    expect(a.fx === b.fx && a.fy === b.fy).toBe(false);
+  });
+
+  it('treats non-finite time/phase as zero', () => {
+    expect(blobCenterFrac(Number.NaN, 0)).toEqual(blobCenterFrac(0, 0));
+    expect(blobCenterFrac(0, Number.POSITIVE_INFINITY)).toEqual(blobCenterFrac(0, 0));
+  });
+});
+
+describe('gaussianFalloff', () => {
+  it('is 1 at the center (d2=0) and decreases with distance', () => {
+    expect(gaussianFalloff(0, 100)).toBeCloseTo(1, 9);
+    const near = gaussianFalloff(50, 100);
+    const far = gaussianFalloff(400, 100);
+    expect(near).toBeLessThan(1);
+    expect(far).toBeLessThan(near);
+  });
+
+  it('stays within (0, 1] for positive sigma + finite distance', () => {
+    for (let d2 = 0; d2 <= 5000; d2 += 137) {
+      const v = gaussianFalloff(d2, 250);
+      expect(v).toBeGreaterThan(0);
+      expect(v).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('guards degenerate sigma + non-finite inputs → 0', () => {
+    expect(gaussianFalloff(10, 0)).toBe(0);
+    expect(gaussianFalloff(10, -5)).toBe(0);
+    expect(gaussianFalloff(Number.NaN, 100)).toBe(0);
+    expect(gaussianFalloff(-1, 100)).toBe(0);
   });
 });
 

@@ -92,36 +92,43 @@ export const FRAME_EDGE_GLOW_SIZE_PX = 80;
 /** Peak glow alpha at the very edge (fades to 0 toward the center). */
 export const FRAME_EDGE_GLOW_ALPHA = 0.35;
 
-// --- Element dot-field skeleton (small dots, perlin-animated, grey↔pink) ------
-// The element skeleton is a field of SMALL, near-uniform dots filling the
+// --- Element dot-field skeleton (ChatGPT "Creating image" look) ---------------
+// The element skeleton is a UNIFORM grid of TINY, barely-visible dots filling the
 // element's shape (box → its rounded-rect; bars → the bar regions), drawn with
-// plain `Graphics` (one circle per grid cell, redrawn each tick). Each dot's
-// value `v ∈ [0,1]` comes from organic PERLIN noise over
-// (cellX*freq, cellY*freq, t*speed) — NOT a sine wave — so the field flows like a
-// living grey-rose cloud. The look is tuned CLEAN + SUBTLE (Linear-like): big
-// soft blobs (low freq), low contrast, muted rose, calm flow. Shimmer is carried
-// mostly by COLOUR + ALPHA, not dot size (size stays near-uniform so the field
-// never reads as a busy LED matrix). Per dot:
-//   radius = SKELETON_DOT_MAX_RADIUS_FRAC * spacing * (0.55 + 0.45*v)   (near-uniform)
-//   colour = lerp(SKELETON_DOT_COLOR_LO grey → SKELETON_DOT_COLOR_HI muted-rose) by v
-//   alpha  = (0.12 + 0.40*v) * SKELETON_DOT_INTENSITY
+// plain `Graphics` (one circle per grid cell, redrawn each tick). On top of that
+// faint static grid, a SINGLE soft "blob" of concentration (a gaussian spotlight)
+// slowly DRIFTS around the region — dots inside the blob grow larger, brighten,
+// and tint toward pink at the hot center. One smooth moving concentration (NOT
+// many independent perlin blobs) is what makes it read clean + premium rather
+// than a busy LED matrix: at any moment there's exactly one soft light per
+// element, like ChatGPT's image-generation placeholder. Per dot, with the
+// gaussian intensity `v ∈ [0,1]`:
+//   radius = BASE_RADIUS + (MAX_RADIUS - BASE_RADIUS) * v
+//   alpha  = BASE_ALPHA  + (PEAK_ALPHA - BASE_ALPHA)  * v
+//   colour = lerp(SKELETON_DOT_COLOR_LO grey → SKELETON_DOT_COLOR_HI pink) by v
 // The dots ARE the skeleton (no flat grey rect underneath).
 //
-// Perf note: small dots are cheap per element, but at 11px spacing a 220×140 card
-// ≈ 20×13 ≈ 260 dots; a few elements → a couple thousand dots redrawn per tick.
-// Acceptable. If heavy, bump SKELETON_DOT_SPACING.
-export const SKELETON_DOT_COLOR_LO = 0x3a3a40; // dim neutral grey (trough)
-export const SKELETON_DOT_COLOR_HI = 0x9a5072; // muted dusty rose (peak — NOT neon AI_PINK)
-/** Cell pitch (screen px) of the element dot grid — small dots, airy spacing. */
-export const SKELETON_DOT_SPACING = 11;
-/** Max dot radius as a fraction of the cell pitch (small). */
-export const SKELETON_DOT_MAX_RADIUS_FRAC = 0.32;
-/** Spatial frequency fed into perlin per cell — LOW = large, soft blobs (clean). */
-export const SKELETON_DOT_NOISE_FREQ = 0.045;
-/** Perlin time-axis speed (units/sec) — calm flow. */
-export const SKELETON_DOT_SPEED = 0.22;
-/** Overall dot-field alpha multiplier — subtle. */
-export const SKELETON_DOT_INTENSITY = 0.55;
+// Perf note: tiny dots are cheap, but at 12px spacing a 220×140 card ≈ 18×12 ≈
+// 220 dots; a few elements → ~a thousand dots redrawn per tick. Acceptable. If
+// heavy, bump SKELETON_DOT_SPACING.
+export const SKELETON_DOT_COLOR_LO = 0x5a5a64; // faint neutral grey (baseline grid)
+export const SKELETON_DOT_COLOR_HI = AI_PINK; // hot center of the drifting blob
+/** Cell pitch (screen px) of the element dot grid — airy, tiny dots. */
+export const SKELETON_DOT_SPACING = 12;
+/** Dot radius (screen px) far from the blob — the faint baseline grid. */
+export const SKELETON_DOT_BASE_RADIUS = 0.55;
+/** Dot radius (screen px) at the blob's hot center. */
+export const SKELETON_DOT_MAX_RADIUS = 2.4;
+/** Dot alpha far from the blob — the faint baseline grid (subtle). */
+export const SKELETON_DOT_BASE_ALPHA = 0.12;
+/** Dot alpha at the blob's hot center. */
+export const SKELETON_DOT_PEAK_ALPHA = 0.6;
+/** Blob radius (gaussian sigma) as a fraction of the region's MIN dimension. */
+export const SKELETON_BLOB_SIGMA_FRAC = 0.34;
+/** How far the blob center wanders from the region center (fraction of region). */
+export const SKELETON_BLOB_DRIFT_FRAC = 0.22;
+/** Blob drift speed (radians/sec on the Lissajous-ish path) — slow + calm. */
+export const SKELETON_BLOB_SPEED = 0.55;
 /** Corner radius (screen px) used to clip the box dot-field to a rounded rect. */
 export const SKELETON_RADIUS = 6;
 /** Text-bar skeleton geometry (screen px) — where the bar dot-fields sit. */
