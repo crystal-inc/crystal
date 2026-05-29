@@ -61,6 +61,10 @@ export default defineConfig({
           name: 'dom',
           environment: 'jsdom',
           include: ['**/*.dom.test.tsx'],
+          // Some DOM tests drive the real import flow, which opens a
+          // `WorkspaceDoc` (y-indexeddb persistence). jsdom has no IndexedDB,
+          // so shim it — same rationale as the unit project above.
+          setupFiles: ['fake-indexeddb/auto'],
         },
       },
     ],
