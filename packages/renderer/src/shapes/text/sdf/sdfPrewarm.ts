@@ -107,11 +107,46 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
   if (opts.bitmapFontStore) {
     setActiveFontStore(opts.bitmapFontStore);
   }
-  return {
-    async onFontRegistered(entry) {
-      const t0 = performance.now();
-      const byTypeface = await opts.scanUsedGlyphsFor(entry);
+  // Coalesce concurrent bakes of the SAME font binary (keyed by entry.hash,
+  // the binary's SHA-256). During initial load BOTH the font-registration
+  // listener AND the reBakeObserver call onFontRegistered for a tuple's
+  // canonical entry; without this they race and bake the same hundreds of
+  // glyphs twice (the 2nd append commits 0 glyphs — pure wasted worker time
+  // that also clogs the per-worker serial queue, so a small subset queued
+  // behind it waits hundreds of ms). Keyed by hash (not by tuple) so DIFFERENT
+  // subsets of one family — different binaries — still bake in PARALLEL across
+  // the pool; only same-binary re-triggers coalesce.
+  const inFlightBakes = new Map<string, Promise<void>>();
+
+  const bakeFont = async (entry: RegisteredFont): Promise<void> => {
+    const t0 = performance.now();
+    const byTypeface = await opts.scanUsedGlyphsFor(entry);
+    if (byTypeface.size === 0) return;
+
+    // Skip codepoints the tuple's BitmapFont already has. With the in-flight
+    // coalescing above, a re-trigger that arrives AFTER an earlier bake
+    // committed filters down to the genuinely-new codepoints — or to nothing,
+    // skipping a wasted worker bake entirely (e.g. a re-registration of an
+    // already-baked subset). Different subsets of one family don't collide:
+    // the combined tuple font holds only previously-baked subsets' glyphs, so
+    // a fresh subset's codepoints all survive the filter.
+    const dedupKey = msdfBitmapCacheKeyFromFamily(
+      msdfBitmapFontFamily(entry.family, entry.weight, entry.italic),
+    );
+    const priorChars = Cache.has(dedupKey)
+      ? ((Cache.get(dedupKey) as BitmapFont | undefined)?.chars as
+          | Record<string, unknown>
+          | undefined)
+      : undefined;
+    if (priorChars) {
+      for (const [tf, cpMap] of [...byTypeface]) {
+        for (const cp of [...cpMap.keys()]) {
+          if (String.fromCodePoint(cp) in priorChars) cpMap.delete(cp);
+        }
+        if (cpMap.size === 0) byTypeface.delete(tf);
+      }
       if (byTypeface.size === 0) return;
+    }
 
       // One worker call per typeface — independent bakes, parallel awaits.
       // Each call gets ONLY the codepoints its TTF actually covers, so
@@ -326,6 +361,21 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         family: entry.family,
         subsetTag: entry.subsetTag,
       });
+  };
+
+  return {
+    onFontRegistered(entry) {
+      // Share an in-flight bake for the same binary instead of starting a
+      // duplicate (see inFlightBakes). Self-cleans on settle; the identity
+      // guard avoids deleting a newer entry that replaced this one.
+      const inflight = inFlightBakes.get(entry.hash);
+      if (inflight) return inflight;
+      const work = bakeFont(entry);
+      inFlightBakes.set(entry.hash, work);
+      void work.finally(() => {
+        if (inFlightBakes.get(entry.hash) === work) inFlightBakes.delete(entry.hash);
+      });
+      return work;
     },
 
     async tryAppendNewCodepoints(entry, font, newCodepoints) {
