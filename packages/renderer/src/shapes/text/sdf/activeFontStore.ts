@@ -10,8 +10,7 @@
  * indirection.
  *
  * Production code calls `setActiveFontStore` once at boot (from the SDF
- * prewarm factory). Tests use `__resetActiveFontStoreForTests` to clear
- * module state between specs.
+ * prewarm factory).
  */
 import type { SdfBitmapFontStore } from './sdfBitmapFontStore';
 
@@ -23,9 +22,4 @@ export function setActiveFontStore(store: SdfBitmapFontStore | null): void {
 
 export function getActiveFontStore(): SdfBitmapFontStore | null {
   return active;
-}
-
-/** Test-only — flips back to null between specs. */
-export function __resetActiveFontStoreForTests(): void {
-  active = null;
 }

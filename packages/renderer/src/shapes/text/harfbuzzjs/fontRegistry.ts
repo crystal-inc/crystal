@@ -292,22 +292,6 @@ const systemFallbacks: RegisteredFont[] = [];
 // entry once.
 const inFlight = new Map<string, Promise<string>>();
 
-// `waitForFirstFont()` returns a promise that resolves when the registry has
-// AT LEAST one entry. Used by the renderer to gate text-shaping until the
-// host app has finished bootstrapping its bundled fonts — without it, the
-// first `recompute()` after engine init races the font-fetch and shaping
-// against an empty font provider, returning zero glyphs (silent blank text).
-let firstFontResolve: (() => void) | null = null;
-let firstFontPromise: Promise<void> = new Promise((resolve) => {
-  firstFontResolve = resolve;
-});
-function markFirstFontReady(): void {
-  if (firstFontResolve) {
-    firstFontResolve();
-    firstFontResolve = null;
-  }
-}
-
 const registrationListeners = new Set<(entry: RegisteredFont) => void>();
 
 /**
@@ -321,16 +305,6 @@ export function onFontRegistered(listener: (entry: RegisteredFont) => void): () 
     registrationListeners.delete(listener);
   };
 }
-
-/**
- * Resolves once at least one font is registered. Awaitable as many times as
- * needed — already-resolved if the registry is non-empty at call time.
- */
-export function waitForFirstFont(): Promise<void> {
-  if (registry.size > 0) return Promise.resolve();
-  return firstFontPromise;
-}
-
 
 const DEFAULT_WEIGHT = 400;
 const DEFAULT_ITALIC = false;
@@ -467,7 +441,6 @@ export async function registerFont(
       // above the bitmap-font store's cap so any GPU-bound atlas has
       // already been evicted before we drop the matching TTF metadata.
       evictOldestSlot();
-      markFirstFontReady();
       // Notify SDF subsystem (or other consumers) that a new font is ready.
       for (const listener of registrationListeners) {
         try {
@@ -625,11 +598,6 @@ export function getCoveringSystemFallback(codepoint: number): RegisteredFont | n
   return null;
 }
 
-/** Test-only — clear the fallback chain (paired with `clearFontRegistry`). */
-export function clearSystemFallbacks(): void {
-  systemFallbacks.length = 0;
-}
-
 /**
  * Returns the slot's CANONICAL entry — the bundled / unsubsetted typeface
  * the bootstrap path registered. Subset entries are NOT returned here; use
@@ -720,12 +688,6 @@ export function clearFontRegistry(): void {
   // the same key actually re-runs instead of returning the prior (stale)
   // promise.
   inFlight.clear();
-  // Reset the wait barrier so callers awaiting `waitForFirstFont` after a
-  // teardown still see "no fonts yet" rather than the previously-resolved
-  // sentinel.
-  firstFontPromise = new Promise((resolve) => {
-    firstFontResolve = resolve;
-  });
   // Drop the doc-count signal so cap math returns to baseline. Tests
   // depend on this; production also benefits if a full teardown ever
   // gets paired with a re-bootstrap that won't re-call `setCurrentDocFontCount`.

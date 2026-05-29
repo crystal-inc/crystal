@@ -12,7 +12,6 @@ import {
   calculateActiveFontCap,
   type CachedFontEntry,
   type FontLoader,
-  type FontManifest,
 } from '@repo/renderer';
 import { scanDocFonts, type UsedFont } from '@repo/engine/nodes';
 import type { WorkspacePage } from '@repo/workspace';
@@ -108,10 +107,7 @@ export function bootstrapBundledFonts(): Promise<void> {
 let sharedLoader: FontLoader | null = null;
 
 /**
- * Lazily-constructed singleton font loader. Apps that wire their own
- * manifest source (paid catalog, brand-internal mirror, on-prem subset)
- * can swap it by calling `setSharedFontLoader(loader)` before any call to
- * `loadDocumentFonts` — until then this defaults to a manifest built
+ * Lazily-constructed singleton font loader. Defaults to a manifest built
  * from `FONT_LIST` (the designer-visible picker catalog) routed through
  * the Google Fonts CSS2 API via `urlType: 'css-then-binary'`.
  *
@@ -133,21 +129,6 @@ export function getSharedFontLoader(): FontLoader {
     sharedLoader.setFallbackManifest(BUILTIN_CJK_FALLBACK_MANIFEST);
   }
   return sharedLoader;
-}
-
-/**
- * Replace the default loader before workspace boot — apps that bind a
- * real font catalog do so here rather than mutating module-level state
- * from afar.
- */
-export function setSharedFontLoader(loader: FontLoader): void {
-  sharedLoader?.destroy();
-  sharedLoader = loader;
-}
-
-/** Build a loader against a custom manifest (e.g. a brand-private mirror or on-prem catalog). */
-export function makeFontLoader(manifest: FontManifest): FontLoader {
-  return createFontLoader({ manifest });
 }
 
 /**
