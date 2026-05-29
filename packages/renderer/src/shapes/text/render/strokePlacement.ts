@@ -15,6 +15,7 @@ import { getActiveFontStore } from '../sdf/activeFontStore';
 import type { SdfBitmapFontStore, SdfFontKey } from '../sdf/sdfBitmapFontStore';
 import { getRegistered } from '../harfbuzzjs/fontRegistry';
 import { forEachRunPlacement } from './runPlacement';
+import { computeLineBaselineY } from './baselineAlignment';
 
 /** Fallback units-per-em used when the store has no upem committed yet. */
 const FALLBACK_UPEM = 2048;
@@ -28,12 +29,20 @@ const FALLBACK_UPEM = 2048;
  * coords — HarfBuzz's path origin y=0 lands here. The negative-Y scale
  * in `buildStrokeGraphics` puts descenders BELOW this y.
  *
- * `line.baseline` semantics (verified in layout.ts:114): set to
- * `lineBlockSize * 0.8` — the baseline's offset from `line.blockStart`
- * along the block axis (i.e. y-down within the line in horizontal-tb).
- * So `baseY = lineRect.y + line.baseline` lands on the typographic
- * baseline. For non-horizontal writing modes (none currently shipped)
- * this would need to swap axes; today's only mode is horizontal-tb.
+ * `baseY` MUST be computed the same way the FILL path computes its baseline
+ * (`computeLineBaselineY`), not from `line.baseline`. `line.baseline` is the
+ * layout's coarse `blockSize * 0.8` approximation, whereas the fill positions
+ * each glyph at the EXACT font-metric baseline `lineTop + (lineHeight -
+ * baseLineOffset) * scale`. The two agree only when a font's
+ * base/lineHeight ratio happens to be ~0.8 (roughly true for Inter); for
+ * script/display fonts with tall ascenders (Lobster, Pacifico) they diverge
+ * by a couple of px, so the stroke outline would float above/below the
+ * painted glyph. Sharing `computeLineBaselineY` pins the stroke to the same
+ * baseline the fill uses (BUG C — "if the stroke is misplaced it's the
+ * text/baseline's fault, not the stroke's"). `computeLineBaselineY` itself
+ * falls back to the same `blockSize * 0.8` when the font isn't in PIXI's
+ * cache yet — but strokes only render once glyph paths (hence the bake) are
+ * available, so the exact-metric branch is what's live whenever a stroke paints.
  */
 export function collectStrokeRunPlacements(
   layout: LayoutResult,
@@ -49,7 +58,7 @@ export function collectStrokeRunPlacements(
       writingMode: layout.writingMode,
       containerInlineSize: boxWidth,
     });
-    const baseY = lineRect.y + line.baseline;
+    const baseY = computeLineBaselineY(line, lineRect.y);
     // Same justify-slack distribution the fill path uses, so the stroke
     // glyphs land precisely under their painted fills.
     forEachRunPlacement(line, lineRect.x, (run, runStartX) => {

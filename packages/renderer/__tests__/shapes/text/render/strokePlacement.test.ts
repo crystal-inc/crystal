@@ -3,8 +3,12 @@
  * `render/strokePlacement.ts`:
  *
  *   - collectStrokeRunPlacements: baseX walks via the shared
- *     `forEachRunPlacement` (justify-slack aware), baseY = lineRect.y +
- *     line.baseline. Strokes MUST land under their painted fills.
+ *     `forEachRunPlacement` (justify-slack aware); baseY comes from
+ *     `computeLineBaselineY` (the SAME baseline the fill path uses), NOT from
+ *     `line.baseline` — so strokes land exactly under their painted fills
+ *     (BUG C). With no BitmapFont in PIXI's Cache (test wiring), that helper
+ *     falls back to `lineTop + blockSize * 0.8`; the exact font-metric branch
+ *     is covered by baselineAlignment's own tests.
  *   - lookupGlyphPaths / lookupFontUpem: shared first-run store-key
  *     resolution, with lookupFontUpem's 2048 FALLBACK preserved across every
  *     guard miss (no store, no registration, empty layout).
@@ -64,8 +68,12 @@ beforeEach(() => {
 });
 
 describe('collectStrokeRunPlacements', () => {
-  it('baseY = lineRect.y (blockStart) + line.baseline; baseX walks each run inlineSize', () => {
-    const l = line({ runs: [run(40), run(30)], blockStart: 100, baseline: 16 });
+  it('baseY comes from computeLineBaselineY (blockSize*0.8 fallback), NOT line.baseline; baseX walks each run inlineSize', () => {
+    // `baseline: 999` is a poison value — if the code still derived baseY from
+    // `line.baseline` this would read 1099. baseY must instead be
+    // blockStart(100) + blockSize(20)*0.8 = 116 (computeLineBaselineY's
+    // no-font-cached fallback), proving the stroke shares the fill's baseline.
+    const l = line({ runs: [run(40), run(30)], blockStart: 100, baseline: 999, blockSize: 20 });
     const out = collectStrokeRunPlacements(layout([l]), 200);
     expect(out).toHaveLength(2);
     expect(out[0]).toMatchObject({ baseX: 0, baseY: 116 });
@@ -80,8 +88,9 @@ describe('collectStrokeRunPlacements', () => {
   });
 
   it('flattens placements across multiple lines, each with its own baseY', () => {
-    const l1 = line({ runs: [run(10)], blockStart: 0, baseline: 16 });
-    const l2 = line({ runs: [run(20)], blockStart: 40, baseline: 16 });
+    // baseline poison values again — baseY = blockStart + blockSize(20)*0.8.
+    const l1 = line({ runs: [run(10)], blockStart: 0, baseline: 999, blockSize: 20 });
+    const l2 = line({ runs: [run(20)], blockStart: 40, baseline: 999, blockSize: 20 });
     const out = collectStrokeRunPlacements(layout([l1, l2]), 200);
     expect(out.map((p) => p.baseY)).toEqual([16, 56]);
   });
