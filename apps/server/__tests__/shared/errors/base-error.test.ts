@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AppError, ConfigError } from '../base-error'
+import { AppError, ConfigError } from '../../../src/shared/errors/base-error'
 
 class TestError extends AppError {
   readonly code = 'TEST_ERROR'

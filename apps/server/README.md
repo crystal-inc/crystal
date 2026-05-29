@@ -41,7 +41,6 @@ src/
       application/*.usecase.ts
       adapters/{inbound/*.http.ts, outbound/*.adapter.ts}
       <name>.module.ts       # awilix registrations: port → adapter
-      **/__tests__/          # tests colocated with the source they cover (see Conventions)
     web-import/ documents/ realtime/   # scaffolded hexagonal skeletons (next up)
     ai/ assets/ exports/ auth/ comments/ billing/   # placeholders (feature map; build when prioritized)
 ```
@@ -51,7 +50,7 @@ src/
 ## Conventions
 
 - **New feature:** mirror `features/capture/` — `domain` (types + ports), `application` (use-cases), `adapters/{inbound,outbound}`, a `<name>.module.ts` binding ports→adapters, registered in `main/compose.ts`. The hexagonal skeleton is pre-scaffolded for `web-import` / `documents` / `realtime`.
-- **Tests:** colocated in a `__tests__/` directory **next to the source they cover** (mirrors the source tree — same as `apps/web`). Fixtures live in `__tests__/fixtures/`. Test-first (TDD).
+- **Tests:** ALL tests live in the package-root `__tests__/` (sibling to `src/`), with subfolders **mirroring the source tree** — the repo-wide convention (engine/web/workspace). Tests are the ONE thing not organized feature-by-feature in-place. Fixtures live alongside (`__tests__/.../fixtures/`). Test-first (TDD); `*.types.test.ts` are typecheck-only.
 - **DI:** register dependencies in `<feature>.module.ts` (`port → adapter`), composed in `main/compose.ts`. Use-cases/services/adapters go in the container; pure helpers are imported directly. Per-request scope (auth context, request logger, trace id) flows via `@fastify/awilix` `req.diScope`.
 - **Contracts:** request/response APIs are oRPC + zod in `@repo/api-contracts` (zero codegen on the TS path; `openapi.json` exported for non-TS consumers). The live transport is the oRPC RPC protocol at `/rpc/*`.
 - **Errors:** throw an `AppError` subclass (stable `code` + `httpStatus`); inbound adapters map it to `ORPCError`. Domain never throws framework errors.

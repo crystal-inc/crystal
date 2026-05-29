@@ -8,7 +8,7 @@ import {
   createPlaywrightCaptureAdapter,
   collectImageUrls,
   isRequestAllowed,
-} from '../playwright-capture.adapter'
+} from '../../../../../src/features/capture/adapters/outbound/playwright-capture.adapter'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixtureUrl = pathToFileURL(join(here, 'fixtures', 'simple-page.html')).href

@@ -1,6 +1,6 @@
 import { asValue, createContainer, type AwilixContainer } from 'awilix'
 import { describe, expect, it } from 'vitest'
-import type { ModuleRegistration } from '../register-module'
+import type { ModuleRegistration } from '../../../src/shared/di/register-module'
 
 describe('ModuleRegistration', () => {
   it('a module registers resolvable dependencies into the container', () => {
