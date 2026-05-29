@@ -100,6 +100,12 @@ describe('parseGeneratingMarker', () => {
     ).toEqual({ kind: 'element', id: 'e1b', bounds: BOUNDS, shape: 'bars' });
   });
 
+  it('accepts an element skeleton marker with a surface shape (flat container ghost)', () => {
+    expect(
+      parseGeneratingMarker({ kind: 'element', id: 'e1c', bounds: BOUNDS, shape: 'surface' }),
+    ).toEqual({ kind: 'element', id: 'e1c', bounds: BOUNDS, shape: 'surface' });
+  });
+
   it('accepts an element marker WITHOUT bounds (bounds resolved live from scene)', () => {
     expect(parseGeneratingMarker({ kind: 'element', id: 'e2', shape: 'box' })).toEqual({
       kind: 'element',

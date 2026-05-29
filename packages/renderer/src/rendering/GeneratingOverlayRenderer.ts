@@ -53,8 +53,13 @@ const GENERATING_KEY_PATTERN = 'ai/generating/*';
 
 type ScreenBounds = { x: number; y: number; width: number; height: number };
 
-/** Element skeleton shape hint — drives the dot-field geometry. */
-export type SkeletonShape = 'box' | 'bars';
+/** Element skeleton shape hint — drives the dot-field geometry.
+ *  - `box`     — full dot-field blob inside a rounded rect (image / rect leaf).
+ *  - `bars`    — same field, text-oriented (thin regions render a clean pill).
+ *  - `surface` — a FLAT ghost card body with NO dot-field (a container surface).
+ *    Used so a card's body ghosts as a uniform neutral panel during the ghost
+ *    phase — no shadows, no colors, no dots — then materializes on reveal. */
+export type SkeletonShape = 'box' | 'bars' | 'surface';
 
 /**
  * The two marker shapes the overlay accepts, parsed defensively (the renderer
@@ -116,7 +121,8 @@ export function parseGeneratingMarker(v: unknown): GeneratingMarker | null {
   }
 
   if (m.kind === 'element') {
-    const shape: SkeletonShape = m.shape === 'bars' ? 'bars' : 'box';
+    const shape: SkeletonShape =
+      m.shape === 'bars' ? 'bars' : m.shape === 'surface' ? 'surface' : 'box';
     const bounds = isBounds(m.bounds) ? m.bounds : undefined;
     return { kind: 'element', id: m.id, bounds, shape };
   }
@@ -504,6 +510,12 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
           : Math.min(rounded || SKELETON_RADIUS, r.width / 2, r.height / 2);
       g.roundRect(r.x, r.y, r.width, r.height, ghostRadius);
       g.fill({ color: ghostColor, alpha: SKELETON_GHOST_ALPHA * breathe * fade });
+
+      // `surface` is a container ghost — a FLAT neutral card body, NO dot-field.
+      // The card's real fill/shadow/stroke is committed but hidden (opacity 0)
+      // during the ghost phase; this flat panel stands in for it so the whole
+      // page reads as uniform ghosts. Reveal restores the real card's opacity.
+      if (shape === 'surface') continue;
 
       // Thin / short regions (text-line bars, slim elements) → clean ghost pill,
       // NO dot field (a cramped blob in a ~12px strip reads as a smudge).
