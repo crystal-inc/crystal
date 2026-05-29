@@ -10,6 +10,15 @@ const { registeredMock, scanMock } = vi.hoisted(() => ({
 
 vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   getAllRegistered: registeredMock,
+  // `resolveRenderFonts` (wired into the observer) re-attributes uncovered
+  // codepoints to a fallback font. These tests exercise reBake GATING, not
+  // fallback redistribution — reporting every codepoint as covered makes the
+  // redistribution a no-op, so each codepoint stays under its marked tuple and
+  // the gating assertions are unchanged. (Fallback redistribution itself is
+  // covered by resolveRenderFonts.test.ts.)
+  isCodepointCovered: () => true,
+  getCoveringSystemFallback: () => null,
+  getRegistered: () => undefined,
 }));
 
 vi.mock('@repo/engine/nodes', async () => {
@@ -108,11 +117,36 @@ describe('attachSdfReBakeObserver', () => {
     registeredMock.mockReturnValue([fakeFontEntry('Roboto', 400, false)]);
     const prewarm = makePrewarmStub();
     attachSdfReBakeObserver({ scene: scene as any, prewarm });
+    // The attach-time probe scans once unconditionally; clear so the
+    // assertions below measure ONLY the fire's effect.
+    scanMock.mockClear();
+    prewarm.onFontRegistered.mockClear();
+    prewarm.tryAppendNewCodepoints.mockClear();
     scene.fire(new Set(['r1']));
     expect(prewarm.onFontRegistered).not.toHaveBeenCalled();
     expect(prewarm.tryAppendNewCodepoints).not.toHaveBeenCalled();
-    // No scan needed when there's no text node touched.
+    // No scan triggered by a mutation that doesn't touch a text node.
     expect(scanMock).not.toHaveBeenCalled();
+  });
+
+  it('runs an initial bake pass at attach — covers a pre-populated doc with no subsequent mutation (BUG D)', async () => {
+    // Page reload / undo-to-state: the doc already contains text needing a
+    // fallback-subset bake, but nothing mutates the scene afterward to drive
+    // subscribeAll. The attach-time pass must bake it anyway. (This is what
+    // gets boot-registered Inter to bake a Lobster node's Greek → Inter.)
+    const scene = makeScene({ textNodeIds: ['n1'] });
+    const entry = fakeFontEntry('Inter', 400, false);
+    registeredMock.mockReturnValue([entry]);
+    const tuple = fontTupleKey('Inter', 400, false);
+    scanMock.mockReturnValue(new Map([[tuple, new Set([0x39e])]])); // Greek Ξ
+    const existingFont = { chars: { H: {} } }; // atlas lacks Ξ
+    Cache.set('Inter-400-normal-MSDF-bitmap', existingFont as any);
+    const prewarm = makePrewarmStub();
+    // No scene.fire — the attach pass alone must trigger the append.
+    attachSdfReBakeObserver({ scene: scene as any, prewarm });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(prewarm.tryAppendNewCodepoints).toHaveBeenCalledTimes(1);
+    expect([...prewarm.tryAppendNewCodepoints.mock.calls[0]![2]]).toEqual([0x39e]);
   });
 
   it('skips re-bake when the BitmapFont already covers all doc codepoints for the tuple', () => {

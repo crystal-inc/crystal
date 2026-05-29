@@ -79,6 +79,7 @@ import {
   type BakeSlice,
 } from '../../../../src/shapes/text/sdf/sdfFontBuilder';
 import { createSdfBitmapFontStore } from '../../../../src/shapes/text/sdf/sdfBitmapFontStore';
+import { AtlasPageAllocator } from '../../../../src/shapes/text/sdf/atlasPageAllocator';
 import { Cache } from 'pixi.js';
 
 // Helpers — variable-rect (msdfgen-wasm) bake fixtures. Each glyph's RGBA
@@ -747,6 +748,72 @@ describe('appendGlyphsToFont', () => {
     // Per-glyph texture was constructed for the new page (PixiJS's BitmapText
     // pipe silently skips painting when charData.texture is missing).
     expect(charB.texture).toBeDefined();
+  });
+
+  it('grows `font.pages` to cover a pre-seeked allocator even when the append opens no new page (static-atlas seed regression)', () => {
+    // Reproduces the bundled-static-atlas append bug: `seedStaticAtlasAtlasState`
+    // hands `appendGlyphsToFont` an allocator that already `seekToNextPage`'d
+    // past the static page 0, so `allocator.pageCount` (2) > `font.pages.length`
+    // (1) BEFORE the append. A SMALL glyph that fits on the seeded page 1 opens
+    // no NEW allocator page, so the old `postAllocPages > preAllocPages` grow
+    // check skipped — and the blit hit a missing `font.pages[1]` → returned
+    // false → forced the slow full-rebake fallback (Greek-in-Lobster → Inter
+    // never painted; BUG D). The fix grows `font.pages` to `allocator.pageCount`
+    // whenever the font has fewer pages.
+    const initial = rgbaSliceBytes([{ w: 30, h: 40 }]);
+    const result = buildDynamicBitmapFont({
+      fontFamily: 'StaticSeed',
+      slices: [
+        {
+          codepoints: [65],
+          glyphIds: [65],
+          metrics: [{ glyphId: 65, width: 30, height: 40, xOffset: 0, yOffset: 0, xAdvance: 32 }],
+          offsets: initial.offsets,
+          sdfBitmaps: initial.sdfBitmaps,
+          glyphPathsSvg: [''],
+        },
+      ],
+      sdfSize: 64,
+      pxRange: 4,
+      lineHeight: 70,
+      fontSize: 64,
+      baseLineOffset: 50,
+      pageWidth: 512,
+      pageHeight: 512,
+      upem: 2048,
+    });
+    expect(result.font.pages.length).toBe(1);
+
+    // Simulate the seed: a fresh allocator skipped past page 0 (the externally
+    // built static page). pageCount is now 2 while font.pages still has 1.
+    const seededAllocator = new AtlasPageAllocator({ pageWidth: 512, pageHeight: 512 });
+    seededAllocator.seekToNextPage();
+    expect(seededAllocator.pageCount).toBe(2);
+
+    // A small glyph fits comfortably on the seeded page 1 — opens NO new page.
+    const extra = rgbaSliceBytes([{ w: 30, h: 40 }]);
+    const appended = appendGlyphsToFont(
+      result.font,
+      seededAllocator,
+      {
+        codepoints: [0x39e], // Greek Ξ — the fallback-route codepoint from the repro
+        glyphIds: [0x39e],
+        metrics: [{ glyphId: 0x39e, width: 30, height: 40, xOffset: 0, yOffset: 0, xAdvance: 34 }],
+        offsets: extra.offsets,
+        sdfBitmaps: extra.sdfBitmaps,
+        glyphPathsSvg: [''],
+      } as BakeSlice,
+      512,
+      512,
+    );
+    // Before the fix this returned false (missing font.pages[1]).
+    expect(appended).toBe(true);
+    // font.pages grew to cover the seeded page 1, and Ξ landed on it.
+    expect(result.font.pages.length).toBe(2);
+    const charXi = (result.font as any).chars[String.fromCodePoint(0x39e)];
+    expect(charXi).toBeDefined();
+    expect(charXi.page).toBe(1);
+    expect(charXi.texture).toBeDefined();
   });
 
   it('throws when slice codepoints/glyphIds lengths disagree', () => {

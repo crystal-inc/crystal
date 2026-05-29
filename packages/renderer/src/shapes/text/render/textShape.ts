@@ -46,6 +46,7 @@ import {
 import { resolveNodeTextPaint } from './resolveNodeTextPaint';
 import { forEachRunPlacement } from './runPlacement';
 import { computeLineBaselineY, computePerFontTopY } from './baselineAlignment';
+import { concatLayoutText, isLayoutFullyBaked } from './fontReadiness';
 import { buildTextOverlay } from './buildTextOverlay';
 import {
   collectStrokeRunPlacements,
@@ -109,6 +110,28 @@ export class TextShape extends BaseShape {
    * pipeline as every other font (short swap window).
    */
   private lastGoodFonts: Array<{ family: string; weight: number; italic: boolean } | null> = [];
+  /**
+   * Atomic-font-swap hold (BUG B). `lastReadyLayout` is the most recent layout
+   * that painted with EVERY run's atlas fully baked (no missing glyphs);
+   * `lastReadyText` is its concatenated visible text. When the user changes
+   * the font to a not-yet-baked one, the new layout would flash blank gaps and
+   * flickering cross-family fallback runs for the ~100ms-2s the SDF worker
+   * needs to bake the new subsets. Instead, while the new layout isn't fully
+   * baked AND the visible text is unchanged (a pure restyle, not a text edit),
+   * we keep repainting `lastReadyLayout` — the OLD font stays fully on screen —
+   * and swap atomically the moment the new layout is completely ready.
+   *
+   * Only updated when we paint the NEW layout and it was fully baked. Null on a
+   * cold node (no prior good paint) → no hold available, the per-run FOUT
+   * fallback in `buildSprites` covers the first paint. The hold re-evaluates on
+   * every `onMsdfRegistered` (bake/append) tick via the constructor listener,
+   * so it self-resolves the instant coverage completes — the worker always
+   * finishes (no-outline glyphs land as zero-extent entries), so readiness is
+   * reliably reached. A font that fails to load entirely keeps the old paint,
+   * which is a deliberate "least-bad" degradation (old text beats tofu/blank).
+   */
+  private lastReadyLayout: LayoutResult | null = null;
+  private lastReadyText: string | null = null;
   /**
    * Last-seen references to the node's `fills` / `strokes` components.
    * Engine emits structural-sharing-friendly diffs, so a reference change
@@ -307,11 +330,29 @@ export class TextShape extends BaseShape {
       // the pipeline requires a valid layout.
       return;
     }
-    this.layoutCache = layout;
+
+    // Atomic-font-swap hold (BUG B). Decide which layout to PAINT this pass:
+    //   - new layout, when it can paint every glyph right now (fully baked),
+    //     OR there's no prior good paint to fall back to (cold node), OR the
+    //     visible text changed (a text edit — typing must show every keystroke,
+    //     never freeze on the old paint);
+    //   - otherwise the last fully-baked layout (the OLD font), held on screen
+    //     until the new font's atlas finishes baking, then swapped atomically.
+    // `layoutCache` (the editor/caret/auto-resize snapshot) tracks whatever we
+    // actually paint, so overlays stay aligned with the visible glyphs.
+    const newText = concatLayoutText(layout);
+    const newFullyBaked = isLayoutFullyBaked(layout);
+    const canHold =
+      !newFullyBaked &&
+      this.lastReadyLayout !== null &&
+      this.lastReadyText === newText;
+    const paintLayout = canHold ? this.lastReadyLayout! : layout;
+
+    this.layoutCache = paintLayout;
     this.dirty = false;
 
     try {
-      this.buildSprites(layout, myToken);
+      this.buildSprites(paintLayout, myToken);
     } catch (err) {
       console.error(
         `[TextShape] sprite build failed for node ${this.node.id}:`,
@@ -320,6 +361,19 @@ export class TextShape extends BaseShape {
       // Snapshot is still valid (overlay consumers work). Leave sprite state
       // as it was — we don't want to clobber a previously-good paint with
       // partial output from a failed pass.
+      return;
+    }
+
+    if (canHold) {
+      // Holding the old paint — force the next onUpdate to retry so we swap as
+      // soon as the new font's bake lands (belt-and-braces: the onMsdfRegistered
+      // listener also flips `dirty`, but a content/state change could clear it).
+      this.hasMissingFontRuns = true;
+    } else if (newFullyBaked) {
+      // Painted the new layout AND it covered every glyph — this is now the
+      // fully-good paint to hold against on the next font change.
+      this.lastReadyLayout = layout;
+      this.lastReadyText = newText;
     }
   }
 
@@ -444,7 +498,18 @@ export class TextShape extends BaseShape {
             // text on a freshly-opened doc lands on Bold (upright); italic
             // lands on Regular. Visual mismatch is brief and bounded; way
             // better UX than going invisible until the SDF bake lands.
-            fontOverride = findNearestMsdfInFamily(run.fontFamily, run.fontWeight, italic);
+            //
+            // Ultimate fallback (BUG D): when the run's family has NO baked
+            // variant at all — a paste/import of a cold non-Inter font before
+            // its first bake lands — fall back to Inter, which is bundled and
+            // registered at boot (Basic Latin always ready, other subsets bake
+            // through the same dynamic pipeline). Inter guarantees the user
+            // sees readable text immediately instead of blank space; the run
+            // swaps to its real font on the next recompute once that bake
+            // completes. Never leaves a covered codepoint unpainted.
+            fontOverride =
+              findNearestMsdfInFamily(run.fontFamily, run.fontWeight, italic) ??
+              findNearestMsdfInFamily('Inter', run.fontWeight, italic);
           }
           missingFontInThisPass = true;
         }

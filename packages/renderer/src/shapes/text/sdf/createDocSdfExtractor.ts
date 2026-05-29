@@ -27,6 +27,7 @@
 import { fontTupleKey, scanDocCodepoints, type BaseNode } from '@repo/engine/nodes';
 import { getCoveringFont, type RegisteredFont } from '../harfbuzzjs/fontRegistry';
 import { shapeCodepointsToGlyphs } from '../harfbuzzjs/shapeCodepointsToGlyphs';
+import { resolveRenderFonts } from '../fonts/resolveRenderFonts';
 import type { ExtractedGlyphsByTypeface } from './sdfPrewarm';
 
 interface SceneLike {
@@ -49,7 +50,12 @@ export function createDocSdfExtractor(
   scene: SceneLike,
 ): (entry: RegisteredFont) => Promise<ExtractedGlyphsByTypeface> {
   return async (entry) => {
-    const codepointMap = scanDocCodepoints(scene);
+    // Re-attribute codepoints to their render-time font (matching
+    // coverageSplit) so a fallback font's bake includes the codepoints the
+    // marked font can't cover — e.g. Greek marked as Lobster lands under Inter
+    // here, so an Inter entry's bake picks it up. Without this the fallback
+    // font's atlas misses those glyphs and they paint blank (BUG D).
+    const codepointMap = resolveRenderFonts(scanDocCodepoints(scene));
     const key = fontTupleKey(entry.family, entry.weight, entry.italic);
     const codepoints = codepointMap.get(key);
     if (!codepoints || codepoints.size === 0) return new Map();
