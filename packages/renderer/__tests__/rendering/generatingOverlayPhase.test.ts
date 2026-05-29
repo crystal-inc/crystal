@@ -1,15 +1,23 @@
 import { describe, it, expect } from 'vitest';
 import {
   computeGeneratingPhase,
-  sweepBandX,
+  skeletonBreatheAlpha,
+  auroraDriftOffset,
+  auroraBreatheAlpha,
+  auroraBreatheRadiusSwing,
   removeFadeAlpha,
 } from '../../src/rendering/generatingOverlayPhase';
 import {
   GENERATING_PULSE_PERIOD_MS,
   GENERATING_PULSE_MIN_ALPHA,
   GENERATING_PULSE_MAX_ALPHA,
-  GENERATING_SHIMMER_PERIOD_MS,
   GENERATING_REMOVE_FADE_MS,
+  SKELETON_BREATHE_MIN_ALPHA,
+  SKELETON_BREATHE_MAX_ALPHA,
+  SKELETON_BREATHE_PERIOD_MS,
+  AURORA_PEAK_ALPHA,
+  AURORA_BREATHE_MIN_FRAC,
+  AURORA_BREATHE_PERIOD_MS,
 } from '../../src/config';
 
 describe('computeGeneratingPhase', () => {
@@ -41,20 +49,6 @@ describe('computeGeneratingPhase', () => {
     expect(b.borderAlpha).toBeCloseTo(a.borderAlpha, 5);
   });
 
-  it('produces a sawtooth shimmerOffset in [0, 1) that wraps each shimmer period', () => {
-    expect(computeGeneratingPhase(0).shimmerOffset).toBeCloseTo(0, 5);
-    expect(computeGeneratingPhase(GENERATING_SHIMMER_PERIOD_MS / 2).shimmerOffset).toBeCloseTo(0.5, 5);
-    // Just before a full period → near 1.
-    expect(computeGeneratingPhase(GENERATING_SHIMMER_PERIOD_MS - 1).shimmerOffset).toBeGreaterThan(0.99);
-    // Exactly one period → wraps back to 0.
-    expect(computeGeneratingPhase(GENERATING_SHIMMER_PERIOD_MS).shimmerOffset).toBeCloseTo(0, 5);
-    for (let t = 0; t <= 5000; t += 53) {
-      const { shimmerOffset } = computeGeneratingPhase(t);
-      expect(shimmerOffset).toBeGreaterThanOrEqual(0);
-      expect(shimmerOffset).toBeLessThan(1);
-    }
-  });
-
   it('treats non-finite or negative elapsed time as zero', () => {
     const zero = computeGeneratingPhase(0);
     expect(computeGeneratingPhase(-10)).toEqual(zero);
@@ -63,41 +57,106 @@ describe('computeGeneratingPhase', () => {
   });
 });
 
-describe('sweepBandX', () => {
-  // A shape at [100, 100+200] with a 60px band.
-  const LEFT = 100;
-  const WIDTH = 200;
-  const BAND = 60;
-
-  it('starts fully off the RIGHT edge at offset 0', () => {
-    // right = 300; band fully off right → left edge at 300 + 60.
-    expect(sweepBandX(LEFT, WIDTH, BAND, 0)).toBeCloseTo(LEFT + WIDTH + BAND, 5);
-  });
-
-  it('ends fully off the LEFT edge at offset 1', () => {
-    // band fully off left → left edge at 100 - 60.
-    expect(sweepBandX(LEFT, WIDTH, BAND, 1)).toBeCloseTo(LEFT - BAND, 5);
-  });
-
-  it('travels right→left: x strictly decreases as offset increases', () => {
-    let prev = Number.POSITIVE_INFINITY;
-    for (let o = 0; o <= 1; o += 0.05) {
-      const x = sweepBandX(LEFT, WIDTH, BAND, o);
-      expect(x).toBeLessThan(prev);
-      prev = x;
+describe('skeletonBreatheAlpha', () => {
+  it('stays within [MIN, MAX] for any elapsed time', () => {
+    for (let t = 0; t <= 5000; t += 31) {
+      const a = skeletonBreatheAlpha(t);
+      expect(a).toBeGreaterThanOrEqual(SKELETON_BREATHE_MIN_ALPHA - 1e-9);
+      expect(a).toBeLessThanOrEqual(SKELETON_BREATHE_MAX_ALPHA + 1e-9);
     }
   });
 
-  it('is linear in offset (midpoint is the average of the endpoints)', () => {
-    const start = sweepBandX(LEFT, WIDTH, BAND, 0);
-    const end = sweepBandX(LEFT, WIDTH, BAND, 1);
-    expect(sweepBandX(LEFT, WIDTH, BAND, 0.5)).toBeCloseTo((start + end) / 2, 5);
+  it('starts at the midpoint and rises', () => {
+    const mid = (SKELETON_BREATHE_MIN_ALPHA + SKELETON_BREATHE_MAX_ALPHA) / 2;
+    expect(skeletonBreatheAlpha(0)).toBeCloseTo(mid, 5);
+    expect(skeletonBreatheAlpha(50)).toBeGreaterThan(mid);
   });
 
-  it('clamps out-of-range / non-finite offsets to [0, 1]', () => {
-    expect(sweepBandX(LEFT, WIDTH, BAND, -2)).toBeCloseTo(sweepBandX(LEFT, WIDTH, BAND, 0), 5);
-    expect(sweepBandX(LEFT, WIDTH, BAND, 5)).toBeCloseTo(sweepBandX(LEFT, WIDTH, BAND, 1), 5);
-    expect(sweepBandX(LEFT, WIDTH, BAND, Number.NaN)).toBeCloseTo(sweepBandX(LEFT, WIDTH, BAND, 0), 5);
+  it('reaches max at a quarter period and min at three-quarters', () => {
+    expect(skeletonBreatheAlpha(SKELETON_BREATHE_PERIOD_MS / 4)).toBeCloseTo(SKELETON_BREATHE_MAX_ALPHA, 5);
+    expect(skeletonBreatheAlpha((SKELETON_BREATHE_PERIOD_MS * 3) / 4)).toBeCloseTo(SKELETON_BREATHE_MIN_ALPHA, 5);
+  });
+
+  it('is periodic over the breathe period', () => {
+    expect(skeletonBreatheAlpha(200 + SKELETON_BREATHE_PERIOD_MS)).toBeCloseTo(skeletonBreatheAlpha(200), 5);
+  });
+
+  it('treats non-finite / negative time as zero', () => {
+    const zero = skeletonBreatheAlpha(0);
+    expect(skeletonBreatheAlpha(-10)).toBeCloseTo(zero, 5);
+    expect(skeletonBreatheAlpha(Number.NaN)).toBeCloseTo(zero, 5);
+  });
+});
+
+describe('auroraDriftOffset', () => {
+  it('is bounded to [-1, 1] for any elapsed time, phase, and scale', () => {
+    for (let t = 0; t <= 8000; t += 41) {
+      for (const ph of [0, 1.7, 2.1, 4.0]) {
+        for (const s of [0.8, 1, 1.35]) {
+          const o = auroraDriftOffset(t, ph, s);
+          expect(o).toBeGreaterThanOrEqual(-1 - 1e-9);
+          expect(o).toBeLessThanOrEqual(1 + 1e-9);
+        }
+      }
+    }
+  });
+
+  it('phase offsets the curve (two blobs with distinct phases differ in general)', () => {
+    // At t=0 with phase 0 the offset is sin(0)=0; phase π/2 gives sin(π/2)=1.
+    expect(auroraDriftOffset(0, 0)).toBeCloseTo(0, 5);
+    expect(auroraDriftOffset(0, Math.PI / 2)).toBeCloseTo(1, 5);
+  });
+
+  it('is periodic at its (scaled) drift period', () => {
+    // periodScale defaults to 1; one base drift period later the value repeats.
+    const PERIOD = 4500; // AURORA_DRIFT_PERIOD_MS — assert via the function itself
+    const a = auroraDriftOffset(700, 1.2, 1);
+    const b = auroraDriftOffset(700 + PERIOD, 1.2, 1);
+    expect(b).toBeCloseTo(a, 5);
+  });
+
+  it('treats a zero / falsy periodScale as the base period (no divide-by-zero)', () => {
+    expect(Number.isFinite(auroraDriftOffset(123, 0.5, 0))).toBe(true);
+  });
+
+  it('treats non-finite time / phase defensively', () => {
+    expect(auroraDriftOffset(Number.NaN, 0)).toBeCloseTo(0, 5); // t→0, phase 0 → sin 0
+    expect(Number.isFinite(auroraDriftOffset(100, Number.NaN))).toBe(true);
+  });
+});
+
+describe('auroraBreatheAlpha', () => {
+  const MIN = AURORA_PEAK_ALPHA * AURORA_BREATHE_MIN_FRAC;
+
+  it('stays within [peak × MIN_FRAC, peak] for any elapsed time', () => {
+    for (let t = 0; t <= 6000; t += 29) {
+      const a = auroraBreatheAlpha(t);
+      expect(a).toBeGreaterThanOrEqual(MIN - 1e-9);
+      expect(a).toBeLessThanOrEqual(AURORA_PEAK_ALPHA + 1e-9);
+    }
+  });
+
+  it('reaches peak at a quarter period and floor at three-quarters', () => {
+    expect(auroraBreatheAlpha(AURORA_BREATHE_PERIOD_MS / 4)).toBeCloseTo(AURORA_PEAK_ALPHA, 5);
+    expect(auroraBreatheAlpha((AURORA_BREATHE_PERIOD_MS * 3) / 4)).toBeCloseTo(MIN, 5);
+  });
+
+  it('is periodic over the breathe period', () => {
+    expect(auroraBreatheAlpha(333 + AURORA_BREATHE_PERIOD_MS)).toBeCloseTo(auroraBreatheAlpha(333), 5);
+  });
+});
+
+describe('auroraBreatheRadiusSwing', () => {
+  it('is bounded to [-1, 1] and periodic over the breathe period', () => {
+    for (let t = 0; t <= 6000; t += 33) {
+      const s = auroraBreatheRadiusSwing(t);
+      expect(s).toBeGreaterThanOrEqual(-1 - 1e-9);
+      expect(s).toBeLessThanOrEqual(1 + 1e-9);
+    }
+    expect(auroraBreatheRadiusSwing(444 + AURORA_BREATHE_PERIOD_MS)).toBeCloseTo(
+      auroraBreatheRadiusSwing(444),
+      5,
+    );
   });
 });
 

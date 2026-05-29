@@ -1,5 +1,5 @@
 // packages/renderer/src/rendering/GeneratingOverlayRenderer.ts
-import { Container, Graphics } from 'pixi.js';
+import { BlurFilter, Container, Graphics } from 'pixi.js';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
@@ -7,21 +7,27 @@ import type { DirtyFlags } from '../types';
 import {
   GENERATING_BORDER_COLOR,
   GENERATING_BORDER_WIDTH,
-  GENERATING_SHIMMER_COLOR,
-  GENERATING_SHIMMER_ALPHA,
   SKELETON_BASE_LIGHT,
   SKELETON_BASE_DARK,
   SKELETON_RADIUS,
-  SKELETON_SWEEP_WIDTH_FRAC,
-  SKELETON_SWEEP_MIN_WIDTH,
-  SKELETON_SWEEP_ALPHA,
-  SKELETON_SWEEP_STRIPS,
-  SKELETON_SWEEP_SLANT_FRAC,
   SKELETON_BAR_HEIGHT,
   SKELETON_BAR_GAP,
   SKELETON_BAR_MAX,
+  AURORA_COLOR,
+  AURORA_BLOB_COUNT,
+  AURORA_BLUR,
+  AURORA_BLOB_RADIUS_FRAC,
+  AURORA_DRIFT_AMP_FRAC,
+  AURORA_BREATHE_RADIUS_FRAC,
 } from '../config';
-import { computeGeneratingPhase, sweepBandX, removeFadeAlpha } from './generatingOverlayPhase';
+import {
+  computeGeneratingPhase,
+  skeletonBreatheAlpha,
+  auroraDriftOffset,
+  auroraBreatheAlpha,
+  auroraBreatheRadiusSwing,
+  removeFadeAlpha,
+} from './generatingOverlayPhase';
 
 /**
  * Marker key prefix written by the AI agent producer (`@repo/ai`) on run start.
@@ -39,14 +45,14 @@ export type SkeletonShape = 'box' | 'bars';
  * The two marker shapes the overlay accepts, parsed defensively (the renderer
  * must NOT import `@repo/ai`):
  *
- *  - FRAME (existing + back-compat): a pulsing pink SHARP-cornered border + light
- *    shimmer over a ghost frame. Does NOT cover the frame's content.
+ *  - FRAME (existing + back-compat): a dreamy breathing PINK AURORA inside the
+ *    frame's bounds (the hero AI signal) + a SUBTLE sharp pink accent border.
  *      `{ frameId, bounds }`                — legacy shape
  *      `{ kind: 'frame', id, bounds }`      — explicit shape
  *
- *  - ELEMENT (new): a classic skeleton loader COVERING the element — a neutral
- *    grey base shape (a box, or stacked text bars) with a pink shimmer band that
- *    sweeps across right→left. Shows while the marker exists; quick-fades out on
+ *  - ELEMENT (new): a CLEAN theme-aware GREY skeleton COVERING the element — a
+ *    box for image-ish elements, stacked bars for text-ish ones — with a gentle
+ *    opacity BREATHE. No pink. Shows while the marker exists; quick-fades out on
  *    removal.
  *      `{ kind: 'element', id, bounds?, shape: 'box' | 'bars' }`
  *      (`shape` defaults to `'box'` when absent.)
@@ -69,7 +75,7 @@ function isBounds(v: unknown): v is ScreenBounds {
 /**
  * Parse an opaque keyed-presence value into a `GeneratingMarker`, or `null` if
  * malformed. Accepts the legacy `{ frameId, bounds }` shape, the explicit
- * `{ kind: 'frame', id, bounds }` shape, and the new element skeleton
+ * `{ kind: 'frame', id, bounds }` shape, and the element skeleton
  * `{ kind: 'element', id, bounds?, shape }` shape. The `shape` field defaults to
  * `'box'` when absent or unrecognized (any element marker is "show skeleton").
  */
@@ -107,18 +113,45 @@ interface RemovingState {
 }
 
 /**
+ * One pink aurora blob inside a frame. Base position is a fraction of the frame
+ * bounds; drift wanders it, breathe grows/shrinks its radius. Phases differ per
+ * blob so the aurora never moves in lockstep.
+ */
+interface BlobSpec {
+  /** Base centre as a fraction of frame width / height (0..1). */
+  fx: number;
+  fy: number;
+  /** Drift phase offset (radians) per axis. */
+  phaseX: number;
+  phaseY: number;
+  /** Per-blob drift period scale so blobs wander at different speeds. */
+  driftScale: number;
+}
+
+/**
+ * A spread of 3 base positions (upper-left, lower-right, center-ish) with
+ * distinct drift phases so the blobs wander independently. If
+ * `AURORA_BLOB_COUNT` is changed, we cycle through this list.
+ */
+const BLOB_SPECS: readonly BlobSpec[] = [
+  { fx: 0.3, fy: 0.3, phaseX: 0, phaseY: 1.7, driftScale: 1.0 },
+  { fx: 0.72, fy: 0.7, phaseX: 2.1, phaseY: 0.6, driftScale: 1.35 },
+  { fx: 0.5, fy: 0.45, phaseX: 4.0, phaseY: 3.2, driftScale: 0.8 },
+];
+
+/**
  * Draws the AI "generation theatre" treatments over `ai/generating/{id}` keyed
  * presence markers. Two kinds:
  *
- *  - FRAME markers → a pulsing pink SHARP-cornered border + low-alpha scrolling
- *    shimmer over a ghost frame (does not cover content).
- *  - ELEMENT markers → a classic skeleton loader COVERING the element: a neutral
- *    theme-aware GREY base shape (a box for image-ish elements, stacked bars for
- *    text-ish ones) with a pink shimmer band that SWEEPS right→left in a loop.
- *    The skeleton shows while the marker exists and quick-fades out on removal —
- *    the driver swaps the placeholder node for the real one, so there's no
- *    settle/cross-fade phase. Element bounds are looked up LIVE from the scene by
- *    id so the skeleton TRACKS auto-layout reflow, falling back to payload bounds.
+ *  - FRAME markers → a dreamy breathing PINK AURORA inside the frame bounds: a
+ *    few soft pink radial blobs that drift + breathe, heavily blurred so they
+ *    melt into a smooth glow, clipped to the frame. Plus a SUBTLE sharp pink
+ *    accent border. The aurora is the hero AI signal.
+ *  - ELEMENT markers → a CLEAN theme-aware GREY skeleton COVERING the element (a
+ *    box, or stacked text bars) with a gentle opacity breathe — no pink. The
+ *    skeleton shows while the marker exists and quick-fades out on removal.
+ *    Element bounds are looked up LIVE from the scene by id so the skeleton
+ *    TRACKS auto-layout reflow, falling back to payload bounds.
  *
  * Lives on the UI (screen-space) layer and animates from the `tick(deltaMs)`
  * hook, re-arming `requestAnimation` every frame while any marker (or in-flight
@@ -126,42 +159,57 @@ interface RemovingState {
  */
 export class GeneratingOverlayRenderer extends BaseRenderer {
   readonly name = 'generatingOverlay';
-  /** Holds the base/border graphics + the masked sweep layer. */
+  /** Holds the aurora container + the base (skeletons + frame borders). */
   private root: Container | null = null;
-  /** Grey skeleton bodies + frame borders (everything except the sweep band). */
+  /** Grey skeleton bodies + frame accent borders (everything except the aurora). */
   private base: Graphics | null = null;
-  /** The pink shimmer sweep band (clipped to the skeleton geometry by `sweepMask`). */
-  private sweep: Graphics | null = null;
-  /** Mask graphics matching the union of all skeleton shapes — clips the sweep. */
-  private sweepMask: Graphics | null = null;
+  /** Blurred container holding the aurora blobs (filter set ONCE). */
+  private auroraContainer: Container | null = null;
+  /** Pink aurora blobs, redrawn each tick (cheap — blur stays on the container). */
+  private aurora: Graphics | null = null;
+  /** Mask matching the union of all frame rects — clips the aurora to frames. */
+  private auroraMask: Graphics | null = null;
   /** Active markers keyed by element/frame id (last writer wins per id). */
   private markers = new Map<string, GeneratingMarker>();
-  /** Ids mid removal fade (skeleton fading out after its marker cleared). */
+  /** Ids mid removal fade (skeleton/frame fading out after its marker cleared). */
   private removing = new Map<string, RemovingState>();
   private elapsedMs = 0;
   private hasDrawn = false;
   private offKeyed: (() => void) | null = null;
 
   /** Single gate so OS reduce-motion can suppress animation. When false, the
-   *  border renders static at max alpha and the skeleton shows its grey base
-   *  with no sweep. */
+   *  aurora renders as a single static soft glow, the border is static, and the
+   *  skeleton shows its grey base with no breathe. */
   private animationsEnabled = true;
 
   init(context: EngineContext): void {
     super.init(context);
     this.root = new Container();
     this.root.interactive = false;
+
+    // Aurora goes BEHIND the base so the subtle border + grey skeletons read on
+    // top. Its own container carries the blur filter (set once) + a mask.
+    this.auroraContainer = new Container();
+    this.auroraContainer.interactive = false;
+    this.aurora = new Graphics();
+    this.aurora.interactive = false;
+    this.auroraMask = new Graphics();
+    this.auroraMask.interactive = false;
+    this.auroraContainer.addChild(this.aurora);
+    this.auroraContainer.addChild(this.auroraMask);
+    this.auroraContainer.mask = this.auroraMask;
+    // Heavy blur, created ONCE and reused — only the blob Graphics are redrawn
+    // each tick. quality scales with strength (same heuristic as shape effects).
+    const blurQuality = Math.min(8, Math.max(2, Math.ceil(AURORA_BLUR / 8)));
+    const blur = new BlurFilter({ strength: AURORA_BLUR, quality: blurQuality });
+    blur.padding = AURORA_BLUR * 2;
+    this.auroraContainer.filters = [blur];
+
     this.base = new Graphics();
     this.base.interactive = false;
-    this.sweep = new Graphics();
-    this.sweep.interactive = false;
-    this.sweepMask = new Graphics();
-    this.sweepMask.interactive = false;
-    // Mask must be in the display tree to take effect.
-    this.sweep.mask = this.sweepMask;
+
+    this.root.addChild(this.auroraContainer);
     this.root.addChild(this.base);
-    this.root.addChild(this.sweep);
-    this.root.addChild(this.sweepMask);
     context.layers.ui.addChild(this.root);
 
     this.offKeyed = context.presence.subscribeKeyed(
@@ -169,11 +217,11 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
       (_userId, key, value) => {
         const id = this.idFromKey(key);
         if (value == null) {
-          // Marker cleared. Element markers quick-fade out; frames just drop.
+          // Marker cleared. Element + frame markers quick-fade out.
           this.beginRemoveOrDrop(id);
         } else {
           const marker = parseGeneratingMarker(value);
-          if (!marker) return; // ignore malformed pushes (don't nuke a live skeleton)
+          if (!marker) return; // ignore malformed pushes (don't nuke a live overlay)
           this.markers.set(marker.id, marker);
           // A fresh marker for this id cancels any in-flight removal fade.
           this.removing.delete(marker.id);
@@ -191,16 +239,14 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
   }
 
   /**
-   * Marker removed for `id`. Element markers quick-fade out (we keep the last
-   * marker snapshot so we still have its shape + bounds); frames drop instantly.
+   * Marker removed for `id`. Both element + frame markers quick-fade out (we keep
+   * the last marker snapshot so we still have its shape + bounds).
    */
   private beginRemoveOrDrop(id: string): void {
     const existing = this.markers.get(id);
     this.markers.delete(id);
-    if (existing?.kind === 'element' && !this.removing.has(id)) {
+    if (existing && !this.removing.has(id)) {
       this.removing.set(id, { removeStartMs: this.elapsedMs, marker: existing });
-    } else if (existing?.kind !== 'element') {
-      this.removing.delete(id);
     }
   }
 
@@ -222,8 +268,8 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
       // Idle: clear once, don't re-arm animation.
       if (this.hasDrawn) {
         this.base.clear();
-        this.sweep?.clear();
-        this.sweepMask?.clear();
+        this.aurora?.clear();
+        this.auroraMask?.clear();
         this.hasDrawn = false;
         this.context.requestRender();
       }
@@ -261,6 +307,11 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     return null;
   }
 
+  /** Frame bounds in screen space (world → screen via the viewport). */
+  private frameScreenBounds(b: ScreenBounds, scale: number, vpX: number, vpY: number): ScreenBounds {
+    return { x: b.x * scale + vpX, y: b.y * scale + vpY, width: b.width * scale, height: b.height * scale };
+  }
+
   /** The grey skeleton-body rects for a shape, within the given screen bounds.
    *  - 'box'  → a single rect filling the bounds.
    *  - 'bars' → 2–3 stacked horizontal bars (text-line placeholders). */
@@ -285,46 +336,46 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
 
   private draw(): void {
     const base = this.base;
-    const sweep = this.sweep;
-    const mask = this.sweepMask;
-    if (!base || !sweep || !mask) return;
+    const aurora = this.aurora;
+    const mask = this.auroraMask;
+    if (!base || !aurora || !mask) return;
     base.clear();
-    sweep.clear();
+    aurora.clear();
     mask.clear();
     this.hasDrawn = true;
 
     const { x: vpX, y: vpY, scale } = this.context.state.getViewport();
     const phase = this.animationsEnabled
       ? computeGeneratingPhase(this.elapsedMs)
-      : { borderAlpha: 1, shimmerOffset: 0 };
-
-    // Shimmer alpha multiplier for the FRAME wash — breathes with the offset.
-    const shimmerPulse = this.animationsEnabled
-      ? 0.5 + 0.5 * Math.sin(phase.shimmerOffset * Math.PI * 2)
-      : 1;
+      : { borderAlpha: 1 };
 
     const greyBase =
       this.context.state.getTheme().theme === 'dark' ? SKELETON_BASE_DARK : SKELETON_BASE_LIGHT;
+    const skeletonAlpha = this.animationsEnabled ? skeletonBreatheAlpha(this.elapsedMs) : 1;
 
     for (const marker of this.markers.values()) {
       if (marker.kind === 'frame') {
-        this.drawFrame(base, marker.bounds, scale, vpX, vpY, phase.borderAlpha, shimmerPulse);
+        const fb = this.frameScreenBounds(marker.bounds, scale, vpX, vpY);
+        this.drawAurora(aurora, mask, fb, 1);
+        this.drawFrameBorder(base, fb, phase.borderAlpha);
         continue;
       }
       const bounds = this.elementScreenBounds(marker);
       if (!bounds) continue;
-      this.drawSkeleton(base, sweep, mask, marker.shape, bounds, greyBase, phase.shimmerOffset, 1);
+      this.drawSkeleton(base, marker.shape, bounds, greyBase, skeletonAlpha);
     }
 
-    // In-flight removal fades — keep drawing each element skeleton, fading out.
+    // In-flight removal fades — keep drawing each marker, fading out.
     for (const [id, rem] of this.removing) {
       const fade = removeFadeAlpha(this.elapsedMs - rem.removeStartMs);
       if (fade <= 0) {
         this.removing.delete(id);
         continue;
       }
-      if (rem.marker.kind !== 'element') {
-        this.removing.delete(id);
+      if (rem.marker.kind === 'frame') {
+        const fb = this.frameScreenBounds(rem.marker.bounds, scale, vpX, vpY);
+        this.drawAurora(aurora, mask, fb, fade);
+        this.drawFrameBorder(base, fb, phase.borderAlpha * fade);
         continue;
       }
       const bounds = this.elementScreenBounds(rem.marker);
@@ -332,99 +383,64 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
         this.removing.delete(id);
         continue;
       }
-      this.drawSkeleton(base, sweep, mask, rem.marker.shape, bounds, greyBase, phase.shimmerOffset, fade);
+      this.drawSkeleton(base, rem.marker.shape, bounds, greyBase, skeletonAlpha * fade);
     }
   }
 
-  /** Pink SHARP-cornered border + low-alpha shimmer wash over a ghost frame. */
-  private drawFrame(
-    g: Graphics,
-    b: ScreenBounds,
-    scale: number,
-    vpX: number,
-    vpY: number,
-    borderAlpha: number,
-    shimmerPulse: number,
-  ): void {
-    const sx = b.x * scale + vpX;
-    const sy = b.y * scale + vpY;
-    const sw = b.width * scale;
-    const sh = b.height * scale;
+  /**
+   * Dreamy pink aurora INSIDE a frame: a few soft pink radial blobs that drift +
+   * breathe. Drawn onto the shared `aurora` Graphics (one heavy BlurFilter on the
+   * parent container melts them into a smooth glow); `mask` accumulates the frame
+   * rects so the glow stays inside the frame. Reduce-motion → static blobs.
+   */
+  private drawAurora(aurora: Graphics, mask: Graphics, b: ScreenBounds, fade: number): void {
+    // Mask: this frame's rect (union across all frames builds up on `mask`).
+    mask.rect(b.x, b.y, b.width, b.height);
+    mask.fill({ color: 0xffffff });
 
-    // Low-alpha pink shimmer wash (does NOT cover content). Sharp corners.
-    g.rect(sx, sy, sw, sh);
-    g.fill({ color: GENERATING_SHIMMER_COLOR, alpha: GENERATING_SHIMMER_ALPHA * shimmerPulse });
+    const minDim = Math.min(b.width, b.height);
+    if (minDim <= 0) return;
+    const baseR = minDim * AURORA_BLOB_RADIUS_FRAC;
+    const driftAmp = minDim * AURORA_DRIFT_AMP_FRAC;
 
-    // Pulsing pink border — corner radius 0 (sharp), matching the frame.
-    g.rect(sx, sy, sw, sh);
+    const anim = this.animationsEnabled;
+    const globalAlpha = (anim ? auroraBreatheAlpha(this.elapsedMs) : auroraBreatheAlpha(0)) * fade;
+    const radiusSwing = anim ? auroraBreatheRadiusSwing(this.elapsedMs) : 0;
+    const r = baseR * (1 + radiusSwing * AURORA_BREATHE_RADIUS_FRAC);
+
+    const count = Math.max(1, AURORA_BLOB_COUNT);
+    for (let i = 0; i < count; i += 1) {
+      const spec = BLOB_SPECS[i % BLOB_SPECS.length] ?? BLOB_SPECS[0]!;
+      const dx = anim ? auroraDriftOffset(this.elapsedMs, spec.phaseX, spec.driftScale) * driftAmp : 0;
+      const dy = anim ? auroraDriftOffset(this.elapsedMs, spec.phaseY, spec.driftScale) * driftAmp : 0;
+      const cx = b.x + b.width * spec.fx + dx;
+      const cy = b.y + b.height * spec.fy + dy;
+      aurora.circle(cx, cy, r);
+      aurora.fill({ color: AURORA_COLOR, alpha: globalAlpha });
+    }
+  }
+
+  /** SUBTLE sharp-cornered pink accent border around a generating frame (the
+   *  aurora is the hero; the border is a quiet delineation). */
+  private drawFrameBorder(g: Graphics, b: ScreenBounds, borderAlpha: number): void {
+    g.rect(b.x, b.y, b.width, b.height);
     g.stroke({ width: GENERATING_BORDER_WIDTH, color: GENERATING_BORDER_COLOR, alpha: borderAlpha });
   }
 
   /**
-   * Classic skeleton loader: grey base shape(s) + a diagonal pink shimmer band
-   * that sweeps right→left. The grey bodies go on `g`; the sweep band goes on
-   * `sweep` (clipped to the union of bodies via `mask`).
+   * Clean skeleton loader: theme-aware GREY base shape(s) at the breathe alpha.
+   * No pink — the grey + gentle opacity breathe carry the "loading" read.
    */
   private drawSkeleton(
     g: Graphics,
-    sweep: Graphics,
-    mask: Graphics,
     shape: SkeletonShape,
     bounds: ScreenBounds,
     greyBase: number,
-    shimmerOffset: number,
-    fade: number,
+    alpha: number,
   ): void {
-    const rects = this.skeletonRects(shape, bounds);
-
-    // Grey base bodies.
-    for (const r of rects) {
+    for (const r of this.skeletonRects(shape, bounds)) {
       g.roundRect(r.x, r.y, r.width, r.height, SKELETON_RADIUS);
-      g.fill({ color: greyBase, alpha: fade });
-    }
-
-    if (!this.animationsEnabled) return; // static grey skeleton, no sweep.
-
-    // Mask = union of the body rects, so the sweep band only paints inside them.
-    for (const r of rects) {
-      mask.roundRect(r.x, r.y, r.width, r.height, SKELETON_RADIUS);
-      mask.fill({ color: 0xffffff });
-    }
-
-    // SOFT, thin diagonal pink highlight that sweeps right→left over the WHOLE
-    // bounds. We fake a feathered "transparent → pink → transparent" gradient by
-    // stacking N slanted sub-strips across the band width, each with a triangular
-    // alpha falloff (0 at the edges, peak in the centre). All strips are clipped
-    // to the bodies by the mask, so the result reads as a narrow moving shimmer.
-    const bandW = Math.max(SKELETON_SWEEP_MIN_WIDTH, bounds.width * SKELETON_SWEEP_WIDTH_FRAC);
-    const bandLeft = sweepBandX(bounds.x, bounds.width, bandW, shimmerOffset);
-    const top = bounds.y;
-    const bottom = bounds.y + bounds.height;
-    // Moderate diagonal: slant grows with width but is clamped to the height so
-    // very wide boxes don't get a near-vertical band, and tall boxes don't tip
-    // past 45°. Floor at 1px so the math stays well-defined for zero-height bars.
-    const slant = Math.max(
-      1,
-      Math.min(bounds.height, bounds.width * SKELETON_SWEEP_SLANT_FRAC),
-    );
-
-    const strips = Math.max(1, SKELETON_SWEEP_STRIPS);
-    const stripW = bandW / strips;
-    for (let i = 0; i < strips; i += 1) {
-      // Triangular falloff: centre strip(s) at peak alpha, edges → ~0.
-      const center = (strips - 1) / 2;
-      const falloff = center === 0 ? 1 : 1 - Math.abs(i - center) / (center + 1);
-      const alpha = SKELETON_SWEEP_ALPHA * falloff * fade;
-      if (alpha <= 0) continue;
-      const x0 = bandLeft + i * stripW;
-      // Each sub-strip is a thin slanted parallelogram (top edge shifted by slant).
-      sweep.poly([
-        x0 + slant, top,
-        x0 + slant + stripW, top,
-        x0 + stripW, bottom,
-        x0, bottom,
-      ]);
-      sweep.fill({ color: GENERATING_SHIMMER_COLOR, alpha });
+      g.fill({ color: greyBase, alpha });
     }
   }
 
@@ -433,11 +449,15 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     this.offKeyed = null;
     this.markers.clear();
     this.removing.clear();
-    if (this.sweep) this.sweep.mask = null;
+    if (this.auroraContainer) {
+      this.auroraContainer.mask = null;
+      this.auroraContainer.filters = [];
+    }
     this.root?.destroy({ children: true });
     this.root = null;
     this.base = null;
-    this.sweep = null;
-    this.sweepMask = null;
+    this.auroraContainer = null;
+    this.aurora = null;
+    this.auroraMask = null;
   }
 }

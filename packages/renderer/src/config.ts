@@ -61,28 +61,54 @@ export const CONTAINER_LABEL_HOVER_ALPHA = 0.7;
 // from this single constant so the theatre stays visually unified.
 export const AI_PINK = 0xec4899; // rose-500
 
-// Generating overlay — pink border + shimmer drawn over `ai/generating/*`
-// ghost frames by `GeneratingOverlayRenderer` (UI layer), animated via tick().
+// Generating overlay — the AI "generation theatre" treatment drawn over
+// `ai/generating/*` keyed presence by `GeneratingOverlayRenderer` (UI layer),
+// animated via tick(). Two parts:
+//   - FRAME marker → a dreamy breathing PINK AURORA inside the frame's bounds
+//     (the hero AI signal) + a SUBTLE sharp pink accent border.
+//   - ELEMENT marker → a CLEAN theme-aware GREY skeleton (box or stacked bars)
+//     with a gentle opacity breathe. No pink on elements.
+//
 // The frame border is SHARP-cornered (radius 0) — the frame itself has sharp
-// corners, so a rounded overlay border would read as a mismatch.
+// corners, so a rounded overlay border would read as a mismatch. It's a quiet
+// accent now (thin, low pulse); the aurora is the hero.
 export const GENERATING_BORDER_COLOR = AI_PINK;
-export const GENERATING_BORDER_WIDTH = 2;
-export const GENERATING_SHIMMER_COLOR = AI_PINK;
-export const GENERATING_SHIMMER_ALPHA = 0.1;
-/** Border-alpha pulse: ~1.2s period, oscillating between these bounds. */
+export const GENERATING_BORDER_WIDTH = 1.5;
+/** Border-alpha pulse: ~1.2s period, oscillating between these bounds (subtle). */
 export const GENERATING_PULSE_PERIOD_MS = 1200;
-export const GENERATING_PULSE_MIN_ALPHA = 0.25;
-export const GENERATING_PULSE_MAX_ALPHA = 0.55;
-/** Shimmer scroll wraps once per this period (also drives the skeleton sweep).
- *  ~1.2s reads as a clearly-moving highlight without feeling frantic. */
-export const GENERATING_SHIMMER_PERIOD_MS = 1200;
+export const GENERATING_PULSE_MIN_ALPHA = 0.18;
+export const GENERATING_PULSE_MAX_ALPHA = 0.4;
 
-// Per-element skeleton overlay — a classic skeleton-loader look drawn over each
-// `ai/generating/*` ELEMENT marker (kind: 'element'). A neutral GREY base shape
-// (theme-aware) shaped to the element kind — a box for image-ish elements, or
-// stacked bars for text-ish elements — with a diagonal pink shimmer band that
-// SWEEPS across right→left in a loop. The skeleton shows while the marker
-// exists; on removal it quick-fades out (no settle phase — the driver swaps the
+// --- Frame aurora (the hero) -------------------------------------------------
+// A dreamy pink aurora drawn INSIDE the generating frame: a few soft pink radial
+// blobs that drift + breathe, heavily blurred so they melt into a smooth glow,
+// clipped to the frame bounds. Reads strongest in the empty/dark areas of the
+// frame. The aurora is the primary AI signal — these are the dials to taste.
+export const AURORA_COLOR = AI_PINK;
+/** How many soft pink blobs make up the aurora. */
+export const AURORA_BLOB_COUNT = 3;
+/** Peak alpha of the aurora glow (soft — not a wash). */
+export const AURORA_PEAK_ALPHA = 0.38;
+/** Blur strength (screen px) applied to the aurora Graphics so blobs melt into
+ *  a smooth gradient. Created once + reused (BlurFilter is expensive to rebuild). */
+export const AURORA_BLUR = 60;
+/** Each blob's base radius as a fraction of min(frame width, height). */
+export const AURORA_BLOB_RADIUS_FRAC = 0.45;
+/** Blobs drift on a slow sine; this is the BASE period (each blob offsets it). */
+export const AURORA_DRIFT_PERIOD_MS = 4500;
+/** Drift amplitude as a fraction of the frame's smaller dimension. */
+export const AURORA_DRIFT_AMP_FRAC = 0.18;
+/** The whole aurora breathes (alpha + radius) on this period. */
+export const AURORA_BREATHE_PERIOD_MS = 2600;
+/** Breathe alpha floor as a fraction of peak (peak × this … peak). */
+export const AURORA_BREATHE_MIN_FRAC = 0.55;
+/** Breathe radius swing as a fraction of base radius (±). */
+export const AURORA_BREATHE_RADIUS_FRAC = 0.12;
+
+// --- Element skeletons (clean grey, no pink) ---------------------------------
+// A clean theme-aware GREY base shape (box for image-ish, stacked bars for
+// text-ish) with a gentle global-opacity BREATHE so it reads as "loading"
+// without any pink. On removal it quick-fades out (the driver swaps the
 // placeholder node for the real one, so the skeleton just vanishes).
 //
 // Theme-aware neutral grey base. Light theme → light grey; dark theme → dark grey.
@@ -90,23 +116,11 @@ export const SKELETON_BASE_LIGHT = 0xe2e2e2;
 export const SKELETON_BASE_DARK = 0x3a3a3a;
 /** Corner radius (screen px) for skeleton box shapes + bars. */
 export const SKELETON_RADIUS = 6;
-// Pink shimmer-sweep band — a SOFT, thin moving highlight (NOT a hard fat
-// stripe). The band is drawn as a stack of slanted sub-strips whose alpha rises
-// then falls across the band width, faking a feathered transparent → pink →
-// transparent gradient (PixiJS `FillGradient` has no clean per-stop alpha here,
-// and a moving gradient would need re-creation every frame — stacked strips give
-// the same soft look while reusing the pure `sweepBandX` math).
-/** Band width as a fraction of shape width — thin (~0.18) so it reads as a sweep. */
-export const SKELETON_SWEEP_WIDTH_FRAC = 0.18;
-/** Minimum band width (screen px) so the sweep stays visible on narrow shapes. */
-export const SKELETON_SWEEP_MIN_WIDTH = 80;
-/** Peak alpha of the soft highlight at the band centre (fades to 0 at both edges). */
-export const SKELETON_SWEEP_ALPHA = 0.22;
-/** Number of slanted sub-strips used to fake the alpha falloff. Odd = sharp peak. */
-export const SKELETON_SWEEP_STRIPS = 7;
-/** Diagonal slant as a fraction of shape width, clamped to the shape height —
- *  keeps the slant a moderate diagonal on very wide boxes (not near-vertical). */
-export const SKELETON_SWEEP_SLANT_FRAC = 0.3;
+/** Gentle opacity breathe so the grey reads as "loading". Alpha oscillates
+ *  between MIN and MAX on a sine over PERIOD. */
+export const SKELETON_BREATHE_MIN_ALPHA = 0.85;
+export const SKELETON_BREATHE_MAX_ALPHA = 1.0;
+export const SKELETON_BREATHE_PERIOD_MS = 1400;
 /** Text-bar skeleton geometry (screen px). */
 export const SKELETON_BAR_HEIGHT = 12;
 export const SKELETON_BAR_GAP = 8;
