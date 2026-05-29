@@ -11,10 +11,11 @@
  * key conventions or import `pixi.js` directly.
  */
 import axios from 'axios';
-import { Assets, BitmapFont, Cache, type Texture } from 'pixi.js';
+import { Assets, BitmapFont, type Texture } from 'pixi.js';
 import { registerMsdfFont } from './msdfFontRegistry';
-import { msdfBitmapCacheKeyFromFamily, msdfBitmapFontFamily } from '../keys';
-import { DESTROY_AFTER_REPLACE_MS, type SdfBitmapFontStore } from '../sdf/sdfBitmapFontStore';
+import { msdfBitmapFontFamily } from '../keys';
+import type { SdfBitmapFontStore } from '../sdf/sdfBitmapFontStore';
+import { replaceCachedBitmapFont } from '../sdf/replaceCachedBitmapFont';
 
 /**
  * Raw shape of msdf-bmfont-xml's `.json` output (subset of fields we
@@ -219,28 +220,12 @@ export async function registerStaticMsdfAtlas(
     jsonUrl: input.jsonUrl,
     fontFamily,
   });
-  // Peek the existing entry under the cache key so we can schedule its
-  // GPU teardown after the swap. Without this, repeated calls under the
-  // same (family, weight, italic) leak prior atlas page textures. Mirrors
-  // the deferred-destroy approach in sdfFontBuilder.ts so live BitmapText
-  // sprites have time to rebuild from the MSDF registry's notification.
-  const cacheKey = msdfBitmapCacheKeyFromFamily(fontFamily);
-  const oldFont = Cache.has(cacheKey) ? (Cache.get(cacheKey) as BitmapFont | undefined) : undefined;
-  if (oldFont) Cache.remove(cacheKey);
-  Cache.set(cacheKey, bitmapFont);
-  if (oldFont && oldFont !== bitmapFont) {
-    if (input.fontStore) {
-      input.fontStore.scheduleDeferredDestroy(oldFont);
-    } else {
-      setTimeout(() => {
-        try {
-          oldFont.destroy();
-        } catch {
-          // Already destroyed via another path — swallow.
-        }
-      }, DESTROY_AFTER_REPLACE_MS);
-    }
-  }
+  // Swap the new atlas into PixiJS's Cache and schedule the prior entry's
+  // GPU teardown after the swap window. Without this, repeated calls under
+  // the same (family, weight, italic) leak prior atlas page textures. The
+  // deferred destroy lets live BitmapText sprites rebuild from the MSDF
+  // registry's notification before the old pages release.
+  replaceCachedBitmapFont(fontFamily, bitmapFont, input.fontStore);
   registerMsdfFont({
     family: input.cssFamily,
     weight: input.weight,

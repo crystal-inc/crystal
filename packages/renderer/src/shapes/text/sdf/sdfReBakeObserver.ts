@@ -36,16 +36,12 @@
  * onFontRegistered stays silent. This observer fills exactly that gap.
  */
 import { type BitmapFont } from 'pixi.js';
-import { hasComponent, fontTupleKey, scanDocCodepoints, type BaseNode } from '@repo/engine/nodes';
+import { fontTupleKey, scanDocCodepoints } from '@repo/engine/nodes';
 import { getCachedMsdfBitmapFont } from '../keys';
 import { getAllRegistered } from '../harfbuzzjs/fontRegistry';
 import { resolveRenderFonts } from '../fonts/resolveRenderFonts';
+import { attachTextNodeProbe, type SceneLike } from '../fonts/textNodeProbe';
 import type { SdfPrewarm } from './sdfPrewarm';
-
-interface SceneLike {
-  getAllNodes(): ReadonlyMap<string, BaseNode>;
-  subscribeAll(cb: (dirtyIds: ReadonlySet<string>) => void): () => void;
-}
 
 interface AttachSdfReBakeObserverOpts {
   scene: SceneLike;
@@ -169,33 +165,9 @@ export function attachSdfReBakeObserver(
     }
   };
 
-  // Initial pass over the already-loaded doc (see runReBakePass doc).
-  runReBakePass();
-
-  const innerUnsub = scene.subscribeAll((dirtyIds) => {
-    const textTouched = hasTextNodeIn(scene, dirtyIds);
-    if (!textTouched) return;
-    runReBakePass();
-  });
-
-  return () => {
-    innerUnsub();
-  };
-}
-
-/**
- * Quick predicate: do any of the dirty ids reference a node that currently
- * carries a `text` component? Bulk of mutations on a typical edit session
- * are non-text (selection, viewport, etc.) — this short-circuits cheaply
- * before we do the full doc rescan.
- */
-function hasTextNodeIn(scene: SceneLike, dirtyIds: ReadonlySet<string>): boolean {
-  const all = scene.getAllNodes();
-  for (const id of dirtyIds) {
-    const node = all.get(id);
-    if (node && hasComponent(node, 'text')) return true;
-  }
-  return false;
+  // Initial pass over the already-loaded doc (see runReBakePass doc) + the
+  // text-node-gated subscription.
+  return attachTextNodeProbe(scene, runReBakePass);
 }
 
 /**

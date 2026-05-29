@@ -2,6 +2,7 @@ import * as hb from 'harfbuzzjs';
 import { fontTupleKey as keyOf } from '@repo/engine/nodes';
 import { loadHarfBuzz } from './loader';
 import { isCodepointCoveredByFont } from './coverageCheck';
+import { parseCssUnicodeRange } from './unicodeRange';
 import { calculateActiveFontCap } from '../sdf/calculateActiveFontCap';
 
 /**
@@ -363,7 +364,7 @@ export async function registerFont(
         throw e;
       }
 
-      const unicodeRanges = unicodeRange ? parseUnicodeRangeForRegistry(unicodeRange) : undefined;
+      const unicodeRanges = unicodeRange ? parseCssUnicodeRange(unicodeRange) : undefined;
       const entry: RegisteredFont = {
         family,
         weight,
@@ -743,32 +744,6 @@ async function registerBrowserFontFace(
   await fontFace.load();
   fonts.add(fontFace);
   return fontFace;
-}
-
-/**
- * Parser local to the registry — returns the same shape `parseUnicodeRange`
- * in `fonts/fontLoader.ts` produces, but lives here so the registry stays
- * free of a circular import to the loader. (Both files share the same
- * underlying CSS syntax; small duplication preferred over a dependency
- * cycle.)
- */
-function parseUnicodeRangeForRegistry(rangeText: string): readonly (readonly [number, number])[] {
-  const out: Array<readonly [number, number]> = [];
-  const pattern = /U\+([0-9A-Fa-f?]+)(?:-([0-9A-Fa-f?]+))?/g;
-  for (const m of rangeText.matchAll(pattern)) {
-    const startHex = m[1]!;
-    const endHex = m[2];
-    const start = parseInt(startHex.replace(/\?/g, '0'), 16);
-    const end = endHex
-      ? parseInt(endHex.replace(/\?/g, 'F'), 16)
-      : startHex.includes('?')
-        ? parseInt(startHex.replace(/\?/g, 'F'), 16)
-        : start;
-    if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
-      out.push([start, end] as const);
-    }
-  }
-  return out;
 }
 
 function makeStubFontFace(family: string): FontFace {

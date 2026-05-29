@@ -14,7 +14,7 @@
  */
 import * as PIXI from 'pixi.js';
 import { getMsdfFontFamily } from '../msdf';
-import { msdfBitmapCacheKeyFromFamily } from '../keys';
+import { getCachedMsdfBitmapFontByFamily } from '../keys';
 import type { LayoutRun } from '../types';
 
 /**
@@ -121,7 +121,5 @@ function pixiLinePositionYShift(font: PIXI.BitmapFont): number {
  * bake hasn't completed yet (caller falls back to the lineTopY default).
  */
 export function lookupBitmapFont(bitmapFontFamily: string): PIXI.BitmapFont | null {
-  const key = msdfBitmapCacheKeyFromFamily(bitmapFontFamily);
-  if (!PIXI.Cache.has(key)) return null;
-  return (PIXI.Cache.get(key) as PIXI.BitmapFont | undefined) ?? null;
+  return getCachedMsdfBitmapFontByFamily(bitmapFontFamily) ?? null;
 }

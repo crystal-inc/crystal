@@ -1,7 +1,6 @@
-import { Cache, type BitmapFont } from 'pixi.js';
 import type { LetterSpacingValue, LineHeightValue } from './types';
 import { graphemeBoundaries } from './graphemeBoundaries';
-import { msdfBitmapCacheKeyFromFamily } from './keys';
+import { getCachedMsdfBitmapFontByFamily } from './keys';
 import { getMsdfFontFamily } from './msdf';
 
 /**
@@ -13,6 +12,14 @@ import { getMsdfFontFamily } from './msdf';
  * its exact `lineHeight` ratio.
  */
 export const AUTO_LINE_HEIGHT_MULTIPLIER = 1.2;
+
+/**
+ * Default font size (px) used as the cold-start fallback when no `fontSize`
+ * mark is resolvable — empty-paragraph line-height seeding (`layout.ts`) and
+ * caret sizing with no adjacent run (`caretPosition.ts`). Matches the text
+ * schema's default `fontSize`.
+ */
+export const DEFAULT_FONT_SIZE = 16;
 
 /**
  * Resolve a `lineHeight` mark value to a pixel height.
@@ -44,12 +51,9 @@ export function resolveLineHeight(
   if (fontFamily !== undefined && fontWeight !== undefined && fontItalic !== undefined) {
     const bitmapFontFamily = getMsdfFontFamily(fontFamily, fontWeight, fontItalic);
     if (bitmapFontFamily) {
-      const cacheKey = msdfBitmapCacheKeyFromFamily(bitmapFontFamily);
-      if (Cache.has(cacheKey)) {
-        const font = Cache.get(cacheKey) as BitmapFont | undefined;
-        if (font && font.baseMeasurementFontSize > 0) {
-          return fontSize * (font.lineHeight / font.baseMeasurementFontSize);
-        }
+      const font = getCachedMsdfBitmapFontByFamily(bitmapFontFamily);
+      if (font && font.baseMeasurementFontSize > 0) {
+        return fontSize * (font.lineHeight / font.baseMeasurementFontSize);
       }
     }
   }

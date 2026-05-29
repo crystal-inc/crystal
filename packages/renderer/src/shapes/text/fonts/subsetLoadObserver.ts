@@ -29,14 +29,10 @@
  *   without waiting for a mutation. Otherwise the bug "appears" only on
  *   first edit.
  */
-import { hasComponent, parseFontTupleKey, scanDocCodepoints, type BaseNode } from '@repo/engine/nodes';
+import { parseFontTupleKey, scanDocCodepoints } from '@repo/engine/nodes';
 import { isCodepointCovered, isBundledFont } from '../harfbuzzjs/fontRegistry';
 import type { FontLoader } from './fontLoader';
-
-interface SceneLike {
-  getAllNodes(): ReadonlyMap<string, BaseNode>;
-  subscribeAll(cb: (dirtyIds: ReadonlySet<string>) => void): () => void;
-}
+import { attachTextNodeProbe, type SceneLike } from './textNodeProbe';
 
 interface AttachSubsetLoadObserverOpts {
   scene: SceneLike;
@@ -106,20 +102,7 @@ export function attachSubsetLoadObserver(
     }
   };
 
-  // Initial probe so open-with-uncovered-text loads subsets immediately.
-  probe();
-
-  return scene.subscribeAll((dirtyIds) => {
-    if (!hasTextNodeIn(scene, dirtyIds)) return;
-    probe();
-  });
-}
-
-function hasTextNodeIn(scene: SceneLike, dirtyIds: ReadonlySet<string>): boolean {
-  const all = scene.getAllNodes();
-  for (const id of dirtyIds) {
-    const node = all.get(id);
-    if (node && hasComponent(node, 'text')) return true;
-  }
-  return false;
+  // Initial probe so open-with-uncovered-text loads subsets immediately, plus
+  // the text-node-gated subscription.
+  return attachTextNodeProbe(scene, probe);
 }

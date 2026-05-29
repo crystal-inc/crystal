@@ -29,7 +29,9 @@
 import type * as hb from 'harfbuzzjs';
 import type { LayoutResult } from '../types';
 import { getActiveFontStore } from '../sdf/activeFontStore';
+import { sdfFontKeyForHash } from '../sdf/sdfBitmapFontStore';
 import { getRegistered, isBundledFont, type RegisteredFont } from '../harfbuzzjs/fontRegistry';
+import { glyphIdCovers } from '../harfbuzzjs/coverageCheck';
 import { getHarfBuzz } from '../harfbuzzjs/loader';
 
 export function ensureBundledGlyphPaths(layout: LayoutResult): void {
@@ -48,7 +50,7 @@ export function ensureBundledGlyphPaths(layout: LayoutResult): void {
   const registered = getRegistered(family, weight, italic);
   if (!registered) return;
 
-  const key = { family, fontHash: registered.hash, weight, italic, axesKey: '' };
+  const key = sdfFontKeyForHash(family, registered.hash, weight, italic);
   const existing = store.getPaths(key);
 
   // Codepoints used across the node (single font, possibly many runs) that
@@ -79,7 +81,7 @@ export function ensureBundledGlyphPaths(layout: LayoutResult): void {
     const gid = registered.font.nominalGlyph(cp);
     // cmap miss / .notdef — codepoint the bundled face doesn't cover (e.g.
     // CJK, which the system-fallback chain fills). Nothing to stroke.
-    if (gid === undefined || gid === 0) continue;
+    if (!glyphIdCovers(gid)) continue;
     let path: string;
     try {
       path = registered.font.glyphToPath(gid);

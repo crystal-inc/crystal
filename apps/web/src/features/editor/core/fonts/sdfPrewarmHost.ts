@@ -11,6 +11,7 @@ import {
   getMsdfFontFamily,
   hasMsdfFont,
   seedStaticAtlasAtlasState,
+  sdfFontKeyForHash,
   SDF_PXRANGE,
   MSDF_GLYPH_SIZE,
   type RegisteredFont,
@@ -327,13 +328,12 @@ export function initSdfPrewarmHost(): void {
       if (bitmapFontFamily) {
         seedStaticAtlasAtlasState({
           store: bitmapFontStore,
-          fontStoreKey: {
-            family: entry.family,
-            fontHash: entry.hash,
-            weight: entry.weight,
-            italic: entry.italic,
-            axesKey: '',
-          },
+          fontStoreKey: sdfFontKeyForHash(
+            entry.family,
+            entry.hash,
+            entry.weight,
+            entry.italic,
+          ),
           bitmapFontFamily,
         });
       }

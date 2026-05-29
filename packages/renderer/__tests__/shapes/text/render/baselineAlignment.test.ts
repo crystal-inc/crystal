@@ -44,8 +44,11 @@ vi.mock('../../../../src/shapes/text/msdf', () => ({
 }));
 
 // Use the REAL key builder so the Cache key round-trips exactly as production.
+// `getCachedMsdfBitmapFontByFamily` mirrors the real helper's peek through the
+// (mocked) Cache so callers that switched to it resolve from `fontTable`.
 vi.mock('../../../../src/shapes/text/keys', () => ({
   msdfBitmapCacheKeyFromFamily: (s: string) => `${s}-bitmap`,
+  getCachedMsdfBitmapFontByFamily: (s: string) => fontTable.get(`${s}-bitmap`) ?? undefined,
 }));
 
 import {

@@ -100,6 +100,7 @@ export {
 export { buildDynamicBitmapFont } from './shapes/text/sdf/sdfFontBuilder';
 export {
   createSdfBitmapFontStore,
+  sdfFontKeyForHash,
   type SdfBitmapFontStore,
 } from './shapes/text/sdf/sdfBitmapFontStore';
 export { calculateActiveFontCap } from './shapes/text/sdf/calculateActiveFontCap';

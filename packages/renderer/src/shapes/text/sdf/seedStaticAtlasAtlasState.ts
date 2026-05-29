@@ -18,8 +18,7 @@
  * its new page — Page 1 becomes a fresh runtime-owned atlas page for any
  * newly-typed codepoints, while the static Page 0 stays untouched.
  */
-import { Cache, type BitmapFont } from 'pixi.js';
-import { msdfBitmapCacheKeyFromFamily } from '../keys';
+import { getCachedMsdfBitmapFontByFamily } from '../keys';
 import type { SdfBitmapFontStore, SdfFontKey } from './sdfBitmapFontStore';
 import { AtlasPageAllocator } from './atlasPageAllocator';
 
@@ -45,8 +44,7 @@ interface SeedStaticAtlasAtlasStateInput {
 export function seedStaticAtlasAtlasState(input: SeedStaticAtlasAtlasStateInput): boolean {
   if (input.store.getAtlasState(input.fontStoreKey)) return false;
 
-  const cacheKey = msdfBitmapCacheKeyFromFamily(input.bitmapFontFamily);
-  const font = Cache.has(cacheKey) ? (Cache.get(cacheKey) as BitmapFont | undefined) : undefined;
+  const font = getCachedMsdfBitmapFontByFamily(input.bitmapFontFamily);
   if (!font) return false;
 
   const pageTexture = font.pages[0]?.texture;

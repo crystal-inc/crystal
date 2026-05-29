@@ -1,7 +1,7 @@
 import * as PIXI from 'pixi.js';
 import { parseColorToTint } from '../render/textShapeHelpers';
 import type { LayoutRun } from '../types';
-import { msdfBitmapCacheKeyFromFamily } from '../keys';
+import { getCachedMsdfBitmapFontByFamily } from '../keys';
 import { getMsdfFontFamily } from './msdfFontRegistry';
 
 // Which characters in `text` the BitmapFont's `chars` dict doesn't have —
@@ -13,10 +13,8 @@ import { getMsdfFontFamily } from './msdfFontRegistry';
 // `collectRunMissingCodepoints` (codepoints for the readiness check) so the
 // paint decision and the readiness decision never disagree.
 function missingCharsFor(bitmapFontFamily: string, text: string): string[] | null {
-  if (!PIXI.Cache?.has) return null;
-  const cacheKey = msdfBitmapCacheKeyFromFamily(bitmapFontFamily);
-  if (!PIXI.Cache.has(cacheKey)) return null;
-  const font = PIXI.Cache.get(cacheKey);
+  const font = getCachedMsdfBitmapFontByFamily(bitmapFontFamily);
+  if (!font) return null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const chars = font ? ((font as any).chars as Record<string, unknown> | undefined) : undefined;
   if (!chars) return null;

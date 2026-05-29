@@ -27,6 +27,7 @@
 import axios from 'axios';
 import { fontTupleKey as keyOf } from '@repo/engine/nodes';
 import { registerFont } from '../harfbuzzjs/fontRegistry';
+import { parseCssUnicodeRange, rangesCover } from '../harfbuzzjs/unicodeRange';
 import type { FontManifest, FontManifestEntry } from './manifest';
 import { loadCachedFontBinary, persistFont, touchFont } from './fontPersistence';
 
@@ -287,47 +288,21 @@ function labelFromUrl(url: string): string {
 /** Parsed unicode-range — sorted, non-overlapping `[start, end]` pairs. */
 type CodepointRanges = ReadonlyArray<readonly [number, number]>;
 
-const UNICODE_RANGE_TOKEN_PATTERN = /U\+([0-9A-Fa-f?]+)(?:-([0-9A-Fa-f?]+))?/g;
-
 /**
- * Parse a CSS `unicode-range` descriptor into an array of `[start, end]`
- * codepoint pairs. Handles:
- *   - Single codepoint: `U+0041` → `[[0x41, 0x41]]`
- *   - Range: `U+0000-007F` → `[[0, 0x7F]]`
- *   - Wildcard: `U+25??` → `[[0x2500, 0x25FF]]`
- *   - Comma list: `U+0100-017F, U+1E00-1EFF` → both ranges
- *
- * Wildcards expand `?` to `0` (low bound) and `F` (high bound). Empty / no
- * matches returns a single full-Unicode range `[[0, 0x10FFFF]]` (defensive
- * — caller treats this as "full coverage").
+ * Parse a CSS `unicode-range` descriptor into `[start, end]` codepoint pairs,
+ * applying the loader's full-Unicode default (`[[0, 0x10FFFF]]`) on empty /
+ * no-match input — the loader treats "no declared range" as full coverage.
+ * The actual token parsing lives in the dependency-free
+ * `harfbuzzjs/unicodeRange` leaf module (shared with the registry, which keeps
+ * the bare `[]`-on-empty semantic).
  */
 export function parseUnicodeRange(rangeText: string): CodepointRanges {
-  const out: Array<[number, number]> = [];
-  const matches = rangeText.matchAll(UNICODE_RANGE_TOKEN_PATTERN);
-  for (const match of matches) {
-    const startHex = match[1]!;
-    const endHex = match[2];
-    const start = parseInt(startHex.replace(/\?/g, '0'), 16);
-    const end = endHex
-      ? parseInt(endHex.replace(/\?/g, 'F'), 16)
-      : startHex.includes('?')
-        ? parseInt(startHex.replace(/\?/g, 'F'), 16)
-        : start;
-    if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
-      out.push([start, end]);
-    }
-  }
-  if (out.length === 0) return [[0, 0x10ffff]];
-  return out;
+  const parsed = parseCssUnicodeRange(rangeText);
+  if (parsed.length === 0) return [[0, 0x10ffff]];
+  return parsed;
 }
 
-/** True if `codepoint` is covered by any of the parsed ranges. */
-export function rangesCover(ranges: CodepointRanges, codepoint: number): boolean {
-  for (const [start, end] of ranges) {
-    if (codepoint >= start && codepoint <= end) return true;
-  }
-  return false;
-}
+export { rangesCover };
 
 const DEFAULT_WEIGHT = 400;
 
