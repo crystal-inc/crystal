@@ -1,0 +1,72 @@
+[
+  {
+    "type": "FRAME",
+    "width": 800,
+    "height": 600,
+    "x": 0,
+    "y": 0
+  },
+  {
+    "type": "RECTANGLE",
+    "x": 16,
+    "y": 69,
+    "width": 240,
+    "height": 120,
+    "fills": [
+      {
+        "type": "SOLID",
+        "color": {
+          "r": 0.30980392156862746,
+          "g": 0.27450980392156865,
+          "b": 0.8980392156862745
+        },
+        "opacity": 1
+      }
+    ],
+    "topLeftRadius": 12,
+    "topRightRadius": 12,
+    "bottomRightRadius": 12,
+    "bottomLeftRadius": 12
+  },
+  {
+    "type": "RECTANGLE",
+    "x": 16,
+    "y": 205,
+    "width": 64,
+    "height": 64,
+    "fills": [
+      {
+        "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+        "type": "IMAGE",
+        "scaleMode": "FILL",
+        "imageHash": null
+      }
+    ],
+    "name": "IMAGE",
+    "topLeftRadius": 0,
+    "topRightRadius": 0,
+    "bottomRightRadius": 0,
+    "bottomLeftRadius": 0
+  },
+  {
+    "x": 16,
+    "y": 16,
+    "width": 173,
+    "height": 36,
+    "type": "TEXT",
+    "characters": "Hello Spike",
+    "fills": [
+      {
+        "type": "SOLID",
+        "color": {
+          "r": 0.10196078431372549,
+          "g": 0.10196078431372549,
+          "b": 0.10196078431372549
+        },
+        "opacity": 1
+      }
+    ],
+    "fontSize": 32,
+    "fontFamily": "Arial, sans-serif"
+  }
+]
