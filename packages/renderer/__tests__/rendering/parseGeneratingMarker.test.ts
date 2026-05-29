@@ -100,6 +100,21 @@ describe('parseGeneratingMarker', () => {
     ).toEqual({ kind: 'element', id: 'e1b', bounds: BOUNDS, shape: 'bars' });
   });
 
+  it('accepts an element skeleton marker with an image shape (Stitch image placeholder)', () => {
+    expect(
+      parseGeneratingMarker({ kind: 'element', id: 'eImg', bounds: BOUNDS, shape: 'image' }),
+    ).toEqual({ kind: 'element', id: 'eImg', bounds: BOUNDS, shape: 'image' });
+  });
+
+  it('accepts an image-shape element marker WITHOUT bounds (resolved live from scene)', () => {
+    expect(parseGeneratingMarker({ kind: 'element', id: 'eImg2', shape: 'image' })).toEqual({
+      kind: 'element',
+      id: 'eImg2',
+      bounds: undefined,
+      shape: 'image',
+    });
+  });
+
   it('accepts an element skeleton marker with a surface shape (flat container ghost)', () => {
     expect(
       parseGeneratingMarker({ kind: 'element', id: 'e1c', bounds: BOUNDS, shape: 'surface' }),
