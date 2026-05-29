@@ -11,7 +11,8 @@
     "./shapes/text/caretPosition": "./src/shapes/text/caretPosition.ts",
     "./shapes/text/logicalToPhysical": "./src/shapes/text/logicalToPhysical.ts",
     "./shapes/text/selectionRects": "./src/shapes/text/selectionRects.ts",
-    "./shapes/text/hitTest": "./src/shapes/text/hitTest.ts"
+    "./shapes/text/hitTest": "./src/shapes/text/hitTest.ts",
+    "./sdfWorker": "./src/shapes/text/sdf/sdfWorker.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -20,10 +21,14 @@
     "lint": "eslint . --max-warnings 0"
   },
   "dependencies": {
+    "@mapbox/shelf-pack": "^3.2.0",
     "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
-    "pixi.js": "^8.9.2",
+    "axios": "catalog:",
+    "harfbuzzjs": "^1.2.0",
+    "msdfgen-wasm": "^1.0.0",
+    "pixi.js": "^8.18.1",
     "y-prosemirror": "catalog:prosemirror",
     "yjs": "^13.6.30"
   },
@@ -31,6 +36,7 @@
     "@fast-check/vitest": "catalog:testing",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "fake-indexeddb": "^6.0.0",
     "fast-check": "catalog:testing",
     "jsdom": "catalog:testing",
     "typescript": "catalog:typescript-5",

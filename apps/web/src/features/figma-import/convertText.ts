@@ -36,6 +36,17 @@ export function parseFontWeight(style: string | undefined): number {
 }
 
 /**
+ * Italic lives in the same `fontName.style` string as the weight (e.g.
+ * "Bold Italic", "Medium Italic"). The engine carries it as a separate
+ * `fontStyle` mark ('normal' | 'italic') which the doc scanners read to pick
+ * the italic atlas slot — so a `.fig` italic run must set it explicitly or it
+ * paints upright.
+ */
+export function parseFontStyle(style: string | undefined): 'normal' | 'italic' {
+  return style?.toLowerCase().includes('italic') ? 'italic' : 'normal';
+}
+
+/**
  * Map external textAutoResize enum to the engine's 4-state union.
  *
  *   - 'NONE'              → 'fixed'        (width and height fixed, wraps)
@@ -190,6 +201,7 @@ export function convertText(node: NodeChange): TextComponent {
   const fontSize = node.fontSize ?? 14;
   const fontFamily = node.fontName?.family ?? 'Inter';
   const fontWeight = parseFontWeight(node.fontName?.style);
+  const fontStyle = parseFontStyle(node.fontName?.style);
   const lineHeight = convertLineHeight(node.lineHeight);
   const letterSpacing = convertLetterSpacing(node.letterSpacing);
   const textDecoration = convertTextDecoration(node.textDecoration);
@@ -215,6 +227,7 @@ export function convertText(node: NodeChange): TextComponent {
     { type: 'fontSize',       attrs: { value: fontSize,       variableRef: null } },
     { type: 'fontFamily',     attrs: { value: fontFamily,     variableRef: null } },
     { type: 'fontWeight',     attrs: { value: fontWeight,     variableRef: null } },
+    { type: 'fontStyle',      attrs: { value: fontStyle,      variableRef: null } },
     { type: 'color',          attrs: { value: color,          variableRef: null } },
     { type: 'lineHeight',     attrs: { value: lineHeight,     variableRef: null } },
     { type: 'letterSpacing',  attrs: { value: letterSpacing,  variableRef: null } },
@@ -245,24 +258,28 @@ export function convertText(node: NodeChange): TextComponent {
 
   const paragraphAttrs = { textAlign, paragraphSpacing, paragraphIndent };
 
-  // listSpacing is read off the source node for completeness; it lives on
-  // list_item attrs, and today the importer always emits a single paragraph
-  // with no list wrapper, so there is no list_item to stamp it onto. Kept as
-  // a captured-but-unused expression so the static analyzer flags the unused
-  // read path if we ever drop it before learning to detect list structure.
-  void (typeof node.listSpacing === 'number' ? node.listSpacing : 0);
-
+  // `.fig` stores hard line breaks as line-break characters inside `characters`.
+  // The schema has no inline break node — the editor models each break as its
+  // own paragraph (Enter = new paragraph), and the layout only breaks BETWEEN
+  // paragraphs (an inline '\n' tokenizes as collapsible whitespace, not a
+  // break). So split into one paragraph per line; otherwise multi-line text
+  // imports collapsed onto a single line. `''.split(...)` yields `['']`, which
+  // keeps the empty-text case as one empty paragraph (PM needs >= 1 block).
+  //
+  // Split on every line-break code point \u2014 the set Python's str.splitlines()
+  // recognises, broader than JS's LineTerminator (\n \r U+2028 U+2029): CRLF
+  // (first, so it counts as one break not two), LF, CR, VT (U+000B), FF
+  // (U+000C), FS/GS/RS (U+001C-U+001E), NEL (U+0085), LS (U+2028), PS (U+2029).
+  // Figma emits \n (Enter) and U+2028 (Shift+Enter); the rest guard against
+  // text pasted in from other sources.
+  const lines = characters.split(/\r\n|[\n\r\v\f\x1c\x1d\x1e\u0085\u2028\u2029]/);
   const docJson = {
     type: 'doc',
-    content: [
-      {
-        type: 'paragraph',
-        attrs: paragraphAttrs,
-        content: characters.length > 0
-          ? [{ type: 'text', marks, text: characters }]
-          : [],
-      },
-    ],
+    content: lines.map((line) => ({
+      type: 'paragraph',
+      attrs: paragraphAttrs,
+      content: line.length > 0 ? [{ type: 'text', marks, text: line }] : [],
+    })),
   };
 
   // y-prosemirror requires a real Y.Doc; SceneGraph will round-trip the
