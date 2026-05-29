@@ -2,58 +2,94 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ORPCError } from '@orpc/client';
+import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
 import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
 import { sampleTree } from '../convert/fixtures/sampleTree';
 
-// Mock ONLY the network I/O boundary. The real `importWebPage` orchestration
-// (convert → open WorkspaceDoc via fake-indexeddb → insert) runs end-to-end.
+// Mock ONLY the network I/O boundary (`renderWebLayers`). The real
+// `importWebPage` orchestration (convert → open WorkspaceDoc via
+// fake-indexeddb → insert) runs end-to-end, and the real `captureErrorMessage`
+// keeps mapping coded errors to friendly text.
 const renderWebLayers = vi.fn();
-vi.mock('@/features/web-import/api/captureClient', () => ({
-  renderWebLayers: (url: string, width?: number) => renderWebLayers(url, width),
-}));
+vi.mock('@/features/web-import/api/captureClient', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/web-import/api/captureClient')>();
+  return {
+    ...actual,
+    renderWebLayers: (url: string, width?: number) => renderWebLayers(url, width),
+  };
+});
+
+function captureResult(
+  layerTree: WebImportLayerTree,
+  warnings: CaptureResult['warnings'] = [],
+): CaptureResult {
+  return { layerTree, warnings, metrics: { captureMs: 10, viewportWidth: 1440 } };
+}
+
+async function typeAndImport(url: string) {
+  const user = userEvent.setup();
+  await user.type(screen.getByPlaceholderText('https://example.com'), url);
+  await user.click(screen.getByRole('button', { name: 'Import from web' }));
+  return user;
+}
 
 describe('ImportFromWebButton', () => {
   beforeEach(() => {
     renderWebLayers.mockReset();
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
   afterEach(() => {
     cleanup();
   });
 
-  it('imports the typed URL into a fresh workspace and reports the id', async () => {
-    renderWebLayers.mockResolvedValue(sampleTree);
+  it('navigates immediately on a clean import (no warnings)', async () => {
+    renderWebLayers.mockResolvedValue(captureResult(sampleTree));
     const onImported = vi.fn();
-    const user = userEvent.setup();
 
     render(<ImportFromWebButton onImported={onImported} />);
+    await typeAndImport('https://example.com');
 
-    const input = screen.getByPlaceholderText('https://example.com');
-    await user.type(input, 'https://example.com');
-    await user.click(screen.getByRole('button', { name: 'Import from web' }));
-
-    await waitFor(() =>
-      expect(onImported).toHaveBeenCalledWith(expect.any(String)),
-    );
+    await waitFor(() => expect(onImported).toHaveBeenCalledWith(expect.any(String)));
     expect(renderWebLayers).toHaveBeenCalledWith('https://example.com', undefined);
+    // No warning summary, no manual "Open workspace" gate.
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('surfaces an error and does not navigate when capture rejects', async () => {
-    renderWebLayers.mockRejectedValue(new Error('Failed to reach the page'));
+  it('shows a warning summary and waits for the user before navigating', async () => {
+    renderWebLayers.mockResolvedValue(
+      captureResult(sampleTree, [
+        { code: 'PAGE_TRUNCATED', severity: 'warning', message: 'Page was truncated.' },
+      ]),
+    );
     const onImported = vi.fn();
-    const user = userEvent.setup();
 
     render(<ImportFromWebButton onImported={onImported} />);
+    await typeAndImport('https://example.com');
 
-    await user.type(
-      screen.getByPlaceholderText('https://example.com'),
-      'https://broken.example',
-    );
-    await user.click(screen.getByRole('button', { name: 'Import from web' }));
+    // The summary appears with the count + the warning list...
+    const status = await screen.findByRole('status');
+    expect(status.textContent).toContain('Imported with 1 warning');
+    expect(status.textContent).toContain('Page was truncated.');
+    // ...and navigation has NOT happened yet — the user must see the warnings.
+    expect(onImported).not.toHaveBeenCalled();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Open workspace' }));
+    expect(onImported).toHaveBeenCalledWith(expect.any(String));
+  });
+
+  it('shows a friendly message for a coded oRPC error', async () => {
+    renderWebLayers.mockRejectedValue(new ORPCError('UNSAFE_URL'));
+    const onImported = vi.fn();
+
+    render(<ImportFromWebButton onImported={onImported} />);
+    await typeAndImport('https://blocked.example');
 
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('Failed to reach the page');
+    expect(alert.textContent).toContain("That URL can't be imported (blocked for safety).");
     expect(onImported).not.toHaveBeenCalled();
   });
 

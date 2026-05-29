@@ -1,11 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
 import { importWebPage } from '@/features/web-import/core/importWebPage';
 import { sampleTree } from '../convert/fixtures/sampleTree';
+
+function captureResult(
+  layerTree: WebImportLayerTree,
+  warnings: CaptureResult['warnings'] = [],
+): CaptureResult {
+  return {
+    layerTree,
+    warnings,
+    metrics: { captureMs: 12, viewportWidth: 1440 },
+  };
+}
 
 describe('importWebPage', () => {
   it('renders (injected fake), converts, and inserts into a fresh workspace', async () => {
     const { workspaceId, doc } = await importWebPage('https://example.com', {
-      render: async () => sampleTree,
+      render: async () => captureResult(sampleTree),
     });
 
     expect(typeof workspaceId).toBe('string');
@@ -22,10 +34,58 @@ describe('importWebPage', () => {
     await importWebPage('https://example.com/page', {
       render: async (url) => {
         seenUrl = url;
-        return sampleTree;
+        return captureResult(sampleTree);
       },
     });
 
     expect(seenUrl).toBe('https://example.com/page');
+  });
+
+  it('reports no warnings for a clean capture + conversion', async () => {
+    const { warnings } = await importWebPage('https://example.com', {
+      render: async () => captureResult(sampleTree),
+    });
+    expect(warnings).toEqual([]);
+  });
+
+  it('merges the server capture warnings with the client convert warnings', async () => {
+    // A tree whose image references a MISSING asset → the converter emits a
+    // client-side fidelity warning. The server warnings are injected directly.
+    const treeWithMissingAsset: WebImportLayerTree = {
+      root: {
+        kind: 'frame',
+        name: 'Root',
+        rect: { x: 0, y: 0, width: 100, height: 100 },
+        opacity: 1,
+        fills: [],
+        cornerRadius: 0,
+        children: [
+          {
+            kind: 'image',
+            name: 'Broken image',
+            rect: { x: 0, y: 0, width: 50, height: 50 },
+            opacity: 1,
+            fills: [],
+            cornerRadius: 0,
+            assetId: 'missing-asset',
+          },
+        ],
+      },
+      assets: [],
+    };
+
+    const { warnings } = await importWebPage('https://example.com', {
+      render: async () =>
+        captureResult(treeWithMissingAsset, [
+          { code: 'PAGE_TRUNCATED', severity: 'warning', message: 'Page was truncated at 4000px.' },
+          { code: 'UNSUPPORTED_NODE', severity: 'info', message: 'Skipped a <video> element.' },
+        ]),
+    });
+
+    // Server messages first, then convert warnings.
+    expect(warnings).toContain('Page was truncated at 4000px.');
+    expect(warnings).toContain('Skipped a <video> element.');
+    expect(warnings.some((w) => w.includes('Image asset missing for "Broken image"'))).toBe(true);
+    expect(warnings.length).toBe(3);
   });
 });
