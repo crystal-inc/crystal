@@ -64,14 +64,14 @@ export const AI_PINK = 0xec4899; // rose-500
 // Generating overlay — the AI "generation theatre" treatment drawn over
 // `ai/generating/*` keyed presence by `GeneratingOverlayRenderer` (UI layer),
 // animated via tick(). Two parts:
-//   - FRAME marker → a flowing grey↔pink HALFTONE DOT-WAVE filling the frame's
-//     bounds (the hero AI signal) + a SUBTLE sharp pink accent border.
-//   - ELEMENT marker → a CLEAN theme-aware GREY skeleton (box or stacked bars)
-//     with a gentle opacity breathe. No halftone on elements.
+//   - FRAME marker → an EDGE-only pink glow fading inward from the frame's
+//     border (the content area stays clear) + a SUBTLE sharp pink accent line.
+//     No dot field on the frame.
+//   - ELEMENT marker → a field of SMALL grey↔pink dots filling the element's
+//     shape, each dot driven by organic PERLIN noise. The dots ARE the skeleton.
 //
 // The frame border is SHARP-cornered (radius 0) — the frame itself has sharp
-// corners, so a rounded overlay border would read as a mismatch. It's a quiet
-// accent now (thin, low pulse); the halftone is the hero.
+// corners, so a rounded overlay border would read as a mismatch.
 export const GENERATING_BORDER_COLOR = AI_PINK;
 export const GENERATING_BORDER_WIDTH = 1.5;
 /** Border-alpha pulse: ~1.2s period, oscillating between these bounds (subtle). */
@@ -79,62 +79,51 @@ export const GENERATING_PULSE_PERIOD_MS = 1200;
 export const GENERATING_PULSE_MIN_ALPHA = 0.18;
 export const GENERATING_PULSE_MAX_ALPHA = 0.4;
 
-// --- Frame halftone dot-wave (the hero) --------------------------------------
-// A field of dots filling the generating frame, drawn with plain PixiJS
-// `Graphics` (one circle per grid cell, redrawn each tick). Each dot's RADIUS +
-// COLOR + ALPHA is driven by a flowing wave field computed in JS (`halftoneWave`
-// in generatingOverlayPhase.ts): low wave → small dim grey dots, high wave →
-// large pink dots, so bright bands sweep across the frame. Reads as a premium,
-// techy "AI is generating" texture. These are the dials.
-//
-// Graphics (not a GLSL Filter) so it's reliable, debuggable, and the wave math
-// is unit-testable. Perf note: at HALFTONE_SPACING px a 1440×1024 frame is
-// ~(1440/20)×(1024/20) ≈ 72×51 ≈ 3700 dots — acceptable for the 1 generating
-// frame at a time the agent produces. Bump the spacing if a lighter field is
-// wanted.
-//
-// `AI_PINK` (0xec4899) is the high-wave colour. `HALFTONE_COLOR_LO` is the dim
-// grey of low-wave dots (slightly blue-grey so it reads cool, not muddy).
-export const HALFTONE_COLOR_LO = 0x3a3a40;
-/** Cell pitch (screen px) of the dot grid — smaller = finer halftone (more
- *  dots). 20px keeps the dot count reasonable for a full-screen frame. */
-export const HALFTONE_SPACING = 20;
-/** Max dot radius as a fraction of the cell pitch (≤ 0.5 keeps dots inside
- *  their cell; ~0.46 lets peak dots nearly kiss without merging). */
-export const HALFTONE_MAX_RADIUS_FRAC = 0.46;
-/** Wave animation speed (radians/sec advanced into the sine field). */
-export const HALFTONE_SPEED = 1.6;
-/** Overall texture intensity (peak dot alpha multiplier) — keep it a texture,
- *  not a wall. ~0.6 reads premium without obscuring the frame. */
-export const HALFTONE_INTENSITY = 0.6;
-/** Spatial frequencies (radians per cell) of the two combined sine waves — a
- *  diagonal primary + a slower cross wave for an organic flowing field. */
-export const HALFTONE_FREQ_X = 0.42;
-export const HALFTONE_FREQ_Y = 0.32;
-export const HALFTONE_FREQ2_X = -0.18;
-export const HALFTONE_FREQ2_Y = 0.27;
+// --- Frame edge glow (edges only — content area stays clear) ------------------
+// The frame "generating" treatment is an EDGE glow: four inward linear-gradient
+// strips (top / bottom / left / right) in AI_PINK, fading edge → transparent
+// over FRAME_EDGE_GLOW_SIZE_PX, drawn with plain `Graphics` quad gradients.
+// Strongest at the border, transparent toward the center, so the frame's content
+// area reads clearly while the perimeter signals "AI is working here". The glow
+// gently breathes (it shares the border-alpha pulse). NO dots on the frame.
+export const FRAME_EDGE_GLOW_COLOR = AI_PINK;
+/** How far the glow reaches inward from each edge (screen px). */
+export const FRAME_EDGE_GLOW_SIZE_PX = 80;
+/** Peak glow alpha at the very edge (fades to 0 toward the center). */
+export const FRAME_EDGE_GLOW_ALPHA = 0.35;
 
-// --- Element skeletons (clean grey, no pink) ---------------------------------
-// A clean theme-aware GREY base shape (box for image-ish, stacked bars for
-// text-ish) with a gentle global-opacity BREATHE so it reads as "loading"
-// without any pink. On removal it quick-fades out (the driver swaps the
-// placeholder node for the real one, so the skeleton just vanishes).
+// --- Element dot-field skeleton (small dots, perlin-animated, grey↔pink) ------
+// The element skeleton is a field of SMALL dots filling the element's shape
+// (box → its rounded-rect; bars → the bar regions), drawn with plain `Graphics`
+// (one circle per grid cell, redrawn each tick). Each dot's value `v ∈ [0,1]`
+// comes from organic PERLIN noise over (cellX*freq, cellY*freq, t*speed) — NOT a
+// sine wave — so the field flows like a living grey-pink cloud. Per dot:
+//   radius = SKELETON_DOT_MAX_RADIUS_FRAC * spacing * v
+//   colour = lerp(SKELETON_DOT_COLOR_LO grey → AI_PINK) by v
+//   alpha  = (0.4 + 0.6*v) * SKELETON_DOT_INTENSITY
+// The dots ARE the skeleton (no flat grey rect underneath).
 //
-// Theme-aware neutral grey base. Light theme → light grey; dark theme → dark grey.
-export const SKELETON_BASE_LIGHT = 0xe2e2e2;
-export const SKELETON_BASE_DARK = 0x3a3a3a;
-/** Corner radius (screen px) for skeleton box shapes + bars. */
+// Perf note: small dots are cheap per element, but at 8px spacing a 220×140 card
+// ≈ 27×17 ≈ 460 dots; a few elements → a few thousand dots redrawn per tick.
+// Acceptable. If heavy, bump SKELETON_DOT_SPACING.
+export const SKELETON_DOT_COLOR_LO = 0x3a3a40;
+/** Cell pitch (screen px) of the element dot grid — small dots. */
+export const SKELETON_DOT_SPACING = 8;
+/** Max dot radius as a fraction of the cell pitch (small → ≈ 0.45). */
+export const SKELETON_DOT_MAX_RADIUS_FRAC = 0.45;
+/** Spatial frequency fed into perlin per cell — lower = larger, softer blobs. */
+export const SKELETON_DOT_NOISE_FREQ = 0.15;
+/** Perlin time-axis speed (units/sec) — how fast the cloud flows. */
+export const SKELETON_DOT_SPEED = 0.4;
+/** Overall dot-field alpha multiplier. */
+export const SKELETON_DOT_INTENSITY = 0.9;
+/** Corner radius (screen px) used to clip the box dot-field to a rounded rect. */
 export const SKELETON_RADIUS = 6;
-/** Gentle opacity breathe so the grey reads as "loading". Alpha oscillates
- *  between MIN and MAX on a sine over PERIOD. */
-export const SKELETON_BREATHE_MIN_ALPHA = 0.85;
-export const SKELETON_BREATHE_MAX_ALPHA = 1.0;
-export const SKELETON_BREATHE_PERIOD_MS = 1400;
-/** Text-bar skeleton geometry (screen px). */
+/** Text-bar skeleton geometry (screen px) — where the bar dot-fields sit. */
 export const SKELETON_BAR_HEIGHT = 12;
 export const SKELETON_BAR_GAP = 8;
 export const SKELETON_BAR_MAX = 3;
-/** Quick fade-out (ms) when a skeleton marker is removed — softens the pop. */
+/** Quick fade-out (ms) when a marker is removed — softens the pop. */
 export const GENERATING_REMOVE_FADE_MS = 120;
 
 // AI cursor — a roving pointer drawn over `ai/cursor/*` keyed presence by
