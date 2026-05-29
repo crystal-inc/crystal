@@ -1,10 +1,10 @@
 /**
- * Draw test for the Stitch-style IMAGE placeholder shape. Drives the
+ * Draw test for the PLAIN element placeholder ("kwadrat"). Drives the
  * `GeneratingOverlayRenderer` through its public surface — init with a minimal
- * fake context, push an `ai/generating/{id}` element marker with `shape: 'image'`,
- * tick — and asserts the BASE graphics recorded the placeholder's geometry: a
- * rounded-rect fill + a pink-border stroke + the "image" glyph (mountain `poly`
- * + sun `circle`). NO dot field (`circle`s come only from the sun glyph).
+ * fake context, push an `ai/generating/{id}` element marker, tick — and asserts
+ * the BASE graphics recorded ONLY a flat rounded-rect fill: a `roundRect` + a
+ * `fill`, and NO `stroke` / `poly` / `circle` (no border, no glyph, no dot field).
+ * The fill colour is the theme ghost colour (dark theme → white wash).
  *
  * PixiJS is mocked with recording Graphics/Container so we can inspect the calls
  * without a GPU context.
@@ -79,7 +79,7 @@ vi.mock('pixi.js', () => {
 });
 
 import { GeneratingOverlayRenderer } from '../../src/rendering/GeneratingOverlayRenderer';
-import { AI_PINK } from '../../src/config';
+import { SKELETON_GHOST_COLOR_DARK } from '../../src/config';
 
 /** Build a minimal fake EngineContext for the overlay renderer. Captures the
  *  keyed-presence subscriber so the test can push markers. */
@@ -112,8 +112,8 @@ function makeContext() {
   };
 }
 
-describe('GeneratingOverlayRenderer image placeholder', () => {
-  it('draws a pink-bordered box + mountain/sun glyph for an image marker', () => {
+describe('GeneratingOverlayRenderer plain placeholder', () => {
+  it('draws a flat rounded-box fill (no border, no glyph, no dots) for an element marker', () => {
     const created = sinkArr();
     created.length = 0;
     const r = new GeneratingOverlayRenderer();
@@ -121,33 +121,31 @@ describe('GeneratingOverlayRenderer image placeholder', () => {
     r.init(ctx);
 
     // No live node in the scene → renderer falls back to payload bounds.
-    push('ai/generating/img1', {
+    push('ai/generating/el1', {
       kind: 'element',
-      id: 'img1',
+      id: 'el1',
       bounds: { x: 10, y: 20, width: 200, height: 120 },
-      shape: 'image',
+      shape: 'box',
     });
 
     // Advance the clock past the appear fade so the placeholder is fully opaque.
     r.tick(500);
 
-    // The renderer creates two Graphics: dots (behind) + base (front). The image
-    // placeholder draws on the BASE graphics.
+    // The renderer creates two Graphics: dots (behind) + base (front). The plain
+    // box placeholder draws on the BASE graphics.
     const base = created[1]!;
     const fns = base.calls.map((c) => c.fn);
 
-    // Box fill + border stroke.
+    // ONLY a rounded-rect fill — no border stroke, no glyph (poly/circle), no dots.
     expect(fns).toContain('roundRect');
     expect(fns).toContain('fill');
-    expect(fns).toContain('stroke');
+    expect(fns).not.toContain('stroke');
+    expect(fns).not.toContain('poly');
+    expect(fns).not.toContain('circle');
 
-    // Glyph: mountain triangle (poly) + sun (circle).
-    expect(fns).toContain('poly');
-    expect(fns).toContain('circle');
-
-    // The border stroke is AI_PINK.
-    const strokeCall = base.calls.find((c) => c.fn === 'stroke');
-    expect((strokeCall!.args[0] as { color: number }).color).toBe(AI_PINK);
+    // The fill is the theme ghost colour (dark theme → white wash).
+    const fillCall = base.calls.find((c) => c.fn === 'fill');
+    expect((fillCall!.args[0] as { color: number }).color).toBe(SKELETON_GHOST_COLOR_DARK);
 
     r.destroy();
   });

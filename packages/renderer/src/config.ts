@@ -121,6 +121,10 @@ export const SKELETON_DOT_COLOR_HI = AI_PINK; // hot center of the drifting blob
 export const SKELETON_GHOST_COLOR_DARK = 0xffffff;
 export const SKELETON_GHOST_COLOR_LIGHT = 0x000000;
 export const SKELETON_GHOST_ALPHA = 0.07;
+/** Plain element placeholder ("kwadrat") — a flat neutral rounded box shown per
+ *  element until it reveals to real. Theme-aware (light wash on dark, dark on
+ *  light). The ONLY skeleton: square → element, square → element. */
+export const SKELETON_PLAIN_ALPHA = 0.14;
 /** Min region dimension (screen px) to draw the dot-blob field. Thin/short regions
  *  (text-line bars, slim elements) render as a clean ghost pill instead — a
  *  cramped dot field in a ~12px-tall strip reads as a smudge, a pill reads as a

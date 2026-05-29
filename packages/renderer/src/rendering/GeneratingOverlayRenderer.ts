@@ -22,6 +22,7 @@ import {
   SKELETON_GHOST_COLOR_DARK,
   SKELETON_GHOST_COLOR_LIGHT,
   SKELETON_GHOST_ALPHA,
+  SKELETON_PLAIN_ALPHA,
   SKELETON_DOT_MIN_REGION_PX,
   SKELETON_IMAGE_FILL_DARK,
   SKELETON_IMAGE_FILL_LIGHT,
@@ -410,20 +411,33 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
    * graphics (stream-mode back-compat).
    */
   private drawElement(
-    dots: Graphics,
+    _dots: Graphics,
     base: Graphics,
     id: string,
-    shape: SkeletonShape,
+    _shape: SkeletonShape,
     bounds: ScreenBounds,
     timeSec: number,
     fade: number,
   ): void {
-    if (shape === 'image') {
-      this.drawImagePlaceholder(base, id, bounds, fade);
-      return;
-    }
-    const { loRgb, ghostColor } = this.skeletonPalette(id);
-    this.drawElementDots(dots, shape, bounds, timeSec, fade, this.seededParams(id), loRgb, ghostColor);
+    this.drawPlainBox(base, id, bounds, timeSec, fade);
+  }
+
+  /**
+   * The element placeholder — a PLAIN neutral rounded box ("kwadrat"). No glyph,
+   * no dots, no border: a flat theme-aware wash (light on dark themes, dark on
+   * light) that reads as "an element will land here", shown until the element
+   * reveals to real. Gentle per-element breathe so it's not dead. `fade` carries
+   * the appear/remove easing.
+   */
+  private drawPlainBox(g: Graphics, id: string, b: ScreenBounds, timeSec: number, fade: number): void {
+    if (b.width <= 0 || b.height <= 0 || fade <= 0.001) return;
+    const radius = Math.min(SKELETON_RADIUS, b.width / 2, b.height / 2);
+    const color = this.backgroundIsLight(id) ? SKELETON_GHOST_COLOR_LIGHT : SKELETON_GHOST_COLOR_DARK;
+    // Subtle breathe, desynced per element by a cheap id-derived phase.
+    const phase = (id.charCodeAt(0) + id.length) % 7;
+    const breathe = 0.88 + 0.12 * Math.sin(timeSec * 1.6 + phase);
+    g.roundRect(b.x, b.y, b.width, b.height, radius);
+    g.fill({ color, alpha: SKELETON_PLAIN_ALPHA * breathe * fade });
   }
 
   /**
