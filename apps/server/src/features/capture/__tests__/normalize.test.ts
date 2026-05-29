@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest'
+import { WebImportLayerTreeSchema, type WebImportAsset } from '@repo/api-contracts'
+import { normalizeLayerTree } from '../adapters/outbound/normalize'
+import sample from './fixtures/builder-layernode.sample.json'
+
+// The single image URL present in the fixture (the IMAGE rectangle's fill).
+const FIXTURE_IMAGE_URL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+
+const assetsForFixture: WebImportAsset[] = [
+  { id: FIXTURE_IMAGE_URL, dataUrl: 'data:image/png;base64,AAAA' },
+]
+
+describe('normalizeLayerTree', () => {
+  it('produces a layer tree that parses against WebImportLayerTreeSchema', () => {
+    const { layerTree } = normalizeLayerTree(sample, assetsForFixture)
+    // Strongest correctness check: the output must validate against the contract schema.
+    expect(() => WebImportLayerTreeSchema.parse(layerTree)).not.toThrow()
+  })
+
+  it('maps the synthetic root FRAME to a frame node with all others as direct children', () => {
+    const { layerTree } = normalizeLayerTree(sample, assetsForFixture)
+    expect(layerTree.root.kind).toBe('frame')
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    // fixture has 4 nodes: root + 3 -> 3 direct children, none nested.
+    expect(layerTree.root.children).toHaveLength(sample.length - 1)
+    for (const child of layerTree.root.children) {
+      if (child.kind === 'frame') expect(child.children).toEqual([])
+    }
+  })
+
+  it('keeps coordinates relative to the root', () => {
+    const { layerTree } = normalizeLayerTree(sample, assetsForFixture)
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    // Root in the fixture sits at (0,0), so relative == absolute here; assert the mapping anyway.
+    const text = layerTree.root.children.find((c) => c.kind === 'text')
+    expect(text?.rect.x).toBe(16 - layerTree.root.rect.x)
+    expect(text?.rect.y).toBe(16 - layerTree.root.rect.y)
+  })
+
+  it('maps a TEXT node to kind:text with the right characters', () => {
+    const { layerTree } = normalizeLayerTree(sample, assetsForFixture)
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    const text = layerTree.root.children.find((c) => c.kind === 'text')
+    expect(text).toBeDefined()
+    if (text?.kind !== 'text') throw new Error('expected text node')
+    expect(text.text.characters).toBe('Hello Spike')
+    expect(text.text.fontSize).toBe(32)
+    expect(text.text.fontFamily).toBe('Arial, sans-serif')
+    // color comes from the text node's SOLID fill (~0.1 grey)
+    expect(text.text.color.a).toBe(1)
+    expect(text.text.color.r).toBeCloseTo(0.101, 2)
+  })
+
+  it('maps the IMAGE rectangle to kind:image with the matching assetId and empty fills', () => {
+    const { layerTree } = normalizeLayerTree(sample, assetsForFixture)
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    const image = layerTree.root.children.find((c) => c.kind === 'image')
+    expect(image).toBeDefined()
+    if (image?.kind !== 'image') throw new Error('expected image node')
+    expect(image.assetId).toBe(FIXTURE_IMAGE_URL)
+    expect(image.fills).toEqual([])
+  })
+
+  it('maps a styled RECTANGLE with a SOLID fill and corner radius', () => {
+    const { layerTree } = normalizeLayerTree(sample, assetsForFixture)
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    const rect = layerTree.root.children.find(
+      (c) => c.kind === 'rect' && c.fills.some((f) => f.type === 'solid'),
+    )
+    expect(rect).toBeDefined()
+    if (rect?.kind !== 'rect') throw new Error('expected rect node')
+    expect(rect.cornerRadius).toBe(12)
+    const solid = rect.fills[0]
+    expect(solid?.type).toBe('solid')
+    if (solid?.type !== 'solid') throw new Error('expected solid fill')
+    expect(solid.color.a).toBe(1)
+    expect(solid.color.r).toBeCloseTo(0.309, 2)
+  })
+
+  it('does not emit warnings for a fully-supported fixture', () => {
+    const { warnings } = normalizeLayerTree(sample, assetsForFixture)
+    expect(warnings).toEqual([])
+  })
+
+  it('emits an UNSUPPORTED_NODE warning for an unknown node type (falls back to rect)', () => {
+    const flat = [
+      { type: 'FRAME', x: 0, y: 0, width: 100, height: 100 },
+      { type: 'STAR', x: 10, y: 10, width: 20, height: 20, name: 'mystery' },
+    ]
+    const { layerTree, warnings } = normalizeLayerTree(flat, [])
+    expect(() => WebImportLayerTreeSchema.parse(layerTree)).not.toThrow()
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    expect(layerTree.root.children[0]?.kind).toBe('rect')
+    const warn = warnings.find((w) => w.code === 'UNSUPPORTED_NODE')
+    expect(warn).toBeDefined()
+    expect(warn?.severity).toBe('warning')
+    expect(warn?.message).toContain('STAR')
+    expect(warn?.path).toEqual(['mystery'])
+  })
+
+  it('warns and falls back to rect when an image fill has no matching asset', () => {
+    const flat = [
+      { type: 'FRAME', x: 0, y: 0, width: 100, height: 100 },
+      {
+        type: 'RECTANGLE',
+        x: 10,
+        y: 10,
+        width: 20,
+        height: 20,
+        name: 'IMAGE',
+        fills: [{ type: 'IMAGE', url: 'data:image/png;base64,MISSING', scaleMode: 'FILL', imageHash: null }],
+      },
+    ]
+    const { layerTree, warnings } = normalizeLayerTree(flat, [])
+    expect(() => WebImportLayerTreeSchema.parse(layerTree)).not.toThrow()
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    // No asset -> never silently dropped: falls back to a plain rect, fills emptied.
+    const node = layerTree.root.children[0]
+    expect(node?.kind).toBe('rect')
+    expect(node?.fills).toEqual([])
+    const warn = warnings.find((w) => w.message.includes('data:image/png;base64,MISSING'))
+    expect(warn).toBeDefined()
+    expect(warn?.severity).toBe('warning')
+  })
+
+  it('passes the provided assets through unchanged', () => {
+    const { layerTree } = normalizeLayerTree(sample, assetsForFixture)
+    expect(layerTree.assets).toEqual(assetsForFixture)
+  })
+
+  it('handles an empty flat array by producing an empty frame root', () => {
+    const { layerTree, warnings } = normalizeLayerTree([], [])
+    expect(() => WebImportLayerTreeSchema.parse(layerTree)).not.toThrow()
+    expect(layerTree.root.kind).toBe('frame')
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    expect(layerTree.root.children).toEqual([])
+    expect(warnings).toEqual([])
+  })
+})

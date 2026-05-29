@@ -1,0 +1,209 @@
+import type { CaptureWarning, WebImportAsset, WebImportLayerNode, WebImportLayerTree } from '@repo/api-contracts'
+
+/**
+ * Anti-corruption boundary: turn `@builder.io/html-to-figma`'s raw flat output into OUR
+ * `WebImportLayerTree` contract. PURE — no IO, no framework.
+ *
+ * This is the adapter side, so it MAY reference the third-party output SHAPE locally. Our own
+ * identifiers stay neutral; the literal third-party type names are only used as comments here.
+ *
+ * The library returns a FLAT array of absolutely-positioned siblings (no nesting). Element [0]
+ * is a synthetic root frame sized to the page.
+ *
+ * v1 STRATEGY — FLAT-UNDER-ROOT (deliberate simplification):
+ *   - root  = mapped from flatNodes[0] (the synthetic frame), rect kept as-is.
+ *   - EVERY other node becomes a DIRECT child of root, coordinates made relative to root.
+ *   - We do NOT infer nesting by geometry/containment — that is brittle. Containment-based
+ *     hierarchy reconstruction is a future improvement; for v1 the tree is intentionally shallow.
+ */
+
+export interface NormalizeResult {
+  layerTree: WebImportLayerTree
+  warnings: CaptureWarning[]
+}
+
+// --- Local mirror of the raw library output shape (the only place we name it) ---------------
+
+interface RawColor {
+  r: number
+  g: number
+  b: number
+}
+
+interface RawSolidFill {
+  type: 'SOLID'
+  color?: RawColor
+  opacity?: number
+}
+
+interface RawImageFill {
+  type: 'IMAGE'
+  url?: string
+  scaleMode?: string
+  imageHash?: unknown
+}
+
+type RawFill = RawSolidFill | RawImageFill | { type?: string; [k: string]: unknown }
+
+interface RawNode {
+  type?: string
+  name?: string
+  x?: number
+  y?: number
+  width?: number
+  height?: number
+  opacity?: number
+  fills?: RawFill[]
+  characters?: string
+  fontSize?: number
+  fontFamily?: string
+  topLeftRadius?: number
+  topRightRadius?: number
+  bottomRightRadius?: number
+  bottomLeftRadius?: number
+}
+
+type Color = { r: number; g: number; b: number; a: number }
+const BLACK: Color = { r: 0, g: 0, b: 0, a: 1 }
+
+// --- helpers -------------------------------------------------------------------------------
+
+function num(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function asRawNode(value: unknown): RawNode {
+  return typeof value === 'object' && value !== null ? (value as RawNode) : {}
+}
+
+function toColor(raw: RawColor | undefined, opacity: number | undefined): Color {
+  if (!raw) return BLACK
+  return { r: num(raw.r), g: num(raw.g), b: num(raw.b), a: opacity ?? 1 }
+}
+
+function cornerRadius(node: RawNode): number {
+  // The library emits per-corner radii; collapse to a single representative value (max corner).
+  const corners = [node.topLeftRadius, node.topRightRadius, node.bottomRightRadius, node.bottomLeftRadius]
+  return Math.max(0, ...corners.map((c) => num(c)))
+}
+
+function findImageFill(node: RawNode): RawImageFill | undefined {
+  return node.fills?.find((f): f is RawImageFill => f?.type === 'IMAGE')
+}
+
+function findSolidFill(node: RawNode): RawSolidFill | undefined {
+  return node.fills?.find((f): f is RawSolidFill => f?.type === 'SOLID')
+}
+
+// --- normalization -------------------------------------------------------------------------
+
+export function normalizeLayerTree(flatNodes: unknown[], assets: WebImportAsset[]): NormalizeResult {
+  const warnings: CaptureWarning[] = []
+  const assetIds = new Set(assets.map((a) => a.id))
+
+  const rawRoot = asRawNode(flatNodes[0])
+  const rootX = num(rawRoot.x)
+  const rootY = num(rawRoot.y)
+
+  const children: WebImportLayerNode[] = []
+  for (let i = 1; i < flatNodes.length; i++) {
+    children.push(mapNode(asRawNode(flatNodes[i]), rootX, rootY, assetIds, warnings))
+  }
+
+  const root: WebImportLayerNode = {
+    kind: 'frame',
+    name: rawRoot.name ?? 'root',
+    rect: { x: rootX, y: rootY, width: num(rawRoot.width), height: num(rawRoot.height) },
+    opacity: rawRoot.opacity ?? 1,
+    fills: [],
+    cornerRadius: 0,
+    children,
+  }
+
+  return { layerTree: { root, assets }, warnings }
+}
+
+function mapNode(
+  node: RawNode,
+  rootX: number,
+  rootY: number,
+  assetIds: Set<string>,
+  warnings: CaptureWarning[],
+): WebImportLayerNode {
+  const name = node.name ?? node.type ?? 'node'
+  const rect = {
+    x: num(node.x) - rootX, // coordinates made relative to root
+    y: num(node.y) - rootY,
+    width: num(node.width),
+    height: num(node.height),
+  }
+  const opacity = node.opacity ?? 1
+  const radius = cornerRadius(node)
+  const base = { name, rect, opacity, cornerRadius: radius }
+
+  const type = node.type
+
+  // An image-bearing rectangle: name === 'IMAGE' OR it carries an IMAGE fill.
+  const imageFill = findImageFill(node)
+  const isImage = type === 'RECTANGLE' && (node.name === 'IMAGE' || imageFill !== undefined)
+
+  if (isImage) {
+    const url = imageFill?.url
+    if (url && assetIds.has(url)) {
+      return { ...base, kind: 'image', assetId: url, fills: [] }
+    }
+    // Asset missing (or no url) — never silently drop: warn and fall back to a plain rect.
+    warnings.push({
+      code: 'EXTRACTOR_PARTIAL',
+      severity: 'warning',
+      message: `image asset missing for ${url ?? '<unknown url>'}`,
+      path: [name],
+    })
+    return { ...base, kind: 'rect', fills: mapSolidFills(node) }
+  }
+
+  if (type === 'TEXT') {
+    const solid = findSolidFill(node)
+    return {
+      ...base,
+      kind: 'text',
+      fills: [],
+      text: {
+        characters: node.characters ?? '',
+        fontSize: num(node.fontSize, 16),
+        fontFamily: node.fontFamily ?? '',
+        color: toColor(solid?.color, solid?.opacity),
+      },
+    }
+  }
+
+  if (type === 'FRAME') {
+    // Flat mode: non-root frames become leaf frames with no reconstructed children.
+    return { ...base, kind: 'frame', fills: mapSolidFills(node), children: [] }
+  }
+
+  if (type === 'RECTANGLE') {
+    return { ...base, kind: 'rect', fills: mapSolidFills(node) }
+  }
+
+  // Unknown/other type → fall back to rect, and warn (never silent).
+  warnings.push({
+    code: 'UNSUPPORTED_NODE',
+    severity: 'warning',
+    message: `unsupported node type ${type ?? '<none>'} -> rect`,
+    path: [name],
+  })
+  return { ...base, kind: 'rect', fills: mapSolidFills(node) }
+}
+
+/** Map only SOLID fills to our contract; IMAGE fills on non-image nodes are not supported in v1. */
+function mapSolidFills(node: RawNode): { type: 'solid'; color: Color }[] {
+  const fills: { type: 'solid'; color: Color }[] = []
+  for (const fill of node.fills ?? []) {
+    if (fill?.type === 'SOLID') {
+      const solid = fill as RawSolidFill
+      fills.push({ type: 'solid', color: toColor(solid.color, solid.opacity) })
+    }
+  }
+  return fills
+}
