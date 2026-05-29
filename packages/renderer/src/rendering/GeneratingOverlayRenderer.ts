@@ -1,5 +1,5 @@
 // packages/renderer/src/rendering/GeneratingOverlayRenderer.ts
-import { Container, Graphics } from 'pixi.js';
+import { Container, FillGradient, Graphics } from 'pixi.js';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
@@ -14,6 +14,10 @@ import {
   GENERATING_BORDER_COMETS,
   GENERATING_BORDER_COMET_WIDTH,
   GENERATING_BORDER_SEG_PX,
+  GENERATING_SHIMMER_COLOR,
+  GENERATING_SHIMMER_ALPHA,
+  GENERATING_SHIMMER_SPEED,
+  GENERATING_SHIMMER_BAND_FRAC,
   GENERATING_FILL_LIGHT,
   GENERATING_FILL_DARK,
   GENERATING_FILL_ALPHA,
@@ -108,7 +112,14 @@ function roundedRectPerimeter(
  *    their real content with no skeleton; their transparent layout placeholder
  *    just reserves the slot. These shape values are accepted by the parser for
  *    back-compat but render nothing. */
-export type SkeletonShape = 'image' | 'box' | 'bars' | 'surface' | 'border';
+export type SkeletonShape = 'image' | 'box' | 'bars' | 'surface' | 'border' | 'shimmer';
+
+/** Shimmer colour channels (precomputed) for the parent-frame sweep. */
+const SHIMMER_RGB: readonly [number, number, number] = [
+  (GENERATING_SHIMMER_COLOR >> 16) & 0xff,
+  (GENERATING_SHIMMER_COLOR >> 8) & 0xff,
+  GENERATING_SHIMMER_COLOR & 0xff,
+];
 
 /**
  * The two marker shapes the overlay accepts, parsed defensively (the renderer
@@ -174,11 +185,13 @@ export function parseGeneratingMarker(v: unknown): GeneratingMarker | null {
         ? 'image'
         : m.shape === 'border'
           ? 'border'
-          : m.shape === 'bars'
-            ? 'bars'
-            : m.shape === 'surface'
-              ? 'surface'
-              : 'box';
+          : m.shape === 'shimmer'
+            ? 'shimmer'
+            : m.shape === 'bars'
+              ? 'bars'
+              : m.shape === 'surface'
+                ? 'surface'
+                : 'box';
     const bounds = isBounds(m.bounds) ? m.bounds : undefined;
     return { kind: 'element', id: m.id, bounds, shape, filled: m.filled === true };
   }
@@ -377,11 +390,63 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
    */
   private drawMarker(base: Graphics, marker: GeneratingMarker, fade: number, timeSec: number): void {
     if (marker.kind === 'frame') return; // frame gets no treatment
-    if (marker.shape !== 'image' && marker.shape !== 'border') return;
+    if (marker.shape !== 'image' && marker.shape !== 'border' && marker.shape !== 'shimmer') return;
     const bounds = this.nodeScreenBounds(marker.id, marker.bounds);
     if (!bounds) return;
     if (marker.shape === 'image') this.drawImagePlaceholder(base, marker.id, bounds, fade);
+    else if (marker.shape === 'shimmer')
+      this.drawShimmer(base, marker.id, bounds, fade, timeSec, marker.filled === true);
     else this.drawBorder(base, marker.id, bounds, fade, timeSec, marker.filled === true);
+  }
+
+  /**
+   * MAIN-parent shimmer: a soft pink band sweeping horizontally across the panel
+   * ("this whole section is generating"). Low alpha so the children building inside
+   * stay visible. `filled` draws the grey placeholder panel behind it (during the
+   * parent's own dwell, before its children stream in).
+   */
+  private drawShimmer(
+    g: Graphics,
+    id: string,
+    b: ScreenBounds,
+    fade: number,
+    timeSec: number,
+    filled: boolean,
+  ): void {
+    if (b.width <= 0 || b.height <= 0 || fade <= 0.001) return;
+    const radius = Math.min(SKELETON_RADIUS, b.width / 2, b.height / 2);
+
+    if (filled) {
+      const fillColor = this.backgroundIsLight(id) ? GENERATING_FILL_LIGHT : GENERATING_FILL_DARK;
+      g.roundRect(b.x, b.y, b.width, b.height, radius);
+      g.fill({ color: fillColor, alpha: GENERATING_FILL_ALPHA * fade });
+    }
+
+    // A transparent→pink→transparent band, centered at the sweep position, moving
+    // left → right (entering + leaving off-edge). Clipped to the panel's x-extent.
+    const bandW = Math.max(60, b.width * GENERATING_SHIMMER_BAND_FRAC);
+    const sweep = (timeSec * GENERATING_SHIMMER_SPEED) % 1;
+    const cx = b.x - bandW / 2 + (b.width + bandW) * sweep;
+    const x0 = cx - bandW / 2;
+    const x1 = cx + bandW / 2;
+    const rx0 = Math.max(x0, b.x);
+    const rx1 = Math.min(x1, b.x + b.width);
+    if (rx1 <= rx0) return;
+    const peak = GENERATING_SHIMMER_ALPHA * fade;
+    const [r, gg, bl] = SHIMMER_RGB;
+    const gradient = new FillGradient({
+      type: 'linear',
+      start: { x: x0, y: 0 },
+      end: { x: x1, y: 0 },
+      colorStops: [
+        { offset: 0, color: `rgba(${r}, ${gg}, ${bl}, 0)` },
+        { offset: 0.5, color: `rgba(${r}, ${gg}, ${bl}, ${peak})` },
+        { offset: 1, color: `rgba(${r}, ${gg}, ${bl}, 0)` },
+      ],
+      textureSpace: 'global',
+    });
+    g.rect(rx0, b.y, rx1 - rx0, b.height);
+    g.fill(gradient);
   }
 
   /**
