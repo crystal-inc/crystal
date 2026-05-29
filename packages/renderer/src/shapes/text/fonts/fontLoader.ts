@@ -25,6 +25,7 @@
  * the loader's call sites.
  */
 import axios from 'axios';
+import { fontTupleKey as keyOf } from '@repo/engine/nodes';
 import { registerFont } from '../harfbuzzjs/fontRegistry';
 import type { FontManifest, FontManifestEntry } from './manifest';
 import { loadCachedFontBinary, persistFont, touchFont } from './fontPersistence';
@@ -329,10 +330,6 @@ export function rangesCover(ranges: CodepointRanges, codepoint: number): boolean
 }
 
 const DEFAULT_WEIGHT = 400;
-
-function keyOf(family: string, weight: number, italic: boolean): string {
-  return `${family}|${weight}|${italic ? 'italic' : 'normal'}`;
-}
 
 /**
  * For variable-font entries we register the SINGLE binary under one slot

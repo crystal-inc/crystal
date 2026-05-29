@@ -160,3 +160,38 @@ export function measureRunWidth(
   const graphemeCount = graphemeBoundaries(text).length;
   return base + Math.max(0, graphemeCount - 1) * letterSpacing;
 }
+
+/**
+ * Per-grapheme cumulative advances for a run, with one `letterSpacing` gap
+ * added at each grapheme boundary after the first. Returns the grapheme start
+ * offsets, the cumulative advance after each grapheme, and the run's total
+ * `inlineSize` (the last advance, or 0 for empty text).
+ *
+ * This is the single source of the per-grapheme metrics walk that BOTH
+ * `wrap.ts`'s `buildRunsFromGlyphs` and `truncate.ts`'s `rebuildRun` need — the
+ * two must agree glyph-for-glyph or wrap-fit / ellipsis-fit drift from the
+ * laid-out geometry. The caller sets `ctx.font` (via `buildCanvasFontString`)
+ * first. Per-grapheme segment measurement accepts kerning loss between
+ * graphemes (sub-pixel for the Canvas2D v1 backend); a shaping engine would
+ * return per-glyph advances directly.
+ */
+export function computeGlyphAdvances(
+  ctx: MeasureContext,
+  text: string,
+  letterSpacing: number,
+): { graphemeStarts: number[]; glyphAdvances: number[]; inlineSize: number } {
+  const graphemeStarts = graphemeBoundaries(text);
+  const glyphAdvances: number[] = [];
+  let prev = 0;
+  let cumWidth = 0;
+  for (let g = 0; g < graphemeStarts.length; g++) {
+    const end = g + 1 < graphemeStarts.length ? graphemeStarts[g + 1]! : text.length;
+    const segWidth = ctx.measureText(text.slice(prev, end)).width;
+    cumWidth += segWidth + (g > 0 ? letterSpacing : 0);
+    glyphAdvances.push(cumWidth);
+    prev = end;
+  }
+  const inlineSize =
+    graphemeStarts.length === 0 ? 0 : glyphAdvances[glyphAdvances.length - 1]!;
+  return { graphemeStarts, glyphAdvances, inlineSize };
+}

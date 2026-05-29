@@ -13,7 +13,7 @@ import {
   type CachedFontEntry,
   type FontLoader,
 } from '@repo/renderer';
-import { scanDocFonts, type UsedFont } from '@repo/engine/nodes';
+import { fontTupleKey, scanDocFonts, type UsedFont } from '@repo/engine/nodes';
 import type { WorkspacePage } from '@repo/workspace';
 import { FONT_LIST } from './fontList';
 import { buildFontManifest } from './fontManifest';
@@ -285,7 +285,7 @@ export async function loadDocumentFonts(
   // triggers `onFontRegistered` → `scanUsedGlyphsFor`, which reads this slot.
   const cap = calculateActiveFontCap();
   const fontCount = new Set(
-    scanned.map((f) => `${f.family}|${f.weight}|${f.italic}`),
+    scanned.map((f) => fontTupleKey(f.family, f.weight, f.italic)),
   ).size;
   let strategy: 'eager-all' | 'eager-top-n' | 'lazy-all';
   if (fontCount <= cap) {
@@ -343,11 +343,11 @@ export async function loadDocumentFonts(
   // when a covered codepoint actually appears.
   for (const entry of cached) {
     if (entry.subsetTag !== 'latin') continue;
-    cachedByTuple.set(tupleKey(entry.family, entry.weight, entry.italic), entry);
+    cachedByTuple.set(fontTupleKey(entry.family, entry.weight, entry.italic), entry);
   }
   for (const entry of cached) {
     if (entry.subsetTag !== undefined) continue;
-    const k = tupleKey(entry.family, entry.weight, entry.italic);
+    const k = fontTupleKey(entry.family, entry.weight, entry.italic);
     if (cachedByTuple.has(k)) continue;
     cachedByTuple.set(k, entry);
   }
@@ -355,7 +355,7 @@ export async function loadDocumentFonts(
   const failed: UsedFont[] = [];
   await Promise.all(
     scanned.map(async (font) => {
-      const hit = cachedByTuple.get(tupleKey(font.family, font.weight, font.italic));
+      const hit = cachedByTuple.get(fontTupleKey(font.family, font.weight, font.italic));
       if (hit) {
         // Cache hit: register the cached TTF directly and bump LRU
         // position. Skips both the manifest CSS fetch and the binary
@@ -395,10 +395,6 @@ export async function loadDocumentFonts(
     }),
   );
   return { scanned, failed };
-}
-
-function tupleKey(family: string, weight: number, italic: boolean): string {
-  return `${family}|${weight}|${italic ? 'italic' : 'normal'}`;
 }
 
 function rankFontsByGlyphCount(fonts: readonly UsedFont[]): readonly UsedFont[] {

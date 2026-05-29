@@ -40,7 +40,7 @@
  *   - If the family isn't in the loader's manifest → loader's own no-op
  *     branch fires; we just log once and move on.
  */
-import { hasComponent, scanDocFonts, type BaseNode, type UsedFont } from '@repo/engine/nodes';
+import { fontTupleKey, hasComponent, scanDocFonts, type BaseNode } from '@repo/engine/nodes';
 import { getRegistered } from '../harfbuzzjs/fontRegistry';
 import { hasMsdfFont, findNearestMsdfInFamily } from '../msdf';
 import type { FontLoader } from './fontLoader';
@@ -53,10 +53,6 @@ interface SceneLike {
 interface AttachFontLoadObserverOpts {
   scene: SceneLike;
   loader: Pick<FontLoader, 'ensureFontLoaded'>;
-}
-
-function tupleKey(font: UsedFont): string {
-  return `${font.family}|${font.weight}|${font.italic ? 'italic' : 'normal'}`;
 }
 
 /**
@@ -84,7 +80,7 @@ export function attachFontLoadObserver(
   const probe = (): void => {
     const tuples = scanDocFonts(scene);
     for (const font of tuples) {
-      const key = tupleKey(font);
+      const key = fontTupleKey(font.family, font.weight, font.italic);
       // Exact tuple already has an MSDF (worker bake committed) — nothing to
       // load. Clear the attempt dedup: if this slot is later LRU-evicted
       // (registry + atlas dropped under memory pressure on a heavy-font doc),

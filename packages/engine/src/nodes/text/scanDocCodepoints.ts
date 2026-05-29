@@ -45,6 +45,24 @@ export function fontTupleKey(family: string, weight: number, italic: boolean): s
 }
 
 /**
+ * Inverse of {@link fontTupleKey}: parse a `family|weight|italic` key back into
+ * its parts. Returns `null` for a malformed key (any segment missing) so
+ * callers skip or pass through rather than crash. Co-located with the builder
+ * so the key format has exactly one definition (the readers — resolveRenderFonts,
+ * subsetLoadObserver — used to re-derive the `'|'` split by hand).
+ */
+export function parseFontTupleKey(
+  key: string,
+): { family: string; weight: number; italic: boolean } | null {
+  const parts = key.split('|');
+  const family = parts[0];
+  const weightStr = parts[1];
+  const italicStr = parts[2];
+  if (!family || !weightStr || !italicStr) return null;
+  return { family, weight: parseInt(weightStr, 10), italic: italicStr === 'italic' };
+}
+
+/**
  * Walk every text node's PM doc and return a map of
  * `tupleKey → Set<codepoint>`. Iteration order of the returned map is
  * non-deterministic (insertion order, which mirrors `getAllNodes()` order
