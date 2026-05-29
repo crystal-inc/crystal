@@ -57,15 +57,10 @@ export interface AttachSdfReBakeObserverOpts {
  * gains codepoints not covered by the current BitmapFont. Returns an
  * unsubscribe function the caller invokes on page-switch / doc-close.
  */
-let observerInstanceCounter = 0;
-
 export function attachSdfReBakeObserver(
   opts: AttachSdfReBakeObserverOpts,
 ): () => void {
-  const obsId = ++observerInstanceCounter;
   const { scene, prewarm } = opts;
-  const sceneTag = (scene as unknown as { __debugTag?: string }).__debugTag ?? 'untagged';
-  console.log(`[sdf-debug] reBakeObserver.attach obsId=${obsId} sceneTag=${sceneTag}`);
   const inFlight = new Map<string, Promise<void>>();
 
   // The per-tuple bake pass: for every registered font, append any doc
@@ -124,16 +119,6 @@ export function attachSdfReBakeObserver(
       // of the codepoint) per the convention in `sdfFontBuilder.ts`.
       const font = getCachedMsdfBitmapFont(entry.family, entry.weight, entry.italic);
       const covers = font ? coversAll(font, docCps) : null;
-      // [sdf-debug] Probe #2 — per-tuple gating decision.
-      console.log('[sdf-debug] reBakeObserver.tupleCheck', {
-        tupleKey,
-        docCpCount: docCps.size,
-        docCps: Array.from(docCps),
-        fontInCache: Boolean(font),
-        existingCharCount: font ? Object.keys(font.chars ?? {}).length : 0,
-        coversAllDocCps: covers,
-        inFlight: inFlight.has(tupleKey),
-      });
       if (font && covers) continue;
 
       // Coalesce — never spin up a parallel re-bake for the same tuple.
@@ -163,22 +148,10 @@ export function attachSdfReBakeObserver(
         if (newCps.size === 0) continue;
       }
 
-      // [sdf-debug] Probe #3 — choosing append-vs-full-rebake path.
-      console.log('[sdf-debug] reBakeObserver.dispatch', {
-        tupleKey,
-        path: font ? 'tryAppendNewCodepoints' : 'onFontRegistered (full)',
-        newCpCount: newCps.size,
-      });
       const work = (font
         ? prewarm
             .tryAppendNewCodepoints(entry, font, newCps)
             .then((appended) => {
-              // [sdf-debug] Probe #4 — append-path outcome.
-              console.log('[sdf-debug] reBakeObserver.appendResult', {
-                tupleKey,
-                appended,
-                charsAfter: Object.keys(font.chars ?? {}).length,
-              });
               return appended ? undefined : prewarm.onFontRegistered(entry);
             })
         : prewarm.onFontRegistered(entry)
@@ -201,14 +174,11 @@ export function attachSdfReBakeObserver(
 
   const innerUnsub = scene.subscribeAll((dirtyIds) => {
     const textTouched = hasTextNodeIn(scene, dirtyIds);
-    const dirtyArr = Array.from(dirtyIds);
-    console.log(`[sdf-debug] reBakeObserver.subscribeAll obsId=${obsId} sceneTag=${sceneTag} dirtyCount=${dirtyIds.size} dirtyIds=${dirtyArr.slice(0, 5).join(',')}${dirtyArr.length > 5 ? '...' : ''} textNodeTouched=${textTouched}`);
     if (!textTouched) return;
     runReBakePass();
   });
 
   return () => {
-    console.log(`[sdf-debug] reBakeObserver.unsub obsId=${obsId} sceneTag=${sceneTag}`);
     innerUnsub();
   };
 }

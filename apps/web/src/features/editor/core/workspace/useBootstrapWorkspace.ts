@@ -66,22 +66,16 @@ interface BootContext {
   dispose: () => void;
 }
 
-let bootCounter = 0;
-
 export function useBootstrapWorkspace(workspaceId: string): BootState {
   const [result, setResult] = useState<BootState>({ state: 'loading', doc: null });
 
   useMountEffect(() => {
-    const bootId = ++bootCounter;
-    console.log(`[sdf-debug] useBoot.mount bootId=${bootId} workspaceId=${workspaceId}`);
     let cancelled = false;
     let dispose: (() => void) | null = null;
 
-    bootstrapWorkspace(workspaceId, bootId)
+    bootstrapWorkspace(workspaceId)
       .then((boot) => {
-        console.log(`[sdf-debug] useBoot.then bootId=${bootId} cancelled=${cancelled}`);
         if (cancelled) {
-          console.log(`[sdf-debug] useBoot.cancelled.disposeOwnedOnly bootId=${bootId}`);
           // Loser: tear down OWNED resources only. Do NOT touch shared
           // module state (setActivePageId, setSdfDocExtractor — both already
           // overwritten by the winner). The handle's identity check + this
@@ -91,7 +85,6 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
           boot.disposeOwnedOnly();
           return;
         }
-        console.log(`[sdf-debug] useBoot.winner bootId=${bootId}`);
         setCurrentDoc(boot.doc);
         // Publish the first page id ONLY from the winning bootstrap. See the
         // matching comment in `bootstrapWorkspace` for the StrictMode-race
@@ -101,7 +94,6 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
           useActivePageStore.getState().setActivePageId(firstPageId);
         }
         dispose = () => {
-          console.log(`[sdf-debug] useBoot.dispose.call bootId=${bootId}`);
           setCurrentDoc(null);
           boot.dispose();
         };
@@ -119,7 +111,6 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
       });
 
     return () => {
-      console.log(`[sdf-debug] useBoot.cleanup bootId=${bootId} cancelledWas=${cancelled} hasDispose=${dispose !== null}`);
       cancelled = true;
       dispose?.();
     };
@@ -134,10 +125,8 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
  * after `WorkspaceDoc.open()` fails, the doc is destroyed before re-throwing
  * so we don't leak a half-bootstrapped workspace.
  */
-async function bootstrapWorkspace(workspaceId: string, bootId = 0): Promise<BootContext> {
-  console.log(`[sdf-debug] bootstrapWorkspace.start bootId=${bootId} workspaceId=${workspaceId}`);
+async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
   const doc = await WorkspaceDoc.open({ workspaceId });
-  console.log(`[sdf-debug] bootstrapWorkspace.docOpened bootId=${bootId} pages=${doc.getPages().length}`);
 
   try {
     const workspaceController = new AbortController();
@@ -165,7 +154,6 @@ async function bootstrapWorkspace(workspaceId: string, bootId = 0): Promise<Boot
     // `bootstrapBundledFonts` header for the trade-off rationale and the
     // one-line switch to progressive-load if we ever flip it.
     await bootstrapBundledFonts();
-    console.log(`[sdf-debug] bootstrapWorkspace.bundledFontsDone bootId=${bootId}`);
 
     // Attach the per-doc font observers (SDF re-bake, subset load, font
     // load) to the first page's scene BEFORE the document warm-cache fan-
@@ -177,7 +165,6 @@ async function bootstrapWorkspace(workspaceId: string, bootId = 0): Promise<Boot
     // its own observers, and only nulls the shared SDF doc extractor when
     // identity matches. Concurrent StrictMode bootstraps no longer race
     // each other into ripping observers off the winning scene.
-    console.log(`[sdf-debug] bootstrapWorkspace.attaching bootId=${bootId} firstPageId=${firstPage.id}`);
     const docObserverHandle = createDocObserverHandle(firstPage.sceneGraph);
 
     // Document pre-scan: fan out parallel fetches for every (family,
@@ -197,7 +184,6 @@ async function bootstrapWorkspace(workspaceId: string, bootId = 0): Promise<Boot
     const sceneSync = attachActivePageScene(doc, firstPage, docObserverHandle);
     const pruningSync = attachPagesPruning(doc);
     const activePageGuard = attachActivePageGuard(doc);
-    console.log(`[sdf-debug] bootstrapWorkspace.allAttached bootId=${bootId} returningBootCtx`);
 
     // Note: `setCurrentDoc` is intentionally NOT called here. Publication of
     // the doc to the global singleton is the hook caller's responsibility —
@@ -208,7 +194,6 @@ async function bootstrapWorkspace(workspaceId: string, bootId = 0): Promise<Boot
     // bootstrap wins; only sceneSync/pruningSync/activePageGuard, which were
     // wired up in THIS bootstrap, are torn down here.
     const disposeOwnedOnly = (): void => {
-      console.log(`[sdf-debug] bootContext.disposeOwnedOnly.body bootId=${bootId}`);
       // All four owned subscriptions are closure-captured to THIS bootstrap.
       // The handle's identity check additionally protects shared module state
       // (extractor + font-count) from loser-bootstrap teardowns.
@@ -224,7 +209,6 @@ async function bootstrapWorkspace(workspaceId: string, bootId = 0): Promise<Boot
       doc,
       disposeOwnedOnly,
       dispose: () => {
-        console.log(`[sdf-debug] bootContext.dispose.body bootId=${bootId}`);
         disposeOwnedOnly();
         // Shared module state reset — only the WINNER ever reaches here,
         // gated by `useBootstrapWorkspace`'s cancelled branch. `setActivePageId`
@@ -289,26 +273,21 @@ function attachActivePageScene(
   firstPage: WorkspacePage,
   docObserverHandle: DocObserverHandle,
 ): () => void {
-  console.log(`[sdf-debug] attachActivePageScene.init firstPageId=${firstPage.id}`);
   let sceneUnsub = attachSceneGraph(firstPage.sceneGraph);
 
   const activePageUnsub = useActivePageStore.subscribe((state, prev) => {
-    console.log(`[sdf-debug] activePage.subscribe.fired prev=${prev.activePageId} next=${state.activePageId}`);
     if (state.activePageId === prev.activePageId) return;
     const id = state.activePageId;
     const nextPage = id ? doc.getPage(id) : undefined;
     if (!nextPage) {
-      console.log(`[sdf-debug] activePage.subscribe.noNextPage id=${id}`);
       return;
     }
-    console.log(`[sdf-debug] activePage.subscribe.rewiring nextPageId=${nextPage.id}`);
     sceneUnsub();
     sceneUnsub = attachSceneGraph(nextPage.sceneGraph);
     docObserverHandle.rewireForScene(nextPage.sceneGraph);
   });
 
   return () => {
-    console.log(`[sdf-debug] attachActivePageScene.teardown`);
     sceneUnsub();
     activePageUnsub();
   };

@@ -393,9 +393,17 @@ export async function registerFont(
       }
 
       await loadHarfBuzz();
+      const tParse = performance.now();
       const blob = new hb.Blob(buffer);
       const face = new hb.Face(blob, 0);
       const font = new hb.Font(face);
+      console.log('[sdf-perf] registerFont', {
+        ms: Math.round(performance.now() - tParse),
+        family,
+        weight,
+        italic,
+        subsetTag,
+      });
 
       let fontFace: FontFace;
       try {

@@ -181,13 +181,6 @@ export class TextShape extends BaseShape {
     // markAll path brought us here, so the BitmapFont may have arrived
     // since. Cleared by a clean build that doesn't skip anything.
     if (this.hasMissingFontRuns) this.dirty = true;
-    // [sdf-debug] Probe #8 — TextShape pass on this node.
-    console.log('[sdf-debug] TextShape.onUpdate', {
-      nodeId: this.node.id,
-      dirty: this.dirty,
-      hasMissingFontRuns: this.hasMissingFontRuns,
-      willRecompute: this.dirty,
-    });
     if (this.dirty) {
       // Belt-and-braces wrapper — `recompute()` itself catches and logs
       // layout/build failures (preserving `dirty` so the next frame retries),
@@ -296,12 +289,6 @@ export class TextShape extends BaseShape {
   private recompute(): void {
     if (!this.currentDoc || !this.currentState) return;
     if (this.destroyed) return;
-    // [sdf-debug] Probe #20 — recompute actually fired (vs onUpdate which
-    // checks dirty first). Pairs with `buildBitmapTextForRun.missing-chars`
-    // — if those two appear together, the recompute is running BEFORE
-    // appendGlyphsToFont's added the new chars to font.chars, i.e. the
-    // missing markDirty after append.
-    console.log('[sdf-debug] TextShape.recompute.enter', { nodeId: this.node.id });
 
     const myToken = ++this.recomputeToken;
 
@@ -491,7 +478,6 @@ export class TextShape extends BaseShape {
         // `onUpdate` (fired by `onMsdfRegistered` → markDirty when the real
         // font registers) repaints, promoting the fallback to the real font.
         const realFontLoaded = hasMsdfFont(run.fontFamily, run.fontWeight, italic);
-        console.log(`[sdf-debug] TextShape.runFontCheck nodeId=${this.node.id} runIdx=${currentAbsRunIdx} text="${run.text.slice(0, 20)}" family=${run.fontFamily} weight=${run.fontWeight} italic=${italic} realFontLoaded=${realFontLoaded}`);
         let fontOverride: { family: string; weight: number; italic: boolean } | null = null;
         if (!realFontLoaded) {
           const prev = this.lastGoodFonts[currentAbsRunIdx];
@@ -626,7 +612,6 @@ export class TextShape extends BaseShape {
     this.textContainer.addChild(overlay);
     this.currentSprites.push(overlay);
 
-    console.log(`[sdf-debug] TextShape.recompute.summary nodeId=${this.node.id} missingFontInThisPass=${missingFontInThisPass} prevHadMissing=${this.hasMissingFontRuns}`);
     this.hasMissingFontRuns = missingFontInThisPass;
 
     // Force a render so the just-built sprites paint on the very next frame

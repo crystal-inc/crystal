@@ -109,6 +109,7 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
   }
   return {
     async onFontRegistered(entry) {
+      const t0 = performance.now();
       const byTypeface = await opts.scanUsedGlyphsFor(entry);
       if (byTypeface.size === 0) return;
 
@@ -218,14 +219,6 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         );
       }
       if (existingFont && sharedAtlasState) {
-        // [sdf-debug] Probe — routing through append path on existing font.
-        console.log('[sdf-debug] sdfPrewarm.onFontRegistered.appendExisting', {
-          family: entry.family,
-          weight: entry.weight,
-          italic: entry.italic,
-          existingCharCount: Object.keys(existingFont.chars ?? {}).length,
-          incomingSlices: slices.length,
-        });
         for (const slice of slices) {
           const ok = appendGlyphsToFont(
             existingFont,
@@ -281,6 +274,11 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
           );
         }
         notifyMsdfUpdated(entry.family, entry.weight, entry.italic);
+        console.log('[sdf-perf] prewarm.onFontRegistered', {
+          ms: Math.round(performance.now() - t0),
+          family: entry.family,
+          subsetTag: entry.subsetTag,
+        });
         return;
       }
 
@@ -323,24 +321,21 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
           ? fontStoreKeyFor(entry)
           : undefined,
       });
+      console.log('[sdf-perf] prewarm.onFontRegistered', {
+        ms: Math.round(performance.now() - t0),
+        family: entry.family,
+        subsetTag: entry.subsetTag,
+      });
     },
 
     async tryAppendNewCodepoints(entry, font, newCodepoints) {
-      // [sdf-debug] Probe #7 — entry into the prewarm fast-path.
-      console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.enter', {
-        family: entry.family,
-        weight: entry.weight,
-        italic: entry.italic,
-        hasStore: Boolean(opts.bitmapFontStore),
-        newCpCount: newCodepoints.size,
-      });
+      const t0 = performance.now();
       // Need the per-slot atlas state to know where to place new glyphs
       // and which page dimensions to blit into. No state ↔ paths-only
       // entry that was never turned into a font ↔ caller falls back to
       // full rebake.
       const store = opts.bitmapFontStore;
       if (!store) {
-        console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.bail', { reason: 'no-store' });
         return false;
       }
       // Look up atlasState by canonical (family, weight, italic) tuple — a
@@ -353,12 +348,10 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
         store.getAtlasState(fontStoreKeyFor(entry))
         ?? store.findAtlasStateByFamily(entry.family, entry.weight, entry.italic);
       if (!atlasState) {
-        console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.bail', { reason: 'no-atlasState' });
         return false;
       }
 
       if (newCodepoints.size === 0) {
-        console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.noop', { reason: 'no-new-cps' });
         return true;
       }
 
@@ -392,13 +385,8 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       if (newByTypeface.size === 0) {
         // Everything filtered out (already covered, or no typeface has the
         // glyph). It's a SUCCESS — nothing to do.
-        console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.noop', { reason: 'all-covered-or-unmapped' });
         return true;
       }
-      console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.newCps', {
-        typefaceCount: newByTypeface.size,
-        newCps: [...newByTypeface.values()].flatMap((m) => [...m.keys()]),
-      });
 
       // One worker call per typeface for JUST the new codepoints. Cost
       // scales with the new glyph count (typically 1-3 per keystroke),
@@ -494,16 +482,10 @@ export function createSdfPrewarm(opts: CreateSdfPrewarmOpts): SdfPrewarm {
       // blank until the user typed ANOTHER mutation that happened to
       // dirty the scene.
       notifyMsdfUpdated(entry.family, entry.weight, entry.italic);
-      // [sdf-debug] Probe #19 — append succeeded + repaint signal fired.
-      console.log('[sdf-debug] sdfPrewarm.tryAppendNewCodepoints.appendDone', {
+      console.log('[sdf-perf] prewarm.append', {
+        ms: Math.round(performance.now() - t0),
         family: entry.family,
-        weight: entry.weight,
-        italic: entry.italic,
-        newCharsAddedToFont: bakes.flatMap((b) =>
-          b.codepoints.map((cp) => String.fromCodePoint(cp)),
-        ),
-        charsInFontAfter: Object.keys(font.chars ?? {}).length,
-        notifiedMsdfUpdated: true,
+        subsetTag: entry.subsetTag,
       });
       return true;
     },
