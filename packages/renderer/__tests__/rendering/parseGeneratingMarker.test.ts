@@ -15,6 +15,8 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('pixi.js', () => {
   class Container {
     interactive = false;
+    mask: unknown = null;
+    filters: unknown[] = [];
     children: unknown[] = [];
     addChild(c: unknown): void { this.children.push(c); }
     destroy(): void {}
@@ -25,12 +27,22 @@ vi.mock('pixi.js', () => {
     clear(): this { return this; }
     rect(): this { return this; }
     roundRect(): this { return this; }
+    circle(): this { return this; }
     poly(): this { return this; }
     fill(): this { return this; }
     stroke(): this { return this; }
     destroy(): void {}
   }
-  return { Container, Graphics };
+  class BlurFilter {
+    strength: number;
+    quality: number;
+    padding = 0;
+    constructor(opts: { strength: number; quality: number }) {
+      this.strength = opts.strength;
+      this.quality = opts.quality;
+    }
+  }
+  return { Container, Graphics, BlurFilter };
 });
 
 import { parseGeneratingMarker } from '../../src/rendering/GeneratingOverlayRenderer';
