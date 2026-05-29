@@ -77,10 +77,11 @@ export const SKELETON_BORDER_RADIUS = 2;
 // (pink → violet → indigo) travels around the outline, like the AI "thinking"
 // glow-border. Drawn as short perimeter segments, each coloured from the palette
 // sampled at (perimeterFraction + time*speed) so the colours flow.
-// Muted grey-pink palette (rose → warm-grey → pale-pink), cyclic — the animated
-// border flows as a subtle grey-pink shimmer, not a vivid rainbow.
-export const GENERATING_BORDER_PALETTE: readonly number[] = [0xc97ba0, 0x8e8389, 0xddb9cb];
-export const GENERATING_BORDER_WIDTH = 2.5;
+// Light, subtle grey-pink/lavender palette (dusty-pink → periwinkle-grey → mauve),
+// cyclic — a thin border that flows as a soft, low-contrast shimmer (1:1 with the
+// reference: light grey panel + a barely-there animated border), not a vivid rainbow.
+export const GENERATING_BORDER_PALETTE: readonly number[] = [0xd6b9c8, 0xc3c0d2, 0xd2c2cd];
+export const GENERATING_BORDER_WIDTH = 1.5;
 export const GENERATING_BORDER_ALPHA = 0.95;
 /** Cycles per second the gradient travels around the perimeter (visibly flowing). */
 export const GENERATING_BORDER_SPEED = 0.8;
@@ -92,9 +93,9 @@ export const GENERATING_BORDER_SEG_PX = 8;
 // Grey-pink placeholder FILL drawn behind the animated border (leaves only — a
 // filled card while it generates, like the reference). Theme-aware: a light
 // grey-pink on light themes, a dark grey-pink on dark.
-export const GENERATING_FILL_LIGHT = 0xefe6ec; // light grey-pink
-export const GENERATING_FILL_DARK = 0x322b34; // dark grey-pink
-export const GENERATING_FILL_ALPHA = 0.85;
+export const GENERATING_FILL_LIGHT = 0xeae8ec; // light neutral grey (faint warm tint)
+export const GENERATING_FILL_DARK = 0x2c2a2e; // dark neutral grey
+export const GENERATING_FILL_ALPHA = 0.9;
 
 // Stitch-style IMAGE placeholder — the ONLY generation-theatre treatment.
 // A rounded rect with a FAINT theme-aware fill + a thin AI_PINK border and a
