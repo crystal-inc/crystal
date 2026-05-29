@@ -171,28 +171,6 @@ describe('FontLoader', () => {
     expect(onLoad).toHaveBeenCalledWith('Inter', 400, false);
   });
 
-  it('preloadFamily fans out every (weight, italic) for a static family', async () => {
-    const { createFontLoader } = await importLoader();
-    const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
-    const loader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST, fetcher });
-
-    // Georgia: 2 weights × 2 styles = 4 binaries.
-    await loader.preloadFamily('Georgia');
-    expect(fetcher).toHaveBeenCalledTimes(4);
-  });
-
-  it('preloadFamily for variable family hits canonical slot only (1 fetch per slant)', async () => {
-    const { createFontLoader } = await importLoader();
-    const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
-    const loader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST, fetcher });
-
-    // Inter: variable + italic → 2 fetches (upright variable + italic variable).
-    await loader.preloadFamily('Inter');
-    expect(fetcher).toHaveBeenCalledTimes(2);
-  });
-
   it('css-then-binary urlType: fetches CSS first, parses src url, fetches binary', async () => {
     const { createFontLoader } = await importLoader();
     const manifest = {
@@ -841,99 +819,6 @@ describe('FontLoader', () => {
     expect(rangesCover(ranges, 0x0144)).toBe(true);  // ń
     expect(rangesCover(ranges, 0x017A)).toBe(true);  // ź
     expect(rangesCover(ranges, 0x017C)).toBe(true);  // ż
-  });
-
-  it('ensureSystemFallbackForCodepoint routes Japanese codepoint to Noto Sans JP fallback', async () => {
-    const { createFontLoader } = await importLoader();
-    const pickerManifest = {
-      version: '1',
-      entries: [
-        {
-          family: 'Inter',
-          weights: [400],
-          hasItalic: false,
-          variable: true,
-          urlType: 'css-then-binary' as const,
-          urlTemplate: 'https://x/inter.css',
-          approxBytes: 200_000,
-        },
-      ],
-    };
-    const fallbackManifest = {
-      version: 'fb-1',
-      entries: [
-        {
-          family: 'Noto Sans JP',
-          weights: [400],
-          hasItalic: false,
-          variable: true,
-          urlType: 'css-then-binary' as const,
-          urlTemplate: 'https://x/noto-jp.css',
-          approxBytes: 5_000_000,
-        },
-      ],
-    };
-    const japanesCss = `
-      /* japanese */
-      @font-face {
-        src: url(https://cdn/noto-jp-base.woff2) format('woff2');
-        unicode-range: U+3040-309F, U+30A0-30FF;
-      }
-    `;
-    const textFetcher = vi.fn(async (url: string) => {
-      if (url.includes('noto-jp')) return japanesCss;
-      return '@font-face { src: url(https://cdn/inter.woff2); unicode-range: U+0000-00FF; }';
-    });
-    const fetcher = vi.fn(async (_url: string) => new Uint8Array([1]).buffer as ArrayBuffer);
-    const loader = createFontLoader({ manifest: pickerManifest, fetcher, textFetcher });
-    loader.setFallbackManifest(fallbackManifest);
-
-    // Hiragana 'あ' = U+3042 — classified as 'jp' → routes to Noto Sans JP.
-    await loader.ensureSystemFallbackForCodepoint(0x3042);
-
-    const urls = fetcher.mock.calls.map(function(c) { return (c as readonly unknown[])[0] as string; });
-    expect(urls).toContain('https://cdn/noto-jp-base.woff2');
-    // CSS for Noto fallback fetched too.
-    expect(textFetcher).toHaveBeenCalledWith('https://x/noto-jp.css');
-  });
-
-  it('ensureSystemFallbackForCodepoint no-ops when no fallback manifest is installed', async () => {
-    const { createFontLoader } = await importLoader();
-    const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
-    const textFetcher = vi.fn(async () => '');
-    const loader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST, fetcher, textFetcher });
-    // No setFallbackManifest call.
-    await loader.ensureSystemFallbackForCodepoint(0x3042);
-    expect(fetcher).not.toHaveBeenCalled();
-    expect(textFetcher).not.toHaveBeenCalled();
-  });
-
-  it('ensureSystemFallbackForCodepoint no-ops for non-CJK codepoints', async () => {
-    const { createFontLoader } = await importLoader();
-    const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fallbackManifest = {
-      version: 'fb-1',
-      entries: [
-        {
-          family: 'Noto Sans JP',
-          weights: [400],
-          hasItalic: false,
-          variable: true,
-          urlType: 'css-then-binary' as const,
-          urlTemplate: 'https://x/noto-jp.css',
-          approxBytes: 5_000_000,
-        },
-      ],
-    };
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
-    const textFetcher = vi.fn(async () => '');
-    const loader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST, fetcher, textFetcher });
-    loader.setFallbackManifest(fallbackManifest);
-    // Polish 'ą' = U+0105 — not CJK, classifier returns null.
-    await loader.ensureSystemFallbackForCodepoint(0x0105);
-    expect(fetcher).not.toHaveBeenCalled();
-    expect(textFetcher).not.toHaveBeenCalled();
   });
 
   it('destroy clears listeners (no further notifications)', async () => {

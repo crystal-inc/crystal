@@ -81,19 +81,6 @@ export interface BuildDynamicBitmapFontInput {
 
 export interface BuildDynamicBitmapFontResult {
   font: BitmapFont;
-  /**
-   * First-page texture for convenience (back-compat with the single-page
-   * builder). Multi-page atlases also expose the full list via
-   * `font.pages[i].texture`; this slot mirrors `font.pages[0].texture`.
-   */
-  texture: Texture;
-  /**
-   * The allocator instance that placed every glyph in this font. Caller can
-   * hold on to it and feed it back into `appendGlyphsToFont` to incrementally
-   * add new codepoints without rebuilding the atlas. Crucial for the typing-
-   * a-new-character path (~5ms incremental vs ~1s full rebake).
-   */
-  allocator: AtlasPageAllocator;
 }
 
 // Mirrors PixiJS's `RawCharData` shape (the data the BitmapFont ctor
@@ -383,7 +370,7 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
     glyphs: Object.keys(chars).length,
   });
 
-  return { font, texture: textures[0]!, allocator };
+  return { font };
 }
 
 /**

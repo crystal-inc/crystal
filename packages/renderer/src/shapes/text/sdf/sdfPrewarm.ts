@@ -30,7 +30,7 @@ import { seedStaticAtlasAtlasState } from './seedStaticAtlasAtlasState';
  */
 export type ExtractedGlyphsByTypeface = Map<RegisteredFont, Map<number, number>>;
 
-export interface CreateSdfPrewarmOpts {
+interface CreateSdfPrewarmOpts {
   /**
    * Bake dispatcher — either a single `SdfWorkerHost` (one worker) or a
    * `SdfWorkerPool` (N workers, round-robin). Both expose the same

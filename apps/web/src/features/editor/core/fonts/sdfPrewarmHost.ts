@@ -82,7 +82,7 @@ export function getCurrentSdfDocExtractor():
 // doc is open, `scanUsedGlyphsFor` is never called anyway (no
 // onFontRegistered → no prewarm fan-out). On the first doc open the slot is
 // overwritten with the computed strategy BEFORE any per-tuple fetches fire.
-export interface SdfDocExtractorOptions {
+interface SdfDocExtractorOptions {
   strategy: 'eager-all' | 'eager-top-n' | 'lazy-all';
   topNFamilies?: Set<string>;
 }

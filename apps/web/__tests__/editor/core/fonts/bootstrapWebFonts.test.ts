@@ -26,7 +26,6 @@ const {
   createDocSdfExtractorMock: vi.fn(() => ({})),
   createFontLoaderMock: vi.fn(() => ({
     ensureFontLoaded: vi.fn().mockResolvedValue(undefined),
-    setFallbackManifest: vi.fn(),
     destroy: vi.fn(),
   })),
   setSdfDocStrategyMock: vi.fn(),
@@ -196,7 +195,6 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
     createFontLoaderMock.mockReturnValueOnce({
       ensureFontLoaded: ensureFontLoadedMock,
-      setFallbackManifest: vi.fn(),
       destroy: vi.fn(),
     });
 
@@ -229,7 +227,6 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
     createFontLoaderMock.mockReturnValueOnce({
       ensureFontLoaded: ensureFontLoadedMock,
-      setFallbackManifest: vi.fn(),
       destroy: vi.fn(),
     });
 
@@ -282,7 +279,6 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
     createFontLoaderMock.mockReturnValueOnce({
       ensureFontLoaded: ensureFontLoadedMock,
-      setFallbackManifest: vi.fn(),
       destroy: vi.fn(),
     });
 
@@ -333,7 +329,6 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
     createFontLoaderMock.mockReturnValueOnce({
       ensureFontLoaded: ensureFontLoadedMock,
-      setFallbackManifest: vi.fn(),
       destroy: vi.fn(),
     });
 
@@ -367,7 +362,6 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
     createFontLoaderMock.mockReturnValueOnce({
       ensureFontLoaded: ensureFontLoadedMock,
-      setFallbackManifest: vi.fn(),
       destroy: vi.fn(),
     });
     const { loadDocumentFonts } = await import(
@@ -417,7 +411,6 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
     createFontLoaderMock.mockReturnValueOnce({
       ensureFontLoaded: ensureFontLoadedMock,
-      setFallbackManifest: vi.fn(),
       destroy: vi.fn(),
     });
     const { loadDocumentFonts } = await import(

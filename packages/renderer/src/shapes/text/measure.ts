@@ -87,7 +87,7 @@ export function applyTextCase(text: string, textCase: string): string {
   return text;
 }
 
-export interface MeasureContext {
+interface MeasureContext {
   font: string;
   measureText(text: string): { width: number };
 }

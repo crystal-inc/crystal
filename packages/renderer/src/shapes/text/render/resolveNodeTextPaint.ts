@@ -25,7 +25,7 @@
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { rgbaToPixi } from '@repo/paint';
 
-export interface NodeTextPaint {
+interface NodeTextPaint {
   /**
    * 24-bit RGB tint to apply to every glyph in the node. `null` means no
    * node-level fill override is present and the caller falls back to the

@@ -75,7 +75,7 @@ export interface SdfGenRequest {
  * the bytes and lazily instantiates the msdfgen module on first
  * `generate` request.
  */
-export interface SdfInitWasmRequest {
+interface SdfInitWasmRequest {
   type: 'init-wasm';
   /** Raw msdfgen.wasm binary. Transferred to worker — caller must not reuse. */
   bytes: ArrayBuffer;
@@ -181,7 +181,7 @@ export interface SdfGenError {
  * for sending `init-wasm`; without it the WASM init message can race the
  * worker's module load and be lost.
  */
-export interface SdfWorkerReady {
+interface SdfWorkerReady {
   type: 'worker-ready';
 }
 
@@ -190,7 +190,7 @@ export interface SdfWorkerReady {
  * msdfgen WASM bytes from `init-wasm`. Resolves the host-side `wasmReady`
  * promise that gates every outgoing `generate`.
  */
-export interface SdfInitWasmAck {
+interface SdfInitWasmAck {
   type: 'init-wasm-ack';
 }
 

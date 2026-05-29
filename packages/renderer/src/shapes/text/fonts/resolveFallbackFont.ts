@@ -17,32 +17,22 @@
  * right way: layout depends on font resolution, not the reverse.
  *
  * Resolution order:
- *   1. CJK system fallback chain (`getCoveringSystemFallback`) — Noto Sans
- *      JP / SC / KR per script. Hits first for CJK codepoints.
- *   2. Inter at the primary's same weight + italic. Inter is bundled with
+ *   1. Inter at the primary's same weight + italic. Inter is bundled with
  *      Latin-ext + Cyrillic + Greek + Vietnamese coverage, so the vast
  *      majority of non-CJK fallback needs resolve here.
- *   3. Inter Regular (400, upright) — registered at boot, so this branch
+ *   2. Inter Regular (400, upright) — registered at boot, so this branch
  *      always returns something when Inter is available (italic + bold-italic
  *      in cold-start before dynamic bake lands).
- *   4. null — pathological case (Inter Regular not yet registered, doc opened
+ *   3. null — pathological case (Inter Regular not yet registered, doc opened
  *      before bootstrap completed). Caller keeps the codepoint on the primary.
  */
-import { getCoveringSystemFallback, getRegistered } from '../harfbuzzjs/fontRegistry';
+import { getRegistered } from '../harfbuzzjs/fontRegistry';
 
 export function resolveFallbackFont(
-  codepoint: number,
+  _codepoint: number,
   primaryWeight: number,
   primaryItalic: boolean,
 ): { family: string; weight: number; italic: boolean } | null {
-  // CJK chain first — codepoints in CJK ranges always belong to a Noto
-  // family if registered. Skipping this would route CJK chars to Inter
-  // (which doesn't have them) and re-tofu.
-  const cjk = getCoveringSystemFallback(codepoint);
-  if (cjk) {
-    return { family: cjk.family, weight: cjk.weight, italic: cjk.italic };
-  }
-
   // Inter at exact weight + italic — preserves typographic intent for Bold
   // and Italic content. Inter italic + bold-italic are dynamic MSDF so they
   // might not be baked yet at cold start; the harfbuzzjs font handles are

@@ -126,7 +126,7 @@ export interface BuildBitmapTextOptions {
  * batching, world transform — through PixiJS's native AbstractBitmapTextPipe
  * (which routes through SdfShader when the font's distanceField.type !== 'none').
  */
-export interface BuildBitmapTextResult {
+interface BuildBitmapTextResult {
   bt: PIXI.BitmapText | null;
   missingCharsCount: number;
 }

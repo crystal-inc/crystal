@@ -21,9 +21,9 @@
  * + msdfgen at module top.
  */
 
-export type SdfFontCacheAction = 'load' | 'widen' | 'reuse';
+type SdfFontCacheAction = 'load' | 'widen' | 'reuse';
 
-export interface SdfFontCacheState {
+interface SdfFontCacheState {
   fontKey: string;
   /** Codepoints currently loaded into msdfgen's charset. */
   loadedCps: ReadonlySet<number>;

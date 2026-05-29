@@ -28,7 +28,7 @@ export interface AtlasCellRect {
   height: number;
 }
 
-export interface AtlasPageAllocatorOptions {
+interface AtlasPageAllocatorOptions {
   /** Page width in pixels, e.g. 2048. */
   pageWidth: number;
   /** Page height in pixels, e.g. 2048. */

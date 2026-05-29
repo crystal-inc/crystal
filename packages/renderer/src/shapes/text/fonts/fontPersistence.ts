@@ -44,7 +44,7 @@ const MAX_CACHE_BYTES = 15 * 1024 * 1024; // ~15 MB
  * The composite key includes `source` so an uploaded `Roboto.ttf` and a
  * cached Google Roboto coexist without collision.
  */
-export type FontSource = 'google' | 'upload';
+type FontSource = 'google' | 'upload';
 
 export interface CachedFontEntry {
   family: string;

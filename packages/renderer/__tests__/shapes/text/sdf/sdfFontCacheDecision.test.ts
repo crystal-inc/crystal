@@ -1,8 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  decideFontCache,
-  type SdfFontCacheState,
-} from '../../../../src/shapes/text/sdf/sdfFontCacheDecision';
+import { decideFontCache } from '../../../../src/shapes/text/sdf/sdfFontCacheDecision';
 
 describe('decideFontCache', () => {
   it('first bake (no cache) → load', () => {
@@ -12,7 +9,7 @@ describe('decideFontCache', () => {
   });
 
   it('different fontKey → load (single-entry cache replaces, no aliasing)', () => {
-    const cached: SdfFontCacheState = {
+    const cached = {
       fontKey: 'font-a',
       loadedCps: new Set([0x41, 0x42]),
     };
@@ -23,7 +20,7 @@ describe('decideFontCache', () => {
   });
 
   it('same fontKey + all codepoints already loaded → reuse (no re-parse)', () => {
-    const cached: SdfFontCacheState = {
+    const cached = {
       fontKey: 'font-a',
       loadedCps: new Set([0x41, 0x42, 0x43]),
     };
@@ -34,7 +31,7 @@ describe('decideFontCache', () => {
   });
 
   it('same fontKey + a new codepoint → widen (union of old + new)', () => {
-    const cached: SdfFontCacheState = {
+    const cached = {
       fontKey: 'font-a',
       loadedCps: new Set([0x41, 0x42]),
     };
@@ -44,7 +41,7 @@ describe('decideFontCache', () => {
   });
 
   it('same fontKey + empty request → reuse (nothing new)', () => {
-    const cached: SdfFontCacheState = {
+    const cached = {
       fontKey: 'font-a',
       loadedCps: new Set([0x41]),
     };
@@ -55,7 +52,7 @@ describe('decideFontCache', () => {
 
   it('does not mutate the cached loadedCps set on widen', () => {
     const loaded = new Set([0x41]);
-    const cached: SdfFontCacheState = { fontKey: 'font-a', loadedCps: loaded };
+    const cached = { fontKey: 'font-a', loadedCps: loaded };
     const d = decideFontCache(cached, 'font-a', [0x42]);
     expect(d.action).toBe('widen');
     // The input set is left untouched — the worker swaps in nextLoadedCps.

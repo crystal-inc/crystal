@@ -2,12 +2,9 @@ import { describe, it, expectTypeOf } from 'vitest';
 import type {
   SdfFontMetrics,
   SdfGenRequest,
-  SdfInitWasmRequest,
   SdfGenResponse,
   SdfGenError,
   SdfGlyphMetrics,
-  SdfWorkerReady,
-  SdfInitWasmAck,
   HostToWorker,
   WorkerToHost,
 } from '../../../../src/shapes/text/sdf/workerMessages';
@@ -24,13 +21,6 @@ describe('SDF worker message types', () => {
       axes: Readonly<Record<string, number>>;
       sdfSize: number;
       pxRange: number;
-    }>();
-  });
-
-  it('SdfInitWasmRequest carries the one-shot WASM bytes', () => {
-    expectTypeOf<SdfInitWasmRequest>().toMatchTypeOf<{
-      type: 'init-wasm';
-      bytes: ArrayBuffer;
     }>();
   });
 
@@ -78,20 +68,12 @@ describe('SDF worker message types', () => {
   });
 
   it('HostToWorker discriminates generate vs init-wasm by type tag', () => {
-    expectTypeOf<HostToWorker>().toEqualTypeOf<SdfGenRequest | SdfInitWasmRequest>();
+    expectTypeOf<HostToWorker>().toEqualTypeOf<SdfGenRequest | { type: 'init-wasm'; bytes: ArrayBuffer }>();
   });
 
   it('WorkerToHost discriminates response / error / handshake by type tag', () => {
     expectTypeOf<WorkerToHost>().toEqualTypeOf<
-      SdfGenResponse | SdfGenError | SdfWorkerReady | SdfInitWasmAck
+      SdfGenResponse | SdfGenError | { type: 'worker-ready' } | { type: 'init-wasm-ack' }
     >();
-  });
-
-  it('SdfWorkerReady is a tag-only handshake message', () => {
-    expectTypeOf<SdfWorkerReady>().toEqualTypeOf<{ type: 'worker-ready' }>();
-  });
-
-  it('SdfInitWasmAck is a tag-only handshake message', () => {
-    expectTypeOf<SdfInitWasmAck>().toEqualTypeOf<{ type: 'init-wasm-ack' }>();
   });
 });

@@ -17,7 +17,6 @@ import { scanDocFonts, type UsedFont } from '@repo/engine/nodes';
 import type { WorkspacePage } from '@repo/workspace';
 import { FONT_LIST } from './fontList';
 import { buildFontManifest } from './fontManifest';
-import { BUILTIN_CJK_FALLBACK_MANIFEST } from './cjkFallbackManifest';
 import { bootstrapInterFromMsdf } from './bootstrapInterFromMsdf';
 import {
   initSdfPrewarmHost,
@@ -121,12 +120,6 @@ let sharedLoader: FontLoader | null = null;
 export function getSharedFontLoader(): FontLoader {
   if (!sharedLoader) {
     sharedLoader = createFontLoader({ manifest: buildFontManifest(FONT_LIST) });
-    // Install the CJK fallback manifest so Japanese / Simplified Chinese /
-    // Korean codepoints typed into any non-CJK font (Inter, Roboto, …)
-    // route through Noto Sans JP / SC / KR via the system-fallback chain.
-    // No-op cost when the user never types CJK — the lazy fetch only
-    // fires on a codepoint encounter.
-    sharedLoader.setFallbackManifest(BUILTIN_CJK_FALLBACK_MANIFEST);
   }
   return sharedLoader;
 }
@@ -145,7 +138,7 @@ export function getSharedFontLoader(): FontLoader {
  * resolves with `{ failed: UsedFont[] }` so the caller can surface UI /
  * telemetry without rolling back the whole open.
  */
-export interface DocumentFontBootstrapResult {
+interface DocumentFontBootstrapResult {
   scanned: readonly UsedFont[];
   failed: readonly UsedFont[];
 }

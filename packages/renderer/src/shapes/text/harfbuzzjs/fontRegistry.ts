@@ -74,9 +74,8 @@ export interface RegisteredFont {
    * True when this entry came from a BUNDLED full-coverage binary the app
    * ships locally (e.g. Inter's `InterVariable.ttf`). Read by `isBundledFont`
    * so the subset-load observer skips remote per-subset fetches for the slot:
-   * the local binary already covers every real glyph, rare uncovered symbols
-   * bake per-char from it via the re-bake observer, and scripts it lacks
-   * (CJK) route through the system-fallback chain. Distinct from a
+   * the local binary already covers every real glyph and rare uncovered
+   * symbols bake per-char from it via the re-bake observer. Distinct from a
    * canonical-no-range entry — Google fonts register one of those too for
    * their first subset, so that alone can't mark "don't fetch subsets".
    */
@@ -102,15 +101,6 @@ export interface RegisterFontOptions {
    * font matching also routes correctly per codepoint.
    */
   unicodeRange?: string;
-  /**
-   * When true, the registered entry is ALSO appended to the global
-   * `systemFallbacks` chain (queried by `getCoveringSystemFallback`).
-   * Used for invisible CJK / RTL fallback families that the shape
-   * pipeline picks when the user's font doesn't cover a codepoint.
-   * `unicodeRange` is REQUIRED in this mode — fallbacks without ranges
-   * can't be picked per-codepoint.
-   */
-  isSystemFallback?: boolean;
   /**
    * Variation-axis values stamped on the registered entry. Threaded into
    * the SDF worker so a single variable-font buffer can serve multiple
@@ -246,43 +236,16 @@ function touchSlot(key: string): void {
  * Drop the oldest slot when the registry exceeds its cap. Removes the
  * browser-side FontFace registrations for each entry; harfbuzzjs handles
  * self-clean via FinalizationRegistry once the array reference drops.
- *
- * Skips canonical entries that are also registered in `systemFallbacks`:
- * the fallback chain holds its own array reference, so an evicted entry
- * would stay alive but its FontFace would still get yanked from
- * document.fonts — breaking system-fallback rendering even though the
- * harfbuzzjs handles remained.
  */
 function evictOldestSlot(): void {
   if (registry.size <= getCurrentCap()) return;
-  // Walk oldest-first and pick the first slot whose entries are NOT in
-  // the system-fallback chain. Skipping fallbacks here is load-bearing:
-  // the fallback chain holds its own array references so eviction
-  // wouldn't reclaim memory, but `teardown` would still drop the
-  // FontFace from document.fonts and break per-codepoint CJK fallback
-  // rendering. In the pathological case where every slot is a fallback,
-  // we accept the higher memory ceiling rather than evict one.
   for (const key of registry.keys()) {
     const slot = registry.get(key)!;
-    if (slot.some((e) => systemFallbacks.includes(e))) continue;
     registry.delete(key);
     for (const entry of slot) teardown(entry);
     return;
   }
 }
-
-/**
- * System fallback chain — typefaces registered globally rather than per
- * `(family, weight, italic)` slot. Queried by `getCoveringSystemFallback`
- * when a codepoint isn't covered by any subset of the user's picked font
- * (e.g. CJK text on Inter → falls through to Noto Sans JP / SC / KR).
- *
- * Order in the array is the fallback priority — first one whose
- * `unicodeRanges` cover the codepoint wins. Production registration
- * pushes Noto fallbacks in JP → KR → SC priority so the most-specific
- * script-tagged fonts get tried first.
- */
-const systemFallbacks: RegisteredFont[] = [];
 
 // Idempotency cache for concurrent `registerFont` calls under the same key +
 // buffer. Without it, two parallel calls both pass the "exists?" check, both
@@ -422,14 +385,6 @@ export async function registerFont(
       } else {
         registry.set(mapKey, [entry]);
       }
-      if (options.isSystemFallback) {
-        if (!unicodeRanges || unicodeRanges.length === 0) {
-          throw new Error(
-            'System-fallback registration requires a unicodeRange so the shape pipeline can route per-codepoint.',
-          );
-        }
-        systemFallbacks.push(entry);
-      }
       // LRU eviction: cap the slot count so a long picker-hover session
       // doesn't accumulate dozens of ~500KB TTF buffers. The cap sits
       // above the bitmap-font store's cap so any GPU-bound atlas has
@@ -451,19 +406,6 @@ export async function registerFont(
 
   inFlight.set(inflightKey, work);
   return work;
-}
-
-export function getFontHash(
-  family: string,
-  weight: number = DEFAULT_WEIGHT,
-  italic: boolean = DEFAULT_ITALIC,
-): string | null {
-  const key = keyOf(family, weight, italic);
-  const entries = registry.get(key);
-  if (!entries || entries.length === 0) return null;
-  touchSlot(key);
-  // Prefer the canonical entry; fall back to the first subset.
-  return (entries.find((e) => e.subsetTag === undefined) ?? entries[0])?.hash ?? null;
 }
 
 /**
@@ -557,10 +499,9 @@ export function isCodepointCovered(
  * True when the slot has a BUNDLED full-coverage entry (registered with
  * `{ bundled: true }`, e.g. Inter's local `InterVariable.ttf`). The
  * subset-load observer uses this to skip remote per-subset fetches: the
- * bundled binary already covers every real glyph, rare uncovered symbols
- * bake per-char from it via the re-bake observer, and scripts it lacks (CJK)
- * route through the system-fallback chain — so fetching a remote subset for
- * a bundled slot is always wasted work.
+ * bundled binary already covers every real glyph and rare uncovered symbols
+ * bake per-char from it via the re-bake observer — so fetching a remote
+ * subset for a bundled slot is always wasted work.
  */
 export function isBundledFont(
   family: string,
@@ -570,26 +511,6 @@ export function isBundledFont(
   const entries = registry.get(keyOf(family, weight, italic));
   if (!entries) return false;
   return entries.some((e) => e.bundled === true);
-}
-
-/**
- * Find a system-fallback typeface that covers `codepoint`. Returned in
- * registration order — caller iterates the fallback chain to handle
- * mixed-script paragraphs (e.g. Japanese kana + Korean Hangul both fall
- * back, but to different families).
- *
- * Returns null when no fallback has been registered for the codepoint's
- * script — the caller's only remaining option is to render notdef (tofu),
- * which is the same behavior as before fallbacks existed.
- */
-export function getCoveringSystemFallback(codepoint: number): RegisteredFont | null {
-  for (const entry of systemFallbacks) {
-    if (!entry.unicodeRanges) continue;
-    for (const [start, end] of entry.unicodeRanges) {
-      if (codepoint >= start && codepoint <= end) return entry;
-    }
-  }
-  return null;
 }
 
 /**

@@ -65,12 +65,12 @@ describe('harfbuzzjs Font registry', () => {
   });
 
   it('registers a font binary and returns deterministic hash', async () => {
-    const { registerFont, getFontHash } = await importRegistry();
+    const { registerFont, getRegistered } = await importRegistry();
     const buf = new Uint8Array([0, 1, 2, 3]).buffer;
     const h1 = await registerFont('Inter', buf);
     const h2 = await registerFont('Inter', buf);
     expect(h1).toBe(h2);
-    expect(getFontHash('Inter')).toBe(h1);
+    expect(getRegistered('Inter', 400, false)?.hash).toBe(h1);
     // SHA-256 hex is 64 chars.
     expect(h1).toMatch(/^[0-9a-f]{64}$/);
   });
@@ -150,7 +150,7 @@ describe('harfbuzzjs Font registry', () => {
   });
 
   it('clearFontRegistry empties the registry', async () => {
-    const { registerFont, clearFontRegistry, getFontHash, getAllRegistered } =
+    const { registerFont, clearFontRegistry, getRegistered, getAllRegistered } =
       await importRegistry();
     await registerFont('A', new Uint8Array([1]).buffer);
     await registerFont('B', new Uint8Array([2]).buffer);
@@ -159,8 +159,8 @@ describe('harfbuzzjs Font registry', () => {
     clearFontRegistry();
 
     expect(documentFontsDelete).toHaveBeenCalledTimes(2);
-    expect(getFontHash('A')).toBeNull();
-    expect(getFontHash('B')).toBeNull();
+    expect(getRegistered('A', 400, false)).toBeNull();
+    expect(getRegistered('B', 400, false)).toBeNull();
     expect(getAllRegistered()).toEqual([]);
   });
 
@@ -181,14 +181,14 @@ describe('harfbuzzjs Font registry', () => {
   });
 
   it('different buffer for same (family, weight, italic) tears down previous entry', async () => {
-    const { registerFont, getFontHash } = await importRegistry();
+    const { registerFont, getRegistered } = await importRegistry();
     const buf1 = new Uint8Array([1]).buffer;
     const buf2 = new Uint8Array([2]).buffer;
     const h1 = await registerFont('Replace', buf1, { weight: 400 });
     const firstFontFace = fontFaceCtor.mock.results[0]?.value as FakeFontFace;
     const h2 = await registerFont('Replace', buf2, { weight: 400 });
     expect(h1).not.toBe(h2);
-    expect(getFontHash('Replace', 400)).toBe(h2);
+    expect(getRegistered('Replace', 400, false)?.hash).toBe(h2);
     // The previous FontFace was removed from document.fonts as part of the
     // teardown.
     expect(documentFontsDelete).toHaveBeenCalledWith(firstFontFace);
@@ -208,7 +208,7 @@ describe('harfbuzzjs Font registry', () => {
   });
 
   it('LRU evicts the oldest slot once the cap is exceeded + deletes the FontFace from document.fonts', async () => {
-    const { registerFont, getFontHash, getCurrentCap } = await importRegistry();
+    const { registerFont, getRegistered, getCurrentCap } = await importRegistry();
 
     // Register one MORE slot than the current cap allows; each slot uses
     // a unique family so they don't collapse into one entry. `currentDocFontCount`
@@ -222,8 +222,8 @@ describe('harfbuzzjs Font registry', () => {
     }
 
     // The first family is evicted; the rest remain.
-    expect(getFontHash('Family0')).toBeNull();
-    expect(getFontHash(`Family${overflow - 1}`)).not.toBeNull();
+    expect(getRegistered('Family0', 400, false)).toBeNull();
+    expect(getRegistered(`Family${overflow - 1}`, 400, false)).not.toBeNull();
     // document.fonts.delete fired exactly once — for the evicted FontFace.
     expect(documentFontsDelete).toHaveBeenCalledTimes(1);
     const deletedFace = documentFontsDelete.mock.calls[0]![0] as FakeFontFace;
@@ -231,22 +231,22 @@ describe('harfbuzzjs Font registry', () => {
   });
 
   it('LRU promotes a slot to MRU on read so a touched slot survives further inserts', async () => {
-    const { registerFont, getFontHash, getCurrentCap } = await importRegistry();
+    const { registerFont, getRegistered, getCurrentCap } = await importRegistry();
     const cap = getCurrentCap();
     // Insert exactly cap slots so the next insert would normally evict slot 0.
     for (let i = 0; i < cap; i++) {
       await registerFont(`Family${i}`, new Uint8Array([i & 0xff]).buffer, { weight: 400 });
     }
     // Touch slot 0 — it should now be MRU.
-    expect(getFontHash('Family0')).not.toBeNull();
+    expect(getRegistered('Family0', 400, false)).not.toBeNull();
     // Insert one more — slot 1 (the new oldest) is evicted, NOT slot 0.
     await registerFont('FamilyNew', new Uint8Array([0xff]).buffer, { weight: 400 });
-    expect(getFontHash('Family0')).not.toBeNull();
-    expect(getFontHash('Family1')).toBeNull();
+    expect(getRegistered('Family0', 400, false)).not.toBeNull();
+    expect(getRegistered('Family1', 400, false)).toBeNull();
   });
 
   it('dynamic cap respects current doc count so the active doc is never evicted by its own fan-out', async () => {
-    const { registerFont, getFontHash, setCurrentDocFontCount, getCurrentCap } =
+    const { registerFont, getRegistered, setCurrentDocFontCount, getCurrentCap } =
       await importRegistry();
     // Pick a doc font count that comfortably exceeds the BASE cap so we
     // know the dynamic cap is doing the work. BASE cap is
@@ -266,14 +266,14 @@ describe('harfbuzzjs Font registry', () => {
     // exceeds the BASE cap.
     expect(documentFontsDelete).not.toHaveBeenCalled();
     for (let i = 0; i < docCount + 10; i++) {
-      expect(getFontHash(`Family${i}`)).not.toBeNull();
+      expect(getRegistered(`Family${i}`, 400, false)).not.toBeNull();
     }
   });
 
   it('dynamic cap respects HARD_CAP — pathological docs hit the ceiling', async () => {
     const {
       registerFont,
-      getFontHash,
+      getRegistered,
       setCurrentDocFontCount,
       getCurrentCap,
       FONT_REGISTRY_HARD_CAP,
@@ -291,17 +291,17 @@ describe('harfbuzzjs Font registry', () => {
     // Exactly HARD_CAP entries remain — the rest were evicted oldest-first.
     let remaining = 0;
     for (let i = 0; i < 250; i++) {
-      if (getFontHash(`Family${i}`) !== null) remaining += 1;
+      if (getRegistered(`Family${i}`, 400, false) !== null) remaining += 1;
     }
     expect(remaining).toBe(FONT_REGISTRY_HARD_CAP);
     // The most-recently-registered families survive.
-    expect(getFontHash('Family249')).not.toBeNull();
-    expect(getFontHash('Family0')).toBeNull();
+    expect(getRegistered('Family249', 400, false)).not.toBeNull();
+    expect(getRegistered('Family0', 400, false)).toBeNull();
     warnSpy.mockRestore();
   });
 
   it('cross-doc accumulation is bounded by the BASE cap when no doc has a large working set', async () => {
-    const { registerFont, getFontHash, setCurrentDocFontCount, getCurrentCap } =
+    const { registerFont, getRegistered, setCurrentDocFontCount, getCurrentCap } =
       await importRegistry();
     // Each doc references just 5 fonts; with buffer (10) added that's
     // well under the BASE cap, so the cap stays at BASE.
@@ -331,14 +331,14 @@ describe('harfbuzzjs Font registry', () => {
     expect(documentFontsDelete.mock.calls.length).toBeGreaterThan(0);
     // The most-recently-registered doc survives in full.
     const lastDoc = docsToOverflow - 1;
-    expect(getFontHash(`Doc${lastDoc}-Font0`)).not.toBeNull();
-    expect(getFontHash(`Doc${lastDoc}-Font4`)).not.toBeNull();
+    expect(getRegistered(`Doc${lastDoc}-Font0`, 400, false)).not.toBeNull();
+    expect(getRegistered(`Doc${lastDoc}-Font4`, 400, false)).not.toBeNull();
     // The oldest doc's first font is the oldest entry → evicted first.
-    expect(getFontHash('Doc0-Font0')).toBeNull();
+    expect(getRegistered('Doc0-Font0', 400, false)).toBeNull();
   });
 
   it('reset on dispose drops the cap back to baseline', async () => {
-    const { registerFont, getFontHash, setCurrentDocFontCount, getCurrentCap } =
+    const { registerFont, getRegistered, setCurrentDocFontCount, getCurrentCap } =
       await importRegistry();
     // Open a doc with `baseCap + 20` fonts so the cap grows past baseline.
     const baseCap = getCurrentCap();
@@ -362,6 +362,6 @@ describe('harfbuzzjs Font registry', () => {
     await registerFont('NewFont', new Uint8Array([0xfe]).buffer, { weight: 400 });
     expect(documentFontsDelete).toHaveBeenCalled();
     // The oldest doc-fonts are the ones that got evicted.
-    expect(getFontHash('Family0')).toBeNull();
+    expect(getRegistered('Family0', 400, false)).toBeNull();
   });
 });

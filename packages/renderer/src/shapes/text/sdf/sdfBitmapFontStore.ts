@@ -24,7 +24,7 @@ export interface SdfFontKey {
  * `pageWidth` / `pageHeight` match the dimensions the original bake used so
  * the append blit math lines up.
  */
-export interface SdfFontAtlasState {
+interface SdfFontAtlasState {
   allocator: AtlasPageAllocator;
   pageWidth: number;
   pageHeight: number;
@@ -161,7 +161,7 @@ export const DESTROY_AFTER_REPLACE_MS = 500;
  *   - `destroy()`: synchronous destroy of every entry; called on
  *     workspace close.
  */
-export interface CreateSdfBitmapFontStoreOpts {
+interface CreateSdfBitmapFontStoreOpts {
   maxEntries?: number;
   /**
    * Fires when the LRU evicts an entry. Caller uses this to drop the

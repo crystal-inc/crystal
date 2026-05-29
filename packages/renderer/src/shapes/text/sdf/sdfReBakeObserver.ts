@@ -47,7 +47,7 @@ interface SceneLike {
   subscribeAll(cb: (dirtyIds: ReadonlySet<string>) => void): () => void;
 }
 
-export interface AttachSdfReBakeObserverOpts {
+interface AttachSdfReBakeObserverOpts {
   scene: SceneLike;
   prewarm: SdfPrewarm;
 }
@@ -213,7 +213,3 @@ function coversAll(font: BitmapFont, cps: ReadonlySet<number>): boolean {
   }
   return true;
 }
-
-// Re-export for callers that want to drive their own observer behaviour but
-// share the same coverage predicate (e.g. tests, future telemetry).
-export const _internals = { coversAll, hasTextNodeIn };
