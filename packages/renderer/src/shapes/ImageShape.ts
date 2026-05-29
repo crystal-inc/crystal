@@ -10,7 +10,11 @@ export class ImageShape extends BaseShape {
 
   constructor(node: BaseNode, context: EngineContext) {
     super(node, context);
-    this.imageLoader = new ImageLoader(this.container, this.graphics);
+    this.imageLoader = new ImageLoader(
+      this.container,
+      this.graphics,
+      () => this.context.state.getTheme().theme,
+    );
   }
 
   protected onCreate(): void {
