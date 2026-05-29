@@ -50,3 +50,9 @@ test-results/
 
 # AI submodule rule — kept local.
 .oneagent/rules/packages-ai-architecture.md
+
+# Session-only debug artifacts at repo root (screenshots, raw LLM responses, error dumps)
+/*.png
+/*-resp.json
+/*-response.json
+/*-error.txt
