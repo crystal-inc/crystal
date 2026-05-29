@@ -1,0 +1,11 @@
+{
+  "name": "@repo/api-contracts",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "test": "vitest run", "lint": "eslint . --max-warnings 0", "check-types": "tsc --noEmit" },
+  "dependencies": { "@orpc/contract": "^1.14.4", "zod": "^3.23.0" },
+  "devDependencies": { "@repo/typescript-config": "workspace:*", "@repo/eslint-config": "workspace:*", "typescript": "catalog:typescript-5", "vitest": "catalog:testing" }
+}
