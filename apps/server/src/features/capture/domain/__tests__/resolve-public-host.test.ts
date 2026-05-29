@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CaptureFailedError, UnsafeUrlError } from '../domain/capture.errors'
-import { resolveAndAssertPublicHost } from '../domain/resolve-public-host'
+import { CaptureFailedError, UnsafeUrlError } from '../capture.errors'
+import { resolveAndAssertPublicHost } from '../resolve-public-host'
 
 describe('resolveAndAssertPublicHost', () => {
   it('passes when all resolved IPs are public', async () => {

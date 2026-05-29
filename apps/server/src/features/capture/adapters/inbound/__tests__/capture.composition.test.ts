@@ -2,9 +2,9 @@ import { asValue } from 'awilix'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { CaptureResult } from '@repo/api-contracts'
 import type { FastifyInstance } from 'fastify'
-import { composeContainer } from '../../../main/compose'
-import { createServer } from '../../../platform/http/server'
-import type { AppConfig } from '../../../shared/config/env'
+import { composeContainer } from '../../../../../main/compose'
+import { createServer } from '../../../../../platform/http/server'
+import type { AppConfig } from '../../../../../shared/config/env'
 
 const fakeResult: CaptureResult = {
   layerTree: {

@@ -2,10 +2,10 @@ import { asFunction, asValue, createContainer, type AwilixContainer } from 'awil
 import { afterEach, describe, expect, it } from 'vitest'
 import type { CaptureResult } from '@repo/api-contracts'
 import type { FastifyInstance } from 'fastify'
-import { createServer } from '../../../platform/http/server'
-import { createCaptureWebPageUseCase } from '../application/capture-web-page.usecase'
-import { createLogger } from '../../../shared/observability/logger'
-import type { AppConfig } from '../../../shared/config/env'
+import { createServer } from '../../../../../platform/http/server'
+import { createCaptureWebPageUseCase } from '../../../application/capture-web-page.usecase'
+import { createLogger } from '../../../../../shared/observability/logger'
+import type { AppConfig } from '../../../../../shared/config/env'
 
 // A valid CaptureResult (shape validated against the contract's output schema).
 const fakeResult: CaptureResult = {

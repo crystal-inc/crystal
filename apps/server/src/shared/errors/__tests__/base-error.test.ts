@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AppError, CaptureLimitExceededError, UnsafeUrlError } from './base-error'
+import { AppError, CaptureLimitExceededError, UnsafeUrlError } from '../base-error'
 
 describe('AppError', () => {
   it('carries a stable code and httpStatus', () => {

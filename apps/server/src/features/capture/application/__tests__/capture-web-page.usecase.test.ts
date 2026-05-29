@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { BrowserCapturePort } from '../domain/ports/browser-capture.port'
-import { createCaptureWebPageUseCase } from '../application/capture-web-page.usecase'
+import type { BrowserCapturePort } from '../../domain/ports/browser-capture.port'
+import { createCaptureWebPageUseCase } from '../capture-web-page.usecase'
 
 const fakeResult = {
   layerTree: { root: { kind: 'frame', name: 'b', rect: { x: 0, y: 0, width: 1, height: 1 }, opacity: 1, fills: [], cornerRadius: 0, children: [] }, assets: [] },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseConfig } from './env'
+import { parseConfig } from '../env'
 
 const base = {
   NODE_ENV: 'test',

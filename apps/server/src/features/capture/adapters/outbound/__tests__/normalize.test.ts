@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { WebImportLayerTreeSchema, type WebImportAsset } from '@repo/api-contracts'
-import { normalizeLayerTree } from '../adapters/outbound/normalize'
+import { normalizeLayerTree } from '../normalize'
 import sample from './fixtures/builder-layernode.sample.json'
 
 // The single image URL present in the fixture (the IMAGE rectangle's fill).
