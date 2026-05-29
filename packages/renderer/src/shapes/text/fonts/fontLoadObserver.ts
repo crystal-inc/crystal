@@ -84,9 +84,16 @@ export function attachFontLoadObserver(
   const probe = (): void => {
     const tuples = scanDocFonts(scene);
     for (const font of tuples) {
-      // Exact tuple already has an MSDF (worker bake committed) — nothing
-      // to load.
-      if (hasMsdfFont(font.family, font.weight, font.italic)) continue;
+      const key = tupleKey(font);
+      // Exact tuple already has an MSDF (worker bake committed) — nothing to
+      // load. Clear the attempt dedup: if this slot is later LRU-evicted
+      // (registry + atlas dropped under memory pressure on a heavy-font doc),
+      // the next probe must re-fetch it rather than treat it as permanently
+      // attempted and leave it stuck on the Inter fallback / blank.
+      if (hasMsdfFont(font.family, font.weight, font.italic)) {
+        attempted.delete(key);
+        continue;
+      }
       // ANY variant of this family already has MSDF — the family was
       // bootstrapped, the exact tuple just hasn't finished baking yet.
       // Example: Inter Regular has registered + baked but Inter italic
@@ -99,9 +106,12 @@ export function attachFontLoadObserver(
       // No MSDF anywhere for the family, but the harfbuzzjs font handle is
       // already registered (e.g. picker-loaded font whose bake hasn't
       // completed). The SDF prewarm bridge is already wired against that
-      // registration — skip to avoid double-firing the loader.
-      if (getRegistered(font.family, font.weight, font.italic)) continue;
-      const key = tupleKey(font);
+      // registration — skip to avoid double-firing the loader. Clear the dedup
+      // for the same eviction-recovery reason as the baked branch above.
+      if (getRegistered(font.family, font.weight, font.italic)) {
+        attempted.delete(key);
+        continue;
+      }
       if (attempted.has(key)) continue;
       attempted.add(key);
       // Fire-and-forget — the loader's onFontRegistered hookup drives the

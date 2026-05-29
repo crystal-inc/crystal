@@ -82,8 +82,15 @@ export function attachSubsetLoadObserver(
       // (300/500/…) aren't bundled, so they still fetch normally.
       if (isBundledFont(family, weight, italic)) continue;
       for (const cp of cps) {
-        if (isCodepointCovered(family, weight, italic, cp)) continue;
         const key = `${tupleKey}|${cp}`;
+        // Subset already loaded + covers this cp. Clear the attempt dedup so a
+        // later LRU eviction of the subset (registry entry dropped under
+        // memory pressure) re-enables the fetch on the next probe instead of
+        // leaving the codepoint stuck on fallback / blank.
+        if (isCodepointCovered(family, weight, italic, cp)) {
+          attempted.delete(key);
+          continue;
+        }
         if (attempted.has(key)) continue;
         attempted.add(key);
         // Fire-and-forget — the loader's own listeners + the SDF prewarm

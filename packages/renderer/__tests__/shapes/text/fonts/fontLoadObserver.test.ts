@@ -204,6 +204,30 @@ describe('attachFontLoadObserver', () => {
     expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(1);
   });
 
+  it('re-fetches a font that was loaded then LRU-evicted (attempt dedup clears on success)', async () => {
+    const scene = makeScene();
+    const loader = { ensureFontLoaded: vi.fn().mockResolvedValue(undefined) };
+    attachFontLoadObserver({
+      scene: scene as unknown as Parameters<typeof attachFontLoadObserver>[0]['scene'],
+      loader,
+    });
+    scene.addNode(makeTextNode('t1', 'Pacifico', 400, false));
+    // 1) Not registered/baked → fetch fires once + attempt recorded.
+    scene.fire(['t1']);
+    expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(1);
+    // 2) Load completes → font registers. Probe sees it registered and clears
+    //    the attempt dedup (so a future eviction can re-trigger).
+    await registerFont('Pacifico', new ArrayBuffer(8), { weight: 400, italic: false });
+    scene.fire(['t1']);
+    expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(1);
+    // 3) LRU eviction drops the registry slot while the text is still on
+    //    screen. The probe MUST re-fetch — before the fix the stale `attempted`
+    //    entry left it stuck on fallback / blank forever.
+    clearFontRegistry();
+    scene.fire(['t1']);
+    expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(2);
+  });
+
   it('unsubscribe stops the observer from firing on subsequent batches', () => {
     const scene = makeScene();
     const loader = { ensureFontLoaded: vi.fn().mockResolvedValue(undefined) };

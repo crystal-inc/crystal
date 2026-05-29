@@ -231,7 +231,20 @@ export function initSdfPrewarmHost(): void {
     // its (soon-released) GPU pages, painting transparent. The store's
     // deferred-destroy timer still fires for the BitmapFont after this
     // callback returns — so live in-flight render passes finish gracefully.
-    onEvict: (key) => clearMsdfFontEntry(key.family, key.weight, key.italic),
+    //
+    // Shared-slot guard: a family's subsets register as SEPARATE store entries
+    // (distinct fontHash) but contribute to ONE shared BitmapFont + MSDF
+    // registry slot for `(family, weight, italic)`. The evicted entry is
+    // already removed from the store by the time this fires, so if another
+    // surviving entry still owns a built atlas for the same slot, clearing the
+    // shared registry/Cache here would blank the glyphs that entry still
+    // renders. Only clear when no sibling remains.
+    onEvict: (key) => {
+      if (bitmapFontStore.findAtlasStateByFamily(key.family, key.weight, key.italic)) {
+        return;
+      }
+      clearMsdfFontEntry(key.family, key.weight, key.italic);
+    },
   });
   bitmapFontStoreInstance = bitmapFontStore;
 
