@@ -16,10 +16,16 @@ import { createEnv } from '@t3-oss/env-core'
 import { z } from 'zod'
 import { ConfigError } from '../errors/base-error'
 
+// Single source of truth for the closed-set vars — the schema drives both
+// runtime validation AND the AppConfig field types (via z.infer below), so the
+// union can never drift from the validator.
+const NodeEnvSchema = z.enum(['development', 'test', 'production'])
+const LogLevelSchema = z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace'])
+
 const serverSchema = {
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  NODE_ENV: NodeEnvSchema.default('development'),
   PORT: z.coerce.number().int().positive().default(3001),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  LOG_LEVEL: LogLevelSchema.default('info'),
   BROWSERBASE_API_KEY: z.string().min(1),
   BROWSERBASE_PROJECT_ID: z.string().min(1),
   // Provider tokens are server-side ONLY (never VITE_/frontend) and OPTIONAL: a
