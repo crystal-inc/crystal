@@ -10,7 +10,7 @@
  * consumers. The interpreter that walks an `Operation` and applies it to a
  * `LocalScene` overlay lives here too (see `./applyOpToLocalScene`).
  */
-import type { BaseNode, NodeId, ListKind } from '@repo/engine/nodes';
+import type { BaseNode, NodeComponents, NodeId, ListKind } from '@repo/engine/nodes';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import type { Variable, VariableSet, VariableMode, VariableCollection } from '@repo/engine/variables';
 
@@ -27,14 +27,14 @@ export interface OperationResult<T = unknown> {
 // ── Per-kind input shapes ──────────────────────────────────────
 export interface InsertNodeInput {
   parentId: string | null;
-  node: Partial<BaseNode> & { type: BaseNode['type'] };
+  node: Omit<Partial<BaseNode>, 'components'> & { type: BaseNode['type']; components?: Partial<NodeComponents> };
   index?: number;
 }
 
 export interface InsertNodeAtPointInput {
   worldX: number;
   worldY: number;
-  node: Partial<BaseNode> & { type: BaseNode['type'] };
+  node: Omit<Partial<BaseNode>, 'components'> & { type: BaseNode['type']; components?: Partial<NodeComponents> };
 }
 
 export interface CreatePresetFrameInput {
