@@ -30,6 +30,7 @@ const testConfig: AppConfig = {
   port: 0,
   logLevel: 'error',
   capture: { browserbaseApiKey: 'dummy', browserbaseProjectId: 'dummy' },
+  secrets: {},
 }
 
 const RPC_URL = '/rpc/renderWebLayers'

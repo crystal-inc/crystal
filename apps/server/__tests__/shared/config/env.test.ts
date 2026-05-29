@@ -21,4 +21,26 @@ describe('parseConfig', () => {
     delete withoutKey.BROWSERBASE_API_KEY
     expect(() => parseConfig(withoutKey)).toThrow(/BROWSERBASE_API_KEY/)
   })
+
+  it('exposes provider secrets when present and leaves them undefined when absent', () => {
+    const withSecrets = parseConfig({
+      ...base,
+      ANTHROPIC_API_KEY: 'sk-ant',
+      OPENAI_API_KEY: 'sk-openai',
+    })
+    expect(withSecrets.secrets.anthropicApiKey).toBe('sk-ant')
+    expect(withSecrets.secrets.openaiApiKey).toBe('sk-openai')
+    expect(withSecrets.secrets.googleApiKey).toBeUndefined()
+    expect(withSecrets.secrets.moonshotApiKey).toBeUndefined()
+  })
+
+  it('treats provider secrets as optional (nothing breaks when all absent)', () => {
+    const cfg = parseConfig(base)
+    expect(cfg.secrets).toEqual({
+      anthropicApiKey: undefined,
+      openaiApiKey: undefined,
+      googleApiKey: undefined,
+      moonshotApiKey: undefined,
+    })
+  })
 })

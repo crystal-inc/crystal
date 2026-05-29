@@ -1,6 +1,7 @@
 import { asValue, createContainer, type AwilixContainer } from 'awilix'
 import type { AppConfig } from '../shared/config/env'
 import { createLogger } from '../shared/observability/logger'
+import { createEnvSecretsProvider } from '../shared/secrets/env-secrets-provider'
 import { registerCaptureModule } from '../features/capture/capture.module'
 
 /**
@@ -11,12 +12,17 @@ import { registerCaptureModule } from '../features/capture/capture.module'
  *
  * Tests can `composeContainer(testConfig)` and override individual ports (e.g. `browserCapture`)
  * to keep IO out of the test while still exercising the real registration keys.
+ *
+ * `secretsProvider` is the source-agnostic secret seam (env-backed here). Feature outbound adapters
+ * that proxy a provider read keys through it, so the secret source can be swapped (Vault/AWS-SM)
+ * without touching consumers — and no key ever reaches the client.
  */
 export function composeContainer(config: AppConfig): AwilixContainer {
   const container = createContainer()
   container.register({
     config: asValue(config),
     logger: asValue(createLogger(config.logLevel)),
+    secretsProvider: asValue(createEnvSecretsProvider(config)),
   })
   registerCaptureModule(container)
   return container

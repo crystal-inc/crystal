@@ -54,7 +54,16 @@ src/
 - **DI:** register dependencies in `<feature>.module.ts` (`port → adapter`), composed in `main/compose.ts`. Use-cases/services/adapters go in the container; pure helpers are imported directly. Per-request scope (auth context, request logger, trace id) flows via `@fastify/awilix` `req.diScope`.
 - **Contracts:** request/response APIs are oRPC + zod in `@repo/api-contracts` (zero codegen on the TS path; `openapi.json` exported for non-TS consumers). The live transport is the oRPC RPC protocol at `/rpc/*`.
 - **Errors:** throw an `AppError` subclass (stable `code` + `httpStatus`); inbound adapters map it to `ORPCError`. Domain never throws framework errors.
-- **Security:** any feature that fetches a user-supplied URL/headless-renders MUST go through the capture SSRF model (structural `assertSafeUrl` + DNS `resolveAndAssertPublicHost` + per-request interception). Provider secrets are read server-side from validated config only.
+- **Security:** any feature that fetches a user-supplied URL/headless-renders MUST go through the capture SSRF model (structural `assertSafeUrl` + DNS `resolveAndAssertPublicHost` + per-request interception). Provider secrets are read server-side from validated config only — see **Secrets & the BFF proxy pattern** below.
+
+### Secrets & the BFF proxy pattern
+
+Every secret/API key lives in **server config only**, read through the `SecretsProvider` seam (`shared/secrets/`). The client **never** holds a key — no `VITE_`/frontend exposure, ever.
+
+- **`SecretsProvider`** (`shared/secrets/secrets.port.ts`): a source-agnostic accessor — `get(name)` → `string | undefined`, `require(name)` → `string` (throws `ConfigError` naming the missing secret). Consumers reference `SecretName` symbols, never raw `process.env`. Registered in `main/compose.ts` as `secretsProvider`.
+- **Source is swappable:** env-backed today (`createEnvSecretsProvider`, mapping validated `AppConfig`); a secrets-manager adapter (Vault / AWS-SM) drops in for prod by registering a different `SecretsProvider` — **consumers don't change**.
+- **To USE a secret (BFF proxy):** build (or extend) a feature whose **outbound adapter** reads the key via `SecretsProvider`, exposed behind an **inbound endpoint** the client calls. The client receives the RESULT, never the key. Validate/sanitize input, require auth before proxying, and keep secrets out of logs and responses.
+- **Reference:** `capture` holds the Browserbase key server-side behind `/rpc/renderWebLayers`. The `ai` feature (provider tokens — `ANTHROPIC`/`OPENAI`/`GOOGLE`/`MOONSHOT`, all OPTIONAL config) will follow the same shape when built.
 - **Logging:** structured pino via DI (`req.log` per request). No `console.*` in features.
 
 ## Feature map (target)

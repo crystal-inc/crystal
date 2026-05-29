@@ -6,6 +6,12 @@ const Schema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   BROWSERBASE_API_KEY: z.string().min(1),
   BROWSERBASE_PROJECT_ID: z.string().min(1),
+  // Provider tokens are server-side ONLY (never VITE_/frontend) and OPTIONAL: a provider proxy
+  // is a future feature, so absence must not break boot. Read through `SecretsProvider`.
+  ANTHROPIC_API_KEY: z.string().min(1).optional(),
+  OPENAI_API_KEY: z.string().min(1).optional(),
+  GOOGLE_API_KEY: z.string().min(1).optional(),
+  MOONSHOT_API_KEY: z.string().min(1).optional(),
 })
 
 export interface AppConfig {
@@ -13,6 +19,13 @@ export interface AppConfig {
   port: number
   logLevel: z.infer<typeof Schema>['LOG_LEVEL']
   capture: { browserbaseApiKey: string; browserbaseProjectId: string }
+  /** Server-side provider secrets (optional until a proxy feature consumes them). */
+  secrets: {
+    anthropicApiKey?: string
+    openaiApiKey?: string
+    googleApiKey?: string
+    moonshotApiKey?: string
+  }
 }
 
 export function parseConfig(raw: NodeJS.ProcessEnv | Record<string, unknown>): AppConfig {
@@ -29,6 +42,12 @@ export function parseConfig(raw: NodeJS.ProcessEnv | Record<string, unknown>): A
     capture: {
       browserbaseApiKey: e.BROWSERBASE_API_KEY,
       browserbaseProjectId: e.BROWSERBASE_PROJECT_ID,
+    },
+    secrets: {
+      anthropicApiKey: e.ANTHROPIC_API_KEY,
+      openaiApiKey: e.OPENAI_API_KEY,
+      googleApiKey: e.GOOGLE_API_KEY,
+      moonshotApiKey: e.MOONSHOT_API_KEY,
     },
   }
 }
