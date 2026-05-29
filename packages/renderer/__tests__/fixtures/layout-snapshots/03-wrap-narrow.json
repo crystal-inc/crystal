@@ -30,17 +30,17 @@
     "maxLines": null
   },
   "baseline": {
-    "inlineSize": 192,
+    "inlineSize": 182.4,
     "blockSize": 96,
     "truncated": false,
     "writingMode": "horizontal-tb",
     "lines": [
       {
         "blockStart": 0,
-        "inlineSize": 192,
+        "inlineSize": 182.4,
         "blockSize": 19.2,
         "pmStart": 1,
-        "pmEnd": 21,
+        "pmEnd": 20,
         "textAlign": "left",
         "paragraphIndex": 0,
         "isFirstLineOfParagraph": true,
@@ -54,8 +54,8 @@
         "direction": "ltr",
         "runs": [
           {
-            "text": "The quick brown fox ",
-            "sourceText": "The quick brown fox ",
+            "text": "The quick brown fox",
+            "sourceText": "The quick brown fox",
             "fontSize": 16,
             "fontFamily": "Inter",
             "fontWeight": 400,
@@ -65,8 +65,8 @@
             "textDecoration": "none",
             "textCase": "none",
             "pmStart": 1,
-            "pmEnd": 21,
-            "inlineSize": 192,
+            "pmEnd": 20,
+            "inlineSize": 182.4,
             "blockSize": 19.2,
             "direction": "ltr"
           }
@@ -74,10 +74,10 @@
       },
       {
         "blockStart": 19.2,
-        "inlineSize": 192,
+        "inlineSize": 182.4,
         "blockSize": 19.2,
         "pmStart": 21,
-        "pmEnd": 41,
+        "pmEnd": 40,
         "textAlign": "left",
         "paragraphIndex": 0,
         "isFirstLineOfParagraph": false,
@@ -91,8 +91,8 @@
         "direction": "ltr",
         "runs": [
           {
-            "text": "jumps over the lazy ",
-            "sourceText": "jumps over the lazy ",
+            "text": "jumps over the lazy",
+            "sourceText": "jumps over the lazy",
             "fontSize": 16,
             "fontFamily": "Inter",
             "fontWeight": 400,
@@ -102,8 +102,8 @@
             "textDecoration": "none",
             "textCase": "none",
             "pmStart": 21,
-            "pmEnd": 41,
-            "inlineSize": 192,
+            "pmEnd": 40,
+            "inlineSize": 182.4,
             "blockSize": 19.2,
             "direction": "ltr"
           }
@@ -111,10 +111,10 @@
       },
       {
         "blockStart": 38.4,
-        "inlineSize": 172.8,
+        "inlineSize": 163.2,
         "blockSize": 19.2,
         "pmStart": 41,
-        "pmEnd": 59,
+        "pmEnd": 58,
         "textAlign": "left",
         "paragraphIndex": 0,
         "isFirstLineOfParagraph": false,
@@ -128,8 +128,8 @@
         "direction": "ltr",
         "runs": [
           {
-            "text": "dog and then some ",
-            "sourceText": "dog and then some ",
+            "text": "dog and then some",
+            "sourceText": "dog and then some",
             "fontSize": 16,
             "fontFamily": "Inter",
             "fontWeight": 400,
@@ -139,8 +139,8 @@
             "textDecoration": "none",
             "textCase": "none",
             "pmStart": 41,
-            "pmEnd": 59,
-            "inlineSize": 172.8,
+            "pmEnd": 58,
+            "inlineSize": 163.2,
             "blockSize": 19.2,
             "direction": "ltr"
           }
@@ -148,10 +148,10 @@
       },
       {
         "blockStart": 57.6,
-        "inlineSize": 192,
+        "inlineSize": 182.4,
         "blockSize": 19.2,
         "pmStart": 59,
-        "pmEnd": 79,
+        "pmEnd": 78,
         "textAlign": "left",
         "paragraphIndex": 0,
         "isFirstLineOfParagraph": false,
@@ -165,8 +165,8 @@
         "direction": "ltr",
         "runs": [
           {
-            "text": "additional words to ",
-            "sourceText": "additional words to ",
+            "text": "additional words to",
+            "sourceText": "additional words to",
             "fontSize": 16,
             "fontFamily": "Inter",
             "fontWeight": 400,
@@ -176,8 +176,8 @@
             "textDecoration": "none",
             "textCase": "none",
             "pmStart": 59,
-            "pmEnd": 79,
-            "inlineSize": 192,
+            "pmEnd": 78,
+            "inlineSize": 182.4,
             "blockSize": 19.2,
             "direction": "ltr"
           }

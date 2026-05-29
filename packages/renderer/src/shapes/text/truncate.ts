@@ -117,8 +117,15 @@ function ellipsizeLine(line: LayoutLine, availableWidth: number): LayoutLine {
       w += measureRunWidth(ctx, transformed, run.letterSpacing);
       if (extraOnLast && i === rs.length - 1 && extra.length > 0) {
         // Ellipsis is measured against the last run's marks (its tail
-        // becomes the ellipsis attachment point).
+        // becomes the ellipsis attachment point). When the run still has a
+        // preceding kept grapheme, the ellipsis joins it with one extra
+        // letterSpacing gap — matching `rebuildRun`'s per-grapheme
+        // `cumWidth += segWidth + (g > 0 ? letterSpacing : 0)` for the
+        // appended ellipsis. Omitting it under-measured the line by one
+        // letterSpacing, so the fit-loop stopped a grapheme too early and the
+        // result overflowed the box whenever letter-spacing was non-zero.
         w += measureRunWidth(ctx, extra, run.letterSpacing);
+        if (p.keptGraphemes > 0) w += run.letterSpacing;
       }
     }
     return w;
