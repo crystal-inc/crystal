@@ -7,6 +7,11 @@ import type { DirtyFlags } from '../types';
 import {
   SKELETON_RADIUS,
   SKELETON_BORDER_RADIUS,
+  GENERATING_BORDER_PALETTE,
+  GENERATING_BORDER_WIDTH,
+  GENERATING_BORDER_ALPHA,
+  GENERATING_BORDER_SPEED,
+  GENERATING_BORDER_SEG_PX,
   SKELETON_IMAGE_FILL_DARK,
   SKELETON_IMAGE_FILL_LIGHT,
   SKELETON_IMAGE_FILL_ALPHA,
@@ -29,6 +34,65 @@ import { appearFadeAlpha, removeFadeAlpha } from './generatingOverlayPhase';
 const GENERATING_KEY_PATTERN = 'ai/generating/*';
 
 type ScreenBounds = { x: number; y: number; width: number; height: number };
+
+/** Palette channels for the flowing border gradient (precomputed). */
+const BORDER_PAL: ReadonlyArray<readonly [number, number, number]> = GENERATING_BORDER_PALETTE.map(
+  (hex) => [(hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff] as const,
+);
+
+/** Cyclic gradient sample at fraction `f` (wraps): the last palette stop blends
+ *  back into the first, so the colour loops seamlessly around the perimeter. */
+function flowColor(f: number): number {
+  const n = BORDER_PAL.length;
+  const x = ((((f % 1) + 1) % 1) * n) % n;
+  const i = Math.floor(x) % n;
+  const j = (i + 1) % n;
+  const t = x - Math.floor(x);
+  const a = BORDER_PAL[i]!;
+  const b = BORDER_PAL[j]!;
+  const r = Math.round(a[0] + (b[0] - a[0]) * t);
+  const g = Math.round(a[1] + (b[1] - a[1]) * t);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * t);
+  return (r << 16) | (g << 8) | bl;
+}
+
+/** Sample a rounded-rect outline into ~`step`-px-spaced points, clockwise from the
+ *  top edge. Used to stroke the animated gradient border segment by segment. */
+function roundedRectPerimeter(
+  b: ScreenBounds,
+  r: number,
+  step: number,
+): ReadonlyArray<{ x: number; y: number }> {
+  const { x, y, width: w, height: h } = b;
+  const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+  const out: { x: number; y: number }[] = [];
+  const seg = Math.max(2, step);
+  const line = (x0: number, y0: number, x1: number, y1: number): void => {
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    const n = Math.max(1, Math.round(len / seg));
+    for (let k = 0; k < n; k += 1) {
+      const t = k / n;
+      out.push({ x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t });
+    }
+  };
+  const arc = (cx: number, cy: number, a0: number, a1: number): void => {
+    const len = rad * Math.abs(a1 - a0);
+    const n = Math.max(1, Math.round(len / seg));
+    for (let k = 0; k < n; k += 1) {
+      const a = a0 + (a1 - a0) * (k / n);
+      out.push({ x: cx + Math.cos(a) * rad, y: cy + Math.sin(a) * rad });
+    }
+  };
+  line(x + rad, y, x + w - rad, y); // top
+  arc(x + w - rad, y + rad, -Math.PI / 2, 0); // top-right
+  line(x + w, y + rad, x + w, y + h - rad); // right
+  arc(x + w - rad, y + h - rad, 0, Math.PI / 2); // bottom-right
+  line(x + w - rad, y + h, x + rad, y + h); // bottom
+  arc(x + rad, y + h - rad, Math.PI / 2, Math.PI); // bottom-left
+  line(x, y + h - rad, x, y + rad); // left
+  arc(x + rad, y + rad, Math.PI, Math.PI * 1.5); // top-left
+  return out;
+}
 
 /** Element skeleton shape hint — drives the placeholder geometry.
  *  - `image`   — Stitch-style IMAGE placeholder: a rounded rect with a FAINT
@@ -277,13 +341,15 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     if (!base) return;
     base.clear();
     this.hasDrawn = true;
+    // Flow clock for the animated gradient border (frozen under reduce-motion).
+    const timeSec = this.animationsEnabled ? this.elapsedMs / 1000 : 0;
 
     for (const marker of this.markers.values()) {
       // Fade the placeholder IN on first appearance, 1 when motion off.
       const appear = this.animationsEnabled
         ? appearFadeAlpha(this.elapsedMs - (this.appearedAt.get(marker.id) ?? this.elapsedMs))
         : 1;
-      this.drawMarker(base, marker, appear);
+      this.drawMarker(base, marker, appear, timeSec);
     }
 
     // In-flight removal fades — keep drawing each marker, fading out.
@@ -293,7 +359,7 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
         this.removing.delete(id);
         continue;
       }
-      this.drawMarker(base, rem.marker, fade);
+      this.drawMarker(base, rem.marker, fade, timeSec);
     }
   }
 
@@ -304,29 +370,41 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
    * before the real element fills it — Stitch's border→element rhythm); every other
    * shape draws nothing.
    */
-  private drawMarker(base: Graphics, marker: GeneratingMarker, fade: number): void {
+  private drawMarker(base: Graphics, marker: GeneratingMarker, fade: number, timeSec: number): void {
     if (marker.kind === 'frame') return; // frame gets no treatment
     if (marker.shape !== 'image' && marker.shape !== 'border') return;
     const bounds = this.nodeScreenBounds(marker.id, marker.bounds);
     if (!bounds) return;
     if (marker.shape === 'image') this.drawImagePlaceholder(base, marker.id, bounds, fade);
-    else this.drawBorder(base, bounds, fade);
+    else this.drawBorder(base, bounds, fade, timeSec);
   }
 
   /**
-   * A thin AI_PINK rounded outline at the element's bounds — the "border" shown
-   * just before the real element appears (border → element). No fill; the real
-   * element fills it on reveal.
+   * The "generating" border — an ANIMATED gradient outline that flows around the
+   * element's rounded-rect perimeter while it's being generated (the pink→violet→
+   * indigo AI gradient travelling around, like the reference). Drawn as a sequence
+   * of short perimeter segments, each coloured from a cyclic palette sampled at
+   * `(perimeterFraction + time*speed)` so the colours travel. No fill; the real
+   * element fills the box on reveal. `fade` carries the appear/remove easing.
    */
-  private drawBorder(g: Graphics, b: ScreenBounds, fade: number): void {
+  private drawBorder(g: Graphics, b: ScreenBounds, fade: number, timeSec: number): void {
     if (b.width <= 0 || b.height <= 0 || fade <= 0.001) return;
     const radius = Math.min(SKELETON_BORDER_RADIUS, b.width / 2, b.height / 2);
-    g.roundRect(b.x, b.y, b.width, b.height, radius);
-    g.stroke({
-      width: SKELETON_IMAGE_BORDER_WIDTH,
-      color: SKELETON_IMAGE_BORDER_COLOR,
-      alpha: SKELETON_IMAGE_BORDER_ALPHA * fade,
-    });
+    const pts = roundedRectPerimeter(b, radius, GENERATING_BORDER_SEG_PX);
+    if (pts.length < 2) return;
+    const phase = timeSec * GENERATING_BORDER_SPEED;
+    const alpha = GENERATING_BORDER_ALPHA * fade;
+    const n = pts.length;
+    for (let i = 0; i < n; i += 1) {
+      const a = pts[i]!;
+      const c = pts[(i + 1) % n]!;
+      // Colour from the cyclic gradient at this segment's perimeter fraction,
+      // shifted by time so the gradient travels around the border.
+      const color = flowColor(i / n + phase);
+      g.moveTo(a.x, a.y);
+      g.lineTo(c.x, c.y);
+      g.stroke({ width: GENERATING_BORDER_WIDTH, color, alpha });
+    }
   }
 
   /**
