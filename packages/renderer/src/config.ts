@@ -56,12 +56,17 @@ export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;
 export const CONTAINER_LABEL_COLOR_DARK = 0xb3b3b3;
 export const CONTAINER_LABEL_HOVER_ALPHA = 0.7;
 
-// Generating overlay — indigo border + shimmer drawn over `ai/generating/*`
+// Shared AI "generation theatre" accent — rose-pink. All AI presence treatments
+// (generating overlay border + shimmer, element skeletons, roving cursor) read
+// from this single constant so the theatre stays visually unified.
+export const AI_PINK = 0xec4899; // rose-500
+
+// Generating overlay — pink border + shimmer drawn over `ai/generating/*`
 // ghost frames by `GeneratingOverlayRenderer` (UI layer), animated via tick().
-export const GENERATING_BORDER_COLOR = 0x6366f1; // indigo-500
+export const GENERATING_BORDER_COLOR = AI_PINK;
 export const GENERATING_BORDER_WIDTH = 2;
 export const GENERATING_BORDER_RADIUS = 8;
-export const GENERATING_SHIMMER_COLOR = 0x6366f1;
+export const GENERATING_SHIMMER_COLOR = AI_PINK;
 export const GENERATING_SHIMMER_ALPHA = 0.1;
 /** Border-alpha pulse: ~1.2s period, oscillating between these bounds. */
 export const GENERATING_PULSE_PERIOD_MS = 1200;
@@ -70,12 +75,19 @@ export const GENERATING_PULSE_MAX_ALPHA = 1;
 /** Shimmer scroll wraps once per this period. */
 export const GENERATING_SHIMMER_PERIOD_MS = 1600;
 
+// Per-element skeleton overlay — an OPAQUE pink rounded-rect drawn over each
+// `ai/generating/*` ELEMENT marker (kind: 'element'), covering the committed
+// node underneath. On phase 'settling' (or marker removal) the skeleton fades
+// 1→0 over GENERATING_SETTLE_MS, cross-fading into the real element.
+export const GENERATING_SKELETON_ALPHA = 0.9;
+export const GENERATING_SETTLE_MS = 250;
+
 // AI cursor — a roving pointer drawn over `ai/cursor/*` keyed presence by
 // `AiCursorRenderer` (UI layer). Eases toward the SCREEN center of the node the
 // agent is currently placing; idle (no target) → hidden.
 export const AI_CURSOR_TWEEN_HALF_LIFE_MS = 120; // remaining distance halves every ~120ms
 export const AI_CURSOR_SNAP_DISTANCE_PX = 0.5; // close enough → snap exactly, stop tweening
-export const AI_CURSOR_COLOR = 0x6366f1; // indigo-500 — matches the generating overlay
+export const AI_CURSOR_COLOR = AI_PINK; // matches the generating overlay
 export const AI_CURSOR_SIZE_PX = 14; // arrow pointer length in screen px
 export const AI_CURSOR_BUBBLE_OFFSET_PX = 6; // gap between the pointer tip and the "…" bubble
 export const AI_CURSOR_BUBBLE_RADIUS_PX = 9; // pulsing "…" bubble radius

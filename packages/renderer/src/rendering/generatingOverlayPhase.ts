@@ -10,6 +10,7 @@ import {
   GENERATING_PULSE_MIN_ALPHA,
   GENERATING_PULSE_MAX_ALPHA,
   GENERATING_SHIMMER_PERIOD_MS,
+  GENERATING_SETTLE_MS,
 } from '../config';
 
 const TWO_PI = Math.PI * 2;
@@ -42,4 +43,25 @@ export function computeGeneratingPhase(elapsedMs: number): GeneratingPhase {
   const shimmerOffset = (t % GENERATING_SHIMMER_PERIOD_MS) / GENERATING_SHIMMER_PERIOD_MS; // 0..1
 
   return { borderAlpha, shimmerOffset };
+}
+
+/**
+ * Skeleton settle easing — the cross-fade that morphs an element skeleton into
+ * the committed node. Maps elapsed-since-settle-start ms to an alpha multiplier
+ * that falls 1 → 0 over `GENERATING_SETTLE_MS`.
+ *
+ * - `1` at t=0 (skeleton still fully opaque, real node hidden).
+ * - `0` at t ≥ GENERATING_SETTLE_MS (skeleton gone, real node revealed).
+ * - Monotonic decreasing in between (eased with a smooth cosine ease-out so the
+ *   reveal doesn't snap at the end).
+ *
+ * Pure and deterministic. Non-finite / negative input is treated as 0 (fully
+ * opaque), matching `computeGeneratingPhase`.
+ */
+export function settleAlpha(elapsedSinceSettleMs: number): number {
+  const t = Number.isFinite(elapsedSinceSettleMs) && elapsedSinceSettleMs > 0 ? elapsedSinceSettleMs : 0;
+  if (t >= GENERATING_SETTLE_MS) return 0;
+  const progress = t / GENERATING_SETTLE_MS; // 0..1
+  // Cosine ease-out fade: 1 at progress 0, 0 at progress 1, monotonic.
+  return (Math.cos(progress * Math.PI) + 1) / 2;
 }
