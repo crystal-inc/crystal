@@ -1,1 +1,1 @@
-export { config as default } from '@repo/eslint-config/base';
+export { config as default } from '@repo/eslint-config/server';
