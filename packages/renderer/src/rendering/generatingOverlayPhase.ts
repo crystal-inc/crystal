@@ -61,11 +61,18 @@ export function computeGeneratingPhase(elapsedMs: number): GeneratingPhase {
  * static blob). Pure + deterministic. Non-finite `timeSec` collapses to 0; the
  * output always stays within `0.5 ± DRIFT` ⊂ [0,1] (DRIFT < 0.5).
  */
-export function blobCenterFrac(timeSec: number, phase: number): { fx: number; fy: number } {
+export function blobCenterFrac(
+  timeSec: number,
+  phase: number,
+  driftFrac: number = SKELETON_BLOB_DRIFT_FRAC,
+  speed: number = SKELETON_BLOB_SPEED,
+): { fx: number; fy: number } {
   const t = Number.isFinite(timeSec) ? timeSec : 0;
   const p = Number.isFinite(phase) ? phase : 0;
-  const fx = 0.5 + SKELETON_BLOB_DRIFT_FRAC * Math.sin(t * SKELETON_BLOB_SPEED + p);
-  const fy = 0.5 + SKELETON_BLOB_DRIFT_FRAC * Math.cos(t * SKELETON_BLOB_SPEED * 0.8 + p * 1.7);
+  const d = Number.isFinite(driftFrac) ? driftFrac : SKELETON_BLOB_DRIFT_FRAC;
+  const s = Number.isFinite(speed) ? speed : SKELETON_BLOB_SPEED;
+  const fx = 0.5 + d * Math.sin(t * s + p);
+  const fy = 0.5 + d * Math.cos(t * s * 0.8 + p * 1.7);
   return { fx, fy };
 }
 

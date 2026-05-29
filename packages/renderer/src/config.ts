@@ -111,8 +111,16 @@ export const FRAME_EDGE_GLOW_ALPHA = 0.35;
 // Perf note: tiny dots are cheap, but at 12px spacing a 220×140 card ≈ 18×12 ≈
 // 220 dots; a few elements → ~a thousand dots redrawn per tick. Acceptable. If
 // heavy, bump SKELETON_DOT_SPACING.
-export const SKELETON_DOT_COLOR_LO = 0x5a5a64; // faint neutral grey (baseline grid)
-export const SKELETON_DOT_COLOR_HI = AI_PINK; // hot center of the drifting blob
+export const SKELETON_DOT_COLOR_LO = 0x6a6a72; // dark-theme baseline grey (grid)
+export const SKELETON_DOT_COLOR_LO_LIGHT = 0x9aa0a8; // light-theme baseline grey (grid)
+export const SKELETON_DOT_COLOR_HI = AI_PINK; // hot center of the drifting blob (both themes)
+// Ghost placeholder body drawn UNDER the dots — a faint filled rounded-rect (box)
+// / bar so the skeleton reads as a solid "ghost" of the element, not loose dots
+// on the bare canvas (ChatGPT's card has a light body behind its dots). Colour is
+// theme-aware: a faint LIGHT wash on dark themes, a faint DARK wash on light.
+export const SKELETON_GHOST_COLOR_DARK = 0xffffff;
+export const SKELETON_GHOST_COLOR_LIGHT = 0x000000;
+export const SKELETON_GHOST_ALPHA = 0.06;
 /** Cell pitch (screen px) of the element dot grid — airy, tiny dots. */
 export const SKELETON_DOT_SPACING = 12;
 /** Dot radius (screen px) far from the blob — the faint baseline grid. */
