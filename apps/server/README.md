@@ -63,7 +63,7 @@ Every secret/API key lives in **server config only**, read through the `SecretsP
 - **`SecretsProvider`** (`shared/secrets/secrets.port.ts`): a source-agnostic accessor — `get(name)` → `string | undefined`, `require(name)` → `string` (throws `ConfigError` naming the missing secret). Consumers reference `SecretName` symbols, never raw `process.env`. Registered in `main/compose.ts` as `secretsProvider`.
 - **Source is swappable:** env-backed today (`createEnvSecretsProvider`, mapping validated `AppConfig`); a secrets-manager adapter (Vault / AWS-SM) drops in for prod by registering a different `SecretsProvider` — **consumers don't change**.
 - **To USE a secret (BFF proxy):** build (or extend) a feature whose **outbound adapter** reads the key via `SecretsProvider`, exposed behind an **inbound endpoint** the client calls. The client receives the RESULT, never the key. Validate/sanitize input, require auth before proxying, and keep secrets out of logs and responses.
-- **Reference:** `capture` holds the Browserbase key server-side behind `/rpc/renderWebLayers`. The `ai` feature (provider tokens — `ANTHROPIC`/`OPENAI`/`GOOGLE`/`MOONSHOT`, all OPTIONAL config) will follow the same shape when built.
+- **Reference:** `capture` is the exemplar — it resolves its Browserbase creds via `SecretsProvider` (`require('BROWSERBASE_API_KEY' / 'BROWSERBASE_PROJECT_ID')`, never `config.capture` directly) and holds them server-side behind `/rpc/renderWebLayers`; the client never sees them. The `ai` feature (provider tokens — `ANTHROPIC`/`OPENAI`/`GOOGLE`/`MOONSHOT`, all OPTIONAL config) will follow the same shape when built.
 - **Logging:** structured pino via DI (`req.log` per request). No `console.*` in features.
 
 ## Feature map (target)

@@ -2,7 +2,7 @@ import { asFunction, type AwilixContainer } from 'awilix'
 import Browserbase from '@browserbasehq/sdk'
 import { chromium, type Browser } from 'playwright'
 import type { Logger } from 'pino'
-import type { AppConfig } from '../../shared/config/env'
+import type { SecretsProvider } from '../../shared/secrets/secrets.port'
 import { createPlaywrightCaptureAdapter } from './adapters/outbound/playwright-capture.adapter'
 import { createCaptureWebPageUseCase } from './application/capture-web-page.usecase'
 
@@ -13,17 +13,24 @@ import { createCaptureWebPageUseCase } from './application/capture-web-page.usec
  * lifecycle is our responsibility here). Session-release failures are logged via the injected
  * (request-scoped) logger.
  *
- * Verified by types only — a live round-trip needs real Browserbase credentials.
+ * Credentials are resolved through the `SecretsProvider` seam — NOT read from `config` directly —
+ * so swapping the secret SOURCE to a manager (Vault / AWS-SM) is a single adapter registration in
+ * `main/compose.ts`; this wrapper does not change. Verified by types + the module test; a live
+ * round-trip needs real Browserbase credentials.
  */
-function createBrowserbaseConnect(config: AppConfig, logger: Logger): () => Promise<Browser> {
-  const { browserbaseApiKey, browserbaseProjectId } = config.capture
+export function createBrowserbaseConnect(
+  secrets: SecretsProvider,
+  logger: Logger,
+): () => Promise<Browser> {
+  const apiKey = secrets.require('BROWSERBASE_API_KEY')
+  const projectId = secrets.require('BROWSERBASE_PROJECT_ID')
   return async () => {
-    const bb = new Browserbase({ apiKey: browserbaseApiKey })
-    const session = await bb.sessions.create({ projectId: browserbaseProjectId })
+    const bb = new Browserbase({ apiKey })
+    const session = await bb.sessions.create({ projectId })
     const browser = await chromium.connectOverCDP(session.connectUrl)
     browser.on('disconnected', () => {
       void bb.sessions
-        .update(session.id, { status: 'REQUEST_RELEASE', projectId: browserbaseProjectId })
+        .update(session.id, { status: 'REQUEST_RELEASE', projectId })
         .catch((err: unknown) => {
           logger.error({ err }, 'capture: failed to release remote session')
         })
@@ -35,7 +42,8 @@ function createBrowserbaseConnect(config: AppConfig, logger: Logger): () => Prom
 /**
  * Wire the capture feature's ports -> adapters into the root container.
  *
- * - `browserCapture`: the Playwright adapter driven by a Browserbase connect wrapper from config.
+ * - `browserCapture`: the Playwright adapter driven by a Browserbase connect wrapper whose
+ *   credentials come from the `secretsProvider` seam.
  * - `captureWebPageUseCase`: the application use-case (closes over `browserCapture`).
  *
  * Both are registered as SCOPED so they are built per request and receive the request-scoped
@@ -44,8 +52,12 @@ function createBrowserbaseConnect(config: AppConfig, logger: Logger): () => Prom
  */
 export function registerCaptureModule(container: AwilixContainer): void {
   container.register({
-    browserCapture: asFunction(({ config, logger }: { config: AppConfig; logger: Logger }) =>
-      createPlaywrightCaptureAdapter({ connect: createBrowserbaseConnect(config, logger), logger }),
+    browserCapture: asFunction(
+      ({ secretsProvider, logger }: { secretsProvider: SecretsProvider; logger: Logger }) =>
+        createPlaywrightCaptureAdapter({
+          connect: createBrowserbaseConnect(secretsProvider, logger),
+          logger,
+        }),
     ).scoped(),
     captureWebPageUseCase: asFunction(({ browserCapture }) =>
       createCaptureWebPageUseCase({ browserCapture }),
