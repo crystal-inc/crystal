@@ -17,7 +17,6 @@ vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   // the gating assertions are unchanged. (Fallback redistribution itself is
   // covered by resolveRenderFonts.test.ts.)
   isCodepointCovered: () => true,
-  getCoveringSystemFallback: () => null,
   getRegistered: () => undefined,
 }));
 

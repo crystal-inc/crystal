@@ -38,7 +38,7 @@ interface SceneLike {
   subscribeAll(cb: (dirtyIds: ReadonlySet<string>) => void): () => void;
 }
 
-export interface AttachSubsetLoadObserverOpts {
+interface AttachSubsetLoadObserverOpts {
   scene: SceneLike;
   loader: Pick<FontLoader, 'ensureSubsetForCodepoint'>;
 }

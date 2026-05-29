@@ -50,7 +50,7 @@ interface SceneLike {
   subscribeAll(cb: (dirtyIds: ReadonlySet<string>) => void): () => void;
 }
 
-export interface AttachFontLoadObserverOpts {
+interface AttachFontLoadObserverOpts {
   scene: SceneLike;
   loader: Pick<FontLoader, 'ensureFontLoaded'>;
 }

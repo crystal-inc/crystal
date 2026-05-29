@@ -145,7 +145,7 @@ export function lookupFontUpem(layout: LayoutResult): number {
  * is active (test wiring missing), or the first run's font isn't registered
  * yet (still loading / bake not landed).
  */
-export function resolveFirstRunStoreKey(
+function resolveFirstRunStoreKey(
   layout: LayoutResult,
 ): { store: SdfBitmapFontStore; key: SdfFontKey } | null {
   if (layout.lines.length === 0) return null;

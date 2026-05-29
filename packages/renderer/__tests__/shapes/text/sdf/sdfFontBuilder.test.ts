@@ -140,7 +140,6 @@ describe('buildDynamicBitmapFont', () => {
       upem: 2048,
     });
     expect(result.font).toBeDefined();
-    expect(result.allocator).toBeDefined();
     // Registration matches what PixiJS's own `bitmapFontCachePlugin` writes
     // after Assets.load resolves a .fnt — same cache key shape, same lookup
     // path inside BitmapText. See loadBitmapFont.mjs.
@@ -523,6 +522,8 @@ describe('appendGlyphsToFont', () => {
 
   it('appends a new glyph to an existing font without rebuilding', () => {
     // Build with one glyph.
+    const store = createSdfBitmapFontStore();
+    const key = { family: 'appendable', fontHash: 'appendable', weight: 400, italic: false, axesKey: '' };
     const initial = rgbaSliceBytes([{ w: 30, h: 40 }]);
     const result = buildDynamicBitmapFont({
       fontFamily: 'Appendable-MSDF',
@@ -546,12 +547,16 @@ describe('appendGlyphsToFont', () => {
       pageWidth: 2048,
       pageHeight: 2048,
       upem: 2048,
+      fontStore: store,
+      fontStoreKey: key,
     });
-    // Append a second glyph 'B'.
+    // Append a second glyph 'B' using the allocator the build committed to
+    // the store (same path production's re-bake observer uses).
+    const allocator = store.getAtlasState(key)!.allocator;
     const extra = rgbaSliceBytes([{ w: 28, h: 42 }]);
     const appended = appendGlyphsToFont(
       result.font,
-      result.allocator,
+      allocator,
       {
         codepoints: [66],
         glyphIds: [66],
@@ -590,6 +595,8 @@ describe('appendGlyphsToFont', () => {
   });
 
   it('skips codepoints that are already in the chars dict (idempotent)', () => {
+    const store = createSdfBitmapFontStore();
+    const key = { family: 'idempotent', fontHash: 'idempotent', weight: 400, italic: false, axesKey: '' };
     const initial = rgbaSliceBytes([{ w: 30, h: 40 }]);
     const result = buildDynamicBitmapFont({
       fontFamily: 'Idempotent-MSDF',
@@ -613,12 +620,15 @@ describe('appendGlyphsToFont', () => {
       pageWidth: 2048,
       pageHeight: 2048,
       upem: 2048,
+      fontStore: store,
+      fontStoreKey: key,
     });
+    const allocator = store.getAtlasState(key)!.allocator;
     const charsBefore = { ...((result.font as any).chars) };
     const dup = rgbaSliceBytes([{ w: 99, h: 99 }]);
     const appended = appendGlyphsToFont(
       result.font,
-      result.allocator,
+      allocator,
       {
         codepoints: [65], // already baked
         glyphIds: [65],
@@ -638,6 +648,8 @@ describe('appendGlyphsToFont', () => {
   });
 
   it('handles zero-extent appends (whitespace) — chars entry added, no blit, no texture update', () => {
+    const store = createSdfBitmapFontStore();
+    const key = { family: 'whitespace-append', fontHash: 'whitespace-append', weight: 400, italic: false, axesKey: '' };
     const initial = rgbaSliceBytes([{ w: 30, h: 40 }]);
     const result = buildDynamicBitmapFont({
       fontFamily: 'Whitespace-Append',
@@ -661,13 +673,16 @@ describe('appendGlyphsToFont', () => {
       pageWidth: 2048,
       pageHeight: 2048,
       upem: 2048,
+      fontStore: store,
+      fontStoreKey: key,
     });
+    const allocator = store.getAtlasState(key)!.allocator;
     const pageSource = (result.font as any).pages[0].texture.source;
     pageSource.update.mockClear();
     const empty = rgbaSliceBytes([{ w: 0, h: 0 }]);
     const appended = appendGlyphsToFont(
       result.font,
-      result.allocator,
+      allocator,
       {
         codepoints: [32], // space
         glyphIds: [32],
@@ -694,6 +709,8 @@ describe('appendGlyphsToFont', () => {
 
   it('grows `font.pages` in place when appending requires a new atlas page', () => {
     // Tiny page so a second glyph forces a new page.
+    const store = createSdfBitmapFontStore();
+    const key = { family: 'tinypage', fontHash: 'tinypage', weight: 400, italic: false, axesKey: '' };
     const initial = rgbaSliceBytes([{ w: 90, h: 90 }]);
     const result = buildDynamicBitmapFont({
       fontFamily: 'TinyPage',
@@ -717,15 +734,18 @@ describe('appendGlyphsToFont', () => {
       pageWidth: 100,
       pageHeight: 100,
       upem: 2048,
+      fontStore: store,
+      fontStoreKey: key,
     });
     expect(result.font.pages.length).toBe(1);
 
     // Page is now nearly full at 100×100 with a 90×90 glyph. A second
     // 90×90 glyph forces a new row (height check) → new page.
+    const allocator = store.getAtlasState(key)!.allocator;
     const extra = rgbaSliceBytes([{ w: 90, h: 90 }]);
     const appended = appendGlyphsToFont(
       result.font,
-      result.allocator,
+      allocator,
       {
         codepoints: [66],
         glyphIds: [66],
@@ -817,6 +837,8 @@ describe('appendGlyphsToFont', () => {
   });
 
   it('throws when slice codepoints/glyphIds lengths disagree', () => {
+    const store = createSdfBitmapFontStore();
+    const key = { family: 'append-mismatch', fontHash: 'append-mismatch', weight: 400, italic: false, axesKey: '' };
     const initial = rgbaSliceBytes([{ w: 30, h: 40 }]);
     const result = buildDynamicBitmapFont({
       fontFamily: 'Append-Mismatch',
@@ -840,11 +862,14 @@ describe('appendGlyphsToFont', () => {
       pageWidth: 2048,
       pageHeight: 2048,
       upem: 2048,
+      fontStore: store,
+      fontStoreKey: key,
     });
+    const allocator = store.getAtlasState(key)!.allocator;
     expect(() =>
       appendGlyphsToFont(
         result.font,
-        result.allocator,
+        allocator,
         {
           codepoints: [66, 67],
           glyphIds: [66],

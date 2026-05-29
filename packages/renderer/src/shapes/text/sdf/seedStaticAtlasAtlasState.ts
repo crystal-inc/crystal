@@ -23,7 +23,7 @@ import { msdfBitmapCacheKeyFromFamily } from '../keys';
 import type { SdfBitmapFontStore, SdfFontKey } from './sdfBitmapFontStore';
 import { AtlasPageAllocator } from './atlasPageAllocator';
 
-export interface SeedStaticAtlasAtlasStateInput {
+interface SeedStaticAtlasAtlasStateInput {
   store: SdfBitmapFontStore;
   fontStoreKey: SdfFontKey;
   /**

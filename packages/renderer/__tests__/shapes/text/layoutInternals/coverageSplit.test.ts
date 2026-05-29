@@ -34,13 +34,6 @@ vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
     const entry = registeredFamilies.get(family);
     return entry ? [entry] : [];
   },
-  getCoveringSystemFallback: (codepoint: number) => {
-    // Simulate CJK fallback: codepoints 0x3000-0x9FFF route to Noto Sans JP.
-    if (codepoint >= 0x3000 && codepoint <= 0x9fff) {
-      return { family: 'Noto Sans JP', weight: 400, italic: false };
-    }
-    return null;
-  },
 }));
 
 function makeRun(overrides: Partial<UnwrappedRun> = {}): UnwrappedRun {
@@ -136,17 +129,6 @@ describe('splitRunsByCoverage', () => {
       fontWeight: 700,
       fontStyle: 'italic',
     });
-  });
-
-  it('CJK falls back via system fallback chain (Noto Sans JP)', () => {
-    seedCoverage('Lobster', [0x48]); // only H
-    seedCoverage('Inter', [0x48]);
-    // 0x3042 = あ (hiragana A) — in CJK range
-    const run = makeRun({ text: 'Hあ', pmStart: 0, pmEnd: 2 });
-    const out = splitRunsByCoverage([run]);
-    expect(out).toHaveLength(2);
-    expect(out[0]).toMatchObject({ text: 'H', fontFamily: 'Lobster' });
-    expect(out[1]).toMatchObject({ text: 'あ', fontFamily: 'Noto Sans JP' });
   });
 
   it('falls back to Inter Regular when primary weight/italic not registered', () => {

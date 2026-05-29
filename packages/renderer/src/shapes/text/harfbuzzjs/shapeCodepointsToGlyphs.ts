@@ -18,7 +18,7 @@ import type * as hb from 'harfbuzzjs';
 import type { RegisteredFont } from './fontRegistry';
 import { loadHarfBuzz } from './loader';
 
-export interface ShapeCodepointsOptions {
+interface ShapeCodepointsOptions {
   /**
    * Variable-font axes (e.g. `wght`, `ital`, `slnt`). Applied via
    * `hb.Font.setVariations` so the registered font handle inherits the

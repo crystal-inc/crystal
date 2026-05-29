@@ -11,7 +11,7 @@
 // Bitmap.d.ts. We declare only the surface our adapter consumes.
 
 declare module 'msdfgen-wasm' {
-  export interface MsdfOptions {
+  interface MsdfOptions {
     size: number;
     range: number;
     scanline?: boolean;
@@ -43,7 +43,7 @@ declare module 'msdfgen-wasm' {
     kerning: ReadonlyArray<readonly [Glyph, number]>;
   }
 
-  export interface MsdfData {
+  interface MsdfData {
     scale: number;
     xTranslate: number;
     yTranslate: number;

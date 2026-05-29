@@ -95,7 +95,7 @@ export interface FontMetrics {
   lineHeight: number;
 }
 
-export interface BakeOpts {
+interface BakeOpts {
   /** Target tile size in pixels (e.g. 64). 1 em renders at sdfSize px. */
   sdfSize: number;
   /** Distance-field range in pixels (e.g. 4). */
