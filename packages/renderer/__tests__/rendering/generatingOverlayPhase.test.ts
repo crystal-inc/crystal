@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   computeGeneratingPhase,
+  appearFadeAlpha,
   removeFadeAlpha,
   blobCenterFrac,
   gaussianFalloff,
@@ -9,6 +10,7 @@ import {
   GENERATING_PULSE_PERIOD_MS,
   GENERATING_PULSE_MIN_ALPHA,
   GENERATING_PULSE_MAX_ALPHA,
+  GENERATING_APPEAR_FADE_MS,
   GENERATING_REMOVE_FADE_MS,
   SKELETON_BLOB_DRIFT_FRAC,
 } from '../../src/config';
@@ -107,6 +109,37 @@ describe('gaussianFalloff', () => {
     expect(gaussianFalloff(10, -5)).toBe(0);
     expect(gaussianFalloff(Number.NaN, 100)).toBe(0);
     expect(gaussianFalloff(-1, 100)).toBe(0);
+  });
+});
+
+describe('appearFadeAlpha', () => {
+  it('is fully transparent at t=0 and fully opaque at t >= APPEAR_FADE_MS', () => {
+    expect(appearFadeAlpha(0)).toBeCloseTo(0, 5);
+    expect(appearFadeAlpha(GENERATING_APPEAR_FADE_MS)).toBe(1);
+    expect(appearFadeAlpha(GENERATING_APPEAR_FADE_MS + 100)).toBe(1);
+  });
+
+  it('is monotonically increasing over the fade window', () => {
+    let prev = appearFadeAlpha(0);
+    for (let t = 5; t <= GENERATING_APPEAR_FADE_MS; t += 5) {
+      const cur = appearFadeAlpha(t);
+      expect(cur).toBeGreaterThanOrEqual(prev - 1e-9);
+      prev = cur;
+    }
+  });
+
+  it('stays within [0, 1] for any input', () => {
+    for (let t = -50; t <= GENERATING_APPEAR_FADE_MS * 2; t += 7) {
+      const a = appearFadeAlpha(t);
+      expect(a).toBeGreaterThanOrEqual(0);
+      expect(a).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('treats non-finite or negative elapsed time as just-appeared (t=0)', () => {
+    expect(appearFadeAlpha(-10)).toBeCloseTo(0, 5);
+    expect(appearFadeAlpha(Number.NaN)).toBeCloseTo(0, 5);
+    expect(appearFadeAlpha(Number.POSITIVE_INFINITY)).toBeCloseTo(0, 5);
   });
 });
 

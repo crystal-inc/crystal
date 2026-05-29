@@ -29,6 +29,7 @@ import {
 } from '../config';
 import {
   computeGeneratingPhase,
+  appearFadeAlpha,
   removeFadeAlpha,
   blobCenterFrac,
   gaussianFalloff,
@@ -183,6 +184,8 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
   private markers = new Map<string, GeneratingMarker>();
   /** Ids mid removal fade (skeleton/frame fading out after its marker cleared). */
   private removing = new Map<string, RemovingState>();
+  /** elapsedMs at which each active marker first appeared → drives the fade-in. */
+  private appearedAt = new Map<string, number>();
   private elapsedMs = 0;
   private hasDrawn = false;
   private offKeyed: (() => void) | null = null;
@@ -223,6 +226,8 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
           this.markers.set(marker.id, marker);
           // A fresh marker for this id cancels any in-flight removal fade.
           this.removing.delete(marker.id);
+          // Record first-appearance so the ghost fades IN rather than popping.
+          if (!this.appearedAt.has(marker.id)) this.appearedAt.set(marker.id, this.elapsedMs);
         }
         // Wake the loop so tick() picks up the change immediately.
         context.requestRender();
@@ -243,6 +248,7 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
   private beginRemoveOrDrop(id: string): void {
     const existing = this.markers.get(id);
     this.markers.delete(id);
+    this.appearedAt.delete(id);
     if (existing && !this.removing.has(id)) {
       this.removing.set(id, { removeStartMs: this.elapsedMs, marker: existing });
     }
@@ -331,16 +337,20 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     const timeSec = this.animationsEnabled ? this.elapsedMs / 1000 : 0;
 
     for (const marker of this.markers.values()) {
+      // Fade the ghost IN on first appearance (eases the cascade), 1 when motion off.
+      const appear = this.animationsEnabled
+        ? appearFadeAlpha(this.elapsedMs - (this.appearedAt.get(marker.id) ?? this.elapsedMs))
+        : 1;
       if (marker.kind === 'frame') {
         const fb = this.nodeScreenBounds(marker.id, marker.bounds);
         if (!fb) continue;
-        this.drawFrameEdgeGlow(base, fb, phase.borderAlpha, 1);
+        this.drawFrameEdgeGlow(base, fb, phase.borderAlpha, appear);
         continue;
       }
       const bounds = this.nodeScreenBounds(marker.id, marker.bounds);
       if (!bounds) continue;
       const { loRgb, ghostColor } = this.skeletonPalette(marker.id);
-      this.drawElementDots(dots, marker.shape, bounds, timeSec, 1, this.seededParams(marker.id), loRgb, ghostColor);
+      this.drawElementDots(dots, marker.shape, bounds, timeSec, appear, this.seededParams(marker.id), loRgb, ghostColor);
     }
 
     // In-flight removal fades — keep drawing each marker, fading out.
@@ -612,6 +622,7 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     this.offKeyed = null;
     this.markers.clear();
     this.removing.clear();
+    this.appearedAt.clear();
     this.root?.destroy({ children: true });
     this.root = null;
     this.base = null;
