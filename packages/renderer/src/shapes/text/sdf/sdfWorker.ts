@@ -150,7 +150,9 @@ async function generate(req: SdfGenRequest): Promise<SdfGenResponse> {
     );
   }
 
+  const t0 = performance.now();
   const host = await getMsdfgenHost();
+  const tHost = performance.now();
 
   // Resolve the font handles from the 1-entry cache. The pure
   // `decideFontCache` picks the action; we apply it here against the WASM
@@ -202,6 +204,7 @@ async function generate(req: SdfGenRequest): Promise<SdfGenResponse> {
   }
 
   const hbFont = cf.hbFont;
+  const tLoad = performance.now();
 
   // First pass: bake every glyph + extract its outline path. Collect
   // per-glyph rects + bitmap buffers. Two-pass design because we don't
@@ -271,6 +274,19 @@ async function generate(req: SdfGenRequest): Promise<SdfGenResponse> {
       xAdvance: result.advance,
     };
   }
+
+  // [sdf-perf] Per-call breakdown — isolates the real work from queue/transfer
+  // latency (which is host-round-trip minus this). hostMs = msdfgen WASM
+  // instantiate (first call only); loadMs = parse the TTF into msdfgen +
+  // harfbuzz (only on a cache-miss 'load', i.e. a different subset than the
+  // worker's last bake); bakeMs = the per-glyph msdfgen bake + outline loop.
+  console.log('[sdf-perf] worker.bake', {
+    glyphs: req.glyphIds.length,
+    action: decision.action,
+    hostMs: Math.round(tHost - t0),
+    loadMs: Math.round(tLoad - tHost),
+    bakeMs: Math.round(performance.now() - tLoad),
+  });
 
   // Second pass: concatenate every glyph's bitmap into one buffer. This is
   // the transferable payload the host slices via `offsets[i]` for byte
