@@ -207,6 +207,11 @@ export class TextShape extends BaseShape {
 
   protected onDestroy(): void {
     this.destroyed = true;
+    // Drop the swap-hold anchor so the held LayoutResult (and its retained
+    // run data) is released promptly, mirroring the explicit currentDoc /
+    // offMsdfListener teardown below.
+    this.lastReadyLayout = null;
+    this.lastReadyText = null;
     if (this.currentDoc) {
       this.currentDoc.unobserveDeep(this.observer);
       this.currentDoc = null;

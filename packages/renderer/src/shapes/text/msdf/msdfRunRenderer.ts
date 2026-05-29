@@ -4,6 +4,29 @@ import type { LayoutRun } from '../types';
 import { msdfBitmapCacheKeyFromFamily } from '../keys';
 import { getMsdfFontFamily } from './msdfFontRegistry';
 
+// Which characters in `text` the BitmapFont's `chars` dict doesn't have —
+// those glyphs paint blank. Returns null when coverage can't be determined
+// (Cache unavailable, entry/chars not landed yet) — caller treats null as
+// "can't tell, assume covered for now" (a frame-behind race the
+// onMsdfRegistered → markDirty path resolves), distinct from an empty array
+// ("fully covered"). Shared by `probeFontCoverage` (count + log) and
+// `collectRunMissingCodepoints` (codepoints for the readiness check) so the
+// paint decision and the readiness decision never disagree.
+function missingCharsFor(bitmapFontFamily: string, text: string): string[] | null {
+  if (!PIXI.Cache?.has) return null;
+  const cacheKey = msdfBitmapCacheKeyFromFamily(bitmapFontFamily);
+  if (!PIXI.Cache.has(cacheKey)) return null;
+  const font = PIXI.Cache.get(cacheKey);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const chars = font ? ((font as any).chars as Record<string, unknown> | undefined) : undefined;
+  if (!chars) return null;
+  const missing: string[] = [];
+  for (const ch of text) {
+    if (!(ch in chars)) missing.push(ch);
+  }
+  return missing;
+}
+
 // Per-codepoint coverage probe. Returns the number of characters in `text`
 // that the BitmapFont's `chars` dict doesn't have — those glyphs will paint
 // blank. Caller (TextShape) latches `hasMissingFontRuns` so the next
@@ -20,54 +43,43 @@ import { getMsdfFontFamily } from './msdfFontRegistry';
 // would force every cold-start paint into a "missing-runs" retry loop
 // even when the bake is just behind by a frame.
 function probeFontCoverage(bitmapFontFamily: string, text: string): number {
-  if (!PIXI.Cache?.has) return 0;
-  const cacheKey = msdfBitmapCacheKeyFromFamily(bitmapFontFamily);
-  if (!PIXI.Cache.has(cacheKey)) {
-    console.log('[sdf-debug] buildBitmapTextForRun.no-cache-entry', { bitmapFontFamily, text });
-    return 0;
-  }
-  const font = PIXI.Cache.get(cacheKey);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const chars = font ? ((font as any).chars as Record<string, unknown> | undefined) : undefined;
-  if (!chars) {
-    console.log('[sdf-debug] buildBitmapTextForRun.no-font-chars', { bitmapFontFamily, text });
-    return 0;
-  }
-  const missing: string[] = [];
-  for (const ch of text) {
-    if (!(ch in chars)) missing.push(ch);
-  }
+  const missing = missingCharsFor(bitmapFontFamily, text);
+  if (missing === null) return 0;
   if (missing.length > 0) {
     console.log('[sdf-debug] buildBitmapTextForRun.missing-chars', {
       bitmapFontFamily,
       text,
       missing,
-      existingCharCount: Object.keys(chars).length,
     });
   }
   return missing.length;
 }
 
 /**
- * How many codepoints in `text` the (family, weight, italic) font's MSDF
- * atlas doesn't yet have — `text.length` when the slot isn't even registered.
- * Zero means the run can paint every glyph right now.
+ * Codepoints in `text` the (family, weight, italic) font's MSDF atlas doesn't
+ * yet have. Empty means the run can paint every glyph right now; the whole
+ * string's codepoints when the slot isn't registered or coverage can't be
+ * read yet (treated as "all pending" by the readiness check, which has
+ * already gated on `hasMsdfFont`).
  *
  * Exposed for the swap-readiness check (`render/fontReadiness.ts`): the
- * atomic-font-swap hold needs per-run atlas coverage BEFORE building any
- * BitmapText, so it can decide whether to keep painting the previous
- * fully-good layout. Wraps the same private probe `buildBitmapTextForRun`
- * uses, so the readiness decision and the actual paint never disagree.
+ * atomic-font-swap hold needs the actual missing codepoints (not just a count)
+ * so it can ask whether the font can ever BAKE them — a codepoint no face of
+ * the family covers will never land in the atlas, so it must not gate the
+ * swap. Reads the SAME `chars` dict `buildBitmapTextForRun` paints from, so
+ * the readiness decision and the actual paint never disagree.
  */
-export function runMissingCharCount(
+export function collectRunMissingCodepoints(
   family: string,
   weight: number,
   italic: boolean,
   text: string,
-): number {
+): number[] {
   const bitmapFontFamily = getMsdfFontFamily(family, weight, italic);
-  if (!bitmapFontFamily) return text.length;
-  return probeFontCoverage(bitmapFontFamily, text);
+  if (!bitmapFontFamily) return [...text].map((ch) => ch.codePointAt(0) ?? 0);
+  const missing = missingCharsFor(bitmapFontFamily, text);
+  if (missing === null) return [];
+  return missing.map((ch) => ch.codePointAt(0) ?? 0);
 }
 
 export interface RunPlacement {

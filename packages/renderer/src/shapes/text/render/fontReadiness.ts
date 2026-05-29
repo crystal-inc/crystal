@@ -23,22 +23,64 @@
  * walk is unit-testable without a live atlas.
  */
 import { hasMsdfFont } from '../msdf';
-import { runMissingCharCount } from '../msdf/msdfRunRenderer';
+import { collectRunMissingCodepoints } from '../msdf/msdfRunRenderer';
+import { getRegisteredAllSubsets } from '../harfbuzzjs/fontRegistry';
+import { isCodepointCoveredByFont } from '../harfbuzzjs/coverageCheck';
 import type { LayoutResult } from '../types';
 
 /**
- * Concatenate every run's painted text across all lines, in order. Stable
- * across cross-family coverage splits (a run rendered as one Montserrat run
- * vs. split into Lobster + Inter sub-runs yields the same string), so it's a
- * reliable "same visible text" signal for the restyle-vs-edit decision.
- * Excludes list prefixes (they aren't runs) — consistent across font changes.
+ * Concatenate every run's SOURCE text across all lines, in order — the
+ * restyle-vs-edit key for the atomic-font-swap hold.
+ *
+ * Uses `sourceText` (pre-textCase, the run's slice of the PM document), NOT
+ * the painted `text`, so the key is invariant under every RESTYLE: a font /
+ * weight / size change leaves it unchanged, and so does a textCase change
+ * (uppercase/lowercase alters `text` but not `sourceText`). It's also stable
+ * across cross-family coverage splits and wrap re-flow (those slice runs but
+ * preserve the source character sequence). It changes only when the document
+ * CONTENT changes — exactly the signal the hold needs. List prefixes aren't
+ * runs, so they're excluded — consistent across restyles.
  */
 export function concatLayoutText(layout: LayoutResult): string {
   let out = '';
   for (const line of layout.lines) {
-    for (const run of line.runs) out += run.text;
+    for (const run of line.runs) out += run.sourceText;
   }
   return out;
+}
+
+/**
+ * Can any registered face of `(family, weight, italic)` produce a glyph for
+ * `codepoint`? (Memoized cmap lookup per face.) Distinguishes an atlas-missing
+ * codepoint that's mid-bake (covered → will land) from one the font simply
+ * doesn't have (uncovered → never lands, renders .notdef regardless).
+ */
+function isCodepointBakeable(
+  family: string,
+  weight: number,
+  italic: boolean,
+  codepoint: number,
+): boolean {
+  const faces = getRegisteredAllSubsets(family, weight, italic);
+  for (const face of faces) {
+    if (isCodepointCoveredByFont(face.font, codepoint) === true) return true;
+  }
+  return false;
+}
+
+/**
+ * Pure core of the per-run readiness decision: a run is ready when it has no
+ * atlas-missing glyphs, OR when none of the missing ones are bakeable. A
+ * missing-but-bakeable codepoint means a bake is still in flight (block the
+ * swap); a missing-and-unbakeable codepoint will NEVER land in the atlas, so
+ * it must not gate the swap-hold (else one unsupported character freezes the
+ * old paint forever). Exported for direct unit testing of that logic.
+ */
+export function runReadyFromMissing(
+  missing: readonly number[],
+  isBakeable: (codepoint: number) => boolean,
+): boolean {
+  return missing.length === 0 || !missing.some(isBakeable);
 }
 
 /**
@@ -53,14 +95,33 @@ export type RunReadyCheck = (
 ) => boolean;
 
 /**
- * Default readiness: the run's font slot is registered in the MSDF registry
- * AND its atlas covers every codepoint in the run. The atlas-coverage half is
- * what distinguishes "slot exists but the Cyrillic subset is still baking"
- * from "fully ready" — `hasMsdfFont` alone only reports slot presence.
+ * Default readiness: the run's font slot is registered AND its atlas covers
+ * every codepoint the font can actually PRODUCE.
+ *
+ * The atlas-coverage half distinguishes "slot exists but the Cyrillic subset
+ * is still baking" (block the swap — a bake is in flight) from "fully ready".
+ * The cmap half is the crucial subtlety: a codepoint the font genuinely lacks
+ * (no face has a glyph) is filtered out of the bake pipeline up front, so it
+ * NEVER lands in the atlas and renders .notdef regardless. If such a codepoint
+ * gated readiness, a pure restyle into content containing one obscure
+ * unsupported character would hold the old paint FOREVER. So a missing
+ * codepoint only blocks the swap when the font can bake it
+ * (`anyCodepointBakeable`); otherwise readiness ignores it and the swap
+ * proceeds once everything bakeable is baked.
+ *
+ * (Caveat: if the new font's slot never registers at all — e.g. a network
+ * failure loading a web font — `hasMsdfFont` stays false and the hold keeps
+ * the previous font on screen. That's a deliberate least-bad degradation:
+ * the user sees their prior font rather than blank/tofu, and a re-pick
+ * recovers.)
  */
-export const defaultRunReady: RunReadyCheck = (family, weight, italic, text) =>
-  hasMsdfFont(family, weight, italic) &&
-  runMissingCharCount(family, weight, italic, text) === 0;
+export const defaultRunReady: RunReadyCheck = (family, weight, italic, text) => {
+  if (!hasMsdfFont(family, weight, italic)) return false;
+  const missing = collectRunMissingCodepoints(family, weight, italic, text);
+  return runReadyFromMissing(missing, (cp) =>
+    isCodepointBakeable(family, weight, italic, cp),
+  );
+};
 
 /**
  * True when every non-empty run in the layout can paint its full text right

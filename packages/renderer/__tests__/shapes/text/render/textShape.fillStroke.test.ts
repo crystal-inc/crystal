@@ -139,6 +139,11 @@ vi.mock('../../../../src/shapes/text/sdf/activeFontStore', () => ({
 
 vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   getRegistered: () => ({ hash: 'test-hash' }),
+  // fontReadiness.defaultRunReady (via the swap-hold readiness check) probes
+  // the family's faces to tell a mid-bake glyph from an unbakeable one. No
+  // faces → nothing bakeable → the run counts as ready, so these
+  // dispatch-count tests render normally instead of entering a hold.
+  getRegisteredAllSubsets: () => [],
 }));
 
 // Mock the layout step so we don't need harfbuzzjs / measurement. Return a

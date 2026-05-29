@@ -9,13 +9,28 @@
  * `buildBitmapTextForRun`'s `fontOverride` option so the user keeps seeing
  * the previous typeface until the real one lands.
  *
- * Three contract points pinned here:
+ * Two tiers keep text visible across a font swap:
  *
- *   1. Pass 1 (real font loaded) → store the tuple as last-good. No override.
- *   2. Pass 2 (mark switches to a NOT-loaded family) → the run's stored
- *      last-good tuple is used as `fontOverride`. Text stays visible.
- *   3. Pass 3 (the new family finally registers) → no override; the run's
- *      own (now-loaded) tuple is rendered and becomes the new last-good.
+ *   - Atomic-swap HOLD (BUG B): when a prior paint was FULLY baked
+ *     (`lastReadyLayout` set) and the user restyles into a not-yet-ready font,
+ *     TextShape repaints the PREVIOUS layout wholesale until the new font is
+ *     ready, then swaps atomically. So on a warm switch the previous typeface
+ *     stays on screen via the held OLD layout — no per-run override needed.
+ *   - Per-run last-good `fontOverride` (this file's original focus): the
+ *     COLD-START fallback, reached when buildSprites paints a not-fully-baked
+ *     layout that the hold did NOT cover (no prior good paint, or a content
+ *     edit). Substitutes a previously-good / nearest-in-family / Inter tuple
+ *     so the run still paints.
+ *
+ * Contract points pinned here:
+ *
+ *   1. Pass 1 (real font loaded) → renders normally, no override; the layout
+ *      becomes the fully-baked `lastReadyLayout`.
+ *   2. Pass 2 (mark switches to a NOT-loaded family, with a prior baked paint)
+ *      → the HOLD repaints the previous (Inter) layout; the rendered run is
+ *      Inter with NO override. Text stays visible.
+ *   3. Pass 3 (the new family finally registers) → swaps to the new layout,
+ *      no override; it becomes the new `lastReadyLayout`.
  *
  * Same mock-the-msdf-and-layout strategy as textShape.fillStroke.test.ts.
  */
@@ -234,26 +249,30 @@ describe('TextShape — FOUT-mitigation last-good-font fallback', () => {
     expect(f === null || f === undefined).toBe(true);
   });
 
-  it('pass 2: user switches to NOT-loaded font → fontOverride = last-good tuple kept from pass 1', () => {
+  it('pass 2: user switches to NOT-loaded font (with a prior baked paint) → HOLD repaints the previous Inter layout; text stays visible', () => {
     loadedFonts.add(fontKey('Inter', 400, false));
     const shape = new TextShape(makeNode(), makeContext());
     shape.init();
     shape.update(shape['node']);
-    // First pass landed Inter. Now flip the layout to claim "Roboto" but
-    // don't add Roboto to the registry — that's the mid-bake window.
+    // First pass landed Inter and became the fully-baked lastReadyLayout. Now
+    // flip the layout to claim "Roboto" but don't register it — the mid-bake
+    // window. Same visible text → a pure restyle → the atomic-swap hold engages.
     currentRunFontFamily.value = 'Roboto';
     buildSpy.mockClear();
     // Force a recompute. `markDirty()` is private; flip dirty via a state
     // change observable through `update()` — easiest is to mutate boxWidth.
     (shape['node'].components.transform as { width: number }).width = 201;
     shape.update(shape['node']);
-    // Still one call — but with fontOverride pointing at the last-good
-    // Inter tuple. Text stays visible.
+    // The hold repaints the PREVIOUS (Inter) layout wholesale rather than
+    // overriding the Roboto run. So exactly one call, for the Inter run, with
+    // NO per-run override — the user keeps seeing Inter until Roboto is ready.
     expect(buildSpy).toHaveBeenCalledTimes(1);
+    const heldRun = buildSpy.mock.calls[0]![0] as { fontFamily: string };
+    expect(heldRun.fontFamily).toBe('Inter');
     const opts = buildSpy.mock.calls[0]![2] as {
-      fontOverride: { family: string; weight: number; italic: boolean } | null;
+      fontOverride?: { family: string; weight: number; italic: boolean } | null;
     };
-    expect(opts.fontOverride).toEqual({ family: 'Inter', weight: 400, italic: false });
+    expect(opts.fontOverride === null || opts.fontOverride === undefined).toBe(true);
   });
 
   it('pass 3: new font finally registers → no fontOverride; new tuple becomes the new last-good', () => {

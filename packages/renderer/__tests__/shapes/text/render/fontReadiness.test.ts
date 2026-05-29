@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   concatLayoutText,
   isLayoutFullyBaked,
+  runReadyFromMissing,
   type RunReadyCheck,
 } from '../../../../src/shapes/text/render/fontReadiness';
 import type { LayoutResult, LayoutRun } from '../../../../src/shapes/text/types';
@@ -83,6 +84,36 @@ describe('concatLayoutText', () => {
 
   it('returns empty string for an empty layout', () => {
     expect(concatLayoutText(layout())).toBe('');
+  });
+
+  it('keys on sourceText (pre-textCase), so a textCase restyle leaves it unchanged', () => {
+    // run() sets sourceText === text by default; here we simulate an uppercase
+    // textCase by diverging them — concatLayoutText must read sourceText so the
+    // hold still recognises an uppercase restyle as the same content.
+    const lower = run('abc');
+    const upper = { ...run('ABC'), sourceText: 'abc' };
+    expect(concatLayoutText(layout([lower]))).toBe(concatLayoutText(layout([upper])));
+  });
+});
+
+describe('runReadyFromMissing', () => {
+  it('is ready when nothing is missing from the atlas', () => {
+    expect(runReadyFromMissing([], () => true)).toBe(true);
+  });
+
+  it('is NOT ready when a missing codepoint is bakeable (bake still in flight)', () => {
+    expect(runReadyFromMissing([0x41], () => true)).toBe(false);
+  });
+
+  it('IS ready when every missing codepoint is unbakeable (would never land) — freeze fix', () => {
+    // The whole point of BUG B's CRITICAL fix: a missing codepoint no font can
+    // produce must NOT gate the swap, else the hold freezes forever.
+    expect(runReadyFromMissing([0x41, 0x42], () => false)).toBe(true);
+  });
+
+  it('is NOT ready when ANY missing codepoint is bakeable, even if others are not', () => {
+    const bakeable = new Set([0x42]);
+    expect(runReadyFromMissing([0x41, 0x42], (cp) => bakeable.has(cp))).toBe(false);
   });
 });
 
