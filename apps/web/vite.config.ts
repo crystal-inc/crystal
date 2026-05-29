@@ -19,7 +19,22 @@ export default defineConfig({
     aiProxy(),
   ],
   optimizeDeps: {
-    include: ['kiwi-schema', 'pako', 'jszip'],
+    // `msdfgen-wasm` is imported only inside the SDF worker
+    // (`packages/renderer/.../sdf/sdfWorker.ts`, loaded via
+    // `new Worker(new URL('@repo/renderer/sdfWorker', import.meta.url))`) — the
+    // main thread only references `msdfgen-wasm/wasm?url` (a URL string, not the
+    // module). Vite's startup dep scanner doesn't traverse into that worker
+    // graph, so it discovers `msdfgen-wasm` only at RUNTIME — the first time a
+    // dynamic SDF bake constructs the worker (e.g. typing a Cyrillic / Greek /
+    // latin-ext char that needs a not-yet-baked subset). Runtime discovery
+    // forces a one-time full PAGE RELOAD in dev ("[vite] new dependencies
+    // optimized → reload"). Listing it here pre-bundles it during the startup
+    // scan instead, so the worker's first construction hits a warm cache and
+    // the page doesn't reload. Dev-only — the production Rollup build has no
+    // optimizer. (harfbuzzjs is NOT listed: it's also a worker dep but the
+    // main-thread font loader imports it at boot, so the startup scan already
+    // optimizes it; adding it here only warns — it isn't a direct apps/web dep.)
+    include: ['kiwi-schema', 'pako', 'jszip', 'msdfgen-wasm'],
   },
   build: {
     rollupOptions: {
