@@ -364,22 +364,16 @@ export async function registerFont(
         //   - subsetTag SET: append to the array as an additional subset.
         //     If a subset with the same tag exists, replace it (different
         //     buffer = font version bump).
-        if (subsetTag === undefined) {
-          const sameSubsetIdx = current.findIndex((e) => e.subsetTag === undefined);
-          if (sameSubsetIdx >= 0) {
-            const existing = current[sameSubsetIdx]!;
-            if (existing.hash === hash) return existing.hash;
-            teardown(existing);
-            current.splice(sameSubsetIdx, 1);
-          }
-        } else {
-          const sameSubsetIdx = current.findIndex((e) => e.subsetTag === subsetTag);
-          if (sameSubsetIdx >= 0) {
-            const existing = current[sameSubsetIdx]!;
-            if (existing.hash === hash) return existing.hash;
-            teardown(existing);
-            current.splice(sameSubsetIdx, 1);
-          }
+        // subsetTag === undefined → matches the (single) canonical entry;
+        // subsetTag set → matches the same-tag subset. One findIndex covers
+        // both cases (when subsetTag is undefined the predicate reduces to
+        // `e.subsetTag === undefined`).
+        const sameSubsetIdx = current.findIndex((e) => e.subsetTag === subsetTag);
+        if (sameSubsetIdx >= 0) {
+          const existing = current[sameSubsetIdx]!;
+          if (existing.hash === hash) return existing.hash;
+          teardown(existing);
+          current.splice(sameSubsetIdx, 1);
         }
       }
 
