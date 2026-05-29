@@ -45,7 +45,14 @@ export interface ResolvedTextStroke {
   width: number;
   /** Stroke position semantics — matches engine Stroke.position. */
   position: 'inside' | 'center' | 'outside';
-  /** Defaults to 'miter'. */
+  /**
+   * Defaults to 'round'. Glyph outlines have very acute interior angles (the V
+   * of 'y', diagonal→tail junctions, etc.); a 'miter' join shoots a long spike
+   * into those notches (up to miterLimit) and fills them with stroke colour —
+   * the self-overlap pileup. 'round' keeps junctions clean. (A proper Figma-
+   * style fix renders the stroke as a filled offset region; round joins are the
+   * cheap win that removes the worst artifact.)
+   */
   join?: 'miter' | 'round' | 'bevel';
   /** Defaults to 'butt'. */
   cap?: 'butt' | 'round' | 'square';
@@ -134,7 +141,10 @@ export function buildStrokeGraphics(input: BuildStrokeGraphicsInput): Graphics {
       color: input.stroke.tint,
       alpha: input.stroke.alpha,
       alignment: strokePositionToAlignment(input.stroke.position),
-      join: input.stroke.join ?? 'miter',
+      // Round joins by default — see ResolvedTextStroke.join: avoids the miter
+      // spike that fills acute glyph junctions ('y' V, diagonal→tail) with
+      // stroke colour.
+      join: input.stroke.join ?? 'round',
       cap: input.stroke.cap ?? 'butt',
       miterLimit: input.stroke.miterLimit ?? 10,
     });
