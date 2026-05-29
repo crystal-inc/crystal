@@ -7,7 +7,9 @@
  * Anything else → `null`.
  *
  * PixiJS is mocked minimally because the parser is exported from a module that
- * constructs a `Graphics` at runtime; the parser itself never touches pixi.
+ * constructs a `Graphics` + a `HalftoneWaveFilter` at runtime; the parser itself
+ * never touches pixi. The mock also covers the filter so a light "constructs
+ * without throwing" smoke test for `HalftoneWaveFilter` can run without a GPU.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -33,21 +35,41 @@ vi.mock('pixi.js', () => {
     stroke(): this { return this; }
     destroy(): void {}
   }
-  class BlurFilter {
-    strength: number;
-    quality: number;
-    padding = 0;
-    constructor(opts: { strength: number; quality: number }) {
-      this.strength = opts.strength;
-      this.quality = opts.quality;
+  // Halftone filter mock: the renderer constructs a `HalftoneWaveFilter`
+  // (extends `Filter`) which calls `GlProgram.from(...)` and `super({ resources })`.
+  // PixiJS wraps each `{ key: { value, type } }` resource map into a UniformGroup
+  // exposing the live values under `.uniforms` — we mirror that wrapping so the
+  // filter's `setTime` / `setFade` / `setSpacing` setters work.
+  class Filter {
+    resources: Record<string, { uniforms: Record<string, unknown> }> = {};
+    constructor(opts: {
+      resources: Record<string, Record<string, { value: unknown; type: string }>>;
+    }) {
+      for (const [groupKey, descriptors] of Object.entries(opts.resources)) {
+        const uniforms: Record<string, unknown> = {};
+        for (const [k, d] of Object.entries(descriptors)) uniforms[k] = d.value;
+        this.resources[groupKey] = { uniforms };
+      }
     }
+    destroy(): void {}
   }
-  return { Container, Graphics, BlurFilter };
+  const GlProgram = { from: () => ({}) };
+  return { Container, Graphics, Filter, GlProgram };
 });
 
 import { parseGeneratingMarker } from '../../src/rendering/GeneratingOverlayRenderer';
+import { HalftoneWaveFilter } from '../../src/rendering/HalftoneWaveFilter';
 
 const BOUNDS = { x: 1, y: 2, width: 3, height: 4 };
+
+describe('HalftoneWaveFilter', () => {
+  it('constructs without throwing and exposes uniform setters', () => {
+    const filter = new HalftoneWaveFilter(14);
+    expect(() => filter.setTime(1.5)).not.toThrow();
+    expect(() => filter.setFade(0.5)).not.toThrow();
+    expect(() => filter.setSpacing(18)).not.toThrow();
+  });
+});
 
 describe('parseGeneratingMarker', () => {
   it('accepts the legacy { frameId, bounds } frame shape', () => {
