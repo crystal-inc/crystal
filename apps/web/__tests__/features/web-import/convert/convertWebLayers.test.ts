@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 import type { WebImportLayerTree } from '@repo/api-contracts';
 import type { BaseNode } from '@repo/engine/nodes';
 import { convertWebLayers } from '@/features/web-import/convert/convertWebLayers';
-import { SAMPLE_ASSET_DATA_URL, sampleTree } from './fixtures/sampleTree';
+import { SAMPLE_ASSET_DATA_URL, SAMPLE_ASSET_ID, sampleTree } from './fixtures/sampleTree';
 
 function byName(nodes: BaseNode[], name: string): BaseNode {
   const node = nodes.find((n) => n.name === name);
@@ -72,7 +72,7 @@ describe('convertWebLayers', () => {
     expect(image.components.appearance.opacity).toBe(1);
   });
 
-  it('maps an svg root to a path node (best-effort v1)', () => {
+  it('maps an svg root to a path node (best-effort v1) and warns about the loss', () => {
     const svgTree: WebImportLayerTree = {
       root: {
         kind: 'svg',
@@ -85,10 +85,129 @@ describe('convertWebLayers', () => {
       },
       assets: [],
     };
-    const { nodes, rootIds } = convertWebLayers(svgTree);
+    const { nodes, rootIds, warnings } = convertWebLayers(svgTree);
     expect(rootIds).toHaveLength(1);
     const root = nodes.find((n) => n.id === rootIds[0]);
     expect(root?.type).toBe('path');
     expect(root?.components.path).toBeDefined();
+    expect(warnings).toContain('SVG content not imported for "Logo"');
+  });
+
+  it('emits no warnings for the clean fixture tree', () => {
+    const { warnings } = convertWebLayers(sampleTree);
+    expect(warnings).toEqual([]);
+  });
+
+  it('promotes a rect with an image fill to an image node carrying the resolved src', () => {
+    const tree: WebImportLayerTree = {
+      root: {
+        kind: 'rect',
+        name: 'Background',
+        rect: { x: 0, y: 0, width: 100, height: 100 },
+        opacity: 1,
+        fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
+        cornerRadius: 0,
+      },
+      assets: [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }],
+    };
+    const { nodes, rootIds, warnings } = convertWebLayers(tree);
+    const root = nodes.find((n) => n.id === rootIds[0]);
+    expect(root?.type).toBe('image');
+    expect(root?.components.image?.src).toBe(SAMPLE_ASSET_DATA_URL);
+    expect(root?.components.image?.fit).toBe('cover');
+    expect(warnings).toEqual([]);
+  });
+
+  it('keeps a frame with an image fill AND children as a frame, preserving its children', () => {
+    const tree: WebImportLayerTree = {
+      root: {
+        kind: 'frame',
+        name: 'Hero section',
+        rect: { x: 0, y: 0, width: 400, height: 300 },
+        opacity: 1,
+        fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
+        cornerRadius: 0,
+        children: [
+          {
+            kind: 'text',
+            name: 'Caption',
+            rect: { x: 16, y: 16, width: 200, height: 40 },
+            opacity: 1,
+            fills: [],
+            cornerRadius: 0,
+            text: {
+              characters: 'Caption text',
+              fontSize: 18,
+              fontFamily: 'Inter',
+              color: { r: 0, g: 0, b: 0, a: 1 },
+            },
+          },
+        ],
+      },
+      assets: [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }],
+    };
+    const { nodes, rootIds } = convertWebLayers(tree);
+    const root = nodes.find((n) => n.id === rootIds[0]);
+    // Container kept as a frame so the children survive (mirrors the existing
+    // import converters — no rect/image-with-children model in the engine).
+    expect(root?.type).toBe('frame');
+    const child = byName(nodes, 'Caption');
+    expect(child.type).toBe('text');
+    expect(child.parentId).toBe(rootIds[0]);
+  });
+
+  it('warns when a frame with an image fill drops its background image (children kept)', () => {
+    const tree: WebImportLayerTree = {
+      root: {
+        kind: 'frame',
+        name: 'Hero section',
+        rect: { x: 0, y: 0, width: 400, height: 300 },
+        opacity: 1,
+        fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
+        cornerRadius: 0,
+        children: [],
+      },
+      assets: [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }],
+    };
+    const { warnings } = convertWebLayers(tree);
+    expect(warnings).toContain('Background image not imported for "Hero section"');
+  });
+
+  it('warns and skips the src when an image node references a missing asset', () => {
+    const tree: WebImportLayerTree = {
+      root: {
+        kind: 'image',
+        name: 'Broken photo',
+        rect: { x: 0, y: 0, width: 100, height: 100 },
+        opacity: 1,
+        fills: [],
+        cornerRadius: 0,
+        assetId: 'missing-asset',
+      },
+      assets: [],
+    };
+    const { nodes, rootIds, warnings } = convertWebLayers(tree);
+    const root = nodes.find((n) => n.id === rootIds[0]);
+    expect(root?.type).toBe('image');
+    expect(root?.components.image?.src).toBeFalsy();
+    expect(warnings).toContain('Image asset missing for "Broken photo"');
+  });
+
+  it('warns and skips the src when an image-fill node references a missing asset', () => {
+    const tree: WebImportLayerTree = {
+      root: {
+        kind: 'rect',
+        name: 'Broken background',
+        rect: { x: 0, y: 0, width: 100, height: 100 },
+        opacity: 1,
+        fills: [{ type: 'image', assetId: 'missing-asset' }],
+        cornerRadius: 0,
+      },
+      assets: [],
+    };
+    const { nodes, rootIds, warnings } = convertWebLayers(tree);
+    const root = nodes.find((n) => n.id === rootIds[0]);
+    expect(root?.components.image?.src).toBeFalsy();
+    expect(warnings).toContain('Image asset missing for "Broken background"');
   });
 });

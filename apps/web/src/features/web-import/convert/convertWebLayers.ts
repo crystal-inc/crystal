@@ -4,16 +4,37 @@ import type {
   WebImportLayerNode,
   WebImportLayerTree,
 } from '@repo/api-contracts';
-import { createNode, type BaseNode } from '@repo/engine/nodes';
+import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 import { mapKind } from './mapKind';
 import { convertTransform } from './convertTransform';
-import { convertFills } from './convertPaint';
+import { convertFills, hasImageFill } from './convertPaint';
 import { convertText } from './convertText';
 import { resolveImageSrc } from './convertImage';
 
 export interface ConvertResult {
   nodes: BaseNode[];
   rootIds: string[];
+  /** Human-readable notes about client-side fidelity losses during conversion
+   *  (missing image assets, undecoded SVG, etc.). Empty when nothing was lost.
+   *  A later unit merges these with the server's capture warnings for the UI. */
+  warnings: string[];
+}
+
+/**
+ * Decide the engine node type for a captured layer.
+ *
+ * Mirrors the existing import converters' decision order: a node carrying
+ * children is always a frame (the engine has no rect/image-with-children
+ * model, so demoting it to an image would silently drop the children), and a
+ * childless node with an image fill (a CSS background-image) is promoted to an
+ * engine `image` node. Everything else maps straight through `mapKind`.
+ */
+function resolveNodeType(layer: WebImportLayerNode): NodeType {
+  // Only `frame` kinds carry children; keeping them as frames preserves the
+  // subtree (the background image fill is dropped + warned about below).
+  if (layer.kind === 'frame') return 'frame';
+  if (hasImageFill(layer.fills)) return 'image';
+  return mapKind(layer.kind);
 }
 
 /**
@@ -27,8 +48,9 @@ function processNode(
   parentId: string | null,
   assets: readonly WebImportAsset[],
   nodes: BaseNode[],
+  warnings: string[],
 ): string {
-  const nodeType = mapKind(layer.kind);
+  const nodeType = resolveNodeType(layer);
   const transform = convertTransform(layer.rect);
   const node = createNode(nodeType, { transform });
 
@@ -43,8 +65,8 @@ function processNode(
     blendMode: 'normal',
   };
 
-  // Fills: solid fills convert; image-type fills are handled via the image
-  // component (image nodes carry their src separately, not as a fill).
+  // Fills: solid fills convert; image-type fills are handled via node-type
+  // promotion (a node with an image fill becomes an engine `image` node, below).
   if (node.components.fills) {
     node.components.fills = { fills: convertFills(layer.fills) };
   }
@@ -57,23 +79,42 @@ function processNode(
     node.components.text = convertText(layer);
   }
 
-  if (layer.kind === 'image') {
-    const src = resolveImageSrc(layer.assetId, assets);
+  // Image src resolution, for both an image ELEMENT (`kind: 'image'`) and a
+  // node PROMOTED from an image FILL (a CSS background-image on a rect/ellipse).
+  // An `<img>` element keeps `fit: 'fill'`; a CSS background-image reads as
+  // `fit: 'cover'` (the common `background-size: cover` default).
+  if (nodeType === 'image') {
+    const isImageElement = layer.kind === 'image';
+    const assetId = isImageElement ? layer.assetId : hasImageFill(layer.fills)?.assetId;
+    const src = assetId ? resolveImageSrc(assetId, assets) : null;
     if (src) {
-      node.components.image = { src, fit: 'fill' };
+      node.components.image = { src, fit: isImageElement ? 'fill' : 'cover' };
+    } else {
+      // Asset missing from the payload — skip the src (the node renders as an
+      // empty box) and surface the loss rather than dropping it silently.
+      warnings.push(`Image asset missing for "${layer.name}"`);
     }
+  } else if (hasImageFill(layer.fills)) {
+    // A frame with a background image AND children stays a frame so its subtree
+    // survives; the engine has no frame-with-image-fill model, so the
+    // background image is dropped here — flag it.
+    warnings.push(`Background image not imported for "${layer.name}"`);
   }
 
   // svg → path (best-effort v1): the engine has no SVG-markup importer yet, so
   // the node keeps its default empty path. The raw `layer.svg` markup is not
   // decoded into bezier subpaths here — that fidelity gap is left for a later
-  // unit once an SVG-to-path decoder exists.
+  // unit once an SVG-to-path decoder exists. The node stays a placeholder path
+  // AND a warning is emitted so the content loss isn't silent.
+  if (layer.kind === 'svg') {
+    warnings.push(`SVG content not imported for "${layer.name}"`);
+  }
 
   nodes.push(node);
 
   if (layer.kind === 'frame') {
     for (const child of layer.children) {
-      processNode(child, node.id, assets, nodes);
+      processNode(child, node.id, assets, nodes, warnings);
     }
   }
 
@@ -82,11 +123,13 @@ function processNode(
 
 /**
  * Convert a captured `WebImportLayerTree` into engine nodes. Pure: builds the
- * full `BaseNode[]` (parents before children) and the root id list. The caller
- * (a later insert unit) is responsible for adding these to a SceneGraph.
+ * full `BaseNode[]` (parents before children), the root id list, and a list of
+ * client-side fidelity warnings. The caller (a later insert unit) is
+ * responsible for adding the nodes to a SceneGraph and surfacing the warnings.
  */
 export function convertWebLayers(tree: WebImportLayerTree): ConvertResult {
   const nodes: BaseNode[] = [];
-  const rootId = processNode(tree.root, null, tree.assets, nodes);
-  return { nodes, rootIds: [rootId] };
+  const warnings: string[] = [];
+  const rootId = processNode(tree.root, null, tree.assets, nodes, warnings);
+  return { nodes, rootIds: [rootId], warnings };
 }
