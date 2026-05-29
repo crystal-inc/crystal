@@ -11,9 +11,21 @@
  *
  * Coordinate convention:
  *   - HarfBuzz emits paths in font design units (upem), y-UP.
- *   - Each glyph translates to its run position `(baseX + glyphX, baseY)`
- *     then scales by `(fontScale, -fontScale)` where `fontScale = fontSize/upem`.
+ *   - Each glyph translates to its pen position `(baseX + penX, baseY)` then
+ *     scales by `(fontScale, -fontScale)` where `fontScale = fontSize/upem`.
  *   - The negative Y scale flips HB's y-UP into PIXI's y-DOWN.
+ *
+ * Pen advance — MUST match the fill, glyph-for-glyph:
+ *   The fill is a `PIXI.BitmapText`; PixiJS positions each glyph by the
+ *   ATLAS `xAdvance` (msdf-bmfont, integer units at the bake size) plus
+ *   `letterSpacing` once per glyph. So the stroke advances its pen the SAME
+ *   way — `penX += atlasAdvance * (fontSize/advanceFontSize) + letterSpacing`
+ *   — reading the advance from the same BitmapFont via `advanceForCodepoint`.
+ *   Using the layout's Canvas2D `glyphAdvances` here (the old approach) drifted
+ *   from the fill: the base advances differ by atlas rounding AND the layout
+ *   carried one letterSpacing gap fewer, so the stroke crept left, badly with
+ *   letter-spacing. The glyph SHAPE still comes from HarfBuzz (upem); only the
+ *   pen advance is atlas-sourced.
  *
  * Position → alignment mapping (verified in spec):
  *   - position `outside` → alignment 0
@@ -55,8 +67,17 @@ export interface BuildStrokeGraphicsInput {
   codepointToPath: ReadonlyMap<number, string>;
   /** Resolved stroke style — single layer; caller iterates for stacked strokes. */
   stroke: ResolvedTextStroke;
-  /** Font's units-per-em (typically 1000 or 2048). */
+  /** Font's units-per-em (typically 1000 or 2048) — scales the glyph SHAPE. */
   upem: number;
+  /**
+   * Atlas xAdvance per codepoint, in `advanceFontSize` units — read from the
+   * SAME `BitmapFont` PixiJS paints the fill from, so the stroke pen advances
+   * glyph-for-glyph with the fill. Returns `undefined` for codepoints the font
+   * doesn't have (PixiJS skips those entirely; we mirror that).
+   */
+  advanceForCodepoint: (codepoint: number) => number | undefined;
+  /** Bake/measurement size the advances are expressed in (BitmapFont.baseMeasurementFontSize). */
+  advanceFontSize: number;
 }
 
 function strokePositionToAlignment(pos: 'inside' | 'center' | 'outside'): number {
@@ -77,28 +98,32 @@ export function buildStrokeGraphics(input: BuildStrokeGraphicsInput): Graphics {
   // coords, no nested transform machinery runs.
   const composite = new GraphicsPath();
   for (const { run, baseX, baseY } of input.runs) {
+    // Two independent scales: the glyph SHAPE is HarfBuzz design units (upem);
+    // the pen ADVANCE is atlas units (advanceFontSize) — see header.
     const fontScale = run.fontSize / input.upem;
+    const advScale = run.fontSize / input.advanceFontSize;
     const text = run.text;
-    // `glyphAdvances` is GRAPHEME-indexed (built per grapheme cluster in
-    // wrap.ts / truncate.ts; read per grapheme in caretPosition.ts), so we
-    // must walk grapheme clusters here too. Iterating UTF-16 code units
-    // drifts the index for astral codepoints (emoji = 2 code units, 1
-    // grapheme) and combining sequences (base+mark = 2 code units, 1
-    // grapheme), which mispositions every subsequent glyph's stroke and reads
-    // past the array end. `graphemeBoundaries` reuses the shared segmenter.
+    // Walk grapheme clusters (not UTF-16 units) so astral codepoints + combining
+    // sequences map to one pen step each — same segmentation PixiJS's BitmapText
+    // uses for the fill, so the stroke stays in lockstep.
     const graphemeStarts = graphemeBoundaries(text);
+    let penX = 0;
     for (let g = 0; g < graphemeStarts.length; g++) {
       const start = graphemeStarts[g]!;
       const cp = text.codePointAt(start);
       if (cp === undefined) continue;
+      // Advance from the SAME BitmapFont the fill uses. A codepoint absent from
+      // the font is skipped wholesale by PixiJS (no glyph, no advance, no
+      // letterSpacing); mirror that so the pen never drifts off the fill.
+      const advanceUnits = input.advanceForCodepoint(cp);
+      if (advanceUnits === undefined) continue;
       const svgPath = input.codepointToPath.get(cp);
-      if (!svgPath) continue;
-      // glyphAdvances[g] = cumulative advance AFTER grapheme g.
-      // Grapheme g's start x = glyphAdvances[g-1] (or 0 for g=0).
-      const glyphX = g === 0 ? 0 : run.glyphAdvances[g - 1] ?? 0;
-      const tx = baseX + glyphX;
-      const ty = baseY;
-      appendTransformedSvgPath(composite, svgPath, fontScale, -fontScale, tx, ty);
+      if (svgPath) {
+        appendTransformedSvgPath(composite, svgPath, fontScale, -fontScale, baseX + penX, baseY);
+      }
+      // Advance the pen AFTER placing this glyph — letterSpacing once per glyph,
+      // matching PixiJS's `Σ(xAdvance·scale + letterSpacing)` cumulative.
+      penX += advanceUnits * advScale + run.letterSpacing;
     }
   }
 

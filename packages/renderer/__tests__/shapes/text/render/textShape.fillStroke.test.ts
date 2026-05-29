@@ -7,8 +7,8 @@
  *                                      `tintOverride = { tint: fill.color, alpha }`
  *   - node with N visible solid strokes (width > 0) → 1 BitmapText call per run
  *     for the fill AND N `buildStrokeGraphics` calls (one per stroke layer,
- *     capped at 3). Strokes are unshifted in outer→inner order so the outermost
- *     ends up at sprites[0] (painted first, behind everything).
+ *     capped at 3). Strokes are pushed (in spec order) AFTER the fills so they
+ *     paint ON TOP (standard paint-order: fill then stroke).
  *   - hidden fills / gradient fills / gradient strokes / zero-width strokes /
  *     invisible strokes are skipped at `resolveNodeTextPaint` time and never
  *     reach `buildStrokeGraphics`.
@@ -149,6 +149,19 @@ vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   // it a no-op (paths come from the mocked active-store getPaths above).
   isBundledFont: () => false,
 }));
+
+// The stroke pen now reads per-glyph advances off the fill's BitmapFont via
+// `lookupGlyphAdvances` (PixiJS Cache). Stub it so it resolves without a real
+// BitmapFont — these tests only assert the dispatch contract, not positions.
+// The rest of strokePlacement (lookupGlyphPaths / collectStrokeRunPlacements /
+// lookupFontUpem) stays real, wired through the active-store + registry mocks.
+vi.mock('../../../../src/shapes/text/render/strokePlacement', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../../src/shapes/text/render/strokePlacement')>();
+  return {
+    ...actual,
+    lookupGlyphAdvances: () => ({ advanceForCodepoint: () => 10, advanceFontSize: 64 }),
+  };
+});
 
 // Mock the layout step so we don't need harfbuzzjs / measurement. Return a
 // minimal LayoutResult with two runs on one line so we can count dispatches.
@@ -371,11 +384,11 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
     expect(strokeInput.stroke.tint).toBe(0x0000ff); // stroke blue
   });
 
-  it('node with 3 stacked strokes → 3 Graphics stroke layers in outer→inner unshift order', () => {
-    // Engine data-model order — index 0 is innermost (rendered first/topmost
-    // in the spec's z-order), index N-1 is outermost. TextShape iterates in
-    // REVERSE so the outermost call (width=5) fires first and unshifts last,
-    // landing at sprites[0] — painted behind everything.
+  it('node with 3 stacked strokes → 3 Graphics stroke layers pushed ON TOP of the fill in spec order', () => {
+    // Strokes paint OVER the fill (standard paint-order: fill then stroke).
+    // TextShape iterates nodeStrokes FORWARD and `push`-es each, so the call
+    // order mirrors the spec order and stroke[0] sits just above the fill,
+    // stroke[N-1] on top.
     const strokes: Stroke[] = [
       { paint: solid(1, 0, 0, 1), opacity: 1, width: 1, visible: true, position: 'center' },
       { paint: solid(0, 1, 0, 1), opacity: 1, width: 3, visible: true, position: 'center' },
@@ -383,12 +396,11 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
     ];
     mount(makeNode({ strokes: { strokes } }));
     expect(buildStrokeGraphicsSpy).toHaveBeenCalledTimes(3);
-    // Call-order widths reflect the reverse iteration: outermost (5) first,
-    // then middle (3), then innermost (1).
+    // Forward iteration → widths in spec order.
     const widths = buildStrokeGraphicsSpy.mock.calls.map(
       (c) => (c[0] as { stroke: { width: number } }).stroke.width,
     );
-    expect(widths).toEqual([5, 3, 1]);
+    expect(widths).toEqual([1, 3, 5]);
   });
 
   it('drops the 4th stroke silently (per spec max=3)', () => {
