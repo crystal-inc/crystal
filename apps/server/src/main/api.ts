@@ -1,12 +1,18 @@
 import { loadConfig } from '../shared/config/env'
 import { composeContainer } from './compose'
 import { createServer } from '../platform/http/server'
+import { buildCaptureRouter } from '../features/capture/adapters/inbound/capture.http'
 
-/** Process entrypoint: load + validate config, compose the container, build and start the server. */
+/**
+ * Process entrypoint and composition root: load + validate config, compose the container, build the
+ * feature router(s), then hand the assembled router to the feature-agnostic platform server. `main/`
+ * is the only layer that knows the concrete features, so adding one never touches `platform/`.
+ */
 async function main(): Promise<void> {
   const config = loadConfig()
   const container = composeContainer(config)
-  const app = createServer(config, container)
+  const rpcRouter = buildCaptureRouter()
+  const app = createServer(config, container, rpcRouter)
 
   try {
     await app.listen({ port: config.port, host: '0.0.0.0' })

@@ -54,12 +54,12 @@ export const config = [
               from: { type: "adapters" },
               allow: { to: { type: ["adapters", "application", "domain", "platform", "shared"] } },
             },
-            // platform may reference an adapter (the HTTP server mounts a feature's inbound
-            // router). Pragmatic allowance; could be tightened by composing routers in `main`
-            // and passing them into the server.
+            // platform is feature-agnostic: it knows only `platform` + `shared`. Feature routers
+            // are composed in `main` and injected into the HTTP server, so platform never reaches
+            // into a feature's adapters/application/domain.
             {
               from: { type: "platform" },
-              allow: { to: { type: ["platform", "adapters", "application", "domain", "shared"] } },
+              allow: { to: { type: ["platform", "shared"] } },
             },
             { from: { type: "shared" }, allow: { to: { type: ["shared"] } } },
             {

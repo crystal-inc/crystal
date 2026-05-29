@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { CaptureResult } from '@repo/api-contracts'
 import type { FastifyInstance } from 'fastify'
 import { createServer } from '../../../../../platform/http/server'
+import { buildCaptureRouter } from '../capture.http'
 import { createCaptureWebPageUseCase } from '../../../application/capture-web-page.usecase'
 import { createLogger } from '../../../../../shared/observability/logger'
 import type { AppConfig } from '../../../../../shared/config/env'
@@ -59,7 +60,7 @@ describe('capture RPC route', () => {
     const container = buildTestContainer()
     // Override the use-case with a fake; the route only needs to resolve `captureWebPageUseCase`.
     container.register({ captureWebPageUseCase: asValue(async () => fakeResult) })
-    app = createServer(testConfig, container)
+    app = createServer(testConfig, container, buildCaptureRouter())
 
     const res = await app.inject({
       method: 'POST',
@@ -82,7 +83,7 @@ describe('capture RPC route', () => {
         createCaptureWebPageUseCase({ browserCapture: { capture: async () => fakeResult } }),
       ),
     })
-    app = createServer(testConfig, container)
+    app = createServer(testConfig, container, buildCaptureRouter())
 
     const res = await app.inject({
       method: 'POST',
@@ -110,7 +111,7 @@ describe('capture RPC route', () => {
     // The handler must read `captureWebPageUseCase` from `req.diScope` at request time (which
     // inherits the late registration); a captured root reference would miss it and 500.
     const container = buildTestContainer()
-    app = createServer(testConfig, container)
+    app = createServer(testConfig, container, buildCaptureRouter())
     container.register({ captureWebPageUseCase: asValue(async () => fakeResult) })
 
     const res = await app.inject({ method: 'POST', url: RPC_URL, payload: { json: validInput } })
@@ -131,7 +132,7 @@ describe('capture RPC route', () => {
         return async () => fakeResult
       }).scoped(),
     })
-    app = createServer(testConfig, container)
+    app = createServer(testConfig, container, buildCaptureRouter())
 
     const first = await app.inject({ method: 'POST', url: RPC_URL, payload: { json: validInput } })
     const second = await app.inject({ method: 'POST', url: RPC_URL, payload: { json: validInput } })
@@ -157,7 +158,7 @@ describe('capture RPC route', () => {
         return async () => fakeResult
       }).scoped(),
     })
-    app = createServer(testConfig, container)
+    app = createServer(testConfig, container, buildCaptureRouter())
 
     const res = await app.inject({ method: 'POST', url: RPC_URL, payload: { json: validInput } })
 

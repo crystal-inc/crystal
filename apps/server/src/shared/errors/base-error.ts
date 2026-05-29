@@ -1,3 +1,8 @@
+/**
+ * Cross-cutting base for all application errors. Each subclass declares a stable `code` and the
+ * `httpStatus` the transport maps it to. `shared` holds only this base and GENERIC errors
+ * (e.g. `ConfigError`); feature-specific subclasses live in their feature's domain.
+ */
 export abstract class AppError extends Error {
   abstract readonly code: string
   abstract readonly httpStatus: number
@@ -6,21 +11,6 @@ export abstract class AppError extends Error {
     super(message)
     this.name = new.target.name
   }
-}
-
-export class UnsafeUrlError extends AppError {
-  readonly code = 'UNSAFE_URL'
-  readonly httpStatus = 400
-}
-
-export class CaptureFailedError extends AppError {
-  readonly code = 'CAPTURE_FAILED'
-  readonly httpStatus = 502
-}
-
-export class CaptureLimitExceededError extends AppError {
-  readonly code = 'CAPTURE_LIMIT_EXCEEDED'
-  readonly httpStatus = 413
 }
 
 export class ConfigError extends AppError {
