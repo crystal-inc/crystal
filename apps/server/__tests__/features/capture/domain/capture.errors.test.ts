@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { AppError } from '../../../../src/shared/errors/base-error'
-import { CaptureFailedError, CaptureLimitExceededError, UnsafeUrlError } from '../../../../src/features/capture/domain/capture.errors'
+import { AppError } from '@/shared/errors/base-error'
+import { CaptureFailedError, CaptureLimitExceededError, UnsafeUrlError } from '@/features/capture/domain/capture.errors'
 
 describe('capture domain errors', () => {
   it('UnsafeUrlError → UNSAFE_URL / 400', () => {

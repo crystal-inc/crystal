@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createBrowserbaseConnect } from '../../../src/features/capture/capture.module'
-import { createLogger } from '../../../src/shared/observability/logger'
-import type { SecretName, SecretsProvider } from '../../../src/shared/secrets/secrets.port'
+import { createBrowserbaseConnect } from '@/features/capture/capture.module'
+import { createLogger } from '@/shared/observability/logger'
+import type { SecretName, SecretsProvider } from '@/shared/secrets/secrets.port'
 
 describe('createBrowserbaseConnect', () => {
   it('resolves Browserbase credentials through the SecretsProvider seam (not config directly)', () => {

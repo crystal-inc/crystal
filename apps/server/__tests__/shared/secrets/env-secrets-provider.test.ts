@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { parseConfig, type AppConfig } from '../../../src/shared/config/env'
-import { ConfigError } from '../../../src/shared/errors/base-error'
-import { createEnvSecretsProvider } from '../../../src/shared/secrets/env-secrets-provider'
+import { parseConfig, type AppConfig } from '@/shared/config/env'
+import { ConfigError } from '@/shared/errors/base-error'
+import { createEnvSecretsProvider } from '@/shared/secrets/env-secrets-provider'
 
 const base = {
   NODE_ENV: 'test',

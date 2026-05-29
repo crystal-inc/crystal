@@ -1,3 +1,4 @@
+import { resolve } from 'path'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
@@ -10,5 +11,8 @@ export default defineConfig({
       enabled: true,
       include: ['__tests__/**/*.types.test.ts'],
     },
+  },
+  resolve: {
+    alias: { '@': resolve(__dirname, 'src') },
   },
 })
