@@ -1,6 +1,7 @@
 import * as hb from 'harfbuzzjs';
 import { fontTupleKey as keyOf } from '@repo/engine/nodes';
 import { loadHarfBuzz } from './loader';
+import { isCodepointCoveredByFont } from './coverageCheck';
 import { calculateActiveFontCap } from '../sdf/calculateActiveFontCap';
 
 /**
@@ -493,6 +494,40 @@ export function isCodepointCovered(
     }
   }
   return false;
+}
+
+/**
+ * Cmap-truth coverage for a (family, weight, italic) slot: does ANY registered
+ * face (canonical + every subset) actually have a real glyph for `codepoint`?
+ *
+ * This is the SAME predicate the layout's `coverageSplit` uses
+ * (`getRegisteredAllSubsets` + the `isCodepointCoveredByFont` cmap probe). The
+ * SDF bake-trigger (`resolveRenderFonts`) routes codepoints through it so the
+ * bake set matches the render set EXACTLY — closing the BUG-D blank-glyph gap
+ * where layout (cmap probe) and bake (declared `unicode-range` metadata via
+ * `isCodepointCovered`) could disagree for a font whose declared range differs
+ * from its real cmap.
+ *
+ * Returns `null` when no face is registered yet OR HarfBuzz hasn't loaded —
+ * coverage is unknown. Callers mirror `coverageSplit`'s cold-start rule: treat
+ * `null` (and `true`) as "keep on this slot", route to fallback only on a
+ * definitive `false`.
+ */
+export function isCodepointCoveredByCmap(
+  family: string,
+  weight: number,
+  italic: boolean,
+  codepoint: number,
+): boolean | null {
+  const faces = getRegisteredAllSubsets(family, weight, italic);
+  if (faces.length === 0) return null;
+  let sawUnknown = false;
+  for (const face of faces) {
+    const covered = isCodepointCoveredByFont(face.font, codepoint);
+    if (covered === true) return true;
+    if (covered === null) sawUnknown = true;
+  }
+  return sawUnknown ? null : false;
 }
 
 /**

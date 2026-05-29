@@ -15,8 +15,11 @@ vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   // fallback redistribution — reporting every codepoint as covered makes the
   // redistribution a no-op, so each codepoint stays under its marked tuple and
   // the gating assertions are unchanged. (Fallback redistribution itself is
-  // covered by resolveRenderFonts.test.ts.)
+  // covered by resolveRenderFonts.test.ts.) `isCodepointCoveredByCmap` is the
+  // cmap-truth predicate resolveRenderFonts now defaults to; stub it to the
+  // same always-covered behaviour.
   isCodepointCovered: () => true,
+  isCodepointCoveredByCmap: () => true,
   getRegistered: () => undefined,
 }));
 

@@ -20,17 +20,30 @@
  * its Greek/Cyrillic/… subsets baked, and the fallback runs paint instead of
  * blanking.
  *
- * Coverage predicate: `isCodepointCovered` (unicode-range metadata, the same
- * predicate `subsetLoadObserver` uses). It returns false for the bundled-Inter
- * canonical entry (no declared ranges) — which is exactly right here: an
- * Inter-marked codepoint resolves its fallback to Inter itself, so the tuple is
- * unchanged and the existing per-entry extractor bakes it via the canonical
- * face. Only NON-Inter families with genuinely-uncovered codepoints get
- * redistributed.
+ * Coverage predicate: `isCodepointCoveredByCmap` — the SAME cmap-truth probe
+ * the layout's `coverageSplit` uses, so the bake set and the render set agree
+ * glyph-for-glyph. (An earlier version used `isCodepointCovered`'s declared
+ * `unicode-range` metadata; that could disagree with the layout's cmap probe
+ * for a font whose declared range differs from its real cmap — re-opening the
+ * BUG-D blank-glyph gap.) Unknown coverage (font not loaded / HarfBuzz cold) is
+ * treated as "keep on the marked tuple" and re-resolved once the font lands,
+ * mirroring coverageSplit's cold-start pass-through. An Inter-marked codepoint
+ * Inter covers stays on Inter; a genuinely-uncovered one redistributes to its
+ * render-time fallback.
  */
 import { fontTupleKey } from '@repo/engine/nodes';
-import { isCodepointCovered } from '../harfbuzzjs/fontRegistry';
+import { isCodepointCoveredByCmap } from '../harfbuzzjs/fontRegistry';
 import { resolveFallbackFont } from './resolveFallbackFont';
+
+/**
+ * Default coverage check: cmap-truth via `isCodepointCoveredByCmap`, treating
+ * unknown (`null`: no face registered yet / HarfBuzz not loaded) the same as
+ * covered — only a definitive `false` redistributes a codepoint to its
+ * fallback. This is exactly `coverageSplit`'s "split only on a definitive
+ * miss, keep on null/cold-start" rule, so the two stay in lockstep.
+ */
+const cmapCoverageCheck: CodepointCoveredCheck = (family, weight, italic, cp) =>
+  isCodepointCoveredByCmap(family, weight, italic, cp) !== false;
 
 /** Coverage predicate — injectable for tests. */
 export type CodepointCoveredCheck = (
@@ -54,7 +67,7 @@ export type FallbackResolver = (
  */
 export function resolveRenderFonts(
   codepointsByTuple: ReadonlyMap<string, ReadonlySet<number>>,
-  isCovered: CodepointCoveredCheck = isCodepointCovered,
+  isCovered: CodepointCoveredCheck = cmapCoverageCheck,
   resolveFallback: FallbackResolver = resolveFallbackFont,
 ): Map<string, Set<number>> {
   const out = new Map<string, Set<number>>();
