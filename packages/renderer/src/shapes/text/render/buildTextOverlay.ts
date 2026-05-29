@@ -16,12 +16,21 @@ import { logicalToPhysical } from '../logicalToPhysical';
 import type { LayoutResult, LayoutRun } from '../types';
 import { hasMsdfFont } from '../msdf';
 import { forEachRunPlacement } from './runPlacement';
+import { parseColorToTint } from './textShapeHelpers';
 
 /**
  * Build a container with non-glyph overlays — text decorations (underline,
  * strike, underline-strike) and list-prefix glyphs (bullets, numbers).
+ *
+ * `fillOverride` (the node-level fill the glyphs paint with, when present)
+ * takes precedence over each run's color mark for decoration color, so an
+ * underline matches the painted text rather than the run's inherited mark.
  */
-export function buildTextOverlay(layout: LayoutResult, boxWidth: number): PIXI.Container {
+export function buildTextOverlay(
+  layout: LayoutResult,
+  boxWidth: number,
+  fillOverride?: { tint: number; alpha: number } | null,
+): PIXI.Container {
   const container = new PIXI.Container();
 
   for (const line of layout.lines) {
@@ -57,10 +66,10 @@ export function buildTextOverlay(layout: LayoutResult, boxWidth: number): PIXI.C
         return;
       }
       if (run.textDecoration === 'underline' || run.textDecoration === 'underline-strike') {
-        drawDecoration(container, run, runX, lineY, 'underline');
+        drawDecoration(container, run, runX, lineY, 'underline', fillOverride);
       }
       if (run.textDecoration === 'strike' || run.textDecoration === 'underline-strike') {
-        drawDecoration(container, run, runX, lineY, 'strike');
+        drawDecoration(container, run, runX, lineY, 'strike', fillOverride);
       }
     });
   }
@@ -72,6 +81,13 @@ export function buildTextOverlay(layout: LayoutResult, boxWidth: number): PIXI.C
  * Render a single decoration line (underline or strike-through). Sub-marks
  * (offset/thickness/color/style) fall back to sensible defaults when null —
  * v1 doesn't implement dashed / wavy / dotted patterns, just solid lines.
+ *
+ * Color precedence matches the painted glyphs: an explicit
+ * `textDecorationColor` mark wins; otherwise the node-level fill (when the
+ * node carries one) wins over the run's inherited color mark. The chosen
+ * color is resolved to a numeric tint via `parseColorToTint` — passing a raw
+ * CSS string (e.g. an unresolved `'currentColor'`) straight to PIXI
+ * `.stroke()` would throw and abort the whole node's repaint for that frame.
  */
 function drawDecoration(
   parent: PIXI.Container,
@@ -79,14 +95,17 @@ function drawDecoration(
   x: number,
   y: number,
   kind: 'underline' | 'strike',
+  fillOverride?: { tint: number; alpha: number } | null,
 ): void {
   const thickness = run.textDecorationThickness ?? 1;
-  const color = run.textDecorationColor ?? run.color;
+  const { tint, alpha } = run.textDecorationColor
+    ? parseColorToTint(run.textDecorationColor)
+    : (fillOverride ?? parseColorToTint(run.color));
   const offset = run.textDecorationOffset ?? run.fontSize * 0.1;
   const lineY = kind === 'underline' ? y + run.blockSize - offset : y + run.blockSize * 0.5;
   const g = new PIXI.Graphics();
   g.moveTo(x, lineY)
     .lineTo(x + run.inlineSize, lineY)
-    .stroke({ color, width: thickness });
+    .stroke({ color: tint, alpha, width: thickness });
   parent.addChild(g);
 }
