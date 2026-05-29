@@ -3,7 +3,8 @@
  * overlay uses to turn opaque keyed-presence values into typed markers. It
  * accepts THREE shapes: the legacy `{ frameId, bounds }`, the explicit
  * `{ kind: 'frame', id, bounds }`, and the new element skeleton
- * `{ kind: 'element', id, bounds?, phase }`. Anything else → `null`.
+ * `{ kind: 'element', id, bounds?, shape }` (`shape` defaults to `'box'`).
+ * Anything else → `null`.
  *
  * PixiJS is mocked minimally because the parser is exported from a module that
  * constructs a `Graphics` at runtime; the parser itself never touches pixi.
@@ -20,8 +21,11 @@ vi.mock('pixi.js', () => {
   }
   class Graphics {
     interactive = false;
+    mask: unknown = null;
     clear(): this { return this; }
+    rect(): this { return this; }
     roundRect(): this { return this; }
+    poly(): this { return this; }
     fill(): this { return this; }
     stroke(): this { return this; }
     destroy(): void {}
@@ -50,25 +54,46 @@ describe('parseGeneratingMarker', () => {
     });
   });
 
-  it('accepts an element skeleton marker with bounds', () => {
+  it('accepts an element skeleton marker with a box shape + bounds', () => {
     expect(
-      parseGeneratingMarker({ kind: 'element', id: 'e1', bounds: BOUNDS, phase: 'skeleton' }),
-    ).toEqual({ kind: 'element', id: 'e1', bounds: BOUNDS, phase: 'skeleton' });
+      parseGeneratingMarker({ kind: 'element', id: 'e1', bounds: BOUNDS, shape: 'box' }),
+    ).toEqual({ kind: 'element', id: 'e1', bounds: BOUNDS, shape: 'box' });
+  });
+
+  it('accepts an element skeleton marker with a bars shape', () => {
+    expect(
+      parseGeneratingMarker({ kind: 'element', id: 'e1b', bounds: BOUNDS, shape: 'bars' }),
+    ).toEqual({ kind: 'element', id: 'e1b', bounds: BOUNDS, shape: 'bars' });
   });
 
   it('accepts an element marker WITHOUT bounds (bounds resolved live from scene)', () => {
-    expect(parseGeneratingMarker({ kind: 'element', id: 'e2', phase: 'settling' })).toEqual({
+    expect(parseGeneratingMarker({ kind: 'element', id: 'e2', shape: 'box' })).toEqual({
       kind: 'element',
       id: 'e2',
       bounds: undefined,
-      phase: 'settling',
+      shape: 'box',
+    });
+  });
+
+  it('defaults shape to "box" when absent or unrecognized', () => {
+    expect(parseGeneratingMarker({ kind: 'element', id: 'e3', bounds: BOUNDS })).toEqual({
+      kind: 'element',
+      id: 'e3',
+      bounds: BOUNDS,
+      shape: 'box',
+    });
+    expect(parseGeneratingMarker({ kind: 'element', id: 'e3b', bounds: BOUNDS, shape: 'wat' })).toEqual({
+      kind: 'element',
+      id: 'e3b',
+      bounds: BOUNDS,
+      shape: 'box',
     });
   });
 
   it('drops a malformed bounds object on an element marker', () => {
     expect(
-      parseGeneratingMarker({ kind: 'element', id: 'e3', bounds: { x: 1 }, phase: 'skeleton' }),
-    ).toEqual({ kind: 'element', id: 'e3', bounds: undefined, phase: 'skeleton' });
+      parseGeneratingMarker({ kind: 'element', id: 'e4', bounds: { x: 1 }, shape: 'box' }),
+    ).toEqual({ kind: 'element', id: 'e4', bounds: undefined, shape: 'box' });
   });
 
   it('rejects malformed values', () => {
@@ -81,11 +106,8 @@ describe('parseGeneratingMarker', () => {
     expect(parseGeneratingMarker({ frameId: 'f' })).toBeNull();
     expect(parseGeneratingMarker({ frameId: 'f', bounds: { x: 1 } })).toBeNull();
     expect(parseGeneratingMarker({ kind: 'frame', id: 'f' })).toBeNull();
-    // element shape but no/invalid phase
-    expect(parseGeneratingMarker({ kind: 'element', id: 'e' })).toBeNull();
-    expect(parseGeneratingMarker({ kind: 'element', id: 'e', phase: 'done' })).toBeNull();
     // explicit kind but non-string id
-    expect(parseGeneratingMarker({ kind: 'element', id: 5, phase: 'skeleton' })).toBeNull();
+    expect(parseGeneratingMarker({ kind: 'element', id: 5, shape: 'box' })).toBeNull();
     // unknown kind
     expect(parseGeneratingMarker({ kind: 'mystery', id: 'x', bounds: BOUNDS })).toBeNull();
   });

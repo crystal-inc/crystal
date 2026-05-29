@@ -63,24 +63,41 @@ export const AI_PINK = 0xec4899; // rose-500
 
 // Generating overlay — pink border + shimmer drawn over `ai/generating/*`
 // ghost frames by `GeneratingOverlayRenderer` (UI layer), animated via tick().
+// The frame border is SHARP-cornered (radius 0) — the frame itself has sharp
+// corners, so a rounded overlay border would read as a mismatch.
 export const GENERATING_BORDER_COLOR = AI_PINK;
 export const GENERATING_BORDER_WIDTH = 2;
-export const GENERATING_BORDER_RADIUS = 8;
 export const GENERATING_SHIMMER_COLOR = AI_PINK;
 export const GENERATING_SHIMMER_ALPHA = 0.1;
 /** Border-alpha pulse: ~1.2s period, oscillating between these bounds. */
 export const GENERATING_PULSE_PERIOD_MS = 1200;
 export const GENERATING_PULSE_MIN_ALPHA = 0.4;
 export const GENERATING_PULSE_MAX_ALPHA = 1;
-/** Shimmer scroll wraps once per this period. */
+/** Shimmer scroll wraps once per this period (also drives the skeleton sweep). */
 export const GENERATING_SHIMMER_PERIOD_MS = 1600;
 
-// Per-element skeleton overlay — an OPAQUE pink rounded-rect drawn over each
-// `ai/generating/*` ELEMENT marker (kind: 'element'), covering the committed
-// node underneath. On phase 'settling' (or marker removal) the skeleton fades
-// 1→0 over GENERATING_SETTLE_MS, cross-fading into the real element.
-export const GENERATING_SKELETON_ALPHA = 0.9;
-export const GENERATING_SETTLE_MS = 250;
+// Per-element skeleton overlay — a classic skeleton-loader look drawn over each
+// `ai/generating/*` ELEMENT marker (kind: 'element'). A neutral GREY base shape
+// (theme-aware) shaped to the element kind — a box for image-ish elements, or
+// stacked bars for text-ish elements — with a diagonal pink shimmer band that
+// SWEEPS across right→left in a loop. The skeleton shows while the marker
+// exists; on removal it quick-fades out (no settle phase — the driver swaps the
+// placeholder node for the real one, so the skeleton just vanishes).
+//
+// Theme-aware neutral grey base. Light theme → light grey; dark theme → dark grey.
+export const SKELETON_BASE_LIGHT = 0xe2e2e2;
+export const SKELETON_BASE_DARK = 0x3a3a3a;
+/** Corner radius (screen px) for skeleton box shapes + bars. */
+export const SKELETON_RADIUS = 6;
+/** Pink shimmer-sweep band, expressed as a fraction of the shape width, + alpha. */
+export const SKELETON_SWEEP_WIDTH_FRAC = 0.3;
+export const SKELETON_SWEEP_ALPHA = 0.35;
+/** Text-bar skeleton geometry (screen px). */
+export const SKELETON_BAR_HEIGHT = 12;
+export const SKELETON_BAR_GAP = 8;
+export const SKELETON_BAR_MAX = 3;
+/** Quick fade-out (ms) when a skeleton marker is removed — softens the pop. */
+export const GENERATING_REMOVE_FADE_MS = 120;
 
 // AI cursor — a roving pointer drawn over `ai/cursor/*` keyed presence by
 // `AiCursorRenderer` (UI layer). Eases toward the SCREEN center of the node the

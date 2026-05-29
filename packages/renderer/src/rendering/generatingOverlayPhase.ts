@@ -1,16 +1,16 @@
 // packages/renderer/src/rendering/generatingOverlayPhase.ts
 //
-// Pure phase math for the "generating" ghost-frame overlay. Kept separate from
-// the PixiJS renderer so the animation curve can be unit-tested without a GPU
-// context. `GeneratingOverlayRenderer` accumulates elapsed ms across `tick`s
-// and feeds it here each frame.
+// Pure phase math for the "generating" overlay. Kept separate from the PixiJS
+// renderer so the animation curve can be unit-tested without a GPU context.
+// `GeneratingOverlayRenderer` accumulates elapsed ms across `tick`s and feeds
+// it here each frame.
 
 import {
   GENERATING_PULSE_PERIOD_MS,
   GENERATING_PULSE_MIN_ALPHA,
   GENERATING_PULSE_MAX_ALPHA,
   GENERATING_SHIMMER_PERIOD_MS,
-  GENERATING_SETTLE_MS,
+  GENERATING_REMOVE_FADE_MS,
 } from '../config';
 
 const TWO_PI = Math.PI * 2;
@@ -27,8 +27,8 @@ export interface GeneratingPhase {
  *
  * - Border alpha is a sine pulse over `GENERATING_PULSE_PERIOD_MS`, mapped onto
  *   [MIN, MAX]. At t=0 it sits at the midpoint and rises.
- * - Shimmer offset is a linear sawtooth in [0, 1) over the shimmer period,
- *   used to scroll a tiling gradient across the frame.
+ * - Shimmer offset is a linear sawtooth in [0, 1) over the shimmer period; used
+ *   both for the frame shimmer pulse and to position the skeleton sweep band.
  *
  * Pure and deterministic — no time source of its own, no clamping needed (the
  * sine and modulo keep both outputs in range for any finite input).
@@ -46,22 +46,40 @@ export function computeGeneratingPhase(elapsedMs: number): GeneratingPhase {
 }
 
 /**
- * Skeleton settle easing — the cross-fade that morphs an element skeleton into
- * the committed node. Maps elapsed-since-settle-start ms to an alpha multiplier
- * that falls 1 → 0 over `GENERATING_SETTLE_MS`.
+ * Left edge (in screen px) of the skeleton shimmer-sweep band for a given
+ * shimmer offset. The band travels RIGHT → LEFT in a loop:
  *
- * - `1` at t=0 (skeleton still fully opaque, real node hidden).
- * - `0` at t ≥ GENERATING_SETTLE_MS (skeleton gone, real node revealed).
- * - Monotonic decreasing in between (eased with a smooth cosine ease-out so the
- *   reveal doesn't snap at the end).
+ * - offset 0   → band starts fully off the RIGHT edge (`right + bandWidth`)
+ * - offset 1   → band ends fully off the LEFT edge (`left - bandWidth`)
  *
- * Pure and deterministic. Non-finite / negative input is treated as 0 (fully
- * opaque), matching `computeGeneratingPhase`.
+ * So `lerp(rightStart, leftEnd, offset)` slides the band's left edge from just
+ * past the right side of the shape to just past the left side. Drawing a band
+ * of width `bandWidth` at this x and clipping to the shape produces a highlight
+ * that sweeps across right→left and loops with the sawtooth.
+ *
+ * Pure and deterministic. `offset` is clamped to [0, 1] defensively.
  */
-export function settleAlpha(elapsedSinceSettleMs: number): number {
-  const t = Number.isFinite(elapsedSinceSettleMs) && elapsedSinceSettleMs > 0 ? elapsedSinceSettleMs : 0;
-  if (t >= GENERATING_SETTLE_MS) return 0;
-  const progress = t / GENERATING_SETTLE_MS; // 0..1
-  // Cosine ease-out fade: 1 at progress 0, 0 at progress 1, monotonic.
-  return (Math.cos(progress * Math.PI) + 1) / 2;
+export function sweepBandX(left: number, width: number, bandWidth: number, offset: number): number {
+  const o = Number.isFinite(offset) ? Math.min(1, Math.max(0, offset)) : 0;
+  const right = left + width;
+  const rightStart = right + bandWidth; // band fully off the right edge
+  const leftEnd = left - bandWidth; // band fully off the left edge
+  return rightStart + (leftEnd - rightStart) * o; // lerp right→left
+}
+
+/**
+ * Quick fade-out applied when a skeleton marker is REMOVED, softening the pop
+ * as the driver swaps the placeholder for the real node. Maps elapsed-since-
+ * removal ms to an alpha multiplier falling 1 → 0 over `GENERATING_REMOVE_FADE_MS`.
+ *
+ * - `1` at t=0, `0` at t ≥ GENERATING_REMOVE_FADE_MS, monotonic in between
+ *   (cosine ease-out so the reveal doesn't snap at the end).
+ *
+ * Pure and deterministic. Non-finite / negative input → fully opaque (t=0).
+ */
+export function removeFadeAlpha(elapsedSinceRemoveMs: number): number {
+  const t = Number.isFinite(elapsedSinceRemoveMs) && elapsedSinceRemoveMs > 0 ? elapsedSinceRemoveMs : 0;
+  if (t >= GENERATING_REMOVE_FADE_MS) return 0;
+  const progress = t / GENERATING_REMOVE_FADE_MS; // 0..1
+  return (Math.cos(progress * Math.PI) + 1) / 2; // 1 → 0, monotonic
 }
