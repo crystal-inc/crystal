@@ -9,6 +9,9 @@ catalogs:
     lucide-react:
       specifier: ^0.577.0
       version: 0.577.0
+    zod:
+      specifier: ^3.23.0
+      version: 3.25.76
   eslint-9:
     '@eslint/js':
       specifier: ^9.39.4
@@ -28,6 +31,19 @@ catalogs:
     typescript-eslint:
       specifier: ^8.56.1
       version: 8.57.1
+  orpc:
+    '@orpc/contract':
+      specifier: ^1.14.4
+      version: 1.14.4
+    '@orpc/openapi':
+      specifier: ^1.14.4
+      version: 1.14.4
+    '@orpc/server':
+      specifier: ^1.14.4
+      version: 1.14.4
+    '@orpc/zod':
+      specifier: ^1.14.4
+      version: 1.14.4
   prosemirror:
     prosemirror-commands:
       specifier: ^1.7.1
@@ -228,16 +244,16 @@ importers:
         specifier: ^8.2.0
         version: 8.2.0(awilix@13.0.3)(fastify@5.8.5)
       '@orpc/contract':
-        specifier: ^1.14.4
+        specifier: catalog:orpc
         version: 1.14.4(@opentelemetry/api@1.9.1)
       '@orpc/openapi':
-        specifier: ^1.14.4
+        specifier: catalog:orpc
         version: 1.14.4(@opentelemetry/api@1.9.1)(fastify@5.8.5)(ws@8.20.0)
       '@orpc/server':
-        specifier: ^1.14.4
+        specifier: catalog:orpc
         version: 1.14.4(@opentelemetry/api@1.9.1)(fastify@5.8.5)(ws@8.20.0)
       '@orpc/zod':
-        specifier: ^1.14.4
+        specifier: catalog:orpc
         version: 1.14.4(@opentelemetry/api@1.9.1)(@orpc/contract@1.14.4(@opentelemetry/api@1.9.1))(@orpc/server@1.14.4(@opentelemetry/api@1.9.1)(fastify@5.8.5)(ws@8.20.0))(fastify@5.8.5)(ws@8.20.0)(zod@3.25.76)
       '@repo/api-contracts':
         specifier: workspace:*
@@ -258,7 +274,7 @@ importers:
         specifier: ^1.60.0
         version: 1.60.0
       zod:
-        specifier: ^3.23.0
+        specifier: 'catalog:'
         version: 3.25.76
     devDependencies:
       '@repo/eslint-config':
@@ -358,7 +374,7 @@ importers:
         specifier: ^13.6.30
         version: 13.6.30
       zod:
-        specifier: ^3.23.0
+        specifier: 'catalog:'
         version: 3.25.76
       zustand:
         specifier: ^5.0.12
@@ -693,10 +709,10 @@ importers:
   packages/server/api-contracts:
     dependencies:
       '@orpc/contract':
-        specifier: ^1.14.4
+        specifier: catalog:orpc
         version: 1.14.4(@opentelemetry/api@1.9.1)
       zod:
-        specifier: ^3.23.0
+        specifier: 'catalog:'
         version: 3.25.76
     devDependencies:
       '@repo/eslint-config':
