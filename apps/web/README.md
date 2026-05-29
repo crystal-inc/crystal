@@ -120,6 +120,11 @@ src/
 │   │   └── internal/asyncStream.ts — shared `makeStream` helper that adapts callback-style subscriptions into AsyncIterables; used by every event factory
 │   │
 │   ├── figma-import/               — .fig file parser → WorkspaceDoc construction
+│   ├── web-import/                 — URL → editable design (consumes the backend capture contract)
+│   │   ├── convert/                — pure WebImportLayerTree → BaseNode[] converters (mirror figma-import)
+│   │   ├── api/                    — typed oRPC capture client (RPCLink → /rpc/renderWebLayers) + captureErrorMessage map
+│   │   ├── core/                   — addWebImportToTarget (one-undo insert via insertNodeForest) + importWebPage orchestration
+│   │   └── ui/                     — ImportFromWebButton (URL input + warnings summary, mounted in the workspace picker)
 │   └── workspace-picker/           — multi-workspace landing UI (WorkspaceIndex)
 │
 └── shared/                         — cross-feature utilities
@@ -343,6 +348,17 @@ The keymap and the property-panel buttons converge on these engine commands — 
 All variable writes route through `await doc.atomic(...)` so rename/bind/unbind become single undo steps. The `rename-with-consumers` operation (`shared/operations/renameConsumers.ts`) rewrites every `{ref}` and `$ref` reference in other variables AND every node binding inside one atomic action (delegates to engine's `rewriteRefsInVariableValue`).
 
 Type vocabulary in the picker is grouped: **Color**, **Dimension** (sizing / spacing / borderRadius / borderWidth / dimension), **Typography** (fontSize / lineHeight / letterSpacing / paragraphSpacing / paragraphIndent / fontFamily / fontWeight / textCase / textDecoration), **Composite** (typography / boxShadow / border), **Other** (string / number / boolean / opacity / asset). Scope picker is per-type — only scopes the engine recognises for the type appear, with `NONE` (no restriction) and `ALL_SCOPES` (every applicable slot) leading the list.
+
+## Web import
+
+`features/web-import/` turns a live URL into an editable design — the client half of web→design import. The backend `capture` service renders the URL and returns a normalized `WebImportLayerTree` over the `@repo/api-contracts` contract. Engine and server stay decoupled: `@repo/engine` never depends on the contract; the converter consumes `@repo/api-contracts` here in the web app (the contract's legitimate client), **mirroring** `figma-import` rather than reusing it — the input vocabularies differ (`mapKind` over `WebImportLayerNode['kind']` vs the .fig `mapNodeType` over Figma types).
+
+- **convert/** — pure `convertWebLayers(tree) → { nodes, rootIds, warnings }`: `WebImportLayerTree → BaseNode[]` (frame/rect/ellipse/text/image; svg→placeholder path + warning). A node with a CSS `background-image` fill is promoted to an engine `image` node (engine `Paint` has no image type); a frame-with-image-fill keeps its children and warns. `warnings` collects every client-side fidelity loss.
+- **api/captureClient.ts** — typed oRPC client (`RPCLink` → `POST /rpc/renderWebLayers`, typed off the `capture` SUB-contract so the proc-key stays bare). Returns the full `CaptureResult` (layerTree + warnings + metrics). `captureErrorMessage` maps stable oRPC codes to user copy via the shared `@/shared/api/orpcError` `resolveOrpcErrorMessage` (the detect-code + fallback structure is shared; the code→message map is the only capture-specific part).
+- **core/** — `addWebImportToTarget` inserts the converted forest as ONE undo via `@repo/workspace`'s `insertNodeForest` (target-decoupled). `importWebPage` orchestrates capture → convert → new `WorkspaceDoc` → insert, preloads the page's Google fonts, and returns merged warnings (server + client).
+- **ui/ImportFromWebButton.tsx** — URL input mounted in the workspace picker; clean imports navigate immediately, imperfect ones show an amber `role="status"` warnings summary gated behind an **Open workspace** button.
+
+v1 = one new workspace per import (mirrors `.fig` import). Known gaps (always surfaced as warnings, never silent): SVG content isn't decoded yet; a background image on a frame-with-children is dropped.
 
 ## House rules
 
