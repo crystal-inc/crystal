@@ -1,0 +1,1 @@
+../../.oneagent/rules/packages-server-api-contracts-architecture.md
