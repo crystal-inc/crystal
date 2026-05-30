@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import type { Browser, BrowserContext, Page, Route } from 'playwright'
 import type { Logger } from 'pino'
 import type { CaptureMetrics, CaptureResult, CaptureWarning, WebImportAsset } from '@repo/api-contracts'
+import { AppError } from '../../../../shared/errors/base-error'
 import type { BrowserCapturePort } from '../../domain/ports/browser-capture.port'
 import type { CaptureRequest } from '../../domain/capture.types'
 import { CaptureFailedError, CaptureLimitExceededError } from '../../domain/capture.errors'
@@ -111,6 +112,11 @@ export function createPlaywrightCaptureAdapter(deps: PlaywrightCaptureDeps): Bro
       try {
         context = await browser.newContext({
           viewport: { width: request.viewport.width, height: FIXED_VIEWPORT_HEIGHT },
+          // We inject our OWN analysis bundle (`addScriptTag`) to extract the layer tree. A strict
+          // site CSP (`script-src` without `'unsafe-inline'` — stripe, github, many SaaS/banks)
+          // would otherwise block that injection and fail the whole capture. Disabling CSP
+          // enforcement only affects this throwaway capture context, never the user's browser.
+          bypassCSP: true,
         })
 
         // 3. Request interception: enforce protocol + private-host blocking + request budget.
@@ -209,6 +215,15 @@ export function createPlaywrightCaptureAdapter(deps: PlaywrightCaptureDeps): Bro
 
         // 11. Return.
         return { layerTree, warnings, metrics }
+      } catch (err) {
+        // Our own domain errors already carry a stable code + status — let them pass through to the
+        // inbound boundary unchanged. Anything else is an UNEXPECTED failure of the render/extract
+        // (a Playwright navigation/evaluation error, the extractor crashing on a hostile DOM, …):
+        // log it WITH its stack (otherwise it surfaces as a silent generic 500) and wrap it in a
+        // CaptureFailedError so the client gets a clean CAPTURE_FAILED (502), not INTERNAL_SERVER_ERROR.
+        if (err instanceof AppError) throw err
+        deps.logger?.error({ err, url: request.url }, 'capture failed: unexpected error during render or extract')
+        throw new CaptureFailedError('capture failed: the page could not be rendered')
       } finally {
         // 12. Cleanup: never let a cleanup error mask the original throw.
         if (context) {
