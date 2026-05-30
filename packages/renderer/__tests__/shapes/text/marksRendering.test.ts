@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
-import { applyTextCase } from '../../../src/shapes/text/measure';
+import { applyTextCase, getMeasureContext } from '../../../src/shapes/text/measure';
 import { makeFragmentFromSpec, NO_WRAP_OPTS } from './_fixtures';
 
 describe('applyTextCase', () => {
@@ -30,6 +30,16 @@ describe('applyTextCase', () => {
 
   it('none → unchanged', () => {
     expect(applyTextCase('Hello', 'none')).toBe('Hello');
+  });
+});
+
+describe('getMeasureContext', () => {
+  it('does not memoize the estimator fallback (a one-off null retries a real context)', () => {
+    // The node test env has no canvas, so getMeasureContext returns the
+    // estimator. It must NOT be cached — otherwise a transient null 2D context
+    // would pin the whole session to estimated metrics — so each call yields a
+    // fresh instance rather than a memoized one.
+    expect(getMeasureContext()).not.toBe(getMeasureContext());
   });
 });
 
