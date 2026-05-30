@@ -32,7 +32,7 @@ src/
     api.ts                   # HTTP entrypoint (Fastify)        [realtime.ts / worker.ts / dev.ts to come]
   platform/                  # framework/infra glue (imported only by adapters/main)
     http/                    # Fastify factory + oRPC mount + error mapping
-    realtime/ queue/ database/ object-storage/   # scaffolded slots for upcoming infra
+    realtime/ queue/ database/ object-storage/   # infra-glue slots: WS transport, job queue, db, object storage
   shared/                    # cross-cutting
     config/ di/ observability/ errors/ events/
   features/                  # one folder per vertical slice; each is hexagonal
@@ -41,16 +41,33 @@ src/
       application/*.usecase.ts
       adapters/{inbound/*.http.ts, outbound/*.adapter.ts}
       <name>.module.ts       # awilix registrations: port → adapter
-    auth/ realtime/ documents/       # ✅ scaffolded skeletons — ports + types + inert stubs (NOT wired)
-    ai/ assets/ exports/ comments/ billing/   # ✅ scaffolded skeletons — ports + types + inert stubs (NOT wired)
-    web-import/                      # placeholder — orchestrates capture→convert→insert (client half is in apps/web)
+    auth/ realtime/ documents/       # vertical slices, same hexagonal shape as capture (roles → Feature map below)
+    ai/ assets/ exports/ comments/ billing/   # vertical slices, same hexagonal shape as capture (roles → Feature map below)
+    web-import/                      # orchestrates capture→convert→insert (the client half lives in apps/web)
 ```
 
-> Every feature except `capture` is an **INERT SKELETON**: the full hexagonal shape (domain `ports/*.port.ts` + `*.types.ts` + `*.errors.ts`, application `*.usecase.ts` stubs, adapter stubs, `<name>.module.ts` wiring ports→adapters), with every method throwing `'<name>: not implemented'` and **NONE registered in `main/compose.ts`** — the server boots on `capture` alone. Flip one on: call its `register<Name>Module` in `compose.ts`, mount its router/WS in `api.ts` (+ `platform/realtime/` for WS), and author its contract in `@repo/api-contracts`. The skeletons keep heavy infra OUT of the ports — Yjs/binary CRDT payloads are `Uint8Array` (`BinaryUpdate`), Stripe/S3/provider SDKs live only in adapter doc-comments, and secrets flow through `SecretsProvider` — so a real adapter drops in behind the existing port without touching domain/application. Cross-feature seams (realtime↔documents, exports↔documents, billing entitlements) meet only via DI-injected ports, never source imports.
+### How a feature is built (the chosen strategy)
+
+Each feature is a hexagonal vertical slice with the same four parts — build a new one by copying `capture`'s shape:
+
+- **`domain/`** — pure `*.types.ts`, `*.errors.ts`, and `ports/*.port.ts` interfaces. The ports ARE the contract the rest of the slice talks to; nothing here imports a framework, infra, or another feature.
+- **`application/*.usecase.ts`** — use-cases that orchestrate the ports. Plain logic, no Fastify, no SDKs.
+- **`adapters/`** — `inbound/` translates a transport (HTTP/oRPC, WS, worker) into a use-case call; `outbound/` implements a port against real infra (Playwright, S3, a DB, a provider API).
+- **`<name>.module.ts`** — awilix `port → adapter` wiring, registered in `main/compose.ts`.
+
+**Keep heavy infra behind the ports.** A port signature never names a vendor type, so a concrete adapter can drop in (or be swapped for tests / a different vendor) without touching `domain` or `application`:
+
+- CRDT payloads cross a port as `Uint8Array` (`BinaryUpdate`), never raw Yjs types — Yjs is an adapter detail, so the document core can later be swapped for a server-authoritative model without rewriting consumers.
+- Stripe / S3 / provider SDKs are imported ONLY inside their outbound adapter.
+- Secrets are read through `SecretsProvider`, never `process.env` directly (see the BFF pattern below).
+
+**Cross-feature seams go through ports, never source imports.** `realtime ↔ documents`, `exports ↔ documents`, billing entitlements — each meets via a DI-injected port (or a shared `@repo/api-contracts` contract / the event bus). A feature never reaches into another feature's internals.
+
+**To bring a feature online:** register its `register<Name>Module` in `compose.ts`, mount its router/WS in `api.ts` (+ a `platform/realtime/` transport for WS), and author its request/response contract in `@repo/api-contracts`. Today `capture` is the live feature; the rest are scaffolded to exactly this shape, so wiring one up is registration, not redesign.
 
 ## Conventions
 
-- **New feature:** mirror `features/capture/` — `domain` (types + ports), `application` (use-cases), `adapters/{inbound,outbound}`, a `<name>.module.ts` binding ports→adapters, registered in `main/compose.ts`. The hexagonal skeleton is pre-scaffolded for `web-import` / `documents` / `realtime`.
+- **New feature:** mirror `features/capture/` — `domain` (types + ports), `application` (use-cases), `adapters/{inbound,outbound}`, a `<name>.module.ts` binding ports→adapters, registered in `main/compose.ts`. See **How a feature is built** above for the per-layer rules.
 - **Tests:** ALL tests live in the package-root `__tests__/` (sibling to `src/`), with subfolders **mirroring the source tree** — the repo-wide convention (engine/web/workspace). Tests are the ONE thing not organized feature-by-feature in-place. Fixtures live alongside (`__tests__/.../fixtures/`). Test-first (TDD); `*.types.test.ts` are typecheck-only.
 - **DI:** register dependencies in `<feature>.module.ts` (`port → adapter`), composed in `main/compose.ts`. Use-cases/services/adapters go in the container; pure helpers are imported directly. Per-request scope (auth context, request logger, trace id) flows via `@fastify/awilix` `req.diScope`.
 - **Contracts:** request/response APIs are oRPC + zod in `@repo/api-contracts` (zero codegen on the TS path; `openapi.json` exported for non-TS consumers). The live transport is the oRPC RPC protocol at `/rpc/*`.
