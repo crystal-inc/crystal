@@ -1,6 +1,5 @@
-import * as Y from 'yjs';
-import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import { textSchema } from './schema';
+import type * as Y from 'yjs';
+import { createStandaloneTextFragment } from './textDocFragment';
 
 /** A single styled run of text within a paragraph. */
 export interface TextDocRun {
@@ -20,9 +19,10 @@ export interface TextDocParagraph {
  * with no runs becomes an empty PM paragraph (`content: []`), which both an
  * empty text node and a blank line between paragraphs need.
  *
- * Owns its own `Y.Doc` + `text-doc` fragment: y-prosemirror requires a real
- * Y.Doc to hydrate, and `SceneGraph.addNode` round-trips the fragment content
- * into the workspace's Y.Doc when the node is added. The returned fragment is
+ * Maps the paragraph spec to PM-JSON, then delegates the standalone-fragment
+ * materialization (own `Y.Doc` + the `textSchema`-bound round-trip) to
+ * `createStandaloneTextFragment`. `SceneGraph.addNode` round-trips the returned
+ * fragment into the workspace's `Y.Doc` when the node is added; the fragment is
  * the value importers assign to `TextComponent.doc`.
  */
 export function buildTextDocFragment(
@@ -41,8 +41,5 @@ export function buildTextDocFragment(
     })),
   };
 
-  const doc = new Y.Doc();
-  const fragment = doc.get('text-doc', Y.XmlFragment);
-  prosemirrorJSONToYXmlFragment(textSchema, docJson, fragment);
-  return fragment;
+  return createStandaloneTextFragment(docJson);
 }
