@@ -80,7 +80,11 @@ vi.mock('pixi.js', () => {
 });
 
 import { GeneratingOverlayRenderer } from '../../src/rendering/GeneratingOverlayRenderer';
-import { SKELETON_IMAGE_BORDER_COLOR, SKELETON_IMAGE_GLYPH_COLOR } from '../../src/config';
+import {
+  SKELETON_IMAGE_BORDER_COLOR,
+  SKELETON_IMAGE_GLYPH_COLOR,
+  GENERATING_PLAIN_BORDER_COLOR,
+} from '../../src/config';
 
 /** Build a minimal fake EngineContext for the overlay renderer. Captures the
  *  keyed-presence subscriber so the test can push markers. */
@@ -176,6 +180,69 @@ describe('GeneratingOverlayRenderer image placeholder', () => {
 
     const base = baseGraphics(created);
     expect(base.calls).toHaveLength(0);
+
+    r.destroy();
+  });
+
+  it('draws a STATIC plain pink outline (roundRect + stroke) for a plainBorder marker', () => {
+    const created = sinkArr();
+    created.length = 0;
+    const r = new GeneratingOverlayRenderer();
+    const { ctx, push } = makeContext();
+    r.init(ctx);
+
+    push('ai/generating/child1', {
+      kind: 'element',
+      id: 'child1',
+      bounds: { x: 10, y: 20, width: 200, height: 120 },
+      shape: 'plainBorder',
+    });
+
+    r.tick(500);
+
+    const base = baseGraphics(created);
+    const fns = base.calls.map((c) => c.fn);
+
+    // A plain rounded outline: a roundRect + a single stroke. No per-segment streak
+    // (the animated border draws one moveTo/lineTo/stroke per lit segment — here a
+    // single stroke covers the whole outline), no fill (unfilled marker).
+    expect(fns).toContain('roundRect');
+    const strokes = base.calls.filter((c) => c.fn === 'stroke');
+    expect(strokes).toHaveLength(1);
+    expect((strokes[0]!.args[0] as { color: number }).color).toBe(GENERATING_PLAIN_BORDER_COLOR);
+
+    // STATIC: advancing the clock does not change the drawn calls (no animation /
+    // travelling streak — the outline is identical frame to frame).
+    const before = base.calls.map((c) => c.fn).join(',');
+    r.tick(1234);
+    const after = base.calls.map((c) => c.fn).join(',');
+    expect(after).toBe(before);
+
+    r.destroy();
+  });
+
+  it('draws a #FAFAFA fill behind the plain outline when the marker is filled', () => {
+    const created = sinkArr();
+    created.length = 0;
+    const r = new GeneratingOverlayRenderer();
+    const { ctx, push } = makeContext();
+    r.init(ctx);
+
+    push('ai/generating/child2', {
+      kind: 'element',
+      id: 'child2',
+      bounds: { x: 10, y: 20, width: 200, height: 120 },
+      shape: 'plainBorder',
+      filled: true,
+    });
+
+    r.tick(500);
+
+    const base = baseGraphics(created);
+    const fns = base.calls.map((c) => c.fn);
+    // Filled: a roundRect + fill (the grey panel) then a roundRect + stroke (outline).
+    expect(fns.filter((f) => f === 'fill')).toHaveLength(1);
+    expect(fns.filter((f) => f === 'stroke')).toHaveLength(1);
 
     r.destroy();
   });

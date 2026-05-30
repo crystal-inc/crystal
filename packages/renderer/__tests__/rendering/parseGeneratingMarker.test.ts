@@ -122,6 +122,24 @@ describe('parseGeneratingMarker', () => {
     ).toEqual({ kind: 'element', id: 'e1c', bounds: BOUNDS, shape: 'surface', filled: false });
   });
 
+  it('accepts an element skeleton marker with a border shape (animated streak — parent)', () => {
+    expect(
+      parseGeneratingMarker({ kind: 'element', id: 'eB', bounds: BOUNDS, shape: 'border', filled: true }),
+    ).toEqual({ kind: 'element', id: 'eB', bounds: BOUNDS, shape: 'border', filled: true });
+  });
+
+  it('accepts an element skeleton marker with a plainBorder shape (static outline — child)', () => {
+    expect(
+      parseGeneratingMarker({ kind: 'element', id: 'ePB', bounds: BOUNDS, shape: 'plainBorder' }),
+    ).toEqual({ kind: 'element', id: 'ePB', bounds: BOUNDS, shape: 'plainBorder', filled: false });
+  });
+
+  it('carries filled:true through on a plainBorder element marker', () => {
+    expect(
+      parseGeneratingMarker({ kind: 'element', id: 'ePB2', bounds: BOUNDS, shape: 'plainBorder', filled: true }),
+    ).toEqual({ kind: 'element', id: 'ePB2', bounds: BOUNDS, shape: 'plainBorder', filled: true });
+  });
+
   it('accepts an element marker WITHOUT bounds (bounds resolved live from scene)', () => {
     expect(parseGeneratingMarker({ kind: 'element', id: 'e2', shape: 'box' })).toEqual({
       kind: 'element',
