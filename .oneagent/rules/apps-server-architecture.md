@@ -36,9 +36,10 @@ A feature **never** imports another feature's internals — cross-feature goes t
 src/
   main/                      # composition + process entrypoints (knows all features)
     compose.ts               # build awilix container, register feature modules
+    router.ts                # assemble the NAMESPACED root oRPC router from feature routers
     api.ts                   # HTTP entrypoint (Fastify)        [realtime.ts / worker.ts / dev.ts to come]
   platform/                  # framework/infra glue (imported only by adapters/main)
-    http/                    # Fastify factory + oRPC mount + error mapping
+    http/                    # Fastify factory + CORS + oRPC mount + error mapping
     realtime/ queue/ database/ object-storage/   # infra-glue slots: WS transport, job queue, db, object storage
   shared/                    # cross-cutting
     config/ di/ observability/ errors/ events/
@@ -70,14 +71,15 @@ Each feature is a hexagonal vertical slice with the same four parts — build a 
 
 **Cross-feature seams go through ports, never source imports.** `realtime ↔ documents`, `exports ↔ documents`, billing entitlements — each meets via a DI-injected port (or a shared `@repo/api-contracts` contract / the event bus). A feature never reaches into another feature's internals.
 
-**To bring a feature online:** register its `register<Name>Module` in `compose.ts`, mount its router/WS in `api.ts` (+ a `platform/realtime/` transport for WS), and author its request/response contract in `@repo/api-contracts`. Today `capture` is the live feature; the rest are scaffolded to exactly this shape, so wiring one up is registration, not redesign.
+**To bring a feature online:** register its `register<Name>Module` in `compose.ts`, add its router to the NAMESPACED root in `main/router.ts` (`{ capture: …, ai: buildAiRouter() }` → served at `/rpc/ai/*`; WS via a `platform/realtime/` transport), and author its request/response contract in `@repo/api-contracts`. Namespacing by feature is what lets the web app talk to the whole backend through ONE typed client off the full `apiContract` (`client.capture.…`, `client.ai.…`). Today `capture` is the live feature; the rest are scaffolded to exactly this shape, so wiring one up is registration, not redesign.
 
 ## Conventions
 
 - **New feature:** mirror `features/capture/` — `domain` (types + ports), `application` (use-cases), `adapters/{inbound,outbound}`, a `<name>.module.ts` binding ports→adapters, registered in `main/compose.ts`. See **How a feature is built** above for the per-layer rules.
 - **Tests:** ALL tests live in the package-root `__tests__/` (sibling to `src/`), with subfolders **mirroring the source tree** — the repo-wide convention (engine/web/workspace). Tests are the ONE thing not organized feature-by-feature in-place. Fixtures live alongside (`__tests__/.../fixtures/`). Test-first (TDD); `*.types.test.ts` are typecheck-only.
 - **DI:** register dependencies in `<feature>.module.ts` (`port → adapter`), composed in `main/compose.ts`. Use-cases/services/adapters go in the container; pure helpers are imported directly. Per-request scope (auth context, request logger, trace id) flows via `@fastify/awilix` `req.diScope`.
-- **Contracts:** request/response APIs are oRPC + zod in `@repo/api-contracts` (zero codegen on the TS path; `openapi.json` exported for non-TS consumers). The live transport is the oRPC RPC protocol at `/rpc/*`.
+- **Contracts:** request/response APIs are oRPC + zod in `@repo/api-contracts` (zero codegen on the TS path; `openapi.json` exported for non-TS consumers). The live transport is the oRPC RPC protocol at `/rpc/*`. Feature routers are assembled NAMESPACED in `main/router.ts` (`{ capture: … }` → `/rpc/capture/*`), so the web client is one typed client off the full contract.
+- **CORS:** the web app is a different origin than the API, so `createServer` registers `@fastify/cors` with the env-driven `CORS_ORIGINS` (the web dev server in dev, the deployed web origin(s) in prod). Browser oRPC `fetch` calls fail without it.
 - **Errors:** throw an `AppError` subclass (stable `code` + `httpStatus`); inbound adapters map it to `ORPCError` via the shared `withOrpcErrorMapping` (unary) / `withStreamErrorMapping` (SSE) wrappers in `platform/http/orpcError.ts` — ONE error boundary every router calls, so a new feature can't drift to a different shape. Domain never throws framework errors.
 - **Config:** the environment is validated at boot via `@t3-oss/env-core` (`shared/config/env.ts`) — a server-only `createEnv` (no client vars, so secrets can't leak to a client bundle), `emptyStringAsUndefined`, fail-fast: a missing/invalid var throws `ConfigError` so the process never starts half-configured. The flat validated env is hand-mapped into a structured `AppConfig` (`capture` / `secrets` slices); `parseConfig(raw)` is the testable seam, `loadConfig()` the production entry. Same env tool as `apps/web` — one approach across the monorepo.
 - **Security:** any feature that fetches a user-supplied URL/headless-renders MUST go through the capture SSRF model (structural `assertSafeUrl` + DNS `resolveAndAssertPublicHost` + per-request interception). Provider secrets are read server-side from validated config only — see **Secrets & the BFF proxy pattern** below.

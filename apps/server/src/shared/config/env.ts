@@ -30,6 +30,9 @@ const serverSchema = {
   PORT: z.coerce.number().int().positive().default(3001),
   // Global default (floor) log level.
   LOG_LEVEL: LogLevelSchema.default('info'),
+  // Comma-separated browser origins allowed to call the API (CORS). Deploy-varying — the web dev
+  // server in dev, the deployed web origin(s) in prod.
+  CORS_ORIGINS: z.string().default('http://localhost:5173'),
   BROWSERBASE_API_KEY: z.string().min(1),
   BROWSERBASE_PROJECT_ID: z.string().min(1),
   // Provider tokens are server-side ONLY (never VITE_/frontend) and OPTIONAL: a
@@ -50,6 +53,8 @@ export interface AppConfig {
   port: number
   /** Global default (floor) level. */
   logLevel: LogLevel
+  /** Browser origins allowed to call the API (CORS). */
+  corsOrigins: string[]
   capture: { browserbaseApiKey: string; browserbaseProjectId: string }
   /** Server-side provider secrets (optional until a proxy feature consumes them). */
   secrets: {
@@ -95,6 +100,9 @@ function toAppConfig(e: ReturnType<typeof validateEnv>): AppConfig {
     env: e.NODE_ENV,
     port: e.PORT,
     logLevel: e.LOG_LEVEL,
+    corsOrigins: e.CORS_ORIGINS.split(',')
+      .map((o) => o.trim())
+      .filter(Boolean),
     capture: {
       browserbaseApiKey: e.BROWSERBASE_API_KEY,
       browserbaseProjectId: e.BROWSERBASE_PROJECT_ID,

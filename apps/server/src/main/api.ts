@@ -4,7 +4,7 @@ import type { LoggerRegistry } from '../shared/observability/loggerRegistry'
 import { composeContainer } from './compose'
 import { installGracefulShutdown, installLogLevelSignal } from './lifecycle'
 import { createServer } from '../platform/http/server'
-import { buildCaptureRouter } from '../features/capture/adapters/inbound/capture.http'
+import { buildRpcRouter } from './router'
 
 /**
  * Process entrypoint and composition root: load + validate config, build the ONE root logger,
@@ -21,7 +21,7 @@ async function main(): Promise<void> {
   const logger = createRootLogger({ service: 'api', config })
   const container = composeContainer(config, logger)
   const registry = container.resolve<LoggerRegistry>('loggerRegistry')
-  const rpcRouter = buildCaptureRouter()
+  const rpcRouter = buildRpcRouter()
   const app = createServer(container, rpcRouter)
 
   installLogLevelSignal(registry, logger)

@@ -354,11 +354,31 @@ Type vocabulary in the picker is grouped: **Color**, **Dimension** (sizing / spa
 `features/web-import/` turns a live URL into an editable design — the client half of web→design import. The backend `capture` service renders the URL and returns a normalized `WebImportLayerTree` over the `@repo/api-contracts` contract. Engine and server stay decoupled: `@repo/engine` never depends on the contract; the converter consumes `@repo/api-contracts` here in the web app (the contract's legitimate client), **mirroring** `figma-import` rather than reusing it — the input vocabularies differ (`mapKind` over `WebImportLayerNode['kind']` vs the .fig `mapNodeType` over Figma types).
 
 - **convert/** — pure `convertWebLayers(tree) → { nodes, rootIds, warnings }`: `WebImportLayerTree → BaseNode[]` (frame/rect/ellipse/text/image; svg→placeholder path + warning). A node with a CSS `background-image` fill is promoted to an engine `image` node (engine `Paint` has no image type) — EXCEPT frames (demoting would drop their children) and text (would drop the content AND produce a malformed image+text node): both keep their type and warn that the background image was dropped. An ellipse promoted to an image warns that its elliptical shape was flattened to a rectangle. `warnings` collects every client-side fidelity loss.
-- **api/captureClient.ts** — typed oRPC client created off the shared `@/shared/api/rpcLink` (one `RPCLink` to `${VITE_API_URL}/rpc` that EVERY feature's client derives from — capture today, future `ai`/`documents` tomorrow). Typed off the `capture` SUB-contract so the proc-key stays bare → `POST /rpc/renderWebLayers`. Returns the full `CaptureResult` (layerTree + warnings + metrics). `captureErrorMessage` maps stable oRPC codes to user copy via the shared `@/shared/api/orpcError` `resolveOrpcErrorMessage` (detect-code + fallback structure shared; the code→message map is the only capture-specific part).
+- **api/captureClient.ts** — thin capture wrapper over the shared UNIFIED client: `renderWebLayers(url)` calls `apiClient.capture.renderWebLayers` (one typed client off the full `apiContract` → `POST /rpc/capture/renderWebLayers`). Uses the plain client (NOT the `orpc` TanStack-Query utils) because the caller is the non-React `importWebPage` orchestration. `captureErrorMessage` maps stable oRPC codes to user copy via the shared `@/shared/api/orpcError` `resolveOrpcErrorMessage` (the code→message map is the only capture-specific part). See **Backend API client** below.
 - **core/** — `addWebImportToTarget` inserts the converted forest into a target page as ONE undo via `@repo/workspace`'s `insertNodeForest` (target-decoupled — reused by a future "import into the current page" flow). `importWebPage` orchestrates capture → convert → new workspace → insert through `@repo/workspace`'s shared `createImportedWorkspace` (the SAME helper the `.fig` importer uses — it owns id generation + the pooled `WorkspaceDoc.open` + releasing the import's doc handle so it never leaks), and returns `{ workspaceId, warnings }` (server + client warnings merged). The editor opens the workspace from persistence on navigation. Fonts are NOT loaded here: the workspace-open boot (`bootstrapDocumentFonts`) scans the document and loads every referenced family on open, so both importers stay font-agnostic.
 - **ui/ImportFromWebButton.tsx** — URL input mounted in the workspace picker; clean imports navigate immediately, imperfect ones show an amber `role="status"` warnings summary gated behind an **Open workspace** button.
 
 v1 = one new workspace per import (mirrors `.fig` import). Known gaps (always surfaced as warnings, never silent): SVG content isn't decoded yet; a background image on a frame-with-children is dropped.
+
+## Backend API client (`shared/api/`)
+
+The web app talks to the backend (the oRPC server) through ONE shared layer — never ad-hoc per feature:
+
+- **`rpcLink.ts`** — the single `RPCLink` (fetch transport) to `${VITE_API_URL}/rpc`.
+- **`client.ts`** — `apiClient`, ONE typed client off the FULL `apiContract`. Calls are namespaced by feature: `apiClient.capture.renderWebLayers`, future `apiClient.ai.*`, `apiClient.documents.*` (the server mounts each feature namespaced, so paths are `/rpc/<feature>/<proc>`). Zero codegen — a contract change surfaces at compile time across every caller.
+- **`orpc.ts`** — `orpc = createTanstackQueryUtils(apiClient)`: per-proc `.queryOptions()` / `.mutationOptions()` / `.infiniteOptions()` / `.key()` for TanStack Query.
+- **`queryClient.ts` + `ApiProvider.tsx`** — the app-wide `QueryClient` (local-first defaults: slow `staleTime`, no focus-refetch, mutations don't retry) + `QueryClientProvider` (+ devtools outside prod), mounted once in `app/main.tsx`.
+- **`orpcError.ts`** — `resolveOrpcErrorMessage(err, map, fallback)`: the shared detect-code + fallback; each feature supplies only its `code → message` map.
+
+**Which API tool to reach for:**
+
+| Calling… | Use | Why |
+|---|---|---|
+| a backend proc **1:1**, inside a React component | `orpc.<feature>.<proc>.queryOptions()` / `.mutationOptions()` + `useQuery` / `useMutation` | typed input/output + typed query keys → caching, loading/error state, invalidation for free |
+| an **orchestration / multi-step** flow, inside a React component (e.g. `importWebPage` = capture→convert→insert) | `useMutation({ mutationFn })` / `useQuery({ queryFn, queryKey })` — plain `@tanstack/react-query` | it's not a single proc, so there's no `orpc.*` option; you still want the hook's state |
+| a backend proc from **non-React** code (orchestration internals, services, tests) | the plain `apiClient.<feature>.<proc>(...)` promise | no React hook context — just the typed call |
+
+`@tanstack/react-query` is the data-fetching library (the hooks, `QueryClient`, provider, devtools, `useQueryClient` / `invalidateQueries`); `@orpc/tanstack-query` is ONLY the adapter that turns an oRPC proc into the `options` object you feed those hooks. They're used together, never one instead of the other. External / static HTTP (font atlases, asset fetches) uses `axios` / `fetch` directly — that's not the backend, so it stays outside this layer.
 
 ## House rules
 

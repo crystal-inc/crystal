@@ -1,8 +1,10 @@
 import Fastify, { type FastifyInstance, type FastifyBaseLogger } from 'fastify'
 import { RPCHandler } from '@orpc/server/fastify'
 import { fastifyAwilixPlugin } from '@fastify/awilix'
+import fastifyCors from '@fastify/cors'
 import { asValue, type AwilixContainer } from 'awilix'
 import type { AnyRouter } from '@orpc/server'
+import type { AppConfig } from '../../shared/config/env'
 
 /**
  * Build the Fastify app:
@@ -23,7 +25,12 @@ import type { AnyRouter } from '@orpc/server'
  * the router itself no longer closes over it (it reads the scope from the oRPC context).
  */
 export function createServer(container: AwilixContainer, rpcRouter: AnyRouter): FastifyInstance {
+  const config = container.resolve<AppConfig>('config')
   const app = Fastify({ loggerInstance: container.resolve<FastifyBaseLogger>('logger') })
+
+  // Browser clients are a DIFFERENT origin (the web dev server / the deployed web app) than the API,
+  // so the oRPC fetch calls to `/rpc/*` need CORS. Allowed origins are env-driven (`CORS_ORIGINS`).
+  app.register(fastifyCors, { origin: config.corsOrigins })
 
   // Use OUR container (not the plugin's global `diContainer`). `disposeOn*` dispose the request
   // scope on response and the container on close. Registered synchronously; Fastify applies it on

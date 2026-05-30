@@ -1,14 +1,14 @@
 /**
  * Workspace-picker action: import a live URL into a brand-new workspace.
  *
- * Sibling to the existing import action — same visual language (raw Tailwind,
- * `importing` boolean + `error` string state). Delegates the entire flow
- * (capture → convert → new workspace → insert) to `importWebPage`; the domain
- * logic here is calling it, surfacing a friendly message on rejection, and
- * gating navigation behind a warning summary so the user SEES any fidelity
- * losses before leaving the picker.
+ * Delegates the whole flow (capture → convert → new workspace → insert) to the `importWebPage`
+ * ORCHESTRATION, driven through `useMutation`. `importWebPage` composes several steps (not a single
+ * backend proc), so it's a plain `mutationFn` — not an `orpc.*` query util. The component owns
+ * surfacing a friendly message on rejection, and gating navigation behind a warning summary so the
+ * user SEES any fidelity losses before leaving the picker.
  */
 import { useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import { importWebPage } from '@/features/web-import/core/importWebPage';
 import { captureErrorMessage } from '@/features/web-import/api/captureClient';
 
@@ -25,31 +25,32 @@ interface PendingResult {
 
 export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
   const [url, setUrl] = useState('');
-  const [importing, setImporting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingResult | null>(null);
 
-  const handleImport = async () => {
+  const importMutation = useMutation({ mutationFn: (target: string) => importWebPage(target) });
+
+  // Derived view state from the mutation — keeps the JSX below unchanged.
+  const importing = importMutation.isPending;
+  const error = importMutation.error ? captureErrorMessage(importMutation.error) : null;
+
+  const handleImport = () => {
     const trimmed = url.trim();
     if (!trimmed || importing) return;
-    setImporting(true);
-    setError(null);
     setPending(null);
-    try {
-      const { workspaceId, warnings } = await importWebPage(trimmed);
-      if (warnings.length > 0) {
-        console.warn('web import warnings:', warnings);
-        // Hold navigation so the user reads the warnings first.
-        setPending({ workspaceId, warnings });
-      } else {
-        onImported(workspaceId);
-      }
-    } catch (err) {
-      console.error('web import error:', err);
-      setError(captureErrorMessage(err));
-    } finally {
-      setImporting(false);
-    }
+    importMutation.mutate(trimmed, {
+      onSuccess: ({ workspaceId, warnings }) => {
+        if (warnings.length > 0) {
+          console.warn('web import warnings:', warnings);
+          // Hold navigation so the user reads the warnings first.
+          setPending({ workspaceId, warnings });
+        } else {
+          onImported(workspaceId);
+        }
+      },
+      onError: (err) => {
+        console.error('web import error:', err);
+      },
+    });
   };
 
   return (
