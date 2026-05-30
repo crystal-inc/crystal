@@ -173,6 +173,49 @@ describe('convertWebLayers', () => {
     expect(warnings).toContain('Background image not imported for "Hero section"');
   });
 
+  it('keeps a text node with a background image as text (never a malformed image+text node)', () => {
+    const tree: WebImportLayerTree = {
+      root: {
+        kind: 'text',
+        name: 'Hero heading',
+        rect: { x: 0, y: 0, width: 200, height: 40 },
+        opacity: 1,
+        fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
+        cornerRadius: 0,
+        text: { characters: 'Hello world', fontSize: 32, fontFamily: 'Inter', color: { r: 0, g: 0, b: 0, a: 1 } },
+      },
+      assets: [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }],
+    };
+    const { nodes, rootIds, warnings } = convertWebLayers(tree);
+    const root = nodes.find((n) => n.id === rootIds[0]);
+    // A CSS background-image must NOT promote a text layer to an `image` node:
+    // that would leave the node carrying BOTH an image and a text component.
+    expect(root?.type).toBe('text');
+    expect(root?.components.text).toBeDefined();
+    expect(root?.components.image).toBeUndefined();
+    // The dropped background image is surfaced, not silent.
+    expect(warnings).toContain('Background image not imported for "Hero heading"');
+  });
+
+  it('flattens an ellipse with a background image to a rectangular image node and warns about the lost shape', () => {
+    const tree: WebImportLayerTree = {
+      root: {
+        kind: 'ellipse',
+        name: 'Avatar',
+        rect: { x: 0, y: 0, width: 80, height: 80 },
+        opacity: 1,
+        fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
+        cornerRadius: 0,
+      },
+      assets: [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }],
+    };
+    const { nodes, rootIds, warnings } = convertWebLayers(tree);
+    const root = nodes.find((n) => n.id === rootIds[0]);
+    expect(root?.type).toBe('image');
+    expect(root?.components.image?.src).toBe(SAMPLE_ASSET_DATA_URL);
+    expect(warnings).toContain('Ellipse background image imported as a rectangle for "Avatar"');
+  });
+
   it('warns and skips the src when an image node references a missing asset', () => {
     const tree: WebImportLayerTree = {
       root: {

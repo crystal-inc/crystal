@@ -13,8 +13,14 @@ describe('solidFill', () => {
     });
   });
 
-  it('uses the same color reference passed in (no copy)', () => {
-    expect(solidFill(RED).paint).toEqual({ type: 'solid', color: RED });
+  it('copies the color so the caller cannot mutate the fill through its input', () => {
+    const paint = solidFill(RED).paint;
+    expect(paint).toEqual({ type: 'solid', color: RED });
+    // Defensive copy — equal by value, but a DIFFERENT reference (matches
+    // createDefaultFill), so the fill written onto a CRDT node never aliases the
+    // caller's mutable RGBA.
+    if (paint.type !== 'solid') throw new Error('expected a solid paint');
+    expect(paint.color).not.toBe(RED);
   });
 
   it('applies an opacity override', () => {

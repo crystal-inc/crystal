@@ -23,16 +23,15 @@ export interface ConvertResult {
 /**
  * Decide the engine node type for a captured layer.
  *
- * Mirrors the existing import converters' decision order: a node carrying
- * children is always a frame (the engine has no rect/image-with-children
- * model, so demoting it to an image would silently drop the children), and a
- * childless node with an image fill (a CSS background-image) is promoted to an
- * engine `image` node. Everything else maps straight through `mapKind`.
+ * `frame` (carries children) and `text` (carries editable content) keep their
+ * own type even with a CSS background-image — demoting either would drop their
+ * payload, and a text→image demotion would produce a malformed image+text node.
+ * Every OTHER childless node with an image fill is promoted to an engine `image`
+ * node; the rest map straight through `mapKind`. A background image on a
+ * kept-type node is dropped + warned in `processNode`.
  */
 function resolveNodeType(layer: WebImportLayerNode): NodeType {
-  // Only `frame` kinds carry children; keeping them as frames preserves the
-  // subtree (the background image fill is dropped + warned about below).
-  if (layer.kind === 'frame') return 'frame';
+  if (layer.kind === 'frame' || layer.kind === 'text') return mapKind(layer.kind);
   if (hasImageFill(layer.fills)) return 'image';
   return mapKind(layer.kind);
 }
@@ -85,6 +84,11 @@ function processNode(
   // `fit: 'cover'` (the common `background-size: cover` default).
   if (nodeType === 'image') {
     const isImageElement = layer.kind === 'image';
+    if (layer.kind === 'ellipse') {
+      // An ellipse with a background image flattens to a rectangular image node
+      // — the elliptical clip is lost. Surface it rather than dropping silently.
+      warnings.push(`Ellipse background image imported as a rectangle for "${layer.name}"`);
+    }
     const assetId = isImageElement ? layer.assetId : hasImageFill(layer.fills)?.assetId;
     const src = assetId ? resolveImageSrc(assetId, assets) : null;
     if (src) {
