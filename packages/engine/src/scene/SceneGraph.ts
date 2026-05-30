@@ -14,10 +14,9 @@
  */
 
 import * as Y from 'yjs';
-import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
 import { roundTransform } from '../nodes/roundTransform';
-import { textSchema } from '../nodes/text/schema';
+import { hydrateTextFragment, textFragmentToPmJson } from '../nodes/text/textDocFragment';
 import type { CollectionKey, CollectionItem } from './SceneGraphLike';
 import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import { transact } from '../crdt/transact';
@@ -1252,14 +1251,13 @@ function writeText(yNode: Y.Map<unknown>, t: TextComponent): void {
   yNode.set(TEXT_HANGING_LIST, t.hangingList);
 
   // The incoming `t.doc` is a Y.XmlFragment in a temp Y.Doc (factory created it
-  // there). To attach it to *this* node's Y.Doc, we round-trip via PM JSON:
-  // read JSON from temp fragment → create fresh Y.XmlFragment under yNode →
+  // there). To attach it to *this* node's Y.Doc, round-trip via PM JSON: read
+  // JSON from the temp fragment → create a fresh Y.XmlFragment under yNode →
   // hydrate it. After this, the new fragment is the canonical doc; the temp
   // Y.Doc can be garbage-collected by the caller.
-  const json = yXmlFragmentToProsemirrorJSON(t.doc);
   const fragment = new Y.XmlFragment();
   yNode.set(TEXT_DOC, fragment);
-  prosemirrorJSONToYXmlFragment(textSchema, json, fragment);
+  hydrateTextFragment(fragment, textFragmentToPmJson(t.doc));
 }
 
 function writeTextPartial(yNode: Y.Map<unknown>, p: Partial<TextComponent>): void {
@@ -1276,16 +1274,16 @@ function writeTextPartial(yNode: Y.Map<unknown>, p: Partial<TextComponent>): voi
   // If `p.doc` is ever set (rare — would mean wholesale doc replacement, e.g.
   // paste-as-text), perform the same round-trip migration:
   if (p.doc !== undefined) {
-    const json = yXmlFragmentToProsemirrorJSON(p.doc);
+    const json = textFragmentToPmJson(p.doc);
     const existing = yNode.get(TEXT_DOC) as Y.XmlFragment | undefined;
     if (existing) {
       // Replace content in place — observers on `existing` keep firing.
       while (existing.length > 0) existing.delete(0, 1);
-      prosemirrorJSONToYXmlFragment(textSchema, json, existing);
+      hydrateTextFragment(existing, json);
     } else {
       const fragment = new Y.XmlFragment();
       yNode.set(TEXT_DOC, fragment);
-      prosemirrorJSONToYXmlFragment(textSchema, json, fragment);
+      hydrateTextFragment(fragment, json);
     }
   }
 }

@@ -1,8 +1,6 @@
-import * as Y from 'yjs';
-import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import type { BaseNode, NodeComponents } from './types';
 import type { Paint } from '@repo/paint';
-import { textSchema } from './text/schema';
+import { cloneTextDocFragment } from './text/textDocFragment';
 
 export function clonePaint(paint: Paint): Paint {
   if (paint.type === 'solid') {
@@ -44,16 +42,10 @@ export function cloneNode(node: BaseNode): BaseNode {
     components.children = { ...c.children };
   }
   if (c.text) {
-    // Y.XmlFragment is a Yjs class with internal CRDT refs — it cannot be
-    // structuredClone'd (throws DataCloneError) and cannot be shallow-spread
-    // (two nodes would share the same fragment ref, which Yjs forbids: a
-    // Y type can only have one parent). Round-trip via PM JSON into a fresh
-    // fragment in a new temp Y.Doc, mirroring the SceneGraph.writeText pattern.
-    const tempDoc = new Y.Doc();
-    const newFragment = tempDoc.get('text', Y.XmlFragment);
-    const json = yXmlFragmentToProsemirrorJSON(c.text.doc);
-    prosemirrorJSONToYXmlFragment(textSchema, json, newFragment);
-    components.text = { ...c.text, doc: newFragment };
+    // A text component's `doc` is a Y.XmlFragment — it can't be structuredClone'd
+    // or shared by reference (a Y type has exactly one parent), so it deep-clones
+    // through the shared PM-JSON round-trip.
+    components.text = { ...c.text, doc: cloneTextDocFragment(c.text.doc) };
   }
   if (c.points) {
     components.points = { points: c.points.points.map((p) => [...p] as [number, number]) };
