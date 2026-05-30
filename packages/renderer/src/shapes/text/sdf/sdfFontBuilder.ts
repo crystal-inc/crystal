@@ -386,11 +386,12 @@ export function appendGlyphsToFont(
   const src = new Uint8Array(slice.sdfBitmaps);
 
   // Two-pass: pass 1 builds an in-memory plan (cell rects for each new
-  // glyph). If the allocator opens new pages during planning, pass 2
-  // grows `font.pages` to match before any blit. Speculative allocation
-  // (without state save/restore) keeps the inner loop simple — pageCount
-  // can only grow, and the planned cells already record the destination
-  // pageIndex so the blit pass uses the right target unambiguously.
+  // glyph). If the allocator opens new pages during planning, pass 2 grows
+  // `font.pages` to match before any blit. Pass 1 advances the allocator
+  // eagerly (cursor + page count), so snapshot first and restore on any abort
+  // — otherwise the consumed-but-unused cells leak and a later append reusing
+  // the same allocator packs different positions over them.
+  const allocSnapshot = allocator.snapshot();
   type PlanEntry = { cp: number; m: SdfGlyphMetrics; sourceOffset: number; cell: AtlasCellRect };
   const plan: PlanEntry[] = [];
   const zeroExtentNew: Array<{ cp: number; m: SdfGlyphMetrics }> = [];
@@ -463,8 +464,10 @@ export function appendGlyphsToFont(
     const pageTexture = font.pages[entry.cell.pageIndex]?.texture;
     if (!pageTexture) {
       // Defensive — the page-growth loop above ensures `font.pages` covers
-      // every planned pageIndex. If we still miss, abort rather than blit
-      // into a wrong (or freshly-evicted) source.
+      // every planned pageIndex. If we still miss, roll the allocator back to
+      // the pre-plan cursor (pass 1 already advanced it) and abort rather than
+      // blit into a wrong (or freshly-evicted) source.
+      allocator.restore(allocSnapshot);
       return false;
     }
     const source = pageTexture.source as BufferImageSource;
