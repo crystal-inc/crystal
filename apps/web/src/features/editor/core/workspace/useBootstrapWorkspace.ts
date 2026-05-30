@@ -35,10 +35,6 @@ import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
 import { installAi, type AiProviders, type InstallHandle } from '@repo/ai';
-import { runExperiment } from '@repo/ai/runtime';
-// Side-effect import is handled by App.tsx, which mounts the dev panel and
-// loads `@repo/ai/experiments` once at module load. Calling `runExperiment`
-// here finds the already-registered 'autocomplete' entry.
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import { useAiAgentStore } from '../stores/aiAgent';
@@ -264,12 +260,9 @@ function installAiFromEnv(surface: Parameters<typeof installAi>[0]): InstallHand
   // null model (documented "no model" error) when no keys are present.
   const handle = installAi(surface, { providers });
 
-  // Auto-start the autocomplete experiment. Local-only by design — relies on
-  // the numeric detector (pure pattern recognition over scene snapshots).
-  // The experiment runs until the workspace surface signal fires.
-  runExperiment('autocomplete').catch((err) => {
-    console.error('[autocomplete] failed to start:', err);
-  });
+  // NOTE (ai-scene-agent merge): main auto-started the 'autocomplete' experiment
+  // here, but that experiment lives in the submodule's un-merged main. Disabled
+  // until the submodule LLM-layer reconciliation lands (see App.tsx note).
 
   return handle;
 }
