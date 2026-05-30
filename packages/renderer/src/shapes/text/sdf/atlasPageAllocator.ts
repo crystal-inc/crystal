@@ -121,4 +121,36 @@ export class AtlasPageAllocator {
     this.cursorY = 0;
     this.rowHeight = 0;
   }
+
+  /**
+   * Capture the cursor state so a speculative batch of `allocCell` calls can be
+   * rolled back if a later step fails. `allocCell` advances the cursor (and may
+   * open pages) eagerly; the incremental-append path plans all cells up front,
+   * then blits — if the blit can't complete it `restore()`s to undo the cursor
+   * advance, otherwise the consumed-but-unused cells leak and a retry packs
+   * different positions over them.
+   */
+  snapshot(): AtlasAllocatorState {
+    return {
+      currentPage: this.currentPage,
+      cursorX: this.cursorX,
+      cursorY: this.cursorY,
+      rowHeight: this.rowHeight,
+    };
+  }
+
+  /** Roll the cursor back to a previously captured {@link snapshot}. */
+  restore(state: AtlasAllocatorState): void {
+    this.currentPage = state.currentPage;
+    this.cursorX = state.cursorX;
+    this.cursorY = state.cursorY;
+    this.rowHeight = state.rowHeight;
+  }
+}
+
+export interface AtlasAllocatorState {
+  currentPage: number;
+  cursorX: number;
+  cursorY: number;
+  rowHeight: number;
 }
