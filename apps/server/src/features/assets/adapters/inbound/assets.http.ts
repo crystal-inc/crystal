@@ -1,6 +1,6 @@
 import type { AwilixContainer } from 'awilix'
-import { ORPCError, os } from '@orpc/server'
-import { AppError } from '../../../../shared/errors/base-error'
+import { os } from '@orpc/server'
+import { withOrpcErrorMapping } from '../../../../platform/http/orpcError'
 import type { CreateUploadUrlUseCase } from '../../application/create-upload-url.usecase'
 import type { DeleteAssetUseCase } from '../../application/delete-asset.usecase'
 import type { GetAssetUseCase } from '../../application/get-asset.usecase'
@@ -32,7 +32,7 @@ export function buildAssetsRouter() {
   return base.router({
     upload: base.handler(async ({ context }) => {
       const upload = context.scope.resolve<UploadAssetUseCase>('uploadAssetUseCase')
-      return withErrorMapping(() =>
+      return withOrpcErrorMapping(() =>
         upload({
           ownerId: '' as never,
           mimeType: '',
@@ -44,7 +44,7 @@ export function buildAssetsRouter() {
     }),
     createUploadUrl: base.handler(async ({ context }) => {
       const createUploadUrl = context.scope.resolve<CreateUploadUrlUseCase>('createUploadUrlUseCase')
-      return withErrorMapping(() =>
+      return withOrpcErrorMapping(() =>
         createUploadUrl({
           ownerId: '' as never,
           contentHash: '' as never,
@@ -56,28 +56,16 @@ export function buildAssetsRouter() {
     }),
     get: base.handler(async ({ context }) => {
       const getAsset = context.scope.resolve<GetAssetUseCase>('getAssetUseCase')
-      return withErrorMapping(() => getAsset('' as never))
+      return withOrpcErrorMapping(() => getAsset('' as never))
     }),
     delete: base.handler(async ({ context }) => {
       const deleteAsset = context.scope.resolve<DeleteAssetUseCase>('deleteAssetUseCase')
-      return withErrorMapping(async () => {
+      return withOrpcErrorMapping(async () => {
         await deleteAsset('' as never)
         return { ok: true as const }
       })
     }),
   })
-}
-
-/** Map a thrown domain `AppError` onto an `ORPCError` with the same stable code + status. */
-async function withErrorMapping<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn()
-  } catch (err) {
-    if (err instanceof AppError) {
-      throw new ORPCError(err.code, { status: err.httpStatus, message: err.message })
-    }
-    throw err
-  }
 }
 
 export type AssetsRouter = ReturnType<typeof buildAssetsRouter>

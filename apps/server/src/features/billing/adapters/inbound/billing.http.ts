@@ -1,6 +1,6 @@
 import type { AwilixContainer } from 'awilix'
-import { ORPCError, os } from '@orpc/server'
-import { AppError } from '../../../../shared/errors/base-error'
+import { os } from '@orpc/server'
+import { withOrpcErrorMapping } from '../../../../platform/http/orpcError'
 import type { CheckEntitlementUseCase } from '../../application/check-entitlement.usecase'
 import type { CreateCheckoutSessionUseCase } from '../../application/create-checkout-session.usecase'
 import type { CreatePortalSessionUseCase } from '../../application/create-portal-session.usecase'
@@ -34,7 +34,7 @@ export function buildBillingRouter() {
       const checkout = context.scope.resolve<CreateCheckoutSessionUseCase>(
         'createCheckoutSessionUseCase',
       )
-      return withErrorMapping(() =>
+      return withOrpcErrorMapping(() =>
         checkout({
           customerId: '' as never,
           planId: '' as never,
@@ -45,29 +45,17 @@ export function buildBillingRouter() {
     }),
     createPortal: base.handler(async ({ context }) => {
       const portal = context.scope.resolve<CreatePortalSessionUseCase>('createPortalSessionUseCase')
-      return withErrorMapping(() => portal({ customerId: '' as never, returnUrl: '' }))
+      return withOrpcErrorMapping(() => portal({ customerId: '' as never, returnUrl: '' }))
     }),
     getSubscription: base.handler(async ({ context }) => {
       const getSubscription = context.scope.resolve<GetSubscriptionUseCase>('getSubscriptionUseCase')
-      return withErrorMapping(() => getSubscription('' as never))
+      return withOrpcErrorMapping(() => getSubscription('' as never))
     }),
     checkEntitlement: base.handler(async ({ context }) => {
       const check = context.scope.resolve<CheckEntitlementUseCase>('checkEntitlementUseCase')
-      return withErrorMapping(() => check('' as never, '' as never))
+      return withOrpcErrorMapping(() => check('' as never, '' as never))
     }),
   })
-}
-
-/** Map a thrown domain `AppError` onto an `ORPCError` with the same stable code + status. */
-async function withErrorMapping<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn()
-  } catch (err) {
-    if (err instanceof AppError) {
-      throw new ORPCError(err.code, { status: err.httpStatus, message: err.message })
-    }
-    throw err
-  }
 }
 
 export type BillingRouter = ReturnType<typeof buildBillingRouter>

@@ -1,7 +1,7 @@
 import type { AwilixContainer } from 'awilix'
-import { implement, ORPCError } from '@orpc/server'
+import { implement } from '@orpc/server'
 import { apiContract } from '@repo/api-contracts'
-import { AppError } from '../../../../shared/errors/base-error'
+import { withOrpcErrorMapping } from '../../../../platform/http/orpcError'
 import type { CaptureWebPageUseCase } from '../../application/capture-web-page.usecase'
 
 /** The oRPC context for this router: the per-request Awilix scope handed in by the transport. */
@@ -26,14 +26,7 @@ export function buildCaptureRouter() {
   return os.router({
     renderWebLayers: os.renderWebLayers.handler(async ({ input, context }) => {
       const captureWebPage = context.scope.resolve<CaptureWebPageUseCase>('captureWebPageUseCase')
-      try {
-        return await captureWebPage(input)
-      } catch (err) {
-        if (err instanceof AppError) {
-          throw new ORPCError(err.code, { status: err.httpStatus, message: err.message })
-        }
-        throw err
-      }
+      return withOrpcErrorMapping(() => captureWebPage(input))
     }),
   })
 }

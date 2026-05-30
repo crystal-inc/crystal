@@ -1,6 +1,6 @@
 import type { AwilixContainer } from 'awilix'
 import { ORPCError, os } from '@orpc/server'
-import { AppError } from '../../../../shared/errors/base-error'
+import { withOrpcErrorMapping } from '../../../../platform/http/orpcError'
 import type { Principal } from '../../domain/auth.types'
 import type { RefreshSessionUseCase } from '../../application/refresh-session.usecase'
 import type { SignInWithProviderUseCase } from '../../application/sign-in-with-provider.usecase'
@@ -38,11 +38,11 @@ export function buildAuthRouter() {
   return base.router({
     signIn: base.handler(async ({ context }) => {
       const signIn = context.scope.resolve<SignInWithProviderUseCase>('signInWithProviderUseCase')
-      return withErrorMapping(() => signIn.start('google', { redirectUri: '' }))
+      return withOrpcErrorMapping(() => signIn.start('google', { redirectUri: '' }))
     }),
     callback: base.handler(async ({ context }) => {
       const signIn = context.scope.resolve<SignInWithProviderUseCase>('signInWithProviderUseCase')
-      return withErrorMapping(() =>
+      return withOrpcErrorMapping(() =>
         signIn.complete('google', {
           grant: '',
           state: '',
@@ -54,7 +54,7 @@ export function buildAuthRouter() {
     }),
     refresh: base.handler(async ({ context }) => {
       const refresh = context.scope.resolve<RefreshSessionUseCase>('refreshSessionUseCase')
-      return withErrorMapping(() => refresh(''))
+      return withOrpcErrorMapping(() => refresh(''))
     }),
     signOut: base.handler(async ({ context }) => {
       const signOut = context.scope.resolve<SignOutUseCase>('signOutUseCase')
@@ -62,24 +62,12 @@ export function buildAuthRouter() {
       if (!principal) {
         throw new ORPCError('UNAUTHORIZED', { status: 401, message: 'no principal' })
       }
-      return withErrorMapping(async () => {
+      return withOrpcErrorMapping(async () => {
         await signOut.current(principal.sessionId)
         return { ok: true as const }
       })
     }),
   })
-}
-
-/** Map a thrown domain `AppError` onto an `ORPCError` with the same stable code + status. */
-async function withErrorMapping<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn()
-  } catch (err) {
-    if (err instanceof AppError) {
-      throw new ORPCError(err.code, { status: err.httpStatus, message: err.message })
-    }
-    throw err
-  }
 }
 
 export type AuthRouter = ReturnType<typeof buildAuthRouter>

@@ -1,6 +1,6 @@
 import type { AwilixContainer } from 'awilix'
-import { ORPCError, os } from '@orpc/server'
-import { AppError } from '../../../../shared/errors/base-error'
+import { os } from '@orpc/server'
+import { withOrpcErrorMapping } from '../../../../platform/http/orpcError'
 import type { ListThreadsUseCase } from '../../application/list-threads.usecase'
 import type { MutateCommentUseCase } from '../../application/mutate-comment.usecase'
 import type { PostCommentUseCase } from '../../application/post-comment.usecase'
@@ -30,7 +30,7 @@ export function buildCommentsRouter() {
   return base.router({
     post: base.handler(async ({ context }) => {
       const post = context.scope.resolve<PostCommentUseCase>('postCommentUseCase')
-      return withErrorMapping(() =>
+      return withOrpcErrorMapping(() =>
         post({
           authorId: '' as never,
           anchor: { kind: 'point', documentId: '' as never, point: { pageId: '' as never, x: 0, y: 0 } },
@@ -40,44 +40,32 @@ export function buildCommentsRouter() {
     }),
     reply: base.handler(async ({ context }) => {
       const reply = context.scope.resolve<ReplyToThreadUseCase>('replyToThreadUseCase')
-      return withErrorMapping(() => reply({ threadId: '' as never, authorId: '' as never, body: '' }))
+      return withOrpcErrorMapping(() => reply({ threadId: '' as never, authorId: '' as never, body: '' }))
     }),
     resolve: base.handler(async ({ context }) => {
       const setStatus = context.scope.resolve<SetThreadStatusUseCase>('setThreadStatusUseCase')
-      return withErrorMapping(() => setStatus.resolve('' as never, '' as never))
+      return withOrpcErrorMapping(() => setStatus.resolve('' as never, '' as never))
     }),
     reopen: base.handler(async ({ context }) => {
       const setStatus = context.scope.resolve<SetThreadStatusUseCase>('setThreadStatusUseCase')
-      return withErrorMapping(() => setStatus.reopen('' as never, '' as never))
+      return withOrpcErrorMapping(() => setStatus.reopen('' as never, '' as never))
     }),
     edit: base.handler(async ({ context }) => {
       const mutate = context.scope.resolve<MutateCommentUseCase>('mutateCommentUseCase')
-      return withErrorMapping(() => mutate.edit({ commentId: '' as never, by: '' as never, body: '' }))
+      return withOrpcErrorMapping(() => mutate.edit({ commentId: '' as never, by: '' as never, body: '' }))
     }),
     delete: base.handler(async ({ context }) => {
       const mutate = context.scope.resolve<MutateCommentUseCase>('mutateCommentUseCase')
-      return withErrorMapping(async () => {
+      return withOrpcErrorMapping(async () => {
         await mutate.remove('' as never, '' as never)
         return { ok: true as const }
       })
     }),
     listThreads: base.handler(async ({ context }) => {
       const listThreads = context.scope.resolve<ListThreadsUseCase>('listThreadsUseCase')
-      return withErrorMapping(() => listThreads('' as never))
+      return withOrpcErrorMapping(() => listThreads('' as never))
     }),
   })
-}
-
-/** Map a thrown domain `AppError` onto an `ORPCError` with the same stable code + status. */
-async function withErrorMapping<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn()
-  } catch (err) {
-    if (err instanceof AppError) {
-      throw new ORPCError(err.code, { status: err.httpStatus, message: err.message })
-    }
-    throw err
-  }
 }
 
 export type CommentsRouter = ReturnType<typeof buildCommentsRouter>

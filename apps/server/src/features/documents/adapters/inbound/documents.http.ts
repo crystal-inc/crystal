@@ -1,6 +1,6 @@
 import type { AwilixContainer } from 'awilix'
-import { ORPCError, os } from '@orpc/server'
-import { AppError } from '../../../../shared/errors/base-error'
+import { os } from '@orpc/server'
+import { withOrpcErrorMapping } from '../../../../platform/http/orpcError'
 import type { ApplyDocumentCommandUseCase } from '../../application/apply-document-command.usecase'
 import type { CreateSnapshotUseCase } from '../../application/create-snapshot.usecase'
 import type { ListVersionsUseCase } from '../../application/list-versions.usecase'
@@ -36,7 +36,7 @@ export function buildDocumentsRouter() {
       const applyCommand = context.scope.resolve<ApplyDocumentCommandUseCase>(
         'applyDocumentCommandUseCase',
       )
-      return withErrorMapping(() =>
+      return withOrpcErrorMapping(() =>
         applyCommand({
           kind: 'agentAction',
           commandId: '' as never,
@@ -50,29 +50,17 @@ export function buildDocumentsRouter() {
     }),
     loadDocument: base.handler(async ({ context }) => {
       const loadDocument = context.scope.resolve<LoadDocumentUseCase>('loadDocumentUseCase')
-      return withErrorMapping(() => loadDocument('' as never))
+      return withOrpcErrorMapping(() => loadDocument('' as never))
     }),
     createSnapshot: base.handler(async ({ context }) => {
       const createSnapshot = context.scope.resolve<CreateSnapshotUseCase>('createSnapshotUseCase')
-      return withErrorMapping(() => createSnapshot('' as never))
+      return withOrpcErrorMapping(() => createSnapshot('' as never))
     }),
     listVersions: base.handler(async ({ context }) => {
       const listVersions = context.scope.resolve<ListVersionsUseCase>('listVersionsUseCase')
-      return withErrorMapping(() => listVersions('' as never))
+      return withOrpcErrorMapping(() => listVersions('' as never))
     }),
   })
-}
-
-/** Map a thrown domain `AppError` onto an `ORPCError` with the same stable code + status. */
-async function withErrorMapping<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn()
-  } catch (err) {
-    if (err instanceof AppError) {
-      throw new ORPCError(err.code, { status: err.httpStatus, message: err.message })
-    }
-    throw err
-  }
 }
 
 export type DocumentsRouter = ReturnType<typeof buildDocumentsRouter>

@@ -1,6 +1,6 @@
 import type { AwilixContainer } from 'awilix'
-import { ORPCError, os } from '@orpc/server'
-import { AppError } from '../../../../shared/errors/base-error'
+import { os } from '@orpc/server'
+import { withOrpcErrorMapping, withStreamErrorMapping } from '../../../../platform/http/orpcError'
 import type { ListModelsUseCase } from '../../application/list-models.usecase'
 import type { ProxyCompletionUseCase } from '../../application/proxy-completion.usecase'
 import type { StreamCompletionUseCase } from '../../application/stream-completion.usecase'
@@ -36,7 +36,7 @@ export function buildAiRouter() {
   return base.router({
     complete: base.handler(async ({ context }) => {
       const proxy = context.scope.resolve<ProxyCompletionUseCase>('proxyCompletionUseCase')
-      return withErrorMapping(() =>
+      return withOrpcErrorMapping(() =>
         proxy({
           actorId: context.actorId ?? '',
           request: {
@@ -51,35 +51,27 @@ export function buildAiRouter() {
     }),
     stream: base.handler(({ context }) => {
       const stream = context.scope.resolve<StreamCompletionUseCase>('streamCompletionUseCase')
-      // Streaming path: the use-case returns an AsyncIterable the transport relays as SSE.
-      return stream({
-        actorId: context.actorId ?? '',
-        request: {
-          provider: 'anthropic',
-          model: '' as never,
-          messages: [],
-          params: { maxTokens: 0 },
-          requestId: '' as never,
-        },
-      })
+      // Streaming path: the use-case returns an AsyncIterable the transport relays as SSE. The error
+      // boundary moves INTO the iteration (a unary wrap would buffer the whole stream), so a domain
+      // AppError thrown mid-stream still maps to the same ORPCError shape as the unary procs.
+      return withStreamErrorMapping(() =>
+        stream({
+          actorId: context.actorId ?? '',
+          request: {
+            provider: 'anthropic',
+            model: '' as never,
+            messages: [],
+            params: { maxTokens: 0 },
+            requestId: '' as never,
+          },
+        }),
+      )
     }),
     listModels: base.handler(async ({ context }) => {
       const listModels = context.scope.resolve<ListModelsUseCase>('listModelsUseCase')
-      return withErrorMapping(() => listModels())
+      return withOrpcErrorMapping(() => listModels())
     }),
   })
-}
-
-/** Map a thrown domain `AppError` onto an `ORPCError` with the same stable code + status. */
-async function withErrorMapping<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn()
-  } catch (err) {
-    if (err instanceof AppError) {
-      throw new ORPCError(err.code, { status: err.httpStatus, message: err.message })
-    }
-    throw err
-  }
 }
 
 export type AiRouter = ReturnType<typeof buildAiRouter>

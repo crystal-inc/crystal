@@ -1,6 +1,6 @@
 import type { AwilixContainer } from 'awilix'
-import { ORPCError, os } from '@orpc/server'
-import { AppError } from '../../../../shared/errors/base-error'
+import { os } from '@orpc/server'
+import { withOrpcErrorMapping } from '../../../../platform/http/orpcError'
 import type { GetExportUseCase } from '../../application/get-export.usecase'
 import type { RenderExportUseCase } from '../../application/render-export.usecase'
 
@@ -31,7 +31,7 @@ export function buildExportsRouter() {
   return base.router({
     render: base.handler(async ({ context }) => {
       const render = context.scope.resolve<RenderExportUseCase>('renderExportUseCase')
-      return withErrorMapping(() =>
+      return withOrpcErrorMapping(() =>
         render({
           documentId: '' as never,
           targets: [],
@@ -42,21 +42,9 @@ export function buildExportsRouter() {
     }),
     get: base.handler(async ({ context }) => {
       const getExport = context.scope.resolve<GetExportUseCase>('getExportUseCase')
-      return withErrorMapping(() => getExport('' as never))
+      return withOrpcErrorMapping(() => getExport('' as never))
     }),
   })
-}
-
-/** Map a thrown domain `AppError` onto an `ORPCError` with the same stable code + status. */
-async function withErrorMapping<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn()
-  } catch (err) {
-    if (err instanceof AppError) {
-      throw new ORPCError(err.code, { status: err.httpStatus, message: err.message })
-    }
-    throw err
-  }
 }
 
 export type ExportsRouter = ReturnType<typeof buildExportsRouter>
