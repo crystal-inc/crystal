@@ -321,6 +321,33 @@ export class CanvasEngine {
       // Extract can throw on a cross-origin-tainted texture or a torn-down
       // target — degrade to "no snapshot" rather than crash the agent.
       return null;
+    } finally {
+      // `extract` renders the target to an offscreen RenderTexture on the SAME
+      // live renderer and leaves the screen render target out of sync (the GL
+      // viewport stays at the capture-texture size; PixiJS's render-target cache
+      // still believes it's the screen, so every later frame skips re-applying
+      // the viewport and the live canvas renders into a wrong-sized viewport — a
+      // persistent blank canvas, NOT a context loss). Poking the raw GL viewport
+      // doesn't stick (PixiJS re-applies its cached value), so force PixiJS's OWN
+      // screen reconfigure — the same `resize` path the ResizeObserver uses,
+      // which rebuilds the root render target + viewport + cache. Toggle the size
+      // to defeat any same-size short-circuit; the +1 frame is never rendered.
+      try {
+        const renderer = this.app?.renderer;
+        const el = this.container;
+        if (renderer && el) {
+          const w = el.clientWidth;
+          const h = el.clientHeight;
+          if (w > 0 && h > 0) {
+            renderer.resize(w, h + 1);
+            renderer.resize(w, h);
+          }
+        }
+      } catch {
+        /* renderer torn down mid-capture — nothing to reset */
+      }
+      this.dirtyTracker?.markAll();
+      this.needsStageRender = true;
     }
   }
 
