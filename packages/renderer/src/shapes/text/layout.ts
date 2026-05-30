@@ -37,7 +37,12 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
   // the first paragraph's first line — the mode means "label-style single
   // line", so multi-paragraph content gets clipped to its first visible line.
   const shouldWrap = options.autoResize === 'fixed' || options.autoResize === 'auto-height';
-  const wrapWidth = shouldWrap ? options.boxWidth : Number.POSITIVE_INFINITY;
+  // A NaN / non-positive boxWidth (corrupt transform) would make availableWidth
+  // NaN or 0 and collapse the layout to one grapheme per line (NaN: every fit
+  // check is `<= NaN` = false; 0: nothing ever fits). Treat an invalid wrap
+  // width as "no wrap" — a clean single line beats garbage.
+  const validWrapWidth = Number.isFinite(options.boxWidth) && options.boxWidth > 0;
+  const wrapWidth = shouldWrap && validWrapWidth ? options.boxWidth : Number.POSITIVE_INFINITY;
 
   const paragraphs = collectParagraphs(json);
 
