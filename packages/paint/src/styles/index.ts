@@ -1,1 +1,1 @@
-export { createDefaultFill, createDefaultStroke } from './defaults';
+export { solidFill, createDefaultFill, createDefaultStroke } from './defaults';
