@@ -116,6 +116,19 @@ export class WorkspaceDoc {
     );
   };
 
+  /** Run an async write that should NOT appear in the undo stack — the async,
+   *  untracked counterpart of `ephemeralTransact` (which is sync-only). All
+   *  Yjs writes inside `fn` (including SceneGraph mutations that would
+   *  normally route through the tracked WorkspaceDoc origin) are made
+   *  untracked for the duration of the call, so `Y.UndoManager` records no
+   *  stack item. Installed by `attachAtomic(this)`; the placeholder surfaces
+   *  a diagnosable error if invoked before installation. */
+  ephemeral: <T>(fn: () => T | Promise<T>) => Promise<T> = () => {
+    throw new Error(
+      'WorkspaceDoc.ephemeral invoked before attachAtomic — likely a constructor-ordering bug',
+    );
+  };
+
   private _undo: Undo | null = null;
   /** Y.UndoManager wrapper. Available after the constructor returns; during
    *  bootstrap (before the manager is built), reads throw. */

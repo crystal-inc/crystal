@@ -28,5 +28,9 @@ export function createWorkspaceSurface(
     return doc.atomic(label, () => fn(actions));
   }
 
-  return { events, reads, awareness, actions, controls: workspaceControls, transact, signal: workspaceSignal };
+  async function ephemeral<T>(fn: (a: WorkspaceActions) => Promise<T>): Promise<T> {
+    return doc.ephemeral(() => fn(actions));
+  }
+
+  return { events, reads, awareness, actions, controls: workspaceControls, transact, ephemeral, signal: workspaceSignal };
 }
