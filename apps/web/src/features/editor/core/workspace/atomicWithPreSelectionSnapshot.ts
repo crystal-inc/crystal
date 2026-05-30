@@ -18,8 +18,8 @@ import {
  * THEN updates selection from a downstream click handler — the
  * post-write snapshot would land on the click target instead of the
  * original editing target. Stamping pre-state means Cmd+Z lands
- * selection back on the editing target (Figma-style undo of
- * delete-empty-text).
+ * selection back on the editing target (matches the convention used by
+ * mature design tools for undo of delete-empty-text).
  *
  * Other future use cases (not yet wired):
  *   - "Delete selection" atomic — pre-state selectedIds, so undo

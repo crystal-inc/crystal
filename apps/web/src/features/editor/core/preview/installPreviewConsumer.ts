@@ -13,6 +13,11 @@ export interface InstallPreviewConsumerOptions {
    *  pattern because it depends on which bridge / producer writes the
    *  payloads — the consumer's logic itself is producer-agnostic. */
   keyPattern: string;
+  /** Optional callback fired with `true` when a non-null payload is applied
+   *  to LocalScene, `false` when the overlay is dismissed or torn down. Used
+   *  by the host UI (e.g. AutocompleteExperiment key-hint chip) to mirror
+   *  preview activity. */
+  onPreviewActiveChange?(active: boolean): void;
 }
 
 export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): void {
@@ -33,6 +38,14 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
         console.warn('[preview] interpreter skipped op', op.kind, e);
       }
     }
+    // Only signal "active" when at least one op actually produced overlay
+    // content. Empty payloads, or payloads whose every op silently no-ops
+    // (e.g. addVariant against a set that doesn't exist, partial-emit
+    // insertNode whose parent has since been deleted), leave LocalScene
+    // empty — surfacing the key-hint chip in that case would lie about a
+    // ghost the user can't see. Match the soft-dismiss path by emitting
+    // `false` so any previously-stuck "true" state clears.
+    opts.onPreviewActiveChange?.(!opts.localScene.isEmpty());
   });
 
   // Real-node cleanup cascade
@@ -48,6 +61,7 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
     if (state.selectedIds === prevSelection) return;
     prevSelection = state.selectedIds;
     opts.localScene.setEnabled(false);
+    opts.onPreviewActiveChange?.(false);
   });
 
   // Teardown
@@ -56,5 +70,6 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
     offStructure();
     offSelection();
     opts.localScene.clear();
+    opts.onPreviewActiveChange?.(false);
   }, { once: true });
 }

@@ -33,7 +33,7 @@ import { AltDragDuplicator } from './AltDragDuplicator';
 import { MultiSelectDrag } from './MultiSelectDrag';
 import { DragSnapHelper } from './DragSnapHelper';
 import { DragTracker } from '../../helpers/DragTracker';
-import { hasMod } from '../../../shortcuts/matching';
+import { hasMod } from '@repo/shared';
 import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD, SLICE_OUTLINE_HIT_PX } from '../../../config';
 
 /**

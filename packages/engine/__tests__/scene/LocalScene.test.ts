@@ -784,3 +784,58 @@ describe('LocalScene — enable/disable short-circuits', () => {
     expect(local.getEffectiveNode(real.id)).toBeUndefined();
   });
 });
+
+describe('LocalScene — rebind (page switch)', () => {
+  it('resolves the effective view against the new scene after rebind', () => {
+    const sceneA = createStandaloneSceneGraph();
+    const sceneB = createStandaloneSceneGraph();
+    const a = createNode('rect');
+    const b = createNode('rect');
+    sceneA.addNode(a);
+    sceneB.addNode(b);
+
+    const local = new LocalScene(sceneA);
+    expect(local.getEffectiveChildEntries(null).map((e) => e.id)).toEqual([a.id]);
+
+    local.rebind(sceneB);
+    expect(local.getEffectiveChildEntries(null).map((e) => e.id)).toEqual([b.id]);
+    expect(local.getEffectiveNode(b.id)?.id).toBe(b.id);
+    expect(local.getEffectiveNode(a.id)).toBeUndefined();
+  });
+
+  it('drops overlay state keyed on the previous scene and resets enabled', () => {
+    const sceneA = createStandaloneSceneGraph();
+    const sceneB = createStandaloneSceneGraph();
+    const a = createNode('rect');
+    sceneA.addNode(a);
+
+    const local = new LocalScene(sceneA);
+    local.addNode(createNode('frame'), null);     // ghost
+    local.hide(a.id);                              // real-keyed hide
+    local.setEnabled(false);                       // soft-dismiss on old page
+    expect(local.isEmpty()).toBe(false);
+
+    local.rebind(sceneB);
+    expect(local.isEmpty()).toBe(true);
+    expect(local.isEnabled()).toBe(true);
+  });
+
+  it('rebind to the same scene is a no-op (no subscriber notification)', () => {
+    const sceneA = createStandaloneSceneGraph();
+    const local = new LocalScene(sceneA);
+    let fires = 0;
+    local.subscribe(() => { fires++; });
+    local.rebind(sceneA);
+    expect(fires).toBe(0);
+  });
+
+  it('rebind notifies subscribers so the renderer re-pulls', () => {
+    const sceneA = createStandaloneSceneGraph();
+    const sceneB = createStandaloneSceneGraph();
+    const local = new LocalScene(sceneA);
+    let fires = 0;
+    local.subscribe(() => { fires++; });
+    local.rebind(sceneB);
+    expect(fires).toBe(1);
+  });
+});

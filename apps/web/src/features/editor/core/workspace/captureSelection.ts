@@ -11,7 +11,7 @@ import type { SelectionSnapshot } from '@/features/editor/core/workspace/selecti
  *      microtask cleanup atomic. The pre-state then overrides the global
  *      sidecar's POST-write snapshot (via `atomicWithPreSelectionSnapshot`)
  *      so undoing "exit editing + delete empty text" lands selection back
- *      on the restored node (Figma-style).
+ *      on the restored node.
  *
  * Editing-mode `nodeId` is NOT captured here — it lives in the Y.Doc's
  * `editingSessions` slot and rides yjs undo directly via the editing

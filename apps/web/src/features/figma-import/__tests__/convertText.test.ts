@@ -33,6 +33,47 @@ function makeNode(overrides: Partial<FigmaNodeChange> = {}): FigmaNodeChange {
   } as FigmaNodeChange;
 }
 
+describe('convertText — color from fill', () => {
+  it('maps the text node solid fill to a color mark (hex)', () => {
+    const node = makeNode({ fillPaints: [{ type: 'SOLID', color: { r: 1, g: 1, b: 1, a: 1 }, visible: true }] });
+    expect(findMark(getRunMarks(convertText(node)), 'color')?.value).toBe('#ffffff');
+  });
+
+  it('skips hidden fills and uses the first visible solid fill', () => {
+    const node = makeNode({
+      fillPaints: [
+        { type: 'SOLID', color: { r: 1, g: 1, b: 1, a: 1 }, visible: false },
+        { type: 'SOLID', color: { r: 1, g: 0, b: 0, a: 1 }, visible: true },
+      ],
+    });
+    expect(findMark(getRunMarks(convertText(node)), 'color')?.value).toBe('#ff0000');
+  });
+
+  it('defaults to black when the text node has no fill', () => {
+    expect(findMark(getRunMarks(convertText(makeNode())), 'color')?.value).toBe('#000000');
+  });
+});
+
+describe('convertText — font weight + style from fontName.style', () => {
+  it('parses italic out of the style string and sets the fontStyle mark', () => {
+    const marks = getRunMarks(convertText(makeNode({ fontName: { family: 'Inter', style: 'Bold Italic' } })));
+    expect(findMark(marks, 'fontStyle')?.value).toBe('italic');
+    expect(findMark(marks, 'fontWeight')?.value).toBe(700);
+  });
+
+  it('sets fontStyle "italic" for a plain Italic style (weight stays 400)', () => {
+    const marks = getRunMarks(convertText(makeNode({ fontName: { family: 'Inter', style: 'Italic' } })));
+    expect(findMark(marks, 'fontStyle')?.value).toBe('italic');
+    expect(findMark(marks, 'fontWeight')?.value).toBe(400);
+  });
+
+  it('defaults fontStyle to "normal" for upright styles and when fontName is absent', () => {
+    const upright = getRunMarks(convertText(makeNode({ fontName: { family: 'Inter', style: 'Regular' } })));
+    expect(findMark(upright, 'fontStyle')?.value).toBe('normal');
+    expect(findMark(getRunMarks(convertText(makeNode())), 'fontStyle')?.value).toBe('normal');
+  });
+});
+
 describe('convertText — autoResize 4-state mapping', () => {
   it('maps NONE to fixed', () => {
     expect(convertText(makeNode({ textAutoResize: 'NONE' })).autoResize).toBe('fixed');
@@ -206,13 +247,16 @@ describe('convertText — decoration sub-marks (only emitted when present)', () 
     expect(findMark(marks, 'textDecorationOffset')?.value).toBe(3);
   });
 
-  it('emits textDecorationColor when source provides RGBA', () => {
+  it('emits textDecorationColor as a parseable hex string, not an RGBA object', () => {
+    // The renderer reads textDecorationColor as a CSS string (parseColorToTint);
+    // an RGBA object there fails to parse and the decoration renders black.
     const node = makeNode() as FigmaNodeChange;
     (node as unknown as { textDecorationColor: { r: number; g: number; b: number; a: number } }).textDecorationColor = {
       r: 1, g: 0, b: 0, a: 1,
     };
-    const marks = getRunMarks(convertText(node));
-    expect(findMark(marks, 'textDecorationColor')?.value).toEqual({ r: 1, g: 0, b: 0, a: 1 });
+    const value = findMark(getRunMarks(convertText(node)), 'textDecorationColor')?.value;
+    expect(typeof value).toBe('string');
+    expect(value).toBe('#ff0000ff');
   });
 
   it('emits textDecorationSkipInk as boolean', () => {
@@ -250,5 +294,67 @@ describe('convertText — hyperlink', () => {
     };
     const marks = getRunMarks(convertText(node));
     expect(findMark(marks, 'hyperlink')?.value).toEqual({ type: 'node', value: 'node-123' });
+  });
+});
+
+describe('convertText — multi-line splits into one paragraph per line', () => {
+  function getParagraphs(node: ReturnType<typeof convertText>): ParagraphJson[] {
+    const json = yXmlFragmentToProsemirrorJSON(node.doc) as { content?: ParagraphJson[] };
+    return json.content ?? [];
+  }
+
+  it('splits \\n into one paragraph per line, preserving order', () => {
+    const paras = getParagraphs(convertText(makeNode({ textData: { characters: 'Line1\nLine2\nLine3' } })));
+    expect(paras).toHaveLength(3);
+    expect(paras[0]?.content?.[0]?.text).toBe('Line1');
+    expect(paras[1]?.content?.[0]?.text).toBe('Line2');
+    expect(paras[2]?.content?.[0]?.text).toBe('Line3');
+  });
+
+  it('splits on the U+2028 line separator (Figma soft break)', () => {
+    const paras = getParagraphs(convertText(makeNode({ textData: { characters: 'A\u2028B' } })));
+    expect(paras).toHaveLength(2);
+    expect(paras[0]?.content?.[0]?.text).toBe('A');
+    expect(paras[1]?.content?.[0]?.text).toBe('B');
+  });
+
+  it('counts CRLF as a single break and yields a blank paragraph for empty lines', () => {
+    const paras = getParagraphs(convertText(makeNode({ textData: { characters: 'A\r\n\r\nB' } })));
+    expect(paras).toHaveLength(3);
+    expect(paras[0]?.content?.[0]?.text).toBe('A');
+    expect(paras[1]?.content ?? []).toHaveLength(0);
+    expect(paras[2]?.content?.[0]?.text).toBe('B');
+  });
+
+  it('keeps a single empty paragraph for empty text', () => {
+    const paras = getParagraphs(convertText(makeNode({ textData: { characters: '' } })));
+    expect(paras).toHaveLength(1);
+    expect(paras[0]?.content ?? []).toHaveLength(0);
+  });
+});
+
+describe('convertText — numeric fields guard against NaN / non-finite', () => {
+  function withNumber(field: string, value: number): FigmaNodeChange {
+    const node = makeNode() as FigmaNodeChange;
+    (node as unknown as Record<string, number>)[field] = value;
+    return node;
+  }
+
+  it('falls back to 14 when fontSize is NaN (?? does not catch NaN)', () => {
+    expect(findMark(getRunMarks(convertText(withNumber('fontSize', NaN))), 'fontSize')?.value).toBe(14);
+  });
+  it('falls back to 14 when fontSize is 0, negative, or Infinity', () => {
+    for (const bad of [0, -12, Infinity]) {
+      expect(findMark(getRunMarks(convertText(withNumber('fontSize', bad))), 'fontSize')?.value).toBe(14);
+    }
+  });
+  it('keeps a valid fractional fontSize', () => {
+    expect(findMark(getRunMarks(convertText(withNumber('fontSize', 10.5))), 'fontSize')?.value).toBe(10.5);
+  });
+  it('defaults paragraphSpacing and paragraphIndent to 0 when NaN', () => {
+    const para = getParagraph(convertText(withNumber('paragraphSpacing', NaN)));
+    expect(para.attrs?.paragraphSpacing).toBe(0);
+    const para2 = getParagraph(convertText(withNumber('paragraphIndent', NaN)));
+    expect(para2.attrs?.paragraphIndent).toBe(0);
   });
 });

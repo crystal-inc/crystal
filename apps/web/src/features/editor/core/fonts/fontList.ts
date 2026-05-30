@@ -2,6 +2,14 @@ export interface FontEntry {
   family: string;
   weights: number[];
   category: FontCategory;
+  /**
+   * Whether this family ships an italic face on Google Fonts. Default true;
+   * set false for display/handwriting fonts that are upright-only (Bebas
+   * Neue, Pacifico, …). False here avoids a 404 CSS fetch on italic
+   * requests — the font registry's slant fallback then renders the upright
+   * face for italic runs.
+   */
+  italicCapable?: boolean;
 }
 
 export type FontCategory = 'sans-serif' | 'serif' | 'monospace' | 'display' | 'handwriting';
@@ -38,7 +46,7 @@ export const FONT_LIST: FontEntry[] = [
   { family: 'Libre Baskerville', weights: [400, 700], category: 'serif' },
   { family: 'EB Garamond', weights: [400, 500, 600, 700, 800], category: 'serif' },
   { family: 'Crimson Text', weights: [400, 600, 700], category: 'serif' },
-  { family: 'DM Serif Display', weights: [400], category: 'serif' },
+  { family: 'DM Serif Display', weights: [400], category: 'serif', italicCapable: false },
   { family: 'Cormorant Garamond', weights: [300, 400, 500, 600, 700], category: 'serif' },
   { family: 'Bitter', weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], category: 'serif' },
   { family: 'Fraunces', weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], category: 'serif' },
@@ -52,21 +60,21 @@ export const FONT_LIST: FontEntry[] = [
   { family: 'Space Mono', weights: [400, 700], category: 'monospace' },
 
   // Display
-  { family: 'Bebas Neue', weights: [400], category: 'display' },
-  { family: 'Anton', weights: [400], category: 'display' },
-  { family: 'Righteous', weights: [400], category: 'display' },
-  { family: 'Abril Fatface', weights: [400], category: 'display' },
-  { family: 'Lobster', weights: [400], category: 'display' },
-  { family: 'Permanent Marker', weights: [400], category: 'display' },
+  { family: 'Bebas Neue', weights: [400], category: 'display', italicCapable: false },
+  { family: 'Anton', weights: [400], category: 'display', italicCapable: false },
+  { family: 'Righteous', weights: [400], category: 'display', italicCapable: false },
+  { family: 'Abril Fatface', weights: [400], category: 'display', italicCapable: false },
+  { family: 'Lobster', weights: [400], category: 'display', italicCapable: false },
+  { family: 'Permanent Marker', weights: [400], category: 'display', italicCapable: false },
   { family: 'Fredoka', weights: [300, 400, 500, 600, 700], category: 'display' },
   { family: 'Sora', weights: [100, 200, 300, 400, 500, 600, 700, 800], category: 'display' },
 
   // Handwriting
   { family: 'Caveat', weights: [400, 500, 600, 700], category: 'handwriting' },
   { family: 'Dancing Script', weights: [400, 500, 600, 700], category: 'handwriting' },
-  { family: 'Pacifico', weights: [400], category: 'handwriting' },
-  { family: 'Satisfy', weights: [400], category: 'handwriting' },
-  { family: 'Great Vibes', weights: [400], category: 'handwriting' },
+  { family: 'Pacifico', weights: [400], category: 'handwriting', italicCapable: false },
+  { family: 'Satisfy', weights: [400], category: 'handwriting', italicCapable: false },
+  { family: 'Great Vibes', weights: [400], category: 'handwriting', italicCapable: false },
   { family: 'Kalam', weights: [300, 400, 700], category: 'handwriting' },
 ];
 

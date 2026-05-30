@@ -100,6 +100,26 @@ describe('layoutTextDoc — wrapping edge cases', () => {
     });
   });
 
+  describe('invalid boxWidth (NaN / non-positive) falls back to no-wrap', () => {
+    const SENTENCE = 'hello world foo bar baz';
+    for (const bad of [NaN, -50, 0]) {
+      it(`boxWidth = ${bad} renders one line, not per-grapheme garbage`, () => {
+        const fragment = makeFragmentFromSpec([
+          { type: 'paragraph', runs: [{ text: SENTENCE }] },
+        ]);
+        const opts: LayoutOptions = {
+          ...NO_WRAP_OPTS,
+          autoResize: 'fixed',
+          boxWidth: bad,
+          boxHeight: 1000,
+        };
+        const layout = layoutTextDoc(fragment, opts);
+        expect(layout.lines).toHaveLength(1);
+        expect(layout.lines[0]!.runs.map((r) => r.text).join('')).toBe(SENTENCE);
+      });
+    }
+  });
+
   describe('trailing whitespace handling', () => {
     it('trailing space at line end does not add phantom width to the next line', () => {
       // When a whitespace token overflows, the wrap algorithm calls flushLine

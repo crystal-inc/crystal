@@ -33,3 +33,11 @@ export {
   type ListKind,
 } from './text/markOps';
 export { setPlainTextOnYFragment, readPlainText } from './text/plainText';
+export { scanDocFonts, type UsedFont } from './text/scanDocFonts';
+export { scanDocCodepoints, fontTupleKey, parseFontTupleKey } from './text/scanDocCodepoints';
+export {
+  DEFAULT_FONT_FAMILY,
+  DEFAULT_FONT_WEIGHT,
+  DEFAULT_FONT_STYLE,
+  DEFAULT_ITALIC,
+} from './text/fontDefaults';

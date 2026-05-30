@@ -22,7 +22,7 @@ export function useDuplicateKeyboard(): void {
     e.preventDefault(); // suppress bookmark when keychord matches in canvas focus
     const ids = useSelectionStore.getState().selectedIds;
     if (ids.size === 0) return;
-    void duplicateNodes({ nodeIds: [...ids] });
+    duplicateNodes({ nodeIds: [...ids] });
   }, []);
 
   useKeyDown(handler, true, true);

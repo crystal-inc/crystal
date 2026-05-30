@@ -1,0 +1,38 @@
+{
+  "name": "@repo/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main/api.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main/api.js",
+    "test": "vitest run",
+    "lint": "eslint . --max-warnings 0",
+    "check-types": "tsc --noEmit",
+    "export:openapi": "tsx scripts/export-openapi.ts"
+  },
+  "dependencies": {
+    "@repo/api-contracts": "workspace:*",
+    "@orpc/contract": "catalog:orpc",
+    "@orpc/server": "catalog:orpc",
+    "@orpc/openapi": "catalog:orpc",
+    "@orpc/zod": "catalog:orpc",
+    "@fastify/awilix": "^8.2.0",
+    "awilix": "^13.0.3",
+    "fastify": "^5",
+    "ipaddr.js": "^2.4.0",
+    "pino": "^10.3.1",
+    "zod": "catalog:",
+    "playwright": "^1.60.0",
+    "@browserbasehq/sdk": "^2.12.0",
+    "@builder.io/html-to-figma": "^0.0.3"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@repo/eslint-config": "workspace:*",
+    "@types/node": "^24.12.0",
+    "tsx": "^4.22.3",
+    "typescript": "catalog:typescript-5",
+    "vitest": "catalog:testing"
+  }
+}

@@ -1,0 +1,213 @@
+{
+  "id": "10-ordered-list",
+  "description": "Three-item ordered list — checks \"1.\" / \"2.\" / \"3.\" prefix generation.",
+  "fragmentJson": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "ordered_list",
+        "attrs": {
+          "order": 1
+        },
+        "content": [
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "textAlign": "left",
+                  "paragraphSpacing": 0,
+                  "paragraphIndent": 0
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "marks": [],
+                    "text": "First"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "textAlign": "left",
+                  "paragraphSpacing": 0,
+                  "paragraphIndent": 0
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "marks": [],
+                    "text": "Second"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "list_item",
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "textAlign": "left",
+                  "paragraphSpacing": 0,
+                  "paragraphIndent": 0
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "marks": [],
+                    "text": "Third"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "options": {
+    "boxWidth": 400,
+    "boxHeight": 400,
+    "autoResize": "fixed",
+    "verticalAlign": "top",
+    "textTruncation": "none",
+    "maxLines": null
+  },
+  "baseline": {
+    "inlineSize": 57.6,
+    "blockSize": 57.6,
+    "truncated": false,
+    "writingMode": "horizontal-tb",
+    "lines": [
+      {
+        "blockStart": 0,
+        "inlineSize": 48,
+        "blockSize": 19.2,
+        "pmStart": 3,
+        "pmEnd": 8,
+        "textAlign": "left",
+        "paragraphIndex": 0,
+        "isFirstLineOfParagraph": true,
+        "isLastLineOfParagraph": true,
+        "listPrefix": {
+          "glyph": "1.",
+          "indent": 0
+        },
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "First",
+            "sourceText": "First",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 3,
+            "pmEnd": 8,
+            "inlineSize": 48,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      },
+      {
+        "blockStart": 19.2,
+        "inlineSize": 57.6,
+        "blockSize": 19.2,
+        "pmStart": 12,
+        "pmEnd": 18,
+        "textAlign": "left",
+        "paragraphIndex": 1,
+        "isFirstLineOfParagraph": true,
+        "isLastLineOfParagraph": true,
+        "listPrefix": {
+          "glyph": "2.",
+          "indent": 0
+        },
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "Second",
+            "sourceText": "Second",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 12,
+            "pmEnd": 18,
+            "inlineSize": 57.6,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      },
+      {
+        "blockStart": 38.4,
+        "inlineSize": 48,
+        "blockSize": 19.2,
+        "pmStart": 22,
+        "pmEnd": 27,
+        "textAlign": "left",
+        "paragraphIndex": 2,
+        "isFirstLineOfParagraph": true,
+        "isLastLineOfParagraph": true,
+        "listPrefix": {
+          "glyph": "3.",
+          "indent": 0
+        },
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "Third",
+            "sourceText": "Third",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 22,
+            "pmEnd": 27,
+            "inlineSize": 48,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      }
+    ]
+  }
+}

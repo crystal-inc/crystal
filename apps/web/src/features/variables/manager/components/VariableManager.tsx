@@ -221,7 +221,7 @@ function ExpandedContent() {
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) {
-              void importVariables(doc, file).then((result) => {
+              importVariables(doc, file).then((result) => {
                 if (!result.ok) {
                   alert(result.error);
                   return;

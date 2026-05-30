@@ -1,0 +1,157 @@
+{
+  "id": "19-empty-paragraph",
+  "description": "Empty paragraph between two non-empty ones — checks the caret-tall empty-line height.",
+  "fragmentJson": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "attrs": {
+          "textAlign": "left",
+          "paragraphSpacing": 0,
+          "paragraphIndent": 0
+        },
+        "content": [
+          {
+            "type": "text",
+            "marks": [],
+            "text": "before"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "attrs": {
+          "textAlign": "left",
+          "paragraphSpacing": 0,
+          "paragraphIndent": 0
+        },
+        "content": []
+      },
+      {
+        "type": "paragraph",
+        "attrs": {
+          "textAlign": "left",
+          "paragraphSpacing": 0,
+          "paragraphIndent": 0
+        },
+        "content": [
+          {
+            "type": "text",
+            "marks": [],
+            "text": "after"
+          }
+        ]
+      }
+    ]
+  },
+  "options": {
+    "boxWidth": 400,
+    "boxHeight": 400,
+    "autoResize": "fixed",
+    "verticalAlign": "top",
+    "textTruncation": "none",
+    "maxLines": null
+  },
+  "baseline": {
+    "inlineSize": 57.6,
+    "blockSize": 57.6,
+    "truncated": false,
+    "writingMode": "horizontal-tb",
+    "lines": [
+      {
+        "blockStart": 0,
+        "inlineSize": 57.6,
+        "blockSize": 19.2,
+        "pmStart": 1,
+        "pmEnd": 7,
+        "textAlign": "left",
+        "paragraphIndex": 0,
+        "isFirstLineOfParagraph": true,
+        "isLastLineOfParagraph": true,
+        "listPrefix": null,
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "before",
+            "sourceText": "before",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 1,
+            "pmEnd": 7,
+            "inlineSize": 57.6,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      },
+      {
+        "blockStart": 19.2,
+        "inlineSize": 0,
+        "blockSize": 19.2,
+        "pmStart": 9,
+        "pmEnd": 9,
+        "textAlign": "left",
+        "paragraphIndex": 1,
+        "isFirstLineOfParagraph": true,
+        "isLastLineOfParagraph": true,
+        "listPrefix": null,
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": []
+      },
+      {
+        "blockStart": 38.4,
+        "inlineSize": 48,
+        "blockSize": 19.2,
+        "pmStart": 11,
+        "pmEnd": 16,
+        "textAlign": "left",
+        "paragraphIndex": 2,
+        "isFirstLineOfParagraph": true,
+        "isLastLineOfParagraph": true,
+        "listPrefix": null,
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "after",
+            "sourceText": "after",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 11,
+            "pmEnd": 16,
+            "inlineSize": 48,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      }
+    ]
+  }
+}

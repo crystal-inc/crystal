@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import type { FigmaNodeChange as NodeChange, FigmaNumberValue } from './parseFigFile';
+import { rgbaToHex, rgbaToHex8 } from '@repo/paint';
+import type { FigmaNodeChange as NodeChange, FigmaNumberValue, FigmaPaint } from './parseFigFile';
 import {
   textSchema,
   type TextComponent,
@@ -26,12 +27,23 @@ const fontWeightMap: Record<string, number> = {
   Heavy: 900,
 };
 
-function parseFontWeight(style: string | undefined): number {
+export function parseFontWeight(style: string | undefined): number {
   if (!style) return 400;
   for (const [key, weight] of Object.entries(fontWeightMap)) {
     if (style.includes(key)) return weight;
   }
   return 400;
+}
+
+/**
+ * Italic lives in the same `fontName.style` string as the weight (e.g.
+ * "Bold Italic", "Medium Italic"). The engine carries it as a separate
+ * `fontStyle` mark ('normal' | 'italic') which the doc scanners read to pick
+ * the italic atlas slot — so a `.fig` italic run must set it explicitly or it
+ * paints upright.
+ */
+export function parseFontStyle(style: string | undefined): 'normal' | 'italic' {
+  return style?.toLowerCase().includes('italic') ? 'italic' : 'normal';
 }
 
 /**
@@ -99,6 +111,18 @@ function convertLetterSpacing(ls: FigmaNumberValue | undefined): LetterSpacingVa
   }
 }
 
+/**
+ * Text color is a *fill* on the Figma text node, but the engine stores it as a
+ * `color` mark (hex). Use the first visible solid fill; default to black so
+ * unfilled text matches the schema default rather than rendering invisibly.
+ */
+function convertTextColor(paints: FigmaPaint[] | undefined): string {
+  const solid = paints?.find((p) => p.type === 'SOLID' && p.visible !== false && p.color);
+  if (!solid?.color) return '#000000';
+  const c = solid.color;
+  return rgbaToHex({ r: c.r, g: c.g, b: c.b, a: c.a ?? 1 });
+}
+
 function convertTextAlign(align: string | undefined): 'left' | 'center' | 'right' | 'justify' {
   switch (align) {
     case 'CENTER': return 'center';
@@ -146,16 +170,29 @@ function convertNumericOrNull(raw: unknown): number | null {
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
 }
 
+/**
+ * Finite number or a fallback. `?? fallback` lets `NaN`/`Infinity` through
+ * (they're not null/undefined); a single NaN in fontSize/spacing poisons the
+ * whole layout (NaN width/height, NaN written back to the transform), so every
+ * numeric field off a possibly-corrupt `.fig` source goes through this.
+ */
+function finiteOr(raw: unknown, fallback: number): number {
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback;
+}
+
 function convertBooleanOrNull(raw: unknown): boolean | null {
   return typeof raw === 'boolean' ? raw : null;
 }
 
 interface ExternalColor { r?: number; g?: number; b?: number; a?: number }
-function convertDecorationColor(raw: unknown): { r: number; g: number; b: number; a: number } | null {
+function convertDecorationColor(raw: unknown): string | null {
   if (!raw || typeof raw !== 'object') return null;
   const c = raw as ExternalColor;
   if (typeof c.r !== 'number' || typeof c.g !== 'number' || typeof c.b !== 'number') return null;
-  return { r: c.r, g: c.g, b: c.b, a: typeof c.a === 'number' ? c.a : 1 };
+  // Hex string (8-digit, alpha-preserving) to match how `color` is emitted.
+  // The renderer resolves textDecorationColor via parseColorToTint(string); an
+  // RGBA object there fails to parse and the decoration silently renders black.
+  return rgbaToHex8({ r: c.r, g: c.g, b: c.b, a: typeof c.a === 'number' ? c.a : 1 });
 }
 
 interface ExternalHyperlink { type?: string; url?: string; nodeID?: string; value?: string }
@@ -174,17 +211,18 @@ function convertHyperlink(raw: unknown): { type: 'url' | 'node'; value: string }
 }
 
 export function convertText(node: NodeChange): TextComponent {
-  const fontSize = node.fontSize ?? 14;
+  const fontSizeRaw = finiteOr(node.fontSize, 14);
+  const fontSize = fontSizeRaw > 0 ? fontSizeRaw : 14;
   const fontFamily = node.fontName?.family ?? 'Inter';
   const fontWeight = parseFontWeight(node.fontName?.style);
+  const fontStyle = parseFontStyle(node.fontName?.style);
   const lineHeight = convertLineHeight(node.lineHeight);
   const letterSpacing = convertLetterSpacing(node.letterSpacing);
   const textDecoration = convertTextDecoration(node.textDecoration);
   const textCase = convertTextCase(node.textCase);
   const textAlign = convertTextAlign(node.textAlignHorizontal);
-  const paragraphSpacing = node.paragraphSpacing ?? 0;
-  const paragraphIndent =
-    typeof node.paragraphIndent === 'number' ? node.paragraphIndent : 0;
+  const paragraphSpacing = finiteOr(node.paragraphSpacing, 0);
+  const paragraphIndent = finiteOr(node.paragraphIndent, 0);
   const characters = node.textData?.characters ?? '';
 
   // Decoration sub-marks default null (= no override).
@@ -197,10 +235,13 @@ export function convertText(node: NodeChange): TextComponent {
 
   // Build a PM JSON doc with one paragraph containing the character run,
   // then hydrate a fresh Y.XmlFragment with it.
+  const color = convertTextColor(node.fillPaints);
   const marks: { type: string; attrs: { value: unknown; variableRef: null } }[] = [
     { type: 'fontSize',       attrs: { value: fontSize,       variableRef: null } },
     { type: 'fontFamily',     attrs: { value: fontFamily,     variableRef: null } },
     { type: 'fontWeight',     attrs: { value: fontWeight,     variableRef: null } },
+    { type: 'fontStyle',      attrs: { value: fontStyle,      variableRef: null } },
+    { type: 'color',          attrs: { value: color,          variableRef: null } },
     { type: 'lineHeight',     attrs: { value: lineHeight,     variableRef: null } },
     { type: 'letterSpacing',  attrs: { value: letterSpacing,  variableRef: null } },
     { type: 'textDecoration', attrs: { value: textDecoration, variableRef: null } },
@@ -230,24 +271,28 @@ export function convertText(node: NodeChange): TextComponent {
 
   const paragraphAttrs = { textAlign, paragraphSpacing, paragraphIndent };
 
-  // listSpacing is read off the source node for completeness; it lives on
-  // list_item attrs, and today the importer always emits a single paragraph
-  // with no list wrapper, so there is no list_item to stamp it onto. Kept as
-  // a captured-but-unused expression so the static analyzer flags the unused
-  // read path if we ever drop it before learning to detect list structure.
-  void (typeof node.listSpacing === 'number' ? node.listSpacing : 0);
-
+  // `.fig` stores hard line breaks as line-break characters inside `characters`.
+  // The schema has no inline break node — the editor models each break as its
+  // own paragraph (Enter = new paragraph), and the layout only breaks BETWEEN
+  // paragraphs (an inline '\n' tokenizes as collapsible whitespace, not a
+  // break). So split into one paragraph per line; otherwise multi-line text
+  // imports collapsed onto a single line. `''.split(...)` yields `['']`, which
+  // keeps the empty-text case as one empty paragraph (PM needs >= 1 block).
+  //
+  // Split on every line-break code point \u2014 the set Python's str.splitlines()
+  // recognises, broader than JS's LineTerminator (\n \r U+2028 U+2029): CRLF
+  // (first, so it counts as one break not two), LF, CR, VT (U+000B), FF
+  // (U+000C), FS/GS/RS (U+001C-U+001E), NEL (U+0085), LS (U+2028), PS (U+2029).
+  // Figma emits \n (Enter) and U+2028 (Shift+Enter); the rest guard against
+  // text pasted in from other sources.
+  const lines = characters.split(/\r\n|[\n\r\v\f\x1c\x1d\x1e\u0085\u2028\u2029]/);
   const docJson = {
     type: 'doc',
-    content: [
-      {
-        type: 'paragraph',
-        attrs: paragraphAttrs,
-        content: characters.length > 0
-          ? [{ type: 'text', marks, text: characters }]
-          : [],
-      },
-    ],
+    content: lines.map((line) => ({
+      type: 'paragraph',
+      attrs: paragraphAttrs,
+      content: line.length > 0 ? [{ type: 'text', marks, text: line }] : [],
+    })),
   };
 
   // y-prosemirror requires a real Y.Doc; SceneGraph will round-trip the

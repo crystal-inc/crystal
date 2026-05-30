@@ -84,7 +84,7 @@ function applySingleIntent(
     // setEscapeLock is async but wrapped in a nested atomic — when called
     // inside the outer doc.atomic the writes run synchronously via the
     // reentrant fast path. Fire-and-forget is safe here.
-    void setEscapeLock({ nodeId: sourceId, parentId: oldParentId })
+    setEscapeLock({ nodeId: sourceId, parentId: oldParentId })
   }
 
   if (
@@ -92,7 +92,7 @@ function applySingleIntent(
     requireGraph().getNode(newParentId)?.type === 'frame' &&
     newParentId !== oldParentId
   ) {
-    void setEnterLock({ nodeId: sourceId, parentId: newParentId })
+    setEnterLock({ nodeId: sourceId, parentId: newParentId })
   }
 }
 
@@ -170,14 +170,14 @@ async function applyMultiIntent(
       graph.getNode(oldParentId)?.type === 'frame' &&
       targetParentId !== oldParentId
     ) {
-      void setEscapeLock({ nodeId: id, parentId: oldParentId })
+      setEscapeLock({ nodeId: id, parentId: oldParentId })
     }
     if (
       targetParentId &&
       graph.getNode(targetParentId)?.type === 'frame' &&
       targetParentId !== oldParentId
     ) {
-      void setEnterLock({ nodeId: id, parentId: targetParentId })
+      setEnterLock({ nodeId: id, parentId: targetParentId })
     }
   }
 }

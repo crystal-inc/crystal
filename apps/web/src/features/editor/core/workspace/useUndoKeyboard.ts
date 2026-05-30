@@ -1,4 +1,5 @@
 import type { WorkspaceDoc } from '@repo/workspace';
+import { hasMod } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
 import { useCallback } from 'react';
 import { isTypingInInput } from '@/shared/utils/keyboard';
@@ -16,8 +17,7 @@ import { isTypingInInput } from '@/shared/utils/keyboard';
 export function useUndoKeyboard(doc: WorkspaceDoc): void {
   useKeyDown(useCallback((e: KeyboardEvent) => {
     if (isTypingInInput(e.target)) return;
-    const meta = e.metaKey || e.ctrlKey;
-    if (!meta) return;
+    if (!hasMod(e)) return;
     if (e.key === 'z' && !e.shiftKey) {
       e.preventDefault();
       doc.undo.undo();

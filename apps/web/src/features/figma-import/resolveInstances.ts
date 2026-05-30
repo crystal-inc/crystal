@@ -9,6 +9,15 @@ export function guidKey(guid: FigmaGUID | undefined): string | null {
 }
 
 /**
+ * The main-component reference of an INSTANCE. Figma stores it on
+ * `symbolData.symbolID` (Sketch-era naming); we fall back to a top-level
+ * `componentID` for any source format that uses it.
+ */
+export function instanceComponentGuid(nc: FigmaNodeChange | undefined): FigmaGUID | undefined {
+  return nc?.symbolData?.symbolID ?? nc?.componentID;
+}
+
+/**
  * Fills `instance.mainComponentId` + `activeVariantId` on every node carrying
  * the `instance` component, using the supplied guid map to resolve the
  * Figma `componentID` reference to an engine variant id. Instances whose
@@ -24,7 +33,7 @@ export function resolveInstances(
   for (const node of nodes) {
     if (!hasComponent(node, 'instance')) continue;
     const nc = ncMap.get(node.id);
-    const targetKey = guidKey(nc?.componentID);
+    const targetKey = guidKey(instanceComponentGuid(nc));
     if (!targetKey) continue;
     const variantId = guidMap.get(targetKey);
     if (!variantId) continue;
