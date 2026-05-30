@@ -57,6 +57,8 @@
   --primary: #3550E0;
   --primary-hover: #2944C2;
   --primary-foreground: #ffffff;
+  /* Lighter end of the active-tool icon gradient (base --primary → this). */
+  --primary-grad-end: #6E86F2;
 
   /* Accent */
   --accent: #7c5bf5;
@@ -66,6 +68,8 @@
   /* AI accent — pink, dedicated to AI-only surfaces. */
   --ai: #DC8FE8;
   --ai-hover: #C870E0;
+  /* Lighter end of the AI icon gradient (base --ai → this). */
+  --ai-grad-end: #EFBDF4;
 
   /* Foreground (text) */
   --foreground: #111318;
@@ -195,6 +199,7 @@
   --primary: #6b8aff;
   --primary-hover: #839eff;
   --primary-foreground: #0f0f14;
+  --primary-grad-end: #9DB2FF;
 
   /* Accent */
   --accent: #9b7fff;
@@ -204,6 +209,7 @@
   /* AI accent — pink, slightly cooler for dark mode. */
   --ai: #E29AED;
   --ai-hover: #F1B0FF;
+  --ai-grad-end: #F1C2F8;
 
   /* Foreground (text) */
   --foreground: #eaedf3;
@@ -260,4 +266,17 @@
   );
   --primary-shadow:
     0 2px 8px rgba(107, 138, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+/* Active-tool / AI icon gradients — subtle 45° (base color → lighter, toward
+   top-left). Applied to the SVG descendant of an active toolbar button (blue)
+   or the AI sparkle (pink). The referenced <linearGradient> defs are mounted
+   once by PrimaryToolbar. */
+.tool-icon-gradient svg {
+  fill: url(#tool-icon-grad);
+  stroke: url(#tool-icon-grad);
+}
+.ai-icon-gradient svg {
+  fill: url(#ai-icon-grad);
+  stroke: url(#ai-icon-grad);
 }
