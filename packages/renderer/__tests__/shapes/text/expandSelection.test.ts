@@ -31,6 +31,17 @@ describe('expandSelectionToWord', () => {
     // Selects all 3 spaces
     expect(to - from).toBe(3);
   });
+
+  it('does not bisect a combining-mark grapheme (snaps to grapheme boundary)', () => {
+    // 'café' where é = 'e' + U+0301 (combining acute). The word-scan walks code
+    // units and treats the combining mark as a non-word char, so without the
+    // grapheme snap it selects 'cafe' (drops the accent) — bisecting 'é'.
+    const layout = layoutTextDoc(makeFragmentFromPlainText('cafe\u0301 latte'), NO_WRAP_OPTS);
+    const firstRun = layout.lines[0]!.runs[0]!;
+    const { from, to } = expandSelectionToWord({ pmPos: firstRun.pmStart, layout });
+    expect(from).toBe(firstRun.pmStart);
+    expect(to).toBe(firstRun.pmStart + 5); // 'café' = 5 code units, not 4
+  });
 });
 
 describe('expandSelectionToParagraph', () => {
