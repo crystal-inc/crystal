@@ -219,6 +219,13 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
         chars[key] = makeZeroExtentChar(cp, m);
         continue;
       }
+      if (m.width > pageWidth || m.height > pageHeight) {
+        // Larger than a whole atlas page — unpackable. Record an advance-only
+        // entry (renders blank) instead of letting allocCell throw and abort
+        // the ENTIRE font's bake. Pathological: a giant swash / broken outline.
+        chars[key] = makeZeroExtentChar(cp, m);
+        continue;
+      }
 
       const cell = allocator.allocCell(m.width, m.height);
       // Ensure the page buffer for the allocator's chosen page exists.
@@ -386,11 +393,12 @@ export function appendGlyphsToFont(
   const src = new Uint8Array(slice.sdfBitmaps);
 
   // Two-pass: pass 1 builds an in-memory plan (cell rects for each new
-  // glyph). If the allocator opens new pages during planning, pass 2
-  // grows `font.pages` to match before any blit. Speculative allocation
-  // (without state save/restore) keeps the inner loop simple — pageCount
-  // can only grow, and the planned cells already record the destination
-  // pageIndex so the blit pass uses the right target unambiguously.
+  // glyph). If the allocator opens new pages during planning, pass 2 grows
+  // `font.pages` to match before any blit. Pass 1 advances the allocator
+  // eagerly (cursor + page count), so snapshot first and restore on any abort
+  // — otherwise the consumed-but-unused cells leak and a later append reusing
+  // the same allocator packs different positions over them.
+  const allocSnapshot = allocator.snapshot();
   type PlanEntry = { cp: number; m: SdfGlyphMetrics; sourceOffset: number; cell: AtlasCellRect };
   const plan: PlanEntry[] = [];
   const zeroExtentNew: Array<{ cp: number; m: SdfGlyphMetrics }> = [];
@@ -400,7 +408,10 @@ export function appendGlyphsToFont(
     const key = String.fromCodePoint(cp);
     if (key in chars) continue; // already baked — skip
     const m = slice.metrics[i]!;
-    if (m.width === 0 || m.height === 0) {
+    // Zero-extent (whitespace/.notdef) OR larger than a whole atlas page
+    // (unpackable) — record an advance-only entry, never allocCell it (which
+    // would throw and force a full rebake for one bad glyph).
+    if (m.width === 0 || m.height === 0 || m.width > pageWidth || m.height > pageHeight) {
       zeroExtentNew.push({ cp, m });
       continue;
     }
@@ -463,8 +474,10 @@ export function appendGlyphsToFont(
     const pageTexture = font.pages[entry.cell.pageIndex]?.texture;
     if (!pageTexture) {
       // Defensive — the page-growth loop above ensures `font.pages` covers
-      // every planned pageIndex. If we still miss, abort rather than blit
-      // into a wrong (or freshly-evicted) source.
+      // every planned pageIndex. If we still miss, roll the allocator back to
+      // the pre-plan cursor (pass 1 already advanced it) and abort rather than
+      // blit into a wrong (or freshly-evicted) source.
+      allocator.restore(allocSnapshot);
       return false;
     }
     const source = pageTexture.source as BufferImageSource;

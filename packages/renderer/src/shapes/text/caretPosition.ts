@@ -1,6 +1,7 @@
 import type { LayoutLine, LayoutResult, LayoutRun } from './types';
 import { AUTO_LINE_HEIGHT_MULTIPLIER, DEFAULT_FONT_SIZE } from './measure';
 import { lineStartX } from './layout';
+import { graphemeBoundaries } from './graphemeBoundaries';
 
 const DEFAULT_COLOR = '#000000';
 
@@ -341,6 +342,20 @@ export function expandSelectionToWord(opts: ExpandSelectionOptions): { from: num
     while (start > 0 && !WORD_CHAR_RE.test(lineText[start - 1] ?? '')) start--;
     while (end < lineText.length && !WORD_CHAR_RE.test(lineText[end] ?? '')) end++;
   }
+
+  // Snap [start, end) to grapheme boundaries so a double-click on an astral
+  // char (emoji / ZWJ sequence / combining cluster) never bisects it into lone
+  // surrogates — the word-scan above walks UTF-16 code units, so it can land on
+  // a surrogate half and cut mid-grapheme.
+  const graphemeStarts = graphemeBoundaries(lineText);
+  for (let i = graphemeStarts.length - 1; i >= 0; i--) {
+    if (graphemeStarts[i]! <= start) { start = graphemeStarts[i]!; break; }
+  }
+  let snappedEnd = lineText.length;
+  for (const b of graphemeStarts) {
+    if (b >= end) { snappedEnd = b; break; }
+  }
+  end = snappedEnd;
 
   return {
     from: charToPos[start] ?? line.pmStart,

@@ -20,6 +20,21 @@ describe('AtlasPageAllocator', () => {
     expect(r3).toEqual({ pageIndex: 0, x: 94, y: 0, width: 20, height: 80 });
   });
 
+  it('snapshot/restore rolls the cursor back, including page advances', () => {
+    const a = new AtlasPageAllocator({ pageWidth: 100, pageHeight: 100, padding: 0 });
+    a.allocCell(40, 40); // (0,0), cursorX=40
+    const snap = a.snapshot();
+    // Speculatively allocate more — advances the cursor and opens a new page.
+    a.allocCell(40, 40); // (40,0)
+    a.allocCell(90, 90); // wraps then overflows the page → page 1
+    expect(a.pageCount).toBe(2);
+    // Roll back: the next alloc lands exactly where the first speculative one
+    // did, and pageCount returns to 1 — no leaked cells / phantom pages.
+    a.restore(snap);
+    expect(a.pageCount).toBe(1);
+    expect(a.allocCell(40, 40)).toEqual({ pageIndex: 0, x: 40, y: 0, width: 40, height: 40 });
+  });
+
   it('wraps to a new row when the next cell would exceed page width', () => {
     // pageWidth = 100 with no padding so we can hit the wrap deterministically.
     const a = new AtlasPageAllocator({ pageWidth: 100, pageHeight: 1024, padding: 0 });
