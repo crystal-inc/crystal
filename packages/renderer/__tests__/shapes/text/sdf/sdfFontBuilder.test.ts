@@ -171,6 +171,43 @@ describe('buildDynamicBitmapFont', () => {
     expect((result.font as any).opts.data.chars['B'].y).toBe(0);
   });
 
+  it('skips a glyph larger than the atlas page (advance-only) instead of aborting the whole bake', () => {
+    // Second glyph is 200×40 — wider than the 100px page. The old allocCell
+    // would throw and reject the entire font's bake; now it becomes an
+    // advance-only entry and the normal glyph still bakes.
+    const { sdfBitmaps, offsets } = rgbaSliceBytes([{ w: 30, h: 40 }, { w: 200, h: 40 }]);
+    const build = () =>
+      buildDynamicBitmapFont({
+        fontFamily: 'Oversized-MSDF',
+        slices: [
+          {
+            codepoints: [65, 66],
+            glyphIds: [65, 66],
+            metrics: [
+              { glyphId: 65, width: 30, height: 40, xOffset: 0, yOffset: 0, xAdvance: 32 },
+              { glyphId: 66, width: 200, height: 40, xOffset: 0, yOffset: 0, xAdvance: 210 },
+            ],
+            offsets,
+            sdfBitmaps,
+            glyphPathsSvg: ['', ''],
+          },
+        ],
+        sdfSize: 64,
+        pxRange: 4,
+        lineHeight: 70,
+        fontSize: 64,
+        baseLineOffset: 50,
+        pageWidth: 100,
+        pageHeight: 100,
+        upem: 2048,
+      });
+    expect(build).not.toThrow();
+    const chars = (build().font as any).opts.data.chars;
+    expect(chars['A']).toMatchObject({ id: 65, width: 30, height: 40, xAdvance: 32 });
+    // Oversized glyph: keeps layout-correct advance, but no atlas slot (blank).
+    expect(chars['B']).toMatchObject({ id: 66, xAdvance: 210, width: 0, height: 0 });
+  });
+
   it('emits zero-extent chars entries for whitespace glyphs (width=0/height=0) without consuming atlas space', () => {
     const { sdfBitmaps, offsets } = rgbaSliceBytes([{ w: 30, h: 40 }, { w: 0, h: 0 }]);
     const result = buildDynamicBitmapFont({

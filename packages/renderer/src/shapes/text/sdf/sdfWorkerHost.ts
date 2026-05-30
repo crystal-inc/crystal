@@ -77,6 +77,7 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
   let nextRequestId = 1;
   const pending = new Map<number, PendingRequest>();
   let destroyed = false;
+  let crashed = false;
 
   // Handshake gates. `workerReady` resolves on the `worker-ready` post
   // from the worker; `wasmReady` resolves on `init-wasm-ack`. `generate`
@@ -148,6 +149,25 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
     }
   };
 
+  // A worker thread crash (uncaught throw, WASM abort / OOM) fires `error` but
+  // posts no reply — so an in-flight `generate` would hang forever and the
+  // upstream coalescers would pin the font's slot to a dead promise. Reject
+  // everything in flight (and, via the `crashed` flag, every future call) so the
+  // caller's catch fires and can fall back / retry on a fresh host.
+  worker.onerror = (ev: ErrorEvent) => {
+    if (destroyed || crashed) return;
+    crashed = true;
+    const detail = typeof ev?.message === 'string' ? `: ${ev.message}` : '';
+    // Reuse the host-destroyed error — a crash makes the host unusable, same as
+    // teardown; no caller distinguishes the two, so a dedicated class isn't
+    // warranted. The message records that it was a crash.
+    const err = new SdfWorkerHostDestroyedError(`SDF worker crashed${detail}`);
+    workerReadyReject(err);
+    wasmReadyReject(err);
+    for (const p of pending.values()) p.reject(err);
+    pending.clear();
+  };
+
   return {
     async initWasm(bytes: ArrayBuffer): Promise<void> {
       if (destroyed) throw new SdfWorkerHostDestroyedError();
@@ -165,6 +185,10 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
       // worker. Callers don't need to sequence on `initWasm()` themselves.
       await wasmReady;
       if (destroyed) throw new SdfWorkerHostDestroyedError();
+      // A crash after wasmReady already resolved leaves `await wasmReady`
+      // passing — guard so a post-crash generate rejects instead of posting to
+      // a dead worker and hanging on a reply that never comes.
+      if (crashed) throw new SdfWorkerHostDestroyedError('SDF worker crashed');
       const result = new Promise<SdfGenResponse>((resolve, reject) => {
         if (destroyed) {
           reject(new SdfWorkerHostDestroyedError());

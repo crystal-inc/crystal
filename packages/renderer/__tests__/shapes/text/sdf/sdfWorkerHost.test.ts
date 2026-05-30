@@ -71,6 +71,45 @@ describe('createSdfWorkerHost', () => {
     expect(result.sdfBitmaps.byteLength).toBe(64 * 64 * 3 * 3);
   });
 
+  it('rejects in-flight and future generate calls when the worker crashes (no hang)', async () => {
+    let onmessage: ((ev: MessageEvent) => void) | null = null;
+    let onerror: ((ev: { message?: string }) => void) | null = null;
+    // A worker that acks the boot handshake but NEVER replies to `generate`
+    // (mirrors a crash mid-bake); the host learns of it only via `onerror`.
+    const worker = {
+      get onmessage() { return onmessage; },
+      set onmessage(h: ((ev: MessageEvent) => void) | null) {
+        onmessage = h;
+        if (h) queueMicrotask(() => h(new MessageEvent('message', { data: { type: 'worker-ready' } })));
+      },
+      get onerror() { return onerror; },
+      set onerror(h: ((ev: { message?: string }) => void) | null) { onerror = h; },
+      postMessage(msg: { type: string }) {
+        if (msg.type === 'init-wasm') {
+          queueMicrotask(() => onmessage?.(new MessageEvent('message', { data: { type: 'init-wasm-ack' } })));
+        }
+        // No reply to 'generate' — the worker has "crashed".
+      },
+      terminate() {},
+    };
+    const host = createSdfWorkerHost(worker as unknown as Worker);
+    await host.initWasm(new ArrayBuffer(8));
+    const req = {
+      fontKey: 'f', fontBuffer: new ArrayBuffer(10), glyphIds: [65], codepoints: [65],
+      axes: {}, sdfSize: 64, pxRange: 4,
+    };
+    const inFlight = host.generate(req);
+    // Let generate() create its pending entry, then crash the worker.
+    await Promise.resolve();
+    await Promise.resolve();
+    worker.onerror?.({ message: 'wasm abort' });
+    await expect(inFlight).rejects.toThrow(/crashed/);
+    // A subsequent generate rejects too — never posts to the dead worker.
+    await expect(
+      host.generate({ ...req, fontBuffer: new ArrayBuffer(10) }),
+    ).rejects.toThrow(/crashed/);
+  });
+
   it('handles concurrent requests with separate requestIds', async () => {
     const fakeWorker = new FakeWorker();
     const host = createSdfWorkerHost(fakeWorker as unknown as Worker);
