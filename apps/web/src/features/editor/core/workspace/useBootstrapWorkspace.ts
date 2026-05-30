@@ -46,6 +46,9 @@ type BootState =
 
 interface BootContext {
   doc: WorkspaceDoc;
+  /** AI agent entry from the install handle (null when AI isn't available).
+   *  Owned by the winning bootstrap — see the StrictMode race note below. */
+  runAgent: InstallHandle['runAgent'] | null;
   dispose: () => void;
 }
 
@@ -65,11 +68,14 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
           boot.dispose();
           return;
         }
-        // Winner: publish the doc to the global singleton, and remember to
-        // un-publish in our cleanup.
+        // Winner: publish the doc + AI handle to the global singletons, and
+        // remember to un-publish in our cleanup. (The loser's boot.dispose must
+        // NOT touch these — see the race note in bootstrapWorkspace.)
         setCurrentDoc(boot.doc);
+        useAiAgentStore.getState().setRunAgent(boot.runAgent);
         dispose = () => {
           setCurrentDoc(null);
+          useAiAgentStore.getState().setRunAgent(null);
           boot.dispose();
         };
         setResult({ state: 'ready', doc: boot.doc });
@@ -107,7 +113,6 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     const workspaceController = new AbortController();
     const surface = createWorkspaceSurface(doc, presenceProvider, workspaceController.signal);
     const aiHandle = installAiFromEnv(surface);
-    useAiAgentStore.getState().setRunAgent(aiHandle?.runAgent ?? null);
 
     // Best-effort — the editor is still fully functional if this fails.
     await stampWorkspaceIndex(workspaceId);
@@ -131,11 +136,11 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     // wired up in THIS bootstrap, are torn down here.
     return {
       doc,
+      runAgent: aiHandle?.runAgent ?? null,
       dispose: () => {
         sceneSync();
         pruningSync();
         activePageGuard();
-        useAiAgentStore.getState().setRunAgent(null);
         useActivePageStore.getState().setActivePageId(null);
         // Fire-and-forget: IDB teardown is async but we don't need to block
         // the effect cleanup on it.
@@ -158,6 +163,8 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
  * so the entire block tree-shakes out.
  */
 function installAiFromEnv(surface: Parameters<typeof installAi>[0]): InstallHandle | null {
+  // TEMP diagnostic — shows why AI may be unavailable (esp. in desktop/electron-vite).
+  console.info('[ai:diag] MODE=%s, moonshotKey=%s', env.MODE, env.VITE_MOONSHOT_API_KEY ? 'present' : 'MISSING');
   if (env.MODE === 'production') return null;
   const providers: AiProviders = {};
   if (env.VITE_MOONSHOT_API_KEY)  providers.moonshot  = { apiKey: env.VITE_MOONSHOT_API_KEY };

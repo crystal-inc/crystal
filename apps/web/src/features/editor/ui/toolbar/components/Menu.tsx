@@ -116,7 +116,7 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }
             className={cn(
               'flex items-center justify-center rounded-full transition-[width,height,color,background-color] duration-300 cursor-pointer',
               isCompact ? 'w-8 h-5 [&_svg]:!w-3.5 [&_svg]:!h-3.5' : 'w-8 h-8',
-              active ? 'text-primary [&_svg]:fill-current' : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
+              active ? 'text-primary tool-icon-gradient' : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
               className,
             )}
           >

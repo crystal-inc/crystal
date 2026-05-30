@@ -32,7 +32,7 @@ export function AiTool({ active = false, onClick }: AiToolProps) {
       className={`
         flex items-center justify-center w-10 h-10 rounded-full transition-colors duration-200 cursor-pointer
         ${active
-          ? 'text-ai [&_svg]:fill-current'
+          ? 'ai-icon-gradient'
           : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground'
         }
       `}

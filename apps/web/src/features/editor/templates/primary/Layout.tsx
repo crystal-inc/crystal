@@ -3,6 +3,7 @@ import { Panel } from '@/features/editor/ui/panel';
 import { PrimaryLayersPanel } from './LayersPanel';
 import { PrimaryPropertiesPanel } from './PropertiesPanel';
 import { PrimaryToolbar } from './Toolbar';
+import { AgentResponsePanel } from '@/features/editor/ui/toolbar/tools';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useNavigation } from '@/app/router';
@@ -88,6 +89,12 @@ function PrimaryEditor() {
               </Panel.Root>
             </Panel.Provider>
           </Editor.Content>
+          {/* AI agent narration — pinned to the canvas top-right, flush to the
+              LEFT of the 300px right panel (300 + 16px gap). Self-gates to
+              nothing when idle. */}
+          <div className="fixed top-4 right-[316px] z-30 w-80 max-w-[calc(100vw-580px)]">
+            <AgentResponsePanel />
+          </div>
           <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 scale-110 origin-bottom">
             <PrimaryToolbar />
           </div>

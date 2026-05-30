@@ -66,13 +66,24 @@ app.whenReady().then(() => {
   })
 })
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
+// Single-window design tool: closing the window quits the app on every platform
+// (including macOS, where the boilerplate default would otherwise keep the
+// process alive in the dock with no window — making it look like it "stays open").
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
+  console.log('[desktop] window-all-closed → app.quit()')
+  app.quit()
+})
+
+// Backstop EVERY quit path (window close AND Cmd+Q): a busy renderer (mid AI run /
+// an in-flight animation loop) can stall Electron's graceful shutdown in dev. Once
+// quit begins, GUARANTEE termination with a short hard-exit (no `.unref()` → the
+// timer is certain to fire and kill the process even if graceful quit is stuck).
+app.on('before-quit', () => {
+  console.log('[desktop] before-quit → 600ms hard-exit backstop')
+  setTimeout(() => {
+    console.log('[desktop] hard-exit')
+    app.exit(0)
+  }, 600)
 })
 
 // In this file you can include the rest of your app's specific main process
