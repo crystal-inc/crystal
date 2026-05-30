@@ -1,6 +1,8 @@
 import { useCallback } from 'react'
 import { useInspirationStore } from '@/features/editor/core/stores/inspiration'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
+import { useAiAgentStore } from '@/features/editor/core/stores/aiAgent'
+import { requireGraph } from '@/features/editor/core/stores/scene'
 import { closeInspiration } from '@/features/editor/core/operations/interactive/closeInspiration'
 import { useMountEffect } from '@repo/shared/react'
 import { useShallow } from 'zustand/react/shallow'
@@ -59,5 +61,28 @@ export function useInspirationSelectionSync(): void {
 
     sync()
     return useSelectionStore.subscribe(sync)
+  })
+}
+
+/**
+ * Watches the AI-run store for a freshly-stashed `inspiration-set` payload and
+ * opens the inspiration session for it — resolving `baseX` from the live scene
+ * graph (the drain site has no scene access). Marks the set consumed so it
+ * opens exactly once. Mount ONCE in the editor root. Side-effect only.
+ */
+export function useInspirationRun(): void {
+  useMountEffect(() => {
+    const sync = () => {
+      const { lastInspirationSet, consumeInspirationSet } = useAiAgentStore.getState()
+      if (lastInspirationSet === null) return
+
+      const { proposalIds, baseId } = lastInspirationSet
+      const baseX = requireGraph().getNode(baseId)?.components.transform?.x ?? 0
+      useInspirationStore.getState().open({ proposalIds, chosenId: baseId, baseX })
+      consumeInspirationSet()
+    }
+
+    sync()
+    return useAiAgentStore.subscribe(sync)
   })
 }

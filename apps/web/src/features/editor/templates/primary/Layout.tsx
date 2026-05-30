@@ -7,6 +7,7 @@ import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBoots
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useNavigation } from '@/app/router';
 import { ModeSwitcher } from '@/features/variables/mode-switcher/components/ModeSwitcher';
+import { InspirationBar } from '@/features/editor/ui/editor/inspiration/InspirationBar';
 import { VariableManager } from '@/features/variables/manager/components/VariableManager';
 import {
   VariableManagerVisibilityProvider,
@@ -74,6 +75,11 @@ function PrimaryEditor() {
               <ModeSwitcher />
               <div className="relative flex-1">
                 <Editor.Canvas />
+                {/* Inspiration phase chrome — centered at the top of the
+                    canvas, self-gates to nothing when no session is active. */}
+                <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
+                  <InspirationBar />
+                </div>
               </div>
             </div>
             <Panel.Provider side="right" defaultWidth={300}>
