@@ -54,6 +54,26 @@ describe('convertText — color from fill', () => {
   });
 });
 
+describe('convertText — font weight + style from fontName.style', () => {
+  it('parses italic out of the style string and sets the fontStyle mark', () => {
+    const marks = getRunMarks(convertText(makeNode({ fontName: { family: 'Inter', style: 'Bold Italic', postscript: 'Inter-BoldItalic' } })));
+    expect(findMark(marks, 'fontStyle')?.value).toBe('italic');
+    expect(findMark(marks, 'fontWeight')?.value).toBe(700);
+  });
+
+  it('sets fontStyle "italic" for a plain Italic style (weight stays 400)', () => {
+    const marks = getRunMarks(convertText(makeNode({ fontName: { family: 'Inter', style: 'Italic', postscript: 'Inter-Italic' } })));
+    expect(findMark(marks, 'fontStyle')?.value).toBe('italic');
+    expect(findMark(marks, 'fontWeight')?.value).toBe(400);
+  });
+
+  it('defaults fontStyle to "normal" for upright styles and when fontName is absent', () => {
+    const upright = getRunMarks(convertText(makeNode({ fontName: { family: 'Inter', style: 'Regular', postscript: 'Inter-Regular' } })));
+    expect(findMark(upright, 'fontStyle')?.value).toBe('normal');
+    expect(findMark(getRunMarks(convertText(makeNode())), 'fontStyle')?.value).toBe('normal');
+  });
+});
+
 describe('convertText — autoResize 4-state mapping', () => {
   it('maps NONE to fixed', () => {
     expect(convertText(makeNode({ textAutoResize: 'NONE' })).autoResize).toBe('fixed');
@@ -271,5 +291,41 @@ describe('convertText — hyperlink', () => {
     };
     const marks = getRunMarks(convertText(node));
     expect(findMark(marks, 'hyperlink')?.value).toEqual({ type: 'node', value: 'node-123' });
+  });
+});
+
+describe('convertText — multi-line splits into one paragraph per line', () => {
+  function getParagraphs(node: ReturnType<typeof convertText>): ParagraphJson[] {
+    const json = yXmlFragmentToProsemirrorJSON(node.doc) as { content?: ParagraphJson[] };
+    return json.content ?? [];
+  }
+
+  it('splits \\n into one paragraph per line, preserving order', () => {
+    const paras = getParagraphs(convertText(makeNode({ textData: { characters: 'Line1\nLine2\nLine3' } })));
+    expect(paras).toHaveLength(3);
+    expect(paras[0]?.content?.[0]?.text).toBe('Line1');
+    expect(paras[1]?.content?.[0]?.text).toBe('Line2');
+    expect(paras[2]?.content?.[0]?.text).toBe('Line3');
+  });
+
+  it('splits on the U+2028 line separator (Figma soft break)', () => {
+    const paras = getParagraphs(convertText(makeNode({ textData: { characters: 'A\u2028B' } })));
+    expect(paras).toHaveLength(2);
+    expect(paras[0]?.content?.[0]?.text).toBe('A');
+    expect(paras[1]?.content?.[0]?.text).toBe('B');
+  });
+
+  it('counts CRLF as a single break and yields a blank paragraph for empty lines', () => {
+    const paras = getParagraphs(convertText(makeNode({ textData: { characters: 'A\r\n\r\nB' } })));
+    expect(paras).toHaveLength(3);
+    expect(paras[0]?.content?.[0]?.text).toBe('A');
+    expect(paras[1]?.content ?? []).toHaveLength(0);
+    expect(paras[2]?.content?.[0]?.text).toBe('B');
+  });
+
+  it('keeps a single empty paragraph for empty text', () => {
+    const paras = getParagraphs(convertText(makeNode({ textData: { characters: '' } })));
+    expect(paras).toHaveLength(1);
+    expect(paras[0]?.content ?? []).toHaveLength(0);
   });
 });

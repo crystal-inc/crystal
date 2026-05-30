@@ -82,8 +82,8 @@ interface EditingStoreState {
    * fragment), then microtask-queues a combined atomic that clears the
    * editingSession slot AND runs the universal empty-node cleanup.
    * Combined into a single stack item so cmd+z restores the node and the
-   * editing-session in one step (matching Figma's "undo delete → back in
-   * editing" UX).
+   * editing-session in one step (matching the "undo delete → back in
+   * editing" convention).
    */
   exitEditing: () => void;
   /**
@@ -151,9 +151,9 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     // mount/unmount cycle. Practically requires a sub-100ms enter-exit
     // dance — humans don't usually trigger this, but synthetic test
     // sequences can.
-    void doc.atomic('Enter editing', () => {
+    doc.atomic('Enter editing', () => {
       doc.setLocalEditingNodeId(nodeId);
-    }).catch((error) => {
+    }).catch((error: unknown) => {
       console.error('[editing] enterEditing atomic failed', error);
     });
   },
@@ -173,8 +173,8 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     // typically updates selection AFTER calling exitEditing (clicking
     // outside changes `selectedIds`). Without the override, undo would
     // restore the post-click selection, not the editing-target. With it,
-    // cmd+z lands selection back on T (Figma-style undo of a
-    // delete-empty-text).
+    // cmd+z lands selection back on T (the conventional undo behaviour
+    // for delete-empty-text).
     const preState = captureSelectionSnapshot();
 
     // Sync-flip so the PM EditorView React effect unmounts and the
@@ -184,10 +184,10 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     set({ nodeId: null, lastEntrySource: null, ...CLEAR_CURSOR });
 
     queueMicrotask(() => {
-      void atomicWithPreSelectionSnapshot(doc, 'Exit editing', preState, () => {
+      atomicWithPreSelectionSnapshot(doc, 'Exit editing', preState, () => {
         doc.setLocalEditingNodeId(null);
         maybeCleanupNode(ctx.graph, ctx.nodeId);
-      }).catch((error) => {
+      }).catch((error: unknown) => {
         console.error('[editing] exitEditing atomic failed', error);
       });
     });

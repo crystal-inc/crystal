@@ -1,7 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
 import { getMeasureContext, measureRunWidth } from '../../../src/shapes/text/measure';
+import type { LayoutOptions } from '../../../src/shapes/text/types';
 import { makeFragmentFromPlainText, makeFragmentFromSpec, NO_WRAP_OPTS } from './_fixtures';
+
+/** True if `s` contains an unpaired UTF-16 surrogate (a split astral glyph). */
+function hasLoneSurrogate(s: string): boolean {
+  for (const ch of s) {
+    const cp = ch.codePointAt(0)!;
+    if (cp >= 0xd800 && cp <= 0xdfff) return true;
+  }
+  return false;
+}
 
 describe('wrap.ts graphemeToCodeUnit', () => {
   it('populates one grapheme per ASCII char', () => {
@@ -91,5 +101,30 @@ describe('wrap.ts glyphAdvances', () => {
     const ctx = getMeasureContext();
     const measured = measureRunWidth(ctx, 'a😀b', LS);
     expect(measured).toBeCloseTo(lastAdvance, 3);
+  });
+});
+
+describe('wrap.ts charBreak — grapheme-safe line breaking', () => {
+  // Narrow fixed box so a long unbroken token (no spaces) is forced through
+  // the char-break path. Width < one emoji's measured width so even a single
+  // grapheme must be force-emitted.
+  const NARROW: LayoutOptions = {
+    boxWidth: 12,
+    boxHeight: 1000,
+    autoResize: 'fixed',
+    verticalAlign: 'top',
+    textTruncation: 'none',
+    maxLines: null,
+  };
+
+  // Regression: the old `charBreak` binary-searched raw code-unit indices, so a
+  // surrogate pair could be cut in half — leaving a lone high surrogate on one
+  // line and an orphan low surrogate on the next (both render as .notdef). The
+  // grapheme-snapped break must keep each emoji whole and lose no code units.
+  it('never splits an emoji surrogate pair across a char-break', () => {
+    const layout = layoutTextDoc(makeFragmentFromPlainText('😀😀😀😀'), NARROW);
+    const texts = layout.lines.flatMap((l) => l.runs.map((r) => r.text));
+    expect(texts.join('')).toBe('😀😀😀😀');
+    for (const t of texts) expect(hasLoneSurrogate(t)).toBe(false);
   });
 });

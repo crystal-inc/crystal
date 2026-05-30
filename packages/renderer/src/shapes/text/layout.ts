@@ -7,7 +7,11 @@ import type {
   LineHeightValue,
   TextAlign,
 } from './types';
-import { resolveLineHeight } from './measure';
+import {
+  DEFAULT_FONT_FAMILY,
+  DEFAULT_FONT_WEIGHT,
+} from '@repo/engine/nodes';
+import { AUTO_LINE_HEIGHT_MULTIPLIER, DEFAULT_FONT_SIZE, resolveLineHeight } from './measure';
 import { wrapRunsIntoLines } from './wrap';
 import { computeAlignmentOffset, computeJustifySlack } from './align';
 import { applyTruncation } from './truncate';
@@ -15,6 +19,7 @@ import { applyVerticalAlign } from './verticalAlign';
 import { collectParagraphs, type Block } from './layoutInternals/collectParagraphs';
 import { computeListInfo } from './layoutInternals/computeListInfo';
 import { extractRuns } from './layoutInternals/extractRuns';
+import { splitRunsByCoverage } from './layoutInternals/coverageSplit';
 
 export type { LayoutOptions, LayoutResult, LayoutLine, LayoutRun } from './types';
 
@@ -40,7 +45,16 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
   for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
     const { block, ancestors, paragraphIndex, isFirstParagraphInListItem, pmContentStart } =
       paragraphs[pIdx]!;
-    const unwrappedRuns = extractRuns(block, pmContentStart);
+    // Step 1 — extract a flat sequence of runs from PM content (one
+    // UnwrappedRun per text node, each carrying its resolved marks).
+    // Step 2 — split runs by font coverage. Where the primary font lacks
+    // a glyph for a grapheme cluster, the cluster swaps to a fallback
+    // font (Inter same weight+italic for most cases; Noto Sans JP/SC/KR
+    // for CJK). Cluster-aware (combining marks, ZWJ emoji, variation
+    // selectors stay together). Cold-start (harfbuzzjs not loaded yet)
+    // passes runs through unchanged; FOUT mitigation in TextShape handles
+    // render.
+    const unwrappedRuns = splitRunsByCoverage(extractRuns(block, pmContentStart));
 
     const listInfo = computeListInfo(ancestors);
     const paragraphSpacing = Number(block.attrs?.paragraphSpacing ?? 0);
@@ -188,14 +202,23 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
 
 function defaultEmptyLineHeight(paragraph: Block): number {
   // An empty paragraph still needs a caret-tall line. Honour the first run's
-  // marks if present, otherwise fall back to 16px * 1.2.
+  // marks if present, otherwise fall back to DEFAULT_FONT_SIZE * AUTO_LINE_HEIGHT_MULTIPLIER.
   const first = (paragraph.content ?? [])[0];
   if (first && first.type === 'text') {
     const marks = Object.fromEntries((first.marks ?? []).map((m) => [m.type, m.attrs?.value]));
-    const fontSize = (marks.fontSize as number) ?? 16;
-    return resolveLineHeight(marks.lineHeight as LineHeightValue | undefined, fontSize);
+    const fontSize = (marks.fontSize as number) ?? DEFAULT_FONT_SIZE;
+    const fontFamily = (marks.fontFamily as string) ?? DEFAULT_FONT_FAMILY;
+    const fontWeight = (marks.fontWeight as number) ?? DEFAULT_FONT_WEIGHT;
+    const fontItalic = (marks.fontStyle as string) === 'italic';
+    return resolveLineHeight(
+      marks.lineHeight as LineHeightValue | undefined,
+      fontSize,
+      fontFamily,
+      fontWeight,
+      fontItalic,
+    );
   }
-  return 16 * 1.2;
+  return DEFAULT_FONT_SIZE * AUTO_LINE_HEIGHT_MULTIPLIER;
 }
 
 /**

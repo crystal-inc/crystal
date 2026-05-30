@@ -111,4 +111,5 @@ describe('output conversions', () => {
     expect(cssToPixi('not-a-color')).toBe(0x000000);
     expect(cssToPixi('')).toBe(0x000000);
   });
+
 });

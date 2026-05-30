@@ -1,23 +1,66 @@
 import type { LetterSpacingValue, LineHeightValue } from './types';
 import { graphemeBoundaries } from './graphemeBoundaries';
+import { getCachedMsdfBitmapFontByFamily } from './keys';
+import { getMsdfFontFamily } from './msdf';
 
 /**
- * Typographic-default multiplier applied when lineHeight is `{ unit: 'auto' }`.
- * Matches CSS's `line-height: normal` for most western fonts.
+ * Typographic-default multiplier applied when lineHeight is `{ unit: 'auto' }`
+ * AND the font's BitmapFont isn't yet loaded. Matches CSS's `line-height:
+ * normal` rough average for western fonts. Real per-font line heights vary
+ * (Inter ≈ 1.205, Roboto ≈ 1.17, Pacifico ≈ 1.3) — this constant is the
+ * cold-start fallback ONLY; once the MSDF BitmapFont registers, we read
+ * its exact `lineHeight` ratio.
  */
 export const AUTO_LINE_HEIGHT_MULTIPLIER = 1.2;
 
 /**
+ * Default font size (px) used as the cold-start fallback when no `fontSize`
+ * mark is resolvable — empty-paragraph line-height seeding (`layout.ts`) and
+ * caret sizing with no adjacent run (`caretPosition.ts`). Matches the text
+ * schema's default `fontSize`.
+ */
+export const DEFAULT_FONT_SIZE = 16;
+
+/**
  * Resolve a `lineHeight` mark value to a pixel height.
  *
- * - `auto`     → fontSize * 1.2
+ * - `auto`     → font's own lineHeight (from BitmapFont metrics) scaled to
+ *                `fontSize`, OR `fontSize * 1.2` when the BitmapFont isn't
+ *                registered yet (cold-start fallback)
  * - `px`       → value (clamped to 0 minimum)
  * - `percent`  → fontSize * (value / 100)
+ *
+ * The `auto` path consults `font.lineHeight / font.baseMeasurementFontSize`
+ * to match the EXACT line height the BitmapText renderer will use. Without
+ * this, the layout reserves e.g. 19.2px (1.2 × 16) while the renderer
+ * actually paints into 19.25px (Inter's 77/64 × 16) — descenders extend
+ * below the auto-height box by ~0.5px, visible as glyph overflow in
+ * single-line auto-hugged text.
  */
-export function resolveLineHeight(value: LineHeightValue | undefined, fontSize: number): number {
-  if (!value || value.unit === 'auto') return fontSize * AUTO_LINE_HEIGHT_MULTIPLIER;
-  if (value.unit === 'px') return Math.max(0, value.value);
-  return fontSize * (value.value / 100);
+export function resolveLineHeight(
+  value: LineHeightValue | undefined,
+  fontSize: number,
+  fontFamily?: string,
+  fontWeight?: number,
+  fontItalic?: boolean,
+): number {
+  if (value && value.unit === 'px') return Math.max(0, value.value);
+  if (value && value.unit === 'percent') return fontSize * (value.value / 100);
+
+  // `auto` (or undefined) path — query the font's actual lineHeight.
+  if (fontFamily !== undefined && fontWeight !== undefined && fontItalic !== undefined) {
+    const bitmapFontFamily = getMsdfFontFamily(fontFamily, fontWeight, fontItalic);
+    if (bitmapFontFamily) {
+      const font = getCachedMsdfBitmapFontByFamily(bitmapFontFamily);
+      if (font && font.baseMeasurementFontSize > 0) {
+        return fontSize * (font.lineHeight / font.baseMeasurementFontSize);
+      }
+    }
+  }
+  // Cold-start fallback — font's BitmapFont not yet registered. The
+  // existing `onMsdfRegistered` listener fires recompute when it lands,
+  // and the next layout pass picks up the real lineHeight.
+  return fontSize * AUTO_LINE_HEIGHT_MULTIPLIER;
 }
 
 /**
@@ -48,7 +91,7 @@ export function applyTextCase(text: string, textCase: string): string {
   return text;
 }
 
-export interface MeasureContext {
+interface MeasureContext {
   font: string;
   measureText(text: string): { width: number };
 }
@@ -57,7 +100,7 @@ export interface MeasureContext {
  * Estimate text width when no canvas is available (jsdom / SSR). The 0.6
  * coefficient is a reasonable average for proportional fonts at common sizes.
  */
-export class EstimatedMeasureContext implements MeasureContext {
+class EstimatedMeasureContext implements MeasureContext {
   private _font = '';
   private avgCharWidth = 8;
 
@@ -120,4 +163,39 @@ export function measureRunWidth(
   if (letterSpacing === 0) return base;
   const graphemeCount = graphemeBoundaries(text).length;
   return base + Math.max(0, graphemeCount - 1) * letterSpacing;
+}
+
+/**
+ * Per-grapheme cumulative advances for a run, with one `letterSpacing` gap
+ * added at each grapheme boundary after the first. Returns the grapheme start
+ * offsets, the cumulative advance after each grapheme, and the run's total
+ * `inlineSize` (the last advance, or 0 for empty text).
+ *
+ * This is the single source of the per-grapheme metrics walk that BOTH
+ * `wrap.ts`'s `buildRunsFromGlyphs` and `truncate.ts`'s `rebuildRun` need — the
+ * two must agree glyph-for-glyph or wrap-fit / ellipsis-fit drift from the
+ * laid-out geometry. The caller sets `ctx.font` (via `buildCanvasFontString`)
+ * first. Per-grapheme segment measurement accepts kerning loss between
+ * graphemes (sub-pixel for the Canvas2D v1 backend); a shaping engine would
+ * return per-glyph advances directly.
+ */
+export function computeGlyphAdvances(
+  ctx: MeasureContext,
+  text: string,
+  letterSpacing: number,
+): { graphemeStarts: number[]; glyphAdvances: number[]; inlineSize: number } {
+  const graphemeStarts = graphemeBoundaries(text);
+  const glyphAdvances: number[] = [];
+  let prev = 0;
+  let cumWidth = 0;
+  for (let g = 0; g < graphemeStarts.length; g++) {
+    const end = g + 1 < graphemeStarts.length ? graphemeStarts[g + 1]! : text.length;
+    const segWidth = ctx.measureText(text.slice(prev, end)).width;
+    cumWidth += segWidth + (g > 0 ? letterSpacing : 0);
+    glyphAdvances.push(cumWidth);
+    prev = end;
+  }
+  const inlineSize =
+    graphemeStarts.length === 0 ? 0 : glyphAdvances[glyphAdvances.length - 1]!;
+  return { graphemeStarts, glyphAdvances, inlineSize };
 }
