@@ -15,7 +15,7 @@ import type { AppConfig } from '../../shared/config/env'
  *  - a per-request `logger` override (the request-scoped pino child carrying `reqId`), so any
  *    scoped resolution that depends on `logger` logs with request context,
  *  - `GET /health` -> `{ status: 'ok' }`,
- *  - the passed-in oRPC router mounted via `RPCHandler` under `/rpc` (so e.g. `POST /rpc/renderWebLayers`),
+ *  - the passed-in oRPC router mounted via `RPCHandler` under `/rpc` (so e.g. `POST /rpc/capture/renderWebLayers`),
  *    handed the request scope as its oRPC context so the handler resolves per-request dependencies.
  *
  * This platform server is feature-agnostic: the composition root (`main/`) builds the feature

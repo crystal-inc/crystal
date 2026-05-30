@@ -17,7 +17,8 @@ const os = implement(apiContract.capture).$context<CaptureRouterContext>()
  * an `ORPCError` carrying the SAME stable `code` and HTTP status, so transport responses are
  * predictable for clients/tests.
  *
- * Derived RPC route (RPCHandler under prefix `/rpc`): `POST /rpc/renderWebLayers`
+ * This builds the capture SUB-router (`{ renderWebLayers }`); `main/router.ts` nests it under
+ * `capture`, so the RPCHandler (prefix `/rpc`) serves `POST /rpc/capture/renderWebLayers`.
  *   request  body: {"json": <input>}
  *   success  body: {"json": <CaptureResult>}            status 200
  *   error    body: {"json": {"defined":false,"code","status","message"}}  status = err.httpStatus
