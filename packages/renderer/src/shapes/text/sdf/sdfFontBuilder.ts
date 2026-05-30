@@ -219,6 +219,13 @@ export function buildDynamicBitmapFont(input: BuildDynamicBitmapFontInput): Buil
         chars[key] = makeZeroExtentChar(cp, m);
         continue;
       }
+      if (m.width > pageWidth || m.height > pageHeight) {
+        // Larger than a whole atlas page — unpackable. Record an advance-only
+        // entry (renders blank) instead of letting allocCell throw and abort
+        // the ENTIRE font's bake. Pathological: a giant swash / broken outline.
+        chars[key] = makeZeroExtentChar(cp, m);
+        continue;
+      }
 
       const cell = allocator.allocCell(m.width, m.height);
       // Ensure the page buffer for the allocator's chosen page exists.
@@ -401,7 +408,10 @@ export function appendGlyphsToFont(
     const key = String.fromCodePoint(cp);
     if (key in chars) continue; // already baked — skip
     const m = slice.metrics[i]!;
-    if (m.width === 0 || m.height === 0) {
+    // Zero-extent (whitespace/.notdef) OR larger than a whole atlas page
+    // (unpackable) — record an advance-only entry, never allocCell it (which
+    // would throw and force a full rebake for one bad glyph).
+    if (m.width === 0 || m.height === 0 || m.width > pageWidth || m.height > pageHeight) {
       zeroExtentNew.push({ cp, m });
       continue;
     }
