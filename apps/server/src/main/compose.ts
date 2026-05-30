@@ -39,7 +39,8 @@ export function composeContainer(config: AppConfig): AwilixContainer {
   //   - documents  → registerDocumentsModule  (features/documents/documents.module.ts)
   //   - ai         → registerAiModule         (features/ai/ai.module.ts)
   //   - assets     → registerAssetsModule     (features/assets/assets.module.ts)
+  //   - exports    → registerExportsModule    (features/exports/exports.module.ts)
   //
-  // Still pure `.gitkeep` placeholders (no skeleton yet): web-import, exports, comments, billing.
+  // Still pure `.gitkeep` placeholders (no skeleton yet): web-import, comments, billing.
   return container
 }
