@@ -329,3 +329,29 @@ describe('convertText — multi-line splits into one paragraph per line', () => 
     expect(paras[0]?.content ?? []).toHaveLength(0);
   });
 });
+
+describe('convertText — numeric fields guard against NaN / non-finite', () => {
+  function withNumber(field: string, value: number): FigmaNodeChange {
+    const node = makeNode() as FigmaNodeChange;
+    (node as unknown as Record<string, number>)[field] = value;
+    return node;
+  }
+
+  it('falls back to 14 when fontSize is NaN (?? does not catch NaN)', () => {
+    expect(findMark(getRunMarks(convertText(withNumber('fontSize', NaN))), 'fontSize')?.value).toBe(14);
+  });
+  it('falls back to 14 when fontSize is 0, negative, or Infinity', () => {
+    for (const bad of [0, -12, Infinity]) {
+      expect(findMark(getRunMarks(convertText(withNumber('fontSize', bad))), 'fontSize')?.value).toBe(14);
+    }
+  });
+  it('keeps a valid fractional fontSize', () => {
+    expect(findMark(getRunMarks(convertText(withNumber('fontSize', 10.5))), 'fontSize')?.value).toBe(10.5);
+  });
+  it('defaults paragraphSpacing and paragraphIndent to 0 when NaN', () => {
+    const para = getParagraph(convertText(withNumber('paragraphSpacing', NaN)));
+    expect(para.attrs?.paragraphSpacing).toBe(0);
+    const para2 = getParagraph(convertText(withNumber('paragraphIndent', NaN)));
+    expect(para2.attrs?.paragraphIndent).toBe(0);
+  });
+});
