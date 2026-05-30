@@ -39,6 +39,13 @@ export interface SceneGraphLike {
   getVersion(): number;
   /** Ids changed during the most recent observer batch. Empty outside a batch. */
   getRecentChangedNodeIds(): ReadonlySet<string>;
+  /**
+   * Per-node component keys touched by incremental edits since the last call —
+   * the precise companion to `getRecentChangedNodeIds()`. Nodes added /
+   * recreated / removed are ABSENT (treated as full updates by consumers).
+   * Drains (swap-and-clears) on read, in lockstep with the id accumulator.
+   */
+  getRecentTouchedComponents(): ReadonlyMap<string, ReadonlySet<keyof NodeComponents>>;
 
   // --- Writes ---
   addNode(node: BaseNode, parentId?: string | null, index?: number): void;
