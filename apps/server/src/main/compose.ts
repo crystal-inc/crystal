@@ -25,5 +25,20 @@ export function composeContainer(config: AppConfig): AwilixContainer {
     secretsProvider: asValue(createEnvSecretsProvider(config)),
   })
   registerCaptureModule(container)
+
+  // ── Scaffolded-but-UNWIRED features ───────────────────────────────────────────────────────────
+  // The following features have EXTENSIVE hexagonal skeletons (domain types + ports, application
+  // use-case stubs, outbound adapter stubs, an inbound router stub, and a ready `register*Module`)
+  // but are intentionally NOT registered here and NOT mounted by the transport. Every stub method
+  // throws `not implemented`, so the server boots and behaves exactly as before. Flip one on by
+  // importing its `register*Module` and calling it below (and mounting its router in `main/api.ts`)
+  // once the feature's logic is built:
+  //
+  //   - auth       → registerAuthModule       (features/auth/auth.module.ts)
+  //   - realtime   → registerRealtimeModule   (features/realtime/realtime.module.ts)
+  //   - documents  → registerDocumentsModule  (features/documents/documents.module.ts)
+  //
+  // Still pure `.gitkeep` placeholders (no skeleton yet): web-import, ai, assets, exports,
+  // comments, billing.
   return container
 }
