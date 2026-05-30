@@ -56,10 +56,11 @@ export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;
 export const CONTAINER_LABEL_COLOR_DARK = 0xb3b3b3;
 export const CONTAINER_LABEL_HOVER_ALPHA = 0.7;
 
-// Shared AI "generation theatre" accent — rose-pink. The AI presence treatments
-// (the image placeholder + the roving cursor) read from this single constant so
-// the theatre stays visually unified.
-export const AI_PINK = 0xec4899; // rose-500
+// Shared AI "generation theatre" accent — matches the AI icon in the input (the
+// `--ai` theme token, #DC8FE8 orchid). EVERY AI presence treatment (animated
+// streak border, plain child border, image placeholder, cursor) reads from this
+// single constant so the theatre is ONE unified AI colour.
+export const AI_PINK = 0xdc8fe8; // --ai (AI icon orchid)
 
 // Generating overlay — the AI "generation theatre" treatment drawn over
 // `ai/generating/*` keyed presence by `GeneratingOverlayRenderer` (UI layer),
@@ -81,7 +82,7 @@ export const SKELETON_BORDER_RADIUS = 2;
 // middle, fading to transparent at both ends) that slowly travels AROUND the
 // perimeter; the rest of the outline is transparent. Drawn per segment: each
 // segment's alpha = the nearest comet's falloff at that perimeter fraction.
-export const GENERATING_BORDER_COLOR = 0xd946ef; // fuchsia-pink streak
+export const GENERATING_BORDER_COLOR = AI_PINK; // unified AI colour (was a separate fuchsia)
 export const GENERATING_BORDER_WIDTH = 1;
 /** Peak alpha at a streak's center (fades to 0 at its ends). */
 export const GENERATING_BORDER_PEAK_ALPHA = 1;

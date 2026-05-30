@@ -17,12 +17,12 @@ import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations
 import { cssToPixi } from '@repo/paint';
 
 /**
- * Selection highlight color while AI mode is on — pink (#ec4899), matching the
- * renderer's AI "generation theatre" accent (`AI_PINK`). Signals to the user
- * that the current selection is what they're talking to the AI about, and keeps
- * AI selection unified with the generating overlay + cursor color.
+ * Selection highlight color while AI mode is on — the AI icon orchid (#DC8FE8,
+ * the `--ai` token), matching the renderer's AI "generation theatre" accent
+ * (`AI_PINK`) + the AI icon in the input. Signals the current selection is what
+ * you're talking to the AI about, and keeps every AI colour unified.
  */
-export const AI_SELECTION_COLOR = cssToPixi('#ec4899');
+export const AI_SELECTION_COLOR = cssToPixi('#DC8FE8');
 
 let cachedTheme: string | null = null;
 let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null = null;
