@@ -9,6 +9,10 @@ describe('loaderDotIndex', () => {
     expect(loaderDotIndex(310, 150, 3)).toBe(2);
     expect(loaderDotIndex(460, 150, 3)).toBe(0); // wrap
   });
+  it('returns 0 when stepMs or count is non-positive (guard)', () => {
+    expect(loaderDotIndex(100, 0, 3)).toBe(0);
+    expect(loaderDotIndex(100, 150, 0)).toBe(0);
+  });
 });
 describe('dotColors', () => {
   it('colours exactly the active index AI-pink, the rest idle', () => {
