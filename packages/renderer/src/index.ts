@@ -57,6 +57,7 @@ export { KeyboardHandler } from './shortcuts/KeyboardHandler';
 export { EyedropperHandler } from './interactions/EyedropperHandler';
 export { PenCreationHandler } from './interactions/handlers/PenCreationHandler';
 export { PencilCreationHandler } from './interactions/handlers/PencilCreationHandler';
+export { InspirationRailHandler } from './interactions/handlers/InspirationRailHandler';
 
 // Shapes
 export { ShapeFactory } from './shapes/ShapeFactory';
