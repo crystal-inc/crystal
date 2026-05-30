@@ -42,9 +42,9 @@ const serverSchema = {
 } as const
 
 export interface AppConfig {
-  env: 'development' | 'test' | 'production'
+  env: z.infer<typeof NodeEnvSchema>
   port: number
-  logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace'
+  logLevel: z.infer<typeof LogLevelSchema>
   capture: { browserbaseApiKey: string; browserbaseProjectId: string }
   /** Server-side provider secrets (optional until a proxy feature consumes them). */
   secrets: {
