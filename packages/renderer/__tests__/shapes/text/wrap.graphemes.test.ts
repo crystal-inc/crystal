@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
 import { getMeasureContext, measureRunWidth } from '../../../src/shapes/text/measure';
+import { buildCanvasFontString } from '../../../src/shapes/text/fontString';
 import type { LayoutOptions } from '../../../src/shapes/text/types';
 import { makeFragmentFromPlainText, makeFragmentFromSpec, NO_WRAP_OPTS } from './_fixtures';
 
@@ -99,6 +100,9 @@ describe('wrap.ts glyphAdvances', () => {
     // measureRunWidth applied to the same text+letterSpacing must produce
     // the same total as the layout pipeline's final cumulative advance.
     const ctx = getMeasureContext();
+    // The caller owns ctx.font (per measureRunWidth's contract) — set it from
+    // the run rather than relying on leftover font state from a prior measure.
+    ctx.font = buildCanvasFontString(run);
     const measured = measureRunWidth(ctx, 'a😀b', LS);
     expect(measured).toBeCloseTo(lastAdvance, 3);
   });
