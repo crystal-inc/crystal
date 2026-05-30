@@ -25,6 +25,8 @@ import {
   ComponentSetResizer,
   AutoLayoutSystem,
   TextAutoResizeSystem,
+  SpatialIndexSystem,
+  LodSystem,
   ShapeFactory,
   RectShape,
   EllipseShape,
@@ -42,6 +44,15 @@ export function createEngine(): CanvasEngine {
   const engine = new CanvasEngine();
 
   // Systems
+  // LodSystem runs FIRST so the level-of-detail flags (ctx.lodFlags) are
+  // current before any shape redraws this frame — on a zoom step change it
+  // calls dirtyTracker.markAll() and the rendering layer (NodeSyncRenderer /
+  // ContainerLabelRenderer) then redraws against the fresh flags.
+  engine.systems.register(new LodSystem());
+  // SpatialIndexSystem keeps the hit-test SpatialIndex current each frame
+  // (consumed by SelectionHandler / NodeDragInteraction candidate pre-filtering
+  // at pointer-event time).
+  engine.systems.register(new SpatialIndexSystem());
   engine.systems.register(new ViewportManager());
   engine.systems.register(new CursorManager());
   engine.systems.register(new AutoLayoutSystem());

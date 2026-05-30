@@ -15,6 +15,14 @@ export type { EngineSystem } from './systems/SystemLayer';
 // Core
 export { EngineLayer } from './core/EngineLayer';
 export { DirtyTracker } from './core/DirtyTracker';
+export {
+  quantizeZoom,
+  lodFlagsFor,
+  nextLodFlags,
+  FULL_DETAIL,
+  LOD_LADDER,
+  type LodFlags,
+} from './core/lod';
 
 // Engine
 export { CanvasEngine } from './CanvasEngine';
@@ -30,6 +38,8 @@ export { CursorManager } from './systems/CursorManager';
 export { ComponentSetResizer } from './systems/ComponentSetResizer';
 export { AutoLayoutSystem } from './systems/AutoLayoutSystem';
 export { TextAutoResizeSystem } from './systems/TextAutoResizeSystem';
+export { SpatialIndexSystem, reconcileSpatialIndex } from './systems/SpatialIndexSystem';
+export { LodSystem } from './systems/LodSystem';
 
 // Renderers
 export { BackgroundRenderer } from './rendering/BackgroundRenderer';
