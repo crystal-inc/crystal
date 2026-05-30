@@ -1,23 +1,39 @@
+import { useCallback } from 'react'
 import { useInspirationStore } from '@/features/editor/core/stores/inspiration'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
+import { closeInspiration } from '@/features/editor/core/operations/interactive/closeInspiration'
 import { useMountEffect } from '@repo/shared/react'
 import { useShallow } from 'zustand/react/shallow'
 
 /**
  * Read-only view of the inspiration session for components.
  * Components consume this hook, never the store directly.
+ *
+ * The returned `close` performs the teardown commit (keep chosen, remove the
+ * rest, reposition to baseX as ONE undoable action) before resetting the
+ * session store. When there is no active session or no chosen frame, it skips
+ * the write and just resets.
  */
 export function useInspiration() {
-  return useInspirationStore(
+  const view = useInspirationStore(
     useShallow((s) => ({
       active: s.active,
       proposalIds: s.proposalIds,
       chosenId: s.chosenId,
       baseX: s.baseX,
       choose: s.choose,
-      close: s.close,
     })),
   )
+
+  const close = useCallback(async () => {
+    const { active, proposalIds, chosenId, baseX, close: reset } = useInspirationStore.getState()
+    if (active && chosenId !== null) {
+      await closeInspiration({ proposalIds, chosenId, baseX })
+    }
+    reset()
+  }, [])
+
+  return { ...view, close }
 }
 
 /**
