@@ -40,6 +40,7 @@ export { ContainerLabelRenderer } from './rendering/ContainerLabelRenderer';
 export { GeneratingOverlayRenderer } from './rendering/GeneratingOverlayRenderer';
 export { InspirationRailRenderer } from './rendering/InspirationRailRenderer';
 export { AiCursorRenderer } from './rendering/AiCursorRenderer';
+export { GenerationStatusRenderer } from './rendering/GenerationStatusRenderer';
 export { MarqueeRenderer } from './rendering/MarqueeRenderer';
 export { CornerRadiusRenderer } from './rendering/CornerRadiusRenderer';
 export { PathEditRenderer } from './rendering/PathEditRenderer';
