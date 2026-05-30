@@ -13,6 +13,21 @@ export class SdfWorkerHostDestroyedError extends Error {
   }
 }
 
+/**
+ * Thrown to in-flight + subsequent `generate` calls when the underlying worker
+ * thread crashes (uncaught throw, WASM abort / OOM in `Memory.grow`). The crash
+ * fires `error` but posts NO reply, so without this the awaiting bake hangs
+ * forever and the upstream coalescers pin that font's slot to a dead promise.
+ * Distinct from the destroy error so callers can tell a crash from an
+ * intentional teardown.
+ */
+export class SdfWorkerCrashedError extends Error {
+  override readonly name = 'SdfWorkerCrashedError';
+  constructor(message?: string) {
+    super(message ? `SDF worker crashed: ${message}` : 'SDF worker crashed');
+  }
+}
+
 export interface GenerateInput {
   /**
    * Stable content key for the font binary (the registry's SHA-256 hash).
@@ -77,6 +92,7 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
   let nextRequestId = 1;
   const pending = new Map<number, PendingRequest>();
   let destroyed = false;
+  let crashed = false;
 
   // Handshake gates. `workerReady` resolves on the `worker-ready` post
   // from the worker; `wasmReady` resolves on `init-wasm-ack`. `generate`
@@ -148,6 +164,23 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
     }
   };
 
+  // A worker thread crash (uncaught throw, WASM abort / OOM) fires `error` but
+  // posts no reply — so an in-flight `generate` would hang forever and the
+  // upstream coalescers would pin the font's slot to a dead promise. Reject
+  // everything in flight (and, via the `crashed` flag, every future call) so the
+  // caller's catch fires and can fall back / retry on a fresh host.
+  worker.onerror = (ev: ErrorEvent) => {
+    if (destroyed || crashed) return;
+    crashed = true;
+    const err = new SdfWorkerCrashedError(
+      typeof ev?.message === 'string' ? ev.message : undefined,
+    );
+    workerReadyReject(err);
+    wasmReadyReject(err);
+    for (const p of pending.values()) p.reject(err);
+    pending.clear();
+  };
+
   return {
     async initWasm(bytes: ArrayBuffer): Promise<void> {
       if (destroyed) throw new SdfWorkerHostDestroyedError();
@@ -165,6 +198,10 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
       // worker. Callers don't need to sequence on `initWasm()` themselves.
       await wasmReady;
       if (destroyed) throw new SdfWorkerHostDestroyedError();
+      // A crash after wasmReady already resolved leaves `await wasmReady`
+      // passing — guard so a post-crash generate rejects instead of posting to
+      // a dead worker and hanging on a reply that never comes.
+      if (crashed) throw new SdfWorkerCrashedError();
       const result = new Promise<SdfGenResponse>((resolve, reject) => {
         if (destroyed) {
           reject(new SdfWorkerHostDestroyedError());
