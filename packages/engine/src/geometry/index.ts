@@ -9,6 +9,8 @@ export {
   getNodeWorldBounds,
   getNodeStrokeOutset,
   getNodeVisualBounds,
+  getEffectPadding,
+  getNodeRotatedVisualBounds,
   getUnionWorldBounds,
   marqueeOverlapsOutline,
 } from './bounds';
@@ -25,3 +27,4 @@ export {
 } from './transform';
 export { flipTransform, type FlipAxis } from './flip';
 export { fitBoundsToViewport } from './fitBounds';
+export { SpatialIndex } from './SpatialIndex';

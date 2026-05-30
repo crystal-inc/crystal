@@ -199,12 +199,18 @@ export class NodeDragInteraction implements CanvasInteraction {
     // A selected slice should be grabbable from its interior, not just its
     // dashed outline — pass the selection as `fullHitIds`.
     const { selectedIds } = state.getSelection();
+    // Only nodes whose AABB contains the point can be the hit — feed the
+    // spatial index's result so per-node bounds work stays O(candidates).
+    const candidateIds = new Set(
+      this.context.spatialIndex.search({ x: worldPoint.x, y: worldPoint.y, width: 0, height: 0 }),
+    );
     const rawHitId = hitTest(
       graph,
       worldPoint,
       (id) => getNodeVisualBounds(graph, id),
       sliceTolerance,
       selectedIds,
+      candidateIds,
     );
     if (!rawHitId) return false;
 

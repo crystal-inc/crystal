@@ -149,6 +149,7 @@ function flush(
   renderer.update({
     isEmpty: false,
     nodes: new Set(nodes),
+    nodeTouches: new Map(),
     viewport: false,
     selection: false,
     background: false,
