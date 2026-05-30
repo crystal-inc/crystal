@@ -9,8 +9,8 @@
  * The capture step is injectable (`deps.render`) so tests run without a network
  * round-trip; production defaults to the typed oRPC capture client.
  */
-import { WorkspaceDoc } from '@repo/workspace';
 import type { CaptureResult } from '@repo/api-contracts';
+import { createImportedWorkspace } from '@repo/workspace/operations';
 import { convertWebLayers } from '@/features/web-import/convert';
 import { renderWebLayers } from '@/features/web-import/api/captureClient';
 import { addWebImportToTarget } from './addWebImportToTarget';
@@ -21,10 +21,9 @@ export interface ImportWebPageDeps {
 }
 
 export interface ImportWebPageResult {
+  /** The new workspace to navigate to. The editor opens it from persistence —
+   *  the import's own doc handle is already released (see `createImportedWorkspace`). */
   workspaceId: string;
-  /** Use the returned doc immediately, or discard it and navigate to
-   *  `workspaceId` to let the editor bootstrap reload it from persistence. */
-  doc: WorkspaceDoc;
   /** Human-readable notes about anything imperfect about the import — the
    *  server's capture diagnostics merged with the client-side conversion
    *  fidelity warnings. Empty when the import was clean. */
@@ -46,24 +45,25 @@ export async function importWebPage(
   const render = deps.render ?? renderWebLayers;
 
   const result = await render(url);
-  const { nodes, rootIds, warnings: convertWarnings } = convertWebLayers(result.layerTree);
+  const converted = convertWebLayers(result.layerTree);
 
   // Fonts are not loaded here: the imported text's families live on the doc's
   // text nodes, and the workspace-open boot (`bootstrapDocumentFonts`) scans +
   // loads them — same flow as any other workspace open.
 
-  const workspaceId = crypto.randomUUID();
-  const doc = await WorkspaceDoc.open({
-    workspaceId,
-    workspaceName: workspaceNameFromUrl(url),
-  });
-
-  const page = doc.getPages()[0]!;
-  await addWebImportToTarget({ nodes, rootIds, warnings: convertWarnings }, { doc, pageId: page.id });
+  // Open a fresh workspace, drop the forest in as one undo step, and let the
+  // shared helper own the new-workspace lifecycle (id + pooled open + release).
+  const { workspaceId } = await createImportedWorkspace(
+    { workspaceName: workspaceNameFromUrl(url) },
+    async (doc) => {
+      const page = doc.getPages()[0]!;
+      await addWebImportToTarget(converted, { doc, pageId: page.id });
+    },
+  );
 
   // Server diagnostics first (they describe the capture), then the client-side
   // conversion fidelity warnings.
-  const warnings = [...result.warnings.map((w) => w.message), ...convertWarnings];
+  const warnings = [...result.warnings.map((w) => w.message), ...converted.warnings];
 
-  return { workspaceId, doc, warnings };
+  return { workspaceId, warnings };
 }

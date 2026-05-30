@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
+import { WorkspaceDoc } from '@repo/workspace';
 import { importWebPage } from '@/features/web-import/core/importWebPage';
 import { sampleTree } from '../convert/fixtures/sampleTree';
 
@@ -16,17 +17,25 @@ function captureResult(
 
 describe('importWebPage', () => {
   it('renders (injected fake), converts, and inserts into a fresh workspace', async () => {
-    const { workspaceId, doc } = await importWebPage('https://example.com', {
+    const { workspaceId } = await importWebPage('https://example.com', {
       render: async () => captureResult(sampleTree),
     });
 
     expect(typeof workspaceId).toBe('string');
     expect(workspaceId.length).toBeGreaterThan(0);
 
-    const page = doc.getPages()[0]!;
-    expect(page.sceneGraph.getRootIds().length).toBeGreaterThan(0);
-    // The converted tree has more than one node (frame + text + image).
-    expect(page.sceneGraph.getAllNodes().size).toBeGreaterThan(1);
+    // Re-open the workspace the way the editor does on navigation — the import
+    // released its own handle; the pool coalesces this re-acquire. The forest
+    // must be present.
+    const doc = await WorkspaceDoc.open({ workspaceId, workspaceName: 'example.com' });
+    try {
+      const page = doc.getPages()[0]!;
+      expect(page.sceneGraph.getRootIds().length).toBeGreaterThan(0);
+      // The converted tree has more than one node (frame + text + image).
+      expect(page.sceneGraph.getAllNodes().size).toBeGreaterThan(1);
+    } finally {
+      await doc.destroy();
+    }
   });
 
   it('passes the requested url through to the render dependency', async () => {

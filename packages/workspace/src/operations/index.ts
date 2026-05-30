@@ -19,3 +19,7 @@ export type {
 } from './types';
 export { applyOpToLocalScene } from './applyOpToLocalScene';
 export { insertNodeForest, type InsertNodeForestOptions } from './insertNodeForest';
+export {
+  createImportedWorkspace,
+  type CreateImportedWorkspaceOptions,
+} from './createImportedWorkspace';
