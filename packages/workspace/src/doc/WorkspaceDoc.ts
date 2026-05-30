@@ -122,7 +122,13 @@ export class WorkspaceDoc {
    *  normally route through the tracked WorkspaceDoc origin) are made
    *  untracked for the duration of the call, so `Y.UndoManager` records no
    *  stack item. Installed by `attachAtomic(this)`; the placeholder surfaces
-   *  a diagnosable error if invoked before installation. */
+   *  a diagnosable error if invoked before installation.
+   *
+   *  CONSTRAINT: must NOT overlap an in-flight `atomic`. `atomic` and
+   *  `ephemeral` share the document origin, so an atomic write landing during
+   *  an open ephemeral window would be silently dropped from undo history.
+   *  Intended for self-contained transient work (e.g. offscreen thumbnail
+   *  capture) that does not run concurrently with user-driven atomics. */
   ephemeral: <T>(fn: () => T | Promise<T>) => Promise<T> = () => {
     throw new Error(
       'WorkspaceDoc.ephemeral invoked before attachAtomic — likely a constructor-ordering bug',

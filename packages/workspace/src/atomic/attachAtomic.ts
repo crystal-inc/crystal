@@ -78,6 +78,20 @@ export function attachAtomic(doc: WorkspaceDoc): void {
 
   async function runEphemeral<T>(fn: () => T | Promise<T>): Promise<T> {
     if (ephemeralDepth === 0) {
+      // Dev-only NON-FATAL warning: `atomic` writes route through the SAME
+      // WorkspaceDoc origin that ephemeral removes from trackedOrigins. If an
+      // atomic write lands during this open ephemeral window, it silently
+      // misses the undo stack. Warn (don't throw — a stray overlap must not
+      // break generation) so the hazard is at least visible in dev.
+      if (
+        activeAtomic !== null &&
+        typeof process !== 'undefined' &&
+        process.env.NODE_ENV !== 'production'
+      ) {
+        console.warn(
+          '[workspace] ephemeral() started while an atomic is in flight — its writes may be dropped from undo history',
+        );
+      }
       doc.undo.removeTrackedOrigin(doc);
     }
     ephemeralDepth += 1;
