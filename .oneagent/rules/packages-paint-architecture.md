@@ -23,7 +23,7 @@ src/
 ├── constants/
 │   └── colors.ts           — BLACK, WHITE (frozen RGBA)
 ├── styles/
-│   └── defaults.ts         — createDefaultFill(), createDefaultStroke()
+│   └── defaults.ts         — createDefaultFill(), createDefaultStroke(), solidFill(color, opts?)
 ├── conversions/
 │   ├── hex.ts              — rgbaToHex, rgbaToHex8, hexToRgba
 │   ├── hsv.ts              — rgbaToHsva, hsvaToRgba
