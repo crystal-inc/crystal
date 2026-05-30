@@ -17,6 +17,7 @@
     "lint": "eslint . --max-warnings 0"
   },
   "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "fake-indexeddb": "^6.0.0",
     "fast-check": "catalog:testing",
