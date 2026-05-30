@@ -1,5 +1,5 @@
 import type { FigmaPaint } from './parseFigFile';
-import type { Fill, Stroke, Paint, RGBA, ColorStop } from '@repo/paint';
+import { solidFill, type Fill, type Stroke, type Paint, type RGBA, type ColorStop } from '@repo/paint';
 import { convertBlendMode } from './convertBlendMode';
 
 function convertColor(color: { r: number; g: number; b: number; a: number }): RGBA {
@@ -75,12 +75,16 @@ export function convertFills(paints: FigmaPaint[] | undefined): Fill[] {
     const paint = convertPaintType(p);
     if (!paint) continue;
 
-    fills.push({
-      paint,
-      opacity: p.opacity ?? 1,
-      visible: p.visible !== false,
-      blendMode: convertBlendMode(p.blendMode),
-    });
+    const opacity = p.opacity ?? 1;
+    const visible = p.visible !== false;
+    const blendMode = convertBlendMode(p.blendMode);
+
+    if (paint.type === 'solid') {
+      fills.push(solidFill(paint.color, { opacity, visible, blendMode }));
+      continue;
+    }
+
+    fills.push({ paint, opacity, visible, blendMode });
   }
   return fills;
 }
