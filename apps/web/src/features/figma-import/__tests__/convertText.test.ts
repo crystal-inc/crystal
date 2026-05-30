@@ -56,19 +56,19 @@ describe('convertText — color from fill', () => {
 
 describe('convertText — font weight + style from fontName.style', () => {
   it('parses italic out of the style string and sets the fontStyle mark', () => {
-    const marks = getRunMarks(convertText(makeNode({ fontName: { family: 'Inter', style: 'Bold Italic' } })));
+    const marks = getRunMarks(convertText(makeNode({ fontName: { family: 'Inter', style: 'Bold Italic', postscript: 'Inter-BoldItalic' } })));
     expect(findMark(marks, 'fontStyle')?.value).toBe('italic');
     expect(findMark(marks, 'fontWeight')?.value).toBe(700);
   });
 
   it('sets fontStyle "italic" for a plain Italic style (weight stays 400)', () => {
-    const marks = getRunMarks(convertText(makeNode({ fontName: { family: 'Inter', style: 'Italic' } })));
+    const marks = getRunMarks(convertText(makeNode({ fontName: { family: 'Inter', style: 'Italic', postscript: 'Inter-Italic' } })));
     expect(findMark(marks, 'fontStyle')?.value).toBe('italic');
     expect(findMark(marks, 'fontWeight')?.value).toBe(400);
   });
 
   it('defaults fontStyle to "normal" for upright styles and when fontName is absent', () => {
-    const upright = getRunMarks(convertText(makeNode({ fontName: { family: 'Inter', style: 'Regular' } })));
+    const upright = getRunMarks(convertText(makeNode({ fontName: { family: 'Inter', style: 'Regular', postscript: 'Inter-Regular' } })));
     expect(findMark(upright, 'fontStyle')?.value).toBe('normal');
     expect(findMark(getRunMarks(convertText(makeNode())), 'fontStyle')?.value).toBe('normal');
   });
