@@ -107,6 +107,33 @@ export const GENERATING_FILL_LIGHT = 0xfafafa; // near-white grey (#FAFAFA)
 export const GENERATING_FILL_DARK = 0x1f1f22; // near-black grey
 export const GENERATING_FILL_ALPHA = 1;
 
+// ── Ghost skeleton body (skeleton-screen reveal) ──
+// Opaque grey box drawn over every committed node until it reveals real.
+// Theme-aware: #F7F7F7 on light backgrounds, near-black grey on dark.
+export const GENERATING_GHOST_FILL_LIGHT = 0xf7f7f7;
+export const GENERATING_GHOST_FILL_DARK = 0x1f1f22;
+export const GENERATING_GHOST_FILL_ALPHA = 1;
+export const GENERATING_GHOST_RADIUS = 6;
+
+// ── Active-element border (the single moving pink outline) ──
+export const GENERATING_ACTIVE_BORDER_COLOR = AI_PINK;
+export const GENERATING_ACTIVE_BORDER_WIDTH = 1.5;
+export const GENERATING_ACTIVE_BORDER_ALPHA = 1;
+
+// ── Generation status overlay (header + 3-dot loader, above the frame) ──
+export const GENERATION_STATUS_FONT_PX = 12;
+export const GENERATION_STATUS_LABEL_COLOR_LIGHT = 0x6b6b70;
+export const GENERATION_STATUS_LABEL_COLOR_DARK = 0xb8b8be;
+/** Vertical gap (screen px) between the frame's top edge and the status row. */
+export const GENERATION_STATUS_OFFSET_PX = 14;
+export const GENERATION_LOADER_DOT_RADIUS = 3;
+export const GENERATION_LOADER_DOT_GAP = 5; // center-to-center spacing minus radius
+export const GENERATION_LOADER_DOT_COUNT = 3;
+/** ms each cycle step holds before the AI-coloured dot advances. */
+export const GENERATION_LOADER_STEP_MS = 150;
+export const GENERATION_LOADER_DOT_ACTIVE_COLOR = AI_PINK; // #DC8FE8
+export const GENERATION_LOADER_DOT_IDLE_COLOR = 0xffb6fa;
+
 // Stitch-style IMAGE placeholder — the ONLY generation-theatre treatment.
 // A rounded rect with a FAINT theme-aware fill + a thin AI_PINK border and a
 // centered "image" glyph (a mountain triangle + a small sun circle) in AI_PINK.
