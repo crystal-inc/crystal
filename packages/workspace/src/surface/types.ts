@@ -231,5 +231,12 @@ export interface WorkspaceSurface {
   actions: WorkspaceActions;
   controls: WorkspaceControls;
   transact<T>(label: string, fn: (actions: WorkspaceActions) => Promise<T>): Promise<T>;
+  /**
+   * Run an async write that should NOT appear in the undo stack — the
+   * untracked counterpart of `transact`. Used for transient scaffolding
+   * (e.g. offscreen thumbnail-capture clones) that mutates the scene but must
+   * never pollute the user's history.
+   */
+  ephemeral<T>(fn: (actions: WorkspaceActions) => Promise<T>): Promise<T>;
   signal: AbortSignal;
 }
