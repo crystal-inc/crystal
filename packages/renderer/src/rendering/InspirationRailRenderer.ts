@@ -1,10 +1,10 @@
 // packages/renderer/src/rendering/InspirationRailRenderer.ts
-import { Container, Sprite } from 'pixi.js';
+import { Container, Sprite, type Texture } from 'pixi.js';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
-import { spriteFromDataUrl } from './helpers/spriteFromDataUrl';
+import { loadThumbnailTexture } from './helpers/loadThumbnailTexture';
 
 /**
  * Marker key written by the AI agent producer (`@repo/ai`) to describe an
@@ -109,6 +109,10 @@ export class InspirationRailRenderer extends BaseRenderer {
   private sprites: CachedSprite[] = [];
   /** World-space rects of the currently drawn thumbnails. */
   private rects: RailRect[] = [];
+  /** Fully-loaded textures keyed by image data URL (only loaded ones are drawn). */
+  private textures = new Map<string, Texture>();
+  /** Image data URLs whose async load is in flight (dedupe + avoid re-loading). */
+  private loading = new Set<string>();
   private offKeyed: (() => void) | null = null;
 
   init(context: EngineContext): void {
@@ -157,19 +161,21 @@ export class InspirationRailRenderer extends BaseRenderer {
 
     const marker = this.marker;
     if (!marker) {
-      this.clearSprites();
+      this.teardown();
       return;
     }
 
     const graph = this.context.state.getGraph();
     if (!graph.getNode(marker.mainFrameId)) {
-      this.clearSprites();
+      this.teardown();
       return;
     }
 
     const bounds = getNodeWorldBounds(graph, marker.mainFrameId);
     if (bounds.width <= 0 || bounds.height <= 0) {
-      this.clearSprites();
+      // Transient (frame not laid out yet) — drop the sprite display objects but
+      // KEEP the loaded-texture cache so we don't thrash decode while it settles.
+      this.removeSprites();
       return;
     }
 
@@ -183,14 +189,21 @@ export class InspirationRailRenderer extends BaseRenderer {
     let y = bounds.y;
 
     for (const item of marker.items) {
+      const tex = this.textures.get(item.image);
+      if (!tex) {
+        // Not decoded yet — kick off the async load and SKIP this frame. Never
+        // size a sprite against an unloaded (0×0) texture: `sprite.width = w`
+        // would compute `scale = w / 0 = Infinity` → NaN vertices → corrupted
+        // batch geometry → `glDrawElements: insufficient buffer size`. The load
+        // calls `requestRender()` on completion so the next draw picks it up.
+        this.ensureTextureLoaded(item.image);
+        continue;
+      }
+
       const key = `${item.layoutId}|${item.image}`;
       let cached = this.sprites.find((s) => s.key === key && !reused.has(s));
       if (!cached) {
-        const sprite = spriteFromDataUrl(item.image);
-        if (!sprite) {
-          // Texture build failed — skip this thumbnail (don't crash the loop).
-          continue;
-        }
+        const sprite = new Sprite(tex);
         root.addChild(sprite);
         cached = { key, sprite };
       }
@@ -198,6 +211,7 @@ export class InspirationRailRenderer extends BaseRenderer {
 
       cached.sprite.x = x;
       cached.sprite.y = y;
+      // Safe: `tex` is fully loaded, so scale = thumbW / tex.width is finite.
       cached.sprite.width = thumbW;
       cached.sprite.height = thumbH;
       cached.sprite.label = item.layoutId;
@@ -211,28 +225,54 @@ export class InspirationRailRenderer extends BaseRenderer {
       y += thumbH + marker.gap;
     }
 
-    // Destroy stale sprites no longer referenced by the marker — release their
-    // GPU textures too (each thumbnail is a distinct captured data URL, so the
-    // texture isn't shared), mirroring InstanceRenderer's texture lifecycle.
+    // Destroy stale sprite display objects (NOT their textures — the texture
+    // cache persists across marker updates so an L0↔L1 swap reuses thumbnails).
     for (const stale of this.sprites) {
-      if (!reused.has(stale)) stale.sprite.destroy({ texture: true, textureSource: true });
+      if (!reused.has(stale)) stale.sprite.destroy();
     }
 
     this.sprites = nextSprites;
     this.rects = nextRects;
   }
 
-  private clearSprites(): void {
-    for (const s of this.sprites) s.sprite.destroy({ texture: true, textureSource: true });
+  /** Async-load a thumbnail's texture (once), then request a redraw so the next
+   *  draw renders it. Only keeps the texture if its item is still in the marker. */
+  private ensureTextureLoaded(image: string): void {
+    if (this.textures.has(image) || this.loading.has(image)) return;
+    this.loading.add(image);
+    void loadThumbnailTexture(image).then((tex) => {
+      this.loading.delete(image);
+      if (!tex) return;
+      if (this.marker && this.marker.items.some((it) => it.image === image)) {
+        this.textures.set(image, tex);
+        this.context.requestRender();
+      } else {
+        // Marker cleared/changed mid-load — this thumbnail is no longer wanted.
+        tex.destroy(true);
+      }
+    });
+  }
+
+  /** Remove sprite display objects (textures stay cached). */
+  private removeSprites(): void {
+    for (const s of this.sprites) s.sprite.destroy();
     this.sprites = [];
     this.rects = [];
+  }
+
+  /** Full teardown: sprites + the GPU texture cache. */
+  private teardown(): void {
+    this.removeSprites();
+    for (const tex of this.textures.values()) tex.destroy(true);
+    this.textures.clear();
+    this.loading.clear();
   }
 
   destroy(): void {
     this.offKeyed?.();
     this.offKeyed = null;
     this.marker = null;
-    this.clearSprites();
+    this.teardown();
     this.root?.destroy({ children: true });
     this.root = null;
   }
