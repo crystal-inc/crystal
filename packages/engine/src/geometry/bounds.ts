@@ -1,7 +1,7 @@
 import type { Bounds } from './types';
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import { getWorldTransform } from './worldTransform';
-import { getRotatedCornersWorld } from './transform';
+import { getRotatedCornersWorld, boundsFromPoints } from './transform';
 import { hasComponent, type BaseNode } from '../nodes';
 
 /**
@@ -158,21 +158,14 @@ export function getNodeRotatedVisualBounds(
   const t = node.components.transform;
   const { x, y, rotation } = getWorldTransform(graph, id);
 
-  const corners = getRotatedCornersWorld(x, y, t.width, t.height, rotation);
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const c of corners) {
-    minX = Math.min(minX, c.x);
-    minY = Math.min(minY, c.y);
-    maxX = Math.max(maxX, c.x);
-    maxY = Math.max(maxY, c.y);
-  }
+  const aabb = boundsFromPoints(getRotatedCornersWorld(x, y, t.width, t.height, rotation));
 
   const pad = getNodeStrokeOutset(node) + getEffectPadding(node);
   return {
-    x: minX - pad,
-    y: minY - pad,
-    width: maxX - minX + pad * 2,
-    height: maxY - minY + pad * 2,
+    x: aabb.x - pad,
+    y: aabb.y - pad,
+    width: aabb.width + pad * 2,
+    height: aabb.height + pad * 2,
   };
 }
 
