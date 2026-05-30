@@ -19,6 +19,7 @@ import {
   GeneratingOverlayRenderer,
   InspirationRailRenderer,
   AiCursorRenderer,
+  GenerationStatusRenderer,
   MarqueeRenderer,
   CornerRadiusRenderer,
   PathEditRenderer,
@@ -74,6 +75,7 @@ export function createEngine(): CanvasEngine {
   engine.rendering.register(new GeneratingOverlayRenderer());
   engine.rendering.register(new InspirationRailRenderer());
   engine.rendering.register(new AiCursorRenderer());
+  engine.rendering.register(new GenerationStatusRenderer());
   engine.rendering.register(new MarqueeRenderer());
   engine.rendering.register(new CornerRadiusRenderer());
   engine.rendering.register(new PathEditRenderer());
