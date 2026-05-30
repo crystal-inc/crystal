@@ -247,13 +247,16 @@ describe('convertText — decoration sub-marks (only emitted when present)', () 
     expect(findMark(marks, 'textDecorationOffset')?.value).toBe(3);
   });
 
-  it('emits textDecorationColor when source provides RGBA', () => {
+  it('emits textDecorationColor as a parseable hex string, not an RGBA object', () => {
+    // The renderer reads textDecorationColor as a CSS string (parseColorToTint);
+    // an RGBA object there fails to parse and the decoration renders black.
     const node = makeNode() as FigmaNodeChange;
     (node as unknown as { textDecorationColor: { r: number; g: number; b: number; a: number } }).textDecorationColor = {
       r: 1, g: 0, b: 0, a: 1,
     };
-    const marks = getRunMarks(convertText(node));
-    expect(findMark(marks, 'textDecorationColor')?.value).toEqual({ r: 1, g: 0, b: 0, a: 1 });
+    const value = findMark(getRunMarks(convertText(node)), 'textDecorationColor')?.value;
+    expect(typeof value).toBe('string');
+    expect(value).toBe('#ff0000ff');
   });
 
   it('emits textDecorationSkipInk as boolean', () => {
@@ -327,5 +330,31 @@ describe('convertText — multi-line splits into one paragraph per line', () => 
     const paras = getParagraphs(convertText(makeNode({ textData: { characters: '' } })));
     expect(paras).toHaveLength(1);
     expect(paras[0]?.content ?? []).toHaveLength(0);
+  });
+});
+
+describe('convertText — numeric fields guard against NaN / non-finite', () => {
+  function withNumber(field: string, value: number): FigmaNodeChange {
+    const node = makeNode() as FigmaNodeChange;
+    (node as unknown as Record<string, number>)[field] = value;
+    return node;
+  }
+
+  it('falls back to 14 when fontSize is NaN (?? does not catch NaN)', () => {
+    expect(findMark(getRunMarks(convertText(withNumber('fontSize', NaN))), 'fontSize')?.value).toBe(14);
+  });
+  it('falls back to 14 when fontSize is 0, negative, or Infinity', () => {
+    for (const bad of [0, -12, Infinity]) {
+      expect(findMark(getRunMarks(convertText(withNumber('fontSize', bad))), 'fontSize')?.value).toBe(14);
+    }
+  });
+  it('keeps a valid fractional fontSize', () => {
+    expect(findMark(getRunMarks(convertText(withNumber('fontSize', 10.5))), 'fontSize')?.value).toBe(10.5);
+  });
+  it('defaults paragraphSpacing and paragraphIndent to 0 when NaN', () => {
+    const para = getParagraph(convertText(withNumber('paragraphSpacing', NaN)));
+    expect(para.attrs?.paragraphSpacing).toBe(0);
+    const para2 = getParagraph(convertText(withNumber('paragraphIndent', NaN)));
+    expect(para2.attrs?.paragraphIndent).toBe(0);
   });
 });
