@@ -7,8 +7,7 @@ export type AgentStatus = 'idle' | 'running' | 'done' | 'error';
 
 /** Raw payload of an `inspiration-set` AgentEvent, stashed for the UI layer. */
 export interface InspirationSet {
-  proposalIds: string[];
-  baseId: string;
+  mainFrameId: string;
 }
 
 interface AiAgentState {
@@ -75,7 +74,7 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
           events: [...s.events, event],
           lastInspirationSet:
             event.type === 'inspiration-set'
-              ? { proposalIds: event.proposalIds, baseId: event.baseId }
+              ? { mainFrameId: event.mainFrameId }
               : s.lastInspirationSet,
         }));
       }
