@@ -59,7 +59,13 @@ export class GenerationStatusRenderer extends BaseRenderer {
     this.graphics.interactive = false;
     context.layers.ui.addChild(this.graphics);
 
-    this.text = new Text({ text: '', style: new TextStyle({ fontFamily: 'Inter, sans-serif' }) });
+    this.text = new Text({
+      text: '',
+      style: new TextStyle({
+        fontSize: GENERATION_STATUS_FONT_PX,
+        fontFamily: 'Inter, sans-serif',
+      }),
+    });
     this.text.interactive = false;
     this.text.visible = false;
     context.layers.ui.addChild(this.text);
@@ -134,11 +140,7 @@ export class GenerationStatusRenderer extends BaseRenderer {
 
     // Header (top-left), bottom edge GENERATION_STATUS_OFFSET_PX above the frame top.
     text.text = marker.label;
-    text.style = new TextStyle({
-      fontSize: GENERATION_STATUS_FONT_PX,
-      fill: light ? GENERATION_STATUS_LABEL_COLOR_LIGHT : GENERATION_STATUS_LABEL_COLOR_DARK,
-      fontFamily: 'Inter, sans-serif',
-    });
+    text.style.fill = light ? GENERATION_STATUS_LABEL_COLOR_LIGHT : GENERATION_STATUS_LABEL_COLOR_DARK;
     text.visible = true;
     text.x = fb.x;
     text.y = fb.y - GENERATION_STATUS_OFFSET_PX - GENERATION_STATUS_FONT_PX;
