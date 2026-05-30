@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import { rgbaToHex } from '@repo/paint';
+import { rgbaToHex, rgbaToHex8 } from '@repo/paint';
 import type { FigmaNodeChange as NodeChange, FigmaNumberValue, FigmaPaint } from './parseFigFile';
 import {
   textSchema,
@@ -185,11 +185,14 @@ function convertBooleanOrNull(raw: unknown): boolean | null {
 }
 
 interface ExternalColor { r?: number; g?: number; b?: number; a?: number }
-function convertDecorationColor(raw: unknown): { r: number; g: number; b: number; a: number } | null {
+function convertDecorationColor(raw: unknown): string | null {
   if (!raw || typeof raw !== 'object') return null;
   const c = raw as ExternalColor;
   if (typeof c.r !== 'number' || typeof c.g !== 'number' || typeof c.b !== 'number') return null;
-  return { r: c.r, g: c.g, b: c.b, a: typeof c.a === 'number' ? c.a : 1 };
+  // Hex string (8-digit, alpha-preserving) to match how `color` is emitted.
+  // The renderer resolves textDecorationColor via parseColorToTint(string); an
+  // RGBA object there fails to parse and the decoration silently renders black.
+  return rgbaToHex8({ r: c.r, g: c.g, b: c.b, a: typeof c.a === 'number' ? c.a : 1 });
 }
 
 interface ExternalHyperlink { type?: string; url?: string; nodeID?: string; value?: string }
