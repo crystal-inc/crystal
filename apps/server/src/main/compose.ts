@@ -53,6 +53,8 @@ export function composeContainer(
   //   - comments   → registerCommentsModule   (features/comments/comments.module.ts)
   //   - billing    → registerBillingModule    (features/billing/billing.module.ts)
   //
-  // Still pure `.gitkeep` placeholder (no skeleton yet): web-import.
+  // web-import is NOT a server feature today — the capture→convert→insert orchestration runs in the
+  // web client (apps/web/features/web-import) on top of `capture`. A server slot gets added only if
+  // that orchestration ever moves server-side.
   return container
 }

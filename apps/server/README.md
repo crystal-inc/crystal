@@ -44,7 +44,6 @@ src/
       <name>.module.ts       # awilix registrations: port → adapter
     auth/ realtime/ documents/       # vertical slices, same hexagonal shape as capture (roles → Feature map below)
     ai/ assets/ exports/ comments/ billing/   # vertical slices, same hexagonal shape as capture (roles → Feature map below)
-    web-import/                      # orchestrates capture→convert→insert (the client half lives in apps/web)
 ```
 
 ### How a feature is built (the chosen strategy)
@@ -92,7 +91,7 @@ Every secret/API key lives in **server config only**, read through the `SecretsP
 | Feature | Role |
 |---|---|
 | `capture` ✅ | render a URL/HTML in a managed headless browser → normalized `WebImportLayerTree` (SSRF-hardened) |
-| `web-import` | orchestrate capture → convert → insert (the product flow on top of `capture`) |
+| `web-import` | the product flow on top of `capture` (capture → convert → insert). **Client-side today** (`apps/web/features/web-import`) — local-first, so the doc is built + persisted in the browser; no server feature unless that orchestration ever moves server-side |
 | `documents` | document lifecycle, persistence, snapshots, versioning, validation |
 | `realtime` | rooms, presence, connection auth, broadcast, reconnect (neutral transport) |
 | `ai` | secure provider proxy + assistant |
