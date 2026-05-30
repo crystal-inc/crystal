@@ -1,0 +1,113 @@
+import React from 'react';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { act, cleanup } from '@testing-library/react';
+import { createNode } from '@repo/engine/nodes';
+import { renderWithDoc } from '../../../_test-utils';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useInspirationStore } from '@/features/editor/core/stores/inspiration';
+import { useAiAgentStore } from '@/features/editor/core/stores/aiAgent';
+import { useInspirationRun } from '@/features/editor/core/hooks/useInspiration';
+
+function resetStores() {
+  useSceneStore.setState({ graph: null } as never);
+  useInspirationStore.getState().close();
+  useAiAgentStore.setState({ lastInspirationSet: null });
+}
+
+beforeEach(resetStores);
+
+afterEach(() => {
+  cleanup();
+  resetStores();
+});
+
+/** Side-effect-only harness: mounts the run hook. */
+function Harness() {
+  useInspirationRun();
+  return null;
+}
+
+describe('useInspirationRun', () => {
+  it('opens a session for a freshly-stashed inspiration set, choosing the base', async () => {
+    const ids: string[] = [];
+    const { doc } = await renderWithDoc(<Harness />, {
+      setup: (d) => {
+        const page = d.getPages()[0]!;
+        for (const x of [0, 1504]) {
+          const node = createNode('frame', { transform: { x, y: 0, width: 1440, height: 1024 } });
+          page.sceneGraph.addNode(node, null);
+          ids.push(node.id);
+        }
+      },
+    });
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as never);
+    const [a0, a1] = ids;
+
+    // Push set #1 via the aiAgent store, then let the subscriber fire.
+    useAiAgentStore.setState({ lastInspirationSet: { proposalIds: [a0!, a1!], baseId: a0! } });
+
+    const insp = useInspirationStore.getState();
+    expect(insp.active).toBe(true);
+    expect(insp.proposalIds).toEqual([a0!, a1!]);
+    expect(insp.chosenId).toBe(a0!);
+    expect(insp.baseX).toBe(0);
+    // consumed once
+    expect(useAiAgentStore.getState().lastInspirationSet).toBeNull();
+  });
+
+  it('auto-closes the prior phase (keeping its chosen) before opening a new set', async () => {
+    const setOneIds: string[] = [];
+    const setTwoIds: string[] = [];
+    const { doc } = await renderWithDoc(<Harness />, {
+      setup: (d) => {
+        const page = d.getPages()[0]!;
+        // set #1 frames at row x
+        for (const x of [0, 1504]) {
+          const node = createNode('frame', { transform: { x, y: 0, width: 1440, height: 1024 } });
+          page.sceneGraph.addNode(node, null);
+          setOneIds.push(node.id);
+        }
+        // set #2 frames
+        for (const x of [0, 1504]) {
+          const node = createNode('frame', { transform: { x, y: 2000, width: 1440, height: 1024 } });
+          page.sceneGraph.addNode(node, null);
+          setTwoIds.push(node.id);
+        }
+      },
+    });
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as never);
+    const [a0, a1] = setOneIds;
+    const [b0, b1] = setTwoIds;
+
+    // Push set #1 — base is a0.
+    useAiAgentStore.setState({ lastInspirationSet: { proposalIds: [a0!, a1!], baseId: a0! } });
+    expect(useInspirationStore.getState().active).toBe(true);
+    expect(useInspirationStore.getState().chosenId).toBe(a0!);
+
+    // Choose the NON-base proposal (a1) so teardown should keep a1, remove a0.
+    useInspirationStore.getState().choose(a1!);
+    expect(useInspirationStore.getState().chosenId).toBe(a1!);
+
+    // Push set #2 — auto-close the prior phase, then open set #2. The teardown
+    // runs through an async atomic, so let microtasks flush.
+    await act(async () => {
+      useAiAgentStore.setState({ lastInspirationSet: { proposalIds: [b0!, b1!], baseId: b0! } });
+      await Promise.resolve();
+    });
+
+    // Prior phase torn down: a0 removed, a1 kept + repositioned to baseX (0).
+    expect(page.sceneGraph.getNode(a0!)).toBeUndefined();
+    const keptPrior = page.sceneGraph.getNode(a1!);
+    expect(keptPrior).toBeDefined();
+    expect(keptPrior!.components.transform.x).toBe(0);
+
+    // New session reflects set #2, choosing the new base.
+    const insp = useInspirationStore.getState();
+    expect(insp.active).toBe(true);
+    expect(insp.proposalIds).toEqual([b0!, b1!]);
+    expect(insp.chosenId).toBe(b0!);
+    expect(useAiAgentStore.getState().lastInspirationSet).toBeNull();
+  });
+});
