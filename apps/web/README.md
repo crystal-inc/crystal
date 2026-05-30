@@ -122,7 +122,7 @@ src/
 │   ├── figma-import/               — .fig file parser → WorkspaceDoc construction
 │   ├── web-import/                 — URL → editable design (consumes the backend capture contract)
 │   │   ├── convert/                — pure WebImportLayerTree → BaseNode[] converters (mirror figma-import)
-│   │   ├── api/                    — typed oRPC capture client (RPCLink → /rpc/renderWebLayers) + captureErrorMessage map
+│   │   ├── api/                    — thin capture wrapper over the shared unified client (apiClient.capture.renderWebLayers → /rpc/capture/renderWebLayers) + captureErrorMessage map
 │   │   ├── core/                   — addWebImportToTarget (one-undo insert via insertNodeForest) + importWebPage orchestration
 │   │   └── ui/                     — ImportFromWebButton (URL input + warnings summary, mounted in the workspace picker)
 │   └── workspace-picker/           — multi-workspace landing UI (WorkspaceIndex)
