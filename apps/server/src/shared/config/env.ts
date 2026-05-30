@@ -35,6 +35,10 @@ const serverSchema = {
   OPENAI_API_KEY: z.string().min(1).optional(),
   GOOGLE_API_KEY: z.string().min(1).optional(),
   MOONSHOT_API_KEY: z.string().min(1).optional(),
+  // Billing (Stripe) secrets are server-side ONLY and OPTIONAL: billing is a future
+  // feature, so absence must not break boot. Read through `SecretsProvider`.
+  STRIPE_API_KEY: z.string().min(1).optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
 } as const
 
 export interface AppConfig {
@@ -48,6 +52,9 @@ export interface AppConfig {
     openaiApiKey?: string
     googleApiKey?: string
     moonshotApiKey?: string
+    /** Stripe secrets (optional until the billing feature consumes them). */
+    stripeApiKey?: string
+    stripeWebhookSecret?: string
   }
 }
 
@@ -92,6 +99,8 @@ function toAppConfig(e: ReturnType<typeof validateEnv>): AppConfig {
       openaiApiKey: e.OPENAI_API_KEY,
       googleApiKey: e.GOOGLE_API_KEY,
       moonshotApiKey: e.MOONSHOT_API_KEY,
+      stripeApiKey: e.STRIPE_API_KEY,
+      stripeWebhookSecret: e.STRIPE_WEBHOOK_SECRET,
     },
   }
 }

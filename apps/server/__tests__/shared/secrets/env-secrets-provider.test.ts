@@ -31,6 +31,14 @@ describe('createEnvSecretsProvider', () => {
     expect(provider.get('OPENAI_API_KEY')).toBeUndefined()
   })
 
+  it('get() maps the Stripe secrets from config.secrets', () => {
+    const provider = createEnvSecretsProvider(
+      configWith({ STRIPE_API_KEY: 'sk_test', STRIPE_WEBHOOK_SECRET: 'whsec_test' }),
+    )
+    expect(provider.get('STRIPE_API_KEY')).toBe('sk_test')
+    expect(provider.get('STRIPE_WEBHOOK_SECRET')).toBe('whsec_test')
+  })
+
   it('require() returns a present secret', () => {
     const provider = createEnvSecretsProvider(configWith({ OPENAI_API_KEY: 'sk-openai' }))
     expect(provider.require('OPENAI_API_KEY')).toBe('sk-openai')
