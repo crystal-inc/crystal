@@ -48,11 +48,12 @@ src/
       application/*.usecase.ts
       adapters/{inbound/*.http.ts, outbound/*.adapter.ts}
       <name>.module.ts       # awilix registrations: port → adapter
-    web-import/ documents/ realtime/   # scaffolded hexagonal skeletons (next up)
-    ai/ assets/ exports/ auth/ comments/ billing/   # placeholders (feature map; build when prioritized)
+    auth/ realtime/ documents/       # ✅ scaffolded skeletons — ports + types + inert stubs (NOT wired)
+    ai/ assets/ exports/ comments/ billing/   # ✅ scaffolded skeletons — ports + types + inert stubs (NOT wired)
+    web-import/                      # placeholder — orchestrates capture→convert→insert (client half is in apps/web)
 ```
 
-> The empty `.gitkeep` folders intentionally pre-impose the convention — a new feature drops into an existing slot and follows `capture`'s shape; deep single-purpose folders are fine.
+> Every feature except `capture` is an **INERT SKELETON**: the full hexagonal shape (domain `ports/*.port.ts` + `*.types.ts` + `*.errors.ts`, application `*.usecase.ts` stubs, adapter stubs, `<name>.module.ts` wiring ports→adapters), with every method throwing `'<name>: not implemented'` and **NONE registered in `main/compose.ts`** — the server boots on `capture` alone. Flip one on: call its `register<Name>Module` in `compose.ts`, mount its router/WS in `api.ts` (+ `platform/realtime/` for WS), and author its contract in `@repo/api-contracts`. The skeletons keep heavy infra OUT of the ports — Yjs/binary CRDT payloads are `Uint8Array` (`BinaryUpdate`), Stripe/S3/provider SDKs live only in adapter doc-comments, and secrets flow through `SecretsProvider` — so a real adapter drops in behind the existing port without touching domain/application. Cross-feature seams (realtime↔documents, exports↔documents, billing entitlements) meet only via DI-injected ports, never source imports.
 
 ## Conventions
 
