@@ -13,21 +13,6 @@ export class SdfWorkerHostDestroyedError extends Error {
   }
 }
 
-/**
- * Thrown to in-flight + subsequent `generate` calls when the underlying worker
- * thread crashes (uncaught throw, WASM abort / OOM in `Memory.grow`). The crash
- * fires `error` but posts NO reply, so without this the awaiting bake hangs
- * forever and the upstream coalescers pin that font's slot to a dead promise.
- * Distinct from the destroy error so callers can tell a crash from an
- * intentional teardown.
- */
-export class SdfWorkerCrashedError extends Error {
-  override readonly name = 'SdfWorkerCrashedError';
-  constructor(message?: string) {
-    super(message ? `SDF worker crashed: ${message}` : 'SDF worker crashed');
-  }
-}
-
 export interface GenerateInput {
   /**
    * Stable content key for the font binary (the registry's SHA-256 hash).
@@ -172,9 +157,11 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
   worker.onerror = (ev: ErrorEvent) => {
     if (destroyed || crashed) return;
     crashed = true;
-    const err = new SdfWorkerCrashedError(
-      typeof ev?.message === 'string' ? ev.message : undefined,
-    );
+    const detail = typeof ev?.message === 'string' ? `: ${ev.message}` : '';
+    // Reuse the host-destroyed error — a crash makes the host unusable, same as
+    // teardown; no caller distinguishes the two, so a dedicated class isn't
+    // warranted. The message records that it was a crash.
+    const err = new SdfWorkerHostDestroyedError(`SDF worker crashed${detail}`);
     workerReadyReject(err);
     wasmReadyReject(err);
     for (const p of pending.values()) p.reject(err);
@@ -201,7 +188,7 @@ export function createSdfWorkerHost(worker: Worker): SdfWorkerHost {
       // A crash after wasmReady already resolved leaves `await wasmReady`
       // passing — guard so a post-crash generate rejects instead of posting to
       // a dead worker and hanging on a reply that never comes.
-      if (crashed) throw new SdfWorkerCrashedError();
+      if (crashed) throw new SdfWorkerHostDestroyedError('SDF worker crashed');
       const result = new Promise<SdfGenResponse>((resolve, reject) => {
         if (destroyed) {
           reject(new SdfWorkerHostDestroyedError());
