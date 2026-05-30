@@ -124,8 +124,10 @@ export const GENERATING_ACTIVE_BORDER_ALPHA = 1;
 export const GENERATION_STATUS_FONT_PX = 12;
 export const GENERATION_STATUS_LABEL_COLOR_LIGHT = 0x6b6b70;
 export const GENERATION_STATUS_LABEL_COLOR_DARK = 0xb8b8be;
-/** Vertical gap (screen px) between the frame's top edge and the status row. */
-export const GENERATION_STATUS_OFFSET_PX = 14;
+/** Vertical gap (screen px) between the frame's top edge and the status row.
+ *  Sits ABOVE the container-name label (which anchors ~CONTAINER_LABEL_GAP_PX
+ *  above the frame) so "Generating …" and the frame name don't collide. */
+export const GENERATION_STATUS_OFFSET_PX = 30;
 export const GENERATION_LOADER_DOT_RADIUS = 3;
 export const GENERATION_LOADER_DOT_GAP = 5; // center-to-center spacing minus radius
 export const GENERATION_LOADER_DOT_COUNT = 3;

@@ -416,7 +416,7 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
   private drawGhost(g: Graphics, id: string, b: ScreenBounds, fade: number, active: boolean): void {
     if (b.width <= 0 || b.height <= 0 || fade <= 0.001) return;
     const radius = Math.min(GENERATING_GHOST_RADIUS, b.width / 2, b.height / 2);
-    const fillColor = this.backgroundIsLight(id) ? GENERATING_GHOST_FILL_LIGHT : GENERATING_GHOST_FILL_DARK;
+    const fillColor = this.pageBackgroundIsLight(id) ? GENERATING_GHOST_FILL_LIGHT : GENERATING_GHOST_FILL_DARK;
     g.roundRect(b.x, b.y, b.width, b.height, radius);
     g.fill({ color: fillColor, alpha: GENERATING_GHOST_FILL_ALPHA * fade });
     if (active) {
@@ -579,6 +579,34 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
       }
       cur = cur.parentId ? graph.getNode(cur.parentId) : undefined;
       guard += 1;
+    }
+    return this.context.state.getTheme().theme === 'light';
+  }
+
+  /** Decide light/dark from the PAGE background (the rootmost ancestor frame's
+   *  opaque fill), NOT the node's own fill. The skeleton ghost must be a UNIFORM
+   *  neutral colour across the whole design — keying off each node's own fill
+   *  makes dark-filled nodes (buttons, CTAs, dark sections) paint near-black
+   *  while light ones stay invisible on white. Walks to the topmost ancestor,
+   *  reads its first opaque solid fill, falls back to the app theme. */
+  private pageBackgroundIsLight(id: string): boolean {
+    const graph = this.context.state.getGraph();
+    let root = graph.getNode(id);
+    let guard = 0;
+    while (root?.parentId && guard < 64) {
+      const parent = graph.getNode(root.parentId);
+      if (!parent) break;
+      root = parent;
+      guard += 1;
+    }
+    const fills = root?.components.fills?.fills;
+    if (fills) {
+      for (const f of fills) {
+        if (f.visible && f.opacity > 0 && f.paint.type === 'solid' && f.paint.color.a > 0.5) {
+          const { r, g, b } = f.paint.color; // 0–1
+          return 0.299 * r + 0.587 * g + 0.114 * b > 0.5;
+        }
+      }
     }
     return this.context.state.getTheme().theme === 'light';
   }
