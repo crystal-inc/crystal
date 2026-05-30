@@ -1,8 +1,29 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Mock pixi.js — the renderer only constructs a Container (root) and reads/adds
-// sprites built by the mocked `spriteFromDataUrl`. The fake Container records
-// its children so the test can inspect what was added.
+// Shared recorders — hoisted so the vi.mock factories below can push into them.
+const { sprites, textures } = vi.hoisted(() => ({
+  sprites: [] as StubSprite[],
+  textures: [] as StubTexture[],
+}));
+
+interface StubTexture {
+  image: string;
+  destroyed: boolean;
+  destroy(arg?: unknown): void;
+}
+interface StubSprite {
+  texture: StubTexture;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label: string;
+  destroyed: boolean;
+  destroy(): void;
+}
+
+// Mock pixi.js — the renderer constructs a Container (root) + `new Sprite(tex)`
+// per loaded thumbnail. Stub Sprite records the fields the renderer sets.
 vi.mock('pixi.js', () => {
   class Container {
     children: unknown[] = [];
@@ -15,38 +36,37 @@ vi.mock('pixi.js', () => {
       this.children.length = 0;
     }
   }
-  return { Container };
+  class Sprite {
+    texture: StubTexture;
+    x = 0;
+    y = 0;
+    width = 0;
+    height = 0;
+    label = '';
+    destroyed = false;
+    constructor(texture: StubTexture) {
+      this.texture = texture;
+      sprites.push(this as unknown as StubSprite);
+    }
+    destroy(): void {
+      this.destroyed = true;
+    }
+  }
+  return { Container, Sprite };
 });
 
-// Mock spriteFromDataUrl to return inspectable stub sprites carrying the fields
-// the renderer sets (x/y/width/height/label) + a destroy spy.
-const { sprites } = vi.hoisted(() => ({ sprites: [] as StubSprite[] }));
-interface StubSprite {
-  image: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  label: string;
-  destroyed: boolean;
-  destroy(): void;
-}
-vi.mock('../../src/rendering/helpers/spriteFromDataUrl', () => ({
-  spriteFromDataUrl: vi.fn((image: string): StubSprite | null => {
-    const s: StubSprite = {
+// Mock the async texture loader to resolve a stub texture per image.
+vi.mock('../../src/rendering/helpers/loadThumbnailTexture', () => ({
+  loadThumbnailTexture: vi.fn(async (image: string): Promise<StubTexture> => {
+    const t: StubTexture = {
       image,
-      x: 0,
-      y: 0,
-      width: 0,
-      height: 0,
-      label: '',
       destroyed: false,
       destroy() {
         this.destroyed = true;
       },
     };
-    sprites.push(s);
-    return s;
+    textures.push(t);
+    return t;
   }),
 }));
 
@@ -60,6 +80,8 @@ import type { EngineContext } from '../../src/core/EnginePlugin';
 const GAP = 48;
 const WIDTH_RATIO = 0.22;
 const BOUNDS = { x: 0, y: 0, width: 1000, height: 800 };
+
+const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 function makeDirty(overrides: Partial<DirtyFlags> = {}): DirtyFlags {
   return {
@@ -79,7 +101,6 @@ function makeDirty(overrides: Partial<DirtyFlags> = {}): DirtyFlags {
 interface Harness {
   renderer: InspirationRailRenderer;
   content: { children: unknown[] };
-  /** The renderer's root container (sole child of content), holding the sprites. */
   railChildren: () => StubSprite[];
   graph: ReturnType<typeof createStandaloneSceneGraph>;
   mainFrameId: string;
@@ -137,15 +158,33 @@ function validMarker(mainFrameId: string) {
   };
 }
 
+/** First draw kicks off async texture loads (sprites skipped); after they
+ *  resolve, a second draw renders the sprites from the now-loaded textures. */
+async function renderRail(h: Harness): Promise<void> {
+  h.renderer.update(makeDirty({ presence: true }));
+  await flush();
+  h.renderer.update(makeDirty({ presence: true }));
+}
+
 describe('InspirationRailRenderer', () => {
   beforeEach(() => {
     sprites.length = 0;
+    textures.length = 0;
   });
 
-  it('lays out a valid 3-item marker as a world-space vertical rail', () => {
+  it('does NOT create a sprite before the texture has loaded (no Infinity-scale crash)', async () => {
     const h = makeHarness();
     h.deliver('ai/inspiration/rail', validMarker(h.mainFrameId));
+    // First draw: textures not decoded yet → zero sprites built, nothing sized.
     h.renderer.update(makeDirty({ presence: true }));
+    expect(sprites).toHaveLength(0);
+    expect(h.railChildren()).toHaveLength(0);
+  });
+
+  it('lays out a valid 3-item marker as a world-space vertical rail once textures load', async () => {
+    const h = makeHarness();
+    h.deliver('ai/inspiration/rail', validMarker(h.mainFrameId));
+    await renderRail(h);
 
     const children = h.railChildren();
     expect(children).toHaveLength(3);
@@ -158,17 +197,15 @@ describe('InspirationRailRenderer', () => {
       expect(c.x).toBe(expectedX);
       expect(c.width).toBe(expectedW);
       expect(c.height).toBeCloseTo(expectedH);
+      // every sprite is built from a real (loaded) texture
+      expect(c.texture).toBeDefined();
     }
 
-    // y strictly increasing
     expect(children[1]!.y).toBeGreaterThan(children[0]!.y);
     expect(children[2]!.y).toBeGreaterThan(children[1]!.y);
     expect(children[0]!.y).toBe(BOUNDS.y);
-
-    // labels match layoutIds
     expect(children.map((c) => c.label)).toEqual(['a', 'b', 'c']);
 
-    // getRailRects mirrors what was drawn
     const rects = h.renderer.getRailRects();
     expect(rects).toHaveLength(3);
     expect(rects.map((r) => r.layoutId)).toEqual(['a', 'b', 'c']);
@@ -180,27 +217,28 @@ describe('InspirationRailRenderer', () => {
     });
   });
 
-  it('tears down the rail on a null marker', () => {
+  it('tears down the rail (sprites + textures) on a null marker', async () => {
     const h = makeHarness();
     h.deliver('ai/inspiration/rail', validMarker(h.mainFrameId));
-    h.renderer.update(makeDirty({ presence: true }));
+    await renderRail(h);
     expect(h.renderer.getRailRects()).toHaveLength(3);
-    const drawn = sprites.slice();
+    const drawnSprites = sprites.slice();
+    const drawnTextures = textures.slice();
 
     h.deliver('ai/inspiration/rail', null);
     h.renderer.update(makeDirty({ presence: true }));
 
     expect(h.renderer.getRailRects()).toHaveLength(0);
-    expect(drawn.every((s) => s.destroyed)).toBe(true);
+    expect(drawnSprites.every((s) => s.destroyed)).toBe(true);
+    expect(drawnTextures.every((t) => t.destroyed)).toBe(true);
   });
 
-  it('keeps the live rail when a malformed marker arrives after a valid one', () => {
+  it('keeps the live rail when a malformed marker arrives after a valid one', async () => {
     const h = makeHarness();
     h.deliver('ai/inspiration/rail', validMarker(h.mainFrameId));
-    h.renderer.update(makeDirty({ presence: true }));
+    await renderRail(h);
     expect(h.renderer.getRailRects()).toHaveLength(3);
 
-    // Malformed: items is not an array.
     h.deliver('ai/inspiration/rail', { items: 'nope' });
     h.renderer.update(makeDirty({ presence: true }));
 
@@ -210,14 +248,11 @@ describe('InspirationRailRenderer', () => {
 
   it('shouldUpdate gates on presence + the main frame node', () => {
     const h = makeHarness();
-    // No marker yet → only presence wakes it.
     expect(h.renderer.shouldUpdate(makeDirty())).toBe(false);
     expect(h.renderer.shouldUpdate(makeDirty({ presence: true }))).toBe(true);
 
     h.deliver('ai/inspiration/rail', validMarker(h.mainFrameId));
-    // Unrelated dirt → false.
     expect(h.renderer.shouldUpdate(makeDirty({ viewport: true, selection: true }))).toBe(false);
-    // Main frame dirty → true.
     expect(h.renderer.shouldUpdate(makeDirty({ nodes: new Set([h.mainFrameId]) }))).toBe(true);
     expect(h.renderer.shouldUpdate(makeDirty({ nodes: new Set(['__all__']) }))).toBe(true);
     expect(h.renderer.shouldUpdate(makeDirty({ presence: true }))).toBe(true);
@@ -230,10 +265,10 @@ describe('InspirationRailRenderer', () => {
     expect(h.renderer.getRailRects()).toHaveLength(0);
   });
 
-  it('clears the rail when the main frame node is gone', () => {
+  it('clears the rail when the main frame node is gone', async () => {
     const h = makeHarness();
     h.deliver('ai/inspiration/rail', validMarker(h.mainFrameId));
-    h.renderer.update(makeDirty({ presence: true }));
+    await renderRail(h);
     expect(h.renderer.getRailRects()).toHaveLength(3);
 
     h.graph.removeNode(h.mainFrameId);
