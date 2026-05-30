@@ -236,6 +236,12 @@ export interface WorkspaceSurface {
    * untracked counterpart of `transact`. Used for transient scaffolding
    * (e.g. offscreen thumbnail-capture clones) that mutates the scene but must
    * never pollute the user's history.
+   *
+   * CONSTRAINT: must NOT overlap an in-flight `transact` — they share the
+   * document origin, so a tracked write landing during an open ephemeral
+   * window would be silently dropped from undo history. Intended for
+   * self-contained transient work that doesn't run concurrently with
+   * user-driven actions.
    */
   ephemeral<T>(fn: (actions: WorkspaceActions) => Promise<T>): Promise<T>;
   signal: AbortSignal;
