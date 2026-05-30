@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, cleanup } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import { renderWithDoc } from '../../../_test-utils';
@@ -109,5 +109,68 @@ describe('useInspirationRun', () => {
     expect(insp.proposalIds).toEqual([b0!, b1!]);
     expect(insp.chosenId).toBe(b0!);
     expect(useAiAgentStore.getState().lastInspirationSet).toBeNull();
+  });
+
+  it('ignores re-entrant sync invocations for the same pending set (no double open / double teardown)', async () => {
+    const setOneIds: string[] = [];
+    const setTwoIds: string[] = [];
+    const { doc } = await renderWithDoc(<Harness />, {
+      setup: (d) => {
+        const page = d.getPages()[0]!;
+        for (const x of [0, 1504]) {
+          const node = createNode('frame', { transform: { x, y: 0, width: 1440, height: 1024 } });
+          page.sceneGraph.addNode(node, null);
+          setOneIds.push(node.id);
+        }
+        for (const x of [0, 1504]) {
+          const node = createNode('frame', { transform: { x, y: 2000, width: 1440, height: 1024 } });
+          page.sceneGraph.addNode(node, null);
+          setTwoIds.push(node.id);
+        }
+      },
+    });
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as never);
+    const [a0, a1] = setOneIds;
+    const [b0, b1] = setTwoIds;
+
+    // Prior phase ACTIVE — set #1 opened, choose the NON-base proposal (a1) so
+    // teardown would remove a0 and reposition a1.
+    useAiAgentStore.setState({ lastInspirationSet: { proposalIds: [a0!, a1!], baseId: a0! } });
+    useInspirationStore.getState().choose(a1!);
+    expect(useInspirationStore.getState().chosenId).toBe(a1!);
+
+    // Spy on the inspiration store's `open` AND the scene graph `removeNode`.
+    // Both should fire exactly once for the overlapping triggers.
+    const openSpy = vi.spyOn(useInspirationStore.getState(), 'open');
+    const removeSpy = vi.spyOn(page.sceneGraph, 'removeNode');
+
+    // Push set #2 and, within the SAME tick (before the teardown await
+    // resolves), fire a second store change for the SAME pending set. The
+    // in-flight guard must drop the re-entrant invocation.
+    await act(async () => {
+      useAiAgentStore.setState({ lastInspirationSet: { proposalIds: [b0!, b1!], baseId: b0! } });
+      // Re-trigger sync in the same tick while the teardown promise is pending.
+      useAiAgentStore.setState({ lastInspirationSet: { proposalIds: [b0!, b1!], baseId: b0! } });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // The prior set #2 was opened exactly once.
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    expect(openSpy).toHaveBeenCalledWith({ proposalIds: [b0!, b1!], chosenId: b0!, baseX: 0 });
+
+    // The prior teardown removed the rejected frame (a0) exactly once.
+    expect(removeSpy.mock.calls.filter(([id]) => id === a0!)).toHaveLength(1);
+
+    // Final state reflects set #2 once; set consumed.
+    const insp = useInspirationStore.getState();
+    expect(insp.active).toBe(true);
+    expect(insp.proposalIds).toEqual([b0!, b1!]);
+    expect(insp.chosenId).toBe(b0!);
+    expect(useAiAgentStore.getState().lastInspirationSet).toBeNull();
+
+    openSpy.mockRestore();
+    removeSpy.mockRestore();
   });
 });

@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useRef } from 'react'
 import { useInspirationStore } from '@/features/editor/core/stores/inspiration'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
 import { useAiAgentStore } from '@/features/editor/core/stores/aiAgent'
@@ -71,27 +71,39 @@ export function useInspirationSelectionSync(): void {
  * opens exactly once. Mount ONCE in the editor root. Side-effect only.
  */
 export function useInspirationRun(): void {
+  // In-flight guard: the store fires `sync` on EVERY change, and the teardown
+  // path `await`s before `consumeInspirationSet()` clears the set. Without this
+  // ref a second `sync` can re-enter during the await window while the set is
+  // still non-null and the prior phase still active → a redundant teardown +
+  // double `open()` of the same set. The hook mounts once, so the ref is stable.
+  const consumingRef = useRef(false)
+
   useMountEffect(() => {
     const sync = async () => {
       const { lastInspirationSet, consumeInspirationSet } = useAiAgentStore.getState()
-      if (lastInspirationSet === null) return
+      if (lastInspirationSet === null || consumingRef.current) return
 
-      // If a prior phase is still active, tear it down first — keep its chosen,
-      // remove its rejects (the SAME teardown `close()` runs) — before opening
-      // the new set. `closeInspiration` reads the prior session state itself.
-      const prior = useInspirationStore.getState()
-      if (prior.active && prior.chosenId !== null) {
-        await closeInspiration({
-          proposalIds: prior.proposalIds,
-          chosenId: prior.chosenId,
-          baseX: prior.baseX,
-        })
+      consumingRef.current = true
+      try {
+        // If a prior phase is still active, tear it down first — keep its chosen,
+        // remove its rejects (the SAME teardown `close()` runs) — before opening
+        // the new set. `closeInspiration` reads the prior session state itself.
+        const prior = useInspirationStore.getState()
+        if (prior.active && prior.chosenId !== null) {
+          await closeInspiration({
+            proposalIds: prior.proposalIds,
+            chosenId: prior.chosenId,
+            baseX: prior.baseX,
+          })
+        }
+
+        const { proposalIds, baseId } = lastInspirationSet
+        const baseX = requireGraph().getNode(baseId)?.components.transform?.x ?? 0
+        useInspirationStore.getState().open({ proposalIds, chosenId: baseId, baseX })
+        consumeInspirationSet()
+      } finally {
+        consumingRef.current = false
       }
-
-      const { proposalIds, baseId } = lastInspirationSet
-      const baseX = requireGraph().getNode(baseId)?.components.transform?.x ?? 0
-      useInspirationStore.getState().open({ proposalIds, chosenId: baseId, baseX })
-      consumeInspirationSet()
     }
 
     sync()
