@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
+import type { TextComponent } from '@repo/engine/nodes';
 import { convertFigmaTree } from '../convertNode';
 import { treeNode } from './_fixtures';
 
 /** Extract the plain text characters from a TextComponent's PM doc. */
-function extractText(doc: import('@repo/engine/nodes').TextComponent['doc']): string {
+function extractText(doc: TextComponent['doc']): string {
   const json = yXmlFragmentToProsemirrorJSON(doc) as {
     content?: Array<{ content?: Array<{ text?: string }> }>;
   };

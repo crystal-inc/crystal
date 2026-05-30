@@ -1,7 +1,6 @@
 import type { LayoutLine, LayoutOptions, LayoutRun } from './types';
-import { applyTextCase, getMeasureContext, measureRunWidth } from './measure';
+import { applyTextCase, computeGlyphAdvances, getMeasureContext, measureRunWidth } from './measure';
 import { buildCanvasFontString } from './fontString';
-import { graphemeBoundaries } from './graphemeBoundaries';
 
 const ELLIPSIS = '\u2026';
 
@@ -117,8 +116,15 @@ function ellipsizeLine(line: LayoutLine, availableWidth: number): LayoutLine {
       w += measureRunWidth(ctx, transformed, run.letterSpacing);
       if (extraOnLast && i === rs.length - 1 && extra.length > 0) {
         // Ellipsis is measured against the last run's marks (its tail
-        // becomes the ellipsis attachment point).
+        // becomes the ellipsis attachment point). When the run still has a
+        // preceding kept grapheme, the ellipsis joins it with one extra
+        // letterSpacing gap — matching `rebuildRun`'s per-grapheme
+        // `cumWidth += segWidth + (g > 0 ? letterSpacing : 0)` for the
+        // appended ellipsis. Omitting it under-measured the line by one
+        // letterSpacing, so the fit-loop stopped a grapheme too early and the
+        // result overflowed the box whenever letter-spacing was non-zero.
         w += measureRunWidth(ctx, extra, run.letterSpacing);
+        if (p.keptGraphemes > 0) w += run.letterSpacing;
       }
     }
     return w;
@@ -196,27 +202,16 @@ function rebuildRun(
   // Build the FINAL rendered text (including ellipsis if applicable).
   const finalText = appendEllipsis ? transformedText + ELLIPSIS : transformedText;
 
-  // Recompute per-grapheme advances against the FINAL text. Per-grapheme
-  // segment measurement matches the wrap.ts approach — accepts kerning loss
-  // between graphemes (sub-pixel, sub-shaping-engine quality).
+  // Recompute per-grapheme advances against the FINAL text via the shared
+  // metrics walk (same source wrap.ts's buildRunsFromGlyphs uses, so ellipsis
+  // geometry stays in lockstep with the laid-out runs).
   const ctx = getMeasureContext();
   ctx.font = buildCanvasFontString(source);
-  const graphemeStarts = graphemeBoundaries(finalText);
-  const glyphAdvances: number[] = [];
-  let prev = 0;
-  let cumWidth = 0;
-  for (let g = 0; g < graphemeStarts.length; g++) {
-    const end =
-      g + 1 < graphemeStarts.length ? graphemeStarts[g + 1]! : finalText.length;
-    const segWidth = ctx.measureText(finalText.slice(prev, end)).width;
-    cumWidth += segWidth + (g > 0 ? source.letterSpacing : 0);
-    glyphAdvances.push(cumWidth);
-    prev = end;
-  }
-  const inlineSize =
-    graphemeStarts.length === 0
-      ? 0
-      : glyphAdvances[glyphAdvances.length - 1]!;
+  const { graphemeStarts, glyphAdvances, inlineSize } = computeGlyphAdvances(
+    ctx,
+    finalText,
+    source.letterSpacing,
+  );
 
   // graphemeToSourceCodeUnit for the kept graphemes: take a prefix of the
   // source run's map. The ellipsis grapheme (when present) has no source

@@ -1,0 +1,115 @@
+{
+  "id": "18-font-family-mixed",
+  "description": "Two runs with different fontFamily — checks per-run fontFamily threads through.",
+  "fragmentJson": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "attrs": {
+          "textAlign": "left",
+          "paragraphSpacing": 0,
+          "paragraphIndent": 0
+        },
+        "content": [
+          {
+            "type": "text",
+            "marks": [
+              {
+                "type": "fontFamily",
+                "attrs": {
+                  "value": "Inter",
+                  "variableRef": null
+                }
+              }
+            ],
+            "text": "inter "
+          },
+          {
+            "type": "text",
+            "marks": [
+              {
+                "type": "fontFamily",
+                "attrs": {
+                  "value": "Courier",
+                  "variableRef": null
+                }
+              }
+            ],
+            "text": "mono"
+          }
+        ]
+      }
+    ]
+  },
+  "options": {
+    "boxWidth": 400,
+    "boxHeight": 400,
+    "autoResize": "fixed",
+    "verticalAlign": "top",
+    "textTruncation": "none",
+    "maxLines": null
+  },
+  "baseline": {
+    "inlineSize": 96,
+    "blockSize": 19.2,
+    "truncated": false,
+    "writingMode": "horizontal-tb",
+    "lines": [
+      {
+        "blockStart": 0,
+        "inlineSize": 96,
+        "blockSize": 19.2,
+        "pmStart": 1,
+        "pmEnd": 11,
+        "textAlign": "left",
+        "paragraphIndex": 0,
+        "isFirstLineOfParagraph": true,
+        "isLastLineOfParagraph": true,
+        "listPrefix": null,
+        "paragraphIndent": 0,
+        "listIndent": 0,
+        "justifySlack": 0,
+        "spacingAbove": 0,
+        "isTruncated": false,
+        "direction": "ltr",
+        "runs": [
+          {
+            "text": "inter ",
+            "sourceText": "inter ",
+            "fontSize": 16,
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 1,
+            "pmEnd": 7,
+            "inlineSize": 57.6,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          },
+          {
+            "text": "mono",
+            "sourceText": "mono",
+            "fontSize": 16,
+            "fontFamily": "Courier",
+            "fontWeight": 400,
+            "fontStyle": "normal",
+            "color": "#000000",
+            "letterSpacing": 0,
+            "textDecoration": "none",
+            "textCase": "none",
+            "pmStart": 7,
+            "pmEnd": 11,
+            "inlineSize": 38.4,
+            "blockSize": 19.2,
+            "direction": "ltr"
+          }
+        ]
+      }
+    ]
+  }
+}

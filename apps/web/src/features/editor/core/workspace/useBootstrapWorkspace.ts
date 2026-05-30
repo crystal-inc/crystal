@@ -35,8 +35,18 @@ import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
 import { installAi, type AiProviders } from '@repo/ai';
+import { runExperiment } from '@repo/ai/runtime';
+// Side-effect import is handled by App.tsx, which mounts the dev panel and
+// loads `@repo/ai/experiments` once at module load. Calling `runExperiment`
+// here finds the already-registered 'autocomplete' entry.
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
+import {
+  bootstrapBundledFonts,
+  loadDocumentFonts,
+  createDocObserverHandle,
+  type DocObserverHandle,
+} from '../fonts/bootstrapWebFonts';
 
 type BootState =
   | { state: 'loading'; doc: null }
@@ -45,6 +55,18 @@ type BootState =
 
 interface BootContext {
   doc: WorkspaceDoc;
+  /**
+   * Tear down ONLY this bootstrap's own subscriptions + destroy its own doc.
+   * Does NOT mutate shared module state (no `setActivePageId(null)`,
+   * no `setCurrentDoc(null)`). Used by the loser of a StrictMode-double-mount
+   * race so it doesn't trample the winner's published state.
+   */
+  disposeOwnedOnly: () => void;
+  /**
+   * Full teardown — own subscriptions + own doc + shared module-state reset
+   * (`setActivePageId(null)`). Used by the WINNING bootstrap's React cleanup
+   * when the workspace is actually being torn down.
+   */
   dispose: () => void;
 }
 
@@ -58,15 +80,23 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
     bootstrapWorkspace(workspaceId)
       .then((boot) => {
         if (cancelled) {
-          // This bootstrap lost the StrictMode-double-mount race. Tear down
-          // its scene/page wiring and destroy its doc — but do NOT touch
-          // `setCurrentDoc`; the winning bootstrap may have already published.
-          boot.dispose();
+          // Loser: tear down OWNED resources only. Do NOT touch shared
+          // module state (setActivePageId, setSdfDocExtractor — both already
+          // overwritten by the winner). The handle's identity check + this
+          // owned-only dispose are paired: every shared mutation needs ONE
+          // guard. Identity for extractor (per-bootstrap object), absence
+          // for activePageId (both bootstraps set same value, no identity).
+          boot.disposeOwnedOnly();
           return;
         }
-        // Winner: publish the doc to the global singleton, and remember to
-        // un-publish in our cleanup.
         setCurrentDoc(boot.doc);
+        // Publish the first page id ONLY from the winning bootstrap. See the
+        // matching comment in `bootstrapWorkspace` for the StrictMode-race
+        // rationale.
+        const firstPageId = boot.doc.getPages()[0]?.id;
+        if (firstPageId !== undefined) {
+          useActivePageStore.getState().setActivePageId(firstPageId);
+        }
         dispose = () => {
           setCurrentDoc(null);
           boot.dispose();
@@ -113,9 +143,49 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     const firstPage = doc.getPages()[0];
     if (!firstPage) throw new Error('WorkspaceDoc bootstrap produced no pages');
 
-    useActivePageStore.getState().setActivePageId(firstPage.id);
+    // NOTE: `setActivePageId(firstPage.id)` is intentionally deferred to the
+    // hook's winner branch in `useBootstrapWorkspace`. Calling it here would
+    // let a loser bootstrap that resolves AFTER the winner overwrite the
+    // winner's already-published page id with its own firstPage.id. Both
+    // bootstraps open the same workspaceId so the IDs match, but timing of
+    // resolves creates a last-write-wins race we sidestep by only ever
+    // publishing from the winning path.
 
-    const sceneSync = attachActivePageScene(doc, firstPage);
+    // Block the "Loading..." → "ready" transition until the bundled fonts
+    // (Inter + variants) are renderable on the canvas: harfbuzzjs ready,
+    // msdfgen WASM loaded, MSDF atlases baked. Naturally adaptive —
+    // resolves in <50ms on warm cache, ~100-300ms on cold start. See
+    // `bootstrapBundledFonts` header for the trade-off rationale and the
+    // one-line switch to progressive-load if we ever flip it.
+    await bootstrapBundledFonts();
+
+    // Attach the per-doc font observers (SDF re-bake, subset load, font
+    // load) to the first page's scene BEFORE the document warm-cache fan-
+    // out — `loadDocumentFonts` may register fonts via warm cache, and the
+    // observers' subscribeAll listeners must already be wired so the SDF
+    // re-bake fires on the resulting registrations.
+    //
+    // The handle is scoped to THIS bootstrap — its dispose only tears down
+    // its own observers, and only nulls the shared SDF doc extractor when
+    // identity matches. Concurrent StrictMode bootstraps no longer race
+    // each other into ripping observers off the winning scene.
+    const docObserverHandle = createDocObserverHandle(firstPage.sceneGraph);
+
+    // Document pre-scan: fan out parallel fetches for every (family,
+    // weight, italic) tuple the doc references. Fire-and-forget — bundled
+    // Inter is already painting, and the loader's `onFontLoaded` callback
+    // triggers a re-render once each doc-specific binary lands.
+    //
+    // Pass the handle so the prescan can gate its shared module writes
+    // (`setCurrentDocFontCount` / `setSdfDocStrategy`) on still-being-the-
+    // current-owner — a StrictMode loser that resolves after the winner
+    // bails before trampling those slots. Same identity guard the handle's
+    // dispose uses for the extractor.
+    loadDocumentFonts(firstPage, undefined, docObserverHandle).catch((err: unknown) => {
+      console.warn('[useBootstrapWorkspace] document font prescan failed', err);
+    });
+
+    const sceneSync = attachActivePageScene(doc, firstPage, docObserverHandle);
     const pruningSync = attachPagesPruning(doc);
     const activePageGuard = attachActivePageGuard(doc);
 
@@ -127,18 +197,29 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     // first page) — we deliberately leave per-doc state owned by whichever
     // bootstrap wins; only sceneSync/pruningSync/activePageGuard, which were
     // wired up in THIS bootstrap, are torn down here.
+    const disposeOwnedOnly = (): void => {
+      // All four owned subscriptions are closure-captured to THIS bootstrap.
+      // The handle's identity check additionally protects shared module state
+      // (extractor + font-count) from loser-bootstrap teardowns.
+      sceneSync();
+      pruningSync();
+      activePageGuard();
+      docObserverHandle.dispose();
+      doc.destroy().catch((err) =>
+        console.warn('[useBootstrapWorkspace] doc destroy failed', err),
+      );
+    };
     return {
       doc,
+      disposeOwnedOnly,
       dispose: () => {
-        sceneSync();
-        pruningSync();
-        activePageGuard();
+        disposeOwnedOnly();
+        // Shared module state reset — only the WINNER ever reaches here,
+        // gated by `useBootstrapWorkspace`'s cancelled branch. `setActivePageId`
+        // has no per-bootstrap identity (both bootstraps set the same
+        // `firstPage.id`), so we can't identity-check it; instead we never
+        // call it from the loser path.
         useActivePageStore.getState().setActivePageId(null);
-        // Fire-and-forget: IDB teardown is async but we don't need to block
-        // the effect cleanup on it.
-        doc.destroy().catch((err) =>
-          console.warn('[useBootstrapWorkspace] doc destroy failed', err),
-        );
       },
     };
   } catch (err) {
@@ -150,9 +231,13 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
 /**
  * Wire AI providers from apps/web's env. Library doesn't know what env vars
  * exist or how they're sourced — apps/web maps `VITE_*_API_KEY` to the
- * library's `AiProviders` shape and installs only when at least one key is
- * present. In production builds Vite collapses `env.MODE` to `'production'`
- * so the entire block tree-shakes out.
+ * library's `AiProviders` shape. In production builds Vite collapses
+ * `env.MODE` to `'production'` so the entire block tree-shakes out.
+ *
+ * The bridge surface is installed UNCONDITIONALLY (in dev) so local-only
+ * experiments (e.g. the autocomplete numeric detector) can connect and read
+ * the workspace without requiring any LLM provider keys. The numeric path
+ * is the pattern-recognition detector and runs entirely client-side.
  */
 function installAiFromEnv(surface: Parameters<typeof installAi>[0]): void {
   if (env.MODE === 'production') return;
@@ -161,8 +246,14 @@ function installAiFromEnv(surface: Parameters<typeof installAi>[0]): void {
   if (env.VITE_ANTHROPIC_API_KEY) providers.anthropic = { apiKey: env.VITE_ANTHROPIC_API_KEY };
   if (env.VITE_OPENAI_API_KEY)    providers.openai    = { apiKey: env.VITE_OPENAI_API_KEY };
   if (env.VITE_GOOGLE_API_KEY)    providers.google    = { apiKey: env.VITE_GOOGLE_API_KEY };
-  if (Object.keys(providers).length === 0) return;
   installAi(surface, { providers });
+
+  // Auto-start the autocomplete experiment. Local-only by design — relies on
+  // the numeric detector (pure pattern recognition over scene snapshots).
+  // The experiment runs until the workspace surface signal fires.
+  runExperiment('autocomplete').catch((err) => {
+    console.error('[autocomplete] failed to start:', err);
+  });
 }
 
 /** Stamp the workspace index entry (created if missing). Best-effort. */
@@ -183,17 +274,31 @@ async function stampWorkspaceIndex(workspaceId: string): Promise<void> {
 /**
  * Wire the active page's SceneGraph into the scene store shim and re-point it
  * whenever the user switches page. Returns a teardown that detaches both.
+ *
+ * Page switches ALSO re-point the DocObserverHandle at the new page's scene
+ * via `handle.rewireForScene`. Without this, the SDF re-bake + subset-load +
+ * font-load observers stay subscribed to the FIRST page's SceneGraph
+ * forever — typing into page 2+ would silently fail to trigger SDF bakes
+ * when a new tuple lands, and page 1's stale scene would keep receiving
+ * callbacks the user can no longer observe.
  */
-function attachActivePageScene(doc: WorkspaceDoc, firstPage: WorkspacePage): () => void {
+function attachActivePageScene(
+  doc: WorkspaceDoc,
+  firstPage: WorkspacePage,
+  docObserverHandle: DocObserverHandle,
+): () => void {
   let sceneUnsub = attachSceneGraph(firstPage.sceneGraph);
 
   const activePageUnsub = useActivePageStore.subscribe((state, prev) => {
     if (state.activePageId === prev.activePageId) return;
     const id = state.activePageId;
     const nextPage = id ? doc.getPage(id) : undefined;
-    if (!nextPage) return;
+    if (!nextPage) {
+      return;
+    }
     sceneUnsub();
     sceneUnsub = attachSceneGraph(nextPage.sceneGraph);
+    docObserverHandle.rewireForScene(nextPage.sceneGraph);
   });
 
   return () => {

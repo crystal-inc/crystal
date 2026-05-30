@@ -550,6 +550,10 @@ ProseMirror schema + headless commands shared by every editing surface — the i
 - `findActiveMark(state, type)` — read the active mark of `type` at the current PM selection, preferring `storedMarks` over `$from.marks()` so the value the next-typed character will inherit wins over the surrounding mark. Returns `null` if not present.
 - `applyMarkToYFragment(fragment, markName, value, options?)` / `applyParagraphAttrToYFragment(fragment, attrName, value, options?)` — open a headless PM state from the Y fragment, dispatch an `addMark` / `setNodeMarkup`, write the resulting doc back. Idempotent. Runs inside whatever Yjs transaction the caller opened (no `transact()` of its own), so the caller wraps in `await doc.atomic(...)` when single-undo-step semantics are needed.
 
+**`fontDefaults.ts`.** Canonical default font marks — `DEFAULT_FONT_FAMILY` (`'Inter'`), `DEFAULT_FONT_WEIGHT` (`400`), `DEFAULT_FONT_STYLE` (`'normal'`), and the derived `DEFAULT_ITALIC`. The schema declares its `fontFamily` / `fontWeight` / `fontStyle` marks with these, and the doc scanners resolve marks-absent runs to the same values — one source of truth, no lockstep-by-comment drift.
+
+**Doc scanners (`scanDocFonts.ts` / `scanDocCodepoints.ts`).** Pure document-model walkers over any `{ getAllNodes() }` scene. Each parses every text node's `Y.XmlFragment` to PM JSON and resolves `fontFamily` / `fontWeight` / `fontStyle` marks (defaulting via `fontDefaults.ts`) to `(family, weight, italic)` tuples. `scanDocFonts(scene) → UsedFont[]` returns the deduplicated tuples used by the doc (drives font prewarming at workspace-open); `scanDocCodepoints(scene) → Map<tupleKey, Set<codepoint>>` returns the per-tuple codepoint subset (drives dynamic-SDF baking). `fontTupleKey(family, weight, italic)` is the shared tuple-key builder. Zero rendering deps — the renderer's SDF pipeline composes these with its harfbuzzjs cmap lookup.
+
 ## Writes (CRDT plumbing)
 
 All writes route through `transact(ydoc, origin, fn)` from `crdt/transact.ts`. `origin` is how `Y.UndoManager` decides what to track:

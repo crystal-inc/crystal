@@ -1,5 +1,5 @@
 import type { LayoutRun } from './types';
-import { applyTextCase, getMeasureContext, measureRunWidth } from './measure';
+import { applyTextCase, computeGlyphAdvances, getMeasureContext, measureRunWidth } from './measure';
 import { buildCanvasFontString } from './fontString';
 import { graphemeBoundaries } from './graphemeBoundaries';
 
@@ -176,8 +176,18 @@ export function wrapRunsIntoLines(
   // for each LayoutRun slice.
   const sourceMaps: RunSourceMap[] = new Array(runs.length);
 
-  const flushLine = (): void => {
-    lines.push({ runs: buildRunsFromGlyphs(lineGlyphs, runs, sourceMaps) });
+  const flushLine = (trimTrailingWhitespace = true): void => {
+    let glyphs = lineGlyphs;
+    if (trimTrailingWhitespace) {
+      // Soft-wrapped lines drop trailing whitespace (CSS `white-space: normal`).
+      // A space that fit right at the wrap point would otherwise inflate the
+      // line's inlineSize — shifting center / right alignment — and extend the
+      // line's pmEnd so a select-to-line-end over-highlights the dangling space.
+      let end = glyphs.length;
+      while (end > 0 && /^\s+$/.test(glyphs[end - 1]!.text)) end--;
+      if (end < glyphs.length) glyphs = glyphs.slice(0, end);
+    }
+    lines.push({ runs: buildRunsFromGlyphs(glyphs, runs, sourceMaps) });
     lineGlyphs = [];
     lineWidth = 0;
   };
@@ -196,10 +206,19 @@ export function wrapRunsIntoLines(
 
     for (const token of tokens) {
       const tokenWidth = widthOf(token.text, run);
+      // buildRunsFromGlyphs lays out a source run's glyphs with a letterSpacing
+      // gap between EVERY consecutive grapheme — including across the whitespace
+      // boundaries `tokenize` split on. So a token appended after another glyph
+      // of the SAME run on this line costs one extra letterSpacing gap the
+      // per-token width doesn't include. Counting it keeps the fit check in
+      // step with the final laid-out width (no-op when letterSpacing is 0 or at
+      // a run boundary), so a line no longer accepts slightly too much text.
+      const prevGlyph = lineGlyphs[lineGlyphs.length - 1];
+      const joiningLS = prevGlyph && prevGlyph.fromRun === runIdx ? run.letterSpacing : 0;
 
-      if (lineWidth + tokenWidth <= availableWidth) {
+      if (lineWidth + joiningLS + tokenWidth <= availableWidth) {
         appendToken(lineGlyphs, token.text, runIdx, token.startIndex);
-        lineWidth += tokenWidth;
+        lineWidth += joiningLS + tokenWidth;
         continue;
       }
 
@@ -264,7 +283,10 @@ export function wrapRunsIntoLines(
     }
   }
 
-  flushLine();
+  // Final line keeps its trailing whitespace — only SOFT-WRAPPED lines hang it.
+  // This preserves the caret/selection position at the very end of the doc
+  // (a user's trailing spaces stay addressable).
+  flushLine(false);
   return lines;
 }
 
@@ -307,34 +329,10 @@ function buildRunsFromGlyphs(
     const lastGlyph = sliced[sliced.length - 1]!;
     const lastCharEndIndex = lastGlyph.charIndex + lastGlyph.text.length;
     setFont(ctx, source);
-    // Build per-grapheme cumulative advances incrementally — measure each
-    // grapheme's segment in isolation and accumulate. O(G) measureText calls
-    // total instead of the O(G²) cost of slicing `text.slice(0, end)` per
-    // grapheme.
-    //
-    // Trade-off: incremental segment measurement loses kerning between
-    // graphemes. Canvas2D's `measureText("AV")` is NOT equal to
-    // `measureText("A") + measureText("V")` for kerned pairs. For our v1
-    // canvas fallback this is acceptable — Latin proportional kerning is
-    // sub-pixel and we already accept similar discrepancies elsewhere in the
-    // layout pipeline. A proper fix would use a shaping engine (HarfBuzz)
-    // that returns per-glyph advances directly.
-    const graphemeStarts = graphemeBoundaries(text);
-    const glyphAdvances: number[] = [];
-    let prev = 0;
-    let cumWidth = 0;
-    for (let g = 0; g < graphemeStarts.length; g++) {
-      const end = g + 1 < graphemeStarts.length
-        ? graphemeStarts[g + 1]!
-        : text.length;
-      const segWidth = ctx.measureText(text.slice(prev, end)).width;
-      cumWidth += segWidth + (g > 0 ? source.letterSpacing : 0);
-      glyphAdvances.push(cumWidth);
-      prev = end;
-    }
-    const measuredWidth = graphemeStarts.length === 0
-      ? 0
-      : glyphAdvances[glyphAdvances.length - 1]!;
+    // Per-grapheme cumulative advances (shared with truncate.ts's rebuildRun
+    // via the single source in measure.ts — the two must agree glyph-for-glyph).
+    const { graphemeStarts, glyphAdvances, inlineSize: measuredWidth } =
+      computeGlyphAdvances(ctx, text, source.letterSpacing);
     // Derive the source slice corresponding to this transformed slice. The
     // transformed→source map gives us source code-unit offsets for the
     // transformed slice endpoints. For each grapheme of the LayoutRun's
@@ -425,13 +423,33 @@ function charBreak(
 ): { fitted: string; remainder: string } {
   if (text.length === 0) return { fitted: '', remainder: '' };
   setFont(ctx, run);
+  // Break ONLY at grapheme boundaries so a surrogate pair (astral emoji) or a
+  // combining / ZWJ cluster is never split across lines — a raw code-unit cut
+  // would leave a lone surrogate that renders as a .notdef box. `grapheme
+  // Boundaries` returns grapheme START offsets; the valid cut points are those
+  // starts past 0, plus the string end.
+  const starts = graphemeBoundaries(text);
+  const cuts: number[] = [];
+  for (let i = 1; i < starts.length; i++) cuts.push(starts[i]!);
+  cuts.push(text.length);
+  // Largest cut whose prefix still fits. Prefix width is monotonic in cut, so
+  // binary-search over the cut list.
   let lo = 0;
-  let hi = text.length;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >>> 1;
-    const w = measureRunWidth(ctx, text.slice(0, mid), run.letterSpacing);
-    if (w <= availableWidth) lo = mid;
-    else hi = mid - 1;
+  let hi = cuts.length - 1;
+  let best = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const w = measureRunWidth(ctx, text.slice(0, cuts[mid]!), run.letterSpacing);
+    if (w <= availableWidth) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
   }
-  return { fitted: text.slice(0, lo), remainder: text.slice(lo) };
+  // Nothing fits — force-emit the first WHOLE grapheme (cuts[0]) so the caller
+  // always makes progress (no infinite loop on a single too-wide grapheme)
+  // without splitting it into lone surrogates.
+  const cut = best === -1 ? cuts[0]! : cuts[best]!;
+  return { fitted: text.slice(0, cut), remainder: text.slice(cut) };
 }

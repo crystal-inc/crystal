@@ -10,10 +10,9 @@
  * round-trip; production defaults to the typed oRPC capture client.
  */
 import { WorkspaceDoc } from '@repo/workspace';
-import type { CaptureResult, WebImportLayerNode, WebImportLayerTree } from '@repo/api-contracts';
+import type { CaptureResult } from '@repo/api-contracts';
 import { convertWebLayers } from '@/features/web-import/convert';
 import { renderWebLayers } from '@/features/web-import/api/captureClient';
-import { loadGoogleFont } from '@/features/editor/core/fonts/loadFont';
 import { addWebImportToTarget } from './addWebImportToTarget';
 
 export interface ImportWebPageDeps {
@@ -40,27 +39,6 @@ function workspaceNameFromUrl(url: string): string {
   }
 }
 
-/**
- * Collect the distinct font families used by `kind: 'text'` nodes anywhere in
- * the captured tree. Mirrors the existing import flow's font sweep, but reads
- * the captured layer tree (which carries no weight, so callers default to 400)
- * rather than engine nodes.
- */
-function collectFontFamilies(tree: WebImportLayerTree): string[] {
-  const families = new Set<string>();
-  const visit = (node: WebImportLayerNode): void => {
-    if (node.kind === 'text') {
-      const family = node.text.fontFamily.trim();
-      if (family) families.add(family);
-    }
-    if (node.kind === 'frame') {
-      for (const child of node.children) visit(child);
-    }
-  };
-  visit(tree.root);
-  return [...families];
-}
-
 export async function importWebPage(
   url: string,
   deps: ImportWebPageDeps = {},
@@ -70,13 +48,9 @@ export async function importWebPage(
   const result = await render(url);
   const { nodes, rootIds, warnings: convertWarnings } = convertWebLayers(result.layerTree);
 
-  // Fire-and-forget: load the Google fonts the page used so PixiJS renders the
-  // imported text in the right typeface instead of a fallback. The web text
-  // schema carries no weight, so default to 400. Never block the import on a
-  // font network round-trip.
-  for (const family of collectFontFamilies(result.layerTree)) {
-    loadGoogleFont(family, [400]);
-  }
+  // Fonts are not loaded here: the imported text's families live on the doc's
+  // text nodes, and the workspace-open boot (`bootstrapDocumentFonts`) scans +
+  // loads them — same flow as any other workspace open.
 
   const workspaceId = crypto.randomUUID();
   const doc = await WorkspaceDoc.open({
