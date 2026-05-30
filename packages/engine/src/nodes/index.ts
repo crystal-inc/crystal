@@ -16,6 +16,8 @@ export {
 } from './text/unitParsers';
 export { textSchema, buildMarkStyle } from './text/schema';
 export type { LineHeightValue, LetterSpacingValue } from './text/schema';
+export { buildTextDocFragment } from './text/buildTextDocFragment';
+export type { TextDocParagraph, TextDocRun } from './text/buildTextDocFragment';
 export {
   toggleBold,
   toggleItalic,
