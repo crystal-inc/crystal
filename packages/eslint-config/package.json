@@ -6,13 +6,16 @@
   "exports": {
     "./base": "./base.js",
     "./next-js": "./next.js",
-    "./react-internal": "./react-internal.js"
+    "./react-internal": "./react-internal.js",
+    "./server": "./server.js"
   },
   "devDependencies": {
     "@eslint/js": "catalog:eslint-9",
     "@next/eslint-plugin-next": "^15.5.0",
     "eslint": "catalog:eslint-9",
     "eslint-config-prettier": "^10.1.1",
+    "eslint-import-resolver-typescript": "^4.4.4",
+    "eslint-plugin-boundaries": "^6.0.2",
     "eslint-plugin-only-warn": "^1.1.0",
     "eslint-plugin-react": "catalog:eslint-9",
     "eslint-plugin-react-hooks": "catalog:eslint-9",

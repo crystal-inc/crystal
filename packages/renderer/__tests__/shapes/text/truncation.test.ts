@@ -60,6 +60,36 @@ describe('layoutTextDoc — truncation', () => {
     expect(tail.endsWith(ELLIPSIS)).toBe(true);
   });
 
+  it('ellipsized line fits the box when letter-spacing is on (joining gap counted)', () => {
+    // Regression: the ellipsis fit-loop measured the ellipsis without the
+    // letterSpacing gap that joins it to the run tail, so it stopped one
+    // grapheme too early and the rebuilt line overflowed the box by ~one
+    // letterSpacing whenever tracking was non-zero.
+    const LS = 8;
+    const fragment = makeFragmentFromSpec([
+      {
+        type: 'paragraph',
+        runs: [
+          {
+            text: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+            marks: { letterSpacing: { unit: 'px', value: LS } },
+          },
+        ],
+      },
+    ]);
+    const opts: LayoutOptions = {
+      ...NO_WRAP_OPTS,
+      autoResize: 'auto-height',
+      boxWidth: 120,
+      textTruncation: 'ending',
+      maxLines: 1,
+    };
+    const layout = layoutTextDoc(fragment, opts);
+    expect(layout.lines).toHaveLength(1);
+    // The ellipsized line must not exceed the box width.
+    expect(layout.lines[0]!.inlineSize).toBeLessThanOrEqual(opts.boxWidth + 0.01);
+  });
+
   it('fit-truncates in fixed mode when content overflows boxHeight', () => {
     const fragment = makeFragmentFromSpec([
       { type: 'paragraph', runs: [{ text: 'one' }] },

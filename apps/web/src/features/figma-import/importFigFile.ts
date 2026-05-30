@@ -12,7 +12,14 @@ import type { BaseNode } from '@repo/engine/nodes';
 import { maybeCleanupNode } from '@repo/engine/operations';
 import { parseFigFile } from './parseFigFile';
 import { buildTree } from './buildTree';
-import { convertFigmaTree } from './convertNode';
+import { convertFigmaTree, buildComponentLibrary } from './convertNode';
+
+// Document fonts (Roboto, Pacifico, …) are NOT loaded at import time —
+// the parse step only produces a workspace doc on disk. When the user
+// later opens that workspace (`PrimaryLayout` → `useBootstrapWorkspace`
+// → `bootstrapDocumentFonts`), the boot scans the doc's text nodes and
+// fans out parallel `ensureFontLoaded` calls. Same flow as any other
+// workspace open.
 
 export interface FigmaImportResult {
   workspaceId: string;
@@ -30,6 +37,11 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
   if (canvasNodes.length === 0) {
     throw new Error('No pages found in .fig file');
   }
+
+  // Global component library across every canvas — lets a childless INSTANCE
+  // on one page resolve + inline a component that lives on another (Figma keeps
+  // shared components on a hidden "Internal Only" canvas).
+  const componentLibrary = buildComponentLibrary(canvasNodes);
 
   const workspaceId = crypto.randomUUID();
   const workspaceName = file.name.replace(/\.fig$/i, '');
@@ -54,7 +66,7 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
   await doc.atomic('Import Figma file', () => {
     for (let i = 0; i < canvasNodes.length; i++) {
       const canvas = canvasNodes[i]!;
-      const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs, zipImages);
+      const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs, zipImages, componentLibrary);
       const page = doc.getPage(pageIds[i]!)!;
       page.sceneGraph.batchUpdate(() => {
         // Insert nodes in dependency-respecting order: parents before

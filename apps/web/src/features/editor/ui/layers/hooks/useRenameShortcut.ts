@@ -14,6 +14,7 @@
  */
 
 import { useCallback } from 'react';
+import { hasMod } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
@@ -29,7 +30,7 @@ export function useRenameShortcut(
       (e: KeyboardEvent) => {
         if (e.key !== 'F2') return;
         if (isTypingInInput()) return;
-        if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+        if (hasMod(e) || e.altKey || e.shiftKey) return;
 
         const { selectedIds } = useSelectionStore.getState();
         if (selectedIds.size === 0) return;

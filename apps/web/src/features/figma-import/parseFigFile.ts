@@ -160,6 +160,35 @@ export interface FigmaNodeChange {
   stackChildPrimaryGrow?: number;
   stackChildAlignSelf?: string;
   vectorData?: FigmaVectorData;
+  // Instance → main-component link. Figma stores it on `symbolData.symbolID`
+  // (Sketch-era "symbol" naming), NOT a top-level `componentID`.
+  symbolData?: {
+    symbolID?: FigmaGUID;
+    // Per-descendant overrides applied on this instance. `guidPath.guids` is the
+    // path of source guids to the overridden node; we match the deepest.
+    symbolOverrides?: Array<{ guidPath?: { guids?: FigmaGUID[] }; fillPaints?: FigmaPaint[] }>;
+  };
+  // Figma's RESOLVED per-descendant instance content (flattened through nesting):
+  // each entry shares the override `guidPath` space AND carries the same LOCAL
+  // `transform` + `size` as the matching component-definition node. That makes it
+  // the bridge that maps an override (derived guid space) to the flattened engine
+  // node (matched by local transform + size) — see `applyInstanceOverrides`.
+  derivedSymbolData?: Array<{
+    guidPath?: { guids?: FigmaGUID[] };
+    size?: FigmaVector;
+    transform?: FigmaMatrix;
+    fillGeometry?: Array<{ commandsBlob?: number; windingRule?: string }>;
+    strokeGeometry?: Array<{ commandsBlob?: number; windingRule?: string }>;
+  }>;
+  // Flattened render geometry — Figma stores the resolved fill path (incl.
+  // boolean-op results) as a command stream in a blob. `commandsBlob` indexes
+  // into the parsed `blobs` array.
+  fillGeometry?: Array<{ commandsBlob?: number; windingRule?: string; styleID?: number }>;
+  // Outlined stroke region — present on stroke-only vectors (outline icons).
+  strokeGeometry?: Array<{ commandsBlob?: number; windingRule?: string; styleID?: number }>;
+  // Arc/donut parameters on ellipses. Full disc = { 0, 2π, 0 }; a ring has
+  // innerRadius > 0 and/or a partial angular sweep (progress indicators).
+  arcData?: { startingAngle: number; endingAngle: number; innerRadius: number };
   startArrowhead?: string;
   endArrowhead?: string;
   // Many more fields exist but we only type what we use

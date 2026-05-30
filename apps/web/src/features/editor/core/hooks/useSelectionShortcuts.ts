@@ -74,7 +74,7 @@ export function useSelectionShortcuts(): void {
         if (matchesShortcut(e, combo)) {
           if (ids.length < 3) return;
           e.preventDefault();
-          void distributeFromSelection(combo.axis);
+          distributeFromSelection(combo.axis);
           return;
         }
       }
@@ -84,7 +84,7 @@ export function useSelectionShortcuts(): void {
         if (matchesShortcut(e, combo)) {
           if (ids.length < 2) return;
           e.preventDefault();
-          void alignFromSelection(combo.axis, combo.anchor);
+          alignFromSelection(combo.axis, combo.anchor);
           return;
         }
       }

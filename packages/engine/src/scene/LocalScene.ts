@@ -58,7 +58,7 @@ export class LocalScene {
   private readonly reorderIndices = new Map<NodeId, string>();
   private readonly standaloneReorders = new Set<NodeId>();
   private readonly subscribers = new Set<() => void>();
-  private readonly mainScene: SceneGraphLike;
+  private mainScene: SceneGraphLike;
   private enabled = true;
 
   constructor(mainScene: SceneGraphLike) {
@@ -449,6 +449,33 @@ export class LocalScene {
     this.standaloneReorders.clear();
     this.indices.clear();
     this.reorderIndices.clear();
+    this.notify();
+  }
+
+  /**
+   * Re-point the overlay onto a different committed scene — used when the
+   * active page switches and the renderer's `SceneGraph` reference changes.
+   *
+   * Every overlay mechanic (ghosts, reparents, overrides, hides, reorders) is
+   * keyed on the *previous* scene's node ids and is meaningless against the
+   * new scene, so it is dropped wholesale and `enabled` resets to its default
+   * live state — producers re-establish any soft-dismiss on the new page.
+   * No-ops when handed the scene it is already bound to.
+   *
+   * Does NOT mutate either scene's nodes — only swaps which scene this overlay
+   * reads from — so the "mainScene is never mutated" invariant still holds.
+   */
+  rebind(mainScene: SceneGraphLike): void {
+    if (mainScene === this.mainScene) return;
+    this.mainScene = mainScene;
+    this.ghosts.clear();
+    this.reparents.clear();
+    this.overrides.clear();
+    this.hidden.clear();
+    this.standaloneReorders.clear();
+    this.indices.clear();
+    this.reorderIndices.clear();
+    this.enabled = true;
     this.notify();
   }
 
