@@ -86,7 +86,13 @@ export function applyTextCase(text: string, textCase: string): string {
   if (textCase === 'upper' || textCase === 'small-caps') return text.toUpperCase();
   if (textCase === 'lower') return text.toLowerCase();
   if (textCase === 'title') {
-    return text.replace(/\b\w/g, (c) => c.toUpperCase());
+    // Capitalize the first letter of each word. `\b\w` is ASCII-only, so
+    // non-ASCII word-initials (ż, ą, Greek, Cyrillic…) stayed lowercase; match
+    // a letter at the start or after a non-(letter/number/underscore) boundary
+    // with `\p{L}` + the `u` flag instead.
+    return text.replace(/(^|[^\p{L}\p{N}_])(\p{L})/gu, (_m, boundary, letter) =>
+      boundary + (letter as string).toUpperCase(),
+    );
   }
   return text;
 }
@@ -137,8 +143,15 @@ export function getMeasureContext(): MeasureContext {
     measureCanvas = document.createElement('canvas');
     ctx = measureCanvas.getContext('2d');
   }
-  measureCtx = ctx ?? new EstimatedMeasureContext();
-  return measureCtx;
+  if (ctx) {
+    measureCtx = ctx;
+    return measureCtx;
+  }
+  // No real 2D context (jsdom without `canvas`, or a transient acquisition
+  // failure). Return an estimator but DON'T memoize it — a one-off null
+  // shouldn't permanently pin a real session to estimated (0.6-em) metrics;
+  // the next call retries acquiring a real context.
+  return new EstimatedMeasureContext();
 }
 
 /**

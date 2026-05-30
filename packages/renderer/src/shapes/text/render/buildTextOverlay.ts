@@ -39,13 +39,29 @@ export function buildTextOverlay(
     // paragraphIndent / justify offset). It hangs from the left margin
     // regardless of the line's textAlign.
     if (line.listPrefix) {
-      const prefixText = new PIXI.Text({
-        text: line.listPrefix.glyph,
-        style: { fontSize: line.blockSize * 0.7, fill: 0x000000 },
-      });
-      prefixText.x = 0;
-      prefixText.y = lineY;
-      container.addChild(prefixText);
+      const firstRun = line.runs[0];
+      const italic = firstRun ? firstRun.fontStyle === 'italic' : false;
+      // Gate on the line's font being baked (same rule as decorations below) so
+      // a bullet/number never paints before its line's text does. Color follows
+      // the painted glyphs — node fill wins, else the run's color mark — instead
+      // of a hardcoded black. Family best-efforts to the run's (PIXI.Text falls
+      // back to the browser default when that family isn't a system font).
+      if (!firstRun || hasMsdfFont(firstRun.fontFamily, firstRun.fontWeight, italic)) {
+        const { tint, alpha } = fillOverride
+          ?? (firstRun ? parseColorToTint(firstRun.color) : { tint: 0x000000, alpha: 1 });
+        const prefixText = new PIXI.Text({
+          text: line.listPrefix.glyph,
+          style: {
+            fontFamily: firstRun?.fontFamily ?? 'sans-serif',
+            fontSize: line.blockSize * 0.7,
+            fill: tint,
+          },
+        });
+        prefixText.alpha = alpha;
+        prefixText.x = 0;
+        prefixText.y = lineY;
+        container.addChild(prefixText);
+      }
     }
 
     forEachRunPlacement(line, lineRect.x, (run, runX) => {
@@ -89,7 +105,10 @@ function drawDecoration(
   fillOverride?: { tint: number; alpha: number } | null,
 ): void {
   const thickness = run.textDecorationThickness ?? 1;
-  const { tint, alpha } = run.textDecorationColor
+  // Only a CSS string is parseable; a stray non-string (the textDecorationColor
+  // mark has been an RGBA object via .fig import) would make parseColorToTint
+  // fall through to black, so guard the type and fall back to the fill/color.
+  const { tint, alpha } = typeof run.textDecorationColor === 'string'
     ? parseColorToTint(run.textDecorationColor)
     : (fillOverride ?? parseColorToTint(run.color));
   const offset = run.textDecorationOffset ?? run.fontSize * 0.1;
