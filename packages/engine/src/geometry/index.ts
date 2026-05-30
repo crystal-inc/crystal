@@ -17,6 +17,7 @@ export {
 export { screenToWorld, screenDistanceToWorld } from './coordinates';
 export {
   computeCombinedBounds,
+  boundsFromPoints,
   getRotatedCornersWorld,
   computeResize,
   computeResizeSingle,
