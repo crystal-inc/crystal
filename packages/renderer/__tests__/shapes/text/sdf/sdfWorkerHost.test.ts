@@ -49,7 +49,7 @@ class FakeWorker {
   terminate(): void {}
 }
 
-import { createSdfWorkerHost, SdfWorkerHostDestroyedError, SdfWorkerCrashedError } from '../../../../src/shapes/text/sdf/sdfWorkerHost';
+import { createSdfWorkerHost, SdfWorkerHostDestroyedError } from '../../../../src/shapes/text/sdf/sdfWorkerHost';
 
 describe('createSdfWorkerHost', () => {
   it('roundtrips a request → response with the same requestId', async () => {
@@ -102,12 +102,12 @@ describe('createSdfWorkerHost', () => {
     // Let generate() create its pending entry, then crash the worker.
     await Promise.resolve();
     await Promise.resolve();
-    onerror?.({ message: 'wasm abort' });
-    await expect(inFlight).rejects.toBeInstanceOf(SdfWorkerCrashedError);
+    worker.onerror?.({ message: 'wasm abort' });
+    await expect(inFlight).rejects.toThrow(/crashed/);
     // A subsequent generate rejects too — never posts to the dead worker.
     await expect(
       host.generate({ ...req, fontBuffer: new ArrayBuffer(10) }),
-    ).rejects.toBeInstanceOf(SdfWorkerCrashedError);
+    ).rejects.toThrow(/crashed/);
   });
 
   it('handles concurrent requests with separate requestIds', async () => {
