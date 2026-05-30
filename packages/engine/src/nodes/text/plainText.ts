@@ -1,4 +1,4 @@
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
 import {
   yXmlFragmentToProsemirrorJSON,
   prosemirrorJSONToYXmlFragment,
@@ -32,9 +32,19 @@ export function setPlainTextOnYFragment(yFragment: Y.XmlFragment, text: string):
  * newlines. Inverse of `setPlainTextOnYFragment` for single-paragraph docs;
  * multi-paragraph docs collapse to newline-separated text. Drops all mark /
  * formatting information.
+ *
+ * Defensive: returns `''` for a non-fragment / undefined input (matching the
+ * `fragment instanceof Y.XmlFragment` guard the doc scanners use) and for a
+ * malformed PM doc that fails to parse, so a portable-spec serializer never
+ * throws on a missing or corrupt text fragment.
  */
-export function readPlainText(yFragment: Y.XmlFragment): string {
-  const json = yXmlFragmentToProsemirrorJSON(yFragment);
-  const doc = textSchema.nodeFromJSON(json);
-  return doc.textBetween(0, doc.content.size, '\n');
+export function readPlainText(yFragment: unknown): string {
+  if (!(yFragment instanceof Y.XmlFragment)) return '';
+  try {
+    const json = yXmlFragmentToProsemirrorJSON(yFragment);
+    const doc = textSchema.nodeFromJSON(json);
+    return doc.textBetween(0, doc.content.size, '\n');
+  } catch {
+    return '';
+  }
 }

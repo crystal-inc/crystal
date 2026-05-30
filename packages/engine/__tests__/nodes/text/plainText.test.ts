@@ -35,4 +35,14 @@ describe('plainText', () => {
     setPlainTextOnYFragment(fragment, 'a\nb');
     expect(readPlainText(fragment)).toBe('a\nb');
   });
+
+  it('returns "" for undefined input (defensive)', () => {
+    expect(readPlainText(undefined)).toBe('');
+  });
+
+  it('returns "" for a non-fragment input (defensive)', () => {
+    expect(readPlainText({ not: 'a fragment' })).toBe('');
+    expect(readPlainText('plain string')).toBe('');
+    expect(readPlainText(null)).toBe('');
+  });
 });
