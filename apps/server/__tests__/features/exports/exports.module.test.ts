@@ -7,8 +7,6 @@ import type { RenderExportUseCase } from '@/features/exports/application/render-
 
 const TEST_ENV = {
   NODE_ENV: 'test',
-  BROWSERBASE_API_KEY: 'k',
-  BROWSERBASE_PROJECT_ID: 'p',
 }
 
 /**

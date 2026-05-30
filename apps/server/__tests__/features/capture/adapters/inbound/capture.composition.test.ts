@@ -24,13 +24,12 @@ const fakeResult: CaptureResult = {
   metrics: { captureMs: 1, viewportWidth: 1440 },
 }
 
-// Dummy creds are safe: we override `browserCapture`, so Browserbase is never contacted.
+// We override `browserCapture` with a fake, so no real Chromium is ever launched.
 const testConfig: AppConfig = {
   env: 'test',
   port: 0,
   logLevel: 'error',
   corsOrigins: [],
-  capture: { browserbaseApiKey: 'dummy', browserbaseProjectId: 'dummy' },
   secrets: {},
 }
 

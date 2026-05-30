@@ -7,8 +7,6 @@ import type { UploadAssetUseCase } from '@/features/assets/application/upload-as
 
 const TEST_ENV = {
   NODE_ENV: 'test',
-  BROWSERBASE_API_KEY: 'k',
-  BROWSERBASE_PROJECT_ID: 'p',
 }
 
 /**

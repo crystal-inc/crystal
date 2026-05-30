@@ -39,7 +39,6 @@ const testConfig: AppConfig = {
   port: 0,
   logLevel: 'error',
   corsOrigins: [],
-  capture: { browserbaseApiKey: 'dummy', browserbaseProjectId: 'dummy' },
   secrets: {},
 }
 

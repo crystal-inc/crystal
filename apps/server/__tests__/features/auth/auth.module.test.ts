@@ -7,8 +7,6 @@ import type { VerifySessionUseCase } from '@/features/auth/application/verify-se
 
 const TEST_ENV = {
   NODE_ENV: 'test',
-  BROWSERBASE_API_KEY: 'k',
-  BROWSERBASE_PROJECT_ID: 'p',
 }
 
 /**

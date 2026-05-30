@@ -83,14 +83,14 @@ Every secret/API key lives in **server config only**, read through the `SecretsP
 - **`SecretsProvider`** (`shared/secrets/secrets.port.ts`): a source-agnostic accessor — `get(name)` → `string | undefined`, `require(name)` → `string` (throws `ConfigError` naming the missing secret). Consumers reference `SecretName` symbols, never raw `process.env`. Registered in `main/compose.ts` as `secretsProvider`.
 - **Source is swappable:** env-backed today (`createEnvSecretsProvider`, mapping validated `AppConfig`); a secrets-manager adapter (Vault / AWS-SM) drops in for prod by registering a different `SecretsProvider` — **consumers don't change**.
 - **To USE a secret (BFF proxy):** build (or extend) a feature whose **outbound adapter** reads the key via `SecretsProvider`, exposed behind an **inbound endpoint** the client calls. The client receives the RESULT, never the key. Validate/sanitize input, require auth before proxying, and keep secrets out of logs and responses.
-- **Reference:** `capture` is the exemplar — it resolves its Browserbase creds via `SecretsProvider` (`require('BROWSERBASE_API_KEY' / 'BROWSERBASE_PROJECT_ID')`, never `config.capture` directly) and holds them server-side behind `/rpc/capture/renderWebLayers`; the client never sees them. The `ai` feature (provider tokens — `ANTHROPIC`/`OPENAI`/`GOOGLE`/`MOONSHOT`, all OPTIONAL config) will follow the same shape when built.
+- **Reference (first consumer):** the `ai` feature — its outbound adapter will `require('ANTHROPIC_API_KEY' / 'OPENAI_API_KEY' / 'GOOGLE_API_KEY' / 'MOONSHOT_API_KEY', all OPTIONAL)` through `SecretsProvider` and hold them server-side behind `/rpc/ai/*`; the client receives only the completion, never the key. (`capture` needs NO secret — it renders with a LOCAL headless Chromium, see the Feature map.)
 - **Logging:** structured pino — one root logger with per-request + per-module children, redaction, and live level control. See **Logging** below.
 
 ## Feature map (target)
 
 | Feature | Role |
 |---|---|
-| `capture` ✅ | render a URL/HTML in a managed headless browser → normalized `WebImportLayerTree` (SSRF-hardened) |
+| `capture` ✅ | render a URL/HTML in a LOCAL headless browser (Playwright/Chromium, self-hosted — no managed service/key) → normalized `WebImportLayerTree` (SSRF-hardened) |
 | `web-import` | the product flow on top of `capture` (capture → convert → insert). **Client-side today** (`apps/web/features/web-import`) — local-first, so the doc is built + persisted in the browser; no server feature unless that orchestration ever moves server-side |
 | `documents` | document lifecycle, persistence, snapshots, versioning, validation |
 | `realtime` | rooms, presence, connection auth, broadcast, reconnect (neutral transport) |

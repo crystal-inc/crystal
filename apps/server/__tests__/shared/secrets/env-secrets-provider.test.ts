@@ -7,8 +7,6 @@ const base = {
   NODE_ENV: 'test',
   PORT: '3001',
   LOG_LEVEL: 'info',
-  BROWSERBASE_API_KEY: 'bb_key',
-  BROWSERBASE_PROJECT_ID: 'proj_1',
 }
 
 const configWith = (extra: Record<string, unknown> = {}): AppConfig =>
@@ -18,12 +16,6 @@ describe('createEnvSecretsProvider', () => {
   it('get() returns a present provider secret from config.secrets', () => {
     const provider = createEnvSecretsProvider(configWith({ ANTHROPIC_API_KEY: 'sk-ant' }))
     expect(provider.get('ANTHROPIC_API_KEY')).toBe('sk-ant')
-  })
-
-  it('get() maps the Browserbase secrets from config.capture', () => {
-    const provider = createEnvSecretsProvider(configWith())
-    expect(provider.get('BROWSERBASE_API_KEY')).toBe('bb_key')
-    expect(provider.get('BROWSERBASE_PROJECT_ID')).toBe('proj_1')
   })
 
   it('get() returns undefined for an absent optional secret', () => {

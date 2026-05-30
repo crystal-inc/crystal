@@ -27,7 +27,6 @@
     "@t3-oss/env-core": "catalog:",
     "zod": "catalog:",
     "playwright": "^1.60.0",
-    "@browserbasehq/sdk": "^2.12.0",
     "@builder.io/html-to-figma": "^0.0.3"
   },
   "devDependencies": {

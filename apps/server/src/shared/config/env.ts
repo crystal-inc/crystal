@@ -33,8 +33,6 @@ const serverSchema = {
   // Comma-separated browser origins allowed to call the API (CORS). Deploy-varying — the web dev
   // server in dev, the deployed web origin(s) in prod.
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
-  BROWSERBASE_API_KEY: z.string().min(1),
-  BROWSERBASE_PROJECT_ID: z.string().min(1),
   // Provider tokens are server-side ONLY (never VITE_/frontend) and OPTIONAL: a
   // provider proxy is a future feature, so absence must not break boot. Read
   // through `SecretsProvider`.
@@ -55,7 +53,6 @@ export interface AppConfig {
   logLevel: LogLevel
   /** Browser origins allowed to call the API (CORS). */
   corsOrigins: string[]
-  capture: { browserbaseApiKey: string; browserbaseProjectId: string }
   /** Server-side provider secrets (optional until a proxy feature consumes them). */
   secrets: {
     anthropicApiKey?: string
@@ -103,10 +100,6 @@ function toAppConfig(e: ReturnType<typeof validateEnv>): AppConfig {
     corsOrigins: e.CORS_ORIGINS.split(',')
       .map((o) => o.trim())
       .filter(Boolean),
-    capture: {
-      browserbaseApiKey: e.BROWSERBASE_API_KEY,
-      browserbaseProjectId: e.BROWSERBASE_PROJECT_ID,
-    },
     secrets: {
       anthropicApiKey: e.ANTHROPIC_API_KEY,
       openaiApiKey: e.OPENAI_API_KEY,

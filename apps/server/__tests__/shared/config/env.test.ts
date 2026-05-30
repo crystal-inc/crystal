@@ -5,21 +5,18 @@ const base = {
   NODE_ENV: 'test',
   PORT: '3001',
   LOG_LEVEL: 'info',
-  BROWSERBASE_API_KEY: 'bb_key',
-  BROWSERBASE_PROJECT_ID: 'proj_1',
 }
 
 describe('parseConfig', () => {
   it('parses a valid env into a typed config', () => {
     const cfg = parseConfig(base)
     expect(cfg.port).toBe(3001)
-    expect(cfg.capture.browserbaseApiKey).toBe('bb_key')
+    expect(cfg.env).toBe('test')
+    expect(cfg.logLevel).toBe('info')
   })
 
-  it('throws a readable error when a required var is missing', () => {
-    const withoutKey: Record<string, string | undefined> = { ...base }
-    delete withoutKey.BROWSERBASE_API_KEY
-    expect(() => parseConfig(withoutKey)).toThrow(/BROWSERBASE_API_KEY/)
+  it('throws a readable error naming an invalid var', () => {
+    expect(() => parseConfig({ ...base, LOG_LEVEL: 'nope' })).toThrow(/LOG_LEVEL/)
   })
 
   it('exposes provider secrets when present and leaves them undefined when absent', () => {
