@@ -91,19 +91,19 @@ describe('parseGeneratingMarker', () => {
   it('accepts an element skeleton marker with a box shape + bounds', () => {
     expect(
       parseGeneratingMarker({ kind: 'element', id: 'e1', bounds: BOUNDS, shape: 'box' }),
-    ).toEqual({ kind: 'element', id: 'e1', bounds: BOUNDS, shape: 'box', filled: false });
+    ).toEqual({ kind: 'element', id: 'e1', bounds: BOUNDS, shape: 'box', filled: false, active: false });
   });
 
   it('accepts an element skeleton marker with a bars shape', () => {
     expect(
       parseGeneratingMarker({ kind: 'element', id: 'e1b', bounds: BOUNDS, shape: 'bars' }),
-    ).toEqual({ kind: 'element', id: 'e1b', bounds: BOUNDS, shape: 'bars', filled: false });
+    ).toEqual({ kind: 'element', id: 'e1b', bounds: BOUNDS, shape: 'bars', filled: false, active: false });
   });
 
   it('accepts an element skeleton marker with an image shape (Stitch image placeholder)', () => {
     expect(
       parseGeneratingMarker({ kind: 'element', id: 'eImg', bounds: BOUNDS, shape: 'image' }),
-    ).toEqual({ kind: 'element', id: 'eImg', bounds: BOUNDS, shape: 'image', filled: false });
+    ).toEqual({ kind: 'element', id: 'eImg', bounds: BOUNDS, shape: 'image', filled: false, active: false });
   });
 
   it('accepts an image-shape element marker WITHOUT bounds (resolved live from scene)', () => {
@@ -113,31 +113,32 @@ describe('parseGeneratingMarker', () => {
       bounds: undefined,
       shape: 'image',
       filled: false,
+      active: false,
     });
   });
 
   it('accepts an element skeleton marker with a surface shape (flat container ghost)', () => {
     expect(
       parseGeneratingMarker({ kind: 'element', id: 'e1c', bounds: BOUNDS, shape: 'surface' }),
-    ).toEqual({ kind: 'element', id: 'e1c', bounds: BOUNDS, shape: 'surface', filled: false });
+    ).toEqual({ kind: 'element', id: 'e1c', bounds: BOUNDS, shape: 'surface', filled: false, active: false });
   });
 
   it('accepts an element skeleton marker with a border shape (animated streak — parent)', () => {
     expect(
       parseGeneratingMarker({ kind: 'element', id: 'eB', bounds: BOUNDS, shape: 'border', filled: true }),
-    ).toEqual({ kind: 'element', id: 'eB', bounds: BOUNDS, shape: 'border', filled: true });
+    ).toEqual({ kind: 'element', id: 'eB', bounds: BOUNDS, shape: 'border', filled: true, active: false });
   });
 
   it('accepts an element skeleton marker with a plainBorder shape (static outline — child)', () => {
     expect(
       parseGeneratingMarker({ kind: 'element', id: 'ePB', bounds: BOUNDS, shape: 'plainBorder' }),
-    ).toEqual({ kind: 'element', id: 'ePB', bounds: BOUNDS, shape: 'plainBorder', filled: false });
+    ).toEqual({ kind: 'element', id: 'ePB', bounds: BOUNDS, shape: 'plainBorder', filled: false, active: false });
   });
 
   it('carries filled:true through on a plainBorder element marker', () => {
     expect(
       parseGeneratingMarker({ kind: 'element', id: 'ePB2', bounds: BOUNDS, shape: 'plainBorder', filled: true }),
-    ).toEqual({ kind: 'element', id: 'ePB2', bounds: BOUNDS, shape: 'plainBorder', filled: true });
+    ).toEqual({ kind: 'element', id: 'ePB2', bounds: BOUNDS, shape: 'plainBorder', filled: true, active: false });
   });
 
   it('accepts an element marker WITHOUT bounds (bounds resolved live from scene)', () => {
@@ -147,6 +148,7 @@ describe('parseGeneratingMarker', () => {
       bounds: undefined,
       shape: 'box',
       filled: false,
+      active: false,
     });
   });
 
@@ -157,6 +159,7 @@ describe('parseGeneratingMarker', () => {
       bounds: BOUNDS,
       shape: 'box',
       filled: false,
+      active: false,
     });
     expect(parseGeneratingMarker({ kind: 'element', id: 'e3b', bounds: BOUNDS, shape: 'wat' })).toEqual({
       kind: 'element',
@@ -164,13 +167,14 @@ describe('parseGeneratingMarker', () => {
       bounds: BOUNDS,
       shape: 'box',
       filled: false,
+      active: false,
     });
   });
 
   it('drops a malformed bounds object on an element marker', () => {
     expect(
       parseGeneratingMarker({ kind: 'element', id: 'e4', bounds: { x: 1 }, shape: 'box' }),
-    ).toEqual({ kind: 'element', id: 'e4', bounds: undefined, shape: 'box', filled: false });
+    ).toEqual({ kind: 'element', id: 'e4', bounds: undefined, shape: 'box', filled: false, active: false });
   });
 
   it('rejects malformed values', () => {

@@ -31,6 +31,13 @@ import {
   SKELETON_IMAGE_GLYPH_FRAC,
   SKELETON_IMAGE_GLYPH_MIN_PX,
   SKELETON_IMAGE_GLYPH_MAX_PX,
+  GENERATING_GHOST_FILL_LIGHT,
+  GENERATING_GHOST_FILL_DARK,
+  GENERATING_GHOST_FILL_ALPHA,
+  GENERATING_GHOST_RADIUS,
+  GENERATING_ACTIVE_BORDER_COLOR,
+  GENERATING_ACTIVE_BORDER_WIDTH,
+  GENERATING_ACTIVE_BORDER_ALPHA,
 } from '../config';
 import { appearFadeAlpha, removeFadeAlpha } from './generatingOverlayPhase';
 
@@ -111,7 +118,7 @@ function roundedRectPerimeter(
  *    their real content with no skeleton; their transparent layout placeholder
  *    just reserves the slot. These shape values are accepted by the parser for
  *    back-compat but render nothing. */
-export type SkeletonShape = 'image' | 'box' | 'bars' | 'surface' | 'border' | 'plainBorder';
+export type SkeletonShape = 'image' | 'box' | 'bars' | 'surface' | 'border' | 'plainBorder' | 'ghost';
 
 /**
  * The two marker shapes the overlay accepts, parsed defensively (the renderer
@@ -132,7 +139,7 @@ export type SkeletonShape = 'image' | 'box' | 'bars' | 'surface' | 'border' | 'p
  */
 type GeneratingMarker =
   | { kind: 'frame'; id: string; bounds?: ScreenBounds }
-  | { kind: 'element'; id: string; bounds?: ScreenBounds; shape: SkeletonShape; filled?: boolean };
+  | { kind: 'element'; id: string; bounds?: ScreenBounds; shape: SkeletonShape; filled?: boolean; active?: boolean };
 
 function isBounds(v: unknown): v is ScreenBounds {
   if (typeof v !== 'object' || v === null) return false;
@@ -175,17 +182,19 @@ export function parseGeneratingMarker(v: unknown): GeneratingMarker | null {
     const shape: SkeletonShape =
       m.shape === 'image'
         ? 'image'
-        : m.shape === 'border'
-          ? 'border'
-          : m.shape === 'plainBorder'
-            ? 'plainBorder'
-            : m.shape === 'bars'
-              ? 'bars'
-              : m.shape === 'surface'
-                ? 'surface'
-                : 'box';
+        : m.shape === 'ghost'
+          ? 'ghost'
+          : m.shape === 'border'
+            ? 'border'
+            : m.shape === 'plainBorder'
+              ? 'plainBorder'
+              : m.shape === 'bars'
+                ? 'bars'
+                : m.shape === 'surface'
+                  ? 'surface'
+                  : 'box';
     const bounds = isBounds(m.bounds) ? m.bounds : undefined;
-    return { kind: 'element', id: m.id, bounds, shape, filled: m.filled === true };
+    return { kind: 'element', id: m.id, bounds, shape, filled: m.filled === true, active: m.active === true };
   }
 
   return null;
@@ -382,14 +391,42 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
    */
   private drawMarker(base: Graphics, marker: GeneratingMarker, fade: number, timeSec: number): void {
     if (marker.kind === 'frame') return; // frame gets no treatment
-    if (marker.shape !== 'image' && marker.shape !== 'border' && marker.shape !== 'plainBorder')
+    if (
+      marker.shape !== 'image' &&
+      marker.shape !== 'border' &&
+      marker.shape !== 'plainBorder' &&
+      marker.shape !== 'ghost'
+    )
       return;
     const bounds = this.nodeScreenBounds(marker.id, marker.bounds);
     if (!bounds) return;
     if (marker.shape === 'image') this.drawImagePlaceholder(base, marker.id, bounds, fade);
+    else if (marker.shape === 'ghost')
+      this.drawGhost(base, marker.id, bounds, fade, marker.active === true);
     else if (marker.shape === 'plainBorder')
       this.drawPlainBorder(base, marker.id, bounds, fade, marker.filled === true);
     else this.drawBorder(base, marker.id, bounds, fade, timeSec, marker.filled === true);
+  }
+
+  /**
+   * Skeleton-screen GHOST body: an OPAQUE theme-aware grey rounded box drawn over a
+   * committed-but-hidden node until it reveals real. When `active`, a solid pink
+   * (#DC8FE8) outline is stroked on top — the single "currently generating" marker.
+   */
+  private drawGhost(g: Graphics, id: string, b: ScreenBounds, fade: number, active: boolean): void {
+    if (b.width <= 0 || b.height <= 0 || fade <= 0.001) return;
+    const radius = Math.min(GENERATING_GHOST_RADIUS, b.width / 2, b.height / 2);
+    const fillColor = this.backgroundIsLight(id) ? GENERATING_GHOST_FILL_LIGHT : GENERATING_GHOST_FILL_DARK;
+    g.roundRect(b.x, b.y, b.width, b.height, radius);
+    g.fill({ color: fillColor, alpha: GENERATING_GHOST_FILL_ALPHA * fade });
+    if (active) {
+      g.roundRect(b.x, b.y, b.width, b.height, radius);
+      g.stroke({
+        width: GENERATING_ACTIVE_BORDER_WIDTH,
+        color: GENERATING_ACTIVE_BORDER_COLOR,
+        alpha: GENERATING_ACTIVE_BORDER_ALPHA * fade,
+      });
+    }
   }
 
   /**
