@@ -84,3 +84,4 @@ catalogs:
     "@orpc/openapi": ^1.14.4
     "@orpc/zod": ^1.14.4
     "@orpc/client": ^1.14.4
+    "@orpc/tanstack-query": ^1.14.4

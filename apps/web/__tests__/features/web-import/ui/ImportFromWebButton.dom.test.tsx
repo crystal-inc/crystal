@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ORPCError } from '@orpc/client';
 import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
 import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
@@ -34,6 +35,12 @@ async function typeAndImport(url: string) {
   return user;
 }
 
+/** Render the button inside a fresh QueryClient (mutations don't retry, so an error surfaces at once). */
+function renderButton(ui: React.ReactElement) {
+  const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+}
+
 describe('ImportFromWebButton', () => {
   beforeEach(() => {
     renderWebLayers.mockReset();
@@ -49,7 +56,7 @@ describe('ImportFromWebButton', () => {
     renderWebLayers.mockResolvedValue(captureResult(sampleTree));
     const onImported = vi.fn();
 
-    render(<ImportFromWebButton onImported={onImported} />);
+    renderButton(<ImportFromWebButton onImported={onImported} />);
     await typeAndImport('https://example.com');
 
     await waitFor(() => expect(onImported).toHaveBeenCalledWith(expect.any(String)));
@@ -66,7 +73,7 @@ describe('ImportFromWebButton', () => {
     );
     const onImported = vi.fn();
 
-    render(<ImportFromWebButton onImported={onImported} />);
+    renderButton(<ImportFromWebButton onImported={onImported} />);
     await typeAndImport('https://example.com');
 
     // The summary appears with the count + the warning list...
@@ -85,7 +92,7 @@ describe('ImportFromWebButton', () => {
     renderWebLayers.mockRejectedValue(new ORPCError('UNSAFE_URL'));
     const onImported = vi.fn();
 
-    render(<ImportFromWebButton onImported={onImported} />);
+    renderButton(<ImportFromWebButton onImported={onImported} />);
     await typeAndImport('https://blocked.example');
 
     const alert = await screen.findByRole('alert');
@@ -94,7 +101,7 @@ describe('ImportFromWebButton', () => {
   });
 
   it('disables the button until a URL is entered', () => {
-    render(<ImportFromWebButton onImported={vi.fn()} />);
+    renderButton(<ImportFromWebButton onImported={vi.fn()} />);
     const button = screen.getByRole('button', { name: 'Import from web' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
   });
