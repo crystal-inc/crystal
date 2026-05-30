@@ -1,9 +1,7 @@
-import * as Y from 'yjs';
-import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { rgbaToHex } from '@repo/paint';
 import type { FigmaNodeChange as NodeChange, FigmaNumberValue, FigmaPaint } from './parseFigFile';
 import {
-  textSchema,
+  buildTextDocFragment,
   type TextComponent,
   type LineHeightValue,
   type LetterSpacingValue,
@@ -220,8 +218,8 @@ export function convertText(node: NodeChange): TextComponent {
   const textDecorationSkipInk = convertBooleanOrNull(node.textDecorationSkipInk);
   const hyperlink = convertHyperlink(node.hyperlink);
 
-  // Build a PM JSON doc with one paragraph containing the character run,
-  // then hydrate a fresh Y.XmlFragment with it.
+  // Assemble the typography marks carried by every character run, then hand
+  // the paragraphs to `buildTextDocFragment` (below) for fragment construction.
   const color = convertTextColor(node.fillPaints);
   const marks: { type: string; attrs: { value: unknown; variableRef: null } }[] = [
     { type: 'fontSize',       attrs: { value: fontSize,       variableRef: null } },
@@ -273,20 +271,12 @@ export function convertText(node: NodeChange): TextComponent {
   // Figma emits \n (Enter) and U+2028 (Shift+Enter); the rest guard against
   // text pasted in from other sources.
   const lines = characters.split(/\r\n|[\n\r\v\f\x1c\x1d\x1e\u0085\u2028\u2029]/);
-  const docJson = {
-    type: 'doc',
-    content: lines.map((line) => ({
-      type: 'paragraph',
+  const fragment = buildTextDocFragment(
+    lines.map((line) => ({
       attrs: paragraphAttrs,
-      content: line.length > 0 ? [{ type: 'text', marks, text: line }] : [],
+      runs: line.length > 0 ? [{ text: line, marks }] : [],
     })),
-  };
-
-  // y-prosemirror requires a real Y.Doc; SceneGraph will round-trip the
-  // fragment content into the workspace's Y.Doc on addNode.
-  const tempDoc = new Y.Doc();
-  const fragment = tempDoc.get('text-doc', Y.XmlFragment);
-  prosemirrorJSONToYXmlFragment(textSchema, docJson, fragment);
+  );
 
   return {
     autoResize: convertAutoResize(node.textAutoResize),
