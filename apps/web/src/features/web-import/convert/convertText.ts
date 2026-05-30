@@ -1,6 +1,7 @@
 import { rgbaToHex } from '@repo/paint';
 import type { WebImportLayerNode } from '@repo/api-contracts';
 import { buildTextDocFragment, type TextComponent } from '@repo/engine/nodes';
+import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
 
 type WebTextNode = Extract<WebImportLayerNode, { kind: 'text' }>;
 
@@ -13,7 +14,9 @@ type WebTextNode = Extract<WebImportLayerNode, { kind: 'text' }>;
  * typography fields (characters / fontSize / fontFamily / color), so only those
  * marks are emitted; everything else falls back to the engine's schema defaults.
  * Color is captured as normalized RGBA but the engine stores it as a hex
- * `color` mark.
+ * `color` mark. The captured `font-family` (often a CSS stack or a system font)
+ * is resolved to a family this app can render — anything we don't ship maps to
+ * Inter, silently (see `resolveAvailableFontFamily`).
  */
 export function convertText(node: WebTextNode): TextComponent {
   const { characters, fontSize, fontFamily, color } = node.text;
@@ -21,7 +24,7 @@ export function convertText(node: WebTextNode): TextComponent {
 
   const marks = [
     { type: 'fontSize', attrs: { value: fontSize, variableRef: null } },
-    { type: 'fontFamily', attrs: { value: fontFamily, variableRef: null } },
+    { type: 'fontFamily', attrs: { value: resolveAvailableFontFamily(fontFamily), variableRef: null } },
     { type: 'color', attrs: { value: colorHex, variableRef: null } },
   ];
 
