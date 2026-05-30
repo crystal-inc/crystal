@@ -93,13 +93,12 @@ export const GENERATING_BORDER_COMETS = 2;
 export const GENERATING_BORDER_COMET_WIDTH = 0.3;
 /** Perimeter sampling step (screen px) — smaller = smoother streak, more segments. */
 export const GENERATING_BORDER_SEG_PX = 8;
-// Shimmer treatment for MAIN parent frames (top-level sections): instead of the
-// border streak, a soft pink band sweeps horizontally across the panel — "this
-// whole section is generating". Low alpha so children building inside stay visible.
-export const GENERATING_SHIMMER_COLOR = 0xec4899; // rose-pink
-export const GENERATING_SHIMMER_ALPHA = 0.18; // soft (overlays the children)
-export const GENERATING_SHIMMER_SPEED = 0.35; // sweeps per second
-export const GENERATING_SHIMMER_BAND_FRAC = 0.3; // band width as a fraction of element width
+// Plain (static) border for CHILDREN: a thin, ordinary pink rounded outline — no
+// animation, no travelling streak. The animated streak border is reserved for the
+// MAIN parent section frames now.
+export const GENERATING_PLAIN_BORDER_COLOR = AI_PINK; // rose-500
+export const GENERATING_PLAIN_BORDER_WIDTH = 1;
+export const GENERATING_PLAIN_BORDER_ALPHA = 0.9;
 
 // Placeholder FILL behind the border (leaves only): #FAFAFA on light themes (1:1
 // with the reference), a near-black grey on dark.
