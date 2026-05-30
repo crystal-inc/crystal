@@ -1,5 +1,5 @@
 // packages/renderer/src/rendering/InspirationRailRenderer.ts
-import { Container } from 'pixi.js';
+import { Container, Sprite } from 'pixi.js';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
@@ -47,7 +47,7 @@ export interface RailRect {
 /** Cached sprite + its identity key so an unchanged marker doesn't rebuild textures. */
 interface CachedSprite {
   key: string;
-  sprite: { x: number; y: number; width: number; height: number; label: string; destroy(): void };
+  sprite: Sprite;
 }
 
 function isRailItem(v: unknown): v is RailItem {
@@ -192,10 +192,7 @@ export class InspirationRailRenderer extends BaseRenderer {
           continue;
         }
         root.addChild(sprite);
-        cached = {
-          key,
-          sprite: sprite as unknown as CachedSprite['sprite'],
-        };
+        cached = { key, sprite };
       }
       reused.add(cached);
 
@@ -214,9 +211,11 @@ export class InspirationRailRenderer extends BaseRenderer {
       y += thumbH + marker.gap;
     }
 
-    // Destroy stale sprites no longer referenced by the marker.
+    // Destroy stale sprites no longer referenced by the marker — release their
+    // GPU textures too (each thumbnail is a distinct captured data URL, so the
+    // texture isn't shared), mirroring InstanceRenderer's texture lifecycle.
     for (const stale of this.sprites) {
-      if (!reused.has(stale)) stale.sprite.destroy();
+      if (!reused.has(stale)) stale.sprite.destroy({ texture: true, textureSource: true });
     }
 
     this.sprites = nextSprites;
@@ -224,7 +223,7 @@ export class InspirationRailRenderer extends BaseRenderer {
   }
 
   private clearSprites(): void {
-    for (const s of this.sprites) s.sprite.destroy();
+    for (const s of this.sprites) s.sprite.destroy({ texture: true, textureSource: true });
     this.sprites = [];
     this.rects = [];
   }
