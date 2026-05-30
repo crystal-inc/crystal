@@ -83,7 +83,7 @@ Every secret/API key lives in **server config only**, read through the `SecretsP
 - **Source is swappable:** env-backed today (`createEnvSecretsProvider`, mapping validated `AppConfig`); a secrets-manager adapter (Vault / AWS-SM) drops in for prod by registering a different `SecretsProvider` — **consumers don't change**.
 - **To USE a secret (BFF proxy):** build (or extend) a feature whose **outbound adapter** reads the key via `SecretsProvider`, exposed behind an **inbound endpoint** the client calls. The client receives the RESULT, never the key. Validate/sanitize input, require auth before proxying, and keep secrets out of logs and responses.
 - **Reference:** `capture` is the exemplar — it resolves its Browserbase creds via `SecretsProvider` (`require('BROWSERBASE_API_KEY' / 'BROWSERBASE_PROJECT_ID')`, never `config.capture` directly) and holds them server-side behind `/rpc/renderWebLayers`; the client never sees them. The `ai` feature (provider tokens — `ANTHROPIC`/`OPENAI`/`GOOGLE`/`MOONSHOT`, all OPTIONAL config) will follow the same shape when built.
-- **Logging:** structured pino via DI (`req.log` per request). No `console.*` in features.
+- **Logging:** structured pino — one root logger with per-request + per-module children, redaction, and live level control. See **Logging** below.
 
 ## Feature map (target)
 
@@ -98,6 +98,17 @@ Every secret/API key lives in **server config only**, read through the `SecretsP
 | `exports` `auth` `comments` `billing` | later |
 
 **Document-layer decomposition (target, realized incrementally):** `document-model` (neutral types/commands) ← `document-runtime` (port: applyCommand/applyUpdate/snapshot) ← `document-yjs` (Yjs adapter) + `document-protocol` (persisted/sync formats, versions, migrations). Yjs is the document core *behind ports*, so it can later be swapped for a custom server-authoritative model without rewriting consumers.
+
+## Logging
+
+Structured pino, built for scale. The shape:
+
+- **One root logger per process** (`shared/observability/logger.ts` → `createRootLogger({ service, config })`). Everything is a child of it, so config lives in one place: level, `base: { service, env }` (each entrypoint — `api` / future `realtime` / `worker` — sets its own `service`), `redact` of credential-shaped fields, the `err` serializer. Prod writes NDJSON to stdout (async SonicBoom; the platform ships it to the aggregator); dev routes through `pino-pretty`. It is a vanilla pino instance, so `@opentelemetry/instrumentation-pino` can add `trace_id` / `span_id` later with no code change.
+- **Fastify shares that instance** (`loggerInstance`, `platform/http/server.ts`) and spawns a per-request child carrying `reqId`; the `onRequest` hook registers it into the request DI scope as `logger`, so any scoped resolution logs with request context.
+- **Per-module children** (`shared/observability/loggerRegistry.ts`). A feature wraps its request `logger` with `loggerRegistry.child(logger, '<module>')` so its lines carry `module` (+ `reqId`) at the module's level — see `capture.module.ts`. `forModule(name)` gives a long-lived module child for non-request work.
+- **Levels.** `LOG_LEVEL` (env) is the global floor. Per-module baselines are code — `MODULE_LOG_LEVELS` (`shared/observability/moduleLogLevels.ts`), empty by default. Live tuning without a redeploy: **SIGUSR2** cycles the global level (`info → debug → trace`); per-module-at-runtime is `LoggerRegistry.setLevel(level, module)`, the seam a future authed admin endpoint calls.
+- **Shutdown.** SIGTERM / SIGINT drain Fastify, then flush the async log buffer before exit (`main/lifecycle.ts`) — a rolling deploy doesn't lose the last lines.
+- **Rules.** Structured calls (`logger.info({ field }, 'msg')` — object first), never string concatenation. No `console.*` in features.
 
 ## Scripts
 

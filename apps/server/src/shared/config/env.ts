@@ -22,9 +22,13 @@ import { ConfigError } from '../errors/base-error'
 const NodeEnvSchema = z.enum(['development', 'test', 'production'])
 const LogLevelSchema = z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace'])
 
+/** A single pino level — the shared vocabulary for the global default AND per-module overrides. */
+export type LogLevel = z.infer<typeof LogLevelSchema>
+
 const serverSchema = {
   NODE_ENV: NodeEnvSchema.default('development'),
   PORT: z.coerce.number().int().positive().default(3001),
+  // Global default (floor) log level.
   LOG_LEVEL: LogLevelSchema.default('info'),
   BROWSERBASE_API_KEY: z.string().min(1),
   BROWSERBASE_PROJECT_ID: z.string().min(1),
@@ -44,7 +48,8 @@ const serverSchema = {
 export interface AppConfig {
   env: z.infer<typeof NodeEnvSchema>
   port: number
-  logLevel: z.infer<typeof LogLevelSchema>
+  /** Global default (floor) level. */
+  logLevel: LogLevel
   capture: { browserbaseApiKey: string; browserbaseProjectId: string }
   /** Server-side provider secrets (optional until a proxy feature consumes them). */
   secrets: {

@@ -55,7 +55,7 @@ describe('capture composition (real DI wiring)', () => {
     expect(container.resolve('captureWebPageUseCase')).toBeTypeOf('function')
     expect(container.resolve('logger')).toBeDefined()
 
-    app = createServer(testConfig, container, buildCaptureRouter())
+    app = createServer(container, buildCaptureRouter())
 
     // The handler resolves the use-case from `req.diScope`, which inherits the composed container
     // (including the `browserCapture` override). A 200 proves the full scoped resolution chain.

@@ -1,13 +1,13 @@
-import Fastify, { type FastifyInstance } from 'fastify'
+import Fastify, { type FastifyInstance, type FastifyBaseLogger } from 'fastify'
 import { RPCHandler } from '@orpc/server/fastify'
 import { fastifyAwilixPlugin } from '@fastify/awilix'
 import { asValue, type AwilixContainer } from 'awilix'
 import type { AnyRouter } from '@orpc/server'
-import type { AppConfig } from '../../shared/config/env'
 
 /**
  * Build the Fastify app:
- *  - pino logging at the configured level,
+ *  - the shared root pino logger (read from the container, so Fastify and the DI container share ONE
+ *    instance); Fastify spawns a per-request child carrying `reqId`,
  *  - request-scoped DI: `@fastify/awilix` is registered with OUR pre-created container, so each
  *    request gets a child scope (`request.diScope`) that inherits the app container,
  *  - a per-request `logger` override (the request-scoped pino child carrying `reqId`), so any
@@ -19,15 +19,11 @@ import type { AppConfig } from '../../shared/config/env'
  * This platform server is feature-agnostic: the composition root (`main/`) builds the feature
  * router(s) and injects the result as `rpcRouter`, so adding a feature never edits this file.
  *
- * `createServer` still receives the root `container` to hand to the plugin; the router itself no
- * longer closes over it (it reads the scope from the oRPC context).
+ * `createServer` receives the root `container` to hand to the plugin AND to read the root `logger`;
+ * the router itself no longer closes over it (it reads the scope from the oRPC context).
  */
-export function createServer(
-  config: AppConfig,
-  container: AwilixContainer,
-  rpcRouter: AnyRouter,
-): FastifyInstance {
-  const app = Fastify({ logger: { level: config.logLevel } })
+export function createServer(container: AwilixContainer, rpcRouter: AnyRouter): FastifyInstance {
+  const app = Fastify({ loggerInstance: container.resolve<FastifyBaseLogger>('logger') })
 
   // Use OUR container (not the plugin's global `diContainer`). `disposeOn*` dispose the request
   // scope on response and the container on close. Registered synchronously; Fastify applies it on

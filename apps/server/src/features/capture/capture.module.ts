@@ -3,6 +3,7 @@ import Browserbase from '@browserbasehq/sdk'
 import { chromium, type Browser } from 'playwright'
 import type { Logger } from 'pino'
 import type { SecretsProvider } from '../../shared/secrets/secrets.port'
+import type { LoggerRegistry } from '../../shared/observability/loggerRegistry'
 import { createPlaywrightCaptureAdapter } from './adapters/outbound/playwright-capture.adapter'
 import { createCaptureWebPageUseCase } from './application/capture-web-page.usecase'
 
@@ -53,11 +54,23 @@ export function createBrowserbaseConnect(
 export function registerCaptureModule(container: AwilixContainer): void {
   container.register({
     browserCapture: asFunction(
-      ({ secretsProvider, logger }: { secretsProvider: SecretsProvider; logger: Logger }) =>
-        createPlaywrightCaptureAdapter({
-          connect: createBrowserbaseConnect(secretsProvider, logger),
-          logger,
-        }),
+      ({
+        secretsProvider,
+        logger,
+        loggerRegistry,
+      }: {
+        secretsProvider: SecretsProvider
+        logger: Logger
+        loggerRegistry: LoggerRegistry
+      }) => {
+        // Tag this feature's lines with `module: 'capture'` (+ the request's `reqId`) at the
+        // capture module's level — see LoggerRegistry.
+        const log = loggerRegistry.child(logger, 'capture')
+        return createPlaywrightCaptureAdapter({
+          connect: createBrowserbaseConnect(secretsProvider, log),
+          logger: log,
+        })
+      },
     ).scoped(),
     captureWebPageUseCase: asFunction(({ browserCapture }) =>
       createCaptureWebPageUseCase({ browserCapture }),

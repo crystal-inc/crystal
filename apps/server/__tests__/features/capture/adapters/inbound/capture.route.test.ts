@@ -6,7 +6,6 @@ import { createServer } from '@/platform/http/server'
 import { buildCaptureRouter } from '@/features/capture/adapters/inbound/capture.http'
 import { createCaptureWebPageUseCase } from '@/features/capture/application/capture-web-page.usecase'
 import { createLogger } from '@/shared/observability/logger'
-import type { AppConfig } from '@/shared/config/env'
 
 // A valid CaptureResult (shape validated against the contract's output schema).
 const fakeResult: CaptureResult = {
@@ -24,14 +23,6 @@ const fakeResult: CaptureResult = {
   },
   warnings: [],
   metrics: { captureMs: 1, viewportWidth: 1440 },
-}
-
-const testConfig: AppConfig = {
-  env: 'test',
-  port: 0,
-  logLevel: 'error',
-  capture: { browserbaseApiKey: 'dummy', browserbaseProjectId: 'dummy' },
-  secrets: {},
 }
 
 // Confirmed against a live RPCHandler: implementing `apiContract.capture` makes the proc key the
@@ -61,7 +52,7 @@ describe('capture RPC route', () => {
     const container = buildTestContainer()
     // Override the use-case with a fake; the route only needs to resolve `captureWebPageUseCase`.
     container.register({ captureWebPageUseCase: asValue(async () => fakeResult) })
-    app = createServer(testConfig, container, buildCaptureRouter())
+    app = createServer(container, buildCaptureRouter())
 
     const res = await app.inject({
       method: 'POST',
@@ -84,7 +75,7 @@ describe('capture RPC route', () => {
         createCaptureWebPageUseCase({ browserCapture: { capture: async () => fakeResult } }),
       ),
     })
-    app = createServer(testConfig, container, buildCaptureRouter())
+    app = createServer(container, buildCaptureRouter())
 
     const res = await app.inject({
       method: 'POST',
@@ -112,7 +103,7 @@ describe('capture RPC route', () => {
     // The handler must read `captureWebPageUseCase` from `req.diScope` at request time (which
     // inherits the late registration); a captured root reference would miss it and 500.
     const container = buildTestContainer()
-    app = createServer(testConfig, container, buildCaptureRouter())
+    app = createServer(container, buildCaptureRouter())
     container.register({ captureWebPageUseCase: asValue(async () => fakeResult) })
 
     const res = await app.inject({ method: 'POST', url: RPC_URL, payload: { json: validInput } })
@@ -133,7 +124,7 @@ describe('capture RPC route', () => {
         return async () => fakeResult
       }).scoped(),
     })
-    app = createServer(testConfig, container, buildCaptureRouter())
+    app = createServer(container, buildCaptureRouter())
 
     const first = await app.inject({ method: 'POST', url: RPC_URL, payload: { json: validInput } })
     const second = await app.inject({ method: 'POST', url: RPC_URL, payload: { json: validInput } })
@@ -159,7 +150,7 @@ describe('capture RPC route', () => {
         return async () => fakeResult
       }).scoped(),
     })
-    app = createServer(testConfig, container, buildCaptureRouter())
+    app = createServer(container, buildCaptureRouter())
 
     const res = await app.inject({ method: 'POST', url: RPC_URL, payload: { json: validInput } })
 
