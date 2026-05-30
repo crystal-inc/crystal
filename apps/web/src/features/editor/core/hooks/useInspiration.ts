@@ -72,9 +72,21 @@ export function useInspirationSelectionSync(): void {
  */
 export function useInspirationRun(): void {
   useMountEffect(() => {
-    const sync = () => {
+    const sync = async () => {
       const { lastInspirationSet, consumeInspirationSet } = useAiAgentStore.getState()
       if (lastInspirationSet === null) return
+
+      // If a prior phase is still active, tear it down first — keep its chosen,
+      // remove its rejects (the SAME teardown `close()` runs) — before opening
+      // the new set. `closeInspiration` reads the prior session state itself.
+      const prior = useInspirationStore.getState()
+      if (prior.active && prior.chosenId !== null) {
+        await closeInspiration({
+          proposalIds: prior.proposalIds,
+          chosenId: prior.chosenId,
+          baseX: prior.baseX,
+        })
+      }
 
       const { proposalIds, baseId } = lastInspirationSet
       const baseX = requireGraph().getNode(baseId)?.components.transform?.x ?? 0
