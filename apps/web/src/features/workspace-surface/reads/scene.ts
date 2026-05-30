@@ -3,9 +3,19 @@ import { hasComponent, type BaseNode, type NodeId } from '@repo/engine/nodes';
 import type { Bounds } from '@repo/engine/geometry';
 import type { SceneSnapshot } from '@repo/workspace/surface';
 import { getMeasuredSize } from '@/features/editor/core/engine/renderedSize';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 
 export function createSceneReads(doc: WorkspaceDoc) {
-  const getPage = () => doc.getPages()[0]!;
+  // Read the ACTIVE page (what the user is looking at + where `actions` write via
+  // core/operations), NOT a hardcoded first page. Otherwise scene reads
+  // (getNode/getDescendants/…) silently target the wrong page whenever the user
+  // is on any page but the first — e.g. capture-selection sees the selected id
+  // (from the global selection store) but `getNode` on page[0] returns null.
+  // Falls back to the first page before the active-page store is populated.
+  const getPage = () => {
+    const activeId = useActivePageStore.getState().activePageId;
+    return (activeId ? doc.getPage(activeId) : undefined) ?? doc.getPages()[0]!;
+  };
 
   return {
     async snapshot(): Promise<SceneSnapshot> {
