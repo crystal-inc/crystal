@@ -46,10 +46,11 @@ vi.mock('pixi.js', () => {
 });
 
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
+import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import type { EngineContext } from '../../src/core/EnginePlugin';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
-import { WorldTransformCache } from '@repo/engine/geometry';
+import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 
 interface SelectionState {
   selectedIds: Set<string>;
@@ -76,6 +77,11 @@ function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
   const containerLabelsPlugin = {
     hitTestLabel(_x: number, _y: number): string | null { return labelHit; },
   };
+
+  // Real spatial index populated from the graph, matching production wiring —
+  // the hover hit-test searches it for candidate filtering.
+  const spatialIndex = new SpatialIndex();
+  reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
 
   const ctx = {
     layers: {
@@ -113,6 +119,7 @@ function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
     },
     keyboard: { onKeydown: () => () => {} },
     worldTransformCache: new WorldTransformCache(),
+    spatialIndex,
     textEditing: null,
     getPlugin: <T,>(name: string): T | undefined =>
       name === 'containerLabels' ? (containerLabelsPlugin as unknown as T) : undefined,

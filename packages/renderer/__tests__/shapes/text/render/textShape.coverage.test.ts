@@ -161,6 +161,8 @@ vi.mock('../../../../src/shapes/text/layout', async () => {
 
 vi.mock('../../../../src/shapes/applyEffects', () => ({
   applyEffects: vi.fn(),
+  refreshEffectCacheTexture: vi.fn(),
+  isEffectCacheActive: vi.fn(() => false),
 }));
 
 import * as Y from 'yjs';
@@ -193,7 +195,11 @@ function makeNode(): BaseNode {
 }
 
 function makeContext(): EngineContext {
-  return { requestRender: vi.fn() } as unknown as EngineContext;
+  return {
+    requestRender: vi.fn(),
+    lodFlags: { showText: true, showShadows: true, solidFills: true, showContainerLabels: true },
+    state: { getViewport: () => ({ x: 0, y: 0, scale: 1 }) },
+  } as unknown as EngineContext;
 }
 
 beforeEach(() => {

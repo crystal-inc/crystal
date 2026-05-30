@@ -86,12 +86,19 @@ export class SelectionHandler extends BaseInputHandler {
     const graph = this.context.state.getGraph();
     const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
     const { selectedIds } = this.context.state.getSelection();
+    // Candidate filtering: only nodes whose AABB contains the point can be the
+    // hit, so feed the spatial index's result for this point to skip per-node
+    // bounds work for everything else.
+    const candidateIds = new Set(
+      this.context.spatialIndex.search({ x: worldPoint.x, y: worldPoint.y, width: 0, height: 0 }),
+    );
     const rawHitId = hitTest(
       graph,
       worldPoint,
       (id) => getNodeVisualBounds(graph, id),
       sliceTolerance,
       selectedIds,
+      candidateIds,
     );
 
     // 3. Label hit short-circuits drill: clicking a container's name label
@@ -256,12 +263,16 @@ export class SelectionHandler extends BaseInputHandler {
     //    top-level frame/section).
     const { selectedIds } = state.getSelection();
     const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, state.getViewport());
+    const candidateIds = new Set(
+      this.context.spatialIndex.search({ x: worldPoint.x, y: worldPoint.y, width: 0, height: 0 }),
+    );
     const rawId = hitTest(
       graph,
       worldPoint,
       (id) => getNodeVisualBounds(graph, id),
       sliceTolerance,
       selectedIds,
+      candidateIds,
     );
     const next = rawId ? findClickTarget(graph, rawId, selectedIds) : null;
     if (state.getSelection().hoveredId !== next) state.setHovered(next);

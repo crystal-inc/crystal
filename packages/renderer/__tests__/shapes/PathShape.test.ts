@@ -28,7 +28,11 @@ function curvedVertex(x: number, y: number, hInX: number, hInY: number, hOutX: n
 }
 
 describe('PathShape', () => {
-  const mockContext = { state: {}, layers: {} } as any;
+  const mockContext = {
+    state: { getViewport: () => ({ x: 0, y: 0, scale: 1 }) },
+    layers: {},
+    lodFlags: { showText: true, showShadows: true, solidFills: false, showContainerLabels: true },
+  } as any;
 
   it('can be instantiated with a path node', () => {
     const node = makePathNode([]);
