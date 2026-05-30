@@ -143,8 +143,15 @@ export function getMeasureContext(): MeasureContext {
     measureCanvas = document.createElement('canvas');
     ctx = measureCanvas.getContext('2d');
   }
-  measureCtx = ctx ?? new EstimatedMeasureContext();
-  return measureCtx;
+  if (ctx) {
+    measureCtx = ctx;
+    return measureCtx;
+  }
+  // No real 2D context (jsdom without `canvas`, or a transient acquisition
+  // failure). Return an estimator but DON'T memoize it — a one-off null
+  // shouldn't permanently pin a real session to estimated (0.6-em) metrics;
+  // the next call retries acquiring a real context.
+  return new EstimatedMeasureContext();
 }
 
 /**
