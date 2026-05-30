@@ -13,17 +13,14 @@
  * `ContractRouterClient`, so a contract change surfaces here at compile time.
  */
 import { createORPCClient } from '@orpc/client';
-import { RPCLink } from '@orpc/client/fetch';
 import type { ContractRouterClient } from '@orpc/contract';
 import { apiContract, type CaptureResult } from '@repo/api-contracts';
-import { env } from '@/env';
+import { rpcLink } from '@/shared/api/rpcLink';
 import { resolveOrpcErrorMessage } from '@/shared/api/orpcError';
 
 type CaptureClient = ContractRouterClient<typeof apiContract.capture>;
 
-const link = new RPCLink({ url: `${env.VITE_API_URL}/rpc` });
-
-const client: CaptureClient = createORPCClient(link);
+const client: CaptureClient = createORPCClient(rpcLink);
 
 /**
  * Capture a live URL and return the FULL capture result — the normalized layer
