@@ -6,7 +6,7 @@ import { useUndoSelectionSidecar } from '@/features/editor/core/workspace/useUnd
 import { usePageChangeExitEditing } from '@/features/editor/core/workspace/usePageChangeExitEditing'
 import { useDuplicateKeyboard } from '@/features/editor/core/workspace/useDuplicateKeyboard'
 import { useSelectionShortcuts } from '@/features/editor/core/hooks/useSelectionShortcuts'
-import { useInspirationRun, useInspirationSelectionSync } from '@/features/editor/core/hooks/useInspiration'
+import { useInspirationRun } from '@/features/editor/core/hooks/useInspiration'
 
 interface State {
   leftPanelVisible: boolean
@@ -36,7 +36,6 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   useDuplicateKeyboard()
   useSelectionShortcuts()
   useInspirationRun()
-  useInspirationSelectionSync()
 
   const [state, dispatch] = useReducer(reducer, {
     leftPanelVisible: true,

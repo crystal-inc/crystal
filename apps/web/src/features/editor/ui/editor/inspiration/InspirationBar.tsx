@@ -4,8 +4,8 @@ import { useKeyDown } from '@repo/shared/react';
 /**
  * Floating canvas bar for the inspiration phase. Renders only while an
  * inspiration session is active. Shows a hint label + a primary "Gotowe"
- * button that commits the chosen variant (teardown) and closes the session.
- * `Esc` triggers the same close.
+ * button that ends the phase (aborts the agent run, clears the rail). `Esc`
+ * triggers the same close.
  */
 export function InspirationBar() {
   const { active, close } = useInspiration();
@@ -13,7 +13,7 @@ export function InspirationBar() {
   useKeyDown((e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
-      void close();
+      close();
     }
   }, active);
 
@@ -29,11 +29,11 @@ export function InspirationBar() {
       }}
     >
       <span className="text-xs text-[var(--foreground-muted)]">
-        Faza inspiracji — wybierz wariant
+        Faza inspiracji — wybierz układ
       </span>
       <button
         type="button"
-        onClick={() => void close()}
+        onClick={() => close()}
         className="px-3 py-1 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors cursor-pointer"
       >
         Gotowe

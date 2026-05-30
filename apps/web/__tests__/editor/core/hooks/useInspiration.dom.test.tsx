@@ -1,70 +1,59 @@
-import { renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { renderHook, act } from '@testing-library/react';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  useInspiration,
-  useInspirationSelectionSync,
-} from '@/features/editor/core/hooks/useInspiration';
+import { useInspiration } from '@/features/editor/core/hooks/useInspiration';
 import { useInspirationStore } from '@/features/editor/core/stores/inspiration';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { useAiAgentStore } from '@/features/editor/core/stores/aiAgent';
+import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { INSPIRATION_RAIL_KEY } from '@/features/editor/core/operations/interactive/closeInspiration';
 
 beforeEach(() => {
-  useInspirationStore.setState({
-    active: false,
-    proposalIds: [],
-    chosenId: null,
-    baseX: 0,
-  });
-  useSelectionStore.setState({ selectedIds: new Set() });
+  useInspirationStore.getState().close();
+  useAiAgentStore.setState({ controller: null });
 });
 
-describe('useInspirationSelectionSync', () => {
-  it('chooses a proposal when it becomes the single selection in an active session', () => {
-    useInspirationStore.getState().open({ proposalIds: ['a', 'b', 'c'], chosenId: 'a', baseX: 0 });
-    renderHook(() => useInspirationSelectionSync());
-
-    useSelectionStore.getState().select('b');
-
-    expect(useInspirationStore.getState().chosenId).toBe('b');
-  });
-
-  it('does not change chosenId when a non-proposal id is selected', () => {
-    useInspirationStore.getState().open({ proposalIds: ['a', 'b', 'c'], chosenId: 'a', baseX: 0 });
-    renderHook(() => useInspirationSelectionSync());
-
-    useSelectionStore.getState().select('zzz');
-
-    expect(useInspirationStore.getState().chosenId).toBe('a');
-  });
-
-  it('does not change chosenId when the session is inactive', () => {
-    // session inactive (default from beforeEach), but seed a chosenId to observe no-op
-    useInspirationStore.setState({ active: false, proposalIds: ['a', 'b', 'c'], chosenId: 'a' });
-    renderHook(() => useInspirationSelectionSync());
-
-    useSelectionStore.getState().select('b');
-
-    expect(useInspirationStore.getState().chosenId).toBe('a');
-  });
-
-  it('does not change chosenId when more than one node is selected', () => {
-    useInspirationStore.getState().open({ proposalIds: ['a', 'b', 'c'], chosenId: 'a', baseX: 0 });
-    renderHook(() => useInspirationSelectionSync());
-
-    useSelectionStore.getState().setSelection(['b', 'c']);
-
-    expect(useInspirationStore.getState().chosenId).toBe('a');
-  });
+afterEach(() => {
+  useInspirationStore.getState().close();
+  useAiAgentStore.setState({ controller: null });
+  vi.restoreAllMocks();
 });
 
 describe('useInspiration', () => {
-  it('returns the current inspiration state', () => {
-    useInspirationStore.getState().open({ proposalIds: ['a', 'b', 'c'], chosenId: 'a', baseX: 12 });
+  it('exposes the active flag', () => {
+    useInspirationStore.getState().open('main-1');
 
     const { result } = renderHook(() => useInspiration());
 
     expect(result.current.active).toBe(true);
-    expect(result.current.proposalIds).toEqual(['a', 'b', 'c']);
-    expect(result.current.chosenId).toBe('a');
+  });
+
+  it('close() aborts the run, clears the rail marker, and resets the store', () => {
+    const controller = new AbortController();
+    useAiAgentStore.setState({ controller });
+    useInspirationStore.getState().open('main-1');
+
+    const setLocalKey = vi.spyOn(presenceProvider, 'setLocalKey');
+
+    const { result } = renderHook(() => useInspiration());
+
+    act(() => result.current.close());
+
+    // 1. Agent run aborted.
+    expect(controller.signal.aborted).toBe(true);
+    // 2. Rail marker cleared.
+    expect(setLocalKey).toHaveBeenCalledWith(INSPIRATION_RAIL_KEY, null);
+    // 3. Store reset.
+    expect(useInspirationStore.getState().active).toBe(false);
+    expect(useInspirationStore.getState().mainFrameId).toBe(null);
+  });
+
+  it('close() is idempotent — safe to call when inactive (no controller)', () => {
+    const setLocalKey = vi.spyOn(presenceProvider, 'setLocalKey');
+
+    const { result } = renderHook(() => useInspiration());
+
+    expect(() => act(() => result.current.close())).not.toThrow();
+    expect(setLocalKey).toHaveBeenCalledWith(INSPIRATION_RAIL_KEY, null);
+    expect(useInspirationStore.getState().active).toBe(false);
   });
 });

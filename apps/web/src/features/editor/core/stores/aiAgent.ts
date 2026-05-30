@@ -26,10 +26,10 @@ interface AiAgentState {
   prompt: string;
   controller: AbortController | null;
   /**
-   * The most recent `inspiration-set` event payload. The drain site has no
-   * scene access, so it stashes the raw set here; the UI layer's
-   * `useInspirationRun` resolves `baseX` from the graph and opens the session,
-   * then marks it consumed. `null` once consumed (or never emitted).
+   * The most recent `inspiration-set` event payload. The drain site stashes the
+   * raw set here; the UI layer's `useInspirationRun` opens the session with the
+   * main frame id, then marks it consumed. `null` once consumed (or never
+   * emitted).
    */
   lastInspirationSet: InspirationSet | null;
 
