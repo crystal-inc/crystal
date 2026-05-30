@@ -18,6 +18,12 @@ describe('applyTextCase', () => {
     );
   });
 
+  it('title → capitalizes non-ASCII word-initials (Polish / Greek / Cyrillic)', () => {
+    expect(applyTextCase('żółć ąęś', 'title')).toBe('Żółć Ąęś');
+    expect(applyTextCase('γειά σου', 'title')).toBe('Γειά Σου');
+    expect(applyTextCase('привет мир', 'title')).toBe('Привет Мир');
+  });
+
   it('small-caps → uppercase fallback (v1)', () => {
     expect(applyTextCase('hello', 'small-caps')).toBe('HELLO');
   });
