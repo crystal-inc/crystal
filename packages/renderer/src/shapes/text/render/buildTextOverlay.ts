@@ -89,7 +89,10 @@ function drawDecoration(
   fillOverride?: { tint: number; alpha: number } | null,
 ): void {
   const thickness = run.textDecorationThickness ?? 1;
-  const { tint, alpha } = run.textDecorationColor
+  // Only a CSS string is parseable; a stray non-string (the textDecorationColor
+  // mark has been an RGBA object via .fig import) would make parseColorToTint
+  // fall through to black, so guard the type and fall back to the fill/color.
+  const { tint, alpha } = typeof run.textDecorationColor === 'string'
     ? parseColorToTint(run.textDecorationColor)
     : (fillOverride ?? parseColorToTint(run.color));
   const offset = run.textDecorationOffset ?? run.fontSize * 0.1;

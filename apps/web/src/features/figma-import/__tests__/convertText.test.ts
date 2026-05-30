@@ -247,13 +247,16 @@ describe('convertText — decoration sub-marks (only emitted when present)', () 
     expect(findMark(marks, 'textDecorationOffset')?.value).toBe(3);
   });
 
-  it('emits textDecorationColor when source provides RGBA', () => {
+  it('emits textDecorationColor as a parseable hex string, not an RGBA object', () => {
+    // The renderer reads textDecorationColor as a CSS string (parseColorToTint);
+    // an RGBA object there fails to parse and the decoration renders black.
     const node = makeNode() as FigmaNodeChange;
     (node as unknown as { textDecorationColor: { r: number; g: number; b: number; a: number } }).textDecorationColor = {
       r: 1, g: 0, b: 0, a: 1,
     };
-    const marks = getRunMarks(convertText(node));
-    expect(findMark(marks, 'textDecorationColor')?.value).toEqual({ r: 1, g: 0, b: 0, a: 1 });
+    const value = findMark(getRunMarks(convertText(node)), 'textDecorationColor')?.value;
+    expect(typeof value).toBe('string');
+    expect(value).toBe('#ff0000ff');
   });
 
   it('emits textDecorationSkipInk as boolean', () => {
