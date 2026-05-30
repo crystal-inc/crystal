@@ -1,5 +1,5 @@
 {
-  "name": "@repo/server",
+  "name": "server",
   "private": true,
   "type": "module",
   "scripts": {
@@ -7,6 +7,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main/api.js",
     "test": "vitest run",
+    "test:watch": "vitest",
     "lint": "eslint . --max-warnings 0",
     "check-types": "tsc --noEmit",
     "export:openapi": "tsx scripts/export-openapi.ts"

@@ -1,4 +1,4 @@
-# @repo/server
+# server
 
 glaze's backend (Fastify + TypeScript), part of the pnpm/Turborepo monorepo. This is the project's first server. Full design: `docs/superpowers/specs/2026-05-29-backend-platform-architecture-design.md`.
 
@@ -99,11 +99,17 @@ Every secret/API key lives in **server config only**, read through the `SecretsP
 
 **Document-layer decomposition (target, realized incrementally):** `document-model` (neutral types/commands) ← `document-runtime` (port: applyCommand/applyUpdate/snapshot) ← `document-yjs` (Yjs adapter) + `document-protocol` (persisted/sync formats, versions, migrations). Yjs is the document core *behind ports*, so it can later be swapped for a custom server-authoritative model without rewriting consumers.
 
-## Scripts (run via `pnpm --filter @repo/server <script>`)
+## Scripts
 
-- `dev` — run the server with `tsx watch`
-- `build` / `start` — compile with `tsc` / run the compiled output
-- `test` — Vitest
-- `lint` — ESLint (fails on any warning)
-- `check-types` — `tsc --noEmit`
-- `export:openapi` — emit `openapi.json` from the oRPC contracts
+The package is named `server` (an app, unscoped like `web` / `desktop` — not `@repo/*`), so run a package script directly with `pnpm --filter server <script>`, or use the root shortcut.
+
+| Direct (`pnpm --filter server …`) | Root shortcut | What |
+|---|---|---|
+| `dev` | `pnpm server:dev` | run the server with `tsx watch` |
+| `build` / `start` | `pnpm server:build` / `pnpm server:start` | compile with `tsc` / run the compiled output |
+| `test` / `test:watch` | `pnpm server:test` / `pnpm server:test:watch` | Vitest (single run / watch) |
+| `lint` | `pnpm server:lint` | ESLint (fails on any warning) |
+| `check-types` | `pnpm server:check-types` | `tsc --noEmit` |
+| `export:openapi` | `pnpm server:export:openapi` | emit `openapi.json` from the oRPC contracts |
+
+`pnpm web:dev` and `pnpm desktop:dev` start the server **alongside** the app (both run in parallel). To run the app without the backend, use `pnpm web:dev:only` / `pnpm desktop:dev:only`.

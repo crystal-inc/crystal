@@ -1,5 +1,5 @@
 /**
- * Typed, validated, fail-fast environment access for @repo/server.
+ * Typed, validated, fail-fast environment access for the `server` app.
  *
  * Built on @t3-oss/env-core — the SAME tool as apps/web, one env approach across
  * the monorepo. This is a SERVER-ONLY env: every var is a `server` var, so nothing
