@@ -170,6 +170,16 @@ function convertNumericOrNull(raw: unknown): number | null {
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
 }
 
+/**
+ * Finite number or a fallback. `?? fallback` lets `NaN`/`Infinity` through
+ * (they're not null/undefined); a single NaN in fontSize/spacing poisons the
+ * whole layout (NaN width/height, NaN written back to the transform), so every
+ * numeric field off a possibly-corrupt `.fig` source goes through this.
+ */
+function finiteOr(raw: unknown, fallback: number): number {
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback;
+}
+
 function convertBooleanOrNull(raw: unknown): boolean | null {
   return typeof raw === 'boolean' ? raw : null;
 }
@@ -198,7 +208,8 @@ function convertHyperlink(raw: unknown): { type: 'url' | 'node'; value: string }
 }
 
 export function convertText(node: NodeChange): TextComponent {
-  const fontSize = node.fontSize ?? 14;
+  const fontSizeRaw = finiteOr(node.fontSize, 14);
+  const fontSize = fontSizeRaw > 0 ? fontSizeRaw : 14;
   const fontFamily = node.fontName?.family ?? 'Inter';
   const fontWeight = parseFontWeight(node.fontName?.style);
   const fontStyle = parseFontStyle(node.fontName?.style);
@@ -207,9 +218,8 @@ export function convertText(node: NodeChange): TextComponent {
   const textDecoration = convertTextDecoration(node.textDecoration);
   const textCase = convertTextCase(node.textCase);
   const textAlign = convertTextAlign(node.textAlignHorizontal);
-  const paragraphSpacing = node.paragraphSpacing ?? 0;
-  const paragraphIndent =
-    typeof node.paragraphIndent === 'number' ? node.paragraphIndent : 0;
+  const paragraphSpacing = finiteOr(node.paragraphSpacing, 0);
+  const paragraphIndent = finiteOr(node.paragraphIndent, 0);
   const characters = node.textData?.characters ?? '';
 
   // Decoration sub-marks default null (= no override).
