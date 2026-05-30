@@ -2,45 +2,20 @@ import { create } from 'zustand';
 
 interface InspirationState {
   active: boolean;
-  /** All N variant frame ids (incl. the chosen one). */
-  proposalIds: string[];
-  /** Currently-chosen frame (defaults to base on open). */
-  chosenId: string | null;
-  /** x of the base/main slot (for teardown reposition). */
-  baseX: number;
+  /** The user's main design frame (stays put — the rail is presence-driven). */
+  mainFrameId: string | null;
 
-  open: (set: { proposalIds: string[]; chosenId: string; baseX: number }) => void;
-  /** Set the chosen frame; no-op if id is not a proposal. */
-  choose: (id: string) => void;
+  /** Activate the session for the given main frame. */
+  open: (mainFrameId: string) => void;
   /** Reset to inactive/empty. */
   close: () => void;
 }
 
 export const useInspirationStore = create<InspirationState>((set) => ({
   active: false,
-  proposalIds: [],
-  chosenId: null,
-  baseX: 0,
+  mainFrameId: null,
 
-  open: (next) =>
-    set({
-      active: true,
-      proposalIds: [...next.proposalIds],
-      chosenId: next.chosenId,
-      baseX: next.baseX,
-    }),
+  open: (mainFrameId) => set({ active: true, mainFrameId }),
 
-  choose: (id) =>
-    set((state) => {
-      if (!state.proposalIds.includes(id)) return state;
-      return { chosenId: id };
-    }),
-
-  close: () =>
-    set({
-      active: false,
-      proposalIds: [],
-      chosenId: null,
-      baseX: 0,
-    }),
+  close: () => set({ active: false, mainFrameId: null }),
 }));
