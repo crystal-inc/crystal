@@ -25,7 +25,7 @@ import { z } from 'zod';
 export const env = createEnv({
   clientPrefix: 'VITE_',
   client: {
-    // Base URL of the @repo/server backend. The web-import capture client
+    // Base URL of the `server` backend. The web-import capture client
     // points its oRPC RPCLink at `${VITE_API_URL}/rpc`.
     VITE_API_URL:           z.string().url().default('http://localhost:3001'),
     VITE_MOONSHOT_API_KEY:  z.string().min(1).optional(),

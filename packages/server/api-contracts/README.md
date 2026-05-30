@@ -42,7 +42,7 @@ import {
 
 | Package | What it uses |
 |---|---|
-| `@repo/server` | implements the contract; consumes the types across the capture feature |
+| `server` | implements the contract; consumes the types across the capture feature |
 | `apps/web` (future web-import) | the typed RPC client + `WebImportLayerTree` for the LayerTree→engine converter |
 
 ## Conventions
