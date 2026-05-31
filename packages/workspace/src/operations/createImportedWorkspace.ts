@@ -12,16 +12,26 @@
  *
  * Lifecycle (why the import doesn't leak a doc): `WorkspaceDoc.open` acquires a
  * REF-COUNTED pool handle. Once the doc is populated + persisted, this helper
- * RELEASES that handle (`doc.destroy()`, fire-and-forget). The editor re-opens
- * `workspaceId` when the user navigates; the pool coalesces that re-acquire onto
- * the still-warm instance (or, if the brief defer window elapsed, the editor
- * reloads from IndexedDB — the writes were already persisted). Releasing here is
- * what stops the import's acquire from pinning the doc + its IDB provider for the
- * rest of the session. The destroy is deliberately NOT awaited: awaiting would
- * block the import on the pool's teardown-defer window and tear the doc down
- * before the navigation re-open could coalesce onto it.
+ * RELEASES that handle so the import's acquire doesn't pin the doc + its IDB
+ * provider for the rest of the session. The editor re-opens `workspaceId` when
+ * the user navigates; the pool coalesces that re-acquire onto the still-warm
+ * instance.
+ *
+ * The release is DELAYED (`IMPORT_HANDOFF_GRACE_MS`), not immediate. The pool's
+ * own teardown-defer window (~100ms) is far shorter than a route change + React
+ * mount + (for a heavy imported doc) Y.Doc hydration, so an immediate release
+ * would let the warm instance tear down before the editor re-acquires — the
+ * editor would then rebuild from IndexedDB and the canvas would blank for a beat
+ * ("flash then vanish") before the reload finished. Holding the import's handle
+ * across the navigation keeps the instance warm: the editor coalesces onto it
+ * (no reload, no blank), and this delayed release just drops the now-redundant
+ * import ref. Not awaited — the caller navigates immediately.
  */
 import { WorkspaceDoc } from '../doc/WorkspaceDoc';
+
+/** How long the import keeps its doc handle warm so the editor's navigation
+ *  re-open coalesces onto it instead of rebuilding from IndexedDB. */
+const IMPORT_HANDOFF_GRACE_MS = 3000;
 
 export interface CreateImportedWorkspaceOptions {
   /** Display name for the new workspace (e.g. the URL host or `.fig` filename). */
@@ -37,10 +47,11 @@ export async function createImportedWorkspace(
   try {
     await populate(doc);
   } finally {
-    // Fire-and-forget release — see the lifecycle note above. A `populate` throw
-    // still releases the handle here before propagating, so a failed import
-    // never leaks the half-built doc.
-    void doc.destroy();
+    // Delayed, fire-and-forget release — see the lifecycle note above. Holding the
+    // handle for the grace window lets the editor's navigation re-open coalesce
+    // onto the warm instance. A `populate` throw still schedules the release here
+    // before propagating, so a failed import never leaks the half-built doc.
+    setTimeout(() => void doc.destroy(), IMPORT_HANDOFF_GRACE_MS);
   }
   return { workspaceId };
 }
