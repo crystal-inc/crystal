@@ -134,6 +134,31 @@ export interface WorkspaceReads {
   getWorkspaceMeta(): Promise<WorkspaceMeta>;
 }
 
+/** Metadata for one saved sample — a top-level frame-clone on the hidden samples page. */
+export interface SavedSampleMeta {
+  /** The clone root's node id on the samples page. */
+  id: string;
+  /** Display name (the original frame's name at save time). */
+  name: string;
+}
+
+/**
+ * Save / list / delete / replay-instantiate design samples. Backed by a hidden
+ * `__samples__` page in the doc (lossless `deepCloneSubtree`, persists via Yjs).
+ */
+export interface WorkspaceSavedSamples {
+  /** Clone the selected subtree onto the samples page. Returns its meta, or
+   *  null if `selectedId` doesn't exist on the active page. */
+  save(selectedId: string): Promise<SavedSampleMeta | null>;
+  /** List saved samples (the samples page's top-level frames). */
+  list(): Promise<SavedSampleMeta[]>;
+  /** Remove a saved sample (recursive). */
+  delete(id: string): Promise<void>;
+  /** Clone a saved sample onto the ACTIVE page at its original position.
+   *  Returns the new active-page root id, or null if the sample is missing. */
+  instantiate(id: string): Promise<string | null>;
+}
+
 // ── Awareness (keyed presence, generic) ─────────────────────────
 export interface WorkspaceAwareness {
   set<T>(key: string, value: T | null): void;
@@ -230,6 +255,7 @@ export interface WorkspaceSurface {
   awareness: WorkspaceAwareness;
   actions: WorkspaceActions;
   controls: WorkspaceControls;
+  savedSamples: WorkspaceSavedSamples;
   transact<T>(label: string, fn: (actions: WorkspaceActions) => Promise<T>): Promise<T>;
   /**
    * Run an async write that should NOT appear in the undo stack — the
