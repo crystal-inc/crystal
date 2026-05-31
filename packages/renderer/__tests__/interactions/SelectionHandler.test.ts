@@ -16,11 +16,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
-import { WorldTransformCache } from '@repo/engine/geometry';
+import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
 import type { EngineContext } from '../../src/core/EnginePlugin';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
+import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 
 function makeProvider(graph: SceneGraph, selectedIds: Set<string>) {
   const noop = () => {};
@@ -112,6 +113,11 @@ function setup(initialSelection: string[] = []): Setup {
   const selectedIds = new Set<string>(initialSelection);
   const state = makeProvider(graph, selectedIds);
 
+  // Real spatial index populated from the graph, exactly as production does —
+  // the handler's hit-test candidate filter searches it on every pointer event.
+  const spatialIndex = new SpatialIndex();
+  reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+
   const presence = {
     getLocalPresence: () => null,
     setLocalPresence: vi.fn(),
@@ -146,6 +152,7 @@ function setup(initialSelection: string[] = []): Setup {
     requestRender: vi.fn(),
     textEditing: null,
     worldTransformCache: new WorldTransformCache(),
+    spatialIndex,
   } as unknown as EngineContext;
 
   const handler = new SelectionHandler();

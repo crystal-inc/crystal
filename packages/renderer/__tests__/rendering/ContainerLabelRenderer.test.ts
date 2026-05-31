@@ -46,6 +46,7 @@ function makeDirty(overrides: Partial<DirtyFlags> = {}): DirtyFlags {
   return {
     isEmpty: false,
     nodes: new Set<string>(),
+    nodeTouches: new Map(),
     viewport: false,
     selection: false,
     background: false,
@@ -107,6 +108,7 @@ function makeContext(state: CanvasStateProvider) {
   return {
     layers: { background: new MockContainer(), content: new MockContainer(), ui: new MockContainer() },
     state,
+    lodFlags: { showText: true, showShadows: true, solidFills: false, showContainerLabels: true },
     presence: { getLocalPresence: () => null, getRemotePresences: () => new Map() },
     worldTransformCache: {
       get: (_g: unknown, id: string) => {

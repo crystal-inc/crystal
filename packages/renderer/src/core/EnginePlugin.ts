@@ -3,8 +3,9 @@ import type { Application, Container } from 'pixi.js';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import type { KeyboardEmitter } from './KeyboardEmitter';
 import type { PresenceProvider } from './PresenceProvider';
-import type { WorldTransformCache } from '@repo/engine/geometry';
+import type { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import type { LocalScene } from '@repo/engine/scene';
+import type { LodFlags } from './lod';
 
 export interface Disposable {
   destroy(): void;
@@ -59,6 +60,13 @@ export interface EngineContext {
   textEditing: TextEditingShim | null;
   worldTransformCache: WorldTransformCache;
   /**
+   * R-tree of node visual AABBs in world space, kept in step with the scene by
+   * `SpatialIndexSystem`. Plugins query it for hit-test candidate filtering
+   * (SelectionHandler / NodeDragInteraction) — O(log n + k) instead of an
+   * O(n) brute-force scan over every node.
+   */
+  spatialIndex: SpatialIndex;
+  /**
    * Ephemeral overlay scene. Always present — CanvasEngine constructs it on init().
    * NodeSyncRenderer reads the effective view through LocalScene's resolvers;
    * external consumers write to it from the host app. An empty LocalScene is a
@@ -66,4 +74,12 @@ export interface EngineContext {
    * special-case its presence.
    */
   localScene: LocalScene;
+  /**
+   * Current level-of-detail flags, derived from a quantized viewport zoom by
+   * `LodSystem` (with hysteresis). Mutated IN PLACE by `LodSystem` on a zoom
+   * step change — shapes + renderers read it at redraw time, so they always see
+   * the live flags. Constructed all-on (`FULL_DETAIL`) at scale 1. A step
+   * change triggers `dirtyTracker.markAll()` so dependent work re-runs.
+   */
+  lodFlags: LodFlags;
 }
