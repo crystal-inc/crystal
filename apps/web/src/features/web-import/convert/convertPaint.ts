@@ -1,7 +1,8 @@
 import type { WebImportLayerNode } from '@repo/api-contracts';
-import { solidFill, type Fill } from '@repo/paint';
+import { solidFill, type Fill, type Stroke } from '@repo/paint';
 
 type WebFill = WebImportLayerNode['fills'][number];
+type WebStroke = NonNullable<WebImportLayerNode['strokes']>[number];
 
 /**
  * Convert captured fills to engine `Fill[]`. Only solid fills are supported
@@ -16,6 +17,23 @@ export function convertFills(fills: readonly WebFill[]): Fill[] {
     result.push(solidFill(f.color));
   }
   return result;
+}
+
+/**
+ * Convert captured borders to engine `Stroke[]`. A CSS border paints inside the
+ * element's bounding box (which `rect` already measures), so it maps to an
+ * `inside` stroke. The captured color is normalized RGBA.
+ */
+export function convertStrokes(strokes: readonly WebStroke[] | undefined): Stroke[] {
+  if (!strokes) return [];
+  return strokes.map((s) => ({
+    paint: { type: 'solid', color: s.color },
+    width: s.weight,
+    opacity: 1,
+    position: 'inside',
+    visible: true,
+    blendMode: 'normal',
+  }));
 }
 
 type WebImageFill = Extract<WebFill, { type: 'image' }>;

@@ -166,6 +166,39 @@ describe('convertWebLayers', () => {
     expect(nodes.find((n) => n.parentId === root?.id)?.type).toBe('path');
   });
 
+  it('applies strokes, effects and per-corner radius onto the engine node', async () => {
+    const tree: WebImportLayerTree = {
+      root: {
+        kind: 'rect',
+        name: 'Card',
+        rect: { x: 0, y: 0, width: 50, height: 50 },
+        opacity: 1,
+        fills: [],
+        strokes: [{ color: { r: 0, g: 0.6, b: 0, a: 1 }, weight: 3 }],
+        effects: [{ type: 'drop-shadow', color: { r: 0, g: 0, b: 0, a: 0.4 }, offset: { x: 0, y: 4 }, blur: 12, spread: 0 }],
+        cornerRadius: [8, 16, 24, 32],
+      },
+      assets: [],
+    };
+    const { nodes, rootIds } = await convertWebLayers(tree);
+    const root = nodes.find((n) => n.id === rootIds[0]);
+    expect(root?.components.strokes?.strokes[0]).toMatchObject({
+      paint: { type: 'solid', color: { r: 0, g: 0.6, b: 0, a: 1 } },
+      width: 3,
+      position: 'inside',
+    });
+    expect(root?.components.effects?.effects[0]).toMatchObject({ type: 'dropShadow', radius: 12, offset: { x: 0, y: 4 } });
+    // Per-corner radius tuple flows straight through to the engine component.
+    expect(root?.components.cornerRadius?.cornerRadius).toEqual([8, 16, 24, 32]);
+  });
+
+  it('adds no stroke/effect entries to a node with no border or shadow', async () => {
+    const { nodes } = await convertWebLayers(sampleTree);
+    const frame = byName(nodes, 'Root frame');
+    expect(frame.components.strokes?.strokes ?? []).toEqual([]);
+    expect(frame.components.effects?.effects ?? []).toEqual([]);
+  });
+
   it('emits no warnings for the clean fixture tree', async () => {
     const { warnings } = await convertWebLayers(sampleTree);
     expect(warnings).toEqual([]);

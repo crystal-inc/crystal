@@ -8,12 +8,40 @@ export const FillSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('image'), assetId: z.string() }),
 ])
 
+/** A solid border. Vendor-neutral: CSS borders + Figma INSIDE strokes both map here. */
+export const StrokeSchema = z.object({ color: ColorSchema, weight: z.number().nonnegative() })
+
+/** A drop/inner shadow (CSS `box-shadow`). Blur radius + spread in px; offset in px. */
+export const EffectSchema = z.object({
+  type: z.enum(['drop-shadow', 'inner-shadow']),
+  color: ColorSchema,
+  offset: z.object({ x: z.number(), y: z.number() }),
+  blur: z.number().nonnegative().default(0),
+  spread: z.number().default(0),
+})
+
+/** Corner radius: a single value, or per-corner `[topLeft, topRight, bottomRight, bottomLeft]`. */
+export const CornerRadiusSchema = z.union([
+  z.number().nonnegative(),
+  z.tuple([z.number().nonnegative(), z.number().nonnegative(), z.number().nonnegative(), z.number().nonnegative()]),
+])
+
+/** A length-or-auto typographic value (line-height / letter-spacing). */
+export const TextDimensionSchema = z.object({
+  unit: z.enum(['px', 'percent']),
+  value: z.number(),
+})
+
 const BaseNode = z.object({
   name: z.string(),
   rect: RectSchema,
   opacity: z.number().min(0).max(1).default(1),
   fills: z.array(FillSchema).default([]),
-  cornerRadius: z.number().nonnegative().default(0),
+  // Additive, default-empty — optional so hand-built nodes (and pre-stroke
+  // payloads) stay valid without spelling them out.
+  strokes: z.array(StrokeSchema).optional(),
+  effects: z.array(EffectSchema).optional(),
+  cornerRadius: CornerRadiusSchema.default(0),
 })
 
 /**
@@ -36,7 +64,17 @@ export type WebImportLayerNode =
   | (z.infer<typeof BaseNode> & { kind: 'svg'; svg: string })
   | (z.infer<typeof BaseNode> & {
       kind: 'text'
-      text: { characters: string; fontSize: number; fontFamily: string; color: z.infer<typeof ColorSchema> }
+      text: {
+        characters: string
+        fontSize: number
+        fontFamily: string
+        color: z.infer<typeof ColorSchema>
+        lineHeight?: z.infer<typeof TextDimensionSchema>
+        letterSpacing?: z.infer<typeof TextDimensionSchema>
+        textAlign?: 'left' | 'center' | 'right' | 'justify'
+        textCase?: 'none' | 'upper' | 'lower' | 'title' | 'small-caps'
+        textDecoration?: 'none' | 'underline' | 'strike'
+      }
     })
 
 export const WebImportLayerNodeSchema: z.ZodType<WebImportLayerNode, z.ZodTypeDef, unknown> = z.lazy(() =>
@@ -48,7 +86,17 @@ export const WebImportLayerNodeSchema: z.ZodType<WebImportLayerNode, z.ZodTypeDe
     BaseNode.extend({ kind: z.literal('svg'), svg: z.string() }),
     BaseNode.extend({
       kind: z.literal('text'),
-      text: z.object({ characters: z.string(), fontSize: z.number(), fontFamily: z.string(), color: ColorSchema }),
+      text: z.object({
+        characters: z.string(),
+        fontSize: z.number(),
+        fontFamily: z.string(),
+        color: ColorSchema,
+        lineHeight: TextDimensionSchema.optional(),
+        letterSpacing: TextDimensionSchema.optional(),
+        textAlign: z.enum(['left', 'center', 'right', 'justify']).optional(),
+        textCase: z.enum(['none', 'upper', 'lower', 'title', 'small-caps']).optional(),
+        textDecoration: z.enum(['none', 'underline', 'strike']).optional(),
+      }),
     }),
   ]),
 )

@@ -131,6 +131,61 @@ describe('normalizeLayerTree', () => {
     expect(warn?.path).toEqual(['empty-svg'])
   })
 
+  it('maps strokes, drop-shadow effects, and per-corner radius on a rectangle', () => {
+    const flat = [
+      { type: 'FRAME', x: 0, y: 0, width: 100, height: 100 },
+      {
+        type: 'RECTANGLE', x: 0, y: 0, width: 50, height: 50, name: 'card',
+        strokes: [{ type: 'SOLID', color: { r: 0, g: 0.6, b: 0 }, opacity: 1 }],
+        strokeWeight: 3,
+        effects: [{ type: 'DROP_SHADOW', color: { r: 0, g: 0, b: 0, a: 0.4 }, radius: 12, offset: { x: 0, y: 4 }, visible: true }],
+        topLeftRadius: 8, topRightRadius: 16, bottomRightRadius: 24, bottomLeftRadius: 32,
+      },
+    ]
+    const { layerTree } = normalizeLayerTree(flat, [])
+    expect(() => WebImportLayerTreeSchema.parse(layerTree)).not.toThrow()
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    const node = layerTree.root.children[0]
+    expect(node?.strokes).toEqual([{ color: { r: 0, g: 0.6, b: 0, a: 1 }, weight: 3 }])
+    expect(node?.effects).toEqual([
+      { type: 'drop-shadow', color: { r: 0, g: 0, b: 0, a: 0.4 }, offset: { x: 0, y: 4 }, blur: 12, spread: 0 },
+    ])
+    // Asymmetric corners → per-corner tuple [tl, tr, br, bl].
+    expect(node?.cornerRadius).toEqual([8, 16, 24, 32])
+  })
+
+  it('collapses equal per-corner radii to a single number', () => {
+    const flat = [
+      { type: 'FRAME', x: 0, y: 0, width: 100, height: 100 },
+      { type: 'RECTANGLE', x: 0, y: 0, width: 50, height: 50, topLeftRadius: 10, topRightRadius: 10, bottomRightRadius: 10, bottomLeftRadius: 10 },
+    ]
+    const { layerTree } = normalizeLayerTree(flat, [])
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    expect(layerTree.root.children[0]?.cornerRadius).toBe(10)
+  })
+
+  it('maps text typography fields (lineHeight, letterSpacing, align, case, decoration)', () => {
+    const flat = [
+      { type: 'FRAME', x: 0, y: 0, width: 200, height: 100 },
+      {
+        type: 'TEXT', x: 0, y: 0, width: 200, height: 40, characters: 'Hi', fontSize: 40, fontFamily: 'Arial',
+        fills: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 } }],
+        lineHeight: { unit: 'PIXELS', value: 60 }, letterSpacing: { unit: 'PIXELS', value: 2 },
+        textAlignHorizontal: 'CENTER', textCase: 'UPPER', textDecoration: 'UNDERLINE',
+      },
+    ]
+    const { layerTree } = normalizeLayerTree(flat, [])
+    expect(() => WebImportLayerTreeSchema.parse(layerTree)).not.toThrow()
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    const text = layerTree.root.children[0]
+    if (text?.kind !== 'text') throw new Error('expected text node')
+    expect(text.text.lineHeight).toEqual({ unit: 'px', value: 60 })
+    expect(text.text.letterSpacing).toEqual({ unit: 'px', value: 2 })
+    expect(text.text.textAlign).toBe('center')
+    expect(text.text.textCase).toBe('upper')
+    expect(text.text.textDecoration).toBe('underline')
+  })
+
   it('warns and falls back to rect when an image fill has no matching asset', () => {
     const flat = [
       { type: 'FRAME', x: 0, y: 0, width: 100, height: 100 },

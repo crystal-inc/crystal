@@ -7,7 +7,8 @@ import type {
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 import { mapKind } from './mapKind';
 import { convertTransform } from './convertTransform';
-import { convertFills, hasImageFill } from './convertPaint';
+import { convertFills, convertStrokes, hasImageFill } from './convertPaint';
+import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { resolveImageSrc } from './convertImage';
 import { appendSvgVectorNodes, isSvgDataUrl, decodeSvgDataUrl } from './convertSvg';
@@ -110,7 +111,18 @@ async function processNode(
     node.components.fills = { fills: convertFills(layer.fills) };
   }
 
+  // Borders (CSS border) → engine strokes; box-shadow → engine effects. Both are
+  // attached only when present so a borderless/shadowless node stays minimal.
+  if (layer.strokes && layer.strokes.length > 0) {
+    node.components.strokes = { strokes: convertStrokes(layer.strokes) };
+  }
+  if (layer.effects && layer.effects.length > 0) {
+    node.components.effects = { effects: convertEffects(layer.effects) };
+  }
+
   if (node.components.cornerRadius) {
+    // `layer.cornerRadius` is a single value or a per-corner [tl,tr,br,bl] tuple;
+    // the engine corner-radius component accepts both, so it flows straight through.
     node.components.cornerRadius = { cornerRadius: layer.cornerRadius };
   }
 

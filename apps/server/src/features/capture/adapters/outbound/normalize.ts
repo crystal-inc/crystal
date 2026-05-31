@@ -45,6 +45,20 @@ interface RawImageFill {
 
 type RawFill = RawSolidFill | RawImageFill | { type?: string; [k: string]: unknown }
 
+interface RawEffect {
+  type?: string
+  color?: { r?: number; g?: number; b?: number; a?: number }
+  radius?: number
+  spread?: number
+  offset?: { x?: number; y?: number }
+  visible?: boolean
+}
+
+interface RawDimension {
+  unit?: string
+  value?: number
+}
+
 interface RawNode {
   type?: string
   name?: string
@@ -54,9 +68,17 @@ interface RawNode {
   height?: number
   opacity?: number
   fills?: RawFill[]
+  strokes?: RawFill[]
+  strokeWeight?: number
+  effects?: RawEffect[]
   characters?: string
   fontSize?: number
   fontFamily?: string
+  lineHeight?: RawDimension
+  letterSpacing?: RawDimension
+  textAlignHorizontal?: string
+  textCase?: string
+  textDecoration?: string
   /** For a `type: 'SVG'` node, the library carries the element's serialized markup here. */
   svg?: string
   topLeftRadius?: number
@@ -89,11 +111,94 @@ function toColor(raw: RawColor | undefined, opacity: number | undefined): Color 
 }
 
 type ContractFill = { type: 'solid'; color: Color } | { type: 'image'; assetId: string }
+type ContractStroke = { color: Color; weight: number }
+type ContractEffect = {
+  type: 'drop-shadow' | 'inner-shadow'
+  color: Color
+  offset: { x: number; y: number }
+  blur: number
+  spread: number
+}
+type ContractCornerRadius = number | [number, number, number, number]
+type ContractTextDimension = { unit: 'px' | 'percent'; value: number }
 
-function cornerRadius(node: RawNode): number {
-  // The library emits per-corner radii; collapse to a single representative value (max corner).
-  const corners = [node.topLeftRadius, node.topRightRadius, node.bottomRightRadius, node.bottomLeftRadius]
-  return Math.max(0, ...corners.map((c) => num(c)))
+/** Per-corner radius collapses to a single value when all four match, else a 4-tuple. */
+function mapCornerRadius(node: RawNode): ContractCornerRadius {
+  const tl = Math.max(0, num(node.topLeftRadius))
+  const tr = Math.max(0, num(node.topRightRadius))
+  const br = Math.max(0, num(node.bottomRightRadius))
+  const bl = Math.max(0, num(node.bottomLeftRadius))
+  if (tl === tr && tr === br && br === bl) return tl
+  return [tl, tr, br, bl]
+}
+
+/** Borders. The library emits Figma-shaped SOLID strokes + a single `strokeWeight`. */
+function mapStrokes(node: RawNode): ContractStroke[] {
+  const weight = num(node.strokeWeight, 1)
+  const strokes: ContractStroke[] = []
+  for (const s of node.strokes ?? []) {
+    if (s?.type === 'SOLID') {
+      const solid = s as RawSolidFill
+      strokes.push({ color: toColor(solid.color, solid.opacity), weight })
+    }
+    // non-solid strokes (gradient borders) aren't modeled — dropped.
+  }
+  return strokes
+}
+
+/** Shadows. DROP_SHADOW / INNER_SHADOW map through; blur effects aren't modeled yet. */
+function mapEffects(node: RawNode): ContractEffect[] {
+  const effects: ContractEffect[] = []
+  for (const e of node.effects ?? []) {
+    if (e?.visible === false) continue
+    const type = e?.type === 'DROP_SHADOW' ? 'drop-shadow' : e?.type === 'INNER_SHADOW' ? 'inner-shadow' : null
+    if (!type) continue
+    const c = e.color
+    effects.push({
+      type,
+      color: c ? { r: num(c.r), g: num(c.g), b: num(c.b), a: clampOpacity(c.a) } : BLACK,
+      offset: { x: num(e.offset?.x), y: num(e.offset?.y) },
+      blur: Math.max(0, num(e.radius)),
+      spread: num(e.spread),
+    })
+  }
+  return effects
+}
+
+/** `{ unit: 'PIXELS'|'PERCENT', value }` → our `{ unit: 'px'|'percent', value }`; AUTO → undefined. */
+function mapTextDimension(raw: RawDimension | undefined): ContractTextDimension | undefined {
+  if (!raw || typeof raw.value !== 'number' || !Number.isFinite(raw.value)) return undefined
+  if (raw.unit === 'PIXELS') return { unit: 'px', value: raw.value }
+  if (raw.unit === 'PERCENT') return { unit: 'percent', value: raw.value }
+  return undefined
+}
+
+function mapTextAlign(raw: string | undefined): 'left' | 'center' | 'right' | 'justify' | undefined {
+  switch (raw) {
+    case 'LEFT': return 'left'
+    case 'CENTER': return 'center'
+    case 'RIGHT': return 'right'
+    case 'JUSTIFIED': return 'justify'
+    default: return undefined
+  }
+}
+
+function mapTextCase(raw: string | undefined): 'upper' | 'lower' | 'title' | 'small-caps' | undefined {
+  switch (raw) {
+    case 'UPPER': return 'upper'
+    case 'LOWER': return 'lower'
+    case 'TITLE': return 'title'
+    case 'SMALL_CAPS': return 'small-caps'
+    default: return undefined
+  }
+}
+
+function mapTextDecoration(raw: string | undefined): 'underline' | 'strike' | undefined {
+  switch (raw) {
+    case 'UNDERLINE': return 'underline'
+    case 'STRIKETHROUGH': return 'strike'
+    default: return undefined
+  }
 }
 
 function findImageFill(node: RawNode): RawImageFill | undefined {
@@ -125,6 +230,8 @@ export function normalizeLayerTree(flatNodes: unknown[], assets: WebImportAsset[
     rect: { x: rootX, y: rootY, width: num(rawRoot.width), height: num(rawRoot.height) },
     opacity: clampOpacity(rawRoot.opacity),
     fills: [],
+    strokes: [],
+    effects: [],
     cornerRadius: 0,
     children,
   }
@@ -147,8 +254,14 @@ function mapNode(
     height: num(node.height),
   }
   const opacity = clampOpacity(node.opacity)
-  const radius = cornerRadius(node)
-  const base = { name, rect, opacity, cornerRadius: radius }
+  const base = {
+    name,
+    rect,
+    opacity,
+    cornerRadius: mapCornerRadius(node),
+    strokes: mapStrokes(node),
+    effects: mapEffects(node),
+  }
 
   const type = node.type
 
@@ -182,6 +295,11 @@ function mapNode(
         fontSize: num(node.fontSize, 16),
         fontFamily: node.fontFamily ?? '',
         color: toColor(solid?.color, solid?.opacity),
+        lineHeight: mapTextDimension(node.lineHeight),
+        letterSpacing: mapTextDimension(node.letterSpacing),
+        textAlign: mapTextAlign(node.textAlignHorizontal),
+        textCase: mapTextCase(node.textCase),
+        textDecoration: mapTextDecoration(node.textDecoration),
       },
     }
   }

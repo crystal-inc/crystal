@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convertFills, hasImageFill } from '@/features/web-import/convert/convertPaint';
+import { convertFills, convertStrokes, hasImageFill } from '@/features/web-import/convert/convertPaint';
 
 describe('convertFills', () => {
   it('converts a solid fill to an engine fill with a solid paint', () => {
@@ -28,6 +28,27 @@ describe('convertFills', () => {
 
   it('returns an empty array for an empty fill list', () => {
     expect(convertFills([])).toEqual([]);
+  });
+});
+
+describe('convertStrokes', () => {
+  it('maps a captured border to an inside engine stroke', () => {
+    const strokes = convertStrokes([{ color: { r: 0, g: 0.6, b: 0, a: 1 }, weight: 3 }]);
+    expect(strokes).toEqual([
+      {
+        paint: { type: 'solid', color: { r: 0, g: 0.6, b: 0, a: 1 } },
+        width: 3,
+        opacity: 1,
+        position: 'inside',
+        visible: true,
+        blendMode: 'normal',
+      },
+    ]);
+  });
+
+  it('returns an empty array for undefined or empty input', () => {
+    expect(convertStrokes(undefined)).toEqual([]);
+    expect(convertStrokes([])).toEqual([]);
   });
 });
 
