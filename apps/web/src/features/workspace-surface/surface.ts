@@ -6,6 +6,7 @@ import { createWorkspaceEvents } from './events';
 import { createWorkspaceReads } from './reads';
 import { createWorkspaceAwareness } from './awareness';
 import { workspaceControls } from './controls';
+import { createSavedSamples } from './savedSamples';
 
 /**
  * Build the WorkspaceSurface for plugins. The surface exposes:
@@ -23,6 +24,7 @@ export function createWorkspaceSurface(
   const events = createWorkspaceEvents(doc, presence);
   const reads = createWorkspaceReads(doc);
   const awareness = createWorkspaceAwareness(presence);
+  const savedSamples = createSavedSamples(doc);
 
   async function transact<T>(label: string, fn: (a: WorkspaceActions) => Promise<T>): Promise<T> {
     return doc.atomic(label, () => fn(actions));
@@ -32,5 +34,5 @@ export function createWorkspaceSurface(
     return doc.ephemeral(() => fn(actions));
   }
 
-  return { events, reads, awareness, actions, controls: workspaceControls, transact, ephemeral, signal: workspaceSignal };
+  return { events, reads, awareness, savedSamples, actions, controls: workspaceControls, transact, ephemeral, signal: workspaceSignal };
 }
