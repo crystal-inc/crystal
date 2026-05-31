@@ -11,10 +11,11 @@
  * unrelated node change is cheap and strictly safe.
  */
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { WorkspacePage } from '@repo/workspace';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { useActivePageStore } from '../stores/activePage';
+import { visiblePages } from '@/features/workspace-surface/savedSamples';
 
 interface PageInfo {
   id: string;
@@ -50,7 +51,7 @@ export function usePageActions() {
         // consumer re-renders; this keeps the scene shim pointed at a
         // live page.
         if (activeId === id) {
-          const next = doc.getPages()[0];
+          const next = visiblePages(doc)[0];
           setActivePageId(next?.id ?? null);
         }
       }).catch((e) => console.error('Remove page failed:', e));
@@ -91,7 +92,7 @@ export function usePageActions() {
   );
 
   const getPages = useCallback(
-    (): PageInfo[] => doc.getPages().map(pageInfo),
+    (): PageInfo[] => visiblePages(doc).map(pageInfo),
     [doc],
   );
 
@@ -120,11 +121,20 @@ export function usePages() {
   const activePageId = useActivePageStore((s) => s.activePageId);
 
   // `getPages()` returns a cached array that's invalidated on every page
-  // mutation by the doc. useSyncExternalStore's === comparison keeps
-  // things stable between unrelated renders.
+  // mutation by the doc. `visiblePages` filters that array fresh each call,
+  // so we memoize the filtered result keyed on the stable source-array
+  // identity — `useSyncExternalStore` requires the snapshot getter to return
+  // a referentially-stable value between unrelated renders.
+  const visibleCache = useRef<{ src: readonly WorkspacePage[]; out: readonly WorkspacePage[] } | null>(null);
   const pages = useSyncExternalStore(
     useCallback((cb) => doc.subscribePages(cb), [doc]),
-    useCallback(() => doc.getPages(), [doc]),
+    useCallback(() => {
+      const src = doc.getPages();
+      if (visibleCache.current?.src !== src) {
+        visibleCache.current = { src, out: visiblePages(doc) };
+      }
+      return visibleCache.current.out;
+    }, [doc]),
   );
 
   // Map shadow shape to the plain PageInfo the UI expects. Re-wraps on

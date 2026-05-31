@@ -67,4 +67,12 @@ describe('savedSamples', () => {
     expect(doc.getPages().some((p) => p.name === SAMPLES_PAGE_NAME)).toBe(true);
     expect(visiblePages(doc).some((p) => p.name === SAMPLES_PAGE_NAME)).toBe(false);
   });
+
+  it('surface reads.getPages excludes the samples page', async () => {
+    const { doc, frameId } = await setup();
+    await createSavedSamples(doc).save(frameId);
+    const { createPageReads } = await import('../../src/features/workspace-surface/reads/page');
+    const pages = await createPageReads(doc).getPages();
+    expect(pages.some((p) => p.name === SAMPLES_PAGE_NAME)).toBe(false);
+  });
 });
