@@ -1,57 +1,100 @@
 /**
- * Open a brand-new `WorkspaceDoc` for an import, let `populate` fill it, and hand
- * back just the new `workspaceId` for the caller to navigate to.
+ * Open a brand-new `WorkspaceDoc` for an import, let `populate` fill it, register
+ * it in the workspace index, and hand the live doc off to the editor's navigation
+ * open — WITHOUT a teardown gap.
  *
  * The shared "import → new workspace" orchestration. Every bulk importer (web
  * capture, `.fig` archive, paste-as-new, …) creates a fresh workspace the same
- * way; only the INSERT differs (a single page vs many, with or without warnings).
- * This helper owns the parts that never differ — id generation, the pooled open,
- * and the handle lifecycle — and takes a `populate` callback for the rest. The
- * callback receives the live doc and does whatever feature-specific writing it
- * needs (create pages, `insertNodeForest`, …).
+ * way; only the INSERT differs (a single page vs many). This helper owns the
+ * parts that never differ — id generation, the pooled open, index registration,
+ * and the handle lifecycle — and takes a `populate` callback for the rest.
  *
- * Lifecycle (why the import doesn't leak a doc): `WorkspaceDoc.open` acquires a
- * REF-COUNTED pool handle. Once the doc is populated + persisted, this helper
- * RELEASES that handle so the import's acquire doesn't pin the doc + its IDB
- * provider for the rest of the session. The editor re-opens `workspaceId` when
- * the user navigates; the pool coalesces that re-acquire onto the still-warm
- * instance.
+ * LIFECYCLE (why content never "flashes then vanishes"). `WorkspaceDoc.open`
+ * acquires a REF-COUNTED pool handle. The import HOLDS that handle (it does NOT
+ * release on a timer) and registers a releaser in `importHandoffs`. When the user
+ * navigates into the editor, the editor's bootstrap re-opens the same id (the
+ * pool coalesces onto this still-warm instance) and then calls
+ * `claimImportHandoff(id)`, which drops the import's ref — but only AFTER the
+ * editor's ref is in, so the pool refcount never reaches 0 and the warm doc is
+ * never torn down. This is deterministic: the (unbounded) wait for the user to
+ * click "Open workspace" no longer races a grace timer. If the import is never
+ * opened (the user abandons it), `dispose()` — or a long safety-net timeout —
+ * releases the handle so it can't pin the doc + IDB forever.
  *
- * The release is DELAYED (`IMPORT_HANDOFF_GRACE_MS`), not immediate. The pool's
- * own teardown-defer window (~100ms) is far shorter than a route change + React
- * mount + (for a heavy imported doc) Y.Doc hydration, so an immediate release
- * would let the warm instance tear down before the editor re-acquires — the
- * editor would then rebuild from IndexedDB and the canvas would blank for a beat
- * ("flash then vanish") before the reload finished. Holding the import's handle
- * across the navigation keeps the instance warm: the editor coalesces onto it
- * (no reload, no blank), and this delayed release just drops the now-redundant
- * import ref. Not awaited — the caller navigates immediately.
+ * INDEX. The new workspace is registered in `WorkspaceIndex` here, at import
+ * time, so the picker (which subscribes to the index) lists it immediately under
+ * its real name — instead of only after the editor opens it.
  */
 import { WorkspaceDoc } from '../doc/WorkspaceDoc';
+import { createWorkspaceIndex } from '../doc/WorkspaceIndex';
 
-/** How long the import keeps its doc handle warm so the editor's navigation
- *  re-open coalesces onto it instead of rebuilding from IndexedDB. */
-const IMPORT_HANDOFF_GRACE_MS = 3000;
+/** workspaceId → releaser for the import's held pool handle (see lifecycle note). */
+const importHandoffs = new Map<string, () => void>();
+
+/** Safety net: release an unclaimed import handle so it can't pin a doc forever. */
+const HANDOFF_SAFETY_NET_MS = 60_000;
+
+/**
+ * Claim a pending import handoff: the editor calls this right after it opens a
+ * workspace, to release the import's held doc handle now that the editor holds
+ * its own ref. No-op when there's no pending import for this id (the common
+ * case — a normal, non-imported open).
+ */
+export function claimImportHandoff(workspaceId: string): void {
+  importHandoffs.get(workspaceId)?.();
+}
 
 export interface CreateImportedWorkspaceOptions {
   /** Display name for the new workspace (e.g. the URL host or `.fig` filename). */
   workspaceName: string;
 }
 
+export interface CreateImportedWorkspaceResult {
+  workspaceId: string;
+  /**
+   * Release the import's held doc handle WITHOUT handing it to the editor — call
+   * this if the user abandons the import (cancel / close the dialog) so the warm
+   * doc doesn't linger until the safety net. Idempotent. Harmless to skip when
+   * the user navigates into the editor (that path releases via the claim).
+   */
+  dispose: () => void;
+}
+
 export async function createImportedWorkspace(
   opts: CreateImportedWorkspaceOptions,
   populate: (doc: WorkspaceDoc) => Promise<void>,
-): Promise<{ workspaceId: string }> {
+): Promise<CreateImportedWorkspaceResult> {
   const workspaceId = crypto.randomUUID();
   const doc = await WorkspaceDoc.open({ workspaceId, workspaceName: opts.workspaceName });
+
   try {
     await populate(doc);
-  } finally {
-    // Delayed, fire-and-forget release — see the lifecycle note above. Holding the
-    // handle for the grace window lets the editor's navigation re-open coalesce
-    // onto the warm instance. A `populate` throw still schedules the release here
-    // before propagating, so a failed import never leaks the half-built doc.
-    setTimeout(() => void doc.destroy(), IMPORT_HANDOFF_GRACE_MS);
+  } catch (err) {
+    // A failed import never leaks the half-built doc, and never registers an
+    // index entry or a handoff.
+    void doc.destroy();
+    throw err;
   }
-  return { workspaceId };
+
+  // Register in the index now → the picker lists it immediately under its name.
+  const index = await createWorkspaceIndex();
+  index.addWorkspace({ id: workspaceId, name: opts.workspaceName });
+  void index.destroy();
+
+  // Hold the doc warm; hand it off to the editor's open (`claimImportHandoff`).
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    importHandoffs.delete(workspaceId);
+    clearTimeout(safetyNet);
+    void doc.destroy();
+  };
+  importHandoffs.set(workspaceId, release);
+  const safetyNet = setTimeout(release, HANDOFF_SAFETY_NET_MS);
+  // In Node (tests, SSR) don't let the safety-net timer keep the process alive;
+  // no-op in the browser where setTimeout returns a number.
+  (safetyNet as unknown as { unref?: () => void }).unref?.();
+
+  return { workspaceId, dispose: release };
 }

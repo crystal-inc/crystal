@@ -26,6 +26,8 @@ interface ImportFromWebButtonProps {
 interface PendingResult {
   workspaceId: string;
   warnings: string[];
+  /** Release the held warm doc if the user abandons it (cancel) instead of opening it. */
+  dispose: () => void;
 }
 
 // Capture has no real progress events, so cycle a few reassuring messages while
@@ -62,6 +64,9 @@ export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
 
   const handleClose = () => {
     if (importing) return; // never abandon a capture mid-flight
+    // Abandoning a completed-but-not-opened import → release its held warm doc
+    // (navigating instead releases it via the editor's handoff claim).
+    pending?.dispose();
     setOpen(false);
     setUrl('');
     setPending(null);
@@ -73,8 +78,8 @@ export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
     if (!trimmed || importing) return;
     setPending(null);
     importMutation.mutate(trimmed, {
-      onSuccess: ({ workspaceId, warnings }) => {
-        if (warnings.length > 0) setPending({ workspaceId, warnings });
+      onSuccess: ({ workspaceId, warnings, dispose }) => {
+        if (warnings.length > 0) setPending({ workspaceId, warnings, dispose });
         else onImported(workspaceId);
       },
     });

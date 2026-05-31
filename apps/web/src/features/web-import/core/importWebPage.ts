@@ -21,13 +21,17 @@ export interface ImportWebPageDeps {
 }
 
 export interface ImportWebPageResult {
-  /** The new workspace to navigate to. The editor opens it from persistence —
-   *  the import's own doc handle is already released (see `createImportedWorkspace`). */
+  /** The new workspace to navigate to. Its doc is held WARM until the editor
+   *  opens it (see `createImportedWorkspace` — the handoff is deterministic). */
   workspaceId: string;
   /** Human-readable notes about anything imperfect about the import — the
    *  server's capture diagnostics merged with the client-side conversion
    *  fidelity warnings. Empty when the import was clean. */
   warnings: string[];
+  /** Release the held warm doc if the user ABANDONS the import (cancel/close
+   *  without opening the workspace). Skip it when navigating — the editor's open
+   *  releases via the handoff claim. Idempotent. */
+  dispose: () => void;
 }
 
 function workspaceNameFromUrl(url: string): string {
@@ -64,8 +68,9 @@ export async function importWebPage(
   // loads them — same flow as any other workspace open.
 
   // Open a fresh workspace, drop the forest in as one undo step, and let the
-  // shared helper own the new-workspace lifecycle (id + pooled open + release).
-  const { workspaceId } = await createImportedWorkspace(
+  // shared helper own the new-workspace lifecycle (id + pooled open + index
+  // registration + warm handoff to the editor's open).
+  const { workspaceId, dispose } = await createImportedWorkspace(
     { workspaceName: workspaceNameFromUrl(target) },
     async (doc) => {
       const page = doc.getPages()[0]!;
@@ -77,5 +82,5 @@ export async function importWebPage(
   // conversion fidelity warnings.
   const warnings = [...result.warnings.map((w) => w.message), ...converted.warnings];
 
-  return { workspaceId, warnings };
+  return { workspaceId, warnings, dispose };
 }
