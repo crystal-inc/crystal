@@ -8,7 +8,7 @@ describe('addWebImportToTarget', () => {
   it('inserts every converted node under the target page (parents-first)', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'add-web-import-1' });
     const page = doc.getPages()[0]!;
-    const result = convertWebLayers(sampleTree);
+    const result = await convertWebLayers(sampleTree);
 
     await addWebImportToTarget(result, { doc, pageId: page.id });
 
@@ -23,7 +23,7 @@ describe('addWebImportToTarget', () => {
   it('lands the whole import as ONE undo step', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'add-web-import-undo' });
     const page = doc.getPages()[0]!;
-    const result = convertWebLayers(sampleTree);
+    const result = await convertWebLayers(sampleTree);
     expect(result.nodes.length).toBeGreaterThan(1);
 
     const rootIdsBefore = [...page.sceneGraph.getRootIds()];
@@ -45,7 +45,7 @@ describe('addWebImportToTarget', () => {
   it("preserves a text node's Y.XmlFragment across the cross-doc insert", async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'add-web-import-text' });
     const page = doc.getPages()[0]!;
-    const result = convertWebLayers(sampleTree);
+    const result = await convertWebLayers(sampleTree);
 
     // The fixture has one text node carrying "Hello world".
     const textSource = result.nodes.find((n) => n.type === 'text');
@@ -72,7 +72,7 @@ describe('addWebImportToTarget', () => {
       page.sceneGraph.addNode(host, null);
     });
 
-    const result = convertWebLayers(sampleTree);
+    const result = await convertWebLayers(sampleTree);
     await addWebImportToTarget(result, { doc, pageId: page.id, parentId: host.id });
 
     const importedRoot = page.sceneGraph.getNode(result.rootIds[0]!);

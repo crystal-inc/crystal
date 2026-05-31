@@ -45,7 +45,7 @@ export async function importWebPage(
   const render = deps.render ?? renderWebLayers;
 
   const result = await render(url);
-  const converted = convertWebLayers(result.layerTree);
+  const converted = await convertWebLayers(result.layerTree);
 
   // Fonts are not loaded here: the imported text's families live on the doc's
   // text nodes, and the workspace-open boot (`bootstrapDocumentFonts`) scans +

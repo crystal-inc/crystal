@@ -10,6 +10,7 @@ import { convertTransform } from './convertTransform';
 import { convertFills, hasImageFill } from './convertPaint';
 import { convertText } from './convertText';
 import { resolveImageSrc } from './convertImage';
+import { appendSvgVectorNodes, isSvgDataUrl, decodeSvgDataUrl } from './convertSvg';
 
 export interface ConvertResult {
   nodes: BaseNode[];
@@ -41,15 +42,54 @@ function resolveNodeType(layer: WebImportLayerNode): NodeType {
  * descendants) to `nodes`, and return its id. Parents are pushed BEFORE their
  * children so the resulting array is already in insert order for the scene
  * graph (a parent must exist before a child references it via parentId).
+ *
+ * Async because SVG layers decode through the engine's `parseSvg` importer.
  */
-function processNode(
+async function processNode(
   layer: WebImportLayerNode,
   parentId: string | null,
   assets: readonly WebImportAsset[],
   nodes: BaseNode[],
   warnings: string[],
-): string {
+): Promise<string> {
+  // Inline `<svg>` element → editable vectors via the engine's SVG importer (the
+  // same decoder behind drag-drop + clipboard). Replaces the whole node with the
+  // parsed vector subtree placed at the captured rect.
+  if (layer.kind === 'svg') {
+    const markup = layer.svg.trim();
+    if (markup) {
+      return appendSvgVectorNodes(markup, layer, parentId, nodes, warnings);
+    }
+    // SVG node with empty markup — nothing to decode; fall through to a default
+    // (empty) path placeholder and surface the loss.
+    warnings.push(`SVG content empty for "${layer.name}"`);
+  }
+
   const nodeType = resolveNodeType(layer);
+
+  // Resolve an image src once — shared by the SVG-as-image interception (next)
+  // and the image-node build (below).
+  let imageSrc: string | null = null;
+  if (nodeType === 'image') {
+    const assetId = layer.kind === 'image' ? layer.assetId : hasImageFill(layer.fills)?.assetId;
+    imageSrc = assetId ? resolveImageSrc(assetId, assets) : null;
+
+    // An SVG used AS an image (`<img src="*.svg">` / CSS `background:url(*.svg)`):
+    // the resolved asset is itself SVG markup. Decode it to editable vectors —
+    // PixiJS can't texture an SVG (it would render as a broken image), and
+    // vectors stay crisp + editable. Reuses the same engine importer as inline
+    // `<svg>` above.
+    if (imageSrc && isSvgDataUrl(imageSrc)) {
+      const markup = decodeSvgDataUrl(imageSrc);
+      if (markup) {
+        if (layer.kind === 'ellipse') {
+          warnings.push(`Ellipse SVG background imported as a rectangle for "${layer.name}"`);
+        }
+        return appendSvgVectorNodes(markup, layer, parentId, nodes, warnings);
+      }
+    }
+  }
+
   const transform = convertTransform(layer.rect);
   const node = createNode(nodeType, { transform });
 
@@ -89,10 +129,8 @@ function processNode(
       // — the elliptical clip is lost. Surface it rather than dropping silently.
       warnings.push(`Ellipse background image imported as a rectangle for "${layer.name}"`);
     }
-    const assetId = isImageElement ? layer.assetId : hasImageFill(layer.fills)?.assetId;
-    const src = assetId ? resolveImageSrc(assetId, assets) : null;
-    if (src) {
-      node.components.image = { src, fit: isImageElement ? 'fill' : 'cover' };
+    if (imageSrc) {
+      node.components.image = { src: imageSrc, fit: isImageElement ? 'fill' : 'cover' };
     } else {
       // Asset missing from the payload — skip the src (the node renders as an
       // empty box) and surface the loss rather than dropping it silently.
@@ -105,20 +143,11 @@ function processNode(
     warnings.push(`Background image not imported for "${layer.name}"`);
   }
 
-  // svg → path (best-effort v1): the engine has no SVG-markup importer yet, so
-  // the node keeps its default empty path. The raw `layer.svg` markup is not
-  // decoded into bezier subpaths here — that fidelity gap is left for a later
-  // unit once an SVG-to-path decoder exists. The node stays a placeholder path
-  // AND a warning is emitted so the content loss isn't silent.
-  if (layer.kind === 'svg') {
-    warnings.push(`SVG content not imported for "${layer.name}"`);
-  }
-
   nodes.push(node);
 
   if (layer.kind === 'frame') {
     for (const child of layer.children) {
-      processNode(child, node.id, assets, nodes, warnings);
+      await processNode(child, node.id, assets, nodes, warnings);
     }
   }
 
@@ -126,14 +155,17 @@ function processNode(
 }
 
 /**
- * Convert a captured `WebImportLayerTree` into engine nodes. Pure: builds the
- * full `BaseNode[]` (parents before children), the root id list, and a list of
- * client-side fidelity warnings. The caller (a later insert unit) is
- * responsible for adding the nodes to a SceneGraph and surfacing the warnings.
+ * Convert a captured `WebImportLayerTree` into engine nodes. Builds the full
+ * `BaseNode[]` (parents before children), the root id list, and a list of
+ * client-side fidelity warnings. The caller (a later insert unit) is responsible
+ * for adding the nodes to a SceneGraph and surfacing the warnings.
+ *
+ * Async because SVG layers are decoded to vector geometry through the engine's
+ * `parseSvg` importer.
  */
-export function convertWebLayers(tree: WebImportLayerTree): ConvertResult {
+export async function convertWebLayers(tree: WebImportLayerTree): Promise<ConvertResult> {
   const nodes: BaseNode[] = [];
   const warnings: string[] = [];
-  const rootId = processNode(tree.root, null, tree.assets, nodes, warnings);
+  const rootId = await processNode(tree.root, null, tree.assets, nodes, warnings);
   return { nodes, rootIds: [rootId], warnings };
 }

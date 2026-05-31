@@ -1,5 +1,5 @@
 import { parseSync, type INode } from 'svgson';
-import type { ParseSvgResult } from './types';
+import type { ParseSvgResult, ParseSvgOptions } from './types';
 import { resolveRootSize, buildRootFrame, parseViewBox, computeViewBoxTransform, parsePreserveAspectRatio } from './buildFrameNode';
 import { walk, type WalkContext } from './walker';
 import { createSkipReport } from './skipReport';
@@ -7,19 +7,31 @@ import { resolveStyle, toInheritedStyle } from './styleResolver';
 import { relocalizeFrame } from './relocalizeFrame';
 import { parseStyleSheet, type StyleRule } from './styleSheet';
 
-export async function parseSvg(svgString: string): Promise<ParseSvgResult> {
+export async function parseSvg(svgString: string, options: ParseSvgOptions = {}): Promise<ParseSvgResult> {
   const ast = parseSync(svgString);
   if (ast.name !== 'svg') {
     throw new Error(`Expected root <svg> element, got <${ast.name}>`);
   }
-  const size = resolveRootSize(ast.attributes);
+
+  // Outer frame size: the caller's override (e.g. a captured on-page rect) when
+  // positive on both axes, otherwise the SVG's intrinsic width/height/viewBox.
+  const intrinsic = resolveRootSize(ast.attributes);
+  const override = options.size;
+  const useOverride = override !== undefined && override.width > 0 && override.height > 0;
+  const size = useOverride ? { width: override.width, height: override.height } : intrinsic;
   const root = buildRootFrame(size);
 
   // Map viewBox coordinates → frame coordinates. When `width`/`height` differ
   // from `viewBox`, all descendant path geometry is scaled by this transform
   // (svgpath bakes it into vertices). Without it, content would render at its
   // raw viewBox-coord size, leaving most of a larger frame empty.
-  const viewBox = parseViewBox(ast.attributes.viewBox);
+  let viewBox = parseViewBox(ast.attributes.viewBox);
+  // Scaling to an override size, but the SVG declares no viewBox: treat its
+  // intrinsic size AS the viewBox so geometry scales intrinsic→override (without
+  // this, a no-viewBox SVG would paint at raw coords inside the resized frame).
+  if (useOverride && viewBox === null) {
+    viewBox = { x: 0, y: 0, width: intrinsic.width, height: intrinsic.height };
+  }
   const par = parsePreserveAspectRatio(ast.attributes.preserveAspectRatio);
   const initialTransform = computeViewBoxTransform(viewBox, size, par);
 
