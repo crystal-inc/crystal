@@ -2,6 +2,7 @@ import { Graphics } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseShape } from './BaseShape';
+import { refreshEffectCacheTexture } from './applyEffects';
 import { drawRoundedRect, insetRadii } from './helpers';
 import { ImageLoader } from '../traits/ImageLoader';
 
@@ -13,7 +14,17 @@ export class ImageShape extends BaseShape {
     this.imageLoader = new ImageLoader(
       this.container,
       this.graphics,
+      // Theme — drives the placeholder colour (dark grey on dark, #E8E8E8 on light).
       () => this.context.state.getTheme().theme,
+      // onLoaded — the texture (or error state) resolved asynchronously, after
+      // onCreate. If this leaf is cached as a texture (it has effects, e.g. a
+      // drop shadow), the cache was baked from the PLACEHOLDER before the sprite
+      // existed — re-bake it so the loaded photo actually shows. No-op when the
+      // container isn't cached. Then wake the render-on-demand loop to paint.
+      () => {
+        refreshEffectCacheTexture(this.container);
+        this.context.requestRender();
+      },
     );
   }
 

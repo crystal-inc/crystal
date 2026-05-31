@@ -46,6 +46,14 @@ export class ContainerLabelRenderer extends BaseRenderer {
   }
 
   update(_dirty: DirtyFlags): void {
+    // LOD: hide all container labels when zoomed too far out. They're tiny
+    // screen-space text whose value collapses at low zoom; skipping the whole
+    // layout pass also saves the per-frame anchor + collision work.
+    if (!this.context.lodFlags.showContainerLabels) {
+      for (const text of this.pool.values()) text.visible = false;
+      return;
+    }
+
     const graph = this.context.state.getGraph();
     const nodes = graph.getAllNodes();
     const viewport = this.context.state.getViewport();

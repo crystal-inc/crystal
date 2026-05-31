@@ -141,12 +141,35 @@ export interface CanvasStateProvider {
   subscribe(listener: () => void): () => void;
 
   // Variables
-  getVariableStore?(): { getVersion(): number } | null;
+  getVariableStore?(): {
+    getVersion(): number;
+    /**
+     * Subscribe to any variable-store mutation. Used by the render-on-demand
+     * loop to wake on variable edits (mode switch, token value change) — the
+     * DirtyTracker only POLLS the store version, so without a push the canvas
+     * would stay asleep through a variable change. Optional so test mocks can
+     * omit it; CanvasEngine guards on its presence.
+     */
+    subscribe?(cb: () => void): () => void;
+  } | null;
 }
 
 export interface DirtyFlags {
   readonly isEmpty: boolean;
   readonly nodes: Set<string>;
+  /**
+   * Per-node precise component changes for the dirty ids, drained from the
+   * engine's `getRecentTouchedComponents()`. Semantics:
+   *   - `nodeTouches.get(id)` present + non-empty → EXACTLY these components
+   *     changed (incremental edit) — consumers can skip work for untouched
+   *     phases (e.g. a `{'transform'}`-only move skips geometry re-tessellation).
+   *   - ABSENT for a dirty id → FULL update (the node was structurally added /
+   *     recreated, or the change is a synthetic dirty that bypasses the graph,
+   *     e.g. a viewport-scale-dependent or editing-driven id).
+   * Never populated for the `'__all__'` sentinel — `__all__` is always a full
+   * resync.
+   */
+  readonly nodeTouches: Map<string, Set<keyof NodeComponents>>;
   readonly viewport: boolean;
   readonly selection: boolean;
   readonly background: boolean;

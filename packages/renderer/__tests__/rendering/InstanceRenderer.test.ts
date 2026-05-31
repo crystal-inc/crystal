@@ -24,6 +24,7 @@ function makeDirty(overrides: Partial<DirtyFlags> = {}): DirtyFlags {
   return {
     isEmpty: false,
     nodes: new Set<string>(),
+    nodeTouches: new Map(),
     viewport: false,
     selection: false,
     background: false,
