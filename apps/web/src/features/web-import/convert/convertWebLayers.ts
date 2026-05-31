@@ -95,7 +95,9 @@ async function processNode(
   const node = createNode(nodeType, { transform });
 
   node.id = generateId();
-  node.name = layer.name;
+  // Keep the engine's friendly default name (`createNode` set it) for unnamed elements;
+  // only override when the capture carried a real authored name.
+  if (layer.name) node.name = layer.name;
   node.parentId = parentId;
 
   node.components.appearance = {
@@ -124,6 +126,13 @@ async function processNode(
     // `layer.cornerRadius` is a single value or a per-corner [tl,tr,br,bl] tuple;
     // the engine corner-radius component accepts both, so it flows straight through.
     node.components.cornerRadius = { cornerRadius: layer.cornerRadius };
+  }
+
+  // Imported frames don't clip: we don't capture CSS `overflow`, the web default is
+  // `visible`, and the hierarchy is reconstructed with a ~10% containment tolerance —
+  // clipping (engine frames default to clipContent: true) would cut that slack.
+  if (node.components.children) {
+    node.components.children = { ...node.components.children, clipContent: false };
   }
 
   if (layer.kind === 'text') {
