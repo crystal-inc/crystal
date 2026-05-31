@@ -28,6 +28,7 @@ import {
   WorkspacePage,
   createWorkspaceIndex,
 } from '@repo/workspace';
+import { claimImportHandoff } from '@repo/workspace/operations';
 import { useMountEffect } from '@repo/shared/react';
 import { setCurrentDoc } from '../engine/currentDoc';
 import { presenceProvider } from '../engine/presenceProvider';
@@ -90,6 +91,10 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
           return;
         }
         setCurrentDoc(boot.doc);
+        // This editor now holds the pooled doc, so a pending IMPORT can release
+        // its own held handle (refcount stays >= 1 → the warm imported doc is
+        // never torn down between import and editor). No-op for a normal open.
+        claimImportHandoff(workspaceId);
         // Publish the first page id ONLY from the winning bootstrap. See the
         // matching comment in `bootstrapWorkspace` for the StrictMode-race
         // rationale.
