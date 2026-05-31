@@ -37,6 +37,7 @@ import { attachSelectionPruning } from './selectionPruning';
 import { installAi, type AiProviders, type InstallHandle } from '@repo/ai';
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
+import { visiblePages } from '@/features/workspace-surface/savedSamples';
 import { useAiAgentStore } from '../stores/aiAgent';
 import {
   bootstrapBundledFonts,
@@ -98,7 +99,7 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
         // Publish the first page id ONLY from the winning bootstrap. See the
         // matching comment in `bootstrapWorkspace` for the StrictMode-race
         // rationale.
-        const firstPageId = boot.doc.getPages()[0]?.id;
+        const firstPageId = visiblePages(boot.doc)[0]?.id;
         if (firstPageId !== undefined) {
           useActivePageStore.getState().setActivePageId(firstPageId);
         }
@@ -146,7 +147,7 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     // Best-effort — the editor is still fully functional if this fails.
     await stampWorkspaceIndex(workspaceId);
 
-    const firstPage = doc.getPages()[0];
+    const firstPage = visiblePages(doc)[0];
     if (!firstPage) throw new Error('WorkspaceDoc bootstrap produced no pages');
 
     // NOTE: `setActivePageId(firstPage.id)` is intentionally deferred to the
@@ -305,7 +306,7 @@ declare global {
 function installDevSeed(doc: WorkspaceDoc): void {
   window.__seed = (n: number) => {
     const activePageId = useActivePageStore.getState().activePageId;
-    const page = activePageId ? doc.getPage(activePageId) : doc.getPages()[0];
+    const page = activePageId ? doc.getPage(activePageId) : visiblePages(doc)[0];
     if (!page) {
       console.warn('[devSeed] no active page to seed into');
       return;
@@ -395,7 +396,7 @@ function attachPagesPruning(doc: WorkspaceDoc): () => void {
  */
 function attachActivePageGuard(doc: WorkspaceDoc): () => void {
   return doc.subscribePages(() => {
-    const pages = doc.getPages();
+    const pages = visiblePages(doc);
     const { activePageId, setActivePageId } = useActivePageStore.getState();
     const isValid = activePageId !== null && pages.some((p) => p.id === activePageId);
     if (isValid) return;
