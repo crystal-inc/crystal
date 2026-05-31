@@ -38,13 +38,25 @@ function workspaceNameFromUrl(url: string): string {
   }
 }
 
+/**
+ * Normalize a user-typed target into a fetchable URL: trim it and prepend
+ * `https://` when no scheme was given, so a bare host like `stripe.com` becomes
+ * `https://stripe.com`. An explicit scheme (`http://`, `https://`, …) is kept.
+ */
+export function normalizeImportUrl(input: string): string {
+  const trimmed = input.trim();
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed.replace(/^\/+/, '')}`;
+}
+
 export async function importWebPage(
   url: string,
   deps: ImportWebPageDeps = {},
 ): Promise<ImportWebPageResult> {
   const render = deps.render ?? renderWebLayers;
+  const target = normalizeImportUrl(url);
 
-  const result = await render(url);
+  const result = await render(target);
   const converted = await convertWebLayers(result.layerTree);
 
   // Fonts are not loaded here: the imported text's families live on the doc's
@@ -54,7 +66,7 @@ export async function importWebPage(
   // Open a fresh workspace, drop the forest in as one undo step, and let the
   // shared helper own the new-workspace lifecycle (id + pooled open + release).
   const { workspaceId } = await createImportedWorkspace(
-    { workspaceName: workspaceNameFromUrl(url) },
+    { workspaceName: workspaceNameFromUrl(target) },
     async (doc) => {
       const page = doc.getPages()[0]!;
       await addWebImportToTarget(converted, { doc, pageId: page.id });

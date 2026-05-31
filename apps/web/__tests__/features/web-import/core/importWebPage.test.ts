@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
 import { WorkspaceDoc } from '@repo/workspace';
-import { importWebPage } from '@/features/web-import/core/importWebPage';
+import { importWebPage, normalizeImportUrl } from '@/features/web-import/core/importWebPage';
 import { sampleTree } from '../convert/fixtures/sampleTree';
 
 function captureResult(
@@ -14,6 +14,21 @@ function captureResult(
     metrics: { captureMs: 12, viewportWidth: 1440 },
   };
 }
+
+describe('normalizeImportUrl', () => {
+  it('prepends https:// to a bare host', () => {
+    expect(normalizeImportUrl('stripe.com')).toBe('https://stripe.com');
+    expect(normalizeImportUrl('sub.example.co.uk/path?q=1')).toBe('https://sub.example.co.uk/path?q=1');
+  });
+  it('keeps an explicit scheme as-is', () => {
+    expect(normalizeImportUrl('https://stripe.com')).toBe('https://stripe.com');
+    expect(normalizeImportUrl('http://localhost:3000')).toBe('http://localhost:3000');
+  });
+  it('trims surrounding whitespace and strips protocol-relative slashes', () => {
+    expect(normalizeImportUrl('  stripe.com ')).toBe('https://stripe.com');
+    expect(normalizeImportUrl('//stripe.com')).toBe('https://stripe.com');
+  });
+});
 
 describe('importWebPage', () => {
   it('renders (injected fake), converts, and inserts into a fresh workspace', async () => {
@@ -48,6 +63,17 @@ describe('importWebPage', () => {
     });
 
     expect(seenUrl).toBe('https://example.com/page');
+  });
+
+  it('prepends https:// to a bare host before rendering', async () => {
+    let seenUrl: string | undefined;
+    await importWebPage('  stripe.com  ', {
+      render: async (url) => {
+        seenUrl = url;
+        return captureResult(sampleTree);
+      },
+    });
+    expect(seenUrl).toBe('https://stripe.com');
   });
 
   it('reports no warnings for a clean capture + conversion', async () => {
