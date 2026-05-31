@@ -1,10 +1,26 @@
 import Fastify, { type FastifyInstance, type FastifyBaseLogger } from 'fastify'
 import { RPCHandler } from '@orpc/server/fastify'
 import { fastifyAwilixPlugin } from '@fastify/awilix'
-import fastifyCors from '@fastify/cors'
+import fastifyCors, { type FastifyCorsOptions } from '@fastify/cors'
 import { asValue, type AwilixContainer } from 'awilix'
 import type { AnyRouter } from '@orpc/server'
 import type { AppConfig } from '../../shared/config/env'
+
+/** Matches any loopback origin on any port — `http(s)://localhost|127.0.0.1|[::1][:port]`. */
+const LOOPBACK_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
+
+/**
+ * The CORS `origin` option.
+ *  - **production**: ONLY the explicitly configured origins (`CORS_ORIGINS`).
+ *  - **dev / test**: the configured origins PLUS any loopback origin on any port, so a shifted
+ *    Vite dev-server port (5173 → 5174 → 5175 …) never trips CORS again. A missing `Origin`
+ *    header (curl / server-to-server) is allowed everywhere.
+ */
+export function resolveCorsOrigin(config: AppConfig): FastifyCorsOptions['origin'] {
+  if (config.env === 'production') return config.corsOrigins
+  const allowed = new Set(config.corsOrigins)
+  return (origin, cb) => cb(null, !origin || allowed.has(origin) || LOOPBACK_ORIGIN.test(origin))
+}
 
 /**
  * Build the Fastify app:
@@ -29,8 +45,9 @@ export function createServer(container: AwilixContainer, rpcRouter: AnyRouter): 
   const app = Fastify({ loggerInstance: container.resolve<FastifyBaseLogger>('logger') })
 
   // Browser clients are a DIFFERENT origin (the web dev server / the deployed web app) than the API,
-  // so the oRPC fetch calls to `/rpc/*` need CORS. Allowed origins are env-driven (`CORS_ORIGINS`).
-  app.register(fastifyCors, { origin: config.corsOrigins })
+  // so the oRPC fetch calls to `/rpc/*` need CORS. Prod uses the env-driven allowlist
+  // (`CORS_ORIGINS`); dev also accepts any loopback port so a shifted Vite port never trips it.
+  app.register(fastifyCors, { origin: resolveCorsOrigin(config) })
 
   // Use OUR container (not the plugin's global `diContainer`). `disposeOn*` dispose the request
   // scope on response and the container on close. Registered synchronously; Fastify applies it on
