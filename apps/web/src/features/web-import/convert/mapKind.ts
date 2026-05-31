@@ -5,8 +5,9 @@ import type { NodeType } from '@repo/engine/nodes';
  * Map a captured layer-tree `kind` to its engine `NodeType`.
  *
  * No 'group' node type exists in the engine, so container kinds (`frame`)
- * become frames. `svg` maps to the engine `path` node — the actual path
- * geometry is filled in by the tree assembler (best-effort v1).
+ * become frames. `svg` is normally intercepted in `convertWebLayers` and decoded
+ * to a vector subtree via the engine SVG importer — it only reaches this map (as
+ * a `path` placeholder) in the degenerate case of empty SVG markup.
  */
 const KIND_TO_NODE_TYPE: Record<WebImportLayerNode['kind'], NodeType> = {
   frame: 'frame',

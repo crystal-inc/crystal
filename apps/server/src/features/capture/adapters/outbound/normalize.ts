@@ -57,6 +57,8 @@ interface RawNode {
   characters?: string
   fontSize?: number
   fontFamily?: string
+  /** For a `type: 'SVG'` node, the library carries the element's serialized markup here. */
+  svg?: string
   topLeftRadius?: number
   topRightRadius?: number
   bottomRightRadius?: number
@@ -191,6 +193,25 @@ function mapNode(
 
   if (type === 'RECTANGLE') {
     return { ...base, kind: 'rect', fills: mapFills(node, assetIds, warnings, name) }
+  }
+
+  if (type === 'SVG') {
+    // The library serializes the `<svg>` element's markup onto `node.svg`. Carry
+    // it through verbatim as a `kind: 'svg'` node — the web client decodes it to
+    // editable vector geometry (the engine's SVG importer). No warning: SVG is a
+    // first-class supported kind, not a fidelity loss.
+    const markup = typeof node.svg === 'string' ? node.svg : ''
+    if (markup) {
+      return { ...base, kind: 'svg', svg: markup, fills: [] }
+    }
+    // SVG node with no markup — nothing to decode; fall back to a plain rect + warn.
+    warnings.push({
+      code: 'EXTRACTOR_PARTIAL',
+      severity: 'warning',
+      message: `svg markup missing for ${name}`,
+      path: [name],
+    })
+    return { ...base, kind: 'rect', fills: [] }
   }
 
   // Unknown/other type → fall back to rect, and warn (never silent).

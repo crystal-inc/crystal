@@ -99,6 +99,38 @@ describe('normalizeLayerTree', () => {
     expect(warn?.path).toEqual(['mystery'])
   })
 
+  it('maps a SVG node to kind:svg carrying the markup, with no warning', () => {
+    const markup = '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M0 0 L24 24"/></svg>'
+    const flat = [
+      { type: 'FRAME', x: 0, y: 0, width: 100, height: 100 },
+      { type: 'SVG', x: 10, y: 20, width: 24, height: 24, svg: markup },
+    ]
+    const { layerTree, warnings } = normalizeLayerTree(flat, [])
+    expect(() => WebImportLayerTreeSchema.parse(layerTree)).not.toThrow()
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    const node = layerTree.root.children[0]
+    expect(node?.kind).toBe('svg')
+    if (node?.kind !== 'svg') throw new Error('expected svg node')
+    expect(node.svg).toBe(markup)
+    expect(node.rect).toMatchObject({ x: 10, y: 20, width: 24, height: 24 })
+    // SVG is a first-class supported kind — no fidelity warning.
+    expect(warnings).toEqual([])
+  })
+
+  it('warns and falls back to rect for a SVG node with no markup', () => {
+    const flat = [
+      { type: 'FRAME', x: 0, y: 0, width: 100, height: 100 },
+      { type: 'SVG', x: 0, y: 0, width: 24, height: 24, name: 'empty-svg' },
+    ]
+    const { layerTree, warnings } = normalizeLayerTree(flat, [])
+    expect(() => WebImportLayerTreeSchema.parse(layerTree)).not.toThrow()
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    expect(layerTree.root.children[0]?.kind).toBe('rect')
+    const warn = warnings.find((w) => w.code === 'EXTRACTOR_PARTIAL' && w.message.includes('svg markup missing'))
+    expect(warn).toBeDefined()
+    expect(warn?.path).toEqual(['empty-svg'])
+  })
+
   it('warns and falls back to rect when an image fill has no matching asset', () => {
     const flat = [
       { type: 'FRAME', x: 0, y: 0, width: 100, height: 100 },

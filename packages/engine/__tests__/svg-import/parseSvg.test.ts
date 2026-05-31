@@ -188,4 +188,41 @@ describe('parseSvg', () => {
       expect(path.components.transform.width).toBeCloseTo(50, 5);
     });
   });
+
+  describe('size override', () => {
+    it('overrides the frame size and scales viewBox content to it', async () => {
+      // An importer placing the SVG at a captured 100×100 rect: the declared
+      // 20×20 size is ignored and the 0..10 viewBox geometry scales to 0..100.
+      const svg = `<svg width="20" height="20" viewBox="0 0 10 10" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"><path d="M 0 0 L 10 10"/></svg>`;
+      const { tree } = await parseSvg(svg, { size: { width: 100, height: 100 } });
+
+      expect(tree.components.transform.width).toBe(100);
+      expect(tree.components.transform.height).toBe(100);
+      const path = (tree as { _children?: { components: { path: { subPaths: { vertices: { x: number; y: number }[] }[] } } }[] })._children![0]!;
+      const verts = path.components.path.subPaths[0]!.vertices;
+      expect(verts[0]).toMatchObject({ x: 0, y: 0 });
+      expect(verts[1]).toMatchObject({ x: 100, y: 100 });
+    });
+
+    it('treats intrinsic size as the viewBox when none is declared, so override still scales content', async () => {
+      // No viewBox: without the synthetic-viewBox fallback the path would paint at
+      // raw 0..10 coords inside a 50×50 frame; with it, content scales to fill.
+      const svg = `<svg width="10" height="10" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"><path d="M 0 0 L 10 10"/></svg>`;
+      const { tree } = await parseSvg(svg, { size: { width: 50, height: 50 } });
+
+      expect(tree.components.transform.width).toBe(50);
+      expect(tree.components.transform.height).toBe(50);
+      const path = (tree as { _children?: { components: { path: { subPaths: { vertices: { x: number; y: number }[] }[] } } }[] })._children![0]!;
+      const verts = path.components.path.subPaths[0]!.vertices;
+      expect(verts[1]).toMatchObject({ x: 50, y: 50 });
+    });
+
+    it('ignores a non-positive override and uses the intrinsic size', async () => {
+      const svg = `<svg width="30" height="40" xmlns="http://www.w3.org/2000/svg"></svg>`;
+      const { tree } = await parseSvg(svg, { size: { width: 0, height: 0 } });
+
+      expect(tree.components.transform.width).toBe(30);
+      expect(tree.components.transform.height).toBe(40);
+    });
+  });
 });
