@@ -61,7 +61,7 @@ export function createSavedSamples(doc: WorkspaceDoc): WorkspaceSavedSamples {
       const clones = deepCloneSubtree(page.sceneGraph, id);
       if (clones.length === 0) return null;
       const newRootId = clones[0]!.id;
-      await doc.atomic('AI: sample', () => {
+      await doc.atomic('Replay sample', () => {
         for (const c of clones) dest.sceneGraph.addNode(c, c.parentId);
       });
       return newRootId;
