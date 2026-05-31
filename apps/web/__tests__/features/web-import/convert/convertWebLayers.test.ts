@@ -199,6 +199,13 @@ describe('convertWebLayers', () => {
     expect(frame.components.effects?.effects ?? []).toEqual([]);
   });
 
+  it('imports frames as non-clipping (we do not capture CSS overflow; web default is visible)', async () => {
+    const { nodes, rootIds } = await convertWebLayers(sampleTree);
+    const root = nodes.find((n) => n.id === rootIds[0]);
+    expect(root?.type).toBe('frame');
+    expect(root?.components.children?.clipContent).toBe(false);
+  });
+
   it('emits no warnings for the clean fixture tree', async () => {
     const { warnings } = await convertWebLayers(sampleTree);
     expect(warnings).toEqual([]);

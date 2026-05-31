@@ -80,7 +80,8 @@ export async function appendSvgVectorNodes(
 
   // `parseSvg` builds the root frame at (0,0); move it to the captured on-page
   // position. Width/height already match the rect via the size override above.
-  tree.name = name;
+  // Keep parseSvg's default name for unnamed SVGs; override only on a real name.
+  if (name) tree.name = name;
   tree.components.transform = { ...tree.components.transform, x: rect.x, y: rect.y };
   tree.components.appearance = { ...tree.components.appearance, opacity };
 
@@ -88,8 +89,9 @@ export async function appendSvgVectorNodes(
 
   // Surface anything the SVG importer couldn't represent (embedded text, masks,
   // filters, …) so a fidelity loss inside the SVG isn't silent.
+  const label = name ? `SVG "${name}"` : 'SVG';
   for (const entry of skipReport.skipped) {
-    warnings.push(`SVG "${name}": skipped ${entry.count} ${entry.kind} element(s)`);
+    warnings.push(`${label}: skipped ${entry.count} ${entry.kind} element(s)`);
   }
 
   return tree.id;

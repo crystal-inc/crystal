@@ -10,11 +10,13 @@ import type { CaptureWarning, WebImportAsset, WebImportLayerNode, WebImportLayer
  * The library returns a FLAT array of absolutely-positioned siblings (no nesting). Element [0]
  * is a synthetic root frame sized to the page.
  *
- * v1 STRATEGY — FLAT-UNDER-ROOT (deliberate simplification):
+ * STRATEGY — reconstruct nesting by geometric containment (`resolveParents` below):
  *   - root  = mapped from flatNodes[0] (the synthetic frame), rect kept as-is.
- *   - EVERY other node becomes a DIRECT child of root, coordinates made relative to root.
- *   - We do NOT infer nesting by geometry/containment — that is brittle. Containment-based
- *     hierarchy reconstruction is a future improvement; for v1 the tree is intentionally shallow.
+ *   - every other node is parented under its TIGHTEST geometric container (a frame / non-image
+ *     rectangle that encloses ≥90% of it), falling back to the root; coordinates are made relative
+ *     to that resolved parent. A node that gains children is promoted from rect → frame.
+ *   - containment is a heuristic (an absolutely-positioned overlap can mis-parent), but it
+ *     recovers the page's real grouping far better than a flat pile of siblings.
  */
 
 export interface NormalizeResult {
@@ -209,6 +211,89 @@ function findSolidFill(node: RawNode): RawSolidFill | undefined {
   return node.fills?.find((f): f is RawSolidFill => f?.type === 'SOLID')
 }
 
+/**
+ * The library names a node only when the element carries a real `name`; otherwise it uses the
+ * node TYPE (and it sets `'IMAGE'` on image rects). Those are vendor placeholders, not
+ * design-layer names — drop them (→ empty) so the engine's friendly default ('Frame', 'Text', …)
+ * applies on the client. A real authored name (an id/aria-label/etc.) is kept.
+ */
+const VENDOR_PLACEHOLDER_NAMES = new Set(['FRAME', 'RECTANGLE', 'TEXT', 'SVG', 'IMAGE'])
+function displayNameFor(node: RawNode): string {
+  const raw = node.name
+  return !raw || VENDOR_PLACEHOLDER_NAMES.has(raw) ? '' : raw
+}
+
+// --- hierarchy reconstruction (geometric containment) --------------------------------------
+
+interface AbsRect { x: number; y: number; width: number; height: number }
+
+interface Item {
+  raw: RawNode
+  index: number
+  rect: AbsRect          // absolute page coords (root-relative offset applied at build time)
+  area: number
+  container: boolean     // can hold children (a FRAME, or a non-image RECTANGLE)
+}
+
+/** A node counts as "inside" a candidate when at least this fraction of its area is enclosed. */
+const CONTAINMENT_RATIO = 0.9
+
+/** Only a FRAME or a non-image RECTANGLE can hold children — text / svg / image are leaves. */
+function isContainerEligible(raw: RawNode): boolean {
+  if (raw.type === 'FRAME') return true
+  if (raw.type === 'RECTANGLE') {
+    const isImage = raw.name === 'IMAGE' || (raw.fills?.some((f) => f?.type === 'IMAGE') ?? false)
+    return !isImage
+  }
+  return false
+}
+
+/** Fraction of `inner` enclosed by `outer` (0..1); zero-area inner falls back to center containment. */
+function containmentRatio(inner: AbsRect, outer: AbsRect): number {
+  const innerArea = Math.max(0, inner.width) * Math.max(0, inner.height)
+  if (innerArea <= 0) {
+    const cx = inner.x + inner.width / 2
+    const cy = inner.y + inner.height / 2
+    const inside = cx >= outer.x && cx <= outer.x + outer.width && cy >= outer.y && cy <= outer.y + outer.height
+    return inside ? 1 : 0
+  }
+  const ix = Math.max(0, Math.min(inner.x + inner.width, outer.x + outer.width) - Math.max(inner.x, outer.x))
+  const iy = Math.max(0, Math.min(inner.y + inner.height, outer.y + outer.height) - Math.max(inner.y, outer.y))
+  return (ix * iy) / innerArea
+}
+
+/**
+ * `a` sits strictly "above" `b` in the nesting order: a larger box, or — for two equal-size boxes
+ * (a wrapper exactly the size of its single child) — the one emitted earlier, since the extractor
+ * lists nodes in DOM order (ancestors first). A strict order ⇒ the parent search can't cycle.
+ */
+function isAbove(a: Item, b: Item): boolean {
+  return a.area !== b.area ? a.area > b.area : a.index < b.index
+}
+
+/** Index (into `items`) of each item's tightest containing parent, or -1 when it belongs at root. */
+function resolveParents(items: Item[]): number[] {
+  return items.map((child, ci) => {
+    let parent = -1
+    let parentArea = Infinity
+    let parentIndex = -1
+    for (let pi = 0; pi < items.length; pi++) {
+      if (pi === ci) continue
+      const cand = items[pi]!
+      if (!cand.container || !isAbove(cand, child)) continue
+      if (containmentRatio(child.rect, cand.rect) < CONTAINMENT_RATIO) continue
+      // Tightest container = smallest area; for equal-area nested wrappers the closest
+      // ancestor is the one emitted latest (largest index).
+      if (cand.area < parentArea || (cand.area === parentArea && cand.index > parentIndex)) {
+        parent = pi
+        parentArea = cand.area
+        parentIndex = cand.index
+      }
+    }
+    return parent
+  })
+}
+
 // --- normalization -------------------------------------------------------------------------
 
 export function normalizeLayerTree(flatNodes: unknown[], assets: WebImportAsset[]): NormalizeResult {
@@ -216,18 +301,43 @@ export function normalizeLayerTree(flatNodes: unknown[], assets: WebImportAsset[
   const assetIds = new Set(assets.map((a) => a.id))
 
   const rawRoot = asRawNode(flatNodes[0])
-  const rootX = num(rawRoot.x)
-  const rootY = num(rawRoot.y)
-
-  const children: WebImportLayerNode[] = []
-  for (let i = 1; i < flatNodes.length; i++) {
-    children.push(mapNode(asRawNode(flatNodes[i]), rootX, rootY, assetIds, warnings))
+  const rootRect: AbsRect = {
+    x: num(rawRoot.x),
+    y: num(rawRoot.y),
+    width: num(rawRoot.width),
+    height: num(rawRoot.height),
   }
+
+  // Build intermediates (absolute coords), reconstruct nesting by containment, then materialize
+  // each node with coordinates relative to its resolved parent. A childless leaf stays its kind;
+  // a RECTANGLE that gains children is promoted to a frame (see mapNode).
+  const items: Item[] = []
+  for (let i = 1; i < flatNodes.length; i++) {
+    const raw = asRawNode(flatNodes[i])
+    const rect: AbsRect = { x: num(raw.x), y: num(raw.y), width: num(raw.width), height: num(raw.height) }
+    items.push({ raw, index: i, rect, area: Math.max(0, rect.width) * Math.max(0, rect.height), container: isContainerEligible(raw) })
+  }
+
+  const parents = resolveParents(items)
+  const childIndices: number[][] = items.map(() => [])
+  const topLevel: number[] = []
+  items.forEach((_, i) => {
+    const p = parents[i]!
+    if (p < 0) topLevel.push(i)
+    else childIndices[p]!.push(i)
+  })
+
+  const build = (i: number, parentRect: AbsRect): WebImportLayerNode => {
+    const item = items[i]!
+    const children = childIndices[i]!.map((ci) => build(ci, item.rect))
+    return mapNode(item.raw, parentRect, assetIds, warnings, children)
+  }
+  const children = topLevel.map((i) => build(i, rootRect))
 
   const root: WebImportLayerNode = {
     kind: 'frame',
     name: rawRoot.name ?? 'root',
-    rect: { x: rootX, y: rootY, width: num(rawRoot.width), height: num(rawRoot.height) },
+    rect: { ...rootRect },
     opacity: clampOpacity(rawRoot.opacity),
     fills: [],
     strokes: [],
@@ -241,21 +351,23 @@ export function normalizeLayerTree(flatNodes: unknown[], assets: WebImportAsset[
 
 function mapNode(
   node: RawNode,
-  rootX: number,
-  rootY: number,
+  parentRect: AbsRect,
   assetIds: Set<string>,
   warnings: CaptureWarning[],
+  children: WebImportLayerNode[],
 ): WebImportLayerNode {
+  // `name` is the diagnostic label (warnings / paths); the node's DISPLAY name drops vendor
+  // placeholders so the engine's friendly default name applies for unnamed elements.
   const name = node.name ?? node.type ?? 'node'
   const rect = {
-    x: num(node.x) - rootX, // coordinates made relative to root
-    y: num(node.y) - rootY,
+    x: num(node.x) - parentRect.x, // coordinates relative to the resolved parent
+    y: num(node.y) - parentRect.y,
     width: num(node.width),
     height: num(node.height),
   }
   const opacity = clampOpacity(node.opacity)
   const base = {
-    name,
+    name: displayNameFor(node),
     rect,
     opacity,
     cornerRadius: mapCornerRadius(node),
@@ -305,12 +417,15 @@ function mapNode(
   }
 
   if (type === 'FRAME') {
-    // Flat mode: non-root frames become leaf frames with no reconstructed children.
-    return { ...base, kind: 'frame', fills: mapFills(node, assetIds, warnings, name), children: [] }
+    return { ...base, kind: 'frame', fills: mapFills(node, assetIds, warnings, name), children }
   }
 
   if (type === 'RECTANGLE') {
-    return { ...base, kind: 'rect', fills: mapFills(node, assetIds, warnings, name) }
+    const fills = mapFills(node, assetIds, warnings, name)
+    // A rectangle that gained children (a styled <div> wrapping content) becomes a frame so it
+    // can hold them; its fill / stroke / shadow / corners ride along on `base`.
+    if (children.length > 0) return { ...base, kind: 'frame', fills, children }
+    return { ...base, kind: 'rect', fills }
   }
 
   if (type === 'SVG') {
@@ -339,7 +454,9 @@ function mapNode(
     message: `unsupported node type ${type ?? '<none>'} -> rect`,
     path: [name],
   })
-  return { ...base, kind: 'rect', fills: mapFills(node, assetIds, warnings, name) }
+  const fills = mapFills(node, assetIds, warnings, name)
+  if (children.length > 0) return { ...base, kind: 'frame', fills, children }
+  return { ...base, kind: 'rect', fills }
 }
 
 /**

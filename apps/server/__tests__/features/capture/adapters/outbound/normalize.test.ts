@@ -131,6 +131,53 @@ describe('normalizeLayerTree', () => {
     expect(warn?.path).toEqual(['empty-svg'])
   })
 
+  it('reconstructs nesting by containment: a child rect inside a div becomes its child', () => {
+    const flat = [
+      { type: 'FRAME', x: 0, y: 0, width: 400, height: 400 },                                  // root
+      { type: 'RECTANGLE', x: 50, y: 50, width: 200, height: 200, name: 'card', fills: [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 } }] },
+      { type: 'TEXT', x: 70, y: 70, width: 100, height: 24, characters: 'inside', fontSize: 16, fills: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 } }] },
+    ]
+    const { layerTree } = normalizeLayerTree(flat, [])
+    expect(() => WebImportLayerTreeSchema.parse(layerTree)).not.toThrow()
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    // The card is the only top-level child; the text nested inside it.
+    expect(layerTree.root.children).toHaveLength(1)
+    const card = layerTree.root.children[0]
+    if (card?.kind !== 'frame') throw new Error('the containing rect should be promoted to a frame')
+    expect(card.children).toHaveLength(1)
+    const text = card.children[0]
+    expect(text?.kind).toBe('text')
+    // Child coordinates are relative to the card, not the page: (70,70) - (50,50) = (20,20).
+    expect(text?.rect).toMatchObject({ x: 20, y: 20 })
+    // The card keeps its own fill after promotion.
+    expect(card.fills.some((f) => f.type === 'solid')).toBe(true)
+  })
+
+  it('keeps non-overlapping siblings flat under root', () => {
+    const flat = [
+      { type: 'FRAME', x: 0, y: 0, width: 400, height: 400 },
+      { type: 'RECTANGLE', x: 10, y: 10, width: 50, height: 50 },
+      { type: 'RECTANGLE', x: 200, y: 200, width: 50, height: 50 },
+    ]
+    const { layerTree } = normalizeLayerTree(flat, [])
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    expect(layerTree.root.children).toHaveLength(2)
+    // Neither gained children → both stay leaf rects, not promoted.
+    expect(layerTree.root.children.every((c) => c.kind === 'rect')).toBe(true)
+  })
+
+  it('does not nest a node that only partially overlaps another (not contained)', () => {
+    const flat = [
+      { type: 'FRAME', x: 0, y: 0, width: 400, height: 400 },
+      { type: 'RECTANGLE', x: 0, y: 0, width: 100, height: 100, name: 'a' },
+      // Overlaps 'a' by only a corner (25%) — below the containment threshold.
+      { type: 'RECTANGLE', x: 75, y: 75, width: 100, height: 100, name: 'b' },
+    ]
+    const { layerTree } = normalizeLayerTree(flat, [])
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    expect(layerTree.root.children).toHaveLength(2)
+  })
+
   it('maps strokes, drop-shadow effects, and per-corner radius on a rectangle', () => {
     const flat = [
       { type: 'FRAME', x: 0, y: 0, width: 100, height: 100 },
@@ -226,13 +273,14 @@ describe('normalizeLayerTree', () => {
   })
 
   it('clamps out-of-range opacity (node + color alpha) so output stays schema-valid', () => {
+    // The two rects sit apart (not one inside the other) so they stay siblings under root.
     const flat = [
       { type: 'FRAME', x: 0, y: 0, width: 100, height: 100, opacity: 5 },
       {
         type: 'RECTANGLE', x: 0, y: 0, width: 10, height: 10, opacity: 1.5,
         fills: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 }, opacity: 2 }],
       },
-      { type: 'RECTANGLE', x: 0, y: 0, width: 10, height: 10, opacity: -0.2 },
+      { type: 'RECTANGLE', x: 50, y: 50, width: 10, height: 10, opacity: -0.2 },
     ]
     const { layerTree } = normalizeLayerTree(flat, [])
     expect(() => WebImportLayerTreeSchema.parse(layerTree)).not.toThrow()
