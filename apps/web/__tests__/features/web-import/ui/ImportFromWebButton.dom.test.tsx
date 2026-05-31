@@ -28,10 +28,16 @@ function captureResult(
   return { layerTree, warnings, metrics: { captureMs: 10, viewportWidth: 1440 } };
 }
 
-async function typeAndImport(url: string) {
+async function openModal() {
   const user = userEvent.setup();
-  await user.type(screen.getByPlaceholderText('https://example.com'), url);
-  await user.click(screen.getByRole('button', { name: 'Import from web' }));
+  await user.click(screen.getByRole('button', { name: 'Import from website' }));
+  return user;
+}
+
+async function typeAndImport(url: string) {
+  const user = await openModal();
+  await user.type(screen.getByLabelText('Website URL'), url);
+  await user.click(screen.getByRole('button', { name: 'Import' }));
   return user;
 }
 
@@ -100,9 +106,10 @@ describe('ImportFromWebButton', () => {
     expect(onImported).not.toHaveBeenCalled();
   });
 
-  it('disables the button until a URL is entered', () => {
+  it('disables the Import button until a URL is entered', async () => {
     renderButton(<ImportFromWebButton onImported={vi.fn()} />);
-    const button = screen.getByRole('button', { name: 'Import from web' });
+    await openModal();
+    const button = screen.getByRole('button', { name: 'Import' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
   });
 });
