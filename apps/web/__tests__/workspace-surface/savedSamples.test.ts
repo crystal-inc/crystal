@@ -33,6 +33,34 @@ describe('savedSamples', () => {
     expect(samplesPage!.sceneGraph.getChildIds(roots[0]!)).toHaveLength(2);
   });
 
+  it('strips component-system markers (instance/component/componentSet) from the clone', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: `ss-${Math.random()}` });
+    const page = doc.getPages()[0]!;
+    useActivePageStore.getState().setActivePageId(page.id);
+    const g = page.sceneGraph;
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+    frame.name = 'Btn';
+    // Mark it as an instance pointing at a (here, dangling) variant — the shape
+    // that hard-freezes the renderer when cloned verbatim onto the active page.
+    frame.components.instance = { mainComponentId: 'orig-comp', activeVariantId: 'orig-variant' };
+    g.addNode(frame, null);
+    g.addNode(createNode('text'), frame.id);
+
+    const ss = createSavedSamples(doc);
+    const meta = await ss.save(frame.id);
+    const samplesPage = doc.getPages().find((p) => p.name === SAMPLES_PAGE_NAME)!;
+    const cloneRoot = samplesPage.sceneGraph.getNode(meta!.id)!;
+    expect(cloneRoot.components.instance).toBeUndefined();
+    expect(cloneRoot.components.component).toBeUndefined();
+    expect(cloneRoot.components.componentSet).toBeUndefined();
+    // content (children) preserved — it renders as a plain frame, not empty
+    expect(samplesPage.sceneGraph.getChildIds(meta!.id)).toHaveLength(1);
+
+    // instantiate also strips (covers samples saved before the fix)
+    const newId = await ss.instantiate(meta!.id);
+    expect(page.sceneGraph.getNode(newId!)!.components.instance).toBeUndefined();
+  });
+
   it('list returns the samples page roots; delete removes one', async () => {
     const { doc, frameId } = await setup();
     const ss = createSavedSamples(doc);
