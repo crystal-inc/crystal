@@ -5,6 +5,41 @@ import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolve
 
 type WebTextNode = Extract<WebImportLayerNode, { kind: 'text' }>;
 
+/** Resolve a line's height in px from the captured fontSize + optional lineHeight. */
+function effectiveLineHeightPx(fontSize: number, lineHeight: WebTextNode['text']['lineHeight']): number {
+  if (lineHeight) {
+    if (lineHeight.unit === 'px') return lineHeight.value;
+    if (lineHeight.unit === 'percent') return (fontSize * lineHeight.value) / 100;
+  }
+  // No captured line-height — approximate the CSS `normal` line box.
+  return fontSize * 1.25;
+}
+
+/**
+ * Pick the text node's auto-resize mode to absorb the font substitution.
+ *
+ * The captured `rect.width` was measured by the browser in the page's ORIGINAL
+ * font; we render in a substituted family (Inter by default), whose metrics
+ * differ, so trusting that width would clip or under-fill the text. Instead we
+ * let the renderer — which measures the ACTUAL font at paint time — size the box:
+ *
+ *  - a single line aligned left → `auto-width` (grows to the content's true Inter
+ *    width, anchored at the captured left edge);
+ *  - anything multi-line, or centered / right / justified → `auto-height` (keeps
+ *    the captured column width + alignment, grows downward as the text reflows).
+ *
+ * This never clips horizontally, preserves paragraph columns and alignment, and
+ * lets labels self-size — without ever guessing a width-correction factor.
+ */
+function resolveAutoResize(node: WebTextNode): TextComponent['autoResize'] {
+  const { fontSize, lineHeight, textAlign } = node.text;
+  const lineHeightPx = effectiveLineHeightPx(fontSize, lineHeight);
+  // `< 1.6 ×` line box ⇒ effectively a single line (slack covers tight padding).
+  const singleLine = lineHeightPx > 0 && node.rect.height < lineHeightPx * 1.6;
+  const leftAligned = textAlign === undefined || textAlign === 'left';
+  return singleLine && leftAligned ? 'auto-width' : 'auto-height';
+}
+
 /**
  * Build the engine text component for a captured text node.
  *
@@ -48,7 +83,7 @@ export function convertText(node: WebTextNode): TextComponent {
   ]);
 
   return {
-    autoResize: 'fixed',
+    autoResize: resolveAutoResize(node),
     verticalAlign: 'top',
     textTruncation: 'none',
     maxLines: null,

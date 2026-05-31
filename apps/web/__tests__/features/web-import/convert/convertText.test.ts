@@ -5,11 +5,14 @@ import { convertText } from '@/features/web-import/convert/convertText';
 
 type WebTextNode = Extract<WebImportLayerNode, { kind: 'text' }>;
 
-function textNode(text: Partial<WebTextNode['text']> & { characters: string }): WebTextNode {
+function textNode(
+  text: Partial<WebTextNode['text']> & { characters: string },
+  rect: Partial<WebTextNode['rect']> = {},
+): WebTextNode {
   return {
     kind: 'text',
     name: 't',
-    rect: { x: 0, y: 0, width: 100, height: 40 },
+    rect: { x: 0, y: 0, width: 100, height: 40, ...rect },
     opacity: 1,
     fills: [],
     cornerRadius: 0,
@@ -68,5 +71,32 @@ describe('convertText', () => {
     const { marks } = readDoc(textNode({ characters: 'x', textDecoration: 'none', textCase: 'none' }));
     expect(marks.textDecoration).toBeUndefined();
     expect(marks.textCase).toBeUndefined();
+  });
+});
+
+describe('convertText autoResize (font-substitution sizing)', () => {
+  it('single line aligned left → auto-width (self-sizes to the substituted font)', () => {
+    // fontSize 16, lineHeight 20px, box 20px tall ⇒ one line; left-aligned.
+    const c = convertText(textNode({ characters: 'Label', fontSize: 16, lineHeight: { unit: 'px', value: 20 } }, { height: 20 }));
+    expect(c.autoResize).toBe('auto-width');
+  });
+
+  it('single line but centered → auto-height (keep the box so alignment stays put)', () => {
+    const c = convertText(
+      textNode({ characters: 'Label', fontSize: 16, lineHeight: { unit: 'px', value: 20 }, textAlign: 'center' }, { height: 20 }),
+    );
+    expect(c.autoResize).toBe('auto-height');
+  });
+
+  it('multi-line aligned left → auto-height (keep the captured column width)', () => {
+    // box 80px tall at a 20px line box ⇒ ~4 lines.
+    const c = convertText(textNode({ characters: 'A paragraph', fontSize: 16, lineHeight: { unit: 'px', value: 20 } }, { height: 80 }));
+    expect(c.autoResize).toBe('auto-height');
+  });
+
+  it('uses the ~1.25 default line box when no line-height is captured', () => {
+    // fontSize 40 ⇒ ≈50px line box; a 48px-tall box is still one line → auto-width.
+    const c = convertText(textNode({ characters: 'Heading', fontSize: 40 }, { height: 48 }));
+    expect(c.autoResize).toBe('auto-width');
   });
 });
