@@ -34,3 +34,29 @@ describe('useAiToolbarState — AI mode single source of truth', () => {
     expect(result.current.aiActive).toBe(false);
   });
 });
+
+describe('useAiToolbarState — focus lifecycle', () => {
+  beforeEach(() => {
+    useAiAgentStore.setState({ aiMode: true });
+  });
+
+  it('onFocus sets focused, onBlur clears it', () => {
+    const { result } = renderHook(() => useAiToolbarState());
+    expect(result.current.focused).toBe(false);
+
+    act(() => result.current.onFocus());
+    expect(result.current.focused).toBe(true);
+
+    act(() => result.current.onBlur());
+    expect(result.current.focused).toBe(false);
+  });
+
+  it('deactivating AI resets focused to false', () => {
+    const { result } = renderHook(() => useAiToolbarState());
+    act(() => result.current.onFocus());
+    expect(result.current.focused).toBe(true);
+
+    act(() => useAiAgentStore.getState().setAiMode(false));
+    expect(result.current.focused).toBe(false);
+  });
+});
