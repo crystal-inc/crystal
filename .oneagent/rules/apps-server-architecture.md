@@ -97,8 +97,7 @@ Every secret/API key lives in **server config only**, read through the `SecretsP
 
 | Feature | Role |
 |---|---|
-| `capture` ✅ | render a URL/HTML in a LOCAL headless browser (Playwright/Chromium, self-hosted — no managed service/key) → normalized `WebImportLayerTree` (SSRF-hardened) |
-| `web-import` | the product flow on top of `capture` (capture → convert → insert). **Client-side today** (`apps/web/features/web-import`) — local-first, so the doc is built + persisted in the browser; no server feature unless that orchestration ever moves server-side |
+| `capture` ✅ | render a URL/HTML in a LOCAL headless browser (Playwright/Chromium, self-hosted — no managed service/key) → normalized `WebImportLayerTree` (SSRF-hardened). A standalone capability — any consumer can use it |
 | `documents` | document lifecycle, persistence, snapshots, versioning, validation |
 | `realtime` | rooms, presence, connection auth, broadcast, reconnect (neutral transport) |
 | `ai` | secure provider proxy + assistant |

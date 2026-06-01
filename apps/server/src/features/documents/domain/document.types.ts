@@ -146,7 +146,7 @@ export interface ApplyImportCommand extends DocumentCommandBase {
   kind: 'applyImport'
   /** Where the imported tree lands. */
   target: InsertTarget
-  /** Opaque normalized import tree (e.g. a web-import layer tree). Large; forces a checkpoint. */
+  /** Opaque normalized import tree. Large; forces a checkpoint. */
   tree: Readonly<Record<string, unknown>>
 }
 

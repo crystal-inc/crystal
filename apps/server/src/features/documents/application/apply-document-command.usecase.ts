@@ -11,8 +11,8 @@ export interface ApplyDocumentCommandDeps {
  * THE authority entrypoint for semantic mutations (spec §8.2). Validate the command (well-formed +
  * version not stale), apply it through the runtime as one atomic action, append the produced update
  * to the op-log, and return the deterministic {@link CommandResult} (+ an audit record upstream).
- * `web-import`, AI/server actions, and sensitive-field edits flow through here — never through the
- * raw op-log writer.
+ * AI / server actions and sensitive-field edits flow through here — never through the raw op-log
+ * writer.
  *
  * SKELETON: throws `not implemented`.
  */
