@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useToolShortcuts, useActiveTool } from '@/features/editor/core/hooks';
 import { Toolbar } from '@/features/editor/ui/toolbar';
 import {
@@ -32,6 +32,8 @@ const COLLAPSED_H = 42; // matches a toolbar pill: h-10 (40) + Pill p-1 (8)
 const EXPANDED_H = 100; // focused composer height (spec)
 const ROW_GAP = 8; // gap-2 — equals the horizontal inter-pill gap
 const RADIUS_MS = 150; // radius (AiChatInput) settles first; height waits this long
+const HEIGHT_MS = 250; // height transition duration
+const CLOSE_MS = HEIGHT_MS + 10; // keep the composer mounted while the close anim runs
 
 export function PrimaryToolbar() {
   useToolShortcuts();
@@ -48,6 +50,23 @@ export function PrimaryToolbar() {
     prevAiActive.current = aiActive;
   });
   const heightDelayMs = aiActive && !isOpenFrame ? RADIUS_MS : 0;
+
+  // Keep the composer mounted through its close animation: when AI turns off we
+  // animate the row height to 0 and only THEN unmount, so it shrinks instead of
+  // vanishing. expandedForRender freezes the expanded flag during the close so
+  // the radius stays put (no swap to full-rounded when closing from extended).
+  const [mounted, setMounted] = useState(aiActive);
+  const expandedRef = useRef(focused);
+  if (aiActive) expandedRef.current = focused;
+  const expandedForRender = aiActive ? focused : expandedRef.current;
+  useEffect(() => {
+    if (aiActive) {
+      setMounted(true);
+      return;
+    }
+    const t = setTimeout(() => setMounted(false), CLOSE_MS);
+    return () => clearTimeout(t);
+  }, [aiActive]);
 
   return (
     <Toolbar.Provider orientation='horizontal' variant='default'>
@@ -79,13 +98,17 @@ export function PrimaryToolbar() {
             height: aiActive ? (focused ? EXPANDED_H : COLLAPSED_H) : 0,
             marginBottom: aiActive ? ROW_GAP : 0,
             transitionProperty: 'height, margin-bottom',
-            transitionDuration: '250ms',
+            transitionDuration: `${HEIGHT_MS}ms`,
             transitionTimingFunction: 'ease-out',
             transitionDelay: `${heightDelayMs}ms`,
           }}
         >
-          {aiActive && (
-            <AiChatInput expanded={focused} onFocus={onFocus} onBlur={onBlur} />
+          {mounted && (
+            <AiChatInput
+              expanded={expandedForRender}
+              onFocus={onFocus}
+              onBlur={onBlur}
+            />
           )}
         </div>
 
