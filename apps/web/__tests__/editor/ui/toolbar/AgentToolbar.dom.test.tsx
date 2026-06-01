@@ -41,7 +41,7 @@ describe('AI toolbar', () => {
 
     const { user } = await renderWithDoc(<AgentHarness />);
 
-    const input = screen.getByPlaceholderText('Co chcesz zmienić lub utworzyć?');
+    const input = screen.getByPlaceholderText('Ask for anything');
     await user.type(input, 'add a button');
     await user.keyboard('{Enter}');
 
@@ -68,7 +68,7 @@ describe('AI toolbar', () => {
     useAiAgentStore.getState().setRunAgent(vi.fn(() => hanging()));
 
     const { user } = await renderWithDoc(<AgentHarness />);
-    await user.type(screen.getByPlaceholderText('Co chcesz zmienić lub utworzyć?'), 'do work');
+    await user.type(screen.getByPlaceholderText('Ask for anything'), 'do work');
     await user.keyboard('{Enter}');
 
     expect(await screen.findByTitle('Stop')).toBeTruthy();
