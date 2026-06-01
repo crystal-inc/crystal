@@ -16,6 +16,7 @@ export async function _insertNode(
     const scene = useSceneStore.getState();
     const node = createNode(input.node.type, input.node.components);
     if (input.node.name) node.name = input.node.name;
+    if (input.node.id) node.id = input.node.id;
     scene.addNode(node, input.parentId ?? undefined, input.index);
     maybeAbsorbAfterPlace(requireGraph(), node.id);
     return { ok: true, data: { nodeId: node.id as NodeId } };
