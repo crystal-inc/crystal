@@ -33,14 +33,23 @@ done
 git config submodule.recurse false
 git config core.hooksPath .githooks
 
-# 0 (true) if the submodule has work we must not clobber: dirty tree, or HEAD on
-# a branch (vs detached at the recorded pointer). The nested .private/glaze
-# symlink↔gitlink mismatch is filtered out so it never counts as "dirty".
+# 0 (true) if the submodule has work we must not clobber: a dirty tree, HEAD on a
+# branch, or a detached HEAD carrying commits the recorded pointer doesn't have
+# (updating would orphan them). The nested .private/glaze symlink↔gitlink
+# mismatch is filtered out so it never counts as "dirty".
 submodule_has_local_work() {
-  local sub="$1" dirty
+  local sub="$1" dirty recorded head
   dirty="$(git -C "$sub" status --porcelain 2>/dev/null | grep -v ' \.private/glaze$' || true)"
   [ -n "$dirty" ] && return 0
   git -C "$sub" symbolic-ref -q HEAD >/dev/null 2>&1 && return 0
+  # Detached HEAD: safe to update only when HEAD is an ancestor of the recorded
+  # pointer (a clean fast-forward — nothing to lose). Ahead, diverged, or
+  # unverifiable (pointer not fetched) → treat as local work and refuse.
+  recorded="$(git ls-files -s "$sub" 2>/dev/null | awk '{print $2; exit}')"
+  head="$(git -C "$sub" rev-parse HEAD 2>/dev/null || true)"
+  if [ -n "$recorded" ] && [ -n "$head" ] && [ "$recorded" != "$head" ]; then
+    git -C "$sub" merge-base --is-ancestor "$head" "$recorded" 2>/dev/null || return 0
+  fi
   return 1
 }
 
@@ -58,6 +67,12 @@ if [ "${#SUBMODULES[@]}" -gt 0 ]; then
       fi
     else
       echo "[setup] $sub initialized — leaving HEAD/branch as-is (use --update to follow the pointer)"
+    fi
+    # A submodule that ships its own hooks: point its git at them so they fire on
+    # direct ops inside it (e.g. a merge run from within the submodule restoring
+    # its own back-link). Skipped until the submodule actually ships .githooks.
+    if [ -e "$sub/.git" ] && [ -d "$sub/.githooks" ]; then
+      git -C "$sub" config core.hooksPath .githooks
     fi
   done
 fi
