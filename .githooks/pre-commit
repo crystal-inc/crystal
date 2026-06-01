@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Refuse to commit a submodule POINTER bump unless explicitly intended.
+#
+# The submodule routinely sits on a local working branch (≠ the recorded
+# pointer), so `git add -A` / `git commit -a` would otherwise sweep that bump
+# into an unrelated commit. `submodule.<name>.ignore` does NOT help here — it
+# only hides the change from `status`, it does not stop `add -A` from staging it
+# (in fact it makes it easier to commit unseen). This guard is the real stop.
+#
+# Intentional bumps: `BUMP_SUBMODULE=1 git commit …` (or `--no-verify`).
+[ -n "${BUMP_SUBMODULE:-}" ] && exit 0
+cd "$(git rev-parse --show-toplevel)"
+# shellcheck source=scripts/links.manifest.sh
+source scripts/links.manifest.sh
+[ "${#SUBMODULES[@]}" -gt 0 ] || exit 0
+
+staged="$(git diff --cached --name-only -- "${SUBMODULES[@]}" 2>/dev/null || true)"
+[ -n "$staged" ] || exit 0
+
+{
+  echo "✋ Refusing to commit a submodule pointer bump:"
+  echo "$staged" | sed 's/^/     /'
+  echo "   The submodule is on a local working branch — this is almost always accidental."
+  echo "   • unstage it:        git restore --staged $staged"
+  echo "   • intentional bump:  BUMP_SUBMODULE=1 git commit …"
+} >&2
+exit 1
