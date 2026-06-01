@@ -83,6 +83,8 @@ interface RawNode {
   textDecoration?: string
   /** For a `type: 'SVG'` node, the library carries the element's serialized markup here. */
   svg?: string
+  /** FRAME nodes only: the extractor sets this from the element's CSS `overflow` (≠ visible). */
+  clipsContent?: boolean
   topLeftRadius?: number
   topRightRadius?: number
   bottomRightRadius?: number
@@ -238,6 +240,16 @@ interface Item {
 /** A node counts as "inside" a candidate when at least this fraction of its area is enclosed. */
 const CONTAINMENT_RATIO = 0.9
 
+/**
+ * A CLIPPING container (clipsContent) only adopts a child it (almost) fully
+ * encloses — otherwise its clip would HIDE the overhang, masking away content the
+ * page showed. A child that spills out of a clipping frame bubbles up to a
+ * non-clipping ancestor instead, so imported content is never hidden by a clip it
+ * didn't really sit inside. Non-clipping containers keep the looser
+ * CONTAINMENT_RATIO (no clip → an overhang just shows, nothing to hide).
+ */
+const CLIP_CONTAINMENT_RATIO = 0.995
+
 /** Only a FRAME or a non-image RECTANGLE can hold children — text / svg / image are leaves. */
 function isContainerEligible(raw: RawNode): boolean {
   if (raw.type === 'FRAME') return true
@@ -281,7 +293,11 @@ function resolveParents(items: Item[]): number[] {
       if (pi === ci) continue
       const cand = items[pi]!
       if (!cand.container || !isAbove(cand, child)) continue
-      if (containmentRatio(child.rect, cand.rect) < CONTAINMENT_RATIO) continue
+      // A clipping container must (almost) fully enclose the child, or its clip
+      // would hide the overhang — so the child bubbles past it to a parent that
+      // won't mask it. Non-clipping containers stay lenient.
+      const threshold = cand.raw.clipsContent ? CLIP_CONTAINMENT_RATIO : CONTAINMENT_RATIO
+      if (containmentRatio(child.rect, cand.rect) < threshold) continue
       // Tightest container = smallest area; for equal-area nested wrappers the closest
       // ancestor is the one emitted latest (largest index).
       if (cand.area < parentArea || (cand.area === parentArea && cand.index > parentIndex)) {
@@ -381,6 +397,14 @@ export function normalizeLayerTree(
     strokes: [],
     effects: [],
     cornerRadius: 0,
+    // The page root ALWAYS clips to its bounds (the viewport box). Nothing on a web
+    // page is visible beyond it, so off-page content — a hero gradient that escaped
+    // its real overflow:hidden section, off-screen marquees — is bounded here instead
+    // of spilling across the canvas. The clip guard (CLIP_CONTAINMENT_RATIO) bubbles
+    // such overflow UP to this root, so it lands "where it fits" — the same thing the
+    // engine's drag-reparent does during later editing. clipContent stays a normal,
+    // reversible frame property, so a user can turn it off per frame.
+    clipsContent: true,
     children,
   }
 
@@ -412,6 +436,9 @@ function mapNode(
     cornerRadius: mapCornerRadius(node),
     strokes: mapStrokes(node),
     effects: mapEffects(node),
+    // Carried through for frames (the extractor sets it from CSS `overflow`);
+    // undefined on leaf raws — the converter treats undefined as "don't clip".
+    clipsContent: node.clipsContent,
   }
 
   const type = node.type

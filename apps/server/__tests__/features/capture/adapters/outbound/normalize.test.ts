@@ -29,6 +29,52 @@ describe('normalizeLayerTree', () => {
     }
   })
 
+  it('always clips the page root, and carries each sub-frame’s real clipsContent through', () => {
+    const flat = [
+      // body overflow:visible — the page root clips ANYWAY (nothing sits outside the page).
+      { type: 'FRAME', x: 0, y: 0, width: 400, height: 400, clipsContent: false },
+      { type: 'FRAME', name: 'clipper', x: 10, y: 10, width: 200, height: 200, clipsContent: true },
+      { type: 'FRAME', name: 'open', x: 220, y: 10, width: 100, height: 100, clipsContent: false },
+    ]
+    const { layerTree } = normalizeLayerTree(flat, [])
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    expect(layerTree.root.clipsContent).toBe(true) // forced — the page always clips
+    expect(layerTree.root.children.find((c) => c.name === 'clipper')?.clipsContent).toBe(true)
+    expect(layerTree.root.children.find((c) => c.name === 'open')?.clipsContent).toBe(false)
+  })
+
+  it('does not nest a child that overflows a CLIPPING frame (clip would hide it) — but a non-clipping frame adopts it', () => {
+    // kid overflows the 0..200 container on the right by 10px → ~95% contained.
+    const kid = { type: 'RECTANGLE', name: 'kid', x: 20, y: 10, width: 190, height: 50 }
+
+    const clips = normalizeLayerTree(
+      [
+        { type: 'FRAME', x: 0, y: 0, width: 400, height: 400, clipsContent: false }, // root
+        { type: 'FRAME', name: 'box', x: 0, y: 0, width: 200, height: 200, clipsContent: true },
+        kid,
+      ],
+      [],
+    ).layerTree
+    if (clips.root.kind !== 'frame') throw new Error('root not a frame')
+    const clipBox = clips.root.children.find((c) => c.name === 'box')
+    // Clipping box only ~95% contains the kid → kid bubbles to root, not into box.
+    expect(clipBox?.kind === 'frame' && clipBox.children.length).toBe(0)
+    expect(clips.root.children.some((c) => c.name === 'kid')).toBe(true)
+
+    const open = normalizeLayerTree(
+      [
+        { type: 'FRAME', x: 0, y: 0, width: 400, height: 400, clipsContent: false }, // root
+        { type: 'FRAME', name: 'box', x: 0, y: 0, width: 200, height: 200, clipsContent: false },
+        kid,
+      ],
+      [],
+    ).layerTree
+    if (open.root.kind !== 'frame') throw new Error('root not a frame')
+    const openBox = open.root.children.find((c) => c.name === 'box')
+    // Non-clipping box keeps the lenient 0.9 rule → the same kid nests inside it.
+    expect(openBox?.kind === 'frame' && openBox.children.some((c) => c.name === 'kid')).toBe(true)
+  })
+
   it('keeps coordinates relative to the root', () => {
     const { layerTree } = normalizeLayerTree(sample, assetsForFixture)
     if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')

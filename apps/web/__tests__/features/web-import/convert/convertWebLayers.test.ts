@@ -199,10 +199,39 @@ describe('convertWebLayers', () => {
     expect(frame.components.effects?.effects ?? []).toEqual([]);
   });
 
-  it('imports frames as non-clipping (we do not capture CSS overflow; web default is visible)', async () => {
+  it('sets frame clipContent from the captured clipsContent (overflow ≠ visible)', async () => {
+    const tree: WebImportLayerTree = {
+      root: {
+        kind: 'frame',
+        name: 'Clipper',
+        rect: { x: 0, y: 0, width: 200, height: 200 },
+        opacity: 1,
+        fills: [],
+        cornerRadius: 0,
+        clipsContent: true,
+        children: [
+          {
+            kind: 'frame',
+            name: 'Open',
+            rect: { x: 0, y: 0, width: 100, height: 100 },
+            opacity: 1,
+            fills: [],
+            cornerRadius: 0,
+            clipsContent: false,
+            children: [],
+          },
+        ],
+      },
+      assets: [],
+    };
+    const { nodes } = await convertWebLayers(tree);
+    expect(byName(nodes, 'Clipper').components.children?.clipContent).toBe(true);
+    expect(byName(nodes, 'Open').components.children?.clipContent).toBe(false);
+  });
+
+  it('defaults clipContent to false when clipsContent is absent', async () => {
     const { nodes, rootIds } = await convertWebLayers(sampleTree);
     const root = nodes.find((n) => n.id === rootIds[0]);
-    expect(root?.type).toBe('frame');
     expect(root?.components.children?.clipContent).toBe(false);
   });
 

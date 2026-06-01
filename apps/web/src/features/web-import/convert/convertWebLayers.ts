@@ -128,11 +128,14 @@ async function processNode(
     node.components.cornerRadius = { cornerRadius: layer.cornerRadius };
   }
 
-  // Imported frames don't clip: we don't capture CSS `overflow`, the web default is
-  // `visible`, and the hierarchy is reconstructed with a ~10% containment tolerance —
-  // clipping (engine frames default to clipContent: true) would cut that slack.
+  // Clip like the source. The extractor reports `clipsContent` per frame from the
+  // element's CSS `overflow` (≠ visible → clips), carried through the contract; the
+  // synthetic page root is forced to clip (normalize sets clipsContent: true). So a
+  // frame masks its children to its bounds exactly where the page did — and content
+  // that escaped its real overflow:hidden container via the containment heuristic is
+  // still bounded by the page root (the standard design-tool clip-content behaviour).
   if (node.components.children) {
-    node.components.children = { ...node.components.children, clipContent: false };
+    node.components.children = { ...node.components.children, clipContent: layer.clipsContent ?? false };
   }
 
   if (layer.kind === 'text') {

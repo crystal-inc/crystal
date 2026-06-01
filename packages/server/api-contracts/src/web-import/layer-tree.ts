@@ -42,6 +42,10 @@ const BaseNode = z.object({
   strokes: z.array(StrokeSchema).optional(),
   effects: z.array(EffectSchema).optional(),
   cornerRadius: CornerRadiusSchema.default(0),
+  // Whether a container masks its children to its bounds (Figma `clipsContent`,
+  // derived by the extractor from the element's CSS `overflow` ≠ visible).
+  // Meaningful only on frames; the converter reads it to set `clipContent`.
+  clipsContent: z.boolean().optional(),
 })
 
 /**
