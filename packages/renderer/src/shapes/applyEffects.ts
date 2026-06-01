@@ -152,9 +152,13 @@ const cache = new WeakMap<Container, CacheEntry>();
  * live filter is ever collected, which PREVENTS the crash at the source. A
  * residual TRANSIENT form can still surface from PixiJS's own filter
  * render-group teardown polluting that global pool; `CanvasEngine`'s
- * `recoverFromRenderCrash` flushes the pool as a stopgap. PROPER FIX (future):
- * upstream in PixiJS, or a version bump that resolves the batch-pool lifecycle —
- * once fixed, revisit both the per-effect baking here and the engine pool-flush.
+ * `recoverFromRenderCrash` flushes the pool as a stopgap (logged, not silent).
+ * TODO(pixi-batch-pool): known upstream PixiJS v8 instability — masks + filters
+ * (our case: clipped frames + drop shadows) crash `Batcher.break`. Tracking issue
+ * https://github.com/pixijs/pixijs/issues/11239 (OPEN; cf. the dev-only re-pool
+ * regression fixed by PR #11780, which postdates and isn't in 8.18.1). No released
+ * fix as of pixi.js 8.18.1 (the latest) — when PixiJS ships the batcher-lifecycle
+ * fix, upgrade and revisit both the per-effect baking here and the engine pool-flush.
  *
  * Returns `true` if the container is currently cached as a texture, so the
  * caller (`BaseShape`) knows whether a later content change must refresh it.
