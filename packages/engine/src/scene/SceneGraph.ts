@@ -124,6 +124,24 @@ export class SceneGraph {
    * it survives the observer's `finally` clear of `changedNodeIds`.
    */
   private pendingChangedNodeIds = new Set<string>();
+  /**
+   * Per-node set of component keys touched (via incremental component edits)
+   * across observer batches since the last `getRecentTouchedComponents()`
+   * call — the precise companion to `pendingChangedNodeIds`. Populated ONLY
+   * for the `'touched'` op (incremental component edits); structural ops
+   * (`'added'` / `'recreated'` / `'removed'`) are deliberately ABSENT here so
+   * a polling consumer reads "id in changed-ids but absent from touched-map"
+   * as "full update".
+   *
+   * Lockstep invariant: this map must never leak stale entries past a drain
+   * of `pendingChangedNodeIds`. Guaranteed two ways — `getRecentTouchedComponents`
+   * swaps its own map empty, AND `getRecentChangedNodeIds` ALSO clears this
+   * map. The second guarantee matters because a consumer's page-switch
+   * stale-discard path drains ids only (renderer's `DirtyTracker`); clearing
+   * here keeps the two accumulators consistent regardless of which getter the
+   * consumer calls.
+   */
+  private pendingTouchedComponents = new Map<string, Set<keyof NodeComponents>>();
   private versionCounter = 0;
   private structuralCounter = 0;
   private isNotifying = false;
@@ -267,10 +285,39 @@ export class SceneGraph {
    * observer batches so a polling consumer (e.g. the renderer's
    * `DirtyTracker`, which runs on the next rAF tick) sees every mutation
    * even if several batches fired between polls.
+   *
+   * Side effect: also clears the touched-components accumulator (see
+   * `getRecentTouchedComponents`).
    */
   getRecentChangedNodeIds(): ReadonlySet<string> {
     const out = this.pendingChangedNodeIds;
     this.pendingChangedNodeIds = new Set();
+    // Lockstep: clear the touched accumulator alongside the id accumulator so
+    // a consumer that drains ids only (e.g. the renderer's page-switch
+    // stale-discard) can't leak stale touched keys into the next poll.
+    if (this.pendingTouchedComponents.size > 0) {
+      this.pendingTouchedComponents = new Map();
+    }
+    return out;
+  }
+
+  /**
+   * Drains the per-node component keys touched since the last call — the
+   * precise companion to `getRecentChangedNodeIds()`. Returns only nodes that
+   * received incremental component edits (`'touched'` op); nodes that were
+   * added / recreated / removed are ABSENT (a polling consumer treats "in
+   * changed-ids but absent here" as a full update). Accumulates (unions)
+   * across observer batches, then swap-and-clears so the next call starts
+   * fresh — mirrors `getRecentChangedNodeIds()`.
+   *
+   * NOTE: `getRecentChangedNodeIds()` clears this accumulator as a side effect
+   * (so the page-switch stale-discard path can't leak). Consumers draining
+   * BOTH in the same poll MUST call `getRecentTouchedComponents()` BEFORE
+   * `getRecentChangedNodeIds()`, or this returns empty.
+   */
+  getRecentTouchedComponents(): ReadonlyMap<string, ReadonlySet<keyof NodeComponents>> {
+    const out = this.pendingTouchedComponents;
+    this.pendingTouchedComponents = new Map();
     return out;
   }
 
@@ -919,6 +966,15 @@ export class SceneGraph {
           }
           this.changedNodeIds.add(id);
           this.pendingChangedNodeIds.add(id);
+          // Accumulate WHICH components changed for the polling consumer.
+          // Union across batches (don't overwrite) — multiple observer
+          // batches can fire between two `getRecentTouchedComponents()`
+          // drains. Only the `'touched'` op populates this; structural ops
+          // stay absent (= full update signal).
+          if (prefixes && prefixes.size > 0) {
+            const acc = getOrCreateSet(this.pendingTouchedComponents, id);
+            for (const p of prefixes) acc.add(p);
+          }
           break;
         }
         default:

@@ -11,36 +11,45 @@ import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import { hasComponent } from '../nodes/guards';
 import { getParentingConfig } from '../nodes/typeConfig';
 
-export function computeCombinedBounds(
-  graph: SceneGraphLike,
-  ids: Set<string>,
-): Bounds {
+/**
+ * Axis-aligned bounding box enclosing a set of points. Empty input yields a
+ * zero-size box at the origin — callers that pass corner sets always supply
+ * at least one point, so the guard only protects degenerate callers.
+ */
+export function boundsFromPoints(points: readonly Point[]): Bounds {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
+
+  for (const p of points) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+
+  if (minX === Infinity) return { x: 0, y: 0, width: 0, height: 0 };
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+export function computeCombinedBounds(
+  graph: SceneGraphLike,
+  ids: Set<string>,
+): Bounds {
+  const points: Point[] = [];
 
   for (const id of ids) {
     const node = graph.getNode(id);
     if (!node) continue;
     const world = getWorldTransform(graph, id);
     const { width, height } = node.components.transform;
-    const corners = getRotatedCornersWorld(
-      world.x,
-      world.y,
-      width,
-      height,
-      world.rotation,
+    points.push(
+      ...getRotatedCornersWorld(world.x, world.y, width, height, world.rotation),
     );
-    for (const c of corners) {
-      minX = Math.min(minX, c.x);
-      minY = Math.min(minY, c.y);
-      maxX = Math.max(maxX, c.x);
-      maxY = Math.max(maxY, c.y);
-    }
   }
 
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  return boundsFromPoints(points);
 }
 
 export function getRotatedCornersWorld(

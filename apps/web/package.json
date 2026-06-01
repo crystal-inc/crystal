@@ -12,8 +12,10 @@
     "test:watch": "vitest --watch",
     "check-types": "tsc -b --noEmit",
     "build-atlases": "tsx scripts/build-bundled-msdf-atlases.ts",
-    "predev": "tsx scripts/build-bundled-msdf-atlases.ts --if-missing",
-    "prebuild": "tsx scripts/build-bundled-msdf-atlases.ts --if-missing"
+    "predev": "bash ../../scripts/ensure-links.sh && tsx scripts/build-bundled-msdf-atlases.ts --if-missing",
+    "prebuild": "bash ../../scripts/ensure-links.sh && tsx scripts/build-bundled-msdf-atlases.ts --if-missing",
+    "pretest": "bash ../../scripts/ensure-links.sh",
+    "precheck-types": "bash ../../scripts/ensure-links.sh"
   },
   "dependencies": {
     "@orpc/client": "catalog:orpc",

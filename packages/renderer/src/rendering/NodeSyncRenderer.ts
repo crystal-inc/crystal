@@ -1,13 +1,40 @@
 // packages/renderer/src/rendering/NodeSyncRenderer.ts
 import { Container, type Application } from 'pixi.js';
-import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode, type NodeComponents } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
-import type { NodeTransformOverride } from '../core/PresenceProvider';
+import type { GestureKind, NodeTransformOverride } from '../core/PresenceProvider';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import type { BaseShape } from '../shapes/BaseShape';
 import type { ShapeFactory } from '../shapes/ShapeFactory';
 import { getMergedChildEntries } from './helpers/mergedChildren';
+
+/**
+ * Build the precise `touched` component set for a node whose render view is
+ * driven by a presence override (a gesture in flight). Presence bypasses the
+ * SceneGraph, so these ids are absent from `DirtyFlags.nodeTouches` — we
+ * reconstruct what the gesture is mutating from its `kind`. Combined with the
+ * width/height comparison inside `BaseShape.update`, a `drag`/`rotate`
+ * (w/h unchanged frame-to-frame) becomes a transform-only update with no
+ * geometry re-tessellation, while `resize`/`scale` (w/h changes per frame)
+ * re-tessellate, and `corner-radius` always re-tessellates (its key is in the
+ * geometry set).
+ */
+function touchedForPresenceKind(kind: GestureKind): Set<keyof NodeComponents> {
+  if (kind === 'corner-radius') return new Set(['transform', 'cornerRadius']);
+  return new Set(['transform']);
+}
+
+/**
+ * Shape containers take NO part in PixiJS's federated event system — all
+ * pointer input arrives as raw DOM events on the canvas and is hit-tested
+ * through the engine's `hitTest`. Marking shapes interactive made Pixi's
+ * EventSystem walk the whole display list on every pointermove (~145ms in
+ * profiling) and discard the result. `eventMode='none'` skips that entirely.
+ */
+export function configureShapeContainerInteractivity(container: Container): void {
+  container.eventMode = 'none';
+}
 
 /**
  * Per-page group holding a container and its shapes. Inactive groups have
@@ -38,6 +65,16 @@ export class NodeSyncRenderer extends BaseRenderer {
    */
   private prevLocalPresenceIds: readonly string[] = [];
 
+  /**
+   * Viewport scale observed on the previous frame. Viewport-scale-dependent
+   * work (slice dash recompute, cached-shadow texture re-bake) is gated on the
+   * scale ACTUALLY changing — a pure pan (x/y move, scale unchanged) does zero
+   * per-leaf work. `DirtyTracker` collapses pan + zoom into one `viewport`
+   * boolean, so the scale compare is what distinguishes them here. Initialised
+   * to `NaN` so the first frame after `init` is always treated as a change.
+   */
+  private lastViewportScale = Number.NaN;
+
   constructor(shapeFactory: ShapeFactory) {
     super();
     this.shapeFactory = shapeFactory;
@@ -45,6 +82,7 @@ export class NodeSyncRenderer extends BaseRenderer {
 
   init(context: EngineContext): void {
     super.init(context);
+    this.lastViewportScale = context.state.getViewport().scale;
     this.syncAll();
   }
 
@@ -73,19 +111,83 @@ export class NodeSyncRenderer extends BaseRenderer {
     for (const id of currentIds) targeted.add(id);
     for (const id of this.prevLocalPresenceIds) targeted.add(id);
 
-    // Viewport changes (pan/zoom/screen resize) re-trigger redraw on shapes
-    // whose rendering depends on viewport.scale (e.g. SliceShape uses screen-
-    // px dash/gap/thickness). Skips work entirely when no such shapes exist.
-    if (dirty.viewport && this.activePageId) {
-      const group = this.pageGroups.get(this.activePageId);
-      if (group) {
-        for (const id of group.viewportScaleDependentIds) targeted.add(id);
+    // Viewport-scale-dependent work re-triggers redraw on shapes whose
+    // rendering depends on viewport.scale (e.g. SliceShape uses screen-px
+    // dash/gap/thickness) and re-bakes cached-shadow textures. `DirtyTracker`
+    // collapses pan + zoom into one `dirty.viewport` boolean, so we discriminate
+    // here: a pure PAN (scale unchanged) must do ZERO per-leaf work — containers
+    // pan for free via the content-layer transform (ViewportManager), so slices
+    // and cached shadows move correctly without any per-node iteration. Only an
+    // actual ZOOM (scale change) runs the per-leaf loops. Without this gate, a
+    // shadow-heavy page allocates an `effects.filter(visible)` array per cached
+    // leaf on EVERY pan frame (the band-compare early-returns, but the alloc
+    // already happened) — the regression this fixes. Cached-shadow leaves only
+    // need the lighter cache-only refresh below (texture re-bake on a zoom-step
+    // change), NOT a full redraw — so they only join the heavy `targeted` set
+    // if they're ALSO graph-dirty / presence-overridden this frame.
+    const currentScale = this.context.state.getViewport().scale;
+    const scaleChanged = currentScale !== this.lastViewportScale;
+    const viewportScaleIds =
+      dirty.viewport && scaleChanged && this.activePageId
+        ? this.pageGroups.get(this.activePageId)?.viewportScaleDependentIds
+        : undefined;
+    if (viewportScaleIds) {
+      for (const id of viewportScaleIds) {
+        const shape = this.pageGroups.get(this.activePageId!)?.shapes.get(id);
+        // Shapes that redraw on zoom (e.g. slices) need a full update; cached-
+        // shadow leaves do their work in `refreshViewportCaches`.
+        if (shape && !shape.refreshesCacheOnViewport()) targeted.add(id);
       }
     }
 
     if (targeted.size > 0) {
-      this.syncTargeted(targeted);
+      // Resolve the precise `touched` set per id for `shape.update`:
+      //   - presence-overridden ids (active gesture): derived from the gesture
+      //     `kind` (presence bypasses the graph so they're absent from
+      //     `nodeTouches`). For an id that's BOTH presence-overridden AND
+      //     graph-dirty we prefer the presence kind — during a gesture the
+      //     graph generally isn't written (drag is the exception; it writes
+      //     ephemerally, but the resulting touch is also `{transform}` so the
+      //     two agree).
+      //   - prev-presence ids that just released (no longer in current
+      //     presence, no graph touch): transform-only revert to committed
+      //     state. w/h is unchanged so no re-tessellation.
+      //   - all other graph-dirty ids: `dirty.nodeTouches.get(id)` (undefined
+      //     for a structural add → full update).
+      const presenceTouched = localPresence ? touchedForPresenceKind(localPresence.kind) : undefined;
+      const presenceIds = new Set(currentIds);
+      const revertTouched: Set<keyof NodeComponents> = new Set(['transform']);
+      const resolveTouched = (id: string): ReadonlySet<keyof NodeComponents> | undefined => {
+        if (presenceTouched && presenceIds.has(id)) return presenceTouched;
+        const graphTouched = dirty.nodeTouches.get(id);
+        if (graphTouched) return graphTouched;
+        // Absent from the graph touch map. If this id was overridden last frame
+        // and just released, it's a transform-only revert; otherwise undefined
+        // (structural add / synthetic dirty → full update).
+        if (this.prevLocalPresenceIds.includes(id)) return revertTouched;
+        return undefined;
+      };
+      this.syncTargeted(targeted, resolveTouched);
     }
+
+    // Cheap viewport-zoom path for cached-shadow leaves: re-bake the texture
+    // only when the zoom step changed. No geometry redraw. Ids that were ALSO
+    // in `targeted` (graph-dirty / presence) already refreshed via `update`,
+    // and `refreshCacheForViewport` is idempotent within a zoom band, so a
+    // double call is harmless.
+    if (viewportScaleIds) {
+      const group = this.pageGroups.get(this.activePageId!);
+      for (const id of viewportScaleIds) {
+        const shape = group?.shapes.get(id);
+        if (shape?.refreshesCacheOnViewport()) shape.refreshCacheForViewport();
+      }
+    }
+
+    // Record the scale we processed against so the next frame's compare is
+    // accurate. Only meaningful when the viewport was dirty this frame; a
+    // non-viewport frame leaves the scale unchanged anyway, so the assignment
+    // is harmless (and avoids a stale value if scale somehow drifts off-frame).
+    if (dirty.viewport) this.lastViewportScale = currentScale;
 
     this.prevLocalPresenceIds = currentIds;
   }
@@ -188,7 +290,10 @@ export class NodeSyncRenderer extends BaseRenderer {
    *     correct parent/child nesting in one pass
    *   - node missing, shape exists → structural remove: destroy + unlink
    */
-  private syncTargeted(dirtyIds: Set<string>): void {
+  private syncTargeted(
+    dirtyIds: Set<string>,
+    resolveTouched: (id: string) => ReadonlySet<keyof NodeComponents> | undefined,
+  ): void {
     if (!this.activePageId) return;
     const group = this.pageGroups.get(this.activePageId);
     if (!group) return;
@@ -212,7 +317,8 @@ export class NodeSyncRenderer extends BaseRenderer {
         if (shape.container.parent !== expectedContainer) {
           expectedContainer.addChild(shape.container);
         }
-        shape.update(this.getEffectiveNodeForRender(node));
+        shape.update(this.getEffectiveNodeForRender(node), resolveTouched(id));
+        this.reconcileViewportDependence(group, id, shape);
         continue;
       }
 
@@ -270,6 +376,7 @@ export class NodeSyncRenderer extends BaseRenderer {
         parentContainer.addChild(shape.container);
       }
       shape.update(this.getEffectiveNodeForRender(node));
+      this.reconcileViewportDependence(group, id, shape);
     }
 
     if (hasComponent(node, 'children')) {
@@ -295,12 +402,25 @@ export class NodeSyncRenderer extends BaseRenderer {
     if (!this.shapeFactory.has(node.type)) return;
 
     const shape = this.shapeFactory.create(this.getEffectiveNodeForRender(node), this.context);
-    shape.container.interactive = true;
-    shape.container.cursor = 'default';
+    configureShapeContainerInteractivity(shape.container);
     parentContainer.addChild(shape.container);
     group.shapes.set(node.id, shape);
     if (shape.isViewportScaleDependent()) {
       group.viewportScaleDependentIds.add(node.id);
+    }
+  }
+
+  /**
+   * Keep `viewportScaleDependentIds` in step with a shape's CURRENT viewport
+   * dependence — a node can gain a shadow (→ becomes a cached leaf →
+   * scale-dependent) or lose its last visible effect (→ live render →
+   * independent) at any update. Re-reads the shape's flag and adjusts the set.
+   */
+  private reconcileViewportDependence(group: PageGroup, id: string, shape: BaseShape): void {
+    if (shape.isViewportScaleDependent()) {
+      group.viewportScaleDependentIds.add(id);
+    } else {
+      group.viewportScaleDependentIds.delete(id);
     }
   }
 
