@@ -189,11 +189,42 @@ export function createPlaywrightCaptureAdapter(deps: PlaywrightCaptureDeps): Bro
           )
         }
 
+        // 7b. The extractor drops font WEIGHT + STYLE. Recover them with a computed-style pass
+        // over leaf text elements, tagged with their page-space rect so the normalizer can match
+        // each captured text node against its source element (smallest enclosing → applies).
+        const textStyles = await page.evaluate(() => {
+          const out: { x: number; y: number; width: number; height: number; fontWeight: number; italic: boolean }[] = []
+          const sx = window.scrollX
+          const sy = window.scrollY
+          document.body.querySelectorAll('*').forEach((el) => {
+            let hasText = false
+            for (const child of Array.from(el.childNodes)) {
+              if (child.nodeType === Node.TEXT_NODE && (child.textContent ?? '').trim()) {
+                hasText = true
+                break
+              }
+            }
+            if (!hasText) return
+            const r = el.getBoundingClientRect()
+            if (r.width <= 0 || r.height <= 0) return
+            const cs = window.getComputedStyle(el)
+            out.push({
+              x: r.x + sx,
+              y: r.y + sy,
+              width: r.width,
+              height: r.height,
+              fontWeight: parseInt(cs.fontWeight, 10) || 400,
+              italic: cs.fontStyle === 'italic' || cs.fontStyle.startsWith('oblique'),
+            })
+          })
+          return out
+        })
+
         // 8. Inline images → assets.
         const assets = await collectAssets(page, flat, limits)
 
         // 9. Normalize + merge capture-level warnings.
-        const { layerTree, warnings: normalizeWarnings } = normalizeLayerTree(flat, assets)
+        const { layerTree, warnings: normalizeWarnings } = normalizeLayerTree(flat, assets, textStyles)
         if (blockedRequestCount > 0) {
           captureWarnings.push({
             code: 'REQUEST_BLOCKED',

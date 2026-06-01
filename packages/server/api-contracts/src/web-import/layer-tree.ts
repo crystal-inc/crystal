@@ -69,6 +69,8 @@ export type WebImportLayerNode =
         fontSize: number
         fontFamily: string
         color: z.infer<typeof ColorSchema>
+        fontWeight?: number
+        fontStyle?: 'normal' | 'italic'
         lineHeight?: z.infer<typeof TextDimensionSchema>
         letterSpacing?: z.infer<typeof TextDimensionSchema>
         textAlign?: 'left' | 'center' | 'right' | 'justify'
@@ -91,6 +93,8 @@ export const WebImportLayerNodeSchema: z.ZodType<WebImportLayerNode, z.ZodTypeDe
         fontSize: z.number(),
         fontFamily: z.string(),
         color: ColorSchema,
+        fontWeight: z.number().optional(),
+        fontStyle: z.enum(['normal', 'italic']).optional(),
         lineHeight: TextDimensionSchema.optional(),
         letterSpacing: TextDimensionSchema.optional(),
         textAlign: z.enum(['left', 'center', 'right', 'justify']).optional(),

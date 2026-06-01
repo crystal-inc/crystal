@@ -294,9 +294,46 @@ function resolveParents(items: Item[]): number[] {
   })
 }
 
+// --- text style recovery (weight / italic the extractor drops) -----------------------------
+
+/** A leaf text element's computed weight/style + its page-space rect (from the capture adapter). */
+export interface CapturedTextStyle {
+  x: number
+  y: number
+  width: number
+  height: number
+  fontWeight: number
+  italic: boolean
+}
+
+/**
+ * Match a captured text node to its source element's computed style: the SMALLEST text element
+ * whose rect encloses the node's centre (so an inline `<strong>` beats its containing paragraph).
+ * Returns undefined when nothing encloses it (style falls back to the schema defaults).
+ */
+function matchTextStyle(rect: AbsRect, styles: readonly CapturedTextStyle[]): CapturedTextStyle | undefined {
+  const cx = rect.x + rect.width / 2
+  const cy = rect.y + rect.height / 2
+  let best: CapturedTextStyle | undefined
+  let bestArea = Infinity
+  for (const s of styles) {
+    if (cx < s.x || cx > s.x + s.width || cy < s.y || cy > s.y + s.height) continue
+    const area = Math.max(0, s.width) * Math.max(0, s.height)
+    if (area < bestArea) {
+      bestArea = area
+      best = s
+    }
+  }
+  return best
+}
+
 // --- normalization -------------------------------------------------------------------------
 
-export function normalizeLayerTree(flatNodes: unknown[], assets: WebImportAsset[]): NormalizeResult {
+export function normalizeLayerTree(
+  flatNodes: unknown[],
+  assets: WebImportAsset[],
+  textStyles: readonly CapturedTextStyle[] = [],
+): NormalizeResult {
   const warnings: CaptureWarning[] = []
   const assetIds = new Set(assets.map((a) => a.id))
 
@@ -330,7 +367,8 @@ export function normalizeLayerTree(flatNodes: unknown[], assets: WebImportAsset[
   const build = (i: number, parentRect: AbsRect): WebImportLayerNode => {
     const item = items[i]!
     const children = childIndices[i]!.map((ci) => build(ci, item.rect))
-    return mapNode(item.raw, parentRect, assetIds, warnings, children)
+    const textStyle = item.raw.type === 'TEXT' ? matchTextStyle(item.rect, textStyles) : undefined
+    return mapNode(item.raw, parentRect, assetIds, warnings, children, textStyle)
   }
   const children = topLevel.map((i) => build(i, rootRect))
 
@@ -355,6 +393,7 @@ function mapNode(
   assetIds: Set<string>,
   warnings: CaptureWarning[],
   children: WebImportLayerNode[],
+  textStyle?: CapturedTextStyle,
 ): WebImportLayerNode {
   // `name` is the diagnostic label (warnings / paths); the node's DISPLAY name drops vendor
   // placeholders so the engine's friendly default name applies for unnamed elements.
@@ -412,6 +451,10 @@ function mapNode(
         textAlign: mapTextAlign(node.textAlignHorizontal),
         textCase: mapTextCase(node.textCase),
         textDecoration: mapTextDecoration(node.textDecoration),
+        // Weight + italic come from the supplementary computed-style pass (the extractor drops
+        // them). Omit a redundant 400 / normal so the engine's defaults apply.
+        fontWeight: textStyle && textStyle.fontWeight !== 400 ? textStyle.fontWeight : undefined,
+        fontStyle: textStyle?.italic ? 'italic' : undefined,
       },
     }
   }

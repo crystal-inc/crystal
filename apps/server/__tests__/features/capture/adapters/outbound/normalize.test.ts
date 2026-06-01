@@ -211,6 +211,41 @@ describe('normalizeLayerTree', () => {
     expect(layerTree.root.children[0]?.cornerRadius).toBe(10)
   })
 
+  it('attaches font weight + italic from the supplementary text styles (smallest enclosing wins)', () => {
+    const flat = [
+      { type: 'FRAME', x: 0, y: 0, width: 400, height: 200 },
+      { type: 'TEXT', x: 10, y: 10, width: 100, height: 40, characters: 'Heading', fontSize: 32, fills: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 } }] },
+      { type: 'TEXT', x: 10, y: 60, width: 60, height: 20, characters: 'word', fontSize: 16, fills: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 } }] },
+    ]
+    const textStyles = [
+      { x: 0, y: 0, width: 400, height: 200, fontWeight: 400, italic: false }, // outer container
+      { x: 0, y: 0, width: 200, height: 50, fontWeight: 700, italic: false },  // the heading element
+      { x: 5, y: 55, width: 80, height: 30, fontWeight: 600, italic: true },   // the inner word element
+    ]
+    const { layerTree } = normalizeLayerTree(flat, [], textStyles)
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    const heading = layerTree.root.children.find((c) => c.kind === 'text' && c.text.characters === 'Heading')
+    const word = layerTree.root.children.find((c) => c.kind === 'text' && c.text.characters === 'word')
+    if (heading?.kind !== 'text' || word?.kind !== 'text') throw new Error('expected two text nodes')
+    expect(heading.text.fontWeight).toBe(700)
+    expect(heading.text.fontStyle).toBeUndefined()
+    expect(word.text.fontWeight).toBe(600)
+    expect(word.text.fontStyle).toBe('italic')
+  })
+
+  it('omits a redundant 400 weight / leaves weight undefined when no style matches', () => {
+    const flat = [
+      { type: 'FRAME', x: 0, y: 0, width: 100, height: 100 },
+      { type: 'TEXT', x: 0, y: 0, width: 80, height: 20, characters: 'plain', fontSize: 16, fills: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 } }] },
+    ]
+    const { layerTree } = normalizeLayerTree(flat, [], [{ x: 0, y: 0, width: 80, height: 20, fontWeight: 400, italic: false }])
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    const text = layerTree.root.children[0]
+    if (text?.kind !== 'text') throw new Error('expected text node')
+    expect(text.text.fontWeight).toBeUndefined()
+    expect(text.text.fontStyle).toBeUndefined()
+  })
+
   it('maps text typography fields (lineHeight, letterSpacing, align, case, decoration)', () => {
     const flat = [
       { type: 'FRAME', x: 0, y: 0, width: 200, height: 100 },
