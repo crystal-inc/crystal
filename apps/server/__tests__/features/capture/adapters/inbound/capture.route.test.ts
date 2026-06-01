@@ -86,7 +86,7 @@ describe('capture RPC route', () => {
     // Real use-case so the structural SSRF gate (`assertSafeUrl`) runs; the port is never reached.
     container.register({
       captureWebPageUseCase: asValue(
-        createCaptureWebPageUseCase({ browserCapture: { capture: async () => fakeResult } }),
+        createCaptureWebPageUseCase({ browserCapture: { capture: async () => fakeResult }, logger: createLogger('silent') }),
       ),
     })
     app = createServer(container, buildRpcRouter())

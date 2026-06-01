@@ -2,6 +2,7 @@ import { asFunction, type AwilixContainer } from 'awilix'
 import { chromium, type Browser } from 'playwright'
 import type { Logger } from 'pino'
 import type { LoggerRegistry } from '../../shared/observability/loggerRegistry'
+import type { BrowserCapturePort } from './domain/ports/browser-capture.port'
 import { createPlaywrightCaptureAdapter } from './adapters/outbound/playwright-capture.adapter'
 import { createCaptureWebPageUseCase } from './application/capture-web-page.usecase'
 
@@ -33,19 +34,22 @@ export function createLocalChromiumConnect(): () => Promise<Browser> {
  */
 export function registerCaptureModule(container: AwilixContainer): void {
   container.register({
-    browserCapture: asFunction(
-      ({ logger, loggerRegistry }: { logger: Logger; loggerRegistry: LoggerRegistry }) => {
-        // Tag this feature's lines with `module: 'capture'` (+ the request's `reqId`) at the
-        // capture module's level — see LoggerRegistry.
-        const log = loggerRegistry.child(logger, 'capture')
-        return createPlaywrightCaptureAdapter({
-          connect: createLocalChromiumConnect(),
-          logger: log,
-        })
-      },
+    // One per-request 'capture' module child (tags lines with `module: 'capture'` + the request's
+    // `reqId` at the capture module's level — see LoggerRegistry), shared by the adapter AND the
+    // use-case so both log under the same module.
+    captureLogger: asFunction(
+      ({ logger, loggerRegistry }: { logger: Logger; loggerRegistry: LoggerRegistry }) =>
+        loggerRegistry.child(logger, 'capture'),
     ).scoped(),
-    captureWebPageUseCase: asFunction(({ browserCapture }) =>
-      createCaptureWebPageUseCase({ browserCapture }),
+    browserCapture: asFunction(({ captureLogger }: { captureLogger: Logger }) =>
+      createPlaywrightCaptureAdapter({
+        connect: createLocalChromiumConnect(),
+        logger: captureLogger,
+      }),
+    ).scoped(),
+    captureWebPageUseCase: asFunction(
+      ({ browserCapture, captureLogger }: { browserCapture: BrowserCapturePort; captureLogger: Logger }) =>
+        createCaptureWebPageUseCase({ browserCapture, logger: captureLogger }),
     ).scoped(),
   })
 }

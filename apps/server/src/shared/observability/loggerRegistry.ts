@@ -4,10 +4,12 @@ import type { LogLevel } from '../config/env'
 /**
  * Per-module log-level control layered on the one root logger.
  *
- * `LOG_LEVEL` is the global floor; a module can run louder or quieter via `LOG_LEVELS`
- * (`capture:debug,auth:warn`) — so "debug capture while auth stays quiet" is config, not a global
- * flip. Levels are mutable at runtime (`setLevel`), which the SIGUSR2 handler / a future admin
- * endpoint use to change verbosity live without a redeploy.
+ * `LOG_LEVEL` is the global DEFAULT every module inherits; a module can run louder or quieter by
+ * giving it a baseline in `MODULE_LOG_LEVELS` (code, e.g. `{ capture: 'debug' }`) — so "debug
+ * capture while auth stays quiet" is a per-module level, not a global flip. It's a default, NOT a
+ * hard floor: a module override may sit below `LOG_LEVEL` (more verbose). Levels are mutable at
+ * runtime (`setLevel`), which the SIGUSR2 handler / a future admin endpoint use to change verbosity
+ * live without a redeploy.
  *
  * Two ways to get a module logger:
  *  - `forModule(name)` — a long-lived child off the root (cached), for module-scoped logging outside

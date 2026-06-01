@@ -28,8 +28,11 @@ export type LogLevel = z.infer<typeof LogLevelSchema>
 const serverSchema = {
   NODE_ENV: NodeEnvSchema.default('development'),
   PORT: z.coerce.number().int().positive().default(3001),
-  // Global default (floor) log level.
-  LOG_LEVEL: LogLevelSchema.default('info'),
+  // Log level OVERRIDE (optional). Unset → derived from NODE_ENV (see toAppConfig): `debug` in
+  // dev/test, `info` in prod. Set it to FORCE a level — e.g. `debug` on prod to investigate an
+  // incident without a redeploy. It's the global default every module inherits; also cyclable
+  // live via SIGUSR2.
+  LOG_LEVEL: LogLevelSchema.optional(),
   // Comma-separated browser origins allowed to call the API (CORS). Deploy-varying — the web dev
   // server in dev, the deployed web origin(s) in prod.
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
@@ -49,7 +52,9 @@ const serverSchema = {
 export interface AppConfig {
   env: z.infer<typeof NodeEnvSchema>
   port: number
-  /** Global default (floor) level. */
+  /** Effective log level: the `LOG_LEVEL` env override if set, else NODE_ENV-derived (`debug` in
+   *  dev/test, `info` in prod). The global default every module inherits unless it has its own
+   *  `MODULE_LOG_LEVELS` baseline. */
   logLevel: LogLevel
   /** Browser origins allowed to call the API (CORS). */
   corsOrigins: string[]
@@ -96,7 +101,11 @@ function toAppConfig(e: ReturnType<typeof validateEnv>): AppConfig {
   return {
     env: e.NODE_ENV,
     port: e.PORT,
-    logLevel: e.LOG_LEVEL,
+    // Default the level by environment (verbose dev/test, quiet prod) but let an explicit
+    // LOG_LEVEL env override win everywhere — INCLUDING prod, so an incident can be debugged
+    // without a redeploy. (Prod env is set by the platform/ops, not arbitrary users, so the
+    // override is a controlled lever, not a free-for-all.)
+    logLevel: e.LOG_LEVEL ?? (e.NODE_ENV === 'production' ? 'info' : 'debug'),
     corsOrigins: e.CORS_ORIGINS.split(',')
       .map((o) => o.trim())
       .filter(Boolean),

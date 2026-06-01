@@ -15,6 +15,18 @@ describe('parseConfig', () => {
     expect(cfg.logLevel).toBe('info')
   })
 
+  it('derives logLevel from NODE_ENV when LOG_LEVEL is unset', () => {
+    const { LOG_LEVEL: _omit, ...noLevel } = base
+    expect(parseConfig({ ...noLevel, NODE_ENV: 'production' }).logLevel).toBe('info')
+    expect(parseConfig({ ...noLevel, NODE_ENV: 'development' }).logLevel).toBe('debug')
+    expect(parseConfig({ ...noLevel, NODE_ENV: 'test' }).logLevel).toBe('debug')
+  })
+
+  it('lets an explicit LOG_LEVEL override the NODE_ENV-derived default (incl. prod)', () => {
+    expect(parseConfig({ ...base, NODE_ENV: 'production', LOG_LEVEL: 'debug' }).logLevel).toBe('debug')
+    expect(parseConfig({ ...base, NODE_ENV: 'development', LOG_LEVEL: 'warn' }).logLevel).toBe('warn')
+  })
+
   it('throws a readable error naming an invalid var', () => {
     expect(() => parseConfig({ ...base, LOG_LEVEL: 'nope' })).toThrow(/LOG_LEVEL/)
   })
