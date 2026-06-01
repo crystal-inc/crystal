@@ -40,6 +40,13 @@ export function maybeCleanupNode(graph: SceneGraphLike, nodeId: string): boolean
   const node = graph.getNode(nodeId);
   if (!node) return false;
   if (!shouldCleanupNode(node)) return false;
+  // Never let a degeneracy sweep destroy real content. `removeNode` is recursive,
+  // so a node that still has children is a (possibly zero-measured) CONTAINER, not
+  // an empty leaf — cleaning it would take its whole subtree with it. Keep it; its
+  // children stay nested. This is the guarantee an import relies on: the page's root
+  // frame holds everything dropped into it, so even if it (or a wrapper) measured as
+  // zero-size, the content it contains never disappears with it.
+  if (graph.getChildIds(nodeId).length > 0) return false;
   graph.removeNode(nodeId);
   return true;
 }
