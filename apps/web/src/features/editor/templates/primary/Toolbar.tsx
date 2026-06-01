@@ -31,8 +31,8 @@ import { useAiToolbarState } from '@/features/editor/ui/toolbar/hooks/useAiToolb
 const COLLAPSED_H = 42; // matches a toolbar pill: h-10 (40) + Pill p-1 (8)
 const EXPANDED_H = 100; // focused composer height (spec)
 const ROW_GAP = 8; // gap-2 — equals the horizontal inter-pill gap
-const RADIUS_MS = 150; // radius (AiChatInput) settles first; height waits this long
-const HEIGHT_MS = 250; // height transition duration
+const RADIUS_MS = 100; // radius (AiChatInput) settles first; height waits this long
+const HEIGHT_MS = 150; // height transition duration
 const CLOSE_MS = HEIGHT_MS + 10; // keep the composer mounted while the close anim runs
 
 export function PrimaryToolbar() {
