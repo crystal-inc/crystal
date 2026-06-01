@@ -66,9 +66,15 @@ Every undoable write goes through `await doc.atomic('Action name', fn)`. `fn` ca
 
 `@repo/ai` is a sub-monorepo in `.private/glaze-ai` — its own pnpm workspace, its own Turborepo pipeline, its own README. It depends on `@repo/workspace`'s surface contract but the surface itself stays pure workspace-domain (scene / selection / viewport / page / tool / awareness / variables — no commands, no AI). `apps/web` wires the two together at workspace bootstrap: a local `installAiFromEnv(surface)` helper maps `VITE_*_API_KEY` env vars to `@repo/ai`'s `AiProviders` shape and calls `installAi(surface, { providers })`. The library never sees Vite-specific names — apps can source keys from env, a server response, or a secrets manager. A conditional mount (`{env.MODE !== 'production' && <AiDevPanel />}`) renders the dev panel. A post-commit hook in this repo auto-bumps the submodule pointer whenever the AI side advances, so the host history stays in lock-step.
 
-**First-time setup.** After `git clone`, run `bash scripts/setup-ai-platform.sh --bootstrap` once — it initializes the submodule, points the workspace at the AI package, sets `core.hooksPath = .githooks`, and runs `pnpm install`. Plain `pnpm install` alone is not enough on a fresh clone: pnpm resolves the workspace (which includes `@repo/ai`) before its own `postinstall` runs, so without the submodule already initialized the resolve step fails.
+**First-time setup.** After `git clone`, run `pnpm setup:submodules --bootstrap` once — it initializes the submodule(s), creates the workspace symlinks, sets `core.hooksPath = .githooks`, and runs `pnpm install`. Plain `pnpm install` alone is not enough on a fresh clone: pnpm resolves the workspace (which includes `@repo/ai`) before its own `postinstall` runs, so without the submodule initialized first the resolve step fails.
 
-**Auto-reconciliation.** Once set up, the tracked hooks in `.githooks/` keep things in sync without manual intervention: `post-checkout` handles fresh worktrees and branch switches, `post-merge` handles `git pull`, `post-rewrite` handles `git pull --rebase` and `git commit --amend`. Each one re-runs the script in its default (no-arg) mode — fast state-reconciliation, no `pnpm install` — when the AI submodule pointer moves, and warns if `pnpm-lock.yaml` changed. Re-running `bash scripts/setup-ai-platform.sh` (without `--bootstrap`) is the escape hatch when state diverges.
+**Staying in sync.** The workspace symlinks self-heal at three layers, so a stale/broken link never reaches a build:
+
+- **Point of use** — `pnpm ensure:links` (cheap, idempotent — verifies in ms, repairs only if broken) runs before every dev/build/test/typecheck (via `pre*` scripts + a Turbo `//#ensure:links` dependency). This is the catch-all: it fixes the links regardless of *how* they broke (branch switch, reset, CI, a submodule-internal merge).
+- **Git hooks** — `.githooks/` `post-checkout`/`post-merge`/`post-rewrite` run `ensure:links` on every branch switch / pull / rebase, and when the submodule pointer actually moves they additionally reconcile (`setup:submodules --update`) and re-sync rules.
+- **Manual** — `pnpm setup:submodules` is the escape hatch.
+
+None of these ever touch a submodule that has local commits or uncommitted changes (`--update` refuses to detach local work), so working on a submodule branch is safe.
 
 ## Stack
 
