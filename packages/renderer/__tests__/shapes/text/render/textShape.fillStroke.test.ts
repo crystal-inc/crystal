@@ -258,6 +258,8 @@ vi.mock('../../../../src/shapes/text/layout', async () => {
 // Mock applyEffects to avoid pulling in Filter classes.
 vi.mock('../../../../src/shapes/applyEffects', () => ({
   applyEffects: vi.fn(),
+  refreshEffectCacheTexture: vi.fn(),
+  isEffectCacheActive: vi.fn(() => false),
 }));
 
 import * as Y from 'yjs';
@@ -298,6 +300,8 @@ function makeNode(extraComponents: Partial<BaseNode['components']> = {}): BaseNo
 function makeContext(): EngineContext {
   return {
     requestRender: vi.fn(),
+    lodFlags: { showText: true, showShadows: true, solidFills: true, showContainerLabels: true },
+    state: { getViewport: () => ({ x: 0, y: 0, scale: 1 }) },
   } as unknown as EngineContext;
 }
 

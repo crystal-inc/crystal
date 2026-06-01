@@ -327,6 +327,7 @@ export function freshRendererHarness(): {
       flush: () => ({
         isEmpty: true,
         nodes: new Set<string>(),
+        nodeTouches: new Map(),
         viewport: false,
         selection: false,
         background: false,
