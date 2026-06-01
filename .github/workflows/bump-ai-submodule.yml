@@ -19,6 +19,12 @@ on:
 jobs:
   bump:
     runs-on: ubuntu-latest
+    # This job is the ONLY sanctioned submodule-pointer bumper. The repo's
+    # pre-commit guard refuses an accidental local bump (devs never bump by
+    # hand); CI opts in explicitly so the bump is never blocked, even if a
+    # future step sets core.hooksPath via `pnpm install`.
+    env:
+      BUMP_SUBMODULE: "1"
     permissions:
       contents: write
       pull-requests: write
