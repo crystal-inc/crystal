@@ -13,7 +13,7 @@ const HIDDEN_TRANSFORM = 'translateX(calc(100% + 24px))';
  *  needle-spikes of lucide's Sparkle). Solid pink, no stroke. */
 function SparkleIcon() {
   return (
-    <svg width={22} height={22} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+    <svg width={15} height={15} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
       <path d="M12 0 C12 6.627 6.627 12 0 12 C6.627 12 12 17.373 12 24 C12 17.373 17.373 12 24 12 C17.373 12 12 6.627 12 0 Z" />
     </svg>
   );
@@ -54,13 +54,13 @@ export function PrimaryTopBar() {
       }}
     >
       <Glass>
-        <div className="flex h-12 w-[280px] items-center justify-between rounded-[18px] px-6 text-ai">
+        <div className="flex h-[50px] w-[200px] items-center justify-between rounded-[18px] px-5 text-ai">
           <SparkleIcon />
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {DOT_DELAYS_MS.map((delay) => (
               <span
                 key={delay}
-                className="h-2.5 w-2.5 animate-bounce rounded-full bg-current"
+                className="h-1 w-1 animate-bounce rounded-full bg-current"
                 style={{ animationDelay: `${delay}ms` }}
               />
             ))}
