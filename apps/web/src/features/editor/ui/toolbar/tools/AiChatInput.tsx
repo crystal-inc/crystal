@@ -1,39 +1,34 @@
-import { useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import { useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { ArrowUp, Plus } from 'lucide-react'
 import { Glass } from '@repo/ui-kit/containers/Glass'
+import { cn } from '@repo/ui-kit/utils/cn'
 import { useAiAgent } from '@/features/editor/core/hooks'
 
-// ~5 lines at text-sm / leading-5 (20px) before the textarea starts scrolling.
-const MAX_TEXTAREA_HEIGHT = 100
+interface AiChatInputProps {
+  /** Focused/expanded layout (100px, plus button, bottom action bar). */
+  expanded?: boolean
+  onFocus?: () => void
+  onBlur?: () => void
+}
 
-/** AI composer — glass card with an auto-growing prompt field and a bottom
- *  action bar (add placeholder + send). Replaces the old single-line pill. */
-export function AiChatInput() {
+/** AI composer. One persistent textarea fills the glass card; the `+`/`↑`
+ *  controls are absolutely positioned and move between the collapsed (single
+ *  row, arrow inline-right) and expanded (textarea + bottom action bar)
+ *  arrangements via class toggles — the textarea node never remounts, so focus
+ *  survives the expand (blur would otherwise collapse it instantly). */
+export function AiChatInput({ expanded = false, onFocus, onBlur }: AiChatInputProps) {
   const [value, setValue] = useState('')
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
   const { start, available, status } = useAiAgent()
   const isEmpty = value.trim().length === 0
   const disabled = isEmpty || !available || status === 'running'
-
-  // Reset to a single row then grow to content height, capped at the max.
-  const autoGrow = () => {
-    const el = textareaRef.current
-    if (!el) return
-    el.style.height = '0px'
-    el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`
-  }
 
   const send = () => {
     if (disabled) return
     void start(value)
     setValue('')
-    requestAnimationFrame(autoGrow)
   }
 
-  const onChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
-    setValue(e.target.value)
-    autoGrow()
-  }
+  const onChange = (e: ChangeEvent<HTMLTextAreaElement>) => setValue(e.target.value)
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -44,35 +39,59 @@ export function AiChatInput() {
 
   return (
     <Glass>
-      <div className="flex flex-col w-full rounded-[20px] px-3.5 pt-3 pb-2 gap-1.5">
+      <div
+        className={cn(
+          'relative w-full h-full overflow-hidden transition-[border-radius] duration-300 ease-out',
+          expanded ? 'rounded-[16px]' : 'rounded-full',
+        )}
+      >
         <textarea
-          ref={textareaRef}
-          rows={1}
           value={value}
           onChange={onChange}
           onKeyDown={onKeyDown}
-          placeholder={available ? 'Co chcesz zmienić lub utworzyć?' : 'AI niedostępne'}
-          style={{ maxHeight: MAX_TEXTAREA_HEIGHT }}
-          className="resize-none bg-transparent outline-none w-full text-sm leading-5 text-foreground placeholder:text-foreground/40 overflow-y-auto"
+          onFocus={onFocus}
+          onBlur={onBlur}
+          placeholder={available ? 'Ask for anything' : 'AI niedostępne'}
+          className={cn(
+            'absolute resize-none bg-transparent outline-none text-sm leading-5',
+            'text-foreground placeholder:text-foreground/40 overflow-y-auto',
+            expanded
+              ? 'left-3.5 right-3.5 top-3 bottom-11'
+              : 'left-3.5 right-12 top-1/2 -translate-y-1/2 h-5',
+          )}
         />
-        <div className="flex items-center justify-between">
+
+        {/* Send — inline-right when collapsed, bottom-right when expanded. */}
+        <button
+          type="button"
+          onClick={send}
+          disabled={disabled}
+          title="Wyślij"
+          className={cn(
+            'absolute flex items-center justify-center w-8 h-8 rounded-full',
+            'text-foreground-secondary hover:bg-surface-hover hover:text-ai',
+            'transition-colors duration-200 cursor-pointer shrink-0',
+            'disabled:opacity-40 disabled:pointer-events-none',
+            expanded ? 'right-2 bottom-2' : 'right-2 top-1/2 -translate-y-1/2',
+          )}
+        >
+          <ArrowUp size={16} strokeWidth={2} />
+        </button>
+
+        {/* Plus — placeholder only, expanded layout only. */}
+        {expanded && (
           <button
             type="button"
             title="Dodaj"
-            className="flex items-center justify-center w-8 h-8 rounded-full text-foreground-secondary hover:bg-surface-hover hover:text-ai transition-colors duration-200 cursor-pointer shrink-0"
+            className={cn(
+              'absolute left-2 bottom-2 flex items-center justify-center w-8 h-8 rounded-full',
+              'text-foreground-secondary hover:bg-surface-hover hover:text-ai',
+              'transition-colors duration-200 cursor-pointer shrink-0',
+            )}
           >
             <Plus size={18} strokeWidth={2} />
           </button>
-          <button
-            type="button"
-            onClick={send}
-            disabled={disabled}
-            title="Wyślij"
-            className="flex items-center justify-center w-8 h-8 rounded-full text-foreground-secondary hover:bg-surface-hover hover:text-ai transition-colors duration-200 cursor-pointer shrink-0 disabled:opacity-40 disabled:pointer-events-none"
-          >
-            <ArrowUp size={16} strokeWidth={2} />
-          </button>
-        </div>
+        )}
       </div>
     </Glass>
   )
