@@ -246,6 +246,24 @@ export interface WorkspaceControls {
    * vision features.
    */
   snapshot?(nodeId: string, options?: SnapshotOptions): Promise<string | null>;
+  /**
+   * Force-load and wait for every font the active page's text uses to be baked
+   * into the renderer's MSDF atlas, so text paints its REAL font immediately
+   * instead of racing the async load/bake (which can flash blank or fall back).
+   * Resolves when all used fonts are ready OR `timeoutMs` elapses (whichever
+   * first) — callers proceed regardless so a stuck/unavailable font never hangs
+   * the flow. OPTIONAL — headless/test surfaces omit it. Used by the AI replay
+   * to prewarm fonts during the phase-1 pulse before revealing text.
+   */
+  awaitFontsReady?(options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<void>;
+  /**
+   * Report whether a generation is in progress (an agent run or a sample
+   * replay), so the host can show its generation indicator for the WHOLE run —
+   * from the first call with `true` until the matching `false`. Session-state,
+   * per-user. OPTIONAL — headless/test surfaces omit it; callers invoke it
+   * defensively (`controls.setGenerating?.(true)`).
+   */
+  setGenerating?(on: boolean): void;
 }
 
 // ── The full surface ─────────────────────────────────────────────

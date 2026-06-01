@@ -3,13 +3,8 @@ import type { SavedSampleMeta, WorkspaceSavedSamples } from '@repo/workspace/sur
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { deepCloneSubtree } from '@repo/engine/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import { useAiAgentStore } from '@/features/editor/core/stores/aiAgent';
 
 export const SAMPLES_PAGE_NAME = '__samples__';
-
-// Minimum time the generation indicator stays up after a replay — the clone +
-// commit is near-instant, so without a floor the bar would only flash.
-const REPLAY_INDICATOR_MS = 1500;
 
 /**
  * Clone a subtree for a saved sample. `instance` markers are KEPT: an instance's
@@ -99,17 +94,9 @@ export function createSavedSamples(doc: WorkspaceDoc): WorkspaceSavedSamples {
       const clones = cloneForSample(page.sceneGraph, id);
       if (clones.length === 0) return null;
       const newRootId = clones[0]!.id;
-      // Surface the generation indicator: replaying a sample reads as the same
-      // activity as an agent run. Cleared on a fire-and-forget timer so the
-      // returned id isn't delayed for the caller.
-      useAiAgentStore.getState().setReplaying(true);
-      try {
-        await doc.atomic('Replay sample', () => {
-          for (const c of clones) dest.sceneGraph.addNode(c, c.parentId);
-        });
-      } finally {
-        setTimeout(() => useAiAgentStore.getState().setReplaying(false), REPLAY_INDICATOR_MS);
-      }
+      await doc.atomic('Replay sample', () => {
+        for (const c of clones) dest.sceneGraph.addNode(c, c.parentId);
+      });
       return newRootId;
     },
   };

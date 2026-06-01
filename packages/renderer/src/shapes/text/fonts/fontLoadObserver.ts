@@ -42,7 +42,7 @@
  */
 import { fontTupleKey, scanDocFonts } from '@repo/engine/nodes';
 import { getRegistered } from '../harfbuzzjs/fontRegistry';
-import { hasMsdfFont, findNearestMsdfInFamily } from '../msdf';
+import { hasMsdfFont } from '../msdf';
 import type { FontLoader } from './fontLoader';
 import { attachTextNodeProbe, type SceneLike } from './textNodeProbe';
 
@@ -86,16 +86,16 @@ export function attachFontLoadObserver(
         attempted.delete(key);
         continue;
       }
-      // ANY variant of this family already has MSDF — the family was
-      // bootstrapped, the exact tuple just hasn't finished baking yet.
-      // Example: Inter Regular has registered + baked but Inter italic
-      // bake is still in flight (kicked off by `bootstrapInterFromMsdf`
-      // registering the italic TTF). Firing `ensureFontLoaded` here would
-      // either no-op (the
-      // loader's in-flight coalesce) OR — worse — race against the
-      // bundled bootstrap and double-register from fontsource. Skip.
-      if (findNearestMsdfInFamily(font.family, font.weight, font.italic)) continue;
-      // No MSDF anywhere for the family, but the harfbuzzjs font handle is
+      // NOTE: we intentionally do NOT skip here just because a DIFFERENT weight
+      // of this family already has MSDF. The renderer's glyph dispatch requires
+      // the EXACT (family, weight, italic) tuple to be baked — it does not fall
+      // back to the nearest baked weight — so a used weight whose sibling is
+      // already baked (e.g. Manrope 500 alongside a baked Manrope 700) must still
+      // be loaded, or its runs paint blank. The exact-tuple guards (`hasMsdfFont`
+      // above + `getRegistered` below) plus the loader's own in-flight coalesce
+      // and the `attempted` dedup prevent any double-fetch / bundled-bootstrap
+      // race (e.g. Inter italic still baking → `getRegistered` true → skip below).
+      // No MSDF for the exact tuple, but the harfbuzzjs font handle is
       // already registered (e.g. picker-loaded font whose bake hasn't
       // completed). The SDF prewarm bridge is already wired against that
       // registration — skip to avoid double-firing the loader. Clear the dedup

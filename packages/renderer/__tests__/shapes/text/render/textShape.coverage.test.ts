@@ -214,17 +214,17 @@ describe('TextShape — per-codepoint coverage latches hasMissingFontRuns', () =
     // latched true via hasMissingFontRuns).
     probeState.nextMissingCharsCount = 1;
     const shape = new TextShape(makeNode(), makeContext());
-    shape.init();
-    shape.update(shape['node']);
-    expect(buildSpy).toHaveBeenCalledTimes(1);
+    shape.init(); // onCreate now paints on creation → build #1 (sets the latch).
+    shape.update(shape['node']); // latch forces a rebuild w/o state change → build #2.
+    expect(buildSpy).toHaveBeenCalledTimes(2);
 
     // Pass 2 — simulate the bake/append landing. Coverage now complete.
     probeState.nextMissingCharsCount = 0;
     shape.update(shape['node']);
-    // Without the per-codepoint latch, pass 2 would not have called buildSpy
-    // again (state unchanged, dirty would have been false). With the latch,
-    // pass 1's missingCharsCount=1 forces dirty=true on the NEXT update.
-    expect(buildSpy).toHaveBeenCalledTimes(2);
+    // Without the per-codepoint latch, this update would not have called
+    // buildSpy again (state unchanged, dirty false). With the latch, the prior
+    // pass's missingCharsCount=1 forces dirty=true on this update → build #3.
+    expect(buildSpy).toHaveBeenCalledTimes(3);
   });
 
   it('with missingCharsCount === 0 throughout, the next onUpdate short-circuits (no extra dispatch)', () => {
