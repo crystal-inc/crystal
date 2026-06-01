@@ -20,9 +20,8 @@ interface AiToolProps {
   onClick?: () => void
 }
 
-/** Intentionally does NOT read the toolbar `compact` variant — the AI pill
- *  keeps its full size in row 1 next to the chat input regardless of whether
- *  the tool row is in its compact paseczek state. */
+/** AI sparkle — a normal solo pill at the right end of the static toolbar.
+ *  Pink (ai-icon-gradient) when AI mode is active, neutral otherwise. */
 export function AiTool({ active = false, onClick }: AiToolProps) {
   return (
     <button
