@@ -3,27 +3,38 @@ import type { SavedSampleMeta, WorkspaceSavedSamples } from '@repo/workspace/sur
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { deepCloneSubtree } from '@repo/engine/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useAiAgentStore } from '@/features/editor/core/stores/aiAgent';
 
 export const SAMPLES_PAGE_NAME = '__samples__';
 
+// Minimum time the generation indicator stays up after a replay — the clone +
+// commit is near-instant, so without a floor the bar would only flash.
+const REPLAY_INDICATOR_MS = 1500;
+
 /**
- * Clone a subtree for a saved sample, STRIPPING the component-system markers
- * (`instance` / `component` / `componentSet`) so the clone is a plain, editable
- * subtree of frames.
+ * Clone a subtree for a saved sample. `instance` markers are KEPT: an instance's
+ * content is a snapshot of its active variant, which lives on the page (under its
+ * ComponentSet) — `deepCloneSubtree` copies the `activeVariantId` verbatim, so a
+ * cloned instance still resolves against that live variant and the renderer's
+ * InstanceRenderer paints it. Stripping the instance marker (an earlier attempt to
+ * fix a replay freeze that turned out to be an unrelated viewport-animation bug)
+ * turned instances into empty frames and DROPPED their visible content (e.g. the
+ * images inside avatar/logo components). So we no longer strip it.
  *
- * Why: `deepCloneSubtree` copies an `instance`'s `activeVariantId` / `mainComponentId`
- * VERBATIM (it only remaps `parentId`), so a cloned instance still points at the
- * ORIGINAL variant. When such a clone is committed onto the active page, the
- * renderer's InstanceRenderer synchronously `generateTexture`s the (mis-referenced)
- * variant subtree per instance — on a component-heavy design (e.g. a .fig import)
- * that thrashes / recurses and hard-freezes the tool. A saved sample is a flat
- * snapshot for replay, not a live component, so we drop the markers: the clone
- * renders as ordinary frames (its children — the flattened content — are kept).
+ * `component` / `componentSet` markers ARE stripped: a saved sample is a flat
+ * snapshot, not a live component set, and keeping those would register a duplicate
+ * ComponentSet (with fresh ids) on commit. A plain screen design contains neither
+ * (its variants live elsewhere), so this is defensive insurance with no effect on
+ * the common case.
+ *
+ * Caveat: because instances resolve against the live variant, a sample replayed on
+ * a page that lacks the original ComponentSet renders those instances blank. Making
+ * the snapshot fully self-contained (detaching instances at clone time) is a future
+ * improvement — for now replay onto the originating page is 1:1.
  */
 function cloneForSample(graph: SceneGraphLike, rootId: string) {
   const clones = deepCloneSubtree(graph, rootId);
   for (const c of clones) {
-    delete c.components.instance;
     delete c.components.component;
     delete c.components.componentSet;
   }
@@ -88,9 +99,17 @@ export function createSavedSamples(doc: WorkspaceDoc): WorkspaceSavedSamples {
       const clones = cloneForSample(page.sceneGraph, id);
       if (clones.length === 0) return null;
       const newRootId = clones[0]!.id;
-      await doc.atomic('Replay sample', () => {
-        for (const c of clones) dest.sceneGraph.addNode(c, c.parentId);
-      });
+      // Surface the generation indicator: replaying a sample reads as the same
+      // activity as an agent run. Cleared on a fire-and-forget timer so the
+      // returned id isn't delayed for the caller.
+      useAiAgentStore.getState().setReplaying(true);
+      try {
+        await doc.atomic('Replay sample', () => {
+          for (const c of clones) dest.sceneGraph.addNode(c, c.parentId);
+        });
+      } finally {
+        setTimeout(() => useAiAgentStore.getState().setReplaying(false), REPLAY_INDICATOR_MS);
+      }
       return newRootId;
     },
   };
