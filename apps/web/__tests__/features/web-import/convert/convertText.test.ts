@@ -67,16 +67,11 @@ describe('convertText', () => {
     expect(marks.textCase).toBeUndefined();
   });
 
-  it('emits a bold (700) fontWeight mark + italic when captured', () => {
+  it('emits the captured fontWeight + italic faithfully', () => {
+    expect(readDoc(textNode({ characters: 'Light', fontWeight: 300 })).marks.fontWeight).toBe(300);
     const { marks } = readDoc(textNode({ characters: 'Bold', fontWeight: 700, fontStyle: 'italic' }));
     expect(marks.fontWeight).toBe(700);
     expect(marks.fontStyle).toBe('italic');
-  });
-
-  it('snaps captured weight to the bundled Inter weights: >=600 → 700, else none (400)', () => {
-    expect(readDoc(textNode({ characters: 'semibold', fontWeight: 600 })).marks.fontWeight).toBe(700);
-    expect(readDoc(textNode({ characters: 'light', fontWeight: 300 })).marks.fontWeight).toBeUndefined();
-    expect(readDoc(textNode({ characters: 'medium', fontWeight: 500 })).marks.fontWeight).toBeUndefined();
   });
 
   it('omits fontWeight / fontStyle marks for regular upright text', () => {
