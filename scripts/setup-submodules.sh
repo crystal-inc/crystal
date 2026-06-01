@@ -60,7 +60,9 @@ if [ "${#SUBMODULES[@]}" -gt 0 ]; then
       git submodule update --init "$sub"
     elif [ "$DO_UPDATE" = "1" ]; then
       if submodule_has_local_work "$sub"; then
-        echo "[setup] $sub has local work ($(git -C "$sub" branch --show-current 2>/dev/null || echo detached)) — NOT updating (refusing to detach)"
+        # --show-current is empty (exit 0) on a detached HEAD, so `||` won't fire.
+        branch="$(git -C "$sub" branch --show-current 2>/dev/null || true)"
+        echo "[setup] $sub has local work (${branch:-detached}) — NOT updating (refusing to detach)"
       else
         echo "[setup] $sub clean — updating to recorded pointer"
         git submodule update "$sub"
