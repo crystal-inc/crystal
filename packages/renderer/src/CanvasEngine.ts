@@ -15,6 +15,13 @@ import { LocalScene } from '@repo/engine/scene';
 // Maximize bezier curve tessellation quality for smooth squircle corners.
 GraphicsContextSystem.defaultOptions.bezierSmoothness = 0.99;
 
+/**
+ * Hard cap on consecutive recovery frames. Past this we stop re-scheduling renders
+ * so a deterministic crash can't busy-loop markAll()+render every frame — the canvas
+ * holds its last good frame and the rAF loop stays responsive.
+ */
+const MAX_RENDER_RECOVERY_FRAMES = 12;
+
 export class CanvasEngine {
   private app: Application | null = null;
   private context: EngineContext | null = null;
@@ -23,6 +30,13 @@ export class CanvasEngine {
   private plugins = new Map<string, EnginePlugin>();
   private textEditing: TextEditingShim | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  /**
+   * Generic render-crash recovery state. A PixiJS stage render can throw
+   * mid-pass and corrupt renderer-internal pooled state, blanking the WHOLE
+   * canvas every frame thereafter. `renderFailures` counts CONSECUTIVE crashes
+   * (reset on the first clean frame). See `recoverFromRenderCrash`.
+   */
+  private renderFailures = 0;
   private container: HTMLDivElement | null = null;
   private destroyed = false;
   private needsStageRender = false;
@@ -220,10 +234,43 @@ export class CanvasEngine {
       this.needsStageRender = false;
       try {
         this.app.renderer.render(this.app.stage);
-      } catch {
-        // Intentionally swallow: next frame retries with fresh state.
+        // A clean frame means any prior corruption is gone — reset the counter
+        // so a future transient crash gets the full generic-recovery budget again.
+        if (this.renderFailures > 0) this.renderFailures = 0;
+      } catch (err) {
+        this.recoverFromRenderCrash(err);
       }
     }
+  }
+
+  /**
+   * Generic, type-agnostic recovery for a PixiJS stage-render exception — we never
+   * inspect what threw. A render can abort mid-pass and leave renderer-internal
+   * state half-built, blanking the WHOLE canvas every frame after. Force a full
+   * `markAll()` re-sync so the render groups rebuild from scratch and retry next
+   * frame; a one-off transient fault clears this way.
+   *
+   * The KNOWN deterministic crash — live `BlurFilter`s on shadow containers
+   * corrupting PixiJS's batcher mid-build (`Batcher.break` → `null.textures`) — is
+   * PREVENTED at the source: shadows are baked to a texture (`cacheAsTexture`, see
+   * `applyEffects`) so no live shadow filter runs during frame collection. We do NOT
+   * flush PixiJS's resource pools here: it doesn't help a per-build-regenerating
+   * corruption and is actively harmful — it destroys in-use pooled textures and
+   * bricks the renderer.
+   *
+   * `renderFailures` resets on the first clean frame, so a future transient crash
+   * gets the full budget again. A hard frame cap stops a deterministic crash from
+   * busy-looping markAll()+render every frame: past it we stop re-scheduling, so the
+   * canvas holds its last good frame and the rAF loop + rest of the app stay
+   * fully responsive.
+   */
+  private recoverFromRenderCrash(err: unknown): void {
+    this.renderFailures += 1;
+    if (this.renderFailures > MAX_RENDER_RECOVERY_FRAMES) return;
+
+    console.warn(`Canvas render failed (attempt ${this.renderFailures}); re-syncing:`, err);
+    this.dirtyTracker?.markAll();
+    this.needsStageRender = true;
   }
 
   public getLocalScene(): LocalScene | null {
