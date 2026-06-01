@@ -41,7 +41,7 @@ export function AiChatInput({ expanded = false, onFocus, onBlur }: AiChatInputPr
     <Glass>
       <div
         className={cn(
-          'relative w-full h-full overflow-hidden transition-[border-radius] duration-100 ease-out',
+          'relative w-full h-full overflow-hidden transition-[border-radius] duration-75 ease-out',
           expanded ? 'rounded-[16px]' : 'rounded-full',
         )}
       >
