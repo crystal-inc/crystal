@@ -26,8 +26,8 @@ function SparkleIcon() {
  *  right panel). Only rendered WHILE the agent is generating; the three dots
  *  bounce as a typing indicator. No generation → nothing renders. */
 export function PrimaryTopBar() {
-  const { status } = useAiAgent();
-  if (status !== 'running') return null;
+  const { generating } = useAiAgent();
+  if (!generating) return null;
 
   return (
     <Glass>

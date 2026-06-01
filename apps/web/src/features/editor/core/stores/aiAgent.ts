@@ -22,6 +22,12 @@ interface AiAgentState {
   /** The `runAgent` from the installed AI handle; null when AI isn't available. */
   runAgentFn: RunAgentFn | null;
   status: AgentStatus;
+  /**
+   * True while a saved sample is being replayed. Replay isn't an agent run, but
+   * it should surface the SAME generation indicator, so the top-bar gate reads
+   * `status === 'running' || replaying` (via `useAiAgent().generating`).
+   */
+  replaying: boolean;
   events: AgentEvent[];
   prompt: string;
   controller: AbortController | null;
@@ -35,6 +41,8 @@ interface AiAgentState {
 
   setAiMode: (on: boolean) => void;
   toggleAiMode: () => void;
+  /** Toggle the replay-in-progress flag (drives the generation indicator). */
+  setReplaying: (on: boolean) => void;
   setRunAgent: (fn: RunAgentFn | null) => void;
   start: (prompt: string) => Promise<void>;
   stop: () => void;
@@ -52,6 +60,7 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
   aiMode: false,
   runAgentFn: null,
   status: 'idle',
+  replaying: false,
   events: [],
   prompt: '',
   controller: null,
@@ -59,6 +68,8 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
 
   setAiMode: (on) => set({ aiMode: on }),
   toggleAiMode: () => set((s) => ({ aiMode: !s.aiMode })),
+
+  setReplaying: (on) => set({ replaying: on }),
 
   setRunAgent: (fn) => set({ runAgentFn: fn }),
 

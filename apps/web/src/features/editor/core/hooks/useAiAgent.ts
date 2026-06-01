@@ -7,10 +7,14 @@ import { useAiAgentStore } from '@/features/editor/core/stores/aiAgent';
  */
 export function useAiAgent() {
   const status = useAiAgentStore((s) => s.status);
+  const replaying = useAiAgentStore((s) => s.replaying);
   const events = useAiAgentStore((s) => s.events);
   const available = useAiAgentStore((s) => s.runAgentFn !== null);
   const start = useAiAgentStore((s) => s.start);
   const stop = useAiAgentStore((s) => s.stop);
   const clear = useAiAgentStore((s) => s.clear);
-  return { status, events, available, start, stop, clear };
+  // `generating` is true for either source of activity — an agent run OR a saved
+  // sample replay — so the generation indicator covers both.
+  const generating = status === 'running' || replaying;
+  return { status, generating, events, available, start, stop, clear };
 }
