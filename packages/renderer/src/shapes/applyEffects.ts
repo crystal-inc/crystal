@@ -122,6 +122,9 @@ export function applyEffects(
         if (effect.radius > 0) {
           const blur = createBlur(effect.radius, effect.offset);
           sc.filters = [blur];
+          // Bake the filter to a texture (see createShadowContainer for why) —
+          // avoids the per-frame batcher crash from live shadow BlurFilters.
+          sc.cacheAsTexture(true);
         }
 
         // Inner shadows go on top of the shape (they overlay inside)
@@ -179,6 +182,16 @@ function createShadowContainer(effect: Effect, node: BaseNode): Container {
   if (effect.radius > 0) {
     const blur = createBlur(effect.radius, effect.offset, spread);
     sc.filters = [blur];
+    // Bake the blurred shadow to a texture so its BlurFilter runs ONCE (at cache
+    // time) instead of every frame. A live BlurFilter is re-evaluated during
+    // PixiJS's per-frame renderable collection; with several shadows in a scene
+    // (an imported web page) that path deterministically corrupts PixiJS's batcher
+    // (`Batcher.break` reads a null `batch.textures`), throwing mid-render and
+    // blanking the WHOLE canvas every frame. cacheAsTexture composites a baked
+    // texture instead, so the crash-prone live-filter collection never runs — and
+    // it's faster (blurred once, not per frame). The container is a throwaway
+    // rebuilt on effect/size change, so the bake refreshes automatically.
+    sc.cacheAsTexture(true);
   }
 
   return sc;
