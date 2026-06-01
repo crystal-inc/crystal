@@ -215,9 +215,8 @@ export function applyEffects(
         if (effect.radius > 0) {
           const blur = createBlur(effect.radius, effect.offset);
           sc.filters = [blur];
-          // Bake the filter for CONTAINER nodes only (see createShadowContainer) — leaf
-          // shapes are covered by the whole-container texture cache.
-          if (getParentingConfig(node).acceptsChildren) sc.cacheAsTexture(true);
+          // BlurFilter caching is decided centrally by `syncShadowFallbackCache` (baked only
+          // when the whole container isn't texture-cached).
         }
 
         // Inner shadows go on top of the shape (they overlay inside)
@@ -279,8 +278,37 @@ function emptyEntry(): CacheEntry {
 }
 
 /**
- * Enable `cacheAsTexture` on a leaf shape with visible effects, when within the
- * texture cap. Updates `entry.cached` / `entry.cacheResolution` in place.
+ * Keep filtered shadow children safe from the batcher crash whenever the whole-container
+ * cache is NOT active.
+ *
+ * A shadow child (`createShadowContainer` / the inner-shadow branch) carries a live
+ * `BlurFilter`. When the whole leaf container IS texture-cached, that filter is baked with
+ * it. But when the container is NOT cached — a CONTAINER node (its live children must not
+ * freeze into a texture) or a leaf whose padded texture exceeds the GPU cap (a large
+ * shadowed image, especially zoomed in) — the live filter would be collected during
+ * PixiJS's per-frame renderable pass and deterministically corrupt the batcher
+ * (`Batcher.break` → null `batch.textures`), blanking the whole canvas. So bake each
+ * filtered shadow child on its own exactly when the container cache is off, and drop that
+ * per-child cache when the container cache takes over (so an in-cap leaf is never
+ * nested/double-cached). Invariant: no shadow child ever has a live filter at collection.
+ */
+function syncShadowFallbackCache(shadowContainers: Container[], containerCached: boolean): void {
+  for (const sc of shadowContainers) {
+    const hasFilter = Array.isArray(sc.filters) ? sc.filters.length > 0 : !!sc.filters;
+    if (!hasFilter) continue; // radius 0 → no live filter → no crash risk
+    if (containerCached) {
+      if (sc.isCachedAsTexture) sc.cacheAsTexture(false);
+    } else if (!sc.isCachedAsTexture) {
+      sc.cacheAsTexture(true);
+    }
+  }
+}
+
+/**
+ * Texture-cache a leaf shape with visible effects when within the GPU cap, updating
+ * `entry.cached` / `entry.cacheResolution` in place. Always reconciles the per-shadow
+ * fallback (`syncShadowFallbackCache`) so no shadow child is left with a live filter when
+ * the whole-container cache is declined (CONTAINER node, or oversized leaf).
  */
 function enableTextureCacheIfEligible(
   container: Container,
@@ -289,22 +317,22 @@ function enableTextureCacheIfEligible(
   scale: number,
   entry: CacheEntry,
 ): void {
-  if (!shouldCacheShape(node, visibleEffects)) return;
+  const eligible = shouldCacheShape(node, visibleEffects);
+  const resolution = eligible ? steppedCacheResolution(scale) : 0;
+  const containerCache = eligible && cacheBoundsWithinCap(node, resolution);
 
-  const resolution = steppedCacheResolution(scale);
-  if (!cacheBoundsWithinCap(node, resolution)) {
-    // Oversized at this resolution → fall back to the live filter.
-    if (entry.cached) {
-      container.cacheAsTexture(false);
-      entry.cached = false;
-      entry.cacheResolution = 0;
-    }
-    return;
+  if (containerCache) {
+    container.cacheAsTexture({ resolution, antialias: true });
+    entry.cached = true;
+    entry.cacheResolution = resolution;
+  } else if (entry.cached) {
+    // Was cached, now ineligible (e.g. zoomed past the cap) → back to a live container.
+    container.cacheAsTexture(false);
+    entry.cached = false;
+    entry.cacheResolution = 0;
   }
 
-  container.cacheAsTexture({ resolution, antialias: true });
-  entry.cached = true;
-  entry.cacheResolution = resolution;
+  syncShadowFallbackCache(entry.shadowContainers, entry.cached);
 }
 
 /**
@@ -324,13 +352,14 @@ function refreshCacheResolution(
 
   const visible = effects.filter((e) => e.visible);
   if (!shouldCacheShape(node, visible)) {
-    // No longer cache-eligible (e.g. lost all visible effects via key path) —
-    // teardown handled elsewhere; nothing to refresh.
+    // Not eligible for the whole-container cache (a CONTAINER node, or no visible effects).
     if (entry.cached) {
       container.cacheAsTexture(false);
       entry.cached = false;
       entry.cacheResolution = 0;
     }
+    // Keep each filtered shadow child individually baked (no live filter).
+    syncShadowFallbackCache(entry.shadowContainers, entry.cached);
     return;
   }
 
@@ -371,15 +400,9 @@ function createShadowContainer(effect: Effect, node: BaseNode): Container {
   if (effect.radius > 0) {
     const blur = createBlur(effect.radius, effect.offset, spread);
     sc.filters = [blur];
-    // Bake the blurred shadow to a texture so its BlurFilter runs ONCE instead of every
-    // frame. A live BlurFilter is re-evaluated during PixiJS's per-frame renderable
-    // collection; with several shadows in a scene (an imported web page) that path
-    // deterministically corrupts PixiJS's batcher (`Batcher.break` reads a null
-    // `batch.textures`) and blanks the WHOLE canvas. For LEAF shapes the whole container
-    // is texture-cached by `enableTextureCacheIfEligible` (which bakes this shadow with it),
-    // so only bake here for CONTAINER nodes — whose container is NOT cached (it hosts live
-    // children that must stay live), where this shadow's filter would otherwise run live.
-    if (getParentingConfig(node).acceptsChildren) sc.cacheAsTexture(true);
+    // Whether this BlurFilter is baked to a texture (so it never runs live → no batcher
+    // crash) is decided centrally by `syncShadowFallbackCache`: baked individually only when
+    // the whole container isn't texture-cached (a CONTAINER node, or an oversized leaf).
   }
 
   return sc;

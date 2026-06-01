@@ -1,8 +1,10 @@
 // packages/renderer/__tests__/shapes/effectsCache.test.ts
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { Container } from 'pixi.js';
 import { createNode } from '@repo/engine/nodes';
 import type { Effect } from '@repo/paint';
 import {
+  applyEffects,
   computeCacheKey,
   steppedCacheResolution,
   shouldCacheShape,
@@ -178,5 +180,43 @@ describe('cacheBoundsWithinCap', () => {
       effects: { effects: [dropShadow({ radius: 100 })] },
     });
     expect(cacheBoundsWithinCap(padded, 1)).toBe(false);
+  });
+});
+
+describe('applyEffects — shadow crash-prevention invariant', () => {
+  // The blank-canvas bug: a shadow child's LIVE BlurFilter, collected during the stage
+  // render, deterministically corrupts PixiJS's batcher. The invariant every path must
+  // keep: a filtered shadow child is NEVER live — it's either inside a cached whole
+  // container OR cached on its own.
+  const shadowChild = (container: Container): Container | undefined =>
+    container.children.find((c) => c.label === '__shadow') as Container | undefined;
+
+  it('in-cap LEAF → whole container cached, shadow NOT separately cached (no nesting)', () => {
+    const node = createNode('rect', { transform: { width: 100, height: 100 } });
+    const container = new Container();
+    const cached = applyEffects(container, [dropShadow()], node, 1);
+    expect(cached).toBe(true);
+    expect(container.isCachedAsTexture).toBe(true);
+    expect(shadowChild(container)?.isCachedAsTexture).toBe(false);
+  });
+
+  it('OVERSIZED LEAF (whole-container cache declined) → shadow individually cached, never live', () => {
+    // 3000-wide leaf at zoom 2× → padded texture over the 4096 cap → container cache declined.
+    // Regression guard: the per-shadow fallback must still bake it (no live BlurFilter).
+    const node = createNode('rect', { transform: { width: 3000, height: 200 } });
+    const container = new Container();
+    const cached = applyEffects(container, [dropShadow()], node, 2);
+    expect(cached).toBe(false);
+    expect(container.isCachedAsTexture).toBe(false);
+    expect(shadowChild(container)?.isCachedAsTexture).toBe(true);
+  });
+
+  it('CONTAINER node (frame) → shadow individually cached (live children stay live)', () => {
+    const node = createNode('frame', { transform: { width: 100, height: 100 } });
+    const container = new Container();
+    const cached = applyEffects(container, [dropShadow()], node, 1);
+    expect(cached).toBe(false);
+    expect(container.isCachedAsTexture).toBe(false);
+    expect(shadowChild(container)?.isCachedAsTexture).toBe(true);
   });
 });
