@@ -8,7 +8,7 @@ import {
   GENERATION_STATUS_FONT_PX,
   GENERATION_STATUS_LABEL_COLOR_LIGHT,
   GENERATION_STATUS_LABEL_COLOR_DARK,
-  GENERATION_STATUS_OFFSET_PX,
+  CONTAINER_LABEL_GAP_PX,
   GENERATION_LOADER_DOT_RADIUS,
   GENERATION_LOADER_DOT_GAP,
   GENERATION_LOADER_DOT_COUNT,
@@ -68,6 +68,9 @@ export class GenerationStatusRenderer extends BaseRenderer {
     });
     this.text.interactive = false;
     this.text.visible = false;
+    // Bottom-left anchor so the status sits on the same baseline as the
+    // container label it replaces (just above the frame's top edge).
+    this.text.anchor.set(0, 1);
     context.layers.ui.addChild(this.text);
 
     this.offKeyed = context.presence.subscribeKeyed(AI_STATUS_KEY_PATTERN, (_userId, key, value) => {
@@ -138,21 +141,24 @@ export class GenerationStatusRenderer extends BaseRenderer {
 
     const light = this.context.state.getTheme().theme === 'light';
 
-    // Header (top-left), bottom edge GENERATION_STATUS_OFFSET_PX above the frame top.
+    // "Generating …" sits exactly where the container label would — bottom-left
+    // anchored, its baseline `CONTAINER_LABEL_GAP_PX` above the frame's top edge.
+    // The container label for this frame is suppressed while generating, so this
+    // replaces it rather than stacking above it.
     text.text = marker.label;
     text.style.fill = light ? GENERATION_STATUS_LABEL_COLOR_LIGHT : GENERATION_STATUS_LABEL_COLOR_DARK;
     text.visible = true;
     text.x = fb.x;
-    text.y = fb.y - GENERATION_STATUS_OFFSET_PX - GENERATION_STATUS_FONT_PX;
+    text.y = fb.y - CONTAINER_LABEL_GAP_PX;
 
-    // 3-dot loader (top-right), vertically centered on the header.
+    // 3-dot loader at the frame's right edge, vertically centered on the label row.
     const R = GENERATION_LOADER_DOT_RADIUS;
     const GAP = GENERATION_LOADER_DOT_GAP;
     const count = GENERATION_LOADER_DOT_COUNT;
     const idx = loaderDotIndex(this.elapsedMs, GENERATION_LOADER_STEP_MS, count);
     const colors = dotColors(idx, count);
 
-    const cy = fb.y - GENERATION_STATUS_OFFSET_PX - GENERATION_STATUS_FONT_PX + GENERATION_STATUS_FONT_PX / 2;
+    const cy = text.y - text.height / 2; // text spans [y - height, y] (bottom anchor)
     const totalW = count * (2 * R) + (count - 1) * GAP;
     const startCx = fb.x + fb.width - totalW + R; // leftmost dot center
 

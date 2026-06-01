@@ -173,6 +173,15 @@ export class TextShape extends BaseShape {
 
   protected onCreate(): void {
     this.syncText();
+    // Paint glyphs on creation — like every other shape draws in `onCreate`
+    // (BaseShape.onCreate = redraw). Without this, a freshly-created TextShape
+    // only sets `dirty` and waits for a later `update()` to recompute; but the
+    // renderer's `syncTree` calls `update()` only on EXISTING shapes, never on a
+    // just-created one. On first page load a font-load `markAll` happens to
+    // supply that second pass, but a clone/duplicate whose fonts are already
+    // loaded gets no such pass → the text stays blank until the node is next
+    // dirtied (e.g. selected). Recomputing here closes that gap at the source.
+    if (this.dirty) this.recompute();
   }
 
   protected onUpdate(): void {

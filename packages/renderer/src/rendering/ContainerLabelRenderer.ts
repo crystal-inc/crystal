@@ -56,6 +56,12 @@ export class ContainerLabelRenderer extends BaseRenderer {
 
     const graph = this.context.state.getGraph();
     const nodes = graph.getAllNodes();
+    // Frames currently showing a "Generating …" status overlay (written by the
+    // AI producer as `ai/status/{runId}` keyed presence, shape `{ frameId }`).
+    // Their normal name label is suppressed so the status replaces it rather
+    // than stacking above it. We only read the prefix + `frameId` field, never
+    // import `@repo/ai` — same producer-agnostic contract as GenerationStatusRenderer.
+    const generatingFrameIds = collectGeneratingFrameIds(this.context.presence.getKeyedPresences());
     const viewport = this.context.state.getViewport();
     const { selectedIds, hoveredId } = this.context.state.getSelection();
     const { selectionColor, theme } = this.context.state.getTheme();
@@ -72,6 +78,7 @@ export class ContainerLabelRenderer extends BaseRenderer {
     const seen = new Set<string>();
     for (const [id, node] of nodes) {
       if (!eligibleForLabel(node, graph)) continue;
+      if (generatingFrameIds.has(id)) continue; // status overlay replaces the label
       seen.add(id);
       const world = getEffectiveWorldTransform(graph, this.context.worldTransformCache, this.context.presence, id);
       const size = getEffectiveLocalSize(graph, this.context.presence, id) ?? node.components.transform;
@@ -186,4 +193,29 @@ export class ContainerLabelRenderer extends BaseRenderer {
     this.pool.clear();
     this.container.destroy({ children: true });
   }
+}
+
+/** Prefix the AI producer writes its generation-status records under. */
+const AI_STATUS_KEY_PREFIX = 'ai/status/';
+
+/**
+ * Collect the set of frame ids that currently carry a generation-status marker
+ * (`ai/status/{runId}` → `{ frameId }`) across all users' keyed presence. Read
+ * defensively — only the prefix + `frameId` string field are assumed.
+ */
+function collectGeneratingFrameIds(
+  presences: ReadonlyMap<string, { [key: string]: unknown }>,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const record of presences.values()) {
+    for (const key in record) {
+      if (!key.startsWith(AI_STATUS_KEY_PREFIX)) continue;
+      const value = record[key];
+      if (typeof value === 'object' && value !== null) {
+        const frameId = (value as { frameId?: unknown }).frameId;
+        if (typeof frameId === 'string') ids.add(frameId);
+      }
+    }
+  }
+  return ids;
 }

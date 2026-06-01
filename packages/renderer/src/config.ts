@@ -141,6 +141,24 @@ export const GENERATING_ACTIVE_BORDER_COLOR = AI_PINK;
 export const GENERATING_ACTIVE_BORDER_WIDTH = 1.5;
 export const GENERATING_ACTIVE_BORDER_ALPHA = 1;
 
+// ── Frame pulse (phase-1 "thinking" glow inside the screen frame) ──
+// A soft pink inset glow at the frame's inner edges, fading to a clear centre,
+// breathing with a gentle SPRING curve (quick ease-out attack with a slight
+// overshoot, soft release). Drawn as 4 edge gradient bands, clipped to the frame.
+export const GENERATION_PULSE_COLOR = AI_PINK;
+/** How far inward (screen px) the glow band reaches from the frame edge. */
+export const GENERATION_PULSE_DEPTH_PX = 120;
+/** Peak edge alpha at the brightest point of the pulse — kept low for a delicate glow. */
+export const GENERATION_PULSE_MAX_ALPHA = 0.3;
+/** Trough multiplier — the pulse breathes between this and ~1.0 of max alpha. */
+export const GENERATION_PULSE_MIN_FACTOR = 0.5;
+/** One full breathe cycle, ms. */
+export const GENERATION_PULSE_PERIOD_MS = 1800;
+/** Fraction of the cycle spent on the springy attack (rest is the soft release). */
+export const GENERATION_PULSE_ATTACK = 0.32;
+/** Spring overshoot strength for the attack (0 = none; ~1.7 = classic easeOutBack). */
+export const GENERATION_PULSE_OVERSHOOT = 1.1;
+
 // ── Generation status overlay (header + 3-dot loader, above the frame) ──
 export const GENERATION_STATUS_FONT_PX = 12;
 export const GENERATION_STATUS_LABEL_COLOR_LIGHT = 0x6b6b70;

@@ -36,6 +36,7 @@ export const FONT_LIST: FontEntry[] = [
   { family: 'Space Grotesk', weights: [300, 400, 500, 600, 700], category: 'sans-serif' },
   { family: 'Figtree', weights: [300, 400, 500, 600, 700, 800, 900], category: 'sans-serif' },
   { family: 'Archivo', weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], category: 'sans-serif' },
+  { family: 'Lexend Deca', weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], category: 'sans-serif', italicCapable: false },
 
   // Serif
   { family: 'Playfair Display', weights: [400, 500, 600, 700, 800, 900], category: 'serif' },

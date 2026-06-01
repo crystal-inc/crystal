@@ -1,6 +1,7 @@
 // packages/renderer/src/rendering/GeneratingOverlayRenderer.ts
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, FillGradient } from 'pixi.js';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
+import { getParentingConfig } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
@@ -38,6 +39,13 @@ import {
   GENERATING_ACTIVE_BORDER_COLOR,
   GENERATING_ACTIVE_BORDER_WIDTH,
   GENERATING_ACTIVE_BORDER_ALPHA,
+  GENERATION_PULSE_COLOR,
+  GENERATION_PULSE_DEPTH_PX,
+  GENERATION_PULSE_MAX_ALPHA,
+  GENERATION_PULSE_MIN_FACTOR,
+  GENERATION_PULSE_PERIOD_MS,
+  GENERATION_PULSE_ATTACK,
+  GENERATION_PULSE_OVERSHOOT,
 } from '../config';
 import { appearFadeAlpha, removeFadeAlpha } from './generatingOverlayPhase';
 
@@ -118,7 +126,7 @@ function roundedRectPerimeter(
  *    their real content with no skeleton; their transparent layout placeholder
  *    just reserves the slot. These shape values are accepted by the parser for
  *    back-compat but render nothing. */
-export type SkeletonShape = 'image' | 'box' | 'bars' | 'surface' | 'border' | 'plainBorder' | 'ghost';
+export type SkeletonShape = 'image' | 'box' | 'bars' | 'surface' | 'border' | 'plainBorder' | 'ghost' | 'pulse';
 
 /**
  * The two marker shapes the overlay accepts, parsed defensively (the renderer
@@ -182,7 +190,9 @@ export function parseGeneratingMarker(v: unknown): GeneratingMarker | null {
     const shape: SkeletonShape =
       m.shape === 'image'
         ? 'image'
-        : m.shape === 'ghost'
+        : m.shape === 'pulse'
+          ? 'pulse'
+          : m.shape === 'ghost'
           ? 'ghost'
           : m.shape === 'border'
             ? 'border'
@@ -227,10 +237,20 @@ interface RemovingState {
  */
 export class GeneratingOverlayRenderer extends BaseRenderer {
   readonly name = 'generatingOverlay';
-  /** Root holding the image-placeholder graphics. */
+  /** Root on the UI layer. */
   private root: Container | null = null;
-  /** Graphics the image placeholders are drawn into (redrawn each tick). */
+  /** Frame-clipped container holding `base` + `pulseGfx` (masked by `clipMask`). */
+  private clipped: Container | null = null;
+  /** Graphics the ghosts / borders / image placeholders are drawn into. */
   private base: Graphics | null = null;
+  /** Separate Graphics for the phase-1 pulse (4 edge gradient bands), drawn on
+   *  its own layer so it composites below the crisp ghosts/borders in `base`. */
+  private pulseGfx: Graphics | null = null;
+  /** Clip mask applied to `clipped`: the union of the SCREEN-frame rounded-rects
+   *  every active marker belongs to, so a generating element's ghost/border/pulse
+   *  never spills past the frame it's inside (matching how the frame clips its
+   *  real content). Rebuilt each draw. */
+  private clipMask: Graphics | null = null;
   /** Active markers keyed by element/frame id (last writer wins per id). */
   private markers = new Map<string, GeneratingMarker>();
   /** Ids mid removal fade (placeholder fading out after its marker cleared). */
@@ -250,10 +270,29 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     this.root = new Container();
     this.root.interactive = false;
 
+    // Frame-clipped layer holding both the crisp overlay (base) and the blurred
+    // pulse. Masking the parent clips both with one mask; the blur on pulseGfx
+    // applies before the mask, so the soft glow is clipped at the frame edge.
+    this.clipped = new Container();
+    this.clipped.interactive = false;
+
     this.base = new Graphics();
     this.base.interactive = false;
 
-    this.root.addChild(this.base);
+    this.pulseGfx = new Graphics();
+    this.pulseGfx.interactive = false;
+
+    this.clipped.addChild(this.base, this.pulseGfx);
+    this.root.addChild(this.clipped);
+
+    // Mask the clipped layer to the screen frame(s) so overlay borders/ghosts/
+    // pulse are clipped at the frame edge instead of spilling out. The mask child
+    // is excluded from rendering by PixiJS when assigned as a mask.
+    this.clipMask = new Graphics();
+    this.clipMask.interactive = false;
+    this.root.addChild(this.clipMask);
+    this.clipped.mask = this.clipMask;
+
     context.layers.ui.addChild(this.root);
 
     this.offKeyed = context.presence.subscribeKeyed(
@@ -359,6 +398,8 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     const base = this.base;
     if (!base) return;
     base.clear();
+    this.pulseGfx?.clear();
+    this.rebuildClipMask();
     this.hasDrawn = true;
     // Flow clock for the animated gradient border (frozen under reduce-motion).
     const timeSec = this.animationsEnabled ? this.elapsedMs / 1000 : 0;
@@ -383,6 +424,75 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
   }
 
   /**
+   * Rebuild the clip mask for `base`: the union of the SCREEN-frame rounded-rects
+   * that every active (and fading-out) marker belongs to. A child element being
+   * generated near the frame edge then has its ghost/border clipped at the frame
+   * boundary instead of spilling outside — matching how the frame clips its real
+   * content. Markers with NO container ancestor (a truly top-level element) fall
+   * back to their own padded rect so their border isn't clipped.
+   */
+  private rebuildClipMask(): void {
+    const mask = this.clipMask;
+    if (!mask) return;
+    mask.clear();
+
+    // Two buckets: exact frame rects (children clip to the frame edge) and
+    // padded self rects (top-level markers with no frame → effectively unclipped).
+    const frameIds = new Set<string>();
+    const selfIds = new Set<string>();
+    const bucket = (id: string): void => {
+      const clipId = this.clipFrameForNode(id);
+      if (clipId) frameIds.add(clipId);
+      else selfIds.add(id);
+    };
+    for (const m of this.markers.values()) bucket(m.id);
+    for (const [, rem] of this.removing) bucket(rem.marker.id);
+
+    const { scale } = this.context.state.getViewport();
+    const graph = this.context.state.getGraph();
+
+    for (const id of frameIds) {
+      const b = this.nodeScreenBounds(id);
+      if (!b || b.width <= 0 || b.height <= 0) continue;
+      const node = graph.getNode(id);
+      const crRaw = node?.components.cornerRadius?.cornerRadius;
+      const cr = (typeof crRaw === 'number' ? crRaw : Array.isArray(crRaw) ? crRaw[0] : 0) * scale;
+      const radius = Math.max(0, Math.min(cr, b.width / 2, b.height / 2));
+      mask.roundRect(b.x, b.y, b.width, b.height, radius);
+      mask.fill(0xffffff);
+    }
+    // Padded so a standalone marker's own border (centred on its perimeter) is
+    // never clipped — the goal is only to contain elements WITHIN a frame.
+    const PAD = 64;
+    for (const id of selfIds) {
+      const b = this.nodeScreenBounds(id);
+      if (!b || b.width <= 0 || b.height <= 0) continue;
+      mask.rect(b.x - PAD, b.y - PAD, b.width + PAD * 2, b.height + PAD * 2);
+      mask.fill(0xffffff);
+    }
+  }
+
+  /**
+   * The SCREEN frame a marker should be clipped to: the TOP-MOST container
+   * (frame / section) in its ancestor chain (the "main frame"), or the node
+   * itself if it is that top-most container. Returns `null` when the node sits
+   * under no container at all (a top-level non-frame element → don't clip).
+   */
+  private clipFrameForNode(id: string): string | null {
+    const graph = this.context.state.getGraph();
+    let cur = graph.getNode(id);
+    let topContainer: string | null = null;
+    let guard = 0;
+    while (cur && guard < 64) {
+      if (getParentingConfig(cur).acceptsChildren) topContainer = cur.id;
+      if (!cur.parentId) break;
+      cur = graph.getNode(cur.parentId);
+      guard += 1;
+    }
+    return topContainer;
+  }
+
+  /**
    * Draw one marker. Frame markers draw NOTHING (the frame gets no treatment).
    * Element markers: `'image'` → the Stitch image placeholder; `'border'` → the
    * ANIMATED travelling streak around the perimeter (MAIN parent section frames);
@@ -395,17 +505,92 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
       marker.shape !== 'image' &&
       marker.shape !== 'border' &&
       marker.shape !== 'plainBorder' &&
-      marker.shape !== 'ghost'
+      marker.shape !== 'ghost' &&
+      marker.shape !== 'pulse'
     )
       return;
     const bounds = this.nodeScreenBounds(marker.id, marker.bounds);
     if (!bounds) return;
     if (marker.shape === 'image') this.drawImagePlaceholder(base, marker.id, bounds, fade);
-    else if (marker.shape === 'ghost')
+    else if (marker.shape === 'pulse') {
+      if (this.pulseGfx) this.drawPulse(this.pulseGfx, bounds, fade);
+    } else if (marker.shape === 'ghost')
       this.drawGhost(base, marker.id, bounds, fade, marker.active === true);
     else if (marker.shape === 'plainBorder')
       this.drawPlainBorder(base, marker.id, bounds, fade, marker.filled === true);
     else this.drawBorder(base, marker.id, bounds, fade, timeSec, marker.filled === true);
+  }
+
+  /**
+   * Phase-1 "thinking" PULSE: a soft pink inset glow at the frame's inner edges,
+   * fading smoothly to a clear centre, breathing in and out. Drawn as FOUR linear
+   * gradient bands — one per edge, each pink at the edge → transparent `depth` px
+   * inward. The bands overlap at the corners (slightly stronger there, like the
+   * reference) and the clip mask rounds the outer boundary to the frame. The
+   * overall alpha is animated by a sine-wave pulse on `elapsedMs` (steady max
+   * under reduce-motion); `fade` carries the appear/remove easing.
+   *
+   * `g` is `pulseGfx` (its own layer) so the crisp ghosts/borders stay sharp.
+   */
+  private drawPulse(g: Graphics, b: ScreenBounds, fade: number): void {
+    if (b.width <= 0 || b.height <= 0 || fade <= 0.001) return;
+    // SPRING breathe: a quick ease-out attack with a slight overshoot, then a
+    // soft ease-in-out release — reads organic/springy rather than a flat sine.
+    // `phase` ∈ [0, ~1+overshoot] across one cycle, continuous at the loop seam.
+    let phase: number;
+    if (!this.animationsEnabled) {
+      phase = 1;
+    } else {
+      const p = (this.elapsedMs % GENERATION_PULSE_PERIOD_MS) / GENERATION_PULSE_PERIOD_MS;
+      const attack = GENERATION_PULSE_ATTACK;
+      if (p < attack) {
+        // easeOutBack(a): overshoots past 1 near the top → the spring "kick".
+        const a = p / attack;
+        const c = GENERATION_PULSE_OVERSHOOT;
+        phase = 1 + (c + 1) * Math.pow(a - 1, 3) + c * Math.pow(a - 1, 2);
+      } else {
+        // Soft cosine release 1→0 over the rest of the cycle.
+        const r = (p - attack) / (1 - attack);
+        phase = (1 + Math.cos(r * Math.PI)) / 2;
+      }
+    }
+    const pulse = GENERATION_PULSE_MIN_FACTOR + (1 - GENERATION_PULSE_MIN_FACTOR) * phase;
+    const alpha = GENERATION_PULSE_MAX_ALPHA * pulse * fade;
+    if (alpha <= 0.002) return;
+
+    const depth = Math.min(GENERATION_PULSE_DEPTH_PX, b.width / 2, b.height / 2);
+    if (depth <= 0) return;
+
+    const c = GENERATION_PULSE_COLOR;
+    const rgb = `${(c >> 16) & 255},${(c >> 8) & 255},${c & 255}`;
+    const edge = `rgba(${rgb},${alpha})`;
+    const clear = `rgba(${rgb},0)`;
+    const { x, y, width: w, height: h } = b;
+
+    // Each band: a rect filled with a linear gradient from `edge` at the frame
+    // boundary to `clear` `depth` px inward. textureSpace 'global' → the
+    // start/end points are in world (here screen) pixels, matching the rect.
+    const band = (
+      rx: number, ry: number, rw: number, rh: number,
+      sx: number, sy: number, ex: number, ey: number,
+    ): void => {
+      const grad = new FillGradient({
+        type: 'linear',
+        start: { x: sx, y: sy },
+        end: { x: ex, y: ey },
+        colorStops: [
+          { offset: 0, color: edge },
+          { offset: 1, color: clear },
+        ],
+        textureSpace: 'global',
+      });
+      g.rect(rx, ry, rw, rh).fill(grad);
+    };
+
+    band(x, y, w, depth, x, y, x, y + depth); // top
+    band(x, y + h - depth, w, depth, x, y + h, x, y + h - depth); // bottom
+    band(x, y, depth, h, x, y, x + depth, y); // left
+    band(x + w - depth, y, depth, h, x + w, y, x + w - depth, y); // right
   }
 
   /**
@@ -617,8 +802,12 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     this.markers.clear();
     this.removing.clear();
     this.appearedAt.clear();
+    if (this.clipped) this.clipped.mask = null;
     this.root?.destroy({ children: true });
     this.root = null;
+    this.clipped = null;
     this.base = null;
+    this.pulseGfx = null;
+    this.clipMask = null;
   }
 }

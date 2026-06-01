@@ -26,7 +26,7 @@
  */
 import axios from 'axios';
 import { fontTupleKey as keyOf } from '@repo/engine/nodes';
-import { registerFont } from '../harfbuzzjs/fontRegistry';
+import { registerFont, getRegistered } from '../harfbuzzjs/fontRegistry';
 import { parseCssUnicodeRange, rangesCover } from '../harfbuzzjs/unicodeRange';
 import type { FontManifest, FontManifestEntry } from './manifest';
 import { loadCachedFontBinary, persistFont, touchFont } from './fontPersistence';
@@ -882,7 +882,12 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
       const canonicalItalic = italic;
       const slotKey = keyOf(family, weight, italic);
       const requestState = states.get(slotKey);
-      if (requestState === 'loaded') return;
+      // Re-fetch when the slot says 'loaded' but the harfbuzz registration was
+      // LRU-evicted (e.g. every node using this font was deleted, then content
+      // re-added — saved-sample replay after deleting the original). The state
+      // map outlives the registry's LRU eviction, so a stale 'loaded' would
+      // otherwise no-op forever and the text paints blank / falls back.
+      if (requestState === 'loaded' && getRegistered(family, canonicalWeight, canonicalItalic)) return;
       // Mark the request slot as loading so getLoadState reports progress
       // immediately, even before the underlying fetch promise resolves.
       if (requestState !== 'loading') setState(family, weight, italic, 'loading');
@@ -913,7 +918,9 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     const targetWeight = nearestWeight(entry.weights, weight);
     const slotKey = keyOf(family, targetWeight, italic);
     const requestState = states.get(slotKey);
-    if (requestState === 'loaded') return;
+    // Re-fetch on a stale 'loaded' whose registration was LRU-evicted — see the
+    // variable-font branch above (saved-sample replay after deleting the original).
+    if (requestState === 'loaded' && getRegistered(family, targetWeight, italic)) return;
     if (weight !== targetWeight) setState(family, weight, italic, 'loading');
     try {
       await startFetch(entry, targetWeight, italic);
