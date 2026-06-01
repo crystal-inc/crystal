@@ -1,4 +1,4 @@
-import { Application, Container, GraphicsContextSystem } from 'pixi.js';
+import { Application, Container, GraphicsContextSystem, GlobalResourceRegistry } from 'pixi.js';
 import type { CanvasStateProvider } from './types';
 import type { EngineContext } from './core/EnginePlugin';
 import type { PresenceProvider } from './core/PresenceProvider';
@@ -356,31 +356,21 @@ export class CanvasEngine {
   }
 
   /**
-   * Generic, type-agnostic recovery for a PixiJS stage-render exception — we never
-   * inspect what threw. A render can abort mid-pass and leave renderer-internal
-   * state half-built, blanking the WHOLE canvas every frame after. Force a full
-   * `markAll()` re-sync so the render groups rebuild from scratch and retry next
-   * frame; a one-off transient fault clears this way.
-   *
-   * The KNOWN deterministic crash — live `BlurFilter`s on shadow containers
-   * corrupting PixiJS's batcher mid-build (`Batcher.break` → `null.textures`) — is
-   * PREVENTED at the source: shadows are baked to a texture (`cacheAsTexture`, see
-   * `applyEffects`) so no live shadow filter runs during frame collection. We do NOT
-   * flush PixiJS's resource pools here: it doesn't help a per-build-regenerating
-   * corruption and is actively harmful — it destroys in-use pooled textures and
-   * bricks the renderer.
-   *
-   * `renderFailures` resets on the first clean frame, so a future transient crash
-   * gets the full budget again. A hard frame cap stops a deterministic crash from
-   * busy-looping markAll()+render every frame: past it we stop re-scheduling, so the
-   * canvas holds its last good frame and the rAF loop + rest of the app stay
-   * fully responsive.
+   * Generic, type-agnostic recovery for a PixiJS stage-render exception — a defensive
+   * backstop, not a fix. On the first crash flush PixiJS's idle module-global resource pools
+   * once (`GlobalResourceRegistry.release()` — a render crash can strand corrupted state
+   * there that a re-sync alone can't clear; touches only idle/checked-in entries, so it's
+   * safe between frames), then `markAll()` re-sync and retry. The known render crash is
+   * PREVENTED at the source — see `applyEffects` for the mechanism + the proper-fix note.
+   * `renderFailures` resets on the first clean frame; a hard frame cap stops a never-clearing
+   * crash from busy-looping (canvas holds its last good frame, the app stays responsive).
    */
   private recoverFromRenderCrash(err: unknown): void {
     this.renderFailures += 1;
     if (this.renderFailures > MAX_RENDER_RECOVERY_FRAMES) return;
 
-    console.warn(`Canvas render failed (attempt ${this.renderFailures}); re-syncing:`, err);
+    if (this.renderFailures === 1) GlobalResourceRegistry.release();
+    console.warn(`Canvas render failed (attempt ${this.renderFailures}); flushed pools + re-syncing:`, err);
     this.dirtyTracker?.markAll();
     this.needsStageRender = true;
   }

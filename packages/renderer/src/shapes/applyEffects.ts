@@ -143,6 +143,19 @@ const cache = new WeakMap<Container, CacheEntry>();
  * the current viewport zoom — it picks the bake resolution. Frames/sections are
  * NEVER cached (they host live children that would freeze into the texture).
  *
+ * BLANK-CANVAS CRASH — why this caching is load-bearing, not just perf. A LIVE
+ * `BlurFilter` collected during PixiJS's per-frame render deterministically
+ * corrupts PixiJS 8.x's module-global batch pool (`Batcher.break` reads a null
+ * `batch.textures`) and blanks the WHOLE canvas. Baking every effect filter to a
+ * texture — the whole-container cache above, plus `syncShadowFallbackCache` for
+ * the shadows that cache can't cover (frames, oversized leaves) — guarantees no
+ * live filter is ever collected, which PREVENTS the crash at the source. A
+ * residual TRANSIENT form can still surface from PixiJS's own filter
+ * render-group teardown polluting that global pool; `CanvasEngine`'s
+ * `recoverFromRenderCrash` flushes the pool as a stopgap. PROPER FIX (future):
+ * upstream in PixiJS, or a version bump that resolves the batch-pool lifecycle —
+ * once fixed, revisit both the per-effect baking here and the engine pool-flush.
+ *
  * Returns `true` if the container is currently cached as a texture, so the
  * caller (`BaseShape`) knows whether a later content change must refresh it.
  */
