@@ -21,13 +21,19 @@ interface AiToolProps {
 }
 
 /** AI sparkle — a normal solo pill at the right end of the static toolbar.
- *  Pink (ai-icon-gradient) when AI mode is active, neutral otherwise. */
+ *  Pink (ai-icon-gradient) when AI mode is active, neutral otherwise.
+ *
+ *  `onMouseDown` preventDefault keeps the composer textarea from blurring when
+ *  the sparkle is clicked to CLOSE while extended — otherwise the blur collapses
+ *  the input (focused→false, radius 16→full) a frame before the toggle, so the
+ *  close visibly snaps to full-rounded instead of shrinking straight from 16px. */
 export function AiTool({ active = false, onClick }: AiToolProps) {
   return (
     <button
       type="button"
       title="AI"
       onClick={onClick}
+      onMouseDown={(e) => e.preventDefault()}
       className={`
         flex items-center justify-center w-10 h-10 rounded-full transition-colors duration-200 cursor-pointer
         ${active
