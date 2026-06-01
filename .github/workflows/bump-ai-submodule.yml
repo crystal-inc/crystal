@@ -19,6 +19,11 @@ on:
 jobs:
   bump:
     runs-on: ubuntu-latest
+    # This job is the ONLY sanctioned submodule-pointer bumper — locally the
+    # pre-commit guard drops the pointer from commits, so devs never bump by
+    # hand. CI opts in via BUMP_SUBMODULE so its bump is allowed.
+    env:
+      BUMP_SUBMODULE: "1"
     permissions:
       contents: write
       pull-requests: write

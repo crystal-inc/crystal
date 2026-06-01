@@ -1,22 +1,27 @@
 #!/usr/bin/env bash
-# Shared helpers for AI submodule reconciliation hooks.
-# Sourced from post-checkout / post-merge / post-rewrite.
+# Shared helpers for the submodule-reconciliation hooks
+# (post-checkout / post-merge / post-rewrite).
 
-ai_pointer_changed() {
-  # Returns 0 (true) if the .private/glaze-ai gitlink differs between two refs.
-  local OLD NEW
-  OLD=$(git rev-parse "$1:.private/glaze-ai" 2>/dev/null) || return 1
-  NEW=$(git rev-parse "$2:.private/glaze-ai" 2>/dev/null) || return 1
-  [ "$OLD" != "$NEW" ]
+# 0 (true) if the .private/glaze-ai gitlink differs between two refs.
+submodule_pointer_changed() {
+  local old new
+  old=$(git rev-parse "$1:.private/glaze-ai" 2>/dev/null) || return 1
+  new=$(git rev-parse "$2:.private/glaze-ai" 2>/dev/null) || return 1
+  [ "$old" != "$new" ]
 }
 
-ai_reconcile() {
-  echo "[ai-platform] AI submodule pointer changed — updating + re-bootstrapping"
-  git submodule update --init .private/glaze-ai
-  bash scripts/setup-ai-platform.sh
-  pnpm sync:rules
+# Cheap, always-safe: restore the workspace symlinks. Run on every relevant git
+# event so the links stay correct whether or not the pointer changed.
+ensure_links() {
+  bash scripts/ensure-links.sh || true
+}
 
-  # Warn (don't auto-run) if AI's pnpm-lock.yaml moved.
+# Heavy, only when the submodule pointer actually moved: follow the pointer
+# (setup-submodules refuses to detach local work) and re-sync agent rules.
+reconcile_submodule() {
+  echo "[submodules] pointer changed — reconciling"
+  bash scripts/setup-submodules.sh --update
+  pnpm sync:rules
   if ! (cd .private/glaze-ai && git diff --quiet HEAD~1 HEAD -- pnpm-lock.yaml 2>/dev/null); then
     echo ""
     echo "  ⚠  .private/glaze-ai/pnpm-lock.yaml changed — run \`pnpm install\` to sync deps."
