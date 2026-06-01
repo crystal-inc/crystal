@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Sparkle } from 'lucide-react';
 import { Glass } from '@repo/ui-kit/containers/Glass';
 import { useAiAgent } from '@/features/editor/core/hooks';
 
@@ -8,15 +9,6 @@ const SLIDE_MS = 300;
 // Parked position when hidden — fully off to the right (own width + clearance),
 // so showing slides it in from the right and hiding slides it back out.
 const HIDDEN_TRANSFORM = 'translateX(calc(100% + 24px))';
-
-/** Filled AI sparkle — the 4-point star, solid pink. */
-function SparkleIcon() {
-  return (
-    <svg width={20} height={20} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <path d="M12 1 C12 9 13.5 10.5 23 12 C13.5 13.5 12 15 12 23 C12 15 10.5 13.5 1 12 C10.5 10.5 12 9 12 1 Z" />
-    </svg>
-  );
-}
 
 /** Generation indicator — a glass bar pinned top-right (flush to the right
  *  panel) that slides in from the right while the agent is generating (or a
@@ -53,13 +45,13 @@ export function PrimaryTopBar() {
       }}
     >
       <Glass>
-        <div className="flex h-11 w-[210px] items-center justify-between rounded-[16px] px-5 text-ai">
-          <SparkleIcon />
-          <div className="flex items-center gap-1.5">
+        <div className="flex h-14 w-[240px] items-center justify-between rounded-[20px] px-6 text-ai">
+          <Sparkle size={22} fill="currentColor" stroke="none" aria-hidden />
+          <div className="flex items-center gap-2">
             {DOT_DELAYS_MS.map((delay) => (
               <span
                 key={delay}
-                className="h-2 w-2 animate-bounce rounded-full bg-current"
+                className="h-2.5 w-2.5 animate-bounce rounded-full bg-current"
                 style={{ animationDelay: `${delay}ms` }}
               />
             ))}
