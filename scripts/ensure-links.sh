@@ -27,11 +27,11 @@ restore_link() {
   fi
 
   if [ -L "$link" ]; then
-    # Wrong symlink target → replace.
+    # wrong symlink target → replace
     rm -f "$link"
   elif [ -e "$link" ]; then
-    # Not a symlink. Only safe to remove the empty-dir stub a clobbered
-    # submodule gitlink leaves behind. Refuse anything with real content.
+    # not a symlink: an empty-dir stub from a clobbered gitlink (drop it) or
+    # real content like a stray clone (refuse — never clobber it)
     if [ -d "$link" ] && [ -z "$(ls -A "$link" 2>/dev/null)" ]; then
       rmdir "$link"
     else
