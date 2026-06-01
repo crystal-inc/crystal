@@ -55,7 +55,7 @@ function resolveAutoResize(node: WebTextNode): TextComponent['autoResize'] {
  * Inter, silently (see `resolveAvailableFontFamily`).
  */
 export function convertText(node: WebTextNode): TextComponent {
-  const { characters, fontSize, fontFamily, color, lineHeight, letterSpacing, textAlign, textCase, textDecoration } =
+  const { characters, fontSize, fontFamily, color, fontWeight, fontStyle, lineHeight, letterSpacing, textAlign, textCase, textDecoration } =
     node.text;
   const colorHex = rgbaToHex({ r: color.r, g: color.g, b: color.b, a: color.a });
 
@@ -64,6 +64,14 @@ export function convertText(node: WebTextNode): TextComponent {
     { type: 'fontFamily', attrs: { value: resolveAvailableFontFamily(fontFamily), variableRef: null } },
     { type: 'color', attrs: { value: colorHex, variableRef: null } },
   ];
+  // Weight + italic recovered by the capture's computed-style pass (the extractor drops them).
+  // SNAP to the bundled Inter weights (400 + 700): intermediate weights bake dynamically and
+  // currently drop the space glyph (words run together), so map >=600 → bold (700) and leave the
+  // rest at the default 400. This keeps the regular/bold distinction reliable, the main fidelity win.
+  if (fontWeight && fontWeight >= 600) {
+    marks.push({ type: 'fontWeight', attrs: { value: 700, variableRef: null } });
+  }
+  if (fontStyle === 'italic') marks.push({ type: 'fontStyle', attrs: { value: 'italic', variableRef: null } });
   // The contract carries lineHeight/letterSpacing as `{ unit: 'px'|'percent', value }`,
   // which is already a valid engine tagged-dimension value — pass it through.
   if (lineHeight) marks.push({ type: 'lineHeight', attrs: { value: lineHeight, variableRef: null } });
