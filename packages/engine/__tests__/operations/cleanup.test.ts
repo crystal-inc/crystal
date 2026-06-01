@@ -89,4 +89,23 @@ describe('maybeCleanupNode', () => {
     expect(maybeCleanupNode(graph, node.id)).toBe(false);
     expect(graph.getNode(node.id)).toBeDefined();
   });
+
+  it('keeps a zero-size container that has children, and its subtree survives', () => {
+    // A degenerate-sized wrapper (e.g. a 0-height <div> the page measured to nothing)
+    // that still holds real content must NOT be swept: removeNode is recursive, so
+    // cleaning it would delete the whole subtree. This is the invariant an import
+    // relies on — the page's root frame keeps everything dropped into it.
+    const graph = createStandaloneSceneGraph();
+    const wrapper = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0 } });
+    graph.addNode(wrapper);
+    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
+    graph.addNode(child, wrapper.id);
+    // Collapse the wrapper to zero size post-add (matches a captured 0-measured container).
+    graph.updateComponent(wrapper.id, 'transform', { height: 0 });
+
+    expect(shouldCleanupNode(graph.getNode(wrapper.id)!)).toBe(true); // would be swept on its own
+    expect(maybeCleanupNode(graph, wrapper.id)).toBe(false); // …but it has children, so it's kept
+    expect(graph.getNode(wrapper.id)).toBeDefined();
+    expect(graph.getNode(child.id)).toBeDefined();
+  });
 });
