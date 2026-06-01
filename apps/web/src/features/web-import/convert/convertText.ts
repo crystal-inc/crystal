@@ -30,6 +30,19 @@ function effectiveLineHeightPx(fontSize: number, lineHeight: WebTextNode['text']
  *
  * This never clips horizontally, preserves paragraph columns and alignment, and
  * lets labels self-size — without ever guessing a width-correction factor.
+ *
+ * KNOWN LIMITATION (multi-line only). When the substitute font is WIDER than the
+ * page's original, multi-line text reflows to MORE lines and `auto-height` grows
+ * the box downward, overlapping the next (absolutely-positioned) element — the
+ * captured `fontSize` is correct; this is pure font-substitution reflow. The
+ * single-line `auto-width` path is unaffected (labels self-size). A converter-side
+ * fix can't "always work": guessing a width factor is the rejected approach above,
+ * and `'fixed'` either still overflows or truncates the heading.
+ * TODO(text-shrink-to-fit): the robust fix is a renderer-MEASURED shrink-to-fit
+ * autoResize mode (the layout already measures the real font, so it can scale the
+ * font down until the wrapped block fits the captured box). Cross-cutting text
+ * feature → its own branch; then size imported text to the captured rect + that
+ * mode. See memory `project_web_import_text_shrink_to_fit`.
  */
 function resolveAutoResize(node: WebTextNode): TextComponent['autoResize'] {
   const { fontSize, lineHeight, textAlign } = node.text;
