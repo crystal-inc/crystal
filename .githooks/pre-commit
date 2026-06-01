@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Refuse to commit a submodule POINTER bump unless explicitly intended.
+# Keep submodule POINTER bumps out of ordinary commits.
 #
 # The submodule routinely sits on a local working branch (≠ the recorded
 # pointer), so `git add -A` / `git commit -a` would otherwise sweep that bump
-# into an unrelated commit. `submodule.<name>.ignore` does NOT help here — it
-# only hides the change from `status`, it does not stop `add -A` from staging it
-# (in fact it makes it easier to commit unseen). This guard is the real stop.
+# into an unrelated commit — and `submodule.<name>.ignore` does NOT stop the
+# staging (it only hides the change from `status`). Pointer bumps are CI's job
+# (the bump-ai-submodule workflow); locally we never commit them.
 #
-# Intentional bumps: `BUMP_SUBMODULE=1 git commit …` (or `--no-verify`).
+# So: silently UNSTAGE any staged submodule pointer and let the rest of the
+# commit through (a visible notice prints what was dropped). A commit that
+# staged ONLY the pointer then becomes an empty "nothing to commit" — harmless.
+# Intentional bump: `BUMP_SUBMODULE=1 git commit …` keeps the pointer staged.
 [ -n "${BUMP_SUBMODULE:-}" ] && exit 0
 cd "$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/links.manifest.sh
@@ -17,11 +20,11 @@ source scripts/links.manifest.sh
 staged="$(git diff --cached --name-only -- "${SUBMODULES[@]}" 2>/dev/null || true)"
 [ -n "$staged" ] || exit 0
 
+git restore --staged -- "${SUBMODULES[@]}" 2>/dev/null \
+  || git reset -q HEAD -- "${SUBMODULES[@]}" 2>/dev/null || true
 {
-  echo "✋ Refusing to commit a submodule pointer bump:"
+  echo "ℹ Dropped a submodule pointer bump from this commit:"
   echo "$staged" | sed 's/^/     /'
-  echo "   The submodule is on a local working branch — this is almost always accidental."
-  echo "   • unstage it:        git restore --staged $staged"
-  echo "   • intentional bump:  BUMP_SUBMODULE=1 git commit …"
+  echo "  (pointer bumps are CI's job; BUMP_SUBMODULE=1 git commit … to include it)"
 } >&2
-exit 1
+exit 0
