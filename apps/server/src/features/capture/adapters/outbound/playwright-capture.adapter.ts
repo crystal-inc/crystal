@@ -9,7 +9,7 @@ import type { CaptureRequest } from '../../domain/capture.types'
 import { CaptureFailedError, CaptureLimitExceededError } from '../../domain/capture.errors'
 import { assertSafeUrl, isPrivateIp } from '../../domain/url-policy'
 import { resolveAndAssertPublicHost } from '../../domain/resolve-public-host'
-import { normalizeLayerTree } from './normalize'
+import { normalizeLayerTree, type CapturedPaintRank } from './normalize'
 import { type CaptureLimits, DEFAULT_CAPTURE_LIMITS } from './capture-limits'
 
 const require = createRequire(import.meta.url)
@@ -220,11 +220,126 @@ export function createPlaywrightCaptureAdapter(deps: PlaywrightCaptureDeps): Bro
           return out
         })
 
+        // 7c. Paint-order pass. The extractor emits DOM order, which is NOT the CSS paint order
+        // (z-index, stacking contexts, position, blend modes all reorder it). Read the browser's
+        // REAL front-to-back order via `elementsFromPoint` — temporarily forcing pointer-events:auto
+        // so decorative `pointer-events: none` layers (gradients) are visible to hit-testing — sample
+        // each element (centre + corners), turn the per-point front-to-back stacks into "A behind B"
+        // edges, and topo-sort them (DOM order as the tiebreak) into a global paint rank per element.
+        // normalize matches each node by rect and orders siblings by it, so a background paints behind
+        // content. pointer-events affects only hit-testing, never layout or paint order — so forcing
+        // it does not perturb what we measure, and the injected stylesheet is removed immediately.
+        //
+        // Fail-safe: a paint-order failure must NEVER fail the whole import. On any error we log and
+        // fall back to an empty list, which makes normalize keep the extractor's DOM order.
+        let paintRanks: CapturedPaintRank[] = []
+        try {
+          paintRanks = await page.evaluate(() => {
+            // tsx/esbuild (keepNames) wraps named inner functions with a module-level `__name`
+            // helper. Only this function's BODY is serialized into the page — the helper isn't —
+            // so the instrumented `__name(fn, 'name')` calls would throw `__name is not defined`.
+            // Define a no-op shim on the global first; the bare `__name` references resolve to it.
+            const G = globalThis as unknown as { __name?: (f: unknown) => unknown }
+            if (typeof G.__name !== 'function') G.__name = (f) => f
+            const style = document.createElement('style')
+            style.textContent = '*{pointer-events:auto !important;}'
+            document.head.appendChild(style)
+            try {
+              const W = window.innerWidth
+              const H = window.innerHeight
+              const els: Element[] = []
+              const rects: DOMRect[] = []
+              const idOf = new Map<Element, number>()
+              for (const el of Array.from(document.querySelectorAll('*'))) {
+                const r = el.getBoundingClientRect()
+                if (r.width <= 0 || r.height <= 0) continue
+                idOf.set(el, els.length)
+                els.push(el)
+                rects.push(r)
+              }
+              const n = els.length
+              const adj: Set<number>[] = Array.from({ length: n }, () => new Set<number>())
+              const addEdge = (back: number, front: number): void => {
+                if (back !== front) adj[back]!.add(front)
+              }
+              const sampleAt = (x: number, y: number): void => {
+                if (x < 0 || y < 0 || x >= W || y >= H) return
+                const stack = document.elementsFromPoint(x, y) // front-to-back
+                let prev = -1
+                for (let i = stack.length - 1; i >= 0; i--) {
+                  // iterate back-to-front: each captured element is in front of the previous one
+                  const id = idOf.get(stack[i]!)
+                  if (id === undefined) continue
+                  if (prev !== -1) addEdge(prev, id)
+                  prev = id
+                }
+              }
+              for (let i = 0; i < n; i++) {
+                const r = rects[i]!
+                sampleAt(r.left + r.width / 2, r.top + r.height / 2)
+                sampleAt(r.left + 2, r.top + 2)
+                sampleAt(r.right - 2, r.top + 2)
+                sampleAt(r.left + 2, r.bottom - 2)
+                sampleAt(r.right - 2, r.bottom - 2)
+              }
+              // Cycle-tolerant topological order via iterative DFS, ranking by finish order. An edge
+              // back→front means "back is painted before front", and a node finishes only AFTER every
+              // front-neighbour it points to — so assigning ranks in REVERSE finish order yields the
+              // paint order (back to front). Unlike Kahn's (which strands cyclic nodes, forcing a
+              // dump-at-one-end), DFS keeps a CYCLIC background BEHIND the content it points in front of:
+              // its many forward edges push its finish late → a low rank → painted first. (Stripe's hero
+              // blends a canvas with a hard-light heading, so its layers form a genuine cycle in the
+              // sampled order — and the gradient must still land behind the header/text.) Iterative to
+              // avoid deep-recursion overflow; start nodes + children visited in id order so unconstrained
+              // elements keep their natural document order.
+              const rank = new Int32Array(n)
+              const state = new Uint8Array(n) // 0 = unvisited, 1 = on stack, 2 = finished
+              const dfsStack: number[] = []
+              let remaining = n
+              for (let start = 0; start < n; start++) {
+                if (state[start] !== 0) continue
+                dfsStack.push(start)
+                while (dfsStack.length) {
+                  const u = dfsStack[dfsStack.length - 1]!
+                  if (state[u] === 0) {
+                    state[u] = 1
+                    // push children in descending id so the smallest is popped (visited) first
+                    const children = [...adj[u]!].sort((a, b) => b - a)
+                    for (const v of children) if (state[v] === 0) dfsStack.push(v)
+                  } else {
+                    dfsStack.pop()
+                    if (state[u] === 1) {
+                      state[u] = 2
+                      rank[u] = --remaining // late finishers (back-most) get the lowest ranks
+                    }
+                  }
+                }
+              }
+              const out: { x: number; y: number; width: number; height: number; rank: number }[] = new Array(n)
+              for (let i = 0; i < n; i++) {
+                const rr = rects[i]!
+                out[i] = {
+                  x: Math.round(rr.left),
+                  y: Math.round(rr.top),
+                  width: Math.round(rr.width),
+                  height: Math.round(rr.height),
+                  rank: rank[i]!,
+                }
+              }
+              return out
+            } finally {
+              style.remove()
+            }
+          })
+        } catch (err) {
+          deps.logger?.warn({ err }, 'capture: paint-order pass failed; falling back to DOM order')
+        }
+
         // 8. Inline images → assets.
         const assets = await collectAssets(page, flat, limits)
 
         // 9. Normalize + merge capture-level warnings.
-        const { layerTree, warnings: normalizeWarnings } = normalizeLayerTree(flat, assets, textStyles)
+        const { layerTree, warnings: normalizeWarnings } = normalizeLayerTree(flat, assets, textStyles, paintRanks)
         if (blockedRequestCount > 0) {
           captureWarnings.push({
             code: 'REQUEST_BLOCKED',

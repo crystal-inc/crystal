@@ -75,6 +75,39 @@ describe('normalizeLayerTree', () => {
     expect(openBox?.kind === 'frame' && openBox.children.some((c) => c.name === 'kid')).toBe(true)
   })
 
+  // Two overlapping siblings (neither contains the other → both stay top-level under root).
+  // DOM order is content-then-gradient, but the gradient paints BEHIND.
+  const overlappingSiblings = [
+    { type: 'FRAME', x: 0, y: 0, width: 400, height: 400 }, // root
+    { type: 'RECTANGLE', name: 'content', x: 0, y: 0, width: 250, height: 200 }, // DOM idx 1
+    { type: 'RECTANGLE', name: 'gradient', x: 150, y: 0, width: 250, height: 200 }, // DOM idx 2, later
+  ]
+
+  it('orders siblings by captured paint rank, not DOM order (a later-DOM background paints behind)', () => {
+    const paintRanks = [
+      { x: 150, y: 0, width: 250, height: 200, rank: 0 }, // gradient → behind
+      { x: 0, y: 0, width: 250, height: 200, rank: 1 }, // content → in front
+    ]
+    const { layerTree } = normalizeLayerTree(overlappingSiblings, [], [], paintRanks)
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    // gradient first → painted first → behind; content second → on top. Reversed vs DOM order.
+    expect(layerTree.root.children.map((c) => c.name)).toEqual(['gradient', 'content'])
+  })
+
+  it('falls back to DOM order when no paint ranks are supplied', () => {
+    const { layerTree } = normalizeLayerTree(overlappingSiblings, [])
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    expect(layerTree.root.children.map((c) => c.name)).toEqual(['content', 'gradient'])
+  })
+
+  it('keeps DOM order for siblings absent from the paint map (rank inherited from the previous element)', () => {
+    // Only the gradient is in the paint map; content has no entry → inherits, ties → DOM order.
+    const paintRanks = [{ x: 150, y: 0, width: 250, height: 200, rank: 7 }]
+    const { layerTree } = normalizeLayerTree(overlappingSiblings, [], [], paintRanks)
+    if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')
+    expect(layerTree.root.children.map((c) => c.name)).toEqual(['content', 'gradient'])
+  })
+
   it('keeps coordinates relative to the root', () => {
     const { layerTree } = normalizeLayerTree(sample, assetsForFixture)
     if (layerTree.root.kind !== 'frame') throw new Error('root not a frame')

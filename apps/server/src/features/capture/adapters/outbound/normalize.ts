@@ -343,12 +343,35 @@ function matchTextStyle(rect: AbsRect, styles: readonly CapturedTextStyle[]): Ca
   return best
 }
 
+// --- paint order (REAL CSS paint order, captured via elementsFromPoint) --------------------
+
+/**
+ * One element's page-space rect + its global PAINT rank (lower = painted first = behind).
+ * Produced by the capture adapter, which reads the browser's true front-to-back order
+ * (`elementsFromPoint`) — so stacking contexts, `position`, `z-index` and blend modes are
+ * already resolved by the engine that knows them. The extractor itself emits DOM order,
+ * which is NOT paint order (a background that sits later in the DOM can paint behind).
+ */
+export interface CapturedPaintRank {
+  x: number
+  y: number
+  width: number
+  height: number
+  rank: number
+}
+
+/** Rounded `x,y,w,h` key — both sides round identically since they read the same layout. */
+function paintRectKey(x: number, y: number, width: number, height: number): string {
+  return `${Math.round(x)},${Math.round(y)},${Math.round(width)},${Math.round(height)}`
+}
+
 // --- normalization -------------------------------------------------------------------------
 
 export function normalizeLayerTree(
   flatNodes: unknown[],
   assets: WebImportAsset[],
   textStyles: readonly CapturedTextStyle[] = [],
+  paintRanks: readonly CapturedPaintRank[] = [],
 ): NormalizeResult {
   const warnings: CaptureWarning[] = []
   const assetIds = new Set(assets.map((a) => a.id))
@@ -379,6 +402,32 @@ export function normalizeLayerTree(
     if (p < 0) topLevel.push(i)
     else childIndices[p]!.push(i)
   })
+
+  // Reorder every sibling list by the captured PAINT rank (back-to-front), so a node that
+  // sits later in the DOM but paints BEHIND (a background gradient, a negative-z layer) lands
+  // first and the renderer (which paints in sibling order) draws content over it. An item whose
+  // exact rect isn't in the paint map — the extractor's inline aggregate-rect, or a filtered
+  // element — inherits the previous DOM element's rank, so it keeps its DOM position locally.
+  // Empty paintRanks (e.g. tests, pre-paint payloads) → every item resolves to rank 0 → the sort
+  // collapses to the original DOM order, so this is a no-op without capture data.
+  const rankByRect = new Map<string, number>()
+  for (const p of paintRanks) {
+    const k = paintRectKey(p.x, p.y, p.width, p.height)
+    if (!rankByRect.has(k)) rankByRect.set(k, p.rank)
+  }
+  const paintRankOf: number[] = new Array(items.length)
+  let inheritedRank = 0
+  for (let i = 0; i < items.length; i++) {
+    const r = items[i]!.rect
+    const matched = rankByRect.get(paintRectKey(r.x, r.y, r.width, r.height))
+    if (matched !== undefined) inheritedRank = matched
+    paintRankOf[i] = matched ?? inheritedRank
+  }
+  const sortByPaint = (list: number[]): void => {
+    list.sort((a, b) => paintRankOf[a]! - paintRankOf[b]! || items[a]!.index - items[b]!.index)
+  }
+  for (const list of childIndices) sortByPaint(list)
+  sortByPaint(topLevel)
 
   const build = (i: number, parentRect: AbsRect): WebImportLayerNode => {
     const item = items[i]!
