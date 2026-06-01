@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Sparkle } from 'lucide-react';
 import { Glass } from '@repo/ui-kit/containers/Glass';
 import { useAiAgent } from '@/features/editor/core/hooks';
 
@@ -9,6 +8,16 @@ const SLIDE_MS = 300;
 // Parked position when hidden — fully off to the right (own width + clearance),
 // so showing slides it in from the right and hiding slides it back out.
 const HIDDEN_TRANSFORM = 'translateX(calc(100% + 24px))';
+
+/** Plump filled 4-point sparkle — concave quarter-arc sides (NOT the thin
+ *  needle-spikes of lucide's Sparkle). Solid pink, no stroke. */
+function SparkleIcon() {
+  return (
+    <svg width={22} height={22} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M12 0 C12 6.627 6.627 12 0 12 C6.627 12 12 17.373 12 24 C12 17.373 17.373 12 24 12 C17.373 12 12 6.627 12 0 Z" />
+    </svg>
+  );
+}
 
 /** Generation indicator — a glass bar pinned top-right (flush to the right
  *  panel) that slides in from the right while the agent is generating (or a
@@ -45,8 +54,8 @@ export function PrimaryTopBar() {
       }}
     >
       <Glass>
-        <div className="flex h-14 w-[240px] items-center justify-between rounded-[20px] px-6 text-ai">
-          <Sparkle size={22} fill="currentColor" stroke="none" aria-hidden />
+        <div className="flex h-12 w-[280px] items-center justify-between rounded-[18px] px-6 text-ai">
+          <SparkleIcon />
           <div className="flex items-center gap-2">
             {DOT_DELAYS_MS.map((delay) => (
               <span
