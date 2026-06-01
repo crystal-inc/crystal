@@ -8,11 +8,14 @@
 # (the bump-ai-submodule workflow); locally we never commit them.
 #
 # So: silently UNSTAGE any staged submodule pointer and let the rest of the
-# commit through (a visible notice prints what was dropped). A commit that
-# staged ONLY the pointer then becomes an empty "nothing to commit" — harmless.
-# Intentional bump: `BUMP_SUBMODULE=1 git commit …` keeps the pointer staged.
+# commit through (a visible notice prints what was dropped). If the pointer was
+# the ONLY staged change, abort instead — git decides "is there anything to
+# commit?" BEFORE this hook runs, so without the abort it would create an empty
+# commit. Intentional bump: `BUMP_SUBMODULE=1 git commit …` keeps it staged.
 [ -n "${BUMP_SUBMODULE:-}" ] && exit 0
 cd "$(git rev-parse --show-toplevel)"
+# No manifest (e.g. a branch predating the submodule wiring) → nothing to guard.
+[ -f scripts/links.manifest.sh ] || exit 0
 # shellcheck source=scripts/links.manifest.sh
 source scripts/links.manifest.sh
 [ "${#SUBMODULES[@]}" -gt 0 ] || exit 0
@@ -27,4 +30,11 @@ git restore --staged -- "${SUBMODULES[@]}" 2>/dev/null \
   echo "$staged" | sed 's/^/     /'
   echo "  (pointer bumps are CI's job; BUMP_SUBMODULE=1 git commit … to include it)"
 } >&2
+
+# Pointer was the only staged change → nothing left; abort so git doesn't create
+# an empty commit (its emptiness check already ran, before this hook).
+if git diff --cached --quiet; then
+  echo "  nothing else was staged — aborting (nothing to commit)." >&2
+  exit 1
+fi
 exit 0
