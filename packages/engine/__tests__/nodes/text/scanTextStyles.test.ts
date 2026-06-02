@@ -34,7 +34,7 @@ describe('scanTextStyles', () => {
       { text: 'Hello', marks: { fontFamily: 'Manrope', fontWeight: 700, fontSize: 28, color: '#7c3aed' } },
     ]);
     expect(scanTextStyles(makeScene([node]))).toEqual([
-      { family: 'Manrope', weight: 700, size: 28, color: '#7C3AED', charCount: 5 },
+      { family: 'Manrope', weight: 700, size: 28, color: '#7C3AED', charCount: 5, textAlign: 'left' },
     ]);
   });
 
