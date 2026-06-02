@@ -5,21 +5,30 @@ const base = {
   NODE_ENV: 'test',
   PORT: '3001',
   LOG_LEVEL: 'info',
-  BROWSERBASE_API_KEY: 'bb_key',
-  BROWSERBASE_PROJECT_ID: 'proj_1',
 }
 
 describe('parseConfig', () => {
   it('parses a valid env into a typed config', () => {
     const cfg = parseConfig(base)
     expect(cfg.port).toBe(3001)
-    expect(cfg.capture.browserbaseApiKey).toBe('bb_key')
+    expect(cfg.env).toBe('test')
+    expect(cfg.logLevel).toBe('info')
   })
 
-  it('throws a readable error when a required var is missing', () => {
-    const withoutKey: Record<string, unknown> = { ...base }
-    delete withoutKey.BROWSERBASE_API_KEY
-    expect(() => parseConfig(withoutKey)).toThrow(/BROWSERBASE_API_KEY/)
+  it('derives logLevel from NODE_ENV when LOG_LEVEL is unset', () => {
+    const { LOG_LEVEL: _omit, ...noLevel } = base
+    expect(parseConfig({ ...noLevel, NODE_ENV: 'production' }).logLevel).toBe('info')
+    expect(parseConfig({ ...noLevel, NODE_ENV: 'development' }).logLevel).toBe('debug')
+    expect(parseConfig({ ...noLevel, NODE_ENV: 'test' }).logLevel).toBe('debug')
+  })
+
+  it('lets an explicit LOG_LEVEL override the NODE_ENV-derived default (incl. prod)', () => {
+    expect(parseConfig({ ...base, NODE_ENV: 'production', LOG_LEVEL: 'debug' }).logLevel).toBe('debug')
+    expect(parseConfig({ ...base, NODE_ENV: 'development', LOG_LEVEL: 'warn' }).logLevel).toBe('warn')
+  })
+
+  it('throws a readable error naming an invalid var', () => {
+    expect(() => parseConfig({ ...base, LOG_LEVEL: 'nope' })).toThrow(/LOG_LEVEL/)
   })
 
   it('exposes provider secrets when present and leaves them undefined when absent', () => {

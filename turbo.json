@@ -3,23 +3,27 @@
   "ui": "tui",
   "globalEnv": ["NODE_ENV", "PERF_GATE"],
   "tasks": {
+    "//#ensure:links": {
+      "cache": false
+    },
     "build": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^build", "//#ensure:links"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**"]
     },
     "lint": {
-      "dependsOn": ["^lint"]
+      "dependsOn": ["^lint", "//#ensure:links"]
     },
     "check-types": {
-      "dependsOn": ["^check-types"]
+      "dependsOn": ["^check-types", "//#ensure:links"]
     },
     "test": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build", "//#ensure:links"]
     },
     "dev": {
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      "dependsOn": ["//#ensure:links"]
     }
   }
 }

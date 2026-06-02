@@ -86,6 +86,7 @@ export function applyOpToLocalScene(
 
     case 'insertNode': {
       const raw = op.input.node as {
+        id?: string;
         type: NodeType;
         name?: string;
         components?: Partial<NodeComponents>;
@@ -95,6 +96,7 @@ export function applyOpToLocalScene(
       const created = createNode(raw.type, init);
       const base: BaseNode = {
         ...created,
+        id: raw.id ?? created.id,
         parentId,
         // Thread `name` so the ghost label matches what the real insertNode
         // would produce — otherwise the preview shows the factory default.

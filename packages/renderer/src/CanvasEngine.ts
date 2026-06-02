@@ -1,4 +1,4 @@
-import { Application, Container, GraphicsContextSystem } from 'pixi.js';
+import { Application, Container, GraphicsContextSystem, GlobalResourceRegistry } from 'pixi.js';
 import type { CanvasStateProvider } from './types';
 import type { EngineContext } from './core/EnginePlugin';
 import type { PresenceProvider } from './core/PresenceProvider';
@@ -17,6 +17,13 @@ import { FULL_DETAIL } from './core/lod';
 // Maximize bezier curve tessellation quality for smooth squircle corners.
 GraphicsContextSystem.defaultOptions.bezierSmoothness = 0.99;
 
+/**
+ * Hard cap on consecutive recovery frames. Past this we stop re-scheduling renders
+ * so a deterministic crash can't busy-loop markAll()+render every frame — the canvas
+ * holds its last good frame and the rAF loop stays responsive.
+ */
+const MAX_RENDER_RECOVERY_FRAMES = 12;
+
 export class CanvasEngine {
   private app: Application | null = null;
   private context: EngineContext | null = null;
@@ -26,6 +33,13 @@ export class CanvasEngine {
   private plugins = new Map<string, EnginePlugin>();
   private textEditing: TextEditingShim | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  /**
+   * Generic render-crash recovery state. A PixiJS stage render can throw
+   * mid-pass and corrupt renderer-internal pooled state, blanking the WHOLE
+   * canvas every frame thereafter. `renderFailures` counts CONSECUTIVE crashes
+   * (reset on the first clean frame). See `recoverFromRenderCrash`.
+   */
+  private renderFailures = 0;
   private container: HTMLDivElement | null = null;
   private destroyed = false;
   private needsStageRender = false;
@@ -404,10 +418,33 @@ export class CanvasEngine {
       this.needsStageRender = false;
       try {
         this.app.renderer.render(this.app.stage);
-      } catch {
-        // Intentionally swallow: next frame retries with fresh state.
+        // A clean frame means any prior corruption is gone — reset the counter
+        // so a future transient crash gets the full generic-recovery budget again.
+        if (this.renderFailures > 0) this.renderFailures = 0;
+      } catch (err) {
+        this.recoverFromRenderCrash(err);
       }
     }
+  }
+
+  /**
+   * Generic, type-agnostic recovery for a PixiJS stage-render exception — a defensive
+   * backstop, not a fix. On the first crash flush PixiJS's idle module-global resource pools
+   * once (`GlobalResourceRegistry.release()` — a render crash can strand corrupted state
+   * there that a re-sync alone can't clear; touches only idle/checked-in entries, so it's
+   * safe between frames), then `markAll()` re-sync and retry. The known render crash is
+   * PREVENTED at the source — see `applyEffects` for the mechanism + the proper-fix note.
+   * `renderFailures` resets on the first clean frame; a hard frame cap stops a never-clearing
+   * crash from busy-looping (canvas holds its last good frame, the app stays responsive).
+   */
+  private recoverFromRenderCrash(err: unknown): void {
+    this.renderFailures += 1;
+    if (this.renderFailures > MAX_RENDER_RECOVERY_FRAMES) return;
+
+    if (this.renderFailures === 1) GlobalResourceRegistry.release();
+    console.warn(`Canvas render failed (attempt ${this.renderFailures}); flushed pools + re-syncing:`, err);
+    this.dirtyTracker?.markAll();
+    this.needsStageRender = true;
   }
 
   public getLocalScene(): LocalScene | null {
