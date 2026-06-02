@@ -1,4 +1,4 @@
-import { useReducer, useMemo, useEffect, type ReactNode } from 'react'
+import { useReducer, useMemo, type ReactNode } from 'react'
 import { useDebouncedCallback } from '@repo/shared/react'
 import { PanelContext, type PanelContextValue } from '../context/PanelContext'
 
@@ -75,8 +75,10 @@ export function PanelProvider({
     width: initialWidth(storageKey, defaultWidth, minWidth, maxWidth),
   }))
 
-  // Debounced persistence — the callback closure always reads the latest width.
-  const persist = useDebouncedCallback(() => {
+  // Debounced persistence. The hook keeps the callback in a ref, so the timer
+  // always reads the latest committed width — no need to thread the value in.
+  // `schedulePersist` is referentially stable across renders.
+  const { trigger: schedulePersist } = useDebouncedCallback(() => {
     if (!storageKey) return
     try {
       window.localStorage.setItem(storageKey, String(state.width))
@@ -85,22 +87,21 @@ export function PanelProvider({
     }
   }, PERSIST_DELAY_MS)
 
-  useEffect(() => {
-    if (storageKey) persist.trigger()
-  }, [state.width, storageKey, persist])
-
   const value = useMemo<PanelContextValue>(
     () => ({
       state: { ...state, side },
       actions: {
         toggle: () => dispatch({ type: 'toggle' }),
-        // Single write path — clamp here so no consumer can set an out-of-range width.
-        resize: (width: number) =>
-          dispatch({ type: 'resize', width: clamp(width, minWidth, maxWidth) }),
+        // Single write path — clamp here so no consumer can set an out-of-range
+        // width, then schedule a persist (fires once the drag settles).
+        resize: (width: number) => {
+          dispatch({ type: 'resize', width: clamp(width, minWidth, maxWidth) })
+          schedulePersist()
+        },
       },
       meta: {},
     }),
-    [state, side, minWidth, maxWidth],
+    [state, side, minWidth, maxWidth, schedulePersist],
   )
 
   return <PanelContext value={value}>{children}</PanelContext>
