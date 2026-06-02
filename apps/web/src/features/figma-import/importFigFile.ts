@@ -1,15 +1,15 @@
 /**
- * Parse a `.fig` archive and project it into a brand-new `WorkspaceDoc`.
+ * Parse a `.fig` archive into a brand-new workspace and return its `workspaceId`.
  *
- * The returned doc is fully initialized and persisted (caller just needs to
- * navigate to its editor URL). Import is wrapped in a single labeled
- * transaction so undo reverts the whole operation as one step — though in
- * practice undo is rarely used on a freshly-imported workspace.
+ * The forest is persisted before this resolves; the caller just navigates to the
+ * editor URL for that id (the editor opens the workspace from persistence — the
+ * import's own doc handle is released by `createImportedWorkspace`). Import is
+ * wrapped in a single labeled transaction so undo reverts the whole operation as
+ * one step — though in practice undo is rarely used on a freshly-imported workspace.
  */
 
-import { WorkspaceDoc } from '@repo/workspace';
+import { createImportedWorkspace, insertNodeForest } from '@repo/workspace/operations';
 import type { BaseNode } from '@repo/engine/nodes';
-import { maybeCleanupNode } from '@repo/engine/operations';
 import { parseFigFile } from './parseFigFile';
 import { buildTree } from './buildTree';
 import { convertFigmaTree, buildComponentLibrary } from './convertNode';
@@ -21,11 +21,46 @@ import { convertFigmaTree, buildComponentLibrary } from './convertNode';
 // fans out parallel `ensureFontLoaded` calls. Same flow as any other
 // workspace open.
 
+/**
+ * Reorder a converted node list parents-before-children.
+ *
+ * The converter appends each node AFTER its subtree (children-first), but
+ * `insertNodeForest` needs every node's parent already present when `addNode`
+ * runs. Walk the tree breadth-first from the roots: emit a node once its parent
+ * is in, then queue its children. Nodes unreachable from `rootIds` (shouldn't
+ * happen, but cheap to guard) are dropped — they'd have no live parent anyway.
+ */
+function orderParentsFirst(nodes: readonly BaseNode[], rootIds: readonly string[]): BaseNode[] {
+  const byId = new Map<string, BaseNode>();
+  for (const node of nodes) byId.set(node.id, node);
+
+  const childrenByParent = new Map<string, string[]>();
+  for (const node of nodes) {
+    if (node.parentId == null) continue;
+    const siblings = childrenByParent.get(node.parentId) ?? [];
+    siblings.push(node.id);
+    childrenByParent.set(node.parentId, siblings);
+  }
+
+  const ordered: BaseNode[] = [];
+  const seen = new Set<string>();
+  const queue: string[] = [...rootIds];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    if (seen.has(id)) continue;
+    const node = byId.get(id);
+    if (!node) continue;
+    seen.add(id);
+    ordered.push(node);
+    for (const childId of childrenByParent.get(id) ?? []) queue.push(childId);
+  }
+  return ordered;
+}
+
 export interface FigmaImportResult {
+  /** The new workspace to navigate to. The editor opens it from persistence —
+   *  the import's own doc handle is already released (see `createImportedWorkspace`). */
   workspaceId: string;
-  /** Use the returned doc immediately, or discard it and let the editor
-   *  bootstrap reload from persistence by navigating to `workspaceId`. */
-  doc: WorkspaceDoc;
 }
 
 export async function importFigFile(file: File): Promise<FigmaImportResult> {
@@ -43,65 +78,43 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
   // shared components on a hidden "Internal Only" canvas).
   const componentLibrary = buildComponentLibrary(canvasNodes);
 
-  const workspaceId = crypto.randomUUID();
   const workspaceName = file.name.replace(/\.fig$/i, '');
 
-  const doc = await WorkspaceDoc.open({ workspaceId, workspaceName });
-
-  // Create + name pages BEFORE the atomic action. Yjs delivers the
-  // page-registry observer (which runs `bootstrapPage` → registers the page
-  // in the internal cache that `getPage(id)` reads from) only after the
-  // outermost transaction commits. Calling `doc.addPage(...)` inside the
-  // outer `doc.atomic` would leave `doc.getPage(newId)` returning
-  // undefined for every page after the first canvas.
-  const firstPageId = doc.getPages()[0]!.id;
-  const pageIds: string[] = [firstPageId];
-  for (let i = 1; i < canvasNodes.length; i++) {
-    const canvas = canvasNodes[i]!;
-    pageIds.push(doc.addPage(canvas.node.name ?? `Page ${i + 1}`));
-  }
-  const firstCanvasName = canvasNodes[0]!.node.name;
-  if (firstCanvasName) doc.renamePage(firstPageId, firstCanvasName);
-
-  await doc.atomic('Import Figma file', () => {
-    for (let i = 0; i < canvasNodes.length; i++) {
+  // Open a fresh workspace and let the shared helper own its lifecycle (id +
+  // pooled open + handle release). The multi-canvas page build + per-page insert
+  // is the import-specific part, supplied as the populate callback.
+  const { workspaceId } = await createImportedWorkspace({ workspaceName }, async (doc) => {
+    // Create + name pages BEFORE the atomic action. Yjs delivers the
+    // page-registry observer (which runs `bootstrapPage` → registers the page
+    // in the internal cache that `getPage(id)` reads from) only after the
+    // outermost transaction commits. Calling `doc.addPage(...)` inside the
+    // outer `doc.atomic` would leave `doc.getPage(newId)` returning
+    // undefined for every page after the first canvas.
+    const firstPageId = doc.getPages()[0]!.id;
+    const pageIds: string[] = [firstPageId];
+    for (let i = 1; i < canvasNodes.length; i++) {
       const canvas = canvasNodes[i]!;
-      const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs, zipImages, componentLibrary);
-      const page = doc.getPage(pageIds[i]!)!;
-      page.sceneGraph.batchUpdate(() => {
-        // Insert nodes in dependency-respecting order: parents before
-        // children. `convertFigmaTree` already returns them in this order;
-        // we just need to ensure every node has a parent that exists.
-        const existingIds = new Set<string>(rootIds);
-        const byId = new Map<string, BaseNode>();
-        for (const node of nodes) byId.set(node.id, node);
-
-        // Walk the tree breadth-first: add a node once its parent is in.
-        const queue: string[] = [...rootIds];
-        while (queue.length > 0) {
-          const id = queue.shift()!;
-          const node = byId.get(id);
-          if (!node) continue;
-          page.sceneGraph.addNode(node, node.parentId ?? null);
-          existingIds.add(id);
-          // Queue children
-          for (const other of nodes) {
-            if (other.parentId === id && !existingIds.has(other.id)) {
-              queue.push(other.id);
-            }
-          }
-        }
-
-        // Drop any imported node that satisfies maybeCleanupNode (zero-size
-        // geometry, empty text frame, etc.). Upstream tools occasionally emit
-        // degenerate nodes; cleaning them up here keeps the workspace free of
-        // ghosts the user can't see or interact with.
-        for (const node of nodes) {
-          maybeCleanupNode(page.sceneGraph, node.id);
-        }
-      });
+      pageIds.push(doc.addPage(canvas.node.name ?? `Page ${i + 1}`));
     }
+    const firstCanvasName = canvasNodes[0]!.node.name;
+    if (firstCanvasName) doc.renamePage(firstPageId, firstCanvasName);
+
+    // One outer atomic spanning every canvas, so the whole multi-page import is
+    // a single undo step. Each per-canvas `insertNodeForest` opens a reentrant
+    // inner atomic whose writes flow into this outer label.
+    await doc.atomic('Import Figma file', async () => {
+      for (let i = 0; i < canvasNodes.length; i++) {
+        const canvas = canvasNodes[i]!;
+        const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs, zipImages, componentLibrary);
+        // The converter emits children-before-parents (a node is appended after
+        // its subtree). `insertNodeForest` assumes parents-first, so walk the
+        // tree breadth-first from the roots to reorder before handing it off.
+        await insertNodeForest(doc, pageIds[i]!, orderParentsFirst(nodes, rootIds), {
+          label: 'Import Figma file',
+        });
+      }
+    });
   });
 
-  return { workspaceId, doc };
+  return { workspaceId };
 }

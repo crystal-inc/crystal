@@ -3,6 +3,7 @@ import { workspaceDbName } from '@repo/workspace';
 import { useWorkspaceIndex } from '@/features/editor/core/hooks';
 import { useNavigation } from '@/app/router';
 import { importFigFile } from '@/features/figma-import';
+import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
 import { WindowDragRegion } from '@/shared/components/WindowDragRegion';
 
 export function WorkspacePicker() {
@@ -71,6 +72,7 @@ export function WorkspacePicker() {
         <div className='flex items-center justify-between mb-8'>
           <h1 className='text-2xl font-semibold text-foreground'>Workspaces</h1>
           <div className='flex items-center gap-2'>
+            <ImportFromWebButton onImported={openEditor} />
             <button
               type='button'
               onClick={() => fileInputRef.current?.click()}

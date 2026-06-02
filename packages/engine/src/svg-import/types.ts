@@ -20,6 +20,18 @@ export interface SkipReport {
   skipped: SkippedEntry[];
 }
 
+export interface ParseSvgOptions {
+  /**
+   * Override the root frame's outer size. When set (and positive on both axes),
+   * the SVG's declared `width`/`height` are ignored and viewBox geometry is
+   * scaled to THIS size instead — used by importers that place an SVG at a
+   * captured on-page rect rather than its intrinsic size. An SVG with no viewBox
+   * gets its intrinsic size treated AS the viewBox, so content still scales to
+   * the override instead of rendering at raw coords in a resized frame.
+   */
+  size?: { width: number; height: number };
+}
+
 export interface ParseSvgResult {
   /**
    * The root frame node for the imported SVG. May carry a transient

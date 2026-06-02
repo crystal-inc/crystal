@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
+import { WorkspaceDoc } from '@repo/workspace';
+import { importWebPage, normalizeImportUrl } from '@/features/web-import/core/importWebPage';
+import { sampleTree } from '../convert/fixtures/sampleTree';
+
+function captureResult(
+  layerTree: WebImportLayerTree,
+  warnings: CaptureResult['warnings'] = [],
+): CaptureResult {
+  return {
+    layerTree,
+    warnings,
+    metrics: { captureMs: 12, viewportWidth: 1440 },
+  };
+}
+
+describe('normalizeImportUrl', () => {
+  it('prepends https:// to a bare host', () => {
+    expect(normalizeImportUrl('stripe.com')).toBe('https://stripe.com');
+    expect(normalizeImportUrl('sub.example.co.uk/path?q=1')).toBe('https://sub.example.co.uk/path?q=1');
+  });
+  it('keeps an explicit scheme as-is', () => {
+    expect(normalizeImportUrl('https://stripe.com')).toBe('https://stripe.com');
+    expect(normalizeImportUrl('http://localhost:3000')).toBe('http://localhost:3000');
+  });
+  it('trims surrounding whitespace and strips protocol-relative slashes', () => {
+    expect(normalizeImportUrl('  stripe.com ')).toBe('https://stripe.com');
+    expect(normalizeImportUrl('//stripe.com')).toBe('https://stripe.com');
+  });
+});
+
+describe('importWebPage', () => {
+  it('renders (injected fake), converts, and inserts into a fresh workspace', async () => {
+    const { workspaceId } = await importWebPage('https://example.com', {
+      render: async () => captureResult(sampleTree),
+    });
+
+    expect(typeof workspaceId).toBe('string');
+    expect(workspaceId.length).toBeGreaterThan(0);
+
+    // Re-open the workspace the way the editor does on navigation — the import
+    // released its own handle; the pool coalesces this re-acquire. The forest
+    // must be present.
+    const doc = await WorkspaceDoc.open({ workspaceId, workspaceName: 'example.com' });
+    try {
+      const page = doc.getPages()[0]!;
+      expect(page.sceneGraph.getRootIds().length).toBeGreaterThan(0);
+      // The converted tree has more than one node (frame + text + image).
+      expect(page.sceneGraph.getAllNodes().size).toBeGreaterThan(1);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('passes the requested url through to the render dependency', async () => {
+    let seenUrl: string | undefined;
+    await importWebPage('https://example.com/page', {
+      render: async (url) => {
+        seenUrl = url;
+        return captureResult(sampleTree);
+      },
+    });
+
+    expect(seenUrl).toBe('https://example.com/page');
+  });
+
+  it('prepends https:// to a bare host before rendering', async () => {
+    let seenUrl: string | undefined;
+    await importWebPage('  stripe.com  ', {
+      render: async (url) => {
+        seenUrl = url;
+        return captureResult(sampleTree);
+      },
+    });
+    expect(seenUrl).toBe('https://stripe.com');
+  });
+
+  it('reports no warnings for a clean capture + conversion', async () => {
+    const { warnings } = await importWebPage('https://example.com', {
+      render: async () => captureResult(sampleTree),
+    });
+    expect(warnings).toEqual([]);
+  });
+
+  it('merges the server capture warnings with the client convert warnings', async () => {
+    // A tree whose image references a MISSING asset → the converter emits a
+    // client-side fidelity warning. The server warnings are injected directly.
+    const treeWithMissingAsset: WebImportLayerTree = {
+      root: {
+        kind: 'frame',
+        name: 'Root',
+        rect: { x: 0, y: 0, width: 100, height: 100 },
+        opacity: 1,
+        fills: [],
+        cornerRadius: 0,
+        children: [
+          {
+            kind: 'image',
+            name: 'Broken image',
+            rect: { x: 0, y: 0, width: 50, height: 50 },
+            opacity: 1,
+            fills: [],
+            cornerRadius: 0,
+            assetId: 'missing-asset',
+          },
+        ],
+      },
+      assets: [],
+    };
+
+    const { warnings } = await importWebPage('https://example.com', {
+      render: async () =>
+        captureResult(treeWithMissingAsset, [
+          { code: 'PAGE_TRUNCATED', severity: 'warning', message: 'Page was truncated at 4000px.' },
+          { code: 'UNSUPPORTED_NODE', severity: 'info', message: 'Skipped a <video> element.' },
+        ]),
+    });
+
+    // Server messages first, then convert warnings.
+    expect(warnings).toContain('Page was truncated at 4000px.');
+    expect(warnings).toContain('Skipped a <video> element.');
+    expect(warnings.some((w) => w.includes('Image asset missing for "Broken image"'))).toBe(true);
+    expect(warnings.length).toBe(3);
+  });
+});
