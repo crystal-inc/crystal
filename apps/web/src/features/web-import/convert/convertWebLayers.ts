@@ -171,7 +171,18 @@ async function processNode(
 
   if (layer.kind === 'frame') {
     for (const child of layer.children) {
-      await processNode(child, node.id, assets, nodes, warnings);
+      // Per-node resilience: a single child that fails to convert (malformed SVG,
+      // an unexpected shape, a bad text doc, …) is SKIPPED with a warning instead
+      // of aborting the WHOLE import — the same "surface the loss, never fail
+      // silently" contract the rest of this file follows. The catch sits at the
+      // nearest parent, so only the failing child's subtree is dropped; siblings
+      // and already-pushed ancestors survive.
+      try {
+        await processNode(child, node.id, assets, nodes, warnings);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        warnings.push(`Skipped "${child.name || child.kind}" — conversion failed: ${reason}`);
+      }
     }
   }
 
