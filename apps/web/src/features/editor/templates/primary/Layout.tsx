@@ -67,9 +67,16 @@ function PrimaryEditor() {
       <Editor.Provider>
         <Editor.Shell>
           <Editor.Content>
-            <Panel.Provider side="left" defaultWidth={240}>
+            <Panel.Provider
+              side="left"
+              defaultWidth={240}
+              minWidth={200}
+              maxWidth={600}
+              storageKey="panel:left"
+            >
               <Panel.Root>
                 <PrimaryLayersPanel />
+                <Panel.ResizeHandle />
               </Panel.Root>
             </Panel.Provider>
             <div className="flex flex-col flex-1 min-w-0">
@@ -78,9 +85,16 @@ function PrimaryEditor() {
                 <Editor.Canvas />
               </div>
             </div>
-            <Panel.Provider side="right" defaultWidth={300}>
+            <Panel.Provider
+              side="right"
+              defaultWidth={300}
+              minWidth={200}
+              maxWidth={600}
+              storageKey="panel:right"
+            >
               <Panel.Root>
                 <PrimaryPropertiesPanel />
+                <Panel.ResizeHandle />
               </Panel.Root>
             </Panel.Provider>
           </Editor.Content>
