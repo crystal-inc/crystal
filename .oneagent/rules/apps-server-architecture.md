@@ -1,11 +1,11 @@
 ---
-name: "@repo/server architecture"
-description: "Architecture and API docs for @repo/server"
+name: "server architecture"
+description: "Architecture and API docs for server"
 globs: "apps/server/**"
 applyTo: "apps/server/**"
 ---
 
-# @repo/server
+# server
 
 glaze's backend (Fastify + TypeScript), part of the pnpm/Turborepo monorepo. This is the project's first server. Full design: `docs/superpowers/specs/2026-05-29-backend-platform-architecture-design.md`.
 
@@ -36,10 +36,11 @@ A feature **never** imports another feature's internals — cross-feature goes t
 src/
   main/                      # composition + process entrypoints (knows all features)
     compose.ts               # build awilix container, register feature modules
+    router.ts                # assemble the NAMESPACED root oRPC router from feature routers
     api.ts                   # HTTP entrypoint (Fastify)        [realtime.ts / worker.ts / dev.ts to come]
   platform/                  # framework/infra glue (imported only by adapters/main)
-    http/                    # Fastify factory + oRPC mount + error mapping
-    realtime/ queue/ database/ object-storage/   # scaffolded slots for upcoming infra
+    http/                    # Fastify factory + CORS + oRPC mount + error mapping
+    realtime/ queue/ database/ object-storage/   # infra-glue slots: WS transport, job queue, db, object storage
   shared/                    # cross-cutting
     config/ di/ observability/ errors/ events/
   features/                  # one folder per vertical slice; each is hexagonal
@@ -48,19 +49,38 @@ src/
       application/*.usecase.ts
       adapters/{inbound/*.http.ts, outbound/*.adapter.ts}
       <name>.module.ts       # awilix registrations: port → adapter
-    web-import/ documents/ realtime/   # scaffolded hexagonal skeletons (next up)
-    ai/ assets/ exports/ auth/ comments/ billing/   # placeholders (feature map; build when prioritized)
+    auth/ realtime/ documents/       # vertical slices, same hexagonal shape as capture (roles → Feature map below)
+    ai/ assets/ exports/ comments/ billing/   # vertical slices, same hexagonal shape as capture (roles → Feature map below)
 ```
 
-> The empty `.gitkeep` folders intentionally pre-impose the convention — a new feature drops into an existing slot and follows `capture`'s shape; deep single-purpose folders are fine.
+### How a feature is built (the chosen strategy)
+
+Each feature is a hexagonal vertical slice with the same four parts — build a new one by copying `capture`'s shape:
+
+- **`domain/`** — pure `*.types.ts`, `*.errors.ts`, and `ports/*.port.ts` interfaces. The ports ARE the contract the rest of the slice talks to; nothing here imports a framework, infra, or another feature.
+- **`application/*.usecase.ts`** — use-cases that orchestrate the ports. Plain logic, no Fastify, no SDKs.
+- **`adapters/`** — `inbound/` translates a transport (HTTP/oRPC, WS, worker) into a use-case call; `outbound/` implements a port against real infra (Playwright, S3, a DB, a provider API).
+- **`<name>.module.ts`** — awilix `port → adapter` wiring, registered in `main/compose.ts`.
+
+**Keep heavy infra behind the ports.** A port signature never names a vendor type, so a concrete adapter can drop in (or be swapped for tests / a different vendor) without touching `domain` or `application`:
+
+- CRDT payloads cross a port as `Uint8Array` (`BinaryUpdate`), never raw Yjs types — Yjs is an adapter detail, so the document core can later be swapped for a server-authoritative model without rewriting consumers.
+- Stripe / S3 / provider SDKs are imported ONLY inside their outbound adapter.
+- Secrets are read through `SecretsProvider`, never `process.env` directly (see the BFF pattern below).
+
+**Cross-feature seams go through ports, never source imports.** `realtime ↔ documents`, `exports ↔ documents`, billing entitlements — each meets via a DI-injected port (or a shared `@repo/api-contracts` contract / the event bus). A feature never reaches into another feature's internals.
+
+**To bring a feature online:** register its `register<Name>Module` in `compose.ts`, add its router to the NAMESPACED root in `main/router.ts` (`{ capture: …, ai: buildAiRouter() }` → served at `/rpc/ai/*`; WS via a `platform/realtime/` transport), and author its request/response contract in `@repo/api-contracts`. Namespacing by feature is what lets the web app talk to the whole backend through ONE typed client off the full `apiContract` (`client.capture.…`, `client.ai.…`). Today `capture` is the live feature; the rest are scaffolded to exactly this shape, so wiring one up is registration, not redesign.
 
 ## Conventions
 
-- **New feature:** mirror `features/capture/` — `domain` (types + ports), `application` (use-cases), `adapters/{inbound,outbound}`, a `<name>.module.ts` binding ports→adapters, registered in `main/compose.ts`. The hexagonal skeleton is pre-scaffolded for `web-import` / `documents` / `realtime`.
+- **New feature:** mirror `features/capture/` — `domain` (types + ports), `application` (use-cases), `adapters/{inbound,outbound}`, a `<name>.module.ts` binding ports→adapters, registered in `main/compose.ts`. See **How a feature is built** above for the per-layer rules.
 - **Tests:** ALL tests live in the package-root `__tests__/` (sibling to `src/`), with subfolders **mirroring the source tree** — the repo-wide convention (engine/web/workspace). Tests are the ONE thing not organized feature-by-feature in-place. Fixtures live alongside (`__tests__/.../fixtures/`). Test-first (TDD); `*.types.test.ts` are typecheck-only.
 - **DI:** register dependencies in `<feature>.module.ts` (`port → adapter`), composed in `main/compose.ts`. Use-cases/services/adapters go in the container; pure helpers are imported directly. Per-request scope (auth context, request logger, trace id) flows via `@fastify/awilix` `req.diScope`.
-- **Contracts:** request/response APIs are oRPC + zod in `@repo/api-contracts` (zero codegen on the TS path; `openapi.json` exported for non-TS consumers). The live transport is the oRPC RPC protocol at `/rpc/*`.
-- **Errors:** throw an `AppError` subclass (stable `code` + `httpStatus`); inbound adapters map it to `ORPCError`. Domain never throws framework errors.
+- **Contracts:** request/response APIs are oRPC + zod in `@repo/api-contracts` (zero codegen on the TS path; `openapi.json` exported for non-TS consumers). The live transport is the oRPC RPC protocol at `/rpc/*`. Feature routers are assembled NAMESPACED in `main/router.ts` (`{ capture: … }` → `/rpc/capture/*`), so the web client is one typed client off the full contract.
+- **CORS:** the web app is a different origin than the API, so `createServer` registers `@fastify/cors` with the env-driven `CORS_ORIGINS` (the web dev server in dev, the deployed web origin(s) in prod). Browser oRPC `fetch` calls fail without it.
+- **Errors:** throw an `AppError` subclass (stable `code` + `httpStatus`); inbound adapters map it to `ORPCError` via the shared `withOrpcErrorMapping` (unary) / `withStreamErrorMapping` (SSE) wrappers in `platform/http/orpcError.ts` — ONE error boundary every router calls, so a new feature can't drift to a different shape. Domain never throws framework errors.
+- **Config:** the environment is validated at boot via `@t3-oss/env-core` (`shared/config/env.ts`) — a server-only `createEnv` (no client vars, so secrets can't leak to a client bundle), `emptyStringAsUndefined`, fail-fast: a missing/invalid var throws `ConfigError` so the process never starts half-configured. The flat validated env is hand-mapped into a structured `AppConfig` (`capture` / `secrets` slices); `parseConfig(raw)` is the testable seam, `loadConfig()` the production entry. Same env tool as `apps/web` — one approach across the monorepo.
 - **Security:** any feature that fetches a user-supplied URL/headless-renders MUST go through the capture SSRF model (structural `assertSafeUrl` + DNS `resolveAndAssertPublicHost` + per-request interception). Provider secrets are read server-side from validated config only — see **Secrets & the BFF proxy pattern** below.
 
 ### Secrets & the BFF proxy pattern
@@ -70,15 +90,14 @@ Every secret/API key lives in **server config only**, read through the `SecretsP
 - **`SecretsProvider`** (`shared/secrets/secrets.port.ts`): a source-agnostic accessor — `get(name)` → `string | undefined`, `require(name)` → `string` (throws `ConfigError` naming the missing secret). Consumers reference `SecretName` symbols, never raw `process.env`. Registered in `main/compose.ts` as `secretsProvider`.
 - **Source is swappable:** env-backed today (`createEnvSecretsProvider`, mapping validated `AppConfig`); a secrets-manager adapter (Vault / AWS-SM) drops in for prod by registering a different `SecretsProvider` — **consumers don't change**.
 - **To USE a secret (BFF proxy):** build (or extend) a feature whose **outbound adapter** reads the key via `SecretsProvider`, exposed behind an **inbound endpoint** the client calls. The client receives the RESULT, never the key. Validate/sanitize input, require auth before proxying, and keep secrets out of logs and responses.
-- **Reference:** `capture` is the exemplar — it resolves its Browserbase creds via `SecretsProvider` (`require('BROWSERBASE_API_KEY' / 'BROWSERBASE_PROJECT_ID')`, never `config.capture` directly) and holds them server-side behind `/rpc/renderWebLayers`; the client never sees them. The `ai` feature (provider tokens — `ANTHROPIC`/`OPENAI`/`GOOGLE`/`MOONSHOT`, all OPTIONAL config) will follow the same shape when built.
-- **Logging:** structured pino via DI (`req.log` per request). No `console.*` in features.
+- **Reference (first consumer):** the `ai` feature — its outbound adapter will `require('ANTHROPIC_API_KEY' / 'OPENAI_API_KEY' / 'GOOGLE_API_KEY' / 'MOONSHOT_API_KEY', all OPTIONAL)` through `SecretsProvider` and hold them server-side behind `/rpc/ai/*`; the client receives only the completion, never the key. (`capture` needs NO secret — it renders with a LOCAL headless Chromium, see the Feature map.)
+- **Logging:** structured pino — one root logger with per-request + per-module children, redaction, and live level control. See **Logging** below.
 
 ## Feature map (target)
 
 | Feature | Role |
 |---|---|
-| `capture` ✅ | render a URL/HTML in a managed headless browser → normalized `WebImportLayerTree` (SSRF-hardened) |
-| `web-import` | orchestrate capture → convert → insert (the product flow on top of `capture`) |
+| `capture` ✅ | render a URL/HTML in a LOCAL headless browser (Playwright/Chromium, self-hosted — no managed service/key) → normalized `WebImportLayerTree` (SSRF-hardened). A standalone capability — any consumer can use it |
 | `documents` | document lifecycle, persistence, snapshots, versioning, validation |
 | `realtime` | rooms, presence, connection auth, broadcast, reconnect (neutral transport) |
 | `ai` | secure provider proxy + assistant |
@@ -87,11 +106,28 @@ Every secret/API key lives in **server config only**, read through the `SecretsP
 
 **Document-layer decomposition (target, realized incrementally):** `document-model` (neutral types/commands) ← `document-runtime` (port: applyCommand/applyUpdate/snapshot) ← `document-yjs` (Yjs adapter) + `document-protocol` (persisted/sync formats, versions, migrations). Yjs is the document core *behind ports*, so it can later be swapped for a custom server-authoritative model without rewriting consumers.
 
-## Scripts (run via `pnpm --filter @repo/server <script>`)
+## Logging
 
-- `dev` — run the server with `tsx watch`
-- `build` / `start` — compile with `tsc` / run the compiled output
-- `test` — Vitest
-- `lint` — ESLint (fails on any warning)
-- `check-types` — `tsc --noEmit`
-- `export:openapi` — emit `openapi.json` from the oRPC contracts
+Structured pino, built for scale. The shape:
+
+- **One root logger per process** (`shared/observability/logger.ts` → `createRootLogger({ service, config })`). Everything is a child of it, so config lives in one place: level, `base: { service, env }` (each entrypoint — `api` / future `realtime` / `worker` — sets its own `service`), `redact` of credential-shaped fields, the `err` serializer. Prod writes NDJSON to stdout (async SonicBoom; the platform ships it to the aggregator); dev routes through `pino-pretty`. It is a vanilla pino instance, so `@opentelemetry/instrumentation-pino` can add `trace_id` / `span_id` later with no code change.
+- **Fastify shares that instance** (`loggerInstance`, `platform/http/server.ts`) and spawns a per-request child carrying `reqId`; the `onRequest` hook registers it into the request DI scope as `logger`, so any scoped resolution logs with request context.
+- **Per-module children** (`shared/observability/loggerRegistry.ts`). A feature wraps its request `logger` with `loggerRegistry.child(logger, '<module>')` so its lines carry `module` (+ `reqId`) at the module's level — see `capture.module.ts`. `forModule(name)` gives a long-lived module child for non-request work.
+- **Levels.** `LOG_LEVEL` (env) is the global default every module inherits — an OPTIONAL override; unset, it's derived from `NODE_ENV` (`debug` dev/test, `info` prod), and an explicit value wins everywhere (incl. prod, for incident debugging without a redeploy). Per-module baselines are code — `MODULE_LOG_LEVELS` (`shared/observability/moduleLogLevels.ts`), empty by default. Live tuning without a redeploy: **SIGUSR2** cycles the global level (`info → debug → trace`); per-module-at-runtime is `LoggerRegistry.setLevel(level, module)`, the seam a future authed admin endpoint calls.
+- **Shutdown.** SIGTERM / SIGINT drain Fastify, then flush the async log buffer before exit (`main/lifecycle.ts`) — a rolling deploy doesn't lose the last lines.
+- **Rules.** Structured calls (`logger.info({ field }, 'msg')` — object first), never string concatenation. No `console.*` in features.
+
+## Scripts
+
+The package is named `server` (an app, unscoped like `web` / `desktop` — not `@repo/*`), so run a package script directly with `pnpm --filter server <script>`, or use the root shortcut.
+
+| Direct (`pnpm --filter server …`) | Root shortcut | What |
+|---|---|---|
+| `dev` | `pnpm server:dev` | run the server with `tsx watch` |
+| `build` / `start` | `pnpm server:build` / `pnpm server:start` | compile with `tsc` / run the compiled output |
+| `test` / `test:watch` | `pnpm server:test` / `pnpm server:test:watch` | Vitest (single run / watch) |
+| `lint` | `pnpm server:lint` | ESLint (fails on any warning) |
+| `check-types` | `pnpm server:check-types` | `tsc --noEmit` |
+| `export:openapi` | `pnpm server:export:openapi` | emit `openapi.json` from the oRPC contracts |
+
+`pnpm web:dev` and `pnpm desktop:dev` start the server **alongside** the app (both run in parallel). To run the app without the backend, use `pnpm web:dev:only` / `pnpm desktop:dev:only`.

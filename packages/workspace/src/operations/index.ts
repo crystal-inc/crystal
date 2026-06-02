@@ -18,3 +18,10 @@ export type {
   ConvertNodeTypeInput,
 } from './types';
 export { applyOpToLocalScene } from './applyOpToLocalScene';
+export { insertNodeForest, type InsertNodeForestOptions } from './insertNodeForest';
+export {
+  createImportedWorkspace,
+  claimImportHandoff,
+  type CreateImportedWorkspaceOptions,
+  type CreateImportedWorkspaceResult,
+} from './createImportedWorkspace';

@@ -1,19 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
-import { createBrowserbaseConnect } from '@/features/capture/capture.module'
-import { createLogger } from '@/shared/observability/logger'
-import type { SecretName, SecretsProvider } from '@/shared/secrets/secrets.port'
+import { describe, expect, it } from 'vitest'
+import { createLocalChromiumConnect } from '@/features/capture/capture.module'
 
-describe('createBrowserbaseConnect', () => {
-  it('resolves Browserbase credentials through the SecretsProvider seam (not config directly)', () => {
-    const requireFn = vi.fn((name: SecretName): string => `value-for-${name}`)
-    const secrets: SecretsProvider = { get: () => undefined, require: requireFn }
-
-    // Building the wrapper must read BOTH creds via `require`. This pins the seam: a future swap to
-    // a secrets manager (Vault / AWS-SM) is one adapter registration, with capture untouched.
-    // (We do not invoke the returned connect fn — that would contact Browserbase.)
-    createBrowserbaseConnect(secrets, createLogger('silent'))
-
-    expect(requireFn).toHaveBeenCalledWith('BROWSERBASE_API_KEY')
-    expect(requireFn).toHaveBeenCalledWith('BROWSERBASE_PROJECT_ID')
+describe('createLocalChromiumConnect', () => {
+  it('returns a connect function and does NOT launch a browser until it is called', () => {
+    const connect = createLocalChromiumConnect()
+    expect(typeof connect).toBe('function')
+    // Intentionally not invoked here — launching a real Chromium + the full capture round-trip is
+    // covered by the playwright-capture adapter integration test.
   })
 })

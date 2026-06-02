@@ -3,15 +3,18 @@ import { dirname, join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { afterAll, describe, expect, it } from 'vitest'
 import { chromium, type Browser } from 'playwright'
+import type { Logger } from 'pino'
 import { WebImportLayerTreeSchema } from '@repo/api-contracts'
 import {
   createPlaywrightCaptureAdapter,
   collectImageUrls,
   isRequestAllowed,
 } from '@/features/capture/adapters/outbound/playwright-capture.adapter'
+import { CaptureFailedError } from '@/features/capture/domain/capture.errors'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixtureUrl = pathToFileURL(join(here, 'fixtures', 'simple-page.html')).href
+const cspFixtureUrl = pathToFileURL(join(here, 'fixtures', 'csp-page.html')).href
 
 // --- pure helpers (always run; no browser needed) ------------------------------------------
 
@@ -62,6 +65,41 @@ describe('collectImageUrls', () => {
   })
 })
 
+// --- error wrapping (no real browser; the fake throws before any browser work) -------------
+
+describe('createPlaywrightCaptureAdapter error wrapping', () => {
+  it('wraps an unexpected (non-AppError) failure in CaptureFailedError and logs it with the cause', async () => {
+    const errorCalls: Array<{ obj: unknown; msg: unknown }> = []
+    const logger = {
+      error: (obj: unknown, msg: unknown) => errorCalls.push({ obj, msg }),
+    } as unknown as Logger
+
+    const cause = new Error('net::ERR_ABORTED — extractor crashed on a hostile DOM')
+    // Minimal fake: `newContext` throws a raw error inside the adapter's try; `close` lets the
+    // finally cleanup run. This is the "unexpected Playwright error" path.
+    const fakeBrowser = {
+      newContext: async () => {
+        throw cause
+      },
+      close: async () => {},
+    } as unknown as Browser
+
+    const adapter = createPlaywrightCaptureAdapter({
+      connect: async () => fakeBrowser,
+      logger,
+      allowLocalFileForTest: true,
+    })
+
+    await expect(
+      adapter.capture({ url: fixtureUrl, viewport: { width: 1440, fullHeight: true } }),
+    ).rejects.toBeInstanceOf(CaptureFailedError)
+
+    // The raw cause is logged (with its `err`) — not silently swallowed into a generic 500.
+    expect(errorCalls).toHaveLength(1)
+    expect(errorCalls[0]?.obj).toMatchObject({ err: cause })
+  })
+})
+
 // --- happy-path integration (local chromium; skips if the browser binary is absent) --------
 
 // Resolve whether a chromium binary is installed; if not, skip the integration test rather than
@@ -103,6 +141,29 @@ describeIntegration('createPlaywrightCaptureAdapter (local chromium)', () => {
       expect(result.metrics.viewportWidth).toBe(1440)
       // The inline data: image should have been carried through as an asset.
       expect(result.layerTree.assets.length).toBeGreaterThan(0)
+    },
+    60_000,
+  )
+
+  it(
+    'captures a page with a strict CSP (script-src without unsafe-inline)',
+    async () => {
+      // Regression guard for `bypassCSP: true`. The fixture forbids inline scripts, which is what
+      // stripe/github/many SaaS ship. Without the bypass, injecting the extractor bundle throws a
+      // CSP-violation error and the capture fails; with it, the capture succeeds. Drop the bypass
+      // and this test fails.
+      const adapter = createPlaywrightCaptureAdapter({
+        connect: async () => {
+          browser = await chromium.launch()
+          return browser
+        },
+        allowLocalFileForTest: true,
+      })
+
+      const result = await adapter.capture({ url: cspFixtureUrl, viewport: { width: 1440, fullHeight: true } })
+
+      expect(() => WebImportLayerTreeSchema.parse(result.layerTree)).not.toThrow()
+      expect(result.metrics.nodeCount).toBeGreaterThan(0)
     },
     60_000,
   )

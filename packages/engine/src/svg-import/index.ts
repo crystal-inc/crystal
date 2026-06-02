@@ -1,3 +1,3 @@
 export { parseSvg } from './parseSvg';
 export { attachTransientChildren } from './attachTransientChildren';
-export type { SkipKind, SkippedEntry, SkipReport, ParseSvgResult } from './types';
+export type { SkipKind, SkippedEntry, SkipReport, ParseSvgResult, ParseSvgOptions } from './types';

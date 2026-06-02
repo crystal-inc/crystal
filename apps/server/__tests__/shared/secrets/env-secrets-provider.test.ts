@@ -7,8 +7,6 @@ const base = {
   NODE_ENV: 'test',
   PORT: '3001',
   LOG_LEVEL: 'info',
-  BROWSERBASE_API_KEY: 'bb_key',
-  BROWSERBASE_PROJECT_ID: 'proj_1',
 }
 
 const configWith = (extra: Record<string, unknown> = {}): AppConfig =>
@@ -20,15 +18,17 @@ describe('createEnvSecretsProvider', () => {
     expect(provider.get('ANTHROPIC_API_KEY')).toBe('sk-ant')
   })
 
-  it('get() maps the Browserbase secrets from config.capture', () => {
-    const provider = createEnvSecretsProvider(configWith())
-    expect(provider.get('BROWSERBASE_API_KEY')).toBe('bb_key')
-    expect(provider.get('BROWSERBASE_PROJECT_ID')).toBe('proj_1')
-  })
-
   it('get() returns undefined for an absent optional secret', () => {
     const provider = createEnvSecretsProvider(configWith())
     expect(provider.get('OPENAI_API_KEY')).toBeUndefined()
+  })
+
+  it('get() maps the Stripe secrets from config.secrets', () => {
+    const provider = createEnvSecretsProvider(
+      configWith({ STRIPE_API_KEY: 'sk_test', STRIPE_WEBHOOK_SECRET: 'whsec_test' }),
+    )
+    expect(provider.get('STRIPE_API_KEY')).toBe('sk_test')
+    expect(provider.get('STRIPE_WEBHOOK_SECRET')).toBe('whsec_test')
   })
 
   it('require() returns a present secret', () => {
