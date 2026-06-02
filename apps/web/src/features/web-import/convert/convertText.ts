@@ -42,7 +42,7 @@ function effectiveLineHeightPx(fontSize: number, lineHeight: WebTextNode['text']
  * autoResize mode (the layout already measures the real font, so it can scale the
  * font down until the wrapped block fits the captured box). Cross-cutting text
  * feature → its own branch; then size imported text to the captured rect + that
- * mode. See memory `project_web_import_text_shrink_to_fit`.
+ * mode.
  */
 function resolveAutoResize(node: WebTextNode): TextComponent['autoResize'] {
   const { fontSize, lineHeight, textAlign } = node.text;
