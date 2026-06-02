@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { convertFills, convertStrokes, hasImageFill } from '../convertPaint';
+import { convertFills, convertStrokes, hasImageFill, convertImageFit } from '../convertPaint';
 
 describe('convertFills', () => {
   it('returns empty array for undefined input', () => {
@@ -49,6 +49,72 @@ describe('convertFills', () => {
     if (fills[0].paint.type === 'linear-gradient') {
       expect(fills[0].paint.stops).toHaveLength(2);
       expect(fills[0].paint.angle).toBe(90);
+    }
+  });
+
+  it('derives linear gradient angle from the transform matrix (top → bottom = 90°)', () => {
+    const fills = convertFills([
+      {
+        type: 'GRADIENT_LINEAR',
+        stops: [
+          { color: { r: 1, g: 0, b: 0, a: 1 }, position: 0 },
+          { color: { r: 0, g: 0, b: 1, a: 1 }, position: 1 },
+        ],
+        // object→gradient map running down the vertical axis
+        transform: { m00: 0, m01: 1, m02: 0, m10: 1, m11: 0, m12: 0 },
+        rotation: 999, // must be ignored when a transform is present
+      },
+    ] as any);
+
+    expect(fills[0].paint.type).toBe('linear-gradient');
+    if (fills[0].paint.type === 'linear-gradient') {
+      expect(fills[0].paint.angle).toBeCloseTo(90, 3);
+    }
+  });
+
+  it('falls back to rotation when no transform is present', () => {
+    const fills = convertFills([
+      {
+        type: 'GRADIENT_LINEAR',
+        stops: [{ color: { r: 1, g: 0, b: 0, a: 1 }, position: 0 }],
+        rotation: 45,
+      },
+    ] as any);
+
+    if (fills[0].paint.type === 'linear-gradient') {
+      expect(fills[0].paint.angle).toBe(45);
+    }
+  });
+
+  it('derives radial gradient center + radius from the transform matrix', () => {
+    const fills = convertFills([
+      {
+        type: 'GRADIENT_RADIAL',
+        stops: [{ color: { r: 1, g: 1, b: 1, a: 1 }, position: 0 }],
+        // unit circle scaled to half, centred in the box
+        transform: { m00: 2, m01: 0, m02: -0.5, m10: 0, m11: 2, m12: -0.5 },
+      },
+    ] as any);
+
+    if (fills[0].paint.type === 'radial-gradient') {
+      expect(fills[0].paint.center.x).toBeCloseTo(0.5, 3);
+      expect(fills[0].paint.center.y).toBeCloseTo(0.5, 3);
+      expect(fills[0].paint.radius.x).toBeCloseTo(0.25, 3);
+      expect(fills[0].paint.radius.y).toBeCloseTo(0.25, 3);
+    }
+  });
+
+  it('keeps radial center {0.5,0.5} radius {0.5,0.5} when no transform is present', () => {
+    const fills = convertFills([
+      {
+        type: 'GRADIENT_RADIAL',
+        stops: [{ color: { r: 1, g: 1, b: 1, a: 1 }, position: 0 }],
+      },
+    ] as any);
+
+    if (fills[0].paint.type === 'radial-gradient') {
+      expect(fills[0].paint.center).toEqual({ x: 0.5, y: 0.5 });
+      expect(fills[0].paint.radius).toEqual({ x: 0.5, y: 0.5 });
     }
   });
 
@@ -112,6 +178,32 @@ describe('convertStrokes', () => {
 
     expect(strokes[0].width).toBe(1);
     expect(strokes[0].position).toBe('center');
+  });
+});
+
+describe('convertImageFit', () => {
+  it('maps Figma FILL to cover (fill + crop, no distortion)', () => {
+    expect(convertImageFit('FILL')).toBe('cover');
+  });
+
+  it('maps Figma FIT to contain', () => {
+    expect(convertImageFit('FIT')).toBe('contain');
+  });
+
+  it('maps Figma CROP to cover (closest approximation)', () => {
+    expect(convertImageFit('CROP')).toBe('cover');
+  });
+
+  it('maps Figma TILE to cover (no tiling support)', () => {
+    expect(convertImageFit('TILE')).toBe('cover');
+  });
+
+  it('defaults undefined to cover (Figma default scale mode is FILL)', () => {
+    expect(convertImageFit(undefined)).toBe('cover');
+  });
+
+  it('falls back to cover for an unknown scale mode', () => {
+    expect(convertImageFit('SOMETHING_NEW')).toBe('cover');
   });
 });
 

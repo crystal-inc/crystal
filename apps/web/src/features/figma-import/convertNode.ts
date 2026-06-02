@@ -2,7 +2,7 @@ import { generateId } from '@repo/shared';
 import type { FigmaBlob, FigmaGUID, FigmaNodeChange as NodeChange } from './parseFigFile';
 import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
-import { convertFills, convertStrokes, hasImageFill } from './convertPaint';
+import { convertFills, convertStrokes, hasImageFill, convertImageFit } from './convertPaint';
 import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
@@ -299,9 +299,14 @@ function resolveCornerRadius(
   return nc.cornerRadius ?? 0;
 }
 
-function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<string, Uint8Array>): string | null {
+function resolveImageSrc(
+  nc: NodeChange,
+  blobs: FigmaBlob[],
+  zipImages: Map<string, Uint8Array>,
+): { src: string; fit: 'fill' | 'contain' | 'cover' } | null {
   const imgPaint = hasImageFill(nc.fillPaints) ?? hasImageFill(nc.backgroundPaints);
   if (!imgPaint) return null;
+  const fit = convertImageFit(imgPaint.imageScaleMode);
 
   // Detect MIME type from image bytes
   function detectMime(bytes: Uint8Array): string {
@@ -329,7 +334,7 @@ function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<stri
     const hashHex = Array.from(imgPaint.image.hash).map(b => b.toString(16).padStart(2, '0')).join('');
     const imgBytes = zipImages.get(hashHex);
     if (imgBytes) {
-      return toDataUrl(imgBytes);
+      return { src: toDataUrl(imgBytes), fit };
     }
   }
 
@@ -338,7 +343,7 @@ function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<stri
   if (blobIndex != null && blobIndex >= 0 && blobIndex < blobs.length) {
     const blob = blobs[blobIndex];
     if (blob?.bytes) {
-      return toDataUrl(blob.bytes);
+      return { src: toDataUrl(blob.bytes), fit };
     }
   }
 
@@ -420,10 +425,14 @@ function processNode(
     }
   }
 
-  // Strokes
-  if (node.components.strokes) {
+  // Strokes. Attach when Figma carries stroke paints even if this node type
+  // has no strokes component by default (e.g. text — TextShape renders node
+  // strokes as glyph outlines). Otherwise an authored stroke is silently lost.
+  {
     const strokes = convertStrokes(nc.strokePaints, nc.strokeWeight, nc.strokeAlign);
-    node.components.strokes = { strokes };
+    if (node.components.strokes || strokes.length > 0) {
+      node.components.strokes = { strokes };
+    }
   }
 
   // Corner radius (rect, frame, image). An ELLIPSE with an image fill imports as
@@ -446,10 +455,14 @@ function processNode(
     };
   }
 
-  // Effects
-  if (node.components.effects) {
+  // Effects. Attach when Figma carries effects even if this node type has no
+  // effects component by default (e.g. section — SectionShape inherits
+  // BaseShape's effect application). Otherwise an authored shadow is lost.
+  {
     const effects = convertEffects(nc.effects);
-    node.components.effects = { effects };
+    if (node.components.effects || effects.length > 0) {
+      node.components.effects = { effects };
+    }
   }
 
   // Text
@@ -459,9 +472,9 @@ function processNode(
 
   // Image
   if (nodeType === 'image') {
-    const src = resolveImageSrc(nc, blobs, zipImages);
-    if (src) {
-      node.components.image = { src, fit: 'fill' };
+    const resolved = resolveImageSrc(nc, blobs, zipImages);
+    if (resolved) {
+      node.components.image = { src: resolved.src, fit: resolved.fit };
     }
   }
 
