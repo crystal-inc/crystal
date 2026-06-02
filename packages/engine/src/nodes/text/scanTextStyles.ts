@@ -32,6 +32,8 @@ export interface TextStyleSample {
   size: number;
   color: string | null; // uppercase hex, or null when the run has no color mark
   charCount: number;
+  /** Enclosing paragraph's horizontal alignment ('left' default). */
+  textAlign: string;
 }
 
 interface SceneLike {
@@ -39,7 +41,16 @@ interface SceneLike {
 }
 
 type PMMark = { type: string; attrs?: Record<string, unknown> };
-type PMBlock = { type: string; content?: PMBlock[]; text?: string; marks?: PMMark[] };
+type PMBlock = {
+  type: string;
+  content?: PMBlock[];
+  text?: string;
+  marks?: PMMark[];
+  attrs?: Record<string, unknown>;
+};
+
+/** Paragraph default alignment when the node carries no explicit textAlign attr. */
+const DEFAULT_TEXT_ALIGN = 'left';
 
 /** Walk every text node's PM doc → per-run (family, weight, size, color, charCount). */
 export function scanTextStyles(scene: SceneLike): TextStyleSample[] {
@@ -57,7 +68,7 @@ export function scanTextStyles(scene: SceneLike): TextStyleSample[] {
       console.warn(`[scanTextStyles] failed to parse PM doc for node ${node.id}`, err);
       continue;
     }
-    walk(json, DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_ITALIC, DEFAULT_FONT_SIZE, null, out);
+    walk(json, DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_ITALIC, DEFAULT_FONT_SIZE, null, DEFAULT_TEXT_ALIGN, out);
   }
   return out;
 }
@@ -69,6 +80,7 @@ function walk(
   italic: boolean,
   size: number,
   color: string | null,
+  textAlign: string,
   out: TextStyleSample[],
 ): void {
   if (block.type === 'text') {
@@ -80,8 +92,20 @@ function walk(
       if (m.type === 'fontSize' && typeof v === 'number') s = v;
       else if (m.type === 'color' && typeof v === 'string' && v.length > 0) c = v.toUpperCase();
     }
-    out.push({ family: tuple.family, weight: tuple.weight, size: s, color: c, charCount: block.text?.length ?? 0 });
+    out.push({
+      family: tuple.family,
+      weight: tuple.weight,
+      size: s,
+      color: c,
+      charCount: block.text?.length ?? 0,
+      textAlign,
+    });
     return;
   }
-  for (const child of block.content ?? []) walk(child, family, weight, italic, size, color, out);
+  // A paragraph block carries the enclosing alignment its inline runs inherit.
+  const align =
+    block.type === 'paragraph' && typeof block.attrs?.textAlign === 'string'
+      ? block.attrs.textAlign
+      : textAlign;
+  for (const child of block.content ?? []) walk(child, family, weight, italic, size, color, align, out);
 }
