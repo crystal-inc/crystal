@@ -17,6 +17,7 @@
     "lint": "eslint . --max-warnings 0"
   },
   "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "fake-indexeddb": "^6.0.0",
     "fast-check": "catalog:testing",
@@ -28,6 +29,6 @@
     "@repo/shared": "workspace:*",
     "y-indexeddb": "^9.0.12",
     "y-prosemirror": "catalog:prosemirror",
-    "yjs": "^13.6.30"
+    "yjs": "catalog:"
   }
 }
