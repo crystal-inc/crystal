@@ -8,7 +8,16 @@ import { relocalizeFrame } from './relocalizeFrame';
 import { parseStyleSheet, type StyleRule } from './styleSheet';
 
 export async function parseSvg(svgString: string, options: ParseSvgOptions = {}): Promise<ParseSvgResult> {
-  const ast = parseSync(svgString);
+  // svgson's parser throws a raw `TypeError` ("Cannot read properties of undefined
+  // (reading 'children')") on malformed / incomplete markup — e.g. a tag truncated
+  // mid-attribute. Wrap it so EVERY caller (web-import, drag-drop, clipboard) gets a
+  // clean, intentional rejection at this boundary instead of a leaked dependency crash.
+  let ast: INode;
+  try {
+    ast = parseSync(svgString);
+  } catch (cause) {
+    throw new Error('Could not parse SVG markup (malformed or unsupported)', { cause });
+  }
   if (ast.name !== 'svg') {
     throw new Error(`Expected root <svg> element, got <${ast.name}>`);
   }

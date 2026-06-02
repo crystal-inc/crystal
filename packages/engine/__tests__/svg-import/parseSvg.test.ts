@@ -89,6 +89,16 @@ describe('parseSvg', () => {
     await expect(parseSvg('<div/>')).rejects.toThrow();
   });
 
+  it('rejects cleanly (not a raw svgson TypeError) on malformed / truncated markup', async () => {
+    // A real capture (linear.app) truncated an SVG mid-tag; svgson's parser then
+    // throws a raw "Cannot read properties of undefined (reading 'children')".
+    // parseSvg must surface its OWN clean, intentional error at the boundary so
+    // callers catch a predictable message instead of a leaked dependency crash.
+    const truncated =
+      "<svg xmlns='http://www.w3.org/2000/svg' width='1280' height='832'><path d='M0 0h10v10H0z'/><g filter='url(#a";
+    await expect(parseSvg(truncated)).rejects.toThrow('Could not parse SVG markup');
+  });
+
   describe('<style> blocks', () => {
     it('applies a class rule to a path', async () => {
       const svg = `
