@@ -395,4 +395,49 @@ describe('convertWebLayers', () => {
     expect(root?.components.image?.src).toBeFalsy();
     expect(warnings).toContain('Image asset missing for "Broken background"');
   });
+
+  it('skips a single child that fails to convert and keeps its siblings (per-node resilience)', async () => {
+    // A malformed text node (no `color`) makes `convertText` throw — a stand-in for
+    // ANY single-node conversion failure (in the wild: an SVG the engine importer
+    // chokes on). The import must NOT abort: the failing child's subtree is dropped
+    // with a warning, and every sibling still converts.
+    const tree = {
+      root: {
+        kind: 'frame',
+        name: 'Root',
+        rect: { x: 0, y: 0, width: 200, height: 200 },
+        opacity: 1,
+        fills: [],
+        cornerRadius: 0,
+        children: [
+          {
+            kind: 'text',
+            name: 'Bad',
+            rect: { x: 0, y: 0, width: 50, height: 20 },
+            opacity: 1,
+            fills: [],
+            cornerRadius: 0,
+            // `color` intentionally omitted → convertText throws reading `color.r`.
+            text: { characters: 'x', fontSize: 12, fontFamily: 'Inter' },
+          },
+          {
+            kind: 'rect',
+            name: 'Good',
+            rect: { x: 0, y: 30, width: 50, height: 20 },
+            opacity: 1,
+            fills: [],
+            cornerRadius: 0,
+          },
+        ],
+      },
+      assets: [],
+    } as unknown as WebImportLayerTree;
+
+    const { nodes, warnings } = await convertWebLayers(tree);
+
+    // The good sibling survived; the bad child was dropped — not silently, not fatally.
+    expect(nodes.find((n) => n.name === 'Good')).toBeDefined();
+    expect(nodes.find((n) => n.name === 'Bad')).toBeUndefined();
+    expect(warnings.some((w) => w.startsWith('Skipped "Bad"'))).toBe(true);
+  });
 });
