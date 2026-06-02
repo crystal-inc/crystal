@@ -57,6 +57,15 @@ interface RawImageishNode {
 /**
  * Collect the unique IMAGE-fill URLs present in the flat extractor output. Deterministic order
  * (first-seen) so downstream asset arrays are stable.
+ *
+ * TODO(capture-svg-truncation): the vendor (`@builder.io/html-to-figma`) can hand us a
+ * TRUNCATED `fill.url` for an inline-SVG background-image — e.g. linear.app's hero bg arrived as
+ * `data:image/svg+xml,<svg ...><g filter='url(#a` cut to ~138 chars mid-tag. A `data:` URL passes
+ * straight through `collectAssets` untouched, so the cut only surfaces far downstream where the
+ * web-import SVG decoder rejects the malformed markup ("Could not parse SVG markup") and skips the
+ * node. Fix direction: re-extract the background-image data URL ourselves in-page (bypassing the
+ * vendor's `fill.url`), or at minimum detect an incomplete `data:` URL here and warn precisely.
+ * (Possibly the same gap behind the recurring "image asset missing" warnings.)
  */
 export function collectImageUrls(flat: readonly unknown[]): string[] {
   const seen = new Set<string>()
