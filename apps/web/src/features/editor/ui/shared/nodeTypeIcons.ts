@@ -1,4 +1,4 @@
-import { Square, Circle, Type, Minus, ArrowRight, Frame, Group, Scissors, PenTool, ImageIcon } from 'lucide-react';
+import { Square, Circle, Type, Minus, ArrowRight, Frame, Group, Scissors, PenTool, ImageIcon, Combine } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { NodeType } from '@repo/engine/nodes';
 
@@ -13,6 +13,7 @@ export const NODE_TYPE_ICONS: Record<NodeType, LucideIcon> = {
   path: PenTool,
   slice: Scissors,
   section: Group,
+  boolean_operation: Combine,
 };
 
 /** Key type for the `NODE_TYPE_ICONS` map. Use at call sites that index the

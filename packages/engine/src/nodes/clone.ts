@@ -90,6 +90,9 @@ export function cloneNode(node: BaseNode): BaseNode {
       fillRule: c.path.fillRule,
     };
   }
+  if (c.booleanOperation) {
+    components.booleanOperation = { ...c.booleanOperation };
+  }
   if (c.component) {
     components.component = { ...c.component };
   }

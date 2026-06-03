@@ -55,4 +55,22 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
       containerLabelFontSizePx: 12,
     },
   }),
+  // Non-destructive boolean operation: a container holding the operand
+  // children (which stay editable). `acceptsChildren` because operands are
+  // reparented inside it; `geometry.primitive: 'path'` because the rendered
+  // silhouette is path-like (the renderer computes the union/subtract/… in
+  // Part B); `unwrappable` so "ungroup" releases the operands back (Figma
+  // allows it). `autoLayout.participates` stays at the default `true`. The
+  // creation `mode` is left at the default `'drag'` and is effectively inert —
+  // a boolean_operation node is created PROGRAMMATICALLY by the boolean op,
+  // never by the CreationHandler, so no handler ever dispatches on this mode.
+  boolean_operation: defineNodeType({
+    parenting: {
+      acceptsChildren: true,
+      unwrappable: true,
+    },
+    geometry: {
+      primitive: 'path',
+    },
+  }),
 };
