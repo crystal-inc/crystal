@@ -18,3 +18,11 @@ export function useAiAgent() {
   const generating = status === 'running' || replaying;
   return { status, generating, events, available, start, stop, clear };
 }
+
+/**
+ * Whether AI mode is active — the single source of truth for "the user is
+ * talking to the AI". Drives AI-only chrome (e.g. the per-frame AI button).
+ */
+export function useAiMode(): boolean {
+  return useAiAgentStore((s) => s.aiMode);
+}

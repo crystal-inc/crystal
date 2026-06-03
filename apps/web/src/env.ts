@@ -32,6 +32,12 @@ export const env = createEnv({
     VITE_ANTHROPIC_API_KEY: z.string().min(1).optional(),
     VITE_OPENAI_API_KEY:    z.string().min(1).optional(),
     VITE_GOOGLE_API_KEY:    z.string().min(1).optional(),
+    // Vertex AI (Gemini "Agent Platform") via ADC — no API key. Setting
+    // VITE_GOOGLE_VERTEX_PROJECT switches the Google adapter to the Vertex
+    // dev-proxy (`/api/vertex`), which mints an ADC token server-side. Location
+    // defaults to 'global'. (Model is a per-integration code decision, not env.)
+    VITE_GOOGLE_VERTEX_PROJECT:  z.string().min(1).optional(),
+    VITE_GOOGLE_VERTEX_LOCATION: z.string().min(1).optional(),
   },
   shared: {
     // Vite's built-in. 'development' under `vite dev`, 'production' under
