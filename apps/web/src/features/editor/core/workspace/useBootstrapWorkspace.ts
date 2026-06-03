@@ -36,6 +36,8 @@ import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
 import { installAi, type AiProviders, type InstallHandle } from '@repo/ai';
+import { runExperiment, stopExperiment } from '@repo/ai/runtime';
+import { ALT_LAYOUTS_EXPERIMENT_ID } from '@repo/ai/experiments/alt-layouts';
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import { visiblePages } from '@/features/workspace-surface/savedSamples';
@@ -108,7 +110,14 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
         if (firstPageId !== undefined) {
           useActivePageStore.getState().setActivePageId(firstPageId);
         }
+        // Start the alt-layouts experiment ONCE from the winner (idempotent; it
+        // idles awaiting the pill's `request-layouts` command). Gated on AI being
+        // available (dev + installed) — `runAgent` is the existing availability proxy.
+        if (boot.runAgent !== null) {
+          void runExperiment(ALT_LAYOUTS_EXPERIMENT_ID);
+        }
         dispose = () => {
+          if (boot.runAgent !== null) stopExperiment(ALT_LAYOUTS_EXPERIMENT_ID);
           setCurrentDoc(null);
           useAiAgentStore.getState().setRunAgent(null);
           boot.dispose();
@@ -267,7 +276,14 @@ function installAiFromEnv(surface: Parameters<typeof installAi>[0]): InstallHand
   if (env.VITE_MOONSHOT_API_KEY)  providers.moonshot  = { apiKey: env.VITE_MOONSHOT_API_KEY };
   if (env.VITE_ANTHROPIC_API_KEY) providers.anthropic = { apiKey: env.VITE_ANTHROPIC_API_KEY };
   if (env.VITE_OPENAI_API_KEY)    providers.openai    = { apiKey: env.VITE_OPENAI_API_KEY };
-  if (env.VITE_GOOGLE_API_KEY)    providers.google    = { apiKey: env.VITE_GOOGLE_API_KEY };
+  // Vertex/ADC takes precedence over the (deprecated) API key: point the Google
+  // adapter at the `/api/vertex` dev-proxy. The apiKey here is a placeholder —
+  // real auth is the ADC Bearer the proxy injects server-side.
+  if (env.VITE_GOOGLE_VERTEX_PROJECT) {
+    providers.google = { apiKey: 'adc-via-vertex-proxy', baseURL: '/api/vertex/v1beta' };
+  } else if (env.VITE_GOOGLE_API_KEY) {
+    providers.google = { apiKey: env.VITE_GOOGLE_API_KEY };
+  }
   // Install UNCONDITIONALLY (in dev) — even with no provider keys, the bridge
   // surface must exist so local-only experiments (the autocomplete numeric
   // detector) can connect. Returns a handle whose `runAgent` falls back to the

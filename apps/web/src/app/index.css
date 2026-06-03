@@ -280,3 +280,50 @@
   fill: url(#ai-icon-grad);
   stroke: url(#ai-icon-grad);
 }
+
+/* ── AI alt-layout "generating" placeholder ──────────────────────────────────
+   A rotating gradient border ("gradient po bokach") on the ghost slot while the
+   model proposes layouts. The conic gradient's angle is animated via @property
+   so only the gradient sweeps — the masked border ring itself stays put. */
+@property --ai-gen-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+@keyframes ai-gen-rotate {
+  to {
+    --ai-gen-angle: 360deg;
+  }
+}
+.ai-generating-ghost {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ai) 6%, transparent);
+}
+.ai-generating-ghost::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--ai-gen-angle),
+    transparent 0deg,
+    var(--ai) 70deg,
+    transparent 170deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: ai-gen-rotate 1.3s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-generating-ghost::before {
+    animation: none;
+  }
+}

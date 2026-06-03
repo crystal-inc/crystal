@@ -1,4 +1,5 @@
 import type { PreviewPayload } from '@repo/ai/bridge';
+import { ALT_LAYOUTS_PREVIEW_KIND, type AltLayoutsPreviewMetadata } from '@repo/ai/experiments/alt-layouts';
 import type { PresenceProvider } from '@repo/renderer';
 import type { SceneGraph, LocalScene } from '@repo/engine/scene';
 import { applyOpToLocalScene } from '@repo/workspace/operations';
@@ -18,6 +19,11 @@ export interface InstallPreviewConsumerOptions {
    *  by the host UI (e.g. AutocompleteExperiment key-hint chip) to mirror
    *  preview activity. */
   onPreviewActiveChange?(active: boolean): void;
+  /** Routed the `alt-layouts` experiment's metadata payload. These previews are
+   *  rendered by the carousel (which clones the real subtree), NOT via the
+   *  generic LocalScene op interpreter — so they bypass the clear-and-apply path
+   *  entirely and are handed to the host here. */
+  onAltLayouts?(meta: AltLayoutsPreviewMetadata): void;
 }
 
 export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): void {
@@ -27,6 +33,17 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
   const offKeyed = opts.presence.subscribeKeyed(opts.keyPattern, (_userId, _key, payload) => {
     if (payload == null) return;
     const parsed = payload as PreviewPayload;
+
+    // alt-layouts is rendered by the carousel (clones the real subtree for
+    // faithful colors/text), NOT via the generic op interpreter. Route its
+    // metadata to the host and return WITHOUT clearing LocalScene — clearing
+    // would wipe the carousel's staged ghosts.
+    const meta = parsed.metadata as { kind?: string } | undefined;
+    if (meta?.kind === ALT_LAYOUTS_PREVIEW_KIND) {
+      opts.onAltLayouts?.(parsed.metadata as AltLayoutsPreviewMetadata);
+      return;
+    }
+
     if (!Array.isArray(parsed.ops)) return;
 
     opts.localScene.setEnabled(true);   // restore visibility for new suggestion

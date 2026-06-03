@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import { resolve } from 'path'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
 import babel from '@rolldown/plugin-babel'
@@ -6,7 +6,12 @@ import tailwindcss from '@tailwindcss/vite'
 import { aiProxy } from '@repo/ai/vite'
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  // Read VITE_ env (incl. .env files) so the dev-proxy can target Vertex with
+  // the project/location when VITE_GOOGLE_VERTEX_PROJECT is set.
+  const env = loadEnv(mode, process.cwd(), 'VITE_');
+  const vertexProject = env.VITE_GOOGLE_VERTEX_PROJECT;
+  return {
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),
@@ -16,7 +21,11 @@ export default defineConfig({
     tailwindcss(),
     react(),
     babel({ presets: [reactCompilerPreset()] }),
-    aiProxy(),
+    aiProxy(
+      vertexProject
+        ? { vertex: { project: vertexProject, location: env.VITE_GOOGLE_VERTEX_LOCATION || 'global' } }
+        : {},
+    ),
   ],
   optimizeDeps: {
     // `msdfgen-wasm` is imported only inside the SDF worker
@@ -57,4 +66,5 @@ export default defineConfig({
   worker: {
     format: 'es',
   },
+  };
 })
