@@ -11,6 +11,11 @@
  * `(setId, path) → Variable` shape into the engine-agnostic
  * `SceneAccessVariable` the facade expects (`id = setId:path`).
  *
+ * Pages forward to `WorkspaceDoc`'s page registry (`getPages` / `addPage` /
+ * `renamePage`) plus the per-user `useActivePageStore`. `setCurrentPageId`
+ * drives that store; `useBootstrapWorkspace` re-points the scene shim on the
+ * change, so node methods (which read the active graph) follow the new page.
+ *
  * `commit(label, fn)` routes through the active `WorkspaceDoc.atomic` (read at
  * call time from `currentDoc.ts`) so each mutating tool lands as one labeled
  * undo step — identical to `stateProvider.commit`.
@@ -20,6 +25,7 @@ import type {
   SceneAccess,
   SceneAccessVariable,
   SceneAccessCollection,
+  SceneAccessPage,
   CommitFn,
 } from '@repo/ai/agent/render-agent';
 import { hasComponent } from '@repo/engine/nodes';
@@ -28,6 +34,7 @@ import type { BaseNode, NodeComponents, VariableBinding } from '@repo/engine/nod
 import type { VariableStore, Variable, AnyVariableValue } from '@repo/engine/variables';
 import { generateId } from '@repo/shared';
 import { requireGraph } from '@/features/editor/core/stores/scene';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { getCurrentDoc } from './currentDoc';
 
 /** Flatten one set's `(path → Variable)` map into `SceneAccessVariable`s. */
@@ -73,6 +80,37 @@ function getVariableStore(): VariableStore | null {
  */
 export function createRenderAgentSceneAccess(): SceneAccess {
   return {
+    // --- pages (over WorkspaceDoc's page registry + the active-page store) ---
+    //
+    // Node methods always resolve the ACTIVE page's graph via `requireGraph()`
+    // (the scene-store shim). `setCurrentPageId` only has to drive the
+    // `useActivePageStore` — `useBootstrapWorkspace` subscribes to it and
+    // re-runs `attachSceneGraph(nextPage.sceneGraph)`, so every node method
+    // transparently follows the new page with no extra wiring here.
+    listPages: (): SceneAccessPage[] => {
+      const doc = getCurrentDoc();
+      if (!doc) return [];
+      return doc.getPages().map((p) => ({ id: p.id, name: p.name }));
+    },
+    createPage: (name): SceneAccessPage => {
+      const doc = getCurrentDoc();
+      // `createPage` runs inside the mutating tool's `renderAgentCommit` atomic,
+      // so the sync `doc.addPage` write coalesces into that one undo step. Does
+      // NOT switch the active page (mirrors the facade contract).
+      if (!doc) return { id: '', name };
+      const id = doc.addPage(name);
+      return { id, name };
+    },
+    renamePage: (id, name) => {
+      getCurrentDoc()?.renamePage(id, name);
+    },
+    getCurrentPageId: () => useActivePageStore.getState().activePageId ?? '',
+    setCurrentPageId: (id) => {
+      // Drive the per-user active-page store; the scene shim re-points so the
+      // running agent's node ops land on the new page's graph.
+      useActivePageStore.getState().setActivePageId(id);
+    },
+
     // --- reads (pass-through to the active SceneGraph) ---
     getNode: (id) => requireGraph().getNode(id),
     getChildren: (id) => requireGraph().getChildren(id),
