@@ -19,10 +19,13 @@
 import type {
   SceneAccess,
   SceneAccessVariable,
+  SceneAccessCollection,
   CommitFn,
 } from '@repo/ai/agent/render-agent';
-import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
-import type { VariableStore, Variable } from '@repo/engine/variables';
+import { hasComponent } from '@repo/engine/nodes';
+import type { BaseNode, NodeComponents, VariableBinding } from '@repo/engine/nodes';
+import type { VariableStore, Variable, AnyVariableValue } from '@repo/engine/variables';
+import { generateId } from '@repo/shared';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from './currentDoc';
 
@@ -131,7 +134,88 @@ export function createRenderAgentSceneAccess(): SceneAccess {
         value: variable.value,
       };
     },
+    listVariableCollections: (): SceneAccessCollection[] => {
+      const store = getVariableStore();
+      if (!store) return [];
+      // A facade "collection" maps onto an engine VariableSet (the same mapping
+      // the read side uses: `variableCollectionId === setId`).
+      return [...store.getSets().values()].map((set) => ({ id: set.id, name: set.name }));
+    },
+    getVariableCollection: (id): SceneAccessCollection | null => {
+      const set = getVariableStore()?.getSet(id);
+      return set ? { id: set.id, name: set.name } : null;
+    },
+
+    // --- variable writes (over the live VariableStore + node bindings) ---
+    createVariableCollection: (name): SceneAccessCollection => {
+      const id = generateId();
+      getVariableStore()?.addSet({ id, name, variables: {} });
+      return { id, name };
+    },
+    deleteVariableCollection: (id) => {
+      getVariableStore()?.removeSet(id);
+    },
+    createVariable: (setId, path, type, source): SceneAccessVariable | null => {
+      const store = getVariableStore();
+      if (!store || !store.getSet(setId)) return null;
+      const variable: Variable = {
+        name: path,
+        type: type as Variable['type'],
+        value: buildVariableValue(type, source),
+      };
+      store.setVariable(setId, path, variable);
+      return {
+        id: `${setId}:${path}`,
+        setId,
+        path,
+        name: path,
+        type,
+        value: variable.value,
+      };
+    },
+    setVariableValue: (id, source) => {
+      const store = getVariableStore();
+      if (!store) return;
+      const parsed = parseVariableId(id);
+      if (!parsed) return;
+      const existing = store.getVariable(parsed.setId, parsed.path);
+      if (!existing) return;
+      store.setVariable(parsed.setId, parsed.path, {
+        ...existing,
+        value: buildVariableValue(existing.type, source),
+      });
+    },
+    deleteVariable: (id) => {
+      const store = getVariableStore();
+      if (!store) return;
+      const parsed = parseVariableId(id);
+      if (!parsed) return;
+      store.removeVariable(parsed.setId, parsed.path);
+    },
+    bindVariableToNode: (nodeId, field, variablePath, expectedType) => {
+      const graph = requireGraph();
+      const node = graph.getNode(nodeId);
+      if (!node) return;
+      const existing = hasComponent(node, 'variableBindings')
+        ? node.components.variableBindings.bindings
+        : {};
+      const binding: VariableBinding = { variablePath, expectedType };
+      graph.updateComponent(nodeId, 'variableBindings', {
+        bindings: { ...existing, [field]: binding },
+      });
+    },
   };
+}
+
+/**
+ * Build an engine `AnyVariableValue` from a facade-supplied engine `type` +
+ * `source` string. The token model stores every primitive value as
+ * `{ type, source }` (source-as-string AST), so the source — already
+ * serialized by the facade (`rgba(…)`, '8', 'true', …) — is stored verbatim
+ * and `parseSource` dispatches at resolve time.
+ */
+function buildVariableValue(type: string, source: string): AnyVariableValue {
+  return { type, source } as AnyVariableValue;
 }
 
 /**
