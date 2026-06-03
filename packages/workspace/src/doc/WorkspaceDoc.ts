@@ -47,6 +47,7 @@ const CANVAS_BACKGROUND = 'canvasBackground';
 const CANVAS_BG_PATTERN = 'pattern';
 const CANVAS_BG_COLOR = 'color';
 const EDITING_SESSIONS = 'editingSessions';
+const IMAGES = 'images';
 const META_WORKSPACE_ID = 'workspaceId';
 const META_WORKSPACE_NAME = 'workspaceName';
 const META_UPDATED_AT = 'updatedAt';
@@ -178,6 +179,14 @@ export class WorkspaceDoc {
   private readonly yEditingSessions: Y.Map<string | null>;
   private readonly editingSessionsObserver: () => void;
   private readonly editingSessionsListeners = new Set<() => void>();
+  /**
+   * Document image registry: content-hash → raw image bytes. Populated by the
+   * facade's `createImage` (render-agent `set_image_fill` flow) and read by the
+   * renderer to resolve an `ImagePaint`'s `imageHash` to a texture. Bytes are
+   * stored as a plain `Uint8Array`, which Yjs persists/syncs natively. Minimal
+   * by design — no eviction / GC; the hash is computed by the caller.
+   */
+  private readonly yImages: Y.Map<Uint8Array>;
   private readonly canvasBackgroundListeners = new Set<() => void>();
   private readonly canvasBackgroundObserver: () => void;
   /** Reference-stable snapshot of the canvas background; invalidated by the
@@ -257,10 +266,12 @@ export class WorkspaceDoc {
     const ySetStatuses = this.ydoc.getMap<string>(SET_STATUSES);
     const yCanvasBackground = this.ydoc.getMap<unknown>(CANVAS_BACKGROUND);
     const yEditingSessions = this.ydoc.getMap<string | null>(EDITING_SESSIONS);
+    const yImages = this.ydoc.getMap<Uint8Array>(IMAGES);
     this.yMeta = yMeta;
     this.yPages = yPages;
     this.yCanvasBackground = yCanvasBackground;
     this.yEditingSessions = yEditingSessions;
+    this.yImages = yImages;
 
     this.bindingIndex = new VariableBindingIndex();
     this.componentRegistry = new ComponentRegistry();
@@ -611,6 +622,27 @@ export class WorkspaceDoc {
   subscribeEditingSessions(cb: () => void): () => void {
     this.editingSessionsListeners.add(cb);
     return () => this.editingSessionsListeners.delete(cb);
+  }
+
+  // --- Image registry (content-hash → bytes) ---
+
+  /**
+   * Register image bytes under their content hash. The caller computes `hash`
+   * (the render-agent facade uses the reference's deterministic hash so the
+   * same bytes always map to the same key). Idempotent: re-adding the same
+   * hash overwrites with identical bytes. Written under the WorkspaceDoc
+   * tracked origin so the registry entry rides on the same undo step as the
+   * fill that references it.
+   */
+  addImage(hash: string, bytes: Uint8Array): void {
+    transact(this.ydoc, this, () => {
+      this.yImages.set(hash, bytes);
+    });
+  }
+
+  /** Read image bytes by content hash, or `null` if unregistered. */
+  getImage(hash: string): Uint8Array | null {
+    return this.yImages.get(hash) ?? null;
   }
 
   // --- Teardown ---

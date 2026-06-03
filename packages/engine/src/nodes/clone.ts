@@ -8,6 +8,11 @@ export function clonePaint(paint: Paint): Paint {
   if (paint.type === 'solid') {
     return { type: 'solid', color: { ...paint.color } };
   }
+  if (paint.type === 'image') {
+    // Image paints are flat handles (imageHash + scaleMode) with no nested
+    // color data — a shallow copy is a full clone.
+    return { ...paint };
+  }
   return {
     ...paint,
     stops: paint.stops.map((s) => ({ ...s, color: { ...s.color } })),
