@@ -23,6 +23,7 @@ import type {
   CommitFn,
 } from '@repo/ai/agent/render-agent';
 import { hasComponent } from '@repo/engine/nodes';
+import { duplicateNodes, unwrapContainer, wrapInContainer } from '@repo/engine/operations';
 import type { BaseNode, NodeComponents, VariableBinding } from '@repo/engine/nodes';
 import type { VariableStore, Variable, AnyVariableValue } from '@repo/engine/variables';
 import { generateId } from '@repo/shared';
@@ -107,6 +108,15 @@ export function createRenderAgentSceneAccess(): SceneAccess {
       requireGraph().reorderChildren(parentId, newOrder),
     updateNode: (id, patch: Partial<Pick<BaseNode, 'name' | 'type'>>) =>
       requireGraph().updateNode(id, patch),
+
+    // --- higher-level structure ops (engine/operations) ---
+    // Pass-throughs to the engine's atomic operations so the facade reuses their
+    // world-position preservation, wrapper-frame fill clearing, and
+    // `canAcceptChild` validation. Each runs inside the mutating tool's
+    // `renderAgentCommit` (one labeled undo step).
+    wrapInContainer: (nodeIds) => wrapInContainer(requireGraph(), nodeIds, 'frame'),
+    unwrapContainer: (containerId) => unwrapContainer(requireGraph(), containerId),
+    cloneTree: (id) => duplicateNodes(requireGraph(), [id])[0] ?? null,
 
     // --- variables (flattened from the live VariableStore) ---
     listVariables: (type) => {
