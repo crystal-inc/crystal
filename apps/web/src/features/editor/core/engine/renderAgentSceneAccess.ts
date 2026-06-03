@@ -21,18 +21,18 @@
  * undo step — identical to `stateProvider.commit`.
  */
 
-import type {
-  SceneAccess,
-  SceneAccessVariable,
-  SceneAccessCollection,
-  SceneAccessPage,
-  SceneAccessViewport,
-  CommitFn,
+import {
+  createComponentFromNodeOnGraph,
+  createInstanceOnGraph,
+  type SceneAccess,
+  type SceneAccessVariable,
+  type SceneAccessCollection,
+  type SceneAccessPage,
+  type SceneAccessViewport,
+  type CommitFn,
 } from '@repo/ai/agent/render-agent';
-import { createNode, hasComponent } from '@repo/engine/nodes';
-import { applyComponentSetWrap } from '@repo/engine/scene';
+import { hasComponent } from '@repo/engine/nodes';
 import { duplicateNodes, unwrapContainer, wrapInContainer } from '@repo/engine/operations';
-import type { SceneGraph } from '@repo/engine/scene';
 import type { BaseNode, NodeComponents, VariableBinding } from '@repo/engine/nodes';
 import type { VariableStore, Variable, AnyVariableValue } from '@repo/engine/variables';
 import { generateId } from '@repo/shared';
@@ -119,82 +119,13 @@ function getVariableStore(): VariableStore | null {
 }
 
 /**
- * Turn `nodeId` into a component over `graph`, returning the wrapping
- * ComponentSet's id (our model's "component"). Reproduces the ESSENTIAL writes
- * of apps/web's `createComponent` `_op` (wrap → ComponentSet flags → name the
- * variant 'Default') minus its zustand-store / selection side effects, so an
- * agent run never disturbs the user's selection.
- *
- * Shared verbatim with the render-agent test fake (`_fakeSceneAccess.ts`) — both
- * run over a `SceneGraph` and compose the same engine primitives, so the agent's
- * component model can't drift between the live host and the test double.
- *
- * Divergence from apps/web `createComponent`: no eligibility gating
- * (`componentable` / already-component / inside-component) — the facade tool
- * surfaces failures via `getNodeById` null-checks, and the agent works on nodes
- * it just created. A single frame becomes the variant in place; anything else is
- * wrapped in a frame first (mirrors the `_op`'s `singleFrame` branch).
+ * Component-system writes (`createComponentFromNodeOnGraph` /
+ * `createInstanceOnGraph`) are shared with the render-agent test fake — they
+ * live in `@repo/ai`'s `render-agent/figma-api/componentOps` so the agent's
+ * component model can't drift between the live host and the test double. See
+ * that file's doc comments for the rationale + divergences from apps/web's
+ * `createComponent` / `createInstanceSync`.
  */
-function createComponentFromNodeOnGraph(graph: SceneGraph, nodeId: string): string | null {
-  const node = graph.getNode(nodeId);
-  if (!node) return null;
-
-  const componentName = node.name;
-  const singleFrame = hasComponent(node, 'children');
-  const componentNodeId = singleFrame ? nodeId : wrapInContainer(graph, [nodeId], 'frame');
-  if (componentNodeId === null) return null;
-
-  // Wrap the variant in a ComponentSet FIRST, then apply the flags — the variant
-  // must not carry its `component` flag before the wrapping frame is a
-  // ComponentSet, or the "variants only live inside a set" rule blocks the move.
-  const setId = wrapInContainer(graph, [componentNodeId], 'frame');
-  if (setId === null) return null;
-  applyComponentSetWrap(setId, componentNodeId, (id, key, value) =>
-    graph.updateComponent(id, key, value),
-  );
-
-  graph.updateNode(componentNodeId, { name: 'Default' });
-  graph.updateNode(setId, { name: componentName !== 'frame' ? componentName : 'Component' });
-  return setId;
-}
-
-/**
- * Create an instance of the ComponentSet `componentId` at `(x, y)` over `graph`,
- * returning the instance node id. Reproduces the ESSENTIAL writes of apps/web's
- * `createInstanceSync` (create a frame sized to the default variant, flag it as
- * an `instance` whose `mainComponentId` is the set) minus its selection write
- * and `insertAtWorldPoint` drop-target resolution — the agent places instances
- * at the document root by absolute coordinates.
- *
- * Shared verbatim with the test fake. Divergence from `createInstanceSync`: no
- * `insertAtWorldPoint` (root placement, no auto-parenting); no selection update.
- */
-function createInstanceOnGraph(
-  graph: SceneGraph,
-  componentId: string,
-  x: number,
-  y: number,
-): string | null {
-  const setNode = graph.getNode(componentId);
-  if (!setNode || !hasComponent(setNode, 'componentSet')) return null;
-
-  const variantId = setNode.components.componentSet.defaultVariantId;
-  const variant = graph.getNode(variantId);
-  if (!variant) return null;
-
-  const { width, height } = variant.components.transform;
-  const instance = createNode('frame', {
-    transform: { x, y, width, height },
-    fills: { fills: [] },
-  });
-  instance.name = setNode.name;
-  graph.addNode(instance, null);
-  graph.updateComponent(instance.id, 'instance', {
-    mainComponentId: componentId,
-    activeVariantId: variantId,
-  });
-  return instance.id;
-}
 
 /**
  * Build the `SceneAccess` the render-agent consumes. Stateless — every method
