@@ -26,6 +26,7 @@ import type {
   SceneAccessVariable,
   SceneAccessCollection,
   SceneAccessPage,
+  SceneAccessViewport,
   CommitFn,
 } from '@repo/ai/agent/render-agent';
 import { hasComponent } from '@repo/engine/nodes';
@@ -35,7 +36,49 @@ import type { VariableStore, Variable, AnyVariableValue } from '@repo/engine/var
 import { generateId } from '@repo/shared';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { getCurrentDoc } from './currentDoc';
+
+/**
+ * Translate the host's pan-offset + scale viewport into the facade's world
+ * center + zoom (and back). The host store is `{ x, y, scale }` where
+ * `world = (screen - pan) / scale` (engine `screenToWorld`). The world point
+ * under the SCREEN CENTER is therefore `(screenCenter - pan) / scale`. Zoom maps
+ * directly to scale.
+ *
+ * Screen center uses the live canvas mount size (`useCanvasViewportSizeStore`,
+ * fed by the canvas `ResizeObserver`) — the visible canvas area, not the full
+ * window (which is panel-occluded). When the size hasn't been measured yet
+ * (0×0, pre-mount), we fall back to treating the pan origin as the screen
+ * center (centerX/Y = -pan/scale) so reads/writes still round-trip; this only
+ * happens before the canvas mounts, never during a live agent run.
+ */
+function readHostViewport(): SceneAccessViewport {
+  const { x, y, scale } = useViewportStore.getState();
+  const { width, height } = useCanvasViewportSizeStore.getState();
+  return {
+    centerX: (width / 2 - x) / scale,
+    centerY: (height / 2 - y) / scale,
+    zoom: scale,
+  };
+}
+
+function writeHostViewport(v: Partial<SceneAccessViewport>): void {
+  const current = readHostViewport();
+  const next: SceneAccessViewport = {
+    centerX: v.centerX ?? current.centerX,
+    centerY: v.centerY ?? current.centerY,
+    zoom: v.zoom ?? current.zoom,
+  };
+  const { width, height } = useCanvasViewportSizeStore.getState();
+  // Invert: pan = screenCenter - center * scale, scale = zoom.
+  useViewportStore.getState().setViewport({
+    x: width / 2 - next.centerX * next.zoom,
+    y: height / 2 - next.centerY * next.zoom,
+    scale: next.zoom,
+  });
+}
 
 /** Flatten one set's `(path → Variable)` map into `SceneAccessVariable`s. */
 function flattenSetVariables(
@@ -80,6 +123,10 @@ function getVariableStore(): VariableStore | null {
  */
 export function createRenderAgentSceneAccess(): SceneAccess {
   return {
+    // --- viewport (over the host's pan/zoom + canvas-size stores) ---
+    getViewport: (): SceneAccessViewport => readHostViewport(),
+    setViewport: (v) => writeHostViewport(v),
+
     // --- pages (over WorkspaceDoc's page registry + the active-page store) ---
     //
     // Node methods always resolve the ACTIVE page's graph via `requireGraph()`
