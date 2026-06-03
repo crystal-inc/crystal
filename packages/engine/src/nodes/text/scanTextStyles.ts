@@ -22,6 +22,7 @@ import {
   DEFAULT_ITALIC,
   resolveLeafFontTuple,
 } from './fontDefaults';
+import type { LetterSpacingValue, LineHeightValue } from './schema';
 
 /** Default text size when a run carries no fontSize mark (matches renderer default). */
 const DEFAULT_FONT_SIZE = 16;
@@ -34,7 +35,21 @@ export interface TextStyleSample {
   charCount: number;
   /** Enclosing paragraph's horizontal alignment ('left' default). */
   textAlign: string;
+  /**
+   * Tagged-unit `lineHeight` mark value, or null when the run carries no
+   * lineHeight mark (engine default is `{ unit: 'auto' }`).
+   */
+  lineHeight: LineHeightValue | null;
+  /**
+   * Tagged-unit `letterSpacing` mark value, or null when the run carries no
+   * letterSpacing mark (engine default is `{ unit: 'px', value: 0 }`).
+   */
+  letterSpacing: LetterSpacingValue | null;
+  /** `textCase` mark value, or null when the run carries none. */
+  textCase: TextCaseValue | null;
 }
+
+type TextCaseValue = 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
 
 interface SceneLike {
   getAllNodes(): ReadonlyMap<string, BaseNode>;
@@ -87,10 +102,16 @@ function walk(
     const tuple = resolveLeafFontTuple(block.marks, family, weight, italic);
     let s = size;
     let c = color;
+    let lineHeight: LineHeightValue | null = null;
+    let letterSpacing: LetterSpacingValue | null = null;
+    let textCase: TextCaseValue | null = null;
     for (const m of block.marks ?? []) {
       const v = m.attrs?.value;
       if (m.type === 'fontSize' && typeof v === 'number') s = v;
       else if (m.type === 'color' && typeof v === 'string' && v.length > 0) c = v.toUpperCase();
+      else if (m.type === 'lineHeight' && isLineHeightValue(v)) lineHeight = v;
+      else if (m.type === 'letterSpacing' && isLetterSpacingValue(v)) letterSpacing = v;
+      else if (m.type === 'textCase' && isTextCaseValue(v)) textCase = v;
     }
     out.push({
       family: tuple.family,
@@ -99,6 +120,9 @@ function walk(
       color: c,
       charCount: block.text?.length ?? 0,
       textAlign,
+      lineHeight,
+      letterSpacing,
+      textCase,
     });
     return;
   }
@@ -108,4 +132,20 @@ function walk(
       ? block.attrs.textAlign
       : textAlign;
   for (const child of block.content ?? []) walk(child, family, weight, italic, size, color, align, out);
+}
+
+function isLineHeightValue(v: unknown): v is LineHeightValue {
+  if (typeof v !== 'object' || v === null) return false;
+  const u = (v as { unit?: unknown }).unit;
+  return u === 'auto' || u === 'px' || u === 'percent';
+}
+
+function isLetterSpacingValue(v: unknown): v is LetterSpacingValue {
+  if (typeof v !== 'object' || v === null) return false;
+  const u = (v as { unit?: unknown }).unit;
+  return u === 'px' || u === 'percent';
+}
+
+function isTextCaseValue(v: unknown): v is TextCaseValue {
+  return v === 'none' || v === 'upper' || v === 'lower' || v === 'title' || v === 'small-caps';
 }
