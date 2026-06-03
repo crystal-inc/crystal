@@ -11,6 +11,7 @@ import type {
   ArrowheadComponent,
   ImageComponent,
   PathComponent,
+  BooleanOperationComponent,
 } from './types';
 
 export type FrameNode = BaseNode & {
@@ -105,6 +106,14 @@ export type SectionNode = BaseNode & {
   };
 };
 
+export type BooleanOperationNode = BaseNode & {
+  type: 'boolean_operation';
+  components: NodeComponents & {
+    booleanOperation: BooleanOperationComponent;
+    children: ChildrenComponent;
+  };
+};
+
 export type SceneNode =
   | FrameNode
   | RectNode
@@ -115,4 +124,5 @@ export type SceneNode =
   | ImageNode
   | PathNode
   | SliceNode
-  | SectionNode;
+  | SectionNode
+  | BooleanOperationNode;
