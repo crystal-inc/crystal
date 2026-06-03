@@ -1,5 +1,10 @@
 import { create } from 'zustand';
-import type { InstallHandle, AgentEvent } from '@repo/ai';
+import type { InstallHandle, AgentEvent, LanguageModel } from '@repo/ai';
+import { runRenderAgent } from '@repo/ai/agent/render-agent';
+import {
+  createRenderAgentSceneAccess,
+  renderAgentCommit,
+} from '@/features/editor/core/engine/renderAgentSceneAccess';
 
 type RunAgentFn = InstallHandle['runAgent'];
 
@@ -19,8 +24,20 @@ interface AiAgentState {
    * renderer's state provider can read it.
    */
   aiMode: boolean;
-  /** The `runAgent` from the installed AI handle; null when AI isn't available. */
+  /**
+   * The legacy plan/catalog `runAgent` from the installed AI handle; null when
+   * AI isn't available. Retained as a fallback ONLY — the product "generate"
+   * flow now drives the ported render-agent (`runRenderAgent`) whenever a
+   * provider language model is present (see `renderAgentModel` + `start`).
+   */
   runAgentFn: RunAgentFn | null;
+  /**
+   * The AI-SDK `LanguageModel` from the installed AI handle
+   * (`handle.getLanguageModel()`), or null when no provider key was supplied.
+   * Present → `start` drives the tool-calling render-agent; absent → fall back
+   * to `runAgentFn` (or surface "AI unavailable" when that's null too).
+   */
+  renderAgentModel: LanguageModel | null;
   status: AgentStatus;
   /**
    * True while a saved sample is being replayed. Replay isn't an agent run, but
@@ -44,6 +61,8 @@ interface AiAgentState {
   /** Toggle the replay-in-progress flag (drives the generation indicator). */
   setReplaying: (on: boolean) => void;
   setRunAgent: (fn: RunAgentFn | null) => void;
+  /** Capture the AI-SDK model from the install handle (null clears it). */
+  setRenderAgentModel: (model: LanguageModel | null) => void;
   start: (prompt: string) => Promise<void>;
   stop: () => void;
   clear: () => void;
@@ -59,6 +78,7 @@ interface AiAgentState {
 export const useAiAgentStore = create<AiAgentState>((set, get) => ({
   aiMode: false,
   runAgentFn: null,
+  renderAgentModel: null,
   status: 'idle',
   replaying: false,
   events: [],
@@ -73,14 +93,34 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
 
   setRunAgent: (fn) => set({ runAgentFn: fn }),
 
+  setRenderAgentModel: (model) => set({ renderAgentModel: model }),
+
   start: async (prompt) => {
-    const { runAgentFn, status } = get();
-    if (!runAgentFn || status === 'running' || prompt.trim().length === 0) return;
+    const { runAgentFn, renderAgentModel, status } = get();
+    if (status === 'running' || prompt.trim().length === 0) return;
+    // Prefer the ported tool-calling render-agent whenever a provider model is
+    // available. The legacy plan/catalog `runAgentFn` stays as the fallback for
+    // the (dev-only, keyless) path where no model was installed — and we bail
+    // entirely if neither is available.
+    if (!renderAgentModel && !runAgentFn) return;
 
     const controller = new AbortController();
     set({ status: 'running', events: [], prompt, controller, lastInspirationSet: null });
+
+    // Both paths yield the SAME `AgentEvent` stream, so the generation
+    // indicator + inspiration-set drain below are pipeline-agnostic.
+    const stream: AsyncIterable<AgentEvent> = renderAgentModel
+      ? runRenderAgent({
+          model: renderAgentModel,
+          sceneAccess: createRenderAgentSceneAccess(),
+          commit: renderAgentCommit,
+          prompt,
+          signal: controller.signal,
+        })
+      : runAgentFn!({ prompt, signal: controller.signal });
+
     try {
-      for await (const event of runAgentFn({ prompt, signal: controller.signal })) {
+      for await (const event of stream) {
         set((s) => ({
           events: [...s.events, event],
           lastInspirationSet:

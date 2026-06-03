@@ -34,7 +34,7 @@ import { presenceProvider } from '../engine/presenceProvider';
 import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
-import { installAi, type AiProviders, type InstallHandle } from '@repo/ai';
+import { installAi, type AiProviders, type InstallHandle, type LanguageModel } from '@repo/ai';
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import { visiblePages } from '@/features/workspace-surface/savedSamples';
@@ -55,8 +55,14 @@ type BootState =
 interface BootContext {
   doc: WorkspaceDoc;
   /** AI agent entry from the install handle (null when AI isn't available).
-   *  Owned by the winning bootstrap — see the StrictMode race note below. */
+   *  Owned by the winning bootstrap — see the StrictMode race note below.
+   *  Retained as the legacy fallback; the product flow prefers the render-agent
+   *  driven by `renderAgentModel` (below). */
   runAgent: InstallHandle['runAgent'] | null;
+  /** The AI-SDK `LanguageModel` (`handle.getLanguageModel()`), or null when no
+   *  provider key was supplied. The store's `start` drives the render-agent
+   *  with this when present. */
+  renderAgentModel: LanguageModel | null;
   /**
    * Tear down ONLY this bootstrap's own subscriptions + destroy its own doc.
    * Does NOT mutate shared module state (no `setActivePageId(null)`,
@@ -96,6 +102,7 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
         // NOT touch these — see the race note in bootstrapWorkspace.)
         setCurrentDoc(boot.doc);
         useAiAgentStore.getState().setRunAgent(boot.runAgent);
+        useAiAgentStore.getState().setRenderAgentModel(boot.renderAgentModel);
         // Publish the first page id ONLY from the winning bootstrap. See the
         // matching comment in `bootstrapWorkspace` for the StrictMode-race
         // rationale.
@@ -106,6 +113,7 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
         dispose = () => {
           setCurrentDoc(null);
           useAiAgentStore.getState().setRunAgent(null);
+          useAiAgentStore.getState().setRenderAgentModel(null);
           boot.dispose();
         };
         setResult({ state: 'ready', doc: boot.doc });
@@ -226,6 +234,7 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     return {
       doc,
       runAgent: aiHandle?.runAgent ?? null,
+      renderAgentModel: aiHandle?.getLanguageModel() ?? null,
       disposeOwnedOnly,
       dispose: () => {
         disposeOwnedOnly();

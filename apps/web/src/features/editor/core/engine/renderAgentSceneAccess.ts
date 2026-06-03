@@ -1,0 +1,147 @@
+/**
+ * `SceneAccess` adapter — the host (apps/web) side of the render-agent's
+ * dependency-inverted scene port. The render-agent (`@repo/ai`) never imports
+ * yjs or `@repo/engine` at runtime; it consumes this sync port and we satisfy
+ * it as a 1:1 pass-through to the ACTIVE page's `SceneGraph` (via the scene
+ * store shim, the same way `stateProvider.getGraph()` resolves it) plus the
+ * live `WorkspaceDoc`'s `VariableStore`.
+ *
+ * Node methods mirror `SceneGraph`'s public API exactly, so the adapter is a
+ * thin forward. Variables are flattened from the `VariableStore`'s
+ * `(setId, path) → Variable` shape into the engine-agnostic
+ * `SceneAccessVariable` the facade expects (`id = setId:path`).
+ *
+ * `commit(label, fn)` routes through the active `WorkspaceDoc.atomic` (read at
+ * call time from `currentDoc.ts`) so each mutating tool lands as one labeled
+ * undo step — identical to `stateProvider.commit`.
+ */
+
+import type {
+  SceneAccess,
+  SceneAccessVariable,
+  CommitFn,
+} from '@repo/ai/agent/render-agent';
+import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
+import type { VariableStore, Variable } from '@repo/engine/variables';
+import { requireGraph } from '@/features/editor/core/stores/scene';
+import { getCurrentDoc } from './currentDoc';
+
+/** Flatten one set's `(path → Variable)` map into `SceneAccessVariable`s. */
+function flattenSetVariables(
+  setId: string,
+  variables: Record<string, Variable>,
+  type: string | undefined,
+  out: SceneAccessVariable[],
+): void {
+  for (const [path, variable] of Object.entries(variables)) {
+    if (type !== undefined && variable.type !== type) continue;
+    out.push({
+      id: `${setId}:${path}`,
+      setId,
+      path,
+      name: variable.name,
+      type: variable.type,
+      value: variable.value,
+    });
+  }
+}
+
+/**
+ * Split a `SceneAccessVariable` id (`setId:path`) back into its parts. The
+ * path itself may contain `:`-free segments separated by `.`; the set id is the
+ * portion before the FIRST `:`, the path is everything after.
+ */
+function parseVariableId(id: string): { setId: string; path: string } | null {
+  const sep = id.indexOf(':');
+  if (sep < 0) return null;
+  return { setId: id.slice(0, sep), path: id.slice(sep + 1) };
+}
+
+/** Resolve the live VariableStore, or `null` when no doc is mounted. */
+function getVariableStore(): VariableStore | null {
+  return getCurrentDoc()?.variableStore ?? null;
+}
+
+/**
+ * Build the `SceneAccess` the render-agent consumes. Stateless — every method
+ * re-resolves the active graph / store at call time, so a page switch (which
+ * re-points the scene store shim) is transparent to a running agent loop.
+ */
+export function createRenderAgentSceneAccess(): SceneAccess {
+  return {
+    // --- reads (pass-through to the active SceneGraph) ---
+    getNode: (id) => requireGraph().getNode(id),
+    getChildren: (id) => requireGraph().getChildren(id),
+    getChildIds: (parentId) => requireGraph().getChildIds(parentId),
+    getRootIds: () => requireGraph().getRootIds(),
+    getParent: (id) => requireGraph().getParent(id),
+    getAllNodes: () => requireGraph().getAllNodes(),
+
+    // --- component writes ---
+    updateComponent: <K extends keyof NodeComponents>(
+      id: string,
+      key: K,
+      patch: Partial<NonNullable<NodeComponents[K]>>,
+    ) => requireGraph().updateComponent(id, key, patch),
+
+    // --- collection items (fills / strokes / effects) ---
+    insertCollectionItem: (id, key, item, index) =>
+      requireGraph().insertCollectionItem(id, key, item as never, index),
+    updateCollectionItem: (id, key, index, patch) =>
+      requireGraph().updateCollectionItem(id, key, index, patch as never),
+    removeCollectionItem: (id, key, index) =>
+      requireGraph().removeCollectionItem(id, key, index),
+    findCollectionItemIndex: (id, key, itemKey) =>
+      requireGraph().findCollectionItemIndex(id, key, itemKey),
+
+    // --- node CRUD + tree ---
+    addNode: (node, parentId, index) =>
+      requireGraph().addNode(node, parentId, index),
+    removeNode: (id) => requireGraph().removeNode(id),
+    moveNode: (id, newParentId, index) =>
+      requireGraph().moveNode(id, newParentId, index),
+    reorderChildren: (parentId, newOrder) =>
+      requireGraph().reorderChildren(parentId, newOrder),
+    updateNode: (id, patch: Partial<Pick<BaseNode, 'name' | 'type'>>) =>
+      requireGraph().updateNode(id, patch),
+
+    // --- variables (flattened from the live VariableStore) ---
+    listVariables: (type) => {
+      const store = getVariableStore();
+      if (!store) return [];
+      const out: SceneAccessVariable[] = [];
+      for (const set of store.getSets().values()) {
+        flattenSetVariables(set.id, set.variables, type, out);
+      }
+      return out;
+    },
+    getVariable: (id) => {
+      const store = getVariableStore();
+      if (!store) return null;
+      const parsed = parseVariableId(id);
+      if (!parsed) return null;
+      const variable = store.getVariable(parsed.setId, parsed.path);
+      if (!variable) return null;
+      return {
+        id,
+        setId: parsed.setId,
+        path: parsed.path,
+        name: variable.name,
+        type: variable.type,
+        value: variable.value,
+      };
+    },
+  };
+}
+
+/**
+ * Labeled write-batch callback the render-agent runs mutating tools inside.
+ * Routes through the active `WorkspaceDoc.atomic` so each mutating tool call is
+ * one labeled undo step. Falls back to running `fn` directly if the doc hasn't
+ * mounted yet (guards init races; shouldn't happen during a live agent run).
+ */
+export const renderAgentCommit: CommitFn = async (label, fn) => {
+  const doc = getCurrentDoc();
+  if (doc) await doc.atomic(label, fn);
+  else await fn();
+};
