@@ -32,7 +32,7 @@ export {
   applyListKindToYFragment,
   type ListKind,
 } from './text/markOps';
-export { setPlainTextOnYFragment, readPlainText } from './text/plainText';
+export { setPlainTextOnYFragment, readPlainText, countTextBlocks } from './text/plainText';
 export { scanDocFonts, type UsedFont } from './text/scanDocFonts';
 export { scanTextStyles, type TextStyleSample } from './text/scanTextStyles';
 export { scanDocCodepoints, fontTupleKey, parseFontTupleKey } from './text/scanDocCodepoints';
