@@ -26,6 +26,44 @@ function touchedForPresenceKind(kind: GestureKind): Set<keyof NodeComponents> {
 }
 
 /**
+ * A `boolean_operation` node renders the COMBINED silhouette of its operand
+ * children (painted with the parent's fills/strokes — Figma semantics). The
+ * operands must therefore NOT be painted individually, so `NodeSyncRenderer`
+ * skips shape creation for any node whose effective parent carries a
+ * `booleanOperation` component. Returns true when `parentId` resolves to such
+ * a parent.
+ */
+export function isBooleanOperand(
+  parentId: string | null,
+  getNode: (id: string) => BaseNode | undefined,
+): boolean {
+  if (!parentId) return false;
+  const parent = getNode(parentId);
+  return parent != null && hasComponent(parent, 'booleanOperation');
+}
+
+/**
+ * The boolean silhouette depends on the operand children's geometry, but a
+ * child edit dirties the CHILD id, not the boolean parent. This collects the
+ * boolean-parent ids that must ALSO be redrawn this frame: for every dirty id
+ * whose parent has a `booleanOperation` component, the parent id is returned.
+ * The caller unions these into the targeted set so the parent's silhouette
+ * recomputes when an operand moves / resizes / reshapes.
+ */
+export function booleanParentsToRedraw(
+  dirtyIds: Iterable<string>,
+  getNode: (id: string) => BaseNode | undefined,
+): Set<string> {
+  const parents = new Set<string>();
+  for (const id of dirtyIds) {
+    const node = getNode(id);
+    if (!node) continue;
+    if (isBooleanOperand(node.parentId, getNode)) parents.add(node.parentId!);
+  }
+  return parents;
+}
+
+/**
  * Shape containers take NO part in PixiJS's federated event system — all
  * pointer input arrives as raw DOM events on the canvas and is hit-tested
  * through the engine's `hitTest`. Marking shapes interactive made Pixi's
@@ -110,6 +148,14 @@ export class NodeSyncRenderer extends BaseRenderer {
     const currentIds = localPresence?.nodeIds ?? [];
     for (const id of currentIds) targeted.add(id);
     for (const id of this.prevLocalPresenceIds) targeted.add(id);
+
+    // A boolean_operation node renders the silhouette of its operand children,
+    // so an operand edit (which dirties the CHILD, not the parent) must also
+    // redraw the parent. Union in every boolean parent of a dirty id.
+    const graphForBooleans = this.context.state.getGraph();
+    for (const parentId of booleanParentsToRedraw(targeted, (id) => graphForBooleans.getNode(id))) {
+      targeted.add(parentId);
+    }
 
     // Viewport-scale-dependent work re-triggers redraw on shapes whose
     // rendering depends on viewport.scale (e.g. SliceShape uses screen-px
@@ -384,6 +430,15 @@ export class NodeSyncRenderer extends BaseRenderer {
     const node = this.context.localScene.getEffectiveNode(id) ?? allNodes.get(id);
     if (!node) return;
 
+    // An operand of a boolean_operation node is never painted on its own — its
+    // geometry only contributes to the parent's silhouette. Skip it entirely
+    // (no shape, no recursion) regardless of how syncTree was reached (direct
+    // dirty-id sync, or recursion from a non-boolean ancestor).
+    const graph = this.context.state.getGraph();
+    if (isBooleanOperand(node.parentId, (nid) => graph.getNode(nid))) {
+      return;
+    }
+
     visited.add(id);
 
     if (!group.shapes.has(id)) {
@@ -398,10 +453,12 @@ export class NodeSyncRenderer extends BaseRenderer {
       this.reconcileViewportDependence(group, id, shape);
     }
 
-    if (hasComponent(node, 'children')) {
+    // Operand children of a boolean_operation node are NOT painted individually
+    // — `BooleanOperationShape` paints their combined silhouette with the
+    // parent's fills/strokes. Skip recursing into them entirely.
+    if (hasComponent(node, 'children') && !hasComponent(node, 'booleanOperation')) {
       const shape = group.shapes.get(id);
       const childContainer = this.getChildContainer(shape) ?? parentContainer;
-      const graph = this.context.state.getGraph();
       const entries = getMergedChildEntries(id, graph, this.context.localScene);
       const childrenIds = entries.map((e) => e.id);
       for (const childId of childrenIds) {

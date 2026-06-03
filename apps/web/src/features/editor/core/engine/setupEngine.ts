@@ -43,6 +43,7 @@ import {
   PathShape,
   SliceShape,
   SectionShape,
+  BooleanOperationShape,
 } from '@repo/renderer';
 
 export function createEngine(): CanvasEngine {
@@ -76,6 +77,7 @@ export function createEngine(): CanvasEngine {
   shapeFactory.register('path', PathShape);
   shapeFactory.register('slice', SliceShape);
   shapeFactory.register('section', SectionShape);
+  shapeFactory.register('boolean_operation', BooleanOperationShape);
 
   // Renderers
   engine.rendering.register(new BackgroundRenderer());
