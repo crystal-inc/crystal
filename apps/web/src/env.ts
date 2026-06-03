@@ -34,6 +34,9 @@ export const env = createEnv({
     // (ADC OAuth Bearer) is minted server-side by the dev proxy, never bundled.
     VITE_GOOGLE_VERTEX_PROJECT:  z.string().min(1).optional(),
     VITE_GOOGLE_VERTEX_LOCATION: z.string().min(1).optional(),
+    // Force the active model adapter by vendor: 'moonshot' | 'google' | 'vertex'.
+    // Unset → first available wins (Vertex → Google → Moonshot).
+    VITE_AI_PROVIDER:            z.string().min(1).optional(),
   },
   shared: {
     // Vite's built-in. 'development' under `vite dev`, 'production' under
