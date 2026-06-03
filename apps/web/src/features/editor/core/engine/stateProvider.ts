@@ -202,6 +202,10 @@ export function createStateProvider(): CanvasStateProvider {
       return doc?.variableStore ?? null;
     },
 
+    // Image registry — resolve an ImagePaint's content hash to its bytes so the
+    // renderer can bake the texture. Backed by the active WorkspaceDoc.
+    getImage: (hash) => getCurrentDoc()?.getImage(hash) ?? null,
+
     // Auto-layout
     toggleAutoLayoutOnSelection: () => toggleAutoLayoutFromSelection(),
 

@@ -221,6 +221,14 @@ export function createRenderAgentSceneAccess(): SceneAccess {
     createInstance: (componentId, x, y) =>
       createInstanceOnGraph(requireGraph(), componentId, x, y),
 
+    // --- image registry (over WorkspaceDoc's image store) ---
+    // `addImage` runs inside the mutating tool's `renderAgentCommit` atomic, so
+    // the registry write coalesces into that one undo step alongside the fill.
+    addImage: (hash, bytes) => {
+      getCurrentDoc()?.addImage(hash, bytes);
+    },
+    getImage: (hash) => getCurrentDoc()?.getImage(hash) ?? null,
+
     // --- variables (flattened from the live VariableStore) ---
     listVariables: (type) => {
       const store = getVariableStore();
