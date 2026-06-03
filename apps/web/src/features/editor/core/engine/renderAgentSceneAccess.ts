@@ -32,7 +32,7 @@ import {
   type CommitFn,
 } from '@repo/ai/agent/render-agent';
 import { hasComponent } from '@repo/engine/nodes';
-import { duplicateNodes, unwrapContainer, wrapInContainer } from '@repo/engine/operations';
+import { duplicateNodes, flattenNodes, unwrapContainer, wrapInContainer } from '@repo/engine/operations';
 import type { BaseNode, NodeComponents, VariableBinding } from '@repo/engine/nodes';
 import type { VariableStore, Variable, AnyVariableValue } from '@repo/engine/variables';
 import { generateId } from '@repo/shared';
@@ -212,6 +212,7 @@ export function createRenderAgentSceneAccess(): SceneAccess {
     // `renderAgentCommit` (one labeled undo step).
     wrapInContainer: (nodeIds) => wrapInContainer(requireGraph(), nodeIds, 'frame'),
     unwrapContainer: (containerId) => unwrapContainer(requireGraph(), containerId),
+    flattenNodes: (ids) => flattenNodes(requireGraph(), ids),
     cloneTree: (id) => duplicateNodes(requireGraph(), [id])[0] ?? null,
 
     // --- component system ops (essential createComponent / createInstance writes,
