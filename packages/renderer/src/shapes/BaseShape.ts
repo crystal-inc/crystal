@@ -4,12 +4,15 @@ import type { EngineContext } from '../core/EnginePlugin';
 import { applyTransform, drawFills, drawStrokes, type PatternFillOptions } from './helpers';
 import { applyEffects, refreshEffectCacheTexture, isEffectCacheActive } from './applyEffects';
 import { GradientPatternCache } from '../rendering/GradientPatternCache';
+import { ImageTextureCache } from '../traits/ImageTextureCache';
 
 const sharedPatternCache = new GradientPatternCache();
+const sharedImageCache = new ImageTextureCache();
 
-/** Clear the shared gradient pattern texture cache. Call on engine destroy. */
+/** Clear the shared gradient pattern + image texture caches. Call on engine destroy. */
 export function clearPatternCache(): void {
   sharedPatternCache.clear();
+  sharedImageCache.clear();
 }
 
 /**
@@ -215,11 +218,21 @@ export abstract class BaseShape {
 
   protected getPatternOpts(): PatternFillOptions {
     const { width, height } = this.node.components.transform;
+    const getImage = this.context.state.getImage;
     return {
       patternCache: sharedPatternCache,
       width,
       height,
       flattenToSolid: this.context.lodFlags.solidFills,
+      // Only wire the image seam when the host exposes a registry — otherwise
+      // image fills fall back to the placeholder (helpers.ts).
+      image: getImage
+        ? {
+            cache: sharedImageCache,
+            getImage: (hash) => getImage.call(this.context.state, hash),
+            requestRender: this.context.requestRender,
+          }
+        : undefined,
     };
   }
 

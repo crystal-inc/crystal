@@ -1,6 +1,6 @@
 import { useCallback, useRef, useEffect, type ReactNode } from 'react';
 import { Portal } from '../overlays/Portal';
-import { rgbaToHsva, hsvaToRgba, type Paint, type HSVA, type GradientPaint, type ColorStop } from '@repo/paint';
+import { rgbaToHsva, hsvaToRgba, type Paint, type RGBA, type HSVA, type GradientPaint, type ColorStop } from '@repo/paint';
 import { SegmentedControl } from '../inputs/SegmentedControl';
 import { SaturationBrightnessArea } from './SaturationBrightnessArea';
 import { HueSlider } from './HueSlider';
@@ -8,7 +8,22 @@ import { AlphaSlider } from './AlphaSlider';
 import { ColorInputs } from './ColorInputs';
 import { GradientPanel } from './GradientPanel';
 
-type PaintTab = Paint['type'];
+// Image paints aren't editable here; they're routed through the solid editor as
+// a non-destructive fallback (the live image renders on canvas, not in this UI).
+type PaintTab = Exclude<Paint['type'], 'image'>;
+
+const WHITE: RGBA = { r: 1, g: 1, b: 1, a: 1 };
+
+/**
+ * Extract a representative color from any paint for the solid editor: a solid's
+ * color, a gradient's first stop, else white (image paints have no editable
+ * color in this picker).
+ */
+function representativeColor(paint: Paint): RGBA {
+  if (paint.type === 'solid') return paint.color;
+  if (paint.type === 'image') return WHITE;
+  return paint.stops[0]?.color ?? WHITE;
+}
 
 const TABS: { value: PaintTab; label: string }[] = [
   { value: 'solid', label: 'Solid' },
@@ -32,10 +47,7 @@ function paintToDefaultGradient(
   paint: Paint,
   type: GradientPaint['type'],
 ): GradientPaint {
-  const baseColor =
-    paint.type === 'solid'
-      ? paint.color
-      : (paint.stops[0]?.color ?? { r: 1, g: 1, b: 1, a: 1 });
+  const baseColor = representativeColor(paint);
   const stops: ColorStop[] = [
     { position: 0, color: baseColor },
     { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
@@ -97,14 +109,10 @@ export function ColorPickerPopover({
   const handleTabChange = useCallback(
     (tab: PaintTab) => {
       if (tab === 'solid') {
-        const color =
-          paint.type === 'solid'
-            ? paint.color
-            : (paint.stops[0]?.color ?? { r: 1, g: 1, b: 1, a: 1 });
-        onChange({ type: 'solid', color }, opacity);
+        onChange({ type: 'solid', color: representativeColor(paint) }, opacity);
       } else {
         const gradientPaint =
-          paint.type !== 'solid' && paint.type === tab
+          paint.type !== 'solid' && paint.type !== 'image' && paint.type === tab
             ? paint
             : paintToDefaultGradient(paint, tab);
         onChange(gradientPaint, opacity);
@@ -113,10 +121,9 @@ export function ColorPickerPopover({
     [paint, opacity, onChange],
   );
 
-  const solidHsva: HSVA =
-    paint.type === 'solid'
-      ? rgbaToHsva(paint.color)
-      : rgbaToHsva({ r: 1, g: 1, b: 1, a: 1 });
+  const solidHsva: HSVA = rgbaToHsva(
+    paint.type === 'solid' ? paint.color : WHITE,
+  );
 
   const handleSolidChange = useCallback(
     (hsva: HSVA) => {
@@ -166,7 +173,7 @@ export function ColorPickerPopover({
       >
         {!solidOnly && (
           <SegmentedControl<PaintTab>
-            value={paint.type}
+            value={paint.type === 'image' ? 'solid' : paint.type}
             onChange={handleTabChange}
             options={TABS.map(({ value, label }) => ({
               value,
@@ -175,7 +182,7 @@ export function ColorPickerPopover({
           />
         )}
 
-        {solidOnly || paint.type === 'solid' ? (
+        {solidOnly || paint.type === 'solid' || paint.type === 'image' ? (
           <div className='flex flex-col gap-2'>
             <SaturationBrightnessArea
               hsva={solidHsva}
