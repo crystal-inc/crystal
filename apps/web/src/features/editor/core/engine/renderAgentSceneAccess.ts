@@ -192,7 +192,11 @@ export function createRenderAgentSceneAccess(): SceneAccess {
       if (!parsed) return;
       store.removeVariable(parsed.setId, parsed.path);
     },
-    bindVariableToNode: (nodeId, field, variablePath, expectedType) => {
+    bindVariableToNode: (nodeId, bindingKey, variablePath, expectedType) => {
+      // `bindingKey` is the production structured `bindingTargetKey` resolved by
+      // the facade (e.g. 'appearance:opacity', 'fill:<key>:paint') — written
+      // verbatim as the `variableBindings` map key so apps/web propagation's
+      // `parseBindingTargetKey` round-trips it.
       const graph = requireGraph();
       const node = graph.getNode(nodeId);
       if (!node) return;
@@ -201,7 +205,7 @@ export function createRenderAgentSceneAccess(): SceneAccess {
         : {};
       const binding: VariableBinding = { variablePath, expectedType };
       graph.updateComponent(nodeId, 'variableBindings', {
-        bindings: { ...existing, [field]: binding },
+        bindings: { ...existing, [bindingKey]: binding },
       });
     },
   };
