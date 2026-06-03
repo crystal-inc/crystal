@@ -29,6 +29,11 @@ export const env = createEnv({
     VITE_ANTHROPIC_API_KEY: z.string().min(1).optional(),
     VITE_OPENAI_API_KEY:    z.string().min(1).optional(),
     VITE_GOOGLE_API_KEY:    z.string().min(1).optional(),
+    // Vertex AI (Gemini via GCP Cloud Billing). NON-secret project id + region
+    // — the browser needs them only to build the request URL. The SECRET part
+    // (ADC OAuth Bearer) is minted server-side by the dev proxy, never bundled.
+    VITE_GOOGLE_VERTEX_PROJECT:  z.string().min(1).optional(),
+    VITE_GOOGLE_VERTEX_LOCATION: z.string().min(1).optional(),
   },
   shared: {
     // Vite's built-in. 'development' under `vite dev`, 'production' under
