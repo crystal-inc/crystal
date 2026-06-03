@@ -11,6 +11,7 @@ import {
 } from './componentRegistry';
 import { NODE_TYPE_CONFIG } from './typeRegistry';
 import type {
+  AiConfig,
   AutoLayoutConfig,
   CleanupConfig,
   ComponentSystemConfig,
@@ -124,6 +125,15 @@ export function getCleanupConfig(node: BaseNode): CleanupConfig {
 
 export function getDisplayConfig(node: BaseNode): DisplayConfig {
   return NODE_TYPE_CONFIG[node.type].display;
+}
+
+/**
+ * Per-type AI affordances (apps/web's AI UI consumes these — the engine never
+ * acts on them). Read e.g. `getAiConfig(node).layoutButton` instead of
+ * branching on `node.type`, same as every other typeConfig group.
+ */
+export function getAiConfig(node: BaseNode): AiConfig {
+  return NODE_TYPE_CONFIG[node.type].ai;
 }
 
 // ── Derived predicates ──────────────────────────────────────────

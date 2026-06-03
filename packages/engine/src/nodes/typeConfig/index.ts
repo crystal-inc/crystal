@@ -13,6 +13,7 @@ export {
   getSelectionConfig,
   getCleanupConfig,
   getDisplayConfig,
+  getAiConfig,
   shouldHideSelectionHandles,
   isInertContainer,
   isTextEditable,
@@ -20,4 +21,4 @@ export {
   canAcceptChildInGraph,
 } from './accessors';
 
-export type { CleanupConfig, DisplayConfig, SelectionConfig, SelectionVisualState } from './types';
+export type { AiConfig, CleanupConfig, DisplayConfig, SelectionConfig, SelectionVisualState } from './types';
