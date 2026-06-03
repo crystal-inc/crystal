@@ -370,6 +370,21 @@ export class NodeSyncRenderer extends BaseRenderer {
       const node = allNodes.get(id);
       const shape = group.shapes.get(id);
 
+      // An operand of a boolean_operation node is never painted on its own —
+      // its geometry only contributes to the parent's silhouette. The boolean
+      // facade reparents EXISTING on-canvas nodes (which already have shapes)
+      // into a new boolean container within one atomic, surfacing here as a
+      // targeted poll (a reparent does NOT trigger `__all__`). Without this
+      // guard each operand keeps its own shape painting ON TOP of the
+      // silhouette until an unrelated full resync. Mirrors the skip in
+      // `syncTree`: drop any stale operand shape and stop processing this id.
+      // The boolean PARENT is unioned into `dirtyIds` by `booleanParentsToRedraw`
+      // (see `update`), so its shape still gets created/redrawn this pass.
+      if (node && isBooleanOperand(node.parentId, (nid) => graph.getNode(nid))) {
+        if (shape) this.removeShapeFromGroup(group, id);
+        continue;
+      }
+
       if (node && shape) {
         // If the node was reparented (parentId changed), its PIXI container
         // must also migrate to the new parent's child container. Otherwise
