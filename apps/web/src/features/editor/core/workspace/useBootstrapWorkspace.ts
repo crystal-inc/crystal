@@ -272,6 +272,14 @@ function installAiFromEnv(surface: Parameters<typeof installAi>[0]): InstallHand
   if (env.VITE_ANTHROPIC_API_KEY) providers.anthropic = { apiKey: env.VITE_ANTHROPIC_API_KEY };
   if (env.VITE_OPENAI_API_KEY)    providers.openai    = { apiKey: env.VITE_OPENAI_API_KEY };
   if (env.VITE_GOOGLE_API_KEY)    providers.google    = { apiKey: env.VITE_GOOGLE_API_KEY };
+  // Vertex (preferred when set): project + region are NON-secret and only build
+  // the request URL. The ADC OAuth Bearer is minted server-side by the dev proxy.
+  if (env.VITE_GOOGLE_VERTEX_PROJECT && env.VITE_GOOGLE_VERTEX_LOCATION) {
+    providers.vertex = {
+      project: env.VITE_GOOGLE_VERTEX_PROJECT,
+      location: env.VITE_GOOGLE_VERTEX_LOCATION,
+    };
+  }
   // Install UNCONDITIONALLY (in dev) — even with no provider keys, the bridge
   // surface must exist so local-only experiments (the autocomplete numeric
   // detector) can connect. Returns a handle whose `runAgent` falls back to the
