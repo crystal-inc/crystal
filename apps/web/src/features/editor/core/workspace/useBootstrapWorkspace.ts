@@ -284,7 +284,9 @@ function installAiFromEnv(surface: Parameters<typeof installAi>[0]): InstallHand
   // surface must exist so local-only experiments (the autocomplete numeric
   // detector) can connect. Returns a handle whose `runAgent` falls back to the
   // null model (documented "no model" error) when no keys are present.
-  const handle = installAi(surface, { providers });
+  // VITE_AI_PROVIDER (optional) forces the active adapter by vendor
+  // ('moonshot' | 'google' | 'vertex'); unset → first available wins.
+  const handle = installAi(surface, { providers, preferredProvider: env.VITE_AI_PROVIDER });
 
   // NOTE (ai-scene-agent merge): main auto-started the 'autocomplete' experiment
   // here, but that experiment lives in the submodule's un-merged main. Disabled
