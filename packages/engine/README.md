@@ -37,11 +37,11 @@ src/
 │   ├── clone.ts               — cloneNode, clonePaint
 │   ├── guards.ts              — hasComponent (the only generic runtime guard)
 │   └── typeConfig/            — declarative per-type + per-component behavior
-│       ├── types.ts               — NodeTypeConfig (hitTest, parenting, geometry, autoLayout, creation, editing, componentSystem, display) + ComponentConfig (inertContainer, acceptsChildren, validate)
+│       ├── types.ts               — NodeTypeConfig (hitTest, parenting, geometry, autoLayout, creation, editing, componentSystem, display, ai) + ComponentConfig (inertContainer, acceptsChildren, validate)
 │       ├── defaults.ts            — DEFAULT_NODE_TYPE_CONFIG, DEFAULT_COMPONENT_CONFIG
 │       ├── typeRegistry.ts        — NODE_TYPE_CONFIG (per NodeType) + defineNodeType helper
 │       ├── componentRegistry.ts   — COMPONENT_CONFIG (per component key, data-carriers share DEFAULT ref, behavioral entries spread + override) + precomputed indices (INERT_COMPONENTS, PARENT_RESTRICTING_COMPONENTS, COMPONENTS_WITH_VALIDATORS)
-│       └── accessors.ts           — getHitTestConfig / getParentingConfig / getParentingConfigByType / getGeometryConfig / getAutoLayoutConfig / getCreationConfigByType / getEditingConfig / getComponentSystemConfig / getDisplayConfig + isInertContainer + canAcceptChild
+│       └── accessors.ts           — getHitTestConfig / getParentingConfig / getParentingConfigByType / getGeometryConfig / getAutoLayoutConfig / getCreationConfigByType / getEditingConfig / getComponentSystemConfig / getDisplayConfig / getAiConfig + isInertContainer + canAcceptChild
 ├── scene/                 — SceneGraph + LocalScene + queries
 │   ├── SceneGraph.ts          — CRDT-backed graph; CRUD + subscriptions
 │   ├── SceneGraphLike.ts      — structural read-only interface
@@ -318,7 +318,7 @@ Known value-fidelity gap: the apply path (`apps/web/.../variables/apply.ts`) rou
 
 Per-node-type and per-component behavior is declarative — two registries plus accessor functions, no scattered switch statements or `node.type === '…'` checks in callers.
 
-**`NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig>`** (`typeRegistry.ts`) — keyed by `NodeType`. Eight groups:
+**`NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig>`** (`typeRegistry.ts`) — keyed by `NodeType`. Nine groups:
 
 | Group | Field | Meaning |
 |-------|-------|---------|
@@ -337,6 +337,7 @@ Per-node-type and per-component behavior is declarative — two registries plus 
 | `componentSystem` | `componentable`          | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error. |
 | `display`    | `containerLabelFontSizePx`    | Screen-pixel font size used by the renderer's container-label plugin (above frames/sections). Default: 11. Section: 12 (larger to emphasize sections as top-level grouping containers). |
 | `display`    | `hidesChildContainerLabels`   | When this type is a parent, its eligible children skip the container label. Standard nesting convention: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels). |
+| `ai`         | `layoutButton`                | **App-level metadata** (consumed by apps/web's AI UI, NOT the engine): show the AI alt-layout button on this type's single-selection. Frame: true (it proposes alternative frame layouts). Everything else: false. First field of the per-type AI-affordances group — future AI knobs (e.g. text copy-rewrite, fill-palette suggestions) land here. |
 
 Defaults live in `defaults.ts` (`DEFAULT_NODE_TYPE_CONFIG`). Each entry uses `defineNodeType({ … })` which deep-merges overrides onto the default, so registry entries only spell out what differs:
 
@@ -384,7 +385,7 @@ import {
   getHitTestConfig, getParentingConfig, getParentingConfigByType,
   getGeometryConfig, getAutoLayoutConfig,
   getCreationConfigByType, getEditingConfig,
-  getComponentSystemConfig, getDisplayConfig,
+  getComponentSystemConfig, getDisplayConfig, getAiConfig,
   isInertContainer, canAcceptChild,
 } from '@repo/engine/nodes';
 
@@ -401,6 +402,7 @@ getEditingConfig(node).textEditable                 // double-click → edit
 getComponentSystemConfig(node).componentable        // createComponent gate (section: false)
 getDisplayConfig(node).containerLabelFontSizePx     // renderer label font size (section: 12)
 getDisplayConfig(node).hidesChildContainerLabels    // children skip label (frame: true; section: false)
+getAiConfig(node).layoutButton                      // apps/web AI layout-button gate (frame only)
 isInertContainer(node)                              // any inertContainer flag set
 ```
 

@@ -37,6 +37,9 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
     containerLabelFontSizePx: 11,
     hidesChildContainerLabels: false,
   },
+  ai: {
+    layoutButton: false,
+  },
 };
 
 export const DEFAULT_COMPONENT_CONFIG: ComponentConfig = {

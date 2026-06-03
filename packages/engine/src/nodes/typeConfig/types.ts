@@ -144,6 +144,20 @@ export interface DisplayConfig {
   hidesChildContainerLabels: boolean;
 }
 
+export interface AiConfig {
+  /**
+   * Show the AI alt-layout button on this type's single-selection — the
+   * overlay "pill" apps/web anchors outside a focused node when AI mode is on.
+   * Frame-only today (it proposes alternative frame layouts); other types stay
+   * false. Pure metadata: the engine never acts on it — apps/web reads it via
+   * `getAiConfig(node).layoutButton`, exactly as the renderer reads `display`.
+   * First field of the per-type AI affordances group; future AI knobs (e.g.
+   * "AI can rewrite copy" on text, "AI palette" on fill-bearing types) land
+   * here as new fields, opted into per type.
+   */
+  layoutButton: boolean;
+}
+
 export interface NodeTypeConfig {
   hitTest: HitTestConfig;
   parenting: ParentingConfig;
@@ -155,6 +169,8 @@ export interface NodeTypeConfig {
   selection: SelectionConfig;
   cleanup: CleanupConfig;
   display: DisplayConfig;
+  /** Per-type AI affordances consumed by apps/web's AI UI (not the engine). */
+  ai: AiConfig;
 }
 
 // ── Per-component config ────────────────────────────────────────
