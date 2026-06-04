@@ -8,6 +8,24 @@ import {
 
 type RunAgentFn = InstallHandle['runAgent'];
 
+/**
+ * Lightweight generation tracer. On in dev automatically; toggle in any build
+ * from the browser console with `localStorage['ai:debug'] = '1'` (then reload).
+ * Logs the whole `start(...)` lifecycle so "nothing happens" always has a reason
+ * in the console (most often: no provider model configured → silent bail).
+ */
+const AI_DEBUG = (() => {
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('ai:debug') === '1') return true;
+    return Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
+  } catch {
+    return false;
+  }
+})();
+const aiLog = (...args: unknown[]): void => {
+  if (AI_DEBUG) console.info('[ai]', ...args);
+};
+
 export type AgentStatus = 'idle' | 'running' | 'done' | 'error';
 
 /** Raw payload of an `inspiration-set` AgentEvent, stashed for the UI layer. */
@@ -97,13 +115,40 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
 
   start: async (prompt) => {
     const { runAgentFn, renderAgentModel, status } = get();
-    if (status === 'running' || prompt.trim().length === 0) return;
+    aiLog('start() called', {
+      promptLen: prompt.trim().length,
+      status,
+      hasModel: !!renderAgentModel,
+      hasLegacyRunAgent: !!runAgentFn,
+    });
+    if (status === 'running') {
+      aiLog('skip: a generation is already running');
+      return;
+    }
+    if (prompt.trim().length === 0) {
+      aiLog('skip: empty prompt');
+      return;
+    }
     // Prefer the ported tool-calling render-agent whenever a provider model is
     // available. The legacy plan/catalog `runAgentFn` stays as the fallback for
     // the (dev-only, keyless) path where no model was installed — and we bail
     // entirely if neither is available.
-    if (!renderAgentModel && !runAgentFn) return;
+    if (!renderAgentModel && !runAgentFn) {
+      // The #1 cause of "nothing happens": no provider model. installAi only
+      // wires google/vertex/moonshot today (anthropic/openai keys are ignored),
+      // so without VITE_GOOGLE_API_KEY (or vertex/moonshot) renderAgentModel is
+      // null and there's no legacy fallback either. Make it LOUD, not silent.
+      console.warn(
+        '[ai] generation skipped — no AI model configured. Set VITE_GOOGLE_API_KEY ' +
+          '(or vertex/moonshot) in apps/web/.env and restart the dev server. ' +
+          '(anthropic/openai keys are not wired in installAi yet.) ' +
+          'Or use the ⌘J chat, which takes a BYO key in its settings.',
+      );
+      return;
+    }
 
+    const path = renderAgentModel ? 'render-agent' : 'legacy runAgent';
+    aiLog(`generating via ${path}: "${prompt.slice(0, 80)}${prompt.length > 80 ? '…' : ''}"`);
     const controller = new AbortController();
     set({ status: 'running', events: [], prompt, controller, lastInspirationSet: null });
 
@@ -119,8 +164,13 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
         })
       : runAgentFn!({ prompt, signal: controller.signal });
 
+    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    let eventCount = 0;
     try {
       for await (const event of stream) {
+        eventCount += 1;
+        if (event.type === 'error') console.error('[ai] event error:', event.message);
+        else aiLog('event', event.type, event);
         set((s) => ({
           events: [...s.events, event],
           lastInspirationSet:
@@ -129,8 +179,21 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
               : s.lastInspirationSet,
         }));
       }
-      set((s) => ({ status: s.events.some((e) => e.type === 'error') ? 'error' : 'done', controller: null }));
+      const errored = get().events.some((e) => e.type === 'error');
+      aiLog(
+        `done (${errored ? 'with errors' : 'ok'}) — ${eventCount} events in ` +
+          `${t0 ? Math.round(performance.now() - t0) : '?'}ms`,
+      );
+      if (eventCount <= 1) {
+        console.warn(
+          '[ai] the agent emitted (almost) no events — the model likely returned ' +
+            'nothing or errored before streaming. Check the [ai:agent] logs above ' +
+            'and the Network tab for the provider request.',
+        );
+      }
+      set({ status: errored ? 'error' : 'done', controller: null });
     } catch (err) {
+      console.error('[ai] generation threw:', err);
       set((s) => ({
         status: 'error',
         events: [...s.events, { type: 'error', message: err instanceof Error ? err.message : String(err) }],
