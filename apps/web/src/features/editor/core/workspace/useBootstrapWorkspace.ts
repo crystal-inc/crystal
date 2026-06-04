@@ -35,6 +35,7 @@ import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
 import { installAi, type AiProviders, type InstallHandle, type LanguageModel } from '@repo/ai';
+import { setStockPhotoSearch } from '@repo/ai/agent/render-agent';
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import { visiblePages } from '@/features/workspace-surface/savedSamples';
@@ -287,6 +288,19 @@ function installAiFromEnv(surface: Parameters<typeof installAi>[0]): InstallHand
   // VITE_AI_PROVIDER (optional) forces the active adapter by vendor
   // ('moonshot' | 'google' | 'vertex'); unset → first available wins.
   const handle = installAi(surface, { providers, preferredProvider: env.VITE_AI_PROVIDER });
+
+  // Wire the render-agent's `stock_photo` tool to the server's `searchStockPhotos`
+  // BFF endpoint (Pexels/Unsplash keys are server-side ONLY — never reach the
+  // client). TODO(web-import): there is no oRPC client in apps/web yet — the typed
+  // RPCLink for the server's `/rpc` base lands with the web-import feature. Until
+  // then, register a stub that returns a clear, actionable error so the tool fails
+  // gracefully instead of looking unconfigured. Swap this for the real client call
+  // (`client.searchStockPhotos({ query, orientation, perPage })`) when it exists.
+  setStockPhotoSearch(async () => {
+    throw new Error(
+      'Stock photo search requires a server connection. The oRPC client lands with the web-import feature; until then stock photos are unavailable.',
+    );
+  });
 
   // NOTE (ai-scene-agent merge): main auto-started the 'autocomplete' experiment
   // here, but that experiment lives in the submodule's un-merged main. Disabled
