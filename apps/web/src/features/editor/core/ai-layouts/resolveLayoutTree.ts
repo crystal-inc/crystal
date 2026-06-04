@@ -14,6 +14,10 @@ export interface Box {
 /** Stack node after grid normalization (grids are rewritten to nested stacks). */
 type StackNode = Extract<LayoutTreeNode, { kind: 'stack' }>;
 type LeafNode = Extract<LayoutTreeNode, { kind: 'leaf' }>;
+type FreeNode = Extract<LayoutTreeNode, { kind: 'free' }>;
+
+/** A node ready for layout: grids are rewritten to stacks; free + leaf pass through. */
+type NormalizedNode = StackNode | LeafNode | FreeNode;
 
 /** Spacing token → px on the 8pt scale. */
 const SPACE: Record<SpaceToken, number> = {
@@ -82,8 +86,12 @@ function gridToStacks(node: Extract<LayoutTreeNode, { kind: 'grid' }>): StackNod
   };
 }
 
-/** Normalize a node for layout: grids become nested stacks; everything else is unchanged. */
-function normalize(node: LayoutTreeNode): StackNode | LeafNode {
+/**
+ * Normalize a node for layout: grids become nested stacks; free, stack, and
+ * leaf nodes pass through unchanged. `free` is NEVER rewritten to stacks — its
+ * children are absolutely positioned by percentage and may overlap.
+ */
+function normalize(node: LayoutTreeNode): NormalizedNode {
   if (node.kind === 'grid') return gridToStacks(node);
   return node;
 }
@@ -121,7 +129,7 @@ function stackConfig(node: StackNode, fixed: boolean): LayoutConfig {
  * every axis to 'fixed' and measure true intrinsic content; FILL is applied
  * only in PLACE.
  */
-function childSizing(child: StackNode | LeafNode, parent: StackNode, fixed: boolean): LayoutChildConfig {
+function childSizing(child: NormalizedNode, parent: StackNode, fixed: boolean): LayoutChildConfig {
   if (!fixed) {
     return { sizingAlongPrimary: 'fixed', sizingAlongCross: 'fixed', isAbsolute: false };
   }
@@ -136,17 +144,43 @@ function childSizing(child: StackNode | LeafNode, parent: StackNode, fixed: bool
 
 /**
  * Bottom-up intrinsic size of a node. Leaves come from `getLeafIntrinsic`;
- * containers run a hug-sized auto-layout pass over their children's measures.
+ * stack containers run a hug-sized auto-layout pass over their children's
+ * measures; a `free` container reports its content extent measured FROM THE
+ * FRAME ORIGIN (so its top-left corner anchors at the block's placed position).
+ *
+ * `frameW`/`frameH` are the FRAME dimensions — the fixed reference a free
+ * child's `gx`/`gy` percentages resolve against, independent of nesting depth.
  */
-function measure(node: StackNode | LeafNode, getLeafIntrinsic: GetLeafIntrinsic): { w: number; h: number } {
+function measure(
+  node: NormalizedNode,
+  frameW: number,
+  frameH: number,
+  getLeafIntrinsic: GetLeafIntrinsic,
+): { w: number; h: number } {
   if (node.kind === 'leaf') {
     return getLeafIntrinsic(node.id, node.size);
+  }
+
+  if (node.kind === 'free') {
+    // Content extent from the frame origin: a child at (gx,gy) with size (w,h)
+    // reaches (gx/100*frameW + w, gy/100*frameH + h). The implied bbox top-left
+    // is the origin (0,0), so placement anchors children at absolute
+    // gx/100*frameW (see `place`). Zero children → zero size.
+    let w = 0;
+    let h = 0;
+    for (const rawChild of node.children) {
+      const child = normalize(rawChild);
+      const m = measure(child, frameW, frameH, getLeafIntrinsic);
+      w = Math.max(w, (rawChild.gx / 100) * frameW + m.w);
+      h = Math.max(h, (rawChild.gy / 100) * frameH + m.h);
+    }
+    return { w, h };
   }
 
   const config = stackConfig(node, /* fixed */ false);
   const childInputs: LayoutChildInput[] = node.children.map((rawChild, i) => {
     const child = normalize(rawChild);
-    const m = measure(child, getLeafIntrinsic);
+    const m = measure(child, frameW, frameH, getLeafIntrinsic);
     return {
       id: `c${i}`,
       transform: { ...ZERO_TRANSFORM, width: m.w, height: m.h },
@@ -164,12 +198,14 @@ function measure(node: StackNode | LeafNode, getLeafIntrinsic: GetLeafIntrinsic)
  * ids and never written to `out`.
  */
 function place(
-  node: StackNode | LeafNode,
+  node: NormalizedNode,
   x: number,
   y: number,
   w: number,
   h: number,
   out: Map<string, Box>,
+  frameW: number,
+  frameH: number,
   getLeafIntrinsic: GetLeafIntrinsic,
 ): void {
   if (node.kind === 'leaf') {
@@ -177,10 +213,26 @@ function place(
     return;
   }
 
+  if (node.kind === 'free') {
+    // Each child is anchored at its gx/gy percentage of the FRAME, offset by the
+    // block's placed top-left (x,y). The block's measure is origin-anchored
+    // (see `measure`), so the bbox top-left is (0,0) — no further min subtraction.
+    // Children keep their intrinsic size and MAY overlap / exceed the box: that
+    // is `free`'s purpose. Array order → insertion order in `out` = paint order.
+    for (const rawChild of node.children) {
+      const child = normalize(rawChild);
+      const m = measure(child, frameW, frameH, getLeafIntrinsic);
+      const cx = x + (rawChild.gx / 100) * frameW;
+      const cy = y + (rawChild.gy / 100) * frameH;
+      place(child, cx, cy, m.w, m.h, out, frameW, frameH, getLeafIntrinsic);
+    }
+    return;
+  }
+
   const children = node.children.map(normalize);
   const config = stackConfig(node, /* fixed */ true);
   const childInputs: LayoutChildInput[] = children.map((child, i) => {
-    const m = measure(child, getLeafIntrinsic);
+    const m = measure(child, frameW, frameH, getLeafIntrinsic);
     return {
       id: `c${i}`,
       transform: { ...ZERO_TRANSFORM, width: m.w, height: m.h },
@@ -194,15 +246,22 @@ function place(
   children.forEach((child, i) => {
     const r = resolved.get(`c${i}`);
     if (!r) return;
-    place(child, x + r.x, y + r.y, r.width, r.height, out, getLeafIntrinsic);
+    place(child, x + r.x, y + r.y, r.width, r.height, out, frameW, frameH, getLeafIntrinsic);
   });
 }
 
 /**
- * Resolve an AI layout TREE into concrete, overlap-free, frame-local pixel
- * boxes keyed by each leaf's REAL node id. Positioning is delegated entirely to
+ * Resolve an AI layout TREE into concrete, frame-local pixel boxes keyed by each
+ * leaf's REAL node id. FLOW positioning (stack/grid) is delegated entirely to
  * the engine's pure flex pass (`resolveAutoLayout`), so overlaps are impossible
- * by construction for flow layouts.
+ * by construction for flow subtrees.
+ *
+ * `free` containers are the escape-hatch: their children are absolutely
+ * positioned by `gx`/`gy` percentages of the frame and keep their intrinsic
+ * size, so they MAY overlap or exceed the frame — that is `free`'s purpose
+ * (badges-on-cards, layered/asymmetric designs flow can't express). The
+ * Layer-0 frame-bounds validator handles out-of-bounds free children; the
+ * resolver does NOT guarantee no-overlap / in-bounds for free subtrees.
  *
  * @param getLeafIntrinsic injected leaf measurer (graph-backed in production via
  *   `makeLeafIntrinsic`; a stub in tests).
@@ -214,6 +273,6 @@ export function resolveLayoutTree(
   getLeafIntrinsic: GetLeafIntrinsic,
 ): Map<string, Box> {
   const out = new Map<string, Box>();
-  place(normalize(tree), 0, 0, frameW, frameH, out, getLeafIntrinsic);
+  place(normalize(tree), 0, 0, frameW, frameH, out, frameW, frameH, getLeafIntrinsic);
   return out;
 }

@@ -4,6 +4,14 @@ import type { LayoutTreeNode, SpaceToken, LeafSize } from '@repo/ai/experiments/
 /**
  * Arbitraries for FLOW layout trees (stack + grid + leaf).
  *
+ * `free` is DELIBERATELY EXCLUDED from `flowTreeArb`: a `free` container
+ * absolutely positions its children by gx/gy percentages and lets them overlap
+ * / exceed the frame on purpose (badges-on-cards, layered designs). The strict
+ * no-overlap + in-bounds invariant only holds for FLOW subtrees, so feeding
+ * `free` into it would (correctly) violate the property. `freeTreeArb` below
+ * generates trees that MAY contain `free` and backs a separate, weaker
+ * invariant (every leaf gets a box; the resolver never throws).
+ *
  * Constraints (documented for the invariant's sake):
  *  - Leaf intrinsic size is FIXED at 24×16 (see `STUB_LEAF`) — small, so a
  *    bounded tree's content comfortably fits the fixed test frame. The
@@ -95,6 +103,66 @@ export const flowTreeArb: fc.Arbitrary<LayoutTreeNode> = fc
       tie('leaf'),
       tie('stack'),
       tie('grid'),
+    ),
+  }))
+  .node.filter((node) => collectLeafIds(node).length <= MAX_LEAVES);
+
+/** A 0–100 percentage for a free child's gx/gy anchor. */
+const gPercent: fc.Arbitrary<number> = fc.integer({ min: 0, max: 100 });
+
+/**
+ * A tree that MAY contain `free` containers (alongside stacks/grids/leaves).
+ * `free` legitimately overlaps + exceeds the frame, so this backs ONLY the
+ * weak invariant (every leaf gets a box, the resolver never throws) — never the
+ * strict no-overlap/in-bounds property, which is FLOW-only (`flowTreeArb`).
+ * Bounded by the same leaf cap so trees stay small.
+ */
+export const freeTreeArb: fc.Arbitrary<LayoutTreeNode> = fc
+  .letrec<{
+    node: LayoutTreeNode;
+    freeChild: LayoutTreeNode;
+    leaf: LayoutTreeNode;
+    stack: LayoutTreeNode;
+    grid: LayoutTreeNode;
+    free: LayoutTreeNode;
+  }>((tie) => ({
+    leaf: fc.record({
+      kind: fc.constant('leaf' as const),
+      id: fc.constant('?'),
+      size: leafSize,
+    }),
+    // A `free` child is any node plus its gx/gy anchor.
+    freeChild: fc.record({
+      base: tie('node'),
+      gx: gPercent,
+      gy: gPercent,
+    }).map(({ base, gx, gy }) => ({ ...base, gx, gy }) as LayoutTreeNode),
+    stack: fc.record({
+      kind: fc.constant('stack' as const),
+      direction,
+      gap: spaceToken,
+      padding: spaceToken,
+      align,
+      justify,
+      wrap: fc.boolean(),
+      children: fc.array(tie('node'), { minLength: 1, maxLength: 3 }),
+    }),
+    grid: fc.record({
+      kind: fc.constant('grid' as const),
+      columns: fc.integer({ min: 1, max: 4 }),
+      gap: spaceToken,
+      children: fc.array(tie('node'), { minLength: 1, maxLength: 3 }),
+    }),
+    free: fc.record({
+      kind: fc.constant('free' as const),
+      children: fc.array(tie('freeChild'), { minLength: 1, maxLength: 3 }),
+    }),
+    node: fc.oneof(
+      { maxDepth: 2, depthIdentifier: 'node' },
+      tie('leaf'),
+      tie('stack'),
+      tie('grid'),
+      tie('free'),
     ),
   }))
   .node.filter((node) => collectLeafIds(node).length <= MAX_LEAVES);

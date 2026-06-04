@@ -3,6 +3,7 @@ import { expect } from 'vitest';
 import { resolveLayoutTree } from '@/features/editor/core/ai-layouts/resolveLayoutTree';
 import {
   flowTreeArb,
+  freeTreeArb,
   relabelLeafIds,
   collectLeafIds,
   STUB_LEAF,
@@ -53,6 +54,29 @@ it.prop([flowTreeArb], { numRuns: 500 })(
       for (let j = i + 1; j < boxes.length; j++) {
         expect(positiveAreaOverlap(boxes[i], boxes[j])).toBe(0);
       }
+    }
+  },
+);
+
+// Weaker property for trees that MAY contain `free`. `free` deliberately allows
+// overlap + out-of-bounds children, so the strict property above can't hold;
+// here we only assert the resolver is total — every leaf gets a finite box and
+// nothing throws.
+it.prop([freeTreeArb], { numRuns: 500 })(
+  'a tree containing free produces a finite box for every leaf and never throws',
+  (rawTree) => {
+    const tree = relabelLeafIds(rawTree);
+    const ids = collectLeafIds(tree);
+
+    const out = resolveLayoutTree(tree, FRAME_W, FRAME_H, stubIntrinsic);
+
+    for (const id of ids) {
+      expect(out.has(id)).toBe(true);
+      const box = out.get(id)!;
+      expect(Number.isFinite(box.x)).toBe(true);
+      expect(Number.isFinite(box.y)).toBe(true);
+      expect(Number.isFinite(box.width)).toBe(true);
+      expect(Number.isFinite(box.height)).toBe(true);
     }
   },
 );
