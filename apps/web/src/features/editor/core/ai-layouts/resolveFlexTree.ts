@@ -10,6 +10,7 @@ import {
   type Node as YogaNode,
   type Yoga,
 } from 'yoga-layout/load';
+import type { FlexNode, FlexStyle } from '@repo/ai/experiments/alt-layouts';
 
 /** Re-exported so the carousel can type its loaded-Yoga state against the SAME
  *  handle this resolver consumes, without a second `yoga-layout/load` import. */
@@ -29,38 +30,9 @@ export type { Yoga };
  * Yoga has no text measurement, so each leaf's intrinsic size is supplied by the
  * caller (`getLeafIntrinsic`, from the real block incl. text re-measure).
  *
- * NOTE on the element-tree types: defined + exported locally for now. A later
- * task moves the wire type onto the `@repo/ai` contract.
+ * The element-tree wire types (`FlexNode` / `FlexStyle`) are the single source of
+ * truth on the `@repo/ai` contract — imported above, never redefined here.
  */
-
-export interface FlexStyle {
-  flexDirection?: 'row' | 'column';
-  flexWrap?: 'nowrap' | 'wrap';
-  justifyContent?:
-    | 'flex-start'
-    | 'center'
-    | 'flex-end'
-    | 'space-between'
-    | 'space-around'
-    | 'space-evenly';
-  alignItems?: 'flex-start' | 'center' | 'flex-end' | 'stretch';
-  gap?: number;
-  padding?: number;
-  flexGrow?: number;
-  flexShrink?: number;
-  flexBasis?: number;
-  width?: number;
-  height?: number;
-  minWidth?: number;
-  maxWidth?: number;
-  minHeight?: number;
-  maxHeight?: number;
-}
-
-/** A leaf references a real element by id; a container holds children. */
-export type FlexNode =
-  | { dataId: string; style?: FlexStyle }
-  | { style?: FlexStyle; children: FlexNode[] };
 
 export interface FlexBox {
   x: number;
@@ -131,23 +103,18 @@ function directionOf(style: FlexStyle | undefined): 'row' | 'column' {
 // ---------------------------------------------------------------------------
 
 /**
- * Flex-item + min/max box constraints — the one style block containers and
- * leaves apply identically (width/height are handled per-case by each caller).
+ * Flex-item props — the one style block containers and leaves apply identically.
+ * The contract carries only `flexGrow` / `flexShrink` (no basis/min/max), so
+ * that's all there is to forward.
  */
-function applyItemAndBoxConstraints(node: YogaNode, style: FlexStyle): void {
+function applyFlexItemProps(node: YogaNode, style: FlexStyle): void {
   if (style.flexGrow !== undefined) node.setFlexGrow(style.flexGrow);
   if (style.flexShrink !== undefined) node.setFlexShrink(style.flexShrink);
-  if (style.flexBasis !== undefined) node.setFlexBasis(style.flexBasis);
-  if (style.minWidth !== undefined) node.setMinWidth(style.minWidth);
-  if (style.maxWidth !== undefined) node.setMaxWidth(style.maxWidth);
-  if (style.minHeight !== undefined) node.setMinHeight(style.minHeight);
-  if (style.maxHeight !== undefined) node.setMaxHeight(style.maxHeight);
 }
 
 /**
  * Apply container-level style to a Yoga node: the flow props (direction, wrap,
- * justify, align, gap, padding) + explicit width/height, then the shared
- * item/box constraints.
+ * justify, align, gap, padding), then the shared flex-item props.
  */
 function applyContainerStyle(node: YogaNode, style: FlexStyle | undefined): void {
   if (!style) return;
@@ -161,24 +128,18 @@ function applyContainerStyle(node: YogaNode, style: FlexStyle | undefined): void
   if (style.gap !== undefined) node.setGap(Gutter.All, style.gap);
   if (style.padding !== undefined) node.setPadding(Edge.All, style.padding);
 
-  if (style.width !== undefined) node.setWidth(style.width);
-  if (style.height !== undefined) node.setHeight(style.height);
-
-  applyItemAndBoxConstraints(node, style);
+  applyFlexItemProps(node, style);
 }
 
 /**
  * Size a LEAF node from its intrinsic size, threading the parent's flex config
- * so `alignItems:stretch` can govern the cross axis.
+ * so `alignItems:stretch` can govern the cross axis. A leaf carries no explicit
+ * width/height (the contract has none), so it ALWAYS sizes from the intrinsic
+ * measurement on both axes — EXCEPT the cross axis, which yields to the parent's
+ * `alignItems:stretch` (left auto so Yoga expands the leaf to fill the cross
+ * axis; a hard width/height would block stretch).
  *
- * Rules:
- *  - An explicit `style.width` / `style.height` always wins.
- *  - The MAIN-axis dimension is set from the intrinsic size.
- *  - The CROSS-axis dimension is set from the intrinsic size UNLESS the parent
- *    stretches it (`alignItems:stretch`) — then we leave it auto so Yoga
- *    expands the leaf to fill the cross axis (a hard width/height would block
- *    stretch).
- *  - Other leaf flex/box props (grow/shrink/basis/min/max) still apply.
+ * Leaf flex-item props (grow/shrink) still apply.
  */
 function applyLeafSizing(
   node: YogaNode,
@@ -193,21 +154,13 @@ function applyLeafSizing(
   // In a row, the cross axis is the height; in a column, it's the width.
   const crossIsWidth = parentDirection === 'column';
 
-  const w = style?.width;
-  const h = style?.height;
+  // The cross-axis dimension yields to stretch; the main axis always sizes
+  // from the intrinsic measurement.
+  if (!(crossIsWidth && parentStretches)) node.setWidth(intrinsic.w);
+  if (!(!crossIsWidth && parentStretches)) node.setHeight(intrinsic.h);
 
-  // The cross-axis dimension yields to stretch only when not explicitly sized.
-  const widthYieldsToStretch = crossIsWidth && parentStretches && w === undefined;
-  const heightYieldsToStretch = !crossIsWidth && parentStretches && h === undefined;
-
-  if (w !== undefined) node.setWidth(w);
-  else if (!widthYieldsToStretch) node.setWidth(intrinsic.w);
-
-  if (h !== undefined) node.setHeight(h);
-  else if (!heightYieldsToStretch) node.setHeight(intrinsic.h);
-
-  // Remaining flex-item / min-max props (size props handled above).
-  if (style) applyItemAndBoxConstraints(node, style);
+  // Remaining flex-item props (size handled above).
+  if (style) applyFlexItemProps(node, style);
 }
 
 /**
