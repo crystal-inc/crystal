@@ -24,7 +24,12 @@ const EPS = 0.5;
 /**
  * Deterministic Layer-0 check on a resolved layout (frame-local boxes):
  * id-set integrity (every expected id present exactly once, no extras)
- * + out-of-bounds (a box escapes [0,frameW]×[0,frameH], over ALL boxes).
+ * + a TOP/LEFT escape check (a box starts at a negative coordinate).
+ *
+ * Content extending past the RIGHT / BOTTOM edge is NOT an error — it's a
+ * legitimate scroll affordance: a horizontal date/chip row peeking its next
+ * item, or a vertically-scrolling body. The frame is a viewport, not a hard
+ * clip box, so we only reject content that escapes off the top/left.
  *
  * No overlap check: the Yoga flex resolver never overlaps siblings by
  * construction, so a former "overlap" defense was load-bearing only for the old
@@ -36,8 +41,6 @@ const EPS = 0.5;
 export function validateLayout(
   bounds: ReadonlyMap<string, LayoutBox>,
   expectedIds: ReadonlySet<string>,
-  frameW: number,
-  frameH: number,
 ): LayoutValidation {
   const errors: LayoutError[] = [];
 
@@ -51,9 +54,10 @@ export function validateLayout(
     errors.push({ kind: 'extra', ids: extra });
   }
 
+  // Only a TOP/LEFT escape is an error; right/bottom overflow is a scroll peek.
   const outOfBounds: string[] = [];
   for (const [id, b] of bounds) {
-    if (b.x < -EPS || b.y < -EPS || b.x + b.width > frameW + EPS || b.y + b.height > frameH + EPS) {
+    if (b.x < -EPS || b.y < -EPS) {
       outOfBounds.push(id);
     }
   }

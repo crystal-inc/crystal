@@ -5,18 +5,17 @@ import { validateLayout } from '@/features/editor/core/ai-layouts/validateLayout
 const box = (x: number, y: number, width: number, height: number): LayoutBox => ({ x, y, width, height });
 
 describe('validateLayout', () => {
-  it('passes a clean layout — exactly the expected ids, all in-bounds', () => {
+  it('passes a clean layout — exactly the expected ids, none escaping top/left', () => {
     const bounds = new Map<string, LayoutBox>([
       ['a', box(0, 0, 100, 40)],
       ['b', box(0, 50, 100, 40)],
     ]);
-    const result = validateLayout(bounds, new Set(['a', 'b']), 200, 200);
-    expect(result).toEqual({ ok: true, errors: [] });
+    expect(validateLayout(bounds, new Set(['a', 'b']))).toEqual({ ok: true, errors: [] });
   });
 
   it('flags a missing id — expected but absent from bounds', () => {
     const bounds = new Map<string, LayoutBox>([['a', box(0, 0, 100, 40)]]);
-    const result = validateLayout(bounds, new Set(['a', 'b']), 200, 200);
+    const result = validateLayout(bounds, new Set(['a', 'b']));
 
     expect(result.ok).toBe(false);
     const missing = result.errors.filter((e) => e.kind === 'missing');
@@ -31,7 +30,7 @@ describe('validateLayout', () => {
       ['a', box(0, 0, 100, 40)],
       ['z', box(0, 50, 100, 40)],
     ]);
-    const result = validateLayout(bounds, new Set(['a']), 200, 200);
+    const result = validateLayout(bounds, new Set(['a']));
 
     expect(result.ok).toBe(false);
     const extra = result.errors.filter((e) => e.kind === 'extra');
@@ -40,37 +39,47 @@ describe('validateLayout', () => {
     expect(result.errors).toHaveLength(1);
   });
 
-  it('flags out-of-bounds boxes in a single error listing all offenders', () => {
+  it('flags a TOP/LEFT escape (negative coordinate), listing all offenders in one error', () => {
     const bounds = new Map<string, LayoutBox>([
       ['ok', box(0, 0, 50, 50)],
-      ['wide', box(150, 0, 100, 40)], // x+width = 250 > 200
-      ['high', box(0, 160, 40, 50)], // y+height = 210 > 200 — clear of 'ok' so the only error is out-of-bounds
+      ['left', box(-20, 0, 100, 40)], // x < 0 — escaped off the left edge
+      ['up', box(0, -10, 40, 50)], // y < 0 — escaped off the top edge
     ]);
-    const result = validateLayout(bounds, new Set(['ok', 'wide', 'high']), 200, 200);
+    const result = validateLayout(bounds, new Set(['ok', 'left', 'up']));
 
     expect(result.ok).toBe(false);
     const oob = result.errors.filter((e) => e.kind === 'out-of-bounds');
     expect(oob).toHaveLength(1);
-    expect(new Set(oob[0].ids)).toEqual(new Set(['wide', 'high']));
+    expect(new Set(oob[0].ids)).toEqual(new Set(['left', 'up']));
     expect(result.errors).toHaveLength(1);
   });
 
-  it('tolerates sub-pixel overflow within EPS', () => {
+  it('ALLOWS right/bottom overflow — a scroll peek, not an error', () => {
     const bounds = new Map<string, LayoutBox>([
-      ['a', box(0, 0, 200.3, 40)], // x+width = 200.3, frameW = 200, within EPS
+      ['visible', box(0, 0, 200, 40)],
+      ['peek', box(380, 0, 100, 40)], // far past the right edge — a horizontal scroll row
+      ['below', box(0, 1200, 100, 40)], // far past the bottom — a vertically-scrolling body
     ]);
-    const result = validateLayout(bounds, new Set(['a']), 200, 200);
-    expect(result).toEqual({ ok: true, errors: [] });
+    expect(
+      validateLayout(bounds, new Set(['visible', 'peek', 'below'])),
+    ).toEqual({ ok: true, errors: [] });
+  });
+
+  it('tolerates a sub-pixel negative within EPS', () => {
+    const bounds = new Map<string, LayoutBox>([
+      ['a', box(-0.3, -0.3, 100, 40)], // just shy of 0, within EPS
+    ]);
+    expect(validateLayout(bounds, new Set(['a']))).toEqual({ ok: true, errors: [] });
   });
 
   it('reports multiple violation kinds simultaneously', () => {
     const bounds = new Map<string, LayoutBox>([
       ['a', box(0, 0, 100, 40)],
       ['extra', box(0, 50, 100, 40)], // not expected
-      ['oob', box(300, 0, 50, 50)], // out of bounds
+      ['oob', box(-50, 0, 50, 50)], // escaped off the left
     ]);
     // 'missing' is expected but never placed
-    const result = validateLayout(bounds, new Set(['a', 'missing', 'oob']), 200, 200);
+    const result = validateLayout(bounds, new Set(['a', 'missing', 'oob']));
 
     expect(result.ok).toBe(false);
     const kinds = new Set(result.errors.map((e) => e.kind));
@@ -85,7 +94,6 @@ describe('validateLayout', () => {
       ['a', box(0, 0, 100, 100)],
       ['b', box(50, 50, 100, 100)], // geometrically overlaps a, but validateLayout no longer checks
     ]);
-    const result = validateLayout(bounds, new Set(['a', 'b']), 200, 200);
-    expect(result).toEqual({ ok: true, errors: [] });
+    expect(validateLayout(bounds, new Set(['a', 'b']))).toEqual({ ok: true, errors: [] });
   });
 });

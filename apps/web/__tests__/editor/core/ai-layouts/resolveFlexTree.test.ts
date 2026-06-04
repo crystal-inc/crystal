@@ -177,4 +177,52 @@ describe('resolveFlexTree', () => {
     expect(keys.indexOf('card')).toBeLessThan(keys.indexOf('title'));
     expect(keys.indexOf('card')).toBeLessThan(keys.indexOf('tag'));
   });
+
+  it('flexBasis percent forms a 2-column grid in a flexWrap:wrap row', () => {
+    const tree: FlexNode = {
+      style: { flexDirection: 'row', flexWrap: 'wrap', gap: 0 },
+      children: [
+        { dataId: 'a', style: { flexBasis: '48%' } },
+        { dataId: 'b', style: { flexBasis: '48%' } },
+        { dataId: 'c', style: { flexBasis: '48%' } },
+      ],
+    };
+
+    const out = resolveFlexTree(Yoga, tree, 400, 600, stubIntrinsic);
+
+    // 48% of 400 = 192. Two fit per row (384 ≤ 400); the third wraps below.
+    expect(out.get('a')).toEqual({ x: 0, y: 0, width: 192, height: 40 });
+    expect(out.get('b')).toEqual({ x: 192, y: 0, width: 192, height: 40 });
+    expect(out.get('c')).toEqual({ x: 0, y: 40, width: 192, height: 40 });
+  });
+
+  it('flexBasis px overrides the intrinsic main-axis size', () => {
+    const tree: FlexNode = {
+      style: { flexDirection: 'row', gap: 0 },
+      children: [{ dataId: 'a', style: { flexBasis: '150' } }, { dataId: 'b' }],
+    };
+
+    const out = resolveFlexTree(Yoga, tree, 400, 600, stubIntrinsic);
+
+    expect(out.get('a')!.width).toBe(150); // flexBasis px, not the intrinsic 100
+    expect(out.get('b')!.width).toBe(100); // intrinsic
+    expect(out.get('b')!.x).toBe(150);
+  });
+
+  it('never compresses a leaf below its intrinsic size — an overflowing row peeks instead of overlapping', () => {
+    // 5 × 100 = 500 in a 300-wide frame, each flexShrink:1. Without the min-floor
+    // Yoga would shrink them (toward overlap); the floor keeps them at 100 so the
+    // row overflows the right edge — a scroll peek (validateLayout allows it).
+    const tree: FlexNode = {
+      style: { flexDirection: 'row', gap: 0 },
+      children: Array.from({ length: 5 }, (_, i) => ({ dataId: `c${i}`, style: { flexShrink: 1 } })),
+    };
+
+    const out = resolveFlexTree(Yoga, tree, 300, 600, stubIntrinsic);
+
+    for (let i = 0; i < 5; i++) {
+      expect(out.get(`c${i}`)!.width).toBe(100); // never below content
+      expect(out.get(`c${i}`)!.x).toBe(i * 100); // contiguous, overflowing past 300
+    }
+  });
 });
