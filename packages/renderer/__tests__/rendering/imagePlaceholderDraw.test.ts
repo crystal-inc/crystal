@@ -6,7 +6,8 @@
  *  - an `image`-shape element marker draws the image-icon: a `roundRect` + a
  *    `fill` (faint box), a `roundRect` + `stroke` (the thin AI_PINK border), and
  *    the glyph (`poly` mountain + `circle` sun) in AI_PINK.
- *  - a FRAME marker draws NOTHING (no glow, no chrome on the frame).
+ *  - a FRAME marker draws the animated comet border (the same one element
+ *    `border` markers get) around the frame's bounds.
  *  - a non-image element marker (e.g. `box`) draws NOTHING (text / buttons /
  *    containers get no placeholder).
  *
@@ -64,6 +65,14 @@ vi.mock('pixi.js', () => {
     }
     poly(...a: unknown[]): this {
       this.calls.push({ fn: 'poly', args: a });
+      return this;
+    }
+    moveTo(...a: unknown[]): this {
+      this.calls.push({ fn: 'moveTo', args: a });
+      return this;
+    }
+    lineTo(...a: unknown[]): this {
+      this.calls.push({ fn: 'lineTo', args: a });
       return this;
     }
     fill(...a: unknown[]): this {
@@ -163,7 +172,7 @@ describe('GeneratingOverlayRenderer image placeholder', () => {
     r.destroy();
   });
 
-  it('draws NOTHING for a frame marker (no glow, no chrome on the frame)', () => {
+  it('draws the animated comet border (stroke ops) for a frame marker', () => {
     const created = sinkArr();
     created.length = 0;
     const r = new GeneratingOverlayRenderer();
@@ -179,7 +188,13 @@ describe('GeneratingOverlayRenderer image placeholder', () => {
     r.tick(500);
 
     const base = baseGraphics(created);
-    expect(base.calls).toHaveLength(0);
+    // Re-enabled: the AI-generating frame draws the comet border — short
+    // moveTo/lineTo/stroke perimeter segments. The streak only paints SOME
+    // segments, but at least one stroke must land.
+    const fns = base.calls.map((c) => c.fn);
+    expect(fns).toContain('stroke');
+    // It's a border (no fill behind the frame): the streak strokes lines.
+    expect(fns).toContain('lineTo');
 
     r.destroy();
   });
