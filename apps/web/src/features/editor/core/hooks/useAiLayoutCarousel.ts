@@ -9,6 +9,7 @@ import { useAiLayoutsStore, type AiLayoutsStatus } from '@/features/editor/core/
 import { resolveLayoutTree, type Box } from '@/features/editor/core/ai-layouts/resolveLayoutTree';
 import { makeLeafIntrinsic } from '@/features/editor/core/ai-layouts/measureLeafSize';
 import { validateLayout } from '@/features/editor/core/ai-layouts/validateLayout';
+import { clampLayoutToFrame, collectFreeLeafIds } from '@/features/editor/core/ai-layouts/clampLayout';
 import { rankLayouts, type LayoutCandidate } from '@/features/editor/core/ai-layouts/rankLayouts';
 
 /**
@@ -47,11 +48,16 @@ function slotXOf(node: BaseNode): number {
 
 /**
  * Resolve, validate, and rank a fresh option set against the source frame. Each
- * option's `tree` is resolved to overlap-free frame-local boxes via the engine's
- * flex pass; options whose resolution doesn't cover exactly the frame's current
- * children (or escapes the frame) are dropped; the survivors are ordered
- * best→worst by `rankLayouts` (and echoes / near-duplicates pruned). Returns the
- * kept options paired with their resolved bounds, ready for `buildGhostSet`.
+ * option's `tree` is resolved to frame-local boxes via the engine's flex pass,
+ * then validated (free-aware: ids under a `free` container may overlap on
+ * purpose). An option that validates clean is kept as-is. An option whose ONLY
+ * fault is `out-of-bounds` (the `free` escape-hatch can place children past the
+ * frame edge) is REPAIRED — every box clamped into the frame — and kept with its
+ * clamped bounds if the repair revalidates clean. Options with a HARD fault
+ * (`missing`/`extra`/`overlap`, which signal a real problem rather than an
+ * overflow) are dropped. The survivors are ordered best→worst by `rankLayouts`
+ * (and echoes / near-duplicates pruned). Returns the kept options paired with
+ * their (possibly clamped) bounds, ready for `buildGhostSet`.
  */
 function resolveOptions(graph: SceneGraph, source: BaseNode, options: readonly AltLayoutOption[]): ResolvedOption[] {
   const t = source.components.transform;
@@ -65,12 +71,28 @@ function resolveOptions(graph: SceneGraph, source: BaseNode, options: readonly A
   const candidates: LayoutCandidate[] = [];
   const boundsByOption = new Map<AltLayoutOption, ReadonlyMap<string, Box>>();
   for (const option of options) {
-    const bounds = resolveLayoutTree(option.tree, frameW, frameH, getLeafIntrinsic);
-    const { ok, errors } = validateLayout(bounds, expectedIds, frameW, frameH);
+    const freeIds = collectFreeLeafIds(option.tree);
+    let bounds: ReadonlyMap<string, Box> = resolveLayoutTree(option.tree, frameW, frameH, getLeafIntrinsic);
+    const { ok, errors } = validateLayout(bounds, expectedIds, frameW, frameH, freeIds);
+
     if (!ok) {
-      console.warn('[ai-layouts] dropped invalid option', option.strategyName, errors);
-      continue;
+      // Repairable only when EVERY error is `out-of-bounds` — clamp the boxes
+      // into the frame and revalidate. Any hard fault (missing/extra/overlap)
+      // is a real problem, not an overflow: drop the option.
+      const onlyOutOfBounds = errors.every((e) => e.kind === 'out-of-bounds');
+      if (!onlyOutOfBounds) {
+        console.warn('[ai-layouts] dropped invalid option', option.strategyName, errors);
+        continue;
+      }
+      const clamped = clampLayoutToFrame(bounds, frameW, frameH);
+      const revalidated = validateLayout(clamped, expectedIds, frameW, frameH, freeIds);
+      if (!revalidated.ok) {
+        console.warn('[ai-layouts] dropped invalid option', option.strategyName, revalidated.errors);
+        continue;
+      }
+      bounds = clamped;
     }
+
     candidates.push({ option, bounds });
     boundsByOption.set(option, bounds);
   }
