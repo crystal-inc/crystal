@@ -80,48 +80,12 @@ describe('validateLayout', () => {
     expect(result.errors.find((e) => e.kind === 'out-of-bounds')!.ids).toEqual(['oob']);
   });
 
-  it('flags unintended overlap between two flow boxes (no free ids)', () => {
+  it('does not flag overlapping boxes — Yoga flex never overlaps, so no overlap check', () => {
     const bounds = new Map<string, LayoutBox>([
       ['a', box(0, 0, 100, 100)],
-      ['b', box(50, 50, 100, 100)], // overlaps a
+      ['b', box(50, 50, 100, 100)], // geometrically overlaps a, but validateLayout no longer checks
     ]);
     const result = validateLayout(bounds, new Set(['a', 'b']), 200, 200);
-
-    expect(result.ok).toBe(false);
-    const overlap = result.errors.filter((e) => e.kind === 'overlap');
-    expect(overlap).toHaveLength(1);
-    expect(new Set(overlap[0].ids)).toEqual(new Set(['a', 'b']));
-    expect(result.errors).toHaveLength(1);
-  });
-
-  it('does not flag overlap when a free-positioned id is involved', () => {
-    const bounds = new Map<string, LayoutBox>([
-      ['card', box(0, 0, 100, 100)],
-      ['badge', box(50, 50, 100, 100)], // overlaps card — but badge is free-positioned
-    ]);
-    const result = validateLayout(bounds, new Set(['card', 'badge']), 200, 200, new Set(['badge']));
     expect(result).toEqual({ ok: true, errors: [] });
-  });
-
-  it('does not treat edge-touching boxes as overlap', () => {
-    const bounds = new Map<string, LayoutBox>([
-      ['a', box(0, 0, 100, 40)],
-      ['b', box(100, 0, 100, 40)], // b.x === a.x + a.width — shares an edge, no area overlap
-    ]);
-    const result = validateLayout(bounds, new Set(['a', 'b']), 300, 200);
-    expect(result).toEqual({ ok: true, errors: [] });
-  });
-
-  it('still flags out-of-bounds for a free-positioned child (free does not exempt OOB)', () => {
-    const bounds = new Map<string, LayoutBox>([
-      ['free', box(250, 0, 50, 50)], // x = frameW + 50, escapes the frame
-    ]);
-    const result = validateLayout(bounds, new Set(['free']), 200, 200, new Set(['free']));
-
-    expect(result.ok).toBe(false);
-    const oob = result.errors.filter((e) => e.kind === 'out-of-bounds');
-    expect(oob).toHaveLength(1);
-    expect(oob[0].ids).toEqual(['free']);
-    expect(result.errors.some((e) => e.kind === 'overlap')).toBe(false);
   });
 });

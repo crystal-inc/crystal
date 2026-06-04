@@ -11,6 +11,10 @@ import {
   type Yoga,
 } from 'yoga-layout/load';
 
+/** Re-exported so the carousel can type its loaded-Yoga state against the SAME
+ *  handle this resolver consumes, without a second `yoga-layout/load` import. */
+export type { Yoga };
+
 /**
  * The NEW AI-layout resolver: a CSS-flexbox element tree → pixel boxes, computed
  * by Yoga (the flexbox engine behind React-Native / iOS). It replaces the

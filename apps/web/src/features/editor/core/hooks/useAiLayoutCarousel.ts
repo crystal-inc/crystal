@@ -6,10 +6,14 @@ import type { AltLayoutOption } from '@repo/ai/experiments/alt-layouts';
 import { getActiveLocalScene } from '@/features/editor/core/engine/activeLocalScene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useAiLayoutsStore, type AiLayoutsStatus } from '@/features/editor/core/stores/aiLayouts';
-import { resolveLayoutTree, type Box } from '@/features/editor/core/ai-layouts/resolveLayoutTree';
+import {
+  resolveFlexTree,
+  loadYogaOnce,
+  type FlexBox as Box,
+  type Yoga,
+} from '@/features/editor/core/ai-layouts/resolveFlexTree';
 import { makeLeafIntrinsic } from '@/features/editor/core/ai-layouts/measureLeafSize';
 import { validateLayout } from '@/features/editor/core/ai-layouts/validateLayout';
-import { clampLayoutToFrame, collectFreeLeafIds } from '@/features/editor/core/ai-layouts/clampLayout';
 import { rankLayouts, type LayoutCandidate } from '@/features/editor/core/ai-layouts/rankLayouts';
 
 /**
@@ -48,18 +52,19 @@ function slotXOf(node: BaseNode): number {
 
 /**
  * Resolve, validate, and rank a fresh option set against the source frame. Each
- * option's `tree` is resolved to frame-local boxes via the engine's flex pass,
- * then validated (free-aware: ids under a `free` container may overlap on
- * purpose). An option that validates clean is kept as-is. An option whose ONLY
- * fault is `out-of-bounds` (the `free` escape-hatch can place children past the
- * frame edge) is REPAIRED — every box clamped into the frame — and kept with its
- * clamped bounds if the repair revalidates clean. Options with a HARD fault
- * (`missing`/`extra`/`overlap`, which signal a real problem rather than an
- * overflow) are dropped. The survivors are ordered best→worst by `rankLayouts`
- * (and echoes / near-duplicates pruned). Returns the kept options paired with
- * their (possibly clamped) bounds, ready for `buildGhostSet`.
+ * option's `tree` (a CSS-flex element tree) is resolved to frame-local boxes by
+ * Yoga, then validated. Yoga flex never overlaps or scatters siblings, so an
+ * option either validates clean (kept) or fails (dropped with a warning) — there
+ * is no clamp-repair branch any more. The survivors are ordered best→worst by
+ * `rankLayouts` (and echoes / near-duplicates pruned). Returns the kept options
+ * paired with their bounds, ready for `buildGhostSet`.
  */
-function resolveOptions(graph: SceneGraph, source: BaseNode, options: readonly AltLayoutOption[]): ResolvedOption[] {
+function resolveOptions(
+  yoga: Yoga,
+  graph: SceneGraph,
+  source: BaseNode,
+  options: readonly AltLayoutOption[],
+): ResolvedOption[] {
   const t = source.components.transform;
   const frameW = t.width;
   const frameH = t.height;
@@ -71,26 +76,18 @@ function resolveOptions(graph: SceneGraph, source: BaseNode, options: readonly A
   const candidates: LayoutCandidate[] = [];
   const boundsByOption = new Map<AltLayoutOption, ReadonlyMap<string, Box>>();
   for (const option of options) {
-    const freeIds = collectFreeLeafIds(option.tree);
-    let bounds: ReadonlyMap<string, Box> = resolveLayoutTree(option.tree, frameW, frameH, getLeafIntrinsic);
-    const { ok, errors } = validateLayout(bounds, expectedIds, frameW, frameH, freeIds);
+    const bounds: ReadonlyMap<string, Box> = resolveFlexTree(
+      yoga,
+      option.tree,
+      frameW,
+      frameH,
+      getLeafIntrinsic,
+    );
+    const { ok, errors } = validateLayout(bounds, expectedIds, frameW, frameH);
 
     if (!ok) {
-      // Repairable only when EVERY error is `out-of-bounds` — clamp the boxes
-      // into the frame and revalidate. Any hard fault (missing/extra/overlap)
-      // is a real problem, not an overflow: drop the option.
-      const onlyOutOfBounds = errors.every((e) => e.kind === 'out-of-bounds');
-      if (!onlyOutOfBounds) {
-        console.warn('[ai-layouts] dropped invalid option', option.strategyName, errors);
-        continue;
-      }
-      const clamped = clampLayoutToFrame(bounds, frameW, frameH);
-      const revalidated = validateLayout(clamped, expectedIds, frameW, frameH, freeIds);
-      if (!revalidated.ok) {
-        console.warn('[ai-layouts] dropped invalid option', option.strategyName, revalidated.errors);
-        continue;
-      }
-      bounds = clamped;
+      console.warn('[ai-layouts] dropped invalid option', option.strategyName, errors);
+      continue;
     }
 
     candidates.push({ option, bounds });
@@ -181,13 +178,28 @@ export function useAiLayoutCarousel(node: BaseNode | undefined, active: boolean)
   const currentRef = useRef<GhostSet | null>(null);
   const outgoingRef = useRef<GhostSet | null>(null);
 
+  // Yoga is WASM, loaded async + memoized once. Resolution can't run until it's
+  // ready, so we gate on it: `count` is 0 until Yoga loads (a one-time ~tens of
+  // ms), then the resolution memo re-runs (it depends on `yoga`).
+  const [yoga, setYoga] = useState<Yoga | null>(null);
+  useEffect(() => {
+    let alive = true;
+    loadYogaOnce().then((y) => {
+      if (alive) setYoga(y);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   // Resolved + ranked options for the current set, memoized on the source-options
-  // identity (and the source frame) so staging / transitions don't re-run the
-  // flex pass every frame.
+  // identity (and the source frame + loaded Yoga) so staging / transitions don't
+  // re-run the flex pass every frame. Empty until Yoga is loaded.
   const resolved = useMemo(() => {
+    if (!yoga) return [];
     const graph = useSceneStore.getState().graph;
-    return graph && node?.type === 'frame' ? resolveOptions(graph, node, options) : [];
-  }, [options, node]);
+    return graph && node?.type === 'frame' ? resolveOptions(yoga, graph, node, options) : [];
+  }, [yoga, options, node]);
 
   // Reset to the first option when a fresh option SET arrives — during render
   // (React's "adjust state when a prop changes" idiom), not in an effect.

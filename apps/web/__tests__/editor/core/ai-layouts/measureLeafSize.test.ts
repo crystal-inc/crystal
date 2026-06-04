@@ -24,15 +24,15 @@ describe('makeLeafIntrinsic', () => {
     mockedLayoutTextDoc.mockClear();
   });
 
-  it('grows a hug text leaf to its measured layout size', () => {
+  it('grows a text leaf to its measured layout size', () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('text', { transform: { x: 0, y: 0, width: 120, height: 40 } });
     graph.addNode(node);
 
     const intrinsic = makeLeafIntrinsic(graph);
     // Mocked layout reports a WIDER content box than the stored transform —
-    // the hug measure must report 222 (grown), not 120 (clipped).
-    expect(intrinsic(node.id, 'hug')).toEqual({ w: 222, h: 30 });
+    // the measure must report 222 (grown), not 120 (clipped).
+    expect(intrinsic(node.id)).toEqual({ w: 222, h: 30 });
 
     expect(mockedLayoutTextDoc).toHaveBeenCalledTimes(1);
     const [fragment, options] = mockedLayoutTextDoc.mock.calls[0]!;
@@ -46,29 +46,19 @@ describe('makeLeafIntrinsic', () => {
     expect(options.maxLines).toBeNull();
   });
 
-  it('uses the transform size for a fixed text leaf (no re-measure)', () => {
-    const graph = createStandaloneSceneGraph();
-    const node = createNode('text', { transform: { x: 0, y: 0, width: 120, height: 40 } });
-    graph.addNode(node);
-
-    const intrinsic = makeLeafIntrinsic(graph);
-    expect(intrinsic(node.id, 'fixed')).toEqual({ w: 120, h: 40 });
-    expect(mockedLayoutTextDoc).not.toHaveBeenCalled();
-  });
-
   it("returns the node's transform size for a non-text leaf", () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('rect', { transform: { x: 10, y: 20, width: 120, height: 80 } });
     graph.addNode(node);
 
     const intrinsic = makeLeafIntrinsic(graph);
-    expect(intrinsic(node.id, 'hug')).toEqual({ w: 120, h: 80 });
+    expect(intrinsic(node.id)).toEqual({ w: 120, h: 80 });
     expect(mockedLayoutTextDoc).not.toHaveBeenCalled();
   });
 
   it('returns {w:0,h:0} for a missing node', () => {
     const graph = createStandaloneSceneGraph();
     const intrinsic = makeLeafIntrinsic(graph);
-    expect(intrinsic('does-not-exist', 'hug')).toEqual({ w: 0, h: 0 });
+    expect(intrinsic('does-not-exist')).toEqual({ w: 0, h: 0 });
   });
 });
