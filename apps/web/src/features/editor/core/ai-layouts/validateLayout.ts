@@ -23,16 +23,25 @@ const EPS = 0.5;
 
 /**
  * Deterministic Layer-0 check on a resolved layout (frame-local boxes).
- * Phase 1: id-set integrity (every expected id present exactly once, no extras)
- * + out-of-bounds (a box escapes [0,frameW]×[0,frameH]). Overlap is impossible
- * for pure flow layouts, so it's not checked here — Phase 2's `free` escape-hatch
- * adds overlap detection.
+ * id-set integrity (every expected id present exactly once, no extras)
+ * + out-of-bounds (a box escapes [0,frameW]×[0,frameH], over ALL boxes —
+ * `free` children are not exempt) + unintended overlap.
+ *
+ * Overlap is impossible for pure flow layouts (the resolver guarantees it), so
+ * an overlap between two flow boxes is a resolver bug — flagged as defense-in-depth.
+ * Phase 2's `free` escape-hatch positions children by percentage and MAY overlap
+ * intentionally (a badge over a card, layered art), so a pair is only flagged when
+ * NEITHER id is free-positioned.
+ *
+ * Clip detection is deferred (out of scope): the resolver's text re-measure already
+ * sizes text to content, and generic clip detection is YAGNI.
  */
 export function validateLayout(
   bounds: ReadonlyMap<string, LayoutBox>,
   expectedIds: ReadonlySet<string>,
   frameW: number,
   frameH: number,
+  freeIds: ReadonlySet<string> = new Set(), // ids positioned inside a `free` container — may overlap intentionally
 ): LayoutValidation {
   const errors: LayoutError[] = [];
 
@@ -54,6 +63,27 @@ export function validateLayout(
   }
   if (outOfBounds.length > 0) {
     errors.push({ kind: 'out-of-bounds', ids: outOfBounds });
+  }
+
+  const entries = [...bounds.entries()];
+  const overlapping = new Set<string>();
+  for (let i = 0; i < entries.length; i++) {
+    const [idA, a] = entries[i];
+    for (let j = i + 1; j < entries.length; j++) {
+      const [idB, b] = entries[j];
+      // Free-involved overlap is intentional — skip the pair entirely.
+      if (freeIds.has(idA) || freeIds.has(idB)) continue;
+      // Positive-area intersection (EPS slack so edge-touching is NOT overlap).
+      const overlapX = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+      const overlapY = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+      if (overlapX > EPS && overlapY > EPS) {
+        overlapping.add(idA);
+        overlapping.add(idB);
+      }
+    }
+  }
+  if (overlapping.size > 0) {
+    errors.push({ kind: 'overlap', ids: [...overlapping] });
   }
 
   return { ok: errors.length === 0, errors };
