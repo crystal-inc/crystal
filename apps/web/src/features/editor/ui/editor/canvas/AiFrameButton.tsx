@@ -43,6 +43,12 @@ const AI_PINK = '#DC8FE8';
 const ICON_GRAY = '#75787E';
 
 /**
+ * How long the "no layouts suggested" message lingers before the pill collapses
+ * back to idle on its own. Long enough to read, short enough not to nag.
+ */
+const EMPTY_RESULT_DISMISS_MS = 2500;
+
+/**
  * Pill positioner (the `CanvasAnchor` escape hatch). Reuses `anchorTopRight`,
  * then appends a zoom-eased scale (capped at 1 on zoom-in, easing down on
  * zoom-out). The side gap tracks the FRAME's zoom so it stays proportional.
@@ -121,6 +127,24 @@ function AiFrameButtonForNode({ nodeId }: { nodeId: string }) {
   // Reset the layouts store when this frame's button unmounts (frame switch / AI
   // off) so a stale result never leaks into the next session.
   useEffect(() => () => useAiLayoutsStore.getState().reset(), []);
+
+  // Generation finished but produced nothing renderable — either the experiment
+  // pushed `options: []` (model error / no children) or the carousel validated
+  // every option away. The generating ghost already stops (it's gated on
+  // `status === 'generating'`); show a brief "nothing suggested" note instead.
+  const emptyResult = lifted && carousel.status === 'ready' && carousel.count === 0;
+
+  // Auto-dismiss the empty-result note: collapse the pill + reset the store after
+  // a short read window. Timer starts when the empty state becomes true and is
+  // cleared on cleanup / when it flips false, so it never leaks or double-fires.
+  useEffect(() => {
+    if (!emptyResult) return;
+    const timer = window.setTimeout(() => {
+      setLifted(false);
+      useAiLayoutsStore.getState().reset();
+    }, EMPTY_RESULT_DISMISS_MS);
+    return () => window.clearTimeout(timer);
+  }, [emptyResult]);
 
   // Expand ⇄ collapse. On expand, ask the experiment to generate (it idles
   // awaiting this command) and enter the generating state; on collapse, reset.
@@ -203,6 +227,17 @@ function AiFrameButtonForNode({ nodeId }: { nodeId: string }) {
             >
               <ChevronRight className="size-3" />
             </button>
+          </Pill>
+        </CanvasAnchor>
+      )}
+
+      {emptyResult && (
+        <CanvasAnchor target={{ nodeId }} position={positionCarouselBadge}>
+          {/* Brief note where the proposed layout would have landed; auto-dismisses. */}
+          <Pill className="px-2 py-0.5">
+            <span className="whitespace-nowrap text-[10px] font-medium text-[var(--foreground-muted)]">
+              AI nie zaproponowało układów
+            </span>
           </Pill>
         </CanvasAnchor>
       )}
