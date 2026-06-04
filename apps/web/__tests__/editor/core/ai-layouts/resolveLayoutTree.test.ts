@@ -143,4 +143,81 @@ describe('resolveLayoutTree', () => {
     const out = resolveLayoutTree(leaf('only'), 320, 200, stubIntrinsic);
     expect(out.get('only')).toEqual({ x: 0, y: 0, width: 320, height: 200 });
   });
+
+  describe('free (absolute escape-hatch)', () => {
+    const freeChild = (id: string, gx: number, gy: number): LayoutTreeNode & { gx: number; gy: number } => ({
+      ...leaf(id),
+      gx,
+      gy,
+    });
+
+    it('positions root free children at their gx/gy percentage of the frame', () => {
+      const tree: LayoutTreeNode = {
+        kind: 'free',
+        children: [freeChild('a', 10, 10), freeChild('b', 50, 40)],
+      };
+
+      // 400×600 frame. a: gx10,gy10 → x=40,y=60. b: gx50,gy40 → x=200,y=240.
+      // Size comes from the 100×40 stub intrinsic.
+      const out = resolveLayoutTree(tree, 400, 600, stubIntrinsic);
+
+      expect(out.get('a')).toEqual({ x: 40, y: 60, width: 100, height: 40 });
+      expect(out.get('b')).toEqual({ x: 200, y: 240, width: 100, height: 40 });
+    });
+
+    it('permits free children to overlap (does not relocate or throw)', () => {
+      // Both children anchored near the same spot so their 100×40 boxes overlap.
+      const tree: LayoutTreeNode = {
+        kind: 'free',
+        children: [freeChild('a', 10, 10), freeChild('b', 12, 12)],
+      };
+
+      const out = resolveLayoutTree(tree, 400, 600, stubIntrinsic);
+
+      const a = out.get('a')!;
+      const b = out.get('b')!;
+      expect(a).toBeDefined();
+      expect(b).toBeDefined();
+
+      // Boxes land exactly at their requested percentages — NOT relocated apart.
+      expect(a).toEqual({ x: 40, y: 60, width: 100, height: 40 });
+      expect(b).toEqual({ x: 48, y: 72, width: 100, height: 40 });
+
+      // And they DO overlap (positive-area intersection > 0) — the resolver
+      // permits it, which is the whole point of `free`.
+      const overlapX = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
+      const overlapY = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+      expect(overlapX * overlapY).toBeGreaterThan(0);
+    });
+
+    it('resolves a free node nested inside a stack', () => {
+      const tree: LayoutTreeNode = {
+        kind: 'stack',
+        direction: 'col',
+        gap: 'none',
+        padding: 'none',
+        align: 'start',
+        justify: 'start',
+        wrap: false,
+        children: [
+          leaf('header'),
+          {
+            kind: 'free',
+            children: [freeChild('badge', 50, 50)],
+          },
+        ],
+      };
+
+      const out = resolveLayoutTree(tree, 400, 600, stubIntrinsic);
+
+      // The stack places `header` first; the free block follows, and positions
+      // its single child within. Both produce boxes and nothing throws.
+      const header = out.get('header')!;
+      const badge = out.get('badge')!;
+      expect(header).toEqual({ x: 0, y: 0, width: 100, height: 40 });
+      expect(badge).toBeDefined();
+      expect(badge.width).toBe(100);
+      expect(badge.height).toBe(40);
+    });
+  });
 });
