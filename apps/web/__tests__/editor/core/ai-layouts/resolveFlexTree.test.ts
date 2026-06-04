@@ -1,0 +1,144 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { Yoga } from 'yoga-layout/load';
+import {
+  loadYogaOnce,
+  resolveFlexTree,
+  type FlexNode,
+  type LeafIntrinsic,
+} from '@/features/editor/core/ai-layouts/resolveFlexTree';
+
+/**
+ * Tests run against Yoga's ACTUAL computed output. Yoga init is async (WASM
+ * compile), so we await `loadYogaOnce()` once in `beforeAll` and pass the loaded
+ * instance into the synchronous `resolveFlexTree`. The pinned numbers below were
+ * captured directly from this Yoga build (3.2.1).
+ */
+
+let Yoga: Yoga;
+
+beforeAll(async () => {
+  Yoga = await loadYogaOnce();
+});
+
+/** Every leaf is 100×40 unless its own style overrides the dimension. */
+const stubIntrinsic: LeafIntrinsic = () => ({ w: 100, h: 40 });
+
+describe('resolveFlexTree', () => {
+  it('lays out a stretched column: x=16, width=368, 16px gaps', () => {
+    const tree: FlexNode = {
+      style: {
+        flexDirection: 'column',
+        gap: 16,
+        padding: 16,
+        alignItems: 'stretch',
+      },
+      children: [{ dataId: 'a' }, { dataId: 'b' }, { dataId: 'c' }],
+    };
+
+    const out = resolveFlexTree(Yoga, tree, 400, 600, stubIntrinsic);
+
+    // alignItems:stretch fills the cross axis: width = 400 − 2·16 = 368.
+    expect(out.get('a')).toEqual({ x: 16, y: 16, width: 368, height: 40 });
+    expect(out.get('b')).toEqual({ x: 16, y: 72, width: 368, height: 40 });
+    expect(out.get('c')).toEqual({ x: 16, y: 128, width: 368, height: 40 });
+  });
+
+  it('lays out a space-between row: leaves at the ends, even spacing, last near frameW', () => {
+    const tree: FlexNode = {
+      style: { flexDirection: 'row', justifyContent: 'space-between' },
+      children: [{ dataId: 'a' }, { dataId: 'b' }, { dataId: 'c' }],
+    };
+
+    const out = resolveFlexTree(Yoga, tree, 400, 600, stubIntrinsic);
+
+    const a = out.get('a')!;
+    const b = out.get('b')!;
+    const c = out.get('c')!;
+
+    // Left-to-right x order.
+    expect(a.x).toBeLessThan(b.x);
+    expect(b.x).toBeLessThan(c.x);
+    // First flush left, last flush right (padding 0).
+    expect(a.x).toBe(0);
+    expect(c.x + c.width).toBe(400);
+    // Even spacing between the three fixed-width leaves.
+    const gap1 = b.x - (a.x + a.width);
+    const gap2 = c.x - (b.x + b.width);
+    expect(gap2).toBeCloseTo(gap1, 5);
+  });
+
+  it('accumulates parent offsets in a nested column[ leaf, row[leaf, leaf] ]', () => {
+    const tree: FlexNode = {
+      style: { flexDirection: 'column', gap: 16 },
+      children: [
+        { dataId: 'header' },
+        {
+          style: { flexDirection: 'row', gap: 8 },
+          children: [{ dataId: 'card1' }, { dataId: 'card2' }],
+        },
+      ],
+    };
+
+    const out = resolveFlexTree(Yoga, tree, 400, 600, stubIntrinsic);
+
+    const card1 = out.get('card1')!;
+    const card2 = out.get('card2')!;
+
+    // The two inner leaves share a y-band (row offset accumulated from the column).
+    expect(card1.y).toBe(card2.y);
+    // Below the header (header is 40 tall, +16 gap → row top at 56).
+    expect(card1.y).toBe(56);
+    // Increasing x within the row's region (absolute, not parent-relative).
+    expect(card1.x).toBeLessThan(card2.x);
+    expect(card1.x).toBe(0);
+    expect(card2.x).toBe(108); // 100 (card1) + 8 (gap)
+  });
+
+  it('distributes available width between two flexGrow:1 leaves', () => {
+    const tree: FlexNode = {
+      style: { flexDirection: 'row' },
+      children: [
+        { dataId: 'a', style: { flexGrow: 1 } },
+        { dataId: 'b', style: { flexGrow: 1 } },
+      ],
+    };
+
+    const out = resolveFlexTree(Yoga, tree, 400, 600, stubIntrinsic);
+
+    const a = out.get('a')!;
+    const b = out.get('b')!;
+    // Even split of the 400px row.
+    expect(a.width).toBe(200);
+    expect(b.width).toBe(200);
+    expect(a.x).toBe(0);
+    expect(b.x).toBe(200);
+  });
+
+  it('prefers an explicit style width/height over the intrinsic size', () => {
+    const tree: FlexNode = {
+      style: { flexDirection: 'row' },
+      children: [{ dataId: 'a', style: { width: 250, height: 80 } }],
+    };
+
+    const out = resolveFlexTree(Yoga, tree, 400, 600, stubIntrinsic);
+
+    const a = out.get('a')!;
+    expect(a.width).toBe(250);
+    expect(a.height).toBe(80);
+  });
+
+  it('reads per-id intrinsic sizes', () => {
+    const intrinsic: LeafIntrinsic = (id) =>
+      id === 'wide' ? { w: 200, h: 50 } : { w: 60, h: 30 };
+
+    const tree: FlexNode = {
+      style: { flexDirection: 'row', gap: 10 },
+      children: [{ dataId: 'wide' }, { dataId: 'narrow' }],
+    };
+
+    const out = resolveFlexTree(Yoga, tree, 400, 600, intrinsic);
+
+    expect(out.get('wide')).toEqual({ x: 0, y: 0, width: 200, height: 50 });
+    expect(out.get('narrow')).toEqual({ x: 210, y: 0, width: 60, height: 30 });
+  });
+});
