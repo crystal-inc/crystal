@@ -128,7 +128,7 @@ function renderShape(
     return placeholderRect(x, y, width, height);
   }
 
-  if (node.type === 'text') {
+  if (hasComponent(node, 'text')) {
     return renderText(node, x, y);
   }
 
