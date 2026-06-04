@@ -83,7 +83,7 @@ function resolveOptions(
       frameH,
       getLeafIntrinsic,
     );
-    const { ok, errors } = validateLayout(bounds, expectedIds, frameW, frameH);
+    const { ok, errors } = validateLayout(bounds, expectedIds);
 
     if (!ok) {
       console.warn('[ai-layouts] dropped invalid option', option.strategyName, errors);

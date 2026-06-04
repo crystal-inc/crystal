@@ -106,13 +106,26 @@ function directionOf(style: FlexStyle | undefined): 'row' | 'column' {
 // ---------------------------------------------------------------------------
 
 /**
- * Flex-item props — the one style block containers and leaves apply identically.
- * The contract carries only `flexGrow` / `flexShrink` (no basis/min/max), so
- * that's all there is to forward.
+ * Apply `flexBasis` (a CSS-style string) to a node: a `'48%'`-style percent goes
+ * to `setFlexBasisPercent`, a `'120'`-style length to `setFlexBasis`. A value
+ * that isn't a number (e.g. `'auto'`) is ignored — Yoga keeps its default
+ * (content-driven), matching CSS `flex-basis: auto`.
+ */
+function applyFlexBasis(node: YogaNode, basis: string): void {
+  const n = Number.parseFloat(basis);
+  if (Number.isNaN(n)) return;
+  if (basis.trim().endsWith('%')) node.setFlexBasisPercent(n);
+  else node.setFlexBasis(n);
+}
+
+/**
+ * Flex-item props — the one style block containers and leaves apply identically:
+ * `flexGrow` / `flexShrink` / `flexBasis` (the relative sizing lever).
  */
 function applyFlexItemProps(node: YogaNode, style: FlexStyle): void {
   if (style.flexGrow !== undefined) node.setFlexGrow(style.flexGrow);
   if (style.flexShrink !== undefined) node.setFlexShrink(style.flexShrink);
+  if (style.flexBasis !== undefined) applyFlexBasis(node, style.flexBasis);
 }
 
 /**
@@ -135,14 +148,18 @@ function applyContainerStyle(node: YogaNode, style: FlexStyle | undefined): void
 }
 
 /**
- * Size a LEAF node from its intrinsic size, threading the parent's flex config
- * so `alignItems:stretch` can govern the cross axis. A leaf carries no explicit
- * width/height (the contract has none), so it ALWAYS sizes from the intrinsic
- * measurement on both axes — EXCEPT the cross axis, which yields to the parent's
- * `alignItems:stretch` (left auto so Yoga expands the leaf to fill the cross
- * axis; a hard width/height would block stretch).
+ * Size a LEAF node, threading the parent's flex config.
  *
- * Leaf flex-item props (grow/shrink) still apply.
+ * - CROSS axis: yields to the parent's `alignItems:stretch` (left auto so Yoga
+ *   fills it; a hard size would block stretch), else sizes to the intrinsic.
+ * - MAIN axis: when the leaf has NO `flexBasis`, pin it to the intrinsic AND
+ *   floor it with a `min`, so a row that's wider than the frame PEEKS/SCROLLS
+ *   past the edge rather than compressing items into an overlap (a `flexShrink`
+ *   can't pull a leaf below its content). When the model DID set `flexBasis`
+ *   (a deliberate proportional size — e.g. `'48%'` for a grid cell), that
+ *   governs the main axis instead and we neither pin nor floor it.
+ *
+ * Leaf flex-item props (grow / shrink / basis) still apply.
  */
 function applyLeafSizing(
   node: YogaNode,
@@ -153,16 +170,28 @@ function applyLeafSizing(
   parentStretches: boolean,
 ): void {
   const intrinsic = getLeafIntrinsic(dataId);
+  const mainIsWidth = parentDirection === 'row';
+  const hasBasis = style?.flexBasis !== undefined;
 
-  // In a row, the cross axis is the height; in a column, it's the width.
-  const crossIsWidth = parentDirection === 'column';
+  // Cross axis (height in a row, width in a column) — yields to stretch.
+  if (mainIsWidth) {
+    if (!parentStretches) node.setHeight(intrinsic.h);
+  } else if (!parentStretches) {
+    node.setWidth(intrinsic.w);
+  }
 
-  // The cross-axis dimension yields to stretch; the main axis always sizes
-  // from the intrinsic measurement.
-  if (!(crossIsWidth && parentStretches)) node.setWidth(intrinsic.w);
-  if (!(!crossIsWidth && parentStretches)) node.setHeight(intrinsic.h);
+  // Main axis — intrinsic + no-compress floor, unless flexBasis governs it.
+  if (!hasBasis) {
+    if (mainIsWidth) {
+      node.setWidth(intrinsic.w);
+      node.setMinWidth(intrinsic.w);
+    } else {
+      node.setHeight(intrinsic.h);
+      node.setMinHeight(intrinsic.h);
+    }
+  }
 
-  // Remaining flex-item props (size handled above).
+  // Remaining flex-item props (grow / shrink / basis).
   if (style) applyFlexItemProps(node, style);
 }
 
