@@ -500,7 +500,14 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
    * shape draws nothing.
    */
   private drawMarker(base: Graphics, marker: GeneratingMarker, fade: number, timeSec: number): void {
-    if (marker.kind === 'frame') return; // frame gets no treatment
+    if (marker.kind === 'frame') {
+      // Re-enabled: the AI-generating frame gets the SAME animated comet border
+      // an element 'border' marker does. Bounds resolve identically (live scene
+      // by id, payload `bounds` fallback). No fill behind the frame border.
+      const frameBounds = this.nodeScreenBounds(marker.id, marker.bounds);
+      if (frameBounds) this.drawBorder(base, marker.id, frameBounds, fade, timeSec, false);
+      return;
+    }
     if (
       marker.shape !== 'image' &&
       marker.shape !== 'border' &&
