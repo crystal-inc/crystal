@@ -209,6 +209,25 @@ describe('resolveFlexTree', () => {
     expect(out.get('b')!.x).toBe(150);
   });
 
+  it("treats flexBasis:'auto' as NO basis — leaves keep intrinsic size, no collapse", () => {
+    // The model fills 'auto' (the CSS default) on every node; if that were read as
+    // an explicit basis, each leaf would collapse to 0 on its main axis (a column's
+    // title would overlap its subtitle, a row's items would vanish). It must size
+    // from the intrinsic instead.
+    const tree: FlexNode = {
+      style: { flexDirection: 'column', gap: 4 },
+      children: [
+        { dataId: 'subtitle', style: { flexBasis: 'auto' } },
+        { dataId: 'title', style: { flexBasis: 'auto' } },
+      ],
+    };
+
+    const out = resolveFlexTree(Yoga, tree, 400, 600, stubIntrinsic);
+
+    expect(out.get('subtitle')).toEqual({ x: 0, y: 0, width: 100, height: 40 });
+    expect(out.get('title')).toEqual({ x: 0, y: 44, width: 100, height: 40 }); // 40 + gap 4 — stacked, not overlapping
+  });
+
   it('never compresses a leaf below its intrinsic size — an overflowing row peeks instead of overlapping', () => {
     // 5 × 100 = 500 in a 300-wide frame, each flexShrink:1. Without the min-floor
     // Yoga would shrink them (toward overlap); the floor keeps them at 100 so the
