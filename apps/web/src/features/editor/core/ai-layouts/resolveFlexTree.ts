@@ -43,9 +43,12 @@ export interface FlexBox {
 
 export type LeafIntrinsic = (dataId: string) => { w: number; h: number };
 
-/** Discriminate the union by the presence of `dataId` / `children`. */
-function isLeaf(node: FlexNode): node is { dataId: string; style?: FlexStyle } {
-  return 'dataId' in node;
+/** A node is a flex CONTAINER when it has children to lay out. `dataId` and
+ *  `children` compose, so a node may be BOTH an element (dataId) and a container
+ *  (children) — an element that visually wraps its content (a card bg). An empty
+ *  `children: []` is not a container (sizes from its own intrinsic like a leaf). */
+function isContainer(node: FlexNode): node is FlexNode & { children: FlexNode[] } {
+  return Array.isArray(node.children) && node.children.length > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -177,7 +180,39 @@ function buildYogaNode(
 ): YogaNode {
   const node = Yoga.Node.create();
 
-  if (isLeaf(flexNode)) {
+  if (isContainer(flexNode)) {
+    // A container sizes to its content (Yoga default) — so a container that ALSO
+    // carries a dataId (a card bg) wraps its children. Its own intrinsic size is
+    // intentionally ignored: it follows the content it contains.
+    applyContainerStyle(node, flexNode.style);
+
+    const childDirection = directionOf(flexNode.style);
+    // Only an EXPLICIT `alignItems:stretch` yields the leaf's cross-axis to flex.
+    // Absent alignItems keeps each block's intrinsic cross size (the AI-layout
+    // intent: move/resize blocks as units; don't balloon them to fill the frame).
+    // This deviates from CSS's `stretch` default ON PURPOSE — see the leaf-sizing
+    // docblock above.
+    const childStretches = flexNode.style?.alignItems === 'stretch';
+
+    flexNode.children.forEach((child, i) => {
+      const childNode = buildYogaNode(
+        Yoga,
+        child,
+        getLeafIntrinsic,
+        childDirection,
+        childStretches,
+      );
+      node.insertChild(childNode, i);
+    });
+
+    return node;
+  }
+
+  // Leaf (no children): size from the element's intrinsic measurement. A
+  // child-less node with no dataId is degenerate (no element, nothing to lay
+  // out) — apply only its flex-item props so the parent's flow still accounts
+  // for it.
+  if (flexNode.dataId != null) {
     applyLeafSizing(
       node,
       flexNode.dataId,
@@ -186,29 +221,9 @@ function buildYogaNode(
       parentDirection,
       parentStretches,
     );
-    return node;
+  } else if (flexNode.style) {
+    applyFlexItemProps(node, flexNode.style);
   }
-
-  applyContainerStyle(node, flexNode.style);
-
-  const childDirection = directionOf(flexNode.style);
-  // Only an EXPLICIT `alignItems:stretch` yields the leaf's cross-axis to flex.
-  // Absent alignItems keeps each block's intrinsic cross size (the AI-layout
-  // intent: move/resize blocks as units; don't balloon them to fill the frame).
-  // This deviates from CSS's `stretch` default ON PURPOSE — see the leaf-sizing
-  // docblock above.
-  const childStretches = flexNode.style?.alignItems === 'stretch';
-
-  flexNode.children.forEach((child, i) => {
-    const childNode = buildYogaNode(
-      Yoga,
-      child,
-      getLeafIntrinsic,
-      childDirection,
-      childStretches,
-    );
-    node.insertChild(childNode, i);
-  });
 
   return node;
 }
@@ -216,9 +231,14 @@ function buildYogaNode(
 /**
  * Walk the FlexNode/YogaNode trees in lockstep, accumulating parent (x, y)
  * offsets to convert Yoga's parent-relative computed layout into frame-local
- * ABSOLUTE coordinates. Writes one box per LEAF, keyed by `dataId`.
+ * ABSOLUTE coordinates. Writes one box per node that carries a `dataId` —
+ * including container-elements (a card bg gets the box that wraps its children).
+ *
+ * A node's box is recorded BEFORE recursing its children, so the map's insertion
+ * order is parent-before-children — the carousel stages ghosts in that order, so
+ * a container-element paints BEHIND the content it wraps (correct z-order).
  */
-function collectLeafBoxes(
+function collectBoxes(
   flexNode: FlexNode,
   yogaNode: YogaNode,
   offsetX: number,
@@ -229,24 +249,26 @@ function collectLeafBoxes(
   const absX = offsetX + layout.left;
   const absY = offsetY + layout.top;
 
-  if (isLeaf(flexNode)) {
+  if (flexNode.dataId != null) {
     out.set(flexNode.dataId, {
       x: absX,
       y: absY,
       width: layout.width,
       height: layout.height,
     });
-    return;
   }
 
-  flexNode.children.forEach((child, i) => {
-    collectLeafBoxes(child, yogaNode.getChild(i), absX, absY, out);
-  });
+  if (isContainer(flexNode)) {
+    flexNode.children.forEach((child, i) => {
+      collectBoxes(child, yogaNode.getChild(i), absX, absY, out);
+    });
+  }
 }
 
 /**
- * Resolve a CSS-flex element tree to a map of leaf `dataId` → frame-local pixel
- * box, using Yoga. Synchronous: pass the loaded Yoga instance (see
+ * Resolve a CSS-flex element tree to a map of element `dataId` → frame-local
+ * pixel box, using Yoga. Every node that carries a `dataId` gets a box (leaves
+ * AND container-elements). Synchronous: pass the loaded Yoga instance (see
  * `loadYogaOnce`). Yoga/WASM nodes are freed before returning (no leaks).
  */
 export function resolveFlexTree(
@@ -264,7 +286,7 @@ export function resolveFlexTree(
   try {
     root.calculateLayout(frameW, frameH, Direction.LTR);
     const out = new Map<string, FlexBox>();
-    collectLeafBoxes(tree, root, 0, 0, out);
+    collectBoxes(tree, root, 0, 0, out);
     return out;
   } finally {
     root.freeRecursive();

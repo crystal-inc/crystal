@@ -142,4 +142,39 @@ describe('resolveFlexTree', () => {
     expect(out.get('wide')).toEqual({ x: 0, y: 0, width: 200, height: 50 });
     expect(out.get('narrow')).toEqual({ x: 210, y: 0, width: 60, height: 30 });
   });
+
+  it('records a box for a container-element (dataId + children), wrapping its content', () => {
+    // The card-background element IS a flex container holding its title + tag.
+    // `flex-start` on the OUTER wrapper keeps the card from being stretched, so it
+    // sizes to its content (Yoga would otherwise default-stretch a child container).
+    const tree: FlexNode = {
+      style: { flexDirection: 'column', padding: 16, alignItems: 'flex-start' },
+      children: [
+        {
+          dataId: 'card', // ← element AND container
+          style: { flexDirection: 'column', gap: 8, padding: 8 },
+          children: [{ dataId: 'title' }, { dataId: 'tag' }],
+        },
+      ],
+    };
+
+    const out = resolveFlexTree(Yoga, tree, 400, 600, stubIntrinsic);
+
+    const card = out.get('card')!;
+    const title = out.get('title')!;
+    const tag = out.get('tag')!;
+
+    // The card element gets its OWN box, sized to wrap its content + its padding:
+    // width = 100 (child) + 2·8 = 116; height = 40 + 8 (gap) + 40 + 2·8 = 104.
+    expect(card).toEqual({ x: 16, y: 16, width: 116, height: 104 });
+    // Children sit INSIDE the card (card.x/y 16 + card padding 8 = 24).
+    expect(title).toEqual({ x: 24, y: 24, width: 100, height: 40 });
+    expect(tag).toEqual({ x: 24, y: 72, width: 100, height: 40 }); // 24 + 40 + 8 gap
+
+    // Insertion order is parent-before-children → the carousel stages the card bg
+    // BEFORE its content, so it paints behind (correct z-order).
+    const keys = [...out.keys()];
+    expect(keys.indexOf('card')).toBeLessThan(keys.indexOf('title'));
+    expect(keys.indexOf('card')).toBeLessThan(keys.indexOf('tag'));
+  });
 });
