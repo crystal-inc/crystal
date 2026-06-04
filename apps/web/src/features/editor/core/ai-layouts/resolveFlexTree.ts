@@ -106,26 +106,36 @@ function directionOf(style: FlexStyle | undefined): 'row' | 'column' {
 // ---------------------------------------------------------------------------
 
 /**
- * Apply `flexBasis` (a CSS-style string) to a node: a `'48%'`-style percent goes
- * to `setFlexBasisPercent`, a `'120'`-style length to `setFlexBasis`. A value
- * that isn't a number (e.g. `'auto'`) is ignored — Yoga keeps its default
- * (content-driven), matching CSS `flex-basis: auto`.
+ * A flexBasis counts as EXPLICIT only when it parses to a number (`'48%'`,
+ * `'120'`). `'auto'` — which the model fills as the CSS default on EVERY node —
+ * and anything non-numeric mean "no basis: keep the intrinsic size". Treating
+ * `'auto'` as an explicit basis collapses every leaf to 0 on its main axis (text
+ * overlaps, rows vanish), so this guard is load-bearing.
+ */
+function isExplicitBasis(basis: string | undefined): basis is string {
+  return basis !== undefined && !Number.isNaN(Number.parseFloat(basis));
+}
+
+/**
+ * Apply an EXPLICIT `flexBasis` to a node: a `'48%'`-style percent goes to
+ * `setFlexBasisPercent`, a `'120'`-style length to `setFlexBasis`. (Callers gate
+ * on `isExplicitBasis`, so `'auto'` never reaches here.)
  */
 function applyFlexBasis(node: YogaNode, basis: string): void {
   const n = Number.parseFloat(basis);
-  if (Number.isNaN(n)) return;
   if (basis.trim().endsWith('%')) node.setFlexBasisPercent(n);
   else node.setFlexBasis(n);
 }
 
 /**
  * Flex-item props — the one style block containers and leaves apply identically:
- * `flexGrow` / `flexShrink` / `flexBasis` (the relative sizing lever).
+ * `flexGrow` / `flexShrink` / `flexBasis` (the relative sizing lever; `'auto'`
+ * is a no-op, leaving the intrinsic size in charge).
  */
 function applyFlexItemProps(node: YogaNode, style: FlexStyle): void {
   if (style.flexGrow !== undefined) node.setFlexGrow(style.flexGrow);
   if (style.flexShrink !== undefined) node.setFlexShrink(style.flexShrink);
-  if (style.flexBasis !== undefined) applyFlexBasis(node, style.flexBasis);
+  if (isExplicitBasis(style.flexBasis)) applyFlexBasis(node, style.flexBasis);
 }
 
 /**
@@ -152,11 +162,11 @@ function applyContainerStyle(node: YogaNode, style: FlexStyle | undefined): void
  *
  * - CROSS axis: yields to the parent's `alignItems:stretch` (left auto so Yoga
  *   fills it; a hard size would block stretch), else sizes to the intrinsic.
- * - MAIN axis: when the leaf has NO `flexBasis`, pin it to the intrinsic AND
- *   floor it with a `min`, so a row that's wider than the frame PEEKS/SCROLLS
- *   past the edge rather than compressing items into an overlap (a `flexShrink`
- *   can't pull a leaf below its content). When the model DID set `flexBasis`
- *   (a deliberate proportional size — e.g. `'48%'` for a grid cell), that
+ * - MAIN axis: with no EXPLICIT `flexBasis` (the usual case — `'auto'` doesn't
+ *   count), pin it to the intrinsic AND floor it with a `min`, so a row wider
+ *   than the frame PEEKS/SCROLLS past the edge rather than compressing items
+ *   into an overlap (a `flexShrink` can't pull a leaf below its content). When
+ *   the model set a deliberate `flexBasis` (e.g. `'48%'` for a grid cell), that
  *   governs the main axis instead and we neither pin nor floor it.
  *
  * Leaf flex-item props (grow / shrink / basis) still apply.
@@ -171,7 +181,7 @@ function applyLeafSizing(
 ): void {
   const intrinsic = getLeafIntrinsic(dataId);
   const mainIsWidth = parentDirection === 'row';
-  const hasBasis = style?.flexBasis !== undefined;
+  const hasBasis = isExplicitBasis(style?.flexBasis);
 
   // Cross axis (height in a row, width in a column) — yields to stretch.
   if (mainIsWidth) {
