@@ -5,8 +5,20 @@ import {
   createRenderAgentSceneAccess,
   renderAgentCommit,
 } from '@/features/editor/core/engine/renderAgentSceneAccess';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
 type RunAgentFn = InstallHandle['runAgent'];
+
+/**
+ * Snapshot the user's live canvas selection as a plain id array, read straight
+ * from the selection store (not React). The render-agent uses these ids to scope
+ * its design-context style reference — the selected screens become the style
+ * source the new generation should match. An empty selection yields `[]`, which
+ * the context engine treats as "no style ref" (generate from scratch).
+ */
+export function currentSelectionIds(): string[] {
+  return [...useSelectionStore.getState().selectedIds];
+}
 
 /**
  * Lightweight generation tracer. On in dev automatically; toggle in any build
@@ -160,6 +172,10 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
           sceneAccess: createRenderAgentSceneAccess(),
           commit: renderAgentCommit,
           prompt,
+          // The live canvas selection scopes the design-context style reference:
+          // whatever screens the user has selected become the style source the
+          // new generation should match (empty → no style ref).
+          selectionIds: currentSelectionIds(),
           signal: controller.signal,
         })
       : runAgentFn!({ prompt, signal: controller.signal });
