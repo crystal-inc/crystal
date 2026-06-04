@@ -6,6 +6,7 @@ import { cn } from '@repo/ui-kit/utils/cn';
 import { useAIChat } from '@/features/editor/core/hooks/useAIChat';
 import { useAiChatPanelStore } from '@/features/editor/core/stores/aiChatPanel';
 import { AiChatSettings } from './AiChatSettings';
+import { AcpPermissionModal } from './AcpPermissionModal';
 
 /** Render one assistant/user message: text parts inline, tool calls as chips. */
 function MessageView({ message }: { message: UIMessage }) {
@@ -100,6 +101,8 @@ export function AiChatPanel() {
           </div>
 
           {showSettings && <AiChatSettings />}
+
+          <AcpPermissionModal />
 
           {/* Messages */}
           <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-3 py-3">

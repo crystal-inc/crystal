@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
-import type { UIMessage } from 'ai';
+import type { ChatTransport, UIMessage } from 'ai';
 import { useStore } from 'zustand';
 import { createRenderAgentChatTransport } from '@repo/ai/agent/render-agent';
 import { useAiSettingsStore } from '@/features/editor/core/stores/aiSettings';
@@ -8,6 +8,11 @@ import {
   createRenderAgentSceneAccess,
   renderAgentCommit,
 } from '@/features/editor/core/engine/renderAgentSceneAccess';
+import { IS_ELECTRON, type AcpMcpConfigIpc } from '@/shared/types/acpIpc';
+import {
+  acpAgentDefForProvider,
+  createACPChatTransport,
+} from '@/features/editor/core/engine/acpTransport';
 
 /**
  * React hook over `@ai-sdk/react`'s `useChat`, driving the render-agent through
@@ -33,14 +38,44 @@ export function useAIChat() {
   const maxOutputTokens = useStore(useAiSettingsStore, (s) => s.maxOutputTokens);
   const apiKey = useStore(useAiSettingsStore, (s) => s.apiKeys[s.providerID] ?? '');
 
-  const isConfigured = useStore(useAiSettingsStore, (s) => s.isConfigured());
+  const isACP = useStore(useAiSettingsStore, (s) => s.isACPProvider());
+  const toolLoopConfigured = useStore(useAiSettingsStore, (s) => s.isConfigured());
+
+  // An `acp:*` provider is configured iff we're in Electron (a subprocess can be
+  // spawned) and the provider maps to a known agent CLI. The browser build never
+  // takes the ACP branch.
+  const acpUsable = isACP && IS_ELECTRON && acpAgentDefForProvider(providerID) !== null;
+  const isConfigured = isACP ? acpUsable : toolLoopConfigured;
+
+  // The live MCP HTTP server config (url + token) is owned by the Electron main
+  // process. Resolve it once when an ACP provider becomes usable.
+  const [mcpConfig, setMcpConfig] = useState<AcpMcpConfigIpc | null>(null);
+  useEffect(() => {
+    if (!acpUsable || typeof window === 'undefined' || !window.acp) {
+      setMcpConfig(null);
+      return;
+    }
+    let cancelled = false;
+    void window.acp.getMcpConfig().then((cfg) => {
+      if (!cancelled) setMcpConfig(cfg);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [acpUsable]);
 
   // A fingerprint that changes only when the transport must be rebuilt. The api
   // key is intentionally part of it (a new key → new transport) but never logged.
-  const fingerprint = `${providerID}|${modelID}|${customModelID}|${customBaseURL}|${customAPIType}|${maxOutputTokens}|${apiKey ? 'k' : ''}`;
+  const fingerprint = `${providerID}|${modelID}|${customModelID}|${customBaseURL}|${customAPIType}|${maxOutputTokens}|${apiKey ? 'k' : ''}|${mcpConfig ? 'mcp' : ''}`;
 
-  const transport = useMemo(() => {
-    if (!isConfigured) return undefined;
+  const transport = useMemo<ChatTransport<UIMessage> | undefined>(() => {
+    if (isACP) {
+      if (!acpUsable || !mcpConfig) return undefined;
+      const agentDef = acpAgentDefForProvider(providerID);
+      if (!agentDef) return undefined;
+      return createACPChatTransport({ agentDef, mcp: mcpConfig });
+    }
+    if (!toolLoopConfigured) return undefined;
     return createRenderAgentChatTransport({
       sceneAccess: createRenderAgentSceneAccess(),
       commit: renderAgentCommit,

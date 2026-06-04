@@ -2,6 +2,7 @@ import { useStore } from 'zustand';
 import { AI_PROVIDERS, getProviderDef } from '@repo/ai/features/llm/chat';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useAiSettingsStore } from '@/features/editor/core/stores/aiSettings';
+import { IS_ELECTRON } from '@/shared/types/acpIpc';
 
 const fieldClass = cn(
   'w-full rounded-lg bg-panel-input-bg px-2.5 py-1.5 text-sm text-foreground',
@@ -30,6 +31,10 @@ export function AiChatSettings() {
 
   const def = getProviderDef(providerID);
   const isCompatible = providerID === 'openai-compatible' || providerID === 'anthropic-compatible';
+  const isACP = def?.isACP === true;
+  // ACP providers spawn a CLI subprocess — only possible in the Electron build.
+  // In the browser they're disabled (shown with a note).
+  const providerOptions = AI_PROVIDERS.filter((p) => IS_ELECTRON || !p.isACP);
 
   return (
     <div className="flex flex-col gap-2 border-b border-glass-border px-3 py-3">
@@ -40,15 +45,26 @@ export function AiChatSettings() {
           value={providerID}
           onChange={(e) => setProvider(e.target.value as typeof providerID)}
         >
-          {AI_PROVIDERS.map((p) => (
+          {providerOptions.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
             </option>
           ))}
         </select>
+        {!IS_ELECTRON && (
+          <span className="text-[11px] text-foreground-secondary">
+            Agenci ACP (Claude Code, Gemini CLI) są dostępni tylko w aplikacji
+            desktopowej.
+          </span>
+        )}
       </label>
 
-      {def && def.models.length > 0 && !isCompatible ? (
+      {isACP ? (
+        <span className="text-xs text-foreground-secondary">
+          Ten agent uruchamia własne CLI i łączy się z narzędziami edytora przez
+          serwer MCP. Klucz API nie jest wymagany.
+        </span>
+      ) : def && def.models.length > 0 && !isCompatible ? (
         <label className="flex flex-col gap-1">
           <span className="text-xs text-foreground-secondary">Model</span>
           <select className={fieldClass} value={modelID} onChange={(e) => setModelID(e.target.value)}>
@@ -83,17 +99,19 @@ export function AiChatSettings() {
         </label>
       )}
 
-      <label className="flex flex-col gap-1">
-        <span className="text-xs text-foreground-secondary">API key</span>
-        <input
-          type="password"
-          className={fieldClass}
-          value={apiKey}
-          onChange={(e) => setApiKey(e.target.value)}
-          placeholder="sk-…"
-          autoComplete="off"
-        />
-      </label>
+      {!isACP && (
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-foreground-secondary">API key</span>
+          <input
+            type="password"
+            className={fieldClass}
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder="sk-…"
+            autoComplete="off"
+          />
+        </label>
+      )}
     </div>
   );
 }
