@@ -7,6 +7,7 @@ import { usePageChangeExitEditing } from '@/features/editor/core/workspace/usePa
 import { useDuplicateKeyboard } from '@/features/editor/core/workspace/useDuplicateKeyboard'
 import { useSelectionShortcuts } from '@/features/editor/core/hooks/useSelectionShortcuts'
 import { useInspirationRun } from '@/features/editor/core/hooks/useInspiration'
+import { useAiChatShortcut } from '@/features/editor/core/hooks/useAiChatShortcut'
 
 interface State {
   leftPanelVisible: boolean
@@ -36,6 +37,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   useDuplicateKeyboard()
   useSelectionShortcuts()
   useInspirationRun()
+  useAiChatShortcut()
 
   const [state, dispatch] = useReducer(reducer, {
     leftPanelVisible: true,
