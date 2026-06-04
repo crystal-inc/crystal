@@ -33,6 +33,7 @@ import {
 } from '@repo/ai/agent/render-agent';
 import { hasComponent } from '@repo/engine/nodes';
 import { duplicateNodes, flattenNodes, unwrapContainer, wrapInContainer } from '@repo/engine/operations';
+import { renderNodesToSVG } from '@repo/engine/io';
 import type { BaseNode, NodeComponents, VariableBinding } from '@repo/engine/nodes';
 import type { VariableStore, Variable, AnyVariableValue } from '@repo/engine/variables';
 import { generateId } from '@repo/shared';
@@ -40,6 +41,7 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
+import { captureNodeSnapshot } from '@/features/editor/core/engine/snapshot';
 import { getCurrentDoc } from './currentDoc';
 
 /**
@@ -229,6 +231,15 @@ export function createRenderAgentSceneAccess(): SceneAccess {
       getCurrentDoc()?.addImage(hash, bytes);
     },
     getImage: (hash) => getCurrentDoc()?.getImage(hash) ?? null,
+
+    // --- export ---
+    // SVG: pure document-model render over the active page's graph (engine
+    // `renderNodesToSVG`, imported here in the host — never inside `@repo/ai`).
+    // Raster image: over the renderer's per-node `captureNodeSnapshot`, which
+    // resolves to base64 (or null when no live shape exists / no engine mounted).
+    renderNodesToSVG: (ids) => renderNodesToSVG(requireGraph(), ids),
+    exportNodeImage: (id, format, scale) =>
+      captureNodeSnapshot(id, { format, resolution: scale }),
 
     // --- variables (flattened from the live VariableStore) ---
     listVariables: (type) => {
