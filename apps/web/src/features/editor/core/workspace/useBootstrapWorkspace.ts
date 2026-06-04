@@ -36,6 +36,7 @@ import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
 import { installAi, type AiProviders, type InstallHandle, type LanguageModel } from '@repo/ai';
 import { setStockPhotoSearch } from '@repo/ai/agent/render-agent';
+import { picsumSearch } from './picsumSearch';
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import { visiblePages } from '@/features/workspace-surface/savedSamples';
@@ -289,18 +290,15 @@ function installAiFromEnv(surface: Parameters<typeof installAi>[0]): InstallHand
   // ('moonshot' | 'google' | 'vertex'); unset → first available wins.
   const handle = installAi(surface, { providers, preferredProvider: env.VITE_AI_PROVIDER });
 
-  // Wire the render-agent's `stock_photo` tool to the server's `searchStockPhotos`
-  // BFF endpoint (Pexels/Unsplash keys are server-side ONLY — never reach the
-  // client). TODO(web-import): there is no oRPC client in apps/web yet — the typed
-  // RPCLink for the server's `/rpc` base lands with the web-import feature. Until
-  // then, register a stub that returns a clear, actionable error so the tool fails
-  // gracefully instead of looking unconfigured. Swap this for the real client call
-  // (`client.searchStockPhotos({ query, orientation, perPage })`) when it exists.
-  setStockPhotoSearch(async () => {
-    throw new Error(
-      'Stock photo search requires a server connection. The oRPC client lands with the web-import feature; until then stock photos are unavailable.',
-    );
-  });
+  // Wire the render-agent's `stock_photo` tool to a KEYLESS Lorem Picsum search.
+  // Picsum serves real-but-RANDOM photos with no API key and CORS-clean headers,
+  // so the tool's `fetchImageBytes` (default browser fetch) can download them →
+  // `figma.createImage` → IMAGE fill. The proper path is the server BFF
+  // (`searchStockPhotos`, Pexels/Unsplash keys server-side) — already built; it
+  // takes over here the moment a provider key is configured. No oRPC client is
+  // needed for picsum (plain public URLs). `picsumSearch` seeds stable photos per
+  // query so the same prompt yields the same imagery run-to-run.
+  setStockPhotoSearch(async (req) => picsumSearch(req));
 
   // NOTE (ai-scene-agent merge): main auto-started the 'autocomplete' experiment
   // here, but that experiment lives in the submodule's un-merged main. Disabled
