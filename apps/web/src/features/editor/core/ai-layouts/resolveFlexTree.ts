@@ -131,9 +131,23 @@ function directionOf(style: FlexStyle | undefined): 'row' | 'column' {
 // ---------------------------------------------------------------------------
 
 /**
- * Apply container-level style to a Yoga node (flex/box props only). Sizing
- * props (`width`/`height`/min/max) are applied here too so a sized container
- * honors its explicit dimensions.
+ * Flex-item + min/max box constraints — the one style block containers and
+ * leaves apply identically (width/height are handled per-case by each caller).
+ */
+function applyItemAndBoxConstraints(node: YogaNode, style: FlexStyle): void {
+  if (style.flexGrow !== undefined) node.setFlexGrow(style.flexGrow);
+  if (style.flexShrink !== undefined) node.setFlexShrink(style.flexShrink);
+  if (style.flexBasis !== undefined) node.setFlexBasis(style.flexBasis);
+  if (style.minWidth !== undefined) node.setMinWidth(style.minWidth);
+  if (style.maxWidth !== undefined) node.setMaxWidth(style.maxWidth);
+  if (style.minHeight !== undefined) node.setMinHeight(style.minHeight);
+  if (style.maxHeight !== undefined) node.setMaxHeight(style.maxHeight);
+}
+
+/**
+ * Apply container-level style to a Yoga node: the flow props (direction, wrap,
+ * justify, align, gap, padding) + explicit width/height, then the shared
+ * item/box constraints.
  */
 function applyContainerStyle(node: YogaNode, style: FlexStyle | undefined): void {
   if (!style) return;
@@ -147,16 +161,10 @@ function applyContainerStyle(node: YogaNode, style: FlexStyle | undefined): void
   if (style.gap !== undefined) node.setGap(Gutter.All, style.gap);
   if (style.padding !== undefined) node.setPadding(Edge.All, style.padding);
 
-  if (style.flexGrow !== undefined) node.setFlexGrow(style.flexGrow);
-  if (style.flexShrink !== undefined) node.setFlexShrink(style.flexShrink);
-  if (style.flexBasis !== undefined) node.setFlexBasis(style.flexBasis);
-
   if (style.width !== undefined) node.setWidth(style.width);
   if (style.height !== undefined) node.setHeight(style.height);
-  if (style.minWidth !== undefined) node.setMinWidth(style.minWidth);
-  if (style.maxWidth !== undefined) node.setMaxWidth(style.maxWidth);
-  if (style.minHeight !== undefined) node.setMinHeight(style.minHeight);
-  if (style.maxHeight !== undefined) node.setMaxHeight(style.maxHeight);
+
+  applyItemAndBoxConstraints(node, style);
 }
 
 /**
@@ -185,35 +193,21 @@ function applyLeafSizing(
   // In a row, the cross axis is the height; in a column, it's the width.
   const crossIsWidth = parentDirection === 'column';
 
-  const explicitWidth = style?.width !== undefined;
-  const explicitHeight = style?.height !== undefined;
+  const w = style?.width;
+  const h = style?.height;
 
   // The cross-axis dimension yields to stretch only when not explicitly sized.
-  const widthYieldsToStretch = crossIsWidth && parentStretches && !explicitWidth;
-  const heightYieldsToStretch = !crossIsWidth && parentStretches && !explicitHeight;
+  const widthYieldsToStretch = crossIsWidth && parentStretches && w === undefined;
+  const heightYieldsToStretch = !crossIsWidth && parentStretches && h === undefined;
 
-  if (explicitWidth) {
-    node.setWidth(style!.width);
-  } else if (!widthYieldsToStretch) {
-    node.setWidth(intrinsic.w);
-  }
+  if (w !== undefined) node.setWidth(w);
+  else if (!widthYieldsToStretch) node.setWidth(intrinsic.w);
 
-  if (explicitHeight) {
-    node.setHeight(style!.height);
-  } else if (!heightYieldsToStretch) {
-    node.setHeight(intrinsic.h);
-  }
+  if (h !== undefined) node.setHeight(h);
+  else if (!heightYieldsToStretch) node.setHeight(intrinsic.h);
 
-  // Remaining flex/box props (skip the size props handled above).
-  if (style) {
-    if (style.flexGrow !== undefined) node.setFlexGrow(style.flexGrow);
-    if (style.flexShrink !== undefined) node.setFlexShrink(style.flexShrink);
-    if (style.flexBasis !== undefined) node.setFlexBasis(style.flexBasis);
-    if (style.minWidth !== undefined) node.setMinWidth(style.minWidth);
-    if (style.maxWidth !== undefined) node.setMaxWidth(style.maxWidth);
-    if (style.minHeight !== undefined) node.setMinHeight(style.minHeight);
-    if (style.maxHeight !== undefined) node.setMaxHeight(style.maxHeight);
-  }
+  // Remaining flex-item / min-max props (size props handled above).
+  if (style) applyItemAndBoxConstraints(node, style);
 }
 
 /**

@@ -184,9 +184,15 @@ export function useAiLayoutCarousel(node: BaseNode | undefined, active: boolean)
   const [yoga, setYoga] = useState<Yoga | null>(null);
   useEffect(() => {
     let alive = true;
-    loadYogaOnce().then((y) => {
-      if (alive) setYoga(y);
-    });
+    loadYogaOnce()
+      .then((y) => {
+        if (alive) setYoga(y);
+      })
+      .catch((err: unknown) => {
+        // WASM compile failed — leave `yoga` null so the carousel degrades to
+        // "no options" rather than throwing an unhandled rejection.
+        if (alive) console.warn('[ai-layouts] Yoga failed to load', err);
+      });
     return () => {
       alive = false;
     };
