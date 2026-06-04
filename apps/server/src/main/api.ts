@@ -2,6 +2,7 @@ import { loadConfig } from '../shared/config/env'
 import { composeContainer } from './compose'
 import { createServer } from '../platform/http/server'
 import { buildCaptureRouter } from '../features/capture/adapters/inbound/capture.http'
+import { buildStockPhotosRouter } from '../features/stock-photos/adapters/inbound/stock-photos.http'
 
 /**
  * Process entrypoint and composition root: load + validate config, compose the container, build the
@@ -11,7 +12,9 @@ import { buildCaptureRouter } from '../features/capture/adapters/inbound/capture
 async function main(): Promise<void> {
   const config = loadConfig()
   const container = composeContainer(config)
-  const rpcRouter = buildCaptureRouter()
+  // Both routers implement flat proc keys (`renderWebLayers`, `searchStockPhotos`), so the RPC
+  // routes never collide; merge them into one router for the feature-agnostic platform server.
+  const rpcRouter = { ...buildCaptureRouter(), ...buildStockPhotosRouter() }
   const app = createServer(config, container, rpcRouter)
 
   try {

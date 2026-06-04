@@ -12,6 +12,10 @@ const Schema = z.object({
   OPENAI_API_KEY: z.string().min(1).optional(),
   GOOGLE_API_KEY: z.string().min(1).optional(),
   MOONSHOT_API_KEY: z.string().min(1).optional(),
+  // Stock-photo provider keys — server-side ONLY (never VITE_/frontend) and OPTIONAL: the
+  // stock-photo BFF is a feature, so absence must not break boot. Read through `SecretsProvider`.
+  PEXELS_API_KEY: z.string().min(1).optional(),
+  UNSPLASH_ACCESS_KEY: z.string().min(1).optional(),
 })
 
 export interface AppConfig {
@@ -25,6 +29,8 @@ export interface AppConfig {
     openaiApiKey?: string
     googleApiKey?: string
     moonshotApiKey?: string
+    pexelsApiKey?: string
+    unsplashAccessKey?: string
   }
 }
 
@@ -48,6 +54,8 @@ export function parseConfig(raw: NodeJS.ProcessEnv | Record<string, unknown>): A
       openaiApiKey: e.OPENAI_API_KEY,
       googleApiKey: e.GOOGLE_API_KEY,
       moonshotApiKey: e.MOONSHOT_API_KEY,
+      pexelsApiKey: e.PEXELS_API_KEY,
+      unsplashAccessKey: e.UNSPLASH_ACCESS_KEY,
     },
   }
 }

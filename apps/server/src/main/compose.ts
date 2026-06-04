@@ -3,6 +3,7 @@ import type { AppConfig } from '../shared/config/env'
 import { createLogger } from '../shared/observability/logger'
 import { createEnvSecretsProvider } from '../shared/secrets/env-secrets-provider'
 import { registerCaptureModule } from '../features/capture/capture.module'
+import { registerStockPhotosModule } from '../features/stock-photos/stock-photos.module'
 
 /**
  * Build the root DI container: register `config` and a fallback root `logger` as values, then wire
@@ -25,5 +26,6 @@ export function composeContainer(config: AppConfig): AwilixContainer {
     secretsProvider: asValue(createEnvSecretsProvider(config)),
   })
   registerCaptureModule(container)
+  registerStockPhotosModule(container)
   return container
 }

@@ -17,6 +17,8 @@ export function createEnvSecretsProvider(config: AppConfig): SecretsProvider {
     MOONSHOT_API_KEY: config.secrets.moonshotApiKey,
     BROWSERBASE_API_KEY: config.capture.browserbaseApiKey,
     BROWSERBASE_PROJECT_ID: config.capture.browserbaseProjectId,
+    PEXELS_API_KEY: config.secrets.pexelsApiKey,
+    UNSPLASH_ACCESS_KEY: config.secrets.unsplashAccessKey,
   }
 
   const get = (name: SecretName): string | undefined => table[name]
