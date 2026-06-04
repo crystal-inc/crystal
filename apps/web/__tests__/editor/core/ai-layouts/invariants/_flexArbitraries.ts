@@ -1,5 +1,5 @@
 import { fc } from '@fast-check/vitest';
-import type { FlexNode, FlexStyle } from '@/features/editor/core/ai-layouts/resolveFlexTree';
+import type { FlexNode, FlexStyle } from '@repo/ai/experiments/alt-layouts';
 
 /**
  * Arbitraries for FLEX trees fed to `resolveFlexTree` (Yoga) — the NEW resolver.

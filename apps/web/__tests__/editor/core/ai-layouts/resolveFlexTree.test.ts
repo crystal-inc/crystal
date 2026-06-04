@@ -3,9 +3,9 @@ import type { Yoga } from 'yoga-layout/load';
 import {
   loadYogaOnce,
   resolveFlexTree,
-  type FlexNode,
   type LeafIntrinsic,
 } from '@/features/editor/core/ai-layouts/resolveFlexTree';
+import type { FlexNode } from '@repo/ai/experiments/alt-layouts';
 
 /**
  * Tests run against Yoga's ACTUAL computed output. Yoga init is async (WASM
@@ -114,13 +114,14 @@ describe('resolveFlexTree', () => {
     expect(b.x).toBe(200);
   });
 
-  it('prefers an explicit style width/height over the intrinsic size', () => {
+  it('sizes a leaf from its intrinsic size (no explicit width/height on the wire)', () => {
+    const intrinsic: LeafIntrinsic = () => ({ w: 250, h: 80 });
     const tree: FlexNode = {
       style: { flexDirection: 'row' },
-      children: [{ dataId: 'a', style: { width: 250, height: 80 } }],
+      children: [{ dataId: 'a' }],
     };
 
-    const out = resolveFlexTree(Yoga, tree, 400, 600, stubIntrinsic);
+    const out = resolveFlexTree(Yoga, tree, 400, 600, intrinsic);
 
     const a = out.get('a')!;
     expect(a.width).toBe(250);
