@@ -30,7 +30,7 @@
     "msdfgen-wasm": "^1.0.0",
     "pixi.js": "^8.18.1",
     "y-prosemirror": "catalog:prosemirror",
-    "yjs": "^13.6.30"
+    "yjs": "catalog:"
   },
   "devDependencies": {
     "@fast-check/vitest": "catalog:testing",
