@@ -60,6 +60,7 @@ import {
   createFakeShapeFactory,
   type FakeShape,
   freshRendererHarness,
+  makeFrame,
   makeRect,
 } from './invariants/_rendererArbitraries';
 
@@ -169,6 +170,69 @@ describe('NodeSyncRenderer + LocalScene integration', () => {
     // The render-time view sees the override.
     const shape = renderer.getShape(real.id) as unknown as FakeShape;
     expect(shape.lastNode.components.transform.x).toBe(100);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Incremental sync reconciles z-order (regression: rect covers text until reload)
+// ---------------------------------------------------------------------------
+//
+// The fast path (`syncTargeted`) used to APPEND a structurally-added shape to
+// the end of its parent container, ignoring its `sys:index` among siblings — so
+// a node inserted BEHIND others rendered ON TOP until a full resync (reload).
+// These guard that an incremental add lands at its scene-order position.
+
+function targetedDirty(ids: string[]): DirtyFlags {
+  return { ...emptyDirty(), isEmpty: false, nodes: new Set(ids) };
+}
+
+/** Map a container's children back to node ids by REFERENCE identity (the fake
+ *  rect containers are structurally identical, so `toEqual` can't tell them
+ *  apart — we must compare by `===`, which this id-mapping does). */
+function orderIds(renderer: NodeSyncRenderer, container: { children: unknown[] }, ids: string[]): string[] {
+  return container.children.map(
+    (cont) => ids.find((id) => (renderer.getShape(id) as unknown as FakeShape | undefined)?.container === cont) ?? '?',
+  );
+}
+
+describe('NodeSyncRenderer incremental z-order', () => {
+  it('places an incrementally-added ROOT node at its scene-order index, not appended on top', () => {
+    const { renderer, graph } = mountRendererWithLocalScene();
+
+    graph.addNode(makeRect('a'), null); // index 0
+    graph.addNode(makeRect('b'), null); // index 1
+    flushAll(renderer);
+
+    const container = renderer.getActivePageContainer() as unknown as { children: unknown[] };
+    expect(orderIds(renderer, container, ['a', 'b', 'c'])).toEqual(['a', 'b']);
+
+    // Insert C BETWEEN a and b (scene order a, c, b), then sync ONLY c.
+    graph.addNode(makeRect('c'), null, 1);
+    expect(graph.getRootIds()).toEqual(['a', 'c', 'b']); // precondition: scene order
+    renderer.update(targetedDirty(['c']));
+
+    // Pixi child order must match scene sibling order (a, c, b), NOT (a, b, c).
+    expect(orderIds(renderer, container, ['a', 'b', 'c'])).toEqual(['a', 'c', 'b']);
+  });
+
+  it('orders an incrementally-added CHILD inside a frame by scene index, not appended', () => {
+    const { renderer, graph } = mountRendererWithLocalScene();
+
+    graph.addNode(makeFrame('f'), null);
+    graph.addNode(makeRect('x', 'f'), 'f'); // index 0
+    graph.addNode(makeRect('z', 'f'), 'f'); // index 1
+    flushAll(renderer);
+
+    const childContainer = (renderer.getShape('f') as unknown as FakeShape).childContainer! as unknown as {
+      children: unknown[];
+    };
+    expect(orderIds(renderer, childContainer, ['x', 'y', 'z'])).toEqual(['x', 'z']);
+
+    // Insert Y between x and z, sync ONLY y.
+    graph.addNode(makeRect('y', 'f'), 'f', 1);
+    renderer.update(targetedDirty(['y']));
+
+    expect(orderIds(renderer, childContainer, ['x', 'y', 'z'])).toEqual(['x', 'y', 'z']);
   });
 });
 
