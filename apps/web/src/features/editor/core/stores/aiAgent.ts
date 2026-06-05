@@ -1,13 +1,49 @@
 import { create } from 'zustand';
 import type { InstallHandle, AgentEvent, LanguageModel } from '@repo/ai';
 import { runRenderAgent } from '@repo/ai/agent/render-agent';
+import { createNode } from '@repo/engine/nodes';
 import {
   createRenderAgentSceneAccess,
   renderAgentCommit,
 } from '@/features/editor/core/engine/renderAgentSceneAccess';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
 type RunAgentFn = InstallHandle['runAgent'];
+
+/** Width/height of the placeholder AI screen frame (a standard phone screen). */
+const AI_SCREEN_WIDTH = 390;
+const AI_SCREEN_HEIGHT = 844;
+/** World gap between existing content and the placeholder frame. */
+const AI_SCREEN_GAP = 100;
+
+/** Minimal AABB used by the placement helper. */
+export interface RootBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Compute the top-left world position for the placeholder AI screen frame so it
+ * sits BESIDE existing top-level content: just right of the right-most root's
+ * edge (+ gap), vertically aligned with the top-most root. With no roots, the
+ * canvas is empty → place at the world origin.
+ *
+ * Pure (host-agnostic) so it's unit-testable without the engine/doc.
+ */
+export function placeBesideRoots(rootBounds: readonly RootBounds[]): { x: number; y: number } {
+  if (rootBounds.length === 0) return { x: 0, y: 0 };
+  let maxRight = -Infinity;
+  let minTop = Infinity;
+  for (const b of rootBounds) {
+    maxRight = Math.max(maxRight, b.x + b.width);
+    minTop = Math.min(minTop, b.y);
+  }
+  return { x: maxRight + AI_SCREEN_GAP, y: minTop };
+}
 
 /**
  * Snapshot the user's live canvas selection as a plain id array, read straight
@@ -39,6 +75,67 @@ const aiLog = (...args: unknown[]): void => {
 };
 
 export type AgentStatus = 'idle' | 'running' | 'done' | 'error';
+
+/**
+ * Create an empty placeholder screen frame (390×844) on the active page root,
+ * positioned beside existing top-level content, committed so it's visible
+ * INSTANTLY — before the model's read-only preamble would otherwise leave the
+ * canvas blank. Returns the new frame id, or `null` if anything goes wrong
+ * (no graph/doc, throw) so generation proceeds without a target frame rather
+ * than being blocked.
+ */
+async function createPlaceholderFrame(): Promise<string | null> {
+  try {
+    const graph = useSceneStore.getState().graph;
+    const doc = getCurrentDoc();
+    if (!graph || !doc) return null;
+
+    const rootBounds: RootBounds[] = [];
+    for (const id of graph.getRootIds()) {
+      const node = graph.getNode(id);
+      if (node) rootBounds.push(node.components.transform);
+    }
+    const { x, y } = placeBesideRoots(rootBounds);
+
+    const frame = createNode('frame', {
+      transform: { x, y, width: AI_SCREEN_WIDTH, height: AI_SCREEN_HEIGHT },
+      // Transparent so the placeholder doesn't read as finished content; the
+      // theatre's comet border is the only chrome on it.
+      fills: { fills: [] },
+    });
+    frame.name = 'AI Screen';
+
+    await doc.atomic('AI: prepare canvas', () => {
+      graph.addNode(frame, null);
+    });
+    aiLog('placeholder frame created', frame.id, { x, y });
+    return frame.id;
+  } catch (err) {
+    console.warn('[ai] failed to create placeholder frame — proceeding without one', err);
+    return null;
+  }
+}
+
+/**
+ * Remove the placeholder frame IFF it's still empty after the run (the model
+ * ignored it / created its own top-level frame). If it has children, the model
+ * rendered into it — keep it. Fully guarded: cleanup must never throw.
+ */
+async function cleanupPlaceholderFrame(frameId: string): Promise<void> {
+  try {
+    const graph = useSceneStore.getState().graph;
+    const doc = getCurrentDoc();
+    if (!graph || !doc) return;
+    if (!graph.getNode(frameId)) return; // already gone
+    if (graph.getChildIds(frameId).length > 0) return; // model used it — keep
+    await doc.atomic('AI: cleanup', () => {
+      graph.removeNode(frameId);
+    });
+    aiLog('removed empty placeholder frame', frameId);
+  } catch (err) {
+    console.warn('[ai] failed to clean up placeholder frame', err);
+  }
+}
 
 /** Raw payload of an `inspiration-set` AgentEvent, stashed for the UI layer. */
 export interface InspirationSet {
@@ -195,6 +292,14 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
       lastInspirationSet: null,
     });
 
+    // Render-agent path only: pre-create an empty placeholder screen frame so
+    // the canvas shows something IMMEDIATELY (the model otherwise does ~13
+    // read-only tool calls before its first render → blank canvas feels stuck).
+    // The agent is told to render INTO it (parent_id); if it ignores it we
+    // remove the empty frame after the run. Never blocks generation: a failure
+    // yields `null` and the run proceeds with no target frame.
+    const targetFrameId = renderAgentModel ? await createPlaceholderFrame() : null;
+
     // Both paths yield the SAME `AgentEvent` stream, so the generation
     // indicator + inspiration-set drain below are pipeline-agnostic.
     const stream: AsyncIterable<AgentEvent> = renderAgentModel
@@ -207,6 +312,9 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
           // whatever screens the user has selected become the style source the
           // new generation should match (empty → no style ref).
           selectionIds: currentSelectionIds(),
+          // The placeholder frame the model should build inside (undefined if
+          // creation failed → falls back to the model's own top-level frame).
+          targetFrameId: targetFrameId ?? undefined,
           signal: controller.signal,
         })
       : runAgentFn!({ prompt, signal: controller.signal });
@@ -248,6 +356,11 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
         events: [...s.events, { type: 'error', message: err instanceof Error ? err.message : String(err) }],
         controller: null,
       }));
+    } finally {
+      // Remove the placeholder frame if the model never rendered into it
+      // (success OR error). No-op when it has children (the model used it) or
+      // when no frame was created. Guarded internally — never throws.
+      if (targetFrameId) await cleanupPlaceholderFrame(targetFrameId);
     }
   },
 
