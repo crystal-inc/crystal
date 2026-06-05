@@ -242,9 +242,19 @@ async function generate(req: SdfGenRequest): Promise<SdfGenResponse> {
     });
 
     if (result === null) {
-      // No outline (whitespace, .notdef). Emit a zero-extent metrics entry
-      // so the slice's parallel arrays stay aligned; downstream consumers
-      // skip zero-size cells.
+      // No outline (whitespace, .notdef). Emit a zero-extent metrics entry so
+      // the slice's parallel arrays stay aligned; downstream consumers skip the
+      // zero-size cell. CRITICAL: a space still has a real horizontal advance —
+      // msdfgen returns null for it (nothing to rasterize), but if we report
+      // xAdvance: 0 the line cursor never moves past spaces and every word in
+      // the run collapses together. The bundled static atlas (msdf-bmfont-xml)
+      // carries the real advance; the dynamic baker must too. Read it from
+      // harfbuzz — which has the font loaded — and convert design units → the
+      // same sdfSize-pixel space inked glyphs use (inked advance is
+      // `emFraction * sdfSize`, and emFraction = advance / upem).
+      const upem = cf.hbFace.upem;
+      const hbAdvance = hbGid !== undefined && hbGid !== 0 ? hbFont.glyphHAdvance(hbGid) : 0;
+      const xAdvance = upem > 0 ? (hbAdvance / upem) * req.sdfSize : 0;
       offsets[i] = totalBytes;
       bitmaps[i] = null;
       metrics[i] = {
@@ -253,7 +263,7 @@ async function generate(req: SdfGenRequest): Promise<SdfGenResponse> {
         height: 0,
         xOffset: 0,
         yOffset: 0,
-        xAdvance: 0,
+        xAdvance,
       };
       continue;
     }

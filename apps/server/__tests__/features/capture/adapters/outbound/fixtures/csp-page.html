@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!--
+      Strict CSP with no 'unsafe-inline' in script-src. This is what stripe, github, and many
+      banks/SaaS ship. Without `bypassCSP: true` on the capture context, the adapter's
+      `addScriptTag({ content })` injection of the extractor bundle is blocked and the whole
+      capture throws. This fixture is the regression guard for that.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"
+    />
+    <title>Strict CSP fixture</title>
+    <style>
+      body { margin: 0; font-family: Arial, sans-serif; background: #ffffff; }
+      h1 { margin: 16px; font-size: 28px; color: #111111; }
+      .card { margin: 16px; width: 200px; height: 80px; background: #0a7d55; border-radius: 8px; }
+    </style>
+  </head>
+  <body>
+    <h1>Strict CSP page</h1>
+    <div class="card"></div>
+  </body>
+</html>

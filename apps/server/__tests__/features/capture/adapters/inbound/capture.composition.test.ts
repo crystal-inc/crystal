@@ -4,7 +4,7 @@ import type { CaptureResult } from '@repo/api-contracts'
 import type { FastifyInstance } from 'fastify'
 import { composeContainer } from '@/main/compose'
 import { createServer } from '@/platform/http/server'
-import { buildCaptureRouter } from '@/features/capture/adapters/inbound/capture.http'
+import { buildRpcRouter } from '@/main/router'
 import type { AppConfig } from '@/shared/config/env'
 
 const fakeResult: CaptureResult = {
@@ -24,16 +24,16 @@ const fakeResult: CaptureResult = {
   metrics: { captureMs: 1, viewportWidth: 1440 },
 }
 
-// Dummy creds are safe: we override `browserCapture`, so Browserbase is never contacted.
+// We override `browserCapture` with a fake, so no real Chromium is ever launched.
 const testConfig: AppConfig = {
   env: 'test',
   port: 0,
   logLevel: 'error',
-  capture: { browserbaseApiKey: 'dummy', browserbaseProjectId: 'dummy' },
+  corsOrigins: [],
   secrets: {},
 }
 
-const RPC_URL = '/rpc/renderWebLayers'
+const RPC_URL = '/rpc/capture/renderWebLayers'
 
 let app: FastifyInstance | undefined
 
@@ -55,7 +55,7 @@ describe('capture composition (real DI wiring)', () => {
     expect(container.resolve('captureWebPageUseCase')).toBeTypeOf('function')
     expect(container.resolve('logger')).toBeDefined()
 
-    app = createServer(testConfig, container, buildCaptureRouter())
+    app = createServer(container, buildRpcRouter())
 
     // The handler resolves the use-case from `req.diScope`, which inherits the composed container
     // (including the `browserCapture` override). A 200 proves the full scoped resolution chain.

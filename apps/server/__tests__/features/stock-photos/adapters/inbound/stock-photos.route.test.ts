@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { SearchStockPhotosResult } from '@repo/api-contracts'
 import type { FastifyInstance } from 'fastify'
 import { createServer } from '@/platform/http/server'
-import { buildStockPhotosRouter } from '@/features/stock-photos/adapters/inbound/stock-photos.http'
+import { buildRpcRouter } from '@/main/router'
 import { createSearchStockPhotosUseCase } from '@/features/stock-photos/application/search-stock-photos.usecase'
 import { NoStockPhotoProviderError } from '@/features/stock-photos/domain/stock-photo.errors'
 import { createLogger } from '@/shared/observability/logger'
@@ -17,18 +17,22 @@ const testConfig: AppConfig = {
   env: 'test',
   port: 0,
   logLevel: 'error',
-  capture: { browserbaseApiKey: 'dummy', browserbaseProjectId: 'dummy' },
+  corsOrigins: [],
   secrets: {},
 }
 
-// Implementing `apiContract.stockPhotos` makes the proc key the bare `searchStockPhotos`.
-const RPC_URL = '/rpc/searchStockPhotos'
+// The root router mounts each feature namespaced (`{ stockPhotos: … }`), so the proc path mirrors
+// `apiContract`: `POST /rpc/stockPhotos/searchStockPhotos`.
+const RPC_URL = '/rpc/stockPhotos/searchStockPhotos'
 
 const validInput = { query: 'mountain', orientation: 'landscape', perPage: 5 }
 
 function buildTestContainer(): AwilixContainer {
   const container = createContainer()
-  container.register({ logger: asValue(createLogger('silent')) })
+  container.register({
+    config: asValue(testConfig),
+    logger: asValue(createLogger('silent')),
+  })
   return container
 }
 
@@ -43,7 +47,7 @@ describe('stock-photos RPC route', () => {
   it('happy path: returns 200 with the photos (RPC `json` wrapper)', async () => {
     const container = buildTestContainer()
     container.register({ searchStockPhotosUseCase: asValue(async () => fakeResult) })
-    app = createServer(testConfig, container, buildStockPhotosRouter())
+    app = createServer(container, buildRpcRouter())
 
     const res = await app.inject({ method: 'POST', url: RPC_URL, payload: { json: validInput } })
 
@@ -65,7 +69,7 @@ describe('stock-photos RPC route', () => {
         }),
       ),
     })
-    app = createServer(testConfig, container, buildStockPhotosRouter())
+    app = createServer(container, buildRpcRouter())
 
     const res = await app.inject({ method: 'POST', url: RPC_URL, payload: { json: validInput } })
 

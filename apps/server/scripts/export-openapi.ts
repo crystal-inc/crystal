@@ -3,7 +3,7 @@
  *
  * This is the non-TS escape hatch: TypeScript consumers use the typed RPC
  * client, while other languages consume this generated OpenAPI document.
- * Run via `pnpm --filter @repo/server export:openapi`. The output is a build
+ * Run via `pnpm server:export:openapi`. The output is a build
  * artifact (gitignored), so regenerate it whenever the contract changes.
  */
 import { writeFileSync } from 'node:fs'

@@ -7,10 +7,12 @@ export type SecretName =
   | 'OPENAI_API_KEY'
   | 'GOOGLE_API_KEY'
   | 'MOONSHOT_API_KEY'
-  | 'BROWSERBASE_API_KEY'
-  | 'BROWSERBASE_PROJECT_ID'
+  // Stock-photo provider keys — server-side only, OPTIONAL: the stock-photo BFF is a feature.
   | 'PEXELS_API_KEY'
   | 'UNSPLASH_ACCESS_KEY'
+  // Billing (Stripe) secrets — server-side only, OPTIONAL until the billing feature is wired.
+  | 'STRIPE_API_KEY'
+  | 'STRIPE_WEBHOOK_SECRET'
 
 /** Source-agnostic secret accessor. Env-backed now; a Vault/AWS-SM adapter can drop in later. */
 export interface SecretsProvider {

@@ -17,7 +17,8 @@ const os = implement(apiContract.stockPhotos).$context<StockPhotosRouterContext>
  * carrying the SAME stable `code` + HTTP status. The provider API keys never leave the server — the
  * client receives only public CDN photo URLs.
  *
- * Derived RPC route (RPCHandler under prefix `/rpc`): `POST /rpc/searchStockPhotos`.
+ * This builds the stock-photos SUB-router (`{ searchStockPhotos }`); `main/router.ts` nests it
+ * under `stockPhotos`, so the RPCHandler (prefix `/rpc`) serves `POST /rpc/stockPhotos/searchStockPhotos`.
  */
 export function buildStockPhotosRouter() {
   return os.router({

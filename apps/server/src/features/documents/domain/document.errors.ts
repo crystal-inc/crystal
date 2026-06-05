@@ -1,0 +1,39 @@
+import { AppError } from '../../../shared/errors/base-error'
+
+/**
+ * Documents-feature domain errors. Each extends the cross-cutting `AppError` base and carries a
+ * stable `code` + the HTTP status the transport maps it to.
+ *
+ * SKELETON: declarations only.
+ */
+
+/** No document with the given id exists (or the actor may not see it). */
+export class DocumentNotFoundError extends AppError {
+  readonly code = 'DOCUMENT_NOT_FOUND'
+  readonly httpStatus = 404
+}
+
+/** A typed command failed a semantic validation / permission check and was NOT applied. */
+export class CommandRejectedError extends AppError {
+  readonly code = 'COMMAND_REJECTED'
+  readonly httpStatus = 422
+}
+
+/** The command's `baseServerSeq` is stale — another writer advanced the document (optimistic
+ *  concurrency conflict). The client resyncs and may rebase. */
+export class VersionConflictError extends AppError {
+  readonly code = 'VERSION_CONFLICT'
+  readonly httpStatus = 409
+}
+
+/** A snapshot/op-log could not be migrated to the current schema/protocol version on load. */
+export class MigrationFailedError extends AppError {
+  readonly code = 'MIGRATION_FAILED'
+  readonly httpStatus = 500
+}
+
+/** A raw (non-command) update was rejected by a coarse pre-apply check (size/permission/rate). */
+export class UpdateRejectedError extends AppError {
+  readonly code = 'UPDATE_REJECTED'
+  readonly httpStatus = 422
+}

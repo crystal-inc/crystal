@@ -4,7 +4,7 @@ import type { SearchStockPhotosResult } from '@repo/api-contracts'
 import type { FastifyInstance } from 'fastify'
 import { composeContainer } from '@/main/compose'
 import { createServer } from '@/platform/http/server'
-import { buildStockPhotosRouter } from '@/features/stock-photos/adapters/inbound/stock-photos.http'
+import { buildRpcRouter } from '@/main/router'
 import type { AppConfig } from '@/shared/config/env'
 
 const fakeResult: SearchStockPhotosResult = {
@@ -15,11 +15,11 @@ const testConfig: AppConfig = {
   env: 'test',
   port: 0,
   logLevel: 'error',
-  capture: { browserbaseApiKey: 'dummy', browserbaseProjectId: 'dummy' },
+  corsOrigins: [],
   secrets: {},
 }
 
-const RPC_URL = '/rpc/searchStockPhotos'
+const RPC_URL = '/rpc/stockPhotos/searchStockPhotos'
 
 let app: FastifyInstance | undefined
 
@@ -37,7 +37,7 @@ describe('stock-photos composition (real DI wiring)', () => {
 
     expect(container.resolve('searchStockPhotosUseCase')).toBeTypeOf('function')
 
-    app = createServer(testConfig, container, buildStockPhotosRouter())
+    app = createServer(container, buildRpcRouter())
 
     const res = await app.inject({
       method: 'POST',
