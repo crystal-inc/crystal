@@ -24,13 +24,21 @@ function SparkleIcon() {
  *  sample is replaying) and slides back out when done. The three dots bounce as
  *  a typing indicator. No generation → nothing renders. */
 export function PrimaryTopBar() {
-  const { generating } = useAiAgent();
+  const { generating, currentStatus } = useAiAgent();
   const [mounted, setMounted] = useState(generating);
   const [shown, setShown] = useState(generating);
+  // Retain the last non-null status so the bar keeps its label while sliding out
+  // (currentStatus resets to null on done before the exit transition finishes).
+  const [lastStatus, setLastStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (currentStatus) setLastStatus(currentStatus);
+  }, [currentStatus]);
 
   useEffect(() => {
     if (generating) {
       setMounted(true);
+      setLastStatus(null);
       // Mount parked off-right, then flip to shown on the next frame so the
       // transform transition actually runs (slide-in).
       const id = requestAnimationFrame(() => setShown(true));
@@ -44,6 +52,10 @@ export function PrimaryTopBar() {
 
   if (!mounted) return null;
 
+  // Live narration of what the agent is doing; falls back to "Starting…" before
+  // the first labelled tool call, and retains the last label while sliding out.
+  const statusText = currentStatus ?? lastStatus ?? 'Starting…';
+
   return (
     <div
       className="transition-[transform,opacity] ease-out"
@@ -54,8 +66,11 @@ export function PrimaryTopBar() {
       }}
     >
       <Glass>
-        <div className="flex h-[50px] w-[200px] items-center justify-between rounded-[18px] px-5 text-ai">
+        <div className="flex h-[50px] w-[260px] items-center gap-3 rounded-[18px] px-5 text-ai">
           <SparkleIcon />
+          <span className="flex-1 truncate text-sm font-medium" aria-live="polite">
+            {statusText}
+          </span>
           <div className="flex items-center gap-1.5">
             {DOT_DELAYS_MS.map((delay) => (
               <span
