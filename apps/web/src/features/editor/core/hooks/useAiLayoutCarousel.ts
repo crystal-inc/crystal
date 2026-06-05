@@ -2,19 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cloneNode, type BaseNode } from '@repo/engine/nodes';
 import { deepCloneSubtree, type LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { generateId } from '@repo/shared';
-import type { AltLayoutOption } from '@repo/ai/experiments/alt-layouts';
 import { getActiveLocalScene } from '@/features/editor/core/engine/activeLocalScene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useAiLayoutsStore, type AiLayoutsStatus } from '@/features/editor/core/stores/aiLayouts';
-import {
-  resolveFlexTree,
-  loadYogaOnce,
-  type FlexBox as Box,
-  type Yoga,
-} from '@/features/editor/core/ai-layouts/resolveFlexTree';
-import { makeLeafIntrinsic } from '@/features/editor/core/ai-layouts/measureLeafSize';
-import { validateLayout } from '@/features/editor/core/ai-layouts/validateLayout';
-import { rankLayouts, type LayoutCandidate } from '@/features/editor/core/ai-layouts/rankLayouts';
+import { loadYogaOnce, type FlexBox as Box, type Yoga } from '@/features/editor/core/ai-layouts/resolveFlexTree';
+import { resolveOptions } from '@/features/editor/core/ai-layouts/resolveOptions';
 
 /**
  * World-units gap between the source frame and the preview ghost. Exported so
@@ -35,75 +27,10 @@ interface GhostSet {
   frameId: string;
 }
 
-/** A ranked option paired with the resolved, frame-local pixel boxes the
- *  carousel places its child ghosts at. Cached per fresh options set so
- *  staging / transitions reuse the same resolution instead of re-running the
- *  flex pass every frame. */
-interface ResolvedOption {
-  option: AltLayoutOption;
-  bounds: ReadonlyMap<string, Box>;
-}
-
 /** The ghost slot's x in the source's parent-local space (one gap to the right). */
 function slotXOf(node: BaseNode): number {
   const t = node.components.transform;
   return t.x + t.width + AI_GHOST_FRAME_GAP;
-}
-
-/**
- * Resolve, validate, and rank a fresh option set against the source frame. Each
- * option's `tree` (a CSS-flex element tree) is resolved to frame-local boxes by
- * Yoga, then validated. Yoga flex never overlaps or scatters siblings, so an
- * option either validates clean (kept) or fails (dropped with a warning) — there
- * is no clamp-repair branch any more. The survivors are ordered best→worst by
- * `rankLayouts` (and echoes / near-duplicates pruned). Returns the kept options
- * paired with their bounds, ready for `buildGhostSet`.
- */
-function resolveOptions(
-  yoga: Yoga,
-  graph: SceneGraph,
-  source: BaseNode,
-  options: readonly AltLayoutOption[],
-): ResolvedOption[] {
-  const t = source.components.transform;
-  const frameW = t.width;
-  const frameH = t.height;
-  const getLeafIntrinsic = makeLeafIntrinsic(graph);
-
-  const childIds = graph.getChildIds(source.id);
-  const expectedIds = new Set(childIds);
-
-  const candidates: LayoutCandidate[] = [];
-  const boundsByOption = new Map<AltLayoutOption, ReadonlyMap<string, Box>>();
-  for (const option of options) {
-    const bounds: ReadonlyMap<string, Box> = resolveFlexTree(
-      yoga,
-      option.tree,
-      frameW,
-      frameH,
-      getLeafIntrinsic,
-    );
-    const { ok, errors } = validateLayout(bounds, expectedIds);
-
-    if (!ok) {
-      console.warn('[ai-layouts] dropped invalid option', option.strategyName, errors);
-      continue;
-    }
-
-    candidates.push({ option, bounds });
-    boundsByOption.set(option, bounds);
-  }
-
-  // Original arrangement (current child transform boxes) — the dissimilarity
-  // baseline `rankLayouts` scores against.
-  const original = new Map<string, Box>();
-  for (const child of graph.getChildren(source.id)) {
-    const ct = child.components.transform;
-    original.set(child.id, { x: ct.x, y: ct.y, width: ct.width, height: ct.height });
-  }
-
-  const ranked = rankLayouts(candidates, original, frameW, frameH);
-  return ranked.map((option) => ({ option, bounds: boundsByOption.get(option)! }));
 }
 
 /**
@@ -171,6 +98,7 @@ export interface AiLayoutCarousel {
 export function useAiLayoutCarousel(node: BaseNode | undefined, active: boolean): AiLayoutCarousel {
   const status = useAiLayoutsStore((s) => s.status);
   const options = useAiLayoutsStore((s) => s.options);
+  const atoms = useAiLayoutsStore((s) => s.atoms);
   const storeFrameId = useAiLayoutsStore((s) => s.frameId);
 
   const [index, setIndex] = useState(0);
@@ -204,8 +132,8 @@ export function useAiLayoutCarousel(node: BaseNode | undefined, active: boolean)
   const resolved = useMemo(() => {
     if (!yoga) return [];
     const graph = useSceneStore.getState().graph;
-    return graph && node?.type === 'frame' ? resolveOptions(yoga, graph, node, options) : [];
-  }, [yoga, options, node]);
+    return graph && node?.type === 'frame' ? resolveOptions(yoga, graph, node, options, atoms) : [];
+  }, [yoga, options, atoms, node]);
 
   // Reset to the first option when a fresh option SET arrives — during render
   // (React's "adjust state when a prop changes" idiom), not in an effect.

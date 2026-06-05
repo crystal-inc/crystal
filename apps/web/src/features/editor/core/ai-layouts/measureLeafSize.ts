@@ -1,12 +1,8 @@
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent } from '@repo/engine/nodes';
 import { layoutTextDoc } from '@repo/renderer/shapes/text/layout';
-
-/** Intrinsic content size of a leaf, in frame-local pixels. */
-export interface LeafIntrinsic {
-  w: number;
-  h: number;
-}
+import type { Atom } from '@repo/ai/experiments/alt-layouts';
+import type { LeafIntrinsic } from './resolveFlexTree';
 
 // Auto-width intrinsic measure: size-to-content on the inline axis, no wrap,
 // no truncation. A large box means nothing the layout pass would wrap/clip
@@ -30,9 +26,7 @@ const HUGE_BOX = 1e6;
  * align:stretch), so there is no per-leaf hug/fill/fixed mode any more: every
  * text leaf gets the grow-to-content measure and Yoga decides the rest.
  */
-export function makeLeafIntrinsic(
-  graph: SceneGraphLike,
-): (dataId: string) => LeafIntrinsic {
+export function makeLeafIntrinsic(graph: SceneGraphLike): LeafIntrinsic {
   return (dataId: string) => {
     const node = graph.getNode(dataId);
     if (!node) return { w: 0, h: 0 };
@@ -51,5 +45,23 @@ export function makeLeafIntrinsic(
 
     const { width, height } = node.components.transform;
     return { w: width, h: height };
+  };
+}
+
+/**
+ * Intrinsic size for an ATOM leaf: its block bounds (the rigid block size).
+ *
+ * The model's flex tree now references ATOM ids as leaves (not child ids), so
+ * the resolver measures each leaf against its atom's union bounds — the atom is
+ * a rigid block Yoga places as a unit, never sized below its content. The
+ * resolved atom boxes are later expanded back to per-member boxes by
+ * `expandAtomsToMembers` (a rigid translate), so atom ids never reach the
+ * member-keyed rank / validate / build stages.
+ */
+export function makeAtomIntrinsic(atoms: readonly Atom[]): LeafIntrinsic {
+  const byId = new Map(atoms.map((a) => [a.id, a.bounds] as const));
+  return (atomId: string) => {
+    const b = byId.get(atomId);
+    return b ? { w: b.width, h: b.height } : { w: 0, h: 0 };
   };
 }
