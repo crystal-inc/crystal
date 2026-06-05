@@ -45,6 +45,17 @@ export interface InspirationSet {
   mainFrameId: string;
 }
 
+/**
+ * Pure reducer: given the prior live status and the next AgentEvent, return the
+ * status the banner should show. An `applying` event with a friendly `label`
+ * (emitted by the render-agent per tool call) advances the status; every other
+ * event leaves it unchanged. Exported for testing.
+ */
+export function reduceCurrentStatus(prev: string | null, event: AgentEvent): string | null {
+  if (event.type === 'applying' && event.label) return event.label;
+  return prev;
+}
+
 interface AiAgentState {
   /**
    * AI mode — single source of truth for "the user is talking to the AI".
@@ -76,6 +87,14 @@ interface AiAgentState {
    */
   replaying: boolean;
   events: AgentEvent[];
+  /**
+   * Friendly live status of what the agent is doing RIGHT NOW (e.g. "Building
+   * Header…", "Adjusting layout…"). Driven by the render-agent's per-tool-call
+   * `applying` event labels. `null` before the first labelled event and whenever
+   * idle. The generation banner narrates this so the multi-minute run never
+   * looks frozen.
+   */
+  currentStatus: string | null;
   prompt: string;
   controller: AbortController | null;
   /**
@@ -98,6 +117,8 @@ interface AiAgentState {
   clear: () => void;
   /** Mark the stashed inspiration set consumed so it opens the session once. */
   consumeInspirationSet: () => void;
+  /** Pure status reducer, exposed on the store for focused testing. */
+  reduceCurrentStatus: (prev: string | null, event: AgentEvent) => string | null;
 }
 
 /**
@@ -112,9 +133,12 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
   status: 'idle',
   replaying: false,
   events: [],
+  currentStatus: null,
   prompt: '',
   controller: null,
   lastInspirationSet: null,
+
+  reduceCurrentStatus,
 
   setAiMode: (on) => set({ aiMode: on }),
   toggleAiMode: () => set((s) => ({ aiMode: !s.aiMode })),
@@ -162,7 +186,14 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
     const path = renderAgentModel ? 'render-agent' : 'legacy runAgent';
     aiLog(`generating via ${path}: "${prompt.slice(0, 80)}${prompt.length > 80 ? '…' : ''}"`);
     const controller = new AbortController();
-    set({ status: 'running', events: [], prompt, controller, lastInspirationSet: null });
+    set({
+      status: 'running',
+      events: [],
+      currentStatus: null,
+      prompt,
+      controller,
+      lastInspirationSet: null,
+    });
 
     // Both paths yield the SAME `AgentEvent` stream, so the generation
     // indicator + inspiration-set drain below are pipeline-agnostic.
@@ -189,6 +220,7 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
         else aiLog('event', event.type, event);
         set((s) => ({
           events: [...s.events, event],
+          currentStatus: reduceCurrentStatus(s.currentStatus, event),
           lastInspirationSet:
             event.type === 'inspiration-set'
               ? { mainFrameId: event.mainFrameId }
@@ -207,11 +239,12 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
             'and the Network tab for the provider request.',
         );
       }
-      set({ status: errored ? 'error' : 'done', controller: null });
+      set({ status: errored ? 'error' : 'done', currentStatus: null, controller: null });
     } catch (err) {
       console.error('[ai] generation threw:', err);
       set((s) => ({
         status: 'error',
+        currentStatus: null,
         events: [...s.events, { type: 'error', message: err instanceof Error ? err.message : String(err) }],
         controller: null,
       }));
@@ -220,10 +253,11 @@ export const useAiAgentStore = create<AiAgentState>((set, get) => ({
 
   stop: () => {
     get().controller?.abort();
-    set({ controller: null });
+    set({ currentStatus: null, controller: null });
   },
 
-  clear: () => set({ status: 'idle', events: [], prompt: '', lastInspirationSet: null }),
+  clear: () =>
+    set({ status: 'idle', events: [], currentStatus: null, prompt: '', lastInspirationSet: null }),
 
   consumeInspirationSet: () => set({ lastInspirationSet: null }),
 }));
