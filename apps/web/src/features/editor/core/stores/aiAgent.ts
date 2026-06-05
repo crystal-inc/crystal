@@ -2,6 +2,9 @@ import { create } from 'zustand';
 import type { InstallHandle, AgentEvent, LanguageModel } from '@repo/ai';
 import { runRenderAgent } from '@repo/ai/agent/render-agent';
 import { createNode } from '@repo/engine/nodes';
+import type { BaseNode } from '@repo/engine/nodes';
+import { fitBoundsToViewport } from '@repo/engine/geometry';
+import type { RGBA } from '@repo/paint';
 import {
   createRenderAgentSceneAccess,
   renderAgentCommit,
@@ -9,6 +12,8 @@ import {
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 
 type RunAgentFn = InstallHandle['runAgent'];
 
@@ -17,6 +22,13 @@ const AI_SCREEN_WIDTH = 390;
 const AI_SCREEN_HEIGHT = 844;
 /** World gap between existing content and the placeholder frame. */
 const AI_SCREEN_GAP = 100;
+/** Rounded-card corner radius so the placeholder reads as a screen, not a box. */
+const AI_SCREEN_CORNER_RADIUS = 24;
+/**
+ * Neutral dark surface (#1C1C1E) so the placeholder reads as a SOLID loading
+ * card on the dot-grid canvas — not a hollow outline. RGBA channels are 0–1.
+ */
+const AI_SCREEN_FILL_COLOR: RGBA = { r: 0.11, g: 0.11, b: 0.118, a: 1 };
 
 /** Minimal AABB used by the placement helper. */
 export interface RootBounds {
@@ -43,6 +55,59 @@ export function placeBesideRoots(rootBounds: readonly RootBounds[]): { x: number
     minTop = Math.min(minTop, b.y);
   }
   return { x: maxRight + AI_SCREEN_GAP, y: minTop };
+}
+
+/**
+ * The slice of `SceneGraph` the placement helper reads. Kept minimal so the
+ * helper is unit-testable with a hand-rolled stub (no engine/doc needed).
+ */
+export interface PlacementGraphReader {
+  getNode(id: string): BaseNode | undefined;
+  getAncestors(id: string): BaseNode[];
+  getRootIds(): readonly string[];
+}
+
+/**
+ * Resolve the top-level (root-most) ancestor of `id` — the frame the user is
+ * really referencing when they select something nested. Returns the node itself
+ * when it's already a root or missing from the graph.
+ */
+function resolveTopLevelNode(
+  graph: PlacementGraphReader,
+  id: string,
+): BaseNode | undefined {
+  const node = graph.getNode(id);
+  if (!node) return undefined;
+  const ancestors = graph.getAncestors(id);
+  // getAncestors walks parent→…→root; the last entry is the root-most ancestor.
+  return ancestors.length > 0 ? ancestors[ancestors.length - 1] : node;
+}
+
+/**
+ * Compute the placeholder's top-left world position, PREFERRING the user's
+ * selection: place the new screen just right of the FIRST selected node's
+ * top-level frame ancestor (`refRight + gap`, aligned to `refTop`) so it lands
+ * next to what the user is referencing. Falls back to {@link placeBesideRoots}
+ * when there's no selection (or the selected node can't be resolved).
+ *
+ * Reads through {@link PlacementGraphReader} so it's pure + unit-testable.
+ */
+export function placeBesidePreferringSelection(
+  graph: PlacementGraphReader,
+  selectedIds: readonly string[],
+): { x: number; y: number } {
+  const ref = selectedIds.length > 0 ? resolveTopLevelNode(graph, selectedIds[0]) : undefined;
+  if (ref) {
+    const { x, y, width } = ref.components.transform;
+    return { x: x + width + AI_SCREEN_GAP, y };
+  }
+  // No selection (or unresolvable) → sit beside existing top-level content.
+  const rootBounds: RootBounds[] = [];
+  for (const id of graph.getRootIds()) {
+    const node = graph.getNode(id);
+    if (node) rootBounds.push(node.components.transform);
+  }
+  return placeBesideRoots(rootBounds);
 }
 
 /**
@@ -90,18 +155,21 @@ async function createPlaceholderFrame(): Promise<string | null> {
     const doc = getCurrentDoc();
     if (!graph || !doc) return null;
 
-    const rootBounds: RootBounds[] = [];
-    for (const id of graph.getRootIds()) {
-      const node = graph.getNode(id);
-      if (node) rootBounds.push(node.components.transform);
-    }
-    const { x, y } = placeBesideRoots(rootBounds);
+    // Place beside the user's selected reference (its right edge), falling back
+    // to "beside existing top-level content" when nothing is selected.
+    const { x, y } = placeBesidePreferringSelection(graph, currentSelectionIds());
 
     const frame = createNode('frame', {
       transform: { x, y, width: AI_SCREEN_WIDTH, height: AI_SCREEN_HEIGHT },
-      // Transparent so the placeholder doesn't read as finished content; the
-      // theatre's comet border is the only chrome on it.
-      fills: { fills: [] },
+      // Solid neutral surface so it reads as a SOLID loading card (not a hollow
+      // outline) while the model renders into it; rounded so it looks like a
+      // screen. Cleaned up afterwards if the model never renders into it.
+      fills: {
+        fills: [
+          { paint: { type: 'solid', color: { ...AI_SCREEN_FILL_COLOR } }, opacity: 1, visible: true },
+        ],
+      },
+      cornerRadius: { cornerRadius: AI_SCREEN_CORNER_RADIUS },
     });
     frame.name = 'AI Screen';
 
@@ -109,10 +177,31 @@ async function createPlaceholderFrame(): Promise<string | null> {
       graph.addNode(frame, null);
     });
     aiLog('placeholder frame created', frame.id, { x, y });
+
+    // Pan/zoom the canvas to the placeholder so the user SEES it appear right
+    // where the generation will happen. Guarded — focus must never block the run.
+    focusViewportOnBounds({ x, y, width: AI_SCREEN_WIDTH, height: AI_SCREEN_HEIGHT });
+
     return frame.id;
   } catch (err) {
     console.warn('[ai] failed to create placeholder frame — proceeding without one', err);
     return null;
+  }
+}
+
+/**
+ * Smoothly animate the canvas viewport to frame a world-bounds rect (mirrors
+ * `workspaceControls.focusBounds`). Best-effort: a missing canvas size or any
+ * throw is swallowed so it can never block generation.
+ */
+function focusViewportOnBounds(bounds: { x: number; y: number; width: number; height: number }): void {
+  try {
+    const { width, height } = useCanvasViewportSizeStore.getState();
+    if (width === 0 || height === 0) return;
+    const target = fitBoundsToViewport(bounds, { width, height });
+    useViewportStore.getState().animateTo(target);
+  } catch (err) {
+    aiLog('viewport focus failed (non-fatal)', err);
   }
 }
 
