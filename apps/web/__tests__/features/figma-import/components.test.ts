@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { convertFigmaTree, buildComponentLibrary } from '../convertNode';
+import { convertFigmaTree, buildComponentLibrary } from '@/features/figma-import/convertNode';
 import { treeNode } from './_fixtures';
 import { hasComponent } from '@repo/engine/nodes';
-import type { FigmaGUID } from '../parseFigFile';
+import type { FigmaGUID } from '@/features/figma-import/parseFigFile';
 
 function makeGuid(localID: number): FigmaGUID {
   return { sessionID: 0, localID };
@@ -212,7 +212,7 @@ describe('cross-canvas instance flatten (task 5)', () => {
     expect(glyph!.parentId).toBe(inst.id);
   });
 
-  it('keeps an INSTANCE whose component is on the SAME canvas (resolved, not flattened)', () => {
+  it('flattens an INSTANCE whose component is on the SAME canvas to editable content', () => {
     const compGuid = makeGuid(60);
     const component = treeNode('COMPONENT', 'SameComp', { guid: compGuid, size: { x: 24, y: 24 } }, [
       treeNode('RECTANGLE', 'g', {}),
@@ -223,7 +223,11 @@ describe('cross-canvas instance flatten (task 5)', () => {
     const { nodes } = convertFigmaTree([component, instance], [], new Map(), library);
 
     const inst = nodes.find((n) => n.name === 'SameUse')!;
-    expect(hasComponent(inst, 'instance'), 'same-canvas instance stays an instance').toBe(true);
+    // Imported instances are inlined as editable vector content (not kept as a
+    // non-selectable texture-snapshot instance) — same-canvas included.
+    expect(hasComponent(inst, 'instance'), 'same-canvas instance is flattened, not kept as an instance').toBe(false);
+    const inlined = nodes.find((n) => n.name === 'g' && n.parentId === inst.id);
+    expect(inlined, "the component's content is inlined as an editable child").toBeDefined();
   });
 });
 

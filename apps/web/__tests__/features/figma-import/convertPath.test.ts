@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { convertPath, convertVectorPath } from '../convertPath';
-import { convertFigmaTree } from '../convertNode';
-import type { FigmaBlob, FigmaNodeChange, FigmaVectorData } from '../parseFigFile';
+import { convertPath, convertVectorPath } from '@/features/figma-import/convertPath';
+import { convertFigmaTree } from '@/features/figma-import/convertNode';
+import type { FigmaBlob, FigmaNodeChange, FigmaVectorData } from '@/features/figma-import/parseFigFile';
 import { treeNode } from './_fixtures';
 
 /** Build a commandsBlob from [tag, ...floats] tuples (tag 1=MOVE 2=LINE 0=CLOSE). */
