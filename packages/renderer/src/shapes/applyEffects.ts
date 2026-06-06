@@ -83,6 +83,17 @@ export function shouldCacheShape(node: BaseNode, effects: Effect[]): boolean {
   // and the loader keeps re-showing live children over the baked sprite), so the
   // image renders blank/stale. Render images live; non-image effect leaves bake.
   if (hasComponent(node, 'image')) return false;
+  // A text leaf with a LAYER BLUR renders live: its glyphs live in sibling
+  // display objects (not the main Graphics), so the blur must sit on the
+  // container root — which `generateTexture` does not apply, so a bake would
+  // come out unblurred. Text with only shadows still bakes (shadow children
+  // are bake-capturable).
+  if (
+    hasComponent(node, 'text') &&
+    effects.some((e) => e.visible && (e.type === 'blur' || e.type === 'backgroundBlur'))
+  ) {
+    return false;
+  }
   return effects.some((e) => e.visible);
 }
 
@@ -299,12 +310,11 @@ export function applyEffects(
     }
   }
 
-  // Put the layer blur on the shape GRAPHICS (a child), not on `container`.
-  // `generateTexture` does NOT apply a filter that lives on the bake ROOT, so a
-  // container-level blur would bake unblurred (the soft wash would come out as a
-  // hard clipped ellipse → invisible inside a clipping frame). On a child it
-  // composites and is captured by the bake, exactly like a drop shadow.
-  applyBlurToSource(container, blurFilters);
+  // Attach the layer blur where this node's content actually lives — the shape
+  // graphics for vector leaves (bake-capturable), the container for text /
+  // image / frames (live; their content is in sibling display objects). See
+  // `applyBlurToSource`.
+  applyBlurToSource(container, blurFilters, node);
 
   const entry: CacheEntry = {
     key,
@@ -433,8 +443,9 @@ function setSourceVisible(container: Container, entry: CacheEntry, visible: bool
     if (child === entry.sprite) continue;
     child.visible = visible;
   }
-  // The layer blur lives on the shape graphics (a child), so it's hidden/shown
-  // with that child by `visible` above — nothing to toggle on the container.
+  // On bake-eligible (vector leaf) shapes the layer blur lives on the shape
+  // graphics (a child), so it's hidden/shown with that child by `visible`
+  // above — nothing to toggle on the container.
 }
 
 /** The shape's main (non-shadow) Graphics child — the layer-blur target, or null. */
@@ -443,11 +454,41 @@ function mainGraphics(container: Container): Graphics | null {
   return idx >= 0 ? (container.children[idx] as Graphics) : null;
 }
 
-/** Apply (or clear) the layer-blur filter on the shape graphics. See applyEffects. */
-function applyBlurToSource(container: Container, blurFilters: Filter[]): void {
-  container.filters = null;
+/**
+ * Does this node's visible CONTENT live in its main Graphics child? Vector
+ * leaves (rect / ellipse / path / line / …) tessellate into the graphics; text
+ * glyphs (BitmapText runs), image photos (Loader Sprite), and container
+ * children live in SIBLING display objects, so a blur on the graphics alone
+ * would miss them entirely.
+ */
+function contentIsMainGraphics(node: BaseNode): boolean {
+  return (
+    !getParentingConfig(node).acceptsChildren &&
+    !hasComponent(node, 'text') &&
+    !hasComponent(node, 'image')
+  );
+}
+
+/**
+ * Apply (or clear) the layer-blur filter. Two placements:
+ *   - Vector leaf (content in the main Graphics) → on the GRAPHICS child.
+ *     `generateTexture` does NOT apply a filter that lives on the bake ROOT, so
+ *     a container-level blur would bake unblurred; on a child it composites and
+ *     is captured by the bake, exactly like a drop shadow.
+ *   - Text / image / container (content in sibling display objects) → on the
+ *     CONTAINER, live, so the whole content blurs. These shapes never take the
+ *     leaf bake (`shouldCacheShape` excludes them), so the root placement is
+ *     never asked to survive a `generateTexture`.
+ */
+function applyBlurToSource(container: Container, blurFilters: Filter[], node: BaseNode): void {
   const gfx = mainGraphics(container);
-  if (gfx) gfx.filters = blurFilters.length > 0 ? blurFilters : null;
+  if (contentIsMainGraphics(node)) {
+    container.filters = null;
+    if (gfx) gfx.filters = blurFilters.length > 0 ? blurFilters : null;
+  } else {
+    if (gfx) gfx.filters = null;
+    container.filters = blurFilters.length > 0 ? blurFilters : null;
+  }
 }
 
 /**
