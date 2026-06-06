@@ -349,6 +349,22 @@ export function isEffectCacheActive(container: Container): boolean {
   return cache.get(container)?.cached ?? false;
 }
 
+/**
+ * Release every effect resource held for this container — the baked
+ * `RenderTexture` above all. MUST be called when the shape is destroyed:
+ * `container.destroy({ children: true })` destroys the `__effectCache` Sprite
+ * but NOT its texture (PixiJS only destroys textures with `texture: true`,
+ * which we can't pass globally — it would also destroy SHARED textures like
+ * image assets), so without this call every deleted effect leaf leaks a
+ * GPU texture.
+ */
+export function teardownEffectCache(container: Container): void {
+  const entry = cache.get(container);
+  if (!entry) return;
+  teardown(container, entry);
+  cache.delete(container);
+}
+
 function emptyEntry(): CacheEntry {
   return { key: '', shadowContainers: [], blurFilters: [], cached: false, sprite: null, bakePad: 0, cacheResolution: 0, bakeResolution: 0 };
 }

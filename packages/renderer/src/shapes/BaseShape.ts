@@ -2,7 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { applyTransform, drawFills, drawStrokes, type PatternFillOptions } from './helpers';
-import { applyEffects, refreshEffectCacheTexture, isEffectCacheActive } from './applyEffects';
+import { applyEffects, refreshEffectCacheTexture, isEffectCacheActive, teardownEffectCache } from './applyEffects';
 import { GradientPatternCache } from '../rendering/GradientPatternCache';
 
 const sharedPatternCache = new GradientPatternCache();
@@ -171,6 +171,14 @@ export abstract class BaseShape {
   }
 
   destroy(): void {
+    try {
+      // Free the baked effect RenderTexture BEFORE the container teardown —
+      // `container.destroy({ children: true })` destroys the cache Sprite but
+      // not its texture, which would leak GPU memory on every node delete.
+      teardownEffectCache(this.container);
+    } catch {
+      // Best-effort — display objects may already be partially destroyed.
+    }
     try {
       this.onDestroy();
     } catch {
