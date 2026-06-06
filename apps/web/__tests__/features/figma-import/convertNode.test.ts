@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import type { TextComponent } from '@repo/engine/nodes';
-import { convertFigmaTree } from '../convertNode';
+import { convertFigmaTree } from '@/features/figma-import/convertNode';
 import { treeNode } from './_fixtures';
 
 /** Extract the plain text characters from a TextComponent's PM doc. */
