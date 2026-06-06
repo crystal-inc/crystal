@@ -22,13 +22,14 @@ const AI_SCREEN_WIDTH = 390;
 const AI_SCREEN_HEIGHT = 844;
 /** World gap between existing content and the placeholder frame. */
 const AI_SCREEN_GAP = 100;
-/** Rounded-card corner radius so the placeholder reads as a screen, not a box. */
-const AI_SCREEN_CORNER_RADIUS = 24;
 /**
- * Neutral dark surface (#1C1C1E) so the placeholder reads as a SOLID loading
- * card on the dot-grid canvas — not a hollow outline. RGBA channels are 0–1.
+ * Plain WHITE so the placeholder reads as a blank screen card — and, crucially,
+ * theme-neutral: the agent's context extractor excludes this frame, and the
+ * target-frame directive tells the model the fill is a temporary placeholder it
+ * should overwrite with the design's own background. A dark fill here previously
+ * poisoned the derived theme (largest-area background vote) into dark mode.
  */
-const AI_SCREEN_FILL_COLOR: RGBA = { r: 0.11, g: 0.11, b: 0.118, a: 1 };
+const AI_SCREEN_FILL_COLOR: RGBA = { r: 1, g: 1, b: 1, a: 1 };
 
 /** Minimal AABB used by the placement helper. */
 export interface RootBounds {
@@ -162,14 +163,14 @@ async function createPlaceholderFrame(): Promise<string | null> {
     const frame = createNode('frame', {
       transform: { x, y, width: AI_SCREEN_WIDTH, height: AI_SCREEN_HEIGHT },
       // Solid neutral surface so it reads as a SOLID loading card (not a hollow
-      // outline) while the model renders into it; rounded so it looks like a
-      // screen. Cleaned up afterwards if the model never renders into it.
+      // outline) while the model renders into it. Square corners — a plain
+      // screen frame, exactly like a user-drawn one. Cleaned up afterwards if
+      // the model never renders into it.
       fills: {
         fills: [
           { paint: { type: 'solid', color: { ...AI_SCREEN_FILL_COLOR } }, opacity: 1, visible: true },
         ],
       },
-      cornerRadius: { cornerRadius: AI_SCREEN_CORNER_RADIUS },
     });
     frame.name = 'AI Screen';
 
