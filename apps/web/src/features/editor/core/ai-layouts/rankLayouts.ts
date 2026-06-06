@@ -151,14 +151,12 @@ function score(
  * higher-ranked one. The score blends alignment, whitespace-balance, and
  * dissimilarity-to-original (diversity dominant).
  *
- * Floor: a SUCCESSFUL generation never collapses to nothing. When every option
- * is ~the original — a frame already in its canonical layout (e.g. header /
- * content / nav, where the model can only reproduce the stack) — the echo filter
- * would drop them all and the UI shows a confusing "nothing suggested" despite
- * valid model output. In that case we keep the candidates and let the dedup pick
- * the distinct ones: showing a near-original beats showing nothing after a real
- * generation. (Genuine failures — no children, model error, all-invalid — still
- * yield zero candidates upstream and surface the empty state correctly.)
+ * We deliberately do NOT floor this to ≥1: an option that's ~the original (or a
+ * near-dup of another) is never surfaced. If a frame genuinely supports only one
+ * arrangement and the model can only reproduce it, the result is empty — that's
+ * honest ("no meaningfully different layout"), not a fake echo. The fix for
+ * "nothing shown" lives in generation (the prompt forbids same/duplicate
+ * arrangements), not here.
  */
 export function rankLayouts(
   candidates: readonly LayoutCandidate[],
@@ -166,12 +164,10 @@ export function rankLayouts(
   frameW: number,
   frameH: number,
 ): AltLayoutOption[] {
-  // 1. Drop echoes of the original — unless that would drop everything, in which
-  // case keep them all (the floor above): a valid generation must show ≥1 option.
-  const nonEcho = candidates.filter(
+  // 1. Drop echoes of the original.
+  const live = candidates.filter(
     (c) => dissimilarity(c.bounds, original, frameW, frameH) >= ECHO_EPS,
   );
-  const live = nonEcho.length > 0 ? nonEcho : candidates;
 
   // 2. Sort ascending by score (lower q = better).
   const sorted = [...live].sort(
