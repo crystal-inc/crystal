@@ -145,11 +145,10 @@ describe('rankLayouts', () => {
     expect(names).toContain('different');
   });
 
-  it('floor: keeps ≥1 option when EVERY candidate is ~the original (never collapses a valid generation to nothing)', () => {
-    // A frame already in its canonical layout (e.g. header / content / nav): the
-    // model can only reproduce the stack, so every option is within ECHO_EPS of
-    // the original. Without the floor both get echo-dropped → 0 → confusing
-    // "nothing suggested" despite valid model output.
+  it('drops EVERY option when all are ~the original (no fake echo surfaced)', () => {
+    // A frame already in its canonical layout: the model can only reproduce it,
+    // so every option is within ECHO_EPS of the original. We surface none — the
+    // generation prompt is what must produce genuinely different arrangements.
     const original = bounds({
       a: box(0, 0, 200, 50),
       b: box(0, 100, 200, 50),
@@ -157,8 +156,7 @@ describe('rankLayouts', () => {
     const echo1 = candidate('echo1', bounds({ a: box(0.2, 0.1, 200, 50), b: box(0, 100.3, 200, 50) }));
     const echo2 = candidate('echo2', bounds({ a: box(0, 0.4, 200, 50), b: box(0.1, 100, 200, 50) }));
 
-    const ranked = rankLayouts([echo1, echo2], original, FRAME_W, FRAME_H);
-    expect(ranked.length).toBeGreaterThanOrEqual(1);
+    expect(rankLayouts([echo1, echo2], original, FRAME_W, FRAME_H)).toHaveLength(0);
   });
 
   it('drops a near-duplicate of an already-kept candidate', () => {
