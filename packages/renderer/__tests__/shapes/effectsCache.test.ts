@@ -8,13 +8,12 @@ import {
   computeCacheKey,
   steppedCacheResolution,
   shouldCacheShape,
-  cacheBoundsWithinCap,
   refreshEffectCacheTexture,
   teardownEffectCache,
 } from '../../src/shapes/applyEffects';
 
-// `steppedCacheResolution` and `cacheBoundsWithinCap` multiply by the device
-// pixel ratio. Pin it to 1 so the maths is deterministic in jsdom/node.
+// `steppedCacheResolution` multiplies by the device pixel ratio. Pin it to 1
+// so the maths is deterministic in jsdom/node.
 const originalDPR = (globalThis as { devicePixelRatio?: number }).devicePixelRatio;
 beforeEach(() => {
   vi.stubGlobal('window', { devicePixelRatio: 1 });
@@ -160,49 +159,6 @@ describe('shouldCacheShape', () => {
   });
 });
 
-describe('cacheBoundsWithinCap', () => {
-  it('small shape at 1× → within cap', () => {
-    const rect = createNode('rect', {
-      transform: { width: 200, height: 200 },
-      effects: { effects: [dropShadow({ radius: 10 })] },
-    });
-    expect(cacheBoundsWithinCap(rect, 1)).toBe(true);
-  });
-
-  it('shape whose padded box exceeds 4096 at the chosen resolution → over cap', () => {
-    // 3000 + padding, at resolution 2 → > 4096 px.
-    const rect = createNode('rect', {
-      transform: { width: 3000, height: 200 },
-      effects: { effects: [dropShadow({ radius: 10 })] },
-    });
-    expect(cacheBoundsWithinCap(rect, 2)).toBe(false);
-  });
-
-  it('borderline shape: same node passes at 1× but fails at higher resolution', () => {
-    const rect = createNode('rect', {
-      transform: { width: 3000, height: 200 },
-      effects: { effects: [dropShadow({ radius: 10 })] },
-    });
-    expect(cacheBoundsWithinCap(rect, 1)).toBe(true);
-    expect(cacheBoundsWithinCap(rect, 2)).toBe(false);
-  });
-
-  it('effect padding (radius + spread + offset) counts toward the cap', () => {
-    // A 4000-wide node with no effect padding is right at the boundary at 1×.
-    const tight = createNode('rect', {
-      transform: { width: 4096, height: 100 },
-      effects: { effects: [{ ...dropShadow(), radius: 0, spread: 0, offset: { x: 0, y: 0 } }] },
-    });
-    expect(cacheBoundsWithinCap(tight, 1)).toBe(true);
-    // Same node but a big blur radius pushes the padded box over the cap.
-    const padded = createNode('rect', {
-      transform: { width: 4096, height: 100 },
-      effects: { effects: [dropShadow({ radius: 100 })] },
-    });
-    expect(cacheBoundsWithinCap(padded, 1)).toBe(false);
-  });
-});
-
 describe('applyEffects — shadow crash-prevention invariant', () => {
   // The blank-canvas bug: a shadow child's LIVE BlurFilter, collected during the stage
   // render, deterministically corrupts PixiJS's batcher. The invariant every path must
@@ -235,8 +191,8 @@ describe('applyEffects — shadow crash-prevention invariant', () => {
     expect(shadowChild(container)?.isCachedAsTexture).toBe(true);
   });
 
-  it('OVERSIZED LEAF (whole-container cache declined) → shadow individually cached, never live', () => {
-    // 3000-wide leaf at zoom 2× → padded texture over the 4096 cap → container cache declined.
+  it('LEAF without a renderer at high zoom → shadow individually cached, never live', () => {
+    // No renderer → the whole-container bake is impossible regardless of size.
     // Regression guard: the per-shadow fallback must still bake it (no live BlurFilter).
     const node = createNode('rect', { transform: { width: 3000, height: 200 } });
     const container = new Container();

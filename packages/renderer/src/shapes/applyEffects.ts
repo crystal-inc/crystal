@@ -1,6 +1,5 @@
 import { BlurFilter, Container, Graphics, Rectangle, Sprite, type Filter, type Renderer } from 'pixi.js';
 import { getGeometryConfig, getParentingConfig, hasComponent, type BaseNode } from '@repo/engine/nodes';
-import { getEffectPadding } from '@repo/engine/geometry';
 import { rgbaToPixi, BLACK, WHITE, type RGBA, type Effect } from '@repo/paint';
 import { drawRoundedRect } from './helpers';
 
@@ -34,13 +33,13 @@ const MAX_CACHE_TEXTURE_PX = 4096;
 const MAX_CACHE_RESOLUTION = 16;
 
 /**
- * Coarse, zoom-stepped texture resolution for a cached shadow leaf.
+ * Coarse, zoom-stepped texture resolution for a baked effect leaf.
  *
- * `cacheAsTexture` bakes at the container's CURRENT size ignoring later scale,
- * so a 1×-baked shadow looks blurry once the user zooms in. We bake at a higher
+ * The bake renders at the container's CURRENT size ignoring later scale, so a
+ * 1×-baked shadow looks blurry once the user zooms in. We bake at a higher
  * resolution when zoomed in — but stepping the resolution to a coarse ladder
  * (and returning the SAME value across a whole zoom band) means we only
- * re-cache when the step actually changes, never continuously during a zoom
+ * re-bake when the step actually changes, never continuously during a zoom
  * gesture.
  *
  * The stepping is the next power-of-2 of the zoom: a scale below 1× is already
@@ -64,15 +63,16 @@ export function steppedCacheResolution(scale: number): number {
 }
 
 /**
- * Does this node's shape qualify for `cacheAsTexture` shadow/blur caching?
+ * Does this node's shape qualify for the baked-Sprite effect cache?
  *
- * Two conditions, both required:
+ * Conditions, all required:
  *   1. LEAF shape — the node must NOT accept children. Frames and sections host
- *      live child NODES inside a child container; caching their container would
- *      bake those live children into a frozen texture. Read through the engine's
+ *      live child NODES inside a child container; baking their container would
+ *      freeze those live children into the texture. Read through the engine's
  *      `getParentingConfig` accessor (single source of truth) rather than
  *      sniffing renderer-shape internals.
- *   2. ≥1 VISIBLE effect — nothing to cache otherwise; a no-effect node renders
+ *   2. Not an image, and not a text node with a layer blur (see inline notes).
+ *   3. ≥1 VISIBLE effect — nothing to cache otherwise; a no-effect node renders
  *      live and frees any prior texture.
  */
 export function shouldCacheShape(node: BaseNode, effects: Effect[]): boolean {
@@ -95,22 +95,6 @@ export function shouldCacheShape(node: BaseNode, effects: Effect[]): boolean {
     return false;
   }
   return effects.some((e) => e.visible);
-}
-
-/**
- * Would the padded, resolution-scaled cache texture stay within the GPU cap?
- *
- * The cached container spans the node's geometry box PLUS the effect padding on
- * every side (shadows reach outside the box). Multiplied by the bake resolution
- * this is the actual texture dimension PixiJS would allocate; above ~4096² the
- * allocation clamps or fails, so the caller falls back to the live filter.
- */
-export function cacheBoundsWithinCap(node: BaseNode, resolution: number): boolean {
-  const { width, height } = node.components.transform;
-  const pad = getEffectPadding(node);
-  const paddedW = (width + pad * 2) * resolution;
-  const paddedH = (height + pad * 2) * resolution;
-  return paddedW <= MAX_CACHE_TEXTURE_PX && paddedH <= MAX_CACHE_TEXTURE_PX;
 }
 
 function drawShadowShape(g: Graphics, node: BaseNode, color: RGBA): void {
@@ -184,17 +168,18 @@ const cache = new WeakMap<Container, CacheEntry>();
  * Pixi's Gaussian BlurFilter. Cached — only rebuilds when effects change.
  *
  * For LEAF shapes (no child container) with visible effects, the whole
- * container is additionally cached as a GPU texture via `cacheAsTexture` so the
+ * container is additionally baked to a flat `__effectCache` Sprite (via
+ * `renderer.generateTexture` — see the EFFECT_CACHE_ENABLED note) so the
  * expensive filter pass runs once instead of on every stage render. `scale` is
  * the current viewport zoom — it picks the bake resolution. Frames/sections are
- * NEVER cached (they host live children that would freeze into the texture).
+ * NEVER baked (they host live children that would freeze into the texture).
  *
  * BLANK-CANVAS CRASH — why this caching is load-bearing, not just perf. A LIVE
  * `BlurFilter` collected during PixiJS's per-frame render deterministically
  * corrupts PixiJS 8.x's module-global batch pool (`Batcher.break` reads a null
  * `batch.textures`) and blanks the WHOLE canvas. Baking every effect filter to a
- * texture — the whole-container cache above, plus `syncShadowFallbackCache` for
- * the shadows that cache can't cover (frames, oversized leaves) — guarantees no
+ * texture — the whole-container bake above, plus `syncShadowFallbackCache` for
+ * the shadows that bake can't cover (frames, oversized leaves) — guarantees no
  * live filter is ever collected, which PREVENTS the crash at the source. A
  * residual TRANSIENT form can still surface from PixiJS's own filter
  * render-group teardown polluting that global pool; `CanvasEngine`'s

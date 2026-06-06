@@ -194,9 +194,9 @@ export abstract class BaseShape {
   /**
    * Subclasses return `true` if their rendering depends on `viewport.scale` —
    * e.g. screen-stable outlines that must redraw when the user zooms. The base
-   * returns `true` whenever this shape's shadow/blur is currently cached as a
-   * texture: `cacheAsTexture` bakes at the bake-time size, so the texture must
-   * be re-baked at a higher resolution when the user zooms in, else the shadow
+   * returns `true` whenever this shape's shadow/blur is currently baked to a
+   * texture: the bake renders at the bake-time size, so the texture must be
+   * re-baked at a higher resolution when the user zooms in, else the shadow
    * looks blurry. The re-bake itself only fires on a zoom-STEP change (see
    * `applyEffects`' stepped resolution) — a pan or in-band zoom is a no-op.
    * Subclasses that override should `|| super.isViewportScaleDependent()`.
