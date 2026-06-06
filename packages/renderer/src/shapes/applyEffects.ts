@@ -1,5 +1,5 @@
-import { BlurFilter, Container, Graphics, type Filter } from 'pixi.js';
-import { getGeometryConfig, getParentingConfig, type BaseNode } from '@repo/engine/nodes';
+import { BlurFilter, Container, Graphics, Rectangle, Sprite, type Filter, type Renderer } from 'pixi.js';
+import { getGeometryConfig, getParentingConfig, hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { getEffectPadding } from '@repo/engine/geometry';
 import { rgbaToPixi, BLACK, WHITE, type RGBA, type Effect } from '@repo/paint';
 import { drawRoundedRect } from './helpers';
@@ -9,10 +9,25 @@ function getResolution(): number {
   return window.devicePixelRatio ?? 1;
 }
 
+// Effect-texture caching strategy. The expensive filter pass (shadow/blur) is
+// baked ONCE to a plain `Sprite` (via `renderer.generateTexture`) instead of
+// PixiJS's `cacheAsTexture`. Why not `cacheAsTexture`: it turns the container
+// into a render group, and a render group nested inside a `mask`'d container —
+// which is exactly how frames clip content (`traits/ClipRegion`) — mis-renders
+// in PixiJS 8.18.1 (the soft effect bakes as a hard opaque rectangle: the
+// "white box" behind an imported FAB, washed-out blurred backgrounds). A plain
+// Sprite has no render group and no live filter, so it clips correctly under
+// the mask AND renders cheaply, while `generateTexture` (transparent clear by
+// default, explicit padded `frame`) keeps the blur soft. Set to false to fall
+// back to fully-live effects (no cache).
+const EFFECT_CACHE_ENABLED = true;
+
 /** Hard cap on a cached texture's pixel dimension (PixiJS clamps/fails above ~4096²). */
 const MAX_CACHE_TEXTURE_PX = 4096;
-/** Clamp on the stepped cache resolution so a deep zoom never demands an enormous texture. */
-const MAX_CACHE_RESOLUTION = 4;
+/** Upper bound on the zoom-stepped resolution multiplier. The real limiter is the
+ * 4096px texture cap (clamped per element by its padded size), so this just stops
+ * a tiny element from demanding an absurd resolution at extreme zoom. */
+const MAX_CACHE_RESOLUTION = 16;
 
 /**
  * Coarse, zoom-stepped texture resolution for a cached shadow leaf.
@@ -36,11 +51,12 @@ export function steppedCacheResolution(scale: number): number {
   // Invalid scale (0 / NaN / Infinity) bakes at the 1× step — a degenerate
   // viewport should never demand a giant or zero-resolution texture.
   if (!Number.isFinite(scale) || scale <= 0) return 1 * dpr;
-  // Below 1× zoom the baked texture is already oversampled — bake at 1 step.
-  // At-or-above 1×, the quantized band IS the step (constant within the band,
-  // so no re-bake mid-zoom). Clamp to the cache-resolution cap.
-  const band = quantizeZoom(scale);
-  const step = band < 1 ? 1 : band;
+  // Power-of-2 step so the bake only re-runs at band crossings (never
+  // continuously during a zoom gesture), but tracks the zoom up far enough to
+  // stay ~1:1 with the screen — a small element zoomed in must bake sharp, not
+  // a 4×-capped texture upscaled (visible pixels). The padded-texture pixel cap
+  // (applied by the caller) is the real limiter; this just bounds the multiplier.
+  const step = scale < 1 ? 1 : Math.pow(2, Math.ceil(Math.log2(scale)));
   return Math.min(MAX_CACHE_RESOLUTION, step) * dpr;
 }
 
@@ -58,7 +74,22 @@ export function steppedCacheResolution(scale: number): number {
  */
 export function shouldCacheShape(node: BaseNode, effects: Effect[]): boolean {
   if (getParentingConfig(node).acceptsChildren) return false;
-  return effects.some((e) => e.visible);
+  // Image leaves are driven by the async `ImageLoader` trait, which owns the
+  // container's children (sprite/mask) and their `visible` state. Baking that
+  // container to a Sprite fights the loader (the photo arrives after the bake,
+  // and the loader keeps re-showing live children over the baked sprite), so the
+  // image renders blank/stale. Render images live; non-image effect leaves bake.
+  if (hasComponent(node, 'image')) return false;
+  const visible = effects.filter((e) => e.visible);
+  if (visible.length === 0) return false;
+  // Layer/background BLUR renders LIVE, never baked. `generateTexture` does not
+  // reproduce a Gaussian layer blur through the bake the way it does a shadow
+  // silhouette (the soft spread is lost / clipped, so a blurred background "wash"
+  // vanishes when the leaf is cached at low zoom). Blurred leaves are few (e.g.
+  // decorative background ellipses), so the live filter cost is acceptable;
+  // shadow leaves (cards, buttons — the many, perf-sensitive ones) still bake.
+  if (visible.some((e) => e.type === 'blur' || e.type === 'backgroundBlur')) return false;
+  return true;
 }
 
 /**
@@ -122,8 +153,12 @@ interface CacheEntry {
   key: string;
   shadowContainers: Container[];
   blurFilters: Filter[];
-  /** Whether `cacheAsTexture(true)` is currently active on this container. */
+  /** Whether the effect is currently displayed through the baked `sprite`. */
   cached: boolean;
+  /** The presentation Sprite holding the baked effect texture (null = live). */
+  sprite: Sprite | null;
+  /** Padding (px) baked around the shape so the soft filter spread isn't clipped. */
+  bakePad: number;
   /** The resolution the texture was last baked at (matches a `steppedCacheResolution`). */
   cacheResolution: number;
 }
@@ -168,6 +203,7 @@ export function applyEffects(
   effects: Effect[],
   node: BaseNode,
   scale = 1,
+  renderer?: Renderer,
 ): boolean {
   // Fast path: no effects at all
   if (effects.length === 0) {
@@ -179,13 +215,17 @@ export function applyEffects(
   }
 
   const { width, height } = node.components.transform;
-  const key = computeCacheKey(effects, width, height);
+  // Layer blur strength is zoom-scaled (see the blur case), so its key must
+  // include the quantized zoom band — a step change rebuilds the filter at the
+  // new strength. Non-blur effects are zoom-independent (key unaffected).
+  const hasBlur = effects.some((e) => e.visible && (e.type === 'blur' || e.type === 'backgroundBlur'));
+  const key = computeCacheKey(effects, width, height) + (hasBlur ? `|z${quantizeZoom(Math.max(0.01, scale))}` : '');
   const prev = cache.get(container);
   if (prev && prev.key === key) {
     // Structure unchanged — but the viewport may have zoomed since the last
     // bake. Refresh the cache resolution if (and only if) the stepped value
     // changed; otherwise this is a no-op.
-    refreshCacheResolution(container, node, effects, scale);
+    refreshCacheResolution(container, node, effects, scale, renderer);
     return cache.get(container)?.cached ?? false;
   }
 
@@ -243,32 +283,54 @@ export function applyEffects(
       }
       case 'blur':
       case 'backgroundBlur': {
+        // A live PixiJS BlurFilter renders the object at its on-SCREEN size, so a
+        // fixed strength over-blurs (washes out) when the node is small on screen
+        // (zoomed out) and under-blurs when large (zoomed in). Scale the strength
+        // by the viewport zoom so the blur is constant in WORLD space — the wash
+        // looks the same at every zoom. `applyNodeEffects` re-runs on zoom (the
+        // node is viewport-scale-dependent) so the strength tracks the scale.
+        const s = Math.max(0.01, scale);
+        // Figma's blur radius over-diffuses through PixiJS's BlurFilter strength
+        // (the gradient wash washes out); this factor matches Figma's softness.
+        const FIGMA_BLUR_TO_PIXI = 0.32;
+        const strength = effect.radius * s * FIGMA_BLUR_TO_PIXI;
         const quality = Math.min(8, Math.max(2, Math.ceil(effect.radius / 4)));
         const blur = new BlurFilter({
-          strength: effect.radius,
+          strength,
           quality,
-          resolution: getResolution(),
+          // Render the filter at zoom-scaled resolution (capped) so a small
+          // blurred element zoomed in isn't a dpr-resolution blur upscaled to
+          // a big on-screen size → blocky. Capped to bound the live filter cost.
+          resolution: Math.min(8, getResolution() * s),
         });
-        blur.padding = effect.radius * 4;
+        blur.padding = strength * 4;
         blurFilters.push(blur);
         break;
       }
     }
   }
 
-  container.filters = blurFilters.length > 0 ? blurFilters : null;
+  // Put the layer blur on the shape GRAPHICS (a child), not on `container`.
+  // `generateTexture` does NOT apply a filter that lives on the bake ROOT, so a
+  // container-level blur would bake unblurred (the soft wash would come out as a
+  // hard clipped ellipse → invisible inside a clipping frame). On a child it
+  // composites and is captured by the bake, exactly like a drop shadow.
+  applyBlurToSource(container, blurFilters);
 
   const entry: CacheEntry = {
     key,
     shadowContainers,
     blurFilters,
     cached: false,
+    sprite: null,
+    bakePad: 0,
     cacheResolution: 0,
   };
   cache.set(container, entry);
 
-  // Texture-cache the whole shadowed leaf so the filter pass runs once.
-  enableTextureCacheIfEligible(container, node, visible, scale, entry);
+  // Bake the whole shadowed/blurred leaf to a flat Sprite so the filter pass
+  // runs once (and clips correctly under a frame's mask — see EFFECT_CACHE note).
+  enableTextureCacheIfEligible(container, node, visible, scale, entry, renderer);
 
   return entry.cached;
 }
@@ -279,10 +341,14 @@ export function applyEffects(
  * shadow structure are in place, else the displayed texture is stale.
  * No-op when the container isn't currently cached.
  */
-export function refreshEffectCacheTexture(container: Container): void {
+export function refreshEffectCacheTexture(
+  container: Container,
+  node: BaseNode,
+  renderer?: Renderer,
+): void {
   const entry = cache.get(container);
-  if (!entry?.cached) return;
-  container.updateCacheTexture();
+  if (!entry?.cached || !entry.sprite || !renderer) return;
+  bakeSourceToSprite(container, node, entry.bakePad, entry.cacheResolution, entry, renderer);
 }
 
 /** Is this container currently rendered through a cached texture? */
@@ -291,7 +357,7 @@ export function isEffectCacheActive(container: Container): boolean {
 }
 
 function emptyEntry(): CacheEntry {
-  return { key: '', shadowContainers: [], blurFilters: [], cached: false, cacheResolution: 0 };
+  return { key: '', shadowContainers: [], blurFilters: [], cached: false, sprite: null, bakePad: 0, cacheResolution: 0 };
 }
 
 /**
@@ -313,6 +379,11 @@ function syncShadowFallbackCache(shadowContainers: Container[], containerCached:
   for (const sc of shadowContainers) {
     const hasFilter = Array.isArray(sc.filters) ? sc.filters.length > 0 : !!sc.filters;
     if (!hasFilter) continue; // radius 0 → no live filter → no crash risk
+    if (!EFFECT_CACHE_ENABLED) {
+      // Perf revert: keep the shadow child's filter LIVE (no texture bake).
+      if (sc.isCachedAsTexture) sc.cacheAsTexture(false);
+      continue;
+    }
     if (containerCached) {
       if (sc.isCachedAsTexture) sc.cacheAsTexture(false);
     } else if (!sc.isCachedAsTexture) {
@@ -321,11 +392,111 @@ function syncShadowFallbackCache(shadowContainers: Container[], containerCached:
   }
 }
 
+/** Padding (px) to bake around the shape so the soft filter spread isn't clipped to a rect. */
+function effectBakePadding(effects: Effect[]): number {
+  let pad = 0;
+  for (const e of effects) {
+    if (!e.visible) continue;
+    const off = Math.max(Math.abs(e.offset?.x ?? 0), Math.abs(e.offset?.y ?? 0));
+    // Mirror createBlur's filter padding so the bake captures the full Gaussian spread.
+    pad = Math.max(pad, e.radius * 4 + off + Math.abs(e.spread ?? 0));
+  }
+  return Math.ceil(pad);
+}
+
 /**
- * Texture-cache a leaf shape with visible effects when within the GPU cap, updating
- * `entry.cached` / `entry.cacheResolution` in place. Always reconciles the per-shadow
- * fallback (`syncShadowFallbackCache`) so no shadow child is left with a live filter when
- * the whole-container cache is declined (CONTAINER node, or oversized leaf).
+ * Show/hide the live effect SOURCE (every child except the baked sprite) and
+ * toggle the container-level blur filter with it. Hidden → the container renders
+ * only the pre-baked sprite (no live filter: no double blur, no render-group vs.
+ * mask conflict). Shown (during a bake) → the filter is on so `generateTexture`
+ * captures it.
+ *
+ */
+function setSourceVisible(container: Container, entry: CacheEntry, visible: boolean): void {
+  for (const child of container.children) {
+    if (child === entry.sprite) continue;
+    child.visible = visible;
+  }
+  // The layer blur lives on the shape graphics (a child), so it's hidden/shown
+  // with that child by `visible` above — nothing to toggle on the container.
+}
+
+/** The shape's main (non-shadow) Graphics child — the layer-blur target, or null. */
+function mainGraphics(container: Container): Graphics | null {
+  const idx = findGraphicsIndex(container);
+  return idx >= 0 ? (container.children[idx] as Graphics) : null;
+}
+
+/** Apply (or clear) the layer-blur filter on the shape graphics. See applyEffects. */
+function applyBlurToSource(container: Container, blurFilters: Filter[]): void {
+  container.filters = null;
+  const gfx = mainGraphics(container);
+  if (gfx) gfx.filters = blurFilters.length > 0 ? blurFilters : null;
+}
+
+/**
+ * Bake the container's live effect source (shape + shadows + filters) to a flat
+ * Sprite. `generateTexture` renders the target in isolation (no parent mask),
+ * transparent clear by default, sized to an explicit padded `frame` so the soft
+ * filter spread is preserved. The resulting Sprite carries no render group and
+ * no live filter, so it clips correctly under a frame's mask and renders cheaply.
+ */
+function bakeSourceToSprite(
+  container: Container,
+  node: BaseNode,
+  pad: number,
+  resolution: number,
+  entry: CacheEntry,
+  renderer: Renderer,
+): void {
+  const { width: w, height: h } = node.components.transform;
+  if (entry.sprite) entry.sprite.visible = false;
+  setSourceVisible(container, entry, true);
+
+  // Render each shadow's BlurFilter at the BAKE resolution, not the default
+  // device-pixel-ratio. Otherwise a small element's shadow blur is computed at
+  // ~2× and then upscaled into the high-res bake texture → visible blocks/pixels
+  // when zoomed in. The blur quality must match the texture it lands in.
+  for (const sc of entry.shadowContainers) {
+    const filters = Array.isArray(sc.filters) ? sc.filters : sc.filters ? [sc.filters] : [];
+    for (const f of filters) (f as { resolution: number }).resolution = resolution;
+  }
+
+  const frame = new Rectangle(-pad, -pad, Math.ceil(w + pad * 2), Math.ceil(h + pad * 2));
+  const texture = renderer.generateTexture({ target: container, resolution, antialias: true, frame });
+
+  if (!entry.sprite) {
+    entry.sprite = new Sprite(texture);
+    entry.sprite.label = '__effectCache';
+    container.addChild(entry.sprite);
+  } else {
+    const old = entry.sprite.texture;
+    entry.sprite.texture = texture;
+    if (old && old !== texture) old.destroy(true);
+  }
+  entry.sprite.position.set(-pad, -pad);
+  entry.sprite.visible = true;
+
+  setSourceVisible(container, entry, false);
+}
+
+/** Remove the baked sprite (+ its texture) and restore live rendering of the source. */
+function teardownSprite(container: Container, entry: CacheEntry): void {
+  if (entry.sprite) {
+    const tex = entry.sprite.texture;
+    container.removeChild(entry.sprite);
+    entry.sprite.destroy();
+    tex?.destroy(true);
+    entry.sprite = null;
+  }
+  setSourceVisible(container, entry, true);
+}
+
+/**
+ * Bake a leaf shape's effect to a flat Sprite when eligible + within the GPU cap;
+ * otherwise render live. Always reconciles the per-shadow fallback so no shadow
+ * child is left with a live filter when the leaf isn't baked (oversized, or a
+ * CONTAINER node).
  */
 function enableTextureCacheIfEligible(
   container: Container,
@@ -333,18 +504,27 @@ function enableTextureCacheIfEligible(
   visibleEffects: Effect[],
   scale: number,
   entry: CacheEntry,
+  renderer?: Renderer,
 ): void {
-  const eligible = shouldCacheShape(node, visibleEffects);
-  const resolution = eligible ? steppedCacheResolution(scale) : 0;
-  const containerCache = eligible && cacheBoundsWithinCap(node, resolution);
+  const pad = effectBakePadding(visibleEffects);
+  const stepped = steppedCacheResolution(scale);
+  const eligible = EFFECT_CACHE_ENABLED && !!renderer && shouldCacheShape(node, visibleEffects);
 
-  if (containerCache) {
-    container.cacheAsTexture({ resolution, antialias: true });
+  if (eligible && renderer) {
+    // CLAMP the bake resolution so the padded texture never exceeds the GPU
+    // cap (a large element just bakes a touch softer rather than falling back
+    // to a crash-prone live filter). `stepped` is the zoom band (kept as the
+    // re-bake key); the clamp is constant within a band, so no thrash.
+    const { width, height } = node.components.transform;
+    const frameLogical = Math.max(width + pad * 2, height + pad * 2, 1);
+    const resolution = Math.max(1, Math.min(stepped, MAX_CACHE_TEXTURE_PX / frameLogical));
+    entry.bakePad = pad;
+    bakeSourceToSprite(container, node, pad, resolution, entry, renderer);
     entry.cached = true;
-    entry.cacheResolution = resolution;
+    entry.cacheResolution = stepped;
   } else if (entry.cached) {
-    // Was cached, now ineligible (e.g. zoomed past the cap) → back to a live container.
-    container.cacheAsTexture(false);
+    // Was baked, now ineligible (zoomed past the cap, renderer gone) → live again.
+    teardownSprite(container, entry);
     entry.cached = false;
     entry.cacheResolution = 0;
   }
@@ -363,15 +543,16 @@ function refreshCacheResolution(
   node: BaseNode,
   effects: Effect[],
   scale: number,
+  renderer?: Renderer,
 ): void {
   const entry = cache.get(container);
   if (!entry) return;
 
   const visible = effects.filter((e) => e.visible);
   if (!shouldCacheShape(node, visible)) {
-    // Not eligible for the whole-container cache (a CONTAINER node, or no visible effects).
+    // Not eligible for the leaf bake (a CONTAINER node, or no visible effects).
     if (entry.cached) {
-      container.cacheAsTexture(false);
+      teardownSprite(container, entry);
       entry.cached = false;
       entry.cacheResolution = 0;
     }
@@ -383,7 +564,7 @@ function refreshCacheResolution(
   const resolution = steppedCacheResolution(scale);
   if (entry.cached && resolution === entry.cacheResolution) return; // same band → no-op
 
-  enableTextureCacheIfEligible(container, node, visible, scale, entry);
+  enableTextureCacheIfEligible(container, node, visible, scale, entry, renderer);
 }
 
 function createShadowContainer(effect: Effect, node: BaseNode): Container {
@@ -452,15 +633,22 @@ function findGraphicsIndex(container: Container): number {
 }
 
 function teardown(container: Container, prev: CacheEntry): void {
-  // Disable the texture cache FIRST so the container returns to live rendering
-  // and the baked texture is freed before we mutate its children.
-  if (prev.cached) {
-    container.cacheAsTexture(false);
+  // Remove the baked sprite (+ texture) FIRST so the container returns to live
+  // rendering before we mutate its children.
+  if (prev.sprite) {
+    const tex = prev.sprite.texture;
+    container.removeChild(prev.sprite);
+    prev.sprite.destroy();
+    tex?.destroy(true);
+    prev.sprite = null;
   }
   for (const sc of prev.shadowContainers) {
+    if (sc.isCachedAsTexture) sc.cacheAsTexture(false);
     container.removeChild(sc);
     sc.destroy({ children: true });
   }
+  const gfx = mainGraphics(container);
+  if (gfx) gfx.filters = null;
   for (const f of prev.blurFilters) {
     f.destroy();
   }

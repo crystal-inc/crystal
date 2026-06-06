@@ -77,6 +77,11 @@ export class CanvasEngine {
       return;
     }
 
+    // PixiJS DevTools hook — exposes the live Application so the browser
+    // extension can inspect the scene graph (find which display object draws a
+    // given pixel, read its filters/cache state). Harmless reference in prod.
+    (globalThis as { __PIXI_APP__?: unknown }).__PIXI_APP__ = app;
+
     this.container = container;
 
     // Manual resize observer. Resizing the canvas backing store clears it

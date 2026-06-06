@@ -1,6 +1,6 @@
 // packages/renderer/__tests__/shapes/effectsCache.test.ts
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { Container } from 'pixi.js';
+import { Container, Texture } from 'pixi.js';
 import { createNode } from '@repo/engine/nodes';
 import type { Effect } from '@repo/paint';
 import {
@@ -73,34 +73,33 @@ describe('steppedCacheResolution', () => {
     expect(steppedCacheResolution(0.1)).toBe(1);
   });
 
-  it('steps to the quantized zoom band (shared quantizeZoom ladder)', () => {
-    // The ladder [..., 1, 2, 4, 8]: a scale snaps DOWN to its band floor.
-    expect(steppedCacheResolution(1.4)).toBe(1); // [1, 2) → 1
-    expect(steppedCacheResolution(2)).toBe(2); // [2, 4) → 2
-    expect(steppedCacheResolution(2.1)).toBe(2);
-    expect(steppedCacheResolution(3)).toBe(2);
-    expect(steppedCacheResolution(4)).toBe(4); // [4, 8) → 4
+  it('steps UP to the next power-of-2 of the zoom (texture stays ~1:1 with the screen)', () => {
+    expect(steppedCacheResolution(1.4)).toBe(2); // (1, 2] → 2
+    expect(steppedCacheResolution(2)).toBe(2);
+    expect(steppedCacheResolution(2.1)).toBe(4); // (2, 4] → 4
+    expect(steppedCacheResolution(3)).toBe(4);
+    expect(steppedCacheResolution(4)).toBe(4);
+    expect(steppedCacheResolution(10.8)).toBe(16); // (8, 16] → 16
   });
 
-  it('clamps to a sane max (4)', () => {
-    expect(steppedCacheResolution(8)).toBe(4); // band 8 clamped to MAX 4
-    expect(steppedCacheResolution(50)).toBe(4);
-    expect(steppedCacheResolution(1000)).toBe(4);
+  it('clamps to the resolution cap (16) — the 4096px texture cap is the real limiter', () => {
+    expect(steppedCacheResolution(50)).toBe(16);
+    expect(steppedCacheResolution(1000)).toBe(16);
   });
 
-  it('is idempotent within a quantized band (no re-cache thrash)', () => {
-    // Everything in [1, 2) maps to the same value → no step change → no re-bake.
-    const band = [1, 1.2, 1.5, 1.9].map(steppedCacheResolution);
-    expect(new Set(band)).toEqual(new Set([1]));
-    // [2, 4) all map to 2.
-    const band2 = [2, 2.5, 3, 3.9].map(steppedCacheResolution);
-    expect(new Set(band2)).toEqual(new Set([2]));
+  it('is idempotent within a power-of-2 band (no re-cache thrash)', () => {
+    // Everything in (1, 2] maps to the same value → no step change → no re-bake.
+    const band = [1.1, 1.5, 1.9, 2].map(steppedCacheResolution);
+    expect(new Set(band)).toEqual(new Set([2]));
+    // (2, 4] all map to 4.
+    const band2 = [2.1, 3, 3.9, 4].map(steppedCacheResolution);
+    expect(new Set(band2)).toEqual(new Set([4]));
   });
 
   it('multiplies by device pixel ratio', () => {
     vi.stubGlobal('window', { devicePixelRatio: 2 });
     expect(steppedCacheResolution(1)).toBe(2); // 1 step * dpr 2
-    expect(steppedCacheResolution(5)).toBe(8); // band 4 * dpr 2
+    expect(steppedCacheResolution(5)).toBe(16); // step 8 * dpr 2
   });
 
   it('handles invalid scale (0 / NaN / Infinity) by treating it as 1×', () => {
@@ -191,13 +190,28 @@ describe('applyEffects — shadow crash-prevention invariant', () => {
   const shadowChild = (container: Container): Container | undefined =>
     container.children.find((c) => c.label === '__shadow') as Container | undefined;
 
-  it('in-cap LEAF → whole container cached, shadow NOT separately cached (no nesting)', () => {
+  it('LEAF with a renderer → baked to a flat __effectCache sprite (no render group, no nesting)', () => {
+    const node = createNode('rect', { transform: { width: 100, height: 100 } });
+    const container = new Container();
+    const generateTexture = vi.fn(() => Texture.EMPTY);
+    const renderer = { generateTexture } as unknown as Parameters<typeof applyEffects>[4];
+    const cached = applyEffects(container, [dropShadow()], node, 1, renderer);
+    expect(cached).toBe(true);
+    expect(generateTexture).toHaveBeenCalledTimes(1);
+    // The bake is a plain Sprite — NOT cacheAsTexture (a render group would
+    // mis-render under a clipping frame's mask in PixiJS 8.18.1).
+    expect(container.isCachedAsTexture).toBe(false);
+    expect(container.children.some((c) => c.label === '__effectCache')).toBe(true);
+    // Shadow baked into the sprite, never separately cached (no nesting).
+    expect(shadowChild(container)?.isCachedAsTexture).toBe(false);
+  });
+
+  it('LEAF without a renderer (no bake possible) → shadow individually cached, never live', () => {
     const node = createNode('rect', { transform: { width: 100, height: 100 } });
     const container = new Container();
     const cached = applyEffects(container, [dropShadow()], node, 1);
-    expect(cached).toBe(true);
-    expect(container.isCachedAsTexture).toBe(true);
-    expect(shadowChild(container)?.isCachedAsTexture).toBe(false);
+    expect(cached).toBe(false);
+    expect(shadowChild(container)?.isCachedAsTexture).toBe(true);
   });
 
   it('OVERSIZED LEAF (whole-container cache declined) → shadow individually cached, never live', () => {

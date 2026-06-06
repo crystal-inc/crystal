@@ -143,7 +143,7 @@ export abstract class BaseShape {
     // and re-cached/rebuilt already (that path bakes fresh), and skip a pure
     // move (geometry=false, effects=false → texture translates for free).
     if (decision.geometry && !decision.effects && wasCached) {
-      refreshEffectCacheTexture(this.container);
+      refreshEffectCacheTexture(this.container, this.node, this.context.app?.renderer);
     }
   }
 
@@ -166,8 +166,19 @@ export abstract class BaseShape {
    * `refreshesCacheOnViewport()`. No-op when the shape isn't cached.
    */
   refreshCacheForViewport(): void {
-    if (!isEffectCacheActive(this.container)) return;
+    if (!isEffectCacheActive(this.container) && !this.hasZoomScaledBlur()) return;
     this.applyNodeEffects();
+  }
+
+  /**
+   * True when this node carries a visible layer/background blur. Such a blur is
+   * rendered live with a zoom-scaled strength (see `applyEffects`), so the shape
+   * must re-apply its effects on a viewport-zoom step to keep the blur constant
+   * in world space (otherwise it washes out when zoomed out).
+   */
+  private hasZoomScaledBlur(): boolean {
+    const fx = this.node.components.effects?.effects;
+    return !!fx?.some((e) => e.visible !== false && (e.type === 'blur' || e.type === 'backgroundBlur'));
   }
 
   destroy(): void {
@@ -194,7 +205,7 @@ export abstract class BaseShape {
    * Subclasses that override should `|| super.isViewportScaleDependent()`.
    */
   isViewportScaleDependent(): boolean {
-    return isEffectCacheActive(this.container);
+    return isEffectCacheActive(this.container) || this.hasZoomScaledBlur();
   }
 
   protected onCreate(): void { this.redraw(); }
@@ -246,6 +257,6 @@ export abstract class BaseShape {
       ? all
       : all.filter((e) => e.type !== 'dropShadow' && e.type !== 'innerShadow');
     const scale = this.context.state.getViewport().scale;
-    applyEffects(this.container, effects, this.node, scale);
+    applyEffects(this.container, effects, this.node, scale, this.context.app?.renderer);
   }
 }
