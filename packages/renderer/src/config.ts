@@ -49,6 +49,23 @@ export const LOD_SOLID_FILLS = 0.35;
 /** Container labels show at >= this scale; below, they're hidden. */
 export const LOD_MIN_LABEL = 0.2;
 
+// Effect-texture cache (shapes/applyEffects.ts) — leaf shapes with visible
+// effects are baked to a flat Sprite so the filter pass runs once, not per frame.
+/** Master switch: false = fully-live effects (debug/perf-comparison escape hatch). */
+export const EFFECT_CACHE_ENABLED = true;
+/** Hard cap on a baked texture's pixel dimension (PixiJS clamps/fails above ~4096²). */
+export const MAX_CACHE_TEXTURE_PX = 4096;
+/** Upper bound on the zoom-stepped bake resolution multiplier. The real limiter is
+ * the texture pixel cap (clamped per element by its padded size); this just stops a
+ * tiny element from demanding an absurd resolution at extreme zoom. */
+export const MAX_CACHE_RESOLUTION = 16;
+/** Layer-blur `Effect.radius` → PixiJS `BlurFilter` strength. Our radius follows
+ * Figma's blur semantics (the product's reference behavior), which over-diffuses
+ * through Pixi's strength 1:1 — this factor matches Figma's softness. Visually
+ * tuned. Used for the filter strength AND the bake padding (kept in lockstep so
+ * bake frames stay as tight as possible). */
+export const LAYER_BLUR_TO_PIXI_STRENGTH = 0.32;
+
 // Interaction
 export const MIN_SIZE = 1;
 export const MIN_DRAG_THRESHOLD = 1;
