@@ -235,7 +235,7 @@ describe('applyEffects — layer-blur baking', () => {
     expect(Array.isArray(graphics.filters) ? graphics.filters.length : graphics.filters ? 1 : 0).toBe(1);
   });
 
-  it('bake frame is padded with the EFFECTIVE blur radius (radius × figma factor × 4)', () => {
+  it('bake frame is padded with the EFFECTIVE blur radius (radius × strength factor × 4)', () => {
     // radius 100 → effective strength 32 → pad = ceil(32 * 4) = 128.
     const node = createNode('rect', { transform: { width: 100, height: 100 } });
     const { container } = shapeContainer();
