@@ -3,7 +3,6 @@ import { getGeometryConfig, getParentingConfig, hasComponent, type BaseNode } fr
 import { getEffectPadding } from '@repo/engine/geometry';
 import { rgbaToPixi, BLACK, WHITE, type RGBA, type Effect } from '@repo/paint';
 import { drawRoundedRect } from './helpers';
-import { quantizeZoom } from '../core/lod';
 
 function getResolution(): number {
   return window.devicePixelRatio ?? 1;
@@ -22,6 +21,11 @@ function getResolution(): number {
 // back to fully-live effects (no cache).
 const EFFECT_CACHE_ENABLED = true;
 
+/** Figma's blur radius over-diffuses through PixiJS's BlurFilter strength (the
+ * gradient wash washes out); this factor matches Figma's softness. Used for the
+ * filter strength AND the bake padding so frames stay as tight as possible. */
+const FIGMA_BLUR_TO_PIXI = 0.32;
+
 /** Hard cap on a cached texture's pixel dimension (PixiJS clamps/fails above ~4096²). */
 const MAX_CACHE_TEXTURE_PX = 4096;
 /** Upper bound on the zoom-stepped resolution multiplier. The real limiter is the
@@ -39,10 +43,9 @@ const MAX_CACHE_RESOLUTION = 16;
  * re-cache when the step actually changes, never continuously during a zoom
  * gesture.
  *
- * The stepping is the SHARED {@link quantizeZoom} from `core/lod.ts` (the single
- * zoom-quantization source of truth): a scale below 1× is already oversampled
- * by the texture so we floor at 1 step, and at-or-above 1× we use the ladder
- * band the scale falls into (1.4 → 1, 2.5 → 2, 5 → 4, …). Multiplies by the
+ * The stepping is the next power-of-2 of the zoom: a scale below 1× is already
+ * oversampled by the texture so we floor at 1 step, and at-or-above 1× we use
+ * the band the scale falls into (1.4 → 2, 2.5 → 4, 5 → 8, …). Multiplies by the
  * device pixel ratio so the bake matches the physical pixel grid, and clamps to
  * {@link MAX_CACHE_RESOLUTION} so a deep zoom can't blow up texture memory.
  */
@@ -80,16 +83,7 @@ export function shouldCacheShape(node: BaseNode, effects: Effect[]): boolean {
   // and the loader keeps re-showing live children over the baked sprite), so the
   // image renders blank/stale. Render images live; non-image effect leaves bake.
   if (hasComponent(node, 'image')) return false;
-  const visible = effects.filter((e) => e.visible);
-  if (visible.length === 0) return false;
-  // Layer/background BLUR renders LIVE, never baked. `generateTexture` does not
-  // reproduce a Gaussian layer blur through the bake the way it does a shadow
-  // silhouette (the soft spread is lost / clipped, so a blurred background "wash"
-  // vanishes when the leaf is cached at low zoom). Blurred leaves are few (e.g.
-  // decorative background ellipses), so the live filter cost is acceptable;
-  // shadow leaves (cards, buttons — the many, perf-sensitive ones) still bake.
-  if (visible.some((e) => e.type === 'blur' || e.type === 'backgroundBlur')) return false;
-  return true;
+  return effects.some((e) => e.visible);
 }
 
 /**
@@ -215,11 +209,7 @@ export function applyEffects(
   }
 
   const { width, height } = node.components.transform;
-  // Layer blur strength is zoom-scaled (see the blur case), so its key must
-  // include the quantized zoom band — a step change rebuilds the filter at the
-  // new strength. Non-blur effects are zoom-independent (key unaffected).
-  const hasBlur = effects.some((e) => e.visible && (e.type === 'blur' || e.type === 'backgroundBlur'));
-  const key = computeCacheKey(effects, width, height) + (hasBlur ? `|z${quantizeZoom(Math.max(0.01, scale))}` : '');
+  const key = computeCacheKey(effects, width, height);
   const prev = cache.get(container);
   if (prev && prev.key === key) {
     // Structure unchanged — but the viewport may have zoomed since the last
@@ -283,25 +273,18 @@ export function applyEffects(
       }
       case 'blur':
       case 'backgroundBlur': {
-        // A live PixiJS BlurFilter renders the object at its on-SCREEN size, so a
-        // fixed strength over-blurs (washes out) when the node is small on screen
-        // (zoomed out) and under-blurs when large (zoomed in). Scale the strength
-        // by the viewport zoom so the blur is constant in WORLD space — the wash
-        // looks the same at every zoom. `applyNodeEffects` re-runs on zoom (the
-        // node is viewport-scale-dependent) so the strength tracks the scale.
-        const s = Math.max(0.01, scale);
-        // Figma's blur radius over-diffuses through PixiJS's BlurFilter strength
-        // (the gradient wash washes out); this factor matches Figma's softness.
-        const FIGMA_BLUR_TO_PIXI = 0.32;
-        const strength = effect.radius * s * FIGMA_BLUR_TO_PIXI;
+        // Strength is in LOCAL (world) pixels: the blur is BAKED into the leaf's
+        // effect sprite (bakeSourceToSprite), which then scales uniformly with
+        // the viewport — consistent softness at every zoom for free, and zero
+        // per-frame filter cost. The filter's render resolution is synced to the
+        // bake resolution at bake time; the dpr here is just the live fallback
+        // (tests / no renderer available).
+        const strength = effect.radius * FIGMA_BLUR_TO_PIXI;
         const quality = Math.min(8, Math.max(2, Math.ceil(effect.radius / 4)));
         const blur = new BlurFilter({
           strength,
           quality,
-          // Render the filter at zoom-scaled resolution (capped) so a small
-          // blurred element zoomed in isn't a dpr-resolution blur upscaled to
-          // a big on-screen size → blocky. Capped to bound the live filter cost.
-          resolution: Math.min(8, getResolution() * s),
+          resolution: getResolution(),
         });
         blur.padding = strength * 4;
         blurFilters.push(blur);
@@ -398,8 +381,15 @@ function effectBakePadding(effects: Effect[]): number {
   for (const e of effects) {
     if (!e.visible) continue;
     const off = Math.max(Math.abs(e.offset?.x ?? 0), Math.abs(e.offset?.y ?? 0));
-    // Mirror createBlur's filter padding so the bake captures the full Gaussian spread.
-    pad = Math.max(pad, e.radius * 4 + off + Math.abs(e.spread ?? 0));
+    // Layer blur strength is the radius scaled by FIGMA_BLUR_TO_PIXI (see the
+    // blur case); pad against the EFFECTIVE radius so the bake frame stays as
+    // tight as possible — a looser frame eats into the 4096px texture cap and
+    // lowers the achievable bake resolution.
+    const isLayerBlur = e.type === 'blur' || e.type === 'backgroundBlur';
+    const radius = isLayerBlur ? e.radius * FIGMA_BLUR_TO_PIXI : e.radius;
+    // Mirror the filters' padding (strength * 4) so the bake captures the full
+    // Gaussian spread.
+    pad = Math.max(pad, radius * 4 + off + Math.abs(e.spread ?? 0));
   }
   return Math.ceil(pad);
 }
@@ -453,12 +443,16 @@ function bakeSourceToSprite(
   if (entry.sprite) entry.sprite.visible = false;
   setSourceVisible(container, entry, true);
 
-  // Render each shadow's BlurFilter at the BAKE resolution, not the default
-  // device-pixel-ratio. Otherwise a small element's shadow blur is computed at
-  // ~2× and then upscaled into the high-res bake texture → visible blocks/pixels
-  // when zoomed in. The blur quality must match the texture it lands in.
-  for (const sc of entry.shadowContainers) {
-    const filters = Array.isArray(sc.filters) ? sc.filters : sc.filters ? [sc.filters] : [];
+  // Render every baked BlurFilter (shadow children AND the layer blur on the
+  // shape graphics) at the BAKE resolution, not the default device-pixel-ratio.
+  // Otherwise a small element's blur is computed at ~2× and then upscaled into
+  // the high-res bake texture → visible blocks/pixels when zoomed in. The blur
+  // quality must match the texture it lands in.
+  const filterHosts: Container[] = [...entry.shadowContainers];
+  const gfx = mainGraphics(container);
+  if (gfx) filterHosts.push(gfx);
+  for (const host of filterHosts) {
+    const filters = Array.isArray(host.filters) ? host.filters : host.filters ? [host.filters] : [];
     for (const f of filters) (f as { resolution: number }).resolution = resolution;
   }
 

@@ -166,19 +166,8 @@ export abstract class BaseShape {
    * `refreshesCacheOnViewport()`. No-op when the shape isn't cached.
    */
   refreshCacheForViewport(): void {
-    if (!isEffectCacheActive(this.container) && !this.hasZoomScaledBlur()) return;
+    if (!isEffectCacheActive(this.container)) return;
     this.applyNodeEffects();
-  }
-
-  /**
-   * True when this node carries a visible layer/background blur. Such a blur is
-   * rendered live with a zoom-scaled strength (see `applyEffects`), so the shape
-   * must re-apply its effects on a viewport-zoom step to keep the blur constant
-   * in world space (otherwise it washes out when zoomed out).
-   */
-  private hasZoomScaledBlur(): boolean {
-    const fx = this.node.components.effects?.effects;
-    return !!fx?.some((e) => e.visible !== false && (e.type === 'blur' || e.type === 'backgroundBlur'));
   }
 
   destroy(): void {
@@ -205,7 +194,7 @@ export abstract class BaseShape {
    * Subclasses that override should `|| super.isViewportScaleDependent()`.
    */
   isViewportScaleDependent(): boolean {
-    return isEffectCacheActive(this.container) || this.hasZoomScaledBlur();
+    return isEffectCacheActive(this.container);
   }
 
   protected onCreate(): void { this.redraw(); }
