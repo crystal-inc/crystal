@@ -1,6 +1,6 @@
 // packages/renderer/__tests__/shapes/effectsCache.test.ts
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { Container, Texture } from 'pixi.js';
+import { Container, Graphics, Texture } from 'pixi.js';
 import { createNode } from '@repo/engine/nodes';
 import type { Effect } from '@repo/paint';
 import {
@@ -31,6 +31,13 @@ const dropShadow = (over: Partial<Effect> = {}): Effect => ({
   color: { r: 0, g: 0, b: 0, a: 0.5 },
   offset: { x: 0, y: 4 },
   spread: 0,
+  ...over,
+});
+
+const layerBlur = (over: Partial<Effect> = {}): Effect => ({
+  type: 'blur',
+  visible: true,
+  radius: 100,
   ...over,
 });
 
@@ -137,6 +144,11 @@ describe('shouldCacheShape', () => {
     expect(shouldCacheShape(rect, [])).toBe(false);
     expect(shouldCacheShape(rect, [dropShadow({ visible: false })])).toBe(false);
   });
+
+  it('leaf with a layer blur → bakes (blur is no longer live)', () => {
+    const rect = createNode('rect', { transform: { width: 100, height: 100 } });
+    expect(shouldCacheShape(rect, [layerBlur()])).toBe(true);
+  });
 });
 
 describe('cacheBoundsWithinCap', () => {
@@ -232,5 +244,54 @@ describe('applyEffects — shadow crash-prevention invariant', () => {
     expect(cached).toBe(false);
     expect(container.isCachedAsTexture).toBe(false);
     expect(shadowChild(container)?.isCachedAsTexture).toBe(true);
+  });
+});
+
+type MockRenderer = Parameters<typeof applyEffects>[4];
+
+/** Container with a main Graphics child, like every BaseShape constructs. */
+const shapeContainer = (): { container: Container; graphics: Graphics } => {
+  const container = new Container();
+  const graphics = new Graphics();
+  container.addChild(graphics);
+  return { container, graphics };
+};
+
+describe('applyEffects — layer-blur baking', () => {
+  it('vector leaf with a layer blur → baked; the blur filter sits on the GRAPHICS child, not the container', () => {
+    const node = createNode('rect', { transform: { width: 100, height: 100 } });
+    const { container, graphics } = shapeContainer();
+    const generateTexture = vi.fn(() => Texture.EMPTY);
+    const cached = applyEffects(container, [layerBlur()], node, 1, { generateTexture } as unknown as MockRenderer);
+    expect(cached).toBe(true);
+    expect(generateTexture).toHaveBeenCalledTimes(1);
+    // `generateTexture` does not apply ROOT filters — the blur must live on a child.
+    expect(container.filters ?? null).toBeNull();
+    expect(Array.isArray(graphics.filters) ? graphics.filters.length : graphics.filters ? 1 : 0).toBe(1);
+  });
+
+  it('bake frame is padded with the EFFECTIVE blur radius (radius × figma factor × 4)', () => {
+    // radius 100 → effective strength 32 → pad = ceil(32 * 4) = 128.
+    const node = createNode('rect', { transform: { width: 100, height: 100 } });
+    const { container } = shapeContainer();
+    const generateTexture = vi.fn((_opts: unknown) => Texture.EMPTY);
+    applyEffects(container, [layerBlur({ radius: 100 })], node, 1, { generateTexture } as unknown as MockRenderer);
+    const arg = generateTexture.mock.calls[0]![0] as { frame: { x: number; y: number; width: number } };
+    expect(arg.frame.x).toBe(-128);
+    expect(arg.frame.y).toBe(-128);
+    expect(arg.frame.width).toBe(100 + 128 * 2);
+  });
+
+  it('zoom within the same power-of-2 band → NO re-bake; crossing a band → one re-bake', () => {
+    const node = createNode('rect', { transform: { width: 100, height: 100 } });
+    const { container } = shapeContainer();
+    const generateTexture = vi.fn(() => Texture.EMPTY);
+    const renderer = { generateTexture } as unknown as MockRenderer;
+    applyEffects(container, [layerBlur()], node, 2.1, renderer); // band (2, 4]
+    applyEffects(container, [layerBlur()], node, 3, renderer);   // same band
+    applyEffects(container, [layerBlur()], node, 3.9, renderer); // same band
+    expect(generateTexture).toHaveBeenCalledTimes(1);
+    applyEffects(container, [layerBlur()], node, 4.5, renderer); // band (4, 8] → re-bake
+    expect(generateTexture).toHaveBeenCalledTimes(2);
   });
 });
