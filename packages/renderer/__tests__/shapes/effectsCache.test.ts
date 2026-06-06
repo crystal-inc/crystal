@@ -151,6 +151,13 @@ describe('shouldCacheShape', () => {
     const rect = createNode('rect', { transform: { width: 100, height: 100 } });
     expect(shouldCacheShape(rect, [layerBlur()])).toBe(true);
   });
+
+  it('text with a layer blur → live (glyphs are siblings; the root blur cannot bake)', () => {
+    const text = createNode('text', { transform: { width: 200, height: 40 } });
+    expect(shouldCacheShape(text, [layerBlur()])).toBe(false);
+    // Text with only shadows still bakes — shadow children ARE bake-capturable.
+    expect(shouldCacheShape(text, [dropShadow()])).toBe(true);
+  });
 });
 
 describe('cacheBoundsWithinCap', () => {
