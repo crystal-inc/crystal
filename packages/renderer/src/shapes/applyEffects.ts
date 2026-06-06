@@ -2,6 +2,12 @@ import { BlurFilter, Container, Graphics, Rectangle, Sprite, type Filter, type R
 import { getGeometryConfig, getParentingConfig, hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { rgbaToPixi, BLACK, WHITE, type RGBA, type Effect } from '@repo/paint';
 import { drawRoundedRect } from './helpers';
+import {
+  EFFECT_CACHE_ENABLED,
+  LAYER_BLUR_TO_PIXI_STRENGTH,
+  MAX_CACHE_RESOLUTION,
+  MAX_CACHE_TEXTURE_PX,
+} from '../config';
 
 function getResolution(): number {
   return window.devicePixelRatio ?? 1;
@@ -16,21 +22,9 @@ function getResolution(): number {
 // "white box" behind an imported FAB, washed-out blurred backgrounds). A plain
 // Sprite has no render group and no live filter, so it clips correctly under
 // the mask AND renders cheaply, while `generateTexture` (transparent clear by
-// default, explicit padded `frame`) keeps the blur soft. Set to false to fall
-// back to fully-live effects (no cache).
-const EFFECT_CACHE_ENABLED = true;
-
-/** Figma's blur radius over-diffuses through PixiJS's BlurFilter strength (the
- * gradient wash washes out); this factor matches Figma's softness. Used for the
- * filter strength AND the bake padding so frames stay as tight as possible. */
-const FIGMA_BLUR_TO_PIXI = 0.32;
-
-/** Hard cap on a cached texture's pixel dimension (PixiJS clamps/fails above ~4096²). */
-const MAX_CACHE_TEXTURE_PX = 4096;
-/** Upper bound on the zoom-stepped resolution multiplier. The real limiter is the
- * 4096px texture cap (clamped per element by its padded size), so this just stops
- * a tiny element from demanding an absurd resolution at extreme zoom. */
-const MAX_CACHE_RESOLUTION = 16;
+// default, explicit padded `frame`) keeps the blur soft. Tunables (the
+// EFFECT_CACHE_ENABLED escape hatch, texture/resolution caps, blur-strength
+// factor) live in `config.ts` with every other canvas constant.
 
 /**
  * Coarse, zoom-stepped texture resolution for a baked effect leaf.
@@ -281,7 +275,7 @@ export function applyEffects(
         // per-frame filter cost. The filter's render resolution is synced to the
         // bake resolution at bake time; the dpr here is just the live fallback
         // (tests / no renderer available).
-        const strength = effect.radius * FIGMA_BLUR_TO_PIXI;
+        const strength = effect.radius * LAYER_BLUR_TO_PIXI_STRENGTH;
         const quality = Math.min(8, Math.max(2, Math.ceil(effect.radius / 4)));
         const blur = new BlurFilter({
           strength,
@@ -402,12 +396,12 @@ function effectBakePadding(effects: Effect[]): number {
   for (const e of effects) {
     if (!e.visible) continue;
     const off = Math.max(Math.abs(e.offset?.x ?? 0), Math.abs(e.offset?.y ?? 0));
-    // Layer blur strength is the radius scaled by FIGMA_BLUR_TO_PIXI (see the
+    // Layer blur strength is the radius scaled by LAYER_BLUR_TO_PIXI_STRENGTH (see the
     // blur case); pad against the EFFECTIVE radius so the bake frame stays as
     // tight as possible — a looser frame eats into the 4096px texture cap and
     // lowers the achievable bake resolution.
     const isLayerBlur = e.type === 'blur' || e.type === 'backgroundBlur';
-    const radius = isLayerBlur ? e.radius * FIGMA_BLUR_TO_PIXI : e.radius;
+    const radius = isLayerBlur ? e.radius * LAYER_BLUR_TO_PIXI_STRENGTH : e.radius;
     // Mirror the filters' padding (strength * 4) so the bake captures the full
     // Gaussian spread.
     pad = Math.max(pad, radius * 4 + off + Math.abs(e.spread ?? 0));
