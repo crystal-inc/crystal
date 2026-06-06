@@ -406,11 +406,15 @@ function processNode(
   const ownKey = guidKey(nc.guid);
   if (ownKey) guidMap.set(ownKey, node.id);
 
-  // Appearance
+  // Appearance. Deliberately import every node UNLOCKED — Figma files lock
+  // decorative/background layers (e.g. gradient washes), which then can't be
+  // selected on canvas or via the layers panel, blocking inspection/debugging.
+  // We'd rather surface everything as editable on import than faithfully carry
+  // a lock the user can't easily clear. (Figma's `nc.locked` is ignored.)
   node.components.appearance = {
     opacity: nc.opacity ?? 1,
     visible: nc.visible !== false,
-    locked: nc.locked === true,
+    locked: false,
     blendMode: convertBlendMode(nc.blendMode),
   };
 
@@ -512,19 +516,22 @@ function processNode(
   if (figmaType === 'COMPONENT' || figmaType === 'SYMBOL') {
     node.components.component = { isComponent: true };
   }
-  // Cross-canvas instance flatten. A childless INSTANCE whose component lives
-  // on ANOTHER canvas can't be a texture-snapshot (the renderer can't snapshot
-  // a variant on a different page), so inline the component's content as this
-  // node's children and drop the instance marker. Same-canvas instances stay
-  // instances — Pass 2 (resolveInstances) links them and the renderer snapshots
-  // the local variant. `flattenChain` breaks component-references-itself cycles.
+  // Instance flatten → EDITABLE content. Imported component instances are
+  // inlined as their real vector children instead of being kept as instances
+  // (which render as a blurry texture-snapshot you can't select/edit — users
+  // expect imported icons to behave like any other SVG/vector). A childless
+  // instance inlines its component's content (from any canvas); an instance
+  // that already carries its resolved children renders them directly. The
+  // `instance` marker is kept ONLY as a fallback when a childless instance's
+  // component isn't in the file (so a missing icon still shows something).
+  // `flattenChain` breaks component-references-itself cycles.
   let childrenTree: readonly FigmaTreeNode[] = treeNode.children;
   let childFlattenChain = flattenChain;
   let flattenedInstance = false;
   let componentSize: { x: number; y: number } | undefined;
   if (figmaType === 'INSTANCE' && treeNode.children.length === 0) {
     const compKey = guidKey(instanceComponentGuid(nc));
-    if (compKey && !currentCanvasGuids.has(compKey) && !flattenChain.has(compKey)) {
+    if (compKey && !flattenChain.has(compKey)) {
       const compTree = componentLibrary.get(compKey);
       if (compTree) {
         childrenTree = compTree.children;
@@ -535,7 +542,8 @@ function processNode(
     }
   }
 
-  if (figmaType === 'INSTANCE' && !flattenedInstance) {
+  // Fallback only: a childless instance whose component we couldn't inline.
+  if (figmaType === 'INSTANCE' && !flattenedInstance && treeNode.children.length === 0) {
     // Pass 2 (resolveInstances) fills these with real ids.
     node.components.instance = { mainComponentId: '', activeVariantId: '' };
   }

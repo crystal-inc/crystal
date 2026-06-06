@@ -65,6 +65,17 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     expect(section!.name).toBe('My Section');
   });
 
+  it('imports locked Figma nodes as UNLOCKED so they stay selectable/editable', () => {
+    const tree = treeNode('FRAME', 'Locked bg', { locked: true }, [
+      treeNode('RECTANGLE', 'child', { locked: true }),
+    ]);
+    const { nodes } = convertFigmaTree([tree], [], new Map());
+    expect(nodes.length).toBeGreaterThan(0);
+    for (const n of nodes) {
+      expect(n.components.appearance.locked, `${n.name} must import unlocked`).toBe(false);
+    }
+  });
+
   it('attaches effects to a SECTION even though section has no default effects component', () => {
     const tree = treeNode('SECTION', 'Shadowed', {
       size: { x: 200, y: 200 },
