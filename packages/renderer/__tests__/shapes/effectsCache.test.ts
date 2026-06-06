@@ -10,6 +10,7 @@ import {
   shouldCacheShape,
   cacheBoundsWithinCap,
   refreshEffectCacheTexture,
+  teardownEffectCache,
 } from '../../src/shapes/applyEffects';
 
 // `steppedCacheResolution` and `cacheBoundsWithinCap` multiply by the device
@@ -298,6 +299,19 @@ describe('applyEffects — layer-blur baking', () => {
 });
 
 describe('applyEffects — texture lifecycle', () => {
+  it('teardownEffectCache destroys the baked RenderTexture (no GPU leak on shape destroy)', () => {
+    const node = createNode('rect', { transform: { width: 100, height: 100 } });
+    const { container } = shapeContainer();
+    const texture = new Texture();
+    const generateTexture = vi.fn(() => texture);
+    applyEffects(container, [dropShadow()], node, 1, { generateTexture } as unknown as MockRenderer);
+    expect(container.children.some((c) => c.label === '__effectCache')).toBe(true);
+
+    teardownEffectCache(container);
+    expect(texture.destroyed).toBe(true);
+    expect(container.children.some((c) => c.label === '__effectCache')).toBe(false);
+  });
+
   it('content refresh re-bakes at the CLAMPED resolution, never the raw zoom band', () => {
     // 3000-wide leaf → padded frame over 4096/2 logical px. At zoom 2 the band
     // is 2 but the 4096px texture cap clamps the bake below it. A fills-only
