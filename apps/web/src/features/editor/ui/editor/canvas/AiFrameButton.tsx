@@ -7,9 +7,10 @@ import { commandRegistry } from '@repo/ai/runtime';
 import { REQUEST_LAYOUTS_COMMAND } from '@repo/ai/experiments/alt-layouts';
 import { useAiMode } from '@/features/editor/core/hooks/useAiAgent';
 import { useSelectedIds } from '@/features/editor/core/hooks/useSelection';
-import { useSceneNode } from '@/features/editor/core/stores/scene';
+import { useSceneNode, useSceneStore } from '@/features/editor/core/stores/scene';
 import { useAiLayoutsStore } from '@/features/editor/core/stores/aiLayouts';
 import { useAiLayoutCarousel, AI_GHOST_FRAME_GAP } from '@/features/editor/core/hooks/useAiLayoutCarousel';
+import { resolveLayoutTargetFrame } from '@/features/editor/core/ai-layouts/resolveLayoutTargetFrame';
 import { anchorTopRight, type CanvasAnchorPosition } from '@/features/editor/core/hooks/useCanvasAnchor';
 import { CanvasAnchor } from './CanvasAnchor';
 
@@ -119,10 +120,18 @@ export function AiFrameButton() {
 
 function AiFrameButtonForNode({ nodeId }: { nodeId: string }) {
   const node = useSceneNode(nodeId);
+  // Real-site imports (and any deeply-nested design) bury the content under a
+  // chain of single-child wrapper frames — selecting the page then yields one
+  // atom and nothing to propose. Operate on the first frame that actually has
+  // ≥2 blocks. No-op for a hand-built frame the user selected directly. The pill
+  // + ghost anchor to this target so they sit on the content being rearranged.
+  const graph = useSceneStore.getState().graph;
+  const targetId = graph ? resolveLayoutTargetFrame(graph, nodeId) : nodeId;
+  const targetNode = useSceneNode(targetId);
   const [lifted, setLifted] = useState(false);
   // The carousel owns all ghost lifecycle (stage / morph / teardown), driven by
   // the AI layouts store. Called unconditionally (before the early return).
-  const carousel = useAiLayoutCarousel(node, lifted);
+  const carousel = useAiLayoutCarousel(targetNode, lifted);
 
   // Reset the layouts store when this frame's button unmounts (frame switch / AI
   // off) so a stale result never leaks into the next session.
@@ -152,8 +161,8 @@ function AiFrameButtonForNode({ nodeId }: { nodeId: string }) {
     const next = !lifted;
     setLifted(next);
     if (next) {
-      useAiLayoutsStore.getState().request(nodeId);
-      commandRegistry.emit(REQUEST_LAYOUTS_COMMAND, { frameId: nodeId });
+      useAiLayoutsStore.getState().request(targetId);
+      commandRegistry.emit(REQUEST_LAYOUTS_COMMAND, { frameId: targetId });
     } else {
       useAiLayoutsStore.getState().reset();
     }
@@ -165,7 +174,7 @@ function AiFrameButtonForNode({ nodeId }: { nodeId: string }) {
 
   return (
     <>
-      <CanvasAnchor target={{ nodeId }} position={positionAiPill}>
+      <CanvasAnchor target={{ nodeId: targetId }} position={positionAiPill}>
         {/* Glass morphism from ui-kit (theme `--glass-*`) instead of a hand-rolled
             white pill — clones the button, so its lift transform/transition survive. */}
         <Glass>
@@ -198,14 +207,14 @@ function AiFrameButtonForNode({ nodeId }: { nodeId: string }) {
       </CanvasAnchor>
 
       {lifted && carousel.status === 'generating' && (
-        <CanvasAnchor target={{ nodeId }} position={positionGeneratingGhost}>
+        <CanvasAnchor target={{ nodeId: targetId }} position={positionGeneratingGhost}>
           {/* Rotating gradient border over the ghost slot while the AI proposes. */}
           <div className="ai-generating-ghost" />
         </CanvasAnchor>
       )}
 
       {lifted && carousel.status === 'ready' && carousel.count > 0 && (
-        <CanvasAnchor target={{ nodeId }} position={positionCarouselBadge}>
+        <CanvasAnchor target={{ nodeId: targetId }} position={positionCarouselBadge}>
           {/* ui-kit Pill = Glass + `flex items-center rounded-full p-1`. */}
           <Pill className="gap-0.5">
             <button
@@ -232,7 +241,7 @@ function AiFrameButtonForNode({ nodeId }: { nodeId: string }) {
       )}
 
       {emptyResult && (
-        <CanvasAnchor target={{ nodeId }} position={positionCarouselBadge}>
+        <CanvasAnchor target={{ nodeId: targetId }} position={positionCarouselBadge}>
           {/* Brief note where the proposed layout would have landed; auto-dismisses. */}
           <Pill className="px-2 py-0.5">
             <span className="whitespace-nowrap text-[10px] font-medium text-[var(--foreground-muted)]">
