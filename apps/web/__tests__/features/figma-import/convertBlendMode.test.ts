@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { convertBlendMode } from '../convertBlendMode';
+import { convertBlendMode } from '@/features/figma-import/convertBlendMode';
 
 describe('convertBlendMode', () => {
   it('maps NORMAL / PASS_THROUGH / undefined to normal', () => {

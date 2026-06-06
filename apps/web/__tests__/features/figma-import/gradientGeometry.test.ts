@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import type { FigmaMatrix } from '../parseFigFile';
+import type { FigmaMatrix } from '@/features/figma-import/parseFigFile';
 import {
   invert2x3,
   apply2x3,
   linearAngleFromTransform,
   radialGeometryFromTransform,
   angularGeometryFromTransform,
-} from '../gradientGeometry';
+} from '@/features/figma-import/gradientGeometry';
 
 const IDENTITY: FigmaMatrix = { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 };
 

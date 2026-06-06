@@ -1,4 +1,4 @@
-import type { FigmaTreeNode } from '../buildTree';
+import type { FigmaTreeNode } from '@/features/figma-import/buildTree';
 
 export function treeNode(
   type: string,

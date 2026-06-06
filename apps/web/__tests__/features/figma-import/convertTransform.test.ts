@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { convertTransform } from '../convertTransform';
+import { convertTransform } from '@/features/figma-import/convertTransform';
 
 describe('convertTransform', () => {
   it('returns all zeros when both inputs are undefined', () => {

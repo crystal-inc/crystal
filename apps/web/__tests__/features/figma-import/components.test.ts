@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { convertFigmaTree, buildComponentLibrary } from '../convertNode';
+import { convertFigmaTree, buildComponentLibrary } from '@/features/figma-import/convertNode';
 import { treeNode } from './_fixtures';
 import { hasComponent } from '@repo/engine/nodes';
-import type { FigmaGUID } from '../parseFigFile';
+import type { FigmaGUID } from '@/features/figma-import/parseFigFile';
 
 function makeGuid(localID: number): FigmaGUID {
   return { sessionID: 0, localID };

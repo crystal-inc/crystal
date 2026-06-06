@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { convertFills, convertStrokes, hasImageFill, convertImageFit } from '../convertPaint';
+import { convertFills, convertStrokes, hasImageFill, convertImageFit } from '@/features/figma-import/convertPaint';
 
 describe('convertFills', () => {
   it('returns empty array for undefined input', () => {
