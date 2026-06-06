@@ -251,6 +251,15 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
    *  never spills past the frame it's inside (matching how the frame clips its
    *  real content). Rebuilt each draw. */
   private clipMask: Graphics | null = null;
+  /** Four cached edge gradients for the pulse bands (edge color → transparent),
+   *  one per direction, in LOCAL texture space (0–1 relative to each band rect)
+   *  so the SAME gradient instances serve every band, every frame, every marker.
+   *  Created lazily once and destroyed with the renderer. The previous code
+   *  allocated 4 fresh `FillGradient`s PER FRAME inside `drawPulse` — at 60fps
+   *  over a minutes-long thinking pulse that leaked tens of thousands of GPU
+   *  gradient textures and eventually LOST THE WEBGL CONTEXT (dead canvas until
+   *  reload). The breathing alpha animates on the fill style instead. */
+  private pulseGradients: FillGradient[] | null = null;
   /** Active markers keyed by element/frame id (last writer wins per id). */
   private markers = new Map<string, GeneratingMarker>();
   /** Ids mid removal fade (placeholder fading out after its marker cleared). */
@@ -568,36 +577,44 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
     const depth = Math.min(GENERATION_PULSE_DEPTH_PX, b.width / 2, b.height / 2);
     if (depth <= 0) return;
 
-    const c = GENERATION_PULSE_COLOR;
-    const rgb = `${(c >> 16) & 255},${(c >> 8) & 255},${c & 255}`;
-    const edge = `rgba(${rgb},${alpha})`;
-    const clear = `rgba(${rgb},0)`;
     const { x, y, width: w, height: h } = b;
+    const [top, bottom, left, right] = this.getPulseGradients();
 
-    // Each band: a rect filled with a linear gradient from `edge` at the frame
-    // boundary to `clear` `depth` px inward. textureSpace 'global' → the
-    // start/end points are in world (here screen) pixels, matching the rect.
-    const band = (
-      rx: number, ry: number, rw: number, rh: number,
-      sx: number, sy: number, ex: number, ey: number,
-    ): void => {
-      const grad = new FillGradient({
-        type: 'linear',
-        start: { x: sx, y: sy },
-        end: { x: ex, y: ey },
-        colorStops: [
-          { offset: 0, color: edge },
-          { offset: 1, color: clear },
-        ],
-        textureSpace: 'global',
-      });
-      g.rect(rx, ry, rw, rh).fill(grad);
-    };
+    // Each band: a rect filled with one of the four CACHED edge→clear gradients
+    // (LOCAL texture space, so the gradient maps onto each band's own bounds).
+    // The breathing alpha rides on the fill style — never re-bakes the gradient.
+    g.rect(x, y, w, depth).fill({ fill: top!, alpha });
+    g.rect(x, y + h - depth, w, depth).fill({ fill: bottom!, alpha });
+    g.rect(x, y, depth, h).fill({ fill: left!, alpha });
+    g.rect(x + w - depth, y, depth, h).fill({ fill: right!, alpha });
+  }
 
-    band(x, y, w, depth, x, y, x, y + depth); // top
-    band(x, y + h - depth, w, depth, x, y + h, x, y + h - depth); // bottom
-    band(x, y, depth, h, x, y, x + depth, y); // left
-    band(x + w - depth, y, depth, h, x + w, y, x + w - depth, y); // right
+  /** Lazily build the four static pulse-band gradients (top/bottom/left/right:
+   *  full-alpha edge color at the frame boundary → transparent inward). */
+  private getPulseGradients(): FillGradient[] {
+    if (!this.pulseGradients) {
+      const c = GENERATION_PULSE_COLOR;
+      const rgb = `${(c >> 16) & 255},${(c >> 8) & 255},${c & 255}`;
+      const colorStops = [
+        { offset: 0, color: `rgba(${rgb},1)` },
+        { offset: 1, color: `rgba(${rgb},0)` },
+      ];
+      const make = (sx: number, sy: number, ex: number, ey: number): FillGradient =>
+        new FillGradient({
+          type: 'linear',
+          start: { x: sx, y: sy },
+          end: { x: ex, y: ey },
+          colorStops,
+          textureSpace: 'local',
+        });
+      this.pulseGradients = [
+        make(0.5, 0, 0.5, 1), // top band: edge at top → clear downward
+        make(0.5, 1, 0.5, 0), // bottom band: edge at bottom → clear upward
+        make(0, 0.5, 1, 0.5), // left band: edge at left → clear rightward
+        make(1, 0.5, 0, 0.5), // right band: edge at right → clear leftward
+      ];
+    }
+    return this.pulseGradients;
   }
 
   /**
@@ -806,6 +823,10 @@ export class GeneratingOverlayRenderer extends BaseRenderer {
   destroy(): void {
     this.offKeyed?.();
     this.offKeyed = null;
+    if (this.pulseGradients) {
+      for (const grad of this.pulseGradients) grad.texture.destroy(true);
+      this.pulseGradients = null;
+    }
     this.markers.clear();
     this.removing.clear();
     this.appearedAt.clear();
