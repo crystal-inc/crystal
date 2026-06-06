@@ -9,6 +9,7 @@ import {
   steppedCacheResolution,
   shouldCacheShape,
   cacheBoundsWithinCap,
+  refreshEffectCacheTexture,
 } from '../../src/shapes/applyEffects';
 
 // `steppedCacheResolution` and `cacheBoundsWithinCap` multiply by the device
@@ -293,5 +294,27 @@ describe('applyEffects — layer-blur baking', () => {
     expect(generateTexture).toHaveBeenCalledTimes(1);
     applyEffects(container, [layerBlur()], node, 4.5, renderer); // band (4, 8] → re-bake
     expect(generateTexture).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('applyEffects — texture lifecycle', () => {
+  it('content refresh re-bakes at the CLAMPED resolution, never the raw zoom band', () => {
+    // 3000-wide leaf → padded frame over 4096/2 logical px. At zoom 2 the band
+    // is 2 but the 4096px texture cap clamps the bake below it. A fills-only
+    // edit (refreshEffectCacheTexture) must re-bake at the SAME clamped value —
+    // baking at the band key would allocate a texture over the GPU cap.
+    const node = createNode('rect', { transform: { width: 3000, height: 200 } });
+    const { container } = shapeContainer();
+    const generateTexture = vi.fn((_opts: unknown) => Texture.EMPTY);
+    const renderer = { generateTexture } as unknown as MockRenderer;
+    applyEffects(container, [dropShadow()], node, 2, renderer);
+    const first = generateTexture.mock.calls[0]![0] as { resolution: number; frame: { width: number } };
+    expect(first.resolution).toBeLessThan(2);
+    expect(first.resolution * first.frame.width).toBeLessThanOrEqual(4096 + 1e-6);
+
+    refreshEffectCacheTexture(container, node, renderer as never);
+    expect(generateTexture).toHaveBeenCalledTimes(2);
+    const second = generateTexture.mock.calls[1]![0] as { resolution: number };
+    expect(second.resolution).toBe(first.resolution);
   });
 });

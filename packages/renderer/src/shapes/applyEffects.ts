@@ -153,8 +153,14 @@ interface CacheEntry {
   sprite: Sprite | null;
   /** Padding (px) baked around the shape so the soft filter spread isn't clipped. */
   bakePad: number;
-  /** The resolution the texture was last baked at (matches a `steppedCacheResolution`). */
+  /** Zoom-band KEY: the `steppedCacheResolution` value of the last bake. Compared
+   * against the current stepped value to decide whether a zoom crossed a band. */
   cacheResolution: number;
+  /** ACTUAL resolution the texture was baked at — `cacheResolution` clamped so the
+   * padded frame stays under {@link MAX_CACHE_TEXTURE_PX}. Content re-bakes
+   * (`refreshEffectCacheTexture`) MUST use this, not the band key, or a large
+   * element re-bakes over the GPU cap. */
+  bakeResolution: number;
 }
 
 // Per-container cache — WeakMap so entries are GC'd when container is destroyed.
@@ -308,6 +314,7 @@ export function applyEffects(
     sprite: null,
     bakePad: 0,
     cacheResolution: 0,
+    bakeResolution: 0,
   };
   cache.set(container, entry);
 
@@ -331,7 +338,10 @@ export function refreshEffectCacheTexture(
 ): void {
   const entry = cache.get(container);
   if (!entry?.cached || !entry.sprite || !renderer) return;
-  bakeSourceToSprite(container, node, entry.bakePad, entry.cacheResolution, entry, renderer);
+  // `bakeResolution` (clamped to the texture cap), NOT `cacheResolution` (the
+  // unclamped band key) — a large element refreshed at the band key would
+  // allocate a texture over MAX_CACHE_TEXTURE_PX.
+  bakeSourceToSprite(container, node, entry.bakePad, entry.bakeResolution, entry, renderer);
 }
 
 /** Is this container currently rendered through a cached texture? */
@@ -340,7 +350,7 @@ export function isEffectCacheActive(container: Container): boolean {
 }
 
 function emptyEntry(): CacheEntry {
-  return { key: '', shadowContainers: [], blurFilters: [], cached: false, sprite: null, bakePad: 0, cacheResolution: 0 };
+  return { key: '', shadowContainers: [], blurFilters: [], cached: false, sprite: null, bakePad: 0, cacheResolution: 0, bakeResolution: 0 };
 }
 
 /**
@@ -516,11 +526,13 @@ function enableTextureCacheIfEligible(
     bakeSourceToSprite(container, node, pad, resolution, entry, renderer);
     entry.cached = true;
     entry.cacheResolution = stepped;
+    entry.bakeResolution = resolution;
   } else if (entry.cached) {
-    // Was baked, now ineligible (zoomed past the cap, renderer gone) → live again.
+    // Was baked, now ineligible (renderer gone, node no longer qualifies) → live again.
     teardownSprite(container, entry);
     entry.cached = false;
     entry.cacheResolution = 0;
+    entry.bakeResolution = 0;
   }
 
   syncShadowFallbackCache(entry.shadowContainers, entry.cached);
@@ -549,6 +561,7 @@ function refreshCacheResolution(
       teardownSprite(container, entry);
       entry.cached = false;
       entry.cacheResolution = 0;
+      entry.bakeResolution = 0;
     }
     // Keep each filtered shadow child individually baked (no live filter).
     syncShadowFallbackCache(entry.shadowContainers, entry.cached);
