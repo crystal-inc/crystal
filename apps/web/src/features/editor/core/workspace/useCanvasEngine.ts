@@ -14,6 +14,9 @@
 import type { RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { onMsdfRegistered } from '@repo/renderer';
+import { computeCombinedBounds } from '@repo/engine/geometry';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { createEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
@@ -71,6 +74,39 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
         offMsdf();
       };
+
+      // Dev-only debug hooks (window.__fitContent/__focusRect/__focusNode/__setPage)
+      // for driving the canvas from the console or a headless screenshot harness.
+      // Stripped from production builds by the DEV guard.
+      if (import.meta.env.DEV) {
+        const win = window as unknown as Record<string, unknown>;
+        const fitTo = (b: { x: number; y: number; width: number; height: number }) => {
+          const { width: cw, height: ch } = useCanvasViewportSizeStore.getState();
+          const scale = Math.min(cw / b.width, ch / b.height) * 0.85;
+          provider.setViewport({ x: cw / 2 - (b.x + b.width / 2) * scale, y: ch / 2 - (b.y + b.height / 2) * scale, scale });
+          engine.markDirty();
+          return { b, scale };
+        };
+        win.__fitContent = () => {
+          const g = provider.getGraph();
+          const ids = new Set(g.getRootIds());
+          return ids.size ? fitTo(computeCombinedBounds(g, ids)) : 'no roots';
+        };
+        win.__focusRect = (x: number, y: number, w: number, h: number) => fitTo({ x, y, width: w, height: h });
+        win.__focusNode = (name: string) => {
+          const g = provider.getGraph();
+          const q = name.toLowerCase();
+          for (const [id, n] of g.getAllNodes()) if (n.name.toLowerCase().includes(q)) return fitTo(computeCombinedBounds(g, new Set([id])));
+          return 'not found';
+        };
+        win.__setPage = (idOrName: string) => {
+          const doc = getCurrentDoc();
+          const p = doc?.getPages().find((pg) => pg.id === idOrName || pg.name.toLowerCase().includes(String(idOrName).toLowerCase()));
+          if (!p) return 'no page';
+          useActivePageStore.getState().setActivePageId(p.id);
+          return p.name;
+        };
+      }
 
       // Wire the preview consumer for the active page; re-install on page switch.
       let previewCtrl: AbortController | null = null;
