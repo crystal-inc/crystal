@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import type { TextComponent } from '@repo/engine/nodes';
-import { convertFigmaTree } from '../convertNode';
+import { convertFigmaTree } from '@/features/figma-import/convertNode';
 import { treeNode } from './_fixtures';
 
 /** Extract the plain text characters from a TextComponent's PM doc. */
@@ -63,6 +63,51 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     const section = result.nodes.find(n => n.type === 'section');
     expect(section).toBeDefined();
     expect(section!.name).toBe('My Section');
+  });
+
+  it('imports locked Figma nodes as UNLOCKED so they stay selectable/editable', () => {
+    const tree = treeNode('FRAME', 'Locked bg', { locked: true }, [
+      treeNode('RECTANGLE', 'child', { locked: true }),
+    ]);
+    const { nodes } = convertFigmaTree([tree], [], new Map());
+    expect(nodes.length).toBeGreaterThan(0);
+    for (const n of nodes) {
+      expect(n.components.appearance.locked, `${n.name} must import unlocked`).toBe(false);
+    }
+  });
+
+  it('attaches effects to a SECTION even though section has no default effects component', () => {
+    const tree = treeNode('SECTION', 'Shadowed', {
+      size: { x: 200, y: 200 },
+      effects: [
+        { type: 'DROP_SHADOW', radius: 4, color: { r: 0, g: 0, b: 0, a: 0.5 }, offset: { x: 0, y: 2 }, visible: true },
+      ],
+    });
+    const result = convertFigmaTree([tree], [], new Map());
+    const section = result.nodes.find(n => n.type === 'section')!;
+    expect(section.components.effects?.effects).toHaveLength(1);
+    expect(section.components.effects!.effects[0].type).toBe('dropShadow');
+  });
+
+  it('attaches strokes to a TEXT node even though text has no default strokes component', () => {
+    const tree = treeNode('TEXT', 'Outlined', {
+      textData: { characters: 'Hi' },
+      fontSize: 16,
+      strokePaints: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0, a: 1 } }],
+      strokeWeight: 2,
+      strokeAlign: 'OUTSIDE',
+    });
+    const result = convertFigmaTree([tree], [], new Map());
+    const text = result.nodes.find(n => n.type === 'text')!;
+    expect(text.components.strokes?.strokes).toHaveLength(1);
+    expect(text.components.strokes!.strokes[0].width).toBe(2);
+  });
+
+  it('does not attach an empty strokes component to a text node without strokes', () => {
+    const tree = treeNode('TEXT', 'Plain', { textData: { characters: 'Hi' }, fontSize: 16 });
+    const result = convertFigmaTree([tree], [], new Map());
+    const text = result.nodes.find(n => n.type === 'text')!;
+    expect(text.components.strokes).toBeUndefined();
   });
 
   it('promotes a section nested in a Figma frame to root with absolute coords', () => {

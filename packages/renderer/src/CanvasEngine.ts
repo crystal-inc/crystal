@@ -509,6 +509,15 @@ export class CanvasEngine {
     }
   }
 
+  /**
+   * The live PixiJS Application, or null before init / after destroy. Exposed
+   * for the consuming app's dev tooling (e.g. registering the PixiJS DevTools
+   * `__PIXI_APP__` hook) — the renderer itself never touches globals.
+   */
+  public getApplication(): Application | null {
+    return this.app;
+  }
+
   public markDirty(): void {
     this.dirtyTracker?.markAll();
     this.scheduler.invalidate();
