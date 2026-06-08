@@ -22,7 +22,7 @@ export class ImageShape extends BaseShape {
       // existed — re-bake it so the loaded photo actually shows. No-op when the
       // container isn't cached. Then wake the render-on-demand loop to paint.
       () => {
-        refreshEffectCacheTexture(this.container);
+        refreshEffectCacheTexture(this.container, this.node, this.context.app?.renderer);
         this.context.requestRender();
       },
     );

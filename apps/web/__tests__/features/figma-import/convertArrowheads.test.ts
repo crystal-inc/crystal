@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { convertArrowheads } from '../convertArrowheads';
-import { convertFigmaTree } from '../convertNode';
+import { convertArrowheads } from '@/features/figma-import/convertArrowheads';
+import { convertFigmaTree } from '@/features/figma-import/convertNode';
 import { treeNode } from './_fixtures';
 
 describe('convertArrowheads', () => {

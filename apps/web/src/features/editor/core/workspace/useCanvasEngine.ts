@@ -15,6 +15,7 @@ import type { RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { onMsdfRegistered } from '@repo/renderer';
 import { createEngine } from '@/features/editor/core/engine/setupEngine';
+import { installDevCanvasHooks } from '@/features/editor/core/workspace/installDevCanvasHooks';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import type { NodeSyncRenderer } from '@repo/renderer';
@@ -96,6 +97,14 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
         offMsdf();
       };
+
+      // Dev-only debug hooks (window.__fitContent/__focusRect/__focusNode/
+      // __setPage/__PIXI_APP__) for driving the canvas from the console or a
+      // headless screenshot harness. Stripped from production builds by the
+      // DEV guard.
+      if (import.meta.env.DEV) {
+        installDevCanvasHooks(engine, provider);
+      }
 
       // Wire the preview consumer for the active page; re-install on page switch.
       let previewCtrl: AbortController | null = null;
