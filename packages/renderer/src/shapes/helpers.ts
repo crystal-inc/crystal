@@ -1,7 +1,11 @@
-import { Container, FillGradient, Graphics, type BLEND_MODES } from 'pixi.js';
+import { Container, FillGradient, Graphics, Matrix, Texture, type BLEND_MODES } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
-import { rgbaToPixi, type Fill, type Stroke, type Paint, type LinearGradientPaint, type RadialGradientPaint, type ColorStop, type RGBA } from '@repo/paint';
+import { rgbaToPixi, type Fill, type Stroke, type Paint, type LinearGradientPaint, type RadialGradientPaint, type ImagePaint, type ColorStop, type RGBA } from '@repo/paint';
 import type { GradientPatternCache } from '../rendering/GradientPatternCache';
+import type { ImageTextureCache } from '../traits/ImageTextureCache';
+
+/** Neutral placeholder color (RGBA 0-1) drawn while an image fill loads. */
+const IMAGE_PLACEHOLDER: RGBA = { r: 0.91, g: 0.91, b: 0.91, a: 1 };
 
 /**
  * Group fills/strokes by blendMode so each group can be drawn into a
@@ -73,7 +77,62 @@ function buildRadialGradient(paint: RadialGradientPaint): FillGradient {
  */
 export function representativeSolidColor(paint: Paint): RGBA | null {
   if (paint.type === 'solid') return null;
+  // Image paints have no color data — flatten (at LOD, or when unresolved) to
+  // the neutral placeholder color so a far-zoom-out / loading image is a flat
+  // grey rather than nothing.
+  if (paint.type === 'image') return IMAGE_PLACEHOLDER;
   return paint.stops[0]?.color ?? null;
+}
+
+/**
+ * Compute the cover/contain scale + centering offset for an image of natural
+ * size `(texW, texH)` painted into a `(width, height)` box. `cover` fills the
+ * box (cropping overflow); `contain` fits inside (letterboxing). Returns the
+ * uniform scale and the top-left offset to center the scaled image.
+ */
+function fitImage(
+  texW: number,
+  texH: number,
+  width: number,
+  height: number,
+  mode: 'cover' | 'contain' | 'tile',
+): { scale: number; offsetX: number; offsetY: number } {
+  if (mode === 'tile') {
+    // Natural pixels, anchored top-left (v1: no explicit repeat address mode).
+    return { scale: 1, offsetX: 0, offsetY: 0 };
+  }
+  const sx = width / texW;
+  const sy = height / texH;
+  const scale = mode === 'cover' ? Math.max(sx, sy) : Math.min(sx, sy);
+  const drawW = texW * scale;
+  const drawH = texH * scale;
+  return {
+    scale,
+    offsetX: (width - drawW) / 2,
+    offsetY: (height - drawH) / 2,
+  };
+}
+
+/**
+ * Build the PixiJS fill matrix that maps a `texW × texH` texture into the node's
+ * local `width × height` box according to the image paint's scale mode.
+ */
+function buildImageMatrix(
+  texture: Texture,
+  paint: ImagePaint,
+  width: number,
+  height: number,
+): Matrix {
+  const texW = texture.width || width;
+  const texH = texture.height || height;
+  const mode =
+    paint.scaleMode === 'fit'
+      ? 'contain'
+      : paint.scaleMode === 'tile'
+        ? 'tile'
+        : 'cover'; // 'fill' and 'crop' both cover (crop rect not modeled in v1)
+  const { scale, offsetX, offsetY } = fitImage(texW, texH, width, height, mode);
+  return new Matrix(scale, 0, 0, scale, offsetX, offsetY);
 }
 
 /**
@@ -92,6 +151,18 @@ export interface PatternFillOptions {
    * zoomed far out). Solid paints are unaffected.
    */
   flattenToSolid?: boolean;
+  /**
+   * Image-paint resolution seam. When present, an `ImagePaint` fill resolves its
+   * `imageHash` to a texture via `cache.getOrLoad(hash, getImage, requestRender)`
+   * and paints it with a scale-mode matrix; while the texture loads (or if the
+   * bytes are missing) a neutral placeholder solid is drawn. Absent → image
+   * fills fall back to the placeholder (no document image registry wired).
+   */
+  image?: {
+    cache: ImageTextureCache;
+    getImage: (hash: string) => Uint8Array | null;
+    requestRender: () => void;
+  };
 }
 
 export function drawFills(
@@ -164,7 +235,47 @@ function drawFill(
       drawShape(g);
       g.fill({ texture, alpha: fill.opacity, textureSpace: 'local' });
     }
+  } else if (paint.type === 'image') {
+    drawImageFill(g, paint, fill.opacity, drawShape, patternOpts);
   }
+}
+
+/**
+ * Paint an image fill: resolve the hash to a texture and fill the shape with it
+ * (scale-mode matrix). While the texture loads or when no image seam is wired,
+ * draw a neutral placeholder solid so the node reads as an image-in-progress
+ * rather than nothing.
+ */
+function drawImageFill(
+  g: Graphics,
+  paint: ImagePaint,
+  opacity: number,
+  drawShape: (g: Graphics) => void,
+  patternOpts?: PatternFillOptions,
+): void {
+  const texture = patternOpts?.image
+    ? patternOpts.image.cache.getOrLoad(
+        paint.imageHash,
+        patternOpts.image.getImage,
+        patternOpts.image.requestRender,
+      )
+    : null;
+
+  if (texture) {
+    const matrix = buildImageMatrix(
+      texture,
+      paint,
+      patternOpts?.width ?? texture.width,
+      patternOpts?.height ?? texture.height,
+    );
+    drawShape(g);
+    g.fill({ texture, matrix, alpha: opacity, textureSpace: 'local' });
+    return;
+  }
+
+  // Loading / unavailable → neutral placeholder solid.
+  drawShape(g);
+  g.fill({ color: rgbaToPixi(IMAGE_PLACEHOLDER), alpha: IMAGE_PLACEHOLDER.a * opacity });
 }
 
 /**
@@ -248,6 +359,16 @@ function drawStroke(
       drawShape(g, inset);
       g.stroke({ texture, width: stroke.width, alpha: stroke.opacity, textureSpace: 'local' });
     }
+  } else if (paint.type === 'image') {
+    // Image strokes aren't part of the v1 agent flow (set_image_fill sets
+    // FILLS). Render a neutral placeholder so a programmatically-set image
+    // stroke is visible rather than silently dropped.
+    drawShape(g, inset);
+    g.stroke({
+      color: rgbaToPixi(IMAGE_PLACEHOLDER),
+      width: stroke.width,
+      alpha: IMAGE_PLACEHOLDER.a * stroke.opacity,
+    });
   }
 }
 

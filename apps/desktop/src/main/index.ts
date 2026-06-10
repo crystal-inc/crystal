@@ -2,6 +2,8 @@ import { app, shell, BrowserWindow, ipcMain, nativeTheme } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+import { installAcpProcessHost, killAllAcpProcesses } from './acp/acpProcess'
+import { startAcpMcpServer, stopAcpMcpServer } from './acp/acpMcp'
 
 function createWindow(): void {
   // Create the browser window.
@@ -57,6 +59,14 @@ app.whenReady().then(() => {
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
 
+  // ACP (Task 8): host the agent-CLI subprocess pipe + the MCP HTTP server the
+  // agent connects its tools to. The MCP server start is async (best-effort —
+  // failure leaves direct-API chat unaffected).
+  installAcpProcessHost()
+  void startAcpMcpServer().catch((err) => {
+    console.error('[desktop] ACP MCP server failed to start', err)
+  })
+
   createWindow()
 
   app.on('activate', function () {
@@ -80,6 +90,8 @@ app.on('window-all-closed', () => {
 // timer is certain to fire and kill the process even if graceful quit is stuck).
 app.on('before-quit', () => {
   console.log('[desktop] before-quit → 600ms hard-exit backstop')
+  killAllAcpProcesses()
+  void stopAcpMcpServer()
   setTimeout(() => {
     console.log('[desktop] hard-exit')
     app.exit(0)

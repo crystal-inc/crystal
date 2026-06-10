@@ -23,6 +23,20 @@ describe('createEnvSecretsProvider', () => {
     expect(provider.get('OPENAI_API_KEY')).toBeUndefined()
   })
 
+  it('get() maps the stock-photo provider keys from config.secrets', () => {
+    const provider = createEnvSecretsProvider(
+      configWith({ PEXELS_API_KEY: 'pex_key', UNSPLASH_ACCESS_KEY: 'uns_key' }),
+    )
+    expect(provider.get('PEXELS_API_KEY')).toBe('pex_key')
+    expect(provider.get('UNSPLASH_ACCESS_KEY')).toBe('uns_key')
+  })
+
+  it('get() returns undefined for absent stock-photo keys', () => {
+    const provider = createEnvSecretsProvider(configWith())
+    expect(provider.get('PEXELS_API_KEY')).toBeUndefined()
+    expect(provider.get('UNSPLASH_ACCESS_KEY')).toBeUndefined()
+  })
+
   it('get() maps the Stripe secrets from config.secrets', () => {
     const provider = createEnvSecretsProvider(
       configWith({ STRIPE_API_KEY: 'sk_test', STRIPE_WEBHOOK_SECRET: 'whsec_test' }),

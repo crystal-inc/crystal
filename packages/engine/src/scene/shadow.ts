@@ -13,6 +13,7 @@ import type {
   AppearanceComponent,
   ArrowheadComponent,
   BaseNode,
+  BooleanOperationComponent,
   CornerRadiusComponent,
   EffectsComponent,
   FillComponent,
@@ -37,6 +38,7 @@ import {
   ARROWHEADS_END,
   ARROWHEADS_START,
   BINDINGS,
+  BOOLEAN_OPERATION_OP,
   CHILDREN_CLIP,
   CHILDREN_LAYOUT,
   LAYOUT_CHILD,
@@ -233,6 +235,15 @@ function assignComponent(
     case 'path':
       if (yNode.has(PATH)) components.path = yNode.get(PATH) as PathComponent;
       else delete components.path;
+      return;
+    case 'booleanOperation':
+      if (yNode.has(BOOLEAN_OPERATION_OP)) {
+        components.booleanOperation = {
+          op: yNode.get(BOOLEAN_OPERATION_OP) as BooleanOperationComponent['op'],
+        };
+      } else {
+        delete components.booleanOperation;
+      }
       return;
     case 'component':
       if (yNode.get(COMPONENT_IS_COMPONENT)) components.component = { isComponent: true };

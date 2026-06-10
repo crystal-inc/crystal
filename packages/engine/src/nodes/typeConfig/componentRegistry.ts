@@ -10,7 +10,8 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
   transform: DEFAULT, appearance: DEFAULT, fills: DEFAULT, strokes: DEFAULT,
   effects: DEFAULT, cornerRadius: DEFAULT, cornerSmoothing: DEFAULT,
   children: DEFAULT, text: DEFAULT, image: DEFAULT, points: DEFAULT,
-  arrowheads: DEFAULT, path: DEFAULT, layoutChild: DEFAULT,
+  arrowheads: DEFAULT, path: DEFAULT, booleanOperation: DEFAULT,
+  layoutChild: DEFAULT,
   variableBindings: DEFAULT, variableModeOverrides: DEFAULT,
 
   // ── Behavioral markers ──

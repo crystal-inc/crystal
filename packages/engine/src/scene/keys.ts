@@ -90,6 +90,10 @@ export const ARROWHEADS_END = 'arrowheads:endArrowhead';
 
 export const PATH = 'path';
 
+// --- Boolean operation (non-destructive container) ---
+
+export const BOOLEAN_OPERATION_OP = 'booleanOperation:op';
+
 // --- Collections ---
 
 export const FILLS = 'fills';
@@ -122,6 +126,7 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'image',
   'effects',
   'path',
+  'booleanOperation',
   'component',
   'componentSet',
   'instance',

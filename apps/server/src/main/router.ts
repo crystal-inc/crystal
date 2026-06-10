@@ -1,4 +1,5 @@
 import { buildCaptureRouter } from '../features/capture/adapters/inbound/capture.http'
+import { buildStockPhotosRouter } from '../features/stock-photos/adapters/inbound/stock-photos.http'
 
 /**
  * Assemble the root oRPC router from the feature routers, NAMESPACED by feature
@@ -12,5 +13,6 @@ import { buildCaptureRouter } from '../features/capture/adapters/inbound/capture
 export function buildRpcRouter() {
   return {
     capture: buildCaptureRouter(),
+    stockPhotos: buildStockPhotosRouter(),
   }
 }

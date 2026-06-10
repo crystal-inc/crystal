@@ -39,9 +39,17 @@ src/
 ## Paint model
 
 ```ts
-type Paint = SolidPaint | GradientPaint;
+type Paint = SolidPaint | GradientPaint | ImagePaint;
 
 interface SolidPaint          { type: 'solid'; color: RGBA; }
+
+interface ImagePaint {
+  type: 'image';
+  imageHash: string;            // content hash; bytes live in the doc's image
+                                // registry (WorkspaceDoc.addImage/getImage),
+                                // never on the paint itself
+  scaleMode: 'fill' | 'fit' | 'crop' | 'tile';
+}
 
 type GradientPaint = LinearGradientPaint | RadialGradientPaint
                   | AngularGradientPaint | DiamondGradientPaint;

@@ -48,3 +48,30 @@ export function readPlainText(yFragment: unknown): string {
     return '';
   }
 }
+
+/**
+ * Count the top-level BLOCK nodes (paragraphs / lists) in a Y.XmlFragment's PM
+ * doc — i.e. how many block boundaries the doc carries.
+ *
+ * This is the CORRECT multi-paragraph detector, distinct from
+ * `readPlainText(fragment).includes('\n')`: that cheap proxy false-positives
+ * because `setPlainTextOnYFragment` writes a literal typed '\n' INTO a single
+ * paragraph's text run (one block, but `readPlainText` would still surface the
+ * '\n' from `textBetween`). Counting `doc.childCount` answers "how many real
+ * block boundaries exist" regardless of inline newline characters — which is
+ * exactly what consumers mapping char offsets → PM positions need, since each
+ * block boundary costs 2 PM positions but only 1 char in the '\n'-joined view.
+ *
+ * Defensive in the same way as `readPlainText`: a non-fragment / undefined
+ * input or a malformed PM doc returns 0.
+ */
+export function countTextBlocks(yFragment: unknown): number {
+  if (!(yFragment instanceof Y.XmlFragment)) return 0;
+  try {
+    const json = yXmlFragmentToProsemirrorJSON(yFragment);
+    const doc = textSchema.nodeFromJSON(json);
+    return doc.childCount;
+  } catch {
+    return 0;
+  }
+}

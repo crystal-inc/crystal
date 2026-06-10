@@ -1,6 +1,7 @@
 export { moveNodePreservingWorldPosition } from './moveNode';
 export { wrapInContainer } from './wrapInContainer';
 export { unwrapContainer } from './unwrapContainer';
+export { flattenNodes } from './flattenNodes';
 export { absorbOverlappingNodes, maybeAbsorbAfterPlace } from './absorbOverlappingNodes';
 export { convertNodeType, canConvertNodeType } from './convertNodeType';
 export { shouldCleanupNode, maybeCleanupNode } from './cleanup';

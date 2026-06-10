@@ -35,9 +35,11 @@ import { presenceProvider } from '../engine/presenceProvider';
 import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
-import { installAi, type AiProviders, type InstallHandle } from '@repo/ai';
+import { installAi, type AiProviders, type InstallHandle, type LanguageModel } from '@repo/ai';
 import { runExperiment, stopExperiment } from '@repo/ai/runtime';
 import { ALT_LAYOUTS_EXPERIMENT_ID } from '@repo/ai/experiments/alt-layouts';
+import { setStockPhotoSearch } from '@repo/ai/agent/render-agent';
+import { picsumSearch } from './picsumSearch';
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import { visiblePages } from '@/features/workspace-surface/savedSamples';
@@ -58,8 +60,14 @@ type BootState =
 interface BootContext {
   doc: WorkspaceDoc;
   /** AI agent entry from the install handle (null when AI isn't available).
-   *  Owned by the winning bootstrap — see the StrictMode race note below. */
+   *  Owned by the winning bootstrap — see the StrictMode race note below.
+   *  Retained as the legacy fallback; the product flow prefers the render-agent
+   *  driven by `renderAgentModel` (below). */
   runAgent: InstallHandle['runAgent'] | null;
+  /** The AI-SDK `LanguageModel` (`handle.getLanguageModel()`), or null when no
+   *  provider key was supplied. The store's `start` drives the render-agent
+   *  with this when present. */
+  renderAgentModel: LanguageModel | null;
   /**
    * Tear down ONLY this bootstrap's own subscriptions + destroy its own doc.
    * Does NOT mutate shared module state (no `setActivePageId(null)`,
@@ -99,6 +107,7 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
         // NOT touch these — see the race note in bootstrapWorkspace.)
         setCurrentDoc(boot.doc);
         useAiAgentStore.getState().setRunAgent(boot.runAgent);
+        useAiAgentStore.getState().setRenderAgentModel(boot.renderAgentModel);
         // This editor now holds the pooled doc, so a pending IMPORT can release
         // its own held handle (refcount stays >= 1 → the warm imported doc is
         // never torn down between import and editor). No-op for a normal open.
@@ -120,6 +129,7 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
           if (boot.runAgent !== null) stopExperiment(ALT_LAYOUTS_EXPERIMENT_ID);
           setCurrentDoc(null);
           useAiAgentStore.getState().setRunAgent(null);
+          useAiAgentStore.getState().setRenderAgentModel(null);
           boot.dispose();
         };
         setResult({ state: 'ready', doc: boot.doc });
@@ -240,6 +250,7 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     return {
       doc,
       runAgent: aiHandle?.runAgent ?? null,
+      renderAgentModel: aiHandle?.getLanguageModel() ?? null,
       disposeOwnedOnly,
       dispose: () => {
         disposeOwnedOnly();
@@ -276,19 +287,32 @@ function installAiFromEnv(surface: Parameters<typeof installAi>[0]): InstallHand
   if (env.VITE_MOONSHOT_API_KEY)  providers.moonshot  = { apiKey: env.VITE_MOONSHOT_API_KEY };
   if (env.VITE_ANTHROPIC_API_KEY) providers.anthropic = { apiKey: env.VITE_ANTHROPIC_API_KEY };
   if (env.VITE_OPENAI_API_KEY)    providers.openai    = { apiKey: env.VITE_OPENAI_API_KEY };
-  // Vertex/ADC takes precedence over the (deprecated) API key: point the Google
-  // adapter at the `/api/vertex` dev-proxy. The apiKey here is a placeholder —
-  // real auth is the ADC Bearer the proxy injects server-side.
-  if (env.VITE_GOOGLE_VERTEX_PROJECT) {
-    providers.google = { apiKey: 'adc-via-vertex-proxy', baseURL: '/api/vertex/v1beta' };
-  } else if (env.VITE_GOOGLE_API_KEY) {
-    providers.google = { apiKey: env.VITE_GOOGLE_API_KEY };
+  if (env.VITE_GOOGLE_API_KEY)    providers.google    = { apiKey: env.VITE_GOOGLE_API_KEY };
+  // Vertex (preferred when set): project + region are NON-secret and only build
+  // the request URL. The ADC OAuth Bearer is minted server-side by the dev proxy.
+  if (env.VITE_GOOGLE_VERTEX_PROJECT && env.VITE_GOOGLE_VERTEX_LOCATION) {
+    providers.vertex = {
+      project: env.VITE_GOOGLE_VERTEX_PROJECT,
+      location: env.VITE_GOOGLE_VERTEX_LOCATION,
+    };
   }
   // Install UNCONDITIONALLY (in dev) — even with no provider keys, the bridge
   // surface must exist so local-only experiments (the autocomplete numeric
   // detector) can connect. Returns a handle whose `runAgent` falls back to the
   // null model (documented "no model" error) when no keys are present.
-  const handle = installAi(surface, { providers });
+  // VITE_AI_PROVIDER (optional) forces the active adapter by vendor
+  // ('moonshot' | 'google' | 'vertex'); unset → first available wins.
+  const handle = installAi(surface, { providers, preferredProvider: env.VITE_AI_PROVIDER });
+
+  // Wire the render-agent's `stock_photo` tool to a KEYLESS Lorem Picsum search.
+  // Picsum serves real-but-RANDOM photos with no API key and CORS-clean headers,
+  // so the tool's `fetchImageBytes` (default browser fetch) can download them →
+  // `figma.createImage` → IMAGE fill. The proper path is the server BFF
+  // (`searchStockPhotos`, Pexels/Unsplash keys server-side) — already built; it
+  // takes over here the moment a provider key is configured. No oRPC client is
+  // needed for picsum (plain public URLs). `picsumSearch` seeds stable photos per
+  // query so the same prompt yields the same imagery run-to-run.
+  setStockPhotoSearch(async (req) => picsumSearch(req));
 
   // NOTE (ai-scene-agent merge): main auto-started the 'autocomplete' experiment
   // here, but that experiment lives in the submodule's un-merged main. Disabled

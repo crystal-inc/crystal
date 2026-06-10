@@ -34,8 +34,37 @@ describe('scanTextStyles', () => {
       { text: 'Hello', marks: { fontFamily: 'Manrope', fontWeight: 700, fontSize: 28, color: '#7c3aed' } },
     ]);
     expect(scanTextStyles(makeScene([node]))).toEqual([
-      { family: 'Manrope', weight: 700, size: 28, color: '#7C3AED', charCount: 5 },
+      {
+        family: 'Manrope',
+        weight: 700,
+        size: 28,
+        color: '#7C3AED',
+        charCount: 5,
+        textAlign: 'left',
+        lineHeight: null,
+        letterSpacing: null,
+        textCase: null,
+      },
     ]);
+  });
+
+  it('surfaces lineHeight / letterSpacing (tagged-unit) and textCase marks', () => {
+    const node = makeTextNode([
+      {
+        text: 'Hi',
+        marks: {
+          lineHeight: { unit: 'px', value: 24 },
+          letterSpacing: { unit: 'px', value: 2 },
+          textCase: 'upper',
+        },
+      },
+    ]);
+    const [s] = scanTextStyles(makeScene([node]));
+    expect(s).toMatchObject({
+      lineHeight: { unit: 'px', value: 24 },
+      letterSpacing: { unit: 'px', value: 2 },
+      textCase: 'upper',
+    });
   });
 
   it('absent marks fall back to engine font defaults + size 16 + null color', () => {
