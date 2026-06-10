@@ -27,7 +27,7 @@ export function summarizeFrames(deltasMs: readonly number[]): FrameSummary {
   };
 }
 
-/** Zbiera delty rAF między start() a stop(). Pierwsza delta odrzucona (rozgrzewka). */
+/** Collects rAF deltas between start() and stop(). The first delta is dropped (warm-up). */
 export class FrameSampler {
   private deltas: number[] = [];
   private rafId: number | null = null;
