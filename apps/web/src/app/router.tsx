@@ -6,7 +6,8 @@ import { useMountEffect } from '@repo/shared/react';
 
 type Route =
   | { screen: 'picker' }
-  | { screen: 'editor'; workspaceId: string };
+  | { screen: 'editor'; workspaceId: string }
+  | { screen: 'bench'; sceneId: string };
 
 interface RoutePattern {
   match: (path: string) => Route | null;
@@ -14,6 +15,14 @@ interface RoutePattern {
 }
 
 const routePatterns: RoutePattern[] = [
+  // Dev-only perf-baseline harness — must match before the editor pattern.
+  {
+    match: (path) => {
+      const m = path.match(/^\/bench\/(.+)$/);
+      return m ? { screen: 'bench', sceneId: m[1] } : null;
+    },
+    toPath: (route) => (route.screen === 'bench' ? `/bench/${route.sceneId}` : null),
+  },
   {
     match: (path) => {
       const m = path.match(/^\/editor\/(.+)$/);

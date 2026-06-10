@@ -2,6 +2,7 @@ import '@repo/ai/experiments';
 
 import { RouterProvider, useNavigation } from './router';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
+import { BenchScreen } from '@/features/editor/bench/BenchScreen';
 import { WorkspacePicker } from '@/features/workspace-picker';
 import { AiDevPanel } from '@repo/ai/devPanel';
 import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
@@ -22,6 +23,8 @@ function AppRoutes() {
       // mount-effect for the new id without per-effect dependency
       // choreography.
       return <PrimaryLayout key={route.workspaceId} workspaceId={route.workspaceId} />;
+    case 'bench':
+      return <BenchScreen key={route.sceneId} sceneId={route.sceneId} />;
     case 'picker':
       return <WorkspacePicker />;
   }
