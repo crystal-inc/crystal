@@ -12,7 +12,8 @@ export type NodeType =
   | 'image'
   | 'path'
   | 'slice'
-  | 'section';
+  | 'section'
+  | 'boolean_operation';
 
 // --- Component interfaces ---
 
@@ -144,6 +145,17 @@ export interface PathComponent {
   fillRule: FillRule;
 }
 
+/**
+ * Non-destructive boolean operation marker (Figma/OpenPencil model). A
+ * `boolean_operation` node is a CONTAINER whose operand children stay
+ * editable — the silhouette (union/subtract/intersect/exclude of the
+ * children's geometry) is computed at RENDER time, not baked into a path.
+ * (Distinct from the destructive `paths/boolean.ts` polyclip on subpaths.)
+ */
+export interface BooleanOperationComponent {
+  op: 'union' | 'subtract' | 'intersect' | 'exclude';
+}
+
 export interface ComponentComponent {
   isComponent: true;
 }
@@ -200,6 +212,7 @@ export interface NodeComponents {
   arrowheads?: ArrowheadComponent;
   image?: ImageComponent;
   path?: PathComponent;
+  booleanOperation?: BooleanOperationComponent;
 
   // ── Component system ──────────────────
   component?: ComponentComponent;

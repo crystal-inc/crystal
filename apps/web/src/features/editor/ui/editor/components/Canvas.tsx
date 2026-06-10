@@ -4,6 +4,7 @@ import { EditorImagePlacer } from '../canvas/EditorImagePlacer';
 import { AiFrameButton } from '../canvas/AiFrameButton';
 import { CanvasContextMenu } from '../canvas/canvas-context-menu';
 import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
+import { AiChatPanel } from '../ai-chat/AiChatPanel';
 
 /** Full canvas experience — root + drop overlay + image placer + canvas context menu. */
 export function EditorCanvas() {
@@ -15,6 +16,7 @@ export function EditorCanvas() {
           <EditorImagePlacer />
           <TextEditorOverlay />
           <AiFrameButton />
+          <AiChatPanel />
         </EditorCanvasRoot>
       </CanvasContextMenu.Trigger>
       <CanvasContextMenu.Content>

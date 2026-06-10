@@ -247,6 +247,26 @@ describe('WorkspaceDoc', () => {
     await doc.destroy();
   });
 
+  it('image registry: addImage / getImage round-trips bytes by hash', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+    expect(doc.getImage('missing')).toBeNull();
+
+    const bytes = new Uint8Array([1, 2, 3, 4, 250]);
+    doc.addImage('hash-a', bytes);
+
+    const read = doc.getImage('hash-a');
+    expect(read).not.toBeNull();
+    expect(Array.from(read!)).toEqual([1, 2, 3, 4, 250]);
+
+    // A second hash is independent; re-adding the same hash overwrites.
+    doc.addImage('hash-b', new Uint8Array([9]));
+    doc.addImage('hash-a', new Uint8Array([7, 7]));
+    expect(Array.from(doc.getImage('hash-b')!)).toEqual([9]);
+    expect(Array.from(doc.getImage('hash-a')!)).toEqual([7, 7]);
+
+    await doc.destroy();
+  });
+
   it('atomic forces a coalesce boundary between calls', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;

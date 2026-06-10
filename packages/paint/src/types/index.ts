@@ -7,6 +7,8 @@ export type {
   AngularGradientPaint,
   DiamondGradientPaint,
   GradientPaint,
+  ImagePaint,
+  ImageScaleMode,
   Paint,
 } from './paint';
 export type { BlendMode } from './blend';

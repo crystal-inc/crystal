@@ -178,3 +178,4 @@ export { ImageShape } from './shapes/ImageShape';
 export { PathShape } from './shapes/PathShape';
 export { SliceShape } from './shapes/SliceShape';
 export { SectionShape } from './shapes/SectionShape';
+export { BooleanOperationShape } from './shapes/BooleanOperationShape';

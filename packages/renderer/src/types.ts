@@ -140,6 +140,15 @@ export interface CanvasStateProvider {
   // Observation
   subscribe(listener: () => void): () => void;
 
+  /**
+   * Resolve an image content-hash (from an `ImagePaint.imageHash`) to its raw
+   * bytes via the document's image registry (`WorkspaceDoc.getImage`). The
+   * renderer bakes these into a texture for image fills. Optional so test mocks
+   * and image-free hosts can omit it — the fill then draws a neutral
+   * placeholder.
+   */
+  getImage?(hash: string): Uint8Array | null;
+
   // Variables
   getVariableStore?(): {
     getVersion(): number;

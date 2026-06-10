@@ -15,6 +15,7 @@ export const DEFAULT_NODE_NAMES: Record<NodeType, string> = {
   path: 'Path',
   slice: 'Slice',
   section: 'Section',
+  boolean_operation: 'Boolean',
 };
 
 const DEFAULT_TRANSFORM = {
@@ -151,6 +152,14 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
             visible: true,
           }],
         },
+        children: { clipContent: false, layout: null },
+      };
+    case 'boolean_operation':
+      // Container holding the operands; never clips (clipContent: false) — the
+      // computed silhouette is the visual, not a clip region. Default op is
+      // 'union'. No fills/strokes of its own: the result paints from operands.
+      return {
+        booleanOperation: { op: 'union' },
         children: { clipContent: false, layout: null },
       };
     default:

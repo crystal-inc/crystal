@@ -9,8 +9,10 @@
  */
 
 import * as Y from 'yjs';
+import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { SceneGraph } from './scene/SceneGraph';
 import { VariableStore } from './variables/VariableStore';
+import { textSchema } from './nodes/text/schema';
 
 /**
  * Build a standalone `SceneGraph` backed by a throwaway Y.Doc. Suited for
@@ -40,4 +42,26 @@ export function createStandaloneVariableStore(): VariableStore {
     ydoc.getMap<string>('setStatuses'),
     { kind: 'test' },
   );
+}
+
+/**
+ * Write a MULTI-paragraph PM doc into a text node's `Y.XmlFragment` — one
+ * `<paragraph>` block per input string. The production `setPlainTextOnYFragment`
+ * only ever emits a SINGLE paragraph, so this is the test-only way to reproduce
+ * the shape a live, user-authored text node carries after the in-canvas PM
+ * editor splits paragraphs on Enter. Consumers (e.g. `@repo/ai`) can't import
+ * `y-prosemirror` themselves, so the PM-doc construction stays here in the
+ * engine.
+ */
+export function setMultiParagraphPlainText(
+  yFragment: Y.XmlFragment,
+  paragraphs: readonly string[],
+): void {
+  const blocks = paragraphs.map((text) =>
+    text.length > 0
+      ? textSchema.nodes.paragraph!.create(null, textSchema.text(text))
+      : textSchema.nodes.paragraph!.create(null),
+  );
+  const doc = textSchema.nodes.doc!.create(null, blocks);
+  prosemirrorJSONToYXmlFragment(textSchema, doc.toJSON(), yFragment);
 }
