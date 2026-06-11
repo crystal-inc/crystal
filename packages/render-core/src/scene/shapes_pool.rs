@@ -40,6 +40,12 @@ impl ShapesPool {
         self.id_to_idx.get(&id).map(|&idx| &self.shapes[idx])
     }
 
+    /// Iterator over every live shape id in the pool (unordered — callers that
+    /// need determinism sort the result, e.g. the canonical `dump_json`).
+    pub fn ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.id_to_idx.keys().copied()
+    }
+
     /// Ordered child ids of `parent` (0 = root). Empty slice if none.
     pub fn children_of(&self, parent: u32) -> &[u32] {
         self.by_parent
