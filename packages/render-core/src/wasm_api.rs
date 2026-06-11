@@ -39,6 +39,10 @@ use std::cell::RefCell;
 
 extern "C" {
     fn emscripten_GetProcAddress(name: *const std::os::raw::c_char) -> *const std::os::raw::c_void;
+    /// Emscripten's monotonic millisecond clock (performance.now()-based). Callable
+    /// from wasm; advances DURING a synchronous render call, which is what makes the
+    /// timeslice budget check live.
+    fn emscripten_get_now() -> f64;
 }
 
 /// Per-frame node-batch granularity for the timeslice clock check (mirrors
@@ -92,16 +96,21 @@ thread_local! {
     static STATE: RefCell<Option<RenderState>> = const { RefCell::new(None) };
 }
 
-/// A `Clock` backed by the `now_ms` argument JS passes to `render` (the JS rAF
-/// caller forwards `performance.now()`). Single-read pass-through — the frame
-/// loop calls `now_ms()` repeatedly, but within one `render` the budget is
-/// measured against the SAME start, so a constant clock means the first
-/// post-batch check decides Full/Partial. Good enough for the spike; D.6 can
-/// swap in a per-call `performance.now()` shim if finer slicing is needed.
-struct ArgClock(f64);
-impl Clock for ArgClock {
+/// A `Clock` backed by Emscripten's monotonic `emscripten_get_now()` (a
+/// performance.now()-based millisecond timer). Each `now_ms()` call reads the
+/// REAL wall clock, so within a single `render` the value ADVANCES: the frame
+/// loop captures `start = now_ms()`, paints tiles, and re-reads `now_ms()` after
+/// each node batch — once `now_ms() - start >= budget_ms` the loop stops and
+/// returns `Partial`, carrying the remainder in `state.pending`. This is what
+/// makes the timeslice actually work; a constant clock would never trip the
+/// budget and would always drain the whole schedule in one (potentially janky)
+/// frame.
+struct MonotonicClock;
+impl Clock for MonotonicClock {
     fn now_ms(&self) -> f64 {
-        self.0
+        // SAFETY: `emscripten_get_now` is an emscripten runtime symbol resolved at
+        // link time; it takes no args and returns a plain f64, no invariants.
+        unsafe { emscripten_get_now() }
     }
 }
 
@@ -286,6 +295,10 @@ pub extern "C" fn set_viewport(x: f32, y: f32, scale: f32, w: f32, h: f32, dpr: 
                 state.pending = None;
                 reindex_grid(state);
             }
+            // NOTE: a within-band pan intentionally does NOT clear `state.pending`.
+            // Tiles are pan-invariant (the screen window slides over a fixed tile
+            // grid), so a Partial continuation stays valid across a pan — only the
+            // visible/interest window shifts, which `render` recomputes each call.
         }
     });
 }
@@ -346,8 +359,14 @@ pub extern "C" fn clean_modifiers() {
 /// as the budget allows into per-tile GPU surfaces, then blit every visible tile
 /// onto the screen. Returns `0` for a Full frame (schedule drained), `1` for a
 /// Partial frame (budget hit; the continuation is carried to the next call).
+///
+/// The budget is measured by the internal monotonic `MonotonicClock`
+/// (`emscripten_get_now()`), which advances during this synchronous call. The
+/// `_now_ms` argument is the JS frame timestamp (`performance.now()` from the rAF
+/// caller); it is NOT used for budget timing and is reserved for future animation
+/// timing — kept in the signature because the plan + D.6 call `render` that way.
 #[no_mangle]
-pub extern "C" fn render(now_ms: f64, budget_ms: f64) -> i32 {
+pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
     STATE.with(|s| {
         let mut binding = s.borrow_mut();
         let Some(state) = binding.as_mut() else {
@@ -399,7 +418,7 @@ pub extern "C" fn render(now_ms: f64, budget_ms: f64) -> i32 {
             let pool = &state.pool;
             let grid = &state.grid;
             let viewport = &state.viewport;
-            let clock = ArgClock(now_ms);
+            let clock = MonotonicClock;
             run_frame(&mut pending, budget_ms, &clock, NODE_BATCH, |tile| {
                 paint_one_tile(ctx, textures, pool, grid, viewport, tile);
             })
@@ -477,12 +496,14 @@ fn paint_one_tile(
 /// repainted next frame forces a full copy-on-write texture copy; `Surface::draw`
 /// composites directly without that hazard.
 ///
-/// STALE-SCALE ZOOM: when a tile was baked at a previous zoom band (mid-gesture,
-/// before its re-raster lands), it is blitted with a scale transform so the old
-/// texture stretches to the new device size (Chrome cc model) until the fresh
-/// raster replaces it. In this spike a step crossing drops the cache eagerly
-/// (see `set_viewport`), so the stale path is exercised only within a band; the
-/// transform below is the mechanism for D.6 to relax that to lazy re-raster.
+/// STALE-SCALE ZOOM (current behavior): within a zoom band a continuous-scale
+/// change reuses each cached tile AS-IS — the tile is blitted UNSCALED at its
+/// device cell origin, so a tile baked at a slightly different intra-band scale
+/// is drawn at its cached pixel size (no scale-stretch transform today). A step
+/// crossing drops the cache eagerly (see `set_viewport`), so this is the only
+/// stale-scale case. Scale-stretch compensation (stretching the old texture to
+/// the new device size, Chrome cc model, to mask the mismatch until the fresh
+/// raster lands) is a D.6 follow-up — not implemented here.
 fn blit_visible(state: &mut RenderState, visible: &TileRange) {
     // Pan offset in DEVICE pixels: world pan × factor.
     let factor = state.viewport.factor();
