@@ -1,0 +1,1 @@
+../../.oneagent/rules/packages-render-core-architecture.md
