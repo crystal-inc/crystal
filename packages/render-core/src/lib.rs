@@ -7,6 +7,10 @@ pub mod testing;
 // schema/delta-v1.json. See scripts/generate-delta-layout.ts.
 pub mod delta;
 
+// Rust scene mirror: flat shape pool + delta apply (reader half of the
+// renderer-v2 delta boundary).
+pub mod scene;
+
 pub fn raster_smoke() -> Vec<u8> {
     use skia_safe::{surfaces, Color, Paint, Rect};
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
