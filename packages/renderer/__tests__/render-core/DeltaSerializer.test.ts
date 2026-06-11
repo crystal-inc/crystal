@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
+import { solidFill } from '@repo/paint';
 import { DeltaSerializer } from '../../src/render-core/DeltaSerializer';
 import {
   DELTA_VERSION,
@@ -8,7 +9,12 @@ import {
   RECORD_TAG_SIZE,
   OFFSETS,
   OPS,
+  HEADER_FLAGS,
+  UPSERT_FLAGS,
 } from '../../src/render-core/generated/deltaLayout';
+
+/** Byte offset of the first UPSERT record's body inside a bulk buffer. */
+const FIRST_BODY_OFF = HEADER_SIZE + RECORD_TAG_SIZE;
 
 describe('DeltaSerializer', () => {
   it('bulk(): header magic+version and one record per node, parents before children', () => {
@@ -74,5 +80,84 @@ describe('DeltaSerializer', () => {
     g.addNode(createNode('frame'), null);
     const buf = new DeltaSerializer(g).serializeBulk();
     expect(new DataView(buf).getUint32(6, true)).toBe(2); // ellipse skipped
+  });
+
+  it('body: fillRgba packs an opaque-red solid fill as 0xFF0000FF (0xRRGGBBAA)', () => {
+    const g = createStandaloneSceneGraph();
+    g.addNode(
+      createNode('rect', {
+        fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 1 })] },
+      }),
+      null,
+    );
+    const view = new DataView(new DeltaSerializer(g).serializeBulk());
+    // The Rust reader treats this u32 as opaque — this serializer pins its meaning.
+    expect(view.getUint32(FIRST_BODY_OFF + OFFSETS.fillRgba, true)).toBe(0xff0000ff);
+  });
+
+  it('body: fillRgba premultiplies fill opacity into the alpha byte', () => {
+    const g = createStandaloneSceneGraph();
+    g.addNode(
+      createNode('rect', {
+        fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 0.5 })] },
+      }),
+      null,
+    );
+    const view = new DataView(new DeltaSerializer(g).serializeBulk());
+    // a = round(1 * 0.5 * 255) = 128 → 0xFF000080.
+    const packed = view.getUint32(FIRST_BODY_OFF + OFFSETS.fillRgba, true);
+    expect(packed & 0xff).toBe(0x80);
+    expect(packed).toBe(0xff000080);
+  });
+
+  it('body: cornerRadius scalar fills all four f32 slots equally', () => {
+    const g = createStandaloneSceneGraph();
+    g.addNode(createNode('rect', { cornerRadius: { cornerRadius: 7 } }), null);
+    const view = new DataView(new DeltaSerializer(g).serializeBulk());
+    const base = FIRST_BODY_OFF + OFFSETS.cornerRadius;
+    expect(view.getFloat32(base + 0, true)).toBe(7);
+    expect(view.getFloat32(base + 4, true)).toBe(7);
+    expect(view.getFloat32(base + 8, true)).toBe(7);
+    expect(view.getFloat32(base + 12, true)).toBe(7);
+  });
+
+  it('body: cornerRadius 4-tuple writes [tl, tr, br, bl] in order', () => {
+    const g = createStandaloneSceneGraph();
+    g.addNode(createNode('rect', { cornerRadius: { cornerRadius: [1, 2, 3, 4] } }), null);
+    const view = new DataView(new DeltaSerializer(g).serializeBulk());
+    const base = FIRST_BODY_OFF + OFFSETS.cornerRadius;
+    expect(view.getFloat32(base + 0, true)).toBe(1);
+    expect(view.getFloat32(base + 4, true)).toBe(2);
+    expect(view.getFloat32(base + 8, true)).toBe(3);
+    expect(view.getFloat32(base + 12, true)).toBe(4);
+  });
+
+  it('body: flags byte sets VISIBLE and CLIP_CONTENT for a visible clipping frame', () => {
+    const g = createStandaloneSceneGraph();
+    g.addNode(
+      createNode('frame', {
+        appearance: { visible: true },
+        children: { clipContent: true },
+      }),
+      null,
+    );
+    const view = new DataView(new DeltaSerializer(g).serializeBulk());
+    const flags = view.getUint8(FIRST_BODY_OFF + OFFSETS.flags);
+    expect(flags & UPSERT_FLAGS.VISIBLE).toBe(UPSERT_FLAGS.VISIBLE);
+    expect(flags & UPSERT_FLAGS.CLIP_CONTENT).toBe(UPSERT_FLAGS.CLIP_CONTENT);
+  });
+
+  it('header flags: bulk sets the BULK bit, incremental does not', () => {
+    const g = createStandaloneSceneGraph();
+    const r = createNode('rect');
+    g.addNode(r, null);
+    const s = new DeltaSerializer(g);
+
+    const bulk = new DataView(s.serializeBulk());
+    expect(bulk.getUint16(10, true) & HEADER_FLAGS.BULK).toBe(HEADER_FLAGS.BULK);
+
+    g.updateComponent(r.id, 'transform', { x: 1 });
+    const incremental = new DataView(s.serializeIncremental());
+    expect(incremental.getUint16(10, true) & HEADER_FLAGS.BULK).toBe(0);
   });
 });
