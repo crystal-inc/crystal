@@ -1,0 +1,40 @@
+import type { SceneGraph, LocalScene } from '@repo/engine/scene';
+import type { BaseNode } from '@repo/engine/nodes';
+
+/**
+ * Produce the node list the renderer-v2 delta layer should serialize, with the
+ * five {@link LocalScene} overlay mechanics applied:
+ *
+ * - **addNode** (ghost) — ghost nodes appear in the merged output.
+ * - **hide** (real) — hidden real ids are excluded (and so is their subtree).
+ * - **override** — a real node's components are merged with its override patch.
+ * - **reparent** — a node's effective parent follows the ghost/claimed parent.
+ * - **reorder** — a node's effective sibling order follows the reorder.
+ *
+ * This is the node-entry mirror of "what the renderer's merged view shows"
+ * (spec §14.6). It does NOT invent merge semantics: every mechanic is read back
+ * from `LocalScene`'s own effective-view accessors (`getEffectiveChildEntries`
+ * / `getEffectiveNode`), so the delta layer sees exactly what the renderer's
+ * live merge sees. When the overlay is empty (or disabled), those accessors
+ * pass straight through to the committed `SceneGraph`.
+ *
+ * Iteration is DFS, parents-before-children from the roots — the same order the
+ * {@link DeltaSerializer} bulk path relies on so each node attaches to an
+ * already-present parent.
+ */
+export function mergedEntries(
+  graph: SceneGraph,
+  localScene: LocalScene,
+): readonly BaseNode[] {
+  const ordered: BaseNode[] = [];
+
+  const visit = (parentId: string | null): void => {
+    for (const entry of localScene.getEffectiveChildEntries(parentId)) {
+      ordered.push(entry.node);
+      visit(entry.id);
+    }
+  };
+
+  visit(null);
+  return ordered;
+}
