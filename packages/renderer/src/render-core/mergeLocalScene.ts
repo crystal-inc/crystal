@@ -1,4 +1,4 @@
-import type { SceneGraph, LocalScene } from '@repo/engine/scene';
+import type { LocalScene } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 
 /**
@@ -21,11 +21,11 @@ import type { BaseNode } from '@repo/engine/nodes';
  * Iteration is DFS, parents-before-children from the roots — the same order the
  * {@link DeltaSerializer} bulk path relies on so each node attaches to an
  * already-present parent.
+ *
+ * Assumes the effective tree is ACYCLIC (a malformed parent cycle would
+ * stack-overflow the DFS) — an invariant {@link LocalScene}'s mutators maintain.
  */
-export function mergedEntries(
-  graph: SceneGraph,
-  localScene: LocalScene,
-): readonly BaseNode[] {
+export function mergedEntries(localScene: LocalScene): readonly BaseNode[] {
   const ordered: BaseNode[] = [];
 
   const visit = (parentId: string | null): void => {
