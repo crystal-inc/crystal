@@ -5,5 +5,7 @@
 // Model: Penpot `render-wasm/src/tiles.rs` (`TileHashMap`).
 
 pub mod grid;
+pub mod pending;
 
 pub use grid::{Bounds, Tile, TileGrid, TileRange, TILE_SIZE};
+pub use pending::{spiral_from, PendingTiles, TilePriority, TileSpiral};
