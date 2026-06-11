@@ -396,9 +396,9 @@ mod tests {
         ];
 
         let run = || {
-            let mut p = PendingTiles::new(dirty, visible, interest, |t| (t.0 + t.1) % 2 == 0, center);
+            let p = PendingTiles::new(dirty, visible, interest, |t| (t.0 + t.1) % 2 == 0, center);
             let mut out = Vec::new();
-            while let Some(t) = p.next() {
+            for t in p {
                 out.push(t);
             }
             out
