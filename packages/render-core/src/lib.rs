@@ -3,6 +3,10 @@
 // skia-safe (always present), so it compiles in every build configuration.
 pub mod testing;
 
+// Binary delta-boundary layout (TS writer ↔ Rust reader), generated from
+// schema/delta-v1.json. See scripts/generate-delta-layout.ts.
+pub mod delta;
+
 pub fn raster_smoke() -> Vec<u8> {
     use skia_safe::{surfaces, Color, Paint, Rect};
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
