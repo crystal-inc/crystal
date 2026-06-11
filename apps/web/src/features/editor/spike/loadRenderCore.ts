@@ -27,13 +27,50 @@ export interface RenderCoreModule {
     argTypes: string[],
     args: unknown[],
   ) => number;
+  HEAPU8: Uint8Array;
+  _malloc: (size: number) => number;
+  _free: (ptr: number) => void;
   _draw_frame: (x: number, y: number) => void;
+  // Tiling renderer exports (Task D.6).
+  _apply_deltas: (ptr: number, len: number) => void;
+  _set_viewport: (
+    x: number,
+    y: number,
+    scale: number,
+    w: number,
+    h: number,
+    dpr: number,
+  ) => void;
+  /** Returns 0 = Full frame, 1 = Partial (timesliced; re-arm rAF to finish). */
+  _render: (nowMs: number, budgetMs: number) => number;
+  _set_modifier: (id: number, tx: number, ty: number) => void;
+  _clean_modifiers: () => void;
 }
 
 export interface LoadedRenderCore {
   module: RenderCoreModule;
   /** Draw one frame: clears + draws the 120×120 blue rect at (x, y) world coords. */
   drawFrame: (x: number, y: number) => void;
+  /**
+   * Copy a delta `ArrayBuffer` into the wasm heap and apply it to the Rust
+   * scene mirror (bulk or incremental — the header carries the BULK flag).
+   */
+  applyDeltas: (buf: ArrayBuffer) => void;
+  /** Push the camera into the Rust core. */
+  setViewport: (
+    x: number,
+    y: number,
+    scale: number,
+    w: number,
+    h: number,
+    dpr: number,
+  ) => void;
+  /** Render one (possibly timesliced) frame. Returns 0 = Full, 1 = Partial. */
+  render: (nowMs: number, budgetMs: number) => number;
+  /** Set a per-node drag override (interned id, world-space translation). */
+  setModifier: (internedId: number, tx: number, ty: number) => void;
+  /** Drop all drag overrides (after a committed move re-lands via apply_deltas). */
+  cleanModifiers: () => void;
 }
 
 /**
@@ -74,5 +111,17 @@ export async function loadRenderCore(canvas: HTMLCanvasElement): Promise<LoadedR
   return {
     module,
     drawFrame: (x: number, y: number) => module._draw_frame(x, y),
+    applyDeltas: (buf: ArrayBuffer) => {
+      const bytes = new Uint8Array(buf);
+      const ptr = module._malloc(bytes.length);
+      module.HEAPU8.set(bytes, ptr);
+      module._apply_deltas(ptr, bytes.length);
+      module._free(ptr);
+    },
+    setViewport: (x, y, scale, w, h, dpr) =>
+      module._set_viewport(x, y, scale, w, h, dpr),
+    render: (nowMs, budgetMs) => module._render(nowMs, budgetMs),
+    setModifier: (internedId, tx, ty) => module._set_modifier(internedId, tx, ty),
+    cleanModifiers: () => module._clean_modifiers(),
   };
 }
