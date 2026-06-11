@@ -2,6 +2,9 @@
   "name": "@repo/render-core",
   "version": "0.0.0",
   "private": true,
+  "exports": {
+    "./dist/*": "./dist/*"
+  },
   "scripts": {
     "test": "cargo test",
     "check-types": "cargo check",

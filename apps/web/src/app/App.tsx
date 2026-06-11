@@ -3,6 +3,7 @@ import '@repo/ai/experiments';
 import { RouterProvider, useNavigation } from './router';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import { BenchScreen } from '@/features/editor/bench/BenchScreen';
+import { SkiaSpikeScreen } from '@/features/editor/spike/SkiaSpikeScreen';
 import { WorkspacePicker } from '@/features/workspace-picker';
 import { AiDevPanel } from '@repo/ai/devPanel';
 import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
@@ -25,6 +26,8 @@ function AppRoutes() {
       return <PrimaryLayout key={route.workspaceId} workspaceId={route.workspaceId} />;
     case 'bench':
       return <BenchScreen key={route.sceneId} sceneId={route.sceneId} />;
+    case 'spike-skia':
+      return <SkiaSpikeScreen />;
     case 'picker':
       return <WorkspacePicker />;
   }

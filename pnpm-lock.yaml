@@ -349,6 +349,9 @@ importers:
       '@repo/paint':
         specifier: workspace:*
         version: link:../../packages/paint
+      '@repo/render-core':
+        specifier: workspace:*
+        version: link:../../packages/render-core
       '@repo/renderer':
         specifier: workspace:*
         version: link:../../packages/renderer
