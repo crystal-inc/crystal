@@ -6,5 +6,7 @@
 // Model: Penpot `render-wasm/src/render.rs`.
 
 mod frame;
+pub mod paint;
 
 pub use frame::{run_frame, Clock, FrameType};
+pub use paint::{paint_tile, Viewport};
