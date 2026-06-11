@@ -1,0 +1,23 @@
+pub fn raster_smoke() -> Vec<u8> {
+    use skia_safe::{surfaces, Color, Paint, Rect};
+    let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
+    let canvas = surface.canvas();
+    canvas.clear(Color::WHITE);
+    let mut paint = Paint::default();
+    paint.set_color(Color::from_rgb(255, 0, 0));
+    canvas.draw_rect(Rect::from_xywh(8.0, 8.0, 48.0, 48.0), &paint);
+    let image = surface.image_snapshot();
+    let data = image
+        .encode(None, skia_safe::EncodedImageFormat::PNG, None)
+        .expect("png");
+    data.as_bytes().to_vec()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn raster_smoke_produces_png() {
+        let png = super::raster_smoke();
+        assert_eq!(&png[1..4], b"PNG");
+    }
+}

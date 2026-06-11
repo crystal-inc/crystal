@@ -1,0 +1,22 @@
+[package]
+name = "render-core"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["rlib"]
+
+# Emscripten emits the glue .js+.wasm ONLY when linking a binary — an empty main
+# is mandatory (pattern from rust-skia/wasm-example and Penpot render-wasm). The
+# explicit name avoids the package default ("render-core.js"); the build scripts
+# copy "render_core.js".
+[[bin]]
+name = "render_core"
+path = "src/main.rs"
+
+[dependencies]
+skia-safe = { version = "0.97", features = ["gl"] }
+
+[features]
+default = []
+metal = ["skia-safe/metal"]
