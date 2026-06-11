@@ -11,6 +11,11 @@
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**"]
     },
+    "build:wasm": {
+      "dependsOn": ["//#ensure:links"],
+      "inputs": ["src/**", "Cargo.toml", "Cargo.lock", "scripts/build-wasm.sh"],
+      "outputs": ["dist/**"]
+    },
     "lint": {
       "dependsOn": ["^lint", "//#ensure:links"]
     },
