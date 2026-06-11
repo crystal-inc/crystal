@@ -7,7 +7,8 @@ import { useMountEffect } from '@repo/shared/react';
 type Route =
   | { screen: 'picker' }
   | { screen: 'editor'; workspaceId: string }
-  | { screen: 'bench'; sceneId: string };
+  | { screen: 'bench'; sceneId: string }
+  | { screen: 'spike-skia' };
 
 interface RoutePattern {
   match: (path: string) => Route | null;
@@ -15,6 +16,11 @@ interface RoutePattern {
 }
 
 const routePatterns: RoutePattern[] = [
+  // Dev-only Skia/WASM renderer spike (#0a).
+  {
+    match: (path) => (path === '/spike-skia' ? { screen: 'spike-skia' } : null),
+    toPath: (route) => (route.screen === 'spike-skia' ? '/spike-skia' : null),
+  },
   // Dev-only perf-baseline harness — must match before the editor pattern.
   {
     match: (path) => {
