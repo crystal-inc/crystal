@@ -5,7 +5,7 @@ This is the **GO/NO-GO gate** for the whole Rust direction.
 
 One `NSWindow` (winit), two sibling regions composed by Core Animation:
 
-- **LEFT** (canvas, ~800px): a `CAMetalLayer` rendered by **Skia-Metal** — gradient + 3 rects + a moving rect whose X tracks forwarded cursor input (reuses the B.2 frame).
+- **LEFT** (canvas, ~800px): a `CAMetalLayer` rendered by **Skia-Metal** — gradient + 3 rects + a moving rect whose X tracks forwarded cursor input (reuses the B.2 frame). **Rendering runs OFF the main thread** on a dedicated `std::thread` (see "Off-main render" below).
 - **RIGHT** (web, 400px): a **`WKWebView`** via `wry::WebViewBuilder::build_as_child(&window)`, loading a local `web/index.html`.
 
 ## How to run
@@ -24,6 +24,7 @@ The crate is standalone (its own `rust-toolchain.toml` pins `1.96.0`), outside t
 | `g` | **G1** | Run the 10s synthetic-motion generator (`CGEventPost` ~120 Hz over the canvas) → native→JS→native round-trip |
 | `i` | **G4** | Trigger the page's 10s rAF `fetch('glz://ipc')` 4 KiB-delta loop |
 | `t` | **G2** | Toggle transparent overlay-over-canvas vs side-by-side |
+| `n` | **G1** | Toggle the **off-main render thread** RUNNING ↔ PAUSED (clears G1 samples). RUNNING (default) = G1 **under off-main render load** (the decisive number); PAUSED = G1 with no render load (~0.2ms baseline) |
 | `r` | — | Print accumulated **G1 + G4** stats (p50/p99, drops) to stdout |
 | `Esc` | — | Quit |
 | (mouse) | **G1** | Any real cursor move over the canvas also forwards a seq to JS |
@@ -32,6 +33,33 @@ The crate is standalone (its own `rust-toolchain.toml` pins `1.96.0`), outside t
 **Workflow for a full run:** press `g`, wait ~10s, press `r` (G1 result). Press `i`, wait ~10s, press `r` (G4 result). Press `t` a few times and judge flicker (G2). Click the IME box and type (G3).
 
 > G1's synthetic generator uses `CGEventPost`, which requires **Accessibility permission** for the running terminal/app the first time (System Settings → Privacy & Security → Accessibility). Real mouse movement over the canvas forwards seqs without that permission, so G1 can also be exercised by hand-waving the mouse over the canvas region, then pressing `r`.
+
+## Off-main render (the decisive G1 test)
+
+**Question:** does moving Metal/Skia rendering off the main thread keep native→JS input forwarding fast (~0.2ms) **even while rendering is under continuous load**?
+
+Rendering moved to a dedicated `std::thread`:
+
+- The thread creates its **own** `MTLDevice` + command queue + Skia `DirectContext` (`DirectContext` is `!Send`, so it must be built on the thread that uses it). Only the `CAMetalLayer` is shared from the main thread, wrapped in a `Send` newtype (`SendLayer`); the render thread does `nextDrawable` → wrap-as-Skia-surface → `draw_frame` → `flush_and_submit` → `presentDrawable`/`commit`, each frame inside its own `autoreleasepool`.
+- The **main thread** does ONLY winit events + input + `evaluate_script` forward + the ipc handler + the webview. It no longer touches Metal/Skia at all, so input forwarding can never be gated by `nextDrawable` acquisition.
+- Shared state: cursor X via `AtomicU32` (f32 bits), drawable size via `Mutex<(f64,f64)>` (render thread owns `setDrawableSize`), plus `stop` / `pause` `AtomicBool`s.
+
+**How to get the decisive number:**
+
+1. On launch the render thread is **already running** (continuous off-main GPU+CPU load).
+2. Move the mouse over the canvas for ~8s (or press `g` for the synthetic generator), then press `r` → that's **G1 under off-main render load**.
+3. Press `n` to **pause** the render thread, move the mouse again (or `g`), press `r` → that's the **baseline** (no render load).
+
+If G1-under-load ≈ baseline (~0.2ms p50), off-main rendering successfully isolates input latency from render pressure — the decisive GO signal vs. the ~7.9ms main-thread-render contention measured before.
+
+| Condition | p50 | p99 |
+|-----------|-----|-----|
+| G1 under **off-main render-thread load** (`n` = RUNNING, default) | ___ | ___ |
+| G1 **paused** baseline (`n` = PAUSED) | ___ | ___ |
+
+**Cross-thread present path used:** ☐ REAL `nextDrawable` + `presentDrawable` from the render thread to the live `CAMetalLayer` (visible canvas animates)   ☐ OFFSCREEN-load fallback (visible canvas static; render thread loads GPU off-main without present)
+
+> This build uses the **REAL cross-thread present** path: the render thread acquires the live layer's drawables and presents them, so the visible canvas animates while the load runs off-main. (The offscreen fallback was not needed.)
 
 ## Gate table (fill PASS/FAIL + measured values during the interactive run)
 
