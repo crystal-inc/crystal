@@ -1,6 +1,6 @@
 import type { SceneGraph } from '@repo/engine/scene';
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
-import type { Fill } from '@repo/paint';
+import type { Fill, SolidPaint } from '@repo/paint';
 import {
   HEADER_SIZE,
   RECORD_TAG_SIZE,
@@ -132,14 +132,11 @@ export class DeltaSerializer {
    * Skipped nodes are NOT interned and never reach the header count.
    */
   private toUpsert(node: BaseNode): UpsertRecord | null {
-    const kind = (KINDS as Record<string, number | undefined>)[node.type];
+    const kind: number | undefined = KINDS[node.type as keyof typeof KINDS];
     if (kind === undefined) return null;
 
     const id = this.intern(node.id);
-    const parent =
-      node.parentId !== null && node.parentId !== undefined
-        ? this.intern(node.parentId)
-        : 0; // root / null parent → reserved 0
+    const parent = node.parentId !== null ? this.intern(node.parentId) : 0; // root / null parent → reserved 0
 
     const t = node.components.transform;
     const a = node.components.appearance;
@@ -208,7 +205,7 @@ function packFillRgba(fillComponent: NodeComponents['fills']): number {
   if (fillComponent === undefined) return 0;
   const fill = firstVisibleSolidFill(fillComponent.fills);
   if (fill === null) return 0;
-  const { color } = fill.paint as { type: 'solid'; color: { r: number; g: number; b: number; a: number } };
+  const { color } = fill.paint;
   const r = clampByte(color.r);
   const g = clampByte(color.g);
   const b = clampByte(color.b);
@@ -217,9 +214,16 @@ function packFillRgba(fillComponent: NodeComponents['fills']): number {
   return ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
 }
 
-function firstVisibleSolidFill(fills: readonly Fill[]): Fill | null {
+/** A {@link Fill} whose `paint` is narrowed to {@link SolidPaint}. */
+type SolidFill = Fill & { paint: SolidPaint };
+
+function isVisibleSolidFill(fill: Fill): fill is SolidFill {
+  return fill.visible && fill.paint.type === 'solid';
+}
+
+function firstVisibleSolidFill(fills: readonly Fill[]): SolidFill | null {
   for (const fill of fills) {
-    if (fill.visible && fill.paint.type === 'solid') return fill;
+    if (isVisibleSolidFill(fill)) return fill;
   }
   return null;
 }
