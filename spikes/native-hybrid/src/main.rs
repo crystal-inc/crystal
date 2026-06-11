@@ -734,6 +734,14 @@ mod app {
         let ipc_metrics = metrics.clone();
         let ipc_handler = move |req: Request<String>| {
             let body = req.body();
+            // G4 — the page posts its own JS-measured per-call fetch round-trip
+            // summary (the latency the delta transport actually experiences), which
+            // the Rust-side inter-arrival metric can't capture (that only sees rAF
+            // send cadence ~16.7ms @60Hz, not per-call IPC latency).
+            if let Some(summary) = body.strip_prefix("G4|") {
+                println!("[G4] JS per-call round-trip → {summary}");
+                return;
+            }
             if let Ok(seq) = body.trim().parse::<u64>() {
                 let mut m = ipc_metrics.lock().unwrap();
                 if let Some(t0) = m.g1_inflight.remove(&seq) {

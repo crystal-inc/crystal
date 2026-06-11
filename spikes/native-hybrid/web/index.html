@@ -101,19 +101,35 @@
     g4calls = 0;
     const buf = new Uint8Array(4096);
     for (let i = 0; i < buf.length; i++) buf[i] = i & 0xff;
+    // Per-call round-trip latency = the cost a 4 KiB delta actually pays through
+    // the custom protocol. (The Rust-side inter-arrival metric only sees the rAF
+    // SEND cadence ~16.7ms @60Hz, not the IPC latency — that's the gate's intent.)
+    const lats = [];
+    let errors = 0, inflight = 0, maxInflight = 0;
     const deadline = performance.now() + 10000;
-    log('[G4] starting rAF fetch loop (~10s)…');
+    log('[G4] starting rAF fetch loop (~10s), measuring per-call round-trip…');
+    const pct = (a, q) => a.length ? a[Math.min(a.length - 1, Math.round(q * (a.length - 1)))] : NaN;
+    const finish = () => {
+      g4running = false;
+      document.getElementById('g4count').textContent = String(g4calls);
+      lats.sort((a, b) => a - b);
+      const p50 = pct(lats, 0.5), p99 = pct(lats, 0.99);
+      const summary = `calls=${g4calls} resolved=${lats.length} errors=${errors} maxInflight=${maxInflight} per-call p50=${p50.toFixed(3)}ms p99=${p99.toFixed(3)}ms`;
+      log('[G4]', summary);
+      if (window.ipc) window.ipc.postMessage('G4|' + summary);
+    };
     const tick = () => {
       if (performance.now() >= deadline) {
-        g4running = false;
-        document.getElementById('g4count').textContent = String(g4calls);
-        log('[G4] finished. calls =', g4calls, '— press r in the native window for stats.');
+        // Let the last in-flight calls drain before computing percentiles.
+        setTimeout(finish, 250);
         return;
       }
+      const t0 = performance.now();
+      inflight++; if (inflight > maxInflight) maxInflight = inflight;
       // Re-create the buffer view's backing each call to avoid detach reuse issues.
       fetch('glz://ipc', { method: 'POST', body: buf.slice().buffer })
-        .then(() => {})
-        .catch((e) => log('[G4] fetch error:', e));
+        .then(() => { inflight--; lats.push(performance.now() - t0); })
+        .catch((e) => { inflight--; errors++; log('[G4] fetch error:', e); });
       g4calls++;
       if (g4calls % 60 === 0) {
         document.getElementById('g4count').textContent = String(g4calls);
