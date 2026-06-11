@@ -11,6 +11,10 @@ pub mod delta;
 // renderer-v2 delta boundary).
 pub mod scene;
 
+// Tile grid: bidirectional tile↔shape mapping + invalidation (the spatial core
+// of the renderer-v2 perf hypothesis — tiling + culling + cache).
+pub mod tiles;
+
 pub fn raster_smoke() -> Vec<u8> {
     use skia_safe::{surfaces, Color, Paint, Rect};
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
