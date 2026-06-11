@@ -15,6 +15,10 @@ pub mod scene;
 // of the renderer-v2 perf hypothesis — tiling + culling + cache).
 pub mod tiles;
 
+// Render loop: the timesliced frame scheduler (Full/Partial) over scheduled
+// tiles, with an injectable clock. The real Skia paint plugs in at D.5.
+pub mod render;
+
 pub fn raster_smoke() -> Vec<u8> {
     use skia_safe::{surfaces, Color, Paint, Rect};
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
