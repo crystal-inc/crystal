@@ -30,8 +30,9 @@ fn main() {
 #[cfg(target_os = "macos")]
 mod app {
     use std::collections::HashMap;
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
+    use std::thread::JoinHandle;
     use std::time::{Duration, Instant};
 
     use objc2::rc::{autoreleasepool, Retained};
@@ -45,7 +46,7 @@ mod app {
     use objc2_app_kit::NSView;
 
     use skia_safe::{
-        gpu::{self, backend_render_targets, mtl, DirectContext, SurfaceOrigin},
+        gpu::{self, backend_render_targets, mtl, SurfaceOrigin},
         scalar, Color, Color4f, ColorType, Paint, Point, Rect as SkRect, TileMode,
     };
 
@@ -107,16 +108,47 @@ mod app {
         us[rank]
     }
 
-    struct CanvasGpu {
-        layer: Retained<CAMetalLayer>,
-        command_queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
-        skia: DirectContext,
+    /// The `CAMetalLayer` lives on the main thread (bound to the NSView), but we
+    /// hand it to the render thread so drawable acquisition + present happen
+    /// off-main. Core Animation permits `nextDrawable`/present from a background
+    /// thread (each frame wrapped in its own autoreleasepool), so this newtype's
+    /// `Send` is sound for our usage: ONLY the render thread touches the layer's
+    /// drawables after spawn; the main thread keeps the same `Retained` handle but
+    /// only calls `setDrawableSize` (thread-safe — it just queues a CA property
+    /// write). No mutable Rust-side state is shared, so there is no data race.
+    struct SendLayer(Retained<CAMetalLayer>);
+    // SAFETY: see the doc comment above — the layer is only used for drawable
+    // acquisition on the render thread; CA layer property writes are internally
+    // synchronized. We never alias a non-thread-safe Rust borrow across threads.
+    unsafe impl Send for SendLayer {}
+
+    /// State shared between the main (input) thread and the render thread.
+    /// `cursor_x_bits` is an f32 stored as its bit pattern; `drawable_size` is the
+    /// (width, height) in pixels updated by main on `Resized`. `stop` / `pause`
+    /// drive the render loop's lifecycle. All lock-free except the size mutex,
+    /// which is contended at most once per resize.
+    struct RenderShared {
+        cursor_x_bits: AtomicU32,
+        drawable_size: Mutex<(f64, f64)>,
+        stop: AtomicBool,
+        pause: AtomicBool,
+    }
+
+    /// Holds the main-thread side of the off-main renderer: the join handle (to
+    /// stop + join on exit) and the shared state the main thread writes to.
+    struct RenderThread {
+        handle: Option<JoinHandle<()>>,
+        shared: Arc<RenderShared>,
     }
 
     struct AppState {
         window: Option<Window>,
         webview: Option<WebView>,
-        gpu: Option<CanvasGpu>,
+        // The CAMetalLayer stays on main (bound to the NSView) so we can call
+        // setDrawableSize on resize; the render thread holds a cloned Retained.
+        layer: Option<Retained<CAMetalLayer>>,
+        // Off-main renderer: spawned in `resumed`, joined in `exiting`.
+        render: Option<RenderThread>,
         metrics: Arc<Mutex<Metrics>>,
         // Monotonic seq generator for G1.
         seq: Arc<AtomicU64>,
@@ -128,8 +160,13 @@ mod app {
         scale: f64,
         size: PhysicalSize<u32>,
         // A moving rect position driven by forwarded cursor X (G1 visual feedback).
+        // Pushed into RenderShared.cursor_x_bits each cursor-move so the off-main
+        // render thread can read it (proves main→render data flow).
         cursor_canvas_x: f32,
-        start: Instant,
+        // Render-thread pause toggle ('n'). false = render thread RUNNING (load ON,
+        // the decisive G1-under-off-main-render-load condition); true = paused (no
+        // GPU load, the ~0.2ms baseline). Toggling clears G1 samples.
+        render_paused: bool,
     }
 
     impl AppState {
@@ -137,7 +174,8 @@ mod app {
             Self {
                 window: None,
                 webview: None,
-                gpu: None,
+                layer: None,
+                render: None,
                 metrics: Arc::new(Mutex::new(Metrics::new())),
                 seq: Arc::new(AtomicU64::new(0)),
                 g1_running: Arc::new(AtomicBool::new(false)),
@@ -145,7 +183,7 @@ mod app {
                 scale: 1.0,
                 size: PhysicalSize::new(WINDOW_WIDTH, WINDOW_HEIGHT),
                 cursor_canvas_x: 0.0,
-                start: Instant::now(),
+                render_paused: false,
             }
         }
 
@@ -212,10 +250,35 @@ mod app {
             self.size = window.inner_size();
 
             // 2. Attach a CAMetalLayer to the window's NSView (canvas region).
-            let gpu = build_canvas_gpu(&window, self.canvas_drawable_size());
-            self.gpu = Some(gpu);
+            //    The layer is created + bound on the MAIN thread (Core Animation
+            //    requires the NSView<->layer binding on main), but Skia/Metal
+            //    rendering moves to a dedicated thread (below).
+            let (dw, dh) = self.canvas_drawable_size();
+            let layer = build_canvas_layer(&window, (dw, dh));
 
-            // 3. Build the wry WebView as a child for the web region.
+            // 3. Spawn the off-main render thread. It creates its OWN MTLDevice +
+            //    command queue + Skia DirectContext (DirectContext is !Send, so it
+            //    MUST be constructed on the thread that uses it) and renders in a
+            //    tight loop, reading cursor X + drawable size from RenderShared.
+            let shared = Arc::new(RenderShared {
+                cursor_x_bits: AtomicU32::new(0.0_f32.to_bits()),
+                drawable_size: Mutex::new((dw, dh)),
+                stop: AtomicBool::new(false),
+                pause: AtomicBool::new(false),
+            });
+            let send_layer = SendLayer(layer.clone());
+            let thread_shared = shared.clone();
+            let handle = std::thread::Builder::new()
+                .name("offmain-render".into())
+                .spawn(move || render_thread_main(send_layer, thread_shared))
+                .expect("spawn render thread");
+            self.render = Some(RenderThread {
+                handle: Some(handle),
+                shared,
+            });
+            self.layer = Some(layer);
+
+            // 4. Build the wry WebView as a child for the web region.
             let webview = build_webview(
                 &window,
                 self.web_rect(),
@@ -226,9 +289,8 @@ mod app {
 
             print_keymap();
             self.window = Some(window);
-            if let Some(w) = &self.window {
-                w.request_redraw();
-            }
+            // No request_redraw for rendering: the render thread drives the canvas.
+            // (Resize events still re-propagate bounds; see window_event.)
         }
 
         fn window_event(
@@ -245,17 +307,16 @@ mod app {
                     if let Some(w) = &self.window {
                         self.scale = w.scale_factor();
                     }
-                    // Propagate to the Metal layer (drawable size in pixels).
-                    if let Some(gpu) = &self.gpu {
-                        let (dw, dh) = self.canvas_drawable_size();
-                        gpu.layer.setDrawableSize(CGSize::new(dw, dh));
+                    // Propagate the new drawable size to the render thread via the
+                    // shared mutex; the render thread owns setDrawableSize so only
+                    // ONE thread ever writes that CA property (no resize race).
+                    let (dw, dh) = self.canvas_drawable_size();
+                    if let Some(rt) = &self.render {
+                        *rt.shared.drawable_size.lock().unwrap() = (dw, dh);
                     }
                     // Propagate to the webview bounds (logical points).
                     if let Some(wv) = &self.webview {
                         let _ = wv.set_bounds(self.web_rect());
-                    }
-                    if let Some(w) = &self.window {
-                        w.request_redraw();
                     }
                 }
 
@@ -271,15 +332,23 @@ mod app {
                 }
 
                 WindowEvent::RedrawRequested => {
-                    self.render_canvas();
-                    // Spike: drive a continuous loop so the moving rect animates and
-                    // the webview repaints. Real apps render on demand.
-                    if let Some(w) = &self.window {
-                        w.request_redraw();
-                    }
+                    // Rendering moved off-main: the dedicated render thread owns
+                    // the canvas. The main thread does NO drawing here, so input
+                    // forwarding (G1) is never gated by drawable acquisition.
                 }
 
                 _ => {}
+            }
+        }
+
+        fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+            // Stop + join the render thread so it releases the drawable/layer
+            // before the window tears down.
+            if let Some(rt) = &mut self.render {
+                rt.shared.stop.store(true, Ordering::SeqCst);
+                if let Some(h) = rt.handle.take() {
+                    let _ = h.join();
+                }
             }
         }
     }
@@ -290,6 +359,13 @@ mod app {
             let (cw, _) = self.canvas_drawable_size();
             let px = (position.x * self.scale).min(cw.max(1.0));
             self.cursor_canvas_x = px as f32;
+            // Push cursor X to the render thread (lock-free) — proves the main→
+            // render data path while rendering off-main.
+            if let Some(rt) = &self.render {
+                rt.shared
+                    .cursor_x_bits
+                    .store((px as f32).to_bits(), Ordering::Relaxed);
+            }
 
             // G1 round-trip: only meaningful while a webview exists.
             let Some(wv) = &self.webview else { return };
@@ -334,6 +410,30 @@ mod app {
                 }
                 // G2 — toggle transparent overlay vs side-by-side.
                 "t" => self.toggle_overlay(),
+                // Toggle the OFF-MAIN render thread's pause (the decisive G1 test).
+                // Default = render thread RUNNING (continuous off-main GPU load) →
+                // 'r' then measures G1 UNDER off-main render load. Paused = no GPU
+                // load → the ~0.2ms baseline. Either way the input path on main is
+                // untouched. Clears G1 samples so each phase measures clean.
+                "n" => {
+                    self.render_paused = !self.render_paused;
+                    if let Some(rt) = &self.render {
+                        rt.shared.pause.store(self.render_paused, Ordering::SeqCst);
+                    }
+                    {
+                        let mut m = self.metrics.lock().unwrap();
+                        m.g1_inflight.clear();
+                        m.g1_samples.clear();
+                    }
+                    println!(
+                        "[G1] off-main render thread {} — G1 samples cleared; move the mouse over the canvas, then 'r'.",
+                        if self.render_paused {
+                            "PAUSED (no render load → baseline)"
+                        } else {
+                            "RUNNING (off-main render load → decisive number)"
+                        }
+                    );
+                }
                 // Report — print the accumulated G1 + G4 stats.
                 "r" => self.report(),
                 _ => {}
@@ -342,10 +442,11 @@ mod app {
 
         fn toggle_overlay(&mut self) {
             self.overlay_mode = !self.overlay_mode;
-            // Resize the Metal canvas (full window in overlay mode).
-            if let Some(gpu) = &self.gpu {
-                let (dw, dh) = self.canvas_drawable_size();
-                gpu.layer.setDrawableSize(CGSize::new(dw, dh));
+            // Resize the Metal canvas (full window in overlay mode) by pushing the
+            // new drawable size to the render thread, which owns setDrawableSize.
+            let (dw, dh) = self.canvas_drawable_size();
+            if let Some(rt) = &self.render {
+                *rt.shared.drawable_size.lock().unwrap() = (dw, dh);
             }
             // Move + (re)set transparency on the webview. wry's transparency is a
             // build-time attr; for the spike we approximate by toggling bounds +
@@ -447,49 +548,6 @@ mod app {
             ((ox, oy), (canvas_w, logical_h))
         }
 
-        fn render_canvas(&mut self) {
-            let Some(gpu) = &mut self.gpu else { return };
-            let Some(drawable) = gpu.layer.nextDrawable() else {
-                return;
-            };
-            let (dw, dh) = {
-                let s = gpu.layer.drawableSize();
-                (s.width as scalar, s.height as scalar)
-            };
-
-            let mut surface = {
-                let texture_info = unsafe {
-                    mtl::TextureInfo::new(Retained::as_ptr(&drawable.texture()) as mtl::Handle)
-                };
-                let backend_rt =
-                    backend_render_targets::make_mtl((dw as i32, dh as i32), &texture_info);
-                gpu::surfaces::wrap_backend_render_target(
-                    &mut gpu.skia,
-                    &backend_rt,
-                    SurfaceOrigin::TopLeft,
-                    ColorType::BGRA8888,
-                    None,
-                    None,
-                )
-                .expect("wrap backend render target")
-            };
-
-            let elapsed = self.start.elapsed().as_secs_f32();
-            draw_frame(surface.canvas(), dw, dh, self.cursor_canvas_x, elapsed);
-
-            gpu.skia.flush_and_submit();
-            drop(surface);
-
-            let cmd = gpu
-                .command_queue
-                .commandBuffer()
-                .expect("command buffer");
-            let drawable: Retained<ProtocolObject<dyn objc2_metal::MTLDrawable>> =
-                (&drawable).into();
-            cmd.presentDrawable(&drawable);
-            cmd.commit();
-        }
-
         fn report(&self) {
             let m = self.metrics.lock().unwrap();
             println!("================ SPIKE #0c — measurements ================");
@@ -535,9 +593,13 @@ mod app {
         }
     }
 
-    /// Build the CAMetalLayer + Skia DirectContext bound to the window's NSView.
-    /// Mirrors render-core's metal_window example (skia-safe 0.97 Metal setup).
-    fn build_canvas_gpu(window: &Window, drawable_size: (f64, f64)) -> CanvasGpu {
+    /// Build the CAMetalLayer bound to the window's NSView (MAIN thread only).
+    /// The Skia/Metal context is NOT built here — it's constructed on the render
+    /// thread (DirectContext is !Send). We set the layer's device here using a
+    /// main-thread MTLDevice so the layer is fully configured before hand-off; the
+    /// render thread creates its OWN device for the Skia context (a system default
+    /// device is the same GPU, so the layer's device and the render device match).
+    fn build_canvas_layer(window: &Window, drawable_size: (f64, f64)) -> Retained<CAMetalLayer> {
         let device = MTLCreateSystemDefaultDevice().expect("no Metal device");
 
         let layer = CAMetalLayer::new();
@@ -558,19 +620,104 @@ mod app {
         view.setWantsLayer(true);
         view.setLayer(Some(&layer.clone().into_super()));
 
-        let command_queue = device.newCommandQueue().expect("command queue");
+        layer
+    }
+
+    /// The off-main render thread entry point. Creates its OWN Metal device,
+    /// command queue, and Skia DirectContext (DirectContext is !Send, so it must
+    /// be built on the thread that uses it), then renders in a tight continuous
+    /// loop into the shared CAMetalLayer's drawables — genuine off-main GPU+CPU
+    /// load. Reads cursor X + drawable size from `shared` each frame.
+    ///
+    /// REAL cross-thread present path: `nextDrawable` is called off-main, the
+    /// drawable's texture is wrapped as a Skia surface, drawn into, flushed, and
+    /// presented via a command buffer. Each frame is wrapped in its own
+    /// autoreleasepool (CA requires draining per-frame autoreleased objects).
+    fn render_thread_main(send_layer: SendLayer, shared: Arc<RenderShared>) {
+        let layer = send_layer.0;
+
+        let device = MTLCreateSystemDefaultDevice().expect("render thread: no Metal device");
+        let command_queue = device.newCommandQueue().expect("render thread: command queue");
         let backend = unsafe {
             mtl::BackendContext::new(
                 Retained::as_ptr(&device) as mtl::Handle,
                 Retained::as_ptr(&command_queue) as mtl::Handle,
             )
         };
-        let skia = gpu::direct_contexts::make_metal(&backend, None).expect("make_metal");
+        let mut skia =
+            gpu::direct_contexts::make_metal(&backend, None).expect("render thread: make_metal");
 
-        CanvasGpu {
-            layer,
-            command_queue,
-            skia,
+        let start = Instant::now();
+        let mut applied_size = *shared.drawable_size.lock().unwrap();
+        layer.setDrawableSize(CGSize::new(applied_size.0, applied_size.1));
+
+        loop {
+            if shared.stop.load(Ordering::SeqCst) {
+                break;
+            }
+            if shared.pause.load(Ordering::SeqCst) {
+                // No GPU load while paused — yield so the main thread runs unloaded.
+                std::thread::sleep(Duration::from_millis(4));
+                continue;
+            }
+
+            // Apply any pending resize (render thread owns setDrawableSize).
+            {
+                let want = *shared.drawable_size.lock().unwrap();
+                if want != applied_size {
+                    applied_size = want;
+                    layer.setDrawableSize(CGSize::new(want.0, want.1));
+                }
+            }
+
+            let cursor_x = f32::from_bits(shared.cursor_x_bits.load(Ordering::Relaxed));
+            let elapsed = start.elapsed().as_secs_f32();
+
+            autoreleasepool(|_| {
+                let Some(drawable) = layer.nextDrawable() else {
+                    // Drawable pool exhausted this instant — skip the frame.
+                    return;
+                };
+                let (dw, dh) = {
+                    let s = layer.drawableSize();
+                    (s.width as scalar, s.height as scalar)
+                };
+
+                let mut surface = {
+                    let texture_info = unsafe {
+                        mtl::TextureInfo::new(
+                            Retained::as_ptr(&drawable.texture()) as mtl::Handle
+                        )
+                    };
+                    let backend_rt =
+                        backend_render_targets::make_mtl((dw as i32, dh as i32), &texture_info);
+                    match gpu::surfaces::wrap_backend_render_target(
+                        &mut skia,
+                        &backend_rt,
+                        SurfaceOrigin::TopLeft,
+                        ColorType::BGRA8888,
+                        None,
+                        None,
+                    ) {
+                        Some(s) => s,
+                        None => return,
+                    }
+                };
+
+                draw_frame(surface.canvas(), dw, dh, cursor_x, elapsed);
+
+                skia.flush_and_submit();
+                drop(surface);
+
+                let cmd = match command_queue.commandBuffer() {
+                    Some(c) => c,
+                    None => return,
+                };
+                let drawable: Retained<ProtocolObject<dyn objc2_metal::MTLDrawable>> =
+                    (&drawable).into();
+                cmd.presentDrawable(&drawable);
+                cmd.commit();
+            });
         }
     }
 
@@ -689,11 +836,15 @@ mod app {
 
     fn print_keymap() {
         println!("================ native-hybrid-spike #0c ================");
-        println!("LEFT = Skia-Metal canvas, RIGHT = WKWebView (wry).");
+        println!("LEFT = Skia-Metal canvas (rendered OFF-MAIN on a dedicated thread),");
+        println!("RIGHT = WKWebView (wry). Render thread starts RUNNING (load ON).");
         println!("KEY MAP:");
         println!("  g  → G1: run 10s synthetic-motion generator (native→JS→native RTT)");
         println!("  i  → G4: run 10s rAF fetch('glz://ipc') delta loop");
         println!("  t  → G2: toggle transparent overlay vs side-by-side");
+        println!("  n  → toggle OFF-MAIN render thread RUNNING/PAUSED (clears G1 samples)");
+        println!("         RUNNING (default) = G1 under off-main render load → DECISIVE");
+        println!("         PAUSED            = G1 with no render load → ~0.2ms baseline");
         println!("  r  → print accumulated G1 + G4 stats (p50/p99, drops)");
         println!("  Esc→ quit");
         println!("G3 (IME): click the contenteditable box in the page and type CJK/dead-keys/emoji.");
