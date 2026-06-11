@@ -39,8 +39,10 @@ pub enum TilePriority {
     InterestUncached,
 }
 
-/// Chebyshev distance between two tiles: `max(|dcol|, |drow|)`.
-fn chebyshev(a: Tile, b: Tile) -> i32 {
+/// Chebyshev distance between two tiles: `max(|dcol|, |drow|)`. Shared with the
+/// texture pool's farthest-from-view eviction (`pool.rs`) — one distance metric
+/// across the tile subsystem.
+pub(crate) fn chebyshev(a: Tile, b: Tile) -> i32 {
     (a.0 - b.0).abs().max((a.1 - b.1).abs())
 }
 
