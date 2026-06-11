@@ -124,6 +124,14 @@ impl<T> TexturePool<T> {
         self.textures.get(&tile)
     }
 
+    /// Mutably read the cached handle for `tile`, if present. Needed by D.5's
+    /// paint/blit, where the handle is a GPU `Surface` whose canvas + `draw` both
+    /// take `&mut self`. Does NOT acquire/evict — the tile must already be cached
+    /// (acquire first).
+    pub fn get_mut(&mut self, tile: Tile) -> Option<&mut T> {
+        self.textures.get_mut(&tile)
+    }
+
     /// Number of cached tiles. Always `<= capacity()`.
     pub fn len(&self) -> usize {
         self.textures.len()
