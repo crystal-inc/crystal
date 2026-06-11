@@ -3,9 +3,11 @@
 //! (crate::testing::…) can use it.
 use skia_safe::{Data, Image};
 
-/// Assert two PNG byte buffers are visually close: decode both, compare RGBA
-/// pixel-by-pixel, fail if more than `max_frac` of pixels differ by more than
-/// `tol` (per channel, 0..=255).
+/// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
+/// compare channel-by-channel, failing if more than `max_frac` of all RGBA
+/// channels differ by more than `tol` (absolute, 0..=255). Channel granularity
+/// (not whole-pixel) is intentional — it's the stricter, simpler budget for
+/// GPU rasterization that isn't bit-exact across drivers.
 pub fn assert_image_close(actual_png: &[u8], expected_png: &[u8], tol: u8, max_frac: f64) {
     let dec = |b: &[u8]| {
         let img = Image::from_encoded(Data::new_copy(b)).expect("decode png");

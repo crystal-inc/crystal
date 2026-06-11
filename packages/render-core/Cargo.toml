@@ -44,7 +44,6 @@ required-features = ["metal"]
 winit = "0.30.2"
 raw-window-handle = "0.6.0"
 objc2 = { version = "0.6.3", default-features = false }
-objc2-foundation = { version = "0.3.2", default-features = false }
 objc2-core-foundation = { version = "0.3.2", default-features = false }
 objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["objc2-core-foundation", "objc2-metal", "CAMetalLayer"] }
