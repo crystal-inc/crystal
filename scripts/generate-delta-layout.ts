@@ -98,6 +98,11 @@ function layout(fields: Field[]): { fields: LaidOutField[]; size: number } {
   let off = 0;
   const out: LaidOutField[] = fields.map((f) => {
     const size = TYPE_SIZE[f.type];
+    if (size === undefined) {
+      throw new Error(
+        `delta schema: field "${f.name}" has unknown type "${f.type}"`,
+      );
+    }
     const laid: LaidOutField = { ...f, offset: off, size };
     off += size;
     return laid;
@@ -133,10 +138,66 @@ const MAGIC_LE =
 // not written/read individually.
 const isPad = (f: Field) => f.name.startsWith("_pad");
 
+// TS type per field type, for emittable struct members. Pads (u8x3) are
+// filtered out before this runs and need no mapping — but an unmapped type
+// throws rather than silently falling through to `number` (which would make
+// the TS interface disagree with the writer).
+const TS_FIELD_TYPE: Partial<Record<FieldType, string>> = {
+  u8: "number",
+  u16: "number",
+  u32: "number",
+  f32: "number",
+  f32x4: "[number, number, number, number]",
+};
+
 function tsType(f: Field): string {
-  return f.type === "f32x4"
-    ? "[number, number, number, number]"
-    : "number";
+  const t = TS_FIELD_TYPE[f.type];
+  if (t === undefined) {
+    throw new Error(
+      `delta schema: field "${f.name}" type "${f.type}" has no TS type mapping`,
+    );
+  }
+  return t;
+}
+
+/** camelCase bit name → UPPER_SNAKE for a flag-mask constant key. */
+function upperSnake(name: string): string {
+  return name
+    .replace(/([A-Z])/g, (_, c: string) => `_${c}`)
+    .toUpperCase();
+}
+
+/**
+ * Emit a TS flag-mask object for a record's `flags` field (if it declares
+ * `bits`), e.g. `export const UPSERT_FLAGS = { VISIBLE: 0x01, ... } as const;`.
+ * Each bit's value is `1 << index` in declaration order. Returns "" when the
+ * record has no `bits`-bearing flags field.
+ */
+function tsFlagConsts(recordName: string, fields: Field[]): string {
+  const flagsField = fields.find((f) => f.bits && f.bits.length > 0);
+  if (!flagsField) return "";
+  const entries = flagsField
+    .bits!.map((bit, i) => `  ${upperSnake(bit)}: 0x${(1 << i).toString(16).padStart(2, "0")},`)
+    .join("\n");
+  return `export const ${recordName}_FLAGS = {
+${entries}
+} as const;`;
+}
+
+/**
+ * Emit Rust flag-mask consts for a record's `flags` field (if it declares
+ * `bits`), e.g. `pub const UPSERT_FLAG_VISIBLE: u8 = 0x01;`. The const type is
+ * the flags field's own width. Returns "" when there's no `bits` flags field.
+ */
+function rustFlagConsts(recordName: string, fields: Field[]): string {
+  const flagsField = fields.find((f) => f.bits && f.bits.length > 0);
+  if (!flagsField) return "";
+  return flagsField
+    .bits!.map(
+      (bit, i) =>
+        `pub const ${recordName}_FLAG_${upperSnake(bit)}: ${flagsField.type} = 0x${(1 << i).toString(16).padStart(2, "0")};`,
+    )
+    .join("\n");
 }
 
 function tsWriteField(f: LaidOutField, base: string): string {
@@ -174,6 +235,9 @@ function emitTs(): string {
   const kindsEntries = Object.entries(schema.kinds)
     .map(([k, v]) => `  ${k}: ${v},`)
     .join("\n");
+
+  const headerFlagConsts = tsFlagConsts("HEADER", schema.header);
+  const upsertFlagConsts = tsFlagConsts("UPSERT", schema.upsertRecord);
 
   const recFields = upsert.fields
     .filter((f) => !isPad(f))
@@ -224,6 +288,10 @@ ${opsEntries}
 export const KINDS = {
 ${kindsEntries}
 } as const;
+
+// Flag-mask bits, derived from the schema's \`bits\` declarations (1 << index).
+${headerFlagConsts}
+${upsertFlagConsts}
 
 // Offsets relative to the start of the UPSERT body (after the ${RECORD_TAG_SIZE} B tag).
 export const OFFSETS = {
@@ -312,6 +380,9 @@ function emitRust(): string {
     .map(([k, v]) => `pub const KIND_${k.toUpperCase()}: u8 = ${v};`)
     .join("\n");
 
+  const headerFlagConsts = rustFlagConsts("HEADER", schema.header);
+  const upsertFlagConsts = rustFlagConsts("UPSERT", schema.upsertRecord);
+
   const structFields = upsert.fields
     .filter((f) => !isPad(f))
     .map((f) => `    pub ${snake(f.name)}: ${RUST_FIELD_TS[f.type]},`)
@@ -340,6 +411,10 @@ pub const REMOVE_SIZE: usize = ${REMOVE_SIZE};
 ${opConsts}
 
 ${kindConsts}
+
+// Flag-mask bits, derived from the schema's \`bits\` declarations (1 << index).
+${headerFlagConsts}
+${upsertFlagConsts}
 
 // Offsets relative to the start of the UPSERT body (after the ${RECORD_TAG_SIZE} B tag).
 ${offsetConsts}
@@ -384,7 +459,7 @@ mod tests {
         buf[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&7u32.to_le_bytes());
         buf[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&3u32.to_le_bytes());
         buf[OFFSET_KIND] = KIND_FRAME;
-        buf[OFFSET_FLAGS] = 0b01;
+        buf[OFFSET_FLAGS] = UPSERT_FLAG_VISIBLE;
         buf[OFFSET_X..OFFSET_X + 4].copy_from_slice(&1.5f32.to_le_bytes());
         buf[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&2.5f32.to_le_bytes());
         buf[OFFSET_W..OFFSET_W + 4].copy_from_slice(&10.0f32.to_le_bytes());
@@ -402,7 +477,7 @@ mod tests {
         assert_eq!(rec.id, 7);
         assert_eq!(rec.parent, 3);
         assert_eq!(rec.kind, KIND_FRAME);
-        assert_eq!(rec.flags, 0b01);
+        assert_eq!(rec.flags, UPSERT_FLAG_VISIBLE);
         assert_eq!(rec.x, 1.5);
         assert_eq!(rec.y, 2.5);
         assert_eq!(rec.w, 10.0);

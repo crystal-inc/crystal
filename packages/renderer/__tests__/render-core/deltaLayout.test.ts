@@ -7,6 +7,7 @@ import {
   UPSERT_SIZE,
   REMOVE_SIZE,
   OFFSETS,
+  UPSERT_FLAGS,
 } from '../../src/render-core/generated/deltaLayout';
 
 describe('delta layout v1', () => {
@@ -21,5 +22,10 @@ describe('delta layout v1', () => {
     expect(OFFSETS.x).toBe(12);
     expect(OFFSETS.fillRgba).toBe(36);
     expect(OFFSETS.cornerRadius).toBe(40);
+  });
+
+  it('pins the upsert flag-mask bit layout', () => {
+    expect(UPSERT_FLAGS.VISIBLE).toBe(0x01);
+    expect(UPSERT_FLAGS.CLIP_CONTENT).toBe(0x02);
   });
 });

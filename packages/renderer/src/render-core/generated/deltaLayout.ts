@@ -21,6 +21,15 @@ export const KINDS = {
   frame: 2,
 } as const;
 
+// Flag-mask bits, derived from the schema's `bits` declarations (1 << index).
+export const HEADER_FLAGS = {
+  BULK: 0x01,
+} as const;
+export const UPSERT_FLAGS = {
+  VISIBLE: 0x01,
+  CLIP_CONTENT: 0x02,
+} as const;
+
 // Offsets relative to the start of the UPSERT body (after the 4 B tag).
 export const OFFSETS = {
   id: 0,

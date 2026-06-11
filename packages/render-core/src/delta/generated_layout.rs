@@ -18,6 +18,11 @@ pub const OP_REORDER: u8 = 3;
 pub const KIND_RECT: u8 = 1;
 pub const KIND_FRAME: u8 = 2;
 
+// Flag-mask bits, derived from the schema's `bits` declarations (1 << index).
+pub const HEADER_FLAG_BULK: u16 = 0x01;
+pub const UPSERT_FLAG_VISIBLE: u8 = 0x01;
+pub const UPSERT_FLAG_CLIP_CONTENT: u8 = 0x02;
+
 // Offsets relative to the start of the UPSERT body (after the 4 B tag).
 pub const OFFSET_ID: usize = 0;
 pub const OFFSET_PARENT: usize = 4;
@@ -100,7 +105,7 @@ mod tests {
         buf[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&7u32.to_le_bytes());
         buf[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&3u32.to_le_bytes());
         buf[OFFSET_KIND] = KIND_FRAME;
-        buf[OFFSET_FLAGS] = 0b01;
+        buf[OFFSET_FLAGS] = UPSERT_FLAG_VISIBLE;
         buf[OFFSET_X..OFFSET_X + 4].copy_from_slice(&1.5f32.to_le_bytes());
         buf[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&2.5f32.to_le_bytes());
         buf[OFFSET_W..OFFSET_W + 4].copy_from_slice(&10.0f32.to_le_bytes());
@@ -118,7 +123,7 @@ mod tests {
         assert_eq!(rec.id, 7);
         assert_eq!(rec.parent, 3);
         assert_eq!(rec.kind, KIND_FRAME);
-        assert_eq!(rec.flags, 0b01);
+        assert_eq!(rec.flags, UPSERT_FLAG_VISIBLE);
         assert_eq!(rec.x, 1.5);
         assert_eq!(rec.y, 2.5);
         assert_eq!(rec.w, 10.0);
