@@ -1,0 +1,145 @@
+// Flat shape pool with a parent-link + `by_parent` index. Mirrors Penpot's
+// `shapes_pool.rs` storage strategy (dense Vec + id→index map), but the
+// hierarchy is parent-link based and the child lists are rebuilt from deltas
+// (engine model: NO denormalized child list lives on the shape itself).
+
+use std::collections::HashMap;
+
+use super::shape::Shape;
+
+/// Sentinel parent id meaning "root" (matches the TS interner, which reserves 0
+/// for root/null parent).
+pub const ROOT_PARENT: u32 = 0;
+
+pub struct ShapesPool {
+    shapes: Vec<Shape>,
+    id_to_idx: HashMap<u32, usize>,
+    // parent id (0 = root) → ordered child ids. A parent's entry can exist
+    // before the parent shape itself is inserted (forward references).
+    by_parent: HashMap<u32, Vec<u32>>,
+}
+
+impl ShapesPool {
+    pub fn new() -> Self {
+        Self {
+            shapes: Vec::new(),
+            id_to_idx: HashMap::new(),
+            by_parent: HashMap::new(),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.shapes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.shapes.is_empty()
+    }
+
+    pub fn get(&self, id: u32) -> Option<&Shape> {
+        self.id_to_idx.get(&id).map(|&idx| &self.shapes[idx])
+    }
+
+    /// Ordered child ids of `parent` (0 = root). Empty slice if none.
+    pub fn children_of(&self, parent: u32) -> &[u32] {
+        self.by_parent
+            .get(&parent)
+            .map(|v| v.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// Convenience accessor for the top-level child ids.
+    pub fn roots(&self) -> &[u32] {
+        self.children_of(ROOT_PARENT)
+    }
+
+    /// Insert or update a shape. If the id already exists and its parent
+    /// changed, the `by_parent` index is repaired (unlink from old parent,
+    /// append under the new one). A not-yet-present parent is fine — its child
+    /// list is created eagerly, so a child can arrive before its parent.
+    pub fn upsert(&mut self, shape: Shape) {
+        let id = shape.id;
+        let new_parent = shape.parent;
+
+        if let Some(&idx) = self.id_to_idx.get(&id) {
+            let old_parent = self.shapes[idx].parent;
+            if old_parent != new_parent {
+                self.unlink_from_parent(old_parent, id);
+                self.by_parent.entry(new_parent).or_default().push(id);
+            }
+            self.shapes[idx] = shape;
+        } else {
+            let idx = self.shapes.len();
+            self.shapes.push(shape);
+            self.id_to_idx.insert(id, idx);
+            self.by_parent.entry(new_parent).or_default().push(id);
+        }
+    }
+
+    /// Recursively remove a shape and all its descendants (matches the engine's
+    /// recursive `removeNode`). No-op if the id is unknown.
+    pub fn remove(&mut self, id: u32) {
+        if !self.id_to_idx.contains_key(&id) {
+            return;
+        }
+
+        // Collect the full subtree (the node + every descendant) first, so we
+        // can drop them in one pass without invalidating indices mid-walk.
+        let mut to_remove: Vec<u32> = Vec::new();
+        let mut stack = vec![id];
+        while let Some(current) = stack.pop() {
+            to_remove.push(current);
+            if let Some(children) = self.by_parent.get(&current) {
+                stack.extend(children.iter().copied());
+            }
+        }
+
+        // Unlink the subtree root from its parent's child list.
+        if let Some(&idx) = self.id_to_idx.get(&id) {
+            let parent = self.shapes[idx].parent;
+            self.unlink_from_parent(parent, id);
+        }
+
+        // Drop each subtree node from storage + its own child-list bucket.
+        for victim in to_remove {
+            self.by_parent.remove(&victim);
+            self.remove_one_from_storage(victim);
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.shapes.clear();
+        self.id_to_idx.clear();
+        self.by_parent.clear();
+    }
+
+    /// Remove a single id from the dense Vec, keeping `id_to_idx` consistent via
+    /// swap-remove (the moved tail element gets its index rewritten).
+    fn remove_one_from_storage(&mut self, id: u32) {
+        let Some(idx) = self.id_to_idx.remove(&id) else {
+            return;
+        };
+        let last = self.shapes.len() - 1;
+        self.shapes.swap_remove(idx);
+        if idx != last {
+            // The element that was at `last` now lives at `idx`.
+            let moved_id = self.shapes[idx].id;
+            self.id_to_idx.insert(moved_id, idx);
+        }
+    }
+
+    /// Remove `id` from `parent`'s ordered child list, preserving order.
+    fn unlink_from_parent(&mut self, parent: u32, id: u32) {
+        if let Some(children) = self.by_parent.get_mut(&parent) {
+            if let Some(pos) = children.iter().position(|&c| c == id) {
+                children.remove(pos);
+            }
+        }
+    }
+}
+
+impl Default for ShapesPool {
+    fn default() -> Self {
+        Self::new()
+    }
+}
