@@ -6,14 +6,20 @@
 // timesliced frame loop, texture pool) into real Skia GPU painting:
 //
 //   * `apply_deltas`  — apply a TS delta buffer onto the scene pool + re-index tiles.
-//   * `set_viewport`  — pan/zoom/dpr/surface-size; detects a scale-STEP crossing
-//                       (new coordinate space → rebuild grid, KEEP textures for
-//                       the stale-scale blit, re-bake new-step tiles incrementally).
-//   * `render`        — schedule dirty/visible tiles, paint them into per-tile GPU
-//                       surfaces under a time budget, then stale-scale blit every
-//                       cached tile onto the screen (world-rect → current device
-//                       rect, so a tile baked at one scale shows stretched at any
-//                       current scale until its crisp re-bake lands).
+//   * `set_viewport`  — pan/zoom/dpr/surface-size. Does NOT reindex on a zoom-band
+//                       crossing; it only advances a scale-stability counter. The
+//                       grid stays at its baked band and the blit stretches the
+//                       cached tiles to the continuous scale (DEBOUNCE model).
+//   * `render`        — DEBOUNCED reindex: when the zoom has SETTLED (scale stable
+//                       for SETTLE_FRAMES) and the live band differs from the baked
+//                       band, rebuild the grid at the new band ONCE. Then schedule
+//                       dirty/visible tiles, paint them into per-tile GPU surfaces
+//                       under a time budget, and stale-scale blit every cached tile
+//                       onto the screen (world-rect → current device rect, so a tile
+//                       baked at one scale shows stretched at any current scale until
+//                       its crisp re-bake lands). A continuous zoom sweep never
+//                       settles mid-window → ZERO reindexes during the sweep → every
+//                       frame is a ~9 ms blit.
 //   * `set_modifier`  — presence drag overlay (translation), no graph delta.
 //   * `clean_modifiers` — end a gesture; re-dirty the affected tiles.
 //
@@ -60,6 +66,18 @@ const NODE_BATCH: usize = 16;
 /// a band, pan only changes which tiles are of interest.
 const ZOOM_LADDER: [f32; 7] = [0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
 
+/// Relative epsilon for "the zoom scale didn't change this frame". Compared as
+/// `(new / last).ln().abs()` so the threshold is scale-invariant (a 0.5% step
+/// counts as stable at scale 0.1 and at scale 4 alike). A continuous zoom sweep
+/// moves the scale far more than this each frame, so `stable_frames` stays 0.
+const SCALE_STABLE_EPS: f32 = 0.005;
+
+/// How many consecutive stable `set_viewport` frames mark the gesture as SETTLED.
+/// At ~60 Hz this is ~67 ms of no scale movement — long enough that an in-flight
+/// continuous sweep never reaches it, short enough that the view sharpens promptly
+/// once the user stops zooming.
+const SETTLE_FRAMES: u32 = 4;
+
 /// Snap a continuous scale to its ladder band index. Used to detect a STEP
 /// crossing between `set_viewport` calls.
 fn zoom_step(scale: f32) -> usize {
@@ -95,9 +113,27 @@ struct RenderState {
     /// after each frame.
     bake_factors: std::collections::HashMap<Tile, f32>,
     viewport: Viewport,
-    /// The current quantized zoom band — a change triggers a grid rebuild at the
-    /// new step while the old textures are retained for the stale-scale blit.
+    /// The current quantized zoom band of the LIVE viewport scale. Bumped every
+    /// `set_viewport`; it no longer triggers a synchronous reindex (see the
+    /// debounce model on `set_viewport` / `render`).
     zoom_step: usize,
+    /// DEBOUNCE STATE — the zoom-settle re-tiling machine. The grid + textures are
+    /// rebuilt at the new zoom band ONLY when the scale has stopped changing for a
+    /// few frames, never on a mid-gesture band crossing. During an active sweep the
+    /// blit just stretches the cached `baked_step` tiles to the continuous scale.
+    ///
+    /// `last_scale` — the scale at the last `set_viewport` that was NOT a no-op
+    /// (i.e. the last frame the scale actually moved). Compared against the incoming
+    /// scale to grow/reset `stable_frames`.
+    last_scale: f32,
+    /// Consecutive `set_viewport` calls whose scale matched `last_scale` (within
+    /// `SCALE_STABLE_EPS`). Reaches `SETTLE_FRAMES` → the zoom is considered settled
+    /// and `render` performs the deferred re-tiling once.
+    stable_frames: u32,
+    /// The zoom-ladder step the grid is CURRENTLY indexed + baked at. `render`
+    /// reindexes (rebuilds the grid at the live `zoom_step`) only when the zoom has
+    /// settled AND `zoom_step != baked_step`, then advances this to match.
+    baked_step: usize,
     /// Ids currently indexed in the grid. Lets a re-index detect REMOVALS (an id
     /// that was tracked but is no longer in the pool) so its vacated tiles get
     /// dirtied — the grid has no id iterator of its own.
@@ -174,6 +210,9 @@ pub extern "C" fn init_gl(width: i32, height: i32) -> i32 {
             textures: TexturePool::default(),
             bake_factors: std::collections::HashMap::new(),
             zoom_step: zoom_step(viewport.scale),
+            last_scale: viewport.scale,
+            stable_frames: 0,
+            baked_step: zoom_step(viewport.scale),
             tracked_ids: std::collections::HashSet::new(),
             viewport,
             pending: None,
@@ -224,6 +263,11 @@ pub extern "C" fn apply_deltas(ptr: *const u8, len: usize) {
             // live pool is the simplest correct re-sync — the grid's update/insert
             // marks the union of old+new tiles dirty for us.
             reindex_grid(state);
+            // `reindex_grid` indexes at the LIVE viewport scale, so after a delta the
+            // grid is baked at the current band. Sync the debounce state so `render`
+            // doesn't then treat the band as stale and immediately blow away this
+            // fresh index with a redundant settle reindex.
+            state.baked_step = state.zoom_step;
         }
     });
 }
@@ -276,56 +320,63 @@ fn reindex_grid(state: &mut RenderState) {
     }
 }
 
-/// Update the viewport (pan/zoom/dpr/surface-size). A zoom-STEP crossing is a new
-/// coordinate space → the grid and tile cache are fully invalidated (rebuilt).
-/// Within a step, only the visible/interest region shifts (handled in `render`).
+/// Update the viewport (pan/zoom/dpr/surface-size).
+///
+/// DEBOUNCE MODEL. `set_viewport` NO LONGER reindexes on a zoom-band crossing.
+/// During an active zoom (scale moving frame-to-frame) a band crossing would mean
+/// O(N) grid rebuilds every band — for a 50k-shape scene that is a ~34 ms spike per
+/// crossing, and a continuous sweep crosses ~9–10 bands. Instead the grid is LEFT
+/// at `baked_step` and the stale-scale blit (in `render`) stretches the cached
+/// tiles to the continuous scale (blurry-but-fast). The actual re-tiling at the new
+/// resolution is DEFERRED to gesture-settle, where `render` performs it exactly
+/// ONCE (see the debounced reindex at the top of `render`).
+///
+/// This call therefore only: updates the viewport, moves the pool eviction center,
+/// and advances the scale-stability counter. When the scale stops moving for
+/// `SETTLE_FRAMES` consecutive calls the gesture is considered settled and the next
+/// `render` sharpens the view.
 #[no_mangle]
 pub extern "C" fn set_viewport(x: f32, y: f32, scale: f32, w: f32, h: f32, dpr: f32) {
     STATE.with(|s| {
         if let Some(state) = s.borrow_mut().as_mut() {
-            let new_step = zoom_step(scale);
-            let step_changed = new_step != state.zoom_step;
-
             state.viewport.tx = x;
             state.viewport.ty = y;
             state.viewport.scale = scale;
             state.viewport.surface_w = w;
             state.viewport.surface_h = h;
             state.viewport.dpr = dpr;
-            state.zoom_step = new_step;
+            // Live band of the current scale — read (debounced) by `render`.
+            state.zoom_step = zoom_step(scale);
 
             // Keep the texture pool's eviction origin at the viewport center tile
             // so a pan sheds the now-farthest tiles.
             let center = viewport_center_tile(&state.viewport);
             state.textures.set_viewport_center(center);
 
-            if step_changed {
-                // STALE-SCALE CROSSING (Chrome-cc model): a new band is a new
-                // coordinate space (tile assignment depends on `scale × dpr`), so
-                // the NEW-step tiles must be re-baked at the new resolution. But we
-                // DELIBERATELY KEEP the texture pool + `bake_factors` — every cached
-                // (old-step) tile remains available for the stale-scale blit, which
-                // re-projects its baked world rect to the current device rect and
-                // draws it STRETCHED. The screen therefore stays filled (blurry but
-                // never blank) while the fresh tiles re-raster INCREMENTALLY over the
-                // next frames under the timeslice — no synchronous full re-bake, no
-                // single-frame spike.
-                //
-                // We rebuild the GRID at the new step (so the new coordinate space's
-                // dirty set is correct) but leave the TEXTURES untouched: `reindex_grid`
-                // marks every new-step tile dirty, so `render` schedules them, and
-                // the LRU pool evicts the now-farthest (old-step) textures as the
-                // new ones fill in. A partial-frame continuation indexed the old
-                // space, so it is abandoned.
-                state.grid = TileGrid::new();
-                state.tracked_ids.clear();
-                state.pending = None;
-                reindex_grid(state);
+            // Scale-stability counter (debounce). Scale-invariant comparison via the
+            // log ratio so the same EPS works at any zoom level. A continuous sweep
+            // moves the scale well past EPS each frame → `stable_frames` stays at 0,
+            // so the deferred reindex in `render` never fires mid-sweep. A near-zero
+            // or zero last/scale (shouldn't happen with real dpr/scale) falls back to
+            // an absolute compare so we never divide by zero or take ln(0).
+            let stable = if state.last_scale > 0.0 && scale > 0.0 {
+                (scale / state.last_scale).ln().abs() < SCALE_STABLE_EPS
+            } else {
+                (scale - state.last_scale).abs() < SCALE_STABLE_EPS
+            };
+            if stable {
+                state.stable_frames = state.stable_frames.saturating_add(1);
+            } else {
+                state.stable_frames = 0;
+                state.last_scale = scale;
             }
-            // NOTE: a within-band pan intentionally does NOT clear `state.pending`.
-            // Tiles are pan-invariant (the screen window slides over a fixed tile
-            // grid), so a Partial continuation stays valid across a pan — only the
-            // visible/interest window shifts, which `render` recomputes each call.
+
+            // NOTE: neither a within-band pan NOR a mid-sweep zoom clears
+            // `state.pending`. Tiles are pan-invariant, and a zoom is now handled by
+            // the stretch-blit while the grid stays at `baked_step`, so a Partial
+            // continuation (which is indexed against `baked_step`) stays valid. The
+            // ONLY thing that invalidates `pending` is the settle reindex itself,
+            // which clears it where it rebuilds the grid (in `render`).
         }
     });
 }
@@ -399,6 +450,31 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
         let Some(state) = binding.as_mut() else {
             return 1;
         };
+
+        // DEBOUNCED ZOOM RE-TILING. The reindex that USED to fire synchronously in
+        // `set_viewport` on every band crossing now happens here, gated on the zoom
+        // having SETTLED. During a continuous sweep `stable_frames` never reaches
+        // `SETTLE_FRAMES`, so this branch is skipped every frame → the whole sweep is
+        // blit-only (~9 ms/frame), clearing the continuous-sweep gate. When the user
+        // stops zooming, `stable_frames` climbs to the threshold and — if the grid is
+        // baked at a stale band — this rebuilds the grid at the now-current band ONCE,
+        // marking the new-step tiles dirty so the next bakes sharpen the view. Old
+        // (stale-factor) textures keep filling the screen via the stretch-blit until
+        // the LRU evicts them as the fresh tiles bake in.
+        //
+        // Cost note: this settle reindex is a SINGLE O(N) frame at gesture-end,
+        // OUTSIDE the continuous-sweep window the D.6 gate measures. It is not
+        // timesliced today (see the task's secondary item) — for 50k shapes it is one
+        // ~34 ms frame, paid once after the user stops, not per band crossing.
+        if state.stable_frames >= SETTLE_FRAMES && state.zoom_step != state.baked_step {
+            // New coordinate space: rebuild the grid at the current band and abandon
+            // any Partial continuation (it was scheduled against the old band's tiles).
+            state.grid = TileGrid::new();
+            state.tracked_ids.clear();
+            state.pending = None;
+            reindex_grid(state);
+            state.baked_step = state.zoom_step;
+        }
 
         let (visible, interest) = visible_interest_rects(&state.viewport);
         let center = viewport_center_tile(&state.viewport);
