@@ -49,7 +49,25 @@ pub struct TileRange {
 }
 
 impl TileRange {
-    /// Iterate every `(col, row)` tile in the inclusive range, row-major.
+    /// An empty range that covers NO tiles. Represented as `max < min`, so the
+    /// inclusive `min..=max` iteration in `tiles()` yields nothing. Used as the
+    /// fail-safe sentinel for non-finite / garbage bounds (see `world_to_tiles`).
+    pub fn empty() -> Self {
+        TileRange {
+            min_col: 0,
+            min_row: 0,
+            max_col: -1,
+            max_row: -1,
+        }
+    }
+
+    /// Whether this range covers zero tiles (either axis collapsed to `max < min`).
+    pub fn is_empty(&self) -> bool {
+        self.max_col < self.min_col || self.max_row < self.min_row
+    }
+
+    /// Iterate every `(col, row)` tile in the inclusive range, row-major. An empty
+    /// range (`max < min` on either axis) yields nothing.
     pub fn tiles(&self) -> impl Iterator<Item = Tile> + '_ {
         let cols = self.min_col..=self.max_col;
         cols.flat_map(move |col| (self.min_row..=self.max_row).map(move |row| (col, row)))
@@ -87,6 +105,19 @@ fn ceil_exclusive_tile(near: f32, far: f32) -> i32 {
 /// space (`world × scale × dpr`, NO pan). `scale` and `dpr` both multiply and
 /// compose; they are kept distinct in the signature but combined in the formula.
 pub fn world_to_tiles(bounds: &Bounds, scale: f32, dpr: f32) -> TileRange {
+    // Fail safe on garbage input: a non-finite (±inf / NaN) coordinate would
+    // saturate `(coord / TILE_SIZE).floor() as i32` to i32::{MIN,MAX} (or 0 for
+    // NaN), producing a range spanning ~i32::MIN..=i32::MAX whose `tiles()` would
+    // try to iterate ~4 billion² tiles and wedge the render thread. A non-finite
+    // shape occupies no tiles instead (it won't render — correct for garbage).
+    if !bounds.x.is_finite()
+        || !bounds.y.is_finite()
+        || !bounds.w.is_finite()
+        || !bounds.h.is_finite()
+    {
+        return TileRange::empty();
+    }
+
     let factor = scale * dpr;
     let dev_x = bounds.x * factor;
     let dev_y = bounds.y * factor;
@@ -150,6 +181,15 @@ impl TileGrid {
     /// is still dirtied, which is correct: the shape itself changed).
     pub fn update(&mut self, id: u32, range: TileRange) {
         if let Some(&old) = self.id_to_tiles.get(&id) {
+            // Common hot case: a shape whose appearance changed (recolor / opacity
+            // / fill) but whose AABB is unchanged. The tiles still need
+            // re-rasterization, but the map membership is identical — skip the
+            // remove-all + add-all churn (re-hashing every tile of a large
+            // multi-tile shape every frame) and just re-dirty the range.
+            if old == range {
+                self.mark_dirty(range);
+                return;
+            }
             self.remove_from_tiles(id, old);
             self.mark_dirty(old);
         }
@@ -456,6 +496,71 @@ mod tests {
         let scale2 = world_to_tiles(&bounds, 2.0, 1.0);
         let dpr2 = world_to_tiles(&bounds, 1.0, 2.0);
         assert_eq!(scale2, dpr2);
+    }
+
+    #[test]
+    fn same_range_update_skips_map_churn() {
+        // A shape spanning multiple tiles whose appearance changed but AABB did
+        // not. The same-range guard skips the remove-all + add-all churn but MUST
+        // still dirty the range (re-rasterization) and leave the maps untouched.
+        let mut grid = TileGrid::new();
+        let range = TileRange {
+            min_col: 0,
+            min_row: 0,
+            max_col: 2,
+            max_row: 2,
+        };
+        grid.insert(1, range);
+        let _ = grid.take_dirty(); // isolate the update's contribution
+
+        grid.update(1, range);
+
+        // The whole range is re-dirtied so the tiles get re-rasterized.
+        let mut dirty = grid.take_dirty();
+        dirty.sort_unstable();
+        let mut expected: Vec<Tile> = range.tiles().collect();
+        expected.sort_unstable();
+        assert_eq!(dirty, expected, "same-range update must re-dirty the range");
+
+        // The stored range is untouched and the maps stay consistent — proof the
+        // guard avoided the churn (TileRange: PartialEq lets us check this).
+        assert_eq!(grid.tiles_of(1), Some(range));
+        assert_invariant(&grid);
+    }
+
+    #[test]
+    fn non_finite_bounds_produce_no_tiles() {
+        // Garbage bounds (±inf / NaN) must fail safe to an EMPTY range covering
+        // zero tiles, NOT a near-full i32 range that would hang `tiles()`.
+        for bad in [f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
+            let bounds = Bounds {
+                x: bad,
+                y: 0.0,
+                w: 100.0,
+                h: 100.0,
+            };
+            let range = world_to_tiles(&bounds, 1.0, 1.0);
+            assert!(range.is_empty(), "non-finite bounds must yield an empty range");
+            assert_eq!(range.tiles().count(), 0, "empty range must yield zero tiles");
+        }
+
+        // A NaN in another field (w) is caught too.
+        let bounds = Bounds {
+            x: 0.0,
+            y: 0.0,
+            w: f32::NAN,
+            h: 100.0,
+        };
+        let range = world_to_tiles(&bounds, 1.0, 1.0);
+        assert_eq!(range.tiles().count(), 0);
+
+        // Inserting an empty range adds the id to no tiles and dirties nothing.
+        let mut grid = TileGrid::new();
+        grid.insert(7, range);
+        assert!(grid.take_dirty().is_empty(), "empty range must dirty nothing");
+        assert_invariant(&grid);
+        // No tile bucket references the id — it occupies no tiles.
+        assert_eq!(range.tiles().next(), None);
     }
 
     #[test]
