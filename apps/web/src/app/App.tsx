@@ -4,6 +4,7 @@ import { RouterProvider, useNavigation } from './router';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import { BenchScreen } from '@/features/editor/bench/BenchScreen';
 import { SkiaSpikeScreen } from '@/features/editor/spike/SkiaSpikeScreen';
+import { TilingSpikeScreen } from '@/features/editor/spike/TilingSpikeScreen';
 import { WorkspacePicker } from '@/features/workspace-picker';
 import { AiDevPanel } from '@repo/ai/devPanel';
 import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
@@ -28,6 +29,8 @@ function AppRoutes() {
       return <BenchScreen key={route.sceneId} sceneId={route.sceneId} />;
     case 'spike-skia':
       return <SkiaSpikeScreen />;
+    case 'spike-tiling':
+      return <TilingSpikeScreen key={route.sceneId} sceneId={route.sceneId} />;
     case 'picker':
       return <WorkspacePicker />;
   }

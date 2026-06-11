@@ -8,6 +8,7 @@ type Route =
   | { screen: 'picker' }
   | { screen: 'editor'; workspaceId: string }
   | { screen: 'bench'; sceneId: string }
+  | { screen: 'spike-tiling'; sceneId: string }
   | { screen: 'spike-skia' };
 
 interface RoutePattern {
@@ -20,6 +21,15 @@ const routePatterns: RoutePattern[] = [
   {
     match: (path) => (path === '/spike-skia' ? { screen: 'spike-skia' } : null),
     toPath: (route) => (route.screen === 'spike-skia' ? '/spike-skia' : null),
+  },
+  // Dev-only tiling-renderer spike (D.6) — must match before the editor pattern.
+  {
+    match: (path) => {
+      const m = path.match(/^\/spike-tiling\/(.+)$/);
+      return m ? { screen: 'spike-tiling', sceneId: m[1] } : null;
+    },
+    toPath: (route) =>
+      route.screen === 'spike-tiling' ? `/spike-tiling/${route.sceneId}` : null,
   },
   // Dev-only perf-baseline harness — must match before the editor pattern.
   {
