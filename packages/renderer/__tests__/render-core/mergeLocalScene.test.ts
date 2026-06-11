@@ -5,8 +5,8 @@ import { createNode } from '@repo/engine/nodes';
 import { mergedEntries } from '../../src/render-core/mergeLocalScene';
 
 /** Ids of the merged node list, in DFS order. */
-function ids(graph: ReturnType<typeof createStandaloneSceneGraph>, local: LocalScene): string[] {
-  return mergedEntries(graph, local).map((n) => n.id);
+function ids(local: LocalScene): string[] {
+  return mergedEntries(local).map((n) => n.id);
 }
 
 describe('mergedEntries', () => {
@@ -18,7 +18,7 @@ describe('mergedEntries', () => {
     g.addNode(rect, frame.id);
 
     const local = new LocalScene(g);
-    expect(ids(g, local)).toEqual([frame.id, rect.id]);
+    expect(ids(local)).toEqual([frame.id, rect.id]);
   });
 
   it('addNode: a ghost appears in the merged output', () => {
@@ -27,7 +27,7 @@ describe('mergedEntries', () => {
     const ghost = createNode('rect');
     local.addNode(ghost, null);
 
-    expect(ids(g, local)).toContain(ghost.id);
+    expect(ids(local)).toContain(ghost.id);
   });
 
   it('hide: a hidden real node is excluded', () => {
@@ -40,7 +40,7 @@ describe('mergedEntries', () => {
     const local = new LocalScene(g);
     local.hide(a.id);
 
-    const result = ids(g, local);
+    const result = ids(local);
     expect(result).not.toContain(a.id);
     expect(result).toContain(b.id);
   });
@@ -53,7 +53,7 @@ describe('mergedEntries', () => {
     const local = new LocalScene(g);
     local.override(rect.id, { transform: { x: 99 } });
 
-    const merged = mergedEntries(g, local).find((n) => n.id === rect.id);
+    const merged = mergedEntries(local).find((n) => n.id === rect.id);
     expect(merged?.components.transform.x).toBe(99);
     // Untouched fields survive the merge.
     expect(merged?.components.transform.width).toBe(10);
@@ -74,7 +74,7 @@ describe('mergedEntries', () => {
     // The child now surfaces as a descendant of the ghost parent, not the
     // committed parent.
     expect(local.getEffectiveParentId(child.id)).toBe(ghostParent.id);
-    const result = ids(g, local);
+    const result = ids(local);
     expect(result).toContain(ghostParent.id);
     expect(result).toContain(child.id);
     // Child appears AFTER the ghost parent (DFS, parents-before-children).
@@ -92,7 +92,7 @@ describe('mergedEntries', () => {
 
     // Sanity: committed order is first, then second.
     const local = new LocalScene(g);
-    const beforeChildren = mergedEntries(g, local)
+    const beforeChildren = mergedEntries(local)
       .map((n) => n.id)
       .filter((id) => id === first.id || id === second.id);
     expect(beforeChildren).toEqual([first.id, second.id]);
@@ -101,7 +101,7 @@ describe('mergedEntries', () => {
     // are jittered fractional keys; a large literal sorts last).
     local.reorder(first.id, 'zzz');
 
-    const afterChildren = mergedEntries(g, local)
+    const afterChildren = mergedEntries(local)
       .map((n) => n.id)
       .filter((id) => id === first.id || id === second.id);
     expect(afterChildren).toEqual([second.id, first.id]);
