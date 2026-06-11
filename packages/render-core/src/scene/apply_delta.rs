@@ -377,6 +377,66 @@ mod tests {
     }
 
     #[test]
+    fn reparent_moves_child_between_by_parent_lists() {
+        // BULK: frame id=1 parent=0, frame id=3 parent=0, rect id=2 parent=1.
+        let mut pool = ShapesPool::new();
+        let mut bulk = Vec::new();
+        write_header(&mut bulk, 3, true);
+        write_upsert(
+            &mut bulk,
+            &UpsertSpec {
+                id: 1,
+                parent: 0,
+                kind: KIND_FRAME,
+                flags: UPSERT_FLAG_VISIBLE,
+            },
+        );
+        write_upsert(
+            &mut bulk,
+            &UpsertSpec {
+                id: 3,
+                parent: 0,
+                kind: KIND_FRAME,
+                flags: UPSERT_FLAG_VISIBLE,
+            },
+        );
+        write_upsert(
+            &mut bulk,
+            &UpsertSpec {
+                id: 2,
+                parent: 1,
+                kind: KIND_RECT,
+                flags: UPSERT_FLAG_VISIBLE,
+            },
+        );
+        apply_delta(&mut pool, &bulk).unwrap();
+        assert_eq!(pool.children_of(1), &[2]);
+        assert_eq!(pool.children_of(3), &[] as &[u32]);
+        assert_eq!(pool.len(), 3);
+
+        // Incremental UPSERT of the SAME id=2 with a different parent (1 → 3):
+        // an UPDATE, so the by_parent index is repaired (unlink from 1, append
+        // under 3) and the pool size is unchanged.
+        let mut incr = Vec::new();
+        write_header(&mut incr, 1, false); // incremental
+        write_upsert(
+            &mut incr,
+            &UpsertSpec {
+                id: 2,
+                parent: 3,
+                kind: KIND_RECT,
+                flags: UPSERT_FLAG_VISIBLE,
+            },
+        );
+        apply_delta(&mut pool, &incr).unwrap();
+
+        assert_eq!(pool.children_of(1), &[] as &[u32]); // unlinked from old parent
+        assert_eq!(pool.children_of(3), &[2]); // appended under new parent
+        assert_eq!(pool.len(), 3); // update, not insert
+        assert_eq!(pool.get(2).unwrap().parent, 3);
+    }
+
+    #[test]
     fn forward_reference_parent_is_legal() {
         // The child (parent=1) is carried BEFORE the parent (id=1). After apply,
         // the hierarchy is still correct.
