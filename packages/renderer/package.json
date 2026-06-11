@@ -14,6 +14,8 @@
     "./shapes/text/hitTest": "./src/shapes/text/hitTest.ts",
     "./sdfWorker": "./src/shapes/text/sdf/sdfWorker.ts",
     "./render-core/DeltaSerializer": "./src/render-core/DeltaSerializer.ts",
+    "./render-core/mergeLocalScene": "./src/render-core/mergeLocalScene.ts",
+    "./render-core/ReadbackChannel": "./src/render-core/ReadbackChannel.ts",
     "./render-core/generated/deltaLayout": "./src/render-core/generated/deltaLayout.ts"
   },
   "scripts": {

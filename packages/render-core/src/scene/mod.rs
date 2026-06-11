@@ -4,6 +4,7 @@
 
 pub mod apply_delta;
 pub mod dump;
+pub mod modifiers;
 pub mod shape;
 pub mod shapes_pool;
 
