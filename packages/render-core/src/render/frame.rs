@@ -24,6 +24,11 @@ pub enum FrameType {
     /// All scheduled tiles painted; `pending` is exhausted.
     Full,
     /// Budget hit; remaining tiles are still in `pending`.
+    ///
+    /// Intentionally carries NO remaining-count: D.5 marshals `FrameType` to a
+    /// single `i32` across the wasm boundary (`0 = Full`, `1 = Partial`) and the
+    /// JS rAF caller only branches binary on it. The remaining count, if ever
+    /// needed, is out of band via `pending.len()` — do not enrich this enum.
     Partial,
 }
 
@@ -34,7 +39,14 @@ pub enum FrameType {
 /// Production wraps `performance.now()` (browser) or a real timer — NOT
 /// implemented here; D.5 / the wasm host supplies the concrete impl.
 pub trait Clock {
-    /// Current time in milliseconds. Expected to be monotonic non-decreasing.
+    /// Current time in milliseconds.
+    ///
+    /// CALLER OBLIGATION: the source MUST be monotonic non-decreasing. If a
+    /// later `now_ms()` returns a value below an earlier one, the loop's
+    /// `now_ms() - start` elapsed computation underflows (goes negative), the
+    /// budget check `elapsed >= budget_ms` never trips, and the timeslice is
+    /// defeated — the frame runs until `pending` drains, the exact main-thread
+    /// jank this loop exists to prevent. `performance.now()` satisfies this.
     fn now_ms(&self) -> f64;
 }
 
