@@ -12,7 +12,9 @@
     "./shapes/text/logicalToPhysical": "./src/shapes/text/logicalToPhysical.ts",
     "./shapes/text/selectionRects": "./src/shapes/text/selectionRects.ts",
     "./shapes/text/hitTest": "./src/shapes/text/hitTest.ts",
-    "./sdfWorker": "./src/shapes/text/sdf/sdfWorker.ts"
+    "./sdfWorker": "./src/shapes/text/sdf/sdfWorker.ts",
+    "./render-core/DeltaSerializer": "./src/render-core/DeltaSerializer.ts",
+    "./render-core/generated/deltaLayout": "./src/render-core/generated/deltaLayout.ts"
   },
   "scripts": {
     "test": "vitest run",
