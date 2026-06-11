@@ -1,3 +1,8 @@
+// Test/image-comparison helpers. Always public so the golden integration tests
+// can reach it as `render_core::testing::assert_image_close`. Only depends on
+// skia-safe (always present), so it compiles in every build configuration.
+pub mod testing;
+
 pub fn raster_smoke() -> Vec<u8> {
     use skia_safe::{surfaces, Color, Paint, Rect};
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
