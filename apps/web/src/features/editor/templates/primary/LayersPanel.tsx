@@ -74,7 +74,7 @@ export function WorkspaceLogoHeader({ name, onRename, onBack }: WorkspaceLogoHea
 
   return (
     <div
-      className='group flex items-center gap-2.5 px-3 pt-3 pb-2.5 shrink-0'
+      className='group flex items-center gap-2.5 px-3 pt-3 pb-2 shrink-0'
       style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
     >
       <button
