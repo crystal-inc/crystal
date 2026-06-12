@@ -34,6 +34,13 @@
 // or erase. A `path` kind mixing closed and open sub-paths counts as closed
 // iff ALL sub-paths are closed (documented simplification).
 //
+// ARROWHEADS (B.5): NOTE a dashed arrow SHAFT is newly reachable in v2 (TS
+// ArrowShape bypassed drawStrokes entirely, so arrows were never dashed) —
+// a re-baseline superset, heads stay solid via the pre-dash paint clone.
+// An arrow's per-end heads draw here, AFTER each stroke's
+// shaft and with that stroke's paint (`render/arrows.rs` — the ArrowShape.ts
+// port; constants + direction + the documented `circle` choice live there).
+//
 // OUTSIDE CORNERS (Figma): a ROUNDED corner's outer radius grows by the
 // stroke width (`r + w`); a SHARP (r = 0) corner stays sharp. Unconditional
 // `r + w` would round the outer corners of sharp rects — diverging from both
@@ -45,10 +52,11 @@ use skia_safe::{
     PaintStyle, Path, RRect, Rect,
 };
 
+use crate::render::arrows::draw_polyline_arrowheads;
 use crate::render::geometry::{clamp_radii_figma, rrect_with_radii, silhouette};
 use crate::render::paints::{skia_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
-use crate::scene::paint_data::StrokePosition;
+use crate::scene::paint_data::{ArrowheadKind, StrokePosition};
 use crate::scene::shape::{Kind, Shape};
 
 /// Dash pattern in NOMINAL silhouette arc-length units (D7 — never scaled by
@@ -94,6 +102,14 @@ pub fn draw_shape_strokes_dashed(
         return;
     };
     let closed = silhouette_is_closed(shape);
+    // Arrowheads (B.5, ArrowShape.ts): data-driven off the polyline's per-end
+    // kinds — only line/arrow carry `points`, and the wire writes
+    // ARROWHEAD_NONE for lines, so this fires for arrows with heads only.
+    let heads = shape.points.as_ref().filter(|p| {
+        p.points.len() >= 2
+            && (p.start_arrowhead != ArrowheadKind::None
+                || p.end_arrowhead != ArrowheadKind::None)
+    });
 
     for stroke in shape
         .strokes
@@ -103,6 +119,16 @@ pub fn draw_shape_strokes_dashed(
         let blend = skia_blend(stroke.blend_mode);
         let mut paint = skia_paint(&stroke.paint, stroke.opacity, eff.w, eff.h, flatten_gradients);
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
+
+        // Clone the prepared paint for this stroke's arrowheads BEFORE the
+        // alignment arms mutate it (style/width/dash); heads draw after the
+        // shaft below, once per stroke (the ArrowShape.ts per-stroke loop),
+        // with the same shader/opacity chain — gradients included.
+        let head_paint = heads.map(|_| {
+            let mut p = paint.clone();
+            p.set_blend_mode(blend);
+            p
+        });
 
         // Open contours have no interior to clip/erase against — inside and
         // outside degrade to center (matrix §3; Penpot same).
@@ -142,6 +168,11 @@ pub fn draw_shape_strokes_dashed(
                     None => draw_outside_layer(canvas, &path, stroke.width, paint, blend, dash),
                 }
             }
+        }
+
+        // Heads AFTER the shaft (on top), per stroke — ArrowShape.ts order.
+        if let (Some(points), Some(hp)) = (heads, head_paint) {
+            draw_polyline_arrowheads(canvas, points, &hp);
         }
     }
 }

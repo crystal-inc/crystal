@@ -5,6 +5,7 @@
 //
 // Model: Penpot `render-wasm/src/render.rs`.
 
+pub mod arrows;
 mod frame;
 pub mod geometry;
 pub mod paint;
