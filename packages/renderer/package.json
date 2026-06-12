@@ -14,9 +14,12 @@
     "./shapes/text/hitTest": "./src/shapes/text/hitTest.ts",
     "./sdfWorker": "./src/shapes/text/sdf/sdfWorker.ts",
     "./render-core/DeltaSerializer": "./src/render-core/DeltaSerializer.ts",
+    "./render-core/DeltaSerializerV2": "./src/render-core/DeltaSerializerV2.ts",
+    "./render-core/encodeSections": "./src/render-core/encodeSections.ts",
     "./render-core/mergeLocalScene": "./src/render-core/mergeLocalScene.ts",
     "./render-core/ReadbackChannel": "./src/render-core/ReadbackChannel.ts",
-    "./render-core/generated/deltaLayout": "./src/render-core/generated/deltaLayout.ts"
+    "./render-core/generated/deltaLayout": "./src/render-core/generated/deltaLayout.ts",
+    "./render-core/generated/deltaLayoutV2": "./src/render-core/generated/deltaLayoutV2.ts"
   },
   "scripts": {
     "test": "vitest run",

@@ -11,11 +11,13 @@ import {
   BLEND_MODES,
   SECTION_BITS,
   CORE_FLAGS,
-  LOD_LADDER as GENERATED_LOD_LADDER,
+  ZOOM_LADDER,
   LOD_SHADOWS as GENERATED_LOD_SHADOWS,
   LOD_SOLID_FILLS as GENERATED_LOD_SOLID_FILLS,
   LOD_HIDE_TEXT as GENERATED_LOD_HIDE_TEXT,
 } from '../../src/render-core/generated/deltaLayoutV2';
+// Local alias: the live renderer module still names its ladder LOD_LADDER —
+// the drift guard compares it against the generated (Rust-symmetric) ZOOM_LADDER.
 import { LOD_LADDER } from '../../src/core/lod';
 import { LOD_SHADOWS, LOD_SOLID_FILLS, LOD_HIDE_TEXT } from '../../src/config';
 
@@ -44,7 +46,7 @@ describe('delta layout v2', () => {
   });
 
   it('generated view constants match the live LOD ladder + thresholds (drift guard)', () => {
-    expect([...GENERATED_LOD_LADDER]).toEqual([...LOD_LADDER]);
+    expect([...ZOOM_LADDER]).toEqual([...LOD_LADDER]);
     expect(GENERATED_LOD_SHADOWS).toBe(LOD_SHADOWS);
     expect(GENERATED_LOD_SOLID_FILLS).toBe(LOD_SOLID_FILLS);
     expect(GENERATED_LOD_HIDE_TEXT).toBe(LOD_HIDE_TEXT);
