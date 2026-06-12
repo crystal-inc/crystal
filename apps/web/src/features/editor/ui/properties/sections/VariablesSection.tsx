@@ -19,6 +19,7 @@ export function VariablesSection() {
   return (
     <Properties.Section
       label='Variables'
+      defaultOpen={false}
       action={
         <IconButton
           icon={ArrowUpRight}
