@@ -59,6 +59,30 @@ impl ShapesPool {
         self.children_of(ROOT_PARENT)
     }
 
+    /// The shape's WORLD-space top-left: its local `(x, y)` plus every
+    /// ancestor's `(x, y)` (engine model — translation accumulates through the
+    /// hierarchy; ancestor ROTATION does NOT rotate child offsets and scale is
+    /// fixed at 1, see the parity matrix §1). An unknown ancestor (a forward
+    /// reference whose parent record hasn't arrived) is treated as root. `None`
+    /// when `id` itself isn't in the pool.
+    pub fn world_xy(&self, id: u32) -> Option<(f32, f32)> {
+        let mut shape = self.get(id)?;
+        let (mut x, mut y) = (shape.x, shape.y);
+        // Hop cap guards a malformed parent CYCLE (only constructible from a
+        // corrupt delta) from wedging the render thread.
+        let mut hops = 0usize;
+        while shape.parent != ROOT_PARENT && hops < 10_000 {
+            let Some(parent) = self.get(shape.parent) else {
+                break;
+            };
+            x += parent.x;
+            y += parent.y;
+            shape = parent;
+            hops += 1;
+        }
+        Some((x, y))
+    }
+
     /// Insert or update a shape. If the id already exists and its parent
     /// changed, the `by_parent` index is repaired (unlink from old parent,
     /// append under the new one). A not-yet-present parent is fine — its child
@@ -83,10 +107,13 @@ impl ShapesPool {
     }
 
     /// Recursively remove a shape and all its descendants (matches the engine's
-    /// recursive `removeNode`). No-op if the id is unknown.
-    pub fn remove(&mut self, id: u32) {
+    /// recursive `removeNode`). Returns every removed id — the subtree root AND
+    /// the cascaded descendants — so callers (the tile grid re-sync) can drop
+    /// exactly those entries without diffing the pool. Empty if the id is
+    /// unknown.
+    pub fn remove(&mut self, id: u32) -> Vec<u32> {
         if !self.id_to_idx.contains_key(&id) {
-            return;
+            return Vec::new();
         }
 
         // Collect the full subtree (the node + every descendant) first, so we
@@ -107,10 +134,11 @@ impl ShapesPool {
         }
 
         // Drop each subtree node from storage + its own child-list bucket.
-        for victim in to_remove {
+        for &victim in &to_remove {
             self.by_parent.remove(&victim);
             self.remove_one_from_storage(victim);
         }
+        to_remove
     }
 
     pub fn clear(&mut self) {

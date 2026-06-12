@@ -29,13 +29,29 @@ impl Modifiers {
         self.translations.insert(id, (tx, ty));
     }
 
-    /// The shape's effective top-left: its base `(x, y)` plus any overlay
-    /// translation. `None` when the id isn't in the pool. v1 composes
-    /// translation only — no rotation/scale.
+    /// The raw translation overlay for `id`, `(0, 0)` when none. Used by the
+    /// paint walk, which accumulates a dragged ancestor's translation onto its
+    /// descendants itself.
+    pub fn translation(&self, id: u32) -> (f32, f32) {
+        self.translations.get(&id).copied().unwrap_or((0.0, 0.0))
+    }
+
+    /// Whether any overlay is active (fast path: an empty gesture costs the
+    /// paint walk nothing).
+    pub fn is_empty(&self) -> bool {
+        self.translations.is_empty()
+    }
+
+    /// The shape's effective WORLD top-left: its world `(x, y)` (local offsets
+    /// accumulated through ancestors — `ShapesPool::world_xy`) plus this id's
+    /// own overlay translation. `None` when the id isn't in the pool. v1
+    /// composes translation only — no rotation/scale. NOTE: ancestor overlays
+    /// are NOT folded in here; the caller indexes/draws the dragged ancestor
+    /// itself, and the paint walk inherits translations down the subtree.
     pub fn effective_xy(&self, pool: &ShapesPool, id: u32) -> Option<(f32, f32)> {
-        let shape = pool.get(id)?;
-        let (tx, ty) = self.translations.get(&id).copied().unwrap_or((0.0, 0.0));
-        Some((shape.x + tx, shape.y + ty))
+        let (wx, wy) = pool.world_xy(id)?;
+        let (tx, ty) = self.translation(id);
+        Some((wx + tx, wy + ty))
     }
 
     /// Return the ids that had overlays (the dirty ids the renderer must
@@ -86,6 +102,30 @@ mod tests {
         pool.upsert(rect(1, 100.0, 50.0));
         let mods = Modifiers::new();
         assert_eq!(mods.effective_xy(&pool, 1), Some((100.0, 50.0)));
+    }
+
+    #[test]
+    fn effective_xy_accumulates_ancestor_offsets() {
+        // Child local (10, 5) under a parent at (40, 40) → world (50, 45);
+        // the child's own overlay then shifts on top of the WORLD position.
+        let mut pool = ShapesPool::new();
+        pool.upsert(rect(1, 40.0, 40.0));
+        let mut child = rect(2, 10.0, 5.0);
+        child.parent = 1;
+        pool.upsert(child);
+        let mut mods = Modifiers::new();
+        mods.set_modifier(2, 3.0, -2.0);
+        assert_eq!(mods.effective_xy(&pool, 2), Some((53.0, 43.0)));
+    }
+
+    #[test]
+    fn translation_defaults_to_zero() {
+        let mut mods = Modifiers::new();
+        assert_eq!(mods.translation(7), (0.0, 0.0));
+        assert!(mods.is_empty());
+        mods.set_modifier(7, 1.5, 2.5);
+        assert_eq!(mods.translation(7), (1.5, 2.5));
+        assert!(!mods.is_empty());
     }
 
     #[test]
