@@ -5,6 +5,12 @@
  * a schema change re-flows the layout on both sides — the TS and Rust readers
  * can never drift because they share one computed table.
  *
+ * ALSO generates the v2 layout (packages/render-core/schema/delta-v2.json):
+ * CORE offsets + enums + view constants ONLY — the v2 variable-section
+ * writer/reader are hand-written against these constants (tasks A.2/A.3), so
+ * the v2 emitters produce no read/write functions. v1 generation stays intact
+ * (byte-identical) until task A.8 deletes it.
+ *
  * Run: pnpm gen:delta  (pnpm dlx tsx scripts/generate-delta-layout.ts)
  */
 
@@ -37,8 +43,33 @@ const rustOut = join(
   "delta",
   "generated_layout.rs",
 );
+const schemaV2Path = join(
+  root,
+  "packages",
+  "render-core",
+  "schema",
+  "delta-v2.json",
+);
+const tsV2Out = join(
+  root,
+  "packages",
+  "renderer",
+  "src",
+  "render-core",
+  "generated",
+  "deltaLayoutV2.ts",
+);
+const rustV2Out = join(
+  root,
+  "packages",
+  "render-core",
+  "src",
+  "delta",
+  "generated_layout_v2.rs",
+);
 
 const HEADER = "// GENERATED — edit schema/delta-v1.json";
+const HEADER_V2 = "// GENERATED — edit schema/delta-v2.json";
 
 // ---------------------------------------------------------------------------
 // Schema types
@@ -492,7 +523,264 @@ mod tests {
 }
 
 // ---------------------------------------------------------------------------
-// Write both generated files (deterministic — idempotent output).
+// Schema v2 — CORE offsets + enums + view constants ONLY. No writer/reader
+// functions are emitted: the variable-section writer (TS) and reader (Rust)
+// are hand-written against these constants (tasks A.2/A.3).
+// ---------------------------------------------------------------------------
+
+interface SchemaV2 {
+  magic: string;
+  version: number;
+  header: Field[];
+  ops: Record<string, number>;
+  recordTag: Field[];
+  removeRecord: Field[];
+  upsertCore: Field[];
+  kinds: Record<string, number>;
+  paintTypes: Record<string, number>;
+  effectTypes: Record<string, number>;
+  blendModes: Record<string, number>;
+  sectionBits: Record<string, number>;
+  viewConstants: {
+    zoomLadder: number[];
+    lodShadows: number;
+    lodSolidFills: number;
+    lodHideText: number;
+  };
+}
+
+const schemaV2: SchemaV2 = JSON.parse(readFileSync(schemaV2Path, "utf-8"));
+
+const headerV2 = layout(schemaV2.header);
+const recordTagV2 = layout(schemaV2.recordTag);
+const upsertCoreV2 = layout(schemaV2.upsertCore);
+const removeV2 = layout(schemaV2.removeRecord);
+
+const HEADER_V2_SIZE = headerV2.size;
+const RECORD_TAG_V2_SIZE = recordTagV2.size;
+const UPSERT_CORE_SIZE = upsertCoreV2.size;
+const REMOVE_V2_SIZE = removeV2.size;
+
+const magicBytesV2 = [...schemaV2.magic].map((c) => c.charCodeAt(0));
+const MAGIC_V2_LE =
+  ((magicBytesV2[0] |
+    (magicBytesV2[1] << 8) |
+    (magicBytesV2[2] << 16) |
+    (magicBytesV2[3] << 24)) >>>
+    0);
+
+/** TS object key — quoted when not a valid identifier (e.g. 'pass-through'). */
+function tsKey(name: string): string {
+  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : `'${name}'`;
+}
+
+/** Emit a `{ key: value, ... }` body for a plain TS dictionary const. */
+function tsDictEntries(dict: Record<string, number>): string {
+  return Object.entries(dict)
+    .map(([k, v]) => `  ${tsKey(k)}: ${v},`)
+    .join("\n");
+}
+
+/** Enum key (camelCase and/or kebab-case) → UPPER_SNAKE Rust const suffix. */
+function rustConstSuffix(name: string): string {
+  return name
+    .replace(/-/g, "_")
+    .replace(/([A-Z])/g, (_, c: string) => `_${c}`)
+    .toUpperCase();
+}
+
+/** Emit `pub const PREFIX_KEY: type = value;` lines for an enum dictionary. */
+function rustDictConsts(
+  prefix: string,
+  dict: Record<string, number>,
+  type: string,
+): string {
+  return Object.entries(dict)
+    .map(([k, v]) => `pub const ${prefix}_${rustConstSuffix(k)}: ${type} = ${v};`)
+    .join("\n");
+}
+
+/** Format a JSON number as a Rust f32 literal (`1` → `1.0`). */
+function rustF32(n: number): string {
+  return Number.isInteger(n) ? `${n}.0` : `${n}`;
+}
+
+function emitTsV2(): string {
+  const coreOffsetEntries = upsertCoreV2.fields
+    .map((f) => `  ${f.name}: ${f.offset},`)
+    .join("\n");
+
+  const headerFlagConsts = tsFlagConsts("HEADER", schemaV2.header);
+  const coreFlagConsts = tsFlagConsts("CORE", schemaV2.upsertCore);
+
+  const magicLiteral = magicBytesV2
+    .map((b) => `0x${b.toString(16)}`)
+    .join(", ");
+  const vc = schemaV2.viewConstants;
+
+  return `${HEADER_V2}
+
+// Magic '${schemaV2.magic}' bytes read little-endian as a u32.
+export const DELTA_MAGIC_LE = 0x${MAGIC_V2_LE.toString(16)};
+export const DELTA_MAGIC_BYTES: readonly number[] = [${magicLiteral}];
+export const DELTA_V2_VERSION = ${schemaV2.version};
+
+export const HEADER_SIZE = ${HEADER_V2_SIZE};
+export const RECORD_TAG_V2_SIZE = ${RECORD_TAG_V2_SIZE};
+export const UPSERT_CORE_SIZE = ${UPSERT_CORE_SIZE};
+export const REMOVE_SIZE = ${REMOVE_V2_SIZE};
+
+export const OPS = {
+${tsDictEntries(schemaV2.ops)}
+} as const;
+
+export const KINDS_V2 = {
+${tsDictEntries(schemaV2.kinds)}
+} as const;
+
+export const PAINT_TYPES = {
+${tsDictEntries(schemaV2.paintTypes)}
+} as const;
+
+export const EFFECT_TYPES = {
+${tsDictEntries(schemaV2.effectTypes)}
+} as const;
+
+export const BLEND_MODES = {
+${tsDictEntries(schemaV2.blendModes)}
+} as const;
+
+// UPSERT v2 sectionMask bits — which variable sections follow the CORE block.
+export const SECTION_BITS = {
+${tsDictEntries(schemaV2.sectionBits)}
+} as const;
+
+// Flag-mask bits, derived from the schema's \`bits\` declarations (1 << index).
+${headerFlagConsts}
+${coreFlagConsts}
+
+// Offsets relative to the start of the UPSERT CORE block (after the ${RECORD_TAG_V2_SIZE} B tag).
+export const CORE_OFFSETS = {
+${coreOffsetEntries}
+} as const;
+
+// View constants shared with the Rust core (zoom ladder + LOD thresholds).
+// Drift-guarded against src/core/lod.ts + src/config.ts by deltaLayoutV2.test.ts.
+export const LOD_LADDER = [${vc.zoomLadder.join(", ")}] as const;
+export const LOD_SHADOWS = ${vc.lodShadows};
+export const LOD_SOLID_FILLS = ${vc.lodSolidFills};
+export const LOD_HIDE_TEXT = ${vc.lodHideText};
+`;
+}
+
+function emitRustV2(): string {
+  const coreOffsetConsts = upsertCoreV2.fields
+    .map(
+      (f) =>
+        `pub const OFFSET_${f.name.toUpperCase()}: usize = ${f.offset};`,
+    )
+    .join("\n");
+
+  const opConsts = Object.entries(schemaV2.ops)
+    .map(([k, v]) => `pub const OP_${k}: u8 = ${v};`)
+    .join("\n");
+
+  const headerFlagConsts = rustFlagConsts("HEADER", schemaV2.header);
+  const coreFlagConsts = rustFlagConsts("CORE", schemaV2.upsertCore);
+
+  const magicLiteral = magicBytesV2
+    .map((b) => `0x${b.toString(16)}`)
+    .join(", ");
+  const vc = schemaV2.viewConstants;
+  const ladder = vc.zoomLadder.map(rustF32).join(", ");
+
+  return `${HEADER_V2}
+#![allow(dead_code)]
+
+// Magic '${schemaV2.magic}' bytes read little-endian as a u32.
+pub const DELTA_MAGIC_LE: u32 = 0x${MAGIC_V2_LE.toString(16)};
+pub const DELTA_MAGIC_BYTES: [u8; 4] = [${magicLiteral}];
+pub const DELTA_V2_VERSION: u16 = ${schemaV2.version};
+
+pub const HEADER_SIZE: usize = ${HEADER_V2_SIZE};
+pub const RECORD_TAG_V2_SIZE: usize = ${RECORD_TAG_V2_SIZE};
+pub const UPSERT_CORE_SIZE: usize = ${UPSERT_CORE_SIZE};
+pub const REMOVE_SIZE: usize = ${REMOVE_V2_SIZE};
+
+${opConsts}
+
+${rustDictConsts("KIND", schemaV2.kinds, "u8")}
+
+${rustDictConsts("PAINT", schemaV2.paintTypes, "u8")}
+
+${rustDictConsts("EFFECT", schemaV2.effectTypes, "u8")}
+
+${rustDictConsts("BLEND", schemaV2.blendModes, "u8")}
+
+// UPSERT v2 sectionMask bits — which variable sections follow the CORE block.
+${rustDictConsts("SECTION_BIT", schemaV2.sectionBits, "u16")}
+
+// Flag-mask bits, derived from the schema's \`bits\` declarations (1 << index).
+${headerFlagConsts}
+${coreFlagConsts}
+
+// Offsets relative to the start of the UPSERT CORE block (after the ${RECORD_TAG_V2_SIZE} B tag).
+${coreOffsetConsts}
+
+// View constants shared with the TS shell (zoom ladder + LOD thresholds).
+pub const ZOOM_LADDER: [f32; ${vc.zoomLadder.length}] = [${ladder}];
+pub const LOD_SHADOWS: f32 = ${rustF32(vc.lodShadows)};
+pub const LOD_SOLID_FILLS: f32 = ${rustF32(vc.lodSolidFills)};
+pub const LOD_HIDE_TEXT: f32 = ${rustF32(vc.lodHideText)};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_constants_v2() {
+        assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
+        assert_eq!(DELTA_V2_VERSION, 2);
+        assert_eq!(HEADER_SIZE, 12);
+        assert_eq!(RECORD_TAG_V2_SIZE, 8);
+        assert_eq!(UPSERT_CORE_SIZE, 64);
+        assert_eq!(REMOVE_SIZE, 4);
+        assert_eq!(OFFSET_ID, 0);
+        assert_eq!(OFFSET_KIND, 8);
+        assert_eq!(OFFSET_BLENDMODE, 10);
+        assert_eq!(OFFSET_X, 12);
+        assert_eq!(OFFSET_CORNERRADIUS, 36);
+        assert_eq!(OFFSET_CORNERSMOOTHING, 52);
+        assert_eq!(OFFSET_SECTIONMASK, 56);
+        assert_eq!(OP_UPSERT, 1);
+        assert_eq!(OP_REMOVE, 2);
+        assert_eq!(OP_REORDER, 3);
+        assert_eq!(KIND_SECTION, 8);
+        assert_eq!(KIND_TEXT, 10);
+        assert_eq!(PAINT_DIAMOND, 5);
+        assert_eq!(EFFECT_BACKGROUND_BLUR, 4);
+        assert_eq!(BLEND_PASS_THROUGH, 0);
+        assert_eq!(BLEND_NORMAL, 1);
+        assert_eq!(BLEND_MULTIPLY, 2);
+        assert_eq!(BLEND_LUMINOSITY, 16);
+        assert_eq!(SECTION_BIT_FILLS, 1);
+        assert_eq!(SECTION_BIT_IMAGE, 32);
+        assert_eq!(CORE_FLAG_VISIBLE, 0x01);
+        assert_eq!(CORE_FLAG_CLIP_CONTENT, 0x02);
+        assert_eq!(CORE_FLAG_FLIP_HORIZONTAL, 0x04);
+        assert_eq!(ZOOM_LADDER.len(), 7);
+        assert_eq!(ZOOM_LADDER[0], 0.1);
+        assert_eq!(ZOOM_LADDER[6], 8.0);
+        assert_eq!(LOD_SHADOWS, 0.25);
+        assert_eq!(LOD_SOLID_FILLS, 0.35);
+        assert_eq!(LOD_HIDE_TEXT, 0.12);
+    }
+}
+`;
+}
+
+// ---------------------------------------------------------------------------
+// Write all generated files (deterministic — idempotent output).
 // ---------------------------------------------------------------------------
 
 function writeGenerated(path: string, contents: string): void {
@@ -502,6 +790,10 @@ function writeGenerated(path: string, contents: string): void {
 
 writeGenerated(tsOut, emitTs());
 writeGenerated(rustOut, emitRust());
+writeGenerated(tsV2Out, emitTsV2());
+writeGenerated(rustV2Out, emitRustV2());
 
 console.log(`generated ${tsOut}`);
 console.log(`generated ${rustOut}`);
+console.log(`generated ${tsV2Out}`);
+console.log(`generated ${rustV2Out}`);
