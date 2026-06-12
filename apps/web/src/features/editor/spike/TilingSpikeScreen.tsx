@@ -18,7 +18,7 @@
 import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc } from '@repo/workspace';
-import type { SceneGraph } from '@repo/engine/scene';
+import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/DeltaSerializerV2';
 import { loadRenderCore, type LoadedRenderCore } from './loadRenderCore';
 import { FrameSampler, type BenchResult, type FrameSummary } from '../bench/metrics';
@@ -285,7 +285,8 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
         graphRef.current = sceneGraph;
 
         // Bulk-load the scene into the Rust mirror.
-        const serializer = new DeltaSerializerV2(sceneGraph);
+        // The spike drives no overlay — an empty LocalScene is pass-through.
+        const serializer = new DeltaSerializerV2(sceneGraph, new LocalScene(sceneGraph));
         serializerRef.current = serializer;
         core.applyDeltas(serializer.serializeBulk());
 

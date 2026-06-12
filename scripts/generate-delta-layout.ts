@@ -1,15 +1,15 @@
 /**
  * Generates the delta-boundary binary layout from the single schema source
- * (packages/render-core/schema/delta-v1.json) into BOTH a TS writer module and
+ * (packages/render-core/schema/delta-v2.json) into BOTH a TS writer module and
  * a Rust reader module. Field offsets/sizes are DERIVED from the field types so
  * a schema change re-flows the layout on both sides — the TS and Rust readers
  * can never drift because they share one computed table.
  *
- * ALSO generates the v2 layout (packages/render-core/schema/delta-v2.json):
- * CORE offsets + enums + view constants ONLY — the v2 variable-section
- * writer/reader are hand-written against these constants (tasks A.2/A.3), so
- * the v2 emitters produce no read/write functions. v1 generation stays intact
- * (byte-identical) until task A.8 deletes it.
+ * Emission scope: CORE offsets + wire enums (kinds, paints, effects, blends,
+ * stroke positions, arrowheads, vertex types, fill rules, image fits, handle
+ * flags) + view constants. No read/write functions are emitted: the
+ * variable-section writer (TS `encodeSections.ts`) and reader (Rust
+ * `apply_delta_v2.rs`) are hand-written against these constants.
  *
  * Run: pnpm gen:delta  (pnpm dlx tsx scripts/generate-delta-layout.ts)
  */
@@ -19,30 +19,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const schemaPath = join(
-  root,
-  "packages",
-  "render-core",
-  "schema",
-  "delta-v1.json",
-);
-const tsOut = join(
-  root,
-  "packages",
-  "renderer",
-  "src",
-  "render-core",
-  "generated",
-  "deltaLayout.ts",
-);
-const rustOut = join(
-  root,
-  "packages",
-  "render-core",
-  "src",
-  "delta",
-  "generated_layout.rs",
-);
 const schemaV2Path = join(
   root,
   "packages",
@@ -68,7 +44,6 @@ const rustV2Out = join(
   "generated_layout_v2.rs",
 );
 
-const HEADER = "// GENERATED — edit schema/delta-v1.json";
 const HEADER_V2 = "// GENERATED — edit schema/delta-v2.json";
 
 // ---------------------------------------------------------------------------
@@ -90,19 +65,7 @@ interface Field {
   bits?: string[];
 }
 
-interface Schema {
-  magic: string;
-  version: number;
-  header: Field[];
-  ops: Record<string, number>;
-  recordTag: Field[];
-  removeRecord: Field[];
-  upsertRecord: Field[];
-  kinds: Record<string, number>;
-}
-
-// Byte size per field type. Single source — both offset derivation and the
-// emitted read/write code branch on this.
+// Byte size per field type. Single source — offset derivation branches on this.
 const TYPE_SIZE: Record<FieldType, number> = {
   u8: 1,
   u16: 2,
@@ -112,8 +75,6 @@ const TYPE_SIZE: Record<FieldType, number> = {
   u8x4: 4,
   f32x4: 16,
 };
-
-const schema: Schema = JSON.parse(readFileSync(schemaPath, "utf-8"));
 
 // ---------------------------------------------------------------------------
 // Offset derivation
@@ -141,56 +102,6 @@ function layout(fields: Field[]): { fields: LaidOutField[]; size: number } {
   return { fields: out, size: off };
 }
 
-const header = layout(schema.header);
-const recordTag = layout(schema.recordTag);
-const upsert = layout(schema.upsertRecord);
-const remove = layout(schema.removeRecord);
-
-const HEADER_SIZE = header.size;
-const RECORD_TAG_SIZE = recordTag.size;
-const UPSERT_SIZE = upsert.size;
-const REMOVE_SIZE = remove.size;
-
-// Magic 'GLZD' bytes read little-endian as a u32.
-const magicBytes = [...schema.magic].map((c) => c.charCodeAt(0));
-const MAGIC_LE =
-  ((magicBytes[0] |
-    (magicBytes[1] << 8) |
-    (magicBytes[2] << 16) |
-    (magicBytes[3] << 24)) >>>
-    0);
-
-// ---------------------------------------------------------------------------
-// TS emission
-// ---------------------------------------------------------------------------
-
-// A field is "real data" (gets a typed `rec` member + read/write) if it isn't a
-// padding placeholder. Padding fields still consume bytes (offset math) but are
-// not written/read individually.
-const isPad = (f: Field) => f.name.startsWith("_pad");
-
-// TS type per field type, for emittable struct members. Pads (u8x3) are
-// filtered out before this runs and need no mapping — but an unmapped type
-// throws rather than silently falling through to `number` (which would make
-// the TS interface disagree with the writer).
-const TS_FIELD_TYPE: Partial<Record<FieldType, string>> = {
-  u8: "number",
-  u16: "number",
-  u32: "number",
-  f32: "number",
-  f32x4: "[number, number, number, number]",
-};
-
-function tsType(f: Field): string {
-  const t = TS_FIELD_TYPE[f.type];
-  if (t === undefined) {
-    throw new Error(
-      `delta schema: field "${f.name}" type "${f.type}" has no TS type mapping`,
-    );
-  }
-  return t;
-}
-
 /** camelCase bit name → UPPER_SNAKE for a flag-mask constant key. */
 function upperSnake(name: string): string {
   return name
@@ -200,7 +111,7 @@ function upperSnake(name: string): string {
 
 /**
  * Emit a TS flag-mask object for a record's `flags` field (if it declares
- * `bits`), e.g. `export const UPSERT_FLAGS = { VISIBLE: 0x01, ... } as const;`.
+ * `bits`), e.g. `export const CORE_FLAGS = { VISIBLE: 0x01, ... } as const;`.
  * Each bit's value is `1 << index` in declaration order. Returns "" when the
  * record has no `bits`-bearing flags field.
  */
@@ -217,7 +128,7 @@ ${entries}
 
 /**
  * Emit Rust flag-mask consts for a record's `flags` field (if it declares
- * `bits`), e.g. `pub const UPSERT_FLAG_VISIBLE: u8 = 0x01;`. The const type is
+ * `bits`), e.g. `pub const CORE_FLAG_VISIBLE: u8 = 0x01;`. The const type is
  * the flags field's own width. Returns "" when there's no `bits` flags field.
  */
 function rustFlagConsts(recordName: string, fields: Field[]): string {
@@ -231,301 +142,10 @@ function rustFlagConsts(recordName: string, fields: Field[]): string {
     .join("\n");
 }
 
-function tsWriteField(f: LaidOutField, base: string): string {
-  const at = `${base} + OFFSETS.${f.name}`;
-  switch (f.type) {
-    case "u8":
-      return `  view.setUint8(${at}, rec.${f.name});`;
-    case "u16":
-      return `  view.setUint16(${at}, rec.${f.name}, true);`;
-    case "u32":
-      return `  view.setUint32(${at}, rec.${f.name}, true);`;
-    case "f32":
-      return `  view.setFloat32(${at}, rec.${f.name}, true);`;
-    case "f32x4":
-      return [0, 1, 2, 3]
-        .map(
-          (i) =>
-            `  view.setFloat32(${at} + ${i * 4}, rec.${f.name}[${i}], true);`,
-        )
-        .join("\n");
-    default:
-      throw new Error(`field ${f.name}: type ${f.type} unsupported in writer`);
-  }
-}
-
-function emitTs(): string {
-  const offsetEntries = upsert.fields
-    .map((f) => `  ${f.name}: ${f.offset},`)
-    .join("\n");
-
-  const opsEntries = Object.entries(schema.ops)
-    .map(([k, v]) => `  ${k}: ${v},`)
-    .join("\n");
-
-  const kindsEntries = Object.entries(schema.kinds)
-    .map(([k, v]) => `  ${k}: ${v},`)
-    .join("\n");
-
-  const headerFlagConsts = tsFlagConsts("HEADER", schema.header);
-  const upsertFlagConsts = tsFlagConsts("UPSERT", schema.upsertRecord);
-
-  const recFields = upsert.fields
-    .filter((f) => !isPad(f))
-    .map((f) => `  ${f.name}: ${tsType(f)};`)
-    .join("\n");
-
-  const writeBody = upsert.fields
-    .filter((f) => !isPad(f))
-    .map((f) => tsWriteField(f, "off"))
-    .join("\n");
-
-  // Header writer: magic bytes, version, count, flags. count/flags supplied;
-  // version/magic are constants. Header field offsets come from the laid-out
-  // header table so a schema change re-flows them.
-  const magicLiteral = magicBytes.map((b) => `0x${b.toString(16)}`).join(", ");
-  const headerByName = (name: string): LaidOutField => {
-    const f = header.fields.find((x) => x.name === name);
-    if (!f) throw new Error(`header field ${name} missing from schema`);
-    return f;
-  };
-  const offMagic = headerByName("magic").offset;
-  const offVersion = headerByName("version").offset;
-  const offCount = headerByName("count").offset;
-  const offFlags = headerByName("flags").offset;
-  const magicWrites = magicBytes
-    .map(
-      (b, i) =>
-        `  view.setUint8(off + ${offMagic + i}, 0x${b.toString(16)});`,
-    )
-    .join("\n");
-
-  return `${HEADER}
-
-// Magic '${schema.magic}' bytes read little-endian as a u32.
-export const DELTA_MAGIC_LE = 0x${MAGIC_LE.toString(16)};
-export const DELTA_MAGIC_BYTES: readonly number[] = [${magicLiteral}];
-export const DELTA_VERSION = ${schema.version};
-
-export const HEADER_SIZE = ${HEADER_SIZE};
-export const RECORD_TAG_SIZE = ${RECORD_TAG_SIZE};
-export const UPSERT_SIZE = ${UPSERT_SIZE};
-export const REMOVE_SIZE = ${REMOVE_SIZE};
-
-export const OPS = {
-${opsEntries}
-} as const;
-
-export const KINDS = {
-${kindsEntries}
-} as const;
-
-// Flag-mask bits, derived from the schema's \`bits\` declarations (1 << index).
-${headerFlagConsts}
-${upsertFlagConsts}
-
-// Offsets relative to the start of the UPSERT body (after the ${RECORD_TAG_SIZE} B tag).
-export const OFFSETS = {
-${offsetEntries}
-} as const;
-
-export interface UpsertRecord {
-${recFields}
-}
-
-/** Write the ${HEADER_SIZE} B header at \`off\`. Little-endian. */
-export function writeHeader(
-  view: DataView,
-  off: number,
-  header: { count: number; flags: number },
-): void {
-${magicWrites}
-  view.setUint16(off + ${offVersion}, DELTA_VERSION, true);
-  view.setUint32(off + ${offCount}, header.count, true);
-  view.setUint16(off + ${offFlags}, header.flags, true);
-}
-
-/** Write an UPSERT body (${UPSERT_SIZE} B) at \`off\`. Little-endian. */
-export function writeUpsert(view: DataView, off: number, rec: UpsertRecord): void {
-${writeBody}
-}
-`;
-}
-
 // ---------------------------------------------------------------------------
-// Rust emission
-// ---------------------------------------------------------------------------
-
-const RUST_FIELD_TS: Record<FieldType, string> = {
-  u8: "u8",
-  u16: "u16",
-  u32: "u32",
-  f32: "f32",
-  u8x3: "[u8; 3]",
-  u8x4: "[u8; 4]",
-  f32x4: "[f32; 4]",
-};
-
-/** camelCase JSON field name → snake_case for idiomatic Rust struct members. */
-function snake(name: string): string {
-  return name.replace(/([A-Z])/g, (_, c: string) => `_${c.toLowerCase()}`);
-}
-
-function rustReadField(f: LaidOutField): string {
-  const at = `off + OFFSET_${f.name.toUpperCase()}`;
-  const member = snake(f.name);
-  switch (f.type) {
-    case "u8":
-      return `        ${member}: buf[${at}],`;
-    case "u16":
-      return `        ${member}: u16::from_le_bytes([buf[${at}], buf[${at} + 1]]),`;
-    case "u32":
-      return `        ${member}: u32::from_le_bytes([buf[${at}], buf[${at} + 1], buf[${at} + 2], buf[${at} + 3]]),`;
-    case "f32":
-      return `        ${member}: f32::from_le_bytes([buf[${at}], buf[${at} + 1], buf[${at} + 2], buf[${at} + 3]]),`;
-    case "f32x4":
-      return `        ${member}: [
-            f32::from_le_bytes([buf[${at}], buf[${at} + 1], buf[${at} + 2], buf[${at} + 3]]),
-            f32::from_le_bytes([buf[${at} + 4], buf[${at} + 5], buf[${at} + 6], buf[${at} + 7]]),
-            f32::from_le_bytes([buf[${at} + 8], buf[${at} + 9], buf[${at} + 10], buf[${at} + 11]]),
-            f32::from_le_bytes([buf[${at} + 12], buf[${at} + 13], buf[${at} + 14], buf[${at} + 15]]),
-        ],`;
-    default:
-      throw new Error(`field ${f.name}: type ${f.type} unsupported in reader`);
-  }
-}
-
-function emitRust(): string {
-  const offsetConsts = upsert.fields
-    .map(
-      (f) =>
-        `pub const OFFSET_${f.name.toUpperCase()}: usize = ${f.offset};`,
-    )
-    .join("\n");
-
-  const opConsts = Object.entries(schema.ops)
-    .map(([k, v]) => `pub const OP_${k}: u8 = ${v};`)
-    .join("\n");
-
-  const kindConsts = Object.entries(schema.kinds)
-    .map(([k, v]) => `pub const KIND_${k.toUpperCase()}: u8 = ${v};`)
-    .join("\n");
-
-  const headerFlagConsts = rustFlagConsts("HEADER", schema.header);
-  const upsertFlagConsts = rustFlagConsts("UPSERT", schema.upsertRecord);
-
-  const structFields = upsert.fields
-    .filter((f) => !isPad(f))
-    .map((f) => `    pub ${snake(f.name)}: ${RUST_FIELD_TS[f.type]},`)
-    .join("\n");
-
-  const readBody = upsert.fields
-    .filter((f) => !isPad(f))
-    .map((f) => rustReadField(f))
-    .join("\n");
-
-  const magicLiteral = magicBytes.map((b) => `0x${b.toString(16)}`).join(", ");
-
-  return `${HEADER}
-#![allow(dead_code)]
-
-// Magic '${schema.magic}' bytes read little-endian as a u32.
-pub const DELTA_MAGIC_LE: u32 = 0x${MAGIC_LE.toString(16)};
-pub const DELTA_MAGIC_BYTES: [u8; 4] = [${magicLiteral}];
-pub const DELTA_VERSION: u16 = ${schema.version};
-
-pub const HEADER_SIZE: usize = ${HEADER_SIZE};
-pub const RECORD_TAG_SIZE: usize = ${RECORD_TAG_SIZE};
-pub const UPSERT_SIZE: usize = ${UPSERT_SIZE};
-pub const REMOVE_SIZE: usize = ${REMOVE_SIZE};
-
-${opConsts}
-
-${kindConsts}
-
-// Flag-mask bits, derived from the schema's \`bits\` declarations (1 << index).
-${headerFlagConsts}
-${upsertFlagConsts}
-
-// Offsets relative to the start of the UPSERT body (after the ${RECORD_TAG_SIZE} B tag).
-${offsetConsts}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct UpsertRecord {
-${structFields}
-}
-
-/// Read an UPSERT body at \`off\` (relative to the start of the body, i.e. after
-/// the ${RECORD_TAG_SIZE} B tag). Little-endian (WASM is LE).
-pub fn read_upsert(buf: &[u8], off: usize) -> UpsertRecord {
-    UpsertRecord {
-${readBody}
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn layout_constants() {
-        assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_VERSION, 1);
-        assert_eq!(HEADER_SIZE, 12);
-        assert_eq!(RECORD_TAG_SIZE, 4);
-        assert_eq!(UPSERT_SIZE, 56);
-        assert_eq!(REMOVE_SIZE, 4);
-        assert_eq!(OFFSET_X, 12);
-        assert_eq!(OFFSET_FILLRGBA, 36);
-        assert_eq!(OFFSET_CORNERRADIUS, 40);
-        assert_eq!(OP_UPSERT, 1);
-        assert_eq!(OP_REMOVE, 2);
-        assert_eq!(OP_REORDER, 3);
-    }
-
-    #[test]
-    fn round_trips_an_upsert_body() {
-        // Build a body matching the TS writer, then read it back.
-        let mut buf = vec![0u8; UPSERT_SIZE];
-        buf[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&7u32.to_le_bytes());
-        buf[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&3u32.to_le_bytes());
-        buf[OFFSET_KIND] = KIND_FRAME;
-        buf[OFFSET_FLAGS] = UPSERT_FLAG_VISIBLE;
-        buf[OFFSET_X..OFFSET_X + 4].copy_from_slice(&1.5f32.to_le_bytes());
-        buf[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&2.5f32.to_le_bytes());
-        buf[OFFSET_W..OFFSET_W + 4].copy_from_slice(&10.0f32.to_le_bytes());
-        buf[OFFSET_H..OFFSET_H + 4].copy_from_slice(&20.0f32.to_le_bytes());
-        buf[OFFSET_ROTATION..OFFSET_ROTATION + 4].copy_from_slice(&0.0f32.to_le_bytes());
-        buf[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-        buf[OFFSET_FILLRGBA..OFFSET_FILLRGBA + 4]
-            .copy_from_slice(&0xff00ff00u32.to_le_bytes());
-        for (i, v) in [4.0f32, 5.0, 6.0, 7.0].iter().enumerate() {
-            let b = OFFSET_CORNERRADIUS + i * 4;
-            buf[b..b + 4].copy_from_slice(&v.to_le_bytes());
-        }
-
-        let rec = read_upsert(&buf, 0);
-        assert_eq!(rec.id, 7);
-        assert_eq!(rec.parent, 3);
-        assert_eq!(rec.kind, KIND_FRAME);
-        assert_eq!(rec.flags, UPSERT_FLAG_VISIBLE);
-        assert_eq!(rec.x, 1.5);
-        assert_eq!(rec.y, 2.5);
-        assert_eq!(rec.w, 10.0);
-        assert_eq!(rec.h, 20.0);
-        assert_eq!(rec.rotation, 0.0);
-        assert_eq!(rec.opacity, 1.0);
-        assert_eq!(rec.fill_rgba, 0xff00ff00);
-        assert_eq!(rec.corner_radius, [4.0, 5.0, 6.0, 7.0]);
-    }
-}
-`;
-}
-
-// ---------------------------------------------------------------------------
-// Schema v2 — CORE offsets + enums + view constants ONLY. No writer/reader
-// functions are emitted: the variable-section writer (TS) and reader (Rust)
-// are hand-written against these constants (tasks A.2/A.3).
+// Schema v2 — CORE offsets + wire enums + view constants ONLY. No writer or
+// reader functions are emitted: the variable-section writer (TS) and reader
+// (Rust) are hand-written against these constants.
 // ---------------------------------------------------------------------------
 
 interface SchemaV2 {
@@ -541,6 +161,12 @@ interface SchemaV2 {
   effectTypes: Record<string, number>;
   blendModes: Record<string, number>;
   sectionBits: Record<string, number>;
+  strokePositions: Record<string, number>;
+  arrowheads: Record<string, number>;
+  vertexTypes: Record<string, number>;
+  fillRules: Record<string, number>;
+  imageFits: Record<string, number>;
+  handleFlags: Record<string, number>;
   viewConstants: {
     zoomLadder: number[];
     lodShadows: number;
@@ -618,6 +244,10 @@ function emitTsV2(): string {
     .join(", ");
   const vc = schemaV2.viewConstants;
 
+  const handleFlagConsts = Object.entries(schemaV2.handleFlags)
+    .map(([k, v]) => `export const HANDLE_FLAG_${upperSnake(k)} = ${v};`)
+    .join("\n");
+
   return `${HEADER_V2}
 
 // Magic '${schemaV2.magic}' bytes read little-endian as a u32.
@@ -654,6 +284,31 @@ ${tsDictEntries(schemaV2.blendModes)}
 export const SECTION_BITS = {
 ${tsDictEntries(schemaV2.sectionBits)}
 } as const;
+
+// Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
+// rules, image fits) — shared with the Rust reader through this one schema.
+export const STROKE_POSITIONS = {
+${tsDictEntries(schemaV2.strokePositions)}
+} as const;
+
+export const ARROWHEADS = {
+${tsDictEntries(schemaV2.arrowheads)}
+} as const;
+
+export const VERTEX_TYPES = {
+${tsDictEntries(schemaV2.vertexTypes)}
+} as const;
+
+export const FILL_RULES = {
+${tsDictEntries(schemaV2.fillRules)}
+} as const;
+
+export const IMAGE_FITS = {
+${tsDictEntries(schemaV2.imageFits)}
+} as const;
+
+// PATH vertex handleFlags bits (handleIn / handleOut present).
+${handleFlagConsts}
 
 // Flag-mask bits, derived from the schema's \`bits\` declarations (1 << index).
 ${headerFlagConsts}
@@ -720,6 +375,21 @@ ${rustDictConsts("BLEND", schemaV2.blendModes, "u8")}
 // UPSERT v2 sectionMask bits — which variable sections follow the CORE block.
 ${rustDictConsts("SECTION_BIT", schemaV2.sectionBits, "u16")}
 
+// Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
+// rules, image fits) — shared with the TS writer through this one schema.
+${rustDictConsts("STROKE_POSITION", schemaV2.strokePositions, "u8")}
+
+${rustDictConsts("ARROWHEAD", schemaV2.arrowheads, "u8")}
+
+${rustDictConsts("VERTEX", schemaV2.vertexTypes, "u8")}
+
+${rustDictConsts("FILL_RULE", schemaV2.fillRules, "u8")}
+
+${rustDictConsts("IMAGE_FIT", schemaV2.imageFits, "u8")}
+
+// PATH vertex handleFlags bits (handleIn / handleOut present).
+${rustDictConsts("HANDLE_FLAG", schemaV2.handleFlags, "u8")}
+
 // Flag-mask bits, derived from the schema's \`bits\` declarations (1 << index).
 ${headerFlagConsts}
 ${coreFlagConsts}
@@ -765,6 +435,23 @@ mod tests {
         assert_eq!(BLEND_LUMINOSITY, 16);
         assert_eq!(SECTION_BIT_FILLS, 1);
         assert_eq!(SECTION_BIT_IMAGE, 32);
+        assert_eq!(STROKE_POSITION_CENTER, 0);
+        assert_eq!(STROKE_POSITION_INSIDE, 1);
+        assert_eq!(STROKE_POSITION_OUTSIDE, 2);
+        assert_eq!(ARROWHEAD_NONE, 0);
+        assert_eq!(ARROWHEAD_ARROW, 1);
+        assert_eq!(ARROWHEAD_CIRCLE, 2);
+        assert_eq!(VERTEX_STRAIGHT, 0);
+        assert_eq!(VERTEX_MIRRORED, 1);
+        assert_eq!(VERTEX_ASYMMETRIC, 2);
+        assert_eq!(VERTEX_DISCONNECTED, 3);
+        assert_eq!(FILL_RULE_NONZERO, 0);
+        assert_eq!(FILL_RULE_EVENODD, 1);
+        assert_eq!(IMAGE_FIT_FILL, 0);
+        assert_eq!(IMAGE_FIT_CONTAIN, 1);
+        assert_eq!(IMAGE_FIT_COVER, 2);
+        assert_eq!(HANDLE_FLAG_IN, 0b01);
+        assert_eq!(HANDLE_FLAG_OUT, 0b10);
         assert_eq!(CORE_FLAG_VISIBLE, 0x01);
         assert_eq!(CORE_FLAG_CLIP_CONTENT, 0x02);
         assert_eq!(CORE_FLAG_FLIP_HORIZONTAL, 0x04);
@@ -788,12 +475,8 @@ function writeGenerated(path: string, contents: string): void {
   writeFileSync(path, contents, "utf-8");
 }
 
-writeGenerated(tsOut, emitTs());
-writeGenerated(rustOut, emitRust());
 writeGenerated(tsV2Out, emitTsV2());
 writeGenerated(rustV2Out, emitRustV2());
 
-console.log(`generated ${tsOut}`);
-console.log(`generated ${rustOut}`);
 console.log(`generated ${tsV2Out}`);
 console.log(`generated ${rustV2Out}`);

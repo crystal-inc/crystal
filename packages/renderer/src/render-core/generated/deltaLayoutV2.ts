@@ -74,6 +74,42 @@ export const SECTION_BITS = {
   image: 32,
 } as const;
 
+// Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
+// rules, image fits) — shared with the Rust reader through this one schema.
+export const STROKE_POSITIONS = {
+  center: 0,
+  inside: 1,
+  outside: 2,
+} as const;
+
+export const ARROWHEADS = {
+  none: 0,
+  arrow: 1,
+  circle: 2,
+} as const;
+
+export const VERTEX_TYPES = {
+  straight: 0,
+  mirrored: 1,
+  asymmetric: 2,
+  disconnected: 3,
+} as const;
+
+export const FILL_RULES = {
+  nonzero: 0,
+  evenodd: 1,
+} as const;
+
+export const IMAGE_FITS = {
+  fill: 0,
+  contain: 1,
+  cover: 2,
+} as const;
+
+// PATH vertex handleFlags bits (handleIn / handleOut present).
+export const HANDLE_FLAG_IN = 1;
+export const HANDLE_FLAG_OUT = 2;
+
 // Flag-mask bits, derived from the schema's `bits` declarations (1 << index).
 export const HEADER_FLAGS = {
   BULK: 0x01,

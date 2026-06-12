@@ -6,35 +6,20 @@
 // is the color's own channel only; fill/stroke `opacity` travels as its own
 // f32 field and is never premultiplied here (unlike the legacy v1 packer).
 
+// Every wire enum byte (blend modes, effect types, stroke positions,
+// arrowheads, vertex types, fill rules, image fits) comes from the generated
+// layout — one schema (`delta-v2.json`) feeds both the TS writer and this
+// reader, so the two sides can't drift.
 use crate::delta::generated_layout_v2::{
-    BLEND_COLOR, BLEND_COLOR_BURN, BLEND_COLOR_DODGE, BLEND_DARKEN, BLEND_DIFFERENCE,
-    BLEND_EXCLUSION, BLEND_HARD_LIGHT, BLEND_HUE, BLEND_LIGHTEN, BLEND_LUMINOSITY,
-    BLEND_MULTIPLY, BLEND_NORMAL, BLEND_OVERLAY, BLEND_PASS_THROUGH, BLEND_SATURATION,
-    BLEND_SCREEN, BLEND_SOFT_LIGHT, EFFECT_BACKGROUND_BLUR, EFFECT_BLUR, EFFECT_DROP_SHADOW,
-    EFFECT_INNER_SHADOW,
+    ARROWHEAD_ARROW, ARROWHEAD_CIRCLE, ARROWHEAD_NONE, BLEND_COLOR, BLEND_COLOR_BURN,
+    BLEND_COLOR_DODGE, BLEND_DARKEN, BLEND_DIFFERENCE, BLEND_EXCLUSION, BLEND_HARD_LIGHT,
+    BLEND_HUE, BLEND_LIGHTEN, BLEND_LUMINOSITY, BLEND_MULTIPLY, BLEND_NORMAL, BLEND_OVERLAY,
+    BLEND_PASS_THROUGH, BLEND_SATURATION, BLEND_SCREEN, BLEND_SOFT_LIGHT, EFFECT_BACKGROUND_BLUR,
+    EFFECT_BLUR, EFFECT_DROP_SHADOW, EFFECT_INNER_SHADOW, FILL_RULE_EVENODD, FILL_RULE_NONZERO,
+    IMAGE_FIT_CONTAIN, IMAGE_FIT_COVER, IMAGE_FIT_FILL, STROKE_POSITION_CENTER,
+    STROKE_POSITION_INSIDE, STROKE_POSITION_OUTSIDE, VERTEX_ASYMMETRIC, VERTEX_DISCONNECTED,
+    VERTEX_MIRRORED, VERTEX_STRAIGHT,
 };
-
-// Hand-written wire enums (mirrors of `encodeSections.ts` — the TS side is the
-// authority; these are NOT in the generated layout because the v2 schema only
-// generates the CORE/header constants).
-pub const WIRE_STROKE_CENTER: u8 = 0;
-pub const WIRE_STROKE_INSIDE: u8 = 1;
-pub const WIRE_STROKE_OUTSIDE: u8 = 2;
-pub const WIRE_ARROWHEAD_NONE: u8 = 0;
-pub const WIRE_ARROWHEAD_ARROW: u8 = 1;
-pub const WIRE_ARROWHEAD_CIRCLE: u8 = 2;
-pub const WIRE_VERTEX_STRAIGHT: u8 = 0;
-pub const WIRE_VERTEX_MIRRORED: u8 = 1;
-pub const WIRE_VERTEX_ASYMMETRIC: u8 = 2;
-pub const WIRE_VERTEX_DISCONNECTED: u8 = 3;
-pub const WIRE_FILL_RULE_NONZERO: u8 = 0;
-pub const WIRE_FILL_RULE_EVENODD: u8 = 1;
-pub const WIRE_IMAGE_FIT_FILL: u8 = 0;
-pub const WIRE_IMAGE_FIT_CONTAIN: u8 = 1;
-pub const WIRE_IMAGE_FIT_COVER: u8 = 2;
-/// PATH vertex `handleFlags` bits (bit0 = handleIn present, bit1 = handleOut).
-pub const HANDLE_FLAG_IN: u8 = 0b01;
-pub const HANDLE_FLAG_OUT: u8 = 0b10;
 
 /// Blend mode, built from the generated `BLEND_*` byte constants. Fill/stroke
 /// blend bytes are never 0 (the writer maps absent → normal); `PassThrough`
@@ -168,9 +153,9 @@ pub enum StrokePosition {
 impl StrokePosition {
     pub fn from_byte(value: u8) -> Option<Self> {
         match value {
-            WIRE_STROKE_CENTER => Some(StrokePosition::Center),
-            WIRE_STROKE_INSIDE => Some(StrokePosition::Inside),
-            WIRE_STROKE_OUTSIDE => Some(StrokePosition::Outside),
+            STROKE_POSITION_CENTER => Some(StrokePosition::Center),
+            STROKE_POSITION_INSIDE => Some(StrokePosition::Inside),
+            STROKE_POSITION_OUTSIDE => Some(StrokePosition::Outside),
             _ => None,
         }
     }
@@ -178,9 +163,9 @@ impl StrokePosition {
     /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
     pub fn to_byte(self) -> u8 {
         match self {
-            StrokePosition::Center => WIRE_STROKE_CENTER,
-            StrokePosition::Inside => WIRE_STROKE_INSIDE,
-            StrokePosition::Outside => WIRE_STROKE_OUTSIDE,
+            StrokePosition::Center => STROKE_POSITION_CENTER,
+            StrokePosition::Inside => STROKE_POSITION_INSIDE,
+            StrokePosition::Outside => STROKE_POSITION_OUTSIDE,
         }
     }
 }
@@ -252,9 +237,9 @@ pub enum ArrowheadKind {
 impl ArrowheadKind {
     pub fn from_byte(value: u8) -> Option<Self> {
         match value {
-            WIRE_ARROWHEAD_NONE => Some(ArrowheadKind::None),
-            WIRE_ARROWHEAD_ARROW => Some(ArrowheadKind::Arrow),
-            WIRE_ARROWHEAD_CIRCLE => Some(ArrowheadKind::Circle),
+            ARROWHEAD_NONE => Some(ArrowheadKind::None),
+            ARROWHEAD_ARROW => Some(ArrowheadKind::Arrow),
+            ARROWHEAD_CIRCLE => Some(ArrowheadKind::Circle),
             _ => None,
         }
     }
@@ -262,9 +247,9 @@ impl ArrowheadKind {
     /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
     pub fn to_byte(self) -> u8 {
         match self {
-            ArrowheadKind::None => WIRE_ARROWHEAD_NONE,
-            ArrowheadKind::Arrow => WIRE_ARROWHEAD_ARROW,
-            ArrowheadKind::Circle => WIRE_ARROWHEAD_CIRCLE,
+            ArrowheadKind::None => ARROWHEAD_NONE,
+            ArrowheadKind::Arrow => ARROWHEAD_ARROW,
+            ArrowheadKind::Circle => ARROWHEAD_CIRCLE,
         }
     }
 }
@@ -287,8 +272,8 @@ pub enum FillRule {
 impl FillRule {
     pub fn from_byte(value: u8) -> Option<Self> {
         match value {
-            WIRE_FILL_RULE_NONZERO => Some(FillRule::NonZero),
-            WIRE_FILL_RULE_EVENODD => Some(FillRule::EvenOdd),
+            FILL_RULE_NONZERO => Some(FillRule::NonZero),
+            FILL_RULE_EVENODD => Some(FillRule::EvenOdd),
             _ => None,
         }
     }
@@ -296,8 +281,8 @@ impl FillRule {
     /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
     pub fn to_byte(self) -> u8 {
         match self {
-            FillRule::NonZero => WIRE_FILL_RULE_NONZERO,
-            FillRule::EvenOdd => WIRE_FILL_RULE_EVENODD,
+            FillRule::NonZero => FILL_RULE_NONZERO,
+            FillRule::EvenOdd => FILL_RULE_EVENODD,
         }
     }
 }
@@ -314,10 +299,10 @@ pub enum VertexType {
 impl VertexType {
     pub fn from_byte(value: u8) -> Option<Self> {
         match value {
-            WIRE_VERTEX_STRAIGHT => Some(VertexType::Straight),
-            WIRE_VERTEX_MIRRORED => Some(VertexType::Mirrored),
-            WIRE_VERTEX_ASYMMETRIC => Some(VertexType::Asymmetric),
-            WIRE_VERTEX_DISCONNECTED => Some(VertexType::Disconnected),
+            VERTEX_STRAIGHT => Some(VertexType::Straight),
+            VERTEX_MIRRORED => Some(VertexType::Mirrored),
+            VERTEX_ASYMMETRIC => Some(VertexType::Asymmetric),
+            VERTEX_DISCONNECTED => Some(VertexType::Disconnected),
             _ => None,
         }
     }
@@ -325,10 +310,10 @@ impl VertexType {
     /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
     pub fn to_byte(self) -> u8 {
         match self {
-            VertexType::Straight => WIRE_VERTEX_STRAIGHT,
-            VertexType::Mirrored => WIRE_VERTEX_MIRRORED,
-            VertexType::Asymmetric => WIRE_VERTEX_ASYMMETRIC,
-            VertexType::Disconnected => WIRE_VERTEX_DISCONNECTED,
+            VertexType::Straight => VERTEX_STRAIGHT,
+            VertexType::Mirrored => VERTEX_MIRRORED,
+            VertexType::Asymmetric => VERTEX_ASYMMETRIC,
+            VertexType::Disconnected => VERTEX_DISCONNECTED,
         }
     }
 }
@@ -369,9 +354,9 @@ pub enum ImageFit {
 impl ImageFit {
     pub fn from_byte(value: u8) -> Option<Self> {
         match value {
-            WIRE_IMAGE_FIT_FILL => Some(ImageFit::Fill),
-            WIRE_IMAGE_FIT_CONTAIN => Some(ImageFit::Contain),
-            WIRE_IMAGE_FIT_COVER => Some(ImageFit::Cover),
+            IMAGE_FIT_FILL => Some(ImageFit::Fill),
+            IMAGE_FIT_CONTAIN => Some(ImageFit::Contain),
+            IMAGE_FIT_COVER => Some(ImageFit::Cover),
             _ => None,
         }
     }
@@ -379,9 +364,9 @@ impl ImageFit {
     /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
     pub fn to_byte(self) -> u8 {
         match self {
-            ImageFit::Fill => WIRE_IMAGE_FIT_FILL,
-            ImageFit::Contain => WIRE_IMAGE_FIT_CONTAIN,
-            ImageFit::Cover => WIRE_IMAGE_FIT_COVER,
+            ImageFit::Fill => IMAGE_FIT_FILL,
+            ImageFit::Contain => IMAGE_FIT_CONTAIN,
+            ImageFit::Cover => IMAGE_FIT_COVER,
         }
     }
 }

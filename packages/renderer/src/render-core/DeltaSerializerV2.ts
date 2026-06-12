@@ -1,4 +1,4 @@
-import type { SceneGraph } from '@repo/engine/scene';
+import type { LocalScene, SceneGraph } from '@repo/engine/scene';
 import type {
   ArrowheadComponent,
   BaseNode,
@@ -38,6 +38,7 @@ import {
   measurePoints,
   measureStroke,
 } from './encodeSections';
+import { mergedEntries } from './mergeLocalScene';
 
 /** REORDER body header: parent u32 + child count u32. */
 const REORDER_BODY_HEADER_SIZE = 8;
@@ -45,19 +46,28 @@ const REORDER_BODY_HEADER_SIZE = 8;
 const REORDER_CHILD_ID_SIZE = 4;
 
 /**
- * The v2 TS WRITER of the renderer-v2 delta boundary (full serializer).
+ * The TS WRITER of the renderer-v2 delta boundary (full serializer).
  *
- * Reads a {@link SceneGraph} and produces compact binary delta `ArrayBuffer`s
- * the Rust render core applies to its scene mirror. v2 wire scope: every node
- * type EXCEPT `text` (kind 10 is reserved for phase 5 — text subtrees are
- * skipped wholesale), with multi-paint fills/strokes, effects, points, paths
- * and image asset references as variable-length sections after a fixed 64 B
- * CORE block. The v1 `DeltaSerializer` stays untouched until task A.8.
+ * Reads the MERGED scene — the committed {@link SceneGraph} with the
+ * {@link LocalScene} overlay applied (ghosts, hides, overrides, reparents,
+ * reorders) — and produces compact binary delta `ArrayBuffer`s the Rust render
+ * core applies to its scene mirror. Wire scope: every node type EXCEPT `text`
+ * (kind 10 is reserved for phase 5 — text subtrees are skipped wholesale),
+ * with multi-paint fills/strokes, effects, points, paths and image asset
+ * references as variable-length sections after a fixed 64 B CORE block.
  *
  * Three ops: UPSERT (CORE + sections), REMOVE (interned id), REORDER (parent +
  * FULL ordered child list — emitted whenever the graph's child order diverges
  * from the order the Rust mirror would predictably hold, see
  * `reconcileChildOrder`).
+ *
+ * OVERLAY CONTRACT (deliberately simple — ghost diffing is phase 7): bulk
+ * iterates `mergedEntries(localScene)` and serializes each entry under its
+ * EFFECTIVE parent (`entry.parentId`, never `node.parentId` — a reparented
+ * real node keeps its committed `parentId` field). Any LocalScene mutation
+ * marks the serializer overlay-dirty; the next `serializeIncremental()` then
+ * answers with a FULL RE-BULK, and incremental graph diffing only runs while
+ * the overlay is pass-through (disabled or empty).
  *
  * FORWARD-PARENT-REFERENCE CONTRACT: incremental UPSERTs may reference a
  * parent id BEFORE that parent's own UPSERT in the same buffer (only bulk is
@@ -66,6 +76,13 @@ const REORDER_CHILD_ID_SIZE = 4;
  */
 export class DeltaSerializerV2 {
   private readonly graph: SceneGraph;
+  private readonly localScene: LocalScene;
+
+  /**
+   * Set by the LocalScene subscription; consumed by `serializeIncremental`
+   * (full re-bulk) and `serializeBulk` (a bulk re-establishes everything).
+   */
+  private overlayDirty = false;
 
   /**
    * Intern table mapping string node ids to compact u32 ids the binary
@@ -95,8 +112,30 @@ export class DeltaSerializerV2 {
   /** Parent each emitted node was last serialized under (`null` = root). */
   private readonly parentOf = new Map<string, string | null>();
 
-  constructor(graph: SceneGraph) {
+  /** Unsubscribe handle for the LocalScene subscription (see `dispose`). */
+  private readonly unsubscribeOverlay: () => void;
+
+  /**
+   * `graph` is still required alongside the overlay: the dirty-pull drain and
+   * the incremental diff read the committed scene directly (a `LocalScene`
+   * doesn't expose its mainScene).
+   */
+  constructor(graph: SceneGraph, localScene: LocalScene) {
     this.graph = graph;
+    this.localScene = localScene;
+    this.unsubscribeOverlay = localScene.subscribe(() => {
+      this.overlayDirty = true;
+    });
+  }
+
+  /**
+   * Release the LocalScene subscription. MUST be called when the serializer is
+   * retired (e.g. a page switch constructs a new serializer for a new graph
+   * against the SAME long-lived LocalScene — without this, the dead closure
+   * pins the serializer + its old SceneGraph in the overlay's subscriber set).
+   */
+  dispose(): void {
+    this.unsubscribeOverlay();
   }
 
   /**
@@ -117,33 +156,38 @@ export class DeltaSerializerV2 {
   }
 
   /**
-   * Full scene snapshot. Sets the header BULK flag and RESETS the intern table
-   * + child-order mirror (a bulk delta re-establishes the id space from
-   * scratch). Records are emitted DFS, parents before children, children in
-   * `getChildIds` order — that DFS order DEFINES the mirror's bulk z-order, so
-   * no REORDER records are needed.
+   * Full MERGED-scene snapshot (committed graph + LocalScene overlay). Sets
+   * the header BULK flag and RESETS the intern table + child-order mirror (a
+   * bulk delta re-establishes the id space from scratch). Records are emitted
+   * in `mergedEntries` order — DFS, parents before children, children in the
+   * EFFECTIVE sibling order — and that order DEFINES the mirror's bulk
+   * z-order, so no REORDER records are needed. Each record serializes under
+   * `entry.parentId` (the effective parent), never `node.parentId`.
    */
   serializeBulk(): ArrayBuffer {
     this.interned.clear();
     this.nextInternId = 1;
     this.childOrder.clear();
     this.parentOf.clear();
+    this.overlayDirty = false;
 
     // Text subtrees are skipped WHOLESALE (kind 10 reserved for phase 5):
     // emitting a child under a never-upserted parent would intern a phantom
     // parent id and leak on removal (the reader's cascade can't find children
-    // of an id it never stored).
+    // of an id it never stored). `mergedEntries` is parents-before-children,
+    // so propagating the skip through `skipped` prunes whole subtrees.
     const records: RecordV2[] = [];
-    const visit = (id: string, parentId: string | null): void => {
-      const node = this.graph.getNode(id);
-      if (node === undefined || node.type === 'text') return;
-      records.push({ op: OPS.UPSERT, node });
-      this.intern(id);
-      this.parentOf.set(id, parentId);
-      appendTo(this.childOrder, parentId, id);
-      for (const childId of this.graph.getChildIds(id)) visit(childId, id);
-    };
-    for (const rootId of this.graph.getRootIds()) visit(rootId, null);
+    const skipped = new Set<string>();
+    for (const { node, parentId } of mergedEntries(this.localScene)) {
+      if (node.type === 'text' || (parentId !== null && skipped.has(parentId))) {
+        skipped.add(node.id);
+        continue;
+      }
+      records.push({ op: OPS.UPSERT, node, parentId });
+      this.intern(node.id);
+      this.parentOf.set(node.id, parentId);
+      appendTo(this.childOrder, parentId, node.id);
+    }
 
     // Drain the dirty accumulators — a bulk re-establishes everything, so any
     // pending incremental state is stale. Touched FIRST (drain-order contract:
@@ -161,12 +205,25 @@ export class DeltaSerializerV2 {
    * ids, each affected parent's child order is reconciled against the order
    * the mirror predictably holds — divergence emits a REORDER (full list).
    *
+   * OVERLAY GATE: any LocalScene change since the last serialize — or an
+   * overlay that is currently ACTIVE (enabled + non-empty, so the merged view
+   * diverges from the committed graph) — answers with a FULL RE-BULK instead.
+   * Incremental ghost/override diffing is phase 7; the graph diff below only
+   * runs while the overlay is pass-through. COST: a BULK apply resets the Rust
+   * pool, which invalidates the tile index + every cached tile EVERY FRAME for
+   * the whole duration of an active overlay — this is exactly the cost phase
+   * 7's ghost diffing removes.
+   *
    * DRAIN-ORDER CONTRACT (load-bearing): `getRecentChangedNodeIds()` clears
    * the touched accumulator as a side effect, so `getRecentTouchedComponents()`
    * MUST be drained FIRST. v2 re-emits whole nodes (no per-component diffing),
    * but the drain keeps the engine's accumulator semantics intact.
    */
   serializeIncremental(): ArrayBuffer {
+    if (this.overlayDirty || this.overlayActive()) {
+      return this.serializeBulk();
+    }
+
     void this.graph.getRecentTouchedComponents();
     const changedIds = this.graph.getRecentChangedNodeIds();
 
@@ -210,7 +267,8 @@ export class DeltaSerializerV2 {
 
       const wasEmitted = this.interned.has(nodeId);
       const oldParent = this.parentOf.get(nodeId) ?? null;
-      records.push({ op: OPS.UPSERT, node });
+      // Pass-through overlay (the gate above): effective parent == committed.
+      records.push({ op: OPS.UPSERT, node, parentId: node.parentId });
       this.intern(nodeId);
       const newParent = node.parentId;
 
@@ -309,7 +367,7 @@ export class DeltaSerializerV2 {
       const child = this.graph.getNode(childId);
       if (child === undefined || child.type === 'text') continue; // text subtrees skipped wholesale
       if (!this.interned.has(childId)) {
-        records.push({ op: OPS.UPSERT, node: child });
+        records.push({ op: OPS.UPSERT, node: child, parentId });
         this.intern(childId);
         this.parentOf.set(childId, parentId);
         appendTo(arrivals, parentId, childId);
@@ -317,6 +375,11 @@ export class DeltaSerializerV2 {
       }
       this.emitUninternedDescendants(childId, records, arrivals, affectedParents);
     }
+  }
+
+  /** Whether the overlay currently diverges the merged view from the graph. */
+  private overlayActive(): boolean {
+    return this.localScene.isEnabled() && !this.localScene.isEmpty();
   }
 
   /** Recursively retire a removed subtree's intern entries + order mirror. */
@@ -431,8 +494,19 @@ export class DeltaSerializerV2 {
     return id;
   }
 
-  /** Write the fixed 64 B CORE block. Pads/_reserved stay zero (fresh buffer). */
-  private writeCore(view: DataView, off: number, node: BaseNode, sectionMask: number): void {
+  /**
+   * Write the fixed 64 B CORE block. Pads/_reserved stay zero (fresh buffer).
+   * `parentId` is the EFFECTIVE parent the record was visited under — never
+   * `node.parentId` (a LocalScene-reparented real node keeps its committed
+   * parent on the node object).
+   */
+  private writeCore(
+    view: DataView,
+    off: number,
+    node: BaseNode,
+    parentId: string | null,
+    sectionMask: number,
+  ): void {
     const kind = KINDS_V2[node.type];
     const t = node.components.transform;
     const a = node.components.appearance;
@@ -440,7 +514,7 @@ export class DeltaSerializerV2 {
     view.setUint32(off + CORE_OFFSETS.id, this.intern(node.id), true);
     view.setUint32(
       off + CORE_OFFSETS.parent,
-      node.parentId !== null ? this.intern(node.parentId) : 0, // root / null parent → reserved 0
+      parentId !== null ? this.intern(parentId) : 0, // root / null parent → reserved 0
       true,
     );
     view.setUint8(off + CORE_OFFSETS.kind, kind);
@@ -499,7 +573,7 @@ export class DeltaSerializerV2 {
       const bodyOff = off + RECORD_TAG_V2_SIZE;
 
       if (plan.record.op === OPS.UPSERT && plan.sections !== undefined) {
-        this.writeCore(view, bodyOff, plan.record.node, plan.sections.mask);
+        this.writeCore(view, bodyOff, plan.record.node, plan.record.parentId, plan.sections.mask);
         const end = this.writeSections(view, bodyOff + UPSERT_CORE_SIZE, plan.sections);
         // Measure/write drift assertion (kept in production): a measure* twin
         // disagreeing with its encode* would silently desync every subsequent
@@ -527,7 +601,7 @@ export class DeltaSerializerV2 {
 }
 
 type RecordV2 =
-  | { op: typeof OPS.UPSERT; node: BaseNode }
+  | { op: typeof OPS.UPSERT; node: BaseNode; parentId: string | null }
   | { op: typeof OPS.REMOVE; removeId: number }
   | { op: typeof OPS.REORDER; parent: number; childIds: readonly number[] };
 

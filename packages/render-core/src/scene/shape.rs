@@ -10,10 +10,10 @@ use crate::delta::generated_layout_v2::{
 use super::paint_data::{BlendMode, Effect, Fill, ImageRef, PathData, PointsData, Stroke};
 
 /// Supported node kinds. Maps from the `KIND_*` byte constants in the
-/// generated layout (v1's rect/frame bytes are identical to v2's). An unknown
-/// kind value is a hard error upstream (fail-fast), never a silent default.
-/// `text` (10) is deliberately NOT mapped — text is phase 5; the serializer
-/// never emits it, so the reader fails fast on drift.
+/// generated layout. An unknown kind value is a hard error upstream
+/// (fail-fast), never a silent default. `text` (10) is deliberately NOT
+/// mapped — text is phase 5; the serializer never emits it, so the reader
+/// fails fast on drift.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Rect,
@@ -45,13 +45,11 @@ impl Kind {
     }
 }
 
-/// A single mirrored shape (v2). `parent == 0` means root (no parent).
+/// A single mirrored shape. `parent == 0` means root (no parent).
 ///
 /// Paint sections (`fills` / `strokes` / `effects` / `points` / `path` /
-/// `image`) come from the v2 wire; the v1 reader leaves them at their
-/// defaults. `fill_rgba` is the LEGACY v1 single solid fill — kept so
-/// `render/paint.rs` keeps painting between A.6 and A.8 (the v2 reader bridges
-/// the first visible solid fill into it); removed in A.8.
+/// `image`) come straight off the wire; the render layer interprets them at
+/// paint time.
 #[derive(Clone, Debug)]
 pub struct Shape {
     pub id: u32,
@@ -77,9 +75,6 @@ pub struct Shape {
     pub points: Option<PointsData>,
     pub path: Option<PathData>,
     pub image: Option<ImageRef>,
-    /// LEGACY v1 packed `0xRRGGBBAA` (alpha premultiplied by fill opacity).
-    /// Removed in A.8.
-    pub fill_rgba: u32,
 }
 
 impl Default for Shape {
@@ -109,7 +104,6 @@ impl Default for Shape {
             points: None,
             path: None,
             image: None,
-            fill_rgba: 0,
         }
     }
 }

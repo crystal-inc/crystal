@@ -1,6 +1,5 @@
 /**
- * Cross-language fixture GENERATOR + drift guard for the v2 delta boundary —
- * the v2 twin of `genFixtures.test.ts` (same protocol).
+ * Cross-language fixture GENERATOR + drift guard for the v2 delta boundary.
  *
  * Builds scenes on a standalone SceneGraph, serializes them with the TS
  * `DeltaSerializerV2`, and emits committed fixture pairs under the render-core
@@ -10,11 +9,11 @@
  *   tests/fixtures/v2-<name>.expected.json  — canonical pool dump (post-apply)
  *
  * The `.expected.json` is computed by DECODING the very bytes TS just wrote
- * (the `_deltaDecodeV2` mirror of the Rust v2 reader — incl. the legacy
- * fill_rgba bridge derivation), so it is a genuine post-apply pool dump in the
- * canonical v2 schema. The Rust `fixtures_roundtrip` integration test applies
- * the `.bin`(s) with the REAL `apply_delta_v2`, dumps with `dump_json_v2`, and
- * asserts equality. That is the hard cross-language proof for v2.
+ * (the `_deltaDecodeV2` mirror of the Rust v2 reader), so it is a genuine
+ * post-apply pool dump in the canonical v2 schema. The Rust
+ * `fixtures_roundtrip` integration test applies the `.bin`(s) with the REAL
+ * `apply_delta_v2`, dumps with `dump_json_v2`, and asserts equality. That is
+ * the hard cross-language proof for v2.
  *
  * Mode:
  *   UPDATE_FIXTURES=1  → (re)write every fixture file, then pass.
@@ -28,6 +27,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 
@@ -102,18 +102,20 @@ function reconcileFixture(name: string, fixture: Fixture): void {
  *   frame (clipContent, blend 'normal' → pass-through 0) ─ child rect with an
  *     ANGULAR gradient fill;
  *   rect — three fills (INVISIBLE solid, linear gradient with a TRANSPARENT
- *     stop, half-opacity solid → the fill_rgba bridge pick), inside stroke,
- *     dropShadow, corner-radius TUPLE + smoothing, blend 'multiply';
- *   ellipse — RADIAL gradient fill, flipHorizontal, blur effect;
+ *     stop, half-opacity solid), inside stroke, dropShadow, corner-radius
+ *     TUPLE + smoothing, blend 'multiply';
+ *   ellipse — RADIAL gradient fill, flipHorizontal, OUTSIDE stroke, blur
+ *     effect;
  *   line — explicit 3-point polyline + circle/arrow arrowheads;
  *   arrow — factory defaults (points + none/arrow arrowheads + center stroke);
  *   path — 2 sub-paths (closed + open), a null handle mid-path, evenodd,
  *     DIAMOND gradient fill;
  *   slice — bare marker;
- *   section (factory default fill + inside stroke) ─ child image with
- *     fit 'cover', scalar corner radius, innerShadow.
+ *   section (factory default fill + inside stroke, backgroundBlur effect) ─
+ *     child image with fit 'cover', scalar corner radius, innerShadow.
  *
- * All five paint types and three effect types cross the wire in one buffer.
+ * All five paint types, all four effect types and all three stroke positions
+ * cross the wire in one buffer.
  */
 function buildMixedKinds(): Fixture {
   const g = createStandaloneSceneGraph();
@@ -163,7 +165,7 @@ function buildMixedKinds(): Fixture {
           opacity: 0.75,
           visible: true,
         },
-        solidFill({ r: 0, g: 1, b: 0, a: 1 }, { opacity: 0.5 }), // ← the bridge pick
+        solidFill({ r: 0, g: 1, b: 0, a: 1 }, { opacity: 0.5 }), // ← topmost (fallback-fill pick)
       ],
     },
     strokes: {
@@ -210,6 +212,17 @@ function buildMixedKinds(): Fixture {
             ],
           },
           opacity: 1,
+          visible: true,
+        },
+      ],
+    },
+    strokes: {
+      strokes: [
+        {
+          paint: { type: 'solid', color: { r: 1, g: 0.5, b: 0, a: 1 } },
+          width: 3,
+          opacity: 1,
+          position: 'outside',
           visible: true,
         },
       ],
@@ -275,6 +288,7 @@ function buildMixedKinds(): Fixture {
 
   const section = createNode('section', {
     transform: { x: 500, y: 0, width: 300, height: 200 },
+    effects: { effects: [{ type: 'backgroundBlur', visible: true, radius: 12 }] },
   });
   g.addNode(section, null);
   const image = createNode('image', {
@@ -295,7 +309,7 @@ function buildMixedKinds(): Fixture {
   });
   g.addNode(image, section.id);
 
-  const buf = new DeltaSerializerV2(g).serializeBulk();
+  const buf = new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk();
   return {
     bins: [{ file: 'v2-mixed-kinds.bin', buf }],
     expectedJson: dumpBuffersJsonV2([buf]),
@@ -303,11 +317,13 @@ function buildMixedKinds(): Fixture {
 }
 
 /**
- * `v2-reorder-after-bulk` — bulk a frame with three sectioned children, then
- * `reorderChildren` → incremental buffer with a REORDER record. The expected
- * dump is the pool state after BOTH buffers; the dump's per-shape `children`
- * lists carry the reordered order, so the REORDER semantics are pinned
- * cross-language (not just "applies without error").
+ * `v2-reorder-after-bulk` — bulk a frame with three sectioned children plus a
+ * root sibling, then `reorderChildren` on the frame AND a root-level move →
+ * one incremental buffer with TWO REORDER records (frame parent + parent 0).
+ * The expected dump is the pool state after BOTH buffers; the dump's `roots` +
+ * per-shape `children` lists carry the reordered orders, so the REORDER
+ * semantics (incl. the root) are pinned cross-language (not just "applies
+ * without error").
  */
 function buildReorderAfterBulk(): Fixture {
   const g = createStandaloneSceneGraph();
@@ -316,6 +332,11 @@ function buildReorderAfterBulk(): Fixture {
     children: { clipContent: true },
   });
   g.addNode(frame, null);
+  const rootSibling = createNode('rect', {
+    transform: { x: 400, y: 0, width: 30, height: 30 },
+    fills: { fills: [solidFill({ r: 1, g: 1, b: 0, a: 1 }, { opacity: 1 })] },
+  });
+  g.addNode(rootSibling, null);
   const a = createNode('rect', {
     transform: { x: 10, y: 10, width: 40, height: 40 },
     fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 1 })] },
@@ -332,10 +353,13 @@ function buildReorderAfterBulk(): Fixture {
   g.addNode(b, frame.id);
   g.addNode(c, frame.id);
 
-  const serializer = new DeltaSerializerV2(g);
+  const serializer = new DeltaSerializerV2(g, new LocalScene(g));
   const bulk = serializer.serializeBulk();
 
   g.reorderChildren(frame.id, [c.id, a.id, b.id]);
+  // Root-level reorder: move the sibling BEFORE the frame so the same delta
+  // also carries a REORDER with parent 0.
+  g.moveNode(rootSibling.id, null, 0);
   const delta = serializer.serializeIncremental();
 
   return {
@@ -408,7 +432,7 @@ function buildRemoveCascadeWithSections(): Fixture {
   });
   g.addNode(survivor, null);
 
-  const serializer = new DeltaSerializerV2(g);
+  const serializer = new DeltaSerializerV2(g, new LocalScene(g));
   const bulk = serializer.serializeBulk();
 
   g.removeNode(frame.id);

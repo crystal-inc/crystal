@@ -63,6 +63,32 @@ pub const SECTION_BIT_POINTS: u16 = 8;
 pub const SECTION_BIT_PATH: u16 = 16;
 pub const SECTION_BIT_IMAGE: u16 = 32;
 
+// Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
+// rules, image fits) — shared with the TS writer through this one schema.
+pub const STROKE_POSITION_CENTER: u8 = 0;
+pub const STROKE_POSITION_INSIDE: u8 = 1;
+pub const STROKE_POSITION_OUTSIDE: u8 = 2;
+
+pub const ARROWHEAD_NONE: u8 = 0;
+pub const ARROWHEAD_ARROW: u8 = 1;
+pub const ARROWHEAD_CIRCLE: u8 = 2;
+
+pub const VERTEX_STRAIGHT: u8 = 0;
+pub const VERTEX_MIRRORED: u8 = 1;
+pub const VERTEX_ASYMMETRIC: u8 = 2;
+pub const VERTEX_DISCONNECTED: u8 = 3;
+
+pub const FILL_RULE_NONZERO: u8 = 0;
+pub const FILL_RULE_EVENODD: u8 = 1;
+
+pub const IMAGE_FIT_FILL: u8 = 0;
+pub const IMAGE_FIT_CONTAIN: u8 = 1;
+pub const IMAGE_FIT_COVER: u8 = 2;
+
+// PATH vertex handleFlags bits (handleIn / handleOut present).
+pub const HANDLE_FLAG_IN: u8 = 1;
+pub const HANDLE_FLAG_OUT: u8 = 2;
+
 // Flag-mask bits, derived from the schema's `bits` declarations (1 << index).
 pub const HEADER_FLAG_BULK: u16 = 0x01;
 pub const CORE_FLAG_VISIBLE: u8 = 0x01;
@@ -126,6 +152,23 @@ mod tests {
         assert_eq!(BLEND_LUMINOSITY, 16);
         assert_eq!(SECTION_BIT_FILLS, 1);
         assert_eq!(SECTION_BIT_IMAGE, 32);
+        assert_eq!(STROKE_POSITION_CENTER, 0);
+        assert_eq!(STROKE_POSITION_INSIDE, 1);
+        assert_eq!(STROKE_POSITION_OUTSIDE, 2);
+        assert_eq!(ARROWHEAD_NONE, 0);
+        assert_eq!(ARROWHEAD_ARROW, 1);
+        assert_eq!(ARROWHEAD_CIRCLE, 2);
+        assert_eq!(VERTEX_STRAIGHT, 0);
+        assert_eq!(VERTEX_MIRRORED, 1);
+        assert_eq!(VERTEX_ASYMMETRIC, 2);
+        assert_eq!(VERTEX_DISCONNECTED, 3);
+        assert_eq!(FILL_RULE_NONZERO, 0);
+        assert_eq!(FILL_RULE_EVENODD, 1);
+        assert_eq!(IMAGE_FIT_FILL, 0);
+        assert_eq!(IMAGE_FIT_CONTAIN, 1);
+        assert_eq!(IMAGE_FIT_COVER, 2);
+        assert_eq!(HANDLE_FLAG_IN, 0b01);
+        assert_eq!(HANDLE_FLAG_OUT, 0b10);
         assert_eq!(CORE_FLAG_VISIBLE, 0x01);
         assert_eq!(CORE_FLAG_CLIP_CONTENT, 0x02);
         assert_eq!(CORE_FLAG_FLIP_HORIZONTAL, 0x04);

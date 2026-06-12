@@ -4,7 +4,7 @@
 pub mod testing;
 
 // Binary delta-boundary layout (TS writer ↔ Rust reader), generated from
-// schema/delta-v1.json. See scripts/generate-delta-layout.ts.
+// schema/delta-v2.json. See scripts/generate-delta-layout.ts.
 pub mod delta;
 
 // Rust scene mirror: flat shape pool + delta apply (reader half of the

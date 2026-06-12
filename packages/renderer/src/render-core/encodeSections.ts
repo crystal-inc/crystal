@@ -5,29 +5,32 @@ import type {
   PointsComponent,
 } from '@repo/engine/nodes';
 import type { ColorStop, Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
-import { BLEND_MODES, EFFECT_TYPES, PAINT_TYPES } from './generated/deltaLayoutV2';
+import {
+  ARROWHEADS,
+  BLEND_MODES,
+  EFFECT_TYPES,
+  FILL_RULES,
+  HANDLE_FLAG_IN,
+  HANDLE_FLAG_OUT,
+  IMAGE_FITS,
+  PAINT_TYPES,
+  STROKE_POSITIONS,
+  VERTEX_TYPES,
+} from './generated/deltaLayoutV2';
 
 /**
  * Pure per-section encoders for the v2 delta wire format. Each section item is
- * sized by its `measure*` twin BEFORE the buffer is allocated (two-pass, like
- * the v1 serializer) and written by its `encode*` function, which returns the
- * NEW offset so the caller can chain writes. All multi-byte values are
- * little-endian; DataView needs no alignment, so the layout adds no padding
- * beyond what the wire design declares.
+ * sized by its `measure*` twin BEFORE the buffer is allocated (two-pass) and
+ * written by its `encode*` function, which returns the NEW offset so the
+ * caller can chain writes. All multi-byte values are little-endian; DataView
+ * needs no alignment, so the layout adds no padding beyond what the wire
+ * design declares.
  *
- * The wire enums below (stroke position, arrowheads, vertex types, fill rules,
- * image fits) are hand-written here per the v2 plan — the Rust reader (task
- * A.3) mirrors them.
+ * Every wire enum (stroke position, arrowheads, vertex types, fill rules,
+ * image fits, handle flags) comes from the generated `deltaLayoutV2` module —
+ * one schema (`delta-v2.json`) feeds both this writer and the Rust reader, so
+ * the two sides can't drift.
  */
-
-export const STROKE_POSITIONS = { center: 0, inside: 1, outside: 2 } as const;
-export const ARROWHEADS = { none: 0, arrow: 1, circle: 2 } as const;
-export const VERTEX_TYPES = { straight: 0, mirrored: 1, asymmetric: 2, disconnected: 3 } as const;
-export const FILL_RULES = { nonzero: 0, evenodd: 1 } as const;
-export const IMAGE_FITS = { fill: 0, contain: 1, cover: 2 } as const;
-
-export const HANDLE_FLAG_IN = 0b01;
-export const HANDLE_FLAG_OUT = 0b10;
 
 /** Fixed item / block sizes (bytes). */
 const FILL_HEADER_SIZE = 8; // visible u8 + blendMode u8 + pad u16 + opacity f32
@@ -56,7 +59,7 @@ export function assertU16Count(count: number, what: string): number {
 /**
  * Pack a color as **0xRRGGBBAA** with STRAIGHT alpha — the alpha byte is the
  * color's own `a` channel only. Fill/stroke `opacity` travels as its own f32
- * field and is NEVER premultiplied into this u32 (unlike the v1 packer).
+ * field and is NEVER premultiplied into this u32.
  */
 export function packRgbaStraight(color: RGBA): number {
   return (

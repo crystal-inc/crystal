@@ -8,10 +8,8 @@
  *
  * This decoder applies the EXACT same pool/cascade rules the Rust `ShapesPool`
  * does (BULK clear, upsert-or-update with append-on-reparent, recursive
- * remove, set-validated REORDER, forward-referenced parents) AND derives the
- * LEGACY v1 `fill_rgba` bridge the same way (first visible SOLID fill, alpha
- * byte premultiplied by the fill's opacity in f32 — pinned until A.8). The
- * canonical dump it produces from a buffer is byte-identical to what Rust's
+ * remove, set-validated REORDER, forward-referenced parents). The canonical
+ * dump it produces from a buffer is byte-identical to what Rust's
  * `dump_json_v2` produces from the same bytes. Floats are emitted as f32 BITS
  * (never decimals) — immune to f32/f64 decimal-formatting divergence.
  */
@@ -32,8 +30,6 @@ import {
   EFFECT_TYPES,
   DELTA_V2_VERSION,
   DELTA_MAGIC_LE,
-} from '../../src/render-core/generated/deltaLayoutV2';
-import {
   STROKE_POSITIONS,
   ARROWHEADS,
   VERTEX_TYPES,
@@ -41,8 +37,12 @@ import {
   IMAGE_FITS,
   HANDLE_FLAG_IN,
   HANDLE_FLAG_OUT,
-} from '../../src/render-core/encodeSections';
-import { f32Bits } from './_deltaDecode';
+} from '../../src/render-core/generated/deltaLayoutV2';
+
+/** Reinterpret an f32 value as its unsigned 32-bit bit pattern. */
+export function f32Bits(value: number): number {
+  return new DataView(Float32Array.of(value).buffer).getUint32(0, true);
+}
 
 /** Lowercase kind string keyed by the kind byte. `text` (10) deliberately
  * EXCLUDED — the Rust reader rejects it (fail-fast on drift). */
@@ -160,29 +160,6 @@ export interface DecodedShapeV2 {
   points: DecodedPointsV2 | null;
   path: DecodedPathV2 | null;
   image: DecodedImageV2 | null;
-  /** LEGACY v1 bridge `0xRRGGBBAA` — first visible solid fill, alpha
-   * premultiplied by opacity (removed in A.8). */
-  fillRgba: number;
-}
-
-/**
- * BRIDGE to A.8 — TS restatement of Rust's `legacy_fill_rgba`: first VISIBLE
- * SOLID fill, alpha byte premultiplied by the fill's opacity. `Math.fround`
- * forces the product onto the f32 lattice (Rust multiplies in f32), so the
- * rounding boundary can't diverge between the two languages.
- */
-export function legacyFillRgba(fills: readonly DecodedFillV2[]): number {
-  for (const fill of fills) {
-    if (!fill.visible) continue;
-    if (fill.paint.type === PAINT_TYPES.solid) {
-      const alpha = Math.min(
-        255,
-        Math.max(0, Math.round(Math.fround((fill.paint.rgba & 0xff) * fill.opacity))),
-      );
-      return ((fill.paint.rgba & 0xffffff00) | alpha) >>> 0;
-    }
-  }
-  return 0;
 }
 
 /**
@@ -489,7 +466,6 @@ function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): Decod
     points,
     path,
     image,
-    fillRgba: legacyFillRgba(fills),
   };
 }
 
@@ -622,9 +598,9 @@ function imageJson(image: DecodedImageV2): string {
 }
 
 /**
- * Canonical compact JSON for one v2 shape — v1's core keys first (same order,
- * incl. the legacy fill_rgba bridge), then the v2 fields. Must byte-match
- * Rust's `dump::write_shape_v2`.
+ * Canonical compact JSON for one v2 shape — CORE keys first, then the paint
+ * sections and the ordered child list. Must byte-match Rust's
+ * `dump::write_shape_v2`.
  */
 function shapeToCanonicalJsonV2(pool: DecodedPoolV2, s: DecodedShapeV2): string {
   const cr = s.cornerRadius;
@@ -638,7 +614,6 @@ function shapeToCanonicalJsonV2(pool: DecodedPoolV2, s: DecodedShapeV2): string 
     `,"h_bits":${f32Bits(s.h)}` +
     `,"rotation_bits":${f32Bits(s.rotation)}` +
     `,"opacity_bits":${f32Bits(s.opacity)}` +
-    `,"fill_rgba":${s.fillRgba}` +
     `,"visible":${s.visible}` +
     `,"clip_content":${s.clipContent}` +
     `,"corner_radius_bits":[${f32Bits(cr[0])},${f32Bits(cr[1])},${f32Bits(cr[2])},${f32Bits(cr[3])}]` +
