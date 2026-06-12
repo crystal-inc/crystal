@@ -64,9 +64,13 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
   const serializerRef = useRef<DeltaSerializer | null>(null);
   const graphRef = useRef<SceneGraph | null>(null);
   const docRef = useRef<WorkspaceDoc | null>(null);
-  // Set true whenever the camera / a drag changes this frame so the loop keeps
-  // re-arming rAF even when render() reports a Full frame.
+  // Set true whenever something invalidated (camera change, modifier set,
+  // delta applied) — consumed by the render-on-demand loop each frame.
   const dirtyRef = useRef(true);
+  // Wake-the-loop entry point, assigned by the mount effect. Interaction and
+  // scenario code mutate state then call this — they NEVER call core.render
+  // themselves; the mount loop owns the single render per displayed frame.
+  const invalidateRef = useRef<() => void>(() => {});
 
   useMountEffect(() => {
     if (!isBenchSceneId(sceneId)) {
@@ -98,6 +102,46 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
     let panDrag: PanDrag | null = null;
     let nodeDrag: NodeDrag | null = null;
 
+    // ── Render-on-demand driver ────────────────────────────────────────
+    // Exactly ONE `core.render` per displayed frame. The loop re-arms only
+    // when the previous frame was timesliced (Partial = 1) or something
+    // invalidated during the render; otherwise it sleeps until `invalidate()`
+    // wakes it. `rafId === 0` means asleep (no rAF armed).
+    let firstFrameLogged = false;
+    const tick = () => {
+      rafId = 0;
+      if (cancelled) return;
+      const core = coreRef.current;
+      if (!core) return;
+      dirtyRef.current = false;
+      const frameType = core.render(performance.now(), RENDER_BUDGET_MS);
+      if (frameType < 0) {
+        // Negative return = core not initialized yet. Do NOT re-arm in a
+        // tight loop on it — keep the dirty flag so the next invalidate()
+        // retries the frame instead.
+        dirtyRef.current = true;
+        return;
+      }
+      if (!firstFrameLogged) {
+        firstFrameLogged = true;
+        setStatus('ready — init_gl=0, scene drawn');
+        console.log(`[spike-tiling] init_gl=0, first frame rendered (frameType=${frameType})`);
+      }
+      // Partial frame OR invalidated mid-render → render again next frame.
+      // Full + clean → sleep (render-on-demand).
+      if (frameType === 1 || dirtyRef.current) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    /** Mark state dirty and wake the loop if it's asleep. */
+    const invalidate = () => {
+      dirtyRef.current = true;
+      if (cancelled) return;
+      if (rafId === 0) rafId = requestAnimationFrame(tick);
+    };
+    invalidateRef.current = invalidate;
+
     /** Pointer capture can throw on synthetic events (no real pointer) — ignore. */
     const capture = (pointerId: number) => {
       try {
@@ -119,8 +163,8 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
       const cam = cameraRef.current;
       const factor = Math.exp(-e.deltaY * 0.001);
       cam.scale = Math.max(0.02, Math.min(10, cam.scale * factor));
-      dirtyRef.current = true;
       setViewport();
+      invalidate();
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -155,8 +199,8 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
         const cam = cameraRef.current;
         cam.x = panDrag.camX - (e.clientX - panDrag.startX) / cam.scale;
         cam.y = panDrag.camY - (e.clientY - panDrag.startY) / cam.scale;
-        dirtyRef.current = true;
         setViewport();
+        invalidate();
         return;
       }
       if (nodeDrag) {
@@ -164,7 +208,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
         const tx = (e.clientX - nodeDrag.startX) / cam.scale;
         const ty = (e.clientY - nodeDrag.startY) / cam.scale;
         core.setModifier(nodeDrag.internedId, tx, ty);
-        dirtyRef.current = true;
+        invalidate();
       }
     };
 
@@ -191,6 +235,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
         const ty = (e.clientY - finished.startY) / cam.scale;
         if (tx === 0 && ty === 0) {
           core.cleanModifiers();
+          invalidate();
           return;
         }
         // Commit the move to the doc, then re-land it via an incremental delta
@@ -208,7 +253,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
           .then(() => {
             core.applyDeltas(serializer.serializeIncremental());
             core.cleanModifiers();
-            dirtyRef.current = true;
+            invalidate();
           });
       }
     };
@@ -254,29 +299,8 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
         canvas.addEventListener('pointerup', onPointerUp);
         canvas.addEventListener('contextmenu', onContextMenu);
 
-        let firstFrameLogged = false;
-        const tick = () => {
-          if (cancelled || !coreRef.current) return;
-          const wasDirty = dirtyRef.current;
-          dirtyRef.current = false;
-          const frameType = coreRef.current.render(performance.now(), RENDER_BUDGET_MS);
-          if (!firstFrameLogged) {
-            firstFrameLogged = true;
-            setStatus('ready — init_gl=0, scene drawn');
-            console.log(`[spike-tiling] init_gl=0, first frame rendered (frameType=${frameType})`);
-          }
-          // Re-arm if the frame was timesliced (Partial) OR the camera/drag
-          // changed this frame. Otherwise idle (render-on-demand). We always
-          // re-arm here in practice because a continuous loop is fine for the
-          // spike — but a Full + clean frame would let us sleep.
-          if (frameType === 1 || wasDirty || dirtyRef.current) {
-            rafId = requestAnimationFrame(tick);
-          } else {
-            // Keep a heartbeat so a later input wakes the loop.
-            rafId = requestAnimationFrame(tick);
-          }
-        };
-        rafId = requestAnimationFrame(tick);
+        // Kick the first frame through the render-on-demand driver.
+        invalidate();
       } catch (err) {
         if (cancelled) return;
         const msg = err instanceof Error ? err.message : String(err);
@@ -289,6 +313,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
     return () => {
       cancelled = true;
       if (rafId) cancelAnimationFrame(rafId);
+      invalidateRef.current = () => {};
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
@@ -300,8 +325,11 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
   });
 
   /**
-   * Drive one scenario: start the sampler, push the camera + render each rAF
-   * until `durationMs` elapses, then stop and return the summary.
+   * Drive one scenario: start the sampler, mutate state each rAF until
+   * `durationMs` elapses, then stop and return the summary. Scenario callbacks
+   * only mutate state (set_viewport / set_modifier / apply_deltas) + call
+   * `invalidateRef.current()` — the mount loop owns the single `core.render`
+   * per displayed frame.
    */
   async function runScenario(
     sampler: FrameSampler,
@@ -314,8 +342,6 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
       const now = await nextFrame();
       const elapsed = now - tStart;
       onFrame(elapsed);
-      const core = coreRef.current;
-      if (core) core.render(performance.now(), RENDER_BUDGET_MS);
       if (elapsed >= durationMs) break;
     }
     return sampler.stop();
@@ -337,10 +363,12 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
       const pan = await runScenario(sampler, PAN_MS, (t) => {
         const p = panPosition(t);
         core.setViewport(p.x, p.y, cam.scale, canvas.width, canvas.height, dpr);
+        invalidateRef.current();
       });
 
       const zoom = await runScenario(sampler, ZOOM_MS, (t) => {
         core.setViewport(cam.x, cam.y, zoomScale(t), canvas.width, canvas.height, dpr);
+        invalidateRef.current();
       });
 
       // Drag: grab the first root node and slide it with the modifier path.
@@ -348,6 +376,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
 
       // Restore the interactive camera.
       core.setViewport(cam.x, cam.y, cam.scale, canvas.width, canvas.height, dpr);
+      invalidateRef.current();
 
       const benchResult: BenchResult = {
         sceneId,
@@ -383,8 +412,10 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
     const summary = await runScenario(sampler, DRAG_MS, (t) => {
       const tx = Math.sin((t / DRAG_MS) * Math.PI * 4) * 200;
       core.setModifier(internedId, tx, 0);
+      invalidateRef.current();
     });
     core.cleanModifiers();
+    invalidateRef.current();
     return summary;
   }
 

@@ -1,11 +1,24 @@
 import '@repo/ai/experiments';
 
+import { lazy, Suspense } from 'react';
 import { RouterProvider, useNavigation } from './router';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
-import { BenchScreen } from '@/features/editor/bench/BenchScreen';
-import { SkiaSpikeScreen } from '@/features/editor/spike/SkiaSpikeScreen';
-import { TilingSpikeScreen } from '@/features/editor/spike/TilingSpikeScreen';
 import { WorkspacePicker } from '@/features/workspace-picker';
+
+// Bench/spike screens are code-split out of the main chunk — they're dev
+// measurement tools that must still WORK in prod builds (the bench procedure
+// runs against a prod build), but regular users should never download them.
+const BenchScreen = lazy(() =>
+  import('@/features/editor/bench/BenchScreen').then((m) => ({ default: m.BenchScreen })),
+);
+const SkiaSpikeScreen = lazy(() =>
+  import('@/features/editor/spike/SkiaSpikeScreen').then((m) => ({ default: m.SkiaSpikeScreen })),
+);
+const TilingSpikeScreen = lazy(() =>
+  import('@/features/editor/spike/TilingSpikeScreen').then((m) => ({
+    default: m.TilingSpikeScreen,
+  })),
+);
 import { AiDevPanel } from '@repo/ai/devPanel';
 import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
 import { WorkspacePrefsSchema } from '@repo/ai/experiments/autocomplete/schemas';
@@ -26,11 +39,23 @@ function AppRoutes() {
       // choreography.
       return <PrimaryLayout key={route.workspaceId} workspaceId={route.workspaceId} />;
     case 'bench':
-      return <BenchScreen key={route.sceneId} sceneId={route.sceneId} />;
+      return (
+        <Suspense fallback={null}>
+          <BenchScreen key={route.sceneId} sceneId={route.sceneId} />
+        </Suspense>
+      );
     case 'spike-skia':
-      return <SkiaSpikeScreen />;
+      return (
+        <Suspense fallback={null}>
+          <SkiaSpikeScreen />
+        </Suspense>
+      );
     case 'spike-tiling':
-      return <TilingSpikeScreen key={route.sceneId} sceneId={route.sceneId} />;
+      return (
+        <Suspense fallback={null}>
+          <TilingSpikeScreen key={route.sceneId} sceneId={route.sceneId} />
+        </Suspense>
+      );
     case 'picker':
       return <WorkspacePicker />;
   }
