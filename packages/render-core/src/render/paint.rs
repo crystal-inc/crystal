@@ -758,6 +758,113 @@ mod tests {
     }
 
     #[test]
+    fn flip_under_rotated_parent_mirrors_gradient_in_local_space() {
+        // B.7 golden (a): pins the R·F order of the A.4 local matrix on an
+        // ASYMMETRIC fill, under a rotated parent — the full chain
+        // `parent_R · T·R_child·F·T⁻¹` at once. Parent frame (100,150)
+        // 200×200 rotated 30° (center (200,250)), unfilled; child rect LOCAL
+        // (20,80) 160×40 with rotation 90°, flip_horizontal, and a linear 0°
+        // red→blue gradient (t = local_x / w).
+        //
+        // Flip is INNERMOST after the centering translate (F right of R): the
+        // gradient mirrors in the shape's OWN space FIRST, then the child's
+        // 90° and the parent's 30° rotate the mirrored result. Child local
+        // map: (px,py) →F→ (80−px, py−20) →R(90)→ (20−py, 80−px) →T→ parent
+        // (120−py, 180−px). Parent map: R(30°) about (200,250), y-down
+        // (positive = CW).
+        //
+        // Probe 1 (red end) device (162,314), center (162.5,314.5):
+        //   → parent (99.774, 174.608) → child local (5.392, 20.226)
+        //   → t = 0.0337 → [246, 0, 9].
+        //   DISCRIMINATOR: an F·R-ordered local matrix (flip OUTSIDE the
+        //   child rotation, T·F·R·T⁻¹) inverts to local x = 154.6 →
+        //   t ≈ 0.966 → near-BLUE at this very pixel (ends swapped); a
+        //   no-flip chain reads the same swapped t. Only R·F paints red.
+        // Probe 2 (blue end) device (237,184), center (237.5,184.5):
+        //   → parent (99.726, 24.527) → local (155.473, 20.274)
+        //   → t = 0.9717 → [7, 0, 248].
+        let mut pool = ShapesPool::new();
+        let mut f = frame(1, 0, 100.0, 150.0, 200.0, 200.0, 0);
+        f.rotation = 30.0;
+        pool.upsert(f);
+        let mut child = rect(2, 1, 20.0, 80.0, 160.0, 40.0, 0);
+        child.rotation = 90.0;
+        child.flip_horizontal = true;
+        child.fills = vec![Fill {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            opacity: 1.0,
+            paint: PaintData::Linear {
+                stops: vec![
+                    GradientStop { position: 0.0, rgba: 0xFF0000FF },
+                    GradientStop { position: 1.0, rgba: 0x0000FFFF },
+                ],
+                angle: 0.0,
+            },
+        }];
+        pool.upsert(child);
+
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        assert_px_close(
+            read_px(&mut surface, 162, 314),
+            [246, 0, 9, 255],
+            3,
+            "red end mirrored in local space before both rotations (R·F order)",
+        );
+        assert_px_close(
+            read_px(&mut surface, 237, 184),
+            [7, 0, 248, 255],
+            3,
+            "blue end on the opposite rotated side",
+        );
+    }
+
+    #[test]
+    fn chained_opacity_baseline_until_c4_flatten() {
+        // B.7 golden (b) — C.4 BASELINE: pins TODAY's per-child opacity
+        // multiply (each descendant's paint alpha is world_opacity × its own),
+        // which C.4's D2 group flatten will REPLACE. Until then, overlapping
+        // children show through each other — a frame at opacity 0.5 does NOT
+        // composite as one half-transparent layer.
+        //
+        // Frame (50,50) 100×100, green fill, opacity 0.5, NO clip; child rect
+        // LOCAL (40,40) 100×40 red, opacity 1 → world (90,90)-(190,130),
+        // sticking out past the frame's right edge (150).
+        //
+        // Overlap pixel (100,100) — SrcOver on the transparent tile, both
+        // paints at α = 0.5: dst = green premul (0, .5, 0; a .5); src = red
+        // premul (.5, 0, 0; a .5); out = src + dst·(1−.5) =
+        // (.5, .25, 0; a .75) → unpremul (2/3, 1/3, 0; .75) →
+        // [170, 85, 0, 191] — green SHOWS THROUGH the red. After C.4 the
+        // flattened group makes this [255, 0, 0, 128] (opaque red inside the
+        // layer, halved once) — the discriminating pixel for the cutover.
+        let mut pool = ShapesPool::new();
+        let mut f = frame(1, 0, 50.0, 50.0, 100.0, 100.0, 0x00FF00FF);
+        f.opacity = 0.5;
+        pool.upsert(f);
+        pool.upsert(rect(2, 1, 40.0, 40.0, 100.0, 40.0, 0xFF0000FF));
+
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        assert_px_close(
+            read_px(&mut surface, 100, 100),
+            [170, 85, 0, 191],
+            3,
+            "overlap: 0.5-alpha red over 0.5-alpha green (per-child multiply)",
+        );
+        // Frame-fill-only pixel: green at the node's own 0.5.
+        assert_px_close(read_px(&mut surface, 70, 70), [0, 255, 0, 128], 2, "frame fill at 0.5");
+        // Child-only pixel OUTSIDE the frame body (no clip): the child still
+        // carries the ancestor's 0.5 — the multiply chains down the walk even
+        // where the parent paints nothing.
+        assert_px_close(
+            read_px(&mut surface, 170, 110),
+            [255, 0, 0, 128],
+            2,
+            "child outside the frame body inherits ancestor opacity",
+        );
+    }
+
+    #[test]
     fn world_aabb_matches_skia_matrix_map_rect_parity() {
         // Structural parity: the pool's hand-rolled Affine chain
         // (`ShapesPool::world_aabb`, the tile-indexing side) must equal Skia's
