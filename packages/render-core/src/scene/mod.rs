@@ -15,6 +15,6 @@ pub use apply_delta::{apply_delta, DeltaError};
 // take them from the module path (`scene::apply_delta_v2::{DeltaError, …}`)
 // until v1 is deleted in A.8.
 pub use apply_delta_v2::apply_delta_v2;
-pub use dump::dump_json;
+pub use dump::{dump_json, dump_json_v2};
 pub use shape::{Kind, Shape};
 pub use shapes_pool::{ShapesPool, ROOT_PARENT};

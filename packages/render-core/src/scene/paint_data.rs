@@ -85,6 +85,29 @@ impl BlendMode {
             _ => None,
         }
     }
+
+    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    pub fn to_byte(self) -> u8 {
+        match self {
+            BlendMode::PassThrough => BLEND_PASS_THROUGH,
+            BlendMode::Normal => BLEND_NORMAL,
+            BlendMode::Multiply => BLEND_MULTIPLY,
+            BlendMode::Screen => BLEND_SCREEN,
+            BlendMode::Overlay => BLEND_OVERLAY,
+            BlendMode::Darken => BLEND_DARKEN,
+            BlendMode::Lighten => BLEND_LIGHTEN,
+            BlendMode::ColorDodge => BLEND_COLOR_DODGE,
+            BlendMode::ColorBurn => BLEND_COLOR_BURN,
+            BlendMode::HardLight => BLEND_HARD_LIGHT,
+            BlendMode::SoftLight => BLEND_SOFT_LIGHT,
+            BlendMode::Difference => BLEND_DIFFERENCE,
+            BlendMode::Exclusion => BLEND_EXCLUSION,
+            BlendMode::Hue => BLEND_HUE,
+            BlendMode::Saturation => BLEND_SATURATION,
+            BlendMode::Color => BLEND_COLOR,
+            BlendMode::Luminosity => BLEND_LUMINOSITY,
+        }
+    }
 }
 
 /// One gradient stop: position in [0, 1] + straight-alpha `0xRRGGBBAA`.
@@ -151,6 +174,15 @@ impl StrokePosition {
             _ => None,
         }
     }
+
+    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    pub fn to_byte(self) -> u8 {
+        match self {
+            StrokePosition::Center => WIRE_STROKE_CENTER,
+            StrokePosition::Inside => WIRE_STROKE_INSIDE,
+            StrokePosition::Outside => WIRE_STROKE_OUTSIDE,
+        }
+    }
 }
 
 /// One stroke of a shape's stroke list.
@@ -182,6 +214,16 @@ impl EffectKind {
             EFFECT_BLUR => Some(EffectKind::Blur),
             EFFECT_BACKGROUND_BLUR => Some(EffectKind::BackgroundBlur),
             _ => None,
+        }
+    }
+
+    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    pub fn to_byte(self) -> u8 {
+        match self {
+            EffectKind::DropShadow => EFFECT_DROP_SHADOW,
+            EffectKind::InnerShadow => EFFECT_INNER_SHADOW,
+            EffectKind::Blur => EFFECT_BLUR,
+            EffectKind::BackgroundBlur => EFFECT_BACKGROUND_BLUR,
         }
     }
 }
@@ -216,6 +258,15 @@ impl ArrowheadKind {
             _ => None,
         }
     }
+
+    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    pub fn to_byte(self) -> u8 {
+        match self {
+            ArrowheadKind::None => WIRE_ARROWHEAD_NONE,
+            ArrowheadKind::Arrow => WIRE_ARROWHEAD_ARROW,
+            ArrowheadKind::Circle => WIRE_ARROWHEAD_CIRCLE,
+        }
+    }
 }
 
 /// Polyline data for line/arrow kinds: ordered points + per-end arrowheads.
@@ -241,6 +292,14 @@ impl FillRule {
             _ => None,
         }
     }
+
+    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    pub fn to_byte(self) -> u8 {
+        match self {
+            FillRule::NonZero => WIRE_FILL_RULE_NONZERO,
+            FillRule::EvenOdd => WIRE_FILL_RULE_EVENODD,
+        }
+    }
 }
 
 /// How a vertex's bezier handles relate (engine pen-tool model).
@@ -260,6 +319,16 @@ impl VertexType {
             WIRE_VERTEX_ASYMMETRIC => Some(VertexType::Asymmetric),
             WIRE_VERTEX_DISCONNECTED => Some(VertexType::Disconnected),
             _ => None,
+        }
+    }
+
+    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    pub fn to_byte(self) -> u8 {
+        match self {
+            VertexType::Straight => WIRE_VERTEX_STRAIGHT,
+            VertexType::Mirrored => WIRE_VERTEX_MIRRORED,
+            VertexType::Asymmetric => WIRE_VERTEX_ASYMMETRIC,
+            VertexType::Disconnected => WIRE_VERTEX_DISCONNECTED,
         }
     }
 }
@@ -304,6 +373,15 @@ impl ImageFit {
             WIRE_IMAGE_FIT_CONTAIN => Some(ImageFit::Contain),
             WIRE_IMAGE_FIT_COVER => Some(ImageFit::Cover),
             _ => None,
+        }
+    }
+
+    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    pub fn to_byte(self) -> u8 {
+        match self {
+            ImageFit::Fill => WIRE_IMAGE_FIT_FILL,
+            ImageFit::Contain => WIRE_IMAGE_FIT_CONTAIN,
+            ImageFit::Cover => WIRE_IMAGE_FIT_COVER,
         }
     }
 }

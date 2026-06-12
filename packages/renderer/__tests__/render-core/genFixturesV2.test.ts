@@ -1,0 +1,438 @@
+/**
+ * Cross-language fixture GENERATOR + drift guard for the v2 delta boundary —
+ * the v2 twin of `genFixtures.test.ts` (same protocol).
+ *
+ * Builds scenes on a standalone SceneGraph, serializes them with the TS
+ * `DeltaSerializerV2`, and emits committed fixture pairs under the render-core
+ * crate:
+ *
+ *   tests/fixtures/v2-<name>[.<step>].bin   — the delta bytes TS produced
+ *   tests/fixtures/v2-<name>.expected.json  — canonical pool dump (post-apply)
+ *
+ * The `.expected.json` is computed by DECODING the very bytes TS just wrote
+ * (the `_deltaDecodeV2` mirror of the Rust v2 reader — incl. the legacy
+ * fill_rgba bridge derivation), so it is a genuine post-apply pool dump in the
+ * canonical v2 schema. The Rust `fixtures_roundtrip` integration test applies
+ * the `.bin`(s) with the REAL `apply_delta_v2`, dumps with `dump_json_v2`, and
+ * asserts equality. That is the hard cross-language proof for v2.
+ *
+ * Mode:
+ *   UPDATE_FIXTURES=1  → (re)write every fixture file, then pass.
+ *   (default)          → committed files must EQUAL freshly generated content
+ *                        (drift detection); a MISSING committed file FAILS.
+ */
+
+import { describe, it, expect } from 'vitest';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode } from '@repo/engine/nodes';
+import { solidFill } from '@repo/paint';
+
+import { DeltaSerializerV2 } from '../../src/render-core/DeltaSerializerV2';
+import { dumpBuffersJsonV2 } from './_deltaDecodeV2';
+
+const FIXTURES_DIR = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../render-core/tests/fixtures',
+);
+
+const UPDATE = process.env.UPDATE_FIXTURES === '1';
+
+/** One generated fixture: an ordered list of `.bin` files + the expected dump. */
+interface Fixture {
+  /** Ordered (filename, bytes) pairs — applied left-to-right by the Rust test. */
+  bins: { file: string; buf: ArrayBuffer }[];
+  /** Canonical pool dump after applying every bin in order. */
+  expectedJson: string;
+}
+
+/** Fail loudly on a missing committed fixture (outside UPDATE_FIXTURES=1) — a
+ * deleted file must not silently regenerate-and-pass. */
+function assertCommitted(path: string, file: string): void {
+  expect(
+    existsSync(path),
+    `missing committed fixture ${file} — run with UPDATE_FIXTURES=1 to (re)generate`,
+  ).toBe(true);
+}
+
+/** Write (UPDATE) or drift-check a single fixture file's bytes. */
+function reconcileBinary(file: string, bytes: Uint8Array): void {
+  const path = resolve(FIXTURES_DIR, file);
+  if (UPDATE) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, bytes);
+    return;
+  }
+  assertCommitted(path, file);
+  const committed = new Uint8Array(readFileSync(path));
+  expect(Buffer.from(committed).equals(Buffer.from(bytes)), `drift in ${file}`).toBe(true);
+}
+
+/** Write (UPDATE) or drift-check a single fixture's expected JSON. */
+function reconcileJson(file: string, json: string): void {
+  const path = resolve(FIXTURES_DIR, file);
+  if (UPDATE) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${json}\n`);
+    return;
+  }
+  assertCommitted(path, file);
+  const committed = readFileSync(path, 'utf8').trim();
+  expect(committed, `drift in ${file}`).toBe(json);
+}
+
+function reconcileFixture(name: string, fixture: Fixture): void {
+  for (const { file, buf } of fixture.bins) {
+    reconcileBinary(file, new Uint8Array(buf));
+  }
+  reconcileJson(`${name}.expected.json`, fixture.expectedJson);
+}
+
+// ---------------------------------------------------------------------------
+// Scene builders → fixtures
+// ---------------------------------------------------------------------------
+
+/**
+ * `v2-mixed-kinds` — one node of EVERY serializable kind, each carrying
+ * representative sections:
+ *
+ *   frame (clipContent, blend 'normal' → pass-through 0) ─ child rect with an
+ *     ANGULAR gradient fill;
+ *   rect — three fills (INVISIBLE solid, linear gradient with a TRANSPARENT
+ *     stop, half-opacity solid → the fill_rgba bridge pick), inside stroke,
+ *     dropShadow, corner-radius TUPLE + smoothing, blend 'multiply';
+ *   ellipse — RADIAL gradient fill, flipHorizontal, blur effect;
+ *   line — explicit 3-point polyline + circle/arrow arrowheads;
+ *   arrow — factory defaults (points + none/arrow arrowheads + center stroke);
+ *   path — 2 sub-paths (closed + open), a null handle mid-path, evenodd,
+ *     DIAMOND gradient fill;
+ *   slice — bare marker;
+ *   section (factory default fill + inside stroke) ─ child image with
+ *     fit 'cover', scalar corner radius, innerShadow.
+ *
+ * All five paint types and three effect types cross the wire in one buffer.
+ */
+function buildMixedKinds(): Fixture {
+  const g = createStandaloneSceneGraph();
+
+  const frame = createNode('frame', {
+    transform: { x: 0, y: 0, width: 400, height: 300 },
+    children: { clipContent: true },
+  });
+  g.addNode(frame, null);
+  const frameChild = createNode('rect', {
+    transform: { x: 10, y: 10, width: 50, height: 50 },
+    fills: {
+      fills: [
+        {
+          paint: {
+            type: 'angular-gradient',
+            center: { x: 0.5, y: 0.5 },
+            angle: 90,
+            stops: [
+              { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+            ],
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    },
+  });
+  g.addNode(frameChild, frame.id);
+
+  const rect = createNode('rect', {
+    transform: { x: 100, y: 50, width: 80, height: 60, rotation: 30.5 },
+    appearance: { opacity: 0.9, blendMode: 'multiply' },
+    fills: {
+      fills: [
+        { ...solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 1 }), visible: false },
+        {
+          paint: {
+            type: 'linear-gradient',
+            angle: 45,
+            stops: [
+              { position: 0, color: { r: 0, g: 0, b: 1, a: 1 } },
+              { position: 1, color: { r: 0, g: 0, b: 1, a: 0 } }, // transparent stop
+            ],
+          },
+          opacity: 0.75,
+          visible: true,
+        },
+        solidFill({ r: 0, g: 1, b: 0, a: 1 }, { opacity: 0.5 }), // ← the bridge pick
+      ],
+    },
+    strokes: {
+      strokes: [
+        {
+          paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+          width: 2.5,
+          opacity: 0.8,
+          position: 'inside',
+          visible: true,
+        },
+      ],
+    },
+    effects: {
+      effects: [
+        {
+          type: 'dropShadow',
+          visible: true,
+          color: { r: 0, g: 0, b: 0, a: 0.25 },
+          offset: { x: 0, y: 4 },
+          radius: 8,
+          spread: 1.5,
+        },
+      ],
+    },
+    cornerRadius: { cornerRadius: [1, 2, 3, 4] },
+    cornerSmoothing: { cornerSmoothing: 0.6 },
+  });
+  g.addNode(rect, null);
+
+  const ellipse = createNode('ellipse', {
+    transform: { x: 200, y: 120, width: 90, height: 70, flipHorizontal: true },
+    fills: {
+      fills: [
+        {
+          paint: {
+            type: 'radial-gradient',
+            center: { x: 0.5, y: 0.5 },
+            radius: { x: 0.5, y: 0.6 },
+            stops: [
+              { position: 0, color: { r: 1, g: 1, b: 1, a: 1 } },
+              { position: 0.5, color: { r: 1, g: 0, b: 1, a: 0.5 } },
+              { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
+            ],
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    },
+    effects: { effects: [{ type: 'blur', visible: true, radius: 6 }] },
+  });
+  g.addNode(ellipse, null);
+
+  const line = createNode('line', {
+    transform: { x: 300, y: 10, width: 120, height: 20 },
+    points: { points: [[0, 0], [60.5, 20.25], [120, 0]] },
+    arrowheads: { startArrowhead: 'circle', endArrowhead: 'arrow' },
+  });
+  g.addNode(line, null);
+
+  const arrow = createNode('arrow', { transform: { x: 300, y: 60, width: 100, height: 1 } });
+  g.addNode(arrow, null);
+
+  const path = createNode('path', {
+    transform: { x: 10, y: 400, width: 100, height: 100 },
+    path: {
+      fillRule: 'evenodd',
+      subPaths: [
+        {
+          closed: true,
+          vertices: [
+            { x: 0, y: 0, handleIn: null, handleOut: { x: 10.5, y: 0 }, vertexType: 'mirrored' },
+            { x: 50, y: 0, handleIn: { x: 40, y: -5.25 }, handleOut: null, vertexType: 'asymmetric' },
+            { x: 25, y: 40, handleIn: null, handleOut: null, vertexType: 'straight' },
+          ],
+        },
+        {
+          closed: false,
+          vertices: [
+            { x: 60, y: 60, handleIn: null, handleOut: null, vertexType: 'disconnected' },
+            { x: 80, y: 90, handleIn: { x: 70, y: 80 }, handleOut: { x: 90, y: 100 }, vertexType: 'mirrored' },
+          ],
+        },
+      ],
+    },
+    fills: {
+      fills: [
+        {
+          paint: {
+            type: 'diamond-gradient',
+            center: { x: 0.5, y: 0.5 },
+            radius: { x: 0.5, y: 0.5 },
+            stops: [
+              { position: 0, color: { r: 1, g: 1, b: 0, a: 1 } },
+              { position: 1, color: { r: 0, g: 1, b: 1, a: 1 } },
+            ],
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    },
+  });
+  g.addNode(path, null);
+
+  const slice = createNode('slice', { transform: { x: 0, y: 600, width: 200, height: 100 } });
+  g.addNode(slice, null);
+
+  const section = createNode('section', {
+    transform: { x: 500, y: 0, width: 300, height: 200 },
+  });
+  g.addNode(section, null);
+  const image = createNode('image', {
+    transform: { x: 20, y: 20, width: 64, height: 48 },
+    image: { src: 'https://example.com/cat.png', fit: 'cover' },
+    cornerRadius: { cornerRadius: 7 },
+    effects: {
+      effects: [
+        {
+          type: 'innerShadow',
+          visible: true,
+          color: { r: 0.2, g: 0.2, b: 0.2, a: 0.5 },
+          offset: { x: 1, y: 1 },
+          radius: 3,
+        },
+      ],
+    },
+  });
+  g.addNode(image, section.id);
+
+  const buf = new DeltaSerializerV2(g).serializeBulk();
+  return {
+    bins: [{ file: 'v2-mixed-kinds.bin', buf }],
+    expectedJson: dumpBuffersJsonV2([buf]),
+  };
+}
+
+/**
+ * `v2-reorder-after-bulk` — bulk a frame with three sectioned children, then
+ * `reorderChildren` → incremental buffer with a REORDER record. The expected
+ * dump is the pool state after BOTH buffers; the dump's per-shape `children`
+ * lists carry the reordered order, so the REORDER semantics are pinned
+ * cross-language (not just "applies without error").
+ */
+function buildReorderAfterBulk(): Fixture {
+  const g = createStandaloneSceneGraph();
+  const frame = createNode('frame', {
+    transform: { x: 0, y: 0, width: 300, height: 300 },
+    children: { clipContent: true },
+  });
+  g.addNode(frame, null);
+  const a = createNode('rect', {
+    transform: { x: 10, y: 10, width: 40, height: 40 },
+    fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 1 })] },
+  });
+  const b = createNode('rect', {
+    transform: { x: 60, y: 10, width: 40, height: 40 },
+    fills: { fills: [solidFill({ r: 0, g: 1, b: 0, a: 1 }, { opacity: 1 })] },
+  });
+  const c = createNode('ellipse', {
+    transform: { x: 110, y: 10, width: 40, height: 40 },
+    fills: { fills: [solidFill({ r: 0, g: 0, b: 1, a: 1 }, { opacity: 1 })] },
+  });
+  g.addNode(a, frame.id);
+  g.addNode(b, frame.id);
+  g.addNode(c, frame.id);
+
+  const serializer = new DeltaSerializerV2(g);
+  const bulk = serializer.serializeBulk();
+
+  g.reorderChildren(frame.id, [c.id, a.id, b.id]);
+  const delta = serializer.serializeIncremental();
+
+  return {
+    bins: [
+      { file: 'v2-reorder-after-bulk.bulk.bin', buf: bulk },
+      { file: 'v2-reorder-after-bulk.delta.bin', buf: delta },
+    ],
+    expectedJson: dumpBuffersJsonV2([bulk, delta]),
+  };
+}
+
+/**
+ * `v2-remove-cascade-with-sections` — bulk a frame whose children carry
+ * variable sections (multi-fill rect, polyline line), plus a surviving root
+ * sibling; then `removeNode(frame)` → incremental buffer whose REMOVE must
+ * cascade the sectioned children on the reader side. Expected dump = only the
+ * sibling remains.
+ */
+function buildRemoveCascadeWithSections(): Fixture {
+  const g = createStandaloneSceneGraph();
+  const frame = createNode('frame', {
+    transform: { x: 0, y: 0, width: 300, height: 300 },
+    children: { clipContent: true },
+  });
+  g.addNode(frame, null);
+  const filled = createNode('rect', {
+    transform: { x: 10, y: 10, width: 50, height: 50 },
+    fills: {
+      fills: [
+        solidFill({ r: 0, g: 1, b: 0, a: 1 }, { opacity: 1 }),
+        {
+          paint: {
+            type: 'linear-gradient',
+            angle: 90,
+            stops: [
+              { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { position: 1, color: { r: 1, g: 1, b: 0, a: 0 } },
+            ],
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    },
+    effects: {
+      effects: [
+        {
+          type: 'dropShadow',
+          visible: true,
+          color: { r: 0, g: 0, b: 0, a: 0.5 },
+          offset: { x: 2, y: 2 },
+          radius: 4,
+          spread: 0,
+        },
+      ],
+    },
+  });
+  g.addNode(filled, frame.id);
+  const polyline = createNode('line', {
+    transform: { x: 80, y: 80, width: 100, height: 30 },
+    points: { points: [[0, 0], [50, 30], [100, 0]] },
+    arrowheads: { startArrowhead: 'none', endArrowhead: 'circle' },
+  });
+  g.addNode(polyline, frame.id);
+
+  const survivor = createNode('rect', {
+    transform: { x: 400, y: 0, width: 60, height: 60 },
+    fills: { fills: [solidFill({ r: 0.5, g: 0.5, b: 0.5, a: 1 }, { opacity: 1 })] },
+    cornerRadius: { cornerRadius: 5 },
+  });
+  g.addNode(survivor, null);
+
+  const serializer = new DeltaSerializerV2(g);
+  const bulk = serializer.serializeBulk();
+
+  g.removeNode(frame.id);
+  const delta = serializer.serializeIncremental();
+
+  return {
+    bins: [
+      { file: 'v2-remove-cascade-with-sections.bulk.bin', buf: bulk },
+      { file: 'v2-remove-cascade-with-sections.delta.bin', buf: delta },
+    ],
+    expectedJson: dumpBuffersJsonV2([bulk, delta]),
+  };
+}
+
+describe('cross-language v2 delta fixtures (generator + drift guard)', () => {
+  const fixtures: Record<string, () => Fixture> = {
+    'v2-mixed-kinds': buildMixedKinds,
+    'v2-reorder-after-bulk': buildReorderAfterBulk,
+    'v2-remove-cascade-with-sections': buildRemoveCascadeWithSections,
+  };
+
+  for (const [name, build] of Object.entries(fixtures)) {
+    it(`${name}: ${UPDATE ? 'writes' : 'matches committed'} fixture`, () => {
+      reconcileFixture(name, build());
+    });
+  }
+});
