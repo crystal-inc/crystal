@@ -180,7 +180,9 @@ pub fn draw_shape_strokes_dashed(
 /// Configure stroke style + width + the optional dash effect on `paint`.
 /// `dash_path_effect::new` returns `None` on a malformed pattern (odd
 /// interval count, all-zero) — that falls back to a solid stroke.
-fn set_stroke_geometry(paint: &mut Paint, width: f32, dash: Option<DashPattern>) {
+/// `pub(crate)`: also consumed by the slice marker pass (`render/paint.rs`,
+/// B.6) so the dash plumbing has ONE construction point.
+pub(crate) fn set_stroke_geometry(paint: &mut Paint, width: f32, dash: Option<DashPattern>) {
     paint.set_style(PaintStyle::Stroke);
     paint.set_stroke_width(width);
     if let Some(d) = dash {

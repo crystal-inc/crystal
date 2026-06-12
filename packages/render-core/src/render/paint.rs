@@ -69,7 +69,8 @@
 // added after, so the order is fills → strokes → children. A frame's own
 // stroke is NOT clipped by its own clip (PixiJS masks only the child
 // container), so strokes draw BEFORE the clip is pushed.
-// No effects / text yet.
+// SLICE (B.6) takes a dedicated marker pass instead of fills/strokes — see
+// `draw_slice_marker`. No effects / text yet.
 //
 // KNOWN CULLING GAP (deferred, in step with the indexing side; INCLUDES
 // arrowheads — wings reach ~10 local units and circle dots r=5 past the
@@ -80,12 +81,12 @@
 // so the tile wouldn't be scheduled dirty either — consistent, and fixed
 // together when visual bounds (stroke outset) land on both twins.
 
-use skia_safe::{Canvas, Color, Matrix, RRect, Rect, Vector};
+use skia_safe::{Canvas, Color, Matrix, Paint, PathBuilder, PathDirection, RRect, Rect, Vector};
 
 use crate::delta::generated_layout_v2::LOD_SOLID_FILLS;
-use crate::render::geometry::silhouette;
+use crate::render::geometry::{clamp_radii_figma, rrect_with_radii, silhouette};
 use crate::render::paints::{skia_blend, skia_paint};
-use crate::render::strokes::draw_shape_strokes;
+use crate::render::strokes::{draw_shape_strokes, set_stroke_geometry, DashPattern};
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
@@ -217,6 +218,79 @@ struct PaintPass<'a> {
     /// is the generated constant, so TS and Rust can't drift and no push
     /// channel exists). When set, gradients paint as their first stop.
     flatten_gradients: bool,
+    /// The viewport zoom factor WITHOUT dpr — the slice marker pass divides
+    /// its SCREEN-pixel (CSS px) constants by this to get world units, so the
+    /// dashed outline stays screen-stable across zoom AND reads the same
+    /// logical size on any dpr (TS parity: SliceShape.ts divides by
+    /// `viewport.scale` only; PixiJS resolution handles dpr — matrix §1
+    /// "w px ekranu"). B.6.
+    screen_scale: f32,
+}
+
+// ── Slice marker (B.6) — TS parity source: SliceShape.ts ─────────────────────
+// The dashed outline is an INTERNAL painting rule, not wire data: the wire
+// sends no fills/strokes for slices, and the marker pass ignores any that
+// arrive. All constants are SCREEN pixels (CSS px — matrix §1 "w px ekranu"):
+// at zoom 2× a dash still reads as 10 CSS px, and on a dpr-2 display it spans
+// 20 device px exactly like today's PixiJS output (which divides by
+// `viewport.scale` only; resolution handles dpr). Each constant is divided by
+// the zoom factor (NOT ×dpr) before drawing in world/local space.
+
+/// SliceShape.ts `SLICE_OUTLINE_COLOR` — subtle gray, readable but
+/// unobtrusive on the default canvas.
+const SLICE_OUTLINE_COLOR: Color = Color::new(0xFF_BB_BB_BB);
+/// SliceShape.ts `SLICE_DASH_PX` / `SLICE_GAP_PX` / `SLICE_THICKNESS_PX` /
+/// `SLICE_CORNER_RADIUS_PX` — device-pixel sizes.
+const SLICE_DASH_PX: f32 = 10.0;
+const SLICE_GAP_PX: f32 = 5.0;
+const SLICE_THICKNESS_PX: f32 = 1.0;
+const SLICE_CORNER_RADIUS_PX: f32 = 6.0;
+
+/// Paint a slice's screen-stable dashed rounded outline — the ONLY thing a
+/// slice paints (no fills, no effects; no LOD rule either — it's a marker, so
+/// it keeps painting at any zoom, matching TS where only labels have LOD).
+///
+/// v2 KILLS the TS hand-tessellation (helpers.ts `drawDashedRoundedPath`:
+/// KAPPA quarter-circle cubics + per-segment dash walking + tangent-tail
+/// tapers, matrix §1 — "Cała ręczna tessellacja znika"): one rounded-rect
+/// path + Skia `dash_path_effect` over the nominal contour (the D7 dash
+/// machinery from `render/strokes.rs`).
+///
+/// DETERMINISTIC DASH ORIGIN: `PathBuilder::add_rrect(rrect, CW, Some(0))` —
+/// start_index 0 is the LEFT END OF THE TOP EDGE (just past the TL arc; Skia
+/// `RRectPointIterator` point 0 = `(left + tl.rx, top)`), winding clockwise,
+/// and `(index & 1) != (dir == CW)` means the contour opens with the top-edge
+/// LINE. Phase 0 therefore starts the first dash at a fixed, symmetric spot —
+/// no phase correction (matrix §1, slice row). The dash pattern is measured
+/// along the path in LOCAL space, so it is identical in every tile (no seams)
+/// and under any pan.
+fn draw_slice_marker(canvas: &Canvas, eff: &EffectiveLocal, world_opacity: f32, screen_scale: f32) {
+    // TS parity: SliceShape.redraw bails on a degenerate box.
+    if eff.w <= 0.0 || eff.h <= 0.0 || screen_scale <= 0.0 {
+        return;
+    }
+    let inv = 1.0 / screen_scale;
+    // The fixed 6-device-px radius still respects the Figma per-edge clamp so
+    // a tiny slice degrades like every other rounded rect.
+    let radii = clamp_radii_figma(eff.w, eff.h, [SLICE_CORNER_RADIUS_PX * inv; 4]);
+    let rrect = rrect_with_radii(Rect::from_wh(eff.w, eff.h), radii);
+    let path = PathBuilder::new()
+        .add_rrect(rrect, PathDirection::CW, Some(0))
+        .detach();
+
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_color(SLICE_OUTLINE_COLOR);
+    // Same accumulated-ancestor-opacity chain as fills/strokes; the marker
+    // itself is fully opaque (TS draws it at alpha 1).
+    paint.set_alpha_f(paint.alpha_f() * world_opacity);
+    let intervals = [SLICE_DASH_PX * inv, SLICE_GAP_PX * inv];
+    set_stroke_geometry(
+        &mut paint,
+        SLICE_THICKNESS_PX * inv,
+        Some(DashPattern { intervals: &intervals, phase: 0.0 }),
+    );
+    canvas.draw_path(&path, &paint);
 }
 
 /// Draw every VISIBLE fill of one shape into `canvas` (whose matrix already
@@ -338,11 +412,19 @@ fn paint_subtree(
     canvas.concat(&local);
 
     if intersects {
-        draw_shape_fills(canvas, s, &eff, next_opacity, pass.flatten_gradients);
-        // Strokes after fills (TS parity — see the module PAINT SCOPE note),
-        // and BEFORE the frame clip below: a frame's own stroke straddles its
-        // outline, so clipping it to its own bounds would halve it.
-        draw_shape_strokes(canvas, s, &eff, next_opacity, pass.flatten_gradients);
+        if matches!(s.kind, Kind::Slice) {
+            // SLICE (B.6): a dedicated marker pass INSTEAD of fills/strokes —
+            // the dashed outline is an internal painting rule (the wire sends
+            // no fills/strokes for slices; any that arrive are ignored).
+            draw_slice_marker(canvas, &eff, next_opacity, pass.screen_scale);
+        } else {
+            draw_shape_fills(canvas, s, &eff, next_opacity, pass.flatten_gradients);
+            // Strokes after fills (TS parity — see the module PAINT SCOPE
+            // note), and BEFORE the frame clip below: a frame's own stroke
+            // straddles its outline, so clipping it to its own bounds would
+            // halve it.
+            draw_shape_strokes(canvas, s, &eff, next_opacity, pass.flatten_gradients);
+        }
     }
 
     // Frame clip: pushed inside this node's matrix scope, so it rotates WITH
@@ -402,6 +484,7 @@ pub fn paint_tile(
         // STRICT below-threshold (`<`): exactly AT the threshold the gradient
         // stays live. Raw per-tile compute — hysteresis is a TS-side concern.
         flatten_gradients: viewport.scale < LOD_SOLID_FILLS,
+        screen_scale: viewport.scale,
     };
 
     let identity = Matrix::new_identity();
@@ -1380,6 +1463,244 @@ mod tests {
         // Child portion past the frame edge IS clipped (160 > 150 + stroke
         // band end 154) → empty… the frame fill also ends at 150 → nothing.
         assert_eq!(read_px(&mut surface, 160, 80), [0, 0, 0, 0], "child clipped");
+    }
+
+    // ── B.6 path painting end-to-end + slice marker ──────────────────────
+
+    use crate::scene::paint_data::{FillRule, PathData, PathVertex, SubPath, VertexType};
+
+    fn straight_vertex(x: f32, y: f32) -> PathVertex {
+        PathVertex {
+            x,
+            y,
+            handle_in: None,
+            handle_out: None,
+            vertex_type: VertexType::Straight,
+        }
+    }
+
+    /// Ring geometry for the path goldens: an outer "square-ish bezier"
+    /// sub-path — a 100×100 square whose TOP edge is a cubic bulging UP to
+    /// local y = −15 at the midpoint (P1 = (30,−20), P2 = (70,−20):
+    /// y(0.5) = (3·(−20) + 3·(−20))/8 = −15) — plus an inner straight square
+    /// (25,25)–(75,75). Both sub-paths wind clockwise, so the fill rule is
+    /// the only thing deciding whether the inner region is a hole.
+    fn ring_path_data(rule: FillRule) -> PathData {
+        PathData {
+            fill_rule: rule,
+            sub_paths: vec![
+                SubPath {
+                    closed: true,
+                    vertices: vec![
+                        PathVertex {
+                            x: 0.0,
+                            y: 0.0,
+                            handle_in: None,
+                            handle_out: Some((30.0, -20.0)),
+                            vertex_type: VertexType::Asymmetric,
+                        },
+                        PathVertex {
+                            x: 100.0,
+                            y: 0.0,
+                            handle_in: Some((-30.0, -20.0)),
+                            handle_out: None,
+                            vertex_type: VertexType::Asymmetric,
+                        },
+                        straight_vertex(100.0, 100.0),
+                        straight_vertex(0.0, 100.0),
+                    ],
+                },
+                SubPath {
+                    closed: true,
+                    vertices: vec![
+                        straight_vertex(25.0, 25.0),
+                        straight_vertex(75.0, 25.0),
+                        straight_vertex(75.0, 75.0),
+                        straight_vertex(25.0, 75.0),
+                    ],
+                },
+            ],
+        }
+    }
+
+    fn ring_path_shape(rule: FillRule) -> Shape {
+        let mut s = rect(1, 0, 50.0, 50.0, 100.0, 100.0, 0xFF0000FF);
+        s.kind = Kind::Path;
+        s.path = Some(ring_path_data(rule));
+        s
+    }
+
+    #[test]
+    fn path_evenodd_hole_paints_ring_with_empty_center() {
+        // End-to-end PATH golden through the FULL tile walk (geometry.rs has
+        // unit tests for the path build; this pins the painted pixels).
+        // RE-BASELINE (golden class 2): the even-odd HOLE replaces today's TS
+        // polyclip fallback — the hole comes from Skia's fill rule, no boolean
+        // op preprocessing.
+        let mut pool = ShapesPool::new();
+        pool.upsert(ring_path_shape(FillRule::EvenOdd));
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
+        // Ring pixel (60,60): center (60.5,60.5) → local (10.5,10.5) — inside
+        // the outer contour, outside the inner square → red.
+        assert_eq!(read_px(&mut surface, 60, 60), [255, 0, 0, 255], "ring");
+        // HOLE center (100,100): local (50.5,50.5) — inside BOTH sub-paths →
+        // even-odd punches it EMPTY. Exactly [0,0,0,0].
+        assert_eq!(read_px(&mut surface, 100, 100), [0, 0, 0, 0], "even-odd hole");
+        // Outside the outer contour (45,60): local (−4.5,10.5) → empty.
+        assert_eq!(read_px(&mut surface, 45, 60), [0, 0, 0, 0], "outside");
+        // CUBIC pin (100,42): local (50.5,−7.5) — above the box top (y=0) but
+        // below the bulge apex (−15) → inside the cubic bulge → red. A
+        // straight-edged (handles-ignored) implementation leaves this empty.
+        assert_eq!(read_px(&mut surface, 100, 42), [255, 0, 0, 255], "cubic bulge");
+        // Above the apex (100,30): local (50.5,−20.5) > bulge reach → empty.
+        assert_eq!(read_px(&mut surface, 100, 30), [0, 0, 0, 0], "above bulge");
+    }
+
+    #[test]
+    fn path_nonzero_same_geometry_fills_the_center() {
+        // Fill-rule contrast through the full walk: SAME two sub-paths, both
+        // wound the same way, nonzero rule → the inner region stays FILLED.
+        let mut pool = ShapesPool::new();
+        pool.upsert(ring_path_shape(FillRule::NonZero));
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        assert_eq!(read_px(&mut surface, 100, 100), [255, 0, 0, 255], "nonzero center");
+        assert_eq!(read_px(&mut surface, 60, 60), [255, 0, 0, 255], "ring still red");
+    }
+
+    // ── B.6 slice marker (SliceShape.ts parity — screen-stable dashes) ───
+
+    /// #bbbbbb opaque, unpremul — SLICE_OUTLINE_COLOR from SliceShape.ts.
+    const SLICE_GRAY: [u8; 4] = [0xBB, 0xBB, 0xBB, 0xFF];
+
+    /// A slice at world (50.5, 50.5) 200×100 — half-integer placement aligns
+    /// the 1-device-px outline band exactly onto pixel rows/columns. DEFENSE
+    /// fixture: the wire sends no fills/strokes for slices, but a stray red
+    /// fill + thick blue stroke must be IGNORED by the marker pass.
+    fn slice_scene() -> ShapesPool {
+        let mut s = rect(1, 0, 50.5, 50.5, 200.0, 100.0, 0xFF0000FF);
+        s.kind = Kind::Slice;
+        s.strokes = vec![Stroke {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            position: StrokePosition::Center,
+            opacity: 1.0,
+            width: 8.0,
+            paint: PaintData::Solid { rgba: 0x0000FFFF },
+        }];
+        let mut pool = ShapesPool::new();
+        pool.upsert(s);
+        pool
+    }
+
+    #[test]
+    fn slice_paints_dashed_gray_outline_and_nothing_else() {
+        // Hand-derived dash map at scale 1 (constants in DEVICE px = world
+        // units here): r = 6 → the contour starts at the TL arc's end
+        // (56.5, 50.5) — `add_rrect` start_index 0 — and runs CW along the
+        // top edge. Pattern [10, 5], phase 0:
+        //   ON  x ∈ [56.5, 66.5)   OFF x ∈ [66.5, 71.5)   ON x ∈ [71.5, 81.5)
+        // Thickness 1 centered on the outline → top band y ∈ [50, 51].
+        let mut surface = paint_to_surface(&slice_scene(), &Modifiers::new(), &test_viewport());
+
+        // First dash: pixel (60,50) lies fully inside band × ON span.
+        assert_px_close(read_px(&mut surface, 60, 50), SLICE_GRAY, 3, "first dash");
+        // Gap: (68,50) center 68.5 ∈ [66.5, 71.5) → exactly empty. Also pins
+        // the defended blue stroke (w=8 would cover this) never painted.
+        assert_eq!(read_px(&mut surface, 68, 50), [0, 0, 0, 0], "gap");
+        // Second dash pins the 15px period.
+        assert_px_close(read_px(&mut surface, 73, 50), SLICE_GRAY, 3, "second dash");
+        // Thickness = 1 device px: the rows above/below the band are empty.
+        assert_eq!(read_px(&mut surface, 60, 49), [0, 0, 0, 0], "above band");
+        assert_eq!(read_px(&mut surface, 60, 51), [0, 0, 0, 0], "below band");
+        // Interior EMPTY — a slice has only the outline; the defended wire
+        // fill must not paint (TS parity: SliceShape draws no fill).
+        assert_eq!(read_px(&mut surface, 150, 100), [0, 0, 0, 0], "interior");
+
+        // ROUNDED CORNER (r = 6 device px): pixel (51,50) sits entirely
+        // outside the TL arc band (every point ≥ 7.1 from the arc center
+        // (56.5,56.5) > outer band edge 6.5) → empty. A radius-less outline
+        // with the same dash origin would paint its top band here.
+        assert_eq!(read_px(&mut surface, 51, 50), [0, 0, 0, 0], "corner cut");
+        // …and the arc itself paints somewhere in the corner quadrant, in
+        // slice gray (phase-robust scan — the dash boundary lands mid-arc, so
+        // a fixed arc pixel would pin conic arc-length measurement noise).
+        let mut painted = 0;
+        for y in 50..=57 {
+            for x in 50..=55 {
+                let px = read_px(&mut surface, x, y);
+                if px[3] > 100 {
+                    painted += 1;
+                    for c in 0..3 {
+                        let d = (px[c] as i16 - 0xBB_i16).abs();
+                        assert!(d <= 3, "corner arc pixel ({x},{y}) wrong color: {px:?}");
+                    }
+                }
+            }
+        }
+        assert!(painted > 0, "TL corner arc painted no pixels");
+    }
+
+    #[test]
+    fn slice_dash_stays_screen_stable_at_zoom_2() {
+        // SCREEN-STABILITY discriminator: at scale 2 (dpr 1 — screen px ==
+        // device px here) the dash period must still be 15 screen px
+        // (10 on / 5 off) — i.e. 7.5 world units. A world-unit-fixed
+        // implementation would paint a 30-px period.
+        // Slice at world (50.25, 50.25) → device top-left (100.5, 100.5);
+        // r = 6 device px → contour start (106.5, 100.5), CW along the top:
+        //   ON x ∈ [106.5, 116.5)  OFF x ∈ [116.5, 121.5)  ON x ∈ [121.5, 131.5)
+        // Thickness 1 device px → top band y ∈ [100, 101].
+        let mut s = rect(1, 0, 50.25, 50.25, 200.0, 100.0, 0);
+        s.kind = Kind::Slice;
+        let mut pool = ShapesPool::new();
+        pool.upsert(s);
+        let vp = Viewport { scale: 2.0, ..test_viewport() };
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &vp);
+
+        assert_px_close(read_px(&mut surface, 110, 100), SLICE_GRAY, 3, "first dash @2x");
+        // THE discriminator: device 118 is a GAP at device-stable dashing,
+        // but inside the first ON span ([106.5, 126.5)) of a world-fixed one.
+        assert_eq!(read_px(&mut surface, 118, 100), [0, 0, 0, 0], "gap @2x");
+        assert_px_close(read_px(&mut surface, 124, 100), SLICE_GRAY, 3, "second dash @2x");
+        // Thickness stays 1 DEVICE px: a world-fixed 1-world-unit stroke
+        // would be 2 device px (band [99.5, 101.5]) and half-cover row 99.
+        assert_eq!(read_px(&mut surface, 110, 99), [0, 0, 0, 0], "1 device px thick");
+        // Interior stays empty at any zoom.
+        assert_eq!(read_px(&mut surface, 300, 200), [0, 0, 0, 0], "interior @2x");
+    }
+
+
+    #[test]
+    fn slice_constants_are_css_px_on_high_dpr() {
+        // CSS-PX SEMANTICS discriminator (TS parity — SliceShape.ts divides by
+        // `viewport.scale` ONLY; PixiJS resolution handles dpr): at scale 1,
+        // dpr 2 the canvas factor is 2, but slice constants stay in CSS px —
+        // dash 10 CSS px = 10 world units = 20 DEVICE px. Slice at world
+        // (10.25, 10.25), r = 6 CSS px → contour start world (16.25, 10.25) →
+        // device (32.5, 20.5), CW along the top. CSS pattern in device px:
+        //   ON x ∈ [32.5, 52.5)   OFF x ∈ [52.5, 62.5)   ON x ∈ [62.5, 82.5)
+        // A DEVICE-px reading (divide by scale×dpr) would halve EVERYTHING
+        // incl. the radius (contour start device 26.5): ON [26.5,36.5)
+        // OFF [36.5,41.5) ON [41.5,51.5) OFF [51.5,56.5) ON [56.5,66.5) —
+        // device x = 56 becomes a half-lit AA boundary pixel, never exactly
+        // empty, so the exact-[0,0,0,0] assert still discriminates.
+        let mut s = rect(1, 0, 10.25, 10.25, 200.0, 100.0, 0);
+        s.kind = Kind::Slice;
+        let mut pool = ShapesPool::new();
+        pool.upsert(s);
+        let vp = Viewport { scale: 1.0, dpr: 2.0, ..test_viewport() };
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &vp);
+
+        // Thickness 1 CSS px = 2 device px, band y ∈ [19.5, 21.5): row 20 is
+        // fully covered under both readings — use it for the dash probes.
+        assert_px_close(read_px(&mut surface, 36, 20), SLICE_GRAY, 3, "first dash @dpr2");
+        // THE discriminator: device 56 (center 56.5) is a GAP under CSS-px
+        // semantics but inside a lit dash under device-px semantics.
+        assert_eq!(read_px(&mut surface, 56, 20), [0, 0, 0, 0], "gap @dpr2 pins CSS px");
+        assert_px_close(read_px(&mut surface, 66, 20), SLICE_GRAY, 3, "second dash @dpr2");
+        // Row 22 (center 22.5) is past the 2-device-px band → empty.
+        assert_eq!(read_px(&mut surface, 36, 22), [0, 0, 0, 0], "below band @dpr2");
     }
 
     #[test]
