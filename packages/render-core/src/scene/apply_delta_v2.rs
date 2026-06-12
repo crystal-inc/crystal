@@ -20,35 +20,33 @@ use crate::delta::generated_layout_v2::{
     UPSERT_CORE_SIZE,
 };
 use crate::delta::generated_layout_v2::{
-    CORE_FLAG_CLIP_CONTENT, CORE_FLAG_FLIP_HORIZONTAL, CORE_FLAG_VISIBLE, OFFSET_BLENDMODE,
-    OFFSET_CORNERRADIUS, OFFSET_CORNERSMOOTHING, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_ROTATION, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X,
-    OFFSET_Y, PAINT_ANGULAR, PAINT_DIAMOND, PAINT_LINEAR, PAINT_RADIAL, PAINT_SOLID,
+    CORE_FLAG_CLIP_CONTENT, CORE_FLAG_FLIP_HORIZONTAL, CORE_FLAG_VISIBLE, HANDLE_FLAG_IN,
+    HANDLE_FLAG_OUT, OFFSET_BLENDMODE, OFFSET_CORNERRADIUS, OFFSET_CORNERSMOOTHING, OFFSET_FLAGS,
+    OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_ROTATION,
+    OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, PAINT_ANGULAR, PAINT_DIAMOND, PAINT_LINEAR,
+    PAINT_RADIAL, PAINT_SOLID,
 };
 
 use super::paint_data::{
     ArrowheadKind, BlendMode, Effect, EffectKind, Fill, FillRule, GradientStop, ImageFit,
     ImageRef, Paint, PathData, PathVertex, PointsData, Stroke, StrokePosition, SubPath,
-    VertexType, HANDLE_FLAG_IN, HANDLE_FLAG_OUT,
+    VertexType,
 };
 use super::shape::{Kind, Shape};
 use super::shapes_pool::ShapesPool;
 
-/// Header field offsets within the 12-byte header (same layout as v1).
+/// Header field offsets within the 12-byte header.
 const HEADER_OFFSET_VERSION: usize = 4;
 const HEADER_OFFSET_COUNT: usize = 6;
 const HEADER_OFFSET_FLAGS: usize = 10;
 
-/// v2 reader error. Deliberately self-contained: the v1 enum lives in
-/// `apply_delta.rs`, which is deleted in A.8 — duplicating the shared variants
-/// here (instead of cross-importing) keeps the two readers independent until
-/// then. TEMPORARY duplication, collapses to one enum in A.8.
+/// Reader error — every way a delta buffer can fail validation.
 #[derive(Debug, PartialEq)]
 pub enum DeltaError {
     /// Magic bytes did not match `DELTA_MAGIC_LE`.
     Magic,
-    /// Version field did not match `DELTA_V2_VERSION` — the v2 reader reads
-    /// ONLY v2 buffers (a v1 buffer is `Version(1)`).
+    /// Version field did not match `DELTA_V2_VERSION` — a stale or foreign
+    /// buffer fails fast instead of being misparsed.
     Version(u16),
     /// Record tag carried an op byte outside {UPSERT, REMOVE, REORDER}.
     UnknownOp(u8),
@@ -66,8 +64,7 @@ pub enum DeltaError {
     BodyLenMismatch,
 }
 
-/// What a successfully applied v2 delta touched — same contract as v1's
-/// `AppliedDelta`, plus the REORDERed parents.
+/// What a successfully applied delta touched.
 #[derive(Debug, Default, PartialEq)]
 pub struct AppliedDelta {
     /// The buffer carried the BULK flag — the pool was fully reset.
@@ -335,26 +332,6 @@ fn parse_image(c: &mut Cursor) -> Result<ImageRef, DeltaError> {
     Ok(ImageRef { asset_id, fit })
 }
 
-/// BRIDGE to A.8: derive the LEGACY v1 `fill_rgba` from the FIRST VISIBLE
-/// SOLID fill, with the alpha byte premultiplied by the fill's opacity (v1
-/// semantics: `a = round(color_alpha_byte × opacity)`) — so `render/paint.rs`
-/// paints correctly between A.6 and A.8. 0 (fully transparent) when no
-/// visible solid fill exists.
-fn legacy_fill_rgba(fills: &[Fill]) -> u32 {
-    for fill in fills {
-        if !fill.visible {
-            continue;
-        }
-        if let Paint::Solid { rgba } = fill.paint {
-            let alpha = ((rgba & 0xff) as f32 * fill.opacity)
-                .round()
-                .clamp(0.0, 255.0) as u32;
-            return (rgba & 0xffff_ff00) | alpha;
-        }
-    }
-    0
-}
-
 /// Parse one UPSERT body (CORE + mask-gated sections) into a `Shape`.
 fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Result<Shape, DeltaError> {
     if body_end - body_off < UPSERT_CORE_SIZE {
@@ -406,7 +383,6 @@ fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Result<Shape, D
         return Err(DeltaError::BodyLenMismatch);
     }
 
-    let fill_rgba = legacy_fill_rgba(&fills);
     Ok(Shape {
         id: u32_at(core, OFFSET_ID),
         parent: u32_at(core, OFFSET_PARENT),
@@ -434,15 +410,13 @@ fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Result<Shape, D
         points,
         path,
         image,
-        fill_rgba,
     })
 }
 
 /// Validate the header, then apply every record to `pool`. A BULK header
 /// clears the pool first (full reset). Header-level failures (magic/version)
 /// return `Err` before any mutation; a RECORD-level failure mid-buffer leaves
-/// the records before it applied — fail-fast callers re-bulk after an error
-/// (same contract as v1).
+/// the records before it applied — fail-fast callers re-bulk after an error.
 pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta, DeltaError> {
     if buf.len() < HEADER_SIZE {
         return Err(DeltaError::Truncated);
@@ -531,12 +505,10 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
 mod tests {
     use super::*;
     use crate::delta::generated_layout_v2::{
-        BLEND_MULTIPLY, BLEND_NORMAL, DELTA_MAGIC_BYTES, EFFECT_DROP_SHADOW, KIND_ELLIPSE,
-        KIND_FRAME, KIND_IMAGE, KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT,
-    };
-    use crate::scene::paint_data::{
-        WIRE_ARROWHEAD_ARROW, WIRE_ARROWHEAD_NONE, WIRE_FILL_RULE_EVENODD, WIRE_IMAGE_FIT_COVER,
-        WIRE_STROKE_INSIDE, WIRE_VERTEX_MIRRORED, WIRE_VERTEX_STRAIGHT,
+        ARROWHEAD_ARROW, ARROWHEAD_NONE, BLEND_MULTIPLY, BLEND_NORMAL, DELTA_MAGIC_BYTES,
+        EFFECT_DROP_SHADOW, FILL_RULE_EVENODD, IMAGE_FIT_COVER, KIND_ELLIPSE, KIND_FRAME,
+        KIND_IMAGE, KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT, STROKE_POSITION_INSIDE,
+        VERTEX_MIRRORED, VERTEX_STRAIGHT,
     };
 
     // -- byte-by-byte v2 buffer builders ------------------------------------
@@ -690,7 +662,7 @@ mod tests {
         b.extend_from_slice(&1u16.to_le_bytes());
         b.push(1); // visible
         b.push(BLEND_MULTIPLY);
-        b.push(WIRE_STROKE_INSIDE);
+        b.push(STROKE_POSITION_INSIDE);
         b.push(0); // pad
         b.extend_from_slice(&opacity.to_le_bytes());
         b.extend_from_slice(&width.to_le_bytes());
@@ -819,16 +791,7 @@ mod tests {
     }
 
     #[test]
-    fn bridge_fill_rgba_is_first_visible_solid_premultiplied() {
-        // BRIDGE to A.8: fill[0] is visible solid 0xFF000080 at opacity 0.5 →
-        // legacy alpha = round(0x80 × 0.5) = 0x40.
-        let mut pool = ShapesPool::new();
-        apply_delta_v2(&mut pool, &buffer_ellipse_two_fills()).unwrap();
-        assert_eq!(pool.get(1).unwrap().fill_rgba, 0xFF000040);
-    }
-
-    #[test]
-    fn bridge_fill_rgba_skips_invisible_and_gradient_fills() {
+    fn mixed_fill_list_round_trips_invisible_and_gradient_fills() {
         let mut buf = Vec::new();
         write_header(&mut buf, 1, true);
         let mut spec = CoreSpec::new(1, 0, KIND_RECT);
@@ -836,7 +799,7 @@ mod tests {
         let sections = fills_section(&[
             fill_solid_bytes(false, BLEND_NORMAL, 1.0, 0x112233FF), // invisible
             fill_linear_bytes(1.0, &[(0.0, 0xFF0000FF), (1.0, 0x0000FFFF)], 90.0), // gradient
-            fill_solid_bytes(true, BLEND_NORMAL, 1.0, 0x00FF00FF), // ← the bridge pick
+            fill_solid_bytes(true, BLEND_NORMAL, 1.0, 0x00FF00FF),
         ]);
         write_upsert(&mut buf, &spec, &sections);
 
@@ -844,7 +807,8 @@ mod tests {
         apply_delta_v2(&mut pool, &buf).unwrap();
         let shape = pool.get(1).unwrap();
         assert_eq!(shape.fills.len(), 3);
-        assert_eq!(shape.fill_rgba, 0x00FF00FF);
+        assert!(!shape.fills[0].visible);
+        assert_eq!(shape.fills[2].paint, Paint::Solid { rgba: 0x00FF00FF });
         // The gradient itself round-tripped.
         assert_eq!(
             shape.fills[1].paint,
@@ -943,10 +907,10 @@ mod tests {
     }
 
     #[test]
-    fn v1_version_is_rejected() {
+    fn foreign_version_is_rejected() {
         let mut buf = Vec::new();
         buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-        buf.extend_from_slice(&1u16.to_le_bytes()); // version 1
+        buf.extend_from_slice(&1u16.to_le_bytes()); // not DELTA_V2_VERSION
         buf.extend_from_slice(&0u32.to_le_bytes());
         buf.extend_from_slice(&0u16.to_le_bytes());
         assert_eq!(
@@ -1029,8 +993,8 @@ mod tests {
         sections.extend_from_slice(&effects_section_one_shadow(0x00000080, 3.0, 4.0, 8.0, 1.0));
         sections.extend_from_slice(&points_section(
             &[(0.0, 0.0), (100.0, 50.0)],
-            WIRE_ARROWHEAD_NONE,
-            WIRE_ARROWHEAD_ARROW,
+            ARROWHEAD_NONE,
+            ARROWHEAD_ARROW,
         ));
         write_upsert(&mut buf, &spec, &sections);
 
@@ -1088,7 +1052,7 @@ mod tests {
         // set → handle_in must decode as None despite the non-zero bytes.
         // Vertex 1: no flags → both None.
         let sections = path_section(
-            WIRE_FILL_RULE_EVENODD,
+            FILL_RULE_EVENODD,
             true,
             &[
                 vertex_bytes(
@@ -1096,10 +1060,10 @@ mod tests {
                     20.0,
                     (7.0, 8.0),
                     (1.0, 2.0),
-                    WIRE_VERTEX_MIRRORED,
+                    VERTEX_MIRRORED,
                     HANDLE_FLAG_OUT,
                 ),
-                vertex_bytes(30.0, 40.0, (0.0, 0.0), (0.0, 0.0), WIRE_VERTEX_STRAIGHT, 0),
+                vertex_bytes(30.0, 40.0, (0.0, 0.0), (0.0, 0.0), VERTEX_STRAIGHT, 0),
             ],
         );
         write_upsert(&mut buf, &spec, &sections);
@@ -1126,7 +1090,7 @@ mod tests {
         write_header(&mut buf, 1, true);
         let mut spec = CoreSpec::new(1, 0, KIND_IMAGE);
         spec.section_mask = SECTION_BIT_IMAGE;
-        write_upsert(&mut buf, &spec, &image_section(42, WIRE_IMAGE_FIT_COVER));
+        write_upsert(&mut buf, &spec, &image_section(42, IMAGE_FIT_COVER));
 
         let mut pool = ShapesPool::new();
         apply_delta_v2(&mut pool, &buf).unwrap();
@@ -1139,8 +1103,6 @@ mod tests {
                 fit: ImageFit::Cover,
             })
         );
-        // No visible solid fill → the legacy bridge is fully transparent.
-        assert_eq!(s.fill_rgba, 0);
     }
 
     #[test]

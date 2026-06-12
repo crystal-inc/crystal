@@ -1,13 +1,13 @@
 /**
  * Property-based coverage of the delta WRITER: a bulk buffer faithfully encodes
- * an arbitrary rect/frame graph.
+ * an arbitrary all-kinds graph.
  *
- * Invariant — for any forest of rect/frame nodes (random transforms, fills,
- * parents): `serializeBulk()` → decode the bytes (the TS mirror of the Rust
- * reader) yields a pool that equals a direct dump of the graph's rect/frame
- * nodes (interned ids, packed fills, f32 bits, parent links). This is the
- * property-level companion to the committed cross-language fixtures: the
- * fixtures pin specific scenes, the property covers the space.
+ * Invariant — for any forest of nodes (random kinds, transforms, paint
+ * sections, parents): `serializeBulk()` → decode the bytes (the TS mirror of
+ * the Rust reader) yields a pool that equals a direct dump of the graph's
+ * serializable nodes (interned ids, packed paints, f32 bits, parent links).
+ * This is the property-level companion to the committed cross-language
+ * fixtures: the fixtures pin specific scenes, the property covers the space.
  *
  * We use vanilla `fc.assert(fc.property(...))` (not `@fast-check/vitest`
  * `it.prop`) deliberately — that package pins `vitest ^4` while this workspace
@@ -18,111 +18,31 @@
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 
-import type { BaseNode } from '@repo/engine/nodes';
-import type { SceneGraph } from '@repo/engine/scene';
+import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
 
-import { DeltaSerializer } from '../../../src/render-core/DeltaSerializer';
 import { DeltaSerializerV2 } from '../../../src/render-core/DeltaSerializerV2';
 import {
+  ARROWHEADS,
   BLEND_MODES,
   EFFECT_TYPES,
-  KINDS_V2,
-  PAINT_TYPES,
-} from '../../../src/render-core/generated/deltaLayoutV2';
-import {
-  STROKE_POSITIONS,
-  ARROWHEADS,
-  VERTEX_TYPES,
   FILL_RULES,
   IMAGE_FITS,
-} from '../../../src/render-core/encodeSections';
-import {
-  DecodedPool,
-  applyDeltaToPool,
-  dumpPoolJson,
-  f32Bits,
-  type DecodedShape,
-} from '../_deltaDecode';
+  KINDS_V2,
+  PAINT_TYPES,
+  STROKE_POSITIONS,
+  VERTEX_TYPES,
+} from '../../../src/render-core/generated/deltaLayoutV2';
 import {
   DecodedPoolV2,
   applyDeltaV2ToPool,
   dumpPoolJsonV2,
+  f32Bits,
   type DecodedFillV2,
   type DecodedPaintV2,
   type DecodedShapeV2,
 } from '../_deltaDecodeV2';
-import {
-  nodeForestArb,
-  buildGraphFromForest,
-  nodeForestV2Arb,
-  buildGraphFromForestV2,
-} from './_arbitraries';
-
-/**
- * Pack a node's first visible solid fill into the writer's 0xRRGGBBAA u32 —
- * the SAME math as `DeltaSerializer.packFillRgba`. Re-stated here so the
- * "direct dump" is an INDEPENDENT computation of the expected bytes (otherwise
- * the test would just be `decode(encode(x)) === decode(encode(x))`).
- */
-function packFill(node: BaseNode): number {
-  const fills = node.components.fills?.fills ?? [];
-  const fill = fills.find((f) => f.visible && f.paint.type === 'solid');
-  if (fill === undefined || fill.paint.type !== 'solid') return 0;
-  const { color } = fill.paint;
-  const clampByte = (n: number): number => Math.max(0, Math.min(255, Math.round(n * 255)));
-  const r = clampByte(color.r);
-  const g = clampByte(color.g);
-  const b = clampByte(color.b);
-  const a = clampByte(color.a * fill.opacity);
-  return ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
-}
-
-function normalizeCorner(node: BaseNode): [number, number, number, number] {
-  const corner = node.components.cornerRadius;
-  if (corner === undefined) return [0, 0, 0, 0];
-  const cr = corner.cornerRadius;
-  if (typeof cr === 'number') return [cr, cr, cr, cr];
-  return [cr[0], cr[1], cr[2], cr[3]];
-}
-
-/**
- * Build the expected pool directly from the graph, using the serializer's
- * intern mapping for ids. Independent of the decoder path.
- */
-function directDump(graph: SceneGraph, serializer: DeltaSerializer): string {
-  const pool = new DecodedPool();
-  const visit = (id: string): void => {
-    const node = graph.getNode(id);
-    if (node === undefined) return;
-    const internId = serializer.internedId(node.id);
-    // Every rect/frame node MUST have been interned by the bulk pass.
-    if (internId === undefined) throw new Error(`node ${node.id} not interned`);
-    const parentIntern =
-      node.parentId !== null ? serializer.internedId(node.parentId) : 0;
-    const t = node.components.transform;
-    const a = node.components.appearance;
-    const shape: DecodedShape = {
-      id: internId,
-      parent: parentIntern ?? 0,
-      kind: node.type,
-      x: t.x,
-      y: t.y,
-      w: t.width,
-      h: t.height,
-      rotation: t.rotation,
-      opacity: a.opacity,
-      visible: a.visible,
-      clipContent: node.components.children?.clipContent ?? false,
-      fillRgba: packFill(node),
-      cornerRadius: normalizeCorner(node),
-    };
-    pool.upsert(shape);
-    for (const childId of graph.getChildIds(id)) visit(childId);
-  };
-  for (const rootId of graph.getRootIds()) visit(rootId);
-  return dumpPoolJson(pool);
-}
+import { nodeForestV2Arb, buildGraphFromForestV2 } from './_arbitraries';
 
 // ---------------------------------------------------------------------------
 // v2 direct dump — an INDEPENDENT graph → canonical-dump computation
@@ -197,29 +117,6 @@ function effectToDecoded(effect: Effect) {
     radius: effect.radius,
     spread: effect.spread ?? 0,
   };
-}
-
-/**
- * Independent restatement of the reader's LEGACY fill_rgba bridge: first
- * visible SOLID fill, alpha byte premultiplied by the fill's opacity.
- * `Math.fround` models the wire's f32 quantization of opacity AND the Rust
- * f32 multiply, so the rounding boundary matches the decode path exactly.
- */
-function bridgeFillRgba(fills: readonly DecodedFillV2[]): number {
-  for (const fill of fills) {
-    if (!fill.visible) continue;
-    if (fill.paint.type === PAINT_TYPES.solid) {
-      const alpha = Math.min(
-        255,
-        Math.max(
-          0,
-          Math.round(Math.fround((fill.paint.rgba & 0xff) * Math.fround(fill.opacity))),
-        ),
-      );
-      return ((fill.paint.rgba & 0xffffff00) | alpha) >>> 0;
-    }
-  }
-  return 0;
 }
 
 /**
@@ -323,7 +220,6 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
       points,
       path,
       image,
-      fillRgba: bridgeFillRgba(fills),
     };
     pool.upsert(shape);
     for (const childId of graph.getChildIds(id)) visit(childId);
@@ -333,38 +229,15 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
 }
 
 describe('delta invariants (cross-language)', () => {
-  it('bulk faithfully encodes an arbitrary rect/frame graph', () => {
-    fc.assert(
-      fc.property(nodeForestArb, (forest) => {
-        const graph = buildGraphFromForest(forest);
-
-        const serializer = new DeltaSerializer(graph);
-        const buf = serializer.serializeBulk();
-
-        // Decode the bytes (mirror of the Rust reader).
-        const decoded = new DecodedPool();
-        applyDeltaToPool(decoded, buf);
-        const decodedJson = dumpPoolJson(decoded);
-
-        // Direct dump of the graph (independent expected value).
-        const expectedJson = directDump(graph, serializer);
-
-        expect(decodedJson).toBe(expectedJson);
-      }),
-      { numRuns: 200 },
-    );
-  });
-
   it('bulk v2 faithfully encodes an arbitrary all-kinds graph with sections', () => {
     fc.assert(
       fc.property(nodeForestV2Arb, (forest) => {
         const graph = buildGraphFromForestV2(forest);
 
-        const serializer = new DeltaSerializerV2(graph);
+        const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
         const buf = serializer.serializeBulk();
 
-        // Decode the bytes (mirror of the Rust v2 reader, incl. the legacy
-        // fill_rgba bridge derivation).
+        // Decode the bytes (mirror of the Rust v2 reader).
         const decoded = new DecodedPoolV2();
         applyDeltaV2ToPool(decoded, buf);
         const decodedJson = dumpPoolJsonV2(decoded);
@@ -380,17 +253,17 @@ describe('delta invariants (cross-language)', () => {
     );
   });
 
-  it('every f32 field round-trips bit-exact through the buffer', () => {
+  it('every CORE f32 field round-trips bit-exact through the buffer', () => {
     fc.assert(
-      fc.property(nodeForestArb, (forest) => {
-        const graph = buildGraphFromForest(forest);
-        const serializer = new DeltaSerializer(graph);
+      fc.property(nodeForestV2Arb, (forest) => {
+        const graph = buildGraphFromForestV2(forest);
+        const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
         const buf = serializer.serializeBulk();
-        const decoded = new DecodedPool();
-        applyDeltaToPool(decoded, buf);
+        const decoded = new DecodedPoolV2();
+        applyDeltaV2ToPool(decoded, buf);
 
         for (const id of decoded.sortedIds()) {
-          const shape = decoded.get(id) as DecodedShape;
+          const shape = decoded.get(id) as DecodedShapeV2;
           // Re-encoding each decoded float to bits must be stable (idempotent),
           // i.e. the value already lives on the f32 lattice.
           for (const v of [
@@ -400,6 +273,7 @@ describe('delta invariants (cross-language)', () => {
             shape.h,
             shape.rotation,
             shape.opacity,
+            shape.cornerSmoothing,
             ...shape.cornerRadius,
           ]) {
             expect(f32Bits(v)).toBe(f32Bits(Math.fround(v)));

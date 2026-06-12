@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 import { DeltaSerializerV2 } from '../../src/render-core/DeltaSerializerV2';
+import { DecodedPoolV2, applyDeltaV2ToPool, dumpPoolJsonV2 } from './_deltaDecodeV2';
 import {
   DELTA_V2_VERSION,
   HEADER_SIZE,
@@ -78,7 +80,7 @@ describe('DeltaSerializerV2', () => {
       }),
       null,
     );
-    const buf = new DeltaSerializerV2(g).serializeBulk();
+    const buf = new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk();
     const view = new DataView(buf);
     // Header sanity: magic + version 2 + BULK flag.
     expect(
@@ -121,7 +123,7 @@ describe('DeltaSerializerV2', () => {
     g.addNode(b, frame.id);
     g.addNode(c, frame.id);
 
-    const s = new DeltaSerializerV2(g);
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
     s.serializeBulk();
     g.reorderChildren(frame.id, [c.id, a.id, b.id]);
 
@@ -149,7 +151,7 @@ describe('DeltaSerializerV2', () => {
     g.addNode(a, frame.id);
     g.addNode(b, frame.id);
 
-    const s = new DeltaSerializerV2(g);
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
     s.serializeBulk();
 
     // Insert mid-list: the mirror's upsert APPENDS, so [a, b, c] is what it
@@ -184,7 +186,7 @@ describe('DeltaSerializerV2', () => {
     g.addNode(frame, null);
     g.addNode(createNode('rect'), frame.id);
 
-    const s = new DeltaSerializerV2(g);
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
     s.serializeBulk();
     g.addNode(createNode('rect'), frame.id); // appended at the end
 
@@ -196,7 +198,7 @@ describe('DeltaSerializerV2', () => {
   it('flipHorizontal sets CORE flag bit', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(createNode('rect', { transform: { flipHorizontal: true } }), null);
-    const view = new DataView(new DeltaSerializerV2(g).serializeBulk());
+    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
     const flags = view.getUint8(FIRST_BODY_OFF + CORE_OFFSETS.flags);
     expect(flags & CORE_FLAGS.FLIP_HORIZONTAL).toBe(CORE_FLAGS.FLIP_HORIZONTAL);
     expect(flags & CORE_FLAGS.VISIBLE).toBe(CORE_FLAGS.VISIBLE);
@@ -208,7 +210,7 @@ describe('DeltaSerializerV2', () => {
     const text = createNode('text');
     g.addNode(text, null);
 
-    const s = new DeltaSerializerV2(g);
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
     const view = new DataView(s.serializeBulk());
     expect(view.getUint32(6, true)).toBe(1); // only the rect
     expect(s.internedId(text.id)).toBeUndefined();
@@ -229,7 +231,7 @@ describe('DeltaSerializerV2', () => {
     const great = createNode('rect');
     g.addNode(great, grandchild.id);
 
-    const s = new DeltaSerializerV2(g);
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
     s.serializeBulk();
     const frameInterned = s.internedId(frame.id);
     expect(s.internedId(great.id)).toBeDefined();
@@ -260,7 +262,7 @@ describe('DeltaSerializerV2', () => {
     const child = createNode('rect');
     g.addNode(child, frame.id);
 
-    const s = new DeltaSerializerV2(g);
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
     s.serializeBulk();
     const frameInterned = s.internedId(frame.id);
     expect(frameInterned).toBeDefined();
@@ -286,7 +288,7 @@ describe('DeltaSerializerV2', () => {
     const child = createNode('rect');
     g.addNode(child, frame.id);
 
-    const s = new DeltaSerializerV2(g);
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
     s.serializeBulk();
     const frameOldId = s.internedId(frame.id);
     const childOldId = s.internedId(child.id);
@@ -329,7 +331,7 @@ describe('DeltaSerializerV2', () => {
     g.addNode(a, null);
     g.addNode(b, null);
 
-    const s = new DeltaSerializerV2(g);
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
     s.serializeBulk();
     g.moveNode(a.id, null, 2); // move `a` after `b` within the root
 
@@ -352,7 +354,7 @@ describe('DeltaSerializerV2', () => {
     const child = createNode('rect');
     g.addNode(child, frame.id);
 
-    const s = new DeltaSerializerV2(g);
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
     const first = s.serializeBulk();
     expect(s.internedId(frame.id)).toBe(1);
     expect(s.internedId(child.id)).toBe(2);
@@ -379,7 +381,7 @@ describe('DeltaSerializerV2', () => {
       }),
       null,
     );
-    const view = new DataView(new DeltaSerializerV2(g).serializeBulk());
+    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
     expect(view.getUint8(FIRST_BODY_OFF + CORE_OFFSETS.kind)).toBe(KINDS_V2.arrow);
     const mask = view.getUint16(FIRST_BODY_OFF + CORE_OFFSETS.sectionMask, true);
     expect(mask & SECTION_BITS.points).toBeTruthy();
@@ -404,7 +406,7 @@ describe('DeltaSerializerV2', () => {
       }),
       null,
     );
-    const view = new DataView(new DeltaSerializerV2(g).serializeBulk());
+    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
     const sec = FIRST_BODY_OFF + UPSERT_CORE_SIZE;
     expect(view.getUint8(sec + 2)).toBe(0); // startArrowhead: none
     expect(view.getUint8(sec + 3)).toBe(0); // endArrowhead: none
@@ -442,7 +444,7 @@ describe('DeltaSerializerV2', () => {
       }),
       null,
     );
-    const view = new DataView(new DeltaSerializerV2(g).serializeBulk());
+    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
     const mask = view.getUint16(FIRST_BODY_OFF + CORE_OFFSETS.sectionMask, true);
     expect(mask & SECTION_BITS.path).toBeTruthy();
 
@@ -481,7 +483,7 @@ describe('DeltaSerializerV2', () => {
     g.addNode(mk('https://x/a.png'), null);
     g.addNode(mk('https://x/b.png'), null);
 
-    const view = new DataView(new DeltaSerializerV2(g).serializeBulk());
+    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
     const records = readRecords(view);
     expect(records).toHaveLength(3);
     const assetIdOf = (r: DecodedRecord) => view.getUint32(r.bodyOff + UPSERT_CORE_SIZE, true);
@@ -516,7 +518,7 @@ describe('DeltaSerializerV2', () => {
       }),
       null,
     );
-    const view = new DataView(new DeltaSerializerV2(g).serializeBulk());
+    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
     const mask = view.getUint16(FIRST_BODY_OFF + CORE_OFFSETS.sectionMask, true);
     expect(mask & SECTION_BITS.strokes).toBeTruthy();
     expect(mask & SECTION_BITS.fills).toBe(0);
@@ -544,7 +546,7 @@ describe('DeltaSerializerV2', () => {
       }),
       null,
     );
-    const view = new DataView(new DeltaSerializerV2(g).serializeBulk());
+    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
     const mask = view.getUint16(FIRST_BODY_OFF + CORE_OFFSETS.sectionMask, true);
     expect(mask & SECTION_BITS.effects).toBeTruthy();
 
@@ -580,7 +582,7 @@ describe('DeltaSerializerV2', () => {
       }),
       null,
     );
-    const view = new DataView(new DeltaSerializerV2(g).serializeBulk());
+    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
     const e0 = FIRST_BODY_OFF + UPSERT_CORE_SIZE + 2;
     expect(view.getUint8(e0)).toBe(EFFECT_TYPES.dropShadow);
     expect(view.getUint32(e0 + 4, true)).toBe(0x00000040); // a = round(0.25 × 255)
@@ -629,7 +631,7 @@ describe('DeltaSerializerV2', () => {
       }),
       null,
     );
-    const view = new DataView(new DeltaSerializerV2(g).serializeBulk());
+    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
     const records = readRecords(view); // walker asserts the chain fills the buffer
     expect(records).toHaveLength(1);
     // Single record: bodyLen is exactly everything after the header + tag.
@@ -668,7 +670,7 @@ describe('DeltaSerializerV2', () => {
       }),
       null,
     );
-    const view = new DataView(new DeltaSerializerV2(g).serializeBulk());
+    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
     const records = readRecords(view); // walker asserts the bodyLen chaining fills the buffer
     expect(records).toHaveLength(1);
 
@@ -704,7 +706,7 @@ describe('DeltaSerializerV2', () => {
     const rect = createNode('rect');
     g.addNode(rect, variant.id);
 
-    const s = new DeltaSerializerV2(g);
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
     const view = new DataView(s.serializeBulk());
     const records = readRecords(view);
     // The componentSet is NOT skipped — variants are visible content. DFS:
@@ -723,7 +725,7 @@ describe('DeltaSerializerV2', () => {
     g.addNode(createNode('frame', { appearance: { blendMode: 'multiply' } }), null);
     g.addNode(createNode('section', { appearance: { blendMode: 'normal' } }), null);
 
-    const view = new DataView(new DeltaSerializerV2(g).serializeBulk());
+    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
     const records = readRecords(view);
     const blendOf = (r: DecodedRecord) => view.getUint8(r.bodyOff + CORE_OFFSETS.blendMode);
     expect(blendOf(recordAt(records, 0))).toBe(BLEND_MODES['pass-through']); // frame, normal → 0
@@ -740,7 +742,7 @@ describe('DeltaSerializerV2', () => {
       }),
       null,
     );
-    const view = new DataView(new DeltaSerializerV2(g).serializeBulk());
+    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
     const records = readRecords(view);
     expect(records).toHaveLength(1);
     const { bodyOff, bodyLen } = recordAt(records, 0);
@@ -753,7 +755,7 @@ describe('DeltaSerializerV2', () => {
     const g = createStandaloneSceneGraph();
     const r = createNode('rect');
     g.addNode(r, null);
-    const s = new DeltaSerializerV2(g);
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
     s.serializeBulk();
     const interned = s.internedId(r.id);
     expect(interned).toBe(1);
@@ -766,5 +768,181 @@ describe('DeltaSerializerV2', () => {
     expect(recordAt(records, 0).bodyLen).toBe(4);
     expect(view.getUint32(recordAt(records, 0).bodyOff, true)).toBe(interned);
     expect(s.internedId(r.id)).toBeUndefined();
+  });
+});
+
+/** Decode one delta buffer and return its canonical pool dump. */
+function dumpOf(buf: ArrayBuffer): string {
+  const pool = new DecodedPoolV2();
+  applyDeltaV2ToPool(pool, buf);
+  return dumpPoolJsonV2(pool);
+}
+
+describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
+  it('golden §9a: a scene built as ghosts dumps identically to the same scene committed', () => {
+    // The SAME BaseNode objects drive both routes (the graph copies values in;
+    // LocalScene stores the reference), so ids and component data are
+    // literally shared — the comparison is id-stable by construction.
+    const frame = createNode('frame', {
+      transform: { x: 10, y: 20, width: 300, height: 200 },
+      children: { clipContent: true },
+    });
+    const child = createNode('rect', {
+      transform: { x: 5, y: 5, width: 40, height: 40, rotation: 15 },
+      fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 0.5 })] },
+      cornerRadius: { cornerRadius: [1, 2, 3, 4] },
+    });
+    const ellipse = createNode('ellipse', {
+      transform: { x: 60, y: 5, width: 30, height: 30 },
+      effects: { effects: [{ type: 'blur', visible: true, radius: 6 }] },
+    });
+    const rootRect = createNode('rect', {
+      transform: { x: 400, y: 0, width: 50, height: 50 },
+      strokes: {
+        strokes: [
+          {
+            paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+            width: 2,
+            opacity: 1,
+            position: 'outside',
+            visible: true,
+          },
+        ],
+      },
+    });
+
+    // Route 1 — committed: the nodes live on the graph, overlay empty.
+    const committed = createStandaloneSceneGraph();
+    committed.addNode(frame, null);
+    committed.addNode(child, frame.id);
+    committed.addNode(ellipse, frame.id);
+    committed.addNode(rootRect, null);
+    const committedDump = dumpOf(
+      new DeltaSerializerV2(committed, new LocalScene(committed)).serializeBulk(),
+    );
+
+    // Route 2 — ghosts: an EMPTY graph; the same nodes enter as LocalScene
+    // ghosts in the same DFS-encounter order.
+    const empty = createStandaloneSceneGraph();
+    const overlay = new LocalScene(empty);
+    overlay.addNode(frame, null);
+    overlay.addNode(child, frame.id);
+    overlay.addNode(ellipse, frame.id);
+    overlay.addNode(rootRect, null);
+    const ghostDump = dumpOf(new DeltaSerializerV2(empty, overlay).serializeBulk());
+
+    expect(ghostDump).toBe(committedDump);
+  });
+
+  it('golden §9a: overlay mechanics (override + hide + ghost) == the committed final state', () => {
+    const mkFrame = () =>
+      createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 100 } });
+    const mkRect = (x: number) =>
+      createNode('rect', {
+        transform: { x, y: 10, width: 50, height: 40 },
+        fills: { fills: [solidFill({ r: 0, g: 1, b: 0, a: 1 })] },
+      });
+
+    // Route 1 — the FINAL state, committed directly: frame with the rect
+    // already at x=99, plus the ghost-to-be rect at root.
+    const finalGraph = createStandaloneSceneGraph();
+    const f1 = mkFrame();
+    finalGraph.addNode(f1, null);
+    finalGraph.addNode(mkRect(99), f1.id);
+    const z1 = createNode('rect', { transform: { x: 500, y: 0, width: 20, height: 20 } });
+    finalGraph.addNode(z1, null);
+    const finalDump = dumpOf(
+      new DeltaSerializerV2(finalGraph, new LocalScene(finalGraph)).serializeBulk(),
+    );
+
+    // Route 2 — a BASE state plus overlay mechanics reaching the same place:
+    // rect committed at x=0 then overridden to 99; an extra sibling hidden;
+    // the root rect added as a ghost.
+    const baseGraph = createStandaloneSceneGraph();
+    const f2 = mkFrame();
+    baseGraph.addNode(f2, null);
+    const moved = mkRect(0);
+    baseGraph.addNode(moved, f2.id);
+    const extra = mkRect(0);
+    baseGraph.addNode(extra, f2.id);
+    const overlay = new LocalScene(baseGraph);
+    overlay.override(moved.id, { transform: { x: 99 } });
+    overlay.hide(extra.id);
+    // A ghost's default index ('') sorts BEFORE real fractional indices —
+    // place it explicitly after the frame, matching the committed root order.
+    overlay.addNode(
+      createNode('rect', { transform: { x: 500, y: 0, width: 20, height: 20 } }),
+      null,
+      'zzzz',
+    );
+    const mergedDump = dumpOf(new DeltaSerializerV2(baseGraph, overlay).serializeBulk());
+
+    expect(mergedDump).toBe(finalDump);
+  });
+
+  it('bulk serializes a reparented real node under its ghost parent (entry.parentId, not node.parentId)', () => {
+    const g = createStandaloneSceneGraph();
+    const committedParent = createNode('frame');
+    g.addNode(committedParent, null);
+    const child = createNode('rect');
+    g.addNode(child, committedParent.id);
+
+    const overlay = new LocalScene(g);
+    const ghostParent = createNode('frame');
+    overlay.addNode(ghostParent, null);
+    overlay.reparent(child.id, ghostParent.id);
+
+    const s = new DeltaSerializerV2(g, overlay);
+    const view = new DataView(s.serializeBulk());
+    const records = readRecords(view);
+    expect(records).toHaveLength(3);
+    const childRecord = records.find(
+      (r) => view.getUint32(r.bodyOff + CORE_OFFSETS.id, true) === s.internedId(child.id),
+    );
+    expect(childRecord).toBeDefined();
+    // `child.node.parentId` still points at the committed parent — the wire
+    // parent must be the EFFECTIVE (ghost) one.
+    expect(view.getUint32(childRecord!.bodyOff + CORE_OFFSETS.parent, true)).toBe(
+      s.internedId(ghostParent.id),
+    );
+  });
+
+  it('any LocalScene change makes the next serializeIncremental a full re-bulk', () => {
+    const g = createStandaloneSceneGraph();
+    g.addNode(createNode('rect'), null);
+    const overlay = new LocalScene(g);
+    const s = new DeltaSerializerV2(g, overlay);
+    s.serializeBulk();
+
+    const bulkFlag = (graphOrBuf: ArrayBuffer): number =>
+      new DataView(graphOrBuf).getUint16(10, true) & HEADER_FLAGS.BULK;
+    const count = (buf: ArrayBuffer): number => new DataView(buf).getUint32(6, true);
+
+    // Pass-through overlay → a plain (empty) incremental.
+    const idle = s.serializeIncremental();
+    expect(bulkFlag(idle)).toBe(0);
+    expect(count(idle)).toBe(0);
+
+    // Ghost add → the next incremental answers with a FULL RE-BULK of the
+    // merged scene (ghost diffing is phase 7).
+    overlay.addNode(createNode('rect'), null);
+    const reBulk = s.serializeIncremental();
+    expect(bulkFlag(reBulk)).toBe(HEADER_FLAGS.BULK);
+    expect(count(reBulk)).toBe(2);
+
+    // While the overlay stays ACTIVE, graph edits also re-bulk (the merged
+    // view diverges from the committed graph).
+    const active = s.serializeIncremental();
+    expect(bulkFlag(active)).toBe(HEADER_FLAGS.BULK);
+
+    // Clearing the overlay is itself a change → one more re-bulk without the
+    // ghost; after that the incremental path is back to pass-through.
+    overlay.clear();
+    const afterClear = s.serializeIncremental();
+    expect(bulkFlag(afterClear)).toBe(HEADER_FLAGS.BULK);
+    expect(count(afterClear)).toBe(1);
+    const settled = s.serializeIncremental();
+    expect(bulkFlag(settled)).toBe(0);
+    expect(count(settled)).toBe(0);
   });
 });

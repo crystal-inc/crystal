@@ -44,10 +44,11 @@ src/
 │                        set_modifier, clean_modifiers (+ legacy draw_frame smoke).
 │                        Holds RenderState: grid reindex (incremental per touched subtree;
 │                        full on BULK / zoom-settle), stale-scale blit, debounced re-tiling.
-├── delta/            — generated_layout.rs (codegen from schema/delta-v1.json — do not edit)
+├── delta/            — generated_layout_v2.rs (codegen from schema/delta-v2.json — do not edit)
 ├── scene/            — shape.rs, shapes_pool.rs (flat mirror + by_parent + world_xy),
-│                        apply_delta.rs (validating reader → AppliedDelta touched/removed ids),
-│                        modifiers.rs (drag translation overlays), dump.rs (canonical dump)
+│                        apply_delta_v2.rs (validating reader → AppliedDelta touched/removed ids),
+│                        paint_data.rs (decoded fills/strokes/effects/points/paths/images),
+│                        modifiers.rs (drag translation overlays), dump.rs (canonical v2 dump)
 ├── tiles/            — grid.rs (bidirectional tile↔shape + dirty), pending.rs (spiral +
 │                        4 priority classes), pool.rs (byte-budget LRU, farthest-first evict)
 ├── render/           — frame.rs (timesliced run_frame, injectable Clock), paint.rs
@@ -58,7 +59,7 @@ examples/metal_window.rs — native Metal window (feature "metal")
 tests/                — golden_metal.rs (offscreen Metal golden), fixtures_roundtrip.rs
                          (cross-language fixtures from @repo/renderer's generator test)
 golden/               — committed golden PNGs (regenerate with UPDATE_GOLDEN=1)
-schema/delta-v1.json  — single source of truth for the delta layout (pnpm gen:delta)
+schema/delta-v2.json  — single source of truth for the delta layout (pnpm gen:delta)
 scripts/build-wasm.sh — emscripten build → dist/render_core.{js,wasm} (+ gzip size for the G5 gate)
 ```
 

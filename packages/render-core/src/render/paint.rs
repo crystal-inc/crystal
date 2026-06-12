@@ -57,12 +57,15 @@
 //   TODO(phase4): switch to `ids_in(tile)` + an ancestor walk (Penpot model)
 //   so per-tile cost stops scaling with total scene size.
 //
-// V1 SCOPE: solid fills only (rect + frame), per-corner radius (rrect), frame
-// clipping, node opacity. No gradients / strokes / effects / text.
+// PAINT SCOPE (part B paints the full fill list): ONE fallback fill per shape
+// (see `fallback_fill_color` — last visible fill; solid color or flattened
+// first gradient stop), per-corner radius (rrect), frame clipping, node
+// opacity. No multi-fill compositing / strokes / effects / text yet.
 
 use skia_safe::{Canvas, Color, Matrix, Paint, RRect, Rect, Vector};
 
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
+use crate::scene::paint_data::{Fill, Paint as PaintData};
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::tiles::grid::{Tile, TILE_SIZE};
@@ -111,15 +114,28 @@ impl Default for Viewport {
     }
 }
 
-/// Unpack a `0xRRGGBBAA` fill (the TS packer's order — R in the high byte; the
-/// alpha byte already carries the fill's own opacity) into a Skia `Color`.
-/// Node-level opacity is applied SEPARATELY by the caller (`draw_shape`).
-fn unpack_fill(fill_rgba: u32) -> Color {
-    let r = ((fill_rgba >> 24) & 0xff) as u8;
-    let g = ((fill_rgba >> 16) & 0xff) as u8;
-    let b = ((fill_rgba >> 8) & 0xff) as u8;
-    let a = (fill_rgba & 0xff) as u8;
-    Color::from_argb(a, r, g, b)
+/// TEMPORARY fallback fill rule (full multi-fill painting is part B): pick the
+/// LAST visible fill in the list — the engine paints fills bottom-to-top, so
+/// the last one is painted topmost and is the visually representative pick.
+/// A solid paint contributes its straight-alpha `0xRRGGBBAA` color; a gradient
+/// flattens to its FIRST stop's color. Returns the color with the fill's own
+/// `opacity` already folded into the alpha byte (round + clamp — the same
+/// premultiply the old single-fill wire applied), or `None` when no visible
+/// fill yields a color.
+fn fallback_fill_color(fills: &[Fill]) -> Option<Color> {
+    let fill = fills.iter().rev().find(|f| f.visible)?;
+    let rgba = match &fill.paint {
+        PaintData::Solid { rgba } => *rgba,
+        PaintData::Linear { stops, .. }
+        | PaintData::Radial { stops, .. }
+        | PaintData::Angular { stops, .. }
+        | PaintData::Diamond { stops, .. } => stops.first()?.rgba,
+    };
+    let r = ((rgba >> 24) & 0xff) as u8;
+    let g = ((rgba >> 16) & 0xff) as u8;
+    let b = ((rgba >> 8) & 0xff) as u8;
+    let a = ((rgba & 0xff) as f32 * fill.opacity).round().clamp(0.0, 255.0) as u8;
+    Some(Color::from_argb(a, r, g, b))
 }
 
 /// A shape's body rect in LOCAL space — `(0, 0, w, h)` of the gesture-effective
@@ -180,14 +196,17 @@ fn shape_rrect(eff: &EffectiveLocal) -> Option<RRect> {
     Some(RRect::new_rect_radii(shape_rect(eff), &radii))
 }
 
-/// Draw one shape's solid fill into `canvas` (whose matrix already carries the
-/// tile transform AND the shape's world matrix) in LOCAL space — geometry from
-/// the gesture-effective values, paint data from the shape.
+/// Draw one shape's fallback fill into `canvas` (whose matrix already carries
+/// the tile transform AND the shape's world matrix) in LOCAL space — geometry
+/// from the gesture-effective values, paint data from the shape's fill list
+/// (see `fallback_fill_color`; part B paints the full list).
 /// `world_opacity` is the accumulated node opacity (this shape's opacity ×
 /// ancestors'); it multiplies the fill alpha.
 fn draw_shape_fill(canvas: &Canvas, s: &Shape, eff: &EffectiveLocal, world_opacity: f32) {
-    let mut color = unpack_fill(s.fill_rgba);
-    // Apply node-level opacity on top of the fill's own (already-packed) alpha.
+    let Some(mut color) = fallback_fill_color(&s.fills) else {
+        return;
+    };
+    // Apply node-level opacity on top of the fill's own (already-folded) alpha.
     let a = (color.a() as f32 * world_opacity).round().clamp(0.0, 255.0) as u8;
     color = color.with_a(a);
 
@@ -338,10 +357,25 @@ pub fn paint_tile(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::paint_data::{BlendMode, GradientStop};
     use crate::scene::shape::{Kind, Shape};
     use crate::testing::{assert_image_close, golden_update_requested};
     use skia_safe::{surfaces, EncodedImageFormat};
     use std::path::PathBuf;
+
+    /// One full-opacity solid fill, or no fill at all when `rgba == 0`
+    /// (the test scenes use 0 to mean "unfilled").
+    fn solid_fills(rgba: u32) -> Vec<Fill> {
+        if rgba == 0 {
+            return Vec::new();
+        }
+        vec![Fill {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            opacity: 1.0,
+            paint: PaintData::Solid { rgba },
+        }]
+    }
 
     fn rect(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32, fill: u32) -> Shape {
         Shape {
@@ -352,7 +386,7 @@ mod tests {
             y,
             w,
             h,
-            fill_rgba: fill,
+            fills: solid_fills(fill),
             ..Shape::default()
         }
     }
@@ -366,7 +400,7 @@ mod tests {
             y,
             w,
             h,
-            fill_rgba: fill,
+            fills: solid_fills(fill),
             ..Shape::default()
         }
     }
@@ -759,13 +793,60 @@ mod tests {
     }
 
     #[test]
-    fn unpack_fill_decodes_rrggbbaa() {
-        // 0xFF0000FF → opaque red.
-        let c = unpack_fill(0xFF0000FF);
+    fn fallback_fill_picks_last_visible_fill() {
+        // Bottom solid red, top solid green → the LAST (topmost-painted) wins.
+        let fills = vec![
+            Fill {
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                opacity: 1.0,
+                paint: PaintData::Solid { rgba: 0xFF0000FF },
+            },
+            Fill {
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                opacity: 1.0,
+                paint: PaintData::Solid { rgba: 0x00FF00FF },
+            },
+        ];
+        let c = fallback_fill_color(&fills).unwrap();
+        assert_eq!((c.r(), c.g(), c.b(), c.a()), (0, 255, 0, 255));
+
+        // An INVISIBLE topmost fill is skipped — the red below it wins.
+        let mut fills = fills;
+        fills[1].visible = false;
+        let c = fallback_fill_color(&fills).unwrap();
         assert_eq!((c.r(), c.g(), c.b(), c.a()), (255, 0, 0, 255));
-        // 0x00FF0080 → green at half alpha.
-        let c = unpack_fill(0x00FF0080);
-        assert_eq!((c.r(), c.g(), c.b(), c.a()), (0, 255, 0, 0x80));
+    }
+
+    #[test]
+    fn fallback_fill_flattens_gradient_to_first_stop_and_folds_opacity() {
+        // Half-opacity linear gradient: first stop 0x00FF0080 (green, straight
+        // alpha 0x80) × fill opacity 0.5 → alpha round(0x80 × 0.5) = 0x40.
+        let fills = vec![Fill {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            opacity: 0.5,
+            paint: PaintData::Linear {
+                stops: vec![
+                    GradientStop { position: 0.0, rgba: 0x00FF0080 },
+                    GradientStop { position: 1.0, rgba: 0x0000FFFF },
+                ],
+                angle: 90.0,
+            },
+        }];
+        let c = fallback_fill_color(&fills).unwrap();
+        assert_eq!((c.r(), c.g(), c.b(), c.a()), (0, 255, 0, 0x40));
+
+        // No visible fill (or a stop-less gradient) → nothing to paint.
+        assert!(fallback_fill_color(&[]).is_none());
+        let stopless = vec![Fill {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            opacity: 1.0,
+            paint: PaintData::Linear { stops: vec![], angle: 0.0 },
+        }];
+        assert!(fallback_fill_color(&stopless).is_none());
     }
 
     #[test]

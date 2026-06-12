@@ -34,7 +34,7 @@ export interface MergedEntry {
  * pass straight through to the committed `SceneGraph`.
  *
  * Iteration is DFS, parents-before-children from the roots — the same order the
- * {@link DeltaSerializer} bulk path relies on so each node attaches to an
+ * {@link DeltaSerializerV2} bulk path relies on so each node attaches to an
  * already-present parent.
  *
  * Assumes the effective tree is ACYCLIC (a malformed parent cycle would
