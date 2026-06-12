@@ -71,7 +71,9 @@
 // container), so strokes draw BEFORE the clip is pushed.
 // No effects / text yet.
 //
-// KNOWN CULLING GAP (deferred, in step with the indexing side): the per-tile
+// KNOWN CULLING GAP (deferred, in step with the indexing side; INCLUDES
+// arrowheads — wings reach ~10 local units and circle dots r=5 past the
+// polyline bbox, same gap class as the stroke band): the per-tile
 // AABB cull uses the BODY rect — a center/outside stroke band extends past it,
 // so a shape whose body misses a tile doesn't paint its stroke overhang there.
 // The tile-INDEXING side (`shapes_pool::world_aabb`) has the same blind spot,
@@ -160,6 +162,18 @@ fn local_matrix(s: &Shape, eff: &EffectiveLocal) -> Matrix {
         * Matrix::translate((-eff.w * 0.5, -eff.h * 0.5))
 }
 
+/// Closed-interval AABB overlap, safe for ZERO-EXTENT rects (a horizontal
+/// line's body box has h = 0). `skia_safe::Rect::intersects` treats empty
+/// rects as intersecting nothing, which would cull a degenerate-but-real
+/// shape the tile grid scheduled — see the cull note in `paint_subtree`.
+/// Deliberate one-sided slack: closed on the far edge while the grid is
+/// half-open (a far edge EXACTLY on a tile boundary belongs to the lower tile
+/// only) — at that measure-zero boundary the cull is a strict superset of the
+/// indexer, which paints ~0 px into a tile the grid never dirties. Harmless.
+fn rects_touch(a: Rect, b: Rect) -> bool {
+    a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom
+}
+
 /// The tile (device) cell `tile` covers, in WORLD coordinates, given the device
 /// factor. Used to AABB-cull shapes against the tile being painted.
 fn tile_world_rect(tile: Tile, factor: f32) -> Rect {
@@ -220,13 +234,17 @@ struct PaintPass<'a> {
 /// there. Kinds without fillable data (a line without points) yield no path
 /// and skip naturally.
 ///
-/// KNOWN SCOPE EDGES (owned by B.5/B.6 per-kind painting):
-/// (1) a line/arrow WITH points carrying a fill goes through `draw_path` with
-/// a fill paint — Skia implicitly closes the open contour, painting a region
-/// PixiJS (stroke-only lines) never painted; B.5 must suppress fills on
-/// stroke-only kinds. (2) `skia_paint` resolves gradient geometry against
-/// `eff.w`/`eff.h`, which for path/polyline kinds may not equal the
-/// silhouette's actual bounds — B.5/B.6 decide the gradient box per kind.
+/// STROKE-ONLY KINDS (B.5): fills are SUPPRESSED on line/arrow — TS parity
+/// (LineShape/ArrowShape draw strokes only); their silhouette is an OPEN
+/// polyline, and a fill paint would have Skia implicitly close + fill the
+/// contour, painting a region PixiJS never painted.
+///
+/// KNOWN SCOPE EDGE (owned by the `path` kind's parity pass): `skia_paint`
+/// resolves gradient geometry against `eff.w`/`eff.h`. For line/arrow that IS
+/// the contract (B.5 decision — the engine transform box, the same box TS's
+/// BaseShape gradient strokes resolve against); for the `path` kind the
+/// silhouette's bounds may not equal the box — decided when path painting
+/// gets its parity pass.
 ///
 /// OPACITY CHAIN: `skia_paint` folds `color alpha × fill.opacity` into the
 /// paint (solid: into the color; gradient: as the paint's shader-multiplying
@@ -241,6 +259,9 @@ fn draw_shape_fills(
     world_opacity: f32,
     flatten_gradients: bool,
 ) {
+    if matches!(s.kind, Kind::Line | Kind::Arrow) {
+        return; // stroke-only kinds — see the doc note above
+    }
     if !s.fills.iter().any(|f| f.visible) {
         return; // cheap skip before building the silhouette
     }
@@ -292,9 +313,14 @@ fn paint_subtree(
     // Whether THIS node's body draws: its world AABB (the local rect mapped
     // through the composed matrix — rotation-exact) must intersect the tile.
     // A NON-clipping frame still recurses even if its own body misses the
-    // tile — a child may land inside.
+    // tile — a child may land inside. Closed-interval overlap, NOT
+    // `Rect::intersects` (which is false for empty rects): a horizontal
+    // line/arrow legitimately has h = 0 (its transform box is the points'
+    // bbox), and the tile-INDEXING twin (`world_to_tiles`) DOES schedule a
+    // zero-extent AABB onto its tile — the cull must agree or the shape's
+    // stroke never paints.
     let aabb = world_matrix.map_rect(shape_rect(&eff)).0;
-    let intersects = aabb.intersects(pass.tile_world);
+    let intersects = rects_touch(aabb, pass.tile_world);
 
     let clips = matches!(s.kind, Kind::Frame) && s.clip_content;
 
@@ -1037,6 +1063,323 @@ mod tests {
         assert_eq!(read_px(&mut surface, 47, 100), [255, 0, 0, 255], "outer half");
         // Interior past the band stays the fill color.
         assert_eq!(read_px(&mut surface, 100, 100), [51, 204, 102, 255], "fill interior");
+    }
+
+    // ── B.5 per-kind painting: ellipse / section / line / arrow ──────────
+
+    use crate::scene::paint_data::{ArrowheadKind, PointsData, Stroke, StrokePosition};
+
+    fn solid_stroke(rgba: u32, width: f32, position: StrokePosition) -> Stroke {
+        Stroke {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            position,
+            opacity: 1.0,
+            width,
+            paint: PaintData::Solid { rgba },
+        }
+    }
+
+    /// Left→right red→blue linear gradient paint (angle 0 over the local box).
+    fn red_blue_gradient() -> PaintData {
+        PaintData::Linear {
+            stops: vec![
+                GradientStop { position: 0.0, rgba: 0xFF0000FF },
+                GradientStop { position: 1.0, rgba: 0x0000FFFF },
+            ],
+            angle: 0.0,
+        }
+    }
+
+    /// A line/arrow shape at world (x, y) with LOCAL polyline points and
+    /// per-end arrowheads. w/h = the points' bounding box (engine model: the
+    /// transform box of a line is its points' extent).
+    #[allow(clippy::too_many_arguments)]
+    fn polyline_shape(
+        kind: Kind,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        points: Vec<(f32, f32)>,
+        start: ArrowheadKind,
+        end: ArrowheadKind,
+    ) -> Shape {
+        Shape {
+            id: 1,
+            kind,
+            x,
+            y,
+            w,
+            h,
+            points: Some(PointsData {
+                start_arrowhead: start,
+                end_arrowhead: end,
+                points,
+            }),
+            ..Shape::default()
+        }
+    }
+
+    #[test]
+    fn ellipse_paints_fill_and_inside_stroke() {
+        // 100×100 ellipse (= circle) at (50,50): center world (100,100), r=50.
+        // Green fill + red w=8 INSIDE stroke → ring band dist ∈ [42, 50]
+        // (uniform inset — EllipseShape.ts insets both radii by the same
+        // amount; on a circle that equals the clip-route band exactly).
+        let mut s = rect(1, 0, 50.0, 50.0, 100.0, 100.0, 0x33CC66FF);
+        s.kind = Kind::Ellipse;
+        s.strokes = vec![solid_stroke(0xFF0000FF, 8.0, StrokePosition::Inside)];
+        let mut pool = ShapesPool::new();
+        pool.upsert(s);
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
+        // (100,55): center (100.5,55.5) → dist ≈ 44.5 ∈ (42,50) → stroke
+        // band covers the fill → red.
+        assert_px_close(read_px(&mut surface, 100, 55), [255, 0, 0, 255], 3, "inside ring");
+        // (100,70): dist ≈ 29.5 < 42 → interior past the band → green fill.
+        assert_px_close(read_px(&mut surface, 100, 70), [51, 204, 102, 255], 3, "fill interior");
+        // (100,46): dist ≈ 53.5 > 50 → outside the outline; an INSIDE stroke
+        // never paints out here → exact empty.
+        assert_eq!(read_px(&mut surface, 100, 46), [0, 0, 0, 0], "outside outline");
+        // Box corner (55,55): dist ≈ 62.9 > 50 → empty — pins that the
+        // ellipse paints an oval, not its bounding rect.
+        assert_eq!(read_px(&mut surface, 55, 55), [0, 0, 0, 0], "box corner");
+    }
+
+    #[test]
+    fn section_paints_fill_and_never_clips_children() {
+        // Matrix §5: a section is a NON-clipping container — a child sticking
+        // out past its bounds stays fully visible. The clip gate is keyed on
+        // Kind::Frame, so even a (wire-contract-violating) clip_content flag
+        // on a section must not clip (engine: sections always have
+        // clipContent: false; SectionShape.ts draws a plain rect, no mask).
+        let mut section = rect(1, 0, 50.0, 50.0, 100.0, 100.0, 0xE8E8E8FF);
+        section.kind = Kind::Section;
+        section.clip_content = true;
+        let mut pool = ShapesPool::new();
+        pool.upsert(section);
+        // Child rect LOCAL (80,80) 60×40 → WORLD (130,130)-(190,170): sticks
+        // out past the section's right/bottom edge (150).
+        pool.upsert(rect(2, 1, 80.0, 80.0, 60.0, 40.0, 0x0000FFFF));
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
+        // Section body paints its fill.
+        assert_px_close(read_px(&mut surface, 100, 100), [232, 232, 232, 255], 1, "section fill");
+        // Child portion INSIDE the section paints over the fill.
+        assert_eq!(read_px(&mut surface, 140, 140), [0, 0, 255, 255], "child inside");
+        // Child portion OUTSIDE the section bounds is fully visible — no clip.
+        assert_eq!(read_px(&mut surface, 170, 150), [0, 0, 255, 255], "child sticks out");
+    }
+
+    #[test]
+    fn line_and_arrow_suppress_fills_and_paint_gradient_strokes() {
+        // Stroke-only kinds (B.5): a fill on a line/arrow must paint NOTHING —
+        // Skia would otherwise implicitly close the open polyline and fill the
+        // enclosed region, which PixiJS (LineShape/ArrowShape: strokes only)
+        // never painted. The gradient stroke resolves against the local box
+        // (eff.w/h) — the same box TS BaseShape gradient strokes use.
+        for kind in [Kind::Line, Kind::Arrow] {
+            // 3-point bent polyline at (50,50): local (0,0)→(50,50)→(100,0) —
+            // world vertices (50,50), (100,100), (150,50).
+            let mut s = polyline_shape(
+                kind.clone(),
+                50.0,
+                50.0,
+                100.0,
+                50.0,
+                vec![(0.0, 0.0), (50.0, 50.0), (100.0, 0.0)],
+                ArrowheadKind::None,
+                ArrowheadKind::None,
+            );
+            s.fills = solid_fills(0xFF0000FF); // must be suppressed
+            s.strokes = vec![Stroke {
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                position: StrokePosition::Center,
+                opacity: 1.0,
+                width: 8.0,
+                paint: red_blue_gradient(),
+            }];
+            let mut pool = ShapesPool::new();
+            pool.upsert(s);
+            let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
+            // Interior of the would-be closed triangle, ≥13px from any stroke
+            // band → the fill MUST NOT paint here → exact empty.
+            assert_eq!(
+                read_px(&mut surface, 100, 80),
+                [0, 0, 0, 0],
+                "{kind:?}: fill suppressed in the closed-contour interior"
+            );
+            // (52,52): on the first segment (y=x), local x = 2.5 → t = 0.025
+            // → near the red end of the gradient stroke.
+            assert_px_close(read_px(&mut surface, 52, 52), [249, 0, 6, 255], 3, "red end");
+            // (148,52): on the last segment (y = 200 − x), local x = 98.5 →
+            // t = 0.985 → near the blue end.
+            assert_px_close(read_px(&mut surface, 148, 52), [4, 0, 251, 255], 3, "blue end");
+        }
+    }
+
+    #[test]
+    fn arrow_paints_arrow_head_at_the_end() {
+        // Horizontal arrow at (50,50), local (0,0)→(100,0): shaft world
+        // y=50, x ∈ [50,150], red center stroke w=4 → band y ∈ [48,52].
+        // End head (ArrowShape.ts constants: length 10, angle π/6, head
+        // stroke width 2): segment angle 0 → wings from tip (150,50) back to
+        // (141.34, 45) and (141.34, 55).
+        let mut s = polyline_shape(
+            Kind::Arrow,
+            50.0,
+            50.0,
+            100.0,
+            0.0,
+            vec![(0.0, 0.0), (100.0, 0.0)],
+            ArrowheadKind::None,
+            ArrowheadKind::Arrow,
+        );
+        s.strokes = vec![solid_stroke(0xFF0000FF, 4.0, StrokePosition::Center)];
+        let mut pool = ShapesPool::new();
+        pool.upsert(s);
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
+        // Shaft mid-span.
+        assert_px_close(read_px(&mut surface, 100, 50), [255, 0, 0, 255], 3, "shaft");
+        // GOLDEN WING PIXEL (145,52): center (145.5,52.5) — perpendicular
+        // distance to the lower wing line (tip (150,50) → (141.34,55)) is
+        // ≈ 0.085 ≪ 1 (head halfwidth at w=2) → full coverage; y = 52.5 is
+        // OUTSIDE the shaft band, so only the head can paint it.
+        assert_px_close(read_px(&mut surface, 145, 52), [255, 0, 0, 255], 3, "wing pixel");
+        // (145,55): perp ≈ 2.51 > 1 → off the wing, off the shaft → empty.
+        assert_eq!(read_px(&mut surface, 145, 55), [0, 0, 0, 0], "off wing");
+        // Beyond the tip (152,50): wings extend BACKWARD only; butt cap ends
+        // the shaft at x=150 → empty.
+        assert_eq!(read_px(&mut surface, 152, 50), [0, 0, 0, 0], "beyond tip");
+        // start_arrowhead = None: the would-be start-wing pixel (54,53)
+        // (perp ≈ 0.78 to the hypothetical wing) must stay empty.
+        assert_eq!(read_px(&mut surface, 54, 53), [0, 0, 0, 0], "no start head");
+    }
+
+    #[test]
+    fn arrow_start_head_points_outward_along_reversed_first_segment() {
+        // ArrowShape.ts start head: drawArrowhead(first, second) → segment
+        // angle atan2(first − second) = π for a +x shaft, so the wings run
+        // FORWARD from the start tip (50,50) to (58.66, 45) and (58.66, 55)
+        // — the head points outward (−x).
+        let mut s = polyline_shape(
+            Kind::Arrow,
+            50.0,
+            50.0,
+            100.0,
+            0.0,
+            vec![(0.0, 0.0), (100.0, 0.0)],
+            ArrowheadKind::Arrow,
+            ArrowheadKind::None,
+        );
+        s.strokes = vec![solid_stroke(0xFF0000FF, 4.0, StrokePosition::Center)];
+        let mut pool = ShapesPool::new();
+        pool.upsert(s);
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
+        // Lower wing (54,52): center (54.5,52.5), perp ≈ 0.085 to the wing
+        // line tip (50,50) → (58.66,55); y outside the shaft band [48,52].
+        assert_px_close(read_px(&mut surface, 54, 52), [255, 0, 0, 255], 3, "lower wing");
+        // Upper wing mirror (54,47): center (54.5,47.5), y < 48 (off shaft).
+        assert_px_close(read_px(&mut surface, 54, 47), [255, 0, 0, 255], 3, "upper wing");
+        // end_arrowhead = None: the end-wing pixel from the test above stays
+        // empty.
+        assert_eq!(read_px(&mut surface, 145, 52), [0, 0, 0, 0], "no end head");
+    }
+
+    #[test]
+    fn circle_arrowhead_paints_a_filled_dot() {
+        // Re-baseline (matrix §11 known-gap): TS never painted the `circle`
+        // arrowhead. v2 paints it as a FILLED circle of radius
+        // ARROWHEAD_LENGTH / 2 = 5 centered on the endpoint — the Figma-like
+        // reading ("round" arrowheads are filled dots).
+        let mut s = polyline_shape(
+            Kind::Arrow,
+            50.0,
+            50.0,
+            100.0,
+            0.0,
+            vec![(0.0, 0.0), (100.0, 0.0)],
+            ArrowheadKind::None,
+            ArrowheadKind::Circle,
+        );
+        s.strokes = vec![solid_stroke(0xFF0000FF, 4.0, StrokePosition::Center)];
+        let mut pool = ShapesPool::new();
+        pool.upsert(s);
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
+        // FILLED-vs-STROKED discriminator (150,53): center (150.5,53.5) →
+        // dist ≈ 3.54 from the tip (150,50): inside the r=5 disc, but inside
+        // the HOLE of a hypothetical w=2 stroked ring (band [4,6]); y = 53.5
+        // is off the shaft band → only a filled dot paints here.
+        assert_px_close(read_px(&mut surface, 150, 53), [255, 0, 0, 255], 3, "filled dot");
+        // (157,50): dist ≈ 7.5 > 5 → beyond the dot → empty.
+        assert_eq!(read_px(&mut surface, 157, 50), [0, 0, 0, 0], "beyond dot");
+    }
+
+    #[test]
+    fn arrow_gradient_paint_covers_shaft_and_heads() {
+        // Matrix §11 bonus: the TS solid-only arrow restriction is gone — an
+        // arrow paints with ANY paint, and the heads use the SAME paint as
+        // the stroke (the gradient resolves in the shape's local space, so a
+        // wing pixel reads the gradient at ITS local x).
+        let mut s = polyline_shape(
+            Kind::Arrow,
+            50.0,
+            50.0,
+            100.0,
+            0.0,
+            vec![(0.0, 0.0), (100.0, 0.0)],
+            ArrowheadKind::None,
+            ArrowheadKind::Arrow,
+        );
+        s.strokes = vec![Stroke {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            position: StrokePosition::Center,
+            opacity: 1.0,
+            width: 4.0,
+            paint: red_blue_gradient(),
+        }];
+        let mut pool = ShapesPool::new();
+        pool.upsert(s);
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
+        // Shaft near the start: local x = 2.5 → t = 0.025 → near-red.
+        assert_px_close(read_px(&mut surface, 52, 50), [249, 0, 6, 255], 3, "shaft red end");
+        // Wing pixel (145,52): local (95.5, 2.5) → t = 0.955 → near-blue —
+        // the head reads the gradient, not a flattened solid.
+        assert_px_close(read_px(&mut surface, 145, 52), [11, 0, 244, 255], 3, "gradient wing");
+    }
+
+    #[test]
+    fn clipping_frames_own_stroke_survives_its_clip() {
+        // B.4 ride-along pin, end-to-end through the tile walk: a
+        // clip_content frame's OWN stroke draws BEFORE its clip is pushed
+        // (PixiJS masks only the child container), so the stroke's outer half
+        // survives — while children ARE clipped.
+        let mut f = frame(1, 0, 50.0, 50.0, 100.0, 100.0, 0xE8E8E8FF);
+        f.clip_content = true;
+        f.strokes = vec![solid_stroke(0xFF0000FF, 8.0, StrokePosition::Center)];
+        let mut pool = ShapesPool::new();
+        pool.upsert(f);
+        // Child rect LOCAL (80,20) 100×30 → WORLD (130,70)-(230,100): sticks
+        // out past the frame's right edge (150).
+        pool.upsert(rect(2, 1, 80.0, 20.0, 100.0, 30.0, 0x0000FFFF));
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
+        // Stroke outer half (47,100): center 47.5 ∈ [46,50] OUTSIDE the
+        // frame's outline — clipped away if the clip preceded the stroke.
+        assert_px_close(read_px(&mut surface, 47, 100), [255, 0, 0, 255], 3, "outer stroke half");
+        // Child inside the frame paints.
+        assert_eq!(read_px(&mut surface, 140, 80), [0, 0, 255, 255], "child inside");
+        // Child portion past the frame edge IS clipped (160 > 150 + stroke
+        // band end 154) → empty… the frame fill also ends at 150 → nothing.
+        assert_eq!(read_px(&mut surface, 160, 80), [0, 0, 0, 0], "child clipped");
     }
 
     #[test]
