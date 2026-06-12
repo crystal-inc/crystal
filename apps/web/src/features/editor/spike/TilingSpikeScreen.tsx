@@ -4,7 +4,7 @@
  * Dev-only screen that drives the Rust/WASM TILING renderer (`@repo/render-core`)
  * on a bench scene so we can eyeball it vs the PixiJS baseline:
  *   - load wasm + JS-create the WebGL2 (stencil) context + `init_gl`,
- *   - bulk-load the scene through `DeltaSerializer.serializeBulk()` → `apply_deltas`,
+ *   - bulk-load the scene through `DeltaSerializerV2.serializeBulk()` → `apply_deltas`,
  *   - a rAF render loop with an 8ms budget (re-arm on Partial frames),
  *   - manual camera (wheel zoom / right-drag pan) + node drag via `set_modifier`,
  *   - a HUD RUN button mirroring BenchScreen's idle/pan/zoom/drag scenarios that
@@ -19,7 +19,7 @@ import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
-import { DeltaSerializer } from '@repo/renderer/render-core/DeltaSerializer';
+import { DeltaSerializerV2 } from '@repo/renderer/render-core/DeltaSerializerV2';
 import { loadRenderCore, type LoadedRenderCore } from './loadRenderCore';
 import { FrameSampler, type BenchResult, type FrameSummary } from '../bench/metrics';
 import { BENCH_SCENES, buildBenchScene, type BenchSceneId } from '../bench/buildBenchScene';
@@ -61,7 +61,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
   // so the HUD RUN handler (a closure that survives renders) can reach them.
   const coreRef = useRef<LoadedRenderCore | null>(null);
   const cameraRef = useRef<Camera>({ x: 0, y: 0, scale: 1 });
-  const serializerRef = useRef<DeltaSerializer | null>(null);
+  const serializerRef = useRef<DeltaSerializerV2 | null>(null);
   const graphRef = useRef<SceneGraph | null>(null);
   const docRef = useRef<WorkspaceDoc | null>(null);
   // Set true whenever something invalidated (camera change, modifier set,
@@ -285,7 +285,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
         graphRef.current = sceneGraph;
 
         // Bulk-load the scene into the Rust mirror.
-        const serializer = new DeltaSerializer(sceneGraph);
+        const serializer = new DeltaSerializerV2(sceneGraph);
         serializerRef.current = serializer;
         core.applyDeltas(serializer.serializeBulk());
 
@@ -401,7 +401,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
   async function runDrag(
     sampler: FrameSampler,
     core: LoadedRenderCore,
-    serializer: DeltaSerializer,
+    serializer: DeltaSerializerV2,
   ): Promise<FrameSummary> {
     const graph = graphRef.current;
     if (!graph) return runScenario(sampler, DRAG_MS, () => {});
