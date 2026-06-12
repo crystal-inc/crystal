@@ -12,4 +12,4 @@ pub mod paints;
 
 pub use frame::{run_frame, Clock, FrameType};
 pub use paint::{paint_tile, Viewport};
-pub use paints::skia_paint;
+pub use paints::{skia_blend, skia_paint};
