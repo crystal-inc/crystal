@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import type { BaseNode } from '@repo/engine/nodes'
+import type { SceneGraph } from '@repo/workspace'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 
 /**
@@ -32,14 +33,16 @@ export function useLayerCollapse() {
 
   // Seed-once per graph: collapse all parents so only roots show on first load.
   // The graph hydrates asynchronously, so `graph` identity can be set BEFORE its
-  // nodes exist — the first run then sees an empty map. We key the effect on the
-  // structural version too, so it re-fires as nodes hydrate; the `seededGraphRef`
-  // guard ensures we seed exactly once per graph (the first non-empty run) and
-  // never re-collapse after the user has expanded rows. On page switch `graph`
-  // re-points and we re-seed for the new page.
+  // nodes exist — the first run then sees an empty map. We key the effect on
+  // `structuralVersion` (which bumps only on add/remove/reparent — exactly the
+  // hydration/shape signal), so it re-fires as nodes hydrate without re-running
+  // on every scene mutation. The `seededGraphRef` guard ensures we seed exactly
+  // once per graph (the first non-empty run) and never re-collapse after the
+  // user has expanded rows. On page switch `graph` re-points and we re-seed for
+  // the new page.
   const graph = useSceneStore((s) => s.graph)
-  const version = useSceneStore((s) => s.graph?.getVersion())
-  const seededGraphRef = useRef<unknown>(null)
+  const structuralVersion = useSceneStore((s) => s.structuralVersion)
+  const seededGraphRef = useRef<SceneGraph | null>(null)
   useEffect(() => {
     if (!graph) return
     if (seededGraphRef.current === graph) return
@@ -47,7 +50,7 @@ export function useLayerCollapse() {
     if (nodes.size === 0) return
     setCollapsedIds(computeInitialCollapsedIds(nodes))
     seededGraphRef.current = graph
-  }, [graph, version])
+  }, [graph, structuralVersion])
 
   return { collapsedIds, setCollapsedIds, toggleCollapse }
 }
