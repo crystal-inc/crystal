@@ -666,7 +666,7 @@ ${coreOffsetEntries}
 
 // View constants shared with the Rust core (zoom ladder + LOD thresholds).
 // Drift-guarded against src/core/lod.ts + src/config.ts by deltaLayoutV2.test.ts.
-export const LOD_LADDER = [${vc.zoomLadder.join(", ")}] as const;
+export const ZOOM_LADDER = [${vc.zoomLadder.join(", ")}] as const;
 export const LOD_SHADOWS = ${vc.lodShadows};
 export const LOD_SOLID_FILLS = ${vc.lodSolidFills};
 export const LOD_HIDE_TEXT = ${vc.lodHideText};

@@ -37,13 +37,7 @@ use skia_safe::{
 // NOTE: this module is compiled into the BINARY crate (`src/main.rs`), which
 // references the library crate by name (`render_core`), NOT as `crate::`. See
 // the comment in main.rs for why wasm_api lives in the bin.
-// The quantized zoom ladder — GENERATED from schema/delta-v2.json (shared with
-// the TS shell's LOD_LADDER; the deltaLayoutV2 test drift-guards the two). A
-// scale that crosses from one band to another is a new coordinate space (tile
-// assignment depends on `scale × dpr`), so the grid is rebuilt at the new step
-// and the new-step tiles re-bake incrementally. The old-step textures are KEPT
-// for the stale-scale blit (Chrome-cc model). Within a band, pan only changes
-// which tiles are of interest.
+// ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
 use render_core::delta::generated_layout_v2::ZOOM_LADDER;
 use render_core::render::{paint_tile, run_frame, Clock, FrameType, Viewport};
 use render_core::scene::apply_delta::apply_delta;
@@ -91,6 +85,15 @@ const SETTLE_FRAMES: u32 = 4;
 
 /// Snap a continuous scale to its ladder band index. Used to detect a STEP
 /// crossing between `set_viewport` calls.
+///
+/// The quantized zoom ladder (`ZOOM_LADDER`) is GENERATED from
+/// schema/delta-v2.json (shared with the TS shell's LOD_LADDER; the
+/// deltaLayoutV2 test drift-guards the two). A scale that crosses from one band
+/// to another is a new coordinate space (tile assignment depends on
+/// `scale × dpr`), so the grid is rebuilt at the new step and the new-step
+/// tiles re-bake incrementally. The old-step textures are KEPT for the
+/// stale-scale blit (Chrome-cc model). Within a band, pan only changes which
+/// tiles are of interest.
 fn zoom_step(scale: f32) -> usize {
     // Find the last ladder value <= scale; clamp to the ends.
     let mut step = 0usize;

@@ -107,7 +107,7 @@ export const CORE_OFFSETS = {
 
 // View constants shared with the Rust core (zoom ladder + LOD thresholds).
 // Drift-guarded against src/core/lod.ts + src/config.ts by deltaLayoutV2.test.ts.
-export const LOD_LADDER = [0.1, 0.25, 0.5, 1, 2, 4, 8] as const;
+export const ZOOM_LADDER = [0.1, 0.25, 0.5, 1, 2, 4, 8] as const;
 export const LOD_SHADOWS = 0.25;
 export const LOD_SOLID_FILLS = 0.35;
 export const LOD_HIDE_TEXT = 0.12;
