@@ -1,31 +1,37 @@
 import type { ReactNode } from 'react'
 import { usePanelContext } from '../context/PanelContext'
+import { isMacWindowChrome } from '@/shared/utils/platform'
 
 interface PanelRootProps {
   children: ReactNode
 }
 
-/** Fixed-position floating panel with subtle glass background. */
+/** Floating rounded side panel over a full-bleed canvas. */
 export function PanelRoot({ children }: PanelRootProps) {
   const { state } = usePanelContext()
 
   if (state.collapsed) return null
 
   const isLeft = state.side === 'left'
+  // Clear the macOS traffic-light / drag strip (32px) with margin; 8px elsewhere.
+  const topInset = isMacWindowChrome() ? 40 : 8
 
   const style: React.CSSProperties = {
     width: state.width,
+    top: topInset,
+    bottom: 8,
+    [isLeft ? 'left' : 'right']: 8,
     background: 'var(--panel-bg)',
     backdropFilter: 'blur(12px) saturate(150%)',
     WebkitBackdropFilter: 'blur(12px) saturate(150%)',
-    ...(isLeft
-      ? { borderRight: '1px solid var(--panel-border)' }
-      : { borderLeft: '1px solid var(--panel-border)' }),
+    border: '1px solid var(--panel-border)',
+    borderRadius: 8,
+    boxShadow: 'var(--glass-shadow)',
   }
 
   return (
     <aside
-      className={`fixed ${isLeft ? 'left-0' : 'right-0'} top-0 h-full flex flex-col z-40 overflow-hidden pt-8`}
+      className="fixed flex flex-col z-40 overflow-hidden"
       style={style}
     >
       {children}
