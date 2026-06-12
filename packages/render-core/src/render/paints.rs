@@ -34,7 +34,42 @@ use skia_safe::{
     Color4f, ColorSpace, Data, Matrix, Paint, Point, RuntimeEffect, Shader, TileMode,
 };
 
-use crate::scene::paint_data::{GradientStop, Paint as PaintData};
+use crate::scene::paint_data::{BlendMode, GradientStop, Paint as PaintData};
+
+/// Map a wire `BlendMode` onto Skia's compositing mode — paint vocabulary, so
+/// it lives here next to `skia_paint`. The 15 paintable modes map 1:1 onto
+/// Skia's CSS-compatible blend set (`normal` → `SrcOver`). `PassThrough` is a
+/// CONTAINER-core concept (D4): the wire writer maps an absent fill/stroke
+/// blend to `normal`, so a pass-through here is a wire-contract violation —
+/// debug-assert (visible in dev) + `SrcOver` fallback (harmless in release).
+pub fn skia_blend(mode: BlendMode) -> skia_safe::BlendMode {
+    use skia_safe::BlendMode as Sk;
+    match mode {
+        BlendMode::PassThrough => {
+            debug_assert!(
+                false,
+                "pass-through blend on a fill/stroke violates the wire contract"
+            );
+            Sk::SrcOver
+        }
+        BlendMode::Normal => Sk::SrcOver,
+        BlendMode::Multiply => Sk::Multiply,
+        BlendMode::Screen => Sk::Screen,
+        BlendMode::Overlay => Sk::Overlay,
+        BlendMode::Darken => Sk::Darken,
+        BlendMode::Lighten => Sk::Lighten,
+        BlendMode::ColorDodge => Sk::ColorDodge,
+        BlendMode::ColorBurn => Sk::ColorBurn,
+        BlendMode::HardLight => Sk::HardLight,
+        BlendMode::SoftLight => Sk::SoftLight,
+        BlendMode::Difference => Sk::Difference,
+        BlendMode::Exclusion => Sk::Exclusion,
+        BlendMode::Hue => Sk::Hue,
+        BlendMode::Saturation => Sk::Saturation,
+        BlendMode::Color => Sk::Color,
+        BlendMode::Luminosity => Sk::Luminosity,
+    }
+}
 
 /// D11: straight (unpremultiplied) sRGB interpolation, pinned explicitly on
 /// every gradient — never rely on a default that an skia-safe upgrade could
@@ -255,8 +290,8 @@ fn diamond_shader(
 /// paint color's alpha; with a shader attached that alpha multiplies the
 /// shader output — stop alphas stay in the shader, opacity rides on the paint.
 /// A degenerate gradient (no stops, or shader construction failure) flattens
-/// to its first stop's solid color (the `fallback_fill_color` convention in
-/// `render/paint.rs`), or fully transparent when there are no stops at all.
+/// to its first stop's solid color (the same flatten rule the LOD
+/// `flatten_gradients` path uses), or fully transparent with no stops at all.
 fn apply_gradient(paint: &mut Paint, shader: Option<Shader>, stops: &[GradientStop], opacity: f32) {
     match shader {
         Some(shader) => {
@@ -281,10 +316,22 @@ fn apply_gradient(paint: &mut Paint, shader: Option<Shader>, stops: &[GradientSt
 ///   colors; see the module's opacity model).
 /// * `w` / `h` — the shape's LOCAL bounds; gradient geometry (angle box,
 ///   normalized centers/radii) is resolved against them.
-pub fn skia_paint(paint: &PaintData, opacity: f32, w: f32, h: f32) -> Paint {
+/// * `flatten_gradients` — the LOD solid-fills flag (matrix §14): when set,
+///   every gradient kind paints as a SOLID of its first stop (the same
+///   degenerate-shader path `apply_gradient` already takes — opacity folded,
+///   transparent when stop-less). Solids are unaffected.
+pub fn skia_paint(
+    paint: &PaintData,
+    opacity: f32,
+    w: f32,
+    h: f32,
+    flatten_gradients: bool,
+) -> Paint {
     let mut sk = Paint::default();
     sk.set_anti_alias(true);
     let opacity = opacity.clamp(0.0, 1.0);
+    // LOD flatten routes through `apply_gradient`'s no-shader branch so the
+    // flattened color matches the degenerate-gradient fallback byte-for-byte.
     match paint {
         PaintData::Solid { rgba } => {
             // Straight alpha: final alpha = packed alpha × fill opacity, folded
@@ -293,43 +340,48 @@ pub fn skia_paint(paint: &PaintData, opacity: f32, w: f32, h: f32) -> Paint {
             sk.set_color4f(Color4f::new(c.r, c.g, c.b, c.a * opacity), None);
         }
         PaintData::Linear { stops, angle } => {
-            apply_gradient(&mut sk, linear_shader(stops, *angle, w, h), stops, opacity);
+            let shader = if flatten_gradients {
+                None
+            } else {
+                linear_shader(stops, *angle, w, h)
+            };
+            apply_gradient(&mut sk, shader, stops, opacity);
         }
         PaintData::Radial {
             stops,
             center,
             radius,
         } => {
-            apply_gradient(
-                &mut sk,
-                radial_shader(stops, *center, *radius, w, h),
-                stops,
-                opacity,
-            );
+            let shader = if flatten_gradients {
+                None
+            } else {
+                radial_shader(stops, *center, *radius, w, h)
+            };
+            apply_gradient(&mut sk, shader, stops, opacity);
         }
         PaintData::Angular {
             stops,
             center,
             angle,
         } => {
-            apply_gradient(
-                &mut sk,
-                angular_shader(stops, *center, *angle, w, h),
-                stops,
-                opacity,
-            );
+            let shader = if flatten_gradients {
+                None
+            } else {
+                angular_shader(stops, *center, *angle, w, h)
+            };
+            apply_gradient(&mut sk, shader, stops, opacity);
         }
         PaintData::Diamond {
             stops,
             center,
             radius,
         } => {
-            apply_gradient(
-                &mut sk,
-                diamond_shader(stops, *center, *radius, w, h),
-                stops,
-                opacity,
-            );
+            let shader = if flatten_gradients {
+                None
+            } else {
+                diamond_shader(stops, *center, *radius, w, h)
+            };
+            apply_gradient(&mut sk, shader, stops, opacity);
         }
     }
     sk
@@ -353,7 +405,7 @@ mod tests {
     /// the same paint-to-surface idiom as `render/paint.rs`'s tests.
     fn paint_rect(paint_data: &PaintData, opacity: f32, w: i32, h: i32) -> Surface {
         let mut surface = surfaces::raster_n32_premul((w, h)).expect("raster surface");
-        let paint = skia_paint(paint_data, opacity, w as f32, h as f32);
+        let paint = skia_paint(paint_data, opacity, w as f32, h as f32, false);
         surface
             .canvas()
             .draw_rect(Rect::from_wh(w as f32, h as f32), &paint);
@@ -616,5 +668,58 @@ mod tests {
         };
         let mut s = paint_rect(&data, 1.0, 16, 16);
         assert_eq!(read_px(&mut s, 8, 8), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn flatten_gradients_paints_first_stop_solid_with_opacity_folded() {
+        // LOD solid-fills: flatten=true paints the FIRST stop everywhere —
+        // both ends of a red→blue ramp read red — and the fill opacity still
+        // folds into the alpha (0.5 → a = 128).
+        let data = PaintData::Linear {
+            stops: stops(&[(0.0, RED), (1.0, BLUE)]),
+            angle: 0.0,
+        };
+        let mut surface = surfaces::raster_n32_premul((200, 200)).expect("raster surface");
+        let paint = skia_paint(&data, 0.5, 200.0, 200.0, true);
+        surface
+            .canvas()
+            .draw_rect(Rect::from_wh(200.0, 200.0), &paint);
+        assert_px_close(read_px(&mut surface, 2, 100), [255, 0, 0, 128], 2, "left end");
+        assert_px_close(read_px(&mut surface, 197, 100), [255, 0, 0, 128], 2, "right end");
+    }
+
+    #[test]
+    fn skia_blend_maps_all_fifteen_paintable_modes() {
+        use skia_safe::BlendMode as Sk;
+        let pairs = [
+            (BlendMode::Normal, Sk::SrcOver),
+            (BlendMode::Multiply, Sk::Multiply),
+            (BlendMode::Screen, Sk::Screen),
+            (BlendMode::Overlay, Sk::Overlay),
+            (BlendMode::Darken, Sk::Darken),
+            (BlendMode::Lighten, Sk::Lighten),
+            (BlendMode::ColorDodge, Sk::ColorDodge),
+            (BlendMode::ColorBurn, Sk::ColorBurn),
+            (BlendMode::HardLight, Sk::HardLight),
+            (BlendMode::SoftLight, Sk::SoftLight),
+            (BlendMode::Difference, Sk::Difference),
+            (BlendMode::Exclusion, Sk::Exclusion),
+            (BlendMode::Hue, Sk::Hue),
+            (BlendMode::Saturation, Sk::Saturation),
+            (BlendMode::Color, Sk::Color),
+            (BlendMode::Luminosity, Sk::Luminosity),
+        ];
+        for (ours, theirs) in pairs {
+            assert_eq!(skia_blend(ours), theirs, "{ours:?}");
+        }
+    }
+
+    /// `PassThrough` never appears on a fill/stroke (wire blend byte ≥ 1) —
+    /// reaching `skia_blend` with it is a contract violation, debug-asserted.
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "pass-through blend on a fill/stroke")]
+    fn skia_blend_debug_asserts_on_pass_through() {
+        skia_blend(BlendMode::PassThrough);
     }
 }

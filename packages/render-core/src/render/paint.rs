@@ -57,15 +57,21 @@
 //   TODO(phase4): switch to `ids_in(tile)` + an ancestor walk (Penpot model)
 //   so per-tile cost stops scaling with total scene size.
 //
-// PAINT SCOPE (part B paints the full fill list): ONE fallback fill per shape
-// (see `fallback_fill_color` — last visible fill; solid color or flattened
-// first gradient stop), per-corner radius (rrect), frame clipping, node
-// opacity. No multi-fill compositing / strokes / effects / text yet.
+// PAINT SCOPE (B.3): the FULL fill list per shape — every visible fill in
+// ARRAY order (bottom-to-top, matrix §2 "kolejność"; NOT PixiJS's grouping by
+// blend mode, a known gap this pass fixes), per-fill blend mode, fill geometry
+// from `geometry::silhouette` (rect/rrect/squircle/ellipse/path share ONE
+// outline source), node opacity, frame clipping, and the LOD solid-fills
+// flatten (matrix §14 — Rust computes the flag from `viewport.scale` against
+// the GENERATED `LOD_SOLID_FILLS` threshold; zero push channel from TS).
+// No strokes / effects / text yet.
 
-use skia_safe::{Canvas, Color, Matrix, Paint, RRect, Rect, Vector};
+use skia_safe::{Canvas, Color, Matrix, RRect, Rect, Vector};
 
+use crate::delta::generated_layout_v2::LOD_SOLID_FILLS;
+use crate::render::geometry::silhouette;
+use crate::render::paints::{skia_blend, skia_paint};
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
-use crate::scene::paint_data::{Fill, Paint as PaintData};
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::tiles::grid::{Tile, TILE_SIZE};
@@ -112,30 +118,6 @@ impl Default for Viewport {
             surface_h: 0.0,
         }
     }
-}
-
-/// TEMPORARY fallback fill rule (full multi-fill painting is part B): pick the
-/// LAST visible fill in the list — the engine paints fills bottom-to-top, so
-/// the last one is painted topmost and is the visually representative pick.
-/// A solid paint contributes its straight-alpha `0xRRGGBBAA` color; a gradient
-/// flattens to its FIRST stop's color. Returns the color with the fill's own
-/// `opacity` already folded into the alpha byte (round + clamp — the same
-/// premultiply the old single-fill wire applied), or `None` when no visible
-/// fill yields a color.
-fn fallback_fill_color(fills: &[Fill]) -> Option<Color> {
-    let fill = fills.iter().rev().find(|f| f.visible)?;
-    let rgba = match &fill.paint {
-        PaintData::Solid { rgba } => *rgba,
-        PaintData::Linear { stops, .. }
-        | PaintData::Radial { stops, .. }
-        | PaintData::Angular { stops, .. }
-        | PaintData::Diamond { stops, .. } => stops.first()?.rgba,
-    };
-    let r = ((rgba >> 24) & 0xff) as u8;
-    let g = ((rgba >> 16) & 0xff) as u8;
-    let b = ((rgba >> 8) & 0xff) as u8;
-    let a = ((rgba & 0xff) as f32 * fill.opacity).round().clamp(0.0, 255.0) as u8;
-    Some(Color::from_argb(a, r, g, b))
 }
 
 /// A shape's body rect in LOCAL space — `(0, 0, w, h)` of the gesture-effective
@@ -196,42 +178,77 @@ fn shape_rrect(eff: &EffectiveLocal) -> Option<RRect> {
     Some(RRect::new_rect_radii(shape_rect(eff), &radii))
 }
 
-/// Draw one shape's fallback fill into `canvas` (whose matrix already carries
-/// the tile transform AND the shape's world matrix) in LOCAL space — geometry
-/// from the gesture-effective values, paint data from the shape's fill list
-/// (see `fallback_fill_color`; part B paints the full list).
-/// `world_opacity` is the accumulated node opacity (this shape's opacity ×
-/// ancestors'); it multiplies the fill alpha.
-fn draw_shape_fill(canvas: &Canvas, s: &Shape, eff: &EffectiveLocal, world_opacity: f32) {
-    let Some(mut color) = fallback_fill_color(&s.fills) else {
+/// Read-only inputs shared by every node of one tile's paint walk (bundled so
+/// the recursion's signature stays within clippy's argument budget).
+struct PaintPass<'a> {
+    pool: &'a ShapesPool,
+    modifiers: &'a Modifiers,
+    /// The tile's world-space cell, for AABB culling.
+    tile_world: Rect,
+    /// LOD solid-fills flag (matrix §14 — ownership decision: Rust COMPUTES
+    /// it from `viewport.scale < LOD_SOLID_FILLS` once per tile; the threshold
+    /// is the generated constant, so TS and Rust can't drift and no push
+    /// channel exists). When set, gradients paint as their first stop.
+    flatten_gradients: bool,
+}
+
+/// Draw every VISIBLE fill of one shape into `canvas` (whose matrix already
+/// carries the tile transform AND the shape's world matrix) in LOCAL space.
+///
+/// ORDER (parity matrix §2 "kolejność" — anti-regression vs PixiJS): fills
+/// paint in ARRAY order, bottom-to-top, each with ITS OWN blend mode. Never
+/// grouped by blend mode — PixiJS batches same-blend fills together (a known
+/// gap), which reorders e.g. `[multiply, normal]` and changes the composite.
+///
+/// GEOMETRY: one `silhouette` path per shape (geometry.rs — the single LOCAL
+/// outline source: Figma corner clamp, squircle, ellipse, bezier), shared by
+/// all its fills. Built fresh per shape per tile — threading the mutable
+/// `SilhouetteCache` through the walk is deferred perf work (C.8), noted
+/// there. Kinds without fillable data (a line without points) yield no path
+/// and skip naturally.
+///
+/// KNOWN SCOPE EDGES (owned by B.5/B.6 per-kind painting):
+/// (1) a line/arrow WITH points carrying a fill goes through `draw_path` with
+/// a fill paint — Skia implicitly closes the open contour, painting a region
+/// PixiJS (stroke-only lines) never painted; B.5 must suppress fills on
+/// stroke-only kinds. (2) `skia_paint` resolves gradient geometry against
+/// `eff.w`/`eff.h`, which for path/polyline kinds may not equal the
+/// silhouette's actual bounds — B.5/B.6 decide the gradient box per kind.
+///
+/// OPACITY CHAIN: `skia_paint` folds `color alpha × fill.opacity` into the
+/// paint (solid: into the color; gradient: as the paint's shader-multiplying
+/// alpha); the accumulated node opacity multiplies ON TOP via
+/// `alpha_f × world_opacity` — replicating the pre-B.3 chain
+/// `color.a × fill.opacity × world_opacity` for solids and extending it to
+/// gradients.
+fn draw_shape_fills(
+    canvas: &Canvas,
+    s: &Shape,
+    eff: &EffectiveLocal,
+    world_opacity: f32,
+    flatten_gradients: bool,
+) {
+    if !s.fills.iter().any(|f| f.visible) {
+        return; // cheap skip before building the silhouette
+    }
+    let Some(path) = silhouette(s, eff) else {
         return;
     };
-    // Apply node-level opacity on top of the fill's own (already-folded) alpha.
-    let a = (color.a() as f32 * world_opacity).round().clamp(0.0, 255.0) as u8;
-    color = color.with_a(a);
-
-    // Fully transparent → nothing to paint.
-    if color.a() == 0 {
-        return;
-    }
-
-    let mut paint = Paint::default();
-    paint.set_anti_alias(true);
-    paint.set_color(color);
-
-    if let Some(rrect) = shape_rrect(eff) {
-        canvas.draw_rrect(rrect, &paint);
-    } else {
-        canvas.draw_rect(shape_rect(eff), &paint);
+    for fill in s.fills.iter().filter(|f| f.visible) {
+        let mut paint = skia_paint(&fill.paint, fill.opacity, eff.w, eff.h, flatten_gradients);
+        paint.set_blend_mode(skia_blend(fill.blend_mode));
+        paint.set_alpha_f(paint.alpha_f() * world_opacity);
+        canvas.draw_path(&path, &paint);
     }
 }
 
 /// Recursively paint a shape and its subtree into the tile canvas.
 ///
+/// * `pass` — the walk-wide read-only inputs (pool, modifiers, tile cell,
+///   LOD flatten flag).
 /// * `parent_matrix` — the parent's accumulated WORLD matrix (D10: matrices
 ///   compose hierarchically; includes any dragged ancestor's overlay).
 /// * `world_opacity` — accumulated ancestor opacity (multiplicative).
-/// * `tile_world` — the tile's world-space cell, for AABB culling.
 ///
 /// The node's WHOLE scope — body, clip, children — runs under one
 /// `save()` + `concat(local)`, so a frame's clip naturally rotates with the
@@ -240,14 +257,12 @@ fn draw_shape_fill(canvas: &Canvas, s: &Shape, eff: &EffectiveLocal, world_opaci
 /// the canvas matrix carries placement.
 fn paint_subtree(
     canvas: &Canvas,
-    pool: &ShapesPool,
-    modifiers: &Modifiers,
+    pass: &PaintPass,
     id: u32,
     parent_matrix: &Matrix,
     world_opacity: f32,
-    tile_world: &Rect,
 ) {
-    let Some(s) = pool.get(id) else {
+    let Some(s) = pass.pool.get(id) else {
         return;
     };
 
@@ -256,7 +271,7 @@ fn paint_subtree(
         return;
     }
 
-    let eff = modifiers.effective_local(s);
+    let eff = pass.modifiers.effective_local(s);
     let local = local_matrix(s, &eff);
     let world_matrix = *parent_matrix * local;
     let next_opacity = world_opacity * s.opacity;
@@ -266,7 +281,7 @@ fn paint_subtree(
     // A NON-clipping frame still recurses even if its own body misses the
     // tile — a child may land inside.
     let aabb = world_matrix.map_rect(shape_rect(&eff)).0;
-    let intersects = aabb.intersects(*tile_world);
+    let intersects = aabb.intersects(pass.tile_world);
 
     let clips = matches!(s.kind, Kind::Frame) && s.clip_content;
 
@@ -284,7 +299,7 @@ fn paint_subtree(
     canvas.concat(&local);
 
     if intersects {
-        draw_shape_fill(canvas, s, &eff, next_opacity);
+        draw_shape_fills(canvas, s, &eff, next_opacity, pass.flatten_gradients);
     }
 
     // Frame clip: pushed inside this node's matrix scope, so it rotates WITH
@@ -297,16 +312,8 @@ fn paint_subtree(
         }
     }
 
-    for &child in pool.children_of(id) {
-        paint_subtree(
-            canvas,
-            pool,
-            modifiers,
-            child,
-            &world_matrix,
-            next_opacity,
-            tile_world,
-        );
+    for &child in pass.pool.children_of(id) {
+        paint_subtree(canvas, pass, child, &world_matrix, next_opacity);
     }
 
     canvas.restore();
@@ -316,10 +323,11 @@ fn paint_subtree(
 ///
 /// Clears the tile to transparent, sets up the world→tile-device transform
 /// (`translate(-tile_origin) ∘ scale(scale·dpr)`, NO pan), then walks the pool
-/// roots→children DFS painting solid fills — composing each shape's WORLD
-/// matrix hierarchically (D10) from its ancestors' local matrices + the
+/// roots→children DFS painting each shape's fill list — composing each shape's
+/// WORLD matrix hierarchically (D10) from its ancestors' local matrices + the
 /// `modifiers` drag overlay — gated by mapped-AABB intersection with the tile
-/// and honoring frame `clip_content`.
+/// and honoring frame `clip_content`. The LOD solid-fills flag is computed
+/// HERE, once per tile, from `viewport.scale` (matrix §14 — Rust-owned).
 ///
 /// The walk is O(pool) per tile (see the module DRAW ORDER note): correctness
 /// of cross-tile parent clips + world accumulation needs the ancestor chain, so
@@ -344,11 +352,18 @@ pub fn paint_tile(
     canvas.translate((-(col as f32) * TILE_SIZE, -(row as f32) * TILE_SIZE));
     canvas.scale((factor, factor));
 
-    let tile_world = tile_world_rect(tile, factor);
+    let pass = PaintPass {
+        pool,
+        modifiers,
+        tile_world: tile_world_rect(tile, factor),
+        // STRICT below-threshold (`<`): exactly AT the threshold the gradient
+        // stays live. Raw per-tile compute — hysteresis is a TS-side concern.
+        flatten_gradients: viewport.scale < LOD_SOLID_FILLS,
+    };
 
     let identity = Matrix::new_identity();
     for &root in pool.children_of(ROOT_PARENT) {
-        paint_subtree(canvas, pool, modifiers, root, &identity, 1.0, &tile_world);
+        paint_subtree(canvas, &pass, root, &identity, 1.0);
     }
 
     canvas.restore();
@@ -357,7 +372,7 @@ pub fn paint_tile(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::paint_data::{BlendMode, GradientStop};
+    use crate::scene::paint_data::{BlendMode, Fill, GradientStop, Paint as PaintData};
     use crate::scene::shape::{Kind, Shape};
     use crate::testing::{assert_image_close, golden_update_requested};
     use skia_safe::{surfaces, EncodedImageFormat};
@@ -484,6 +499,18 @@ mod tests {
             skia_safe::image::CachingHint::Allow
         ));
         px
+    }
+
+    /// Per-channel closeness — blend/gradient composites are device-computed
+    /// (premul round-trips), so pixel pins carry a small tolerance.
+    fn assert_px_close(got: [u8; 4], want: [u8; 4], tol: i16, ctx: &str) {
+        for (i, (&g, &w)) in got.iter().zip(want.iter()).enumerate() {
+            let d = (g as i16 - w as i16).abs();
+            assert!(
+                d <= tol,
+                "{ctx}: channel {i} differs by {d} (got {got:?}, want {want:?})"
+            );
+        }
     }
 
     fn render_to_png() -> Vec<u8> {
@@ -792,10 +819,17 @@ mod tests {
         assert_eq!(read_px(&mut surface, 110, 110), [0, 0, 0, 0]);
     }
 
+    // ── B.3 multi-fill pass ──────────────────────────────────────────────
+
     #[test]
-    fn fallback_fill_picks_last_visible_fill() {
-        // Bottom solid red, top solid green → the LAST (topmost-painted) wins.
-        let fills = vec![
+    fn two_fills_paint_bottom_to_top_solid_then_gradient() {
+        // fill[0] solid opaque red; fill[1] linear blue gradient whose alpha
+        // ramps 0 → 1 left-to-right (angle 0 → start (0, h/2), end (w, h/2)).
+        // Painted bottom-to-top: out = blue·t + red·(1−t) at gradient t
+        // (straight-sRGB SrcOver; both stops pure blue, only alpha ramps).
+        let mut pool = ShapesPool::new();
+        let mut r = rect(1, 0, 0.0, 0.0, 200.0, 100.0, 0);
+        r.fills = vec![
             Fill {
                 visible: true,
                 blend_mode: BlendMode::Normal,
@@ -806,47 +840,157 @@ mod tests {
                 visible: true,
                 blend_mode: BlendMode::Normal,
                 opacity: 1.0,
-                paint: PaintData::Solid { rgba: 0x00FF00FF },
+                paint: PaintData::Linear {
+                    stops: vec![
+                        GradientStop { position: 0.0, rgba: 0x0000FF00 },
+                        GradientStop { position: 1.0, rgba: 0x0000FFFF },
+                    ],
+                    angle: 0.0,
+                },
             },
         ];
-        let c = fallback_fill_color(&fills).unwrap();
-        assert_eq!((c.r(), c.g(), c.b(), c.a()), (0, 255, 0, 255));
+        pool.upsert(r);
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
 
-        // An INVISIBLE topmost fill is skipped — the red below it wins.
-        let mut fills = fills;
-        fills[1].visible = false;
-        let c = fallback_fill_color(&fills).unwrap();
-        assert_eq!((c.r(), c.g(), c.b(), c.a()), (255, 0, 0, 255));
+        // (2,50): pixel center 2.5 → t = 0.0125 → r ≈ 252, b ≈ 3 (red shows).
+        assert_px_close(read_px(&mut surface, 2, 50), [252, 0, 3, 255], 3, "left: red below");
+        // (100,50): t = 0.5025 → the halfway composite.
+        assert_px_close(read_px(&mut surface, 100, 50), [127, 0, 128, 255], 3, "midpoint");
+        // (197,50): t = 0.9875 → blue covers.
+        assert_px_close(read_px(&mut surface, 197, 50), [3, 0, 252, 255], 3, "right: blue on top");
     }
 
     #[test]
-    fn fallback_fill_flattens_gradient_to_first_stop_and_folds_opacity() {
-        // Half-opacity linear gradient: first stop 0x00FF0080 (green, straight
-        // alpha 0x80) × fill opacity 0.5 → alpha round(0x80 × 0.5) = 0x40.
-        let fills = vec![Fill {
+    fn per_fill_blend_applies_in_array_order_not_pixi_grouping() {
+        // Anti-regression against PixiJS's blend GROUPING (known gap, matrix
+        // §2): fills must paint in ARRAY order. Background: opaque white rect.
+        // Top shape: fill[0] = multiply red, fill[1] = normal blue @ a=0x80.
+        //   ARRAY order: multiply(red, white) = red, then SrcOver blue@128
+        //     → (255·0.498, 0, 255·0.502) ≈ (127, 0, 128).
+        //   PIXI grouping (normal group first, multiply after): blue@128 over
+        //     white = (128, 128, 255), then multiply by red → (128, 0, 0) —
+        //     the blue channel (128 vs 0) is the discriminator.
+        let mut pool = ShapesPool::new();
+        pool.upsert(rect(1, 0, 0.0, 0.0, 200.0, 200.0, 0xFFFFFFFF));
+        let mut top = rect(2, 0, 0.0, 0.0, 100.0, 100.0, 0);
+        top.fills = vec![
+            Fill {
+                visible: true,
+                blend_mode: BlendMode::Multiply,
+                opacity: 1.0,
+                paint: PaintData::Solid { rgba: 0xFF0000FF },
+            },
+            Fill {
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                opacity: 1.0,
+                paint: PaintData::Solid { rgba: 0x0000FF80 },
+            },
+        ];
+        pool.upsert(top);
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        assert_px_close(
+            read_px(&mut surface, 50, 50),
+            [127, 0, 128, 255],
+            3,
+            "array-order blend composite",
+        );
+        // Outside the top shape the white background is untouched.
+        assert_px_close(read_px(&mut surface, 150, 150), [255, 255, 255, 255], 1, "bg");
+    }
+
+    #[test]
+    fn opacity_chain_world_times_fill_times_color_alpha() {
+        // Full chain pinned numerically: node opacity 0.5 × fill opacity 0.5
+        // × packed color alpha 0x80 (128/255) → 0.5·0.5·0.50196 = 0.12549
+        // → alpha byte ≈ 32.
+        let mut pool = ShapesPool::new();
+        let mut r = rect(1, 0, 0.0, 0.0, 100.0, 100.0, 0);
+        r.opacity = 0.5;
+        r.fills = vec![Fill {
             visible: true,
             blend_mode: BlendMode::Normal,
             opacity: 0.5,
-            paint: PaintData::Linear {
-                stops: vec![
-                    GradientStop { position: 0.0, rgba: 0x00FF0080 },
-                    GradientStop { position: 1.0, rgba: 0x0000FFFF },
-                ],
-                angle: 90.0,
-            },
+            paint: PaintData::Solid { rgba: 0xFF000080 },
         }];
-        let c = fallback_fill_color(&fills).unwrap();
-        assert_eq!((c.r(), c.g(), c.b(), c.a()), (0, 255, 0, 0x40));
+        pool.upsert(r);
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        assert_px_close(
+            read_px(&mut surface, 50, 50),
+            [255, 0, 0, 32],
+            3,
+            "world 0.5 × fill 0.5 × color 0x80",
+        );
+    }
 
-        // No visible fill (or a stop-less gradient) → nothing to paint.
-        assert!(fallback_fill_color(&[]).is_none());
-        let stopless = vec![Fill {
+    #[test]
+    fn invisible_fill_is_skipped_in_the_stack() {
+        // [visible red, INVISIBLE green]: the green never paints — center red.
+        let mut pool = ShapesPool::new();
+        let mut r = rect(1, 0, 0.0, 0.0, 100.0, 100.0, 0);
+        r.fills = vec![
+            Fill {
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                opacity: 1.0,
+                paint: PaintData::Solid { rgba: 0xFF0000FF },
+            },
+            Fill {
+                visible: false,
+                blend_mode: BlendMode::Normal,
+                opacity: 1.0,
+                paint: PaintData::Solid { rgba: 0x00FF00FF },
+            },
+        ];
+        pool.upsert(r);
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        assert_eq!(read_px(&mut surface, 50, 50), [255, 0, 0, 255]);
+    }
+
+    // ── B.3 LOD solid fills (matrix §14 — Rust computes from viewport.scale) ─
+
+    /// One left→right red→blue linear-gradient fill on a 200×200 rect.
+    fn gradient_scene() -> ShapesPool {
+        let mut pool = ShapesPool::new();
+        let mut r = rect(1, 0, 0.0, 0.0, 200.0, 200.0, 0);
+        r.fills = vec![Fill {
             visible: true,
             blend_mode: BlendMode::Normal,
             opacity: 1.0,
-            paint: PaintData::Linear { stops: vec![], angle: 0.0 },
+            paint: PaintData::Linear {
+                stops: vec![
+                    GradientStop { position: 0.0, rgba: 0xFF0000FF },
+                    GradientStop { position: 1.0, rgba: 0x0000FFFF },
+                ],
+                angle: 0.0,
+            },
         }];
-        assert!(fallback_fill_color(&stopless).is_none());
+        pool.upsert(r);
+        pool
+    }
+
+    #[test]
+    fn gradient_flattens_to_first_stop_below_lod_solid_fills() {
+        // viewport.scale = 0.3 < LOD_SOLID_FILLS (0.35): the gradient must
+        // paint as a SOLID of its first stop. Probe near the shape's RIGHT
+        // edge — device (55,30), center (55.5,30.5) → world x ≈ 185 →
+        // t = 0.925: a live gradient would be mostly blue here; the LOD
+        // flatten paints first-stop red.
+        let pool = gradient_scene();
+        let vp = Viewport { scale: 0.3, ..test_viewport() };
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &vp);
+        assert_eq!(read_px(&mut surface, 55, 30), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn gradient_stays_live_at_and_above_the_lod_threshold() {
+        // The flag is STRICT `scale < LOD_SOLID_FILLS`: exactly at the 0.35
+        // threshold the gradient still paints. Device (66,35), center
+        // (66.5,35.5) → world x = 190 → t = 0.95 → r ≈ 13, b ≈ 242.
+        let pool = gradient_scene();
+        let vp = Viewport { scale: 0.35, ..test_viewport() };
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &vp);
+        assert_px_close(read_px(&mut surface, 66, 35), [13, 0, 242, 255], 3, "live at threshold");
     }
 
     #[test]
