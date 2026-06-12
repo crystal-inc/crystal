@@ -69,11 +69,17 @@ export class DeltaSerializer {
     this.interned.clear();
     this.nextInternId = 1;
 
-    // DFS parents-before-children from the roots.
+    // DFS parents-before-children from the roots. Unsupported-kind nodes are
+    // skipped as WHOLE SUBTREES: emitting a child under a parent that is never
+    // upserted would intern a phantom parent id — the child would sit in an
+    // unreachable mirror bucket and LEAK when the skipped container is removed
+    // (the engine surfaces only the container's id; the reader's cascade can't
+    // find children of an id it never stored).
     const ordered: BaseNode[] = [];
     const visit = (id: string): void => {
       const node = this.graph.getNode(id);
       if (node === undefined) return;
+      if (!isSerializableKind(node.type)) return;
       ordered.push(node);
       for (const childId of this.graph.getChildIds(id)) visit(childId);
     };
@@ -120,16 +126,43 @@ export class DeltaSerializer {
         records.push({ op: OPS.REMOVE, removeId: id });
         continue;
       }
-      const rec = this.toUpsert(node);
-      if (rec !== null) records.push({ op: OPS.UPSERT, upsert: rec });
+      if (this.isSerializable(node)) {
+        const rec = this.toUpsert(node);
+        if (rec !== null) records.push({ op: OPS.UPSERT, upsert: rec });
+        continue;
+      }
+      // Present but NOT serializable — unsupported kind, or (re)parented under
+      // an unsupported-kind ancestor. If it was ever emitted, retire it: to the
+      // reader, leaving the serializable v1 scene IS a removal (the mirror must
+      // not keep painting it at its old location). Serializable descendants are
+      // cascaded out by the reader's recursive remove; their TS intern entries
+      // leak like the engine-cascade case above (same accepted v1 leak).
+      const staleId = this.interned.get(nodeId);
+      if (staleId !== undefined) {
+        this.interned.delete(nodeId);
+        records.push({ op: OPS.REMOVE, removeId: staleId });
+      }
     }
     return this.encode(records, 0);
   }
 
   /**
+   * Whether the node is inside the serializable v1 scene: its own kind AND
+   * every ancestor's kind must be in `KINDS` (the bulk DFS guarantees this by
+   * construction; the incremental path must re-check because a dirty id can be
+   * a node living under a skipped container).
+   */
+  private isSerializable(node: BaseNode): boolean {
+    if (!isSerializableKind(node.type)) return false;
+    return this.graph.getAncestors(node.id).every((a) => isSerializableKind(a.type));
+  }
+
+  /**
    * Map a node to an UPSERT record, or `null` when its type isn't in the v1
    * `KINDS` scope (text/ellipse/line/… — broader kinds arrive in phase 4).
-   * Skipped nodes are NOT interned and never reach the header count.
+   * Callers guarantee the PARENT chain is serializable (bulk: subtree DFS;
+   * incremental: `isSerializable`), so the `parentId` interned here always
+   * refers to a node the reader stores — no phantom parents.
    */
   private toUpsert(node: BaseNode): UpsertRecord | null {
     const kind: number | undefined = KINDS[node.type as keyof typeof KINDS];
@@ -191,6 +224,11 @@ export class DeltaSerializer {
 type EmittedRecord =
   | { op: typeof OPS.UPSERT; upsert: UpsertRecord }
   | { op: typeof OPS.REMOVE; removeId: number };
+
+/** Whether a node type is in the v1 wire vocabulary (`rect` / `frame`). */
+function isSerializableKind(type: BaseNode['type']): boolean {
+  return KINDS[type as keyof typeof KINDS] !== undefined;
+}
 
 /**
  * Pack the FIRST visible solid fill into a u32, byte order **0xRRGGBBAA**

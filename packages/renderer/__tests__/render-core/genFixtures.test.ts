@@ -56,14 +56,24 @@ function bufToBytes(buf: ArrayBuffer): Uint8Array {
   return new Uint8Array(buf);
 }
 
+/** Fail loudly on a missing committed fixture (outside UPDATE_FIXTURES=1) — a
+ * deleted file must not silently regenerate-and-pass. */
+function assertCommitted(path: string, file: string): void {
+  expect(
+    existsSync(path),
+    `missing committed fixture ${file} — run with UPDATE_FIXTURES=1 to (re)generate`,
+  ).toBe(true);
+}
+
 /** Write (UPDATE) or drift-check a single fixture file's bytes. */
 function reconcileBinary(file: string, bytes: Uint8Array): void {
   const path = resolve(FIXTURES_DIR, file);
-  if (UPDATE || !existsSync(path)) {
+  if (UPDATE) {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, bytes);
     return;
   }
+  assertCommitted(path, file);
   const committed = new Uint8Array(readFileSync(path));
   expect(Buffer.from(committed).equals(Buffer.from(bytes)), `drift in ${file}`).toBe(true);
 }
@@ -71,11 +81,12 @@ function reconcileBinary(file: string, bytes: Uint8Array): void {
 /** Write (UPDATE) or drift-check a single fixture's expected JSON. */
 function reconcileJson(file: string, json: string): void {
   const path = resolve(FIXTURES_DIR, file);
-  if (UPDATE || !existsSync(path)) {
+  if (UPDATE) {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, `${json}\n`);
     return;
   }
+  assertCommitted(path, file);
   const committed = readFileSync(path, 'utf8').trim();
   expect(committed, `drift in ${file}`).toBe(json);
 }

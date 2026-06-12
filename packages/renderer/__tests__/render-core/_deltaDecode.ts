@@ -25,6 +25,7 @@ import {
   KINDS,
   UPSERT_FLAGS,
   DELTA_VERSION,
+  DELTA_MAGIC_LE,
 } from '../../src/render-core/generated/deltaLayout';
 
 /** Lowercase kind string, keyed by the numeric kind byte (inverse of KINDS). */
@@ -120,6 +121,10 @@ export class DecodedPool {
 /** Apply a single delta buffer onto `pool` (BULK clears first). */
 export function applyDeltaToPool(pool: DecodedPool, buf: ArrayBuffer): void {
   const view = new DataView(buf);
+  const magic = view.getUint32(0, true);
+  if (magic !== DELTA_MAGIC_LE) {
+    throw new Error(`unexpected delta magic 0x${magic.toString(16)}`);
+  }
   const version = view.getUint16(4, true);
   if (version !== DELTA_VERSION) {
     throw new Error(`unexpected delta version ${version}`);
