@@ -42,7 +42,7 @@ use skia_safe::{
 // ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
 use render_core::delta::generated_layout_v2::ZOOM_LADDER;
 use render_core::render::{paint_tile, run_frame, Clock, FrameType, Viewport};
-use render_core::scene::apply_delta::apply_delta;
+use render_core::scene::apply_delta_v2::apply_delta_v2;
 use render_core::scene::modifiers::Modifiers;
 use render_core::scene::shapes_pool::{local_affine, Affine, ShapesPool};
 use render_core::tiles::grid::{world_to_tiles, Bounds, Tile, TileGrid, TileRange, TILE_SIZE};
@@ -265,8 +265,8 @@ pub extern "C" fn draw_frame(x: f32, y: f32) {
 /// # Safety
 /// `ptr`/`len` must describe a valid byte range inside the WASM linear memory
 /// for the duration of the call (the JS side writes it via `HEAPU8` before
-/// calling). A malformed delta returns without re-indexing (apply_delta fails
-/// fast; header-level failures don't mutate the pool).
+/// calling). A malformed delta returns without re-indexing (apply_delta_v2
+/// fails fast; header-level failures don't mutate the pool).
 #[no_mangle]
 pub extern "C" fn apply_deltas(ptr: *const u8, len: usize) {
     if ptr.is_null() || len == 0 {
@@ -275,7 +275,7 @@ pub extern "C" fn apply_deltas(ptr: *const u8, len: usize) {
     let buf = unsafe { std::slice::from_raw_parts(ptr, len) };
     STATE.with(|s| {
         if let Some(state) = s.borrow_mut().as_mut() {
-            let Ok(applied) = apply_delta(&mut state.pool, buf) else {
+            let Ok(applied) = apply_delta_v2(&mut state.pool, buf) else {
                 return;
             };
 
@@ -294,13 +294,31 @@ pub extern "C" fn apply_deltas(ptr: *const u8, len: usize) {
                 return;
             }
 
-            // Incremental: O(touched subtrees), not O(scene).
+            // Incremental: O(touched subtrees), not O(scene) — EXCEPT a
+            // root-level REORDER (parent 0), which degenerates to O(scene)
+            // below; acceptable until reorder records carry the moved-id set.
             for id in &applied.removed {
                 state.grid.remove(*id);
                 state.tracked_ids.remove(id);
             }
             for id in &applied.upserted {
                 update_subtree_tiles(state, *id);
+            }
+            // REORDER changes paint order only (membership + geometry untouched),
+            // so the affected children's tiles must re-rasterize to show the new
+            // z-order. Re-deriving each reordered parent's subtree re-dirties
+            // exactly those tiles (`grid.update` dirties even on an unchanged
+            // range). Parent 0 = the root sentinel (not a pool shape) — walk the
+            // roots themselves instead.
+            for parent in &applied.reordered {
+                if *parent == 0 {
+                    let roots: Vec<u32> = state.pool.roots().to_vec();
+                    for root in roots {
+                        update_subtree_tiles(state, root);
+                    }
+                } else {
+                    update_subtree_tiles(state, *parent);
+                }
             }
             // NOTE: incremental ranges are derived at the LIVE viewport scale. If a
             // delta lands MID-ZOOM (grid baked at a stale band) the touched entries
