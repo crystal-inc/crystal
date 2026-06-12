@@ -40,7 +40,7 @@ use skia_safe::{
 use render_core::render::{paint_tile, run_frame, Clock, FrameType, Viewport};
 use render_core::scene::apply_delta::apply_delta;
 use render_core::scene::modifiers::Modifiers;
-use render_core::scene::shapes_pool::ShapesPool;
+use render_core::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use render_core::tiles::grid::{world_to_tiles, Bounds, Tile, TileGrid, TileRange, TILE_SIZE};
 use render_core::tiles::pending::PendingTiles;
 use render_core::tiles::pool::TexturePool;
@@ -58,6 +58,16 @@ extern "C" {
 /// Per-frame node-batch granularity for the timeslice clock check (mirrors
 /// Penpot's `node_batch_threshold`).
 const NODE_BATCH: usize = 16;
+
+/// Stencil-buffer bit depth of the on-screen render target. MUST match the
+/// JS-side WebGL context creation (`getContext('webgl2', { stencil: true })` —
+/// see `loadRenderCore.ts`), or `wrap_backend_render_target` fails.
+const SCREEN_STENCIL_BITS: usize = 8;
+
+/// The neutral page background the screen is cleared to each frame (also used
+/// by the legacy `draw_frame` GL smoke). The stale-scale blit can under-cover
+/// the screen mid-zoom, so the clear is what shows at the margins.
+const CLEAR_COLOR: Color = Color::new(0xFFF6F7F8); // rgb(246, 247, 248)
 
 /// The quantized zoom ladder. A scale that crosses from one band to another is a
 /// new coordinate space (tile assignment depends on `scale × dpr`), so the grid
@@ -183,7 +193,8 @@ pub extern "C" fn init_gl(width: i32, height: i32) -> i32 {
         format: gpu::gl::Format::RGBA8.into(),
         ..Default::default()
     };
-    let target = gpu::backend_render_targets::make_gl((width, height), 0, 8, fb_info);
+    let target =
+        gpu::backend_render_targets::make_gl((width, height), 0, SCREEN_STENCIL_BITS, fb_info);
     let Some(screen) = gpu::surfaces::wrap_backend_render_target(
         &mut ctx,
         &target,
@@ -227,7 +238,7 @@ pub extern "C" fn draw_frame(x: f32, y: f32) {
     STATE.with(|s| {
         if let Some(state) = s.borrow_mut().as_mut() {
             let canvas = state.screen.canvas();
-            canvas.clear(Color::from_rgb(246, 247, 248));
+            canvas.clear(CLEAR_COLOR);
             let mut paint = Paint::default();
             paint.set_color(Color::from_rgb(13, 153, 255));
             paint.set_anti_alias(true);
@@ -238,13 +249,18 @@ pub extern "C" fn draw_frame(x: f32, y: f32) {
 }
 
 /// Apply a TS delta buffer (`ptr`/`len` into the WASM heap) onto the scene pool,
-/// then re-index the touched shapes' tiles. Single-source dirty: the tile grid's
-/// `update` is what marks tiles dirty — there is NO second diff pass.
+/// then re-index ONLY the touched shapes' tiles (plus their descendants — a
+/// moved/reparented container shifts every descendant's WORLD position, and the
+/// delta carries only the changed node; same pattern as the engine-side
+/// SpatialIndexSystem). A BULK buffer rebuilds the grid from scratch. Single-
+/// source dirty: the tile grid's `update`/`remove` is what marks tiles dirty —
+/// there is NO second diff pass.
 ///
 /// # Safety
 /// `ptr`/`len` must describe a valid byte range inside the WASM linear memory
 /// for the duration of the call (the JS side writes it via `HEAPU8` before
-/// calling). A malformed delta returns without mutating (apply_delta fails fast).
+/// calling). A malformed delta returns without re-indexing (apply_delta fails
+/// fast; header-level failures don't mutate the pool).
 #[no_mangle]
 pub extern "C" fn apply_deltas(ptr: *const u8, len: usize) {
     if ptr.is_null() || len == 0 {
@@ -253,32 +269,46 @@ pub extern "C" fn apply_deltas(ptr: *const u8, len: usize) {
     let buf = unsafe { std::slice::from_raw_parts(ptr, len) };
     STATE.with(|s| {
         if let Some(state) = s.borrow_mut().as_mut() {
-            if apply_delta(&mut state.pool, buf).is_err() {
-                // Fail-fast: a bad buffer leaves the pool as apply_delta left it
-                // (header failures don't mutate). Nothing to re-index.
+            let Ok(applied) = apply_delta(&mut state.pool, buf) else {
+                return;
+            };
+
+            if applied.bulk {
+                // Full reset: new id space, new scene — rebuild the grid wholesale
+                // and drop any Partial continuation (it was scheduled against the
+                // previous scene's dirty set).
+                state.grid = TileGrid::new();
+                state.tracked_ids.clear();
+                state.pending = None;
+                reindex_grid(state);
+                // The rebuild indexes at the LIVE viewport scale, so the grid is
+                // now baked at the current band — sync the debounce state so the
+                // settle reindex in `render` doesn't redo it.
+                state.baked_step = state.zoom_step;
                 return;
             }
-            // Re-derive every shape's tiles from the (post-delta) pool. apply_delta
-            // can BULK-reset, reparent, or remove, so rebuilding the grid from the
-            // live pool is the simplest correct re-sync — the grid's update/insert
-            // marks the union of old+new tiles dirty for us.
-            reindex_grid(state);
-            // `reindex_grid` indexes at the LIVE viewport scale, so after a delta the
-            // grid is baked at the current band. Sync the debounce state so `render`
-            // doesn't then treat the band as stale and immediately blow away this
-            // fresh index with a redundant settle reindex.
-            state.baked_step = state.zoom_step;
+
+            // Incremental: O(touched subtrees), not O(scene).
+            for id in &applied.removed {
+                state.grid.remove(*id);
+                state.tracked_ids.remove(id);
+            }
+            for id in &applied.upserted {
+                update_subtree_tiles(state, *id);
+            }
+            // NOTE: incremental ranges are derived at the LIVE viewport scale. If a
+            // delta lands MID-ZOOM (grid baked at a stale band) the touched entries
+            // mix spaces until the settle reindex rebuilds everything — the same
+            // accepted mid-sweep caveat as the stale-scale blit (see `render`).
         }
     });
 }
 
-/// Rebuild the tile grid from the current pool + viewport scale/dpr. Inserts/
-/// updates every live shape (marking its tiles dirty) and removes ids the pool
-/// no longer knows about (dirtying their vacated tiles).
+/// Rebuild the tile grid from the current pool + viewport scale/dpr: drop ids
+/// the pool no longer knows about (dirtying their vacated tiles), then re-derive
+/// every root subtree. Used for BULK resets and the zoom-settle reindex; the
+/// incremental delta path touches only the affected subtrees instead.
 fn reindex_grid(state: &mut RenderState) {
-    let scale = state.viewport.scale;
-    let dpr = state.viewport.dpr;
-
     let live: std::collections::HashSet<u32> = state.pool.ids().collect();
 
     // Drop ids that left the pool since the last index — their old tiles become
@@ -294,29 +324,67 @@ fn reindex_grid(state: &mut RenderState) {
         state.tracked_ids.remove(&id);
     }
 
-    // Insert/update every live shape's tiles (respecting an active drag overlay).
-    for id in &live {
-        let Some(shape) = state.pool.get(*id) else {
+    // (Re)derive every live shape's tiles, walking each root subtree so WORLD
+    // positions accumulate ancestor offsets.
+    let roots: Vec<u32> = state.pool.roots().to_vec();
+    for root in roots {
+        update_subtree_tiles(state, root);
+    }
+}
+
+/// Re-derive tile ranges for `root` and every descendant, at the LIVE viewport
+/// scale/dpr. World position = accumulated ancestor local offsets (engine
+/// model) + accumulated drag-overlay translations (a dragged container carries
+/// its children — mirrors the paint walk). The grid's `update` dirties the
+/// union of each shape's old + new tiles.
+fn update_subtree_tiles(state: &mut RenderState, root: u32) {
+    let scale = state.viewport.scale;
+    let dpr = state.viewport.dpr;
+
+    // Drag translation inherited from ancestors ABOVE the walk root (the walk
+    // itself accumulates from `root` down). Hop cap mirrors `world_xy`'s
+    // malformed-cycle guard.
+    let (mut inherited_dx, mut inherited_dy) = (0.0f32, 0.0f32);
+    let mut ancestor = state.pool.get(root).map(|s| s.parent).unwrap_or(ROOT_PARENT);
+    let mut hops = 0usize;
+    while ancestor != ROOT_PARENT && hops < 10_000 {
+        let (tx, ty) = state.modifiers.translation(ancestor);
+        inherited_dx += tx;
+        inherited_dy += ty;
+        ancestor = state.pool.get(ancestor).map(|s| s.parent).unwrap_or(ROOT_PARENT);
+        hops += 1;
+    }
+
+    let mut stack: Vec<(u32, f32, f32)> = vec![(root, inherited_dx, inherited_dy)];
+    while let Some((id, inh_dx, inh_dy)) = stack.pop() {
+        let Some((world_x, world_y)) = state.pool.world_xy(id) else {
             continue;
         };
-        // The modifier overlay shifts a dragged shape's top-left; its tiles must
-        // track the dragged position so the dirty set covers where it now sits.
-        let (x, y) = state
-            .modifiers
-            .effective_xy(&state.pool, *id)
-            .unwrap_or((shape.x, shape.y));
+        let (w, h) = {
+            let Some(shape) = state.pool.get(id) else {
+                continue;
+            };
+            (shape.w, shape.h)
+        };
+        let (own_tx, own_ty) = state.modifiers.translation(id);
+        let (dx, dy) = (inh_dx + own_tx, inh_dy + own_ty);
+
         let range = world_to_tiles(
             &Bounds {
-                x,
-                y,
-                w: shape.w,
-                h: shape.h,
+                x: world_x + dx,
+                y: world_y + dy,
+                w,
+                h,
             },
             scale,
             dpr,
         );
-        state.grid.update(*id, range);
-        state.tracked_ids.insert(*id);
+        state.grid.update(id, range);
+        state.tracked_ids.insert(id);
+
+        for &child in state.pool.children_of(id) {
+            stack.push((child, dx, dy));
+        }
     }
 }
 
@@ -382,52 +450,28 @@ pub extern "C" fn set_viewport(x: f32, y: f32, scale: f32, w: f32, h: f32, dpr: 
 }
 
 /// Set a translation overlay on a shape (presence drag, no graph delta). The
-/// next `render` reads the effective position for the affected tiles.
+/// dragged shape's subtree is re-indexed so the dirty footprint follows the
+/// drag — old tiles vacated, new tiles dirtied, children carried along (the
+/// paint walk inherits the overlay the same way).
 #[no_mangle]
 pub extern "C" fn set_modifier(id: u32, tx: f32, ty: f32) {
     STATE.with(|s| {
         if let Some(state) = s.borrow_mut().as_mut() {
             state.modifiers.set_modifier(id, tx, ty);
-            // Re-index the dragged shape's tiles so its dirty footprint follows
-            // the drag (old tiles vacated, new tiles dirtied).
-            if let Some(shape) = state.pool.get(id) {
-                let (x, y) = state
-                    .modifiers
-                    .effective_xy(&state.pool, id)
-                    .unwrap_or((shape.x, shape.y));
-                let (w, h) = (shape.w, shape.h);
-                let range = world_to_tiles(
-                    &Bounds { x, y, w, h },
-                    state.viewport.scale,
-                    state.viewport.dpr,
-                );
-                state.grid.update(id, range);
-            }
+            update_subtree_tiles(state, id);
         }
     });
 }
 
-/// End a gesture: clear the translation overlays and re-dirty the affected
-/// shapes' tiles so they re-rasterize against their committed positions.
+/// End a gesture: clear the translation overlays and re-derive the affected
+/// subtrees' tiles so they re-rasterize against their committed positions.
 #[no_mangle]
 pub extern "C" fn clean_modifiers() {
     STATE.with(|s| {
         if let Some(state) = s.borrow_mut().as_mut() {
             let dirty_ids = state.modifiers.clean();
             for id in dirty_ids {
-                if let Some(shape) = state.pool.get(id) {
-                    let range = world_to_tiles(
-                        &Bounds {
-                            x: shape.x,
-                            y: shape.y,
-                            w: shape.w,
-                            h: shape.h,
-                        },
-                        state.viewport.scale,
-                        state.viewport.dpr,
-                    );
-                    state.grid.update(id, range);
-                }
+                update_subtree_tiles(state, id);
             }
         }
     });
@@ -436,7 +480,9 @@ pub extern "C" fn clean_modifiers() {
 /// Run one timesliced frame: schedule dirty/visible-uncached tiles, paint as many
 /// as the budget allows into per-tile GPU surfaces, then blit every visible tile
 /// onto the screen. Returns `0` for a Full frame (schedule drained), `1` for a
-/// Partial frame (budget hit; the continuation is carried to the next call).
+/// Partial frame (budget hit; the continuation is carried to the next call), and
+/// `-1` when the core is uninitialized (`init_gl` not called / failed) — callers
+/// must treat a negative return as "not ready", NOT as a Partial to re-arm on.
 ///
 /// The budget is measured by the internal monotonic `MonotonicClock`
 /// (`emscripten_get_now()`), which advances during this synchronous call. The
@@ -448,7 +494,7 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
     STATE.with(|s| {
         let mut binding = s.borrow_mut();
         let Some(state) = binding.as_mut() else {
-            return 1;
+            return -1;
         };
 
         // DEBOUNCED ZOOM RE-TILING. The reindex that USED to fire synchronously in
@@ -519,13 +565,13 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
             let ctx = &mut state.ctx;
             let textures = &mut state.textures;
             let pool = &state.pool;
-            let grid = &state.grid;
+            let modifiers = &state.modifiers;
             let viewport = &state.viewport;
             let bake_factors = &mut state.bake_factors;
             let bake_factor = viewport.factor();
             let clock = MonotonicClock;
             run_frame(&mut pending, budget_ms, &clock, NODE_BATCH, |tile| {
-                paint_one_tile(ctx, textures, pool, grid, viewport, tile);
+                paint_one_tile(ctx, textures, pool, modifiers, viewport, tile);
                 // Record (or refresh) the factor this tile was baked at, so the
                 // stale-scale blit knows its world→device mapping. If the bake
                 // skipped (GPU alloc failure → tile still uncached) we still stamp
@@ -539,7 +585,7 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
         // baked world rect to the current device rect (current pan + continuous
         // scale × dpr), so tiles baked at a different scale still fill the screen
         // (stretched) — never a blank frame mid-zoom.
-        blit_visible(state, &visible);
+        blit_visible(state);
         state.ctx.flush_and_submit();
 
         // Prune `bake_factors` to the pool's live keys: the LRU may have evicted
@@ -573,7 +619,7 @@ fn paint_one_tile(
     ctx: &mut gpu::DirectContext,
     textures: &mut TexturePool<Surface>,
     pool: &ShapesPool,
-    grid: &TileGrid,
+    modifiers: &Modifiers,
     viewport: &Viewport,
     tile: Tile,
 ) {
@@ -608,7 +654,7 @@ fn paint_one_tile(
 
     // Paint into the (now-present) tile surface.
     if let Some(surface) = textures.get_mut(tile) {
-        paint_tile(surface.canvas(), tile, pool, grid, viewport);
+        paint_tile(surface.canvas(), tile, pool, modifiers, viewport);
     }
 }
 
@@ -644,9 +690,10 @@ fn paint_one_tile(
 /// use `Surface::draw` here because it composites at 1:1 device offset only, with
 /// no scale-stretch; `draw_image_rect` maps the tile image into an arbitrary dest
 /// rect, which is what the stale-scale stretch needs.)
-fn blit_visible(state: &mut RenderState, visible: &TileRange) {
-    let _ = visible; // stale-blit composes ALL cached tiles, culled to screen below.
-
+fn blit_visible(state: &mut RenderState) {
+    // The stale-blit composes ALL cached tiles (any bake factor), culled to the
+    // screen rect below — a "visible tiles" range in the CURRENT space wouldn't
+    // cover stale-factor tiles anyway.
     let vp = state.viewport;
     let current_factor = vp.factor();
     // Pan offset in DEVICE pixels: world pan × current factor.

@@ -33,11 +33,29 @@ pub enum DeltaError {
     Truncated,
 }
 
+/// What a successfully applied delta touched — the consumer (the tile-grid
+/// re-sync in `wasm_api`) uses this to update ONLY the affected ids instead of
+/// re-deriving the whole pool per delta.
+#[derive(Debug, Default, PartialEq)]
+pub struct AppliedDelta {
+    /// The buffer carried the BULK flag — the pool was fully reset, so the
+    /// consumer must rebuild its derived state from scratch (the per-id lists
+    /// below are still filled, but a full rebuild is the simpler contract).
+    pub bulk: bool,
+    /// Ids UPSERTed by this buffer (inserted or updated), in record order.
+    pub upserted: Vec<u32>,
+    /// Ids removed by this buffer — each REMOVE record's id PLUS the cascaded
+    /// descendants the pool dropped with it.
+    pub removed: Vec<u32>,
+}
+
 /// Validate the header, then apply every record to `pool`. A BULK header clears
 /// the pool first (full reset). Returns `Err` without leaving the pool in a
 /// partially-applied state for header-level failures (magic/version), since
-/// those are checked before any mutation.
-pub fn apply_delta(pool: &mut ShapesPool, buf: &[u8]) -> Result<(), DeltaError> {
+/// those are checked before any mutation. NOTE: a RECORD-level failure (unknown
+/// op/kind, truncated body) mid-buffer leaves the records before it applied —
+/// fail-fast callers are expected to re-bulk after an error.
+pub fn apply_delta(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta, DeltaError> {
     if buf.len() < HEADER_SIZE {
         return Err(DeltaError::Truncated);
     }
@@ -68,9 +86,15 @@ pub fn apply_delta(pool: &mut ShapesPool, buf: &[u8]) -> Result<(), DeltaError> 
     let flags = u16::from_le_bytes([buf[HEADER_OFFSET_FLAGS], buf[HEADER_OFFSET_FLAGS + 1]]);
 
     // BULK = full reset: drop everything before applying the new buffer.
-    if flags & HEADER_FLAG_BULK != 0 {
+    let bulk = flags & HEADER_FLAG_BULK != 0;
+    if bulk {
         pool.clear();
     }
+
+    let mut applied = AppliedDelta {
+        bulk,
+        ..AppliedDelta::default()
+    };
 
     let mut cursor = HEADER_SIZE;
     for _ in 0..count {
@@ -104,6 +128,7 @@ pub fn apply_delta(pool: &mut ShapesPool, buf: &[u8]) -> Result<(), DeltaError> 
                     corner_radius: rec.corner_radius,
                 };
                 pool.upsert(shape);
+                applied.upserted.push(rec.id);
                 cursor = body_off + UPSERT_SIZE;
             }
             OP_REMOVE => {
@@ -116,7 +141,7 @@ pub fn apply_delta(pool: &mut ShapesPool, buf: &[u8]) -> Result<(), DeltaError> 
                     buf[body_off + 2],
                     buf[body_off + 3],
                 ]);
-                pool.remove(id);
+                applied.removed.extend(pool.remove(id));
                 cursor = body_off + REMOVE_SIZE;
             }
             // Any other op (including reserved OP_REORDER) is fatal: we can't
@@ -125,7 +150,7 @@ pub fn apply_delta(pool: &mut ShapesPool, buf: &[u8]) -> Result<(), DeltaError> 
         }
     }
 
-    Ok(())
+    Ok(applied)
 }
 
 #[cfg(test)]
@@ -307,6 +332,26 @@ mod tests {
         assert!(pool.get(2).is_none());
         assert_eq!(pool.children_of(1), &[] as &[u32]);
         assert_eq!(pool.roots(), &[] as &[u32]);
+    }
+
+    #[test]
+    fn reports_upserted_and_cascaded_removed_ids() {
+        let mut pool = ShapesPool::new();
+        let applied = apply_delta(&mut pool, &test_buffer_frame_with_child()).unwrap();
+        assert!(applied.bulk);
+        assert_eq!(applied.upserted, vec![1, 2]);
+        assert!(applied.removed.is_empty());
+
+        // REMOVE of the frame reports the frame AND its cascaded child.
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, false);
+        write_remove(&mut buf, 1);
+        let applied = apply_delta(&mut pool, &buf).unwrap();
+        assert!(!applied.bulk);
+        assert!(applied.upserted.is_empty());
+        let mut removed = applied.removed;
+        removed.sort_unstable();
+        assert_eq!(removed, vec![1, 2]);
     }
 
     #[test]
