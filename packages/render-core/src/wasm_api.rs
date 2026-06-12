@@ -37,6 +37,14 @@ use skia_safe::{
 // NOTE: this module is compiled into the BINARY crate (`src/main.rs`), which
 // references the library crate by name (`render_core`), NOT as `crate::`. See
 // the comment in main.rs for why wasm_api lives in the bin.
+// The quantized zoom ladder — GENERATED from schema/delta-v2.json (shared with
+// the TS shell's LOD_LADDER; the deltaLayoutV2 test drift-guards the two). A
+// scale that crosses from one band to another is a new coordinate space (tile
+// assignment depends on `scale × dpr`), so the grid is rebuilt at the new step
+// and the new-step tiles re-bake incrementally. The old-step textures are KEPT
+// for the stale-scale blit (Chrome-cc model). Within a band, pan only changes
+// which tiles are of interest.
+use render_core::delta::generated_layout_v2::ZOOM_LADDER;
 use render_core::render::{paint_tile, run_frame, Clock, FrameType, Viewport};
 use render_core::scene::apply_delta::apply_delta;
 use render_core::scene::modifiers::Modifiers;
@@ -68,13 +76,6 @@ const SCREEN_STENCIL_BITS: usize = 8;
 /// by the legacy `draw_frame` GL smoke). The stale-scale blit can under-cover
 /// the screen mid-zoom, so the clear is what shows at the margins.
 const CLEAR_COLOR: Color = Color::new(0xFFF6F7F8); // rgb(246, 247, 248)
-
-/// The quantized zoom ladder. A scale that crosses from one band to another is a
-/// new coordinate space (tile assignment depends on `scale × dpr`), so the grid
-/// is rebuilt at the new step and the new-step tiles re-bake incrementally. The
-/// old-step textures are KEPT for the stale-scale blit (Chrome-cc model). Within
-/// a band, pan only changes which tiles are of interest.
-const ZOOM_LADDER: [f32; 7] = [0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
 
 /// Relative epsilon for "the zoom scale didn't change this frame". Compared as
 /// `(new / last).ln().abs()` so the threshold is scale-invariant (a 0.5% step
