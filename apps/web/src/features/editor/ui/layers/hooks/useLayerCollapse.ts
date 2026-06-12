@@ -1,6 +1,24 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
+import type { BaseNode } from '@repo/engine/nodes'
+import { useSceneStore } from '@/features/editor/core/stores/scene'
 
-/** Manages the set of collapsed layer node IDs. */
+/**
+ * Every node id that is a parent of at least one other node. Collapsing all of
+ * them leaves only depth-0 roots visible in the tree (deeper rows stay hidden
+ * until the user expands an ancestor).
+ */
+export function computeInitialCollapsedIds(
+  nodes: ReadonlyMap<string, BaseNode>,
+): Set<string> {
+  const parents = new Set<string>()
+  for (const node of nodes.values()) {
+    if (node.parentId) parents.add(node.parentId)
+  }
+  return parents
+}
+
+/** Manages the set of collapsed layer node IDs. Seeds "only roots visible"
+ *  once per page (when the graph first has nodes). */
 export function useLayerCollapse() {
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set())
 
@@ -11,6 +29,25 @@ export function useLayerCollapse() {
       return next
     })
   }, [])
+
+  // Seed-once per graph: collapse all parents so only roots show on first load.
+  // The graph hydrates asynchronously, so `graph` identity can be set BEFORE its
+  // nodes exist — the first run then sees an empty map. We key the effect on the
+  // structural version too, so it re-fires as nodes hydrate; the `seededGraphRef`
+  // guard ensures we seed exactly once per graph (the first non-empty run) and
+  // never re-collapse after the user has expanded rows. On page switch `graph`
+  // re-points and we re-seed for the new page.
+  const graph = useSceneStore((s) => s.graph)
+  const version = useSceneStore((s) => s.graph?.getVersion())
+  const seededGraphRef = useRef<unknown>(null)
+  useEffect(() => {
+    if (!graph) return
+    if (seededGraphRef.current === graph) return
+    const nodes = graph.getAllNodes()
+    if (nodes.size === 0) return
+    setCollapsedIds(computeInitialCollapsedIds(nodes))
+    seededGraphRef.current = graph
+  }, [graph, version])
 
   return { collapsedIds, setCollapsedIds, toggleCollapse }
 }
