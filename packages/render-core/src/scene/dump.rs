@@ -18,6 +18,14 @@ fn kind_str(kind: &Kind) -> &'static str {
     match kind {
         Kind::Rect => "rect",
         Kind::Frame => "frame",
+        // v2 kinds — never emitted by the v1 fixtures, named for completeness.
+        Kind::Ellipse => "ellipse",
+        Kind::Line => "line",
+        Kind::Arrow => "arrow",
+        Kind::Path => "path",
+        Kind::Slice => "slice",
+        Kind::Section => "section",
+        Kind::Image => "image",
     }
 }
 
@@ -86,16 +94,7 @@ mod tests {
             id,
             parent,
             kind,
-            x: 0.0,
-            y: 0.0,
-            w: 0.0,
-            h: 0.0,
-            rotation: 0.0,
-            opacity: 1.0,
-            visible: true,
-            clip_content: false,
-            fill_rgba: 0,
-            corner_radius: [0.0; 4],
+            ..Shape::default()
         }
     }
 

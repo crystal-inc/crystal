@@ -347,12 +347,8 @@ mod tests {
             y,
             w,
             h,
-            rotation: 0.0,
-            opacity: 1.0,
-            visible: true,
-            clip_content: false,
             fill_rgba: fill,
-            corner_radius: [0.0; 4],
+            ..Shape::default()
         }
     }
 
@@ -365,12 +361,8 @@ mod tests {
             y,
             w,
             h,
-            rotation: 0.0,
-            opacity: 1.0,
-            visible: true,
-            clip_content: false,
             fill_rgba: fill,
-            corner_radius: [0.0; 4],
+            ..Shape::default()
         }
     }
 
