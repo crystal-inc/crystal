@@ -9,7 +9,9 @@ mod frame;
 pub mod geometry;
 pub mod paint;
 pub mod paints;
+pub mod strokes;
 
 pub use frame::{run_frame, Clock, FrameType};
 pub use paint::{paint_tile, Viewport};
 pub use paints::{skia_blend, skia_paint};
+pub use strokes::{draw_shape_strokes, draw_shape_strokes_dashed, DashPattern};
