@@ -8,10 +8,23 @@ describe('buildBenchScene', () => {
     buildBenchScene(graph, 'mixed-1k');
     const all = [...graph.getAllNodes().values()];
     const frames = all.filter((n) => n.type === 'frame');
-    expect(graph.getRootIds().length).toBe(1000);
+    // 1000 grid nodes + the 5-node all-kinds showcase row (B.7).
+    expect(graph.getRootIds().length).toBe(1000 + 5);
     expect(frames.length).toBe(50); // 5% of 1000
-    expect(all.length).toBe(1000 + 50 * 10);
+    // grid (1000) + 50 frames × 10 children + showcase (5 roots + 1 section child)
+    expect(all.length).toBe(1000 + 50 * 10 + 6);
     expect(all.filter((n) => n.type === 'text').length).toBe(100);
+  });
+  it('S1: showcase row contains one node of each non-grid kind', () => {
+    const graph = createStandaloneSceneGraph();
+    buildBenchScene(graph, 'mixed-1k');
+    const all = [...graph.getAllNodes().values()];
+    for (const type of ['ellipse', 'line', 'arrow', 'path', 'section'] as const) {
+      expect(all.filter((n) => n.type === type).length, type).toBe(1);
+    }
+    // The section holds exactly one child (the stick-out rect).
+    const section = all.find((n) => n.type === 'section');
+    expect(graph.getChildIds(section!.id).length).toBe(1);
   });
   it('is deterministic (same seed → same transforms AND fills)', () => {
     const a = createStandaloneSceneGraph();

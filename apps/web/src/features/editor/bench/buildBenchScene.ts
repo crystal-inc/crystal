@@ -1,6 +1,11 @@
-import { createNode, buildTextDocFragment, type TextComponent } from '@repo/engine/nodes';
+import {
+  createNode,
+  buildTextDocFragment,
+  type PathVertex,
+  type TextComponent,
+} from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
-import { solidFill, type Effect } from '@repo/paint';
+import { solidFill, type Effect, type Stroke } from '@repo/paint';
 
 /**
  * Deterministic benchmark scenes (S1–S5) for the renderer perf baseline.
@@ -12,7 +17,9 @@ import { solidFill, type Effect } from '@repo/paint';
  * identical (same transforms, same fills, same effects).
  *
  * The scenes scale up to stress different rendering costs:
- *  - S1/S2 — mixed content (solid + gradient rects, text, nested frames)
+ *  - S1/S2 — mixed content (solid + gradient rects, text, nested frames) plus
+ *            a fixed all-kinds showcase row below the grid (ellipse / line /
+ *            arrow / path / section) for the renderer-v2 visual smoke (B.7)
  *  - S3    — a flood of solid rects in a grid (fill batching)
  *  - S4    — text-heavy (glyph layout + atlas)
  *  - S5    — effect-heavy (shadow / blur filter passes)
@@ -55,6 +62,121 @@ function textComponent(doc: TextComponent['doc']): TextComponent {
     hangingList: false,
     doc,
   };
+}
+
+/** Fixed-coordinate straight path vertex (no bezier handles). */
+function straightVertex(x: number, y: number): PathVertex {
+  return { x, y, handleIn: null, handleOut: null, vertexType: 'straight' };
+}
+
+function solidStroke(color: { r: number; g: number; b: number; a: number }, width: number): Stroke {
+  return { paint: { type: 'solid', color }, width, opacity: 1, position: 'center', visible: true };
+}
+
+/**
+ * B.7 all-kinds visual smoke: one node of every kind the S1 grid roll doesn't
+ * produce (ellipse / line / arrow / path / section), appended as a FIXED
+ * "kind showcase row" below the grid. Deterministic by construction — fixed
+ * coordinates and colors, no LCG draws — so the grid portion of the scene is
+ * byte-for-byte identical to the pre-B.7 build (the rolls consume the same
+ * rnd() sequence).
+ */
+function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
+  const y = Math.ceil(count / GRID) * 140 + 40;
+
+  // Ellipse with a left→right red→blue linear gradient fill.
+  graph.addNode(
+    createNode('ellipse', {
+      transform: { x: 0, y, width: 100, height: 100 },
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'linear-gradient',
+              angle: 0,
+              stops: [
+                { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+                { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+              ],
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+    }),
+    null,
+  );
+
+  // 3-point bent polyline with a solid stroke.
+  graph.addNode(
+    createNode('line', {
+      transform: { x: 140, y, width: 100, height: 50 },
+      points: { points: [[0, 0], [50, 50], [100, 0]] },
+      strokes: { strokes: [solidStroke({ r: 0.2, g: 0.2, b: 0.2, a: 1 }, 4)] },
+    }),
+    null,
+  );
+
+  // Arrow with BOTH head kinds: arrow wings at the start, a circle dot at the
+  // end (circle arrowheads are NEW in v2 — matrix §11 re-baseline).
+  graph.addNode(
+    createNode('arrow', {
+      transform: { x: 280, y: y + 25, width: 100, height: 0 },
+      points: { points: [[0, 0], [100, 0]] },
+      arrowheads: { startArrowhead: 'arrow', endArrowhead: 'circle' },
+      strokes: { strokes: [solidStroke({ r: 0.85, g: 0.2, b: 0.2, a: 1 }, 4)] },
+    }),
+    null,
+  );
+
+  // Two-subpath even-odd path: outer 100×100 square + inner 25..75 square →
+  // the inner region is a HOLE (ring).
+  graph.addNode(
+    createNode('path', {
+      transform: { x: 420, y, width: 100, height: 100 },
+      fills: { fills: [solidFill({ r: 0.2, g: 0.5, b: 0.9, a: 1 })] },
+      strokes: { strokes: [] },
+      path: {
+        fillRule: 'evenodd',
+        subPaths: [
+          {
+            closed: true,
+            vertices: [
+              straightVertex(0, 0),
+              straightVertex(100, 0),
+              straightVertex(100, 100),
+              straightVertex(0, 100),
+            ],
+          },
+          {
+            closed: true,
+            vertices: [
+              straightVertex(25, 25),
+              straightVertex(75, 25),
+              straightVertex(75, 75),
+              straightVertex(25, 75),
+            ],
+          },
+        ],
+      },
+    }),
+    null,
+  );
+
+  // Section (non-clipping container) with one child rect sticking out past
+  // its right edge — pins "section never clips" visually.
+  const section = createNode('section', {
+    transform: { x: 560, y, width: 160, height: 120 },
+  });
+  graph.addNode(section, null);
+  graph.addNode(
+    createNode('rect', {
+      transform: { x: 120, y: 40, width: 80, height: 40 },
+      fills: { fills: [solidFill({ r: 0.9, g: 0.6, b: 0.1, a: 1 })] },
+    }),
+    section.id,
+  );
 }
 
 function buildMixed(graph: SceneGraph, count: number, seed = 1): void {
@@ -115,6 +237,7 @@ function buildMixed(graph: SceneGraph, count: number, seed = 1): void {
         }
       }
     }
+    appendKindShowcaseRow(graph, count);
   });
 }
 
