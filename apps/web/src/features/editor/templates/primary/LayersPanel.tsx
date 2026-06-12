@@ -5,10 +5,9 @@ import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import { Layers } from '@/features/editor/ui/layers';
 import { useNavigation } from '@/app/router';
-import { useWorkspaceIndex } from '@/features/editor/core/hooks';
+import { useWorkspaceIndex, useAiMode } from '@/features/editor/core/hooks';
 import blueLogo from '@/assets/icons/blue_logo.svg';
 import pinkLogo from '@/assets/icons/pink_logo.svg';
-import { useAiMode } from '@/features/editor/core/hooks';
 
 type Browser = 'layers' | 'assets';
 
