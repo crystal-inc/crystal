@@ -82,6 +82,58 @@ describe('DeltaSerializer', () => {
     expect(new DataView(buf).getUint32(6, true)).toBe(2); // ellipse skipped
   });
 
+  it('bulk(): skips the WHOLE subtree of an unsupported-kind container', () => {
+    // A rect under a section must NOT be emitted: its wire parent would be an
+    // interned id the reader never stores (phantom bucket + remove-leak).
+    const g = createStandaloneSceneGraph();
+    const section = createNode('section');
+    g.addNode(section, null);
+    const inside = createNode('rect');
+    g.addNode(inside, section.id);
+    g.addNode(createNode('rect'), null); // serializable sibling at root
+
+    const s = new DeltaSerializer(g);
+    const buf = s.serializeBulk();
+    expect(new DataView(buf).getUint32(6, true)).toBe(1); // only the root rect
+    expect(s.internedId(section.id)).toBeUndefined();
+    expect(s.internedId(inside.id)).toBeUndefined();
+  });
+
+  it('incremental(): a touched node under an unsupported-kind ancestor is not upserted', () => {
+    const g = createStandaloneSceneGraph();
+    const section = createNode('section');
+    g.addNode(section, null);
+    const inside = createNode('rect');
+    g.addNode(inside, section.id);
+
+    const s = new DeltaSerializer(g);
+    s.serializeBulk(); // emits nothing; drains accumulators
+    g.updateComponent(inside.id, 'transform', { x: 5 });
+    const buf = s.serializeIncremental();
+    expect(new DataView(buf).getUint32(6, true)).toBe(0);
+  });
+
+  it('incremental(): moving an emitted node under an unsupported container emits REMOVE', () => {
+    const g = createStandaloneSceneGraph();
+    const section = createNode('section');
+    g.addNode(section, null);
+    const rect = createNode('rect');
+    g.addNode(rect, null);
+
+    const s = new DeltaSerializer(g);
+    s.serializeBulk(); // rect emitted (interned)
+    const internedId = s.internedId(rect.id);
+    expect(internedId).toBeDefined();
+
+    g.moveNode(rect.id, section.id);
+    const view = new DataView(s.serializeIncremental());
+    expect(view.getUint32(6, true)).toBe(1);
+    // Leaving the serializable v1 scene IS a removal for the reader.
+    expect(view.getUint8(HEADER_SIZE)).toBe(OPS.REMOVE);
+    expect(view.getUint32(HEADER_SIZE + RECORD_TAG_SIZE, true)).toBe(internedId);
+    expect(s.internedId(rect.id)).toBeUndefined();
+  });
+
   it('body: fillRgba packs an opaque-red solid fill as 0xFF0000FF (0xRRGGBBAA)', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
