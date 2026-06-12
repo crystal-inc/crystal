@@ -21,6 +21,8 @@
 //                       settles mid-window → ZERO reindexes during the sweep → every
 //                       frame is a ~9 ms blit.
 //   * `set_modifier`  — presence drag overlay (translation), no graph delta.
+//   * `set_modifier_box` / `set_modifier_corner` — full-box (resize/rotate/
+//                       scale) and corner-radius gesture overlays.
 //   * `clean_modifiers` — end a gesture; re-dirty the affected tiles.
 //
 // GPU composition (per-tile Surface pool + blit) compiles for
@@ -339,7 +341,8 @@ fn reindex_grid(state: &mut RenderState) {
 /// Re-derive tile ranges for `root` and every descendant, at the LIVE viewport
 /// scale/dpr. World bounds follow the D10 hierarchical matrix composition
 /// (center-pivot rotation + flip through the ancestor chain), with the
-/// drag-overlay translations folded in per id (a dragged container carries its
+/// gesture overlays (translation / box / corner) folded in per id via
+/// `Modifiers::effective_local` (a dragged/resized container carries its
 /// children — mirrors the paint walk's matrix).
 ///
 /// O(subtree), zero per-node allocations: the ancestor chain above `root` is
@@ -352,10 +355,7 @@ fn update_subtree_tiles(state: &mut RenderState, root: u32) {
     let scale = state.viewport.scale;
     let dpr = state.viewport.dpr;
 
-    let Some(root_parent_affine) = state
-        .pool
-        .parent_world_affine(root, |i| state.modifiers.translation(i))
-    else {
+    let Some(root_parent_affine) = state.pool.parent_world_affine(root, &state.modifiers) else {
         return;
     };
 
@@ -364,9 +364,9 @@ fn update_subtree_tiles(state: &mut RenderState, root: u32) {
         let Some(shape) = state.pool.get(id) else {
             continue;
         };
-        let (tdx, tdy) = state.modifiers.translation(id);
-        let world = parent_affine.concat(&local_affine(shape, tdx, tdy));
-        let aabb = world.map_rect_aabb(shape.w, shape.h);
+        let eff = state.modifiers.effective_local(shape);
+        let world = parent_affine.concat(&local_affine(shape, &eff));
+        let aabb = world.map_rect_aabb(eff.w, eff.h);
 
         for &child in state.pool.children_of(id) {
             stack.push((child, world));
@@ -462,8 +462,37 @@ pub extern "C" fn set_modifier(id: u32, tx: f32, ty: f32) {
     });
 }
 
-/// End a gesture: clear the translation overlays and re-derive the affected
-/// subtrees' tiles so they re-rasterize against their committed positions.
+/// Set a full-box override on a shape (resize / rotate / scale gesture in
+/// flight, no graph delta): replaces the committed x/y/w/h/rotation while the
+/// gesture runs; a translation overlay still adds on top. The subtree is
+/// re-indexed so the dirty-tile footprint follows the live box.
+#[no_mangle]
+pub extern "C" fn set_modifier_box(id: u32, x: f32, y: f32, w: f32, h: f32, rotation: f32) {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            state.modifiers.set_box(id, x, y, w, h, rotation);
+            update_subtree_tiles(state, id);
+        }
+    });
+}
+
+/// Set a corner-radius override on a shape (corner-radius gesture in flight,
+/// no graph delta). Corner order `[tl, tr, br, bl]` (engine model). Radii
+/// don't change the shape's AABB, but the body re-rasterizes — re-index so
+/// the shape's current tiles are dirtied.
+#[no_mangle]
+pub extern "C" fn set_modifier_corner(id: u32, r0: f32, r1: f32, r2: f32, r3: f32) {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            state.modifiers.set_corner(id, [r0, r1, r2, r3]);
+            update_subtree_tiles(state, id);
+        }
+    });
+}
+
+/// End a gesture: clear ALL overlays (translation, box, corner — `clean()`
+/// returns the union of affected ids) and re-derive the affected subtrees'
+/// tiles so they re-rasterize against their committed values.
 #[no_mangle]
 pub extern "C" fn clean_modifiers() {
     STATE.with(|s| {

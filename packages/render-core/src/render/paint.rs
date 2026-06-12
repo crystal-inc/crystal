@@ -34,10 +34,12 @@
 //   on the wire yet).
 //
 // PRESENCE OVERLAY (modifiers):
-//   A drag-in-flight is a per-id translation overlay (`Modifiers`). It
-//   composes BEFORE the dragged node's local matrix
-//   (world = parent_world · T(tx,ty) · local), shifting the node's whole
-//   coordinate system — descendants ride along, as before D10.
+//   A gesture-in-flight is a per-id overlay (`Modifiers`): translation (drag),
+//   box (resize/rotate/scale — replaces x/y/w/h/rotation) and corner radii.
+//   `Modifiers::effective_local` merges them onto the base shape (box first,
+//   translation added on top); the local matrix + body geometry read those
+//   effective values, shifting the node's whole coordinate system —
+//   descendants ride along, as before D10.
 //
 // DRAW ORDER:
 //   Shapes are drawn PARENTS-BEFORE-CHILDREN via a roots→children DFS over the
@@ -60,7 +62,7 @@
 
 use skia_safe::{Canvas, Color, Matrix, Paint, RRect, Rect, Vector};
 
-use crate::scene::modifiers::Modifiers;
+use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::tiles::grid::{Tile, TILE_SIZE};
@@ -120,25 +122,31 @@ fn unpack_fill(fill_rgba: u32) -> Color {
     Color::from_argb(a, r, g, b)
 }
 
-/// A shape's body rect in LOCAL space — `(0, 0, w, h)`. D10 paints in local
-/// coordinates; the shape's world matrix lives on the canvas.
-fn shape_rect(s: &Shape) -> Rect {
-    Rect::from_wh(s.w, s.h)
+/// A shape's body rect in LOCAL space — `(0, 0, w, h)` of the gesture-effective
+/// size. D10 paints in local coordinates; the shape's world matrix lives on
+/// the canvas.
+fn shape_rect(eff: &EffectiveLocal) -> Rect {
+    Rect::from_wh(eff.w, eff.h)
 }
 
 /// The node-local transform per D10 (parity matrix §1):
-/// `T(x + tdx + w/2, y + tdy + h/2) · R(rotation°) · F(flipH) · T(-w/2, -h/2)`
-/// — pivot at the shape's center, position stored as unrotated top-left. The
-/// drag-overlay translation `(tdx, tdy)` composes BEFORE the local matrix
-/// (it shifts the node's whole coordinate system, so descendants ride along).
-/// Skia `a * b` = `Matrix::concat(a, b)` applies `b` FIRST — rightmost factor
-/// innermost, matching the formula left-to-right.
-fn local_matrix(s: &Shape, tdx: f32, tdy: f32) -> Matrix {
+/// `T(x + w/2, y + h/2) · R(rotation°) · F(flipH) · T(-w/2, -h/2)`
+/// — pivot at the shape's center, position stored as unrotated top-left.
+/// Geometry comes from the gesture-effective values (`Modifiers::
+/// effective_local`): a box override replaces x/y/w/h/rotation, a drag
+/// translation is already folded into `eff.x`/`eff.y` — composing BEFORE the
+/// local matrix, so descendants ride along. Flip stays the shape's own (no
+/// flip overlay exists). Skia `a * b` = `Matrix::concat(a, b)` applies `b`
+/// FIRST — rightmost factor innermost, matching the formula left-to-right.
+/// TWIN: `scene/shapes_pool.rs::local_affine` is the tile-indexing twin of
+/// this function — the two MUST stay in lockstep (pinned by the
+/// `world_aabb_matches_skia_*` parity test) or dirty tiles desync from pixels.
+fn local_matrix(s: &Shape, eff: &EffectiveLocal) -> Matrix {
     let flip_x = if s.flip_horizontal { -1.0 } else { 1.0 };
-    Matrix::translate((s.x + tdx + s.w * 0.5, s.y + tdy + s.h * 0.5))
-        * Matrix::rotate_deg(s.rotation)
+    Matrix::translate((eff.x + eff.w * 0.5, eff.y + eff.h * 0.5))
+        * Matrix::rotate_deg(eff.rotation)
         * Matrix::scale((flip_x, 1.0))
-        * Matrix::translate((-s.w * 0.5, -s.h * 0.5))
+        * Matrix::translate((-eff.w * 0.5, -eff.h * 0.5))
 }
 
 /// The tile (device) cell `tile` covers, in WORLD coordinates, given the device
@@ -154,10 +162,10 @@ fn tile_world_rect(tile: Tile, factor: f32) -> Rect {
 }
 
 /// Build the per-corner `RRect` for a shape's LOCAL body rect (corner order
-/// `[tl, tr, br, bl]`, matching the engine). Returns `None` when all radii
-/// are ~0 (draw a plain rect instead).
-fn shape_rrect(s: &Shape) -> Option<RRect> {
-    let [tl, tr, br, bl] = s.corner_radius;
+/// `[tl, tr, br, bl]`, matching the engine), from the gesture-effective
+/// values. Returns `None` when all radii are ~0 (draw a plain rect instead).
+fn shape_rrect(eff: &EffectiveLocal) -> Option<RRect> {
+    let [tl, tr, br, bl] = eff.corner_radius;
     if tl <= 0.0 && tr <= 0.0 && br <= 0.0 && bl <= 0.0 {
         return None;
     }
@@ -169,14 +177,15 @@ fn shape_rrect(s: &Shape) -> Option<RRect> {
         Vector::new(br, br),
         Vector::new(bl, bl),
     ];
-    Some(RRect::new_rect_radii(shape_rect(s), &radii))
+    Some(RRect::new_rect_radii(shape_rect(eff), &radii))
 }
 
 /// Draw one shape's solid fill into `canvas` (whose matrix already carries the
-/// tile transform AND the shape's world matrix) in LOCAL space.
+/// tile transform AND the shape's world matrix) in LOCAL space — geometry from
+/// the gesture-effective values, paint data from the shape.
 /// `world_opacity` is the accumulated node opacity (this shape's opacity ×
 /// ancestors'); it multiplies the fill alpha.
-fn draw_shape_fill(canvas: &Canvas, s: &Shape, world_opacity: f32) {
+fn draw_shape_fill(canvas: &Canvas, s: &Shape, eff: &EffectiveLocal, world_opacity: f32) {
     let mut color = unpack_fill(s.fill_rgba);
     // Apply node-level opacity on top of the fill's own (already-packed) alpha.
     let a = (color.a() as f32 * world_opacity).round().clamp(0.0, 255.0) as u8;
@@ -191,10 +200,10 @@ fn draw_shape_fill(canvas: &Canvas, s: &Shape, world_opacity: f32) {
     paint.set_anti_alias(true);
     paint.set_color(color);
 
-    if let Some(rrect) = shape_rrect(s) {
+    if let Some(rrect) = shape_rrect(eff) {
         canvas.draw_rrect(rrect, &paint);
     } else {
-        canvas.draw_rect(shape_rect(s), &paint);
+        canvas.draw_rect(shape_rect(eff), &paint);
     }
 }
 
@@ -228,8 +237,8 @@ fn paint_subtree(
         return;
     }
 
-    let (drag_dx, drag_dy) = modifiers.translation(id);
-    let local = local_matrix(s, drag_dx, drag_dy);
+    let eff = modifiers.effective_local(s);
+    let local = local_matrix(s, &eff);
     let world_matrix = *parent_matrix * local;
     let next_opacity = world_opacity * s.opacity;
 
@@ -237,7 +246,7 @@ fn paint_subtree(
     // through the composed matrix — rotation-exact) must intersect the tile.
     // A NON-clipping frame still recurses even if its own body misses the
     // tile — a child may land inside.
-    let aabb = world_matrix.map_rect(shape_rect(s)).0;
+    let aabb = world_matrix.map_rect(shape_rect(&eff)).0;
     let intersects = aabb.intersects(*tile_world);
 
     let clips = matches!(s.kind, Kind::Frame) && s.clip_content;
@@ -256,16 +265,16 @@ fn paint_subtree(
     canvas.concat(&local);
 
     if intersects {
-        draw_shape_fill(canvas, s, next_opacity);
+        draw_shape_fill(canvas, s, &eff, next_opacity);
     }
 
     // Frame clip: pushed inside this node's matrix scope, so it rotates WITH
     // the frame and bounds the subtree (popped by the restore below).
     if clips {
-        if let Some(rrect) = shape_rrect(s) {
+        if let Some(rrect) = shape_rrect(&eff) {
             canvas.clip_rrect(rrect, None, Some(true));
         } else {
-            canvas.clip_rect(shape_rect(s), None, Some(true));
+            canvas.clip_rect(shape_rect(&eff), None, Some(true));
         }
     }
 
@@ -586,8 +595,9 @@ mod tests {
 
                         // Skia side: parent_local · child_local, map the
                         // child's local rect.
-                        let skia_world =
-                            local_matrix(&parent, 0.0, 0.0) * local_matrix(&child, 0.0, 0.0);
+                        let no_mods = Modifiers::new();
+                        let skia_world = local_matrix(&parent, &no_mods.effective_local(&parent))
+                            * local_matrix(&child, &no_mods.effective_local(&child));
                         let expected = skia_world.map_rect(Rect::from_wh(child.w, child.h)).0;
 
                         // Pool side: the same chain through the hand-rolled
@@ -596,7 +606,7 @@ mod tests {
                         let mut pool = ShapesPool::new();
                         pool.upsert(parent);
                         pool.upsert(child);
-                        let got = pool.world_aabb(2, |_| (0.0, 0.0)).unwrap();
+                        let got = pool.world_aabb(2, &no_mods).unwrap();
 
                         let eps = 1e-3;
                         assert!(
@@ -611,6 +621,39 @@ mod tests {
                 }
             }
         }
+
+        // Box-override case: a rotated box + translation overlay on the child
+        // must produce the SAME AABB on the indexing (Affine) side as on the
+        // painting (Skia) side — the paint↔indexing twin for gesture overlays.
+        let mut parent = frame(1, 0, 12.5, 30.0, 200.0, 120.0, 0);
+        parent.rotation = 20.0;
+        let mut child = rect(2, 1, 25.0, 10.0, 80.0, 40.0, 0);
+        child.flip_horizontal = true;
+
+        let mut mods = Modifiers::new();
+        mods.set_box(2, 40.0, -5.0, 160.0, 90.0, 33.0);
+        mods.set_modifier(2, 7.0, -3.0); // translation composes ON TOP of the box
+
+        let eff_child = mods.effective_local(&child);
+        let skia_world = local_matrix(&parent, &mods.effective_local(&parent))
+            * local_matrix(&child, &eff_child);
+        let expected = skia_world
+            .map_rect(Rect::from_wh(eff_child.w, eff_child.h))
+            .0;
+
+        let mut pool = ShapesPool::new();
+        pool.upsert(parent);
+        pool.upsert(child);
+        let got = pool.world_aabb(2, &mods).unwrap();
+
+        let eps = 1e-3;
+        assert!(
+            (got.x - expected.left).abs() < eps
+                && (got.y - expected.top).abs() < eps
+                && (got.w - expected.width()).abs() < eps
+                && (got.h - expected.height()).abs() < eps,
+            "box-override parity: expected {expected:?}, got {got:?}"
+        );
     }
 
     #[test]
@@ -658,6 +701,61 @@ mod tests {
         let mut surface = paint_to_surface(&pool, &mods, &test_viewport());
         assert_eq!(read_px(&mut surface, 225, 25), [0, 255, 0, 255]);
         assert_eq!(read_px(&mut surface, 25, 25), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn box_modifier_changes_painted_size() {
+        // A 50×50 rect at (10,10) with a 100×100 box override at the same
+        // origin must paint the FULL 100×100 — a live resize gesture is
+        // render-visible. Pixel (95,95) is inside the override but outside
+        // the committed box.
+        let mut pool = ShapesPool::new();
+        pool.upsert(rect(1, 0, 10.0, 10.0, 50.0, 50.0, 0xFF0000FF));
+        let mut mods = Modifiers::new();
+        mods.set_box(1, 10.0, 10.0, 100.0, 100.0, 0.0);
+
+        let mut surface = paint_to_surface(&pool, &mods, &test_viewport());
+        assert_eq!(read_px(&mut surface, 95, 95), [255, 0, 0, 255]);
+        assert_eq!(read_px(&mut surface, 50, 50), [255, 0, 0, 255]);
+        // Outside the override box → empty.
+        assert_eq!(read_px(&mut surface, 120, 120), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn corner_modifier_paints_rounded_corners() {
+        // A square rect with a live corner-radius override paints an rrect:
+        // the corner pixel is cut away, the center stays painted.
+        let mut pool = ShapesPool::new();
+        pool.upsert(rect(1, 0, 100.0, 100.0, 80.0, 80.0, 0xFF0000FF));
+        let mut mods = Modifiers::new();
+        mods.set_corner(1, [40.0, 0.0, 0.0, 0.0]);
+
+        let mut surface = paint_to_surface(&pool, &mods, &test_viewport());
+        // Top-left corner pixel: local ≈ (2,2), distance from arc center
+        // (40,40) ≈ 54 > 40 → cut away by the override.
+        assert_eq!(read_px(&mut surface, 102, 102), [0, 0, 0, 0]);
+        // Unrounded corner + center stay painted.
+        assert_eq!(read_px(&mut surface, 178, 102), [255, 0, 0, 255]);
+        assert_eq!(read_px(&mut surface, 140, 140), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn box_modifier_with_rotation_paints_rotated() {
+        // Rotate/scale gesture (matrix §9a): a wide rect with a 90°-rotated
+        // box override paints VERTICAL. Box (100,100) 100×20 rotated 90°
+        // about its center (150,110): the painted body spans
+        // x ∈ [140,160], y ∈ [60,160].
+        let mut pool = ShapesPool::new();
+        pool.upsert(rect(1, 0, 100.0, 100.0, 100.0, 20.0, 0xFF0000FF));
+        let mut mods = Modifiers::new();
+        mods.set_box(1, 100.0, 100.0, 100.0, 20.0, 90.0);
+
+        let mut surface = paint_to_surface(&pool, &mods, &test_viewport());
+        // Inside the rotated body, outside the unrotated one.
+        assert_eq!(read_px(&mut surface, 150, 70), [255, 0, 0, 255]);
+        assert_eq!(read_px(&mut surface, 150, 150), [255, 0, 0, 255]);
+        // Inside the unrotated body, outside the rotated one → empty.
+        assert_eq!(read_px(&mut surface, 110, 110), [0, 0, 0, 0]);
     }
 
     #[test]
