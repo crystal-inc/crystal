@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 export EMCC_CFLAGS="-sERROR_ON_UNDEFINED_SYMBOLS=0 \
  -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1 \
  -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 \
- -sEXPORTED_FUNCTIONS=_main,_init_gl,_draw_frame,_apply_deltas,_set_viewport,_render,_set_modifier,_clean_modifiers,_malloc,_free \
+ -sEXPORTED_FUNCTIONS=_main,_init_gl,_draw_frame,_apply_deltas,_set_viewport,_render,_set_modifier,_set_modifier_box,_set_modifier_corner,_clean_modifiers,_malloc,_free \
  -sEXPORTED_RUNTIME_METHODS=GL,ccall,cwrap,HEAPU8"
 
 TARGET=wasm32-unknown-emscripten
