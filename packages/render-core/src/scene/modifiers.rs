@@ -78,12 +78,7 @@ mod tests {
             y,
             w: 10.0,
             h: 10.0,
-            rotation: 0.0,
-            opacity: 1.0,
-            visible: true,
-            clip_content: false,
-            fill_rgba: 0,
-            corner_radius: [0.0; 4],
+            ..Shape::default()
         }
     }
 

@@ -126,6 +126,9 @@ pub fn apply_delta(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta, De
                     clip_content: rec.flags & UPSERT_FLAG_CLIP_CONTENT != 0,
                     fill_rgba: rec.fill_rgba,
                     corner_radius: rec.corner_radius,
+                    // v2-only fields (paint sections, blend mode, …) take their
+                    // defaults — the v1 wire doesn't carry them.
+                    ..Shape::default()
                 };
                 pool.upsert(shape);
                 applied.upserted.push(rec.id);

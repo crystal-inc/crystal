@@ -3,7 +3,7 @@
 // hierarchy is parent-link based and the child lists are rebuilt from deltas
 // (engine model: NO denormalized child list lives on the shape itself).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::shape::Shape;
 
@@ -141,6 +141,27 @@ impl ShapesPool {
         to_remove
     }
 
+    /// Replace `parent`'s ordered child list with `ids` after validating the id
+    /// SETS are equal (same members, no duplicates, nothing added or missing —
+    /// a REORDER never changes membership, only order). Returns `false` without
+    /// mutating on a mismatched set so the caller can fail fast (BadReorder).
+    pub fn reorder_children(&mut self, parent: u32, ids: &[u32]) -> bool {
+        let current = self.children_of(parent);
+        if current.len() != ids.len() {
+            return false;
+        }
+        let mut remaining: HashSet<u32> = current.iter().copied().collect();
+        // A duplicate in `ids` fails the second `remove`, so set equality here
+        // also guarantees `ids` is duplicate-free (lengths match).
+        if !ids.iter().all(|id| remaining.remove(id)) {
+            return false;
+        }
+        if !ids.is_empty() {
+            self.by_parent.insert(parent, ids.to_vec());
+        }
+        true
+    }
+
     pub fn clear(&mut self) {
         self.shapes.clear();
         self.id_to_idx.clear();
@@ -175,5 +196,55 @@ impl ShapesPool {
 impl Default for ShapesPool {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shape(id: u32, parent: u32) -> Shape {
+        Shape {
+            id,
+            parent,
+            ..Shape::default()
+        }
+    }
+
+    fn pool_with_children() -> ShapesPool {
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape(1, ROOT_PARENT));
+        pool.upsert(shape(2, 1));
+        pool.upsert(shape(3, 1));
+        pool.upsert(shape(4, 1));
+        pool
+    }
+
+    #[test]
+    fn reorder_children_replaces_order_for_equal_sets() {
+        let mut pool = pool_with_children();
+        assert_eq!(pool.children_of(1), &[2, 3, 4]);
+        assert!(pool.reorder_children(1, &[4, 2, 3]));
+        assert_eq!(pool.children_of(1), &[4, 2, 3]);
+    }
+
+    #[test]
+    fn reorder_children_rejects_mismatched_sets_without_mutating() {
+        let mut pool = pool_with_children();
+        // Missing member.
+        assert!(!pool.reorder_children(1, &[2, 3]));
+        // Foreign member.
+        assert!(!pool.reorder_children(1, &[2, 3, 99]));
+        // Duplicate (same length, but not the same set).
+        assert!(!pool.reorder_children(1, &[2, 3, 3]));
+        assert_eq!(pool.children_of(1), &[2, 3, 4]);
+    }
+
+    #[test]
+    fn reorder_children_accepts_empty_for_childless_parent() {
+        let mut pool = pool_with_children();
+        assert!(pool.reorder_children(2, &[]));
+        // Root works too.
+        assert!(pool.reorder_children(ROOT_PARENT, &[1]));
     }
 }
