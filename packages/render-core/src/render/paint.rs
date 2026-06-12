@@ -18,20 +18,26 @@
 //   (the compose step in `wasm_api`), never a shape's position within a tile.
 //   This keeps a cached tile texture valid across pans (Chrome-cc model).
 //
-// TRANSFORM (engine parity, matrix §1):
-//   A shape's stored (x, y) is LOCAL — parent-relative. Its WORLD position is
-//   the sum of its own and every ancestor's (x, y), accumulated down the DFS
-//   (the engine's getWorldTransform model). Pivot = shape center; rotation is
-//   in DEGREES and is additive through the hierarchy (ancestor rotations sum),
-//   but child OFFSETS are NOT rotated by the parent — each shape paints at its
-//   accumulated world (x, y) and rotates around its OWN center by the
-//   accumulated world rotation, scoped to its own body. Scale through
-//   ancestors is fixed at 1.
+// TRANSFORM (parity matrix §1 / D10 — hierarchical composition):
+//   Transforms compose HIERARCHICALLY, Figma / PixiJS nested-container
+//   semantics (`absoluteTransform = parent × relative`). A shape's stored
+//   (x, y) is LOCAL — parent-relative, the UNROTATED top-left. Its node-local
+//   matrix is
+//
+//     T(x + w/2, y + h/2) · R(rotation°) · F(flipH: scale(-1,1)) · T(-w/2, -h/2)
+//
+//   — pivot at the shape's own center (exactly today's PixiJS
+//   `pivot.set(w/2,h/2); position.set(x+w/2, y+h/2)`), rotation in DEGREES.
+//   World matrix = product down the ancestor chain (parent_world · local), so
+//   a child of a rotated frame ORBITS and rotates with it — its POSITION
+//   rotates too, not just its body. Scale through ancestors stays 1 (no scale
+//   on the wire yet).
 //
 // PRESENCE OVERLAY (modifiers):
-//   A drag-in-flight is a per-id translation overlay (`Modifiers`). It shifts
-//   the shape it's set on AND is inherited by the shape's descendants via the
-//   accumulated origin — dragging a frame visually carries its children.
+//   A drag-in-flight is a per-id translation overlay (`Modifiers`). It
+//   composes BEFORE the dragged node's local matrix
+//   (world = parent_world · T(tx,ty) · local), shifting the node's whole
+//   coordinate system — descendants ride along, as before D10.
 //
 // DRAW ORDER:
 //   Shapes are drawn PARENTS-BEFORE-CHILDREN via a roots→children DFS over the
@@ -52,7 +58,7 @@
 // V1 SCOPE: solid fills only (rect + frame), per-corner radius (rrect), frame
 // clipping, node opacity. No gradients / strokes / effects / text.
 
-use skia_safe::{Canvas, Color, Paint, RRect, Rect, Vector};
+use skia_safe::{Canvas, Color, Matrix, Paint, RRect, Rect, Vector};
 
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::{Kind, Shape};
@@ -114,11 +120,25 @@ fn unpack_fill(fill_rgba: u32) -> Color {
     Color::from_argb(a, r, g, b)
 }
 
-/// A shape's world-space AABB as a Skia `Rect`, at the caller-resolved WORLD
-/// top-left (local offsets accumulated through ancestors + drag overlay). Used
-/// both for the tile-intersection test and as the draw geometry.
-fn shape_rect(s: &Shape, x: f32, y: f32) -> Rect {
-    Rect::from_xywh(x, y, s.w, s.h)
+/// A shape's body rect in LOCAL space — `(0, 0, w, h)`. D10 paints in local
+/// coordinates; the shape's world matrix lives on the canvas.
+fn shape_rect(s: &Shape) -> Rect {
+    Rect::from_wh(s.w, s.h)
+}
+
+/// The node-local transform per D10 (parity matrix §1):
+/// `T(x + tdx + w/2, y + tdy + h/2) · R(rotation°) · F(flipH) · T(-w/2, -h/2)`
+/// — pivot at the shape's center, position stored as unrotated top-left. The
+/// drag-overlay translation `(tdx, tdy)` composes BEFORE the local matrix
+/// (it shifts the node's whole coordinate system, so descendants ride along).
+/// Skia `a * b` = `Matrix::concat(a, b)` applies `b` FIRST — rightmost factor
+/// innermost, matching the formula left-to-right.
+fn local_matrix(s: &Shape, tdx: f32, tdy: f32) -> Matrix {
+    let flip_x = if s.flip_horizontal { -1.0 } else { 1.0 };
+    Matrix::translate((s.x + tdx + s.w * 0.5, s.y + tdy + s.h * 0.5))
+        * Matrix::rotate_deg(s.rotation)
+        * Matrix::scale((flip_x, 1.0))
+        * Matrix::translate((-s.w * 0.5, -s.h * 0.5))
 }
 
 /// The tile (device) cell `tile` covers, in WORLD coordinates, given the device
@@ -133,10 +153,10 @@ fn tile_world_rect(tile: Tile, factor: f32) -> Rect {
     Rect::new(x0, y0, x1, y1)
 }
 
-/// Build the per-corner `RRect` for a shape at its resolved WORLD top-left
-/// (corner order `[tl, tr, br, bl]`, matching the engine). Returns `None` when
-/// all radii are ~0 (draw a plain rect instead).
-fn shape_rrect(s: &Shape, x: f32, y: f32) -> Option<RRect> {
+/// Build the per-corner `RRect` for a shape's LOCAL body rect (corner order
+/// `[tl, tr, br, bl]`, matching the engine). Returns `None` when all radii
+/// are ~0 (draw a plain rect instead).
+fn shape_rrect(s: &Shape) -> Option<RRect> {
     let [tl, tr, br, bl] = s.corner_radius;
     if tl <= 0.0 && tr <= 0.0 && br <= 0.0 && bl <= 0.0 {
         return None;
@@ -149,14 +169,14 @@ fn shape_rrect(s: &Shape, x: f32, y: f32) -> Option<RRect> {
         Vector::new(br, br),
         Vector::new(bl, bl),
     ];
-    Some(RRect::new_rect_radii(shape_rect(s, x, y), &radii))
+    Some(RRect::new_rect_radii(shape_rect(s), &radii))
 }
 
-/// Draw one shape's solid fill into `canvas` (already in world space via the
-/// tile transform) at its resolved WORLD top-left. `world_opacity` is the
-/// accumulated node opacity (this shape's opacity × ancestors'); it multiplies
-/// the fill alpha.
-fn draw_shape_fill(canvas: &Canvas, s: &Shape, x: f32, y: f32, world_opacity: f32) {
+/// Draw one shape's solid fill into `canvas` (whose matrix already carries the
+/// tile transform AND the shape's world matrix) in LOCAL space.
+/// `world_opacity` is the accumulated node opacity (this shape's opacity ×
+/// ancestors'); it multiplies the fill alpha.
+fn draw_shape_fill(canvas: &Canvas, s: &Shape, world_opacity: f32) {
     let mut color = unpack_fill(s.fill_rgba);
     // Apply node-level opacity on top of the fill's own (already-packed) alpha.
     let a = (color.a() as f32 * world_opacity).round().clamp(0.0, 255.0) as u8;
@@ -171,32 +191,31 @@ fn draw_shape_fill(canvas: &Canvas, s: &Shape, x: f32, y: f32, world_opacity: f3
     paint.set_anti_alias(true);
     paint.set_color(color);
 
-    if let Some(rrect) = shape_rrect(s, x, y) {
+    if let Some(rrect) = shape_rrect(s) {
         canvas.draw_rrect(rrect, &paint);
     } else {
-        canvas.draw_rect(shape_rect(s, x, y), &paint);
+        canvas.draw_rect(shape_rect(s), &paint);
     }
 }
 
 /// Recursively paint a shape and its subtree into the tile canvas.
 ///
-/// * `origin_x` / `origin_y` — the parent's accumulated WORLD origin (sum of
-///   ancestor local offsets + any dragged ancestor's overlay translation).
-/// * `world_rotation` — accumulated ancestor rotation in degrees (additive).
+/// * `parent_matrix` — the parent's accumulated WORLD matrix (D10: matrices
+///   compose hierarchically; includes any dragged ancestor's overlay).
 /// * `world_opacity` — accumulated ancestor opacity (multiplicative).
 /// * `tile_world` — the tile's world-space cell, for AABB culling.
 ///
-/// A frame with `clip_content` pushes its (r)rect clip for the subtree, paints
-/// its children, then restores — so the clip applies to the subtree only.
-#[allow(clippy::too_many_arguments)] // a flat hot-path walk; a ctx struct would just re-bundle these
+/// The node's WHOLE scope — body, clip, children — runs under one
+/// `save()` + `concat(local)`, so a frame's clip naturally rotates with the
+/// frame and bounds its subtree; `restore()` pops both matrix and clip when
+/// the DFS leaves the node. Geometry is drawn in LOCAL space (0, 0, w, h) —
+/// the canvas matrix carries placement.
 fn paint_subtree(
     canvas: &Canvas,
     pool: &ShapesPool,
     modifiers: &Modifiers,
     id: u32,
-    origin_x: f32,
-    origin_y: f32,
-    world_rotation: f32,
+    parent_matrix: &Matrix,
     world_opacity: f32,
     tile_world: &Rect,
 ) {
@@ -209,65 +228,46 @@ fn paint_subtree(
         return;
     }
 
-    // Effective WORLD top-left: the parent's accumulated origin (which already
-    // carries any dragged ancestor's overlay) + this shape's LOCAL offset + its
-    // own drag overlay. Children inherit all of it via the origin they receive.
     let (drag_dx, drag_dy) = modifiers.translation(id);
-    let ex = origin_x + s.x + drag_dx;
-    let ey = origin_y + s.y + drag_dy;
-
-    let next_rotation = world_rotation + s.rotation;
+    let local = local_matrix(s, drag_dx, drag_dy);
+    let world_matrix = *parent_matrix * local;
     let next_opacity = world_opacity * s.opacity;
 
-    // Rotation pivot = the shape's own world center (engine model).
-    let rotates = next_rotation.abs() > f32::EPSILON;
-    let cx = ex + s.w * 0.5;
-    let cy = ey + s.h * 0.5;
+    // Whether THIS node's body draws: its world AABB (the local rect mapped
+    // through the composed matrix — rotation-exact) must intersect the tile.
+    // A NON-clipping frame still recurses even if its own body misses the
+    // tile — a child may land inside.
+    let aabb = world_matrix.map_rect(shape_rect(s)).0;
+    let intersects = aabb.intersects(*tile_world);
 
-    // Whether THIS node draws (AABB intersects the tile). A rotated shape skips
-    // the cull (its painted extent exceeds the unrotated AABB); a frame still
-    // recurses even if its own body misses the tile — a child may land inside.
-    let aabb = shape_rect(s, ex, ey);
-    let intersects = aabb.intersects(*tile_world) || rotates;
+    let clips = matches!(s.kind, Kind::Frame) && s.clip_content;
 
-    // Own body, rotated around its OWN center by the ACCUMULATED rotation. The
-    // rotation is scoped to THIS draw only: child offsets are NOT rotated by
-    // ancestors (engine model, parity matrix §1), so the matrix is restored
-    // before recursing — a child applies its own accumulated rotation around
-    // its own center instead of inheriting a rotated coordinate frame.
-    if intersects {
-        if rotates {
-            canvas.save();
-            canvas.rotate(next_rotation, Some(skia_safe::Point::new(cx, cy)));
-        }
-        draw_shape_fill(canvas, s, ex, ey, next_opacity);
-        if rotates {
-            canvas.restore();
-        }
+    // EARLY-OUT: a clipping frame whose mapped AABB misses the tile bounds its
+    // ENTIRE subtree (the clip region is a subset of that AABB), so nothing
+    // inside can paint into this tile — skip the recursion.
+    if clips && !intersects {
+        return;
     }
 
-    // Frame clip: the frame's painted silhouette bounds its subtree, so the
-    // clip region rotates WITH the frame. Push the clip inside the frame's
-    // rotation, then counter-rotate: the clip is recorded in device space, so
-    // it survives the matrix restore while children paint with the identity
-    // matrix again (their offsets must not inherit the rotation).
-    let clip_pushed = if matches!(s.kind, Kind::Frame) && s.clip_content {
-        canvas.save();
-        if rotates {
-            canvas.rotate(next_rotation, Some(skia_safe::Point::new(cx, cy)));
-        }
-        if let Some(rrect) = shape_rrect(s, ex, ey) {
+    // Enter the node's coordinate space. The canvas already carries the tile
+    // transform (and the ancestors' matrices, concat'd by the recursion), so
+    // CONCAT — never set_matrix — preserves it.
+    canvas.save();
+    canvas.concat(&local);
+
+    if intersects {
+        draw_shape_fill(canvas, s, next_opacity);
+    }
+
+    // Frame clip: pushed inside this node's matrix scope, so it rotates WITH
+    // the frame and bounds the subtree (popped by the restore below).
+    if clips {
+        if let Some(rrect) = shape_rrect(s) {
             canvas.clip_rrect(rrect, None, Some(true));
         } else {
-            canvas.clip_rect(shape_rect(s, ex, ey), None, Some(true));
+            canvas.clip_rect(shape_rect(s), None, Some(true));
         }
-        if rotates {
-            canvas.rotate(-next_rotation, Some(skia_safe::Point::new(cx, cy)));
-        }
-        true
-    } else {
-        false
-    };
+    }
 
     for &child in pool.children_of(id) {
         paint_subtree(
@@ -275,26 +275,23 @@ fn paint_subtree(
             pool,
             modifiers,
             child,
-            ex,
-            ey,
-            next_rotation,
+            &world_matrix,
             next_opacity,
             tile_world,
         );
     }
 
-    if clip_pushed {
-        canvas.restore();
-    }
+    canvas.restore();
 }
 
 /// Paint one tile of the scene into `canvas`.
 ///
 /// Clears the tile to transparent, sets up the world→tile-device transform
 /// (`translate(-tile_origin) ∘ scale(scale·dpr)`, NO pan), then walks the pool
-/// roots→children DFS painting solid fills — accumulating each shape's WORLD
-/// position from its ancestors' local offsets + the `modifiers` drag overlay —
-/// gated by AABB intersection with the tile and honoring frame `clip_content`.
+/// roots→children DFS painting solid fills — composing each shape's WORLD
+/// matrix hierarchically (D10) from its ancestors' local matrices + the
+/// `modifiers` drag overlay — gated by mapped-AABB intersection with the tile
+/// and honoring frame `clip_content`.
 ///
 /// The walk is O(pool) per tile (see the module DRAW ORDER note): correctness
 /// of cross-tile parent clips + world accumulation needs the ancestor chain, so
@@ -321,10 +318,9 @@ pub fn paint_tile(
 
     let tile_world = tile_world_rect(tile, factor);
 
+    let identity = Matrix::new_identity();
     for &root in pool.children_of(ROOT_PARENT) {
-        paint_subtree(
-            canvas, pool, modifiers, root, 0.0, 0.0, 0.0, 1.0, &tile_world,
-        );
+        paint_subtree(canvas, pool, modifiers, root, &identity, 1.0, &tile_world);
     }
 
     canvas.restore();
@@ -498,25 +494,140 @@ mod tests {
     }
 
     #[test]
-    fn rotated_parent_does_not_rotate_child_offsets_but_rotation_accumulates() {
-        // Parent frame at (0,0) 100×100 rotated 90° (transparent fill, no clip);
-        // child rect LOCAL (150,0) 80×20, rotation 0. Engine model: the child's
-        // OFFSET is not rotated by the parent (world stays (150,0)), but the
-        // accumulated 90° applies around the CHILD's own center (190,10) — so
-        // the painted child occupies x∈[180,200], y∈[-30,50].
+    fn child_under_rotated_parent_composes_hierarchically_d10() {
+        // Parent frame at (0,0) 100×100 rotated 90° (pivot = its center (50,50));
+        // child rect LOCAL (150,0) 80×20, rotation 0. D10 (Figma semantics): the
+        // child's POSITION rotates with the parent. Local center of child = (190,10) ->
+        // rotate 90° CW around (50,50) -> world (90, 190). The child also
+        // RENDERS rotated 90°. So pixels at world (90,190)±(10,40) are blue.
         let mut pool = ShapesPool::new();
         let mut f = frame(1, 0, 0.0, 0.0, 100.0, 100.0, 0);
         f.rotation = 90.0;
         pool.upsert(f);
         pool.upsert(rect(2, 1, 150.0, 0.0, 80.0, 20.0, 0x0000FFFF));
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        assert_eq!(read_px(&mut surface, 90, 190), [0, 0, 255, 255]);
+        // The OLD engine-math location (child at unrotated (150..230, 0..20),
+        // rotated only around its own center) must now be EMPTY:
+        assert_eq!(read_px(&mut surface, 190, 40), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn flip_horizontal_mirrors_geometry_about_shape_center() {
+        // Rect at (100,100) 80×80 with ONLY the top-left corner rounded (r=40).
+        // flip_horizontal mirrors about the vertical center line x=140, so the
+        // rounded cut moves to the TOP-RIGHT: the original tl-cut pixel
+        // (102,102) becomes painted, and its mirror (178,102) becomes empty.
+        let mut pool = ShapesPool::new();
+        let mut r = rect(1, 0, 100.0, 100.0, 80.0, 80.0, 0xFF0000FF);
+        r.corner_radius = [40.0, 0.0, 0.0, 0.0];
+        r.flip_horizontal = true;
+        pool.upsert(r);
 
         let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
-        // Inside the rotated child.
-        assert_eq!(read_px(&mut surface, 190, 40), [0, 0, 255, 255]);
-        // Inside the UNROTATED child rect but outside the rotated one — must be
-        // empty. (The pre-fix double-rotation painted the child in the parent's
-        // rotated frame entirely elsewhere, failing the assert above.)
-        assert_eq!(read_px(&mut surface, 160, 10), [0, 0, 0, 0]);
+        assert_eq!(read_px(&mut surface, 102, 102), [255, 0, 0, 255]);
+        assert_eq!(read_px(&mut surface, 178, 102), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn rotation_and_flip_compose_on_same_shape() {
+        // BOTH rotation and flip on one shape: rect at (100,100) 80×80,
+        // rotation 90°, flip_horizontal, ONLY the top-left corner rounded
+        // (r=40). Local matrix (center c = (40,40)):
+        //   T(140,140) · R(90°) · F(-1,1) · T(-40,-40)
+        // A local point (px,py) maps step by step:
+        //   T(-40,-40): (px-40, py-40)
+        //   F(-1,1):    (40-px, py-40)
+        //   R(90°), (u,v)→(-v,u): (40-py, 40-px)
+        //   T(140,140): (180-py, 180-px)
+        // So the rounded LOCAL top-left corner (0,0) lands at WORLD (180,180):
+        // the cut shows at the world BOTTOM-RIGHT. Pixel (178,178) samples
+        // local ≈ (1.5,1.5) — outside the r=40 arc (distance from (40,40) ≈
+        // 54 > 40) → EMPTY. With rotation ONLY (no flip) the same pixel maps
+        // to local ≈ (78.5,1.5) — painted — so this pins the flip×rotation
+        // COMPOSITION, not either transform alone. The world bottom-left
+        // (102,178) maps to local ≈ (1.5,77.5) — an unrounded corner —
+        // painted; the center stays painted.
+        let mut pool = ShapesPool::new();
+        let mut r = rect(1, 0, 100.0, 100.0, 80.0, 80.0, 0xFF0000FF);
+        r.rotation = 90.0;
+        r.flip_horizontal = true;
+        r.corner_radius = [40.0, 0.0, 0.0, 0.0];
+        pool.upsert(r);
+
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        assert_eq!(read_px(&mut surface, 178, 178), [0, 0, 0, 0]);
+        assert_eq!(read_px(&mut surface, 102, 178), [255, 0, 0, 255]);
+        assert_eq!(read_px(&mut surface, 140, 140), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn world_aabb_matches_skia_matrix_map_rect_parity() {
+        // Structural parity: the pool's hand-rolled Affine chain
+        // (`ShapesPool::world_aabb`, the tile-indexing side) must equal Skia's
+        // `Matrix::map_rect` over the SAME local-matrix chain (the paint
+        // side) — same-code-output parity instead of hand-pinned numbers.
+        // Both sides run f32 in the same order, so drift is identical and a
+        // 1e-3 tolerance holds. Combos: rot 0/37/90 × flip on/off on the
+        // parent, one nesting level, with the child itself also cycling
+        // rot × flip.
+        let rots = [0.0f32, 37.0, 90.0];
+        let flips = [false, true];
+        for &p_rot in &rots {
+            for &p_flip in &flips {
+                for &c_rot in &rots {
+                    for &c_flip in &flips {
+                        let mut parent = frame(1, 0, 12.5, 30.0, 200.0, 120.0, 0);
+                        parent.rotation = p_rot;
+                        parent.flip_horizontal = p_flip;
+                        let mut child = rect(2, 1, 25.0, 10.0, 80.0, 40.0, 0);
+                        child.rotation = c_rot;
+                        child.flip_horizontal = c_flip;
+
+                        // Skia side: parent_local · child_local, map the
+                        // child's local rect.
+                        let skia_world =
+                            local_matrix(&parent, 0.0, 0.0) * local_matrix(&child, 0.0, 0.0);
+                        let expected = skia_world.map_rect(Rect::from_wh(child.w, child.h)).0;
+
+                        // Pool side: the same chain through the hand-rolled
+                        // Affine composition.
+                        let (cw, ch) = (child.w, child.h);
+                        let mut pool = ShapesPool::new();
+                        pool.upsert(parent);
+                        pool.upsert(child);
+                        let got = pool.world_aabb(2, |_| (0.0, 0.0)).unwrap();
+
+                        let eps = 1e-3;
+                        assert!(
+                            (got.x - expected.left).abs() < eps
+                                && (got.y - expected.top).abs() < eps
+                                && (got.w - expected.width()).abs() < eps
+                                && (got.h - expected.height()).abs() < eps,
+                            "rot ({p_rot}, {c_rot}) flip ({p_flip}, {c_flip}) size ({cw}, {ch}): \
+                             expected {expected:?}, got {got:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn clipping_frame_outside_tile_skips_its_subtree() {
+        // A clip_content frame fully outside tile (0,0) bounds everything it
+        // contains — even a child whose raw geometry would land in the tile
+        // (the clip trims it to nothing here, and the walk early-outs).
+        let mut pool = ShapesPool::new();
+        let mut f = frame(1, 0, 600.0, 600.0, 100.0, 100.0, 0xE8E8E8FF);
+        f.clip_content = true;
+        pool.upsert(f);
+        // Child at LOCAL (-550,-550) → WORLD (50,50): inside tile (0,0) but
+        // entirely clipped away by the parent frame.
+        pool.upsert(rect(2, 1, -550.0, -550.0, 40.0, 40.0, 0xFF0000FF));
+
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        assert_eq!(read_px(&mut surface, 60, 60), [0, 0, 0, 0]);
     }
 
     #[test]

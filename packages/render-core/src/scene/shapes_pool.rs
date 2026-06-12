@@ -11,6 +11,141 @@ use super::shape::Shape;
 /// for root/null parent).
 pub const ROOT_PARENT: u32 = 0;
 
+/// Axis-aligned world bounds of a transformed shape (`world_aabb`). Plain
+/// floats — `scene/` stays Skia-free (the tiles layer converts to its own
+/// `Bounds` at the call site).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Aabb {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// Hand-rolled 2D affine matrix — DELIBERATELY not skia_safe's `Matrix` so the
+/// scene mirror stays free of rendering deps (D10 choice, documented in the
+/// phase-4 plan). Layout matches the Canvas2D `setTransform(a, b, c, d, tx, ty)`
+/// convention:
+///   x' = a·x + c·y + tx
+///   y' = b·x + d·y + ty
+/// `concat(m, n)` is the matrix product m×n — `n` applies FIRST (same order as
+/// Skia's `Matrix::concat`), so `paint.rs`'s Skia composition and this one
+/// produce the SAME world matrices (pinned by tests below + the paint pixel
+/// tests).
+///
+/// f32 throughout: deep ancestor chains accumulate f32 rounding drift, but the
+/// Skia paint path composes the SAME f32 local matrices in the same order, so
+/// both sides drift identically — parity holds without reaching for f64.
+#[derive(Clone, Copy, Debug)]
+pub struct Affine {
+    a: f32,
+    b: f32,
+    c: f32,
+    d: f32,
+    tx: f32,
+    ty: f32,
+}
+
+impl Affine {
+    pub const IDENTITY: Affine = Affine {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        tx: 0.0,
+        ty: 0.0,
+    };
+
+    fn translate(tx: f32, ty: f32) -> Affine {
+        Affine {
+            tx,
+            ty,
+            ..Affine::IDENTITY
+        }
+    }
+
+    fn rotate_deg(deg: f32) -> Affine {
+        let (sin, cos) = deg.to_radians().sin_cos();
+        // y-down screen space: positive degrees rotate clockwise visually,
+        // matching Skia's `Matrix::rotate_deg`.
+        Affine {
+            a: cos,
+            b: sin,
+            c: -sin,
+            d: cos,
+            tx: 0.0,
+            ty: 0.0,
+        }
+    }
+
+    fn scale(sx: f32, sy: f32) -> Affine {
+        Affine {
+            a: sx,
+            d: sy,
+            ..Affine::IDENTITY
+        }
+    }
+
+    /// `self × rhs` — `rhs` applies FIRST (Skia concat order).
+    pub fn concat(&self, rhs: &Affine) -> Affine {
+        Affine {
+            a: self.a * rhs.a + self.c * rhs.b,
+            b: self.b * rhs.a + self.d * rhs.b,
+            c: self.a * rhs.c + self.c * rhs.d,
+            d: self.b * rhs.c + self.d * rhs.d,
+            tx: self.a * rhs.tx + self.c * rhs.ty + self.tx,
+            ty: self.b * rhs.tx + self.d * rhs.ty + self.ty,
+        }
+    }
+
+    fn map_point(&self, x: f32, y: f32) -> (f32, f32) {
+        (
+            self.a * x + self.c * y + self.tx,
+            self.b * x + self.d * y + self.ty,
+        )
+    }
+
+    /// AABB of the local rect `(0, 0, w, h)`'s 4 mapped corners.
+    pub fn map_rect_aabb(&self, w: f32, h: f32) -> Aabb {
+        let corners = [
+            self.map_point(0.0, 0.0),
+            self.map_point(w, 0.0),
+            self.map_point(0.0, h),
+            self.map_point(w, h),
+        ];
+        let (mut min_x, mut min_y) = corners[0];
+        let (mut max_x, mut max_y) = corners[0];
+        for &(x, y) in &corners[1..] {
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+        }
+        Aabb {
+            x: min_x,
+            y: min_y,
+            w: max_x - min_x,
+            h: max_y - min_y,
+        }
+    }
+}
+
+/// The node-local transform per D10 (parity matrix §1) — the SAME formula as
+/// `render/paint.rs::local_matrix`:
+/// `T(x + tdx + w/2, y + tdy + h/2) · R(rotation°) · F(flipH) · T(-w/2, -h/2)`
+/// with the drag-overlay translation `(tdx, tdy)` composed BEFORE the local
+/// matrix so descendants ride along. Public so a subtree walker (the tile
+/// re-indexer in `wasm_api`) can compose ONE local matrix per visited node
+/// onto a precomposed parent `Affine` instead of re-walking the ancestor
+/// chain per descendant.
+pub fn local_affine(s: &Shape, tdx: f32, tdy: f32) -> Affine {
+    let flip_x = if s.flip_horizontal { -1.0 } else { 1.0 };
+    Affine::translate(s.x + tdx + s.w * 0.5, s.y + tdy + s.h * 0.5)
+        .concat(&Affine::rotate_deg(s.rotation))
+        .concat(&Affine::scale(flip_x, 1.0))
+        .concat(&Affine::translate(-s.w * 0.5, -s.h * 0.5))
+}
+
 pub struct ShapesPool {
     shapes: Vec<Shape>,
     id_to_idx: HashMap<u32, usize>,
@@ -59,28 +194,59 @@ impl ShapesPool {
         self.children_of(ROOT_PARENT)
     }
 
-    /// The shape's WORLD-space top-left: its local `(x, y)` plus every
-    /// ancestor's `(x, y)` (engine model — translation accumulates through the
-    /// hierarchy; ancestor ROTATION does NOT rotate child offsets and scale is
-    /// fixed at 1, see the parity matrix §1). An unknown ancestor (a forward
-    /// reference whose parent record hasn't arrived) is treated as root. `None`
-    /// when `id` itself isn't in the pool.
-    pub fn world_xy(&self, id: u32) -> Option<(f32, f32)> {
-        let mut shape = self.get(id)?;
-        let (mut x, mut y) = (shape.x, shape.y);
-        // Hop cap guards a malformed parent CYCLE (only constructible from a
-        // corrupt delta) from wedging the render thread.
+    /// The shape's WORLD-space axis-aligned bounds under the D10 hierarchical
+    /// transform model (parity matrix §1 / D10): the local rect `(0, 0, w, h)`
+    /// mapped through the composed ancestor-chain matrix (each node's
+    /// center-pivot `T·R·F·T` local matrix, parent_world · local). `translation`
+    /// supplies the per-id drag overlay (pass `|_| (0.0, 0.0)` when no gesture
+    /// is active); a dragged ancestor's translation composes BEFORE its local
+    /// matrix, so descendants inherit it. This is the INDEXING-side twin of the
+    /// paint walk's Skia matrix — both must produce the same numbers (pinned by
+    /// tests). An unknown ancestor (forward reference) is treated as root; the
+    /// hop cap guards malformed parent cycles. `None` when `id` itself isn't in
+    /// the pool.
+    pub fn world_aabb(&self, id: u32, translation: impl Fn(u32) -> (f32, f32)) -> Option<Aabb> {
+        let shape = self.get(id)?;
+        let (tdx, tdy) = translation(id);
+        let world = self
+            .parent_world_affine(id, &translation)?
+            .concat(&local_affine(shape, tdx, tdy));
+        Some(world.map_rect_aabb(shape.w, shape.h))
+    }
+
+    /// The composed WORLD matrix of `id`'s PARENT chain — every ancestor's
+    /// local matrix multiplied root-down, EXCLUDING `id`'s own local matrix
+    /// (concat `local_affine(shape, …)` onto the result to get the node's full
+    /// world matrix, as `world_aabb` does). Walks node→root accumulating the
+    /// product via left-multiplication (`acc = local(parent) · acc`) — no
+    /// per-node allocation. `translation` supplies the per-id drag overlay.
+    /// Public so the tile re-indexer can seed a subtree DFS with the subtree
+    /// root's parent matrix and compose ONE local matrix per descendant.
+    /// An unknown ancestor (forward reference) is treated as root; the hop cap
+    /// guards malformed parent cycles (only constructible from a corrupt
+    /// delta) from wedging the render thread. `None` when `id` itself isn't in
+    /// the pool.
+    pub fn parent_world_affine(
+        &self,
+        id: u32,
+        translation: impl Fn(u32) -> (f32, f32),
+    ) -> Option<Affine> {
+        let mut current = self.get(id)?;
+        let mut acc = Affine::IDENTITY;
         let mut hops = 0usize;
-        while shape.parent != ROOT_PARENT && hops < 10_000 {
-            let Some(parent) = self.get(shape.parent) else {
+        while current.parent != ROOT_PARENT && hops < 10_000 {
+            let Some(parent) = self.get(current.parent) else {
                 break;
             };
-            x += parent.x;
-            y += parent.y;
-            shape = parent;
+            let (tdx, tdy) = translation(parent.id);
+            // Left-multiply: the nearer ancestor was applied LAST, so each
+            // farther ancestor wraps the accumulated product from the left —
+            // yielding local(root) · … · local(nearest parent).
+            acc = local_affine(parent, tdx, tdy).concat(&acc);
+            current = parent;
             hops += 1;
         }
-        Some((x, y))
+        Some(acc)
     }
 
     /// Insert or update a shape. If the id already exists and its parent
@@ -246,5 +412,90 @@ mod tests {
         assert!(pool.reorder_children(2, &[]));
         // Root works too.
         assert!(pool.reorder_children(ROOT_PARENT, &[1]));
+    }
+
+    fn geo_shape(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32) -> Shape {
+        Shape {
+            id,
+            parent,
+            x,
+            y,
+            w,
+            h,
+            ..Shape::default()
+        }
+    }
+
+    const NO_DRAG: fn(u32) -> (f32, f32) = |_| (0.0, 0.0);
+
+    /// f32 trig leaves tiny residue at exact right angles — compare with eps.
+    fn assert_aabb_close(aabb: Aabb, x: f32, y: f32, w: f32, h: f32) {
+        let eps = 1e-3;
+        assert!(
+            (aabb.x - x).abs() < eps
+                && (aabb.y - y).abs() < eps
+                && (aabb.w - w).abs() < eps
+                && (aabb.h - h).abs() < eps,
+            "expected ({x}, {y}, {w}, {h}), got {aabb:?}"
+        );
+    }
+
+    #[test]
+    fn world_aabb_unrotated_equals_world_rect() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(geo_shape(1, ROOT_PARENT, 10.0, 20.0, 100.0, 50.0));
+        assert_aabb_close(pool.world_aabb(1, NO_DRAG).unwrap(), 10.0, 20.0, 100.0, 50.0);
+        assert!(pool.world_aabb(99, NO_DRAG).is_none());
+    }
+
+    #[test]
+    fn world_aabb_rotated_matches_hand_computed_corners() {
+        // 100×50 at (10,20) rotated 90° about its center (60,45): the AABB
+        // swaps width/height around the (unmoved) center →
+        // x ∈ [60−25, 60+25] = [35, 85], y ∈ [45−50, 45+50] = [−5, 95].
+        let mut pool = ShapesPool::new();
+        let mut s = geo_shape(1, ROOT_PARENT, 10.0, 20.0, 100.0, 50.0);
+        s.rotation = 90.0;
+        pool.upsert(s);
+        assert_aabb_close(pool.world_aabb(1, NO_DRAG).unwrap(), 35.0, -5.0, 50.0, 100.0);
+    }
+
+    #[test]
+    fn world_aabb_child_under_rotated_parent_matches_paint_model_d10() {
+        // The EXACT scene of paint.rs's D10 pixel test: parent frame (0,0)
+        // 100×100 rotated 90°, child (150,0) 80×20. Paint puts the child's
+        // world center at (90,190) rotated 90° → AABB x ∈ [80,100],
+        // y ∈ [150,230]. This pins the hand-rolled affine to the Skia matrix
+        // path — the two must produce the same numbers.
+        let mut pool = ShapesPool::new();
+        let mut parent = geo_shape(1, ROOT_PARENT, 0.0, 0.0, 100.0, 100.0);
+        parent.rotation = 90.0;
+        pool.upsert(parent);
+        pool.upsert(geo_shape(2, 1, 150.0, 0.0, 80.0, 20.0));
+        assert_aabb_close(pool.world_aabb(2, NO_DRAG).unwrap(), 80.0, 150.0, 20.0, 80.0);
+    }
+
+    #[test]
+    fn world_aabb_inherits_ancestor_drag_translation() {
+        // Drag overlay on the parent shifts the child's world AABB too — the
+        // translation composes BEFORE the parent's local matrix (D10 mirror of
+        // the paint walk's modifier handling).
+        let mut pool = ShapesPool::new();
+        pool.upsert(geo_shape(1, ROOT_PARENT, 0.0, 0.0, 100.0, 100.0));
+        pool.upsert(geo_shape(2, 1, 10.0, 10.0, 30.0, 30.0));
+        let drag = |id: u32| if id == 1 { (200.0, 0.0) } else { (0.0, 0.0) };
+        assert_aabb_close(pool.world_aabb(2, drag).unwrap(), 210.0, 10.0, 30.0, 30.0);
+        assert_aabb_close(pool.world_aabb(1, drag).unwrap(), 200.0, 0.0, 100.0, 100.0);
+    }
+
+    #[test]
+    fn world_aabb_flip_horizontal_keeps_rect_bounds() {
+        // A center-pivot horizontal flip mirrors geometry in place — the AABB
+        // of the plain rect is unchanged.
+        let mut pool = ShapesPool::new();
+        let mut s = geo_shape(1, ROOT_PARENT, 10.0, 20.0, 100.0, 50.0);
+        s.flip_horizontal = true;
+        pool.upsert(s);
+        assert_aabb_close(pool.world_aabb(1, NO_DRAG).unwrap(), 10.0, 20.0, 100.0, 50.0);
     }
 }

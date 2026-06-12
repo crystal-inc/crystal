@@ -42,7 +42,7 @@ use render_core::delta::generated_layout_v2::ZOOM_LADDER;
 use render_core::render::{paint_tile, run_frame, Clock, FrameType, Viewport};
 use render_core::scene::apply_delta::apply_delta;
 use render_core::scene::modifiers::Modifiers;
-use render_core::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+use render_core::scene::shapes_pool::{local_affine, Affine, ShapesPool};
 use render_core::tiles::grid::{world_to_tiles, Bounds, Tile, TileGrid, TileRange, TILE_SIZE};
 use render_core::tiles::pending::PendingTiles;
 use render_core::tiles::pool::TexturePool;
@@ -337,58 +337,53 @@ fn reindex_grid(state: &mut RenderState) {
 }
 
 /// Re-derive tile ranges for `root` and every descendant, at the LIVE viewport
-/// scale/dpr. World position = accumulated ancestor local offsets (engine
-/// model) + accumulated drag-overlay translations (a dragged container carries
-/// its children — mirrors the paint walk). The grid's `update` dirties the
-/// union of each shape's old + new tiles.
+/// scale/dpr. World bounds follow the D10 hierarchical matrix composition
+/// (center-pivot rotation + flip through the ancestor chain), with the
+/// drag-overlay translations folded in per id (a dragged container carries its
+/// children — mirrors the paint walk's matrix).
+///
+/// O(subtree), zero per-node allocations: the ancestor chain above `root` is
+/// composed ONCE (`parent_world_affine`), then the DFS threads the precomposed
+/// parent `Affine` through its stack — each visited node composes exactly one
+/// `local_affine` and derives its AABB from the composed matrix locally,
+/// instead of re-walking node→root per descendant. The grid's `update` dirties
+/// the union of each shape's old + new tiles.
 fn update_subtree_tiles(state: &mut RenderState, root: u32) {
     let scale = state.viewport.scale;
     let dpr = state.viewport.dpr;
 
-    // Drag translation inherited from ancestors ABOVE the walk root (the walk
-    // itself accumulates from `root` down). Hop cap mirrors `world_xy`'s
-    // malformed-cycle guard.
-    let (mut inherited_dx, mut inherited_dy) = (0.0f32, 0.0f32);
-    let mut ancestor = state.pool.get(root).map(|s| s.parent).unwrap_or(ROOT_PARENT);
-    let mut hops = 0usize;
-    while ancestor != ROOT_PARENT && hops < 10_000 {
-        let (tx, ty) = state.modifiers.translation(ancestor);
-        inherited_dx += tx;
-        inherited_dy += ty;
-        ancestor = state.pool.get(ancestor).map(|s| s.parent).unwrap_or(ROOT_PARENT);
-        hops += 1;
-    }
+    let Some(root_parent_affine) = state
+        .pool
+        .parent_world_affine(root, |i| state.modifiers.translation(i))
+    else {
+        return;
+    };
 
-    let mut stack: Vec<(u32, f32, f32)> = vec![(root, inherited_dx, inherited_dy)];
-    while let Some((id, inh_dx, inh_dy)) = stack.pop() {
-        let Some((world_x, world_y)) = state.pool.world_xy(id) else {
+    let mut stack: Vec<(u32, Affine)> = vec![(root, root_parent_affine)];
+    while let Some((id, parent_affine)) = stack.pop() {
+        let Some(shape) = state.pool.get(id) else {
             continue;
         };
-        let (w, h) = {
-            let Some(shape) = state.pool.get(id) else {
-                continue;
-            };
-            (shape.w, shape.h)
-        };
-        let (own_tx, own_ty) = state.modifiers.translation(id);
-        let (dx, dy) = (inh_dx + own_tx, inh_dy + own_ty);
+        let (tdx, tdy) = state.modifiers.translation(id);
+        let world = parent_affine.concat(&local_affine(shape, tdx, tdy));
+        let aabb = world.map_rect_aabb(shape.w, shape.h);
+
+        for &child in state.pool.children_of(id) {
+            stack.push((child, world));
+        }
 
         let range = world_to_tiles(
             &Bounds {
-                x: world_x + dx,
-                y: world_y + dy,
-                w,
-                h,
+                x: aabb.x,
+                y: aabb.y,
+                w: aabb.w,
+                h: aabb.h,
             },
             scale,
             dpr,
         );
         state.grid.update(id, range);
         state.tracked_ids.insert(id);
-
-        for &child in state.pool.children_of(id) {
-            stack.push((child, dx, dy));
-        }
     }
 }
 
