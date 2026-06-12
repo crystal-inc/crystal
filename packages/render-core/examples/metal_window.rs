@@ -97,7 +97,9 @@ fn main() {
                             .unwrap()
                         };
 
-                        window::draw(surface.canvas());
+                        // Draw at the LIVE drawable size so content tracks
+                        // resizes + retina backing-scale changes.
+                        window::draw(surface.canvas(), drawable_width, drawable_height);
 
                         context.skia.flush_and_submit();
                         drop(surface);
@@ -211,51 +213,10 @@ mod window {
         }
     }
 
-    /// Renders a vertical gradient background plus 3 rects — the same frame
-    /// content concept as the golden_metal offscreen test (no text).
-    pub fn draw(canvas: &Canvas) {
-        crate::render_core_frame(canvas, 800.0, 600.0);
-    }
-}
-
-// Shared, GPU-independent drawing routine: a vertical gradient background plus
-// 3 colored rects. The offscreen golden test draws the SAME content at 256×256
-// so the example and the test exercise one frame description.
-#[cfg(all(target_os = "macos", feature = "metal"))]
-fn render_core_frame(canvas: &skia_safe::Canvas, w: f32, h: f32) {
-    use skia_safe::{gradient_shader, Color, Color4f, Paint, Point, Rect, TileMode};
-
-    canvas.clear(Color::WHITE);
-
-    // Vertical gradient background.
-    let mut bg = Paint::default();
-    bg.set_anti_alias(true);
-    bg.set_shader(gradient_shader::linear(
-        (Point::new(0.0, 0.0), Point::new(0.0, h)),
-        &[Color::from_rgb(40, 60, 120), Color::from_rgb(180, 60, 90)][..],
-        None,
-        TileMode::Clamp,
-        None,
-        None,
-    ));
-    canvas.draw_rect(Rect::from_xywh(0.0, 0.0, w, h), &bg);
-
-    // Three solid rects laid out across the canvas.
-    let colors = [
-        Color4f::new(0.95, 0.85, 0.20, 1.0),
-        Color4f::new(0.20, 0.80, 0.50, 1.0),
-        Color4f::new(0.90, 0.30, 0.30, 1.0),
-    ];
-    let rect_w = w * 0.20;
-    let rect_h = h * 0.30;
-    let gap = w * 0.05;
-    let total = rect_w * 3.0 + gap * 2.0;
-    let start_x = (w - total) / 2.0;
-    let y = (h - rect_h) / 2.0;
-    for (i, c) in colors.iter().enumerate() {
-        let x = start_x + (rect_w + gap) * i as f32;
-        let mut paint = Paint::new(*c, None);
-        paint.set_anti_alias(true);
-        canvas.draw_rect(Rect::from_xywh(x, y, rect_w, rect_h), &paint);
+    /// Renders the shared reference frame (gradient + 3 rects) at the given
+    /// drawable size — the SAME routine the golden_metal offscreen test bakes,
+    /// so the example and the golden can't drift apart.
+    pub fn draw(canvas: &Canvas, w: f32, h: f32) {
+        render_core::testing::draw_reference_frame(canvas, w, h);
     }
 }
