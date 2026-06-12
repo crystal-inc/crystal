@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { usePanelContext } from '../context/PanelContext'
-import { isMacWindowChrome } from '@/shared/utils/platform'
 
 interface PanelRootProps {
   children: ReactNode
@@ -13,12 +12,12 @@ export function PanelRoot({ children }: PanelRootProps) {
   if (state.collapsed) return null
 
   const isLeft = state.side === 'left'
-  // Clear the macOS traffic-light / drag strip (32px) with margin; 8px elsewhere.
-  const topInset = isMacWindowChrome() ? 40 : 8
 
+  // Uniform 8px float on every side. macOS traffic-light clearance is deferred
+  // (web has no window chrome); a later pass will handle the desktop build.
   const style: React.CSSProperties = {
     width: state.width,
-    top: topInset,
+    top: 8,
     bottom: 8,
     [isLeft ? 'left' : 'right']: 8,
     background: 'var(--panel-bg)',
