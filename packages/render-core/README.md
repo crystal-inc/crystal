@@ -6,10 +6,12 @@ drawing engine behind the existing `@repo/renderer` TS shell; the shell owns the
 `CanvasStateProvider` boundary, render-core never sees Zustand, React, or the document
 layer.
 
-> Status: **scaffold + toolchain spikes** (plan phases 0–3). Today this crate proves the
-> Skia/Rust/WASM+native toolchain end-to-end (a raster smoke test + a WebGL "draw a rect"
-> smoke API) and hosts the delta boundary + tiling work as it lands. The full drawing
-> parity, text, and effects come in later phases. Design: `docs/superpowers/specs/2026-06-09-skia-renderer-architecture-design.md`.
+> Status: **phases 0–3 complete** (toolchain spikes ✅ GO, delta boundary ✅, tiling spike
+> ✅ gate PASS). The crate holds the delta reader + scene mirror, the tile grid /
+> scheduler / texture pool / timesliced frame loop, solid rect+frame painting with world
+> transforms + clipping, and the emscripten API driving the `/spike-tiling` page. Full
+> drawing parity, text, and effects come in phases 4–5.
+> Design: `docs/superpowers/specs/2026-06-09-skia-renderer-architecture-design.md`.
 
 ## Architecture (the rules that govern this crate)
 
@@ -34,11 +36,29 @@ layer.
 
 ```
 src/
-├── lib.rs           — native library entry (raster_smoke today; mirror/tiling/paint land here)
-├── main.rs          — empty bin; declares the emscripten wasm_api module (so its
-│                       #[no_mangle] exports are not stripped from the .wasm)
-└── wasm_api.rs      — #[cfg(emscripten)] WASM API exported to JS (init_gl / draw_frame
-                        smoke today; apply_deltas / set_viewport / render / set_modifier next)
+├── lib.rs            — library entry (raster_smoke + the modules below)
+├── main.rs           — empty bin; declares the emscripten wasm_api module (so its
+│                        #[no_mangle] exports are not stripped from the .wasm)
+├── wasm_api.rs       — #[cfg(emscripten)] WASM API exported to JS: init_gl, apply_deltas,
+│                        set_viewport, render(now, budget) → 0 Full / 1 Partial / -1 uninit,
+│                        set_modifier, clean_modifiers (+ legacy draw_frame smoke).
+│                        Holds RenderState: grid reindex (incremental per touched subtree;
+│                        full on BULK / zoom-settle), stale-scale blit, debounced re-tiling.
+├── delta/            — generated_layout.rs (codegen from schema/delta-v1.json — do not edit)
+├── scene/            — shape.rs, shapes_pool.rs (flat mirror + by_parent + world_xy),
+│                        apply_delta.rs (validating reader → AppliedDelta touched/removed ids),
+│                        modifiers.rs (drag translation overlays), dump.rs (canonical dump)
+├── tiles/            — grid.rs (bidirectional tile↔shape + dirty), pending.rs (spiral +
+│                        4 priority classes), pool.rs (byte-budget LRU, farthest-first evict)
+├── render/           — frame.rs (timesliced run_frame, injectable Clock), paint.rs
+│                        (paint_tile: world-accumulated transforms, rotation, clip, modifiers)
+└── testing.rs        — pub helpers: assert_image_close, golden_update_requested,
+                         draw_reference_frame (shared by the metal example + golden test)
+examples/metal_window.rs — native Metal window (feature "metal")
+tests/                — golden_metal.rs (offscreen Metal golden), fixtures_roundtrip.rs
+                         (cross-language fixtures from @repo/renderer's generator test)
+golden/               — committed golden PNGs (regenerate with UPDATE_GOLDEN=1)
+schema/delta-v1.json  — single source of truth for the delta layout (pnpm gen:delta)
 scripts/build-wasm.sh — emscripten build → dist/render_core.{js,wasm} (+ gzip size for the G5 gate)
 ```
 
@@ -67,7 +87,18 @@ Requires the pinned toolchain (Rust + Emscripten); setup + version pins live in
 `docs/renderer-v2-toolchain.md`. Native + wasm builds use skia-safe **prebuilt** Skia
 binaries (no from-source build).
 
+## Known v1 limitations (accepted for the spike; revisit in phase 4)
+
+- `paint_tile` walks the WHOLE pool per tile (AABB-culled) instead of `ids_in(tile)` —
+  cross-tile parent clips + world accumulation need the ancestor chain. TODO(phase4).
+- Tile ranges for incremental deltas are derived at the LIVE viewport scale; a delta
+  landing MID-ZOOM mixes spaces until the settle reindex (same caveat as the stale blit).
+- The zoom-settle reindex is one un-timesliced O(N) frame (~34 ms at 50k shapes), paid
+  once at gesture end. Stale-factor textures are never content-invalidated by deltas;
+  they age out via LRU.
+
 ## Dependencies
 
-`skia-safe` (Skia / Ganesh; features `gl`, later `metal` / `textlayout`). Consumed by
-`@repo/renderer` (the TS shell) as a built artifact, not imported as TS.
+`skia-safe` (Skia / Ganesh; features `gl` + `metal`/`textlayout` behind the `metal`
+feature). Consumed by `@repo/renderer` (the TS shell) as a built artifact, not imported
+as TS.
