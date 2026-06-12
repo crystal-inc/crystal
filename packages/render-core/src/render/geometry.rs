@@ -60,6 +60,25 @@ pub fn clamp_radii_figma(w: f32, h: f32, radii: [f32; 4]) -> [f32; 4] {
     [tl, tr, br, bl]
 }
 
+/// Build the Skia `RRect` for `rect` with engine-order `[tl, tr, br, bl]`
+/// radii (callers pass ALREADY-clamped radii — see `clamp_radii_figma`).
+/// Single construction point shared by the fill silhouette and the stroke
+/// pass's outside-ring builder (`render/strokes.rs`), so the Skia corner-order
+/// mapping can't drift between the two.
+pub fn rrect_with_radii(rect: Rect, radii: [f32; 4]) -> RRect {
+    let [tl, tr, br, bl] = radii;
+    // Skia radii order matches the engine's [tl, tr, br, bl] tuple.
+    RRect::new_rect_radii(
+        rect,
+        &[
+            Vector::new(tl, tl),
+            Vector::new(tr, tr),
+            Vector::new(br, br),
+            Vector::new(bl, bl),
+        ],
+    )
+}
+
 /// Rounded-rect silhouette at LOCAL (0, 0, w, h). Radii go through the Figma
 /// per-edge clamp. `smoothing == 0` → a plain rect (all radii 0) or an
 /// `RRect`-backed path; `smoothing > 0` → the squircle path.
@@ -73,17 +92,7 @@ pub fn rounded_rect_path(w: f32, h: f32, radii: [f32; 4], smoothing: f32) -> Pat
     if smoothing > 0.0 {
         return squircle_path(w, h, radii, smoothing);
     }
-    let [tl, tr, br, bl] = radii;
-    // Skia radii order matches the engine's [tl, tr, br, bl] tuple.
-    let rrect = RRect::new_rect_radii(
-        Rect::from_wh(w, h),
-        &[
-            Vector::new(tl, tl),
-            Vector::new(tr, tr),
-            Vector::new(br, br),
-            Vector::new(bl, bl),
-        ],
-    );
+    let rrect = rrect_with_radii(Rect::from_wh(w, h), radii);
     PathBuilder::new().add_rrect(rrect, None, None).detach()
 }
 

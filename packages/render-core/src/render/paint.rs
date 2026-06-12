@@ -57,20 +57,33 @@
 //   TODO(phase4): switch to `ids_in(tile)` + an ancestor walk (Penpot model)
 //   so per-tile cost stops scaling with total scene size.
 //
-// PAINT SCOPE (B.3): the FULL fill list per shape — every visible fill in
-// ARRAY order (bottom-to-top, matrix §2 "kolejność"; NOT PixiJS's grouping by
-// blend mode, a known gap this pass fixes), per-fill blend mode, fill geometry
-// from `geometry::silhouette` (rect/rrect/squircle/ellipse/path share ONE
-// outline source), node opacity, frame clipping, and the LOD solid-fills
+// PAINT SCOPE (B.3 + B.4): the FULL fill list per shape — every visible fill
+// in ARRAY order (bottom-to-top, matrix §2 "kolejność"; NOT PixiJS's grouping
+// by blend mode, a known gap this pass fixes), per-fill blend mode, fill
+// geometry from `geometry::silhouette` (rect/rrect/squircle/ellipse/path share
+// ONE outline source), node opacity, frame clipping, and the LOD solid-fills
 // flatten (matrix §14 — Rust computes the flag from `viewport.scale` against
 // the GENERATED `LOD_SOLID_FILLS` threshold; zero push channel from TS).
-// No strokes / effects / text yet.
+// Then the stroke pass (B.4, `render/strokes.rs`) — TS parity: BaseShape.
+// redraw draws fills then strokes, and children are separate display objects
+// added after, so the order is fills → strokes → children. A frame's own
+// stroke is NOT clipped by its own clip (PixiJS masks only the child
+// container), so strokes draw BEFORE the clip is pushed.
+// No effects / text yet.
+//
+// KNOWN CULLING GAP (deferred, in step with the indexing side): the per-tile
+// AABB cull uses the BODY rect — a center/outside stroke band extends past it,
+// so a shape whose body misses a tile doesn't paint its stroke overhang there.
+// The tile-INDEXING side (`shapes_pool::world_aabb`) has the same blind spot,
+// so the tile wouldn't be scheduled dirty either — consistent, and fixed
+// together when visual bounds (stroke outset) land on both twins.
 
 use skia_safe::{Canvas, Color, Matrix, RRect, Rect, Vector};
 
 use crate::delta::generated_layout_v2::LOD_SOLID_FILLS;
 use crate::render::geometry::silhouette;
 use crate::render::paints::{skia_blend, skia_paint};
+use crate::render::strokes::draw_shape_strokes;
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
@@ -300,6 +313,10 @@ fn paint_subtree(
 
     if intersects {
         draw_shape_fills(canvas, s, &eff, next_opacity, pass.flatten_gradients);
+        // Strokes after fills (TS parity — see the module PAINT SCOPE note),
+        // and BEFORE the frame clip below: a frame's own stroke straddles its
+        // outline, so clipping it to its own bounds would halve it.
+        draw_shape_strokes(canvas, s, &eff, next_opacity, pass.flatten_gradients);
     }
 
     // Frame clip: pushed inside this node's matrix scope, so it rotates WITH
@@ -991,6 +1008,35 @@ mod tests {
         let vp = Viewport { scale: 0.35, ..test_viewport() };
         let mut surface = paint_to_surface(&pool, &Modifiers::new(), &vp);
         assert_px_close(read_px(&mut surface, 66, 35), [13, 0, 242, 255], 3, "live at threshold");
+    }
+
+    // ── B.4 stroke pass wiring ───────────────────────────────────────────
+
+    #[test]
+    fn strokes_paint_after_fills_in_the_tile_walk() {
+        // TS parity (BaseShape.redraw): fills first, then strokes — the
+        // stroke's inner half must paint OVER the fill. Green-filled rect at
+        // (50,50) 100×100 with a red w=8 center stroke (band x ∈ [46, 54] on
+        // the left edge).
+        use crate::scene::paint_data::{Stroke, StrokePosition};
+        let mut pool = ShapesPool::new();
+        let mut r = rect(1, 0, 50.0, 50.0, 100.0, 100.0, 0x33CC66FF);
+        r.strokes = vec![Stroke {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            position: StrokePosition::Center,
+            opacity: 1.0,
+            width: 8.0,
+            paint: PaintData::Solid { rgba: 0xFF0000FF },
+        }];
+        pool.upsert(r);
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        // Inside half of the band (52, 100): stroke covers the fill → red.
+        assert_eq!(read_px(&mut surface, 52, 100), [255, 0, 0, 255], "stroke over fill");
+        // Outside half (47, 100): stroke over the transparent tile → red.
+        assert_eq!(read_px(&mut surface, 47, 100), [255, 0, 0, 255], "outer half");
+        // Interior past the band stays the fill color.
+        assert_eq!(read_px(&mut surface, 100, 100), [51, 204, 102, 255], "fill interior");
     }
 
     #[test]
