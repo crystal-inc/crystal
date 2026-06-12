@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import type { BaseNode } from '@repo/engine/nodes'
-import type { SceneGraph } from '@repo/workspace'
+import type { SceneGraph } from '@repo/engine/scene'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
 
 /**
