@@ -1,11 +1,14 @@
 import { useRef, useState } from 'react';
-import { ChevronLeft, ChevronDown } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import { Layers } from '@/features/editor/ui/layers';
 import { useNavigation } from '@/app/router';
 import { useWorkspaceIndex } from '@/features/editor/core/hooks';
+import blueLogo from '@/assets/icons/blue_logo.svg';
+import pinkLogo from '@/assets/icons/pink_logo.svg';
+import { useAiMode } from '@/features/editor/core/hooks';
 
 type Browser = 'layers' | 'assets';
 
@@ -21,7 +24,7 @@ export function PrimaryLayersPanel() {
 
   return (
     <Layers.Provider>
-      <WorkspaceTitle
+      <WorkspaceLogoHeader
         name={workspaceName}
         onRename={(next) => {
           if (workspaceId) void renameWorkspace(workspaceId, next);
@@ -51,16 +54,17 @@ export function PrimaryLayersPanel() {
   );
 }
 
-interface WorkspaceTitleProps {
+interface WorkspaceLogoHeaderProps {
   name: string;
   onRename: (next: string) => void;
   onBack: () => void;
 }
 
-/** Mirrors NodeNameInput from the right panel — same typography, hover
- *  underline, and inline-rename flow — but with a back-arrow trigger in
- *  the icon slot instead of a node-type icon. */
-function WorkspaceTitle({ name, onRename, onBack }: WorkspaceTitleProps) {
+/** Branded left-panel header: logo (back-to-workspaces, blue/pink by AI mode)
+ *  + inline-editable workspace name + static team subtitle + a decorative
+ *  chevron (reserved for a future workspace menu — no-op today). */
+export function WorkspaceLogoHeader({ name, onRename, onBack }: WorkspaceLogoHeaderProps) {
+  const { aiActive } = useAiMode();
   const [isEditing, setIsEditing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -71,34 +75,51 @@ function WorkspaceTitle({ name, onRename, onBack }: WorkspaceTitleProps) {
 
   return (
     <div
-      className='group flex items-center gap-2 px-3 pt-3 pb-2 shrink-0'
+      className='group flex items-center gap-2.5 px-3 pt-3 pb-2.5 shrink-0'
       style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
     >
       <button
         type='button'
         onClick={onBack}
         aria-label='Back to workspaces'
-        className='shrink-0 text-foreground-muted opacity-50 hover:opacity-100 cursor-pointer transition-opacity'
+        className='shrink-0 cursor-pointer rounded-md transition-opacity hover:opacity-80'
       >
-        <ChevronLeft size={14} />
-      </button>
-      {isEditing ? (
-        <WorkspaceNameInput
-          inputRef={inputRef}
-          name={name}
-          onCommit={(next) => {
-            if (next && next !== name) onRename(next);
-            setIsEditing(false);
-          }}
+        <img
+          src={aiActive ? pinkLogo : blueLogo}
+          alt='Back to workspaces'
+          width={22}
+          className='block h-[24px] w-auto'
         />
-      ) : (
-        <span
-          onClick={handleStartEdit}
-          className='text-[13px] font-medium text-foreground cursor-text truncate flex-1 group-hover:border-b group-hover:border-foreground-muted/20'
-        >
-          {name}
-        </span>
-      )}
+      </button>
+
+      <div className='flex min-w-0 flex-1 flex-col'>
+        {isEditing ? (
+          <WorkspaceNameInput
+            inputRef={inputRef}
+            name={name}
+            onCommit={(next) => {
+              if (next && next !== name) onRename(next);
+              setIsEditing(false);
+            }}
+          />
+        ) : (
+          <span
+            onClick={handleStartEdit}
+            className='cursor-text truncate text-[13px] font-medium text-foreground group-hover:border-b group-hover:border-foreground-muted/20'
+          >
+            {name}
+          </span>
+        )}
+        <span className='truncate text-[11px] text-foreground-muted'>Personal Team</span>
+      </div>
+
+      <button
+        type='button'
+        aria-label='Workspace menu'
+        className='shrink-0 cursor-pointer text-foreground-muted opacity-50 transition-opacity hover:opacity-100'
+      >
+        <ChevronDown size={14} />
+      </button>
     </div>
   );
 }
