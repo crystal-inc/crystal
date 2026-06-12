@@ -95,10 +95,20 @@ export function SkiaSpikeScreen() {
       // Commit through the provider's labeled write. After this the rAF loop
       // reads the position back from the graph (override cleared), so it must
       // stay in place.
-      await provider.commit('Move', () => {
-        graph.updateComponent(rectId, 'transform', { x: committed.x, y: committed.y });
-      });
-      dragOverride = null;
+      try {
+        await provider.commit('Move', () => {
+          graph.updateComponent(rectId, 'transform', { x: committed.x, y: committed.y });
+        });
+      } catch (err) {
+        console.error('[spike-skia] commit failed:', err);
+      } finally {
+        dragOverride = null;
+      }
+    };
+
+    /** Named wrapper so cleanup can remove the exact listener reference. */
+    const onPointerUpListener = (e: PointerEvent) => {
+      void onPointerUp(e);
     };
 
     void (async () => {
@@ -115,7 +125,7 @@ export function SkiaSpikeScreen() {
 
         canvas.addEventListener('pointerdown', onPointerDown);
         canvas.addEventListener('pointermove', onPointerMove);
-        canvas.addEventListener('pointerup', (ev) => void onPointerUp(ev));
+        canvas.addEventListener('pointerup', onPointerUpListener);
 
         let firstFrameLogged = false;
         const tick = () => {
@@ -152,8 +162,7 @@ export function SkiaSpikeScreen() {
       if (rafId) cancelAnimationFrame(rafId);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
-      // pointerup listener is an anonymous wrapper; the cancelled flag + rAF
-      // teardown make it a no-op, and the canvas is being unmounted anyway.
+      canvas.removeEventListener('pointerup', onPointerUpListener);
       if (ctx) void ctx.doc.destroy();
     };
   });
