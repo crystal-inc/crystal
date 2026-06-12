@@ -29,7 +29,7 @@ export function PageSection() {
   };
 
   return (
-    <Properties.Section label='Canvas'>
+    <Properties.Section label='Canvas' defaultOpen={false}>
       <Properties.Stack gap='2'>
         <SegmentedControl<CanvasBackgroundPattern>
           value={canvasBg.pattern}
