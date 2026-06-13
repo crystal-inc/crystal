@@ -51,7 +51,9 @@ use render_core::render::paint::{
 };
 // Aliased to avoid colliding with the throwaway spike's `layout_text` import
 // just below (the spike is superseded by this production path but still lives).
-use render_core::render::text::{layout_text as layout_text_node, CachedText, TextLayoutProvider};
+use render_core::render::text::{
+    layout_text as layout_text_node, layout_width, CachedText, TextLayoutProvider,
+};
 // THROWAWAY phase-5 GATE-2 caret spike imports.
 use render_core::render::text_spike::{caret_rect_for_pos, layout_text, PAINT_ORIGIN_X, PAINT_ORIGIN_Y};
 use render_core::text::fonts::{FontFlags, FontStore};
@@ -805,7 +807,13 @@ fn layout_text_nodes(state: &mut RenderState) {
         .filter_map(|id| state.pool.get(id).map(|s| (id, s)))
         .filter(|(_, s)| matches!(s.kind, Kind::Text))
         .filter(|(_, s)| s.text.is_some())
-        .map(|(id, s)| (id, state.pool.version_of(id), s.w))
+        // The EFFECTIVE layout width (auto-resize aware), not the raw box width:
+        // auto-width nodes hug content (lay out unbounded). Keying staleness on
+        // this means toggling auto-width re-lays-out.
+        .map(|(id, s)| {
+            let mode = s.text.as_ref().map(|t| t.auto_resize).unwrap_or_default();
+            (id, state.pool.version_of(id), layout_width(mode, s.w))
+        })
         .collect();
 
     let live: std::collections::HashSet<u32> = jobs.iter().map(|(id, _, _)| *id).collect();

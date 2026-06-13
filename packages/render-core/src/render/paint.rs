@@ -118,7 +118,7 @@ use crate::render::paints::{skia_blend, skia_paint};
 use crate::render::strokes::{draw_shape_strokes, set_stroke_geometry, DashPattern};
 use crate::render::text::{paint_text, TextLayoutProvider};
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
-use crate::scene::paint_data::BlendMode;
+use crate::scene::paint_data::{AutoResize, BlendMode, VerticalAlign};
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::text::fonts::FontStore;
@@ -700,7 +700,24 @@ fn paint_subtree(
             // highlight) sits under the glyphs.
             if matches!(s.kind, Kind::Text) {
                 if let Some(cached) = pass.text_layout.layout(id) {
-                    paint_text(canvas, pass.fonts, cached, 0.0, 0.0, 0.0);
+                    // Vertical-align shift (B.7) — CHEAP, computed here per frame,
+                    // NO layout (reads the cached `total_height`). Only a FIXED box
+                    // has slack to distribute; auto modes hug content so the box
+                    // height tracks the text and vertical-align is a no-op (Figma
+                    // semantics). Clamp to >= 0 so overflowing text never shifts up.
+                    let v_offset = match s.text.as_ref().map(|t| t.auto_resize) {
+                        Some(AutoResize::Fixed) => {
+                            match s.text.as_ref().map(|t| t.vertical_align).unwrap_or_default() {
+                                VerticalAlign::Top => 0.0,
+                                VerticalAlign::Middle => {
+                                    ((s.h - cached.total_height) / 2.0).max(0.0)
+                                }
+                                VerticalAlign::Bottom => (s.h - cached.total_height).max(0.0),
+                            }
+                        }
+                        _ => 0.0,
+                    };
+                    paint_text(canvas, pass.fonts, cached, 0.0, 0.0, v_offset);
                 }
             }
             // Strokes after fills (TS parity — see the module PAINT SCOPE

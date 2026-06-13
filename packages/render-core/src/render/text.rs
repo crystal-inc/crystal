@@ -21,7 +21,8 @@
 //! NEVER in `scene/` (the scene mirror stays Skia-free).
 
 use crate::scene::paint_data::{
-    LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration as Deco,
+    AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase,
+    TextDecoration as Deco,
 };
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 use crate::text::fonts::{font_style, FontStore};
@@ -99,6 +100,10 @@ pub struct CachedText {
     /// Total block height of all paragraphs stacked. B.7 (vertical-align) and
     /// the textExtents read-back consume this.
     pub total_height: f32,
+    /// Max intrinsic (unwrapped) content width across all paragraphs — the width
+    /// the laid-out content actually occupies. Drives auto-width box sizing and
+    /// the C.2 textExtents read-back.
+    pub content_width: f32,
     /// Self-painted underline segments for D5 offset runs (empty in the common
     /// no-offset case — those runs use Skia's native decoration instead).
     pub decoration_overlays: Vec<DecorationOverlay>,
@@ -120,6 +125,18 @@ pub struct EmptyTextLayoutProvider;
 impl TextLayoutProvider for EmptyTextLayoutProvider {
     fn layout(&self, _node_id: u32) -> Option<&CachedText> {
         None
+    }
+}
+
+/// The constraint width to lay out at, by the node's auto-resize mode. Auto-width
+/// modes hug the content (no wrapping — break only on hard newlines) by laying
+/// out at an effectively unbounded width; fixed / auto-height modes wrap inside
+/// the box width. The pre-pass keys staleness on this EFFECTIVE width, not the
+/// raw box width, so toggling auto-width re-lays-out.
+pub fn layout_width(mode: AutoResize, box_w: f32) -> f32 {
+    match mode {
+        AutoResize::AutoWidth | AutoResize::AutoBoth => f32::MAX,
+        AutoResize::Fixed | AutoResize::AutoHeight => box_w,
     }
 }
 
@@ -182,6 +199,14 @@ pub fn layout_text(fonts: &FontStore, text: &TextData, box_w: f32, version: u64)
         block_y += paragraph.height();
         paragraphs.push(paragraph);
     }
+    // Widest unwrapped content across paragraphs — drives auto-width sizing and
+    // the C.2 read-back. The paragraph's own x origin (indent + list gutter)
+    // shifts the content right, so include it in the occupied width.
+    let content_width = paragraphs
+        .iter()
+        .zip(x_origins.iter())
+        .map(|(p, x)| p.max_intrinsic_width() + *x)
+        .fold(0.0_f32, f32::max);
     CachedText {
         version,
         box_w,
@@ -190,6 +215,7 @@ pub fn layout_text(fonts: &FontStore, text: &TextData, box_w: f32, version: u64)
         x_origins,
         prefixes,
         total_height: block_y,
+        content_width,
         decoration_overlays,
     }
 }

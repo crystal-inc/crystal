@@ -527,6 +527,99 @@ pub fn draw_text_lists(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_text(canvas, &fonts, &cached, 8.0, 8.0, 0.0);
 }
 
+/// The B.7 vertical-align golden. Three FIXED-size boxes stacked vertically, each
+/// with the SAME short text but a different `vertical_align` (Top / Middle /
+/// Bottom). A stroked rect outlines each box so the text's position RELATIVE to
+/// its box is obvious — top text hugs the box top, middle sits centered, bottom
+/// sits at the box floor. The `v_offset` is computed exactly as the `paint.rs`
+/// `Kind::Text` arm does (cheap, from the cached `total_height` + box height) so
+/// the golden exercises the real B.7 dispatch logic. GPU-agnostic.
+pub fn draw_text_valign(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase,
+        TextDecoration, VerticalAlign,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+    use skia_safe::{Color, Paint, Rect};
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+
+    let span = TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: "Aligned".to_string(),
+        font_size: 22.0,
+        font_weight: 400,
+        color: 0x000000FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::Px,
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::Auto,
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+
+    let make = |valign: VerticalAlign| TextData {
+        auto_resize: AutoResize::Fixed,
+        vertical_align: valign,
+        paragraphs: vec![TextParagraph {
+            align: TextAlign::Left,
+            list_style: ListStyle::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans: vec![span.clone()],
+        }],
+        ..Default::default()
+    };
+
+    // Three fixed boxes stacked to fit the 256² golden, each tall enough to give
+    // the one short text line clear vertical slack to align within.
+    let box_w = 200.0_f32;
+    let box_h = 72.0_f32;
+    let x = 12.0_f32;
+    let gap = 10.0_f32;
+
+    let mut outline = Paint::default();
+    outline.set_anti_alias(true);
+    outline.set_style(skia_safe::paint::Style::Stroke);
+    outline.set_stroke_width(1.0);
+    outline.set_color(Color::from_rgb(150, 150, 150));
+
+    for (i, valign) in [
+        VerticalAlign::Top,
+        VerticalAlign::Middle,
+        VerticalAlign::Bottom,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let top = 12.0 + (box_h + gap) * i as f32;
+        // The box outline so the alignment is visible relative to the box.
+        canvas.draw_rect(Rect::from_xywh(x, top, box_w, box_h), &outline);
+
+        let text = make(valign);
+        let cached = layout_text(&fonts, &text, box_w, 1);
+        // SAME v_offset math as the paint.rs Kind::Text arm (FIXED box only).
+        let v_offset = match valign {
+            VerticalAlign::Top => 0.0,
+            VerticalAlign::Middle => ((box_h - cached.total_height) / 2.0).max(0.0),
+            VerticalAlign::Bottom => (box_h - cached.total_height).max(0.0),
+        };
+        paint_text(canvas, &fonts, &cached, x, top, v_offset);
+    }
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity
