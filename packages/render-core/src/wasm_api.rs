@@ -570,11 +570,60 @@ fn font_alias(id: u32, weight: u32, style: u8) -> String {
     format!("{id}-{weight}-{s}")
 }
 
-/// (A.5 fills this in — depends on A.8's TextData.) Dirty + drop cached textures
-/// of every text node whose run uses `family_alias`, so the next frame re-bakes
-/// with the real font.
-fn invalidate_text_tiles_for_family(_state: &mut RenderState, _family_alias: &str) {
-    // A.5
+/// Dirty + drop cached textures of every text node whose run uses `family_alias`,
+/// so the next frame re-bakes with the real font (Penpot trap #9574). Mirrors
+/// `invalidate_stale_textures`: gather each affected node's painted world region,
+/// dirty its subtree grid tiles, then evict every cached tile texture (at any
+/// baked factor) whose footprint overlaps a region.
+fn invalidate_text_tiles_for_family(state: &mut RenderState, family_alias: &str) {
+    // Collect world regions of every text node whose doc references this family.
+    let mut regions: Vec<Bounds> = Vec::new();
+    let ids: Vec<u32> = state.pool.ids().collect();
+    for id in ids {
+        let Some(shape) = state.pool.get(id) else {
+            continue;
+        };
+        if !matches!(shape.kind, Kind::Text) {
+            continue;
+        }
+        let uses = shape
+            .text
+            .as_ref()
+            .map(|t| t.uses_family(family_alias))
+            .unwrap_or(false);
+        if !uses {
+            continue;
+        }
+        let reach = state.pool.get(id).map(painted_outset).unwrap_or(0.0);
+        if let Some(aabb) = state.pool.world_aabb(id, &state.modifiers) {
+            let aabb = aabb.outset(reach);
+            regions.push(Bounds {
+                x: aabb.x,
+                y: aabb.y,
+                w: aabb.w,
+                h: aabb.h,
+            });
+        }
+        update_subtree_tiles(state, id); // dirty the grid tiles so they re-schedule
+    }
+    if regions.is_empty() {
+        return;
+    }
+    // Drop every cached tile texture (any baked factor) overlapping a region,
+    // so stale fallback-glyph pixels are gone (not just LRU-aged).
+    let stale: Vec<Tile> = state
+        .bake_factors
+        .iter()
+        .filter(|(&tile, &bf)| {
+            let tile_world = tile_baked_world_rect(tile, bf);
+            regions.iter().any(|r| bounds_overlap(&tile_world, r))
+        })
+        .map(|(&tile, _)| tile)
+        .collect();
+    for tile in stale {
+        state.bake_factors.remove(&tile);
+        state.textures.remove(tile);
+    }
 }
 
 /// DECODE-ON-FIRST-PAINT PRE-PASS (C.5): walk the pool for `Kind::Image` nodes
