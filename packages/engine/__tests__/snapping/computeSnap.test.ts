@@ -170,6 +170,36 @@ describe('computeSnap', () => {
       expect(result.guides).toContainEqual({ axis: 'y', value: 98, sourceId: 's1' });
     });
 
+    it('prefers the EDGE over the center on an X tie (Figma tie-break)', () => {
+      // Sibling left=0, centerX=20 (x=0, w=40). Moving left=10 is EQUIDISTANT
+      // (delta 10) from both. The large moving width keeps its OWN centerX/right far
+      // from every sibling point (> threshold), so the ONLY two in-threshold
+      // candidates are the edge + center at the same delta. X_TARGET_KEYS iterates
+      // edges before centers and computeSnap keeps the FIRST candidate at a given
+      // delta — so the snap lands on the EDGE (value 0), not the center (value 20).
+      const moving = { x: 10, y: 500, width: 300, height: 40 };
+      const siblings: SnapTarget[] = [
+        { id: 's1', bounds: { x: 0, y: 0, width: 40, height: 40 } },
+      ];
+      const result = computeSnap(moving, siblings, 10);
+      expect(result.x).toBe(0); // snapped left→left (edge), not left→centerX
+      expect(result.guides).toContainEqual({ axis: 'x', value: 0, sourceId: 's1' });
+      expect(result.guides).not.toContainEqual({ axis: 'x', value: 20, sourceId: 's1' });
+    });
+
+    it('prefers the EDGE over the center on a Y tie (Figma tie-break)', () => {
+      // Mirror on Y: sibling top=0, centerY=20 (y=0, h=40). Moving top=10 is
+      // equidistant; the tall moving box keeps its own centerY/bottom far → edge wins.
+      const moving = { x: 500, y: 10, width: 40, height: 300 };
+      const siblings: SnapTarget[] = [
+        { id: 's1', bounds: { x: 0, y: 0, width: 40, height: 40 } },
+      ];
+      const result = computeSnap(moving, siblings, 10);
+      expect(result.y).toBe(0); // snapped top→top (edge), not top→centerY
+      expect(result.guides).toContainEqual({ axis: 'y', value: 0, sourceId: 's1' });
+      expect(result.guides).not.toContainEqual({ axis: 'y', value: 20, sourceId: 's1' });
+    });
+
     it('moving centerY snaps to sibling bottom edge', () => {
       // sibling bottom = 100; moving centerY = 98 (y=78,h=40) → delta 2.
       const moving = { x: 300, y: 78, width: 40, height: 40 };

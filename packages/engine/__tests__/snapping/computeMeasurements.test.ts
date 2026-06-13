@@ -74,6 +74,26 @@ describe('computeMeasurements', () => {
     expect(computeMeasurements(moving, targets)).toEqual([]);
   });
 
+  it('skips a flush sibling (gap 0) so the real positive gap to the parent wins', () => {
+    // Moving box left=100. A sibling sits FLUSH on the left (its right edge == 100,
+    // gap 0) AND a parent encloses the box (parent.left=0, positive gap 100). The
+    // flush sibling must NOT mask the real measurement: LEFT should be the positive
+    // gap to the parent, and no degenerate zero-length segment is emitted.
+    const moving = { x: 100, y: 50, width: 100, height: 100 }; // left=100
+    const targets = [
+      target('flush', 50, 50, 50, 100), // right=100 → gap 0 (flush)
+      target('parent', 0, 0, 300, 300), // left=0 → gap 100
+    ];
+    const result = computeMeasurements(moving, targets);
+    const left = result.find((m) => m.side === 'left')!;
+    expect(left).toBeDefined();
+    expect(left.targetId).toBe('parent');
+    expect(left.distance).toBe(100);
+    expect(left.x1).toBe(0); // parent inner-left
+    // No zero-length segment is ever emitted.
+    expect(result.every((m) => m.distance > 0)).toBe(true);
+  });
+
   it('measures to a parent that encloses the box (same-side inner edges)', () => {
     // Parent encloses the box: its left edge (x=0) is the LEFT measurement, its
     // right edge (x=300) is the RIGHT measurement.

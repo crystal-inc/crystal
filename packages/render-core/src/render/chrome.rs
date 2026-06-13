@@ -33,6 +33,10 @@ const HAIRLINE_PX: f32 = 1.0;
 const COMPONENT_PURPLE: u32 = 0xFF9747FF;
 /// Snap-guide accent (skia ARGB) — Figma's snap red `#FF0000`.
 const SNAP_RED: u32 = 0xFFFF0000;
+/// Equal-distribution accent (skia ARGB) — Figma's equal-spacing magenta `#FF00FF`.
+/// Equal-spacing markers (segment + `=` glyph) draw in this instead of `SNAP_RED`
+/// so they read distinctly from plain red distance measurements.
+const MEASURE_MAGENTA: u32 = 0xFFFF00FF;
 /// Marquee fill alpha (over the selection color).
 const MARQUEE_FILL_ALPHA: u8 = 0x1A; // ~0.1
 /// Drop-target dash on/off run length in CSS px (× dpr at draw time).
@@ -504,10 +508,16 @@ fn draw_measure_lines(canvas: &Canvas, lines: &[ChromeMeasureLine], vp: &Viewpor
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
     paint.set_style(PaintStyle::Stroke);
-    paint.set_color(Color::from(SNAP_RED));
     paint.set_stroke_width(HAIRLINE_PX * dpr);
 
     for line in lines {
+        // Equal-spacing markers draw in magenta; plain distance measures in red.
+        paint.set_color(Color::from(if line.equal_mark {
+            MEASURE_MAGENTA
+        } else {
+            SNAP_RED
+        }));
+
         let (x1, y1) = world_to_device(line.x1, line.y1, vp);
         let (x2, y2) = world_to_device(line.x2, line.y2, vp);
         canvas.draw_line((x1, y1), (x2, y2), &paint);
@@ -673,6 +683,25 @@ mod tests {
         assert_eq!(c.r(), 0x0D);
         assert_eq!(c.g(), 0x99);
         assert_eq!(c.b(), 0xFF);
+    }
+
+    #[test]
+    fn equal_mark_lines_draw_magenta_others_red() {
+        // The per-line measurement color: equal-spacing markers are magenta, plain
+        // distance measures are red. Locks the B4 fidelity choice without needing a
+        // GPU (the golden covers the pixels).
+        let pick = |equal_mark: bool| {
+            if equal_mark {
+                MEASURE_MAGENTA
+            } else {
+                SNAP_RED
+            }
+        };
+        assert_eq!(pick(true), 0xFFFF00FF, "equal mark → magenta");
+        assert_eq!(pick(false), 0xFFFF0000, "plain measure → red");
+        // Magenta is full red + full blue, no green — distinct from SNAP_RED.
+        let c = Color::from(MEASURE_MAGENTA);
+        assert_eq!((c.r(), c.g(), c.b(), c.a()), (0xFF, 0x00, 0xFF, 0xFF));
     }
 
     #[test]

@@ -3,6 +3,7 @@ import type { AltMeasureLine, EqualSpacingSegment } from '@repo/engine/snapping'
 import {
   collectAltMeasureChrome,
   collectEqualSpacingChrome,
+  MEASURE_MAGENTA,
   MEASURE_RED,
 } from '../../src/render-core/collectMeasurementChrome';
 
@@ -27,7 +28,7 @@ describe('collectEqualSpacingChrome', () => {
     ]);
   });
 
-  it('emits a red distance number at the segment midpoint', () => {
+  it('emits a MAGENTA distance number at the segment midpoint', () => {
     const seg: EqualSpacingSegment = {
       x1: 40,
       y1: 25,
@@ -40,7 +41,10 @@ describe('collectEqualSpacingChrome', () => {
     const { labels } = collectEqualSpacingChrome([seg]);
     expect(labels).toHaveLength(1);
     expect(labels[0]!.text).toBe('60');
-    expect(labels[0]!.color).toBe(MEASURE_RED);
+    // Equal-spacing markers read as ONE magenta set (segment + `=` + number) to
+    // distinguish them from plain red distance measurements (Figma fidelity).
+    expect(labels[0]!.color).toBe(MEASURE_MAGENTA);
+    expect(labels[0]!.color).not.toBe(MEASURE_RED);
     expect(labels[0]!.x).toBe(70); // midpoint x
     expect(labels[0]!.y).toBe(25);
   });
