@@ -17,7 +17,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
-import type { SceneGraph } from '@repo/engine/scene';
+import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
 import type { EngineContext } from '../../src/core/EnginePlugin';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
@@ -153,6 +153,7 @@ function setup(initialSelection: string[] = []): Setup {
     textEditing: null,
     worldTransformCache: new WorldTransformCache(),
     spatialIndex,
+    localScene: new LocalScene(graph),
   } as unknown as EngineContext;
 
   const handler = new SelectionHandler();

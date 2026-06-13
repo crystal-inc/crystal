@@ -116,7 +116,48 @@ describe('LocalScene — mechanic #2 (reparent)', () => {
     expect(local.size().reparents).toBe(1);
   });
 
-  it('reparent under an unknown ghost id throws', () => {
+  it('reparent claims a real id under a REAL committed parent (drag-into-frame preview)', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame');
+    graph.addNode(frame);
+    const real = createNode('rect');
+    graph.addNode(real); // rooted, sibling of the frame
+    const local = new LocalScene(graph);
+
+    // Preview moving the real rect INTO the real frame — no graph mutation.
+    local.reparent(real.id, frame.id);
+
+    expect(local.isReparented(real.id)).toBe(true);
+    expect(local.getEffectiveParentId(real.id)).toBe(frame.id);
+    // Committed graph is untouched.
+    expect(graph.getNode(real.id)!.parentId).toBeNull();
+    // Merged child view places the real under the real frame.
+    expect(local.getEffectiveChildEntries(frame.id).map((e) => e.id)).toContain(real.id);
+    // And it no longer appears at the root.
+    expect(local.getEffectiveChildEntries(null).map((e) => e.id)).not.toContain(real.id);
+  });
+
+  it('reparent to null claims a real id at the document ROOT (drag-out-of-frame preview)', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame');
+    graph.addNode(frame);
+    const child = createNode('rect');
+    graph.addNode(child, frame.id); // committed under the frame
+    const local = new LocalScene(graph);
+
+    // Preview the child moving OUT to root.
+    local.reparent(child.id, null);
+
+    expect(local.isReparented(child.id)).toBe(true);
+    expect(local.getEffectiveParentId(child.id)).toBeNull();
+    // Committed graph untouched.
+    expect(graph.getNode(child.id)!.parentId).toBe(frame.id);
+    // Merged view: child now at root, gone from the frame.
+    expect(local.getEffectiveChildEntries(null).map((e) => e.id)).toContain(child.id);
+    expect(local.getEffectiveChildEntries(frame.id).map((e) => e.id)).not.toContain(child.id);
+  });
+
+  it('reparent under an id unknown to BOTH overlay and committed scene throws', () => {
     const graph = createStandaloneSceneGraph();
     const real = createNode('rect');
     graph.addNode(real);
