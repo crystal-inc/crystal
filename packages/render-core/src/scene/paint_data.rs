@@ -11,14 +11,23 @@
 // layout — one schema (`delta-v2.json`) feeds both the TS writer and this
 // reader, so the two sides can't drift.
 use crate::delta::generated_layout_v2::{
-    ARROWHEAD_ARROW, ARROWHEAD_CIRCLE, ARROWHEAD_NONE, BLEND_COLOR, BLEND_COLOR_BURN,
-    BLEND_COLOR_DODGE, BLEND_DARKEN, BLEND_DIFFERENCE, BLEND_EXCLUSION, BLEND_HARD_LIGHT,
-    BLEND_HUE, BLEND_LIGHTEN, BLEND_LUMINOSITY, BLEND_MULTIPLY, BLEND_NORMAL, BLEND_OVERLAY,
-    BLEND_PASS_THROUGH, BLEND_SATURATION, BLEND_SCREEN, BLEND_SOFT_LIGHT, EFFECT_BACKGROUND_BLUR,
-    EFFECT_BLUR, EFFECT_DROP_SHADOW, EFFECT_INNER_SHADOW, FILL_RULE_EVENODD, FILL_RULE_NONZERO,
-    IMAGE_FIT_CONTAIN, IMAGE_FIT_COVER, IMAGE_FIT_FILL, STROKE_POSITION_CENTER,
-    STROKE_POSITION_INSIDE, STROKE_POSITION_OUTSIDE, VERTEX_ASYMMETRIC, VERTEX_DISCONNECTED,
-    VERTEX_MIRRORED, VERTEX_STRAIGHT,
+    ARROWHEAD_ARROW, ARROWHEAD_CIRCLE, ARROWHEAD_NONE, AUTO_RESIZE_AUTO_BOTH,
+    AUTO_RESIZE_AUTO_HEIGHT, AUTO_RESIZE_AUTO_WIDTH, AUTO_RESIZE_FIXED, BLEND_COLOR,
+    BLEND_COLOR_BURN, BLEND_COLOR_DODGE, BLEND_DARKEN, BLEND_DIFFERENCE, BLEND_EXCLUSION,
+    BLEND_HARD_LIGHT, BLEND_HUE, BLEND_LIGHTEN, BLEND_LUMINOSITY, BLEND_MULTIPLY, BLEND_NORMAL,
+    BLEND_OVERLAY, BLEND_PASS_THROUGH, BLEND_SATURATION, BLEND_SCREEN, BLEND_SOFT_LIGHT,
+    EFFECT_BACKGROUND_BLUR, EFFECT_BLUR, EFFECT_DROP_SHADOW, EFFECT_INNER_SHADOW, FILL_RULE_EVENODD,
+    FILL_RULE_NONZERO, IMAGE_FIT_CONTAIN, IMAGE_FIT_COVER, IMAGE_FIT_FILL,
+    LETTER_SPACING_UNIT_PERCENT, LETTER_SPACING_UNIT_PX, LINE_HEIGHT_UNIT_AUTO, LINE_HEIGHT_UNIT_PERCENT,
+    LINE_HEIGHT_UNIT_PX, LIST_STYLE_CIRCLE, LIST_STYLE_DASH, LIST_STYLE_DECIMAL, LIST_STYLE_DOT,
+    LIST_STYLE_LOWER_ALPHA, LIST_STYLE_LOWER_ROMAN, LIST_STYLE_NONE, LIST_STYLE_UPPER_ALPHA,
+    LIST_STYLE_UPPER_ROMAN, STROKE_POSITION_CENTER, STROKE_POSITION_INSIDE, STROKE_POSITION_OUTSIDE,
+    TEXT_ALIGN_CENTER, TEXT_ALIGN_JUSTIFY, TEXT_ALIGN_LEFT, TEXT_ALIGN_RIGHT, TEXT_CASE_LOWER,
+    TEXT_CASE_NONE, TEXT_CASE_SMALL_CAPS, TEXT_CASE_TITLE, TEXT_CASE_UPPER, TEXT_DECORATION_NONE,
+    TEXT_DECORATION_STRIKE, TEXT_DECORATION_UNDERLINE, TEXT_DECORATION_UNDERLINE_STRIKE,
+    TEXT_TRUNCATION_ENDING, TEXT_TRUNCATION_NONE, VERTEX_ASYMMETRIC, VERTEX_DISCONNECTED,
+    VERTEX_MIRRORED, VERTEX_STRAIGHT, VERTICAL_ALIGN_BOTTOM, VERTICAL_ALIGN_MIDDLE,
+    VERTICAL_ALIGN_TOP,
 };
 
 /// Blend mode, built from the generated `BLEND_*` byte constants. Fill/stroke
@@ -379,6 +388,290 @@ impl ImageFit {
 pub struct ImageRef {
     pub asset_id: u32,
     pub fit: ImageFit,
+}
+
+// -- TEXT section sub-enums --------------------------------------------------
+// Decoded text-schema unions, built from the generated `TEXT_*` byte constants.
+// Each defaults to its byte-0 variant so a `TextData::default()` is the neutral
+// "untouched" container (used by `Shape::default`).
+
+/// Paragraph horizontal alignment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TextAlign {
+    #[default]
+    Left,
+    Center,
+    Right,
+    Justify,
+}
+
+impl TextAlign {
+    pub fn from_byte(value: u8) -> Option<Self> {
+        match value {
+            TEXT_ALIGN_LEFT => Some(TextAlign::Left),
+            TEXT_ALIGN_CENTER => Some(TextAlign::Center),
+            TEXT_ALIGN_RIGHT => Some(TextAlign::Right),
+            TEXT_ALIGN_JUSTIFY => Some(TextAlign::Justify),
+            _ => None,
+        }
+    }
+
+    pub fn to_byte(self) -> u8 {
+        match self {
+            TextAlign::Left => TEXT_ALIGN_LEFT,
+            TextAlign::Center => TEXT_ALIGN_CENTER,
+            TextAlign::Right => TEXT_ALIGN_RIGHT,
+            TextAlign::Justify => TEXT_ALIGN_JUSTIFY,
+        }
+    }
+}
+
+/// Text-case transform applied to a span.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TextCase {
+    #[default]
+    None,
+    Upper,
+    Lower,
+    Title,
+    SmallCaps,
+}
+
+impl TextCase {
+    pub fn from_byte(value: u8) -> Option<Self> {
+        match value {
+            TEXT_CASE_NONE => Some(TextCase::None),
+            TEXT_CASE_UPPER => Some(TextCase::Upper),
+            TEXT_CASE_LOWER => Some(TextCase::Lower),
+            TEXT_CASE_TITLE => Some(TextCase::Title),
+            TEXT_CASE_SMALL_CAPS => Some(TextCase::SmallCaps),
+            _ => None,
+        }
+    }
+
+    pub fn to_byte(self) -> u8 {
+        match self {
+            TextCase::None => TEXT_CASE_NONE,
+            TextCase::Upper => TEXT_CASE_UPPER,
+            TextCase::Lower => TEXT_CASE_LOWER,
+            TextCase::Title => TEXT_CASE_TITLE,
+            TextCase::SmallCaps => TEXT_CASE_SMALL_CAPS,
+        }
+    }
+}
+
+/// Text-decoration union (underline / strike compose into a single state).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TextDecoration {
+    #[default]
+    None,
+    Underline,
+    Strike,
+    UnderlineStrike,
+}
+
+impl TextDecoration {
+    pub fn from_byte(value: u8) -> Option<Self> {
+        match value {
+            TEXT_DECORATION_NONE => Some(TextDecoration::None),
+            TEXT_DECORATION_UNDERLINE => Some(TextDecoration::Underline),
+            TEXT_DECORATION_STRIKE => Some(TextDecoration::Strike),
+            TEXT_DECORATION_UNDERLINE_STRIKE => Some(TextDecoration::UnderlineStrike),
+            _ => None,
+        }
+    }
+
+    pub fn to_byte(self) -> u8 {
+        match self {
+            TextDecoration::None => TEXT_DECORATION_NONE,
+            TextDecoration::Underline => TEXT_DECORATION_UNDERLINE,
+            TextDecoration::Strike => TEXT_DECORATION_STRIKE,
+            TextDecoration::UnderlineStrike => TEXT_DECORATION_UNDERLINE_STRIKE,
+        }
+    }
+}
+
+/// Line-height unit tag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum LineHeightUnit {
+    #[default]
+    Auto,
+    Px,
+    Percent,
+}
+
+impl LineHeightUnit {
+    pub fn from_byte(value: u8) -> Option<Self> {
+        match value {
+            LINE_HEIGHT_UNIT_AUTO => Some(LineHeightUnit::Auto),
+            LINE_HEIGHT_UNIT_PX => Some(LineHeightUnit::Px),
+            LINE_HEIGHT_UNIT_PERCENT => Some(LineHeightUnit::Percent),
+            _ => None,
+        }
+    }
+
+    pub fn to_byte(self) -> u8 {
+        match self {
+            LineHeightUnit::Auto => LINE_HEIGHT_UNIT_AUTO,
+            LineHeightUnit::Px => LINE_HEIGHT_UNIT_PX,
+            LineHeightUnit::Percent => LINE_HEIGHT_UNIT_PERCENT,
+        }
+    }
+}
+
+/// Letter-spacing unit tag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum LetterSpacingUnit {
+    #[default]
+    Px,
+    Percent,
+}
+
+impl LetterSpacingUnit {
+    pub fn from_byte(value: u8) -> Option<Self> {
+        match value {
+            LETTER_SPACING_UNIT_PX => Some(LetterSpacingUnit::Px),
+            LETTER_SPACING_UNIT_PERCENT => Some(LetterSpacingUnit::Percent),
+            _ => None,
+        }
+    }
+
+    pub fn to_byte(self) -> u8 {
+        match self {
+            LetterSpacingUnit::Px => LETTER_SPACING_UNIT_PX,
+            LetterSpacingUnit::Percent => LETTER_SPACING_UNIT_PERCENT,
+        }
+    }
+}
+
+/// Vertical alignment of the whole text block inside its box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum VerticalAlign {
+    #[default]
+    Top,
+    Middle,
+    Bottom,
+}
+
+impl VerticalAlign {
+    pub fn from_byte(value: u8) -> Option<Self> {
+        match value {
+            VERTICAL_ALIGN_TOP => Some(VerticalAlign::Top),
+            VERTICAL_ALIGN_MIDDLE => Some(VerticalAlign::Middle),
+            VERTICAL_ALIGN_BOTTOM => Some(VerticalAlign::Bottom),
+            _ => None,
+        }
+    }
+
+    pub fn to_byte(self) -> u8 {
+        match self {
+            VerticalAlign::Top => VERTICAL_ALIGN_TOP,
+            VerticalAlign::Middle => VERTICAL_ALIGN_MIDDLE,
+            VerticalAlign::Bottom => VERTICAL_ALIGN_BOTTOM,
+        }
+    }
+}
+
+/// Truncation policy for overflowing text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TextTruncation {
+    #[default]
+    None,
+    Ending,
+}
+
+impl TextTruncation {
+    pub fn from_byte(value: u8) -> Option<Self> {
+        match value {
+            TEXT_TRUNCATION_NONE => Some(TextTruncation::None),
+            TEXT_TRUNCATION_ENDING => Some(TextTruncation::Ending),
+            _ => None,
+        }
+    }
+
+    pub fn to_byte(self) -> u8 {
+        match self {
+            TextTruncation::None => TEXT_TRUNCATION_NONE,
+            TextTruncation::Ending => TEXT_TRUNCATION_ENDING,
+        }
+    }
+}
+
+/// Box auto-resize mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum AutoResize {
+    #[default]
+    Fixed,
+    AutoHeight,
+    AutoWidth,
+    AutoBoth,
+}
+
+impl AutoResize {
+    pub fn from_byte(value: u8) -> Option<Self> {
+        match value {
+            AUTO_RESIZE_FIXED => Some(AutoResize::Fixed),
+            AUTO_RESIZE_AUTO_HEIGHT => Some(AutoResize::AutoHeight),
+            AUTO_RESIZE_AUTO_WIDTH => Some(AutoResize::AutoWidth),
+            AUTO_RESIZE_AUTO_BOTH => Some(AutoResize::AutoBoth),
+            _ => None,
+        }
+    }
+
+    pub fn to_byte(self) -> u8 {
+        match self {
+            AutoResize::Fixed => AUTO_RESIZE_FIXED,
+            AutoResize::AutoHeight => AUTO_RESIZE_AUTO_HEIGHT,
+            AutoResize::AutoWidth => AUTO_RESIZE_AUTO_WIDTH,
+            AutoResize::AutoBoth => AUTO_RESIZE_AUTO_BOTH,
+        }
+    }
+}
+
+/// List marker style for a paragraph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ListStyle {
+    #[default]
+    None,
+    Dot,
+    Dash,
+    Circle,
+    Decimal,
+    LowerAlpha,
+    UpperAlpha,
+    LowerRoman,
+    UpperRoman,
+}
+
+impl ListStyle {
+    pub fn from_byte(value: u8) -> Option<Self> {
+        match value {
+            LIST_STYLE_NONE => Some(ListStyle::None),
+            LIST_STYLE_DOT => Some(ListStyle::Dot),
+            LIST_STYLE_DASH => Some(ListStyle::Dash),
+            LIST_STYLE_CIRCLE => Some(ListStyle::Circle),
+            LIST_STYLE_DECIMAL => Some(ListStyle::Decimal),
+            LIST_STYLE_LOWER_ALPHA => Some(ListStyle::LowerAlpha),
+            LIST_STYLE_UPPER_ALPHA => Some(ListStyle::UpperAlpha),
+            LIST_STYLE_LOWER_ROMAN => Some(ListStyle::LowerRoman),
+            LIST_STYLE_UPPER_ROMAN => Some(ListStyle::UpperRoman),
+            _ => None,
+        }
+    }
+
+    pub fn to_byte(self) -> u8 {
+        match self {
+            ListStyle::None => LIST_STYLE_NONE,
+            ListStyle::Dot => LIST_STYLE_DOT,
+            ListStyle::Dash => LIST_STYLE_DASH,
+            ListStyle::Circle => LIST_STYLE_CIRCLE,
+            ListStyle::Decimal => LIST_STYLE_DECIMAL,
+            ListStyle::LowerAlpha => LIST_STYLE_LOWER_ALPHA,
+            ListStyle::UpperAlpha => LIST_STYLE_UPPER_ALPHA,
+            ListStyle::LowerRoman => LIST_STYLE_LOWER_ROMAN,
+            ListStyle::UpperRoman => LIST_STYLE_UPPER_ROMAN,
+        }
+    }
 }
 
 #[cfg(test)]

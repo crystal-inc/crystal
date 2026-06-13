@@ -151,8 +151,10 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
                 ))
             }
             // Arbitrary beziers have no closed-form offset — morphology
-            // fallback (the ONLY dilate route, see the module D3 note).
-            Kind::Path => Some(ShadowGeometry::Morphology(silhouette(shape, eff)?, spread)),
+            // fallback (the ONLY dilate route, see the module D3 note). Text
+            // (phase 5) has no fill silhouette, so `silhouette` returns None and
+            // this short-circuits to None — no fill shadow.
+            Kind::Path | Kind::Text => Some(ShadowGeometry::Morphology(silhouette(shape, eff)?, spread)),
             Kind::Line | Kind::Arrow => unreachable!("fills suppressed on stroke-only kinds"),
         };
     }

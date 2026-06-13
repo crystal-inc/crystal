@@ -15,7 +15,10 @@
 use std::fs;
 use std::path::PathBuf;
 
-use render_core::scene::{apply_delta_v2, dump_json_v2, ShapesPool};
+use render_core::scene::{apply_delta_v2, dump_json_v2, Kind, ShapesPool};
+use render_core::scene::paint_data::{
+    AutoResize, LetterSpacingUnit, LineHeightUnit, TextAlign, TextDecoration, VerticalAlign,
+};
 
 fn fixtures_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -79,6 +82,56 @@ fn v2_remove_cascade_with_sections() {
         ],
         "v2-remove-cascade-with-sections",
     );
+}
+
+#[test]
+fn v2_text() {
+    // The cross-language dump parity (Rust reader vs TS-authored expected.json).
+    assert_fixture_v2(&["v2-text.bin"], "v2-text");
+
+    // Direct structural assertions against the decoded TextData.
+    let buf = std::fs::read(fixtures_dir().join("v2-text.bin")).expect("read v2-text.bin");
+    let mut pool = ShapesPool::new();
+    let applied = apply_delta_v2(&mut pool, &buf).expect("text delta applies");
+    let id = applied.upserted[0];
+    let shape = pool.get(id).unwrap();
+    assert!(matches!(shape.kind, Kind::Text));
+
+    let td = shape.text.as_ref().expect("text data present");
+    assert_eq!(td.auto_resize, AutoResize::AutoHeight);
+    assert_eq!(td.vertical_align, VerticalAlign::Top);
+    assert_eq!(td.max_lines, None); // wire -1 sentinel → no cap
+    assert_eq!(td.paragraphs.len(), 2);
+
+    // Paragraph 0: left-aligned, two spans (bold + italic).
+    let p0 = &td.paragraphs[0];
+    assert_eq!(p0.align, TextAlign::Left);
+    assert_eq!(p0.spans.len(), 2);
+
+    let bold = &p0.spans[0];
+    assert_eq!(bold.text, "Bold ");
+    assert_eq!(bold.font_id, 1);
+    assert_eq!(bold.font_weight, 700);
+    assert_eq!(bold.color, 0xFF0000FF);
+    assert!(!bold.italic);
+    assert_eq!(bold.font_alias, "1-700-normal");
+
+    let italic = &p0.spans[1];
+    assert_eq!(italic.text, "italic");
+    assert_eq!(italic.font_id, 2);
+    assert!(italic.italic);
+    assert_eq!(italic.font_alias, "2-400-italic");
+    assert_eq!(italic.decoration, TextDecoration::Underline);
+    assert_eq!(italic.line_height_unit, LineHeightUnit::Percent);
+    assert_eq!(italic.letter_spacing_unit, LetterSpacingUnit::Px);
+
+    // Paragraph 1: center-aligned, one span ("green").
+    let p1 = &td.paragraphs[1];
+    assert_eq!(p1.align, TextAlign::Center);
+    assert_eq!(p1.spans.len(), 1);
+    assert_eq!(p1.spans[0].text, "green");
+    assert_eq!(p1.spans[0].color, 0x00FF00FF);
+    assert_eq!(p1.spans[0].font_alias, "3-400-normal");
 }
 
 #[test]

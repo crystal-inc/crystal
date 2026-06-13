@@ -16,8 +16,23 @@
 use crate::delta::generated_layout_v2::{
     DELTA_MAGIC_LE, DELTA_V2_VERSION, HEADER_FLAG_BULK, HEADER_SIZE, OP_REMOVE, OP_REORDER,
     OP_UPSERT, RECORD_TAG_V2_SIZE, REMOVE_SIZE, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
-    SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES,
+    SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES, SECTION_BIT_TEXT,
     UPSERT_CORE_SIZE,
+};
+use crate::delta::generated_layout_v2::{
+    TEXT_CONTAINER_HEADER_SIZE, TEXT_CONTAINER_OFFSET_AUTORESIZE, TEXT_CONTAINER_OFFSET_MAXLINES,
+    TEXT_CONTAINER_OFFSET_PARAGRAPHCOUNT, TEXT_CONTAINER_OFFSET_TEXTTRUNCATION,
+    TEXT_CONTAINER_OFFSET_VERTICALALIGN, TEXT_PARAGRAPH_HEADER_SIZE,
+    TEXT_PARAGRAPH_OFFSET_LISTLEVEL, TEXT_PARAGRAPH_OFFSET_LISTSTYLE,
+    TEXT_PARAGRAPH_OFFSET_PARAGRAPHINDENT, TEXT_PARAGRAPH_OFFSET_PARAGRAPHSPACING,
+    TEXT_PARAGRAPH_OFFSET_SPANCOUNT, TEXT_PARAGRAPH_OFFSET_TEXTALIGN, TEXT_SPAN_OFFSET_BYTELEN,
+    TEXT_SPAN_OFFSET_COLOR, TEXT_SPAN_OFFSET_DECORATIONCOLOR, TEXT_SPAN_OFFSET_DECORATIONOFFSET,
+    TEXT_SPAN_OFFSET_DECORATIONSTYLE, TEXT_SPAN_OFFSET_DECORATIONTHICKNESS,
+    TEXT_SPAN_OFFSET_FONTID, TEXT_SPAN_OFFSET_FONTSIZE, TEXT_SPAN_OFFSET_FONTSTYLE,
+    TEXT_SPAN_OFFSET_FONTWEIGHT, TEXT_SPAN_OFFSET_LETTERSPACING,
+    TEXT_SPAN_OFFSET_LETTERSPACINGUNIT, TEXT_SPAN_OFFSET_LINEHEIGHT, TEXT_SPAN_OFFSET_LINEHEIGHTUNIT,
+    TEXT_SPAN_OFFSET_PMSTART, TEXT_SPAN_OFFSET_TEXTCASE, TEXT_SPAN_OFFSET_TEXTDECORATION,
+    TEXT_SPAN_RECORD_SIZE,
 };
 use crate::delta::generated_layout_v2::{
     CORE_FLAG_CLIP_CONTENT, CORE_FLAG_FLIP_HORIZONTAL, CORE_FLAG_VISIBLE, HANDLE_FLAG_IN,
@@ -28,12 +43,14 @@ use crate::delta::generated_layout_v2::{
 };
 
 use super::paint_data::{
-    ArrowheadKind, BlendMode, Effect, EffectKind, Fill, FillRule, GradientStop, ImageFit,
-    ImageRef, Paint, PathData, PathVertex, PointsData, Stroke, StrokePosition, SubPath,
-    VertexType,
+    ArrowheadKind, AutoResize, BlendMode, Effect, EffectKind, Fill, FillRule, GradientStop,
+    ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit, ListStyle, Paint, PathData, PathVertex,
+    PointsData, Stroke, StrokePosition, SubPath, TextAlign, TextCase, TextDecoration,
+    TextTruncation, VertexType, VerticalAlign,
 };
 use super::shape::{Kind, Shape};
 use super::shapes_pool::ShapesPool;
+use crate::text::doc::{TextData, TextParagraph, TextSpan};
 
 /// Header field offsets within the 12-byte header.
 const HEADER_OFFSET_VERSION: usize = 4;
@@ -52,8 +69,7 @@ pub enum DeltaError {
     UnknownOp(u8),
     /// A body carried an enum byte outside the known set (node kind, paint
     /// type, effect type, blend mode, stroke position, arrowhead, vertex
-    /// type, fill rule, image fit). Includes kind=text(10), which the
-    /// serializer never emits — fail-fast on drift.
+    /// type, fill rule, image fit, or any TEXT sub-enum) — fail-fast on drift.
     UnknownKind(u8),
     /// The buffer was shorter than the header, a record's declared body, or a
     /// section claimed more bytes than its record body has left.
@@ -137,6 +153,10 @@ fn u16_at(core: &[u8], off: usize) -> u16 {
 
 fn u32_at(core: &[u8], off: usize) -> u32 {
     u32::from_le_bytes([core[off], core[off + 1], core[off + 2], core[off + 3]])
+}
+
+fn i32_at(core: &[u8], off: usize) -> i32 {
+    i32::from_le_bytes([core[off], core[off + 1], core[off + 2], core[off + 3]])
 }
 
 fn f32_at(core: &[u8], off: usize) -> f32 {
@@ -332,6 +352,167 @@ fn parse_image(c: &mut Cursor) -> Result<ImageRef, DeltaError> {
     Ok(ImageRef { asset_id, fit })
 }
 
+/// The font alias the FontStore is keyed by: `{font_id}-{weight}-{style}`,
+/// style = "italic"/"normal". MUST match A.4's `font_alias` in wasm_api.rs and
+/// the TS `fontAlias` — derived here from the span's `fontId`/`fontWeight`/
+/// `fontStyle` (the wire doesn't carry the resolved alias).
+fn font_alias(font_id: u32, font_weight: i32, font_style: u8) -> String {
+    let style = if font_style == 1 { "italic" } else { "normal" };
+    format!("{font_id}-{font_weight}-{style}")
+}
+
+/// Parse the TEXT section: a 12 B container header, then `paragraphCount`
+/// paragraphs (each a 16 B header + `spanCount` 52 B span records), then ONE
+/// trailing UTF-8 blob the spans index into by accumulating `byteLen` in span
+/// order. The spans PRECEDE the blob, so we read records off `buf` at the
+/// section's fixed offsets, then slice the blob; `c` is advanced past the whole
+/// section. Every read is bounds-checked against the cursor's `end` so a
+/// malformed section returns `Truncated`, never a panic. Unknown enum bytes are
+/// `UnknownKind` (fail-fast, like every other section).
+fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
+    let base = c.pos;
+    let end = c.end;
+
+    // Bounds-checked unaligned LE reads relative to the section, validated
+    // against the cursor's `end`. A read past `end` is `Truncated`.
+    let need = |off: usize, n: usize| -> Result<(), DeltaError> {
+        if off + n > end {
+            Err(DeltaError::Truncated)
+        } else {
+            Ok(())
+        }
+    };
+
+    // -- container header --------------------------------------------------
+    need(base, TEXT_CONTAINER_HEADER_SIZE)?;
+    let buf = c.buf;
+    let auto_byte = buf[base + TEXT_CONTAINER_OFFSET_AUTORESIZE];
+    let auto_resize = AutoResize::from_byte(auto_byte).ok_or(DeltaError::UnknownKind(auto_byte))?;
+    let va_byte = buf[base + TEXT_CONTAINER_OFFSET_VERTICALALIGN];
+    let vertical_align =
+        VerticalAlign::from_byte(va_byte).ok_or(DeltaError::UnknownKind(va_byte))?;
+    let tr_byte = buf[base + TEXT_CONTAINER_OFFSET_TEXTTRUNCATION];
+    let truncation =
+        TextTruncation::from_byte(tr_byte).ok_or(DeltaError::UnknownKind(tr_byte))?;
+    // _pad u8 @3.
+    let max_lines_raw = i32_at(buf, base + TEXT_CONTAINER_OFFSET_MAXLINES);
+    let max_lines = if max_lines_raw < 0 {
+        None
+    } else {
+        Some(max_lines_raw as u32)
+    };
+    let paragraph_count = u16_at(buf, base + TEXT_CONTAINER_OFFSET_PARAGRAPHCOUNT) as usize;
+    // _pad2 u16 @10.
+
+    let mut off = base + TEXT_CONTAINER_HEADER_SIZE;
+
+    // -- paragraph + span records (the blob follows them) ------------------
+    let mut paragraphs: Vec<TextParagraph> = Vec::with_capacity(paragraph_count);
+    // Per-span byte lengths in span order — used to slice the trailing blob.
+    let mut span_byte_lens: Vec<usize> = Vec::new();
+    for _ in 0..paragraph_count {
+        need(off, TEXT_PARAGRAPH_HEADER_SIZE)?;
+        let span_count = u16_at(buf, off + TEXT_PARAGRAPH_OFFSET_SPANCOUNT) as usize;
+        let align_byte = buf[off + TEXT_PARAGRAPH_OFFSET_TEXTALIGN];
+        let align = TextAlign::from_byte(align_byte).ok_or(DeltaError::UnknownKind(align_byte))?;
+        let list_byte = buf[off + TEXT_PARAGRAPH_OFFSET_LISTSTYLE];
+        let list_style = ListStyle::from_byte(list_byte).ok_or(DeltaError::UnknownKind(list_byte))?;
+        let paragraph_spacing = f32_at(buf, off + TEXT_PARAGRAPH_OFFSET_PARAGRAPHSPACING);
+        let paragraph_indent = f32_at(buf, off + TEXT_PARAGRAPH_OFFSET_PARAGRAPHINDENT);
+        let list_level = u16_at(buf, off + TEXT_PARAGRAPH_OFFSET_LISTLEVEL);
+        // _pad u16 @14.
+        off += TEXT_PARAGRAPH_HEADER_SIZE;
+
+        let mut spans: Vec<TextSpan> = Vec::with_capacity(span_count);
+        for _ in 0..span_count {
+            need(off, TEXT_SPAN_RECORD_SIZE)?;
+            let font_id = u32_at(buf, off + TEXT_SPAN_OFFSET_FONTID);
+            let pm_start = u32_at(buf, off + TEXT_SPAN_OFFSET_PMSTART);
+            let byte_len = u32_at(buf, off + TEXT_SPAN_OFFSET_BYTELEN) as usize;
+            let font_size = f32_at(buf, off + TEXT_SPAN_OFFSET_FONTSIZE);
+            let font_weight = i32_at(buf, off + TEXT_SPAN_OFFSET_FONTWEIGHT);
+            let color = u32_at(buf, off + TEXT_SPAN_OFFSET_COLOR);
+            let letter_spacing = f32_at(buf, off + TEXT_SPAN_OFFSET_LETTERSPACING);
+            let line_height = f32_at(buf, off + TEXT_SPAN_OFFSET_LINEHEIGHT);
+            let lh_byte = buf[off + TEXT_SPAN_OFFSET_LINEHEIGHTUNIT];
+            let line_height_unit =
+                LineHeightUnit::from_byte(lh_byte).ok_or(DeltaError::UnknownKind(lh_byte))?;
+            let ls_byte = buf[off + TEXT_SPAN_OFFSET_LETTERSPACINGUNIT];
+            let letter_spacing_unit =
+                LetterSpacingUnit::from_byte(ls_byte).ok_or(DeltaError::UnknownKind(ls_byte))?;
+            let font_style = buf[off + TEXT_SPAN_OFFSET_FONTSTYLE];
+            let tc_byte = buf[off + TEXT_SPAN_OFFSET_TEXTCASE];
+            let text_case = TextCase::from_byte(tc_byte).ok_or(DeltaError::UnknownKind(tc_byte))?;
+            let td_byte = buf[off + TEXT_SPAN_OFFSET_TEXTDECORATION];
+            let decoration =
+                TextDecoration::from_byte(td_byte).ok_or(DeltaError::UnknownKind(td_byte))?;
+            let decoration_style = buf[off + TEXT_SPAN_OFFSET_DECORATIONSTYLE];
+            // _pad u16 @38.
+            let decoration_color = u32_at(buf, off + TEXT_SPAN_OFFSET_DECORATIONCOLOR);
+            let decoration_thickness = f32_at(buf, off + TEXT_SPAN_OFFSET_DECORATIONTHICKNESS);
+            let decoration_offset = f32_at(buf, off + TEXT_SPAN_OFFSET_DECORATIONOFFSET);
+            off += TEXT_SPAN_RECORD_SIZE;
+
+            span_byte_lens.push(byte_len);
+            spans.push(TextSpan {
+                font_id,
+                font_alias: font_alias(font_id, font_weight, font_style),
+                pm_start,
+                text: String::new(), // filled from the blob below
+                font_size,
+                font_weight,
+                color,
+                letter_spacing,
+                letter_spacing_unit,
+                line_height,
+                line_height_unit,
+                italic: font_style == 1,
+                text_case,
+                decoration,
+                decoration_style,
+                decoration_color,
+                decoration_thickness,
+                decoration_offset,
+            });
+        }
+        paragraphs.push(TextParagraph {
+            align,
+            list_style,
+            paragraph_spacing,
+            paragraph_indent,
+            list_level,
+            spans,
+        });
+    }
+
+    // -- trailing UTF-8 blob: slice each span's text in span order ---------
+    let mut blob_off = off;
+    let mut flat_index = 0usize;
+    for paragraph in &mut paragraphs {
+        for span in &mut paragraph.spans {
+            let len = span_byte_lens[flat_index];
+            flat_index += 1;
+            need(blob_off, len)?;
+            let slice = &buf[blob_off..blob_off + len];
+            // Invalid UTF-8 in the blob is a malformed section — fail fast.
+            let text = std::str::from_utf8(slice).map_err(|_| DeltaError::Truncated)?;
+            span.text = text.to_owned();
+            blob_off += len;
+        }
+    }
+
+    // Advance the section cursor past the header + records + blob.
+    c.skip(blob_off - base)?;
+
+    Ok(TextData {
+        auto_resize,
+        vertical_align,
+        truncation,
+        max_lines,
+        paragraphs,
+    })
+}
+
 /// Parse one UPSERT body (CORE + mask-gated sections) into a `Shape`.
 fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Result<Shape, DeltaError> {
     if body_end - body_off < UPSERT_CORE_SIZE {
@@ -374,6 +555,11 @@ fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Result<Shape, D
     };
     let image = if section_mask & SECTION_BIT_IMAGE != 0 {
         Some(parse_image(&mut c)?)
+    } else {
+        None
+    };
+    let text = if section_mask & SECTION_BIT_TEXT != 0 {
+        Some(parse_text(&mut c)?)
     } else {
         None
     };
@@ -424,6 +610,7 @@ fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Result<Shape, D
         points,
         path,
         image,
+        text,
         instance_variant,
     })
 }
@@ -935,14 +1122,17 @@ mod tests {
     }
 
     #[test]
-    fn kind_text_is_rejected() {
+    fn kind_text_constructs_a_text_shape() {
+        // A text node with no TEXT section (empty mask) is a valid bare text
+        // shape — kind=10 is now mapped, and `text` stays `None`.
         let mut buf = Vec::new();
         write_header(&mut buf, 1, true);
         write_upsert(&mut buf, &CoreSpec::new(1, 0, KIND_TEXT), &[]);
-        assert_eq!(
-            apply_delta_v2(&mut ShapesPool::new(), &buf),
-            Err(DeltaError::UnknownKind(KIND_TEXT))
-        );
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &buf).unwrap();
+        let s = pool.get(1).unwrap();
+        assert_eq!(s.kind, Kind::Text);
+        assert!(s.text.is_none());
     }
 
     #[test]

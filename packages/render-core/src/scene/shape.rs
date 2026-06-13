@@ -4,16 +4,15 @@
 
 use crate::delta::generated_layout_v2::{
     KIND_ARROW, KIND_ELLIPSE, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, KIND_LINE, KIND_PATH,
-    KIND_RECT, KIND_SECTION, KIND_SLICE,
+    KIND_RECT, KIND_SECTION, KIND_SLICE, KIND_TEXT,
 };
 
 use super::paint_data::{BlendMode, Effect, Fill, ImageRef, PathData, PointsData, Stroke};
+use crate::text::doc::TextData;
 
 /// Supported node kinds. Maps from the `KIND_*` byte constants in the
 /// generated layout. An unknown kind value is a hard error upstream
-/// (fail-fast), never a silent default. `text` (10) is deliberately NOT
-/// mapped — text is phase 5; the serializer never emits it, so the reader
-/// fails fast on drift.
+/// (fail-fast), never a silent default.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Rect,
@@ -31,6 +30,8 @@ pub enum Kind {
     /// a bare frame body. The interned variant id rides in CORE `_reserved` and
     /// lands on `Shape::instance_variant`.
     Instance,
+    /// A text node (phase 5). Its decoded paragraphs/spans land on `Shape::text`.
+    Text,
 }
 
 impl Kind {
@@ -47,6 +48,7 @@ impl Kind {
             KIND_SECTION => Some(Kind::Section),
             KIND_IMAGE => Some(Kind::Image),
             KIND_INSTANCE => Some(Kind::Instance),
+            KIND_TEXT => Some(Kind::Text),
             _ => None,
         }
     }
@@ -82,6 +84,8 @@ pub struct Shape {
     pub points: Option<PointsData>,
     pub path: Option<PathData>,
     pub image: Option<ImageRef>,
+    /// Decoded text container — `text` kind only; `None` for every other kind.
+    pub text: Option<TextData>,
     /// The interned id of the variant subtree an `instance` node snapshots (C.7).
     /// `Some(id)` ONLY when `kind == Instance` and the wire `_reserved` was
     /// non-zero (a live, serializable variant); `Some(0)` is normalised to `None`
@@ -116,6 +120,7 @@ impl Default for Shape {
             points: None,
             path: None,
             image: None,
+            text: None,
             instance_variant: None,
         }
     }
