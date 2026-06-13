@@ -105,6 +105,17 @@ pub struct DecorationOverlay {
 /// `p` lands in this paragraph when `pm_start <= p <= pm_start + code_unit_len`,
 /// at SOURCE-local offset `p - pm_start`.
 ///
+/// KNOWN LIMITATION (phase-5 review IMPORTANT #1 — fix at the flip when C.4
+/// consumes this): `code_unit_len` is the FULL source length even for a paragraph
+/// that `apply_truncation` re-fit with `set_max_lines`+ellipsis. So a read-back
+/// query (`caret_rect_for`/`selection_rects_for`) for a PM position inside the
+/// ellipsized-away tail maps past the painted glyphs → `get_rects_for_range`
+/// returns empty → the caret degrades to the trailing edge (never panics). This
+/// only bites a caret positioned inside text that truncation HID (rarely editable
+/// display text). The fix: clamp `code_unit_len` to the painted paragraph's last
+/// visible line end-index for ellipsized slots — best done at the flip against the
+/// real C.4 caret consumer + an end-to-end test.
+///
 /// `source_to_painted` bridges the B.5 textCase length-change caveat: UPPER /
 /// TITLE can change code-unit length (e.g. 'ß' → "SS"), so the PAINTED paragraph
 /// (which `get_rects_for_range` indexes over) has different code units than the
