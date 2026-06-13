@@ -52,11 +52,18 @@
 //   walk the whole relevant subtree per tile, gated by AABB intersection for
 //   the actual draw.
 //
-//   The walk is O(pool) per tile (AABB-culled), NOT O(shapes-in-tile) — an
-//   accepted v1 simplification: cross-tile parent clips + world accumulation
-//   need the ancestor chain, which `grid.ids_in(tile)` alone doesn't give.
-//   TODO(phase4): switch to `ids_in(tile)` + an ancestor walk (Penpot model)
-//   so per-tile cost stops scaling with total scene size.
+//   TILE-LOCAL WALK (C.8 — formerly the O(pool)-per-tile gap): the recursion is
+//   PRUNED to the `relevant` set = `grid.ids_in(tile)` (the candidates whose AABB
+//   touches the tile) ∪ all their ANCESTORS. The DFS recurses into a child C iff
+//   `relevant.contains(C)` — so a subtree with no candidate inside it is never
+//   visited, and per-tile cost stops scaling with total scene size. The ancestor
+//   inclusion is REQUIRED for correctness: a candidate under a clipping frame
+//   whose body lives in another tile must still reach the frame so its clip +
+//   world-matrix accumulation apply. A node's own body still DRAWS only when its
+//   reach-inflated AABB intersects the tile (the unchanged per-node cull) — an
+//   ancestor in `relevant` but not itself a candidate pushes its clip/matrix and
+//   recurses, but its body is gated as before. `relevant == None` (tests +
+//   instance snapshots) walks the full subtree (the pre-C.8 behavior).
 //
 // PAINT SCOPE (B.3 + B.4): the FULL fill list per shape — every visible fill
 // in ARRAY order (bottom-to-top, matrix §2 "kolejność"; NOT PixiJS's grouping
@@ -96,6 +103,7 @@
 // into them.
 
 use std::cell::Cell;
+use std::collections::HashSet;
 
 use skia_safe::{canvas::SaveLayerRec, Canvas, Color, Matrix, Paint, PathBuilder, PathDirection, Rect};
 
@@ -248,6 +256,46 @@ fn tile_world_rect(tile: Tile, factor: f32) -> Rect {
     Rect::new(x0, y0, x1, y1)
 }
 
+/// Build the `relevant` id set for a tile's paint walk (C.8): the `candidates`
+/// (`grid.ids_in(tile)` — every id whose reach-inflated AABB the indexer placed
+/// in this tile) UNION every ancestor of each candidate, walked up the parent
+/// chain to root via `pool.get(id).parent`.
+///
+/// WHY ANCESTORS: the paint DFS recurses into a child C only when
+/// `relevant.contains(C)`. A candidate's body is in the tile, but its parent
+/// chain may live in OTHER tiles — that chain must still be walked so the
+/// candidate's world matrix accumulates (D10) AND any clipping ancestor frame
+/// pushes its clip. Including every ancestor guarantees the DFS path from a root
+/// down to each candidate is fully in `relevant`, so no candidate is unreachable.
+///
+/// A hop cap mirrors `parent_world_affine` — a malformed parent cycle (only
+/// constructible from a corrupt delta) can't wedge the walk. Self-ids are
+/// included (a candidate is trivially relevant). Pure over the pool; no Skia.
+pub fn relevant_ids_for_tile(candidates: &HashSet<u32>, pool: &ShapesPool) -> HashSet<u32> {
+    let mut relevant: HashSet<u32> = HashSet::with_capacity(candidates.len() * 2);
+    for &candidate in candidates {
+        let mut id = candidate;
+        let mut hops = 0usize;
+        // Walk self → root, inserting each id. Stop at the first id already in
+        // `relevant` (its ancestor chain was inserted by an earlier candidate),
+        // at root, at an unknown id (forward reference), or at the hop cap.
+        loop {
+            if !relevant.insert(id) {
+                break; // already covered (chain shared with an earlier candidate)
+            }
+            let Some(shape) = pool.get(id) else {
+                break; // unknown id — forward reference, treat as a root
+            };
+            if shape.parent == ROOT_PARENT || hops >= 10_000 {
+                break;
+            }
+            id = shape.parent;
+            hops += 1;
+        }
+    }
+    relevant
+}
+
 /// Read-only inputs shared by every node of one tile's paint walk (bundled so
 /// the recursion's signature stays within clippy's argument budget).
 struct PaintPass<'a> {
@@ -285,6 +333,14 @@ struct PaintPass<'a> {
     /// The `wasm_api` layer owns the `InstanceCache` + snapshot pre-pass and
     /// passes a read-only provider in; tests pass an `EmptyInstanceProvider`.
     instances: &'a dyn InstanceProvider,
+    /// TILE-LOCAL RECURSION PRUNE (C.8): the `relevant` id set for this tile —
+    /// `grid.ids_in(tile)` ∪ their ancestors (see `relevant_ids_for_tile`). The
+    /// DFS recurses into a child C iff `relevant.contains(C)`, so a subtree with
+    /// no candidate inside it is never walked. `None` disables the prune (the
+    /// full-subtree walk): instance snapshots want the whole variant, and the
+    /// unit tests have no grid. The per-node DRAW gate (reach-inflated AABB ∩
+    /// tile) is UNCHANGED regardless — pruning only skips recursion.
+    relevant: Option<&'a HashSet<u32>>,
 }
 
 // ── Slice marker (B.6) — TS parity source: SliceShape.ts ─────────────────────
@@ -643,6 +699,17 @@ fn paint_subtree(
     }
 
     for &child in pass.pool.children_of(id) {
+        // TILE-LOCAL PRUNE (C.8): skip a child subtree that contains no candidate
+        // for this tile. `relevant` = candidates ∪ their ancestors, so a child in
+        // `relevant` is either a candidate (its own body may be in the tile) or an
+        // ancestor of one (must be walked so its clip/matrix reach the candidate).
+        // A child NOT in `relevant` has no descendant touching this tile — pruning
+        // it is exact, never a missed paint. `None` (snapshots / tests) walks all.
+        if let Some(relevant) = pass.relevant {
+            if !relevant.contains(&child) {
+                continue;
+            }
+        }
         // `child_opacity` == `body_opacity`: when a D2 alpha layer wraps this
         // subtree, children paint at the ancestor opacity (the layer applies
         // s.opacity once on the flattened group), so overlapping children no
@@ -686,10 +753,13 @@ fn paint_subtree(
 /// and honoring frame `clip_content`. The LOD solid-fills flag is computed
 /// HERE, once per tile, from `viewport.scale` (matrix §14 — Rust-owned).
 ///
-/// The walk is O(pool) per tile (see the module DRAW ORDER note): correctness
-/// of cross-tile parent clips + world accumulation needs the ancestor chain, so
-/// v1 walks everything and AABB-culls. TODO(phase4): `ids_in(tile)` + ancestor
-/// walk.
+/// TILE-LOCAL WALK (C.8): `relevant` is the prune set (`grid.ids_in(tile)` ∪
+/// ancestors — see `relevant_ids_for_tile`); the DFS only descends into subtrees
+/// containing a candidate, so per-tile cost stops scaling with total scene size.
+/// `None` walks the full pool (the pre-C.8 behavior; used by the unit tests,
+/// which have no grid). The per-node DRAW gate (reach-inflated AABB ∩ tile) is
+/// unchanged, so pruning is a pure optimization — same pixels, fewer visits.
+#[allow(clippy::too_many_arguments)]
 pub fn paint_tile(
     canvas: &Canvas,
     tile: Tile,
@@ -698,6 +768,7 @@ pub fn paint_tile(
     viewport: &Viewport,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
+    relevant: Option<&HashSet<u32>>,
 ) {
     let factor = viewport.factor();
     let (col, row) = tile;
@@ -723,10 +794,18 @@ pub fn paint_tile(
         screen_scale: viewport.scale,
         images,
         instances,
+        relevant,
     };
 
     let identity = Matrix::new_identity();
     for &root in pool.children_of(ROOT_PARENT) {
+        // TILE-LOCAL PRUNE (C.8): skip a root subtree with no candidate inside it
+        // (mirrors the per-child prune in `paint_subtree`). `None` walks all roots.
+        if let Some(relevant) = relevant {
+            if !relevant.contains(&root) {
+                continue;
+            }
+        }
         paint_subtree(canvas, &pass, root, &identity, 1.0);
     }
 
@@ -774,6 +853,8 @@ pub fn snapshot_variant(
         screen_scale: 1.0,
         images,
         instances: &crate::render::instances::EmptyInstanceProvider,
+        // A snapshot wants the WHOLE variant subtree (no tile prune).
+        relevant: None,
     };
     let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
     paint_subtree(canvas, &pass, variant_id, &base, 1.0);
@@ -895,6 +976,7 @@ mod tests {
             vp,
             &crate::render::images::EmptyImageProvider,
             &crate::render::instances::EmptyInstanceProvider,
+            None,
         );
         surface
     }
@@ -2399,5 +2481,189 @@ mod tests {
             [13, 153, 255, 255],
             "rotated frame center shows the child"
         );
+    }
+
+    // ── C.8 tile-local paint walk (ids_in + ancestor prune) ──────────────
+
+    /// Simulate the pruned DFS that `paint_tile` / `paint_subtree` run, counting
+    /// how many nodes are VISITED (recursed into) for a given `relevant` set. The
+    /// predicate is identical to production: recurse into a root/child C iff
+    /// `relevant.contains(C)`. Pure over the pool — no Skia, no canvas.
+    fn count_visited(pool: &ShapesPool, relevant: &HashSet<u32>) -> usize {
+        fn walk(pool: &ShapesPool, id: u32, relevant: &HashSet<u32>, n: &mut usize) {
+            *n += 1;
+            for &child in pool.children_of(id) {
+                if relevant.contains(&child) {
+                    walk(pool, child, relevant, n);
+                }
+            }
+        }
+        let mut n = 0usize;
+        for &root in pool.children_of(ROOT_PARENT) {
+            if relevant.contains(&root) {
+                walk(pool, root, relevant, &mut n);
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn relevant_set_includes_candidate_ancestors() {
+        // Chain root(1) → child(2) → grandchild(3). A tile holding ONLY the
+        // grandchild's body lists candidate {3}; `relevant` must pull in 2 and 1
+        // so the DFS can reach 3 through its parent chain (clip + matrix).
+        let mut pool = ShapesPool::new();
+        pool.upsert(frame(1, 0, 0.0, 0.0, 1000.0, 1000.0, 0));
+        pool.upsert(frame(2, 1, 0.0, 0.0, 500.0, 500.0, 0));
+        pool.upsert(rect(3, 2, 0.0, 0.0, 50.0, 50.0, 0xFF0000FF));
+
+        let candidates: HashSet<u32> = [3].into_iter().collect();
+        let relevant = relevant_ids_for_tile(&candidates, &pool);
+        assert!(relevant.contains(&3), "candidate itself is relevant");
+        assert!(relevant.contains(&2), "parent is relevant (clip/matrix chain)");
+        assert!(relevant.contains(&1), "grandparent root is relevant");
+        assert_eq!(relevant.len(), 3, "exactly the chain, no extra siblings");
+    }
+
+    #[test]
+    fn relevant_set_excludes_unrelated_subtrees() {
+        // Two sibling subtrees under root. A tile candidate in subtree A must NOT
+        // pull subtree B into `relevant` — B's DFS is pruned entirely.
+        let mut pool = ShapesPool::new();
+        pool.upsert(frame(1, 0, 0.0, 0.0, 100.0, 100.0, 0)); // subtree A root
+        pool.upsert(rect(2, 1, 0.0, 0.0, 50.0, 50.0, 0xFF0000FF)); // A child (candidate)
+        pool.upsert(frame(3, 0, 5000.0, 5000.0, 100.0, 100.0, 0)); // subtree B root
+        pool.upsert(rect(4, 3, 0.0, 0.0, 50.0, 50.0, 0x00FF00FF)); // B child
+
+        let candidates: HashSet<u32> = [2].into_iter().collect();
+        let relevant = relevant_ids_for_tile(&candidates, &pool);
+        assert!(relevant.contains(&1) && relevant.contains(&2), "subtree A in");
+        assert!(!relevant.contains(&3) && !relevant.contains(&4), "subtree B pruned");
+        // The pruned DFS visits ONLY A's two nodes, never B's.
+        assert_eq!(count_visited(&pool, &relevant), 2, "only subtree A walked");
+    }
+
+    #[test]
+    fn one_tile_visit_count_is_sublinear_in_scene_size() {
+        // The O(scene)-per-tile gap closer: 1024 rects, each in its OWN tile (a
+        // 32×32 grid spaced > TILE_SIZE apart, all at root). Painting ONE tile
+        // visits only the handful of candidates the indexer placed there — NOT
+        // the whole 1024-node pool. We pin < 50 visits (one tile holds ~1 rect).
+        let mut pool = ShapesPool::new();
+        let mut id = 1u32;
+        let spacing = TILE_SIZE + 100.0; // > one tile apart → distinct tiles
+        for gx in 0..32 {
+            for gy in 0..32 {
+                let x = gx as f32 * spacing;
+                let y = gy as f32 * spacing;
+                pool.upsert(rect(id, 0, x, y, 40.0, 40.0, 0xFF0000FF));
+                id += 1;
+            }
+        }
+        assert_eq!(pool.len(), 1024, "1024 separated rects");
+
+        // The rect at grid (3,4) lives at world (≈1836, ≈2448). Its tile bucket
+        // (at scale 1, dpr 1) holds just that one id — simulate `grid.ids_in`.
+        let target_x = 3.0 * spacing;
+        let target_y = 4.0 * spacing;
+        // Find the id whose origin is at the target cell (the only candidate).
+        let candidate = pool
+            .ids()
+            .find(|&i| {
+                let s = pool.get(i).unwrap();
+                (s.x - target_x).abs() < 1.0 && (s.y - target_y).abs() < 1.0
+            })
+            .expect("target rect exists");
+        let candidates: HashSet<u32> = [candidate].into_iter().collect();
+        let relevant = relevant_ids_for_tile(&candidates, &pool);
+
+        let visited = count_visited(&pool, &relevant);
+        assert!(
+            visited < 50,
+            "one-tile paint visited {visited} nodes — must be sub-linear (< 50), not ~1024"
+        );
+        // For this flat scene it's exactly the lone candidate.
+        assert_eq!(visited, 1, "a flat well-separated scene visits exactly its candidate");
+    }
+
+    #[test]
+    fn pruned_walk_is_pixel_identical_to_full_walk_equivalence() {
+        // EQUIVALENCE: painting `build_scene` with a correctly-derived `relevant`
+        // set (every shape whose AABB touches tile (0,0), plus ancestors) must be
+        // PIXEL-IDENTICAL to the unpruned (`None`) walk. This is the in-code proof
+        // that the prune is a pure optimization — the committed golden uses the
+        // `None` path, so a divergence here would mean the prune drops a node that
+        // should paint (a correctness bug).
+        let (pool, vp) = build_scene();
+
+        // Full walk (None) — the golden's path.
+        let mut full = paint_to_surface(&pool, &Modifiers::new(), &vp);
+
+        // Pruned walk: derive candidates as every shape whose mapped AABB touches
+        // tile (0,0) — exactly what the grid indexer would record — then add
+        // ancestors. (build_scene's shapes all fall in tile (0,0).)
+        let candidates: HashSet<u32> = pool.ids().collect();
+        let relevant = relevant_ids_for_tile(&candidates, &pool);
+        let mut pruned = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
+        paint_tile(
+            pruned.canvas(),
+            (0, 0),
+            &pool,
+            &Modifiers::new(),
+            &vp,
+            &crate::render::images::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
+            Some(&relevant),
+        );
+
+        // Compare a spread of probe pixels (frame body, clipped child, rounded
+        // child, free rect) — identical on both paths.
+        for &(x, y) in &[(60, 60), (130, 110), (70, 70), (350, 350), (10, 10)] {
+            assert_eq!(
+                read_px(&mut full, x, y),
+                read_px(&mut pruned, x, y),
+                "pruned vs full walk differ at ({x},{y})"
+            );
+        }
+    }
+
+    #[test]
+    fn cross_tile_clip_child_inherits_frame_clip_under_prune() {
+        // CORRECTNESS the ancestor inclusion protects: a clipping frame whose
+        // BODY is in another tile must still clip a child that lands in THIS tile.
+        // Frame (1) clipContent at world (0,0) 600×600 — spans tiles (0,0) and
+        // (1,1). Child (2) at LOCAL (520,520) → world (520,520), 200×200: its body
+        // straddles tile (1,1) but the clip trims it to the frame's 600×600 box,
+        // so world (560,560) is INSIDE the frame and painted, world (605,605) is
+        // OUTSIDE the frame and clipped away. We paint tile (1,1) with a `relevant`
+        // set derived from candidate {2} — which MUST pull in frame 1 so the clip
+        // applies. Without ancestor inclusion the child would paint UNCLIPPED.
+        let mut pool = ShapesPool::new();
+        let mut f = frame(1, 0, 0.0, 0.0, 600.0, 600.0, 0);
+        f.clip_content = true;
+        pool.upsert(f);
+        pool.upsert(rect(2, 1, 520.0, 520.0, 200.0, 200.0, 0xFF0000FF));
+
+        let candidates: HashSet<u32> = [2].into_iter().collect();
+        let relevant = relevant_ids_for_tile(&candidates, &pool);
+        assert!(relevant.contains(&1), "clipping frame ancestor must be relevant");
+
+        // Paint tile (1,1) (world [512,1024)) with the prune set.
+        let mut surface = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
+        paint_tile(
+            surface.canvas(),
+            (1, 1),
+            &pool,
+            &Modifiers::new(),
+            &test_viewport(),
+            &crate::render::images::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
+            Some(&relevant),
+        );
+        // Tile (1,1) maps world (512,512) to local (0,0). World (560,560) → tile
+        // px (48,48): inside the frame (≤600) → child red painted (clip kept it).
+        assert_eq!(read_px(&mut surface, 48, 48), [255, 0, 0, 255], "inside frame clip → painted");
+        // World (605,605) → tile px (93,93): OUTSIDE the frame (>600) → clipped.
+        assert_eq!(read_px(&mut surface, 93, 93), [0, 0, 0, 0], "outside frame clip → trimmed");
     }
 }

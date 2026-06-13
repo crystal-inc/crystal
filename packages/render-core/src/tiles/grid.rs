@@ -142,6 +142,36 @@ pub fn world_to_tiles(bounds: &Bounds, scale: f32, dpr: f32) -> TileRange {
     }
 }
 
+/// The WORLD-space rect a tile `(col, row)` baked at device factor `bake_factor`
+/// covers — the inverse of the indexer's `world × factor / TILE_SIZE` mapping. A
+/// 512-device-px tile at factor `bf` spans `512 / bf` world units, so the tile's
+/// world rect is `[col·TILE/bf, (col+1)·TILE/bf)` on each axis. This is the SAME
+/// projection the stale-scale blit uses (`wasm_api::blit_visible`) — kept here as
+/// a pure helper so the C.8 step-3 stale-texture invalidation can reconstruct a
+/// baked tile's world footprint without Skia. A non-positive factor (never with a
+/// real dpr/scale) yields a degenerate zero rect at the origin.
+pub fn tile_baked_world_rect(tile: Tile, bake_factor: f32) -> Bounds {
+    if bake_factor <= 0.0 {
+        return Bounds { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
+    }
+    let (col, row) = tile;
+    let inv = 1.0 / bake_factor;
+    Bounds {
+        x: col as f32 * TILE_SIZE * inv,
+        y: row as f32 * TILE_SIZE * inv,
+        w: TILE_SIZE * inv,
+        h: TILE_SIZE * inv,
+    }
+}
+
+/// Closed-interval AABB overlap of two world `Bounds` (touching edges count as
+/// overlap — a deliberate one-sided superset, matching the paint cull's
+/// `rects_touch`: invalidating one extra edge-adjacent tile is harmless, missing
+/// one would leave stale content). Used by C.8 step-3 stale-texture invalidation.
+pub fn bounds_overlap(a: &Bounds, b: &Bounds) -> bool {
+    a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h
+}
+
 /// Bidirectional tile↔shape grid. Two maps are kept consistent on every op:
 ///
 ///   * `tile_to_ids`: which shape ids occupy a tile (paint-phase lookup).
@@ -561,6 +591,42 @@ mod tests {
         assert_invariant(&grid);
         // No tile bucket references the id — it occupies no tiles.
         assert_eq!(range.tiles().next(), None);
+    }
+
+    // ── C.8 step 3: stale-texture invalidation geometry ─────────────────
+
+    #[test]
+    fn tile_baked_world_rect_inverts_the_indexer_mapping() {
+        // At factor 1, tile (1,1) covers world [512,1024) on each axis.
+        let r = tile_baked_world_rect((1, 1), 1.0);
+        assert_eq!((r.x, r.y, r.w, r.h), (512.0, 512.0, 512.0, 512.0));
+        // At factor 2 (zoomed in 2×), a tile covers half the world span: 256 units.
+        let r2 = tile_baked_world_rect((1, 1), 2.0);
+        assert_eq!((r2.x, r2.y, r2.w, r2.h), (256.0, 256.0, 256.0, 256.0));
+        // A garbage factor yields a degenerate rect (guarded, never panics).
+        let bad = tile_baked_world_rect((1, 1), 0.0);
+        assert_eq!((bad.w, bad.h), (0.0, 0.0));
+    }
+
+    #[test]
+    fn bounds_overlap_detects_touch_and_disjoint() {
+        let a = Bounds { x: 0.0, y: 0.0, w: 100.0, h: 100.0 };
+        // Overlapping.
+        assert!(bounds_overlap(&a, &Bounds { x: 50.0, y: 50.0, w: 100.0, h: 100.0 }));
+        // Edge-touching counts as overlap (closed interval — deliberate superset).
+        assert!(bounds_overlap(&a, &Bounds { x: 100.0, y: 0.0, w: 10.0, h: 10.0 }));
+        // Clearly disjoint.
+        assert!(!bounds_overlap(&a, &Bounds { x: 200.0, y: 200.0, w: 10.0, h: 10.0 }));
+    }
+
+    #[test]
+    fn stale_tile_at_other_factor_overlaps_a_touched_world_region() {
+        // A node touched at world (560, 560) 50×50. A tile baked at factor 1 that
+        // covers that region (tile (1,1) → world [512,1024)) overlaps and must be
+        // invalidated; a far tile (tile (5,5) → world [2560,3072)) does not.
+        let node = Bounds { x: 560.0, y: 560.0, w: 50.0, h: 50.0 };
+        assert!(bounds_overlap(&tile_baked_world_rect((1, 1), 1.0), &node), "covering tile overlaps");
+        assert!(!bounds_overlap(&tile_baked_world_rect((5, 5), 1.0), &node), "far tile disjoint");
     }
 
     #[test]

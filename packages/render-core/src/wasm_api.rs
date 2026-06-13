@@ -46,13 +46,20 @@ use render_core::render::images::ImageProvider;
 use render_core::render::instances::{
     invalidated_variant_ids, referenced_variant_ids, snapshot_factor, InstanceProvider,
 };
-use render_core::render::paint::{reset_save_layer_count, save_layer_count};
-use render_core::render::{paint_tile, run_frame, snapshot_variant, Clock, FrameType, Viewport};
+use render_core::render::paint::{
+    relevant_ids_for_tile, reset_save_layer_count, save_layer_count,
+};
+use render_core::render::{
+    paint_tile, run_frame, run_reindex, snapshot_variant, Clock, FrameType, Viewport,
+};
 use render_core::scene::shape::Kind;
 use render_core::scene::apply_delta_v2::apply_delta_v2;
 use render_core::scene::modifiers::Modifiers;
 use render_core::scene::shapes_pool::{local_affine, Affine, ShapesPool};
-use render_core::tiles::grid::{world_to_tiles, Bounds, Tile, TileGrid, TileRange, TILE_SIZE};
+use render_core::tiles::grid::{
+    bounds_overlap, tile_baked_world_rect, world_to_tiles, Bounds, Tile, TileGrid, TileRange,
+    TILE_SIZE,
+};
 use render_core::tiles::pending::PendingTiles;
 use render_core::tiles::pool::TexturePool;
 
@@ -173,6 +180,26 @@ impl InstanceProvider for RenderedInstances<'_> {
     }
 }
 
+/// Continuation state for the TIMESLICED settle reindex (C.8 step 2). When the
+/// zoom settles into a new band, the grid is rebuilt by re-deriving every root
+/// subtree's tiles. For a large scene that is O(N) work; rather than pay it in
+/// one ~34 ms frame, we process roots in `next..` order under the frame budget
+/// and carry the remainder here. ROOT-GRANULARITY: a root + its whole subtree is
+/// re-derived atomically (so a frame's clip/matrix chain is never half-indexed);
+/// the budget is checked on each NODE_BATCH-sized group of roots, matching
+/// `run_frame`'s batch cadence.
+struct ReindexCursor {
+    /// The root ids to re-derive, captured when the reindex started (a snapshot).
+    /// A delta CAN land between two render frames while this multi-frame reindex
+    /// is in flight: an INCREMENTAL delta writes the partially-built grid
+    /// correctly (touched ids are re-derived immediately, new roots indexed on
+    /// the spot), and a BULK delta clears this cursor (`reindex_cursor = None` in
+    /// the BULK branch) since its full reindex supersedes the stale snapshot.
+    roots: Vec<u32>,
+    /// Index of the next root to process. The reindex is complete at `roots.len()`.
+    next: usize,
+}
+
 /// Everything the renderer holds between calls. One per render thread (the WASM
 /// main thread). Lives in a thread_local so the `extern "C"` entry points can
 /// reach it without passing a handle across the FFI boundary.
@@ -223,6 +250,16 @@ struct RenderState {
     /// A continuation `PendingTiles` carried across `Partial` frames. `None` when
     /// the last frame returned `Full` (the next frame rebuilds the schedule).
     pending: Option<PendingTiles>,
+    /// TIMESLICED SETTLE REINDEX (C.8 step 2) continuation. The zoom-settle
+    /// reindex re-derives every root subtree's tiles — O(N), ~34 ms at 50k shapes
+    /// in one frame. It is now resumable: when the per-frame budget is hit
+    /// mid-reindex, the remaining roots + the in-flight grid are carried here and
+    /// the frame returns `Partial`; the next `render` resumes from `next` before
+    /// any tile paint. `None` when no reindex is in flight. The grid being built
+    /// lives in `state.grid` (already cleared when the reindex started), so the
+    /// stale-scale blit keeps stretching the OLD `bake_factors` textures over the
+    /// screen until the reindex completes and the new-band tiles bake in.
+    reindex_cursor: Option<ReindexCursor>,
     /// Registered image assets (C.5). Bytes arrive via `register_asset` on the
     /// separate asset channel; the `render()` pre-pass lazily decodes any
     /// referenced-but-undecoded entry before the tile walk.
@@ -308,6 +345,7 @@ pub extern "C" fn init_gl(width: i32, height: i32) -> i32 {
             tracked_ids: std::collections::HashSet::new(),
             viewport,
             pending: None,
+            reindex_cursor: None,
             assets: AssetStore::new(),
             instance_cache: InstanceCache::new(),
         });
@@ -365,6 +403,12 @@ pub extern "C" fn apply_deltas(ptr: *const u8, len: usize) {
                 state.grid = TileGrid::new();
                 state.tracked_ids.clear();
                 state.pending = None;
+                // Drop any in-flight settle reindex: its `ReindexCursor` holds a
+                // roots snapshot of the PREVIOUS scene (stale/recycled ids), and
+                // the full reindex below supersedes it. A BULK can land between
+                // two render frames while a multi-frame reindex is mid-flight, so
+                // this is not redundant with the intra-frame serialization.
+                state.reindex_cursor = None;
                 reindex_grid(state);
                 // The rebuild indexes at the LIVE viewport scale, so the grid is
                 // now baked at the current band — sync the debounce state so the
@@ -383,6 +427,12 @@ pub extern "C" fn apply_deltas(ptr: *const u8, len: usize) {
             for id in &applied.upserted {
                 update_subtree_tiles(state, *id);
             }
+            // C.8 step 3: drop any cached tile texture (at ANY baked factor) whose
+            // baked world footprint overlaps a touched node's region — so a
+            // stale-factor texture showing the node's OLD content is invalidated
+            // now, not just LRU-aged. The grid `update` above already dirtied the
+            // tiles (they re-bake next schedule); this drops the outdated pixels.
+            invalidate_stale_textures(state, &applied.upserted);
             // C.7: drop any variant snapshot whose subtree contains a touched id
             // (the variant itself or a descendant) so the next render re-snapshots
             // — TS parity with InstanceRenderer's per-variant regeneration.
@@ -616,6 +666,139 @@ fn reindex_grid(state: &mut RenderState) {
     }
 }
 
+/// STALE-TEXTURE CONTENT INVALIDATION (C.8 step 3). A cached tile texture baked at
+/// some factor shows the scene as it was WHEN it baked; the stale-scale blit keeps
+/// stretching it across the screen even at a different live scale. Without this,
+/// such a texture is only ever dropped by the LRU — so after a delta edits a node,
+/// a stale-factor texture overlapping that node keeps showing the OUTDATED content
+/// until it happens to age out. Here, for each touched id we compute its world AABB
+/// (D10 hierarchical, gesture overlays folded in) and drop EVERY cached tile — at
+/// ANY baked factor — whose baked WORLD footprint overlaps it, from both
+/// `bake_factors` and the texture pool. The tile then re-bakes fresh on the next
+/// schedule (the grid already dirtied it via `update_subtree_tiles`).
+///
+/// `removed` ids no longer have a pool shape, so their world region can't be
+/// recomputed here — but `grid.remove` already dirtied their OLD tiles, and the
+/// post-frame `bake_factors` prune + the dirty re-bake clear them. Only `upserted`
+/// (still-live) ids drive this content invalidation.
+fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32]) {
+    if state.bake_factors.is_empty() || upserted.is_empty() {
+        return;
+    }
+    // Gather the world regions of every touched id AND its descendants — a moved
+    // container shifts its children's world AABBs, and their baked tiles are stale
+    // too (mirrors `update_subtree_tiles`' subtree sweep).
+    let mut regions: Vec<Bounds> = Vec::new();
+    let mut stack: Vec<u32> = upserted.to_vec();
+    let mut hops = 0usize;
+    while let Some(id) = stack.pop() {
+        hops += 1;
+        if hops > 1_000_000 {
+            break; // guard a malformed cycle
+        }
+        if let Some(aabb) = state.pool.world_aabb(id, &state.modifiers) {
+            let reach = state
+                .pool
+                .get(id)
+                .map(painted_outset)
+                .unwrap_or(0.0);
+            let aabb = aabb.outset(reach);
+            regions.push(Bounds {
+                x: aabb.x,
+                y: aabb.y,
+                w: aabb.w,
+                h: aabb.h,
+            });
+        }
+        for &child in state.pool.children_of(id) {
+            stack.push(child);
+        }
+    }
+    if regions.is_empty() {
+        return;
+    }
+
+    // Find every cached tile (at any baked factor) whose baked world footprint
+    // overlaps any touched region, then evict it from both maps so it re-bakes.
+    let stale: Vec<Tile> = state
+        .bake_factors
+        .iter()
+        .filter(|(&tile, &bf)| {
+            let tile_world = tile_baked_world_rect(tile, bf);
+            regions.iter().any(|r| bounds_overlap(&tile_world, r))
+        })
+        .map(|(&tile, _)| tile)
+        .collect();
+    for tile in stale {
+        state.bake_factors.remove(&tile);
+        state.textures.remove(tile);
+    }
+}
+
+/// Begin a TIMESLICED settle reindex (C.8 step 2). The zoom has settled into a
+/// new band, so the grid must be rebuilt at the new resolution. Rather than do
+/// it in one O(N) frame, we set up a resumable cursor:
+///   1. Drop the OLD grid (a new coordinate space) + tracked ids, abandon any
+///      tile-paint `pending` (scheduled against the old band).
+///   2. Snapshot the roots to re-derive into a `ReindexCursor` at index 0.
+/// The actual subtree re-derivation runs in `run_settle_reindex_slice`, called
+/// under the frame budget each subsequent `render`. The OLD `bake_factors`
+/// textures are KEPT — the stale-scale blit stretches them over the screen until
+/// the new-band tiles bake in (Chrome-cc model), so the screen never goes blank
+/// during the (now-timesliced) reindex.
+fn start_settle_reindex(state: &mut RenderState) {
+    state.grid = TileGrid::new();
+    state.tracked_ids.clear();
+    state.pending = None;
+    let roots = state.pool.roots().to_vec();
+    state.reindex_cursor = Some(ReindexCursor { roots, next: 0 });
+}
+
+/// Run one timesliced slice of an in-flight settle reindex (C.8 step 2). Returns
+/// `Some(FrameType)` when a reindex is in progress (the caller propagates a
+/// `Partial` by returning early from `render` before any tile paint), or `None`
+/// when no reindex is in flight (the normal paint path runs). On completion the
+/// cursor is cleared and `baked_step` advances to the live band.
+///
+/// The slice is processed at ROOT granularity under the SAME monotonic clock /
+/// budget the tile paint uses, so a 50k-shape reindex spreads over as many frames
+/// as the budget needs instead of one ~34 ms jank frame. Each root re-derives its
+/// whole subtree atomically (`update_subtree_tiles`) so a frame's clip/matrix
+/// chain is never half-indexed.
+fn run_settle_reindex_slice(
+    state: &mut RenderState,
+    clock: &impl Clock,
+    budget_ms: f64,
+) -> Option<FrameType> {
+    let mut cursor = state.reindex_cursor.take()?;
+    let frame_type = {
+        // Snapshot the roots out so `process_root` can take `&mut state`.
+        let roots = std::mem::take(&mut cursor.roots);
+        let result = run_reindex(
+            &roots,
+            &mut cursor.next,
+            budget_ms,
+            clock,
+            NODE_BATCH,
+            |root| update_subtree_tiles(state, root),
+        );
+        cursor.roots = roots;
+        result
+    };
+    match frame_type {
+        FrameType::Full => {
+            // Reindex complete: the grid is now baked at the live band.
+            state.baked_step = state.zoom_step;
+            state.reindex_cursor = None;
+        }
+        FrameType::Partial => {
+            // Carry the advanced cursor to the next frame.
+            state.reindex_cursor = Some(cursor);
+        }
+    }
+    Some(frame_type)
+}
+
 /// Re-derive tile ranges for `root` and every descendant, at the LIVE viewport
 /// scale/dpr. World bounds follow the D10 hierarchical matrix composition
 /// (center-pivot rotation + flip through the ancestor chain), with the
@@ -821,23 +1004,35 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
         // `SETTLE_FRAMES`, so this branch is skipped every frame → the whole sweep is
         // blit-only (~9 ms/frame), clearing the continuous-sweep gate. When the user
         // stops zooming, `stable_frames` climbs to the threshold and — if the grid is
-        // baked at a stale band — this rebuilds the grid at the now-current band ONCE,
-        // marking the new-step tiles dirty so the next bakes sharpen the view. Old
+        // baked at a stale band — the grid is rebuilt at the now-current band. Old
         // (stale-factor) textures keep filling the screen via the stretch-blit until
         // the LRU evicts them as the fresh tiles bake in.
         //
-        // Cost note: this settle reindex is a SINGLE O(N) frame at gesture-end,
-        // OUTSIDE the continuous-sweep window the D.6 gate measures. It is not
-        // timesliced today (see the task's secondary item) — for 50k shapes it is one
-        // ~34 ms frame, paid once after the user stops, not per band crossing.
-        if state.stable_frames >= SETTLE_FRAMES && state.zoom_step != state.baked_step {
-            // New coordinate space: rebuild the grid at the current band and abandon
-            // any Partial continuation (it was scheduled against the old band's tiles).
-            state.grid = TileGrid::new();
-            state.tracked_ids.clear();
-            state.pending = None;
-            reindex_grid(state);
-            state.baked_step = state.zoom_step;
+        // C.8 step 2 — TIMESLICED settle reindex. The rebuild used to be ONE
+        // un-timesliced O(N) frame (~34 ms at 50k shapes) at gesture-end. It is now
+        // resumable: starting the reindex sets up a `ReindexCursor`; each frame runs
+        // a slice under the frame budget and — if it doesn't finish — blits the stale
+        // textures and returns `Partial`, resuming next frame. The 34 ms is spread
+        // over as many frames as the budget needs, so even the settle frame stays
+        // responsive.
+        let reindex_clock = MonotonicClock;
+        if state.reindex_cursor.is_none()
+            && state.stable_frames >= SETTLE_FRAMES
+            && state.zoom_step != state.baked_step
+        {
+            start_settle_reindex(state);
+        }
+        if let Some(frame_type) = run_settle_reindex_slice(state, &reindex_clock, budget_ms) {
+            // A reindex is in flight. Keep the screen filled from the cached (mostly
+            // stale-factor) textures, then propagate the slice's outcome: `Partial`
+            // resumes the reindex next frame BEFORE any tile paint; `Full` means the
+            // grid is rebuilt — fall through this frame to schedule + paint the fresh
+            // tiles (so a tiny scene that reindexes in one slice still paints same-frame).
+            if frame_type == FrameType::Partial {
+                blit_visible(state);
+                state.ctx.flush_and_submit();
+                return 1;
+            }
         }
 
         // C.5: decode any referenced-but-undecoded image asset BEFORE the tile
@@ -903,6 +1098,7 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
             let ctx = &mut state.ctx;
             let textures = &mut state.textures;
             let pool = &state.pool;
+            let grid = &state.grid;
             let modifiers = &state.modifiers;
             let viewport = &state.viewport;
             let bake_factors = &mut state.bake_factors;
@@ -915,7 +1111,9 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
             let bake_factor = viewport.factor();
             let clock = MonotonicClock;
             run_frame(&mut pending, budget_ms, &clock, NODE_BATCH, |tile| {
-                paint_one_tile(ctx, textures, pool, modifiers, viewport, &images, &instances, tile);
+                paint_one_tile(
+                    ctx, textures, pool, grid, modifiers, viewport, &images, &instances, tile,
+                );
                 // Record (or refresh) the factor this tile was baked at, so the
                 // stale-scale blit knows its world→device mapping. If the bake
                 // skipped (GPU alloc failure → tile still uncached) we still stamp
@@ -968,11 +1166,19 @@ pub extern "C" fn saved_layer_count() -> u32 {
 
 /// Acquire (or reuse) the tile's GPU Surface and rasterize the scene into it.
 /// A freshly-acquired Surface is an offscreen 512² render target on the GL ctx.
+///
+/// TILE-LOCAL WALK (C.8): the `relevant` prune set for this tile is built from
+/// `grid.ids_in(tile)` (the candidates the indexer placed here) ∪ their
+/// ancestors, and handed to `paint_tile` so the DFS only descends into subtrees
+/// touching the tile — per-tile paint cost stops scaling with total scene size.
+/// An empty/absent bucket yields an empty `relevant`, so a tile with no
+/// candidate paints nothing (the prune skips every root).
 #[allow(clippy::too_many_arguments)]
 fn paint_one_tile(
     ctx: &mut gpu::DirectContext,
     textures: &mut TexturePool<Surface>,
     pool: &ShapesPool,
+    grid: &TileGrid,
     modifiers: &Modifiers,
     viewport: &Viewport,
     images: &dyn ImageProvider,
@@ -1008,9 +1214,26 @@ fn paint_one_tile(
         textures.acquire(tile, move || surface);
     }
 
+    // TILE-LOCAL PRUNE SET (C.8): candidates (grid bucket) ∪ ancestors. Empty
+    // when the bucket is absent — then `paint_tile` paints nothing for this tile.
+    let candidates = grid
+        .ids_in(tile)
+        .cloned()
+        .unwrap_or_default();
+    let relevant = relevant_ids_for_tile(&candidates, pool);
+
     // Paint into the (now-present) tile surface.
     if let Some(surface) = textures.get_mut(tile) {
-        paint_tile(surface.canvas(), tile, pool, modifiers, viewport, images, instances);
+        paint_tile(
+            surface.canvas(),
+            tile,
+            pool,
+            modifiers,
+            viewport,
+            images,
+            instances,
+            Some(&relevant),
+        );
     }
 }
 

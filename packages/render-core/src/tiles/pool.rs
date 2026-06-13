@@ -119,6 +119,15 @@ impl<T> TexturePool<T> {
         self.textures.contains_key(&tile)
     }
 
+    /// Explicitly drop `tile`'s cached texture, returning the evicted handle if it
+    /// was present. Unlike `evict_farthest` (the budget-driven policy), this is a
+    /// CONTENT invalidation — C.8 step 3 calls it when a delta touches a node so a
+    /// stale-factor texture showing outdated content is dropped immediately, not
+    /// just LRU-aged. No-op (returns `None`) for an untracked tile.
+    pub fn remove(&mut self, tile: Tile) -> Option<T> {
+        self.textures.remove(&tile)
+    }
+
     /// Read the cached handle for `tile`, if present.
     pub fn get(&self, tile: Tile) -> Option<&T> {
         self.textures.get(&tile)
@@ -318,6 +327,24 @@ mod tests {
         });
         assert_eq!(*handle, 11, "existing handle is returned, make is not called");
         assert!(!called, "make must not run for an already-cached tile");
+        assert_eq!(p.len(), 1);
+    }
+
+    #[test]
+    fn remove_drops_a_specific_tile_and_returns_its_handle() {
+        // C.8 step 3: explicit content invalidation drops exactly the named tile,
+        // returns its handle, and is a no-op for an untracked tile.
+        let mut p = pool8();
+        p.acquire((1, 0), || 11);
+        p.acquire((2, 0), || 22);
+        assert_eq!(p.len(), 2);
+
+        assert_eq!(p.remove((1, 0)), Some(11), "removed tile returns its handle");
+        assert!(!p.contains((1, 0)), "removed tile is uncached");
+        assert!(p.contains((2, 0)), "the other tile survives");
+        assert_eq!(p.len(), 1);
+
+        assert_eq!(p.remove((9, 9)), None, "removing an untracked tile is a no-op");
         assert_eq!(p.len(), 1);
     }
 

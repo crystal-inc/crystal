@@ -578,6 +578,7 @@ mod tests {
             vp,
             &crate::render::images::EmptyImageProvider,
             &crate::render::instances::EmptyInstanceProvider,
+            None,
         );
         surface
     }

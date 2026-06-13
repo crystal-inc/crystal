@@ -107,6 +107,59 @@ pub fn run_frame(
     }
 }
 
+/// Run one timesliced slice of the SETTLE REINDEX (C.8 step 2): re-derive root
+/// subtrees from `roots[*next..]` under a time budget, advancing `*next` past
+/// every root processed this frame. Structurally the twin of [`run_frame`] —
+/// same batch-boundary clock cadence, same `Full`/`Partial` contract — but it
+/// walks a SLICE of a `&[u32]` by index instead of draining an iterator, so the
+/// continuation is a single `usize` the caller carries across frames (the grid
+/// being rebuilt lives in caller state, mutated by `process_root`).
+///
+/// # Arguments
+/// * `roots` — the snapshot of root ids to re-derive (captured when the reindex
+///   started; stable across the resumed frames).
+/// * `next` — IN/OUT cursor: the index of the next root to process. Advanced past
+///   each processed root. `*next == roots.len()` means the reindex is complete.
+/// * `budget_ms` — wall-clock budget for this frame.
+/// * `clock` — injected monotonic time source (see [`Clock`]).
+/// * `batch` — clock-check granularity in roots (`0` treated as `1`).
+/// * `process_root` — re-derives one root subtree's tiles (the real work).
+///
+/// # Returns
+/// [`FrameType::Full`] when `*next` reaches `roots.len()` (reindex complete),
+/// [`FrameType::Partial`] when the budget stopped it early (resume next frame
+/// from the advanced `*next`). An already-complete cursor (`*next >= len`) returns
+/// `Full` without calling `process_root`.
+pub fn run_reindex(
+    roots: &[u32],
+    next: &mut usize,
+    budget_ms: f64,
+    clock: &impl Clock,
+    batch: usize,
+    mut process_root: impl FnMut(u32),
+) -> FrameType {
+    let batch = batch.max(1);
+    let start = clock.now_ms();
+    let mut processed: usize = 0;
+
+    while *next < roots.len() {
+        process_root(roots[*next]);
+        *next += 1;
+        processed += 1;
+
+        // Check the clock only on a batch boundary (timeslice granularity).
+        if processed.is_multiple_of(batch) && clock.now_ms() - start >= budget_ms {
+            // Budget hit. Complete only if we happened to land on the last root.
+            return if *next >= roots.len() {
+                FrameType::Full
+            } else {
+                FrameType::Partial
+            };
+        }
+    }
+    FrameType::Full
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,5 +346,101 @@ mod tests {
 
         assert_eq!(result, FrameType::Partial);
         assert_eq!(painted, vec![(0, 0)], "batch 0 behaves like batch 1");
+    }
+
+    // ── C.8 step 2: timesliced settle reindex (run_reindex) ──────────────
+
+    #[test]
+    fn reindex_within_budget_completes_full() {
+        // A small root set + a clock that barely moves + a generous budget → every
+        // root processed, cursor reaches the end, FrameType::Full.
+        let roots = [10u32, 20, 30, 40];
+        let mut next = 0usize;
+        let clock = FakeClock::new(0.1);
+        let mut processed = Vec::new();
+
+        let r = run_reindex(&roots, &mut next, 1000.0, &clock, 2, |id| processed.push(id));
+
+        assert_eq!(r, FrameType::Full, "everything fit → Full");
+        assert_eq!(next, roots.len(), "cursor reached the end");
+        assert_eq!(processed, vec![10, 20, 30, 40], "every root processed in order");
+    }
+
+    #[test]
+    fn reindex_over_budget_returns_partial_and_advances_cursor() {
+        // batch 1, 10ms/check, budget 10ms: start read = 0 (clock now 10), first
+        // root processed → check at now=10, elapsed 10 >= 10 → STOP after 1 root.
+        // The cursor advances to 1 so the NEXT frame resumes from root index 1.
+        let roots = [10u32, 20, 30, 40];
+        let mut next = 0usize;
+        let clock = FakeClock::new(10.0);
+        let mut processed = Vec::new();
+
+        let r = run_reindex(&roots, &mut next, 10.0, &clock, 1, |id| processed.push(id));
+
+        assert_eq!(r, FrameType::Partial, "budget hit → Partial");
+        assert_eq!(processed, vec![10], "only the first root this frame");
+        assert_eq!(next, 1, "cursor advanced to the resume point");
+    }
+
+    #[test]
+    fn reindex_resumes_from_cursor_across_frames() {
+        // Same cursor across two frames. Frame 1 processes set A (Partial), frame 2
+        // the rest (Full). A ∪ B == all roots, A ∩ B == ∅ — no double-process.
+        let roots = [10u32, 20, 30, 40, 50, 60];
+        let mut next = 0usize;
+
+        // Frame 1: 10ms budget, 10ms/check, batch 1 → stops after the first root.
+        let clock1 = FakeClock::new(10.0);
+        let mut a = Vec::new();
+        let r1 = run_reindex(&roots, &mut next, 10.0, &clock1, 1, |id| a.push(id));
+        assert_eq!(r1, FrameType::Partial);
+        assert_eq!(a, vec![10], "frame 1 set A");
+        assert_eq!(next, 1, "resume point after frame 1");
+
+        // Frame 2: generous budget → drains the rest.
+        let clock2 = FakeClock::new(0.1);
+        let mut b = Vec::new();
+        let r2 = run_reindex(&roots, &mut next, 1000.0, &clock2, 1, |id| b.push(id));
+        assert_eq!(r2, FrameType::Full, "frame 2 completes the reindex");
+        assert_eq!(b, vec![20, 30, 40, 50, 60], "frame 2 set B — the rest");
+        assert_eq!(next, roots.len(), "cursor reached the end");
+
+        // A ∪ B == all; A ∩ B == ∅.
+        let mut union: Vec<u32> = a.iter().chain(b.iter()).copied().collect();
+        union.sort_unstable();
+        assert_eq!(union, roots.to_vec(), "every root processed exactly once across frames");
+    }
+
+    #[test]
+    fn reindex_completed_cursor_is_full_noop() {
+        // A cursor already at the end processes nothing and returns Full.
+        let roots = [1u32, 2, 3];
+        let mut next = 3usize; // already complete
+        let clock = FakeClock::new(1000.0);
+        let mut processed = Vec::new();
+
+        let r = run_reindex(&roots, &mut next, 0.0, &clock, 1, |id| processed.push(id));
+
+        assert_eq!(r, FrameType::Full, "a complete cursor is trivially Full");
+        assert!(processed.is_empty(), "no root processed for a complete cursor");
+        assert_eq!(next, 3, "cursor unchanged");
+    }
+
+    #[test]
+    fn reindex_batch_boundary_completes_current_batch_before_stopping() {
+        // batch 4: the clock jumps over budget on its first elapsed read, but the
+        // check only fires at a batch boundary → the full batch of 4 is processed
+        // before stopping. Pins the granularity to the batch, not the root.
+        let roots = [1u32, 2, 3, 4, 5, 6, 7, 8];
+        let mut next = 0usize;
+        let clock = FakeClock::new(1000.0);
+        let mut processed = Vec::new();
+
+        let r = run_reindex(&roots, &mut next, 1.0, &clock, 4, |id| processed.push(id));
+
+        assert_eq!(r, FrameType::Partial);
+        assert_eq!(processed.len(), 4, "the current batch of 4 completes before stopping");
+        assert_eq!(next, 4, "cursor at the batch boundary");
     }
 }

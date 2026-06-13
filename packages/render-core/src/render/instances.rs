@@ -481,6 +481,7 @@ mod tests {
             &vp,
             &EmptyImageProvider,
             &instances,
+            None,
         );
 
         // Inside the instance box (world 200..260, 100..160) → variant green.
@@ -519,6 +520,7 @@ mod tests {
             &vp,
             &EmptyImageProvider,
             &EmptyInstanceProvider,
+            None,
         );
         assert_close(read_px(&mut surface, 130, 130), [0, 0, 0, 0], 0, "missing snapshot → nothing painted");
     }

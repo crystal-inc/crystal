@@ -15,7 +15,7 @@ pub mod paint;
 pub mod paints;
 pub mod strokes;
 
-pub use frame::{run_frame, Clock, FrameType};
+pub use frame::{run_frame, run_reindex, Clock, FrameType};
 pub use images::{draw_image, EmptyImageProvider, ImageProvider};
 pub use instances::{
     draw_instance, snapshot_base_matrix, snapshot_factor, EmptyInstanceProvider, InstanceProvider,

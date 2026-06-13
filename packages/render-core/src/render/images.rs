@@ -611,6 +611,7 @@ mod tests {
             &vp,
             &provider,
             &crate::render::instances::EmptyInstanceProvider,
+            None,
         );
 
         let image = surface.image_snapshot();
