@@ -262,7 +262,9 @@ export function encodePath(view: DataView, off: number, path: PathComponent): nu
 }
 
 // ---------------------------------------------------------------------------
-// IMAGE — asset reference only (bytes transfer is task C.5)
+// IMAGE — asset reference only. By design, image bytes cross via the SEPARATE
+// asset channel (register_asset), NOT this delta wire — only the assetId is in
+// the wire record.
 // ---------------------------------------------------------------------------
 
 export function measureImageRef(_image: ImageComponent): number {
