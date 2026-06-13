@@ -51,7 +51,7 @@ use render_core::render::paint::{
 };
 // THROWAWAY phase-5 GATE-2 caret spike imports.
 use render_core::render::text_spike::{caret_rect_for_pos, layout_text, PAINT_ORIGIN_X, PAINT_ORIGIN_Y};
-use render_core::text::fonts::FontStore;
+use render_core::text::fonts::{FontFlags, FontStore};
 use render_core::render::{
     paint_tile, run_frame, run_reindex, snapshot_variant, Clock, FrameType, Viewport,
 };
@@ -277,6 +277,11 @@ struct RenderState {
     /// `spike_caret_rect`. Independent of the tile pipeline above.
     spike_fonts: FontStore,
     spike_text: String,
+    /// The production text font registry (D14). Seeded with bundled defaults at
+    /// init; app fonts pushed via `register_font` on a SEPARATE channel (bytes
+    /// never travel in the scene delta — only a per-run font_id does). Distinct
+    /// from the throwaway `spike_fonts`.
+    fonts: FontStore,
 }
 
 thread_local! {
@@ -358,6 +363,7 @@ pub extern "C" fn init_gl(width: i32, height: i32) -> i32 {
             instance_cache: InstanceCache::new(),
             spike_fonts: FontStore::with_bundled(),
             spike_text: String::new(),
+            fonts: FontStore::with_bundled(),
         });
     });
     0
@@ -521,6 +527,54 @@ pub extern "C" fn unregister_asset(id: u32) {
             state.assets.remove(&id);
         }
     });
+}
+
+/// Register a font's TTF bytes under an interned `id`, aliased by
+/// `{id}-{weight}-{style}` so a run's `font_id` resolves to exactly this face.
+/// Bytes cross on the SEPARATE font channel (D14), never the scene delta.
+/// `style`: 0 = normal, 1 = italic. `flags` bit 0 = fallback, bit 1 = emoji.
+///
+/// TRAP #1 (Penpot #9574): a render that landed before this call baked fallback
+/// glyphs into the tile cache. After registering, every tile of every text node
+/// using this family is dirtied + its stale texture dropped, so the next frame
+/// re-bakes with the real font (see `invalidate_text_tiles_for_family`).
+///
+/// # Safety
+/// `ptr`/`len` must describe a valid wasm-heap byte range for the call.
+#[no_mangle]
+pub extern "C" fn register_font(id: u32, ptr: *const u8, len: usize, weight: u32, style: u8, flags: u8) {
+    if ptr.is_null() || len == 0 { return; }
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let alias = font_alias(id, weight, style);
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            let registered = state.fonts.register(bytes, &alias, FontFlags {
+                is_fallback: flags & 1 != 0,
+                is_emoji: flags & 2 != 0,
+            });
+            if registered { invalidate_text_tiles_for_family(state, &alias); }
+        }
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn unregister_font(id: u32, weight: u32, style: u8) {
+    // No removal API on TypefaceFontProvider in v1; a re-register replaces.
+    // Kept for API symmetry + future eviction (phase 8).
+    let _ = font_alias(id, weight, style);
+}
+
+/// The canonical run→font alias. MUST match the TS `fontAlias` in registerFont.ts.
+fn font_alias(id: u32, weight: u32, style: u8) -> String {
+    let s = if style == 1 { "italic" } else { "normal" };
+    format!("{id}-{weight}-{s}")
+}
+
+/// (A.5 fills this in — depends on A.8's TextData.) Dirty + drop cached textures
+/// of every text node whose run uses `family_alias`, so the next frame re-bakes
+/// with the real font.
+fn invalidate_text_tiles_for_family(_state: &mut RenderState, _family_alias: &str) {
+    // A.5
 }
 
 /// DECODE-ON-FIRST-PAINT PRE-PASS (C.5): walk the pool for `Kind::Image` nodes
