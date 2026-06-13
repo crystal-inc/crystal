@@ -19,6 +19,8 @@ import {
   CHROME_PATH_VERTEX_FLAGS,
   CHROME_PATH_VERTEX_OFFSETS,
   CHROME_PATH_VERTEX_RECORD_SIZE,
+  CHROME_REMOTE_SELECTION_OFFSETS,
+  CHROME_REMOTE_SELECTION_RECORD_SIZE,
   CHROME_SELECTION_FLAGS,
   CHROME_SELECTION_OFFSETS,
   CHROME_SELECTION_RECORD_SIZE,
@@ -41,11 +43,12 @@ import { assertU16Count } from './encodeSections';
  * `flags.hasMarquee`, hover rect IF `flags.hasHover`, `labelCount` label records,
  * `cursorCount` cursor records, `cornerHandleCount` corner-handle records,
  * `pathVertexCount` path-vertex records, `measureLineCount` measure-line records,
- * then ONE trailing UTF-8 blob holding each label's text then each cursor's name in
- * record order (slice = its `textByteLen` / `nameByteLen`). Corner-handle,
- * path-vertex, AND measure-line records carry NO blob content — they sit after the
- * cursors, before the blob (corner handles, then path vertices, then measure
- * lines).
+ * `remoteSelectionCount` remote-selection records, then ONE trailing UTF-8 blob
+ * holding each label's text then each cursor's name in record order (slice = its
+ * `textByteLen` / `nameByteLen`). Corner-handle, path-vertex, measure-line, AND
+ * remote-selection records carry NO blob content — they sit after the cursors,
+ * before the blob (corner handles, then path vertices, then measure lines, then
+ * remote selections).
  *
  * Two-pass like the section encoders: `measureChrome` sizes the buffer, then
  * `encodeChrome` writes it and returns the END offset. All multi-byte values are
@@ -118,6 +121,23 @@ export interface FlatChromeCursor {
   /** 0xRRGGBBAA straight. */
   color: number;
   name: string;
+}
+
+/**
+ * A remote collaborator's selection box (7f.3): a rotated world box drawn in THAT
+ * user's color. Separate from the local `FlatChromeSelection` (which derives color
+ * from flags + theme + carries handles) so the remote-peer path never disturbs the
+ * local-selection draw — a remote box is a plain colored outline, no handles.
+ */
+export interface FlatRemoteSelection {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Rotation in radians (the wire contract — see `degToRad`). */
+  rotation: number;
+  /** The remote user's color, 0xRRGGBBAA straight. */
+  color: number;
 }
 
 /**
@@ -197,6 +217,8 @@ export interface FlatChromeState {
   pathVertices: FlatPathVertex[];
   /** Live-measurement dimension lines for the active drag (empty otherwise). */
   measureLines: FlatMeasureLine[];
+  /** Remote collaborators' colored selection boxes (empty until multiplayer). */
+  remoteSelections: FlatRemoteSelection[];
   /** Theme selection accent color, 0xRRGGBBAA straight. */
   selectionColor: number;
   /** Theme primary accent color, 0xRRGGBBAA straight. */
@@ -222,6 +244,7 @@ export function measureChrome(state: FlatChromeState): number {
   size += state.cornerHandles.length * CHROME_CORNER_HANDLE_RECORD_SIZE;
   size += state.pathVertices.length * CHROME_PATH_VERTEX_RECORD_SIZE;
   size += state.measureLines.length * CHROME_MEASURE_LINE_RECORD_SIZE;
+  size += state.remoteSelections.length * CHROME_REMOTE_SELECTION_RECORD_SIZE;
   for (const label of state.labels) size += utf8ByteLength(label.text);
   for (const cursor of state.cursors) size += utf8ByteLength(cursor.name);
   return size;
@@ -269,6 +292,11 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
   view.setUint16(
     off + CHROME_HEADER_OFFSETS.measureLineCount,
     assertU16Count(state.measureLines.length, 'chrome measure line'),
+    true,
+  );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.remoteSelectionCount,
+    assertU16Count(state.remoteSelections.length, 'chrome remote selection'),
     true,
   );
   let flags = 0;
@@ -338,7 +366,8 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     state.cursors.length * CHROME_CURSOR_RECORD_SIZE +
     state.cornerHandles.length * CHROME_CORNER_HANDLE_RECORD_SIZE +
     state.pathVertices.length * CHROME_PATH_VERTEX_RECORD_SIZE +
-    state.measureLines.length * CHROME_MEASURE_LINE_RECORD_SIZE;
+    state.measureLines.length * CHROME_MEASURE_LINE_RECORD_SIZE +
+    state.remoteSelections.length * CHROME_REMOTE_SELECTION_RECORD_SIZE;
 
   for (const label of state.labels) {
     const bytes = utf8Encoder.encode(label.text);
@@ -424,6 +453,17 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     view.setUint8(off + CHROME_MEASURE_LINE_OFFSETS.flags, recFlags);
     // _pad u8x3 stays zero.
     off += CHROME_MEASURE_LINE_RECORD_SIZE;
+  }
+
+  // -- remote-selection records (no blob content; after measure lines, before blob) --
+  for (const remote of state.remoteSelections) {
+    view.setFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.x, remote.x, true);
+    view.setFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.y, remote.y, true);
+    view.setFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.w, remote.w, true);
+    view.setFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.h, remote.h, true);
+    view.setFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.rotation, remote.rotation, true);
+    view.setUint32(off + CHROME_REMOTE_SELECTION_OFFSETS.color, remote.color >>> 0, true);
+    off += CHROME_REMOTE_SELECTION_RECORD_SIZE;
   }
 
   // `blobOff` is now at the end of the buffer (= start + measureChrome).

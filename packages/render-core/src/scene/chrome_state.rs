@@ -32,9 +32,13 @@ use crate::delta::generated_layout_v2::{
     CHROME_HEADER_FLAG_HAS_MARQUEE, CHROME_HEADER_OFFSET_CORNERHANDLECOUNT,
     CHROME_HEADER_OFFSET_CURSORCOUNT, CHROME_HEADER_OFFSET_FLAGS,
     CHROME_HEADER_OFFSET_LABELCOUNT, CHROME_HEADER_OFFSET_PATHVERTEXCOUNT,
-    CHROME_HEADER_OFFSET_PRIMARYCOLOR,
+    CHROME_HEADER_OFFSET_PRIMARYCOLOR, CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT,
     CHROME_HEADER_OFFSET_SELECTIONCOLOR, CHROME_HEADER_OFFSET_SELECTIONCOUNT,
     CHROME_HEADER_OFFSET_SNAPLINECOUNT, CHROME_HEADER_OFFSET_THEME, CHROME_HEADER_SIZE,
+    CHROME_REMOTE_SELECTION_OFFSET_COLOR, CHROME_REMOTE_SELECTION_OFFSET_H,
+    CHROME_REMOTE_SELECTION_OFFSET_ROTATION, CHROME_REMOTE_SELECTION_OFFSET_W,
+    CHROME_REMOTE_SELECTION_OFFSET_X, CHROME_REMOTE_SELECTION_OFFSET_Y,
+    CHROME_REMOTE_SELECTION_RECORD_SIZE,
     CHROME_HOVER_OFFSET_H, CHROME_HOVER_OFFSET_ROTATION, CHROME_HOVER_OFFSET_W,
     CHROME_HEADER_OFFSET_MEASURELINECOUNT, CHROME_MEASURE_LINE_FLAG_END_TICK,
     CHROME_MEASURE_LINE_FLAG_EQUAL_MARK, CHROME_MEASURE_LINE_FLAG_START_TICK,
@@ -164,6 +168,18 @@ pub struct ChromeMeasureLine {
     pub equal_mark: bool,
 }
 
+/// One remote collaborator's selection box (7f.3): a rotated world box drawn in
+/// THAT user's color. Distinct from the local `ChromeSelection` (which derives its
+/// color from flags + theme and carries handles) — a remote peer's selection is a
+/// plain colored outline with no handles, so it rides its own per-record-color
+/// wire path and never disturbs the local-selection draw.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeRemoteSelection {
+    pub bbox: ChromeBox,
+    /// The remote user's color (RGBA straight-alpha, `0xRRGGBBAA`).
+    pub color: u32,
+}
+
 /// The full decoded chrome snapshot for one frame. `Default` is empty chrome
 /// (nothing to draw) — the cleared state when an empty/zero-len push arrives.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -185,6 +201,9 @@ pub struct ChromeState {
     /// Live-measurement dimension lines (7c.2). Empty when not dragging / no
     /// neighbor within reach (the TS `computeMeasurements` gating).
     pub measure_lines: Vec<ChromeMeasureLine>,
+    /// Remote collaborators' selection boxes (7f.3), each in that user's color.
+    /// Empty until multiplayer is live (no remote presences).
+    pub remote_selections: Vec<ChromeRemoteSelection>,
     /// Theme selection accent color (RGBA), straight from the header.
     pub selection_color: u32,
     /// Theme primary accent color (RGBA) — e.g. component / primary-selection tint.
@@ -245,6 +264,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     let corner_handle_count = u16_at(buf, CHROME_HEADER_OFFSET_CORNERHANDLECOUNT) as usize;
     let path_vertex_count = u16_at(buf, CHROME_HEADER_OFFSET_PATHVERTEXCOUNT) as usize;
     let measure_line_count = u16_at(buf, CHROME_HEADER_OFFSET_MEASURELINECOUNT) as usize;
+    let remote_selection_count = u16_at(buf, CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT) as usize;
     let flags = u16_at(buf, CHROME_HEADER_OFFSET_FLAGS);
     let theme = buf[CHROME_HEADER_OFFSET_THEME];
     let selection_color = u32_at(buf, CHROME_HEADER_OFFSET_SELECTIONCOLOR);
@@ -423,6 +443,24 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         });
     }
 
+    // -- remote-selection records (no blob content; after measure lines, before blob)
+    state.remote_selections.reserve(remote_selection_count);
+    for _ in 0..remote_selection_count {
+        let rec = c.take(CHROME_REMOTE_SELECTION_RECORD_SIZE)?;
+        state.remote_selections.push(ChromeRemoteSelection {
+            bbox: read_box(
+                rec,
+                0,
+                CHROME_REMOTE_SELECTION_OFFSET_X,
+                CHROME_REMOTE_SELECTION_OFFSET_Y,
+                CHROME_REMOTE_SELECTION_OFFSET_W,
+                CHROME_REMOTE_SELECTION_OFFSET_H,
+                CHROME_REMOTE_SELECTION_OFFSET_ROTATION,
+            ),
+            color: u32_at(rec, CHROME_REMOTE_SELECTION_OFFSET_COLOR),
+        });
+    }
+
     // -- trailing UTF-8 blob: label texts then cursor names, in record order
     for (label, len) in state.labels.iter_mut().zip(label_byte_lens) {
         label.text = take_blob_str(&mut c, len)?;
@@ -468,6 +506,8 @@ mod tests {
         buf[CHROME_HEADER_OFFSET_PATHVERTEXCOUNT..CHROME_HEADER_OFFSET_PATHVERTEXCOUNT + 2]
             .copy_from_slice(&1u16.to_le_bytes());
         buf[CHROME_HEADER_OFFSET_MEASURELINECOUNT..CHROME_HEADER_OFFSET_MEASURELINECOUNT + 2]
+            .copy_from_slice(&1u16.to_le_bytes());
+        buf[CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT..CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT + 2]
             .copy_from_slice(&1u16.to_le_bytes());
         // hasMarquee set; hasHover clear.
         buf[CHROME_HEADER_OFFSET_FLAGS..CHROME_HEADER_OFFSET_FLAGS + 2]
@@ -604,6 +644,23 @@ mod tests {
             CHROME_MEASURE_LINE_FLAG_START_TICK | CHROME_MEASURE_LINE_FLAG_END_TICK;
         buf.extend_from_slice(&ml);
 
+        // Remote-selection record (box 70,80 60×40 rot 0.3; color 0x33CC88FF). Sits
+        // after the measure line, before the trailing blob.
+        let mut remote = vec![0u8; CHROME_REMOTE_SELECTION_RECORD_SIZE];
+        remote[CHROME_REMOTE_SELECTION_OFFSET_X..CHROME_REMOTE_SELECTION_OFFSET_X + 4]
+            .copy_from_slice(&70.0f32.to_le_bytes());
+        remote[CHROME_REMOTE_SELECTION_OFFSET_Y..CHROME_REMOTE_SELECTION_OFFSET_Y + 4]
+            .copy_from_slice(&80.0f32.to_le_bytes());
+        remote[CHROME_REMOTE_SELECTION_OFFSET_W..CHROME_REMOTE_SELECTION_OFFSET_W + 4]
+            .copy_from_slice(&60.0f32.to_le_bytes());
+        remote[CHROME_REMOTE_SELECTION_OFFSET_H..CHROME_REMOTE_SELECTION_OFFSET_H + 4]
+            .copy_from_slice(&40.0f32.to_le_bytes());
+        remote[CHROME_REMOTE_SELECTION_OFFSET_ROTATION..CHROME_REMOTE_SELECTION_OFFSET_ROTATION + 4]
+            .copy_from_slice(&0.3f32.to_le_bytes());
+        remote[CHROME_REMOTE_SELECTION_OFFSET_COLOR..CHROME_REMOTE_SELECTION_OFFSET_COLOR + 4]
+            .copy_from_slice(&0x33CC88FFu32.to_le_bytes());
+        buf.extend_from_slice(&remote);
+
         // Trailing blob: label texts then cursor names, in record order.
         buf.extend_from_slice(label_text.as_bytes());
         buf.extend_from_slice(cursor_name.as_bytes());
@@ -710,6 +767,22 @@ mod tests {
                 equal_mark: false,
             }
         );
+
+        // Remote selection: a colored world box in the peer's color.
+        assert_eq!(chrome.remote_selections.len(), 1);
+        assert_eq!(
+            chrome.remote_selections[0],
+            ChromeRemoteSelection {
+                bbox: ChromeBox {
+                    x: 70.0,
+                    y: 80.0,
+                    w: 60.0,
+                    h: 40.0,
+                    rotation: 0.3,
+                },
+                color: 0x33CC88FF,
+            }
+        );
     }
 
     #[test]
@@ -735,6 +808,7 @@ mod tests {
         assert!(chrome.corner_handles.is_empty());
         assert!(chrome.path_vertices.is_empty());
         assert!(chrome.measure_lines.is_empty());
+        assert!(chrome.remote_selections.is_empty());
         assert_eq!(chrome.marquee, None);
         assert_eq!(chrome.hover, None);
     }

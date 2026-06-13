@@ -24,6 +24,8 @@ import {
   CHROME_PATH_VERTEX_FLAGS,
   CHROME_PATH_VERTEX_OFFSETS,
   CHROME_PATH_VERTEX_RECORD_SIZE,
+  CHROME_REMOTE_SELECTION_OFFSETS,
+  CHROME_REMOTE_SELECTION_RECORD_SIZE,
   CHROME_SELECTION_FLAGS,
   CHROME_SELECTION_OFFSETS,
   CHROME_SELECTION_RECORD_SIZE,
@@ -88,6 +90,11 @@ function fullState(): FlatChromeState {
       { x1: 50, y1: 60, x2: 150, y2: 60, startTick: true, endTick: false },
       { x1: 70, y1: 10, x2: 70, y2: 80, startTick: false, endTick: true },
     ],
+    remoteSelections: [
+      { x: 10, y: 20, w: 64, h: 40, rotation: 0, color: 0xff6b00ff },
+      // 0.5 is exact in f32 so the wire-walk assertions can use strict `toBe`.
+      { x: 90, y: 100, w: 50, h: 30, rotation: 0.5, color: 0x0d99ffff },
+    ],
     selectionColor: 0x0d99ffff,
     primaryColor: 0x7b61ffff,
     theme: 'dark',
@@ -117,6 +124,7 @@ describe('encodeChrome', () => {
     expect(view.getUint16(CHROME_HEADER_OFFSETS.cornerHandleCount, true)).toBe(1);
     expect(view.getUint16(CHROME_HEADER_OFFSETS.pathVertexCount, true)).toBe(2);
     expect(view.getUint16(CHROME_HEADER_OFFSETS.measureLineCount, true)).toBe(2);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.remoteSelectionCount, true)).toBe(2);
 
     const flags = view.getUint16(CHROME_HEADER_OFFSETS.flags, true);
     expect(flags & CHROME_HEADER_FLAGS.HAS_MARQUEE).toBeTruthy();
@@ -220,6 +228,19 @@ describe('encodeChrome', () => {
       off += CHROME_MEASURE_LINE_RECORD_SIZE;
     }
 
+    // Remote-selection records (after measure lines, before the blob; no blob content).
+    for (const remote of state.remoteSelections) {
+      expect(view.getFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.x, true)).toBe(remote.x);
+      expect(view.getFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.y, true)).toBe(remote.y);
+      expect(view.getFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.w, true)).toBe(remote.w);
+      expect(view.getFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.h, true)).toBe(remote.h);
+      expect(view.getFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.rotation, true)).toBe(
+        remote.rotation,
+      );
+      expect(view.getUint32(off + CHROME_REMOTE_SELECTION_OFFSETS.color, true)).toBe(remote.color);
+      off += CHROME_REMOTE_SELECTION_RECORD_SIZE;
+    }
+
     // Trailing blob: label texts then cursor names, in record order.
     const decode = new TextDecoder();
     for (let i = 0; i < state.labels.length; i++) {
@@ -250,6 +271,7 @@ describe('encodeChrome', () => {
       cornerHandles: [],
       pathVertices: [],
       measureLines: [],
+      remoteSelections: [],
       selectionColor: 0,
       primaryColor: 0,
       theme: 'light',

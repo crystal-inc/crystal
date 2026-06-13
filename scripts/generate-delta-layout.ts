@@ -191,6 +191,7 @@ interface SchemaV2 {
     cornerHandleRecord: Field[];
     pathVertexRecord: Field[];
     measureLineRecord: Field[];
+    remoteSelectionRecord: Field[];
   };
   textLayout: {
     containerHeader: Field[];
@@ -240,6 +241,7 @@ const chromeCursorRecord = layout(schemaV2.chromeLayout.cursorRecord);
 const chromeCornerHandleRecord = layout(schemaV2.chromeLayout.cornerHandleRecord);
 const chromePathVertexRecord = layout(schemaV2.chromeLayout.pathVertexRecord);
 const chromeMeasureLineRecord = layout(schemaV2.chromeLayout.measureLineRecord);
+const chromeRemoteSelectionRecord = layout(schemaV2.chromeLayout.remoteSelectionRecord);
 
 const CHROME_HEADER_SIZE = chromeHeader.size;
 const CHROME_SELECTION_RECORD_SIZE = chromeSelectionRecord.size;
@@ -251,6 +253,7 @@ const CHROME_CURSOR_RECORD_SIZE = chromeCursorRecord.size;
 const CHROME_CORNER_HANDLE_RECORD_SIZE = chromeCornerHandleRecord.size;
 const CHROME_PATH_VERTEX_RECORD_SIZE = chromePathVertexRecord.size;
 const CHROME_MEASURE_LINE_RECORD_SIZE = chromeMeasureLineRecord.size;
+const CHROME_REMOTE_SELECTION_RECORD_SIZE = chromeRemoteSelectionRecord.size;
 
 const magicBytesV2 = [...schemaV2.magic].map((c) => c.charCodeAt(0));
 const MAGIC_V2_LE =
@@ -335,6 +338,7 @@ function emitTsV2(): string {
   const chromeCornerHandleOffsets = chromeOffsetsBlock(chromeCornerHandleRecord);
   const chromePathVertexOffsets = chromeOffsetsBlock(chromePathVertexRecord);
   const chromeMeasureLineOffsets = chromeOffsetsBlock(chromeMeasureLineRecord);
+  const chromeRemoteSelectionOffsets = chromeOffsetsBlock(chromeRemoteSelectionRecord);
 
   const chromeHeaderFlagConsts = tsFlagConsts(
     "CHROME_HEADER",
@@ -500,6 +504,7 @@ export const CHROME_CURSOR_RECORD_SIZE = ${CHROME_CURSOR_RECORD_SIZE};
 export const CHROME_CORNER_HANDLE_RECORD_SIZE = ${CHROME_CORNER_HANDLE_RECORD_SIZE};
 export const CHROME_PATH_VERTEX_RECORD_SIZE = ${CHROME_PATH_VERTEX_RECORD_SIZE};
 export const CHROME_MEASURE_LINE_RECORD_SIZE = ${CHROME_MEASURE_LINE_RECORD_SIZE};
+export const CHROME_REMOTE_SELECTION_RECORD_SIZE = ${CHROME_REMOTE_SELECTION_RECORD_SIZE};
 
 export const CHROME_HEADER_OFFSETS = {
 ${chromeHeaderOffsets}
@@ -539,6 +544,10 @@ ${chromePathVertexOffsets}
 
 export const CHROME_MEASURE_LINE_OFFSETS = {
 ${chromeMeasureLineOffsets}
+} as const;
+
+export const CHROME_REMOTE_SELECTION_OFFSETS = {
+${chromeRemoteSelectionOffsets}
 } as const;
 
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
@@ -642,6 +651,10 @@ function emitRustV2(): string {
   const chromeMeasureLineOffsetConsts = chromeOffsetConsts(
     "MEASURE_LINE",
     chromeMeasureLineRecord,
+  );
+  const chromeRemoteSelectionOffsetConsts = chromeOffsetConsts(
+    "REMOTE_SELECTION",
+    chromeRemoteSelectionRecord,
   );
 
   const chromeHeaderFlagConsts = rustFlagConsts(
@@ -759,6 +772,7 @@ pub const CHROME_CURSOR_RECORD_SIZE: usize = ${CHROME_CURSOR_RECORD_SIZE};
 pub const CHROME_CORNER_HANDLE_RECORD_SIZE: usize = ${CHROME_CORNER_HANDLE_RECORD_SIZE};
 pub const CHROME_PATH_VERTEX_RECORD_SIZE: usize = ${CHROME_PATH_VERTEX_RECORD_SIZE};
 pub const CHROME_MEASURE_LINE_RECORD_SIZE: usize = ${CHROME_MEASURE_LINE_RECORD_SIZE};
+pub const CHROME_REMOTE_SELECTION_RECORD_SIZE: usize = ${CHROME_REMOTE_SELECTION_RECORD_SIZE};
 
 ${chromeHeaderOffsetConsts}
 
@@ -779,6 +793,8 @@ ${chromeCornerHandleOffsetConsts}
 ${chromePathVertexOffsetConsts}
 
 ${chromeMeasureLineOffsetConsts}
+
+${chromeRemoteSelectionOffsetConsts}
 
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
 ${chromeHeaderFlagConsts}
@@ -864,12 +880,16 @@ mod tests {
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
         assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 36);
         assert_eq!(CHROME_MEASURE_LINE_RECORD_SIZE, 20);
+        assert_eq!(CHROME_REMOTE_SELECTION_RECORD_SIZE, 24);
         assert_eq!(CHROME_HEADER_OFFSET_FLAGS, 8);
         assert_eq!(CHROME_HEADER_OFFSET_SELECTIONCOLOR, 12);
         assert_eq!(CHROME_HEADER_OFFSET_PRIMARYCOLOR, 16);
         assert_eq!(CHROME_HEADER_OFFSET_CORNERHANDLECOUNT, 20);
         assert_eq!(CHROME_HEADER_OFFSET_PATHVERTEXCOUNT, 22);
         assert_eq!(CHROME_HEADER_OFFSET_MEASURELINECOUNT, 24);
+        assert_eq!(CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT, 26);
+        assert_eq!(CHROME_REMOTE_SELECTION_OFFSET_ROTATION, 16);
+        assert_eq!(CHROME_REMOTE_SELECTION_OFFSET_COLOR, 20);
         assert_eq!(CHROME_MEASURE_LINE_OFFSET_X1, 0);
         assert_eq!(CHROME_MEASURE_LINE_OFFSET_X2, 8);
         assert_eq!(CHROME_MEASURE_LINE_OFFSET_FLAGS, 16);

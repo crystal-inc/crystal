@@ -237,4 +237,56 @@ describe('buildChromeState', () => {
     });
     expect(state.hover).toEqual(hover);
   });
+
+  it('defaults remoteCursors + remoteSelections to empty when omitted', () => {
+    const state = buildChromeState({
+      selection: null,
+      hover: null,
+      marquee: null,
+      snapLines: [],
+      theme: 'light',
+      selectionColor: 0,
+      primaryColor: 0,
+    });
+    expect(state.cursors).toEqual([]);
+    expect(state.remoteSelections).toEqual([]);
+  });
+
+  it('forwards eased remote cursors onto the cursors wire array', () => {
+    // The interpolator hands the builder already-eased world positions; the
+    // builder is a pure transform (no easing of its own).
+    const remoteCursors = [
+      { x: 60.5, y: 90.25, color: 0xff6b00ff, name: 'Ann' },
+      { x: 120, y: 40, color: 0x0d99ffff, name: 'Bob' },
+    ];
+    const state = buildChromeState({
+      selection: null,
+      hover: null,
+      marquee: null,
+      snapLines: [],
+      remoteCursors,
+      theme: 'dark',
+      selectionColor: 0,
+      primaryColor: 0,
+    });
+    expect(state.cursors).toEqual(remoteCursors);
+  });
+
+  it('forwards remote selection boxes (each in their own color) onto the wire', () => {
+    const remoteSelections = [
+      { x: 10, y: 20, w: 64, h: 40, rotation: 0, color: 0xff6b00ff },
+      { x: 90, y: 100, w: 50, h: 30, rotation: 0.52, color: 0x0d99ffff },
+    ];
+    const state = buildChromeState({
+      selection: null,
+      hover: null,
+      marquee: null,
+      snapLines: [],
+      remoteSelections,
+      theme: 'dark',
+      selectionColor: 0,
+      primaryColor: 0,
+    });
+    expect(state.remoteSelections).toEqual(remoteSelections);
+  });
 });

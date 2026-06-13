@@ -64,7 +64,7 @@
   "chromeTheme": { "light": 0, "dark": 1 },
   "snapAxes": { "x": 0, "y": 1 },
   "chromeLayout": {
-    "_comment": "Separate per-frame chrome channel (NOT a node section — no sectionBit). Pushed each frame the chrome changes; O(selection). All coords WORLD-space (the render-core chrome pass projects to screen). Buffer order: chromeHeader, then selectionCount selectionRecords, snapLineCount snapLineRecords, marqueeRect IF flags.hasMarquee, hoverRect IF flags.hasHover, labelCount labelRecords, cursorCount cursorRecords, cornerHandleCount cornerHandleRecords, pathVertexCount pathVertexRecords, measureLineCount measureLineRecords, then ONE trailing UTF-8 blob holding the label texts + cursor names in record order (each slice = its byteLen). Corner-handle, path-vertex, AND measure-line records carry NO blob content, so they sit AFTER the cursors and BEFORE the blob (corner handles, then path vertices, then measure lines), leaving the blob walk (label texts then cursor names) unchanged. Measure lines are the live-drag dimension segments (7c.2); their distance NUMBERS reuse the labelRecord (red color, anchored at each segment midpoint), so no new label type. That ordering is the encoder/decoder contract.",
+    "_comment": "Separate per-frame chrome channel (NOT a node section — no sectionBit). Pushed each frame the chrome changes; O(selection). All coords WORLD-space (the render-core chrome pass projects to screen). Buffer order: chromeHeader, then selectionCount selectionRecords, snapLineCount snapLineRecords, marqueeRect IF flags.hasMarquee, hoverRect IF flags.hasHover, labelCount labelRecords, cursorCount cursorRecords, cornerHandleCount cornerHandleRecords, pathVertexCount pathVertexRecords, measureLineCount measureLineRecords, remoteSelectionCount remoteSelectionRecords, then ONE trailing UTF-8 blob holding the label texts + cursor names in record order (each slice = its byteLen). Corner-handle, path-vertex, measure-line, AND remote-selection records carry NO blob content, so they sit AFTER the cursors and BEFORE the blob (corner handles, then path vertices, then measure lines, then remote selections), leaving the blob walk (label texts then cursor names) unchanged. Measure lines are the live-drag dimension segments (7c.2); their distance NUMBERS reuse the labelRecord (red color, anchored at each segment midpoint), so no new label type. Remote selections (7f.3) are colored selection boxes for each remote collaborator, drawn in THAT user's color (per-record color, distinct from the local selectionRecord which derives color from flags+theme). That ordering is the encoder/decoder contract.",
     "chromeHeader": [
       { "name": "selectionCount", "type": "u16" },
       { "name": "snapLineCount", "type": "u16" },
@@ -78,7 +78,7 @@
       { "name": "cornerHandleCount", "type": "u16" },
       { "name": "pathVertexCount", "type": "u16" },
       { "name": "measureLineCount", "type": "u16" },
-      { "name": "_pad2", "type": "u16" }
+      { "name": "remoteSelectionCount", "type": "u16" }
     ],
     "selectionRecord": [
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
@@ -133,6 +133,12 @@
       { "name": "x2", "type": "f32" }, { "name": "y2", "type": "f32" },
       { "name": "flags", "type": "u8", "bits": ["startTick", "endTick", "equalMark"] },
       { "name": "_pad", "type": "u8x3" }
+    ],
+    "remoteSelectionRecord": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
+      { "name": "rotation", "type": "f32" },
+      { "name": "color", "type": "u32" }
     ]
   },
   "textLayout": {

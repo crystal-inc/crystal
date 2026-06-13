@@ -156,6 +156,12 @@ mod metal_golden {
             .join("chrome_alt_measure.png")
     }
 
+    fn chrome_cursors_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("chrome_cursors.png")
+    }
+
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
     /// when no system-default Metal device is available (headless CI box).
     fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
@@ -858,6 +864,41 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_chrome_alt_measure: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// 7f.3: the MULTIPLAYER CURSORS chrome — two remote collaborators' eased
+    /// cursors (distinct colors + names "Ann"/"Bob") + their colored selection
+    /// boxes, painted via the production `paint_chrome` at dpr 2 and compared
+    /// against the committed golden. Proves multi-cursor rendering, per-cursor
+    /// color, the name labels, AND the dedicated colored remote-selection box
+    /// (each in that peer's color). The cursor positions are a SETTLED frame of
+    /// `RemoteCursorInterpolator` (its glide/settle is TS-unit-tested). This is
+    /// the LAST task of phase 7.
+    #[test]
+    fn golden_chrome_cursors() {
+        let Some(png) = render_offscreen(render_core::testing::draw_chrome_cursors) else {
+            eprintln!(
+                "golden_chrome_cursors: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = chrome_cursors_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_chrome_cursors: wrote baseline to {}", path.display());
             return;
         }
 

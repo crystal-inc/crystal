@@ -250,6 +250,7 @@ export const CHROME_CURSOR_RECORD_SIZE = 16;
 export const CHROME_CORNER_HANDLE_RECORD_SIZE = 36;
 export const CHROME_PATH_VERTEX_RECORD_SIZE = 28;
 export const CHROME_MEASURE_LINE_RECORD_SIZE = 20;
+export const CHROME_REMOTE_SELECTION_RECORD_SIZE = 24;
 
 export const CHROME_HEADER_OFFSETS = {
   selectionCount: 0,
@@ -264,7 +265,7 @@ export const CHROME_HEADER_OFFSETS = {
   cornerHandleCount: 20,
   pathVertexCount: 22,
   measureLineCount: 24,
-  _pad2: 26,
+  remoteSelectionCount: 26,
 } as const;
 
 export const CHROME_SELECTION_OFFSETS = {
@@ -350,6 +351,15 @@ export const CHROME_MEASURE_LINE_OFFSETS = {
   y2: 12,
   flags: 16,
   _pad: 17,
+} as const;
+
+export const CHROME_REMOTE_SELECTION_OFFSETS = {
+  x: 0,
+  y: 4,
+  w: 8,
+  h: 12,
+  rotation: 16,
+  color: 20,
 } as const;
 
 // CHROME flag-mask bits, derived from each record's `bits` declaration.
