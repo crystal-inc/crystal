@@ -1067,6 +1067,109 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_chrome(canvas, &chrome, &viewport, &fonts);
 }
 
+/// 7b.1: the full SELECTION chrome — a MULTI-selection (two per-node light
+/// outlines + a primary combined bbox WITH handles + a size badge below it), a
+/// ROTATED component node (purple box + purple handles), and a DROP-TARGET frame
+/// (thick dashed outline). Paints via the production `paint_chrome` at dpr 2.
+/// EXPECT: lighter per-node outlines, a full-alpha blue combined bbox with white
+/// constant-px handles, a "200 × 130" badge below it, a 30°-rotated purple box
+/// with purple handles, and a dashed drop-target rectangle.
+pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::paint::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeSelection, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world boxes ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // Two selected primitives: A at (10,10) 60×40, B at (90,80) 50×30. Combined
+    // bbox spans (10,10)..(140,110) = 130×100. (World px; ×2 device.)
+    let box_a = ChromeBox { x: 10.0, y: 10.0, w: 60.0, h: 40.0, rotation: 0.0 };
+    let box_b = ChromeBox { x: 90.0, y: 80.0, w: 50.0, h: 30.0, rotation: 0.0 };
+    let combined = ChromeBox { x: 10.0, y: 10.0, w: 130.0, h: 100.0, rotation: 0.0 };
+
+    let secondary = |bbox: ChromeBox, is_component: bool| ChromeSelection {
+        bbox,
+        is_component,
+        is_primary: false,
+        show_handles: false,
+        is_drop_target: false,
+        handle_mask: 0,
+    };
+
+    let chrome = ChromeState {
+        selection: vec![
+            // Drop-target frame (drawn first, behind): big dashed rect.
+            ChromeSelection {
+                bbox: ChromeBox { x: 4.0, y: 4.0, w: 122.0, h: 60.0, rotation: 0.0 },
+                is_component: false,
+                is_primary: false,
+                show_handles: false,
+                is_drop_target: true,
+                handle_mask: 0,
+            },
+            // Two per-node light outlines.
+            secondary(box_a, false),
+            secondary(box_b, false),
+            // The primary combined bbox WITH all 8 handles.
+            ChromeSelection {
+                bbox: combined.clone(),
+                is_component: false,
+                is_primary: true,
+                show_handles: true,
+                is_drop_target: false,
+                handle_mask: 0xFF,
+            },
+            // A rotated COMPONENT node: purple box + purple handles.
+            ChromeSelection {
+                bbox: ChromeBox { x: 60.0, y: 88.0, w: 44.0, h: 28.0, rotation: 0.52 },
+                is_component: true,
+                is_primary: true,
+                show_handles: true,
+                is_drop_target: false,
+                handle_mask: 0xFF,
+            },
+        ],
+        snap_lines: vec![],
+        marquee: None,
+        hover: None,
+        // The size badge below the combined bbox: "200 × 130" reads in CSS px in
+        // production; here we pass the combined world size so the badge text is
+        // "130 × 100" — anchored just below the bbox.
+        labels: vec![ChromeLabel {
+            bbox: ChromeBox {
+                x: combined.x,
+                y: combined.y + combined.h + 4.0,
+                w: combined.w,
+                h: 0.0,
+                rotation: 0.0,
+            },
+            font_size: 11.0,
+            color: 0x0D99FFFF,
+            selected: true,
+            hovered: false,
+            text: "130 × 100".to_string(),
+        }],
+        cursors: vec![],
+        selection_color: 0x0D99FFFF, // chrome blue
+        primary_color: 0x9747FFFF,   // component purple
+        theme: 1,                    // dark
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts);
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity
