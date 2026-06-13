@@ -62,15 +62,17 @@ export interface ChromeStateInputs {
    */
   containerLabels?: readonly FlatChromeLabel[];
   /**
-   * Precomputed live-measurement dimension segments from
-   * `collectMeasurementChrome` (7c.2). Empty when not dragging / no neighbor in
-   * reach.
+   * Precomputed live-measurement dimension segments — the union of the drag-gap
+   * (`collectMeasurementChrome`, 7c.2), equal-spacing (`collectEqualSpacingChrome`,
+   * 7c.3, carrying the `equalMark` flag), and alt-measure
+   * (`collectAltMeasureChrome`, 7c.3) collectors. The caller concatenates whichever
+   * are active this frame. Empty when no measurement chrome is showing.
    */
   measureLines?: readonly FlatMeasureLine[];
   /**
-   * Precomputed red distance-number labels for the measurement segments, from
-   * `collectMeasurementChrome`. APPENDED to the final `labels` array (they ride the
-   * one Rust label-draw path, red color). Empty when no measurements.
+   * Precomputed red distance-number labels for the measurement segments, from the
+   * same collectors as `measureLines`. APPENDED to the final `labels` array (they
+   * ride the one Rust label-draw path, red color). Empty when no measurements.
    */
   measureLabels?: readonly FlatChromeLabel[];
   /** Active marquee drag (world corners), or null when not marqueeing. */

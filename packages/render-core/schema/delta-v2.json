@@ -131,7 +131,7 @@
     "measureLineRecord": [
       { "name": "x1", "type": "f32" }, { "name": "y1", "type": "f32" },
       { "name": "x2", "type": "f32" }, { "name": "y2", "type": "f32" },
-      { "name": "flags", "type": "u8", "bits": ["startTick", "endTick"] },
+      { "name": "flags", "type": "u8", "bits": ["startTick", "endTick", "equalMark"] },
       { "name": "_pad", "type": "u8x3" }
     ]
   },

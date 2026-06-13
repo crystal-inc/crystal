@@ -9,3 +9,7 @@ export type { FreeEdges, ResizeSnapResult, ResizeCandidate, SnapCandidate, XKey,
 export { getSnapTargets } from './getSnapTargets';
 export { computeMeasurements } from './computeMeasurements';
 export type { Measurement } from './computeMeasurements';
+export { computeEqualSpacing } from './computeEqualSpacing';
+export type { EqualSpacingSegment } from './computeEqualSpacing';
+export { computeAltMeasure } from './computeAltMeasure';
+export type { AltMeasureLine } from './computeAltMeasure';

@@ -37,7 +37,8 @@ use crate::delta::generated_layout_v2::{
     CHROME_HEADER_OFFSET_SNAPLINECOUNT, CHROME_HEADER_OFFSET_THEME, CHROME_HEADER_SIZE,
     CHROME_HOVER_OFFSET_H, CHROME_HOVER_OFFSET_ROTATION, CHROME_HOVER_OFFSET_W,
     CHROME_HEADER_OFFSET_MEASURELINECOUNT, CHROME_MEASURE_LINE_FLAG_END_TICK,
-    CHROME_MEASURE_LINE_FLAG_START_TICK, CHROME_MEASURE_LINE_OFFSET_FLAGS,
+    CHROME_MEASURE_LINE_FLAG_EQUAL_MARK, CHROME_MEASURE_LINE_FLAG_START_TICK,
+    CHROME_MEASURE_LINE_OFFSET_FLAGS,
     CHROME_MEASURE_LINE_OFFSET_X1, CHROME_MEASURE_LINE_OFFSET_X2, CHROME_MEASURE_LINE_OFFSET_Y1,
     CHROME_MEASURE_LINE_OFFSET_Y2, CHROME_MEASURE_LINE_RECORD_SIZE,
     CHROME_HOVER_OFFSET_X, CHROME_HOVER_OFFSET_Y, CHROME_HOVER_RECT_SIZE, CHROME_LABEL_FLAG_HOVERED,
@@ -158,6 +159,9 @@ pub struct ChromeMeasureLine {
     pub y2: f32,
     pub start_tick: bool,
     pub end_tick: bool,
+    /// Equal-spacing affordance (7c.3): when set, the chrome pass draws a small
+    /// `=` marker at the segment midpoint (Figma's "distribute evenly" cue).
+    pub equal_mark: bool,
 }
 
 /// The full decoded chrome snapshot for one frame. `Default` is empty chrome
@@ -415,6 +419,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
             y2: f32_at(rec, CHROME_MEASURE_LINE_OFFSET_Y2),
             start_tick: rec_flags & CHROME_MEASURE_LINE_FLAG_START_TICK != 0,
             end_tick: rec_flags & CHROME_MEASURE_LINE_FLAG_END_TICK != 0,
+            equal_mark: rec_flags & CHROME_MEASURE_LINE_FLAG_EQUAL_MARK != 0,
         });
     }
 
@@ -702,6 +707,7 @@ mod tests {
                 y2: 60.0,
                 start_tick: true,
                 end_tick: true,
+                equal_mark: false,
             }
         );
     }
