@@ -6,11 +6,16 @@ drawing engine behind the existing `@repo/renderer` TS shell; the shell owns the
 `CanvasStateProvider` boundary, render-core never sees Zustand, React, or the document
 layer.
 
-> Status: **phases 0–3 complete** (toolchain spikes ✅ GO, delta boundary ✅, tiling spike
-> ✅ gate PASS). The crate holds the delta reader + scene mirror, the tile grid /
-> scheduler / texture pool / timesliced frame loop, solid rect+frame painting with world
-> transforms + clipping, and the emscripten API driving the `/spike-tiling` page. Full
-> drawing parity, text, and effects come in phases 4–5.
+> Status: **phase 4 complete** (toolchain spikes ✅ GO, delta boundary ✅, tiling spike
+> ✅ gate PASS, drawing parity ✅ gate PASS). The crate holds the delta reader + scene
+> mirror, the tile grid / scheduler / texture pool / timesliced frame loop, and the full
+> non-text drawing surface: every node kind, solid + gradient paints, multi-fill ordering,
+> stroke alignments + dashing, bezier paths with even-odd holes, Figma-correct drop / inner
+> shadows + layer blur, rounded / squircle frame clipping, group-opacity flatten,
+> image assets (fit / mask / mipmaps), and instance snapshots — all behind the v2 boundary
+> driving the `/spike-tiling` page. The tile-local paint walk, timesliced zoom-settle
+> reindex, and stale-texture content invalidation landed in C.8. **Text** is the one
+> remaining drawing domain — it comes in phase 5.
 > Design: `docs/superpowers/specs/2026-06-09-skia-renderer-architecture-design.md`.
 
 ## Architecture (the rules that govern this crate)
@@ -52,7 +57,11 @@ src/
 ├── tiles/            — grid.rs (bidirectional tile↔shape + dirty), pending.rs (spiral +
 │                        4 priority classes), pool.rs (byte-budget LRU, farthest-first evict)
 ├── render/           — frame.rs (timesliced run_frame, injectable Clock), paint.rs
-│                        (paint_tile: world-accumulated transforms, rotation, clip, modifiers)
+│                        (paint_tile: tile-local DFS over `ids_in(tile) ∪ ancestors`,
+│                        world-accumulated transforms, rotation, clip, modifiers),
+│                        effects.rs (drop/inner shadow filter chains + painted_outset reach),
+│                        images.rs (asset fit/mask/mipmaps via ImageProvider),
+│                        instances.rs (variant snapshot draw via InstanceProvider)
 └── testing.rs        — pub helpers: assert_image_close, golden_update_requested,
                          draw_reference_frame (shared by the metal example + golden test)
 examples/metal_window.rs — native Metal window (feature "metal")
@@ -88,15 +97,32 @@ Requires the pinned toolchain (Rust + Emscripten); setup + version pins live in
 `docs/renderer-v2-toolchain.md`. Native + wasm builds use skia-safe **prebuilt** Skia
 binaries (no from-source build).
 
-## Known v1 limitations (accepted for the spike; revisit in phase 4)
+## Known v1 limitations (accepted through phase 4; revisit later)
 
-- `paint_tile` walks the WHOLE pool per tile (AABB-culled) instead of `ids_in(tile)` —
-  cross-tile parent clips + world accumulation need the ancestor chain. TODO(phase4).
+The three perf caveats from the phase-3 spike are **resolved by C.8**: `paint_tile` now
+walks only `grid.ids_in(tile)` ∪ each candidate's ancestor chain (no whole-pool scan),
+the zoom-settle reindex is timesliced across frames, and stale-factor tile textures are
+content-invalidated by incoming deltas (no longer relying on LRU age-out alone). What
+remains:
+
+- **Uniform painted-reach inflation (C.1).** `painted_outset` returns one `f32` applied
+  on all four sides of a shape's AABB — a directional drop shadow (offset only one way)
+  inflates symmetrically rather than per-side. Over-inclusive, never under: tiles are
+  correctly invalidated, just a hair more than the minimum. A per-side reach is a future
+  tightening, not a correctness gap.
+- **Instance snapshots are zoom-flat (C.7), and nested instances aren't recursed.** Each
+  variant is snapshotted at device factor 1.0 (one snapshot pixel per variant local unit,
+  capped at `MAX_SNAPSHOT_PX` 2048) — the SAME blur-at-zoom tradeoff the current PixiJS
+  renderer has; a zoom-stepped re-bake (like the C.4 effect-cache ladder) is deferred.
+  An instance whose variant itself contains instances is not recursively expanded in v1.
+- **On-render-thread image decode (C.5).** Referenced assets are decoded in the `render()`
+  pre-pass on the render thread at first paint, not off-thread; off-thread decode is a
+  phase-8 optimization. Texture eviction is the LRU pool's byte-budget policy — there is
+  no separate asset-cache eviction.
+- **`backgroundBlur` is not painted (C.6).** Backdrop-filter is design-only in phase 4
+  (`docs/renderer-v2-backdrop-pass-design.md`); it lands post-flip.
 - Tile ranges for incremental deltas are derived at the LIVE viewport scale; a delta
   landing MID-ZOOM mixes spaces until the settle reindex (same caveat as the stale blit).
-- The zoom-settle reindex is one un-timesliced O(N) frame (~34 ms at 50k shapes), paid
-  once at gesture end. Stale-factor textures are never content-invalidated by deltas;
-  they age out via LRU.
 
 ## Dependencies
 
