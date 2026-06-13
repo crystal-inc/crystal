@@ -45,6 +45,21 @@ export interface RenderCoreModule {
   /** Returns 0 = Full frame, 1 = Partial (timesliced; re-arm rAF to finish). */
   _render: (nowMs: number, budgetMs: number) => number;
   _set_modifier: (id: number, tx: number, ty: number) => void;
+  _set_modifier_box: (
+    id: number,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    rotation: number,
+  ) => void;
+  _set_modifier_corner: (
+    id: number,
+    r0: number,
+    r1: number,
+    r2: number,
+    r3: number,
+  ) => void;
   _clean_modifiers: () => void;
   // Image asset channel (Task C.5) — bytes cross HERE, NOT in the scene delta
   // (the serializer emits only the assetId). Register/unregister by interned id.
@@ -90,6 +105,30 @@ export interface LoadedRenderCore {
   render: (nowMs: number, budgetMs: number) => number;
   /** Set a per-node drag override (interned id, world-space translation). */
   setModifier: (internedId: number, tx: number, ty: number) => void;
+  /**
+   * Set a per-node full-box override (interned id, LOCAL x/y/w/h + rotation in
+   * degrees) — the resize/rotate/scale gesture in flight. REPLACES the
+   * committed box until `cleanModifiers` drops it.
+   */
+  setModifierBox: (
+    internedId: number,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    rotation: number,
+  ) => void;
+  /**
+   * Set a per-node corner-radius override (interned id, `[tl, tr, br, bl]`) —
+   * the corner-radius gesture in flight. REPLACES the committed radii.
+   */
+  setModifierCorner: (
+    internedId: number,
+    r0: number,
+    r1: number,
+    r2: number,
+    r3: number,
+  ) => void;
   /** Drop all drag overrides (after a committed move re-lands via apply_deltas). */
   cleanModifiers: () => void;
   /**
@@ -175,6 +214,10 @@ export async function loadRenderCore(canvas: HTMLCanvasElement): Promise<LoadedR
       module._set_viewport(x, y, scale, w, h, dpr),
     render: (nowMs, budgetMs) => module._render(nowMs, budgetMs),
     setModifier: (internedId, tx, ty) => module._set_modifier(internedId, tx, ty),
+    setModifierBox: (internedId, x, y, w, h, rotation) =>
+      module._set_modifier_box(internedId, x, y, w, h, rotation),
+    setModifierCorner: (internedId, r0, r1, r2, r3) =>
+      module._set_modifier_corner(internedId, r0, r1, r2, r3),
     cleanModifiers: () => module._clean_modifiers(),
     registerAsset: (assetId, bytes) => {
       // Same heap dance as applyDeltas: malloc → HEAPU8.set → register → free
