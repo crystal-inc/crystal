@@ -19,6 +19,10 @@ pub mod tiles;
 // tiles, with an injectable clock. The real Skia paint plugs in at D.5.
 pub mod render;
 
+// Text subsystem: the font registry (emscripten-safe TypefaceFontProvider path)
+// every text-layout call resolves against. Layout + the doc mirror land later.
+pub mod text;
+
 pub fn raster_smoke() -> Vec<u8> {
     use skia_safe::{surfaces, Color, Paint, Rect};
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
