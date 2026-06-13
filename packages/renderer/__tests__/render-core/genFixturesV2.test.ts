@@ -447,11 +447,60 @@ function buildRemoveCascadeWithSections(): Fixture {
   };
 }
 
+/**
+ * `v2-instance-snapshot` (C.7) — a componentSet with one variant (a green
+ * rect child), plus an instance pointing at that variant. The bulk serializes
+ * set → variant → variant-child as frame/frame/rect, then the instance as
+ * kind=instance with `_reserved` = the interned variant id. The cross-language
+ * dump pins: the instance's `kind` is `instance` (not frame), its
+ * `instance_variant` carries the variant's id, and every other node's
+ * `instance_variant` is null — proving the Rust reader decodes `_reserved` for
+ * the instance kind only.
+ */
+function buildInstanceSnapshot(): Fixture {
+  const g = createStandaloneSceneGraph();
+
+  const set = createNode('frame', {
+    transform: { x: 0, y: 0, width: 100, height: 100 },
+    children: {},
+  });
+  g.addNode(set, null);
+  g.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
+  g.updateComponent(set.id, 'component', { isComponent: true });
+
+  const variant = createNode('frame', {
+    transform: { x: 0, y: 0, width: 80, height: 60 },
+    children: {},
+  });
+  g.addNode(variant, set.id);
+  g.updateComponent(variant.id, 'component', { isComponent: true });
+  g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+
+  const variantChild = createNode('rect', {
+    transform: { x: 10, y: 10, width: 40, height: 30 },
+    fills: { fills: [solidFill({ r: 0, g: 0.8, b: 0.4, a: 1 }, { opacity: 1 })] },
+  });
+  g.addNode(variantChild, variant.id);
+
+  const instance = createNode('frame', {
+    transform: { x: 300, y: 200, width: 80, height: 60 },
+    instance: { mainComponentId: set.id, activeVariantId: variant.id },
+  });
+  g.addNode(instance, null);
+
+  const buf = new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk();
+  return {
+    bins: [{ file: 'v2-instance-snapshot.bin', buf }],
+    expectedJson: dumpBuffersJsonV2([buf]),
+  };
+}
+
 describe('cross-language v2 delta fixtures (generator + drift guard)', () => {
   const fixtures: Record<string, () => Fixture> = {
     'v2-mixed-kinds': buildMixedKinds,
     'v2-reorder-after-bulk': buildReorderAfterBulk,
     'v2-remove-cascade-with-sections': buildRemoveCascadeWithSections,
+    'v2-instance-snapshot': buildInstanceSnapshot,
   };
 
   for (const [name, build] of Object.entries(fixtures)) {

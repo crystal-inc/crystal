@@ -603,7 +603,15 @@ mod tests {
             surface_h: 512.0,
         };
         let mut surface = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
-        paint_tile(surface.canvas(), (0, 0), &pool, &Modifiers::new(), &vp, &provider);
+        paint_tile(
+            surface.canvas(),
+            (0, 0),
+            &pool,
+            &Modifiers::new(),
+            &vp,
+            &provider,
+            &crate::render::instances::EmptyInstanceProvider,
+        );
 
         let image = surface.image_snapshot();
         image

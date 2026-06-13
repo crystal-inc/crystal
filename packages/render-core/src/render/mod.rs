@@ -10,12 +10,16 @@ pub mod effects;
 mod frame;
 pub mod geometry;
 pub mod images;
+pub mod instances;
 pub mod paint;
 pub mod paints;
 pub mod strokes;
 
 pub use frame::{run_frame, Clock, FrameType};
 pub use images::{draw_image, EmptyImageProvider, ImageProvider};
-pub use paint::{paint_tile, Viewport};
+pub use instances::{
+    draw_instance, snapshot_base_matrix, snapshot_factor, EmptyInstanceProvider, InstanceProvider,
+};
+pub use paint::{paint_tile, snapshot_variant, Viewport};
 pub use paints::{skia_blend, skia_paint};
 pub use strokes::{draw_shape_strokes, draw_shape_strokes_dashed, DashPattern};

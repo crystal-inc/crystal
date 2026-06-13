@@ -43,8 +43,11 @@ use skia_safe::{
 use render_core::delta::generated_layout_v2::ZOOM_LADDER;
 use render_core::render::effects::painted_outset;
 use render_core::render::images::ImageProvider;
+use render_core::render::instances::{
+    invalidated_variant_ids, referenced_variant_ids, snapshot_factor, InstanceProvider,
+};
 use render_core::render::paint::{reset_save_layer_count, save_layer_count};
-use render_core::render::{paint_tile, run_frame, Clock, FrameType, Viewport};
+use render_core::render::{paint_tile, run_frame, snapshot_variant, Clock, FrameType, Viewport};
 use render_core::scene::shape::Kind;
 use render_core::scene::apply_delta_v2::apply_delta_v2;
 use render_core::scene::modifiers::Modifiers;
@@ -142,6 +145,34 @@ impl ImageProvider for DecodedAssets<'_> {
     }
 }
 
+/// Cached variant snapshots, keyed by the interned variant id an instance's
+/// `instance_variant` references (C.7, §14.5). Each entry is the variant
+/// subtree rendered ONCE to an offscreen GPU `Surface`; its `image_snapshot()`
+/// is what instances draw. SHARED across every instance of the same variant
+/// (TS parity: one texture per variant in `InstanceRenderer.variantTextures`).
+///
+/// INVALIDATION: an entry is DROPPED when the variant OR any descendant is
+/// touched by a delta (see `invalidate_instance_caches`), so the next render
+/// pre-pass re-snapshots. EVICTION: none in phase 4 (mirrors the AssetStore) —
+/// an entry lives until its variant leaves the pool.
+type InstanceCache = std::collections::HashMap<u32, Surface>;
+
+/// A read-only view over the rendered snapshots of an `InstanceCache`, handed to
+/// the paint walk for one frame. Built by the `render()` pre-pass AFTER every
+/// referenced variant has been snapshotted, so a lookup is a pure `&Image`
+/// borrow (no `&mut Surface` during paint).
+///
+/// Holds the per-variant `image_snapshot()` already extracted, because a
+/// `Surface::image_snapshot` needs `&mut self` — the snapshot pre-pass extracts
+/// the immutable `Image` up front, and this view borrows those.
+struct RenderedInstances<'a>(&'a std::collections::HashMap<u32, Image>);
+
+impl InstanceProvider for RenderedInstances<'_> {
+    fn variant_snapshot(&self, variant_id: u32) -> Option<&Image> {
+        self.0.get(&variant_id)
+    }
+}
+
 /// Everything the renderer holds between calls. One per render thread (the WASM
 /// main thread). Lives in a thread_local so the `extern "C"` entry points can
 /// reach it without passing a handle across the FFI boundary.
@@ -196,6 +227,11 @@ struct RenderState {
     /// separate asset channel; the `render()` pre-pass lazily decodes any
     /// referenced-but-undecoded entry before the tile walk.
     assets: AssetStore,
+    /// Cached variant snapshots (C.7). The `render()` pre-pass snapshots any
+    /// referenced-but-uncached variant subtree to an offscreen surface before
+    /// the tile walk; `apply_deltas` drops a variant's cache when it (or a
+    /// descendant) is touched, so the next render re-snapshots.
+    instance_cache: InstanceCache,
 }
 
 thread_local! {
@@ -273,6 +309,7 @@ pub extern "C" fn init_gl(width: i32, height: i32) -> i32 {
             viewport,
             pending: None,
             assets: AssetStore::new(),
+            instance_cache: InstanceCache::new(),
         });
     });
     0
@@ -322,7 +359,9 @@ pub extern "C" fn apply_deltas(ptr: *const u8, len: usize) {
             if applied.bulk {
                 // Full reset: new id space, new scene — rebuild the grid wholesale
                 // and drop any Partial continuation (it was scheduled against the
-                // previous scene's dirty set).
+                // previous scene's dirty set). The variant id space is new too, so
+                // every cached snapshot is stale — clear the whole instance cache.
+                state.instance_cache.clear();
                 state.grid = TileGrid::new();
                 state.tracked_ids.clear();
                 state.pending = None;
@@ -344,6 +383,16 @@ pub extern "C" fn apply_deltas(ptr: *const u8, len: usize) {
             for id in &applied.upserted {
                 update_subtree_tiles(state, *id);
             }
+            // C.7: drop any variant snapshot whose subtree contains a touched id
+            // (the variant itself or a descendant) so the next render re-snapshots
+            // — TS parity with InstanceRenderer's per-variant regeneration.
+            let touched: Vec<u32> = applied
+                .upserted
+                .iter()
+                .copied()
+                .chain(applied.removed.iter().copied())
+                .collect();
+            invalidate_instance_caches(state, &touched);
             // REORDER changes paint order only (membership + geometry untouched),
             // so the affected children's tiles must re-rasterize to show the new
             // z-order. Re-deriving each reordered parent's subtree re-dirties
@@ -443,6 +492,100 @@ fn decode_referenced_assets(state: &mut RenderState) {
             }
         }
     }
+}
+
+/// SNAPSHOT-ON-FIRST-PAINT PRE-PASS (C.7, §14.5): walk the pool for
+/// `Kind::Instance` nodes, and snapshot any referenced-but-uncached variant
+/// subtree to an offscreen GPU surface, caching the `Surface` on the
+/// `InstanceCache`. Runs ONCE per `render()` before the tile walk (AFTER the
+/// image decode pre-pass, so a variant containing images snapshots them too),
+/// so the subsequent paint takes a read-only `&Image` provider.
+///
+/// Mirrors `decode_referenced_assets`: collect referenced variant ids first
+/// (immutable pool borrow), then snapshot the uncached ones (mutable cache +
+/// ctx borrow). The snapshot is rendered at `snapshot_factor` (1.0 below the
+/// 2048 cap — resolution: 1 TS parity, the blur-at-zoom tradeoff). A variant
+/// id with no live pool shape (a stale `_reserved` id whose variant left the
+/// scene) is skipped → its instances paint nothing.
+fn snapshot_referenced_variants(state: &mut RenderState) {
+    // Referenced variant ids (each instance's `instance_variant`) — distinct
+    // instances of one variant collapse to a single id → one shared snapshot.
+    let referenced = referenced_variant_ids(&state.pool);
+
+    // Drop cache entries for variants no longer referenced (every instance of
+    // them was deleted / re-pointed) — keeps the cache from growing unbounded
+    // across edits without a full bulk.
+    state.instance_cache.retain(|id, _| referenced.contains(id));
+
+    for variant_id in referenced {
+        if state.instance_cache.contains_key(&variant_id) {
+            continue; // a live, valid snapshot already exists
+        }
+        let Some(variant) = state.pool.get(variant_id) else {
+            continue; // stale variant id — the subtree left the scene
+        };
+        let (vx, vy, vw, vh) = (variant.x, variant.y, variant.w, variant.h);
+        let Some((factor, surf_w, surf_h)) = snapshot_factor(vw, vh) else {
+            continue; // degenerate variant box — nothing to snapshot
+        };
+
+        let image_info = ImageInfo::new(
+            (surf_w, surf_h),
+            ColorType::RGBA8888,
+            AlphaType::Premul,
+            None,
+        );
+        let surface = gpu::surfaces::render_target(
+            &mut state.ctx,
+            Budgeted::Yes,
+            &image_info,
+            None,
+            SurfaceOrigin::TopLeft,
+            None,
+            false,
+            None,
+        );
+        // GPU alloc failure → skip (the instance paints nothing this frame and
+        // is retried next frame). Never panic on the render thread.
+        let Some(mut surface) = surface else {
+            continue;
+        };
+
+        // Render the variant subtree into the offscreen surface. The image
+        // provider lets nested images in the variant resolve; nested instances
+        // get an empty provider inside `snapshot_variant` (v1 limitation).
+        {
+            let images = DecodedAssets(&state.assets);
+            snapshot_variant(
+                surface.canvas(),
+                &state.pool,
+                &state.modifiers,
+                &images,
+                variant_id,
+                vx,
+                vy,
+                factor,
+            );
+        }
+        state.instance_cache.insert(variant_id, surface);
+    }
+}
+
+/// INSTANCE-CACHE INVALIDATION (C.7). A cached variant snapshot is stale once
+/// the variant OR any of its descendants changes (TS parity: InstanceRenderer
+/// regenerates when the variant id, the instance, or any variant descendant is
+/// dirty). For each touched id, walk its ancestor chain (self → root) and drop
+/// any cached variant on the way up — that covers "the variant itself changed"
+/// AND "a descendant changed". The dropped entry re-snapshots on the next
+/// render pre-pass. A hop cap guards malformed parent cycles.
+fn invalidate_instance_caches(state: &mut RenderState, touched: &[u32]) {
+    if state.instance_cache.is_empty() {
+        return;
+    }
+    // The shared ctx-agnostic walk (self → root per touched id) decides WHICH
+    // variant ids are stale; we drop exactly those cache entries.
+    let stale = invalidated_variant_ids(&state.pool, touched);
+    state.instance_cache.retain(|id, _| !stale.contains(id));
 }
 
 /// Rebuild the tile grid from the current pool + viewport scale/dpr: drop ids
@@ -704,6 +847,19 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
         // scheduled dirty by `apply_deltas`/`register_asset`'s caller path.
         decode_referenced_assets(state);
 
+        // C.7: snapshot any referenced-but-uncached variant subtree to an
+        // offscreen surface BEFORE the tile walk (after image decode, so a
+        // variant's nested images resolve). Then extract each cached surface's
+        // immutable `image_snapshot()` up front — `image_snapshot` needs `&mut`,
+        // so it can't run inside the read-only paint provider. The extracted
+        // `Image`s are cheap GPU-texture handles (ref-counted), not copies.
+        snapshot_referenced_variants(state);
+        let instance_images: std::collections::HashMap<u32, Image> = state
+            .instance_cache
+            .iter_mut()
+            .map(|(id, surface)| (*id, surface.image_snapshot()))
+            .collect();
+
         let (visible, interest) = visible_interest_rects(&state.viewport);
         let center = viewport_center_tile(&state.viewport);
 
@@ -753,10 +909,13 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
             // Read-only decoded-asset provider for this frame (the pre-pass
             // already decoded everything referenced).
             let images = DecodedAssets(&state.assets);
+            // Read-only variant-snapshot provider (C.7 — the pre-pass snapshotted
+            // every referenced variant; the images were extracted just above).
+            let instances = RenderedInstances(&instance_images);
             let bake_factor = viewport.factor();
             let clock = MonotonicClock;
             run_frame(&mut pending, budget_ms, &clock, NODE_BATCH, |tile| {
-                paint_one_tile(ctx, textures, pool, modifiers, viewport, &images, tile);
+                paint_one_tile(ctx, textures, pool, modifiers, viewport, &images, &instances, tile);
                 // Record (or refresh) the factor this tile was baked at, so the
                 // stale-scale blit knows its world→device mapping. If the bake
                 // skipped (GPU alloc failure → tile still uncached) we still stamp
@@ -809,6 +968,7 @@ pub extern "C" fn saved_layer_count() -> u32 {
 
 /// Acquire (or reuse) the tile's GPU Surface and rasterize the scene into it.
 /// A freshly-acquired Surface is an offscreen 512² render target on the GL ctx.
+#[allow(clippy::too_many_arguments)]
 fn paint_one_tile(
     ctx: &mut gpu::DirectContext,
     textures: &mut TexturePool<Surface>,
@@ -816,6 +976,7 @@ fn paint_one_tile(
     modifiers: &Modifiers,
     viewport: &Viewport,
     images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
     tile: Tile,
 ) {
     // `acquire` evicts the farthest tile first if the pool is full, so byte usage
@@ -849,7 +1010,7 @@ fn paint_one_tile(
 
     // Paint into the (now-present) tile surface.
     if let Some(surface) = textures.get_mut(tile) {
-        paint_tile(surface.canvas(), tile, pool, modifiers, viewport, images);
+        paint_tile(surface.canvas(), tile, pool, modifiers, viewport, images, instances);
     }
 }
 

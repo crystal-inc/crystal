@@ -485,6 +485,27 @@ export class DeltaSerializerV2 {
     return off;
   }
 
+  /**
+   * The CORE `_reserved` value for an instance's `activeVariantId` (C.7). The
+   * variant frame lives elsewhere in the tree (inside its componentSet) and is
+   * emitted as its own record; this returns its interned u32 so the Rust mirror
+   * can find that subtree and snapshot it.
+   *
+   * VISIT-ORDER INDEPENDENCE: the variant may be serialized AFTER the instance
+   * (the componentSet subtree is visited in DFS order, which can land either
+   * side of the instance). The forward-parent-reference contract already lets
+   * the reader tolerate an id referenced before its own UPSERT, so interning
+   * the variant HERE is safe — it assigns the same stable u32 the variant's own
+   * record will carry. A missing or non-serializable variant (deleted, or under
+   * a text ancestor) returns 0 → the reader paints nothing (no phantom intern of
+   * a node that never gets a record).
+   */
+  private variantRef(variantId: string): number {
+    const node = this.graph.getNode(variantId);
+    if (node === undefined || !this.isSerializable(node)) return 0;
+    return this.intern(variantId);
+  }
+
   /** Intern an image src, assigning a fresh monotonic asset id on first sight. */
   private assetIdFor(src: string): number {
     const existing = this.assetIds.get(src);
@@ -507,7 +528,14 @@ export class DeltaSerializerV2 {
     parentId: string | null,
     sectionMask: number,
   ): void {
-    const kind = KINDS_V2[node.type];
+    // C.7 — instance kind override (parity: InstanceRenderer.ts). An instance is
+    // a `frame`-typed node carrying the `instance` component; on the wire it is
+    // its OWN kind (11), so the Rust mirror snapshots its variant subtree to an
+    // offscreen surface instead of painting the bare frame body. `activeVariantId`
+    // rides in the CORE `_reserved` u32 (interned like any node id; 0 when the
+    // variant isn't in the serializable scene — the reader paints nothing).
+    const instance = node.components.instance;
+    const kind = instance !== undefined ? KINDS_V2.instance : KINDS_V2[node.type];
     const t = node.components.transform;
     const a = node.components.appearance;
 
@@ -518,6 +546,9 @@ export class DeltaSerializerV2 {
       true,
     );
     view.setUint8(off + CORE_OFFSETS.kind, kind);
+    if (instance !== undefined) {
+      view.setUint32(off + CORE_OFFSETS._reserved, this.variantRef(instance.activeVariantId), true);
+    }
 
     let flags = 0;
     if (a.visible) flags |= CORE_FLAGS.VISIBLE;

@@ -33,6 +33,7 @@ fn kind_str(kind: &Kind) -> &'static str {
         Kind::Slice => "slice",
         Kind::Section => "section",
         Kind::Image => "image",
+        Kind::Instance => "instance",
     }
 }
 
@@ -313,6 +314,14 @@ fn write_shape_v2(out: &mut String, pool: &ShapesPool, s: &Shape) {
     out.push_str(",\"image\":");
     match &s.image {
         Some(image) => write_image(out, image),
+        None => out.push_str("null"),
+    }
+
+    // C.7 — the interned variant id an instance snapshots (null for every other
+    // kind, and for an instance whose variant isn't in the serializable scene).
+    out.push_str(",\"instance_variant\":");
+    match s.instance_variant {
+        Some(variant) => push_u32(out, variant),
         None => out.push_str("null"),
     }
 

@@ -80,3 +80,11 @@ fn v2_remove_cascade_with_sections() {
         "v2-remove-cascade-with-sections",
     );
 }
+
+#[test]
+fn v2_instance_snapshot() {
+    // An instance node (kind=instance) carries its variant's interned id in the
+    // CORE `_reserved` slot — this pins the Rust reader's `_reserved` →
+    // `instance_variant` decode against the TS writer cross-language.
+    assert_fixture_v2(&["v2-instance-snapshot.bin"], "v2-instance-snapshot");
+}
