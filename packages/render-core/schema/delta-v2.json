@@ -61,6 +61,56 @@
   "textTruncations": { "none": 0, "ending": 1 },
   "autoResizeModes": { "fixed": 0, "auto-height": 1, "auto-width": 2, "auto-both": 3 },
   "listStyles": { "none": 0, "dot": 1, "dash": 2, "circle": 3, "decimal": 4, "lower-alpha": 5, "upper-alpha": 6, "lower-roman": 7, "upper-roman": 8 },
+  "chromeTheme": { "light": 0, "dark": 1 },
+  "snapAxes": { "x": 0, "y": 1 },
+  "chromeLayout": {
+    "_comment": "Separate per-frame chrome channel (NOT a node section — no sectionBit). Pushed each frame the chrome changes; O(selection). All coords WORLD-space (the render-core chrome pass projects to screen). Buffer order: chromeHeader, then selectionCount selectionRecords, snapLineCount snapLineRecords, marqueeRect IF flags.hasMarquee, hoverRect IF flags.hasHover, labelCount labelRecords, cursorCount cursorRecords, then ONE trailing UTF-8 blob holding the label texts + cursor names in record order (each slice = its byteLen). That ordering is the encoder/decoder contract.",
+    "chromeHeader": [
+      { "name": "selectionCount", "type": "u16" },
+      { "name": "snapLineCount", "type": "u16" },
+      { "name": "labelCount", "type": "u16" },
+      { "name": "cursorCount", "type": "u16" },
+      { "name": "flags", "type": "u16", "bits": ["hasMarquee", "hasHover"] },
+      { "name": "theme", "type": "u8" },
+      { "name": "_pad", "type": "u8" },
+      { "name": "selectionColor", "type": "u32" },
+      { "name": "primaryColor", "type": "u32" }
+    ],
+    "selectionRecord": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
+      { "name": "rotation", "type": "f32" },
+      { "name": "flags", "type": "u8", "bits": ["isComponent", "isPrimary", "showHandles", "isDropTarget"] },
+      { "name": "handleMask", "type": "u8" },
+      { "name": "_pad", "type": "u16" }
+    ],
+    "snapLineRecord": [
+      { "name": "axis", "type": "u8" }, { "name": "_pad", "type": "u8x3" },
+      { "name": "value", "type": "f32" }
+    ],
+    "marqueeRect": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" }
+    ],
+    "hoverRect": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
+      { "name": "rotation", "type": "f32" }
+    ],
+    "labelRecord": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
+      { "name": "rotation", "type": "f32" }, { "name": "fontSizePx", "type": "f32" },
+      { "name": "color", "type": "u32" },
+      { "name": "flags", "type": "u8", "bits": ["selected", "hovered"] },
+      { "name": "_pad", "type": "u8" }, { "name": "textByteLen", "type": "u16" }
+    ],
+    "cursorRecord": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "color", "type": "u32" },
+      { "name": "nameByteLen", "type": "u16" }, { "name": "_pad", "type": "u16" }
+    ]
+  },
   "textLayout": {
     "containerHeader": [
       { "name": "autoResize", "type": "u8" },
