@@ -44,8 +44,9 @@
 // DRAW ORDER:
 //   Shapes are drawn PARENTS-BEFORE-CHILDREN via a roots→children DFS over the
 //   pool, restricted to shapes whose device AABB intersects the tile. A frame
-//   with `clip_content` pushes a clip (rect or rrect, rotated with the frame)
-//   that bounds the painting of its subtree; the clip is popped when the DFS
+//   with `clip_content` pushes a clip — the frame's `geometry::silhouette`
+//   (sharp rect / rounded / squircle, rotated with the frame; C.3) — that
+//   bounds the painting of its subtree; the clip is popped when the DFS
 //   leaves the frame. This is the simplest correct ordering: a child whose
 //   parent lives in another tile still inherits the parent's clip because we
 //   walk the whole relevant subtree per tile, gated by AABB intersection for
@@ -94,7 +95,7 @@
 // band / shadow / arrowhead overhang both schedules its tiles AND paints
 // into them.
 
-use skia_safe::{Canvas, Color, Matrix, Paint, PathBuilder, PathDirection, RRect, Rect, Vector};
+use skia_safe::{Canvas, Color, Matrix, Paint, PathBuilder, PathDirection, Rect};
 
 use crate::delta::generated_layout_v2::{LOD_SHADOWS, LOD_SOLID_FILLS};
 use crate::render::effects::{
@@ -201,25 +202,6 @@ fn tile_world_rect(tile: Tile, factor: f32) -> Rect {
     let x1 = ((col + 1) as f32 * TILE_SIZE) * inv;
     let y1 = ((row + 1) as f32 * TILE_SIZE) * inv;
     Rect::new(x0, y0, x1, y1)
-}
-
-/// Build the per-corner `RRect` for a shape's LOCAL body rect (corner order
-/// `[tl, tr, br, bl]`, matching the engine), from the gesture-effective
-/// values. Returns `None` when all radii are ~0 (draw a plain rect instead).
-fn shape_rrect(eff: &EffectiveLocal) -> Option<RRect> {
-    let [tl, tr, br, bl] = eff.corner_radius;
-    if tl <= 0.0 && tr <= 0.0 && br <= 0.0 && bl <= 0.0 {
-        return None;
-    }
-    // Skia radii order is [top-left, top-right, bottom-right, bottom-left] as
-    // (x, y) vectors — same corner order as the engine's tuple.
-    let radii = [
-        Vector::new(tl, tl),
-        Vector::new(tr, tr),
-        Vector::new(br, br),
-        Vector::new(bl, bl),
-    ];
-    Some(RRect::new_rect_radii(shape_rect(eff), &radii))
 }
 
 /// Read-only inputs shared by every node of one tile's paint walk (bundled so
@@ -477,11 +459,22 @@ fn paint_subtree(
 
     // Frame clip: pushed inside this node's matrix scope, so it rotates WITH
     // the frame and bounds the subtree (popped by the restore below).
+    //
+    // C.3 (re-baseline, matrix §5 "clip Figma-correct: z promieniami/squircle"):
+    // route the clip through the SAME `geometry::silhouette` the fills use,
+    // instead of a bare `clip_rrect`/`clip_rect`. This fixes today's TS bug
+    // where `ClipRegion` masks the child container with a SHARP rect
+    // (`traits/ClipRegion.ts:25` is `rect(0,0,w,h)` — radii ignored), AND adds
+    // squircle clipping that `clip_rrect` could never express (it has no
+    // cornerSmoothing channel). The silhouette reads the gesture-effective
+    // `eff` (live size during a resize) and already applies the Figma per-edge
+    // corner clamp. For a radius-0 frame `silhouette` returns a plain rect path
+    // — `clip_path` over a rect path is equivalent to `clip_rect`, so radius-0
+    // clipping (the tile_paint golden's frame) stays binary-identical. AA on
+    // the clip matches today's PixiJS mask (anti-aliased fill).
     if clips {
-        if let Some(rrect) = shape_rrect(&eff) {
-            canvas.clip_rrect(rrect, None, Some(true));
-        } else {
-            canvas.clip_rect(shape_rect(&eff), None, Some(true));
+        if let Some(path) = silhouette(s, &eff) {
+            canvas.clip_path(&path, skia_safe::ClipOp::Intersect, true);
         }
     }
 
@@ -1893,6 +1886,126 @@ mod tests {
             read_px(&mut surface, 50, 50),
             [0, 0, 0, 0],
             "invisible shape must not paint (tile stays transparent)"
+        );
+    }
+
+    // ── C.3 rounded / squircle frame clipping (re-baseline, matrix §5) ──────
+    // Fixes the TS sharp-rect clip bug (traits/ClipRegion.ts:25 — `rect(...)`,
+    // no radii): a clipContent frame with cornerRadius/cornerSmoothing must
+    // clip its children by the ROUNDED / SQUIRCLE silhouette, not a sharp box.
+
+    #[test]
+    fn rounded_frame_clips_child_by_the_arc() {
+        // CONFIRMING golden (re-baseline): the rounded-corner clip is the case
+        // today's TS sharp-rect mask gets WRONG (traits/ClipRegion.ts:25 masks
+        // with `rect(...)`, ignoring radii). render-core must clip by the ARC.
+        // Frame (40,40) 200×200, cornerRadius 24, clipContent. A child rect
+        // covers the whole frame body, so the frame's TOP-LEFT corner region
+        // is filled by the child only where the rounded clip admits it.
+        //
+        // Probe two pixels INSIDE the frame's top-left corner square (the
+        // 24×24 box from the frame origin (40,40) to (64,64)):
+        //   • OUTSIDE the r=24 arc — local (2,2) from the corner, distance
+        //     from arc center (24,24) ≈ 31 > 24 → CLIPPED (empty). A sharp-rect
+        //     clip (today's TS bug) would paint this pixel.
+        //   • INSIDE the arc — near the corner-square's inner diagonal, e.g.
+        //     local (30,30), distance ≈ 8.5 < 24 → child VISIBLE.
+        let mut pool = ShapesPool::new();
+        let mut f = frame(1, 0, 40.0, 40.0, 200.0, 200.0, 0);
+        f.clip_content = true;
+        f.corner_radius = [24.0; 4];
+        pool.upsert(f);
+        // Child fully covers the frame body (LOCAL (0,0) → WORLD (40,40)).
+        pool.upsert(rect(2, 1, 0.0, 0.0, 200.0, 200.0, 0xFF0000FF));
+
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        // World (42,42) = local-from-corner (2,2): outside the arc → clipped.
+        assert_eq!(
+            read_px(&mut surface, 42, 42),
+            [0, 0, 0, 0],
+            "outside-arc corner pixel must be clipped (sharp-rect bug fix)"
+        );
+        // World (70,70) = local-from-corner (30,30): inside the arc → visible.
+        assert_eq!(
+            read_px(&mut surface, 70, 70),
+            [255, 0, 0, 255],
+            "inside-arc pixel must show the child"
+        );
+    }
+
+    #[test]
+    fn squircle_frame_clips_child_by_the_squircle() {
+        // The RED→GREEN test: today's clip (clip_rrect) IGNORES corner_smoothing
+        // entirely, so a squircle frame clips with a plain circular-arc rrect.
+        // After the cutover the clip routes through `silhouette`, which honors
+        // cornerSmoothing — the child is clipped by the SQUIRCLE, whose
+        // edge-approach onset cuts inward MORE than the rrect arc (geometry.rs:
+        // `squircle_transition_cuts_inside_the_plain_rrect`).
+        //
+        // Frame (0,0) 200×200, r=60, cs=1.0 (max smoothing), clipContent; child
+        // covers the whole body. World == local (frame at origin). Pixel
+        // (48,198) on the bottom edge near the BL corner is one of exactly two
+        // pixels that solidly distinguish the two clips: the rrect's bottom edge
+        // there is still STRAIGHT (fully painted, α≈253), while the squircle's
+        // onset has already pulled the contour inward (α=0). A circular-arc clip
+        // (today's bug) paints it; the squircle clips it.
+        let mut pool = ShapesPool::new();
+        let mut f = frame(1, 0, 0.0, 0.0, 200.0, 200.0, 0);
+        f.clip_content = true;
+        f.corner_radius = [60.0; 4];
+        f.corner_smoothing = 1.0;
+        pool.upsert(f);
+        pool.upsert(rect(2, 1, 0.0, 0.0, 200.0, 200.0, 0x33CC66FF));
+
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        // Squircle cuts further inward than the rrect along the edge approach.
+        assert_eq!(
+            read_px(&mut surface, 48, 198),
+            [0, 0, 0, 0],
+            "squircle clip cuts where a circular-arc clip would still paint"
+        );
+        // Deep interior: visible under any reasonable corner shape.
+        assert_eq!(
+            read_px(&mut surface, 100, 100),
+            [51, 204, 102, 255],
+            "interior child pixel stays visible"
+        );
+    }
+
+    #[test]
+    fn rounded_clip_rotates_with_the_frame() {
+        // A.4 confirmation: the clip is pushed inside the node matrix scope, so
+        // a rotated clipping frame clips its child by the ROTATED rounded
+        // boundary. Frame (60,60) 120×120, r=40, clipContent, rotation 45°
+        // about its center (120,120); child covers the body.
+        //
+        // The frame's TOP-LEFT corner (local (0,0)) rotates to the LEFT vertex
+        // of the diamond at world (120 − 60√2, 120) ≈ (35.1, 120). The rounded
+        // clip cuts that vertex. Probe a pixel just inside that rotated vertex
+        // tip — empty (rounded cut on the rotated boundary) — and the rotated
+        // center — visible.
+        let mut pool = ShapesPool::new();
+        let mut f = frame(1, 0, 60.0, 60.0, 120.0, 120.0, 0);
+        f.clip_content = true;
+        f.corner_radius = [40.0; 4];
+        f.rotation = 45.0;
+        pool.upsert(f);
+        pool.upsert(rect(2, 1, 0.0, 0.0, 120.0, 120.0, 0x0D99FFFF));
+
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        // Left diamond vertex tip (world ≈ (37,120)): the r=40 rounded corner
+        // cuts the tip on the rotated boundary → clipped. A sharp-rect clip
+        // would still paint up to the very tip.
+        assert_eq!(
+            read_px(&mut surface, 37, 120),
+            [0, 0, 0, 0],
+            "rotated rounded clip cuts the diamond's corner tip"
+        );
+        // Rotated center stays inside the clip → child visible.
+        assert_eq!(
+            read_px(&mut surface, 120, 120),
+            [13, 153, 255, 255],
+            "rotated frame center shows the child"
         );
     }
 }
