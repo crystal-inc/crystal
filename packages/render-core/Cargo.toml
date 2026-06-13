@@ -54,3 +54,9 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc
 # path against an independent implementation. Never a runtime dependency.
 [dev-dependencies]
 figma_squircle = "0.1.0"
+# TEST-ONLY: parse the cross-language transform-equivalence corpus
+# (tests/fixtures/transform_corpus.json, authored by @repo/renderer's
+# transformEquivalence.invariants.test.ts). Both already in the lockfile as
+# transitive deps; pinned here so the equivalence test can deserialize the corpus.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
