@@ -107,6 +107,53 @@ describe('buildChromeState', () => {
     expect(state.cornerHandles).toEqual(cornerHandles);
   });
 
+  it('defaults measureLines to empty when the input is omitted', () => {
+    const state = buildChromeState({
+      selection: null,
+      hover: null,
+      marquee: null,
+      snapLines: [],
+      theme: 'light',
+      selectionColor: 0,
+      primaryColor: 0,
+    });
+    expect(state.measureLines).toEqual([]);
+  });
+
+  it('forwards measurement segments and appends the red number labels', () => {
+    const measureLines = [
+      { x1: 50, y1: 60, x2: 150, y2: 60, startTick: true, endTick: true },
+    ];
+    const measureLabels = [
+      {
+        x: 100,
+        y: 60,
+        w: 0,
+        h: 0,
+        rotation: 0,
+        fontSize: 11,
+        color: 0xff0000ff,
+        selected: false,
+        hovered: false,
+        text: '100',
+      },
+    ];
+    const state = buildChromeState({
+      selection: null,
+      hover: null,
+      marquee: null,
+      snapLines: [],
+      measureLines,
+      measureLabels,
+      theme: 'light',
+      selectionColor: 0,
+      primaryColor: 0,
+    });
+    expect(state.measureLines).toEqual(measureLines);
+    // The red numbers ride the labels array (same draw path).
+    expect(state.labels).toEqual(measureLabels);
+  });
+
   it('forwards precomputed selection records and appends the size badge as a label', () => {
     const selRecord = {
       bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0 },

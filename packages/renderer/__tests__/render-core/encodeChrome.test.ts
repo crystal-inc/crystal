@@ -18,6 +18,9 @@ import {
   CHROME_LABEL_OFFSETS,
   CHROME_LABEL_RECORD_SIZE,
   CHROME_MARQUEE_RECT_SIZE,
+  CHROME_MEASURE_LINE_FLAGS,
+  CHROME_MEASURE_LINE_OFFSETS,
+  CHROME_MEASURE_LINE_RECORD_SIZE,
   CHROME_PATH_VERTEX_FLAGS,
   CHROME_PATH_VERTEX_OFFSETS,
   CHROME_PATH_VERTEX_RECORD_SIZE,
@@ -81,6 +84,10 @@ function fullState(): FlatChromeState {
       { ax: 200, ay: 210, inX: 190, inY: 205, outX: 215, outY: 218, hasIn: true, hasOut: true },
       { ax: 250, ay: 260, inX: 0, inY: 0, outX: 0, outY: 0, hasIn: false, hasOut: false },
     ],
+    measureLines: [
+      { x1: 50, y1: 60, x2: 150, y2: 60, startTick: true, endTick: false },
+      { x1: 70, y1: 10, x2: 70, y2: 80, startTick: false, endTick: true },
+    ],
     selectionColor: 0x0d99ffff,
     primaryColor: 0x7b61ffff,
     theme: 'dark',
@@ -109,6 +116,7 @@ describe('encodeChrome', () => {
     expect(view.getUint16(CHROME_HEADER_OFFSETS.cursorCount, true)).toBe(1);
     expect(view.getUint16(CHROME_HEADER_OFFSETS.cornerHandleCount, true)).toBe(1);
     expect(view.getUint16(CHROME_HEADER_OFFSETS.pathVertexCount, true)).toBe(2);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.measureLineCount, true)).toBe(2);
 
     const flags = view.getUint16(CHROME_HEADER_OFFSETS.flags, true);
     expect(flags & CHROME_HEADER_FLAGS.HAS_MARQUEE).toBeTruthy();
@@ -200,6 +208,18 @@ describe('encodeChrome', () => {
       off += CHROME_PATH_VERTEX_RECORD_SIZE;
     }
 
+    // Measure-line records (after path vertices, before the blob; no blob content).
+    for (const ml of state.measureLines) {
+      expect(view.getFloat32(off + CHROME_MEASURE_LINE_OFFSETS.x1, true)).toBe(ml.x1);
+      expect(view.getFloat32(off + CHROME_MEASURE_LINE_OFFSETS.y1, true)).toBe(ml.y1);
+      expect(view.getFloat32(off + CHROME_MEASURE_LINE_OFFSETS.x2, true)).toBe(ml.x2);
+      expect(view.getFloat32(off + CHROME_MEASURE_LINE_OFFSETS.y2, true)).toBe(ml.y2);
+      const mlFlags = view.getUint8(off + CHROME_MEASURE_LINE_OFFSETS.flags);
+      expect(Boolean(mlFlags & CHROME_MEASURE_LINE_FLAGS.START_TICK)).toBe(ml.startTick);
+      expect(Boolean(mlFlags & CHROME_MEASURE_LINE_FLAGS.END_TICK)).toBe(ml.endTick);
+      off += CHROME_MEASURE_LINE_RECORD_SIZE;
+    }
+
     // Trailing blob: label texts then cursor names, in record order.
     const decode = new TextDecoder();
     for (let i = 0; i < state.labels.length; i++) {
@@ -229,6 +249,7 @@ describe('encodeChrome', () => {
       cursors: [],
       cornerHandles: [],
       pathVertices: [],
+      measureLines: [],
       selectionColor: 0,
       primaryColor: 0,
       theme: 'light',

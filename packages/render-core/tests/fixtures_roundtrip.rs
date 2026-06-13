@@ -16,8 +16,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use render_core::scene::{
-    apply_delta_v2, decode_chrome, dump_json_v2, ChromeCornerHandles, ChromePathVertex,
-    ChromeStateBox, Kind, ShapesPool, SnapLine,
+    apply_delta_v2, decode_chrome, dump_json_v2, ChromeCornerHandles, ChromeMeasureLine,
+    ChromePathVertex, ChromeStateBox, Kind, ShapesPool, SnapLine,
 };
 use render_core::scene::paint_data::{
     AutoResize, LetterSpacingUnit, LineHeightUnit, TextAlign, TextDecoration, VerticalAlign,
@@ -242,6 +242,21 @@ fn chrome_roundtrip() {
             out_y: 218.0,
             has_in: true,
             has_out: true,
+        }
+    );
+
+    // Live-measurement dimension line: PURE WORLD segment + both end-ticks (the TS
+    // collector emits the segment; the distance NUMBER rides the label path).
+    assert_eq!(chrome.measure_lines.len(), 1);
+    assert_eq!(
+        chrome.measure_lines[0],
+        ChromeMeasureLine {
+            x1: 50.0,
+            y1: 60.0,
+            x2: 150.0,
+            y2: 60.0,
+            start_tick: true,
+            end_tick: true,
         }
     );
 }

@@ -191,7 +191,7 @@ pub const SNAP_AXIS_Y: u8 = 1;
 // cornerHandleCount corner-handle records, then ONE trailing UTF-8 blob the
 // label/cursor records index into by *ByteLen. Corner-handle records carry no
 // blob content (they sit before the blob, after the cursors).
-pub const CHROME_HEADER_SIZE: usize = 24;
+pub const CHROME_HEADER_SIZE: usize = 28;
 pub const CHROME_SELECTION_RECORD_SIZE: usize = 24;
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = 8;
 pub const CHROME_MARQUEE_RECT_SIZE: usize = 16;
@@ -200,6 +200,7 @@ pub const CHROME_LABEL_RECORD_SIZE: usize = 32;
 pub const CHROME_CURSOR_RECORD_SIZE: usize = 16;
 pub const CHROME_CORNER_HANDLE_RECORD_SIZE: usize = 36;
 pub const CHROME_PATH_VERTEX_RECORD_SIZE: usize = 28;
+pub const CHROME_MEASURE_LINE_RECORD_SIZE: usize = 20;
 
 pub const CHROME_HEADER_OFFSET_SELECTIONCOUNT: usize = 0;
 pub const CHROME_HEADER_OFFSET_SNAPLINECOUNT: usize = 2;
@@ -212,6 +213,8 @@ pub const CHROME_HEADER_OFFSET_SELECTIONCOLOR: usize = 12;
 pub const CHROME_HEADER_OFFSET_PRIMARYCOLOR: usize = 16;
 pub const CHROME_HEADER_OFFSET_CORNERHANDLECOUNT: usize = 20;
 pub const CHROME_HEADER_OFFSET_PATHVERTEXCOUNT: usize = 22;
+pub const CHROME_HEADER_OFFSET_MEASURELINECOUNT: usize = 24;
+pub const CHROME_HEADER_OFFSET__PAD2: usize = 26;
 
 pub const CHROME_SELECTION_OFFSET_X: usize = 0;
 pub const CHROME_SELECTION_OFFSET_Y: usize = 4;
@@ -273,6 +276,13 @@ pub const CHROME_PATH_VERTEX_OFFSET_OUTY: usize = 20;
 pub const CHROME_PATH_VERTEX_OFFSET_FLAGS: usize = 24;
 pub const CHROME_PATH_VERTEX_OFFSET__PAD: usize = 25;
 
+pub const CHROME_MEASURE_LINE_OFFSET_X1: usize = 0;
+pub const CHROME_MEASURE_LINE_OFFSET_Y1: usize = 4;
+pub const CHROME_MEASURE_LINE_OFFSET_X2: usize = 8;
+pub const CHROME_MEASURE_LINE_OFFSET_Y2: usize = 12;
+pub const CHROME_MEASURE_LINE_OFFSET_FLAGS: usize = 16;
+pub const CHROME_MEASURE_LINE_OFFSET__PAD: usize = 17;
+
 // CHROME flag-mask bits, derived from each record's `bits` declaration.
 pub const CHROME_HEADER_FLAG_HAS_MARQUEE: u16 = 0x01;
 pub const CHROME_HEADER_FLAG_HAS_HOVER: u16 = 0x02;
@@ -284,6 +294,8 @@ pub const CHROME_LABEL_FLAG_SELECTED: u8 = 0x01;
 pub const CHROME_LABEL_FLAG_HOVERED: u8 = 0x02;
 pub const CHROME_PATH_VERTEX_FLAG_HAS_IN: u8 = 0x01;
 pub const CHROME_PATH_VERTEX_FLAG_HAS_OUT: u8 = 0x02;
+pub const CHROME_MEASURE_LINE_FLAG_START_TICK: u8 = 0x01;
+pub const CHROME_MEASURE_LINE_FLAG_END_TICK: u8 = 0x02;
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 pub const HANDLE_FLAG_IN: u8 = 1;
@@ -372,7 +384,7 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
-        assert_eq!(CHROME_HEADER_SIZE, 24);
+        assert_eq!(CHROME_HEADER_SIZE, 28);
         assert_eq!(CHROME_SELECTION_RECORD_SIZE, 24);
         assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
@@ -380,10 +392,18 @@ mod tests {
         assert_eq!(CHROME_LABEL_RECORD_SIZE, 32);
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
         assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 36);
+        assert_eq!(CHROME_MEASURE_LINE_RECORD_SIZE, 20);
         assert_eq!(CHROME_HEADER_OFFSET_FLAGS, 8);
         assert_eq!(CHROME_HEADER_OFFSET_SELECTIONCOLOR, 12);
         assert_eq!(CHROME_HEADER_OFFSET_PRIMARYCOLOR, 16);
         assert_eq!(CHROME_HEADER_OFFSET_CORNERHANDLECOUNT, 20);
+        assert_eq!(CHROME_HEADER_OFFSET_PATHVERTEXCOUNT, 22);
+        assert_eq!(CHROME_HEADER_OFFSET_MEASURELINECOUNT, 24);
+        assert_eq!(CHROME_MEASURE_LINE_OFFSET_X1, 0);
+        assert_eq!(CHROME_MEASURE_LINE_OFFSET_X2, 8);
+        assert_eq!(CHROME_MEASURE_LINE_OFFSET_FLAGS, 16);
+        assert_eq!(CHROME_MEASURE_LINE_FLAG_START_TICK, 0x01);
+        assert_eq!(CHROME_MEASURE_LINE_FLAG_END_TICK, 0x02);
         assert_eq!(CHROME_CORNER_HANDLE_OFFSET_ROTATION, 16);
         assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R0, 20);
         assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R3, 32);

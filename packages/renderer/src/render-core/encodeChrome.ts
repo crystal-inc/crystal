@@ -13,6 +13,9 @@ import {
   CHROME_LABEL_RECORD_SIZE,
   CHROME_MARQUEE_OFFSETS,
   CHROME_MARQUEE_RECT_SIZE,
+  CHROME_MEASURE_LINE_FLAGS,
+  CHROME_MEASURE_LINE_OFFSETS,
+  CHROME_MEASURE_LINE_RECORD_SIZE,
   CHROME_PATH_VERTEX_FLAGS,
   CHROME_PATH_VERTEX_OFFSETS,
   CHROME_PATH_VERTEX_RECORD_SIZE,
@@ -37,11 +40,12 @@ import { assertU16Count } from './encodeSections';
  * selection records, `snapLineCount` snap-line records, marquee rect IF
  * `flags.hasMarquee`, hover rect IF `flags.hasHover`, `labelCount` label records,
  * `cursorCount` cursor records, `cornerHandleCount` corner-handle records,
- * `pathVertexCount` path-vertex records, then ONE trailing UTF-8 blob holding each
- * label's text then each cursor's name in record order (slice = its `textByteLen`
- * / `nameByteLen`). Corner-handle AND path-vertex records carry NO blob content —
- * they sit after the cursors, before the blob (corner handles first, then path
- * vertices).
+ * `pathVertexCount` path-vertex records, `measureLineCount` measure-line records,
+ * then ONE trailing UTF-8 blob holding each label's text then each cursor's name in
+ * record order (slice = its `textByteLen` / `nameByteLen`). Corner-handle,
+ * path-vertex, AND measure-line records carry NO blob content — they sit after the
+ * cursors, before the blob (corner handles, then path vertices, then measure
+ * lines).
  *
  * Two-pass like the section encoders: `measureChrome` sizes the buffer, then
  * `encodeChrome` writes it and returns the END offset. All multi-byte values are
@@ -154,6 +158,23 @@ export interface FlatPathVertex {
   hasOut: boolean;
 }
 
+/**
+ * One live-measurement dimension line (7c.2): a PURE WORLD segment between the
+ * dragged box's edge and its nearest neighbor / parent edge, with optional short
+ * perpendicular end-ticks. The render-core chrome pass projects the endpoints +
+ * draws the 1px red segment + constant-px ticks. The distance NUMBER is a SEPARATE
+ * red `FlatChromeLabel` anchored at the segment midpoint (the existing label path),
+ * NOT part of this record.
+ */
+export interface FlatMeasureLine {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  startTick: boolean;
+  endTick: boolean;
+}
+
 /** The full chrome snapshot for one frame — mirrors the Rust `ChromeState`. */
 export interface FlatChromeState {
   selection: FlatChromeSelection[];
@@ -168,6 +189,8 @@ export interface FlatChromeState {
   cornerHandles: FlatCornerHandles[];
   /** Path-edit overlay vertices for the single node being edited (empty otherwise). */
   pathVertices: FlatPathVertex[];
+  /** Live-measurement dimension lines for the active drag (empty otherwise). */
+  measureLines: FlatMeasureLine[];
   /** Theme selection accent color, 0xRRGGBBAA straight. */
   selectionColor: number;
   /** Theme primary accent color, 0xRRGGBBAA straight. */
@@ -192,6 +215,7 @@ export function measureChrome(state: FlatChromeState): number {
   size += state.cursors.length * CHROME_CURSOR_RECORD_SIZE;
   size += state.cornerHandles.length * CHROME_CORNER_HANDLE_RECORD_SIZE;
   size += state.pathVertices.length * CHROME_PATH_VERTEX_RECORD_SIZE;
+  size += state.measureLines.length * CHROME_MEASURE_LINE_RECORD_SIZE;
   for (const label of state.labels) size += utf8ByteLength(label.text);
   for (const cursor of state.cursors) size += utf8ByteLength(cursor.name);
   return size;
@@ -234,6 +258,11 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
   view.setUint16(
     off + CHROME_HEADER_OFFSETS.pathVertexCount,
     assertU16Count(state.pathVertices.length, 'chrome path vertex'),
+    true,
+  );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.measureLineCount,
+    assertU16Count(state.measureLines.length, 'chrome measure line'),
     true,
   );
   let flags = 0;
@@ -302,7 +331,8 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     state.labels.length * CHROME_LABEL_RECORD_SIZE +
     state.cursors.length * CHROME_CURSOR_RECORD_SIZE +
     state.cornerHandles.length * CHROME_CORNER_HANDLE_RECORD_SIZE +
-    state.pathVertices.length * CHROME_PATH_VERTEX_RECORD_SIZE;
+    state.pathVertices.length * CHROME_PATH_VERTEX_RECORD_SIZE +
+    state.measureLines.length * CHROME_MEASURE_LINE_RECORD_SIZE;
 
   for (const label of state.labels) {
     const bytes = utf8Encoder.encode(label.text);
@@ -373,6 +403,20 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     view.setUint8(off + CHROME_PATH_VERTEX_OFFSETS.flags, recFlags);
     // _pad u8x3 stays zero.
     off += CHROME_PATH_VERTEX_RECORD_SIZE;
+  }
+
+  // -- measure-line records (no blob content; after path vertices, before blob) --
+  for (const ml of state.measureLines) {
+    view.setFloat32(off + CHROME_MEASURE_LINE_OFFSETS.x1, ml.x1, true);
+    view.setFloat32(off + CHROME_MEASURE_LINE_OFFSETS.y1, ml.y1, true);
+    view.setFloat32(off + CHROME_MEASURE_LINE_OFFSETS.x2, ml.x2, true);
+    view.setFloat32(off + CHROME_MEASURE_LINE_OFFSETS.y2, ml.y2, true);
+    let recFlags = 0;
+    if (ml.startTick) recFlags |= CHROME_MEASURE_LINE_FLAGS.START_TICK;
+    if (ml.endTick) recFlags |= CHROME_MEASURE_LINE_FLAGS.END_TICK;
+    view.setUint8(off + CHROME_MEASURE_LINE_OFFSETS.flags, recFlags);
+    // _pad u8x3 stays zero.
+    off += CHROME_MEASURE_LINE_RECORD_SIZE;
   }
 
   // `blobOff` is now at the end of the buffer (= start + measureChrome).

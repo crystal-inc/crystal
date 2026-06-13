@@ -41,15 +41,18 @@ import {
   CHROME_LABEL_RECORD_SIZE,
   CHROME_CURSOR_RECORD_SIZE,
   CHROME_CORNER_HANDLE_RECORD_SIZE,
+  CHROME_MEASURE_LINE_RECORD_SIZE,
   CHROME_HEADER_OFFSETS,
   CHROME_SELECTION_OFFSETS,
   CHROME_SNAP_LINE_OFFSETS,
   CHROME_LABEL_OFFSETS,
   CHROME_CURSOR_OFFSETS,
   CHROME_CORNER_HANDLE_OFFSETS,
+  CHROME_MEASURE_LINE_OFFSETS,
   CHROME_HEADER_FLAGS,
   CHROME_SELECTION_FLAGS,
   CHROME_LABEL_FLAGS,
+  CHROME_MEASURE_LINE_FLAGS,
   HANDLE_FLAG_IN,
   HANDLE_FLAG_OUT,
   ZOOM_LADDER,
@@ -155,7 +158,7 @@ describe('delta layout v2', () => {
     expect(SNAP_AXES).toEqual({ x: 0, y: 1 });
     // Fixed-record sizes — the trailing UTF-8 blob (label texts + cursor names)
     // is variable and hand-walked, indexed by each record's *ByteLen.
-    expect(CHROME_HEADER_SIZE).toBe(24);
+    expect(CHROME_HEADER_SIZE).toBe(28);
     expect(CHROME_SELECTION_RECORD_SIZE).toBe(24);
     expect(CHROME_SNAP_LINE_RECORD_SIZE).toBe(8);
     expect(CHROME_MARQUEE_RECT_SIZE).toBe(16);
@@ -163,10 +166,17 @@ describe('delta layout v2', () => {
     expect(CHROME_LABEL_RECORD_SIZE).toBe(32);
     expect(CHROME_CURSOR_RECORD_SIZE).toBe(16);
     expect(CHROME_CORNER_HANDLE_RECORD_SIZE).toBe(36);
+    expect(CHROME_MEASURE_LINE_RECORD_SIZE).toBe(20);
     expect(CHROME_HEADER_OFFSETS.flags).toBe(8);
     expect(CHROME_HEADER_OFFSETS.selectionColor).toBe(12);
     expect(CHROME_HEADER_OFFSETS.primaryColor).toBe(16);
     expect(CHROME_HEADER_OFFSETS.cornerHandleCount).toBe(20);
+    expect(CHROME_HEADER_OFFSETS.pathVertexCount).toBe(22);
+    expect(CHROME_HEADER_OFFSETS.measureLineCount).toBe(24);
+    expect(CHROME_MEASURE_LINE_OFFSETS.x1).toBe(0);
+    expect(CHROME_MEASURE_LINE_OFFSETS.x2).toBe(8);
+    expect(CHROME_MEASURE_LINE_OFFSETS.flags).toBe(16);
+    expect(CHROME_MEASURE_LINE_FLAGS).toEqual({ START_TICK: 0x01, END_TICK: 0x02 });
     expect(CHROME_CORNER_HANDLE_OFFSETS.rotation).toBe(16);
     expect(CHROME_CORNER_HANDLE_OFFSETS.r0).toBe(20);
     expect(CHROME_CORNER_HANDLE_OFFSETS.r3).toBe(32);

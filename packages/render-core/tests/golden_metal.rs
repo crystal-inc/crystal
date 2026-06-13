@@ -138,6 +138,12 @@ mod metal_golden {
             .join("chrome_labels.png")
     }
 
+    fn chrome_measure_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("chrome_measure.png")
+    }
+
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
     /// when no system-default Metal device is available (headless CI box).
     fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
@@ -743,6 +749,41 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_chrome_labels: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// 7c.2: the LIVE-MEASUREMENT chrome — Figma-style red dimension lines from a
+    /// dragged box to its nearest sibling/parent edges, each with a red distance
+    /// number at the midpoint + short perpendicular end-ticks. Renders three
+    /// measurement segments (left sibling, top sibling, right parent edge) + their
+    /// numbers via the production `paint_chrome` at dpr 2 and compares against the
+    /// committed golden. Proves the engine draws red 1px segments, constant-px end-
+    /// ticks, and the red numbers; the COMPUTE lives in the engine
+    /// (`computeMeasurements`, TS-unit-tested).
+    #[test]
+    fn golden_chrome_measure() {
+        let Some(png) = render_offscreen(render_core::testing::draw_chrome_measure) else {
+            eprintln!(
+                "golden_chrome_measure: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = chrome_measure_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_chrome_measure: wrote baseline to {}", path.display());
             return;
         }
 

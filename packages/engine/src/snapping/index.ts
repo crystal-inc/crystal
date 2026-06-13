@@ -7,3 +7,5 @@ export { computeResizeSnap } from './computeResizeSnap';
 export { getFreeEdges } from './getFreeEdges';
 export type { FreeEdges, ResizeSnapResult, ResizeCandidate, SnapCandidate, XKey, YKey } from './types';
 export { getSnapTargets } from './getSnapTargets';
+export { computeMeasurements } from './computeMeasurements';
+export type { Measurement } from './computeMeasurements';
