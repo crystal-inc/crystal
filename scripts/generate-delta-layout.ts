@@ -54,6 +54,7 @@ type FieldType =
   | "u8"
   | "u16"
   | "u32"
+  | "i32"
   | "f32"
   | "u8x3"
   | "u8x4"
@@ -70,6 +71,7 @@ const TYPE_SIZE: Record<FieldType, number> = {
   u8: 1,
   u16: 2,
   u32: 4,
+  i32: 4,
   f32: 4,
   u8x3: 3,
   u8x4: 4,
@@ -167,6 +169,20 @@ interface SchemaV2 {
   fillRules: Record<string, number>;
   imageFits: Record<string, number>;
   handleFlags: Record<string, number>;
+  textAligns: Record<string, number>;
+  textCases: Record<string, number>;
+  textDecorations: Record<string, number>;
+  lineHeightUnits: Record<string, number>;
+  letterSpacingUnits: Record<string, number>;
+  verticalAligns: Record<string, number>;
+  textTruncations: Record<string, number>;
+  autoResizeModes: Record<string, number>;
+  listStyles: Record<string, number>;
+  textLayout: {
+    containerHeader: Field[];
+    paragraphHeader: Field[];
+    spanRecord: Field[];
+  };
   viewConstants: {
     zoomLadder: number[];
     lodShadows: number;
@@ -186,6 +202,16 @@ const HEADER_V2_SIZE = headerV2.size;
 const RECORD_TAG_V2_SIZE = recordTagV2.size;
 const UPSERT_CORE_SIZE = upsertCoreV2.size;
 const REMOVE_V2_SIZE = removeV2.size;
+
+// TEXT section sub-records — fixed layouts (the trailing UTF-8 blob is variable
+// and hand-walked by the reader). Each lays out back-to-back from offset 0.
+const textContainerHeader = layout(schemaV2.textLayout.containerHeader);
+const textParagraphHeader = layout(schemaV2.textLayout.paragraphHeader);
+const textSpanRecord = layout(schemaV2.textLayout.spanRecord);
+
+const TEXT_CONTAINER_HEADER_SIZE = textContainerHeader.size;
+const TEXT_PARAGRAPH_HEADER_SIZE = textParagraphHeader.size;
+const TEXT_SPAN_RECORD_SIZE = textSpanRecord.size;
 
 const magicBytesV2 = [...schemaV2.magic].map((c) => c.charCodeAt(0));
 const MAGIC_V2_LE =
@@ -248,6 +274,16 @@ function emitTsV2(): string {
     .map(([k, v]) => `export const HANDLE_FLAG_${upperSnake(k)} = ${v};`)
     .join("\n");
 
+  const textContainerOffsets = textContainerHeader.fields
+    .map((f) => `  ${tsKey(f.name)}: ${f.offset},`)
+    .join("\n");
+  const textParagraphOffsets = textParagraphHeader.fields
+    .map((f) => `  ${tsKey(f.name)}: ${f.offset},`)
+    .join("\n");
+  const textSpanOffsets = textSpanRecord.fields
+    .map((f) => `  ${tsKey(f.name)}: ${f.offset},`)
+    .join("\n");
+
   return `${HEADER_V2}
 
 // Magic '${schemaV2.magic}' bytes read little-endian as a u32.
@@ -307,6 +343,63 @@ export const IMAGE_FITS = {
 ${tsDictEntries(schemaV2.imageFits)}
 } as const;
 
+// TEXT section sub-enums (mirror the engine text-schema unions). Shared with
+// the Rust reader through this one schema.
+export const TEXT_ALIGNS = {
+${tsDictEntries(schemaV2.textAligns)}
+} as const;
+
+export const TEXT_CASES = {
+${tsDictEntries(schemaV2.textCases)}
+} as const;
+
+export const TEXT_DECORATIONS = {
+${tsDictEntries(schemaV2.textDecorations)}
+} as const;
+
+export const LINE_HEIGHT_UNITS = {
+${tsDictEntries(schemaV2.lineHeightUnits)}
+} as const;
+
+export const LETTER_SPACING_UNITS = {
+${tsDictEntries(schemaV2.letterSpacingUnits)}
+} as const;
+
+export const VERTICAL_ALIGNS = {
+${tsDictEntries(schemaV2.verticalAligns)}
+} as const;
+
+export const TEXT_TRUNCATIONS = {
+${tsDictEntries(schemaV2.textTruncations)}
+} as const;
+
+export const AUTO_RESIZE_MODES = {
+${tsDictEntries(schemaV2.autoResizeModes)}
+} as const;
+
+export const LIST_STYLES = {
+${tsDictEntries(schemaV2.listStyles)}
+} as const;
+
+// TEXT section fixed-record sizes + field offsets. The section is a container
+// header, then paragraphCount paragraphs (each a header + spanCount spans),
+// then ONE trailing UTF-8 blob the spans index into via [runningOffset, +byteLen).
+export const TEXT_CONTAINER_HEADER_SIZE = ${TEXT_CONTAINER_HEADER_SIZE};
+export const TEXT_PARAGRAPH_HEADER_SIZE = ${TEXT_PARAGRAPH_HEADER_SIZE};
+export const TEXT_SPAN_RECORD_SIZE = ${TEXT_SPAN_RECORD_SIZE};
+
+export const TEXT_CONTAINER_OFFSETS = {
+${textContainerOffsets}
+} as const;
+
+export const TEXT_PARAGRAPH_OFFSETS = {
+${textParagraphOffsets}
+} as const;
+
+export const TEXT_SPAN_OFFSETS = {
+${textSpanOffsets}
+} as const;
+
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 ${handleFlagConsts}
 
@@ -349,6 +442,24 @@ function emitRustV2(): string {
   const vc = schemaV2.viewConstants;
   const ladder = vc.zoomLadder.map(rustF32).join(", ");
 
+  const textContainerOffsetConsts = textContainerHeader.fields
+    .map(
+      (f) =>
+        `pub const TEXT_CONTAINER_OFFSET_${f.name.toUpperCase()}: usize = ${f.offset};`,
+    )
+    .join("\n");
+  const textParagraphOffsetConsts = textParagraphHeader.fields
+    .map(
+      (f) =>
+        `pub const TEXT_PARAGRAPH_OFFSET_${f.name.toUpperCase()}: usize = ${f.offset};`,
+    )
+    .join("\n");
+  const textSpanOffsetConsts = textSpanRecord.fields
+    .map(
+      (f) => `pub const TEXT_SPAN_OFFSET_${f.name.toUpperCase()}: usize = ${f.offset};`,
+    )
+    .join("\n");
+
   return `${HEADER_V2}
 #![allow(dead_code)]
 
@@ -386,6 +497,39 @@ ${rustDictConsts("VERTEX", schemaV2.vertexTypes, "u8")}
 ${rustDictConsts("FILL_RULE", schemaV2.fillRules, "u8")}
 
 ${rustDictConsts("IMAGE_FIT", schemaV2.imageFits, "u8")}
+
+// TEXT section sub-enums (mirror the engine text-schema unions). Shared with
+// the TS writer through this one schema.
+${rustDictConsts("TEXT_ALIGN", schemaV2.textAligns, "u8")}
+
+${rustDictConsts("TEXT_CASE", schemaV2.textCases, "u8")}
+
+${rustDictConsts("TEXT_DECORATION", schemaV2.textDecorations, "u8")}
+
+${rustDictConsts("LINE_HEIGHT_UNIT", schemaV2.lineHeightUnits, "u8")}
+
+${rustDictConsts("LETTER_SPACING_UNIT", schemaV2.letterSpacingUnits, "u8")}
+
+${rustDictConsts("VERTICAL_ALIGN", schemaV2.verticalAligns, "u8")}
+
+${rustDictConsts("TEXT_TRUNCATION", schemaV2.textTruncations, "u8")}
+
+${rustDictConsts("AUTO_RESIZE", schemaV2.autoResizeModes, "u8")}
+
+${rustDictConsts("LIST_STYLE", schemaV2.listStyles, "u8")}
+
+// TEXT section fixed-record sizes + field offsets. The section is a container
+// header, then paragraphCount paragraphs (each a header + spanCount spans),
+// then ONE trailing UTF-8 blob the spans index into via [runningOffset, +byteLen).
+pub const TEXT_CONTAINER_HEADER_SIZE: usize = ${TEXT_CONTAINER_HEADER_SIZE};
+pub const TEXT_PARAGRAPH_HEADER_SIZE: usize = ${TEXT_PARAGRAPH_HEADER_SIZE};
+pub const TEXT_SPAN_RECORD_SIZE: usize = ${TEXT_SPAN_RECORD_SIZE};
+
+${textContainerOffsetConsts}
+
+${textParagraphOffsetConsts}
+
+${textSpanOffsetConsts}
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 ${rustDictConsts("HANDLE_FLAG", schemaV2.handleFlags, "u8")}
@@ -436,6 +580,24 @@ mod tests {
         assert_eq!(BLEND_LUMINOSITY, 16);
         assert_eq!(SECTION_BIT_FILLS, 1);
         assert_eq!(SECTION_BIT_IMAGE, 32);
+        assert_eq!(SECTION_BIT_TEXT, 64);
+        assert_eq!(TEXT_ALIGN_JUSTIFY, 3);
+        assert_eq!(TEXT_CASE_SMALL_CAPS, 4);
+        assert_eq!(TEXT_DECORATION_UNDERLINE_STRIKE, 3);
+        assert_eq!(LINE_HEIGHT_UNIT_PERCENT, 2);
+        assert_eq!(LETTER_SPACING_UNIT_PERCENT, 1);
+        assert_eq!(VERTICAL_ALIGN_BOTTOM, 2);
+        assert_eq!(TEXT_TRUNCATION_ENDING, 1);
+        assert_eq!(AUTO_RESIZE_AUTO_BOTH, 3);
+        assert_eq!(LIST_STYLE_UPPER_ROMAN, 8);
+        assert_eq!(TEXT_CONTAINER_HEADER_SIZE, 12);
+        assert_eq!(TEXT_PARAGRAPH_HEADER_SIZE, 16);
+        assert_eq!(TEXT_SPAN_RECORD_SIZE, 52);
+        assert_eq!(TEXT_CONTAINER_OFFSET_PARAGRAPHCOUNT, 8);
+        assert_eq!(TEXT_PARAGRAPH_OFFSET_PARAGRAPHSPACING, 4);
+        assert_eq!(TEXT_SPAN_OFFSET_BYTELEN, 8);
+        assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
+        assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         assert_eq!(STROKE_POSITION_CENTER, 0);
         assert_eq!(STROKE_POSITION_INSIDE, 1);
         assert_eq!(STROKE_POSITION_OUTSIDE, 2);
