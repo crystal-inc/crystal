@@ -22,7 +22,7 @@
 
 use crate::scene::paint_data::{
     AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase,
-    TextDecoration as Deco,
+    TextDecoration as Deco, TextTruncation,
 };
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 use crate::text::fonts::{font_style, FontStore};
@@ -88,6 +88,11 @@ pub struct CachedText {
     /// The constraint width the paragraphs were laid out at. A change to the
     /// node's box width forces a re-layout (wrapping depends on it).
     pub box_w: f32,
+    /// The box HEIGHT the paragraphs were laid out at (B.8). Only consulted for
+    /// `Ending` truncation (the height-fit line budget depends on it), but stored
+    /// unconditionally so the pre-pass can key staleness on it — a box-height
+    /// change re-lays-out a truncated node. `f32::MAX` for non-truncated nodes.
+    pub box_h: f32,
     /// One laid-out paragraph per logical paragraph, in document order.
     pub paragraphs: Vec<Paragraph>,
     /// Cumulative block-axis (y) offset of each paragraph's top. B.6 adds
@@ -140,64 +145,212 @@ pub fn layout_width(mode: AutoResize, box_w: f32) -> f32 {
     }
 }
 
-/// PRE-PASS (EXPENSIVE): lay out `text` at constraint width `box_w`, stamping
-/// `version` onto the result. Builds + lays out one `SkParagraph` per logical
-/// paragraph. Call ONLY when a node's cache is missing or stale — NEVER from
-/// `paint_text`.
-pub fn layout_text(fonts: &FontStore, text: &TextData, box_w: f32, version: u64) -> CachedText {
-    let mut paragraphs = Vec::with_capacity(text.paragraphs.len());
-    let mut block_offsets = Vec::with_capacity(text.paragraphs.len());
-    let mut x_origins = Vec::with_capacity(text.paragraphs.len());
-    let mut prefixes = Vec::with_capacity(text.paragraphs.len());
-    let mut decoration_overlays = Vec::new();
-    let mut block_y = 0.0_f32;
+/// PRE-PASS (EXPENSIVE): lay out `text` at constraint width `box_w` × `box_h`,
+/// stamping `version` onto the result. Builds + lays out one `SkParagraph` per
+/// logical paragraph. Call ONLY when a node's cache is missing or stale — NEVER
+/// from `paint_text`.
+///
+/// TRUNCATION (B.8): when `text.truncation == Ending`, the layout is a TWO-PASS
+/// fit. Pass 1 lays out every paragraph unbounded (as before) to learn each
+/// paragraph's line count + height; from those we derive a NODE-LEVEL line
+/// budget = `min(max_lines, lines-that-fit-in-box_h).max(1)`. Pass 2 distributes
+/// the budget across paragraphs in order — paragraphs fully within the budget are
+/// kept as-is, the paragraph where the budget runs out is REBUILT with
+/// `set_max_lines(remaining) + set_ellipsis("…")` and re-laid-out (so the "…"
+/// lands on its last visible line), and paragraphs entirely beyond the budget are
+/// DROPPED from the cache. With `truncation == None` this reduces to the original
+/// single-pass behavior (the common case + every non-truncated node — they get
+/// `box_h` but ignore it). The truncated paragraphs are what's cached, so
+/// `paint_text` stays layout-free.
+pub fn layout_text(
+    fonts: &FontStore,
+    text: &TextData,
+    box_w: f32,
+    box_h: f32,
+    version: u64,
+) -> CachedText {
+    // PASS 1 — lay out every paragraph at its full (unbudgeted) line count.
+    let mut laid = Vec::with_capacity(text.paragraphs.len());
     for (pi, para) in text.paragraphs.iter().enumerate() {
-        // Inter-paragraph spacing: a gap ABOVE every paragraph but the first.
-        if pi > 0 {
-            block_y += para.paragraph_spacing;
-        }
-        // First-line indent (left-aligned paragraphs only — indent has no meaning
-        // for center/right/justify) plus the list gutter. Both narrow the layout
-        // width so the body wraps inside the reduced column.
-        let indent = if matches!(para.align, TextAlign::Left) {
-            para.paragraph_indent
+        laid.push(lay_out_paragraph(fonts, para, pi, box_w, None));
+    }
+
+    // Compute the node-level line budget for Ending truncation, then re-fit any
+    // paragraph that straddles / overruns the budget. `None` (no truncation) skips
+    // the whole pass — the laid paragraphs from pass 1 are final.
+    if matches!(text.truncation, TextTruncation::Ending) {
+        apply_truncation(fonts, text, box_w, box_h, &mut laid);
+    }
+
+    assemble(version, box_w, box_h, laid)
+}
+
+/// One paragraph laid out, plus the geometry `layout_text` derives from it. Kept
+/// internal — `layout_text` stacks these into the public `CachedText`.
+struct LaidParagraph {
+    paragraph: Paragraph,
+    /// Index of the source paragraph (used by decoration overlays).
+    source_index: usize,
+    x_origin: f32,
+    prefix: Option<ListPrefix>,
+    /// Inter-paragraph gap ABOVE this paragraph (0 for the first).
+    gap_above: f32,
+    /// Decoration overlays measured against THIS layout (re-measured on re-fit).
+    overlays: Vec<DecorationOverlay>,
+}
+
+/// The effective layout width of a paragraph: `box_w` minus its first-line indent
+/// (left-aligned only) and its list gutter. Both narrow the column so the body
+/// wraps inside the reduced width. Returns `(indent + gutter, available_width)`.
+fn paragraph_inset(para: &TextParagraph, box_w: f32) -> (f32, f32) {
+    let indent = if matches!(para.align, TextAlign::Left) {
+        para.paragraph_indent
+    } else {
+        0.0
+    };
+    let li = list_indent(para);
+    let avail = (box_w - indent - li).max(1.0);
+    (indent + li, avail)
+}
+
+/// Build + lay out ONE paragraph at constraint width derived from `box_w`,
+/// capping it at `max_lines` (with an ellipsis on the last visible line) when
+/// `Some`. Derives the x origin, list marker, and decoration overlays. The
+/// inter-paragraph gap-above is recorded so the stack in `assemble` can place it.
+fn lay_out_paragraph(
+    fonts: &FontStore,
+    para: &TextParagraph,
+    source_index: usize,
+    box_w: f32,
+    max_lines: Option<usize>,
+) -> LaidParagraph {
+    let (x_origin, avail) = paragraph_inset(para, box_w);
+    let mut paragraph = build_paragraph(fonts, para, avail, max_lines);
+    paragraph.layout(avail);
+
+    // D5: measure the self-painted offset-underline segments against THIS layout.
+    let mut overlays = Vec::new();
+    collect_decoration_overlays(&paragraph, para, source_index, &mut overlays);
+
+    // Marker geometry: gutter inline x, body first-line baseline (0.7× size).
+    let first_span = para.spans.first();
+    let body_font_size = first_span.map(|s| s.font_size).unwrap_or(16.0);
+    let body_color = first_span.map(|s| s.color).unwrap_or(0x000000FF);
+    let baseline_y = paragraph
+        .get_line_metrics_at(0)
+        .map(|m| m.baseline as f32)
+        .unwrap_or(body_font_size * 0.8);
+    let li = list_indent(para);
+    let indent = x_origin - li;
+    let prefix = list_prefix(para).map(|glyph| ListPrefix {
+        glyph,
+        x: indent + li / 3.0,
+        baseline_y,
+        font_size: body_font_size * 0.7,
+        color: body_color,
+    });
+
+    LaidParagraph {
+        paragraph,
+        source_index,
+        x_origin,
+        prefix,
+        gap_above: if source_index > 0 {
+            para.paragraph_spacing
         } else {
             0.0
-        };
-        let li = list_indent(para);
-        let avail = (box_w - indent - li).max(1.0);
-        let mut paragraph = build_paragraph(fonts, para, avail);
-        paragraph.layout(avail);
-        // D5: for any run carrying an explicit `decoration_offset` + underline,
-        // Skia's underline was suppressed in `span_to_text_style` — measure the
-        // run's painted extent now (cached) so `paint_text` can draw it itself.
-        collect_decoration_overlays(&paragraph, para, pi, &mut decoration_overlays);
-        // Marker geometry: it sits in the gutter (inline x = `li`), on the body's
-        // first-line baseline so it aligns with the text it precedes. The marker
-        // is rendered slightly smaller than the body (0.7×) — captured here so
-        // `paint_text` lays out the 1–3 marker glyphs without touching the scene.
-        let first_span = para.spans.first();
-        let body_font_size = first_span.map(|s| s.font_size).unwrap_or(16.0);
-        let body_color = first_span.map(|s| s.color).unwrap_or(0x000000FF);
-        let baseline_y = paragraph
-            .get_line_metrics_at(0)
-            .map(|m| m.baseline as f32)
-            // Empty paragraph (no lines) → approximate with the font ascent.
-            .unwrap_or(body_font_size * 0.8);
-        x_origins.push(indent + li);
-        prefixes.push(list_prefix(para).map(|glyph| ListPrefix {
-            glyph,
-            // The marker sits INSIDE the gutter [indent, indent+li), left of the
-            // body text (which starts at indent+li). Place it a third of the way
-            // into the gutter so a wider numeral still clears the body column.
-            x: indent + li / 3.0,
-            baseline_y,
-            font_size: body_font_size * 0.7,
-            color: body_color,
-        }));
+        },
+        overlays,
+    }
+}
+
+/// Apply Ending truncation IN PLACE on the pass-1 paragraphs. Computes the
+/// node-level line budget from the pass-1 line counts + heights, then distributes
+/// it: full paragraphs kept, the straddling paragraph re-fit with an ellipsis,
+/// the rest dropped.
+///
+/// MULTI-PARAGRAPH BEHAVIOR (documented choice): the budget is a single line
+/// count shared across the stacked paragraphs, consumed in document order — so a
+/// node with several short paragraphs ellipsizes on whichever paragraph the line
+/// budget runs out in, and later paragraphs vanish entirely. The
+/// height-fit count walks the SAME stacked heights the paint uses (each
+/// paragraph's measured height plus its gap-above), so the cut lands where the
+/// box actually overflows. Single-paragraph nodes (the common case) reduce to
+/// `set_max_lines(budget) + set_ellipsis` on the one paragraph.
+fn apply_truncation(
+    fonts: &FontStore,
+    text: &TextData,
+    box_w: f32,
+    box_h: f32,
+    laid: &mut Vec<LaidParagraph>,
+) {
+    // Lines that fit in the fixed box height: walk the stacked paragraphs adding
+    // each line's height (+ the gap above each paragraph) until the box is full.
+    let mut lines_fit_in_height = 0usize;
+    let mut acc_h = 0.0_f32;
+    'outer: for lp in laid.iter() {
+        acc_h += lp.gap_above;
+        for m in lp.paragraph.get_line_metrics() {
+            if acc_h + m.height as f32 > box_h {
+                break 'outer;
+            }
+            acc_h += m.height as f32;
+            lines_fit_in_height += 1;
+        }
+    }
+
+    let max_lines = text.max_lines.map(|n| n as usize).unwrap_or(usize::MAX);
+    let budget = max_lines.min(lines_fit_in_height).max(1);
+
+    // Distribute the budget across paragraphs in order.
+    let mut remaining = budget;
+    let mut kept: Vec<LaidParagraph> = Vec::with_capacity(laid.len());
+    for lp in laid.drain(..) {
+        if remaining == 0 {
+            // Budget exhausted — this and every later paragraph is dropped.
+            break;
+        }
+        let line_count = lp.paragraph.get_line_metrics().len();
+        if line_count <= remaining {
+            // Fits whole — keep it and consume its lines.
+            remaining -= line_count;
+            kept.push(lp);
+        } else {
+            // The budget runs out inside this paragraph: re-fit it capped at the
+            // remaining budget with an ellipsis on the last visible line, then
+            // stop (every later paragraph is beyond the budget).
+            let para = &text.paragraphs[lp.source_index];
+            let refit = lay_out_paragraph(fonts, para, lp.source_index, box_w, Some(remaining));
+            kept.push(refit);
+            break;
+        }
+    }
+    *laid = kept;
+}
+
+/// Stack the laid-out paragraphs into the public `CachedText` — compute block
+/// offsets (gap-above + measured height), the widest content, and gather the
+/// per-paragraph fields. The same for the truncated and non-truncated paths.
+fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> CachedText {
+    let mut paragraphs = Vec::with_capacity(laid.len());
+    let mut block_offsets = Vec::with_capacity(laid.len());
+    let mut x_origins = Vec::with_capacity(laid.len());
+    let mut prefixes = Vec::with_capacity(laid.len());
+    let mut decoration_overlays = Vec::new();
+    let mut block_y = 0.0_f32;
+    // Overlays carry the SOURCE paragraph index; after dropping/reordering on
+    // truncation they must point at the cache slot, so remap source → slot.
+    for (slot, mut lp) in laid.into_iter().enumerate() {
+        block_y += lp.gap_above;
+        for ov in lp.overlays.iter_mut() {
+            ov.paragraph = slot;
+        }
+        decoration_overlays.append(&mut lp.overlays);
+        x_origins.push(lp.x_origin);
+        prefixes.push(lp.prefix);
         block_offsets.push(block_y);
-        block_y += paragraph.height();
-        paragraphs.push(paragraph);
+        block_y += lp.paragraph.height();
+        paragraphs.push(lp.paragraph);
     }
     // Widest unwrapped content across paragraphs — drives auto-width sizing and
     // the C.2 read-back. The paragraph's own x origin (indent + list gutter)
@@ -210,6 +363,7 @@ pub fn layout_text(fonts: &FontStore, text: &TextData, box_w: f32, version: u64)
     CachedText {
         version,
         box_w,
+        box_h,
         paragraphs,
         block_offsets,
         x_origins,
@@ -523,8 +677,15 @@ fn title_case_with_map(src: &str) -> (String, Vec<u32>) {
 /// span pushes its own `TextStyle` so per-run font/size/color apply. The
 /// paragraph's `align` maps to the Skia `TextAlign` (B.3) so Left/Center/Right
 /// position the line within `box_w` and Justify stretches inter-word slack on
-/// every line but the last.
-fn build_paragraph(fonts: &FontStore, para: &TextParagraph, _box_w: f32) -> Paragraph {
+/// every line but the last. When `max_lines` is `Some`, the paragraph is capped
+/// at that many lines with an ellipsis ("…") on the last visible line (B.8
+/// truncation) — Skia trims the overflow + appends the ellipsis at layout time.
+fn build_paragraph(
+    fonts: &FontStore,
+    para: &TextParagraph,
+    _box_w: f32,
+    max_lines: Option<usize>,
+) -> Paragraph {
     use skia_safe::textlayout::TextAlign as SkAlign;
     let mut pstyle = ParagraphStyle::new();
     pstyle.set_text_align(match para.align {
@@ -533,6 +694,12 @@ fn build_paragraph(fonts: &FontStore, para: &TextParagraph, _box_w: f32) -> Para
         crate::scene::paint_data::TextAlign::Right => SkAlign::Right,
         crate::scene::paint_data::TextAlign::Justify => SkAlign::Justify,
     });
+    // B.8: cap + ellipsize. `set_max_lines` trims the laid-out lines and
+    // `set_ellipsis` makes Skia place "…" on the last visible line.
+    if let Some(n) = max_lines {
+        pstyle.set_max_lines(n);
+        pstyle.set_ellipsis("\u{2026}");
+    }
     // `new` takes `impl Into<FontCollection>`; the collection is ref-counted, so
     // a clone is cheap and shares the underlying provider (spike-proven shape).
     let mut builder = ParagraphBuilder::new(&pstyle, fonts.collection().clone());
@@ -769,7 +936,7 @@ mod tests {
             paragraphs: vec![bullet],
             ..Default::default()
         };
-        let cached = layout_text(&fonts, &text, 400.0, 1);
+        let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1);
         // Body text is pushed right into the column past the gutter.
         assert_eq!(cached.x_origins[0], 24.0);
         let prefix = cached.prefixes[0].as_ref().expect("bullet prefix");
@@ -791,7 +958,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let cached = layout_text(&fonts, &text, 400.0, 1);
+        let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1);
         // The second paragraph's top is its first-paragraph height PLUS the gap.
         let first_height = cached.block_offsets[1] - 30.0;
         assert!(first_height > 0.0);
@@ -838,7 +1005,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let cached = layout_text(&fonts, &text, 1000.0, 7);
+        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 7);
 
         assert_eq!(cached.version, 7);
         assert_eq!(cached.box_w, 1000.0);
@@ -856,7 +1023,7 @@ mod tests {
     #[test]
     fn empty_text_lays_out_to_zero_paragraphs() {
         let fonts = FontStore::with_bundled();
-        let cached = layout_text(&fonts, &TextData::default(), 500.0, 1);
+        let cached = layout_text(&fonts, &TextData::default(), 500.0, f32::MAX, 1);
         assert!(cached.paragraphs.is_empty());
         assert_eq!(cached.total_height, 0.0);
     }
@@ -875,8 +1042,100 @@ mod tests {
             )])],
             ..Default::default()
         };
-        let wide = layout_text(&fonts, &text, 2000.0, 1);
-        let narrow = layout_text(&fonts, &text, 120.0, 1);
+        let wide = layout_text(&fonts, &text, 2000.0, f32::MAX, 1);
+        let narrow = layout_text(&fonts, &text, 120.0, f32::MAX, 1);
         assert!(narrow.total_height > wide.total_height);
+    }
+
+    fn long_paragraph() -> TextData {
+        paragraph_text(paragraph(vec![span(
+            "The quick brown fox jumps over the lazy dog and keeps running far past the box edge",
+            "inter-400-normal",
+            18.0,
+            0x000000FF,
+        )]))
+    }
+
+    fn paragraph_text(p: TextParagraph) -> TextData {
+        TextData {
+            paragraphs: vec![p],
+            ..Default::default()
+        }
+    }
+
+    fn line_count(cached: &CachedText) -> usize {
+        cached
+            .paragraphs
+            .iter()
+            .map(|p| p.get_line_metrics().len())
+            .sum()
+    }
+
+    #[test]
+    fn ending_truncation_caps_lines_at_max_lines() {
+        let fonts = FontStore::with_bundled();
+        let mut text = long_paragraph();
+        text.truncation = TextTruncation::Ending;
+        text.max_lines = Some(2);
+        // Tall box → height never limits; the maxLines cap drives the budget.
+        let cached = layout_text(&fonts, &text, 160.0, 1000.0, 1);
+        assert_eq!(line_count(&cached), 2);
+    }
+
+    #[test]
+    fn ending_truncation_caps_lines_at_box_height() {
+        let fonts = FontStore::with_bundled();
+        let mut text = long_paragraph();
+        text.truncation = TextTruncation::Ending;
+        text.max_lines = None;
+        // Lay out unbounded first to learn the per-line height, then pick a box
+        // height that fits exactly 3 lines and assert the cut lands there.
+        let unbounded = layout_text(&fonts, &text, 160.0, f32::MAX, 1);
+        let line_h = unbounded.total_height / line_count(&unbounded) as f32;
+        assert!(line_count(&unbounded) > 3, "needs to overflow 3 lines");
+        let box_h = line_h * 3.0 + line_h * 0.5; // room for 3 lines, not 4
+        let cached = layout_text(&fonts, &text, 160.0, box_h, 1);
+        assert_eq!(line_count(&cached), 3);
+    }
+
+    #[test]
+    fn no_truncation_ignores_box_height() {
+        // truncation == None → box_h is irrelevant; a tiny box keeps every line.
+        let fonts = FontStore::with_bundled();
+        let text = long_paragraph();
+        let tall = layout_text(&fonts, &text, 160.0, f32::MAX, 1);
+        let tiny = layout_text(&fonts, &text, 160.0, 1.0, 1);
+        assert_eq!(line_count(&tall), line_count(&tiny));
+    }
+
+    #[test]
+    fn ending_truncation_budget_is_at_least_one_line() {
+        // A zero-height box would compute a 0-line budget; `.max(1)` keeps one
+        // line (with the ellipsis) rather than dropping the text entirely.
+        let fonts = FontStore::with_bundled();
+        let mut text = long_paragraph();
+        text.truncation = TextTruncation::Ending;
+        text.max_lines = None;
+        let cached = layout_text(&fonts, &text, 160.0, 0.0, 1);
+        assert_eq!(line_count(&cached), 1);
+    }
+
+    #[test]
+    fn ending_truncation_distributes_budget_across_paragraphs() {
+        // Three single-line paragraphs, budget of 2 → first two kept, third
+        // dropped from the cache.
+        let fonts = FontStore::with_bundled();
+        let mut text = TextData {
+            paragraphs: vec![
+                paragraph(vec![span("one", "inter-400-normal", 18.0, 0x000000FF)]),
+                paragraph(vec![span("two", "inter-400-normal", 18.0, 0x000000FF)]),
+                paragraph(vec![span("three", "inter-400-normal", 18.0, 0x000000FF)]),
+            ],
+            ..Default::default()
+        };
+        text.truncation = TextTruncation::Ending;
+        text.max_lines = Some(2);
+        let cached = layout_text(&fonts, &text, 400.0, 1000.0, 1);
+        assert_eq!(cached.paragraphs.len(), 2);
     }
 }
