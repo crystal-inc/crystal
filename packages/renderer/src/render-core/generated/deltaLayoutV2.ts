@@ -237,9 +237,12 @@ export const SNAP_AXES = {
 // then selectionCount selection records, snapLineCount snap-line records, an
 // optional marquee rect (flags.hasMarquee), an optional hover rect
 // (flags.hasHover), labelCount label records, cursorCount cursor records,
-// cornerHandleCount corner-handle records, then ONE trailing UTF-8 blob the
-// label/cursor records index into by *ByteLen. Corner-handle records carry no
-// blob content (they sit before the blob, after the cursors).
+// cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
+// measureLineCount measure-line records, remoteSelectionCount remote-selection
+// records, then ONE trailing UTF-8 blob the label/cursor records index into by
+// *ByteLen. Corner-handle, path-vertex, measure-line, AND remote-selection
+// records carry no blob content (they sit before the blob, after the cursors —
+// corner handles, then path vertices, then measure lines, then remote selections).
 export const CHROME_HEADER_SIZE = 28;
 export const CHROME_SELECTION_RECORD_SIZE = 24;
 export const CHROME_SNAP_LINE_RECORD_SIZE = 8;

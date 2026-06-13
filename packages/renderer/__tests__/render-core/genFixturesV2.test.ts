@@ -590,7 +590,10 @@ function buildChromeState(): FlatChromeState {
       { axis: 1, value: 42 },
     ],
     marquee: { x: 5, y: 6, w: 7, h: 8 },
-    hover: null,
+    // A populated hover box (rotation in RADIANS) — exercises the hover record
+    // POPULATED across the wire, closing the one offset-drift blind spot where
+    // only its ABSENCE was previously tested.
+    hover: { x: 11, y: 22, w: 33, h: 44, rotation: Math.PI / 6 },
     labels: [
       {
         x: 1,

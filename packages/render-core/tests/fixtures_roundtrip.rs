@@ -180,7 +180,9 @@ fn chrome_roundtrip() {
         ]
     );
 
-    // Marquee present (rotation forced to 0), hover absent.
+    // Marquee present (rotation forced to 0), hover present (a rotated world box —
+    // exercises the hover record POPULATED across the wire, the one offset-drift
+    // blind spot previously only tested via its absence).
     assert_eq!(
         chrome.marquee,
         Some(ChromeStateBox {
@@ -191,7 +193,13 @@ fn chrome_roundtrip() {
             rotation: 0.0,
         })
     );
-    assert_eq!(chrome.hover, None);
+    let hover = chrome.hover.expect("hover box present");
+    let hover_eps = 1e-4_f32;
+    assert!((hover.x - 11.0).abs() <= hover_eps);
+    assert!((hover.y - 22.0).abs() <= hover_eps);
+    assert!((hover.w - 33.0).abs() <= hover_eps);
+    assert!((hover.h - 44.0).abs() <= hover_eps);
+    assert!((hover.rotation - std::f32::consts::FRAC_PI_6).abs() <= hover_eps);
 
     // Label text + flags from the trailing blob.
     assert_eq!(chrome.labels.len(), 1);

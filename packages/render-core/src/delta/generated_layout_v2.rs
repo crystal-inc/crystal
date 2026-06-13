@@ -188,9 +188,12 @@ pub const SNAP_AXIS_Y: u8 = 1;
 // then selectionCount selection records, snapLineCount snap-line records, an
 // optional marquee rect (flags.hasMarquee), an optional hover rect
 // (flags.hasHover), labelCount label records, cursorCount cursor records,
-// cornerHandleCount corner-handle records, then ONE trailing UTF-8 blob the
-// label/cursor records index into by *ByteLen. Corner-handle records carry no
-// blob content (they sit before the blob, after the cursors).
+// cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
+// measureLineCount measure-line records, remoteSelectionCount remote-selection
+// records, then ONE trailing UTF-8 blob the label/cursor records index into by
+// *ByteLen. Corner-handle, path-vertex, measure-line, AND remote-selection
+// records carry no blob content (they sit before the blob, after the cursors —
+// corner handles, then path vertices, then measure lines, then remote selections).
 pub const CHROME_HEADER_SIZE: usize = 28;
 pub const CHROME_SELECTION_RECORD_SIZE: usize = 24;
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = 8;
@@ -401,6 +404,7 @@ mod tests {
         assert_eq!(CHROME_LABEL_RECORD_SIZE, 32);
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
         assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 36);
+        assert_eq!(CHROME_PATH_VERTEX_RECORD_SIZE, 28);
         assert_eq!(CHROME_MEASURE_LINE_RECORD_SIZE, 20);
         assert_eq!(CHROME_REMOTE_SELECTION_RECORD_SIZE, 24);
         assert_eq!(CHROME_HEADER_OFFSET_FLAGS, 8);
