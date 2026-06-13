@@ -6,6 +6,8 @@
 // Model: Penpot `render-wasm/src/render.rs`.
 
 pub mod arrows;
+// THROWAWAY phase-7 GATE-7 chrome-pass spike (screen-space selection chrome).
+pub mod chrome_spike;
 pub mod effects;
 mod frame;
 pub mod geometry;

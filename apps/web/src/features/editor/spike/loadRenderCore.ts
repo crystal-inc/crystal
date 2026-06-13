@@ -54,6 +54,15 @@ export interface RenderCoreModule {
   _spike_set_text: (ptr: number, len: number, dpr: number) => void;
   /** Returns a byte pointer to a static [x, y, height] packed as 3 LE f32. */
   _spike_caret_rect: (pos: number) => number;
+  // THROWAWAY phase-7 GATE-7 chrome spike export.
+  _set_chrome_box: (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    rotation: number,
+    dpr: number,
+  ) => void;
 }
 
 export interface LoadedRenderCore {
@@ -91,9 +100,22 @@ export interface LoadedRenderCore {
   unregisterAsset: (assetId: number) => void;
   // THROWAWAY phase-5 GATE-2 caret spike helpers.
   /** Lay out + paint `text` (UTF-8 to the heap), Inter 24px black, to the screen. */
-  spikeSetText: (text: string) => void;
+  spikeSetText: (text: string, dpr: number) => void;
   /** Caret rect for UTF-16 code-unit `pos` against the current spike text. */
   spikeCaretRect: (pos: number) => { x: number; y: number; height: number };
+  // THROWAWAY phase-7 GATE-7 chrome spike helper.
+  /**
+   * Set the selection chrome box (world coords + rotation in radians) + dpr.
+   * `render` draws it as a screen-space pass after the content blit.
+   */
+  setChromeBox: (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    rotation: number,
+    dpr: number,
+  ) => void;
 }
 
 /**
@@ -173,5 +195,7 @@ export async function loadRenderCore(canvas: HTMLCanvasElement): Promise<LoadedR
         height: view.getFloat32(8, true),
       };
     },
+    setChromeBox: (x, y, w, h, rotation, dpr) =>
+      module._set_chrome_box(x, y, w, h, rotation, dpr),
   };
 }
