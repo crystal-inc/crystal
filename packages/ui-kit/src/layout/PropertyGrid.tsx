@@ -10,7 +10,11 @@ interface PropertyGridProps {
 /**
  * Grid layout for property inputs. Default 2 columns with 2px gap.
  */
-export function PropertyGrid({ children, columns = 2, className }: PropertyGridProps): JSX.Element {
+export function PropertyGrid({
+  children,
+  columns = 2,
+  className,
+}: PropertyGridProps): JSX.Element {
   return (
     <div className={cn(`grid grid-cols-${columns} gap-0.5`, className)}>
       {children}
@@ -27,10 +31,12 @@ interface PropertyStackProps {
 /**
  * Vertical stack layout for property sections. Default 2px gap.
  */
-export function PropertyStack({ children, gap = '0.5', className }: PropertyStackProps): JSX.Element {
+export function PropertyStack({
+  children,
+  gap = '0.5',
+  className,
+}: PropertyStackProps): JSX.Element {
   return (
-    <div className={cn(`flex flex-col gap-${gap}`, className)}>
-      {children}
-    </div>
+    <div className={cn(`flex flex-col gap-${gap}`, className)}>{children}</div>
   );
 }
