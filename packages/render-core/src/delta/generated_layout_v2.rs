@@ -199,6 +199,7 @@ pub const CHROME_HOVER_RECT_SIZE: usize = 20;
 pub const CHROME_LABEL_RECORD_SIZE: usize = 32;
 pub const CHROME_CURSOR_RECORD_SIZE: usize = 16;
 pub const CHROME_CORNER_HANDLE_RECORD_SIZE: usize = 36;
+pub const CHROME_PATH_VERTEX_RECORD_SIZE: usize = 28;
 
 pub const CHROME_HEADER_OFFSET_SELECTIONCOUNT: usize = 0;
 pub const CHROME_HEADER_OFFSET_SNAPLINECOUNT: usize = 2;
@@ -210,7 +211,7 @@ pub const CHROME_HEADER_OFFSET__PAD: usize = 11;
 pub const CHROME_HEADER_OFFSET_SELECTIONCOLOR: usize = 12;
 pub const CHROME_HEADER_OFFSET_PRIMARYCOLOR: usize = 16;
 pub const CHROME_HEADER_OFFSET_CORNERHANDLECOUNT: usize = 20;
-pub const CHROME_HEADER_OFFSET__PAD2: usize = 22;
+pub const CHROME_HEADER_OFFSET_PATHVERTEXCOUNT: usize = 22;
 
 pub const CHROME_SELECTION_OFFSET_X: usize = 0;
 pub const CHROME_SELECTION_OFFSET_Y: usize = 4;
@@ -263,6 +264,15 @@ pub const CHROME_CORNER_HANDLE_OFFSET_R1: usize = 24;
 pub const CHROME_CORNER_HANDLE_OFFSET_R2: usize = 28;
 pub const CHROME_CORNER_HANDLE_OFFSET_R3: usize = 32;
 
+pub const CHROME_PATH_VERTEX_OFFSET_AX: usize = 0;
+pub const CHROME_PATH_VERTEX_OFFSET_AY: usize = 4;
+pub const CHROME_PATH_VERTEX_OFFSET_INX: usize = 8;
+pub const CHROME_PATH_VERTEX_OFFSET_INY: usize = 12;
+pub const CHROME_PATH_VERTEX_OFFSET_OUTX: usize = 16;
+pub const CHROME_PATH_VERTEX_OFFSET_OUTY: usize = 20;
+pub const CHROME_PATH_VERTEX_OFFSET_FLAGS: usize = 24;
+pub const CHROME_PATH_VERTEX_OFFSET__PAD: usize = 25;
+
 // CHROME flag-mask bits, derived from each record's `bits` declaration.
 pub const CHROME_HEADER_FLAG_HAS_MARQUEE: u16 = 0x01;
 pub const CHROME_HEADER_FLAG_HAS_HOVER: u16 = 0x02;
@@ -272,6 +282,8 @@ pub const CHROME_SELECTION_FLAG_SHOW_HANDLES: u8 = 0x04;
 pub const CHROME_SELECTION_FLAG_IS_DROP_TARGET: u8 = 0x08;
 pub const CHROME_LABEL_FLAG_SELECTED: u8 = 0x01;
 pub const CHROME_LABEL_FLAG_HOVERED: u8 = 0x02;
+pub const CHROME_PATH_VERTEX_FLAG_HAS_IN: u8 = 0x01;
+pub const CHROME_PATH_VERTEX_FLAG_HAS_OUT: u8 = 0x02;
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 pub const HANDLE_FLAG_IN: u8 = 1;

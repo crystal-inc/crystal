@@ -28,7 +28,8 @@ use crate::delta::generated_layout_v2::{
     CHROME_CURSOR_OFFSET_Y, CHROME_CURSOR_RECORD_SIZE, CHROME_HEADER_FLAG_HAS_HOVER,
     CHROME_HEADER_FLAG_HAS_MARQUEE, CHROME_HEADER_OFFSET_CORNERHANDLECOUNT,
     CHROME_HEADER_OFFSET_CURSORCOUNT, CHROME_HEADER_OFFSET_FLAGS,
-    CHROME_HEADER_OFFSET_LABELCOUNT, CHROME_HEADER_OFFSET_PRIMARYCOLOR,
+    CHROME_HEADER_OFFSET_LABELCOUNT, CHROME_HEADER_OFFSET_PATHVERTEXCOUNT,
+    CHROME_HEADER_OFFSET_PRIMARYCOLOR,
     CHROME_HEADER_OFFSET_SELECTIONCOLOR, CHROME_HEADER_OFFSET_SELECTIONCOUNT,
     CHROME_HEADER_OFFSET_SNAPLINECOUNT, CHROME_HEADER_OFFSET_THEME, CHROME_HEADER_SIZE,
     CHROME_HOVER_OFFSET_H, CHROME_HOVER_OFFSET_ROTATION, CHROME_HOVER_OFFSET_W,
@@ -38,7 +39,10 @@ use crate::delta::generated_layout_v2::{
     CHROME_LABEL_OFFSET_TEXTBYTELEN, CHROME_LABEL_OFFSET_W, CHROME_LABEL_OFFSET_X,
     CHROME_LABEL_OFFSET_Y, CHROME_LABEL_RECORD_SIZE, CHROME_MARQUEE_OFFSET_H,
     CHROME_MARQUEE_OFFSET_W, CHROME_MARQUEE_OFFSET_X, CHROME_MARQUEE_OFFSET_Y,
-    CHROME_MARQUEE_RECT_SIZE, CHROME_SELECTION_FLAG_IS_COMPONENT,
+    CHROME_MARQUEE_RECT_SIZE, CHROME_PATH_VERTEX_FLAG_HAS_IN, CHROME_PATH_VERTEX_FLAG_HAS_OUT,
+    CHROME_PATH_VERTEX_OFFSET_AX, CHROME_PATH_VERTEX_OFFSET_AY, CHROME_PATH_VERTEX_OFFSET_FLAGS,
+    CHROME_PATH_VERTEX_OFFSET_INX, CHROME_PATH_VERTEX_OFFSET_INY, CHROME_PATH_VERTEX_OFFSET_OUTX,
+    CHROME_PATH_VERTEX_OFFSET_OUTY, CHROME_PATH_VERTEX_RECORD_SIZE, CHROME_SELECTION_FLAG_IS_COMPONENT,
     CHROME_SELECTION_FLAG_IS_DROP_TARGET, CHROME_SELECTION_FLAG_IS_PRIMARY,
     CHROME_SELECTION_FLAG_SHOW_HANDLES, CHROME_SELECTION_OFFSET_FLAGS,
     CHROME_SELECTION_OFFSET_H, CHROME_SELECTION_OFFSET_HANDLEMASK, CHROME_SELECTION_OFFSET_ROTATION,
@@ -111,6 +115,27 @@ pub struct ChromeCornerHandles {
     pub radii: [f32; 4],
 }
 
+/// One path-edit overlay vertex: the anchor + the two optional bezier control-
+/// handle ENDPOINTS, all in PURE WORLD space. TS applies the local→world affine
+/// (the bug-fix locus) so the handles ride the wire as absolute world points, NOT
+/// offsets — the chrome pass just projects. A FLAT list across all subpaths (the
+/// overlay draws independent per-vertex squares + handle stubs; no inter-vertex or
+/// curve lines, so subpath boundaries don't matter for the overlay).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromePathVertex {
+    /// Anchor world point.
+    pub ax: f32,
+    pub ay: f32,
+    /// In-handle world endpoint (only meaningful when `has_in`).
+    pub in_x: f32,
+    pub in_y: f32,
+    /// Out-handle world endpoint (only meaningful when `has_out`).
+    pub out_x: f32,
+    pub out_y: f32,
+    pub has_in: bool,
+    pub has_out: bool,
+}
+
 /// The full decoded chrome snapshot for one frame. `Default` is empty chrome
 /// (nothing to draw) — the cleared state when an empty/zero-len push arrives.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -126,6 +151,9 @@ pub struct ChromeState {
     /// Corner-radius drag handles for the single eligible node. Empty when no
     /// single node with a `cornerRadius` component is selected (the TS gating).
     pub corner_handles: Vec<ChromeCornerHandles>,
+    /// Path-edit overlay vertices for the single node being path-edited. Empty
+    /// when nothing is being edited (the TS `getEditingPathId()` gating).
+    pub path_vertices: Vec<ChromePathVertex>,
     /// Theme selection accent color (RGBA), straight from the header.
     pub selection_color: u32,
     /// Theme primary accent color (RGBA) — e.g. component / primary-selection tint.
@@ -184,6 +212,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     let label_count = u16_at(buf, CHROME_HEADER_OFFSET_LABELCOUNT) as usize;
     let cursor_count = u16_at(buf, CHROME_HEADER_OFFSET_CURSORCOUNT) as usize;
     let corner_handle_count = u16_at(buf, CHROME_HEADER_OFFSET_CORNERHANDLECOUNT) as usize;
+    let path_vertex_count = u16_at(buf, CHROME_HEADER_OFFSET_PATHVERTEXCOUNT) as usize;
     let flags = u16_at(buf, CHROME_HEADER_OFFSET_FLAGS);
     let theme = buf[CHROME_HEADER_OFFSET_THEME];
     let selection_color = u32_at(buf, CHROME_HEADER_OFFSET_SELECTIONCOLOR);
@@ -329,6 +358,23 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         });
     }
 
+    // -- path-vertex records (no blob content; after corner handles, before blob)
+    state.path_vertices.reserve(path_vertex_count);
+    for _ in 0..path_vertex_count {
+        let rec = c.take(CHROME_PATH_VERTEX_RECORD_SIZE)?;
+        let rec_flags = rec[CHROME_PATH_VERTEX_OFFSET_FLAGS];
+        state.path_vertices.push(ChromePathVertex {
+            ax: f32_at(rec, CHROME_PATH_VERTEX_OFFSET_AX),
+            ay: f32_at(rec, CHROME_PATH_VERTEX_OFFSET_AY),
+            in_x: f32_at(rec, CHROME_PATH_VERTEX_OFFSET_INX),
+            in_y: f32_at(rec, CHROME_PATH_VERTEX_OFFSET_INY),
+            out_x: f32_at(rec, CHROME_PATH_VERTEX_OFFSET_OUTX),
+            out_y: f32_at(rec, CHROME_PATH_VERTEX_OFFSET_OUTY),
+            has_in: rec_flags & CHROME_PATH_VERTEX_FLAG_HAS_IN != 0,
+            has_out: rec_flags & CHROME_PATH_VERTEX_FLAG_HAS_OUT != 0,
+        });
+    }
+
     // -- trailing UTF-8 blob: label texts then cursor names, in record order
     for (label, len) in state.labels.iter_mut().zip(label_byte_lens) {
         label.text = take_blob_str(&mut c, len)?;
@@ -370,6 +416,8 @@ mod tests {
         buf[CHROME_HEADER_OFFSET_CURSORCOUNT..CHROME_HEADER_OFFSET_CURSORCOUNT + 2]
             .copy_from_slice(&1u16.to_le_bytes());
         buf[CHROME_HEADER_OFFSET_CORNERHANDLECOUNT..CHROME_HEADER_OFFSET_CORNERHANDLECOUNT + 2]
+            .copy_from_slice(&1u16.to_le_bytes());
+        buf[CHROME_HEADER_OFFSET_PATHVERTEXCOUNT..CHROME_HEADER_OFFSET_PATHVERTEXCOUNT + 2]
             .copy_from_slice(&1u16.to_le_bytes());
         // hasMarquee set; hasHover clear.
         buf[CHROME_HEADER_OFFSET_FLAGS..CHROME_HEADER_OFFSET_FLAGS + 2]
@@ -477,6 +525,20 @@ mod tests {
             .copy_from_slice(&16.0f32.to_le_bytes());
         buf.extend_from_slice(&corner);
 
+        // Path-vertex record (anchor 200,210; in-handle 190,205 present; out-handle
+        // absent). Sits after the corner handle, before the trailing blob.
+        let mut pv = vec![0u8; CHROME_PATH_VERTEX_RECORD_SIZE];
+        pv[CHROME_PATH_VERTEX_OFFSET_AX..CHROME_PATH_VERTEX_OFFSET_AX + 4]
+            .copy_from_slice(&200.0f32.to_le_bytes());
+        pv[CHROME_PATH_VERTEX_OFFSET_AY..CHROME_PATH_VERTEX_OFFSET_AY + 4]
+            .copy_from_slice(&210.0f32.to_le_bytes());
+        pv[CHROME_PATH_VERTEX_OFFSET_INX..CHROME_PATH_VERTEX_OFFSET_INX + 4]
+            .copy_from_slice(&190.0f32.to_le_bytes());
+        pv[CHROME_PATH_VERTEX_OFFSET_INY..CHROME_PATH_VERTEX_OFFSET_INY + 4]
+            .copy_from_slice(&205.0f32.to_le_bytes());
+        pv[CHROME_PATH_VERTEX_OFFSET_FLAGS] = CHROME_PATH_VERTEX_FLAG_HAS_IN;
+        buf.extend_from_slice(&pv);
+
         // Trailing blob: label texts then cursor names, in record order.
         buf.extend_from_slice(label_text.as_bytes());
         buf.extend_from_slice(cursor_name.as_bytes());
@@ -560,6 +622,14 @@ mod tests {
             }
         );
         assert_eq!(ch.radii, [4.0, 8.0, 12.0, 16.0]);
+
+        // Path vertex: anchor + in-handle present, out-handle absent.
+        assert_eq!(chrome.path_vertices.len(), 1);
+        let pv = &chrome.path_vertices[0];
+        assert_eq!((pv.ax, pv.ay), (200.0, 210.0));
+        assert_eq!((pv.in_x, pv.in_y), (190.0, 205.0));
+        assert!(pv.has_in);
+        assert!(!pv.has_out);
     }
 
     #[test]
@@ -583,6 +653,7 @@ mod tests {
         assert!(chrome.labels.is_empty());
         assert!(chrome.cursors.is_empty());
         assert!(chrome.corner_handles.is_empty());
+        assert!(chrome.path_vertices.is_empty());
         assert_eq!(chrome.marquee, None);
         assert_eq!(chrome.hover, None);
     }

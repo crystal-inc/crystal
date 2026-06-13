@@ -13,6 +13,9 @@ import {
   CHROME_LABEL_RECORD_SIZE,
   CHROME_MARQUEE_OFFSETS,
   CHROME_MARQUEE_RECT_SIZE,
+  CHROME_PATH_VERTEX_FLAGS,
+  CHROME_PATH_VERTEX_OFFSETS,
+  CHROME_PATH_VERTEX_RECORD_SIZE,
   CHROME_SELECTION_FLAGS,
   CHROME_SELECTION_OFFSETS,
   CHROME_SELECTION_RECORD_SIZE,
@@ -33,10 +36,12 @@ import { assertU16Count } from './encodeSections';
  * WIRE ORDER (the encode/decode contract): header, then `selectionCount`
  * selection records, `snapLineCount` snap-line records, marquee rect IF
  * `flags.hasMarquee`, hover rect IF `flags.hasHover`, `labelCount` label records,
- * `cursorCount` cursor records, `cornerHandleCount` corner-handle records, then
- * ONE trailing UTF-8 blob holding each label's text then each cursor's name in
- * record order (slice = its `textByteLen` / `nameByteLen`). Corner-handle records
- * carry NO blob content — they sit after the cursors, before the blob.
+ * `cursorCount` cursor records, `cornerHandleCount` corner-handle records,
+ * `pathVertexCount` path-vertex records, then ONE trailing UTF-8 blob holding each
+ * label's text then each cursor's name in record order (slice = its `textByteLen`
+ * / `nameByteLen`). Corner-handle AND path-vertex records carry NO blob content —
+ * they sit after the cursors, before the blob (corner handles first, then path
+ * vertices).
  *
  * Two-pass like the section encoders: `measureChrome` sizes the buffer, then
  * `encodeChrome` writes it and returns the END offset. All multi-byte values are
@@ -130,6 +135,25 @@ export interface FlatCornerHandles {
   radii: [number, number, number, number];
 }
 
+/**
+ * One path-edit overlay vertex: the anchor + the two optional bezier control-
+ * handle ENDPOINTS, all in PURE WORLD space. The producer
+ * (`collectPathEditChrome`) applies the node's effective world affine to each
+ * local vertex + handle point, so the handles ride the wire as ABSOLUTE world
+ * points (NOT offsets) and the render-core pass just projects. `hasIn` / `hasOut`
+ * gate whether each handle is drawn; the unused endpoint fields stay zero.
+ */
+export interface FlatPathVertex {
+  ax: number;
+  ay: number;
+  inX: number;
+  inY: number;
+  outX: number;
+  outY: number;
+  hasIn: boolean;
+  hasOut: boolean;
+}
+
 /** The full chrome snapshot for one frame — mirrors the Rust `ChromeState`. */
 export interface FlatChromeState {
   selection: FlatChromeSelection[];
@@ -142,6 +166,8 @@ export interface FlatChromeState {
   cursors: FlatChromeCursor[];
   /** Corner-radius drag handles for the single eligible node (empty otherwise). */
   cornerHandles: FlatCornerHandles[];
+  /** Path-edit overlay vertices for the single node being edited (empty otherwise). */
+  pathVertices: FlatPathVertex[];
   /** Theme selection accent color, 0xRRGGBBAA straight. */
   selectionColor: number;
   /** Theme primary accent color, 0xRRGGBBAA straight. */
@@ -165,6 +191,7 @@ export function measureChrome(state: FlatChromeState): number {
   size += state.labels.length * CHROME_LABEL_RECORD_SIZE;
   size += state.cursors.length * CHROME_CURSOR_RECORD_SIZE;
   size += state.cornerHandles.length * CHROME_CORNER_HANDLE_RECORD_SIZE;
+  size += state.pathVertices.length * CHROME_PATH_VERTEX_RECORD_SIZE;
   for (const label of state.labels) size += utf8ByteLength(label.text);
   for (const cursor of state.cursors) size += utf8ByteLength(cursor.name);
   return size;
@@ -202,6 +229,11 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
   view.setUint16(
     off + CHROME_HEADER_OFFSETS.cornerHandleCount,
     assertU16Count(state.cornerHandles.length, 'chrome corner handle'),
+    true,
+  );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.pathVertexCount,
+    assertU16Count(state.pathVertices.length, 'chrome path vertex'),
     true,
   );
   let flags = 0;
@@ -260,15 +292,17 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
   }
 
   // -- label records (text goes in the trailing blob) --------------------
-  // The trailing blob starts after EVERY label + cursor + corner-handle record
-  // (corner handles carry no blob content but precede the blob on the wire).
-  // Track its running offset so each record carries its byteLen while the bytes
-  // accumulate at the tail (the same scheme as the text section).
+  // The trailing blob starts after EVERY label + cursor + corner-handle +
+  // path-vertex record (corner handles and path vertices carry no blob content
+  // but precede the blob on the wire). Track its running offset so each record
+  // carries its byteLen while the bytes accumulate at the tail (the same scheme
+  // as the text section).
   let blobOff =
     off +
     state.labels.length * CHROME_LABEL_RECORD_SIZE +
     state.cursors.length * CHROME_CURSOR_RECORD_SIZE +
-    state.cornerHandles.length * CHROME_CORNER_HANDLE_RECORD_SIZE;
+    state.cornerHandles.length * CHROME_CORNER_HANDLE_RECORD_SIZE +
+    state.pathVertices.length * CHROME_PATH_VERTEX_RECORD_SIZE;
 
   for (const label of state.labels) {
     const bytes = utf8Encoder.encode(label.text);
@@ -323,6 +357,22 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r2, ch.radii[2], true);
     view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r3, ch.radii[3], true);
     off += CHROME_CORNER_HANDLE_RECORD_SIZE;
+  }
+
+  // -- path-vertex records (no blob content; after corner handles, before blob) --
+  for (const pv of state.pathVertices) {
+    view.setFloat32(off + CHROME_PATH_VERTEX_OFFSETS.ax, pv.ax, true);
+    view.setFloat32(off + CHROME_PATH_VERTEX_OFFSETS.ay, pv.ay, true);
+    view.setFloat32(off + CHROME_PATH_VERTEX_OFFSETS.inX, pv.inX, true);
+    view.setFloat32(off + CHROME_PATH_VERTEX_OFFSETS.inY, pv.inY, true);
+    view.setFloat32(off + CHROME_PATH_VERTEX_OFFSETS.outX, pv.outX, true);
+    view.setFloat32(off + CHROME_PATH_VERTEX_OFFSETS.outY, pv.outY, true);
+    let recFlags = 0;
+    if (pv.hasIn) recFlags |= CHROME_PATH_VERTEX_FLAGS.HAS_IN;
+    if (pv.hasOut) recFlags |= CHROME_PATH_VERTEX_FLAGS.HAS_OUT;
+    view.setUint8(off + CHROME_PATH_VERTEX_OFFSETS.flags, recFlags);
+    // _pad u8x3 stays zero.
+    off += CHROME_PATH_VERTEX_RECORD_SIZE;
   }
 
   // `blobOff` is now at the end of the buffer (= start + measureChrome).

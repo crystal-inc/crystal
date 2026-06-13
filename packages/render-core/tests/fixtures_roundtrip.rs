@@ -16,8 +16,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use render_core::scene::{
-    apply_delta_v2, decode_chrome, dump_json_v2, ChromeCornerHandles, ChromeStateBox, Kind,
-    ShapesPool, SnapLine,
+    apply_delta_v2, decode_chrome, dump_json_v2, ChromeCornerHandles, ChromePathVertex,
+    ChromeStateBox, Kind, ShapesPool, SnapLine,
 };
 use render_core::scene::paint_data::{
     AutoResize, LetterSpacingUnit, LineHeightUnit, TextAlign, TextDecoration, VerticalAlign,
@@ -224,6 +224,24 @@ fn chrome_roundtrip() {
                 rotation: 0.5,
             },
             radii: [4.0, 8.0, 12.0, 16.0],
+        }
+    );
+
+    // Path-edit overlay vertex: ABSOLUTE world anchor + the two handle ENDPOINTS
+    // (the TS collector applied the node's effective world affine; the wire
+    // carries world points, not offsets). Both handles present here.
+    assert_eq!(chrome.path_vertices.len(), 1);
+    assert_eq!(
+        chrome.path_vertices[0],
+        ChromePathVertex {
+            ax: 200.0,
+            ay: 210.0,
+            in_x: 190.0,
+            in_y: 205.0,
+            out_x: 215.0,
+            out_y: 218.0,
+            has_in: true,
+            has_out: true,
         }
     );
 }

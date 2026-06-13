@@ -248,6 +248,7 @@ export const CHROME_HOVER_RECT_SIZE = 20;
 export const CHROME_LABEL_RECORD_SIZE = 32;
 export const CHROME_CURSOR_RECORD_SIZE = 16;
 export const CHROME_CORNER_HANDLE_RECORD_SIZE = 36;
+export const CHROME_PATH_VERTEX_RECORD_SIZE = 28;
 
 export const CHROME_HEADER_OFFSETS = {
   selectionCount: 0,
@@ -260,7 +261,7 @@ export const CHROME_HEADER_OFFSETS = {
   selectionColor: 12,
   primaryColor: 16,
   cornerHandleCount: 20,
-  _pad2: 22,
+  pathVertexCount: 22,
 } as const;
 
 export const CHROME_SELECTION_OFFSETS = {
@@ -328,6 +329,17 @@ export const CHROME_CORNER_HANDLE_OFFSETS = {
   r3: 32,
 } as const;
 
+export const CHROME_PATH_VERTEX_OFFSETS = {
+  ax: 0,
+  ay: 4,
+  inX: 8,
+  inY: 12,
+  outX: 16,
+  outY: 20,
+  flags: 24,
+  _pad: 25,
+} as const;
+
 // CHROME flag-mask bits, derived from each record's `bits` declaration.
 export const CHROME_HEADER_FLAGS = {
   HAS_MARQUEE: 0x01,
@@ -342,6 +354,10 @@ export const CHROME_SELECTION_FLAGS = {
 export const CHROME_LABEL_FLAGS = {
   SELECTED: 0x01,
   HOVERED: 0x02,
+} as const;
+export const CHROME_PATH_VERTEX_FLAGS = {
+  HAS_IN: 0x01,
+  HAS_OUT: 0x02,
 } as const;
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
