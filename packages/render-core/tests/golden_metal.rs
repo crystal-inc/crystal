@@ -72,6 +72,12 @@ mod metal_golden {
             .join("text_valign.png")
     }
 
+    fn text_truncate_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("text_truncate.png")
+    }
+
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
     /// when no system-default Metal device is available (headless CI box).
     fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
@@ -310,6 +316,37 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_text_valign: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// B.8: text truncation. Box (a) caps at maxLines=2 → ellipsis after 2 lines;
+    /// box (b) has no maxLines but a short box → ellipsis at the height cut. Both
+    /// run the two-pass fit inside `layout_text`; `paint_text` only blits the
+    /// already-truncated paragraph.
+    #[test]
+    fn golden_text_truncate() {
+        let Some(png) = render_offscreen(render_core::testing::draw_text_truncate) else {
+            eprintln!(
+                "golden_text_truncate: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = text_truncate_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_text_truncate: wrote baseline to {}", path.display());
             return;
         }
 

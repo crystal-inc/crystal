@@ -801,7 +801,7 @@ fn layout_text_nodes(state: &mut RenderState) {
     // Collect the live text node ids + their layout inputs first (immutable pool
     // borrow), then build/refresh entries (mutable cache borrow) — the two
     // borrows don't overlap. version + box width are the staleness key.
-    let jobs: Vec<(u32, u64, f32)> = state
+    let jobs: Vec<(u32, u64, f32, f32)> = state
         .pool
         .ids()
         .filter_map(|id| state.pool.get(id).map(|s| (id, s)))
@@ -809,21 +809,23 @@ fn layout_text_nodes(state: &mut RenderState) {
         .filter(|(_, s)| s.text.is_some())
         // The EFFECTIVE layout width (auto-resize aware), not the raw box width:
         // auto-width nodes hug content (lay out unbounded). Keying staleness on
-        // this means toggling auto-width re-lays-out.
+        // this means toggling auto-width re-lays-out. The box HEIGHT (B.8) drives
+        // the truncation height-fit budget, so it's part of the staleness key too.
         .map(|(id, s)| {
             let mode = s.text.as_ref().map(|t| t.auto_resize).unwrap_or_default();
-            (id, state.pool.version_of(id), layout_width(mode, s.w))
+            (id, state.pool.version_of(id), layout_width(mode, s.w), s.h)
         })
         .collect();
 
-    let live: std::collections::HashSet<u32> = jobs.iter().map(|(id, _, _)| *id).collect();
+    let live: std::collections::HashSet<u32> = jobs.iter().map(|(id, _, _, _)| *id).collect();
     // Drop cache entries for text nodes that left the scene (removed / kind-flipped).
     state.text_layout.retain(|id, _| live.contains(id));
 
-    for (id, version, box_w) in jobs {
-        // Skip a fresh, same-width entry — the cache is hot for this node.
+    for (id, version, box_w, box_h) in jobs {
+        // Skip a fresh, same-box entry — the cache is hot for this node. Height is
+        // part of the key so resizing a truncated box re-fits the ellipsis.
         if let Some(cached) = state.text_layout.get(&id) {
-            if cached.version == version && cached.box_w == box_w {
+            if cached.version == version && cached.box_w == box_w && cached.box_h == box_h {
                 continue;
             }
         }
@@ -834,7 +836,7 @@ fn layout_text_nodes(state: &mut RenderState) {
         let Some(text) = shape.text.as_ref() else {
             continue;
         };
-        let cached = layout_text_node(&state.fonts, text, box_w, version);
+        let cached = layout_text_node(&state.fonts, text, box_w, box_h, version);
         state.text_layout.insert(id, cached);
     }
 }
