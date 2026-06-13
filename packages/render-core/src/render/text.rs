@@ -935,6 +935,15 @@ fn locate_pm_pos(cached: &CachedText, pm_pos: u32) -> Option<(usize, usize)> {
 /// pos (node-level PM code unit) → caret rect `(x, y, height)` in node-local
 /// PAINT coords (the space `paint_text` draws in; the caller adds `v_offset`).
 ///
+/// The laid-out extents of a text node — `(content_width, total_height)` — read
+/// straight off the cache (no layout). Backs the C.2 `text_extents` read-back
+/// that the flip-time `TextAutoResize` consumes to size auto-width / auto-height
+/// boxes. `content_width` is the max intrinsic (unwrapped) width across
+/// paragraphs; `total_height` the stacked block height.
+pub fn text_extents(cached: &CachedText) -> (f32, f32) {
+    (cached.content_width, cached.total_height)
+}
+
 /// Mirrors the spike's `caret_rect_for_pos` generalized to the production
 /// multi-paragraph cache: locate the paragraph + painted offset, query the
 /// leading edge of the glyph at `offset` (`offset..offset+1`, left edge), and on
@@ -1676,6 +1685,27 @@ mod tests {
         let cached = layout_text(&fonts, &TextData::default(), 500.0, f32::MAX, 1, None);
         assert!(cached.paragraphs.is_empty());
         assert_eq!(cached.total_height, 0.0);
+    }
+
+    #[test]
+    fn text_extents_returns_content_width_and_total_height() {
+        let fonts = FontStore::with_bundled();
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![span(
+                "The quick brown fox",
+                "inter-400-normal",
+                24.0,
+                0x000000FF,
+            )])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
+        let (w, h) = text_extents(&cached);
+        assert_eq!(w, cached.content_width);
+        assert_eq!(h, cached.total_height);
+        // A laid-out non-empty single line has positive extents.
+        assert!(w > 0.0);
+        assert!(h > 0.0);
     }
 
     #[test]
