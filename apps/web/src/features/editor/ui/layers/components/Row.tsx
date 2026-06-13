@@ -111,7 +111,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       style={{
         paddingLeft: `${depth * 16 + 12}px`,
         ...(isSelected && !isDropTarget
-          ? { background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }
+          ? { background: 'var(--panel-input-bg)' }
           : null),
       }}
     >

@@ -116,7 +116,7 @@ export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
             style={
               isSpaceBetween
                 ? undefined
-                : { background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }
+                : { background: 'var(--panel-input-bg)' }
             }
             title='Space between — distribute items evenly'
           >
