@@ -1,20 +1,29 @@
-import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
+import { getAutoLayoutConfig, hasComponent, type NodeComponents } from '@repo/engine/nodes';
 import { resolveAutoLayout, type LayoutChildInput } from '@repo/engine/layout';
 import type { LayoutConfig } from '@repo/engine/layout';
 import type { EngineContext } from '../core/EnginePlugin';
+import type { DirtyFlags } from '../types';
 import type { EngineSystem } from './SystemLayer';
+
+const ALL_SENTINEL = '__all__';
 
 /**
  * Applies auto-layout computation to frames with a LayoutConfig.
  * Runs bottom-up: deepest auto-layout frames are computed first so that
  * nested layouts are resolved before their parents.
  *
- * NOTE: This system follows the same pattern as ComponentSetResizer — it runs
- * in the systems.update() phase which happens AFTER DirtyTracker.flush().
- * Changes made here appear in the NEXT frame's dirty check, creating a
- * one-frame visual lag on layout changes. This is an accepted trade-off
- * in the current architecture. The idempotent guards below ensure that
- * writes only happen once (preventing version oscillation with other systems).
+ * SAME-FRAME CONVERGENCE (§14.9): this system runs in `systems.update(dirty)`,
+ * which happens AFTER `DirtyTracker.flush()` but BEFORE `rendering.render(dirty)`
+ * in a frame. The flushed `DirtyFlags` is forwarded here, so any transform write
+ * we make this frame is RE-FED into the same `dirty` set (`nodes` + `nodeTouches`)
+ * — rendering then repaints the reflowed ids THIS frame instead of next, killing
+ * the one-frame visual lag a layout change used to produce while dragging.
+ *
+ * The idempotent guards below (the `t.x !== result.x …` checks + the
+ * `didWrite` / `lastVersion` version gate) ensure writes happen only once, so
+ * the re-feed quiesces: next frame's poll surfaces the bumped version, the
+ * version gate returns early, no new writes land, and the render-on-demand loop
+ * settles back to sleep.
  *
  * Must be registered BEFORE ComponentSetResizer in setupEngine so that
  * auto-layout positions are settled before ComponentSetResizer measures them.
@@ -28,7 +37,7 @@ export class AutoLayoutSystem implements EngineSystem {
     this.context = context;
   }
 
-  update(): void {
+  update(dirty?: DirtyFlags): void {
     const graph = this.context.state.getGraph();
     const version = graph.getVersion();
     if (version === this.lastVersion) return;
@@ -90,6 +99,7 @@ export class AutoLayoutSystem implements EngineSystem {
           width: frameSize.width,
           height: frameSize.height,
         });
+        this.refeed(dirty, frameId);
         didWrite = true;
       }
 
@@ -106,6 +116,7 @@ export class AutoLayoutSystem implements EngineSystem {
             width: result.width,
             height: result.height,
           });
+          this.refeed(dirty, childId);
           didWrite = true;
         }
       }
@@ -116,6 +127,28 @@ export class AutoLayoutSystem implements EngineSystem {
     if (didWrite) {
       this.lastVersion = graph.getVersion();
     }
+  }
+
+  /**
+   * Re-feed a node whose transform we just wrote into THIS frame's dirty set so
+   * `rendering.render(dirty)` repaints it without a one-frame lag. Adds the id to
+   * `dirty.nodes` and merges `'transform'` into `dirty.nodeTouches` (so the
+   * transform-vs-geometry split in BaseShape runs the right phases — a width/height
+   * change re-tessellates, a pure move does not).
+   *
+   * No-op when `dirty` is absent (defensive) or already carrying the `'__all__'`
+   * sentinel: a full resync already covers every node, and the DirtyTracker
+   * contract forbids populating `nodeTouches` alongside `'__all__'`.
+   */
+  private refeed(dirty: DirtyFlags | undefined, id: string): void {
+    if (!dirty || dirty.nodes.has(ALL_SENTINEL)) return;
+    dirty.nodes.add(id);
+    let touched = dirty.nodeTouches.get(id);
+    if (!touched) {
+      touched = new Set<keyof NodeComponents>();
+      dirty.nodeTouches.set(id, touched);
+    }
+    touched.add('transform');
   }
 
   destroy(): void {}
