@@ -76,7 +76,11 @@ function overlapMid(a0: number, a1: number, b0: number, b1: number): number {
  * `targets` are the siblings + parent from `getSnapTargets` (already excludes the
  * dragged ids + inert containers). Pure — no graph access, fully unit-tested.
  */
-export function computeMeasurements(movingBounds: Bounds, targets: SnapTarget[]): Measurement[] {
+export function computeMeasurements(
+  movingBounds: Bounds,
+  targets: SnapTarget[],
+  epsilon = 0.5,
+): Measurement[] {
   if (targets.length === 0) return [];
   const m = edgesOf(movingBounds);
   const out: Measurement[] = [];
@@ -100,13 +104,25 @@ export function computeMeasurements(movingBounds: Bounds, targets: SnapTarget[])
     if (overlaps(m.top, m.bottom, t.top, t.bottom)) {
       // The candidate edge on the LEFT: a sibling's right edge if it sits left of
       // the box, else the parent's left edge if it encloses the box left side.
+      // Skip candidates whose resulting gap is ≤ epsilon — a FLUSH neighbor
+      // (gap 0) must not mask the real positive-gap measurement to a parent / next
+      // sibling out, nor emit a degenerate zero-length segment (Figma shows the
+      // real distance, not a zero to a flush neighbor).
       const leftCandidate = t.right <= m.left ? t.right : t.left <= m.left ? t.left : null;
-      if (leftCandidate !== null && (leftEdge === null || leftCandidate > leftEdge)) {
+      if (
+        leftCandidate !== null &&
+        m.left - leftCandidate > epsilon &&
+        (leftEdge === null || leftCandidate > leftEdge)
+      ) {
         leftEdge = leftCandidate;
         leftId = target.id;
       }
       const rightCandidate = t.left >= m.right ? t.left : t.right >= m.right ? t.right : null;
-      if (rightCandidate !== null && (rightEdge === null || rightCandidate < rightEdge)) {
+      if (
+        rightCandidate !== null &&
+        rightCandidate - m.right > epsilon &&
+        (rightEdge === null || rightCandidate < rightEdge)
+      ) {
         rightEdge = rightCandidate;
         rightId = target.id;
       }
@@ -115,12 +131,20 @@ export function computeMeasurements(movingBounds: Bounds, targets: SnapTarget[])
     // Vertical gaps need horizontal-span overlap.
     if (overlaps(m.left, m.right, t.left, t.right)) {
       const topCandidate = t.bottom <= m.top ? t.bottom : t.top <= m.top ? t.top : null;
-      if (topCandidate !== null && (topEdge === null || topCandidate > topEdge)) {
+      if (
+        topCandidate !== null &&
+        m.top - topCandidate > epsilon &&
+        (topEdge === null || topCandidate > topEdge)
+      ) {
         topEdge = topCandidate;
         topId = target.id;
       }
       const bottomCandidate = t.top >= m.bottom ? t.top : t.bottom >= m.bottom ? t.bottom : null;
-      if (bottomCandidate !== null && (bottomEdge === null || bottomCandidate < bottomEdge)) {
+      if (
+        bottomCandidate !== null &&
+        bottomCandidate - m.bottom > epsilon &&
+        (bottomEdge === null || bottomCandidate < bottomEdge)
+      ) {
         bottomEdge = bottomCandidate;
         bottomId = target.id;
       }

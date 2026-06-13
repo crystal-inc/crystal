@@ -35,6 +35,7 @@ import {
   CONTAINER_LABEL_COLOR_DARK,
   CONTAINER_LABEL_COLOR_LIGHT,
   CONTAINER_LABEL_COMPONENT_COLOR,
+  CONTAINER_LABEL_HOVER_ALPHA,
 } from '../config';
 import {
   layoutContainerLabels,
@@ -114,20 +115,24 @@ export function collectContainerLabelsChrome(
     measure: inputs.measure,
   });
 
-  return laid.map((l) => ({
-    x: l.world.x,
-    y: l.world.y,
-    w: l.world.width,
-    h: l.world.height,
-    rotation: degToRad(l.world.rotationDeg),
-    fontSize: l.fontSize,
-    // 24-bit fill → 0xRRGGBBAA straight (opaque). Hover dimming is a Pixi-only
-    // alpha; the chrome record carries full alpha (the wire has no per-label
-    // alpha field beyond the color's A byte, and Figma's container labels are
-    // not dimmed for the engine pass — hover state rides `hovered`).
-    color: (((l.color << 8) | 0xff) >>> 0),
-    selected: l.selected,
-    hovered: l.hovered,
-    text: l.text,
-  }));
+  return laid.map((l) => {
+    // 24-bit fill → 0xRRGGBBAA straight. A hovered-but-unselected label dims to
+    // CONTAINER_LABEL_HOVER_ALPHA (matching the live ContainerLabelRenderer's
+    // Pixi alpha); everything else is opaque. The wire's only per-label alpha is
+    // the color's A byte, so the dim is baked there.
+    const alpha =
+      l.hovered && !l.selected ? Math.round(CONTAINER_LABEL_HOVER_ALPHA * 255) : 0xff;
+    return {
+      x: l.world.x,
+      y: l.world.y,
+      w: l.world.width,
+      h: l.world.height,
+      rotation: degToRad(l.world.rotationDeg),
+      fontSize: l.fontSize,
+      color: (((l.color << 8) | alpha) >>> 0),
+      selected: l.selected,
+      hovered: l.hovered,
+      text: l.text,
+    };
+  });
 }

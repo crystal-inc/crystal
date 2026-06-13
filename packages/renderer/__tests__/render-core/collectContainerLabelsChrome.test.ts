@@ -8,6 +8,7 @@ import { FULL_DETAIL } from '../../src/core/lod';
 import {
   CONTAINER_LABEL_COLOR_LIGHT,
   CONTAINER_LABEL_COMPONENT_COLOR,
+  CONTAINER_LABEL_HOVER_ALPHA,
 } from '../../src/config';
 
 function frame(
@@ -131,6 +132,34 @@ describe('collectContainerLabelsChrome', () => {
     const labels = collectContainerLabelsChrome(inputs({ graph: set, selectedIds: new Set(['s']) }));
     // Component purple wins even when selected.
     expect(labels[0]!.color).toBe(((CONTAINER_LABEL_COMPONENT_COLOR << 8) | 0xff) >>> 0);
+  });
+
+  it('dims a hovered-but-unselected label to the hover alpha', () => {
+    const graph = makeGraph({ a: frame('a', 'F') });
+    const labels = collectContainerLabelsChrome(inputs({ graph, hoveredId: 'a' }));
+    expect(labels[0]!.hovered).toBe(true);
+    expect(labels[0]!.selected).toBe(false);
+    // Color's alpha byte is dimmed to round(CONTAINER_LABEL_HOVER_ALPHA * 255).
+    const expectedAlpha = Math.round(CONTAINER_LABEL_HOVER_ALPHA * 255);
+    expect(labels[0]!.color & 0xff).toBe(expectedAlpha);
+    // A hovered label takes the selection-accent RGB (matching the live renderer),
+    // dimmed by the hover alpha. The default test selectionColor is 0x0d99ff.
+    expect(labels[0]!.color >>> 8).toBe(0x0d99ff);
+  });
+
+  it('keeps full alpha for a hovered AND selected label (no dim)', () => {
+    const graph = makeGraph({ a: frame('a', 'F') });
+    const labels = collectContainerLabelsChrome(
+      inputs({ graph, hoveredId: 'a', selectedIds: new Set(['a']) }),
+    );
+    expect(labels[0]!.selected).toBe(true);
+    expect(labels[0]!.color & 0xff).toBe(0xff);
+  });
+
+  it('keeps full alpha for an idle (unhovered, unselected) label', () => {
+    const graph = makeGraph({ a: frame('a', 'F') });
+    const labels = collectContainerLabelsChrome(inputs({ graph }));
+    expect(labels[0]!.color & 0xff).toBe(0xff);
   });
 
   it('truncates the text to the box width with an ellipsis', () => {

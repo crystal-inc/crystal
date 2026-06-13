@@ -1647,11 +1647,12 @@ pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // Dragged box left=70 right=110 (40 wide), top=50 bottom=90, at y-center=70.
     let dragged = ChromeBox { x: 70.0, y: 50.0, w: 40.0, h: 40.0, rotation: 0.0 };
     // Left neighbor right edge = 40 → left gap 30. Right neighbor left edge = 140 →
-    // right gap 30. Gaps equal → both matched.
+    // right gap 30. Gaps equal → both matched. Equal-spacing numbers are MAGENTA
+    // (0xRRGGBBAA = 0xFF00FFFF) so the markers read as one set vs plain red measures.
     let number = |mx: f32, my: f32, text: &str| ChromeLabel {
         bbox: ChromeBox { x: mx, y: my, w: 0.0, h: 0.0, rotation: 0.0 },
         font_size: 11.0,
-        color: 0xFF0000FF,
+        color: 0xFF00FFFF,
         selected: false,
         hovered: false,
         text: text.to_string(),

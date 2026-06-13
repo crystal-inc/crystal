@@ -19,6 +19,13 @@ import type { FlatChromeLabel, FlatMeasureLine } from './encodeChrome';
  */
 export const MEASURE_RED = 0xff0000ff;
 
+/**
+ * Figma's equal-distribution magenta, 0xRRGGBBAA straight (matches the render-core
+ * `MEASURE_MAGENTA`). Equal-spacing markers (segment + `=` + distance number) are
+ * drawn in this color to distinguish them from plain red distance measurements.
+ */
+export const MEASURE_MAGENTA = 0xff00ffff;
+
 /** Distance-number font size in CSS px (× dpr render-side). */
 const MEASURE_LABEL_FONT_PX = 11;
 
@@ -58,9 +65,11 @@ export function collectMeasurementChrome(
 }
 
 /**
- * A red distance-number label anchored at a segment's midpoint via a zero-size box
+ * A distance-number label anchored at a segment's midpoint via a zero-size box
  * (shared by all three measurement collectors — drag gaps, equal-spacing, and
  * alt-measure). The render-core label path lifts text above the box's top-left.
+ * `color` defaults to the measurement red; equal-spacing passes magenta so its
+ * markers read as one set.
  */
 function measureNumber(
   x1: number,
@@ -68,6 +77,7 @@ function measureNumber(
   x2: number,
   y2: number,
   distance: number,
+  color: number = MEASURE_RED,
 ): FlatChromeLabel {
   return {
     x: (x1 + x2) / 2,
@@ -76,7 +86,7 @@ function measureNumber(
     h: 0,
     rotation: 0,
     fontSize: MEASURE_LABEL_FONT_PX,
-    color: MEASURE_RED,
+    color,
     selected: false,
     hovered: false,
     text: String(Math.round(distance)),
@@ -86,8 +96,10 @@ function measureNumber(
 /**
  * Map the engine's equal-spacing segments (7c.3, the "distribute evenly"
  * affordance) into chrome: each matched gap becomes a red `FlatMeasureLine` with
- * the `equalMark` flag set (render-core draws the small `=` at the midpoint) plus a
- * red distance number. Both end-ticks are drawn, same as the drag-gap collector.
+ * the `equalMark` flag set (render-core draws the small `=` at the midpoint in
+ * magenta) plus a MAGENTA distance number — so the equal markers read as one set,
+ * distinct from plain red measurements. Both end-ticks are drawn, same as the
+ * drag-gap collector.
  */
 export function collectEqualSpacingChrome(
   segments: readonly EqualSpacingSegment[],
@@ -105,7 +117,7 @@ export function collectEqualSpacingChrome(
       endTick: true,
       equalMark: true,
     });
-    labels.push(measureNumber(s.x1, s.y1, s.x2, s.y2, s.distance));
+    labels.push(measureNumber(s.x1, s.y1, s.x2, s.y2, s.distance, MEASURE_MAGENTA));
   }
 
   return { measureLines, labels };
