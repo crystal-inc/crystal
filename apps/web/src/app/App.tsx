@@ -24,6 +24,11 @@ const CaretSpikeScreen = lazy(() =>
     default: m.CaretSpikeScreen,
   })),
 );
+const ChromeSpikeScreen = lazy(() =>
+  import('@/features/editor/spike/ChromeSpikeScreen').then((m) => ({
+    default: m.ChromeSpikeScreen,
+  })),
+);
 import { AiDevPanel } from '@repo/ai/devPanel';
 import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
 import { WorkspacePrefsSchema } from '@repo/ai/experiments/autocomplete/schemas';
@@ -65,6 +70,12 @@ function AppRoutes() {
       return (
         <Suspense fallback={null}>
           <CaretSpikeScreen />
+        </Suspense>
+      );
+    case 'spike-chrome':
+      return (
+        <Suspense fallback={null}>
+          <ChromeSpikeScreen />
         </Suspense>
       );
     case 'picker':

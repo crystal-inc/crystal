@@ -61,6 +61,7 @@ use render_core::scene::paint_data::{AutoResize, VerticalAlign};
 use render_core::scene::paint_data::Paint as PaintData;
 // THROWAWAY phase-5 GATE-2 caret spike imports.
 use render_core::render::text_spike::{caret_rect_for_pos, layout_text, PAINT_ORIGIN_X, PAINT_ORIGIN_Y};
+use render_core::render::chrome_spike::{paint_chrome_spike, ChromeBox};
 use render_core::text::fonts::{measure_label_width, FontFlags, FontStore};
 use render_core::render::{
     paint_tile, run_frame, run_reindex, snapshot_variant, Clock, FrameType, Viewport,
@@ -324,6 +325,11 @@ struct RenderState {
     /// or layout box width changes; the per-tile paint walk reads it read-only
     /// and never lays out. Holds Skia `Paragraph` handles → render-side only.
     text_layout: TextLayoutCache,
+    /// THROWAWAY phase-7 GATE-7 chrome spike: the current selection chrome box
+    /// (world coords) painted as a SCREEN-SPACE pass after `blit_visible`, and
+    /// the dpr it was pushed with. `None` = no chrome this frame.
+    chrome_spike: Option<ChromeBox>,
+    chrome_dpr: f32,
 }
 
 thread_local! {
@@ -408,6 +414,8 @@ pub extern "C" fn init_gl(width: i32, height: i32) -> i32 {
             spike_dpr: 1.0,
             fonts: FontStore::with_bundled(),
             text_layout: TextLayoutCache::new(),
+            chrome_spike: None,
+            chrome_dpr: 1.0,
         });
     });
     0
@@ -1174,6 +1182,26 @@ pub extern "C" fn set_viewport(x: f32, y: f32, scale: f32, w: f32, h: f32, dpr: 
     });
 }
 
+/// THROWAWAY phase-7 GATE-7 chrome spike: set the selection chrome box (world
+/// coords + rotation in radians) + the dpr to draw it at. `render` paints it as
+/// a SCREEN-SPACE pass after the content blit. Stored only — no reindex, no
+/// dirtying: the chrome is screen-space and repaints every frame regardless.
+#[no_mangle]
+pub extern "C" fn set_chrome_box(x: f32, y: f32, w: f32, h: f32, rotation: f32, dpr: f32) {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            state.chrome_spike = Some(ChromeBox {
+                x,
+                y,
+                w,
+                h,
+                rotation,
+            });
+            state.chrome_dpr = dpr;
+        }
+    });
+}
+
 /// Set a translation overlay on a shape (presence drag, no graph delta). The
 /// dragged shape's subtree is re-indexed so the dirty footprint follows the
 /// drag — old tiles vacated, new tiles dirtied, children carried along (the
@@ -1288,6 +1316,7 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
             // tiles (so a tiny scene that reindexes in one slice still paints same-frame).
             if frame_type == FrameType::Partial {
                 blit_visible(state);
+                blit_chrome(state);
                 state.ctx.flush_and_submit();
                 return 1;
             }
@@ -1397,6 +1426,7 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
         // scale × dpr), so tiles baked at a different scale still fill the screen
         // (stretched) — never a blank frame mid-zoom.
         blit_visible(state);
+        blit_chrome(state);
         state.ctx.flush_and_submit();
 
         // Prune `bake_factors` to the pool's live keys: the LRU may have evicted
@@ -1542,6 +1572,19 @@ fn paint_one_tile(
 /// use `Surface::draw` here because it composites at 1:1 device offset only, with
 /// no scale-stretch; `draw_image_rect` maps the tile image into an arbitrary dest
 /// rect, which is what the stale-scale stretch needs.)
+/// THROWAWAY phase-7 GATE-7: draw the selection chrome (if set) as a SCREEN-SPACE
+/// pass over the already-blit content. Uses the SAME `state.viewport` the blit
+/// used, so the chrome is sync-by-construction. No clip, no transform on the
+/// canvas — `paint_chrome_spike` works entirely in device px.
+fn blit_chrome(state: &mut RenderState) {
+    let Some(b) = state.chrome_spike else {
+        return;
+    };
+    let vp = state.viewport;
+    let dpr = state.chrome_dpr;
+    paint_chrome_spike(state.screen.canvas(), &b, &vp, dpr);
+}
+
 fn blit_visible(state: &mut RenderState) {
     // The stale-blit composes ALL cached tiles (any bake factor), culled to the
     // screen rect below — a "visible tiles" range in the CURRENT space wouldn't

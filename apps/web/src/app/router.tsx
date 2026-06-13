@@ -10,7 +10,8 @@ type Route =
   | { screen: 'bench'; sceneId: string }
   | { screen: 'spike-tiling'; sceneId: string }
   | { screen: 'spike-skia' }
-  | { screen: 'spike-caret' };
+  | { screen: 'spike-caret' }
+  | { screen: 'spike-chrome' };
 
 interface RoutePattern {
   match: (path: string) => Route | null;
@@ -27,6 +28,11 @@ const routePatterns: RoutePattern[] = [
   {
     match: (path) => (path === '/spike-caret' ? { screen: 'spike-caret' } : null),
     toPath: (route) => (route.screen === 'spike-caret' ? '/spike-caret' : null),
+  },
+  // Dev-only phase-7 GATE-7 chrome-pass spike.
+  {
+    match: (path) => (path === '/spike-chrome' ? { screen: 'spike-chrome' } : null),
+    toPath: (route) => (route.screen === 'spike-chrome' ? '/spike-chrome' : null),
   },
   // Dev-only tiling-renderer spike (D.6) — must match before the editor pattern.
   {
