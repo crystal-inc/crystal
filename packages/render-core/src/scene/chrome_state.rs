@@ -20,9 +20,14 @@
 // in the trailing blob is also `Truncated` (a malformed buffer, not a panic).
 
 use crate::delta::generated_layout_v2::{
+    CHROME_CORNER_HANDLE_OFFSET_H, CHROME_CORNER_HANDLE_OFFSET_R0, CHROME_CORNER_HANDLE_OFFSET_R1,
+    CHROME_CORNER_HANDLE_OFFSET_R2, CHROME_CORNER_HANDLE_OFFSET_R3,
+    CHROME_CORNER_HANDLE_OFFSET_ROTATION, CHROME_CORNER_HANDLE_OFFSET_W,
+    CHROME_CORNER_HANDLE_OFFSET_X, CHROME_CORNER_HANDLE_OFFSET_Y, CHROME_CORNER_HANDLE_RECORD_SIZE,
     CHROME_CURSOR_OFFSET_COLOR, CHROME_CURSOR_OFFSET_NAMEBYTELEN, CHROME_CURSOR_OFFSET_X,
     CHROME_CURSOR_OFFSET_Y, CHROME_CURSOR_RECORD_SIZE, CHROME_HEADER_FLAG_HAS_HOVER,
-    CHROME_HEADER_FLAG_HAS_MARQUEE, CHROME_HEADER_OFFSET_CURSORCOUNT, CHROME_HEADER_OFFSET_FLAGS,
+    CHROME_HEADER_FLAG_HAS_MARQUEE, CHROME_HEADER_OFFSET_CORNERHANDLECOUNT,
+    CHROME_HEADER_OFFSET_CURSORCOUNT, CHROME_HEADER_OFFSET_FLAGS,
     CHROME_HEADER_OFFSET_LABELCOUNT, CHROME_HEADER_OFFSET_PRIMARYCOLOR,
     CHROME_HEADER_OFFSET_SELECTIONCOLOR, CHROME_HEADER_OFFSET_SELECTIONCOUNT,
     CHROME_HEADER_OFFSET_SNAPLINECOUNT, CHROME_HEADER_OFFSET_THEME, CHROME_HEADER_SIZE,
@@ -95,6 +100,17 @@ pub struct ChromeCursor {
     pub name: String,
 }
 
+/// The corner-radius drag handles for the single eligible selected node: its
+/// world box (x/y top-left, w/h, rotation in radians) plus the four effective
+/// corner radii (TL/TR/BR/BL). PURE WORLD — the chrome pass applies the screen-px
+/// 16px inset floor + the 3.5px circle + the 1px stroke render-side (constant-px).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeCornerHandles {
+    pub bbox: ChromeBox,
+    /// Effective corner radii in world units, TL/TR/BR/BL order.
+    pub radii: [f32; 4],
+}
+
 /// The full decoded chrome snapshot for one frame. `Default` is empty chrome
 /// (nothing to draw) — the cleared state when an empty/zero-len push arrives.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -107,6 +123,9 @@ pub struct ChromeState {
     pub hover: Option<ChromeBox>,
     pub labels: Vec<ChromeLabel>,
     pub cursors: Vec<ChromeCursor>,
+    /// Corner-radius drag handles for the single eligible node. Empty when no
+    /// single node with a `cornerRadius` component is selected (the TS gating).
+    pub corner_handles: Vec<ChromeCornerHandles>,
     /// Theme selection accent color (RGBA), straight from the header.
     pub selection_color: u32,
     /// Theme primary accent color (RGBA) — e.g. component / primary-selection tint.
@@ -164,6 +183,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     let snap_line_count = u16_at(buf, CHROME_HEADER_OFFSET_SNAPLINECOUNT) as usize;
     let label_count = u16_at(buf, CHROME_HEADER_OFFSET_LABELCOUNT) as usize;
     let cursor_count = u16_at(buf, CHROME_HEADER_OFFSET_CURSORCOUNT) as usize;
+    let corner_handle_count = u16_at(buf, CHROME_HEADER_OFFSET_CORNERHANDLECOUNT) as usize;
     let flags = u16_at(buf, CHROME_HEADER_OFFSET_FLAGS);
     let theme = buf[CHROME_HEADER_OFFSET_THEME];
     let selection_color = u32_at(buf, CHROME_HEADER_OFFSET_SELECTIONCOLOR);
@@ -286,6 +306,29 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         });
     }
 
+    // -- corner-handle records (no blob content; sit before the blob) ------
+    state.corner_handles.reserve(corner_handle_count);
+    for _ in 0..corner_handle_count {
+        let rec = c.take(CHROME_CORNER_HANDLE_RECORD_SIZE)?;
+        state.corner_handles.push(ChromeCornerHandles {
+            bbox: read_box(
+                rec,
+                0,
+                CHROME_CORNER_HANDLE_OFFSET_X,
+                CHROME_CORNER_HANDLE_OFFSET_Y,
+                CHROME_CORNER_HANDLE_OFFSET_W,
+                CHROME_CORNER_HANDLE_OFFSET_H,
+                CHROME_CORNER_HANDLE_OFFSET_ROTATION,
+            ),
+            radii: [
+                f32_at(rec, CHROME_CORNER_HANDLE_OFFSET_R0),
+                f32_at(rec, CHROME_CORNER_HANDLE_OFFSET_R1),
+                f32_at(rec, CHROME_CORNER_HANDLE_OFFSET_R2),
+                f32_at(rec, CHROME_CORNER_HANDLE_OFFSET_R3),
+            ],
+        });
+    }
+
     // -- trailing UTF-8 blob: label texts then cursor names, in record order
     for (label, len) in state.labels.iter_mut().zip(label_byte_lens) {
         label.text = take_blob_str(&mut c, len)?;
@@ -325,6 +368,8 @@ mod tests {
         buf[CHROME_HEADER_OFFSET_LABELCOUNT..CHROME_HEADER_OFFSET_LABELCOUNT + 2]
             .copy_from_slice(&1u16.to_le_bytes());
         buf[CHROME_HEADER_OFFSET_CURSORCOUNT..CHROME_HEADER_OFFSET_CURSORCOUNT + 2]
+            .copy_from_slice(&1u16.to_le_bytes());
+        buf[CHROME_HEADER_OFFSET_CORNERHANDLECOUNT..CHROME_HEADER_OFFSET_CORNERHANDLECOUNT + 2]
             .copy_from_slice(&1u16.to_le_bytes());
         // hasMarquee set; hasHover clear.
         buf[CHROME_HEADER_OFFSET_FLAGS..CHROME_HEADER_OFFSET_FLAGS + 2]
@@ -409,6 +454,29 @@ mod tests {
             .copy_from_slice(&(cursor_name.len() as u16).to_le_bytes());
         buf.extend_from_slice(&cursor);
 
+        // Corner-handle record (box 10,20 100×50 rot 0.5; radii 4/8/12/16). Sits
+        // after the cursors, before the trailing blob.
+        let mut corner = vec![0u8; CHROME_CORNER_HANDLE_RECORD_SIZE];
+        corner[CHROME_CORNER_HANDLE_OFFSET_X..CHROME_CORNER_HANDLE_OFFSET_X + 4]
+            .copy_from_slice(&10.0f32.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_Y..CHROME_CORNER_HANDLE_OFFSET_Y + 4]
+            .copy_from_slice(&20.0f32.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_W..CHROME_CORNER_HANDLE_OFFSET_W + 4]
+            .copy_from_slice(&100.0f32.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_H..CHROME_CORNER_HANDLE_OFFSET_H + 4]
+            .copy_from_slice(&50.0f32.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_ROTATION..CHROME_CORNER_HANDLE_OFFSET_ROTATION + 4]
+            .copy_from_slice(&0.5f32.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_R0..CHROME_CORNER_HANDLE_OFFSET_R0 + 4]
+            .copy_from_slice(&4.0f32.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_R1..CHROME_CORNER_HANDLE_OFFSET_R1 + 4]
+            .copy_from_slice(&8.0f32.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_R2..CHROME_CORNER_HANDLE_OFFSET_R2 + 4]
+            .copy_from_slice(&12.0f32.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_R3..CHROME_CORNER_HANDLE_OFFSET_R3 + 4]
+            .copy_from_slice(&16.0f32.to_le_bytes());
+        buf.extend_from_slice(&corner);
+
         // Trailing blob: label texts then cursor names, in record order.
         buf.extend_from_slice(label_text.as_bytes());
         buf.extend_from_slice(cursor_name.as_bytes());
@@ -477,6 +545,21 @@ mod tests {
         assert_eq!(cursor.name, "Ann");
         assert_eq!((cursor.x, cursor.y), (30.0, 40.0));
         assert_eq!(cursor.color, 0xFF00FFFF);
+
+        // Corner handles: world box + the four effective radii (TL/TR/BR/BL).
+        assert_eq!(chrome.corner_handles.len(), 1);
+        let ch = &chrome.corner_handles[0];
+        assert_eq!(
+            ch.bbox,
+            ChromeBox {
+                x: 10.0,
+                y: 20.0,
+                w: 100.0,
+                h: 50.0,
+                rotation: 0.5,
+            }
+        );
+        assert_eq!(ch.radii, [4.0, 8.0, 12.0, 16.0]);
     }
 
     #[test]
@@ -499,6 +582,7 @@ mod tests {
         assert!(chrome.snap_lines.is_empty());
         assert!(chrome.labels.is_empty());
         assert!(chrome.cursors.is_empty());
+        assert!(chrome.corner_handles.is_empty());
         assert_eq!(chrome.marquee, None);
         assert_eq!(chrome.hover, None);
     }

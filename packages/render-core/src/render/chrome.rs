@@ -17,7 +17,7 @@
 //! `Color::from` the latter.
 
 use crate::render::paint::Viewport;
-use crate::scene::chrome_state::{ChromeBox, ChromeState};
+use crate::scene::chrome_state::{ChromeBox, ChromeCornerHandles, ChromeState};
 use crate::text::fonts::FontStore;
 use skia_safe::{Canvas, Color, Font, Paint, PaintStyle, PathBuilder, Rect, TextBlob};
 
@@ -44,6 +44,20 @@ const SECONDARY_BOX_ALPHA: u8 = 0x80; // ~0.5
 const CURSOR_ARROW_PX: f32 = 14.0;
 /// Label / cursor-name text gap from its anchor, CSS px (× dpr).
 const TEXT_GAP_PX: f32 = 4.0;
+/// Corner-radius handle circle radius in CSS px (× dpr). Mirrors the TS
+/// `CORNER_RADIUS_HANDLE_RADIUS`.
+const CORNER_HANDLE_RADIUS_PX: f32 = 3.5;
+/// Minimum inset of a corner handle from its corner, in SCREEN/CSS px. Mirrors
+/// the TS `MIN_HANDLE_OFFSET` (16) — converted to world units via `/ scale`, so a
+/// near-zero-radius corner still shows a draggable handle a constant 16px inside.
+const CORNER_HANDLE_MIN_OFFSET_PX: f32 = 16.0;
+
+/// Per-corner inward diagonal directions: TL, TR, BR, BL. Mirrors the TS
+/// `INWARD_DIRS`.
+const CORNER_INWARD_DIRS: [(f32, f32); 4] = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)];
+/// Per-corner positions as fractions of (width, height): TL, TR, BR, BL. Mirrors
+/// the TS `CORNER_FRACS`.
+const CORNER_FRACS: [(f32, f32); 4] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
 
 /// Project a WORLD point to SCREEN DEVICE px using the SAME mapping
 /// `blit_visible` uses for content: `device = (world + pan) * factor`, where
@@ -204,6 +218,11 @@ pub fn paint_chrome(canvas: &Canvas, chrome: &ChromeState, viewport: &Viewport, 
         }
     }
 
+    // ── CORNER-RADIUS HANDLES (inset circles on a single rounded node) ──
+    for ch in &chrome.corner_handles {
+        draw_corner_handles(canvas, ch, viewport, selection_color, dpr);
+    }
+
     // ── LABELS (container names above their box) ────────────────────────
     if !chrome.labels.is_empty() {
         if let Some(typeface) = fonts.inter_typeface() {
@@ -301,6 +320,67 @@ fn draw_handles(
         let r = Rect::new(hx - half, hy - half, hx + half, hy + half);
         canvas.draw_rect(r, &fill);
         canvas.draw_rect(r, &border);
+    }
+}
+
+/// Draw the four corner-radius drag handles for a single rounded node. Each
+/// handle is a small white circle (selection-color hairline border) inset from
+/// its corner along the inward diagonal. The inset math is RENDER-side (the wire
+/// carries pure world geometry): `offset = max(clamp(r_i, 0, min(w,h)/2),
+/// 16px/scale)` so a near-zero-radius corner still shows a handle a constant 16
+/// SCREEN-px inside. The local handle point is rotated about the box center in
+/// WORLD space, then projected with the SAME `world_to_device` as everything
+/// else (no swim). Circle radius is constant device px (`* dpr`). Mirrors the TS
+/// `CornerRadiusRenderer` geometry exactly.
+fn draw_corner_handles(
+    canvas: &Canvas,
+    ch: &ChromeCornerHandles,
+    vp: &Viewport,
+    accent: Color,
+    dpr: f32,
+) {
+    let b = &ch.bbox;
+    let cx = b.x + b.w * 0.5;
+    let cy = b.y + b.h * 0.5;
+    let (sin, cos) = b.rotation.sin_cos();
+
+    // `scale` drives the world floor; guard against a non-positive scale so the
+    // floor stays finite (the projection factor folds dpr in separately).
+    let scale = if vp.scale.is_finite() && vp.scale > 0.0 {
+        vp.scale
+    } else {
+        1.0
+    };
+    let world_floor = CORNER_HANDLE_MIN_OFFSET_PX / scale;
+    let max_radius = b.w.min(b.h) * 0.5;
+
+    let circle_r = CORNER_HANDLE_RADIUS_PX * dpr;
+
+    let mut fill = Paint::default();
+    fill.set_anti_alias(true);
+    fill.set_style(PaintStyle::Fill);
+    fill.set_color(Color::WHITE);
+
+    let mut border = Paint::default();
+    border.set_anti_alias(true);
+    border.set_style(PaintStyle::Stroke);
+    border.set_color(accent);
+    border.set_stroke_width(HAIRLINE_PX * dpr);
+
+    for i in 0..4 {
+        let r = ch.radii[i].clamp(0.0, max_radius);
+        let offset = r.max(world_floor);
+        let (frac_x, frac_y) = CORNER_FRACS[i];
+        let (dir_x, dir_y) = CORNER_INWARD_DIRS[i];
+        // Corner position relative to the box center, then inset inward.
+        let local_x = (frac_x - 0.5) * b.w + dir_x * offset;
+        let local_y = (frac_y - 0.5) * b.h + dir_y * offset;
+        // Rotate about the center in world space, then project to device px.
+        let wx = cx + local_x * cos - local_y * sin;
+        let wy = cy + local_x * sin + local_y * cos;
+        let (px, py) = world_to_device(wx, wy, vp);
+        canvas.draw_circle((px, py), circle_r, &fill);
+        canvas.draw_circle((px, py), circle_r, &border);
     }
 }
 

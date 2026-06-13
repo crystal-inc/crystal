@@ -187,15 +187,18 @@ pub const SNAP_AXIS_Y: u8 = 1;
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
 // optional marquee rect (flags.hasMarquee), an optional hover rect
-// (flags.hasHover), labelCount label records, cursorCount cursor records, then
-// ONE trailing UTF-8 blob the label/cursor records index into by *ByteLen.
-pub const CHROME_HEADER_SIZE: usize = 20;
+// (flags.hasHover), labelCount label records, cursorCount cursor records,
+// cornerHandleCount corner-handle records, then ONE trailing UTF-8 blob the
+// label/cursor records index into by *ByteLen. Corner-handle records carry no
+// blob content (they sit before the blob, after the cursors).
+pub const CHROME_HEADER_SIZE: usize = 24;
 pub const CHROME_SELECTION_RECORD_SIZE: usize = 24;
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = 8;
 pub const CHROME_MARQUEE_RECT_SIZE: usize = 16;
 pub const CHROME_HOVER_RECT_SIZE: usize = 20;
 pub const CHROME_LABEL_RECORD_SIZE: usize = 32;
 pub const CHROME_CURSOR_RECORD_SIZE: usize = 16;
+pub const CHROME_CORNER_HANDLE_RECORD_SIZE: usize = 36;
 
 pub const CHROME_HEADER_OFFSET_SELECTIONCOUNT: usize = 0;
 pub const CHROME_HEADER_OFFSET_SNAPLINECOUNT: usize = 2;
@@ -206,6 +209,8 @@ pub const CHROME_HEADER_OFFSET_THEME: usize = 10;
 pub const CHROME_HEADER_OFFSET__PAD: usize = 11;
 pub const CHROME_HEADER_OFFSET_SELECTIONCOLOR: usize = 12;
 pub const CHROME_HEADER_OFFSET_PRIMARYCOLOR: usize = 16;
+pub const CHROME_HEADER_OFFSET_CORNERHANDLECOUNT: usize = 20;
+pub const CHROME_HEADER_OFFSET__PAD2: usize = 22;
 
 pub const CHROME_SELECTION_OFFSET_X: usize = 0;
 pub const CHROME_SELECTION_OFFSET_Y: usize = 4;
@@ -247,6 +252,16 @@ pub const CHROME_CURSOR_OFFSET_Y: usize = 4;
 pub const CHROME_CURSOR_OFFSET_COLOR: usize = 8;
 pub const CHROME_CURSOR_OFFSET_NAMEBYTELEN: usize = 12;
 pub const CHROME_CURSOR_OFFSET__PAD: usize = 14;
+
+pub const CHROME_CORNER_HANDLE_OFFSET_X: usize = 0;
+pub const CHROME_CORNER_HANDLE_OFFSET_Y: usize = 4;
+pub const CHROME_CORNER_HANDLE_OFFSET_W: usize = 8;
+pub const CHROME_CORNER_HANDLE_OFFSET_H: usize = 12;
+pub const CHROME_CORNER_HANDLE_OFFSET_ROTATION: usize = 16;
+pub const CHROME_CORNER_HANDLE_OFFSET_R0: usize = 20;
+pub const CHROME_CORNER_HANDLE_OFFSET_R1: usize = 24;
+pub const CHROME_CORNER_HANDLE_OFFSET_R2: usize = 28;
+pub const CHROME_CORNER_HANDLE_OFFSET_R3: usize = 32;
 
 // CHROME flag-mask bits, derived from each record's `bits` declaration.
 pub const CHROME_HEADER_FLAG_HAS_MARQUEE: u16 = 0x01;
@@ -345,16 +360,21 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
-        assert_eq!(CHROME_HEADER_SIZE, 20);
+        assert_eq!(CHROME_HEADER_SIZE, 24);
         assert_eq!(CHROME_SELECTION_RECORD_SIZE, 24);
         assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
         assert_eq!(CHROME_HOVER_RECT_SIZE, 20);
         assert_eq!(CHROME_LABEL_RECORD_SIZE, 32);
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
+        assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 36);
         assert_eq!(CHROME_HEADER_OFFSET_FLAGS, 8);
         assert_eq!(CHROME_HEADER_OFFSET_SELECTIONCOLOR, 12);
         assert_eq!(CHROME_HEADER_OFFSET_PRIMARYCOLOR, 16);
+        assert_eq!(CHROME_HEADER_OFFSET_CORNERHANDLECOUNT, 20);
+        assert_eq!(CHROME_CORNER_HANDLE_OFFSET_ROTATION, 16);
+        assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R0, 20);
+        assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R3, 32);
         assert_eq!(CHROME_SELECTION_OFFSET_ROTATION, 16);
         assert_eq!(CHROME_SELECTION_OFFSET_FLAGS, 20);
         assert_eq!(CHROME_SELECTION_OFFSET_HANDLEMASK, 21);

@@ -188,6 +188,7 @@ interface SchemaV2 {
     hoverRect: Field[];
     labelRecord: Field[];
     cursorRecord: Field[];
+    cornerHandleRecord: Field[];
   };
   textLayout: {
     containerHeader: Field[];
@@ -234,6 +235,7 @@ const chromeMarqueeRect = layout(schemaV2.chromeLayout.marqueeRect);
 const chromeHoverRect = layout(schemaV2.chromeLayout.hoverRect);
 const chromeLabelRecord = layout(schemaV2.chromeLayout.labelRecord);
 const chromeCursorRecord = layout(schemaV2.chromeLayout.cursorRecord);
+const chromeCornerHandleRecord = layout(schemaV2.chromeLayout.cornerHandleRecord);
 
 const CHROME_HEADER_SIZE = chromeHeader.size;
 const CHROME_SELECTION_RECORD_SIZE = chromeSelectionRecord.size;
@@ -242,6 +244,7 @@ const CHROME_MARQUEE_RECT_SIZE = chromeMarqueeRect.size;
 const CHROME_HOVER_RECT_SIZE = chromeHoverRect.size;
 const CHROME_LABEL_RECORD_SIZE = chromeLabelRecord.size;
 const CHROME_CURSOR_RECORD_SIZE = chromeCursorRecord.size;
+const CHROME_CORNER_HANDLE_RECORD_SIZE = chromeCornerHandleRecord.size;
 
 const magicBytesV2 = [...schemaV2.magic].map((c) => c.charCodeAt(0));
 const MAGIC_V2_LE =
@@ -323,6 +326,7 @@ function emitTsV2(): string {
   const chromeHoverOffsets = chromeOffsetsBlock(chromeHoverRect);
   const chromeLabelOffsets = chromeOffsetsBlock(chromeLabelRecord);
   const chromeCursorOffsets = chromeOffsetsBlock(chromeCursorRecord);
+  const chromeCornerHandleOffsets = chromeOffsetsBlock(chromeCornerHandleRecord);
 
   const chromeHeaderFlagConsts = tsFlagConsts(
     "CHROME_HEADER",
@@ -466,8 +470,10 @@ ${tsDictEntries(schemaV2.snapAxes)}
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
 // optional marquee rect (flags.hasMarquee), an optional hover rect
-// (flags.hasHover), labelCount label records, cursorCount cursor records, then
-// ONE trailing UTF-8 blob the label/cursor records index into by *ByteLen.
+// (flags.hasHover), labelCount label records, cursorCount cursor records,
+// cornerHandleCount corner-handle records, then ONE trailing UTF-8 blob the
+// label/cursor records index into by *ByteLen. Corner-handle records carry no
+// blob content (they sit before the blob, after the cursors).
 export const CHROME_HEADER_SIZE = ${CHROME_HEADER_SIZE};
 export const CHROME_SELECTION_RECORD_SIZE = ${CHROME_SELECTION_RECORD_SIZE};
 export const CHROME_SNAP_LINE_RECORD_SIZE = ${CHROME_SNAP_LINE_RECORD_SIZE};
@@ -475,6 +481,7 @@ export const CHROME_MARQUEE_RECT_SIZE = ${CHROME_MARQUEE_RECT_SIZE};
 export const CHROME_HOVER_RECT_SIZE = ${CHROME_HOVER_RECT_SIZE};
 export const CHROME_LABEL_RECORD_SIZE = ${CHROME_LABEL_RECORD_SIZE};
 export const CHROME_CURSOR_RECORD_SIZE = ${CHROME_CURSOR_RECORD_SIZE};
+export const CHROME_CORNER_HANDLE_RECORD_SIZE = ${CHROME_CORNER_HANDLE_RECORD_SIZE};
 
 export const CHROME_HEADER_OFFSETS = {
 ${chromeHeaderOffsets}
@@ -502,6 +509,10 @@ ${chromeLabelOffsets}
 
 export const CHROME_CURSOR_OFFSETS = {
 ${chromeCursorOffsets}
+} as const;
+
+export const CHROME_CORNER_HANDLE_OFFSETS = {
+${chromeCornerHandleOffsets}
 } as const;
 
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
@@ -592,6 +603,10 @@ function emitRustV2(): string {
   const chromeHoverOffsetConsts = chromeOffsetConsts("HOVER", chromeHoverRect);
   const chromeLabelOffsetConsts = chromeOffsetConsts("LABEL", chromeLabelRecord);
   const chromeCursorOffsetConsts = chromeOffsetConsts("CURSOR", chromeCursorRecord);
+  const chromeCornerHandleOffsetConsts = chromeOffsetConsts(
+    "CORNER_HANDLE",
+    chromeCornerHandleRecord,
+  );
 
   const chromeHeaderFlagConsts = rustFlagConsts(
     "CHROME_HEADER",
@@ -686,8 +701,10 @@ ${rustDictConsts("SNAP_AXIS", schemaV2.snapAxes, "u8")}
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
 // optional marquee rect (flags.hasMarquee), an optional hover rect
-// (flags.hasHover), labelCount label records, cursorCount cursor records, then
-// ONE trailing UTF-8 blob the label/cursor records index into by *ByteLen.
+// (flags.hasHover), labelCount label records, cursorCount cursor records,
+// cornerHandleCount corner-handle records, then ONE trailing UTF-8 blob the
+// label/cursor records index into by *ByteLen. Corner-handle records carry no
+// blob content (they sit before the blob, after the cursors).
 pub const CHROME_HEADER_SIZE: usize = ${CHROME_HEADER_SIZE};
 pub const CHROME_SELECTION_RECORD_SIZE: usize = ${CHROME_SELECTION_RECORD_SIZE};
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = ${CHROME_SNAP_LINE_RECORD_SIZE};
@@ -695,6 +712,7 @@ pub const CHROME_MARQUEE_RECT_SIZE: usize = ${CHROME_MARQUEE_RECT_SIZE};
 pub const CHROME_HOVER_RECT_SIZE: usize = ${CHROME_HOVER_RECT_SIZE};
 pub const CHROME_LABEL_RECORD_SIZE: usize = ${CHROME_LABEL_RECORD_SIZE};
 pub const CHROME_CURSOR_RECORD_SIZE: usize = ${CHROME_CURSOR_RECORD_SIZE};
+pub const CHROME_CORNER_HANDLE_RECORD_SIZE: usize = ${CHROME_CORNER_HANDLE_RECORD_SIZE};
 
 ${chromeHeaderOffsetConsts}
 
@@ -709,6 +727,8 @@ ${chromeHoverOffsetConsts}
 ${chromeLabelOffsetConsts}
 
 ${chromeCursorOffsetConsts}
+
+${chromeCornerHandleOffsetConsts}
 
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
 ${chromeHeaderFlagConsts}
@@ -783,16 +803,21 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
-        assert_eq!(CHROME_HEADER_SIZE, 20);
+        assert_eq!(CHROME_HEADER_SIZE, 24);
         assert_eq!(CHROME_SELECTION_RECORD_SIZE, 24);
         assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
         assert_eq!(CHROME_HOVER_RECT_SIZE, 20);
         assert_eq!(CHROME_LABEL_RECORD_SIZE, 32);
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
+        assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 36);
         assert_eq!(CHROME_HEADER_OFFSET_FLAGS, 8);
         assert_eq!(CHROME_HEADER_OFFSET_SELECTIONCOLOR, 12);
         assert_eq!(CHROME_HEADER_OFFSET_PRIMARYCOLOR, 16);
+        assert_eq!(CHROME_HEADER_OFFSET_CORNERHANDLECOUNT, 20);
+        assert_eq!(CHROME_CORNER_HANDLE_OFFSET_ROTATION, 16);
+        assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R0, 20);
+        assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R3, 32);
         assert_eq!(CHROME_SELECTION_OFFSET_ROTATION, 16);
         assert_eq!(CHROME_SELECTION_OFFSET_FLAGS, 20);
         assert_eq!(CHROME_SELECTION_OFFSET_HANDLEMASK, 21);

@@ -12,8 +12,8 @@ pub mod shapes_pool;
 
 pub use apply_delta_v2::{apply_delta_v2, AppliedDelta, DeltaError};
 pub use chrome_state::{
-    decode_chrome, ChromeBox as ChromeStateBox, ChromeCursor, ChromeLabel, ChromeSelection,
-    ChromeState, SnapLine,
+    decode_chrome, ChromeBox as ChromeStateBox, ChromeCornerHandles, ChromeCursor, ChromeLabel,
+    ChromeSelection, ChromeState, SnapLine,
 };
 pub use dump::dump_json_v2;
 pub use shape::{Kind, Shape};

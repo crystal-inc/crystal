@@ -1,5 +1,5 @@
 import type { SnapLine } from '@repo/engine/snapping';
-import type { FlatChromeBox, FlatChromeState } from './encodeChrome';
+import type { FlatChromeBox, FlatChromeState, FlatCornerHandles } from './encodeChrome';
 import type { CollectedSelectionChrome } from './collectSelectionChrome';
 
 /**
@@ -35,6 +35,12 @@ export interface ChromeStateInputs {
    * the gating (move tool, hovered, not in selection). `null` when no outline.
    */
   hover: FlatChromeBox | null;
+  /**
+   * Precomputed corner-radius drag handles from `collectCornerHandlesChrome`,
+   * which owns the gating (single node + cornerRadius component + ≥40px screen +
+   * no active transform gesture). Empty array when no handles are shown.
+   */
+  cornerHandles?: readonly FlatCornerHandles[];
   /** Active marquee drag (world corners), or null when not marqueeing. */
   marquee: MarqueeDragWorld | null;
   /** Active snap guides (world-space), from the live transform/drag gesture. */
@@ -71,6 +77,7 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
     hover: inputs.hover,
     labels,
     cursors: [],
+    cornerHandles: inputs.cornerHandles ? [...inputs.cornerHandles] : [],
     selectionColor: inputs.selectionColor >>> 0,
     primaryColor: inputs.primaryColor >>> 0,
     theme: inputs.theme,

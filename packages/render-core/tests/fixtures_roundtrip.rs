@@ -16,7 +16,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use render_core::scene::{
-    apply_delta_v2, decode_chrome, dump_json_v2, ChromeStateBox, Kind, ShapesPool, SnapLine,
+    apply_delta_v2, decode_chrome, dump_json_v2, ChromeCornerHandles, ChromeStateBox, Kind,
+    ShapesPool, SnapLine,
 };
 use render_core::scene::paint_data::{
     AutoResize, LetterSpacingUnit, LineHeightUnit, TextAlign, TextDecoration, VerticalAlign,
@@ -207,6 +208,24 @@ fn chrome_roundtrip() {
     assert_eq!(cursor.name, "Ann");
     assert_eq!((cursor.x, cursor.y), (30.0, 40.0));
     assert_eq!(cursor.color, 0xFF00FFFF);
+
+    // Corner-radius handles: the eligible node's world box + the four effective
+    // radii (TL/TR/BR/BL). The TS encoder wrote raw radii (no inset math); the
+    // Rust pass applies the screen-px offsets at draw time.
+    assert_eq!(chrome.corner_handles.len(), 1);
+    assert_eq!(
+        chrome.corner_handles[0],
+        ChromeCornerHandles {
+            bbox: ChromeStateBox {
+                x: 10.0,
+                y: 20.0,
+                w: 100.0,
+                h: 50.0,
+                rotation: 0.5,
+            },
+            radii: [4.0, 8.0, 12.0, 16.0],
+        }
+    );
 }
 
 #[test]
