@@ -373,6 +373,82 @@ pub fn draw_text_decoration(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     }
 }
 
+/// The B.5 textCase golden: four rows, each laying out the SAME source string
+/// under a different `text_case` so the transform is obvious — UPPER (all caps),
+/// lower (all lowercase), Title Case (each word capitalized), and small-caps
+/// (the `smcp` OpenType feature → small-capital letterforms where Inter supports
+/// it). GPU-agnostic; runs the production layout-then-paint split.
+pub fn draw_text_case(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+
+    // Same source string per row so the transform is the only difference.
+    const SRC: &str = "Hello World";
+
+    let span = |case: TextCase| TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: SRC.to_string(),
+        font_size: 22.0,
+        font_weight: 400,
+        color: 0x000000FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::Px,
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::Auto,
+        italic: false,
+        text_case: case,
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+
+    let para = |span: TextSpan| TextParagraph {
+        align: TextAlign::Left,
+        list_style: ListStyle::default(),
+        paragraph_spacing: 0.0,
+        paragraph_indent: 0.0,
+        list_level: 0,
+        spans: vec![span],
+    };
+
+    let box_w = 240.0_f32;
+    let cases = [
+        TextCase::Upper,
+        TextCase::Lower,
+        TextCase::Title,
+        TextCase::SmallCaps,
+    ];
+    let cached: Vec<_> = cases
+        .iter()
+        .map(|&case| {
+            let data = TextData {
+                paragraphs: vec![para(span(case))],
+                ..Default::default()
+            };
+            layout_text(&fonts, &data, box_w, 1)
+        })
+        .collect();
+
+    let x = 8.0_f32;
+    let mut y = 10.0_f32;
+    for c in &cached {
+        paint_text(canvas, &fonts, c, x, y, 0.0);
+        y += c.total_height + 14.0;
+    }
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity

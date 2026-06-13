@@ -20,7 +20,7 @@
 //! lives in the render-side cache (`wasm_api.rs` `RenderState.text_layout`),
 //! NEVER in `scene/` (the scene mirror stays Skia-free).
 
-use crate::scene::paint_data::{LetterSpacingUnit, LineHeightUnit, TextDecoration as Deco};
+use crate::scene::paint_data::{LetterSpacingUnit, LineHeightUnit, TextCase, TextDecoration as Deco};
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 use crate::text::fonts::{font_style, FontStore};
 use skia_safe::{
@@ -254,6 +254,64 @@ pub fn paint_text(
     }
 }
 
+/// Transform a run's source text per `text_case`, returning the transformed
+/// string AND a glyph→source-code-unit map (each output char → its source char
+/// index), so the caret read-back (C.1) can map painted positions back to PM
+/// source positions even when the transform changes length (e.g. 'ß' → "SS"
+/// under UPPER). SmallCaps does NOT transform the string (it's an OpenType
+/// `smcp` font feature) → identity. Title/Upper/Lower are our own logic.
+pub fn apply_text_case(src: &str, case: TextCase) -> (String, Vec<u32>) {
+    match case {
+        TextCase::None | TextCase::SmallCaps => {
+            (src.to_string(), (0..src.chars().count() as u32).collect())
+        }
+        TextCase::Upper => map_transform(src, |c| c.to_uppercase().collect::<String>()),
+        TextCase::Lower => map_transform(src, |c| c.to_lowercase().collect::<String>()),
+        TextCase::Title => title_case_with_map(src),
+    }
+}
+
+/// Apply a per-char transform `f` (whose output may be 0+ chars, e.g. 'ß' →
+/// "SS") and build the parallel source-index map: every output char records the
+/// source char index it derived from.
+fn map_transform(src: &str, f: impl Fn(char) -> String) -> (String, Vec<u32>) {
+    let mut out = String::new();
+    let mut map = Vec::new();
+    for (i, ch) in src.chars().enumerate() {
+        let t = f(ch);
+        for _ in t.chars() {
+            map.push(i as u32);
+        }
+        out.push_str(&t);
+    }
+    (out, map)
+}
+
+/// Title case: uppercase the first letter of each whitespace-delimited word,
+/// lowercase the rest — same source-index map mechanics as `map_transform`
+/// (one map entry per output char). Word boundary resets on any whitespace.
+fn title_case_with_map(src: &str) -> (String, Vec<u32>) {
+    let mut out = String::new();
+    let mut map = Vec::new();
+    let mut at_word_start = true;
+    for (i, ch) in src.chars().enumerate() {
+        let t = if ch.is_whitespace() {
+            at_word_start = true;
+            ch.to_string()
+        } else if at_word_start {
+            at_word_start = false;
+            ch.to_uppercase().collect::<String>()
+        } else {
+            ch.to_lowercase().collect::<String>()
+        };
+        for _ in t.chars() {
+            map.push(i as u32);
+        }
+        out.push_str(&t);
+    }
+    (out, map)
+}
+
 /// Build (NOT lay out) one `SkParagraph` from a decoded `TextParagraph`. Each
 /// span pushes its own `TextStyle` so per-run font/size/color apply. The
 /// paragraph's `align` maps to the Skia `TextAlign` (B.3) so Left/Center/Right
@@ -273,7 +331,14 @@ fn build_paragraph(fonts: &FontStore, para: &TextParagraph, _box_w: f32) -> Para
     let mut builder = ParagraphBuilder::new(&pstyle, fonts.collection().clone());
     for span in &para.spans {
         builder.push_style(&span_to_text_style(span));
-        builder.add_text(&span.text);
+        // textCase: UPPER/LOWER/TITLE transform the string before shaping;
+        // SMALL-CAPS leaves it untouched (handled via the `smcp` font feature in
+        // `span_to_text_style`). The `_map` (glyph→source-code-unit) is for the
+        // caret read-back C.1, which isn't built yet.
+        // TODO(C.1): thread the case map for caret mapping (store alongside the
+        // span in the layout cache once the read-back consumer lands).
+        let (text, _map) = apply_text_case(&span.text, span.text_case);
+        builder.add_text(&text);
         builder.pop();
     }
     builder.build()
@@ -348,6 +413,14 @@ fn span_to_text_style(span: &TextSpan) -> TextStyle {
     style.set_font_arguments(Some(&args));
 
     apply_decoration(&mut style, span);
+
+    // Small-caps is the one textCase variant that is NOT a string transform —
+    // it renders small-capital letterforms via the OpenType `smcp` feature where
+    // the font supports it (Inter does). UPPER/LOWER/TITLE need no feature: they
+    // already arrive as transformed strings (see `apply_text_case`).
+    if span.text_case == TextCase::SmallCaps {
+        style.add_font_feature("smcp", 1);
+    }
 
     style
 }
@@ -455,6 +528,36 @@ mod tests {
             list_level: 0,
             spans,
         }
+    }
+
+    #[test]
+    fn upper_preserves_grapheme_count_mapping() {
+        let (t, map) = apply_text_case("aß", TextCase::Upper); // ß → "SS"
+        assert_eq!(t, "ASS");
+        assert_eq!(map, vec![0, 1, 1]); // out chars A,S,S → source idx 0,1,1
+    }
+
+    #[test]
+    fn lower_and_title_and_smallcaps_map_correctly() {
+        // Lower: identity-length mapping.
+        let (t, map) = apply_text_case("HeLLo", TextCase::Lower);
+        assert_eq!(t, "hello");
+        assert_eq!(map, vec![0, 1, 2, 3, 4]);
+
+        // Title: first letter of each whitespace word uppercased, rest lower.
+        let (t, map) = apply_text_case("hello world", TextCase::Title);
+        assert_eq!(t, "Hello World");
+        assert_eq!(map, vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+
+        // SmallCaps does NOT transform the string (it's a font feature) → identity.
+        let (t, map) = apply_text_case("abc", TextCase::SmallCaps);
+        assert_eq!(t, "abc");
+        assert_eq!(map, vec![0, 1, 2]);
+
+        // None → identity.
+        let (t, map) = apply_text_case("abc", TextCase::None);
+        assert_eq!(t, "abc");
+        assert_eq!(map, vec![0, 1, 2]);
     }
 
     #[test]
