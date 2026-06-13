@@ -97,7 +97,9 @@
 use skia_safe::{Canvas, Color, Matrix, Paint, PathBuilder, PathDirection, RRect, Rect, Vector};
 
 use crate::delta::generated_layout_v2::{LOD_SHADOWS, LOD_SOLID_FILLS};
-use crate::render::effects::{draw_drop_shadows, painted_outset, push_layer_blurs};
+use crate::render::effects::{
+    draw_drop_shadows, draw_inner_shadows, painted_outset, push_layer_blurs,
+};
 use crate::render::geometry::{clamp_radii_figma, rrect_with_radii, silhouette};
 use crate::render::paints::{skia_blend, skia_paint};
 use crate::render::strokes::{draw_shape_strokes, set_stroke_geometry, DashPattern};
@@ -485,6 +487,20 @@ fn paint_subtree(
 
     for &child in pass.pool.children_of(id) {
         paint_subtree(canvas, pass, child, &world_matrix, next_opacity);
+    }
+
+    // INNER SHADOWS (C.2): OVER the body AND over the children — TS parity:
+    // applyEffects.ts APPENDS each innerShadow container via addChild, so it
+    // lands after the graphics AND after ClipRegion's childContainer (a
+    // frame's children) — see the effects.rs EFFECT ORDER note. Still inside
+    // this node's matrix scope (local space) and inside any clip pushed above,
+    // so the SrcIn-clipped shadow can't escape the silhouette. LOD-gated on the
+    // same `show_shadows` flag as drops (inner shadows are shadows — matrix:
+    // "drop/inner znikają, blur zostaje"). Painted only when this node's own
+    // body is in the tile (`intersects`) — the inner shadow is the shape's own
+    // silhouette, never a child's. A non-slice kind only (slices are markers).
+    if intersects && pass.show_shadows && !matches!(s.kind, Kind::Slice) {
+        draw_inner_shadows(canvas, s, &eff, next_opacity);
     }
 
     // Pop the blur layers (each restore composites one blurred layer), then

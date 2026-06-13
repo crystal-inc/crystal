@@ -1,7 +1,6 @@
-// Effects pass (C.1): drop shadows + layer blur, painted per node by the tile
-// walk (`render/paint.rs`). Inner shadow is task C.2 and background blur is
-// post-flip (design doc C.6) — both are SILENTLY skipped at the paint site
-// until their tasks land.
+// Effects pass (C.1 + C.2): drop shadows, inner shadows + layer blur, painted
+// per node by the tile walk (`render/paint.rs`). Background blur is post-flip
+// (design doc C.6) — SILENTLY skipped at the paint site until its task lands.
 //
 // SIGMA (provenance — anti-Penpot warning): Figma's shadow/blur `radius` maps
 // to a Gaussian σ of **radius / 2** — Figma's own SVG export writes
@@ -42,16 +41,42 @@
 // deferred), spread thickens the ring width by 2·spread, and arrowheads are
 // not part of the shadow geometry.
 //
-// EFFECT ORDER (TS parity — applyEffects.ts): shadow containers are inserted
-// before the main graphics one by one, so they stack in ARRAY order with the
-// FIRST effect bottom-most; the body paints on top of all of them.
+// EFFECT ORDER (TS parity — applyEffects.ts): DROP shadow containers are
+// inserted before the main graphics one by one, so they stack in ARRAY order
+// with the FIRST effect bottom-most; the body paints on top of all of them.
+// INNER shadow containers are `container.addChild(sc)`-APPENDED — after the
+// graphics AND after ClipRegion's childContainer (added at shape init) — so
+// they paint OVER fills, strokes, and a frame's children, in ARRAY order with
+// the LAST effect top-most. The paint walk mirrors both placements.
+//
+// INNER SHADOW (C.2 — the Figma SVG-filter chain): one image filter per
+// effect, applied to the B.1 SILHOUETTE drawn opaque:
+//   1. `drop_shadow_only(offset, σ, WHITE)` — blurred + offset copy of the
+//      source alpha (white is neutral; only its alpha is read downstream),
+//   2. `color_filter(blend(shadow_color, SrcOut))` — inverse-alpha tint:
+//      shadow_color × (1 − copy_alpha), the `feComposite arithmetic k2=-1
+//      k3=1` of Figma's own SVG export (verified 1:1 against Penpot
+//      render-wasm shadows.rs::get_inner_shadow_filter and react-native-skia),
+//   3. spread > 0 → `dilate(spread)` — grows the inverse → CHOKES the lit
+//      area (positive spread CONTRACTS the un-shadowed interior; on an rrect
+//      the lit corners tighten — the inverse of drop-shadow spread). Skia's
+//      dilate is a RECT structuring element (Chebyshev ball), accepted as the
+//      chain's native behavior. Negative spread is ignored (Penpot parity),
+//   4. `blend(SrcIn, None /* dst = source */, chain)` — clip to the source
+//      silhouette so nothing paints outside the shape.
+// The authored color alpha is HONORED (re-baseline: today's TS hardcodes
+// `sg.alpha = 0.5` — a known bug we do NOT mirror). `world_opacity` folds
+// into the TINT color (step 2), NOT the source paint alpha — the SrcOut
+// inversion is non-linear in source alpha, so a translucent source would
+// wrongly tint the deep interior AND double-count opacity at the SrcIn clip.
 //
 // LAYER BLUR: `radius / 2` σ, wrapped around the node's WHOLE painting scope
 // by the paint walk via `save_layer` — see `push_layer_blurs` and the
 // blur-children note in `paint.rs`.
 
 use skia_safe::{
-    canvas::SaveLayerRec, image_filters, Canvas, Paint, PaintStyle, Path, PathBuilder, PathOp,
+    canvas::SaveLayerRec, color_filters, image_filters, BlendMode as SkBlendMode, Canvas, Color,
+    Color4f, ImageFilter, Paint, PaintStyle, Path, PathBuilder, PathOp,
 };
 
 use crate::render::arrows::ARROWHEAD_LENGTH;
@@ -176,8 +201,9 @@ fn stroke_fill_path(path: &Path, width: f32) -> Option<Path> {
 /// already carries the tile transform AND the shape's world matrix), in LOCAL
 /// space, UNDER the body — the caller invokes this BEFORE fills/strokes.
 /// Shadows paint in ARRAY order, bottom-most first (TS parity — see the
-/// module EFFECT ORDER note). InnerShadow is skipped (task C.2);
-/// blur/backgroundBlur are not shadows and are handled elsewhere.
+/// module EFFECT ORDER note). InnerShadow paints in its own pass
+/// (`draw_inner_shadows`, OVER the body); blur/backgroundBlur are not
+/// shadows and are handled elsewhere.
 ///
 /// Opacity chain: shadow alpha = effect color's packed alpha × the
 /// accumulated `world_opacity` — the same ancestor chain fills use (TS: the
@@ -186,7 +212,7 @@ fn stroke_fill_path(path: &Path, width: f32) -> Option<Path> {
 pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, world_opacity: f32) {
     for effect in &shape.effects {
         if !effect.visible || effect.kind != EffectKind::DropShadow {
-            continue; // InnerShadow → C.2; blur kinds are not shadows
+            continue; // InnerShadow → its own over-body pass; blur kinds are not shadows
         }
         let Some(geometry) = shadow_geometry(shape, eff, effect.spread) else {
             continue;
@@ -222,6 +248,95 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
         canvas.translate(effect.offset);
         canvas.draw_path(&path, &paint);
         canvas.restore();
+    }
+}
+
+/// The Figma SVG-filter chain for ONE inner shadow (see the module INNER
+/// SHADOW note): blurred+offset white copy of the source alpha → SrcOut
+/// inverse tint with the authored color (× `world_opacity`) → optional
+/// dilate choke → SrcIn clip to the source. `None` when any stage of the
+/// chain fails to build (paint nothing rather than something wrong).
+fn inner_shadow_filter(
+    effect: &crate::scene::paint_data::Effect,
+    world_opacity: f32,
+) -> Option<ImageFilter> {
+    let sigma = shadow_sigma(effect.radius);
+    // 1. Blurred + offset copy of the SOURCE alpha. White is neutral — the
+    //    SrcOut stage reads only this copy's alpha.
+    let blurred =
+        image_filters::drop_shadow_only(effect.offset, (sigma, sigma), Color::WHITE, None, None, None)?;
+    // 2. Inverse-alpha tint: shadow_color × (1 − copy_alpha). The authored
+    //    alpha is HONORED here (re-baseline vs TS's hardcoded 0.5), and
+    //    world_opacity folds in with float precision (Color4f overload) —
+    //    NOT into the source paint alpha (see the module note: SrcOut is
+    //    non-linear in source alpha).
+    let mut tint = unpack_color4f(effect.rgba);
+    tint.a *= world_opacity;
+    let tinted = image_filters::color_filter(
+        color_filters::blend_with_color_space(tint, None, SkBlendMode::SrcOut)?,
+        blurred,
+        None,
+    )?;
+    // 3. Spread = CHOKE: dilating the INVERSE contracts the lit area. Only
+    //    positive spread chokes (Penpot parity — negative is ignored).
+    let choked = if effect.spread > 0.0 {
+        image_filters::dilate((effect.spread, effect.spread), tinted, None)?
+    } else {
+        tinted
+    };
+    // 4. Clip the result to the source silhouette (dst = source via the None
+    //    background): inner shadows never paint outside the shape.
+    image_filters::blend(SkBlendMode::SrcIn, None, choked, None)
+}
+
+/// Draw every VISIBLE innerShadow of `shape` into `canvas` (whose matrix
+/// already carries the tile transform AND the shape's world matrix), in LOCAL
+/// space, ON TOP of the body — the caller invokes this AFTER fills/strokes
+/// AND after the children walk (TS parity: applyEffects.ts appends each
+/// innerShadow container via `addChild`, landing after the graphics and after
+/// ClipRegion's childContainer — see the module EFFECT ORDER note). Effects
+/// paint in ARRAY order, last one top-most.
+///
+/// The chain consumes the SOURCE's alpha, so the silhouette is drawn fully
+/// OPAQUE (white — the filter replaces its color); `world_opacity` rides on
+/// the tint color inside `inner_shadow_filter` instead of the paint alpha.
+///
+/// GEOMETRY: the B.1 fill silhouette, painted regardless of the fill list
+/// (TS parity — applyEffects.ts draws the primitive even on an unfilled
+/// shape). Line/arrow skip: their silhouette is an OPEN polyline with no
+/// interior (B.5 — fills are suppressed on stroke-only kinds), and the
+/// stroke-ring inner shadow is out of v1 scope like the drop-shadow pass's
+/// multi-stroke union.
+pub fn draw_inner_shadows(
+    canvas: &Canvas,
+    shape: &Shape,
+    eff: &EffectiveLocal,
+    world_opacity: f32,
+) {
+    if matches!(shape.kind, Kind::Line | Kind::Arrow) {
+        return;
+    }
+    if !shape
+        .effects
+        .iter()
+        .any(|e| e.visible && e.kind == EffectKind::InnerShadow)
+    {
+        return; // cheap skip before building the silhouette
+    }
+    let Some(path) = silhouette(shape, eff) else {
+        return;
+    };
+    for effect in &shape.effects {
+        if !effect.visible || effect.kind != EffectKind::InnerShadow {
+            continue;
+        }
+        let Some(filter) = inner_shadow_filter(effect, world_opacity) else {
+            continue;
+        };
+        let mut paint = Paint::new(Color4f::new(1.0, 1.0, 1.0, 1.0), None);
+        paint.set_anti_alias(true);
+        paint.set_image_filter(filter);
+        canvas.draw_path(&path, &paint);
     }
 }
 
@@ -294,6 +409,13 @@ pub fn painted_outset(shape: &Shape) -> f32 {
 
     let mut effect_padding: f32 = 0.0;
     for effect in shape.effects.iter().filter(|e| e.visible) {
+        // C.2 DECISION (engine parity): ALL visible effect kinds pad, INCLUDING
+        // InnerShadow — the engine's `getEffectPadding` (bounds.ts) iterates
+        // every visible effect with no kind filter. An inner shadow never
+        // paints OUTSIDE the silhouette (SrcIn-clipped), so this is harmless
+        // over-padding: a few extra tiles may be scheduled/cull-passed, but no
+        // pixel is missed. We KEEP parity over a micro-optimization so the
+        // dirty footprint can't drift from the engine's bounds.
         let offset_reach = effect.offset.0.abs().max(effect.offset.1.abs());
         effect_padding = effect_padding.max(effect.radius + effect.spread + offset_reach);
     }
@@ -372,6 +494,42 @@ mod tests {
             radius,
             spread: 0.0,
         }
+    }
+
+    fn inner_shadow(rgba: u32, offset: (f32, f32), radius: f32, spread: f32) -> Effect {
+        Effect {
+            kind: EffectKind::InnerShadow,
+            visible: true,
+            rgba,
+            offset,
+            radius,
+            spread,
+        }
+    }
+
+    /// Rasterize ONLY the shape's inner shadows over a fully-opaque body of
+    /// `body_rgba` onto a transparent 384² surface, translated to the shape's
+    /// world position (local-space contract). The body is drawn first (so the
+    /// "inner shadow over the fill" relation is observable), then the inner
+    /// shadows — mirroring the paint walk's body → children → inner-shadow
+    /// order for a leaf shape.
+    fn inner_shadow_over_body_surface(shape: &Shape, body_rgba: u32, world_opacity: f32) -> Surface {
+        let mut surface = surfaces::raster_n32_premul((384, 384)).expect("raster surface");
+        surface.canvas().clear(Color::TRANSPARENT);
+        let eff = EffectiveLocal::from_shape(shape);
+        surface.canvas().save();
+        surface.canvas().translate((shape.x, shape.y));
+        if body_rgba != 0 {
+            if let Some(path) = silhouette(shape, &eff) {
+                let mut paint = Paint::new(unpack_color4f(body_rgba), None);
+                paint.set_anti_alias(true);
+                paint.set_alpha_f(paint.alpha_f() * world_opacity);
+                surface.canvas().draw_path(&path, &paint);
+            }
+        }
+        draw_inner_shadows(surface.canvas(), shape, &eff, world_opacity);
+        surface.canvas().restore();
+        surface
     }
 
     fn filled_rect(x: f32, y: f32, w: f32, h: f32, fill: u32) -> Shape {
@@ -860,6 +1018,180 @@ mod tests {
         assert_px_close(read_px(&mut surface, 2, 150), [0, 0, 0, 255], 2, "outer band paints");
     }
 
+    // ── (C.2) inner shadow: Figma SVG-filter chain, alpha honored, choke ──
+
+    #[test]
+    fn inner_shadow_darkens_inside_the_offset_edge_alpha_honored() {
+        // Rect (100,100) 100×100, inner shadow radius 8 → σ = 4, offset (0,2),
+        // black α ≈ 0.8. The chain inverts the offset+blurred SOURCE alpha
+        // (white copy of the alpha, shifted DOWN by 2, then SrcOut tint →
+        // shadow = color × (1 − copy)). The +2 offset pushes the copy down, so
+        // the region just inside the TOP edge loses copy coverage → 1 − copy is
+        // large → the shadow is STRONGEST at the top (the edge the offset comes
+        // FROM), and weaker at the bottom interior edge.
+        let mut s = filled_rect(100.0, 100.0, 100.0, 100.0, RED);
+        s.effects = vec![inner_shadow(0x000000CC, (0.0, 2.0), 8.0, 0.0)]; // α = 0xCC = 204/255 ≈ 0.8
+        let mut surface = inner_shadow_over_body_surface(&s, 0, 1.0);
+
+        // local y = 2 (world 102): the offset+blurred inverse near the top edge
+        // reads α ≈ 93 with the honored 0.8 tint.
+        // ALPHA DISCRIMINATOR: the chain is LINEAR in the tint alpha (the
+        // color_filter SrcOut multiplies it), so today's TS hardcoded 0.5 would
+        // read 93 × (0.5/0.8) ≈ 58 here — outside this ±10 band. The honored
+        // 0.8 reads ≈ 93.
+        assert_px_close(read_px(&mut surface, 150, 102), [0, 0, 0, 93], 10, "top band α honored");
+        // 2 px deeper (world 104): the Gaussian band falls off → α ≈ 58.
+        assert_px_close(read_px(&mut surface, 150, 104), [0, 0, 0, 58], 8, "Gaussian profile inside");
+        // Center (local 50,50): copy_alpha ≈ 1 → inverse ≈ 0 → transparent.
+        assert_eq!(read_px(&mut surface, 150, 150), [0, 0, 0, 0], "center transparent");
+        // OUTSIDE the silhouette (world 95 < 100): SrcIn clips → nothing.
+        assert_eq!(read_px(&mut surface, 95, 150), [0, 0, 0, 0], "outside silhouette clipped");
+        // OFFSET ASYMMETRY: world 198 (local y = 98, 2 px above the bottom
+        // edge) reads ≈ 42 — present, but markedly weaker than the top's 93.
+        // The directional +2 offset is observable.
+        let bottom = read_px(&mut surface, 150, 198);
+        assert!(bottom[3] < 70, "bottom interior edge weaker than the top (offset direction): {bottom:?}");
+    }
+
+    #[test]
+    fn inner_shadow_spread_chokes_the_lit_area() {
+        // CHOKE (D3 inner): positive spread DILATES the inverse → grows the
+        // shadowed band inward → CONTRACTS the lit (un-shadowed) interior. Same
+        // rect, NO offset (symmetric), radius 8 (σ 4), black opaque. Compare a
+        // pixel ≈ 7 px inside the top edge — near-lit at spread 0, clearly
+        // shadowed once the band dilates 4 px inward.
+        let base = filled_rect(100.0, 100.0, 100.0, 100.0, RED);
+
+        // world 107 (local y = 7, ≈ 1.75σ in): at spread 0 the inverse band has
+        // nearly fallen off → α ≈ 9 (near-lit).
+        let mut s0 = base.clone();
+        s0.effects = vec![inner_shadow(0x000000FF, (0.0, 0.0), 8.0, 0.0)];
+        let mut surf0 = inner_shadow_over_body_surface(&s0, 0, 1.0);
+        let lit = read_px(&mut surf0, 150, 107);
+        assert!(lit[3] <= 20, "spread 0: pixel is near-lit (band fell off): {lit:?}");
+
+        // spread 4: the inverse dilates 4 px inward, shifting the band's
+        // strong region ≈ 4 px deeper, so the SAME pixel now reads α ≈ 53 →
+        // the lit area is choked.
+        let mut s4 = base.clone();
+        s4.effects = vec![inner_shadow(0x000000FF, (0.0, 0.0), 8.0, 4.0)];
+        let mut surf4 = inner_shadow_over_body_surface(&s4, 0, 1.0);
+        let choked = read_px(&mut surf4, 150, 107);
+        assert!(
+            choked[3] >= lit[3] + 25,
+            "spread 4 must choke the lit area (darker at the same pixel): \
+             lit {lit:?} vs choked {choked:?}"
+        );
+    }
+
+    #[test]
+    fn inner_shadow_on_rrect_clips_to_the_rounded_corner() {
+        // Rrect (100,100) 100×100 r=10, inner shadow radius 0 (crisp), spread 4,
+        // black opaque, no offset. With radius 0 the inverse is the source
+        // silhouette's complement dilated 4 px inward then SrcIn-clipped — a
+        // 4-px crisp band hugging the ROUNDED outline. The corner curvature is
+        // preserved by the SrcIn clip to the rrect silhouette.
+        let mut s = filled_rect(100.0, 100.0, 100.0, 100.0, RED);
+        s.corner_radius = [10.0; 4];
+        s.effects = vec![inner_shadow(0x000000FF, (0.0, 0.0), 0.0, 4.0)];
+        let mut surface = inner_shadow_over_body_surface(&s, 0, 1.0);
+
+        // Just OUTSIDE the rounded TL corner (world 102,102): local (2,2),
+        // distance from the arc center (10,10) ≈ 11.3 > 10 → outside the rrect
+        // silhouette → SrcIn clips → transparent (the corner is ROUND, not
+        // square — a rect silhouette would paint here).
+        assert_eq!(read_px(&mut surface, 102, 102), [0, 0, 0, 0], "rounded corner clipped");
+        // Mid-top-edge band, 2 px inside (world 150,102): inside the 4-px choke
+        // band → shadowed.
+        let band = read_px(&mut surface, 150, 102);
+        assert!(band[3] >= 200, "top-edge band is shadowed: {band:?}");
+        // Center stays lit (≫ 4 px from every edge).
+        assert_eq!(read_px(&mut surface, 150, 150), [0, 0, 0, 0], "center lit");
+    }
+
+    #[test]
+    fn inner_shadow_paints_over_the_fill() {
+        // ORDER (e): an inner shadow paints OVER the body fill — a fill pixel
+        // near the offset edge is DARKENED by the shadow, not the other way
+        // round. Red body, black inner shadow radius 8 offset (0,2) α 0.8;
+        // over-body surface composites body first, then the shadow.
+        let mut s = filled_rect(100.0, 100.0, 100.0, 100.0, RED);
+        s.effects = vec![inner_shadow(0x000000CC, (0.0, 2.0), 8.0, 0.0)];
+        let mut surface = inner_shadow_over_body_surface(&s, RED, 1.0);
+
+        // Top band (world 150,102): red under black α ≈ 0.4 → SrcOver:
+        // r = 255·(1−0.4) = 153, fully opaque. The shadow darkened the fill.
+        let px = read_px(&mut surface, 150, 102);
+        assert!(px[0] < 200 && px[0] > 100, "fill darkened by the shadow: {px:?}");
+        assert_eq!(px[3], 255, "body keeps full alpha");
+        // Center fill is untouched red (shadow ≈ 0 there).
+        assert_px_close(read_px(&mut surface, 150, 150), [255, 0, 0, 255], 3, "center fill intact");
+    }
+
+    #[test]
+    fn inner_shadow_folds_world_opacity_into_the_tint() {
+        // world_opacity rides on the TINT color, not the source paint alpha
+        // (the SrcOut inversion is non-linear in source alpha). Black opaque
+        // inner shadow radius 8 offset (0,2), world 0.5 → at local y=2 the
+        // α = (1.0 × 0.5) × Φ(0) = 0.25 → 64.
+        let mut s = filled_rect(100.0, 100.0, 100.0, 100.0, RED);
+        s.effects = vec![inner_shadow(0x000000FF, (0.0, 2.0), 8.0, 0.0)];
+        let mut surface = inner_shadow_over_body_surface(&s, 0, 0.5);
+        assert_px_close(read_px(&mut surface, 150, 102), [0, 0, 0, 64], 8, "world opacity in tint");
+    }
+
+    #[test]
+    fn inner_shadows_paint_over_the_body_in_array_order() {
+        // TS parity (applyEffects.ts): inner shadow containers are APPENDED, so
+        // they paint OVER the body AND in ARRAY order with the LAST top-most.
+        // Two crisp inner shadows (radius 0) on a red rect: A = green choke 30
+        // (no offset), B = blue choke 10. Both hug the edges; in their overlap
+        // band (the inner 10-px ring) B is later → on top → blue.
+        let mut pool = ShapesPool::new();
+        let mut s = filled_rect(100.0, 100.0, 100.0, 100.0, RED);
+        s.effects = vec![
+            inner_shadow(0x00FF00FF, (0.0, 0.0), 0.0, 30.0),
+            inner_shadow(0x0000FFFF, (0.0, 0.0), 0.0, 10.0),
+        ];
+        pool.upsert(s);
+        let mut surface = tile_surface(&pool, (0, 0), &test_viewport());
+
+        // 5 px inside the top edge (world 150,105): inside BOTH bands → B
+        // (blue) is array-last → top-most.
+        assert_px_close(read_px(&mut surface, 150, 105), [0, 0, 255, 255], 3, "B over A");
+        // 20 px inside (world 150,120): inside A (choke 30) but OUTSIDE B
+        // (choke 10) → green only.
+        assert_px_close(read_px(&mut surface, 150, 120), [0, 255, 0, 255], 3, "A only");
+        // Center (≫ 30 px from edges) → bare red body, no shadow.
+        assert_px_close(read_px(&mut surface, 150, 150), [255, 0, 0, 255], 3, "body shows in center");
+    }
+
+    #[test]
+    fn lod_drops_inner_shadows_below_threshold() {
+        // Inner shadows are shadows → OFF below LOD_SHADOWS, like drops
+        // (matrix: "drop/inner znikają, blur zostaje"). Red rect with a strong
+        // crisp inner shadow (choke 30, no offset, opaque black).
+        let mut pool = ShapesPool::new();
+        let mut s = filled_rect(100.0, 100.0, 100.0, 100.0, RED);
+        s.effects = vec![inner_shadow(0x000000FF, (0.0, 0.0), 0.0, 30.0)];
+        pool.upsert(s);
+
+        // scale 0.2 < LOD_SHADOWS (0.25): the inner shadow is SKIPPED — the
+        // body's near-edge pixel reads BARE red. Body at scale 0.2 spans device
+        // (20,20)-(40,40); 2 px inside the top edge = device (30,24) ← local
+        // (50,20) world.
+        let vp = Viewport { scale: 0.2, ..test_viewport() };
+        let mut surface = tile_surface(&pool, (0, 0), &vp);
+        assert_px_close(read_px(&mut surface, 30, 24), [255, 0, 0, 255], 4, "inner shadow off at 0.2");
+
+        // scale 0.25 == LOD_SHADOWS: strict `>=` → inner shadows ON. Body spans
+        // device (25,25)-(50,50); near the top edge it is shadowed (dark).
+        let vp = Viewport { scale: 0.25, ..test_viewport() };
+        let mut surface = tile_surface(&pool, (0, 0), &vp);
+        let on = read_px(&mut surface, 37, 27);
+        assert!(on[0] < 120, "inner shadow on at 0.25 (edge darkened): {on:?}");
+    }
+
     // ── golden: composite effects scene ──────────────────────────────────
 
     fn golden_path() -> PathBuf {
@@ -967,6 +1299,119 @@ mod tests {
         }
         // A missing golden FAILS (it is committed); regenerate explicitly with
         // UPDATE_GOLDEN=1 — never silently.
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    // ── golden: inner-shadow scene (C.2) ─────────────────────────────────
+
+    fn inner_shadow_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("inner_shadow.png")
+    }
+
+    /// Dedicated inner-shadow scene — every C.2 surface, each shape's body a
+    /// solid fill so the recessed look reads clearly. All within tile (0,0) at
+    /// scale 1. Kept SEPARATE from `effects_paint.png` (which has no inner
+    /// shadows) so the drop-shadow golden stays binary-identical.
+    fn build_inner_shadow_scene() -> ShapesPool {
+        let mut pool = ShapesPool::new();
+
+        // A: light rect, soft inner shadow pushed DOWN — recessed top edge.
+        let mut a = filled_rect(30.0, 30.0, 120.0, 100.0, 0xE8E8E8FF);
+        a.id = 1;
+        a.effects = vec![inner_shadow(0x000000B0, (0.0, 6.0), 12.0, 0.0)];
+        pool.upsert(a);
+
+        // B: rrect r=18, inner shadow offset down-right + choke — band hugs the
+        // rounded corners.
+        let mut b = filled_rect(190.0, 30.0, 120.0, 100.0, 0xFFFFFFFF);
+        b.id = 2;
+        b.corner_radius = [18.0; 4];
+        b.effects = vec![inner_shadow(0x1A1A40CC, (4.0, 4.0), 10.0, 4.0)];
+        pool.upsert(b);
+
+        // C: ellipse with a soft uniform inner shadow — a recessed disc.
+        let mut c = filled_rect(350.0, 30.0, 110.0, 100.0, 0x33CC66FF);
+        c.id = 3;
+        c.kind = Kind::Ellipse;
+        c.effects = vec![inner_shadow(0x003311CC, (0.0, 0.0), 14.0, 0.0)];
+        pool.upsert(c);
+
+        // D: crisp choke (radius 0, spread 8) — sharp inset ring inside a flat
+        // colored rect.
+        let mut d = filled_rect(40.0, 190.0, 120.0, 100.0, 0xFFAA00FF);
+        d.id = 4;
+        d.effects = vec![inner_shadow(0x553300FF, (0.0, 0.0), 0.0, 8.0)];
+        pool.upsert(d);
+
+        // E: two stacked inner shadows (array order) — outer green choke, inner
+        // blue choke; the LAST sits top-most in the inner ring.
+        let mut e = filled_rect(200.0, 190.0, 120.0, 100.0, 0xFF3344FF);
+        e.id = 5;
+        e.effects = vec![
+            inner_shadow(0x00AA00C0, (0.0, 0.0), 4.0, 22.0),
+            inner_shadow(0x0033FFC0, (0.0, 0.0), 4.0, 8.0),
+        ];
+        pool.upsert(e);
+
+        // F: a drop shadow AND an inner shadow on the same shape — drop UNDER
+        // the body, inner OVER it (the full effect-order stack in one shape).
+        let mut f = filled_rect(360.0, 190.0, 110.0, 100.0, 0x6699FFFF);
+        f.id = 6;
+        f.corner_radius = [10.0; 4];
+        f.effects = vec![
+            drop_shadow(0x00000080, (6.0, 6.0), 8.0, 0.0),
+            inner_shadow(0x001133D0, (0.0, 5.0), 10.0, 0.0),
+        ];
+        pool.upsert(f);
+
+        // G: translucent inner shadow over a saturated fill — alpha honored
+        // (re-baseline; TS would clamp to 0.5).
+        let mut g = filled_rect(60.0, 350.0, 120.0, 100.0, 0x9933CCFF);
+        g.id = 7;
+        g.effects = vec![inner_shadow(0x00000066, (3.0, 3.0), 16.0, 0.0)];
+        pool.upsert(g);
+
+        // H: inner shadow inside a non-clipping frame — the inner shadow is the
+        // frame's OWN silhouette, drawn after its child (a small inset rect).
+        let mut h = filled_rect(230.0, 350.0, 130.0, 100.0, 0xDDDDDDFF);
+        h.id = 8;
+        h.kind = Kind::Frame;
+        h.effects = vec![inner_shadow(0x000000A0, (0.0, 0.0), 0.0, 6.0)];
+        pool.upsert(h);
+        let mut child = filled_rect(20.0, 20.0, 60.0, 50.0, 0xFF6600FF);
+        child.id = 9;
+        child.parent = 8;
+        pool.upsert(child);
+
+        pool
+    }
+
+    #[test]
+    fn inner_shadow_scene_matches_golden() {
+        let pool = build_inner_shadow_scene();
+        let mut surface = tile_surface(&pool, (0, 0), &test_viewport());
+        let image = surface.image_snapshot();
+        let png = image
+            .encode(None, EncodedImageFormat::PNG, None)
+            .expect("png")
+            .as_bytes()
+            .to_vec();
+
+        let path = inner_shadow_golden_path();
+        if golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("inner_shadow_scene_matches_golden: wrote baseline to {}", path.display());
+            return;
+        }
         assert!(
             path.exists(),
             "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
