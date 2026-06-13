@@ -20,7 +20,9 @@
 //! lives in the render-side cache (`wasm_api.rs` `RenderState.text_layout`),
 //! NEVER in `scene/` (the scene mirror stays Skia-free).
 
-use crate::scene::paint_data::{LetterSpacingUnit, LineHeightUnit, TextCase, TextDecoration as Deco};
+use crate::scene::paint_data::{
+    LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration as Deco,
+};
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 use crate::text::fonts::{font_style, FontStore};
 use skia_safe::{
@@ -33,11 +35,23 @@ use skia_safe::{
 };
 
 /// A list marker (bullet / number) prefix for a paragraph. B.6 fills this in;
-/// B.1 always leaves it `None` (no list rendering yet).
+/// B.1 always leaves it `None` (no list rendering yet). The marker is laid out +
+/// painted as its own tiny throwaway paragraph in `paint_text` (1–3 glyphs, only
+/// for list paragraphs — the BODY text is still blitted from the cache). All
+/// geometry is PARAGRAPH-LOCAL: `x` is the marker's inline origin inside the
+/// indent gutter (left of the body text), `baseline_y` the body's first-line
+/// baseline so the marker sits on the same baseline as the text it precedes.
 pub struct ListPrefix {
     pub glyph: String,
+    /// Inline (x) origin of the marker, paragraph-local (sits in the gutter).
     pub x: f32,
+    /// First-line baseline of the body paragraph (paragraph-local y) — the
+    /// marker is painted to land on the same baseline as the body's first line.
+    pub baseline_y: f32,
     pub font_size: f32,
+    /// Marker color (the paragraph's first-span color), captured at layout time
+    /// so `paint_text` never reaches back into the scene `TextData`.
+    pub color: u32,
 }
 
 /// One self-painted underline segment for decision D5 — a run that carries an
@@ -121,15 +135,50 @@ pub fn layout_text(fonts: &FontStore, text: &TextData, box_w: f32, version: u64)
     let mut decoration_overlays = Vec::new();
     let mut block_y = 0.0_f32;
     for (pi, para) in text.paragraphs.iter().enumerate() {
-        let mut paragraph = build_paragraph(fonts, para, box_w);
-        paragraph.layout(box_w);
+        // Inter-paragraph spacing: a gap ABOVE every paragraph but the first.
+        if pi > 0 {
+            block_y += para.paragraph_spacing;
+        }
+        // First-line indent (left-aligned paragraphs only — indent has no meaning
+        // for center/right/justify) plus the list gutter. Both narrow the layout
+        // width so the body wraps inside the reduced column.
+        let indent = if matches!(para.align, TextAlign::Left) {
+            para.paragraph_indent
+        } else {
+            0.0
+        };
+        let li = list_indent(para);
+        let avail = (box_w - indent - li).max(1.0);
+        let mut paragraph = build_paragraph(fonts, para, avail);
+        paragraph.layout(avail);
         // D5: for any run carrying an explicit `decoration_offset` + underline,
         // Skia's underline was suppressed in `span_to_text_style` — measure the
         // run's painted extent now (cached) so `paint_text` can draw it itself.
         collect_decoration_overlays(&paragraph, para, pi, &mut decoration_overlays);
+        // Marker geometry: it sits in the gutter (inline x = `li`), on the body's
+        // first-line baseline so it aligns with the text it precedes. The marker
+        // is rendered slightly smaller than the body (0.7×) — captured here so
+        // `paint_text` lays out the 1–3 marker glyphs without touching the scene.
+        let first_span = para.spans.first();
+        let body_font_size = first_span.map(|s| s.font_size).unwrap_or(16.0);
+        let body_color = first_span.map(|s| s.color).unwrap_or(0x000000FF);
+        let baseline_y = paragraph
+            .get_line_metrics_at(0)
+            .map(|m| m.baseline as f32)
+            // Empty paragraph (no lines) → approximate with the font ascent.
+            .unwrap_or(body_font_size * 0.8);
+        x_origins.push(indent + li);
+        prefixes.push(list_prefix(para).map(|glyph| ListPrefix {
+            glyph,
+            // The marker sits INSIDE the gutter [indent, indent+li), left of the
+            // body text (which starts at indent+li). Place it a third of the way
+            // into the gutter so a wider numeral still clears the body column.
+            x: indent + li / 3.0,
+            baseline_y,
+            font_size: body_font_size * 0.7,
+            color: body_color,
+        }));
         block_offsets.push(block_y);
-        x_origins.push(0.0);
-        prefixes.push(None);
         block_y += paragraph.height();
         paragraphs.push(paragraph);
     }
@@ -142,6 +191,89 @@ pub fn layout_text(fonts: &FontStore, text: &TextData, box_w: f32, version: u64)
         prefixes,
         total_height: block_y,
         decoration_overlays,
+    }
+}
+
+/// Indent of a paragraph's body text past the node origin: 0 when it's not a
+/// list, else a fixed gutter per nesting level (24px × (level + 1)) so deeper
+/// list levels step further right. The marker sits inside this gutter.
+fn list_indent(para: &TextParagraph) -> f32 {
+    if matches!(para.list_style, ListStyle::None) {
+        0.0
+    } else {
+        24.0 * (para.list_level as f32 + 1.0)
+    }
+}
+
+/// The marker string for a list paragraph, or `None` when it isn't a list.
+/// Ordered lists (decimal / alpha / roman) use `list_level` as the ordinal in
+/// v1 — a real per-list sequence counter is a later refinement (FLAGGED): every
+/// item at the same nesting level renders the SAME ordinal, so a flat ordered
+/// list shows "1." on every row rather than "1." "2." "3.". `+ 1` makes it
+/// 1-based for the user-facing numeral.
+fn list_prefix(para: &TextParagraph) -> Option<String> {
+    use ListStyle::*;
+    match para.list_style {
+        None => Option::None,
+        Dot => Some("\u{2022}".into()),    // •
+        Dash => Some("\u{2013}".into()),   // –
+        Circle => Some("\u{25CB}".into()), // ○
+        Decimal => Some(format!("{}.", para.list_level as u32 + 1)),
+        LowerAlpha => Some(format!("{}.", to_alpha(para.list_level as u32, false))),
+        UpperAlpha => Some(format!("{}.", to_alpha(para.list_level as u32, true))),
+        LowerRoman => Some(format!("{}.", to_roman(para.list_level as u32 + 1, false))),
+        UpperRoman => Some(format!("{}.", to_roman(para.list_level as u32 + 1, true))),
+    }
+}
+
+/// Spreadsheet-style alphabetic ordinal: 0→"a", 25→"z", 26→"aa", 27→"ab", … —
+/// bijective base-26 (there is no "leading zero", so 26 rolls to "aa" not "ba").
+/// `upper` selects the A–Z alphabet.
+fn to_alpha(n: u32, upper: bool) -> String {
+    let base = if upper { b'A' } else { b'a' };
+    let mut n = n;
+    let mut bytes = Vec::new();
+    loop {
+        bytes.push(base + (n % 26) as u8);
+        if n < 26 {
+            break;
+        }
+        n = n / 26 - 1;
+    }
+    bytes.reverse();
+    String::from_utf8(bytes).expect("ascii alphabet")
+}
+
+/// Standard Roman numerals for `n >= 1` (subtractive form: 4→iv, 9→ix, 40→xl).
+/// `n == 0` returns the empty string (no Roman zero). `upper` selects I/V/X/…
+fn to_roman(n: u32, upper: bool) -> String {
+    const TABLE: [(u32, &str); 13] = [
+        (1000, "m"),
+        (900, "cm"),
+        (500, "d"),
+        (400, "cd"),
+        (100, "c"),
+        (90, "xc"),
+        (50, "l"),
+        (40, "xl"),
+        (10, "x"),
+        (9, "ix"),
+        (5, "v"),
+        (4, "iv"),
+        (1, "i"),
+    ];
+    let mut n = n;
+    let mut out = String::new();
+    for &(value, sym) in &TABLE {
+        while n >= value {
+            out.push_str(sym);
+            n -= value;
+        }
+    }
+    if upper {
+        out.to_uppercase()
+    } else {
+        out
     }
 }
 
@@ -223,13 +355,21 @@ fn collect_decoration_overlays(
 /// list-marker prefix path (B.6); B.1 doesn't read it yet.
 pub fn paint_text(
     canvas: &Canvas,
-    _fonts: &FontStore,
+    fonts: &FontStore,
     cached: &CachedText,
     x: f32,
     y: f32,
     v_offset: f32,
 ) {
     for (i, para) in cached.paragraphs.iter().enumerate() {
+        // B.6: draw the list marker (if any) in the gutter, on the body's first-
+        // line baseline. This DOES lay out the 1–3 marker glyphs, but it's
+        // negligible and only runs for list paragraphs — the BODY paragraph below
+        // is still blitted from the cache (no relayout).
+        if let Some(prefix) = &cached.prefixes[i] {
+            let block_top = y + v_offset + cached.block_offsets[i];
+            draw_list_prefix(canvas, fonts, prefix, x + prefix.x, block_top);
+        }
         para.paint(
             canvas,
             (x + cached.x_origins[i], y + v_offset + cached.block_offsets[i]),
@@ -252,6 +392,47 @@ pub fn paint_text(
             &paint,
         );
     }
+}
+
+/// Paint one list marker as a tiny throwaway one-span paragraph. `inline_x` is
+/// the marker's inline origin (node origin + gutter), `block_top` the paragraph's
+/// top in the same space as the body. The marker is positioned so its OWN
+/// first-line baseline lands on `prefix.baseline_y` (the body's first-line
+/// baseline), keeping the marker visually on the text baseline. Laying out 1–3
+/// glyphs per list paragraph is cheap — the body text is still blitted from cache.
+fn draw_list_prefix(
+    canvas: &Canvas,
+    fonts: &FontStore,
+    prefix: &ListPrefix,
+    inline_x: f32,
+    block_top: f32,
+) {
+    let mut pstyle = ParagraphStyle::new();
+    pstyle.set_text_align(skia_safe::textlayout::TextAlign::Left);
+    let mut builder = ParagraphBuilder::new(&pstyle, fonts.collection().clone());
+    let mut style = TextStyle::new();
+    style.set_font_size(prefix.font_size);
+    style.set_font_families(&["inter-400-normal"]);
+    let c = prefix.color;
+    style.set_color(Color::from_argb(
+        (c & 0xff) as u8,
+        ((c >> 24) & 0xff) as u8,
+        ((c >> 16) & 0xff) as u8,
+        ((c >> 8) & 0xff) as u8,
+    ));
+    builder.push_style(&style);
+    builder.add_text(&prefix.glyph);
+    builder.pop();
+    let mut marker = builder.build();
+    marker.layout(f32::INFINITY);
+    // Skia paints a paragraph from its top-left; offset so the marker's own
+    // baseline aligns with the body's first-line baseline.
+    let marker_baseline = marker
+        .get_line_metrics_at(0)
+        .map(|m| m.baseline as f32)
+        .unwrap_or(prefix.font_size * 0.8);
+    let top = block_top + prefix.baseline_y - marker_baseline;
+    marker.paint(canvas, (inline_x, top));
 }
 
 /// Transform a run's source text per `text_case`, returning the transformed
@@ -528,6 +709,67 @@ mod tests {
             list_level: 0,
             spans,
         }
+    }
+
+    #[test]
+    fn to_alpha_is_bijective_base26() {
+        assert_eq!(to_alpha(0, false), "a");
+        assert_eq!(to_alpha(1, false), "b");
+        assert_eq!(to_alpha(25, false), "z");
+        assert_eq!(to_alpha(26, false), "aa");
+        assert_eq!(to_alpha(27, false), "ab");
+        assert_eq!(to_alpha(0, true), "A");
+        assert_eq!(to_alpha(26, true), "AA");
+    }
+
+    #[test]
+    fn to_roman_uses_subtractive_form() {
+        assert_eq!(to_roman(1, false), "i");
+        assert_eq!(to_roman(4, false), "iv");
+        assert_eq!(to_roman(9, false), "ix");
+        assert_eq!(to_roman(40, false), "xl");
+        assert_eq!(to_roman(49, false), "xlix");
+        assert_eq!(to_roman(1994, false), "mcmxciv");
+        assert_eq!(to_roman(4, true), "IV");
+        assert_eq!(to_roman(0, false), "");
+    }
+
+    #[test]
+    fn list_paragraph_gets_a_prefix_and_indented_origin() {
+        let fonts = FontStore::with_bundled();
+        let mut bullet = paragraph(vec![span("First item", "inter-400-normal", 16.0, 0x000000FF)]);
+        bullet.list_style = ListStyle::Dot;
+        let text = TextData {
+            paragraphs: vec![bullet],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 400.0, 1);
+        // Body text is pushed right into the column past the gutter.
+        assert_eq!(cached.x_origins[0], 24.0);
+        let prefix = cached.prefixes[0].as_ref().expect("bullet prefix");
+        assert_eq!(prefix.glyph, "\u{2022}");
+        // Marker sits inside the gutter, left of the body text (x = 24).
+        assert!(prefix.x > 0.0 && prefix.x < cached.x_origins[0]);
+        assert!(prefix.baseline_y > 0.0);
+    }
+
+    #[test]
+    fn paragraph_spacing_adds_gap_above_later_paragraphs() {
+        let fonts = FontStore::with_bundled();
+        let mut second = paragraph(vec![span("second", "inter-400-normal", 16.0, 0x000000FF)]);
+        second.paragraph_spacing = 30.0;
+        let text = TextData {
+            paragraphs: vec![
+                paragraph(vec![span("first", "inter-400-normal", 16.0, 0x000000FF)]),
+                second,
+            ],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 400.0, 1);
+        // The second paragraph's top is its first-paragraph height PLUS the gap.
+        let first_height = cached.block_offsets[1] - 30.0;
+        assert!(first_height > 0.0);
+        assert!(cached.block_offsets[1] >= first_height + 30.0);
     }
 
     #[test]
