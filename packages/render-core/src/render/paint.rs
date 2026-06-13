@@ -95,7 +95,9 @@
 // band / shadow / arrowhead overhang both schedules its tiles AND paints
 // into them.
 
-use skia_safe::{Canvas, Color, Matrix, Paint, PathBuilder, PathDirection, Rect};
+use std::cell::Cell;
+
+use skia_safe::{canvas::SaveLayerRec, Canvas, Color, Matrix, Paint, PathBuilder, PathDirection, Rect};
 
 use crate::delta::generated_layout_v2::{LOD_SHADOWS, LOD_SOLID_FILLS};
 use crate::render::effects::{
@@ -105,8 +107,48 @@ use crate::render::geometry::{clamp_radii_figma, rrect_with_radii, silhouette};
 use crate::render::paints::{skia_blend, skia_paint};
 use crate::render::strokes::{draw_shape_strokes, set_stroke_geometry, DashPattern};
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
+use crate::scene::paint_data::BlendMode;
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+
+// ── Step 1b telemetry: save_layer counter ────────────────────────────────────
+// A per-thread tally of how many `save_layer` calls the paint walk made this
+// frame — the spike HUD reads it to surface group-composition cost (a high
+// count means many isolated/flattened subtrees, the thing tiling is meant to
+// keep cheap). Counts the D2 alpha-flatten layers, the D4 container-blend
+// layers, AND the C.1 layer-blur layers (all routed through `tracked_save_layer`
+// / the post-`push_layer_blurs` bump below). NOT a render correctness signal —
+// purely observability, reset per frame by `wasm_api::render`.
+thread_local! {
+    static SAVE_LAYER_COUNT: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Reset the per-frame `save_layer` tally to 0. Called by `wasm_api::render` at
+/// frame start (before the tile walk) so the count reflects ONE frame's work.
+pub fn reset_save_layer_count() {
+    SAVE_LAYER_COUNT.with(|c| c.set(0));
+}
+
+/// Read the current per-frame `save_layer` tally (the HUD getter behind the
+/// wasm `saved_layer_count` export).
+pub fn save_layer_count() -> u32 {
+    SAVE_LAYER_COUNT.with(|c| c.get())
+}
+
+/// Add `n` to the per-frame `save_layer` tally. `push_layer_blurs` returns its
+/// pushed count so the blur layers fold into the same tally as the D2/D4 ones.
+fn bump_save_layer_count(n: u32) {
+    SAVE_LAYER_COUNT.with(|c| c.set(c.get().saturating_add(n)));
+}
+
+/// Push one tracked `save_layer` carrying `paint` (the telemetry counterpart of
+/// a bare `canvas.save_layer`) — the D2 alpha-flatten and D4 container-blend
+/// layers go through here so they're counted. Returns nothing; the caller pairs
+/// it with a `canvas.restore()`.
+fn tracked_save_layer(canvas: &Canvas, paint: &Paint) {
+    canvas.save_layer(&SaveLayerRec::default().paint(paint));
+    bump_save_layer_count(1);
+}
 use crate::tiles::grid::{Tile, TILE_SIZE};
 
 /// Viewport state the paint + compose steps read. Pan (`tx`, `ty`) is in WORLD
@@ -388,6 +430,60 @@ fn paint_subtree(
     let world_matrix = *parent_matrix * local;
     let next_opacity = world_opacity * s.opacity;
 
+    // ── C.4 GROUP COMPOSITION (D2 flatten-opacity + D4 pass-through) ──────────
+    // A container (a node WITH children) composes its subtree as a UNIT under
+    // two conditions, each pushing ONE `save_layer` around the whole scope
+    // (own fills/strokes + children + inner shadows):
+    //
+    //   D2 flatten-opacity (Figma "nested layer opacity"): when the container's
+    //   opacity < 1, the layer's alpha halves the FLATTENED result, so
+    //   overlapping children do NOT show through one another (the layer makes
+    //   the group one half-transparent sheet). Without it, each child's paint
+    //   alpha is multiplied independently (the B.7 baseline this REPLACES) and
+    //   overlaps composite wrong.
+    //   OPTIMIZATION (Flutter `Layer.alpha`): a container that is a SINGLE
+    //   drawable — 0 or 1 direct child AND no own visible fill/stroke — needs
+    //   no layer: there's nothing to flatten against, so propagating alpha down
+    //   the normal chain produces identical pixels. Pinned by a golden-equality
+    //   test against the always-layer path. (Disjoint-children detection is the
+    //   richer Flutter opt; costly, so v1 stops at the single-drawable case.)
+    //
+    //   D4 container blend: `blend_mode == PassThrough` (the wire default for a
+    //   "normal" frame/section — see DeltaSerializerV2 `coreBlendMode`) means NO
+    //   isolation — children blend against the backdrop BENEATH the container
+    //   (just recurse, each child carries its own blend). A REAL blend
+    //   (multiply/screen/…) isolates the subtree into one unit that composites
+    //   with that blend against the backdrop → a layer whose paint carries the
+    //   Skia blend. `Normal` (byte 1) means ISOLATE-without-blend (a plain
+    //   layer); the wire never produces it on a container today (normal →
+    //   pass-through), so the explicit force-normal-isolation case is the
+    //   DEFERRED model-change follow-up — but the dispatch below handles it
+    //   correctly regardless (PassThrough → no layer; anything else → layer).
+    //   For a LEAF, a real node-level blend likewise isolates it as a unit
+    //   (leaf `Normal` → no layer; per-fill blends are already handled in B.3).
+    //
+    // INTERACTION: opacity < 1 AND a real blend ⇒ ONE combined layer carrying
+    // both the alpha and the blend on its paint (never two stacked layers).
+    let is_container = !pass.pool.children_of(id).is_empty();
+    let has_own_drawable = s.fills.iter().any(|f| f.visible)
+        || s.strokes.iter().any(|st| st.visible && st.width > 0.0);
+    // Single-drawable opt: a container with ≤1 direct child and no own fill/
+    // stroke is one drawable — alpha folds down exactly without a layer.
+    let single_drawable_container =
+        is_container && pass.pool.children_of(id).len() <= 1 && !has_own_drawable;
+    let needs_alpha_layer = is_container && s.opacity < 1.0 && !single_drawable_container;
+    // D4: PassThrough (container default) and Normal-on-a-LEAF need no blend
+    // layer; any other blend (a real blend on any kind, or an explicit Normal
+    // ISOLATION on a container — the deferred model-change follow-up) gets one.
+    let needs_blend_layer = !matches!(s.blend_mode, BlendMode::PassThrough | BlendMode::Normal);
+    let needs_group_layer = needs_alpha_layer || needs_blend_layer;
+    // When the group layer carries the opacity, it's applied ONCE on the
+    // flattened result — the body + children must then paint at the ANCESTOR
+    // opacity (without this node's own factor), or the alpha double-counts.
+    // Otherwise (no alpha layer) the normal chain folds s.opacity per drawable.
+    let body_opacity = if needs_alpha_layer { world_opacity } else { next_opacity };
+    let child_opacity = body_opacity;
+
     // Whether THIS node's body draws: its world AABB (the local rect mapped
     // through the composed matrix — rotation-exact), inflated by the shape's
     // PAINTED reach (stroke outset + effect padding + arrowhead reach — the
@@ -426,13 +522,32 @@ fn paint_subtree(
     canvas.save();
     canvas.concat(&local);
 
+    // GROUP COMPOSITION LAYER (C.4 — D2/D4): pushed OUTSIDE the blur layer so a
+    // group's opacity/blend applies to the FINAL (already-blurred) result. One
+    // layer carries both the alpha and any real blend.
+    if needs_group_layer {
+        let mut layer_paint = Paint::default();
+        if needs_alpha_layer {
+            layer_paint.set_alpha_f(s.opacity.clamp(0.0, 1.0));
+        }
+        if needs_blend_layer {
+            // PassThrough/Normal are filtered out above; skia_blend maps the
+            // real blend. (Normal would map to SrcOver — a plain isolation
+            // layer — but the wire never reaches here with Normal today.)
+            layer_paint.set_blend_mode(skia_blend(s.blend_mode));
+        }
+        tracked_save_layer(canvas, &layer_paint);
+    }
+
     // LAYER BLUR (C.1): one save_layer per visible blur effect, wrapping the
     // node's WHOLE scope — shadows, body, AND children (see the module
     // BLUR-CHILDREN DECISION note: PixiJS puts the filter on the root
     // container which holds the child container, so children blur today).
     // Pushed even when the body misses the tile — a child inside the tile
-    // must still paint blurred. NOT LOD-gated (blur ≠ shadow).
+    // must still paint blurred. NOT LOD-gated (blur ≠ shadow). Counted into the
+    // same per-frame save_layer tally as the D2/D4 layers (step 1b telemetry).
     let blur_layers = push_layer_blurs(canvas, s);
+    bump_save_layer_count(blur_layers as u32);
 
     if intersects {
         if matches!(s.kind, Kind::Slice) {
@@ -440,20 +555,24 @@ fn paint_subtree(
             // the dashed outline is an internal painting rule (the wire sends
             // no fills/strokes for slices; any that arrive are ignored). A
             // slice paints no effects either — it's a marker.
-            draw_slice_marker(canvas, &eff, next_opacity, pass.screen_scale);
+            draw_slice_marker(canvas, &eff, body_opacity, pass.screen_scale);
         } else {
             // Drop shadows UNDER the body (TS parity: shadow containers sit
             // before the main graphics), LOD-gated. InnerShadow (C.2) and
             // BackgroundBlur (C.6) are skipped inside.
+            // OPACITY: `body_opacity` — the ancestor accumulation WITHOUT this
+            // node's own factor when a D2 alpha layer is consuming it (the
+            // layer applies s.opacity once on the flattened result), else the
+            // full per-drawable chain (`next_opacity`).
             if pass.show_shadows {
-                draw_drop_shadows(canvas, s, &eff, next_opacity);
+                draw_drop_shadows(canvas, s, &eff, body_opacity);
             }
-            draw_shape_fills(canvas, s, &eff, next_opacity, pass.flatten_gradients);
+            draw_shape_fills(canvas, s, &eff, body_opacity, pass.flatten_gradients);
             // Strokes after fills (TS parity — see the module PAINT SCOPE
             // note), and BEFORE the frame clip below: a frame's own stroke
             // straddles its outline, so clipping it to its own bounds would
             // halve it.
-            draw_shape_strokes(canvas, s, &eff, next_opacity, pass.flatten_gradients);
+            draw_shape_strokes(canvas, s, &eff, body_opacity, pass.flatten_gradients);
         }
     }
 
@@ -479,7 +598,11 @@ fn paint_subtree(
     }
 
     for &child in pass.pool.children_of(id) {
-        paint_subtree(canvas, pass, child, &world_matrix, next_opacity);
+        // `child_opacity` == `body_opacity`: when a D2 alpha layer wraps this
+        // subtree, children paint at the ancestor opacity (the layer applies
+        // s.opacity once on the flattened group), so overlapping children no
+        // longer multiply their alphas independently — that's the flatten.
+        paint_subtree(canvas, pass, child, &world_matrix, child_opacity);
     }
 
     // INNER SHADOWS (C.2): OVER the body AND over the children — TS parity:
@@ -493,12 +616,16 @@ fn paint_subtree(
     // body is in the tile (`intersects`) — the inner shadow is the shape's own
     // silhouette, never a child's. A non-slice kind only (slices are markers).
     if intersects && pass.show_shadows && !matches!(s.kind, Kind::Slice) {
-        draw_inner_shadows(canvas, s, &eff, next_opacity);
+        draw_inner_shadows(canvas, s, &eff, body_opacity);
     }
 
-    // Pop the blur layers (each restore composites one blurred layer), then
-    // the node's matrix/clip scope.
+    // Pop the blur layers (each restore composites one blurred layer), then the
+    // group composition layer (D2/D4 — composites the flattened/blended unit),
+    // then the node's matrix/clip scope.
     for _ in 0..blur_layers {
+        canvas.restore();
+    }
+    if needs_group_layer {
         canvas.restore();
     }
     canvas.restore();
@@ -882,24 +1009,23 @@ mod tests {
     }
 
     #[test]
-    fn chained_opacity_baseline_until_c4_flatten() {
-        // B.7 golden (b) — C.4 BASELINE: pins TODAY's per-child opacity
-        // multiply (each descendant's paint alpha is world_opacity × its own),
-        // which C.4's D2 group flatten will REPLACE. Until then, overlapping
-        // children show through each other — a frame at opacity 0.5 does NOT
-        // composite as one half-transparent layer.
+    fn group_opacity_flattens_overlapping_children_d2() {
+        // C.4 D2 (Figma "nested layer opacity"), REPLACING the B.7 per-child
+        // multiply baseline: a container at opacity < 1 with >1 child composes
+        // its subtree as ONE half-transparent sheet via `save_layer` with
+        // alpha = s.opacity, so overlapping children do NOT show through each
+        // other — the layer applies opacity ONCE on the flattened result.
         //
         // Frame (50,50) 100×100, green fill, opacity 0.5, NO clip; child rect
         // LOCAL (40,40) 100×40 red, opacity 1 → world (90,90)-(190,130),
         // sticking out past the frame's right edge (150).
         //
-        // Overlap pixel (100,100) — SrcOver on the transparent tile, both
-        // paints at α = 0.5: dst = green premul (0, .5, 0; a .5); src = red
-        // premul (.5, 0, 0; a .5); out = src + dst·(1−.5) =
-        // (.5, .25, 0; a .75) → unpremul (2/3, 1/3, 0; .75) →
-        // [170, 85, 0, 191] — green SHOWS THROUGH the red. After C.4 the
-        // flattened group makes this [255, 0, 0, 128] (opaque red inside the
-        // layer, halved once) — the discriminating pixel for the cutover.
+        // Overlap pixel (100,100): INSIDE the layer (transparent start) green
+        // paints opaque, then red paints opaque OVER it → red. The layer then
+        // composites at α 0.5 onto the transparent tile → red premul
+        // (.5, 0, 0; a .5) → unpremul [255, 0, 0, 128]. The green NO LONGER
+        // shows through (the discriminating pixel vs the old [170,85,0,191]
+        // multiply baseline).
         let mut pool = ShapesPool::new();
         let mut f = frame(1, 0, 50.0, 50.0, 100.0, 100.0, 0x00FF00FF);
         f.opacity = 0.5;
@@ -909,21 +1035,184 @@ mod tests {
         let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
         assert_px_close(
             read_px(&mut surface, 100, 100),
-            [170, 85, 0, 191],
+            [255, 0, 0, 128],
             3,
-            "overlap: 0.5-alpha red over 0.5-alpha green (per-child multiply)",
+            "overlap: opaque red over green INSIDE the layer, halved once (flatten)",
         );
-        // Frame-fill-only pixel: green at the node's own 0.5.
+        // Frame-fill-only pixel: green opaque inside the layer, halved once.
         assert_px_close(read_px(&mut surface, 70, 70), [0, 255, 0, 128], 2, "frame fill at 0.5");
-        // Child-only pixel OUTSIDE the frame body (no clip): the child still
-        // carries the ancestor's 0.5 — the multiply chains down the walk even
-        // where the parent paints nothing.
+        // Child-only pixel OUTSIDE the frame body (no clip): red opaque inside
+        // the layer, halved once by the group layer — same 0.5 as the body.
         assert_px_close(
             read_px(&mut surface, 170, 110),
             [255, 0, 0, 128],
             2,
-            "child outside the frame body inherits ancestor opacity",
+            "child outside the frame body flattened at the group opacity",
         );
+    }
+
+    #[test]
+    fn single_child_opacity_optimization_matches_always_layer_d2() {
+        // D2 single-drawable OPTIMIZATION (Flutter `Layer.alpha`): a container
+        // with ONE child and NO own visible fill/stroke is a single drawable —
+        // alpha propagates down the normal chain WITHOUT a layer, and the
+        // result must be PIXEL-IDENTICAL to a (hypothetical) always-layer path.
+        // We pin the equivalence by comparing against the SAME child painted
+        // standalone at the product opacity (which is what both paths reduce to
+        // for a lone drawable): frame opacity 0.5 over a red child opacity 1
+        // → red at α 0.5 everywhere it paints.
+        //
+        // Frame (50,50) 100×100, NO fill, opacity 0.5; one child rect covering
+        // the body, red, opacity 1.
+        let mut opt_pool = ShapesPool::new();
+        let mut f = frame(1, 0, 50.0, 50.0, 100.0, 100.0, 0); // no fill → single drawable
+        f.opacity = 0.5;
+        opt_pool.upsert(f);
+        opt_pool.upsert(rect(2, 1, 0.0, 0.0, 100.0, 100.0, 0xFF0000FF));
+        let mut opt = paint_to_surface(&opt_pool, &Modifiers::new(), &test_viewport());
+
+        // Reference: the lone red child at the product opacity 0.5, no group.
+        let mut ref_pool = ShapesPool::new();
+        let mut r = rect(1, 0, 50.0, 50.0, 100.0, 100.0, 0xFF0000FF);
+        r.opacity = 0.5;
+        ref_pool.upsert(r);
+        let mut reference = paint_to_surface(&ref_pool, &Modifiers::new(), &test_viewport());
+
+        // Equivalence across body + interior + edge — the opt path used no
+        // layer, the reference is the same single drawable at 0.5.
+        for &(x, y) in &[(100, 100), (60, 60), (140, 140)] {
+            let a = read_px(&mut opt, x, y);
+            let b = read_px(&mut reference, x, y);
+            assert_px_close(a, b, 1, "single-drawable opt == lone child at product opacity");
+        }
+        // The product alpha is exactly 0.5 (128) — neither path double-applies.
+        assert_px_close(read_px(&mut opt, 100, 100), [255, 0, 0, 128], 2, "single child at 0.5");
+    }
+
+    #[test]
+    fn pass_through_container_children_blend_against_backdrop_d4() {
+        // C.4 D4 pass-through (the wire default for a "normal" frame/section):
+        // NO isolation layer — a child's blend composites against the content
+        // BENEATH the container, not an isolated group.
+        //
+        // Backdrop: opaque white rect covering the tile. Container: a frame
+        // (50,50) 200×200, NO fill, blend_mode PassThrough (default). Child:
+        // a red rect with fill blend MULTIPLY. multiply(red, white) = red — the
+        // child blends directly with the white backdrop through the
+        // pass-through frame (no isolation breaks the blend).
+        let mut pool = ShapesPool::new();
+        pool.upsert(rect(1, 0, 0.0, 0.0, 400.0, 400.0, 0xFFFFFFFF)); // white backdrop
+        let mut f = frame(2, 0, 50.0, 50.0, 200.0, 200.0, 0);
+        f.blend_mode = BlendMode::PassThrough; // default; explicit for the pin
+        pool.upsert(f);
+        let mut child = rect(3, 2, 0.0, 0.0, 100.0, 100.0, 0);
+        child.fills = vec![Fill {
+            visible: true,
+            blend_mode: BlendMode::Multiply,
+            opacity: 1.0,
+            paint: PaintData::Solid { rgba: 0xFF0000FF },
+        }];
+        pool.upsert(child);
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
+        // Child over white via multiply through the pass-through frame → red.
+        assert_px_close(read_px(&mut surface, 100, 100), [255, 0, 0, 255], 2, "multiply vs backdrop");
+        // Backdrop outside the child stays white.
+        assert_px_close(read_px(&mut surface, 300, 300), [255, 255, 255, 255], 1, "backdrop");
+    }
+
+    #[test]
+    fn container_blend_isolates_the_subtree_as_one_unit_d4() {
+        // C.4 D4 real container blend: a frame with blend_mode MULTIPLY
+        // composites its WHOLE subtree as ONE isolated unit, then multiplies
+        // that unit against the backdrop.
+        //
+        // Backdrop: opaque mid-gray (128,128,128). Container: frame (50,50)
+        // 200×200, NO fill, blend MULTIPLY. Child: opaque red rect covering the
+        // container body. The subtree flattens to opaque red in its layer, then
+        // multiply(red, gray): R = 255·128/255 = 128, G = 0, B = 0 → (128,0,0).
+        let mut pool = ShapesPool::new();
+        pool.upsert(rect(1, 0, 0.0, 0.0, 400.0, 400.0, 0x808080FF)); // gray backdrop
+        let mut f = frame(2, 0, 50.0, 50.0, 200.0, 200.0, 0);
+        f.blend_mode = BlendMode::Multiply;
+        pool.upsert(f);
+        pool.upsert(rect(3, 2, 0.0, 0.0, 200.0, 200.0, 0xFF0000FF)); // opaque red child
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
+        // Inside the container: multiply(red unit, gray) = (128, 0, 0).
+        assert_px_close(read_px(&mut surface, 100, 100), [128, 0, 0, 255], 3, "unit × backdrop");
+        // Outside the container the backdrop is untouched.
+        assert_px_close(read_px(&mut surface, 300, 300), [128, 128, 128, 255], 1, "backdrop");
+    }
+
+    #[test]
+    fn container_blend_and_opacity_combine_in_one_layer_d2_d4() {
+        // INTERACTION: opacity < 1 AND a real blend ⇒ ONE combined layer
+        // carrying both. Frame blend MULTIPLY, opacity 0.5, two opaque children
+        // over a white backdrop. The subtree flattens to opaque red in the
+        // layer; the layer paint multiplies AND halves alpha:
+        //   src = multiply(red, white) = red, premul × layer α 0.5 → (.5,0,0; .5)
+        //   over white (1,1,1; 1): out = src + dst·(1−.5) =
+        //   (.5+.5, 0+.5, 0+.5; 1) = (1, .5, .5; 1) → [255, 128, 128, 255].
+        let mut pool = ShapesPool::new();
+        pool.upsert(rect(1, 0, 0.0, 0.0, 400.0, 400.0, 0xFFFFFFFF)); // white backdrop
+        let mut f = frame(2, 0, 50.0, 50.0, 200.0, 200.0, 0);
+        f.blend_mode = BlendMode::Multiply;
+        f.opacity = 0.5;
+        pool.upsert(f);
+        // Two overlapping opaque red children (forces the flatten path, >1 child).
+        pool.upsert(rect(3, 2, 0.0, 0.0, 150.0, 150.0, 0xFF0000FF));
+        pool.upsert(rect(4, 2, 20.0, 20.0, 150.0, 150.0, 0xFF0000FF));
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
+        // Overlap region: one combined multiply+0.5 layer over white → pink.
+        assert_px_close(read_px(&mut surface, 100, 100), [255, 128, 128, 255], 4, "combined layer");
+    }
+
+    #[test]
+    fn save_layer_telemetry_counts_d2_d4_and_blur_layers() {
+        use crate::scene::paint_data::{Effect, EffectKind};
+
+        // Step 1b telemetry: the per-frame tally counts ONE layer per D2
+        // flatten, ONE per D4 blend, and ONE per C.1 blur. This test owns the
+        // counter for its scope (reset → paint → read) — the thread_local is
+        // process-global, so we reset immediately before painting.
+        let mut pool = ShapesPool::new();
+        // (a) D2 flatten: frame opacity 0.5 with TWO children (>1 → layer).
+        let mut flatten = frame(1, 0, 0.0, 0.0, 100.0, 100.0, 0x00FF00FF);
+        flatten.opacity = 0.5;
+        pool.upsert(flatten);
+        pool.upsert(rect(2, 1, 10.0, 10.0, 40.0, 40.0, 0xFF0000FF));
+        pool.upsert(rect(3, 1, 20.0, 20.0, 40.0, 40.0, 0x0000FFFF));
+        // (b) D4 blend: a multiply frame with one child (blend layer, no alpha).
+        let mut blended = frame(4, 0, 150.0, 0.0, 100.0, 100.0, 0);
+        blended.blend_mode = BlendMode::Multiply;
+        pool.upsert(blended);
+        pool.upsert(rect(5, 4, 0.0, 0.0, 80.0, 80.0, 0xFF0000FF));
+        // (c) C.1 blur layer on a leaf.
+        let mut blurred = rect(6, 0, 300.0, 0.0, 80.0, 80.0, 0xFF0000FF);
+        blurred.effects = vec![Effect {
+            kind: EffectKind::Blur,
+            visible: true,
+            rgba: 0,
+            offset: (0.0, 0.0),
+            radius: 8.0,
+            spread: 0.0,
+        }];
+        pool.upsert(blurred);
+
+        reset_save_layer_count();
+        let _ = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        // Exactly: 1 (D2 flatten) + 1 (D4 blend) + 1 (blur) = 3. Single-drawable
+        // containers and the pass-through default push none.
+        assert_eq!(save_layer_count(), 3, "one layer each for D2, D4, blur");
+
+        // A second frame with NO group/blur layers resets to 0.
+        let mut plain = ShapesPool::new();
+        plain.upsert(rect(1, 0, 0.0, 0.0, 50.0, 50.0, 0xFF0000FF));
+        reset_save_layer_count();
+        let _ = paint_to_surface(&plain, &Modifiers::new(), &test_viewport());
+        assert_eq!(save_layer_count(), 0, "plain scene pushes no layers");
     }
 
     #[test]

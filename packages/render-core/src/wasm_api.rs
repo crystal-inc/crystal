@@ -42,6 +42,7 @@ use skia_safe::{
 // ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
 use render_core::delta::generated_layout_v2::ZOOM_LADDER;
 use render_core::render::effects::painted_outset;
+use render_core::render::paint::{reset_save_layer_count, save_layer_count};
 use render_core::render::{paint_tile, run_frame, Clock, FrameType, Viewport};
 use render_core::scene::apply_delta_v2::apply_delta_v2;
 use render_core::scene::modifiers::Modifiers;
@@ -551,6 +552,11 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
             return -1;
         };
 
+        // Step 1b telemetry: zero the per-frame save_layer tally BEFORE any tile
+        // paints, so `saved_layer_count()` reflects exactly this frame's
+        // group-composition + blur layers (the HUD reads it after `render`).
+        reset_save_layer_count();
+
         // DEBOUNCED ZOOM RE-TILING. The reindex that USED to fire synchronously in
         // `set_viewport` on every band crossing now happens here, gated on the zoom
         // having SETTLED. During a continuous sweep `stable_frames` never reaches
@@ -665,6 +671,15 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
             }
         }
     })
+}
+
+/// Step 1b telemetry export: how many `save_layer` calls the LAST `render`
+/// frame made (D2 alpha-flatten + D4 container-blend + C.1 layer-blur layers).
+/// The spike HUD polls this AFTER `render` to surface group-composition cost.
+/// Returns 0 before the first frame (the tally starts at 0).
+#[no_mangle]
+pub extern "C" fn saved_layer_count() -> u32 {
+    save_layer_count()
 }
 
 /// Acquire (or reuse) the tile's GPU Surface and rasterize the scene into it.
