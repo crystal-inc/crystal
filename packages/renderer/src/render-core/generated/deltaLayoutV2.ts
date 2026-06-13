@@ -221,6 +221,112 @@ export const TEXT_SPAN_OFFSETS = {
   decorationOffset: 48,
 } as const;
 
+// CHROME channel enums (mirror the renderer chrome theme + snap axes). Shared
+// with the Rust reader through this one schema.
+export const CHROME_THEMES = {
+  light: 0,
+  dark: 1,
+} as const;
+
+export const SNAP_AXES = {
+  x: 0,
+  y: 1,
+} as const;
+
+// CHROME channel fixed-record sizes + field offsets. The channel is a header,
+// then selectionCount selection records, snapLineCount snap-line records, an
+// optional marquee rect (flags.hasMarquee), an optional hover rect
+// (flags.hasHover), labelCount label records, cursorCount cursor records, then
+// ONE trailing UTF-8 blob the label/cursor records index into by *ByteLen.
+export const CHROME_HEADER_SIZE = 20;
+export const CHROME_SELECTION_RECORD_SIZE = 24;
+export const CHROME_SNAP_LINE_RECORD_SIZE = 8;
+export const CHROME_MARQUEE_RECT_SIZE = 16;
+export const CHROME_HOVER_RECT_SIZE = 20;
+export const CHROME_LABEL_RECORD_SIZE = 32;
+export const CHROME_CURSOR_RECORD_SIZE = 16;
+
+export const CHROME_HEADER_OFFSETS = {
+  selectionCount: 0,
+  snapLineCount: 2,
+  labelCount: 4,
+  cursorCount: 6,
+  flags: 8,
+  theme: 10,
+  _pad: 11,
+  selectionColor: 12,
+  primaryColor: 16,
+} as const;
+
+export const CHROME_SELECTION_OFFSETS = {
+  x: 0,
+  y: 4,
+  w: 8,
+  h: 12,
+  rotation: 16,
+  flags: 20,
+  handleMask: 21,
+  _pad: 22,
+} as const;
+
+export const CHROME_SNAP_LINE_OFFSETS = {
+  axis: 0,
+  _pad: 1,
+  value: 4,
+} as const;
+
+export const CHROME_MARQUEE_OFFSETS = {
+  x: 0,
+  y: 4,
+  w: 8,
+  h: 12,
+} as const;
+
+export const CHROME_HOVER_OFFSETS = {
+  x: 0,
+  y: 4,
+  w: 8,
+  h: 12,
+  rotation: 16,
+} as const;
+
+export const CHROME_LABEL_OFFSETS = {
+  x: 0,
+  y: 4,
+  w: 8,
+  h: 12,
+  rotation: 16,
+  fontSizePx: 20,
+  color: 24,
+  flags: 28,
+  _pad: 29,
+  textByteLen: 30,
+} as const;
+
+export const CHROME_CURSOR_OFFSETS = {
+  x: 0,
+  y: 4,
+  color: 8,
+  nameByteLen: 12,
+  _pad: 14,
+} as const;
+
+// CHROME flag-mask bits, derived from each record's `bits` declaration.
+export const CHROME_HEADER_FLAGS = {
+  HAS_MARQUEE: 0x01,
+  HAS_HOVER: 0x02,
+} as const;
+export const CHROME_SELECTION_FLAGS = {
+  IS_COMPONENT: 0x01,
+  IS_PRIMARY: 0x02,
+  SHOW_HANDLES: 0x04,
+  IS_DROP_TARGET: 0x08,
+} as const;
+export const CHROME_LABEL_FLAGS = {
+  SELECTED: 0x01,
+  HOVERED: 0x02,
+} as const;
+
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 export const HANDLE_FLAG_IN = 1;
 export const HANDLE_FLAG_OUT = 2;

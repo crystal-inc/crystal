@@ -178,6 +178,17 @@ interface SchemaV2 {
   textTruncations: Record<string, number>;
   autoResizeModes: Record<string, number>;
   listStyles: Record<string, number>;
+  chromeTheme: Record<string, number>;
+  snapAxes: Record<string, number>;
+  chromeLayout: {
+    chromeHeader: Field[];
+    selectionRecord: Field[];
+    snapLineRecord: Field[];
+    marqueeRect: Field[];
+    hoverRect: Field[];
+    labelRecord: Field[];
+    cursorRecord: Field[];
+  };
   textLayout: {
     containerHeader: Field[];
     paragraphHeader: Field[];
@@ -212,6 +223,25 @@ const textSpanRecord = layout(schemaV2.textLayout.spanRecord);
 const TEXT_CONTAINER_HEADER_SIZE = textContainerHeader.size;
 const TEXT_PARAGRAPH_HEADER_SIZE = textParagraphHeader.size;
 const TEXT_SPAN_RECORD_SIZE = textSpanRecord.size;
+
+// CHROME channel sub-records — fixed layouts (the trailing UTF-8 blob holding
+// label texts + cursor names is variable and hand-walked by the reader, indexed
+// by each record's *ByteLen). Each lays out back-to-back from offset 0.
+const chromeHeader = layout(schemaV2.chromeLayout.chromeHeader);
+const chromeSelectionRecord = layout(schemaV2.chromeLayout.selectionRecord);
+const chromeSnapLineRecord = layout(schemaV2.chromeLayout.snapLineRecord);
+const chromeMarqueeRect = layout(schemaV2.chromeLayout.marqueeRect);
+const chromeHoverRect = layout(schemaV2.chromeLayout.hoverRect);
+const chromeLabelRecord = layout(schemaV2.chromeLayout.labelRecord);
+const chromeCursorRecord = layout(schemaV2.chromeLayout.cursorRecord);
+
+const CHROME_HEADER_SIZE = chromeHeader.size;
+const CHROME_SELECTION_RECORD_SIZE = chromeSelectionRecord.size;
+const CHROME_SNAP_LINE_RECORD_SIZE = chromeSnapLineRecord.size;
+const CHROME_MARQUEE_RECT_SIZE = chromeMarqueeRect.size;
+const CHROME_HOVER_RECT_SIZE = chromeHoverRect.size;
+const CHROME_LABEL_RECORD_SIZE = chromeLabelRecord.size;
+const CHROME_CURSOR_RECORD_SIZE = chromeCursorRecord.size;
 
 const magicBytesV2 = [...schemaV2.magic].map((c) => c.charCodeAt(0));
 const MAGIC_V2_LE =
@@ -283,6 +313,29 @@ function emitTsV2(): string {
   const textSpanOffsets = textSpanRecord.fields
     .map((f) => `  ${tsKey(f.name)}: ${f.offset},`)
     .join("\n");
+
+  const chromeOffsetsBlock = (laid: { fields: LaidOutField[] }): string =>
+    laid.fields.map((f) => `  ${tsKey(f.name)}: ${f.offset},`).join("\n");
+  const chromeHeaderOffsets = chromeOffsetsBlock(chromeHeader);
+  const chromeSelectionOffsets = chromeOffsetsBlock(chromeSelectionRecord);
+  const chromeSnapLineOffsets = chromeOffsetsBlock(chromeSnapLineRecord);
+  const chromeMarqueeOffsets = chromeOffsetsBlock(chromeMarqueeRect);
+  const chromeHoverOffsets = chromeOffsetsBlock(chromeHoverRect);
+  const chromeLabelOffsets = chromeOffsetsBlock(chromeLabelRecord);
+  const chromeCursorOffsets = chromeOffsetsBlock(chromeCursorRecord);
+
+  const chromeHeaderFlagConsts = tsFlagConsts(
+    "CHROME_HEADER",
+    schemaV2.chromeLayout.chromeHeader,
+  );
+  const chromeSelectionFlagConsts = tsFlagConsts(
+    "CHROME_SELECTION",
+    schemaV2.chromeLayout.selectionRecord,
+  );
+  const chromeLabelFlagConsts = tsFlagConsts(
+    "CHROME_LABEL",
+    schemaV2.chromeLayout.labelRecord,
+  );
 
   return `${HEADER_V2}
 
@@ -400,6 +453,62 @@ export const TEXT_SPAN_OFFSETS = {
 ${textSpanOffsets}
 } as const;
 
+// CHROME channel enums (mirror the renderer chrome theme + snap axes). Shared
+// with the Rust reader through this one schema.
+export const CHROME_THEMES = {
+${tsDictEntries(schemaV2.chromeTheme)}
+} as const;
+
+export const SNAP_AXES = {
+${tsDictEntries(schemaV2.snapAxes)}
+} as const;
+
+// CHROME channel fixed-record sizes + field offsets. The channel is a header,
+// then selectionCount selection records, snapLineCount snap-line records, an
+// optional marquee rect (flags.hasMarquee), an optional hover rect
+// (flags.hasHover), labelCount label records, cursorCount cursor records, then
+// ONE trailing UTF-8 blob the label/cursor records index into by *ByteLen.
+export const CHROME_HEADER_SIZE = ${CHROME_HEADER_SIZE};
+export const CHROME_SELECTION_RECORD_SIZE = ${CHROME_SELECTION_RECORD_SIZE};
+export const CHROME_SNAP_LINE_RECORD_SIZE = ${CHROME_SNAP_LINE_RECORD_SIZE};
+export const CHROME_MARQUEE_RECT_SIZE = ${CHROME_MARQUEE_RECT_SIZE};
+export const CHROME_HOVER_RECT_SIZE = ${CHROME_HOVER_RECT_SIZE};
+export const CHROME_LABEL_RECORD_SIZE = ${CHROME_LABEL_RECORD_SIZE};
+export const CHROME_CURSOR_RECORD_SIZE = ${CHROME_CURSOR_RECORD_SIZE};
+
+export const CHROME_HEADER_OFFSETS = {
+${chromeHeaderOffsets}
+} as const;
+
+export const CHROME_SELECTION_OFFSETS = {
+${chromeSelectionOffsets}
+} as const;
+
+export const CHROME_SNAP_LINE_OFFSETS = {
+${chromeSnapLineOffsets}
+} as const;
+
+export const CHROME_MARQUEE_OFFSETS = {
+${chromeMarqueeOffsets}
+} as const;
+
+export const CHROME_HOVER_OFFSETS = {
+${chromeHoverOffsets}
+} as const;
+
+export const CHROME_LABEL_OFFSETS = {
+${chromeLabelOffsets}
+} as const;
+
+export const CHROME_CURSOR_OFFSETS = {
+${chromeCursorOffsets}
+} as const;
+
+// CHROME flag-mask bits, derived from each record's \`bits\` declaration.
+${chromeHeaderFlagConsts}
+${chromeSelectionFlagConsts}
+${chromeLabelFlagConsts}
+
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 ${handleFlagConsts}
 
@@ -459,6 +568,43 @@ function emitRustV2(): string {
       (f) => `pub const TEXT_SPAN_OFFSET_${f.name.toUpperCase()}: usize = ${f.offset};`,
     )
     .join("\n");
+
+  const chromeOffsetConsts = (
+    prefix: string,
+    laid: { fields: LaidOutField[] },
+  ): string =>
+    laid.fields
+      .map(
+        (f) =>
+          `pub const CHROME_${prefix}_OFFSET_${f.name.toUpperCase()}: usize = ${f.offset};`,
+      )
+      .join("\n");
+  const chromeHeaderOffsetConsts = chromeOffsetConsts("HEADER", chromeHeader);
+  const chromeSelectionOffsetConsts = chromeOffsetConsts(
+    "SELECTION",
+    chromeSelectionRecord,
+  );
+  const chromeSnapLineOffsetConsts = chromeOffsetConsts(
+    "SNAP_LINE",
+    chromeSnapLineRecord,
+  );
+  const chromeMarqueeOffsetConsts = chromeOffsetConsts("MARQUEE", chromeMarqueeRect);
+  const chromeHoverOffsetConsts = chromeOffsetConsts("HOVER", chromeHoverRect);
+  const chromeLabelOffsetConsts = chromeOffsetConsts("LABEL", chromeLabelRecord);
+  const chromeCursorOffsetConsts = chromeOffsetConsts("CURSOR", chromeCursorRecord);
+
+  const chromeHeaderFlagConsts = rustFlagConsts(
+    "CHROME_HEADER",
+    schemaV2.chromeLayout.chromeHeader,
+  );
+  const chromeSelectionFlagConsts = rustFlagConsts(
+    "CHROME_SELECTION",
+    schemaV2.chromeLayout.selectionRecord,
+  );
+  const chromeLabelFlagConsts = rustFlagConsts(
+    "CHROME_LABEL",
+    schemaV2.chromeLayout.labelRecord,
+  );
 
   return `${HEADER_V2}
 #![allow(dead_code)]
@@ -531,6 +677,44 @@ ${textParagraphOffsetConsts}
 
 ${textSpanOffsetConsts}
 
+// CHROME channel enums (mirror the renderer chrome theme + snap axes). Shared
+// with the TS writer through this one schema.
+${rustDictConsts("CHROME_THEME", schemaV2.chromeTheme, "u8")}
+
+${rustDictConsts("SNAP_AXIS", schemaV2.snapAxes, "u8")}
+
+// CHROME channel fixed-record sizes + field offsets. The channel is a header,
+// then selectionCount selection records, snapLineCount snap-line records, an
+// optional marquee rect (flags.hasMarquee), an optional hover rect
+// (flags.hasHover), labelCount label records, cursorCount cursor records, then
+// ONE trailing UTF-8 blob the label/cursor records index into by *ByteLen.
+pub const CHROME_HEADER_SIZE: usize = ${CHROME_HEADER_SIZE};
+pub const CHROME_SELECTION_RECORD_SIZE: usize = ${CHROME_SELECTION_RECORD_SIZE};
+pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = ${CHROME_SNAP_LINE_RECORD_SIZE};
+pub const CHROME_MARQUEE_RECT_SIZE: usize = ${CHROME_MARQUEE_RECT_SIZE};
+pub const CHROME_HOVER_RECT_SIZE: usize = ${CHROME_HOVER_RECT_SIZE};
+pub const CHROME_LABEL_RECORD_SIZE: usize = ${CHROME_LABEL_RECORD_SIZE};
+pub const CHROME_CURSOR_RECORD_SIZE: usize = ${CHROME_CURSOR_RECORD_SIZE};
+
+${chromeHeaderOffsetConsts}
+
+${chromeSelectionOffsetConsts}
+
+${chromeSnapLineOffsetConsts}
+
+${chromeMarqueeOffsetConsts}
+
+${chromeHoverOffsetConsts}
+
+${chromeLabelOffsetConsts}
+
+${chromeCursorOffsetConsts}
+
+// CHROME flag-mask bits, derived from each record's \`bits\` declaration.
+${chromeHeaderFlagConsts}
+${chromeSelectionFlagConsts}
+${chromeLabelFlagConsts}
+
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 ${rustDictConsts("HANDLE_FLAG", schemaV2.handleFlags, "u8")}
 
@@ -598,6 +782,35 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_BYTELEN, 8);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
+        // CHROME channel — fixed-record sizes + key offsets + flag bits.
+        assert_eq!(CHROME_HEADER_SIZE, 20);
+        assert_eq!(CHROME_SELECTION_RECORD_SIZE, 24);
+        assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
+        assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
+        assert_eq!(CHROME_HOVER_RECT_SIZE, 20);
+        assert_eq!(CHROME_LABEL_RECORD_SIZE, 32);
+        assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
+        assert_eq!(CHROME_HEADER_OFFSET_FLAGS, 8);
+        assert_eq!(CHROME_HEADER_OFFSET_SELECTIONCOLOR, 12);
+        assert_eq!(CHROME_HEADER_OFFSET_PRIMARYCOLOR, 16);
+        assert_eq!(CHROME_SELECTION_OFFSET_ROTATION, 16);
+        assert_eq!(CHROME_SELECTION_OFFSET_FLAGS, 20);
+        assert_eq!(CHROME_SELECTION_OFFSET_HANDLEMASK, 21);
+        assert_eq!(CHROME_SNAP_LINE_OFFSET_VALUE, 4);
+        assert_eq!(CHROME_LABEL_OFFSET_COLOR, 24);
+        assert_eq!(CHROME_LABEL_OFFSET_TEXTBYTELEN, 30);
+        assert_eq!(CHROME_CURSOR_OFFSET_COLOR, 8);
+        assert_eq!(CHROME_CURSOR_OFFSET_NAMEBYTELEN, 12);
+        assert_eq!(CHROME_THEME_LIGHT, 0);
+        assert_eq!(CHROME_THEME_DARK, 1);
+        assert_eq!(SNAP_AXIS_X, 0);
+        assert_eq!(SNAP_AXIS_Y, 1);
+        assert_eq!(CHROME_HEADER_FLAG_HAS_MARQUEE, 0x01);
+        assert_eq!(CHROME_HEADER_FLAG_HAS_HOVER, 0x02);
+        assert_eq!(CHROME_SELECTION_FLAG_IS_COMPONENT, 0x01);
+        assert_eq!(CHROME_SELECTION_FLAG_IS_DROP_TARGET, 0x08);
+        assert_eq!(CHROME_LABEL_FLAG_SELECTED, 0x01);
+        assert_eq!(CHROME_LABEL_FLAG_HOVERED, 0x02);
         assert_eq!(STROKE_POSITION_CENTER, 0);
         assert_eq!(STROKE_POSITION_INSIDE, 1);
         assert_eq!(STROKE_POSITION_OUTSIDE, 2);
