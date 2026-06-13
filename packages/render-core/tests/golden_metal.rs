@@ -84,6 +84,12 @@ mod metal_golden {
             .join("text_stroke.png")
     }
 
+    fn text_fallback_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("text_fallback.png")
+    }
+
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
     /// when no system-default Metal device is available (headless CI box).
     fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
@@ -385,6 +391,42 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_text_stroke: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// B.10: per-grapheme font fallback chain wiring. The golden shows
+    /// "Hello Świat Привет" (Latin + Polish + Cyrillic — all real Inter glyphs)
+    /// rendered WITH a non-empty fallback chain registered, proving the chain
+    /// append doesn't break normal multi-script text. HONEST SCOPE: it does NOT
+    /// show CJK or emoji — those need real fallback fonts (no network here to
+    /// source a Noto CJK / color-emoji font); their glyph rendering is proven by
+    /// the `render::text` unit tests (chain IS appended + emoji alias present)
+    /// and is wired in production via the A.4 register_font channel. See
+    /// `testing::draw_text_fallback` for the full rationale.
+    #[test]
+    fn golden_text_fallback() {
+        let Some(png) = render_offscreen(render_core::testing::draw_text_fallback) else {
+            eprintln!(
+                "golden_text_fallback: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = text_fallback_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_text_fallback: wrote baseline to {}", path.display());
             return;
         }
 

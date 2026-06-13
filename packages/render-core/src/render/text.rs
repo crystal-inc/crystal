@@ -884,7 +884,7 @@ fn build_paragraph(
         // via `style_transform`; the fill pass (transform `None`) uses the run
         // style as-is. Everything else (font, size, spacing, axes) is identical,
         // so the stroke paragraphs lay out to the SAME glyph positions.
-        let base = span_to_text_style(span);
+        let base = span_to_text_style(fonts, span);
         let style = match style_transform {
             Some(t) => t(&base),
             None => base,
@@ -905,11 +905,50 @@ fn build_paragraph(
 
 /// Map a decoded `TextSpan` to a Skia `TextStyle`. Family resolves by the run's
 /// `font_alias` (e.g. `inter-400-normal` for bundled Inter), the key the
-/// `FontStore` registers under. The fallback chain is appended in B.10.
-fn span_to_text_style(span: &TextSpan) -> TextStyle {
+/// `FontStore` registers under.
+///
+/// B.10 — PER-GRAPHEME FONT FALLBACK. The run's own family is the FIRST entry of
+/// the family list; the `FontStore`'s registered fallback chain (Noto CJK,
+/// emoji, …) is appended after it. SkParagraph resolves each grapheme's glyph
+/// down this list in order (run family → fallbacks → emoji), so a single run
+/// containing mixed scripts + emoji paints correctly — Inter renders the
+/// Latin/Cyrillic/Greek graphemes it covers, and graphemes Inter lacks (CJK,
+/// emoji) resolve to whichever registered fallback covers them. This mirrors the
+/// current PixiJS renderer's coverage-split fallback.
+///
+/// Only Inter is BUNDLED, so for a default `FontStore::with_bundled()` the chain
+/// is EMPTY and this appends nothing (the family list is just `[font_alias]`,
+/// byte-identical to pre-B.10 — existing goldens don't shift). CJK + emoji
+/// fonts are registered DYNAMICALLY at runtime (the A.4 `register_font` channel,
+/// with `is_fallback` / `is_emoji`); once registered they appear in the chain
+/// and missing glyphs resolve down it.
+///
+/// TOTAL-MISS NOTE (Figma parity, D6 backlog — NOT implemented here): when even
+/// the fallback chain has no glyph for a grapheme, Skia paints the matched face's
+/// `.notdef` (a tofu box). Figma draws NOTHING for a genuine total miss. Full
+/// notdef-suppression needs a custom `FontCollection` fallback manager that
+/// reports "no coverage" instead of returning a tofu glyph; that is deferred to
+/// the D6 Figma-quality family. Accepted v1 behavior: a tofu box for a grapheme
+/// no registered font (bundled or fallback) covers.
+fn span_to_text_style(fonts: &FontStore, span: &TextSpan) -> TextStyle {
     let mut style = TextStyle::new();
     style.set_font_size(span.font_size);
-    style.set_font_families(&[span.font_alias.as_str()]);
+    // Family list: the run's own family first, then every registered fallback
+    // alias. The emoji alias is registered with `is_emoji` + `is_fallback`, so
+    // it is ALREADY in `fallback_chain()`; we still ensure it's present (and not
+    // duplicated) in case a future caller registers an emoji font WITHOUT the
+    // `is_fallback` bit — emoji must always be reachable as a last resort.
+    let mut families: Vec<&str> = Vec::with_capacity(1 + fonts.fallback_chain().len() + 1);
+    families.push(span.font_alias.as_str());
+    for fb in fonts.fallback_chain() {
+        families.push(fb.as_str());
+    }
+    if let Some(emoji) = fonts.emoji_alias() {
+        if !families.contains(&emoji) {
+            families.push(emoji);
+        }
+    }
+    style.set_font_families(&families);
     // Wire color is straight `0xRRGGBBAA`; Skia ARGB wants (a, r, g, b).
     let c = span.color;
     style.set_color(Color::from_argb(
@@ -1303,6 +1342,107 @@ mod tests {
         text.max_lines = None;
         let cached = layout_text(&fonts, &text, 160.0, 0.0, 1, None);
         assert_eq!(line_count(&cached), 1);
+    }
+
+    #[test]
+    fn fallback_chain_is_appended_to_run_families() {
+        // B.10 wiring: register a SECOND font under a fallback alias (re-using the
+        // bundled Inter bytes — we only need the chain to be NON-EMPTY, not actual
+        // CJK coverage), then assert the run's family list is [run alias, fallback
+        // alias]. This proves `span_to_text_style` appends `fonts.fallback_chain()`
+        // after the run's own family without needing a CJK/emoji font.
+        use crate::text::fonts::FontFlags;
+        let mut fonts = FontStore::with_bundled();
+        let inter = include_bytes!("../text/text_fonts/Inter-Regular.ttf");
+        fonts.register(
+            inter,
+            "noto-fallback",
+            FontFlags {
+                is_fallback: true,
+                is_emoji: false,
+            },
+        );
+        assert!(
+            !fonts.fallback_chain().is_empty(),
+            "registering a fallback must populate the chain"
+        );
+
+        let s = span("Hello", "inter-400-normal", 16.0, 0x000000FF);
+        let style = span_to_text_style(&fonts, &s);
+        let fams = style.font_families();
+        let families: Vec<&str> = fams.iter().collect();
+        // Run's own family first, then the appended fallback alias.
+        assert_eq!(families.first(), Some(&"inter-400-normal"));
+        assert!(
+            families.contains(&"noto-fallback"),
+            "fallback alias must be appended to the family list, got {families:?}"
+        );
+    }
+
+    #[test]
+    fn empty_fallback_chain_leaves_only_the_run_family() {
+        // With the default bundled store (Inter only), the chain is empty, so the
+        // family list is just the run alias — byte-identical to pre-B.10 (this is
+        // why existing goldens don't shift: an empty-chain append is a no-op).
+        let fonts = FontStore::with_bundled();
+        assert!(fonts.fallback_chain().is_empty());
+        let s = span("Hello", "inter-400-normal", 16.0, 0x000000FF);
+        let style = span_to_text_style(&fonts, &s);
+        let fams = style.font_families();
+        let families: Vec<&str> = fams.iter().collect();
+        assert_eq!(families, vec!["inter-400-normal"]);
+    }
+
+    #[test]
+    fn emoji_alias_is_present_in_run_families_when_registered() {
+        // An emoji font registered with is_emoji + is_fallback rides the chain;
+        // the run's family list must include it so emoji graphemes can resolve.
+        use crate::text::fonts::FontFlags;
+        let mut fonts = FontStore::with_bundled();
+        let inter = include_bytes!("../text/text_fonts/Inter-Regular.ttf");
+        fonts.register(
+            inter,
+            "emoji",
+            FontFlags {
+                is_fallback: true,
+                is_emoji: true,
+            },
+        );
+        let s = span("hi", "inter-400-normal", 16.0, 0x000000FF);
+        let style = span_to_text_style(&fonts, &s);
+        let fams = style.font_families();
+        let families: Vec<&str> = fams.iter().collect();
+        assert!(families.contains(&"emoji"), "got {families:?}");
+        // Not duplicated even though it's both is_fallback and is_emoji.
+        assert_eq!(families.iter().filter(|f| **f == "emoji").count(), 1);
+    }
+
+    #[test]
+    fn layout_does_not_panic_with_a_populated_fallback_chain() {
+        // The whole observable wiring: a populated chain must lay out cleanly.
+        use crate::text::fonts::FontFlags;
+        let mut fonts = FontStore::with_bundled();
+        let inter = include_bytes!("../text/text_fonts/Inter-Regular.ttf");
+        fonts.register(
+            inter,
+            "noto-fallback",
+            FontFlags {
+                is_fallback: true,
+                is_emoji: false,
+            },
+        );
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![span(
+                "Hello Świat Привет",
+                "inter-400-normal",
+                24.0,
+                0x000000FF,
+            )])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1, None);
+        assert_eq!(cached.paragraphs.len(), 1);
+        assert!(cached.total_height > 0.0);
     }
 
     #[test]

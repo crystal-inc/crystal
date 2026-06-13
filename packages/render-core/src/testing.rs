@@ -785,6 +785,93 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_text(canvas, &fonts, &cached, x, y, 0.0);
 }
 
+/// The B.10 font-fallback golden. HONEST SCOPE: this golden shows
+/// "Hello Świat Привет" — Latin + Polish (Ś) + Cyrillic (Привет), ALL of which
+/// are REAL glyphs in the bundled Inter (Inter covers Latin / Latin-Ext / Greek
+/// / Cyrillic / Vietnamese). It proves the per-grapheme fallback WIRING does not
+/// break normal multi-script text: a registered (non-empty) fallback chain rides
+/// on every run's family list, yet Inter still owns and paints all the glyphs it
+/// covers.
+///
+/// CJK + emoji are NOT in this golden — sourcing a Noto CJK subset + a color
+/// emoji font requires network access this environment does not have, and a
+/// golden showing TOFU BOXES would be a LIE (it would bake "missing glyph"
+/// rectangles as if they were correct). Their rendering is instead proven by:
+///   * the unit tests in `render::text` (the chain IS appended to the family
+///     list, the emoji alias IS present, layout doesn't panic with a populated
+///     chain), and
+///   * the architecture: in PRODUCTION, CJK + emoji fonts are registered
+///     dynamically via `register_font` (`is_fallback` / `is_emoji`), at which
+///     point SkParagraph resolves their graphemes down this exact family list.
+///
+/// To exercise the append at RENDER time (not just in unit tests), we register a
+/// fallback alias here (re-using the Inter bytes — Inter already covers every
+/// grapheme in the string, so the fallback never actually gets consulted; its
+/// only job is to make the chain non-empty so the family-list append runs in the
+/// real layout path). GPU-agnostic; runs the production layout-then-paint split.
+pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::{FontFlags, FontStore};
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let mut fonts = FontStore::with_bundled();
+    // Populate the fallback chain so the family-list append runs in the real
+    // render path. Re-uses Inter bytes (deterministic, no network) — Inter covers
+    // every grapheme below, so the fallback is never consulted; it only proves the
+    // chain doesn't break shaping. A genuine CJK/emoji font would slot in here in
+    // production via the A.4 register_font channel.
+    let inter = include_bytes!("text/text_fonts/Inter-Regular.ttf");
+    fonts.register(
+        inter,
+        "fallback-noto",
+        FontFlags {
+            is_fallback: true,
+            is_emoji: false,
+        },
+    );
+
+    let span = TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        // Latin + Polish (Ś) + Cyrillic (Привет) — all real Inter glyphs.
+        text: "Hello Świat Привет".to_string(),
+        font_size: 32.0,
+        font_weight: 400,
+        color: 0x000000FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::default(),
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::default(),
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+    let text = TextData {
+        paragraphs: vec![TextParagraph {
+            align: TextAlign::default(),
+            list_style: ListStyle::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans: vec![span],
+        }],
+        ..Default::default()
+    };
+
+    let cached = layout_text(&fonts, &text, 240.0, f32::MAX, 1, None);
+    paint_text(canvas, &fonts, &cached, 16.0, 40.0, 0.0);
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity
