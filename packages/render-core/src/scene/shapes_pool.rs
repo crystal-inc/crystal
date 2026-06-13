@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::modifiers::{EffectiveLocal, Modifiers};
-use super::shape::Shape;
+use super::shape::{Kind, Shape};
 
 /// Sentinel parent id meaning "root" (matches the TS interner, which reserves 0
 /// for root/null parent).
@@ -171,6 +171,12 @@ pub struct ShapesPool {
     // parent id (0 = root) → ordered child ids. A parent's entry can exist
     // before the parent shape itself is inserted (forward references).
     by_parent: HashMap<u32, Vec<u32>>,
+    // Per-node TEXT content version (phase 5, B.1). Bumped on EVERY upsert of a
+    // `Kind::Text` node, so the render-side text-layout cache can detect "this
+    // node's text changed → re-lay-out, only this node" with a cheap u64 compare
+    // (`version_of`). Non-text nodes never get an entry. `clear()` (a BULK reset)
+    // drops the map — the new scene's text nodes start fresh from version 1.
+    text_versions: HashMap<u32, u64>,
 }
 
 impl ShapesPool {
@@ -179,6 +185,7 @@ impl ShapesPool {
             shapes: Vec::new(),
             id_to_idx: HashMap::new(),
             by_parent: HashMap::new(),
+            text_versions: HashMap::new(),
         }
     }
 
@@ -198,6 +205,14 @@ impl ShapesPool {
     /// need determinism sort the result, e.g. the canonical `dump_json_v2`).
     pub fn ids(&self) -> impl Iterator<Item = u32> + '_ {
         self.id_to_idx.keys().copied()
+    }
+
+    /// The per-node TEXT content version (B.1). Bumped on each upsert of a
+    /// `Kind::Text` node; 0 for a node that has never been upserted as text.
+    /// The render-side text-layout cache compares this against the version it
+    /// last laid out at, re-laying-out only when they diverge.
+    pub fn version_of(&self, id: u32) -> u64 {
+        self.text_versions.get(&id).copied().unwrap_or(0)
     }
 
     /// Ordered child ids of `parent` (0 = root). Empty slice if none.
@@ -275,6 +290,14 @@ impl ShapesPool {
         let id = shape.id;
         let new_parent = shape.parent;
 
+        // TEXT version bump (B.1): every upsert of a text node advances its
+        // content version, so the render-side layout cache re-lays-out exactly
+        // this node (and no other) on the next pre-pass. Done before the storage
+        // write so it covers both the insert and the in-place update branch.
+        if matches!(shape.kind, Kind::Text) {
+            *self.text_versions.entry(id).or_insert(0) += 1;
+        }
+
         if let Some(&idx) = self.id_to_idx.get(&id) {
             let old_parent = self.shapes[idx].parent;
             if old_parent != new_parent {
@@ -350,11 +373,15 @@ impl ShapesPool {
         self.shapes.clear();
         self.id_to_idx.clear();
         self.by_parent.clear();
+        self.text_versions.clear();
     }
 
     /// Remove a single id from the dense Vec, keeping `id_to_idx` consistent via
     /// swap-remove (the moved tail element gets its index rewritten).
     fn remove_one_from_storage(&mut self, id: u32) {
+        // Drop any text version so a recycled id starts fresh (it will be
+        // re-bumped to 1 on the next text upsert). Non-text ids have no entry.
+        self.text_versions.remove(&id);
         let Some(idx) = self.id_to_idx.remove(&id) else {
             return;
         };
@@ -458,6 +485,42 @@ mod tests {
                 && (aabb.h - h).abs() < eps,
             "expected ({x}, {y}, {w}, {h}), got {aabb:?}"
         );
+    }
+
+    fn text_shape(id: u32, parent: u32) -> Shape {
+        Shape {
+            id,
+            parent,
+            kind: Kind::Text,
+            ..Shape::default()
+        }
+    }
+
+    #[test]
+    fn text_version_bumps_per_upsert_and_resets_on_remove() {
+        let mut pool = ShapesPool::new();
+        // A never-seen id is version 0.
+        assert_eq!(pool.version_of(1), 0);
+
+        // First text upsert → 1, each subsequent → +1.
+        pool.upsert(text_shape(1, ROOT_PARENT));
+        assert_eq!(pool.version_of(1), 1);
+        pool.upsert(text_shape(1, ROOT_PARENT));
+        assert_eq!(pool.version_of(1), 2);
+
+        // A non-text node never gets a version.
+        pool.upsert(shape(2, ROOT_PARENT));
+        assert_eq!(pool.version_of(2), 0);
+
+        // Removal drops the version; a recycled id starts fresh at 1.
+        pool.remove(1);
+        assert_eq!(pool.version_of(1), 0);
+        pool.upsert(text_shape(1, ROOT_PARENT));
+        assert_eq!(pool.version_of(1), 1);
+
+        // BULK clear wipes versions.
+        pool.clear();
+        assert_eq!(pool.version_of(1), 0);
     }
 
     #[test]

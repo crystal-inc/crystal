@@ -116,10 +116,12 @@ use crate::render::images::{draw_image, ImageProvider};
 use crate::render::instances::{draw_instance, InstanceProvider};
 use crate::render::paints::{skia_blend, skia_paint};
 use crate::render::strokes::{draw_shape_strokes, set_stroke_geometry, DashPattern};
+use crate::render::text::{paint_text, TextLayoutProvider};
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::paint_data::BlendMode;
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+use crate::text::fonts::FontStore;
 
 // ── Step 1b telemetry: save_layer counter ────────────────────────────────────
 // A per-thread tally of how many `save_layer` calls the paint walk made this
@@ -341,6 +343,15 @@ struct PaintPass<'a> {
     /// unit tests have no grid. The per-node DRAW gate (reach-inflated AABB ∩
     /// tile) is UNCHANGED regardless — pruning only skips recursion.
     relevant: Option<&'a HashSet<u32>>,
+    /// The font registry (B.1). Threaded so `paint_text` can resolve list-marker
+    /// prefixes (B.6); the glyph runs themselves are already shaped into the
+    /// cached `Paragraph`s, so paint reuses those blobs without touching fonts.
+    fonts: &'a FontStore,
+    /// PER-NODE LAID-OUT TEXT (B.1). A `Kind::Text` node resolves its CachedText
+    /// here; a miss (not yet laid out / greeked) paints nothing. The layout
+    /// itself runs ONCE in the `wasm_api` render PRE-PASS — `paint_text` NEVER
+    /// lays out, it only blits the cached paragraphs (the speed mechanism).
+    text_layout: &'a dyn TextLayoutProvider,
 }
 
 // ── Slice marker (B.6) — TS parity source: SliceShape.ts ─────────────────────
@@ -678,6 +689,20 @@ fn paint_subtree(
                 }
             }
             draw_shape_fills(canvas, s, &eff, body_opacity, pass.flatten_gradients);
+            // TEXT (B.1): blit the node's already-laid-out paragraphs. The
+            // EXPENSIVE layout ran ONCE in the render pre-pass and is cached by
+            // node id; `paint_text` only calls `paragraph.paint()`, clipped to
+            // this tile by the canvas — it does NO layout (the speed mechanism).
+            // A miss (not yet laid out / greeked this frame) paints nothing.
+            // Drawn in node-local space, like fills (the world matrix is on the
+            // canvas). `v_offset` is the vertical-align shift — 0.0 in B.1
+            // (B.7 fills it). Painted AFTER fills so a text node's fill (e.g. a
+            // highlight) sits under the glyphs.
+            if matches!(s.kind, Kind::Text) {
+                if let Some(cached) = pass.text_layout.layout(id) {
+                    paint_text(canvas, pass.fonts, cached, 0.0, 0.0, 0.0);
+                }
+            }
             // Strokes after fills (TS parity — see the module PAINT SCOPE
             // note), and BEFORE the frame clip below: a frame's own stroke
             // straddles its outline, so clipping it to its own bounds would
@@ -777,6 +802,8 @@ pub fn paint_tile(
     viewport: &Viewport,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
     relevant: Option<&HashSet<u32>>,
 ) {
     let factor = viewport.factor();
@@ -804,6 +831,8 @@ pub fn paint_tile(
         images,
         instances,
         relevant,
+        fonts,
+        text_layout,
     };
 
     let identity = Matrix::new_identity();
@@ -843,6 +872,7 @@ pub fn snapshot_variant(
     pool: &ShapesPool,
     modifiers: &Modifiers,
     images: &dyn ImageProvider,
+    fonts: &FontStore,
     variant_id: u32,
     variant_x: f32,
     variant_y: f32,
@@ -864,6 +894,11 @@ pub fn snapshot_variant(
         instances: &crate::render::instances::EmptyInstanceProvider,
         // A snapshot wants the WHOLE variant subtree (no tile prune).
         relevant: None,
+        fonts,
+        // Text inside an instance snapshot is deferred (v1 limitation, mirrors
+        // nested instances) — an empty provider so any variant text paints
+        // nothing rather than reaching into the live node's layout cache.
+        text_layout: &crate::render::text::EmptyTextLayoutProvider,
     };
     let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
     paint_subtree(canvas, &pass, variant_id, &base, 1.0);
@@ -985,6 +1020,8 @@ mod tests {
             vp,
             &crate::render::images::EmptyImageProvider,
             &crate::render::instances::EmptyInstanceProvider,
+            &crate::text::fonts::FontStore::new(),
+            &crate::render::text::EmptyTextLayoutProvider,
             None,
         );
         surface
@@ -2622,6 +2659,8 @@ mod tests {
             &vp,
             &crate::render::images::EmptyImageProvider,
             &crate::render::instances::EmptyInstanceProvider,
+            &crate::text::fonts::FontStore::new(),
+            &crate::render::text::EmptyTextLayoutProvider,
             Some(&relevant),
         );
 
@@ -2667,6 +2706,8 @@ mod tests {
             &test_viewport(),
             &crate::render::images::EmptyImageProvider,
             &crate::render::instances::EmptyInstanceProvider,
+            &crate::text::fonts::FontStore::new(),
+            &crate::render::text::EmptyTextLayoutProvider,
             Some(&relevant),
         );
         // Tile (1,1) maps world (512,512) to local (0,0). World (560,560) → tile

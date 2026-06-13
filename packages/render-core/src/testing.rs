@@ -53,6 +53,61 @@ pub fn draw_reference_frame(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     }
 }
 
+/// The B.1 text golden: lay out + paint ONE paragraph ("The quick brown fox",
+/// bundled Inter `inter-400-normal` 24px black) into `canvas`, exercising the
+/// production layout-then-paint split (`layout_text` → `paint_text`). Like
+/// `draw_reference_frame`, it's GPU-agnostic (takes any Skia canvas) so the same
+/// routine runs under the offscreen Metal golden. The layout runs ONCE here
+/// (the pre-pass's job); `paint_text` only blits the cached paragraph.
+pub fn draw_text_single(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+    let span = TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: "The quick brown fox".to_string(),
+        font_size: 24.0,
+        font_weight: 400,
+        color: 0x000000FF, // opaque black, 0xRRGGBBAA
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::default(),
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::default(),
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+    let text = TextData {
+        paragraphs: vec![TextParagraph {
+            align: TextAlign::default(),
+            list_style: ListStyle::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans: vec![span],
+        }],
+        ..Default::default()
+    };
+
+    // PRE-PASS step: lay out ONCE at a fixed box width.
+    let cached = layout_text(&fonts, &text, 220.0, 1);
+    // PAINT step: blit the cached paragraph at a known origin (no layout).
+    paint_text(canvas, &fonts, &cached, 16.0, 24.0, 0.0);
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity

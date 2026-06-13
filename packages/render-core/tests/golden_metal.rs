@@ -30,6 +30,80 @@ mod metal_golden {
             .join("metal_smoke.png")
     }
 
+    fn text_single_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("text_single.png")
+    }
+
+    /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
+    /// when no system-default Metal device is available (headless CI box).
+    fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
+        let device = MTLCreateSystemDefaultDevice()?;
+        let command_queue = device
+            .newCommandQueue()
+            .expect("unable to create command queue");
+        let backend = unsafe {
+            mtl::BackendContext::new(
+                Retained::as_ptr(&device) as mtl::Handle,
+                Retained::as_ptr(&command_queue) as mtl::Handle,
+            )
+        };
+        let mut ctx =
+            gpu::direct_contexts::make_metal(&backend, None).expect("make_metal direct context");
+        let image_info = ImageInfo::new((SIZE, SIZE), ColorType::RGBA8888, AlphaType::Premul, None);
+        let mut surface = gpu::surfaces::render_target(
+            &mut ctx,
+            Budgeted::Yes,
+            &image_info,
+            None,
+            SurfaceOrigin::TopLeft,
+            None,
+            false,
+            None,
+        )
+        .expect("offscreen metal render target");
+
+        f(surface.canvas(), SIZE as f32, SIZE as f32);
+        ctx.flush_and_submit();
+
+        let image = surface.image_snapshot();
+        let png = image
+            .encode(Some(&mut ctx), EncodedImageFormat::PNG, None)
+            .expect("encode png");
+        Some(png.as_bytes().to_vec())
+    }
+
+    /// B.1: the production cached-text layout + SkParagraph paint, rendered
+    /// offscreen and compared against the committed golden. Proves the
+    /// layout-then-paint split actually rasterizes Inter glyphs.
+    #[test]
+    fn golden_text_single() {
+        let Some(png) = render_offscreen(render_core::testing::draw_text_single) else {
+            eprintln!(
+                "golden_text_single: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = text_single_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_text_single: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
     #[test]
     fn golden_metal_smoke() {
         // Create a system-default Metal device + command queue. If unavailable

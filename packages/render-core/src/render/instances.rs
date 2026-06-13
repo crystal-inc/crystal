@@ -451,6 +451,7 @@ mod tests {
             &pool,
             &Modifiers::new(),
             &EmptyImageProvider,
+            &crate::text::fonts::FontStore::new(),
             10,
             variant.x,
             variant.y,
@@ -481,6 +482,8 @@ mod tests {
             &vp,
             &EmptyImageProvider,
             &instances,
+            &crate::text::fonts::FontStore::new(),
+            &crate::render::text::EmptyTextLayoutProvider,
             None,
         );
 
@@ -520,6 +523,8 @@ mod tests {
             &vp,
             &EmptyImageProvider,
             &EmptyInstanceProvider,
+            &crate::text::fonts::FontStore::new(),
+            &crate::render::text::EmptyTextLayoutProvider,
             None,
         );
         assert_close(read_px(&mut surface, 130, 130), [0, 0, 0, 0], 0, "missing snapshot → nothing painted");
