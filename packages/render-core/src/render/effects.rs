@@ -434,6 +434,25 @@ pub fn painted_outset(shape: &Shape) -> f32 {
     // stroke ring lands `stroke_outset + effect_padding` past the box.
     let mut reach = stroke_outset + effect_padding;
 
+    // Text strokes (B.9) paint a stroked foreground over the glyphs, reaching
+    // ~stroke width outside the glyph edges. Fold the max visible stroke width
+    // into the reach so a stroked heading's overhang tiles are scheduled dirty
+    // (the glyph paint can extend up to stroke.width beyond the transform box
+    // on each side). A text stroke isn't a normal `getNodeStrokeOutset` path,
+    // so it's an extra reach term maxed against the base (consistent with how
+    // arrowhead reach is folded in below).
+    let text_stroke_reach = if matches!(shape.kind, Kind::Text) {
+        shape
+            .strokes
+            .iter()
+            .filter(|s| s.visible)
+            .map(|s| s.width)
+            .fold(0.0_f32, f32::max)
+    } else {
+        0.0
+    };
+    reach = reach.max(text_stroke_reach);
+
     if has_paintable_stroke {
         if let Some(points) = &shape.points {
             if points.start_arrowhead != ArrowheadKind::None
@@ -1037,6 +1056,33 @@ mod tests {
         // tile (1,0). Under the max it read transparent.
         let mut surface = tile_surface(&pool, (1, 0), &test_viewport());
         assert_px_close(read_px(&mut surface, 2, 150), [0, 0, 0, 255], 2, "outer band paints");
+    }
+
+    #[test]
+    fn text_stroke_extends_painted_outset() {
+        // B.12: a Kind::Text node paints its strokes as a stroked foreground
+        // over the glyphs, reaching ~stroke width past the box. The reach must
+        // fold that in so the tile scheduler doesn't under-cull a stroked
+        // heading's overhang. Same shape, with/without a visible stroke.
+        let plain = Shape {
+            id: 1,
+            kind: Kind::Text,
+            x: 100.0,
+            y: 100.0,
+            w: 200.0,
+            h: 40.0,
+            ..Shape::default()
+        };
+        let mut stroked = plain.clone();
+        stroked.strokes = vec![solid_stroke(BLACK, 8.0, StrokePosition::Center)];
+
+        assert_eq!(painted_outset(&plain), 0.0, "no stroke → no reach");
+        assert!(
+            painted_outset(&stroked) > painted_outset(&plain),
+            "visible text stroke must widen painted_outset (got {} vs {})",
+            painted_outset(&stroked),
+            painted_outset(&plain),
+        );
     }
 
     // ── (C.2) inner shadow: Figma SVG-filter chain, alpha honored, choke ──
