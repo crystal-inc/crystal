@@ -38,6 +38,18 @@ export class SnapRenderer extends BaseRenderer {
     this.context.requestRender();
   }
 
+  /**
+   * The current snap guides — the single source the v2 chrome pass reads to
+   * feed `ChromeStateBuilder.snapLines`. The live PixiJS draw above and the
+   * engine-drawn chrome both project these SAME world-space guides (dual-feed,
+   * mirroring 7a.4's marquee/snap). At the flip the chrome frame loop pulls
+   * this each frame; until then the spike/golden exercise the chrome path with
+   * the same `SnapLine[]` shape.
+   */
+  getGuides(): readonly SnapLine[] {
+    return this.guides;
+  }
+
   private draw(): void {
     if (!this.graphics) return;
     this.graphics.clear();

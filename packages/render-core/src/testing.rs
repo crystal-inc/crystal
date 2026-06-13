@@ -1069,6 +1069,55 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_chrome(canvas, &chrome, &viewport, &fonts);
 }
 
+/// 7c.1: the OBJECT-SNAPPING guide chrome — the red full-bleed snap lines a real
+/// edge/center drag produces (a vertical EDGE guide, a vertical CENTER guide, and
+/// a horizontal EDGE guide), painted via the production `paint_chrome` at dpr 2
+/// over a white background. EXPECT: three 1px-per-dpr red lines spanning the whole
+/// viewport — two vertical (at world x = 30 and x = 96), one horizontal (world y =
+/// 70) — proving the snap-guide draw is Figma-red, full-bleed, and projects through
+/// the SAME viewport mapping the content blit uses (no swim).
+pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::paint::Viewport;
+    use crate::scene::chrome_state::{ChromeState, SnapLine};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world coords ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    let chrome = ChromeState {
+        selection: vec![],
+        // Two vertical guides (an edge at x=30 → device 60, a center at x=96 →
+        // device 192) and one horizontal guide (an edge at y=70 → device 140).
+        snap_lines: vec![
+            SnapLine { axis: 0, value: 30.0 },
+            SnapLine { axis: 0, value: 96.0 },
+            SnapLine { axis: 1, value: 70.0 },
+        ],
+        marquee: None,
+        hover: None,
+        labels: vec![],
+        cursors: vec![],
+        corner_handles: vec![],
+        path_vertices: vec![],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 1,
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts);
+}
+
 /// 7b.1: the full SELECTION chrome — a MULTI-selection (two per-node light
 /// outlines + a primary combined bbox WITH handles + a size badge below it), a
 /// ROTATED component node (purple box + purple handles), and a DROP-TARGET frame

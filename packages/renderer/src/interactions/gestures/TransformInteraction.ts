@@ -70,7 +70,10 @@ export class TransformInteraction implements CanvasInteraction {
   isActive = false;
 
   private readonly onKeyChange = (e: KeyboardEvent) => {
-    if (!isKey(e, ['shift', 'alt'])) return;
+    // shift/alt drive the transform math; mod (Ctrl/Cmd) toggles the snap
+    // bypass — all three must re-run applyTransform so the live preview + snap
+    // guides update the instant the user presses or releases the modifier.
+    if (!isKey(e, ['shift', 'alt', 'mod'])) return;
     this.applyTransform(e);
   };
 
@@ -171,13 +174,17 @@ export class TransformInteraction implements CanvasInteraction {
     this.applyTransform(e);
   }
 
-  private applyTransform(e: { shiftKey: boolean; altKey: boolean }): void {
+  private applyTransform(e: { shiftKey: boolean; altKey: boolean; metaKey: boolean; ctrlKey: boolean }): void {
     if (!this.state) return;
 
     const { mode, handle, startWorldCursor, startNodes, startDescendants, startBounds, startCenter, startAngle } = this.state;
     const worldPoint = this.lastWorldPoint;
     const shift = e.shiftKey;
     const alt = e.altKey;
+    // Ctrl (Cmd on macOS) temporarily disables snapping for this frame — the
+    // resize math runs un-snapped and the guides are cleared. Mirrors the drag
+    // path's `!hasMod(e)` bypass in NodeDragInteraction.
+    const snapBypass = hasMod(e);
 
     const delta: Point = {
       x: worldPoint.x - startWorldCursor.x,
@@ -205,8 +212,8 @@ export class TransformInteraction implements CanvasInteraction {
       return;
     }
 
-    // --- Snap logic (resize mode only, unrotated, no shift) ---
-    if (mode === 'resize' && handle && !shift) {
+    // --- Snap logic (resize mode only, unrotated, no shift, no mod bypass) ---
+    if (mode === 'resize' && handle && !shift && !snapBypass) {
       const snapRenderer = this.context.getPlugin<SnapRenderer>('snap');
       const isSingle = startNodes.size === 1;
 
@@ -291,7 +298,8 @@ export class TransformInteraction implements CanvasInteraction {
         }
       }
     } else if (mode === 'resize') {
-      // Shift held or no handle — clear guides
+      // Shift held, no handle, or Ctrl/Cmd snap-bypass — clear guides (both the
+      // Pixi draw and, via getGuides(), the chrome feed).
       this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
     }
 
