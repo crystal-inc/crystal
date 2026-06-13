@@ -20,7 +20,7 @@
 //! lives in the render-side cache (`wasm_api.rs` `RenderState.text_layout`),
 //! NEVER in `scene/` (the scene mirror stays Skia-free).
 
-use crate::scene::paint_data::LetterSpacingUnit;
+use crate::scene::paint_data::{LetterSpacingUnit, LineHeightUnit};
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 use crate::text::fonts::{font_style, FontStore};
 use skia_safe::{
@@ -133,10 +133,19 @@ pub fn paint_text(
 }
 
 /// Build (NOT lay out) one `SkParagraph` from a decoded `TextParagraph`. Each
-/// span pushes its own `TextStyle` so per-run font/size/color apply. Paragraph
-/// alignment is set in B.3; B.1 uses the default `ParagraphStyle`.
+/// span pushes its own `TextStyle` so per-run font/size/color apply. The
+/// paragraph's `align` maps to the Skia `TextAlign` (B.3) so Left/Center/Right
+/// position the line within `box_w` and Justify stretches inter-word slack on
+/// every line but the last.
 fn build_paragraph(fonts: &FontStore, para: &TextParagraph, _box_w: f32) -> Paragraph {
-    let pstyle = ParagraphStyle::new();
+    use skia_safe::textlayout::TextAlign as SkAlign;
+    let mut pstyle = ParagraphStyle::new();
+    pstyle.set_text_align(match para.align {
+        crate::scene::paint_data::TextAlign::Left => SkAlign::Left,
+        crate::scene::paint_data::TextAlign::Center => SkAlign::Center,
+        crate::scene::paint_data::TextAlign::Right => SkAlign::Right,
+        crate::scene::paint_data::TextAlign::Justify => SkAlign::Justify,
+    });
     // `new` takes `impl Into<FontCollection>`; the collection is ref-counted, so
     // a clone is cheap and shares the underlying provider (spike-proven shape).
     let mut builder = ParagraphBuilder::new(&pstyle, fonts.collection().clone());
@@ -170,6 +179,27 @@ fn span_to_text_style(span: &TextSpan) -> TextStyle {
         LetterSpacingUnit::Px => span.letter_spacing,
     };
     style.set_letter_spacing(letter_spacing);
+
+    // Line height (B.3). Skia's `set_height` is a MULTIPLIER of the font size,
+    // so px / percent line heights are converted to a ratio. `Auto` keeps the
+    // font's own metrics (no override). `set_half_leading(true)` centers the
+    // glyph band within the line box — matches Figma's centered leading and the
+    // current PixiJS renderer's vertical centering.
+    match span.line_height_unit {
+        LineHeightUnit::Auto => {
+            style.set_height_override(false);
+        }
+        LineHeightUnit::Px => {
+            style.set_height(span.line_height / span.font_size.max(1.0));
+            style.set_height_override(true);
+            style.set_half_leading(true);
+        }
+        LineHeightUnit::Percent => {
+            style.set_height(span.line_height / 100.0);
+            style.set_height_override(true);
+            style.set_half_leading(true);
+        }
+    }
 
     // Weight + slant. For the bundled VARIABLE Inter all four weight/style
     // aliases resolve the SAME variable typeface at its default instance (≈400),
