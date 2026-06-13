@@ -19,7 +19,7 @@ export class ImageShape extends BaseShape {
       // race behind "images sometimes render, sometimes not": whether the
       // texture arrived before or after cacheAsTexture ran. No-op when the
       // container isn't cached. Then wake the render-on-demand loop to paint.
-      refreshEffectCacheTexture(this.container);
+      refreshEffectCacheTexture(this.container, this.node, this.context.app?.renderer);
       this.context.requestRender();
     });
   }
