@@ -93,6 +93,36 @@ pub struct DecorationOverlay {
     pub color: Color,
 }
 
+/// PM-position → paragraph mapping for one cached paragraph (C.1). A text node's
+/// `CachedText` holds N stacked paragraphs, but ProseMirror positions are
+/// node-level (one coordinate space across all paragraphs), so the caret /
+/// selection read-back must map a node-level PM position to (paragraph index,
+/// paragraph-local code-unit offset) before querying the laid-out `Paragraph`.
+///
+/// `pm_start` is the PM position of this paragraph's FIRST source code unit (the
+/// first span's `pm_start`); `code_unit_len` is the total SOURCE UTF-16 code-unit
+/// length of the paragraph's text (the sum of its spans' lengths). A node PM pos
+/// `p` lands in this paragraph when `pm_start <= p <= pm_start + code_unit_len`,
+/// at SOURCE-local offset `p - pm_start`.
+///
+/// `source_to_painted` bridges the B.5 textCase length-change caveat: UPPER /
+/// TITLE can change code-unit length (e.g. 'ß' → "SS"), so the PAINTED paragraph
+/// (which `get_rects_for_range` indexes over) has different code units than the
+/// source PM text. When ANY span in the paragraph carries a length-changing
+/// transform, this is `Some(map)` where `map[source_offset] = painted_offset`
+/// (length `code_unit_len + 1`, so the trailing caret offset maps too); otherwise
+/// `None` (identity — the common case, no per-paragraph allocation).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParagraphPmRange {
+    /// PM position of this paragraph's first source code unit.
+    pub pm_start: u32,
+    /// Total SOURCE UTF-16 code-unit length of the paragraph's text.
+    pub code_unit_len: u32,
+    /// Source-offset → painted-offset map (length `code_unit_len + 1`), `None`
+    /// when no span transformed the text length (identity mapping).
+    pub source_to_painted: Option<Vec<u32>>,
+}
+
 /// A text node's laid-out paragraphs + derived metrics. Built ONCE per
 /// content/size change by `layout_text` (the pre-pass); `paint_text` reads it.
 /// Holds Skia `Paragraph` handles → lives render-side (the scene mirror stays
@@ -135,6 +165,11 @@ pub struct CachedText {
     /// Self-painted underline segments for D5 offset runs (empty in the common
     /// no-offset case — those runs use Skia's native decoration instead).
     pub decoration_overlays: Vec<DecorationOverlay>,
+    /// Per-cached-paragraph PM range + (when textCase changes length) the
+    /// source→painted code-unit map, in cache-slot order (C.1). Drives the
+    /// node-level PM-pos → (paragraph, painted code-unit offset) mapping the
+    /// caret / selection read-back needs. One entry per slot in `paragraphs`.
+    pub pm_ranges: Vec<ParagraphPmRange>,
 }
 
 /// Read-only access to the laid-out text of a node, handed to the paint walk
@@ -292,6 +327,8 @@ struct LaidParagraph {
     gap_above: f32,
     /// Decoration overlays measured against THIS layout (re-measured on re-fit).
     overlays: Vec<DecorationOverlay>,
+    /// PM range + source→painted code-unit map for the caret read-back (C.1).
+    pm_range: ParagraphPmRange,
 }
 
 /// The effective layout width of a paragraph: `box_w` minus its first-line indent
@@ -357,6 +394,99 @@ fn lay_out_paragraph(
             0.0
         },
         overlays,
+        pm_range: build_pm_range(para),
+    }
+}
+
+/// Build the PM range + (when textCase changes length) the source→painted
+/// code-unit map for one paragraph (C.1). The paragraph's PM start is its first
+/// span's `pm_start`; its source length is the sum of its spans' UTF-16 lengths
+/// (the wire `pmStart` accumulates `text.length`, which is JS UTF-16 code units).
+///
+/// The painted text that `get_rects_for_range` indexes over is each span's text
+/// run through `apply_text_case`. When EVERY span is length-preserving (no
+/// transform, or LOWER/SmallCaps which never change length here), the source and
+/// painted code-unit spaces coincide → `source_to_painted = None` (identity). If
+/// ANY span transforms length, we accumulate a per-source-code-unit map: for each
+/// span we walk its char→source-char map (from `apply_text_case`), converting to
+/// code-unit granularity by counting the painted UTF-16 units each output char
+/// contributes, and recording the painted offset at each source code-unit
+/// boundary. The map has `code_unit_len + 1` entries so the trailing caret
+/// position (one past the last code unit) maps to the painted end.
+fn build_pm_range(para: &TextParagraph) -> ParagraphPmRange {
+    let pm_start = para.spans.first().map(|s| s.pm_start).unwrap_or(0);
+    let code_unit_len: u32 = para
+        .spans
+        .iter()
+        .map(|s| s.text.encode_utf16().count() as u32)
+        .sum();
+
+    // Fast path: no span changes length → identity mapping.
+    let any_length_change = para.spans.iter().any(|s| {
+        let (painted, _) = apply_text_case(&s.text, s.text_case);
+        painted.encode_utf16().count() != s.text.encode_utf16().count()
+    });
+    if !any_length_change {
+        return ParagraphPmRange {
+            pm_start,
+            code_unit_len,
+            source_to_painted: None,
+        };
+    }
+
+    // Slow path: build a code-unit-granular source→painted map across all spans.
+    // `map[src_cu] = painted_cu`. We append per span, carrying running source +
+    // painted code-unit cursors so the per-span offsets compose into the
+    // paragraph-wide coordinate the read-back uses.
+    let mut map: Vec<u32> = Vec::with_capacity(code_unit_len as usize + 1);
+    let mut src_base = 0u32; // source code units consumed by earlier spans
+    let mut painted_base = 0u32; // painted code units produced by earlier spans
+    for span in &para.spans {
+        let (painted, char_map) = apply_text_case(&span.text, span.text_case);
+        // Painted code units contributed by each painted CHAR (1 or 2 for an
+        // astral char), paired with the source CHAR index it derived from.
+        let mut painted_cu_for_src_char: Vec<(usize, u32)> = Vec::new();
+        for (out_char_idx, ch) in painted.chars().enumerate() {
+            let src_char = char_map[out_char_idx];
+            painted_cu_for_src_char.push((src_char as usize, ch.len_utf16() as u32));
+        }
+        // For each SOURCE code-unit boundary in this span, the painted offset is
+        // painted_base + (painted code units of all painted chars whose source
+        // char index lies strictly before the source char this code unit starts).
+        // We walk source chars, emitting one map entry per source CODE UNIT.
+        let mut painted_cursor = painted_base;
+        for (src_char_idx, src_ch) in span.text.chars().enumerate() {
+            // Source code-unit boundary at the START of this source char.
+            map.push(painted_cursor);
+            // A 2-code-unit source char (astral) needs an interior boundary too;
+            // map it to the same painted cursor (the transform operates per char,
+            // so an astral source char's interior code unit has no distinct
+            // painted position — caret lands at the char start).
+            for _extra in 1..src_ch.len_utf16() {
+                map.push(painted_cursor);
+            }
+            // Advance the painted cursor past every painted char derived from
+            // THIS source char.
+            for &(s, cu) in &painted_cu_for_src_char {
+                if s == src_char_idx {
+                    painted_cursor += cu;
+                }
+            }
+        }
+        let span_src_cu = span.text.encode_utf16().count() as u32;
+        let span_painted_cu = painted.encode_utf16().count() as u32;
+        src_base += span_src_cu;
+        painted_base += span_painted_cu;
+        let _ = src_base; // kept for clarity; map indexing is positional
+    }
+    // Trailing caret position (one past the last source code unit) → painted end.
+    map.push(painted_base);
+    debug_assert_eq!(map.len(), code_unit_len as usize + 1);
+
+    ParagraphPmRange {
+        pm_start,
+        code_unit_len,
+        source_to_painted: Some(map),
     }
 }
 
@@ -432,6 +562,7 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
     let mut block_offsets = Vec::with_capacity(laid.len());
     let mut x_origins = Vec::with_capacity(laid.len());
     let mut prefixes = Vec::with_capacity(laid.len());
+    let mut pm_ranges = Vec::with_capacity(laid.len());
     let mut decoration_overlays = Vec::new();
     let mut block_y = 0.0_f32;
     // Overlays carry the SOURCE paragraph index; after dropping/reordering on
@@ -444,6 +575,7 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
         decoration_overlays.append(&mut lp.overlays);
         x_origins.push(lp.x_origin);
         prefixes.push(lp.prefix);
+        pm_ranges.push(lp.pm_range);
         block_offsets.push(block_y);
         block_y += lp.paragraph.height();
         paragraphs.push(lp.paragraph);
@@ -469,6 +601,7 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
         total_height: block_y,
         content_width,
         decoration_overlays,
+        pm_ranges,
     }
 }
 
@@ -749,6 +882,299 @@ pub fn paint_text_shadows(
     }
 }
 
+// ───────────────────────────── GEOMETRY READ-BACK (C.1) ────────────────────
+//
+// Three pure queries off a `&CachedText` — the `pos↔rect` primitive the editor
+// caret/selection overlay + the native OS IME position the caret from. They are
+// READS only (no relayout — the layout/paint split holds): each maps a node-level
+// PM position to (paragraph, painted code-unit offset) via `pm_ranges`, queries
+// the already-laid-out `Paragraph` with `get_rects_for_range` /
+// `get_glyph_position_at_coordinate`, then offsets by the paragraph's
+// `x_origin` + `block_offset`. Coordinates are NODE-LOCAL PAINT space — the same
+// space `paint_text` draws in at origin (0,0) — WITHOUT the vertical-align shift
+// (`v_offset`), which is a node-box property the caller folds in (it's computed
+// from the node's box/auto-resize, identical to the paint walk).
+
+/// Map a node-level PM position to `(slot, painted_code_unit_offset)`. Picks the
+/// paragraph whose PM range contains `pm_pos` (`pm_start <= pm_pos <= pm_start +
+/// code_unit_len`), preferring the LATER paragraph at a shared boundary so the
+/// trailing edge of one paragraph yields to the leading edge of the next (the
+/// caret sits at the start of the following line). Returns `None` when there are
+/// no paragraphs. The painted offset goes through the per-paragraph
+/// source→painted map for textCase length changes; identity otherwise. Clamps
+/// `pm_pos` into the node's range so an out-of-range position resolves to the
+/// nearest edge rather than panicking.
+fn locate_pm_pos(cached: &CachedText, pm_pos: u32) -> Option<(usize, usize)> {
+    if cached.pm_ranges.is_empty() {
+        return None;
+    }
+    // Find the LAST paragraph whose start is <= pm_pos and which still contains
+    // it; falling back to the first / last when out of range.
+    let mut chosen = 0usize;
+    for (slot, range) in cached.pm_ranges.iter().enumerate() {
+        let end = range.pm_start + range.code_unit_len;
+        if pm_pos >= range.pm_start && pm_pos <= end {
+            chosen = slot;
+            // Prefer the later paragraph at a shared boundary: keep scanning so a
+            // pos equal to the next paragraph's start lands there.
+        } else if pm_pos > end {
+            chosen = slot; // past this paragraph — remember it as the floor
+        }
+    }
+    let range = &cached.pm_ranges[chosen];
+    let end = range.pm_start + range.code_unit_len;
+    let clamped = pm_pos.clamp(range.pm_start, end);
+    let src_offset = (clamped - range.pm_start) as usize;
+    let painted_offset = match &range.source_to_painted {
+        Some(map) => *map.get(src_offset).unwrap_or(&(range.code_unit_len)) as usize,
+        None => src_offset,
+    };
+    Some((chosen, painted_offset))
+}
+
+/// pos (node-level PM code unit) → caret rect `(x, y, height)` in node-local
+/// PAINT coords (the space `paint_text` draws in; the caller adds `v_offset`).
+///
+/// Mirrors the spike's `caret_rect_for_pos` generalized to the production
+/// multi-paragraph cache: locate the paragraph + painted offset, query the
+/// leading edge of the glyph at `offset` (`offset..offset+1`, left edge), and on
+/// end-of-paragraph fall back to the trailing edge of the preceding cluster
+/// (`offset-1..offset`, right edge). The paragraph's `x_origin` + `block_offset`
+/// shift the rect into node-local space. An empty cache returns the origin with a
+/// nominal line height.
+pub fn caret_rect_for(cached: &CachedText, pm_pos: u32) -> (f32, f32, f32) {
+    let Some((slot, offset)) = locate_pm_pos(cached, pm_pos) else {
+        return (0.0, 0.0, 0.0);
+    };
+    let paragraph = &cached.paragraphs[slot];
+    let dx = cached.x_origins[slot];
+    let dy = cached.block_offsets[slot];
+
+    let leading =
+        paragraph.get_rects_for_range(offset..offset + 1, RectHeightStyle::Max, RectWidthStyle::Tight);
+    if let Some(tb) = leading.first() {
+        let r = tb.rect;
+        return (r.left + dx, r.top + dy, r.height());
+    }
+
+    if offset > 0 {
+        let trailing = paragraph.get_rects_for_range(
+            offset - 1..offset,
+            RectHeightStyle::Max,
+            RectWidthStyle::Tight,
+        );
+        if let Some(tb) = trailing.first() {
+            let r = tb.rect;
+            return (r.right + dx, r.top + dy, r.height());
+        }
+    }
+
+    // Empty paragraph (no glyphs): caret at the paragraph origin with the line's
+    // nominal height (font metrics), falling back to the paragraph's own height.
+    let h = paragraph
+        .get_line_metrics_at(0)
+        .map(|m| m.height as f32)
+        .unwrap_or_else(|| paragraph.height());
+    (dx, dy, h)
+}
+
+/// range (node-level PM `from..to`) → selection rects, one per visible line
+/// touched, node-local PAINT coords (`(x, y, w, h)`; the caller adds `v_offset`).
+///
+/// Normalizes `from`/`to`, then for each paragraph the range overlaps, intersects
+/// the range with the paragraph's PM span, maps both ends to painted offsets, and
+/// asks Skia for the per-line boxes (`RectHeightStyle::Max` → full line-box
+/// height, so adjacent lines' selection bands meet). Each box is shifted by the
+/// paragraph's `x_origin` + `block_offset`. A collapsed range (`from == to`)
+/// returns no rects.
+pub fn selection_rects_for(cached: &CachedText, from: u32, to: u32) -> Vec<(f32, f32, f32, f32)> {
+    let (lo, hi) = if from <= to { (from, to) } else { (to, from) };
+    let mut rects = Vec::new();
+    if lo == hi {
+        return rects;
+    }
+    for (slot, range) in cached.pm_ranges.iter().enumerate() {
+        let para_start = range.pm_start;
+        let para_end = range.pm_start + range.code_unit_len;
+        // Intersect [lo, hi) with this paragraph's [para_start, para_end].
+        let sel_lo = lo.max(para_start);
+        let sel_hi = hi.min(para_end);
+        if sel_lo >= sel_hi {
+            continue;
+        }
+        let off_lo = match &range.source_to_painted {
+            Some(map) => *map.get((sel_lo - para_start) as usize).unwrap_or(&0) as usize,
+            None => (sel_lo - para_start) as usize,
+        };
+        let off_hi = match &range.source_to_painted {
+            Some(map) => {
+                *map.get((sel_hi - para_start) as usize)
+                    .unwrap_or(&range.code_unit_len) as usize
+            }
+            None => (sel_hi - para_start) as usize,
+        };
+        if off_hi <= off_lo {
+            continue;
+        }
+        let paragraph = &cached.paragraphs[slot];
+        let dx = cached.x_origins[slot];
+        let dy = cached.block_offsets[slot];
+        let boxes = paragraph.get_rects_for_range(
+            off_lo..off_hi,
+            RectHeightStyle::Max,
+            RectWidthStyle::Tight,
+        );
+        for tb in boxes {
+            let r = tb.rect;
+            rects.push((r.left + dx, r.top + dy, r.width(), r.height()));
+        }
+    }
+    rects
+}
+
+/// node-local PAINT point `(x, y)` → nearest node-level PM position. Inverse of
+/// `caret_rect_for`: the caller passes a point in the SAME node-local space
+/// `caret_rect_for` returns (so it must subtract `v_offset` before calling).
+///
+/// Picks the paragraph whose block band the y falls in (clamped to the first /
+/// last paragraph above / below the stack), subtracts the paragraph's
+/// `x_origin` / `block_offset`, asks Skia for the glyph position at that local
+/// coordinate (`get_glyph_position_at_coordinate`), then maps the painted offset
+/// back to a SOURCE PM position via the inverse of the per-paragraph map (a
+/// search, since the source→painted map isn't generally invertible 1:1 for
+/// length changes — we pick the source offset whose painted offset is closest at
+/// or below the hit). Identity when no transform.
+pub fn pm_pos_at_point(cached: &CachedText, x: f32, y: f32) -> u32 {
+    if cached.pm_ranges.is_empty() {
+        return 0;
+    }
+    // Choose the paragraph whose [block_offset, block_offset + height) band
+    // contains y; clamp to the first if above, the last if below.
+    let mut slot = 0usize;
+    for i in 0..cached.paragraphs.len() {
+        let top = cached.block_offsets[i];
+        if y >= top {
+            slot = i;
+        }
+    }
+    let paragraph = &cached.paragraphs[slot];
+    let local_x = x - cached.x_origins[slot];
+    let local_y = y - cached.block_offsets[slot];
+    let pos = paragraph.get_glyph_position_at_coordinate(skia_safe::Point::new(local_x, local_y));
+    let painted_offset = pos.position.max(0) as usize;
+    let range = &cached.pm_ranges[slot];
+    let src_offset = match &range.source_to_painted {
+        None => painted_offset.min(range.code_unit_len as usize),
+        Some(map) => {
+            // Find the largest source offset whose painted offset is <= the hit.
+            let mut best = 0usize;
+            for (src, &painted) in map.iter().enumerate() {
+                if (painted as usize) <= painted_offset {
+                    best = src;
+                } else {
+                    break;
+                }
+            }
+            best
+        }
+    };
+    range.pm_start + src_offset as u32
+}
+
+/// Serialize a MINIMAL layout snapshot for the read-back (C.1). The format is a
+/// length-prefixed little-endian binary buffer that C.3 (deferred) decodes into a
+/// TS `LayoutResult` for the kept caret/selection mappers. It carries the
+/// PER-LINE geometry + per-run PM span the mappers need — enough to reconstruct
+/// `LayoutLine` / `LayoutRun` skeletons — and DEFERS the richer per-glyph data
+/// (`glyphAdvances`, grapheme maps) to a later enrichment when C.4's consumer
+/// actually needs it (those come from the discrete queries above today).
+///
+/// Layout (all values little-endian; f32 are IEEE-754):
+/// ```text
+///   u32  line_count
+///   repeat line_count:
+///     f32  block_start   (paragraph top, node-local; v_offset NOT folded in)
+///     f32  baseline      (paragraph-local first-line baseline + block_start)
+///     f32  height        (paragraph block height)
+///     f32  x_origin      (paragraph inline origin: indent + list gutter)
+///     u32  pm_start      (PM position of the paragraph's first code unit)
+///     u32  pm_end        (PM position one past the paragraph's last code unit)
+///     u32  run_count
+///     repeat run_count:
+///       u32  run_pm_start  (PM position of the run's first source code unit)
+///       u32  run_pm_end    (PM position one past the run's last source code unit)
+///       f32  x_offset      (run inline offset within the line, paragraph-local)
+///       f32  width         (run measured inline advance, painted)
+/// ```
+///
+/// v1 SIMPLIFICATION: ONE "line" per cached PARAGRAPH (not per wrapped visual
+/// line) — wrapped sub-lines are not split out here. The discrete caret /
+/// selection queries above are the load-bearing primitive for the editor; this
+/// snapshot is the coarse reconstruction seed C.3 enriches. Per-paragraph runs
+/// are taken from the SOURCE spans (their PM spans + measured widths), so a run's
+/// `x_offset`/`width` are the painted run extents from `get_rects_for_range`
+/// over the run's painted code-unit span.
+pub fn serialize_layout_snapshot(cached: &CachedText, source: &TextData) -> Vec<u8> {
+    let mut buf = Vec::new();
+    let line_count = cached.paragraphs.len() as u32;
+    buf.extend_from_slice(&line_count.to_le_bytes());
+    for slot in 0..cached.paragraphs.len() {
+        let paragraph = &cached.paragraphs[slot];
+        let range = &cached.pm_ranges[slot];
+        let block_start = cached.block_offsets[slot];
+        let baseline_local = paragraph
+            .get_line_metrics_at(0)
+            .map(|m| m.baseline as f32)
+            .unwrap_or(0.0);
+        let height = paragraph.height();
+        buf.extend_from_slice(&block_start.to_le_bytes());
+        buf.extend_from_slice(&(block_start + baseline_local).to_le_bytes());
+        buf.extend_from_slice(&height.to_le_bytes());
+        buf.extend_from_slice(&cached.x_origins[slot].to_le_bytes());
+        buf.extend_from_slice(&range.pm_start.to_le_bytes());
+        buf.extend_from_slice(&(range.pm_start + range.code_unit_len).to_le_bytes());
+
+        // Per-run PM spans + painted extents. The source paragraph aligned to
+        // this slot is the cache-slot index (truncation only drops trailing
+        // paragraphs, so slots line up 1:1 with the leading source paragraphs).
+        let spans = source.paragraphs.get(slot).map(|p| &p.spans);
+        let runs = spans.map(|s| s.as_slice()).unwrap_or(&[]);
+        buf.extend_from_slice(&(runs.len() as u32).to_le_bytes());
+        // Track the running painted code-unit cursor so each run's painted span
+        // is measured against the laid-out paragraph.
+        let mut painted_cursor = 0usize;
+        for span in runs {
+            let src_cu = span.text.encode_utf16().count();
+            let (painted, _) = apply_text_case(&span.text, span.text_case);
+            let painted_cu = painted.encode_utf16().count();
+            let run_pm_start = span.pm_start;
+            let run_pm_end = span.pm_start + src_cu as u32;
+            // Painted extent of this run from the laid-out paragraph.
+            let (x_offset, width) = if painted_cu > 0 {
+                let boxes = paragraph.get_rects_for_range(
+                    painted_cursor..painted_cursor + painted_cu,
+                    RectHeightStyle::Max,
+                    RectWidthStyle::Tight,
+                );
+                match (boxes.first(), boxes.last()) {
+                    (Some(first), Some(last)) => {
+                        (first.rect.left, last.rect.right - first.rect.left)
+                    }
+                    _ => (0.0, 0.0),
+                }
+            } else {
+                (0.0, 0.0)
+            };
+            buf.extend_from_slice(&run_pm_start.to_le_bytes());
+            buf.extend_from_slice(&run_pm_end.to_le_bytes());
+            buf.extend_from_slice(&x_offset.to_le_bytes());
+            buf.extend_from_slice(&width.to_le_bytes());
+            painted_cursor += painted_cu;
+        }
+    }
+    buf
+}
+
 /// Paint one list marker as a tiny throwaway one-span paragraph. `inline_x` is
 /// the marker's inline origin (node origin + gutter), `block_top` the paragraph's
 /// top in the same space as the body. The marker is positioned so its OWN
@@ -892,10 +1318,10 @@ fn build_paragraph(
         builder.push_style(&style);
         // textCase: UPPER/LOWER/TITLE transform the string before shaping;
         // SMALL-CAPS leaves it untouched (handled via the `smcp` font feature in
-        // `span_to_text_style`). The `_map` (glyph→source-code-unit) is for the
-        // caret read-back C.1, which isn't built yet.
-        // TODO(C.1): thread the case map for caret mapping (store alongside the
-        // span in the layout cache once the read-back consumer lands).
+        // `span_to_text_style`). The case map (glyph→source-code-unit) drives the
+        // caret read-back's source→painted offset mapping — C.1 builds it
+        // per-paragraph in `build_pm_range` (it re-derives the same transform), so
+        // we discard it here.
         let (text, _map) = apply_text_case(&span.text, span.text_case);
         builder.add_text(&text);
         builder.pop();
@@ -1462,5 +1888,177 @@ mod tests {
         text.max_lines = Some(2);
         let cached = layout_text(&fonts, &text, 400.0, 1000.0, 1, None);
         assert_eq!(cached.paragraphs.len(), 2);
+    }
+
+    // ─────────────────────── GEOMETRY READ-BACK (C.1) ──────────────────────
+
+    /// Build a two-paragraph node where each span's `pm_start` follows PM's
+    /// position model (position 0 inside `doc`; +1 to enter each paragraph block;
+    /// text contributes `text.length`). Paragraph 1 = "Hello" (pm 1..6), close +1
+    /// (pm 6), open next +1 → "World" at pm 7..12.
+    fn two_paragraph_node() -> TextData {
+        let mut p1 = span("Hello", "inter-400-normal", 24.0, 0x000000FF);
+        p1.pm_start = 1;
+        let mut p2 = span("World", "inter-400-normal", 24.0, 0x000000FF);
+        p2.pm_start = 7;
+        TextData {
+            paragraphs: vec![paragraph(vec![p1]), paragraph(vec![p2])],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn pm_ranges_track_each_paragraphs_pm_span() {
+        let fonts = FontStore::with_bundled();
+        let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
+        assert_eq!(cached.pm_ranges.len(), 2);
+        assert_eq!(cached.pm_ranges[0].pm_start, 1);
+        assert_eq!(cached.pm_ranges[0].code_unit_len, 5);
+        assert_eq!(cached.pm_ranges[1].pm_start, 7);
+        assert_eq!(cached.pm_ranges[1].code_unit_len, 5);
+        // No textCase transform → identity mapping (no per-paragraph map).
+        assert!(cached.pm_ranges[0].source_to_painted.is_none());
+        assert!(cached.pm_ranges[1].source_to_painted.is_none());
+    }
+
+    #[test]
+    fn caret_advances_within_and_across_paragraphs() {
+        let fonts = FontStore::with_bundled();
+        let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
+        // Within paragraph 1: caret advances left-to-right.
+        let (x0, y0, h0) = caret_rect_for(&cached, 1); // before 'H'
+        let (x1, _, _) = caret_rect_for(&cached, 2); // before 'e'
+        assert!(x1 > x0, "caret should advance within a paragraph: {x0} -> {x1}");
+        assert!(h0 > 0.0, "caret height should be positive");
+        // Paragraph 2's caret sits BELOW paragraph 1 (stacked block offset).
+        let (_, y_p2, _) = caret_rect_for(&cached, 7); // before 'W'
+        assert!(y_p2 > y0, "second paragraph caret is below the first: {y0} -> {y_p2}");
+        // The second paragraph's first-char y matches its block offset region.
+        assert!(y_p2 >= cached.block_offsets[1] - 1.0);
+    }
+
+    #[test]
+    fn caret_at_paragraph_boundary_prefers_the_following_paragraph() {
+        let fonts = FontStore::with_bundled();
+        let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
+        // pm 7 is the start of paragraph 2 — the caret lands on paragraph 2's
+        // leading edge, not paragraph 1's trailing edge (different y).
+        let (_, y_p1_end, _) = caret_rect_for(&cached, 6); // end of paragraph 1
+        let (_, y_p2_start, _) = caret_rect_for(&cached, 7); // start of paragraph 2
+        assert!(y_p2_start > y_p1_end, "boundary yields to the next line");
+    }
+
+    #[test]
+    fn selection_spans_lines_across_paragraphs() {
+        let fonts = FontStore::with_bundled();
+        let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
+        // Select from inside paragraph 1 (pm 3) through inside paragraph 2 (pm 9).
+        let rects = selection_rects_for(&cached, 3, 9);
+        assert!(rects.len() >= 2, "selection touches both paragraphs: {rects:?}");
+        // Rects on different lines have different y (one per paragraph here).
+        let ys: Vec<f32> = rects.iter().map(|r| r.1).collect();
+        assert!(
+            ys.windows(2).any(|w| (w[0] - w[1]).abs() > 0.5),
+            "selection rects span more than one line: {ys:?}"
+        );
+        // Every rect has positive extent.
+        assert!(rects.iter().all(|r| r.2 > 0.0 && r.3 > 0.0));
+    }
+
+    #[test]
+    fn collapsed_selection_yields_no_rects() {
+        let fonts = FontStore::with_bundled();
+        let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
+        assert!(selection_rects_for(&cached, 4, 4).is_empty());
+    }
+
+    #[test]
+    fn point_to_pos_round_trips_against_caret_rect() {
+        let fonts = FontStore::with_bundled();
+        let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
+        // For several PM positions, the caret rect's point maps back to the pos.
+        for pm in [1u32, 2, 3, 4, 7, 8, 9] {
+            let (x, y, h) = caret_rect_for(&cached, pm);
+            // Probe slightly to the RIGHT of the caret + mid-height so we land
+            // squarely inside the following glyph's cell, not on the boundary.
+            let probe_x = x + 1.0;
+            let probe_y = y + h * 0.5;
+            let got = pm_pos_at_point(&cached, probe_x, probe_y);
+            assert_eq!(got, pm, "point round-trip for pm {pm}: got {got}");
+        }
+    }
+
+    #[test]
+    fn point_above_first_line_clamps_to_first_paragraph() {
+        let fonts = FontStore::with_bundled();
+        let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
+        // A point well above the text resolves into paragraph 1 (pm 1..6).
+        let pos = pm_pos_at_point(&cached, 0.0, -100.0);
+        assert!((1..=6).contains(&pos), "clamped into paragraph 1: {pos}");
+    }
+
+    #[test]
+    fn caret_maps_through_upper_textcase_length_change() {
+        // 'ß' → "SS" under UPPER: source 1 code unit, painted 2. The source→painted
+        // map must let the caret land correctly past the transformed run.
+        let fonts = FontStore::with_bundled();
+        let mut s = span("aßb", "inter-400-normal", 24.0, 0x000000FF);
+        s.pm_start = 1;
+        s.text_case = TextCase::Upper;
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![s])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
+        // A length-changing transform builds the per-paragraph source→painted map.
+        let range = &cached.pm_ranges[0];
+        assert_eq!(range.code_unit_len, 3, "source is 3 code units: a ß b");
+        let map = range.source_to_painted.as_ref().expect("transform map");
+        // source offsets: 0(a) 1(ß) 2(b) 3(end) → painted: 0 1 3 4 ('A' 'SS' 'B').
+        assert_eq!(map, &vec![0, 1, 3, 4]);
+        // Caret before 'b' (source pm 3) must sit AFTER the painted "SS" (2 units).
+        let (x_before_ss, _, _) = caret_rect_for(&cached, 2); // before ß → after 'A'
+        let (x_before_b, _, _) = caret_rect_for(&cached, 3); // before b → after "SS"
+        assert!(
+            x_before_b > x_before_ss,
+            "caret advances across the 2-unit painted 'SS': {x_before_ss} -> {x_before_b}"
+        );
+    }
+
+    #[test]
+    fn snapshot_serializes_per_paragraph_lines_and_runs() {
+        let fonts = FontStore::with_bundled();
+        let text = two_paragraph_node();
+        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
+        let buf = serialize_layout_snapshot(&cached, &text);
+        // Decode the header: line_count == 2.
+        let line_count = u32::from_le_bytes(buf[0..4].try_into().unwrap());
+        assert_eq!(line_count, 2);
+        // First line: read block_start, baseline, height, x_origin, pm_start,
+        // pm_end, run_count.
+        let mut off = 4usize;
+        let read_f32 = |b: &[u8], o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        let read_u32 = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        let block_start = read_f32(&buf, off);
+        let baseline = read_f32(&buf, off + 4);
+        let height = read_f32(&buf, off + 8);
+        let _x_origin = read_f32(&buf, off + 12);
+        let pm_start = read_u32(&buf, off + 16);
+        let pm_end = read_u32(&buf, off + 20);
+        let run_count = read_u32(&buf, off + 24);
+        assert_eq!(block_start, 0.0, "first paragraph at the top");
+        assert!(baseline > 0.0 && height > 0.0);
+        assert_eq!(pm_start, 1);
+        assert_eq!(pm_end, 6);
+        assert_eq!(run_count, 1);
+        off += 28;
+        // First (only) run of line 0: pm 1..6, positive width.
+        let run_pm_start = read_u32(&buf, off);
+        let run_pm_end = read_u32(&buf, off + 4);
+        let _x_offset = read_f32(&buf, off + 8);
+        let width = read_f32(&buf, off + 12);
+        assert_eq!(run_pm_start, 1);
+        assert_eq!(run_pm_end, 6);
+        assert!(width > 0.0, "run has a measured width");
     }
 }
