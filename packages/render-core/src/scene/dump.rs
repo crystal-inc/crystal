@@ -20,6 +20,7 @@ use crate::delta::generated_layout_v2::{
 use super::paint_data::{Effect, Fill, GradientStop, ImageRef, Paint, PathData, PointsData, Stroke};
 use super::shape::{Kind, Shape};
 use super::shapes_pool::{ShapesPool, ROOT_PARENT};
+use crate::text::doc::{TextData, TextParagraph, TextSpan};
 
 /// Lowercase canonical kind string used in the dump.
 fn kind_str(kind: &Kind) -> &'static str {
@@ -34,6 +35,7 @@ fn kind_str(kind: &Kind) -> &'static str {
         Kind::Section => "section",
         Kind::Image => "image",
         Kind::Instance => "instance",
+        Kind::Text => "text",
     }
 }
 
@@ -236,6 +238,111 @@ fn write_image(out: &mut String, image: &ImageRef) {
     out.push('}');
 }
 
+/// Append a JSON string literal (quotes + escapes) — mirrors `JSON.stringify`
+/// of a string so the span `text` dumps byte-identically to the TS side.
+fn push_json_string(out: &mut String, s: &str) {
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{08}' => out.push_str("\\b"),
+            '\u{0C}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn write_span(out: &mut String, span: &TextSpan) {
+    out.push_str("{\"font_id\":");
+    push_u32(out, span.font_id);
+    out.push_str(",\"pm_start\":");
+    push_u32(out, span.pm_start);
+    out.push_str(",\"font_size_bits\":");
+    push_bits(out, span.font_size);
+    out.push_str(",\"font_weight\":");
+    out.push_str(&span.font_weight.to_string());
+    out.push_str(",\"color\":");
+    push_u32(out, span.color);
+    out.push_str(",\"letter_spacing_bits\":");
+    push_bits(out, span.letter_spacing);
+    out.push_str(",\"letter_spacing_unit\":");
+    push_u32(out, span.letter_spacing_unit.to_byte() as u32);
+    out.push_str(",\"line_height_bits\":");
+    push_bits(out, span.line_height);
+    out.push_str(",\"line_height_unit\":");
+    push_u32(out, span.line_height_unit.to_byte() as u32);
+    out.push_str(",\"font_style\":");
+    push_u32(out, u32::from(span.italic));
+    out.push_str(",\"text_case\":");
+    push_u32(out, span.text_case.to_byte() as u32);
+    out.push_str(",\"text_decoration\":");
+    push_u32(out, span.decoration.to_byte() as u32);
+    out.push_str(",\"decoration_style\":");
+    push_u32(out, span.decoration_style as u32);
+    out.push_str(",\"decoration_color\":");
+    push_u32(out, span.decoration_color);
+    out.push_str(",\"decoration_thickness_bits\":");
+    push_bits(out, span.decoration_thickness);
+    out.push_str(",\"decoration_offset_bits\":");
+    push_bits(out, span.decoration_offset);
+    out.push_str(",\"text\":");
+    push_json_string(out, &span.text);
+    out.push('}');
+}
+
+fn write_paragraph(out: &mut String, p: &TextParagraph) {
+    out.push_str("{\"text_align\":");
+    push_u32(out, p.align.to_byte() as u32);
+    out.push_str(",\"list_style\":");
+    push_u32(out, p.list_style.to_byte() as u32);
+    out.push_str(",\"paragraph_spacing_bits\":");
+    push_bits(out, p.paragraph_spacing);
+    out.push_str(",\"paragraph_indent_bits\":");
+    push_bits(out, p.paragraph_indent);
+    out.push_str(",\"list_level\":");
+    push_u32(out, p.list_level as u32);
+    out.push_str(",\"spans\":[");
+    for (i, span) in p.spans.iter().enumerate() {
+        if i != 0 {
+            out.push(',');
+        }
+        write_span(out, span);
+    }
+    out.push_str("]}");
+}
+
+fn write_text(out: &mut String, text: &TextData) {
+    out.push_str("{\"auto_resize\":");
+    push_u32(out, text.auto_resize.to_byte() as u32);
+    out.push_str(",\"vertical_align\":");
+    push_u32(out, text.vertical_align.to_byte() as u32);
+    out.push_str(",\"text_truncation\":");
+    push_u32(out, text.truncation.to_byte() as u32);
+    out.push_str(",\"max_lines\":");
+    // `None` is the sentinel "no cap" — dumped as the wire `-1` so it round-trips
+    // the i32 the TS side emits.
+    match text.max_lines {
+        Some(n) => out.push_str(&n.to_string()),
+        None => out.push_str("-1"),
+    }
+    out.push_str(",\"paragraphs\":[");
+    for (i, p) in text.paragraphs.iter().enumerate() {
+        if i != 0 {
+            out.push(',');
+        }
+        write_paragraph(out, p);
+    }
+    out.push_str("]}");
+}
+
 /// Append the canonical compact v2 object for one shape. CORE fields first,
 /// then the paint sections and the ordered child list.
 fn write_shape_v2(out: &mut String, pool: &ShapesPool, s: &Shape) {
@@ -314,6 +421,11 @@ fn write_shape_v2(out: &mut String, pool: &ShapesPool, s: &Shape) {
     out.push_str(",\"image\":");
     match &s.image {
         Some(image) => write_image(out, image),
+        None => out.push_str("null"),
+    }
+    out.push_str(",\"text\":");
+    match &s.text {
+        Some(text) => write_text(out, text),
         None => out.push_str("null"),
     }
 

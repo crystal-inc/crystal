@@ -264,7 +264,10 @@ pub(crate) fn silhouette_is_closed(shape: &Shape) -> bool {
         | Kind::Image
         | Kind::Slice
         | Kind::Instance
-        | Kind::Ellipse => true,
+        | Kind::Ellipse
+        // Text (phase 5) has no own strokes on the wire; closed is the harmless
+        // default for the exhaustiveness arm.
+        | Kind::Text => true,
         Kind::Line | Kind::Arrow => false,
         Kind::Path => shape
             .path

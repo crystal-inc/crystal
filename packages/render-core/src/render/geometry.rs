@@ -380,6 +380,9 @@ pub fn silhouette(shape: &Shape, eff: &EffectiveLocal) -> Option<Path> {
         Kind::Ellipse => Some(ellipse_path(eff.w, eff.h)),
         Kind::Line | Kind::Arrow => shape.points.as_ref().map(polyline_path),
         Kind::Path => shape.path.as_ref().map(bezier_path),
+        // Text (phase 5) has no box silhouette — its glyphs are painted by the
+        // text render pass, not as a fill/stroke body.
+        Kind::Text => None,
     }
 }
 
