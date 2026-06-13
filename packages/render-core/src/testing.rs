@@ -449,6 +449,84 @@ pub fn draw_text_case(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     }
 }
 
+/// The B.6 paragraph-spacing + indent + list-marker golden. Lays out, in ONE
+/// `TextData` (so inter-paragraph spacing is exercised by `layout_text`): two
+/// normal paragraphs separated by `paragraph_spacing`, a first-line-indented
+/// paragraph, a bulleted (Dot) two-item list, and an ordered list showing
+/// decimal / lower-alpha / lower-roman markers (driven by `list_level`, the v1
+/// ordinal source). Indent + gutter push the body text right of each marker.
+/// GPU-agnostic; runs the production layout-then-paint split.
+pub fn draw_text_lists(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+
+    let span = |text: &str| TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: text.to_string(),
+        font_size: 15.0,
+        font_weight: 400,
+        color: 0x000000FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::Px,
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::Auto,
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+
+    let para = |text: &str,
+                list_style: ListStyle,
+                list_level: u16,
+                paragraph_spacing: f32,
+                paragraph_indent: f32| TextParagraph {
+        align: TextAlign::Left,
+        list_style,
+        paragraph_spacing,
+        paragraph_indent,
+        list_level,
+        spans: vec![span(text)],
+    };
+
+    let text = TextData {
+        paragraphs: vec![
+            // Two normal paragraphs; the second carries spacing ABOVE it.
+            para("First paragraph.", ListStyle::None, 0, 0.0, 0.0),
+            para("Spaced below.", ListStyle::None, 0, 18.0, 0.0),
+            // First-line indent (a leading gap before the text).
+            para("Indented start.", ListStyle::None, 0, 18.0, 28.0),
+            // Bulleted list (two items, same marker).
+            para("Bullet one", ListStyle::Dot, 0, 12.0, 0.0),
+            para("Bullet two", ListStyle::Dot, 0, 0.0, 0.0),
+            // Ordered list: decimal / alpha / roman — list_level is the v1 ordinal,
+            // so each maps to "1." / "a." / "i." respectively.
+            para("Decimal item", ListStyle::Decimal, 0, 12.0, 0.0),
+            para("Alpha item", ListStyle::LowerAlpha, 0, 0.0, 0.0),
+            para("Roman item", ListStyle::LowerRoman, 0, 0.0, 0.0),
+        ],
+        ..Default::default()
+    };
+
+    // ONE layout (the spacing stacking is internal to it). PAINT blits cached
+    // body paragraphs; markers lay out their 1–3 glyphs in paint.
+    let cached = layout_text(&fonts, &text, 240.0, 1);
+    paint_text(canvas, &fonts, &cached, 8.0, 8.0, 0.0);
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity
