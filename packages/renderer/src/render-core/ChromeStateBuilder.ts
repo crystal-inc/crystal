@@ -1,6 +1,7 @@
 import type { SnapLine } from '@repo/engine/snapping';
 import type {
   FlatChromeBox,
+  FlatChromeLabel,
   FlatChromeState,
   FlatCornerHandles,
   FlatPathVertex,
@@ -52,6 +53,13 @@ export interface ChromeStateInputs {
    * array when nothing is being edited.
    */
   pathVertices?: readonly FlatPathVertex[];
+  /**
+   * Precomputed container labels from `collectContainerLabelsChrome`, which owns
+   * the full layout (eligibility + anchor + ellipsis + collision + LOD gate).
+   * APPENDED to the selection size-badge in the final `labels` array. Empty when
+   * LOD hides labels or nothing is eligible.
+   */
+  containerLabels?: readonly FlatChromeLabel[];
   /** Active marquee drag (world corners), or null when not marqueeing. */
   marquee: MarqueeDragWorld | null;
   /** Active snap guides (world-space), from the live transform/drag gesture. */
@@ -66,9 +74,12 @@ export interface ChromeStateInputs {
 /** Build the per-frame chrome snapshot from the current imperative inputs. */
 export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
   // The size badge rides the labels array (its own label record); container
-  // labels (7b.2) will be appended alongside it.
-  const labels =
-    inputs.selection?.sizeBadge != null ? [inputs.selection.sizeBadge] : [];
+  // labels (7b.5) are APPENDED alongside it — both feed the one Rust label-draw
+  // path, but they're separate concerns (different anchor zones), so no
+  // collision check between them.
+  const labels: FlatChromeLabel[] = [];
+  if (inputs.selection?.sizeBadge != null) labels.push(inputs.selection.sizeBadge);
+  if (inputs.containerLabels) labels.push(...inputs.containerLabels);
 
   return {
     selection: inputs.selection?.selection ?? [],

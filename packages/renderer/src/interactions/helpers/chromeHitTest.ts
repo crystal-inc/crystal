@@ -196,3 +196,52 @@ export function hitTestCornerHandles(
   }
   return null;
 }
+
+// ── Container labels ─────────────────────────────────────────────────────────
+//
+// Clicking a container's name label always selects that container, regardless of
+// drill scope (the only way to select a top-level frame or any section, whose
+// bodies are label-only). The hit test runs against the labels' SCREEN rects —
+// the same anchor + measured extent the label layout produced. Relocated from
+// `ContainerLabelRenderer.hitTestLabel` so the gesture layer can pick a label
+// independently of which renderer (Pixi today, engine-drawn chrome at flip)
+// painted it. Pure: the caller hands in the per-label screen rects.
+
+/**
+ * One visible container label's SCREEN-space rect + its node id. `anchorX` /
+ * `anchorY` is the label's bottom-left (the text anchor); `width` / `height` the
+ * measured text extent. Ordered front-to-back is the caller's concern; the hit
+ * test walks the list as given and returns the FIRST containing rect.
+ */
+export interface LabelHitInfo {
+  nodeId: string;
+  /** Bottom-left screen anchor of the label text. */
+  anchorX: number;
+  anchorY: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Pick the container label under the screen point, returning its node id, or
+ * null. The label's rect is `[anchorX, anchorX + width] × [anchorY - height,
+ * anchorY]` (anchor is the bottom-left, matching the renderer's `anchor.set(0,
+ * 1)`). Walks `labels` in order and returns the first hit — the caller orders
+ * them front-to-back (reverse paint order) so the topmost label wins.
+ */
+export function hitTestLabel(
+  screenX: number,
+  screenY: number,
+  labels: readonly LabelHitInfo[],
+): string | null {
+  for (const label of labels) {
+    const left = label.anchorX;
+    const top = label.anchorY - label.height;
+    const right = left + label.width;
+    const bottom = label.anchorY;
+    if (screenX >= left && screenX <= right && screenY >= top && screenY <= bottom) {
+      return label.nodeId;
+    }
+  }
+  return null;
+}

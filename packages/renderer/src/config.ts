@@ -76,6 +76,10 @@ export const CONTAINER_LABEL_MIN_WIDTH_PX = 16;
 export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;
 export const CONTAINER_LABEL_COLOR_DARK = 0xb3b3b3;
 export const CONTAINER_LABEL_HOVER_ALPHA = 0.7;
+// Figma's component purple (`#9747FF`) as a 24-bit PixiJS fill — the container
+// label color for component / component-set nodes. The render-core chrome pass
+// mirrors this as the wire-RGBA `0x9747FFFF` (Rust's `COMPONENT_PURPLE`).
+export const CONTAINER_LABEL_COMPONENT_COLOR = 0x9747ff;
 
 // Components
 export const COMPONENT_SET_PADDING = 20;

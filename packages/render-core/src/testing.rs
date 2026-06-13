@@ -1392,6 +1392,80 @@ pub fn draw_chrome_pathedit(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_chrome(canvas, &rotated, &viewport, &fonts);
 }
 
+/// 7b.5: the CONTAINER-LABELS chrome — the "Frame 1" / "Component" name text
+/// above each frame/section/component-set box. Builds a `ChromeState` with FIVE
+/// labels (no selection/handles/hover — labels only) and paints via the
+/// production `paint_chrome` at dpr 2: a gray idle label, a blue selected label,
+/// a purple component label, an already-ellipsized one, and a rotated one (its
+/// box rotation tilts the anchor). The TS side owns eligibility / anchor /
+/// ellipsis / collision / LOD (covered by TS unit tests) and emits the FINAL
+/// surviving labels — so this golden just proves the engine draws multiple
+/// labels with the correct colors + anchors. Each label carries the node's WORLD
+/// box; Rust anchors the text just above the box's projected top-left.
+/// GPU-agnostic (takes any Skia canvas, like the other chrome goldens).
+pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::paint::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world boxes ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // A label builder: a box + the resolved color + text. The text anchors above
+    // the box top-left (Rust lifts by the gap + ascent), so we stagger the boxes
+    // vertically so the five labels don't overlap in the 256² frame.
+    let label = |x: f32, y: f32, w: f32, rotation: f32, color: u32, selected: bool, text: &str| {
+        ChromeLabel {
+            bbox: ChromeBox {
+                x,
+                y,
+                w,
+                h: 24.0,
+                rotation,
+            },
+            font_size: 11.0,
+            color,
+            selected,
+            hovered: false,
+            text: text.to_string(),
+        }
+    };
+
+    let chrome = ChromeState {
+        labels: vec![
+            // Gray idle (light-theme default `0x555555` → RGBA `0x555555FF`). Box
+            // tops are staggered ~24 world units apart; at dpr 2 (×2 device) all
+            // five anchors land inside the 256² frame.
+            label(16.0, 18.0, 100.0, 0.0, 0x555555FF, false, "Frame 1"),
+            // Blue selected (selection accent).
+            label(16.0, 42.0, 100.0, 0.0, 0x0D99FFFF, true, "Selected"),
+            // Purple component (Figma component accent `0x9747FF`).
+            label(16.0, 66.0, 100.0, 0.0, 0x9747FFFF, false, "Component"),
+            // Already-ellipsized (TS owns the truncation; this is the final text).
+            label(16.0, 90.0, 80.0, 0.0, 0x555555FF, false, "Long fra…"),
+            // Rotated box → the label anchor tilts with the box top-left.
+            label(56.0, 116.0, 90.0, 0.42, 0x555555FF, false, "Rotated"),
+        ],
+        selection_color: 0x0D99FFFF, // chrome blue
+        primary_color: 0x9747FFFF,   // component purple
+        theme: 0,                    // light
+        ..ChromeState::default()
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts);
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity
