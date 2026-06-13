@@ -41,6 +41,7 @@ use skia_safe::{
 // the comment in main.rs for why wasm_api lives in the bin.
 // ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
 use render_core::delta::generated_layout_v2::ZOOM_LADDER;
+use render_core::render::effects::painted_outset;
 use render_core::render::{paint_tile, run_frame, Clock, FrameType, Viewport};
 use render_core::scene::apply_delta_v2::apply_delta_v2;
 use render_core::scene::modifiers::Modifiers;
@@ -361,7 +362,12 @@ fn reindex_grid(state: &mut RenderState) {
 /// (center-pivot rotation + flip through the ancestor chain), with the
 /// gesture overlays (translation / box / corner) folded in per id via
 /// `Modifiers::effective_local` (a dragged/resized container carries its
-/// children — mirrors the paint walk's matrix).
+/// children — mirrors the paint walk's matrix). Each AABB is inflated by the
+/// shape's PAINTED reach (`painted_outset` — stroke outset + engine-formula
+/// effect padding SUMMED, max'd with arrowhead reach, C.1 step 1b), the SAME
+/// function the
+/// paint cull uses, so a shadow/stroke/arrowhead overhang schedules its
+/// tiles dirty exactly where the paint walk will draw it.
 ///
 /// O(subtree), zero per-node allocations: the ancestor chain above `root` is
 /// composed ONCE (`parent_world_affine`), then the DFS threads the precomposed
@@ -384,7 +390,9 @@ fn update_subtree_tiles(state: &mut RenderState, root: u32) {
         };
         let eff = state.modifiers.effective_local(shape);
         let world = parent_affine.concat(&local_affine(shape, &eff));
-        let aabb = world.map_rect_aabb(eff.w, eff.h);
+        let aabb = world
+            .map_rect_aabb(eff.w, eff.h)
+            .outset(painted_outset(shape));
 
         for &child in state.pool.children_of(id) {
             stack.push((child, world));

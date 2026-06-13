@@ -252,7 +252,9 @@ fn rect_family_rings(shape: &Shape, eff: &EffectiveLocal, width: f32) -> Option<
 /// are closed by construction; line/arrow polylines are open; a bezier path
 /// is closed iff it has sub-paths and ALL of them are closed (documented
 /// simplification — see the module's OPEN PATHS note).
-fn silhouette_is_closed(shape: &Shape) -> bool {
+/// `pub(crate)`: the drop-shadow stroke-ring builder (`render/effects.rs`,
+/// C.1) applies the same open-contour degradation rule.
+pub(crate) fn silhouette_is_closed(shape: &Shape) -> bool {
     match shape.kind {
         Kind::Rect
         | Kind::Frame
