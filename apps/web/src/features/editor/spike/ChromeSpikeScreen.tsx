@@ -115,6 +115,7 @@ export function ChromeSpikeScreen() {
       const chrome = serializeChrome(
         buildChromeState({
           selection: null,
+          hover: null,
           marquee: { startX: RECT_X, startY: RECT_Y, currentX: RECT_X + RECT_W, currentY: RECT_Y + RECT_H },
           snapLines: [{ axis: 'x', value: RECT_X, sourceId: 'rect-left' }],
           theme: 'dark',

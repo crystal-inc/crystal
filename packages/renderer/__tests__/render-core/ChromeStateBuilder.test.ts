@@ -6,6 +6,7 @@ describe('buildChromeState', () => {
     // current is up-left of start → x,y take the min, w,h the absolute span.
     const state = buildChromeState({
       selection: null,
+      hover: null,
       marquee: { startX: 100, startY: 80, currentX: 40, currentY: 30 },
       snapLines: [],
       theme: 'light',
@@ -18,6 +19,7 @@ describe('buildChromeState', () => {
   it('maps engine snap-line axes (x/y) to wire axes (0/1)', () => {
     const state = buildChromeState({
       selection: null,
+      hover: null,
       marquee: null,
       snapLines: [
         { axis: 'x', value: 12.5, sourceId: 'a' },
@@ -37,6 +39,7 @@ describe('buildChromeState', () => {
   it('leaves selection/hover/labels/cursors empty when nothing is selected', () => {
     const state = buildChromeState({
       selection: null,
+      hover: null,
       marquee: null,
       snapLines: [],
       theme: 'light',
@@ -73,6 +76,7 @@ describe('buildChromeState', () => {
     };
     const state = buildChromeState({
       selection: { selection: [selRecord], sizeBadge },
+      hover: null,
       marquee: null,
       snapLines: [],
       theme: 'light',
@@ -94,6 +98,7 @@ describe('buildChromeState', () => {
     };
     const state = buildChromeState({
       selection: { selection: [selRecord], sizeBadge: null },
+      hover: null,
       marquee: null,
       snapLines: [],
       theme: 'light',
@@ -102,5 +107,33 @@ describe('buildChromeState', () => {
     });
     expect(state.selection).toEqual([selRecord]);
     expect(state.labels).toEqual([]);
+  });
+
+  it('forwards a precomputed hover box onto the state', () => {
+    const hover = { x: 5, y: 7, w: 80, h: 40, rotation: 0 };
+    const state = buildChromeState({
+      selection: null,
+      hover,
+      marquee: null,
+      snapLines: [],
+      theme: 'light',
+      selectionColor: 0x0d99ffff,
+      primaryColor: 0x7b61ffff,
+    });
+    expect(state.hover).toEqual(hover);
+  });
+
+  it('forwards a rotated hover box (rotation preserved)', () => {
+    const hover = { x: 100, y: 100, w: 60, h: 30, rotation: 0.52 };
+    const state = buildChromeState({
+      selection: { selection: [], sizeBadge: null },
+      hover,
+      marquee: null,
+      snapLines: [],
+      theme: 'dark',
+      selectionColor: 0,
+      primaryColor: 0,
+    });
+    expect(state.hover).toEqual(hover);
   });
 });
