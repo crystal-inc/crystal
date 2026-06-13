@@ -14,6 +14,9 @@ pub mod instances;
 pub mod paint;
 pub mod paints;
 pub mod strokes;
+// THROWAWAY phase-5 GATE-2 caret spike (superseded by C.1–C.4). Minimal
+// SkParagraph layout + caret-rect read-back proving caret/glyph non-drift.
+pub mod text_spike;
 
 pub use frame::{run_frame, run_reindex, Clock, FrameType};
 pub use images::{draw_image, EmptyImageProvider, ImageProvider};

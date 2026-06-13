@@ -28,6 +28,7 @@ export interface RenderCoreModule {
     args: unknown[],
   ) => number;
   HEAPU8: Uint8Array;
+  HEAPF32: Float32Array;
   _malloc: (size: number) => number;
   _free: (ptr: number) => void;
   _draw_frame: (x: number, y: number) => void;
@@ -49,6 +50,10 @@ export interface RenderCoreModule {
   // (the serializer emits only the assetId). Register/unregister by interned id.
   _register_asset: (id: number, ptr: number, len: number) => void;
   _unregister_asset: (id: number) => void;
+  // THROWAWAY phase-5 GATE-2 caret spike exports.
+  _spike_set_text: (ptr: number, len: number) => void;
+  /** Returns a byte pointer to a static [x, y, height] packed as 3 LE f32. */
+  _spike_caret_rect: (pos: number) => number;
 }
 
 export interface LoadedRenderCore {
@@ -84,6 +89,11 @@ export interface LoadedRenderCore {
   registerAsset: (assetId: number, bytes: Uint8Array) => void;
   /** Drop a registered image asset (nodes referencing it show a placeholder). */
   unregisterAsset: (assetId: number) => void;
+  // THROWAWAY phase-5 GATE-2 caret spike helpers.
+  /** Lay out + paint `text` (UTF-8 to the heap), Inter 24px black, to the screen. */
+  spikeSetText: (text: string) => void;
+  /** Caret rect for UTF-16 code-unit `pos` against the current spike text. */
+  spikeCaretRect: (pos: number) => { x: number; y: number; height: number };
 }
 
 /**
@@ -145,5 +155,23 @@ export async function loadRenderCore(canvas: HTMLCanvasElement): Promise<LoadedR
       module._free(ptr);
     },
     unregisterAsset: (assetId) => module._unregister_asset(assetId),
+    spikeSetText: (text: string) => {
+      const bytes = new TextEncoder().encode(text);
+      const ptr = module._malloc(Math.max(bytes.length, 1));
+      module.HEAPU8.set(bytes, ptr);
+      module._spike_set_text(ptr, bytes.length);
+      module._free(ptr);
+    },
+    spikeCaretRect: (pos: number) => {
+      const bytePtr = module._spike_caret_rect(pos);
+      // Read 3 LE f32 directly off the live heap buffer via a DataView — robust to
+      // ALLOW_MEMORY_GROWTH (the cached HEAPF32 view can detach on a memory grow).
+      const view = new DataView(module.HEAPU8.buffer, bytePtr, 12);
+      return {
+        x: view.getFloat32(0, true),
+        y: view.getFloat32(4, true),
+        height: view.getFloat32(8, true),
+      };
+    },
   };
 }
