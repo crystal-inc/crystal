@@ -70,20 +70,34 @@
 // stroke is NOT clipped by its own clip (PixiJS masks only the child
 // container), so strokes draw BEFORE the clip is pushed.
 // SLICE (B.6) takes a dedicated marker pass instead of fills/strokes — see
-// `draw_slice_marker`. No effects / text yet.
+// `draw_slice_marker`. No text yet.
 //
-// KNOWN CULLING GAP (deferred, in step with the indexing side; INCLUDES
-// arrowheads — wings reach ~10 local units and circle dots r=5 past the
-// polyline bbox, same gap class as the stroke band): the per-tile
-// AABB cull uses the BODY rect — a center/outside stroke band extends past it,
-// so a shape whose body misses a tile doesn't paint its stroke overhang there.
-// The tile-INDEXING side (`shapes_pool::world_aabb`) has the same blind spot,
-// so the tile wouldn't be scheduled dirty either — consistent, and fixed
-// together when visual bounds (stroke outset) land on both twins.
+// EFFECTS (C.1, `render/effects.rs`): drop shadows paint UNDER the body
+// (before fills/strokes, in effect-array order — TS parity: applyEffects.ts
+// inserts each shadow container before the main graphics) and are LOD-gated
+// (`viewport.scale < LOD_SHADOWS` strict → skipped; blur is NOT gated). Layer
+// blur wraps the node's WHOLE scope — shadows, body, AND children — in a
+// `save_layer` whose paint carries a Gaussian image filter (σ = radius/2).
+// BLUR-CHILDREN DECISION (TS evidence): applyEffects.ts sets
+// `container.filters` on the shape's ROOT container, and ClipRegion.ts adds a
+// frame's childContainer INTO that same root container — so PixiJS today
+// blurs the children (and the shadow children) along with the body. The
+// save_layer here mirrors that exactly. InnerShadow is task C.2;
+// BackgroundBlur is post-flip (design doc C.6) — both silently skipped.
+//
+// PAINTED-REACH CULL (C.1 step 1b — the former KNOWN CULLING GAP, now
+// closed; arrowheads included): the per-tile AABB cull inflates each shape's
+// mapped body rect by `effects::painted_outset` (stroke outset + engine-
+// formula effect padding SUMMED, then max'd with arrowhead reach) — the SAME
+// function the
+// tile-INDEXING twin (`wasm_api::update_subtree_tiles`) uses, so a stroke
+// band / shadow / arrowhead overhang both schedules its tiles AND paints
+// into them.
 
 use skia_safe::{Canvas, Color, Matrix, Paint, PathBuilder, PathDirection, RRect, Rect, Vector};
 
-use crate::delta::generated_layout_v2::LOD_SOLID_FILLS;
+use crate::delta::generated_layout_v2::{LOD_SHADOWS, LOD_SOLID_FILLS};
+use crate::render::effects::{draw_drop_shadows, painted_outset, push_layer_blurs};
 use crate::render::geometry::{clamp_radii_figma, rrect_with_radii, silhouette};
 use crate::render::paints::{skia_blend, skia_paint};
 use crate::render::strokes::{draw_shape_strokes, set_stroke_geometry, DashPattern};
@@ -218,6 +232,12 @@ struct PaintPass<'a> {
     /// is the generated constant, so TS and Rust can't drift and no push
     /// channel exists). When set, gradients paint as their first stop.
     flatten_gradients: bool,
+    /// LOD shadows flag (same ownership model — Rust computes it per tile):
+    /// drop shadows are SKIPPED when `viewport.scale < LOD_SHADOWS` (strict,
+    /// like the solid-fills flatten). Layer blur is NOT gated — it changes
+    /// the shape's own appearance materially (TS parity:
+    /// BaseShape.applyNodeEffects filters only shadow kinds, keeps blur).
+    show_shadows: bool,
     /// The viewport zoom factor WITHOUT dpr — the slice marker pass divides
     /// its SCREEN-pixel (CSS px) constants by this to get world units, so the
     /// dashed outline stays screen-stable across zoom AND reads the same
@@ -385,22 +405,33 @@ fn paint_subtree(
     let next_opacity = world_opacity * s.opacity;
 
     // Whether THIS node's body draws: its world AABB (the local rect mapped
-    // through the composed matrix — rotation-exact) must intersect the tile.
+    // through the composed matrix — rotation-exact), inflated by the shape's
+    // PAINTED reach (stroke outset + effect padding + arrowhead reach — the
+    // indexing twin uses the same `painted_outset`, see the module
+    // PAINTED-REACH CULL note), must intersect the tile.
     // A NON-clipping frame still recurses even if its own body misses the
     // tile — a child may land inside. Closed-interval overlap, NOT
     // `Rect::intersects` (which is false for empty rects): a horizontal
     // line/arrow legitimately has h = 0 (its transform box is the points'
     // bbox), and the tile-INDEXING twin (`world_to_tiles`) DOES schedule a
     // zero-extent AABB onto its tile — the cull must agree or the shape's
-    // stroke never paints.
-    let aabb = world_matrix.map_rect(shape_rect(&eff)).0;
+    // stroke never paints. The outset is in local = world units (ancestor
+    // scale is 1 on the wire) and the reach is rotation-invariant (a uniform
+    // band), so inflating the mapped AABB is exact.
+    let reach = painted_outset(s);
+    let aabb = world_matrix
+        .map_rect(shape_rect(&eff))
+        .0
+        .with_outset((reach, reach));
     let intersects = rects_touch(aabb, pass.tile_world);
 
     let clips = matches!(s.kind, Kind::Frame) && s.clip_content;
 
     // EARLY-OUT: a clipping frame whose mapped AABB misses the tile bounds its
-    // ENTIRE subtree (the clip region is a subset of that AABB), so nothing
-    // inside can paint into this tile — skip the recursion.
+    // ENTIRE subtree (children are clipped to the body, which is a subset of
+    // the reach-inflated AABB; the frame's OWN stroke/shadow overhang is
+    // inside the inflation), so nothing inside can paint into this tile —
+    // skip the recursion.
     if clips && !intersects {
         return;
     }
@@ -411,13 +442,28 @@ fn paint_subtree(
     canvas.save();
     canvas.concat(&local);
 
+    // LAYER BLUR (C.1): one save_layer per visible blur effect, wrapping the
+    // node's WHOLE scope — shadows, body, AND children (see the module
+    // BLUR-CHILDREN DECISION note: PixiJS puts the filter on the root
+    // container which holds the child container, so children blur today).
+    // Pushed even when the body misses the tile — a child inside the tile
+    // must still paint blurred. NOT LOD-gated (blur ≠ shadow).
+    let blur_layers = push_layer_blurs(canvas, s);
+
     if intersects {
         if matches!(s.kind, Kind::Slice) {
             // SLICE (B.6): a dedicated marker pass INSTEAD of fills/strokes —
             // the dashed outline is an internal painting rule (the wire sends
-            // no fills/strokes for slices; any that arrive are ignored).
+            // no fills/strokes for slices; any that arrive are ignored). A
+            // slice paints no effects either — it's a marker.
             draw_slice_marker(canvas, &eff, next_opacity, pass.screen_scale);
         } else {
+            // Drop shadows UNDER the body (TS parity: shadow containers sit
+            // before the main graphics), LOD-gated. InnerShadow (C.2) and
+            // BackgroundBlur (C.6) are skipped inside.
+            if pass.show_shadows {
+                draw_drop_shadows(canvas, s, &eff, next_opacity);
+            }
             draw_shape_fills(canvas, s, &eff, next_opacity, pass.flatten_gradients);
             // Strokes after fills (TS parity — see the module PAINT SCOPE
             // note), and BEFORE the frame clip below: a frame's own stroke
@@ -441,6 +487,11 @@ fn paint_subtree(
         paint_subtree(canvas, pass, child, &world_matrix, next_opacity);
     }
 
+    // Pop the blur layers (each restore composites one blurred layer), then
+    // the node's matrix/clip scope.
+    for _ in 0..blur_layers {
+        canvas.restore();
+    }
     canvas.restore();
 }
 
@@ -484,6 +535,8 @@ pub fn paint_tile(
         // STRICT below-threshold (`<`): exactly AT the threshold the gradient
         // stays live. Raw per-tile compute — hysteresis is a TS-side concern.
         flatten_gradients: viewport.scale < LOD_SOLID_FILLS,
+        // Same strict rule: shadows draw at-or-above LOD_SHADOWS, off below.
+        show_shadows: viewport.scale >= LOD_SHADOWS,
         screen_scale: viewport.scale,
     };
 

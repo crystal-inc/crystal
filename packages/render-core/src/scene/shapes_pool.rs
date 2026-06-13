@@ -23,6 +23,21 @@ pub struct Aabb {
     pub h: f32,
 }
 
+impl Aabb {
+    /// Inflate uniformly on every side by `d` (the painted-reach inflation —
+    /// `render/effects.rs::painted_outset` — applied by the tile indexer in
+    /// `wasm_api::update_subtree_tiles`; the paint cull applies the same
+    /// outset via Skia's `Rect::with_outset`).
+    pub fn outset(self, d: f32) -> Aabb {
+        Aabb {
+            x: self.x - d,
+            y: self.y - d,
+            w: self.w + 2.0 * d,
+            h: self.h + 2.0 * d,
+        }
+    }
+}
+
 /// Hand-rolled 2D affine matrix — DELIBERATELY not skia_safe's `Matrix` so the
 /// scene mirror stays free of rendering deps (D10 choice, documented in the
 /// phase-4 plan). Layout matches the Canvas2D `setTransform(a, b, c, d, tx, ty)`

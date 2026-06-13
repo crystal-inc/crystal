@@ -84,7 +84,8 @@ fn straight_srgb() -> Interpolation {
 }
 
 /// Unpack a straight-alpha `0xRRGGBBAA` into a straight-alpha `Color4f`.
-fn unpack_color4f(rgba: u32) -> Color4f {
+/// `pub(crate)`: also the drop-shadow color unpack (`render/effects.rs`).
+pub(crate) fn unpack_color4f(rgba: u32) -> Color4f {
     Color4f::new(
         ((rgba >> 24) & 0xff) as f32 / 255.0,
         ((rgba >> 16) & 0xff) as f32 / 255.0,
