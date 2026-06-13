@@ -72,6 +72,19 @@ describe('collectSelectionChrome', () => {
     expect(result.sizeBadge!.text).toBe('100 × 50');
   });
 
+  it('converts the selected node rotation from engine degrees to wire radians', () => {
+    const graph = makeGraph({ a: makeNode('a', { x: 0, y: 0, width: 100, height: 50, rotation: 90 }) });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['a']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+    // The engine speaks degrees; the chrome wire + Rust paint pass consume radians.
+    expect(result.selection[0]!.bbox.rotation).toBeCloseTo(Math.PI / 2, 6);
+  });
+
   it('skips a zero-dimension single selection (no box, no badge)', () => {
     const graph = makeGraph({ a: makeNode('a', { width: 0, height: 50 }) });
     const result = collectSelectionChrome({

@@ -41,6 +41,15 @@ import { assertU16Count } from './encodeSections';
  * convention, shared with the scene delta).
  */
 
+/**
+ * Convert the engine's degrees (the unit of every `TransformComponent.rotation`
+ * / `getEffectiveWorldTransform().rotation`) into the RADIANS the chrome wire +
+ * the Rust paint pass consume (`b.rotation.sin_cos()`). The producers of a
+ * `FlatChromeBox` MUST call this — the wire contract is radians, the engine
+ * speaks degrees, and `set_chrome` is the boundary between the two.
+ */
+export const degToRad = (deg: number): number => (deg * Math.PI) / 180;
+
 /** A rotated world-space box (x/y top-left, w/h size, rotation in radians). */
 export interface FlatChromeBox {
   x: number;
