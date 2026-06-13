@@ -189,6 +189,7 @@ interface SchemaV2 {
     labelRecord: Field[];
     cursorRecord: Field[];
     cornerHandleRecord: Field[];
+    pathVertexRecord: Field[];
   };
   textLayout: {
     containerHeader: Field[];
@@ -236,6 +237,7 @@ const chromeHoverRect = layout(schemaV2.chromeLayout.hoverRect);
 const chromeLabelRecord = layout(schemaV2.chromeLayout.labelRecord);
 const chromeCursorRecord = layout(schemaV2.chromeLayout.cursorRecord);
 const chromeCornerHandleRecord = layout(schemaV2.chromeLayout.cornerHandleRecord);
+const chromePathVertexRecord = layout(schemaV2.chromeLayout.pathVertexRecord);
 
 const CHROME_HEADER_SIZE = chromeHeader.size;
 const CHROME_SELECTION_RECORD_SIZE = chromeSelectionRecord.size;
@@ -245,6 +247,7 @@ const CHROME_HOVER_RECT_SIZE = chromeHoverRect.size;
 const CHROME_LABEL_RECORD_SIZE = chromeLabelRecord.size;
 const CHROME_CURSOR_RECORD_SIZE = chromeCursorRecord.size;
 const CHROME_CORNER_HANDLE_RECORD_SIZE = chromeCornerHandleRecord.size;
+const CHROME_PATH_VERTEX_RECORD_SIZE = chromePathVertexRecord.size;
 
 const magicBytesV2 = [...schemaV2.magic].map((c) => c.charCodeAt(0));
 const MAGIC_V2_LE =
@@ -327,6 +330,7 @@ function emitTsV2(): string {
   const chromeLabelOffsets = chromeOffsetsBlock(chromeLabelRecord);
   const chromeCursorOffsets = chromeOffsetsBlock(chromeCursorRecord);
   const chromeCornerHandleOffsets = chromeOffsetsBlock(chromeCornerHandleRecord);
+  const chromePathVertexOffsets = chromeOffsetsBlock(chromePathVertexRecord);
 
   const chromeHeaderFlagConsts = tsFlagConsts(
     "CHROME_HEADER",
@@ -339,6 +343,10 @@ function emitTsV2(): string {
   const chromeLabelFlagConsts = tsFlagConsts(
     "CHROME_LABEL",
     schemaV2.chromeLayout.labelRecord,
+  );
+  const chromePathVertexFlagConsts = tsFlagConsts(
+    "CHROME_PATH_VERTEX",
+    schemaV2.chromeLayout.pathVertexRecord,
   );
 
   return `${HEADER_V2}
@@ -482,6 +490,7 @@ export const CHROME_HOVER_RECT_SIZE = ${CHROME_HOVER_RECT_SIZE};
 export const CHROME_LABEL_RECORD_SIZE = ${CHROME_LABEL_RECORD_SIZE};
 export const CHROME_CURSOR_RECORD_SIZE = ${CHROME_CURSOR_RECORD_SIZE};
 export const CHROME_CORNER_HANDLE_RECORD_SIZE = ${CHROME_CORNER_HANDLE_RECORD_SIZE};
+export const CHROME_PATH_VERTEX_RECORD_SIZE = ${CHROME_PATH_VERTEX_RECORD_SIZE};
 
 export const CHROME_HEADER_OFFSETS = {
 ${chromeHeaderOffsets}
@@ -515,10 +524,15 @@ export const CHROME_CORNER_HANDLE_OFFSETS = {
 ${chromeCornerHandleOffsets}
 } as const;
 
+export const CHROME_PATH_VERTEX_OFFSETS = {
+${chromePathVertexOffsets}
+} as const;
+
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
 ${chromeHeaderFlagConsts}
 ${chromeSelectionFlagConsts}
 ${chromeLabelFlagConsts}
+${chromePathVertexFlagConsts}
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 ${handleFlagConsts}
@@ -607,6 +621,10 @@ function emitRustV2(): string {
     "CORNER_HANDLE",
     chromeCornerHandleRecord,
   );
+  const chromePathVertexOffsetConsts = chromeOffsetConsts(
+    "PATH_VERTEX",
+    chromePathVertexRecord,
+  );
 
   const chromeHeaderFlagConsts = rustFlagConsts(
     "CHROME_HEADER",
@@ -619,6 +637,10 @@ function emitRustV2(): string {
   const chromeLabelFlagConsts = rustFlagConsts(
     "CHROME_LABEL",
     schemaV2.chromeLayout.labelRecord,
+  );
+  const chromePathVertexFlagConsts = rustFlagConsts(
+    "CHROME_PATH_VERTEX",
+    schemaV2.chromeLayout.pathVertexRecord,
   );
 
   return `${HEADER_V2}
@@ -713,6 +735,7 @@ pub const CHROME_HOVER_RECT_SIZE: usize = ${CHROME_HOVER_RECT_SIZE};
 pub const CHROME_LABEL_RECORD_SIZE: usize = ${CHROME_LABEL_RECORD_SIZE};
 pub const CHROME_CURSOR_RECORD_SIZE: usize = ${CHROME_CURSOR_RECORD_SIZE};
 pub const CHROME_CORNER_HANDLE_RECORD_SIZE: usize = ${CHROME_CORNER_HANDLE_RECORD_SIZE};
+pub const CHROME_PATH_VERTEX_RECORD_SIZE: usize = ${CHROME_PATH_VERTEX_RECORD_SIZE};
 
 ${chromeHeaderOffsetConsts}
 
@@ -730,10 +753,13 @@ ${chromeCursorOffsetConsts}
 
 ${chromeCornerHandleOffsetConsts}
 
+${chromePathVertexOffsetConsts}
+
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
 ${chromeHeaderFlagConsts}
 ${chromeSelectionFlagConsts}
 ${chromeLabelFlagConsts}
+${chromePathVertexFlagConsts}
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 ${rustDictConsts("HANDLE_FLAG", schemaV2.handleFlags, "u8")}

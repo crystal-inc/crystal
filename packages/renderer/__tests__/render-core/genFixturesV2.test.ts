@@ -565,8 +565,9 @@ function buildText(): Fixture {
 /**
  * `chrome` — the chrome CHANNEL fixture (a SEPARATE wire from the scene delta).
  * Encodes a known `FlatChromeState` (a marquee + 2 snap lines + a label "Frame 1"
- * + a cursor "Ann" + a corner-handle record) via the TS `serializeChrome`
- * encoder. The Rust `chrome_roundtrip` integration test reads these bytes,
+ * + a cursor "Ann" + a corner-handle record + a path-vertex record) via the TS
+ * `serializeChrome` encoder. The Rust `chrome_roundtrip` integration test reads
+ * these bytes,
  * `decode_chrome`s them,
  * and asserts the decoded content — the TS-encode ↔ Rust-decode proof for the
  * chrome boundary.
@@ -606,6 +607,9 @@ function buildChromeState(): FlatChromeState {
     cursors: [{ x: 30, y: 40, color: 0xff00ffff, name: 'Ann' }],
     cornerHandles: [
       { x: 10, y: 20, w: 100, h: 50, rotation: 0.5, radii: [4, 8, 12, 16] },
+    ],
+    pathVertices: [
+      { ax: 200, ay: 210, inX: 190, inY: 205, outX: 215, outY: 218, hasIn: true, hasOut: true },
     ],
     selectionColor: 0x0d99ffff,
     primaryColor: 0x7b61ffff,

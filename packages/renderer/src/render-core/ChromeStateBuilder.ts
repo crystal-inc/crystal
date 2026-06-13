@@ -1,5 +1,10 @@
 import type { SnapLine } from '@repo/engine/snapping';
-import type { FlatChromeBox, FlatChromeState, FlatCornerHandles } from './encodeChrome';
+import type {
+  FlatChromeBox,
+  FlatChromeState,
+  FlatCornerHandles,
+  FlatPathVertex,
+} from './encodeChrome';
 import type { CollectedSelectionChrome } from './collectSelectionChrome';
 
 /**
@@ -41,6 +46,12 @@ export interface ChromeStateInputs {
    * no active transform gesture). Empty array when no handles are shown.
    */
   cornerHandles?: readonly FlatCornerHandles[];
+  /**
+   * Precomputed path-edit overlay vertices from `collectPathEditChrome`, which
+   * owns the gating (a node with a `path` component is being path-edited). Empty
+   * array when nothing is being edited.
+   */
+  pathVertices?: readonly FlatPathVertex[];
   /** Active marquee drag (world corners), or null when not marqueeing. */
   marquee: MarqueeDragWorld | null;
   /** Active snap guides (world-space), from the live transform/drag gesture. */
@@ -78,6 +89,7 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
     labels,
     cursors: [],
     cornerHandles: inputs.cornerHandles ? [...inputs.cornerHandles] : [],
+    pathVertices: inputs.pathVertices ? [...inputs.pathVertices] : [],
     selectionColor: inputs.selectionColor >>> 0,
     primaryColor: inputs.primaryColor >>> 0,
     theme: inputs.theme,

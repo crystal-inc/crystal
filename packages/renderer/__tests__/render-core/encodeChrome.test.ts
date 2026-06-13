@@ -18,6 +18,9 @@ import {
   CHROME_LABEL_OFFSETS,
   CHROME_LABEL_RECORD_SIZE,
   CHROME_MARQUEE_RECT_SIZE,
+  CHROME_PATH_VERTEX_FLAGS,
+  CHROME_PATH_VERTEX_OFFSETS,
+  CHROME_PATH_VERTEX_RECORD_SIZE,
   CHROME_SELECTION_FLAGS,
   CHROME_SELECTION_OFFSETS,
   CHROME_SELECTION_RECORD_SIZE,
@@ -74,6 +77,10 @@ function fullState(): FlatChromeState {
     cornerHandles: [
       { x: 10, y: 20, w: 100, h: 50, rotation: 0.5, radii: [4, 8, 12, 16] },
     ],
+    pathVertices: [
+      { ax: 200, ay: 210, inX: 190, inY: 205, outX: 215, outY: 218, hasIn: true, hasOut: true },
+      { ax: 250, ay: 260, inX: 0, inY: 0, outX: 0, outY: 0, hasIn: false, hasOut: false },
+    ],
     selectionColor: 0x0d99ffff,
     primaryColor: 0x7b61ffff,
     theme: 'dark',
@@ -101,6 +108,7 @@ describe('encodeChrome', () => {
     expect(view.getUint16(CHROME_HEADER_OFFSETS.labelCount, true)).toBe(2);
     expect(view.getUint16(CHROME_HEADER_OFFSETS.cursorCount, true)).toBe(1);
     expect(view.getUint16(CHROME_HEADER_OFFSETS.cornerHandleCount, true)).toBe(1);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.pathVertexCount, true)).toBe(2);
 
     const flags = view.getUint16(CHROME_HEADER_OFFSETS.flags, true);
     expect(flags & CHROME_HEADER_FLAGS.HAS_MARQUEE).toBeTruthy();
@@ -178,6 +186,20 @@ describe('encodeChrome', () => {
       off += CHROME_CORNER_HANDLE_RECORD_SIZE;
     }
 
+    // Path-vertex records (after corner handles, before the blob; no blob content).
+    for (const pv of state.pathVertices) {
+      expect(view.getFloat32(off + CHROME_PATH_VERTEX_OFFSETS.ax, true)).toBe(pv.ax);
+      expect(view.getFloat32(off + CHROME_PATH_VERTEX_OFFSETS.ay, true)).toBe(pv.ay);
+      expect(view.getFloat32(off + CHROME_PATH_VERTEX_OFFSETS.inX, true)).toBe(pv.inX);
+      expect(view.getFloat32(off + CHROME_PATH_VERTEX_OFFSETS.inY, true)).toBe(pv.inY);
+      expect(view.getFloat32(off + CHROME_PATH_VERTEX_OFFSETS.outX, true)).toBe(pv.outX);
+      expect(view.getFloat32(off + CHROME_PATH_VERTEX_OFFSETS.outY, true)).toBe(pv.outY);
+      const pvFlags = view.getUint8(off + CHROME_PATH_VERTEX_OFFSETS.flags);
+      expect(Boolean(pvFlags & CHROME_PATH_VERTEX_FLAGS.HAS_IN)).toBe(pv.hasIn);
+      expect(Boolean(pvFlags & CHROME_PATH_VERTEX_FLAGS.HAS_OUT)).toBe(pv.hasOut);
+      off += CHROME_PATH_VERTEX_RECORD_SIZE;
+    }
+
     // Trailing blob: label texts then cursor names, in record order.
     const decode = new TextDecoder();
     for (let i = 0; i < state.labels.length; i++) {
@@ -206,6 +228,7 @@ describe('encodeChrome', () => {
       labels: [],
       cursors: [],
       cornerHandles: [],
+      pathVertices: [],
       selectionColor: 0,
       primaryColor: 0,
       theme: 'light',

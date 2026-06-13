@@ -17,7 +17,7 @@
 //! `Color::from` the latter.
 
 use crate::render::paint::Viewport;
-use crate::scene::chrome_state::{ChromeBox, ChromeCornerHandles, ChromeState};
+use crate::scene::chrome_state::{ChromeBox, ChromeCornerHandles, ChromePathVertex, ChromeState};
 use crate::text::fonts::FontStore;
 use skia_safe::{Canvas, Color, Font, Paint, PaintStyle, PathBuilder, Rect, TextBlob};
 
@@ -51,6 +51,13 @@ const CORNER_HANDLE_RADIUS_PX: f32 = 3.5;
 /// the TS `MIN_HANDLE_OFFSET` (16) — converted to world units via `/ scale`, so a
 /// near-zero-radius corner still shows a draggable handle a constant 16px inside.
 const CORNER_HANDLE_MIN_OFFSET_PX: f32 = 16.0;
+/// Path-edit anchor square side in CSS px (× dpr). Mirrors the TS `VERTEX_SIZE`.
+const PATH_VERTEX_PX: f32 = 6.0;
+/// Path-edit anchor stroke width in CSS px (× dpr). Mirrors the PixiJS `1.5`.
+const PATH_VERTEX_STROKE_PX: f32 = 1.5;
+/// Path-edit bezier control-handle circle radius in CSS px (× dpr). Mirrors the
+/// TS `HANDLE_RADIUS`.
+const PATH_HANDLE_RADIUS_PX: f32 = 3.0;
 
 /// Per-corner inward diagonal directions: TL, TR, BR, BL. Mirrors the TS
 /// `INWARD_DIRS`.
@@ -223,6 +230,11 @@ pub fn paint_chrome(canvas: &Canvas, chrome: &ChromeState, viewport: &Viewport, 
         draw_corner_handles(canvas, ch, viewport, selection_color, dpr);
     }
 
+    // ── PATH-EDIT OVERLAY (per-vertex squares + bezier control handles) ──
+    if !chrome.path_vertices.is_empty() {
+        draw_path_edit_vertices(canvas, &chrome.path_vertices, viewport, selection_color, dpr);
+    }
+
     // ── LABELS (container names above their box) ────────────────────────
     if !chrome.labels.is_empty() {
         if let Some(typeface) = fonts.inter_typeface() {
@@ -381,6 +393,72 @@ fn draw_corner_handles(
         let (px, py) = world_to_device(wx, wy, vp);
         canvas.draw_circle((px, py), circle_r, &fill);
         canvas.draw_circle((px, py), circle_r, &border);
+    }
+}
+
+/// Draw the path-edit overlay: for each vertex, an anchor square plus a stub
+/// line + circle for each present bezier control handle. The wire carries PURE
+/// WORLD points (anchor + handle ENDPOINTS — TS already applied the node's
+/// effective world affine, the bug-fix locus), so this just projects each point
+/// with the SAME `world_to_device` as the rest of the chrome (no swim) and applies
+/// the constant device-px sizes. Uses `accent` (the theme selection color) for
+/// strokes — the PixiJS literal `0x0d99ff` is Figma's blue ≈ the light-theme
+/// selectionColor, so routing through the theme keeps the two passes consistent.
+fn draw_path_edit_vertices(
+    canvas: &Canvas,
+    vertices: &[ChromePathVertex],
+    vp: &Viewport,
+    accent: Color,
+    dpr: f32,
+) {
+    let half = PATH_VERTEX_PX * dpr * 0.5;
+    let circle_r = PATH_HANDLE_RADIUS_PX * dpr;
+
+    let mut fill = Paint::default();
+    fill.set_anti_alias(true);
+    fill.set_style(PaintStyle::Fill);
+    fill.set_color(Color::WHITE);
+
+    let mut handle_line = Paint::default();
+    handle_line.set_anti_alias(true);
+    handle_line.set_style(PaintStyle::Stroke);
+    handle_line.set_color(accent);
+    handle_line.set_stroke_width(HAIRLINE_PX * dpr);
+
+    let mut handle_border = Paint::default();
+    handle_border.set_anti_alias(true);
+    handle_border.set_style(PaintStyle::Stroke);
+    handle_border.set_color(accent);
+    handle_border.set_stroke_width(HAIRLINE_PX * dpr);
+
+    let mut vertex_border = Paint::default();
+    vertex_border.set_anti_alias(true);
+    vertex_border.set_style(PaintStyle::Stroke);
+    vertex_border.set_color(accent);
+    vertex_border.set_stroke_width(PATH_VERTEX_STROKE_PX * dpr);
+
+    for v in vertices {
+        let (ax, ay) = world_to_device(v.ax, v.ay, vp);
+
+        // Bezier control handles: a stub line anchor→handle, then a small circle
+        // at the handle endpoint (drawn first so the anchor square sits on top).
+        if v.has_in {
+            let (hx, hy) = world_to_device(v.in_x, v.in_y, vp);
+            canvas.draw_line((ax, ay), (hx, hy), &handle_line);
+            canvas.draw_circle((hx, hy), circle_r, &fill);
+            canvas.draw_circle((hx, hy), circle_r, &handle_border);
+        }
+        if v.has_out {
+            let (hx, hy) = world_to_device(v.out_x, v.out_y, vp);
+            canvas.draw_line((ax, ay), (hx, hy), &handle_line);
+            canvas.draw_circle((hx, hy), circle_r, &fill);
+            canvas.draw_circle((hx, hy), circle_r, &handle_border);
+        }
+
+        // Anchor square (constant device px, white fill + accent stroke).
+        let r = Rect::new(ax - half, ay - half, ax + half, ay + half);
+        canvas.draw_rect(r, &fill);
+        canvas.draw_rect(r, &vertex_border);
     }
 }
 

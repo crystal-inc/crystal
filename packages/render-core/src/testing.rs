@@ -1060,6 +1060,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             name: "Ann".to_string(),
         }],
         corner_handles: vec![],
+        path_vertices: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1164,6 +1165,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         }],
         cursors: vec![],
         corner_handles: vec![],
+        path_vertices: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1209,6 +1211,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         labels: vec![],
         cursors: vec![],
         corner_handles: vec![],
+        path_vertices: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1223,6 +1226,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         labels: vec![],
         cursors: vec![],
         corner_handles: vec![],
+        path_vertices: vec![],
         selection_color: 0x0D99FFFF,
         primary_color: 0x9747FFFF,
         theme: 1,
@@ -1276,6 +1280,110 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             bbox: ChromeBox { x: 56.0, y: 86.0, w: 72.0, h: 48.0, rotation: 0.42 },
             radii: [0.0, 12.0, 24.0, 18.0],
         }],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 1,
+        ..ChromeState::default()
+    };
+    paint_chrome(canvas, &rotated, &viewport, &fonts);
+}
+
+/// 7b.4: the PATH-EDIT overlay chrome — per-vertex anchor squares + bezier
+/// control-handle stub lines + circles for a path being edited. Paints TWO
+/// `ChromeState`s via the production `paint_chrome` at dpr 2: an axis-aligned
+/// 3-vertex path (the middle vertex carries BOTH handles) and a ROTATED 2-vertex
+/// path (proving the world points land correctly under rotation — the bug-fix
+/// path). The wire carries ABSOLUTE world points; the TS `collectPathEditChrome`
+/// computes them via `pathEditVerticesWorld`, here we feed precomputed world
+/// points directly. EXPECT: small white squares at each anchor + small white
+/// circles at each handle endpoint, with thin connecting lines.
+pub fn draw_chrome_pathedit(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::paint::Viewport;
+    use crate::scene::chrome_state::{ChromePathVertex, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world points ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // Axis-aligned 3-vertex path: endpoints with no handles, middle vertex with
+    // both an in- and out-handle (a smooth point). World points already resolved.
+    let axis_aligned = ChromeState {
+        path_vertices: vec![
+            ChromePathVertex {
+                ax: 24.0,
+                ay: 40.0,
+                in_x: 0.0,
+                in_y: 0.0,
+                out_x: 0.0,
+                out_y: 0.0,
+                has_in: false,
+                has_out: false,
+            },
+            ChromePathVertex {
+                ax: 64.0,
+                ay: 64.0,
+                in_x: 44.0,
+                in_y: 48.0,
+                out_x: 84.0,
+                out_y: 80.0,
+                has_in: true,
+                has_out: true,
+            },
+            ChromePathVertex {
+                ax: 104.0,
+                ay: 40.0,
+                in_x: 0.0,
+                in_y: 0.0,
+                out_x: 0.0,
+                out_y: 0.0,
+                has_in: false,
+                has_out: false,
+            },
+        ],
+        selection_color: 0x0D99FFFF, // chrome blue
+        primary_color: 0x9747FFFF,
+        theme: 1,
+        ..ChromeState::default()
+    };
+    paint_chrome(canvas, &axis_aligned, &viewport, &fonts);
+
+    // Rotated 2-vertex path: world points that lie along a ~30° line (mimics what
+    // `pathEditVerticesWorld` produces for a rotated node), the second vertex with
+    // an out-handle. Proves the overlay tracks rotated geometry.
+    let rotated = ChromeState {
+        path_vertices: vec![
+            ChromePathVertex {
+                ax: 40.0,
+                ay: 120.0,
+                in_x: 0.0,
+                in_y: 0.0,
+                out_x: 0.0,
+                out_y: 0.0,
+                has_in: false,
+                has_out: false,
+            },
+            ChromePathVertex {
+                ax: 92.0,
+                ay: 150.0,
+                in_x: 0.0,
+                in_y: 0.0,
+                out_x: 116.0,
+                out_y: 168.0,
+                has_in: false,
+                has_out: true,
+            },
+        ],
         selection_color: 0x0D99FFFF,
         primary_color: 0x9747FFFF,
         theme: 1,
