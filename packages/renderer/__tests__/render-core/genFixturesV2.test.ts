@@ -32,6 +32,7 @@ import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../src/render-core/DeltaSerializerV2';
+import { serializeChrome, type FlatChromeState } from '../../src/render-core/encodeChrome';
 import { dumpBuffersJsonV2 } from './_deltaDecodeV2';
 
 const FIXTURES_DIR = resolve(
@@ -560,6 +561,60 @@ function buildText(): Fixture {
     expectedJson: dumpBuffersJsonV2([buf]),
   };
 }
+
+/**
+ * `chrome` — the chrome CHANNEL fixture (a SEPARATE wire from the scene delta).
+ * Encodes a known `FlatChromeState` (a marquee + 2 snap lines + a label "Frame 1"
+ * + a cursor "Ann") via the TS `serializeChrome` encoder. The Rust
+ * `chrome_roundtrip` integration test reads these bytes, `decode_chrome`s them,
+ * and asserts the decoded content — the TS-encode ↔ Rust-decode proof for the
+ * chrome boundary.
+ */
+function buildChromeState(): FlatChromeState {
+  return {
+    selection: [
+      {
+        bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0.5 },
+        isComponent: true,
+        isPrimary: true,
+        showHandles: true,
+        isDropTarget: false,
+        handleMask: 0xff,
+      },
+    ],
+    snapLines: [
+      { axis: 0, value: 12.5 },
+      { axis: 1, value: 42 },
+    ],
+    marquee: { x: 5, y: 6, w: 7, h: 8 },
+    hover: null,
+    labels: [
+      {
+        x: 1,
+        y: 2,
+        w: 3,
+        h: 4,
+        rotation: 0,
+        fontSize: 11,
+        color: 0xffffffff,
+        selected: true,
+        hovered: false,
+        text: 'Frame 1',
+      },
+    ],
+    cursors: [{ x: 30, y: 40, color: 0xff00ffff, name: 'Ann' }],
+    selectionColor: 0x0d99ffff,
+    primaryColor: 0x7b61ffff,
+    theme: 'dark',
+  };
+}
+
+describe('cross-language chrome fixture (generator + drift guard)', () => {
+  it(`chrome: ${UPDATE ? 'writes' : 'matches committed'} fixture`, () => {
+    // The chrome channel is not a scene-delta pool dump — emit only the .bin.
+    reconcileBinary('chrome.bin', serializeChrome(buildChromeState()));
+  });
+});
 
 describe('cross-language v2 delta fixtures (generator + drift guard)', () => {
   const fixtures: Record<string, () => Fixture> = {

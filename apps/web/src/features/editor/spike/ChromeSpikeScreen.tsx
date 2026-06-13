@@ -24,6 +24,8 @@ import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/DeltaSerializerV2';
+import { buildChromeState } from '@repo/renderer/render-core/ChromeStateBuilder';
+import { serializeChrome } from '@repo/renderer/render-core/encodeChrome';
 import { loadRenderCore, type LoadedRenderCore } from './loadRenderCore';
 
 const CANVAS_W = 1000;
@@ -106,9 +108,20 @@ export function ChromeSpikeScreen() {
       rafId = 0;
       if (cancelled || !core) return;
       const t0 = performance.now();
-      // Chrome box = the rect's world box, unrotated. The chrome projects it with
-      // the SAME viewport the blit used → sits exactly on the painted edges.
-      core.setChromeBox(RECT_X, RECT_Y, RECT_W, RECT_H, 0, dpr);
+      // 7a production chrome channel: build the per-frame chrome state (a marquee
+      // over the rect's world box + one snap guide), encode it, and push it. The
+      // chrome pass projects these world coords with the SAME viewport the blit
+      // used → the marquee sits exactly on the painted rect's edges.
+      const chrome = serializeChrome(
+        buildChromeState({
+          marquee: { startX: RECT_X, startY: RECT_Y, currentX: RECT_X + RECT_W, currentY: RECT_Y + RECT_H },
+          snapLines: [{ axis: 'x', value: RECT_X, sourceId: 'rect-left' }],
+          theme: 'dark',
+          selectionColor: 0x0d99ffff,
+          primaryColor: 0x7b61ffff,
+        }),
+      );
+      core.setChrome(chrome);
       const frameType = core.render(performance.now(), RENDER_BUDGET_MS);
       const chromeMs = performance.now() - t0;
       global.chromeMs = chromeMs;

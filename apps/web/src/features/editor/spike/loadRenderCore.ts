@@ -63,6 +63,9 @@ export interface RenderCoreModule {
     rotation: number,
     dpr: number,
   ) => void;
+  // PRODUCTION chrome channel (7a) — push a per-frame chrome buffer (marquee,
+  // snap lines, selection, hover, labels, cursors). Empty/zero-len push clears.
+  _set_chrome: (ptr: number, len: number) => void;
 }
 
 export interface LoadedRenderCore {
@@ -116,6 +119,11 @@ export interface LoadedRenderCore {
     rotation: number,
     dpr: number,
   ) => void;
+  /**
+   * Push a per-frame chrome buffer (encoded by `serializeChrome`) over the
+   * production chrome channel. An empty buffer (len 0) clears all chrome.
+   */
+  setChrome: (bytes: Uint8Array) => void;
 }
 
 /**
@@ -197,5 +205,14 @@ export async function loadRenderCore(canvas: HTMLCanvasElement): Promise<LoadedR
     },
     setChromeBox: (x, y, w, h, rotation, dpr) =>
       module._set_chrome_box(x, y, w, h, rotation, dpr),
+    setChrome: (bytes: Uint8Array) => {
+      // Same heap dance as applyDeltas: malloc → HEAPU8.set → set_chrome → free
+      // (the core copies the decoded chrome off the heap, so freeing is safe).
+      // A zero-length push still calls through so the core clears its chrome.
+      const ptr = module._malloc(Math.max(bytes.length, 1));
+      module.HEAPU8.set(bytes, ptr);
+      module._set_chrome(ptr, bytes.length);
+      module._free(ptr);
+    },
   };
 }

@@ -1,0 +1,288 @@
+import {
+  CHROME_CURSOR_OFFSETS,
+  CHROME_CURSOR_RECORD_SIZE,
+  CHROME_HEADER_FLAGS,
+  CHROME_HEADER_OFFSETS,
+  CHROME_HEADER_SIZE,
+  CHROME_HOVER_OFFSETS,
+  CHROME_HOVER_RECT_SIZE,
+  CHROME_LABEL_FLAGS,
+  CHROME_LABEL_OFFSETS,
+  CHROME_LABEL_RECORD_SIZE,
+  CHROME_MARQUEE_OFFSETS,
+  CHROME_MARQUEE_RECT_SIZE,
+  CHROME_SELECTION_FLAGS,
+  CHROME_SELECTION_OFFSETS,
+  CHROME_SELECTION_RECORD_SIZE,
+  CHROME_SNAP_LINE_OFFSETS,
+  CHROME_SNAP_LINE_RECORD_SIZE,
+  CHROME_THEMES,
+} from './generated/deltaLayoutV2';
+import { assertU16Count } from './encodeSections';
+
+/**
+ * Pure encoder for the chrome channel — the SEPARATE per-frame wire that pushes
+ * editor chrome (selection boxes + handles, snap guides, marquee, hover outline,
+ * container labels, remote cursors) to render-core. It mirrors the Rust
+ * `decode_chrome` reader (`scene/chrome_state.rs`); ONE schema (`delta-v2.json`'s
+ * chromeLayout) feeds both sides via the generated `CHROME_*` consts, so the two
+ * can't drift.
+ *
+ * WIRE ORDER (the encode/decode contract): header, then `selectionCount`
+ * selection records, `snapLineCount` snap-line records, marquee rect IF
+ * `flags.hasMarquee`, hover rect IF `flags.hasHover`, `labelCount` label records,
+ * `cursorCount` cursor records, then ONE trailing UTF-8 blob holding each label's
+ * text then each cursor's name in record order (slice = its `textByteLen` /
+ * `nameByteLen`).
+ *
+ * Two-pass like the section encoders: `measureChrome` sizes the buffer, then
+ * `encodeChrome` writes it and returns the END offset. All multi-byte values are
+ * little-endian; colors are 0xRRGGBBAA straight (the channel's straight-alpha
+ * convention, shared with the scene delta).
+ */
+
+/** A rotated world-space box (x/y top-left, w/h size, rotation in radians). */
+export interface FlatChromeBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation: number;
+}
+
+/** One selected node's chrome: bounding box + the decorations to draw for it. */
+export interface FlatChromeSelection {
+  bbox: FlatChromeBox;
+  isComponent: boolean;
+  isPrimary: boolean;
+  showHandles: boolean;
+  isDropTarget: boolean;
+  /** Which of the 8 transform handles are active (bitmask). */
+  handleMask: number;
+}
+
+/** A snap guide line. `axis` 0 = vertical at world x=value; 1 = horizontal at y=value. */
+export interface FlatChromeSnapLine {
+  axis: 0 | 1;
+  value: number;
+}
+
+/** A marquee selection rectangle (axis-aligned, no rotation field on the wire). */
+export interface FlatChromeMarquee {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A container label above a node's box; `text` lands in the trailing blob. */
+export interface FlatChromeLabel {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation: number;
+  fontSize: number;
+  /** 0xRRGGBBAA straight. */
+  color: number;
+  selected: boolean;
+  hovered: boolean;
+  text: string;
+}
+
+/** A remote collaborator's cursor; `name` lands in the trailing blob. */
+export interface FlatChromeCursor {
+  x: number;
+  y: number;
+  /** 0xRRGGBBAA straight. */
+  color: number;
+  name: string;
+}
+
+/** The full chrome snapshot for one frame — mirrors the Rust `ChromeState`. */
+export interface FlatChromeState {
+  selection: FlatChromeSelection[];
+  snapLines: FlatChromeSnapLine[];
+  /** Marquee rectangle, or null for no marquee. */
+  marquee: FlatChromeMarquee | null;
+  /** Hover outline box, or null for nothing hovered. */
+  hover: FlatChromeBox | null;
+  labels: FlatChromeLabel[];
+  cursors: FlatChromeCursor[];
+  /** Theme selection accent color, 0xRRGGBBAA straight. */
+  selectionColor: number;
+  /** Theme primary accent color, 0xRRGGBBAA straight. */
+  primaryColor: number;
+  theme: 'light' | 'dark';
+}
+
+const utf8Encoder = new TextEncoder();
+
+function utf8ByteLength(text: string): number {
+  return utf8Encoder.encode(text).length;
+}
+
+/** Total byte size of the chrome buffer for `state` (header + records + blob). */
+export function measureChrome(state: FlatChromeState): number {
+  let size = CHROME_HEADER_SIZE;
+  size += state.selection.length * CHROME_SELECTION_RECORD_SIZE;
+  size += state.snapLines.length * CHROME_SNAP_LINE_RECORD_SIZE;
+  if (state.marquee !== null) size += CHROME_MARQUEE_RECT_SIZE;
+  if (state.hover !== null) size += CHROME_HOVER_RECT_SIZE;
+  size += state.labels.length * CHROME_LABEL_RECORD_SIZE;
+  size += state.cursors.length * CHROME_CURSOR_RECORD_SIZE;
+  for (const label of state.labels) size += utf8ByteLength(label.text);
+  for (const cursor of state.cursors) size += utf8ByteLength(cursor.name);
+  return size;
+}
+
+/**
+ * Write the chrome buffer for `state` into `view` at `off`. Returns the END
+ * offset (= `off + measureChrome(state)`), so callers can assert the buffer was
+ * filled exactly. Counts are guarded against the u16 wire max.
+ */
+export function encodeChrome(view: DataView, off: number, state: FlatChromeState): number {
+  const start = off;
+
+  // -- header ------------------------------------------------------------
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.selectionCount,
+    assertU16Count(state.selection.length, 'chrome selection'),
+    true,
+  );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.snapLineCount,
+    assertU16Count(state.snapLines.length, 'chrome snap line'),
+    true,
+  );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.labelCount,
+    assertU16Count(state.labels.length, 'chrome label'),
+    true,
+  );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.cursorCount,
+    assertU16Count(state.cursors.length, 'chrome cursor'),
+    true,
+  );
+  let flags = 0;
+  if (state.marquee !== null) flags |= CHROME_HEADER_FLAGS.HAS_MARQUEE;
+  if (state.hover !== null) flags |= CHROME_HEADER_FLAGS.HAS_HOVER;
+  view.setUint16(off + CHROME_HEADER_OFFSETS.flags, flags, true);
+  view.setUint8(off + CHROME_HEADER_OFFSETS.theme, CHROME_THEMES[state.theme]);
+  // _pad u8 @11 stays zero.
+  view.setUint32(off + CHROME_HEADER_OFFSETS.selectionColor, state.selectionColor >>> 0, true);
+  view.setUint32(off + CHROME_HEADER_OFFSETS.primaryColor, state.primaryColor >>> 0, true);
+  off += CHROME_HEADER_SIZE;
+
+  // -- selection records -------------------------------------------------
+  for (const sel of state.selection) {
+    view.setFloat32(off + CHROME_SELECTION_OFFSETS.x, sel.bbox.x, true);
+    view.setFloat32(off + CHROME_SELECTION_OFFSETS.y, sel.bbox.y, true);
+    view.setFloat32(off + CHROME_SELECTION_OFFSETS.w, sel.bbox.w, true);
+    view.setFloat32(off + CHROME_SELECTION_OFFSETS.h, sel.bbox.h, true);
+    view.setFloat32(off + CHROME_SELECTION_OFFSETS.rotation, sel.bbox.rotation, true);
+    let recFlags = 0;
+    if (sel.isComponent) recFlags |= CHROME_SELECTION_FLAGS.IS_COMPONENT;
+    if (sel.isPrimary) recFlags |= CHROME_SELECTION_FLAGS.IS_PRIMARY;
+    if (sel.showHandles) recFlags |= CHROME_SELECTION_FLAGS.SHOW_HANDLES;
+    if (sel.isDropTarget) recFlags |= CHROME_SELECTION_FLAGS.IS_DROP_TARGET;
+    view.setUint8(off + CHROME_SELECTION_OFFSETS.flags, recFlags);
+    view.setUint8(off + CHROME_SELECTION_OFFSETS.handleMask, sel.handleMask & 0xff);
+    // _pad u16 @22 stays zero.
+    off += CHROME_SELECTION_RECORD_SIZE;
+  }
+
+  // -- snap line records -------------------------------------------------
+  for (const line of state.snapLines) {
+    view.setUint8(off + CHROME_SNAP_LINE_OFFSETS.axis, line.axis);
+    // _pad u8x3 @1 stays zero.
+    view.setFloat32(off + CHROME_SNAP_LINE_OFFSETS.value, line.value, true);
+    off += CHROME_SNAP_LINE_RECORD_SIZE;
+  }
+
+  // -- marquee rect (gated on flag) — axis-aligned, no rotation field ----
+  if (state.marquee !== null) {
+    view.setFloat32(off + CHROME_MARQUEE_OFFSETS.x, state.marquee.x, true);
+    view.setFloat32(off + CHROME_MARQUEE_OFFSETS.y, state.marquee.y, true);
+    view.setFloat32(off + CHROME_MARQUEE_OFFSETS.w, state.marquee.w, true);
+    view.setFloat32(off + CHROME_MARQUEE_OFFSETS.h, state.marquee.h, true);
+    off += CHROME_MARQUEE_RECT_SIZE;
+  }
+
+  // -- hover rect (gated on flag) ----------------------------------------
+  if (state.hover !== null) {
+    view.setFloat32(off + CHROME_HOVER_OFFSETS.x, state.hover.x, true);
+    view.setFloat32(off + CHROME_HOVER_OFFSETS.y, state.hover.y, true);
+    view.setFloat32(off + CHROME_HOVER_OFFSETS.w, state.hover.w, true);
+    view.setFloat32(off + CHROME_HOVER_OFFSETS.h, state.hover.h, true);
+    view.setFloat32(off + CHROME_HOVER_OFFSETS.rotation, state.hover.rotation, true);
+    off += CHROME_HOVER_RECT_SIZE;
+  }
+
+  // -- label records (text goes in the trailing blob) --------------------
+  // The trailing blob starts after EVERY label + cursor record. Track its
+  // running offset so each record carries its byteLen while the bytes
+  // accumulate at the tail (the same scheme as the text section).
+  let blobOff =
+    off +
+    state.labels.length * CHROME_LABEL_RECORD_SIZE +
+    state.cursors.length * CHROME_CURSOR_RECORD_SIZE;
+
+  for (const label of state.labels) {
+    const bytes = utf8Encoder.encode(label.text);
+    view.setFloat32(off + CHROME_LABEL_OFFSETS.x, label.x, true);
+    view.setFloat32(off + CHROME_LABEL_OFFSETS.y, label.y, true);
+    view.setFloat32(off + CHROME_LABEL_OFFSETS.w, label.w, true);
+    view.setFloat32(off + CHROME_LABEL_OFFSETS.h, label.h, true);
+    view.setFloat32(off + CHROME_LABEL_OFFSETS.rotation, label.rotation, true);
+    view.setFloat32(off + CHROME_LABEL_OFFSETS.fontSizePx, label.fontSize, true);
+    view.setUint32(off + CHROME_LABEL_OFFSETS.color, label.color >>> 0, true);
+    let recFlags = 0;
+    if (label.selected) recFlags |= CHROME_LABEL_FLAGS.SELECTED;
+    if (label.hovered) recFlags |= CHROME_LABEL_FLAGS.HOVERED;
+    view.setUint8(off + CHROME_LABEL_OFFSETS.flags, recFlags);
+    // _pad u8 @29 stays zero.
+    view.setUint16(
+      off + CHROME_LABEL_OFFSETS.textByteLen,
+      assertU16Count(bytes.length, 'chrome label text byte'),
+      true,
+    );
+    off += CHROME_LABEL_RECORD_SIZE;
+    for (let i = 0; i < bytes.length; i++) view.setUint8(blobOff + i, bytes[i] as number);
+    blobOff += bytes.length;
+  }
+
+  // -- cursor records (name goes in the trailing blob) -------------------
+  for (const cursor of state.cursors) {
+    const bytes = utf8Encoder.encode(cursor.name);
+    view.setFloat32(off + CHROME_CURSOR_OFFSETS.x, cursor.x, true);
+    view.setFloat32(off + CHROME_CURSOR_OFFSETS.y, cursor.y, true);
+    view.setUint32(off + CHROME_CURSOR_OFFSETS.color, cursor.color >>> 0, true);
+    view.setUint16(
+      off + CHROME_CURSOR_OFFSETS.nameByteLen,
+      assertU16Count(bytes.length, 'chrome cursor name byte'),
+      true,
+    );
+    // _pad u16 @14 stays zero.
+    off += CHROME_CURSOR_RECORD_SIZE;
+    for (let i = 0; i < bytes.length; i++) view.setUint8(blobOff + i, bytes[i] as number);
+    blobOff += bytes.length;
+  }
+
+  // `blobOff` is now at the end of the buffer (= start + measureChrome).
+  void start;
+  return blobOff;
+}
+
+/** Allocate + encode a chrome buffer for `state`, returning the bytes. */
+export function serializeChrome(state: FlatChromeState): Uint8Array {
+  const size = measureChrome(state);
+  const buf = new ArrayBuffer(size);
+  const view = new DataView(buf);
+  const end = encodeChrome(view, 0, state);
+  if (end !== size) {
+    throw new Error(`chrome encode wrote ${end} bytes, expected ${size}`);
+  }
+  return new Uint8Array(buf);
+}
