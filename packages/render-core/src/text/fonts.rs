@@ -84,6 +84,25 @@ impl FontStore {
     pub fn collection(&self) -> &FontCollection {
         &self.collection
     }
+
+    /// A store seeded with the bundled Inter slots — the first-paint guarantee:
+    /// every doc paints real-script Latin on frame 1 with no JS-side font fetch.
+    /// One VARIABLE Inter file backs all four weight/style aliases; B.2 applies
+    /// the `wght` (and `ital`/`slnt`) axes via `set_font_arguments` at TextStyle
+    /// time, so a single file covers regular/bold/italic/bold-italic.
+    /// CJK / non-Inter families / emoji are NOT bundled (size — a full CJK Noto is
+    /// ~5 MB each, would blow the D8 wasm budget); they load on demand via
+    /// `register_font` (A.4) with is_fallback/is_emoji flags, exactly as the
+    /// existing MSDF pipeline fetches per-subset from fontsource.
+    pub fn with_bundled() -> Self {
+        let mut store = Self::new();
+        let inter = include_bytes!("text_fonts/Inter-Regular.ttf");
+        store.register(inter, "inter-400-normal", FontFlags::default());
+        store.register(inter, "inter-700-normal", FontFlags::default());
+        store.register(inter, "inter-400-italic", FontFlags::default());
+        store.register(inter, "inter-700-italic", FontFlags::default());
+        store
+    }
 }
 
 impl Default for FontStore {
@@ -113,5 +132,15 @@ mod tests {
         assert!(store.register(bytes, "inter-400-normal", FontFlags::default()));
         assert!(store.uses_family("inter-400-normal"));
         assert!(!store.uses_family("nope-700-italic"));
+    }
+
+    #[test]
+    fn bundled_defaults_cover_inter_slots() {
+        let store = FontStore::with_bundled();
+        assert!(store.uses_family("inter-400-normal"));
+        assert!(store.uses_family("inter-700-normal"));
+        assert!(store.uses_family("inter-400-italic"));
+        assert!(store.uses_family("inter-700-italic"));
+        // CJK + emoji are NOT bundled (size) — they arrive via register_font (A.4).
     }
 }
