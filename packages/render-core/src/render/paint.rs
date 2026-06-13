@@ -116,7 +116,7 @@ use crate::render::images::{draw_image, ImageProvider};
 use crate::render::instances::{draw_instance, InstanceProvider};
 use crate::render::paints::{skia_blend, skia_paint};
 use crate::render::strokes::{draw_shape_strokes, set_stroke_geometry, DashPattern};
-use crate::render::text::{paint_text, TextLayoutProvider};
+use crate::render::text::{paint_text, paint_text_shadows, TextLayoutProvider};
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::paint_data::{AutoResize, BlendMode, VerticalAlign};
 use crate::scene::shape::{Kind, Shape};
@@ -717,6 +717,24 @@ fn paint_subtree(
                         }
                         _ => 0.0,
                     };
+                    // TEXT DROP SHADOW (B.9): a text node's `silhouette` is None,
+                    // so `draw_drop_shadows` (above) casts nothing for it — the
+                    // shadow of TEXT is the shadow of its GLYPHS. `paint_text_shadows`
+                    // re-paints the cached paragraphs through a `drop_shadow_only`
+                    // image-filter layer so the blurred + offset glyph silhouette
+                    // lands UNDER the fill/stroke glyphs. LOD-gated like every
+                    // other drop shadow (`show_shadows`).
+                    if pass.show_shadows {
+                        paint_text_shadows(
+                            canvas,
+                            cached,
+                            0.0,
+                            0.0,
+                            v_offset,
+                            &s.effects,
+                            body_opacity,
+                        );
+                    }
                     paint_text(canvas, pass.fonts, cached, 0.0, 0.0, v_offset);
                 }
             }

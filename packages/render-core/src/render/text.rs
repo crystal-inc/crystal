@@ -27,13 +27,29 @@ use crate::scene::paint_data::{
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 use crate::text::fonts::{font_style, FontStore};
 use skia_safe::{
+    canvas::SaveLayerRec,
     font_arguments::{variation_position::Coordinate, VariationPosition},
+    image_filters,
     textlayout::{
         Paragraph, ParagraphBuilder, ParagraphStyle, RectHeightStyle, RectWidthStyle,
         TextDecoration as SkDeco, TextDecorationStyle, TextStyle,
     },
     Canvas, Color, FontArguments, FourByteTag, Paint, Rect,
 };
+
+/// The single v1 text stroke (decision D15) baked into the layout cache. The
+/// pre-pass extracts the FIRST visible stroke's width + color from the node's
+/// `Shape.strokes` and passes it to `layout_text`; `None` when the node has no
+/// visible stroke. `color` is the wire's straight-alpha `0xRRGGBBAA`. Position
+/// does NOT apply — the foreground-paint mechanism is center-only (documented
+/// on `stroke_paragraphs`); multiple strokes are backlog.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextStroke {
+    /// World-unit stroke width (the wire `Stroke.width`).
+    pub width: f32,
+    /// Straight-alpha `0xRRGGBBAA` stroke color.
+    pub color: u32,
+}
 
 /// A list marker (bullet / number) prefix for a paragraph. B.6 fills this in;
 /// B.1 always leaves it `None` (no list rendering yet). The marker is laid out +
@@ -95,6 +111,13 @@ pub struct CachedText {
     pub box_h: f32,
     /// One laid-out paragraph per logical paragraph, in document order.
     pub paragraphs: Vec<Paragraph>,
+    /// STROKE paragraphs (B.9, decision D15 — the single v1 stroke). When the
+    /// node carries a visible stroke, this is a SECOND laid-out set identical to
+    /// `paragraphs` except each run's `TextStyle` foreground is a stroked
+    /// `SkPaint` (Penpot's technique). Laid out at the SAME box width so glyph
+    /// positions match `paragraphs` exactly; `paint_text` paints these FIRST so
+    /// the stroke peeks out around the fill glyphs. `None` when no visible stroke.
+    pub stroke_paragraphs: Option<Vec<Paragraph>>,
     /// Cumulative block-axis (y) offset of each paragraph's top. B.6 adds
     /// paragraph spacing; B.1 stacks paragraphs by their measured heights.
     pub block_offsets: Vec<f32>,
@@ -168,11 +191,12 @@ pub fn layout_text(
     box_w: f32,
     box_h: f32,
     version: u64,
+    stroke: Option<TextStroke>,
 ) -> CachedText {
     // PASS 1 — lay out every paragraph at its full (unbudgeted) line count.
     let mut laid = Vec::with_capacity(text.paragraphs.len());
     for (pi, para) in text.paragraphs.iter().enumerate() {
-        laid.push(lay_out_paragraph(fonts, para, pi, box_w, None));
+        laid.push(lay_out_paragraph(fonts, para, pi, box_w, None, None));
     }
 
     // Compute the node-level line budget for Ending truncation, then re-fit any
@@ -182,7 +206,78 @@ pub fn layout_text(
         apply_truncation(fonts, text, box_w, box_h, &mut laid);
     }
 
-    assemble(version, box_w, box_h, laid)
+    let mut cached = assemble(version, box_w, box_h, laid);
+
+    // STROKE PASS (B.9, D15): build a parallel paragraph set whose runs carry a
+    // stroked foreground paint, at the SAME box width so positions match the
+    // fill paragraphs. Only the laid-out `Paragraph`s are needed — overlays /
+    // prefixes / metrics are painted with the FILL pass, so the stroke set is a
+    // pure visual underlay. The line budget that truncation produced is mirrored
+    // by capping each stroke paragraph at the matching fill paragraph's line
+    // count (so a truncated heading's stroke ends with the glyphs, not beyond).
+    if let Some(stroke) = stroke {
+        if stroke.width > 0.0 {
+            cached.stroke_paragraphs = Some(build_stroke_paragraphs(fonts, text, box_w, &cached, stroke));
+        }
+    }
+
+    cached
+}
+
+/// Build the STROKE paragraph set (B.9): one laid-out `Paragraph` per FILL
+/// paragraph slot, each run's foreground swapped for a stroked `SkPaint`. Laid
+/// out at the same `box_w`, and capped at the fill paragraph's final line count
+/// (post-truncation) with an ellipsis so a truncated node's stroke matches its
+/// fill. Source paragraphs are taken in fill-cache slot order; truncation only
+/// ever DROPS trailing paragraphs, so the first `cached.paragraphs.len()` source
+/// paragraphs line up 1:1 with the cached slots.
+fn build_stroke_paragraphs(
+    fonts: &FontStore,
+    text: &TextData,
+    box_w: f32,
+    cached: &CachedText,
+    stroke: TextStroke,
+) -> Vec<Paragraph> {
+    let transform = move |base: &TextStyle| stroke_text_style(base, stroke.color, stroke.width);
+    let mut out = Vec::with_capacity(cached.paragraphs.len());
+    for (slot, fill_para) in cached.paragraphs.iter().enumerate() {
+        let Some(src) = text.paragraphs.get(slot) else {
+            break; // fill cache never has more slots than source paragraphs
+        };
+        // Match the fill paragraph's (possibly truncated) line count.
+        let max_lines = match cached.box_h {
+            _ if matches!(text.truncation, TextTruncation::Ending) => {
+                Some(fill_para.get_line_metrics().len().max(1))
+            }
+            _ => None,
+        };
+        let laid = lay_out_paragraph(fonts, src, slot, box_w, max_lines, Some(&transform));
+        out.push(laid.paragraph);
+    }
+    out
+}
+
+/// Build a stroked-foreground `TextStyle` from a fill run's `base` style: clone
+/// it (so font / size / spacing / variation axes are preserved) and replace its
+/// foreground paint with a Stroke-style `SkPaint`. The stroke width is doubled
+/// so the VISIBLE half ≈ the requested width (the inner half is overpainted by
+/// the fill glyphs drawn on top — Penpot's technique). Center-only: stroke
+/// position does not apply to this mechanism in v1 (D15).
+fn stroke_text_style(base: &TextStyle, stroke_color: u32, width: f32) -> TextStyle {
+    let mut s = base.clone();
+    let mut p = Paint::default();
+    p.set_style(skia_safe::paint::Style::Stroke);
+    p.set_stroke_width(width * 2.0);
+    let c = stroke_color;
+    p.set_color(Color::from_argb(
+        (c & 0xff) as u8,
+        ((c >> 24) & 0xff) as u8,
+        ((c >> 16) & 0xff) as u8,
+        ((c >> 8) & 0xff) as u8,
+    ));
+    p.set_anti_alias(true);
+    s.set_foreground_paint(&p);
+    s
 }
 
 /// One paragraph laid out, plus the geometry `layout_text` derives from it. Kept
@@ -223,9 +318,10 @@ fn lay_out_paragraph(
     source_index: usize,
     box_w: f32,
     max_lines: Option<usize>,
+    style_transform: Option<&dyn Fn(&TextStyle) -> TextStyle>,
 ) -> LaidParagraph {
     let (x_origin, avail) = paragraph_inset(para, box_w);
-    let mut paragraph = build_paragraph(fonts, para, avail, max_lines);
+    let mut paragraph = build_paragraph(fonts, para, avail, max_lines, style_transform);
     paragraph.layout(avail);
 
     // D5: measure the self-painted offset-underline segments against THIS layout.
@@ -320,7 +416,7 @@ fn apply_truncation(
             // remaining budget with an ellipsis on the last visible line, then
             // stop (every later paragraph is beyond the budget).
             let para = &text.paragraphs[lp.source_index];
-            let refit = lay_out_paragraph(fonts, para, lp.source_index, box_w, Some(remaining));
+            let refit = lay_out_paragraph(fonts, para, lp.source_index, box_w, Some(remaining), None);
             kept.push(refit);
             break;
         }
@@ -365,6 +461,8 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
         box_w,
         box_h,
         paragraphs,
+        // Filled by `layout_text` after assembly when the node carries a stroke.
+        stroke_paragraphs: None,
         block_offsets,
         x_origins,
         prefixes,
@@ -541,6 +639,21 @@ pub fn paint_text(
     y: f32,
     v_offset: f32,
 ) {
+    // STROKE PASS (B.9): paint the stroked-foreground paragraphs FIRST, at the
+    // SAME x / y / offsets as the fill, so the stroke band sits UNDER the fill
+    // glyphs and peeks out around their edges (Penpot's technique). The stroke
+    // set has the same slot count + box width as the fill, so `x_origins` /
+    // `block_offsets` line up index-for-index. List prefixes + decoration
+    // overlays are NOT stroked — they paint once, with the fill pass below.
+    if let Some(stroke_paragraphs) = &cached.stroke_paragraphs {
+        for (i, para) in stroke_paragraphs.iter().enumerate() {
+            para.paint(
+                canvas,
+                (x + cached.x_origins[i], y + v_offset + cached.block_offsets[i]),
+            );
+        }
+    }
+
     for (i, para) in cached.paragraphs.iter().enumerate() {
         // B.6: draw the list marker (if any) in the gutter, on the body's first-
         // line baseline. This DOES lay out the 1–3 marker glyphs, but it's
@@ -571,6 +684,68 @@ pub fn paint_text(
             Rect::from_xywh(px + ov.x0, top, ov.x1 - ov.x0, ov.thickness),
             &paint,
         );
+    }
+}
+
+/// PAINT a node-level drop shadow CAST BY THE TEXT GLYPHS (B.9). The generic
+/// `effects::draw_drop_shadows` path can't shadow text — a text node's
+/// `geometry::silhouette` is `None` (no box outline), so its drop-shadow geometry
+/// short-circuits to nothing. The shadow of TEXT is the shadow of its painted
+/// glyphs, so we re-paint the cached paragraphs INTO a `save_layer` whose paint
+/// carries a `drop_shadow_only` image filter (the SHADOW of the layer content,
+/// without the content itself) — Skia produces the blurred + offset glyph
+/// silhouette, the body glyphs then paint on top in `paint_text`. σ = radius / 2
+/// (the Figma rule, matching `effects::shadow_sigma`).
+///
+/// Called by the paint walk for `Kind::Text` BEFORE `paint_text`, so the shadow
+/// lands under the fill (and stroke) glyphs. `world_opacity` folds into the
+/// shadow color alpha (the same chain fills use). Shadows paint in effect-array
+/// order, first one bottom-most (TS parity, matching `draw_drop_shadows`). No-op
+/// when the node has no visible drop shadow.
+pub fn paint_text_shadows(
+    canvas: &Canvas,
+    cached: &CachedText,
+    x: f32,
+    y: f32,
+    v_offset: f32,
+    effects: &[crate::scene::paint_data::Effect],
+    world_opacity: f32,
+) {
+    use crate::scene::paint_data::EffectKind;
+    for effect in effects {
+        if !effect.visible || effect.kind != EffectKind::DropShadow {
+            continue;
+        }
+        let sigma = effect.radius * 0.5;
+        // Straight-alpha 0xRRGGBBAA → Skia (a, r, g, b), then fold world opacity.
+        let c = effect.rgba;
+        let color = Color::from_argb(
+            (c & 0xff) as u8,
+            ((c >> 24) & 0xff) as u8,
+            ((c >> 16) & 0xff) as u8,
+            ((c >> 8) & 0xff) as u8,
+        );
+        let Some(filter) = image_filters::drop_shadow_only(
+            effect.offset,
+            (sigma, sigma),
+            color,
+            None,
+            None,
+            None,
+        ) else {
+            continue;
+        };
+        let mut layer_paint = Paint::default();
+        layer_paint.set_image_filter(filter);
+        layer_paint.set_alpha_f(world_opacity);
+        canvas.save_layer(&SaveLayerRec::default().paint(&layer_paint));
+        for (i, para) in cached.paragraphs.iter().enumerate() {
+            para.paint(
+                canvas,
+                (x + cached.x_origins[i], y + v_offset + cached.block_offsets[i]),
+            );
+        }
+        canvas.restore();
     }
 }
 
@@ -685,6 +860,7 @@ fn build_paragraph(
     para: &TextParagraph,
     _box_w: f32,
     max_lines: Option<usize>,
+    style_transform: Option<&dyn Fn(&TextStyle) -> TextStyle>,
 ) -> Paragraph {
     use skia_safe::textlayout::TextAlign as SkAlign;
     let mut pstyle = ParagraphStyle::new();
@@ -704,7 +880,16 @@ fn build_paragraph(
     // a clone is cheap and shares the underlying provider (spike-proven shape).
     let mut builder = ParagraphBuilder::new(&pstyle, fonts.collection().clone());
     for span in &para.spans {
-        builder.push_style(&span_to_text_style(span));
+        // B.9: the stroke pass swaps each run's foreground for a stroked paint
+        // via `style_transform`; the fill pass (transform `None`) uses the run
+        // style as-is. Everything else (font, size, spacing, axes) is identical,
+        // so the stroke paragraphs lay out to the SAME glyph positions.
+        let base = span_to_text_style(span);
+        let style = match style_transform {
+            Some(t) => t(&base),
+            None => base,
+        };
+        builder.push_style(&style);
         // textCase: UPPER/LOWER/TITLE transform the string before shaping;
         // SMALL-CAPS leaves it untouched (handled via the `smcp` font feature in
         // `span_to_text_style`). The `_map` (glyph→source-code-unit) is for the
@@ -936,7 +1121,7 @@ mod tests {
             paragraphs: vec![bullet],
             ..Default::default()
         };
-        let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1);
+        let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1, None);
         // Body text is pushed right into the column past the gutter.
         assert_eq!(cached.x_origins[0], 24.0);
         let prefix = cached.prefixes[0].as_ref().expect("bullet prefix");
@@ -958,7 +1143,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1);
+        let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1, None);
         // The second paragraph's top is its first-paragraph height PLUS the gap.
         let first_height = cached.block_offsets[1] - 30.0;
         assert!(first_height > 0.0);
@@ -1005,7 +1190,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 7);
+        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 7, None);
 
         assert_eq!(cached.version, 7);
         assert_eq!(cached.box_w, 1000.0);
@@ -1023,7 +1208,7 @@ mod tests {
     #[test]
     fn empty_text_lays_out_to_zero_paragraphs() {
         let fonts = FontStore::with_bundled();
-        let cached = layout_text(&fonts, &TextData::default(), 500.0, f32::MAX, 1);
+        let cached = layout_text(&fonts, &TextData::default(), 500.0, f32::MAX, 1, None);
         assert!(cached.paragraphs.is_empty());
         assert_eq!(cached.total_height, 0.0);
     }
@@ -1042,8 +1227,8 @@ mod tests {
             )])],
             ..Default::default()
         };
-        let wide = layout_text(&fonts, &text, 2000.0, f32::MAX, 1);
-        let narrow = layout_text(&fonts, &text, 120.0, f32::MAX, 1);
+        let wide = layout_text(&fonts, &text, 2000.0, f32::MAX, 1, None);
+        let narrow = layout_text(&fonts, &text, 120.0, f32::MAX, 1, None);
         assert!(narrow.total_height > wide.total_height);
     }
 
@@ -1078,7 +1263,7 @@ mod tests {
         text.truncation = TextTruncation::Ending;
         text.max_lines = Some(2);
         // Tall box → height never limits; the maxLines cap drives the budget.
-        let cached = layout_text(&fonts, &text, 160.0, 1000.0, 1);
+        let cached = layout_text(&fonts, &text, 160.0, 1000.0, 1, None);
         assert_eq!(line_count(&cached), 2);
     }
 
@@ -1090,11 +1275,11 @@ mod tests {
         text.max_lines = None;
         // Lay out unbounded first to learn the per-line height, then pick a box
         // height that fits exactly 3 lines and assert the cut lands there.
-        let unbounded = layout_text(&fonts, &text, 160.0, f32::MAX, 1);
+        let unbounded = layout_text(&fonts, &text, 160.0, f32::MAX, 1, None);
         let line_h = unbounded.total_height / line_count(&unbounded) as f32;
         assert!(line_count(&unbounded) > 3, "needs to overflow 3 lines");
         let box_h = line_h * 3.0 + line_h * 0.5; // room for 3 lines, not 4
-        let cached = layout_text(&fonts, &text, 160.0, box_h, 1);
+        let cached = layout_text(&fonts, &text, 160.0, box_h, 1, None);
         assert_eq!(line_count(&cached), 3);
     }
 
@@ -1103,8 +1288,8 @@ mod tests {
         // truncation == None → box_h is irrelevant; a tiny box keeps every line.
         let fonts = FontStore::with_bundled();
         let text = long_paragraph();
-        let tall = layout_text(&fonts, &text, 160.0, f32::MAX, 1);
-        let tiny = layout_text(&fonts, &text, 160.0, 1.0, 1);
+        let tall = layout_text(&fonts, &text, 160.0, f32::MAX, 1, None);
+        let tiny = layout_text(&fonts, &text, 160.0, 1.0, 1, None);
         assert_eq!(line_count(&tall), line_count(&tiny));
     }
 
@@ -1116,7 +1301,7 @@ mod tests {
         let mut text = long_paragraph();
         text.truncation = TextTruncation::Ending;
         text.max_lines = None;
-        let cached = layout_text(&fonts, &text, 160.0, 0.0, 1);
+        let cached = layout_text(&fonts, &text, 160.0, 0.0, 1, None);
         assert_eq!(line_count(&cached), 1);
     }
 
@@ -1135,7 +1320,7 @@ mod tests {
         };
         text.truncation = TextTruncation::Ending;
         text.max_lines = Some(2);
-        let cached = layout_text(&fonts, &text, 400.0, 1000.0, 1);
+        let cached = layout_text(&fonts, &text, 400.0, 1000.0, 1, None);
         assert_eq!(cached.paragraphs.len(), 2);
     }
 }

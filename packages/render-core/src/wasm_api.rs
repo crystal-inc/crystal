@@ -52,8 +52,9 @@ use render_core::render::paint::{
 // Aliased to avoid colliding with the throwaway spike's `layout_text` import
 // just below (the spike is superseded by this production path but still lives).
 use render_core::render::text::{
-    layout_text as layout_text_node, layout_width, CachedText, TextLayoutProvider,
+    layout_text as layout_text_node, layout_width, CachedText, TextLayoutProvider, TextStroke,
 };
+use render_core::scene::paint_data::Paint as PaintData;
 // THROWAWAY phase-5 GATE-2 caret spike imports.
 use render_core::render::text_spike::{caret_rect_for_pos, layout_text, PAINT_ORIGIN_X, PAINT_ORIGIN_Y};
 use render_core::text::fonts::{FontFlags, FontStore};
@@ -801,7 +802,14 @@ fn layout_text_nodes(state: &mut RenderState) {
     // Collect the live text node ids + their layout inputs first (immutable pool
     // borrow), then build/refresh entries (mutable cache borrow) — the two
     // borrows don't overlap. version + box width are the staleness key.
-    let jobs: Vec<(u32, u64, f32, f32)> = state
+    // B.9: the v1 single text stroke (decision D15) is the FIRST visible stroke,
+    // extracted from the node's `Shape.strokes` (width + solid color). A gradient
+    // stroke on text is out of v1 scope — only `Paint::Solid` contributes a color;
+    // a non-solid first visible stroke yields `None` (no stroke painted). The
+    // stroke rides the node's text version (`version_of` bumps on any node edit,
+    // incl. a stroke change), so the existing staleness key already re-lays-out
+    // when the stroke changes — no extra key needed.
+    let jobs: Vec<(u32, u64, f32, f32, Option<TextStroke>)> = state
         .pool
         .ids()
         .filter_map(|id| state.pool.get(id).map(|s| (id, s)))
@@ -813,15 +821,32 @@ fn layout_text_nodes(state: &mut RenderState) {
         // the truncation height-fit budget, so it's part of the staleness key too.
         .map(|(id, s)| {
             let mode = s.text.as_ref().map(|t| t.auto_resize).unwrap_or_default();
-            (id, state.pool.version_of(id), layout_width(mode, s.w), s.h)
+            let stroke = s
+                .strokes
+                .iter()
+                .find(|st| st.visible && st.width > 0.0)
+                .and_then(|st| match &st.paint {
+                    PaintData::Solid { rgba } => Some(TextStroke {
+                        width: st.width,
+                        color: *rgba,
+                    }),
+                    _ => None,
+                });
+            (
+                id,
+                state.pool.version_of(id),
+                layout_width(mode, s.w),
+                s.h,
+                stroke,
+            )
         })
         .collect();
 
-    let live: std::collections::HashSet<u32> = jobs.iter().map(|(id, _, _, _)| *id).collect();
+    let live: std::collections::HashSet<u32> = jobs.iter().map(|(id, _, _, _, _)| *id).collect();
     // Drop cache entries for text nodes that left the scene (removed / kind-flipped).
     state.text_layout.retain(|id, _| live.contains(id));
 
-    for (id, version, box_w, box_h) in jobs {
+    for (id, version, box_w, box_h, stroke) in jobs {
         // Skip a fresh, same-box entry — the cache is hot for this node. Height is
         // part of the key so resizing a truncated box re-fits the ellipsis.
         if let Some(cached) = state.text_layout.get(&id) {
@@ -836,7 +861,7 @@ fn layout_text_nodes(state: &mut RenderState) {
         let Some(text) = shape.text.as_ref() else {
             continue;
         };
-        let cached = layout_text_node(&state.fonts, text, box_w, box_h, version);
+        let cached = layout_text_node(&state.fonts, text, box_w, box_h, version, stroke);
         state.text_layout.insert(id, cached);
     }
 }

@@ -78,6 +78,12 @@ mod metal_golden {
             .join("text_truncate.png")
     }
 
+    fn text_stroke_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("text_stroke.png")
+    }
+
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
     /// when no system-default Metal device is available (headless CI box).
     fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
@@ -347,6 +353,38 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_text_truncate: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// B.9: text STROKE via a stroked foreground paint (Penpot's technique, the
+    /// single v1 stroke per D15) AND a node-level drop shadow CAST BY THE GLYPHS.
+    /// Proves both: glyphs carry a visible black outline around an amber fill, and
+    /// a soft shadow sits behind the text node (the `paint_text_shadows` glyph-
+    /// shadow path, since a text node's box silhouette is None).
+    #[test]
+    fn golden_text_stroke() {
+        let Some(png) = render_offscreen(render_core::testing::draw_text_stroke) else {
+            eprintln!(
+                "golden_text_stroke: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = text_stroke_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_text_stroke: wrote baseline to {}", path.display());
             return;
         }
 
