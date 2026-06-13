@@ -37,6 +37,18 @@ import {
   IMAGE_FITS,
   HANDLE_FLAG_IN,
   HANDLE_FLAG_OUT,
+  TEXT_ALIGNS,
+  TEXT_CASES,
+  TEXT_DECORATIONS,
+  LINE_HEIGHT_UNITS,
+  LETTER_SPACING_UNITS,
+  VERTICAL_ALIGNS,
+  TEXT_TRUNCATIONS,
+  AUTO_RESIZE_MODES,
+  LIST_STYLES,
+  TEXT_CONTAINER_HEADER_SIZE,
+  TEXT_PARAGRAPH_HEADER_SIZE,
+  TEXT_SPAN_RECORD_SIZE,
 } from '../../src/render-core/generated/deltaLayoutV2';
 
 /** Reinterpret an f32 value as its unsigned 32-bit bit pattern. */
@@ -44,12 +56,9 @@ export function f32Bits(value: number): number {
   return new DataView(Float32Array.of(value).buffer).getUint32(0, true);
 }
 
-/** Lowercase kind string keyed by the kind byte. `text` (10) deliberately
- * EXCLUDED — the Rust reader rejects it (fail-fast on drift). */
+/** Lowercase kind string keyed by the kind byte (all kinds, incl. `text`). */
 const KIND_NAME_BY_BYTE: Record<number, string> = Object.fromEntries(
-  Object.entries(KINDS_V2)
-    .filter(([name]) => name !== 'text')
-    .map(([name, byte]) => [byte, name]),
+  Object.entries(KINDS_V2).map(([name, byte]) => [byte, name]),
 );
 
 const KNOWN_BLEND_BYTES = new Set<number>(Object.values(BLEND_MODES));
@@ -59,6 +68,16 @@ const KNOWN_ARROWHEAD_BYTES = new Set<number>(Object.values(ARROWHEADS));
 const KNOWN_VERTEX_BYTES = new Set<number>(Object.values(VERTEX_TYPES));
 const KNOWN_FILL_RULE_BYTES = new Set<number>(Object.values(FILL_RULES));
 const KNOWN_FIT_BYTES = new Set<number>(Object.values(IMAGE_FITS));
+const KNOWN_TEXT_ALIGN_BYTES = new Set<number>(Object.values(TEXT_ALIGNS));
+const KNOWN_TEXT_CASE_BYTES = new Set<number>(Object.values(TEXT_CASES));
+const KNOWN_TEXT_DECORATION_BYTES = new Set<number>(Object.values(TEXT_DECORATIONS));
+const KNOWN_LINE_HEIGHT_UNIT_BYTES = new Set<number>(Object.values(LINE_HEIGHT_UNITS));
+const KNOWN_LETTER_SPACING_UNIT_BYTES = new Set<number>(Object.values(LETTER_SPACING_UNITS));
+const KNOWN_VERTICAL_ALIGN_BYTES = new Set<number>(Object.values(VERTICAL_ALIGNS));
+const KNOWN_TEXT_TRUNCATION_BYTES = new Set<number>(Object.values(TEXT_TRUNCATIONS));
+const KNOWN_AUTO_RESIZE_BYTES = new Set<number>(Object.values(AUTO_RESIZE_MODES));
+const KNOWN_LIST_STYLE_BYTES = new Set<number>(Object.values(LIST_STYLES));
+const KNOWN_DECORATION_STYLE_BYTES = new Set<number>([0, 1, 2, 3]);
 
 function assertKnown(byte: number, known: ReadonlySet<number>, what: string): number {
   if (!known.has(byte)) throw new Error(`unknown ${what} byte ${byte}`);
@@ -137,6 +156,44 @@ export interface DecodedImageV2 {
   fit: number;
 }
 
+export interface DecodedSpanV2 {
+  fontId: number;
+  pmStart: number;
+  fontSize: number;
+  fontWeight: number;
+  color: number;
+  letterSpacing: number;
+  lineHeight: number;
+  lineHeightUnit: number;
+  letterSpacingUnit: number;
+  fontStyle: number;
+  textCase: number;
+  textDecoration: number;
+  decorationStyle: number;
+  decorationColor: number;
+  decorationThickness: number;
+  decorationOffset: number;
+  /** UTF-8 bytes decoded from the trailing blob slice. */
+  text: string;
+}
+
+export interface DecodedParagraphV2 {
+  textAlign: number;
+  listStyle: number;
+  paragraphSpacing: number;
+  paragraphIndent: number;
+  listLevel: number;
+  spans: DecodedSpanV2[];
+}
+
+export interface DecodedTextV2 {
+  autoResize: number;
+  verticalAlign: number;
+  textTruncation: number;
+  maxLines: number;
+  paragraphs: DecodedParagraphV2[];
+}
+
 /** A decoded v2 shape — mirror of the Rust `Shape` struct (all v2 fields). */
 export interface DecodedShapeV2 {
   id: number;
@@ -160,6 +217,7 @@ export interface DecodedShapeV2 {
   points: DecodedPointsV2 | null;
   path: DecodedPathV2 | null;
   image: DecodedImageV2 | null;
+  text: DecodedTextV2 | null;
   /** C.7 — interned variant id an instance snapshots (null for every other
    *  kind, and for an instance whose `_reserved` was 0). */
   instanceVariant: number | null;
@@ -417,6 +475,101 @@ function parseImage(c: Cursor): DecodedImageV2 {
   return { assetId, fit };
 }
 
+/**
+ * Parse the TEXT section: container header + per-paragraph [header + N span
+ * records], then a trailing UTF-8 blob the spans index into by accumulating
+ * `byteLen` in span order. Mirrors the encoder's layout exactly. Reads
+ * directly off `view` at the section's known fixed offsets (the spans precede
+ * the blob, so the sequential Cursor can't model it), then advances `c` past
+ * the whole section.
+ */
+function parseText(c: Cursor, view: DataView, blobDecoder: TextDecoder): DecodedTextV2 {
+  const base = c.pos;
+  let off = base;
+
+  const autoResize = assertKnown(view.getUint8(off + 0), KNOWN_AUTO_RESIZE_BYTES, 'autoResize');
+  const verticalAlign = assertKnown(view.getUint8(off + 1), KNOWN_VERTICAL_ALIGN_BYTES, 'verticalAlign');
+  const textTruncation = assertKnown(view.getUint8(off + 2), KNOWN_TEXT_TRUNCATION_BYTES, 'textTruncation');
+  // _pad u8 @3.
+  const maxLines = view.getInt32(off + 4, true);
+  const paragraphCount = view.getUint16(off + 8, true);
+  // _pad2 u16 @10.
+  off += TEXT_CONTAINER_HEADER_SIZE;
+
+  // Collect paragraph + span records first; the blob follows them.
+  const paragraphs: DecodedParagraphV2[] = [];
+  const spanByteLens: number[] = [];
+  for (let p = 0; p < paragraphCount; p++) {
+    const spanCount = view.getUint16(off + 0, true);
+    const textAlign = assertKnown(view.getUint8(off + 2), KNOWN_TEXT_ALIGN_BYTES, 'textAlign');
+    const listStyle = assertKnown(view.getUint8(off + 3), KNOWN_LIST_STYLE_BYTES, 'listStyle');
+    const paragraphSpacing = view.getFloat32(off + 4, true);
+    const paragraphIndent = view.getFloat32(off + 8, true);
+    const listLevel = view.getUint16(off + 12, true);
+    // _pad u16 @14.
+    off += TEXT_PARAGRAPH_HEADER_SIZE;
+
+    const spans: DecodedSpanV2[] = [];
+    for (let s = 0; s < spanCount; s++) {
+      const fontId = view.getUint32(off + 0, true);
+      const pmStart = view.getUint32(off + 4, true);
+      const byteLen = view.getUint32(off + 8, true);
+      const fontSize = view.getFloat32(off + 12, true);
+      const fontWeight = view.getUint32(off + 16, true);
+      const color = view.getUint32(off + 20, true);
+      const letterSpacing = view.getFloat32(off + 24, true);
+      const lineHeight = view.getFloat32(off + 28, true);
+      const lineHeightUnit = assertKnown(view.getUint8(off + 32), KNOWN_LINE_HEIGHT_UNIT_BYTES, 'lineHeightUnit');
+      const letterSpacingUnit = assertKnown(view.getUint8(off + 33), KNOWN_LETTER_SPACING_UNIT_BYTES, 'letterSpacingUnit');
+      const fontStyle = view.getUint8(off + 34);
+      const textCase = assertKnown(view.getUint8(off + 35), KNOWN_TEXT_CASE_BYTES, 'textCase');
+      const textDecoration = assertKnown(view.getUint8(off + 36), KNOWN_TEXT_DECORATION_BYTES, 'textDecoration');
+      const decorationStyle = assertKnown(view.getUint8(off + 37), KNOWN_DECORATION_STYLE_BYTES, 'decorationStyle');
+      // _pad u16 @38.
+      const decorationColor = view.getUint32(off + 40, true);
+      const decorationThickness = view.getFloat32(off + 44, true);
+      const decorationOffset = view.getFloat32(off + 48, true);
+      off += TEXT_SPAN_RECORD_SIZE;
+
+      spanByteLens.push(byteLen);
+      spans.push({
+        fontId,
+        pmStart,
+        fontSize,
+        fontWeight,
+        color,
+        letterSpacing,
+        lineHeight,
+        lineHeightUnit,
+        letterSpacingUnit,
+        fontStyle,
+        textCase,
+        textDecoration,
+        decorationStyle,
+        decorationColor,
+        decorationThickness,
+        decorationOffset,
+        text: '', // filled from the blob below
+      });
+    }
+    paragraphs.push({ textAlign, listStyle, paragraphSpacing, paragraphIndent, listLevel, spans });
+  }
+
+  // Slice each span's text out of the trailing blob, in span order.
+  let blobOff = off;
+  const flat = paragraphs.flatMap((p) => p.spans);
+  flat.forEach((span, i) => {
+    const len = spanByteLens[i] as number;
+    span.text = blobDecoder.decode(new Uint8Array(view.buffer, view.byteOffset + blobOff, len));
+    blobOff += len;
+  });
+
+  // Advance the section cursor past the header + records + blob.
+  c.skip(blobOff - base);
+
+  return { autoResize, verticalAlign, textTruncation, maxLines, paragraphs };
+}
+
 function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): DecodedShapeV2 {
   if (bodyEnd - bodyOff < UPSERT_CORE_SIZE) throw new Error('truncated v2 CORE block');
 
@@ -438,6 +591,7 @@ function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): Decod
   const points = (sectionMask & SECTION_BITS.points) !== 0 ? parsePoints(c) : null;
   const path = (sectionMask & SECTION_BITS.path) !== 0 ? parsePath(c) : null;
   const image = (sectionMask & SECTION_BITS.image) !== 0 ? parseImage(c) : null;
+  const text = (sectionMask & SECTION_BITS.text) !== 0 ? parseText(c, view, TEXT_BLOB_DECODER) : null;
   if (c.pos !== bodyEnd) {
     throw new Error(`bodyLen mismatch: parsed to ${c.pos}, declared end ${bodyEnd}`);
   }
@@ -475,9 +629,13 @@ function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): Decod
     points,
     path,
     image,
+    text,
     instanceVariant,
   };
 }
+
+/** Shared UTF-8 decoder for span blob slices. */
+const TEXT_BLOB_DECODER = new TextDecoder();
 
 /** Apply a single v2 delta buffer onto `pool` (BULK clears first). */
 export function applyDeltaV2ToPool(pool: DecodedPoolV2, buf: ArrayBuffer): void {
@@ -607,6 +765,39 @@ function imageJson(image: DecodedImageV2): string {
   return `{"asset_id":${image.assetId},"fit":${image.fit}}`;
 }
 
+function spanJson(span: DecodedSpanV2): string {
+  return (
+    `{"font_id":${span.fontId},"pm_start":${span.pmStart}` +
+    `,"font_size_bits":${f32Bits(span.fontSize)},"font_weight":${span.fontWeight}` +
+    `,"color":${span.color}` +
+    `,"letter_spacing_bits":${f32Bits(span.letterSpacing)},"letter_spacing_unit":${span.letterSpacingUnit}` +
+    `,"line_height_bits":${f32Bits(span.lineHeight)},"line_height_unit":${span.lineHeightUnit}` +
+    `,"font_style":${span.fontStyle},"text_case":${span.textCase}` +
+    `,"text_decoration":${span.textDecoration},"decoration_style":${span.decorationStyle}` +
+    `,"decoration_color":${span.decorationColor}` +
+    `,"decoration_thickness_bits":${f32Bits(span.decorationThickness)}` +
+    `,"decoration_offset_bits":${f32Bits(span.decorationOffset)}` +
+    `,"text":${JSON.stringify(span.text)}}`
+  );
+}
+
+function paragraphJson(p: DecodedParagraphV2): string {
+  return (
+    `{"text_align":${p.textAlign},"list_style":${p.listStyle}` +
+    `,"paragraph_spacing_bits":${f32Bits(p.paragraphSpacing)}` +
+    `,"paragraph_indent_bits":${f32Bits(p.paragraphIndent)},"list_level":${p.listLevel}` +
+    `,"spans":[${p.spans.map(spanJson).join(',')}]}`
+  );
+}
+
+function textJson(text: DecodedTextV2): string {
+  return (
+    `{"auto_resize":${text.autoResize},"vertical_align":${text.verticalAlign}` +
+    `,"text_truncation":${text.textTruncation},"max_lines":${text.maxLines}` +
+    `,"paragraphs":[${text.paragraphs.map(paragraphJson).join(',')}]}`
+  );
+}
+
 /**
  * Canonical compact JSON for one v2 shape — CORE keys first, then the paint
  * sections and the ordered child list. Must byte-match Rust's
@@ -636,6 +827,7 @@ function shapeToCanonicalJsonV2(pool: DecodedPoolV2, s: DecodedShapeV2): string 
     `,"points":${s.points !== null ? pointsJson(s.points) : 'null'}` +
     `,"path":${s.path !== null ? pathJson(s.path) : 'null'}` +
     `,"image":${s.image !== null ? imageJson(s.image) : 'null'}` +
+    `,"text":${s.text !== null ? textJson(s.text) : 'null'}` +
     `,"instance_variant":${s.instanceVariant !== null ? s.instanceVariant : 'null'}` +
     `,"children":[${pool.childrenOf(s.id).join(',')}]}`
   );

@@ -54,10 +54,10 @@ const channel = colorByte.map((b) => b / 255);
 // v2 arbitraries — every serializable kind + full paint sections
 // ---------------------------------------------------------------------------
 //
-// The v2 boundary serializes EVERY node type except `text` (skipped wholesale,
-// subtree included), with multi-paint fills/strokes, effects, points, paths
-// and image refs. These arbitraries cover that space; `text` IS generated so
-// the invariant exercises the subtree-skip.
+// The v2 boundary serializes EVERY node type (text included since phase 5),
+// with multi-paint fills/strokes, effects, points, paths, image refs and text
+// docs. These arbitraries cover that space; a `text` node rides on factory
+// defaults (one empty paragraph) so the invariant exercises the text section.
 
 const rgbaArb: fc.Arbitrary<RGBA> = fc.record({
   r: channel,
@@ -174,7 +174,7 @@ const imageArb: fc.Arbitrary<ImageComponent> = fc.record({
   fit: fc.constantFrom('fill' as const, 'contain' as const, 'cover' as const),
 });
 
-/** Every kind the v2 wire speaks, PLUS 'text' (skipped by the serializer). */
+/** Every kind the v2 wire speaks, including 'text'. */
 export type NodeKindV2 =
   | 'rect'
   | 'frame'
@@ -282,7 +282,8 @@ function specToNodeV2(spec: NodeSpecV2): BaseNode {
     appearance: { visible: spec.visible, opacity: spec.opacity, blendMode: spec.blendMode },
   };
   if (spec.kind === 'text') {
-    // Text rides on factory defaults — the serializer skips the subtree anyway.
+    // Text rides on factory defaults (one empty paragraph) — exercises the
+    // container header + an empty-span paragraph through the text section.
     return createNode('text', init);
   }
   if (spec.kind === 'frame' || spec.kind === 'section') {
