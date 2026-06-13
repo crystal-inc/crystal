@@ -48,6 +48,12 @@ mod metal_golden {
             .join("text_lineheight.png")
     }
 
+    fn text_decoration_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("text_decoration.png")
+    }
+
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
     /// when no system-default Metal device is available (headless CI box).
     fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
@@ -165,6 +171,36 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_text_lineheight: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// B.4: text decoration (underline / strike / combined) + sub-marks (style,
+    /// color, thickness) + the D5 offset overlay. Each variant must read
+    /// distinctly; the offset run's underline sits below the default baseline.
+    #[test]
+    fn golden_text_decoration() {
+        let Some(png) = render_offscreen(render_core::testing::draw_text_decoration) else {
+            eprintln!(
+                "golden_text_decoration: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = text_decoration_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_text_decoration: wrote baseline to {}", path.display());
             return;
         }
 
