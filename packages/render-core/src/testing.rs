@@ -183,6 +183,107 @@ pub fn draw_text_marks(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_text(canvas, &fonts, &cached, 12.0, 24.0, 0.0);
 }
 
+/// The B.3 line-height + alignment golden. Stacks four paragraphs to make both
+/// new behaviors visible: a px line-height block (roomy), a percent line-height
+/// block (roomy, less than px), an auto line-height block (tight font metrics),
+/// and a JUSTIFIED block in a fixed-width box (inter-word slack stretches every
+/// line but the last to both edges). Paragraphs 1–3 wrap to multiple lines (the
+/// box is narrow) so the per-line spacing difference between px/percent and auto
+/// is unmistakable. GPU-agnostic, runs the production layout-then-paint split.
+pub fn draw_text_lineheight(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+
+    // A span builder defaulting every field; callers set text + line height.
+    let span = |text: &str, line_height: f32, lh_unit: LineHeightUnit| TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: text.to_string(),
+        font_size: 16.0,
+        font_weight: 400,
+        color: 0x000000FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::Px,
+        line_height,
+        line_height_unit: lh_unit,
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+
+    let para = |align: TextAlign, span: TextSpan| TextParagraph {
+        align,
+        list_style: ListStyle::default(),
+        paragraph_spacing: 0.0,
+        paragraph_indent: 0.0,
+        list_level: 0,
+        spans: vec![span],
+    };
+
+    // The narrow box paragraphs 1–3 lay out into (wraps them to 2+ lines so the
+    // per-LINE spacing difference is visible within each block) AND the box the
+    // justified paragraph stretches across.
+    let box_w = 150.0_f32;
+
+    // Each paragraph is laid out into its OWN TextData so they get independent
+    // line heights; we stack them vertically by hand to control the gaps. The
+    // text is long enough to wrap so the intra-block line spacing shows.
+    let lh_px = TextData {
+        paragraphs: vec![para(
+            TextAlign::Left,
+            span("px line height wraps wide", 34.0, LineHeightUnit::Px),
+        )],
+        ..Default::default()
+    };
+    let lh_pct = TextData {
+        paragraphs: vec![para(
+            TextAlign::Left,
+            span("percent line height wraps", 170.0, LineHeightUnit::Percent),
+        )],
+        ..Default::default()
+    };
+    let lh_auto = TextData {
+        paragraphs: vec![para(
+            TextAlign::Left,
+            span("auto line height wraps tight", 0.0, LineHeightUnit::Auto),
+        )],
+        ..Default::default()
+    };
+    let justified = TextData {
+        paragraphs: vec![para(
+            TextAlign::Justify,
+            span("justify stretches lines to both edges", 0.0, LineHeightUnit::Auto),
+        )],
+        ..Default::default()
+    };
+
+    let cached_px = layout_text(&fonts, &lh_px, box_w, 1);
+    let cached_pct = layout_text(&fonts, &lh_pct, box_w, 1);
+    let cached_auto = layout_text(&fonts, &lh_auto, box_w, 1);
+    let cached_just = layout_text(&fonts, &justified, box_w, 1);
+
+    // Stack them top-to-bottom, each starting just below the previous block.
+    let x = 8.0_f32;
+    let mut y = 4.0_f32;
+    for cached in [&cached_px, &cached_pct, &cached_auto, &cached_just] {
+        paint_text(canvas, &fonts, cached, x, y, 0.0);
+        y += cached.total_height + 6.0;
+    }
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity
