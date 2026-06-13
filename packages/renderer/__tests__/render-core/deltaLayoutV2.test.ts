@@ -176,7 +176,11 @@ describe('delta layout v2', () => {
     expect(CHROME_MEASURE_LINE_OFFSETS.x1).toBe(0);
     expect(CHROME_MEASURE_LINE_OFFSETS.x2).toBe(8);
     expect(CHROME_MEASURE_LINE_OFFSETS.flags).toBe(16);
-    expect(CHROME_MEASURE_LINE_FLAGS).toEqual({ START_TICK: 0x01, END_TICK: 0x02 });
+    expect(CHROME_MEASURE_LINE_FLAGS).toEqual({
+      START_TICK: 0x01,
+      END_TICK: 0x02,
+      EQUAL_MARK: 0x04,
+    });
     expect(CHROME_CORNER_HANDLE_OFFSETS.rotation).toBe(16);
     expect(CHROME_CORNER_HANDLE_OFFSETS.r0).toBe(20);
     expect(CHROME_CORNER_HANDLE_OFFSETS.r3).toBe(32);

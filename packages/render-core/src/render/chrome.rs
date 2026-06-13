@@ -63,6 +63,13 @@ const PATH_HANDLE_RADIUS_PX: f32 = 3.0;
 /// Live-measurement dimension-line perpendicular end-tick half-length in CSS px
 /// (× dpr). A short cap at each measured edge, Figma-style.
 const MEASURE_TICK_PX: f32 = 4.0;
+/// Equal-spacing `=` marker: each of the two parallel ticks is `2 *
+/// EQUAL_MARK_HALF_PX` long (CSS px × dpr), running ALONG the segment.
+const EQUAL_MARK_HALF_PX: f32 = 3.0;
+/// Equal-spacing `=` marker: the perpendicular offset of each of the two ticks
+/// from the segment center (CSS px × dpr) — so the two ticks sit `2 *
+/// EQUAL_MARK_GAP_PX` apart.
+const EQUAL_MARK_GAP_PX: f32 = 2.0;
 
 /// Per-corner inward diagonal directions: TL, TR, BR, BL. Mirrors the TS
 /// `INWARD_DIRS`.
@@ -514,6 +521,28 @@ fn draw_measure_lines(canvas: &Canvas, lines: &[ChromeMeasureLine], vp: &Viewpor
                     (x2 + px * tick, y2 + py * tick),
                     &paint,
                 );
+            }
+
+            // Equal-spacing affordance (7c.3): a small `=` marker at the segment
+            // midpoint — two short parallel ticks running ALONG the segment,
+            // offset to either side of its perpendicular center. Constant
+            // on-screen size at any zoom (device-space px). The unit vectors are
+            // `(dx/len, dy/len)` (along) and `(px, py)` (perpendicular).
+            if line.equal_mark {
+                let (ax, ay) = (dx / len, dy / len);
+                let mx = (x1 + x2) * 0.5;
+                let my = (y1 + y2) * 0.5;
+                let half = EQUAL_MARK_HALF_PX * dpr;
+                let off = EQUAL_MARK_GAP_PX * dpr;
+                for s in [-off, off] {
+                    let cx = mx + px * s;
+                    let cy = my + py * s;
+                    canvas.draw_line(
+                        (cx - ax * half, cy - ay * half),
+                        (cx + ax * half, cy + ay * half),
+                        &paint,
+                    );
+                }
             }
         }
     }

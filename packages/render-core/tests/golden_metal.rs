@@ -144,6 +144,18 @@ mod metal_golden {
             .join("chrome_measure.png")
     }
 
+    fn chrome_equal_spacing_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("chrome_equal_spacing.png")
+    }
+
+    fn chrome_alt_measure_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("chrome_alt_measure.png")
+    }
+
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
     /// when no system-default Metal device is available (headless CI box).
     fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
@@ -784,6 +796,68 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_chrome_measure: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// Equal-spacing affordance (7c.3): a dragged box centered between two
+    /// neighbors so its two X gaps equalize — the matched red segments + the small
+    /// `=` markers at each midpoint. COMPUTE lives in the engine
+    /// (`computeEqualSpacing`, TS-unit-tested); this proves the render.
+    #[test]
+    fn golden_chrome_equal_spacing() {
+        let Some(png) = render_offscreen(render_core::testing::draw_chrome_equal_spacing) else {
+            eprintln!(
+                "golden_chrome_equal_spacing: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = chrome_equal_spacing_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_chrome_equal_spacing: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// Alt/Option measure-on-hover (7c.3): a selected box + a hovered box offset
+    /// diagonally, with the red H + V dimension lines spanning the two gaps + the
+    /// distance numbers. COMPUTE lives in the engine (`computeAltMeasure`,
+    /// TS-unit-tested); this proves the render.
+    #[test]
+    fn golden_chrome_alt_measure() {
+        let Some(png) = render_offscreen(render_core::testing::draw_chrome_alt_measure) else {
+            eprintln!(
+                "golden_chrome_alt_measure: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = chrome_alt_measure_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_chrome_alt_measure: wrote baseline to {}", path.display());
             return;
         }
 

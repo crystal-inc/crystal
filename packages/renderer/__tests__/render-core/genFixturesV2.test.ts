@@ -565,8 +565,8 @@ function buildText(): Fixture {
 /**
  * `chrome` — the chrome CHANNEL fixture (a SEPARATE wire from the scene delta).
  * Encodes a known `FlatChromeState` (a marquee + 2 snap lines + a label "Frame 1"
- * + a cursor "Ann" + a corner-handle record + a path-vertex record + a measure
- * line) via the TS
+ * + a cursor "Ann" + a corner-handle record + a path-vertex record + two measure
+ * lines, the second carrying the 7c.3 equalMark flag) via the TS
  * `serializeChrome` encoder. The Rust `chrome_roundtrip` integration test reads
  * these bytes,
  * `decode_chrome`s them,
@@ -614,6 +614,9 @@ function buildChromeState(): FlatChromeState {
     ],
     measureLines: [
       { x1: 50, y1: 60, x2: 150, y2: 60, startTick: true, endTick: true },
+      // An equal-spacing segment (7c.3): the equalMark flag bit set — pins the
+      // TS-write ↔ Rust-decode of the new bit cross-language.
+      { x1: 50, y1: 80, x2: 150, y2: 80, startTick: true, endTick: false, equalMark: true },
     ],
     selectionColor: 0x0d99ffff,
     primaryColor: 0x7b61ffff,

@@ -173,6 +173,12 @@ export interface FlatMeasureLine {
   y2: number;
   startTick: boolean;
   endTick: boolean;
+  /**
+   * Equal-spacing affordance (7c.3): when set, the render-core pass draws a small
+   * `=` marker at the segment midpoint — Figma's "distribute evenly" cue for gaps
+   * that have equalized during a drag. Optional (defaults to false on the wire).
+   */
+  equalMark?: boolean;
 }
 
 /** The full chrome snapshot for one frame — mirrors the Rust `ChromeState`. */
@@ -414,6 +420,7 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     let recFlags = 0;
     if (ml.startTick) recFlags |= CHROME_MEASURE_LINE_FLAGS.START_TICK;
     if (ml.endTick) recFlags |= CHROME_MEASURE_LINE_FLAGS.END_TICK;
+    if (ml.equalMark) recFlags |= CHROME_MEASURE_LINE_FLAGS.EQUAL_MARK;
     view.setUint8(off + CHROME_MEASURE_LINE_OFFSETS.flags, recFlags);
     // _pad u8x3 stays zero.
     off += CHROME_MEASURE_LINE_RECORD_SIZE;

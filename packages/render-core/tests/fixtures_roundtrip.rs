@@ -245,9 +245,11 @@ fn chrome_roundtrip() {
         }
     );
 
-    // Live-measurement dimension line: PURE WORLD segment + both end-ticks (the TS
-    // collector emits the segment; the distance NUMBER rides the label path).
-    assert_eq!(chrome.measure_lines.len(), 1);
+    // Live-measurement dimension lines: PURE WORLD segments (the TS collector
+    // emits the segment; the distance NUMBER rides the label path). Line 0 = a
+    // plain drag gap (both end-ticks, no equal mark); line 1 = a 7c.3
+    // equal-spacing segment carrying the new equalMark flag bit.
+    assert_eq!(chrome.measure_lines.len(), 2);
     assert_eq!(
         chrome.measure_lines[0],
         ChromeMeasureLine {
@@ -257,6 +259,19 @@ fn chrome_roundtrip() {
             y2: 60.0,
             start_tick: true,
             end_tick: true,
+            equal_mark: false,
+        }
+    );
+    assert_eq!(
+        chrome.measure_lines[1],
+        ChromeMeasureLine {
+            x1: 50.0,
+            y1: 80.0,
+            x2: 150.0,
+            y2: 80.0,
+            start_tick: true,
+            end_tick: false,
+            equal_mark: true,
         }
     );
 }

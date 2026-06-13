@@ -296,6 +296,7 @@ pub const CHROME_PATH_VERTEX_FLAG_HAS_IN: u8 = 0x01;
 pub const CHROME_PATH_VERTEX_FLAG_HAS_OUT: u8 = 0x02;
 pub const CHROME_MEASURE_LINE_FLAG_START_TICK: u8 = 0x01;
 pub const CHROME_MEASURE_LINE_FLAG_END_TICK: u8 = 0x02;
+pub const CHROME_MEASURE_LINE_FLAG_EQUAL_MARK: u8 = 0x04;
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 pub const HANDLE_FLAG_IN: u8 = 1;

@@ -374,6 +374,7 @@ export const CHROME_PATH_VERTEX_FLAGS = {
 export const CHROME_MEASURE_LINE_FLAGS = {
   START_TICK: 0x01,
   END_TICK: 0x02,
+  EQUAL_MARK: 0x04,
 } as const;
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).

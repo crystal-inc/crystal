@@ -1579,6 +1579,7 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
                 y2: 70.0,
                 start_tick: true,
                 end_tick: true,
+                equal_mark: false,
             },
             // TOP gap: sibling bottom at y=14 → dragged top at y=50, at x=69.
             ChromeMeasureLine {
@@ -1588,6 +1589,7 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
                 y2: 50.0,
                 start_tick: true,
                 end_tick: true,
+                equal_mark: false,
             },
             // RIGHT gap: dragged right at x=94 → a neighbor left edge at x=110, at y=70.
             ChromeMeasureLine {
@@ -1597,12 +1599,177 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
                 y2: 70.0,
                 start_tick: true,
                 end_tick: true,
+                equal_mark: false,
             },
         ],
         labels: vec![
             number(29.0, 70.0, "30"),  // left gap midpoint
             number(69.0, 32.0, "36"),  // top gap midpoint
             number(102.0, 70.0, "16"), // right gap midpoint
+        ],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 0,
+        ..ChromeState::default()
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts);
+}
+
+/// Render the equal-spacing affordance (7c.3) for a golden: a dragged box centered
+/// between two neighbors so its two X gaps equalize. The matched gaps draw as red
+/// `equal_mark` measure lines (segment + end-ticks + the small `=` at midpoint),
+/// each with its red distance number. Mirrors `draw_chrome_measure`'s setup. COMPUTE
+/// is the engine's `computeEqualSpacing` (TS-unit-tested); this is render-only.
+pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::paint::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeMeasureLine, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // Dragged box left=70 right=110 (40 wide), top=50 bottom=90, at y-center=70.
+    let dragged = ChromeBox { x: 70.0, y: 50.0, w: 40.0, h: 40.0, rotation: 0.0 };
+    // Left neighbor right edge = 40 → left gap 30. Right neighbor left edge = 140 →
+    // right gap 30. Gaps equal → both matched.
+    let number = |mx: f32, my: f32, text: &str| ChromeLabel {
+        bbox: ChromeBox { x: mx, y: my, w: 0.0, h: 0.0, rotation: 0.0 },
+        font_size: 11.0,
+        color: 0xFF0000FF,
+        selected: false,
+        hovered: false,
+        text: text.to_string(),
+    };
+
+    let chrome = ChromeState {
+        selection: vec![crate::scene::chrome_state::ChromeSelection {
+            bbox: dragged.clone(),
+            is_component: false,
+            is_primary: true,
+            show_handles: false,
+            is_drop_target: false,
+            handle_mask: 0,
+        }],
+        measure_lines: vec![
+            // Left equal gap: 40 → 70 at y=70, with the `=` marker.
+            ChromeMeasureLine {
+                x1: 40.0,
+                y1: 70.0,
+                x2: 70.0,
+                y2: 70.0,
+                start_tick: true,
+                end_tick: true,
+                equal_mark: true,
+            },
+            // Right equal gap: 110 → 140 at y=70, with the `=` marker.
+            ChromeMeasureLine {
+                x1: 110.0,
+                y1: 70.0,
+                x2: 140.0,
+                y2: 70.0,
+                start_tick: true,
+                end_tick: true,
+                equal_mark: true,
+            },
+        ],
+        labels: vec![
+            number(55.0, 70.0, "30"),  // left gap midpoint
+            number(125.0, 70.0, "30"), // right gap midpoint
+        ],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 0,
+        ..ChromeState::default()
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts);
+}
+
+/// Render Alt/Option measure-on-hover (7c.3) for a golden: a selected box + a
+/// hovered box offset diagonally, with the red H + V dimension lines spanning the
+/// two gaps + their distance numbers (plain measure lines, no `=` mark). COMPUTE is
+/// the engine's `computeAltMeasure` (TS-unit-tested); this is render-only.
+pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::paint::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeMeasureLine, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // Selected box left=20 right=60 top=20 bottom=60 (center 40,40).
+    let selected = ChromeBox { x: 20.0, y: 20.0, w: 40.0, h: 40.0, rotation: 0.0 };
+    // Hovered box left=100 right=140 top=110 bottom=150 (right + below).
+    let hovered = ChromeBox { x: 100.0, y: 110.0, w: 40.0, h: 40.0, rotation: 0.0 };
+    // H gap = 100 - 60 = 40 at selected center-y = 40. V gap = 110 - 60 = 50 at
+    // selected center-x = 40.
+
+    let number = |mx: f32, my: f32, text: &str| ChromeLabel {
+        bbox: ChromeBox { x: mx, y: my, w: 0.0, h: 0.0, rotation: 0.0 },
+        font_size: 11.0,
+        color: 0xFF0000FF,
+        selected: false,
+        hovered: false,
+        text: text.to_string(),
+    };
+
+    let outline = |bbox: ChromeBox, primary: bool| crate::scene::chrome_state::ChromeSelection {
+        bbox,
+        is_component: false,
+        is_primary: primary,
+        show_handles: false,
+        is_drop_target: false,
+        handle_mask: 0,
+    };
+
+    let chrome = ChromeState {
+        selection: vec![outline(selected.clone(), true), outline(hovered.clone(), false)],
+        measure_lines: vec![
+            // H dimension line: selected.right(60) → hovered.left(100) at y=40.
+            ChromeMeasureLine {
+                x1: 60.0,
+                y1: 40.0,
+                x2: 100.0,
+                y2: 40.0,
+                start_tick: true,
+                end_tick: true,
+                equal_mark: false,
+            },
+            // V dimension line: selected.bottom(60) → hovered.top(110) at x=40.
+            ChromeMeasureLine {
+                x1: 40.0,
+                y1: 60.0,
+                x2: 40.0,
+                y2: 110.0,
+                start_tick: true,
+                end_tick: true,
+                equal_mark: false,
+            },
+        ],
+        labels: vec![
+            number(80.0, 40.0, "40"), // H gap midpoint
+            number(40.0, 85.0, "50"), // V gap midpoint
         ],
         selection_color: 0x0D99FFFF,
         primary_color: 0x9747FFFF,
