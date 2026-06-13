@@ -54,13 +54,14 @@ use render_core::render::paint::{
 use render_core::render::text::{
     caret_rect_for as caret_rect_query, layout_text as layout_text_node, layout_width,
     pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query,
-    serialize_layout_snapshot, CachedText, TextLayoutProvider, TextStroke,
+    serialize_layout_snapshot, text_extents as text_extents_query, CachedText, TextLayoutProvider,
+    TextStroke,
 };
 use render_core::scene::paint_data::{AutoResize, VerticalAlign};
 use render_core::scene::paint_data::Paint as PaintData;
 // THROWAWAY phase-5 GATE-2 caret spike imports.
 use render_core::render::text_spike::{caret_rect_for_pos, layout_text, PAINT_ORIGIN_X, PAINT_ORIGIN_Y};
-use render_core::text::fonts::{FontFlags, FontStore};
+use render_core::text::fonts::{measure_label_width, FontFlags, FontStore};
 use render_core::render::{
     paint_tile, run_frame, run_reindex, snapshot_variant, Clock, FrameType, Viewport,
 };
@@ -1927,4 +1928,67 @@ pub extern "C" fn text_layout_snapshot(id: u32) -> *const u8 {
 pub extern "C" fn text_layout_snapshot_len(_id: u32) -> usize {
     // SAFETY: single-threaded read of the static buffer's length.
     unsafe { (*&raw const TEXT_SNAPSHOT_BUF).len() }
+}
+
+// ──────────────────── PRODUCTION READ-BACKS — EXTENTS + LABEL (C.2) ──────────
+//
+// Two ADDITIVE read-backs the flip-time consumers need, both off cached state
+// (no layout): `text_extents` (a laid-out text node's size, for the auto-resize
+// box-fit at the flip) and `measure_label` (the rendered width of a one-line
+// label string, for the container-label collision avoidance, spec §14.4). Like
+// C.1 these are pure reads — they never relayout and never touch the live editor.
+
+/// Static return buffer for `text_extents` — packed `[content_width, total_height]`,
+/// 2 LE f32. Matches C.1's static-buffer-plus-pointer convention (`caret_rect_for`).
+static mut TEXT_EXTENTS_BUF: [f32; 2] = [0.0; 2];
+
+/// Laid-out extents (packed `[content_width, total_height]`, 2×f32 LE) for text
+/// node `id`'s cached layout. A cache miss (node not a laid-out text node this
+/// frame) returns `[0, 0]`. The flip-time `TextAutoResize` reads this to size
+/// auto-width / auto-height boxes.
+#[no_mangle]
+pub extern "C" fn text_extents(id: u32) -> *const u8 {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            let (w, h) = match state.text_layout.get(&id) {
+                Some(cached) => text_extents_query(cached),
+                None => (0.0, 0.0),
+            };
+            unsafe {
+                TEXT_EXTENTS_BUF = [w, h];
+            }
+        } else {
+            unsafe {
+                TEXT_EXTENTS_BUF = [0.0, 0.0];
+            }
+        }
+    });
+    // SAFETY: single-threaded; the static outlives the call, JS reads 8 bytes
+    // synchronously before the next `text_extents` overwrites it. `&raw const`
+    // reads the address without forming a reference to the mutable static.
+    (&raw const TEXT_EXTENTS_BUF) as *const u8
+}
+
+/// Rendered width of the UTF-8 label string at `[ptr, len)` measured with the
+/// bundled Inter at `font_size` (device units). Single-line advance width via
+/// `SkFont::measure_str` — no SkParagraph layout. Returns 0.0 on a null/empty
+/// string, non-positive `font_size`, or a missing bundled Inter typeface.
+///
+/// # Safety
+/// `ptr`/`len` must describe a valid UTF-8 byte range in the WASM heap for the
+/// duration of the call (JS writes it via HEAPU8 before calling). Invalid UTF-8
+/// is replaced lossily.
+#[no_mangle]
+pub extern "C" fn measure_label(ptr: *const u8, len: usize, font_size: f32) -> f32 {
+    if ptr.is_null() || len == 0 {
+        return 0.0;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let text = String::from_utf8_lossy(bytes);
+    STATE.with(|s| {
+        s.borrow()
+            .as_ref()
+            .and_then(|state| state.fonts.inter_typeface().map(|tf| measure_label_width(tf, &text, font_size)))
+            .unwrap_or(0.0)
+    })
 }
