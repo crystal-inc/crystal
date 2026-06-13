@@ -51,7 +51,7 @@ export interface RenderCoreModule {
   _register_asset: (id: number, ptr: number, len: number) => void;
   _unregister_asset: (id: number) => void;
   // THROWAWAY phase-5 GATE-2 caret spike exports.
-  _spike_set_text: (ptr: number, len: number) => void;
+  _spike_set_text: (ptr: number, len: number, dpr: number) => void;
   /** Returns a byte pointer to a static [x, y, height] packed as 3 LE f32. */
   _spike_caret_rect: (pos: number) => number;
 }
@@ -155,11 +155,11 @@ export async function loadRenderCore(canvas: HTMLCanvasElement): Promise<LoadedR
       module._free(ptr);
     },
     unregisterAsset: (assetId) => module._unregister_asset(assetId),
-    spikeSetText: (text: string) => {
+    spikeSetText: (text: string, dpr: number) => {
       const bytes = new TextEncoder().encode(text);
       const ptr = module._malloc(Math.max(bytes.length, 1));
       module.HEAPU8.set(bytes, ptr);
-      module._spike_set_text(ptr, bytes.length);
+      module._spike_set_text(ptr, bytes.length, dpr);
       module._free(ptr);
     },
     spikeCaretRect: (pos: number) => {
