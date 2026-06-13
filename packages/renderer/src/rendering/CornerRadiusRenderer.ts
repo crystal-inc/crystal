@@ -3,51 +3,28 @@ import { Container, Graphics } from 'pixi.js';
 import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
-import { screenDistanceToWorld, type Point } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
-import {
-  CORNER_RADIUS_HANDLE_RADIUS,
-  CORNER_RADIUS_HANDLE_HIT,
-  CORNER_RADIUS_MIN_SIZE,
-} from '../config';
+import { CORNER_RADIUS_HANDLE_RADIUS, CORNER_RADIUS_MIN_SIZE } from '../config';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../core/effectiveTransform';
+import {
+  cornerHandleScreenPositions,
+  hitTestCornerHandles,
+  type CornerHandleScreenInfo,
+  type CornerIndex,
+  type CornerRadiusHit,
+} from '../interactions/helpers/chromeHitTest';
 
-export type CornerIndex = 0 | 1 | 2 | 3;
-
-export interface CornerRadiusHit {
-  type: 'cornerRadius';
-  cornerIndex: CornerIndex;
-}
-
-interface CornerHandleInfo {
-  cornerIndex: CornerIndex;
-  screenX: number;
-  screenY: number;
-}
-
-/** Inward diagonal directions per corner: TL, TR, BR, BL */
-const INWARD_DIRS: [Point, Point, Point, Point] = [
-  { x: 1, y: 1 },
-  { x: -1, y: 1 },
-  { x: -1, y: -1 },
-  { x: 1, y: -1 },
-];
-
-/** Corner positions as fractions of (width, height): TL, TR, BR, BL */
-const CORNER_FRACS: [Point, Point, Point, Point] = [
-  { x: 0, y: 0 },
-  { x: 1, y: 0 },
-  { x: 1, y: 1 },
-  { x: 0, y: 1 },
-];
-
-const MIN_HANDLE_OFFSET = 16;
+// Re-export the corner-radius hit types from their new home so existing callers
+// (e.g. CornerRadiusInteraction) keep importing them from here — the offset +
+// hit-test math itself now lives in `interactions/helpers/chromeHitTest.ts`,
+// shared with the render-core chrome pass's collect step.
+export type { CornerIndex, CornerRadiusHit };
 
 export class CornerRadiusRenderer extends BaseRenderer {
   readonly name = 'cornerRadius';
   readonly container = new Container();
   private graphics!: Graphics;
-  private handles: CornerHandleInfo[] = [];
+  private handles: CornerHandleScreenInfo[] = [];
   private transformActive = false;
 
   init(context: EngineContext): void {
@@ -94,11 +71,6 @@ export class CornerRadiusRenderer extends BaseRenderer {
     if (screenW < CORNER_RADIUS_MIN_SIZE || screenH < CORNER_RADIUS_MIN_SIZE) return;
 
     const world = getEffectiveWorldTransform(graph, this.context.worldTransformCache, this.context.presence, id);
-    const cx = (world.x + width / 2) * viewport.scale + viewport.x;
-    const cy = (world.y + height / 2) * viewport.scale + viewport.y;
-    const rad = (world.rotation * Math.PI) / 180;
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
 
     const presenceOverride = this.context.presence.getLocalPresence()?.overrides.get(id);
     const cr = presenceOverride?.cornerRadius
@@ -107,39 +79,28 @@ export class CornerRadiusRenderer extends BaseRenderer {
     const radii: [number, number, number, number] = Array.isArray(cr)
       ? cr
       : [cr, cr, cr, cr];
-    const maxRadius = Math.min(width, height) / 2;
 
-    for (let i = 0; i < 4; i++) {
-      const r = Math.min(radii[i as CornerIndex], maxRadius);
-      const offset = Math.max(r, screenDistanceToWorld(MIN_HANDLE_OFFSET, viewport));
+    // Single source of truth for the inset offset + screen placement, shared with
+    // the render-core chrome pass's hit-test (`chromeHitTest.ts`).
+    this.handles = cornerHandleScreenPositions({
+      x: world.x,
+      y: world.y,
+      width,
+      height,
+      rotation: world.rotation,
+      radii,
+      viewport,
+    });
 
-      const cornerFrac = CORNER_FRACS[i]!;
-      const inwardDir = INWARD_DIRS[i]!;
-      const cornerX = (cornerFrac.x - 0.5) * width;
-      const cornerY = (cornerFrac.y - 0.5) * height;
-      const localX = cornerX + inwardDir.x * offset;
-      const localY = cornerY + inwardDir.y * offset;
-
-      const screenX = cx + (localX * cos - localY * sin) * viewport.scale;
-      const screenY = cy + (localX * sin + localY * cos) * viewport.scale;
-
-      this.graphics.circle(screenX, screenY, CORNER_RADIUS_HANDLE_RADIUS);
+    for (const handle of this.handles) {
+      this.graphics.circle(handle.screenX, handle.screenY, CORNER_RADIUS_HANDLE_RADIUS);
       this.graphics.fill({ color: '#ffffff' });
       this.graphics.stroke({ color: selectionColor, width: 1 });
-
-      this.handles.push({ cornerIndex: i as CornerIndex, screenX, screenY });
     }
   }
 
   hitTest(screenX: number, screenY: number): CornerRadiusHit | null {
-    for (const handle of this.handles) {
-      const dx = screenX - handle.screenX;
-      const dy = screenY - handle.screenY;
-      if (dx * dx + dy * dy <= CORNER_RADIUS_HANDLE_HIT * CORNER_RADIUS_HANDLE_HIT) {
-        return { type: 'cornerRadius', cornerIndex: handle.cornerIndex };
-      }
-    }
-    return null;
+    return hitTestCornerHandles(screenX, screenY, this.handles);
   }
 
   destroy(): void {

@@ -114,6 +114,12 @@ mod metal_golden {
             .join("chrome_selection_full.png")
     }
 
+    fn chrome_corner_radius_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("chrome_corner_radius.png")
+    }
+
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
     /// when no system-default Metal device is available (headless CI box).
     fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
@@ -581,6 +587,42 @@ mod metal_golden {
             std::fs::write(&path, &png).expect("write golden");
             eprintln!(
                 "golden_chrome_selection_full: wrote baseline to {}",
+                path.display()
+            );
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// 7b.3: the CORNER-RADIUS chrome pass — the four inset white circles dragged
+    /// to round a rect's corners. Renders an axis-aligned rounded rect (uniform
+    /// radius) + a rotated one (per-corner radii, one falling back to the 16px
+    /// floor) via the production `paint_chrome` at dpr 2 and compares against the
+    /// committed golden. Proves: the per-corner inset math is render-side, the
+    /// circles are constant device-px, and they follow the box rotation.
+    #[test]
+    fn golden_chrome_corner_radius() {
+        let Some(png) = render_offscreen(render_core::testing::draw_chrome_corner_radius) else {
+            eprintln!(
+                "golden_chrome_corner_radius: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = chrome_corner_radius_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!(
+                "golden_chrome_corner_radius: wrote baseline to {}",
                 path.display()
             );
             return;

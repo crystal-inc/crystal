@@ -1059,6 +1059,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             color: 0xFF6B00FF, // orange, opaque
             name: "Ann".to_string(),
         }],
+        corner_handles: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1162,6 +1163,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
             text: "130 × 100".to_string(),
         }],
         cursors: vec![],
+        corner_handles: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1206,6 +1208,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         hover: Some(ChromeBox { x: 16.0, y: 16.0, w: 64.0, h: 40.0, rotation: 0.0 }),
         labels: vec![],
         cursors: vec![],
+        corner_handles: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1219,9 +1222,64 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         hover: Some(ChromeBox { x: 60.0, y: 70.0, w: 56.0, h: 34.0, rotation: 0.52 }),
         labels: vec![],
         cursors: vec![],
+        corner_handles: vec![],
         selection_color: 0x0D99FFFF,
         primary_color: 0x9747FFFF,
         theme: 1,
+    };
+    paint_chrome(canvas, &rotated, &viewport, &fonts);
+}
+
+/// 7b.3: the CORNER-RADIUS chrome — the four inset circles you drag to round a
+/// rect's corners. Paints TWO `ChromeCornerHandles` via the production
+/// `paint_chrome` at dpr 2: an axis-aligned rounded rect (uniform radius 20) and
+/// a rotated one (per-corner radii) to prove the inset math + box rotation. No
+/// selection box is drawn here — the gating (single node + cornerRadius + ≥40px)
+/// lives TS-side in `collectCornerHandlesChrome`; here we feed the handles
+/// directly. EXPECT: four small white circles inset into each rect's corners.
+pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::paint::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeCornerHandles, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world boxes ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // Axis-aligned rounded rect, uniform radius 20.
+    let upright = ChromeState {
+        corner_handles: vec![ChromeCornerHandles {
+            bbox: ChromeBox { x: 16.0, y: 16.0, w: 80.0, h: 56.0, rotation: 0.0 },
+            radii: [20.0, 20.0, 20.0, 20.0],
+        }],
+        selection_color: 0x0D99FFFF, // chrome blue
+        primary_color: 0x9747FFFF,
+        theme: 1,
+        ..ChromeState::default()
+    };
+    paint_chrome(canvas, &upright, &viewport, &fonts);
+
+    // Rotated rect with per-corner radii — TL near zero (handle falls back to the
+    // 16px floor), the rest larger.
+    let rotated = ChromeState {
+        corner_handles: vec![ChromeCornerHandles {
+            bbox: ChromeBox { x: 56.0, y: 86.0, w: 72.0, h: 48.0, rotation: 0.42 },
+            radii: [0.0, 12.0, 24.0, 18.0],
+        }],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 1,
+        ..ChromeState::default()
     };
     paint_chrome(canvas, &rotated, &viewport, &fonts);
 }

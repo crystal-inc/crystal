@@ -50,7 +50,38 @@ describe('buildChromeState', () => {
     expect(state.hover).toBeNull();
     expect(state.labels).toEqual([]);
     expect(state.cursors).toEqual([]);
+    expect(state.cornerHandles).toEqual([]);
     expect(state.marquee).toBeNull();
+  });
+
+  it('defaults cornerHandles to empty when the input is omitted', () => {
+    const state = buildChromeState({
+      selection: null,
+      hover: null,
+      marquee: null,
+      snapLines: [],
+      theme: 'light',
+      selectionColor: 0,
+      primaryColor: 0,
+    });
+    expect(state.cornerHandles).toEqual([]);
+  });
+
+  it('forwards precomputed corner-radius handles onto the state', () => {
+    const cornerHandles = [
+      { x: 10, y: 20, w: 100, h: 50, rotation: 0, radii: [4, 8, 12, 16] as [number, number, number, number] },
+    ];
+    const state = buildChromeState({
+      selection: null,
+      hover: null,
+      marquee: null,
+      snapLines: [],
+      cornerHandles,
+      theme: 'light',
+      selectionColor: 0,
+      primaryColor: 0,
+    });
+    expect(state.cornerHandles).toEqual(cornerHandles);
   });
 
   it('forwards precomputed selection records and appends the size badge as a label', () => {

@@ -8,8 +8,13 @@
  * corner outward vectors) is produced by the selection renderer each frame and
  * handed in — this module is pure, no engine/renderer state.
  */
-import type { Point, HandlePosition } from '@repo/engine/geometry';
-import { SELECTION_HANDLE_SIZE, SELECTION_ROTATE_ZONE } from '../../config';
+import type { Point, HandlePosition, ViewportState } from '@repo/engine/geometry';
+import { screenDistanceToWorld } from '@repo/engine/geometry';
+import {
+  CORNER_RADIUS_HANDLE_HIT,
+  SELECTION_HANDLE_SIZE,
+  SELECTION_ROTATE_ZONE,
+} from '../../config';
 
 export interface HandleHit {
   type: 'handle';
@@ -77,5 +82,117 @@ export function hitTestHandles(
     }
   }
 
+  return null;
+}
+
+// ── Corner-radius handles ───────────────────────────────────────────────────
+//
+// The four inset circles dragged to round a rect's corners. The SCREEN positions
+// depend on a per-corner inset offset (`max(radius, 16px-floor)`), so the offset
+// formula is owned HERE — `cornerHandleScreenPositions` is the single source of
+// truth both the live PixiJS `CornerRadiusRenderer` (draw + hit) and the relocated
+// `hitTestCornerHandles` consume. The render-core engine pass re-derives the same
+// math in Rust from the pure world record (no shared code across the language
+// boundary, but identical formula).
+
+export type CornerIndex = 0 | 1 | 2 | 3;
+
+export interface CornerRadiusHit {
+  type: 'cornerRadius';
+  cornerIndex: CornerIndex;
+}
+
+/** A corner handle's screen position + which corner it is (TL/TR/BR/BL = 0..3). */
+export interface CornerHandleScreenInfo {
+  cornerIndex: CornerIndex;
+  screenX: number;
+  screenY: number;
+}
+
+/** The world box + effective radii needed to place the four corner handles. */
+export interface CornerHandleGeometryInput {
+  /** World top-left + size. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** World rotation in DEGREES (the engine's transform unit). */
+  rotation: number;
+  /** Effective corner radii in world units, TL/TR/BR/BL order. */
+  radii: readonly [number, number, number, number];
+  viewport: ViewportState;
+}
+
+/** Inward diagonal directions per corner: TL, TR, BR, BL. */
+const INWARD_DIRS: readonly [Point, Point, Point, Point] = [
+  { x: 1, y: 1 },
+  { x: -1, y: 1 },
+  { x: -1, y: -1 },
+  { x: 1, y: -1 },
+];
+
+/** Corner positions as fractions of (width, height): TL, TR, BR, BL. */
+const CORNER_FRACS: readonly [Point, Point, Point, Point] = [
+  { x: 0, y: 0 },
+  { x: 1, y: 0 },
+  { x: 1, y: 1 },
+  { x: 0, y: 1 },
+];
+
+/** Minimum inset of a corner handle from its corner, in screen px. */
+const MIN_HANDLE_OFFSET = 16;
+
+/**
+ * Compute the four corner-radius handles' SCREEN positions. The per-corner inset
+ * is `offset = max(min(radius_i, min(w,h)/2), 16px-in-world)`; the inset point is
+ * rotated about the box center in world space, then projected to screen. This is
+ * the single owner of the offset formula — the renderer's draw + the hit-test
+ * below both call it, so they can never drift.
+ */
+export function cornerHandleScreenPositions(
+  input: CornerHandleGeometryInput,
+): CornerHandleScreenInfo[] {
+  const { x, y, width, height, rotation, radii, viewport } = input;
+  const cx = (x + width / 2) * viewport.scale + viewport.x;
+  const cy = (y + height / 2) * viewport.scale + viewport.y;
+  const rad = (rotation * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const maxRadius = Math.min(width, height) / 2;
+  const worldFloor = screenDistanceToWorld(MIN_HANDLE_OFFSET, viewport);
+
+  const handles: CornerHandleScreenInfo[] = [];
+  for (let i = 0; i < 4; i++) {
+    const r = Math.min(radii[i as CornerIndex], maxRadius);
+    const offset = Math.max(r, worldFloor);
+    const cornerFrac = CORNER_FRACS[i]!;
+    const inwardDir = INWARD_DIRS[i]!;
+    const localX = (cornerFrac.x - 0.5) * width + inwardDir.x * offset;
+    const localY = (cornerFrac.y - 0.5) * height + inwardDir.y * offset;
+    const screenX = cx + (localX * cos - localY * sin) * viewport.scale;
+    const screenY = cy + (localX * sin + localY * cos) * viewport.scale;
+    handles.push({ cornerIndex: i as CornerIndex, screenX, screenY });
+  }
+  return handles;
+}
+
+/**
+ * Pick the corner-radius handle under the screen point, or null. A hit is within
+ * `CORNER_RADIUS_HANDLE_HIT` px of a handle's screen center. `handles` come from
+ * `cornerHandleScreenPositions` (the renderer computes them each frame and hands
+ * them in — this module stays pure).
+ */
+export function hitTestCornerHandles(
+  screenX: number,
+  screenY: number,
+  handles: readonly CornerHandleScreenInfo[],
+): CornerRadiusHit | null {
+  for (const handle of handles) {
+    const dx = screenX - handle.screenX;
+    const dy = screenY - handle.screenY;
+    if (dx * dx + dy * dy <= CORNER_RADIUS_HANDLE_HIT * CORNER_RADIUS_HANDLE_HIT) {
+      return { type: 'cornerRadius', cornerIndex: handle.cornerIndex };
+    }
+  }
   return null;
 }

@@ -236,15 +236,18 @@ export const SNAP_AXES = {
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
 // optional marquee rect (flags.hasMarquee), an optional hover rect
-// (flags.hasHover), labelCount label records, cursorCount cursor records, then
-// ONE trailing UTF-8 blob the label/cursor records index into by *ByteLen.
-export const CHROME_HEADER_SIZE = 20;
+// (flags.hasHover), labelCount label records, cursorCount cursor records,
+// cornerHandleCount corner-handle records, then ONE trailing UTF-8 blob the
+// label/cursor records index into by *ByteLen. Corner-handle records carry no
+// blob content (they sit before the blob, after the cursors).
+export const CHROME_HEADER_SIZE = 24;
 export const CHROME_SELECTION_RECORD_SIZE = 24;
 export const CHROME_SNAP_LINE_RECORD_SIZE = 8;
 export const CHROME_MARQUEE_RECT_SIZE = 16;
 export const CHROME_HOVER_RECT_SIZE = 20;
 export const CHROME_LABEL_RECORD_SIZE = 32;
 export const CHROME_CURSOR_RECORD_SIZE = 16;
+export const CHROME_CORNER_HANDLE_RECORD_SIZE = 36;
 
 export const CHROME_HEADER_OFFSETS = {
   selectionCount: 0,
@@ -256,6 +259,8 @@ export const CHROME_HEADER_OFFSETS = {
   _pad: 11,
   selectionColor: 12,
   primaryColor: 16,
+  cornerHandleCount: 20,
+  _pad2: 22,
 } as const;
 
 export const CHROME_SELECTION_OFFSETS = {
@@ -309,6 +314,18 @@ export const CHROME_CURSOR_OFFSETS = {
   color: 8,
   nameByteLen: 12,
   _pad: 14,
+} as const;
+
+export const CHROME_CORNER_HANDLE_OFFSETS = {
+  x: 0,
+  y: 4,
+  w: 8,
+  h: 12,
+  rotation: 16,
+  r0: 20,
+  r1: 24,
+  r2: 28,
+  r3: 32,
 } as const;
 
 // CHROME flag-mask bits, derived from each record's `bits` declaration.

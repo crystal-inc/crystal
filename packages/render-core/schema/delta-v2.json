@@ -64,7 +64,7 @@
   "chromeTheme": { "light": 0, "dark": 1 },
   "snapAxes": { "x": 0, "y": 1 },
   "chromeLayout": {
-    "_comment": "Separate per-frame chrome channel (NOT a node section — no sectionBit). Pushed each frame the chrome changes; O(selection). All coords WORLD-space (the render-core chrome pass projects to screen). Buffer order: chromeHeader, then selectionCount selectionRecords, snapLineCount snapLineRecords, marqueeRect IF flags.hasMarquee, hoverRect IF flags.hasHover, labelCount labelRecords, cursorCount cursorRecords, then ONE trailing UTF-8 blob holding the label texts + cursor names in record order (each slice = its byteLen). That ordering is the encoder/decoder contract.",
+    "_comment": "Separate per-frame chrome channel (NOT a node section — no sectionBit). Pushed each frame the chrome changes; O(selection). All coords WORLD-space (the render-core chrome pass projects to screen). Buffer order: chromeHeader, then selectionCount selectionRecords, snapLineCount snapLineRecords, marqueeRect IF flags.hasMarquee, hoverRect IF flags.hasHover, labelCount labelRecords, cursorCount cursorRecords, cornerHandleCount cornerHandleRecords, then ONE trailing UTF-8 blob holding the label texts + cursor names in record order (each slice = its byteLen). Corner-handle records carry NO blob content, so they sit AFTER the cursors and BEFORE the blob, leaving the blob walk (label texts then cursor names) unchanged. That ordering is the encoder/decoder contract.",
     "chromeHeader": [
       { "name": "selectionCount", "type": "u16" },
       { "name": "snapLineCount", "type": "u16" },
@@ -74,7 +74,9 @@
       { "name": "theme", "type": "u8" },
       { "name": "_pad", "type": "u8" },
       { "name": "selectionColor", "type": "u32" },
-      { "name": "primaryColor", "type": "u32" }
+      { "name": "primaryColor", "type": "u32" },
+      { "name": "cornerHandleCount", "type": "u16" },
+      { "name": "_pad2", "type": "u16" }
     ],
     "selectionRecord": [
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
@@ -109,6 +111,13 @@
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
       { "name": "color", "type": "u32" },
       { "name": "nameByteLen", "type": "u16" }, { "name": "_pad", "type": "u16" }
+    ],
+    "cornerHandleRecord": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
+      { "name": "rotation", "type": "f32" },
+      { "name": "r0", "type": "f32" }, { "name": "r1", "type": "f32" },
+      { "name": "r2", "type": "f32" }, { "name": "r3", "type": "f32" }
     ]
   },
   "textLayout": {

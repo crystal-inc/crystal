@@ -6,6 +6,8 @@ import {
   type FlatChromeState,
 } from '../../src/render-core/encodeChrome';
 import {
+  CHROME_CORNER_HANDLE_OFFSETS,
+  CHROME_CORNER_HANDLE_RECORD_SIZE,
   CHROME_CURSOR_OFFSETS,
   CHROME_CURSOR_RECORD_SIZE,
   CHROME_HEADER_FLAGS,
@@ -69,6 +71,9 @@ function fullState(): FlatChromeState {
       },
     ],
     cursors: [{ x: 30, y: 40, color: 0xff00ffff, name: 'Ann' }],
+    cornerHandles: [
+      { x: 10, y: 20, w: 100, h: 50, rotation: 0.5, radii: [4, 8, 12, 16] },
+    ],
     selectionColor: 0x0d99ffff,
     primaryColor: 0x7b61ffff,
     theme: 'dark',
@@ -95,6 +100,7 @@ describe('encodeChrome', () => {
     expect(view.getUint16(CHROME_HEADER_OFFSETS.snapLineCount, true)).toBe(2);
     expect(view.getUint16(CHROME_HEADER_OFFSETS.labelCount, true)).toBe(2);
     expect(view.getUint16(CHROME_HEADER_OFFSETS.cursorCount, true)).toBe(1);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.cornerHandleCount, true)).toBe(1);
 
     const flags = view.getUint16(CHROME_HEADER_OFFSETS.flags, true);
     expect(flags & CHROME_HEADER_FLAGS.HAS_MARQUEE).toBeTruthy();
@@ -158,6 +164,20 @@ describe('encodeChrome', () => {
       off += CHROME_CURSOR_RECORD_SIZE;
     }
 
+    // Corner-handle records (after cursors, before the blob; no blob content).
+    for (const ch of state.cornerHandles) {
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.x, true)).toBe(ch.x);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.y, true)).toBe(ch.y);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.w, true)).toBe(ch.w);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.h, true)).toBe(ch.h);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.rotation, true)).toBe(ch.rotation);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r0, true)).toBe(ch.radii[0]);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r1, true)).toBe(ch.radii[1]);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r2, true)).toBe(ch.radii[2]);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r3, true)).toBe(ch.radii[3]);
+      off += CHROME_CORNER_HANDLE_RECORD_SIZE;
+    }
+
     // Trailing blob: label texts then cursor names, in record order.
     const decode = new TextDecoder();
     for (let i = 0; i < state.labels.length; i++) {
@@ -185,6 +205,7 @@ describe('encodeChrome', () => {
       hover: null,
       labels: [],
       cursors: [],
+      cornerHandles: [],
       selectionColor: 0,
       primaryColor: 0,
       theme: 'light',

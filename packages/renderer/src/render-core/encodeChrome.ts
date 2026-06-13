@@ -1,4 +1,6 @@
 import {
+  CHROME_CORNER_HANDLE_OFFSETS,
+  CHROME_CORNER_HANDLE_RECORD_SIZE,
   CHROME_CURSOR_OFFSETS,
   CHROME_CURSOR_RECORD_SIZE,
   CHROME_HEADER_FLAGS,
@@ -31,9 +33,10 @@ import { assertU16Count } from './encodeSections';
  * WIRE ORDER (the encode/decode contract): header, then `selectionCount`
  * selection records, `snapLineCount` snap-line records, marquee rect IF
  * `flags.hasMarquee`, hover rect IF `flags.hasHover`, `labelCount` label records,
- * `cursorCount` cursor records, then ONE trailing UTF-8 blob holding each label's
- * text then each cursor's name in record order (slice = its `textByteLen` /
- * `nameByteLen`).
+ * `cursorCount` cursor records, `cornerHandleCount` corner-handle records, then
+ * ONE trailing UTF-8 blob holding each label's text then each cursor's name in
+ * record order (slice = its `textByteLen` / `nameByteLen`). Corner-handle records
+ * carry NO blob content — they sit after the cursors, before the blob.
  *
  * Two-pass like the section encoders: `measureChrome` sizes the buffer, then
  * `encodeChrome` writes it and returns the END offset. All multi-byte values are
@@ -108,6 +111,25 @@ export interface FlatChromeCursor {
   name: string;
 }
 
+/**
+ * The corner-radius drag handles for the single eligible selected node: its world
+ * box (x/y top-left, w/h, rotation in RADIANS — producers go through `degToRad`)
+ * plus the four effective corner radii (TL/TR/BR/BL) in world units. PURE WORLD —
+ * the render-core chrome pass applies the 16px screen-floor + the 3.5px circle +
+ * the 1px stroke render-side (constant-px), so the raw radii (not the inset
+ * offsets) ride the wire.
+ */
+export interface FlatCornerHandles {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Rotation in radians (the wire contract — see `degToRad`). */
+  rotation: number;
+  /** Effective corner radii in world units, TL/TR/BR/BL order. */
+  radii: [number, number, number, number];
+}
+
 /** The full chrome snapshot for one frame — mirrors the Rust `ChromeState`. */
 export interface FlatChromeState {
   selection: FlatChromeSelection[];
@@ -118,6 +140,8 @@ export interface FlatChromeState {
   hover: FlatChromeBox | null;
   labels: FlatChromeLabel[];
   cursors: FlatChromeCursor[];
+  /** Corner-radius drag handles for the single eligible node (empty otherwise). */
+  cornerHandles: FlatCornerHandles[];
   /** Theme selection accent color, 0xRRGGBBAA straight. */
   selectionColor: number;
   /** Theme primary accent color, 0xRRGGBBAA straight. */
@@ -140,6 +164,7 @@ export function measureChrome(state: FlatChromeState): number {
   if (state.hover !== null) size += CHROME_HOVER_RECT_SIZE;
   size += state.labels.length * CHROME_LABEL_RECORD_SIZE;
   size += state.cursors.length * CHROME_CURSOR_RECORD_SIZE;
+  size += state.cornerHandles.length * CHROME_CORNER_HANDLE_RECORD_SIZE;
   for (const label of state.labels) size += utf8ByteLength(label.text);
   for (const cursor of state.cursors) size += utf8ByteLength(cursor.name);
   return size;
@@ -172,6 +197,11 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
   view.setUint16(
     off + CHROME_HEADER_OFFSETS.cursorCount,
     assertU16Count(state.cursors.length, 'chrome cursor'),
+    true,
+  );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.cornerHandleCount,
+    assertU16Count(state.cornerHandles.length, 'chrome corner handle'),
     true,
   );
   let flags = 0;
@@ -230,13 +260,15 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
   }
 
   // -- label records (text goes in the trailing blob) --------------------
-  // The trailing blob starts after EVERY label + cursor record. Track its
-  // running offset so each record carries its byteLen while the bytes
+  // The trailing blob starts after EVERY label + cursor + corner-handle record
+  // (corner handles carry no blob content but precede the blob on the wire).
+  // Track its running offset so each record carries its byteLen while the bytes
   // accumulate at the tail (the same scheme as the text section).
   let blobOff =
     off +
     state.labels.length * CHROME_LABEL_RECORD_SIZE +
-    state.cursors.length * CHROME_CURSOR_RECORD_SIZE;
+    state.cursors.length * CHROME_CURSOR_RECORD_SIZE +
+    state.cornerHandles.length * CHROME_CORNER_HANDLE_RECORD_SIZE;
 
   for (const label of state.labels) {
     const bytes = utf8Encoder.encode(label.text);
@@ -277,6 +309,20 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     off += CHROME_CURSOR_RECORD_SIZE;
     for (let i = 0; i < bytes.length; i++) view.setUint8(blobOff + i, bytes[i] as number);
     blobOff += bytes.length;
+  }
+
+  // -- corner-handle records (no blob content; after cursors, before blob) --
+  for (const ch of state.cornerHandles) {
+    view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.x, ch.x, true);
+    view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.y, ch.y, true);
+    view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.w, ch.w, true);
+    view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.h, ch.h, true);
+    view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.rotation, ch.rotation, true);
+    view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r0, ch.radii[0], true);
+    view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r1, ch.radii[1], true);
+    view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r2, ch.radii[2], true);
+    view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r3, ch.radii[3], true);
+    off += CHROME_CORNER_HANDLE_RECORD_SIZE;
   }
 
   // `blobOff` is now at the end of the buffer (= start + measureChrome).
