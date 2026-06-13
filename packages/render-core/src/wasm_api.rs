@@ -52,8 +52,11 @@ use render_core::render::paint::{
 // Aliased to avoid colliding with the throwaway spike's `layout_text` import
 // just below (the spike is superseded by this production path but still lives).
 use render_core::render::text::{
-    layout_text as layout_text_node, layout_width, CachedText, TextLayoutProvider, TextStroke,
+    caret_rect_for as caret_rect_query, layout_text as layout_text_node, layout_width,
+    pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query,
+    serialize_layout_snapshot, CachedText, TextLayoutProvider, TextStroke,
 };
+use render_core::scene::paint_data::{AutoResize, VerticalAlign};
 use render_core::scene::paint_data::Paint as PaintData;
 // THROWAWAY phase-5 GATE-2 caret spike imports.
 use render_core::render::text_spike::{caret_rect_for_pos, layout_text, PAINT_ORIGIN_X, PAINT_ORIGIN_Y};
@@ -1756,4 +1759,172 @@ pub extern "C" fn spike_caret_rect(pos: u32) -> *const u8 {
     // synchronously before the next spike call overwrites it. `&raw const` takes
     // the address without forming a reference to the mutable static.
     (&raw const SPIKE_CARET_BUF) as *const u8
+}
+
+// ──────────────────── PRODUCTION TEXT GEOMETRY READ-BACK (C.1) ──────────────
+//
+// The `pos↔rect` primitive over the PRODUCTION per-node text-layout cache
+// (`RenderState.text_layout`, filled by the `layout_text_nodes` pre-pass). The
+// future editor caret/selection overlay + the native OS IME position the caret
+// from the SAME `CachedText` that paints the glyphs — zero drift. ADDITIVE: these
+// are reads off the cache; they do NOT relayout and do NOT touch the live editor
+// (that's wired at the flip). A node whose layout isn't cached this frame
+// (removed / greeked / never painted) returns an empty/zero result.
+//
+// All returned geometry is in NODE-LOCAL PAINT coords — the space `paint_text`
+// draws in — WITH the vertical-align shift (`v_offset`) folded in, so the caller
+// (a DOM overlay positioned over the node's local box) needs no further offset.
+// The inverse query (`pm_pos_at_point`) subtracts the SAME `v_offset` from the
+// incoming point so it round-trips with the forward queries.
+
+/// Static return buffer for `caret_rect_for` — packed `[x, y, height]`, 3 LE f32.
+static mut TEXT_CARET_BUF: [f32; 3] = [0.0; 3];
+
+/// Heap return buffers for the variable-length read-backs. The selection-rect
+/// list and the snapshot are length-prefixed (the snapshot embeds its own
+/// header); `*_len` reports the byte length so JS reads the exact slice. Held in
+/// statics so the pointer outlives the call; the single-threaded core overwrites
+/// them on the next call to the SAME export (JS reads synchronously).
+static mut TEXT_SELECTION_BUF: Vec<u8> = Vec::new();
+static mut TEXT_SNAPSHOT_BUF: Vec<u8> = Vec::new();
+
+/// The node's vertical-align shift in node-local paint space — identical to the
+/// paint walk's `v_offset` (only a FIXED-box node distributes slack; auto modes
+/// hug content so it's a no-op). Reads the cached `total_height`, no layout.
+fn text_v_offset(state: &RenderState, id: u32, cached: &CachedText) -> f32 {
+    let Some(shape) = state.pool.get(id) else {
+        return 0.0;
+    };
+    match shape.text.as_ref().map(|t| t.auto_resize) {
+        Some(AutoResize::Fixed) => {
+            match shape.text.as_ref().map(|t| t.vertical_align).unwrap_or_default() {
+                VerticalAlign::Top => 0.0,
+                VerticalAlign::Middle => ((shape.h - cached.total_height) / 2.0).max(0.0),
+                VerticalAlign::Bottom => (shape.h - cached.total_height).max(0.0),
+            }
+        }
+        _ => 0.0,
+    }
+}
+
+/// Caret rect (packed `[x, y, height]`, 3×f32 LE) for node-level PM `pm_pos`
+/// against text node `id`'s cached layout, node-local with `v_offset` folded in.
+/// A cache miss returns `[0, 0, 0]`.
+#[no_mangle]
+pub extern "C" fn caret_rect_for(id: u32, pm_pos: u32) -> *const u8 {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            if let Some(cached) = state.text_layout.get(&id) {
+                let (x, y, h) = caret_rect_query(cached, pm_pos);
+                let v = text_v_offset(state, id, cached);
+                unsafe {
+                    TEXT_CARET_BUF = [x, y + v, h];
+                }
+            } else {
+                unsafe {
+                    TEXT_CARET_BUF = [0.0, 0.0, 0.0];
+                }
+            }
+        }
+    });
+    // SAFETY: single-threaded; the static outlives the call, JS reads 12 bytes
+    // synchronously before the next `caret_rect_for` overwrites it.
+    (&raw const TEXT_CARET_BUF) as *const u8
+}
+
+/// Selection rects for node-level PM range `from..to` against text node `id`'s
+/// cached layout. Returns a pointer to a length-prefixed LE buffer:
+/// `u32 rect_count`, then `rect_count × [f32 x, f32 y, f32 w, f32 h]` — each rect
+/// node-local with `v_offset` folded in. A cache miss / collapsed range yields a
+/// zero count. Pair with `selection_rects_len` for the byte length.
+#[no_mangle]
+pub extern "C" fn selection_rects_for(id: u32, from: u32, to: u32) -> *const u8 {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            let mut buf = Vec::new();
+            if let Some(cached) = state.text_layout.get(&id) {
+                let rects = selection_rects_query(cached, from, to);
+                let v = text_v_offset(state, id, cached);
+                buf.extend_from_slice(&(rects.len() as u32).to_le_bytes());
+                for (x, y, w, h) in rects {
+                    buf.extend_from_slice(&x.to_le_bytes());
+                    buf.extend_from_slice(&(y + v).to_le_bytes());
+                    buf.extend_from_slice(&w.to_le_bytes());
+                    buf.extend_from_slice(&h.to_le_bytes());
+                }
+            } else {
+                buf.extend_from_slice(&0u32.to_le_bytes());
+            }
+            unsafe {
+                TEXT_SELECTION_BUF = buf;
+            }
+        }
+    });
+    // SAFETY: single-threaded; the static Vec's buffer outlives the call, JS reads
+    // `selection_rects_len` bytes synchronously before the next call overwrites it.
+    // `&raw const` reads the data pointer without forming a reference to the
+    // mutable static (matches the spike's caret-buf idiom).
+    unsafe { (*(&raw const TEXT_SELECTION_BUF)).as_ptr() }
+}
+
+/// Byte length of the last `selection_rects_for` buffer (call AFTER it).
+#[no_mangle]
+pub extern "C" fn selection_rects_len(_id: u32) -> usize {
+    // SAFETY: single-threaded read of the static buffer's length.
+    unsafe { (*&raw const TEXT_SELECTION_BUF).len() }
+}
+
+/// Node-local PAINT point `(x, y)` → nearest node-level PM position for text node
+/// `id`. The `v_offset` is subtracted before the query so the result round-trips
+/// with `caret_rect_for`. A cache miss returns 0.
+#[no_mangle]
+pub extern "C" fn pm_pos_at_point(id: u32, x: f32, y: f32) -> u32 {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            if let Some(cached) = state.text_layout.get(&id) {
+                let v = text_v_offset(state, id, cached);
+                pm_pos_at_point_query(cached, x, y - v)
+            } else {
+                0
+            }
+        } else {
+            0
+        }
+    })
+}
+
+/// Serialize the minimal layout snapshot for text node `id` into the static
+/// buffer and return its pointer; pair with `text_layout_snapshot_len`. The
+/// format is documented on `render::text::serialize_layout_snapshot` (a
+/// length-prefixed per-line + per-run binary buffer C.3 decodes into a
+/// `LayoutResult`). A cache miss / no source text yields an empty buffer
+/// (`text_layout_snapshot_len == 0`).
+#[no_mangle]
+pub extern "C" fn text_layout_snapshot(id: u32) -> *const u8 {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            let buf = match (state.text_layout.get(&id), state.pool.get(id)) {
+                (Some(cached), Some(shape)) => match shape.text.as_ref() {
+                    Some(text) => serialize_layout_snapshot(cached, text),
+                    None => Vec::new(),
+                },
+                _ => Vec::new(),
+            };
+            unsafe {
+                TEXT_SNAPSHOT_BUF = buf;
+            }
+        }
+    });
+    // SAFETY: single-threaded; the static Vec's buffer outlives the call, JS reads
+    // `text_layout_snapshot_len` bytes synchronously before the next call. `&raw
+    // const` reads the data pointer without forming a reference to the mutable
+    // static (matches the spike's caret-buf idiom).
+    unsafe { (*(&raw const TEXT_SNAPSHOT_BUF)).as_ptr() }
+}
+
+/// Byte length of the last `text_layout_snapshot` buffer (call AFTER it).
+#[no_mangle]
+pub extern "C" fn text_layout_snapshot_len(_id: u32) -> usize {
+    // SAFETY: single-threaded read of the static buffer's length.
+    unsafe { (*&raw const TEXT_SNAPSHOT_BUF).len() }
 }
