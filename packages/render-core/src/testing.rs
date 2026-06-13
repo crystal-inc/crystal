@@ -872,6 +872,107 @@ pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_text(canvas, &fonts, &cached, 16.0, 40.0, 0.0);
 }
 
+/// The B.11 text-greeking golden (decision D12). Paints ONE text node carrying
+/// real text ("The quick brown fox") through the PRODUCTION tile-paint walk at a
+/// viewport scale BELOW `LOD_HIDE_TEXT` (0.1 < 0.12), so the `Kind::Text` arm
+/// greeks: it SKIPS glyph layout + paint and draws a single translucent gray bar
+/// over the node box. The layout provider is the always-miss
+/// `EmptyTextLayoutProvider` — mirroring the wasm pre-pass which skips layout
+/// while greeked — so the bar must come from the box geometry alone, not glyphs.
+///
+/// The text node is positioned so that at scale 0.1 its whole box lands inside
+/// tile (0,0); we paint that one tile (full walk, `relevant: None`). EXPECT a
+/// gray bar, NO glyphs. GPU-agnostic (takes any Skia canvas, like the others).
+pub fn draw_text_greeking(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::images::EmptyImageProvider;
+    use crate::render::instances::EmptyInstanceProvider;
+    use crate::render::paint::{paint_tile, Viewport};
+    use crate::render::text::EmptyTextLayoutProvider;
+    use crate::scene::modifiers::Modifiers;
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::scene::shape::{Kind, Shape};
+    use crate::scene::shapes_pool::ShapesPool;
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    // A real text node — content is genuine; greeking must render it as a bar,
+    // not glyphs. The box is large in WORLD units so that at scale 0.1 the bar is
+    // a clearly visible band (≈ 1800×360 world → 180×36 device in tile (0,0)).
+    let span = TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: "The quick brown fox".to_string(),
+        font_size: 240.0,
+        font_weight: 400,
+        color: 0x000000FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::default(),
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::default(),
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+    let text = TextData {
+        paragraphs: vec![TextParagraph {
+            align: TextAlign::default(),
+            list_style: ListStyle::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans: vec![span],
+        }],
+        ..Default::default()
+    };
+
+    let mut pool = ShapesPool::new();
+    pool.upsert(Shape {
+        id: 1,
+        parent: 0,
+        kind: Kind::Text,
+        x: 400.0,
+        y: 800.0,
+        w: 1800.0,
+        h: 360.0,
+        text: Some(text),
+        ..Shape::default()
+    });
+
+    // Scale 0.1 < LOD_HIDE_TEXT (0.12) → the Kind::Text arm greeks. dpr 1, so the
+    // device factor is 0.1: the (400,800) 1800×360 world box maps to device
+    // (40,80) 180×36 — inside tile (0,0). No pan.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 0.1,
+        dpr: 1.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+    let fonts = FontStore::with_bundled();
+    paint_tile(
+        canvas,
+        (0, 0),
+        &pool,
+        &Modifiers::new(),
+        &viewport,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &fonts,
+        &EmptyTextLayoutProvider,
+        None,
+    );
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity

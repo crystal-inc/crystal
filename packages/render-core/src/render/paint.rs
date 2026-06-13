@@ -107,7 +107,7 @@ use std::collections::HashSet;
 
 use skia_safe::{canvas::SaveLayerRec, Canvas, Color, Matrix, Paint, PathBuilder, PathDirection, Rect};
 
-use crate::delta::generated_layout_v2::{LOD_SHADOWS, LOD_SOLID_FILLS};
+use crate::delta::generated_layout_v2::{LOD_HIDE_TEXT, LOD_SHADOWS, LOD_SOLID_FILLS};
 use crate::render::effects::{
     draw_drop_shadows, draw_inner_shadows, painted_outset, push_layer_blurs,
 };
@@ -316,6 +316,15 @@ struct PaintPass<'a> {
     /// the shape's own appearance materially (TS parity:
     /// BaseShape.applyNodeEffects filters only shadow kinds, keeps blur).
     show_shadows: bool,
+    /// LOD text greeking flag (D12, same ownership model — Rust computes it per
+    /// tile from `viewport.scale < LOD_HIDE_TEXT`). When set, a `Kind::Text` node
+    /// SKIPS glyph layout + paint entirely and draws ONE cheap gray placeholder
+    /// bar over its box — the perf win on a board with thousands of text nodes
+    /// zoomed far out (no SkParagraph blit, and the pre-pass skips layout too, so
+    /// no HarfBuzz/ICU). Independent of `text_layout`: the bar reads `shape.w/h`
+    /// only, so it draws even when the cache is empty (greeked) OR stale (a
+    /// `CachedText` left from before the zoom-out — greeking still wins).
+    greek_text: bool,
     /// The viewport zoom factor WITHOUT dpr — the slice marker pass divides
     /// its SCREEN-pixel (CSS px) constants by this to get world units, so the
     /// dashed outline stays screen-stable across zoom AND reads the same
@@ -698,7 +707,21 @@ fn paint_subtree(
             // canvas). `v_offset` is the vertical-align shift — 0.0 in B.1
             // (B.7 fills it). Painted AFTER fills so a text node's fill (e.g. a
             // highlight) sits under the glyphs.
-            if matches!(s.kind, Kind::Text) {
+            if matches!(s.kind, Kind::Text) && pass.greek_text {
+                // Greeking (D12): far zoom-out → skip layout + glyph paint, draw a
+                // gray bar approximating the text band. The big perf win on a
+                // thousand-text-node board (no SkParagraph blit; the pre-pass also
+                // skipped the HarfBuzz/ICU layout). Reads `shape.w/h` only, so it
+                // draws even when the layout cache is empty (greeked) or stale (a
+                // CachedText left from before the zoom-out — greeking still wins).
+                if eff.w > 0.0 && eff.h > 0.0 {
+                    let mut p = Paint::default();
+                    p.set_anti_alias(true);
+                    p.set_color(Color::from_argb(120, 140, 140, 140));
+                    p.set_alpha_f(p.alpha_f() * body_opacity);
+                    canvas.draw_rect(Rect::from_wh(eff.w, eff.h), &p);
+                }
+            } else if matches!(s.kind, Kind::Text) {
                 if let Some(cached) = pass.text_layout.layout(id) {
                     // Vertical-align shift (B.7) — CHEAP, computed here per frame,
                     // NO layout (reads the cached `total_height`). Only a FIXED box
@@ -862,6 +885,9 @@ pub fn paint_tile(
         flatten_gradients: viewport.scale < LOD_SOLID_FILLS,
         // Same strict rule: shadows draw at-or-above LOD_SHADOWS, off below.
         show_shadows: viewport.scale >= LOD_SHADOWS,
+        // Greeking (D12): STRICT below-threshold (`<`) — exactly AT LOD_HIDE_TEXT
+        // text still lays out + paints glyphs; below it greeks to a gray bar.
+        greek_text: viewport.scale < LOD_HIDE_TEXT,
         screen_scale: viewport.scale,
         images,
         instances,
@@ -924,6 +950,9 @@ pub fn snapshot_variant(
         // a fixed-resolution intermediate, not a zoom-dependent tile.
         flatten_gradients: false,
         show_shadows: true,
+        // A snapshot bakes the variant's full content (no LOD greeking) — it's a
+        // fixed-resolution intermediate, not a zoom-dependent tile.
+        greek_text: false,
         screen_scale: 1.0,
         images,
         instances: &crate::render::instances::EmptyInstanceProvider,

@@ -40,7 +40,7 @@ use skia_safe::{
 // references the library crate by name (`render_core`), NOT as `crate::`. See
 // the comment in main.rs for why wasm_api lives in the bin.
 // ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
-use render_core::delta::generated_layout_v2::ZOOM_LADDER;
+use render_core::delta::generated_layout_v2::{LOD_HIDE_TEXT, ZOOM_LADDER};
 use render_core::render::effects::painted_outset;
 use render_core::render::images::ImageProvider;
 use render_core::render::instances::{
@@ -795,10 +795,19 @@ fn snapshot_referenced_variants(state: &mut RenderState) {
 /// Entries for ids no longer in the pool (removed / replaced) are dropped so the
 /// cache doesn't grow unbounded across edits.
 ///
-/// LOD: structured so B.11 can add a below-`LOD_HIDE_TEXT` greeking skip here
-/// (skip layout + drop the entry → the paint walk's text miss draws nothing).
-/// B.1 lays out unconditionally.
+/// LOD GREEKING (B.11, D12): below `LOD_HIDE_TEXT` (world scale) every text node
+/// greeks to a gray bar in the paint walk, so laying it out is wasted HarfBuzz +
+/// ICU work — the perf win the greeking is FOR. We skip the whole pre-pass while
+/// greeked; the existing `CachedText` entries are simply left in place (stale but
+/// harmless — the paint walk ignores them while greeking). When the user zooms
+/// back in above the threshold, the next pre-pass re-lays-out any node whose
+/// version / box changed (and entries left stale during the zoom-out re-validate
+/// via the version/box key), so staleness self-heals.
 fn layout_text_nodes(state: &mut RenderState) {
+    // GREEKING SKIP: no layout while the whole scene's text is a gray bar.
+    if state.viewport.scale < LOD_HIDE_TEXT {
+        return;
+    }
     // Collect the live text node ids + their layout inputs first (immutable pool
     // borrow), then build/refresh entries (mutable cache borrow) — the two
     // borrows don't overlap. version + box width are the staleness key.
