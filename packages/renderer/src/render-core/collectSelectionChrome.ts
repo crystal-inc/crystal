@@ -17,7 +17,7 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../core/PresenceProvider';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../core/effectiveTransform';
 import { ALL_HANDLES_MASK, handleMaskForNode } from '../rendering/helpers/selectionGeometry';
-import type { FlatChromeLabel, FlatChromeSelection } from './encodeChrome';
+import { degToRad, type FlatChromeLabel, type FlatChromeSelection } from './encodeChrome';
 
 /** The size-badge font size in CSS px (× dpr render-side). Matches the size label. */
 const SIZE_BADGE_FONT_PX = 11;
@@ -85,7 +85,7 @@ export function collectSelectionChrome(
       );
       const size = getEffectiveLocalSize(graph, presence, dropTargetFrameId) ?? node.components.transform;
       selection.push({
-        bbox: { x: world.x, y: world.y, w: size.width, h: size.height, rotation: world.rotation },
+        bbox: { x: world.x, y: world.y, w: size.width, h: size.height, rotation: degToRad(world.rotation) },
         isComponent: false,
         isPrimary: false,
         showHandles: false,
@@ -109,7 +109,7 @@ export function collectSelectionChrome(
             y: world.y,
             w: size.width,
             h: size.height,
-            rotation: world.rotation,
+            rotation: degToRad(world.rotation),
           },
           isComponent: hasComponent(node, 'component'),
           isPrimary: true,
@@ -137,7 +137,7 @@ export function collectSelectionChrome(
       const size = getEffectiveLocalSize(graph, presence, id) ?? node.components.transform;
       const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
       selection.push({
-        bbox: { x: world.x, y: world.y, w: size.width, h: size.height, rotation: world.rotation },
+        bbox: { x: world.x, y: world.y, w: size.width, h: size.height, rotation: degToRad(world.rotation) },
         isComponent: hasComponent(node, 'component'),
         isPrimary: false,
         showHandles: false,

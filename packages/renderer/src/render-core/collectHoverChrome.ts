@@ -18,7 +18,7 @@ import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../core/PresenceProvider';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../core/effectiveTransform';
-import type { FlatChromeBox } from './encodeChrome';
+import { degToRad, type FlatChromeBox } from './encodeChrome';
 
 export interface CollectHoverChromeInputs {
   hoveredId: string | null;
@@ -52,6 +52,6 @@ export function collectHoverChrome(inputs: CollectHoverChromeInputs): FlatChrome
     y: world.y,
     w: size.width,
     h: size.height,
-    rotation: world.rotation,
+    rotation: degToRad(world.rotation),
   };
 }
