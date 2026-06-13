@@ -3,6 +3,8 @@ import {
   cornerHandleScreenPositions,
   hitTestCornerHandles,
   hitTestHandles,
+  hitTestLabel,
+  type LabelHitInfo,
   type SelectionHitGeometry,
 } from '../../src/interactions/helpers/chromeHitTest';
 import {
@@ -177,5 +179,32 @@ describe('hitTestCornerHandles', () => {
   it('returns null far from every handle and with no handles', () => {
     expect(hitTestCornerHandles(50, 50, handles)).toBeNull();
     expect(hitTestCornerHandles(0, 0, [])).toBeNull();
+  });
+});
+
+describe('hitTestLabel', () => {
+  // Label anchor is the bottom-left; rect = [anchorX, anchorX+w] × [anchorY-h, anchorY].
+  const labels: LabelHitInfo[] = [
+    { nodeId: 'a', anchorX: 10, anchorY: 20, width: 40, height: 12 },
+  ];
+
+  it('returns the node id for a point inside the label rect', () => {
+    expect(hitTestLabel(30, 15, labels)).toBe('a');
+  });
+
+  it('returns null for a point outside every label', () => {
+    expect(hitTestLabel(200, 200, labels)).toBeNull();
+  });
+
+  it('returns null for an empty label list', () => {
+    expect(hitTestLabel(30, 15, [])).toBeNull();
+  });
+
+  it('returns the FIRST containing label when rects overlap (front-to-back order)', () => {
+    const overlapping: LabelHitInfo[] = [
+      { nodeId: 'front', anchorX: 0, anchorY: 20, width: 50, height: 12 },
+      { nodeId: 'back', anchorX: 0, anchorY: 20, width: 50, height: 12 },
+    ];
+    expect(hitTestLabel(10, 15, overlapping)).toBe('front');
   });
 });
