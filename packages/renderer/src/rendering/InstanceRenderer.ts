@@ -24,6 +24,11 @@ export class InstanceRenderer extends BaseRenderer {
   /** Cached texture per variant — shared across all instances of the same variant */
   private variantTextures = new Map<string, Texture>();
 
+  /** Local-bounds origin of each variant snapshot (the texture starts at the
+   * variant's content min-x/min-y, not 0,0) — used to position the sprite so
+   * the snapshot lines up instead of being offset/cropped. */
+  private variantOffsets = new Map<string, { x: number; y: number }>();
+
   /** One sprite per instance */
   private instanceSprites = new Map<string, Sprite>();
 
@@ -96,13 +101,23 @@ export class InstanceRenderer extends BaseRenderer {
       }
 
       try {
+        // Snapshot at device-pixel-ratio × current zoom (capped) so the icon
+        // stays sharp on retina and when zoomed in — `resolution: 1` baked a 1×
+        // bitmap that looked blurry/upscaled everywhere. antialias smooths edges.
+        const dpr = window.devicePixelRatio ?? 1;
+        const zoom = this.context.state.getViewport().scale;
+        const resolution = Math.min(4, dpr * Math.max(1, zoom));
+        const bounds = variantShape.container.getLocalBounds();
         const texture = this.context.app.renderer.generateTexture({
           target: variantShape.container,
-          resolution: 1,
+          resolution,
+          antialias: true,
         });
         this.variantTextures.set(variantId, texture);
+        this.variantOffsets.set(variantId, { x: bounds.minX, y: bounds.minY });
       } catch {
         this.variantTextures.delete(variantId);
+        this.variantOffsets.delete(variantId);
       }
     }
 
@@ -120,6 +135,7 @@ export class InstanceRenderer extends BaseRenderer {
       const childContainer = this.getChildContainer(instanceShape);
       if (!childContainer) continue;
 
+      const offset = this.variantOffsets.get(variantId) ?? { x: 0, y: 0 };
       let sprite = this.instanceSprites.get(node.id);
       if (!sprite) {
         sprite = new Sprite(texture);
@@ -131,6 +147,9 @@ export class InstanceRenderer extends BaseRenderer {
           childContainer.addChild(sprite);
         }
       }
+      // The snapshot's top-left is the variant's content min-x/min-y; place the
+      // sprite there so it lines up instead of being shifted toward 0,0.
+      sprite.position.set(offset.x, offset.y);
     }
 
     // Cleanup deleted instances
@@ -146,6 +165,7 @@ export class InstanceRenderer extends BaseRenderer {
       if (!activeVariantIds.has(variantId)) {
         texture.destroy(true);
         this.variantTextures.delete(variantId);
+        this.variantOffsets.delete(variantId);
       }
     }
   }
@@ -160,6 +180,7 @@ export class InstanceRenderer extends BaseRenderer {
       texture.destroy(true);
     }
     this.variantTextures.clear();
+    this.variantOffsets.clear();
   }
 
   destroy(): void {

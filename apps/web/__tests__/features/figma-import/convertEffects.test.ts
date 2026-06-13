@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { convertEffects } from '../convertEffects';
+import { convertEffects } from '@/features/figma-import/convertEffects';
 
 describe('convertEffects', () => {
   it('returns empty array for undefined', () => {

@@ -1,11 +1,22 @@
 import { useReducer, useMemo, type ReactNode } from 'react'
+import { useDebouncedCallback } from '@repo/shared/react'
 import { PanelContext, type PanelContextValue } from '../context/PanelContext'
 
 interface PanelProviderProps {
   side: 'left' | 'right'
   defaultWidth: number
+  /** Lower bound for resize, in px. Default 200. */
+  minWidth?: number
+  /** Upper bound for resize, in px. Default 600. */
+  maxWidth?: number
+  /** When set, width is read from / written to `localStorage[storageKey]`. */
+  storageKey?: string
   children: ReactNode
 }
+
+const DEFAULT_MIN_WIDTH = 200
+const DEFAULT_MAX_WIDTH = 600
+const PERSIST_DELAY_MS = 200
 
 interface PanelState {
   collapsed: boolean
@@ -15,6 +26,9 @@ interface PanelState {
 type PanelAction =
   | { type: 'toggle' }
   | { type: 'resize'; width: number }
+
+const clamp = (value: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, value))
 
 function panelReducer(state: PanelState, action: PanelAction): PanelState {
   switch (action.type) {
@@ -28,23 +42,66 @@ function panelReducer(state: PanelState, action: PanelAction): PanelState {
   }
 }
 
+/** Reads a persisted width, falling back to `defaultWidth`. Always clamped. */
+function initialWidth(
+  storageKey: string | undefined,
+  defaultWidth: number,
+  min: number,
+  max: number,
+): number {
+  if (storageKey) {
+    try {
+      const raw = window.localStorage.getItem(storageKey)
+      const parsed = raw == null ? NaN : Number(raw)
+      if (Number.isFinite(parsed)) return clamp(parsed, min, max)
+    } catch {
+      // localStorage unavailable (private mode / SSR) — fall through to default.
+    }
+  }
+  return clamp(defaultWidth, min, max)
+}
+
 /** Provides panel state (collapsed, width, side) to compound children. */
-export function PanelProvider({ side, defaultWidth, children }: PanelProviderProps) {
-  const [state, dispatch] = useReducer(panelReducer, {
+export function PanelProvider({
+  side,
+  defaultWidth,
+  minWidth = DEFAULT_MIN_WIDTH,
+  maxWidth = DEFAULT_MAX_WIDTH,
+  storageKey,
+  children,
+}: PanelProviderProps) {
+  const [state, dispatch] = useReducer(panelReducer, undefined, () => ({
     collapsed: false,
-    width: defaultWidth,
-  })
+    width: initialWidth(storageKey, defaultWidth, minWidth, maxWidth),
+  }))
+
+  // Debounced persistence. The hook keeps the callback in a ref, so the timer
+  // always reads the latest committed width — no need to thread the value in.
+  // `schedulePersist` is referentially stable across renders.
+  const { trigger: schedulePersist } = useDebouncedCallback(() => {
+    if (!storageKey) return
+    try {
+      window.localStorage.setItem(storageKey, String(state.width))
+    } catch {
+      // Ignore quota / unavailable storage.
+    }
+  }, PERSIST_DELAY_MS)
 
   const value = useMemo<PanelContextValue>(
     () => ({
       state: { ...state, side },
       actions: {
         toggle: () => dispatch({ type: 'toggle' }),
-        resize: (width: number) => dispatch({ type: 'resize', width }),
+        // Single write path — clamp here so no consumer can set an out-of-range
+        // width, then schedule a persist (fires once the drag settles).
+        resize: (width: number) => {
+          dispatch({ type: 'resize', width: clamp(width, minWidth, maxWidth) })
+          schedulePersist()
+        },
       },
       meta: {},
     }),
-    [state, side],
+    [state, side, minWidth, maxWidth, schedulePersist],
   )
 
   return <PanelContext value={value}>{children}</PanelContext>

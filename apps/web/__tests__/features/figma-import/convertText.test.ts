@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
-import { convertText } from '../convertText';
-import type { FigmaNodeChange } from '../parseFigFile';
+import { convertText } from '@/features/figma-import/convertText';
+import type { FigmaNodeChange } from '@/features/figma-import/parseFigFile';
 
 interface MarkAttrs { value?: unknown; variableRef?: unknown }
 interface MarkJson { type: string; attrs?: MarkAttrs }
