@@ -1,0 +1,513 @@
+// Rust chrome mirror: a Skia-free POJO snapshot of the editor chrome (selection
+// boxes + handles, snap guides, marquee, hover outline, container labels, remote
+// cursors), decoded from the dedicated per-frame chrome wire channel. The 7a.3
+// chrome pass draws this; render-core never mutates it.
+//
+// The chrome channel is a SEPARATE buffer from the scene delta (no `sectionBit`,
+// not a node section). It is pushed each frame the chrome changes and is sized
+// O(selection), not O(scene). All coords are WORLD-space — the chrome pass
+// projects to screen at draw time.
+//
+// WIRE ORDER (the encoder/decoder contract, mirrored from delta-v2.json's
+// chromeLayout `_comment`): chromeHeader, then `selectionCount` selectionRecords,
+// `snapLineCount` snapLineRecords, marqueeRect IF `flags.hasMarquee`, hoverRect
+// IF `flags.hasHover`, `labelCount` labelRecords, `cursorCount` cursorRecords,
+// then ONE trailing UTF-8 blob holding each label's text then each cursor's name
+// in record order (each slice = its `textByteLen` / `nameByteLen`).
+//
+// Decode is fail-fast: any out-of-bounds read returns `DeltaError::Truncated`
+// (the same bounds-checked `Cursor` the scene delta reader uses). Invalid UTF-8
+// in the trailing blob is also `Truncated` (a malformed buffer, not a panic).
+
+use crate::delta::generated_layout_v2::{
+    CHROME_CURSOR_OFFSET_COLOR, CHROME_CURSOR_OFFSET_NAMEBYTELEN, CHROME_CURSOR_OFFSET_X,
+    CHROME_CURSOR_OFFSET_Y, CHROME_CURSOR_RECORD_SIZE, CHROME_HEADER_FLAG_HAS_HOVER,
+    CHROME_HEADER_FLAG_HAS_MARQUEE, CHROME_HEADER_OFFSET_CURSORCOUNT, CHROME_HEADER_OFFSET_FLAGS,
+    CHROME_HEADER_OFFSET_LABELCOUNT, CHROME_HEADER_OFFSET_PRIMARYCOLOR,
+    CHROME_HEADER_OFFSET_SELECTIONCOLOR, CHROME_HEADER_OFFSET_SELECTIONCOUNT,
+    CHROME_HEADER_OFFSET_SNAPLINECOUNT, CHROME_HEADER_OFFSET_THEME, CHROME_HEADER_SIZE,
+    CHROME_HOVER_OFFSET_H, CHROME_HOVER_OFFSET_ROTATION, CHROME_HOVER_OFFSET_W,
+    CHROME_HOVER_OFFSET_X, CHROME_HOVER_OFFSET_Y, CHROME_HOVER_RECT_SIZE, CHROME_LABEL_FLAG_HOVERED,
+    CHROME_LABEL_FLAG_SELECTED, CHROME_LABEL_OFFSET_COLOR, CHROME_LABEL_OFFSET_FLAGS,
+    CHROME_LABEL_OFFSET_FONTSIZEPX, CHROME_LABEL_OFFSET_H, CHROME_LABEL_OFFSET_ROTATION,
+    CHROME_LABEL_OFFSET_TEXTBYTELEN, CHROME_LABEL_OFFSET_W, CHROME_LABEL_OFFSET_X,
+    CHROME_LABEL_OFFSET_Y, CHROME_LABEL_RECORD_SIZE, CHROME_MARQUEE_OFFSET_H,
+    CHROME_MARQUEE_OFFSET_W, CHROME_MARQUEE_OFFSET_X, CHROME_MARQUEE_OFFSET_Y,
+    CHROME_MARQUEE_RECT_SIZE, CHROME_SELECTION_FLAG_IS_COMPONENT,
+    CHROME_SELECTION_FLAG_IS_DROP_TARGET, CHROME_SELECTION_FLAG_IS_PRIMARY,
+    CHROME_SELECTION_FLAG_SHOW_HANDLES, CHROME_SELECTION_OFFSET_FLAGS,
+    CHROME_SELECTION_OFFSET_H, CHROME_SELECTION_OFFSET_HANDLEMASK, CHROME_SELECTION_OFFSET_ROTATION,
+    CHROME_SELECTION_OFFSET_W, CHROME_SELECTION_OFFSET_X, CHROME_SELECTION_OFFSET_Y,
+    CHROME_SELECTION_RECORD_SIZE, CHROME_SNAP_LINE_OFFSET_AXIS, CHROME_SNAP_LINE_OFFSET_VALUE,
+    CHROME_SNAP_LINE_RECORD_SIZE,
+};
+
+use super::apply_delta_v2::{Cursor, DeltaError};
+
+/// A rotated world-space box (x/y top-left, w/h size, rotation in radians).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChromeBox {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub rotation: f32,
+}
+
+/// One selected node's chrome: its bounding box plus the decorations the chrome
+/// pass should draw for it (handles, drop-target highlight, component tint).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeSelection {
+    pub bbox: ChromeBox,
+    pub is_component: bool,
+    pub is_primary: bool,
+    pub show_handles: bool,
+    pub is_drop_target: bool,
+    /// Which of the 8 transform handles are active (bitmask, encoder-defined).
+    pub handle_mask: u8,
+}
+
+/// A snap guide line. `axis` 0 = vertical line at world x = `value`; 1 =
+/// horizontal line at world y = `value`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SnapLine {
+    pub axis: u8,
+    pub value: f32,
+}
+
+/// A container label (frame/section/component-set name) above a node's box.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeLabel {
+    pub bbox: ChromeBox,
+    pub font_size: f32,
+    pub color: u32,
+    pub selected: bool,
+    pub hovered: bool,
+    pub text: String,
+}
+
+/// A remote collaborator's cursor (world position + their color + name).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeCursor {
+    pub x: f32,
+    pub y: f32,
+    pub color: u32,
+    pub name: String,
+}
+
+/// The full decoded chrome snapshot for one frame. `Default` is empty chrome
+/// (nothing to draw) — the cleared state when an empty/zero-len push arrives.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChromeState {
+    pub selection: Vec<ChromeSelection>,
+    pub snap_lines: Vec<SnapLine>,
+    /// Marquee selection rectangle (axis-aligned, rotation 0). `None` = no marquee.
+    pub marquee: Option<ChromeBox>,
+    /// Hover outline box. `None` = nothing hovered.
+    pub hover: Option<ChromeBox>,
+    pub labels: Vec<ChromeLabel>,
+    pub cursors: Vec<ChromeCursor>,
+    /// Theme selection accent color (RGBA), straight from the header.
+    pub selection_color: u32,
+    /// Theme primary accent color (RGBA) — e.g. component / primary-selection tint.
+    pub primary_color: u32,
+    /// Active theme byte (`CHROME_THEME_LIGHT` / `CHROME_THEME_DARK`).
+    pub theme: u8,
+}
+
+/// Read a 5-field rotated box at fixed offsets relative to `base`. The offsets
+/// for x/y/w/h/rotation are identical across the selection / hover / label
+/// records (the first five f32s), so one helper covers them; pass the record's
+/// own offset consts so a future layout shuffle stays correct.
+fn read_box(
+    buf: &[u8],
+    base: usize,
+    off_x: usize,
+    off_y: usize,
+    off_w: usize,
+    off_h: usize,
+    off_rotation: usize,
+) -> ChromeBox {
+    ChromeBox {
+        x: f32_at(buf, base + off_x),
+        y: f32_at(buf, base + off_y),
+        w: f32_at(buf, base + off_w),
+        h: f32_at(buf, base + off_h),
+        rotation: f32_at(buf, base + off_rotation),
+    }
+}
+
+/// Unaligned LE reads at a fixed offset within an already-bounds-checked slice.
+fn f32_at(buf: &[u8], off: usize) -> f32 {
+    f32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
+}
+
+fn u32_at(buf: &[u8], off: usize) -> u32 {
+    u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
+}
+
+fn u16_at(buf: &[u8], off: usize) -> u16 {
+    u16::from_le_bytes([buf[off], buf[off + 1]])
+}
+
+/// Decode a chrome channel buffer into a `ChromeState`. Reads the header, then
+/// every record in wire order, then walks the trailing UTF-8 blob assigning each
+/// label's text (by `textByteLen`) then each cursor's name (by `nameByteLen`) in
+/// record order. Fail-fast on any out-of-bounds read or invalid UTF-8.
+pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
+    if buf.len() < CHROME_HEADER_SIZE {
+        return Err(DeltaError::Truncated);
+    }
+
+    // -- header ------------------------------------------------------------
+    let selection_count = u16_at(buf, CHROME_HEADER_OFFSET_SELECTIONCOUNT) as usize;
+    let snap_line_count = u16_at(buf, CHROME_HEADER_OFFSET_SNAPLINECOUNT) as usize;
+    let label_count = u16_at(buf, CHROME_HEADER_OFFSET_LABELCOUNT) as usize;
+    let cursor_count = u16_at(buf, CHROME_HEADER_OFFSET_CURSORCOUNT) as usize;
+    let flags = u16_at(buf, CHROME_HEADER_OFFSET_FLAGS);
+    let theme = buf[CHROME_HEADER_OFFSET_THEME];
+    let selection_color = u32_at(buf, CHROME_HEADER_OFFSET_SELECTIONCOLOR);
+    let primary_color = u32_at(buf, CHROME_HEADER_OFFSET_PRIMARYCOLOR);
+    let has_marquee = flags & CHROME_HEADER_FLAG_HAS_MARQUEE != 0;
+    let has_hover = flags & CHROME_HEADER_FLAG_HAS_HOVER != 0;
+
+    let mut state = ChromeState {
+        selection_color,
+        primary_color,
+        theme,
+        ..ChromeState::default()
+    };
+
+    // A bounds-checked cursor over the fixed-record region (everything before the
+    // trailing blob). `take` returns the record slice or `Truncated`.
+    let mut c = Cursor::new(buf, CHROME_HEADER_SIZE, buf.len());
+
+    // Per-record byte lengths for the trailing blob, in wire order: labels first,
+    // then cursors. Filled as we read each record so the blob walk below stays a
+    // single linear pass.
+    let mut label_byte_lens: Vec<usize> = Vec::with_capacity(label_count);
+    let mut cursor_byte_lens: Vec<usize> = Vec::with_capacity(cursor_count);
+
+    // -- selection records -------------------------------------------------
+    state.selection.reserve(selection_count);
+    for _ in 0..selection_count {
+        let rec = c.take(CHROME_SELECTION_RECORD_SIZE)?;
+        let rec_flags = rec[CHROME_SELECTION_OFFSET_FLAGS];
+        state.selection.push(ChromeSelection {
+            bbox: read_box(
+                rec,
+                0,
+                CHROME_SELECTION_OFFSET_X,
+                CHROME_SELECTION_OFFSET_Y,
+                CHROME_SELECTION_OFFSET_W,
+                CHROME_SELECTION_OFFSET_H,
+                CHROME_SELECTION_OFFSET_ROTATION,
+            ),
+            is_component: rec_flags & CHROME_SELECTION_FLAG_IS_COMPONENT != 0,
+            is_primary: rec_flags & CHROME_SELECTION_FLAG_IS_PRIMARY != 0,
+            show_handles: rec_flags & CHROME_SELECTION_FLAG_SHOW_HANDLES != 0,
+            is_drop_target: rec_flags & CHROME_SELECTION_FLAG_IS_DROP_TARGET != 0,
+            handle_mask: rec[CHROME_SELECTION_OFFSET_HANDLEMASK],
+        });
+    }
+
+    // -- snap line records -------------------------------------------------
+    state.snap_lines.reserve(snap_line_count);
+    for _ in 0..snap_line_count {
+        let rec = c.take(CHROME_SNAP_LINE_RECORD_SIZE)?;
+        state.snap_lines.push(SnapLine {
+            axis: rec[CHROME_SNAP_LINE_OFFSET_AXIS],
+            value: f32_at(rec, CHROME_SNAP_LINE_OFFSET_VALUE),
+        });
+    }
+
+    // -- marquee rect (gated on flag) — axis-aligned, no rotation field ----
+    if has_marquee {
+        let rec = c.take(CHROME_MARQUEE_RECT_SIZE)?;
+        state.marquee = Some(ChromeBox {
+            x: f32_at(rec, CHROME_MARQUEE_OFFSET_X),
+            y: f32_at(rec, CHROME_MARQUEE_OFFSET_Y),
+            w: f32_at(rec, CHROME_MARQUEE_OFFSET_W),
+            h: f32_at(rec, CHROME_MARQUEE_OFFSET_H),
+            rotation: 0.0,
+        });
+    }
+
+    // -- hover rect (gated on flag) ----------------------------------------
+    if has_hover {
+        let rec = c.take(CHROME_HOVER_RECT_SIZE)?;
+        state.hover = Some(read_box(
+            rec,
+            0,
+            CHROME_HOVER_OFFSET_X,
+            CHROME_HOVER_OFFSET_Y,
+            CHROME_HOVER_OFFSET_W,
+            CHROME_HOVER_OFFSET_H,
+            CHROME_HOVER_OFFSET_ROTATION,
+        ));
+    }
+
+    // -- label records (text comes from the trailing blob) -----------------
+    state.labels.reserve(label_count);
+    for _ in 0..label_count {
+        let rec = c.take(CHROME_LABEL_RECORD_SIZE)?;
+        let rec_flags = rec[CHROME_LABEL_OFFSET_FLAGS];
+        let byte_len = u16_at(rec, CHROME_LABEL_OFFSET_TEXTBYTELEN) as usize;
+        label_byte_lens.push(byte_len);
+        state.labels.push(ChromeLabel {
+            bbox: read_box(
+                rec,
+                0,
+                CHROME_LABEL_OFFSET_X,
+                CHROME_LABEL_OFFSET_Y,
+                CHROME_LABEL_OFFSET_W,
+                CHROME_LABEL_OFFSET_H,
+                CHROME_LABEL_OFFSET_ROTATION,
+            ),
+            font_size: f32_at(rec, CHROME_LABEL_OFFSET_FONTSIZEPX),
+            color: u32_at(rec, CHROME_LABEL_OFFSET_COLOR),
+            selected: rec_flags & CHROME_LABEL_FLAG_SELECTED != 0,
+            hovered: rec_flags & CHROME_LABEL_FLAG_HOVERED != 0,
+            text: String::new(), // filled from the blob below
+        });
+    }
+
+    // -- cursor records (name comes from the trailing blob) ----------------
+    state.cursors.reserve(cursor_count);
+    for _ in 0..cursor_count {
+        let rec = c.take(CHROME_CURSOR_RECORD_SIZE)?;
+        let byte_len = u16_at(rec, CHROME_CURSOR_OFFSET_NAMEBYTELEN) as usize;
+        cursor_byte_lens.push(byte_len);
+        state.cursors.push(ChromeCursor {
+            x: f32_at(rec, CHROME_CURSOR_OFFSET_X),
+            y: f32_at(rec, CHROME_CURSOR_OFFSET_Y),
+            color: u32_at(rec, CHROME_CURSOR_OFFSET_COLOR),
+            name: String::new(), // filled from the blob below
+        });
+    }
+
+    // -- trailing UTF-8 blob: label texts then cursor names, in record order
+    for (label, len) in state.labels.iter_mut().zip(label_byte_lens) {
+        label.text = take_blob_str(&mut c, len)?;
+    }
+    for (cursor, len) in state.cursors.iter_mut().zip(cursor_byte_lens) {
+        cursor.name = take_blob_str(&mut c, len)?;
+    }
+
+    Ok(state)
+}
+
+/// Slice the next `len` bytes off the cursor as a `String`. Invalid UTF-8 in the
+/// blob is a malformed buffer → `Truncated` (fail-fast, never a panic).
+fn take_blob_str(c: &mut Cursor, len: usize) -> Result<String, DeltaError> {
+    let slice = c.take(len)?;
+    std::str::from_utf8(slice)
+        .map(str::to_owned)
+        .map_err(|_| DeltaError::Truncated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Hand-build a chrome buffer with: 1 selection (component + primary +
+    /// handles, handle_mask 0xFF), 1 snap line (axis 1), a marquee, 1 label
+    /// "Frame 1" (selected), 1 cursor "Ann", then the trailing blob. This is the
+    /// load-bearing decoder test — it pins the reader to the wire layout.
+    fn build_chrome_buffer() -> Vec<u8> {
+        let mut buf = vec![0u8; CHROME_HEADER_SIZE];
+
+        // Header counts + flags + theme + colors.
+        buf[CHROME_HEADER_OFFSET_SELECTIONCOUNT..CHROME_HEADER_OFFSET_SELECTIONCOUNT + 2]
+            .copy_from_slice(&1u16.to_le_bytes());
+        buf[CHROME_HEADER_OFFSET_SNAPLINECOUNT..CHROME_HEADER_OFFSET_SNAPLINECOUNT + 2]
+            .copy_from_slice(&1u16.to_le_bytes());
+        buf[CHROME_HEADER_OFFSET_LABELCOUNT..CHROME_HEADER_OFFSET_LABELCOUNT + 2]
+            .copy_from_slice(&1u16.to_le_bytes());
+        buf[CHROME_HEADER_OFFSET_CURSORCOUNT..CHROME_HEADER_OFFSET_CURSORCOUNT + 2]
+            .copy_from_slice(&1u16.to_le_bytes());
+        // hasMarquee set; hasHover clear.
+        buf[CHROME_HEADER_OFFSET_FLAGS..CHROME_HEADER_OFFSET_FLAGS + 2]
+            .copy_from_slice(&CHROME_HEADER_FLAG_HAS_MARQUEE.to_le_bytes());
+        buf[CHROME_HEADER_OFFSET_THEME] = 1; // dark
+        buf[CHROME_HEADER_OFFSET_SELECTIONCOLOR..CHROME_HEADER_OFFSET_SELECTIONCOLOR + 4]
+            .copy_from_slice(&0x0D99FFFFu32.to_le_bytes());
+        buf[CHROME_HEADER_OFFSET_PRIMARYCOLOR..CHROME_HEADER_OFFSET_PRIMARYCOLOR + 4]
+            .copy_from_slice(&0x7B61FFFFu32.to_le_bytes());
+
+        // Selection record.
+        let mut sel = vec![0u8; CHROME_SELECTION_RECORD_SIZE];
+        sel[CHROME_SELECTION_OFFSET_X..CHROME_SELECTION_OFFSET_X + 4]
+            .copy_from_slice(&10.0f32.to_le_bytes());
+        sel[CHROME_SELECTION_OFFSET_Y..CHROME_SELECTION_OFFSET_Y + 4]
+            .copy_from_slice(&20.0f32.to_le_bytes());
+        sel[CHROME_SELECTION_OFFSET_W..CHROME_SELECTION_OFFSET_W + 4]
+            .copy_from_slice(&100.0f32.to_le_bytes());
+        sel[CHROME_SELECTION_OFFSET_H..CHROME_SELECTION_OFFSET_H + 4]
+            .copy_from_slice(&50.0f32.to_le_bytes());
+        sel[CHROME_SELECTION_OFFSET_ROTATION..CHROME_SELECTION_OFFSET_ROTATION + 4]
+            .copy_from_slice(&0.5f32.to_le_bytes());
+        sel[CHROME_SELECTION_OFFSET_FLAGS] = CHROME_SELECTION_FLAG_IS_COMPONENT
+            | CHROME_SELECTION_FLAG_IS_PRIMARY
+            | CHROME_SELECTION_FLAG_SHOW_HANDLES;
+        sel[CHROME_SELECTION_OFFSET_HANDLEMASK] = 0xFF;
+        buf.extend_from_slice(&sel);
+
+        // Snap line record (axis 1 = horizontal, value 42.0).
+        let mut snap = vec![0u8; CHROME_SNAP_LINE_RECORD_SIZE];
+        snap[CHROME_SNAP_LINE_OFFSET_AXIS] = 1;
+        snap[CHROME_SNAP_LINE_OFFSET_VALUE..CHROME_SNAP_LINE_OFFSET_VALUE + 4]
+            .copy_from_slice(&42.0f32.to_le_bytes());
+        buf.extend_from_slice(&snap);
+
+        // Marquee rect.
+        let mut marquee = vec![0u8; CHROME_MARQUEE_RECT_SIZE];
+        marquee[CHROME_MARQUEE_OFFSET_X..CHROME_MARQUEE_OFFSET_X + 4]
+            .copy_from_slice(&5.0f32.to_le_bytes());
+        marquee[CHROME_MARQUEE_OFFSET_Y..CHROME_MARQUEE_OFFSET_Y + 4]
+            .copy_from_slice(&6.0f32.to_le_bytes());
+        marquee[CHROME_MARQUEE_OFFSET_W..CHROME_MARQUEE_OFFSET_W + 4]
+            .copy_from_slice(&7.0f32.to_le_bytes());
+        marquee[CHROME_MARQUEE_OFFSET_H..CHROME_MARQUEE_OFFSET_H + 4]
+            .copy_from_slice(&8.0f32.to_le_bytes());
+        buf.extend_from_slice(&marquee);
+
+        // (no hover — flag clear)
+
+        // Label record "Frame 1" (selected, not hovered).
+        let label_text = "Frame 1";
+        let mut label = vec![0u8; CHROME_LABEL_RECORD_SIZE];
+        label[CHROME_LABEL_OFFSET_X..CHROME_LABEL_OFFSET_X + 4]
+            .copy_from_slice(&1.0f32.to_le_bytes());
+        label[CHROME_LABEL_OFFSET_Y..CHROME_LABEL_OFFSET_Y + 4]
+            .copy_from_slice(&2.0f32.to_le_bytes());
+        label[CHROME_LABEL_OFFSET_W..CHROME_LABEL_OFFSET_W + 4]
+            .copy_from_slice(&3.0f32.to_le_bytes());
+        label[CHROME_LABEL_OFFSET_H..CHROME_LABEL_OFFSET_H + 4]
+            .copy_from_slice(&4.0f32.to_le_bytes());
+        label[CHROME_LABEL_OFFSET_ROTATION..CHROME_LABEL_OFFSET_ROTATION + 4]
+            .copy_from_slice(&0.0f32.to_le_bytes());
+        label[CHROME_LABEL_OFFSET_FONTSIZEPX..CHROME_LABEL_OFFSET_FONTSIZEPX + 4]
+            .copy_from_slice(&11.0f32.to_le_bytes());
+        label[CHROME_LABEL_OFFSET_COLOR..CHROME_LABEL_OFFSET_COLOR + 4]
+            .copy_from_slice(&0xFFFFFFFFu32.to_le_bytes());
+        label[CHROME_LABEL_OFFSET_FLAGS] = CHROME_LABEL_FLAG_SELECTED;
+        label[CHROME_LABEL_OFFSET_TEXTBYTELEN..CHROME_LABEL_OFFSET_TEXTBYTELEN + 2]
+            .copy_from_slice(&(label_text.len() as u16).to_le_bytes());
+        buf.extend_from_slice(&label);
+
+        // Cursor record "Ann".
+        let cursor_name = "Ann";
+        let mut cursor = vec![0u8; CHROME_CURSOR_RECORD_SIZE];
+        cursor[CHROME_CURSOR_OFFSET_X..CHROME_CURSOR_OFFSET_X + 4]
+            .copy_from_slice(&30.0f32.to_le_bytes());
+        cursor[CHROME_CURSOR_OFFSET_Y..CHROME_CURSOR_OFFSET_Y + 4]
+            .copy_from_slice(&40.0f32.to_le_bytes());
+        cursor[CHROME_CURSOR_OFFSET_COLOR..CHROME_CURSOR_OFFSET_COLOR + 4]
+            .copy_from_slice(&0xFF00FFFFu32.to_le_bytes());
+        cursor[CHROME_CURSOR_OFFSET_NAMEBYTELEN..CHROME_CURSOR_OFFSET_NAMEBYTELEN + 2]
+            .copy_from_slice(&(cursor_name.len() as u16).to_le_bytes());
+        buf.extend_from_slice(&cursor);
+
+        // Trailing blob: label texts then cursor names, in record order.
+        buf.extend_from_slice(label_text.as_bytes());
+        buf.extend_from_slice(cursor_name.as_bytes());
+
+        buf
+    }
+
+    #[test]
+    fn decodes_full_chrome_buffer() {
+        let buf = build_chrome_buffer();
+        let chrome = decode_chrome(&buf).expect("valid chrome buffer decodes");
+
+        // Header.
+        assert_eq!(chrome.theme, 1);
+        assert_eq!(chrome.selection_color, 0x0D99FFFF);
+        assert_eq!(chrome.primary_color, 0x7B61FFFF);
+
+        // Selection.
+        assert_eq!(chrome.selection.len(), 1);
+        let sel = &chrome.selection[0];
+        assert_eq!(
+            sel.bbox,
+            ChromeBox {
+                x: 10.0,
+                y: 20.0,
+                w: 100.0,
+                h: 50.0,
+                rotation: 0.5,
+            }
+        );
+        assert!(sel.is_component);
+        assert!(sel.is_primary);
+        assert!(sel.show_handles);
+        assert!(!sel.is_drop_target);
+        assert_eq!(sel.handle_mask, 0xFF);
+
+        // Snap line.
+        assert_eq!(chrome.snap_lines.len(), 1);
+        assert_eq!(chrome.snap_lines[0], SnapLine { axis: 1, value: 42.0 });
+
+        // Marquee present (rotation forced to 0), hover absent.
+        assert_eq!(
+            chrome.marquee,
+            Some(ChromeBox {
+                x: 5.0,
+                y: 6.0,
+                w: 7.0,
+                h: 8.0,
+                rotation: 0.0,
+            })
+        );
+        assert_eq!(chrome.hover, None);
+
+        // Label text + flags from the blob.
+        assert_eq!(chrome.labels.len(), 1);
+        let label = &chrome.labels[0];
+        assert_eq!(label.text, "Frame 1");
+        assert_eq!(label.font_size, 11.0);
+        assert_eq!(label.color, 0xFFFFFFFF);
+        assert!(label.selected);
+        assert!(!label.hovered);
+
+        // Cursor name from the blob.
+        assert_eq!(chrome.cursors.len(), 1);
+        let cursor = &chrome.cursors[0];
+        assert_eq!(cursor.name, "Ann");
+        assert_eq!((cursor.x, cursor.y), (30.0, 40.0));
+        assert_eq!(cursor.color, 0xFF00FFFF);
+    }
+
+    #[test]
+    fn empty_buffer_is_truncated() {
+        assert_eq!(decode_chrome(&[]), Err(DeltaError::Truncated));
+        // A buffer shorter than the header fails too.
+        assert_eq!(
+            decode_chrome(&[0u8; CHROME_HEADER_SIZE - 1]),
+            Err(DeltaError::Truncated)
+        );
+    }
+
+    #[test]
+    fn header_only_buffer_decodes_to_empty_chrome() {
+        // A bare header with all counts 0 and no flags = valid empty chrome.
+        let mut buf = vec![0u8; CHROME_HEADER_SIZE];
+        buf[CHROME_HEADER_OFFSET_THEME] = 0;
+        let chrome = decode_chrome(&buf).expect("header-only buffer is valid");
+        assert!(chrome.selection.is_empty());
+        assert!(chrome.snap_lines.is_empty());
+        assert!(chrome.labels.is_empty());
+        assert!(chrome.cursors.is_empty());
+        assert_eq!(chrome.marquee, None);
+        assert_eq!(chrome.hover, None);
+    }
+
+    #[test]
+    fn truncated_trailing_blob_is_truncated() {
+        // Chop the last blob byte → the cursor name slice runs past the end.
+        let mut buf = build_chrome_buffer();
+        buf.truncate(buf.len() - 1);
+        assert_eq!(decode_chrome(&buf), Err(DeltaError::Truncated));
+    }
+}
