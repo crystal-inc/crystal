@@ -3,6 +3,7 @@
 // writes buffers, `apply_delta_v2` applies them onto a `ShapesPool`.
 
 pub mod apply_delta_v2;
+pub mod chrome_state;
 pub mod dump;
 pub mod modifiers;
 pub mod paint_data;
@@ -10,6 +11,10 @@ pub mod shape;
 pub mod shapes_pool;
 
 pub use apply_delta_v2::{apply_delta_v2, AppliedDelta, DeltaError};
+pub use chrome_state::{
+    decode_chrome, ChromeBox as ChromeStateBox, ChromeCursor, ChromeLabel, ChromeSelection,
+    ChromeState, SnapLine,
+};
 pub use dump::dump_json_v2;
 pub use shape::{Kind, Shape};
 pub use shapes_pool::{ShapesPool, ROOT_PARENT};

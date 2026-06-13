@@ -68,6 +68,7 @@ use render_core::render::{
 };
 use render_core::scene::shape::Kind;
 use render_core::scene::apply_delta_v2::apply_delta_v2;
+use render_core::scene::chrome_state::{decode_chrome, ChromeState};
 use render_core::scene::modifiers::Modifiers;
 use render_core::scene::shapes_pool::{local_affine, Affine, ShapesPool};
 use render_core::tiles::grid::{
@@ -330,6 +331,12 @@ struct RenderState {
     /// the dpr it was pushed with. `None` = no chrome this frame.
     chrome_spike: Option<ChromeBox>,
     chrome_dpr: f32,
+    /// PRODUCTION phase-7 chrome mirror (7a.2): the decoded editor chrome
+    /// (selection + handles, snap guides, marquee, hover, container labels,
+    /// remote cursors), pushed each frame via `set_chrome`. Skia-free — the 7a.3
+    /// chrome pass projects + draws it as a screen-space pass. Independent of the
+    /// throwaway `chrome_spike` above. `Default` = empty chrome (nothing to draw).
+    chrome: ChromeState,
 }
 
 thread_local! {
@@ -416,6 +423,7 @@ pub extern "C" fn init_gl(width: i32, height: i32) -> i32 {
             text_layout: TextLayoutCache::new(),
             chrome_spike: None,
             chrome_dpr: 1.0,
+            chrome: ChromeState::default(),
         });
     });
     0
@@ -1198,6 +1206,38 @@ pub extern "C" fn set_chrome_box(x: f32, y: f32, w: f32, h: f32, rotation: f32, 
                 rotation,
             });
             state.chrome_dpr = dpr;
+        }
+    });
+}
+
+/// PRODUCTION chrome channel (7a.2): decode a per-frame chrome buffer and store
+/// it on `state.chrome` for the 7a.3 chrome pass to draw. The buffer is the
+/// dedicated chrome wire (NOT a scene delta), so this performs NO tile re-bake
+/// and NO dirtying — chrome is composited as a screen-space pass every frame,
+/// never baked into content tiles.
+///
+/// PUSH POLICY:
+///   * empty / zero-len push (`ptr` null or `len == 0`) → CLEAR chrome to default
+///     (nothing to draw). The encoder sends this to dismiss all chrome at once.
+///   * malformed non-empty push (decode fails) → KEEP the previous chrome and
+///     ignore the buffer, so a single garbage push can't nuke valid chrome.
+#[no_mangle]
+pub extern "C" fn set_chrome(ptr: *const u8, len: usize) {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            if ptr.is_null() || len == 0 {
+                // Empty push = clear chrome.
+                state.chrome = ChromeState::default();
+                return;
+            }
+            // SAFETY: caller (JS) guarantees `ptr` points at `len` valid bytes on
+            // the wasm heap — same contract as `apply_deltas` / `register_asset`.
+            let buf = unsafe { std::slice::from_raw_parts(ptr, len) };
+            match decode_chrome(buf) {
+                Ok(chrome) => state.chrome = chrome,
+                // Malformed push: keep the previous chrome (don't clear).
+                Err(_) => {}
+            }
         }
     });
 }
