@@ -1,11 +1,21 @@
 import { useState } from 'react';
-import { Eye, EyeOff, X, ChevronDown } from 'lucide-react';
+import {
+  Eye,
+  EyeOff,
+  X,
+  ChevronDown,
+  MoveHorizontal,
+  MoveVertical,
+  CircleDashed,
+  Maximize2,
+} from 'lucide-react';
 import { BLACK, type Effect } from '@repo/paint';
 import type { BindingTarget } from '@repo/engine/variables';
 import { useStableTargetKey } from '@/features/variables/shared/hooks';
 import { Properties } from '../index';
 import { PropertyInput, ColorInput } from '../inputs';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 
 export const EFFECT_LABELS: Record<Effect['type'], string> = {
   dropShadow: 'Drop Shadow',
@@ -36,7 +46,7 @@ export function EffectRow({
   const target = (field: EffectField): BindingTarget => ({ kind: 'effect', effectKey, field });
 
   return (
-    <Properties.Stack gap="1">
+    <Properties.Stack gap="1.5">
       <div className="flex items-center gap-1.5">
         <IconButton
           icon={ChevronDown}
@@ -53,10 +63,10 @@ export function EffectRow({
       </div>
 
       {expanded && (
-        <Properties.Stack gap="1" className="pl-4">
+        <div className="flex flex-col gap-1.5 pt-1.5">
           {isShadow && (
             <>
-              <div className="flex items-center gap-1.5">
+              <InputRow>
                 <ColorInput
                   paint={{ type: 'solid', color: effectColor }}
                   opacity={1}
@@ -66,19 +76,19 @@ export function EffectRow({
                   nodeId={nodeId}
                   target={target('color')}
                 />
-              </div>
+              </InputRow>
               <Properties.Grid>
-                <PropertyInput label="X" value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} nodeId={nodeId} target={target('offsetX')} />
-                <PropertyInput label="Y" value={effect.offset?.y ?? 0} onChange={(v) => onUpdate({ offset: { x: effect.offset?.x ?? 0, y: v } })} nodeId={nodeId} target={target('offsetY')} />
-                <PropertyInput label="B" value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
-                <PropertyInput label="S" value={effect.spread ?? 0} onChange={(v) => onUpdate({ spread: v })} min={0} nodeId={nodeId} target={target('spread')} />
+                <PropertyInput label={<MoveHorizontal size={11} />} value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} nodeId={nodeId} target={target('offsetX')} />
+                <PropertyInput label={<MoveVertical size={11} />} value={effect.offset?.y ?? 0} onChange={(v) => onUpdate({ offset: { x: effect.offset?.x ?? 0, y: v } })} nodeId={nodeId} target={target('offsetY')} />
+                <PropertyInput label={<CircleDashed size={11} />} value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
+                <PropertyInput label={<Maximize2 size={11} />} value={effect.spread ?? 0} onChange={(v) => onUpdate({ spread: v })} min={0} nodeId={nodeId} target={target('spread')} />
               </Properties.Grid>
             </>
           )}
           {!isShadow && (
-            <PropertyInput label="B" value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
+            <PropertyInput label={<CircleDashed size={11} />} value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
           )}
-        </Properties.Stack>
+        </div>
       )}
     </Properties.Stack>
   );
