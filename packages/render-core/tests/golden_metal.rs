@@ -96,6 +96,12 @@ mod metal_golden {
             .join("text_greeking.png")
     }
 
+    fn chrome_selection_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("chrome_selection.png")
+    }
+
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
     /// when no system-default Metal device is available (headless CI box).
     fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
@@ -463,6 +469,39 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_text_greeking: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// 7a.3: the production screen-space chrome pass. Renders a full `ChromeState`
+    /// (selection box + all 8 handles, a snap line, a marquee, a hover outline, a
+    /// container label, a remote cursor) via `paint_chrome` at dpr 2 and compares
+    /// against the committed golden. EXPECT: a crisp blue selection box with
+    /// constant-px white handles, a red vertical snap line, the marquee + hover
+    /// outlines, the "Frame 1" label text, and the "Ann" cursor arrow + name.
+    #[test]
+    fn golden_chrome_selection() {
+        let Some(png) = render_offscreen(render_core::testing::draw_chrome_selection) else {
+            eprintln!(
+                "golden_chrome_selection: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = chrome_selection_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_chrome_selection: wrote baseline to {}", path.display());
             return;
         }
 

@@ -973,6 +973,100 @@ pub fn draw_text_greeking(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     );
 }
 
+/// The 7a.3 screen-space chrome golden. Builds a `ChromeState` exercising every
+/// chrome kind — one selected node box (with all 8 handles), a vertical snap
+/// line, a hover outline, a marquee, a container label ("Frame 1"), and a remote
+/// cursor ("Ann") — and paints it via the production `paint_chrome` over a white
+/// background, at a test viewport (scale 1, dpr 2). The dpr-2 viewport proves the
+/// constant-device-px sizing: handles + hairlines bake at 2× CSS px regardless of
+/// zoom. GPU-agnostic (takes any Skia canvas, like the text goldens).
+pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::paint::Viewport;
+    use crate::scene::chrome_state::{
+        ChromeBox, ChromeCursor, ChromeLabel, ChromeSelection, ChromeState, SnapLine,
+    };
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+
+    // A test viewport: scale 1, dpr 2, no pan. The 256² golden is device px, so a
+    // CSS-px world box of ~90×56 at (40,60) lands well inside the frame after the
+    // ×2 device factor.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    let chrome = ChromeState {
+        selection: vec![ChromeSelection {
+            // World box → device (×2): (40,60) 64×40 → (80,120) 128×80.
+            bbox: ChromeBox {
+                x: 40.0,
+                y: 60.0,
+                w: 64.0,
+                h: 40.0,
+                rotation: 0.0,
+            },
+            is_component: false,
+            is_primary: true,
+            show_handles: true,
+            is_drop_target: false,
+            handle_mask: 0xFF, // all 8 handles
+        }],
+        // Vertical snap line at world x = 30 → device x = 60, spanning the height.
+        snap_lines: vec![SnapLine { axis: 0, value: 30.0 }],
+        // A marquee in the lower-right quadrant.
+        marquee: Some(ChromeBox {
+            x: 70.0,
+            y: 8.0,
+            w: 40.0,
+            h: 24.0,
+            rotation: 0.0,
+        }),
+        // A hover outline on a second box.
+        hover: Some(ChromeBox {
+            x: 20.0,
+            y: 8.0,
+            w: 36.0,
+            h: 24.0,
+            rotation: 0.0,
+        }),
+        labels: vec![ChromeLabel {
+            // Anchored above the selection box.
+            bbox: ChromeBox {
+                x: 40.0,
+                y: 60.0,
+                w: 64.0,
+                h: 40.0,
+                rotation: 0.0,
+            },
+            font_size: 11.0,
+            color: 0x0D99FFFF, // chrome blue, opaque
+            selected: true,
+            hovered: false,
+            text: "Frame 1".to_string(),
+        }],
+        cursors: vec![ChromeCursor {
+            x: 60.0,
+            y: 90.0,
+            color: 0xFF6B00FF, // orange, opaque
+            name: "Ann".to_string(),
+        }],
+        selection_color: 0x0D99FFFF, // chrome blue
+        primary_color: 0x9747FFFF,   // component purple
+        theme: 1,                    // dark
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts);
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity

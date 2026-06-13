@@ -61,7 +61,10 @@ use render_core::scene::paint_data::{AutoResize, VerticalAlign};
 use render_core::scene::paint_data::Paint as PaintData;
 // THROWAWAY phase-5 GATE-2 caret spike imports.
 use render_core::render::text_spike::{caret_rect_for_pos, layout_text, PAINT_ORIGIN_X, PAINT_ORIGIN_Y};
-use render_core::render::chrome_spike::{paint_chrome_spike, ChromeBox};
+use render_core::render::chrome::paint_chrome;
+// The throwaway GATE-7 spike box is still set by `set_chrome_spike` (kept until
+// the GATE-7 cleanup); its painter is no longer called from `render`.
+use render_core::render::chrome_spike::ChromeBox;
 use render_core::text::fonts::{measure_label_width, FontFlags, FontStore};
 use render_core::render::{
     paint_tile, run_frame, run_reindex, snapshot_variant, Clock, FrameType, Viewport,
@@ -1612,17 +1615,13 @@ fn paint_one_tile(
 /// use `Surface::draw` here because it composites at 1:1 device offset only, with
 /// no scale-stretch; `draw_image_rect` maps the tile image into an arbitrary dest
 /// rect, which is what the stale-scale stretch needs.)
-/// THROWAWAY phase-7 GATE-7: draw the selection chrome (if set) as a SCREEN-SPACE
-/// pass over the already-blit content. Uses the SAME `state.viewport` the blit
-/// used, so the chrome is sync-by-construction. No clip, no transform on the
-/// canvas — `paint_chrome_spike` works entirely in device px.
+/// 7a.3: draw the editor CHROME (selection + handles, snap lines, marquee, hover,
+/// container labels, remote cursors) as a SCREEN-SPACE pass over the already-blit
+/// content. Uses the SAME `state.viewport` the blit used, so the chrome is
+/// sync-by-construction. No clip, no transform on the canvas — `paint_chrome`
+/// projects each world box to device px itself. Empty `ChromeState` draws nothing.
 fn blit_chrome(state: &mut RenderState) {
-    let Some(b) = state.chrome_spike else {
-        return;
-    };
-    let vp = state.viewport;
-    let dpr = state.chrome_dpr;
-    paint_chrome_spike(state.screen.canvas(), &b, &vp, dpr);
+    paint_chrome(state.screen.canvas(), &state.chrome, &state.viewport, &state.fonts);
 }
 
 fn blit_visible(state: &mut RenderState) {

@@ -6,6 +6,9 @@
 // Model: Penpot `render-wasm/src/render.rs`.
 
 pub mod arrows;
+// PRODUCTION phase-7 screen-space chrome pass (7a.3): selection + handles, snap
+// lines, marquee, hover, container labels, remote cursors from `ChromeState`.
+pub mod chrome;
 // THROWAWAY phase-7 GATE-7 chrome-pass spike (screen-space selection chrome).
 pub mod chrome_spike;
 pub mod effects;
@@ -21,6 +24,7 @@ pub mod text;
 // SkParagraph layout + caret-rect read-back proving caret/glyph non-drift.
 pub mod text_spike;
 
+pub use chrome::paint_chrome;
 pub use frame::{run_frame, run_reindex, Clock, FrameType};
 pub use images::{draw_image, EmptyImageProvider, ImageProvider};
 pub use instances::{

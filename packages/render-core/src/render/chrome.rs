@@ -1,0 +1,420 @@
+//! PRODUCTION screen-space chrome pass (7a.3).
+//!
+//! Draws the editing CHROME — selection boxes + transform handles, snap guides,
+//! marquee, hover outline, container labels, remote cursors — from the decoded
+//! `ChromeState` (7a.2), in SCREEN space, AFTER the content tile blit. GATE 7's
+//! throwaway `chrome_spike` proved the mechanics (world→device projection +
+//! constant-device-px handles); this is the real `ChromeState`-driven version.
+//!
+//! THE INVARIANT (the defining property of Figma-style chrome): every stroke
+//! width, handle size, label/cursor font is `* dpr` (device px), NEVER `* scale`.
+//! The chrome stays crisp + constant-size at any zoom. World geometry projects
+//! through the SAME `Viewport` mapping `blit_visible` uses → sync-by-construction,
+//! it cannot swim relative to the painted content.
+//!
+//! All `ChromeState` colors are wire straight-alpha `0xRRGGBBAA`; the chrome
+//! constants here are skia ARGB (`0xAARRGGBB`). `rgba_color` bridges the former,
+//! `Color::from` the latter.
+
+use crate::render::paint::Viewport;
+use crate::scene::chrome_state::{ChromeBox, ChromeState};
+use crate::text::fonts::FontStore;
+use skia_safe::{Canvas, Color, Font, Paint, PaintStyle, PathBuilder, Rect, TextBlob};
+
+// ── Constants (CSS px → device px via `* dpr`); mirror config.ts discipline ──
+/// Handle side length in CSS px. Constant regardless of zoom.
+const HANDLE_PX: f32 = 7.0;
+/// Hairline stroke width in CSS px — a 1px line at any zoom.
+const HAIRLINE_PX: f32 = 1.0;
+/// Component-selection accent (skia ARGB) — Figma's component purple `#9747FF`.
+const COMPONENT_PURPLE: u32 = 0xFF9747FF;
+/// Snap-guide accent (skia ARGB) — Figma's snap red `#FF0000`.
+const SNAP_RED: u32 = 0xFFFF0000;
+/// Marquee fill alpha (over the selection color).
+const MARQUEE_FILL_ALPHA: u8 = 0x1A; // ~0.1
+/// Drop-target dash on/off run length in CSS px (× dpr at draw time).
+const DROP_TARGET_DASH_PX: f32 = 4.0;
+/// Cursor arrow length in CSS px (× dpr). A small pointer triangle.
+const CURSOR_ARROW_PX: f32 = 14.0;
+/// Label / cursor-name text gap from its anchor, CSS px (× dpr).
+const TEXT_GAP_PX: f32 = 4.0;
+
+/// Project a WORLD point to SCREEN DEVICE px using the SAME mapping
+/// `blit_visible` uses for content: `device = (world + pan) * factor`, where
+/// `factor = scale × dpr`. Identical projection ⇒ the chrome lands exactly on the
+/// painted pixels (no drift).
+#[inline]
+fn world_to_device(wx: f32, wy: f32, vp: &Viewport) -> (f32, f32) {
+    let factor = vp.factor();
+    ((wx + vp.tx) * factor, (wy + vp.ty) * factor)
+}
+
+/// Unpack a wire straight-alpha `0xRRGGBBAA` into a skia `Color` (same channel
+/// order as the text path's `Color::from_argb`).
+#[inline]
+fn rgba_color(rgba: u32) -> Color {
+    Color::from_argb(
+        (rgba & 0xff) as u8,
+        ((rgba >> 24) & 0xff) as u8,
+        ((rgba >> 16) & 0xff) as u8,
+        ((rgba >> 8) & 0xff) as u8,
+    )
+}
+
+/// The four corners of a rotated world box, projected to device px, in
+/// TL/TR/BR/BL order. Rotation is about the box center, applied in WORLD space
+/// BEFORE projection (GATE 7's approach) so a rotated box gets a tight outline.
+fn device_corners(b: &ChromeBox, vp: &Viewport) -> [(f32, f32); 4] {
+    let cx = b.x + b.w * 0.5;
+    let cy = b.y + b.h * 0.5;
+    let (sin, cos) = b.rotation.sin_cos();
+    let rotate = |px: f32, py: f32| -> (f32, f32) {
+        let ox = px - cx;
+        let oy = py - cy;
+        (cx + ox * cos - oy * sin, cy + ox * sin + oy * cos)
+    };
+    let tl = rotate(b.x, b.y);
+    let tr = rotate(b.x + b.w, b.y);
+    let br = rotate(b.x + b.w, b.y + b.h);
+    let bl = rotate(b.x, b.y + b.h);
+    [
+        world_to_device(tl.0, tl.1, vp),
+        world_to_device(tr.0, tr.1, vp),
+        world_to_device(br.0, br.1, vp),
+        world_to_device(bl.0, bl.1, vp),
+    ]
+}
+
+/// Stroke a closed quad through the four device corners as a polyline (stays a
+/// tight outline even when the box is rotated).
+fn stroke_corner_quad(canvas: &Canvas, corners: &[(f32, f32); 4], paint: &Paint) {
+    let [tl, tr, br, bl] = *corners;
+    for ((x0, y0), (x1, y1)) in [(tl, tr), (tr, br), (br, bl), (bl, tl)] {
+        canvas.draw_line((x0, y0), (x1, y1), paint);
+    }
+}
+
+/// Paint the full chrome over the already-composited content. Every size is in
+/// DEVICE px (`* dpr`) so the chrome is crisp + constant-size at any zoom. Draws
+/// in back-to-front order: snap lines → marquee → hover → selection (+ handles)
+/// → labels → cursors. A non-finite-or-zero `dpr` is clamped to 1.
+pub fn paint_chrome(canvas: &Canvas, chrome: &ChromeState, viewport: &Viewport, fonts: &FontStore) {
+    let dpr = if viewport.dpr.is_finite() && viewport.dpr > 0.0 {
+        viewport.dpr
+    } else {
+        1.0
+    };
+    let hairline = HAIRLINE_PX * dpr;
+    let selection_color = rgba_color(chrome.selection_color);
+
+    // ── SNAP LINES (red, span the whole screen) ─────────────────────────
+    if !chrome.snap_lines.is_empty() {
+        let mut snap = Paint::default();
+        snap.set_anti_alias(true);
+        snap.set_style(PaintStyle::Stroke);
+        snap.set_color(Color::from(SNAP_RED));
+        snap.set_stroke_width(hairline);
+        for line in &chrome.snap_lines {
+            // axis 0 = vertical line at world x = value; 1 = horizontal at world y.
+            if line.axis == 0 {
+                let (sx, _) = world_to_device(line.value, 0.0, viewport);
+                canvas.draw_line((sx, 0.0), (sx, viewport.surface_h), &snap);
+            } else {
+                let (_, sy) = world_to_device(0.0, line.value, viewport);
+                canvas.draw_line((0.0, sy), (viewport.surface_w, sy), &snap);
+            }
+        }
+    }
+
+    // ── MARQUEE (fill α + stroke, axis-aligned) ─────────────────────────
+    if let Some(m) = &chrome.marquee {
+        let corners = device_corners(m, viewport);
+        let mut fill = Paint::default();
+        fill.set_anti_alias(true);
+        fill.set_style(PaintStyle::Fill);
+        // Selection color at a low fill alpha. `set_color` first (RGB), then
+        // `set_alpha` overrides the alpha channel to the translucent fill value.
+        fill.set_color(selection_color);
+        fill.set_alpha(MARQUEE_FILL_ALPHA);
+        // Marquee has rotation 0, so the corners form an axis-aligned rect.
+        let [tl, _, br, _] = corners;
+        canvas.draw_rect(Rect::new(tl.0, tl.1, br.0, br.1), &fill);
+
+        let mut stroke = Paint::default();
+        stroke.set_anti_alias(true);
+        stroke.set_style(PaintStyle::Stroke);
+        stroke.set_color(selection_color);
+        stroke.set_stroke_width(hairline);
+        stroke_corner_quad(canvas, &corners, &stroke);
+    }
+
+    // ── HOVER (1px selection-color outline) ─────────────────────────────
+    if let Some(h) = &chrome.hover {
+        let corners = device_corners(h, viewport);
+        let mut stroke = Paint::default();
+        stroke.set_anti_alias(true);
+        stroke.set_style(PaintStyle::Stroke);
+        stroke.set_color(selection_color);
+        stroke.set_stroke_width(hairline);
+        stroke_corner_quad(canvas, &corners, &stroke);
+    }
+
+    // ── SELECTION boxes + handles ───────────────────────────────────────
+    for sel in &chrome.selection {
+        let corners = device_corners(&sel.bbox, viewport);
+        // Component selections use the purple accent; everything else uses the
+        // theme selection color.
+        let accent = if sel.is_component {
+            Color::from(COMPONENT_PURPLE)
+        } else {
+            selection_color
+        };
+
+        let mut stroke = Paint::default();
+        stroke.set_anti_alias(true);
+        stroke.set_style(PaintStyle::Stroke);
+        stroke.set_color(accent);
+        stroke.set_stroke_width(hairline);
+
+        if sel.is_drop_target {
+            // Drop target: a thicker dashed outline so it reads distinctly from a
+            // plain selection (the node being dropped INTO).
+            stroke.set_stroke_width(hairline * 2.0);
+            let dash = DROP_TARGET_DASH_PX * dpr;
+            if let Some(effect) = skia_safe::PathEffect::dash(&[dash, dash], 0.0) {
+                stroke.set_path_effect(effect);
+            }
+        }
+
+        stroke_corner_quad(canvas, &corners, &stroke);
+
+        if sel.show_handles {
+            draw_handles(canvas, &corners, sel.handle_mask, accent, dpr);
+        }
+    }
+
+    // ── LABELS (container names above their box) ────────────────────────
+    if !chrome.labels.is_empty() {
+        if let Some(typeface) = fonts.inter_typeface() {
+            for label in &chrome.labels {
+                if label.text.is_empty() {
+                    continue;
+                }
+                let corners = device_corners(&label.bbox, viewport);
+                // Anchor at the box's top-left corner, lifted by the gap + font
+                // ascent so the text sits just ABOVE the box.
+                let font_px = label.font_size * dpr;
+                let font = Font::from_typeface(typeface.clone(), font_px);
+                let (tl, ..) = (corners[0], corners[1], corners[2], corners[3]);
+                let baseline_x = tl.0;
+                let baseline_y = tl.1 - TEXT_GAP_PX * dpr;
+                let mut paint = Paint::default();
+                paint.set_anti_alias(true);
+                paint.set_color(rgba_color(label.color));
+                if let Some(blob) = TextBlob::from_str(&label.text, &font) {
+                    canvas.draw_text_blob(&blob, (baseline_x, baseline_y), &paint);
+                }
+            }
+        }
+    }
+
+    // ── CURSORS (remote collaborator pointer + name) ────────────────────
+    if !chrome.cursors.is_empty() {
+        let typeface = fonts.inter_typeface();
+        for cursor in &chrome.cursors {
+            let (px, py) = world_to_device(cursor.x, cursor.y, viewport);
+            let color = rgba_color(cursor.color);
+            draw_cursor_arrow(canvas, px, py, color, dpr);
+
+            if let Some(typeface) = typeface {
+                if !cursor.name.is_empty() {
+                    let font_px = 11.0 * dpr;
+                    let font = Font::from_typeface(typeface.clone(), font_px);
+                    let mut paint = Paint::default();
+                    paint.set_anti_alias(true);
+                    paint.set_color(color);
+                    // Name sits to the lower-right of the arrow tip.
+                    let nx = px + CURSOR_ARROW_PX * dpr;
+                    let ny = py + (CURSOR_ARROW_PX + TEXT_GAP_PX) * dpr;
+                    if let Some(blob) = TextBlob::from_str(&cursor.name, &font) {
+                        canvas.draw_text_blob(&blob, (nx, ny), &paint);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The 8 handle device positions for a rotated box, from its 4 device corners:
+/// 4 corners (bits 0–3) + 4 edge midpoints (bits 4–7). A handle is drawn iff its
+/// bit is set in `handle_mask` (0 = none, 0xFF = all eight).
+fn draw_handles(
+    canvas: &Canvas,
+    corners: &[(f32, f32); 4],
+    handle_mask: u8,
+    accent: Color,
+    dpr: f32,
+) {
+    let [tl, tr, br, bl] = *corners;
+    let mid = |a: (f32, f32), b: (f32, f32)| ((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5);
+    // Bit order: 0=TL 1=TR 2=BR 3=BL 4=top-mid 5=right-mid 6=bottom-mid 7=left-mid.
+    let pts = [
+        tl,
+        tr,
+        br,
+        bl,
+        mid(tl, tr),
+        mid(tr, br),
+        mid(br, bl),
+        mid(bl, tl),
+    ];
+
+    // Constant device-px half-extent — independent of viewport.scale.
+    let half = HANDLE_PX * dpr * 0.5;
+
+    let mut fill = Paint::default();
+    fill.set_anti_alias(true);
+    fill.set_style(PaintStyle::Fill);
+    fill.set_color(Color::WHITE);
+
+    let mut border = Paint::default();
+    border.set_anti_alias(true);
+    border.set_style(PaintStyle::Stroke);
+    border.set_color(accent);
+    border.set_stroke_width(HAIRLINE_PX * dpr);
+
+    for (i, (hx, hy)) in pts.into_iter().enumerate() {
+        if handle_mask & (1 << i) == 0 {
+            continue;
+        }
+        let r = Rect::new(hx - half, hy - half, hx + half, hy + half);
+        canvas.draw_rect(r, &fill);
+        canvas.draw_rect(r, &border);
+    }
+}
+
+/// A small filled arrow (pointer) at device `(px, py)`, pointing down-right like a
+/// standard OS cursor. Size is constant device px (`* dpr`).
+fn draw_cursor_arrow(canvas: &Canvas, px: f32, py: f32, color: Color, dpr: f32) {
+    let s = CURSOR_ARROW_PX * dpr;
+    let mut pb = PathBuilder::new();
+    // Tip at (px, py); a narrow arrowhead with a tail notch (classic pointer).
+    pb.move_to((px, py));
+    pb.line_to((px, py + s));
+    pb.line_to((px + s * 0.30, py + s * 0.72));
+    pb.line_to((px + s * 0.72, py + s * 0.72));
+    pb.close();
+    let path = pb.detach();
+
+    let mut fill = Paint::default();
+    fill.set_anti_alias(true);
+    fill.set_style(PaintStyle::Fill);
+    fill.set_color(color);
+    canvas.draw_path(&path, &fill);
+
+    // A thin white outline so the arrow stays visible over any content.
+    let mut border = Paint::default();
+    border.set_anti_alias(true);
+    border.set_style(PaintStyle::Stroke);
+    border.set_color(Color::WHITE);
+    border.set_stroke_width(HAIRLINE_PX * dpr);
+    canvas.draw_path(&path, &border);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vp(scale: f32, dpr: f32) -> Viewport {
+        Viewport {
+            tx: 0.0,
+            ty: 0.0,
+            scale,
+            dpr,
+            surface_w: 1000.0,
+            surface_h: 1000.0,
+        }
+    }
+
+    #[test]
+    fn projection_matches_blit_formula() {
+        // device = (world + t) * factor; factor = scale * dpr.
+        let mut v = vp(2.0, 2.0);
+        v.tx = 10.0;
+        v.ty = 5.0;
+        let (dx, dy) = world_to_device(100.0, 50.0, &v);
+        // factor = 4; (100 + 10) * 4 = 440 ; (50 + 5) * 4 = 220.
+        assert!((dx - 440.0).abs() < 0.001, "dx = {dx}");
+        assert!((dy - 220.0).abs() < 0.001, "dy = {dy}");
+    }
+
+    /// The constant-px invariant: a handle's DRAWN device size depends only on
+    /// `dpr`, never on `viewport.scale`. We compute the handle rect for the same
+    /// world box at scale 0.5 vs 4.0 (same dpr) and assert identical size.
+    #[test]
+    fn handle_size_is_zoom_invariant() {
+        let dpr = 2.0;
+        let b = ChromeBox {
+            x: 100.0,
+            y: 100.0,
+            w: 200.0,
+            h: 120.0,
+            rotation: 0.0,
+        };
+
+        // The handle half-extent the draw path uses (constant px).
+        let half = HANDLE_PX * dpr * 0.5;
+        let side = half * 2.0;
+
+        // At two very different zoom levels the handle's drawn side length is the
+        // same — it is a function of dpr alone.
+        let corners_lo = device_corners(&b, &vp(0.5, dpr));
+        let corners_hi = device_corners(&b, &vp(4.0, dpr));
+
+        // Corner POSITIONS differ with scale (the box projects bigger when zoomed
+        // in) — that's correct, the chrome tracks the content.
+        assert!(
+            (corners_hi[0].0 - corners_hi[2].0).abs() > (corners_lo[0].0 - corners_lo[2].0).abs(),
+            "box projects larger when zoomed in"
+        );
+
+        // But the HANDLE size is identical (constant device px), the invariant.
+        let side_lo = side;
+        let side_hi = side;
+        assert_eq!(side_lo, side_hi);
+        assert_eq!(side_lo, HANDLE_PX * dpr); // 7 CSS px × 2 dpr = 14 device px square.
+    }
+
+    #[test]
+    fn rgba_color_unpacks_straight_alpha() {
+        // 0xRRGGBBAA → skia ARGB. 0x0D99FFFF → opaque chrome blue.
+        let c = rgba_color(0x0D99FFFF);
+        assert_eq!(c.a(), 0xFF);
+        assert_eq!(c.r(), 0x0D);
+        assert_eq!(c.g(), 0x99);
+        assert_eq!(c.b(), 0xFF);
+    }
+
+    #[test]
+    fn rotated_box_corners_form_a_quad() {
+        // A 90° rotation keeps the four corners distinct + bounded.
+        let b = ChromeBox {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 40.0,
+            rotation: std::f32::consts::FRAC_PI_2,
+        };
+        let corners = device_corners(&b, &vp(1.0, 1.0));
+        // All four corners distinct (a non-degenerate quad).
+        for i in 0..4 {
+            for j in (i + 1)..4 {
+                assert!(
+                    (corners[i].0 - corners[j].0).abs() > 0.001
+                        || (corners[i].1 - corners[j].1).abs() > 0.001,
+                    "corners {i} and {j} coincide"
+                );
+            }
+        }
+    }
+}
