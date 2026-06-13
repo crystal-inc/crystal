@@ -365,10 +365,18 @@ fn squircle_path(w: f32, h: f32, radii: [f32; 4], smoothing: f32) -> Path {
 pub fn silhouette(shape: &Shape, eff: &EffectiveLocal) -> Option<Path> {
     match shape.kind {
         // Slice radii are always 0 on the wire, so this is its plain
-        // outline rect (see the doc note above).
-        Kind::Rect | Kind::Frame | Kind::Section | Kind::Image | Kind::Slice => Some(
-            rounded_rect_path(eff.w, eff.h, eff.corner_radius, shape.corner_smoothing),
-        ),
+        // outline rect (see the doc note above). Instance (C.7) carries no own
+        // fills/strokes/effects — its body is the variant snapshot drawn as an
+        // image — but a rect silhouette is the harmless rounded-box outline its
+        // (empty) fill/stroke passes skip over anyway.
+        Kind::Rect | Kind::Frame | Kind::Section | Kind::Image | Kind::Slice | Kind::Instance => {
+            Some(rounded_rect_path(
+                eff.w,
+                eff.h,
+                eff.corner_radius,
+                shape.corner_smoothing,
+            ))
+        }
         Kind::Ellipse => Some(ellipse_path(eff.w, eff.h)),
         Kind::Line | Kind::Arrow => shape.points.as_ref().map(polyline_path),
         Kind::Path => shape.path.as_ref().map(bezier_path),

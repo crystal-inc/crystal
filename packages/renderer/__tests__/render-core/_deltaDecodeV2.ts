@@ -160,6 +160,9 @@ export interface DecodedShapeV2 {
   points: DecodedPointsV2 | null;
   path: DecodedPathV2 | null;
   image: DecodedImageV2 | null;
+  /** C.7 — interned variant id an instance snapshots (null for every other
+   *  kind, and for an instance whose `_reserved` was 0). */
+  instanceVariant: number | null;
 }
 
 /**
@@ -439,6 +442,12 @@ function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): Decod
     throw new Error(`bodyLen mismatch: parsed to ${c.pos}, declared end ${bodyEnd}`);
   }
 
+  // C.7 — an instance node's interned variant id rides in CORE `_reserved`
+  // (0 = no live/serializable variant → null). Only `instance` carries it; the
+  // Rust reader gates the same way, so the dumps match.
+  const reserved = view.getUint32(bodyOff + CORE_OFFSETS._reserved, true);
+  const instanceVariant = kind === 'instance' && reserved !== 0 ? reserved : null;
+
   return {
     id: view.getUint32(bodyOff + CORE_OFFSETS.id, true),
     parent: view.getUint32(bodyOff + CORE_OFFSETS.parent, true),
@@ -466,6 +475,7 @@ function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): Decod
     points,
     path,
     image,
+    instanceVariant,
   };
 }
 
@@ -626,6 +636,7 @@ function shapeToCanonicalJsonV2(pool: DecodedPoolV2, s: DecodedShapeV2): string 
     `,"points":${s.points !== null ? pointsJson(s.points) : 'null'}` +
     `,"path":${s.path !== null ? pathJson(s.path) : 'null'}` +
     `,"image":${s.image !== null ? imageJson(s.image) : 'null'}` +
+    `,"instance_variant":${s.instanceVariant !== null ? s.instanceVariant : 'null'}` +
     `,"children":[${pool.childrenOf(s.id).join(',')}]}`
   );
 }

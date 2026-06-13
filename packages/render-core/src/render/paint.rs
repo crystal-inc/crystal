@@ -105,6 +105,7 @@ use crate::render::effects::{
 };
 use crate::render::geometry::{clamp_radii_figma, rrect_with_radii, silhouette};
 use crate::render::images::{draw_image, ImageProvider};
+use crate::render::instances::{draw_instance, InstanceProvider};
 use crate::render::paints::{skia_blend, skia_paint};
 use crate::render::strokes::{draw_shape_strokes, set_stroke_geometry, DashPattern};
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
@@ -278,6 +279,12 @@ struct PaintPass<'a> {
     /// asset channel owns the store + the decode-on-first-paint pre-pass and
     /// passes a read-only provider in; tests pass an `EmptyImageProvider`.
     images: &'a dyn ImageProvider,
+    /// Rendered variant snapshots, keyed by interned variant id (C.7). A
+    /// `Kind::Instance` node resolves its `instance_variant` here; a miss (no
+    /// snapshot baked yet, or a missing/unresolvable variant) paints nothing.
+    /// The `wasm_api` layer owns the `InstanceCache` + snapshot pre-pass and
+    /// passes a read-only provider in; tests pass an `EmptyInstanceProvider`.
+    instances: &'a dyn InstanceProvider,
 }
 
 // ── Slice marker (B.6) — TS parity source: SliceShape.ts ─────────────────────
@@ -591,6 +598,20 @@ fn paint_subtree(
                     );
                 }
             }
+            // INSTANCE (C.7, §14.5): an instance node paints its active variant's
+            // SNAPSHOT (rendered once to an offscreen surface in the render
+            // pre-pass) at the instance ORIGIN, at the variant's natural size —
+            // TS parity: InstanceRenderer puts a Sprite of the variant texture at
+            // the instance's childContainer (0,0). The snapshot resolves via
+            // `pass.instances`; a missing/unresolved variant paints nothing.
+            // An instance has no own fills/strokes/effects/children (a frame with
+            // the `instance` component carries none on the wire), so the fill/
+            // stroke passes below are no-ops and the child loop is empty.
+            if matches!(s.kind, Kind::Instance) {
+                if let Some(variant) = s.instance_variant {
+                    draw_instance(canvas, pass.instances.variant_snapshot(variant), body_opacity);
+                }
+            }
             draw_shape_fills(canvas, s, &eff, body_opacity, pass.flatten_gradients);
             // Strokes after fills (TS parity — see the module PAINT SCOPE
             // note), and BEFORE the frame clip below: a frame's own stroke
@@ -676,6 +697,7 @@ pub fn paint_tile(
     modifiers: &Modifiers,
     viewport: &Viewport,
     images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
 ) {
     let factor = viewport.factor();
     let (col, row) = tile;
@@ -700,6 +722,7 @@ pub fn paint_tile(
         show_shadows: viewport.scale >= LOD_SHADOWS,
         screen_scale: viewport.scale,
         images,
+        instances,
     };
 
     let identity = Matrix::new_identity();
@@ -708,6 +731,52 @@ pub fn paint_tile(
     }
 
     canvas.restore();
+}
+
+/// Render ONE variant subtree into `canvas` for an instance snapshot (C.7,
+/// §14.5). CTX-AGNOSTIC: the caller provides the canvas (a GPU offscreen surface
+/// in `wasm_api`, a raster surface in tests), so this never touches the GPU
+/// context — the snapshot cache + surface allocation live in `wasm_api`.
+///
+/// The variant's body is rendered at the surface ORIGIN: `snapshot_base_matrix`
+/// cancels the variant's stored `(x, y)` and applies the bake `factor`, so the
+/// variant occupies `(0, 0, w·factor, h·factor)` in surface space and its
+/// descendants ride along. The walk reuses the SAME `paint_subtree` as a tile
+/// paint, so nested fills/strokes/effects/clips/images all render correctly.
+///
+/// NESTED INSTANCES (v1 limitation): an instance INSIDE the variant subtree
+/// gets an `EmptyInstanceProvider` here, so it snapshots nothing — instance-of-
+/// instance nesting isn't supported in v1 (it would need a recursive snapshot
+/// pre-pass; deferred). Nested IMAGES render normally via the passed `images`.
+/// NO LOD / pan: a snapshot is the variant's full content at bake scale.
+#[allow(clippy::too_many_arguments)]
+pub fn snapshot_variant(
+    canvas: &Canvas,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    variant_id: u32,
+    variant_x: f32,
+    variant_y: f32,
+    factor: f32,
+) {
+    canvas.clear(Color::TRANSPARENT);
+    let pass = PaintPass {
+        pool,
+        modifiers,
+        // A snapshot has no tile cell — the variant's whole content is wanted,
+        // so the cull rect spans everything.
+        tile_world: Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX),
+        // A snapshot bakes the variant's full detail (no LOD flatten/skip): it's
+        // a fixed-resolution intermediate, not a zoom-dependent tile.
+        flatten_gradients: false,
+        show_shadows: true,
+        screen_scale: 1.0,
+        images,
+        instances: &crate::render::instances::EmptyInstanceProvider,
+    };
+    let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
+    paint_subtree(canvas, &pass, variant_id, &base, 1.0);
 }
 
 #[cfg(test)]
@@ -825,6 +894,7 @@ mod tests {
             modifiers,
             vp,
             &crate::render::images::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
         );
         surface
     }

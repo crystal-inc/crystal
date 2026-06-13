@@ -734,21 +734,58 @@ describe('DeltaSerializerV2', () => {
     expect(blendOf(recordAt(records, 3))).toBe(BLEND_MODES['pass-through']); // section, normal → 0
   });
 
-  it('instance frame serializes as a frame with bare CORE (sectionMask = 0)', () => {
+  it('instance node serializes as kind=instance with bare CORE + variant ref in _reserved (C.7)', () => {
+    // A componentSet with one variant, plus an instance pointing at that
+    // variant. The instance is kind=instance (not frame), sectionMask=0 (it
+    // snapshots the variant — no own body), and its CORE _reserved carries the
+    // interned variant id so the Rust mirror finds the subtree to snapshot.
+    const g = createStandaloneSceneGraph();
+    const set = createNode('frame');
+    g.addNode(set, null);
+    g.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
+    g.updateComponent(set.id, 'component', { isComponent: true });
+    g.updateComponent(set.id, 'children', {});
+
+    const variant = createNode('frame');
+    g.addNode(variant, set.id);
+    g.updateComponent(variant.id, 'component', { isComponent: true });
+    g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+
+    const instance = createNode('frame', {
+      instance: { mainComponentId: set.id, activeVariantId: variant.id },
+    });
+    g.addNode(instance, null);
+
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
+    const view = new DataView(s.serializeBulk());
+    const records = readRecords(view);
+    // set, variant, instance — DFS parents-first, instance is a root sibling.
+    const instanceRecord = records.find(
+      (r) => view.getUint32(r.bodyOff + CORE_OFFSETS.id, true) === s.internedId(instance.id),
+    );
+    expect(instanceRecord).toBeDefined();
+    const { bodyOff, bodyLen } = instanceRecord as DecodedRecord;
+    expect(view.getUint8(bodyOff + CORE_OFFSETS.kind)).toBe(KINDS_V2.instance);
+    expect(view.getUint16(bodyOff + CORE_OFFSETS.sectionMask, true)).toBe(0);
+    expect(bodyLen).toBe(UPSERT_CORE_SIZE); // no sections despite the frame's default fill
+    expect(view.getUint32(bodyOff + CORE_OFFSETS._reserved, true)).toBe(s.internedId(variant.id));
+  });
+
+  it('instance with a missing variant serializes _reserved = 0 (paints nothing)', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
       createNode('frame', {
-        instance: { mainComponentId: 'main', activeVariantId: 'variant' },
+        instance: { mainComponentId: 'main', activeVariantId: 'no-such-variant' },
       }),
       null,
     );
-    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
+    const view = new DataView(s.serializeBulk());
     const records = readRecords(view);
     expect(records).toHaveLength(1);
-    const { bodyOff, bodyLen } = recordAt(records, 0);
-    expect(view.getUint8(bodyOff + CORE_OFFSETS.kind)).toBe(KINDS_V2.frame);
-    expect(view.getUint16(bodyOff + CORE_OFFSETS.sectionMask, true)).toBe(0);
-    expect(bodyLen).toBe(UPSERT_CORE_SIZE); // no sections despite the frame's default fill
+    const { bodyOff } = recordAt(records, 0);
+    expect(view.getUint8(bodyOff + CORE_OFFSETS.kind)).toBe(KINDS_V2.instance);
+    expect(view.getUint32(bodyOff + CORE_OFFSETS._reserved, true)).toBe(0);
   });
 
   it('incremental REMOVE: a deleted leaf emits one REMOVE and retires its id', () => {

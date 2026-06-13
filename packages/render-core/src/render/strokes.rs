@@ -256,11 +256,14 @@ fn rect_family_rings(shape: &Shape, eff: &EffectiveLocal, width: f32) -> Option<
 /// C.1) applies the same open-contour degradation rule.
 pub(crate) fn silhouette_is_closed(shape: &Shape) -> bool {
     match shape.kind {
+        // Instance (C.7) has no own strokes on the wire; closed is the harmless
+        // default for the exhaustiveness arm.
         Kind::Rect
         | Kind::Frame
         | Kind::Section
         | Kind::Image
         | Kind::Slice
+        | Kind::Instance
         | Kind::Ellipse => true,
         Kind::Line | Kind::Arrow => false,
         Kind::Path => shape

@@ -115,7 +115,15 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
 
     if has_visible_fill {
         return match shape.kind {
-            Kind::Rect | Kind::Frame | Kind::Section | Kind::Image | Kind::Slice => {
+            // Instance (C.7) is grouped with the rect family for exhaustiveness;
+            // it carries no own fills/effects on the wire, so this arm is dead
+            // for it (the `has_visible_fill` guard is false).
+            Kind::Rect
+            | Kind::Frame
+            | Kind::Section
+            | Kind::Image
+            | Kind::Slice
+            | Kind::Instance => {
                 let w = eff.w + 2.0 * spread;
                 let h = eff.h + 2.0 * spread;
                 if w <= 0.0 || h <= 0.0 {
@@ -569,6 +577,7 @@ mod tests {
             &Modifiers::new(),
             vp,
             &crate::render::images::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
         );
         surface
     }

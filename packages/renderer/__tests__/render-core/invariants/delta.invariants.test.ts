@@ -183,6 +183,16 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
         ? { assetId: assetIdFor(imageComp.src), fit: IMAGE_FITS[imageComp.fit] }
         : null;
 
+    // C.7 — an instance node serializes as kind=instance with its interned
+    // variant id in `_reserved` (null when the variant isn't a live serialized
+    // node). Mirrors `DeltaSerializerV2.writeCore` so the expected dump matches.
+    const instanceComp = node.components.instance;
+    const instanceVariant =
+      instanceComp !== undefined
+        ? (serializer.internedId(instanceComp.activeVariantId) ?? null)
+        : null;
+    const kindName = instanceComp !== undefined ? 'instance' : node.type;
+
     const kindByte = KINDS_V2[node.type];
     const isContainerKind = kindByte === KINDS_V2.frame || kindByte === KINDS_V2.section;
     const blendMode =
@@ -201,7 +211,7 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
     const shape: DecodedShapeV2 = {
       id: internId,
       parent: (node.parentId !== null ? serializer.internedId(node.parentId) : 0) ?? 0,
-      kind: node.type,
+      kind: kindName,
       x: t.x,
       y: t.y,
       w: t.width,
@@ -220,6 +230,7 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
       points,
       path,
       image,
+      instanceVariant,
     };
     pool.upsert(shape);
     for (const childId of graph.getChildIds(id)) visit(childId);

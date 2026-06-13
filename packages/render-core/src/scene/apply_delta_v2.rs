@@ -23,8 +23,8 @@ use crate::delta::generated_layout_v2::{
     CORE_FLAG_CLIP_CONTENT, CORE_FLAG_FLIP_HORIZONTAL, CORE_FLAG_VISIBLE, HANDLE_FLAG_IN,
     HANDLE_FLAG_OUT, OFFSET_BLENDMODE, OFFSET_CORNERRADIUS, OFFSET_CORNERSMOOTHING, OFFSET_FLAGS,
     OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_ROTATION,
-    OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, PAINT_ANGULAR, PAINT_DIAMOND, PAINT_LINEAR,
-    PAINT_RADIAL, PAINT_SOLID,
+    OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OFFSET__RESERVED, PAINT_ANGULAR,
+    PAINT_DIAMOND, PAINT_LINEAR, PAINT_RADIAL, PAINT_SOLID,
 };
 
 use super::paint_data::{
@@ -383,6 +383,20 @@ fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Result<Shape, D
         return Err(DeltaError::BodyLenMismatch);
     }
 
+    // C.7 — an instance node's interned variant id rides in CORE `_reserved`
+    // (0 = no live/serializable variant → snapshot nothing). Only `Kind::Instance`
+    // carries it; every other kind leaves `_reserved` at 0, so reading it here
+    // would always be `None` anyway, but we gate on kind to keep the field's
+    // meaning unambiguous.
+    let instance_variant = if matches!(kind, Kind::Instance) {
+        match u32_at(core, OFFSET__RESERVED) {
+            0 => None,
+            variant => Some(variant),
+        }
+    } else {
+        None
+    };
+
     Ok(Shape {
         id: u32_at(core, OFFSET_ID),
         parent: u32_at(core, OFFSET_PARENT),
@@ -410,6 +424,7 @@ fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Result<Shape, D
         points,
         path,
         image,
+        instance_variant,
     })
 }
 

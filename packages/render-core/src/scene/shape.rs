@@ -3,8 +3,8 @@
 // as a child list on the shape.
 
 use crate::delta::generated_layout_v2::{
-    KIND_ARROW, KIND_ELLIPSE, KIND_FRAME, KIND_IMAGE, KIND_LINE, KIND_PATH, KIND_RECT,
-    KIND_SECTION, KIND_SLICE,
+    KIND_ARROW, KIND_ELLIPSE, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, KIND_LINE, KIND_PATH,
+    KIND_RECT, KIND_SECTION, KIND_SLICE,
 };
 
 use super::paint_data::{BlendMode, Effect, Fill, ImageRef, PathData, PointsData, Stroke};
@@ -25,6 +25,12 @@ pub enum Kind {
     Slice,
     Section,
     Image,
+    /// A component instance (C.7, §14.5). A `frame`-typed engine node carrying
+    /// the `instance` component; on the wire it is its OWN kind so the mirror
+    /// snapshots its variant subtree to an offscreen surface instead of painting
+    /// a bare frame body. The interned variant id rides in CORE `_reserved` and
+    /// lands on `Shape::instance_variant`.
+    Instance,
 }
 
 impl Kind {
@@ -40,6 +46,7 @@ impl Kind {
             KIND_SLICE => Some(Kind::Slice),
             KIND_SECTION => Some(Kind::Section),
             KIND_IMAGE => Some(Kind::Image),
+            KIND_INSTANCE => Some(Kind::Instance),
             _ => None,
         }
     }
@@ -75,6 +82,11 @@ pub struct Shape {
     pub points: Option<PointsData>,
     pub path: Option<PathData>,
     pub image: Option<ImageRef>,
+    /// The interned id of the variant subtree an `instance` node snapshots (C.7).
+    /// `Some(id)` ONLY when `kind == Instance` and the wire `_reserved` was
+    /// non-zero (a live, serializable variant); `Some(0)` is normalised to `None`
+    /// by the reader — a missing/unresolvable variant snapshots nothing.
+    pub instance_variant: Option<u32>,
 }
 
 impl Default for Shape {
@@ -104,6 +116,7 @@ impl Default for Shape {
             points: None,
             path: None,
             image: None,
+            instance_variant: None,
         }
     }
 }
