@@ -12,8 +12,11 @@
 // chromeLayout `_comment`): chromeHeader, then `selectionCount` selectionRecords,
 // `snapLineCount` snapLineRecords, marqueeRect IF `flags.hasMarquee`, hoverRect
 // IF `flags.hasHover`, `labelCount` labelRecords, `cursorCount` cursorRecords,
-// then ONE trailing UTF-8 blob holding each label's text then each cursor's name
-// in record order (each slice = its `textByteLen` / `nameByteLen`).
+// `cornerHandleCount` cornerHandleRecords, `pathVertexCount` pathVertexRecords,
+// `measureLineCount` measureLineRecords, then ONE trailing UTF-8 blob holding each
+// label's text then each cursor's name in record order (each slice = its
+// `textByteLen` / `nameByteLen`). Corner-handle, path-vertex, and measure-line
+// records carry NO blob content (they precede the blob).
 //
 // Decode is fail-fast: any out-of-bounds read returns `DeltaError::Truncated`
 // (the same bounds-checked `Cursor` the scene delta reader uses). Invalid UTF-8
@@ -33,6 +36,10 @@ use crate::delta::generated_layout_v2::{
     CHROME_HEADER_OFFSET_SELECTIONCOLOR, CHROME_HEADER_OFFSET_SELECTIONCOUNT,
     CHROME_HEADER_OFFSET_SNAPLINECOUNT, CHROME_HEADER_OFFSET_THEME, CHROME_HEADER_SIZE,
     CHROME_HOVER_OFFSET_H, CHROME_HOVER_OFFSET_ROTATION, CHROME_HOVER_OFFSET_W,
+    CHROME_HEADER_OFFSET_MEASURELINECOUNT, CHROME_MEASURE_LINE_FLAG_END_TICK,
+    CHROME_MEASURE_LINE_FLAG_START_TICK, CHROME_MEASURE_LINE_OFFSET_FLAGS,
+    CHROME_MEASURE_LINE_OFFSET_X1, CHROME_MEASURE_LINE_OFFSET_X2, CHROME_MEASURE_LINE_OFFSET_Y1,
+    CHROME_MEASURE_LINE_OFFSET_Y2, CHROME_MEASURE_LINE_RECORD_SIZE,
     CHROME_HOVER_OFFSET_X, CHROME_HOVER_OFFSET_Y, CHROME_HOVER_RECT_SIZE, CHROME_LABEL_FLAG_HOVERED,
     CHROME_LABEL_FLAG_SELECTED, CHROME_LABEL_OFFSET_COLOR, CHROME_LABEL_OFFSET_FLAGS,
     CHROME_LABEL_OFFSET_FONTSIZEPX, CHROME_LABEL_OFFSET_H, CHROME_LABEL_OFFSET_ROTATION,
@@ -136,6 +143,23 @@ pub struct ChromePathVertex {
     pub has_out: bool,
 }
 
+/// One live-measurement dimension line (7c.2): a world segment between the
+/// dragged box's edge and its nearest neighbor / parent edge, with short
+/// perpendicular end-ticks. PURE WORLD endpoints — the chrome pass projects with
+/// the SAME `world_to_device` as everything else, then strokes red + draws the
+/// constant-px ticks where `start_tick` / `end_tick` are set. The distance NUMBER
+/// rides the existing label path (red label anchored at the segment midpoint), not
+/// this record.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeMeasureLine {
+    pub x1: f32,
+    pub y1: f32,
+    pub x2: f32,
+    pub y2: f32,
+    pub start_tick: bool,
+    pub end_tick: bool,
+}
+
 /// The full decoded chrome snapshot for one frame. `Default` is empty chrome
 /// (nothing to draw) — the cleared state when an empty/zero-len push arrives.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -154,6 +178,9 @@ pub struct ChromeState {
     /// Path-edit overlay vertices for the single node being path-edited. Empty
     /// when nothing is being edited (the TS `getEditingPathId()` gating).
     pub path_vertices: Vec<ChromePathVertex>,
+    /// Live-measurement dimension lines (7c.2). Empty when not dragging / no
+    /// neighbor within reach (the TS `computeMeasurements` gating).
+    pub measure_lines: Vec<ChromeMeasureLine>,
     /// Theme selection accent color (RGBA), straight from the header.
     pub selection_color: u32,
     /// Theme primary accent color (RGBA) — e.g. component / primary-selection tint.
@@ -213,6 +240,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     let cursor_count = u16_at(buf, CHROME_HEADER_OFFSET_CURSORCOUNT) as usize;
     let corner_handle_count = u16_at(buf, CHROME_HEADER_OFFSET_CORNERHANDLECOUNT) as usize;
     let path_vertex_count = u16_at(buf, CHROME_HEADER_OFFSET_PATHVERTEXCOUNT) as usize;
+    let measure_line_count = u16_at(buf, CHROME_HEADER_OFFSET_MEASURELINECOUNT) as usize;
     let flags = u16_at(buf, CHROME_HEADER_OFFSET_FLAGS);
     let theme = buf[CHROME_HEADER_OFFSET_THEME];
     let selection_color = u32_at(buf, CHROME_HEADER_OFFSET_SELECTIONCOLOR);
@@ -375,6 +403,21 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         });
     }
 
+    // -- measure-line records (no blob content; after path vertices, before blob)
+    state.measure_lines.reserve(measure_line_count);
+    for _ in 0..measure_line_count {
+        let rec = c.take(CHROME_MEASURE_LINE_RECORD_SIZE)?;
+        let rec_flags = rec[CHROME_MEASURE_LINE_OFFSET_FLAGS];
+        state.measure_lines.push(ChromeMeasureLine {
+            x1: f32_at(rec, CHROME_MEASURE_LINE_OFFSET_X1),
+            y1: f32_at(rec, CHROME_MEASURE_LINE_OFFSET_Y1),
+            x2: f32_at(rec, CHROME_MEASURE_LINE_OFFSET_X2),
+            y2: f32_at(rec, CHROME_MEASURE_LINE_OFFSET_Y2),
+            start_tick: rec_flags & CHROME_MEASURE_LINE_FLAG_START_TICK != 0,
+            end_tick: rec_flags & CHROME_MEASURE_LINE_FLAG_END_TICK != 0,
+        });
+    }
+
     // -- trailing UTF-8 blob: label texts then cursor names, in record order
     for (label, len) in state.labels.iter_mut().zip(label_byte_lens) {
         label.text = take_blob_str(&mut c, len)?;
@@ -418,6 +461,8 @@ mod tests {
         buf[CHROME_HEADER_OFFSET_CORNERHANDLECOUNT..CHROME_HEADER_OFFSET_CORNERHANDLECOUNT + 2]
             .copy_from_slice(&1u16.to_le_bytes());
         buf[CHROME_HEADER_OFFSET_PATHVERTEXCOUNT..CHROME_HEADER_OFFSET_PATHVERTEXCOUNT + 2]
+            .copy_from_slice(&1u16.to_le_bytes());
+        buf[CHROME_HEADER_OFFSET_MEASURELINECOUNT..CHROME_HEADER_OFFSET_MEASURELINECOUNT + 2]
             .copy_from_slice(&1u16.to_le_bytes());
         // hasMarquee set; hasHover clear.
         buf[CHROME_HEADER_OFFSET_FLAGS..CHROME_HEADER_OFFSET_FLAGS + 2]
@@ -539,6 +584,21 @@ mod tests {
         pv[CHROME_PATH_VERTEX_OFFSET_FLAGS] = CHROME_PATH_VERTEX_FLAG_HAS_IN;
         buf.extend_from_slice(&pv);
 
+        // Measure-line record (segment 50,60 → 150,60; both end-ticks). Sits after
+        // the path vertex, before the trailing blob.
+        let mut ml = vec![0u8; CHROME_MEASURE_LINE_RECORD_SIZE];
+        ml[CHROME_MEASURE_LINE_OFFSET_X1..CHROME_MEASURE_LINE_OFFSET_X1 + 4]
+            .copy_from_slice(&50.0f32.to_le_bytes());
+        ml[CHROME_MEASURE_LINE_OFFSET_Y1..CHROME_MEASURE_LINE_OFFSET_Y1 + 4]
+            .copy_from_slice(&60.0f32.to_le_bytes());
+        ml[CHROME_MEASURE_LINE_OFFSET_X2..CHROME_MEASURE_LINE_OFFSET_X2 + 4]
+            .copy_from_slice(&150.0f32.to_le_bytes());
+        ml[CHROME_MEASURE_LINE_OFFSET_Y2..CHROME_MEASURE_LINE_OFFSET_Y2 + 4]
+            .copy_from_slice(&60.0f32.to_le_bytes());
+        ml[CHROME_MEASURE_LINE_OFFSET_FLAGS] =
+            CHROME_MEASURE_LINE_FLAG_START_TICK | CHROME_MEASURE_LINE_FLAG_END_TICK;
+        buf.extend_from_slice(&ml);
+
         // Trailing blob: label texts then cursor names, in record order.
         buf.extend_from_slice(label_text.as_bytes());
         buf.extend_from_slice(cursor_name.as_bytes());
@@ -630,6 +690,20 @@ mod tests {
         assert_eq!((pv.in_x, pv.in_y), (190.0, 205.0));
         assert!(pv.has_in);
         assert!(!pv.has_out);
+
+        // Measure line: world segment + both end-ticks.
+        assert_eq!(chrome.measure_lines.len(), 1);
+        assert_eq!(
+            chrome.measure_lines[0],
+            ChromeMeasureLine {
+                x1: 50.0,
+                y1: 60.0,
+                x2: 150.0,
+                y2: 60.0,
+                start_tick: true,
+                end_tick: true,
+            }
+        );
     }
 
     #[test]
@@ -654,6 +728,7 @@ mod tests {
         assert!(chrome.cursors.is_empty());
         assert!(chrome.corner_handles.is_empty());
         assert!(chrome.path_vertices.is_empty());
+        assert!(chrome.measure_lines.is_empty());
         assert_eq!(chrome.marquee, None);
         assert_eq!(chrome.hover, None);
     }

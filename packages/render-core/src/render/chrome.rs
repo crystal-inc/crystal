@@ -17,7 +17,9 @@
 //! `Color::from` the latter.
 
 use crate::render::paint::Viewport;
-use crate::scene::chrome_state::{ChromeBox, ChromeCornerHandles, ChromePathVertex, ChromeState};
+use crate::scene::chrome_state::{
+    ChromeBox, ChromeCornerHandles, ChromeMeasureLine, ChromePathVertex, ChromeState,
+};
 use crate::text::fonts::FontStore;
 use skia_safe::{Canvas, Color, Font, Paint, PaintStyle, PathBuilder, Rect, TextBlob};
 
@@ -58,6 +60,9 @@ const PATH_VERTEX_STROKE_PX: f32 = 1.5;
 /// Path-edit bezier control-handle circle radius in CSS px (× dpr). Mirrors the
 /// TS `HANDLE_RADIUS`.
 const PATH_HANDLE_RADIUS_PX: f32 = 3.0;
+/// Live-measurement dimension-line perpendicular end-tick half-length in CSS px
+/// (× dpr). A short cap at each measured edge, Figma-style.
+const MEASURE_TICK_PX: f32 = 4.0;
 
 /// Per-corner inward diagonal directions: TL, TR, BR, BL. Mirrors the TS
 /// `INWARD_DIRS`.
@@ -233,6 +238,13 @@ pub fn paint_chrome(canvas: &Canvas, chrome: &ChromeState, viewport: &Viewport, 
     // ── PATH-EDIT OVERLAY (per-vertex squares + bezier control handles) ──
     if !chrome.path_vertices.is_empty() {
         draw_path_edit_vertices(canvas, &chrome.path_vertices, viewport, selection_color, dpr);
+    }
+
+    // ── LIVE-MEASUREMENT DIMENSION LINES (red segments + end-ticks) ─────
+    // Drawn BEFORE labels so the red distance numbers (which ride the label path)
+    // sit on top of their segment.
+    if !chrome.measure_lines.is_empty() {
+        draw_measure_lines(canvas, &chrome.measure_lines, viewport, dpr);
     }
 
     // ── LABELS (container names above their box) ────────────────────────
@@ -459,6 +471,51 @@ fn draw_path_edit_vertices(
         let r = Rect::new(ax - half, ay - half, ax + half, ay + half);
         canvas.draw_rect(r, &fill);
         canvas.draw_rect(r, &vertex_border);
+    }
+}
+
+/// Draw the live-measurement dimension lines (7c.2): each segment is a red
+/// (`SNAP_RED`) `1*dpr` line between two PURE WORLD endpoints, projected with the
+/// SAME `world_to_device` as everything else (no swim), with a short perpendicular
+/// end-tick (`MEASURE_TICK_PX*dpr` half-length) at whichever end carries the tick
+/// flag. The distance NUMBER is a separate red label (the existing label path), so
+/// this fn only draws geometry. The tick direction is the segment's perpendicular
+/// in DEVICE space, so it stays a constant on-screen length at any zoom.
+fn draw_measure_lines(canvas: &Canvas, lines: &[ChromeMeasureLine], vp: &Viewport, dpr: f32) {
+    let tick = MEASURE_TICK_PX * dpr;
+
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_style(PaintStyle::Stroke);
+    paint.set_color(Color::from(SNAP_RED));
+    paint.set_stroke_width(HAIRLINE_PX * dpr);
+
+    for line in lines {
+        let (x1, y1) = world_to_device(line.x1, line.y1, vp);
+        let (x2, y2) = world_to_device(line.x2, line.y2, vp);
+        canvas.draw_line((x1, y1), (x2, y2), &paint);
+
+        // Perpendicular unit vector in DEVICE space (constant on-screen tick).
+        let dx = x2 - x1;
+        let dy = y2 - y1;
+        let len = (dx * dx + dy * dy).sqrt();
+        if len > f32::EPSILON {
+            let (px, py) = (-dy / len, dx / len);
+            if line.start_tick {
+                canvas.draw_line(
+                    (x1 - px * tick, y1 - py * tick),
+                    (x1 + px * tick, y1 + py * tick),
+                    &paint,
+                );
+            }
+            if line.end_tick {
+                canvas.draw_line(
+                    (x2 - px * tick, y2 - py * tick),
+                    (x2 + px * tick, y2 + py * tick),
+                    &paint,
+                );
+            }
+        }
     }
 }
 

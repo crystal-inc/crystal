@@ -64,7 +64,7 @@
   "chromeTheme": { "light": 0, "dark": 1 },
   "snapAxes": { "x": 0, "y": 1 },
   "chromeLayout": {
-    "_comment": "Separate per-frame chrome channel (NOT a node section — no sectionBit). Pushed each frame the chrome changes; O(selection). All coords WORLD-space (the render-core chrome pass projects to screen). Buffer order: chromeHeader, then selectionCount selectionRecords, snapLineCount snapLineRecords, marqueeRect IF flags.hasMarquee, hoverRect IF flags.hasHover, labelCount labelRecords, cursorCount cursorRecords, cornerHandleCount cornerHandleRecords, pathVertexCount pathVertexRecords, then ONE trailing UTF-8 blob holding the label texts + cursor names in record order (each slice = its byteLen). Corner-handle records and path-vertex records carry NO blob content, so they sit AFTER the cursors and BEFORE the blob (corner handles first, then path vertices), leaving the blob walk (label texts then cursor names) unchanged. That ordering is the encoder/decoder contract.",
+    "_comment": "Separate per-frame chrome channel (NOT a node section — no sectionBit). Pushed each frame the chrome changes; O(selection). All coords WORLD-space (the render-core chrome pass projects to screen). Buffer order: chromeHeader, then selectionCount selectionRecords, snapLineCount snapLineRecords, marqueeRect IF flags.hasMarquee, hoverRect IF flags.hasHover, labelCount labelRecords, cursorCount cursorRecords, cornerHandleCount cornerHandleRecords, pathVertexCount pathVertexRecords, measureLineCount measureLineRecords, then ONE trailing UTF-8 blob holding the label texts + cursor names in record order (each slice = its byteLen). Corner-handle, path-vertex, AND measure-line records carry NO blob content, so they sit AFTER the cursors and BEFORE the blob (corner handles, then path vertices, then measure lines), leaving the blob walk (label texts then cursor names) unchanged. Measure lines are the live-drag dimension segments (7c.2); their distance NUMBERS reuse the labelRecord (red color, anchored at each segment midpoint), so no new label type. That ordering is the encoder/decoder contract.",
     "chromeHeader": [
       { "name": "selectionCount", "type": "u16" },
       { "name": "snapLineCount", "type": "u16" },
@@ -76,7 +76,9 @@
       { "name": "selectionColor", "type": "u32" },
       { "name": "primaryColor", "type": "u32" },
       { "name": "cornerHandleCount", "type": "u16" },
-      { "name": "pathVertexCount", "type": "u16" }
+      { "name": "pathVertexCount", "type": "u16" },
+      { "name": "measureLineCount", "type": "u16" },
+      { "name": "_pad2", "type": "u16" }
     ],
     "selectionRecord": [
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
@@ -124,6 +126,12 @@
       { "name": "inX", "type": "f32" }, { "name": "inY", "type": "f32" },
       { "name": "outX", "type": "f32" }, { "name": "outY", "type": "f32" },
       { "name": "flags", "type": "u8", "bits": ["hasIn", "hasOut"] },
+      { "name": "_pad", "type": "u8x3" }
+    ],
+    "measureLineRecord": [
+      { "name": "x1", "type": "f32" }, { "name": "y1", "type": "f32" },
+      { "name": "x2", "type": "f32" }, { "name": "y2", "type": "f32" },
+      { "name": "flags", "type": "u8", "bits": ["startTick", "endTick"] },
       { "name": "_pad", "type": "u8x3" }
     ]
   },

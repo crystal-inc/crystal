@@ -4,6 +4,7 @@ import type {
   FlatChromeLabel,
   FlatChromeState,
   FlatCornerHandles,
+  FlatMeasureLine,
   FlatPathVertex,
 } from './encodeChrome';
 import type { CollectedSelectionChrome } from './collectSelectionChrome';
@@ -60,6 +61,18 @@ export interface ChromeStateInputs {
    * LOD hides labels or nothing is eligible.
    */
   containerLabels?: readonly FlatChromeLabel[];
+  /**
+   * Precomputed live-measurement dimension segments from
+   * `collectMeasurementChrome` (7c.2). Empty when not dragging / no neighbor in
+   * reach.
+   */
+  measureLines?: readonly FlatMeasureLine[];
+  /**
+   * Precomputed red distance-number labels for the measurement segments, from
+   * `collectMeasurementChrome`. APPENDED to the final `labels` array (they ride the
+   * one Rust label-draw path, red color). Empty when no measurements.
+   */
+  measureLabels?: readonly FlatChromeLabel[];
   /** Active marquee drag (world corners), or null when not marqueeing. */
   marquee: MarqueeDragWorld | null;
   /** Active snap guides (world-space), from the live transform/drag gesture. */
@@ -80,6 +93,8 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
   const labels: FlatChromeLabel[] = [];
   if (inputs.selection?.sizeBadge != null) labels.push(inputs.selection.sizeBadge);
   if (inputs.containerLabels) labels.push(...inputs.containerLabels);
+  // Measurement distance numbers (7c.2) ride the same label-draw path (red color).
+  if (inputs.measureLabels) labels.push(...inputs.measureLabels);
 
   return {
     selection: inputs.selection?.selection ?? [],
@@ -101,6 +116,7 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
     cursors: [],
     cornerHandles: inputs.cornerHandles ? [...inputs.cornerHandles] : [],
     pathVertices: inputs.pathVertices ? [...inputs.pathVertices] : [],
+    measureLines: inputs.measureLines ? [...inputs.measureLines] : [],
     selectionColor: inputs.selectionColor >>> 0,
     primaryColor: inputs.primaryColor >>> 0,
     theme: inputs.theme,

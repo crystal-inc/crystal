@@ -190,6 +190,7 @@ interface SchemaV2 {
     cursorRecord: Field[];
     cornerHandleRecord: Field[];
     pathVertexRecord: Field[];
+    measureLineRecord: Field[];
   };
   textLayout: {
     containerHeader: Field[];
@@ -238,6 +239,7 @@ const chromeLabelRecord = layout(schemaV2.chromeLayout.labelRecord);
 const chromeCursorRecord = layout(schemaV2.chromeLayout.cursorRecord);
 const chromeCornerHandleRecord = layout(schemaV2.chromeLayout.cornerHandleRecord);
 const chromePathVertexRecord = layout(schemaV2.chromeLayout.pathVertexRecord);
+const chromeMeasureLineRecord = layout(schemaV2.chromeLayout.measureLineRecord);
 
 const CHROME_HEADER_SIZE = chromeHeader.size;
 const CHROME_SELECTION_RECORD_SIZE = chromeSelectionRecord.size;
@@ -248,6 +250,7 @@ const CHROME_LABEL_RECORD_SIZE = chromeLabelRecord.size;
 const CHROME_CURSOR_RECORD_SIZE = chromeCursorRecord.size;
 const CHROME_CORNER_HANDLE_RECORD_SIZE = chromeCornerHandleRecord.size;
 const CHROME_PATH_VERTEX_RECORD_SIZE = chromePathVertexRecord.size;
+const CHROME_MEASURE_LINE_RECORD_SIZE = chromeMeasureLineRecord.size;
 
 const magicBytesV2 = [...schemaV2.magic].map((c) => c.charCodeAt(0));
 const MAGIC_V2_LE =
@@ -331,6 +334,7 @@ function emitTsV2(): string {
   const chromeCursorOffsets = chromeOffsetsBlock(chromeCursorRecord);
   const chromeCornerHandleOffsets = chromeOffsetsBlock(chromeCornerHandleRecord);
   const chromePathVertexOffsets = chromeOffsetsBlock(chromePathVertexRecord);
+  const chromeMeasureLineOffsets = chromeOffsetsBlock(chromeMeasureLineRecord);
 
   const chromeHeaderFlagConsts = tsFlagConsts(
     "CHROME_HEADER",
@@ -347,6 +351,10 @@ function emitTsV2(): string {
   const chromePathVertexFlagConsts = tsFlagConsts(
     "CHROME_PATH_VERTEX",
     schemaV2.chromeLayout.pathVertexRecord,
+  );
+  const chromeMeasureLineFlagConsts = tsFlagConsts(
+    "CHROME_MEASURE_LINE",
+    schemaV2.chromeLayout.measureLineRecord,
   );
 
   return `${HEADER_V2}
@@ -491,6 +499,7 @@ export const CHROME_LABEL_RECORD_SIZE = ${CHROME_LABEL_RECORD_SIZE};
 export const CHROME_CURSOR_RECORD_SIZE = ${CHROME_CURSOR_RECORD_SIZE};
 export const CHROME_CORNER_HANDLE_RECORD_SIZE = ${CHROME_CORNER_HANDLE_RECORD_SIZE};
 export const CHROME_PATH_VERTEX_RECORD_SIZE = ${CHROME_PATH_VERTEX_RECORD_SIZE};
+export const CHROME_MEASURE_LINE_RECORD_SIZE = ${CHROME_MEASURE_LINE_RECORD_SIZE};
 
 export const CHROME_HEADER_OFFSETS = {
 ${chromeHeaderOffsets}
@@ -528,11 +537,16 @@ export const CHROME_PATH_VERTEX_OFFSETS = {
 ${chromePathVertexOffsets}
 } as const;
 
+export const CHROME_MEASURE_LINE_OFFSETS = {
+${chromeMeasureLineOffsets}
+} as const;
+
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
 ${chromeHeaderFlagConsts}
 ${chromeSelectionFlagConsts}
 ${chromeLabelFlagConsts}
 ${chromePathVertexFlagConsts}
+${chromeMeasureLineFlagConsts}
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 ${handleFlagConsts}
@@ -625,6 +639,10 @@ function emitRustV2(): string {
     "PATH_VERTEX",
     chromePathVertexRecord,
   );
+  const chromeMeasureLineOffsetConsts = chromeOffsetConsts(
+    "MEASURE_LINE",
+    chromeMeasureLineRecord,
+  );
 
   const chromeHeaderFlagConsts = rustFlagConsts(
     "CHROME_HEADER",
@@ -641,6 +659,10 @@ function emitRustV2(): string {
   const chromePathVertexFlagConsts = rustFlagConsts(
     "CHROME_PATH_VERTEX",
     schemaV2.chromeLayout.pathVertexRecord,
+  );
+  const chromeMeasureLineFlagConsts = rustFlagConsts(
+    "CHROME_MEASURE_LINE",
+    schemaV2.chromeLayout.measureLineRecord,
   );
 
   return `${HEADER_V2}
@@ -736,6 +758,7 @@ pub const CHROME_LABEL_RECORD_SIZE: usize = ${CHROME_LABEL_RECORD_SIZE};
 pub const CHROME_CURSOR_RECORD_SIZE: usize = ${CHROME_CURSOR_RECORD_SIZE};
 pub const CHROME_CORNER_HANDLE_RECORD_SIZE: usize = ${CHROME_CORNER_HANDLE_RECORD_SIZE};
 pub const CHROME_PATH_VERTEX_RECORD_SIZE: usize = ${CHROME_PATH_VERTEX_RECORD_SIZE};
+pub const CHROME_MEASURE_LINE_RECORD_SIZE: usize = ${CHROME_MEASURE_LINE_RECORD_SIZE};
 
 ${chromeHeaderOffsetConsts}
 
@@ -755,11 +778,14 @@ ${chromeCornerHandleOffsetConsts}
 
 ${chromePathVertexOffsetConsts}
 
+${chromeMeasureLineOffsetConsts}
+
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
 ${chromeHeaderFlagConsts}
 ${chromeSelectionFlagConsts}
 ${chromeLabelFlagConsts}
 ${chromePathVertexFlagConsts}
+${chromeMeasureLineFlagConsts}
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 ${rustDictConsts("HANDLE_FLAG", schemaV2.handleFlags, "u8")}
@@ -829,7 +855,7 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
-        assert_eq!(CHROME_HEADER_SIZE, 24);
+        assert_eq!(CHROME_HEADER_SIZE, 28);
         assert_eq!(CHROME_SELECTION_RECORD_SIZE, 24);
         assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
@@ -837,10 +863,18 @@ mod tests {
         assert_eq!(CHROME_LABEL_RECORD_SIZE, 32);
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
         assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 36);
+        assert_eq!(CHROME_MEASURE_LINE_RECORD_SIZE, 20);
         assert_eq!(CHROME_HEADER_OFFSET_FLAGS, 8);
         assert_eq!(CHROME_HEADER_OFFSET_SELECTIONCOLOR, 12);
         assert_eq!(CHROME_HEADER_OFFSET_PRIMARYCOLOR, 16);
         assert_eq!(CHROME_HEADER_OFFSET_CORNERHANDLECOUNT, 20);
+        assert_eq!(CHROME_HEADER_OFFSET_PATHVERTEXCOUNT, 22);
+        assert_eq!(CHROME_HEADER_OFFSET_MEASURELINECOUNT, 24);
+        assert_eq!(CHROME_MEASURE_LINE_OFFSET_X1, 0);
+        assert_eq!(CHROME_MEASURE_LINE_OFFSET_X2, 8);
+        assert_eq!(CHROME_MEASURE_LINE_OFFSET_FLAGS, 16);
+        assert_eq!(CHROME_MEASURE_LINE_FLAG_START_TICK, 0x01);
+        assert_eq!(CHROME_MEASURE_LINE_FLAG_END_TICK, 0x02);
         assert_eq!(CHROME_CORNER_HANDLE_OFFSET_ROTATION, 16);
         assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R0, 20);
         assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R3, 32);

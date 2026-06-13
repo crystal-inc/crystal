@@ -1061,6 +1061,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         }],
         corner_handles: vec![],
         path_vertices: vec![],
+        measure_lines: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1110,6 +1111,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         cursors: vec![],
         corner_handles: vec![],
         path_vertices: vec![],
+        measure_lines: vec![],
         selection_color: 0x0D99FFFF,
         primary_color: 0x9747FFFF,
         theme: 1,
@@ -1215,6 +1217,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         cursors: vec![],
         corner_handles: vec![],
         path_vertices: vec![],
+        measure_lines: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1261,6 +1264,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         cursors: vec![],
         corner_handles: vec![],
         path_vertices: vec![],
+        measure_lines: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1276,6 +1280,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         cursors: vec![],
         corner_handles: vec![],
         path_vertices: vec![],
+        measure_lines: vec![],
         selection_color: 0x0D99FFFF,
         primary_color: 0x9747FFFF,
         theme: 1,
@@ -1509,6 +1514,99 @@ pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 0,                    // light
+        ..ChromeState::default()
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts);
+}
+
+/// 7c.2: the LIVE-MEASUREMENT chrome — Figma-style red dimension lines from a
+/// dragged box to its nearest neighbors + parent edges, each with a red distance
+/// NUMBER at the segment midpoint and short perpendicular end-ticks. Builds a
+/// `ChromeState` with three `measure_lines` (gap to a left sibling, a top sibling,
+/// and a right parent edge) plus their red number labels, and paints via the
+/// production `paint_chrome` at dpr 2. The COMPUTE lives in the engine
+/// (`computeMeasurements`, TS-unit-tested); this golden proves the engine draws
+/// red 1px segments + constant-px ticks + the red numbers. GPU-agnostic.
+pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::paint::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeMeasureLine, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world coords ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // The dragged box (drawn as a blue selection outline for context) at (44,50)
+    // 50×40 → left=44 right=94 top=50 bottom=90.
+    let dragged = ChromeBox { x: 44.0, y: 50.0, w: 50.0, h: 40.0, rotation: 0.0 };
+
+    // A red distance number anchored at a segment midpoint.
+    let number = |mx: f32, my: f32, text: &str| ChromeLabel {
+        bbox: ChromeBox { x: mx, y: my, w: 0.0, h: 0.0, rotation: 0.0 },
+        font_size: 11.0,
+        color: 0xFF0000FF, // measure red, straight alpha
+        selected: false,
+        hovered: false,
+        text: text.to_string(),
+    };
+
+    let chrome = ChromeState {
+        selection: vec![crate::scene::chrome_state::ChromeSelection {
+            bbox: dragged.clone(),
+            is_component: false,
+            is_primary: true,
+            show_handles: false,
+            is_drop_target: false,
+            handle_mask: 0,
+        }],
+        measure_lines: vec![
+            // LEFT gap: sibling right edge at x=14 → dragged left at x=44, at y=70.
+            ChromeMeasureLine {
+                x1: 14.0,
+                y1: 70.0,
+                x2: 44.0,
+                y2: 70.0,
+                start_tick: true,
+                end_tick: true,
+            },
+            // TOP gap: sibling bottom at y=14 → dragged top at y=50, at x=69.
+            ChromeMeasureLine {
+                x1: 69.0,
+                y1: 14.0,
+                x2: 69.0,
+                y2: 50.0,
+                start_tick: true,
+                end_tick: true,
+            },
+            // RIGHT gap: dragged right at x=94 → a neighbor left edge at x=110, at y=70.
+            ChromeMeasureLine {
+                x1: 94.0,
+                y1: 70.0,
+                x2: 110.0,
+                y2: 70.0,
+                start_tick: true,
+                end_tick: true,
+            },
+        ],
+        labels: vec![
+            number(29.0, 70.0, "30"),  // left gap midpoint
+            number(69.0, 32.0, "36"),  // top gap midpoint
+            number(102.0, 70.0, "16"), // right gap midpoint
+        ],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 0,
         ..ChromeState::default()
     };
 

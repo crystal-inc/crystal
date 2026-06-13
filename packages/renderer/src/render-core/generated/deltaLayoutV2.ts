@@ -240,7 +240,7 @@ export const SNAP_AXES = {
 // cornerHandleCount corner-handle records, then ONE trailing UTF-8 blob the
 // label/cursor records index into by *ByteLen. Corner-handle records carry no
 // blob content (they sit before the blob, after the cursors).
-export const CHROME_HEADER_SIZE = 24;
+export const CHROME_HEADER_SIZE = 28;
 export const CHROME_SELECTION_RECORD_SIZE = 24;
 export const CHROME_SNAP_LINE_RECORD_SIZE = 8;
 export const CHROME_MARQUEE_RECT_SIZE = 16;
@@ -249,6 +249,7 @@ export const CHROME_LABEL_RECORD_SIZE = 32;
 export const CHROME_CURSOR_RECORD_SIZE = 16;
 export const CHROME_CORNER_HANDLE_RECORD_SIZE = 36;
 export const CHROME_PATH_VERTEX_RECORD_SIZE = 28;
+export const CHROME_MEASURE_LINE_RECORD_SIZE = 20;
 
 export const CHROME_HEADER_OFFSETS = {
   selectionCount: 0,
@@ -262,6 +263,8 @@ export const CHROME_HEADER_OFFSETS = {
   primaryColor: 16,
   cornerHandleCount: 20,
   pathVertexCount: 22,
+  measureLineCount: 24,
+  _pad2: 26,
 } as const;
 
 export const CHROME_SELECTION_OFFSETS = {
@@ -340,6 +343,15 @@ export const CHROME_PATH_VERTEX_OFFSETS = {
   _pad: 25,
 } as const;
 
+export const CHROME_MEASURE_LINE_OFFSETS = {
+  x1: 0,
+  y1: 4,
+  x2: 8,
+  y2: 12,
+  flags: 16,
+  _pad: 17,
+} as const;
+
 // CHROME flag-mask bits, derived from each record's `bits` declaration.
 export const CHROME_HEADER_FLAGS = {
   HAS_MARQUEE: 0x01,
@@ -358,6 +370,10 @@ export const CHROME_LABEL_FLAGS = {
 export const CHROME_PATH_VERTEX_FLAGS = {
   HAS_IN: 0x01,
   HAS_OUT: 0x02,
+} as const;
+export const CHROME_MEASURE_LINE_FLAGS = {
+  START_TICK: 0x01,
+  END_TICK: 0x02,
 } as const;
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
