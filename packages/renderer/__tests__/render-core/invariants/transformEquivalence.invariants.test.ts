@@ -19,6 +19,16 @@
  * leaf node's rotation is free. That constraint is the whole reason the
  * equivalence holds.
  *
+ * HONEST SCOPE — what this gate does and does NOT prove: it proves TS hit-test
+ * math (`@repo/engine/geometry`) ↔ Rust render-cull math agree on world-space
+ * AABBs ONLY where the engine's `getWorldTransform` additive model is exact —
+ * i.e. when every ANCESTOR rotation is 0 (a rotated LEAF is covered; a rotated
+ * ANCESTOR is intentionally out of scope). Under a rotated ancestor, TS (additive
+ * sum) and Rust (full matrix composition) diverge by the documented pre-existing
+ * engine limitation — that case is NOT closed by this gate and remains a separate
+ * engine-fidelity item. So "hit-test stays TS" is licensed WITHIN this envelope,
+ * not universally.
+ *
  * This TS test (a) generates N constrained cases with a FIXED fast-check seed
  * (reproducible/committable — no Date.now/random drift), (b) computes the TS
  * reference values for all 6 equivalence pairs, (c) writes a deterministic JSON

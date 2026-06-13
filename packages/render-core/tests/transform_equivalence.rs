@@ -16,6 +16,15 @@
 // hierarchical matrix, and the two agree ONLY when every ancestor rotation ≡ 0. The
 // leaf's rotation is free (a rotated leaf is fine and important to test).
 //
+// HONEST SCOPE — what this gate does and does NOT prove: it proves TS hit-test math
+// (`@repo/engine/geometry`) ↔ Rust render-cull math agree on world-space AABBs ONLY
+// where the engine's `getWorldTransform` additive model is exact — i.e. when every
+// ANCESTOR rotation is 0 (a rotated LEAF is covered; a rotated ANCESTOR is intentionally
+// out of scope). Under a rotated ancestor, TS (additive sum) and Rust (full matrix
+// composition) diverge by the documented pre-existing engine limitation — that case is
+// NOT closed by this gate and remains a separate engine-fidelity item. So "hit-test
+// stays TS" is licensed WITHIN this envelope, not universally.
+//
 // The 6 pairs and their Rust counterparts:
 //   1 corners+bounds (leaf)        ↔ world_aabb(leaf) [no mods]
 //   2 rotated visual bounds, pad 0 ↔ world_aabb(leaf) [no mods]  (== pair 1)

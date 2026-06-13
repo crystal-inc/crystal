@@ -134,7 +134,14 @@ export interface FlatRemoteSelection {
   y: number;
   w: number;
   h: number;
-  /** Rotation in radians (the wire contract — see `degToRad`). */
+  /**
+   * Rotation in RADIANS (the wire contract — same as every `FlatChromeBox`). This
+   * record has NO production producer yet (multiplayer not live); when the
+   * flip-time producer lands, it MUST pass the peer's world rotation (engine
+   * DEGREES) through `degToRad` before writing this field — exactly the trap
+   * commit e03f50e2 fixed for the local selection record. A raw-degrees value
+   * here paints the remote box at the wrong angle.
+   */
   rotation: number;
   /** The remote user's color, 0xRRGGBBAA straight. */
   color: number;
