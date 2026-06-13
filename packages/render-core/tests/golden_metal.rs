@@ -102,6 +102,12 @@ mod metal_golden {
             .join("chrome_selection.png")
     }
 
+    fn chrome_hover_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("chrome_hover.png")
+    }
+
     fn chrome_selection_full_golden_path() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("golden")
@@ -508,6 +514,38 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_chrome_selection: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// 7b.2: the HOVER chrome pass — a 1px selection-color outline around a
+    /// hovered (unselected) node, both axis-aligned and rotated. Renders via the
+    /// production `paint_chrome` at dpr 2 and compares against the committed
+    /// golden. Proves: the hover outline is a thin blue rect with no handles, and
+    /// it follows the box rotation.
+    #[test]
+    fn golden_chrome_hover() {
+        let Some(png) = render_offscreen(render_core::testing::draw_chrome_hover) else {
+            eprintln!(
+                "golden_chrome_hover: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = chrome_hover_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_chrome_hover: wrote baseline to {}", path.display());
             return;
         }
 

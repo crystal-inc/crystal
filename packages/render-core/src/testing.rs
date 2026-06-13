@@ -1170,6 +1170,62 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
     paint_chrome(canvas, &chrome, &viewport, &fonts);
 }
 
+/// 7b.2: the HOVER chrome — a 1px selection-color outline around a hovered
+/// (unselected) node. Paints TWO hovered boxes via the production `paint_chrome`
+/// at dpr 2: an axis-aligned one and a 30°-rotated one to prove the hover outline
+/// follows the box rotation (`device_corners`). No selection / handles / labels —
+/// the hover outline shows ONLY when the hovered node is not the selection (that
+/// gating lives TS-side in `collectHoverChrome`); here we feed the box directly.
+/// EXPECT: two thin blue rectangles (one upright, one tilted), no handles.
+pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::paint::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world boxes ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // Only ONE hover box is ever live in production, but the golden draws the
+    // pass twice across two paints to show both the axis-aligned and rotated look
+    // in a single frame.
+    let upright = ChromeState {
+        selection: vec![],
+        snap_lines: vec![],
+        marquee: None,
+        hover: Some(ChromeBox { x: 16.0, y: 16.0, w: 64.0, h: 40.0, rotation: 0.0 }),
+        labels: vec![],
+        cursors: vec![],
+        selection_color: 0x0D99FFFF, // chrome blue
+        primary_color: 0x9747FFFF,   // component purple
+        theme: 1,                    // dark
+    };
+    paint_chrome(canvas, &upright, &viewport, &fonts);
+
+    let rotated = ChromeState {
+        selection: vec![],
+        snap_lines: vec![],
+        marquee: None,
+        hover: Some(ChromeBox { x: 60.0, y: 70.0, w: 56.0, h: 34.0, rotation: 0.52 }),
+        labels: vec![],
+        cursors: vec![],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 1,
+    };
+    paint_chrome(canvas, &rotated, &viewport, &fonts);
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity

@@ -1,5 +1,5 @@
 import type { SnapLine } from '@repo/engine/snapping';
-import type { FlatChromeState } from './encodeChrome';
+import type { FlatChromeBox, FlatChromeState } from './encodeChrome';
 import type { CollectedSelectionChrome } from './collectSelectionChrome';
 
 /**
@@ -10,8 +10,10 @@ import type { CollectedSelectionChrome } from './collectSelectionChrome';
  * 7a wired the trivial chrome (marquee rectangle + snap guide lines). 7b.1 adds
  * the SELECTION block: per-node + combined-bbox selection boxes (+ handles) and
  * the size badge, all precomputed by `collectSelectionChrome` (graph-walking,
- * presence-aware) and handed in so this function stays a pure transform. Hover
- * outline and remote cursors slot in next without changing the call shape.
+ * presence-aware) and handed in so this function stays a pure transform. 7b.2
+ * adds the HOVER outline (the world box precomputed by `collectHoverChrome`,
+ * which owns the move-tool / not-selected gating). Remote cursors slot in next
+ * without changing the call shape.
  */
 
 /** A marquee drag's start + current world corners (the gesture's raw state). */
@@ -28,6 +30,11 @@ export interface ChromeStateInputs {
    * `collectSelectionChrome`. `null` when nothing is selected.
    */
   selection: CollectedSelectionChrome | null;
+  /**
+   * Precomputed hover outline (world box) from `collectHoverChrome`, which owns
+   * the gating (move tool, hovered, not in selection). `null` when no outline.
+   */
+  hover: FlatChromeBox | null;
   /** Active marquee drag (world corners), or null when not marqueeing. */
   marquee: MarqueeDragWorld | null;
   /** Active snap guides (world-space), from the live transform/drag gesture. */
@@ -61,7 +68,7 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
             h: Math.abs(inputs.marquee.currentY - inputs.marquee.startY),
           }
         : null,
-    hover: null,
+    hover: inputs.hover,
     labels,
     cursors: [],
     selectionColor: inputs.selectionColor >>> 0,
