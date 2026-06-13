@@ -365,6 +365,41 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
     expect(merged).not.toEqual(['c1', 'c2', 'c3']);
     expect(merged.indexOf('c1')).toBeGreaterThan(merged.indexOf('c2'));
   });
+
+  it('publishes presence overrides for DISPLACED siblings at their reflowed flow positions (live gap)', () => {
+    const { drag, presence, graph, canvasRect } = setup({ autoLayout: true, select: ['c1'] });
+
+    // Grab c1 at its center (world 50,50), drag right so its parent-local target
+    // (200) sits past c2's midpoint (160) but before c3's midpoint (270). The
+    // midpoint reorder lands c1 at the end → merged order [c2, c3, c1].
+    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    drag.onPointerMove(pmove(250, 50), { x: 250, y: 50 }, canvasRect);
+
+    const ov = presence.current!.overrides;
+
+    // The single presence publish carries the dragged node AND every displaced
+    // sibling — not the dragged node alone.
+    expect(ov.has('c1')).toBe(true);
+    expect(ov.has('c2')).toBe(true);
+    expect(ov.has('c3')).toBe(true);
+
+    // Reflowed flow of the merged order [c2, c3, c1] (gap 10, no padding):
+    //   c2 → local x 0, c3 → local x 110, c1 → local x 220.
+    // The DISPLACED siblings sit at their resolved flow slots — opening a gap.
+    expect(ov.get('c2')).toEqual({ x: 0, y: 0 });
+    expect(ov.get('c3')).toEqual({ x: 110, y: 0 });
+
+    // The DRAGGED node keeps its cursor-following float (NOT a flow slot): it
+    // floats over the gap its target slot opens. Grab cursor (50,50), node start
+    // world (0,0) → drag delta to (250,50) means target world (200,0); local to
+    // frame at origin = (200,0). It is NOT pinned to its flow slot x=220.
+    expect(ov.get('c1')!.x).toBe(200);
+    expect(ov.get('c1')!.y).toBe(0);
+
+    // Graph transforms untouched mid-drag.
+    expect(graph.getNode('c2')!.components.transform.x).toBe(110);
+    expect(graph.getNode('c3')!.components.transform.x).toBe(220);
+  });
 });
 
 describe('NodeDragInteraction — single commit + cancel semantics', () => {

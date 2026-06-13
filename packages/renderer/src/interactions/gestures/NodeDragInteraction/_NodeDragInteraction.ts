@@ -34,9 +34,9 @@
  */
 import { getParentWorldOffset, getNodeVisualBounds, screenDistanceToWorld, type Bounds, type Point } from '@repo/engine/geometry';
 import { hitTest, findDropTargetContainer, findClickTarget, indexBetween, type SceneGraphLike } from '@repo/engine/scene';
-import { hasComponent } from '@repo/engine/nodes';
+import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
 import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
-import type { LayoutConfig } from '@repo/engine/layout';
+import { resolveAutoLayout, type LayoutChildInput, type LayoutConfig } from '@repo/engine/layout';
 import type { EngineContext } from '../../../core/EnginePlugin';
 import type { NodeTransformOverride } from '../../../core/PresenceProvider';
 import type { CanvasInteraction } from '../../CanvasInteraction';
@@ -78,6 +78,14 @@ interface MoveState {
   originalParentId: string | null;
   /** Last reorder intent recorded inside an auto-layout parent, if any. */
   reorderIntent: ReorderIntent | null;
+  /**
+   * Reflowed flow positions (LOCAL/parent-relative) of the DISPLACED siblings
+   * during an auto-layout reorder drag — every participating child of the
+   * reorder parent EXCEPT the dragged node, at its slot in the merged order.
+   * Published as presence overrides so the siblings shift to open a gap under
+   * the cursor (Figma's insertion preview). Empty when not reordering.
+   */
+  siblingReflow: Map<string, { x: number; y: number }>;
 }
 
 function newGestureId(): string {
@@ -361,9 +369,14 @@ export class NodeDragInteraction implements CanvasInteraction {
     }
 
     const currentIndex = siblings.indexOf(nodeId);
-    // No-op when the node is already at (or adjacent above) the target slot —
-    // mirrors the legacy guard so we don't thrash the overlay.
-    if (currentIndex === newIndex || currentIndex === newIndex - 1) return;
+    // When the node is already at (or adjacent above) the target slot the
+    // reorder is a no-op — mirrors the legacy guard so we don't thrash the
+    // overlay. The merged order (and thus the sibling reflow) is unchanged, so
+    // re-publish the existing reflow against the current merged order and stop.
+    if (currentIndex === newIndex || currentIndex === newIndex - 1) {
+      this.publishSiblingReflow(nodeId, parentId, layout, graph);
+      return;
+    }
 
     const newOrder = siblings.filter((id) => id !== nodeId);
     const insertAt = Math.min(newIndex, newOrder.length);
@@ -383,6 +396,61 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     this.context.localScene.reorder(nodeId, fractional);
     this.moveState!.reorderIntent = { parentId, order: newOrder };
+
+    // Recompute the live sibling reflow against the now-updated merged order so
+    // the displaced siblings shift to open a gap under the cursor.
+    this.publishSiblingReflow(nodeId, parentId, layout, graph);
+  }
+
+  /**
+   * Run the pure auto-layout pass over the frame's LocalScene-MERGED child order
+   * (which already reflects the just-recorded reorder) and record each displaced
+   * sibling's resolved flow position as a LOCAL (parent-relative) override.
+   *
+   * The DRAGGED node is intentionally excluded — it keeps its cursor-following
+   * float override (built in `collectOverrides`) so it floats over the gap its
+   * target slot opens, exactly like Figma's insertion preview.
+   *
+   * Zero graph mutation: the merged order is read-only (LocalScene), the layout
+   * pass is pure, and the result is published only as presence. The frame's own
+   * size is NOT overridden mid-drag — a hug frame's gap still shows via the
+   * sibling shift, and resizing the frame would require a graph write the
+   * read-only-core model forbids.
+   */
+  private publishSiblingReflow(
+    draggedId: string,
+    parentId: string,
+    layout: LayoutConfig,
+    graph: SceneGraphLike,
+  ): void {
+    const ms = this.moveState;
+    if (!ms) return;
+    const frame = graph.getNode(parentId);
+    if (!frame || !hasComponent(frame, 'children')) return;
+
+    // Build childInputs from the merged (reorder-aware) order, mirroring
+    // AutoLayoutSystem: skip children that don't participate in flow.
+    const mergedEntries = this.context.localScene.getEffectiveChildEntries(parentId);
+    const childInputs: LayoutChildInput[] = [];
+    for (const entry of mergedEntries) {
+      const child = entry.node;
+      if (!getAutoLayoutConfig(child).participates) continue;
+      childInputs.push({
+        id: child.id,
+        transform: child.components.transform,
+        layoutChild: child.components.layoutChild,
+      });
+    }
+
+    const { children: results } = resolveAutoLayout(frame.components.transform, layout, childInputs);
+
+    const reflow = new Map<string, { x: number; y: number }>();
+    for (const [childId, result] of results) {
+      // The dragged node floats under the cursor — never pin it to its flow slot.
+      if (childId === draggedId) continue;
+      reflow.set(childId, { x: result.x, y: result.y });
+    }
+    ms.siblingReflow = reflow;
   }
 
   private setPreviewParent(parentId: string | null): void {
@@ -444,6 +512,16 @@ export class NodeDragInteraction implements CanvasInteraction {
         y: startWorld.y + correctedDy - offset.y,
       });
     }
+
+    // Displaced-sibling reflow during an auto-layout reorder drag. These are the
+    // resolved flow positions (LOCAL to the reorder parent) of every
+    // participating child except the dragged node — they shift to open a gap
+    // under the cursor. They never overwrite the dragged node (excluded when
+    // built) and would only collide with a multi-selected sibling, which the
+    // reorder fast path doesn't drive (single primary), so a plain set is safe.
+    for (const [id, pos] of ms.siblingReflow) {
+      overrides.set(id, { x: pos.x, y: pos.y });
+    }
     return overrides;
   }
 
@@ -481,6 +559,7 @@ export class NodeDragInteraction implements CanvasInteraction {
       previewParentId: parentId,
       originalParentId: parentId,
       reorderIntent: null,
+      siblingReflow: new Map(),
     };
 
     this.cursor.begin(worldPoint);
