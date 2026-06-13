@@ -103,7 +103,7 @@ pub fn draw_text_single(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     };
 
     // PRE-PASS step: lay out ONCE at a fixed box width.
-    let cached = layout_text(&fonts, &text, 220.0, f32::MAX, 1);
+    let cached = layout_text(&fonts, &text, 220.0, f32::MAX, 1, None);
     // PAINT step: blit the cached paragraph at a known origin (no layout).
     paint_text(canvas, &fonts, &cached, 16.0, 24.0, 0.0);
 }
@@ -179,7 +179,7 @@ pub fn draw_text_marks(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     };
 
     // PRE-PASS: lay out ONCE at a wide box (single line). PAINT: blit cached.
-    let cached = layout_text(&fonts, &text, 240.0, f32::MAX, 1);
+    let cached = layout_text(&fonts, &text, 240.0, f32::MAX, 1, None);
     paint_text(canvas, &fonts, &cached, 12.0, 24.0, 0.0);
 }
 
@@ -270,10 +270,10 @@ pub fn draw_text_lineheight(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         ..Default::default()
     };
 
-    let cached_px = layout_text(&fonts, &lh_px, box_w, f32::MAX, 1);
-    let cached_pct = layout_text(&fonts, &lh_pct, box_w, f32::MAX, 1);
-    let cached_auto = layout_text(&fonts, &lh_auto, box_w, f32::MAX, 1);
-    let cached_just = layout_text(&fonts, &justified, box_w, f32::MAX, 1);
+    let cached_px = layout_text(&fonts, &lh_px, box_w, f32::MAX, 1, None);
+    let cached_pct = layout_text(&fonts, &lh_pct, box_w, f32::MAX, 1, None);
+    let cached_auto = layout_text(&fonts, &lh_auto, box_w, f32::MAX, 1, None);
+    let cached_just = layout_text(&fonts, &justified, box_w, f32::MAX, 1, None);
 
     // Stack them top-to-bottom, each starting just below the previous block.
     let x = 8.0_f32;
@@ -361,7 +361,7 @@ pub fn draw_text_decoration(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
                 paragraphs: vec![b.clone()],
                 ..Default::default()
             };
-            layout_text(&fonts, &data, box_w, f32::MAX, 1)
+            layout_text(&fonts, &data, box_w, f32::MAX, 1, None)
         })
         .collect();
 
@@ -437,7 +437,7 @@ pub fn draw_text_case(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
                 paragraphs: vec![para(span(case))],
                 ..Default::default()
             };
-            layout_text(&fonts, &data, box_w, f32::MAX, 1)
+            layout_text(&fonts, &data, box_w, f32::MAX, 1, None)
         })
         .collect();
 
@@ -523,7 +523,7 @@ pub fn draw_text_lists(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
     // ONE layout (the spacing stacking is internal to it). PAINT blits cached
     // body paragraphs; markers lay out their 1–3 glyphs in paint.
-    let cached = layout_text(&fonts, &text, 240.0, f32::MAX, 1);
+    let cached = layout_text(&fonts, &text, 240.0, f32::MAX, 1, None);
     paint_text(canvas, &fonts, &cached, 8.0, 8.0, 0.0);
 }
 
@@ -609,7 +609,7 @@ pub fn draw_text_valign(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         canvas.draw_rect(Rect::from_xywh(x, top, box_w, box_h), &outline);
 
         let text = make(valign);
-        let cached = layout_text(&fonts, &text, box_w, f32::MAX, 1);
+        let cached = layout_text(&fonts, &text, box_w, f32::MAX, 1, None);
         // SAME v_offset math as the paint.rs Kind::Text arm (FIXED box only).
         let v_offset = match valign {
             VerticalAlign::Top => 0.0,
@@ -695,15 +695,94 @@ pub fn draw_text_truncate(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let top_a = 12.0_f32;
     let box_h_a = 100.0_f32;
     canvas.draw_rect(Rect::from_xywh(x, top_a, box_w, box_h_a), &outline);
-    let cached_a = layout_text(&fonts, &make(Some(2)), box_w, box_h_a, 1);
+    let cached_a = layout_text(&fonts, &make(Some(2)), box_w, box_h_a, 1, None);
     paint_text(canvas, &fonts, &cached_a, x, top_a, 0.0);
 
     // Box (b): no maxLines, in a SHORT box tall enough for ~3 lines → "…" at the cut.
     let top_b = top_a + box_h_a + 16.0;
     let box_h_b = 70.0_f32;
     canvas.draw_rect(Rect::from_xywh(x, top_b, box_w, box_h_b), &outline);
-    let cached_b = layout_text(&fonts, &make(None), box_w, box_h_b, 1);
+    let cached_b = layout_text(&fonts, &make(None), box_w, box_h_b, 1, None);
     paint_text(canvas, &fonts, &cached_b, x, top_b, 0.0);
+}
+
+/// The B.9 text-stroke golden. ONE heading-size run ("STROKE") with a visible
+/// 3px black stroke over an amber fill — exercising the foreground-paint stroke
+/// pass (stroke paragraphs painted UNDER the fill, peeking out around the glyph
+/// edges) — AND a node-level drop shadow on the text node, exercising the
+/// `paint_text_shadows` glyph-shadow path (a text node's box silhouette is None,
+/// so the generic drop-shadow path casts nothing — the shadow is OF the glyphs).
+/// The shadow is painted first (under the glyphs), then the stroke + fill via
+/// `paint_text`. GPU-agnostic; runs the production layout-then-paint split with a
+/// stroke threaded into `layout_text` exactly as the wasm pre-pass does.
+pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text, paint_text_shadows, TextStroke};
+    use crate::scene::paint_data::{
+        Effect, EffectKind, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase,
+        TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+    let span = TextSpan {
+        font_id: 0,
+        font_alias: "inter-700-normal".to_string(),
+        pm_start: 0,
+        text: "STROKE".to_string(),
+        font_size: 64.0,
+        font_weight: 700,
+        // Amber fill so the black stroke around the glyph edges is unmistakable.
+        color: 0xF5A623FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::default(),
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::default(),
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+    let text = TextData {
+        paragraphs: vec![TextParagraph {
+            align: TextAlign::default(),
+            list_style: ListStyle::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans: vec![span],
+        }],
+        ..Default::default()
+    };
+
+    // The v1 single stroke (D15): black, 3px — threaded into layout exactly as
+    // the wasm pre-pass extracts the first visible stroke.
+    let stroke = TextStroke {
+        width: 3.0,
+        color: 0x000000FF,
+    };
+    let cached = layout_text(&fonts, &text, 320.0, f32::MAX, 1, Some(stroke));
+
+    // A node-level drop shadow on the text node — soft, offset down-right.
+    let shadow = Effect {
+        kind: EffectKind::DropShadow,
+        visible: true,
+        rgba: 0x000000B0, // semi-transparent black
+        offset: (6.0, 6.0),
+        radius: 8.0,
+        spread: 0.0,
+    };
+
+    let x = 20.0_f32;
+    let y = 40.0_f32;
+    // Shadow first (under the glyphs), then the stroke + fill via paint_text.
+    paint_text_shadows(canvas, &cached, x, y, 0.0, std::slice::from_ref(&shadow), 1.0);
+    paint_text(canvas, &fonts, &cached, x, y, 0.0);
 }
 
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
