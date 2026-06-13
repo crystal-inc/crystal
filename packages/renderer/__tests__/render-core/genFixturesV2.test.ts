@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
-import { createNode } from '@repo/engine/nodes';
+import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../src/render-core/DeltaSerializerV2';
@@ -495,12 +495,79 @@ function buildInstanceSnapshot(): Fixture {
   };
 }
 
+/**
+ * `v2-text` (A.7) — a single text node with TWO paragraphs of mixed marks:
+ *   P1: a bold red run + an italic run (differing font tuples → distinct
+ *       fontIds; the italic run also carries a percent line-height + wavy
+ *       underline);
+ *   P2 (center-aligned, with paragraph spacing): a colored run.
+ *
+ * The cross-language dump pins the whole text wire: container header
+ * (autoResize/verticalAlign/truncation/maxLines), per-paragraph header
+ * (align/listStyle/spacing/indent/level), every span field (fontId, pmStart,
+ * color, the tagged-unit line-height/letter-spacing, decoration), and the
+ * trailing UTF-8 blob decoded back to each span's text — proving TS's encoder
+ * and the Rust reader (A.8) agree byte-for-byte.
+ */
+function buildText(): Fixture {
+  const g = createStandaloneSceneGraph();
+
+  const doc = buildTextDocFragment([
+    {
+      runs: [
+        {
+          text: 'Bold ',
+          marks: [
+            { type: 'fontWeight', attrs: { value: 700 } },
+            { type: 'color', attrs: { value: '#ff0000' } },
+          ],
+        },
+        {
+          text: 'italic',
+          marks: [
+            { type: 'fontStyle', attrs: { value: 'italic' } },
+            { type: 'lineHeight', attrs: { value: { unit: 'percent', value: 120 } } },
+            { type: 'textDecoration', attrs: { value: 'underline' } },
+            { type: 'textDecorationStyle', attrs: { value: 'wavy' } },
+          ],
+        },
+      ],
+    },
+    {
+      attrs: { textAlign: 'center', paragraphSpacing: 8 },
+      runs: [{ text: 'green', marks: [{ type: 'color', attrs: { value: '#00ff00' } }] }],
+    },
+  ]);
+
+  const text = createNode('text', {
+    transform: { x: 40, y: 40, width: 200, height: 80 },
+    text: {
+      autoResize: 'auto-height',
+      verticalAlign: 'top',
+      textTruncation: 'none',
+      maxLines: null,
+      leadingTrim: 'none',
+      hangingPunctuation: false,
+      hangingList: false,
+      doc,
+    },
+  });
+  g.addNode(text, null);
+
+  const buf = new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk();
+  return {
+    bins: [{ file: 'v2-text.bin', buf }],
+    expectedJson: dumpBuffersJsonV2([buf]),
+  };
+}
+
 describe('cross-language v2 delta fixtures (generator + drift guard)', () => {
   const fixtures: Record<string, () => Fixture> = {
     'v2-mixed-kinds': buildMixedKinds,
     'v2-reorder-after-bulk': buildReorderAfterBulk,
     'v2-remove-cascade-with-sections': buildRemoveCascadeWithSections,
     'v2-instance-snapshot': buildInstanceSnapshot,
+    'v2-text': buildText,
   };
 
   for (const [name, build] of Object.entries(fixtures)) {

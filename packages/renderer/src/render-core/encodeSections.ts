@@ -7,15 +7,30 @@ import type {
 import type { ColorStop, Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
 import {
   ARROWHEADS,
+  AUTO_RESIZE_MODES,
   BLEND_MODES,
   EFFECT_TYPES,
   FILL_RULES,
   HANDLE_FLAG_IN,
   HANDLE_FLAG_OUT,
   IMAGE_FITS,
+  LETTER_SPACING_UNITS,
+  LINE_HEIGHT_UNITS,
+  LIST_STYLES,
   PAINT_TYPES,
   STROKE_POSITIONS,
+  TEXT_ALIGNS,
+  TEXT_CASES,
+  TEXT_CONTAINER_HEADER_SIZE,
+  TEXT_CONTAINER_OFFSETS,
+  TEXT_DECORATIONS,
+  TEXT_PARAGRAPH_HEADER_SIZE,
+  TEXT_PARAGRAPH_OFFSETS,
+  TEXT_SPAN_OFFSETS,
+  TEXT_SPAN_RECORD_SIZE,
+  TEXT_TRUNCATIONS,
   VERTEX_TYPES,
+  VERTICAL_ALIGNS,
 } from './generated/deltaLayoutV2';
 
 /**
@@ -281,4 +296,169 @@ export function encodeImageRef(
   view.setUint8(off + 4, IMAGE_FITS[fit]);
   // _pad u8x3 @5 stays zero.
   return off + IMAGE_REF_SIZE;
+}
+
+// ---------------------------------------------------------------------------
+// TEXT — flat doc → container header + per-paragraph [header + N span records]
+// + ONE trailing UTF-8 blob the spans index into via [runningOffset, +byteLen).
+//
+// The shape carried here is FLAT (`FlatTextDoc`): the serializer flattens a
+// text node's `Y.XmlFragment` (PM-JSON) into this before measure/encode, so
+// the wire writer never touches ProseMirror/Yjs. The span text is encoded ONCE
+// in the trailing blob; each span record stores only `byteLen` (its slice
+// length) — the reader rebuilds each span's `[start, start+byteLen)` window by
+// accumulating byteLens in span order, exactly the order written here.
+// ---------------------------------------------------------------------------
+
+/** Decoration-style sub-enum — local to text (not in the shared enum maps). */
+const DECORATION_STYLES = { solid: 0, wavy: 1, dotted: 2, dashed: 3 } as const;
+
+export interface FlatTextSpan {
+  fontId: number;
+  /** Source PM position (code-unit) of this span's first character. */
+  pmStart: number;
+  text: string;
+  fontSize: number;
+  fontWeight: number;
+  /** 0xRRGGBBAA straight. */
+  color: number;
+  letterSpacing: number;
+  letterSpacingUnit: 'px' | 'percent';
+  lineHeight: number;
+  lineHeightUnit: 'auto' | 'px' | 'percent';
+  fontStyle: 'normal' | 'italic';
+  textCase: 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
+  textDecoration: 'none' | 'underline' | 'strike' | 'underline-strike';
+  decorationStyle: 'solid' | 'wavy' | 'dotted' | 'dashed' | null;
+  /** 0xRRGGBBAA straight, or null to inherit from the run color. */
+  decorationColor: number | null;
+  decorationThickness: number | null;
+  decorationOffset: number | null;
+}
+
+export interface FlatTextParagraph {
+  textAlign: 'left' | 'center' | 'right' | 'justify';
+  listStyle:
+    | 'none'
+    | 'dot'
+    | 'dash'
+    | 'circle'
+    | 'decimal'
+    | 'lower-alpha'
+    | 'upper-alpha'
+    | 'lower-roman'
+    | 'upper-roman';
+  paragraphSpacing: number;
+  paragraphIndent: number;
+  listLevel: number;
+  spans: FlatTextSpan[];
+}
+
+export interface FlatTextDoc {
+  autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
+  verticalAlign: 'top' | 'middle' | 'bottom';
+  textTruncation: 'none' | 'ending';
+  maxLines: number | null;
+  paragraphs: FlatTextParagraph[];
+}
+
+/** UTF-8 byte length of a string (shared encoder; node + browser have it). */
+const utf8Encoder = new TextEncoder();
+
+function utf8ByteLength(text: string): number {
+  return utf8Encoder.encode(text).length;
+}
+
+export function measureText(doc: FlatTextDoc): number {
+  let size = TEXT_CONTAINER_HEADER_SIZE;
+  for (const paragraph of doc.paragraphs) {
+    size += TEXT_PARAGRAPH_HEADER_SIZE + paragraph.spans.length * TEXT_SPAN_RECORD_SIZE;
+    for (const span of paragraph.spans) size += utf8ByteLength(span.text);
+  }
+  return size;
+}
+
+export function encodeText(view: DataView, off: number, doc: FlatTextDoc): number {
+  const start = off;
+
+  // Container header.
+  view.setUint8(off + TEXT_CONTAINER_OFFSETS.autoResize, AUTO_RESIZE_MODES[doc.autoResize]);
+  view.setUint8(off + TEXT_CONTAINER_OFFSETS.verticalAlign, VERTICAL_ALIGNS[doc.verticalAlign]);
+  view.setUint8(off + TEXT_CONTAINER_OFFSETS.textTruncation, TEXT_TRUNCATIONS[doc.textTruncation]);
+  // _pad u8 @3 stays zero.
+  view.setInt32(off + TEXT_CONTAINER_OFFSETS.maxLines, doc.maxLines ?? -1, true);
+  view.setUint16(
+    off + TEXT_CONTAINER_OFFSETS.paragraphCount,
+    assertU16Count(doc.paragraphs.length, 'paragraph'),
+    true,
+  );
+  // _pad2 u16 @10 stays zero.
+  off += TEXT_CONTAINER_HEADER_SIZE;
+
+  // The trailing blob starts after EVERY paragraph header + span record. Track
+  // the running blob offset (relative to `start`) so each span record carries
+  // its slice length while the bytes accumulate at the tail.
+  let blobOff =
+    off -
+    start +
+    doc.paragraphs.reduce(
+      (n, p) => n + TEXT_PARAGRAPH_HEADER_SIZE + p.spans.length * TEXT_SPAN_RECORD_SIZE,
+      0,
+    );
+  blobOff += start; // back to absolute
+
+  for (const paragraph of doc.paragraphs) {
+    view.setUint16(
+      off + TEXT_PARAGRAPH_OFFSETS.spanCount,
+      assertU16Count(paragraph.spans.length, 'span'),
+      true,
+    );
+    view.setUint8(off + TEXT_PARAGRAPH_OFFSETS.textAlign, TEXT_ALIGNS[paragraph.textAlign]);
+    view.setUint8(off + TEXT_PARAGRAPH_OFFSETS.listStyle, LIST_STYLES[paragraph.listStyle]);
+    view.setFloat32(off + TEXT_PARAGRAPH_OFFSETS.paragraphSpacing, paragraph.paragraphSpacing, true);
+    view.setFloat32(off + TEXT_PARAGRAPH_OFFSETS.paragraphIndent, paragraph.paragraphIndent, true);
+    view.setUint16(off + TEXT_PARAGRAPH_OFFSETS.listLevel, paragraph.listLevel, true);
+    // _pad u16 @14 stays zero.
+    off += TEXT_PARAGRAPH_HEADER_SIZE;
+
+    for (const span of paragraph.spans) {
+      const bytes = utf8Encoder.encode(span.text);
+      view.setUint32(off + TEXT_SPAN_OFFSETS.fontId, span.fontId, true);
+      view.setUint32(off + TEXT_SPAN_OFFSETS.pmStart, span.pmStart, true);
+      view.setUint32(off + TEXT_SPAN_OFFSETS.byteLen, bytes.length, true);
+      view.setFloat32(off + TEXT_SPAN_OFFSETS.fontSize, span.fontSize, true);
+      view.setUint32(off + TEXT_SPAN_OFFSETS.fontWeight, span.fontWeight, true);
+      view.setUint32(off + TEXT_SPAN_OFFSETS.color, span.color >>> 0, true);
+      view.setFloat32(off + TEXT_SPAN_OFFSETS.letterSpacing, span.letterSpacing, true);
+      view.setFloat32(off + TEXT_SPAN_OFFSETS.lineHeight, span.lineHeight, true);
+      view.setUint8(off + TEXT_SPAN_OFFSETS.lineHeightUnit, LINE_HEIGHT_UNITS[span.lineHeightUnit]);
+      view.setUint8(
+        off + TEXT_SPAN_OFFSETS.letterSpacingUnit,
+        LETTER_SPACING_UNITS[span.letterSpacingUnit],
+      );
+      view.setUint8(off + TEXT_SPAN_OFFSETS.fontStyle, span.fontStyle === 'italic' ? 1 : 0);
+      view.setUint8(off + TEXT_SPAN_OFFSETS.textCase, TEXT_CASES[span.textCase]);
+      view.setUint8(off + TEXT_SPAN_OFFSETS.textDecoration, TEXT_DECORATIONS[span.textDecoration]);
+      view.setUint8(
+        off + TEXT_SPAN_OFFSETS.decorationStyle,
+        span.decorationStyle !== null ? DECORATION_STYLES[span.decorationStyle] : 0,
+      );
+      // _pad u16 @38 stays zero.
+      view.setUint32(
+        off + TEXT_SPAN_OFFSETS.decorationColor,
+        span.decorationColor !== null ? span.decorationColor >>> 0 : 0,
+        true,
+      );
+      view.setFloat32(off + TEXT_SPAN_OFFSETS.decorationThickness, span.decorationThickness ?? 0, true);
+      view.setFloat32(off + TEXT_SPAN_OFFSETS.decorationOffset, span.decorationOffset ?? 0, true);
+      off += TEXT_SPAN_RECORD_SIZE;
+
+      // Append the span's UTF-8 bytes into the trailing blob region.
+      for (let i = 0; i < bytes.length; i++) view.setUint8(blobOff + i, bytes[i] as number);
+      blobOff += bytes.length;
+    }
+  }
+
+  // `off` is now at the start of the blob; `blobOff` is at its end (= total).
+  return blobOff;
 }

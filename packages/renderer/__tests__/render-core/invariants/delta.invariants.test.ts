@@ -24,15 +24,26 @@ import type { Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
 import { DeltaSerializerV2 } from '../../../src/render-core/DeltaSerializerV2';
 import {
   ARROWHEADS,
+  AUTO_RESIZE_MODES,
   BLEND_MODES,
   EFFECT_TYPES,
   FILL_RULES,
   IMAGE_FITS,
   KINDS_V2,
+  LETTER_SPACING_UNITS,
+  LINE_HEIGHT_UNITS,
+  LIST_STYLES,
   PAINT_TYPES,
   STROKE_POSITIONS,
+  TEXT_ALIGNS,
+  TEXT_CASES,
+  TEXT_DECORATIONS,
+  TEXT_TRUNCATIONS,
   VERTEX_TYPES,
+  VERTICAL_ALIGNS,
 } from '../../../src/render-core/generated/deltaLayoutV2';
+import type { FlatTextDoc } from '../../../src/render-core/encodeSections';
+import { flattenTextDoc } from '../../../src/render-core/flattenTextDoc';
 import {
   DecodedPoolV2,
   applyDeltaV2ToPool,
@@ -41,6 +52,7 @@ import {
   type DecodedFillV2,
   type DecodedPaintV2,
   type DecodedShapeV2,
+  type DecodedTextV2,
 } from '../_deltaDecodeV2';
 import { nodeForestV2Arb, buildGraphFromForestV2 } from './_arbitraries';
 
@@ -119,11 +131,52 @@ function effectToDecoded(effect: Effect) {
   };
 }
 
+/** Map a flattened text doc to the decoder's `DecodedTextV2` (wire-byte enums,
+ *  raw numbers — the dump applies f32Bits). Mirror of the wire encode/decode so
+ *  the expected dump matches the decoded bytes. */
+function flatToDecodedText(doc: FlatTextDoc): DecodedTextV2 {
+  return {
+    autoResize: AUTO_RESIZE_MODES[doc.autoResize],
+    verticalAlign: VERTICAL_ALIGNS[doc.verticalAlign],
+    textTruncation: TEXT_TRUNCATIONS[doc.textTruncation],
+    maxLines: doc.maxLines ?? -1,
+    paragraphs: doc.paragraphs.map((p) => ({
+      textAlign: TEXT_ALIGNS[p.textAlign],
+      listStyle: LIST_STYLES[p.listStyle],
+      paragraphSpacing: p.paragraphSpacing,
+      paragraphIndent: p.paragraphIndent,
+      listLevel: p.listLevel,
+      spans: p.spans.map((s) => ({
+        fontId: s.fontId,
+        pmStart: s.pmStart,
+        fontSize: s.fontSize,
+        fontWeight: s.fontWeight,
+        color: s.color >>> 0,
+        letterSpacing: s.letterSpacing,
+        lineHeight: s.lineHeight,
+        lineHeightUnit: LINE_HEIGHT_UNITS[s.lineHeightUnit],
+        letterSpacingUnit: LETTER_SPACING_UNITS[s.letterSpacingUnit],
+        fontStyle: s.fontStyle === 'italic' ? 1 : 0,
+        textCase: TEXT_CASES[s.textCase],
+        textDecoration: TEXT_DECORATIONS[s.textDecoration],
+        decorationStyle:
+          s.decorationStyle !== null
+            ? { solid: 0, wavy: 1, dotted: 2, dashed: 3 }[s.decorationStyle]
+            : 0,
+        decorationColor: s.decorationColor !== null ? s.decorationColor >>> 0 : 0,
+        decorationThickness: s.decorationThickness ?? 0,
+        decorationOffset: s.decorationOffset ?? 0,
+        text: s.text,
+      })),
+    })),
+  };
+}
+
 /**
  * Build the expected v2 pool directly from the graph, using the serializer's
- * intern mapping for ids — independent of the decoder path. Text subtrees are
- * skipped WHOLESALE (the wire contract), so the equality with the decoded pool
- * also asserts the skipped subtrees are ABSENT from the bytes.
+ * intern mapping for ids — independent of the decoder path. Every node type is
+ * serialized (text included since phase 5), so the equality with the decoded
+ * pool covers text docs too.
  */
 function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string {
   const pool = new DecodedPoolV2();
@@ -138,10 +191,21 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
     return id;
   };
 
+  // Font ids intern in DFS encounter order (matching the serializer's
+  // `fontIdFor`), monotonic from 1 — the order text spans are first seen.
+  const fontIds = new Map<string, number>();
+  const fontIdFor = (family: string, weight: number, italic: boolean): number => {
+    const key = `${family}|${weight}|${italic ? 1 : 0}`;
+    const existing = fontIds.get(key);
+    if (existing !== undefined) return existing;
+    const next = fontIds.size + 1;
+    fontIds.set(key, next);
+    return next;
+  };
+
   const visit = (id: string): void => {
     const node = graph.getNode(id);
     if (node === undefined) return;
-    if (node.type === 'text') return; // subtree skipped wholesale — no recursion
     const internId = serializer.internedId(node.id);
     if (internId === undefined) throw new Error(`node ${node.id} not interned`);
     const t = node.components.transform;
@@ -181,6 +245,12 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
     const image =
       imageComp !== undefined
         ? { assetId: assetIdFor(imageComp.src), fit: IMAGE_FITS[imageComp.fit] }
+        : null;
+
+    const textComp = node.components.text;
+    const text =
+      textComp !== undefined
+        ? flatToDecodedText(flattenTextDoc(textComp, fontIdFor))
         : null;
 
     // C.7 — an instance node serializes as kind=instance with its interned
@@ -230,6 +300,7 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
       points,
       path,
       image,
+      text,
       instanceVariant,
     };
     pool.upsert(shape);
@@ -253,9 +324,8 @@ describe('delta invariants (cross-language)', () => {
         applyDeltaV2ToPool(decoded, buf);
         const decodedJson = dumpPoolJsonV2(decoded);
 
-        // Direct dump of the graph (independent expected value). Text
-        // subtrees are skipped wholesale on BOTH sides — equality also
-        // asserts their absence from the wire.
+        // Direct dump of the graph (independent expected value) — every node
+        // type, text docs included.
         const expectedJson = directDumpV2(graph, serializer);
 
         expect(decodedJson).toBe(expectedJson);

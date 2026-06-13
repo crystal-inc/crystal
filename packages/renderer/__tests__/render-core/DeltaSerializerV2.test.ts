@@ -204,7 +204,7 @@ describe('DeltaSerializerV2', () => {
     expect(flags & CORE_FLAGS.VISIBLE).toBe(CORE_FLAGS.VISIBLE);
   });
 
-  it('text subtree is skipped wholesale (reserved kind, phase 5)', () => {
+  it('text node serializes as kind=text with a text section (phase 5)', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(createNode('rect'), null);
     const text = createNode('text');
@@ -212,12 +212,26 @@ describe('DeltaSerializerV2', () => {
 
     const s = new DeltaSerializerV2(g, new LocalScene(g));
     const view = new DataView(s.serializeBulk());
-    expect(view.getUint32(6, true)).toBe(1); // only the rect
-    expect(s.internedId(text.id)).toBeUndefined();
+    expect(view.getUint32(6, true)).toBe(2); // rect + text
+    expect(s.internedId(text.id)).toBeDefined();
 
-    // A touched text node stays skipped on the incremental path too.
+    // Find the text node's UPSERT record and assert kind + text section bit.
+    const records = readRecords(view);
+    const textInterned = s.internedId(text.id);
+    const textRecord = records.find(
+      (r) =>
+        r.op === OPS.UPSERT && view.getUint32(r.bodyOff + CORE_OFFSETS.id, true) === textInterned,
+    );
+    expect(textRecord).toBeDefined();
+    const rec = textRecord as DecodedRecord;
+    expect(view.getUint8(rec.bodyOff + CORE_OFFSETS.kind)).toBe(KINDS_V2.text);
+    expect(view.getUint16(rec.bodyOff + CORE_OFFSETS.sectionMask, true) & SECTION_BITS.text).toBe(
+      SECTION_BITS.text,
+    );
+
+    // A touched text node re-serializes on the incremental path.
     g.updateComponent(text.id, 'transform', { x: 9 });
-    expect(new DataView(s.serializeIncremental()).getUint32(6, true)).toBe(0);
+    expect(new DataView(s.serializeIncremental()).getUint32(6, true)).toBe(1);
   });
 
   it('remove of a container retires interned ids of its emitted descendants (no leak)', () => {
@@ -253,76 +267,6 @@ describe('DeltaSerializerV2', () => {
     expect(s.internedId(great.id)).toBeUndefined();
   });
 
-  it('moving a subtree under a text ancestor emits one REMOVE and cascade-retires descendants', () => {
-    const g = createStandaloneSceneGraph();
-    const text = createNode('text');
-    g.addNode(text, null);
-    const frame = createNode('frame');
-    g.addNode(frame, null);
-    const child = createNode('rect');
-    g.addNode(child, frame.id);
-
-    const s = new DeltaSerializerV2(g, new LocalScene(g));
-    s.serializeBulk();
-    const frameInterned = s.internedId(frame.id);
-    expect(frameInterned).toBeDefined();
-
-    // Only the moved root surfaces as a changed id — the child is retired
-    // exclusively through the serializer's own parent→children map.
-    g.moveNode(frame.id, text.id);
-    const view = new DataView(s.serializeIncremental());
-    const records = readRecords(view);
-    expect(records).toHaveLength(1);
-    expect(recordAt(records, 0).op).toBe(OPS.REMOVE);
-    expect(view.getUint32(recordAt(records, 0).bodyOff, true)).toBe(frameInterned);
-    expect(s.internedId(frame.id)).toBeUndefined();
-    expect(s.internedId(child.id)).toBeUndefined();
-  });
-
-  it('moving a retired subtree BACK re-emits the whole subtree with fresh interned ids', () => {
-    const g = createStandaloneSceneGraph();
-    const text = createNode('text');
-    g.addNode(text, null);
-    const frame = createNode('frame');
-    g.addNode(frame, null);
-    const child = createNode('rect');
-    g.addNode(child, frame.id);
-
-    const s = new DeltaSerializerV2(g, new LocalScene(g));
-    s.serializeBulk();
-    const frameOldId = s.internedId(frame.id);
-    const childOldId = s.internedId(child.id);
-    expect(frameOldId).toBeDefined();
-    expect(childOldId).toBeDefined();
-
-    // Out: under the text ancestor → REMOVE + cascade retirement (covered by
-    // the previous test). Drain the batch.
-    g.moveNode(frame.id, text.id);
-    s.serializeIncremental();
-    expect(s.internedId(frame.id)).toBeUndefined();
-    expect(s.internedId(child.id)).toBeUndefined();
-
-    // Back: only the frame surfaces in changedIds — the descendant sweep must
-    // re-emit the child too, or it stays orphaned until the next bulk.
-    g.moveNode(frame.id, null);
-    const view = new DataView(s.serializeIncremental());
-    const records = readRecords(view);
-    const upserts = records.filter((r) => r.op === OPS.UPSERT);
-    expect(upserts).toHaveLength(2);
-    // DFS order: parent before child.
-    const upsertIds = upserts.map((r) => view.getUint32(r.bodyOff + CORE_OFFSETS.id, true));
-    expect(upsertIds).toEqual([s.internedId(frame.id), s.internedId(child.id)]);
-    // Re-entry assigns FRESH interned ids (REMOVE retired the old ones for good).
-    expect(s.internedId(frame.id)).not.toBe(frameOldId);
-    expect(s.internedId(child.id)).not.toBe(childOldId);
-    // The child's CORE references its parent's interned id.
-    expect(view.getUint32(recordAt(upserts, 1).bodyOff + CORE_OFFSETS.parent, true)).toBe(
-      s.internedId(frame.id),
-    );
-    // The sweep's arrivals were absorbed by reconciliation — append order
-    // matches the graph order, so no REORDER is needed.
-    expect(records.filter((r) => r.op === OPS.REORDER)).toHaveLength(0);
-  });
 
   it('root-level reorder emits a REORDER with parent encoded as 0', () => {
     const g = createStandaloneSceneGraph();

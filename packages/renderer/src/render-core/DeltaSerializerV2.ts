@@ -31,13 +31,17 @@ import {
   encodePath,
   encodePoints,
   encodeStroke,
+  encodeText,
   measureEffect,
   measureFill,
   measureImageRef,
   measurePath,
   measurePoints,
   measureStroke,
+  measureText,
+  type FlatTextDoc,
 } from './encodeSections';
+import { flattenTextDoc } from './flattenTextDoc';
 import { mergedEntries } from './mergeLocalScene';
 
 /** REORDER body header: parent u32 + child count u32. */
@@ -51,10 +55,10 @@ const REORDER_CHILD_ID_SIZE = 4;
  * Reads the MERGED scene — the committed {@link SceneGraph} with the
  * {@link LocalScene} overlay applied (ghosts, hides, overrides, reparents,
  * reorders) — and produces compact binary delta `ArrayBuffer`s the Rust render
- * core applies to its scene mirror. Wire scope: every node type EXCEPT `text`
- * (kind 10 is reserved for phase 5 — text subtrees are skipped wholesale),
- * with multi-paint fills/strokes, effects, points, paths and image asset
- * references as variable-length sections after a fixed 64 B CORE block.
+ * core applies to its scene mirror. Wire scope: every node type, with
+ * multi-paint fills/strokes, effects, points, paths, image asset references,
+ * and text docs (paragraphs + spans + a trailing UTF-8 blob) as
+ * variable-length sections after a fixed 64 B CORE block.
  *
  * Three ops: UPSERT (CORE + sections), REMOVE (interned id), REORDER (parent +
  * FULL ordered child list — emitted whenever the graph's child order diverges
@@ -99,6 +103,15 @@ export class DeltaSerializerV2 {
    */
   private readonly assetIds = new Map<string, number>();
   private nextAssetId = 1;
+
+  /**
+   * `{family,weight,italic}` → fontId intern map for text spans (monotonic from
+   * 1). The fontId is the key `register_font` (A.4) keys its loaded face on, so
+   * — like `assetIds` — font identity outlives the node id space and is NOT
+   * reset by a bulk.
+   */
+  private readonly fontIds = new Map<string, number>();
+  private nextFontId = 1;
 
   /**
    * Mirror of the child order the Rust pool holds, per emitted parent (`null`
@@ -171,18 +184,11 @@ export class DeltaSerializerV2 {
     this.parentOf.clear();
     this.overlayDirty = false;
 
-    // Text subtrees are skipped WHOLESALE (kind 10 reserved for phase 5):
-    // emitting a child under a never-upserted parent would intern a phantom
-    // parent id and leak on removal (the reader's cascade can't find children
-    // of an id it never stored). `mergedEntries` is parents-before-children,
-    // so propagating the skip through `skipped` prunes whole subtrees.
+    // Every node type maps to a wire kind (text is kind 10 since phase 5), so
+    // `mergedEntries` (parents-before-children, effective sibling order) is
+    // emitted as-is — that order DEFINES the mirror's bulk z-order.
     const records: RecordV2[] = [];
-    const skipped = new Set<string>();
     for (const { node, parentId } of mergedEntries(this.localScene)) {
-      if (node.type === 'text' || (parentId !== null && skipped.has(parentId))) {
-        skipped.add(node.id);
-        continue;
-      }
       records.push({ op: OPS.UPSERT, node, parentId });
       this.intern(node.id);
       this.parentOf.set(node.id, parentId);
@@ -365,7 +371,7 @@ export class DeltaSerializerV2 {
   ): void {
     for (const childId of this.graph.getChildIds(parentId)) {
       const child = this.graph.getNode(childId);
-      if (child === undefined || child.type === 'text') continue; // text subtrees skipped wholesale
+      if (child === undefined) continue;
       if (!this.interned.has(childId)) {
         records.push({ op: OPS.UPSERT, node: child, parentId });
         this.intern(childId);
@@ -394,14 +400,14 @@ export class DeltaSerializerV2 {
   }
 
   /**
-   * Whether the node is inside the serializable v2 scene: neither itself nor
-   * any ancestor is a text node (every other NodeType maps to a wire kind).
-   * The bulk DFS guarantees this by construction; the incremental path must
-   * re-check because a dirty id can live under a skipped text container.
+   * Whether the node is inside the serializable v2 scene. Every NodeType now
+   * maps to a wire kind (text became kind 10 in phase 5), so all nodes are
+   * serializable. Kept as a single named predicate so the incremental path's
+   * "left the serializable scene → REMOVE" branch reads intentionally rather
+   * than inlining `true`; a future non-serializable kind only changes here.
    */
-  private isSerializable(node: BaseNode): boolean {
-    if (node.type === 'text') return false;
-    return this.graph.getAncestors(node.id).every((a) => a.type !== 'text');
+  private isSerializable(_node: BaseNode): boolean {
+    return true;
   }
 
   /**
@@ -445,6 +451,13 @@ export class DeltaSerializerV2 {
       sections.image = image;
       sections.mask |= SECTION_BITS.image;
     }
+    const text = node.components.text;
+    if (text !== undefined) {
+      sections.text = flattenTextDoc(text, (family, weight, italic) =>
+        this.fontIdFor(family, weight, italic),
+      );
+      sections.mask |= SECTION_BITS.text;
+    }
     return sections;
   }
 
@@ -457,6 +470,7 @@ export class DeltaSerializerV2 {
     if (s.points !== undefined) size += measurePoints(s.points);
     if (s.path !== undefined) size += measurePath(s.path);
     if (s.image !== undefined) size += measureImageRef(s.image);
+    if (s.text !== undefined) size += measureText(s.text);
     return size;
   }
 
@@ -482,6 +496,7 @@ export class DeltaSerializerV2 {
     if (s.image !== undefined) {
       off = encodeImageRef(view, off, this.assetIdFor(s.image.src), s.image.fit);
     }
+    if (s.text !== undefined) off = encodeText(view, off, s.text);
     return off;
   }
 
@@ -512,6 +527,20 @@ export class DeltaSerializerV2 {
     if (existing !== undefined) return existing;
     const id = this.nextAssetId++;
     this.assetIds.set(src, id);
+    return id;
+  }
+
+  /**
+   * Intern a `{family,weight,italic}` font tuple, assigning a fresh monotonic
+   * fontId on first sight. Like `assetIdFor`, NOT reset by a bulk — font
+   * identity (what `register_font` keys on) outlives the node id space.
+   */
+  private fontIdFor(family: string, weight: number, italic: boolean): number {
+    const key = `${family}|${weight}|${italic ? 1 : 0}`;
+    const existing = this.fontIds.get(key);
+    if (existing !== undefined) return existing;
+    const id = this.nextFontId++;
+    this.fontIds.set(key, id);
     return id;
   }
 
@@ -652,6 +681,7 @@ interface NodeSections {
   arrowheads?: ArrowheadComponent;
   path?: PathComponent;
   image?: ImageComponent;
+  text?: FlatTextDoc;
 }
 
 /** Write the 12 B header at offset 0. Little-endian. */
