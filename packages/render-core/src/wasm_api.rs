@@ -300,6 +300,12 @@ struct RenderState {
     /// `spike_caret_rect`. Independent of the tile pipeline above.
     spike_fonts: FontStore,
     spike_text: String,
+    /// THROWAWAY spike: devicePixelRatio the spike canvas was sized at. The
+    /// screen surface is `CANVAS_W*dpr` device px; `spike_set_text` scales the
+    /// canvas by `dpr` so glyphs render at full device resolution (crisp on
+    /// retina) while paint/layout coords stay in CSS units. `spike_caret_rect`
+    /// reads it to lay out at the SAME CSS box width.
+    spike_dpr: f32,
     /// The production text font registry (D14). Seeded with bundled defaults at
     /// init; app fonts pushed via `register_font` on a SEPARATE channel (bytes
     /// never travel in the scene delta — only a per-run font_id does). Distinct
@@ -392,6 +398,7 @@ pub extern "C" fn init_gl(width: i32, height: i32) -> i32 {
             instance_cache: InstanceCache::new(),
             spike_fonts: FontStore::with_bundled(),
             spike_text: String::new(),
+            spike_dpr: 1.0,
             fonts: FontStore::with_bundled(),
             text_layout: TextLayoutCache::new(),
         });
@@ -1647,24 +1654,32 @@ static mut SPIKE_CARET_BUF: [f32; 3] = [0.0; 3];
 /// duration of the call (JS writes it via HEAPU8 before calling). Invalid UTF-8
 /// is replaced lossily.
 #[no_mangle]
-pub extern "C" fn spike_set_text(ptr: *const u8, len: usize) {
+pub extern "C" fn spike_set_text(ptr: *const u8, len: usize, dpr: f32) {
     let text = if ptr.is_null() || len == 0 {
         String::new()
     } else {
         let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
         String::from_utf8_lossy(bytes).into_owned()
     };
+    let dpr = if dpr > 0.0 { dpr } else { 1.0 };
     STATE.with(|s| {
         if let Some(state) = s.borrow_mut().as_mut() {
             state.spike_text = text;
-            // Wrap to the surface width minus the left/right paint margin.
-            let box_w = (state.viewport.surface_w - PAINT_ORIGIN_X * 2.0).max(50.0);
+            state.spike_dpr = dpr;
+            // surface_w is DEVICE px (CANVAS_W*dpr); lay out in CSS units so the
+            // wrap + caret coords match the CSS-sized DOM overlay.
+            let box_w = (state.viewport.surface_w / dpr - PAINT_ORIGIN_X * 2.0).max(50.0);
             let paragraph = layout_text(&state.spike_fonts, &state.spike_text, box_w);
 
-            // Paint straight to the screen — simplest path for the spike.
+            // Paint straight to the screen — simplest path for the spike. Scale
+            // the canvas by dpr so glyphs render at full device resolution
+            // (crisp on retina) while paint coords stay in CSS units.
             let canvas = state.screen.canvas();
             canvas.clear(Color::WHITE);
+            canvas.save();
+            canvas.scale((dpr, dpr));
             paragraph.paint(canvas, (PAINT_ORIGIN_X, PAINT_ORIGIN_Y));
+            canvas.restore();
             state.ctx.flush_and_submit();
         }
     });
@@ -1678,7 +1693,10 @@ pub extern "C" fn spike_set_text(ptr: *const u8, len: usize) {
 pub extern "C" fn spike_caret_rect(pos: u32) -> *const u8 {
     STATE.with(|s| {
         if let Some(state) = s.borrow_mut().as_mut() {
-            let box_w = (state.viewport.surface_w - PAINT_ORIGIN_X * 2.0).max(50.0);
+            // Lay out at the SAME CSS box width spike_set_text used (surface_w is
+            // device px = CANVAS_W*dpr), so the caret coords are in CSS space and
+            // line up with the CSS-sized DOM overlay.
+            let box_w = (state.viewport.surface_w / state.spike_dpr - PAINT_ORIGIN_X * 2.0).max(50.0);
             let paragraph = layout_text(&state.spike_fonts, &state.spike_text, box_w);
             let (x, y, h) = caret_rect_for_pos(&paragraph, pos as usize);
             unsafe {

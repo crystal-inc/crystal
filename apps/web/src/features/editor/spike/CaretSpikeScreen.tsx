@@ -68,8 +68,12 @@ export function CaretSpikeScreen() {
     const caretEl = caretRef.current;
     if (!canvas || !pmHost || !caretEl) return;
 
-    canvas.width = CANVAS_W;
-    canvas.height = CANVAS_H;
+    // Size the canvas BACKING store at devicePixelRatio so Skia renders glyphs
+    // at full device resolution (crisp on retina); CSS keeps it at CANVAS_W/H.
+    // Without this the CSS-res backing is upscaled by the display → blurry text.
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(CANVAS_W * dpr);
+    canvas.height = Math.round(CANVAS_H * dpr);
 
     let cancelled = false;
     let core: LoadedRenderCore | null = null;
@@ -115,7 +119,7 @@ export function CaretSpikeScreen() {
       if (!core) return;
       const text = v.state.doc.textContent;
       global.text = text;
-      core.spikeSetText(text);
+      core.spikeSetText(text, dpr);
       reconcileCaret(headToTextPos(v));
     };
 
