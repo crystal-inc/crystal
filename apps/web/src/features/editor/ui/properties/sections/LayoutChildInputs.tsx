@@ -77,7 +77,7 @@ function LabeledSelect<T extends string>({ label, value, onChange, options }: La
   return (
     <div
       className='relative flex items-center h-7 rounded-md px-2 gap-1 text-[11px]'
-      style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
+      style={{ background: 'var(--panel-input-bg)' }}
     >
       <span className='text-foreground-muted shrink-0'>{label}</span>
       <select

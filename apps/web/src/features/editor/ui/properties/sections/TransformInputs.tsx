@@ -37,7 +37,7 @@ function FlipButton({
       onContextMenu={(e) => e.preventDefault()}
       title={title}
       className='flex-1 flex items-center justify-center h-7 rounded-md transition-colors cursor-pointer text-foreground-muted hover:text-foreground hover:bg-surface-hover'
-      style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
+      style={{ background: 'var(--panel-input-bg)' }}
     >
       {icon}
     </button>
