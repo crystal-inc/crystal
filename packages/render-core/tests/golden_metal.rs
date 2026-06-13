@@ -54,6 +54,12 @@ mod metal_golden {
             .join("text_decoration.png")
     }
 
+    fn text_case_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("text_case.png")
+    }
+
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
     /// when no system-default Metal device is available (headless CI box).
     fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
@@ -201,6 +207,36 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_text_decoration: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// B.5: textCase — UPPER / lower / Title (string transforms before layout)
+    /// and small-caps (the OpenType `smcp` feature). The four rows render the
+    /// SAME source string so the transform per row is unmistakable.
+    #[test]
+    fn golden_text_case() {
+        let Some(png) = render_offscreen(render_core::testing::draw_text_case) else {
+            eprintln!(
+                "golden_text_case: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = text_case_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_text_case: wrote baseline to {}", path.display());
             return;
         }
 
