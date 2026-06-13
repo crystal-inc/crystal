@@ -15,7 +15,7 @@ name = "render_core"
 path = "src/main.rs"
 
 [dependencies]
-skia-safe = { version = "0.97", features = ["gl"] }
+skia-safe = { version = "0.97", features = ["gl", "textlayout"] }
 
 [features]
 default = []
