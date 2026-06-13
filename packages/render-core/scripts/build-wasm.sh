@@ -6,11 +6,32 @@ cd "$(dirname "$0")/.."
 # GL in EXPORTED_RUNTIME_METHODS — the WebGL context is created and registered by JS (GL.registerContext), not Rust.
 # HEAPU8 + _malloc/_free — delta-buffer passing (used from parts C/D onward).
 # Deliberately WITHOUT -sUSE_WEBGL2 (deprecated alias of MAX_WEBGL_VERSION) and WITHOUT -sOFFSCREEN_FRAMEBUFFER.
-export EMCC_CFLAGS="-sERROR_ON_UNDEFINED_SYMBOLS=0 \
+#
+# EXCEPTION-HANDLING MODE (Task C.5 — the EH-mismatch fix). C.5 is the FIRST consumer of Skia's image
+# codec (`Image::from_encoded` → libpng) in the wasm binary, and that path uses C++ exceptions +
+# C setjmp/longjmp. The skia-safe 0.97.2 PREBUILT emscripten binaries are compiled with EMSCRIPTEN-STYLE
+# EH/longjmp (they emit `invoke_` thunks), while rustc 1.96 compiles the `wasm32-unknown-emscripten`
+# target's prebuilt `libstd` with NATIVE wasm-EH (`-fwasm-exceptions`). Linking code that uses BOTH (the
+# codec's EH AND Rust std's `__cpp_exception`) is impossible while the two halves are in different EH
+# modes — emcc asserts "invoke_ functions exported but exceptions and longjmp are both disabled", and
+# forcing emscripten-EH `-s` flags then collides with libstd's `-fwasm-exceptions`.
+#
+# FIX: rebuild Rust's `std`/`core` in EMSCRIPTEN-EH mode (`-Zemscripten-wasm-eh=no`) via `-Z build-std`
+# so BOTH halves agree, and select the matching emscripten longjmp/exception `-s` settings below. This
+# needs the `rust-src` rustup component (`rustup component add rust-src`) and uses `RUSTC_BOOTSTRAP=1`
+# to unlock the `-Z` flags on the stable toolchain. (Alternatives — building Skia from source with
+# wasm-EH, or waiting for a wasm-EH skia-safe prebuilt — are heavier; this keeps the pinned prebuilt.)
+export EMCC_CFLAGS="-sERROR_ON_UNDEFINED_SYMBOLS=0 -sDISABLE_EXCEPTION_CATCHING=0 -sSUPPORT_LONGJMP=emscripten \
  -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1 \
  -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 \
- -sEXPORTED_FUNCTIONS=_main,_init_gl,_draw_frame,_apply_deltas,_set_viewport,_render,_set_modifier,_set_modifier_box,_set_modifier_corner,_clean_modifiers,_saved_layer_count,_malloc,_free \
+ -sEXPORTED_FUNCTIONS=_main,_init_gl,_draw_frame,_apply_deltas,_set_viewport,_render,_set_modifier,_set_modifier_box,_set_modifier_corner,_clean_modifiers,_saved_layer_count,_register_asset,_unregister_asset,_malloc,_free \
  -sEXPORTED_RUNTIME_METHODS=GL,ccall,cwrap,HEAPU8"
+
+# Opt rustc's emscripten target OUT of native wasm-EH so the rebuilt std matches skia's prebuilt EH.
+export RUSTC_BOOTSTRAP=1
+export RUSTFLAGS="${RUSTFLAGS:-} -Zemscripten-wasm-eh=no"
+# Rebuild std/panic_unwind in the same EH mode (prebuilt libstd is wasm-EH and can't be reused).
+BUILD_STD=(-Z build-std=std,panic_unwind)
 
 TARGET=wasm32-unknown-emscripten
 
@@ -30,10 +51,10 @@ ensure_wasm_archives() {
   done
 }
 
-if ! cargo build --release --target "$TARGET"; then
+if ! cargo build --release --target "$TARGET" "${BUILD_STD[@]}"; then
   echo "[build-wasm] first pass failed; applying skia-bindings *.wasm.a workaround and retrying" >&2
   ensure_wasm_archives
-  cargo build --release --target "$TARGET"
+  cargo build --release --target "$TARGET" "${BUILD_STD[@]}"
 fi
 
 OUT=target/$TARGET/release

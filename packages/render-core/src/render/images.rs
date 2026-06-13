@@ -1,0 +1,634 @@
+// Image painting (C.5): draw a decoded raster into an image node's box with
+// the engine's three fit modes, rounded-corner / cover masking, mipmaps, and a
+// gray placeholder (+ photo icon) when no asset is registered.
+//
+// TS parity source: `packages/renderer/src/traits/ImageLoader.ts`.
+//   * fit math — `fitSprite` (ImageLoader.ts:227-248): `fill` stretches to the
+//     box, `contain` min-scales + centers (letterbox), `cover` max-scales +
+//     centers and is CLIPPED to the box.
+//   * mask — `needsMask` (ImageLoader.ts:177-181) + `updateMask`: a mask (the
+//     rounded silhouette) is applied when cornerRadius > 0 OR fit == cover.
+//   * placeholder — `drawPlaceholder` (ImageLoader.ts:30-57): fill the
+//     silhouette `#E8E8E8`, and when the box is big enough (`iconSize > 4`)
+//     draw the photo icon (frame rect stroke `#AAAAAA`, mountain polygon + sun
+//     dot fill `#CCCCCC`).
+//
+// DECODE OWNERSHIP — this module never decodes. It takes an already-decoded
+// `Option<&Image>` (None → placeholder); the `wasm_api` asset channel owns the
+// `AssetStore` and lazily decodes referenced assets in a render() pre-pass,
+// threading a read-only `ImageProvider` into the paint walk. This keeps image
+// painting pure + unit-testable without the asset FFI.
+//
+// CONSCIOUS DEVIATION (matrix §7, recorded at C.9): the decode happens on the
+// RENDER THREAD at first paint (the pre-pass), not off-thread. Off-thread
+// decode is a phase-8 optimization.
+//
+// COORDINATE SPACE: like every other body painter, this draws in LOCAL space
+// `(0, 0, w, h)` — the canvas matrix already carries the node's world placement
+// (D10). The image's `src` rect is its full pixel extent; the `dst` rect is the
+// fit-computed local rect.
+
+use skia_safe::{
+    sampling_options::FilterMode, Canvas, Color, Image, MipmapMode, Paint, PaintStyle, Path,
+    PathBuilder, Point, Rect, SamplingOptions,
+};
+
+use crate::render::geometry::rounded_rect_path;
+use crate::scene::modifiers::EffectiveLocal;
+use crate::scene::paint_data::ImageFit;
+
+/// ImageLoader.ts placeholder fill `#E8E8E8` (line 36).
+const PLACEHOLDER_FILL: Color = Color::new(0xFF_E8_E8_E8);
+/// ImageLoader.ts photo-icon frame stroke `#AAAAAA` (line 44).
+const ICON_STROKE: Color = Color::new(0xFF_AA_AA_AA);
+/// ImageLoader.ts photo-icon mountain + sun fill `#CCCCCC` (lines 52/55).
+const ICON_FILL: Color = Color::new(0xFF_CC_CC_CC);
+
+/// A read-only lookup from an interned asset id to its decoded `Image`. The
+/// `wasm_api` layer implements it over its `AssetStore` (decode-on-first-paint
+/// pre-pass); the unit tests implement it over a tiny in-memory map. Threaded
+/// into the paint walk so a `Kind::Image` node can resolve its bytes without
+/// the renderer ever owning the asset channel.
+pub trait ImageProvider {
+    /// The decoded image for `asset_id`, or `None` when no asset is registered
+    /// (or it failed to decode) — the caller paints the placeholder instead.
+    fn image(&self, asset_id: u32) -> Option<&Image>;
+}
+
+/// An `ImageProvider` with no assets — every lookup misses. Used by paint-walk
+/// callers (and tests) that never reference an image asset, so they always get
+/// the placeholder. Cheaper than threading an empty map.
+pub struct EmptyImageProvider;
+
+impl ImageProvider for EmptyImageProvider {
+    fn image(&self, _asset_id: u32) -> Option<&Image> {
+        None
+    }
+}
+
+/// Mipmap-aware linear sampling. `cacheAsTexture`-style downscale (zoom-out)
+/// otherwise aliases hard; `MipmapMode::Linear` + linear filter is the
+/// trilinear default. The image must carry mip levels (`with_default_mipmaps`)
+/// for the mipmap mode to engage — the asset channel bakes them once at decode.
+fn image_sampling() -> SamplingOptions {
+    SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear)
+}
+
+/// The fit-computed LOCAL destination rect for an image of pixel size
+/// `(img_w, img_h)` in a `(box_w, box_h)` node box (TS parity: `fitSprite`).
+///   * `Fill` → the whole box (stretch).
+///   * `Contain` → min-scale, centered (letterbox bands stay the placeholder /
+///     transparent).
+///   * `Cover` → max-scale, centered; the overflow is trimmed by the cover clip
+///     (see `draw_image`).
+fn fit_dst(fit: ImageFit, box_w: f32, box_h: f32, img_w: f32, img_h: f32) -> Rect {
+    match fit {
+        ImageFit::Fill => Rect::from_wh(box_w, box_h),
+        ImageFit::Contain | ImageFit::Cover => {
+            // Degenerate image (0px) — nothing to scale; collapse to the box.
+            if img_w <= 0.0 || img_h <= 0.0 {
+                return Rect::from_wh(box_w, box_h);
+            }
+            let sx = box_w / img_w;
+            let sy = box_h / img_h;
+            let scale = if matches!(fit, ImageFit::Contain) {
+                sx.min(sy)
+            } else {
+                sx.max(sy)
+            };
+            let w = img_w * scale;
+            let h = img_h * scale;
+            let x = (box_w - w) * 0.5;
+            let y = (box_h - h) * 0.5;
+            Rect::from_xywh(x, y, w, h)
+        }
+    }
+}
+
+/// Whether the node needs the rounded-silhouette clip (TS parity: `needsMask`).
+/// Cover ALWAYS clips (it overflows the box); any positive corner radius clips.
+fn needs_mask(fit: ImageFit, corner_radius: [f32; 4]) -> bool {
+    matches!(fit, ImageFit::Cover) || corner_radius.iter().any(|&r| r > 0.0)
+}
+
+/// The photo-icon glyph (TS parity: `drawPlaceholder` lines 42-56), drawn
+/// centered in the box. `icon_size = min(w, h) * 0.25`; suppressed when
+/// `icon_size <= 4` (ImageLoader.ts:42). All coordinates are LOCAL.
+fn draw_placeholder_icon(canvas: &Canvas, w: f32, h: f32, world_opacity: f32) {
+    let icon_size = w.min(h) * 0.25;
+    if icon_size <= 4.0 {
+        return;
+    }
+    let cx = w * 0.5;
+    let cy = h * 0.5;
+
+    // Frame rect — stroke `#AAAAAA`, width 1.5 (ImageLoader.ts:43-44).
+    let frame = Rect::from_xywh(
+        cx - icon_size,
+        cy - icon_size * 0.75,
+        icon_size * 2.0,
+        icon_size * 1.5,
+    );
+    let mut stroke_paint = Paint::default();
+    stroke_paint.set_anti_alias(true);
+    stroke_paint.set_style(PaintStyle::Stroke);
+    stroke_paint.set_stroke_width(1.5);
+    stroke_paint.set_color(ICON_STROKE);
+    stroke_paint.set_alpha_f(stroke_paint.alpha_f() * world_opacity);
+    canvas.draw_rect(frame, &stroke_paint);
+
+    // Mountain polygon — fill `#CCCCCC` (ImageLoader.ts:46-52). The TS path is
+    // an open polyline that PixiJS implicitly closes on fill; we close it.
+    let mut pb = PathBuilder::new();
+    pb.move_to((cx - icon_size * 0.6, cy + icon_size * 0.4));
+    pb.line_to((cx - icon_size * 0.1, cy - icon_size * 0.1));
+    pb.line_to((cx + icon_size * 0.3, cy + icon_size * 0.1));
+    pb.line_to((cx + icon_size * 0.6, cy - icon_size * 0.2));
+    pb.line_to((cx + icon_size * 0.6, cy + icon_size * 0.4));
+    pb.line_to((cx - icon_size * 0.6, cy + icon_size * 0.4));
+    pb.close();
+    let mountain: Path = pb.detach();
+
+    let mut fill_paint = Paint::default();
+    fill_paint.set_anti_alias(true);
+    fill_paint.set_color(ICON_FILL);
+    fill_paint.set_alpha_f(fill_paint.alpha_f() * world_opacity);
+    canvas.draw_path(&mountain, &fill_paint);
+
+    // Sun dot — fill `#CCCCCC` (ImageLoader.ts:54-55).
+    canvas.draw_circle(
+        Point::new(cx - icon_size * 0.3, cy - icon_size * 0.25),
+        icon_size * 0.15,
+        &fill_paint,
+    );
+}
+
+/// Paint the gray placeholder (silhouette fill `#E8E8E8` + photo icon). Used
+/// when no asset is registered for the node (TS parity: `drawPlaceholder`).
+fn draw_placeholder(
+    canvas: &Canvas,
+    eff: &EffectiveLocal,
+    smoothing: f32,
+    world_opacity: f32,
+) {
+    let path = rounded_rect_path(eff.w, eff.h, eff.corner_radius, smoothing);
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_color(PLACEHOLDER_FILL);
+    paint.set_alpha_f(paint.alpha_f() * world_opacity);
+    canvas.draw_path(&path, &paint);
+
+    draw_placeholder_icon(canvas, eff.w, eff.h, world_opacity);
+}
+
+/// Draw an image node's body in LOCAL space.
+///
+/// * `image` — the decoded asset, or `None` → the gray placeholder + icon.
+/// * `fit` — fill / contain / cover (TS parity: `fitSprite`).
+/// * `smoothing` — corner smoothing for the silhouette / mask (squircle).
+/// * `world_opacity` — accumulated ancestor opacity, folded into the image's
+///   and the placeholder's alpha.
+///
+/// MASK (TS parity: `updateMask`): when `needs_mask` (cover OR rounded), the
+/// image is clipped to the rounded silhouette before drawing — the cover
+/// overflow and the corner cut both come from one clip. Fill/contain on a
+/// sharp-cornered node need no clip (contain's letterbox stays empty; fill maps
+/// exactly to the box).
+pub fn draw_image(
+    canvas: &Canvas,
+    eff: &EffectiveLocal,
+    image: Option<&Image>,
+    fit: ImageFit,
+    smoothing: f32,
+    world_opacity: f32,
+) {
+    if eff.w <= 0.0 || eff.h <= 0.0 {
+        return;
+    }
+
+    let Some(image) = image else {
+        draw_placeholder(canvas, eff, smoothing, world_opacity);
+        return;
+    };
+
+    let dst = fit_dst(fit, eff.w, eff.h, image.width() as f32, image.height() as f32);
+
+    // The mask clips BOTH the cover overflow and any corner cut to the rounded
+    // silhouette. Pushed inside a save() so it pops cleanly.
+    let masked = needs_mask(fit, eff.corner_radius);
+    if masked {
+        canvas.save();
+        let clip = rounded_rect_path(eff.w, eff.h, eff.corner_radius, smoothing);
+        canvas.clip_path(&clip, skia_safe::ClipOp::Intersect, true);
+    }
+
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    // World opacity multiplies the image (PixiJS sprite inherits container
+    // alpha — the same accumulated chain fills/strokes use).
+    paint.set_alpha_f(world_opacity);
+    canvas.draw_image_rect_with_sampling_options(image, None, dst, image_sampling(), &paint);
+
+    if masked {
+        canvas.restore();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skia_safe::{surfaces, EncodedImageFormat, Surface};
+
+    /// Encode a tiny PNG: a 2×2 checkerboard of RED (top-left, bottom-right) and
+    /// BLUE (top-right, bottom-left) — a known asset whose halves let fit math
+    /// be probed (which color lands where after scale+center). Built with Skia
+    /// so the bytes are a real, decodable PNG (the "tiny 4×4 PNG literal" the
+    /// task asks for, produced deterministically rather than hardcoded).
+    fn checker_png() -> Vec<u8> {
+        let mut surface = surfaces::raster_n32_premul((2, 2)).expect("raster 2x2");
+        let canvas = surface.canvas();
+        let mut p = Paint::default();
+        p.set_color(Color::from_rgb(255, 0, 0));
+        canvas.draw_rect(Rect::from_xywh(0.0, 0.0, 1.0, 1.0), &p);
+        canvas.draw_rect(Rect::from_xywh(1.0, 1.0, 1.0, 1.0), &p);
+        p.set_color(Color::from_rgb(0, 0, 255));
+        canvas.draw_rect(Rect::from_xywh(1.0, 0.0, 1.0, 1.0), &p);
+        canvas.draw_rect(Rect::from_xywh(0.0, 1.0, 1.0, 1.0), &p);
+        let image = surface.image_snapshot();
+        image
+            .encode(None, EncodedImageFormat::PNG, None)
+            .expect("png")
+            .as_bytes()
+            .to_vec()
+    }
+
+    /// A solid `w`×`h` PNG of one RGB color — for fit positioning probes where a
+    /// uniform color reads cleanly inside vs outside the painted dst rect.
+    fn solid_png(w: i32, h: i32, color: Color) -> Vec<u8> {
+        let mut surface = surfaces::raster_n32_premul((w, h)).expect("raster solid");
+        surface.canvas().clear(color);
+        let image = surface.image_snapshot();
+        image
+            .encode(None, EncodedImageFormat::PNG, None)
+            .expect("png")
+            .as_bytes()
+            .to_vec()
+    }
+
+    fn decode(png: &[u8]) -> Image {
+        Image::from_encoded(skia_safe::Data::new_copy(png)).expect("decode png")
+    }
+
+    fn box_eff(w: f32, h: f32, corner_radius: [f32; 4]) -> EffectiveLocal {
+        EffectiveLocal {
+            x: 0.0,
+            y: 0.0,
+            w,
+            h,
+            rotation: 0.0,
+            corner_radius,
+        }
+    }
+
+    /// Paint `draw_image` into a fresh `surf_w`×`surf_h` surface (cleared white
+    /// so transparent letterbox bands read as white).
+    fn paint_to_surface(
+        surf_w: i32,
+        surf_h: i32,
+        eff: &EffectiveLocal,
+        image: Option<&Image>,
+        fit: ImageFit,
+        smoothing: f32,
+        world_opacity: f32,
+    ) -> Surface {
+        let mut surface = surfaces::raster_n32_premul((surf_w, surf_h)).expect("raster surface");
+        surface.canvas().clear(Color::WHITE);
+        draw_image(surface.canvas(), eff, image, fit, smoothing, world_opacity);
+        surface
+    }
+
+    fn read_px(surface: &mut Surface, x: i32, y: i32) -> [u8; 4] {
+        let image = surface.image_snapshot();
+        let info = skia_safe::ImageInfo::new(
+            (1, 1),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let mut px = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut px,
+            4,
+            (x, y),
+            skia_safe::image::CachingHint::Allow
+        ));
+        px
+    }
+
+    fn assert_close(got: [u8; 4], want: [u8; 4], tol: i16, ctx: &str) {
+        for (i, (&g, &w)) in got.iter().zip(want.iter()).enumerate() {
+            let d = (g as i16 - w as i16).abs();
+            assert!(d <= tol, "{ctx}: channel {i} got {got:?} want {want:?}");
+        }
+    }
+
+    // ── (a) fit fill / contain / cover positioning ───────────────────────────
+
+    #[test]
+    fn fill_stretches_to_the_whole_box() {
+        // Non-square box (200×100), square image → fill stretches edge-to-edge.
+        // Every box corner is covered (no letterbox).
+        let img = decode(&checker_png());
+        let eff = box_eff(200.0, 100.0, [0.0; 4]);
+        let mut surface =
+            paint_to_surface(200, 100, &eff, Some(&img), ImageFit::Fill, 0.0, 1.0);
+        // TL quadrant = red, TR = blue, BL = blue, BR = red (the checker
+        // stretched). Sample well inside each quadrant.
+        assert_close(read_px(&mut surface, 40, 20), [255, 0, 0, 255], 6, "fill TL red");
+        assert_close(read_px(&mut surface, 160, 20), [0, 0, 255, 255], 6, "fill TR blue");
+        assert_close(read_px(&mut surface, 40, 80), [0, 0, 255, 255], 6, "fill BL blue");
+        assert_close(read_px(&mut surface, 160, 80), [255, 0, 0, 255], 6, "fill BR red");
+    }
+
+    #[test]
+    fn contain_letterboxes_a_square_image_in_a_wide_box() {
+        // 200×100 box, 100×100 solid green image, contain → min-scale = 100/100
+        // = 1 vs 200/100 = 2 → scale 1, dst 100×100 centered at x = 50. Side
+        // bands [0,50) and [150,200) stay WHITE (transparent over white clear).
+        let img = solid_png(100, 100, Color::from_rgb(0, 200, 0));
+        let img = decode(&img);
+        let eff = box_eff(200.0, 100.0, [0.0; 4]);
+        let mut surface =
+            paint_to_surface(200, 100, &eff, Some(&img), ImageFit::Contain, 0.0, 1.0);
+        // Left letterbox band — empty (white).
+        assert_close(read_px(&mut surface, 10, 50), [255, 255, 255, 255], 4, "contain left band");
+        // Center — the green image.
+        assert_close(read_px(&mut surface, 100, 50), [0, 200, 0, 255], 6, "contain center");
+        // Right letterbox band — empty.
+        assert_close(read_px(&mut surface, 190, 50), [255, 255, 255, 255], 4, "contain right band");
+    }
+
+    #[test]
+    fn cover_fills_the_box_and_clips_overflow() {
+        // 200×100 box, 100×100 green image, cover → max-scale = max(2, 1) = 2 →
+        // dst 200×200 centered at y = -50, clipped to the box. EVERY box pixel
+        // is green (no empty band) AND nothing paints outside [0,100) in y.
+        let img = solid_png(100, 100, Color::from_rgb(0, 200, 0));
+        let img = decode(&img);
+        let eff = box_eff(200.0, 100.0, [0.0; 4]);
+        let mut surface =
+            paint_to_surface(200, 120, &eff, Some(&img), ImageFit::Cover, 0.0, 1.0);
+        // Corners + center inside the box — all green (full cover).
+        assert_close(read_px(&mut surface, 5, 5), [0, 200, 0, 255], 6, "cover TL");
+        assert_close(read_px(&mut surface, 195, 95), [0, 200, 0, 255], 6, "cover BR");
+        assert_close(read_px(&mut surface, 100, 50), [0, 200, 0, 255], 6, "cover center");
+        // Below the box (y = 110) — clipped → still white.
+        assert_close(read_px(&mut surface, 100, 110), [255, 255, 255, 255], 4, "cover clip below box");
+    }
+
+    // ── (b) mask at corner radius ────────────────────────────────────────────
+
+    #[test]
+    fn rounded_corner_clips_the_image_at_the_corner() {
+        // 100×100 box, fill green image, corner radius 30 → the TL corner pixel
+        // (1,1) is OUTSIDE the rounded silhouette → clipped (white); the center
+        // is green.
+        let img = solid_png(50, 50, Color::from_rgb(0, 200, 0));
+        let img = decode(&img);
+        let eff = box_eff(100.0, 100.0, [30.0; 4]);
+        let mut surface =
+            paint_to_surface(100, 100, &eff, Some(&img), ImageFit::Fill, 0.0, 1.0);
+        assert_close(read_px(&mut surface, 1, 1), [255, 255, 255, 255], 4, "rounded TL corner clipped");
+        assert_close(read_px(&mut surface, 50, 50), [0, 200, 0, 255], 6, "rounded center painted");
+    }
+
+    // ── (c) placeholder when the asset is unregistered ───────────────────────
+
+    #[test]
+    fn missing_asset_paints_the_gray_placeholder() {
+        // No image → silhouette filled `#E8E8E8` (ImageLoader.ts:36). Sample a
+        // spot away from the centered icon (top-left interior).
+        let eff = box_eff(200.0, 200.0, [0.0; 4]);
+        let mut surface =
+            paint_to_surface(200, 200, &eff, None, ImageFit::Fill, 0.0, 1.0);
+        assert_close(read_px(&mut surface, 10, 10), [0xE8, 0xE8, 0xE8, 255], 2, "placeholder gray");
+    }
+
+    // ── (e) placeholder WITH icon (the photo glyph) ──────────────────────────
+
+    #[test]
+    fn placeholder_draws_the_photo_icon_when_the_box_is_big_enough() {
+        // 200×200 → icon_size = 50 (> 4). The sun dot is a `#CCCCCC` fill at
+        // (cx - 12.5, cy - 7.5) r = 7.5 = (87.5, 92.5) — sample its center.
+        let eff = box_eff(200.0, 200.0, [0.0; 4]);
+        let mut surface =
+            paint_to_surface(200, 200, &eff, None, ImageFit::Fill, 0.0, 1.0);
+        // Sun dot center → icon fill `#CCCCCC`.
+        assert_close(read_px(&mut surface, 88, 92), [0xCC, 0xCC, 0xCC, 255], 6, "icon sun dot fill");
+        // The icon frame stroke runs the rect at x = cx - icon_size = 50 (width
+        // 1.5, anti-aliased over the #E8E8E8 placeholder). The stroke DARKENS
+        // the gray toward #AAAAAA — assert it's meaningfully darker than the
+        // placeholder fill (an exact #AAAAAA pin would land on the AA edge band).
+        let stroke_px = read_px(&mut surface, 50, 100);
+        assert!(
+            stroke_px[0] < 0xE8 && stroke_px[0] >= 0xAA,
+            "icon frame stroke darkens the placeholder, got {stroke_px:?}"
+        );
+    }
+
+    #[test]
+    fn placeholder_icon_suppressed_on_a_tiny_box() {
+        // 12×12 → icon_size = 3 (<= 4) → no icon, just the gray fill everywhere.
+        let eff = box_eff(12.0, 12.0, [0.0; 4]);
+        let mut surface = paint_to_surface(12, 12, &eff, None, ImageFit::Fill, 0.0, 1.0);
+        assert_close(read_px(&mut surface, 6, 6), [0xE8, 0xE8, 0xE8, 255], 2, "tiny box: gray, no icon");
+    }
+
+    // ── (d) mipmaps: zoom-out has no hard aliasing (sanity, not pixel-exact) ──
+
+    #[test]
+    fn mipmaps_downscale_without_hard_aliasing() {
+        // A 64×64 checkerboard of 1px red/blue cells drawn into a tiny 8×8 box
+        // (8:1 downscale → each dest pixel's footprint spans an 8×8 block of
+        // alternating cells). With mipmaps + linear sampling the footprint is
+        // AVERAGED to a red+blue mid-purple — both R and B carry meaningful
+        // values everywhere — instead of the hard per-pixel red/blue speckle a
+        // nearest-neighbor sample would produce. Sanity (not pixel-exact): the
+        // whole box reads averaged, no pure-channel cell survives.
+        let n = 64;
+        let mut big = surfaces::raster_n32_premul((n, n)).expect("raster 64");
+        {
+            let canvas = big.canvas();
+            for ty in 0..n {
+                for tx in 0..n {
+                    let red = (tx + ty) % 2 == 0;
+                    let mut p = Paint::default();
+                    p.set_color(if red {
+                        Color::from_rgb(255, 0, 0)
+                    } else {
+                        Color::from_rgb(0, 0, 255)
+                    });
+                    canvas.draw_rect(
+                        Rect::from_xywh(tx as f32, ty as f32, 1.0, 1.0),
+                        &p,
+                    );
+                }
+            }
+        }
+        let img = big
+            .image_snapshot()
+            .with_default_mipmaps()
+            .expect("mipmaps");
+
+        let eff = box_eff(8.0, 8.0, [0.0; 4]);
+        let mut surface = paint_to_surface(8, 8, &eff, Some(&img), ImageFit::Fill, 0.0, 1.0);
+        // Every box pixel must be an averaged red+blue — neither pure red
+        // ([255,0,*]) nor pure blue ([0,0,255]) survives the downscale.
+        for y in 0..8 {
+            for x in 0..8 {
+                let px = read_px(&mut surface, x, y);
+                assert!(
+                    px[0] > 30 && px[2] > 30,
+                    "expected an averaged red+blue (smooth downscale) at ({x},{y}), got {px:?}"
+                );
+            }
+        }
+    }
+
+    // ── world opacity ────────────────────────────────────────────────────────
+
+    #[test]
+    fn world_opacity_fades_both_image_and_placeholder() {
+        // Image at opacity 0.5 over white → green premul halves: unpremul stays
+        // [0,200,0] with alpha 128.
+        let img = solid_png(50, 50, Color::from_rgb(0, 200, 0));
+        let img = decode(&img);
+        let eff = box_eff(50.0, 50.0, [0.0; 4]);
+        let mut surface =
+            paint_to_surface(50, 50, &eff, Some(&img), ImageFit::Fill, 0.0, 0.5);
+        // On the white clear, half-alpha green composites to [128, 228, 128].
+        let px = read_px(&mut surface, 25, 25);
+        assert!(px[0] > 100 && px[0] < 160, "opacity-blended R, got {px:?}");
+        assert!(px[1] > 200, "green channel still high, got {px:?}");
+
+        // Placeholder at opacity 0.5 over white: #E8E8E8 (232) blends to ~244.
+        let mut surface2 = paint_to_surface(50, 50, &eff, None, ImageFit::Fill, 0.0, 0.5);
+        let pp = read_px(&mut surface2, 5, 5);
+        assert!(pp[0] > 238 && pp[0] < 250, "faded placeholder gray, got {pp:?}");
+    }
+
+    #[test]
+    fn empty_provider_misses_every_lookup() {
+        let p = EmptyImageProvider;
+        assert!(p.image(0).is_none());
+        assert!(p.image(42).is_none());
+    }
+
+    // ── full-walk golden: Kind::Image through paint_tile + an ImageProvider ──
+
+    use crate::render::paint::{paint_tile, Viewport};
+    use crate::scene::modifiers::Modifiers;
+    use crate::scene::paint_data::ImageRef;
+    use crate::scene::shape::{Kind, Shape};
+    use crate::scene::shapes_pool::ShapesPool;
+    use crate::testing::{assert_image_close, golden_update_requested};
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    /// A `HashMap`-backed `ImageProvider` for tests (the asset channel's role,
+    /// minus the FFI + decode-on-first-paint — the goldens decode up front).
+    struct MapProvider(HashMap<u32, Image>);
+    impl ImageProvider for MapProvider {
+        fn image(&self, asset_id: u32) -> Option<&Image> {
+            self.0.get(&asset_id)
+        }
+    }
+
+    fn image_node(id: u32, x: f32, y: f32, w: f32, h: f32, asset_id: u32, fit: ImageFit) -> Shape {
+        Shape {
+            id,
+            parent: 0,
+            kind: Kind::Image,
+            x,
+            y,
+            w,
+            h,
+            image: Some(ImageRef { asset_id, fit }),
+            ..Shape::default()
+        }
+    }
+
+    fn image_fit_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("image_fit.png")
+    }
+
+    /// Render an image scene through the FULL paint walk (the `Kind::Image`
+    /// dispatch in `paint_subtree`): four 100×100 image boxes laid across tile
+    /// (0,0) — one per fit (fill / contain / cover) of a 100×100 solid-green
+    /// asset, plus one referencing an UNREGISTERED asset (→ placeholder + icon).
+    /// The contain box uses a wide 200×80 box so its letterbox bands show; the
+    /// cover + rounded box pins the mask. This is the integration twin of the
+    /// unit tests above — it proves the wire `ImageRef` → provider → draw_image
+    /// path, not just `draw_image` in isolation.
+    fn render_image_scene_png() -> Vec<u8> {
+        let mut pool = ShapesPool::new();
+
+        // fill (square asset stretched into a wide box)
+        pool.upsert(image_node(1, 10.0, 10.0, 180.0, 80.0, 7, ImageFit::Fill));
+        // contain (letterboxed in a wide box)
+        pool.upsert(image_node(2, 10.0, 110.0, 180.0, 80.0, 7, ImageFit::Contain));
+        // cover + rounded corners (clipped overflow + rounded mask)
+        let mut covered = image_node(3, 10.0, 210.0, 180.0, 80.0, 7, ImageFit::Cover);
+        covered.corner_radius = [16.0; 4];
+        pool.upsert(covered);
+        // placeholder (asset 99 is never registered) + photo icon
+        pool.upsert(image_node(4, 220.0, 10.0, 160.0, 160.0, 99, ImageFit::Fill));
+
+        let asset = decode(&solid_png(100, 100, Color::from_rgb(0, 200, 0)))
+            .with_default_mipmaps()
+            .expect("mipmaps");
+        let mut map = HashMap::new();
+        map.insert(7u32, asset);
+        let provider = MapProvider(map);
+
+        let vp = Viewport {
+            tx: 0.0,
+            ty: 0.0,
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: 512.0,
+            surface_h: 512.0,
+        };
+        let mut surface = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
+        paint_tile(surface.canvas(), (0, 0), &pool, &Modifiers::new(), &vp, &provider);
+
+        let image = surface.image_snapshot();
+        image
+            .encode(None, EncodedImageFormat::PNG, None)
+            .expect("png")
+            .as_bytes()
+            .to_vec()
+    }
+
+    #[test]
+    fn image_scene_matches_golden() {
+        let png = render_image_scene_png();
+        let path = image_fit_golden_path();
+        if golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("image_scene_matches_golden: wrote baseline to {}", path.display());
+            return;
+        }
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        assert_image_close(&png, &expected, 2, 0.01);
+    }
+}
