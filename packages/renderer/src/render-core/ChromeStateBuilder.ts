@@ -1,16 +1,17 @@
 import type { SnapLine } from '@repo/engine/snapping';
 import type { FlatChromeState } from './encodeChrome';
+import type { CollectedSelectionChrome } from './collectSelectionChrome';
 
 /**
  * Pure builder for the chrome channel's per-frame `FlatChromeState`. The engine
  * gathers the imperatively-pushed chrome inputs each frame the chrome changes,
  * calls this, then `serializeChrome` → `core.setChrome(bytes)`.
  *
- * 7a wires only the TRIVIAL imperatively-pushed chrome: the marquee rectangle
- * and snap guide lines (both world-space, both fed straight from gesture state).
- * Selection boxes, hover outline, container labels, and remote cursors come in
- * 7b — they slot into the (currently empty) arrays below without changing this
- * function's call shape.
+ * 7a wired the trivial chrome (marquee rectangle + snap guide lines). 7b.1 adds
+ * the SELECTION block: per-node + combined-bbox selection boxes (+ handles) and
+ * the size badge, all precomputed by `collectSelectionChrome` (graph-walking,
+ * presence-aware) and handed in so this function stays a pure transform. Hover
+ * outline and remote cursors slot in next without changing the call shape.
  */
 
 /** A marquee drag's start + current world corners (the gesture's raw state). */
@@ -22,6 +23,11 @@ export interface MarqueeDragWorld {
 }
 
 export interface ChromeStateInputs {
+  /**
+   * Precomputed selection chrome (selection records + size badge) from
+   * `collectSelectionChrome`. `null` when nothing is selected.
+   */
+  selection: CollectedSelectionChrome | null;
   /** Active marquee drag (world corners), or null when not marqueeing. */
   marquee: MarqueeDragWorld | null;
   /** Active snap guides (world-space), from the live transform/drag gesture. */
@@ -35,9 +41,13 @@ export interface ChromeStateInputs {
 
 /** Build the per-frame chrome snapshot from the current imperative inputs. */
 export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
+  // The size badge rides the labels array (its own label record); container
+  // labels (7b.2) will be appended alongside it.
+  const labels =
+    inputs.selection?.sizeBadge != null ? [inputs.selection.sizeBadge] : [];
+
   return {
-    // 7b: selection boxes (+ handles), hover outline, labels, cursors.
-    selection: [],
+    selection: inputs.selection?.selection ?? [],
     snapLines: inputs.snapLines.map((line) => ({
       axis: line.axis === 'x' ? 0 : 1,
       value: line.value,
@@ -52,7 +62,7 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
           }
         : null,
     hover: null,
-    labels: [],
+    labels,
     cursors: [],
     selectionColor: inputs.selectionColor >>> 0,
     primaryColor: inputs.primaryColor >>> 0,

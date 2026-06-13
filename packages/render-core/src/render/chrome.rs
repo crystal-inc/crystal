@@ -34,6 +34,12 @@ const SNAP_RED: u32 = 0xFFFF0000;
 const MARQUEE_FILL_ALPHA: u8 = 0x1A; // ~0.1
 /// Drop-target dash on/off run length in CSS px (× dpr at draw time).
 const DROP_TARGET_DASH_PX: f32 = 4.0;
+/// Drop-target outline stroke multiplier — reads thicker than a plain selection.
+const DROP_TARGET_STROKE_MUL: f32 = 2.0;
+/// Per-node outline alpha in a MULTI-selection (the non-primary, handle-less
+/// boxes), so the primary combined bbox reads as the main chrome. Mirrors the
+/// PixiJS `SelectionRenderer`'s `alpha: 0.5` on per-node outlines.
+const SECONDARY_BOX_ALPHA: u8 = 0x80; // ~0.5
 /// Cursor arrow length in CSS px (× dpr). A small pointer triangle.
 const CURSOR_ARROW_PX: f32 = 14.0;
 /// Label / cursor-name text gap from its anchor, CSS px (× dpr).
@@ -179,11 +185,16 @@ pub fn paint_chrome(canvas: &Canvas, chrome: &ChromeState, viewport: &Viewport, 
         if sel.is_drop_target {
             // Drop target: a thicker dashed outline so it reads distinctly from a
             // plain selection (the node being dropped INTO).
-            stroke.set_stroke_width(hairline * 2.0);
+            stroke.set_stroke_width(hairline * DROP_TARGET_STROKE_MUL);
             let dash = DROP_TARGET_DASH_PX * dpr;
             if let Some(effect) = skia_safe::PathEffect::dash(&[dash, dash], 0.0) {
                 stroke.set_path_effect(effect);
             }
+        } else if !sel.is_primary && !sel.show_handles {
+            // A non-primary, handle-less box is a per-node outline in a
+            // multi-selection — drawn lighter so the primary combined bbox reads
+            // as the main chrome. Preserves the accent RGB, drops the alpha.
+            stroke.set_alpha(SECONDARY_BOX_ALPHA);
         }
 
         stroke_corner_quad(canvas, &corners, &stroke);
