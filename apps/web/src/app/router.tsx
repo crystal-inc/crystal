@@ -9,7 +9,8 @@ type Route =
   | { screen: 'editor'; workspaceId: string }
   | { screen: 'bench'; sceneId: string }
   | { screen: 'spike-tiling'; sceneId: string }
-  | { screen: 'spike-skia' };
+  | { screen: 'spike-skia' }
+  | { screen: 'spike-caret' };
 
 interface RoutePattern {
   match: (path: string) => Route | null;
@@ -21,6 +22,11 @@ const routePatterns: RoutePattern[] = [
   {
     match: (path) => (path === '/spike-skia' ? { screen: 'spike-skia' } : null),
     toPath: (route) => (route.screen === 'spike-skia' ? '/spike-skia' : null),
+  },
+  // Dev-only phase-5 GATE-2 caret spike.
+  {
+    match: (path) => (path === '/spike-caret' ? { screen: 'spike-caret' } : null),
+    toPath: (route) => (route.screen === 'spike-caret' ? '/spike-caret' : null),
   },
   // Dev-only tiling-renderer spike (D.6) — must match before the editor pattern.
   {

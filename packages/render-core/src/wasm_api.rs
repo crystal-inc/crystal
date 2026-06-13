@@ -49,6 +49,9 @@ use render_core::render::instances::{
 use render_core::render::paint::{
     relevant_ids_for_tile, reset_save_layer_count, save_layer_count,
 };
+// THROWAWAY phase-5 GATE-2 caret spike imports.
+use render_core::render::text_spike::{caret_rect_for_pos, layout_text, PAINT_ORIGIN_X, PAINT_ORIGIN_Y};
+use render_core::text::fonts::FontStore;
 use render_core::render::{
     paint_tile, run_frame, run_reindex, snapshot_variant, Clock, FrameType, Viewport,
 };
@@ -269,6 +272,11 @@ struct RenderState {
     /// the tile walk; `apply_deltas` drops a variant's cache when it (or a
     /// descendant) is touched, so the next render re-snapshots.
     instance_cache: InstanceCache,
+    /// THROWAWAY phase-5 GATE-2 caret spike: the bundled Inter font store and the
+    /// current text, lazily laid out by `spike_set_text` and read back by
+    /// `spike_caret_rect`. Independent of the tile pipeline above.
+    spike_fonts: FontStore,
+    spike_text: String,
 }
 
 thread_local! {
@@ -348,6 +356,8 @@ pub extern "C" fn init_gl(width: i32, height: i32) -> i32 {
             reindex_cursor: None,
             assets: AssetStore::new(),
             instance_cache: InstanceCache::new(),
+            spike_fonts: FontStore::with_bundled(),
+            spike_text: String::new(),
         });
     });
     0
@@ -1405,4 +1415,75 @@ fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
         max_row: max_row + 1,
     };
     (visible, interest)
+}
+
+// ─── THROWAWAY phase-5 GATE-2 caret spike ────────────────────────────────────
+//
+// `spike_set_text` lays out the given UTF-8 string with bundled Inter 24px and
+// PAINTS it straight to the screen (no tile pipeline). `spike_caret_rect`
+// returns the caret rect for a UTF-16 code-unit position against that SAME
+// layout — so the JS overlay caret and the painted glyphs share one source of
+// truth and cannot drift. This is the FIRST real SkParagraph+ICU+Inter link in
+// the wasm binary (dead-stripping of the textlayout/ICU code stops here).
+
+/// Static return buffer for `spike_caret_rect`: packed `[x, y, height]` as 3
+/// little-endian f32. Returned by pointer; JS reads 12 bytes off the heap. Safe
+/// because the core is single-threaded (one main thread, one render).
+static mut SPIKE_CARET_BUF: [f32; 3] = [0.0; 3];
+
+/// Set the spike text, lay it out, and paint it to the screen at the spike
+/// paint origin. `box_w` is taken from the current surface width minus a margin.
+///
+/// # Safety
+/// `ptr`/`len` must describe a valid UTF-8 byte range in the WASM heap for the
+/// duration of the call (JS writes it via HEAPU8 before calling). Invalid UTF-8
+/// is replaced lossily.
+#[no_mangle]
+pub extern "C" fn spike_set_text(ptr: *const u8, len: usize) {
+    let text = if ptr.is_null() || len == 0 {
+        String::new()
+    } else {
+        let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+        String::from_utf8_lossy(bytes).into_owned()
+    };
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            state.spike_text = text;
+            // Wrap to the surface width minus the left/right paint margin.
+            let box_w = (state.viewport.surface_w - PAINT_ORIGIN_X * 2.0).max(50.0);
+            let paragraph = layout_text(&state.spike_fonts, &state.spike_text, box_w);
+
+            // Paint straight to the screen — simplest path for the spike.
+            let canvas = state.screen.canvas();
+            canvas.clear(Color::WHITE);
+            paragraph.paint(canvas, (PAINT_ORIGIN_X, PAINT_ORIGIN_Y));
+            state.ctx.flush_and_submit();
+        }
+    });
+}
+
+/// Return the caret rect (packed `[x, y, height]`, 3×f32 LE) for UTF-16
+/// code-unit `pos` against the currently laid-out spike text, in screen coords
+/// matching the painted glyphs. Re-lays out from the stored text each call (the
+/// spike doesn't cache the Paragraph — it isn't `Clone` and this is throwaway).
+#[no_mangle]
+pub extern "C" fn spike_caret_rect(pos: u32) -> *const u8 {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            let box_w = (state.viewport.surface_w - PAINT_ORIGIN_X * 2.0).max(50.0);
+            let paragraph = layout_text(&state.spike_fonts, &state.spike_text, box_w);
+            let (x, y, h) = caret_rect_for_pos(&paragraph, pos as usize);
+            unsafe {
+                SPIKE_CARET_BUF = [x, y, h];
+            }
+        } else {
+            unsafe {
+                SPIKE_CARET_BUF = [PAINT_ORIGIN_X, PAINT_ORIGIN_Y, 0.0];
+            }
+        }
+    });
+    // SAFETY: single-threaded; the buffer outlives the call (static), JS reads it
+    // synchronously before the next spike call overwrites it. `&raw const` takes
+    // the address without forming a reference to the mutable static.
+    (&raw const SPIKE_CARET_BUF) as *const u8
 }

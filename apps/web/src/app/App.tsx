@@ -19,6 +19,11 @@ const TilingSpikeScreen = lazy(() =>
     default: m.TilingSpikeScreen,
   })),
 );
+const CaretSpikeScreen = lazy(() =>
+  import('@/features/editor/spike/CaretSpikeScreen').then((m) => ({
+    default: m.CaretSpikeScreen,
+  })),
+);
 import { AiDevPanel } from '@repo/ai/devPanel';
 import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
 import { WorkspacePrefsSchema } from '@repo/ai/experiments/autocomplete/schemas';
@@ -54,6 +59,12 @@ function AppRoutes() {
       return (
         <Suspense fallback={null}>
           <TilingSpikeScreen key={route.sceneId} sceneId={route.sceneId} />
+        </Suspense>
+      );
+    case 'spike-caret':
+      return (
+        <Suspense fallback={null}>
+          <CaretSpikeScreen />
         </Suspense>
       );
     case 'picker':
