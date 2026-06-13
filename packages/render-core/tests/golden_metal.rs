@@ -90,6 +90,12 @@ mod metal_golden {
             .join("text_fallback.png")
     }
 
+    fn text_greeking_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("text_greeking.png")
+    }
+
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
     /// when no system-default Metal device is available (headless CI box).
     fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
@@ -427,6 +433,36 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_text_fallback: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// B.11 (D12): text GREEKING below `LOD_HIDE_TEXT`. A real text node painted
+    /// through the production tile walk at scale 0.1 (< 0.12) must render as a
+    /// single gray bar — NO glyphs — the far-zoom-out perf LOD.
+    #[test]
+    fn golden_text_greeking() {
+        let Some(png) = render_offscreen(render_core::testing::draw_text_greeking) else {
+            eprintln!(
+                "golden_text_greeking: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = text_greeking_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_text_greeking: wrote baseline to {}", path.display());
             return;
         }
 
