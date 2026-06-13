@@ -73,6 +73,7 @@ export const SECTION_BITS = {
   points: 8,
   path: 16,
   image: 32,
+  text: 64,
 } as const;
 
 // Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
@@ -105,6 +106,119 @@ export const IMAGE_FITS = {
   fill: 0,
   contain: 1,
   cover: 2,
+} as const;
+
+// TEXT section sub-enums (mirror the engine text-schema unions). Shared with
+// the Rust reader through this one schema.
+export const TEXT_ALIGNS = {
+  left: 0,
+  center: 1,
+  right: 2,
+  justify: 3,
+} as const;
+
+export const TEXT_CASES = {
+  none: 0,
+  upper: 1,
+  lower: 2,
+  title: 3,
+  'small-caps': 4,
+} as const;
+
+export const TEXT_DECORATIONS = {
+  none: 0,
+  underline: 1,
+  strike: 2,
+  'underline-strike': 3,
+} as const;
+
+export const LINE_HEIGHT_UNITS = {
+  auto: 0,
+  px: 1,
+  percent: 2,
+} as const;
+
+export const LETTER_SPACING_UNITS = {
+  px: 0,
+  percent: 1,
+} as const;
+
+export const VERTICAL_ALIGNS = {
+  top: 0,
+  middle: 1,
+  bottom: 2,
+} as const;
+
+export const TEXT_TRUNCATIONS = {
+  none: 0,
+  ending: 1,
+} as const;
+
+export const AUTO_RESIZE_MODES = {
+  fixed: 0,
+  'auto-height': 1,
+  'auto-width': 2,
+  'auto-both': 3,
+} as const;
+
+export const LIST_STYLES = {
+  none: 0,
+  dot: 1,
+  dash: 2,
+  circle: 3,
+  decimal: 4,
+  'lower-alpha': 5,
+  'upper-alpha': 6,
+  'lower-roman': 7,
+  'upper-roman': 8,
+} as const;
+
+// TEXT section fixed-record sizes + field offsets. The section is a container
+// header, then paragraphCount paragraphs (each a header + spanCount spans),
+// then ONE trailing UTF-8 blob the spans index into via [runningOffset, +byteLen).
+export const TEXT_CONTAINER_HEADER_SIZE = 12;
+export const TEXT_PARAGRAPH_HEADER_SIZE = 16;
+export const TEXT_SPAN_RECORD_SIZE = 52;
+
+export const TEXT_CONTAINER_OFFSETS = {
+  autoResize: 0,
+  verticalAlign: 1,
+  textTruncation: 2,
+  _pad: 3,
+  maxLines: 4,
+  paragraphCount: 8,
+  _pad2: 10,
+} as const;
+
+export const TEXT_PARAGRAPH_OFFSETS = {
+  spanCount: 0,
+  textAlign: 2,
+  listStyle: 3,
+  paragraphSpacing: 4,
+  paragraphIndent: 8,
+  listLevel: 12,
+  _pad: 14,
+} as const;
+
+export const TEXT_SPAN_OFFSETS = {
+  fontId: 0,
+  pmStart: 4,
+  byteLen: 8,
+  fontSize: 12,
+  fontWeight: 16,
+  color: 20,
+  letterSpacing: 24,
+  lineHeight: 28,
+  lineHeightUnit: 32,
+  letterSpacingUnit: 33,
+  fontStyle: 34,
+  textCase: 35,
+  textDecoration: 36,
+  decorationStyle: 37,
+  _pad: 38,
+  decorationColor: 40,
+  decorationThickness: 44,
+  decorationOffset: 48,
 } as const;
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).

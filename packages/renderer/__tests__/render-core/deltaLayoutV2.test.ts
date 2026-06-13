@@ -16,6 +16,21 @@ import {
   VERTEX_TYPES,
   FILL_RULES,
   IMAGE_FITS,
+  TEXT_ALIGNS,
+  TEXT_CASES,
+  TEXT_DECORATIONS,
+  LINE_HEIGHT_UNITS,
+  LETTER_SPACING_UNITS,
+  VERTICAL_ALIGNS,
+  TEXT_TRUNCATIONS,
+  AUTO_RESIZE_MODES,
+  LIST_STYLES,
+  TEXT_CONTAINER_HEADER_SIZE,
+  TEXT_PARAGRAPH_HEADER_SIZE,
+  TEXT_SPAN_RECORD_SIZE,
+  TEXT_CONTAINER_OFFSETS,
+  TEXT_PARAGRAPH_OFFSETS,
+  TEXT_SPAN_OFFSETS,
   HANDLE_FLAG_IN,
   HANDLE_FLAG_OUT,
   ZOOM_LADDER,
@@ -51,6 +66,7 @@ describe('delta layout v2', () => {
     expect(EFFECT_TYPES.backgroundBlur).toBe(4);
     expect(SECTION_BITS.fills).toBe(1);
     expect(SECTION_BITS.image).toBe(32);
+    expect(SECTION_BITS.text).toBe(64);
     expect(CORE_FLAGS.FLIP_HORIZONTAL).toBe(4);
     expect(BLEND_MODES['pass-through']).toBe(0);
     expect(BLEND_MODES.normal).toBe(1);
@@ -64,6 +80,55 @@ describe('delta layout v2', () => {
     expect(IMAGE_FITS).toEqual({ fill: 0, contain: 1, cover: 2 });
     expect(HANDLE_FLAG_IN).toBe(0b01);
     expect(HANDLE_FLAG_OUT).toBe(0b10);
+  });
+
+  it('pins the TEXT section sub-enums + fixed-record layout (mirrored by Rust)', () => {
+    expect(TEXT_ALIGNS).toEqual({ left: 0, center: 1, right: 2, justify: 3 });
+    expect(TEXT_CASES).toEqual({
+      none: 0,
+      upper: 1,
+      lower: 2,
+      title: 3,
+      'small-caps': 4,
+    });
+    expect(TEXT_DECORATIONS).toEqual({
+      none: 0,
+      underline: 1,
+      strike: 2,
+      'underline-strike': 3,
+    });
+    expect(LINE_HEIGHT_UNITS).toEqual({ auto: 0, px: 1, percent: 2 });
+    expect(LETTER_SPACING_UNITS).toEqual({ px: 0, percent: 1 });
+    expect(VERTICAL_ALIGNS).toEqual({ top: 0, middle: 1, bottom: 2 });
+    expect(TEXT_TRUNCATIONS).toEqual({ none: 0, ending: 1 });
+    expect(AUTO_RESIZE_MODES).toEqual({
+      fixed: 0,
+      'auto-height': 1,
+      'auto-width': 2,
+      'auto-both': 3,
+    });
+    expect(LIST_STYLES).toEqual({
+      none: 0,
+      dot: 1,
+      dash: 2,
+      circle: 3,
+      decimal: 4,
+      'lower-alpha': 5,
+      'upper-alpha': 6,
+      'lower-roman': 7,
+      'upper-roman': 8,
+    });
+    // Fixed-record sizes — the trailing UTF-8 blob is variable and hand-walked.
+    expect(TEXT_CONTAINER_HEADER_SIZE).toBe(12);
+    expect(TEXT_PARAGRAPH_HEADER_SIZE).toBe(16);
+    expect(TEXT_SPAN_RECORD_SIZE).toBe(52);
+    expect(TEXT_CONTAINER_OFFSETS.maxLines).toBe(4);
+    expect(TEXT_CONTAINER_OFFSETS.paragraphCount).toBe(8);
+    expect(TEXT_PARAGRAPH_OFFSETS.paragraphSpacing).toBe(4);
+    expect(TEXT_PARAGRAPH_OFFSETS.listLevel).toBe(12);
+    expect(TEXT_SPAN_OFFSETS.byteLen).toBe(8);
+    expect(TEXT_SPAN_OFFSETS.decorationColor).toBe(40);
+    expect(TEXT_SPAN_OFFSETS.decorationOffset).toBe(48);
   });
 
   it('generated view constants match the live LOD ladder + thresholds (drift guard)', () => {

@@ -63,6 +63,7 @@ pub const SECTION_BIT_EFFECTS: u16 = 4;
 pub const SECTION_BIT_POINTS: u16 = 8;
 pub const SECTION_BIT_PATH: u16 = 16;
 pub const SECTION_BIT_IMAGE: u16 = 32;
+pub const SECTION_BIT_TEXT: u16 = 64;
 
 // Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
 // rules, image fits) — shared with the TS writer through this one schema.
@@ -85,6 +86,95 @@ pub const FILL_RULE_EVENODD: u8 = 1;
 pub const IMAGE_FIT_FILL: u8 = 0;
 pub const IMAGE_FIT_CONTAIN: u8 = 1;
 pub const IMAGE_FIT_COVER: u8 = 2;
+
+// TEXT section sub-enums (mirror the engine text-schema unions). Shared with
+// the TS writer through this one schema.
+pub const TEXT_ALIGN_LEFT: u8 = 0;
+pub const TEXT_ALIGN_CENTER: u8 = 1;
+pub const TEXT_ALIGN_RIGHT: u8 = 2;
+pub const TEXT_ALIGN_JUSTIFY: u8 = 3;
+
+pub const TEXT_CASE_NONE: u8 = 0;
+pub const TEXT_CASE_UPPER: u8 = 1;
+pub const TEXT_CASE_LOWER: u8 = 2;
+pub const TEXT_CASE_TITLE: u8 = 3;
+pub const TEXT_CASE_SMALL_CAPS: u8 = 4;
+
+pub const TEXT_DECORATION_NONE: u8 = 0;
+pub const TEXT_DECORATION_UNDERLINE: u8 = 1;
+pub const TEXT_DECORATION_STRIKE: u8 = 2;
+pub const TEXT_DECORATION_UNDERLINE_STRIKE: u8 = 3;
+
+pub const LINE_HEIGHT_UNIT_AUTO: u8 = 0;
+pub const LINE_HEIGHT_UNIT_PX: u8 = 1;
+pub const LINE_HEIGHT_UNIT_PERCENT: u8 = 2;
+
+pub const LETTER_SPACING_UNIT_PX: u8 = 0;
+pub const LETTER_SPACING_UNIT_PERCENT: u8 = 1;
+
+pub const VERTICAL_ALIGN_TOP: u8 = 0;
+pub const VERTICAL_ALIGN_MIDDLE: u8 = 1;
+pub const VERTICAL_ALIGN_BOTTOM: u8 = 2;
+
+pub const TEXT_TRUNCATION_NONE: u8 = 0;
+pub const TEXT_TRUNCATION_ENDING: u8 = 1;
+
+pub const AUTO_RESIZE_FIXED: u8 = 0;
+pub const AUTO_RESIZE_AUTO_HEIGHT: u8 = 1;
+pub const AUTO_RESIZE_AUTO_WIDTH: u8 = 2;
+pub const AUTO_RESIZE_AUTO_BOTH: u8 = 3;
+
+pub const LIST_STYLE_NONE: u8 = 0;
+pub const LIST_STYLE_DOT: u8 = 1;
+pub const LIST_STYLE_DASH: u8 = 2;
+pub const LIST_STYLE_CIRCLE: u8 = 3;
+pub const LIST_STYLE_DECIMAL: u8 = 4;
+pub const LIST_STYLE_LOWER_ALPHA: u8 = 5;
+pub const LIST_STYLE_UPPER_ALPHA: u8 = 6;
+pub const LIST_STYLE_LOWER_ROMAN: u8 = 7;
+pub const LIST_STYLE_UPPER_ROMAN: u8 = 8;
+
+// TEXT section fixed-record sizes + field offsets. The section is a container
+// header, then paragraphCount paragraphs (each a header + spanCount spans),
+// then ONE trailing UTF-8 blob the spans index into via [runningOffset, +byteLen).
+pub const TEXT_CONTAINER_HEADER_SIZE: usize = 12;
+pub const TEXT_PARAGRAPH_HEADER_SIZE: usize = 16;
+pub const TEXT_SPAN_RECORD_SIZE: usize = 52;
+
+pub const TEXT_CONTAINER_OFFSET_AUTORESIZE: usize = 0;
+pub const TEXT_CONTAINER_OFFSET_VERTICALALIGN: usize = 1;
+pub const TEXT_CONTAINER_OFFSET_TEXTTRUNCATION: usize = 2;
+pub const TEXT_CONTAINER_OFFSET__PAD: usize = 3;
+pub const TEXT_CONTAINER_OFFSET_MAXLINES: usize = 4;
+pub const TEXT_CONTAINER_OFFSET_PARAGRAPHCOUNT: usize = 8;
+pub const TEXT_CONTAINER_OFFSET__PAD2: usize = 10;
+
+pub const TEXT_PARAGRAPH_OFFSET_SPANCOUNT: usize = 0;
+pub const TEXT_PARAGRAPH_OFFSET_TEXTALIGN: usize = 2;
+pub const TEXT_PARAGRAPH_OFFSET_LISTSTYLE: usize = 3;
+pub const TEXT_PARAGRAPH_OFFSET_PARAGRAPHSPACING: usize = 4;
+pub const TEXT_PARAGRAPH_OFFSET_PARAGRAPHINDENT: usize = 8;
+pub const TEXT_PARAGRAPH_OFFSET_LISTLEVEL: usize = 12;
+pub const TEXT_PARAGRAPH_OFFSET__PAD: usize = 14;
+
+pub const TEXT_SPAN_OFFSET_FONTID: usize = 0;
+pub const TEXT_SPAN_OFFSET_PMSTART: usize = 4;
+pub const TEXT_SPAN_OFFSET_BYTELEN: usize = 8;
+pub const TEXT_SPAN_OFFSET_FONTSIZE: usize = 12;
+pub const TEXT_SPAN_OFFSET_FONTWEIGHT: usize = 16;
+pub const TEXT_SPAN_OFFSET_COLOR: usize = 20;
+pub const TEXT_SPAN_OFFSET_LETTERSPACING: usize = 24;
+pub const TEXT_SPAN_OFFSET_LINEHEIGHT: usize = 28;
+pub const TEXT_SPAN_OFFSET_LINEHEIGHTUNIT: usize = 32;
+pub const TEXT_SPAN_OFFSET_LETTERSPACINGUNIT: usize = 33;
+pub const TEXT_SPAN_OFFSET_FONTSTYLE: usize = 34;
+pub const TEXT_SPAN_OFFSET_TEXTCASE: usize = 35;
+pub const TEXT_SPAN_OFFSET_TEXTDECORATION: usize = 36;
+pub const TEXT_SPAN_OFFSET_DECORATIONSTYLE: usize = 37;
+pub const TEXT_SPAN_OFFSET__PAD: usize = 38;
+pub const TEXT_SPAN_OFFSET_DECORATIONCOLOR: usize = 40;
+pub const TEXT_SPAN_OFFSET_DECORATIONTHICKNESS: usize = 44;
+pub const TEXT_SPAN_OFFSET_DECORATIONOFFSET: usize = 48;
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 pub const HANDLE_FLAG_IN: u8 = 1;
@@ -154,6 +244,24 @@ mod tests {
         assert_eq!(BLEND_LUMINOSITY, 16);
         assert_eq!(SECTION_BIT_FILLS, 1);
         assert_eq!(SECTION_BIT_IMAGE, 32);
+        assert_eq!(SECTION_BIT_TEXT, 64);
+        assert_eq!(TEXT_ALIGN_JUSTIFY, 3);
+        assert_eq!(TEXT_CASE_SMALL_CAPS, 4);
+        assert_eq!(TEXT_DECORATION_UNDERLINE_STRIKE, 3);
+        assert_eq!(LINE_HEIGHT_UNIT_PERCENT, 2);
+        assert_eq!(LETTER_SPACING_UNIT_PERCENT, 1);
+        assert_eq!(VERTICAL_ALIGN_BOTTOM, 2);
+        assert_eq!(TEXT_TRUNCATION_ENDING, 1);
+        assert_eq!(AUTO_RESIZE_AUTO_BOTH, 3);
+        assert_eq!(LIST_STYLE_UPPER_ROMAN, 8);
+        assert_eq!(TEXT_CONTAINER_HEADER_SIZE, 12);
+        assert_eq!(TEXT_PARAGRAPH_HEADER_SIZE, 16);
+        assert_eq!(TEXT_SPAN_RECORD_SIZE, 52);
+        assert_eq!(TEXT_CONTAINER_OFFSET_PARAGRAPHCOUNT, 8);
+        assert_eq!(TEXT_PARAGRAPH_OFFSET_PARAGRAPHSPACING, 4);
+        assert_eq!(TEXT_SPAN_OFFSET_BYTELEN, 8);
+        assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
+        assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         assert_eq!(STROKE_POSITION_CENTER, 0);
         assert_eq!(STROKE_POSITION_INSIDE, 1);
         assert_eq!(STROKE_POSITION_OUTSIDE, 2);
