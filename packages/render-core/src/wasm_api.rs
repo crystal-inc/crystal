@@ -49,6 +49,9 @@ use render_core::render::instances::{
 use render_core::render::paint::{
     relevant_ids_for_tile, reset_save_layer_count, save_layer_count,
 };
+// Aliased to avoid colliding with the throwaway spike's `layout_text` import
+// just below (the spike is superseded by this production path but still lives).
+use render_core::render::text::{layout_text as layout_text_node, CachedText, TextLayoutProvider};
 // THROWAWAY phase-5 GATE-2 caret spike imports.
 use render_core::render::text_spike::{caret_rect_for_pos, layout_text, PAINT_ORIGIN_X, PAINT_ORIGIN_Y};
 use render_core::text::fonts::{FontFlags, FontStore};
@@ -183,6 +186,26 @@ impl InstanceProvider for RenderedInstances<'_> {
     }
 }
 
+/// Per-node laid-out text, keyed by the text node's id (B.1). Each entry is the
+/// node's `TextData` laid out ONCE by `layout_text` in the `render()` pre-pass
+/// (`layout_text_nodes`), cached until the node's text version or layout box
+/// width changes. Holds Skia `Paragraph` handles — render-side ONLY (the scene
+/// mirror stays Skia-free, the twin invariant). The PAINT walk reads it
+/// read-only via `TextLayouts` and never lays out (the speed mechanism).
+type TextLayoutCache = std::collections::HashMap<u32, CachedText>;
+
+/// A read-only view over the `TextLayoutCache`, handed to the paint walk for one
+/// frame (mirrors `DecodedAssets` / `RenderedInstances`). The pre-pass laid out
+/// every text node BEFORE the tile walk, so a lookup is a pure `&CachedText`
+/// borrow — no `&mut` during paint.
+struct TextLayouts<'a>(&'a TextLayoutCache);
+
+impl TextLayoutProvider for TextLayouts<'_> {
+    fn layout(&self, node_id: u32) -> Option<&CachedText> {
+        self.0.get(&node_id)
+    }
+}
+
 /// Continuation state for the TIMESLICED settle reindex (C.8 step 2). When the
 /// zoom settles into a new band, the grid is rebuilt by re-deriving every root
 /// subtree's tiles. For a large scene that is O(N) work; rather than pay it in
@@ -282,6 +305,12 @@ struct RenderState {
     /// never travel in the scene delta — only a per-run font_id does). Distinct
     /// from the throwaway `spike_fonts`.
     fonts: FontStore,
+    /// PER-NODE LAID-OUT TEXT CACHE (B.1) — the SPEED MECHANISM. The `render()`
+    /// pre-pass `layout_text_nodes` lays out each `Kind::Text` node ONCE, keyed
+    /// by node id, re-laying-out only when the node's text version (`version_of`)
+    /// or layout box width changes; the per-tile paint walk reads it read-only
+    /// and never lays out. Holds Skia `Paragraph` handles → render-side only.
+    text_layout: TextLayoutCache,
 }
 
 thread_local! {
@@ -364,6 +393,7 @@ pub extern "C" fn init_gl(width: i32, height: i32) -> i32 {
             spike_fonts: FontStore::with_bundled(),
             spike_text: String::new(),
             fonts: FontStore::with_bundled(),
+            text_layout: TextLayoutCache::new(),
         });
     });
     0
@@ -416,6 +446,11 @@ pub extern "C" fn apply_deltas(ptr: *const u8, len: usize) {
                 // previous scene's dirty set). The variant id space is new too, so
                 // every cached snapshot is stale — clear the whole instance cache.
                 state.instance_cache.clear();
+                // Same for the text-layout cache (B.1): a BULK is a new id space,
+                // so every cached paragraph is stale. The pre-pass would prune
+                // these anyway (the pool's text versions reset), but clearing here
+                // is the explicit new-scene reset (mirrors instance_cache).
+                state.text_layout.clear();
                 state.grid = TileGrid::new();
                 state.tracked_ids.clear();
                 state.pending = None;
@@ -724,6 +759,7 @@ fn snapshot_referenced_variants(state: &mut RenderState) {
                 &state.pool,
                 &state.modifiers,
                 &images,
+                &state.fonts,
                 variant_id,
                 vx,
                 vy,
@@ -731,6 +767,60 @@ fn snapshot_referenced_variants(state: &mut RenderState) {
             );
         }
         state.instance_cache.insert(variant_id, surface);
+    }
+}
+
+/// TEXT-LAYOUT PRE-PASS (B.1) — the SPEED MECHANISM. Walk the pool for
+/// `Kind::Text` nodes and lay out (EXPENSIVE: HarfBuzz + ICU) any whose cache is
+/// missing or stale, caching the result keyed by node id. Runs ONCE per
+/// `render()` BEFORE the tile walk (mirrors `decode_referenced_assets` /
+/// `snapshot_referenced_variants`), so the subsequent paint takes a read-only
+/// `&CachedText` provider and NEVER lays out.
+///
+/// STALENESS is precise: re-lay-out only when the node's text version
+/// (`pool.version_of`, bumped per text upsert) diverges from the cached version,
+/// OR its layout box width (`shape.w`, which drives wrapping) changed. So
+/// editing one text node re-lays-out only that node — not the whole scene.
+///
+/// Entries for ids no longer in the pool (removed / replaced) are dropped so the
+/// cache doesn't grow unbounded across edits.
+///
+/// LOD: structured so B.11 can add a below-`LOD_HIDE_TEXT` greeking skip here
+/// (skip layout + drop the entry → the paint walk's text miss draws nothing).
+/// B.1 lays out unconditionally.
+fn layout_text_nodes(state: &mut RenderState) {
+    // Collect the live text node ids + their layout inputs first (immutable pool
+    // borrow), then build/refresh entries (mutable cache borrow) — the two
+    // borrows don't overlap. version + box width are the staleness key.
+    let jobs: Vec<(u32, u64, f32)> = state
+        .pool
+        .ids()
+        .filter_map(|id| state.pool.get(id).map(|s| (id, s)))
+        .filter(|(_, s)| matches!(s.kind, Kind::Text))
+        .filter(|(_, s)| s.text.is_some())
+        .map(|(id, s)| (id, state.pool.version_of(id), s.w))
+        .collect();
+
+    let live: std::collections::HashSet<u32> = jobs.iter().map(|(id, _, _)| *id).collect();
+    // Drop cache entries for text nodes that left the scene (removed / kind-flipped).
+    state.text_layout.retain(|id, _| live.contains(id));
+
+    for (id, version, box_w) in jobs {
+        // Skip a fresh, same-width entry — the cache is hot for this node.
+        if let Some(cached) = state.text_layout.get(&id) {
+            if cached.version == version && cached.box_w == box_w {
+                continue;
+            }
+        }
+        // (Re)lay-out: EXPENSIVE, paid here ONCE, never per tile.
+        let Some(shape) = state.pool.get(id) else {
+            continue;
+        };
+        let Some(text) = shape.text.as_ref() else {
+            continue;
+        };
+        let cached = layout_text_node(&state.fonts, text, box_w, version);
+        state.text_layout.insert(id, cached);
     }
 }
 
@@ -1168,6 +1258,12 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
             .map(|(id, surface)| (*id, surface.image_snapshot()))
             .collect();
 
+        // B.1: lay out any missing/stale text node BEFORE the tile walk (the
+        // SPEED MECHANISM — layout runs ONCE here, the per-tile paint only blits
+        // the cached paragraphs). After this the paint closure takes a read-only
+        // `&CachedText` provider with no `&mut` contention.
+        layout_text_nodes(state);
+
         let (visible, interest) = visible_interest_rects(&state.viewport);
         let center = viewport_center_tile(&state.viewport);
 
@@ -1221,11 +1317,16 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
             // Read-only variant-snapshot provider (C.7 — the pre-pass snapshotted
             // every referenced variant; the images were extracted just above).
             let instances = RenderedInstances(&instance_images);
+            // Read-only laid-out-text provider (B.1 — the pre-pass laid out every
+            // text node just above; paint only blits the cached paragraphs).
+            let fonts = &state.fonts;
+            let text_layouts = TextLayouts(&state.text_layout);
             let bake_factor = viewport.factor();
             let clock = MonotonicClock;
             run_frame(&mut pending, budget_ms, &clock, NODE_BATCH, |tile| {
                 paint_one_tile(
-                    ctx, textures, pool, grid, modifiers, viewport, &images, &instances, tile,
+                    ctx, textures, pool, grid, modifiers, viewport, &images, &instances, fonts,
+                    &text_layouts, tile,
                 );
                 // Record (or refresh) the factor this tile was baked at, so the
                 // stale-scale blit knows its world→device mapping. If the bake
@@ -1296,6 +1397,8 @@ fn paint_one_tile(
     viewport: &Viewport,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
     tile: Tile,
 ) {
     // `acquire` evicts the farthest tile first if the pool is full, so byte usage
@@ -1345,6 +1448,8 @@ fn paint_one_tile(
             viewport,
             images,
             instances,
+            fonts,
+            text_layout,
             Some(&relevant),
         );
     }

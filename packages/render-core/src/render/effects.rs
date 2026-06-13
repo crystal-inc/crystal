@@ -580,6 +580,8 @@ mod tests {
             vp,
             &crate::render::images::EmptyImageProvider,
             &crate::render::instances::EmptyInstanceProvider,
+            &crate::text::fonts::FontStore::new(),
+            &crate::render::text::EmptyTextLayoutProvider,
             None,
         );
         surface
