@@ -371,8 +371,10 @@ impl ImageFit {
     }
 }
 
-/// Reference to an interned image asset (bytes transfer is task C.5 — only
-/// the id crosses the wire today).
+/// Reference to an interned image asset. By design, image BYTES cross via the
+/// SEPARATE asset channel (`register_asset`), NOT the delta wire — only the
+/// `asset_id` is in this wire record; the mirror resolves it against the
+/// asset store at paint time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImageRef {
     pub asset_id: u32,

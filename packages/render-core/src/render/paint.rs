@@ -534,6 +534,15 @@ fn paint_subtree(
     //
     // INTERACTION: opacity < 1 AND a real blend ⇒ ONE combined layer carrying
     // both the alpha and the blend on its paint (never two stacked layers).
+    //
+    // CONTAINER DEFINITION (cross-link — keep consistent): here "container" =
+    // a node WITH children (structural). The wire's container→pass-through
+    // blend mapping (`DeltaSerializerV2.coreBlendMode`) defines it by KIND
+    // (frame || section) instead. The two converge today (only frame/section
+    // hold children), but if a new container KIND is added it must be reflected
+    // in BOTH places — `coreBlendMode`'s kind list AND any kind-specific
+    // container logic here — or a "normal" container would isolate-instead-of-
+    // pass-through (or vice versa).
     let is_container = !pass.pool.children_of(id).is_empty();
     let has_own_drawable = s.fills.iter().any(|f| f.visible)
         || s.strokes.iter().any(|st| st.visible && st.width > 0.0);
@@ -2665,5 +2674,210 @@ mod tests {
         assert_eq!(read_px(&mut surface, 48, 48), [255, 0, 0, 255], "inside frame clip → painted");
         // World (605,605) → tile px (93,93): OUTSIDE the frame (>600) → clipped.
         assert_eq!(read_px(&mut surface, 93, 93), [0, 0, 0, 0], "outside frame clip → trimmed");
+    }
+
+    // ── composite paint-order lock (every pass coexisting on one node) ────────
+
+    /// Build the composite scene: ONE container (frame) carrying simultaneously
+    /// every paint pass, over a transparent tile, plus an overflowing child.
+    ///
+    /// Frame (id 2) at WORLD (50,50) 200×200 — body box (50,50)-(250,250):
+    ///   * own fill GREEN 0x00FF00FF;
+    ///   * own center stroke RED w=8 (so the frame is NOT a single-drawable
+    ///     container — `has_own_drawable` is true — and the D2 alpha layer is
+    ///     forced even with one child);
+    ///   * dropShadow BLACK offset (40,40), radius 0, spread 0 → a CRISP copy of
+    ///     the frame silhouette translated to WORLD (90,90)-(290,290), painted
+    ///     UNDER the body (and BEFORE the clip, so it is unclipped);
+    ///   * innerShadow BLACK 0xCC offset (0,20), radius 8 → darkens the interior
+    ///     near the TOP edge (the offset's source edge), painted OVER the fill
+    ///     AND over the children;
+    ///   * layer blur radius 2 → σ 1 (small: edges soften ≈1px, flat regions
+    ///     ≥4px from any edge read the unblurred value) wrapping the WHOLE scope;
+    ///   * opacity 0.5 (D2 flatten) AND blend MULTIPLY (D4) → ONE combined group
+    ///     layer carrying both;
+    ///   * clip_content true;
+    ///   * child (id 3) at LOCAL (150,150) 200×200 → WORLD (200,200)-(400,400),
+    ///     BLUE fill — overflows the frame's (50,50)-(250,250) clip on the
+    ///     bottom-right.
+    ///
+    /// NO BACKDROP: the tile starts transparent. The MULTIPLY group layer
+    /// composites against the transparent tile, where Porter-Duff multiply
+    /// reduces to `src` (multiply(src, dst=0, dst_a=0) = src·(1−0) = src) — so
+    /// the blend is PRESENT (counted in the save_layer tally) but acts as
+    /// identity, keeping the pixel math computable: the flattened opaque subtree
+    /// composites at α 0.5 → unpremul color unchanged, alpha = flat_alpha × 0.5.
+    fn build_composite_scene() -> ShapesPool {
+        use crate::scene::paint_data::{Effect, EffectKind, Stroke, StrokePosition};
+        let mut pool = ShapesPool::new();
+
+        let mut f = frame(2, 0, 50.0, 50.0, 200.0, 200.0, 0x00FF00FF);
+        f.clip_content = true;
+        f.opacity = 0.5;
+        f.blend_mode = BlendMode::Multiply;
+        f.strokes = vec![Stroke {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            position: StrokePosition::Center,
+            opacity: 1.0,
+            width: 8.0,
+            paint: PaintData::Solid { rgba: 0xFF0000FF },
+        }];
+        f.effects = vec![
+            Effect {
+                kind: EffectKind::DropShadow,
+                visible: true,
+                rgba: 0x000000FF,
+                offset: (40.0, 40.0),
+                radius: 0.0,
+                spread: 0.0,
+            },
+            Effect {
+                kind: EffectKind::InnerShadow,
+                visible: true,
+                rgba: 0x000000CC,
+                offset: (0.0, 20.0),
+                radius: 8.0,
+                spread: 0.0,
+            },
+            Effect {
+                kind: EffectKind::Blur,
+                visible: true,
+                rgba: 0,
+                offset: (0.0, 0.0),
+                radius: 2.0,
+                spread: 0.0,
+            },
+        ];
+        pool.upsert(f);
+
+        // Overflowing child: world (200,200)-(400,400), clipped to the frame.
+        pool.upsert(rect(3, 2, 150.0, 150.0, 200.0, 200.0, 0x0000FFFF));
+
+        pool
+    }
+
+    #[test]
+    fn composite_paint_order_holds_across_all_passes() {
+        // ORDER-CONTRACT LOCK before phase-5 text lands on top: one node with
+        // own fill + own stroke + dropShadow + innerShadow + layer blur +
+        // opacity 0.5 + a real MULTIPLY blend + clip_content + an overflowing
+        // child, rendered through the full `paint_tile` walk. Four pixels
+        // discriminate the order; the save_layer count is the structural
+        // backstop. Probe coordinates are device px (scale 1, dpr 1, tile (0,0),
+        // so device == world); read_px returns UNPREMUL RGBA. Group opacity 0.5
+        // halves every flattened-subtree alpha to 128.
+        let pool = build_composite_scene();
+
+        reset_save_layer_count();
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
+        // (1) SHADOW IS UNDER THE FILL — a drop-shadow-band pixel OUTSIDE the
+        // body shows shadow, not fill. World (270,270): inside the offset shadow
+        // band (90,90)-(290,290) but OUTSIDE the body (x=270>250) and outside
+        // the child's clipped region (the child is trimmed at the frame's 250
+        // bound) → bare black shadow. Crisp (radius 0); the nearest band edge
+        // (x=290, y=290) is ≈19px away, far from the σ=1 blur. Flattened black
+        // opaque → group α 0.5 → unpremul [0,0,0,128].
+        assert_px_close(
+            read_px(&mut surface, 270, 270),
+            [0, 0, 0, 128],
+            4,
+            "drop shadow band outside the body shows shadow (under the fill)",
+        );
+
+        // (2) BODY SHOWS FILL, NOT SHADOW (the shadow is UNDER) AND the group
+        // opacity flattened (alpha reflects 0.5). World (150,150): deep interior
+        // of the body — the shadow band ALSO covers it (band is (90,90)-(290,290)),
+        // but the green fill paints OVER the shadow → green wins. 100px from the
+        // top edge so the inner shadow (offset (0,20) r8) has fallen off; ≥4px
+        // from every edge so the σ=1 blur and the center stroke (≤4px from the
+        // outline) don't reach. Not covered by the child (child starts world 200).
+        // Flattened opaque green → group α 0.5 → unpremul [0,255,0,128].
+        // The alpha 128 = 0.5×255 IS the group-opacity-flatten discriminator.
+        assert_px_close(
+            read_px(&mut surface, 150, 150),
+            [0, 255, 0, 128],
+            4,
+            "body interior shows fill over shadow; alpha 128 = group opacity 0.5",
+        );
+
+        // (3) INNER SHADOW IS OVER THE FILL — a pixel just inside the top edge is
+        // DARKENED by the inner shadow vs the pure fill. World (150,56): 6px below
+        // the top edge (50), inside the body. The innerShadow (offset (0,20)) is
+        // STRONGEST at the top edge it offsets FROM (the SrcOut chain inverts the
+        // shifted-down source alpha — see effects.rs), so the green fill here is
+        // darkened toward black. The SrcOut/blur chain is hard to pin exactly
+        // (the inner-shadow goldens use inequality asserts for the same reason),
+        // so we assert the DIRECTION: the green channel is clearly below the pure
+        // fill's 255 (probe 2), while still green-dominant (R,B ≈ 0). Above the
+        // shadow band (y=56 < 90) and not under the child. Alpha stays 128 (the
+        // inner shadow is OVER opaque green → still opaque pre-flatten).
+        let top = read_px(&mut surface, 150, 56);
+        assert!(
+            top[1] < 200,
+            "inner shadow over the fill darkens the green near the top edge: {top:?}"
+        );
+        assert!(
+            top[0] < 40 && top[2] < 40,
+            "darkened pixel stays green-dominant (inner shadow is black): {top:?}"
+        );
+        assert!(
+            (top[3] as i16 - 128).abs() <= 6,
+            "inner shadow over opaque fill keeps the group-flattened alpha: {top:?}"
+        );
+
+        // (4) THE CLIP BOUNDS THE CHILD — a child pixel OUTSIDE the clip
+        // silhouette is empty. World (300,300): the child spans world
+        // (200,200)-(400,400) but the frame clips to (50,50)-(250,250), so
+        // x=300>250 AND y=300>250 are trimmed. The drop-shadow band also ends at
+        // (290,290), so nothing paints here → fully transparent.
+        assert_eq!(
+            read_px(&mut surface, 300, 300),
+            [0, 0, 0, 0],
+            "child pixel outside the frame clip is empty",
+        );
+
+        // STRUCTURAL BACKSTOP: the combined D2-alpha+D4-blend group layer (1) +
+        // the layer blur (1) = 2 save_layer calls. The frame is NOT a
+        // single-drawable container (it has own fill+stroke), so the alpha layer
+        // is forced; the multiply folds into the SAME layer (never two stacked).
+        assert_eq!(
+            save_layer_count(),
+            2,
+            "one combined group layer (alpha+blend) + one blur layer",
+        );
+    }
+
+    /// Holistic golden for the composite scene — a backstop next to the
+    /// order-discriminating pixel asserts above. Generate/refresh with
+    /// UPDATE_GOLDEN=1; a missing committed golden FAILS (never silently passes).
+    #[test]
+    fn composite_paint_order_matches_golden() {
+        let pool = build_composite_scene();
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        let image = surface.image_snapshot();
+        let png = image
+            .encode(None, EncodedImageFormat::PNG, None)
+            .expect("png")
+            .as_bytes()
+            .to_vec();
+
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("composite_order.png");
+        if golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("composite_paint_order_matches_golden: wrote baseline to {}", path.display());
+            return;
+        }
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        assert_image_close(&png, &expected, 2, 0.01);
     }
 }

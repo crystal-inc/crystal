@@ -121,6 +121,12 @@ remains:
   no separate asset-cache eviction.
 - **`backgroundBlur` is not painted (C.6).** Backdrop-filter is design-only in phase 4
   (`docs/renderer-v2-backdrop-pass-design.md`); it lands post-flip.
+- **Container `Normal` isolate-without-blend is unreachable (C.4 follow-up).** A container
+  with an explicit `Normal` blend should isolate its subtree into a plain layer (no blend),
+  but the wire maps a "normal" container to `pass-through` (`coreBlendMode`), so the paint
+  walk never sees `Normal` on a container — the force-normal-isolation case is correct in
+  the dispatch but currently unreachable. Surfacing it needs a wire model change (a
+  separate "isolate" flag); deferred.
 - Tile ranges for incremental deltas are derived at the LIVE viewport scale; a delta
   landing MID-ZOOM mixes spaces until the settle reindex (same caveat as the stale blit).
 
