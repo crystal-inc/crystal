@@ -17,7 +17,7 @@ use std::path::PathBuf;
 
 use render_core::scene::{
     apply_delta_v2, decode_chrome, dump_json_v2, ChromeCornerHandles, ChromeMeasureLine,
-    ChromePathVertex, ChromeStateBox, Kind, ShapesPool, SnapLine,
+    ChromePathVertex, ChromeRemoteSelection, ChromeStateBox, Kind, ShapesPool, SnapLine,
 };
 use render_core::scene::paint_data::{
     AutoResize, LetterSpacingUnit, LineHeightUnit, TextAlign, TextDecoration, VerticalAlign,
@@ -272,6 +272,24 @@ fn chrome_roundtrip() {
             start_tick: true,
             end_tick: false,
             equal_mark: true,
+        }
+    );
+
+    // Remote-collaborator selection box (7f.3): a rotated world box in the peer's
+    // color. The TS encoder wrote the dedicated remoteSelectionRecord; the Rust
+    // decoder reads it back — proving the new wire path round-trips cross-language.
+    assert_eq!(chrome.remote_selections.len(), 1);
+    assert_eq!(
+        chrome.remote_selections[0],
+        ChromeRemoteSelection {
+            bbox: ChromeStateBox {
+                x: 70.0,
+                y: 80.0,
+                w: 60.0,
+                h: 40.0,
+                rotation: 0.3,
+            },
+            color: 0x33CC88FF,
         }
     );
 }

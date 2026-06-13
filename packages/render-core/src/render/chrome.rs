@@ -18,7 +18,8 @@
 
 use crate::render::paint::Viewport;
 use crate::scene::chrome_state::{
-    ChromeBox, ChromeCornerHandles, ChromeMeasureLine, ChromePathVertex, ChromeState,
+    ChromeBox, ChromeCornerHandles, ChromeMeasureLine, ChromePathVertex, ChromeRemoteSelection,
+    ChromeState,
 };
 use crate::text::fonts::FontStore;
 use skia_safe::{Canvas, Color, Font, Paint, PaintStyle, PathBuilder, Rect, TextBlob};
@@ -44,6 +45,9 @@ const DROP_TARGET_STROKE_MUL: f32 = 2.0;
 const SECONDARY_BOX_ALPHA: u8 = 0x80; // ~0.5
 /// Cursor arrow length in CSS px (× dpr). A small pointer triangle.
 const CURSOR_ARROW_PX: f32 = 14.0;
+/// Remote-collaborator selection outline width in CSS px (× dpr). Drawn a touch
+/// thicker than a 1px hairline so the colored box reads as a peer's selection.
+const REMOTE_SELECTION_STROKE_PX: f32 = 1.5;
 /// Label / cursor-name text gap from its anchor, CSS px (× dpr).
 const TEXT_GAP_PX: f32 = 4.0;
 /// Corner-radius handle circle radius in CSS px (× dpr). Mirrors the TS
@@ -136,7 +140,8 @@ fn stroke_corner_quad(canvas: &Canvas, corners: &[(f32, f32); 4], paint: &Paint)
 /// Paint the full chrome over the already-composited content. Every size is in
 /// DEVICE px (`* dpr`) so the chrome is crisp + constant-size at any zoom. Draws
 /// in back-to-front order: snap lines → marquee → hover → selection (+ handles)
-/// → labels → cursors. A non-finite-or-zero `dpr` is clamped to 1.
+/// → remote selections → labels → cursors. A non-finite-or-zero `dpr` is clamped
+/// to 1.
 pub fn paint_chrome(canvas: &Canvas, chrome: &ChromeState, viewport: &Viewport, fonts: &FontStore) {
     let dpr = if viewport.dpr.is_finite() && viewport.dpr > 0.0 {
         viewport.dpr
@@ -235,6 +240,11 @@ pub fn paint_chrome(canvas: &Canvas, chrome: &ChromeState, viewport: &Viewport, 
         if sel.show_handles {
             draw_handles(canvas, &corners, sel.handle_mask, accent, dpr);
         }
+    }
+
+    // ── REMOTE SELECTIONS (each peer's box in their own color) ──────────
+    for remote in &chrome.remote_selections {
+        draw_remote_selection(canvas, remote, viewport, dpr);
     }
 
     // ── CORNER-RADIUS HANDLES (inset circles on a single rounded node) ──
@@ -546,6 +556,21 @@ fn draw_measure_lines(canvas: &Canvas, lines: &[ChromeMeasureLine], vp: &Viewpor
             }
         }
     }
+}
+
+/// Draw one remote collaborator's selection box: a rotated world box stroked in
+/// THAT user's color (constant device-px width). No fill, no handles — a plain
+/// colored outline so a peer's selection reads distinctly from the local one
+/// without disturbing the local-selection draw. Projects through the SAME
+/// `device_corners` as everything else (no swim).
+fn draw_remote_selection(canvas: &Canvas, remote: &ChromeRemoteSelection, vp: &Viewport, dpr: f32) {
+    let corners = device_corners(&remote.bbox, vp);
+    let mut stroke = Paint::default();
+    stroke.set_anti_alias(true);
+    stroke.set_style(PaintStyle::Stroke);
+    stroke.set_color(rgba_color(remote.color));
+    stroke.set_stroke_width(REMOTE_SELECTION_STROKE_PX * dpr);
+    stroke_corner_quad(canvas, &corners, &stroke);
 }
 
 /// A small filled arrow (pointer) at device `(px, py)`, pointing down-right like a

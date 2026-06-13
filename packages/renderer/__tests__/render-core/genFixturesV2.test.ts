@@ -566,8 +566,8 @@ function buildText(): Fixture {
  * `chrome` — the chrome CHANNEL fixture (a SEPARATE wire from the scene delta).
  * Encodes a known `FlatChromeState` (a marquee + 2 snap lines + a label "Frame 1"
  * + a cursor "Ann" + a corner-handle record + a path-vertex record + two measure
- * lines, the second carrying the 7c.3 equalMark flag) via the TS
- * `serializeChrome` encoder. The Rust `chrome_roundtrip` integration test reads
+ * lines, the second carrying the 7c.3 equalMark flag, + a 7f.3 remote-selection
+ * box in a peer color) via the TS `serializeChrome` encoder. The Rust `chrome_roundtrip` integration test reads
  * these bytes,
  * `decode_chrome`s them,
  * and asserts the decoded content — the TS-encode ↔ Rust-decode proof for the
@@ -617,6 +617,11 @@ function buildChromeState(): FlatChromeState {
       // An equal-spacing segment (7c.3): the equalMark flag bit set — pins the
       // TS-write ↔ Rust-decode of the new bit cross-language.
       { x1: 50, y1: 80, x2: 150, y2: 80, startTick: true, endTick: false, equalMark: true },
+    ],
+    // Remote collaborators' selection boxes (7f.3), each in their own color — pins
+    // the TS-write ↔ Rust-decode of the new remoteSelectionRecord cross-language.
+    remoteSelections: [
+      { x: 70, y: 80, w: 60, h: 40, rotation: 0.3, color: 0x33cc88ff },
     ],
     selectionColor: 0x0d99ffff,
     primaryColor: 0x7b61ffff,

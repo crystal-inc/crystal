@@ -1,11 +1,13 @@
 import type { SnapLine } from '@repo/engine/snapping';
 import type {
   FlatChromeBox,
+  FlatChromeCursor,
   FlatChromeLabel,
   FlatChromeState,
   FlatCornerHandles,
   FlatMeasureLine,
   FlatPathVertex,
+  FlatRemoteSelection,
 } from './encodeChrome';
 import type { CollectedSelectionChrome } from './collectSelectionChrome';
 
@@ -19,8 +21,11 @@ import type { CollectedSelectionChrome } from './collectSelectionChrome';
  * the size badge, all precomputed by `collectSelectionChrome` (graph-walking,
  * presence-aware) and handed in so this function stays a pure transform. 7b.2
  * adds the HOVER outline (the world box precomputed by `collectHoverChrome`,
- * which owns the move-tool / not-selected gating). Remote cursors slot in next
- * without changing the call shape.
+ * which owns the move-tool / not-selected gating). 7f.3 fills the REMOTE channel:
+ * `remoteCursors` (the eased positions from `RemoteCursorInterpolator`) onto the
+ * `cursors` wire array, and `remoteSelections` (each peer's box in their color)
+ * onto the dedicated remote-selection wire path — both additive, the local
+ * selection / cursor-empty path is untouched.
  */
 
 /** A marquee drag's start + current world corners (the gesture's raw state). */
@@ -75,6 +80,21 @@ export interface ChromeStateInputs {
    * ride the one Rust label-draw path, red color). Empty when no measurements.
    */
   measureLabels?: readonly FlatChromeLabel[];
+  /**
+   * Remote collaborators' cursors (7f.3) — already EASED world positions from
+   * `RemoteCursorInterpolator.tick(now)`, which holds the per-user smoothing
+   * state and is ticked by the caller each frame. The builder stays pure: it just
+   * forwards the eased positions onto the `cursors` wire array. Empty until
+   * multiplayer is live (no remote presences). Omitted defaults to empty.
+   */
+  remoteCursors?: readonly FlatChromeCursor[];
+  /**
+   * Remote collaborators' selection boxes (7f.3), each in THAT user's color.
+   * Forwarded straight onto the dedicated remote-selection wire path so the local
+   * selection draw is untouched. Empty until multiplayer is live. Omitted defaults
+   * to empty.
+   */
+  remoteSelections?: readonly FlatRemoteSelection[];
   /** Active marquee drag (world corners), or null when not marqueeing. */
   marquee: MarqueeDragWorld | null;
   /** Active snap guides (world-space), from the live transform/drag gesture. */
@@ -115,10 +135,11 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
         : null,
     hover: inputs.hover,
     labels,
-    cursors: [],
+    cursors: inputs.remoteCursors ? [...inputs.remoteCursors] : [],
     cornerHandles: inputs.cornerHandles ? [...inputs.cornerHandles] : [],
     pathVertices: inputs.pathVertices ? [...inputs.pathVertices] : [],
     measureLines: inputs.measureLines ? [...inputs.measureLines] : [],
+    remoteSelections: inputs.remoteSelections ? [...inputs.remoteSelections] : [],
     selectionColor: inputs.selectionColor >>> 0,
     primaryColor: inputs.primaryColor >>> 0,
     theme: inputs.theme,

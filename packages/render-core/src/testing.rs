@@ -1062,6 +1062,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         corner_handles: vec![],
         path_vertices: vec![],
         measure_lines: vec![],
+        remote_selections: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1112,6 +1113,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         corner_handles: vec![],
         path_vertices: vec![],
         measure_lines: vec![],
+        remote_selections: vec![],
         selection_color: 0x0D99FFFF,
         primary_color: 0x9747FFFF,
         theme: 1,
@@ -1218,6 +1220,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         corner_handles: vec![],
         path_vertices: vec![],
         measure_lines: vec![],
+        remote_selections: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1265,6 +1268,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         corner_handles: vec![],
         path_vertices: vec![],
         measure_lines: vec![],
+        remote_selections: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1281,6 +1285,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         corner_handles: vec![],
         path_vertices: vec![],
         measure_lines: vec![],
+        remote_selections: vec![],
         selection_color: 0x0D99FFFF,
         primary_color: 0x9747FFFF,
         theme: 1,
@@ -1774,6 +1779,65 @@ pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         selection_color: 0x0D99FFFF,
         primary_color: 0x9747FFFF,
         theme: 0,
+        ..ChromeState::default()
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts);
+}
+
+/// 7f.3: the MULTIPLAYER CURSORS chrome — two remote collaborators' interpolated
+/// cursors (distinct colors + names) PLUS their colored selection boxes, drawn via
+/// the production `paint_chrome` at dpr 2. The cursor draw + the colored
+/// remote-selection box are the two 7f.3 additions; this golden proves multi-cursor
+/// rendering, per-cursor color, the name labels, AND the dedicated colored
+/// remote-selection box (each in that peer's color, distinct from the local
+/// selectionRecord). The cursor POSITIONS here are the EASED output of
+/// `RemoteCursorInterpolator` (a settled frame); the interpolator's gliding +
+/// settling is proven by its TS unit tests. GPU-agnostic.
+pub fn draw_chrome_cursors(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::paint::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeCursor, ChromeRemoteSelection, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world coords ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // Two peers: "Ann" (orange) with a selection in the upper-left, "Bob" (blue)
+    // with a selection (slightly rotated) in the lower-right. Each cursor color
+    // matches its selection-box color so the pairing reads.
+    let ann = 0xFF6B00FFu32; // orange
+    let bob = 0x0D99FFFFu32; // blue
+
+    let chrome = ChromeState {
+        remote_selections: vec![
+            ChromeRemoteSelection {
+                bbox: ChromeBox { x: 16.0, y: 16.0, w: 64.0, h: 40.0, rotation: 0.0 },
+                color: ann,
+            },
+            ChromeRemoteSelection {
+                bbox: ChromeBox { x: 70.0, y: 80.0, w: 50.0, h: 34.0, rotation: 0.42 },
+                color: bob,
+            },
+        ],
+        cursors: vec![
+            // Eased positions near each peer's selection box.
+            ChromeCursor { x: 24.0, y: 60.0, color: ann, name: "Ann".to_string() },
+            ChromeCursor { x: 92.0, y: 100.0, color: bob, name: "Bob".to_string() },
+        ],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 0, // light
         ..ChromeState::default()
     };
 
