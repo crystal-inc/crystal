@@ -20,13 +20,16 @@
 //! lives in the render-side cache (`wasm_api.rs` `RenderState.text_layout`),
 //! NEVER in `scene/` (the scene mirror stays Skia-free).
 
-use crate::scene::paint_data::{LetterSpacingUnit, LineHeightUnit};
+use crate::scene::paint_data::{LetterSpacingUnit, LineHeightUnit, TextDecoration as Deco};
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 use crate::text::fonts::{font_style, FontStore};
 use skia_safe::{
     font_arguments::{variation_position::Coordinate, VariationPosition},
-    textlayout::{Paragraph, ParagraphBuilder, ParagraphStyle, TextStyle},
-    Canvas, Color, FontArguments, FourByteTag,
+    textlayout::{
+        Paragraph, ParagraphBuilder, ParagraphStyle, RectHeightStyle, RectWidthStyle,
+        TextDecoration as SkDeco, TextDecorationStyle, TextStyle,
+    },
+    Canvas, Color, FontArguments, FourByteTag, Paint, Rect,
 };
 
 /// A list marker (bullet / number) prefix for a paragraph. B.6 fills this in;
@@ -35,6 +38,28 @@ pub struct ListPrefix {
     pub glyph: String,
     pub x: f32,
     pub font_size: f32,
+}
+
+/// One self-painted underline segment for decision D5 — a run that carries an
+/// explicit `decoration_offset`. SkParagraph has no underline-offset control, so
+/// for these runs we SUPPRESS Skia's underline and draw it ourselves at the
+/// requested offset. The geometry is computed ONCE in `layout_text` (from the
+/// run's painted rects) and only blitted as a thin rect in `paint_text` — the
+/// layout-vs-paint split holds (no `get_rects_for_range` in the paint path).
+/// Coordinates are PARAGRAPH-LOCAL: x0/x1 along the inline axis, `baseline_y`
+/// the run's baseline within the paragraph; `paint_text` adds the node origin +
+/// the paragraph's block offset. Common case (no offset) leaves the vec empty.
+pub struct DecorationOverlay {
+    /// Index of the owning paragraph in `CachedText.paragraphs`.
+    pub paragraph: usize,
+    pub x0: f32,
+    pub x1: f32,
+    /// Run baseline (paragraph-local y); the line sits at `baseline_y + offset`.
+    pub baseline_y: f32,
+    pub offset: f32,
+    pub thickness: f32,
+    /// Premultiplied-source ARGB color for the line.
+    pub color: Color,
 }
 
 /// A text node's laid-out paragraphs + derived metrics. Built ONCE per
@@ -60,6 +85,9 @@ pub struct CachedText {
     /// Total block height of all paragraphs stacked. B.7 (vertical-align) and
     /// the textExtents read-back consume this.
     pub total_height: f32,
+    /// Self-painted underline segments for D5 offset runs (empty in the common
+    /// no-offset case — those runs use Skia's native decoration instead).
+    pub decoration_overlays: Vec<DecorationOverlay>,
 }
 
 /// Read-only access to the laid-out text of a node, handed to the paint walk
@@ -90,10 +118,15 @@ pub fn layout_text(fonts: &FontStore, text: &TextData, box_w: f32, version: u64)
     let mut block_offsets = Vec::with_capacity(text.paragraphs.len());
     let mut x_origins = Vec::with_capacity(text.paragraphs.len());
     let mut prefixes = Vec::with_capacity(text.paragraphs.len());
+    let mut decoration_overlays = Vec::new();
     let mut block_y = 0.0_f32;
-    for para in &text.paragraphs {
+    for (pi, para) in text.paragraphs.iter().enumerate() {
         let mut paragraph = build_paragraph(fonts, para, box_w);
         paragraph.layout(box_w);
+        // D5: for any run carrying an explicit `decoration_offset` + underline,
+        // Skia's underline was suppressed in `span_to_text_style` — measure the
+        // run's painted extent now (cached) so `paint_text` can draw it itself.
+        collect_decoration_overlays(&paragraph, para, pi, &mut decoration_overlays);
         block_offsets.push(block_y);
         x_origins.push(0.0);
         prefixes.push(None);
@@ -108,6 +141,78 @@ pub fn layout_text(fonts: &FontStore, text: &TextData, box_w: f32, version: u64)
         x_origins,
         prefixes,
         total_height: block_y,
+        decoration_overlays,
+    }
+}
+
+/// True when this run takes the D5 self-painted-underline path: it has an
+/// explicit offset AND carries an underline. (Strike stays Skia's center line.)
+fn has_offset_underline(span: &TextSpan) -> bool {
+    span.decoration_offset != 0.0
+        && matches!(span.decoration, Deco::Underline | Deco::UnderlineStrike)
+}
+
+/// Measure each D5 offset-underline run's painted x-extent + baseline against an
+/// ALREADY-laid-out paragraph and push a `DecorationOverlay`. The span text is
+/// added to the builder in order, so each run owns the UTF-16 code-unit range
+/// `[cursor, cursor + span.text.len_utf16())` — we accumulate `cursor` as we go.
+/// `get_rects_for_range` is called HERE (in the pre-pass), never in paint.
+fn collect_decoration_overlays(
+    paragraph: &Paragraph,
+    para: &TextParagraph,
+    paragraph_index: usize,
+    out: &mut Vec<DecorationOverlay>,
+) {
+    let mut cursor = 0usize; // running UTF-16 code-unit offset within the paragraph
+    for span in &para.spans {
+        let len16 = span.text.encode_utf16().count();
+        if has_offset_underline(span) && len16 > 0 {
+            let rects = paragraph.get_rects_for_range(
+                cursor..cursor + len16,
+                RectHeightStyle::Max,
+                RectWidthStyle::Tight,
+            );
+            if let (Some(first), Some(last)) = (rects.first(), rects.last()) {
+                // The run's painted band: left of the first box, right of the
+                // last, baseline approximated as the box bottom (Max height
+                // style → glyph descent edge, where an underline naturally sits).
+                let x0 = first.rect.left;
+                let x1 = last.rect.right;
+                let baseline_y = first.rect.bottom;
+                let thickness = if span.decoration_thickness > 0.0 {
+                    span.decoration_thickness
+                } else {
+                    (span.font_size * 0.075).max(1.0)
+                };
+                let dc = span.decoration_color;
+                let color = if dc != 0 {
+                    Color::from_argb(
+                        (dc & 0xff) as u8,
+                        ((dc >> 24) & 0xff) as u8,
+                        ((dc >> 16) & 0xff) as u8,
+                        ((dc >> 8) & 0xff) as u8,
+                    )
+                } else {
+                    let c = span.color;
+                    Color::from_argb(
+                        (c & 0xff) as u8,
+                        ((c >> 24) & 0xff) as u8,
+                        ((c >> 16) & 0xff) as u8,
+                        ((c >> 8) & 0xff) as u8,
+                    )
+                };
+                out.push(DecorationOverlay {
+                    paragraph: paragraph_index,
+                    x0,
+                    x1,
+                    baseline_y,
+                    offset: span.decoration_offset,
+                    thickness,
+                    color,
+                });
+            }
+        }
+        cursor += len16;
     }
 }
 
@@ -128,6 +233,23 @@ pub fn paint_text(
         para.paint(
             canvas,
             (x + cached.x_origins[i], y + v_offset + cached.block_offsets[i]),
+        );
+    }
+
+    // D5: blit the cached self-painted underline segments (offset runs). The
+    // line sits at the run's baseline + the requested offset, in the SAME space
+    // the glyphs were painted (node origin + the paragraph's block offset). This
+    // is pure draw — geometry was measured in `layout_text`, none here.
+    for ov in &cached.decoration_overlays {
+        let px = x + cached.x_origins[ov.paragraph];
+        let py = y + v_offset + cached.block_offsets[ov.paragraph];
+        let top = py + ov.baseline_y + ov.offset;
+        let mut paint = Paint::default();
+        paint.set_anti_alias(true);
+        paint.set_color(ov.color);
+        canvas.draw_rect(
+            Rect::from_xywh(px + ov.x0, top, ov.x1 - ov.x0, ov.thickness),
+            &paint,
         );
     }
 }
@@ -225,7 +347,73 @@ fn span_to_text_style(span: &TextSpan) -> TextStyle {
     });
     style.set_font_arguments(Some(&args));
 
+    apply_decoration(&mut style, span);
+
     style
+}
+
+/// Decoration (underline / strikethrough / combined) + sub-marks (style, color,
+/// thickness), the SkParagraph-native default path. D5 hybrid: when the run
+/// carries an explicit `decoration_offset` (and an underline), SUPPRESS Skia's
+/// underline bit here — `layout_text` records a self-painted segment instead so
+/// the offset is honored — but KEEP a combined strikethrough (Skia's center
+/// line, which the schema doesn't offset). No offset → fully Skia-native.
+fn apply_decoration(style: &mut TextStyle, span: &TextSpan) {
+    let suppress_underline = has_offset_underline(span);
+    let deco = match span.decoration {
+        Deco::Underline => {
+            if suppress_underline {
+                SkDeco::NO_DECORATION
+            } else {
+                SkDeco::UNDERLINE
+            }
+        }
+        Deco::Strike => SkDeco::LINE_THROUGH,
+        Deco::UnderlineStrike => {
+            if suppress_underline {
+                // Offset underline goes to the overlay; Skia still draws strike.
+                SkDeco::LINE_THROUGH
+            } else {
+                SkDeco::UNDERLINE | SkDeco::LINE_THROUGH
+            }
+        }
+        Deco::None => SkDeco::NO_DECORATION,
+    };
+
+    if deco == SkDeco::NO_DECORATION {
+        return;
+    }
+    style.set_decoration_type(deco);
+
+    // `decoration_color == 0` means "use the text color" — leave Skia's default
+    // (it tracks the run color). A non-zero value is a straight 0xRRGGBBAA.
+    if span.decoration_color != 0 {
+        let c = span.decoration_color;
+        style.set_decoration_color(Color::from_argb(
+            (c & 0xff) as u8,
+            ((c >> 24) & 0xff) as u8,
+            ((c >> 16) & 0xff) as u8,
+            ((c >> 8) & 0xff) as u8,
+        ));
+    }
+
+    style.set_decoration_style(match span.decoration_style {
+        1 => TextDecorationStyle::Wavy,
+        2 => TextDecorationStyle::Dotted,
+        3 => TextDecorationStyle::Dashed,
+        _ => TextDecorationStyle::Solid,
+    });
+
+    // `decoration_thickness` is px; Skia wants a MULTIPLIER of the font's own
+    // default decoration thickness. Approximate the font default as ~7.5% of the
+    // font size (floored so tiny fonts don't divide by ~0) and map px → ratio so
+    // a visibly-thick px value reads thick. `0` keeps Skia's default (1.0).
+    if span.decoration_thickness > 0.0 {
+        let font_default = (span.font_size * 0.075).max(0.5);
+        style.set_decoration_thickness_multiplier(
+            (span.decoration_thickness / font_default).max(0.1),
+        );
+    }
 }
 
 #[cfg(test)]

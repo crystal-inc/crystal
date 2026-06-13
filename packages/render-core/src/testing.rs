@@ -284,6 +284,95 @@ pub fn draw_text_lineheight(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     }
 }
 
+/// The B.4 text-decoration golden: one paragraph per decoration variant, stacked
+/// vertically — underline, strikethrough, underline+strike (combined), a wavy
+/// underline, a dotted underline, a custom-colored (red) underline on black
+/// text, and a run with an explicit `decoration_offset` (exercises the D5
+/// self-painted overlay — its underline sits lower than the default). Each line
+/// is short + on its own paragraph so the styles read distinctly. GPU-agnostic;
+/// runs the production layout-then-paint split.
+pub fn draw_text_decoration(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+
+    // A span builder defaulting every field; callers set the decoration knobs.
+    let span = |text: &str,
+                decoration: TextDecoration,
+                style: u8,
+                color: u32,
+                thickness: f32,
+                offset: f32| TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: text.to_string(),
+        font_size: 20.0,
+        font_weight: 400,
+        color: 0x000000FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::Px,
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::Auto,
+        italic: false,
+        text_case: TextCase::default(),
+        decoration,
+        decoration_style: style,
+        decoration_color: color,
+        decoration_thickness: thickness,
+        decoration_offset: offset,
+    };
+
+    let para = |span: TextSpan| TextParagraph {
+        align: TextAlign::Left,
+        list_style: ListStyle::default(),
+        paragraph_spacing: 0.0,
+        paragraph_indent: 0.0,
+        list_level: 0,
+        spans: vec![span],
+    };
+
+    // Each variant in its own TextData so they stack with controlled gaps.
+    let blocks = [
+        para(span("Underline", TextDecoration::Underline, 0, 0, 0.0, 0.0)),
+        para(span("Strikethrough", TextDecoration::Strike, 0, 0, 0.0, 0.0)),
+        para(span("Under + strike", TextDecoration::UnderlineStrike, 0, 0, 0.0, 0.0)),
+        para(span("Wavy under", TextDecoration::Underline, 1, 0, 0.0, 0.0)),
+        para(span("Dotted under", TextDecoration::Underline, 2, 0, 0.0, 0.0)),
+        // Red underline on black text (custom decoration color).
+        para(span("Red underline", TextDecoration::Underline, 0, 0xFF0000FF, 0.0, 0.0)),
+        // D5: explicit offset pushes the self-painted underline well below the
+        // baseline (thicker, too, so it's unmistakable in the golden).
+        para(span("Offset under", TextDecoration::Underline, 0, 0, 3.0, 7.0)),
+    ];
+
+    let box_w = 240.0_f32;
+    let cached: Vec<_> = blocks
+        .iter()
+        .map(|b| {
+            let data = TextData {
+                paragraphs: vec![b.clone()],
+                ..Default::default()
+            };
+            layout_text(&fonts, &data, box_w, 1)
+        })
+        .collect();
+
+    let x = 8.0_f32;
+    let mut y = 6.0_f32;
+    for c in &cached {
+        paint_text(canvas, &fonts, c, x, y, 0.0);
+        y += c.total_height + 10.0;
+    }
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity
