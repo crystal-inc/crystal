@@ -34,10 +34,7 @@ export function SegmentedControl<T extends string>({
   return (
     <div
       className={cn('flex rounded-md p-0.5 gap-0.5', className)}
-      style={{
-        background: 'var(--panel-input-bg)',
-        border: '0.5px solid rgba(0,0,0,0.03)',
-      }}
+      style={{ background: 'var(--panel-input-bg)' }}
     >
       {options.map((option) => {
         const active = option.value === value;
