@@ -108,6 +108,12 @@ mod metal_golden {
             .join("chrome_hover.png")
     }
 
+    fn chrome_snap_guides_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("chrome_snap_guides.png")
+    }
+
     fn chrome_selection_full_golden_path() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("golden")
@@ -564,6 +570,38 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_chrome_hover: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// 7c.1: the OBJECT-SNAPPING guide chrome — three red full-bleed snap lines
+    /// (two vertical: an edge + a center, one horizontal edge) painted via the
+    /// production `paint_chrome` at dpr 2 and compared against the committed
+    /// golden. Proves the snap-guide draw is Figma-red, 1px-per-dpr, and spans the
+    /// whole viewport at each guide's projected screen x/y.
+    #[test]
+    fn golden_chrome_snap_guides() {
+        let Some(png) = render_offscreen(render_core::testing::draw_chrome_snap_guides) else {
+            eprintln!(
+                "golden_chrome_snap_guides: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = chrome_snap_guides_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_chrome_snap_guides: wrote baseline to {}", path.display());
             return;
         }
 

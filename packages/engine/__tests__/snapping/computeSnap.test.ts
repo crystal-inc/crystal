@@ -118,4 +118,68 @@ describe('computeSnap', () => {
     expect(xGuides).toContainEqual({ axis: 'x', value: 100, sourceId: 's1' });
     expect(xGuides).toContainEqual({ axis: 'x', value: 100, sourceId: 's2' });
   });
+
+  // ── Figma-completeness: every moving like-axis line snaps to every target
+  // like-axis line (full 3×3 cross-match per axis). Pins the behavior that
+  // a moving LEFT can snap to a target RIGHT/CENTER, a moving CENTER to a
+  // target edge, etc. — not just same-key-to-same-key. ──
+  describe('cross-axis line matching (Figma 3×3)', () => {
+    it('moving right edge snaps to sibling left edge (adjacency on the other side)', () => {
+      // moving.right = 100, sibling.left = 98 → delta 2, snap right→98.
+      const moving = { x: 0, y: 300, width: 100, height: 100 };
+      const siblings: SnapTarget[] = [
+        { id: 's1', bounds: { x: 98, y: 0, width: 150, height: 100 } },
+      ];
+      const result = computeSnap(moving, siblings, threshold);
+      // right snaps to 98 → x shifts by -2.
+      expect(result.x).toBe(-2);
+      expect(result.guides).toContainEqual({ axis: 'x', value: 98, sourceId: 's1' });
+    });
+
+    it('moving left edge snaps to sibling centerX', () => {
+      // sibling centerX = 50; moving.left = 52 → delta 2, snap left→50.
+      const moving = { x: 52, y: 300, width: 40, height: 40 };
+      const siblings: SnapTarget[] = [
+        { id: 's1', bounds: { x: 0, y: 0, width: 100, height: 100 } },
+      ];
+      const result = computeSnap(moving, siblings, threshold);
+      expect(result.x).toBe(50);
+      expect(result.guides).toContainEqual({ axis: 'x', value: 50, sourceId: 's1' });
+    });
+
+    it('moving centerX snaps to sibling right edge', () => {
+      // sibling right = 150; moving centerX = 148 (x=128,w=40) → delta 2.
+      const moving = { x: 128, y: 300, width: 40, height: 40 };
+      const siblings: SnapTarget[] = [
+        { id: 's1', bounds: { x: 0, y: 0, width: 150, height: 100 } },
+      ];
+      const result = computeSnap(moving, siblings, threshold);
+      // centerX snaps to 150 → x = 150 - 20 = 130.
+      expect(result.x).toBe(130);
+      expect(result.guides).toContainEqual({ axis: 'x', value: 150, sourceId: 's1' });
+    });
+
+    it('moving bottom edge snaps to sibling top edge (vertical adjacency)', () => {
+      // moving.bottom = 100, sibling.top = 98 → delta 2, snap bottom→98.
+      const moving = { x: 300, y: 0, width: 40, height: 100 };
+      const siblings: SnapTarget[] = [
+        { id: 's1', bounds: { x: 0, y: 98, width: 100, height: 150 } },
+      ];
+      const result = computeSnap(moving, siblings, threshold);
+      expect(result.y).toBe(-2);
+      expect(result.guides).toContainEqual({ axis: 'y', value: 98, sourceId: 's1' });
+    });
+
+    it('moving centerY snaps to sibling bottom edge', () => {
+      // sibling bottom = 100; moving centerY = 98 (y=78,h=40) → delta 2.
+      const moving = { x: 300, y: 78, width: 40, height: 40 };
+      const siblings: SnapTarget[] = [
+        { id: 's1', bounds: { x: 0, y: 0, width: 100, height: 100 } },
+      ];
+      const result = computeSnap(moving, siblings, threshold);
+      // centerY snaps to 100 → y = 100 - 20 = 80.
+      expect(result.y).toBe(80);
+      expect(result.guides).toContainEqual({ axis: 'y', value: 100, sourceId: 's1' });
+    });
+  });
 });

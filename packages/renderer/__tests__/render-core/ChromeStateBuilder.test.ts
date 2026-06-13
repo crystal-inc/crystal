@@ -36,6 +36,29 @@ describe('buildChromeState', () => {
     expect(state.theme).toBe('dark');
   });
 
+  it('forwards edge + center snap guides (7c.1 object snapping) onto the wire', () => {
+    // The guides a real edge/center gesture produces (computeSnap output):
+    // a vertical edge guide, a vertical center guide, a horizontal edge guide.
+    const state = buildChromeState({
+      selection: null,
+      hover: null,
+      marquee: null,
+      snapLines: [
+        { axis: 'x', value: 150, sourceId: 's1' }, // edge↔edge
+        { axis: 'x', value: 50, sourceId: 's1' }, // center↔center
+        { axis: 'y', value: 100, sourceId: 's2' }, // edge↔edge (other axis)
+      ],
+      theme: 'light',
+      selectionColor: 0,
+      primaryColor: 0,
+    });
+    expect(state.snapLines).toEqual([
+      { axis: 0, value: 150 },
+      { axis: 0, value: 50 },
+      { axis: 1, value: 100 },
+    ]);
+  });
+
   it('leaves selection/hover/labels/cursors empty when nothing is selected', () => {
     const state = buildChromeState({
       selection: null,
