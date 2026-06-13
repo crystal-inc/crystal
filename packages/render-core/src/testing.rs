@@ -108,6 +108,81 @@ pub fn draw_text_single(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_text(canvas, &fonts, &cached, 16.0, 24.0, 0.0);
 }
 
+/// The B.2 text-marks golden: ONE paragraph whose runs exercise the per-run
+/// mark mapping added in `span_to_text_style` — regular 400, bold 700 (the
+/// `wght` variable axis must make it visibly heavier), synthetic italic, a
+/// wide letter-spacing run, and a red colored run. Like `draw_text_single` it
+/// runs the production layout-then-paint split and is GPU-agnostic.
+pub fn draw_text_marks(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+
+    // A span builder defaulting every field; callers override the few they test.
+    let span = |text: &str,
+                alias: &str,
+                weight: i32,
+                italic: bool,
+                color: u32,
+                letter_spacing: f32,
+                ls_unit: LetterSpacingUnit| TextSpan {
+        font_id: 0,
+        font_alias: alias.to_string(),
+        pm_start: 0,
+        text: text.to_string(),
+        font_size: 22.0,
+        font_weight: weight,
+        color,
+        letter_spacing,
+        letter_spacing_unit: ls_unit,
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::default(),
+        italic,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+
+    let spans = vec![
+        // regular 400
+        span("Reg ", "inter-400-normal", 400, false, 0x000000FF, 0.0, LetterSpacingUnit::Px),
+        // bold 700 — proven heavier than 400 only if the wght axis applies.
+        span("Bold ", "inter-700-normal", 700, false, 0x000000FF, 0.0, LetterSpacingUnit::Px),
+        // synthetic italic (roman variable Inter → Skia skews it).
+        span("Ital ", "inter-400-italic", 400, true, 0x000000FF, 0.0, LetterSpacingUnit::Px),
+        // wide letter spacing (px).
+        span("Wide ", "inter-400-normal", 400, false, 0x000000FF, 6.0, LetterSpacingUnit::Px),
+        // colored run (red).
+        span("Red", "inter-400-normal", 400, false, 0xFF0000FF, 0.0, LetterSpacingUnit::Px),
+    ];
+
+    let text = TextData {
+        paragraphs: vec![TextParagraph {
+            align: TextAlign::default(),
+            list_style: ListStyle::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans,
+        }],
+        ..Default::default()
+    };
+
+    // PRE-PASS: lay out ONCE at a wide box (single line). PAINT: blit cached.
+    let cached = layout_text(&fonts, &text, 240.0, 1);
+    paint_text(canvas, &fonts, &cached, 12.0, 24.0, 0.0);
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity

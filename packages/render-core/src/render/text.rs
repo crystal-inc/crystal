@@ -20,11 +20,13 @@
 //! lives in the render-side cache (`wasm_api.rs` `RenderState.text_layout`),
 //! NEVER in `scene/` (the scene mirror stays Skia-free).
 
+use crate::scene::paint_data::LetterSpacingUnit;
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
-use crate::text::fonts::FontStore;
+use crate::text::fonts::{font_style, FontStore};
 use skia_safe::{
+    font_arguments::{variation_position::Coordinate, VariationPosition},
     textlayout::{Paragraph, ParagraphBuilder, ParagraphStyle, TextStyle},
-    Canvas, Color,
+    Canvas, Color, FontArguments, FourByteTag,
 };
 
 /// A list marker (bullet / number) prefix for a paragraph. B.6 fills this in;
@@ -161,6 +163,38 @@ fn span_to_text_style(span: &TextSpan) -> TextStyle {
         ((c >> 16) & 0xff) as u8,
         ((c >> 8) & 0xff) as u8,
     ));
+
+    // Letter spacing: percent is relative to the run's font size; px is absolute.
+    let letter_spacing = match span.letter_spacing_unit {
+        LetterSpacingUnit::Percent => span.letter_spacing / 100.0 * span.font_size,
+        LetterSpacingUnit::Px => span.letter_spacing,
+    };
+    style.set_letter_spacing(letter_spacing);
+
+    // Weight + slant. For the bundled VARIABLE Inter all four weight/style
+    // aliases resolve the SAME variable typeface at its default instance (≈400),
+    // so `set_font_style` alone can't make 700 heavier — the real weight comes
+    // from the `wght` axis below. Italic note: the bundled Inter variable TTF is
+    // ROMAN (no slant/italic axis), so true italic isn't available from it;
+    // `Slant::Italic` lets Skia SYNTHESIZE an oblique (skew), acceptable for v1.
+    // True italic needs the dedicated italic Inter face (deferred — A.3 bundled
+    // the roman face only).
+    style.set_font_style(font_style(span.font_weight, span.italic));
+
+    // Variable `wght` axis — instances the variable Inter to the run's actual
+    // weight (e.g. 700), the only way bold renders heavier than regular off a
+    // single variable file. `set_variation_design_position` consumes + borrows
+    // the coordinate slice, and `set_font_arguments` COPIES the args' contents
+    // into the style, so `coords`/`args` only need to outlive this call.
+    let coords = [Coordinate {
+        axis: FourByteTag::from_chars('w', 'g', 'h', 't'),
+        value: span.font_weight as f32,
+    }];
+    let args = FontArguments::new().set_variation_design_position(VariationPosition {
+        coordinates: &coords,
+    });
+    style.set_font_arguments(Some(&args));
+
     style
 }
 
