@@ -104,6 +104,7 @@ use crate::render::effects::{
     draw_drop_shadows, draw_inner_shadows, painted_outset, push_layer_blurs,
 };
 use crate::render::geometry::{clamp_radii_figma, rrect_with_radii, silhouette};
+use crate::render::images::{draw_image, ImageProvider};
 use crate::render::paints::{skia_blend, skia_paint};
 use crate::render::strokes::{draw_shape_strokes, set_stroke_geometry, DashPattern};
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
@@ -271,6 +272,12 @@ struct PaintPass<'a> {
     /// `viewport.scale` only; PixiJS resolution handles dpr — matrix §1
     /// "w px ekranu"). B.6.
     screen_scale: f32,
+    /// Decoded image assets, keyed by interned asset id (C.5). A `Kind::Image`
+    /// node resolves its `ImageRef.asset_id` here; a miss (no asset registered
+    /// yet, or a decode failure) paints the gray placeholder. The `wasm_api`
+    /// asset channel owns the store + the decode-on-first-paint pre-pass and
+    /// passes a read-only provider in; tests pass an `EmptyImageProvider`.
+    images: &'a dyn ImageProvider,
 }
 
 // ── Slice marker (B.6) — TS parity source: SliceShape.ts ─────────────────────
@@ -567,6 +574,23 @@ fn paint_subtree(
             if pass.show_shadows {
                 draw_drop_shadows(canvas, s, &eff, body_opacity);
             }
+            // IMAGE (C.5): an image node paints its decoded asset (or the gray
+            // placeholder when unregistered) UNDER its fills/strokes — TS
+            // parity: ImageLoader adds the sprite, then `drawFillsAndStrokes`
+            // paints over it. The asset resolves via `pass.images`; fit + mask
+            // + mipmaps live in `render/images.rs`.
+            if matches!(s.kind, Kind::Image) {
+                if let Some(image) = &s.image {
+                    draw_image(
+                        canvas,
+                        &eff,
+                        pass.images.image(image.asset_id),
+                        image.fit,
+                        s.corner_smoothing,
+                        body_opacity,
+                    );
+                }
+            }
             draw_shape_fills(canvas, s, &eff, body_opacity, pass.flatten_gradients);
             // Strokes after fills (TS parity — see the module PAINT SCOPE
             // note), and BEFORE the frame clip below: a frame's own stroke
@@ -651,6 +675,7 @@ pub fn paint_tile(
     pool: &ShapesPool,
     modifiers: &Modifiers,
     viewport: &Viewport,
+    images: &dyn ImageProvider,
 ) {
     let factor = viewport.factor();
     let (col, row) = tile;
@@ -674,6 +699,7 @@ pub fn paint_tile(
         // Same strict rule: shadows draw at-or-above LOD_SHADOWS, off below.
         show_shadows: viewport.scale >= LOD_SHADOWS,
         screen_scale: viewport.scale,
+        images,
     };
 
     let identity = Matrix::new_identity();
@@ -792,7 +818,14 @@ mod tests {
     /// Rasterize tile (0,0) of `pool` into a fresh 512² surface and return it.
     fn paint_to_surface(pool: &ShapesPool, modifiers: &Modifiers, vp: &Viewport) -> Surface {
         let mut surface = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
-        paint_tile(surface.canvas(), (0, 0), pool, modifiers, vp);
+        paint_tile(
+            surface.canvas(),
+            (0, 0),
+            pool,
+            modifiers,
+            vp,
+            &crate::render::images::EmptyImageProvider,
+        );
         surface
     }
 

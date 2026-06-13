@@ -562,7 +562,14 @@ mod tests {
     /// Paint one tile of `pool` into a fresh 512² surface.
     fn tile_surface(pool: &ShapesPool, tile: (i32, i32), vp: &Viewport) -> Surface {
         let mut surface = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
-        paint_tile(surface.canvas(), tile, pool, &Modifiers::new(), vp);
+        paint_tile(
+            surface.canvas(),
+            tile,
+            pool,
+            &Modifiers::new(),
+            vp,
+            &crate::render::images::EmptyImageProvider,
+        );
         surface
     }
 

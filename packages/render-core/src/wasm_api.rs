@@ -33,7 +33,7 @@
 use skia_safe::{
     gpu::{self, Budgeted, SurfaceOrigin},
     sampling_options::FilterMode,
-    AlphaType, Color, ColorType, ImageInfo, Paint, Rect, SamplingOptions, Surface,
+    AlphaType, Color, ColorType, Data, Image, ImageInfo, Paint, Rect, SamplingOptions, Surface,
 };
 
 // NOTE: this module is compiled into the BINARY crate (`src/main.rs`), which
@@ -42,8 +42,10 @@ use skia_safe::{
 // ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
 use render_core::delta::generated_layout_v2::ZOOM_LADDER;
 use render_core::render::effects::painted_outset;
+use render_core::render::images::ImageProvider;
 use render_core::render::paint::{reset_save_layer_count, save_layer_count};
 use render_core::render::{paint_tile, run_frame, Clock, FrameType, Viewport};
+use render_core::scene::shape::Kind;
 use render_core::scene::apply_delta_v2::apply_delta_v2;
 use render_core::scene::modifiers::Modifiers;
 use render_core::scene::shapes_pool::{local_affine, Affine, ShapesPool};
@@ -109,6 +111,37 @@ fn zoom_step(scale: f32) -> usize {
     step
 }
 
+/// One registered image asset: the encoded bytes (copied off the wasm heap at
+/// `register_asset`) plus a lazily-decoded, mipmapped `Image` cached on first
+/// paint. `decoded == Some(None)` is NOT a state — a decode failure stays
+/// `None` and is retried (cheap; a malformed asset never decodes anyway).
+///
+/// CONSCIOUS DEVIATION (matrix §7, C.9): decode runs on the RENDER THREAD at
+/// first paint (the `render()` pre-pass), not off-thread — off-thread decode is
+/// a phase-8 optimization. EVICTION: none in phase 4. An asset lives until
+/// `unregister_asset`; an LRU/byte-budget is phase 8.
+struct AssetEntry {
+    bytes: Vec<u8>,
+    decoded: Option<Image>,
+}
+
+/// Registered image assets, keyed by the interned asset id the wire `ImageRef`
+/// carries. Bytes cross via the SEPARATE asset channel (`register_asset`), not
+/// the scene delta. Decode is lazy (see `AssetEntry`).
+type AssetStore = std::collections::HashMap<u32, AssetEntry>;
+
+/// A read-only view over the decoded images of an `AssetStore`, handed to the
+/// paint walk for one frame. Built by the `render()` pre-pass AFTER every
+/// referenced asset has been decoded, so a lookup is a pure `&Image` borrow
+/// (no `&mut` during paint — the borrow split the tile-paint closure needs).
+struct DecodedAssets<'a>(&'a AssetStore);
+
+impl ImageProvider for DecodedAssets<'_> {
+    fn image(&self, asset_id: u32) -> Option<&Image> {
+        self.0.get(&asset_id).and_then(|e| e.decoded.as_ref())
+    }
+}
+
 /// Everything the renderer holds between calls. One per render thread (the WASM
 /// main thread). Lives in a thread_local so the `extern "C"` entry points can
 /// reach it without passing a handle across the FFI boundary.
@@ -159,6 +192,10 @@ struct RenderState {
     /// A continuation `PendingTiles` carried across `Partial` frames. `None` when
     /// the last frame returned `Full` (the next frame rebuilds the schedule).
     pending: Option<PendingTiles>,
+    /// Registered image assets (C.5). Bytes arrive via `register_asset` on the
+    /// separate asset channel; the `render()` pre-pass lazily decodes any
+    /// referenced-but-undecoded entry before the tile walk.
+    assets: AssetStore,
 }
 
 thread_local! {
@@ -235,6 +272,7 @@ pub extern "C" fn init_gl(width: i32, height: i32) -> i32 {
             tracked_ids: std::collections::HashSet::new(),
             viewport,
             pending: None,
+            assets: AssetStore::new(),
         });
     });
     0
@@ -328,6 +366,83 @@ pub extern "C" fn apply_deltas(ptr: *const u8, len: usize) {
             // accepted mid-sweep caveat as the stale-scale blit (see `render`).
         }
     });
+}
+
+/// Register an image asset's ENCODED bytes (PNG/JPEG/…) under `id` — the
+/// separate asset channel image bytes do NOT travel in the scene delta (only
+/// the `ImageRef.asset_id` does), so the JS shell pushes them here. The bytes
+/// are COPIED off the wasm heap into the store with `decoded: None`; the actual
+/// `Image::from_encoded` decode is deferred to the first `render()` that paints
+/// a node referencing this id (the pre-pass), then cached + reused.
+///
+/// Re-registering an existing id REPLACES its bytes and drops any cached decode
+/// (the next paint re-decodes). EVICTION: none in phase 4 — an asset lives
+/// until `unregister_asset` (LRU/byte-budget is phase 8).
+///
+/// # Safety
+/// `ptr`/`len` must describe a valid byte range inside the wasm linear memory
+/// for the duration of the call (the JS side writes it via `HEAPU8` before
+/// calling). An empty/null range registers no asset (a no-op).
+#[no_mangle]
+pub extern "C" fn register_asset(id: u32, ptr: *const u8, len: usize) {
+    if ptr.is_null() || len == 0 {
+        return;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec();
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            state.assets.insert(
+                id,
+                AssetEntry {
+                    bytes,
+                    decoded: None,
+                },
+            );
+        }
+    });
+}
+
+/// Drop a registered image asset (frees its bytes + any cached decode). A
+/// node still referencing the id paints the gray placeholder on the next frame.
+/// No-op for an unknown id.
+#[no_mangle]
+pub extern "C" fn unregister_asset(id: u32) {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            state.assets.remove(&id);
+        }
+    });
+}
+
+/// DECODE-ON-FIRST-PAINT PRE-PASS (C.5): walk the pool for `Kind::Image` nodes
+/// and decode any referenced-but-undecoded asset, caching the mipmapped `Image`
+/// on its `AssetEntry`. Runs ONCE per `render()` before the tile walk, so the
+/// subsequent paint can take a read-only `&Image` borrow (no `&mut AssetStore`
+/// fighting the tile-paint closure's field borrows). Decode failures stay
+/// `None` (→ placeholder) and are retried next frame — cheap, and a malformed
+/// asset never decodes regardless.
+///
+/// `with_default_mipmaps` attaches mip levels once at decode so the per-tile
+/// `draw_image` trilinear sampling has them on a zoom-out (no per-frame rebake).
+fn decode_referenced_assets(state: &mut RenderState) {
+    // Collect the referenced asset ids first (immutable pool borrow), then
+    // decode (mutable assets borrow) — the two borrows don't overlap.
+    let referenced: std::collections::HashSet<u32> = state
+        .pool
+        .ids()
+        .filter_map(|id| state.pool.get(id))
+        .filter(|s| matches!(s.kind, Kind::Image))
+        .filter_map(|s| s.image.as_ref().map(|img| img.asset_id))
+        .collect();
+
+    for asset_id in referenced {
+        if let Some(entry) = state.assets.get_mut(&asset_id) {
+            if entry.decoded.is_none() {
+                entry.decoded = Image::from_encoded(Data::new_copy(&entry.bytes))
+                    .and_then(|img| img.with_default_mipmaps());
+            }
+        }
+    }
 }
 
 /// Rebuild the tile grid from the current pool + viewport scale/dpr: drop ids
@@ -582,6 +697,13 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
             state.baked_step = state.zoom_step;
         }
 
+        // C.5: decode any referenced-but-undecoded image asset BEFORE the tile
+        // walk, so the paint closure below takes a read-only `&Image` provider
+        // (no `&mut AssetStore` fighting the closure's field borrows). Runs
+        // before the schedule build — a freshly-decoded asset's node is already
+        // scheduled dirty by `apply_deltas`/`register_asset`'s caller path.
+        decode_referenced_assets(state);
+
         let (visible, interest) = visible_interest_rects(&state.viewport);
         let center = viewport_center_tile(&state.viewport);
 
@@ -628,10 +750,13 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
             let modifiers = &state.modifiers;
             let viewport = &state.viewport;
             let bake_factors = &mut state.bake_factors;
+            // Read-only decoded-asset provider for this frame (the pre-pass
+            // already decoded everything referenced).
+            let images = DecodedAssets(&state.assets);
             let bake_factor = viewport.factor();
             let clock = MonotonicClock;
             run_frame(&mut pending, budget_ms, &clock, NODE_BATCH, |tile| {
-                paint_one_tile(ctx, textures, pool, modifiers, viewport, tile);
+                paint_one_tile(ctx, textures, pool, modifiers, viewport, &images, tile);
                 // Record (or refresh) the factor this tile was baked at, so the
                 // stale-scale blit knows its world→device mapping. If the bake
                 // skipped (GPU alloc failure → tile still uncached) we still stamp
@@ -690,6 +815,7 @@ fn paint_one_tile(
     pool: &ShapesPool,
     modifiers: &Modifiers,
     viewport: &Viewport,
+    images: &dyn ImageProvider,
     tile: Tile,
 ) {
     // `acquire` evicts the farthest tile first if the pool is full, so byte usage
@@ -723,7 +849,7 @@ fn paint_one_tile(
 
     // Paint into the (now-present) tile surface.
     if let Some(surface) = textures.get_mut(tile) {
-        paint_tile(surface.canvas(), tile, pool, modifiers, viewport);
+        paint_tile(surface.canvas(), tile, pool, modifiers, viewport, images);
     }
 }
 

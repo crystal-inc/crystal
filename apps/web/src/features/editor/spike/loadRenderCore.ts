@@ -45,6 +45,10 @@ export interface RenderCoreModule {
   _render: (nowMs: number, budgetMs: number) => number;
   _set_modifier: (id: number, tx: number, ty: number) => void;
   _clean_modifiers: () => void;
+  // Image asset channel (Task C.5) — bytes cross HERE, NOT in the scene delta
+  // (the serializer emits only the assetId). Register/unregister by interned id.
+  _register_asset: (id: number, ptr: number, len: number) => void;
+  _unregister_asset: (id: number) => void;
 }
 
 export interface LoadedRenderCore {
@@ -71,6 +75,15 @@ export interface LoadedRenderCore {
   setModifier: (internedId: number, tx: number, ty: number) => void;
   /** Drop all drag overrides (after a committed move re-lands via apply_deltas). */
   cleanModifiers: () => void;
+  /**
+   * Register an image asset's ENCODED bytes (PNG/JPEG/…) under `assetId` — the
+   * separate asset channel (image bytes do NOT travel in the scene delta; the
+   * serializer emits only the assetId). The core copies the bytes off the heap
+   * and lazily decodes them at first paint. Re-registering an id replaces it.
+   */
+  registerAsset: (assetId: number, bytes: Uint8Array) => void;
+  /** Drop a registered image asset (nodes referencing it show a placeholder). */
+  unregisterAsset: (assetId: number) => void;
 }
 
 /**
@@ -123,5 +136,14 @@ export async function loadRenderCore(canvas: HTMLCanvasElement): Promise<LoadedR
     render: (nowMs, budgetMs) => module._render(nowMs, budgetMs),
     setModifier: (internedId, tx, ty) => module._set_modifier(internedId, tx, ty),
     cleanModifiers: () => module._clean_modifiers(),
+    registerAsset: (assetId, bytes) => {
+      // Same heap dance as applyDeltas: malloc → HEAPU8.set → register → free
+      // (the core copies the bytes into its own store, so freeing here is safe).
+      const ptr = module._malloc(bytes.length);
+      module.HEAPU8.set(bytes, ptr);
+      module._register_asset(assetId, ptr, bytes.length);
+      module._free(ptr);
+    },
+    unregisterAsset: (assetId) => module._unregister_asset(assetId),
   };
 }
