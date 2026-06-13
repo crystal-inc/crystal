@@ -1,0 +1,198 @@
+import { describe, it, expect } from 'vitest';
+import {
+  encodeChrome,
+  measureChrome,
+  serializeChrome,
+  type FlatChromeState,
+} from '../../src/render-core/encodeChrome';
+import {
+  CHROME_CURSOR_OFFSETS,
+  CHROME_CURSOR_RECORD_SIZE,
+  CHROME_HEADER_FLAGS,
+  CHROME_HEADER_OFFSETS,
+  CHROME_HEADER_SIZE,
+  CHROME_HOVER_RECT_SIZE,
+  CHROME_LABEL_FLAGS,
+  CHROME_LABEL_OFFSETS,
+  CHROME_LABEL_RECORD_SIZE,
+  CHROME_MARQUEE_RECT_SIZE,
+  CHROME_SELECTION_FLAGS,
+  CHROME_SELECTION_OFFSETS,
+  CHROME_SELECTION_RECORD_SIZE,
+  CHROME_SNAP_LINE_OFFSETS,
+  CHROME_SNAP_LINE_RECORD_SIZE,
+} from '../../src/render-core/generated/deltaLayoutV2';
+
+/** A chrome state exercising every record kind + the trailing blob. */
+function fullState(): FlatChromeState {
+  return {
+    selection: [
+      {
+        bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0.5 },
+        isComponent: true,
+        isPrimary: true,
+        showHandles: true,
+        isDropTarget: false,
+        handleMask: 0xff,
+      },
+    ],
+    snapLines: [
+      { axis: 0, value: 12.5 },
+      { axis: 1, value: 42 },
+    ],
+    marquee: { x: 5, y: 6, w: 7, h: 8 },
+    hover: { x: 1, y: 2, w: 3, h: 4, rotation: 0.25 },
+    labels: [
+      {
+        x: 1,
+        y: 2,
+        w: 3,
+        h: 4,
+        rotation: 0,
+        fontSize: 11,
+        color: 0xffffffff,
+        selected: true,
+        hovered: false,
+        text: 'Frame 1',
+      },
+      {
+        x: 5,
+        y: 6,
+        w: 7,
+        h: 8,
+        rotation: 0,
+        fontSize: 12,
+        color: 0x0d99ffff,
+        selected: false,
+        hovered: true,
+        text: 'Sékcja ₂', // multi-byte UTF-8 (é, ₂)
+      },
+    ],
+    cursors: [{ x: 30, y: 40, color: 0xff00ffff, name: 'Ann' }],
+    selectionColor: 0x0d99ffff,
+    primaryColor: 0x7b61ffff,
+    theme: 'dark',
+  };
+}
+
+const utf8 = new TextEncoder();
+
+describe('encodeChrome', () => {
+  it('writes exactly the measured size', () => {
+    const state = fullState();
+    const buf = new ArrayBuffer(measureChrome(state));
+    const view = new DataView(buf);
+    const end = encodeChrome(view, 0, state);
+    expect(end).toBe(measureChrome(state));
+  });
+
+  it('header carries counts, flags, theme, and colors', () => {
+    const state = fullState();
+    const bytes = serializeChrome(state);
+    const view = new DataView(bytes.buffer);
+
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.selectionCount, true)).toBe(1);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.snapLineCount, true)).toBe(2);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.labelCount, true)).toBe(2);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.cursorCount, true)).toBe(1);
+
+    const flags = view.getUint16(CHROME_HEADER_OFFSETS.flags, true);
+    expect(flags & CHROME_HEADER_FLAGS.HAS_MARQUEE).toBeTruthy();
+    expect(flags & CHROME_HEADER_FLAGS.HAS_HOVER).toBeTruthy();
+
+    expect(view.getUint8(CHROME_HEADER_OFFSETS.theme)).toBe(1); // dark
+    expect(view.getUint32(CHROME_HEADER_OFFSETS.selectionColor, true)).toBe(0x0d99ffff);
+    expect(view.getUint32(CHROME_HEADER_OFFSETS.primaryColor, true)).toBe(0x7b61ffff);
+  });
+
+  it('records appear in wire order and the trailing blob holds label texts then cursor names', () => {
+    const state = fullState();
+    const bytes = serializeChrome(state);
+    const view = new DataView(bytes.buffer);
+
+    // Walk the buffer the way the Rust decoder does.
+    let off = CHROME_HEADER_SIZE;
+
+    // Selection record.
+    const sel = state.selection[0]!;
+    expect(view.getFloat32(off + CHROME_SELECTION_OFFSETS.x, true)).toBe(sel.bbox.x);
+    expect(view.getFloat32(off + CHROME_SELECTION_OFFSETS.rotation, true)).toBe(sel.bbox.rotation);
+    const selFlags = view.getUint8(off + CHROME_SELECTION_OFFSETS.flags);
+    expect(selFlags & CHROME_SELECTION_FLAGS.IS_COMPONENT).toBeTruthy();
+    expect(selFlags & CHROME_SELECTION_FLAGS.IS_PRIMARY).toBeTruthy();
+    expect(selFlags & CHROME_SELECTION_FLAGS.SHOW_HANDLES).toBeTruthy();
+    expect(selFlags & CHROME_SELECTION_FLAGS.IS_DROP_TARGET).toBeFalsy();
+    expect(view.getUint8(off + CHROME_SELECTION_OFFSETS.handleMask)).toBe(0xff);
+    off += CHROME_SELECTION_RECORD_SIZE;
+
+    // Snap line records.
+    for (const line of state.snapLines) {
+      expect(view.getUint8(off + CHROME_SNAP_LINE_OFFSETS.axis)).toBe(line.axis);
+      expect(view.getFloat32(off + CHROME_SNAP_LINE_OFFSETS.value, true)).toBe(line.value);
+      off += CHROME_SNAP_LINE_RECORD_SIZE;
+    }
+
+    // Marquee then hover (both flagged).
+    off += CHROME_MARQUEE_RECT_SIZE;
+    off += CHROME_HOVER_RECT_SIZE;
+
+    // Label records — capture byteLens for the blob walk.
+    const labelByteLens: number[] = [];
+    for (const label of state.labels) {
+      const byteLen = view.getUint16(off + CHROME_LABEL_OFFSETS.textByteLen, true);
+      expect(byteLen).toBe(utf8.encode(label.text).length);
+      labelByteLens.push(byteLen);
+      const recFlags = view.getUint8(off + CHROME_LABEL_OFFSETS.flags);
+      expect(Boolean(recFlags & CHROME_LABEL_FLAGS.SELECTED)).toBe(label.selected);
+      expect(Boolean(recFlags & CHROME_LABEL_FLAGS.HOVERED)).toBe(label.hovered);
+      off += CHROME_LABEL_RECORD_SIZE;
+    }
+
+    // Cursor records.
+    const cursorByteLens: number[] = [];
+    for (const cursor of state.cursors) {
+      const byteLen = view.getUint16(off + CHROME_CURSOR_OFFSETS.nameByteLen, true);
+      expect(byteLen).toBe(utf8.encode(cursor.name).length);
+      expect(view.getUint32(off + CHROME_CURSOR_OFFSETS.color, true)).toBe(cursor.color);
+      cursorByteLens.push(byteLen);
+      off += CHROME_CURSOR_RECORD_SIZE;
+    }
+
+    // Trailing blob: label texts then cursor names, in record order.
+    const decode = new TextDecoder();
+    for (let i = 0; i < state.labels.length; i++) {
+      const len = labelByteLens[i]!;
+      const slice = bytes.subarray(off, off + len);
+      expect(decode.decode(slice)).toBe(state.labels[i]!.text);
+      off += len;
+    }
+    for (let i = 0; i < state.cursors.length; i++) {
+      const len = cursorByteLens[i]!;
+      const slice = bytes.subarray(off, off + len);
+      expect(decode.decode(slice)).toBe(state.cursors[i]!.name);
+      off += len;
+    }
+
+    // The walk consumed the whole buffer.
+    expect(off).toBe(bytes.length);
+  });
+
+  it('clears both flags when marquee and hover are absent', () => {
+    const state: FlatChromeState = {
+      selection: [],
+      snapLines: [],
+      marquee: null,
+      hover: null,
+      labels: [],
+      cursors: [],
+      selectionColor: 0,
+      primaryColor: 0,
+      theme: 'light',
+    };
+    const bytes = serializeChrome(state);
+    expect(bytes.length).toBe(CHROME_HEADER_SIZE);
+    const view = new DataView(bytes.buffer);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.flags, true)).toBe(0);
+    expect(view.getUint8(CHROME_HEADER_OFFSETS.theme)).toBe(0); // light
+  });
+});
