@@ -19,7 +19,8 @@ export function PrimaryLayersPanel() {
   const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
   const { entries, renameWorkspace } = useWorkspaceIndex();
   const workspaceName =
-    (workspaceId && entries?.find((e) => e.id === workspaceId)?.name) || 'Untitled';
+    (workspaceId && entries?.find((e) => e.id === workspaceId)?.name) ||
+    'Untitled';
 
   return (
     <Layers.Provider>
@@ -46,7 +47,11 @@ export function PrimaryLayersPanel() {
           open={browserOpen}
           onOpenChange={setBrowserOpen}
         >
-          {browser === 'layers' ? <Layers.Tree /> : <Layers.AssetsPlaceholder />}
+          {browser === 'layers' ? (
+            <Layers.Tree />
+          ) : (
+            <Layers.AssetsPlaceholder />
+          )}
         </BrowserSection>
       </ScrollArea>
     </Layers.Provider>
@@ -59,10 +64,11 @@ interface WorkspaceLogoHeaderProps {
   onBack: () => void;
 }
 
-/** Branded left-panel header: logo (back-to-workspaces, blue/pink by AI mode)
- *  + inline-editable workspace name + static team subtitle + a decorative
- *  chevron (reserved for a future workspace menu — no-op today). */
-export function WorkspaceLogoHeader({ name, onRename, onBack }: WorkspaceLogoHeaderProps) {
+export function WorkspaceLogoHeader({
+  name,
+  onRename,
+  onBack,
+}: WorkspaceLogoHeaderProps) {
   const { aiActive } = useAiMode();
   const [isEditing, setIsEditing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -74,7 +80,7 @@ export function WorkspaceLogoHeader({ name, onRename, onBack }: WorkspaceLogoHea
 
   return (
     <div
-      className='group flex items-center gap-2.5 px-3 pt-3 pb-2 shrink-0'
+      className='group flex items-center gap-4 px-5 py-6 shrink-0'
       style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
     >
       <button
@@ -86,8 +92,8 @@ export function WorkspaceLogoHeader({ name, onRename, onBack }: WorkspaceLogoHea
         <img
           src={aiActive ? pinkLogo : blueLogo}
           alt='Back to workspaces'
-          width={22}
-          className='block h-[24px] w-auto'
+          width={26}
+          className='block h-[29px] w-auto'
         />
       </button>
 
@@ -104,12 +110,14 @@ export function WorkspaceLogoHeader({ name, onRename, onBack }: WorkspaceLogoHea
         ) : (
           <span
             onClick={handleStartEdit}
-            className='cursor-text truncate text-[13px] font-medium text-foreground group-hover:border-b group-hover:border-foreground-muted/20'
+            className='font-display cursor-text truncate text-[12px] font-[450] text-foreground group-hover:border-b group-hover:border-foreground-muted/20 leading-3'
           >
             {name}
           </span>
         )}
-        <span className='truncate text-[11px] text-foreground-muted'>Personal Team</span>
+        <span className='truncate text-[9px] font-[350] text-foreground-subtle'>
+          Personal Team
+        </span>
       </div>
 
       <button
@@ -142,7 +150,7 @@ function WorkspaceNameInput({
       ref={inputRef}
       type='text'
       {...bindings}
-      className='text-[13px] font-medium text-foreground bg-transparent border-none focus:outline-none flex-1 min-w-0'
+      className='font-display text-[12px] font-[450] text-foreground bg-transparent border-none focus:outline-none flex-1 min-w-0'
     />
   );
 }
@@ -171,21 +179,23 @@ function BrowserSection({
       className='last:border-b-0'
       style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
     >
-      <div className='flex items-center w-full px-3 pt-3 pb-2 gap-1'>
+      <div className='flex items-center w-full px-5 py-3 gap-1'>
         <button
           type='button'
           onClick={() => onBrowserChange('layers')}
-          className={`text-[12px] font-semibold text-foreground-secondary cursor-pointer transition-opacity ${
+          className={`text-[12px] font-medium text-foreground-secondary cursor-pointer transition-opacity ${
             browser === 'layers' ? 'opacity-100' : 'opacity-35 hover:opacity-70'
           }`}
         >
           Layers
         </button>
-        <span className='text-[12px] text-foreground-muted opacity-35 select-none'>/</span>
+        <span className='text-[12px] text-foreground-muted opacity-35 select-none'>
+          /
+        </span>
         <button
           type='button'
           onClick={() => onBrowserChange('assets')}
-          className={`text-[12px] font-semibold text-foreground-secondary cursor-pointer transition-opacity ${
+          className={`text-[12px] font-medium text-foreground-secondary cursor-pointer transition-opacity ${
             browser === 'assets' ? 'opacity-100' : 'opacity-35 hover:opacity-70'
           }`}
         >

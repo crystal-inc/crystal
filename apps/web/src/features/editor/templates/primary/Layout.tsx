@@ -78,7 +78,7 @@ function PrimaryEditor() {
                 <Editor.Canvas />
               </div>
             </div>
-            <Panel.Provider side="right" defaultWidth={300}>
+            <Panel.Provider side="right" defaultWidth={240}>
               <Panel.Root>
                 <PrimaryPropertiesPanel />
               </Panel.Root>

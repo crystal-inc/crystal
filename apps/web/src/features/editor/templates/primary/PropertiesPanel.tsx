@@ -6,7 +6,10 @@ import {
   useSceneActions,
 } from '@/features/editor/core/hooks';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { ELEMENT_SECTIONS, type SectionType } from '@/features/editor/core/constants/elementSections';
+import {
+  ELEMENT_SECTIONS,
+  type SectionType,
+} from '@/features/editor/core/constants/elementSections';
 import { getMultiSelectionSections } from '@/features/editor/core/utils/getMultiSelectionSections';
 import { hasComponent } from '@repo/engine/nodes';
 import { Properties } from '@/features/editor/ui/properties';
@@ -30,7 +33,7 @@ import {
   ModeOverrideSection,
   LayoutChildInputs,
   AlignDistributeSection,
-} from '@/features/editor/ui/properties/sections'
+} from '@/features/editor/ui/properties/sections';
 
 export function PrimaryPropertiesPanel() {
   const selectedIds = useSelectedIds();
@@ -52,11 +55,9 @@ export function PrimaryPropertiesPanel() {
           <FramePresetsGrid />
         </div>
       );
-    // Document-level inspector. Sections mirror the selected-node panel
-    // grammar (Section + chevron + optional action), so empty state and
-    // selected state feel like one coherent system.
+
     return (
-      <Properties.Stack>
+      <Properties.Stack className='pt-3'>
         <PageSection />
         <VariablesSection />
         <PreferencesSection />
@@ -107,7 +108,9 @@ function SelectionInspector() {
       {has('cornerRadius') && <CornerRadiusInputs ids={ids} />}
       {has('text') && <TextInputs ids={ids} />}
       {has('effects') && <EffectsInputs ids={ids} />}
-      {singleNode && hasComponent(singleNode, 'children') && <ModeOverrideSection nodeId={singleNode.id} />}
+      {singleNode && hasComponent(singleNode, 'children') && (
+        <ModeOverrideSection nodeId={singleNode.id} />
+      )}
       {has('appearance') && <AppearanceInputs ids={ids} />}
       {has('arrowheads') && <ArrowheadInputs ids={ids} />}
       {has('image') && <ImageInputs ids={ids} />}
