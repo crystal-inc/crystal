@@ -42,6 +42,17 @@ export function getAutoLayoutConfig(node: BaseNode): AutoLayoutConfig {
   return NODE_TYPE_CONFIG[node.type].autoLayout;
 }
 
+/**
+ * Should this node's transform always snap to whole pixels on commit, even
+ * when the user's pixel-grid preference is off? True for container types
+ * (frame, section) so they stay pixel-aligned regardless of the toggle
+ * (Figma behavior). Reads `getGeometryConfig(node).alwaysPixelSnaps` — never
+ * branch on `node.type` in the caller.
+ */
+export function shouldAlwaysPixelSnap(node: BaseNode): boolean {
+  return NODE_TYPE_CONFIG[node.type].geometry.alwaysPixelSnaps;
+}
+
 export function getAutoLayoutConfigByType(type: NodeType): AutoLayoutConfig {
   return NODE_TYPE_CONFIG[type].autoLayout;
 }

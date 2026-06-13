@@ -13,3 +13,5 @@ export { computeEqualSpacing } from './computeEqualSpacing';
 export type { EqualSpacingSegment } from './computeEqualSpacing';
 export { computeAltMeasure } from './computeAltMeasure';
 export type { AltMeasureLine } from './computeAltMeasure';
+export { snapBoundsToPixelGrid, snapNodeBoundsToPixelGrid } from './snapToPixelGrid';
+export type { PixelGridSnapOptions } from './snapToPixelGrid';
