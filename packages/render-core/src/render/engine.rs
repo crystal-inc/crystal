@@ -1019,6 +1019,63 @@ impl RenderState {
             .map(|tf| measure_label_width(tf, text, font_size))
             .unwrap_or(0.0)
     }
+
+    /// Build a full `VramReport` (phase 8a.2): the GROUND-TRUTH Skia
+    /// resource-cache numbers (`read_vram(&self.ctx)` — count + bytes +
+    /// purgeable) plus a per-pool ATTRIBUTED estimate from this state's own
+    /// pools. Read by the native bench once per frame after `render`.
+    ///
+    /// The attributed split is diagnostic — the GATE caps on `resource_bytes`.
+    /// The tile pool is EXACT (`len × TILE_BYTES`); the instance + image pools
+    /// are size-derived estimates; `text_atlas_residual` is the leftover.
+    pub fn vram_report(&self) -> crate::metrics::VramReport {
+        let (resource_count, resource_bytes, purgeable_bytes) =
+            crate::metrics::read_vram(&self.ctx);
+
+        // TILE: exact — every cached slot is a 512² RGBA8 (TILE_BYTES) texture.
+        let tile_est = self.textures.len() * crate::tiles::pool::TILE_BYTES;
+
+        // INSTANCE: Σ snapshot dims × 4 (RGBA8). Re-derive each cached variant's
+        // snapshot surface size the SAME way the snapshot pre-pass did
+        // (`snapshot_factor` → clamped device w/h), so the estimate matches the
+        // allocated surface, not the raw variant box.
+        let instance_est: usize = self
+            .instance_cache
+            .keys()
+            .filter_map(|id| self.pool.get(*id))
+            .filter_map(|v| snapshot_factor(v.w, v.h))
+            .map(|(_, w, h)| (w as usize) * (h as usize) * 4)
+            .sum();
+
+        // IMAGE: Σ decoded dims × 4 × 1.33 (the 1/3 mip-chain overhead the
+        // `with_default_mipmaps` attach adds). Only DECODED assets occupy VRAM;
+        // an undecoded `bytes`-only entry is host memory, not GPU.
+        let image_est: usize = self
+            .assets
+            .values()
+            .filter_map(|e| e.decoded.as_ref())
+            .map(|img| {
+                let px = (img.width() as usize) * (img.height() as usize) * 4;
+                px + px / 3
+            })
+            .sum();
+
+        // TEXT-ATLAS RESIDUAL (diagnostic): whatever Skia holds beyond the three
+        // known pools — text MSDF/SkParagraph atlases + Skia internals. Saturating
+        // sub clamps at 0 when the known-pool estimate exceeds Skia's packed bytes.
+        let text_atlas_residual =
+            resource_bytes.saturating_sub(tile_est + instance_est + image_est);
+
+        crate::metrics::VramReport {
+            resource_count,
+            resource_bytes,
+            purgeable_bytes,
+            tile_est,
+            instance_est,
+            image_est,
+            text_atlas_residual,
+        }
+    }
 }
 
 /// The canonical run→font alias. MUST match the TS `fontAlias` in registerFont.ts.
