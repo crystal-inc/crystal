@@ -39,6 +39,11 @@ const RenderCoreEngineSpikeScreen = lazy(() =>
     default: m.RenderCoreEngineSpikeScreen,
   })),
 );
+const ShadowSsimSpikeScreen = lazy(() =>
+  import('@/features/editor/spike/ShadowSsimSpikeScreen').then((m) => ({
+    default: m.ShadowSsimSpikeScreen,
+  })),
+);
 import { AiDevPanel } from '@repo/ai/devPanel';
 import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
 import { WorkspacePrefsSchema } from '@repo/ai/experiments/autocomplete/schemas';
@@ -98,6 +103,12 @@ function AppRoutes() {
       return (
         <Suspense fallback={null}>
           <RenderCoreEngineSpikeScreen />
+        </Suspense>
+      );
+    case 'spike-shadow-ssim':
+      return (
+        <Suspense fallback={null}>
+          <ShadowSsimSpikeScreen />
         </Suspense>
       );
     case 'picker':

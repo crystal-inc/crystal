@@ -25,6 +25,10 @@
     "./render-core/registerFont": "./src/render-core/registerFont.ts",
     "./render-core/RenderCoreCanvasEngine": "./src/render-core/RenderCoreCanvasEngine.ts",
     "./render-core/ChromeProducer": "./src/render-core/ChromeProducer.ts",
+    "./render-core/ssim": "./src/render-core/ssim.ts",
+    "./render-core/parityAttribution": "./src/render-core/parityAttribution.ts",
+    "./render-core/projectNodeBoxes": "./src/render-core/projectNodeBoxes.ts",
+    "./render-core/shadowCorpus": "./src/render-core/shadowCorpus.ts",
     "./render-core/generated/deltaLayoutV2": "./src/render-core/generated/deltaLayoutV2.ts"
   },
   "scripts": {

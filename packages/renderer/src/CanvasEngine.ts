@@ -1,4 +1,4 @@
-import { Application, Container, GraphicsContextSystem, GlobalResourceRegistry } from 'pixi.js';
+import { Application, Container, GraphicsContextSystem, GlobalResourceRegistry, Rectangle } from 'pixi.js';
 import type { CanvasStateProvider } from './types';
 import type { EngineContext } from './core/EnginePlugin';
 import type { PresenceProvider } from './core/PresenceProvider';
@@ -383,6 +383,42 @@ export class CanvasEngine {
     this.dirtyTracker?.markAll();
     this.scheduler.invalidate();
     this.wake();
+  }
+
+  /**
+   * VERIFICATION-ONLY (Task 9c.1 shadow-SSIM harness). Force a synchronous full
+   * render of the current scene, then extract the painted stage as a tightly-
+   * packed RGBA8888 device-pixel buffer (top-left origin, row-major). Used by the
+   * dual-render parity harness to SSIM-diff the PixiJS frame against render-core's
+   * — the PixiJS reference capture. Returns `null` before `init()` completes.
+   *
+   * NOT a production path: the render-on-demand loop never calls this. It marks
+   * the scene dirty + renders inline so the extract sees the up-to-date frame
+   * (PixiJS's `extract` re-renders the target into an offscreen RT, so it does not
+   * depend on `preserveDrawingBuffer` of the on-screen canvas).
+   */
+  public captureFrame(): {
+    data: Uint8ClampedArray;
+    width: number;
+    height: number;
+  } | null {
+    if (!this.app || !this.context || this.destroyed) return null;
+    // Drain any pending state into a fresh paint so the extract is current.
+    this.dirtyTracker?.markAll();
+    this.scheduler.invalidate();
+    this.renderFrame();
+    // Extract the FULL SCREEN region (not the stage content bbox) so the buffer
+    // is the same device size as the render-core read-back. `extract.pixels`
+    // (synchronous in Pixi 8) renders the target into an offscreen RT and reads
+    // it back — independent of on-screen drawing-buffer preservation. The `frame`
+    // is in renderer CSS units; the returned buffer is device-pixel sized
+    // (frame × resolution), RGBA8888, top-left origin.
+    const screen = this.app.renderer.screen;
+    const { pixels, width, height } = this.app.renderer.extract.pixels({
+      target: this.app.stage,
+      frame: new Rectangle(0, 0, screen.width, screen.height),
+    });
+    return { data: Uint8ClampedArray.from(pixels), width, height };
   }
 
   destroy(): void {

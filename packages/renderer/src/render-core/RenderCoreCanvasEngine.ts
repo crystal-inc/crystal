@@ -422,7 +422,7 @@ export class RenderCoreCanvasEngine {
   pushViewport(): void {
     if (!this.core || !this.canvas || !this.context) return;
     const { x, y, scale } = this.context.state.getViewport();
-    this.core.setViewport(x, y, scale, this.canvas.width, this.canvas.height, this.dpr);
+    this.pushCamera(x, y, scale);
   }
 
   /**
@@ -432,11 +432,27 @@ export class RenderCoreCanvasEngine {
    * Closes over the canvas size + dpr; the system supplies the camera triple.
    */
   get viewportSink(): (x: number, y: number, scale: number) => void {
-    return (x, y, scale) => {
-      if (this.core && this.canvas) {
-        this.core.setViewport(x, y, scale, this.canvas.width, this.canvas.height, this.dpr);
-      }
-    };
+    return (x, y, scale) => this.pushCamera(x, y, scale);
+  }
+
+  /**
+   * Push a camera triple to render-core, converting the viewport's SCREEN-CSS pan
+   * into render-core's WORLD-space pan. The `ViewportState.x/y` the provider holds
+   * is a SCREEN-pixel translation — the PixiJS engine applies it verbatim as the
+   * content container's `position.set(x, y)` (device pan `x·dpr` under the dpr
+   * resolution). render-core's `set_viewport` instead takes pan in WORLD units
+   * (`Viewport.tx/ty`), and composes the on-screen translation as `tx·scale·dpr`
+   * at blit time. So to land the same device translation the screen pan must be
+   * divided by `scale`: `tx = x / scale` ⇒ `tx·scale·dpr = x·dpr`. Without this
+   * the two renderers' content diverges by a factor of `scale` on every pan — the
+   * exact misalignment the 9c.1 shadow-SSIM harness surfaced. A non-positive
+   * scale guards to a 0 pan (degenerate; the camera is unusable anyway).
+   */
+  private pushCamera(x: number, y: number, scale: number): void {
+    if (!this.core || !this.canvas) return;
+    const worldTx = scale > 0 ? x / scale : 0;
+    const worldTy = scale > 0 ? y / scale : 0;
+    this.core.setViewport(worldTx, worldTy, scale, this.canvas.width, this.canvas.height, this.dpr);
   }
 
   public getLocalScene(): LocalScene | null {

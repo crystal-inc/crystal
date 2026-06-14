@@ -13,7 +13,8 @@ type Route =
   | { screen: 'spike-caret' }
   | { screen: 'spike-chrome' }
   | { screen: 'spike-integration' }
-  | { screen: 'spike-rendercore-engine' };
+  | { screen: 'spike-rendercore-engine' }
+  | { screen: 'spike-shadow-ssim' };
 
 interface RoutePattern {
   match: (path: string) => Route | null;
@@ -47,6 +48,13 @@ const routePatterns: RoutePattern[] = [
       path === '/spike-rendercore-engine' ? { screen: 'spike-rendercore-engine' } : null,
     toPath: (route) =>
       route.screen === 'spike-rendercore-engine' ? '/spike-rendercore-engine' : null,
+  },
+  // Dev-only phase-9 9c.1 shadow render + SSIM dual-render parity harness.
+  {
+    match: (path) =>
+      path === '/spike-shadow-ssim' ? { screen: 'spike-shadow-ssim' } : null,
+    toPath: (route) =>
+      route.screen === 'spike-shadow-ssim' ? '/spike-shadow-ssim' : null,
   },
   // Dev-only tiling-renderer spike (D.6) — must match before the editor pattern.
   {
