@@ -135,6 +135,13 @@ export function IntegrationSpikeScreen() {
     let bridge: PresenceModifierBridge | null = null;
     let page2Id: string | null = null;
 
+    // Task 9b.3 context-loss observability: the lost/restore handlers bump these
+    // so scenario (d) can assert the loss was HANDLED (the loop paused) rather
+    // than silently no-op'd into a black canvas.
+    let contextLostCount = 0;
+    let contextRestoredCount = 0;
+    let lastReinitOk: boolean | null = null;
+
     const camera: Camera = { x: 0, y: 0, scale: 0.25 };
 
     const global: IntegrationGlobal = { ready: false, nodeCount: 0, results: {} };
@@ -169,8 +176,24 @@ export function IntegrationSpikeScreen() {
      * overlay for this frame (null = idle). Returns the wall-clock ms of the
      * per-frame work (the number the gate cares about).
      */
+    /**
+     * The context-RESTORE re-upload path (Task 9b.3). The fresh `RenderState`
+     * (built by `reinit_gl`) has empty pools — re-bulk-apply the whole scene,
+     * re-push viewport + chrome, and render one frame. This is the SAME work a
+     * page-switch does (serializeBulk → applyDeltas), reused for recovery.
+     */
+    const reapplyScene = (): void => {
+      if (!core || !serializer) return;
+      core.applyDeltas(serializer.serializeBulk());
+      pushViewport();
+      pushChrome();
+      core.render(performance.now(), RENDER_BUDGET_MS);
+    };
+
     const renderFrame = (presence: GesturePresence | null): number => {
-      if (!core || !serializer) return 0;
+      // While the WebGL context is lost, `render()` is a silent no-op (NOT a
+      // throw) — skip the whole frame so the loop doesn't spin no-ops.
+      if (!core || !serializer || core.isContextLost()) return 0;
       const t0 = performance.now();
       core.applyDeltas(serializer.serializeIncremental());
       pushViewport();
@@ -376,9 +399,17 @@ export function IntegrationSpikeScreen() {
     };
 
     /**
-     * (d) A1 — forced WebGL context loss mid-drag. Grab the WEBGL_lose_context
-     * extension, call loseContext() mid-drag, then keep rendering a few frames.
-     * OBSERVE: does render() throw / no-op / go black? (Recovery is 9b scope.)
+     * (d) A1 — forced WebGL context loss mid-drag, NOW HANDLED (Task 9b.3). Grab
+     * the WEBGL_lose_context extension, call loseContext() mid-drag, wait for the
+     * browser to dispatch `webglcontextlost`, then confirm the loss was HANDLED:
+     * the loader's `onContextLost` fired (`contextLostCount > 0`), the core
+     * reports `isContextLost()`, and subsequent `renderFrame`s SKIP (no no-op
+     * spins, no throw) instead of silently painting black. The re-init path
+     * (`reinit_gl` + bulk re-apply) is wired to `webglcontextrestored`; the
+     * synthetic `restoreContext()` event is BROWSER-BLOCKED (the 9a finding), so
+     * full visual recovery can't be driven synthetically — the native
+     * construct/drop/reconstruct test (`render_state_reinitializes_after_context_drop`)
+     * is the executable proof the re-init logic itself is correct.
      */
     const runA1 = async () => {
       if (!core || !glCtx) {
@@ -395,8 +426,11 @@ export function IntegrationSpikeScreen() {
       let threw = false;
       let throwMsg = '';
       const ms: number[] = [];
+      const lostBefore = contextLostCount;
 
-      // Drive a few drag frames, lose the context at frame 3, keep going.
+      // Drive a few drag frames, lose the context at frame 3, keep going. The
+      // `webglcontextlost` event dispatches asynchronously, so we wait a frame
+      // after triggering it before checking the handler fired.
       for (let f = 0; f < 8; f++) {
         if (f === 3) {
           try {
@@ -404,6 +438,8 @@ export function IntegrationSpikeScreen() {
           } catch (e) {
             throwMsg = `loseContext threw: ${String(e)}`;
           }
+          // Let the browser dispatch `webglcontextlost` to the loader's handler.
+          await nextFrame();
         }
         const overrides = new Map(
           ids.map((id) => {
@@ -414,6 +450,7 @@ export function IntegrationSpikeScreen() {
         );
         const presence: GesturePresence = { gestureId: 'a1', kind: 'drag', nodeIds: ids, overrides };
         try {
+          // After loss, `renderFrame` returns 0 (skipped) — no no-op spin, no throw.
           ms.push(renderFrame(presence));
         } catch (e) {
           threw = true;
@@ -423,21 +460,27 @@ export function IntegrationSpikeScreen() {
         await nextFrame();
       }
 
-      const contextLost = glCtx.isContextLost();
+      const handledLost = contextLostCount > lostBefore && core.isContextLost();
       const note = threw
-        ? `THREW — ${throwMsg}`
-        : `SILENT — render() did not throw post-loss; isContextLost=${contextLost}, canvas likely black. ${throwMsg}`;
+        ? `UNHANDLED — render threw post-loss: ${throwMsg}`
+        : handledLost
+          ? `HANDLED — webglcontextlost fired (count=${contextLostCount}); render loop PAUSED (isContextLost=${core.isContextLost()}); re-init path wired to webglcontextrestored (reinit_gl + bulk re-apply). Synthetic restoreContext is browser-blocked (9a). ${throwMsg}`
+          : `NOT-OBSERVED — webglcontextlost did not fire (lostCount=${contextLostCount}, isContextLost=${core.isContextLost()}); env may not dispatch the synthetic loss. ${throwMsg}`;
       record({
         name: 'A1 WebGL context-loss mid-drag',
         frames: ms.length,
         p50: Number(percentile([...ms].sort((a, b) => a - b), 50).toFixed(3)),
         p95: Number(percentile([...ms].sort((a, b) => a - b), 95).toFixed(3)),
         max: Number((Math.max(0, ...ms)).toFixed(3)),
-        note: `NEEDS-FIX-FIRST (9b.3 context-loss handler) — ${note}`,
+        note: handledLost ? `HANDLED (9b.3) — ${note}` : `9b.3 — ${note}`,
       });
-      // Try to restore so the rest of the page is usable.
+      // Drive the restore handler so the rest of the page is usable again. (The
+      // browser blocks the synthetic `webglcontextrestored` event — the loader's
+      // visibilitychange/pageshow fallback covers the real silent-kill case.)
       try {
         ext.restoreContext();
+        await nextFrame();
+        console.log(`[integration] A1 restore attempted — restoredCount=${contextRestoredCount}, reinitOk=${lastReinitOk}`);
       } catch {
         // ignore — observation only
       }
@@ -528,7 +571,18 @@ export function IntegrationSpikeScreen() {
     void (async () => {
       try {
         const [loaded, opened] = await Promise.all([
-          loadRenderCore(canvas),
+          loadRenderCore(canvas, {
+            onContextLost: () => {
+              contextLostCount += 1;
+              console.log('[integration] webglcontextlost — paused render loop (no no-op spins)');
+            },
+            onContextRestored: (reinitOk) => {
+              contextRestoredCount += 1;
+              lastReinitOk = reinitOk;
+              console.log(`[integration] webglcontextrestored — reinit_gl ok=${reinitOk}; re-bulk-applying scene`);
+              if (reinitOk) reapplyScene();
+            },
+          }),
           WorkspaceDoc.open({ workspaceId: 'integration-spike', workspaceName: 'integration-spike' }),
         ]);
         if (cancelled) {
@@ -586,6 +640,9 @@ export function IntegrationSpikeScreen() {
     return () => {
       cancelled = true;
       serializer?.dispose();
+      // Release the WebGL context + detach the context-loss listeners so a
+      // StrictMode double-mount / page nav doesn't leak toward the 16-context cap.
+      core?.teardown();
       delete window.__INTEGRATION__;
       delete window.__integrationRun;
       if (doc) void doc.destroy();

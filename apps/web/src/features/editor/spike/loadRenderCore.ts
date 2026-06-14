@@ -83,6 +83,13 @@ export interface RenderCoreModule {
     rotation: number,
     dpr: number,
   ) => void;
+  /**
+   * Re-initialize the core after a WebGL context loss + restore (Task 9b.3).
+   * Drops the dead `RenderState` (releasing the old context's GPU pool) and
+   * builds a fresh one over the CURRENTLY-CURRENT (re-acquired) WebGL2 context.
+   * Returns 0 on success. The caller must re-bulk-apply the scene afterwards.
+   */
+  _reinit_gl: (width: number, height: number) => number;
   // PRODUCTION chrome channel (7a) — push a per-frame chrome buffer (marquee,
   // snap lines, selection, hover, labels, cursors). Empty/zero-len push clears.
   _set_chrome: (ptr: number, len: number) => void;
@@ -178,45 +185,169 @@ export interface LoadedRenderCore {
    * a fresh `DataView` over the live heap each call.
    */
   readFrameMetrics: () => FrameMetricsSnapshot;
+  /**
+   * `true` between a `webglcontextlost` event and a successful restore. While
+   * lost, the WebGL2 context is dead: `render()` would silently no-op (NOT
+   * throw) and the canvas is black. The rAF loop owner MUST check this and SKIP
+   * `render()` (don't spin no-ops) until the restore handler clears it.
+   */
+  isContextLost: () => boolean;
+  /**
+   * Release the WebGL context + the Rust `RenderState` and detach the
+   * context-loss listeners (Task 9b.3). The React unmount calls this so repeated
+   * mount/unmount (StrictMode double-mount, page navigation) never leaks contexts
+   * toward the ~16-per-page browser cap. Idempotent.
+   */
+  teardown: () => void;
+}
+
+/**
+ * Callbacks the loader fires around a WebGL context-loss/restore cycle. The
+ * loader owns the GL re-acquire + `reinit_gl`; the CALLER owns the scene
+ * re-upload (it holds the serializer / doc) — so on restore the loader calls
+ * `onContextRestored`, and the caller must re-bulk-apply the scene, re-push the
+ * viewport/chrome, re-register fonts+assets, and render one frame.
+ */
+export interface RenderCoreCallbacks {
+  /** Fired after a `webglcontextlost` event (the rAF loop should pause). */
+  onContextLost?: () => void;
+  /**
+   * Fired after a `webglcontextrestored` event + a successful `reinit_gl`. The
+   * core has a FRESH, empty `RenderState` — the caller must re-bulk-apply the
+   * scene (`serializeBulk` → `applyDeltas`), re-push viewport/chrome, re-register
+   * fonts/assets, and render. `reinitOk` is false if `reinit_gl` failed (the
+   * re-acquired context couldn't be wrapped) — the caller should surface an error.
+   */
+  onContextRestored?: (reinitOk: boolean) => void;
 }
 
 /**
  * Load the WASM module, bind it to `canvas`'s WebGL2 context, and run `init_gl`.
  * Throws if the GL context can't be acquired or if `init_gl` returns non-zero.
  */
-export async function loadRenderCore(canvas: HTMLCanvasElement): Promise<LoadedRenderCore> {
+export async function loadRenderCore(
+  canvas: HTMLCanvasElement,
+  callbacks: RenderCoreCallbacks = {},
+): Promise<LoadedRenderCore> {
   const createModule = (
     await import('@repo/render-core/dist/render_core.js')
   ).default as unknown as (arg?: Record<string, unknown>) => Promise<RenderCoreModule>;
 
   const module = await createModule();
 
-  const ctx = canvas.getContext('webgl2', {
+  const GL_ATTRS: WebGLContextAttributes = {
     stencil: true, // REQUIRED — Ganesh surface uses 8 stencil bits.
     antialias: false,
     alpha: false,
     depth: false,
     preserveDrawingBuffer: false,
-  });
-  if (!ctx) {
-    throw new Error('Failed to acquire a WebGL2 context (stencil required).');
-  }
+  };
 
-  const handle = module.GL.registerContext(ctx, { majorVersion: 2 });
-  module.GL.makeContextCurrent(handle);
+  /**
+   * Acquire a WebGL2 context from `canvas`, register it with Emscripten's GL
+   * manager, make it current, and run the Rust GL init. `fn` is `'init_gl'` for
+   * the first boot or `'reinit_gl'` after a context loss (the latter drops the
+   * dead `RenderState` first). Throws on a missing context or non-zero init code.
+   */
+  const acquireAndInit = (fn: 'init_gl' | 'reinit_gl'): WebGL2RenderingContext => {
+    const ctx = canvas.getContext('webgl2', GL_ATTRS);
+    if (!ctx) {
+      throw new Error('Failed to acquire a WebGL2 context (stencil required).');
+    }
+    const handle = module.GL.registerContext(ctx, { majorVersion: 2 });
+    module.GL.makeContextCurrent(handle);
+    const rc = module.ccall(fn, 'number', ['number', 'number'], [canvas.width, canvas.height]);
+    if (rc !== 0) {
+      throw new Error(`${fn} returned ${rc} (expected 0).`);
+    }
+    return ctx;
+  };
 
-  const rc = module.ccall(
-    'init_gl',
-    'number',
-    ['number', 'number'],
-    [canvas.width, canvas.height],
-  );
-  if (rc !== 0) {
-    throw new Error(`init_gl returned ${rc} (expected 0).`);
-  }
+  let glContext = acquireAndInit('init_gl');
+  let contextLost = false;
+  let disposed = false;
+
+  /**
+   * WebGL context-loss handler (Task 9b.3). `preventDefault()` is MANDATORY —
+   * without it the browser will NOT fire `webglcontextrestored`. We mark the
+   * core lost (the rAF loop owner skips `render()` while lost — no no-op spins)
+   * and notify the caller to pause.
+   */
+  const onContextLost = (e: Event): void => {
+    e.preventDefault();
+    contextLost = true;
+    callbacks.onContextLost?.();
+  };
+
+  /**
+   * WebGL context-restored handler. The old `glContext` is dead — re-acquire a
+   * fresh one + re-init the Rust core (drops the dead `RenderState`, builds a
+   * fresh one). On success the caller's `onContextRestored` re-bulk-applies the
+   * whole scene (the fresh core has empty pools). A failed re-init reports
+   * `false` so the caller can surface the error.
+   *
+   * NOTE: Emscripten's GL manager may log a burst of `INVALID_OPERATION: delete:
+   * object does not belong to this context` warnings here as it tears down the
+   * DEAD context's tracked GL objects against the NEW context. They are benign —
+   * the fresh context renders correctly (the `reinit_gl` rc-guard + the
+   * subsequent re-apply prove it).
+   */
+  const onContextRestored = (): void => {
+    if (disposed) return;
+    let reinitOk = false;
+    try {
+      glContext = acquireAndInit('reinit_gl');
+      reinitOk = true;
+    } catch {
+      reinitOk = false;
+    }
+    contextLost = false;
+    callbacks.onContextRestored?.(reinitOk);
+  };
+
+  /**
+   * Tab-backgrounding / bfcache recovery (Task 9b.3). A backgrounded or
+   * discarded tab is exactly when a mobile GPU kills the context — and the
+   * browser may NOT have fired `webglcontextlost` for a silent kill. On return
+   * to visibility (or a `pageshow` from bfcache), if the live context reports
+   * lost, drive the restore path explicitly.
+   */
+  const onVisibilityOrShow = (): void => {
+    if (disposed || contextLost) return;
+    if (glContext.isContextLost()) {
+      contextLost = true;
+      callbacks.onContextLost?.();
+      onContextRestored();
+    }
+  };
+
+  canvas.addEventListener('webglcontextlost', onContextLost, false);
+  canvas.addEventListener('webglcontextrestored', onContextRestored, false);
+  document.addEventListener('visibilitychange', onVisibilityOrShow, false);
+  window.addEventListener('pageshow', onVisibilityOrShow, false);
+
+  const teardown = (): void => {
+    if (disposed) return;
+    disposed = true;
+    canvas.removeEventListener('webglcontextlost', onContextLost, false);
+    canvas.removeEventListener('webglcontextrestored', onContextRestored, false);
+    document.removeEventListener('visibilitychange', onVisibilityOrShow, false);
+    window.removeEventListener('pageshow', onVisibilityOrShow, false);
+    // Force-release the GL context (frees it toward the ~16-per-page cap) so a
+    // StrictMode double-mount / page nav doesn't leak. The Rust `RenderState`
+    // is left to be reclaimed when the module is GC'd; the context is the scarce
+    // resource. `WEBGL_lose_context.loseContext()` is the canonical release.
+    try {
+      glContext.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      // best-effort — observation only
+    }
+  };
 
   return {
     module,
+    isContextLost: () => contextLost,
+    teardown,
     drawFrame: (x: number, y: number) => module._draw_frame(x, y),
     applyDeltas: (buf: ArrayBuffer) => {
       const bytes = new Uint8Array(buf);

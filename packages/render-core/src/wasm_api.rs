@@ -69,8 +69,16 @@ impl Clock for MonotonicClock {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn init_gl(width: i32, height: i32) -> i32 {
+/// Build a fresh `RenderState` over the CURRENTLY-CURRENT JS WebGL2 context and
+/// store it in the thread-local `STATE`, REPLACING any existing one. Returns 0 on
+/// success, or a non-zero code identifying the failed build step (1 interface,
+/// 2 context, 3 surface). Shared by `init_gl` (first boot) and `reinit_gl`
+/// (post-context-loss recovery) so the two can never drift in how they wrap the
+/// context. The caller (JS) MUST have made the target context current before
+/// calling — on a `webglcontextrestored` recovery that means re-acquiring a fresh
+/// WebGL2 context, re-registering it with Emscripten's GL manager, and making it
+/// current FIRST.
+fn build_state(width: i32, height: i32) -> i32 {
     // The WebGL context must already exist (created JS-side via Module.canvas / EGL).
     let interface = gpu::gl::Interface::new_load_with(|name| {
         let c = std::ffi::CString::new(name).unwrap();
@@ -111,9 +119,42 @@ pub extern "C" fn init_gl(width: i32, height: i32) -> i32 {
     // sub-budget. The iPad PWA path will swap in `RenderState::with_budget(...,
     // VramBudget::ipad())` once it exists.
     STATE.with(|s| {
+        // Reassigning the `Option` drops the OLD `RenderState` (and with it the
+        // old `DirectContext` + every pooled tile/snapshot surface) BEFORE the new
+        // one is stored — so a re-init never holds two GPU pools at once, and the
+        // dead context's resources are released (no leak toward the 16-context
+        // browser cap). `reinit_gl` additionally clears to `None` first (below) so
+        // the release is fully ordered before the fresh context is even built.
         *s.borrow_mut() = Some(RenderState::new(ctx, screen, viewport));
     });
     0
+}
+
+#[no_mangle]
+pub extern "C" fn init_gl(width: i32, height: i32) -> i32 {
+    build_state(width, height)
+}
+
+/// Re-initialize the core after a WebGL context loss + restore (Task 9b.3). The
+/// browser fires `webglcontextrestored` only AFTER the page called
+/// `preventDefault()` on the `webglcontextlost` event; the JS handler then
+/// re-acquires a fresh WebGL2 context, re-registers + makes it current, and calls
+/// this. We FIRST drop the dead `RenderState` (its `DirectContext` + tile/snapshot
+/// pools are wrapping now-invalid GL objects), releasing the old context's GPU
+/// resources, THEN build a fresh `RenderState` over the restored context. The new
+/// state has empty pools/caches — the JS side follows this with a BULK re-apply
+/// (`serializeBulk` → `apply_deltas`, the page-switch path) to re-upload the whole
+/// scene, plus a font/asset re-register. Returns the same codes as `init_gl`
+/// (0 = ok). Metal never loses its context, so this path is web-only.
+#[no_mangle]
+pub extern "C" fn reinit_gl(width: i32, height: i32) -> i32 {
+    // Release the dead state FIRST so we never momentarily hold the old + new GPU
+    // pools, and so the old context's resources are freed before the new context
+    // is wrapped (ordered teardown).
+    STATE.with(|s| {
+        *s.borrow_mut() = None;
+    });
+    build_state(width, height)
 }
 
 /// Legacy GL smoke (kept for the D.4 browser harness): draw a blue square.

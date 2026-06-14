@@ -1043,7 +1043,7 @@ mod render_state_native {
 
     use skia_safe::{
         gpu::{self, mtl, Budgeted, SurfaceOrigin},
-        AlphaType, ColorType, ImageInfo,
+        AlphaType, ColorType, ImageInfo, Surface,
     };
 
     use render_core::delta::generated_layout_v2::{
@@ -1153,6 +1153,100 @@ mod render_state_native {
         assert!(
             matches!(frame, FrameType::Full | FrameType::Partial),
             "the lifted render loop ran natively and returned a frame outcome"
+        );
+    }
+
+    /// Build a fresh native Metal GPU context + offscreen target surface. The
+    /// native analog of the WebGL re-acquire after a context-loss event: each call
+    /// stands up an INDEPENDENT context with its own GPU resource pool. Returns
+    /// `None` when no Metal device is available (headless CI).
+    fn fresh_metal_context() -> Option<(gpu::DirectContext, Surface)> {
+        let device = MTLCreateSystemDefaultDevice()?;
+        let command_queue = device
+            .newCommandQueue()
+            .expect("unable to create command queue");
+        let backend = unsafe {
+            mtl::BackendContext::new(
+                Retained::as_ptr(&device) as mtl::Handle,
+                Retained::as_ptr(&command_queue) as mtl::Handle,
+            )
+        };
+        let mut ctx =
+            gpu::direct_contexts::make_metal(&backend, None).expect("make_metal direct context");
+        let image_info = ImageInfo::new((SIZE, SIZE), ColorType::RGBA8888, AlphaType::Premul, None);
+        let screen = gpu::surfaces::render_target(
+            &mut ctx,
+            Budgeted::Yes,
+            &image_info,
+            None,
+            SurfaceOrigin::TopLeft,
+            None,
+            false,
+            None,
+        )
+        .expect("offscreen metal render target");
+        Some((ctx, screen))
+    }
+
+    /// Task 9b.3 proof: the re-init path the WebGL `webglcontextrestored` handler
+    /// drives is sound natively — construct → drive a frame → DROP (frees the dead
+    /// GPU pool, the teardown the wasm `reinit_gl` performs) → reconstruct a FRESH
+    /// `RenderState` over a NEW context+surface → bulk re-apply → render again.
+    ///
+    /// This is the platform-independent half of the fix: `reinit_gl` (wasm) does
+    /// exactly this — replaces the thread-local `STATE` with a fresh `RenderState`,
+    /// releasing the old one's `DirectContext` + tile/snapshot pools. The browser
+    /// `restoreContext` event is synthetically BLOCKED (the 9a finding), so this
+    /// native template is the executable proof that the re-init logic itself
+    /// (fresh state over a fresh context renders a frame) is correct.
+    #[test]
+    fn render_state_reinitializes_after_context_drop() {
+        let Some((ctx, screen)) = fresh_metal_context() else {
+            eprintln!(
+                "render_state_reinitializes_after_context_drop: no system-default Metal device \
+                 available; skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
+        let viewport = Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+
+        // First lifetime: build, apply a scene, render a frame.
+        let mut state = RenderState::new(ctx, screen, viewport);
+        state.apply_deltas(&tiny_scene_delta());
+        state.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+        let clock = InstantClock {
+            start: Instant::now(),
+        };
+        let first = state.render(16.0, &clock);
+        assert!(matches!(first, FrameType::Full | FrameType::Partial));
+
+        // CONTEXT LOSS: drop the RenderState — frees its DirectContext + every
+        // pooled tile/snapshot surface (the dead-GPU-object teardown). After this
+        // the old context's resources are released (no leak toward the 16-context
+        // cap on web).
+        drop(state);
+
+        // RE-INIT: a brand-new context + surface (the re-acquired WebGL2 context),
+        // a fresh RenderState with empty pools/caches, then the BULK re-apply
+        // (the whole scene re-uploads — the page-switch path) + a render.
+        let (ctx2, screen2) =
+            fresh_metal_context().expect("re-acquire a fresh Metal context after drop");
+        let mut state2 = RenderState::new(ctx2, screen2, viewport);
+        state2.apply_deltas(&tiny_scene_delta());
+        state2.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+        let clock2 = InstantClock {
+            start: Instant::now(),
+        };
+        let second = state2.render(16.0, &clock2);
+        assert!(
+            matches!(second, FrameType::Full | FrameType::Partial),
+            "a fresh RenderState over a re-acquired context renders a frame (re-init works)"
         );
     }
 }
