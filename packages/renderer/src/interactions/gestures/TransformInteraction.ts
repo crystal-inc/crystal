@@ -16,7 +16,8 @@ import { getNodeAutoLayout } from '@repo/engine/layout';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { NodeTransformOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
-import type { SelectionHit } from '../../rendering/SelectionRenderer';
+import { hitTestHandles, type SelectionHit } from '../helpers/chromeHitTest';
+import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
 import type { SnapRenderer } from '../../rendering/SnapRenderer';
 import { hasMod } from '@repo/shared';
 import { isKey } from '../../shortcuts/matching';
@@ -80,18 +81,31 @@ export class TransformInteraction implements CanvasInteraction {
   private readonly context: SharedEngineContext;
   constructor(context: SharedEngineContext) { this.context = context; }
 
-  private getSelectionRenderer() {
-    // The `'selection'` plugin name is shared by the PixiJS `SelectionRenderer`
-    // (which owns handle hit-testing) AND the `SelectionHandler` interaction.
-    // Under the PixiJS engine the renderer wins the map; under the forked
-    // render-core engine (no rendering layer) only the handler registers, which
-    // lacks `hitTestHandles` — so duck-type the method before trusting it. A
-    // missing renderer disables handle-drag (correct: render-core's chrome owns
-    // handle hit-testing in a follow-up), the gesture just isn't grabbed here.
-    const plugin = this.context.getPlugin<{ hitTestHandles?: (x: number, y: number) => SelectionHit }>('selection');
-    return plugin && typeof plugin.hitTestHandles === 'function'
-      ? (plugin as { hitTestHandles(x: number, y: number): SelectionHit })
-      : undefined;
+  /**
+   * Render-AGNOSTIC handle hit-test: build the selection's screen-space handle +
+   * rotate-corner geometry from the engine context (the SAME effective transforms
+   * the chrome pass draws) and pick the handle / rotate arc under the screen point.
+   *
+   * Replaces the old `getPlugin('selection').hitTestHandles(...)` path, which only
+   * worked under the PixiJS engine (where `SelectionRenderer` registered the
+   * `'selection'` plugin AND stored the handle geometry as a draw side effect).
+   * Under the forked render-core engine the `'selection'` plugin is the
+   * `SelectionHandler` (no `hitTestHandles`), so handle-grab silently never started.
+   * Sourcing the geometry here makes handle-grab work on BOTH backends.
+   */
+  private hitTestSelectionHandles(screenX: number, screenY: number): SelectionHit {
+    const { selectedIds, hoveredId } = this.context.state.getSelection();
+    if (selectedIds.size === 0) return null;
+    const geometry = buildSelectionHitGeometry({
+      selectedIds,
+      graph: this.context.state.getGraph(),
+      presence: this.context.presence,
+      worldTransformCache: this.context.worldTransformCache,
+      viewport: this.context.state.getViewport(),
+      editingNodeId: this.context.state.getEditingState().nodeId,
+      hoveredId,
+    });
+    return hitTestHandles(screenX, screenY, geometry);
   }
 
   private getCursorManager() {
@@ -104,9 +118,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     const screenX = e.clientX - canvasRect.left;
     const screenY = e.clientY - canvasRect.top;
-    const selectionRenderer = this.getSelectionRenderer();
-    if (!selectionRenderer) return false;
-    const hit = selectionRenderer.hitTestHandles(screenX, screenY);
+    const hit = this.hitTestSelectionHandles(screenX, screenY);
     if (!hit) return false;
 
     const graph = this.context.state.getGraph();
@@ -484,12 +496,9 @@ export class TransformInteraction implements CanvasInteraction {
       return;
     }
 
-    const selectionRenderer = this.getSelectionRenderer();
-    if (!selectionRenderer) return;
-
     const screenX = e.clientX - canvasRect.left;
     const screenY = e.clientY - canvasRect.top;
-    const hit = selectionRenderer.hitTestHandles(screenX, screenY);
+    const hit = this.hitTestSelectionHandles(screenX, screenY);
 
     if (hit?.type === 'handle') {
       cursorManager?.setTemporary(HANDLE_CURSORS[hit.position]);

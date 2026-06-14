@@ -34,6 +34,7 @@ export {
   type RenderCoreHandle,
 } from './render-core/RenderCoreCanvasEngine';
 export { ChromeProducer } from './render-core/ChromeProducer';
+export { SnapGuideStore } from './render-core/SnapGuideStore';
 export type { ViewportSink } from './systems/ViewportManager';
 
 // Layers

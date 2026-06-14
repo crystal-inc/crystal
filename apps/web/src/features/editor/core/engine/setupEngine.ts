@@ -4,6 +4,7 @@ import {
   type RenderCoreHandle,
   ViewportManager,
   CursorManager,
+  SnapGuideStore,
   NavigationHandler,
   CreationHandler,
   ClipboardHandler,
@@ -132,6 +133,11 @@ export function createRenderCoreEngine(
   engine.systems.register(new AutoLayoutSystem());
   engine.systems.register(new TextAutoResizeSystem());
   engine.systems.register(new ComponentSetResizer());
+  // SnapGuideStore: the backend-neutral 'snap' plugin. Under PixiJS the SnapRenderer
+  // holds + draws the guides; the fork has no rendering layer, so this state-only
+  // store receives the gestures' `setGuides`/`clearGuides` (unchanged call sites)
+  // and ChromeProducer reads them back via `getGuides()` for the chrome channel.
+  engine.systems.register(new SnapGuideStore());
 
   // Interaction handlers — identical set; the eyedropper reads the Skia surface.
   engine.interactions.register(new NavigationHandler());
