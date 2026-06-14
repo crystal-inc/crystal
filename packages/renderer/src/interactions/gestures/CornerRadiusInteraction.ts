@@ -1,5 +1,5 @@
 import type { Point } from '@repo/engine/geometry';
-import type { EngineContext } from '../../core/EnginePlugin';
+import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { NodeTransformOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import type { CornerIndex, CornerRadiusHit } from '../../rendering/CornerRadiusRenderer';
@@ -33,8 +33,8 @@ export class CornerRadiusInteraction implements CanvasInteraction {
   private cursorSet = false;
   isActive = false;
 
-  private readonly context: EngineContext;
-  constructor(context: EngineContext) { this.context = context; }
+  private readonly context: SharedEngineContext;
+  constructor(context: SharedEngineContext) { this.context = context; }
 
   private getCornerRadiusRenderer() {
     return this.context.getPlugin<{ hitTest(x: number, y: number): CornerRadiusHit | null }>('cornerRadius');

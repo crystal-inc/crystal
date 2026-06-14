@@ -1,7 +1,7 @@
 import { getAutoLayoutConfig, hasComponent, type NodeComponents } from '@repo/engine/nodes';
 import { resolveAutoLayout, type LayoutChildInput } from '@repo/engine/layout';
 import type { LayoutConfig } from '@repo/engine/layout';
-import type { EngineContext } from '../core/EnginePlugin';
+import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { DirtyFlags } from '../types';
 import type { EngineSystem } from './SystemLayer';
 
@@ -30,10 +30,10 @@ const ALL_SENTINEL = '__all__';
  */
 export class AutoLayoutSystem implements EngineSystem {
   readonly name = 'autoLayout';
-  private context!: EngineContext;
+  private context!: SharedEngineContext;
   private lastVersion = -1;
 
-  init(context: EngineContext): void {
+  init(context: SharedEngineContext): void {
     this.context = context;
   }
 

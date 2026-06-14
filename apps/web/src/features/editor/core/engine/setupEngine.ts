@@ -1,5 +1,7 @@
 import {
   CanvasEngine,
+  RenderCoreCanvasEngine,
+  type RenderCoreHandle,
   ViewportManager,
   CursorManager,
   NavigationHandler,
@@ -95,6 +97,53 @@ export function createEngine(): CanvasEngine {
   engine.interactions.register(new KeyboardHandler());
   engine.interactions.register(new ClipboardHandler());
   engine.interactions.register(new EyedropperHandler());
+
+  return engine;
+}
+
+/**
+ * Assemble the forked `RenderCoreCanvasEngine` (the flip's render-core renderer)
+ * with the SAME systems + interaction handlers as the PixiJS engine — minus the
+ * `rendering/` PixiJS layer (render-core paints from the delta + chrome +
+ * presence). Two plugins are wired for the render-core backend:
+ *   - `ViewportManager(engine.viewportSink)` — pushes `set_viewport` instead of
+ *     mutating a Pixi container transform,
+ *   - `EyedropperHandler(core.samplePixel)` — reads the picked pixel off the
+ *     Skia surface instead of the PixiJS `extract`.
+ *
+ * The host (`useCanvasEngine` / the validation route) loads render-core + creates
+ * the GL canvas, then passes the handle here. The flip flag (`engineFlip.ts`)
+ * selects between this and `createEngine` at construction.
+ */
+export function createRenderCoreEngine(
+  core: RenderCoreHandle & { samplePixel: (x: number, y: number) => { r: number; g: number; b: number; a: number } | null },
+  canvas: HTMLCanvasElement,
+): RenderCoreCanvasEngine {
+  const engine = new RenderCoreCanvasEngine(core, canvas);
+
+  // Systems — same registration ORDER as the PixiJS engine. LodSystem first so
+  // ctx.lodFlags is current before the delta serializes; SpatialIndexSystem next
+  // (hit-test candidate pre-filtering); ViewportManager wired to the render-core
+  // viewport sink.
+  engine.systems.register(new LodSystem());
+  engine.systems.register(new SpatialIndexSystem());
+  engine.systems.register(new ViewportManager(engine.viewportSink));
+  engine.systems.register(new CursorManager());
+  engine.systems.register(new AutoLayoutSystem());
+  engine.systems.register(new TextAutoResizeSystem());
+  engine.systems.register(new ComponentSetResizer());
+
+  // Interaction handlers — identical set; the eyedropper reads the Skia surface.
+  engine.interactions.register(new NavigationHandler());
+  engine.interactions.register(new CreationHandler());
+  engine.interactions.register(new PenCreationHandler());
+  engine.interactions.register(new PencilCreationHandler());
+  engine.interactions.register(new SelectionHandler());
+  engine.interactions.register(new KeyboardHandler());
+  engine.interactions.register(new ClipboardHandler());
+  engine.interactions.register(
+    new EyedropperHandler((x, y) => core.samplePixel(x, y)),
+  );
 
   return engine;
 }

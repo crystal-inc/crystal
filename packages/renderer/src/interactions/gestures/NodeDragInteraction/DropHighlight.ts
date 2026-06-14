@@ -1,5 +1,5 @@
 import { getParentingConfig } from '@repo/engine/nodes';
-import type { EngineContext } from '../../../core/EnginePlugin';
+import type { SharedEngineContext } from '../../../core/EnginePlugin';
 
 /**
  * Thin wrapper around `state.setDropTargetFrame` that filters out targets
@@ -8,9 +8,9 @@ import type { EngineContext } from '../../../core/EnginePlugin';
  * the gesture owns the state machine, this just renders its output.
  */
 export class DropHighlight {
-  private readonly context: EngineContext;
+  private readonly context: SharedEngineContext;
 
-  constructor(context: EngineContext) {
+  constructor(context: SharedEngineContext) {
     this.context = context;
   }
 

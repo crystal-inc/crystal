@@ -13,7 +13,7 @@ import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geom
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import { hasComponent, roundTransform } from '@repo/engine/nodes';
 import { getNodeAutoLayout } from '@repo/engine/layout';
-import type { EngineContext } from '../../core/EnginePlugin';
+import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { NodeTransformOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import type { SelectionHit } from '../../rendering/SelectionRenderer';
@@ -77,11 +77,21 @@ export class TransformInteraction implements CanvasInteraction {
     this.applyTransform(e);
   };
 
-  private readonly context: EngineContext;
-  constructor(context: EngineContext) { this.context = context; }
+  private readonly context: SharedEngineContext;
+  constructor(context: SharedEngineContext) { this.context = context; }
 
   private getSelectionRenderer() {
-    return this.context.getPlugin<{ hitTestHandles(x: number, y: number): SelectionHit }>('selection');
+    // The `'selection'` plugin name is shared by the PixiJS `SelectionRenderer`
+    // (which owns handle hit-testing) AND the `SelectionHandler` interaction.
+    // Under the PixiJS engine the renderer wins the map; under the forked
+    // render-core engine (no rendering layer) only the handler registers, which
+    // lacks `hitTestHandles` — so duck-type the method before trusting it. A
+    // missing renderer disables handle-drag (correct: render-core's chrome owns
+    // handle hit-testing in a follow-up), the gesture just isn't grabbed here.
+    const plugin = this.context.getPlugin<{ hitTestHandles?: (x: number, y: number) => SelectionHit }>('selection');
+    return plugin && typeof plugin.hitTestHandles === 'function'
+      ? (plugin as { hitTestHandles(x: number, y: number): SelectionHit })
+      : undefined;
   }
 
   private getCursorManager() {

@@ -1,5 +1,5 @@
 import { hasComponent } from '@repo/engine/nodes';
-import type { EngineContext } from '../core/EnginePlugin';
+import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
 import { layoutTextDoc } from '../shapes/text/layout';
 import { logicalToPhysical } from '../shapes/text/logicalToPhysical';
@@ -60,10 +60,10 @@ function logicalSizeToPhysicalSize(
  */
 export class TextAutoResizeSystem implements EngineSystem {
   readonly name = 'textAutoResize';
-  private context!: EngineContext;
+  private context!: SharedEngineContext;
   private lastVersion = -1;
 
-  init(context: EngineContext): void {
+  init(context: SharedEngineContext): void {
     this.context = context;
   }
 

@@ -1,4 +1,4 @@
-import type { EngineContext } from '../../core/EnginePlugin';
+import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { MIN_SCALE, MAX_SCALE, ZOOM_SENSITIVITY } from '../../config';
@@ -32,7 +32,7 @@ export class NavigationHandler extends BaseInputHandler {
     return this.context.getPlugin<CursorManager>('cursorManager');
   }
 
-  init(context: EngineContext): void {
+  init(context: SharedEngineContext): void {
     super.init(context);
 
     this.unsubKeyDown = context.keyboard.onKeydown((e: KeyboardEvent) => {

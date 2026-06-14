@@ -34,6 +34,11 @@ const IntegrationSpikeScreen = lazy(() =>
     default: m.IntegrationSpikeScreen,
   })),
 );
+const RenderCoreEngineSpikeScreen = lazy(() =>
+  import('@/features/editor/spike/RenderCoreEngineSpikeScreen').then((m) => ({
+    default: m.RenderCoreEngineSpikeScreen,
+  })),
+);
 import { AiDevPanel } from '@repo/ai/devPanel';
 import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
 import { WorkspacePrefsSchema } from '@repo/ai/experiments/autocomplete/schemas';
@@ -87,6 +92,12 @@ function AppRoutes() {
       return (
         <Suspense fallback={null}>
           <IntegrationSpikeScreen />
+        </Suspense>
+      );
+    case 'spike-rendercore-engine':
+      return (
+        <Suspense fallback={null}>
+          <RenderCoreEngineSpikeScreen />
         </Suspense>
       );
     case 'picker':
