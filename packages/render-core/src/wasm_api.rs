@@ -27,6 +27,7 @@ use skia_safe::gpu;
 // NOTE: this module is compiled into the BINARY crate (`src/main.rs`), which
 // references the library crate by name (`render_core`), NOT as `crate::`. See
 // the comment in main.rs for why wasm_api lives in the bin.
+use render_core::metrics::frame_metrics;
 use render_core::render::engine::RenderState;
 use render_core::render::paint::save_layer_count;
 use render_core::render::{Clock, FrameType, Viewport};
@@ -328,6 +329,118 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
 #[no_mangle]
 pub extern "C" fn saved_layer_count() -> u32 {
     save_layer_count()
+}
+
+// ──────────────────── FRAME-METRICS + VRAM READ-BACK (8a.3) ──────────────────
+//
+// The WASM/WebGL VALIDATION surface for the phase-8 measurement harness. The
+// PRIMARY surface is the native Metal `examples/bench.rs` (NDJSON over a fixed
+// camera script); this export lets the SAME per-frame numbers be read back in
+// the browser (the real deployment target) so the wasm path is diffable against
+// the native-tuned baselines. The spike HUD polls it AFTER each `render`.
+//
+// It packs `frame_metrics()` (the 13 per-frame counters, reset at frame start by
+// `RenderState::render`) PLUS `state.vram_report()` (the GROUND-TRUTH Skia
+// resource-cache numbers + the per-pool attributed estimate) into ONE fixed-size
+// static buffer, returned by pointer (the same pointer-out-of-wasm convention as
+// `spike_caret_rect` / `text_extents`). The JS side reads `FRAME_METRICS_BYTES`
+// bytes off the heap and parses the layout below (mirrored by
+// `FrameMetricsSnapshot.ts`'s `parseFrameMetrics`).
+//
+// BYTE LAYOUT (all little-endian; the field order + types are LOAD-BEARING — the
+// TS parser mirrors them EXACTLY). Counts are `u32`; byte figures (which can run
+// to hundreds of MiB) are `f64` so they never truncate:
+//
+//   off  type  field
+//   ───  ────  ─────────────────────────────────────────────
+//     0  u32   frame_type               (0 Full, 1 Partial)
+//     4  u32   tiles_painted
+//     8  u32   tiles_pending_remaining
+//    12  u32   cache_hits
+//    16  u32   cache_misses
+//    20  u32   tiles_rerastered
+//    24  u32   evictions
+//    28  u32   save_layers
+//    32  u32   effect_rebakes
+//    36  u32   paint_walk_nodes
+//    40  u32   reindex_active           (0 / 1)
+//    44  u32   image_decodes
+//    48  u32   delta_apply_us
+//    52  u32   vram_resource_count
+//    56  f64   vram_resource_bytes      (the GATE number)
+//    64  f64   vram_purgeable_bytes
+//    72  f64   vram_tile_est
+//    80  f64   vram_instance_est
+//    88  f64   vram_image_est
+//    96  f64   vram_text_atlas_residual
+//   ───
+//   104  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
+
+/// Fixed serialized size of the `read_frame_metrics` buffer (see the layout
+/// table above). 13 `u32` (the FrameMetrics-derived block, frame_type/reindex
+/// widened from `u8`) + `vram_resource_count` `u32` = 14×4 = 56 bytes, then 6
+/// `f64` VRAM byte figures = 48 bytes ⇒ 104.
+const FRAME_METRICS_BYTES: usize = 104;
+
+/// Static return buffer for `read_frame_metrics`. Safe because the core is
+/// single-threaded (one main thread, one render): JS reads the bytes
+/// synchronously before the next `read_frame_metrics` overwrites them.
+static mut FRAME_METRICS_BUF: [u8; FRAME_METRICS_BYTES] = [0; FRAME_METRICS_BYTES];
+
+/// Serialize the LAST `render` frame's `FrameMetrics` + the current
+/// `vram_report()` into the static buffer (layout above) and return its pointer.
+/// JS reads `FRAME_METRICS_BYTES` (104) bytes off the heap and parses them with
+/// `parseFrameMetrics`. Before the first frame / when uninitialized, the metrics
+/// are all-zero and the VRAM numbers reflect an empty resource cache.
+#[no_mangle]
+pub extern "C" fn read_frame_metrics() -> *const u8 {
+    let m = frame_metrics();
+    let v = STATE.with(|s| {
+        s.borrow()
+            .as_ref()
+            .map(|state| state.vram_report())
+            .unwrap_or_default()
+    });
+
+    // Write the packed layout into the static buffer. `&mut *(&raw mut …)` takes
+    // a slice over the mutable static without forming a long-lived reference.
+    let buf = unsafe { &mut *(&raw mut FRAME_METRICS_BUF) };
+    let mut o = 0usize;
+    let mut put_u32 = |buf: &mut [u8; FRAME_METRICS_BYTES], val: u32| {
+        buf[o..o + 4].copy_from_slice(&val.to_le_bytes());
+        o += 4;
+    };
+    put_u32(buf, m.frame_type as u32);
+    put_u32(buf, m.tiles_painted);
+    put_u32(buf, m.tiles_pending_remaining);
+    put_u32(buf, m.cache_hits);
+    put_u32(buf, m.cache_misses);
+    put_u32(buf, m.tiles_rerastered);
+    put_u32(buf, m.evictions);
+    put_u32(buf, m.save_layers);
+    put_u32(buf, m.effect_rebakes);
+    put_u32(buf, m.paint_walk_nodes);
+    put_u32(buf, m.reindex_active as u32);
+    put_u32(buf, m.image_decodes);
+    put_u32(buf, m.delta_apply_us);
+    put_u32(buf, v.resource_count as u32);
+    drop(put_u32);
+
+    let mut put_f64 = |buf: &mut [u8; FRAME_METRICS_BYTES], val: f64| {
+        buf[o..o + 8].copy_from_slice(&val.to_le_bytes());
+        o += 8;
+    };
+    put_f64(buf, v.resource_bytes as f64);
+    put_f64(buf, v.purgeable_bytes as f64);
+    put_f64(buf, v.tile_est as f64);
+    put_f64(buf, v.instance_est as f64);
+    put_f64(buf, v.image_est as f64);
+    put_f64(buf, v.text_atlas_residual as f64);
+    debug_assert_eq!(o, FRAME_METRICS_BYTES);
+
+    // SAFETY: single-threaded; the static outlives the call, JS reads
+    // FRAME_METRICS_BYTES bytes synchronously before the next call overwrites it.
+    (&raw const FRAME_METRICS_BUF) as *const u8
 }
 
 // ─── THROWAWAY phase-5 GATE-2 caret spike ────────────────────────────────────

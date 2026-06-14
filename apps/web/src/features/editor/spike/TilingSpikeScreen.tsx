@@ -20,8 +20,9 @@ import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/DeltaSerializerV2';
+import type { FrameMetricsSnapshot } from '@repo/renderer/render-core/FrameMetricsSnapshot';
 import { loadRenderCore, type LoadedRenderCore } from './loadRenderCore';
-import { FrameSampler, type BenchResult, type FrameSummary } from '../bench/metrics';
+import { FrameSampler, summarizeFrames, type BenchResult, type FrameSummary } from '../bench/metrics';
 import { BENCH_SCENES, buildBenchScene, type BenchSceneId } from '../bench/buildBenchScene';
 import { panPosition, zoomScale } from '../bench/scenarios';
 
@@ -33,6 +34,43 @@ const IDLE_MS = 5_000;
 const PAN_MS = 10_000;
 const ZOOM_MS = 10_000;
 const DRAG_MS = 5_000;
+
+/**
+ * One bench-script camera phase, mirroring `examples/bench.rs`'s `CAMERA_SCRIPT`
+ * so the wasm per-frame numbers are diffable against the native NDJSON. Each
+ * phase holds `holdFrames` frames; `panStepX` / `scaleMul` advance the within-
+ * phase sweep per held frame (same semantics as the native keyframe).
+ */
+interface BenchPhase {
+  phase: string;
+  scale: number;
+  holdFrames: number;
+  panStepX: number;
+  scaleMul: number;
+}
+
+/**
+ * THE bench-script phases, byte-for-byte mirroring the native `CAMERA_SCRIPT`:
+ * cold-idle → warm-idle → pan-sweep → zoom-sweep (0.85^60 ≈ 5e-5 crosses ≥6
+ * ladder bands) → zoom-settle (pinned low so the band differs from the baked
+ * one) → drag. Run over the currently-loaded scene, collecting one
+ * `readFrameMetrics()` per frame for a console NDJSON dump.
+ */
+const BENCH_SCRIPT: readonly BenchPhase[] = [
+  { phase: 'cold-idle', scale: 1.0, holdFrames: 1, panStepX: 0, scaleMul: 1.0 },
+  { phase: 'warm-idle', scale: 1.0, holdFrames: 30, panStepX: 0, scaleMul: 1.0 },
+  { phase: 'pan', scale: 1.0, holdFrames: 60, panStepX: 24.0, scaleMul: 1.0 },
+  { phase: 'zoom', scale: 1.0, holdFrames: 60, panStepX: 0, scaleMul: 0.85 },
+  { phase: 'settle', scale: 0.05, holdFrames: 10, panStepX: 0, scaleMul: 1.0 },
+  { phase: 'drag', scale: 0.05, holdFrames: 30, panStepX: 0, scaleMul: 1.0 },
+];
+
+/** One collected bench-script row: the phase tag + frame timing + the snapshot. */
+interface BenchMetricsRow extends FrameMetricsSnapshot {
+  phase: string;
+  frame: number;
+  ms: number;
+}
 
 function isBenchSceneId(id: string): id is BenchSceneId {
   return id in BENCH_SCENES;
@@ -50,12 +88,100 @@ interface Camera {
   scale: number;
 }
 
+/**
+ * Dump the collected bench-script rows to the console: one NDJSON object per
+ * frame (the SAME field names as `examples/bench.rs`'s `emit_frame_line`, so the
+ * wasm + native streams are diffable), a CSV block, and a per-phase `ms` summary
+ * line via {@link summarizeFrames}. Also stashes the rows on `window` for a
+ * Playwright/manual grab.
+ */
+function dumpBenchRows(scene: string, rows: readonly BenchMetricsRow[]): void {
+  const ndjson = rows
+    .map((r) =>
+      JSON.stringify({
+        scene,
+        frame: r.frame,
+        phase: r.phase,
+        ms: Number(r.ms.toFixed(3)),
+        ft: r.frameType,
+        painted: r.tilesPainted,
+        hits: r.cacheHits,
+        misses: r.cacheMisses,
+        reraster: r.tilesRerastered,
+        evict: r.evictions,
+        walk_nodes: r.paintWalkNodes,
+        save_layers: r.saveLayers,
+        effect_rebakes: r.effectRebakes,
+        image_decodes: r.imageDecodes,
+        reindex: r.reindexActive,
+        pending: r.tilesPendingRemaining,
+        vram_bytes: r.vramResourceBytes,
+        vram_purgeable: r.vramPurgeableBytes,
+        vram_count: r.vramResourceCount,
+        tile_est: r.vramTileEst,
+        inst_est: r.vramInstanceEst,
+        img_est: r.vramImageEst,
+        text_residual: r.vramTextAtlasResidual,
+      }),
+    )
+    .join('\n');
+
+  const csvHeader =
+    'scene,frame,phase,ms,ft,painted,hits,misses,reraster,evict,walk_nodes,save_layers,effect_rebakes,image_decodes,reindex,pending,vram_bytes,vram_purgeable,vram_count,tile_est,inst_est,img_est,text_residual';
+  const csvBody = rows
+    .map((r) =>
+      [
+        scene,
+        r.frame,
+        r.phase,
+        r.ms.toFixed(3),
+        r.frameType,
+        r.tilesPainted,
+        r.cacheHits,
+        r.cacheMisses,
+        r.tilesRerastered,
+        r.evictions,
+        r.paintWalkNodes,
+        r.saveLayers,
+        r.effectRebakes,
+        r.imageDecodes,
+        r.reindexActive,
+        r.tilesPendingRemaining,
+        r.vramResourceBytes,
+        r.vramPurgeableBytes,
+        r.vramResourceCount,
+        r.vramTileEst,
+        r.vramInstanceEst,
+        r.vramImageEst,
+        r.vramTextAtlasResidual,
+      ].join(','),
+    )
+    .join('\n');
+
+  // Per-phase frame-time summary (reuse the bench's percentile helper).
+  const phases = [...new Set(rows.map((r) => r.phase))];
+  const summary = phases.map((phase) => {
+    const ms = rows.filter((r) => r.phase === phase).map((r) => r.ms);
+    return { phase, ...summarizeFrames(ms) };
+  });
+
+  console.log(`[spike-tiling bench] ${scene} — ${rows.length} frames, NDJSON:`);
+  console.log(ndjson);
+  console.log(`[spike-tiling bench] ${scene} — CSV:`);
+  console.log(`${csvHeader}\n${csvBody}`);
+  console.table(summary);
+  (window as unknown as { __TILING_METRICS__?: BenchMetricsRow[] }).__TILING_METRICS__ = [...rows];
+}
+
 export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [status, setStatus] = useState('loading…');
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BenchResult | null>(null);
   const [running, setRunning] = useState(false);
+  // Live per-frame metrics from the last rendered frame (8a.3) — surfaced in the
+  // HUD so the wasm path's painted/hits/walk/vram numbers are eyeballable.
+  const [metrics, setMetrics] = useState<FrameMetricsSnapshot | null>(null);
 
   // Imperative handles populated once the wasm + scene are ready. Held in refs
   // so the HUD RUN handler (a closure that survives renders) can reach them.
@@ -127,6 +253,9 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
         setStatus('ready — init_gl=0, scene drawn');
         console.log(`[spike-tiling] init_gl=0, first frame rendered (frameType=${frameType})`);
       }
+      // Surface the last frame's metrics + VRAM in the HUD (8a.3). Read AFTER
+      // render (the counters are reset at frame start, populated across the frame).
+      setMetrics(core.readFrameMetrics());
       // Partial frame OR invalidated mid-render → render again next frame.
       // Full + clean → sleep (render-on-demand).
       if (frameType === 1 || dirtyRef.current) {
@@ -420,6 +549,69 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
     return summary;
   }
 
+  /**
+   * Replay the SAME fixed camera script as the native `examples/bench.rs` over
+   * the currently-loaded scene, collecting one `readFrameMetrics()` per frame.
+   * Drives `core.render` DIRECTLY per frame (exactly like the native bench's
+   * explicit per-keyframe render), so each captured snapshot maps 1:1 to a
+   * driven frame; the rAF-driven mount loop stays asleep meanwhile (nothing
+   * invalidates). Dumps the rows as NDJSON + CSV to the console so the wasm
+   * numbers are diffable against the native NDJSON, with a per-phase summary line.
+   */
+  async function runBench() {
+    const core = coreRef.current;
+    const canvas = canvasRef.current;
+    const serializer = serializerRef.current;
+    const graph = graphRef.current;
+    if (running || !core || !canvas || !graph || !serializer || !isBenchSceneId(sceneId)) return;
+    setRunning(true);
+    try {
+      const dpr = window.devicePixelRatio;
+      // Drag target: the first root node (the fixtures' id 1 analogue here).
+      const rootId = graph.getRootIds()[0];
+      const dragId = rootId !== undefined ? serializer.internedId(rootId) : undefined;
+
+      const rows: BenchMetricsRow[] = [];
+      let frame = 0;
+      for (const kf of BENCH_SCRIPT) {
+        let tx = 0;
+        let scale = kf.scale;
+        for (let held = 0; held < kf.holdFrames; held++) {
+          // Advance the within-phase sweep (pan / zoom) per held frame — same
+          // ordering as the native keyframe (scale multiplies AFTER the 1st frame).
+          tx += kf.panStepX;
+          if (held > 0) scale *= kf.scaleMul;
+
+          // Drag phase: set the presence overlay BEFORE the frame so its
+          // re-dirtied tiles paint this frame (the warm re-raster path).
+          if (kf.phase === 'drag' && dragId !== undefined) {
+            const d = held * 2.0;
+            core.setModifier(dragId, d, d);
+          }
+
+          core.setViewport(tx, 0, scale, canvas.width, canvas.height, dpr);
+          const wall = performance.now();
+          core.render(performance.now(), RENDER_BUDGET_MS);
+          const ms = performance.now() - wall;
+          rows.push({ phase: kf.phase, frame, ms, ...core.readFrameMetrics() });
+          frame += 1;
+          // Yield to the browser so frames present + the tab stays responsive.
+          await nextFrame();
+        }
+        if (kf.phase === 'drag') core.cleanModifiers();
+      }
+
+      // Restore the interactive camera + wake the mount loop to repaint it.
+      const cam = cameraRef.current;
+      core.setViewport(cam.x, cam.y, cam.scale, canvas.width, canvas.height, dpr);
+      invalidateRef.current();
+
+      dumpBenchRows(sceneId, rows);
+    } finally {
+      setRunning(false);
+    }
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16 }}>
       <div style={{ font: '13px monospace', color: '#222' }}>
@@ -461,14 +653,25 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
         <div style={{ marginBottom: 8 }}>
           tiling: <b>{sceneId}</b>
         </div>
-        <button
-          type="button"
-          onClick={() => void run()}
-          disabled={running || !!error}
-          style={{ marginBottom: 8 }}
-        >
-          {running ? 'Running…' : 'RUN'}
-        </button>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+          <button type="button" onClick={() => void run()} disabled={running || !!error}>
+            {running ? 'Running…' : 'RUN'}
+          </button>
+          <button type="button" onClick={() => void runBench()} disabled={running || !!error}>
+            run bench script
+          </button>
+        </div>
+        {metrics && (
+          <pre style={{ margin: '0 0 8px', lineHeight: 1.4 }} data-spike-metrics>
+            {`frame:    ${metrics.frameType === 0 ? 'Full' : 'Partial'}\n`}
+            {`painted:  ${metrics.tilesPainted}  pending: ${metrics.tilesPendingRemaining}\n`}
+            {`hits:     ${metrics.cacheHits}  misses: ${metrics.cacheMisses}  reraster: ${metrics.tilesRerastered}\n`}
+            {`walk:     ${metrics.paintWalkNodes}  save_layers: ${metrics.saveLayers}  rebakes: ${metrics.effectRebakes}\n`}
+            {`evict:    ${metrics.evictions}  decodes: ${metrics.imageDecodes}  reindex: ${metrics.reindexActive}\n`}
+            {`vram:     ${(metrics.vramResourceBytes / 1_048_576).toFixed(1)} MiB (${metrics.vramResourceCount} res, ${(metrics.vramPurgeableBytes / 1_048_576).toFixed(1)} MiB purgeable)\n`}
+            {`  tile:   ${(metrics.vramTileEst / 1_048_576).toFixed(1)} MiB  inst: ${(metrics.vramInstanceEst / 1_048_576).toFixed(1)} MiB  img: ${(metrics.vramImageEst / 1_048_576).toFixed(1)} MiB`}
+          </pre>
+        )}
         {result && <pre>{JSON.stringify(result, null, 2)}</pre>}
       </div>
     </div>

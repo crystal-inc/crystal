@@ -1,0 +1,86 @@
+import { describe, it, expect } from 'vitest';
+import {
+  parseFrameMetrics,
+  FRAME_METRICS_BYTES,
+  type FrameMetricsSnapshot,
+} from '../../src/render-core/FrameMetricsSnapshot';
+
+/**
+ * Build the exact 104-byte little-endian buffer render-core's
+ * `read_frame_metrics` emits: 14 u32 then 6 f64. Pins the TS parser to the Rust
+ * encoder's byte layout — a field reorder / type change on either side fails here.
+ */
+function buildBuffer(u32: readonly number[], f64: readonly number[]): ArrayBuffer {
+  expect(u32.length).toBe(14);
+  expect(f64.length).toBe(6);
+  const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
+  const view = new DataView(buf);
+  let o = 0;
+  for (const v of u32) {
+    view.setUint32(o, v, true);
+    o += 4;
+  }
+  for (const v of f64) {
+    view.setFloat64(o, v, true);
+    o += 8;
+  }
+  expect(o).toBe(FRAME_METRICS_BYTES);
+  return buf;
+}
+
+describe('parseFrameMetrics', () => {
+  it('decodes a known buffer into every field in order', () => {
+    // Distinct values per slot so a transposed pair would be caught.
+    const buf = buildBuffer(
+      [1, 12, 3, 40, 5, 5, 2, 7, 4, 9000, 1, 6, 1234, 88],
+      [134_217_728, 67_108_864, 1_048_576, 524_288, 262_144, 130_000],
+    );
+
+    const snap = parseFrameMetrics(buf);
+    const expected: FrameMetricsSnapshot = {
+      frameType: 1,
+      tilesPainted: 12,
+      tilesPendingRemaining: 3,
+      cacheHits: 40,
+      cacheMisses: 5,
+      tilesRerastered: 5,
+      evictions: 2,
+      saveLayers: 7,
+      effectRebakes: 4,
+      paintWalkNodes: 9000,
+      reindexActive: 1,
+      imageDecodes: 6,
+      deltaApplyUs: 1234,
+      vramResourceCount: 88,
+      vramResourceBytes: 134_217_728,
+      vramPurgeableBytes: 67_108_864,
+      vramTileEst: 1_048_576,
+      vramInstanceEst: 524_288,
+      vramImageEst: 262_144,
+      vramTextAtlasResidual: 130_000,
+    };
+    expect(snap).toEqual(expected);
+  });
+
+  it('reads VRAM byte figures beyond u32 range without truncation', () => {
+    // 5 GiB resource bytes — would overflow a u32; f64 carries it exactly.
+    const fiveGiB = 5 * 1024 * 1024 * 1024;
+    const buf = buildBuffer(
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      [fiveGiB, 0, 0, 0, 0, 0],
+    );
+    expect(parseFrameMetrics(buf).vramResourceBytes).toBe(fiveGiB);
+  });
+
+  it('decodes an all-zero buffer (pre-first-frame / uninitialized core)', () => {
+    const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
+    const snap = parseFrameMetrics(buf);
+    expect(Object.values(snap).every((v) => v === 0)).toBe(true);
+  });
+
+  it('throws on a short buffer (parser/encoder drift)', () => {
+    expect(() => parseFrameMetrics(new ArrayBuffer(FRAME_METRICS_BYTES - 1))).toThrow(
+      /too short/,
+    );
+  });
+});
