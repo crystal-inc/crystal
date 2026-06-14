@@ -31,18 +31,30 @@
  * samples into the scorecard on `window.__FLIP_GATE__`, mirroring 9c's
  * `window.__SHADOW_SSIM__`. ZERO user risk — dev-only verification route.
  *
- * MEASURED OBSERVATION (first run, this harness): the PACING axis passes cleanly
- * (100% < 16.7ms, 0 Partial, 0 idle frames, real LoAF) — the render-on-demand
- * loop + Partial carve-out behave exactly as designed. The CARET + IME axes
- * currently report FAIL because render-core's text-edit→repaint path in THIS
- * minimal harness does not re-rasterize the text tile (`tilesRerastered === 0`)
- * and the input→paint window measures ~66ms (vs the gesture-axis ~8ms control on
- * the SAME wake path). Whether that is a true engine flip blocker or a
- * harness-integration gap (this minimal provider not replicating the production
- * text-edit wiring the sibling caret-read-back task is finishing) needs the
- * sibling's text-repaint path landed before re-running — the gate is wired to
- * RE-MEASURE, not hand-tuned to pass. The harness + reducers are the artifact;
- * the caret/IME numbers are an honest "not yet" pending the text-repaint path.
+ * MEASURED VERDICT (9d.3 — faithful re-run, ALL FOUR AXES PASS):
+ *   - caret: p50≈8.3 / p95≈9.1 / p99≈9.2ms (gate 20ms), first-frame OK.
+ *   - IME: cjk / dead-key / emoji all PASS (committed === expected + repaint).
+ *   - pacing: 100% < 16.7ms, 0 Partial, 0 idle frames.
+ * The 9d.1 first run reported caret (p95≈69ms, first-frame WRONG) + IME FAIL.
+ * TWO root causes — BOTH real, neither "the engine can't do text":
+ *   1. HARNESS GAP: the minimal `CanvasStateProvider` here never bridged the
+ *      SceneGraph to the engine's wake. Production's `stateProvider.subscribe`
+ *      covers the scene because `attachSceneGraph` bumps `useSceneStore` on every
+ *      `subscribeAll` batch; this harness only `fire()`d on select/viewport pokes.
+ *      So a `setText` wrote the fragment but never woke the render-on-demand loop
+ *      → the engine slept through edits (the ~66ms = the harness's multi-frame
+ *      wait). FIX: bridge `graph.subscribeAll → fire()` (see the init block).
+ *   2. FORK BUG (DeltaSerializerV2 double-drain): `getRecentChangedNodeIds()` is a
+ *      DRAIN-ONCE accumulator. The fork's `DirtyTracker.poll()` drains it, THEN
+ *      `serializeIncremental()` drained it AGAIN — getting an EMPTY set, silently
+ *      dropping every committed edit (text never re-rasterized → first-frame +
+ *      IME repaint false). FIX: the engine hands the tracker's flushed node-id
+ *      set to `serializeIncremental(changedIds)` (single shared drain). This bug
+ *      was latent because drags go through PRESENCE (the bridge), not the
+ *      committed-delta path — the serializer's incremental had never been
+ *      exercised through the fork's DirtyTracker for a real graph edit.
+ * The harness + reducers are unchanged from 9d.1; only the wake wiring (1) lives
+ * here. (2) is a renderer fix. The gate is wired to RE-MEASURE, not hand-tuned.
  */
 import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
@@ -142,6 +154,9 @@ export function FlipGateSpikeScreen() {
 
     let activeGraph: SceneGraph | null = null;
     let activePageId = '';
+    // Wakes the engine on every SceneGraph batch (the production scene-wake
+    // path the minimal provider otherwise omits — see the wiring below).
+    let graphUnsub: (() => void) | null = null;
     let viewport: ViewportState = { x: 0, y: 0, scale: 1 };
     const selectedIds = new Set<string>();
     const subs = new Set<() => void>();
@@ -613,6 +628,23 @@ export function FlipGateSpikeScreen() {
         activeGraph = graph;
         activePageId = page1.id;
 
+        // FAITHFUL WAKE WIRING — the missing link the 9d.1 harness lacked.
+        // Production's `stateProvider.subscribe` covers the scene because
+        // `attachSceneGraph` bumps `useSceneStore` on every `subscribeAll`
+        // batch (see apps/web stateProvider.ts). The minimal provider above
+        // only `fire()`s on select / viewport pokes — so a `setText`
+        // (`ephemeralTransact` → `hydrateTextFragment`) writes the
+        // `Y.XmlFragment` and accumulates the dirty node in the SceneGraph,
+        // but NOTHING wakes the engine's render-on-demand loop. The engine
+        // therefore slept through every text edit, so its DirtyTracker never
+        // polled the changed text node → no tile re-raster → caret/IME
+        // measured a stale (or pathological) input→paint window. Bridging
+        // `graph.subscribeAll` → `fire()` is the production wake path: every
+        // text-doc fragment write now wakes the loop the same frame, the
+        // DirtyTracker polls the changed node, and render-core re-rasterizes
+        // the text tile — exactly what the caret/IME axes measure.
+        graphUnsub = graph.subscribeAll(() => fire());
+
         engine = createRenderCoreEngine(wrapped, canvas);
         engine.init(container, provider, presenceProvider);
 
@@ -636,6 +668,7 @@ export function FlipGateSpikeScreen() {
 
     return () => {
       cancelled = true;
+      graphUnsub?.();
       engine?.destroy();
       core?.teardown();
       delete window.__FLIP_GATE__;
