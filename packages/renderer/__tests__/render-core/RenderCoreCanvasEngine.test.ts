@@ -10,6 +10,7 @@ import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import type { CanvasStateProvider } from '../../src/types';
 import type { GesturePresence, PresenceProvider } from '../../src/core/PresenceProvider';
+import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
 
 /**
  * A recording {@link RenderCoreHandle}: every wasm-bound call is logged so the
@@ -548,6 +549,113 @@ describe('RenderCoreCanvasEngine', () => {
 
       expect(rafQueue.length).toBe(queuedBefore);
 
+      engine.destroy();
+    });
+  });
+
+  describe('committed-edit incremental delta — double-drain regression guard (9d.4)', () => {
+    /**
+     * A recording core that retains the actual delta `ArrayBuffer`s (not just
+     * the bulk flag), so a committed edit can be decoded through the v2 reader
+     * mirror and asserted to UPSERT the changed node. The shared `recordingCore`
+     * above only logs the bulk bit / byteLength — this variant keeps the bytes.
+     */
+    function bufferRecordingCore(): { core: RenderCoreHandle; deltas: ArrayBuffer[] } {
+      const deltas: ArrayBuffer[] = [];
+      const core: RenderCoreHandle = {
+        applyDeltas: (buf) => deltas.push(buf),
+        setViewport: () => {},
+        setChrome: () => {},
+        setBackground: () => {},
+        setModifier: () => {},
+        setModifierBox: () => {},
+        setModifierCorner: () => {},
+        registerFont: () => {},
+        cleanModifiers: () => {},
+        render: () => 0, // always Full
+        isContextLost: () => false,
+      };
+      return { core, deltas };
+    }
+
+    it('a committed transform edit UPSERTs the changed node in the incremental delta', () => {
+      const { core, deltas } = bufferRecordingCore();
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+
+      // Drive the init bulk frame, then build the Rust-mirror pool from it so
+      // the subsequent incremental's effect is observable against a real mirror.
+      flushFrames(1);
+      const pool = new DecodedPoolV2();
+      for (const buf of deltas) applyDeltaV2ToPool(pool, buf);
+      deltas.length = 0;
+
+      // The node whose transform we edit, and its committed x BEFORE the edit.
+      const editedId = graph.getRootIds()[0]!;
+      const beforeX = graph.getNode(editedId)!.components.transform.x;
+
+      // COMMITTED scene edit (NOT a presence gesture) on the active graph.
+      graph.updateComponent(editedId, 'transform', { x: 999 });
+      engine.markDirty();
+      flushFrames(1);
+
+      // The incremental delta(s) this frame emitted must be NON-EMPTY and carry
+      // an UPSERT for the edited node. Apply them onto the bulk-seeded pool: if
+      // the double-drain regression were present, the serializer would have
+      // pulled an EMPTY changed set, emitted no UPSERT, and the mirror's x would
+      // stay at `beforeX` (this assertion goes red).
+      expect(deltas.length).toBeGreaterThan(0);
+      let interned = -1;
+      for (const buf of deltas) applyDeltaV2ToPool(pool, buf);
+
+      // Resolve the edited node's interned id by scanning the pool for the one
+      // shape whose x is now 999 (the bulk had two distinct x's: 10 and 200).
+      for (const id of pool.sortedIds()) {
+        const shape = pool.get(id);
+        if (shape && shape.x === 999) {
+          interned = id;
+          break;
+        }
+      }
+      expect(beforeX).not.toBe(999); // sanity: the edit actually moved x
+      expect(interned).toBeGreaterThan(0); // the edited node reached the mirror
+      expect(pool.get(interned)!.x).toBe(999);
+
+      engine.destroy();
+    });
+
+    it('drains the engine graph changed-ids exactly ONCE per frame (shared-drain invariant)', () => {
+      // The fix hands the DirtyTracker's already-flushed node-id set to the
+      // serializer instead of letting the serializer re-pull
+      // `getRecentChangedNodeIds()` independently. Spying the engine graph's
+      // drain accumulator proves the single-drain: a committed-edit frame calls
+      // it EXACTLY once (the DirtyTracker.poll), never twice (no independent
+      // re-drain inside serializeIncremental). A reintroduced double-drain would
+      // bump this to 2 AND zero out the second pull — exactly the silent drop.
+      const { core } = bufferRecordingCore();
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+
+      // Drive past the init bulk frame to a quiescent state.
+      for (let i = 0; i < 10 && rafQueue.length > 0; i++) flushFrames(1);
+
+      const drainSpy = vi.spyOn(graph, 'getRecentChangedNodeIds');
+
+      // One committed-edit frame: poll drains once; the serializer consumes the
+      // handed-down set without touching the graph accumulator again.
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 42 });
+      engine.markDirty();
+      flushFrames(1);
+
+      expect(drainSpy.mock.calls.length).toBe(1);
+
+      drainSpy.mockRestore();
       engine.destroy();
     });
   });
