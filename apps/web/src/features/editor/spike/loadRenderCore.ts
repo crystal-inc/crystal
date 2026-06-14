@@ -11,6 +11,11 @@
  * Skia surface. `stencil: true` is REQUIRED — the surface is created with 8 stencil
  * bits and init fails without a stencil buffer.
  */
+import {
+  parseFrameMetrics,
+  FRAME_METRICS_BYTES,
+  type FrameMetricsSnapshot,
+} from '@repo/renderer/render-core/FrameMetricsSnapshot';
 
 /** Minimal subset of the Emscripten module we touch. */
 export interface RenderCoreModule {
@@ -81,6 +86,10 @@ export interface RenderCoreModule {
   // PRODUCTION chrome channel (7a) — push a per-frame chrome buffer (marquee,
   // snap lines, selection, hover, labels, cursors). Empty/zero-len push clears.
   _set_chrome: (ptr: number, len: number) => void;
+  // Frame-metrics + VRAM read-back (8a.3) — returns a byte pointer to a static
+  // FRAME_METRICS_BYTES buffer (the last render frame's FrameMetrics + the
+  // current VramReport). Parsed by `parseFrameMetrics`.
+  _read_frame_metrics: () => number;
 }
 
 export interface LoadedRenderCore {
@@ -163,6 +172,12 @@ export interface LoadedRenderCore {
    * production chrome channel. An empty buffer (len 0) clears all chrome.
    */
   setChrome: (bytes: Uint8Array) => void;
+  /**
+   * Read the LAST `render` frame's per-frame metrics + the current VRAM report
+   * (8a.3). Poll this AFTER `render`. Robust to ALLOW_MEMORY_GROWTH — it parses
+   * a fresh `DataView` over the live heap each call.
+   */
+  readFrameMetrics: () => FrameMetricsSnapshot;
 }
 
 /**
@@ -256,6 +271,14 @@ export async function loadRenderCore(canvas: HTMLCanvasElement): Promise<LoadedR
       module.HEAPU8.set(bytes, ptr);
       module._set_chrome(ptr, bytes.length);
       module._free(ptr);
+    },
+    readFrameMetrics: () => {
+      const ptr = module._read_frame_metrics();
+      // Copy the FRAME_METRICS_BYTES off the live heap into a standalone buffer
+      // before parsing — HEAPU8.buffer can detach/grow on a later wasm call, and
+      // the static return buffer is overwritten by the next read_frame_metrics.
+      const bytes = module.HEAPU8.slice(ptr, ptr + FRAME_METRICS_BYTES);
+      return parseFrameMetrics(bytes.buffer);
     },
   };
 }
