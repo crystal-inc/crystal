@@ -23,6 +23,10 @@ pub mod render;
 // every text-layout call resolves against. Layout + the doc mirror land later.
 pub mod text;
 
+// Per-frame measurement counters (phase 8a.1): the measurement harness the
+// render loop bumps at its work sites and the export/bench reads once per frame.
+pub mod metrics;
+
 pub fn raster_smoke() -> Vec<u8> {
     use skia_safe::{surfaces, Color, Paint, Rect};
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");

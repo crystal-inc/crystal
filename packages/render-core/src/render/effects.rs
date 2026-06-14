@@ -258,6 +258,10 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
         canvas.translate(effect.offset);
         canvas.draw_path(&path, &paint);
         canvas.restore();
+        // METRICS (8a.1): one drop-shadow filter chain BUILT this frame. No
+        // effect cache yet (8d), so this counts BUILDS — the baseline the future
+        // cache must beat.
+        crate::metrics::bump_effect_rebakes(1);
     }
 }
 
@@ -347,6 +351,8 @@ pub fn draw_inner_shadows(
         paint.set_anti_alias(true);
         paint.set_image_filter(filter);
         canvas.draw_path(&path, &paint);
+        // METRICS (8a.1): one inner-shadow filter chain BUILT this frame.
+        crate::metrics::bump_effect_rebakes(1);
     }
 }
 

@@ -1117,3 +1117,187 @@ mod render_state_native {
         );
     }
 }
+
+/// Task 8a.1 proof: the per-frame `FrameMetrics` counters are populated by a real
+/// native render. Constructs a `RenderState` over an offscreen Metal surface (the
+/// 8a.0 template), applies a known small scene (2 rects), renders a COLD frame and
+/// asserts the cold-cache shape (misses > 0, no hits, tiles painted, walk visited
+/// every node, frame_type set), then renders a WARM no-change frame and asserts the
+/// cache now HITS (the tiles are resident). Pure observability — these counters do
+/// not change what is drawn (the goldens cover that).
+#[cfg(all(target_os = "macos", feature = "metal"))]
+mod render_state_metrics {
+    use std::time::Instant;
+
+    use objc2::rc::Retained;
+    use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
+
+    use skia_safe::{
+        gpu::{self, mtl, Budgeted, SurfaceOrigin},
+        AlphaType, ColorType, ImageInfo,
+    };
+
+    use render_core::delta::generated_layout_v2::{
+        BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
+        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
+        OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, UPSERT_CORE_SIZE,
+    };
+    use render_core::metrics::frame_metrics;
+    use render_core::render::{Clock, RenderState, Viewport};
+
+    const SIZE: i32 = 256;
+
+    struct InstantClock {
+        start: Instant,
+    }
+    impl Clock for InstantClock {
+        fn now_ms(&self) -> f64 {
+            self.start.elapsed().as_secs_f64() * 1000.0
+        }
+    }
+
+    /// Append one UPSERT record carrying a visible rect at `(x, y, w, h)` with id
+    /// `id`, no parent (root). Mirrors `tiny_scene_delta`'s single-record encoding.
+    fn push_rect(buf: &mut Vec<u8>, id: u32, x: f32, y: f32, w: f32, h: f32) {
+        buf.push(OP_UPSERT);
+        buf.extend_from_slice(&[0u8; 3]);
+        buf.extend_from_slice(&(UPSERT_CORE_SIZE as u32).to_le_bytes());
+
+        let mut core = vec![0u8; UPSERT_CORE_SIZE];
+        core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
+        core[OFFSET_KIND] = KIND_RECT;
+        core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+        core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+        core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
+        core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
+        core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
+        core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
+        core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
+        buf.extend_from_slice(&core);
+    }
+
+    /// A BULK delta carrying TWO visible root rects — the known small scene the
+    /// metrics assertions read against.
+    fn two_rect_scene() -> Vec<u8> {
+        let mut buf = Vec::new();
+        // 12-byte header: magic, version, record count = 2, BULK flag.
+        buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+        buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+        buf.extend_from_slice(&2u32.to_le_bytes());
+        buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+        push_rect(&mut buf, 1, 10.0, 10.0, 80.0, 60.0);
+        push_rect(&mut buf, 2, 120.0, 120.0, 80.0, 60.0);
+        buf
+    }
+
+    #[test]
+    fn frame_metrics_populated_natively() {
+        let Some(device) = MTLCreateSystemDefaultDevice() else {
+            eprintln!(
+                "frame_metrics_populated_natively: no system-default Metal device available; \
+                 skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
+        let command_queue = device
+            .newCommandQueue()
+            .expect("unable to create command queue");
+        let backend = unsafe {
+            mtl::BackendContext::new(
+                Retained::as_ptr(&device) as mtl::Handle,
+                Retained::as_ptr(&command_queue) as mtl::Handle,
+            )
+        };
+        let mut ctx =
+            gpu::direct_contexts::make_metal(&backend, None).expect("make_metal direct context");
+        let image_info = ImageInfo::new((SIZE, SIZE), ColorType::RGBA8888, AlphaType::Premul, None);
+        let screen = gpu::surfaces::render_target(
+            &mut ctx,
+            Budgeted::Yes,
+            &image_info,
+            None,
+            SurfaceOrigin::TopLeft,
+            None,
+            false,
+            None,
+        )
+        .expect("offscreen metal render target");
+
+        let viewport = Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::new(ctx, screen, viewport);
+
+        state.apply_deltas(&two_rect_scene());
+        state.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+        let clock = InstantClock {
+            start: Instant::now(),
+        };
+
+        // COLD frame: nothing is cached, so every scheduled tile is a MISS and is
+        // rasterized; no hits. The paint walk visits both root rects (≥ node count).
+        let _ = state.render(16.0, &clock);
+        let cold = frame_metrics();
+        assert!(cold.tiles_painted > 0, "cold frame painted at least one tile");
+        assert!(cold.cache_misses > 0, "cold frame is all cache misses");
+        assert_eq!(cold.cache_hits, 0, "no cache hits on the cold first frame");
+        assert_eq!(
+            cold.tiles_rerastered, cold.cache_misses,
+            "every uncached scheduled tile was rasterized"
+        );
+        assert!(
+            cold.paint_walk_nodes >= 2,
+            "paint walk visited at least the 2 scene rects, got {}",
+            cold.paint_walk_nodes
+        );
+        // frame_type is 0 (Full) or 1 (Partial) — both are valid; the assertion is
+        // that it's a defined outcome (not left at some uninitialized sentinel).
+        assert!(
+            cold.frame_type <= 1,
+            "frame_type is the 0/1 wire byte, got {}",
+            cold.frame_type
+        );
+        // delta_apply_us was reset at this frame's start, so it reflects no apply
+        // THIS frame (the apply ran before render); a later apply would show > 0.
+        assert_eq!(
+            cold.delta_apply_us, 0,
+            "no apply_deltas ran during the render frame itself"
+        );
+
+        // WARM frame: re-dirty rect 1's tiles WITHOUT evicting their textures. A
+        // presence drag overlay (`set_modifier`) re-derives the subtree's grid
+        // tiles (marking them dirty) but never touches the texture pool — so the
+        // tiles painted on the cold frame stay RESIDENT and the warm frame
+        // reschedules them as cache HITS. (A scene-delta upsert would drop the
+        // stale textures via `invalidate_stale_textures`, which is exactly the miss
+        // path we want to avoid here.)
+        state.set_modifier(1, 5.0, 5.0);
+        let clock2 = InstantClock {
+            start: Instant::now(),
+        };
+        let _ = state.render(16.0, &clock2);
+        let warm = frame_metrics();
+        assert!(
+            warm.tiles_painted > 0,
+            "warm frame re-baked the re-dirtied tiles"
+        );
+        assert!(
+            warm.cache_hits > 0,
+            "warm frame hit the resident cache (got {} hits)",
+            warm.cache_hits
+        );
+        assert_eq!(
+            warm.cache_misses, 0,
+            "the re-dirtied tiles were already resident — no fresh misses"
+        );
+        assert_eq!(
+            warm.cache_hits, warm.tiles_painted,
+            "every warm-frame painted tile was a cache hit ({} painted, {} hits)",
+            warm.tiles_painted, warm.cache_hits
+        );
+    }
+}

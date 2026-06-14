@@ -125,6 +125,16 @@ fn zoom_step(scale: f32) -> usize {
     step
 }
 
+/// Map a `FrameType` to the wire byte the metrics carry (`0` Full / `1`
+/// Partial) — the SAME 0/1 encoding the wasm `render` export already marshals
+/// across the FFI boundary.
+fn frame_type_byte(frame_type: FrameType) -> u8 {
+    match frame_type {
+        FrameType::Full => 0,
+        FrameType::Partial => 1,
+    }
+}
+
 /// One registered image asset: the encoded bytes (copied off the wasm heap at
 /// `register_asset`) plus a lazily-decoded, mipmapped `Image` cached on first
 /// paint. `decoded == Some(None)` is NOT a state — a decode failure stays
@@ -387,6 +397,21 @@ impl RenderState {
     /// A malformed delta returns without re-indexing (apply_delta_v2 fails fast;
     /// header-level failures don't mutate the pool).
     pub fn apply_deltas(&mut self, buf: &[u8]) {
+        // METRICS (8a.1): wall-clock the whole delta apply and accumulate the
+        // microseconds into `FrameMetrics.delta_apply_us`. `Instant` is the
+        // monotonic wall clock on both native and `wasm32-unknown-emscripten`
+        // (the native bench's `Clock` is the same `Instant` source). The inner
+        // `apply_deltas_inner` carries the real work + its early returns, so the
+        // timing brackets every exit path uniformly.
+        let start = std::time::Instant::now();
+        self.apply_deltas_inner(buf);
+        let micros = start.elapsed().as_micros().min(u32::MAX as u128) as u32;
+        crate::metrics::with_metrics(|m| {
+            m.delta_apply_us = m.delta_apply_us.saturating_add(micros)
+        });
+    }
+
+    fn apply_deltas_inner(&mut self, buf: &[u8]) {
         let Ok(applied) = apply_delta_v2(&mut self.pool, buf) else {
             return;
         };
@@ -661,6 +686,11 @@ impl RenderState {
         // paints, so `saved_layer_count()` reflects exactly this frame's
         // group-composition + blur layers (the HUD reads it after `render`).
         reset_save_layer_count();
+        // Phase 8a.1: zero the per-frame measurement counters at the SAME point —
+        // before any tile paints — so a `frame_metrics()` snapshot reflects
+        // exactly this frame's work. `delta_apply_us` is reset here too (its
+        // accumulation is attributed to the frame that consumes the delta).
+        crate::metrics::reset_frame_metrics();
 
         // DEBOUNCED ZOOM RE-TILING. The reindex that USED to fire synchronously in
         // `set_viewport` on every band crossing now happens here, gated on the zoom
@@ -686,12 +716,17 @@ impl RenderState {
             start_settle_reindex(state);
         }
         if let Some(frame_type) = run_settle_reindex_slice(state, clock, budget_ms) {
+            // METRICS (8a.1): a settle-reindex slice ran this frame.
+            crate::metrics::with_metrics(|m| m.reindex_active = 1);
             // A reindex is in flight. Keep the screen filled from the cached (mostly
             // stale-factor) textures, then propagate the slice's outcome: `Partial`
             // resumes the reindex next frame BEFORE any tile paint; `Full` means the
             // grid is rebuilt — fall through this frame to schedule + paint the fresh
             // tiles (so a tiny scene that reindexes in one slice still paints same-frame).
             if frame_type == FrameType::Partial {
+                // This frame is reindex-only (no tile paint): record the outcome
+                // and bail before the paint path.
+                crate::metrics::with_metrics(|m| m.frame_type = frame_type_byte(FrameType::Partial));
                 blit_visible(state);
                 blit_chrome(state);
                 state.ctx.flush_and_submit();
@@ -788,6 +823,11 @@ impl RenderState {
                     ctx, textures, pool, grid, modifiers, viewport, &images, &instances, fonts,
                     &text_layouts, tile,
                 );
+                // METRICS (8a.1): one tile painted this frame (`run_frame`'s
+                // painted count — it has no return-count, so we tally per call).
+                crate::metrics::with_metrics(|m| {
+                    m.tiles_painted = m.tiles_painted.saturating_add(1)
+                });
                 // Record (or refresh) the factor this tile was baked at, so the
                 // stale-scale blit knows its world→device mapping. If the bake
                 // skipped (GPU alloc failure → tile still uncached) we still stamp
@@ -796,6 +836,10 @@ impl RenderState {
                 bake_factors.insert(tile, bake_factor);
             })
         };
+
+        // METRICS (8a.1): tiles still scheduled but unpainted when the frame
+        // ended — `0` on a Full frame (pending drained).
+        let pending_remaining = pending.len() as u32;
 
         // Compose: stale-scale blit. Every CACHED tile is drawn by projecting its
         // baked world rect to the current device rect (current pan + continuous
@@ -816,6 +860,15 @@ impl RenderState {
             } = state;
             bake_factors.retain(|tile, _| textures.contains(*tile));
         }
+
+        // METRICS (8a.1): the frame outcome + the unpainted-tile remainder. This
+        // is the NORMAL paint path (no reindex in flight this frame), so
+        // `reindex_active` stays 0 (the default). The reindex-Partial early return
+        // above sets its own metrics.
+        crate::metrics::with_metrics(|m| {
+            m.frame_type = frame_type_byte(frame_type);
+            m.tiles_pending_remaining = pending_remaining;
+        });
 
         match frame_type {
             FrameType::Full => {
@@ -1056,6 +1109,11 @@ fn decode_referenced_assets(state: &mut RenderState) {
             if entry.decoded.is_none() {
                 entry.decoded = Image::from_encoded(Data::new_copy(&entry.bytes))
                     .and_then(|img| img.with_default_mipmaps());
+                // METRICS (8a.1): one image-asset decode attempted this frame.
+                // Counted on the attempt (a decode failure stays `None` and is
+                // retried, so it would be re-counted next frame — matching the
+                // on-render-thread first-paint decode work this measures).
+                crate::metrics::bump_image_decodes();
             }
         }
     }
@@ -1483,6 +1541,19 @@ fn paint_one_tile(
     text_layout: &dyn TextLayoutProvider,
     tile: Tile,
 ) {
+    // METRICS (8a.1): classify this scheduled tile BEFORE the (re)bake. A tile
+    // with a resident texture is a cache HIT (scheduled because it's dirty → a
+    // re-bake of cached pixels); an absent texture is a cache MISS (a fresh
+    // rasterization). On the cold first frame every scheduled tile is a miss.
+    // Either way the paint closure below runs, so the tile is rasterized — a
+    // distinct counter so a future re-bake-of-cached path (8d) reads cleanly.
+    if textures.contains(tile) {
+        crate::metrics::with_metrics(|m| m.cache_hits = m.cache_hits.saturating_add(1));
+    } else {
+        crate::metrics::with_metrics(|m| m.cache_misses = m.cache_misses.saturating_add(1));
+    }
+    crate::metrics::with_metrics(|m| m.tiles_rerastered = m.tiles_rerastered.saturating_add(1));
+
     // `acquire` evicts the farthest tile first if the pool is full, so byte usage
     // stays within budget. The `make` closure builds a new offscreen surface.
     // We can't borrow `ctx` inside the FnOnce AND pass it mutably elsewhere, so
