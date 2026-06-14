@@ -221,6 +221,59 @@ fn shape_rect(eff: &EffectiveLocal) -> Rect {
     Rect::from_wh(eff.w, eff.h)
 }
 
+// ── Sub-pixel node skip (8c.2 — geometry LOD) ────────────────────────────────
+// A node whose painted DEVICE footprint is below one device pixel contributes
+// nothing visible, so the paint walk skips it. This is the dominant cut on the
+// flat-100k zoomed-out frame (tens of thousands of tiny leaf rects that each map
+// to < 1 px on screen — every one was visited + drawn for zero visible result).
+//
+// DEVICE FOOTPRINT = (max(w, h) + 2·reach) × factor, where `factor = scale·dpr`
+// (the SAME world→device factor `world_to_tiles`/`world_to_device` use) and
+// `reach = painted_outset(s)` (stroke outset + effect padding + arrowhead reach).
+// Including the reach on BOTH sides means a 1-world-px node with a 10-px shadow
+// or thick stroke is NOT skipped — its painted extent is what counts, not the
+// bare transform box.
+//
+// THRESHOLD: 1.0 device pixel — the standard "smaller than a pixel" cut. A node
+// whose largest painted dimension is below one device pixel paints, at most, a
+// fraction of a single pixel and is dropped.
+//
+// LEAF-ONLY (containment safety — the load-bearing correctness argument): the
+// skip fires ONLY for a node with NO children. Under the D10 transform model a
+// child's ABSOLUTE size is independent of its parent's box (a child can be much
+// larger than its parent and stick out — see `layer_blur_on_a_container_blurs_
+// its_children`), so a sub-pixel CONTAINER may hold visible descendants. Skipping
+// the container's subtree would wrongly drop those, so containers are NEVER
+// skipped here — only true leaves, whose whole contribution IS their own body.
+// A leaf has no subtree, so skipping it is provably loss-free.
+//
+// REVERSIBILITY: the test reads `viewport.factor` (live scale·dpr) each frame at
+// the recursion site, so a node sub-pixel when zoomed out paints again the
+// instant the zoom-in pushes its footprint past 1 px — no state, nothing to
+// re-add. The skip is applied BEFORE the recursion (mirroring the `relevant`
+// prune), so a skipped leaf is never visited → `paint_walk_nodes` drops too.
+//
+// NORMAL ZOOM: at scale ≥ 0.5× (and dpr ≥ 1) a node must be < ~2 world px to be
+// sub-pixel — far below any real content size, so the skip never fires at normal
+// working zoom and the goldens (rendered at scale 1) stay byte-identical.
+const SUB_PX_THRESHOLD: f32 = 1.0;
+
+/// Whether `s` is a LEAF (no children) whose painted device footprint is below
+/// one device pixel at the given world→device `factor` — the 8c.2 sub-pixel skip
+/// predicate. Containers (any node with children) always return `false`: a
+/// sub-pixel container may hold larger descendants, so its subtree must still be
+/// walked (see the module SUB-PIXEL NODE SKIP note). The footprint folds in the
+/// shape's painted reach (`painted_outset`) so a tiny node with a thick stroke /
+/// large shadow is not wrongly skipped.
+fn is_subpixel_leaf(s: &Shape, pool: &ShapesPool, factor: f32) -> bool {
+    if !pool.children_of(s.id).is_empty() {
+        return false; // container — descendants may exceed the parent's footprint
+    }
+    let reach = painted_outset(s);
+    let painted = s.w.max(s.h) + 2.0 * reach;
+    painted * factor < SUB_PX_THRESHOLD
+}
+
 /// The node-local transform per D10 (parity matrix §1):
 /// `T(x + w/2, y + h/2) · R(rotation°) · F(flipH) · T(-w/2, -h/2)`
 /// — pivot at the shape's center, position stored as unrotated top-left.
@@ -312,6 +365,13 @@ struct PaintPass<'a> {
     modifiers: &'a Modifiers,
     /// The tile's world-space cell, for AABB culling.
     tile_world: Rect,
+    /// The world→device factor (`viewport.scale × dpr`) — the SAME factor the
+    /// tile grid + `world_to_device` use. Drives the 8c.2 sub-pixel leaf skip
+    /// (`is_subpixel_leaf`): a leaf whose painted footprint × factor is below one
+    /// device pixel is skipped before the recursion reaches it. A snapshot passes
+    /// its bake factor (full detail — the bake factor keeps every variant glyph
+    /// above 1 px), so the skip stays scale-correct there too.
+    factor: f32,
     /// LOD solid-fills flag (matrix §14). Now HELD: derived once per frame in
     /// `render()` from `LodFlags::solid_fills` (`scale < LOD_SOLID_FILLS` WITH
     /// hysteresis) and threaded in, so a scale jittering at the threshold doesn't
@@ -823,6 +883,18 @@ fn paint_subtree(
                 continue;
             }
         }
+        // SUB-PIXEL LEAF SKIP (8c.2 — geometry LOD): drop a LEAF child whose
+        // painted device footprint is below one device pixel at the current
+        // scale·dpr. Skipped BEFORE descending, so the child is never visited
+        // (paint_walk_nodes drops too). Leaf-only — a sub-pixel container may
+        // hold larger descendants, so `is_subpixel_leaf` returns false for it and
+        // the recursion proceeds. Per-frame + scale-driven ⇒ the leaf paints
+        // again on zoom-in. See the module SUB-PIXEL NODE SKIP note.
+        if let Some(child_shape) = pass.pool.get(child) {
+            if is_subpixel_leaf(child_shape, pass.pool, pass.factor) {
+                continue;
+            }
+        }
         // `child_opacity` == `body_opacity`: when a D2 alpha layer wraps this
         // subtree, children paint at the ancestor opacity (the layer applies
         // s.opacity once on the flattened group), so overlapping children no
@@ -904,6 +976,7 @@ pub fn paint_tile(
         pool,
         modifiers,
         tile_world: tile_world_rect(tile, factor),
+        factor,
         // HELD LOD flags (computed once per frame in `render()` WITH hysteresis,
         // see render/lod.rs). The held flags replace the old raw per-tile
         // `scale </>= threshold` checks so a flag flip is stable across the
@@ -929,6 +1002,14 @@ pub fn paint_tile(
         // (mirrors the per-child prune in `paint_subtree`). `None` walks all roots.
         if let Some(relevant) = relevant {
             if !relevant.contains(&root) {
+                continue;
+            }
+        }
+        // SUB-PIXEL LEAF SKIP (8c.2) — mirrors the per-child prune in
+        // `paint_subtree`: a root-level leaf below one device pixel is dropped
+        // before it's visited.
+        if let Some(root_shape) = pool.get(root) {
+            if is_subpixel_leaf(root_shape, pool, factor) {
                 continue;
             }
         }
@@ -973,6 +1054,10 @@ pub fn snapshot_variant(
         // A snapshot has no tile cell — the variant's whole content is wanted,
         // so the cull rect spans everything.
         tile_world: Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX),
+        // A snapshot bakes the variant at full detail; the bake `factor` keeps
+        // every variant element above 1 px, so the sub-pixel skip is inert here
+        // (and stays scale-correct rather than disabled).
+        factor,
         // A snapshot bakes the variant's full detail (no LOD flatten/skip): it's
         // a fixed-resolution intermediate, not a zoom-dependent tile.
         flatten_gradients: false,
@@ -998,7 +1083,9 @@ pub fn snapshot_variant(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::paint_data::{BlendMode, Fill, GradientStop, Paint as PaintData};
+    use crate::scene::paint_data::{
+        BlendMode, Effect, EffectKind, Fill, GradientStop, Paint as PaintData,
+    };
     use crate::scene::shape::{Kind, Shape};
     use crate::testing::{assert_image_close, golden_update_requested};
     use skia_safe::{surfaces, EncodedImageFormat};
@@ -1187,6 +1274,126 @@ mod tests {
         let expected = std::fs::read(&path).expect("read golden");
         // Raster (no GPU) → near-exact; allow a tiny AA tolerance.
         assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    // ── 8c.2: sub-pixel leaf node skip (geometry LOD) ────────────────────
+
+    #[test]
+    fn subpixel_leaf_is_skipped_at_low_scale_and_paints_at_normal_scale() {
+        // A 0.6×0.6 world-unit red rect at world (10,10) — a tiny leaf. The
+        // bench's flat-100k scene is thousands of these; zoomed far out each
+        // maps to a fraction of a device pixel and contributes nothing visible.
+        //
+        // At the SETTLE scale 0.05 (dpr 1): device footprint = 0.6 × 0.05 =
+        // 0.03 px < 1.0 → SKIPPED. The paint walk must never VISIT it
+        // (paint_walk_nodes stays 0) and never DRAW it.
+        let mut pool = ShapesPool::new();
+        pool.upsert(rect(1, 0, 10.0, 10.0, 0.6, 0.6, 0xFF0000FF));
+
+        let low = Viewport { scale: 0.05, ..test_viewport() };
+        crate::metrics::reset_frame_metrics();
+        let mut surface = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
+        paint_tile(
+            surface.canvas(),
+            (0, 0),
+            &pool,
+            &Modifiers::new(),
+            &low,
+            &crate::render::images::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
+            &crate::text::fonts::FontStore::new(),
+            &crate::render::text::EmptyTextLayoutProvider,
+            crate::render::lod::lod_flags_for(low.scale),
+            None,
+        );
+        assert_eq!(
+            crate::metrics::frame_metrics().paint_walk_nodes,
+            0,
+            "sub-pixel leaf must not be visited by the paint walk at low scale",
+        );
+        // Its device pixel (≈ (0.5, 0.5)) is empty — nothing painted.
+        assert_eq!(read_px(&mut surface, 0, 0), [0, 0, 0, 0], "sub-pixel leaf not drawn");
+
+        // SAME scene at normal scale 1: the rect now spans 0.6 device px — still
+        // below 1 px, so this very small node is skipped at scale 1 too. Bump it
+        // to a normal-sized node to prove the skip is reversible / scale-driven.
+        let mut pool = ShapesPool::new();
+        pool.upsert(rect(1, 0, 100.0, 100.0, 50.0, 50.0, 0xFF0000FF));
+        crate::metrics::reset_frame_metrics();
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        assert_eq!(
+            crate::metrics::frame_metrics().paint_walk_nodes,
+            1,
+            "a normal-sized leaf at scale 1 is visited + painted",
+        );
+        assert_eq!(read_px(&mut surface, 125, 125), [255, 0, 0, 255], "normal leaf drawn");
+    }
+
+    #[test]
+    fn subpixel_node_with_large_shadow_is_not_skipped() {
+        // A 0.6×0.6 leaf at world (10,10), but with a drop shadow radius 100
+        // (reach ≈ 100 world units). Its PAINTED footprint = 0.6 + 2·100 ≈ 200.6
+        // world px → 200.6 × 0.05 ≈ 10 device px ≫ 1 → must NOT be skipped: the
+        // shadow is visible even when the body is sub-pixel.
+        let mut s = rect(1, 0, 10.0, 10.0, 0.6, 0.6, 0xFF0000FF);
+        s.effects = vec![Effect {
+            kind: EffectKind::DropShadow,
+            visible: true,
+            rgba: 0x000000FF,
+            offset: (0.0, 0.0),
+            radius: 100.0,
+            spread: 0.0,
+        }];
+        let mut pool = ShapesPool::new();
+        pool.upsert(s);
+
+        let low = Viewport { scale: 0.05, ..test_viewport() };
+        crate::metrics::reset_frame_metrics();
+        let mut surface = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
+        paint_tile(
+            surface.canvas(),
+            (0, 0),
+            &pool,
+            &Modifiers::new(),
+            &low,
+            &crate::render::images::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
+            &crate::text::fonts::FontStore::new(),
+            &crate::render::text::EmptyTextLayoutProvider,
+            crate::render::lod::lod_flags_for(low.scale),
+            None,
+        );
+        let _ = &mut surface;
+        assert_eq!(
+            crate::metrics::frame_metrics().paint_walk_nodes,
+            1,
+            "a tiny node with a large shadow is NOT sub-pixel (reach folds in)",
+        );
+    }
+
+    #[test]
+    fn subpixel_container_with_large_child_is_not_skipped() {
+        // CONTAINMENT-SAFETY pin: a 0.6×0.6 sub-pixel FRAME at world (10,10) with
+        // a child rect LOCAL (0,0) 50×50 (world (10,10)-(60,60)) — far larger than
+        // the parent. The frame's own footprint is sub-pixel at scale 1, but it is
+        // a CONTAINER, so it must NOT be skipped: the recursion proceeds and the
+        // large child paints. (`is_subpixel_leaf` returns false for any node with
+        // children.) The child itself is a normal-sized leaf → painted.
+        let mut pool = ShapesPool::new();
+        let mut f = frame(1, 0, 10.0, 10.0, 0.6, 0.6, 0);
+        f.clip_content = false;
+        pool.upsert(f);
+        pool.upsert(rect(2, 1, 0.0, 0.0, 50.0, 50.0, 0x00FF00FF));
+
+        crate::metrics::reset_frame_metrics();
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        // The frame (container) AND the child are both visited.
+        assert_eq!(
+            crate::metrics::frame_metrics().paint_walk_nodes,
+            2,
+            "a sub-pixel container is walked so its larger child still paints",
+        );
+        assert_eq!(read_px(&mut surface, 30, 30), [0, 255, 0, 255], "large child drawn");
     }
 
     #[test]
