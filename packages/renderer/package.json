@@ -22,6 +22,7 @@
     "./render-core/mergeLocalScene": "./src/render-core/mergeLocalScene.ts",
     "./render-core/ReadbackChannel": "./src/render-core/ReadbackChannel.ts",
     "./render-core/FrameMetricsSnapshot": "./src/render-core/FrameMetricsSnapshot.ts",
+    "./render-core/registerFont": "./src/render-core/registerFont.ts",
     "./render-core/generated/deltaLayoutV2": "./src/render-core/generated/deltaLayoutV2.ts"
   },
   "scripts": {

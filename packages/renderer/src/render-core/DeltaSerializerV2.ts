@@ -176,6 +176,25 @@ export class DeltaSerializerV2 {
     return this.interned.get(nodeId);
   }
 
+  /**
+   * Resolve (assigning on first sight) the wire fontId for a `(family, weight,
+   * italic)` tuple — the SAME id `fontIdFor` writes into every span of that
+   * tuple. The serializer is the SOURCE OF TRUTH for the wire id, so the font
+   * PUSH (`register_font`) must register the face's bytes under THIS id: the
+   * Rust mirror resolves a span's face by the alias `{fontId}-{weight}-{style}`
+   * (see `apply_delta_v2.rs::font_alias`), which `register_font` keys on too,
+   * so a tuple's run renders as the registered face only when the push used the
+   * id this method returns.
+   *
+   * Idempotent — the same tuple always returns the same id within a serializer
+   * instance (the intern map is NOT reset by a bulk). Mirrors `internedId`'s
+   * role for node ids: external code (the bootstrap font-push) drives this to
+   * stay in lockstep with what the serializer writes on the wire.
+   */
+  resolveFontId(family: string, weight: number, italic: boolean): number {
+    return this.fontIdFor(family, weight, italic);
+  }
+
   /** Intern a node id, assigning a fresh monotonic u32 on first sight. */
   private intern(nodeId: string): number {
     const existing = this.interned.get(nodeId);

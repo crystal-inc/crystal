@@ -2102,4 +2102,107 @@ mod tests {
         assert_eq!(run_pm_end, 6);
         assert!(width > 0.0, "run has a measured width");
     }
+
+    // ───────────── NUMERIC-FONT-ID PUSH PATH (9b.6) ─────────────
+    //
+    // The flip bug: the TS serializer writes each span's font as a NUMERIC id
+    // (`fontIdFor` → 1, 2, …), so a wire span resolves its family to the alias
+    // `{id}-{weight}-{style}` (see `apply_delta_v2::font_alias`). The font push
+    // registers Inter's bytes via `register_font(id, bytes, weight, style)`,
+    // which keys the face under the SAME alias. These tests prove a span carrying
+    // the numeric alias resolves to the REAL Inter face (not the fallback), so
+    // real document text renders as Inter once the push lands.
+
+    /// The canonical run→alias the wire span resolves to AND `register_font`
+    /// keys on — `{id}-{weight}-{style}`, kept in lockstep with the three Rust
+    /// copies + the TS `fontAlias`.
+    fn numeric_alias(id: u32, weight: u32, italic: bool) -> String {
+        format!("{id}-{weight}-{}", if italic { "italic" } else { "normal" })
+    }
+
+    #[test]
+    fn font_pushed_under_numeric_id_renders_as_real_inter() {
+        // Push Inter under the SERIALIZER's numeric id (id=7) — what the bootstrap
+        // font-push does via `register_font(7, inter_bytes, 400, normal)`. The wire
+        // span carries `font_id=7` → family alias "7-400-normal".
+        use crate::text::fonts::FontFlags;
+        let inter = include_bytes!("../text/text_fonts/Inter-Regular.ttf");
+
+        let mut pushed = FontStore::new();
+        let alias = numeric_alias(7, 400, false);
+        assert!(
+            pushed.register(inter, &alias, FontFlags::default()),
+            "numeric-id Inter registration must decode"
+        );
+
+        // A span carrying the numeric alias (id=7) lays out with positive width:
+        // the face resolved + shaped glyphs.
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![span(
+                "The quick brown fox",
+                &alias,
+                24.0,
+                0x000000FF,
+            )])],
+            ..Default::default()
+        };
+        let cached = layout_text(&pushed, &text, 1000.0, f32::MAX, 1, None);
+        let (w, _h) = text_extents(&cached);
+        assert!(w > 0.0, "numeric-id Inter must shape glyphs");
+
+        // CROSS-CHECK: the numeric-aliased face IS Inter — its content width
+        // matches the SAME text laid out against the bundled literal-alias Inter
+        // (same bytes → same face → identical metrics). A fallback/tofu face
+        // would measure differently.
+        let bundled = FontStore::with_bundled();
+        let bundled_text = TextData {
+            paragraphs: vec![paragraph(vec![span(
+                "The quick brown fox",
+                "inter-400-normal",
+                24.0,
+                0x000000FF,
+            )])],
+            ..Default::default()
+        };
+        let bundled_cached = layout_text(&bundled, &bundled_text, 1000.0, f32::MAX, 1, None);
+        let (bw, _bh) = text_extents(&bundled_cached);
+        assert!(
+            (w - bw).abs() < 0.5,
+            "numeric-id face must be Inter (width {w} vs bundled Inter {bw})"
+        );
+    }
+
+    #[test]
+    fn span_weight_and_style_select_the_matching_numeric_face() {
+        // Each (weight, style) slot pushes under its own numeric alias. The span's
+        // weight/style build the alias it resolves to — proving the push must use
+        // the face whose weight/style match the id's tuple (the cross-check the TS
+        // round-trip test asserts on the write side).
+        use crate::text::fonts::FontFlags;
+        let inter = include_bytes!("../text/text_fonts/Inter-Regular.ttf");
+
+        let mut fonts = FontStore::new();
+        // The four bundled slots, registered under the numeric scheme (ids the
+        // serializer would assign to Inter's four tuples).
+        for (id, weight, italic) in [
+            (1u32, 400u32, false),
+            (2, 700, false),
+            (3, 400, true),
+            (4, 700, true),
+        ] {
+            let alias = numeric_alias(id, weight, italic);
+            assert!(fonts.register(inter, &alias, FontFlags::default()));
+            assert!(fonts.uses_family(&alias));
+        }
+
+        // A bold-italic span (id=4) resolves its own numeric alias, not another
+        // slot's — `span_to_text_style` puts the run's own family first.
+        let mut s = span("Bold italic", &numeric_alias(4, 700, true), 22.0, 0x000000FF);
+        s.font_weight = 700;
+        s.italic = true;
+        let style = span_to_text_style(&fonts, &s);
+        let fams = style.font_families();
+        let families: Vec<&str> = fams.iter().collect();
+        assert_eq!(families.first(), Some(&"4-700-italic"));
+    }
 }

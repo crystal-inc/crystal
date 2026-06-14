@@ -29,7 +29,8 @@ import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, hasComponent } from '@repo/engine/nodes';
+import { getNodeWorldBounds } from '@repo/engine/geometry';
 import { solidFill } from '@repo/paint';
 import type { GesturePresence } from '@repo/renderer/core/PresenceProvider';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/DeltaSerializerV2';
@@ -42,6 +43,8 @@ import { buildChromeState } from '@repo/renderer/render-core/ChromeStateBuilder'
 import { serializeChrome } from '@repo/renderer/render-core/encodeChrome';
 import { buildBenchScene } from '../bench/buildBenchScene';
 import { loadRenderCore, type LoadedRenderCore } from './loadRenderCore';
+import { installRenderCoreFontPush } from './installRenderCoreFontPush';
+import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
 
 const CANVAS_W = 1200;
 const CANVAS_H = 800;
@@ -72,6 +75,15 @@ interface IntegrationGlobal {
   ready: boolean;
   nodeCount: number;
   results: Record<string, ScenarioResult>;
+  /**
+   * Driver-only camera override (9b.6 font-push visual proof): aim the
+   * render-core camera at a world point + scale and repaint, so a screenshot
+   * can confirm real text renders as Inter (not the fallback face). No-op
+   * until `ready`.
+   */
+  debugCamera?: (x: number, y: number, scale: number) => void;
+  /** Driver-only: world bounds of the first text node (for the camera aim). */
+  debugFirstTextBounds?: () => { x: number; y: number; width: number; height: number } | null;
 }
 
 declare global {
@@ -134,6 +146,8 @@ export function IntegrationSpikeScreen() {
     let serializer: DeltaSerializerV2 | null = null;
     let bridge: PresenceModifierBridge | null = null;
     let page2Id: string | null = null;
+    // Detaches the onFontRegistered listener that pushes faces to render-core.
+    let disposeFontPush: (() => void) | null = null;
 
     // Task 9b.3 context-loss observability: the lost/restore handlers bump these
     // so scenario (d) can assert the loss was HANDLED (the loop paused) rather
@@ -293,6 +307,11 @@ export function IntegrationSpikeScreen() {
       serializer?.dispose();
       const ls2 = new LocalScene(g2);
       const ser2 = new DeltaSerializerV2(g2, ls2);
+      // Fresh serializer → fresh fontId space → re-register every loaded face
+      // under ser2's ids (the old listener pushed under the page-1 serializer's
+      // ids; detach it first so it stops pushing under the dead id space).
+      disposeFontPush?.();
+      disposeFontPush = installRenderCoreFontPush(core, ser2);
       core.applyDeltas(ser2.serializeBulk());
       core.render(performance.now(), RENDER_BUDGET_MS);
       const switchMs = performance.now() - t0;
@@ -584,6 +603,10 @@ export function IntegrationSpikeScreen() {
             },
           }),
           WorkspaceDoc.open({ workspaceId: 'integration-spike', workspaceName: 'integration-spike' }),
+          // Load bundled Inter into harfbuzzjs + document.fonts so its TTF bytes
+          // exist for the render-core push below. Without this the registry is
+          // empty and every Inter span paints as render-core's fallback face.
+          bootstrapBundledFonts(),
         ]);
         if (cancelled) {
           void opened.destroy();
@@ -619,12 +642,33 @@ export function IntegrationSpikeScreen() {
           baseLocalBoxOf(g1),
         );
 
+        // Task 9b.6 — push every loaded font face into render-core under the
+        // serializer's fontId, BEFORE the first bulk render, so real Inter text
+        // paints as Inter (not the fallback face) on frame one. The push also
+        // keeps firing as more faces load (onFontRegistered), covering fonts
+        // fetched after first paint.
+        disposeFontPush = installRenderCoreFontPush(core, serializer);
+
         core.applyDeltas(serializer.serializeBulk());
         pushViewport();
         pushChrome();
         core.render(performance.now(), RENDER_BUDGET_MS);
 
         global.nodeCount = g1.getAllNodes().size;
+        global.debugCamera = (x, y, scale) => {
+          camera.x = x;
+          camera.y = y;
+          camera.scale = scale;
+          pushViewport();
+          core?.render(performance.now(), RENDER_BUDGET_MS);
+        };
+        global.debugFirstTextBounds = () => {
+          if (!graph) return null;
+          for (const node of graph.getAllNodes().values()) {
+            if (hasComponent(node, 'text')) return getNodeWorldBounds(graph, node.id);
+          }
+          return null;
+        };
         global.ready = true;
         setStatus(`ready — ${global.nodeCount} nodes (real-file), page2=${page2Id}`);
       } catch (err) {
@@ -639,6 +683,7 @@ export function IntegrationSpikeScreen() {
 
     return () => {
       cancelled = true;
+      disposeFontPush?.();
       serializer?.dispose();
       // Release the WebGL context + detach the context-loss listeners so a
       // StrictMode double-mount / page nav doesn't leak toward the 16-context cap.
