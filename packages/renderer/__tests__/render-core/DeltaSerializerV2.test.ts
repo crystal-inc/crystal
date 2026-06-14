@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, buildTextDocFragment } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 import { DeltaSerializerV2 } from '../../src/render-core/DeltaSerializerV2';
+import { fontAlias } from '../../src/render-core/registerFont';
 import { DecodedPoolV2, applyDeltaV2ToPool, dumpPoolJsonV2 } from './_deltaDecodeV2';
 import {
   DELTA_V2_VERSION,
@@ -928,5 +929,97 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
     const settled = s.serializeIncremental();
     expect(bulkFlag(settled)).toBe(0);
     expect(count(settled)).toBe(0);
+  });
+});
+
+describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', () => {
+  // The wire invariant: every span's `fontId` on the wire MUST resolve to the
+  // face registered under `register_font(fontId, bytes, weight, style)` — i.e.
+  // the Rust alias `{fontId}-{weight}-{style}`. `resolveFontId` (the public
+  // hook the bootstrap font-push drives) MUST return the SAME id `fontIdFor`
+  // writes into the spans, or every real-font run falls back.
+
+  it('resolveFontId returns the SAME id the serializer writes into each span', () => {
+    const g = createStandaloneSceneGraph();
+    const doc = buildTextDocFragment([
+      {
+        runs: [
+          { text: 'Zażółć ', marks: [] }, // Inter regular + Polish diacritics
+          { text: 'bold', marks: [{ type: 'fontWeight', attrs: { value: 700 } }] },
+        ],
+      },
+      {
+        runs: [{ text: 'italic', marks: [{ type: 'fontStyle', attrs: { value: 'italic' } }] }],
+      },
+    ]);
+    const text = createNode('text', {
+      transform: { x: 0, y: 0, width: 200, height: 80 },
+      text: {
+        autoResize: 'auto-height',
+        verticalAlign: 'top',
+        textTruncation: 'none',
+        maxLines: null,
+        leadingTrim: 'none',
+        hangingPunctuation: false,
+        hangingList: false,
+        doc,
+      },
+    });
+    g.addNode(text, null);
+
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
+    const buf = s.serializeBulk();
+
+    // Decode the wire spans back out.
+    const pool = new DecodedPoolV2();
+    applyDeltaV2ToPool(pool, buf);
+    const interned = s.internedId(text.id);
+    expect(interned).toBeDefined();
+    const decoded = pool.get(interned as number);
+    expect(decoded?.text).not.toBeNull();
+    const spans = decoded!.text!.paragraphs.flatMap((p) => p.spans);
+    // regular, bold, italic — three distinct font tuples.
+    expect(spans.length).toBe(3);
+
+    // The serializer is the SOURCE OF TRUTH for the wire id. For each span,
+    // resolving the tuple via the PUBLIC hook MUST return the id the span
+    // carries — so the font-push registers under the id the run will resolve.
+    for (const span of spans) {
+      const expected = s.resolveFontId('Inter', span.fontWeight, span.fontStyle === 1);
+      expect(span.fontId).toBe(expected);
+    }
+
+    // The three tuples (regular / bold / italic) must get DISTINCT ids — a
+    // collision would alias bold onto regular's registered face.
+    const ids = new Set(spans.map((sp) => sp.fontId));
+    expect(ids.size).toBe(3);
+  });
+
+  it('the wire fontId + (weight, style) builds the alias register_font keys on', () => {
+    // fontIdFor(write) → register_font(thatId, bytes, weight, style)(register)
+    //   → font_alias(resolve) all agree on ONE id↔face string.
+    const g = createStandaloneSceneGraph();
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
+
+    // Bundled Inter's four slots — the ids the bootstrap push registers under.
+    const slots: ReadonlyArray<[number, boolean]> = [
+      [400, false],
+      [700, false],
+      [400, true],
+      [700, true],
+    ];
+    for (const [weight, italic] of slots) {
+      const id = s.resolveFontId('Inter', weight, italic);
+      // The TS-side alias the loader's registerFont uses, and the Rust-side
+      // alias the wire span resolves to, are the SAME string.
+      expect(fontAlias(id, weight, italic)).toBe(`${id}-${weight}-${italic ? 'italic' : 'normal'}`);
+    }
+
+    // A fetched font (different family) gets its own fresh id, distinct from
+    // every Inter slot — registers under its own alias on load.
+    const fetchedId = s.resolveFontId('Roboto', 500, false);
+    const interIds = new Set(slots.map(([w, i]) => s.resolveFontId('Inter', w, i)));
+    expect(interIds.has(fetchedId)).toBe(false);
+    expect(fontAlias(fetchedId, 500, false)).toBe(`${fetchedId}-500-normal`);
   });
 });

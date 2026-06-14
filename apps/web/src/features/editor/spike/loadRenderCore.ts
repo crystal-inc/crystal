@@ -16,6 +16,7 @@ import {
   FRAME_METRICS_BYTES,
   type FrameMetricsSnapshot,
 } from '@repo/renderer/render-core/FrameMetricsSnapshot';
+import { registerFont as pushFont } from '@repo/renderer/render-core/registerFont';
 
 /** Minimal subset of the Emscripten module we touch. */
 export interface RenderCoreModule {
@@ -70,6 +71,21 @@ export interface RenderCoreModule {
   // (the serializer emits only the assetId). Register/unregister by interned id.
   _register_asset: (id: number, ptr: number, len: number) => void;
   _unregister_asset: (id: number) => void;
+  // Font channel (Task 9b.6 / D14) — TTF bytes cross HERE, NOT in the scene
+  // delta (the serializer emits only the per-span `fontId`). The core keys the
+  // decoded face on the alias `{id}-{weight}-{style}` (`font_alias`), the SAME
+  // alias the wire span resolves to — so a run's face is found only when the
+  // push used the serializer's fontId for that `(family, weight, italic)` tuple.
+  // `style`: 0 = normal, 1 = italic. `flags` bit 0 = fallback, bit 1 = emoji.
+  _register_font: (
+    id: number,
+    ptr: number,
+    len: number,
+    weight: number,
+    style: number,
+    flags: number,
+  ) => void;
+  _unregister_font: (id: number, weight: number, style: number) => void;
   // THROWAWAY phase-5 GATE-2 caret spike exports.
   _spike_set_text: (ptr: number, len: number, dpr: number) => void;
   /** Returns a byte pointer to a static [x, y, height] packed as 3 LE f32. */
@@ -156,6 +172,21 @@ export interface LoadedRenderCore {
   registerAsset: (assetId: number, bytes: Uint8Array) => void;
   /** Drop a registered image asset (nodes referencing it show a placeholder). */
   unregisterAsset: (assetId: number) => void;
+  /**
+   * Register a font face's TTF bytes under the serializer's `fontId` (Task
+   * 9b.6) — the separate font channel (bytes do NOT travel in the scene delta;
+   * the serializer emits only the per-span fontId). The core keys the decoded
+   * face on `{fontId}-{weight}-{style}` so a run carrying `fontId` resolves to
+   * this face. `style`: 0 = normal, 1 = italic. Re-registering replaces + dirties
+   * every tile of every text node using the family (stale-fallback recovery).
+   */
+  registerFont: (
+    fontId: number,
+    bytes: Uint8Array,
+    opts: { weight: number; italic: boolean; isFallback?: boolean; isEmoji?: boolean },
+  ) => void;
+  /** Drop a registered font face (a re-register replaces; this is API symmetry). */
+  unregisterFont: (fontId: number, weight: number, italic: boolean) => void;
   // THROWAWAY phase-5 GATE-2 caret spike helpers.
   /** Lay out + paint `text` (UTF-8 to the heap), Inter 24px black, to the screen. */
   spikeSetText: (text: string, dpr: number) => void;
@@ -374,6 +405,9 @@ export async function loadRenderCore(
       module._free(ptr);
     },
     unregisterAsset: (assetId) => module._unregister_asset(assetId),
+    registerFont: (fontId, bytes, opts) => pushFont(module, fontId, bytes, opts),
+    unregisterFont: (fontId, weight, italic) =>
+      module._unregister_font(fontId, weight, italic ? 1 : 0),
     spikeSetText: (text: string, dpr: number) => {
       const bytes = new TextEncoder().encode(text);
       const ptr = module._malloc(Math.max(bytes.length, 1));
