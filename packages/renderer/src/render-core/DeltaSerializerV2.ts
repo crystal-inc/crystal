@@ -65,13 +65,14 @@ const REORDER_CHILD_ID_SIZE = 4;
  * from the order the Rust mirror would predictably hold, see
  * `reconcileChildOrder`).
  *
- * OVERLAY CONTRACT (deliberately simple — ghost diffing is phase 7): bulk
- * iterates `mergedEntries(localScene)` and serializes each entry under its
- * EFFECTIVE parent (`entry.parentId`, never `node.parentId` — a reparented
- * real node keeps its committed `parentId` field). Any LocalScene mutation
- * marks the serializer overlay-dirty; the next `serializeIncremental()` then
- * answers with a FULL RE-BULK, and incremental graph diffing only runs while
- * the overlay is pass-through (disabled or empty).
+ * OVERLAY CONTRACT: bulk iterates `mergedEntries(localScene)` and serializes
+ * each entry under its EFFECTIVE parent (`entry.parentId`, never
+ * `node.parentId` — a reparented real node keeps its committed `parentId`
+ * field). While an overlay is ACTIVE, `serializeIncremental()` emits an
+ * O(overlay) diff (task 9b.1) — only the changed overlay entries + the normal
+ * committed-graph dirty-pull — NEVER a per-frame re-bulk of the untouched
+ * committed scene (see `serializeOverlayIncremental`). When the overlay is
+ * pass-through (disabled or empty), the plain committed-graph dirty-pull runs.
  *
  * FORWARD-PARENT-REFERENCE CONTRACT: incremental UPSERTs may reference a
  * parent id BEFORE that parent's own UPSERT in the same buffer (only bulk is
@@ -81,12 +82,6 @@ const REORDER_CHILD_ID_SIZE = 4;
 export class DeltaSerializerV2 {
   private readonly graph: SceneGraph;
   private readonly localScene: LocalScene;
-
-  /**
-   * Set by the LocalScene subscription; consumed by `serializeIncremental`
-   * (full re-bulk) and `serializeBulk` (a bulk re-establishes everything).
-   */
-  private overlayDirty = false;
 
   /**
    * Intern table mapping string node ids to compact u32 ids the binary
@@ -125,6 +120,25 @@ export class DeltaSerializerV2 {
   /** Parent each emitted node was last serialized under (`null` = root). */
   private readonly parentOf = new Map<string, string | null>();
 
+  /**
+   * The set of overlay-affected ids the LAST active-overlay frame emitted, with
+   * what it emitted (effective parent + a content key of the serialized node).
+   * The incremental overlay diff compares the CURRENT overlay-affected set
+   * against this to decide what changed (UPSERT), vanished (REMOVE / restore to
+   * committed), or stayed identical (skip). Empty while the overlay is
+   * pass-through. See `serializeOverlayIncremental`.
+   */
+  private overlayPrev = new Map<string, OverlayEmitState>();
+
+  /**
+   * Whether the previous `serialize*` saw an ACTIVE overlay. Drives the
+   * activate (pass-through → active) and clear (active → pass-through)
+   * transitions: a bulk resets it to false; an active-overlay incremental sets
+   * it true. When it's true and the overlay just went pass-through, the diff
+   * still runs once to emit the "return to committed" delta.
+   */
+  private overlayWasActive = false;
+
   /** Unsubscribe handle for the LocalScene subscription (see `dispose`). */
   private readonly unsubscribeOverlay: () => void;
 
@@ -136,9 +150,12 @@ export class DeltaSerializerV2 {
   constructor(graph: SceneGraph, localScene: LocalScene) {
     this.graph = graph;
     this.localScene = localScene;
-    this.unsubscribeOverlay = localScene.subscribe(() => {
-      this.overlayDirty = true;
-    });
+    // The overlay diff recomputes the overlay-affected set directly each frame,
+    // so it does NOT need a change flag. The subscription is retained only so
+    // `dispose()` has something to release (and to keep the serializer in the
+    // overlay's subscriber set, matching the page-switch leak contract — see
+    // `dispose`); its body is intentionally empty.
+    this.unsubscribeOverlay = localScene.subscribe(() => {});
   }
 
   /**
@@ -182,7 +199,12 @@ export class DeltaSerializerV2 {
     this.nextInternId = 1;
     this.childOrder.clear();
     this.parentOf.clear();
-    this.overlayDirty = false;
+    // A bulk re-establishes the merged scene wholesale. Snapshot the overlay's
+    // current contribution so the next incremental diffs against THIS bulk's
+    // state (not a stale prior frame) — and record whether the bulk emitted an
+    // active overlay so the clear transition fires exactly once.
+    this.overlayPrev = this.snapshotOverlayEmit();
+    this.overlayWasActive = this.overlayActive();
 
     // Every node type maps to a wire kind (text is kind 10 since phase 5), so
     // `mergedEntries` (parents-before-children, effective sibling order) is
@@ -211,14 +233,21 @@ export class DeltaSerializerV2 {
    * ids, each affected parent's child order is reconciled against the order
    * the mirror predictably holds — divergence emits a REORDER (full list).
    *
-   * OVERLAY GATE: any LocalScene change since the last serialize — or an
-   * overlay that is currently ACTIVE (enabled + non-empty, so the merged view
-   * diverges from the committed graph) — answers with a FULL RE-BULK instead.
-   * Incremental ghost/override diffing is phase 7; the graph diff below only
-   * runs while the overlay is pass-through. COST: a BULK apply resets the Rust
-   * pool, which invalidates the tile index + every cached tile EVERY FRAME for
-   * the whole duration of an active overlay — this is exactly the cost phase
-   * 7's ghost diffing removes.
+   * OVERLAY DIFF (task 9b.1): while an overlay is ACTIVE — or just transitioned
+   * active → pass-through this frame — the delta is O(overlay), not O(scene).
+   * The committed graph does NOT change during a drag/preview (the gesture
+   * writes to PRESENCE + the LocalScene overlay, never the Yjs graph), so the
+   * committed nodes are already in the Rust mirror from the last committed-graph
+   * delta / bulk. Only the overlay's contribution moves between two frames, so
+   * `serializeOverlayIncremental` emits exactly the changed overlay entries
+   * (ghosts + overridden/reparented/hidden/reordered reals) PLUS the normal
+   * committed-graph dirty-pull (a committed edit CAN still land mid-overlay).
+   * No re-bulk → the Rust tile cache is no longer invalidated wholesale each
+   * frame; only the changed nodes' tiles dirty (the 212ms→<16ms win).
+   *
+   * The diff is byte-identical to what a `serializeBulk()` would have produced
+   * that frame (the bulk is the equivalence reference — covered by
+   * `DeltaSerializerV2.overlay.test.ts`).
    *
    * DRAIN-ORDER CONTRACT (load-bearing): `getRecentChangedNodeIds()` clears
    * the touched accumulator as a side effect, so `getRecentTouchedComponents()`
@@ -226,8 +255,8 @@ export class DeltaSerializerV2 {
    * but the drain keeps the engine's accumulator semantics intact.
    */
   serializeIncremental(): ArrayBuffer {
-    if (this.overlayDirty || this.overlayActive()) {
-      return this.serializeBulk();
+    if (this.overlayActive() || this.overlayWasActive) {
+      return this.serializeOverlayIncremental();
     }
 
     void this.graph.getRecentTouchedComponents();
@@ -304,7 +333,269 @@ export class DeltaSerializerV2 {
       this.reconcileChildOrder(parent, arrivals.get(parent), records);
     }
 
+    // Pass-through frame: the overlay contributes nothing, so any prior overlay
+    // snapshot is stale — clear it so a later activate diffs from empty.
+    this.overlayWasActive = false;
+    if (this.overlayPrev.size > 0) this.overlayPrev.clear();
+
     return this.encode(records, 0);
+  }
+
+  /**
+   * INCREMENTAL OVERLAY DIFF (task 9b.1). Emits an O(overlay) delta while the
+   * overlay is active — never re-bulking the untouched committed scene.
+   *
+   * Two id sources are processed this frame:
+   * 1. The overlay-affected ids — ghosts + reparented/overridden/hidden/reordered
+   *    reals — read straight from `LocalScene`'s introspection iterators. Each is
+   *    diffed against `overlayPrev` (its last-emitted effective parent + content
+   *    key): new/changed → UPSERT at the EFFECTIVE parent; an id that LEFT the
+   *    overlay-affected set → restored to its committed state (or REMOVE for a
+   *    vanished ghost / a now-hidden node).
+   * 2. The committed-graph dirty-pull (`getRecentChangedNodeIds`) — a committed
+   *    edit can still land mid-overlay. Each changed id is re-emitted via its
+   *    EFFECTIVE (merge-applied) node so an override layered on it survives.
+   *
+   * Every UPSERT serializes `getEffectiveNode(id)` under `getEffectiveParentId(id)`
+   * — the SAME merge the bulk path's `mergedEntries` performs — so the merge
+   * semantics (override deep-merge, effective parent, instance-kind C.7) are
+   * identical; only the SELECTION of what to emit differs.
+   *
+   * Child order is reconciled ONLY for parents whose effective child set changed
+   * (`reconcileEffectiveChildOrder` reads `getEffectiveChildEntries`).
+   *
+   * DRAIN-ORDER CONTRACT: `getRecentTouchedComponents()` is drained before
+   * `getRecentChangedNodeIds()` (the latter clears the touched accumulator).
+   */
+  private serializeOverlayIncremental(): ArrayBuffer {
+    void this.graph.getRecentTouchedComponents();
+    const committedChanged = this.graph.getRecentChangedNodeIds();
+
+    const records: RecordV2[] = [];
+    const affectedParents = new Set<string | null>();
+    /** Ids newly arrived under each parent, in UPSERT emission order. */
+    const arrivals = new Map<string | null, string[]>();
+
+    // The CURRENT overlay-affected set + its freshly-computed emit state.
+    const current = this.snapshotOverlayEmit();
+
+    // ── 1. Overlay-affected ids: new / changed / unchanged. ────────────────
+    for (const [id, state] of current) {
+      const prev = this.overlayPrev.get(id);
+      if (prev !== undefined && prev.parent === state.parent && prev.key === state.key) {
+        continue; // identical to last frame — nothing to emit.
+      }
+      this.emitEffectiveUpsert(id, records, arrivals, affectedParents);
+    }
+
+    // ── 2. Ids that LEFT the overlay-affected set this frame. ──────────────
+    for (const id of this.overlayPrev.keys()) {
+      if (current.has(id)) continue;
+      this.restoreFromOverlay(id, records, arrivals, affectedParents);
+    }
+
+    // ── 3. Committed-graph dirty-pull (a committed edit landing mid-overlay).
+    for (const nodeId of committedChanged) {
+      if (current.has(nodeId)) continue; // already handled via the overlay pass.
+      const effective = this.localScene.getEffectiveNode(nodeId);
+      if (effective === undefined) {
+        // Removed (or hidden, but hidden is in `current` so this is a real
+        // removal). REMOVE if it was emitted.
+        if (this.interned.has(nodeId)) {
+          const removeId = this.interned.get(nodeId);
+          if (removeId !== undefined) {
+            affectedParents.add(this.parentOf.get(nodeId) ?? null);
+            records.push({ op: OPS.REMOVE, removeId });
+            this.retireSubtree(nodeId);
+          }
+        }
+        continue;
+      }
+      this.emitEffectiveUpsert(nodeId, records, arrivals, affectedParents);
+    }
+
+    for (const parent of affectedParents) {
+      this.reconcileEffectiveChildOrder(parent, arrivals.get(parent), records);
+    }
+
+    // Commit this frame's overlay snapshot + active-state for the next diff.
+    this.overlayPrev = current;
+    this.overlayWasActive = this.overlayActive();
+
+    return this.encode(records, 0);
+  }
+
+  /**
+   * Build the current overlay-affected emit snapshot: every ghost + every
+   * reparented / overridden / hidden / reordered real id → its effective parent
+   * and a content key of the serialized node (`null` key for a hidden id, whose
+   * effective node is undefined). O(overlay).
+   */
+  private snapshotOverlayEmit(): Map<string, OverlayEmitState> {
+    const out = new Map<string, OverlayEmitState>();
+    if (!this.localScene.isEnabled()) return out;
+    const add = (id: string): void => {
+      if (out.has(id)) return;
+      const node = this.localScene.getEffectiveNode(id);
+      const parent = node === undefined ? null : (this.localScene.getEffectiveParentId(id) ?? null);
+      out.set(id, { parent, key: node === undefined ? HIDDEN_KEY : overlayContentKey(node) });
+    };
+    for (const id of this.localScene.ghostIds()) add(id);
+    for (const id of this.localScene.reparentedIds()) add(id);
+    for (const id of this.localScene.overriddenIds()) add(id);
+    for (const id of this.localScene.hiddenIds()) add(id);
+    for (const id of this.localScene.reorderedIds()) add(id);
+    return out;
+  }
+
+  /**
+   * UPSERT a node at its EFFECTIVE parent (the merge the bulk path performs).
+   * A hidden node's effective node is undefined → REMOVE (recursive in the pool).
+   * On a (re)arrival to the merged scene, any not-yet-interned descendants are
+   * re-emitted (an unhide / reparent-back surfaces only the root).
+   */
+  private emitEffectiveUpsert(
+    id: string,
+    records: RecordV2[],
+    arrivals: Map<string | null, string[]>,
+    affectedParents: Set<string | null>,
+  ): void {
+    const node = this.localScene.getEffectiveNode(id);
+    if (node === undefined) {
+      // Hidden (or otherwise gone from the merged view) → REMOVE if emitted.
+      if (!this.interned.has(id)) return;
+      const removeId = this.interned.get(id);
+      if (removeId === undefined) return;
+      affectedParents.add(this.parentOf.get(id) ?? null);
+      records.push({ op: OPS.REMOVE, removeId });
+      this.retireSubtree(id);
+      return;
+    }
+    const parent = this.localScene.getEffectiveParentId(id) ?? null;
+    const wasEmitted = this.interned.has(id);
+    const oldParent = this.parentOf.get(id) ?? null;
+
+    records.push({ op: OPS.UPSERT, node, parentId: parent });
+    this.intern(id);
+
+    if (!wasEmitted || oldParent !== parent) {
+      if (wasEmitted) affectedParents.add(oldParent);
+      affectedParents.add(parent);
+      appendTo(arrivals, parent, id);
+      this.parentOf.set(id, parent);
+      if (!wasEmitted) this.emitUninternedEffectiveDescendants(id, records, arrivals, affectedParents);
+    } else {
+      // Same parent — index may have shifted; reconcile detects divergence.
+      affectedParents.add(parent);
+    }
+  }
+
+  /**
+   * An id that LEFT the overlay-affected set (override / reparent / reorder
+   * released, or a ghost removed). Restore it to its COMMITTED state:
+   * - committed node present → UPSERT it under its committed parent (drops the
+   *   override / reparent override; the pool re-links it if the parent changed).
+   * - committed node absent (it was a ghost) → REMOVE.
+   */
+  private restoreFromOverlay(
+    id: string,
+    records: RecordV2[],
+    arrivals: Map<string | null, string[]>,
+    affectedParents: Set<string | null>,
+  ): void {
+    // Re-reading through the effective view (the id is no longer overlay-keyed,
+    // so this returns the committed node / parent) keeps a single merge path.
+    const node = this.localScene.getEffectiveNode(id);
+    if (node === undefined) {
+      // Vanished ghost.
+      if (!this.interned.has(id)) return;
+      const removeId = this.interned.get(id);
+      if (removeId === undefined) return;
+      affectedParents.add(this.parentOf.get(id) ?? null);
+      records.push({ op: OPS.REMOVE, removeId });
+      this.retireSubtree(id);
+      return;
+    }
+    const parent = this.localScene.getEffectiveParentId(id) ?? null;
+    const wasEmitted = this.interned.has(id);
+    const oldParent = this.parentOf.get(id) ?? null;
+    records.push({ op: OPS.UPSERT, node, parentId: parent });
+    this.intern(id);
+    if (!wasEmitted || oldParent !== parent) {
+      if (wasEmitted) affectedParents.add(oldParent);
+      affectedParents.add(parent);
+      appendTo(arrivals, parent, id);
+      this.parentOf.set(id, parent);
+      if (!wasEmitted) this.emitUninternedEffectiveDescendants(id, records, arrivals, affectedParents);
+    } else {
+      affectedParents.add(parent);
+    }
+  }
+
+  /**
+   * DFS sweep under a freshly-arrived node, emitting every not-yet-interned
+   * EFFECTIVE descendant (reads `getEffectiveChildEntries` so hides / ghost
+   * children are honored). The overlay mirror of `emitUninternedDescendants`.
+   */
+  private emitUninternedEffectiveDescendants(
+    parentId: string,
+    records: RecordV2[],
+    arrivals: Map<string | null, string[]>,
+    affectedParents: Set<string | null>,
+  ): void {
+    for (const entry of this.localScene.getEffectiveChildEntries(parentId)) {
+      if (!this.interned.has(entry.id)) {
+        records.push({ op: OPS.UPSERT, node: entry.node, parentId });
+        this.intern(entry.id);
+        this.parentOf.set(entry.id, parentId);
+        appendTo(arrivals, parentId, entry.id);
+        affectedParents.add(parentId);
+      }
+      this.emitUninternedEffectiveDescendants(entry.id, records, arrivals, affectedParents);
+    }
+  }
+
+  /**
+   * REORDER reconcile against the EFFECTIVE child order (the merged view), used
+   * by the overlay diff. Mirrors `reconcileChildOrder` but reads the actual
+   * order from `getEffectiveChildEntries` (which applies ghost / reparent /
+   * reorder / hide) instead of the committed `getChildIds`.
+   */
+  private reconcileEffectiveChildOrder(
+    parent: string | null,
+    arrived: readonly string[] | undefined,
+    records: RecordV2[],
+  ): void {
+    if (parent !== null && !this.interned.has(parent)) {
+      this.childOrder.delete(parent);
+      return;
+    }
+
+    const actual = this.localScene
+      .getEffectiveChildEntries(parent)
+      .map((e) => e.id)
+      .filter((id) => this.interned.has(id) && this.parentOf.get(id) === parent);
+
+    const cached = this.childOrder.get(parent) ?? [];
+    const predicted = cached.filter(
+      (id) => this.interned.has(id) && this.parentOf.get(id) === parent,
+    );
+    const predictedSet = new Set(predicted);
+    for (const id of arrived ?? []) {
+      if (!predictedSet.has(id)) {
+        predicted.push(id);
+        predictedSet.add(id);
+      }
+    }
+
+    if (!arraysEqual(actual, predicted)) {
+      records.push({
+        op: OPS.REORDER,
+        parent: parent === null ? 0 : this.intern(parent),
+        childIds: actual.map((id) => this.intern(id)),
+      });
+    }
+    this.childOrder.set(parent, actual);
   }
 
   /**
@@ -664,6 +955,47 @@ type RecordV2 =
   | { op: typeof OPS.UPSERT; node: BaseNode; parentId: string | null }
   | { op: typeof OPS.REMOVE; removeId: number }
   | { op: typeof OPS.REORDER; parent: number; childIds: readonly number[] };
+
+/**
+ * What the overlay diff last emitted for one overlay-affected id: its effective
+ * parent + a content key. Two consecutive frames whose `(parent, key)` match
+ * mean the entry is unchanged and is skipped (no UPSERT). `key === HIDDEN_KEY`
+ * marks an id whose effective node is undefined (hidden).
+ */
+interface OverlayEmitState {
+  readonly parent: string | null;
+  readonly key: string;
+}
+
+/** Content-key sentinel for a hidden id (effective node is undefined). */
+const HIDDEN_KEY = '\u0000hidden';
+
+/**
+ * A cheap content key for an effective node — the change detector for the
+ * overlay diff. A drag-preview override mutates `transform` each frame, so the
+ * key must reflect the full component bag. `JSON.stringify` over the components
+ * is correct (deep) and bounded by the node's own size; it never walks the
+ * committed scene. Equal keys ⇒ identical serialized output, so the diff
+ * skipping an unchanged entry can't diverge from the bulk reference.
+ *
+ * Text components carry a `Y.XmlFragment` (`doc`) that JSON-stringifies to an
+ * opaque/cyclic value — for those we fall back to ALWAYS-changed (a fresh key
+ * each call) so a text override is never wrongly skipped. Text overrides in a
+ * drag preview don't occur today; this just keeps the key total.
+ */
+function overlayContentKey(node: BaseNode): string {
+  if (node.components.text !== undefined) {
+    return `\u0000text:${node.id}:${overlayKeyCounter++}`;
+  }
+  try {
+    return JSON.stringify(node.components);
+  } catch {
+    return `\u0000nonjson:${node.id}:${overlayKeyCounter++}`;
+  }
+}
+
+/** Monotonic counter backing the always-changed content-key fallback. */
+let overlayKeyCounter = 1;
 
 interface RecordPlan {
   record: RecordV2;

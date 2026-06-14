@@ -888,15 +888,16 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
     );
   });
 
-  it('any LocalScene change makes the next serializeIncremental a full re-bulk', () => {
+  it('an active overlay produces an O(overlay) incremental delta, never a re-bulk (9b.1)', () => {
     const g = createStandaloneSceneGraph();
-    g.addNode(createNode('rect'), null);
+    // Several committed roots, none of which the overlay touches.
+    for (let i = 0; i < 4; i++) g.addNode(createNode('rect'), null);
     const overlay = new LocalScene(g);
     const s = new DeltaSerializerV2(g, overlay);
     s.serializeBulk();
 
-    const bulkFlag = (graphOrBuf: ArrayBuffer): number =>
-      new DataView(graphOrBuf).getUint16(10, true) & HEADER_FLAGS.BULK;
+    const bulkFlag = (buf: ArrayBuffer): number =>
+      new DataView(buf).getUint16(10, true) & HEADER_FLAGS.BULK;
     const count = (buf: ArrayBuffer): number => new DataView(buf).getUint32(6, true);
 
     // Pass-through overlay → a plain (empty) incremental.
@@ -904,24 +905,26 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
     expect(bulkFlag(idle)).toBe(0);
     expect(count(idle)).toBe(0);
 
-    // Ghost add → the next incremental answers with a FULL RE-BULK of the
-    // merged scene (ghost diffing is phase 7).
-    overlay.addNode(createNode('rect'), null);
-    const reBulk = s.serializeIncremental();
-    expect(bulkFlag(reBulk)).toBe(HEADER_FLAGS.BULK);
-    expect(count(reBulk)).toBe(2);
+    // Ghost add → the next incremental is NOT a re-bulk: it carries only the
+    // ghost's contribution (UPSERT) + a root REORDER — never the 4 untouched
+    // committed roots.
+    overlay.addNode(createNode('rect'), null, 'zzz');
+    const activate = s.serializeIncremental();
+    expect(bulkFlag(activate)).toBe(0);
+    expect(count(activate)).toBeLessThanOrEqual(2);
+    expect(count(activate)).toBeGreaterThanOrEqual(1);
 
-    // While the overlay stays ACTIVE, graph edits also re-bulk (the merged
-    // view diverges from the committed graph).
-    const active = s.serializeIncremental();
-    expect(bulkFlag(active)).toBe(HEADER_FLAGS.BULK);
+    // Another active frame with no overlay change → empty (nothing moved).
+    const steady = s.serializeIncremental();
+    expect(bulkFlag(steady)).toBe(0);
+    expect(count(steady)).toBe(0);
 
-    // Clearing the overlay is itself a change → one more re-bulk without the
-    // ghost; after that the incremental path is back to pass-through.
+    // Clearing the overlay → one incremental that REMOVEs the ghost only; after
+    // that the incremental path is back to pass-through.
     overlay.clear();
     const afterClear = s.serializeIncremental();
-    expect(bulkFlag(afterClear)).toBe(HEADER_FLAGS.BULK);
-    expect(count(afterClear)).toBe(1);
+    expect(bulkFlag(afterClear)).toBe(0);
+    expect(count(afterClear)).toBe(1); // the ghost's REMOVE
     const settled = s.serializeIncremental();
     expect(bulkFlag(settled)).toBe(0);
     expect(count(settled)).toBe(0);
