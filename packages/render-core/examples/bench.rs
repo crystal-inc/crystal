@@ -284,11 +284,20 @@ mod metal_bench {
             surface_h: SURFACE_H as f32,
             ..Viewport::default()
         };
-        // VRAM budget GATE (8b.1): construct against the DESKTOP cap (512 MiB) —
-        // `with_budget` applies the Skia-LRU backstop + sizes the tile pool from
-        // the derived sub-budget. The gate below asserts every frame's
+        // VRAM budget GATE (8b.1): construct against the DESKTOP cap (512 MiB) by
+        // default — `with_budget` applies the Skia-LRU backstop + sizes the tile
+        // pool from the derived sub-budget. The gate below asserts every frame's
         // `resource_bytes` stays at or below this cap.
-        let budget = VramBudget::desktop();
+        //
+        // BENCH_CAP override (8b.2): set BENCH_CAP=<MiB> to FORCE a tighter cap
+        // so the cross-pool priority eviction engages on the normal scenes (which
+        // peak 35–63 MB and never trigger it at 512 MiB). With a tiny cap the
+        // gate proves the app eviction HOLDS THE LINE — `resource_bytes` stays
+        // under the forced cap because the policy sheds cold pools each frame.
+        let budget = match std::env::var("BENCH_CAP").ok().and_then(|v| v.parse::<usize>().ok()) {
+            Some(mib) => VramBudget::with_cap_bytes(mib * 1024 * 1024),
+            None => VramBudget::desktop(),
+        };
         let cap_bytes = budget.cap_bytes();
         let mut state = RenderState::with_budget(ctx, surface, viewport, budget);
 

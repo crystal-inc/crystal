@@ -52,6 +52,17 @@ pub const DEFAULT_VRAM_BYTES: usize = DESKTOP_VRAM_BYTES;
 /// 61 MiB of slack, comfortably more than one frame's worst-case new textures.
 pub const SKIA_LIMIT_HEADROOM: f32 = 0.12;
 
+/// SOFT-TARGET fraction (phase 8b.2): the cap × 0.8, the level the APP-driven
+/// cross-pool priority eviction (`render::eviction`) drives total VRAM back
+/// under after each frame. It sits BELOW the Skia-LRU backstop
+/// (`skia_cache_limit_bytes` = cap × 0.88), so the app eviction runs FIRST —
+/// shedding the lowest-value pools in priority order (cold tiles → cold instance
+/// snapshots → cold image textures → …) before Skia's age-based LRU (which does
+/// NOT honor our priority) ever has to fire. 0.8 leaves an 8-percentage-point
+/// gap below the backstop so the app policy owns the steady-state pressure
+/// response and the backstop stays a pure OOM last resort.
+pub const SOFT_TARGET_FRACTION: f32 = 0.8;
+
 /// The MOST of the global cap the tile pool may claim: 50%. Tiles are the
 /// largest single pool but must leave room for text atlases + decoded images +
 /// instance snapshots, so they never take more than half the ceiling. The
@@ -124,6 +135,18 @@ impl VramBudget {
         limit.max(TILE_BYTES)
     }
 
+    /// The SOFT TARGET (phase 8b.2): `cap × SOFT_TARGET_FRACTION` (0.8). The
+    /// APP-driven cross-pool eviction (`render::eviction::run_priority_eviction`)
+    /// runs after each frame's VRAM read and, if `resource_bytes` is over this
+    /// target, sheds the lowest-value pools in priority order until back under it.
+    /// STRICTLY below `skia_cache_limit_bytes` (0.8 < 0.88) so the app policy
+    /// fires before Skia's age-based backstop. Floored at one tile so a
+    /// pathological tiny cap never yields a zero target.
+    pub fn soft_target_bytes(&self) -> usize {
+        let target = (self.cap_bytes as f32 * SOFT_TARGET_FRACTION) as usize;
+        target.max(TILE_BYTES)
+    }
+
     /// The tile-pool byte sub-budget, derived from the global cap: the MIN of
     /// (a) `global × TILE_POOL_GLOBAL_FRACTION`, (b) the historical
     /// `TILE_POOL_BYTES` default (so a huge cap never inflates the tile pool past
@@ -180,6 +203,28 @@ mod tests {
             "skia limit {limit} must be below the cap {}",
             b.cap_bytes()
         );
+    }
+
+    #[test]
+    fn soft_target_is_below_the_skia_limit_and_the_cap() {
+        // The app eviction soft target (0.8) must sit strictly below the Skia
+        // backstop (0.88) so the app policy fires first, and below the cap.
+        let b = VramBudget::desktop();
+        let soft = b.soft_target_bytes();
+        let skia = b.skia_cache_limit_bytes();
+        let expected = (b.cap_bytes() as f32 * SOFT_TARGET_FRACTION) as usize;
+        assert_eq!(soft, expected);
+        assert!(
+            soft < skia,
+            "soft target {soft} must be below the Skia limit {skia} (app evicts first)"
+        );
+        assert!(soft < b.cap_bytes(), "soft target {soft} must be below the cap");
+    }
+
+    #[test]
+    fn soft_target_floored_at_one_tile_for_a_tiny_cap() {
+        let b = VramBudget::with_cap_bytes(1);
+        assert_eq!(b.soft_target_bytes(), TILE_BYTES);
     }
 
     #[test]

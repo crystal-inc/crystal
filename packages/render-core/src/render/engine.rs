@@ -50,6 +50,7 @@ use crate::render::chrome::paint_chrome;
 // GATE-7 cleanup); its painter is no longer called from `render`.
 use crate::render::chrome_spike::ChromeBox;
 use crate::render::effects::painted_outset;
+use crate::render::eviction::{compute_warm_set, EvictPool, EvictionReport, WarmSet};
 use crate::render::images::ImageProvider;
 use crate::render::instances::{
     invalidated_variant_ids, referenced_variant_ids, snapshot_factor, InstanceProvider,
@@ -136,18 +137,37 @@ fn frame_type_byte(frame_type: FrameType) -> u8 {
     }
 }
 
-/// One registered image asset: the encoded bytes (copied off the wasm heap at
-/// `register_asset`) plus a lazily-decoded, mipmapped `Image` cached on first
-/// paint. `decoded == Some(None)` is NOT a state — a decode failure stays
-/// `None` and is retried (cheap; a malformed asset never decodes anyway).
+/// One registered image asset. THREE layers, finest-to-coarsest cost to rebuild:
+///   * `bytes` — the encoded PNG/JPEG (copied off the wasm heap at
+///     `register_asset`). The original source; only `from_encoded` (a DECODE)
+///     reconstructs the raster from it.
+///   * `cpu_source` — the DECODED raster, made non-texture (CPU-backed) so it
+///     survives a GPU-texture eviction. Decoded ONCE from `bytes`; re-uploading
+///     to the GPU reads from here, NOT from `bytes`, so a re-upload after
+///     eviction costs zero `from_encoded` (the keep-source contract of 8b.2).
+///   * `gpu_texture` — the mipmapped GPU `Image` the paint walk samples. The
+///     EVICTABLE layer: 8b.2's cross-pool eviction drops this (frees VRAM) while
+///     keeping `cpu_source`, so the next reference re-uploads cheaply via
+///     `new_texture_image` (no decode).
+///
+/// `last_used` is the frame the asset's GPU texture was last referenced by a
+/// VISIBLE node — the LRU key for cold-asset eviction.
 ///
 /// CONSCIOUS DEVIATION (matrix §7, C.9): decode runs on the RENDER THREAD at
 /// first paint (the `render()` pre-pass), not off-thread — off-thread decode is
-/// a phase-8 optimization. EVICTION: none in phase 4. An asset lives until
-/// `unregister_asset`; an LRU/byte-budget is phase 8.
+/// a phase-8 optimization.
 struct AssetEntry {
     bytes: Vec<u8>,
-    decoded: Option<Image>,
+    /// The decoded raster (non-texture / CPU-backed), kept across GPU eviction
+    /// so a re-upload never re-decodes. `None` until first decode.
+    cpu_source: Option<Image>,
+    /// The mipmapped GPU texture the paint walk samples. `None` when undecoded
+    /// OR when 8b.2 eviction dropped it (re-uploaded from `cpu_source` on the
+    /// next reference). This is the layer the `ImageProvider` view exposes.
+    gpu_texture: Option<Image>,
+    /// Frame index this asset's GPU texture was last referenced by a visible
+    /// node (the cold-asset LRU key).
+    last_used: u64,
 }
 
 /// Registered image assets, keyed by the interned asset id the wire `ImageRef`
@@ -163,21 +183,34 @@ struct DecodedAssets<'a>(&'a AssetStore);
 
 impl ImageProvider for DecodedAssets<'_> {
     fn image(&self, asset_id: u32) -> Option<&Image> {
-        self.0.get(&asset_id).and_then(|e| e.decoded.as_ref())
+        self.0.get(&asset_id).and_then(|e| e.gpu_texture.as_ref())
     }
 }
 
-/// Cached variant snapshots, keyed by the interned variant id an instance's
-/// `instance_variant` references (C.7, §14.5). Each entry is the variant
-/// subtree rendered ONCE to an offscreen GPU `Surface`; its `image_snapshot()`
-/// is what instances draw. SHARED across every instance of the same variant
-/// (TS parity: one texture per variant in `InstanceRenderer.variantTextures`).
+/// One cached variant snapshot (C.7, §14.5): the variant subtree rendered ONCE
+/// to an offscreen GPU `Surface`; its `image_snapshot()` is what instances draw.
+/// SHARED across every instance of the same variant (TS parity: one texture per
+/// variant in `InstanceRenderer.variantTextures`).
 ///
-/// INVALIDATION: an entry is DROPPED when the variant OR any descendant is
-/// touched by a delta (see `invalidate_instance_caches`), so the next render
-/// pre-pass re-snapshots. EVICTION: none in phase 4 (mirrors the AssetStore) —
-/// an entry lives until its variant leaves the pool.
-type InstanceCache = std::collections::HashMap<u32, Surface>;
+/// `bytes` is the snapshot surface's exact VRAM footprint (`surf_w × surf_h × 4`,
+/// RGBA8 — derived from `snapshot_factor` the same way `vram_report` estimates
+/// it), recorded at bake so 8b.2 eviction can sum a sub-budget without
+/// re-deriving. `last_used` is the frame the snapshot was last referenced by a
+/// VISIBLE instance — the LRU key for cold-snapshot eviction.
+///
+/// INVALIDATION: dropped when the variant OR any descendant is touched by a
+/// delta (`invalidate_instance_caches`), re-snapshotting next render. EVICTION
+/// (8b.2): an OFF-SCREEN entry can be dropped under VRAM pressure; the next
+/// reference re-snapshots via the existing pre-pass (re-bake is safe).
+struct InstanceEntry {
+    surface: Surface,
+    bytes: usize,
+    last_used: u64,
+}
+
+/// Cached variant snapshots, keyed by the interned variant id an instance's
+/// `instance_variant` references (C.7, §14.5).
+type InstanceCache = std::collections::HashMap<u32, InstanceEntry>;
 
 /// A read-only view over the rendered snapshots of an `InstanceCache`, handed to
 /// the paint walk for one frame. Built by the `render()` pre-pass AFTER every
@@ -347,6 +380,18 @@ pub struct RenderState {
     /// in `new`; the tile pool is built from `budget.tile_pool_bytes()`. The
     /// budget GATE asserts `vram_report().resource_bytes ≤ budget.cap_bytes()`.
     budget: VramBudget,
+    /// MONOTONIC FRAME COUNTER (phase 8b.2): bumped once per `render()`. The LRU
+    /// timestamp on every cache entry — an asset/instance referenced by a visible
+    /// node this frame stamps its `last_used` to this value, so cross-pool
+    /// eviction can shed the coldest (oldest `last_used`) off-screen entries
+    /// first. Wraps at `u64::MAX` (~unreachable: 2^64 frames).
+    frame_counter: u64,
+    /// The per-pool `EvictionReport` from the most recent frame's cross-pool
+    /// eviction (phase 8b.2). Pure observability — read by the forced-eviction
+    /// test to assert the priority ORDER (cold tiles/instances/images shed before
+    /// near-statics, and instances/images before any visible tile). Default
+    /// (all-zero) on a frame that stayed under the soft target.
+    last_eviction: EvictionReport,
 }
 
 impl RenderState {
@@ -414,6 +459,8 @@ impl RenderState {
             chrome_dpr: 1.0,
             chrome: ChromeState::default(),
             budget,
+            frame_counter: 0,
+            last_eviction: EvictionReport::default(),
         }
     }
 
@@ -537,15 +584,18 @@ impl RenderState {
     /// `Image::from_encoded` decode is deferred to the first `render()` that paints
     /// a node referencing this id (the pre-pass), then cached + reused.
     ///
-    /// Re-registering an existing id REPLACES its bytes and drops any cached decode
-    /// (the next paint re-decodes). EVICTION: none in phase 4 — an asset lives
-    /// until `unregister_asset` (LRU/byte-budget is phase 8).
+    /// Re-registering an existing id REPLACES its bytes and drops any cached
+    /// decode + GPU texture (the next paint re-decodes). EVICTION (8b.2): the GPU
+    /// texture of a COLD asset may be dropped under VRAM pressure, but the
+    /// decoded `cpu_source` is RETAINED so the re-upload skips the decode.
     pub fn register_asset(&mut self, id: u32, bytes: Vec<u8>) {
         self.assets.insert(
             id,
             AssetEntry {
                 bytes,
-                decoded: None,
+                cpu_source: None,
+                gpu_texture: None,
+                last_used: 0,
             },
         );
     }
@@ -722,6 +772,11 @@ impl RenderState {
     pub fn render(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
         let state = self;
 
+        // Phase 8b.2: advance the monotonic frame counter — the LRU timestamp the
+        // pre-passes stamp onto every referenced asset/snapshot and the cross-pool
+        // eviction reads to find the coldest off-screen entries.
+        state.frame_counter = state.frame_counter.wrapping_add(1);
+
         // Step 1b telemetry: zero the per-frame save_layer tally BEFORE any tile
         // paints, so `saved_layer_count()` reflects exactly this frame's
         // group-composition + blur layers (the HUD reads it after `render`).
@@ -791,7 +846,7 @@ impl RenderState {
         let instance_images: std::collections::HashMap<u32, Image> = state
             .instance_cache
             .iter_mut()
-            .map(|(id, surface)| (*id, surface.image_snapshot()))
+            .map(|(id, entry)| (*id, entry.surface.image_snapshot()))
             .collect();
 
         // B.1: lay out any missing/stale text node BEFORE the tile walk (the
@@ -900,6 +955,16 @@ impl RenderState {
             } = state;
             bake_factors.retain(|tile, _| textures.contains(*tile));
         }
+
+        // CROSS-POOL PRIORITY EVICTION (phase 8b.2). After paint + flush (so the
+        // VRAM read is ground-truth for the work just done), if total VRAM is over
+        // the soft target, shed the lowest-value pools in priority order until
+        // back under it — BEFORE Skia's age-based backstop has to. The backstop
+        // (`set_resource_cache_limit`, 8b.1) stays as the OOM last resort; this
+        // app policy owns the steady-state pressure response so our cross-pool
+        // priority (text > image > instance > tile) is honored. Cheap when under
+        // target (one resource-cache read, no eviction work).
+        state.last_eviction = run_priority_eviction_if_over_target(state);
 
         // METRICS (8a.1): the frame outcome + the unpainted-tile remainder. This
         // is the NORMAL paint path (no reindex in flight this frame), so
@@ -1066,6 +1131,62 @@ impl RenderState {
         self.budget
     }
 
+    /// The per-pool cross-pool eviction report from the MOST RECENT frame
+    /// (phase 8b.2). Pure observability — the forced-eviction test reads it to
+    /// assert the priority ORDER held (cold instances/images shed before any
+    /// visible tile). All-zero on a frame that stayed under the soft target.
+    pub fn last_eviction_report(&self) -> EvictionReport {
+        self.last_eviction
+    }
+
+    /// TEST PROBE (phase 8b.2): the number of image assets whose GPU texture is
+    /// currently resident (`gpu_texture.is_some()`). The forced-eviction test
+    /// asserts this drops after a cold-image eviction and recovers (re-upload)
+    /// when the asset is referenced again.
+    pub fn resident_image_textures(&self) -> usize {
+        self.assets.values().filter(|e| e.gpu_texture.is_some()).count()
+    }
+
+    /// TEST PROBE (phase 8b.2): whether asset `id` has a resident GPU texture.
+    pub fn asset_texture_resident(&self, id: u32) -> bool {
+        self.assets.get(&id).is_some_and(|e| e.gpu_texture.is_some())
+    }
+
+    /// TEST PROBE (phase 8b.2): whether asset `id` retains its decoded CPU source
+    /// (kept across a GPU-texture eviction so re-upload skips the decode).
+    pub fn asset_cpu_source_retained(&self, id: u32) -> bool {
+        self.assets.get(&id).is_some_and(|e| e.cpu_source.is_some())
+    }
+
+    /// TEST PROBE (phase 8b.2): the number of cached tiles currently inside the
+    /// CURRENT viewport's visible range — used to assert visible tiles are NOT
+    /// evicted by the cross-pool policy (they're excluded from the cold set).
+    pub fn visible_cached_tile_count(&self) -> usize {
+        let (visible, _) = visible_interest_rects(&self.viewport);
+        self.bake_factors
+            .keys()
+            .filter(|t| visible.contains(**t))
+            .count()
+    }
+
+    /// TEST PROBE (phase 8b.2): one device pixel `(x, y)` off the on-screen
+    /// surface as unpremultiplied RGBA8, for the visible-not-evicted correctness
+    /// check (a visible node still paints correctly after eviction). Flushes the
+    /// GPU context first and reads back through it, so the Metal-texture-backed
+    /// screen surface resolves (a bare `image_snapshot().read_pixels` can fail on
+    /// a GPU image without the context). Returns `[0; 4]` if the read fails.
+    pub fn screen_pixel(&mut self, x: i32, y: i32) -> [u8; 4] {
+        self.ctx.flush_and_submit();
+        let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut px = [0u8; 4];
+        let ok = self.screen.read_pixels(&info, &mut px, 4, (x, y));
+        if ok {
+            px
+        } else {
+            [0, 0, 0, 0]
+        }
+    }
+
     /// Build a full `VramReport` (phase 8a.2): the GROUND-TRUTH Skia
     /// resource-cache numbers (`read_vram(&self.ctx)` — count + bytes +
     /// purgeable) plus a per-pool ATTRIBUTED estimate from this state's own
@@ -1093,13 +1214,14 @@ impl RenderState {
             .map(|(_, w, h)| (w as usize) * (h as usize) * 4)
             .sum();
 
-        // IMAGE: Σ decoded dims × 4 × 1.33 (the 1/3 mip-chain overhead the
-        // `with_default_mipmaps` attach adds). Only DECODED assets occupy VRAM;
-        // an undecoded `bytes`-only entry is host memory, not GPU.
+        // IMAGE: Σ GPU-texture dims × 4 × 1.33 (the 1/3 mip-chain overhead the
+        // mipmapped upload adds). Only the RESIDENT `gpu_texture` occupies VRAM;
+        // an undecoded `bytes`-only entry — or one whose texture 8b.2 evicted
+        // (keeping only the CPU `cpu_source`) — is host memory, not GPU.
         let image_est: usize = self
             .assets
             .values()
-            .filter_map(|e| e.decoded.as_ref())
+            .filter_map(|e| e.gpu_texture.as_ref())
             .map(|img| {
                 let px = (img.width() as usize) * (img.height() as usize) * 4;
                 px + px / 3
@@ -1197,29 +1319,114 @@ fn invalidate_text_tiles_for_family(state: &mut RenderState, family_alias: &str)
 /// `with_default_mipmaps` attaches mip levels once at decode so the per-tile
 /// `draw_image` trilinear sampling has them on a zoom-out (no per-frame rebake).
 fn decode_referenced_assets(state: &mut RenderState) {
-    // Collect the referenced asset ids first (immutable pool borrow), then
-    // decode (mutable assets borrow) — the two borrows don't overlap.
+    // Collect the asset ids referenced by a node whose painted AABB overlaps the
+    // visible-or-interest range. PHASE 8b.2: an OFF-SCREEN image's GPU texture is
+    // never sampled this frame (the paint walk only touches scheduled tiles), so
+    // uploading it would just be re-evicted next frame — a churn loop that holds
+    // VRAM the cross-pool policy is trying to shed. Restricting the upload to the
+    // visible set is what lets eviction actually hold the line (a cold asset stays
+    // CPU-only until panned back on-screen). The interest ring is included so a
+    // freshly-scrolled-in image is uploaded one ring early (no first-paint miss).
+    let (_visible, interest) = visible_interest_rects(&state.viewport);
+    let scale = state.viewport.scale;
+    let dpr = state.viewport.dpr;
     let referenced: std::collections::HashSet<u32> = state
         .pool
         .ids()
-        .filter_map(|id| state.pool.get(id))
-        .filter(|s| matches!(s.kind, Kind::Image))
-        .filter_map(|s| s.image.as_ref().map(|img| img.asset_id))
+        .filter_map(|id| state.pool.get(id).map(|s| (id, s)))
+        .filter(|(_, s)| matches!(s.kind, Kind::Image))
+        .filter(|(id, _)| node_overlaps_range(&state.pool, &state.modifiers, *id, interest, scale, dpr))
+        .filter_map(|(_, s)| s.image.as_ref().map(|img| img.asset_id))
         .collect();
 
+    let frame = state.frame_counter;
+    let RenderState { assets, ctx, .. } = state;
     for asset_id in referenced {
-        if let Some(entry) = state.assets.get_mut(&asset_id) {
-            if entry.decoded.is_none() {
-                entry.decoded = Image::from_encoded(Data::new_copy(&entry.bytes))
-                    .and_then(|img| img.with_default_mipmaps());
-                // METRICS (8a.1): one image-asset decode attempted this frame.
-                // Counted on the attempt (a decode failure stays `None` and is
-                // retried, so it would be re-counted next frame — matching the
-                // on-render-thread first-paint decode work this measures).
-                crate::metrics::bump_image_decodes();
-            }
+        if let Some(entry) = assets.get_mut(&asset_id) {
+            ensure_asset_uploaded(entry, ctx);
+            // LRU stamp: this asset is referenced this frame. Stamped whether or
+            // not the upload succeeded, so a decode-failing asset isn't treated
+            // as "coldest" and starved (it's retried regardless).
+            entry.last_used = frame;
         }
     }
+}
+
+/// Whether node `id`'s painted-outset world AABB maps to a tile range that
+/// overlaps `range` (phase 8b.2). The visible/cold gate for the upload + snapshot
+/// pre-passes: an off-screen node's GPU texture / snapshot isn't sampled this
+/// frame, so it's not uploaded (it stays CPU-only / un-baked until on-screen).
+fn node_overlaps_range(
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    id: u32,
+    range: TileRange,
+    scale: f32,
+    dpr: f32,
+) -> bool {
+    let Some(shape) = pool.get(id) else {
+        return false;
+    };
+    let Some(aabb) = pool.world_aabb(id, modifiers) else {
+        return false;
+    };
+    let aabb = aabb.outset(painted_outset(shape));
+    let node_range = world_to_tiles(
+        &Bounds {
+            x: aabb.x,
+            y: aabb.y,
+            w: aabb.w,
+            h: aabb.h,
+        },
+        scale,
+        dpr,
+    );
+    if node_range.is_empty() || range.is_empty() {
+        return false;
+    }
+    node_range.min_col <= range.max_col
+        && node_range.max_col >= range.min_col
+        && node_range.min_row <= range.max_row
+        && node_range.max_row >= range.min_row
+}
+
+/// Ensure an asset's GPU texture is resident, decoding + uploading the minimum
+/// amount of work (phase 8b.2 keep-CPU-source contract):
+///   * `gpu_texture` already present → nothing to do (hot).
+///   * `cpu_source` present (an 8b.2 eviction dropped only the GPU texture) →
+///     RE-UPLOAD via `new_texture_image` from the retained raster. NO decode —
+///     this is the cheap path the eviction makes safe.
+///   * neither present (first paint) → DECODE once via `from_encoded` (bumps the
+///     decode counter), keep the raster as `cpu_source`, then upload.
+///
+/// A decode/upload failure leaves the layer `None` and is retried next frame
+/// (cheap; a malformed asset never decodes regardless).
+fn ensure_asset_uploaded(entry: &mut AssetEntry, ctx: &mut gpu::DirectContext) {
+    if entry.gpu_texture.is_some() {
+        return; // hot — already resident
+    }
+    // RE-UPLOAD path: the raster survived an eviction, so skip the decode.
+    if let Some(src) = entry.cpu_source.as_ref() {
+        entry.gpu_texture = src
+            .new_texture_image(ctx, gpu::Mipmapped::Yes)
+            .or_else(|| src.with_default_mipmaps())
+            .or_else(|| Some(src.clone()));
+        return;
+    }
+    // FIRST-PAINT path: decode once (the only `from_encoded` site), keep the
+    // raster CPU-side for cheap re-upload after a future eviction, then upload.
+    crate::metrics::bump_image_decodes();
+    let Some(decoded) = Image::from_encoded(Data::new_copy(&entry.bytes)) else {
+        return; // malformed — retried next frame
+    };
+    // The CPU-resident raster: a non-texture copy survives GPU eviction. Falls
+    // back to the decoded image itself if the raster copy can't be made.
+    let raster = decoded.make_non_texture_image(None).unwrap_or(decoded);
+    entry.gpu_texture = raster
+        .new_texture_image(ctx, gpu::Mipmapped::Yes)
+        .or_else(|| raster.with_default_mipmaps())
+        .or_else(|| Some(raster.clone()));
+    entry.cpu_source = Some(raster);
 }
 
 /// SNAPSHOT-ON-FIRST-PAINT PRE-PASS (C.7, §14.5): walk the pool for
@@ -1245,9 +1452,33 @@ fn snapshot_referenced_variants(state: &mut RenderState) {
     // across edits without a full bulk.
     state.instance_cache.retain(|id, _| referenced.contains(id));
 
+    // PHASE 8b.2: only bake (and LRU-stamp) variants referenced by a VISIBLE
+    // instance — an off-screen instance's snapshot isn't sampled this frame, so
+    // baking it would just be re-evicted next frame (the same churn the image
+    // upload gate avoids). A cold cached snapshot stays in the cache (un-stamped,
+    // so it ages out under pressure) until an instance of it scrolls on-screen.
+    let (_, interest) = visible_interest_rects(&state.viewport);
+    let scale = state.viewport.scale;
+    let dpr = state.viewport.dpr;
+    let visible_variants: std::collections::HashSet<u32> = state
+        .pool
+        .ids()
+        .filter_map(|id| state.pool.get(id).map(|s| (id, s)))
+        .filter(|(_, s)| matches!(s.kind, Kind::Instance))
+        .filter(|(id, _)| node_overlaps_range(&state.pool, &state.modifiers, *id, interest, scale, dpr))
+        .filter_map(|(_, s)| s.instance_variant)
+        .collect();
+
+    let frame = state.frame_counter;
     for variant_id in referenced {
-        if state.instance_cache.contains_key(&variant_id) {
-            continue; // a live, valid snapshot already exists
+        if !visible_variants.contains(&variant_id) {
+            continue; // off-screen this frame — don't bake/stamp (let it age out)
+        }
+        if let Some(entry) = state.instance_cache.get_mut(&variant_id) {
+            // A live, valid snapshot already exists — stamp it referenced this
+            // frame (the LRU key) and skip the re-bake.
+            entry.last_used = frame;
+            continue;
         }
         let Some(variant) = state.pool.get(variant_id) else {
             continue; // stale variant id — the subtree left the scene
@@ -1291,7 +1522,17 @@ fn snapshot_referenced_variants(state: &mut RenderState) {
                 factor,
             );
         }
-        state.instance_cache.insert(variant_id, surface);
+        // The snapshot's exact VRAM footprint: surf_w × surf_h × 4 (RGBA8) —
+        // the SAME number `vram_report` estimates, recorded once at bake.
+        let bytes = (surf_w as usize) * (surf_h as usize) * 4;
+        state.instance_cache.insert(
+            variant_id,
+            InstanceEntry {
+                surface,
+                bytes,
+                last_used: frame,
+            },
+        );
     }
 }
 
@@ -1835,6 +2076,229 @@ fn blit_visible(state: &mut RenderState) {
         let dest = Rect::new(dx0, dy0, dx1, dy1);
         canvas.draw_image_rect_with_sampling_options(&image, None, dest, sampling, &Paint::default());
     }
+}
+
+/// CROSS-POOL PRIORITY EVICTION ENTRY (phase 8b.2). Read total VRAM; if it is at
+/// or below the soft target nothing happens (the cheap common path — one
+/// resource-cache read). Otherwise build the warm set and run the priority-order
+/// eviction until total estimated VRAM is back under the target. Returns the
+/// per-pool `EvictionReport` (used by the forced-eviction test to assert the
+/// pool ORDER; pure observability otherwise).
+fn run_priority_eviction_if_over_target(state: &mut RenderState) -> EvictionReport {
+    let soft_target = state.budget.soft_target_bytes();
+    let (_, resource_bytes, _) = crate::metrics::read_vram(&state.ctx);
+    if resource_bytes <= soft_target {
+        return EvictionReport::default();
+    }
+    // We need to free at least this many bytes to get back under the target.
+    let need = resource_bytes - soft_target;
+    let warm = build_warm_set(state);
+    run_priority_eviction(state, &warm, need)
+}
+
+/// Build the frame's WARM set from the current viewport's visible tile range —
+/// the SAME range the paint schedule used, so the cold/warm signal can never
+/// disagree with what's on screen.
+fn build_warm_set(state: &RenderState) -> WarmSet {
+    let (visible, _interest) = visible_interest_rects(&state.viewport);
+    compute_warm_set(
+        &state.pool,
+        &state.modifiers,
+        visible,
+        state.viewport.scale,
+        state.viewport.dpr,
+    )
+}
+
+/// Run the cross-pool eviction in PRIORITY ORDER (`EvictPool::ORDER`), freeing
+/// entries until the estimated freed bytes reach `need` (back under the soft
+/// target) or every evictable pool is exhausted. Each pool's eviction is
+/// COLD-first + LRU-within-cold; the order guarantees a cold off-screen tile /
+/// instance / image goes BEFORE any near-viewport static — and a VISIBLE tile or
+/// an on-screen texture is NEVER touched (they're excluded from the cold set).
+///
+/// Estimating freed bytes (rather than re-reading `resource_bytes` per eviction)
+/// avoids a GPU flush per drop; the post-frame Skia backstop + next frame's read
+/// correct any estimate drift, and the test asserts the LINE is held with a real
+/// `read_vram` after the camera script.
+fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -> EvictionReport {
+    let mut report = EvictionReport::default();
+    let mut freed: usize = 0;
+
+    for pool in EvictPool::ORDER {
+        if freed >= need {
+            break;
+        }
+        match pool {
+            EvictPool::ColdTiles => {
+                freed += evict_cold_tiles(state, warm, need - freed, &mut report);
+            }
+            EvictPool::ColdInstances => {
+                freed += evict_cold_instances(state, warm, need - freed, &mut report);
+            }
+            EvictPool::ColdImages => {
+                freed += evict_cold_images(state, warm, need - freed, &mut report);
+            }
+            EvictPool::Level2Layers => {
+                // 8d HOOK — level-2 promoted layers don't exist yet, so there is
+                // no store to evict from. Left as an explicit no-op variant in the
+                // priority order so 8d slots its eviction in HERE (between cold
+                // images and near-statics) without reshuffling the enum.
+            }
+            EvictPool::NearStatics => {
+                // LAST app resort before the Skia backstop: relax the instance
+                // cold filter to ANY snapshot (near-viewport statics included),
+                // LRU-oldest first. Only reached when 1–3 didn't free enough.
+                freed += evict_any_instances_lru(state, need - freed, &mut report);
+            }
+        }
+    }
+    report
+}
+
+/// (1) Evict COLD off-screen cached TILES — those whose baked world footprint
+/// maps to a tile fully outside the visible range — farthest-from-view first
+/// (Chebyshev, the SAME metric the tile pool's own eviction uses), until `need`
+/// bytes are freed or no cold tile remains. VISIBLE tiles are never candidates.
+fn evict_cold_tiles(
+    state: &mut RenderState,
+    warm: &WarmSet,
+    need: usize,
+    report: &mut EvictionReport,
+) -> usize {
+    use crate::tiles::pool::TILE_BYTES;
+    let center = viewport_center_tile(&state.viewport);
+    // Cold = a cached tile NOT in the visible range. Sort farthest-first so the
+    // least-likely-to-be-looked-at tile sheds first (mirrors the pool policy).
+    let mut cold: Vec<Tile> = state
+        .bake_factors
+        .keys()
+        .copied()
+        .filter(|t| !warm.tile_is_visible(*t))
+        .collect();
+    cold.sort_by_key(|t| std::cmp::Reverse(crate::tiles::pending::chebyshev(*t, center)));
+
+    let mut freed = 0;
+    for tile in cold {
+        if freed >= need {
+            break;
+        }
+        state.bake_factors.remove(&tile);
+        if state.textures.remove(tile).is_some() {
+            freed += TILE_BYTES;
+            report.tiles += 1;
+            crate::metrics::bump_evictions();
+        }
+    }
+    freed
+}
+
+/// (2) Evict COLD off-screen INSTANCE snapshots — variants NOT referenced by any
+/// visible instance — LRU (oldest `last_used`) first, until `need` bytes freed.
+/// Re-bakeable: the snapshot pre-pass re-snapshots on the next reference, so
+/// dropping a cold entry is safe.
+fn evict_cold_instances(
+    state: &mut RenderState,
+    warm: &WarmSet,
+    need: usize,
+    report: &mut EvictionReport,
+) -> usize {
+    let mut cold: Vec<(u32, u64, usize)> = state
+        .instance_cache
+        .iter()
+        .filter(|(id, _)| !warm.warm_variants.contains(*id))
+        .map(|(id, e)| (*id, e.last_used, e.bytes))
+        .collect();
+    cold.sort_by_key(|&(_, last_used, _)| last_used); // oldest first
+    evict_instance_list(state, cold, need, report)
+}
+
+/// (5) LAST-RESORT instance eviction: ANY snapshot (cold OR near-viewport
+/// static), LRU-oldest first. Reached only when cold tiles/instances/images
+/// didn't free enough — the near-viewport statics this sheds are the highest-
+/// value app-evictable pool before the Skia backstop takes over.
+fn evict_any_instances_lru(
+    state: &mut RenderState,
+    need: usize,
+    report: &mut EvictionReport,
+) -> usize {
+    let mut all: Vec<(u32, u64, usize)> = state
+        .instance_cache
+        .iter()
+        .map(|(id, e)| (*id, e.last_used, e.bytes))
+        .collect();
+    all.sort_by_key(|&(_, last_used, _)| last_used);
+    let before = report.instances;
+    let freed = evict_instance_list(state, all, need, report);
+    // Re-attribute the near-statics drops to the `statics` tally (they came from
+    // the last-resort pass, not the cold-instance pass).
+    let dropped = report.instances - before;
+    report.instances -= dropped;
+    report.statics += dropped;
+    freed
+}
+
+/// Drop the listed instance-cache entries (in the given order) until `need`
+/// bytes are freed. Shared by the cold pass + the last-resort pass; bumps the
+/// `instances` tally per drop (the last-resort pass re-attributes afterward).
+fn evict_instance_list(
+    state: &mut RenderState,
+    ordered: Vec<(u32, u64, usize)>,
+    need: usize,
+    report: &mut EvictionReport,
+) -> usize {
+    let mut freed = 0;
+    for (id, _, bytes) in ordered {
+        if freed >= need {
+            break;
+        }
+        if state.instance_cache.remove(&id).is_some() {
+            freed += bytes;
+            report.instances += 1;
+            crate::metrics::bump_evictions();
+        }
+    }
+    freed
+}
+
+/// (3) Evict COLD IMAGE textures — assets NOT referenced by any visible image
+/// node — LRU (oldest `last_used`) first. KEEPS THE CPU SOURCE: only the
+/// `gpu_texture` is dropped (freeing VRAM); `cpu_source` + `bytes` stay, so the
+/// next reference re-uploads via `new_texture_image` with NO re-decode (the
+/// keep-source contract). Frees the texture's estimated VRAM (`px × 4 × 1.33`).
+fn evict_cold_images(
+    state: &mut RenderState,
+    warm: &WarmSet,
+    need: usize,
+    report: &mut EvictionReport,
+) -> usize {
+    let mut cold: Vec<(u32, u64)> = state
+        .assets
+        .iter()
+        .filter(|(id, e)| e.gpu_texture.is_some() && !warm.warm_assets.contains(*id))
+        .map(|(id, e)| (*id, e.last_used))
+        .collect();
+    cold.sort_by_key(|&(_, last_used)| last_used); // oldest first
+
+    let mut freed = 0;
+    for (id, _) in cold {
+        if freed >= need {
+            break;
+        }
+        if let Some(entry) = state.assets.get_mut(&id) {
+            if let Some(tex) = entry.gpu_texture.take() {
+                // Estimated VRAM the dropped texture held (mip overhead ×1.33),
+                // matching `vram_report`'s image_est formula.
+                let px = (tex.width() as usize) * (tex.height() as usize) * 4;
+                freed += px + px / 3;
+                report.images += 1;
+                crate::metrics::bump_evictions();
+                // `tex` drops here → the GPU texture is released; `cpu_source`
+                // stays on the entry for a cheap re-upload.
+            }
+        }
+    }
+    freed
 }
 
 /// The viewport center tile (drives spiral scheduling + farthest eviction).
