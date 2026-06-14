@@ -160,26 +160,40 @@ fn frame_type_byte(frame_type: FrameType) -> u8 {
 ///     survives a GPU-texture eviction. Decoded ONCE from `bytes`; re-uploading
 ///     to the GPU reads from here, NOT from `bytes`, so a re-upload after
 ///     eviction costs zero `from_encoded` (the keep-source contract of 8b.2).
-///   * `gpu_texture` — the mipmapped GPU `Image` the paint walk samples. The
-///     EVICTABLE layer: 8b.2's cross-pool eviction drops this (frees VRAM) while
-///     keeping `cpu_source`, so the next reference re-uploads cheaply via
+///   * `gpu_texture` — the GPU `Image` the paint walk samples. The EVICTABLE
+///     layer: 8b.2's cross-pool eviction drops this (frees VRAM) while keeping
+///     `cpu_source`, so the next reference re-uploads cheaply via
 ///     `new_texture_image` (no decode).
+///
+/// `mipmapped` records whether the resident `gpu_texture` carries a mip chain
+/// (8e.1 GATED MIPMAPS): mip levels are attached ONLY when a referencing visible
+/// node draws the asset BELOW its native pixel size (downscale — where mipmaps
+/// kill aliasing). An asset only ever drawn at/above native size uploads PLAIN
+/// (no mip chain → −1/3 VRAM, no `MipmapMode` on its sampling). The flag drives
+/// (a) the per-tile sampling mode the provider exposes and (b) the VRAM estimate
+/// (a plain texture has no +1/3 mip overhead). Re-evaluated on every (re)upload
+/// — a re-uploaded asset re-applies the current downscale decision.
 ///
 /// `last_used` is the frame the asset's GPU texture was last referenced by a
 /// VISIBLE node — the LRU key for cold-asset eviction.
 ///
 /// CONSCIOUS DEVIATION (matrix §7, C.9): decode runs on the RENDER THREAD at
-/// first paint (the `render()` pre-pass), not off-thread — off-thread decode is
+/// first paint (the `render()` post-pass), not off-thread — off-thread decode is
 /// a phase-8 optimization.
 struct AssetEntry {
     bytes: Vec<u8>,
     /// The decoded raster (non-texture / CPU-backed), kept across GPU eviction
     /// so a re-upload never re-decodes. `None` until first decode.
     cpu_source: Option<Image>,
-    /// The mipmapped GPU texture the paint walk samples. `None` when undecoded
-    /// OR when 8b.2 eviction dropped it (re-uploaded from `cpu_source` on the
-    /// next reference). This is the layer the `ImageProvider` view exposes.
+    /// The GPU texture the paint walk samples. `None` when undecoded OR when
+    /// 8b.2 eviction dropped it (re-uploaded from `cpu_source` on the next
+    /// reference). This is the layer the `ImageProvider` view exposes.
     gpu_texture: Option<Image>,
+    /// Whether the resident `gpu_texture` carries a mip chain (8e.1). `true` →
+    /// some visible node downscales it (trilinear sampling); `false` → it's only
+    /// ever drawn at/above native (plain bilinear, no +1/3 VRAM). Meaningless
+    /// when `gpu_texture` is `None`.
+    mipmapped: bool,
     /// Frame index this asset's GPU texture was last referenced by a visible
     /// node (the cold-asset LRU key).
     last_used: u64,
@@ -197,8 +211,10 @@ type AssetStore = std::collections::HashMap<u32, AssetEntry>;
 struct DecodedAssets<'a>(&'a AssetStore);
 
 impl ImageProvider for DecodedAssets<'_> {
-    fn image(&self, asset_id: u32) -> Option<&Image> {
-        self.0.get(&asset_id).and_then(|e| e.gpu_texture.as_ref())
+    fn image(&self, asset_id: u32) -> Option<(&Image, bool)> {
+        self.0
+            .get(&asset_id)
+            .and_then(|e| e.gpu_texture.as_ref().map(|img| (img, e.mipmapped)))
     }
 }
 
@@ -638,6 +654,7 @@ impl RenderState {
                 bytes,
                 cpu_source: None,
                 gpu_texture: None,
+                mipmapped: false,
                 last_used: 0,
             },
         );
@@ -880,12 +897,15 @@ impl RenderState {
             }
         }
 
-        // C.5: decode any referenced-but-undecoded image asset BEFORE the tile
-        // walk, so the paint closure below takes a read-only `&Image` provider
-        // (no `&mut AssetStore` fighting the closure's field borrows). Runs
-        // before the schedule build — a freshly-decoded asset's node is already
-        // scheduled dirty by `apply_deltas`/`register_asset`'s caller path.
-        decode_referenced_assets(state);
+        // C.5 + 8e.1: resolve referenced image assets BEFORE the tile walk, so the
+        // paint closure below takes a read-only `&Image` provider (no `&mut
+        // AssetStore` fighting the closure's field borrows). HOT + cheap-re-upload
+        // assets resolve here (paint sees their real pixels); a NEVER-DECODED asset
+        // is DEFERRED — its decode (the stall) runs AFTER paint, the paint draws the
+        // gray placeholder this frame, and `upgrade_deferred_assets` dirties its
+        // tiles so the next frame pops to the real image. Each upload re-applies the
+        // gated-mipmap decision for this frame's footprint.
+        let deferred_decodes = decode_referenced_assets(state);
 
         // C.7: snapshot any referenced-but-uncached variant subtree to an
         // offscreen surface BEFORE the tile walk (after image decode, so a
@@ -1005,6 +1025,14 @@ impl RenderState {
         blit_visible(state);
         blit_chrome(state);
         state.ctx.flush_and_submit();
+
+        // 8e.1 PLACEHOLDER-THEN-UPGRADE. The placeholder frame is now SUBMITTED, so
+        // the deferred first-decode (the `from_encoded` stall) runs OFF the visible
+        // frame's critical path: decode + upload each deferred asset, then dirty its
+        // tiles so the next `render` pops to the real image. On web (on-thread) the
+        // decode still costs time, but it lands AFTER the placeholder is on screen,
+        // never blocking the frame the user just saw.
+        upgrade_deferred_assets(state, &deferred_decodes);
 
         // Prune `bake_factors` to the pool's live keys: the LRU may have evicted
         // textures during this frame's bakes, leaving stale stamps. Keep the two
@@ -1220,6 +1248,15 @@ impl RenderState {
         self.assets.get(&id).is_some_and(|e| e.cpu_source.is_some())
     }
 
+    /// TEST PROBE (phase 8e.1): whether asset `id`'s RESIDENT GPU texture carries
+    /// a mip chain (the gated-mipmap decision for the current footprint). `false`
+    /// when not resident OR uploaded plain (only ever drawn at/above native size).
+    pub fn asset_mipmapped(&self, id: u32) -> bool {
+        self.assets
+            .get(&id)
+            .is_some_and(|e| e.gpu_texture.is_some() && e.mipmapped)
+    }
+
     /// TEST PROBE (phase 8b.2): the number of cached tiles currently inside the
     /// CURRENT viewport's visible range — used to assert visible tiles are NOT
     /// evicted by the cross-pool policy (they're excluded from the cold set).
@@ -1270,17 +1307,22 @@ impl RenderState {
         // `snapshot_est` below (the effect-leaf share) doesn't double-count it.
         let instance_est: usize = self.snapshot_pool.variant_byte_usage();
 
-        // IMAGE: Σ GPU-texture dims × 4 × 1.33 (the 1/3 mip-chain overhead the
-        // mipmapped upload adds). Only the RESIDENT `gpu_texture` occupies VRAM;
-        // an undecoded `bytes`-only entry — or one whose texture 8b.2 evicted
-        // (keeping only the CPU `cpu_source`) — is host memory, not GPU.
+        // IMAGE: Σ GPU-texture dims × 4, plus the 1/3 mip-chain overhead ONLY for a
+        // MIPMAPPED texture (8e.1 gated mipmaps — an at/above-native asset uploads
+        // plain, so it carries NO mip chain and pays no +1/3). Only the RESIDENT
+        // `gpu_texture` occupies VRAM; an undecoded `bytes`-only entry — or one whose
+        // texture 8b.2 evicted (keeping only the CPU `cpu_source`) — is host memory.
         let image_est: usize = self
             .assets
             .values()
-            .filter_map(|e| e.gpu_texture.as_ref())
-            .map(|img| {
+            .filter_map(|e| e.gpu_texture.as_ref().map(|img| (img, e.mipmapped)))
+            .map(|(img, mipmapped)| {
                 let px = (img.width() as usize) * (img.height() as usize) * 4;
-                px + px / 3
+                if mipmapped {
+                    px + px / 3
+                } else {
+                    px
+                }
             })
             .sum();
 
@@ -1411,52 +1453,155 @@ fn invalidate_text_tiles_for_family(state: &mut RenderState, family_alias: &str)
     }
 }
 
-/// DECODE-ON-FIRST-PAINT PRE-PASS (C.5): walk the pool for `Kind::Image` nodes
-/// and decode any referenced-but-undecoded asset, caching the mipmapped `Image`
-/// on its `AssetEntry`. Runs ONCE per `render()` before the tile walk, so the
-/// subsequent paint can take a read-only `&Image` borrow (no `&mut AssetStore`
-/// fighting the tile-paint closure's field borrows). Decode failures stay
-/// `None` (→ placeholder) and are retried next frame — cheap, and a malformed
-/// asset never decodes regardless.
+/// The per-asset device footprint accumulated across this frame's referencing
+/// visible nodes (8e.1 gated mipmaps): `(max_device_w, max_device_h)`. The LARGEST
+/// on-screen draw size decides the mipmap gate — if even the biggest footprint is
+/// below the asset's native pixel size, EVERY referencing node downscales it, so it
+/// wants mipmaps; if the biggest is at/above native, the asset is drawn ≥1:1 by at
+/// least that node and a mip chain would be wasted (the "prefer mip iff ANY node
+/// downscales" rule reduces to "max footprint < native").
+type AssetFootprints = std::collections::HashMap<u32, (f32, f32)>;
+
+/// An asset whose FIRST decode was deferred past this frame's paint (8e.1
+/// placeholder-then-upgrade): the gate wants its real pixels but it wasn't
+/// decoded yet, so the paint drew the gray placeholder. Carries the device
+/// footprint captured this frame so the post-paint decode can apply the mipmap
+/// gate against the just-learned native size.
+struct DeferredDecode {
+    asset_id: u32,
+    /// Largest device footprint across this frame's referencing visible nodes.
+    device_w: f32,
+    device_h: f32,
+}
+
+/// DECODE/UPLOAD PRE-PASS (C.5 + 8e.1). Walk the pool for VISIBLE `Kind::Image`
+/// nodes, accumulate each referenced asset's largest device footprint, then for
+/// each asset:
+///   * HOT (`gpu_texture` resident) → re-apply the mipmap gate; if the downscale
+///     decision flipped vs the resident texture's mode, re-upload from
+///     `cpu_source` with the new mode (cheap — no decode). Paint sees the real image.
+///   * EVICTED-BUT-DECODED (`cpu_source` present, `gpu_texture` gone) → cheap
+///     re-upload from the raster at the gated mode. No decode → no stall, so it's
+///     done pre-paint (the image was seen before; no placeholder flash).
+///   * NEVER-DECODED (neither present) → DEFER. The decode (`from_encoded`) is the
+///     ~hundred-ms stall; doing it inline here would block the frame. Instead the
+///     asset is added to the returned `DeferredDecode` list, the paint draws the
+///     gray placeholder THIS frame (the provider has no texture for it), and
+///     `upgrade_deferred_assets` decodes + uploads + dirties its tiles AFTER paint
+///     → next frame POPS to the real image (a pop, not a stall).
 ///
-/// `with_default_mipmaps` attaches mip levels once at decode so the per-tile
-/// `draw_image` trilinear sampling has them on a zoom-out (no per-frame rebake).
-fn decode_referenced_assets(state: &mut RenderState) {
+/// Runs ONCE per `render()` before the tile walk, so paint takes a read-only
+/// `&Image` borrow (no `&mut AssetStore` fighting the tile-paint closure's
+/// borrows). The visible-only gate is phase 8b.2: an off-screen asset's texture
+/// is never sampled, so uploading it would just churn against eviction.
+fn decode_referenced_assets(state: &mut RenderState) -> Vec<DeferredDecode> {
     // O(1) SHORT-CIRCUIT: a scene with no image nodes has nothing to decode. The
     // pool keeps this count incrementally on delta apply, so the common case (no
     // images — e.g. flat-100k) skips the whole O(N) pool scan below.
     if state.pool.image_count() == 0 {
-        return;
+        return Vec::new();
     }
-    // Collect the asset ids referenced by a node whose painted AABB overlaps the
-    // visible-or-interest range. PHASE 8b.2: an OFF-SCREEN image's GPU texture is
-    // never sampled this frame (the paint walk only touches scheduled tiles), so
-    // uploading it would just be re-evicted next frame — a churn loop that holds
-    // VRAM the cross-pool policy is trying to shed. Restricting the upload to the
-    // visible set is what lets eviction actually hold the line (a cold asset stays
-    // CPU-only until panned back on-screen). The interest ring is included so a
-    // freshly-scrolled-in image is uploaded one ring early (no first-paint miss).
+    // Accumulate, per referenced asset, the LARGEST device footprint across the
+    // visible-or-interest referencing nodes. PHASE 8b.2: only nodes whose painted
+    // AABB overlaps the visible/interest range count — an off-screen image's texture
+    // is never sampled this frame, so uploading it would just churn against the
+    // cross-pool eviction. The interest ring is included so a freshly-scrolled-in
+    // image is uploaded one ring early (no first-paint miss).
     let (_visible, interest) = visible_interest_rects(&state.viewport);
     let scale = state.viewport.scale;
     let dpr = state.viewport.dpr;
-    let referenced: std::collections::HashSet<u32> = state
-        .pool
-        .ids()
-        .filter_map(|id| state.pool.get(id).map(|s| (id, s)))
-        .filter(|(_, s)| matches!(s.kind, Kind::Image))
-        .filter(|(id, _)| node_overlaps_range(&state.pool, &state.modifiers, *id, interest, scale, dpr))
-        .filter_map(|(_, s)| s.image.as_ref().map(|img| img.asset_id))
-        .collect();
+    let mut footprints: AssetFootprints = AssetFootprints::new();
+    for id in state.pool.ids() {
+        let Some(shape) = state.pool.get(id) else {
+            continue;
+        };
+        if !matches!(shape.kind, Kind::Image) {
+            continue;
+        }
+        let Some(image_ref) = shape.image.as_ref() else {
+            continue;
+        };
+        if !node_overlaps_range(&state.pool, &state.modifiers, id, interest, scale, dpr) {
+            continue;
+        }
+        // The node's device footprint = its world box size × the bake factor
+        // (`scale × dpr`). The visible node's draw size in device pixels — what
+        // the mipmap gate compares against the asset's native pixel size.
+        let Some(aabb) = state.pool.world_aabb(id, &state.modifiers) else {
+            continue;
+        };
+        let factor = scale * dpr;
+        let (dw, dh) = (aabb.w * factor, aabb.h * factor);
+        let entry = footprints.entry(image_ref.asset_id).or_insert((0.0, 0.0));
+        entry.0 = entry.0.max(dw);
+        entry.1 = entry.1.max(dh);
+    }
 
     let frame = state.frame_counter;
+    let mut deferred: Vec<DeferredDecode> = Vec::new();
     let RenderState { assets, ctx, .. } = state;
-    for asset_id in referenced {
-        if let Some(entry) = assets.get_mut(&asset_id) {
-            ensure_asset_uploaded(entry, ctx);
-            // LRU stamp: this asset is referenced this frame. Stamped whether or
-            // not the upload succeeded, so a decode-failing asset isn't treated
-            // as "coldest" and starved (it's retried regardless).
-            entry.last_used = frame;
+    for (asset_id, (device_w, device_h)) in footprints {
+        let Some(entry) = assets.get_mut(&asset_id) else {
+            continue;
+        };
+        // LRU stamp: this asset is referenced this frame. Stamped whether or not
+        // the upload succeeds, so a decode-failing / deferred asset isn't treated
+        // as "coldest" and starved (it's retried regardless).
+        entry.last_used = frame;
+
+        // Already-decoded paths (hot or evicted-with-source) → resolve now: the
+        // gate decision is known (native size in hand) and any re-upload is cheap.
+        if entry.cpu_source.is_some() || entry.gpu_texture.is_some() {
+            ensure_asset_uploaded(entry, ctx, device_w, device_h);
+            continue;
+        }
+        // First-decode path → DEFER past paint (placeholder this frame, pop next).
+        deferred.push(DeferredDecode {
+            asset_id,
+            device_w,
+            device_h,
+        });
+    }
+    deferred
+}
+
+/// POST-PAINT UPGRADE (8e.1 placeholder-then-upgrade). For each asset whose first
+/// decode `decode_referenced_assets` deferred past this frame's paint: decode +
+/// upload it (applying the mipmap gate against the now-known native size), then
+/// DIRTY every tile its referencing nodes occupy so the next frame re-bakes those
+/// tiles with the real image — a POP, not a stall. The placeholder the paint drew
+/// this frame is already submitted to the screen, so the expensive `from_encoded`
+/// runs OFF the visible frame's critical path (web: on-thread, but after the
+/// placeholder is shown; the decode cost lands between submit and the next rAF).
+fn upgrade_deferred_assets(state: &mut RenderState, deferred: &[DeferredDecode]) {
+    if deferred.is_empty() {
+        return;
+    }
+    for d in deferred {
+        let Some(entry) = state.assets.get_mut(&d.asset_id) else {
+            continue;
+        };
+        ensure_asset_uploaded(entry, &mut state.ctx, d.device_w, d.device_h);
+        // Only dirty tiles if the decode actually produced a texture — a malformed
+        // asset stays `None` (placeholder persists) and is retried next frame.
+        if entry.gpu_texture.is_none() {
+            continue;
+        }
+        // Re-derive the tiles of every node referencing this asset so the next
+        // frame's schedule re-bakes them with the real pixels (the upgrade pop).
+        let referencing: Vec<u32> = state
+            .pool
+            .ids()
+            .filter(|&id| {
+                state
+                    .pool
+                    .get(id)
+                    .and_then(|s| s.image.as_ref())
+                    .is_some_and(|img| img.asset_id == d.asset_id)
+            })
+            .collect();
+        for id in referencing {
+            update_subtree_tiles(state, id);
         }
     }
 }
@@ -1499,43 +1644,90 @@ fn node_overlaps_range(
         && node_range.max_row >= range.min_row
 }
 
-/// Ensure an asset's GPU texture is resident, decoding + uploading the minimum
-/// amount of work (phase 8b.2 keep-CPU-source contract):
-///   * `gpu_texture` already present → nothing to do (hot).
-///   * `cpu_source` present (an 8b.2 eviction dropped only the GPU texture) →
-///     RE-UPLOAD via `new_texture_image` from the retained raster. NO decode —
-///     this is the cheap path the eviction makes safe.
+/// Upload a raster to the GPU at the requested mip mode (8e.1 gated mipmaps).
+/// `want_mip` → `new_texture_image(Mipmapped::Yes)` (a mip chain — for downscaled
+/// assets); else `Mipmapped::No` (plain — for at/above-native assets, −1/3 VRAM).
+/// Falls back to a CPU mipmap build then the raw raster so a GPU-upload failure
+/// still yields *a* texture (the gate degrades, never breaks). Returns the
+/// uploaded image (or `None` on total failure).
+fn upload_raster(
+    raster: &Image,
+    ctx: &mut gpu::DirectContext,
+    want_mip: bool,
+) -> Option<Image> {
+    let mipmapped = if want_mip {
+        gpu::Mipmapped::Yes
+    } else {
+        gpu::Mipmapped::No
+    };
+    raster
+        .new_texture_image(ctx, mipmapped)
+        .or_else(|| {
+            // CPU fallback only carries mips when we asked for them.
+            if want_mip {
+                raster.with_default_mipmaps()
+            } else {
+                None
+            }
+        })
+        .or_else(|| Some(raster.clone()))
+}
+
+/// Ensure an asset's GPU texture is resident at the mip mode the 8e.1 GATE wants
+/// for this frame's footprint, decoding + uploading the minimum amount of work
+/// (phase 8b.2 keep-CPU-source contract). `device_w/device_h` is the asset's
+/// LARGEST on-screen draw size in device px across this frame's referencing
+/// visible nodes; `node_downscales_asset(device, native)` is the gate.
+///   * `gpu_texture` present AND its mode already matches the gate → nothing to do.
+///   * `gpu_texture` present but the gate FLIPPED (e.g. zoomed past native) →
+///     re-upload from `cpu_source` at the new mode (cheap — no decode).
+///   * `cpu_source` present, `gpu_texture` gone (an 8b.2 eviction) → RE-UPLOAD at
+///     the gated mode from the retained raster. NO decode.
 ///   * neither present (first paint) → DECODE once via `from_encoded` (bumps the
-///     decode counter), keep the raster as `cpu_source`, then upload.
+///     decode counter), keep the raster as `cpu_source`, then upload at the gate.
 ///
-/// A decode/upload failure leaves the layer `None` and is retried next frame
+/// A decode/upload failure leaves `gpu_texture` `None` and is retried next frame
 /// (cheap; a malformed asset never decodes regardless).
-fn ensure_asset_uploaded(entry: &mut AssetEntry, ctx: &mut gpu::DirectContext) {
-    if entry.gpu_texture.is_some() {
-        return; // hot — already resident
+fn ensure_asset_uploaded(
+    entry: &mut AssetEntry,
+    ctx: &mut gpu::DirectContext,
+    device_w: f32,
+    device_h: f32,
+) {
+    // FIRST-PAINT path: decode once (the only `from_encoded` site), keep the
+    // raster CPU-side for cheap re-upload after a future eviction, then upload at
+    // the gate (the native size is now known from the decode).
+    if entry.cpu_source.is_none() {
+        crate::metrics::bump_image_decodes();
+        let Some(decoded) = Image::from_encoded(Data::new_copy(&entry.bytes)) else {
+            return; // malformed — retried next frame
+        };
+        // The CPU-resident raster: a non-texture copy survives GPU eviction. Falls
+        // back to the decoded image itself if the raster copy can't be made.
+        let raster = decoded.make_non_texture_image(None).unwrap_or(decoded);
+        entry.cpu_source = Some(raster);
     }
-    // RE-UPLOAD path: the raster survived an eviction, so skip the decode.
-    if let Some(src) = entry.cpu_source.as_ref() {
-        entry.gpu_texture = src
-            .new_texture_image(ctx, gpu::Mipmapped::Yes)
-            .or_else(|| src.with_default_mipmaps())
-            .or_else(|| Some(src.clone()));
+
+    // The raster is now resident CPU-side; the gate compares this frame's device
+    // footprint against its native pixel size.
+    let src = entry.cpu_source.as_ref().expect("cpu_source just ensured");
+    let want_mip = crate::render::images::node_downscales_asset(
+        device_w,
+        device_h,
+        src.width() as f32,
+        src.height() as f32,
+    );
+
+    // Hot texture whose mode already matches the gate → nothing to do.
+    if entry.gpu_texture.is_some() && entry.mipmapped == want_mip {
         return;
     }
-    // FIRST-PAINT path: decode once (the only `from_encoded` site), keep the
-    // raster CPU-side for cheap re-upload after a future eviction, then upload.
-    crate::metrics::bump_image_decodes();
-    let Some(decoded) = Image::from_encoded(Data::new_copy(&entry.bytes)) else {
-        return; // malformed — retried next frame
-    };
-    // The CPU-resident raster: a non-texture copy survives GPU eviction. Falls
-    // back to the decoded image itself if the raster copy can't be made.
-    let raster = decoded.make_non_texture_image(None).unwrap_or(decoded);
-    entry.gpu_texture = raster
-        .new_texture_image(ctx, gpu::Mipmapped::Yes)
-        .or_else(|| raster.with_default_mipmaps())
-        .or_else(|| Some(raster.clone()));
-    entry.cpu_source = Some(raster);
+
+    // (Re)upload at the gated mode — from the retained raster, so a re-upload
+    // after eviction OR a mode flip never re-decodes.
+    let src = src.clone();
+    entry.gpu_texture = upload_raster(&src, ctx, want_mip);
+    entry.mipmapped = want_mip && entry.gpu_texture.is_some();
 }
 
 /// VARIANT-SNAPSHOT PRE-PASS (C.7 + ZOOM-STEPPED 8d.3): walk the pool for

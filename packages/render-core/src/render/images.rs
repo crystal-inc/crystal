@@ -50,9 +50,14 @@ const ICON_FILL: Color = Color::new(0xFF_CC_CC_CC);
 /// into the paint walk so a `Kind::Image` node can resolve its bytes without
 /// the renderer ever owning the asset channel.
 pub trait ImageProvider {
-    /// The decoded image for `asset_id`, or `None` when no asset is registered
-    /// (or it failed to decode) — the caller paints the placeholder instead.
-    fn image(&self, asset_id: u32) -> Option<&Image>;
+    /// The decoded image for `asset_id` plus whether its resident GPU texture
+    /// carries a mip chain (8e.1 gated mipmaps), or `None` when no asset is
+    /// registered / it isn't uploaded yet / it failed to decode — the caller
+    /// paints the placeholder instead. `mipmapped == true` → the texture was
+    /// uploaded WITH mip levels (a visible node downscales it) so `draw_image`
+    /// samples trilinear; `false` → plain bilinear (no mip mode, no aliasing
+    /// risk since it's drawn at/above native size).
+    fn image(&self, asset_id: u32) -> Option<(&Image, bool)>;
 }
 
 /// An `ImageProvider` with no assets — every lookup misses. Used by paint-walk
@@ -61,17 +66,26 @@ pub trait ImageProvider {
 pub struct EmptyImageProvider;
 
 impl ImageProvider for EmptyImageProvider {
-    fn image(&self, _asset_id: u32) -> Option<&Image> {
+    fn image(&self, _asset_id: u32) -> Option<(&Image, bool)> {
         None
     }
 }
 
-/// Mipmap-aware linear sampling. `cacheAsTexture`-style downscale (zoom-out)
-/// otherwise aliases hard; `MipmapMode::Linear` + linear filter is the
-/// trilinear default. The image must carry mip levels (`with_default_mipmaps`)
-/// for the mipmap mode to engage — the asset channel bakes them once at decode.
-fn image_sampling() -> SamplingOptions {
-    SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear)
+/// Per-image linear sampling, mip-mode gated on whether the texture carries a
+/// mip chain (8e.1). When `mipmapped` (a visible node downscales the asset) the
+/// `MipmapMode::Linear` trilinear path kills the zoom-out aliasing a single
+/// full-res level would speckle. When NOT mipmapped (the asset is only ever
+/// drawn at/above its native pixel size — UI icons, 1:1 photos) the texture has
+/// no mip levels to sample, so `MipmapMode::None` plain bilinear is correct AND
+/// avoids paying the +1/3 mip-chain VRAM the asset never needs. `FilterMode` is
+/// always `Linear` (smooth magnify either way).
+fn image_sampling(mipmapped: bool) -> SamplingOptions {
+    let mip = if mipmapped {
+        MipmapMode::Linear
+    } else {
+        MipmapMode::None
+    };
+    SamplingOptions::new(FilterMode::Linear, mip)
 }
 
 /// The fit-computed LOCAL destination rect for an image of pixel size
@@ -109,6 +123,28 @@ fn fit_dst(fit: ImageFit, box_w: f32, box_h: f32, img_w: f32, img_h: f32) -> Rec
 /// Cover ALWAYS clips (it overflows the box); any positive corner radius clips.
 fn needs_mask(fit: ImageFit, corner_radius: [f32; 4]) -> bool {
     matches!(fit, ImageFit::Cover) || corner_radius.iter().any(|&r| r > 0.0)
+}
+
+/// The DOWNSCALE RULE for the gated-mipmap decision (8e.1): does a node whose
+/// on-screen draw size is `(device_w, device_h)` device pixels draw a
+/// `(native_w, native_h)`-pixel asset BELOW its native size in EITHER dimension?
+///
+/// Mipmaps only help when downscaling (minification): a destination footprint
+/// spanning many source texels aliases hard without a pre-averaged mip chain. At
+/// or above native size (magnification) there's nothing to pre-filter — a mip
+/// chain is +1/3 wasted VRAM. The decision is per-asset: the engine ORs this over
+/// every referencing visible node's footprint, so an asset shrunk by ANY of them
+/// is uploaded mipmapped (the conservative "if ever downscaled, mip" choice). The
+/// device footprint folds `scale × dpr` (the same factor a tile bakes at); the
+/// fit mode is irrelevant — `contain`/`cover` scale uniformly and `fill` can
+/// shrink either axis, so an either-axis below-native test covers all three.
+pub fn node_downscales_asset(device_w: f32, device_h: f32, native_w: f32, native_h: f32) -> bool {
+    // A degenerate native size (0px) can't be "below native" meaningfully — treat
+    // as no-downscale (the placeholder/empty path handles 0px assets elsewhere).
+    if native_w <= 0.0 || native_h <= 0.0 {
+        return false;
+    }
+    device_w < native_w || device_h < native_h
 }
 
 /// The photo-icon glyph (TS parity: `drawPlaceholder` lines 42-56), drawn
@@ -183,7 +219,12 @@ fn draw_placeholder(
 
 /// Draw an image node's body in LOCAL space.
 ///
-/// * `image` — the decoded asset, or `None` → the gray placeholder + icon.
+/// * `image` — `Some((decoded asset, mipmapped))`, or `None` → the gray
+///   placeholder + icon. `None` covers BOTH an unregistered asset AND an asset
+///   not yet decoded/uploaded this frame (8e.1 placeholder-then-upgrade — the
+///   first reference paints this placeholder while the decode runs off the
+///   critical path, then the upgraded frame paints the real pixels). The
+///   `mipmapped` bool selects the per-image sampling mode (see `image_sampling`).
 /// * `fit` — fill / contain / cover (TS parity: `fitSprite`).
 /// * `smoothing` — corner smoothing for the silhouette / mask (squircle).
 /// * `world_opacity` — accumulated ancestor opacity, folded into the image's
@@ -197,7 +238,7 @@ fn draw_placeholder(
 pub fn draw_image(
     canvas: &Canvas,
     eff: &EffectiveLocal,
-    image: Option<&Image>,
+    image: Option<(&Image, bool)>,
     fit: ImageFit,
     smoothing: f32,
     world_opacity: f32,
@@ -206,7 +247,7 @@ pub fn draw_image(
         return;
     }
 
-    let Some(image) = image else {
+    let Some((image, mipmapped)) = image else {
         draw_placeholder(canvas, eff, smoothing, world_opacity);
         return;
     };
@@ -227,7 +268,13 @@ pub fn draw_image(
     // World opacity multiplies the image (PixiJS sprite inherits container
     // alpha — the same accumulated chain fills/strokes use).
     paint.set_alpha_f(world_opacity);
-    canvas.draw_image_rect_with_sampling_options(image, None, dst, image_sampling(), &paint);
+    canvas.draw_image_rect_with_sampling_options(
+        image,
+        None,
+        dst,
+        image_sampling(mipmapped),
+        &paint,
+    );
 
     if masked {
         canvas.restore();
@@ -296,7 +343,7 @@ mod tests {
         surf_w: i32,
         surf_h: i32,
         eff: &EffectiveLocal,
-        image: Option<&Image>,
+        image: Option<(&Image, bool)>,
         fit: ImageFit,
         smoothing: f32,
         world_opacity: f32,
@@ -342,7 +389,7 @@ mod tests {
         let img = decode(&checker_png());
         let eff = box_eff(200.0, 100.0, [0.0; 4]);
         let mut surface =
-            paint_to_surface(200, 100, &eff, Some(&img), ImageFit::Fill, 0.0, 1.0);
+            paint_to_surface(200, 100, &eff, Some((&img, true)), ImageFit::Fill, 0.0, 1.0);
         // TL quadrant = red, TR = blue, BL = blue, BR = red (the checker
         // stretched). Sample well inside each quadrant.
         assert_close(read_px(&mut surface, 40, 20), [255, 0, 0, 255], 6, "fill TL red");
@@ -360,7 +407,7 @@ mod tests {
         let img = decode(&img);
         let eff = box_eff(200.0, 100.0, [0.0; 4]);
         let mut surface =
-            paint_to_surface(200, 100, &eff, Some(&img), ImageFit::Contain, 0.0, 1.0);
+            paint_to_surface(200, 100, &eff, Some((&img, true)), ImageFit::Contain, 0.0, 1.0);
         // Left letterbox band — empty (white).
         assert_close(read_px(&mut surface, 10, 50), [255, 255, 255, 255], 4, "contain left band");
         // Center — the green image.
@@ -378,7 +425,7 @@ mod tests {
         let img = decode(&img);
         let eff = box_eff(200.0, 100.0, [0.0; 4]);
         let mut surface =
-            paint_to_surface(200, 120, &eff, Some(&img), ImageFit::Cover, 0.0, 1.0);
+            paint_to_surface(200, 120, &eff, Some((&img, true)), ImageFit::Cover, 0.0, 1.0);
         // Corners + center inside the box — all green (full cover).
         assert_close(read_px(&mut surface, 5, 5), [0, 200, 0, 255], 6, "cover TL");
         assert_close(read_px(&mut surface, 195, 95), [0, 200, 0, 255], 6, "cover BR");
@@ -398,7 +445,7 @@ mod tests {
         let img = decode(&img);
         let eff = box_eff(100.0, 100.0, [30.0; 4]);
         let mut surface =
-            paint_to_surface(100, 100, &eff, Some(&img), ImageFit::Fill, 0.0, 1.0);
+            paint_to_surface(100, 100, &eff, Some((&img, true)), ImageFit::Fill, 0.0, 1.0);
         assert_close(read_px(&mut surface, 1, 1), [255, 255, 255, 255], 4, "rounded TL corner clipped");
         assert_close(read_px(&mut surface, 50, 50), [0, 200, 0, 255], 6, "rounded center painted");
     }
@@ -482,7 +529,7 @@ mod tests {
             .expect("mipmaps");
 
         let eff = box_eff(8.0, 8.0, [0.0; 4]);
-        let mut surface = paint_to_surface(8, 8, &eff, Some(&img), ImageFit::Fill, 0.0, 1.0);
+        let mut surface = paint_to_surface(8, 8, &eff, Some((&img, true)), ImageFit::Fill, 0.0, 1.0);
         // Every box pixel must be an averaged red+blue — neither pure red
         // ([255,0,*]) nor pure blue ([0,0,255]) survives the downscale.
         for y in 0..8 {
@@ -496,6 +543,62 @@ mod tests {
         }
     }
 
+    // ── (8e.1) gated mipmaps: sampling mode + at-native correctness ──────────
+
+    #[test]
+    fn image_sampling_mode_is_gated_on_mipmapped() {
+        // The mip mode is the ONLY thing the gate flips: a downscaled (mipmapped)
+        // texture samples trilinear (`MipmapMode::Linear`); an at/above-native
+        // (plain) texture has no mip levels, so `MipmapMode::None`. The filter
+        // mode stays `Linear` either way (smooth magnify).
+        let mip = image_sampling(true);
+        let plain = image_sampling(false);
+        assert_eq!(mip.mipmap, MipmapMode::Linear, "downscaled → trilinear mip");
+        assert_eq!(plain.mipmap, MipmapMode::None, "at-native → no mip mode");
+        assert_eq!(mip.filter, FilterMode::Linear, "filter linear (mip)");
+        assert_eq!(plain.filter, FilterMode::Linear, "filter linear (plain)");
+    }
+
+    #[test]
+    fn at_native_non_mipmapped_image_paints_its_color() {
+        // The at/above-native path: a 50×50 asset uploaded WITHOUT mipmaps
+        // (`mipmapped = false`, the gate's plain-upload branch) drawn 1:1 into a
+        // 50×50 box. With no mip chain + `MipmapMode::None` the base level is
+        // sampled directly — the solid color must paint cleanly, proving the
+        // non-mipmapped path renders correctly (no reliance on a mip chain it
+        // doesn't carry).
+        let img = decode(&solid_png(50, 50, Color::from_rgb(0, 200, 0)));
+        let eff = box_eff(50.0, 50.0, [0.0; 4]);
+        let mut surface =
+            paint_to_surface(50, 50, &eff, Some((&img, false)), ImageFit::Fill, 0.0, 1.0);
+        assert_close(read_px(&mut surface, 25, 25), [0, 200, 0, 255], 6, "at-native green");
+    }
+
+    #[test]
+    fn downscale_decision_mips_when_any_node_shrinks_below_native() {
+        // The pure downscale rule (8e.1): an asset is mipmapped iff ANY referencing
+        // VISIBLE node draws it below its native pixel size. `asset_wants_mipmaps`
+        // ORs the per-node `node_downscales_asset` over the referencing footprints.
+        // A 100px-native asset drawn into a 200px device box does NOT downscale (it
+        // upscales → no mip needed); into an 80px device box it DOES.
+        let native = 100.0;
+        assert!(!node_downscales_asset(200.0, 200.0, native, native), "upscale: no mip");
+        assert!(node_downscales_asset(80.0, 80.0, native, native), "downscale: mip");
+        // Mixed footprints across nodes: one upscales, one downscales → mipmapped
+        // (prefer mip when ANY referencing visible node shrinks it).
+        let footprints = [(200.0f32, 200.0f32), (80.0, 80.0)];
+        let wants = footprints
+            .iter()
+            .any(|&(dw, dh)| node_downscales_asset(dw, dh, native, native));
+        assert!(wants, "any-node-downscales → mipmapped");
+        // All upscale → no mip.
+        let all_up = [(200.0f32, 200.0f32), (150.0, 150.0)];
+        let none = all_up
+            .iter()
+            .any(|&(dw, dh)| node_downscales_asset(dw, dh, native, native));
+        assert!(!none, "all-upscale → not mipmapped");
+    }
+
     // ── world opacity ────────────────────────────────────────────────────────
 
     #[test]
@@ -506,7 +609,7 @@ mod tests {
         let img = decode(&img);
         let eff = box_eff(50.0, 50.0, [0.0; 4]);
         let mut surface =
-            paint_to_surface(50, 50, &eff, Some(&img), ImageFit::Fill, 0.0, 0.5);
+            paint_to_surface(50, 50, &eff, Some((&img, true)), ImageFit::Fill, 0.0, 0.5);
         // On the white clear, half-alpha green composites to [128, 228, 128].
         let px = read_px(&mut surface, 25, 25);
         assert!(px[0] > 100 && px[0] < 160, "opacity-blended R, got {px:?}");
@@ -538,10 +641,14 @@ mod tests {
 
     /// A `HashMap`-backed `ImageProvider` for tests (the asset channel's role,
     /// minus the FFI + decode-on-first-paint — the goldens decode up front).
-    struct MapProvider(HashMap<u32, Image>);
+    /// Each entry carries the decoded `Image` + its mipmapped flag (8e.1). The
+    /// golden scene registers its asset mipmapped (`true`) — a referencing node
+    /// downscales it (contain min-scale 0.8) — so the trilinear sampling matches
+    /// the pre-8e.1 blanket-mipmap baseline byte-for-byte.
+    struct MapProvider(HashMap<u32, (Image, bool)>);
     impl ImageProvider for MapProvider {
-        fn image(&self, asset_id: u32) -> Option<&Image> {
-            self.0.get(&asset_id)
+        fn image(&self, asset_id: u32) -> Option<(&Image, bool)> {
+            self.0.get(&asset_id).map(|(img, mip)| (img, *mip))
         }
     }
 
@@ -591,7 +698,9 @@ mod tests {
             .with_default_mipmaps()
             .expect("mipmaps");
         let mut map = HashMap::new();
-        map.insert(7u32, asset);
+        // mipmapped: a referencing node downscales it (contain min-scale 0.8) →
+        // the golden samples trilinear, matching the blanket-mipmap baseline.
+        map.insert(7u32, (asset, true));
         let provider = MapProvider(map);
 
         let vp = Viewport {
