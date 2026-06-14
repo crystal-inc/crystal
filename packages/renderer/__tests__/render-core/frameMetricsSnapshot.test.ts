@@ -6,12 +6,12 @@ import {
 } from '../../src/render-core/FrameMetricsSnapshot';
 
 /**
- * Build the exact 104-byte little-endian buffer render-core's
- * `read_frame_metrics` emits: 14 u32 then 6 f64. Pins the TS parser to the Rust
+ * Build the exact 108-byte little-endian buffer render-core's
+ * `read_frame_metrics` emits: 15 u32 then 6 f64. Pins the TS parser to the Rust
  * encoder's byte layout — a field reorder / type change on either side fails here.
  */
 function buildBuffer(u32: readonly number[], f64: readonly number[]): ArrayBuffer {
-  expect(u32.length).toBe(14);
+  expect(u32.length).toBe(15);
   expect(f64.length).toBe(6);
   const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
   const view = new DataView(buf);
@@ -32,7 +32,7 @@ describe('parseFrameMetrics', () => {
   it('decodes a known buffer into every field in order', () => {
     // Distinct values per slot so a transposed pair would be caught.
     const buf = buildBuffer(
-      [1, 12, 3, 40, 5, 5, 2, 7, 4, 9000, 1, 6, 1234, 88],
+      [1, 12, 3, 40, 5, 5, 2, 7, 4, 11, 9000, 1, 6, 1234, 88],
       [134_217_728, 67_108_864, 1_048_576, 524_288, 262_144, 130_000],
     );
 
@@ -47,6 +47,7 @@ describe('parseFrameMetrics', () => {
       evictions: 2,
       saveLayers: 7,
       effectRebakes: 4,
+      instanceRebakes: 11,
       paintWalkNodes: 9000,
       reindexActive: 1,
       imageDecodes: 6,
@@ -66,7 +67,7 @@ describe('parseFrameMetrics', () => {
     // 5 GiB resource bytes — would overflow a u32; f64 carries it exactly.
     const fiveGiB = 5 * 1024 * 1024 * 1024;
     const buf = buildBuffer(
-      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       [fiveGiB, 0, 0, 0, 0, 0],
     );
     expect(parseFrameMetrics(buf).vramResourceBytes).toBe(fiveGiB);
