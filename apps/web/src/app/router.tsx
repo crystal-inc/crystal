@@ -14,7 +14,8 @@ type Route =
   | { screen: 'spike-chrome' }
   | { screen: 'spike-integration' }
   | { screen: 'spike-rendercore-engine' }
-  | { screen: 'spike-shadow-ssim' };
+  | { screen: 'spike-shadow-ssim' }
+  | { screen: 'spike-flip-gate' };
 
 interface RoutePattern {
   match: (path: string) => Route | null;
@@ -55,6 +56,13 @@ const routePatterns: RoutePattern[] = [
       path === '/spike-shadow-ssim' ? { screen: 'spike-shadow-ssim' } : null,
     toPath: (route) =>
       route.screen === 'spike-shadow-ssim' ? '/spike-shadow-ssim' : null,
+  },
+  // Dev-only phase-9 9d.1 flip gate harness (latency / pacing / IME).
+  {
+    match: (path) =>
+      path === '/spike-flip-gate' ? { screen: 'spike-flip-gate' } : null,
+    toPath: (route) =>
+      route.screen === 'spike-flip-gate' ? '/spike-flip-gate' : null,
   },
   // Dev-only tiling-renderer spike (D.6) — must match before the editor pattern.
   {

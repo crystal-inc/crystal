@@ -1,0 +1,326 @@
+/**
+ * Task 9d.1 — PURE metric reducers for the flip GATE harness (axes 2,3,4).
+ *
+ * The flip's go/no-go scorecard rests on four axes; axis 1 (SSIM parity) is the
+ * 9c shadow harness. THIS module is the reducer math behind the OTHER three:
+ *
+ *   - Axis 2 — caret latency: input→caret-paint p50/p95/p99 (gate: p95 < 20ms).
+ *   - Axis 4 — frame-pacing: the rAF inter-frame delta distribution (% < 16.7ms),
+ *     the render-core Partial-RATIO carve-out (a Partial frame is render-core
+ *     legitimately CONTINUING timesliced work, not a dropped frame — so it must
+ *     NOT count against the pacing %), and the idle-frame count (render-on-demand
+ *     discipline: 0 frames with no input).
+ *   - Axis 3 — IME: functional pass/fail per path (CJK / dead-key / emoji),
+ *     assembled in the harness; the reducer here only aggregates the verdicts.
+ *
+ * Everything here is PURE (no DOM, no Performance API, no Skia) so it can be
+ * unit-tested against synthetic sample arrays that pin the percentile + bucket +
+ * carve-out math — exactly the math a noisy browser run can't be trusted to
+ * exercise deterministically. The browser harness (`FlipGateSpikeScreen`) feeds
+ * these reducers REAL samples and assembles `window.__FLIP_GATE__`.
+ */
+
+/** A single frame's timing sample, as the browser harness records it. */
+export interface FrameSample {
+  /** Inter-frame delta (ms) since the previous rAF callback. */
+  deltaMs: number;
+  /**
+   * render-core's `render()` outcome for this frame: `0` Full (schedule
+   * drained), `1` Partial (timesliced — legitimately continuing), `-1` uninit,
+   * or `null` if the frame ran no render-core render (e.g. a pure-PixiJS frame
+   * or a frame that short-circuited). Drives the Partial-ratio carve-out.
+   */
+  frameType: number | null;
+  /**
+   * Variant snapshots re-baked this frame (render-core `instanceRebakes`,
+   * 9b.11). Elevated rebakes/frame mean instances thrashing their snapshot
+   * cache — surfaced in the pacing readout, NOT a gate threshold.
+   */
+  instanceRebakes: number;
+}
+
+/** Default frame-budget boundary (ms) — 60fps. A frame at/under this is on-time. */
+export const FRAME_BUDGET_MS = 16.7;
+
+/** Axis-2 gate: caret input→paint p95 must be strictly under this (ms). */
+export const CARET_P95_GATE_MS = 20;
+
+/** Axis-4 gate: at least this FRACTION of (non-carve-out) frames must be on-time. */
+export const PACING_PASS_RATIO = 0.95;
+
+/**
+ * The percentile of a sorted-ascending numeric sample, by the
+ * nearest-rank method (Excel `PERCENTILE.INC` style, linear interpolation
+ * between ranks). `p` is in [0, 1]. Returns `0` for an empty sample.
+ *
+ * Nearest-rank-with-interpolation is the standard for latency percentiles: it
+ * never reports a value outside the observed range and degrades gracefully on
+ * tiny samples (a 1-element sample reports that element for every percentile).
+ */
+export function percentile(samples: readonly number[], p: number): number {
+  if (samples.length === 0) return 0;
+  if (samples.length === 1) return samples[0]!;
+  const sorted = [...samples].sort((a, b) => a - b);
+  const clampedP = Math.min(1, Math.max(0, p));
+  // Rank in [0, n-1] space; interpolate between the two straddling samples.
+  const rank = clampedP * (sorted.length - 1);
+  const lo = Math.floor(rank);
+  const hi = Math.ceil(rank);
+  if (lo === hi) return sorted[lo]!;
+  const frac = rank - lo;
+  return sorted[lo]! * (1 - frac) + sorted[hi]! * frac;
+}
+
+/** p50 / p95 / p99 + count + min/max of a latency sample (ms). */
+export interface LatencyStats {
+  count: number;
+  p50: number;
+  p95: number;
+  p99: number;
+  min: number;
+  max: number;
+  mean: number;
+}
+
+/** Reduce a latency sample (ms) to its p50/p95/p99 + min/max/mean. */
+export function latencyStats(samples: readonly number[]): LatencyStats {
+  if (samples.length === 0) {
+    return { count: 0, p50: 0, p95: 0, p99: 0, min: 0, max: 0, mean: 0 };
+  }
+  let min = Infinity;
+  let max = -Infinity;
+  let sum = 0;
+  for (const s of samples) {
+    if (s < min) min = s;
+    if (s > max) max = s;
+    sum += s;
+  }
+  return {
+    count: samples.length,
+    p50: percentile(samples, 0.5),
+    p95: percentile(samples, 0.95),
+    p99: percentile(samples, 0.99),
+    min,
+    max,
+    mean: sum / samples.length,
+  };
+}
+
+/** The frame-pacing readout — the on-time %, the Partial carve-out, rebakes. */
+export interface PacingStats {
+  /** Total frames sampled. */
+  totalFrames: number;
+  /**
+   * Frames render-core returned Partial (`frameType === 1`) — the carve-out.
+   * These are EXCLUDED from the pacing denominator: a Partial frame is
+   * timesliced work continuing, not jank.
+   */
+  partialFrames: number;
+  /** `partialFrames / totalFrames` — reported separately so a long timeslice
+   * doesn't read as dropped frames. */
+  partialRatio: number;
+  /** Frames counted toward the pacing % (total − Partial). */
+  pacedFrames: number;
+  /** Of `pacedFrames`, how many had `deltaMs <= budgetMs` (on-time). */
+  onTimeFrames: number;
+  /** `onTimeFrames / pacedFrames` — the axis-4 number (1 when no paced frames). */
+  onTimeRatio: number;
+  /** p50/p95/p99 of the paced (non-Partial) inter-frame deltas (ms). */
+  deltaStats: LatencyStats;
+  /** Max `instanceRebakes` seen on any single frame (cache-thrash signal). */
+  maxInstanceRebakes: number;
+  /** Total `instanceRebakes` across all sampled frames. */
+  totalInstanceRebakes: number;
+}
+
+/**
+ * Reduce per-frame samples to the pacing readout. The Partial-ratio carve-out is
+ * the key correctness point: a render-core frame that returned Partial is
+ * legitimately continuing a timesliced tile schedule, so its (possibly long)
+ * inter-frame delta is NOT a dropped frame. Such frames are removed from BOTH the
+ * on-time numerator and denominator, and reported separately as `partialRatio`.
+ *
+ * Frames whose `frameType` is `0` (Full), `-1` (uninit), or `null` (no
+ * render-core render — e.g. an idle wake) ARE counted toward pacing: only an
+ * explicit Partial (`1`) is carved out.
+ */
+export function pacingStats(
+  samples: readonly FrameSample[],
+  budgetMs: number = FRAME_BUDGET_MS,
+): PacingStats {
+  const total = samples.length;
+  let partial = 0;
+  let onTime = 0;
+  let maxRebakes = 0;
+  let totalRebakes = 0;
+  const pacedDeltas: number[] = [];
+  for (const s of samples) {
+    if (s.instanceRebakes > maxRebakes) maxRebakes = s.instanceRebakes;
+    totalRebakes += s.instanceRebakes;
+    if (s.frameType === 1) {
+      // Partial — carve out: not a paced frame, not on-time, not dropped.
+      partial++;
+      continue;
+    }
+    pacedDeltas.push(s.deltaMs);
+    if (s.deltaMs <= budgetMs) onTime++;
+  }
+  const paced = pacedDeltas.length;
+  return {
+    totalFrames: total,
+    partialFrames: partial,
+    partialRatio: total > 0 ? partial / total : 0,
+    pacedFrames: paced,
+    onTimeFrames: onTime,
+    // A run with NO paced frames (all Partial, or empty) is vacuously on-time —
+    // there's no evidence of jank to fail on.
+    onTimeRatio: paced > 0 ? onTime / paced : 1,
+    deltaStats: latencyStats(pacedDeltas),
+    maxInstanceRebakes: maxRebakes,
+    totalInstanceRebakes: totalRebakes,
+  };
+}
+
+/** One LoAF (Long Animation Frame) entry the harness captured. */
+export interface LoafEntry {
+  /** The animation frame's total duration (ms). */
+  durationMs: number;
+  /** Total blocking time (ms) over the 50ms LoAF threshold. */
+  blockingDurationMs: number;
+}
+
+/** A LoAF summary — count + worst + total blocking. */
+export interface LoafStats {
+  count: number;
+  maxDurationMs: number;
+  totalBlockingMs: number;
+}
+
+/** Reduce captured LoAF entries to count + worst-duration + total blocking. */
+export function loafStats(entries: readonly LoafEntry[]): LoafStats {
+  let maxDuration = 0;
+  let totalBlocking = 0;
+  for (const e of entries) {
+    if (e.durationMs > maxDuration) maxDuration = e.durationMs;
+    totalBlocking += e.blockingDurationMs;
+  }
+  return { count: entries.length, maxDurationMs: maxDuration, totalBlockingMs: totalBlocking };
+}
+
+/** Per-IME-path functional verdict (axis 3). */
+export interface ImePathResult {
+  /** The path label: `'cjk'` / `'dead-key'` / `'emoji'`. */
+  path: string;
+  /** Did the composed text land in the doc + repaint correctly? */
+  pass: boolean;
+  /** What was committed (for the scorecard's audit trail). */
+  committed: string;
+  /** What the path was expected to commit. */
+  expected: string;
+  /**
+   * `true` when this path could ONLY be hand-verified (a real OS IME isn't
+   * drivable headlessly) — the harness simulated the composition events. A
+   * simulated PASS proves the composition→doc→repaint PIPELINE, not the OS IME.
+   */
+  simulated: boolean;
+}
+
+/** The axis-3 IME verdict: every path must pass. */
+export interface ImeAxisResult {
+  pass: boolean;
+  paths: ImePathResult[];
+}
+
+/** Aggregate per-path IME results into the axis verdict (all must pass). */
+export function imeAxis(paths: readonly ImePathResult[]): ImeAxisResult {
+  return { pass: paths.length > 0 && paths.every((p) => p.pass), paths: [...paths] };
+}
+
+/** The four-axis (here: three-axis) gate scorecard. */
+export interface FlipGateScorecard {
+  /** Axis 2 — caret input→paint latency. */
+  caret: {
+    pass: boolean;
+    /** Whether the FIRST edit frame's caret was correct (first-frame correctness). */
+    firstFrameCorrect: boolean;
+    stats: LatencyStats;
+    gateMs: number;
+  };
+  /** A separate gesture→paint latency readout (informational; not a gate). */
+  gesture: {
+    stats: LatencyStats;
+  };
+  /** Axis 4 — frame-pacing + idle discipline. */
+  pacing: {
+    pass: boolean;
+    stats: PacingStats;
+    loaf: LoafStats;
+    /** Frames produced over the idle window — must be 0. */
+    idleFrames: number;
+    passRatioGate: number;
+  };
+  /** Axis 3 — IME functional matrix. */
+  ime: ImeAxisResult;
+  /** All measured axes pass. */
+  pass: boolean;
+}
+
+/** Inputs the harness hands the scorecard assembler. */
+export interface ScorecardInput {
+  caretLatencies: readonly number[];
+  /** First-frame correctness flag from the harness's first-edit probe. */
+  caretFirstFrameCorrect: boolean;
+  gestureLatencies: readonly number[];
+  frames: readonly FrameSample[];
+  loaf: readonly LoafEntry[];
+  /** Frames produced during the no-input idle window (axis-4 idle test). */
+  idleFrames: number;
+  imePaths: readonly ImePathResult[];
+  budgetMs?: number;
+}
+
+/**
+ * Assemble the full gate scorecard from raw harness samples. Each axis applies
+ * its threshold:
+ *   - caret: p95 < {@link CARET_P95_GATE_MS} AND first-frame correct.
+ *   - pacing: on-time ratio ≥ {@link PACING_PASS_RATIO} (Partial carved out) AND
+ *     idle frames === 0.
+ *   - ime: every path passed.
+ * The top-level `pass` is the AND of all three.
+ */
+export function assembleScorecard(input: ScorecardInput): FlipGateScorecard {
+  const budgetMs = input.budgetMs ?? FRAME_BUDGET_MS;
+
+  const caretStats = latencyStats(input.caretLatencies);
+  const caretPass =
+    caretStats.count > 0 &&
+    caretStats.p95 < CARET_P95_GATE_MS &&
+    input.caretFirstFrameCorrect;
+
+  const pacing = pacingStats(input.frames, budgetMs);
+  const pacingPass =
+    pacing.pacedFrames > 0 &&
+    pacing.onTimeRatio >= PACING_PASS_RATIO &&
+    input.idleFrames === 0;
+
+  const ime = imeAxis(input.imePaths);
+
+  return {
+    caret: {
+      pass: caretPass,
+      firstFrameCorrect: input.caretFirstFrameCorrect,
+      stats: caretStats,
+      gateMs: CARET_P95_GATE_MS,
+    },
+    gesture: { stats: latencyStats(input.gestureLatencies) },
+    pacing: {
+      pass: pacingPass,
+      stats: pacing,
+      loaf: loafStats(input.loaf),
+      idleFrames: input.idleFrames,
+      passRatioGate: PACING_PASS_RATIO,
+    },
+    ime,
+    pass: caretPass && pacingPass && ime.pass,
+  };
+}
