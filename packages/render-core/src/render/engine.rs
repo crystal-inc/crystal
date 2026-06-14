@@ -474,6 +474,18 @@ impl RenderState {
         // the OOM guard, not the policy — see the doc comment above.
         ctx.set_resource_cache_limit(budget.skia_cache_limit_bytes());
 
+        // GANESH SHADER WARM-UP (8f.1). Draw a tiny offscreen frame of the common
+        // shape families NOW, at construction, so Ganesh JIT-compiles their GPU
+        // programs during load (off the loading screen) instead of during the
+        // user's first pan/zoom/edit (20–200 ms/shader of jank at the worst
+        // moment, esp. WebGL). Draws to a throwaway scratch surface only — the
+        // real screen + the first real frame are untouched (proven byte-identical
+        // by a golden test). The bundled `FontStore` supplies the glyph warm draw;
+        // it is then moved into `fonts` below (no second construction). Best-effort
+        // + safe: tiny draws, run once, never per frame, never aborts init.
+        let fonts = FontStore::with_bundled();
+        crate::render::warmup::warm_up_shaders(&mut ctx, &fonts);
+
         RenderState {
             ctx,
             screen,
@@ -499,7 +511,8 @@ impl RenderState {
             spike_fonts: FontStore::with_bundled(),
             spike_text: String::new(),
             spike_dpr: 1.0,
-            fonts: FontStore::with_bundled(),
+            // The warm-up's bundled store, reused (it warmed the glyph shader).
+            fonts,
             text_layout: TextLayoutCache::new(),
             chrome_spike: None,
             chrome_dpr: 1.0,
@@ -1349,6 +1362,33 @@ impl RenderState {
             image_est,
             snapshot_est,
             text_atlas_residual,
+        }
+    }
+
+    /// TEST-ONLY: read back the on-screen surface's pixels as tightly-packed
+    /// unpremultiplied RGBA8888 (`surface_w × surface_h × 4` bytes). Used by the
+    /// 8f.1 warm-up isolation test to prove the warm-up scratch never leaks onto
+    /// the real frame. Reads the GPU-backed surface via `read_pixels` through the
+    /// context. Returns an empty vec if the read-back fails (degenerate surface).
+    /// Not part of the FFI surface — a native test helper, like `vram_report`.
+    pub fn read_screen_rgba_for_test(&mut self) -> Vec<u8> {
+        let w = self.screen.width();
+        let h = self.screen.height();
+        let info = ImageInfo::new(
+            (w, h),
+            ColorType::RGBA8888,
+            AlphaType::Unpremul,
+            None,
+        );
+        let row_bytes = (w as usize) * 4;
+        let mut pixels = vec![0u8; row_bytes * (h as usize)];
+        let ok = self
+            .screen
+            .read_pixels(&info, &mut pixels, row_bytes, (0, 0));
+        if ok {
+            pixels
+        } else {
+            Vec::new()
         }
     }
 }

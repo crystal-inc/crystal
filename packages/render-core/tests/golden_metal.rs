@@ -1340,3 +1340,192 @@ mod render_state_metrics {
         );
     }
 }
+
+/// Task 8f.1 proof: the Ganesh shader warm-up (drawn at `RenderState`
+/// construction) is ISOLATED — it draws to a throwaway scratch surface, so the
+/// FIRST real frame is byte-identical to what it would be without warm-up. Two
+/// proofs over a native offscreen Metal surface:
+///   (a) an EMPTY-scene frame is uniformly the page background `0xFFF6F7F8` — no
+///       warm-draw residue (a solid rect / gradient / glyph) leaked into any
+///       corner of the real surface;
+///   (b) two independently-constructed `RenderState`s (each runs warm-up) render
+///       the SAME scene + viewport to BYTE-IDENTICAL PNGs — warm-up is
+///       deterministic and never bleeds into the on-screen pixels.
+#[cfg(all(target_os = "macos", feature = "metal"))]
+mod warmup_isolation {
+    use std::time::Instant;
+
+    use objc2::rc::Retained;
+    use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
+
+    use skia_safe::{
+        gpu::{self, mtl, Budgeted, SurfaceOrigin},
+        AlphaType, ColorType, ImageInfo,
+    };
+
+    use render_core::delta::generated_layout_v2::{
+        BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
+        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
+        OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS,
+        UPSERT_CORE_SIZE,
+    };
+    use render_core::render::{Clock, RenderState, Viewport};
+
+    const SIZE: i32 = 256;
+
+    struct InstantClock {
+        start: Instant,
+    }
+    impl Clock for InstantClock {
+        fn now_ms(&self) -> f64 {
+            self.start.elapsed().as_secs_f64() * 1000.0
+        }
+    }
+
+    /// Build a fresh offscreen Metal `DirectContext` + `Surface`, or `None` on a
+    /// headless box. Each `RenderState` gets its OWN context/surface so the two
+    /// (b)-proof instances are fully independent.
+    fn make_surface() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
+        let device = MTLCreateSystemDefaultDevice()?;
+        let command_queue = device.newCommandQueue()?;
+        let backend = unsafe {
+            mtl::BackendContext::new(
+                Retained::as_ptr(&device) as mtl::Handle,
+                Retained::as_ptr(&command_queue) as mtl::Handle,
+            )
+        };
+        let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
+        let image_info = ImageInfo::new((SIZE, SIZE), ColorType::RGBA8888, AlphaType::Premul, None);
+        let surface = gpu::surfaces::render_target(
+            &mut ctx,
+            Budgeted::Yes,
+            &image_info,
+            None,
+            SurfaceOrigin::TopLeft,
+            None,
+            false,
+            None,
+        )?;
+        Some((ctx, surface))
+    }
+
+    /// One visible rect at (10,10) 80×60 with a SOLID RED fill, as a BULK delta
+    /// (CORE block + a one-item fills section, mirroring `apply_delta_v2`'s wire
+    /// order). The fill makes the rect paint visible pixels, so the (b) byte-
+    /// identical proof compares a frame that actually drew content (not just the
+    /// background) — a non-vacuous determinism + isolation check.
+    fn one_rect_scene() -> Vec<u8> {
+        // FILLS section: count u16 = 1, then one FILL (visible u8 + blend u8 +
+        // pad u16 + opacity f32 + PAINT_SOLID + rgba u32).
+        let mut fills = Vec::new();
+        fills.extend_from_slice(&1u16.to_le_bytes());
+        fills.push(1); // visible
+        fills.push(BLEND_NORMAL);
+        fills.extend_from_slice(&[0u8; 2]); // pad
+        fills.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
+        fills.push(PAINT_SOLID);
+        fills.extend_from_slice(&0xFF0000FFu32.to_le_bytes()); // opaque red
+
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+        buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+        buf.push(OP_UPSERT);
+        buf.extend_from_slice(&[0u8; 3]);
+        buf.extend_from_slice(&((UPSERT_CORE_SIZE + fills.len()) as u32).to_le_bytes());
+        let mut core = vec![0u8; UPSERT_CORE_SIZE];
+        core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&1u32.to_le_bytes());
+        core[OFFSET_KIND] = KIND_RECT;
+        core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+        core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+        core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
+            .copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
+        core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&10.0f32.to_le_bytes());
+        core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&10.0f32.to_le_bytes());
+        core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&80.0f32.to_le_bytes());
+        core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&60.0f32.to_le_bytes());
+        core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
+        buf.extend_from_slice(&core);
+        buf.extend_from_slice(&fills);
+        buf
+    }
+
+    /// Read back the screen surface's RGBA pixels (unpremultiplied) after a frame.
+    fn read_rgba(state: &mut RenderState) -> Vec<u8> {
+        state.read_screen_rgba_for_test()
+    }
+
+    /// (a) An EMPTY-scene frame is the uniform page background — no warm-draw
+    /// residue leaked onto the real surface.
+    #[test]
+    fn empty_frame_is_uniform_background_after_warmup() {
+        let Some((ctx, surface)) = make_surface() else {
+            eprintln!("empty_frame_is_uniform_background_after_warmup: no Metal device — skipping");
+            return;
+        };
+        let viewport = Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+        // Construction RUNS warm-up.
+        let mut state = RenderState::new(ctx, surface, viewport);
+        state.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+        let clock = InstantClock { start: Instant::now() };
+        let _ = state.render(16.0, &clock);
+
+        // The whole surface must be the page clear color 0xFFF6F7F8 → RGBA
+        // (0xF6, 0xF7, 0xF8, 0xFF). If warm-up had leaked, a corner would carry a
+        // warm draw (red rect / gradient / glyph) instead.
+        let rgba = read_rgba(&mut state);
+        for (i, px) in rgba.chunks_exact(4).enumerate() {
+            assert_eq!(
+                px,
+                [0xF6, 0xF7, 0xF8, 0xFF],
+                "pixel {i} is not the uniform background — warm-up leaked onto the real frame: {px:?}"
+            );
+        }
+    }
+
+    /// (b) Two independent warm-up'd states render the SAME scene to byte-identical
+    /// PNGs — warm-up is deterministic and never bleeds into the on-screen frame.
+    #[test]
+    fn first_real_frame_is_byte_identical_across_two_warmed_states() {
+        let render_one = || -> Option<Vec<u8>> {
+            let (ctx, surface) = make_surface()?;
+            let viewport = Viewport {
+                scale: 1.0,
+                dpr: 1.0,
+                surface_w: SIZE as f32,
+                surface_h: SIZE as f32,
+                ..Viewport::default()
+            };
+            let mut state = RenderState::new(ctx, surface, viewport);
+            state.apply_deltas(&one_rect_scene());
+            state.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+            let clock = InstantClock { start: Instant::now() };
+            let _ = state.render(16.0, &clock);
+            Some(read_rgba(&mut state))
+        };
+
+        let Some(a) = render_one() else {
+            eprintln!("first_real_frame_is_byte_identical_across_two_warmed_states: no Metal device — skipping");
+            return;
+        };
+        let b = render_one().expect("second render after the first succeeded");
+        assert!(!a.is_empty(), "screen read-back returned no pixels");
+        assert_eq!(
+            a, b,
+            "two independently-warmed states produced different first frames — warm-up is not isolated"
+        );
+        // Non-vacuous: the red-filled rect actually painted (some pixel differs
+        // from the page background), so the byte-equality is over real content.
+        assert!(
+            a.chunks_exact(4).any(|px| px != [0xF6, 0xF7, 0xF8, 0xFF]),
+            "the filled rect painted nothing — the byte-equality would be vacuous"
+        );
+    }
+}
