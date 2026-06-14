@@ -30,6 +30,13 @@ metal = ["skia-safe/metal", "skia-safe/textlayout"]
 name = "metal_window"
 required-features = ["metal"]
 
+# Native headless benchmark runner (phase 8a.2): offscreen Metal + fixed camera
+# script over the committed scene fixtures → per-frame NDJSON. The PRIMARY phase-8
+# measurement surface (the GATE-8a tiling-hypothesis pass measures against it).
+[[example]]
+name = "bench"
+required-features = ["metal"]
+
 [[test]]
 name = "golden_metal"
 required-features = ["metal"]

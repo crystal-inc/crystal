@@ -5,6 +5,7 @@ import {
   type TextComponent,
 } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
+import type { LayoutConfig } from '@repo/engine/layout';
 import { solidFill, type Effect, type Stroke } from '@repo/paint';
 
 /**
@@ -24,7 +25,14 @@ import { solidFill, type Effect, type Stroke } from '@repo/paint';
  *  - S4    — text-heavy (glyph layout + atlas)
  *  - S5    — effect-heavy (shadow / blur filter passes)
  */
-export type BenchSceneId = 'mixed-1k' | 'mixed-10k' | 'rects-50k' | 'text-5k' | 'effects-2k';
+export type BenchSceneId =
+  | 'mixed-1k'
+  | 'mixed-10k'
+  | 'rects-50k'
+  | 'text-5k'
+  | 'effects-2k'
+  | 'flat-100k'
+  | 'real-file';
 
 /** 32-bit linear congruential generator → [0, 1] (1.0 only when s === 0xffffffff). Numerical-Recipes constants. */
 function lcg(seed: number) {
@@ -304,12 +312,149 @@ function buildEffects(graph: SceneGraph, count: number, seed = 3): void {
   });
 }
 
+/**
+ * S6 `flat-100k` — 100,000 flat solid rects in the grid (the tiling-hypothesis
+ * UPPER BOUND). Pure flat children, no nesting, no effects: the paint-walk-node
+ * count per painted tile must stay ~flat as the scene grows from 10k to 100k —
+ * that flatness IS the tiling hypothesis the GATE validates. Reuses `buildRects`
+ * (its own seed), so the first 50k rects are byte-identical to `rects-50k`.
+ */
+
+const AUTO_LAYOUT_VERTICAL: LayoutConfig = {
+  mode: 'vertical',
+  primaryAxisAlign: 'min',
+  crossAxisAlign: 'min',
+  paddingTop: 12,
+  paddingRight: 12,
+  paddingBottom: 12,
+  paddingLeft: 12,
+  gap: 8,
+  itemReverseZIndex: false,
+  widthSizing: 'fixed',
+  heightSizing: 'fixed',
+};
+
+/**
+ * One realistic "card" cluster at world `(ox, oy)`: an auto-layout frame holding
+ * a text title, two solid rects (one with a drop shadow), and an image — the
+ * mixed-content shape a real document is full of. Returns the node count it
+ * added so the caller can hit a target total deterministically.
+ */
+function appendRealCard(graph: SceneGraph, ox: number, oy: number, i: number, rnd: () => number): number {
+  const card = createNode('frame', {
+    transform: { x: ox, y: oy, width: 220, height: 260 },
+    children: { clipContent: true, layout: AUTO_LAYOUT_VERTICAL },
+  });
+  graph.addNode(card, null);
+
+  const title = createNode('text', {
+    transform: { x: 0, y: 0, width: 196, height: 40 },
+    text: textComponent(buildTextDocFragment(threeLineParagraphSpec(i))),
+  });
+  graph.addNode(title, card.id);
+
+  const banner = createNode('rect', {
+    transform: { x: 0, y: 0, width: 196, height: 80 },
+    fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
+    effects: {
+      effects: [
+        {
+          type: 'dropShadow',
+          visible: true,
+          color: { r: 0, g: 0, b: 0, a: 0.3 },
+          offset: { x: 0, y: 3 },
+          radius: 6,
+          spread: 0,
+        },
+      ],
+    },
+  });
+  graph.addNode(banner, card.id);
+
+  const chip = createNode('rect', {
+    transform: { x: 0, y: 0, width: 96, height: 28 },
+    fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
+    cornerRadius: { cornerRadius: 6 },
+  });
+  graph.addNode(chip, card.id);
+
+  // An image node (its src interns to an asset id; no bytes registered in the
+  // bench → the decode pre-pass no-ops and it paints the gray placeholder, but
+  // the Image-kind walk + asset reference still cross the wire).
+  const img = createNode('image', {
+    transform: { x: 0, y: 0, width: 196, height: 80 },
+    image: { src: `bench://card-${i % 8}.png`, fit: 'cover' },
+  });
+  graph.addNode(img, card.id);
+
+  return 5; // card + title + banner + chip + img
+}
+
+/**
+ * S7 `real-file` — a ~10k-node REALISTIC document: a grid of auto-layout cards
+ * (frame + text + effect rect + chip + image) PLUS a reusable component set with
+ * a handful of instances. The realistic target the tiling hypothesis must serve
+ * (not just a flood of flat rects). Deterministic: a single seeded LCG drives
+ * every fill, fixed coordinates everywhere else, fixed instance count.
+ */
+function buildRealFile(graph: SceneGraph, seed = 7): void {
+  const rnd = lcg(seed);
+  const CARD_COLS = 8;
+  const CARD_W = 260;
+  const CARD_H = 300;
+  const TARGET_CARDS = 1980; // 1980 × 5 = 9900 nodes from cards
+
+  graph.batchUpdate(() => {
+    for (let i = 0; i < TARGET_CARDS; i++) {
+      const ox = (i % CARD_COLS) * CARD_W;
+      const oy = Math.floor(i / CARD_COLS) * CARD_H;
+      appendRealCard(graph, ox, oy, i, rnd);
+    }
+
+    // A reusable component set (a frame marked componentSet + component) with one
+    // variant frame and a child rect, plus a few instances of it — the
+    // component-system content a real file carries. Placed in a fixed band below
+    // the card grid.
+    const setY = Math.ceil(TARGET_CARDS / CARD_COLS) * CARD_H + 80;
+    const set = createNode('frame', {
+      transform: { x: 0, y: setY, width: 140, height: 120 },
+      children: {},
+    });
+    graph.addNode(set, null);
+    graph.updateComponent(set.id, 'component', { isComponent: true });
+
+    const variant = createNode('frame', {
+      transform: { x: 0, y: 0, width: 120, height: 100 },
+      children: {},
+    });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(variant.id, 'component', { isComponent: true });
+    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+
+    const variantChild = createNode('rect', {
+      transform: { x: 10, y: 10, width: 100, height: 80 },
+      fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
+    });
+    graph.addNode(variantChild, variant.id);
+
+    for (let k = 0; k < 24; k++) {
+      const instance = createNode('frame', {
+        transform: { x: 200 + (k % 12) * 160, y: setY + Math.floor(k / 12) * 140, width: 120, height: 100 },
+        instance: { mainComponentId: set.id, activeVariantId: variant.id },
+      });
+      graph.addNode(instance, null);
+    }
+  });
+}
+
 export const BENCH_SCENES: Record<BenchSceneId, (graph: SceneGraph) => void> = {
   'mixed-1k': (g) => buildMixed(g, 1000),
   'mixed-10k': (g) => buildMixed(g, 10000),
   'rects-50k': (g) => buildRects(g, 50000),
   'text-5k': (g) => buildText(g, 5000),
   'effects-2k': (g) => buildEffects(g, 2000),
+  'flat-100k': (g) => buildRects(g, 100000),
+  'real-file': (g) => buildRealFile(g),
 };
 
 export function buildBenchScene(graph: SceneGraph, id: BenchSceneId): void {

@@ -117,6 +117,72 @@ pub fn with_metrics(f: impl FnOnce(&mut FrameMetrics)) {
     FRAME_METRICS.with(|m| f(&mut m.borrow_mut()));
 }
 
+/// One VRAM snapshot (phase 8a.2) — the GPU memory the renderer holds.
+///
+/// GROUND TRUTH vs ATTRIBUTED. `resource_count` / `resource_bytes` /
+/// `purgeable_bytes` come straight from Skia's `DirectContext` resource cache —
+/// they cover EVERY GPU resource Skia allocated in this context (tile textures,
+/// instance snapshots, decoded images, the text MSDF/SkParagraph atlases, plus
+/// Skia's own internal buffers). `resource_bytes` is the number the GATE caps
+/// against. The remaining four fields are a per-pool ATTRIBUTED estimate the
+/// caller fills from its own pool sizes; the last (`text_atlas_residual`) is the
+/// leftover after subtracting the three known pools and is DIAGNOSTIC-ONLY — it
+/// may go negative (clamped to 0) and must NEVER gate anything.
+///
+/// TILE-POOL BUDGETED VERDICT (the load-bearing 8b question). The tile texture
+/// pool's per-slot surfaces are created with `Budgeted::Yes` against the SAME
+/// `DirectContext` the screen surface uses (see `render::engine`'s
+/// `paint_one_tile` → `gpu::surfaces::render_target(&mut ctx, Budgeted::Yes,
+/// …)`), so EVERY cached tile texture IS counted inside `resource_bytes`. The
+/// `tiles::pool` "independent + additive" comment refers to the pool's OWN
+/// byte-budget bookkeeping (`byte_usage()`), which is a SEPARATE cap from Skia's
+/// resource-cache budget — it does not mean the textures live in a different
+/// allocator. Consequence for 8b: a unified VRAM budget reading `resource_bytes`
+/// already INCLUDES tiles (instance snapshots + decoded images too), so summing
+/// `resource_bytes + tile_pool.byte_usage()` would DOUBLE-COUNT the tiles. The
+/// `bench` proves this by reading `resource_bytes` before vs after the tile pool
+/// fills — the delta tracks `tile_est`.
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+pub struct VramReport {
+    /// Skia resource-cache live resource COUNT (ground truth).
+    pub resource_count: usize,
+    /// Skia resource-cache live BYTES — the GATE number. Covers tiles +
+    /// instances + images + text atlases + Skia internals.
+    pub resource_bytes: usize,
+    /// Skia resource-cache PURGEABLE bytes (resources not currently locked; the
+    /// cache can free them under pressure). A subset of `resource_bytes`.
+    pub purgeable_bytes: usize,
+    /// Attributed tile-pool bytes: `tile_count × TILE_BYTES` (EXACT — every slot
+    /// is a 512² RGBA8 1 MiB texture).
+    pub tile_est: usize,
+    /// Attributed instance-snapshot bytes: Σ over cached variant snapshots of
+    /// `snapshot_w × snapshot_h × 4`.
+    pub instance_est: usize,
+    /// Attributed decoded-image bytes: Σ over decoded assets of
+    /// `w × h × 4 × 1.33` (the ×1.33 accounts for the mip chain attached at
+    /// decode).
+    pub image_est: usize,
+    /// DIAGNOSTIC residual: `resource_bytes − (tile + instance + image)`,
+    /// clamped at 0. A rough proxy for the text-atlas + Skia-internal share.
+    /// MAY be 0 when the known pools over-estimate vs Skia's packing — never
+    /// gate on it.
+    pub text_atlas_residual: usize,
+}
+
+/// Read the GROUND-TRUTH VRAM numbers from a Skia GPU `DirectContext` — the
+/// live resource count + bytes the cache holds, plus the purgeable subset. This
+/// is the authoritative VRAM figure (it sees every texture Skia allocated:
+/// tiles, instance snapshots, decoded images, text atlases). The caller layers
+/// the per-pool attributed estimate on top to build a full `VramReport`.
+pub fn read_vram(ctx: &skia_safe::gpu::DirectContext) -> (usize, usize, usize) {
+    let usage = ctx.resource_cache_usage();
+    (
+        usage.resource_count,
+        usage.resource_bytes,
+        ctx.resource_cache_purgeable_bytes(),
+    )
+}
+
 /// Add one visited node to `paint_walk_nodes` (bumped per node in the per-tile
 /// DFS, summed over the frame).
 pub fn bump_paint_walk_nodes() {
