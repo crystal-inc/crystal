@@ -24,7 +24,7 @@ cd "$(dirname "$0")/.."
 export EMCC_CFLAGS="-sERROR_ON_UNDEFINED_SYMBOLS=0 -sDISABLE_EXCEPTION_CATCHING=0 -sSUPPORT_LONGJMP=emscripten \
  -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1 \
  -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 \
- -sEXPORTED_FUNCTIONS=_main,_init_gl,_reinit_gl,_draw_frame,_apply_deltas,_set_viewport,_render,_set_modifier,_set_modifier_box,_set_modifier_corner,_clean_modifiers,_saved_layer_count,_read_frame_metrics,_register_asset,_unregister_asset,_spike_set_text,_spike_caret_rect,_set_chrome_box,_set_chrome,_set_background,_register_font,_unregister_font,_caret_rect_for,_selection_rects_for,_selection_rects_len,_pm_pos_at_point,_text_layout_snapshot,_text_layout_snapshot_len,_text_extents,_measure_label,_malloc,_free \
+ -sEXPORTED_FUNCTIONS=_main,_init_gl,_reinit_gl,_draw_frame,_apply_deltas,_set_viewport,_render,_set_modifier,_set_modifier_box,_set_modifier_corner,_clean_modifiers,_saved_layer_count,_read_frame_metrics,_register_asset,_unregister_asset,_spike_set_text,_spike_caret_rect,_set_chrome_box,_set_chrome,_set_background,_register_font,_unregister_font,_caret_rect_for,_selection_rects_for,_selection_rects_len,_pm_pos_at_point,_text_layout_snapshot,_text_layout_snapshot_len,_text_extents,_measure_label,_sample_pixels,_sample_pixels_len,_malloc,_free \
  -sEXPORTED_RUNTIME_METHODS=GL,ccall,cwrap,HEAPU8,HEAPF32"
 
 # Opt rustc's emscripten target OUT of native wasm-EH so the rebuilt std matches skia's prebuilt EH.
