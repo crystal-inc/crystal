@@ -42,6 +42,7 @@ mod metal_bench {
         AlphaType, ColorType, ImageInfo,
     };
 
+    use render_core::budget::VramBudget;
     use render_core::metrics::{frame_metrics, VramReport};
     use render_core::render::{Clock, FrameType, RenderState, Viewport};
 
@@ -231,6 +232,31 @@ mod metal_bench {
         );
     }
 
+    /// Emit the BUDGET-GATE summary NDJSON line for a scene (8b.1): the cap, the
+    /// measured PEAK `resource_bytes` across every frame of the camera script, the
+    /// worst frame index, the headroom left, and the PASS/FAIL verdict. `pass` is
+    /// `peak ≤ cap` — a FAIL is a real finding (the backstop is undersized for
+    /// this scene), surfaced here AND asserted in `run_scene`.
+    fn emit_budget_gate_line(
+        scene: &str,
+        cap_bytes: usize,
+        peak_bytes: usize,
+        peak_frame: u32,
+        pass: bool,
+    ) {
+        // Headroom is the slack under the cap at the peak frame (0 if over).
+        let headroom = cap_bytes.saturating_sub(peak_bytes);
+        println!(
+            "{{\"event\":\"budget_gate\",\"scene\":\"{}\",\"cap_bytes\":{},\"peak_bytes\":{},\"peak_frame\":{},\"headroom_bytes\":{},\"pass\":{}}}",
+            esc(scene),
+            cap_bytes,
+            peak_bytes,
+            peak_frame,
+            headroom,
+            pass
+        );
+    }
+
     /// Emit the apply-time NDJSON line (a SEPARATE event from the per-frame lines).
     /// `delta_apply_us` is reset by `render`'s `reset_frame_metrics()` and
     /// `apply_deltas` runs OUTSIDE render, so we MUST snapshot it IMMEDIATELY after
@@ -258,12 +284,25 @@ mod metal_bench {
             surface_h: SURFACE_H as f32,
             ..Viewport::default()
         };
-        let mut state = RenderState::new(ctx, surface, viewport);
+        // VRAM budget GATE (8b.1): construct against the DESKTOP cap (512 MiB) —
+        // `with_budget` applies the Skia-LRU backstop + sizes the tile pool from
+        // the derived sub-budget. The gate below asserts every frame's
+        // `resource_bytes` stays at or below this cap.
+        let budget = VramBudget::desktop();
+        let cap_bytes = budget.cap_bytes();
+        let mut state = RenderState::with_budget(ctx, surface, viewport, budget);
 
         // BULK apply OUTSIDE render. Snapshot delta_apply_us IMMEDIATELY (the next
         // render's reset_frame_metrics zeroes it) and emit the apply event.
         state.apply_deltas(delta);
         emit_apply_line(scene, frame_metrics().delta_apply_us);
+
+        // BUDGET-GATE accumulators: the worst (peak) `resource_bytes` across the
+        // whole camera script + the frame it occurred on. The worst-case frame is
+        // the zoom-out-then-pan-across-flat-100k window (max tiles × max visible);
+        // tracking the peak across EVERY frame captures it without singling it out.
+        let mut peak_bytes: usize = 0;
+        let mut peak_frame: u32 = 0;
 
         // Pick a drag target id for the drag phase: the lowest live shape id (the
         // fixtures number ids from 1, so id 1 is a real root in every scene). The
@@ -301,6 +340,14 @@ mod metal_bench {
                 let m = frame_metrics();
                 let v = state.vram_report();
                 emit_frame_line(scene, frame, kf.phase, ms, &m, &v);
+
+                // BUDGET GATE: track the peak `resource_bytes` (the GATE number —
+                // ground-truth VRAM, tiles included) across every frame.
+                if v.resource_bytes > peak_bytes {
+                    peak_bytes = v.resource_bytes;
+                    peak_frame = frame;
+                }
+
                 frame += 1;
             }
             // Clear the drag overlay at the end of the drag phase so a multi-scene
@@ -310,6 +357,18 @@ mod metal_bench {
                 state.clean_modifiers();
             }
         }
+
+        // BUDGET-GATE VERDICT (8b.1): the peak `resource_bytes` across the whole
+        // camera script must stay at or below the absolute cap. Emit the summary
+        // line (PASS/FAIL + peak vs cap + headroom) THEN assert — so a FAIL is
+        // both visible in the NDJSON and a hard bench failure (a real finding the
+        // run surfaces, not a silent pass).
+        let pass = peak_bytes <= cap_bytes;
+        emit_budget_gate_line(scene, cap_bytes, peak_bytes, peak_frame, pass);
+        assert!(
+            pass,
+            "BUDGET GATE FAIL [{scene}]: peak resource_bytes {peak_bytes} exceeded cap {cap_bytes} at frame {peak_frame}",
+        );
     }
 
     pub fn run() {
