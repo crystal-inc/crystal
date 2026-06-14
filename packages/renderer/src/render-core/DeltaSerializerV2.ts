@@ -272,15 +272,41 @@ export class DeltaSerializerV2 {
    * the touched accumulator as a side effect, so `getRecentTouchedComponents()`
    * MUST be drained FIRST. v2 re-emits whole nodes (no per-component diffing),
    * but the drain keeps the engine's accumulator semantics intact.
+   *
+   * SHARED-DRAIN CONTRACT (`changedIds` arg): `getRecentChangedNodeIds()` is a
+   * DRAIN-ONCE accumulator — the FIRST consumer to call it clears it. When the
+   * serializer runs behind the renderer's `DirtyTracker` (the forked
+   * `RenderCoreCanvasEngine`), the tracker's `poll()` ALREADY drained the graph
+   * before this serialize, so a second pull here would come back EMPTY and the
+   * delta would silently drop every committed edit (the text-edit-no-repaint
+   * bug). Callers that own the drain pass the tracker's already-flushed node-id
+   * set in `changedIds`; this serializer then consumes THAT set and does NOT
+   * touch the graph accumulators. Standalone callers (the integration spike,
+   * tests) omit the arg and the serializer pulls + drains the graph itself — the
+   * single-consumer case where competing for the drain is correct.
    */
-  serializeIncremental(): ArrayBuffer {
+  serializeIncremental(changedIds?: ReadonlySet<string>): ArrayBuffer {
     if (this.overlayActive() || this.overlayWasActive) {
-      return this.serializeOverlayIncremental();
+      return this.serializeOverlayIncremental(changedIds);
     }
 
-    void this.graph.getRecentTouchedComponents();
-    const changedIds = this.graph.getRecentChangedNodeIds();
+    return this.serializeCommittedIncremental(
+      changedIds ?? this.drainGraphChanges(),
+    );
+  }
 
+  /**
+   * Drain the graph's changed-node accumulator (the single-consumer path).
+   * Honors the drain-order contract — touched FIRST (so its accumulator isn't
+   * cleared out from under it), then the changed ids.
+   */
+  private drainGraphChanges(): ReadonlySet<string> {
+    void this.graph.getRecentTouchedComponents();
+    return this.graph.getRecentChangedNodeIds();
+  }
+
+  /** The committed-graph incremental body, over an already-resolved changed set. */
+  private serializeCommittedIncremental(changedIds: ReadonlySet<string>): ArrayBuffer {
     const records: RecordV2[] = [];
     const affectedParents = new Set<string | null>();
     /** Ids newly arrived under each parent, in UPSERT emission order — the
@@ -386,9 +412,10 @@ export class DeltaSerializerV2 {
    * DRAIN-ORDER CONTRACT: `getRecentTouchedComponents()` is drained before
    * `getRecentChangedNodeIds()` (the latter clears the touched accumulator).
    */
-  private serializeOverlayIncremental(): ArrayBuffer {
-    void this.graph.getRecentTouchedComponents();
-    const committedChanged = this.graph.getRecentChangedNodeIds();
+  private serializeOverlayIncremental(changedIds?: ReadonlySet<string>): ArrayBuffer {
+    // Shared-drain contract (see `serializeIncremental`): consume the caller's
+    // already-flushed set when provided, else drain the graph ourselves.
+    const committedChanged = changedIds ?? this.drainGraphChanges();
 
     const records: RecordV2[] = [];
     const affectedParents = new Set<string | null>();

@@ -2,7 +2,7 @@
 import type { CanvasStateProvider } from '../types';
 import type { SharedEngineContext, EnginePlugin, TextEditingShim } from '../core/EnginePlugin';
 import type { PresenceProvider } from '../core/PresenceProvider';
-import { DirtyTracker } from '../core/DirtyTracker';
+import { DirtyTracker, ALL_SENTINEL as ALL_NODES_SENTINEL } from '../core/DirtyTracker';
 import { RenderScheduler } from '../core/RenderScheduler';
 import { KeyboardEmitter } from '../core/KeyboardEmitter';
 import { SystemLayer } from '../systems/SystemLayer';
@@ -487,10 +487,27 @@ export class RenderCoreCanvasEngine {
       this.systems.update(dirty);
     }
 
+    // SHARED-DRAIN HANDOFF (the text-edit-no-repaint fix): the `DirtyTracker`'s
+    // `poll()` above ALREADY drained `graph.getRecentChangedNodeIds()` (a
+    // drain-once accumulator). If the serializer re-pulled it inside
+    // `serializeIncremental`, it would get an EMPTY set and silently drop every
+    // committed edit. So hand the tracker's flushed node-id set to the
+    // serializer instead. The `'__all__'` full-sync sentinel is NOT a node id —
+    // it means "re-diff everything", but the REAL changed ids the tracker
+    // captured this poll travel alongside it in `dirty.nodes`, so strip the
+    // sentinel and pass the rest. (A page switch — the only case needing a true
+    // bulk re-seed — already armed `needsBulk` via `bindGraph` BEFORE the poll,
+    // so it never relies on this path.) A `markAll()` with no graph edit yields
+    // an empty incremental, which is correct — nothing in the committed scene
+    // changed, only LOD/derived state the systems already recomputed.
+    const changedNodeIds = dirty.nodes.has(ALL_NODES_SENTINEL)
+      ? new Set([...dirty.nodes].filter((id) => id !== ALL_NODES_SENTINEL))
+      : dirty.nodes;
+
     // Push delta → viewport → chrome → presence → background → render. Factored
     // into `pushAndRender` so the deterministic `settleToFull` capture affordance
     // shares the EXACT same per-frame work (no second, drifting code path).
-    const code = this.pushAndRender(performance.now());
+    const code = this.pushAndRender(performance.now(), changedNodeIds);
     // A Partial (timesliced) render re-arms the loop next frame to drain.
     this.corePartialPending = code === RENDER_PARTIAL;
   }
@@ -505,19 +522,22 @@ export class RenderCoreCanvasEngine {
    * monotonic clock), so a synthetic monotonic `now` from `settleToFull` is
    * indistinguishable from `performance.now()` here.
    */
-  private pushAndRender(now: number): number {
+  private pushAndRender(now: number, changedNodeIds?: ReadonlySet<string>): number {
     const core = this.core;
     const serializer = this.serializer;
     if (!core || !serializer || !this.context) return -1;
 
     // ── Scene delta ──────────────────────────────────────────────────────────
     // A bulk re-seed on the first frame / page switch / restore; otherwise the
-    // incremental dirty-pull (overlay-aware inside the serializer).
+    // incremental dirty-pull (overlay-aware inside the serializer). `changedNodeIds`
+    // is the `DirtyTracker`'s already-flushed set (the live loop owns the drain);
+    // when absent (the `settleToFull` capture drive), the serializer drains the
+    // graph itself.
     if (this.needsBulk) {
       core.applyDeltas(serializer.serializeBulk());
       this.needsBulk = false;
     } else {
-      core.applyDeltas(serializer.serializeIncremental());
+      core.applyDeltas(serializer.serializeIncremental(changedNodeIds));
     }
 
     // ── Viewport ─────────────────────────────────────────────────────────────
