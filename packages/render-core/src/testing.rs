@@ -1069,6 +1069,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         path_vertices: vec![],
         measure_lines: vec![],
         remote_selections: vec![],
+        pen_guides: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1120,6 +1121,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         path_vertices: vec![],
         measure_lines: vec![],
         remote_selections: vec![],
+        pen_guides: vec![],
         selection_color: 0x0D99FFFF,
         primary_color: 0x9747FFFF,
         theme: 1,
@@ -1227,6 +1229,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         path_vertices: vec![],
         measure_lines: vec![],
         remote_selections: vec![],
+        pen_guides: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1275,6 +1278,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         path_vertices: vec![],
         measure_lines: vec![],
         remote_selections: vec![],
+        pen_guides: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1292,6 +1296,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         path_vertices: vec![],
         measure_lines: vec![],
         remote_selections: vec![],
+        pen_guides: vec![],
         selection_color: 0x0D99FFFF,
         primary_color: 0x9747FFFF,
         theme: 1,

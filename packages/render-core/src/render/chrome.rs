@@ -18,8 +18,8 @@
 
 use crate::render::paint::Viewport;
 use crate::scene::chrome_state::{
-    ChromeBox, ChromeCornerHandles, ChromeMeasureLine, ChromePathVertex, ChromeRemoteSelection,
-    ChromeState,
+    ChromeBox, ChromeCornerHandles, ChromeMeasureLine, ChromePathVertex, ChromePenGuide,
+    ChromeRemoteSelection, ChromeState,
 };
 use crate::text::fonts::FontStore;
 use skia_safe::{Canvas, Color, Font, Paint, PaintStyle, PathBuilder, Rect, TextBlob};
@@ -78,6 +78,22 @@ const EQUAL_MARK_HALF_PX: f32 = 3.0;
 /// from the segment center (CSS px × dpr) — so the two ticks sit `2 *
 /// EQUAL_MARK_GAP_PX` apart.
 const EQUAL_MARK_GAP_PX: f32 = 2.0;
+/// Pen-creation rubber-band segment alpha (over the selection color). Mirrors the
+/// PixiJS `PenPreviewRenderer`'s `alpha: 0.4` preview line.
+const PEN_RUBBER_BAND_ALPHA: u8 = 0x66; // ~0.4
+/// Pen-creation vertex hint-ring radius in CSS px (× dpr). Mirrors the PixiJS
+/// `VERTEX_SIZE / 2 + 2` (6/2 + 2 = 5).
+const PEN_HINT_RING_RADIUS_PX: f32 = 5.0;
+/// Pen-creation hint-ring stroke width in CSS px (× dpr). Mirrors the PixiJS `2`.
+const PEN_HINT_RING_STROKE_PX: f32 = 2.0;
+/// Pen-creation connect `×` half-arm length in CSS px (× dpr). Mirrors the PixiJS
+/// `crossSize` (2.5).
+const PEN_CONNECT_CROSS_HALF_PX: f32 = 2.5;
+/// Pen-creation connect `×` stroke width in CSS px (× dpr). Mirrors the PixiJS `1.5`.
+const PEN_CONNECT_CROSS_STROKE_PX: f32 = 1.5;
+/// Pen-creation connect `×` accent (skia ARGB) — Figma's amber/orange close cue,
+/// matching the PixiJS `CONNECT_COLOR` `0xf59e0b` at `alpha: 0.8`.
+const PEN_CONNECT_AMBER: u32 = 0xCCF59E0B; // 0.8 alpha, #F59E0B
 
 /// Per-corner inward diagonal directions: TL, TR, BR, BL. Mirrors the TS
 /// `INWARD_DIRS`.
@@ -264,8 +280,15 @@ pub fn paint_chrome(
     }
 
     // ── PATH-EDIT OVERLAY (per-vertex squares + bezier control handles) ──
+    // Shared with PEN-CREATION (9b.12): the in-progress pen's vertex squares +
+    // last-vertex handles ride these same records, so this one draw covers both.
     if !chrome.path_vertices.is_empty() {
         draw_path_edit_vertices(canvas, &chrome.path_vertices, viewport, selection_color, dpr);
+    }
+
+    // ── PEN-CREATION GUIDES (rubber band + vertex hint ring / connect cross) ──
+    if !chrome.pen_guides.is_empty() {
+        draw_pen_guides(canvas, &chrome.pen_guides, viewport, selection_color, dpr);
     }
 
     // ── LIVE-MEASUREMENT DIMENSION LINES (red segments + end-ticks) ─────
@@ -506,6 +529,73 @@ fn draw_path_edit_vertices(
     }
 }
 
+/// Draw the pen-creation guides (9b.12): the rubber-band segment + each vertex
+/// hint ring / connect cross. The wire carries PURE WORLD anchors (TS resolved
+/// local→world), projected with the SAME `world_to_device` as everything else (no
+/// swim). Every size is constant device px (`* dpr`). Mirrors the PixiJS
+/// `PenPreviewRenderer`:
+/// - `is_rubber_band` — a `selection_color` line at `PEN_RUBBER_BAND_ALPHA` from
+///   `(x1,y1)` to `(x2,y2)`.
+/// - `is_hint` — a `selection_color` ring at `(x1,y1)` (the "vertex here" hint).
+/// - `is_hint` + `is_connect` — additionally an amber `×` close-path cross at
+///   `(x1,y1)`.
+fn draw_pen_guides(
+    canvas: &Canvas,
+    guides: &[ChromePenGuide],
+    vp: &Viewport,
+    selection_color: Color,
+    dpr: f32,
+) {
+    // Rubber-band line paint (selection color, low alpha).
+    let mut rubber = Paint::default();
+    rubber.set_anti_alias(true);
+    rubber.set_style(PaintStyle::Stroke);
+    rubber.set_color(selection_color);
+    rubber.set_alpha(PEN_RUBBER_BAND_ALPHA);
+    rubber.set_stroke_width(HAIRLINE_PX * dpr);
+
+    // Hint ring paint (selection color, thicker stroke).
+    let mut ring = Paint::default();
+    ring.set_anti_alias(true);
+    ring.set_style(PaintStyle::Stroke);
+    ring.set_color(selection_color);
+    ring.set_stroke_width(PEN_HINT_RING_STROKE_PX * dpr);
+
+    // Connect `×` paint (amber, ~0.8 alpha via the ARGB constant).
+    let mut cross = Paint::default();
+    cross.set_anti_alias(true);
+    cross.set_style(PaintStyle::Stroke);
+    cross.set_color(Color::from(PEN_CONNECT_AMBER));
+    cross.set_stroke_width(PEN_CONNECT_CROSS_STROKE_PX * dpr);
+
+    let ring_r = PEN_HINT_RING_RADIUS_PX * dpr;
+    let cross_half = PEN_CONNECT_CROSS_HALF_PX * dpr;
+
+    for g in guides {
+        let (x1, y1) = world_to_device(g.x1, g.y1, vp);
+        if g.is_rubber_band {
+            let (x2, y2) = world_to_device(g.x2, g.y2, vp);
+            canvas.draw_line((x1, y1), (x2, y2), &rubber);
+            continue;
+        }
+        if g.is_hint {
+            canvas.draw_circle((x1, y1), ring_r, &ring);
+            if g.is_connect {
+                canvas.draw_line(
+                    (x1 - cross_half, y1 - cross_half),
+                    (x1 + cross_half, y1 + cross_half),
+                    &cross,
+                );
+                canvas.draw_line(
+                    (x1 + cross_half, y1 - cross_half),
+                    (x1 - cross_half, y1 + cross_half),
+                    &cross,
+                );
+            }
+        }
+    }
+}
+
 /// Draw the live-measurement dimension lines (7c.2): each segment is a red
 /// (`SNAP_RED`) `1*dpr` line between two PURE WORLD endpoints, projected with the
 /// SAME `world_to_device` as everything else (no swim), with a short perpendicular
@@ -713,6 +803,116 @@ mod tests {
         // Magenta is full red + full blue, no green — distinct from SNAP_RED.
         let c = Color::from(MEASURE_MAGENTA);
         assert_eq!((c.r(), c.g(), c.b(), c.a()), (0xFF, 0x00, 0xFF, 0xFF));
+    }
+
+    /// The pen-creation rubber-band segment paints a selection-color line at the
+    /// right device coordinates. GPU-free: rasterize `draw_pen_guides` onto a small
+    /// raster surface and read the midpoint pixel — it should be tinted toward the
+    /// selection color (blue), not the white background.
+    #[test]
+    fn pen_rubber_band_paints_a_line() {
+        use crate::scene::chrome_state::ChromePenGuide;
+        use skia_safe::surfaces;
+
+        let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
+        surface.canvas().clear(Color::WHITE);
+
+        // scale 1, dpr 1 — world coords map 1:1 to device.
+        let v = vp(1.0, 1.0);
+        let selection = Color::from(0xFF0D99FF); // chrome blue, opaque
+
+        // A horizontal rubber band from (10,32) to (50,32) in world = device.
+        let guides = vec![ChromePenGuide {
+            x1: 10.0,
+            y1: 32.0,
+            x2: 50.0,
+            y2: 32.0,
+            is_rubber_band: true,
+            is_hint: false,
+            is_connect: false,
+        }];
+        draw_pen_guides(surface.canvas(), &guides, &v, selection, 1.0);
+
+        // Midpoint of the segment (30,32) should be tinted blue (b high, r low),
+        // distinct from the white background.
+        let image = surface.image_snapshot();
+        let info = skia_safe::ImageInfo::new(
+            (1, 1),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let mut px = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut px,
+            4,
+            (30, 32),
+            skia_safe::image::CachingHint::Allow
+        ));
+        // The rubber band is blue at ~0.4 alpha over white → blue channel stays
+        // high, red is pulled down below the white 255.
+        assert!(px[2] > 200, "rubber-band midpoint blue channel low: {px:?}");
+        assert!(px[0] < 230, "rubber-band midpoint not tinted (still white): {px:?}");
+    }
+
+    /// The pen hint-ring + connect cross paint near a vertex anchor. GPU-free:
+    /// rasterize a hint+connect guide and read a pixel on the ring stroke — it
+    /// should be non-white (the ring is selection-color stroked).
+    #[test]
+    fn pen_hint_ring_paints_around_anchor() {
+        use crate::scene::chrome_state::ChromePenGuide;
+        use skia_safe::surfaces;
+
+        let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
+        surface.canvas().clear(Color::WHITE);
+
+        let v = vp(1.0, 1.0);
+        let selection = Color::from(0xFF0D99FF);
+
+        // Hint+connect at device (32,32); ring radius = 5px (dpr 1).
+        let guides = vec![ChromePenGuide {
+            x1: 32.0,
+            y1: 32.0,
+            x2: 0.0,
+            y2: 0.0,
+            is_rubber_band: false,
+            is_hint: true,
+            is_connect: true,
+        }];
+        draw_pen_guides(surface.canvas(), &guides, &v, selection, 1.0);
+
+        let image = surface.image_snapshot();
+        let info = skia_safe::ImageInfo::new(
+            (1, 1),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let read = |x: i32, y: i32| -> [u8; 4] {
+            let mut px = [0u8; 4];
+            assert!(image.read_pixels(
+                &info,
+                &mut px,
+                4,
+                (x, y),
+                skia_safe::image::CachingHint::Allow
+            ));
+            px
+        };
+
+        // A point on the ring stroke (anchor + radius on +x) should be non-white.
+        let on_ring = read(37, 32);
+        assert!(
+            on_ring != [255, 255, 255, 255],
+            "ring stroke pixel is still white: {on_ring:?}"
+        );
+        // The connect cross arm passes through (32,32) — also non-white (amber).
+        let on_cross = read(32, 32);
+        assert!(
+            on_cross != [255, 255, 255, 255],
+            "connect cross pixel is still white: {on_cross:?}"
+        );
     }
 
     #[test]

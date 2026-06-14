@@ -192,6 +192,7 @@ interface SchemaV2 {
     pathVertexRecord: Field[];
     measureLineRecord: Field[];
     remoteSelectionRecord: Field[];
+    penGuideRecord: Field[];
   };
   textLayout: {
     containerHeader: Field[];
@@ -243,6 +244,7 @@ const chromeCornerHandleRecord = layout(schemaV2.chromeLayout.cornerHandleRecord
 const chromePathVertexRecord = layout(schemaV2.chromeLayout.pathVertexRecord);
 const chromeMeasureLineRecord = layout(schemaV2.chromeLayout.measureLineRecord);
 const chromeRemoteSelectionRecord = layout(schemaV2.chromeLayout.remoteSelectionRecord);
+const chromePenGuideRecord = layout(schemaV2.chromeLayout.penGuideRecord);
 
 const CHROME_HEADER_SIZE = chromeHeader.size;
 const CHROME_SELECTION_RECORD_SIZE = chromeSelectionRecord.size;
@@ -255,6 +257,7 @@ const CHROME_CORNER_HANDLE_RECORD_SIZE = chromeCornerHandleRecord.size;
 const CHROME_PATH_VERTEX_RECORD_SIZE = chromePathVertexRecord.size;
 const CHROME_MEASURE_LINE_RECORD_SIZE = chromeMeasureLineRecord.size;
 const CHROME_REMOTE_SELECTION_RECORD_SIZE = chromeRemoteSelectionRecord.size;
+const CHROME_PEN_GUIDE_RECORD_SIZE = chromePenGuideRecord.size;
 
 const magicBytesV2 = [...schemaV2.magic].map((c) => c.charCodeAt(0));
 const MAGIC_V2_LE =
@@ -340,6 +343,7 @@ function emitTsV2(): string {
   const chromePathVertexOffsets = chromeOffsetsBlock(chromePathVertexRecord);
   const chromeMeasureLineOffsets = chromeOffsetsBlock(chromeMeasureLineRecord);
   const chromeRemoteSelectionOffsets = chromeOffsetsBlock(chromeRemoteSelectionRecord);
+  const chromePenGuideOffsets = chromeOffsetsBlock(chromePenGuideRecord);
 
   const chromeHeaderFlagConsts = tsFlagConsts(
     "CHROME_HEADER",
@@ -360,6 +364,10 @@ function emitTsV2(): string {
   const chromeMeasureLineFlagConsts = tsFlagConsts(
     "CHROME_MEASURE_LINE",
     schemaV2.chromeLayout.measureLineRecord,
+  );
+  const chromePenGuideFlagConsts = tsFlagConsts(
+    "CHROME_PEN_GUIDE",
+    schemaV2.chromeLayout.penGuideRecord,
   );
 
   return `${HEADER_V2}
@@ -509,6 +517,7 @@ export const CHROME_CORNER_HANDLE_RECORD_SIZE = ${CHROME_CORNER_HANDLE_RECORD_SI
 export const CHROME_PATH_VERTEX_RECORD_SIZE = ${CHROME_PATH_VERTEX_RECORD_SIZE};
 export const CHROME_MEASURE_LINE_RECORD_SIZE = ${CHROME_MEASURE_LINE_RECORD_SIZE};
 export const CHROME_REMOTE_SELECTION_RECORD_SIZE = ${CHROME_REMOTE_SELECTION_RECORD_SIZE};
+export const CHROME_PEN_GUIDE_RECORD_SIZE = ${CHROME_PEN_GUIDE_RECORD_SIZE};
 
 export const CHROME_HEADER_OFFSETS = {
 ${chromeHeaderOffsets}
@@ -554,12 +563,17 @@ export const CHROME_REMOTE_SELECTION_OFFSETS = {
 ${chromeRemoteSelectionOffsets}
 } as const;
 
+export const CHROME_PEN_GUIDE_OFFSETS = {
+${chromePenGuideOffsets}
+} as const;
+
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
 ${chromeHeaderFlagConsts}
 ${chromeSelectionFlagConsts}
 ${chromeLabelFlagConsts}
 ${chromePathVertexFlagConsts}
 ${chromeMeasureLineFlagConsts}
+${chromePenGuideFlagConsts}
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 ${handleFlagConsts}
@@ -661,6 +675,10 @@ function emitRustV2(): string {
     "REMOTE_SELECTION",
     chromeRemoteSelectionRecord,
   );
+  const chromePenGuideOffsetConsts = chromeOffsetConsts(
+    "PEN_GUIDE",
+    chromePenGuideRecord,
+  );
 
   const chromeHeaderFlagConsts = rustFlagConsts(
     "CHROME_HEADER",
@@ -681,6 +699,10 @@ function emitRustV2(): string {
   const chromeMeasureLineFlagConsts = rustFlagConsts(
     "CHROME_MEASURE_LINE",
     schemaV2.chromeLayout.measureLineRecord,
+  );
+  const chromePenGuideFlagConsts = rustFlagConsts(
+    "CHROME_PEN_GUIDE",
+    schemaV2.chromeLayout.penGuideRecord,
   );
 
   return `${HEADER_V2}
@@ -781,6 +803,7 @@ pub const CHROME_CORNER_HANDLE_RECORD_SIZE: usize = ${CHROME_CORNER_HANDLE_RECOR
 pub const CHROME_PATH_VERTEX_RECORD_SIZE: usize = ${CHROME_PATH_VERTEX_RECORD_SIZE};
 pub const CHROME_MEASURE_LINE_RECORD_SIZE: usize = ${CHROME_MEASURE_LINE_RECORD_SIZE};
 pub const CHROME_REMOTE_SELECTION_RECORD_SIZE: usize = ${CHROME_REMOTE_SELECTION_RECORD_SIZE};
+pub const CHROME_PEN_GUIDE_RECORD_SIZE: usize = ${CHROME_PEN_GUIDE_RECORD_SIZE};
 
 ${chromeHeaderOffsetConsts}
 
@@ -804,12 +827,15 @@ ${chromeMeasureLineOffsetConsts}
 
 ${chromeRemoteSelectionOffsetConsts}
 
+${chromePenGuideOffsetConsts}
+
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
 ${chromeHeaderFlagConsts}
 ${chromeSelectionFlagConsts}
 ${chromeLabelFlagConsts}
 ${chromePathVertexFlagConsts}
 ${chromeMeasureLineFlagConsts}
+${chromePenGuideFlagConsts}
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 ${rustDictConsts("HANDLE_FLAG", schemaV2.handleFlags, "u8")}
@@ -880,7 +906,7 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
-        assert_eq!(CHROME_HEADER_SIZE, 28);
+        assert_eq!(CHROME_HEADER_SIZE, 32);
         assert_eq!(CHROME_SELECTION_RECORD_SIZE, 24);
         assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
@@ -891,6 +917,12 @@ mod tests {
         assert_eq!(CHROME_PATH_VERTEX_RECORD_SIZE, 28);
         assert_eq!(CHROME_MEASURE_LINE_RECORD_SIZE, 20);
         assert_eq!(CHROME_REMOTE_SELECTION_RECORD_SIZE, 24);
+        assert_eq!(CHROME_PEN_GUIDE_RECORD_SIZE, 20);
+        assert_eq!(CHROME_HEADER_OFFSET_PENGUIDECOUNT, 28);
+        assert_eq!(CHROME_PEN_GUIDE_OFFSET_FLAGS, 16);
+        assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND, 0x01);
+        assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_HINT, 0x02);
+        assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_CONNECT, 0x04);
         assert_eq!(CHROME_HEADER_OFFSET_FLAGS, 8);
         assert_eq!(CHROME_HEADER_OFFSET_SELECTIONCOLOR, 12);
         assert_eq!(CHROME_HEADER_OFFSET_PRIMARYCOLOR, 16);

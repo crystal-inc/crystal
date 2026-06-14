@@ -567,7 +567,8 @@ function buildText(): Fixture {
  * Encodes a known `FlatChromeState` (a marquee + 2 snap lines + a label "Frame 1"
  * + a cursor "Ann" + a corner-handle record + a path-vertex record + two measure
  * lines, the second carrying the 7c.3 equalMark flag, + a 7f.3 remote-selection
- * box in a peer color) via the TS `serializeChrome` encoder. The Rust `chrome_roundtrip` integration test reads
+ * box in a peer color + two 9b.12 pen-guide records (a rubber band + a hint+connect
+ * affordance)) via the TS `serializeChrome` encoder. The Rust `chrome_roundtrip` integration test reads
  * these bytes,
  * `decode_chrome`s them,
  * and asserts the decoded content — the TS-encode ↔ Rust-decode proof for the
@@ -625,6 +626,13 @@ function buildChromeState(): FlatChromeState {
     // the TS-write ↔ Rust-decode of the new remoteSelectionRecord cross-language.
     remoteSelections: [
       { x: 70, y: 80, w: 60, h: 40, rotation: 0.3, color: 0x33cc88ff },
+    ],
+    // Pen-creation affordances (9b.12): a rubber-band segment + a hint+connect
+    // affordance — pins the TS-write ↔ Rust-decode of the new penGuideRecord
+    // cross-language.
+    penGuides: [
+      { x1: 300, y1: 310, x2: 330, y2: 340, isRubberBand: true, isHint: false, isConnect: false },
+      { x1: 300, y1: 310, x2: 0, y2: 0, isRubberBand: false, isHint: true, isConnect: true },
     ],
     selectionColor: 0x0d99ffff,
     primaryColor: 0x7b61ffff,

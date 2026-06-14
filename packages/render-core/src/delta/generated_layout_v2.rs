@@ -194,7 +194,7 @@ pub const SNAP_AXIS_Y: u8 = 1;
 // *ByteLen. Corner-handle, path-vertex, measure-line, AND remote-selection
 // records carry no blob content (they sit before the blob, after the cursors —
 // corner handles, then path vertices, then measure lines, then remote selections).
-pub const CHROME_HEADER_SIZE: usize = 28;
+pub const CHROME_HEADER_SIZE: usize = 32;
 pub const CHROME_SELECTION_RECORD_SIZE: usize = 24;
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = 8;
 pub const CHROME_MARQUEE_RECT_SIZE: usize = 16;
@@ -205,6 +205,7 @@ pub const CHROME_CORNER_HANDLE_RECORD_SIZE: usize = 36;
 pub const CHROME_PATH_VERTEX_RECORD_SIZE: usize = 28;
 pub const CHROME_MEASURE_LINE_RECORD_SIZE: usize = 20;
 pub const CHROME_REMOTE_SELECTION_RECORD_SIZE: usize = 24;
+pub const CHROME_PEN_GUIDE_RECORD_SIZE: usize = 20;
 
 pub const CHROME_HEADER_OFFSET_SELECTIONCOUNT: usize = 0;
 pub const CHROME_HEADER_OFFSET_SNAPLINECOUNT: usize = 2;
@@ -219,6 +220,8 @@ pub const CHROME_HEADER_OFFSET_CORNERHANDLECOUNT: usize = 20;
 pub const CHROME_HEADER_OFFSET_PATHVERTEXCOUNT: usize = 22;
 pub const CHROME_HEADER_OFFSET_MEASURELINECOUNT: usize = 24;
 pub const CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT: usize = 26;
+pub const CHROME_HEADER_OFFSET_PENGUIDECOUNT: usize = 28;
+pub const CHROME_HEADER_OFFSET__PAD2: usize = 30;
 
 pub const CHROME_SELECTION_OFFSET_X: usize = 0;
 pub const CHROME_SELECTION_OFFSET_Y: usize = 4;
@@ -294,6 +297,13 @@ pub const CHROME_REMOTE_SELECTION_OFFSET_H: usize = 12;
 pub const CHROME_REMOTE_SELECTION_OFFSET_ROTATION: usize = 16;
 pub const CHROME_REMOTE_SELECTION_OFFSET_COLOR: usize = 20;
 
+pub const CHROME_PEN_GUIDE_OFFSET_X1: usize = 0;
+pub const CHROME_PEN_GUIDE_OFFSET_Y1: usize = 4;
+pub const CHROME_PEN_GUIDE_OFFSET_X2: usize = 8;
+pub const CHROME_PEN_GUIDE_OFFSET_Y2: usize = 12;
+pub const CHROME_PEN_GUIDE_OFFSET_FLAGS: usize = 16;
+pub const CHROME_PEN_GUIDE_OFFSET__PAD: usize = 17;
+
 // CHROME flag-mask bits, derived from each record's `bits` declaration.
 pub const CHROME_HEADER_FLAG_HAS_MARQUEE: u16 = 0x01;
 pub const CHROME_HEADER_FLAG_HAS_HOVER: u16 = 0x02;
@@ -308,6 +318,9 @@ pub const CHROME_PATH_VERTEX_FLAG_HAS_OUT: u8 = 0x02;
 pub const CHROME_MEASURE_LINE_FLAG_START_TICK: u8 = 0x01;
 pub const CHROME_MEASURE_LINE_FLAG_END_TICK: u8 = 0x02;
 pub const CHROME_MEASURE_LINE_FLAG_EQUAL_MARK: u8 = 0x04;
+pub const CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND: u8 = 0x01;
+pub const CHROME_PEN_GUIDE_FLAG_IS_HINT: u8 = 0x02;
+pub const CHROME_PEN_GUIDE_FLAG_IS_CONNECT: u8 = 0x04;
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
 pub const HANDLE_FLAG_IN: u8 = 1;
@@ -397,7 +410,7 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
-        assert_eq!(CHROME_HEADER_SIZE, 28);
+        assert_eq!(CHROME_HEADER_SIZE, 32);
         assert_eq!(CHROME_SELECTION_RECORD_SIZE, 24);
         assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
@@ -408,6 +421,12 @@ mod tests {
         assert_eq!(CHROME_PATH_VERTEX_RECORD_SIZE, 28);
         assert_eq!(CHROME_MEASURE_LINE_RECORD_SIZE, 20);
         assert_eq!(CHROME_REMOTE_SELECTION_RECORD_SIZE, 24);
+        assert_eq!(CHROME_PEN_GUIDE_RECORD_SIZE, 20);
+        assert_eq!(CHROME_HEADER_OFFSET_PENGUIDECOUNT, 28);
+        assert_eq!(CHROME_PEN_GUIDE_OFFSET_FLAGS, 16);
+        assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND, 0x01);
+        assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_HINT, 0x02);
+        assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_CONNECT, 0x04);
         assert_eq!(CHROME_HEADER_OFFSET_FLAGS, 8);
         assert_eq!(CHROME_HEADER_OFFSET_SELECTIONCOLOR, 12);
         assert_eq!(CHROME_HEADER_OFFSET_PRIMARYCOLOR, 16);

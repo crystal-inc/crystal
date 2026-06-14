@@ -13,10 +13,12 @@
 // `snapLineCount` snapLineRecords, marqueeRect IF `flags.hasMarquee`, hoverRect
 // IF `flags.hasHover`, `labelCount` labelRecords, `cursorCount` cursorRecords,
 // `cornerHandleCount` cornerHandleRecords, `pathVertexCount` pathVertexRecords,
-// `measureLineCount` measureLineRecords, then ONE trailing UTF-8 blob holding each
-// label's text then each cursor's name in record order (each slice = its
-// `textByteLen` / `nameByteLen`). Corner-handle, path-vertex, and measure-line
-// records carry NO blob content (they precede the blob).
+// `measureLineCount` measureLineRecords, `remoteSelectionCount`
+// remoteSelectionRecords, `penGuideCount` penGuideRecords, then ONE trailing UTF-8
+// blob holding each label's text then each cursor's name in record order (each
+// slice = its `textByteLen` / `nameByteLen`). Corner-handle, path-vertex,
+// measure-line, remote-selection, and pen-guide records carry NO blob content
+// (they precede the blob).
 //
 // Decode is fail-fast: any out-of-bounds read returns `DeltaError::Truncated`
 // (the same bounds-checked `Cursor` the scene delta reader uses). Invalid UTF-8
@@ -32,7 +34,8 @@ use crate::delta::generated_layout_v2::{
     CHROME_HEADER_FLAG_HAS_MARQUEE, CHROME_HEADER_OFFSET_CORNERHANDLECOUNT,
     CHROME_HEADER_OFFSET_CURSORCOUNT, CHROME_HEADER_OFFSET_FLAGS,
     CHROME_HEADER_OFFSET_LABELCOUNT, CHROME_HEADER_OFFSET_PATHVERTEXCOUNT,
-    CHROME_HEADER_OFFSET_PRIMARYCOLOR, CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT,
+    CHROME_HEADER_OFFSET_PENGUIDECOUNT, CHROME_HEADER_OFFSET_PRIMARYCOLOR,
+    CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT,
     CHROME_HEADER_OFFSET_SELECTIONCOLOR, CHROME_HEADER_OFFSET_SELECTIONCOUNT,
     CHROME_HEADER_OFFSET_SNAPLINECOUNT, CHROME_HEADER_OFFSET_THEME, CHROME_HEADER_SIZE,
     CHROME_REMOTE_SELECTION_OFFSET_COLOR, CHROME_REMOTE_SELECTION_OFFSET_H,
@@ -54,7 +57,11 @@ use crate::delta::generated_layout_v2::{
     CHROME_MARQUEE_RECT_SIZE, CHROME_PATH_VERTEX_FLAG_HAS_IN, CHROME_PATH_VERTEX_FLAG_HAS_OUT,
     CHROME_PATH_VERTEX_OFFSET_AX, CHROME_PATH_VERTEX_OFFSET_AY, CHROME_PATH_VERTEX_OFFSET_FLAGS,
     CHROME_PATH_VERTEX_OFFSET_INX, CHROME_PATH_VERTEX_OFFSET_INY, CHROME_PATH_VERTEX_OFFSET_OUTX,
-    CHROME_PATH_VERTEX_OFFSET_OUTY, CHROME_PATH_VERTEX_RECORD_SIZE, CHROME_SELECTION_FLAG_IS_COMPONENT,
+    CHROME_PATH_VERTEX_OFFSET_OUTY, CHROME_PATH_VERTEX_RECORD_SIZE,
+    CHROME_PEN_GUIDE_FLAG_IS_CONNECT, CHROME_PEN_GUIDE_FLAG_IS_HINT,
+    CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND, CHROME_PEN_GUIDE_OFFSET_FLAGS,
+    CHROME_PEN_GUIDE_OFFSET_X1, CHROME_PEN_GUIDE_OFFSET_X2, CHROME_PEN_GUIDE_OFFSET_Y1,
+    CHROME_PEN_GUIDE_OFFSET_Y2, CHROME_PEN_GUIDE_RECORD_SIZE, CHROME_SELECTION_FLAG_IS_COMPONENT,
     CHROME_SELECTION_FLAG_IS_DROP_TARGET, CHROME_SELECTION_FLAG_IS_PRIMARY,
     CHROME_SELECTION_FLAG_SHOW_HANDLES, CHROME_SELECTION_OFFSET_FLAGS,
     CHROME_SELECTION_OFFSET_H, CHROME_SELECTION_OFFSET_HANDLEMASK, CHROME_SELECTION_OFFSET_ROTATION,
@@ -180,6 +187,30 @@ pub struct ChromeRemoteSelection {
     pub color: u32,
 }
 
+/// One pen-creation affordance (9b.12), all coords PURE WORLD, drawn in the
+/// selection color by the chrome pass. THREE shapes ride this one record,
+/// discriminated by flags:
+/// - `is_rubber_band` — a line from the last placed vertex `(x1,y1)` to the live
+///   cursor `(x2,y2)` (the transient rubber-band segment).
+/// - `is_hint` — a ring at `(x1,y1)` (the cursor-proximity "vertex here" hint);
+///   `x2`/`y2` unused.
+/// - `is_hint` + `is_connect` — additionally an amber `×` close-path cross at
+///   `(x1,y1)`.
+///
+/// The pen's vertex squares + bezier handles are NOT pen guides — they ride the
+/// `path_vertices` records (same shapes as path-edit), so this record covers only
+/// the rubber-band + hint/connect affordances.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromePenGuide {
+    pub x1: f32,
+    pub y1: f32,
+    pub x2: f32,
+    pub y2: f32,
+    pub is_rubber_band: bool,
+    pub is_hint: bool,
+    pub is_connect: bool,
+}
+
 /// The full decoded chrome snapshot for one frame. `Default` is empty chrome
 /// (nothing to draw) — the cleared state when an empty/zero-len push arrives.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -204,6 +235,9 @@ pub struct ChromeState {
     /// Remote collaborators' selection boxes (7f.3), each in that user's color.
     /// Empty until multiplayer is live (no remote presences).
     pub remote_selections: Vec<ChromeRemoteSelection>,
+    /// Pen-creation affordances (9b.12) — the rubber-band segment + vertex hint
+    /// ring / connect cross for the active pen gesture. Empty when not drawing.
+    pub pen_guides: Vec<ChromePenGuide>,
     /// Theme selection accent color (RGBA), straight from the header.
     pub selection_color: u32,
     /// Theme primary accent color (RGBA) — e.g. component / primary-selection tint.
@@ -265,6 +299,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     let path_vertex_count = u16_at(buf, CHROME_HEADER_OFFSET_PATHVERTEXCOUNT) as usize;
     let measure_line_count = u16_at(buf, CHROME_HEADER_OFFSET_MEASURELINECOUNT) as usize;
     let remote_selection_count = u16_at(buf, CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT) as usize;
+    let pen_guide_count = u16_at(buf, CHROME_HEADER_OFFSET_PENGUIDECOUNT) as usize;
     let flags = u16_at(buf, CHROME_HEADER_OFFSET_FLAGS);
     let theme = buf[CHROME_HEADER_OFFSET_THEME];
     let selection_color = u32_at(buf, CHROME_HEADER_OFFSET_SELECTIONCOLOR);
@@ -461,6 +496,22 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         });
     }
 
+    // -- pen-guide records (no blob content; after remote selections, before blob)
+    state.pen_guides.reserve(pen_guide_count);
+    for _ in 0..pen_guide_count {
+        let rec = c.take(CHROME_PEN_GUIDE_RECORD_SIZE)?;
+        let rec_flags = rec[CHROME_PEN_GUIDE_OFFSET_FLAGS];
+        state.pen_guides.push(ChromePenGuide {
+            x1: f32_at(rec, CHROME_PEN_GUIDE_OFFSET_X1),
+            y1: f32_at(rec, CHROME_PEN_GUIDE_OFFSET_Y1),
+            x2: f32_at(rec, CHROME_PEN_GUIDE_OFFSET_X2),
+            y2: f32_at(rec, CHROME_PEN_GUIDE_OFFSET_Y2),
+            is_rubber_band: rec_flags & CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND != 0,
+            is_hint: rec_flags & CHROME_PEN_GUIDE_FLAG_IS_HINT != 0,
+            is_connect: rec_flags & CHROME_PEN_GUIDE_FLAG_IS_CONNECT != 0,
+        });
+    }
+
     // -- trailing UTF-8 blob: label texts then cursor names, in record order
     for (label, len) in state.labels.iter_mut().zip(label_byte_lens) {
         label.text = take_blob_str(&mut c, len)?;
@@ -509,6 +560,8 @@ mod tests {
             .copy_from_slice(&1u16.to_le_bytes());
         buf[CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT..CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT + 2]
             .copy_from_slice(&1u16.to_le_bytes());
+        buf[CHROME_HEADER_OFFSET_PENGUIDECOUNT..CHROME_HEADER_OFFSET_PENGUIDECOUNT + 2]
+            .copy_from_slice(&2u16.to_le_bytes());
         // hasMarquee set; hasHover clear.
         buf[CHROME_HEADER_OFFSET_FLAGS..CHROME_HEADER_OFFSET_FLAGS + 2]
             .copy_from_slice(&CHROME_HEADER_FLAG_HAS_MARQUEE.to_le_bytes());
@@ -661,6 +714,30 @@ mod tests {
             .copy_from_slice(&0x33CC88FFu32.to_le_bytes());
         buf.extend_from_slice(&remote);
 
+        // Pen-guide records (2): a rubber-band segment (300,310 → 330,340) and a
+        // hint+connect affordance at (300,310). Sit after the remote selection,
+        // before the trailing blob.
+        let mut pen_rb = vec![0u8; CHROME_PEN_GUIDE_RECORD_SIZE];
+        pen_rb[CHROME_PEN_GUIDE_OFFSET_X1..CHROME_PEN_GUIDE_OFFSET_X1 + 4]
+            .copy_from_slice(&300.0f32.to_le_bytes());
+        pen_rb[CHROME_PEN_GUIDE_OFFSET_Y1..CHROME_PEN_GUIDE_OFFSET_Y1 + 4]
+            .copy_from_slice(&310.0f32.to_le_bytes());
+        pen_rb[CHROME_PEN_GUIDE_OFFSET_X2..CHROME_PEN_GUIDE_OFFSET_X2 + 4]
+            .copy_from_slice(&330.0f32.to_le_bytes());
+        pen_rb[CHROME_PEN_GUIDE_OFFSET_Y2..CHROME_PEN_GUIDE_OFFSET_Y2 + 4]
+            .copy_from_slice(&340.0f32.to_le_bytes());
+        pen_rb[CHROME_PEN_GUIDE_OFFSET_FLAGS] = CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND;
+        buf.extend_from_slice(&pen_rb);
+
+        let mut pen_hint = vec![0u8; CHROME_PEN_GUIDE_RECORD_SIZE];
+        pen_hint[CHROME_PEN_GUIDE_OFFSET_X1..CHROME_PEN_GUIDE_OFFSET_X1 + 4]
+            .copy_from_slice(&300.0f32.to_le_bytes());
+        pen_hint[CHROME_PEN_GUIDE_OFFSET_Y1..CHROME_PEN_GUIDE_OFFSET_Y1 + 4]
+            .copy_from_slice(&310.0f32.to_le_bytes());
+        pen_hint[CHROME_PEN_GUIDE_OFFSET_FLAGS] =
+            CHROME_PEN_GUIDE_FLAG_IS_HINT | CHROME_PEN_GUIDE_FLAG_IS_CONNECT;
+        buf.extend_from_slice(&pen_hint);
+
         // Trailing blob: label texts then cursor names, in record order.
         buf.extend_from_slice(label_text.as_bytes());
         buf.extend_from_slice(cursor_name.as_bytes());
@@ -783,6 +860,33 @@ mod tests {
                 color: 0x33CC88FF,
             }
         );
+
+        // Pen guides: a rubber-band segment + a hint+connect affordance.
+        assert_eq!(chrome.pen_guides.len(), 2);
+        assert_eq!(
+            chrome.pen_guides[0],
+            ChromePenGuide {
+                x1: 300.0,
+                y1: 310.0,
+                x2: 330.0,
+                y2: 340.0,
+                is_rubber_band: true,
+                is_hint: false,
+                is_connect: false,
+            }
+        );
+        assert_eq!(
+            chrome.pen_guides[1],
+            ChromePenGuide {
+                x1: 300.0,
+                y1: 310.0,
+                x2: 0.0,
+                y2: 0.0,
+                is_rubber_band: false,
+                is_hint: true,
+                is_connect: true,
+            }
+        );
     }
 
     #[test]
@@ -809,6 +913,7 @@ mod tests {
         assert!(chrome.path_vertices.is_empty());
         assert!(chrome.measure_lines.is_empty());
         assert!(chrome.remote_selections.is_empty());
+        assert!(chrome.pen_guides.is_empty());
         assert_eq!(chrome.marquee, None);
         assert_eq!(chrome.hover, None);
     }
