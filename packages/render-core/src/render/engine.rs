@@ -594,9 +594,9 @@ impl RenderState {
             return;
         }
 
-        // Incremental: O(touched subtrees), not O(scene) — EXCEPT a
-        // root-level REORDER (parent 0), which degenerates to O(scene)
-        // below; acceptable until reorder records carry the moved-id set.
+        // Incremental: O(touched subtrees), not O(scene). A root-level REORDER
+        // (parent 0) is bounded too — the REORDER apply reports only the moved
+        // ids (9b.2), so even a full-list root reorder re-tiles O(moved).
         for id in &applied.removed {
             self.grid.remove(*id);
             self.tracked_ids.remove(id);
@@ -628,21 +628,16 @@ impl RenderState {
         for id in &touched {
             self.snapshot_pool.invalidate(SnapshotKey::EffectLeaf(*id));
         }
-        // REORDER changes paint order only (membership + geometry untouched),
-        // so the affected children's tiles must re-rasterize to show the new
-        // z-order. Re-deriving each reordered parent's subtree re-dirties
-        // exactly those tiles (`grid.update` dirties even on an unchanged
-        // range). Parent 0 = the root sentinel (not a pool shape) — walk the
-        // roots themselves instead.
-        for parent in &applied.reordered {
-            if *parent == 0 {
-                let roots: Vec<u32> = self.pool.roots().to_vec();
-                for root in roots {
-                    update_subtree_tiles(self, root);
-                }
-            } else {
-                update_subtree_tiles(self, *parent);
-            }
+        // REORDER changes paint order only (membership + geometry untouched), so
+        // the MOVED children's tiles must re-rasterize to show the new z-order.
+        // `apply_delta_v2` already diffed old vs new order and handed us exactly
+        // the ids whose index shifted (9b.2), so we re-derive only those subtrees
+        // — `grid.update` dirties even on an unchanged range, which is precisely
+        // what a paint-order-only change needs. A full-list root REORDER that
+        // bumps ONE node now re-tiles O(moved), not O(roots): the old branch
+        // walked EVERY root for `parent == 0`, the 67ms blocker the gate surfaced.
+        for moved in &applied.reordered_moved {
+            update_subtree_tiles(self, *moved);
         }
         // NOTE: incremental ranges are derived at the LIVE viewport scale. If a
         // delta lands MID-ZOOM (grid baked at a stale band) the touched entries

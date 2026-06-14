@@ -91,8 +91,13 @@ pub struct AppliedDelta {
     /// Ids removed by this buffer — each REMOVE record's id PLUS the cascaded
     /// descendants the pool dropped with it.
     pub removed: Vec<u32>,
-    /// Parents whose child order was replaced by a REORDER record (0 = root).
-    pub reordered: Vec<u32>,
+    /// Ids whose POSITION shifted in a REORDER record's child list (old index ≠
+    /// new index), across every REORDER in this buffer. A REORDER is paint-order
+    /// only — geometry/tile-membership is untouched — so only these ids' subtrees
+    /// need re-rasterizing for the new z-order, NOT the parent's whole child list.
+    /// A full-list root REORDER that bumps one node thus re-tiles O(moved), not
+    /// O(roots) (9b.2: the bounded-root-reorder fix).
+    pub reordered_moved: Vec<u32>,
 }
 
 /// Bounds-checked sequential reader over one record body. Every primitive read
@@ -709,10 +714,10 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 if c.pos != body_end {
                     return Err(DeltaError::BodyLenMismatch);
                 }
-                if !pool.reorder_children(parent, &ids) {
+                let Some(moved) = pool.reorder_children(parent, &ids) else {
                     return Err(DeltaError::BadReorder);
-                }
-                applied.reordered.push(parent);
+                };
+                applied.reordered_moved.extend(moved);
             }
             other => return Err(DeltaError::UnknownOp(other)),
         }
@@ -1054,7 +1059,25 @@ mod tests {
         write_reorder(&mut buf, 1, &[4, 2, 3]);
         let applied = apply_delta_v2(&mut pool, &buf).unwrap();
         assert_eq!(pool.children_of(1), &[4, 2, 3]);
-        assert_eq!(applied.reordered, vec![1]);
+        // [2,3,4] → [4,2,3] bumps id 4 to the front; 2 and 3 keep their relative
+        // order, so the MINIMAL moved set the apply reports is just {4}.
+        assert_eq!(applied.reordered_moved, vec![4]);
+    }
+
+    #[test]
+    fn reorder_reports_only_the_moved_ids() {
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &buffer_frame_three_children()).unwrap();
+        assert_eq!(pool.children_of(1), &[2, 3, 4]);
+
+        // [2,3,4] → [2,4,3]: the wire still carries the full child list, but the
+        // apply reports only the single id that crossed (the LIS-complement).
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, false);
+        write_reorder(&mut buf, 1, &[2, 4, 3]);
+        let applied = apply_delta_v2(&mut pool, &buf).unwrap();
+        assert_eq!(pool.children_of(1), &[2, 4, 3]);
+        assert_eq!(applied.reordered_moved, vec![4]);
     }
 
     #[test]
