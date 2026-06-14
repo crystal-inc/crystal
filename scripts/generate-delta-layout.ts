@@ -203,6 +203,7 @@ interface SchemaV2 {
     lodShadows: number;
     lodSolidFills: number;
     lodHideText: number;
+    lodMinLabel: number;
   };
 }
 
@@ -578,6 +579,7 @@ export const ZOOM_LADDER = [${vc.zoomLadder.join(", ")}] as const;
 export const LOD_SHADOWS = ${vc.lodShadows};
 export const LOD_SOLID_FILLS = ${vc.lodSolidFills};
 export const LOD_HIDE_TEXT = ${vc.lodHideText};
+export const LOD_MIN_LABEL = ${vc.lodMinLabel};
 `;
 }
 
@@ -824,6 +826,7 @@ pub const ZOOM_LADDER: [f32; ${vc.zoomLadder.length}] = [${ladder}];
 pub const LOD_SHADOWS: f32 = ${rustF32(vc.lodShadows)};
 pub const LOD_SOLID_FILLS: f32 = ${rustF32(vc.lodSolidFills)};
 pub const LOD_HIDE_TEXT: f32 = ${rustF32(vc.lodHideText)};
+pub const LOD_MIN_LABEL: f32 = ${rustF32(vc.lodMinLabel)};
 
 #[cfg(test)]
 mod tests {
@@ -949,6 +952,7 @@ mod tests {
         assert_eq!(LOD_SHADOWS, 0.25);
         assert_eq!(LOD_SOLID_FILLS, 0.35);
         assert_eq!(LOD_HIDE_TEXT, 0.12);
+        assert_eq!(LOD_MIN_LABEL, 0.2);
     }
 }
 `;

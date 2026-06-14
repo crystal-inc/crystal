@@ -67,7 +67,8 @@ use crate::render::text::{
 // THROWAWAY phase-5 GATE-2 caret spike imports.
 use crate::render::text_spike::{caret_rect_for_pos, layout_text, PAINT_ORIGIN_X, PAINT_ORIGIN_Y};
 use crate::render::{
-    paint_tile, run_frame, run_reindex, snapshot_variant, Clock, FrameType, Viewport,
+    lod_flags_for, next_lod_flags, paint_tile, run_frame, run_reindex, snapshot_variant, Clock,
+    FrameType, LodFlags, Viewport,
 };
 use crate::scene::apply_delta_v2::apply_delta_v2;
 use crate::scene::chrome_state::{decode_chrome, ChromeState};
@@ -392,6 +393,15 @@ pub struct RenderState {
     /// near-statics, and instances/images before any visible tile). Default
     /// (all-zero) on a frame that stayed under the soft target.
     last_eviction: EvictionReport,
+    /// HELD LOD FLAGS (8c.1). Updated once per `render()` from the viewport scale
+    /// WITH per-threshold hysteresis (`next_lod_flags`), so the paint walk + the
+    /// chrome label pass read STABLE flags — a scale jittering at a threshold
+    /// holds the prior flag instead of flipping every frame (the glyphs↔bar /
+    /// shadow on↔off / label show↔hide thrash). When a flag actually changes,
+    /// `render()` drops the cached tile textures so the next bake reflects the new
+    /// LOD (no stale tiles showing the old detail). Seeded `lod_flags_for` at
+    /// construction (no hysteresis on the first read), as `LodSystem` does in TS.
+    lod_flags: LodFlags,
 }
 
 impl RenderState {
@@ -461,6 +471,10 @@ impl RenderState {
             budget,
             frame_counter: 0,
             last_eviction: EvictionReport::default(),
+            // Seed from the initial viewport with NO hysteresis (the first read),
+            // so the first frame's tiles bake against the correct LOD — e.g. a
+            // restored far-zoom-out viewport. Mirrors LodSystem.init in TS.
+            lod_flags: lod_flags_for(viewport.scale),
         }
     }
 
@@ -787,6 +801,14 @@ impl RenderState {
         // accumulation is attributed to the frame that consumes the delta).
         crate::metrics::reset_frame_metrics();
 
+        // PER-FRAME LOD UPDATE (8c.1). Recompute the held LOD flags from the live
+        // scale WITH hysteresis; if a content-affecting flag flipped, drop the
+        // cached tile textures so the visible region re-bakes against the new
+        // detail level THIS frame (the schedule below unions uncached visible
+        // tiles into the dirty set). Container labels ride the same held flag but
+        // are consumed screen-space in `blit_chrome` every frame (no re-bake).
+        update_lod_flags(state);
+
         // DEBOUNCED ZOOM RE-TILING. The reindex that USED to fire synchronously in
         // `set_viewport` on every band crossing now happens here, gated on the zoom
         // having SETTLED. During a continuous sweep `stable_frames` never reaches
@@ -913,10 +935,12 @@ impl RenderState {
             let fonts = &state.fonts;
             let text_layouts = TextLayouts(&state.text_layout);
             let bake_factor = viewport.factor();
+            // HELD LOD flags for this frame (updated with hysteresis just above).
+            let lod = state.lod_flags;
             run_frame(&mut pending, budget_ms, clock, NODE_BATCH, |tile| {
                 paint_one_tile(
                     ctx, textures, pool, grid, modifiers, viewport, &images, &instances, fonts,
-                    &text_layouts, tile,
+                    &text_layouts, lod, tile,
                 );
                 // METRICS (8a.1): one tile painted this frame (`run_frame`'s
                 // painted count — it has no return-count, so we tally per call).
@@ -1257,6 +1281,38 @@ fn font_alias(id: u32, weight: u32, style: u8) -> String {
 /// `invalidate_stale_textures`: gather each affected node's painted world region,
 /// dirty its subtree grid tiles, then evict every cached tile texture (at any
 /// baked factor) whose footprint overlaps a region.
+/// PER-FRAME LOD UPDATE (8c.1). Recompute the held LOD flags from the live
+/// viewport scale WITH hysteresis (`next_lod_flags`), and — when a flag actually
+/// FLIPPED — drop every cached tile texture so the next bake reflects the new
+/// detail level (shadows on/off, gradients↔solid, glyphs↔greek bar). The
+/// container-label flag rides the same flip but is consumed screen-space in
+/// `paint_chrome` (no tile re-bake needed for it; it's re-evaluated every frame).
+///
+/// Mirrors TS `LodSystem.update`: cheap on pan (a pure pan keeps the scale, so
+/// the flags come out identical and this no-ops), and a real threshold crossing
+/// is rare thanks to the hysteresis dead-band, so the full invalidation is
+/// infrequent in practice (and only at far zoom-out, where the scene is small on
+/// screen → few visible tiles to re-bake).
+fn update_lod_flags(state: &mut RenderState) {
+    let next = next_lod_flags(state.lod_flags, state.viewport.scale);
+    if next == state.lod_flags {
+        return; // no flag changed → nothing to invalidate (the common case)
+    }
+    state.lod_flags = next;
+
+    // A content-affecting flag flipped (shadows / gradients / greeking). Drop
+    // every cached tile texture + its bake stamp so no stale-LOD pixels survive.
+    // The render schedule unions "visible tile not cached → dirty" (same path the
+    // C.8 stale-texture invalidation relies on), so clearing the textures forces
+    // the visible region to re-bake against the new LOD this frame; an off-screen
+    // tile is likewise uncached and re-bakes when it scrolls back into view.
+    let cached: Vec<Tile> = state.bake_factors.keys().copied().collect();
+    for tile in cached {
+        state.bake_factors.remove(&tile);
+        state.textures.remove(tile);
+    }
+}
+
 fn invalidate_text_tiles_for_family(state: &mut RenderState, family_alias: &str) {
     // Collect world regions of every text node whose doc references this family.
     let mut regions: Vec<Bounds> = Vec::new();
@@ -1883,6 +1939,7 @@ fn paint_one_tile(
     instances: &dyn InstanceProvider,
     fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
+    lod: LodFlags,
     tile: Tile,
 ) {
     // METRICS (8a.1): classify this scheduled tile BEFORE the (re)bake. A tile
@@ -1944,6 +2001,7 @@ fn paint_one_tile(
             instances,
             fonts,
             text_layout,
+            lod,
             Some(&relevant),
         );
     }
@@ -1960,6 +2018,9 @@ fn blit_chrome(state: &mut RenderState) {
         &state.chrome,
         &state.viewport,
         &state.fonts,
+        // LOD gate (8c.1): the held `show_labels` flag (with hysteresis) hides
+        // container labels below LOD_MIN_LABEL.
+        state.lod_flags.show_labels,
     );
 }
 

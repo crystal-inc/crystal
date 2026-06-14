@@ -107,10 +107,10 @@ use std::collections::HashSet;
 
 use skia_safe::{canvas::SaveLayerRec, Canvas, Color, Matrix, Paint, PathBuilder, PathDirection, Rect};
 
-use crate::delta::generated_layout_v2::{LOD_HIDE_TEXT, LOD_SHADOWS, LOD_SOLID_FILLS};
 use crate::render::effects::{
     draw_drop_shadows, draw_inner_shadows, painted_outset, push_layer_blurs,
 };
+use crate::render::lod::LodFlags;
 use crate::render::geometry::{clamp_radii_figma, rrect_with_radii, silhouette};
 use crate::render::images::{draw_image, ImageProvider};
 use crate::render::instances::{draw_instance, InstanceProvider};
@@ -312,19 +312,20 @@ struct PaintPass<'a> {
     modifiers: &'a Modifiers,
     /// The tile's world-space cell, for AABB culling.
     tile_world: Rect,
-    /// LOD solid-fills flag (matrix §14 — ownership decision: Rust COMPUTES
-    /// it from `viewport.scale < LOD_SOLID_FILLS` once per tile; the threshold
-    /// is the generated constant, so TS and Rust can't drift and no push
-    /// channel exists). When set, gradients paint as their first stop.
+    /// LOD solid-fills flag (matrix §14). Now HELD: derived once per frame in
+    /// `render()` from `LodFlags::solid_fills` (`scale < LOD_SOLID_FILLS` WITH
+    /// hysteresis) and threaded in, so a scale jittering at the threshold doesn't
+    /// flip gradients↔solid every frame. The threshold is the generated constant,
+    /// so TS and Rust can't drift. When set, gradients paint as their first stop.
     flatten_gradients: bool,
-    /// LOD shadows flag (same ownership model — Rust computes it per tile):
-    /// drop shadows are SKIPPED when `viewport.scale < LOD_SHADOWS` (strict,
-    /// like the solid-fills flatten). Layer blur is NOT gated — it changes
-    /// the shape's own appearance materially (TS parity:
-    /// BaseShape.applyNodeEffects filters only shadow kinds, keeps blur).
+    /// LOD shadows flag (HELD, same model — `LodFlags::show_shadows`,
+    /// `scale >= LOD_SHADOWS` with hysteresis): drop/inner shadows are SKIPPED
+    /// when off. Layer blur is NOT gated — it changes the shape's own appearance
+    /// materially (TS parity: BaseShape.applyNodeEffects filters only shadow
+    /// kinds, keeps blur).
     show_shadows: bool,
-    /// LOD text greeking flag (D12, same ownership model — Rust computes it per
-    /// tile from `viewport.scale < LOD_HIDE_TEXT`). When set, a `Kind::Text` node
+    /// LOD text greeking flag (D12, HELD — the inverse of `LodFlags::show_text`,
+    /// `scale < LOD_HIDE_TEXT` with hysteresis). When set, a `Kind::Text` node
     /// SKIPS glyph layout + paint entirely and draws ONE cheap gray placeholder
     /// bar over its box — the perf win on a board with thousands of text nodes
     /// zoomed far out (no SkParagraph blit, and the pre-pass skips layout too, so
@@ -862,8 +863,10 @@ fn paint_subtree(
 /// roots→children DFS painting each shape's fill list — composing each shape's
 /// WORLD matrix hierarchically (D10) from its ancestors' local matrices + the
 /// `modifiers` drag overlay — gated by mapped-AABB intersection with the tile
-/// and honoring frame `clip_content`. The LOD solid-fills flag is computed
-/// HERE, once per tile, from `viewport.scale` (matrix §14 — Rust-owned).
+/// and honoring frame `clip_content`. The LOD flags (`solid_fills`,
+/// `show_shadows`, greeking) are HELD — computed once per frame in `render()`
+/// with hysteresis (matrix §14 — Rust-owned) and threaded in via `lod`, so a
+/// scale jittering at a threshold doesn't flip them per frame.
 ///
 /// TILE-LOCAL WALK (C.8): `relevant` is the prune set (`grid.ids_in(tile)` ∪
 /// ancestors — see `relevant_ids_for_tile`); the DFS only descends into subtrees
@@ -882,6 +885,7 @@ pub fn paint_tile(
     instances: &dyn InstanceProvider,
     fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
+    lod: LodFlags,
     relevant: Option<&HashSet<u32>>,
 ) {
     let factor = viewport.factor();
@@ -900,14 +904,17 @@ pub fn paint_tile(
         pool,
         modifiers,
         tile_world: tile_world_rect(tile, factor),
-        // STRICT below-threshold (`<`): exactly AT the threshold the gradient
-        // stays live. Raw per-tile compute — hysteresis is a TS-side concern.
-        flatten_gradients: viewport.scale < LOD_SOLID_FILLS,
-        // Same strict rule: shadows draw at-or-above LOD_SHADOWS, off below.
-        show_shadows: viewport.scale >= LOD_SHADOWS,
-        // Greeking (D12): STRICT below-threshold (`<`) — exactly AT LOD_HIDE_TEXT
-        // text still lays out + paints glyphs; below it greeks to a gray bar.
-        greek_text: viewport.scale < LOD_HIDE_TEXT,
+        // HELD LOD flags (computed once per frame in `render()` WITH hysteresis,
+        // see render/lod.rs). The held flags replace the old raw per-tile
+        // `scale </>= threshold` checks so a flag flip is stable across the
+        // dead-band (no gradient↔solid / shadow on↔off / glyphs↔bar thrash).
+        flatten_gradients: lod.solid_fills,
+        // Drop/inner shadows draw when the held flag is on, off below. Layer blur
+        // is NOT gated (changes the shape's own appearance — TS parity).
+        show_shadows: lod.show_shadows,
+        // Greeking (D12) is the inverse of the held `show_text` flag: when text
+        // is hidden the node greeks to a gray bar.
+        greek_text: !lod.show_text,
         screen_scale: viewport.scale,
         images,
         instances,
@@ -1106,6 +1113,9 @@ mod tests {
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
+            // Seed flags from the test viewport scale (no hysteresis) so the held
+            // flags match the old raw `scale </>= threshold` checks exactly.
+            crate::render::lod::lod_flags_for(vp.scale),
             None,
         );
         surface
@@ -2745,6 +2755,7 @@ mod tests {
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
+            crate::render::lod::lod_flags_for(vp.scale),
             Some(&relevant),
         );
 
@@ -2792,6 +2803,7 @@ mod tests {
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
+            crate::render::lod::lod_flags_for(test_viewport().scale),
             Some(&relevant),
         );
         // Tile (1,1) maps world (512,512) to local (0,0). World (560,560) → tile

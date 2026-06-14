@@ -484,6 +484,8 @@ mod tests {
             &instances,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
+            // Full detail at scale 1.0 (no hysteresis on the test seed).
+            crate::render::lod::lod_flags_for(vp.scale),
             None,
         );
 
@@ -525,6 +527,8 @@ mod tests {
             &EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
+            // Full detail at scale 1.0 (no hysteresis on the test seed).
+            crate::render::lod::lod_flags_for(vp.scale),
             None,
         );
         assert_close(read_px(&mut surface, 130, 130), [0, 0, 0, 0], 0, "missing snapshot → nothing painted");

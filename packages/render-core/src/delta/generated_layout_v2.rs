@@ -343,6 +343,7 @@ pub const ZOOM_LADDER: [f32; 7] = [0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
 pub const LOD_SHADOWS: f32 = 0.25;
 pub const LOD_SOLID_FILLS: f32 = 0.35;
 pub const LOD_HIDE_TEXT: f32 = 0.12;
+pub const LOD_MIN_LABEL: f32 = 0.2;
 
 #[cfg(test)]
 mod tests {
@@ -468,5 +469,6 @@ mod tests {
         assert_eq!(LOD_SHADOWS, 0.25);
         assert_eq!(LOD_SOLID_FILLS, 0.35);
         assert_eq!(LOD_HIDE_TEXT, 0.12);
+        assert_eq!(LOD_MIN_LABEL, 0.2);
     }
 }
