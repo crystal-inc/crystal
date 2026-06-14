@@ -1,9 +1,11 @@
 import { hasComponent } from '@repo/engine/nodes';
+import type { TextComponent, TransformComponent } from '@repo/engine/nodes';
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
 import { layoutTextDoc } from '../shapes/text/layout';
 import { logicalToPhysical } from '../shapes/text/logicalToPhysical';
 import type { LayoutOptions, LayoutResult } from '../shapes/text/types';
+import { resolveExtentsFromSource } from '../render-core/activeTextLayoutSource';
 
 /**
  * Resolve a logical (inline-size, block-size) pair to a physical (width, height)
@@ -86,25 +88,15 @@ export class TextAutoResizeSystem implements EngineSystem {
 
       const transform = node.components.transform;
 
-      const options: LayoutOptions = {
-        boxWidth: transform.width,
-        boxHeight: transform.height,
-        autoResize: mode,
-        verticalAlign: text.verticalAlign,
-        textTruncation: text.textTruncation,
-        maxLines: text.maxLines,
-      };
-
-      const layout = layoutTextDoc(text.doc, options);
-
-      // Single-line block size for auto-width mode. Layout already produces
-      // a block size for empty paragraphs (defaultEmptyLineHeight), so empty
-      // content naturally lands at `0 × lineHeight` — no min-size floor
-      // needed. Cleanup-on-exit (engine maybeCleanupNode) removes empty text
-      // nodes; SelectionRenderer hides outline on zero-dim. So we don't
-      // inflate measurements to keep degenerate nodes "grabbable" — they
-      // shouldn't persist past exit-editing anyway.
-      const lineBlockSize = layout.lines.length > 0 ? layout.lines[0]!.blockSize : 16 * 1.2;
+      // READ-BACK-FIRST measurement (9d.2). Under the forked render-core engine
+      // the content extents come from render-core's `textExtents` read-back (C.2)
+      // via the active text-layout source. On a cache MISS (the node hasn't been
+      // laid out by render-core's render pre-pass yet — the first edit frame /
+      // a just-invalidated node) the source returns `null` and we fall back to
+      // an in-thread `layoutTextDoc` measurement THAT frame, so an auto-resizing
+      // box never collapses to zero on the first frame. Under the PixiJS engine
+      // no source is registered, so this is always the in-thread path.
+      const measured = this.measureContent(node.id, text, transform, mode);
 
       // Map logical-axis sizes to the node transform's physical width/height
       // through `logicalToPhysical`. For horizontal-tb + ltr this is the
@@ -115,31 +107,16 @@ export class TextAutoResizeSystem implements EngineSystem {
       let newHeight = transform.height;
 
       if (mode === 'auto-both') {
-        const physical = logicalSizeToPhysicalSize(
-          layout.inlineSize,
-          layout.blockSize,
-          layout.writingMode,
-        );
-        newWidth = physical.width;
-        newHeight = physical.height;
+        newWidth = measured.width;
+        newHeight = measured.height;
       } else if (mode === 'auto-height') {
         // 'auto-height' keeps the transform's existing inline-axis (width)
         // and only adopts the layout's block-axis (height).
-        const physical = logicalSizeToPhysicalSize(
-          transform.width,
-          layout.blockSize,
-          layout.writingMode,
-        );
         newWidth = transform.width;
-        newHeight = physical.height;
+        newHeight = measured.height;
       } else if (mode === 'auto-width') {
-        const physical = logicalSizeToPhysicalSize(
-          layout.inlineSize,
-          lineBlockSize,
-          layout.writingMode,
-        );
-        newWidth = physical.width;
-        newHeight = physical.height;
+        newWidth = measured.width;
+        newHeight = measured.singleLineHeight;
       }
 
       // Pixel-round before writing so text auto-resize matches the gesture
@@ -187,6 +164,68 @@ export class TextAutoResizeSystem implements EngineSystem {
     if (didWrite) {
       this.lastVersion = graph.getVersion();
     }
+  }
+
+  /**
+   * Measure a text node's content extents, read-back-first.
+   *
+   * Returns physical-axis `width` / `height` (the box-fit for the node's mode)
+   * plus `singleLineHeight` (the height auto-width adopts — it never wraps, so a
+   * single line). Tries the active text-layout source (render-core's
+   * `textExtents`) first; on a `null` MISS — or with no source registered (the
+   * PixiJS backend) — falls back to an in-thread `layoutTextDoc` measurement
+   * THAT frame so the box never collapses to zero. The two paths agree at steady
+   * state (the read-back is the same layout render-core paints from).
+   */
+  private measureContent(
+    nodeId: string,
+    text: TextComponent,
+    transform: TransformComponent,
+    mode: 'auto-height' | 'auto-width' | 'auto-both',
+  ): { width: number; height: number; singleLineHeight: number } {
+    const fromSource = resolveExtentsFromSource(nodeId);
+    if (fromSource) {
+      // Extents are already physical (render-core paints in screen space). For
+      // auto-width the content never wraps, so the single-line height IS the
+      // measured height.
+      return {
+        width: fromSource.width,
+        height: fromSource.height,
+        singleLineHeight: fromSource.height,
+      };
+    }
+
+    // In-thread fallback (PixiJS backend, or the render-before-read race).
+    const options: LayoutOptions = {
+      boxWidth: transform.width,
+      boxHeight: transform.height,
+      autoResize: mode,
+      verticalAlign: text.verticalAlign,
+      textTruncation: text.textTruncation,
+      maxLines: text.maxLines,
+    };
+    const layout = layoutTextDoc(text.doc, options);
+
+    // Single-line block size for auto-width mode. Layout already produces a
+    // block size for empty paragraphs (defaultEmptyLineHeight), so empty content
+    // naturally lands at `0 × lineHeight` — no min-size floor needed.
+    const lineBlockSize = layout.lines.length > 0 ? layout.lines[0]!.blockSize : 16 * 1.2;
+
+    const physicalBoth = logicalSizeToPhysicalSize(
+      layout.inlineSize,
+      layout.blockSize,
+      layout.writingMode,
+    );
+    const physicalSingleLine = logicalSizeToPhysicalSize(
+      layout.inlineSize,
+      lineBlockSize,
+      layout.writingMode,
+    );
+    return {
+      width: physicalBoth.width,
+      height: physicalBoth.height,
+      singleLineHeight: physicalSingleLine.height,
+    };
   }
 
   destroy(): void {}

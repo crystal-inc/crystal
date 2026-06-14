@@ -14,6 +14,14 @@ import { DeltaSerializerV2 } from './DeltaSerializerV2';
 import { createPresenceModifierBridge, type PresenceModifierBridge } from './PresenceModifierBridge';
 import { ChromeProducer } from './ChromeProducer';
 import { onFontRegistered, getAllRegistered } from '../shapes/text/harfbuzzjs/fontRegistry';
+import {
+  createRenderCoreReadbackChannel,
+  type RenderCoreReadbackExports,
+} from './ReadbackChannel';
+import {
+  setActiveTextLayoutSource,
+  type TextLayoutSource,
+} from './activeTextLayoutSource';
 
 /**
  * Structural subset of `LoadedRenderCore` (apps/web `spike/loadRenderCore.ts`)
@@ -60,6 +68,14 @@ export interface RenderCoreHandle {
   ): void;
   /** `true` between a context loss and a successful restore (render() no-ops). */
   isContextLost(): boolean;
+  /**
+   * The render-core wasm exports the text-layout READ-BACK channel reaches
+   * (9d.2): `_text_layout_snapshot` / `_text_extents` / `HEAPU8` / `_malloc` /
+   * `_free`. The host's `loadRenderCore` module satisfies this shape directly.
+   * Optional — when omitted, the engine registers no text-layout source and the
+   * editor/auto-resize stay on their in-thread path (a graceful degrade).
+   */
+  readback?: RenderCoreReadbackExports;
 }
 
 /** The wasm `Full` render code: 0 = the frame's whole tile schedule drained. */
@@ -113,6 +129,17 @@ export class RenderCoreCanvasEngine {
   private destroyed = false;
   /** Re-arm the loop next frame to drain a timesliced (Partial) core render. */
   private corePartialPending = false;
+  /**
+   * WAKE-LOOP IN THE JS SHELL (7f.2). The wake sources (state / presence /
+   * variable subscriptions + the explicit push paths: `requestRender`,
+   * `markDirty`, resize) PUSH a change signal by setting this latch — the loop
+   * no longer re-diffs the full provider state on EVERY woken frame. `renderFrame`
+   * runs `DirtyTracker.poll()` ONLY when a signal is pending, then clears it. A
+   * frame that wakes purely to drain a timesliced (Partial) core render — where
+   * NOTHING in the provider changed — therefore skips the redundant poll-diff.
+   * The latch starts `true` so the very first frame always polls (initial bulk).
+   */
+  private stateDirtySignaled = true;
   private wakeUnsubs: Array<() => void> = [];
 
   private canvas: HTMLCanvasElement | null = null;
@@ -165,6 +192,8 @@ export class RenderCoreCanvasEngine {
         this.canvas.width = w;
         this.canvas.height = h;
       }
+      // A resize changes the screen size the poll reads — signal it (7f.2).
+      this.stateDirtySignaled = true;
       this.scheduler.invalidate();
       this.renderFrame();
       this.wake();
@@ -188,6 +217,9 @@ export class RenderCoreCanvasEngine {
       dirtyTracker: this.dirtyTracker,
       getPlugin: <T>(name: string) => this.plugins.get(name) as T | undefined,
       requestRender: () => {
+        // A push-path wake (preview renderers, text-doc observer): signal the
+        // poll so the next frame re-diffs (7f.2).
+        this.stateDirtySignaled = true;
         this.scheduler.invalidate();
         this.wake();
       },
@@ -229,8 +261,10 @@ export class RenderCoreCanvasEngine {
     canvas.addEventListener('pointercancel', this.onPointerUp);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
 
-    // Wake sources — identical to the PixiJS engine.
+    // Wake sources — the JS shell PUSHES a change signal (7f.2) so the loop
+    // polls only on a real change, not on every woken (e.g. drain) frame.
     const wake = () => {
+      this.stateDirtySignaled = true;
       this.scheduler.invalidate();
       this.wake();
     };
@@ -269,6 +303,10 @@ export class RenderCoreCanvasEngine {
     // under the dead id space). Detach the old one first.
     this.disposeFontPush?.();
     this.disposeFontPush = this.installFontPush(serializer);
+    // Register the read-back text-layout source against THIS serializer's
+    // interned-id space (9d.2). A fresh serializer means fresh ids, so the
+    // source must rebind on every page switch — same lifecycle as the font push.
+    this.installTextLayoutSource(serializer);
     this.bridge = createPresenceModifierBridge(
       this.core!,
       (id) => serializer.internedId(id),
@@ -300,6 +338,53 @@ export class RenderCoreCanvasEngine {
       push(entry.family, entry.weight, entry.italic, entry.buffer);
     }
     return onFontRegistered((entry) => push(entry.family, entry.weight, entry.italic, entry.buffer));
+  }
+
+  /**
+   * Register the SYNCHRONOUS text-layout READ-BACK source (9d.2) against
+   * `serializer`'s interned-id space, so the editor caret/selection geometry +
+   * the auto-resize box-fit read render-core's glyph-complete layout snapshot
+   * (`getLayoutSnapshot`, 9b.8) and extents (`textExtents`, C.2) instead of an
+   * in-thread `layoutTextDoc`. Both reads return `null` on a cache miss (the
+   * node hasn't been laid out by render-core's render pre-pass yet — the
+   * first-edit-frame race), at which point the consumers fall back to in-thread
+   * THAT frame — so geometry is never missing.
+   *
+   * No-op when the host didn't inject `readback` exports (the source stays
+   * unset → consumers run their in-thread path, a graceful degrade). The
+   * registration is a module-level singleton; `destroy` clears it.
+   */
+  private installTextLayoutSource(serializer: DeltaSerializerV2): void {
+    const exports = this.core?.readback;
+    if (!exports) {
+      setActiveTextLayoutSource(null);
+      return;
+    }
+    const channel = createRenderCoreReadbackChannel(exports, (id) =>
+      serializer.internedId(id),
+    );
+    const source: TextLayoutSource = {
+      getLayoutSnapshot: (nodeId) => channel.getLayoutSnapshot(nodeId),
+      getExtents: (nodeId) => {
+        // Synchronous extents read off the same exports the channel's async
+        // `textExtents` decodes — the per-frame auto-resize system reads inline.
+        // `null` on an unknown / not-yet-laid-out id so the system falls back to
+        // an in-thread measurement (never collapsing the box to zero).
+        const interned = serializer.internedId(nodeId);
+        if (interned === undefined) return null;
+        const ptr = exports._text_extents(interned);
+        if (ptr === 0) return null;
+        const view = new DataView(exports.HEAPU8.buffer, ptr, 8);
+        const width = view.getFloat32(0, true);
+        const height = view.getFloat32(4, true);
+        // A zero-size read on a non-empty node means the layout cache hasn't
+        // been populated for it this frame — treat it as a miss so the caller
+        // falls back rather than collapsing the box.
+        if (width === 0 && height === 0) return null;
+        return { width, height };
+      },
+    };
+    setActiveTextLayoutSource(source);
   }
 
   private onPointerDown = (e: PointerEvent): void => {
@@ -371,12 +456,24 @@ export class RenderCoreCanvasEngine {
     const liveGraph = this.context.state.getGraph() as unknown as SceneGraph;
     if (liveGraph !== this.serializerGraph) {
       this.bindGraph(liveGraph);
+      // A page switch is a real change the poll must capture (the tracker emits
+      // its own `'__all__'` on the new graph) — signal it (7f.2).
+      this.stateDirtySignaled = true;
     } else {
       // Keep the overlay bound to the active page's graph (no-op when unchanged).
       this.context.localScene.rebind(liveGraph);
     }
 
-    this.dirtyTracker.poll();
+    // WAKE-LOOP IN THE JS SHELL (7f.2): the wake sources push a change signal,
+    // so re-diff the full provider state ONLY when a signal is pending. A frame
+    // that wakes purely to drain a timesliced (Partial) core render — nothing in
+    // the provider changed — skips the redundant poll. `flush()` still runs so
+    // any externally-marked nodes (markNode/markAll, which queue without a poll)
+    // are drained and rendered.
+    if (this.stateDirtySignaled) {
+      this.dirtyTracker.poll();
+      this.stateDirtySignaled = false;
+    }
     const dirty = this.dirtyTracker.flush();
 
     const shouldRun = this.scheduler.shouldRun(dirty.isEmpty, this.dirtyTracker.hasPending());
@@ -537,6 +634,9 @@ export class RenderCoreCanvasEngine {
 
   public markDirty(): void {
     this.dirtyTracker?.markAll();
+    // markAll already queues tracker work (hasPending → true), but signal the
+    // poll too so the diff runs and clears the latch consistently (7f.2).
+    this.stateDirtySignaled = true;
     this.scheduler.invalidate();
     this.wake();
   }
@@ -587,6 +687,9 @@ export class RenderCoreCanvasEngine {
 
     this.disposeFontPush?.();
     this.disposeFontPush = null;
+    // Drop the read-back text-layout source so the editor/auto-resize fall back
+    // to in-thread once this render-core engine is gone (9d.2).
+    setActiveTextLayoutSource(null);
     this.serializer?.dispose();
     this.serializer = null;
     this.bridge = null;
