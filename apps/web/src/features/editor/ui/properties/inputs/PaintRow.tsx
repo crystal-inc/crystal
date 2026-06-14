@@ -46,7 +46,7 @@ export function PaintRow({
         min={0}
         max={100}
         variant="inline"
-        className="!w-[72px] !px-1"
+        className="!w-[54px] !px-1"
       />
       <IconButton
         icon={visible ? Eye : EyeOff}

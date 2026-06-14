@@ -87,11 +87,12 @@ function PrimaryEditor() {
             </div>
             <Panel.Provider
               side="right"
-              defaultWidth={300}
+              defaultWidth={240}
               minWidth={200}
               maxWidth={600}
               storageKey="panel:right"
             >
+
               <Panel.Root>
                 <PrimaryPropertiesPanel />
                 <Panel.ResizeHandle />
