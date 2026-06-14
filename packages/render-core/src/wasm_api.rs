@@ -262,6 +262,19 @@ pub extern "C" fn set_viewport(x: f32, y: f32, scale: f32, w: f32, h: f32, dpr: 
     });
 }
 
+/// PRODUCTION canvas-background channel (9b.5): set the document's canvas
+/// background — page color + dot/grid color (both 24-bit `0xRRGGBB`) + pattern
+/// (0 = dots, 1 = plain). See `RenderState::set_background`. Stored only; the
+/// background is a screen-space pass repainted every frame.
+#[no_mangle]
+pub extern "C" fn set_background(bg_color: u32, dot_color: u32, pattern: u32) {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            state.set_background(bg_color, dot_color, pattern as u8);
+        }
+    });
+}
+
 /// THROWAWAY phase-7 GATE-7 chrome spike: set the selection chrome box (world
 /// coords + rotation in radians) + the dpr to draw it at. See
 /// `RenderState::set_chrome_box`.
