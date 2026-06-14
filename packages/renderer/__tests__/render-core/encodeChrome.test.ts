@@ -24,6 +24,9 @@ import {
   CHROME_PATH_VERTEX_FLAGS,
   CHROME_PATH_VERTEX_OFFSETS,
   CHROME_PATH_VERTEX_RECORD_SIZE,
+  CHROME_PEN_GUIDE_FLAGS,
+  CHROME_PEN_GUIDE_OFFSETS,
+  CHROME_PEN_GUIDE_RECORD_SIZE,
   CHROME_REMOTE_SELECTION_OFFSETS,
   CHROME_REMOTE_SELECTION_RECORD_SIZE,
   CHROME_SELECTION_FLAGS,
@@ -95,6 +98,10 @@ function fullState(): FlatChromeState {
       // 0.5 is exact in f32 so the wire-walk assertions can use strict `toBe`.
       { x: 90, y: 100, w: 50, h: 30, rotation: 0.5, color: 0x0d99ffff },
     ],
+    penGuides: [
+      { x1: 300, y1: 310, x2: 330, y2: 340, isRubberBand: true, isHint: false, isConnect: false },
+      { x1: 300, y1: 310, x2: 0, y2: 0, isRubberBand: false, isHint: true, isConnect: true },
+    ],
     selectionColor: 0x0d99ffff,
     primaryColor: 0x7b61ffff,
     theme: 'dark',
@@ -125,6 +132,7 @@ describe('encodeChrome', () => {
     expect(view.getUint16(CHROME_HEADER_OFFSETS.pathVertexCount, true)).toBe(2);
     expect(view.getUint16(CHROME_HEADER_OFFSETS.measureLineCount, true)).toBe(2);
     expect(view.getUint16(CHROME_HEADER_OFFSETS.remoteSelectionCount, true)).toBe(2);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.penGuideCount, true)).toBe(2);
 
     const flags = view.getUint16(CHROME_HEADER_OFFSETS.flags, true);
     expect(flags & CHROME_HEADER_FLAGS.HAS_MARQUEE).toBeTruthy();
@@ -241,6 +249,19 @@ describe('encodeChrome', () => {
       off += CHROME_REMOTE_SELECTION_RECORD_SIZE;
     }
 
+    // Pen-guide records (after remote selections, before the blob; no blob content).
+    for (const pen of state.penGuides) {
+      expect(view.getFloat32(off + CHROME_PEN_GUIDE_OFFSETS.x1, true)).toBe(pen.x1);
+      expect(view.getFloat32(off + CHROME_PEN_GUIDE_OFFSETS.y1, true)).toBe(pen.y1);
+      expect(view.getFloat32(off + CHROME_PEN_GUIDE_OFFSETS.x2, true)).toBe(pen.x2);
+      expect(view.getFloat32(off + CHROME_PEN_GUIDE_OFFSETS.y2, true)).toBe(pen.y2);
+      const penFlags = view.getUint8(off + CHROME_PEN_GUIDE_OFFSETS.flags);
+      expect(Boolean(penFlags & CHROME_PEN_GUIDE_FLAGS.IS_RUBBER_BAND)).toBe(pen.isRubberBand);
+      expect(Boolean(penFlags & CHROME_PEN_GUIDE_FLAGS.IS_HINT)).toBe(pen.isHint);
+      expect(Boolean(penFlags & CHROME_PEN_GUIDE_FLAGS.IS_CONNECT)).toBe(pen.isConnect);
+      off += CHROME_PEN_GUIDE_RECORD_SIZE;
+    }
+
     // Trailing blob: label texts then cursor names, in record order.
     const decode = new TextDecoder();
     for (let i = 0; i < state.labels.length; i++) {
@@ -272,6 +293,7 @@ describe('encodeChrome', () => {
       pathVertices: [],
       measureLines: [],
       remoteSelections: [],
+      penGuides: [],
       selectionColor: 0,
       primaryColor: 0,
       theme: 'light',

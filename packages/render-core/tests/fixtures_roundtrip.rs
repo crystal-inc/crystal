@@ -17,7 +17,8 @@ use std::path::PathBuf;
 
 use render_core::scene::{
     apply_delta_v2, decode_chrome, dump_json_v2, ChromeCornerHandles, ChromeMeasureLine,
-    ChromePathVertex, ChromeRemoteSelection, ChromeStateBox, Kind, ShapesPool, SnapLine,
+    ChromePathVertex, ChromePenGuide, ChromeRemoteSelection, ChromeStateBox, Kind, ShapesPool,
+    SnapLine,
 };
 use render_core::scene::paint_data::{
     AutoResize, LetterSpacingUnit, LineHeightUnit, TextAlign, TextDecoration, VerticalAlign,
@@ -298,6 +299,35 @@ fn chrome_roundtrip() {
                 rotation: 0.3,
             },
             color: 0x33CC88FF,
+        }
+    );
+
+    // Pen-creation guides (9b.12): a rubber-band segment + a hint+connect
+    // affordance. The TS encoder wrote the dedicated penGuideRecord; the Rust
+    // decoder reads it back — proving the new wire path round-trips cross-language.
+    assert_eq!(chrome.pen_guides.len(), 2);
+    assert_eq!(
+        chrome.pen_guides[0],
+        ChromePenGuide {
+            x1: 300.0,
+            y1: 310.0,
+            x2: 330.0,
+            y2: 340.0,
+            is_rubber_band: true,
+            is_hint: false,
+            is_connect: false,
+        }
+    );
+    assert_eq!(
+        chrome.pen_guides[1],
+        ChromePenGuide {
+            x1: 300.0,
+            y1: 310.0,
+            x2: 0.0,
+            y2: 0.0,
+            is_rubber_band: false,
+            is_hint: true,
+            is_connect: true,
         }
     );
 }

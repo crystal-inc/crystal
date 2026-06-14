@@ -7,6 +7,7 @@ import type {
   FlatCornerHandles,
   FlatMeasureLine,
   FlatPathVertex,
+  FlatPenGuide,
   FlatRemoteSelection,
 } from './encodeChrome';
 import type { CollectedSelectionChrome } from './collectSelectionChrome';
@@ -57,8 +58,20 @@ export interface ChromeStateInputs {
    * Precomputed path-edit overlay vertices from `collectPathEditChrome`, which
    * owns the gating (a node with a `path` component is being path-edited). Empty
    * array when nothing is being edited.
+   *
+   * PEN-CREATION (9b.12) also feeds this slot: `collectPenCreationChrome` returns
+   * the in-progress pen's vertex squares + last-vertex bezier handles as
+   * `pathVertices` (same screen-space shapes as path-edit). Path-edit and
+   * pen-creation are mutually exclusive (you can't path-edit a committed node
+   * while drawing a new one), so the caller passes whichever is active.
    */
   pathVertices?: readonly FlatPathVertex[];
+  /**
+   * Precomputed pen-creation affordances from `collectPenCreationChrome` (9b.12):
+   * the rubber-band segment (last vertex → cursor) + the vertex hint ring /
+   * connect cross. Empty when no pen gesture is in progress.
+   */
+  penGuides?: readonly FlatPenGuide[];
   /**
    * Precomputed container labels from `collectContainerLabelsChrome`, which owns
    * the full layout (eligibility + anchor + ellipsis + collision + LOD gate).
@@ -140,6 +153,7 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
     pathVertices: inputs.pathVertices ? [...inputs.pathVertices] : [],
     measureLines: inputs.measureLines ? [...inputs.measureLines] : [],
     remoteSelections: inputs.remoteSelections ? [...inputs.remoteSelections] : [],
+    penGuides: inputs.penGuides ? [...inputs.penGuides] : [],
     selectionColor: inputs.selectionColor >>> 0,
     primaryColor: inputs.primaryColor >>> 0,
     theme: inputs.theme,

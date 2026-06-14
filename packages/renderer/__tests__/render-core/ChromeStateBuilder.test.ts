@@ -120,6 +120,37 @@ describe('buildChromeState', () => {
     expect(state.measureLines).toEqual([]);
   });
 
+  it('defaults penGuides to empty when the input is omitted', () => {
+    const state = buildChromeState({
+      selection: null,
+      hover: null,
+      marquee: null,
+      snapLines: [],
+      theme: 'light',
+      selectionColor: 0,
+      primaryColor: 0,
+    });
+    expect(state.penGuides).toEqual([]);
+  });
+
+  it('forwards pen-creation guides (rubber band + hint/connect) onto the wire', () => {
+    const penGuides = [
+      { x1: 10, y1: 10, x2: 50, y2: 50, isRubberBand: true, isHint: false, isConnect: false },
+      { x1: 50, y1: 50, x2: 0, y2: 0, isRubberBand: false, isHint: true, isConnect: true },
+    ];
+    const state = buildChromeState({
+      selection: null,
+      hover: null,
+      marquee: null,
+      snapLines: [],
+      penGuides,
+      theme: 'light',
+      selectionColor: 0,
+      primaryColor: 0,
+    });
+    expect(state.penGuides).toEqual(penGuides);
+  });
+
   it('forwards measurement segments and appends the red number labels', () => {
     const measureLines = [
       { x1: 50, y1: 60, x2: 150, y2: 60, startTick: true, endTick: true },
