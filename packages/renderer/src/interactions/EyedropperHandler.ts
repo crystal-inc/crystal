@@ -1,6 +1,7 @@
 import type { RGBA } from '@repo/paint';
 import { Rectangle } from 'pixi.js';
 import { BaseInputHandler } from './InteractionLayer';
+import type { EngineContext } from '../core/EnginePlugin';
 import type { InteractionMode } from '../types';
 import { isKey } from '../shortcuts/matching';
 
@@ -91,10 +92,14 @@ export class EyedropperHandler extends BaseInputHandler {
       return this.samplePixel(x, y);
     }
 
-    // PIXIJS PAINTER (pre-flip): extract the pixel from the Pixi stage.
+    // PIXIJS PAINTER (pre-flip): extract the pixel from the Pixi stage. Only the
+    // PixiJS `CanvasEngine` passes a context carrying `app`; the fork always
+    // supplies `samplePixel` above, so this branch never runs under render-core.
+    const app = (this.context as Partial<EngineContext>).app;
+    if (!app) return null;
     try {
-      const pixels = this.context.app.renderer.extract.pixels({
-        target: this.context.app.stage,
+      const pixels = app.renderer.extract.pixels({
+        target: app.stage,
         frame: new Rectangle(x, y, 1, 1),
       });
       const data = pixels.pixels;

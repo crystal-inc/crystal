@@ -1,7 +1,7 @@
 import { computeSnap, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import { screenDistanceToWorld } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { EngineContext } from '../../../core/EnginePlugin';
+import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { SnapRenderer } from '../../../rendering/SnapRenderer';
 
 /**
@@ -9,9 +9,9 @@ import type { SnapRenderer } from '../../../rendering/SnapRenderer';
  * Returns the snap-corrected delta to apply to the primary node's target position.
  */
 export class DragSnapHelper {
-  private readonly context: EngineContext;
+  private readonly context: SharedEngineContext;
 
-  constructor(context: EngineContext) {
+  constructor(context: SharedEngineContext) {
     this.context = context;
   }
 

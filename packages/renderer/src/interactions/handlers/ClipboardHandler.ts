@@ -4,7 +4,7 @@ import type { BaseNode } from '@repo/engine/nodes';
 import { insertAtWorldPoint } from '@repo/engine/operations';
 import { parseSvg } from '@repo/engine/svg-import';
 import { SVG_MIME, isSvgFile, isImageFile, isImageMime, looksLikeSvgMarkup } from '@repo/shared';
-import type { EngineContext } from '../../core/EnginePlugin';
+import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { pasteNodeIds, setInternalClipboard, getInternalClipboard } from '../../shortcuts/actions';
@@ -116,7 +116,7 @@ export class ClipboardHandler extends BaseInputHandler {
   onPointerMove(_event: PointerEvent, _canvas: HTMLCanvasElement): void {}
   onPointerUp(_event: PointerEvent, _canvas: HTMLCanvasElement): void {}
 
-  init(context: EngineContext): void {
+  init(context: SharedEngineContext): void {
     super.init(context);
 
     this.onCopy = (e: ClipboardEvent): void => {

@@ -37,7 +37,7 @@ import { hitTest, findDropTargetContainer, findClickTarget, indexBetween, type S
 import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
 import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 import { resolveAutoLayout, type LayoutChildInput, type LayoutConfig } from '@repo/engine/layout';
-import type { EngineContext } from '../../../core/EnginePlugin';
+import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { NodeTransformOverride } from '../../../core/PresenceProvider';
 import type { CanvasInteraction } from '../../CanvasInteraction';
 import { FrameEnterDwell } from './FrameEnterDwell';
@@ -101,8 +101,8 @@ export class NodeDragInteraction implements CanvasInteraction {
   private readonly altDuplicate: AltDragDuplicator;
   private readonly cursor = new DragTracker();
 
-  private readonly context: EngineContext;
-  constructor(context: EngineContext) {
+  private readonly context: SharedEngineContext;
+  constructor(context: SharedEngineContext) {
     this.context = context;
     this.dropHighlight = new DropHighlight(context);
     this.multiSelect = new MultiSelectDrag();
@@ -578,8 +578,8 @@ export class NodeDragInteraction implements CanvasInteraction {
   /** Resolve which node to drag and update selection. */
   private resolveDragTarget(
     e: PointerEvent, rawHitId: string,
-    graph: ReturnType<EngineContext['state']['getGraph']>,
-    state: EngineContext['state'],
+    graph: ReturnType<SharedEngineContext['state']['getGraph']>,
+    state: SharedEngineContext['state'],
   ): string | null {
     const { selectedIds } = state.getSelection();
 

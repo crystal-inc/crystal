@@ -12,7 +12,8 @@ type Route =
   | { screen: 'spike-skia' }
   | { screen: 'spike-caret' }
   | { screen: 'spike-chrome' }
-  | { screen: 'spike-integration' };
+  | { screen: 'spike-integration' }
+  | { screen: 'spike-rendercore-engine' };
 
 interface RoutePattern {
   match: (path: string) => Route | null;
@@ -39,6 +40,13 @@ const routePatterns: RoutePattern[] = [
   {
     match: (path) => (path === '/spike-integration' ? { screen: 'spike-integration' } : null),
     toPath: (route) => (route.screen === 'spike-integration' ? '/spike-integration' : null),
+  },
+  // Dev-only phase-9 9b.9 forked-engine validation (the capstone proof).
+  {
+    match: (path) =>
+      path === '/spike-rendercore-engine' ? { screen: 'spike-rendercore-engine' } : null,
+    toPath: (route) =>
+      route.screen === 'spike-rendercore-engine' ? '/spike-rendercore-engine' : null,
   },
   // Dev-only tiling-renderer spike (D.6) — must match before the editor pattern.
   {

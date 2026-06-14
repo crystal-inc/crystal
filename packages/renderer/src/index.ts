@@ -1,7 +1,7 @@
 // packages/renderer/src/index.ts
 // Types
 export type { CanvasStateProvider, DirtyFlags, InteractionMode, EditingState } from './types';
-export type { Disposable, EnginePlugin, EngineContext } from './core/EnginePlugin';
+export type { Disposable, EnginePlugin, EngineContext, SharedEngineContext } from './core/EnginePlugin';
 export type {
   PresenceProvider,
   GesturePresence,
@@ -26,6 +26,15 @@ export {
 
 // Engine
 export { CanvasEngine } from './CanvasEngine';
+
+// Forked render-core engine (drives @repo/render-core instead of PixiJS, behind
+// the flip flag — default OFF). The host injects the loaded render-core handle.
+export {
+  RenderCoreCanvasEngine,
+  type RenderCoreHandle,
+} from './render-core/RenderCoreCanvasEngine';
+export { ChromeProducer } from './render-core/ChromeProducer';
+export type { ViewportSink } from './systems/ViewportManager';
 
 // Layers
 export { SystemLayer } from './systems/SystemLayer';
