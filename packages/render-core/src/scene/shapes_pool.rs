@@ -191,7 +191,7 @@ pub struct ShapesPool {
     image_count: usize,
     instance_count: usize,
     effect_node_count: usize,
-    // PER-KIND/PER-FEATURE ID BUCKETS (8 round-1 perf: TRUE O(changed) idle pre-pass).
+    // PER-KIND/PER-FEATURE ID BUCKETS (8 round-1 perf: O(nodes-per-kind), not O(scene) idle pre-pass).
     // The counts above answer "does the scene have ANY node of this category?" in O(1)
     // — but when the answer is yes, the pre-pass still needed `pool.ids()` (whole-pool
     // scan) to FIND the (usually small) working set every frame. These buckets hold the
@@ -259,7 +259,7 @@ impl ShapesPool {
     }
 
     /// Live `Kind::Text` ids — the working set `layout_text_nodes` iterates
-    /// (TRUE O(changed): only the text nodes, never the whole pool).
+    /// (O(nodes-per-kind), not O(scene): only the text nodes, never the whole pool).
     pub fn text_ids(&self) -> impl Iterator<Item = u32> + '_ {
         self.text_ids.iter().copied()
     }

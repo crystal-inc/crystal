@@ -177,7 +177,7 @@ pub fn snapshot_factor_stepped(w: f32, h: f32, step: f32) -> Option<(f32, i32, i
 /// shared across them (TS parity: one texture per variant). Ctx-agnostic so the
 /// `wasm_api` snapshot pre-pass and unit tests share the same collection logic.
 pub fn referenced_variant_ids(pool: &ShapesPool) -> HashSet<u32> {
-    // Iterate ONLY the instance-node bucket (TRUE O(changed)): the working set is
+    // Iterate ONLY the instance-node bucket (O(nodes-per-kind), not O(scene)): the working set is
     // the scene's instances, never the whole pool.
     pool.instance_ids()
         .filter_map(|id| pool.get(id))
