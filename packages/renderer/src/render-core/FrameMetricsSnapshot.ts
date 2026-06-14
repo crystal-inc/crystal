@@ -15,7 +15,7 @@
  */
 
 /**
- * One frame's measurement snapshot. The 13 per-frame `FrameMetrics` counters
+ * One frame's measurement snapshot. The 14 per-frame `FrameMetrics` counters
  * (counts) plus the `VramReport` figures (GPU resource cache + per-pool
  * attributed estimate, in bytes). Mirrors render-core's `metrics::FrameMetrics`
  * + `metrics::VramReport`.
@@ -39,6 +39,8 @@ export interface FrameMetricsSnapshot {
   saveLayers: number;
   /** Effect layers BUILT this frame (shadow chains + layer blur). */
   effectRebakes: number;
+  /** Variant SNAPSHOTS baked this frame (re-bakes; a cached/shared blit is 0). */
+  instanceRebakes: number;
   /** Candidate nodes VISITED across all painted tiles — the tiling-gate number. */
   paintWalkNodes: number;
   /** `1` if the timesliced settle-reindex cursor was active this frame. */
@@ -65,11 +67,12 @@ export interface FrameMetricsSnapshot {
 
 /**
  * Fixed serialized byte size of the `read_frame_metrics` buffer. MUST match the
- * Rust `FRAME_METRICS_BYTES` constant in `wasm_api.rs`: 14 × u32 (the 13 frame
- * counters + `vramResourceCount`) = 56 bytes, then 6 × f64 VRAM byte figures =
- * 48 bytes ⇒ 104.
+ * Rust `FRAME_METRICS_BYTES` constant in `wasm_api.rs`: 15 × u32 (the 14 frame
+ * counters + `vramResourceCount`) = 60 bytes, then 6 × f64 VRAM byte figures =
+ * 48 bytes ⇒ 108. This read-back is NOT versioned (a fixed layout, no magic byte);
+ * the length check below is the drift guard, in lockstep with this constant.
  */
-export const FRAME_METRICS_BYTES = 104;
+export const FRAME_METRICS_BYTES = 108;
 
 /**
  * Decode render-core's `read_frame_metrics` buffer into a typed snapshot.
@@ -88,17 +91,18 @@ export const FRAME_METRICS_BYTES = 104;
  *    24  u32   evictions
  *    28  u32   saveLayers
  *    32  u32   effectRebakes
- *    36  u32   paintWalkNodes
- *    40  u32   reindexActive        (0 / 1)
- *    44  u32   imageDecodes
- *    48  u32   deltaApplyUs
- *    52  u32   vramResourceCount
- *    56  f64   vramResourceBytes    (the GATE number)
- *    64  f64   vramPurgeableBytes
- *    72  f64   vramTileEst
- *    80  f64   vramInstanceEst
- *    88  f64   vramImageEst
- *    96  f64   vramTextAtlasResidual
+ *    36  u32   instanceRebakes
+ *    40  u32   paintWalkNodes
+ *    44  u32   reindexActive        (0 / 1)
+ *    48  u32   imageDecodes
+ *    52  u32   deltaApplyUs
+ *    56  u32   vramResourceCount
+ *    60  f64   vramResourceBytes    (the GATE number)
+ *    68  f64   vramPurgeableBytes
+ *    76  f64   vramTileEst
+ *    84  f64   vramInstanceEst
+ *    92  f64   vramImageEst
+ *   100  f64   vramTextAtlasResidual
  *
  * A buffer shorter than {@link FRAME_METRICS_BYTES} throws — a short read means
  * the wasm export drifted from this parser, which we want to surface loudly.
@@ -120,16 +124,17 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     evictions: view.getUint32(24, true),
     saveLayers: view.getUint32(28, true),
     effectRebakes: view.getUint32(32, true),
-    paintWalkNodes: view.getUint32(36, true),
-    reindexActive: view.getUint32(40, true),
-    imageDecodes: view.getUint32(44, true),
-    deltaApplyUs: view.getUint32(48, true),
-    vramResourceCount: view.getUint32(52, true),
-    vramResourceBytes: view.getFloat64(56, true),
-    vramPurgeableBytes: view.getFloat64(64, true),
-    vramTileEst: view.getFloat64(72, true),
-    vramInstanceEst: view.getFloat64(80, true),
-    vramImageEst: view.getFloat64(88, true),
-    vramTextAtlasResidual: view.getFloat64(96, true),
+    instanceRebakes: view.getUint32(36, true),
+    paintWalkNodes: view.getUint32(40, true),
+    reindexActive: view.getUint32(44, true),
+    imageDecodes: view.getUint32(48, true),
+    deltaApplyUs: view.getUint32(52, true),
+    vramResourceCount: view.getUint32(56, true),
+    vramResourceBytes: view.getFloat64(60, true),
+    vramPurgeableBytes: view.getFloat64(68, true),
+    vramTileEst: view.getFloat64(76, true),
+    vramInstanceEst: view.getFloat64(84, true),
+    vramImageEst: view.getFloat64(92, true),
+    vramTextAtlasResidual: view.getFloat64(100, true),
   };
 }

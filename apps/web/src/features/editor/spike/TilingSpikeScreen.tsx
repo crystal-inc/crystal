@@ -112,6 +112,7 @@ function dumpBenchRows(scene: string, rows: readonly BenchMetricsRow[]): void {
         walk_nodes: r.paintWalkNodes,
         save_layers: r.saveLayers,
         effect_rebakes: r.effectRebakes,
+        instance_rebakes: r.instanceRebakes,
         image_decodes: r.imageDecodes,
         reindex: r.reindexActive,
         pending: r.tilesPendingRemaining,
@@ -127,7 +128,7 @@ function dumpBenchRows(scene: string, rows: readonly BenchMetricsRow[]): void {
     .join('\n');
 
   const csvHeader =
-    'scene,frame,phase,ms,ft,painted,hits,misses,reraster,evict,walk_nodes,save_layers,effect_rebakes,image_decodes,reindex,pending,vram_bytes,vram_purgeable,vram_count,tile_est,inst_est,img_est,text_residual';
+    'scene,frame,phase,ms,ft,painted,hits,misses,reraster,evict,walk_nodes,save_layers,effect_rebakes,instance_rebakes,image_decodes,reindex,pending,vram_bytes,vram_purgeable,vram_count,tile_est,inst_est,img_est,text_residual';
   const csvBody = rows
     .map((r) =>
       [
@@ -144,6 +145,7 @@ function dumpBenchRows(scene: string, rows: readonly BenchMetricsRow[]): void {
         r.paintWalkNodes,
         r.saveLayers,
         r.effectRebakes,
+        r.instanceRebakes,
         r.imageDecodes,
         r.reindexActive,
         r.tilesPendingRemaining,
@@ -666,7 +668,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
             {`frame:    ${metrics.frameType === 0 ? 'Full' : 'Partial'}\n`}
             {`painted:  ${metrics.tilesPainted}  pending: ${metrics.tilesPendingRemaining}\n`}
             {`hits:     ${metrics.cacheHits}  misses: ${metrics.cacheMisses}  reraster: ${metrics.tilesRerastered}\n`}
-            {`walk:     ${metrics.paintWalkNodes}  save_layers: ${metrics.saveLayers}  rebakes: ${metrics.effectRebakes}\n`}
+            {`walk:     ${metrics.paintWalkNodes}  save_layers: ${metrics.saveLayers}  fx_rebakes: ${metrics.effectRebakes}  inst_rebakes: ${metrics.instanceRebakes}\n`}
             {`evict:    ${metrics.evictions}  decodes: ${metrics.imageDecodes}  reindex: ${metrics.reindexActive}\n`}
             {`vram:     ${(metrics.vramResourceBytes / 1_048_576).toFixed(1)} MiB (${metrics.vramResourceCount} res, ${(metrics.vramPurgeableBytes / 1_048_576).toFixed(1)} MiB purgeable)\n`}
             {`  tile:   ${(metrics.vramTileEst / 1_048_576).toFixed(1)} MiB  inst: ${(metrics.vramInstanceEst / 1_048_576).toFixed(1)} MiB  img: ${(metrics.vramImageEst / 1_048_576).toFixed(1)} MiB`}

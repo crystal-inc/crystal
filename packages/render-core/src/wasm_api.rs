@@ -398,13 +398,19 @@ pub extern "C" fn saved_layer_count() -> u32 {
 // the browser (the real deployment target) so the wasm path is diffable against
 // the native-tuned baselines. The spike HUD polls it AFTER each `render`.
 //
-// It packs `frame_metrics()` (the 13 per-frame counters, reset at frame start by
+// It packs `frame_metrics()` (the 14 per-frame counters, reset at frame start by
 // `RenderState::render`) PLUS `state.vram_report()` (the GROUND-TRUTH Skia
 // resource-cache numbers + the per-pool attributed estimate) into ONE fixed-size
 // static buffer, returned by pointer (the same pointer-out-of-wasm convention as
 // `spike_caret_rect` / `text_extents`). The JS side reads `FRAME_METRICS_BYTES`
 // bytes off the heap and parses the layout below (mirrored by
 // `FrameMetricsSnapshot.ts`'s `parseFrameMetrics`).
+//
+// NOT VERSIONED: this read-back is a fixed-size layout with no magic/version byte
+// (unlike the scene delta). The drift guard is the byte-length check on both
+// sides — the TS parser throws on a buffer shorter than `FRAME_METRICS_BYTES`, and
+// the round-trip test pins the layout. Adding `instance_rebakes` (9b.11) grows the
+// buffer 104 → 108, which the length check + the bumped constant honor in lockstep.
 //
 // BYTE LAYOUT (all little-endian; the field order + types are LOAD-BEARING — the
 // TS parser mirrors them EXACTLY). Counts are `u32`; byte figures (which can run
@@ -421,25 +427,26 @@ pub extern "C" fn saved_layer_count() -> u32 {
 //    24  u32   evictions
 //    28  u32   save_layers
 //    32  u32   effect_rebakes
-//    36  u32   paint_walk_nodes
-//    40  u32   reindex_active           (0 / 1)
-//    44  u32   image_decodes
-//    48  u32   delta_apply_us
-//    52  u32   vram_resource_count
-//    56  f64   vram_resource_bytes      (the GATE number)
-//    64  f64   vram_purgeable_bytes
-//    72  f64   vram_tile_est
-//    80  f64   vram_instance_est
-//    88  f64   vram_image_est
-//    96  f64   vram_text_atlas_residual
+//    36  u32   instance_rebakes
+//    40  u32   paint_walk_nodes
+//    44  u32   reindex_active           (0 / 1)
+//    48  u32   image_decodes
+//    52  u32   delta_apply_us
+//    56  u32   vram_resource_count
+//    60  f64   vram_resource_bytes      (the GATE number)
+//    68  f64   vram_purgeable_bytes
+//    76  f64   vram_tile_est
+//    84  f64   vram_instance_est
+//    92  f64   vram_image_est
+//   100  f64   vram_text_atlas_residual
 //   ───
-//   104  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
+//   108  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
 
 /// Fixed serialized size of the `read_frame_metrics` buffer (see the layout
-/// table above). 13 `u32` (the FrameMetrics-derived block, frame_type/reindex
-/// widened from `u8`) + `vram_resource_count` `u32` = 14×4 = 56 bytes, then 6
-/// `f64` VRAM byte figures = 48 bytes ⇒ 104.
-const FRAME_METRICS_BYTES: usize = 104;
+/// table above). 14 `u32` (the FrameMetrics-derived block, frame_type/reindex
+/// widened from `u8`) + `vram_resource_count` `u32` = 15×4 = 60 bytes, then 6
+/// `f64` VRAM byte figures = 48 bytes ⇒ 108.
+const FRAME_METRICS_BYTES: usize = 108;
 
 /// Static return buffer for `read_frame_metrics`. Safe because the core is
 /// single-threaded (one main thread, one render): JS reads the bytes
@@ -478,6 +485,7 @@ pub extern "C" fn read_frame_metrics() -> *const u8 {
     put_u32(buf, m.evictions);
     put_u32(buf, m.save_layers);
     put_u32(buf, m.effect_rebakes);
+    put_u32(buf, m.instance_rebakes);
     put_u32(buf, m.paint_walk_nodes);
     put_u32(buf, m.reindex_active as u32);
     put_u32(buf, m.image_decodes);
