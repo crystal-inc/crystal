@@ -120,10 +120,17 @@ mod metal_bench {
     ///   * cold-idle  (1 frame, empty cache) — the first paint of the scene.
     ///   * warm-idle  (~30 frames) — steady state, cache resident.
     ///   * pan        (~60 frames) — translate at a fixed px/frame within the band.
+    ///   * drag-1x    (~30 frames) — a presence drag overlay on a node at NORMAL
+    ///     zoom (scale 1.0). The dragged tile re-walks its STATIC neighbors at a
+    ///     realistic working zoom — the data point that justifies (or refutes) a
+    ///     level-2 deferral: on a dense scene this measures the re-walk cost of the
+    ///     drag at the zoom a user actually edits at, not the extreme zoom-out the
+    ///     scale-0.05 `drag` phase below measures.
     ///   * zoom       (~60 frames) — continuous zoom-out crossing ≥6 ladder bands.
     ///   * settle     (~10 frames) — stop; holds past SETTLE_FRAMES so the
     ///     timesliced settle reindex fires + the grid re-bakes.
-    ///   * drag       (~30 frames) — a presence drag overlay on a node.
+    ///   * drag       (~30 frames) — a presence drag overlay on a node, at the
+    ///     extreme zoom-out (scale 0.05) the original phase measured.
     ///
     /// The zoom phase starts at 1.0 and multiplies by 0.85 for 60 frames →
     /// 0.85^60 ≈ 5e-5, which crosses every ZOOM_LADDER band well past 6. The
@@ -132,6 +139,7 @@ mod metal_bench {
         CameraKeyframe::hold("cold-idle", 0.0, 0.0, 1.0, 2.0, 1),
         CameraKeyframe::hold("warm-idle", 0.0, 0.0, 1.0, 2.0, 30),
         CameraKeyframe::hold("pan", 0.0, 0.0, 1.0, 2.0, 60).pan(24.0),
+        CameraKeyframe::hold("drag-1x", 0.0, 0.0, 1.0, 2.0, 30),
         CameraKeyframe::hold("zoom", 0.0, 0.0, 1.0, 2.0, 60).zoom(0.85),
         CameraKeyframe::hold("settle", 0.0, 0.0, 0.05, 2.0, 10),
         CameraKeyframe::hold("drag", 0.0, 0.0, 0.05, 2.0, 30),
@@ -152,6 +160,7 @@ mod metal_bench {
         "rects-50k",
         "text-5k",
         "effects-2k",
+        "instances-1k",
         "flat-100k",
         "real-file",
     ];
@@ -205,7 +214,7 @@ mod metal_bench {
     #[allow(clippy::too_many_arguments)]
     fn emit_frame_line(scene: &str, frame: u32, phase: &str, ms: f64, m: &render_core::metrics::FrameMetrics, v: &VramReport) {
         println!(
-            "{{\"scene\":\"{}\",\"frame\":{},\"phase\":\"{}\",\"ms\":{:.3},\"ft\":{},\"painted\":{},\"hits\":{},\"misses\":{},\"reraster\":{},\"evict\":{},\"walk_nodes\":{},\"save_layers\":{},\"effect_rebakes\":{},\"image_decodes\":{},\"reindex\":{},\"pending\":{},\"vram_bytes\":{},\"vram_purgeable\":{},\"vram_count\":{},\"tile_est\":{},\"inst_est\":{},\"img_est\":{},\"text_residual\":{}}}",
+            "{{\"scene\":\"{}\",\"frame\":{},\"phase\":\"{}\",\"ms\":{:.3},\"ft\":{},\"painted\":{},\"hits\":{},\"misses\":{},\"reraster\":{},\"evict\":{},\"walk_nodes\":{},\"save_layers\":{},\"effect_rebakes\":{},\"instance_rebakes\":{},\"image_decodes\":{},\"reindex\":{},\"pending\":{},\"vram_bytes\":{},\"vram_purgeable\":{},\"vram_count\":{},\"tile_est\":{},\"inst_est\":{},\"img_est\":{},\"text_residual\":{}}}",
             esc(scene),
             frame,
             esc(phase),
@@ -219,6 +228,7 @@ mod metal_bench {
             m.paint_walk_nodes,
             m.save_layers,
             m.effect_rebakes,
+            m.instance_rebakes,
             m.image_decodes,
             m.reindex_active,
             m.tiles_pending_remaining,
@@ -291,9 +301,13 @@ mod metal_bench {
         //
         // BENCH_CAP override (8b.2): set BENCH_CAP=<MiB> to FORCE a tighter cap
         // so the cross-pool priority eviction engages on the normal scenes (which
-        // peak 35–63 MB and never trigger it at 512 MiB). With a tiny cap the
-        // gate proves the app eviction HOLDS THE LINE — `resource_bytes` stays
-        // under the forced cap because the policy sheds cold pools each frame.
+        // never trigger it at the roomy 512 MiB cap — even effects-2k, the heaviest,
+        // peaks ~80 MB there). With a tighter cap the gate proves the app eviction
+        // holds the line down to each scene's irreducible WARM working set: it
+        // sheds cold pools each frame so `resource_bytes` stays under the forced
+        // cap, but only as far as the visible-set floor (it does NOT hold an
+        // arbitrarily tight cap — effects-2k's warm leaves can't go below ~36 MB;
+        // below that the Skia LRU backstop is the last resort).
         let budget = match std::env::var("BENCH_CAP").ok().and_then(|v| v.parse::<usize>().ok()) {
             Some(mib) => VramBudget::with_cap_bytes(mib * 1024 * 1024),
             None => VramBudget::desktop(),
@@ -329,9 +343,11 @@ mod metal_bench {
                     scale *= kf.scale_mul;
                 }
 
-                // The drag phase sets a presence overlay BEFORE the frame so its
-                // re-dirtied tiles paint this frame (the warm re-raster path).
-                if kf.phase == "drag" {
+                // The drag phases set a presence overlay BEFORE the frame so the
+                // re-dirtied tiles paint this frame (the warm re-raster path). Both
+                // the normal-zoom `drag-1x` and the extreme-zoom `drag` phases drag
+                // the same node id; the difference is the viewport scale.
+                if kf.phase == "drag" || kf.phase == "drag-1x" {
                     let d = (held as f32) * 2.0;
                     state.set_modifier(drag_id, d, d);
                 }
@@ -359,10 +375,11 @@ mod metal_bench {
 
                 frame += 1;
             }
-            // Clear the drag overlay at the end of the drag phase so a multi-scene
-            // run leaves no lingering modifier (the next scene is a fresh state
-            // anyway, but keep the gesture lifecycle honest).
-            if kf.phase == "drag" {
+            // Clear the drag overlay at the end of EITHER drag phase so the next
+            // phase / scene leaves no lingering modifier (the next scene is a fresh
+            // state anyway, but keep the gesture lifecycle honest — and the
+            // `drag-1x` overlay must not bleed into the `zoom` phase that follows).
+            if kf.phase == "drag" || kf.phase == "drag-1x" {
                 state.clean_modifiers();
             }
         }

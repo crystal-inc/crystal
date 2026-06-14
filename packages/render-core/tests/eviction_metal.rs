@@ -1,9 +1,17 @@
-//! FORCED cross-pool priority eviction test (phase 8b.2). The normal bench scenes
-//! peak at 35–63 MB against the 512 MB cap, so eviction never engages at the
-//! production cap. This test FORCES the condition: it constructs a `RenderState`
-//! with a DELIBERATELY TINY cap (48 MiB) over an offscreen Metal surface, builds a
-//! synthetic many-image scene that exceeds the soft target, runs a fixed camera
-//! script focused on a small visible window, and asserts the 8b.2 guarantees:
+//! FORCED cross-pool priority eviction test (phase 8b.2 + 8d.1). The normal bench
+//! scenes peak well under the 512 MB cap (the heaviest, effects-2k, ~80 MB), so
+//! eviction never engages at the production cap. These tests FORCE the condition by
+//! constructing a `RenderState` with a DELIBERATELY TINY cap over an offscreen Metal
+//! surface, building a synthetic scene that exceeds the soft target, and panning so
+//! the cold (scrolled-past) working set must be shed each frame.
+//!
+//! `forced_cross_pool_eviction_holds_the_line_in_pool_order` stresses the IMAGE pool
+//! (slot 3 — where eviction has a real GPU-texture lever, and a `report.images`
+//! count). `forced_effect_snapshot_eviction_*` stresses the EFFECT-LEAF SNAPSHOT
+//! pool (slot 4, `Level2Layers`), the other pool that grows unbounded over a long
+//! session.
+//!
+//! The IMAGE test asserts the 8b.2 guarantees:
 //!
 //!   (a) LINE HELD — `resource_bytes` stays ≤ cap across the script (app eviction
 //!       holds the line before the Skia backstop has to).
@@ -34,9 +42,10 @@ use skia_safe::{
 
 use render_core::budget::VramBudget;
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    IMAGE_FIT_FILL, KIND_IMAGE, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT,
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, EFFECT_DROP_SHADOW,
+    HEADER_FLAG_BULK, IMAGE_FIT_FILL, KIND_IMAGE, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS,
+    OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W,
+    OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
     SECTION_BIT_IMAGE, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
@@ -308,5 +317,207 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     assert!(
         px[1] > 150 && px[0] < 80,
         "(d) the visible image still paints its asset color after eviction, got {px:?}"
+    );
+}
+
+// ── EFFECT-LEAF SNAPSHOT eviction (slot 4, `Level2Layers`) ───────────────────────
+
+/// The FORCED tiny cap for the effect-snapshot test: 24 MiB. Soft target = 24 ×
+/// 0.8 = 19.2 MiB. Each baked leaf snapshot is ~0.9 MB (see below), so a few dozen
+/// resident snapshots blow past the soft target → slot-4 eviction must shed the
+/// cold ones.
+const SNAP_CAP: usize = 24 * 1024 * 1024;
+
+/// Number of shadowed RECT leaves in the snapshot-domination scene, laid out down a
+/// world column. Each is a 320×320 rect with a big drop shadow → its padded snapshot
+/// is ~(320 + 2·reach)² × 4 ≈ 0.9 MB; ~50 of them ≈ 45 MB of POTENTIAL snapshot
+/// bytes — well past the 19.2 MB soft target if they were all resident at once.
+const N_LEAVES: u32 = 50;
+
+/// One FILL item with a solid paint, count-prefixed.
+fn snap_fills_section(rgba: u32) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(&1u16.to_le_bytes()); // count
+    b.push(1); // visible
+    b.push(BLEND_NORMAL);
+    b.extend_from_slice(&[0u8; 2]); // pad
+    b.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
+    b.push(PAINT_SOLID);
+    b.extend_from_slice(&rgba.to_le_bytes());
+    b
+}
+
+/// One visible drop-shadow EFFECT item (24 B), count-prefixed.
+fn snap_effects_section(rgba: u32, offset: (f32, f32), radius: f32, spread: f32) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(&1u16.to_le_bytes()); // count
+    b.push(EFFECT_DROP_SHADOW);
+    b.push(1); // visible
+    b.extend_from_slice(&[0u8; 2]); // pad
+    b.extend_from_slice(&rgba.to_le_bytes());
+    b.extend_from_slice(&offset.0.to_le_bytes());
+    b.extend_from_slice(&offset.1.to_le_bytes());
+    b.extend_from_slice(&radius.to_le_bytes());
+    b.extend_from_slice(&spread.to_le_bytes());
+    b
+}
+
+/// The 64-byte CORE block for one shadowed RECT leaf.
+fn leaf_core(id: u32, x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
+    let mut core = vec![0u8; UPSERT_CORE_SIZE];
+    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
+    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&0u32.to_le_bytes());
+    core[OFFSET_KIND] = KIND_RECT;
+    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
+    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
+    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
+    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
+    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
+    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
+        .copy_from_slice(&(SECTION_BIT_FILLS | SECTION_BIT_EFFECTS).to_le_bytes());
+    core
+}
+
+/// A BULK delta of `N_LEAVES` shadowed RECT leaves down a world column: leaf `i` at
+/// `(0, i × 700)`, 320×320, each with a visible drop shadow. Only the top leaf falls
+/// inside the 512² viewport at the origin; the rest are off-screen cold candidates
+/// until panned into view.
+fn many_shadowed_leaves_scene() -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&N_LEAVES.to_le_bytes());
+    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+
+    for i in 0..N_LEAVES {
+        let id = i + 1; // ids number from 1
+        let y = (i as f32) * 700.0;
+        let core = leaf_core(id, 0.0, y, 320.0, 320.0);
+        // Vary the fill color a touch so the leaves aren't deduped to one snapshot.
+        let fill = 0xFF0000FF ^ (i << 8);
+        let mut sections = snap_fills_section(fill);
+        sections.extend_from_slice(&snap_effects_section(0x000000A0, (10.0, 10.0), 16.0, 4.0));
+        buf.push(OP_UPSERT);
+        buf.extend_from_slice(&[0u8; 3]);
+        buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
+        buf.extend_from_slice(&core);
+        buf.extend_from_slice(&sections);
+    }
+    buf
+}
+
+#[test]
+fn forced_effect_snapshot_eviction_holds_the_line_to_the_warm_working_set() {
+    // 8d.1 + 8b.2 slot-4 (`Level2Layers`): a scene DOMINATED by effect-leaf
+    // snapshots, under a tiny cap. Panning down the column bakes each leaf's snapshot
+    // as it scrolls on-screen; the cold scrolled-past snapshots must be SHED so total
+    // VRAM stays under the cap. Asserts: (a) the line holds across the pan, (b) the
+    // resident effect-leaf snapshot bytes (`snapshot_est`) never reach the
+    // all-leaves-resident sum — cold snapshots WERE evicted — yet (c) a small WARM
+    // working set is always resident (the visible leaf's snapshot survives), and the
+    // floor is the irreducible warm set, NOT zero (honest: app eviction holds the
+    // cap down to the warm working set, then the Skia backstop is the last resort —
+    // it does NOT drive the cap arbitrarily low).
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("forced_effect_snapshot_eviction: no system-default Metal device — skipping");
+        return;
+    };
+
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let budget = VramBudget::with_cap_bytes(SNAP_CAP);
+    let cap = budget.cap_bytes();
+    let soft_target = budget.soft_target_bytes();
+    let mut state = RenderState::with_budget(ctx, screen, viewport, budget);
+    state.apply_deltas(&many_shadowed_leaves_scene());
+
+    // Settle a frame at the origin so the first leaf's snapshot bakes — gives a real
+    // per-snapshot byte size to reason about the all-resident upper bound.
+    let render_at = |state: &mut RenderState, ty: f32| {
+        // Hold the viewport a few frames so the bake pre-pass (which skips during a
+        // continuous zoom/sweep) settles and bakes the newly-visible leaf.
+        let clock = InstantClock { start: Instant::now() };
+        for _ in 0..4 {
+            state.set_viewport(0.0, ty, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+            state.render(1000.0, &clock);
+        }
+    };
+
+    render_at(&mut state, 0.0);
+    let one_snapshot_est = state.vram_report().snapshot_est;
+    assert!(
+        one_snapshot_est > 0,
+        "the first visible leaf baked its effect-leaf snapshot (snapshot pool occupied)"
+    );
+
+    // The all-resident upper bound: if NO snapshot were ever evicted, panning the
+    // whole column would leave ~N_LEAVES snapshots resident. That sum exceeds the
+    // soft target — so eviction MUST keep `snapshot_est` well below it.
+    let all_resident_floor = one_snapshot_est * (N_LEAVES as usize);
+    assert!(
+        all_resident_floor > soft_target,
+        "the scene is genuinely snapshot-dominated: {N_LEAVES} × {one_snapshot_est} = {all_resident_floor} bytes > soft target {soft_target}"
+    );
+
+    // PAN DOWN the column so each leaf scrolls on-screen in turn (baking its
+    // snapshot) and then off (becoming a cold candidate). Track the peak VRAM and the
+    // peak resident effect-leaf snapshot bytes.
+    let mut peak_bytes = 0usize;
+    let mut peak_snapshot_est = 0usize;
+    let mut min_visible_snapshot_est = usize::MAX;
+    for i in 0..N_LEAVES {
+        let ty = -(i as f32) * 700.0; // bring leaf i to the top of the viewport
+        render_at(&mut state, ty);
+        let report = state.vram_report();
+        peak_bytes = peak_bytes.max(report.resource_bytes);
+        peak_snapshot_est = peak_snapshot_est.max(report.snapshot_est);
+        // The leaf currently on-screen must have a resident snapshot — the warm set
+        // is never empty. (A few frames after a content-free pan it's baked + warm.)
+        min_visible_snapshot_est = min_visible_snapshot_est.min(report.snapshot_est);
+    }
+
+    eprintln!(
+        "{{\"event\":\"forced_effect_snapshot_eviction\",\"cap_bytes\":{},\"soft_target_bytes\":{},\"one_snapshot_est\":{},\"all_resident_floor\":{},\"peak_bytes\":{},\"peak_snapshot_est\":{},\"min_visible_snapshot_est\":{}}}",
+        cap,
+        soft_target,
+        one_snapshot_est,
+        all_resident_floor,
+        peak_bytes,
+        peak_snapshot_est,
+        min_visible_snapshot_est,
+    );
+
+    // (a) LINE HELD: peak resource_bytes stayed at or below the cap across the pan —
+    // the app eviction shed cold effect-leaf snapshots before the Skia backstop had
+    // to blow the ceiling.
+    assert!(
+        peak_bytes <= cap,
+        "(a) line held: peak resource_bytes {peak_bytes} must be ≤ cap {cap}"
+    );
+
+    // (b) COLD SNAPSHOTS WERE EVICTED: the resident effect-leaf snapshot bytes never
+    // approached the all-leaves-resident sum — slot-4 (`Level2Layers`) shed the cold
+    // scrolled-past snapshots. (Bound at half the all-resident floor: with N=50
+    // leaves and a window that holds only a handful, the resident set is a small
+    // fraction — half is a very loose, robust guard against "nothing was evicted".)
+    assert!(
+        peak_snapshot_est < all_resident_floor / 2,
+        "(b) cold snapshots evicted: peak resident snapshot bytes {peak_snapshot_est} stayed well below the all-resident sum {all_resident_floor}"
+    );
+
+    // (c) WARM SET SURVIVES, FLOOR IS THE WARM SET (not zero): on every panned frame a
+    // visible leaf's snapshot was resident — the working set is never fully shed. The
+    // floor is the irreducible warm set, honestly: the app eviction holds the cap
+    // down to the visible content, it does NOT drive VRAM to zero.
+    assert!(
+        min_visible_snapshot_est > 0,
+        "(c) the warm working set survives: a visible leaf's snapshot is always resident (floor is the warm set, not zero)"
     );
 }

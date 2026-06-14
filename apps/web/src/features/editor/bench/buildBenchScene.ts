@@ -31,6 +31,7 @@ export type BenchSceneId =
   | 'rects-50k'
   | 'text-5k'
   | 'effects-2k'
+  | 'instances-1k'
   | 'flat-100k'
   | 'real-file';
 
@@ -447,12 +448,83 @@ function buildRealFile(graph: SceneGraph, seed = 7): void {
   });
 }
 
+/**
+ * S8 `instances-1k` — the COMPONENT-INSTANCE stress scene (8d.3 coverage). A band
+ * of `VARIANT_COUNT` (20) component sets — each a componentSet frame holding one
+ * variant frame + a colored child rect — followed by `INSTANCE_COUNT` (1000)
+ * instances spread across a wide grid, round-robin referencing the variants. The
+ * spread is the point: panning the camera across the grid brings instances in and
+ * out of view, so their zoom-stepped variant snapshots bake on first view, blit on
+ * warm pan, and evict when scrolled far off-screen — the only bench scene that
+ * exercises the instance-snapshot subsystem (every other scene has `inst_est == 0`).
+ * Deterministic: a single seeded LCG drives every variant fill, fixed coordinates
+ * everywhere else, fixed round-robin instance→variant mapping. ~1k instances + 20
+ * sets × 3 nodes = ~1060 nodes → fast to generate.
+ */
+function buildInstances(graph: SceneGraph, seed = 8): void {
+  const rnd = lcg(seed);
+  const VARIANT_COUNT = 20;
+  const INSTANCE_COUNT = 1000;
+  const INSTANCE_COLS = 40; // 1000 / 40 = 25 rows, spread wide so panning crosses them
+  const INSTANCE_PITCH = 200; // world units between instance origins
+
+  // Per-variant set id + variant id, filled by the set-creation loop and read by
+  // the instance loop (instances reference both via the `instance` component).
+  const setIds: string[] = [];
+  const variantIds: string[] = [];
+
+  graph.batchUpdate(() => {
+    // The component sets live in a fixed band ABOVE the instance grid (negative y),
+    // so the instance grid itself starts at the world origin.
+    for (let v = 0; v < VARIANT_COUNT; v++) {
+      const set = createNode('frame', {
+        transform: { x: v * 180, y: -260, width: 140, height: 120 },
+        children: {},
+      });
+      graph.addNode(set, null);
+      graph.updateComponent(set.id, 'component', { isComponent: true });
+
+      const variant = createNode('frame', {
+        transform: { x: 0, y: 0, width: 120, height: 100 },
+        children: {},
+      });
+      graph.addNode(variant, set.id);
+      graph.updateComponent(variant.id, 'component', { isComponent: true });
+      graph.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+
+      const variantChild = createNode('rect', {
+        transform: { x: 10, y: 10, width: 100, height: 80 },
+        fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
+      });
+      graph.addNode(variantChild, variant.id);
+
+      setIds.push(set.id);
+      variantIds.push(variant.id);
+    }
+
+    for (let i = 0; i < INSTANCE_COUNT; i++) {
+      const v = i % VARIANT_COUNT;
+      const instance = createNode('frame', {
+        transform: {
+          x: (i % INSTANCE_COLS) * INSTANCE_PITCH,
+          y: Math.floor(i / INSTANCE_COLS) * INSTANCE_PITCH,
+          width: 120,
+          height: 100,
+        },
+        instance: { mainComponentId: setIds[v], activeVariantId: variantIds[v] },
+      });
+      graph.addNode(instance, null);
+    }
+  });
+}
+
 export const BENCH_SCENES: Record<BenchSceneId, (graph: SceneGraph) => void> = {
   'mixed-1k': (g) => buildMixed(g, 1000),
   'mixed-10k': (g) => buildMixed(g, 10000),
   'rects-50k': (g) => buildRects(g, 50000),
   'text-5k': (g) => buildText(g, 5000),
   'effects-2k': (g) => buildEffects(g, 2000),
+  'instances-1k': (g) => buildInstances(g),
   'flat-100k': (g) => buildRects(g, 100000),
   'real-file': (g) => buildRealFile(g),
 };

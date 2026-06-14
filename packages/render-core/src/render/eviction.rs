@@ -21,9 +21,13 @@
 //                                      re-snapshots on next reference), so safe.
 //   3. Cold IMAGE textures          — drop the GPU texture, KEEP the decoded CPU
 //                                      source (cheap re-upload, no re-decode).
-//   4. Off-screen LEVEL-2 layers    — DON'T exist until 8d; a clearly-marked
-//                                      no-op hook so 8d slots in without
-//                                      reshuffling the order.
+//   4. Off-screen cold EFFECT-LEAF snapshots — re-bakeable (the effect-leaf bake
+//                                      pre-pass re-snapshots on next reference), so
+//                                      safe. The 8d.1 effect-leaf cache lives in the
+//                                      same unified SnapshotPool as the variant
+//                                      snapshots (slot 2); this slot sheds its
+//                                      COLD-LRU entries. When 8d.2a adds level-2
+//                                      layer caching it shares this pool + slot.
 //   5. Near-viewport static snapshots — the last app resort before the Skia
 //                                      backstop (currently same mechanism as 2,
 //                                      relaxing the cold filter once 1–4 didn't
@@ -44,8 +48,9 @@ use crate::tiles::grid::{world_to_tiles, Bounds, Tile, TileRange};
 
 /// The pools 8b.2 sheds, in eviction PRIORITY ORDER (lowest value first). The
 /// driver walks these in `enum` order; a future pool slots in by adding a
-/// variant at its priority position. `Level2Layers` is the 8d hook — it has no
-/// backing store yet, so evicting it is a no-op (documented below).
+/// variant at its priority position. `Level2Layers` now sheds the 8d.1 effect-leaf
+/// snapshots (the name is kept because 8d.2a's level-2 layers will share this
+/// pool + slot); the slot's eviction does REAL work today.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EvictPool {
     /// (1) Cold off-screen tiles — shed beyond the tile pool's own farthest-view
@@ -55,7 +60,9 @@ pub enum EvictPool {
     ColdInstances,
     /// (3) Cold image textures — drop the GPU texture, keep the CPU source.
     ColdImages,
-    /// (4) Off-screen level-2 layers — 8d hook, no-op until that store exists.
+    /// (4) Off-screen cold EFFECT-LEAF snapshots (8d.1) — re-bakeable on next
+    /// reference, shed LRU-oldest first. Future 8d.2a level-2 layers share this
+    /// slot, hence the name.
     Level2Layers,
     /// (5) Near-viewport static snapshots — last app resort before the Skia
     /// backstop. Today: relax the instance-snapshot cold filter to ANY snapshot.
