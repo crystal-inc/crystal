@@ -1434,12 +1434,15 @@ fn update_lod_flags(state: &mut RenderState) {
         state.bake_factors.remove(&tile);
         state.textures.remove(tile);
     }
-    // 8d.1: a shadows-on↔off flip changes whether an effect leaf paints its
-    // shadows, so every baked effect-leaf snapshot is stale — clear the pool. The
-    // next render re-bakes the eligible visible leaves against the new flag (or, if
-    // shadows are now off, `bake_effect_leaves` early-returns and the live path
-    // paints shadow-free).
-    state.snapshot_pool.clear();
+    // 8d.1: a shadows-on↔off (or solid-fill) flip changes whether an effect leaf
+    // paints its shadows / gradient, so every baked effect-leaf snapshot is stale —
+    // drop them. The next render re-bakes the eligible visible leaves against the
+    // new flag (or, if shadows are now off, `bake_effect_leaves` early-returns and
+    // the live path paints shadow-free). #1 M3: clear ONLY the effect-leaf
+    // snapshots — VARIANT snapshots don't depend on the text / shadow / fill LOD
+    // flags, so dropping them here was pure over-eviction (an extra re-bake storm
+    // next far-zoom frame). A variant's own zoom-step re-bake handles its sharpness.
+    state.snapshot_pool.clear_effect_leaves();
 }
 
 fn invalidate_text_tiles_for_family(state: &mut RenderState, family_alias: &str) {
@@ -1551,13 +1554,14 @@ fn decode_referenced_assets(state: &mut RenderState) -> Vec<DeferredDecode> {
     let scale = state.viewport.scale;
     let dpr = state.viewport.dpr;
     let mut footprints: AssetFootprints = AssetFootprints::new();
-    for id in state.pool.ids() {
+    // Iterate ONLY the image-node bucket (TRUE O(changed)): the working set is the
+    // scene's image nodes, never the whole pool. Collected first so the immutable
+    // bucket borrow doesn't overlap the per-id `world_aabb` borrows below.
+    let image_ids: Vec<u32> = state.pool.image_ids().collect();
+    for id in image_ids {
         let Some(shape) = state.pool.get(id) else {
             continue;
         };
-        if !matches!(shape.kind, Kind::Image) {
-            continue;
-        }
         let Some(image_ref) = shape.image.as_ref() else {
             continue;
         };
@@ -1690,27 +1694,36 @@ fn node_overlaps_range(
 /// Falls back to a CPU mipmap build then the raw raster so a GPU-upload failure
 /// still yields *a* texture (the gate degrades, never breaks). Returns the
 /// uploaded image (or `None` on total failure).
+/// Upload `raster` to a GPU texture at the requested mip mode, returning the
+/// uploaded image AND whether a mip chain was ACTUALLY attached. The final
+/// fallback path uploads the chainless raster as-is, so even with `want_mip` it
+/// produces a NON-mipmapped texture — the returned bool reflects the real upload,
+/// not the request, so the caller's `mipmapped` flag + VRAM estimate stay honest
+/// (#1 M2). `(None, _)` only when every path failed (never, given the clone
+/// fallback); `(Some(img), false)` = uploaded without mips.
 fn upload_raster(
     raster: &Image,
     ctx: &mut gpu::DirectContext,
     want_mip: bool,
-) -> Option<Image> {
+) -> (Option<Image>, bool) {
     let mipmapped = if want_mip {
         gpu::Mipmapped::Yes
     } else {
         gpu::Mipmapped::No
     };
-    raster
-        .new_texture_image(ctx, mipmapped)
-        .or_else(|| {
-            // CPU fallback only carries mips when we asked for them.
-            if want_mip {
-                raster.with_default_mipmaps()
-            } else {
-                None
-            }
-        })
-        .or_else(|| Some(raster.clone()))
+    // GPU upload at the requested mode: mips are attached iff we asked for them.
+    if let Some(img) = raster.new_texture_image(ctx, mipmapped) {
+        return (Some(img), want_mip);
+    }
+    // CPU fallback only carries mips when we asked for them.
+    if want_mip {
+        if let Some(img) = raster.with_default_mipmaps() {
+            return (Some(img), true);
+        }
+    }
+    // Last resort: the chainless raster itself — NO mip chain, regardless of the
+    // request. Report `false` so the flag/estimate don't claim mips that aren't there.
+    (Some(raster.clone()), false)
 }
 
 /// Ensure an asset's GPU texture is resident at the mip mode the 8e.1 GATE wants
@@ -1764,10 +1777,13 @@ fn ensure_asset_uploaded(
     }
 
     // (Re)upload at the gated mode — from the retained raster, so a re-upload
-    // after eviction OR a mode flip never re-decodes.
+    // after eviction OR a mode flip never re-decodes. The mipmapped flag comes from
+    // whether the upload ACTUALLY attached a mip chain (the clone-fallback path
+    // uploads chainless even with `want_mip`), not from the request (#1 M2).
     let src = src.clone();
-    entry.gpu_texture = upload_raster(&src, ctx, want_mip);
-    entry.mipmapped = want_mip && entry.gpu_texture.is_some();
+    let (texture, mipped) = upload_raster(&src, ctx, want_mip);
+    entry.gpu_texture = texture;
+    entry.mipmapped = mipped && entry.gpu_texture.is_some();
 }
 
 /// VARIANT-SNAPSHOT PRE-PASS (C.7 + ZOOM-STEPPED 8d.3): walk the pool for
@@ -1870,13 +1886,13 @@ fn snapshot_referenced_variants(
     // (un-stamped, ages out under pressure) until an instance scrolls on-screen.
     let (_, interest) = visible_interest_rects(&state.viewport);
     let scale = state.viewport.scale;
-    let visible_variants: std::collections::HashSet<u32> = state
-        .pool
-        .ids()
-        .filter_map(|id| state.pool.get(id).map(|s| (id, s)))
-        .filter(|(_, s)| matches!(s.kind, Kind::Instance))
-        .filter(|(id, _)| node_overlaps_range(&state.pool, &state.modifiers, *id, interest, scale, dpr))
-        .filter_map(|(_, s)| s.instance_variant)
+    // Iterate ONLY the instance-node bucket (TRUE O(changed)) — same working set as
+    // `referenced_variant_ids`, gated to the visible/interest ring here.
+    let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
+    let visible_variants: std::collections::HashSet<u32> = instance_ids
+        .into_iter()
+        .filter(|&id| node_overlaps_range(&state.pool, &state.modifiers, id, interest, scale, dpr))
+        .filter_map(|id| state.pool.get(id).and_then(|s| s.instance_variant))
         .collect();
 
     for variant_id in referenced {
@@ -2026,7 +2042,9 @@ fn bake_effect_leaves(state: &mut RenderState) -> std::collections::HashMap<u32,
         let band_scale = ZOOM_LADDER[state.baked_step.min(ZOOM_LADDER.len() - 1)];
         let step = stepped_snapshot_step(band_scale, dpr);
         let frame = state.frame_counter;
-        let referenced: Vec<u32> = state.pool.ids().collect();
+        // Only effect-bearing nodes can have an effect-leaf snapshot — iterate the
+        // bucket, not the whole pool (TRUE O(changed)).
+        let referenced: Vec<u32> = state.pool.effect_node_ids().collect();
         for id in referenced {
             if state
                 .snapshot_pool
@@ -2078,7 +2096,12 @@ fn bake_effect_leaves(state: &mut RenderState) -> std::collections::HashMap<u32,
     let live_factor = scale * dpr;
     let mut candidates: Vec<u32> = Vec::new();
     let mut too_small: Vec<u32> = Vec::new();
-    for id in state.pool.ids() {
+    // Iterate ONLY the effect-node bucket (TRUE O(changed)): a node with no visible
+    // effect can never be an effect-leaf candidate, so scanning the whole pool was
+    // pure waste. `should_cache_effect_leaf` still applies the FULL eligibility per
+    // bucketed node (the bucket is a superset of that predicate).
+    let effect_ids: Vec<u32> = state.pool.effect_node_ids().collect();
+    for id in effect_ids {
         let Some(s) = state.pool.get(id) else { continue };
         if !should_cache_effect_leaf(s, &state.pool, &state.modifiers) {
             continue;
@@ -2222,11 +2245,12 @@ fn layout_text_nodes(state: &mut RenderState) {
     // stroke rides the node's text version (`version_of` bumps on any node edit,
     // incl. a stroke change), so the existing staleness key already re-lays-out
     // when the stroke changes — no extra key needed.
+    // Iterate ONLY the text-node bucket (TRUE O(changed)): a realistic doc with a
+    // handful of text nodes among 100k shapes lays out in O(text), never O(scene).
     let jobs: Vec<(u32, u64, f32, f32, Option<TextStroke>)> = state
         .pool
-        .ids()
+        .text_ids()
         .filter_map(|id| state.pool.get(id).map(|s| (id, s)))
-        .filter(|(_, s)| matches!(s.kind, Kind::Text))
         .filter(|(_, s)| s.text.is_some())
         // The EFFECTIVE layout width (auto-resize aware), not the raw box width:
         // auto-width nodes hug content (lay out unbounded). Keying staleness on

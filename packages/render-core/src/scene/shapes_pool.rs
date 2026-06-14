@@ -191,6 +191,23 @@ pub struct ShapesPool {
     image_count: usize,
     instance_count: usize,
     effect_node_count: usize,
+    // PER-KIND/PER-FEATURE ID BUCKETS (8 round-1 perf: TRUE O(changed) idle pre-pass).
+    // The counts above answer "does the scene have ANY node of this category?" in O(1)
+    // — but when the answer is yes, the pre-pass still needed `pool.ids()` (whole-pool
+    // scan) to FIND the (usually small) working set every frame. These buckets hold the
+    // exact LIVE id set per category so a pre-pass iterates ONLY its kind's nodes:
+    // `text_ids` drives `layout_text_nodes`, `image_ids` drives `decode_referenced_
+    // assets`, `instance_ids` drives `referenced_variant_ids`/`snapshot_referenced_
+    // variants`, `effect_node_ids` (shapes with ≥1 visible effect) drives
+    // `bake_effect_leaves`. Maintained at the SAME sites as the counts (`adjust_buckets`
+    // mirrors `adjust_counts` 1:1), so an in-place kind flip MOVES the id between
+    // buckets and a recursive remove drops it from its bucket — the bucket must stay
+    // EXACT (a missed text id = unlaid-out text = visual bug). A `HashSet<u32>` so the
+    // pre-passes get O(bucket) iteration and the maintenance is O(1) per id.
+    text_ids: HashSet<u32>,
+    image_ids: HashSet<u32>,
+    instance_ids: HashSet<u32>,
+    effect_node_ids: HashSet<u32>,
 }
 
 /// Whether a shape carries at least one visible effect (the cheap predicate the
@@ -213,6 +230,10 @@ impl ShapesPool {
             image_count: 0,
             instance_count: 0,
             effect_node_count: 0,
+            text_ids: HashSet::new(),
+            image_ids: HashSet::new(),
+            instance_ids: HashSet::new(),
+            effect_node_ids: HashSet::new(),
         }
     }
 
@@ -235,6 +256,30 @@ impl ShapesPool {
     /// Live count of shapes carrying ≥1 visible effect — gates `bake_effect_leaves`.
     pub fn effect_node_count(&self) -> usize {
         self.effect_node_count
+    }
+
+    /// Live `Kind::Text` ids — the working set `layout_text_nodes` iterates
+    /// (TRUE O(changed): only the text nodes, never the whole pool).
+    pub fn text_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.text_ids.iter().copied()
+    }
+
+    /// Live `Kind::Image` ids — the working set `decode_referenced_assets` iterates.
+    pub fn image_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.image_ids.iter().copied()
+    }
+
+    /// Live `Kind::Instance` ids — the working set `referenced_variant_ids` /
+    /// `snapshot_referenced_variants` iterate.
+    pub fn instance_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.instance_ids.iter().copied()
+    }
+
+    /// Live ids carrying ≥1 visible effect — the working set `bake_effect_leaves`
+    /// iterates (a superset of the full `should_cache_effect_leaf` eligibility,
+    /// which the bake pre-pass still applies per node).
+    pub fn effect_node_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.effect_node_ids.iter().copied()
     }
 
     /// Add (`+1`) or remove (`-1`) one shape's contribution to the per-kind /
@@ -260,6 +305,36 @@ impl ShapesPool {
         }
         if has_effect {
             apply(&mut self.effect_node_count);
+        }
+    }
+
+    /// Insert (`delta > 0`) or remove (`delta < 0`) `id` from the per-kind /
+    /// per-feature id BUCKETS — the EXACT twin of `adjust_counts`, called at the
+    /// same sites with the same `(kind, has_effect, delta)` so the buckets stay in
+    /// lockstep with the counts. A kind flip removes `id` from the OLD bucket
+    /// (old-state `-1`) before adding it to the NEW one (new-state `+1`); a remove
+    /// drops it. The effect bucket is keyed on `has_effect`, not kind, so a node can
+    /// be in BOTH a kind bucket and the effect bucket simultaneously.
+    fn adjust_buckets(&mut self, id: u32, kind: &Kind, has_effect: bool, delta: isize) {
+        let bucket = match kind {
+            Kind::Text => Some(&mut self.text_ids),
+            Kind::Image => Some(&mut self.image_ids),
+            Kind::Instance => Some(&mut self.instance_ids),
+            _ => None,
+        };
+        if let Some(set) = bucket {
+            if delta > 0 {
+                set.insert(id);
+            } else {
+                set.remove(&id);
+            }
+        }
+        if has_effect {
+            if delta > 0 {
+                self.effect_node_ids.insert(id);
+            } else {
+                self.effect_node_ids.remove(&id);
+            }
         }
     }
 
@@ -384,10 +459,17 @@ impl ShapesPool {
             let new_kind = shape.kind.clone();
             let new_has_effect = has_visible_effect(&shape);
             let old = std::mem::replace(&mut self.shapes[idx], shape);
-            self.adjust_counts(&old.kind, has_visible_effect(&old), -1);
+            let old_kind = old.kind.clone();
+            let old_has_effect = has_visible_effect(&old);
+            self.adjust_counts(&old_kind, old_has_effect, -1);
             self.adjust_counts(&new_kind, new_has_effect, 1);
+            self.adjust_buckets(id, &old_kind, old_has_effect, -1);
+            self.adjust_buckets(id, &new_kind, new_has_effect, 1);
         } else {
-            self.adjust_counts(&shape.kind, has_visible_effect(&shape), 1);
+            let ins_kind = shape.kind.clone();
+            let ins_has_effect = has_visible_effect(&shape);
+            self.adjust_counts(&ins_kind, ins_has_effect, 1);
+            self.adjust_buckets(id, &ins_kind, ins_has_effect, 1);
             let idx = self.shapes.len();
             self.shapes.push(shape);
             self.id_to_idx.insert(id, idx);
@@ -460,6 +542,10 @@ impl ShapesPool {
         self.image_count = 0;
         self.instance_count = 0;
         self.effect_node_count = 0;
+        self.text_ids.clear();
+        self.image_ids.clear();
+        self.instance_ids.clear();
+        self.effect_node_ids.clear();
     }
 
     /// Remove a single id from the dense Vec, keeping `id_to_idx` consistent via
@@ -471,10 +557,12 @@ impl ShapesPool {
         let Some(idx) = self.id_to_idx.remove(&id) else {
             return;
         };
-        // Drop this shape's contribution to the per-kind / per-feature counts.
+        // Drop this shape's contribution to the per-kind / per-feature counts +
+        // buckets (both in lockstep — the bucket must never retain a removed id).
         let victim = &self.shapes[idx];
         let (vkind, vhas_effect) = (victim.kind.clone(), has_visible_effect(victim));
         self.adjust_counts(&vkind, vhas_effect, -1);
+        self.adjust_buckets(id, &vkind, vhas_effect, -1);
         let last = self.shapes.len() - 1;
         self.shapes.swap_remove(idx);
         if idx != last {
@@ -617,6 +705,122 @@ mod tests {
         assert_eq!(pool.image_count(), 0);
         assert_eq!(pool.instance_count(), 0);
         assert_eq!(pool.effect_node_count(), 0);
+    }
+
+    /// Collect a bucket into a sorted Vec so tests can assert exact membership.
+    fn sorted(ids: impl Iterator<Item = u32>) -> Vec<u32> {
+        let mut v: Vec<u32> = ids.collect();
+        v.sort_unstable();
+        v
+    }
+
+    #[test]
+    fn per_kind_buckets_track_insert_and_remove() {
+        let mut pool = ShapesPool::new();
+        assert_eq!(sorted(pool.text_ids()), Vec::<u32>::new());
+
+        pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
+        pool.upsert(kind_shape(2, ROOT_PARENT, Kind::Image));
+        pool.upsert(kind_shape(3, ROOT_PARENT, Kind::Instance));
+        pool.upsert(kind_shape(4, ROOT_PARENT, Kind::Rect)); // not bucketed
+        assert_eq!(sorted(pool.text_ids()), vec![1]);
+        assert_eq!(sorted(pool.image_ids()), vec![2]);
+        assert_eq!(sorted(pool.instance_ids()), vec![3]);
+
+        pool.remove(2);
+        assert_eq!(sorted(pool.image_ids()), Vec::<u32>::new());
+        assert_eq!(sorted(pool.text_ids()), vec![1]);
+        assert_eq!(sorted(pool.instance_ids()), vec![3]);
+    }
+
+    #[test]
+    fn in_place_kind_flip_moves_id_between_buckets() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
+        assert_eq!(sorted(pool.text_ids()), vec![1]);
+        assert_eq!(sorted(pool.image_ids()), Vec::<u32>::new());
+        // Flip the SAME id from text → image: it must LEAVE text and ENTER image,
+        // never appear in both (the bucket-exactness invariant).
+        pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Image));
+        assert_eq!(sorted(pool.text_ids()), Vec::<u32>::new());
+        assert_eq!(sorted(pool.image_ids()), vec![1]);
+    }
+
+    #[test]
+    fn effect_node_bucket_tracks_visible_effects() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(effect_shape(1, ROOT_PARENT, true));
+        pool.upsert(effect_shape(2, ROOT_PARENT, false)); // invisible — not bucketed
+        assert_eq!(sorted(pool.effect_node_ids()), vec![1]);
+
+        // Flip node 1's effect to invisible in place → leaves the bucket.
+        pool.upsert(effect_shape(1, ROOT_PARENT, false));
+        assert_eq!(sorted(pool.effect_node_ids()), Vec::<u32>::new());
+
+        // Flip node 2's effect to visible in place → enters the bucket.
+        pool.upsert(effect_shape(2, ROOT_PARENT, true));
+        assert_eq!(sorted(pool.effect_node_ids()), vec![2]);
+
+        pool.remove(2);
+        assert_eq!(sorted(pool.effect_node_ids()), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn buckets_clear_resets_membership() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
+        pool.upsert(kind_shape(2, ROOT_PARENT, Kind::Image));
+        pool.upsert(effect_shape(3, ROOT_PARENT, true));
+        pool.clear();
+        assert_eq!(sorted(pool.text_ids()), Vec::<u32>::new());
+        assert_eq!(sorted(pool.image_ids()), Vec::<u32>::new());
+        assert_eq!(sorted(pool.instance_ids()), Vec::<u32>::new());
+        assert_eq!(sorted(pool.effect_node_ids()), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn recursive_remove_drops_descendants_from_buckets() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Frame));
+        pool.upsert(kind_shape(2, 1, Kind::Text));
+        pool.upsert(kind_shape(3, 2, Kind::Image));
+        assert_eq!(sorted(pool.text_ids()), vec![2]);
+        assert_eq!(sorted(pool.image_ids()), vec![3]);
+        // Removing the frame cascades — descendants must leave their buckets too.
+        pool.remove(1);
+        assert_eq!(sorted(pool.text_ids()), Vec::<u32>::new());
+        assert_eq!(sorted(pool.image_ids()), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn bucket_count_parity_holds_across_mixed_mutations() {
+        // The buckets must stay an EXACT cardinality match for the counts at all
+        // times — the count is the O(1) gate, the bucket is its working set.
+        let mut pool = ShapesPool::new();
+        pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
+        pool.upsert(kind_shape(2, ROOT_PARENT, Kind::Text));
+        pool.upsert(kind_shape(3, ROOT_PARENT, Kind::Image));
+        pool.upsert(effect_shape(4, ROOT_PARENT, true));
+        // A node that is BOTH an image kind AND carries a visible effect lands in
+        // two buckets — count parity must still hold for each independently.
+        let mut img_fx = kind_shape(5, ROOT_PARENT, Kind::Image);
+        img_fx.effects = effect_shape(0, 0, true).effects;
+        pool.upsert(img_fx);
+
+        let check = |p: &ShapesPool| {
+            assert_eq!(p.text_ids().count(), p.text_count());
+            assert_eq!(p.image_ids().count(), p.image_count());
+            assert_eq!(p.instance_ids().count(), p.instance_count());
+            assert_eq!(p.effect_node_ids().count(), p.effect_node_count());
+        };
+        check(&pool);
+
+        pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Instance)); // flip text → instance
+        check(&pool);
+        pool.remove(3);
+        check(&pool);
+        pool.upsert(effect_shape(4, ROOT_PARENT, false)); // effect off
+        check(&pool);
     }
 
     #[test]
