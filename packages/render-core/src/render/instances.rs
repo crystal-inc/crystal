@@ -40,7 +40,6 @@ use std::collections::HashSet;
 use skia_safe::{Canvas, Image, Matrix, Paint, Rect, SamplingOptions};
 
 use crate::render::snapshot_cache::MAX_SNAPSHOT_TEXTURE_PX;
-use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::ShapesPool;
 
 /// The largest snapshot surface dimension (device px). A variant whose `box ×
@@ -178,9 +177,10 @@ pub fn snapshot_factor_stepped(w: f32, h: f32, step: f32) -> Option<(f32, i32, i
 /// shared across them (TS parity: one texture per variant). Ctx-agnostic so the
 /// `wasm_api` snapshot pre-pass and unit tests share the same collection logic.
 pub fn referenced_variant_ids(pool: &ShapesPool) -> HashSet<u32> {
-    pool.ids()
+    // Iterate ONLY the instance-node bucket (TRUE O(changed)): the working set is
+    // the scene's instances, never the whole pool.
+    pool.instance_ids()
         .filter_map(|id| pool.get(id))
-        .filter(|s| matches!(s.kind, Kind::Instance))
         .filter_map(|s| s.instance_variant)
         .collect()
 }
@@ -218,7 +218,7 @@ pub fn invalidated_variant_ids(pool: &ShapesPool, touched: &[u32]) -> HashSet<u3
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::shape::Shape;
+    use crate::scene::shape::{Kind, Shape};
     use skia_safe::{surfaces, Color, Surface};
 
     fn paint_to_surface(

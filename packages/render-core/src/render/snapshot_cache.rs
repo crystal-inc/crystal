@@ -282,11 +282,29 @@ impl SnapshotPool {
             .sum()
     }
 
-    /// Drop EVERY cached snapshot (a BULK delta / full LOD flip). Resets the byte
-    /// accounting.
+    /// Drop EVERY cached snapshot (a BULK delta). Resets the byte accounting.
     pub fn clear(&mut self) {
         self.entries.clear();
         self.bytes = 0;
+    }
+
+    /// Drop every `SnapshotKey::EffectLeaf(_)` entry, leaving `Variant` entries
+    /// intact (#1 M3). A shadows / solid-fill LOD flip stales effect-leaf snapshots
+    /// (they bake those layers in), but variant snapshots don't depend on those
+    /// flags — clearing them too is pure over-eviction. Keeps the byte accounting
+    /// in lockstep.
+    pub fn clear_effect_leaves(&mut self) {
+        let drop: Vec<SnapshotKey> = self
+            .entries
+            .keys()
+            .filter(|k| matches!(k, SnapshotKey::EffectLeaf(_)))
+            .copied()
+            .collect();
+        for key in drop {
+            if let Some(old) = self.entries.remove(&key) {
+                self.bytes -= old.bytes;
+            }
+        }
     }
 
     /// Evict snapshots LRU-oldest-first until at least `need` bytes are freed (or
@@ -563,6 +581,26 @@ mod tests {
         assert!(!pool.is_valid(SnapshotKey::Variant(2), 1.0, 0), "unreferenced variant dropped");
         assert!(pool.is_valid(SnapshotKey::EffectLeaf(3), 1.0, 0), "effect leaf untouched");
         assert_eq!(pool.byte_usage(), 10 * 10 * 4 * 2, "byte accounting tracks the drop");
+    }
+
+    #[test]
+    fn clear_effect_leaves_drops_only_effect_leaves() {
+        // A LOD flip drops effect-leaf snapshots (they bake shadow / fill layers in)
+        // but must LEAVE variant snapshots intact (they don't depend on those flags).
+        let mut pool = SnapshotPool::new();
+        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 1, || {
+            Some(solid_snapshot(10, 10, Color::RED))
+        });
+        pool.get_or_bake(SnapshotKey::EffectLeaf(2), 1.0, 0, 1, || {
+            Some(solid_snapshot(10, 10, Color::BLUE))
+        });
+        pool.clear_effect_leaves();
+        assert!(pool.is_valid(SnapshotKey::Variant(1), 1.0, 0), "variant snapshot kept");
+        assert!(
+            !pool.is_valid(SnapshotKey::EffectLeaf(2), 1.0, 0),
+            "effect-leaf snapshot dropped"
+        );
+        assert_eq!(pool.byte_usage(), 10 * 10 * 4, "byte accounting tracks the drop");
     }
 
     #[test]
