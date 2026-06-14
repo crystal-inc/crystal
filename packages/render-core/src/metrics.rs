@@ -162,6 +162,12 @@ pub struct VramReport {
     /// `w × h × 4 × 1.33` (the ×1.33 accounts for the mip chain attached at
     /// decode).
     pub image_est: usize,
+    /// Attributed effect-leaf snapshot bytes (8d.1): the unified `SnapshotPool`'s
+    /// `byte_usage()` (Σ over cached effect-leaf snapshots of `padded_w·step ×
+    /// padded_h·step × 4`). Part of `resource_bytes` (the snapshots are
+    /// `Budgeted::Yes` GPU surfaces); this is the attributed split, mirroring
+    /// `tile_est` / `instance_est`.
+    pub snapshot_est: usize,
     /// DIAGNOSTIC residual: `resource_bytes − (tile + instance + image)`,
     /// clamped at 0. A rough proxy for the text-atlas + Skia-internal share.
     /// MAY be 0 when the known pools over-estimate vs Skia's packing — never
