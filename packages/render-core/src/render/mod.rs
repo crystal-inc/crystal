@@ -12,6 +12,10 @@ pub mod chrome;
 // THROWAWAY phase-7 GATE-7 chrome-pass spike (screen-space selection chrome).
 pub mod chrome_spike;
 pub mod effects;
+// Cross-target render engine: the `RenderState` struct + the tiled/cached render
+// loop. Constructed by the emscripten shim (web) AND a native bench (Metal) over
+// an already-created `DirectContext` + target `Surface` + injected `Clock`.
+pub mod engine;
 mod frame;
 pub mod geometry;
 pub mod images;
@@ -25,6 +29,7 @@ pub mod text;
 pub mod text_spike;
 
 pub use chrome::paint_chrome;
+pub use engine::RenderState;
 pub use frame::{run_frame, run_reindex, Clock, FrameType};
 pub use images::{draw_image, EmptyImageProvider, ImageProvider};
 pub use instances::{
