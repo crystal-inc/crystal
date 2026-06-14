@@ -115,15 +115,23 @@ pub fn fits_cap(padded_w: f32, padded_h: f32, step: f32) -> bool {
 }
 
 /// The key identifying a cached snapshot. One variant per consumer of the unified
-/// pool (decision 2): effect leaves today; level-2 layers (8d.2a) and instances
-/// (8d.3) add their own variants. Keeping them in ONE enum keyed map is what makes
-/// the pool a single budgeted allocator rather than three independent maps.
+/// pool (decision 2): effect leaves (8d.1) and instance/component variants (8d.3);
+/// level-2 layers (8d.2a) add their own. Keeping them in ONE enum keyed map is what
+/// makes the pool a single budgeted allocator rather than three independent maps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SnapshotKey {
     /// An effect-bearing LEAF node's baked shape+effects (8d.1). Keyed by node id;
     /// content staleness is a SEPARATE `content_version` on the entry (see
     /// `get_or_bake`), so a geometry/fill/effect edit re-bakes without a key change.
     EffectLeaf(u32),
+    /// A component VARIANT's baked subtree snapshot (8d.3). Keyed by the interned
+    /// variant id an instance's `instance_variant` references — so distinct
+    /// instances of ONE variant SHARE a single snapshot (TS parity: one texture per
+    /// variant). Content staleness is driven by `apply_deltas` invalidating the key
+    /// when the variant OR any descendant is touched (ancestor-walk via
+    /// `invalidated_variant_ids`), so the `content_version` stays a constant 0 — the
+    /// `step` (zoom band) is the re-bake key (a zoom-step crossing bakes sharper).
+    Variant(u32),
 }
 
 /// One cached snapshot: the baked GPU `Image`, the device `step` it was baked at
@@ -236,12 +244,42 @@ impl SnapshotPool {
     }
 
     /// Drop the cached snapshot for `key` (a content-change invalidation). No-op
-    /// when absent. The delta-apply touched-set drives this for effect leaves —
-    /// exactly like `invalidate_instance_caches` drops a touched variant's snapshot.
+    /// when absent. The delta-apply touched-set drives this for effect leaves AND
+    /// variants — a touched leaf / a touched variant subtree drops its snapshot.
     pub fn invalidate(&mut self, key: SnapshotKey) {
         if let Some(old) = self.entries.remove(&key) {
             self.bytes -= old.bytes;
         }
+    }
+
+    /// Drop every `SnapshotKey::Variant(id)` entry whose id FAILS `keep` (8d.3) —
+    /// the pre-pass passes "is this variant still referenced by some instance?", so
+    /// a variant whose every instance was deleted / re-pointed drops in one pass.
+    /// `EffectLeaf` entries are untouched. Keeps the byte accounting in lockstep.
+    pub fn retain_variants(&mut self, keep: impl Fn(u32) -> bool) {
+        let drop: Vec<SnapshotKey> = self
+            .entries
+            .keys()
+            .filter(|k| matches!(k, SnapshotKey::Variant(id) if !keep(*id)))
+            .copied()
+            .collect();
+        for key in drop {
+            if let Some(old) = self.entries.remove(&key) {
+                self.bytes -= old.bytes;
+            }
+        }
+    }
+
+    /// Σ bytes of the `SnapshotKey::Variant` entries only (8d.3) — the attributed
+    /// instance-snapshot VRAM share. `byte_usage()` covers ALL keys (leaves +
+    /// variants); this splits out the variant portion so `vram_report` can keep
+    /// reporting `instance_est` without double-counting it under `snapshot_est`.
+    pub fn variant_byte_usage(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|(k, _)| matches!(k, SnapshotKey::Variant(_)))
+            .map(|(_, e)| e.bytes)
+            .sum()
     }
 
     /// Drop EVERY cached snapshot (a BULK delta / full LOD flip). Resets the byte
@@ -485,6 +523,67 @@ mod tests {
         assert!(!pool.is_valid(SnapshotKey::EffectLeaf(1), 1.0, 0));
         assert!(pool.is_valid(SnapshotKey::EffectLeaf(2), 1.0, 0));
         assert!(pool.is_valid(SnapshotKey::EffectLeaf(3), 1.0, 0));
+    }
+
+    #[test]
+    fn variant_and_effect_leaf_share_one_pool_with_split_byte_accounting() {
+        // 8d.3: both consumers allocate from ONE pool. `byte_usage()` covers BOTH;
+        // `variant_byte_usage()` is the variant share only (so VRAM isn't
+        // double-counted between `instance_est` and `snapshot_est`).
+        let mut pool = SnapshotPool::new();
+        pool.get_or_bake(SnapshotKey::EffectLeaf(1), 1.0, 0, 1, || {
+            Some(solid_snapshot(10, 10, Color::RED))
+        });
+        pool.get_or_bake(SnapshotKey::Variant(2), 1.0, 0, 1, || {
+            Some(solid_snapshot(20, 20, Color::BLUE))
+        });
+        assert_eq!(pool.byte_usage(), 10 * 10 * 4 + 20 * 20 * 4);
+        assert_eq!(pool.variant_byte_usage(), 20 * 20 * 4, "variant share only");
+        // The effect-leaf share = total − variant share (how `vram_report` splits).
+        assert_eq!(pool.byte_usage() - pool.variant_byte_usage(), 10 * 10 * 4);
+    }
+
+    #[test]
+    fn retain_variants_drops_unreferenced_variants_only() {
+        // A variant whose instances all left (keep → false) drops; a still-
+        // referenced variant AND every effect leaf are untouched.
+        let mut pool = SnapshotPool::new();
+        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 1, || {
+            Some(solid_snapshot(10, 10, Color::RED))
+        });
+        pool.get_or_bake(SnapshotKey::Variant(2), 1.0, 0, 1, || {
+            Some(solid_snapshot(10, 10, Color::BLUE))
+        });
+        pool.get_or_bake(SnapshotKey::EffectLeaf(3), 1.0, 0, 1, || {
+            Some(solid_snapshot(10, 10, Color::GREEN))
+        });
+        // Keep only variant 1; variant 2 is unreferenced.
+        pool.retain_variants(|id| id == 1);
+        assert!(pool.is_valid(SnapshotKey::Variant(1), 1.0, 0), "referenced variant kept");
+        assert!(!pool.is_valid(SnapshotKey::Variant(2), 1.0, 0), "unreferenced variant dropped");
+        assert!(pool.is_valid(SnapshotKey::EffectLeaf(3), 1.0, 0), "effect leaf untouched");
+        assert_eq!(pool.byte_usage(), 10 * 10 * 4 * 2, "byte accounting tracks the drop");
+    }
+
+    #[test]
+    fn evict_lru_keep_filter_protects_one_key_kind() {
+        // The eviction `keep` closure can protect effect leaves while shedding cold
+        // variants (the ColdInstances slot's filter) — proves the unified pool can
+        // evict per-key-kind for the cross-pool priority order.
+        let mut pool = SnapshotPool::new();
+        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 1, || {
+            Some(solid_snapshot(50, 50, Color::RED))
+        });
+        pool.get_or_bake(SnapshotKey::EffectLeaf(2), 1.0, 0, 1, || {
+            Some(solid_snapshot(50, 50, Color::BLUE))
+        });
+        // Evict cold variants only; keep all effect leaves. Frame past the stamps.
+        let (freed, dropped) =
+            pool.evict_lru(usize::MAX, |k| matches!(k, SnapshotKey::EffectLeaf(_)), 10);
+        assert_eq!(dropped, 1, "only the variant is a candidate");
+        assert_eq!(freed, 50 * 50 * 4);
+        assert!(!pool.is_valid(SnapshotKey::Variant(1), 1.0, 0), "cold variant shed");
+        assert!(pool.is_valid(SnapshotKey::EffectLeaf(2), 1.0, 0), "effect leaf protected");
     }
 
     #[test]

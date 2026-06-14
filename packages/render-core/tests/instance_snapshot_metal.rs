@@ -1,0 +1,311 @@
+//! Instance (component) snapshot integration test (phase 8d.3). Drives a real
+//! `RenderState` over an offscreen Metal surface with a hand-built variant +
+//! instances scene and asserts the zoom-stepped instance snapshot END-TO-END (the
+//! unit tests cover the pool + stepped factor + draw in isolation; this proves the
+//! wiring through `render`):
+//!
+//!   (a) COLD FRAME BAKES ONCE, SHARED — a variant referenced by TWO instances bakes
+//!       its subtree EXACTLY once (`instance_rebakes == 1`, N blits), and the cached
+//!       snapshot occupies VRAM (`instance_est > 0`).
+//!   (b) WARM IDLE IS A HIT — a second identical render re-bakes NOTHING
+//!       (`instance_rebakes == 0`); both instances blit the one cached snapshot.
+//!   (c) CONTENT CHANGE RE-BAKES — touching a variant DESCENDANT invalidates the
+//!       variant snapshot, so the next render re-bakes exactly it.
+//!   (d) ZOOM-STEPPED IS SHARPER — settling the zoom at a 2× band re-bakes the
+//!       variant at 2× the pixels (`instance_est` GROWS ~4×), so the zoomed-in
+//!       instance is sharp — the C.7 flat-1.0 blur is gone. The VRAM stays budgeted.
+//!
+//! Skipped (logged, not failed) on a headless box with no system-default Metal
+//! device, exactly like the golden/bench/eviction/effect-cache native tests.
+
+#![cfg(all(target_os = "macos", feature = "metal"))]
+
+use std::time::Instant;
+
+use objc2::rc::Retained;
+use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
+
+use skia_safe::{
+    gpu::{self, mtl, Budgeted, SurfaceOrigin},
+    AlphaType, ColorType, ImageInfo,
+};
+
+use render_core::budget::VramBudget;
+use render_core::delta::generated_layout_v2::{
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
+    KIND_FRAME, KIND_INSTANCE, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID,
+    OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y,
+    OFFSET__RESERVED, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+};
+use render_core::metrics::frame_metrics;
+use render_core::render::{Clock, RenderState, Viewport};
+
+/// Offscreen surface size (device px). Holds the variant + both instances at the
+/// origin so they're visible (the bake gate is visible-only).
+const SURFACE: i32 = 1024;
+
+struct InstantClock {
+    start: Instant,
+}
+impl Clock for InstantClock {
+    fn now_ms(&self) -> f64 {
+        self.start.elapsed().as_secs_f64() * 1000.0
+    }
+}
+
+/// The 64-byte CORE block for one node. `reserved` carries the interned variant id
+/// for `KIND_INSTANCE` (0 otherwise).
+#[allow(clippy::too_many_arguments)]
+fn core_bytes(
+    id: u32,
+    parent: u32,
+    kind: u8,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    mask: u16,
+    reserved: u32,
+) -> Vec<u8> {
+    let mut core = vec![0u8; UPSERT_CORE_SIZE];
+    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
+    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
+    core[OFFSET_KIND] = kind;
+    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
+    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
+    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
+    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
+    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
+    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
+    core[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&reserved.to_le_bytes());
+    core
+}
+
+/// One FILL item with a solid paint, count-prefixed.
+fn fills_section(rgba: u32) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(&1u16.to_le_bytes()); // count
+    b.push(1); // visible
+    b.push(BLEND_NORMAL);
+    b.extend_from_slice(&[0u8; 2]); // pad
+    b.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
+    b.push(PAINT_SOLID);
+    b.extend_from_slice(&rgba.to_le_bytes());
+    b
+}
+
+/// Append one UPSERT record (tag + CORE + sections) to `buf`.
+fn write_upsert(buf: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
+    buf.push(OP_UPSERT);
+    buf.extend_from_slice(&[0u8; 3]); // pad
+    buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
+    buf.extend_from_slice(core);
+    buf.extend_from_slice(sections);
+}
+
+fn bulk_header(count: u32) -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&count.to_le_bytes());
+    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    buf
+}
+
+const GREEN: u32 = 0x33CC66FF;
+const MAGENTA: u32 = 0xCC33CCFF;
+
+/// VARIANT id 10: a 100×100 green frame with a 40×40 magenta child rect (a sharp
+/// internal feature). Plus TWO instances (20, 21) of variant 10, placed apart so
+/// both fit in the 1024² viewport. The variant itself sits at the origin (it's
+/// drawn directly too, but the instances are what we assert about).
+fn variant_with_two_instances() -> Vec<u8> {
+    let mut buf = bulk_header(4);
+    let fmask = SECTION_BIT_FILLS;
+    // Variant frame 10 + magenta child 11.
+    write_upsert(
+        &mut buf,
+        &core_bytes(10, 0, KIND_FRAME, 0.0, 0.0, 100.0, 100.0, fmask, 0),
+        &fills_section(GREEN),
+    );
+    write_upsert(
+        &mut buf,
+        &core_bytes(11, 10, KIND_RECT, 50.0, 50.0, 40.0, 40.0, fmask, 0),
+        &fills_section(MAGENTA),
+    );
+    // Two instances of variant 10 (reserved = 10), apart.
+    write_upsert(
+        &mut buf,
+        &core_bytes(20, 0, KIND_INSTANCE, 200.0, 200.0, 100.0, 100.0, 0, 10),
+        &[],
+    );
+    write_upsert(
+        &mut buf,
+        &core_bytes(21, 0, KIND_INSTANCE, 400.0, 400.0, 100.0, 100.0, 0, 10),
+        &[],
+    );
+    buf
+}
+
+/// An INCREMENTAL delta that recolors the variant's magenta CHILD (id 11) to green
+/// — a content change in the variant SUBTREE, which must invalidate variant 10's
+/// snapshot so the next render re-bakes it.
+fn recolor_variant_child() -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&1u32.to_le_bytes()); // 1 record
+    buf.extend_from_slice(&0u16.to_le_bytes()); // incremental
+    write_upsert(
+        &mut buf,
+        &core_bytes(11, 10, KIND_RECT, 50.0, 50.0, 40.0, 40.0, SECTION_BIT_FILLS, 0),
+        &fills_section(GREEN),
+    );
+    buf
+}
+
+fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
+    let device = MTLCreateSystemDefaultDevice()?;
+    let command_queue = device.newCommandQueue()?;
+    let backend = unsafe {
+        mtl::BackendContext::new(
+            Retained::as_ptr(&device) as mtl::Handle,
+            Retained::as_ptr(&command_queue) as mtl::Handle,
+        )
+    };
+    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
+    let image_info = ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let surface = gpu::surfaces::render_target(
+        &mut ctx,
+        Budgeted::Yes,
+        &image_info,
+        None,
+        SurfaceOrigin::TopLeft,
+        None,
+        false,
+        None,
+    )?;
+    Some((ctx, surface))
+}
+
+/// Render once at the given scale, holding it fixed long enough to SETTLE so the
+/// debounced bake step is the band of `scale` (the snapshot pre-pass bakes only on
+/// a settled band). `SETTLE_FRAMES` is 4, so we drive a few identical viewport +
+/// render passes to cross the settle threshold and trigger the band re-tile.
+fn render_settled(state: &mut RenderState, scale: f32) {
+    let clock = InstantClock { start: Instant::now() };
+    for _ in 0..8 {
+        state.set_viewport(0.0, 0.0, scale, SURFACE as f32, SURFACE as f32, 1.0);
+        state.render(1000.0, &clock);
+    }
+}
+
+#[test]
+fn instance_snapshot_bakes_once_shared_and_rebakes_on_content_change() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("instance_snapshot: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    // Roomy cap so the snapshot is never evicted — this test isolates bake/hit.
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.apply_deltas(&variant_with_two_instances());
+
+    // (a) COLD FRAME: the variant referenced by TWO instances bakes EXACTLY ONCE
+    // (shared snapshot), and occupies VRAM. We render a single cold frame first
+    // (the first frame is allowed through the mid-sweep gate).
+    let clock = InstantClock { start: Instant::now() };
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    state.render(1000.0, &clock);
+    let cold = frame_metrics();
+    assert_eq!(
+        cold.instance_rebakes, 1,
+        "two instances of ONE variant bake the variant exactly once (shared), got {}",
+        cold.instance_rebakes
+    );
+    let est_step1 = state.vram_report().instance_est;
+    assert!(est_step1 > 0, "the shared variant snapshot occupies VRAM");
+    // SHARING: instance_est is ONE variant's snapshot (100×100×4 = 40000), not two.
+    assert_eq!(est_step1, 100 * 100 * 4, "exactly one shared snapshot, not per-instance");
+
+    // (b) WARM IDLE: identical render → the variant is a cache HIT, nothing re-bakes.
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    state.render(1000.0, &clock);
+    let warm = frame_metrics();
+    assert_eq!(
+        warm.instance_rebakes, 0,
+        "warm idle frame blits the shared snapshot — no re-bake, got {}",
+        warm.instance_rebakes
+    );
+    assert_eq!(
+        state.vram_report().instance_est,
+        est_step1,
+        "warm frame holds the same shared snapshot (no churn)"
+    );
+
+    // (c) CONTENT CHANGE: recolor the variant's CHILD → the variant snapshot is
+    // invalidated (ancestor walk), so the next render re-bakes exactly it.
+    state.apply_deltas(&recolor_variant_child());
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    state.render(1000.0, &clock);
+    let after_touch = frame_metrics();
+    assert_eq!(
+        after_touch.instance_rebakes, 1,
+        "a variant-descendant content change re-bakes the variant once, got {}",
+        after_touch.instance_rebakes
+    );
+}
+
+#[test]
+fn instance_snapshot_is_sharper_when_zoomed_in() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("instance_snapshot_sharpness: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.apply_deltas(&variant_with_two_instances());
+
+    // Settle at scale 1.0 → the variant snapshot bakes at the 1× band (100×100×4).
+    render_settled(&mut state, 1.0);
+    let est_1x = state.vram_report().instance_est;
+    assert_eq!(est_1x, 100 * 100 * 4, "1× band: one snapshot pixel per local unit");
+
+    // Settle at scale 2.0 → the band re-tiles to 2×, so the variant re-bakes at 2×
+    // the pixels (200×200×4 = 4× the bytes). THIS is the 8d.3 sharpness fix: the
+    // zoomed-in instance now has 4× the snapshot pixels instead of the flat-1.0
+    // upscale (blurry). The bake stays under the 4096² cap.
+    render_settled(&mut state, 2.0);
+    let est_2x = state.vram_report().instance_est;
+    assert_eq!(
+        est_2x,
+        200 * 200 * 4,
+        "2× band bakes the variant at 2× the pixels (sharp), got {est_2x} want {}",
+        200 * 200 * 4
+    );
+    assert!(
+        est_2x > est_1x,
+        "zoomed-in snapshot has MORE pixels than the flat 1× baseline — it's sharper"
+    );
+
+    // VRAM stays budgeted (the higher-res snapshot is still well under the cap).
+    let report = state.vram_report();
+    assert!(
+        report.resource_bytes <= VramBudget::desktop().cap_bytes(),
+        "instance-scene VRAM stays under the budget cap"
+    );
+}

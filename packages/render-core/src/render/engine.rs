@@ -57,7 +57,7 @@ use crate::render::eviction::{compute_warm_set, EvictPool, EvictionReport, WarmS
 use crate::render::snapshot_cache::{fits_cap, stepped_snapshot_step, SnapshotKey, SnapshotPool};
 use crate::render::images::ImageProvider;
 use crate::render::instances::{
-    invalidated_variant_ids, referenced_variant_ids, snapshot_factor, InstanceProvider,
+    invalidated_variant_ids, referenced_variant_ids, snapshot_factor_stepped, InstanceProvider,
 };
 use crate::render::paint::{relevant_ids_for_tile, reset_save_layer_count};
 // Aliased to avoid colliding with the throwaway spike's `layout_text` import just
@@ -202,44 +202,23 @@ impl ImageProvider for DecodedAssets<'_> {
     }
 }
 
-/// One cached variant snapshot (C.7, §14.5): the variant subtree rendered ONCE
-/// to an offscreen GPU `Surface`; its `image_snapshot()` is what instances draw.
-/// SHARED across every instance of the same variant (TS parity: one texture per
-/// variant in `InstanceRenderer.variantTextures`).
+/// A read-only view over the variant snapshots baked THIS frame (8d.3), handed to
+/// the paint walk. Each entry is the extracted snapshot `Image` plus the variant's
+/// LOCAL `(w, h)` — the bake is zoom-stepped, so the image's PIXEL size is
+/// `w·step × h·step`, NOT the local box; `draw_instance` draws it into `(0, 0, w,
+/// h)`, so the higher-resolution band's pixels resolve sharp. SHARED across every
+/// instance of one variant (TS parity: one texture per variant).
 ///
-/// `bytes` is the snapshot surface's exact VRAM footprint (`surf_w × surf_h × 4`,
-/// RGBA8 — derived from `snapshot_factor` the same way `vram_report` estimates
-/// it), recorded at bake so 8b.2 eviction can sum a sub-budget without
-/// re-deriving. `last_used` is the frame the snapshot was last referenced by a
-/// VISIBLE instance — the LRU key for cold-snapshot eviction.
-///
-/// INVALIDATION: dropped when the variant OR any descendant is touched by a
-/// delta (`invalidate_instance_caches`), re-snapshotting next render. EVICTION
-/// (8b.2): an OFF-SCREEN entry can be dropped under VRAM pressure; the next
-/// reference re-snapshots via the existing pre-pass (re-bake is safe).
-struct InstanceEntry {
-    surface: Surface,
-    bytes: usize,
-    last_used: u64,
-}
-
-/// Cached variant snapshots, keyed by the interned variant id an instance's
-/// `instance_variant` references (C.7, §14.5).
-type InstanceCache = std::collections::HashMap<u32, InstanceEntry>;
-
-/// A read-only view over the rendered snapshots of an `InstanceCache`, handed to
-/// the paint walk for one frame. Built by the `render()` pre-pass AFTER every
-/// referenced variant has been snapshotted, so a lookup is a pure `&Image`
-/// borrow (no `&mut Surface` during paint).
-///
-/// Holds the per-variant `image_snapshot()` already extracted, because a
-/// `Surface::image_snapshot` needs `&mut self` — the snapshot pre-pass extracts
-/// the immutable `Image` up front, and this view borrows those.
-struct RenderedInstances<'a>(&'a std::collections::HashMap<u32, Image>);
+/// Built by the `render()` pre-pass (`snapshot_referenced_variants`), which bakes
+/// each referenced variant into the unified `SnapshotPool` keyed
+/// `SnapshotKey::Variant(id)` and extracts the immutable `Image` handles up front
+/// (a pool borrow can't coexist with the read-only paint provider) — so a per-tile
+/// lookup is a pure borrow with no `&mut` contention.
+struct RenderedInstances<'a>(&'a std::collections::HashMap<u32, (Image, f32, f32)>);
 
 impl InstanceProvider for RenderedInstances<'_> {
-    fn variant_snapshot(&self, variant_id: u32) -> Option<&Image> {
-        self.0.get(&variant_id)
+    fn variant_snapshot(&self, variant_id: u32) -> Option<(&Image, f32, f32)> {
+        self.0.get(&variant_id).map(|(img, w, h)| (img, *w, *h))
     }
 }
 
@@ -366,20 +345,21 @@ pub struct RenderState {
     /// separate asset channel; the `render()` pre-pass lazily decodes any
     /// referenced-but-undecoded entry before the tile walk.
     assets: AssetStore,
-    /// Cached variant snapshots (C.7). The `render()` pre-pass snapshots any
-    /// referenced-but-uncached variant subtree to an offscreen surface before
-    /// the tile walk; `apply_deltas` drops a variant's cache when it (or a
-    /// descendant) is touched, so the next render re-snapshots.
-    instance_cache: InstanceCache,
-    /// UNIFIED SNAPSHOT POOL (8d.1, decision 2): the ONE budgeted `makeImageSnapshot`
-    /// cache effect-leaf caching (this task), level-2 layer caching (8d.2a), and
-    /// instance snapshots (8d.3) all allocate from. Today its only consumer is the
-    /// effect-leaf bake pre-pass (`bake_effect_leaves`): each eligible visible leaf
-    /// is baked ONCE here keyed by node id + a content version + the zoom step, then
-    /// the paint walk blits the snapshot per tile instead of rebuilding the live
-    /// filter chain. `apply_deltas` invalidates a touched leaf's snapshot (content
-    /// change); a zoom-step crossing re-bakes (the step is part of the key). Wired
-    /// into `vram_report` (`snapshot_est`) + 8b.2 cross-pool eviction.
+    /// UNIFIED SNAPSHOT POOL (8d.1/8d.3, decision 2): the ONE budgeted
+    /// `makeImageSnapshot` cache effect-leaf caching (8d.1), instance/variant
+    /// snapshots (8d.3), and level-2 layer caching (8d.2a) all allocate from —
+    /// NOT three independent maps. Two consumers today:
+    ///   * `SnapshotKey::EffectLeaf` — `bake_effect_leaves` bakes each eligible
+    ///     visible leaf ONCE (keyed by node id + step); the paint walk blits it per
+    ///     tile instead of rebuilding the live filter chain.
+    ///   * `SnapshotKey::Variant` — `snapshot_referenced_variants` bakes each
+    ///     referenced VARIANT subtree ONCE (keyed by variant id + step), SHARED
+    ///     across every instance of it; the paint walk blits it per instance.
+    ///
+    /// `apply_deltas` invalidates a touched leaf/variant snapshot (content change);
+    /// a zoom-step crossing re-bakes (the step is part of the key) so a zoomed-in
+    /// instance is SHARP. Wired into `vram_report` (`snapshot_est`) + 8b.2 cross-pool
+    /// eviction (instances at the `ColdInstances` slot, leaves at `Level2Layers`).
     snapshot_pool: SnapshotPool,
     /// THROWAWAY phase-5 GATE-2 caret spike: the bundled Inter font store and the
     /// current text, lazily laid out by `spike_set_text` and read back by
@@ -499,7 +479,6 @@ impl RenderState {
             pending: None,
             reindex_cursor: None,
             assets: AssetStore::new(),
-            instance_cache: InstanceCache::new(),
             snapshot_pool: SnapshotPool::new(),
             spike_fonts: FontStore::with_bundled(),
             spike_text: String::new(),
@@ -561,19 +540,17 @@ impl RenderState {
         if applied.bulk {
             // Full reset: new id space, new scene — rebuild the grid wholesale
             // and drop any Partial continuation (it was scheduled against the
-            // previous scene's dirty set). The variant id space is new too, so
-            // every cached snapshot is stale — clear the whole instance cache.
-            self.instance_cache.clear();
-            // Same for the text-layout cache (B.1): a BULK is a new id space,
+            // previous scene's dirty set).
+            // The text-layout cache (B.1): a BULK is a new id space,
             // so every cached paragraph is stale. The pre-pass would prune
             // these anyway (the pool's text versions reset), but clearing here
-            // is the explicit new-scene reset (mirrors instance_cache).
+            // is the explicit new-scene reset.
             self.text_layout.clear();
             self.grid = TileGrid::new();
             self.tracked_ids.clear();
             self.pending = None;
-            // 8d.1: a BULK is a new id space → every baked effect-leaf snapshot is
-            // stale. Clear the whole pool (mirrors `instance_cache.clear()`).
+            // 8d.1/8d.3: a BULK is a new id space → every baked snapshot (effect
+            // leaves AND variant snapshots) is stale. Clear the whole unified pool.
             self.snapshot_pool.clear();
             // Drop any in-flight settle reindex: its `ReindexCursor` holds a
             // roots snapshot of the PREVIOUS scene (stale/recycled ids), and
@@ -916,12 +893,10 @@ impl RenderState {
         // immutable `image_snapshot()` up front — `image_snapshot` needs `&mut`,
         // so it can't run inside the read-only paint provider. The extracted
         // `Image`s are cheap GPU-texture handles (ref-counted), not copies.
-        snapshot_referenced_variants(state);
-        let instance_images: std::collections::HashMap<u32, Image> = state
-            .instance_cache
-            .iter_mut()
-            .map(|(id, entry)| (*id, entry.surface.image_snapshot()))
-            .collect();
+        // Returns the extracted `variant_id → (Image, local_w, local_h)` map the
+        // paint walk blits per instance — each variant snapshot is baked ONCE here
+        // (shared across its instances) at the zoom-stepped resolution.
+        let instance_images = snapshot_referenced_variants(state);
 
         // B.1: lay out any missing/stale text node BEFORE the tile walk (the
         // SPEED MECHANISM — layout runs ONCE here, the per-tile paint only blits
@@ -1289,17 +1264,11 @@ impl RenderState {
         // TILE: exact — every cached slot is a 512² RGBA8 (TILE_BYTES) texture.
         let tile_est = self.textures.len() * crate::tiles::pool::TILE_BYTES;
 
-        // INSTANCE: Σ snapshot dims × 4 (RGBA8). Re-derive each cached variant's
-        // snapshot surface size the SAME way the snapshot pre-pass did
-        // (`snapshot_factor` → clamped device w/h), so the estimate matches the
-        // allocated surface, not the raw variant box.
-        let instance_est: usize = self
-            .instance_cache
-            .keys()
-            .filter_map(|id| self.pool.get(*id))
-            .filter_map(|v| snapshot_factor(v.w, v.h))
-            .map(|(_, w, h)| (w as usize) * (h as usize) * 4)
-            .sum();
+        // INSTANCE (8d.3): the variant snapshots now live in the unified
+        // SnapshotPool — their attributed share is the pool's `Variant`-keyed
+        // bytes (recorded EXACTLY at bake, no re-derivation). Split out here so
+        // `snapshot_est` below (the effect-leaf share) doesn't double-count it.
+        let instance_est: usize = self.snapshot_pool.variant_byte_usage();
 
         // IMAGE: Σ GPU-texture dims × 4 × 1.33 (the 1/3 mip-chain overhead the
         // mipmapped upload adds). Only the RESIDENT `gpu_texture` occupies VRAM;
@@ -1315,9 +1284,13 @@ impl RenderState {
             })
             .sum();
 
-        // SNAPSHOT (8d.1): the unified SnapshotPool's exact byte usage (Σ entry
-        // bytes, recorded at bake) — the effect-leaf snapshots resident in VRAM.
-        let snapshot_est = self.snapshot_pool.byte_usage();
+        // SNAPSHOT (8d.1): the unified SnapshotPool's EFFECT-LEAF share only — the
+        // total `byte_usage()` minus the variant share attributed to `instance_est`
+        // above, so the two pool consumers don't double-count under `resource_bytes`.
+        let snapshot_est = self
+            .snapshot_pool
+            .byte_usage()
+            .saturating_sub(instance_est);
 
         // TEXT-ATLAS RESIDUAL (diagnostic): whatever Skia holds beyond the known
         // pools — text MSDF/SkParagraph atlases + Skia internals. Saturating sub
@@ -1565,48 +1538,106 @@ fn ensure_asset_uploaded(entry: &mut AssetEntry, ctx: &mut gpu::DirectContext) {
     entry.cpu_source = Some(raster);
 }
 
-/// SNAPSHOT-ON-FIRST-PAINT PRE-PASS (C.7, §14.5): walk the pool for
-/// `Kind::Instance` nodes, and snapshot any referenced-but-uncached variant
-/// subtree to an offscreen GPU surface, caching the `Surface` on the
-/// `InstanceCache`. Runs ONCE per `render()` before the tile walk (AFTER the
-/// image decode pre-pass, so a variant containing images snapshots them too),
-/// so the subsequent paint takes a read-only `&Image` provider.
+/// VARIANT-SNAPSHOT PRE-PASS (C.7 + ZOOM-STEPPED 8d.3): walk the pool for
+/// `Kind::Instance` nodes and bake any referenced-but-missing/stale VARIANT subtree
+/// into the unified `SnapshotPool` keyed `SnapshotKey::Variant(id)`, SHARED across
+/// every instance of that variant (TS parity: one texture per variant). Runs ONCE
+/// per `render()` before the tile walk (AFTER the image decode pre-pass, so a
+/// variant containing images snapshots them too). Returns the extracted
+/// `variant_id → (Image, local_w, local_h)` map the paint walk's `RenderedInstances`
+/// provider blits — the local `(w, h)` rides alongside because the bake is now
+/// zoom-stepped, so the snapshot's PIXEL size (`box × step`) differs from the box.
 ///
-/// Mirrors `decode_referenced_assets`: collect referenced variant ids first
-/// (immutable pool borrow), then snapshot the uncached ones (mutable cache +
-/// ctx borrow). The snapshot is rendered at `snapshot_factor` (1.0 below the
-/// 2048 cap — resolution: 1 TS parity, the blur-at-zoom tradeoff). A variant
-/// id with no live pool shape (a stale `_reserved` id whose variant left the
-/// scene) is skipped → its instances paint nothing.
-fn snapshot_referenced_variants(state: &mut RenderState) {
-    // O(1) SHORT-CIRCUIT: no instance nodes → no variant is referenced. Drop any
-    // lingering cache (equivalent to the `retain` against an empty referenced set
-    // below) and skip the O(N) pool scan. The pool keeps `instance_count`
-    // incrementally on delta apply, so a scene without instances (flat-100k) pays
-    // nothing here.
+/// ZOOM-STEPPED (8d.3, supersedes the C.7 flat-1.0 bake). The snapshot bakes at
+/// `snapshot_factor_stepped(box, step)` where `step = stepped_snapshot_step` of the
+/// DEBOUNCED tile band — so an instance zoomed to a higher band is SHARP, the step is
+/// constant within a band (no per-band re-bake), and the cap (`MAX_SNAPSHOT_PX`,
+/// 4096) lowers the step for a large variant rather than exceeding the texture limit.
+///
+/// RE-BAKE TRIGGERS: a zoom-STEP crossing (the `step` is part of the pool key, like
+/// effect leaves) bakes sharper; a CONTENT change is invalidated by `apply_deltas`
+/// (`invalidate_instance_caches` drops the variant's key when it OR a descendant is
+/// touched); a pure pan/within-band zoom REUSES the snapshot (blitted stretched).
+///
+/// Mirrors `bake_effect_leaves`: an O(1) instance-count short-circuit, a mid-sweep
+/// skip (blit existing stretched, don't bake during a continuous zoom), a
+/// visible-only gate (off-screen variants aren't baked/LRU-stamped), and the same
+/// debounced step. A variant id with no live pool shape (a stale `_reserved` id
+/// whose variant left the scene) is skipped → its instances paint nothing.
+fn snapshot_referenced_variants(
+    state: &mut RenderState,
+) -> std::collections::HashMap<u32, (Image, f32, f32)> {
+    let mut out: std::collections::HashMap<u32, (Image, f32, f32)> =
+        std::collections::HashMap::new();
+
+    // O(1) SHORT-CIRCUIT: no instance nodes → no variant is referenced. The pool
+    // keeps `instance_count` incrementally on delta apply, so a scene without
+    // instances (flat-100k) pays nothing here. Any lingering variant snapshot was
+    // already dropped by the no-longer-referenced retain on the last delta /
+    // invalidation; the pool ages cold entries out under pressure regardless.
     if state.pool.instance_count() == 0 {
-        if !state.instance_cache.is_empty() {
-            state.instance_cache.clear();
-        }
-        return;
+        return out;
     }
+
     // Referenced variant ids (each instance's `instance_variant`) — distinct
     // instances of one variant collapse to a single id → one shared snapshot.
     let referenced = referenced_variant_ids(&state.pool);
 
-    // Drop cache entries for variants no longer referenced (every instance of
-    // them was deleted / re-pointed) — keeps the cache from growing unbounded
-    // across edits without a full bulk.
-    state.instance_cache.retain(|id, _| referenced.contains(id));
+    // Drop snapshots for variants no longer referenced (every instance of them was
+    // deleted / re-pointed) — keeps the pool from growing unbounded across edits.
+    // The pool drops every `Variant` key NOT in the referenced set in one pass.
+    state
+        .snapshot_pool
+        .retain_variants(|id| referenced.contains(&id));
+
+    let dpr = state.viewport.dpr;
+    // DEBOUNCED BAKE STEP (mirrors the tile re-tiling + effect-cache debounce): the
+    // snapshot step is derived from the settled tile band (`baked_step`), NOT the
+    // live scale — so a continuous zoom SWEEP keeps every snapshot at its current
+    // step and the blit just stretches it (the canvas matrix re-projects to the live
+    // scale), and a mass re-bake only happens once the zoom SETTLES and the grid
+    // re-tiles. Without this, every band crossing mid-sweep re-baked all visible
+    // variants (the storm 8d.1 fixed for effect leaves).
+    let band_scale = ZOOM_LADDER[state.baked_step.min(ZOOM_LADDER.len() - 1)];
+    let step = stepped_snapshot_step(band_scale, dpr);
+    let frame = state.frame_counter;
+
+    // MID-ZOOM-SWEEP SKIP (mirrors `bake_effect_leaves`). During a continuous zoom
+    // (`stable_frames == 0`, past the cold first frame) we do NOT bake new variant
+    // snapshots: a fast zoom that brings many instances on-screen at once would be a
+    // bake storm. Instead, hand the paint walk every snapshot already valid at the
+    // baked step so mid-sweep frames BLIT (stretched) the cached variants; variants
+    // without one paint nothing this frame and bake once the zoom settles.
+    if state.stable_frames == 0 && state.frame_counter > 1 {
+        for variant_id in &referenced {
+            let Some(variant) = state.pool.get(*variant_id) else {
+                continue;
+            };
+            let (vw, vh) = (variant.w, variant.h);
+            if state
+                .snapshot_pool
+                .is_valid(SnapshotKey::Variant(*variant_id), step, 0)
+            {
+                if let Some(img) = state.snapshot_pool.get_or_bake(
+                    SnapshotKey::Variant(*variant_id),
+                    step,
+                    0,
+                    frame,
+                    || None, // valid → never invoked; just stamps + returns the image
+                ) {
+                    out.insert(*variant_id, (img.clone(), vw, vh));
+                }
+            }
+        }
+        return out;
+    }
 
     // PHASE 8b.2: only bake (and LRU-stamp) variants referenced by a VISIBLE
     // instance — an off-screen instance's snapshot isn't sampled this frame, so
-    // baking it would just be re-evicted next frame (the same churn the image
-    // upload gate avoids). A cold cached snapshot stays in the cache (un-stamped,
-    // so it ages out under pressure) until an instance of it scrolls on-screen.
+    // baking it would just be re-evicted. A cold cached snapshot stays in the pool
+    // (un-stamped, ages out under pressure) until an instance scrolls on-screen.
     let (_, interest) = visible_interest_rects(&state.viewport);
     let scale = state.viewport.scale;
-    let dpr = state.viewport.dpr;
     let visible_variants: std::collections::HashSet<u32> = state
         .pool
         .ids()
@@ -1616,72 +1647,85 @@ fn snapshot_referenced_variants(state: &mut RenderState) {
         .filter_map(|(_, s)| s.instance_variant)
         .collect();
 
-    let frame = state.frame_counter;
     for variant_id in referenced {
         if !visible_variants.contains(&variant_id) {
             continue; // off-screen this frame — don't bake/stamp (let it age out)
         }
-        if let Some(entry) = state.instance_cache.get_mut(&variant_id) {
-            // A live, valid snapshot already exists — stamp it referenced this
-            // frame (the LRU key) and skip the re-bake.
-            entry.last_used = frame;
-            continue;
-        }
-        let Some(variant) = state.pool.get(variant_id) else {
+        let Some(variant) = state.pool.get(variant_id).cloned() else {
             continue; // stale variant id — the subtree left the scene
         };
         let (vx, vy, vw, vh) = (variant.x, variant.y, variant.w, variant.h);
-        let Some((factor, surf_w, surf_h)) = snapshot_factor(vw, vh) else {
+        // Zoom-stepped factor + device size, capped at MAX_SNAPSHOT_PX (4096). A
+        // large variant at a high band has its step reduced to fit (down to flat 1.0).
+        let Some((factor, surf_w, surf_h)) = snapshot_factor_stepped(vw, vh, step) else {
             continue; // degenerate variant box — nothing to snapshot
         };
 
-        let image_info = ImageInfo::new((surf_w, surf_h), ColorType::RGBA8888, AlphaType::Premul, None);
-        let surface = gpu::surfaces::render_target(
-            &mut state.ctx,
-            Budgeted::Yes,
-            &image_info,
-            None,
-            SurfaceOrigin::TopLeft,
-            None,
-            false,
-            None,
-        );
-        // GPU alloc failure → skip (the instance paints nothing this frame and
-        // is retried next frame). Never panic on the render thread.
-        let Some(mut surface) = surface else {
-            continue;
-        };
+        // Split the borrow: `get_or_bake` needs `&mut snapshot_pool`; the bake
+        // closure needs `&mut ctx` + `&pool` + `&assets` + `&fonts`. Destructure so
+        // the closure captures only those, not all of `state`.
+        let RenderState {
+            ctx,
+            snapshot_pool,
+            pool,
+            assets,
+            modifiers,
+            fonts,
+            ..
+        } = state;
+        let image = snapshot_pool
+            .get_or_bake(SnapshotKey::Variant(variant_id), step, 0, frame, || {
+                let image_info =
+                    ImageInfo::new((surf_w, surf_h), ColorType::RGBA8888, AlphaType::Premul, None);
+                let surface = gpu::surfaces::render_target(
+                    ctx,
+                    Budgeted::Yes,
+                    &image_info,
+                    None,
+                    SurfaceOrigin::TopLeft,
+                    None,
+                    false,
+                    None,
+                );
+                // GPU alloc failure → no cache this frame (the instance paints
+                // nothing, retried next frame). Never panic on the render thread.
+                let mut surface = surface?;
+                // Render the variant subtree into the offscreen surface. The image
+                // provider lets nested images in the variant resolve; nested
+                // instances get an empty provider inside `snapshot_variant`.
+                let images = DecodedAssets(assets);
+                snapshot_variant(
+                    surface.canvas(),
+                    pool,
+                    modifiers,
+                    &images,
+                    fonts,
+                    variant_id,
+                    vx,
+                    vy,
+                    factor,
+                );
+                let snapshot = surface.image_snapshot();
+                // METRICS (8d.3): one ACTUAL variant re-bake. A cache hit / shared
+                // blit never reaches this closure, so `instance_rebakes` counts
+                // re-bakes — the cold frame bakes once per variant (shared across its
+                // instances), a warm idle frame bakes 0.
+                crate::metrics::bump_instance_rebakes();
+                // Exact VRAM footprint: surf_w × surf_h × 4 (RGBA8) — the SAME
+                // number `vram_report`'s snapshot estimate sums.
+                let bytes = (surf_w as usize) * (surf_h as usize) * 4;
+                Some((snapshot, bytes))
+            })
+            .cloned();
 
-        // Render the variant subtree into the offscreen surface. The image
-        // provider lets nested images in the variant resolve; nested instances
-        // get an empty provider inside `snapshot_variant` (v1 limitation).
-        {
-            let images = DecodedAssets(&state.assets);
-            snapshot_variant(
-                surface.canvas(),
-                &state.pool,
-                &state.modifiers,
-                &images,
-                &state.fonts,
-                variant_id,
-                vx,
-                vy,
-                factor,
-            );
+        if let Some(image) = image {
+            out.insert(variant_id, (image, vw, vh));
         }
-        // The snapshot's exact VRAM footprint: surf_w × surf_h × 4 (RGBA8) —
-        // the SAME number `vram_report` estimates, recorded once at bake.
-        let bytes = (surf_w as usize) * (surf_h as usize) * 4;
-        state.instance_cache.insert(
-            variant_id,
-            InstanceEntry {
-                surface,
-                bytes,
-                last_used: frame,
-            },
-        );
     }
+
+    out
 }
+
 
 /// EFFECT-LEAF BAKE PRE-PASS (8d.1) — the SPEED MECHANISM for the effects-2k
 /// scene. Walk the pool for VISIBLE, ELIGIBLE effect leaves (`should_cache_effect_
@@ -2003,21 +2047,25 @@ fn layout_text_nodes(state: &mut RenderState) {
     }
 }
 
-/// INSTANCE-CACHE INVALIDATION (C.7). A cached variant snapshot is stale once
-/// the variant OR any of its descendants changes (TS parity: InstanceRenderer
+/// INSTANCE-SNAPSHOT INVALIDATION (C.7 + 8d.3). A cached variant snapshot is stale
+/// once the variant OR any of its descendants changes (TS parity: InstanceRenderer
 /// regenerates when the variant id, the instance, or any variant descendant is
-/// dirty). For each touched id, walk its ancestor chain (self → root) and drop
-/// any cached variant on the way up — that covers "the variant itself changed"
-/// AND "a descendant changed". The dropped entry re-snapshots on the next
-/// render pre-pass. A hop cap guards malformed parent cycles.
+/// dirty). For each touched id, walk its ancestor chain (self → root) and drop any
+/// cached `SnapshotKey::Variant` on the way up — that covers "the variant itself
+/// changed" AND "a descendant changed". The dropped entry re-snapshots on the next
+/// render pre-pass. A hop cap guards malformed parent cycles. The variant snapshots
+/// now live in the unified `SnapshotPool` (8d.3), so this invalidates pool keys.
 fn invalidate_instance_caches(state: &mut RenderState, touched: &[u32]) {
-    if state.instance_cache.is_empty() {
+    // O(1) short-circuit: no instances in the scene → no variant snapshot to drop.
+    if state.pool.instance_count() == 0 {
         return;
     }
     // The shared ctx-agnostic walk (self → root per touched id) decides WHICH
-    // variant ids are stale; we drop exactly those cache entries.
+    // variant ids are stale; we drop exactly those pool entries.
     let stale = invalidated_variant_ids(&state.pool, touched);
-    state.instance_cache.retain(|id, _| !stale.contains(id));
+    for id in stale {
+        state.snapshot_pool.invalidate(SnapshotKey::Variant(id));
+    }
 }
 
 /// Rebuild the tile grid from the current pool + viewport scale/dpr: drop ids
@@ -2519,17 +2567,22 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
                 freed += evict_cold_images(state, warm, need - freed, &mut report);
             }
             EvictPool::Level2Layers => {
-                // 8d.1: shed cold effect-leaf snapshots from the unified
-                // SnapshotPool. A snapshot used THIS frame (baked/blitted, stamped
-                // `last_used == frame_counter`) is warm and never a candidate —
-                // `evict_lru` excludes this-frame entries by construction, so a
-                // visible leaf's snapshot is protected without a per-id warm set.
-                // Cold (off-screen, older `last_used`) snapshots shed LRU-oldest
-                // first; they re-bake on the next reference (safe). When 8d.2a adds
-                // level-2 layers they share this same pool + slot.
+                // 8d.1: shed cold EFFECT-LEAF snapshots from the unified
+                // SnapshotPool (the variant snapshots shed at the ColdInstances /
+                // NearStatics slots above/below — keep them protected here so the
+                // priority order holds: instances before this slot's leaves). A
+                // snapshot used THIS frame (baked/blitted, stamped `last_used ==
+                // frame_counter`) is warm and never a candidate — `evict_lru`
+                // excludes this-frame entries by construction, so a visible leaf's
+                // snapshot is protected without a per-id warm set. Cold leaves shed
+                // LRU-oldest first; they re-bake on next reference (safe). When
+                // 8d.2a adds level-2 layers they share this same pool + slot.
                 let frame = state.frame_counter;
-                let (snap_freed, _) =
-                    state.snapshot_pool.evict_lru(need - freed, |_| false, frame);
+                let (snap_freed, _) = state.snapshot_pool.evict_lru(
+                    need - freed,
+                    |key| matches!(key, SnapshotKey::Variant(_)),
+                    frame,
+                );
                 freed += snap_freed;
             }
             EvictPool::NearStatics => {
@@ -2580,70 +2633,58 @@ fn evict_cold_tiles(
     freed
 }
 
-/// (2) Evict COLD off-screen INSTANCE snapshots — variants NOT referenced by any
-/// visible instance — LRU (oldest `last_used`) first, until `need` bytes freed.
-/// Re-bakeable: the snapshot pre-pass re-snapshots on the next reference, so
-/// dropping a cold entry is safe.
+/// (2) Evict COLD off-screen INSTANCE snapshots (8d.3) — `SnapshotKey::Variant`
+/// entries whose variant is NOT referenced by any visible instance — LRU (oldest
+/// `last_used`) first, until `need` bytes freed. The variant snapshots live in the
+/// unified `SnapshotPool`, so this calls `evict_lru` with a `keep` filter that
+/// PROTECTS every effect-leaf entry (a different pool slot) AND every warm variant.
+/// Re-bakeable: the pre-pass re-snapshots on the next reference, so safe.
 fn evict_cold_instances(
     state: &mut RenderState,
     warm: &WarmSet,
     need: usize,
     report: &mut EvictionReport,
 ) -> usize {
-    let mut cold: Vec<(u32, u64, usize)> = state
-        .instance_cache
-        .iter()
-        .filter(|(id, _)| !warm.warm_variants.contains(*id))
-        .map(|(id, e)| (*id, e.last_used, e.bytes))
-        .collect();
-    cold.sort_by_key(|&(_, last_used, _)| last_used); // oldest first
-    evict_instance_list(state, cold, need, report)
+    let frame = state.frame_counter;
+    let (freed, dropped) = state.snapshot_pool.evict_lru(
+        need,
+        |key| match key {
+            // Protect effect-leaf snapshots (Level2Layers slot owns those) AND warm
+            // variants (referenced by a visible instance this frame).
+            SnapshotKey::EffectLeaf(_) => true,
+            SnapshotKey::Variant(id) => warm.warm_variants.contains(id),
+        },
+        frame,
+    );
+    report.instances += dropped;
+    for _ in 0..dropped {
+        crate::metrics::bump_evictions();
+    }
+    freed
 }
 
-/// (5) LAST-RESORT instance eviction: ANY snapshot (cold OR near-viewport
-/// static), LRU-oldest first. Reached only when cold tiles/instances/images
-/// didn't free enough — the near-viewport statics this sheds are the highest-
-/// value app-evictable pool before the Skia backstop takes over.
+/// (5) LAST-RESORT instance eviction (8d.3): ANY variant snapshot (cold OR
+/// near-viewport static), LRU-oldest first. Reached only when cold tiles/instances/
+/// images didn't free enough — the near-viewport statics this sheds are the
+/// highest-value app-evictable pool before the Skia backstop takes over. Still
+/// protects effect-leaf entries (their slot ran already); the near-static variant
+/// drops are re-attributed to the `statics` tally.
 fn evict_any_instances_lru(
     state: &mut RenderState,
     need: usize,
     report: &mut EvictionReport,
 ) -> usize {
-    let mut all: Vec<(u32, u64, usize)> = state
-        .instance_cache
-        .iter()
-        .map(|(id, e)| (*id, e.last_used, e.bytes))
-        .collect();
-    all.sort_by_key(|&(_, last_used, _)| last_used);
-    let before = report.instances;
-    let freed = evict_instance_list(state, all, need, report);
-    // Re-attribute the near-statics drops to the `statics` tally (they came from
-    // the last-resort pass, not the cold-instance pass).
-    let dropped = report.instances - before;
-    report.instances -= dropped;
+    let frame = state.frame_counter;
+    let (freed, dropped) = state.snapshot_pool.evict_lru(
+        need,
+        // Keep only effect leaves (their pool slot owns them); ANY variant is fair
+        // game now — including near-viewport statics.
+        |key| matches!(key, SnapshotKey::EffectLeaf(_)),
+        frame,
+    );
     report.statics += dropped;
-    freed
-}
-
-/// Drop the listed instance-cache entries (in the given order) until `need`
-/// bytes are freed. Shared by the cold pass + the last-resort pass; bumps the
-/// `instances` tally per drop (the last-resort pass re-attributes afterward).
-fn evict_instance_list(
-    state: &mut RenderState,
-    ordered: Vec<(u32, u64, usize)>,
-    need: usize,
-    report: &mut EvictionReport,
-) -> usize {
-    let mut freed = 0;
-    for (id, _, bytes) in ordered {
-        if freed >= need {
-            break;
-        }
-        if state.instance_cache.remove(&id).is_some() {
-            freed += bytes;
-            report.instances += 1;
-            crate::metrics::bump_evictions();
-        }
+    for _ in 0..dropped {
+        crate::metrics::bump_evictions();
     }
     freed
 }
