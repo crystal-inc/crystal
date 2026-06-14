@@ -62,11 +62,22 @@ export interface RenderCoreHandle {
   isContextLost(): boolean;
 }
 
+/** The wasm `Full` render code: 0 = the frame's whole tile schedule drained. */
+const RENDER_FULL = 0;
+
 /** The wasm `Partial` render code: 1 = the frame timesliced and needs draining. */
 const RENDER_PARTIAL = 1;
 
 /** Per-frame render budget (ms) handed to the timesliced core render. */
 const RENDER_BUDGET_MS = 16;
+
+/**
+ * Default cap on `settleToFull`'s bounded drive loop. Comfortably larger than the
+ * tile count any corpus scene schedules after a big camera jump (the spike's old
+ * ad-hoc drains used 8–90 iterations); a scene that can't reach a Full frame
+ * within this many drives is itself a finding (the method reports `drained=false`).
+ */
+const SETTLE_MAX_FRAMES = 240;
 
 /**
  * FORKED render-on-demand engine that drives `@repo/render-core` (Skia/Rust/WASM)
@@ -345,7 +356,6 @@ export class RenderCoreCanvasEngine {
   private renderFrame(): void {
     if (!this.dirtyTracker || !this.context || !this.core || !this.serializer) return;
     const core = this.core;
-    const serializer = this.serializer;
 
     // While the WebGL context is lost, render() is a silent no-op — skip the
     // whole frame so the loop doesn't spin no-ops (mirrors the spike).
@@ -380,6 +390,29 @@ export class RenderCoreCanvasEngine {
       this.systems.update(dirty);
     }
 
+    // Push delta → viewport → chrome → presence → background → render. Factored
+    // into `pushAndRender` so the deterministic `settleToFull` capture affordance
+    // shares the EXACT same per-frame work (no second, drifting code path).
+    const code = this.pushAndRender(performance.now());
+    // A Partial (timesliced) render re-arms the loop next frame to drain.
+    this.corePartialPending = code === RENDER_PARTIAL;
+  }
+
+  /**
+   * One push-and-render pass: serialize the scene delta (bulk on first
+   * frame/page-switch/restore, else incremental), push viewport + chrome +
+   * presence + background, then `core.render(now, budget)`. Returns the render
+   * code (0 Full / 1 Partial / -1 uninit). Shared by the live `renderFrame` loop
+   * and `settleToFull`. `now` is forwarded to `render` verbatim — the core
+   * ignores it for budget timing (it measures the budget off its own internal
+   * monotonic clock), so a synthetic monotonic `now` from `settleToFull` is
+   * indistinguishable from `performance.now()` here.
+   */
+  private pushAndRender(now: number): number {
+    const core = this.core;
+    const serializer = this.serializer;
+    if (!core || !serializer || !this.context) return -1;
+
     // ── Scene delta ──────────────────────────────────────────────────────────
     // A bulk re-seed on the first frame / page switch / restore; otherwise the
     // incremental dirty-pull (overlay-aware inside the serializer).
@@ -393,7 +426,7 @@ export class RenderCoreCanvasEngine {
     // ── Viewport ─────────────────────────────────────────────────────────────
     // The ViewportManager system pushes the camera via this engine's render-core
     // sink (the host registers `new ViewportManager(engine.viewportSink)`), which
-    // runs inside `systems.update` above. We push once more explicitly to cover a
+    // runs inside `systems.update`. We push once more explicitly to cover a
     // drain frame (empty dirty, corePartialPending) where systems didn't run, so
     // the camera is always current for the timesliced continuation.
     this.pushViewport();
@@ -413,9 +446,52 @@ export class RenderCoreCanvasEngine {
     core.setBackground(background, dotColor, backgroundPattern === 'plain' ? 1 : 0);
 
     // ── Render ───────────────────────────────────────────────────────────────
-    const code = core.render(performance.now(), RENDER_BUDGET_MS);
-    // A Partial (timesliced) render re-arms the loop next frame to drain.
-    this.corePartialPending = code === RENDER_PARTIAL;
+    return core.render(now, RENDER_BUDGET_MS);
+  }
+
+  /**
+   * DETERMINISTIC drain-to-Full settle (test/capture affordance — NOT part of the
+   * live render-on-demand loop). Synchronously drives the render pipeline in a
+   * bounded loop until `core.render` returns Full (`0`) — the whole tile schedule
+   * drained — or `maxFrames` is hit. Returns whether it fully drained.
+   *
+   * WHY: the normal loop is render-on-demand + TIMESLICED — a frame whose tile
+   * schedule doesn't fit the per-frame budget returns Partial and re-arms rAF to
+   * continue next frame. Under a throttled rAF (Playwright, a backgrounded tab) a
+   * capture taken before the schedule drains lands on a half-painted frame, so the
+   * SSIM corpus's absolute numbers are NOISY. This method bypasses the rAF
+   * dependency: it repeats the SAME per-frame push-and-render work back-to-back,
+   * with no rAF in between, until the frame is Full — so a capture afterwards sits
+   * on a fully-painted framebuffer.
+   *
+   * It does NOT touch the rAF loop or the scheduler's wake discipline (`rafId`,
+   * `corePartialPending`, `scheduler` are left untouched), so the natural
+   * frame-pacing the flip gate's 9d axis measures is unaffected — this is an
+   * explicit, opt-in capture step, never run by the engine itself.
+   *
+   * `now` is advanced by `RENDER_BUDGET_MS` per drive so the argument is
+   * monotonically increasing (the core ignores it for budget timing — it
+   * timeslices off its own internal monotonic clock — but a monotonic argument
+   * keeps the contract honest and future-proofs any animation-timing use).
+   *
+   * @param maxFrames bound on the drive loop (default {@link SETTLE_MAX_FRAMES}).
+   * @returns `true` if a Full frame was reached within the cap, `false` otherwise
+   *          (a scene that can't drain in `maxFrames` is itself a finding).
+   */
+  public settleToFull(maxFrames: number = SETTLE_MAX_FRAMES): boolean {
+    if (!this.core || !this.serializer || !this.context) return false;
+    // A lost context can never paint — report not-drained without spinning.
+    if (this.core.isContextLost()) return false;
+
+    let now = performance.now();
+    for (let i = 0; i < maxFrames; i++) {
+      const code = this.pushAndRender(now);
+      now += RENDER_BUDGET_MS;
+      if (code === RENDER_FULL) return true;
+      // A negative (uninit) code can never become Full by re-driving — bail.
+      if (code < 0) return false;
+    }
+    return false;
   }
 
   /** Push the camera into render-core from the current viewport + canvas size. */

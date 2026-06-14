@@ -36,9 +36,20 @@ function isBulkBuffer(buf: ArrayBuffer): boolean {
   return (flags & 0x01) === 0x01;
 }
 
-function recordingCore(): { core: RenderCoreHandle; calls: CoreCall[]; lost: { value: boolean } } {
+/**
+ * @param renderCodes optional script of `render` return codes consumed in order;
+ *   once exhausted (or omitted) `render` returns 0 (Full). Lets a test stage a
+ *   timesliced drain (e.g. `[1, 1, 0]` = Partial, Partial, then Full) so the
+ *   `settleToFull` drive loop is exercised deterministically without a real core.
+ */
+function recordingCore(renderCodes?: number[]): {
+  core: RenderCoreHandle;
+  calls: CoreCall[];
+  lost: { value: boolean };
+} {
   const calls: CoreCall[] = [];
   const lost = { value: false };
+  const codes = renderCodes ? [...renderCodes] : [];
   const core: RenderCoreHandle = {
     applyDeltas: (buf) =>
       calls.push({ kind: 'applyDeltas', bulk: isBulkBuffer(buf), byteLength: buf.byteLength }),
@@ -52,7 +63,7 @@ function recordingCore(): { core: RenderCoreHandle; calls: CoreCall[]; lost: { v
     cleanModifiers: () => calls.push({ kind: 'cleanModifiers' }),
     render: (_now, budget) => {
       calls.push({ kind: 'render', budget });
-      return 0; // Full
+      return codes.length > 0 ? codes.shift()! : 0; // default Full
     },
     isContextLost: () => lost.value,
   };
@@ -146,6 +157,10 @@ function makeStateProvider(initial: SceneGraph): {
     fire: () => subs.forEach((c) => c()),
   };
 }
+
+/** The wasm render return codes (the boundary contract): 0 = Full, 1 = Partial. */
+const RENDER_FULL = 0;
+const RENDER_PARTIAL = 1;
 
 /** Capture rAF callbacks so the test drives frames deterministically. */
 let rafQueue: FrameRequestCallback[] = [];
@@ -356,5 +371,111 @@ describe('RenderCoreCanvasEngine', () => {
     expect(calls.filter((c) => c.kind === 'applyDeltas')).toHaveLength(0);
 
     engine.destroy();
+  });
+
+  describe('settleToFull (deterministic drain-to-Full capture affordance)', () => {
+    it('drives K Partial frames then a Full one and reports drained', () => {
+      // render() returns Partial twice then Full → settleToFull loops 3 times
+      // (K+1, K = 2) and reports drained.
+      const { core, calls } = recordingCore([RENDER_PARTIAL, RENDER_PARTIAL, RENDER_FULL]);
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      calls.length = 0;
+
+      const drained = engine.settleToFull();
+
+      expect(drained).toBe(true);
+      // Exactly K+1 = 3 render calls (2 Partial + the terminating Full).
+      expect(calls.filter((c) => c.kind === 'render')).toHaveLength(3);
+      // Each drive pushes the full per-frame work (delta + viewport + bg).
+      expect(calls.some((c) => c.kind === 'applyDeltas')).toBe(true);
+      expect(calls.some((c) => c.kind === 'setViewport')).toBe(true);
+      expect(calls.some((c) => c.kind === 'setBackground')).toBe(true);
+
+      engine.destroy();
+    });
+
+    it('returns true immediately when the first frame is Full (one render)', () => {
+      const { core, calls } = recordingCore([RENDER_FULL]);
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      calls.length = 0;
+
+      const drained = engine.settleToFull();
+
+      expect(drained).toBe(true);
+      expect(calls.filter((c) => c.kind === 'render')).toHaveLength(1);
+
+      engine.destroy();
+    });
+
+    it('respects maxFrames: a never-Full core caps the loop and reports NOT drained', () => {
+      // render() always returns Partial → settleToFull never reaches Full and is
+      // bounded by maxFrames (proving the cap, not an infinite loop).
+      const { core, calls } = recordingCore();
+      // Force every render to Partial by exhausting nothing — override directly.
+      core.render = (_now: number, _budget: number) => {
+        calls.push({ kind: 'render', budget: _budget });
+        return RENDER_PARTIAL;
+      };
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      calls.length = 0;
+
+      const drained = engine.settleToFull(5);
+
+      expect(drained).toBe(false);
+      // Capped at exactly maxFrames render calls — no overrun, no infinite loop.
+      expect(calls.filter((c) => c.kind === 'render')).toHaveLength(5);
+
+      engine.destroy();
+    });
+
+    it('reports NOT drained while the WebGL context is lost (no render spin)', () => {
+      const { core, calls, lost } = recordingCore();
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      calls.length = 0;
+
+      lost.value = true;
+      const drained = engine.settleToFull();
+
+      expect(drained).toBe(false);
+      expect(calls.filter((c) => c.kind === 'render')).toHaveLength(0);
+
+      engine.destroy();
+    });
+
+    it('does NOT touch the rAF loop (the natural frame-pacing axis is unaffected)', () => {
+      // settleToFull must not enqueue rAF frames — it's a synchronous capture
+      // step, orthogonal to the render-on-demand loop the flip gate's 9d measures.
+      const { core } = recordingCore([RENDER_PARTIAL, RENDER_FULL]);
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      // Drain the init-armed frame so the queue is empty before we measure.
+      flushFrames(1);
+      const queuedBefore = rafQueue.length;
+
+      engine.settleToFull();
+
+      expect(rafQueue.length).toBe(queuedBefore);
+
+      engine.destroy();
+    });
   });
 });

@@ -43,7 +43,6 @@ import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
 
 const CANVAS_W = 800;
 const CANVAS_H = 600;
-const RENDER_BUDGET_MS = 16;
 /** Windowed-SSIM params: 8×8 non-overlapping windows. */
 const SSIM_WINDOW = 8;
 /** Parity gate: a window below this SSIM is a divergence worth attributing. */
@@ -60,6 +59,13 @@ interface ScorecardRow {
   parityPass: boolean;
   parityFailures: SerializableRegion[];
   reBaselineRegions: SerializableRegion[];
+  /**
+   * Whether render-core's timesliced tile schedule fully drained (reached a Full
+   * frame) before the framebuffer was captured. `false` means the MSSIM was taken
+   * on a half-painted frame — the number is NOT trustworthy (a 9c.1-style drain
+   * artifact), surfaced as a finding rather than a real parity verdict.
+   */
+  settled: boolean;
   note: string;
 }
 
@@ -257,27 +263,40 @@ export function ShadowSsimSpikeScreen() {
     };
 
     /**
-     * Apply a camera to BOTH engines through the shared provider, then let both
-     * render-on-demand loops settle. The PixiJS engine and the forked render-core
-     * engine each read `provider.getViewport()` via their own ViewportManager and
-     * push it to their backend (Pixi container transform vs `set_viewport`), so
-     * driving the camera identically through ONE provider keeps them in lockstep —
-     * the SAME production code path that the flip will run. We wait a generous
-     * number of rAF frames so render-core's timesliced reindex + tile bake (which
-     * spans many 16ms frames after a big camera jump) fully drains before capture.
+     * Apply a camera to BOTH engines through the shared provider, then settle both
+     * to a fully-painted frame. The PixiJS engine and the forked render-core engine
+     * each read `provider.getViewport()` via their own ViewportManager and push it
+     * to their backend (Pixi container transform vs `set_viewport`), so driving the
+     * camera identically through ONE provider keeps them in lockstep — the SAME
+     * production code path the flip will run.
+     *
+     * DETERMINISM (9c.2): render-core's timesliced tile schedule spans many 16ms
+     * frames after a big camera jump, and under Playwright's throttled rAF the old
+     * "wait 90 frames" was a RACE — a capture could land mid-drain → noisy MSSIM.
+     * We now drain render-core synchronously via `settleToFull()`, which drives the
+     * pipeline back-to-back (no rAF dependency) until a Full frame, so the capture
+     * always sits on a fully-painted framebuffer. PixiJS is render-on-demand but
+     * NOT timesliced — a couple of rAF frames flush its node-sync + container
+     * transform. Returns whether render-core fully drained within the cap.
      */
-    const applyCameraAndRender = async (cam: CorpusCamera): Promise<void> => {
+    const applyCameraAndRender = async (cam: CorpusCamera): Promise<boolean> => {
       viewport = { x: cam.x, y: cam.y, scale: cam.scale };
       fire();
       pixiEngine?.markDirty();
       rcEngine?.markDirty();
-      // Settle both loops. render-core re-arms its own rAF while a frame is
-      // Partial (timesliced) — waiting many frames lets it reach a Full frame.
-      for (let i = 0; i < 90; i++) await nextFrame();
+      // Flush PixiJS's render-on-demand loop (node-sync + container transform).
+      for (let i = 0; i < 3; i++) await nextFrame();
+      // Deterministically drain render-core to a Full frame BEFORE capture.
+      return rcEngine?.settleToFull() ?? false;
     };
 
     /** Capture both frames + SSIM + attribute + classify into a scorecard row. */
-    const diffOne = (sceneName: string, sceneId: string, cam: CorpusCamera): ScorecardRow => {
+    const diffOne = (
+      sceneName: string,
+      sceneId: string,
+      cam: CorpusCamera,
+      settledOnApply: boolean,
+    ): ScorecardRow => {
       // The PixiJS renderer's device size is the source of truth (its content-box
       // CSS size × resolution can be a couple px shy of rcCanvas's backing store
       // because of the host div's border). Capture PixiJS FIRST to learn that size.
@@ -285,17 +304,18 @@ export function ShadowSsimSpikeScreen() {
       const px = pxRaw ? compositeOverBg(pxRaw) : null;
       // PixiJS's `extract` left ITS WebGL context current. `sample_pixels` reads
       // off render-core's surface WITHOUT making render-core's context current, so
-      // we MUST re-issue `render()` first — it makes render-core's GL context
-      // current and repaints the frame — THEN read it back. Without this the
-      // read-back lands on the wrong (PixiJS) context and returns a blank frame.
+      // we MUST re-drive render() first — it makes render-core's GL context current
+      // AND repaints — THEN read back. `settleToFull` deterministically drains to a
+      // Full frame (no rAF dependency) so the read-back is always fully painted.
+      // The capture is trustworthy only when BOTH the camera-step settle AND this
+      // post-extract re-settle reached Full.
       let rc: { data: Uint8ClampedArray; width: number; height: number } | null = null;
-      if (px && core) {
-        for (let i = 0; i < 8; i++) {
-          const r = core.render(performance.now(), RENDER_BUDGET_MS);
-          if (r === 0) break;
-        }
+      let settledOnCapture = false;
+      if (px && core && rcEngine) {
+        settledOnCapture = rcEngine.settleToFull();
         rc = core.sampleFrame(px.width, px.height);
       }
+      const settled = settledOnApply && settledOnCapture;
       if (!rc || !px) {
         return {
           scene: sceneName,
@@ -305,6 +325,7 @@ export function ShadowSsimSpikeScreen() {
           parityPass: false,
           parityFailures: [],
           reBaselineRegions: [],
+          settled,
           note: `capture failed (rc=${!!rc} pixi=${!!px})`,
         };
       }
@@ -327,11 +348,14 @@ export function ShadowSsimSpikeScreen() {
         maxRegionAreaPx2: MAX_PARITY_REGION_PX2,
       });
 
-      const note = verdict.pass
+      const baseNote = verdict.pass
         ? verdict.reBaselineRegions.length > 0
           ? `PASS — ${verdict.reBaselineRegions.length} re-baseline region(s) for human sign-off`
           : 'PASS — pixel-parity'
         : `PARITY FAIL — ${verdict.parityFailures.length} region(s) must-fix`;
+      // A non-settled capture's MSSIM is a drain artifact, not a parity signal —
+      // flag it so a noisy number is never mistaken for a real divergence.
+      const note = settled ? baseNote : `${baseNote} [NOT SETTLED — drain artifact, untrusted]`;
 
       return {
         scene: sceneName,
@@ -341,6 +365,7 @@ export function ShadowSsimSpikeScreen() {
         parityPass: verdict.pass,
         parityFailures: verdict.parityFailures.map(toSerializable),
         reBaselineRegions: verdict.reBaselineRegions.map(toSerializable),
+        settled,
         note,
       };
     };
@@ -375,8 +400,8 @@ export function ShadowSsimSpikeScreen() {
 
       const out: ScorecardRow[] = [];
       for (const cam of entry.cameras) {
-        await applyCameraAndRender(cam);
-        const row = diffOne(entry.name, sceneId, cam);
+        const settledOnApply = await applyCameraAndRender(cam);
+        const row = diffOne(entry.name, sceneId, cam, settledOnApply);
         out.push(row);
         global.scorecard.push(row);
         // eslint-disable-next-line no-console
@@ -396,9 +421,10 @@ export function ShadowSsimSpikeScreen() {
       }
       const fails = all.filter((r) => !r.parityPass).length;
       const reBaseline = all.reduce((n, r) => n + r.reBaselineRegions.length, 0);
+      const notSettled = all.filter((r) => !r.settled).length;
       // eslint-disable-next-line no-console
       console.log(
-        `[shadow-ssim] CORPUS DONE — ${all.length} captures, ${fails} parity FAIL, ${reBaseline} re-baseline region(s) for sign-off`,
+        `[shadow-ssim] CORPUS DONE — ${all.length} captures, ${fails} parity FAIL, ${reBaseline} re-baseline region(s) for sign-off, ${notSettled} NOT settled (drain artifact)`,
       );
       return all;
     };
@@ -485,10 +511,11 @@ export function ShadowSsimSpikeScreen() {
           const pxRaw = pixiEngine?.captureFrame() ?? null;
           const px = pxRaw ? compositeOverBg(pxRaw) : null;
           let rc: { data: Uint8ClampedArray; width: number; height: number } | null = null;
-          if (px && core) {
-            for (let i = 0; i < 8; i++) {
-              if (core.render(performance.now(), RENDER_BUDGET_MS) === 0) break;
-            }
+          if (px && core && rcEngine) {
+            // Same deterministic drain as diffOne: PixiJS `extract` left ITS GL
+            // context current, so re-settle render-core to a Full frame (makes its
+            // context current + fully paints) before the read-back.
+            rcEngine.settleToFull();
             rc = core.sampleFrame(px.width, px.height);
           }
           // Bounding box of non-background pixels — reveals WHERE each renderer's
@@ -615,7 +642,7 @@ export function ShadowSsimSpikeScreen() {
           <table style={{ marginTop: 8, fontSize: 12, borderCollapse: 'collapse' }} data-scorecard>
             <thead>
               <tr>
-                {['scene', 'camera', 'mssim', 'parity', 'parity-fails', 're-baseline', 'note'].map((h) => (
+                {['scene', 'camera', 'mssim', 'settled', 'parity', 'parity-fails', 're-baseline', 'note'].map((h) => (
                   <th key={h} style={{ border: '1px solid #ccc', padding: '2px 6px', textAlign: 'left' }}>
                     {h}
                   </th>
@@ -628,6 +655,9 @@ export function ShadowSsimSpikeScreen() {
                   <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{r.scene}</td>
                   <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{r.camera}</td>
                   <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{r.mssim}</td>
+                  <td style={{ border: '1px solid #ccc', padding: '2px 6px', color: r.settled ? '#080' : '#c00' }}>
+                    {r.settled ? 'yes' : 'NO'}
+                  </td>
                   <td style={{ border: '1px solid #ccc', padding: '2px 6px', color: r.parityPass ? '#080' : '#c00' }}>
                     {r.parityPass ? 'PASS' : 'FAIL'}
                   </td>
