@@ -34,13 +34,13 @@ function setup() {
     getGraph: () => graph,
     getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+    getEditingState: () => ({ nodeId: null }),
   } as unknown as CanvasStateProvider;
 
-  // Selection renderer reports an 'e' (right-edge) handle hit so the gesture
-  // enters resize mode on that edge.
-  const selectionRenderer = {
-    hitTestHandles: () => ({ type: 'handle', position: 'e' }),
-  };
+  // The handle hit-test is now render-agnostic: TransformInteraction builds the
+  // selection geometry from the engine context, so grabbing at the moving node's
+  // right-edge midpoint (world 200,90 → screen 200,90 at identity viewport) lands
+  // the 'e' handle without any selection-renderer plugin.
   const cursorManager = { setTemporary: vi.fn(), resetTemporary: vi.fn() };
   const snapRenderer = { setGuides, clearGuides };
 
@@ -50,9 +50,11 @@ function setup() {
     state,
     keyboard,
     worldTransformCache: new WorldTransformCache(),
-    presence: { setLocalPresence: (p: unknown) => { lastPresence = p; } },
+    presence: {
+      getLocalPresence: () => null,
+      setLocalPresence: (p: unknown) => { lastPresence = p; },
+    },
     getPlugin: (name: string) => {
-      if (name === 'selection') return selectionRenderer;
       if (name === 'cursorManager') return cursorManager;
       if (name === 'snap') return snapRenderer;
       return undefined;

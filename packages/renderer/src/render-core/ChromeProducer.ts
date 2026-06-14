@@ -1,17 +1,36 @@
 // packages/renderer/src/render-core/ChromeProducer.ts
+import type { SnapLine } from '@repo/engine/snapping';
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { FlatChromeState } from './encodeChrome';
 import { serializeChrome } from './encodeChrome';
-import { buildChromeState } from './ChromeStateBuilder';
+import { buildChromeState, type MarqueeDragWorld } from './ChromeStateBuilder';
 import { collectSelectionChrome } from './collectSelectionChrome';
 import { collectHoverChrome } from './collectHoverChrome';
 import { collectCornerHandlesChrome } from './collectCornerHandlesChrome';
 import { collectPathEditChrome } from './collectPathEditChrome';
+import { collectPenCreationChrome } from './collectPenCreationChrome';
 import {
   collectContainerLabelsChrome,
   createCanvasLabelMeasurer,
 } from './collectContainerLabelsChrome';
 import type { LabelMeasure } from '../rendering/helpers/containerLabelLayout';
+import type { MarqueeState } from '../interactions/gestures/MarqueeInteraction';
+import type { PenPreviewState } from '../rendering/PenPreviewRenderer';
+
+/** The marquee getter the `'selection'` plugin (SelectionHandler) exposes. */
+interface MarqueeSource {
+  readonly marquee: MarqueeState | null;
+}
+
+/** The snap-guides getter the `'snap'` plugin (SnapGuideStore / SnapRenderer) exposes. */
+interface SnapGuideSource {
+  getGuides(): readonly SnapLine[];
+}
+
+/** The pen-state getter the `'pen-creation'` plugin (PenCreationHandler) exposes. */
+interface PenPreviewSource {
+  getPenPreviewState(): PenPreviewState | null;
+}
 
 /**
  * Gathers the per-frame chrome from a render-AGNOSTIC engine context and encodes
@@ -27,12 +46,19 @@ import type { LabelMeasure } from '../rendering/helpers/containerLabelLayout';
  * worldTransformCache, viewport, theme, lodFlags)`.
  *
  * GESTURE-TRANSIENT chrome — the marquee rubber-band, snap guide lines, and the
- * pen/pencil creation preview — is NOT gathered here: it's pushed by the gesture
- * into a dedicated PixiJS renderer (`getPlugin('marquee')`, …) which the fork
- * doesn't register. That path goes silent under render-core until a backend-
- * neutral gesture-chrome channel lands (a follow-up). The selection LOGIC still
- * runs (it queries the spatial index + mutates selection) — only the visual
- * rubber-band/guides are absent. Documented as a known gap of the capstone.
+ * pen creation preview — is ALSO gathered here (9b.13). Under the PixiJS engine
+ * the gesture pushed these into a dedicated renderer (`getPlugin('marquee')`, …);
+ * the fork has no such renderer, so the producer sources the SAME live gesture
+ * state through the backend-neutral plugins it already shares with both engines:
+ *   - marquee → the `'selection'` plugin's `marquee` getter (SelectionHandler),
+ *   - snap guides → the `'snap'` plugin's `getGuides()` (SnapGuideStore under the
+ *     fork; SnapRenderer under PixiJS — both expose the same surface),
+ *   - pen creation → the `'pen-creation'` handler's `getPenPreviewState()`, fed
+ *     through `collectPenCreationChrome`.
+ *
+ * Live-measurement chrome (`collectMeasurementChrome` + friends) has no live
+ * gesture producer yet (no gesture computes `Measurement[]` today), so it is not
+ * gathered here — it lands when a measurement gesture drives it.
  */
 export class ChromeProducer {
   private readonly context: SharedEngineContext;
@@ -94,12 +120,35 @@ export class ChromeProducer {
       worldTransformCache: wtc,
     });
 
-    const pathVertices = collectPathEditChrome({
+    const pathEditVertices = collectPathEditChrome({
       editingPathId,
       graph,
       presence,
       worldTransformCache: wtc,
     });
+
+    // ── Gesture-transient chrome (9b.13) ──────────────────────────────────────
+    // Sourced from the shared backend-neutral plugins (see class doc). Each is
+    // absent (null / empty) when its gesture isn't in flight.
+    const marqueeState = ctx.getPlugin<MarqueeSource>('selection')?.marquee ?? null;
+    const marquee: MarqueeDragWorld | null = marqueeState
+      ? {
+          startX: marqueeState.startX,
+          startY: marqueeState.startY,
+          currentX: marqueeState.currentX,
+          currentY: marqueeState.currentY,
+        }
+      : null;
+
+    const snapLines = ctx.getPlugin<SnapGuideSource>('snap')?.getGuides() ?? [];
+
+    const penState = ctx.getPlugin<PenPreviewSource>('pen-creation')?.getPenPreviewState() ?? null;
+    const penChrome = collectPenCreationChrome({ pen: penState, viewport });
+
+    // Path-edit and pen-creation share the `pathVertices` slot (mutually exclusive
+    // — you can't path-edit a committed node while drawing a new one). When a pen
+    // gesture is live its vertices win; otherwise the path-edit overlay's.
+    const pathVertices = penState ? penChrome.pathVertices : pathEditVertices;
 
     const containerLabels = collectContainerLabelsChrome({
       graph,
@@ -119,10 +168,10 @@ export class ChromeProducer {
       hover,
       cornerHandles: cornerHandle ? [cornerHandle] : [],
       pathVertices,
+      penGuides: penChrome.penGuides,
       containerLabels,
-      // Gesture-transient channels (see class doc): empty under the fork.
-      marquee: null,
-      snapLines: [],
+      marquee,
+      snapLines,
       theme,
       selectionColor,
       primaryColor,
