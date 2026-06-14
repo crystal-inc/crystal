@@ -18,7 +18,7 @@ export { textSchema, buildMarkStyle } from './text/schema';
 export type { LineHeightValue, LetterSpacingValue } from './text/schema';
 export { buildTextDocFragment } from './text/buildTextDocFragment';
 export type { TextDocParagraph, TextDocRun } from './text/buildTextDocFragment';
-export { createStandaloneTextFragment, cloneTextDocFragment, textFragmentToPmJson } from './text/textDocFragment';
+export { createStandaloneTextFragment, cloneTextDocFragment, textFragmentToPmJson, hydrateTextFragment } from './text/textDocFragment';
 export type { TextDocJson } from './text/textDocFragment';
 export {
   toggleBold,

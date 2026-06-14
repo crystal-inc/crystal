@@ -44,6 +44,11 @@ const ShadowSsimSpikeScreen = lazy(() =>
     default: m.ShadowSsimSpikeScreen,
   })),
 );
+const FlipGateSpikeScreen = lazy(() =>
+  import('@/features/editor/spike/FlipGateSpikeScreen').then((m) => ({
+    default: m.FlipGateSpikeScreen,
+  })),
+);
 import { AiDevPanel } from '@repo/ai/devPanel';
 import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
 import { WorkspacePrefsSchema } from '@repo/ai/experiments/autocomplete/schemas';
@@ -109,6 +114,12 @@ function AppRoutes() {
       return (
         <Suspense fallback={null}>
           <ShadowSsimSpikeScreen />
+        </Suspense>
+      );
+    case 'spike-flip-gate':
+      return (
+        <Suspense fallback={null}>
+          <FlipGateSpikeScreen />
         </Suspense>
       );
     case 'picker':

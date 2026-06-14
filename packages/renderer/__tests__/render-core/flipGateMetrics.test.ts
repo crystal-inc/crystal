@@ -1,0 +1,313 @@
+import { describe, it, expect } from 'vitest';
+import {
+  percentile,
+  latencyStats,
+  pacingStats,
+  loafStats,
+  imeAxis,
+  assembleScorecard,
+  CARET_P95_GATE_MS,
+  PACING_PASS_RATIO,
+  FRAME_BUDGET_MS,
+  type FrameSample,
+  type ImePathResult,
+} from '@repo/renderer/render-core/flipGateMetrics';
+
+describe('percentile', () => {
+  it('returns 0 for an empty sample', () => {
+    expect(percentile([], 0.5)).toBe(0);
+  });
+
+  it('returns the single element for any percentile on a 1-element sample', () => {
+    expect(percentile([42], 0.5)).toBe(42);
+    expect(percentile([42], 0.95)).toBe(42);
+    expect(percentile([42], 0.99)).toBe(42);
+  });
+
+  it('computes the median of a sorted even sample by interpolation', () => {
+    // [1,2,3,4] → rank = 0.5 * 3 = 1.5 → between idx1(2) and idx2(3) → 2.5
+    expect(percentile([1, 2, 3, 4], 0.5)).toBe(2.5);
+  });
+
+  it('is order-independent (sorts internally)', () => {
+    expect(percentile([4, 1, 3, 2], 0.5)).toBe(2.5);
+  });
+
+  it('reports the max for p=1 and min for p=0', () => {
+    expect(percentile([5, 1, 9, 3], 1)).toBe(9);
+    expect(percentile([5, 1, 9, 3], 0)).toBe(1);
+  });
+
+  it('computes p95 on a known 100-element ramp', () => {
+    // 1..100 → rank = 0.95 * 99 = 94.05 → idx94(value 95) + 0.05*(96-95) = 95.05
+    const samples = Array.from({ length: 100 }, (_, i) => i + 1);
+    expect(percentile(samples, 0.95)).toBeCloseTo(95.05, 5);
+  });
+
+  it('clamps p outside [0,1]', () => {
+    expect(percentile([1, 2, 3], -1)).toBe(1);
+    expect(percentile([1, 2, 3], 2)).toBe(3);
+  });
+});
+
+describe('latencyStats', () => {
+  it('returns zeros for an empty sample', () => {
+    expect(latencyStats([])).toEqual({
+      count: 0,
+      p50: 0,
+      p95: 0,
+      p99: 0,
+      min: 0,
+      max: 0,
+      mean: 0,
+    });
+  });
+
+  it('computes count/min/max/mean and the percentiles', () => {
+    const s = latencyStats([10, 20, 30, 40]);
+    expect(s.count).toBe(4);
+    expect(s.min).toBe(10);
+    expect(s.max).toBe(40);
+    expect(s.mean).toBe(25);
+    expect(s.p50).toBe(25); // rank 1.5 → (20+30)/2
+  });
+});
+
+describe('pacingStats — Partial carve-out', () => {
+  const frame = (deltaMs: number, frameType: number | null, instanceRebakes = 0): FrameSample => ({
+    deltaMs,
+    frameType,
+    instanceRebakes,
+  });
+
+  it('counts Full/null frames toward pacing and excludes Partial frames', () => {
+    const samples: FrameSample[] = [
+      frame(10, 0), // Full, on-time
+      frame(12, 0), // Full, on-time
+      frame(40, 1), // Partial — carved out (long delta is legit timeslice)
+      frame(40, 1), // Partial — carved out
+      frame(8, null), // no render-core render, on-time
+    ];
+    const p = pacingStats(samples);
+    expect(p.totalFrames).toBe(5);
+    expect(p.partialFrames).toBe(2);
+    expect(p.partialRatio).toBeCloseTo(2 / 5, 5);
+    expect(p.pacedFrames).toBe(3); // 2 Full + 1 null
+    expect(p.onTimeFrames).toBe(3); // all 3 paced frames are ≤ 16.7
+    expect(p.onTimeRatio).toBe(1);
+  });
+
+  it('a Full frame OVER budget counts as a dropped (not on-time) frame', () => {
+    const samples: FrameSample[] = [
+      frame(10, 0),
+      frame(30, 0), // Full but over budget → dropped, NOT carved out
+    ];
+    const p = pacingStats(samples);
+    expect(p.pacedFrames).toBe(2);
+    expect(p.onTimeFrames).toBe(1);
+    expect(p.onTimeRatio).toBe(0.5);
+  });
+
+  it('uses a strict-LE budget boundary (a frame exactly at budget is on-time)', () => {
+    const p = pacingStats([frame(FRAME_BUDGET_MS, 0)]);
+    expect(p.onTimeFrames).toBe(1);
+    expect(p.onTimeRatio).toBe(1);
+  });
+
+  it('reports an all-Partial run as vacuously on-time (no paced frames)', () => {
+    const p = pacingStats([frame(100, 1), frame(100, 1)]);
+    expect(p.pacedFrames).toBe(0);
+    expect(p.onTimeRatio).toBe(1); // no evidence of jank
+    expect(p.partialRatio).toBe(1);
+  });
+
+  it('returns onTimeRatio 1 for an empty sample', () => {
+    const p = pacingStats([]);
+    expect(p.totalFrames).toBe(0);
+    expect(p.onTimeRatio).toBe(1);
+    expect(p.partialRatio).toBe(0);
+  });
+
+  it('tracks max + total instance rebakes across frames', () => {
+    const p = pacingStats([frame(10, 0, 3), frame(10, 0, 7), frame(10, 1, 2)]);
+    expect(p.maxInstanceRebakes).toBe(7);
+    expect(p.totalInstanceRebakes).toBe(12);
+  });
+
+  it('honors a custom budget', () => {
+    const p = pacingStats([frame(20, 0), frame(20, 0)], 33.4);
+    expect(p.onTimeRatio).toBe(1); // both under 33.4
+  });
+});
+
+describe('loafStats', () => {
+  it('returns zeros for no entries', () => {
+    expect(loafStats([])).toEqual({ count: 0, maxDurationMs: 0, totalBlockingMs: 0 });
+  });
+
+  it('aggregates count, worst duration, and total blocking', () => {
+    const s = loafStats([
+      { durationMs: 80, blockingDurationMs: 30 },
+      { durationMs: 120, blockingDurationMs: 70 },
+    ]);
+    expect(s.count).toBe(2);
+    expect(s.maxDurationMs).toBe(120);
+    expect(s.totalBlockingMs).toBe(100);
+  });
+});
+
+describe('imeAxis', () => {
+  const path = (label: string, pass: boolean): ImePathResult => ({
+    path: label,
+    pass,
+    committed: pass ? 'x' : 'y',
+    expected: 'x',
+    simulated: true,
+  });
+
+  it('fails on an empty path list', () => {
+    expect(imeAxis([]).pass).toBe(false);
+  });
+
+  it('passes only when every path passes', () => {
+    expect(imeAxis([path('cjk', true), path('emoji', true)]).pass).toBe(true);
+    expect(imeAxis([path('cjk', true), path('emoji', false)]).pass).toBe(false);
+  });
+});
+
+describe('assembleScorecard', () => {
+  const okFrames: FrameSample[] = Array.from({ length: 100 }, () => ({
+    deltaMs: 10,
+    frameType: 0,
+    instanceRebakes: 0,
+  }));
+  const okIme: ImePathResult[] = [
+    { path: 'cjk', pass: true, committed: '中', expected: '中', simulated: true },
+    { path: 'dead-key', pass: true, committed: 'é', expected: 'é', simulated: true },
+    { path: 'emoji', pass: true, committed: '😀', expected: '😀', simulated: true },
+  ];
+
+  it('passes all axes when every threshold is met', () => {
+    const card = assembleScorecard({
+      caretLatencies: Array.from({ length: 50 }, () => 8), // p95 = 8 < 20
+      caretFirstFrameCorrect: true,
+      gestureLatencies: [5, 6, 7],
+      frames: okFrames,
+      loaf: [],
+      idleFrames: 0,
+      imePaths: okIme,
+    });
+    expect(card.caret.pass).toBe(true);
+    expect(card.pacing.pass).toBe(true);
+    expect(card.ime.pass).toBe(true);
+    expect(card.pass).toBe(true);
+    expect(card.caret.gateMs).toBe(CARET_P95_GATE_MS);
+    expect(card.pacing.passRatioGate).toBe(PACING_PASS_RATIO);
+  });
+
+  it('fails the caret axis when p95 ≥ 20ms', () => {
+    // 90 fast + 10 slow → p95 rank = 0.95*99 = 94.05, well inside the slow tail.
+    const card = assembleScorecard({
+      caretLatencies: Array.from({ length: 100 }, (_, i) => (i < 90 ? 5 : 25)), // p95 spikes
+      caretFirstFrameCorrect: true,
+      gestureLatencies: [],
+      frames: okFrames,
+      loaf: [],
+      idleFrames: 0,
+      imePaths: okIme,
+    });
+    expect(card.caret.pass).toBe(false);
+    expect(card.pass).toBe(false);
+  });
+
+  it('fails the caret axis when the first frame is incorrect even with low latency', () => {
+    const card = assembleScorecard({
+      caretLatencies: Array.from({ length: 50 }, () => 5),
+      caretFirstFrameCorrect: false, // first-frame correctness is a hard gate
+      gestureLatencies: [],
+      frames: okFrames,
+      loaf: [],
+      idleFrames: 0,
+      imePaths: okIme,
+    });
+    expect(card.caret.pass).toBe(false);
+  });
+
+  it('fails the pacing axis when the idle window produced frames', () => {
+    const card = assembleScorecard({
+      caretLatencies: [5],
+      caretFirstFrameCorrect: true,
+      gestureLatencies: [],
+      frames: okFrames,
+      loaf: [],
+      idleFrames: 3, // busy-loop regression
+      imePaths: okIme,
+    });
+    expect(card.pacing.pass).toBe(false);
+    expect(card.pass).toBe(false);
+  });
+
+  it('fails the pacing axis when too many paced frames miss budget', () => {
+    const janky: FrameSample[] = Array.from({ length: 100 }, (_, i) => ({
+      deltaMs: i < 90 ? 30 : 10, // 90% over budget
+      frameType: 0,
+      instanceRebakes: 0,
+    }));
+    const card = assembleScorecard({
+      caretLatencies: [5],
+      caretFirstFrameCorrect: true,
+      gestureLatencies: [],
+      frames: janky,
+      loaf: [],
+      idleFrames: 0,
+      imePaths: okIme,
+    });
+    expect(card.pacing.pass).toBe(false);
+  });
+
+  it('does NOT fail pacing for a high Partial ratio (carve-out)', () => {
+    // 95 Partial + 5 on-time Full frames → pacedFrames = 5, all on-time.
+    const mostlyPartial: FrameSample[] = [
+      ...Array.from({ length: 95 }, () => ({ deltaMs: 40, frameType: 1, instanceRebakes: 0 })),
+      ...Array.from({ length: 5 }, () => ({ deltaMs: 8, frameType: 0, instanceRebakes: 0 })),
+    ];
+    const card = assembleScorecard({
+      caretLatencies: [5],
+      caretFirstFrameCorrect: true,
+      gestureLatencies: [],
+      frames: mostlyPartial,
+      loaf: [],
+      idleFrames: 0,
+      imePaths: okIme,
+    });
+    expect(card.pacing.stats.partialRatio).toBeCloseTo(0.95, 5);
+    expect(card.pacing.pass).toBe(true);
+  });
+
+  it('fails the ime axis when any path fails', () => {
+    const card = assembleScorecard({
+      caretLatencies: [5],
+      caretFirstFrameCorrect: true,
+      gestureLatencies: [],
+      frames: okFrames,
+      loaf: [],
+      idleFrames: 0,
+      imePaths: [{ path: 'cjk', pass: false, committed: '', expected: '中', simulated: true }],
+    });
+    expect(card.ime.pass).toBe(false);
+    expect(card.pass).toBe(false);
+  });
+
+  it('fails caret when there are no latency samples at all', () => {
+    const card = assembleScorecard({
+      caretLatencies: [],
+      caretFirstFrameCorrect: true,
+      gestureLatencies: [],
+      frames: okFrames,
+      loaf: [],
+      idleFrames: 0,
+      imePaths: okIme,
+    });
+    expect(card.caret.pass).toBe(false);
+  });
+});
