@@ -12,6 +12,10 @@ pub mod chrome;
 // THROWAWAY phase-7 GATE-7 chrome-pass spike (screen-space selection chrome).
 pub mod chrome_spike;
 pub mod effects;
+// Cross-pool priority VRAM eviction (phase 8b.2): the app-driven policy that
+// holds total GPU memory under the soft target by shedding the lowest-value
+// pools first, BEFORE Skia's age-based LRU backstop has to fire.
+pub mod eviction;
 // Cross-target render engine: the `RenderState` struct + the tiled/cached render
 // loop. Constructed by the emscripten shim (web) AND a native bench (Metal) over
 // an already-created `DirectContext` + target `Surface` + injected `Clock`.
@@ -30,6 +34,7 @@ pub mod text_spike;
 
 pub use chrome::paint_chrome;
 pub use engine::RenderState;
+pub use eviction::{compute_warm_set, EvictPool, EvictionReport, WarmSet};
 pub use frame::{run_frame, run_reindex, Clock, FrameType};
 pub use images::{draw_image, EmptyImageProvider, ImageProvider};
 pub use instances::{
