@@ -48,6 +48,7 @@ use super::paint_data::{
     PointsData, Stroke, StrokePosition, SubPath, TextAlign, TextCase, TextDecoration,
     TextTruncation, VertexType, VerticalAlign,
 };
+use super::path_simplify::{compute_effective_areas, SIMPLIFY_MIN_VERTICES};
 use super::shape::{Kind, Shape};
 use super::shapes_pool::ShapesPool;
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
@@ -338,8 +339,23 @@ fn parse_path(c: &mut Cursor) -> Result<PathData, DeltaError> {
                 vertex_type,
             });
         }
-        sub_paths.push(SubPath { closed, vertices });
+        sub_paths.push(SubPath::new(closed, vertices));
     }
+
+    // 8c.3 — GEOMETRY LOD: compute the per-vertex Visvalingam-Whyatt effective
+    // areas ONCE here, on geometry change (a delta carries the new path → this
+    // recomputes). Gated on the TOTAL vertex count across sub-paths: below
+    // `SIMPLIFY_MIN_VERTICES` the overhead isn't worth it, so the weights stay
+    // EMPTY (the paint filter then uses the full vertex list — byte-identical).
+    // Computed in the mirror, never crossing back into the engine; the stored
+    // vertices are untouched (simplification is a draw-time filter only).
+    let total_vertices: usize = sub_paths.iter().map(|sp| sp.vertices.len()).sum();
+    if total_vertices > SIMPLIFY_MIN_VERTICES {
+        for sp in &mut sub_paths {
+            sp.effective_areas = compute_effective_areas(&sp.vertices, sp.closed);
+        }
+    }
+
     Ok(PathData {
         fill_rule,
         sub_paths,
@@ -1290,6 +1306,52 @@ mod tests {
         assert_eq!(v[0].vertex_type, VertexType::Mirrored);
         assert_eq!(v[1].handle_in, None);
         assert_eq!(v[1].handle_out, None);
+
+        // 8c.3 GATE: a small path (2 vertices, well below SIMPLIFY_MIN_VERTICES)
+        // gets NO effective-area weights — the "use the full path" sentinel.
+        assert!(path.sub_paths[0].effective_areas.is_empty());
+    }
+
+    #[test]
+    fn high_vertex_path_gets_effective_area_weights_small_one_does_not() {
+        use crate::delta::generated_layout_v2::FILL_RULE_NONZERO;
+        use crate::scene::path_simplify::SIMPLIFY_MIN_VERTICES;
+
+        let build = |n: usize| -> ShapesPool {
+            let mut buf = Vec::new();
+            write_header(&mut buf, 1, true);
+            let mut spec = CoreSpec::new(1, 0, KIND_PATH);
+            spec.section_mask = SECTION_BIT_PATH;
+            // An open ripple of `n` straight vertices (no handles).
+            let verts: Vec<Vec<u8>> = (0..n)
+                .map(|i| {
+                    let t = i as f32;
+                    vertex_bytes(t, (t * 0.3).sin() * 5.0, (0.0, 0.0), (0.0, 0.0), VERTEX_STRAIGHT, 0)
+                })
+                .collect();
+            let sections = path_section(FILL_RULE_NONZERO, false, &verts);
+            write_upsert(&mut buf, &spec, &sections);
+            let mut pool = ShapesPool::new();
+            apply_delta_v2(&mut pool, &buf).unwrap();
+            pool
+        };
+
+        // Above the gate → weights computed, one per vertex.
+        let big_n = SIMPLIFY_MIN_VERTICES + 50;
+        let big = build(big_n);
+        let big_path = big.get(1).unwrap().path.as_ref().unwrap();
+        assert_eq!(big_path.sub_paths[0].effective_areas.len(), big_n);
+        // Endpoints pinned to INFINITY (never dropped).
+        assert_eq!(big_path.sub_paths[0].effective_areas[0], f32::INFINITY);
+        assert_eq!(
+            big_path.sub_paths[0].effective_areas[big_n - 1],
+            f32::INFINITY
+        );
+
+        // At/below the gate → no weights (the overhead isn't worth it).
+        let small = build(SIMPLIFY_MIN_VERTICES);
+        let small_path = small.get(1).unwrap().path.as_ref().unwrap();
+        assert!(small_path.sub_paths[0].effective_areas.is_empty());
     }
 
     #[test]

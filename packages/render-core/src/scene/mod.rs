@@ -7,6 +7,7 @@ pub mod chrome_state;
 pub mod dump;
 pub mod modifiers;
 pub mod paint_data;
+pub mod path_simplify;
 pub mod shape;
 pub mod shapes_pool;
 

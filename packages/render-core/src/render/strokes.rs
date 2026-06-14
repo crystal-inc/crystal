@@ -593,10 +593,12 @@ mod tests {
                 vertex(60.0, 60.0),
                 vertex(0.0, 60.0),
             ],
+            effective_areas: Vec::new(),
         };
         let open_tail = SubPath {
             closed: false,
             vertices: vec![vertex(70.0, 0.0), vertex(100.0, 0.0)],
+            effective_areas: Vec::new(),
         };
         let path_shape = |sub_paths: Vec<SubPath>| {
             let mut s = Shape {

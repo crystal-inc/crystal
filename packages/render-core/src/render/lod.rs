@@ -32,6 +32,27 @@ use crate::delta::generated_layout_v2::{
 /// feel sticky. Mirrors `HYSTERESIS` in `lod.ts`.
 pub const HYSTERESIS: f32 = 0.05;
 
+/// PATH GEOMETRY LOD (8c.3). The scale AT-OR-BELOW which Visvalingam-Whyatt path
+/// simplification engages. ONLY a render-core-internal LOD knob (no TS twin — the
+/// live PixiJS path renderer is untouched in phase 8), so it is NOT a generated
+/// constant; it is pinned by the test below. Chosen well under 0.5× so normal
+/// working zoom (and every golden, rendered at scale 1) drops ZERO vertices: at
+/// `scale >= LOD_PATH_SIMPLIFY` the threshold is exactly 0 (identity filter).
+/// 0.25× = the same band the shadows LOD uses — by the time the user is at
+/// quarter zoom, a single path vertex's contribution is comfortably sub-pixel.
+pub const LOD_PATH_SIMPLIFY: f32 = 0.25;
+
+/// Target device-space area (in device px², doubled-area units to match the
+/// stored VW weights, which are doubled triangle areas) below which a path
+/// vertex's contribution is considered sub-pixel and dropped. 2.0 doubled = 1.0
+/// real device px² — the standard "smaller than a pixel" cut, the same 1-px
+/// reasoning as the 8c.2 sub-pixel leaf skip. The WORLD-space threshold handed to
+/// the filter is this divided by `factor²` (`factor = scale·dpr`), because a
+/// world triangle of doubled-area `A` projects to `A·factor²` device doubled-area
+/// — so `world_threshold = DEVICE / factor²` keeps the cut at a fixed device-pixel
+/// size across zoom.
+pub const PATH_SIMPLIFY_DEVICE_AREA: f32 = 2.0;
+
 /// The held LOD flags. Updated once per frame from the viewport scale (with
 /// hysteresis) and read by the paint walk + chrome pass — the raw per-tile
 /// threshold checks are replaced by these HELD flags so a flip is stable across
@@ -46,6 +67,17 @@ pub struct LodFlags {
     pub solid_fills: bool,
     /// Draw screen-space container labels above frames/sections/component-sets.
     pub show_labels: bool,
+    /// PATH GEOMETRY LOD (8c.3): simplify high-vertex bezier paths' FILL geometry
+    /// (Visvalingam-Whyatt vertex drop). ON below `LOD_PATH_SIMPLIFY` (`scale <`,
+    /// hysteresis-held like the others). When ON, the paint walk derives the
+    /// world-space area threshold from the live `factor` (`PATH_SIMPLIFY_DEVICE_
+    /// AREA / factor²`) and drops sub-threshold path vertices; when OFF the
+    /// threshold is 0 (identity — full path). The boolean (not the float) is what
+    /// holds with hysteresis, so a scale at a band edge doesn't flicker the
+    /// simplification on/off; the float varies continuously within the active
+    /// band, which is fine (vertices fade as you keep zooming out, no thrash at a
+    /// discrete boundary).
+    pub simplify_paths: bool,
 }
 
 impl Default for LodFlags {
@@ -56,6 +88,7 @@ impl Default for LodFlags {
             show_shadows: true,
             solid_fills: false,
             show_labels: true,
+            simplify_paths: false,
         }
     }
 }
@@ -85,6 +118,8 @@ pub fn lod_flags_for(scale: f32) -> LodFlags {
         show_text: scale >= LOD_HIDE_TEXT,
         solid_fills: scale < LOD_SOLID_FILLS,
         show_labels: scale >= LOD_MIN_LABEL,
+        // Path simplification is ON BELOW the threshold (like `solid_fills`).
+        simplify_paths: scale < LOD_PATH_SIMPLIFY,
     }
 }
 
@@ -103,7 +138,26 @@ pub fn next_lod_flags(prev: LodFlags, scale: f32) -> LodFlags {
         // threshold. Express via the ge-flag of the inverse condition:
         // solid_fills = !(scale >= T). Mirrors lod.ts exactly.
         solid_fills: !next_ge_flag(!prev.solid_fills, scale, LOD_SOLID_FILLS),
+        // `simplify_paths` is the SAME inverted-flag shape as `solid_fills`: ON
+        // below `LOD_PATH_SIMPLIFY`, held across the dead-band so a scale at the
+        // band edge doesn't flip path simplification on/off every frame (8c.3).
+        simplify_paths: !next_ge_flag(!prev.simplify_paths, scale, LOD_PATH_SIMPLIFY),
     }
+}
+
+/// The WORLD-space doubled-area threshold the path-simplification filter uses
+/// this frame (8c.3). When the held `simplify_paths` flag is OFF the threshold is
+/// `0.0` — the IDENTITY filter (no vertex dropped), so normal/golden zoom paints
+/// the full path. When ON, the device-pixel cut `PATH_SIMPLIFY_DEVICE_AREA` is
+/// converted to world units by dividing by `factor²` (`factor = scale·dpr`): a
+/// world triangle of doubled-area `A` projects to `A·factor²` device doubled-area,
+/// so this keeps the drop cut at a FIXED device-pixel size at every zoom. A
+/// non-positive factor (shouldn't occur with a real viewport) yields 0 (no-op).
+pub fn path_simplify_threshold(flags: LodFlags, factor: f32) -> f32 {
+    if !flags.simplify_paths || factor <= 0.0 {
+        return 0.0;
+    }
+    PATH_SIMPLIFY_DEVICE_AREA / (factor * factor)
 }
 
 #[cfg(test)]
@@ -119,12 +173,68 @@ mod tests {
     #[test]
     fn seed_flags_have_no_hysteresis() {
         // At-or-above the threshold the ge-flags are ON; the solid-fills flag is
-        // strictly-below so it is OFF at-or-above the threshold.
+        // strictly-below so it is OFF at-or-above the threshold. Path
+        // simplification is OFF at scale 1 (normal/golden zoom — full path).
         let f = lod_flags_for(1.0);
         assert!(f.show_text && f.show_shadows && f.show_labels && !f.solid_fills);
-        // Far zoom out: every detail flag flips.
+        assert!(!f.simplify_paths, "no path simplification at normal zoom");
+        // Far zoom out: every detail flag flips, INCLUDING path simplification.
         let f = lod_flags_for(0.05);
         assert!(!f.show_text && !f.show_shadows && !f.show_labels && f.solid_fills);
+        assert!(f.simplify_paths, "path simplification on at far zoom-out");
+    }
+
+    // ── PATH SIMPLIFICATION (8c.3) ───────────────────────────────────────────
+    #[test]
+    fn path_simplify_threshold_pinned_and_off_at_normal_zoom() {
+        // The render-core-internal band constant (no TS twin): pinned here.
+        assert_eq!(LOD_PATH_SIMPLIFY, 0.25);
+        // 1 device px² = 2.0 doubled-area units.
+        assert_eq!(PATH_SIMPLIFY_DEVICE_AREA, 2.0);
+
+        // OFF (normal zoom) → identity threshold 0, no matter the factor.
+        let off = LodFlags {
+            simplify_paths: false,
+            ..LodFlags::default()
+        };
+        assert_eq!(path_simplify_threshold(off, 1.0), 0.0);
+        assert_eq!(path_simplify_threshold(off, 0.1), 0.0);
+
+        // ON → device cut converted to world units by /factor². At factor 0.1 a
+        // world triangle must be 100× larger to clear the same device cut.
+        let on = LodFlags {
+            simplify_paths: true,
+            ..LodFlags::default()
+        };
+        assert_eq!(path_simplify_threshold(on, 1.0), 2.0);
+        assert!((path_simplify_threshold(on, 0.1) - 200.0).abs() < 1e-3);
+        // A degenerate factor never divides by zero.
+        assert_eq!(path_simplify_threshold(on, 0.0), 0.0);
+    }
+
+    #[test]
+    fn simplify_paths_dead_band() {
+        // Same inverted-flag shape as `solid_fills`: ON below LOD_PATH_SIMPLIFY,
+        // held across the dead-band around it.
+        let prev_on = LodFlags {
+            simplify_paths: true,
+            ..LodFlags::default()
+        };
+        let upper_edge = LOD_PATH_SIMPLIFY * (1.0 + HYSTERESIS); // 0.2625
+        // Just above the threshold but inside the band → HELD on.
+        assert!(next_lod_flags(prev_on, 0.26).simplify_paths);
+        // Above the upper edge → finally OFF (full path again).
+        assert!(!next_lod_flags(prev_on, upper_edge + 0.001).simplify_paths);
+
+        let prev_off = LodFlags {
+            simplify_paths: false,
+            ..LodFlags::default()
+        };
+        let lower_edge = LOD_PATH_SIMPLIFY * (1.0 - HYSTERESIS); // 0.2375
+        // Just below the threshold but inside the band → HELD off.
+        assert!(!next_lod_flags(prev_off, 0.24).simplify_paths);
+        // Below the lower edge → finally ON (simplify).
+        assert!(next_lod_flags(prev_off, lower_edge - 0.001).simplify_paths);
     }
 
     // ── DEAD-BAND: an ON ge-flag STAYS on until threshold*(1-H) ──────────────

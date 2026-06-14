@@ -339,10 +339,37 @@ pub struct PathVertex {
 }
 
 /// One sub-path of a bezier path.
+///
+/// `effective_areas` is the 8c.3 geometry-LOD weight cache: the per-vertex
+/// Visvalingam-Whyatt effective-area (doubled-area units), index-aligned to
+/// `vertices`, computed ONCE on delta-apply by `apply_delta_v2` for high-vertex
+/// paths and consumed by the paint-time simplification filter
+/// (`scene::path_simplify`). It is render-core-INTERNAL — it never crosses back
+/// into `@repo/engine`, and it does NOT mutate `vertices` (the stored path is
+/// the full path; simplification is a draw-time filter only). EMPTY when the path
+/// was below the simplify gate (`SIMPLIFY_MIN_VERTICES`) — the sentinel for "use
+/// the full vertex list, no LOD". Not part of wire equality semantics, but kept
+/// in `PartialEq` so a round-trip is exact.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SubPath {
     pub closed: bool,
     pub vertices: Vec<PathVertex>,
+    /// Per-vertex VW effective-area weights (8c.3); empty = not simplified.
+    pub effective_areas: Vec<f32>,
+}
+
+impl SubPath {
+    /// A sub-path with NO simplification weights yet (`effective_areas` empty —
+    /// the "use the full vertex list" sentinel). The parser populates the weights
+    /// separately for high-vertex paths (8c.3); every other construction site
+    /// (small paths, tests, stroke/effect builders) goes through here.
+    pub fn new(closed: bool, vertices: Vec<PathVertex>) -> Self {
+        Self {
+            closed,
+            vertices,
+            effective_areas: Vec::new(),
+        }
+    }
 }
 
 /// Bezier path data for the `path` kind.

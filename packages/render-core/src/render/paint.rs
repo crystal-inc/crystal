@@ -110,8 +110,8 @@ use skia_safe::{canvas::SaveLayerRec, Canvas, Color, Matrix, Paint, PathBuilder,
 use crate::render::effects::{
     draw_drop_shadows, draw_inner_shadows, painted_outset, push_layer_blurs,
 };
-use crate::render::lod::LodFlags;
-use crate::render::geometry::{clamp_radii_figma, rrect_with_radii, silhouette};
+use crate::render::lod::{path_simplify_threshold, LodFlags};
+use crate::render::geometry::{clamp_radii_figma, rrect_with_radii, silhouette, silhouette_lod};
 use crate::render::images::{draw_image, ImageProvider};
 use crate::render::instances::{draw_instance, InstanceProvider};
 use crate::render::paints::{skia_blend, skia_paint};
@@ -429,6 +429,17 @@ struct PaintPass<'a> {
     /// itself runs ONCE in the `wasm_api` render PRE-PASS — `paint_text` NEVER
     /// lays out, it only blits the cached paragraphs (the speed mechanism).
     text_layout: &'a dyn TextLayoutProvider,
+    /// PATH GEOMETRY LOD (8c.3): the held zoom-band doubled-area threshold for
+    /// Visvalingam-Whyatt path simplification. A `Kind::Path` node's FILL
+    /// silhouette drops every precomputed-weight vertex below this cutoff (pure
+    /// O(n) filter over the cached weights), so a >100-vertex pen-drawn path
+    /// tessellates fewer segments when zoomed far enough out that the dropped
+    /// detail is sub-pixel. `0.0` (the normal-zoom / golden value) is the identity
+    /// — no vertex is dropped, so the painted path is byte-identical to the full
+    /// one. Held with hysteresis in `render()` (mirrors the other LOD flags), so a
+    /// scale jittering at a band edge doesn't pop vertices in/out. Consumed ONLY by
+    /// the fill silhouette: strokes/clips/shadows/snapshots keep the EXACT contour.
+    path_simplify_area: f32,
 }
 
 // ── Slice marker (B.6) — TS parity source: SliceShape.ts ─────────────────────
@@ -536,6 +547,7 @@ fn draw_shape_fills(
     eff: &EffectiveLocal,
     world_opacity: f32,
     flatten_gradients: bool,
+    path_simplify_area: f32,
 ) {
     if matches!(s.kind, Kind::Line | Kind::Arrow) {
         return; // stroke-only kinds — see the doc note above
@@ -543,7 +555,11 @@ fn draw_shape_fills(
     if !s.fills.iter().any(|f| f.visible) {
         return; // cheap skip before building the silhouette
     }
-    let Some(path) = silhouette(s, eff) else {
+    // GEOMETRY LOD (8c.3): the FILL silhouette is the one consumer of path
+    // simplification — `silhouette_lod` drops sub-threshold path vertices (0.0 =
+    // full path for every non-path kind and at normal zoom). Strokes/clips/shadows
+    // keep the exact contour (they call the full `silhouette`).
+    let Some(path) = silhouette_lod(s, eff, path_simplify_area) else {
         return;
     };
     for fill in s.fills.iter().filter(|f| f.visible) {
@@ -778,7 +794,14 @@ fn paint_subtree(
                     draw_instance(canvas, pass.instances.variant_snapshot(variant), body_opacity);
                 }
             }
-            draw_shape_fills(canvas, s, &eff, body_opacity, pass.flatten_gradients);
+            draw_shape_fills(
+                canvas,
+                s,
+                &eff,
+                body_opacity,
+                pass.flatten_gradients,
+                pass.path_simplify_area,
+            );
             // TEXT (B.1): blit the node's already-laid-out paragraphs. The
             // EXPENSIVE layout ran ONCE in the render pre-pass and is cached by
             // node id; `paint_text` only calls `paragraph.paint()`, clipped to
@@ -994,6 +1017,12 @@ pub fn paint_tile(
         relevant,
         fonts,
         text_layout,
+        // PATH GEOMETRY LOD (8c.3): derive the world-space doubled-area threshold
+        // from the held `simplify_paths` flag + this frame's device factor. 0.0
+        // when the flag is off (normal/golden zoom) → the fill silhouette draws
+        // the full path. A snapshot bake passes `factor = bake_factor` (full
+        // detail), so its variants never simplify.
+        path_simplify_area: path_simplify_threshold(lod, factor),
     };
 
     let identity = Matrix::new_identity();
@@ -1075,6 +1104,9 @@ pub fn snapshot_variant(
         // nested instances) — an empty provider so any variant text paints
         // nothing rather than reaching into the live node's layout cache.
         text_layout: &crate::render::text::EmptyTextLayoutProvider,
+        // A snapshot bakes the variant's full path detail (no geometry LOD) —
+        // 0.0 is the identity threshold (8c.3).
+        path_simplify_area: 0.0,
     };
     let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
     paint_subtree(canvas, &pass, variant_id, &base, 1.0);
@@ -2499,6 +2531,7 @@ mod tests {
                         straight_vertex(100.0, 100.0),
                         straight_vertex(0.0, 100.0),
                     ],
+                    effective_areas: Vec::new(),
                 },
                 SubPath {
                     closed: true,
@@ -2508,6 +2541,7 @@ mod tests {
                         straight_vertex(75.0, 75.0),
                         straight_vertex(25.0, 75.0),
                     ],
+                    effective_areas: Vec::new(),
                 },
             ],
         }
