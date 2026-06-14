@@ -185,6 +185,7 @@
     "zoomLadder": [0.1, 0.25, 0.5, 1, 2, 4, 8],
     "lodShadows": 0.25,
     "lodSolidFills": 0.35,
-    "lodHideText": 0.12
+    "lodHideText": 0.12,
+    "lodMinLabel": 0.2
   }
 }

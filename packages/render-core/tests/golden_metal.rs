@@ -138,6 +138,12 @@ mod metal_golden {
             .join("chrome_labels.png")
     }
 
+    fn chrome_labels_gated_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("chrome_labels_gated.png")
+    }
+
     fn chrome_measure_golden_path() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("golden")
@@ -767,6 +773,39 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_chrome_labels: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// 8c.1: container labels GATED OFF below LOD_MIN_LABEL. The same label set as
+    /// `golden_chrome_labels`, painted with the held `show_labels` flag false →
+    /// a blank white frame (the LOD gate suppresses the whole label pass).
+    #[test]
+    fn golden_chrome_labels_gated() {
+        let Some(png) = render_offscreen(render_core::testing::draw_chrome_labels_gated) else {
+            eprintln!(
+                "golden_chrome_labels_gated: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = chrome_labels_gated_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!(
+                "golden_chrome_labels_gated: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 

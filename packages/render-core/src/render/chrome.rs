@@ -145,8 +145,15 @@ fn stroke_corner_quad(canvas: &Canvas, corners: &[(f32, f32); 4], paint: &Paint)
 /// DEVICE px (`* dpr`) so the chrome is crisp + constant-size at any zoom. Draws
 /// in back-to-front order: snap lines → marquee → hover → selection (+ handles)
 /// → remote selections → labels → cursors. A non-finite-or-zero `dpr` is clamped
-/// to 1.
-pub fn paint_chrome(canvas: &Canvas, chrome: &ChromeState, viewport: &Viewport, fonts: &FontStore) {
+/// to 1. `show_labels` is the held LOD flag (8c.1): when false (far zoom-out,
+/// below `LOD_MIN_LABEL`) the container-label pass is skipped.
+pub fn paint_chrome(
+    canvas: &Canvas,
+    chrome: &ChromeState,
+    viewport: &Viewport,
+    fonts: &FontStore,
+    show_labels: bool,
+) {
     let dpr = if viewport.dpr.is_finite() && viewport.dpr > 0.0 {
         viewport.dpr
     } else {
@@ -269,7 +276,11 @@ pub fn paint_chrome(canvas: &Canvas, chrome: &ChromeState, viewport: &Viewport, 
     }
 
     // ── LABELS (container names above their box) ────────────────────────
-    if !chrome.labels.is_empty() {
+    // LOD GATE (8c.1): below LOD_MIN_LABEL the held `show_labels` flag is off, so
+    // container labels are not drawn (TS parity: ContainerLabelRenderer hides
+    // labels below the threshold). The flag is computed with hysteresis upstream
+    // so it doesn't flicker at the boundary.
+    if show_labels && !chrome.labels.is_empty() {
         if let Some(typeface) = fonts.inter_typeface() {
             for label in &chrome.labels {
                 if label.text.is_empty() {

@@ -886,6 +886,7 @@ pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 pub fn draw_text_greeking(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::images::EmptyImageProvider;
     use crate::render::instances::EmptyInstanceProvider;
+    use crate::render::lod::lod_flags_for;
     use crate::render::paint::{paint_tile, Viewport};
     use crate::render::text::EmptyTextLayoutProvider;
     use crate::scene::modifiers::Modifiers;
@@ -969,6 +970,9 @@ pub fn draw_text_greeking(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         &EmptyInstanceProvider,
         &fonts,
         &EmptyTextLayoutProvider,
+        // Seed flags from the scale (no hysteresis): scale 0.1 < LOD_HIDE_TEXT
+        // → greeking, exactly the behavior this golden exercises.
+        lod_flags_for(viewport.scale),
         None,
     );
 }
@@ -1068,7 +1072,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         theme: 1,                    // dark
     };
 
-    paint_chrome(canvas, &chrome, &viewport, &fonts);
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
 /// 7c.1: the OBJECT-SNAPPING guide chrome — the red full-bleed snap lines a real
@@ -1119,7 +1123,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         theme: 1,
     };
 
-    paint_chrome(canvas, &chrome, &viewport, &fonts);
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
 /// 7b.1: the full SELECTION chrome — a MULTI-selection (two per-node light
@@ -1226,7 +1230,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         theme: 1,                    // dark
     };
 
-    paint_chrome(canvas, &chrome, &viewport, &fonts);
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
 /// 7b.2: the HOVER chrome — a 1px selection-color outline around a hovered
@@ -1273,7 +1277,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
     };
-    paint_chrome(canvas, &upright, &viewport, &fonts);
+    paint_chrome(canvas, &upright, &viewport, &fonts, true);
 
     let rotated = ChromeState {
         selection: vec![],
@@ -1290,7 +1294,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         primary_color: 0x9747FFFF,
         theme: 1,
     };
-    paint_chrome(canvas, &rotated, &viewport, &fonts);
+    paint_chrome(canvas, &rotated, &viewport, &fonts, true);
 }
 
 /// 7b.3: the CORNER-RADIUS chrome — the four inset circles you drag to round a
@@ -1330,7 +1334,7 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         theme: 1,
         ..ChromeState::default()
     };
-    paint_chrome(canvas, &upright, &viewport, &fonts);
+    paint_chrome(canvas, &upright, &viewport, &fonts, true);
 
     // Rotated rect with per-corner radii — TL near zero (handle falls back to the
     // 16px floor), the rest larger.
@@ -1344,7 +1348,7 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         theme: 1,
         ..ChromeState::default()
     };
-    paint_chrome(canvas, &rotated, &viewport, &fonts);
+    paint_chrome(canvas, &rotated, &viewport, &fonts, true);
 }
 
 /// 7b.4: the PATH-EDIT overlay chrome — per-vertex anchor squares + bezier
@@ -1415,7 +1419,7 @@ pub fn draw_chrome_pathedit(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         theme: 1,
         ..ChromeState::default()
     };
-    paint_chrome(canvas, &axis_aligned, &viewport, &fonts);
+    paint_chrome(canvas, &axis_aligned, &viewport, &fonts, true);
 
     // Rotated 2-vertex path: world points that lie along a ~30° line (mimics what
     // `pathEditVerticesWorld` produces for a rotated node), the second vertex with
@@ -1448,7 +1452,7 @@ pub fn draw_chrome_pathedit(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         theme: 1,
         ..ChromeState::default()
     };
-    paint_chrome(canvas, &rotated, &viewport, &fonts);
+    paint_chrome(canvas, &rotated, &viewport, &fonts, true);
 }
 
 /// 7b.5: the CONTAINER-LABELS chrome — the "Frame 1" / "Component" name text
@@ -1522,7 +1526,74 @@ pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         ..ChromeState::default()
     };
 
-    paint_chrome(canvas, &chrome, &viewport, &fonts);
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
+}
+
+/// 8c.1: container labels GATED OFF by LOD. The SAME label set as
+/// `draw_chrome_labels`, but painted with the held `show_labels` flag FALSE (the
+/// state a viewport below `LOD_MIN_LABEL` produces). EXPECT a blank white frame —
+/// the LOD gate suppresses every container label below the threshold (TS parity:
+/// ContainerLabelRenderer hides labels at far zoom-out). All the OTHER chrome
+/// (selection, handles, snap, hover, cursors) is unaffected — only labels gate —
+/// but this fixture carries labels only, so the whole frame is empty.
+pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::paint::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // Scale 0.15 < LOD_MIN_LABEL (0.2): the held `show_labels` flag is OFF.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 0.15,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    let chrome = ChromeState {
+        labels: vec![
+            ChromeLabel {
+                bbox: ChromeBox {
+                    x: 16.0,
+                    y: 18.0,
+                    w: 100.0,
+                    h: 24.0,
+                    rotation: 0.0,
+                },
+                font_size: 11.0,
+                color: 0x555555FF,
+                selected: false,
+                hovered: false,
+                text: "Frame 1".to_string(),
+            },
+            ChromeLabel {
+                bbox: ChromeBox {
+                    x: 16.0,
+                    y: 42.0,
+                    w: 100.0,
+                    h: 24.0,
+                    rotation: 0.0,
+                },
+                font_size: 11.0,
+                color: 0x0D99FFFF,
+                selected: true,
+                hovered: false,
+                text: "Selected".to_string(),
+            },
+        ],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 0,
+        ..ChromeState::default()
+    };
+
+    // show_labels = false → the LOD gate skips the whole label pass.
+    paint_chrome(canvas, &chrome, &viewport, &fonts, false);
 }
 
 /// 7c.2: the LIVE-MEASUREMENT chrome — Figma-style red dimension lines from a
@@ -1618,7 +1689,7 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         ..ChromeState::default()
     };
 
-    paint_chrome(canvas, &chrome, &viewport, &fonts);
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
 /// Render the equal-spacing affordance (7c.3) for a golden: a dragged box centered
@@ -1699,7 +1770,7 @@ pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         ..ChromeState::default()
     };
 
-    paint_chrome(canvas, &chrome, &viewport, &fonts);
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
 /// Render Alt/Option measure-on-hover (7c.3) for a golden: a selected box + a
@@ -1783,7 +1854,7 @@ pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         ..ChromeState::default()
     };
 
-    paint_chrome(canvas, &chrome, &viewport, &fonts);
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
 /// 7f.3: the MULTIPLAYER CURSORS chrome — two remote collaborators' interpolated
@@ -1842,7 +1913,7 @@ pub fn draw_chrome_cursors(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         ..ChromeState::default()
     };
 
-    paint_chrome(canvas, &chrome, &viewport, &fonts);
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and

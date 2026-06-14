@@ -613,6 +613,8 @@ mod tests {
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
+            // Full detail at scale 1.0 (no hysteresis on the test seed).
+            crate::render::lod::lod_flags_for(vp.scale),
             None,
         );
 

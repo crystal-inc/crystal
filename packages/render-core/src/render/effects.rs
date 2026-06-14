@@ -607,6 +607,9 @@ mod tests {
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
+            // Seed from the test scale (no hysteresis) — matches the old raw
+            // per-tile `scale >= LOD_SHADOWS` check the shadow-LOD tests rely on.
+            crate::render::lod::lod_flags_for(vp.scale),
             None,
         );
         surface

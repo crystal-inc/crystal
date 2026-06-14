@@ -431,3 +431,4 @@ export const ZOOM_LADDER = [0.1, 0.25, 0.5, 1, 2, 4, 8] as const;
 export const LOD_SHADOWS = 0.25;
 export const LOD_SOLID_FILLS = 0.35;
 export const LOD_HIDE_TEXT = 0.12;
+export const LOD_MIN_LABEL = 0.2;
