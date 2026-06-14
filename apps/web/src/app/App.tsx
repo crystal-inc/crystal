@@ -29,6 +29,11 @@ const ChromeSpikeScreen = lazy(() =>
     default: m.ChromeSpikeScreen,
   })),
 );
+const IntegrationSpikeScreen = lazy(() =>
+  import('@/features/editor/spike/IntegrationSpikeScreen').then((m) => ({
+    default: m.IntegrationSpikeScreen,
+  })),
+);
 import { AiDevPanel } from '@repo/ai/devPanel';
 import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
 import { WorkspacePrefsSchema } from '@repo/ai/experiments/autocomplete/schemas';
@@ -76,6 +81,12 @@ function AppRoutes() {
       return (
         <Suspense fallback={null}>
           <ChromeSpikeScreen />
+        </Suspense>
+      );
+    case 'spike-integration':
+      return (
+        <Suspense fallback={null}>
+          <IntegrationSpikeScreen />
         </Suspense>
       );
     case 'picker':
