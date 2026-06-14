@@ -1,10 +1,9 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
 import { findFrameAtPoint } from '@repo/engine/scene';
-import { createNode, type PathVertex } from '@repo/engine/nodes';
+import { createNode, type BaseNode, type PathVertex } from '@repo/engine/nodes';
 import { computeVertexBounds } from '@repo/engine/paths';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
-import type { PencilPreviewRenderer } from '../../rendering/PencilPreviewRenderer';
 
 export class PencilCreationHandler extends BaseInputHandler {
   readonly name = 'pencil-creation';
@@ -14,22 +13,69 @@ export class PencilCreationHandler extends BaseInputHandler {
   private isDrawing = false;
   private parentFrameId: string | null = null;
   private parentOffset = { x: 0, y: 0 };
+  /** Id of the in-progress LocalScene ghost path node, when one is staged. */
+  private ghostId: string | null = null;
 
-  private getPreview(): PencilPreviewRenderer | undefined {
-    return this.context.getPlugin<PencilPreviewRenderer>('pencil-preview');
-  }
-
+  /**
+   * Mirror the in-progress stroke into a LocalScene `path` ghost so render-core
+   * (and the PixiJS NodeSyncRenderer) paint the preview through the same merged
+   * overlay path every other live preview uses — no dedicated preview renderer.
+   * The ghost lives at the same parent the committed node will land under, so
+   * its on-canvas position matches the final node.
+   */
   private updatePreview(): void {
-    const preview = this.getPreview();
-    if (!preview) return;
     if (!this.isDrawing || this.rawPoints.length < 2) {
-      preview.setPreview(null);
+      this.clearGhost();
       return;
     }
-    preview.setPreview({
-      rawPoints: this.rawPoints,
-      parentOffset: this.parentOffset,
+    const ghost = this.buildGhost();
+    if (this.ghostId === null) {
+      this.ghostId = ghost.id;
+      this.context.localScene.addNode(ghost, this.parentFrameId);
+    } else {
+      // Re-stamp geometry as points accumulate: transform tracks the moving
+      // bounds and the path component carries the new vertex set.
+      this.context.localScene.override(this.ghostId, {
+        transform: ghost.components.transform,
+        path: ghost.components.path,
+      });
+    }
+  }
+
+  /** Build a `path` node from the accumulated raw points (parent-local). */
+  private buildGhost(): BaseNode {
+    const vertices: PathVertex[] = this.rawPoints.map(([x, y]) => ({
+      x,
+      y,
+      handleIn: null,
+      handleOut: null,
+      vertexType: 'straight' as const,
+    }));
+    const bounds = computeVertexBounds(vertices);
+    const normalized = vertices.map((v) => ({
+      ...v,
+      x: v.x - bounds.minX,
+      y: v.y - bounds.minY,
+    }));
+    const node = createNode('path', {
+      transform: {
+        x: bounds.minX,
+        y: bounds.minY,
+        width: Math.max(bounds.maxX - bounds.minX, 1),
+        height: Math.max(bounds.maxY - bounds.minY, 1),
+      },
     });
+    node.components.path = {
+      subPaths: [{ vertices: normalized, closed: false }],
+      fillRule: 'nonzero',
+    };
+    return node;
+  }
+
+  private clearGhost(): void {
+    if (this.ghostId === null) return;
+    this.context.localScene.removeNode(this.ghostId);
+    this.ghostId = null;
   }
 
   isActiveInMode(mode: InteractionMode): boolean {
