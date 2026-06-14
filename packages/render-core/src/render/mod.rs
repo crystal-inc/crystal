@@ -40,6 +40,10 @@ pub mod text;
 // THROWAWAY phase-5 GATE-2 caret spike (superseded by C.1–C.4). Minimal
 // SkParagraph layout + caret-rect read-back proving caret/glyph non-drift.
 pub mod text_spike;
+// Ganesh shader warm-up (phase 8f.1): draw a tiny offscreen frame of the common
+// shape families at engine init so their GPU programs JIT-compile during load,
+// not during the user's first gesture (the worst jank moment, esp. WebGL).
+pub mod warmup;
 
 pub use chrome::paint_chrome;
 pub use engine::RenderState;
