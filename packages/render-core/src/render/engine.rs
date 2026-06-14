@@ -1248,6 +1248,48 @@ impl RenderState {
             .unwrap_or(0.0)
     }
 
+    /// EYEDROPPER PIXEL READ-BACK (9b.7). Read a `w × h` rect of the on-screen
+    /// surface at device-pixel origin `(x, y)` as tightly-packed UNPREMULTIPLIED
+    /// RGBA8888 (`w * h * 4` bytes, row-major, top-left first). The only
+    /// renderer→TS pixel channel besides the text-layout snapshots — after the
+    /// flip the eyedropper picks a color from THIS, not the (no-longer-painting)
+    /// PixiJS canvas.
+    ///
+    /// TOP-LEFT SCREEN SPACE. `SkSurface::read_pixels` returns logical (top-left)
+    /// pixels regardless of the backing surface origin — Skia internally flips for
+    /// a BottomLeft GL surface (the web Ganesh-GL framebuffer). So `(x, y)` is the
+    /// SAME top-left screen coordinate on native Metal (TopLeft) and web WebGL
+    /// (BottomLeft); the caller does NOT apply a manual Y-flip. The 1×1 read is the
+    /// common case (single pixel under the cursor); a small `w × h` supports an
+    /// averaged/zoom loupe.
+    ///
+    /// The read assumes the LAST `render` was `flush_and_submit`-ed (it is — every
+    /// frame ends that way). A read whose rect falls outside the surface, has a
+    /// non-positive size, or whose GPU read-back fails returns an empty vec (the
+    /// TS binding decodes that as "no color").
+    pub fn sample_pixels(&mut self, x: i32, y: i32, w: i32, h: i32) -> Vec<u8> {
+        if w <= 0 || h <= 0 {
+            return Vec::new();
+        }
+        let sw = self.screen.width();
+        let sh = self.screen.height();
+        // Bounds-guard: the rect must lie fully inside the surface. `read_pixels`
+        // would otherwise leave out-of-bounds destination pixels untouched (a
+        // partial read), which the fixed-length contract can't express.
+        if x < 0 || y < 0 || x + w > sw || y + h > sh {
+            return Vec::new();
+        }
+        let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let row_bytes = (w as usize) * 4;
+        let mut pixels = vec![0u8; row_bytes * (h as usize)];
+        let ok = self.screen.read_pixels(&info, &mut pixels, row_bytes, (x, y));
+        if ok {
+            pixels
+        } else {
+            Vec::new()
+        }
+    }
+
     /// The VRAM budget this state was constructed with (phase 8b.1). The
     /// budget-GATE asserts `vram_report().resource_bytes ≤ budget().cap_bytes()`.
     pub fn budget(&self) -> VramBudget {

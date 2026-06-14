@@ -4,6 +4,15 @@ import { BaseInputHandler } from './InteractionLayer';
 import type { InteractionMode } from '../types';
 import { isKey } from '../shortcuts/matching';
 
+/**
+ * Reads the RGBA of a single DEVICE pixel at top-left screen-space `(x, y)` off
+ * the painted surface. The flip's drop-in for the eyedropper: render-core's
+ * `samplePixel` (a {@link import('../render-core/ReadbackChannel').ReadbackChannel}
+ * method) satisfies this. Returns `null` when the read fails (out of bounds, no
+ * painted surface). `x` / `y` are device pixels.
+ */
+export type PixelSampler = (x: number, y: number) => RGBA | null;
+
 export class EyedropperHandler extends BaseInputHandler {
   readonly name = 'EyedropperHandler';
   readonly priority = 200;
@@ -11,6 +20,19 @@ export class EyedropperHandler extends BaseInputHandler {
   private onPick: ((color: RGBA) => void) | null = null;
   private onCancel: (() => void) | null = null;
   private escapeHandler: ((e: KeyboardEvent) => void) | null = null;
+
+  /**
+   * When set, render-core is the active painter — color-picking reads from this
+   * (the GL/Skia surface) instead of the PixiJS canvas. `null` keeps the PixiJS
+   * `extract` path. The flip (9b.9) supplies render-core's `samplePixel`; until
+   * then the Pixi path is preserved so nothing breaks before the cutover.
+   */
+  private readonly samplePixel: PixelSampler | null;
+
+  constructor(samplePixel: PixelSampler | null = null) {
+    super();
+    this.samplePixel = samplePixel;
+  }
 
   isActiveInMode(mode: InteractionMode): boolean {
     return mode === 'eyedropper';
@@ -53,15 +75,26 @@ export class EyedropperHandler extends BaseInputHandler {
   }
 
   private pickColor(clientX: number, clientY: number): RGBA | null {
-    const app = this.context.app;
     const canvas = this.context.canvas;
     const rect = canvas.getBoundingClientRect();
+    // CSS → DEVICE pixel. The same mapping for both painters: render-core paints
+    // the GL/Skia surface at the canvas's device dimensions (the viewport `dpr`
+    // it was pushed with), so `canvas.width / rect.width` folds in DPR for the
+    // render-core read exactly as it does for the PixiJS canvas read.
     const x = Math.round((clientX - rect.left) * (canvas.width / rect.width));
     const y = Math.round((clientY - rect.top) * (canvas.height / rect.height));
 
+    // RENDER-CORE PAINTER (the flip): read the pixel off the Skia surface. Its
+    // `samplePixel` returns top-left-origin screen pixels (Skia handles the GL
+    // bottom-left flip), so `(x, y)` is the same screen space as the Pixi path.
+    if (this.samplePixel) {
+      return this.samplePixel(x, y);
+    }
+
+    // PIXIJS PAINTER (pre-flip): extract the pixel from the Pixi stage.
     try {
-      const pixels = app.renderer.extract.pixels({
-        target: app.stage,
+      const pixels = this.context.app.renderer.extract.pixels({
+        target: this.context.app.stage,
         frame: new Rectangle(x, y, 1, 1),
       });
       const data = pixels.pixels;

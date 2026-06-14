@@ -117,6 +117,11 @@ export interface RenderCoreModule {
   // FRAME_METRICS_BYTES buffer (the last render frame's FrameMetrics + the
   // current VramReport). Parsed by `parseFrameMetrics`.
   _read_frame_metrics: () => number;
+  // Eyedropper pixel read-back (9b.7) — read a w×h device-pixel rect at top-left
+  // (x, y) off the painted surface; returns a byte pointer to a static buffer of
+  // `_sample_pixels_len` bytes (tightly-packed unpremultiplied RGBA8888).
+  _sample_pixels: (x: number, y: number, w: number, h: number) => number;
+  _sample_pixels_len: () => number;
 }
 
 export interface LoadedRenderCore {
@@ -226,6 +231,16 @@ export interface LoadedRenderCore {
    * a fresh `DataView` over the live heap each call.
    */
   readFrameMetrics: () => FrameMetricsSnapshot;
+  /**
+   * EYEDROPPER PIXEL READ-BACK (9b.7). The RGBA (0–255 channels) of a single
+   * DEVICE pixel at top-left screen-space `(x, y)` off the painted GL/Skia
+   * surface — the only renderer→TS pixel channel besides the text snapshots.
+   * Skia returns top-left-origin pixels (it flips the GL bottom-left framebuffer
+   * internally), so `(x, y)` is the SAME screen space the content was painted in.
+   * Returns `null` on an out-of-bounds / failed read. Used by the eyedropper
+   * after the flip (color-picking from render-core, not the PixiJS canvas).
+   */
+  samplePixel: (x: number, y: number) => { r: number; g: number; b: number; a: number } | null;
   /**
    * `true` between a `webglcontextlost` event and a successful restore. While
    * lost, the WebGL2 context is dead: `render()` would silently no-op (NOT
@@ -456,6 +471,15 @@ export async function loadRenderCore(
       // the static return buffer is overwritten by the next read_frame_metrics.
       const bytes = module.HEAPU8.slice(ptr, ptr + FRAME_METRICS_BYTES);
       return parseFrameMetrics(bytes.buffer);
+    },
+    samplePixel: (x: number, y: number) => {
+      const ptr = module._sample_pixels(Math.round(x), Math.round(y), 1, 1);
+      const len = module._sample_pixels_len();
+      if (ptr === 0 || len < 4) return null;
+      // Read the 4 RGBA bytes directly off the live heap (robust to
+      // ALLOW_MEMORY_GROWTH; the static buffer is overwritten by the next call).
+      const b = module.HEAPU8;
+      return { r: b[ptr]!, g: b[ptr + 1]!, b: b[ptr + 2]!, a: b[ptr + 3]! };
     },
   };
 }

@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
   decodeLayoutSnapshot,
+  decodeSampledPixel,
+  createRenderCoreReadbackChannel,
   createStubReadbackChannel,
   LAYOUT_SNAPSHOT_VERSION,
+  type RenderCoreReadbackExports,
 } from '../../src/render-core/ReadbackChannel';
 import { mapPMPosToLayout, expandSelectionToWord } from '../../src/shapes/text/caretPosition';
 
@@ -282,10 +285,86 @@ describe('decoded snapshot drives the caret helpers (glyph-complete)', () => {
   });
 });
 
+describe('decodeSampledPixel (eyedropper, 9b.7)', () => {
+  it('decodes the leading RGBA8888 pixel to normalized 0–1 channels', () => {
+    // Opaque red, top-left first. A multi-pixel buffer's first 4 bytes are the
+    // pixel at the read origin (row-major, top-left first — matches the Rust
+    // encoder's `read_pixels`).
+    const rgba = decodeSampledPixel(new Uint8Array([255, 0, 0, 255, 1, 2, 3, 4]));
+    expect(rgba).toEqual({ r: 1, g: 0, b: 0, a: 1 });
+  });
+
+  it('decodes a mid-range pixel exactly (÷255)', () => {
+    const rgba = decodeSampledPixel(new Uint8Array([128, 64, 32, 0]));
+    expect(rgba).not.toBeNull();
+    expect(rgba!.r).toBeCloseTo(128 / 255, 6);
+    expect(rgba!.g).toBeCloseTo(64 / 255, 6);
+    expect(rgba!.b).toBeCloseTo(32 / 255, 6);
+    expect(rgba!.a).toBe(0);
+  });
+
+  it('returns null for a too-short (failed / out-of-bounds) read', () => {
+    expect(decodeSampledPixel(new Uint8Array([1, 2, 3]))).toBeNull();
+    expect(decodeSampledPixel(new Uint8Array([]))).toBeNull();
+  });
+});
+
+describe('samplePixel over a mock render-core module', () => {
+  /**
+   * Mock the `_sample_pixels` exports + a heap. The mock writes the colour bytes
+   * at a known pointer and reports the length, mirroring the wasm static-buffer
+   * convention; `samplePixel` must read 4 bytes off the heap and decode them.
+   */
+  function mockModule(pixel: number[]): {
+    mod: RenderCoreReadbackExports;
+    calls: { x: number; y: number; w: number; h: number }[];
+  } {
+    const PTR = 64;
+    const heap = new Uint8Array(256);
+    heap.set(pixel, PTR);
+    const calls: { x: number; y: number; w: number; h: number }[] = [];
+    const mod: RenderCoreReadbackExports = {
+      _text_layout_snapshot: () => 0,
+      _text_layout_snapshot_len: () => 0,
+      _text_extents: () => 0,
+      _measure_label: () => 0,
+      _sample_pixels: (x, y, w, h) => {
+        calls.push({ x, y, w, h });
+        return PTR;
+      },
+      _sample_pixels_len: () => pixel.length,
+      _malloc: () => 0,
+      _free: () => {},
+      HEAPU8: heap,
+    };
+    return { mod, calls };
+  }
+
+  it('reads a 1×1 device-pixel rect at the rounded coord and decodes it', () => {
+    const { mod, calls } = mockModule([0, 255, 0, 255]); // opaque green
+    const channel = createRenderCoreReadbackChannel(mod, () => undefined);
+    const rgba = channel.samplePixel(12.4, 34.7);
+    expect(rgba).toEqual({ r: 0, g: 1, b: 0, a: 1 });
+    // 1×1 read at the rounded coord.
+    expect(calls).toEqual([{ x: 12, y: 35, w: 1, h: 1 }]);
+  });
+
+  it('returns null when the wasm read reports zero length (out of bounds)', () => {
+    const { mod } = mockModule([]);
+    const channel = createRenderCoreReadbackChannel(mod, () => undefined);
+    expect(channel.samplePixel(0, 0)).toBeNull();
+  });
+});
+
 describe('createStubReadbackChannel', () => {
   it('returns null from getLayoutSnapshot (graceful degradation)', () => {
     const channel = createStubReadbackChannel();
     expect(channel.getLayoutSnapshot('any-node')).toBeNull();
+  });
+
+  it('returns null from samplePixel (no painted surface)', () => {
+    const channel = createStubReadbackChannel();
+    expect(channel.samplePixel(0, 0)).toBeNull();
   });
 
   it('rejects the async read-backs', async () => {

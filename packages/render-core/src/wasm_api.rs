@@ -697,6 +697,53 @@ pub extern "C" fn text_extents(id: u32) -> *const u8 {
     (&raw const TEXT_EXTENTS_BUF) as *const u8
 }
 
+// ──────────────────── EYEDROPPER PIXEL READ-BACK (9b.7) ─────────────────────
+//
+// The ONLY renderer→TS PIXEL channel besides the text-layout snapshots. After
+// the flip the eyedropper picks a color from the GL/Skia surface render-core
+// paints, not the (no-longer-painting) PixiJS canvas. `sample_pixels(x, y, w, h)`
+// reads a screen-space device-pixel rect off the on-screen surface as tightly-
+// packed UNPREMULTIPLIED RGBA8888 (top-left origin, w*h*4 bytes); the JS side
+// reads `sample_pixels_len` bytes off the heap. Same static-Vec + pointer
+// convention as `selection_rects_for`.
+
+/// Heap return buffer for `sample_pixels`. Held in a static so the pointer
+/// outlives the call; the single-threaded core overwrites it on the next
+/// `sample_pixels` (JS reads synchronously before the next call).
+static mut SAMPLE_PIXELS_BUF: Vec<u8> = Vec::new();
+
+/// Read a `w × h` device-pixel rect of the on-screen surface at top-left origin
+/// `(x, y)` into the static buffer and return its pointer; pair with
+/// `sample_pixels_len`. The bytes are UNPREMULTIPLIED RGBA8888, row-major,
+/// top-left first — Skia returns logical (top-left) pixels regardless of the
+/// surface origin, so a web Ganesh-GL (BottomLeft) surface reads the SAME screen
+/// space as native Metal (no manual Y-flip on the JS side). An out-of-bounds /
+/// non-positive / failed read yields an empty buffer (`sample_pixels_len == 0`).
+#[no_mangle]
+pub extern "C" fn sample_pixels(x: i32, y: i32, w: i32, h: i32) -> *const u8 {
+    STATE.with(|s| {
+        let buf = match s.borrow_mut().as_mut() {
+            Some(state) => state.sample_pixels(x, y, w, h),
+            None => Vec::new(),
+        };
+        unsafe {
+            SAMPLE_PIXELS_BUF = buf;
+        }
+    });
+    // SAFETY: single-threaded; the static Vec's buffer outlives the call, JS reads
+    // `sample_pixels_len` bytes synchronously before the next call overwrites it.
+    // `&raw const` reads the data pointer without forming a reference to the
+    // mutable static (matches `selection_rects_for`).
+    unsafe { (*(&raw const SAMPLE_PIXELS_BUF)).as_ptr() }
+}
+
+/// Byte length of the last `sample_pixels` buffer (call AFTER it).
+#[no_mangle]
+pub extern "C" fn sample_pixels_len() -> usize {
+    // SAFETY: single-threaded read of the static buffer's length.
+    unsafe { (*&raw const SAMPLE_PIXELS_BUF).len() }
+}
+
 /// Rendered width of the UTF-8 label string at `[ptr, len)` measured with the
 /// bundled Inter at `font_size` (device units). Returns 0.0 on a null/empty
 /// string, non-positive `font_size`, or a missing bundled Inter typeface.

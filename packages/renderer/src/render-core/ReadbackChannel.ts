@@ -18,6 +18,7 @@
  * wired at the renderer-v2 flip — this channel + its decoder land now so the
  * boundary is typed and unit-tested ahead of that.
  */
+import type { RGBA } from '@repo/paint';
 import type {
   Direction,
   LayoutLine,
@@ -58,6 +59,18 @@ export interface ReadbackChannel {
 
   /** Measured rendered width of a label string at a given font size. */
   measureLabel(text: string, fontSizePx: number): Promise<number>;
+
+  /**
+   * EYEDROPPER PIXEL READ-BACK (9b.7). The RGBA of a single DEVICE pixel at
+   * top-left screen-space `(x, y)` on the painted GL/Skia surface — the ONLY
+   * renderer→TS pixel channel besides the text snapshots. After the flip the
+   * eyedropper picks a color from THIS, not the (no-longer-painting) PixiJS
+   * canvas. Synchronous: a pointer-up reads it inline. `x` / `y` are DEVICE
+   * pixels (the caller multiplies CSS coords by `canvas.width / rect.width`,
+   * matching what render-core painted). Returns `null` when the read is
+   * out-of-bounds / fails / no module is attached.
+   */
+  samplePixel(x: number, y: number): RGBA | null;
 }
 
 /** Wasm exports the read-back channel reaches (leading-underscore C ABI fns). */
@@ -66,9 +79,31 @@ export interface RenderCoreReadbackExports {
   _text_layout_snapshot_len(id: number): number;
   _text_extents(id: number): number;
   _measure_label(ptr: number, len: number, fontSize: number): number;
+  /** Read a `w×h` device-pixel rect at top-left `(x,y)`; returns a heap pointer. */
+  _sample_pixels(x: number, y: number, w: number, h: number): number;
+  /** Byte length of the last `_sample_pixels` buffer (call AFTER it). */
+  _sample_pixels_len(): number;
   _malloc(n: number): number;
   _free(p: number): void;
   HEAPU8: Uint8Array;
+}
+
+/**
+ * Decode the first pixel of a `sample_pixels` buffer into a normalized
+ * {@link RGBA} (0–1 channels). The wire is tightly-packed UNPREMULTIPLIED
+ * RGBA8888, row-major, top-left first — so the leading 4 bytes are the pixel at
+ * the read's origin. PURE + exported so it can be unit-tested against a
+ * hand-built buffer that pins this decoder to the Rust encoder's byte layout. A
+ * buffer shorter than 4 bytes (out-of-bounds / failed read) decodes to `null`.
+ */
+export function decodeSampledPixel(bytes: Uint8Array): RGBA | null {
+  if (bytes.length < 4) return null;
+  return {
+    r: bytes[0]! / 255,
+    g: bytes[1]! / 255,
+    b: bytes[2]! / 255,
+    a: bytes[3]! / 255,
+  };
 }
 
 const WRITING_MODE: WritingMode = 'horizontal-tb';
@@ -360,6 +395,17 @@ export function createRenderCoreReadbackChannel(
       mod._free(ptr);
       return Promise.resolve(width);
     },
+
+    samplePixel(x: number, y: number): RGBA | null {
+      const ptr = mod._sample_pixels(Math.round(x), Math.round(y), 1, 1);
+      const len = mod._sample_pixels_len();
+      if (ptr === 0 || len < 4) return null;
+      // Copy the bytes off the heap before decoding — HEAPU8.buffer can be
+      // detached/grown by a later wasm call, and the static return buffer is
+      // overwritten by the next `sample_pixels` call.
+      const bytes = mod.HEAPU8.slice(ptr, ptr + len);
+      return decodeSampledPixel(bytes);
+    },
   };
 }
 
@@ -381,6 +427,11 @@ export function createStubReadbackChannel(): ReadbackChannel {
     },
     measureLabel(): Promise<number> {
       return Promise.reject(new Error(NOT_IMPLEMENTED));
+    },
+    samplePixel(): RGBA | null {
+      // No module attached → no painted surface to sample (the eyedropper
+      // degrades to "no color", matching `getLayoutSnapshot`'s graceful null).
+      return null;
     },
   };
 }
