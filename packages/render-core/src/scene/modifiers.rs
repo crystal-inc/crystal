@@ -124,6 +124,16 @@ impl Modifiers {
         self.translations.is_empty() && self.boxes.is_empty() && self.corners.is_empty()
     }
 
+    /// Whether shape `id` has ANY active overlay (translation, box, or corner).
+    /// The effect-leaf snapshot cache (8d.1) reads this to fall back to the live
+    /// path for a gesturing leaf — a per-frame geometry change with no content
+    /// version to key the snapshot on (it would re-bake every frame).
+    pub fn has_overlay(&self, id: u32) -> bool {
+        self.translations.contains_key(&id)
+            || self.boxes.contains_key(&id)
+            || self.corners.contains_key(&id)
+    }
+
     /// Return the ids that had overlays of ANY kind (the dirty ids the
     /// renderer must re-sync tiles for) AND clear all overlays. An id with
     /// several overlay kinds appears once. A second `clean()` returns an

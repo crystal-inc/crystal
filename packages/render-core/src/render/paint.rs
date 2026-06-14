@@ -107,6 +107,9 @@ use std::collections::HashSet;
 
 use skia_safe::{canvas::SaveLayerRec, Canvas, Color, Matrix, Paint, PathBuilder, PathDirection, Rect};
 
+use crate::render::effect_cache::{
+    blit_effect_leaf, should_cache_effect_leaf, EffectSnapshotProvider,
+};
 use crate::render::effects::{
     draw_drop_shadows, draw_inner_shadows, painted_outset, push_layer_blurs,
 };
@@ -440,6 +443,16 @@ struct PaintPass<'a> {
     /// scale jittering at a band edge doesn't pop vertices in/out. Consumed ONLY by
     /// the fill silhouette: strokes/clips/shadows/snapshots keep the EXACT contour.
     path_simplify_area: f32,
+    /// EFFECT-LEAF SNAPSHOT CACHE (8d.1). The per-frame baked-snapshot provider: a
+    /// HIT for an eligible effect leaf is BLITTED (one image draw) instead of
+    /// rebuilding the live drop/inner-shadow filter chain in EVERY tile the leaf
+    /// touches — the biggest single perf win on the shadow-heavy effects-2k scene.
+    /// The render pre-pass bakes each eligible visible leaf into the `SnapshotPool`
+    /// and exposes the extracted images here; a MISS (ineligible, over the 4096²
+    /// cap, gesturing, or no pre-pass — instance snapshots + unit tests pass
+    /// `EmptyEffectSnapshotProvider`) falls through to the unchanged live path, so
+    /// behavior is byte-identical when the cache is absent.
+    effect_snapshots: &'a dyn EffectSnapshotProvider,
 }
 
 // ── Slice marker (B.6) — TS parity source: SliceShape.ts ─────────────────────
@@ -568,6 +581,22 @@ fn draw_shape_fills(
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
         canvas.draw_path(&path, &paint);
     }
+}
+
+/// Paint a leaf's BODY (fills then strokes) into `canvas` for the effect-leaf
+/// snapshot cache (8d.1), at FULL opacity and FULL detail (no LOD flatten, no path
+/// simplify). This is the body portion of the live paint sequence the bake
+/// reproduces between drop shadows (under) and inner shadows (over) — `effect_cache::
+/// bake_effect_leaf` calls it so the cached snapshot is visually equal to the live
+/// path. Node opacity rides on the BLIT, so the bake stays opacity-neutral.
+pub(crate) fn draw_shape_fills_and_strokes_for_cache(
+    canvas: &Canvas,
+    s: &Shape,
+    eff: &EffectiveLocal,
+) {
+    // Full detail: flatten_gradients = false, path_simplify_area = 0.0 (identity).
+    draw_shape_fills(canvas, s, eff, 1.0, false, 0.0);
+    draw_shape_strokes(canvas, s, eff, 1.0, false);
 }
 
 /// Recursively paint a shape and its subtree into the tile canvas.
@@ -739,11 +768,26 @@ fn paint_subtree(
     // same per-frame save_layer tally as the D2/D4 layers (step 1b telemetry).
     let blur_layers = push_layer_blurs(canvas, s);
     bump_save_layer_count(blur_layers as u32);
-    // METRICS (8a.1): each layer-blur `save_layer` is also one effect BUILT this
-    // frame (no effect cache yet — 8d). The save-layer tally above counts the
-    // group-composition cost; this counts the effect builds (drop/inner shadows
-    // are counted in effects.rs at their draw sites).
-    crate::metrics::bump_effect_rebakes(blur_layers as u32);
+    // METRICS (8d.1): the layer-blur `save_layer`s are NOT counted as effect
+    // re-bakes — `effect_rebakes` now counts actual snapshot bakes in the
+    // effect-leaf cache pre-pass (`engine::bake_effect_leaves`), and a layer blur
+    // wraps the node's whole scope live (it's not cached by the leaf path). The
+    // save-layer tally above still tracks the group-composition + blur layers.
+
+    // EFFECT-LEAF SNAPSHOT CACHE (8d.1): an eligible effect leaf with a baked
+    // snapshot this frame is BLITTED ONCE — drop shadows + body (fills/strokes) +
+    // inner shadows in a single image draw — instead of rebuilding the live filter
+    // chain in EVERY tile it touches. The blit replaces the whole drop→body→inner
+    // sequence below (and the separate inner-shadow pass after the child loop), so
+    // an `effect_cached` leaf skips them. A MISS (ineligible, over the 4096² cap,
+    // gesturing, or no pre-pass) leaves `effect_cached` false → the live path runs
+    // unchanged. The eligibility gate excludes containers/image/text/instance/slice
+    // and a gesturing leaf, so a cached leaf's body is exactly fills+strokes —
+    // matching what `bake_effect_leaf` reproduced.
+    let effect_cached = intersects
+        && pass.show_shadows
+        && should_cache_effect_leaf(s, pass.pool, pass.modifiers)
+        && pass.effect_snapshots.effect_snapshot(id).is_some();
 
     if intersects {
         if matches!(s.kind, Kind::Slice) {
@@ -752,6 +796,15 @@ fn paint_subtree(
             // no fills/strokes for slices; any that arrive are ignored). A
             // slice paints no effects either — it's a marker.
             draw_slice_marker(canvas, &eff, body_opacity, pass.screen_scale);
+        } else if effect_cached {
+            // CACHE HIT: one blit of the pre-baked shape+effects snapshot,
+            // positioned by the canvas's world matrix, with node opacity folded in.
+            // No live filter chain is built this tile (the whole win).
+            let snapshot = pass
+                .effect_snapshots
+                .effect_snapshot(id)
+                .expect("checked in effect_cached");
+            blit_effect_leaf(canvas, snapshot, s, &eff, body_opacity);
         } else {
             // Drop shadows UNDER the body (TS parity: shadow containers sit
             // before the main graphics), LOD-gated. InnerShadow (C.2) and
@@ -935,7 +988,10 @@ fn paint_subtree(
     // "drop/inner znikają, blur zostaje"). Painted only when this node's own
     // body is in the tile (`intersects`) — the inner shadow is the shape's own
     // silhouette, never a child's. A non-slice kind only (slices are markers).
-    if intersects && pass.show_shadows && !matches!(s.kind, Kind::Slice) {
+    // SKIPPED when `effect_cached` — the blit above already baked this leaf's
+    // inner shadows OVER its body (a leaf has no children, so there's nothing
+    // between the body and the inner shadow that the snapshot misses).
+    if intersects && pass.show_shadows && !effect_cached && !matches!(s.kind, Kind::Slice) {
         draw_inner_shadows(canvas, s, &eff, body_opacity);
     }
 
@@ -980,6 +1036,7 @@ pub fn paint_tile(
     instances: &dyn InstanceProvider,
     fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
+    effect_snapshots: &dyn EffectSnapshotProvider,
     lod: LodFlags,
     relevant: Option<&HashSet<u32>>,
 ) {
@@ -1023,6 +1080,8 @@ pub fn paint_tile(
         // the full path. A snapshot bake passes `factor = bake_factor` (full
         // detail), so its variants never simplify.
         path_simplify_area: path_simplify_threshold(lod, factor),
+        // EFFECT-LEAF SNAPSHOT CACHE (8d.1): the per-frame baked-snapshot provider.
+        effect_snapshots,
     };
 
     let identity = Matrix::new_identity();
@@ -1107,6 +1166,10 @@ pub fn snapshot_variant(
         // A snapshot bakes the variant's full path detail (no geometry LOD) —
         // 0.0 is the identity threshold (8c.3).
         path_simplify_area: 0.0,
+        // A variant snapshot bakes the variant's full content directly (no nested
+        // effect-leaf cache) — an empty provider so every effect leaf inside the
+        // variant paints live into the snapshot.
+        effect_snapshots: &crate::render::effect_cache::EmptyEffectSnapshotProvider,
     };
     let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
     paint_subtree(canvas, &pass, variant_id, &base, 1.0);
@@ -1232,6 +1295,7 @@ mod tests {
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             // Seed flags from the test viewport scale (no hysteresis) so the held
             // flags match the old raw `scale </>= threshold` checks exactly.
             crate::render::lod::lod_flags_for(vp.scale),
@@ -1335,6 +1399,7 @@ mod tests {
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             crate::render::lod::lod_flags_for(low.scale),
             None,
         );
@@ -1392,6 +1457,7 @@ mod tests {
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             crate::render::lod::lod_flags_for(low.scale),
             None,
         );
@@ -2996,6 +3062,7 @@ mod tests {
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             crate::render::lod::lod_flags_for(vp.scale),
             Some(&relevant),
         );
@@ -3044,6 +3111,7 @@ mod tests {
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             crate::render::lod::lod_flags_for(test_viewport().scale),
             Some(&relevant),
         );

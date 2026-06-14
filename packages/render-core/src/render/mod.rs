@@ -11,6 +11,10 @@ pub mod arrows;
 pub mod chrome;
 // THROWAWAY phase-7 GATE-7 chrome-pass spike (screen-space selection chrome).
 pub mod chrome_spike;
+// Effect-leaf caching (phase 8d.1): the first consumer of the unified
+// `SnapshotPool`. Bakes a LEAF node's shape+effects once into a snapshot and blits
+// it per tile instead of rebuilding the live filter chain every tile.
+pub mod effect_cache;
 pub mod effects;
 // Cross-pool priority VRAM eviction (phase 8b.2): the app-driven policy that
 // holds total GPU memory under the soft target by shedding the lowest-value
@@ -27,6 +31,10 @@ pub mod instances;
 pub mod lod;
 pub mod paint;
 pub mod paints;
+// Unified snapshot pool (phase 8d.1): the ONE budgeted `makeImageSnapshot` cache
+// effect-leaf / level-2 / instance snapshots allocate from (decision 2). Its first
+// consumer is effect-leaf caching in the paint walk.
+pub mod snapshot_cache;
 pub mod strokes;
 pub mod text;
 // THROWAWAY phase-5 GATE-2 caret spike (superseded by C.1–C.4). Minimal

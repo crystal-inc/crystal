@@ -884,6 +884,7 @@ pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// tile (0,0); we paint that one tile (full walk, `relevant: None`). EXPECT a
 /// gray bar, NO glyphs. GPU-agnostic (takes any Skia canvas, like the others).
 pub fn draw_text_greeking(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::effect_cache::EmptyEffectSnapshotProvider;
     use crate::render::images::EmptyImageProvider;
     use crate::render::instances::EmptyInstanceProvider;
     use crate::render::lod::lod_flags_for;
@@ -970,6 +971,7 @@ pub fn draw_text_greeking(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         &EmptyInstanceProvider,
         &fonts,
         &EmptyTextLayoutProvider,
+        &EmptyEffectSnapshotProvider,
         // Seed flags from the scale (no hysteresis): scale 0.1 < LOD_HIDE_TEXT
         // → greeking, exactly the behavior this golden exercises.
         lod_flags_for(viewport.scale),

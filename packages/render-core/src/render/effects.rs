@@ -258,10 +258,12 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
         canvas.translate(effect.offset);
         canvas.draw_path(&path, &paint);
         canvas.restore();
-        // METRICS (8a.1): one drop-shadow filter chain BUILT this frame. No
-        // effect cache yet (8d), so this counts BUILDS — the baseline the future
-        // cache must beat.
-        crate::metrics::bump_effect_rebakes(1);
+        // METRICS (8d.1): no longer bumped here. `effect_rebakes` now counts ACTUAL
+        // snapshot re-BAKES in the effect-leaf cache pre-pass (`engine::bake_effect_
+        // leaves`), not every live filter build. A leaf painted live here is either
+        // ineligible to cache (container / image / text / over the 4096² cap /
+        // gesturing) or a variant-snapshot bake — neither is a cache re-bake, so it
+        // must not inflate the counter the cache is measured against.
     }
 }
 
@@ -351,8 +353,8 @@ pub fn draw_inner_shadows(
         paint.set_anti_alias(true);
         paint.set_image_filter(filter);
         canvas.draw_path(&path, &paint);
-        // METRICS (8a.1): one inner-shadow filter chain BUILT this frame.
-        crate::metrics::bump_effect_rebakes(1);
+        // METRICS (8d.1): no longer bumped here — see the drop-shadow note above.
+        // `effect_rebakes` counts actual snapshot re-bakes, not live filter builds.
     }
 }
 
@@ -607,6 +609,7 @@ mod tests {
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             // Seed from the test scale (no hysteresis) — matches the old raw
             // per-tile `scale >= LOD_SHADOWS` check the shadow-LOD tests rely on.
             crate::render::lod::lod_flags_for(vp.scale),
