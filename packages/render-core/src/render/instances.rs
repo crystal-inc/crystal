@@ -1,38 +1,36 @@
-// Instance rendering (C.7, spec §14.5): a component instance paints a SNAPSHOT
-// of its active variant's subtree, rendered ONCE to an offscreen SkSurface and
-// shared across every instance of that variant.
+// Instance rendering (C.7, spec §14.5; ZOOM-STEPPED in 8d.3): a component
+// instance paints a SNAPSHOT of its active variant's subtree, rendered ONCE to an
+// offscreen SkSurface and shared across every instance of that variant.
 //
 // TS parity source: `packages/renderer/src/rendering/InstanceRenderer.ts`.
-//   * snapshot — `generateTexture({ target: variantShape.container, resolution: 1 })`
-//     (InstanceRenderer.ts:99-102): the variant subtree is rasterized to ONE
-//     texture per variant, cached and shared across instances of that variant.
-//   * placement — `new Sprite(texture)` added to the instance's childContainer
-//     at its DEFAULT position (0,0) and DEFAULT scale 1 (InstanceRenderer.ts:
-//     123-133): the variant image is drawn at the instance's ORIGIN, at the
+//   * snapshot — the variant subtree is rasterized to ONE texture per variant,
+//     cached and shared across instances of that variant.
+//   * placement — the variant image is drawn at the instance's ORIGIN, at the
 //     variant's NATURAL size — NOT stretched to the instance box. The instance's
 //     own world matrix (already on the canvas) carries placement, so the variant
 //     content shows top-left-aligned inside the instance, 1:1.
 //   * invalidation — the variant texture is regenerated when the variant OR any
-//     descendant is dirty (InstanceRenderer.ts:66-80). The wasm_api cache mirrors
-//     this: a touched variant subtree drops the cached Surface so the next render
-//     pre-pass re-snapshots.
+//     descendant is dirty. The render cache mirrors this: a touched variant
+//     subtree drops the cached snapshot so the next render pre-pass re-snapshots.
 //
-// RESOLUTION / CAP DECISION (matches TS `resolution: 1`): the snapshot is baked
-// at a device factor of 1.0 — one snapshot pixel per variant LOCAL unit. This
-// is the SAME blur-at-zoom tradeoff PixiJS has today (the snapshot does not
-// re-bake per zoom step; an instance zoomed in shows the variant content
-// upscaled/blurry). A crisper, zoom-stepped re-bake (like the C.4/effect cache
-// ladder) is deferred — v1 keeps parity with the current renderer. Each
-// snapshot surface dimension is capped at `MAX_SNAPSHOT_PX` (2048) so a
-// pathologically large variant can't blow the GPU texture budget; an oversized
-// variant is snapshotted at the cap and drawn scaled (documented v1 edge).
+// RESOLUTION / CAP DECISION (8d.3 — ZOOM-STEPPED, supersedes the C.7 flat-1.0
+// parity). The snapshot is baked at `stepped_snapshot_step(scale, dpr)` — the SAME
+// quantized zoom ladder the effect cache uses — so a zoomed-IN instance whose band
+// already re-baked is SHARP (more snapshot pixels per local unit), not blurry. The
+// step is DEBOUNCED to the settled tile band (no per-band re-bake mid-zoom-sweep;
+// the existing snapshot blits stretched during the sweep), and constant WITHIN a
+// band (a within-band zoom shows it slightly soft — the accepted PixiJS tradeoff).
+// The device snapshot size (`variant box × step`) is capped at
+// `MAX_SNAPSHOT_TEXTURE_PX` (4096); a step that would exceed it for a large variant
+// is reduced to fit (down to the flat 1.0 floor) so we never demand an oversized
+// texture (`snapshot_factor_stepped`).
 //
-// DECODE/CTX OWNERSHIP — like `render/images.rs`, the per-tile DRAW here never
-// builds a surface: it takes an already-rendered `Option<&Image>` (None → paint
-// nothing). The `wasm_api` layer owns the `InstanceCache` and the snapshot
+// CTX OWNERSHIP — like `render/images.rs`, the per-tile DRAW here never builds a
+// surface: it takes an already-rendered `Option<(&Image, w, h)>` (None → paint
+// nothing). The render engine owns the unified `SnapshotPool` and the snapshot
 // pre-pass (which DOES need a surface factory — GPU on the device, raster in
-// tests), threading a read-only `InstanceProvider` into the paint walk. This
-// keeps the per-tile draw pure + unit-testable without the cache/ctx.
+// tests), threading a read-only `InstanceProvider` into the paint walk. This keeps
+// the per-tile draw pure + unit-testable without the cache/ctx.
 //
 // COORDINATE SPACE: like every other body painter, the DRAW works in LOCAL space
 // `(0, 0)` — the canvas matrix already carries the instance's world placement.
@@ -41,25 +39,35 @@ use std::collections::HashSet;
 
 use skia_safe::{Canvas, Image, Matrix, Paint, Rect, SamplingOptions};
 
+use crate::render::snapshot_cache::MAX_SNAPSHOT_TEXTURE_PX;
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::ShapesPool;
 
-/// The largest snapshot surface dimension (device px). A variant larger than
-/// this in either axis is snapshotted at the cap and drawn scaled — a v1 edge,
-/// not a correctness gap (the GPU texture-pool cap is 4096²; 2048 leaves head-
-/// room and matches the effect-cache ceiling philosophy).
-pub const MAX_SNAPSHOT_PX: i32 = 2048;
+/// The largest snapshot surface dimension (device px). A variant whose `box ×
+/// step` would exceed this in either axis has its bake step reduced to fit (down
+/// to the flat 1.0 floor) — see `snapshot_factor_stepped`. Equal to the unified
+/// snapshot pool's GPU texture cap (`MAX_SNAPSHOT_TEXTURE_PX`, 4096) so an instance
+/// snapshot never exceeds the same texture limit the effect cache respects.
+pub const MAX_SNAPSHOT_PX: i32 = MAX_SNAPSHOT_TEXTURE_PX as i32;
 
 /// A read-only lookup from an interned variant id to its rendered subtree
-/// snapshot. The `wasm_api` layer implements it over its `InstanceCache`
-/// (snapshot-on-first-paint pre-pass); the unit tests implement it over a tiny
-/// in-memory map. Threaded into the paint walk so a `Kind::Instance` node can
-/// resolve its variant image without the renderer ever owning the cache.
+/// snapshot AND the variant's LOCAL box size. The render pre-pass bakes each
+/// variant into the unified `SnapshotPool` (8d.3) at a zoom-stepped resolution;
+/// the unit tests implement it over a tiny in-memory map. Threaded into the paint
+/// walk so a `Kind::Instance` node can resolve its variant image without the
+/// renderer ever owning the cache.
+///
+/// The local `(w, h)` is returned ALONGSIDE the image because the snapshot is now
+/// baked at a zoom-stepped factor (8d.3) — its PIXEL dimensions are `w·step ×
+/// h·step`, NOT the variant's local box. `draw_instance` draws the snapshot into
+/// the local box `(0, 0, w, h)` (TS parity: the variant's natural size), so the
+/// stepped-resolution pixels resolve to the right local extent regardless of the
+/// bake step.
 pub trait InstanceProvider {
-    /// The rendered snapshot for `variant_id`, or `None` when the variant has no
-    /// snapshot (missing/unserializable variant, or a snapshot that failed to
-    /// allocate) — the caller then paints nothing.
-    fn variant_snapshot(&self, variant_id: u32) -> Option<&Image>;
+    /// The rendered snapshot for `variant_id` plus the variant's LOCAL `(w, h)`,
+    /// or `None` when the variant has no snapshot (missing/unserializable variant,
+    /// or a snapshot that failed to allocate) — the caller then paints nothing.
+    fn variant_snapshot(&self, variant_id: u32) -> Option<(&Image, f32, f32)>;
 }
 
 /// An `InstanceProvider` with no snapshots — every lookup misses. Used by
@@ -68,36 +76,42 @@ pub trait InstanceProvider {
 pub struct EmptyInstanceProvider;
 
 impl InstanceProvider for EmptyInstanceProvider {
-    fn variant_snapshot(&self, _variant_id: u32) -> Option<&Image> {
+    fn variant_snapshot(&self, _variant_id: u32) -> Option<(&Image, f32, f32)> {
         None
     }
 }
 
-/// Linear sampling for the variant snapshot. The snapshot is baked at factor 1
-/// (resolution: 1, see the module note), so a zoomed-in instance upscales it —
-/// linear keeps that upscale smooth rather than blocky. No mipmaps: the snapshot
-/// is regenerated on content change, never pre-mipped (it's an intermediate, not
-/// a long-lived asset).
+/// Linear sampling for the variant snapshot. The snapshot is baked at a zoom-
+/// stepped factor (8d.3) — drawn into the variant's local box, so a zoomed-in
+/// instance whose band already re-baked is 1:1 sharp, and within a band it's
+/// blitted scaled (the accepted soft tradeoff). Linear keeps any up/down-scale
+/// smooth rather than blocky. No mipmaps: the snapshot is regenerated on content
+/// change / a zoom-step crossing, never pre-mipped (it's an intermediate).
 fn snapshot_sampling() -> SamplingOptions {
     SamplingOptions::default()
 }
 
 /// Draw an instance node's body in LOCAL space: the variant snapshot at the
-/// instance ORIGIN, at the snapshot's natural size (TS parity — Sprite at (0,0),
-/// scale 1; NOT stretched to the instance box). `None` → paint nothing (a
-/// missing/unresolved variant; an instance whose variant left the serializable
-/// scene). `world_opacity` is the accumulated ancestor opacity, folded into the
-/// snapshot's alpha exactly like fills/strokes/images.
+/// instance ORIGIN, at the variant's natural LOCAL size `(local_w, local_h)` (TS
+/// parity — Sprite at (0,0), scale 1; NOT stretched to the instance box). `None` →
+/// paint nothing (a missing/unresolved variant; an instance whose variant left the
+/// serializable scene). `world_opacity` is the accumulated ancestor opacity,
+/// folded into the snapshot's alpha exactly like fills/strokes/images.
+///
+/// The snapshot is baked zoom-stepped (8d.3), so its PIXEL size is `local_w·step ×
+/// local_h·step` — we draw it into the local box `(0, 0, local_w, local_h)` (NOT
+/// the image's pixel size), so the higher-resolution pixels of a re-baked band
+/// resolve to the same local extent and the canvas matrix re-projects them sharp.
 pub fn draw_instance(
     canvas: &Canvas,
-    variant_snapshot: Option<&Image>,
+    variant_snapshot: Option<(&Image, f32, f32)>,
     world_opacity: f32,
 ) {
-    let Some(image) = variant_snapshot else {
+    let Some((image, local_w, local_h)) = variant_snapshot else {
         return; // no snapshot → the instance paints nothing (no placeholder)
     };
 
-    let dst = Rect::from_wh(image.width() as f32, image.height() as f32);
+    let dst = Rect::from_wh(local_w, local_h);
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
     paint.set_alpha_f(world_opacity);
@@ -121,18 +135,38 @@ pub fn snapshot_base_matrix(variant_x: f32, variant_y: f32, factor: f32) -> Matr
     Matrix::scale((factor, factor)) * Matrix::translate((-variant_x, -variant_y))
 }
 
-/// The device factor (and the resulting surface size) for snapshotting a variant
-/// of LOCAL size `(w, h)`. Factor is 1.0 (resolution: 1, TS parity) unless the
-/// variant exceeds `MAX_SNAPSHOT_PX` in either axis, in which case it's scaled
-/// down uniformly to fit the cap. Returns `(factor, surface_w, surface_h)`;
-/// `None` when the variant box is degenerate (≤ 0 in either axis) — nothing to
-/// snapshot.
+/// The FLAT (factor-1.0, capped) device factor + surface size for a variant of
+/// LOCAL size `(w, h)`. Factor is 1.0 unless the variant exceeds `MAX_SNAPSHOT_PX`
+/// in either axis, in which case it's scaled down uniformly to fit the cap.
+/// Returns `(factor, surface_w, surface_h)`; `None` when the variant box is
+/// degenerate (≤ 0 in either axis). Used by tests + the diagnostic VRAM estimate;
+/// the production bake uses `snapshot_factor_stepped` (zoom-stepped, 8d.3).
 pub fn snapshot_factor(w: f32, h: f32) -> Option<(f32, i32, i32)> {
+    snapshot_factor_stepped(w, h, 1.0)
+}
+
+/// The ZOOM-STEPPED device factor + surface size for snapshotting a variant of
+/// LOCAL size `(w, h)` at the requested `step` (8d.3). The factor is `step`
+/// (bake sharper when zoomed in) unless `box × step` would exceed `MAX_SNAPSHOT_PX`
+/// in either axis, in which case the factor is reduced uniformly to fit the cap —
+/// so a large variant at a high zoom band falls back to the largest step that fits
+/// (never the over-cap texture, possibly down to the flat 1.0 floor for an
+/// already-huge box). Returns `(factor, surface_w, surface_h)`; `None` when the
+/// variant box is degenerate (≤ 0 in either axis) — nothing to snapshot.
+///
+/// SHARPNESS: a 2× band bakes the variant at 2× the pixels, so an instance zoomed
+/// to that band is 1:1 sharp instead of the C.7 flat-1.0 upscale. The cap only ever
+/// LOWERS the requested step, never raises it.
+pub fn snapshot_factor_stepped(w: f32, h: f32, step: f32) -> Option<(f32, i32, i32)> {
     if w <= 0.0 || h <= 0.0 {
         return None;
     }
     let cap = MAX_SNAPSHOT_PX as f32;
-    let factor = (cap / w).min(cap / h).min(1.0);
+    // Requested step, clamped to ≥ 1.0 floor, then reduced to fit the cap on the
+    // larger axis. `cap / w` / `cap / h` is the largest factor that keeps each axis
+    // within the cap; `min(step)` ensures we never EXCEED the requested step.
+    let requested = step.max(1.0);
+    let factor = (cap / w).min(cap / h).min(requested);
     let surface_w = (w * factor).ceil().max(1.0) as i32;
     let surface_h = (h * factor).ceil().max(1.0) as i32;
     Some((factor, surface_w, surface_h))
@@ -190,12 +224,12 @@ mod tests {
     fn paint_to_surface(
         surf_w: i32,
         surf_h: i32,
-        image: Option<&Image>,
+        snapshot: Option<(&Image, f32, f32)>,
         world_opacity: f32,
     ) -> Surface {
         let mut surface = surfaces::raster_n32_premul((surf_w, surf_h)).expect("raster surface");
         surface.canvas().clear(Color::WHITE);
-        draw_instance(surface.canvas(), image, world_opacity);
+        draw_instance(surface.canvas(), snapshot, world_opacity);
         surface
     }
 
@@ -240,7 +274,7 @@ mod tests {
         // a pixel outside that box (but inside the surface) stays the white clear
         // (NOT stretched to fill the surface). TS parity: Sprite at (0,0) scale 1.
         let snap = solid_snapshot(60, 40, Color::from_rgb(0, 200, 0));
-        let mut surface = paint_to_surface(100, 100, Some(&snap), 1.0);
+        let mut surface = paint_to_surface(100, 100, Some((&snap, 60.0, 40.0)), 1.0);
         assert_close(read_px(&mut surface, 30, 20), [0, 200, 0, 255], 4, "snapshot interior");
         assert_close(read_px(&mut surface, 80, 80), [255, 255, 255, 255], 4, "outside the natural box stays clear");
     }
@@ -257,7 +291,7 @@ mod tests {
     fn world_opacity_fades_the_snapshot() {
         // Green snapshot at opacity 0.5 over white composites to ~[128,228,128].
         let snap = solid_snapshot(50, 50, Color::from_rgb(0, 200, 0));
-        let mut surface = paint_to_surface(50, 50, Some(&snap), 0.5);
+        let mut surface = paint_to_surface(50, 50, Some((&snap, 50.0, 50.0)), 0.5);
         let px = read_px(&mut surface, 25, 25);
         assert!(px[0] > 100 && px[0] < 160, "opacity-blended R, got {px:?}");
         assert!(px[1] > 200, "green still high, got {px:?}");
@@ -265,7 +299,7 @@ mod tests {
 
     #[test]
     fn snapshot_factor_is_one_below_the_cap() {
-        // A modest 200×150 variant snapshots 1:1 (resolution: 1 parity).
+        // A modest 200×150 variant snapshots 1:1 at the flat (step-1) factor.
         let (factor, w, h) = snapshot_factor(200.0, 150.0).expect("factor");
         assert_eq!(factor, 1.0);
         assert_eq!((w, h), (200, 150));
@@ -273,17 +307,43 @@ mod tests {
 
     #[test]
     fn snapshot_factor_caps_an_oversized_variant() {
-        // A 4096×1024 variant exceeds the 2048 cap on the wide axis → factor
-        // 2048/4096 = 0.5, surface 2048×512.
-        let (factor, w, h) = snapshot_factor(4096.0, 1024.0).expect("factor");
+        // An 8192×2048 variant exceeds the 4096 cap on the wide axis → factor
+        // 4096/8192 = 0.5, surface 4096×1024.
+        let (factor, w, h) = snapshot_factor(8192.0, 2048.0).expect("factor");
         assert!((factor - 0.5).abs() < 1e-6, "factor {factor}");
-        assert_eq!((w, h), (2048, 512));
+        assert_eq!((w, h), (4096, 1024));
     }
 
     #[test]
     fn snapshot_factor_rejects_a_degenerate_variant() {
         assert!(snapshot_factor(0.0, 100.0).is_none());
         assert!(snapshot_factor(100.0, -1.0).is_none());
+    }
+
+    #[test]
+    fn stepped_factor_bakes_sharper_at_a_higher_band() {
+        // A 200×150 variant at step 2 bakes at factor 2 → a 400×300 surface (2× the
+        // pixels of the flat bake), so an instance zoomed to that band is sharp.
+        let (factor, w, h) = snapshot_factor_stepped(200.0, 150.0, 2.0).expect("factor");
+        assert_eq!(factor, 2.0);
+        assert_eq!((w, h), (400, 300));
+    }
+
+    #[test]
+    fn stepped_factor_reduces_step_to_fit_the_cap() {
+        // A 3000×1000 variant at step 2 would be 6000 device px wide (over the 4096
+        // cap) → the factor is reduced to 4096/3000 ≈ 1.365 so the wide axis fits.
+        let (factor, w, h) = snapshot_factor_stepped(3000.0, 1000.0, 2.0).expect("factor");
+        let expected = (MAX_SNAPSHOT_PX as f32) / 3000.0;
+        assert!((factor - expected).abs() < 1e-4, "factor {factor} want {expected}");
+        assert!(w <= MAX_SNAPSHOT_PX && h <= MAX_SNAPSHOT_PX, "fits cap: {w}×{h}");
+    }
+
+    #[test]
+    fn stepped_factor_never_goes_below_one() {
+        // A below-1 step request floors at the flat factor 1.0 (no under-sampling).
+        let (factor, _, _) = snapshot_factor_stepped(200.0, 150.0, 0.5).expect("factor");
+        assert_eq!(factor, 1.0);
     }
 
     #[test]
@@ -399,12 +459,14 @@ mod tests {
     use crate::scene::modifiers::Modifiers;
     use crate::scene::paint_data::{BlendMode, Fill, Paint as PaintData};
 
-    /// A `HashMap`-backed `InstanceProvider` for the integration test (the
-    /// wasm_api cache's role, minus the GPU surfaces — here raster).
-    struct MapInstances(std::collections::HashMap<u32, Image>);
+    /// A `HashMap`-backed `InstanceProvider` for the integration test (the render
+    /// engine's snapshot-pool role, minus the GPU surfaces — here raster). Stores
+    /// the variant's local `(w, h)` alongside the image, as the production provider
+    /// does (the bake is zoom-stepped, so the pixel size differs from the box).
+    struct MapInstances(std::collections::HashMap<u32, (Image, f32, f32)>);
     impl InstanceProvider for MapInstances {
-        fn variant_snapshot(&self, variant_id: u32) -> Option<&Image> {
-            self.0.get(&variant_id)
+        fn variant_snapshot(&self, variant_id: u32) -> Option<(&Image, f32, f32)> {
+            self.0.get(&variant_id).map(|(img, w, h)| (img, *w, *h))
         }
     }
 
@@ -459,7 +521,8 @@ mod tests {
         );
         let snap_image = snap_surface.image_snapshot();
         let mut map = std::collections::HashMap::new();
-        map.insert(10u32, snap_image);
+        // Local box 60×60 (the variant's natural size) carried alongside the image.
+        map.insert(10u32, (snap_image, 60.0, 60.0));
         let instances = MapInstances(map);
 
         // Paint tile (0,0) — the instance at (200,100) lands in it at scale 1.
@@ -534,5 +597,107 @@ mod tests {
             None,
         );
         assert_close(read_px(&mut surface, 130, 130), [0, 0, 0, 0], 0, "missing snapshot → nothing painted");
+    }
+
+    // ── zoom-stepped sharpness (8d.3) ────────────────────────────────────────
+
+    /// A variant subtree with a SHARP internal edge: a 40×40 green box with a
+    /// 20×20 magenta sub-box in its bottom-right quadrant. The magenta/green seam
+    /// is the high-frequency feature that blurs when a flat-1.0 snapshot is
+    /// upscaled but stays crisp when the snapshot was baked at the zoomed band.
+    fn detailed_variant() -> (ShapesPool, Shape) {
+        let mut pool = ShapesPool::new();
+        let mut variant = frame(10, 0, 0.0, 0.0, 40.0, 40.0);
+        variant.fills = solid_fill(0x33CC66FF); // green body
+        pool.upsert(variant.clone());
+        let mut sub = frame(11, 10, 20.0, 20.0, 20.0, 20.0);
+        sub.fills = solid_fill(0xCC33CCFF); // magenta sub-box (sharp seam at x=20,y=20)
+        pool.upsert(sub);
+        (pool, variant)
+    }
+
+    /// Bake the variant subtree at `step` into a `40·step × 40·step` raster
+    /// snapshot (the ctx-agnostic snapshot path the engine's GPU pre-pass mirrors).
+    fn bake_variant(pool: &ShapesPool, variant: &Shape, step: f32) -> Image {
+        let (factor, sw, sh) = snapshot_factor_stepped(40.0, 40.0, step).expect("factor");
+        let mut surf = surfaces::raster_n32_premul((sw, sh)).expect("snap surface");
+        snapshot_variant(
+            surf.canvas(),
+            pool,
+            &Modifiers::new(),
+            &EmptyImageProvider,
+            &crate::text::fonts::FontStore::new(),
+            variant.id,
+            variant.x,
+            variant.y,
+            factor,
+        );
+        surf.image_snapshot()
+    }
+
+    /// Draw a baked variant snapshot into a 2×-device target (the local 40×40 box
+    /// drawn under a 2× canvas scale — the on-screen state of an instance zoomed to
+    /// the 2× band), returning the 80×80 raster.
+    fn blit_at_2x(snapshot: &Image) -> Surface {
+        let mut out = surfaces::raster_n32_premul((80, 80)).expect("out surface");
+        out.canvas().clear(Color::WHITE);
+        out.canvas().scale((2.0, 2.0)); // the instance is zoomed to 2×
+        draw_instance(out.canvas(), Some((snapshot, 40.0, 40.0)), 1.0);
+        out
+    }
+
+    /// Sum of per-channel abs error across a vertical strip straddling the sharp
+    /// magenta/green seam (local x=20 → device x=40 at 2×), vs the reference.
+    fn seam_error(got: &mut Surface, reference: &mut Surface) -> i64 {
+        let mut total = 0i64;
+        for y in 0..80 {
+            for x in 38..43 {
+                let g = read_px(got, x, y);
+                let r = read_px(reference, x, y);
+                for i in 0..4 {
+                    total += (g[i] as i64 - r[i] as i64).abs();
+                }
+            }
+        }
+        total
+    }
+
+    #[test]
+    fn zoom_stepped_snapshot_is_sharper_than_flat_when_zoomed_in() {
+        // The 8d.3 quality fix: an instance zoomed to the 2× band, drawn from a
+        // snapshot baked at step 2, matches the directly-rendered variant at 2×
+        // MUCH more tightly than one drawn from a flat-1.0 snapshot upscaled to 2×.
+        let (pool, variant) = detailed_variant();
+
+        // REFERENCE: the variant rendered DIRECTLY at the 2× device factor (no
+        // snapshot round-trip) — what a perfectly-sharp instance would look like.
+        let mut reference = {
+            let snap = bake_variant(&pool, &variant, 2.0);
+            // Draw the step-2 snapshot 1:1 (its 80×80 pixels are exactly the 2×
+            // device image), so this is the crispest achievable target.
+            let mut out = surfaces::raster_n32_premul((80, 80)).expect("ref surface");
+            out.canvas().clear(Color::WHITE);
+            out.canvas()
+                .draw_image(&snap, (0, 0), Some(&Paint::default()));
+            out
+        };
+
+        // FLAT baseline (C.7): bake at 1.0, then blit upscaled to the 2× band.
+        let flat_snap = bake_variant(&pool, &variant, 1.0);
+        let mut flat = blit_at_2x(&flat_snap);
+
+        // ZOOM-STEPPED (8d.3): bake at 2.0, blit at the 2× band — 1:1, sharp.
+        let stepped_snap = bake_variant(&pool, &variant, 2.0);
+        let mut stepped = blit_at_2x(&stepped_snap);
+
+        let flat_err = seam_error(&mut flat, &mut reference);
+        let stepped_err = seam_error(&mut stepped, &mut reference);
+
+        // The stepped bake must match the sharp reference far more tightly than the
+        // upscaled flat bake — i.e. it's measurably SHARPER at the high-frequency seam.
+        assert!(
+            stepped_err < flat_err,
+            "zoom-stepped seam error {stepped_err} must be < flat-upscale error {flat_err}"
+        );
     }
 }

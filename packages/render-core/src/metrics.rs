@@ -60,6 +60,13 @@ pub struct FrameMetrics {
     /// blur `save_layer`s). There is no effect CACHE yet (8d), so this counts
     /// BUILDS — the right baseline for the future cache to beat.
     pub effect_rebakes: u32,
+    /// Variant SNAPSHOTS baked this frame (8d.3) — one per variant subtree
+    /// actually re-rendered into an offscreen surface. A cache HIT (a within-band
+    /// blit of an existing snapshot, shared across instances) does NOT bump this,
+    /// so it counts re-bakes: the cold frame bakes once per referenced variant, a
+    /// warm idle frame bakes 0, a zoom-step crossing or content change re-bakes the
+    /// affected variants. Distinct from `effect_rebakes` (leaves vs variants).
+    pub instance_rebakes: u32,
     /// Candidate nodes VISITED across all painted tiles this frame (summed over
     /// the per-tile DFS). THE number that validates the tiling hypothesis: it
     /// must stay ~flat as scene size grows.
@@ -87,6 +94,7 @@ thread_local! {
         evictions: 0,
         save_layers: 0,
         effect_rebakes: 0,
+        instance_rebakes: 0,
         paint_walk_nodes: 0,
         reindex_active: 0,
         image_decodes: 0,
@@ -155,18 +163,22 @@ pub struct VramReport {
     /// Attributed tile-pool bytes: `tile_count × TILE_BYTES` (EXACT — every slot
     /// is a 512² RGBA8 1 MiB texture).
     pub tile_est: usize,
-    /// Attributed instance-snapshot bytes: Σ over cached variant snapshots of
-    /// `snapshot_w × snapshot_h × 4`.
+    /// Attributed instance-snapshot bytes (8d.3): the unified `SnapshotPool`'s
+    /// `Variant`-keyed share (`variant_byte_usage()`) — Σ over cached variant
+    /// snapshots of `snapshot_w × snapshot_h × 4`, recorded exactly at bake. The
+    /// variant snapshots now allocate from the SAME pool as effect leaves, so this
+    /// is split out of `snapshot_est` to avoid double-counting under `resource_bytes`.
     pub instance_est: usize,
     /// Attributed decoded-image bytes: Σ over decoded assets of
     /// `w × h × 4 × 1.33` (the ×1.33 accounts for the mip chain attached at
     /// decode).
     pub image_est: usize,
     /// Attributed effect-leaf snapshot bytes (8d.1): the unified `SnapshotPool`'s
-    /// `byte_usage()` (Σ over cached effect-leaf snapshots of `padded_w·step ×
-    /// padded_h·step × 4`). Part of `resource_bytes` (the snapshots are
+    /// EFFECT-LEAF share (`byte_usage()` minus the `Variant` share counted in
+    /// `instance_est`) — Σ over cached effect-leaf snapshots of `padded_w·step ×
+    /// padded_h·step × 4`. Part of `resource_bytes` (the snapshots are
     /// `Budgeted::Yes` GPU surfaces); this is the attributed split, mirroring
-    /// `tile_est` / `instance_est`.
+    /// `tile_est` / `instance_est` (which now also comes from the same pool).
     pub snapshot_est: usize,
     /// DIAGNOSTIC residual: `resource_bytes − (tile + instance + image)`,
     /// clamped at 0. A rough proxy for the text-atlas + Skia-internal share.
@@ -205,6 +217,13 @@ pub fn bump_save_layers(n: u32) {
 /// blur layers built this frame).
 pub fn bump_effect_rebakes(n: u32) {
     with_metrics(|m| m.effect_rebakes = m.effect_rebakes.saturating_add(n));
+}
+
+/// Add one variant snapshot bake to `instance_rebakes` (8d.3) — bumped per ACTUAL
+/// variant re-render in the snapshot pre-pass (a cache hit / shared blit doesn't
+/// reach the bake closure, so it isn't counted).
+pub fn bump_instance_rebakes() {
+    with_metrics(|m| m.instance_rebakes = m.instance_rebakes.saturating_add(1));
 }
 
 /// Add one eviction to `evictions` (called from `TexturePool::evict_farthest`).
