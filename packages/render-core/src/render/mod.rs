@@ -6,6 +6,9 @@
 // Model: Penpot `render-wasm/src/render.rs`.
 
 pub mod arrows;
+// PRODUCTION canvas-background pass (9b.5): page background color + dot grid +
+// fine pixel grid, painted in screen space BEHIND the content tile blit.
+pub mod background;
 // PRODUCTION phase-7 screen-space chrome pass (7a.3): selection + handles, snap
 // lines, marquee, hover, container labels, remote cursors from `ChromeState`.
 pub mod chrome;
@@ -45,6 +48,7 @@ pub mod text_spike;
 // not during the user's first gesture (the worst jank moment, esp. WebGL).
 pub mod warmup;
 
+pub use background::{paint_background, BackgroundPattern, BackgroundState};
 pub use chrome::paint_chrome;
 pub use engine::RenderState;
 pub use eviction::{compute_warm_set, EvictPool, EvictionReport, WarmSet};

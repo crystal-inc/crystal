@@ -168,6 +168,30 @@ mod metal_golden {
             .join("chrome_cursors.png")
     }
 
+    fn background_color_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("background_color.png")
+    }
+
+    fn background_dot_grid_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("background_dot_grid.png")
+    }
+
+    fn background_dot_grid_far_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("background_dot_grid_far.png")
+    }
+
+    fn background_pixel_grid_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("background_pixel_grid.png")
+    }
+
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
     /// when no system-default Metal device is available (headless CI box).
     fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
@@ -950,6 +974,129 @@ mod metal_golden {
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
+    /// 9b.5: the canvas-background COLOR pass. A non-default teal page color +
+    /// `Plain` pattern (dots off) proves the document's `canvasBackground.color`
+    /// is honored (not the old hardcoded grey) and `Plain` suppresses the grid.
+    #[test]
+    fn golden_background_color() {
+        let Some(png) = render_offscreen(render_core::testing::draw_background_color) else {
+            eprintln!(
+                "golden_background_color: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = background_color_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_background_color: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// 9b.5: the DOT-GRID at a normal working zoom — a regular lattice of small
+    /// constant-px dots at the LOD-folded spacing over the page color.
+    #[test]
+    fn golden_background_dot_grid() {
+        let Some(png) = render_offscreen(render_core::testing::draw_background_dot_grid) else {
+            eprintln!(
+                "golden_background_dot_grid: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = background_dot_grid_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_background_dot_grid: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// 9b.5: the DOT-GRID at far zoom-out — the LOD fold thins it to a sparse,
+    /// readable lattice instead of a dense fog (the far-zoom LOD).
+    #[test]
+    fn golden_background_dot_grid_far() {
+        let Some(png) = render_offscreen(render_core::testing::draw_background_dot_grid_far) else {
+            eprintln!(
+                "golden_background_dot_grid_far: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = background_dot_grid_far_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!(
+                "golden_background_dot_grid_far: wrote baseline to {}",
+                path.display()
+            );
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// 9b.5: the fine PIXEL-GRID at high zoom — faint 1px world gridlines fully
+    /// present (the dot grid crossfaded out).
+    #[test]
+    fn golden_background_pixel_grid() {
+        let Some(png) = render_offscreen(render_core::testing::draw_background_pixel_grid) else {
+            eprintln!(
+                "golden_background_pixel_grid: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = background_pixel_grid_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!(
+                "golden_background_pixel_grid: wrote baseline to {}",
+                path.display()
+            );
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
     #[test]
     fn golden_metal_smoke() {
         // Create a system-default Metal device + command queue. If unavailable
@@ -1567,11 +1714,17 @@ mod warmup_isolation {
         };
         // Construction RUNS warm-up.
         let mut state = RenderState::new(ctx, surface, viewport);
+        // Push a PLAIN canvas background (9b.5) so the empty frame is a TRUE
+        // uniform field — the dot grid (default `dots`) would otherwise lay dots
+        // over the page color and the per-pixel uniformity assertion below would
+        // (correctly) no longer hold. This test's intent is "no warm-up residue
+        // leaked onto the real surface", which is exactly a uniform page color.
+        state.set_background(0xF6F7F8, 0xE0E0E0, 1 /* plain */);
         state.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
         let clock = InstantClock { start: Instant::now() };
         let _ = state.render(16.0, &clock);
 
-        // The whole surface must be the page clear color 0xFFF6F7F8 → RGBA
+        // The whole surface must be the page background color 0xF6F7F8 → RGBA
         // (0xF6, 0xF7, 0xF8, 0xFF). If warm-up had leaked, a corner would carry a
         // warm draw (red rect / gradient / glyph) instead.
         let rgba = read_rgba(&mut state);

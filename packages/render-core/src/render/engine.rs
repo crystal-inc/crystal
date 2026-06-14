@@ -45,6 +45,7 @@ use skia_safe::{
 use crate::budget::VramBudget;
 // ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
 use crate::delta::generated_layout_v2::{LOD_HIDE_TEXT, ZOOM_LADDER};
+use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
 use crate::render::chrome::paint_chrome;
 // The throwaway GATE-7 spike box is still set by `set_chrome_box` (kept until the
 // GATE-7 cleanup); its painter is no longer called from `render`.
@@ -410,6 +411,13 @@ pub struct RenderState {
     /// chrome pass projects + draws it as a screen-space pass. Independent of the
     /// throwaway `chrome_spike` above. `Default` = empty chrome (nothing to draw).
     chrome: ChromeState,
+    /// PRODUCTION canvas-background mirror (9b.5): the document's
+    /// `canvasBackground` (page color + dot/grid color + pattern), pushed via
+    /// `set_background`. Drives the screen-space background pass inside
+    /// `blit_visible` — the page color clear, the dot grid, the pixel grid — all
+    /// painted BEHIND the content tiles. `Default` = the workspace default
+    /// (`#f6f7f8` / dots) so a never-pushed state still shows a correct baseline.
+    background: BackgroundState,
     /// VRAM BUDGET (phase 8b.1): the absolute GPU-memory byte ceiling this state
     /// holds itself to, plus the derived Skia-limit + tile-pool sub-budget. Set
     /// at construction (the web shim passes the web default, the native bench
@@ -516,6 +524,9 @@ impl RenderState {
             chrome_spike: None,
             chrome_dpr: 1.0,
             chrome: ChromeState::default(),
+            // Default canvas background (workspace default `#f6f7f8` / dots) until
+            // TS pushes the document's via `set_background`.
+            background: BackgroundState::default(),
             budget,
             frame_counter: 0,
             last_eviction: EvictionReport::default(),
@@ -788,6 +799,21 @@ impl RenderState {
         if let Ok(chrome) = decode_chrome(buf) {
             self.chrome = chrome;
         }
+    }
+
+    /// PRODUCTION canvas-background channel (9b.5): set the document's canvas
+    /// background — the page color + the dot/grid color (both 24-bit `0xRRGGBB`,
+    /// the engine's `cssToPixi` output) + the pattern byte (0 = dots, 1 = plain).
+    /// Stored only — NO tile re-bake, NO dirtying: the background is a screen-space
+    /// pass repainted every frame inside `blit_visible`. TS pushes this when
+    /// `getCanvasBackground()` / the theme dot color changes (it's cheap + idle so
+    /// re-pushing the same value is harmless).
+    pub fn set_background(&mut self, bg_color: u32, dot_color: u32, pattern: u8) {
+        self.background = BackgroundState {
+            bg_color,
+            dot_color,
+            pattern: BackgroundPattern::from_wire(pattern),
+        };
     }
 
     /// Set a translation overlay on a shape (presence drag, no graph delta). The
@@ -2704,19 +2730,24 @@ fn blit_visible(state: &mut RenderState) {
     });
 
     // Split the borrow: the screen canvas + each tile surface are distinct
-    // Surfaces, both living in `state` (different fields → no alias).
+    // Surfaces, both living in `state` (different fields → no alias). The
+    // background state is read here too (a Copy struct, distinct field).
     let RenderState {
-        screen, textures, ..
+        screen,
+        textures,
+        background,
+        ..
     } = &mut *state;
     let canvas = screen.canvas();
 
-    // Clear the screen each frame before compositing. A stale-scale projection no
-    // longer guarantees the cached tiles tile the screen edge-to-edge (a stretched
-    // set can under-cover when zooming out, leaving last-frame garbage at the
-    // margins), so a clear is required — the previous edge-to-edge unscaled blit
-    // could omit it. The clear colour is the canvas background (matches the D.4 GL
-    // smoke / a neutral page background).
-    canvas.clear(Color::from_rgb(246, 247, 248));
+    // CANVAS-BACKGROUND PASS (9b.5). Paint the page baseline each frame BEFORE
+    // compositing the content tiles: the document's background color (honored, not
+    // the old hardcoded grey), the dot grid, and the fine pixel grid — all in
+    // screen space, BEHIND the content. This both establishes the correct page
+    // color AND serves as the required clear (a stale-scale projection no longer
+    // guarantees the cached tiles tile the screen edge-to-edge — a stretched set
+    // can under-cover when zooming out — so the edge-to-edge fill is mandatory).
+    paint_background(canvas, background, &vp);
 
     for (tile, bf) in staged {
         if bf <= 0.0 {

@@ -1918,6 +1918,118 @@ pub fn draw_chrome_cursors(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
+/// 9b.5: the CANVAS-BACKGROUND COLOR golden. Paints the background pass with a
+/// NON-default page color (a teal `#1E6E64`) + the `Plain` pattern (dot grid
+/// suppressed) at a normal zoom, proving the document's `canvasBackground.color`
+/// is HONORED (not the old hardcoded grey) and that `Plain` hides the dots.
+/// EXPECT: a uniform teal field, no dots. GPU-agnostic (takes any Skia canvas).
+pub fn draw_background_color(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
+    use crate::render::paint::Viewport;
+
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+    let bg = BackgroundState {
+        bg_color: 0x1E6E64, // teal — clearly NOT the default #f6f7f8
+        dot_color: 0xE0E0E0,
+        pattern: BackgroundPattern::Plain, // dot grid off → uniform field
+    };
+    paint_background(canvas, &bg, &viewport);
+}
+
+/// 9b.5: the DOT-GRID golden at a NORMAL working zoom. Paints the background pass
+/// with the default-ish page color + the `Dots` pattern at a zoom where the dot
+/// grid is fully visible, proving the lattice draws at the LOD-folded spacing.
+/// EXPECT: a light field with a regular grid of small dots. To make the dots
+/// readable the viewport scale is set so the folded on-screen spacing is well
+/// above the LOD floor. GPU-agnostic.
+pub fn draw_background_dot_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
+    use crate::render::paint::Viewport;
+
+    // scale 4, dpr 2 → folded dot spacing clears the LOD threshold (4 doubles to
+    // 32 CSS px → 64 device px) so the lattice is sparse + clearly visible. Scale
+    // 4 < PIXEL_GRID_MIN_SPACING (8) so the pixel grid does NOT appear yet → the
+    // dot grid is at full crossfade.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 4.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+    let bg = BackgroundState {
+        bg_color: 0xF6F7F8,
+        dot_color: 0x808080, // mid-grey so the dots read against the light field
+        pattern: BackgroundPattern::Dots,
+    };
+    paint_background(canvas, &bg, &viewport);
+}
+
+/// 9b.5: the DOT-GRID at FAR zoom-out — the LOD FOLD keeps it SPARSE. Paints the
+/// background pass at a tiny scale (0.05): the on-screen dot spacing starts well
+/// below the LOD threshold and the fold doubles it up until it clears 24 CSS px,
+/// so the lattice stays a sparse, readable grid instead of an unreadable dense
+/// fog. EXPECT: a light field with a WIDELY-spaced dot grid (the far-zoom LOD
+/// thinning — faithful to the TS `drawDotGrid` fold, where dots remain drawn but
+/// thinned rather than vanishing). GPU-agnostic.
+pub fn draw_background_dot_grid_far(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
+    use crate::render::paint::Viewport;
+
+    // scale 0.05, dpr 2: 1 world unit = 0.05 CSS px; the fold doubles toward the
+    // 24px LOD threshold, so on-screen dots land a constant ~24–48 CSS px apart —
+    // a sparse grid no matter how far out the user zooms.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 0.05,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+    let bg = BackgroundState {
+        bg_color: 0xF6F7F8,
+        dot_color: 0x808080,
+        pattern: BackgroundPattern::Dots,
+    };
+    paint_background(canvas, &bg, &viewport);
+}
+
+/// 9b.5: the fine PIXEL-GRID golden at HIGH zoom. Paints the background pass at a
+/// scale ABOVE `PIXEL_GRID_MIN_SPACING * 2` so the 1px world grid is fully present
+/// (and the dot grid has crossfaded OUT). EXPECT: a light field with faint thin
+/// gridlines one world unit apart, NO dots. GPU-agnostic.
+pub fn draw_background_pixel_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
+    use crate::render::paint::Viewport;
+
+    // scale 20, dpr 2: > PIXEL_GRID_MIN_SPACING(8)·2 = 16 → pixel grid fully
+    // present (presence == 1) AND the dot grid suppressed (1 - presence == 0). One
+    // world unit = 20 CSS px = 40 device px → ~6 visible gridlines across 256².
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 20.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+    let bg = BackgroundState {
+        bg_color: 0xF6F7F8,
+        dot_color: 0x202020, // dark so the 15%-alpha lines read against the field
+        pattern: BackgroundPattern::Dots,
+    };
+    paint_background(canvas, &bg, &viewport);
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity

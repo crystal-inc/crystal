@@ -109,6 +109,10 @@ export interface RenderCoreModule {
   // PRODUCTION chrome channel (7a) — push a per-frame chrome buffer (marquee,
   // snap lines, selection, hover, labels, cursors). Empty/zero-len push clears.
   _set_chrome: (ptr: number, len: number) => void;
+  // PRODUCTION canvas-background channel (9b.5) — push the document's canvas
+  // background: page color + dot/grid color (both 24-bit 0xRRGGBB) + pattern
+  // (0 = dots, 1 = plain). Stored only; repainted every frame behind content.
+  _set_background: (bgColor: number, dotColor: number, pattern: number) => void;
   // Frame-metrics + VRAM read-back (8a.3) — returns a byte pointer to a static
   // FRAME_METRICS_BYTES buffer (the last render frame's FrameMetrics + the
   // current VramReport). Parsed by `parseFrameMetrics`.
@@ -210,6 +214,12 @@ export interface LoadedRenderCore {
    * production chrome channel. An empty buffer (len 0) clears all chrome.
    */
   setChrome: (bytes: Uint8Array) => void;
+  /**
+   * Push the document's canvas background (9b.5): page color + dot/grid color
+   * (both 24-bit 0xRRGGBB, the engine's `cssToPixi` output) + pattern (0 = dots,
+   * 1 = plain). Stored only; repainted every frame BEHIND content.
+   */
+  setBackground: (bgColor: number, dotColor: number, pattern: number) => void;
   /**
    * Read the LAST `render` frame's per-frame metrics + the current VRAM report
    * (8a.3). Poll this AFTER `render`. Robust to ALLOW_MEMORY_GROWTH — it parses
@@ -437,6 +447,8 @@ export async function loadRenderCore(
       module._set_chrome(ptr, bytes.length);
       module._free(ptr);
     },
+    setBackground: (bgColor: number, dotColor: number, pattern: number) =>
+      module._set_background(bgColor >>> 0, dotColor >>> 0, pattern >>> 0),
     readFrameMetrics: () => {
       const ptr = module._read_frame_metrics();
       // Copy the FRAME_METRICS_BYTES off the live heap into a standalone buffer
