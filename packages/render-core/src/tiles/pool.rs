@@ -170,6 +170,9 @@ impl<T> TexturePool<T> {
             .max_by_key(|&tile| (chebyshev(tile, center), tile.0, tile.1));
         if let Some(victim) = victim {
             self.textures.remove(&victim);
+            // METRICS (8a.1): one farthest-from-view eviction this frame. Pure
+            // observability — same contract as the save-layer tally.
+            crate::metrics::bump_evictions();
         }
     }
 }

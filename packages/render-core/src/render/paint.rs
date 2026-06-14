@@ -149,8 +149,15 @@ pub fn save_layer_count() -> u32 {
 
 /// Add `n` to the per-frame `save_layer` tally. `push_layer_blurs` returns its
 /// pushed count so the blur layers fold into the same tally as the D2/D4 ones.
+///
+/// PHASE 8a.1: also folds the same `n` into `FrameMetrics.save_layers`, so the
+/// generalized per-frame metrics carry the save-layer count without a second
+/// counting site. The legacy `save_layer_count()` getter (behind the wasm
+/// `saved_layer_count` export) stays the source of truth for the HUD; this keeps
+/// the two in lockstep by construction.
 fn bump_save_layer_count(n: u32) {
     SAVE_LAYER_COUNT.with(|c| c.set(c.get().saturating_add(n)));
+    crate::metrics::bump_save_layers(n);
 }
 
 /// Push one tracked `save_layer` carrying `paint` (the telemetry counterpart of
@@ -515,6 +522,14 @@ fn paint_subtree(
         return;
     }
 
+    // METRICS (8a.1): count this node as VISITED by the per-tile paint walk —
+    // summed over every painted tile this frame. The number that validates the
+    // tiling hypothesis (must stay ~flat as scene size grows). Counted AFTER the
+    // existence + visibility checks, so it tracks nodes the DFS actually
+    // processes; the recursion is `relevant`-pruned by the caller, so a subtree
+    // with no candidate in the tile is never reached here.
+    crate::metrics::bump_paint_walk_nodes();
+
     let eff = pass.modifiers.effective_local(s);
     let local = local_matrix(s, &eff);
     let world_matrix = *parent_matrix * local;
@@ -647,6 +662,11 @@ fn paint_subtree(
     // same per-frame save_layer tally as the D2/D4 layers (step 1b telemetry).
     let blur_layers = push_layer_blurs(canvas, s);
     bump_save_layer_count(blur_layers as u32);
+    // METRICS (8a.1): each layer-blur `save_layer` is also one effect BUILT this
+    // frame (no effect cache yet — 8d). The save-layer tally above counts the
+    // group-composition cost; this counts the effect builds (drop/inner shadows
+    // are counted in effects.rs at their draw sites).
+    crate::metrics::bump_effect_rebakes(blur_layers as u32);
 
     if intersects {
         if matches!(s.kind, Kind::Slice) {
