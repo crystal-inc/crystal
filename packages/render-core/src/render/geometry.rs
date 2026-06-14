@@ -36,6 +36,7 @@ use skia_safe::{Path, PathBuilder, PathFillType, RRect, Rect, Vector};
 
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::{FillRule, PathData, PathVertex, PointsData, SubPath};
+use crate::scene::path_simplify::simplified_indices;
 use crate::scene::shape::{Kind, Shape};
 
 /// Figma's per-edge corner-radius clamp (corner order `[tl, tr, br, bl]`):
@@ -119,13 +120,20 @@ pub fn polyline_path(points: &PointsData) -> Path {
 /// Bezier-path silhouette from `PathData`: sub-paths of cubic/line segments
 /// (relative handles — see module note), `close()` per closed sub-path, and
 /// the fill rule mapped onto Skia's `PathFillType`.
-pub fn bezier_path(data: &PathData) -> Path {
+///
+/// GEOMETRY LOD (8c.3): `area_threshold` is the zoom-band doubled-area cutoff —
+/// a vertex whose precomputed Visvalingam-Whyatt weight is below it is DROPPED
+/// (sub-pixel detail at the current zoom). `0.0` is the IDENTITY (no
+/// simplification → byte-identical to the full path), so at normal/golden zoom
+/// the output is unchanged. A sub-path with EMPTY weights (below the simplify
+/// gate) is also drawn in full regardless of the threshold.
+pub fn bezier_path(data: &PathData, area_threshold: f32) -> Path {
     let mut pb = PathBuilder::new_with_fill_type(match data.fill_rule {
         FillRule::NonZero => PathFillType::Winding,
         FillRule::EvenOdd => PathFillType::EvenOdd,
     });
     for sub_path in &data.sub_paths {
-        add_sub_path(&mut pb, sub_path);
+        add_sub_path(&mut pb, sub_path, area_threshold);
     }
     pb.detach()
 }
@@ -133,16 +141,51 @@ pub fn bezier_path(data: &PathData) -> Path {
 /// One sub-path: moveTo the first vertex, segment to each next vertex, and —
 /// when closed — a REAL closing segment last→first (it can carry handles,
 /// mirroring `PathShape.ts` `drawSubPathInto`) followed by `close()`.
-fn add_sub_path(pb: &mut PathBuilder, sub_path: &SubPath) {
-    let Some(first) = sub_path.vertices.first() else {
+///
+/// GEOMETRY LOD (8c.3): when `area_threshold > 0` AND the sub-path carries
+/// precomputed VW weights, the vertices are first FILTERED to those whose weight
+/// is `>= area_threshold` (`simplified_indices` — a pure O(n) pass; endpoints /
+/// the closed-ring anchor are pinned `INFINITY` and always survive). The dropped
+/// vertices take their handles with them, so the surviving anchors bridge
+/// directly — exactly what a coarser polyline would do. A closed sub-path stays
+/// closed (its closing segment runs survivor-last → survivor-first). With
+/// `area_threshold == 0` or empty weights the full vertex list is used (identity).
+fn add_sub_path(pb: &mut PathBuilder, sub_path: &SubPath, area_threshold: f32) {
+    // Decide the vertices to draw: the full list, or the LOD-filtered subset.
+    // The filter only engages when there's a positive threshold AND a weight per
+    // vertex (the parser computed them — high-vertex path). Otherwise identity.
+    let use_filter = area_threshold > 0.0
+        && sub_path.effective_areas.len() == sub_path.vertices.len()
+        && !sub_path.effective_areas.is_empty();
+
+    if !use_filter {
+        add_vertices(pb, &sub_path.vertices, sub_path.closed);
+        return;
+    }
+
+    let kept = simplified_indices(&sub_path.effective_areas, area_threshold);
+    // A degenerate filter result (< 1 vertex) can't draw — fall back to full.
+    if kept.is_empty() {
+        add_vertices(pb, &sub_path.vertices, sub_path.closed);
+        return;
+    }
+    let verts: Vec<PathVertex> = kept.iter().map(|&i| sub_path.vertices[i]).collect();
+    add_vertices(pb, &verts, sub_path.closed);
+}
+
+/// Emit `vertices` as one contour: moveTo the first, segment to each next, and
+/// (closed) a real closing segment last→first + `close()`. Shared by the full
+/// and LOD-filtered draw paths so the segment rule can't drift between them.
+fn add_vertices(pb: &mut PathBuilder, vertices: &[PathVertex], closed: bool) {
+    let Some(first) = vertices.first() else {
         return;
     };
     pb.move_to((first.x, first.y));
-    for pair in sub_path.vertices.windows(2) {
+    for pair in vertices.windows(2) {
         add_segment(pb, &pair[0], &pair[1]);
     }
-    if sub_path.closed && sub_path.vertices.len() > 1 {
-        add_segment(pb, sub_path.vertices.last().expect("non-empty"), first);
+    if closed && vertices.len() > 1 {
+        add_segment(pb, vertices.last().expect("non-empty"), first);
         pb.close();
     }
 }
@@ -362,7 +405,15 @@ fn squircle_path(w: f32, h: f32, radii: [f32; 4], smoothing: f32) -> Path {
 /// * Ellipse → ellipse.
 /// * Line / Arrow → open polyline from `points`.
 /// * Path → bezier path from `path`.
-pub fn silhouette(shape: &Shape, eff: &EffectiveLocal) -> Option<Path> {
+///
+/// GEOMETRY LOD (8c.3): `path_area_threshold` is the zoom-band doubled-area
+/// cutoff for Visvalingam-Whyatt path simplification, consumed ONLY by the
+/// `Path` kind (every other kind is analytic / a fixed contour and ignores it).
+/// `0.0` is the identity (no simplification → byte-identical full path), so
+/// normal/golden zoom is unchanged. Callers that don't simplify (strokes,
+/// effects, clips, snapshots) pass `0.0` via [`silhouette`]; the paint fill walk
+/// passes the held band threshold via [`silhouette_lod`].
+pub fn silhouette_lod(shape: &Shape, eff: &EffectiveLocal, path_area_threshold: f32) -> Option<Path> {
     match shape.kind {
         // Slice radii are always 0 on the wire, so this is its plain
         // outline rect (see the doc note above). Instance (C.7) carries no own
@@ -379,11 +430,23 @@ pub fn silhouette(shape: &Shape, eff: &EffectiveLocal) -> Option<Path> {
         }
         Kind::Ellipse => Some(ellipse_path(eff.w, eff.h)),
         Kind::Line | Kind::Arrow => shape.points.as_ref().map(polyline_path),
-        Kind::Path => shape.path.as_ref().map(bezier_path),
+        Kind::Path => shape
+            .path
+            .as_ref()
+            .map(|p| bezier_path(p, path_area_threshold)),
         // Text (phase 5) has no box silhouette — its glyphs are painted by the
         // text render pass, not as a fill/stroke body.
         Kind::Text => None,
     }
+}
+
+/// The full-detail silhouette — `silhouette_lod` with NO path simplification
+/// (`path_area_threshold == 0`). The default for every consumer except the paint
+/// fill walk: strokes, frame clips, drop/inner shadow geometry, and snapshots all
+/// need the EXACT contour (simplifying a clip or a shadow silhouette would shift
+/// the masked/cast region), so they keep the full path at every zoom.
+pub fn silhouette(shape: &Shape, eff: &EffectiveLocal) -> Option<Path> {
+    silhouette_lod(shape, eff, 0.0)
 }
 
 /// Cache key for the rounded-rect/squircle silhouette family: the f32 bit
@@ -746,9 +809,9 @@ mod tests {
         // cubic cp1 = (10,5), cp2 = (50,5) — handles are anchor-RELATIVE.
         let data = PathData {
             fill_rule: FillRule::NonZero,
-            sub_paths: vec![SubPath {
-                closed: false,
-                vertices: vec![
+            sub_paths: vec![SubPath::new(
+                false,
+                vec![
                     PathVertex {
                         x: 0.0,
                         y: 0.0,
@@ -764,9 +827,9 @@ mod tests {
                         vertex_type: VertexType::Asymmetric,
                     },
                 ],
-            }],
+            )],
         };
-        let path = bezier_path(&data);
+        let path = bezier_path(&data, 0.0);
         assert_has_point(&path, 10.0, 5.0, 1e-6);
         assert_has_point(&path, 50.0, 5.0, 1e-6);
         assert_has_point(&path, 60.0, 0.0, 1e-6);
@@ -782,9 +845,9 @@ mod tests {
         // the `from` anchor (PathShape.ts: missing handle contributes 0).
         let data = PathData {
             fill_rule: FillRule::NonZero,
-            sub_paths: vec![SubPath {
-                closed: false,
-                vertices: vec![
+            sub_paths: vec![SubPath::new(
+                false,
+                vec![
                     straight(0.0, 0.0),
                     PathVertex {
                         x: 60.0,
@@ -794,9 +857,9 @@ mod tests {
                         vertex_type: VertexType::Asymmetric,
                     },
                 ],
-            }],
+            )],
         };
-        let path = bezier_path(&data);
+        let path = bezier_path(&data, 0.0);
         assert_eq!(
             path_verbs(&path),
             vec![skia_safe::PathVerb::Move, skia_safe::PathVerb::Cubic]
@@ -811,37 +874,39 @@ mod tests {
         // followed by close() — mirrors PathShape.ts drawSubPathInto.
         let data = PathData {
             fill_rule: FillRule::NonZero,
-            sub_paths: vec![SubPath {
-                closed: true,
-                vertices: vec![
+            sub_paths: vec![SubPath::new(
+                true,
+                vec![
                     straight(0.0, 0.0),
                     straight(100.0, 0.0),
                     straight(100.0, 100.0),
                     straight(0.0, 100.0),
                 ],
-            }],
+            )],
         };
-        let path = bezier_path(&data);
+        let path = bezier_path(&data, 0.0);
         assert!(path.is_last_contour_closed());
         assert!(path.contains((50.0, 50.0)));
     }
 
     #[test]
     fn evenodd_fill_rule_maps_to_skia_and_punches_holes() {
-        let ring = |closed_square: [f32; 2], size: f32| SubPath {
-            closed: true,
-            vertices: vec![
-                straight(closed_square[0], closed_square[1]),
-                straight(closed_square[0] + size, closed_square[1]),
-                straight(closed_square[0] + size, closed_square[1] + size),
-                straight(closed_square[0], closed_square[1] + size),
-            ],
+        let ring = |closed_square: [f32; 2], size: f32| {
+            SubPath::new(
+                true,
+                vec![
+                    straight(closed_square[0], closed_square[1]),
+                    straight(closed_square[0] + size, closed_square[1]),
+                    straight(closed_square[0] + size, closed_square[1] + size),
+                    straight(closed_square[0], closed_square[1] + size),
+                ],
+            )
         };
         let evenodd = PathData {
             fill_rule: FillRule::EvenOdd,
             sub_paths: vec![ring([0.0, 0.0], 100.0), ring([25.0, 25.0], 50.0)],
         };
-        let path = bezier_path(&evenodd);
+        let path = bezier_path(&evenodd, 0.0);
         assert_eq!(path.fill_type(), PathFillType::EvenOdd);
         assert!(path.contains((10.0, 50.0))); // between the rings
         assert!(!path.contains((50.0, 50.0))); // inside the inner ring → hole
@@ -852,9 +917,193 @@ mod tests {
             fill_rule: FillRule::NonZero,
             sub_paths: vec![ring([0.0, 0.0], 100.0), ring([25.0, 25.0], 50.0)],
         };
-        let path = bezier_path(&nonzero);
+        let path = bezier_path(&nonzero, 0.0);
         assert_eq!(path.fill_type(), PathFillType::Winding);
         assert!(path.contains((50.0, 50.0)));
+    }
+
+    // ── (g) geometry LOD: Visvalingam-Whyatt path simplification (8c.3) ───────
+
+    /// Build an OPEN high-vertex polyline: a sine ripple sampled at `n` points
+    /// along x — many near-collinear interior vertices (small effective area) the
+    /// VW filter can shed when zoomed out. Carries the precomputed weights so the
+    /// `bezier_path` LOD filter engages (as the parser would for a >100-vertex
+    /// path).
+    fn ripple_subpath(n: usize) -> SubPath {
+        use crate::scene::path_simplify::compute_effective_areas;
+        let verts: Vec<PathVertex> = (0..n)
+            .map(|i| {
+                let t = i as f32;
+                straight(t, (t * 0.35).sin() * 4.0)
+            })
+            .collect();
+        let mut sp = SubPath::new(false, verts);
+        sp.effective_areas = compute_effective_areas(&sp.vertices, sp.closed);
+        sp
+    }
+
+    #[test]
+    fn zero_threshold_path_is_byte_identical_to_the_full_path() {
+        // The IDENTITY guarantee: at threshold 0 the LOD path equals the path
+        // built ignoring the weights entirely (the normal-zoom / golden case).
+        let sp = ripple_subpath(150);
+        let with_weights = PathData {
+            fill_rule: FillRule::NonZero,
+            sub_paths: vec![sp.clone()],
+        };
+        // Same vertices, but NO weights → the no-filter branch.
+        let no_weights = PathData {
+            fill_rule: FillRule::NonZero,
+            sub_paths: vec![SubPath::new(sp.closed, sp.vertices.clone())],
+        };
+        let a = bezier_path(&with_weights, 0.0);
+        let b = bezier_path(&no_weights, 0.0);
+        assert_eq!(a.count_points(), b.count_points());
+        assert_eq!(path_points(&a), path_points(&b));
+    }
+
+    #[test]
+    fn positive_threshold_drops_subthreshold_vertices() {
+        // A real (positive) threshold sheds the low-area ripple vertices, so the
+        // LOD path has STRICTLY fewer points than the full path — fewer segments
+        // to tessellate. Endpoints survive (the path doesn't shorten).
+        let sp = ripple_subpath(150);
+        let data = PathData {
+            fill_rule: FillRule::NonZero,
+            sub_paths: vec![sp.clone()],
+        };
+        let full = bezier_path(&data, 0.0);
+        let simplified = bezier_path(&data, 8.0);
+        assert!(
+            simplified.count_points() < full.count_points(),
+            "LOD must drop vertices: full={} simplified={}",
+            full.count_points(),
+            simplified.count_points()
+        );
+        // Endpoints preserved: the first and last anchor still appear.
+        let first = sp.vertices.first().unwrap();
+        let last = sp.vertices.last().unwrap();
+        assert_has_point(&simplified, first.x, first.y, 1e-4);
+        assert_has_point(&simplified, last.x, last.y, 1e-4);
+    }
+
+    #[test]
+    fn empty_weights_ignore_the_threshold() {
+        // A path below the simplify gate carries NO weights — even a positive
+        // threshold leaves it at full detail (the parser never simplified it).
+        let data = PathData {
+            fill_rule: FillRule::NonZero,
+            sub_paths: vec![SubPath::new(false, ripple_subpath(20).vertices)],
+        };
+        let full = bezier_path(&data, 0.0);
+        let with_threshold = bezier_path(&data, 100.0);
+        assert_eq!(full.count_points(), with_threshold.count_points());
+    }
+
+    #[test]
+    fn simplified_path_stays_visually_close_to_the_full_path() {
+        // The dropped detail is sub-pixel by construction (low-area ripple), so a
+        // raster of the simplified FILL must agree with the full one within an AA
+        // boundary band — the same "looks identical" contract the squircle test
+        // uses. Close a tall ripple band into a fillable region.
+        use crate::scene::path_simplify::compute_effective_areas;
+        let n = 200usize;
+        let mut verts: Vec<PathVertex> = (0..n)
+            .map(|i| {
+                let t = i as f32 * 0.5;
+                straight(t, 20.0 + (t * 0.6).sin() * 1.0) // ±1px ripple on the top edge
+            })
+            .collect();
+        // Close the band: down the right edge, along the bottom, up the left.
+        verts.push(straight((n - 1) as f32 * 0.5, 80.0));
+        verts.push(straight(0.0, 80.0));
+        let mut sp = SubPath::new(true, verts);
+        sp.effective_areas = compute_effective_areas(&sp.vertices, sp.closed);
+        let data = PathData {
+            fill_rule: FillRule::NonZero,
+            sub_paths: vec![sp],
+        };
+
+        let full = bezier_path(&data, 0.0);
+        let simplified = bezier_path(&data, 4.0);
+        assert!(simplified.count_points() < full.count_points());
+
+        let (w, h) = (110, 90);
+        let a = rasterize(&full, w, h);
+        let b = rasterize(&simplified, w, h);
+        assert_rasters_agree_within_boundary_band(&a, &b, w as usize, h as usize);
+    }
+
+    #[test]
+    fn measure_tessellation_reduction_on_a_high_vertex_path() {
+        // SYNTHETIC MEASUREMENT (8c.3): a 2000-vertex pen-drawn-style stroke (a
+        // dense noisy spline). At a far-zoom-out factor the device-area threshold
+        // sheds the sub-pixel detail. Reports the vertex-count (≈ tessellation
+        // segment) reduction + the path-build time win — the per-frame work the
+        // LOD filter saves on vector-heavy docs. Run with `--nocapture` to read it.
+        use crate::render::lod::{path_simplify_threshold, LodFlags, PATH_SIMPLIFY_DEVICE_AREA};
+        use std::time::Instant;
+
+        let n = 2000usize;
+        // A wandering polyline: small steps with a slowly turning direction +
+        // high-frequency jitter — many low-area interior vertices, like a hand
+        // (or pressure-sampled) pen stroke.
+        let mut verts: Vec<PathVertex> = Vec::with_capacity(n);
+        let (mut x, mut y, mut ang) = (0.0f32, 0.0f32, 0.0f32);
+        for i in 0..n {
+            let t = i as f32;
+            ang += 0.05 * (t * 0.013).sin();
+            x += ang.cos() * 2.0 + (t * 0.7).sin() * 0.15;
+            y += ang.sin() * 2.0 + (t * 0.9).cos() * 0.15;
+            verts.push(straight(x, y));
+        }
+        let mut sp = SubPath::new(false, verts);
+        sp.effective_areas =
+            crate::scene::path_simplify::compute_effective_areas(&sp.vertices, sp.closed);
+        let data = PathData {
+            fill_rule: FillRule::NonZero,
+            sub_paths: vec![sp],
+        };
+
+        // Far zoom-out: simplification ON. Threshold from the held band machinery.
+        let on = LodFlags {
+            simplify_paths: true,
+            ..LodFlags::default()
+        };
+        let factor = 0.1f32; // 0.1× zoom, dpr 1
+        let threshold = path_simplify_threshold(on, factor);
+        assert!(threshold > 0.0);
+        assert_eq!(threshold, PATH_SIMPLIFY_DEVICE_AREA / (factor * factor));
+
+        // Time the build BOTH ways (the build IS the tessellation feed — Skia
+        // tessellates the contour at fill time, proportional to point count).
+        let iters = 200;
+        let t0 = Instant::now();
+        let mut full_pts = 0usize;
+        for _ in 0..iters {
+            full_pts = bezier_path(&data, 0.0).count_points();
+        }
+        let full_ns = t0.elapsed().as_nanos() / iters as u128;
+
+        let t1 = Instant::now();
+        let mut simp_pts = 0usize;
+        for _ in 0..iters {
+            simp_pts = bezier_path(&data, threshold).count_points();
+        }
+        let simp_ns = t1.elapsed().as_nanos() / iters as u128;
+
+        let vtx_reduction = 100.0 * (1.0 - simp_pts as f32 / full_pts as f32);
+        eprintln!(
+            "[8c.3 measure] n={n} factor={factor} threshold={threshold:.1} \
+             full_pts={full_pts} simplified_pts={simp_pts} \
+             vertex_reduction={vtx_reduction:.1}% \
+             build_full={full_ns}ns build_simplified={simp_ns}ns"
+        );
+        // The synthetic stroke must shed a substantial fraction at 0.1× zoom.
+        assert!(
+            vtx_reduction > 30.0,
+            "expected a meaningful tessellation cut, got {vtx_reduction:.1}%"
+        );
     }
 
     // ── silhouette dispatch ──────────────────────────────────────────────

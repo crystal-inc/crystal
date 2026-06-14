@@ -745,6 +745,7 @@ mod tests {
                     vertex_type: VertexType::Straight,
                 })
                 .collect(),
+            effective_areas: Vec::new(),
         };
         let mut s = filled_rect(100.0, 100.0, 60.0, 60.0, RED);
         s.kind = Kind::Path;
@@ -1333,6 +1334,7 @@ mod tests {
                     vertex_type: VertexType::Straight,
                 })
                 .collect(),
+            effective_areas: Vec::new(),
         };
         let mut g = filled_rect(60.0, 360.0, 80.0, 80.0, 0xFFAA00FF);
         g.id = 8;

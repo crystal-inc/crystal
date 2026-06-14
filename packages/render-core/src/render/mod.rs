@@ -37,7 +37,7 @@ pub use chrome::paint_chrome;
 pub use engine::RenderState;
 pub use eviction::{compute_warm_set, EvictPool, EvictionReport, WarmSet};
 pub use frame::{run_frame, run_reindex, Clock, FrameType};
-pub use lod::{lod_flags_for, next_lod_flags, LodFlags};
+pub use lod::{lod_flags_for, next_lod_flags, path_simplify_threshold, LodFlags};
 pub use images::{draw_image, EmptyImageProvider, ImageProvider};
 pub use instances::{
     draw_instance, snapshot_base_matrix, snapshot_factor, EmptyInstanceProvider, InstanceProvider,
