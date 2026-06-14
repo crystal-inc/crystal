@@ -318,14 +318,19 @@ describe('RenderCoreCanvasEngine', () => {
     flushFrames(1);
     calls.length = 0;
 
-    // Pan/zoom the viewport + wake → ViewportManager pushes set_viewport.
+    // Pan/zoom the viewport + wake → ViewportManager pushes set_viewport. The
+    // viewport's SCREEN-CSS pan (x: -150, y: 75) is converted to render-core's
+    // WORLD-space pan by dividing by the scale (÷2 → -75, 37.5), so the on-screen
+    // device translation (tx·scale·dpr) matches the PixiJS content-container pan.
     sp.provider.setViewport({ x: -150, y: 75, scale: 2 });
     engine.markDirty();
     flushFrames(1);
 
     const viewports = calls.filter((c) => c.kind === 'setViewport');
     expect(viewports.length).toBeGreaterThan(0);
-    expect(viewports.some((c) => c.kind === 'setViewport' && c.x === -150 && c.y === 75 && c.scale === 2)).toBe(true);
+    expect(
+      viewports.some((c) => c.kind === 'setViewport' && c.x === -75 && c.y === 37.5 && c.scale === 2),
+    ).toBe(true);
 
     engine.destroy();
   });

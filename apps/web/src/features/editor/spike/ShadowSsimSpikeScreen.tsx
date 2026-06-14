@@ -1,0 +1,649 @@
+/**
+ * Task 9c.1 — SHADOW render + SSIM dual-render parity harness (the flip's
+ * parity-verification backbone).
+ *
+ * THROWAWAY measurement harness. Before the flip we must KNOW render-core matches
+ * (or intentionally improves on) PixiJS for every drawing domain. This screen
+ * renders BOTH renderers from the SAME scene at the SAME viewport:
+ *   - PixiJS — the production `CanvasEngine`, mounted on its own canvas,
+ *   - render-core — the forked `RenderCoreCanvasEngine` (Skia/Rust/WASM), OFFSCREEN
+ *     on its own GL canvas.
+ * It captures both framebuffers (PixiJS via `engine.captureFrame()` →
+ * `extract.pixels`; render-core via `core.sampleFrame(W, H)`), computes a windowed
+ * SSIM between them, attributes every divergent region to the node-kind(s)
+ * underneath (via the engine SpatialIndex's projected AABBs), and classifies each
+ * divergence as PARITY-class (must match — a failure to fix) or RE-BASELINE-class
+ * (text/blur/shadow/gradient — Skia is the authority, flagged for human sign-off).
+ *
+ * Runs the seeded `SHADOW_CORPUS` (mixed / instances / effects / text / real-file
+ * at several cameras) and accumulates a scorecard on `window.__SHADOW_SSIM__` for
+ * a Playwright driver. ZERO user risk — the render-core frame is never shown to a
+ * user; this whole route is dev-only verification.
+ */
+import { useRef, useState } from 'react';
+import { useMountEffect } from '@repo/shared/react';
+import { WorkspaceDoc } from '@repo/workspace';
+import type { SceneGraph } from '@repo/engine/scene';
+import type { ViewportState } from '@repo/engine/geometry';
+import type { CanvasStateProvider } from '@repo/renderer';
+import { CanvasEngine, type RenderCoreCanvasEngine } from '@repo/renderer';
+import { computeSsim } from '@repo/renderer/render-core/ssim';
+import {
+  attributeDivergence,
+  parityVerdict,
+  type DivergentRegion,
+} from '@repo/renderer/render-core/parityAttribution';
+import { projectNodeBoxes } from '@repo/renderer/render-core/projectNodeBoxes';
+import { SHADOW_CORPUS, type CorpusCamera } from '@repo/renderer/render-core/shadowCorpus';
+import { createEngine, createRenderCoreEngine } from '../core/engine/setupEngine';
+import { presenceProvider } from '../core/engine/presenceProvider';
+import { buildBenchScene, type BenchSceneId } from '../bench/buildBenchScene';
+import { loadRenderCore, type LoadedRenderCore } from './loadRenderCore';
+import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
+
+const CANVAS_W = 800;
+const CANVAS_H = 600;
+const RENDER_BUDGET_MS = 16;
+/** Windowed-SSIM params: 8×8 non-overlapping windows. */
+const SSIM_WINDOW = 8;
+/** Parity gate: a window below this SSIM is a divergence worth attributing. */
+const PARITY_SSIM_GATE = 0.995;
+/** A parity-class region larger than this (device px²) fails the gate. */
+const MAX_PARITY_REGION_PX2 = 1024; // 32×32 — tolerant of AA fringes, not real bugs.
+
+/** One scorecard row: a scene at a camera, with its SSIM + classified divergence. */
+interface ScorecardRow {
+  scene: string;
+  sceneId: string;
+  camera: string;
+  mssim: number;
+  parityPass: boolean;
+  parityFailures: SerializableRegion[];
+  reBaselineRegions: SerializableRegion[];
+  note: string;
+}
+
+interface SerializableRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  areaPx2: number;
+  worstSsim: number;
+  kinds: string[];
+  parityClass: string;
+}
+
+interface ShadowGlobal {
+  ready: boolean;
+  /** Run the whole seeded corpus, returns when done. */
+  runCorpus?: () => Promise<ScorecardRow[]>;
+  /** Run one corpus scene by id (all its cameras). */
+  runScene?: (sceneId: string) => Promise<ScorecardRow[]>;
+  /** Debug probe — capture both buffers raw and report luma stats (diagnostics). */
+  debugCapture?: () => Record<string, unknown>;
+  scorecard: ScorecardRow[];
+}
+
+declare global {
+  interface Window {
+    __SHADOW_SSIM__?: ShadowGlobal;
+  }
+}
+
+function toSerializable(r: DivergentRegion): SerializableRegion {
+  return {
+    x: Math.round(r.x),
+    y: Math.round(r.y),
+    width: Math.round(r.width),
+    height: Math.round(r.height),
+    areaPx2: r.areaPx2,
+    worstSsim: Number(r.worstSsim.toFixed(4)),
+    kinds: r.kinds,
+    parityClass: r.parityClass,
+  };
+}
+
+export function ShadowSsimSpikeScreen() {
+  const pixiHostRef = useRef<HTMLDivElement | null>(null);
+  const [status, setStatus] = useState('loading…');
+  const [error, setError] = useState<string | null>(null);
+  const [rows, setRows] = useState<ScorecardRow[]>([]);
+  const [running, setRunning] = useState(false);
+
+  useMountEffect(() => {
+    const pixiHost = pixiHostRef.current;
+    if (!pixiHost) return;
+
+    const dpr = window.devicePixelRatio || 1;
+
+    // Offscreen host + GL canvas for the forked render-core engine (never shown
+    // to a user). The host carries the SAME content-box size as the PixiJS host
+    // (no border) so the forked engine's ResizeObserver sizes rcCanvas to the
+    // SAME device dimensions as the PixiJS renderer — both frames match.
+    const rcHost = document.createElement('div');
+    rcHost.style.position = 'absolute';
+    rcHost.style.left = '-100000px';
+    rcHost.style.top = '0';
+    rcHost.style.width = `${CANVAS_W}px`;
+    rcHost.style.height = `${CANVAS_H}px`;
+    document.body.appendChild(rcHost);
+
+    const rcCanvas = document.createElement('canvas');
+    rcCanvas.width = Math.round(CANVAS_W * dpr);
+    rcCanvas.height = Math.round(CANVAS_H * dpr);
+    rcCanvas.style.width = `${CANVAS_W}px`;
+    rcCanvas.style.height = `${CANVAS_H}px`;
+    rcCanvas.style.touchAction = 'none';
+    rcHost.appendChild(rcCanvas);
+
+    let cancelled = false;
+    let doc: WorkspaceDoc | null = null;
+    let core: LoadedRenderCore | null = null;
+    let pixiEngine: CanvasEngine | null = null;
+    let rcEngine: RenderCoreCanvasEngine | null = null;
+
+    // The active page/graph both engines read through their shared provider
+    // (re-pointed per scene — both engines' page-switch handshakes pick it up).
+    let activeGraph: SceneGraph | null = null;
+    let activePageId = '';
+    let viewport: ViewportState = { x: 0, y: 0, scale: 0.25 };
+    const subs = new Set<() => void>();
+    const fire = (): void => subs.forEach((c) => c());
+
+    const sceneIdByPage = new Map<string, BenchSceneId>();
+
+    const global: ShadowGlobal = { ready: false, scorecard: [] };
+    window.__SHADOW_SSIM__ = global;
+
+    /** A minimal CanvasStateProvider over the active page (shared by both engines). */
+    const provider: CanvasStateProvider = {
+      getScene: () => ({
+        nodes: activeGraph?.getAllNodes() ?? new Map(),
+        rootIds: activeGraph?.getRootIds() ?? [],
+      }),
+      getGraph: () => activeGraph!,
+      getSelection: () => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null }),
+      getViewport: () => viewport,
+      getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+      getTheme: () => ({
+        theme: 'dark',
+        dotColor: 0x444444,
+        background: 0x1e1e1e,
+        primaryColor: 0x7b61ff,
+        selectionColor: 0x0d99ff,
+        // PLAIN (no dot grid) so the dot-pattern substrate difference (PixiJS
+        // draws dots as Graphics, render-core as a screen-space pass) doesn't
+        // dominate the diff — the harness verifies SCENE-NODE parity, and both
+        // substrates paint the same flat page color behind the content.
+        backgroundPattern: 'plain',
+        canvasColor: '#1e1e1e',
+      }),
+      getEditingPathId: () => null,
+      getPages: () => doc?.getPages().map((p) => ({ id: p.id, name: p.name })) ?? [],
+      getActivePageId: () => activePageId,
+      getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
+      addNode: () => {},
+      removeNode: () => {},
+      moveNode: () => {},
+      reorderChildren: () => {},
+      updateNode: () => {},
+      updateComponent: () => {},
+      updateCollectionItem: () => {},
+      insertCollectionItem: () => {},
+      removeCollectionItem: () => {},
+      commit: (_label, fn) => Promise.resolve(fn()),
+      commitEphemeral: (fn) => fn(),
+      select: () => {},
+      deselect: () => {},
+      toggleSelect: () => {},
+      clearSelection: () => {},
+      setHovered: () => {},
+      setDropTargetFrame: () => {},
+      setViewport: (v) => {
+        viewport = { ...viewport, ...v };
+        fire();
+      },
+      setActiveTool: () => {},
+      setActiveSubTool: () => {},
+      setCursor: () => {},
+      setActivePage: () => {},
+      setLock: () => {},
+      clearLock: () => {},
+      tryReleaseLock: () => {},
+      setEditingPathId: () => {},
+      getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
+      enterEditing: () => {},
+      exitEditing: () => {},
+      updateEditingCursor: () => {},
+      createComponentFromSelection: () => {},
+      createInstance: () => null,
+      removeComponent: () => {},
+      toggleAutoLayoutOnSelection: () => {},
+      subscribe: (cb) => {
+        subs.add(cb);
+        return () => subs.delete(cb);
+      },
+      getVariableStore: () => null,
+    };
+
+    const nextFrame = (): Promise<void> =>
+      new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+    // The PixiJS theme page color (0xRRGGBB) the extract must be composited over.
+    const bgR = (provider.getTheme().background >> 16) & 0xff;
+    const bgG = (provider.getTheme().background >> 8) & 0xff;
+    const bgB = provider.getTheme().background & 0xff;
+
+    /**
+     * Composite an RGBA frame OVER the opaque page background, in place, dropping
+     * alpha to 255. PixiJS's `extract.pixels(stage)` does NOT include the
+     * Application's clear color (the backdrop is a renderer property, not a stage
+     * child), so its background pixels are transparent — while render-core paints
+     * the opaque page color everywhere. Compositing the PixiJS frame over the SAME
+     * page color makes the two backdrops identical, so the SSIM measures the
+     * SCENE content, not a uniform transparent-vs-opaque offset.
+     */
+    const compositeOverBg = (f: { data: Uint8ClampedArray; width: number; height: number }): typeof f => {
+      const d = f.data;
+      for (let o = 0; o < d.length; o += 4) {
+        const a = d[o + 3]! / 255;
+        d[o] = Math.round(d[o]! * a + bgR * (1 - a));
+        d[o + 1] = Math.round(d[o + 1]! * a + bgG * (1 - a));
+        d[o + 2] = Math.round(d[o + 2]! * a + bgB * (1 - a));
+        d[o + 3] = 255;
+      }
+      return f;
+    };
+
+    /**
+     * Apply a camera to BOTH engines through the shared provider, then let both
+     * render-on-demand loops settle. The PixiJS engine and the forked render-core
+     * engine each read `provider.getViewport()` via their own ViewportManager and
+     * push it to their backend (Pixi container transform vs `set_viewport`), so
+     * driving the camera identically through ONE provider keeps them in lockstep —
+     * the SAME production code path that the flip will run. We wait a generous
+     * number of rAF frames so render-core's timesliced reindex + tile bake (which
+     * spans many 16ms frames after a big camera jump) fully drains before capture.
+     */
+    const applyCameraAndRender = async (cam: CorpusCamera): Promise<void> => {
+      viewport = { x: cam.x, y: cam.y, scale: cam.scale };
+      fire();
+      pixiEngine?.markDirty();
+      rcEngine?.markDirty();
+      // Settle both loops. render-core re-arms its own rAF while a frame is
+      // Partial (timesliced) — waiting many frames lets it reach a Full frame.
+      for (let i = 0; i < 90; i++) await nextFrame();
+    };
+
+    /** Capture both frames + SSIM + attribute + classify into a scorecard row. */
+    const diffOne = (sceneName: string, sceneId: string, cam: CorpusCamera): ScorecardRow => {
+      // The PixiJS renderer's device size is the source of truth (its content-box
+      // CSS size × resolution can be a couple px shy of rcCanvas's backing store
+      // because of the host div's border). Capture PixiJS FIRST to learn that size.
+      const pxRaw = pixiEngine?.captureFrame() ?? null;
+      const px = pxRaw ? compositeOverBg(pxRaw) : null;
+      // PixiJS's `extract` left ITS WebGL context current. `sample_pixels` reads
+      // off render-core's surface WITHOUT making render-core's context current, so
+      // we MUST re-issue `render()` first — it makes render-core's GL context
+      // current and repaints the frame — THEN read it back. Without this the
+      // read-back lands on the wrong (PixiJS) context and returns a blank frame.
+      let rc: { data: Uint8ClampedArray; width: number; height: number } | null = null;
+      if (px && core) {
+        for (let i = 0; i < 8; i++) {
+          const r = core.render(performance.now(), RENDER_BUDGET_MS);
+          if (r === 0) break;
+        }
+        rc = core.sampleFrame(px.width, px.height);
+      }
+      if (!rc || !px) {
+        return {
+          scene: sceneName,
+          sceneId,
+          camera: cam.label,
+          mssim: 0,
+          parityPass: false,
+          parityFailures: [],
+          reBaselineRegions: [],
+          note: `capture failed (rc=${!!rc} pixi=${!!px})`,
+        };
+      }
+      const ssim = computeSsim(rc, px, { windowSize: SSIM_WINDOW });
+
+      // Project node AABBs into the captured device-pixel space for attribution.
+      const boxes = activeGraph
+        ? projectNodeBoxes(activeGraph, {
+            x: cam.x,
+            y: cam.y,
+            scale: cam.scale,
+            dpr,
+            deviceWidth: rc.width,
+            deviceHeight: rc.height,
+          })
+        : [];
+      const regions = attributeDivergence(ssim.windows, boxes, { ssimThreshold: PARITY_SSIM_GATE });
+      const verdict = parityVerdict(ssim.mssim, regions, {
+        mssimGate: PARITY_SSIM_GATE,
+        maxRegionAreaPx2: MAX_PARITY_REGION_PX2,
+      });
+
+      const note = verdict.pass
+        ? verdict.reBaselineRegions.length > 0
+          ? `PASS — ${verdict.reBaselineRegions.length} re-baseline region(s) for human sign-off`
+          : 'PASS — pixel-parity'
+        : `PARITY FAIL — ${verdict.parityFailures.length} region(s) must-fix`;
+
+      return {
+        scene: sceneName,
+        sceneId,
+        camera: cam.label,
+        mssim: Number(ssim.mssim.toFixed(4)),
+        parityPass: verdict.pass,
+        parityFailures: verdict.parityFailures.map(toSerializable),
+        reBaselineRegions: verdict.reBaselineRegions.map(toSerializable),
+        note,
+      };
+    };
+
+    /**
+     * Switch both engines to the page holding `sceneId`'s scene. Both engines
+     * read the active graph through the shared provider, so re-pointing
+     * `activeGraph` + firing the subscription is enough — each engine's page-switch
+     * handshake (PixiJS NodeSyncRenderer full resync; render-core `bindGraph` +
+     * bulk re-seed) detects the new graph reference and re-seeds itself.
+     */
+    const switchToScene = (pageId: string): void => {
+      const page = doc?.getPage(pageId);
+      if (!page) return;
+      activeGraph = page.sceneGraph;
+      activePageId = pageId;
+      fire();
+      pixiEngine?.markDirty();
+      rcEngine?.markDirty();
+    };
+
+    const runScene = async (sceneId: string): Promise<ScorecardRow[]> => {
+      const entry = SHADOW_CORPUS.find((e) => e.sceneId === sceneId);
+      if (!entry) return [];
+      const pageId = [...sceneIdByPage.entries()].find(([, id]) => id === sceneId)?.[0];
+      if (!pageId) return [];
+      switchToScene(pageId);
+      // Let the page-switch bulk re-apply settle (PixiJS rebuilds its shapes; the
+      // applyCameraAndRender drain handles render-core's reindex per camera).
+      await nextFrame();
+      await nextFrame();
+
+      const out: ScorecardRow[] = [];
+      for (const cam of entry.cameras) {
+        await applyCameraAndRender(cam);
+        const row = diffOne(entry.name, sceneId, cam);
+        out.push(row);
+        global.scorecard.push(row);
+        // eslint-disable-next-line no-console
+        console.log(`[shadow-ssim] ${JSON.stringify(row)}`);
+        setRows((prev) => [...prev, row]);
+      }
+      return out;
+    };
+
+    const runCorpus = async (): Promise<ScorecardRow[]> => {
+      global.scorecard = [];
+      setRows([]);
+      const all: ScorecardRow[] = [];
+      for (const entry of SHADOW_CORPUS) {
+        const r = await runScene(entry.sceneId);
+        all.push(...r);
+      }
+      const fails = all.filter((r) => !r.parityPass).length;
+      const reBaseline = all.reduce((n, r) => n + r.reBaselineRegions.length, 0);
+      // eslint-disable-next-line no-console
+      console.log(
+        `[shadow-ssim] CORPUS DONE — ${all.length} captures, ${fails} parity FAIL, ${reBaseline} re-baseline region(s) for sign-off`,
+      );
+      return all;
+    };
+
+    void (async () => {
+      try {
+        const [loaded, opened] = await Promise.all([
+          loadRenderCore(rcCanvas, {
+            onContextRestored: (ok) => {
+              if (ok) rcEngine?.reapplyAfterRestore();
+            },
+          }),
+          WorkspaceDoc.open({ workspaceId: 'shadow-ssim-spike', workspaceName: 'shadow-ssim' }),
+          bootstrapBundledFonts(),
+        ]);
+        if (cancelled) {
+          void opened.destroy();
+          loaded.teardown();
+          return;
+        }
+        core = loaded;
+        doc = opened;
+
+        // Build each corpus scene on its own page (deterministic). The first
+        // page is reused for the first scene.
+        const pages = opened.getPages();
+        let firstPage = pages[0];
+        for (let i = 0; i < SHADOW_CORPUS.length; i++) {
+          const sceneId = SHADOW_CORPUS[i]!.sceneId as BenchSceneId;
+          let pageId: string;
+          if (i === 0 && firstPage) {
+            pageId = firstPage.id;
+          } else {
+            pageId = opened.addPage(`scene-${sceneId}`);
+          }
+          const page = opened.getPage(pageId);
+          if (page && page.sceneGraph.getRootIds().length === 0) {
+            await opened.atomic(sceneId, () => buildBenchScene(page.sceneGraph, sceneId));
+          }
+          sceneIdByPage.set(pageId, sceneId);
+          if (cancelled) return;
+        }
+        firstPage = opened.getPages()[0];
+        if (!firstPage) throw new Error('No first page.');
+
+        activeGraph = firstPage.sceneGraph;
+        activePageId = firstPage.id;
+
+        // Mount BOTH production engines over the SAME provider — the PixiJS
+        // CanvasEngine (visible, the parity REFERENCE) and the forked
+        // RenderCoreCanvasEngine (offscreen). Each owns its serializer, font push,
+        // page-switch handshake, viewport sink, background push, and timesliced
+        // render loop — so both are driven by the IDENTICAL production code path,
+        // and a divergence is a true renderer difference, not a harness artifact.
+        pixiEngine = createEngine();
+        await pixiEngine.init(pixiHost, provider, presenceProvider);
+        if (cancelled) return;
+
+        rcEngine = createRenderCoreEngine(loaded, rcCanvas);
+        rcEngine.init(rcHost, provider, presenceProvider);
+
+        global.runCorpus = runCorpus;
+        global.runScene = runScene;
+        global.debugCapture = () => {
+          const lumaStats = (
+            f: { data: Uint8ClampedArray; width: number; height: number } | null,
+          ): { w: number; h: number; meanLuma: number; nonzero: number } | null => {
+            if (!f) return null;
+            let sum = 0;
+            let nz = 0;
+            const n = f.width * f.height;
+            for (let o = 0; o < f.data.length; o += 4) {
+              const l = f.data[o]! + f.data[o + 1]! + f.data[o + 2]!;
+              sum += l;
+              if (l > 0) nz++;
+            }
+            return {
+              w: f.width,
+              h: f.height,
+              meanLuma: Number((sum / n).toFixed(1)),
+              nonzero: Number((nz / n).toFixed(3)),
+            };
+          };
+          const pxRaw = pixiEngine?.captureFrame() ?? null;
+          const px = pxRaw ? compositeOverBg(pxRaw) : null;
+          let rc: { data: Uint8ClampedArray; width: number; height: number } | null = null;
+          if (px && core) {
+            for (let i = 0; i < 8; i++) {
+              if (core.render(performance.now(), RENDER_BUDGET_MS) === 0) break;
+            }
+            rc = core.sampleFrame(px.width, px.height);
+          }
+          // Bounding box of non-background pixels — reveals WHERE each renderer's
+          // content sits (misalignment shows as disjoint bboxes).
+          const contentBbox = (
+            f: { data: Uint8ClampedArray; width: number; height: number } | null,
+          ): { minX: number; minY: number; maxX: number; maxY: number } | null => {
+            if (!f) return null;
+            let minX = f.width;
+            let minY = f.height;
+            let maxX = -1;
+            let maxY = -1;
+            for (let y = 0; y < f.height; y += 4) {
+              for (let x = 0; x < f.width; x += 4) {
+                const o = (y * f.width + x) * 4;
+                // Non-background: differs from the page color (30,30,30) by >12.
+                if (
+                  Math.abs(f.data[o]! - 30) > 12 ||
+                  Math.abs(f.data[o + 1]! - 30) > 12 ||
+                  Math.abs(f.data[o + 2]! - 30) > 12
+                ) {
+                  if (x < minX) minX = x;
+                  if (y < minY) minY = y;
+                  if (x > maxX) maxX = x;
+                  if (y > maxY) maxY = y;
+                }
+              }
+            }
+            return maxX < 0 ? null : { minX, minY, maxX, maxY };
+          };
+          const m = core?.readFrameMetrics();
+          return {
+            rc: lumaStats(rc),
+            px: lumaStats(px),
+            rcBbox: contentBbox(rc),
+            pxBbox: contentBbox(px),
+            metrics: m
+              ? {
+                  frameType: m.frameType,
+                  tilesPainted: m.tilesPainted,
+                  tilesPending: m.tilesPendingRemaining,
+                  paintWalkNodes: m.paintWalkNodes,
+                  cacheHits: m.cacheHits,
+                  cacheMisses: m.cacheMisses,
+                }
+              : null,
+          };
+        };
+        global.ready = true;
+        setStatus(`ready — ${SHADOW_CORPUS.length} corpus scenes seeded; click RUN CORPUS`);
+      } catch (err) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        setError(msg);
+        setStatus('error');
+        // eslint-disable-next-line no-console
+        console.error('[shadow-ssim] init failed:', err);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      rcEngine?.destroy();
+      pixiEngine?.destroy();
+      core?.teardown();
+      delete window.__SHADOW_SSIM__;
+      if (doc) void doc.destroy();
+      rcHost.remove();
+    };
+  });
+
+  const runAll = async () => {
+    if (running) return;
+    setRunning(true);
+    try {
+      await window.__SHADOW_SSIM__?.runCorpus?.();
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const fails = rows.filter((r) => !r.parityPass);
+  const reBaselineCount = rows.reduce((n, r) => n + r.reBaselineRegions.length, 0);
+
+  return (
+    <div style={{ padding: 16, fontFamily: 'monospace', background: '#fff', minHeight: '100vh' }}>
+      <h1 style={{ fontSize: 16 }}>Shadow render + SSIM dual-render harness (9c.1)</h1>
+      <p style={{ fontSize: 12, color: '#555', maxWidth: 900 }}>
+        PixiJS (production <b>CanvasEngine</b>, shown below) vs render-core
+        (Skia/Rust, OFFSCREEN) from the SAME scene at the SAME viewport. Windowed
+        SSIM diff + per-region node-kind attribution → parity-class (must match) vs
+        re-baseline-class (text/blur/shadow/gradient — flagged for human sign-off).
+      </p>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 8, fontSize: 12, flexWrap: 'wrap' }}>
+        <button type="button" data-run="corpus" onClick={() => void runAll()} disabled={running || !!error}>
+          {running ? 'running…' : 'RUN CORPUS'}
+        </button>
+        {SHADOW_CORPUS.map((e) => (
+          <button
+            key={e.sceneId}
+            type="button"
+            data-scene={e.sceneId}
+            onClick={() => void window.__SHADOW_SSIM__?.runScene?.(e.sceneId)}
+            disabled={running}
+          >
+            {e.sceneId}
+          </button>
+        ))}
+      </div>
+      <div
+        ref={pixiHostRef}
+        style={{ width: CANVAS_W, height: CANVAS_H, outline: '1px solid #ccc', touchAction: 'none' }}
+      />
+      <div style={{ marginTop: 12, fontSize: 13, color: error ? '#c00' : '#080' }}>
+        status: {status}
+        {error ? ` — ${error}` : ''}
+      </div>
+      {rows.length > 0 && (
+        <>
+          <div style={{ marginTop: 12, fontSize: 13 }}>
+            {rows.length} captures — <b style={{ color: fails.length ? '#c00' : '#080' }}>{fails.length} parity FAIL</b>,{' '}
+            {reBaselineCount} re-baseline region(s) for human sign-off
+          </div>
+          <table style={{ marginTop: 8, fontSize: 12, borderCollapse: 'collapse' }} data-scorecard>
+            <thead>
+              <tr>
+                {['scene', 'camera', 'mssim', 'parity', 'parity-fails', 're-baseline', 'note'].map((h) => (
+                  <th key={h} style={{ border: '1px solid #ccc', padding: '2px 6px', textAlign: 'left' }}>
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={`${r.sceneId}-${r.camera}-${i}`}>
+                  <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{r.scene}</td>
+                  <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{r.camera}</td>
+                  <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{r.mssim}</td>
+                  <td style={{ border: '1px solid #ccc', padding: '2px 6px', color: r.parityPass ? '#080' : '#c00' }}>
+                    {r.parityPass ? 'PASS' : 'FAIL'}
+                  </td>
+                  <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>
+                    {r.parityFailures.map((f) => `${f.kinds.join('/')}@${f.areaPx2}px²`).join(', ') || '—'}
+                  </td>
+                  <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>
+                    {r.reBaselineRegions.map((f) => f.kinds.join('/')).join(', ') || '—'}
+                  </td>
+                  <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{r.note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </div>
+  );
+}

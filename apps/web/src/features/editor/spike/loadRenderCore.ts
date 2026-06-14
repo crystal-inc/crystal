@@ -242,6 +242,21 @@ export interface LoadedRenderCore {
    */
   samplePixel: (x: number, y: number) => { r: number; g: number; b: number; a: number } | null;
   /**
+   * FULL-FRAME READ-BACK (9c.1 shadow-SSIM harness). Read the ENTIRE painted
+   * surface — a `width × height` device-pixel rect at top-left (0, 0) — off the
+   * Skia/GL surface as tightly-packed RGBA8888 (top-left origin; Skia auto-flips
+   * the bottom-left GL framebuffer, the same property the 9b.7 eyedropper proved).
+   * Reuses the SAME `sample_pixels` export `samplePixel` uses (its bounds-guard
+   * allows `x + w == surface_w`, so a full-frame rect is valid). Returns a COPY
+   * of the bytes (sliced off the live heap) + the dims, or `null` on a failed read
+   * (uninitialized / context lost). The shadow harness diffs this against the
+   * PixiJS canvas via SSIM. Never used in production — verification only.
+   */
+  sampleFrame: (
+    width: number,
+    height: number,
+  ) => { data: Uint8ClampedArray; width: number; height: number } | null;
+  /**
    * `true` between a `webglcontextlost` event and a successful restore. While
    * lost, the WebGL2 context is dead: `render()` would silently no-op (NOT
    * throw) and the canvas is black. The rAF loop owner MUST check this and SKIP
@@ -480,6 +495,18 @@ export async function loadRenderCore(
       // ALLOW_MEMORY_GROWTH; the static buffer is overwritten by the next call).
       const b = module.HEAPU8;
       return { r: b[ptr]!, g: b[ptr + 1]!, b: b[ptr + 2]!, a: b[ptr + 3]! };
+    },
+    sampleFrame: (width: number, height: number) => {
+      if (width <= 0 || height <= 0) return null;
+      const ptr = module._sample_pixels(0, 0, width, height);
+      const len = module._sample_pixels_len();
+      const expected = width * height * 4;
+      if (ptr === 0 || len < expected) return null;
+      // Copy off the live heap into a standalone Uint8ClampedArray — the static
+      // wasm buffer is overwritten by the next sample_pixels, and HEAPU8.buffer
+      // can detach on a later memory grow.
+      const data = new Uint8ClampedArray(module.HEAPU8.slice(ptr, ptr + expected));
+      return { data, width, height };
     },
   };
 }
