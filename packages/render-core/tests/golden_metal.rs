@@ -986,3 +986,134 @@ mod metal_golden {
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 }
+
+/// Task 8a.0 proof: the cross-target `RenderState` (lifted out of the
+/// emscripten-only `wasm_api` shim into `render::engine`) is NATIVE-drivable.
+/// Builds an offscreen Metal `DirectContext` + `Surface`, constructs a
+/// `RenderState` over them WITHOUT any emscripten symbol, applies a tiny scene
+/// delta, and drives the render loop with a native `Instant`-backed `Clock` —
+/// asserting `render` returns Full/Partial (the loop ran). This is what makes the
+/// phase-8 native headless bench possible (it constructs + drives `RenderState`
+/// the same way).
+#[cfg(all(target_os = "macos", feature = "metal"))]
+mod render_state_native {
+    use std::time::Instant;
+
+    use objc2::rc::Retained;
+    use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
+
+    use skia_safe::{
+        gpu::{self, mtl, Budgeted, SurfaceOrigin},
+        AlphaType, ColorType, ImageInfo,
+    };
+
+    use render_core::delta::generated_layout_v2::{
+        BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
+        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
+        OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, UPSERT_CORE_SIZE,
+    };
+    use render_core::render::{Clock, FrameType, RenderState, Viewport};
+
+    const SIZE: i32 = 256;
+
+    /// A monotonic `Clock` backed by a native `Instant` — the native counterpart
+    /// of the wasm shim's `emscripten_get_now()` clock. Advances during a render
+    /// call exactly like `performance.now()`, so the timeslice budget check is live.
+    struct InstantClock {
+        start: Instant,
+    }
+    impl Clock for InstantClock {
+        fn now_ms(&self) -> f64 {
+            self.start.elapsed().as_secs_f64() * 1000.0
+        }
+    }
+
+    /// Build a BULK delta buffer carrying ONE visible rect at (10,10) 80×60 — a
+    /// "tiny scene" assembled from the PUBLIC generated layout constants (the same
+    /// fixed CORE block the TS writer emits), so the test stays in lockstep with
+    /// the wire layout without duplicating the encoder.
+    fn tiny_scene_delta() -> Vec<u8> {
+        let mut buf = Vec::new();
+        // 12-byte header: magic, version, record count = 1, BULK flag.
+        buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+        buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+
+        // One UPSERT record: 8-byte tag (op + 3 pad + bodyLen) then the 64-byte
+        // CORE block with no trailing sections.
+        buf.push(OP_UPSERT);
+        buf.extend_from_slice(&[0u8; 3]);
+        buf.extend_from_slice(&(UPSERT_CORE_SIZE as u32).to_le_bytes());
+
+        let mut core = vec![0u8; UPSERT_CORE_SIZE];
+        core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&1u32.to_le_bytes());
+        core[OFFSET_KIND] = KIND_RECT;
+        core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+        core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+        core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&10.0f32.to_le_bytes());
+        core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&10.0f32.to_le_bytes());
+        core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&80.0f32.to_le_bytes());
+        core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&60.0f32.to_le_bytes());
+        core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
+        buf.extend_from_slice(&core);
+        buf
+    }
+
+    #[test]
+    fn render_state_drives_a_frame_natively() {
+        let Some(device) = MTLCreateSystemDefaultDevice() else {
+            eprintln!(
+                "render_state_drives_a_frame_natively: no system-default Metal device available; \
+                 skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
+        let command_queue = device
+            .newCommandQueue()
+            .expect("unable to create command queue");
+        let backend = unsafe {
+            mtl::BackendContext::new(
+                Retained::as_ptr(&device) as mtl::Handle,
+                Retained::as_ptr(&command_queue) as mtl::Handle,
+            )
+        };
+        let mut ctx =
+            gpu::direct_contexts::make_metal(&backend, None).expect("make_metal direct context");
+        let image_info = ImageInfo::new((SIZE, SIZE), ColorType::RGBA8888, AlphaType::Premul, None);
+        let screen = gpu::surfaces::render_target(
+            &mut ctx,
+            Budgeted::Yes,
+            &image_info,
+            None,
+            SurfaceOrigin::TopLeft,
+            None,
+            false,
+            None,
+        )
+        .expect("offscreen metal render target");
+
+        // Construct the lifted RenderState over the native context + surface — the
+        // platform boundary is creation-only; no emscripten symbol is touched.
+        let viewport = Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::new(ctx, screen, viewport);
+
+        // Apply a tiny scene, set the viewport, and drive a frame with a native clock.
+        state.apply_deltas(&tiny_scene_delta());
+        state.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+        let clock = InstantClock {
+            start: Instant::now(),
+        };
+        let frame = state.render(16.0, &clock);
+        assert!(
+            matches!(frame, FrameType::Full | FrameType::Partial),
+            "the lifted render loop ran natively and returned a frame outcome"
+        );
+    }
+}
