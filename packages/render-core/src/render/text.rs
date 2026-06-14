@@ -105,16 +105,18 @@ pub struct DecorationOverlay {
 /// `p` lands in this paragraph when `pm_start <= p <= pm_start + code_unit_len`,
 /// at SOURCE-local offset `p - pm_start`.
 ///
-/// KNOWN LIMITATION (phase-5 review IMPORTANT #1 — fix at the flip when C.4
-/// consumes this): `code_unit_len` is the FULL source length even for a paragraph
-/// that `apply_truncation` re-fit with `set_max_lines`+ellipsis. So a read-back
-/// query (`caret_rect_for`/`selection_rects_for`) for a PM position inside the
-/// ellipsized-away tail maps past the painted glyphs → `get_rects_for_range`
-/// returns empty → the caret degrades to the trailing edge (never panics). This
-/// only bites a caret positioned inside text that truncation HID (rarely editable
-/// display text). The fix: clamp `code_unit_len` to the painted paragraph's last
-/// visible line end-index for ellipsized slots — best done at the flip against the
-/// real C.4 caret consumer + an end-to-end test.
+/// TRUNCATED-TAIL CLAMP (9b.8): `code_unit_len` stays the FULL source length so
+/// the cross-paragraph PM math (`pm_start + code_unit_len` as the next
+/// paragraph's boundary) is unchanged. But for a paragraph `apply_truncation`
+/// re-fit with `set_max_lines`+ellipsis, the PAINTED text ends at the last
+/// visible line, BEFORE the source end — so a read-back query
+/// (`caret_rect_for`/`selection_rects_for`) for a PM position inside the
+/// ellipsized-away tail must not index past the painted glyphs. When the
+/// paragraph was ellipsized, `painted_code_unit_len` is `Some(n)` with `n` the
+/// painted code-unit count of the LAST VISIBLE LINE end; the caret / selection
+/// queries clamp the painted offset to it, so a caret in the hidden tail lands
+/// on the visible trailing edge instead of returning empty rects / NaN. `None`
+/// for non-truncated paragraphs (painted length == source length, identity).
 ///
 /// `source_to_painted` bridges the B.5 textCase length-change caveat: UPPER /
 /// TITLE can change code-unit length (e.g. 'ß' → "SS"), so the PAINTED paragraph
@@ -132,6 +134,12 @@ pub struct ParagraphPmRange {
     /// Source-offset → painted-offset map (length `code_unit_len + 1`), `None`
     /// when no span transformed the text length (identity mapping).
     pub source_to_painted: Option<Vec<u32>>,
+    /// Painted code-unit count of the last visible line for an ellipsized
+    /// paragraph (9b.8 truncated-tail clamp). `Some(n)` only when
+    /// `apply_truncation` re-fit this paragraph with an ellipsis; the caret /
+    /// selection queries clamp painted offsets to `n` so a PM pos in the hidden
+    /// tail maps to the visible trailing edge. `None` (no cap) otherwise.
+    pub painted_code_unit_len: Option<u32>,
 }
 
 /// A text node's laid-out paragraphs + derived metrics. Built ONCE per
@@ -442,6 +450,7 @@ fn build_pm_range(para: &TextParagraph) -> ParagraphPmRange {
             pm_start,
             code_unit_len,
             source_to_painted: None,
+            painted_code_unit_len: None,
         };
     }
 
@@ -498,7 +507,23 @@ fn build_pm_range(para: &TextParagraph) -> ParagraphPmRange {
         pm_start,
         code_unit_len,
         source_to_painted: Some(map),
+        painted_code_unit_len: None,
     }
+}
+
+/// Painted code-unit count of a laid-out paragraph's LAST VISIBLE LINE end (the
+/// 9b.8 truncated-tail clamp source). For an ellipsized paragraph the painted
+/// text stops on the last visible line BEFORE the source end; this returns that
+/// painted end-index (the last line metric's `end_index`, which is a UTF-16
+/// code-unit offset into the PAINTED text). `None` when the paragraph has no
+/// line metrics. The ellipsis glyph itself is appended by Skia past
+/// `end_index`, so clamping to `end_index` keeps the caret at the last REAL
+/// painted glyph's trailing edge, not inside the "…".
+fn painted_last_visible_end(paragraph: &Paragraph) -> Option<u32> {
+    paragraph
+        .get_line_metrics()
+        .last()
+        .map(|m| m.end_index as u32)
 }
 
 /// Apply Ending truncation IN PLACE on the pass-1 paragraphs. Computes the
@@ -557,7 +582,13 @@ fn apply_truncation(
             // remaining budget with an ellipsis on the last visible line, then
             // stop (every later paragraph is beyond the budget).
             let para = &text.paragraphs[lp.source_index];
-            let refit = lay_out_paragraph(fonts, para, lp.source_index, box_w, Some(remaining), None);
+            let mut refit =
+                lay_out_paragraph(fonts, para, lp.source_index, box_w, Some(remaining), None);
+            // 9b.8 truncated-tail clamp: the re-fit paragraph's PAINTED text ends
+            // at the last visible line; record that painted end so caret /
+            // selection queries for a PM pos in the hidden tail clamp to the
+            // visible trailing edge instead of indexing past the painted glyphs.
+            refit.pm_range.painted_code_unit_len = painted_last_visible_end(&refit.paragraph);
             kept.push(refit);
             break;
         }
@@ -936,10 +967,16 @@ fn locate_pm_pos(cached: &CachedText, pm_pos: u32) -> Option<(usize, usize)> {
     let end = range.pm_start + range.code_unit_len;
     let clamped = pm_pos.clamp(range.pm_start, end);
     let src_offset = (clamped - range.pm_start) as usize;
-    let painted_offset = match &range.source_to_painted {
+    let mut painted_offset = match &range.source_to_painted {
         Some(map) => *map.get(src_offset).unwrap_or(&(range.code_unit_len)) as usize,
         None => src_offset,
     };
+    // 9b.8 truncated-tail clamp: a PM pos inside an ellipsized paragraph's hidden
+    // tail maps past the painted glyphs — cap it at the painted last-visible-line
+    // end so the caret lands on the visible trailing edge (never past / NaN).
+    if let Some(cap) = range.painted_code_unit_len {
+        painted_offset = painted_offset.min(cap as usize);
+    }
     Some((chosen, painted_offset))
 }
 
@@ -1022,17 +1059,24 @@ pub fn selection_rects_for(cached: &CachedText, from: u32, to: u32) -> Vec<(f32,
         if sel_lo >= sel_hi {
             continue;
         }
-        let off_lo = match &range.source_to_painted {
+        let mut off_lo = match &range.source_to_painted {
             Some(map) => *map.get((sel_lo - para_start) as usize).unwrap_or(&0) as usize,
             None => (sel_lo - para_start) as usize,
         };
-        let off_hi = match &range.source_to_painted {
+        let mut off_hi = match &range.source_to_painted {
             Some(map) => {
                 *map.get((sel_hi - para_start) as usize)
                     .unwrap_or(&range.code_unit_len) as usize
             }
             None => (sel_hi - para_start) as usize,
         };
+        // 9b.8 truncated-tail clamp: an ellipsized paragraph's painted text stops
+        // at the last visible line — clamp both ends so a selection reaching into
+        // the hidden tail bands to the visible trailing edge, not past the glyphs.
+        if let Some(cap) = range.painted_code_unit_len {
+            off_lo = off_lo.min(cap as usize);
+            off_hi = off_hi.min(cap as usize);
+        }
         if off_hi <= off_lo {
             continue;
         }
@@ -1101,16 +1145,37 @@ pub fn pm_pos_at_point(cached: &CachedText, x: f32, y: f32) -> u32 {
     range.pm_start + src_offset as u32
 }
 
-/// Serialize a MINIMAL layout snapshot for the read-back (C.1). The format is a
-/// length-prefixed little-endian binary buffer that C.3 (deferred) decodes into a
-/// TS `LayoutResult` for the kept caret/selection mappers. It carries the
-/// PER-LINE geometry + per-run PM span the mappers need — enough to reconstruct
-/// `LayoutLine` / `LayoutRun` skeletons — and DEFERS the richer per-glyph data
-/// (`glyphAdvances`, grapheme maps) to a later enrichment when C.4's consumer
-/// actually needs it (those come from the discrete queries above today).
+/// Wire version of the layout snapshot (9b.8). Bumped from the implicit v1
+/// (header-less) format when the per-run GLYPH-COMPLETE fields landed —
+/// `decodeLayoutSnapshot` reads this byte first and fails fast on a mismatch, so
+/// the Rust serializer and the TS decoder can never silently drift.
+pub const LAYOUT_SNAPSHOT_VERSION: u8 = 2;
+
+/// Serialize a GLYPH-COMPLETE layout snapshot for the read-back (9b.8). The
+/// format is a versioned little-endian binary buffer `decodeLayoutSnapshot`
+/// decodes into a TS `LayoutResult` for the caret/selection mappers. Beyond the
+/// per-line geometry + per-run PM spans of v1, each run now carries the
+/// glyph-level fields the mappers index BETWEEN glyphs:
+///   * `glyphAdvances`  — cumulative trailing-edge x of each SOURCE code unit,
+///     RUN-LOCAL (relative to the run's own left edge), so
+///     `mapPMPosToLayout`/`screenPosToPMPos` position the caret mid-word, not
+///     just at run boundaries.
+///   * `graphemeToSourceCodeUnit` — the source code-unit offset of each step
+///     (one step per source code unit → `[0, 1, 2, …]` run-local), so the caret
+///     math indexes advances by source offset.
+///   * `sourceText` — the run's slice of the SOURCE PM text (pre-textCase), for
+///     `expandSelectionToWord`'s word-boundary scan.
 ///
-/// Layout (all values little-endian; f32 are IEEE-754):
+/// One STEP per SOURCE code unit (not per grapheme): the TS helpers only require
+/// `graphemeToSourceCodeUnit[i]` paired with `glyphAdvances[i]`, and per-code-unit
+/// steps give the same caret precision while sidestepping a Rust grapheme
+/// segmenter (and any drift from the TS `Intl.Segmenter`-based boundaries). An
+/// astral source char's interior code unit maps to the cluster's painted edge
+/// (its rect == the whole cluster's), so the caret never lands mid-surrogate.
+///
+/// Layout (all values little-endian; f32 are IEEE-754; strings are UTF-8):
 /// ```text
+///   u8   version (= LAYOUT_SNAPSHOT_VERSION)
 ///   u32  line_count
 ///   repeat line_count:
 ///     f32  block_start   (paragraph top, node-local; v_offset NOT folded in)
@@ -1125,17 +1190,22 @@ pub fn pm_pos_at_point(cached: &CachedText, x: f32, y: f32) -> u32 {
 ///       u32  run_pm_end    (PM position one past the run's last source code unit)
 ///       f32  x_offset      (run inline offset within the line, paragraph-local)
 ///       f32  width         (run measured inline advance, painted)
+///       u32  source_text_len (UTF-8 byte length of `source_text`)
+///       u8[source_text_len]  source_text bytes (pre-textCase run slice)
+///       u32  step_count    (= source code-unit count of the run)
+///       repeat step_count:
+///         u32  source_code_unit  (run-local source offset of this step: 0,1,2,…)
+///         f32  advance           (cumulative trailing-edge x, RUN-LOCAL)
 /// ```
 ///
-/// v1 SIMPLIFICATION: ONE "line" per cached PARAGRAPH (not per wrapped visual
-/// line) — wrapped sub-lines are not split out here. The discrete caret /
-/// selection queries above are the load-bearing primitive for the editor; this
-/// snapshot is the coarse reconstruction seed C.3 enriches. Per-paragraph runs
-/// are taken from the SOURCE spans (their PM spans + measured widths), so a run's
-/// `x_offset`/`width` are the painted run extents from `get_rects_for_range`
-/// over the run's painted code-unit span.
+/// v1 SIMPLIFICATION (unchanged): ONE "line" per cached PARAGRAPH (not per
+/// wrapped visual line). Per-paragraph runs are taken from the SOURCE spans
+/// (their PM spans + measured widths), so a run's `x_offset`/`width` are the
+/// painted run extents from `get_rects_for_range` over its painted code-unit
+/// span.
 pub fn serialize_layout_snapshot(cached: &CachedText, source: &TextData) -> Vec<u8> {
     let mut buf = Vec::new();
+    buf.push(LAYOUT_SNAPSHOT_VERSION);
     let line_count = cached.paragraphs.len() as u32;
     buf.extend_from_slice(&line_count.to_le_bytes());
     for slot in 0..cached.paragraphs.len() {
@@ -1165,30 +1235,65 @@ pub fn serialize_layout_snapshot(cached: &CachedText, source: &TextData) -> Vec<
         let mut painted_cursor = 0usize;
         for span in runs {
             let src_cu = span.text.encode_utf16().count();
-            let (painted, _) = apply_text_case(&span.text, span.text_case);
+            // The painted text + source→painted code-unit map for THIS run. The
+            // map (`map[src_cu] = painted_cu`, length src_cu + 1) is run-local; it
+            // lets us query the painted rect for any source-code-unit prefix even
+            // when textCase changed length ('ß' → "SS").
+            let (painted, run_map) = run_source_to_painted_map(&span.text, span.text_case);
             let painted_cu = painted.encode_utf16().count();
             let run_pm_start = span.pm_start;
             let run_pm_end = span.pm_start + src_cu as u32;
-            // Painted extent of this run from the laid-out paragraph.
-            let (x_offset, width) = if painted_cu > 0 {
+            // Painted extent of this run from the laid-out paragraph; `run_left`
+            // anchors the RUN-LOCAL glyph advances.
+            let (x_offset, width, run_left) = if painted_cu > 0 {
                 let boxes = paragraph.get_rects_for_range(
                     painted_cursor..painted_cursor + painted_cu,
                     RectHeightStyle::Max,
                     RectWidthStyle::Tight,
                 );
                 match (boxes.first(), boxes.last()) {
-                    (Some(first), Some(last)) => {
-                        (first.rect.left, last.rect.right - first.rect.left)
-                    }
-                    _ => (0.0, 0.0),
+                    (Some(first), Some(last)) => (
+                        first.rect.left,
+                        last.rect.right - first.rect.left,
+                        first.rect.left,
+                    ),
+                    _ => (0.0, 0.0, 0.0),
                 }
             } else {
-                (0.0, 0.0)
+                (0.0, 0.0, 0.0)
             };
             buf.extend_from_slice(&run_pm_start.to_le_bytes());
             buf.extend_from_slice(&run_pm_end.to_le_bytes());
             buf.extend_from_slice(&x_offset.to_le_bytes());
             buf.extend_from_slice(&width.to_le_bytes());
+
+            // sourceText (pre-textCase) for the word-boundary scan.
+            let src_bytes = span.text.as_bytes();
+            buf.extend_from_slice(&(src_bytes.len() as u32).to_le_bytes());
+            buf.extend_from_slice(src_bytes);
+
+            // One step per SOURCE code unit: its run-local source offset + the
+            // cumulative trailing-edge x of the painted glyphs it produced. The
+            // step's painted prefix end is `run_map[src_cu + 1]`; query the rect
+            // of `[painted_cursor, painted_cursor + that)` and take its right edge
+            // minus `run_left` for a run-local advance.
+            buf.extend_from_slice(&(src_cu as u32).to_le_bytes());
+            for i in 0..src_cu {
+                let painted_prefix = run_map.get(i + 1).copied().unwrap_or(painted_cu as u32) as usize;
+                let advance = if painted_prefix > 0 {
+                    let boxes = paragraph.get_rects_for_range(
+                        painted_cursor..painted_cursor + painted_prefix,
+                        RectHeightStyle::Max,
+                        RectWidthStyle::Tight,
+                    );
+                    boxes.last().map(|b| b.rect.right - run_left).unwrap_or(0.0)
+                } else {
+                    0.0
+                };
+                buf.extend_from_slice(&(i as u32).to_le_bytes());
+                buf.extend_from_slice(&advance.to_le_bytes());
+            }
+
             painted_cursor += painted_cu;
         }
     }
@@ -1251,6 +1356,43 @@ pub fn apply_text_case(src: &str, case: TextCase) -> (String, Vec<u32>) {
         TextCase::Lower => map_transform(src, |c| c.to_lowercase().collect::<String>()),
         TextCase::Title => title_case_with_map(src),
     }
+}
+
+/// Build a RUN-LOCAL source-code-unit → painted-code-unit map for one span's
+/// text under `case` (9b.8 snapshot enrichment). Returns the painted string plus
+/// `map` where `map[src_cu] = painted_cu` (length `src_code_units + 1`, so the
+/// trailing offset one past the last source code unit maps to the painted end).
+/// Identity when the transform preserves length. Mirrors `build_pm_range`'s
+/// per-span accumulation but scoped to a single run (paragraph base offsets are
+/// the caller's running `painted_cursor`).
+fn run_source_to_painted_map(src: &str, case: TextCase) -> (String, Vec<u32>) {
+    let (painted, char_map) = apply_text_case(src, case);
+    // Painted code units contributed by each painted CHAR, paired with the
+    // source CHAR index it derived from.
+    let mut painted_cu_for_src_char: Vec<(usize, u32)> = Vec::new();
+    for (out_char_idx, ch) in painted.chars().enumerate() {
+        let src_char = char_map[out_char_idx];
+        painted_cu_for_src_char.push((src_char as usize, ch.len_utf16() as u32));
+    }
+    let src_cu = src.encode_utf16().count();
+    let mut map: Vec<u32> = Vec::with_capacity(src_cu + 1);
+    let mut painted_cursor = 0u32;
+    for (src_char_idx, src_ch) in src.chars().enumerate() {
+        // Source code-unit boundary at the START of this source char.
+        map.push(painted_cursor);
+        // An astral source char's interior code unit maps to the same painted
+        // cursor (the transform operates per char — no distinct painted position).
+        for _extra in 1..src_ch.len_utf16() {
+            map.push(painted_cursor);
+        }
+        for &(s, cu) in &painted_cu_for_src_char {
+            if s == src_char_idx {
+                painted_cursor += cu;
+            }
+        }
+    }
+    map.push(painted_cursor); // trailing (one past the last source code unit)
+    (painted, map)
 }
 
 /// Apply a per-char transform `f` (whose output may be 0+ chars, e.g. 'ß' →
@@ -2072,12 +2214,13 @@ mod tests {
         let text = two_paragraph_node();
         let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
         let buf = serialize_layout_snapshot(&cached, &text);
-        // Decode the header: line_count == 2.
-        let line_count = u32::from_le_bytes(buf[0..4].try_into().unwrap());
+        // Header: version byte then line_count == 2.
+        assert_eq!(buf[0], LAYOUT_SNAPSHOT_VERSION);
+        let line_count = u32::from_le_bytes(buf[1..5].try_into().unwrap());
         assert_eq!(line_count, 2);
         // First line: read block_start, baseline, height, x_origin, pm_start,
-        // pm_end, run_count.
-        let mut off = 4usize;
+        // pm_end, run_count (offset starts after the version byte).
+        let mut off = 5usize;
         let read_f32 = |b: &[u8], o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
         let read_u32 = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
         let block_start = read_f32(&buf, off);
@@ -2101,6 +2244,178 @@ mod tests {
         assert_eq!(run_pm_start, 1);
         assert_eq!(run_pm_end, 6);
         assert!(width > 0.0, "run has a measured width");
+        off += 16;
+        // sourceText: "Hello" (5 bytes, pre-textCase).
+        let src_len = read_u32(&buf, off) as usize;
+        off += 4;
+        assert_eq!(src_len, 5);
+        assert_eq!(&buf[off..off + src_len], b"Hello");
+        off += src_len;
+        // step_count == source code units == 5; advances strictly increasing,
+        // run-local (relative to the run's own left edge, first ~ width of 'H').
+        let step_count = read_u32(&buf, off) as usize;
+        off += 4;
+        assert_eq!(step_count, 5);
+        let mut prev_advance = 0.0_f32;
+        for i in 0..step_count {
+            let src_cu = read_u32(&buf, off);
+            let advance = read_f32(&buf, off + 4);
+            off += 8;
+            assert_eq!(src_cu, i as u32, "step source offset is its index");
+            assert!(
+                advance > prev_advance,
+                "glyph advances increase: {prev_advance} -> {advance}"
+            );
+            prev_advance = advance;
+        }
+        // The last step's advance ≈ the run width (cumulative trailing edge).
+        assert!((prev_advance - width).abs() < 0.5);
+    }
+
+    #[test]
+    fn snapshot_advances_position_caret_mid_word() {
+        // The glyph-complete snapshot must let a caret land BETWEEN glyphs of a
+        // word — the precision the editor needs after the flip. We decode the
+        // run's advances and check the mid-word offset matches what the discrete
+        // `caret_rect_for` query reports for the same PM position (same SkParagraph
+        // layout, so they must agree within sub-pixel).
+        let fonts = FontStore::with_bundled();
+        let mut s = span("Hello", "inter-400-normal", 24.0, 0x000000FF);
+        s.pm_start = 1;
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![s])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
+        let buf = serialize_layout_snapshot(&cached, &text);
+
+        // Walk to the run's advances (header + line header + run header + source).
+        let read_f32 = |b: &[u8], o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        let read_u32 = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        let mut off = 5usize + 24 + 4; // version+count, line geom, run_count
+        off += 16; // run pm_start/pm_end/x_offset/width
+        let x_offset = read_f32(&buf, off - 8);
+        let src_len = read_u32(&buf, off) as usize;
+        off += 4 + src_len;
+        let step_count = read_u32(&buf, off) as usize;
+        off += 4;
+        let mut advances = Vec::with_capacity(step_count);
+        for _ in 0..step_count {
+            advances.push(read_f32(&buf, off + 4));
+            off += 8;
+        }
+
+        // Caret before 'l' (the 3rd char, pm 3 → run-local source offset 2): the
+        // run-local x is advances[2 - 1] (trailing edge of source unit 1, 'e').
+        // The discrete caret query for pm 3 reports the same paragraph-local x.
+        let mid_local = x_offset + advances[1];
+        let (caret_x, _, _) = caret_rect_for(&cached, 3);
+        assert!(
+            (mid_local - caret_x).abs() < 0.5,
+            "snapshot advance positions caret mid-word: {mid_local} vs query {caret_x}"
+        );
+    }
+
+    #[test]
+    fn snapshot_advances_track_multi_run_line() {
+        // Two runs on one paragraph (regular + bold). The second run's advances
+        // are RUN-LOCAL (start near 0), and the second run's x_offset accounts for
+        // the first run's width — so a caret across the run boundary is precise.
+        let fonts = FontStore::with_bundled();
+        let mut r0 = span("Hello ", "inter-400-normal", 24.0, 0x000000FF);
+        r0.pm_start = 1;
+        let mut r1 = span("World", "inter-700-normal", 24.0, 0x000000FF);
+        r1.pm_start = 7;
+        r1.font_weight = 700;
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![r0, r1])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
+        let buf = serialize_layout_snapshot(&cached, &text);
+
+        let read_f32 = |b: &[u8], o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        let read_u32 = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        // Skip version + line_count + line geom (24) → run_count.
+        let mut off = 5usize + 24;
+        let run_count = read_u32(&buf, off);
+        off += 4;
+        assert_eq!(run_count, 2);
+        // Run 0.
+        let r0_x_offset = read_f32(&buf, off + 8);
+        let r0_width = read_f32(&buf, off + 12);
+        off += 16;
+        let r0_src_len = read_u32(&buf, off) as usize;
+        off += 4 + r0_src_len;
+        let r0_steps = read_u32(&buf, off) as usize;
+        off += 4 + r0_steps * 8;
+        assert!(r0_x_offset.abs() < 0.5, "first run starts at the line left");
+        // Run 1: x_offset ≈ run 0's right edge; its advances are run-local.
+        let r1_x_offset = read_f32(&buf, off + 8);
+        off += 16;
+        let r1_src_len = read_u32(&buf, off) as usize;
+        assert_eq!(&buf[off + 4..off + 4 + r1_src_len], b"World");
+        off += 4 + r1_src_len;
+        let r1_steps = read_u32(&buf, off) as usize;
+        off += 4;
+        let first_advance = read_f32(&buf, off + 4);
+        assert!(
+            r1_x_offset >= r0_x_offset + r0_width - 0.5,
+            "second run is offset past the first: {r1_x_offset} vs {}",
+            r0_x_offset + r0_width
+        );
+        assert!(r1_steps == 5 && first_advance > 0.0, "run-local advances start near 0");
+        // Caret at the run boundary (pm 7, start of "World"): the snapshot places
+        // it at run1.x_offset, matching the discrete query.
+        let (caret_x, _, _) = caret_rect_for(&cached, 7);
+        assert!(
+            (r1_x_offset - caret_x).abs() < 1.0,
+            "run-boundary caret matches: snapshot {r1_x_offset} vs query {caret_x}"
+        );
+    }
+
+    #[test]
+    fn truncated_tail_caret_clamps_to_visible_edge() {
+        // A single-line-budget ellipsized paragraph: a caret PM pos in the HIDDEN
+        // tail must clamp to the visible trailing edge (not index past the painted
+        // glyphs → empty rect / NaN). With max_lines = 1 the wrapped text past the
+        // first visible line is ellipsized away.
+        let fonts = FontStore::with_bundled();
+        let mut s = span(
+            "The quick brown fox jumps over the lazy dog again and again",
+            "inter-400-normal",
+            24.0,
+            0x000000FF,
+        );
+        s.pm_start = 1;
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![s])],
+            truncation: TextTruncation::Ending,
+            max_lines: Some(1),
+            ..Default::default()
+        };
+        // Narrow box forces wrapping; box height irrelevant (max_lines caps it).
+        let cached = layout_text(&fonts, &text, 160.0, f32::MAX, 1, None);
+        // The paragraph was ellipsized → a painted cap is recorded.
+        let cap = cached.pm_ranges[0]
+            .painted_code_unit_len
+            .expect("ellipsized paragraph records a painted cap");
+        assert!(cap > 0, "painted cap is positive");
+
+        // A caret deep in the hidden tail (near the source end) resolves to a
+        // finite rect on the first visible line, at-or-before the visible edge.
+        let (x_edge, _, _) = caret_rect_for(&cached, cached.pm_ranges[0].pm_start + cap);
+        let tail_pos = cached.pm_ranges[0].pm_start + cached.pm_ranges[0].code_unit_len;
+        let (x_tail, y_tail, h_tail) = caret_rect_for(&cached, tail_pos);
+        assert!(x_tail.is_finite() && y_tail.is_finite() && h_tail.is_finite());
+        assert!(
+            x_tail <= x_edge + 0.5,
+            "hidden-tail caret clamps to the visible edge: tail {x_tail} <= edge {x_edge}"
+        );
+        // A selection reaching into the hidden tail still yields finite rects.
+        let rects = selection_rects_for(&cached, cached.pm_ranges[0].pm_start, tail_pos);
+        assert!(!rects.is_empty(), "selection into the tail still bands the visible text");
+        assert!(rects.iter().all(|r| r.0.is_finite() && r.2.is_finite()));
     }
 
     // ───────────── NUMERIC-FONT-ID PUSH PATH (9b.6) ─────────────

@@ -43,11 +43,13 @@ export interface ReadbackChannel {
    * while mapping a caret/selection — at the flip this reads a pushed cache; the
    * direct wasm read here is structured so a cache slots in transparently.
    *
-   * PARTIAL `LayoutResult`: the C.1 snapshot is minimal — one snapshot line per
-   * cached paragraph, with per-line geometry (blockStart, baseline, blockSize,
-   * inlineSize, pmStart/pmEnd) and per-run PM spans + painted extents. The
-   * glyph-level fields (`glyphAdvances`, `sourceText`, grapheme maps) are NOT
-   * carried yet and decode to empty defaults — see {@link decodeLayoutSnapshot}.
+   * GLYPH-COMPLETE `LayoutResult` (9b.8): one snapshot line per cached
+   * paragraph, with per-line geometry (blockStart, baseline, blockSize,
+   * inlineSize, pmStart/pmEnd) and per-run PM spans + painted extents PLUS the
+   * glyph-level fields the caret/selection mappers index between glyphs —
+   * `glyphAdvances` (run-local cumulative trailing edge per source code unit),
+   * `graphemeToSourceCodeUnit`, and `sourceText`. See
+   * {@link decodeLayoutSnapshot}.
    */
   getLayoutSnapshot(nodeId: string): LayoutResult | null;
 
@@ -73,12 +75,21 @@ const WRITING_MODE: WritingMode = 'horizontal-tb';
 const DIRECTION: Direction = 'ltr';
 
 /**
- * Decode C.1's binary layout snapshot (produced by render-core's
- * `serialize_layout_snapshot`) into a `LayoutResult`. PURE + exported so it can
- * be unit-tested against a hand-built buffer that pins this decoder to the Rust
- * encoder's byte layout.
+ * Wire version of the layout snapshot — must match render-core's
+ * `LAYOUT_SNAPSHOT_VERSION`. The decoder reads this byte first and returns an
+ * empty result on a mismatch, so a stale Rust/TS pairing fails closed (no caret)
+ * rather than mis-parsing the byte stream.
+ */
+export const LAYOUT_SNAPSHOT_VERSION = 2;
+
+/**
+ * Decode the glyph-complete binary layout snapshot (produced by render-core's
+ * `serialize_layout_snapshot`, 9b.8) into a `LayoutResult`. PURE + exported so
+ * it can be unit-tested against a hand-built buffer that pins this decoder to the
+ * Rust encoder's byte layout.
  *
  * Byte layout (all little-endian, matching `serialize_layout_snapshot`):
+ *   u8  version             (= LAYOUT_SNAPSHOT_VERSION)
  *   u32 line_count
  *   per line:
  *     f32 block_start
@@ -93,23 +104,37 @@ const DIRECTION: Direction = 'ltr';
  *       u32 run_pm_end
  *       f32 x_offset          (run inline offset within the line)
  *       f32 width             (run painted inline width)
+ *       u32 source_text_len   (UTF-8 byte length of source_text)
+ *       u8[source_text_len]   source_text bytes (pre-textCase run slice)
+ *       u32 step_count        (= source code-unit count of the run)
+ *       per step:
+ *         u32 source_code_unit  (run-local source offset: 0,1,2,…)
+ *         f32 advance           (cumulative trailing-edge x, run-local)
  *
  * `inlineSize` (result) = max line `x_origin + inlineSize`; `blockSize` = max
- * line `blockStart + blockSize`. An empty buffer (no cache) decodes to a result
- * with zero lines.
+ * line `blockStart + blockSize`. An empty / too-short / wrong-version buffer
+ * decodes to a result with zero lines.
  */
 export function decodeLayoutSnapshot(buf: ArrayBuffer): LayoutResult {
   const view = new DataView(buf);
   const lines: LayoutLine[] = [];
+  const empty: LayoutResult = {
+    lines,
+    truncated: false,
+    writingMode: WRITING_MODE,
+    inlineSize: 0,
+    blockSize: 0,
+  };
 
-  if (buf.byteLength < 4) {
-    return { lines, truncated: false, writingMode: WRITING_MODE, inlineSize: 0, blockSize: 0 };
-  }
+  // Header: version byte (1) + line_count (4).
+  if (buf.byteLength < 5) return empty;
+  if (view.getUint8(0) !== LAYOUT_SNAPSHOT_VERSION) return empty;
 
-  let offset = 0;
+  let offset = 1;
   const lineCount = view.getUint32(offset, true);
   offset += 4;
 
+  const decoder = new TextDecoder();
   let inlineSize = 0;
   let blockSize = 0;
 
@@ -141,8 +166,38 @@ export function decodeLayoutSnapshot(buf: ArrayBuffer): LayoutResult {
       const width = view.getFloat32(offset, true);
       offset += 4;
 
+      const sourceTextLen = view.getUint32(offset, true);
+      offset += 4;
+      const sourceText = decoder.decode(new Uint8Array(buf, offset, sourceTextLen));
+      offset += sourceTextLen;
+
+      const stepCount = view.getUint32(offset, true);
+      offset += 4;
+      const glyphAdvances: number[] = [];
+      const graphemeToSourceCodeUnit: number[] = [];
+      for (let s = 0; s < stepCount; s++) {
+        graphemeToSourceCodeUnit.push(view.getUint32(offset, true));
+        offset += 4;
+        glyphAdvances.push(view.getFloat32(offset, true));
+        offset += 4;
+      }
+      // Trailing source offset (one past the last code unit) so the run's word
+      // scan + grapheme math have the closing boundary, mirroring the in-thread
+      // layout's `graphemeToSourceCodeUnit` of length stepCount + 1.
+      graphemeToSourceCodeUnit.push(sourceText.length);
+
       lineInlineSize = Math.max(lineInlineSize, xOffset + width);
-      runs.push(makeRun(runPmStart, runPmEnd, width, lineBlockSize));
+      runs.push(
+        makeRun({
+          pmStart: runPmStart,
+          pmEnd: runPmEnd,
+          width,
+          blockSize: lineBlockSize,
+          sourceText,
+          glyphAdvances,
+          graphemeToSourceCodeUnit,
+        }),
+      );
     }
 
     lines.push(makeLine({
@@ -163,14 +218,28 @@ export function decodeLayoutSnapshot(buf: ArrayBuffer): LayoutResult {
   return { lines, truncated: false, writingMode: WRITING_MODE, inlineSize, blockSize };
 }
 
+interface MakeRunFields {
+  pmStart: number;
+  pmEnd: number;
+  width: number;
+  blockSize: number;
+  sourceText: string;
+  /** Run-local cumulative trailing-edge x, one per source code unit. */
+  glyphAdvances: readonly number[];
+  /** Run-local source code-unit offset per step (+ a trailing boundary). */
+  graphemeToSourceCodeUnit: readonly number[];
+}
+
 /**
- * Build a `LayoutRun` from the snapshot's per-run fields. The glyph-level fields
- * the snapshot doesn't carry are defaulted.
- *
- * partial: enriched when C.4 needs glyph detail (glyphAdvances, sourceText,
- * grapheme maps come from a richer snapshot/read-back at the flip).
+ * Build a `LayoutRun` from the snapshot's per-run fields (9b.8 glyph-complete).
+ * `glyphAdvances` + `graphemeToSourceCodeUnit` + `sourceText` come straight off
+ * the wire so `mapPMPosToLayout` / `screenPosToPMPos` / `expandSelectionToWord`
+ * read them like an in-thread `LayoutResult`. Style fields (font, color,
+ * decoration) the snapshot doesn't carry stay defaulted — the caret/selection
+ * mappers don't read them. `graphemeToCodeUnit` (PAINTED-side, used only by the
+ * in-thread truncate pass) stays empty: the read-back path never re-truncates.
  */
-function makeRun(pmStart: number, pmEnd: number, width: number, blockSize: number): LayoutRun {
+function makeRun(fields: MakeRunFields): LayoutRun {
   return {
     text: '',
     fontSize: 0,
@@ -187,15 +256,14 @@ function makeRun(pmStart: number, pmEnd: number, width: number, blockSize: numbe
     textDecorationColor: null,
     textDecorationSkipInk: null,
     hyperlink: null,
-    pmStart,
-    pmEnd,
-    inlineSize: width,
-    blockSize,
-    // partial: enriched when C.4 needs glyph detail.
-    glyphAdvances: [],
+    pmStart: fields.pmStart,
+    pmEnd: fields.pmEnd,
+    inlineSize: fields.width,
+    blockSize: fields.blockSize,
+    glyphAdvances: fields.glyphAdvances,
     graphemeToCodeUnit: [],
-    sourceText: '',
-    graphemeToSourceCodeUnit: [],
+    sourceText: fields.sourceText,
+    graphemeToSourceCodeUnit: fields.graphemeToSourceCodeUnit,
     direction: DIRECTION,
   };
 }
