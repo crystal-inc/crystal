@@ -14,6 +14,13 @@
 // into a throwaway scratch surface and `flush_and_submit()` (Ganesh compiles
 // lazily at flush), forcing the programs to compile now.
 //
+// MEASURED WIN (v1 caveat). On native Metal the compiler is fast, so the cold-idle
+// gain is MODEST (~6.5 ms; ~38% on effects-2k) and the cost is just moved ~10 ms
+// to init. The real payoff is on WebGL, where the same first-use compiles cost
+// 20–200 ms each and land as first-gesture jank — but that WebGL win is NOT yet
+// measured in-browser (no cold-first-interaction A/B wired into the spike HUD).
+// Quantifying the WebGL gain is a flip-time follow-up.
+//
 // ISOLATION. The warm-up draws into a SMALL offscreen scratch `Surface` allocated
 // against the same `DirectContext`, NEVER the real screen surface. It is dropped
 // at the end of the pass, so it can't touch the first real frame's pixels. The

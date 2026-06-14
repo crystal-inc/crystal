@@ -1553,7 +1553,7 @@ fn decode_referenced_assets(state: &mut RenderState) -> Vec<DeferredDecode> {
     let scale = state.viewport.scale;
     let dpr = state.viewport.dpr;
     let mut footprints: AssetFootprints = AssetFootprints::new();
-    // Iterate ONLY the image-node bucket (TRUE O(changed)): the working set is the
+    // Iterate ONLY the image-node bucket (O(nodes-per-kind), not O(scene)): the working set is the
     // scene's image nodes, never the whole pool. Collected first so the immutable
     // bucket borrow doesn't overlap the per-id `world_aabb` borrows below.
     let image_ids: Vec<u32> = state.pool.image_ids().collect();
@@ -1885,7 +1885,7 @@ fn snapshot_referenced_variants(
     // (un-stamped, ages out under pressure) until an instance scrolls on-screen.
     let (_, interest) = visible_interest_rects(&state.viewport);
     let scale = state.viewport.scale;
-    // Iterate ONLY the instance-node bucket (TRUE O(changed)) — same working set as
+    // Iterate ONLY the instance-node bucket (O(nodes-per-kind), not O(scene)) — same working set as
     // `referenced_variant_ids`, gated to the visible/interest ring here.
     let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
     let visible_variants: std::collections::HashSet<u32> = instance_ids
@@ -2042,7 +2042,7 @@ fn bake_effect_leaves(state: &mut RenderState) -> std::collections::HashMap<u32,
         let step = stepped_snapshot_step(band_scale, dpr);
         let frame = state.frame_counter;
         // Only effect-bearing nodes can have an effect-leaf snapshot — iterate the
-        // bucket, not the whole pool (TRUE O(changed)).
+        // bucket, not the whole pool (O(nodes-per-kind), not O(scene)).
         let referenced: Vec<u32> = state.pool.effect_node_ids().collect();
         for id in referenced {
             if state
@@ -2095,7 +2095,7 @@ fn bake_effect_leaves(state: &mut RenderState) -> std::collections::HashMap<u32,
     let live_factor = scale * dpr;
     let mut candidates: Vec<u32> = Vec::new();
     let mut too_small: Vec<u32> = Vec::new();
-    // Iterate ONLY the effect-node bucket (TRUE O(changed)): a node with no visible
+    // Iterate ONLY the effect-node bucket (O(nodes-per-kind), not O(scene)): a node with no visible
     // effect can never be an effect-leaf candidate, so scanning the whole pool was
     // pure waste. `should_cache_effect_leaf` still applies the FULL eligibility per
     // bucketed node (the bucket is a superset of that predicate).
@@ -2244,7 +2244,7 @@ fn layout_text_nodes(state: &mut RenderState) {
     // stroke rides the node's text version (`version_of` bumps on any node edit,
     // incl. a stroke change), so the existing staleness key already re-lays-out
     // when the stroke changes — no extra key needed.
-    // Iterate ONLY the text-node bucket (TRUE O(changed)): a realistic doc with a
+    // Iterate ONLY the text-node bucket (O(nodes-per-kind), not O(scene)): a realistic doc with a
     // handful of text nodes among 100k shapes lays out in O(text), never O(scene).
     let jobs: Vec<(u32, u64, f32, f32, Option<TextStroke>)> = state
         .pool

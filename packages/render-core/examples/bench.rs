@@ -406,6 +406,13 @@ mod metal_bench {
                     continue;
                 }
             }
+            // COVERAGE CAVEAT: the budget gate (the `assert!` in run_scene) only
+            // exercises fixtures that are PRESENT on disk. The `.delta.bin` are
+            // gitignored/regenerable, so a fresh worktree / CI that runs the bench
+            // WITHOUT a prior `UPDATE_FIXTURES=1 pnpm --filter web test
+            // genSceneFixtures` will silently `skip` most scenes and pass the gate
+            // having measured almost nothing. Regenerate the fixtures before
+            // trusting an "N/N gate PASS" — the gate's coverage is fixture-dependent.
             match load_scene(scene) {
                 Some(delta) => run_scene(scene, &delta),
                 None => eprintln!(
