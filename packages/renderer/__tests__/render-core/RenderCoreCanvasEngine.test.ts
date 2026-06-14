@@ -4,6 +4,7 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import { RenderCoreCanvasEngine, type RenderCoreHandle } from '../../src/render-core/RenderCoreCanvasEngine';
+import { DirtyTracker } from '../../src/core/DirtyTracker';
 import { ViewportManager } from '../../src/systems/ViewportManager';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
@@ -371,6 +372,78 @@ describe('RenderCoreCanvasEngine', () => {
     expect(calls.filter((c) => c.kind === 'applyDeltas')).toHaveLength(0);
 
     engine.destroy();
+  });
+
+  describe('wake-loop in the JS shell (7f.2)', () => {
+    it('sleeps when idle — a frame with no change queues no further rAF', () => {
+      const { core } = recordingCore();
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+
+      // Drive the init-armed frame(s) to quiescence: keep flushing until the
+      // loop stops re-arming (sleeps). A bounded loop guards a runaway.
+      for (let i = 0; i < 10 && rafQueue.length > 0; i++) flushFrames(1);
+
+      // Idle: the loop is asleep (no rAF queued) and produces zero further frames.
+      expect(rafQueue.length).toBe(0);
+
+      engine.destroy();
+    });
+
+    it('wakes on a state change (the JS shell push) and runs a frame', () => {
+      const { core, calls } = recordingCore();
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      for (let i = 0; i < 10 && rafQueue.length > 0; i++) flushFrames(1);
+      calls.length = 0;
+
+      // A state-subscription wake (the JS shell push) re-arms the loop.
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 321 });
+      sp.fire();
+      expect(rafQueue.length).toBeGreaterThan(0); // woken
+      flushFrames(1);
+
+      expect(calls.some((c) => c.kind === 'render')).toBe(true);
+
+      engine.destroy();
+    });
+
+    it('drops the per-frame poll-diff on a drain frame (no provider re-read)', () => {
+      // The 7f.2 win: a frame that wakes purely to drain a timesliced (Partial)
+      // core render — nothing in the provider changed — must SKIP the poll-diff.
+      // The first frame is Partial (re-arms the loop); the second is the drain.
+      // Spy on DirtyTracker.poll directly — it's the per-frame diff we drop on a
+      // drain frame (provider reads aren't a clean signal: ChromeProducer reads
+      // getSelection on every render, drain included).
+      const pollSpy = vi.spyOn(DirtyTracker.prototype, 'poll');
+      const { core } = recordingCore([RENDER_PARTIAL, RENDER_FULL]);
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+
+      // Frame 1: signaled (init markAll) → polls. render() returns Partial →
+      // corePartialPending re-arms the loop for a drain frame.
+      flushFrames(1);
+      const pollsAfterFirst = pollSpy.mock.calls.length;
+      expect(pollsAfterFirst).toBeGreaterThan(0); // polled
+
+      // Frame 2 is the DRAIN: no wake fired, so stateDirtySignaled is false →
+      // poll() is SKIPPED. The render still runs (drains the Partial), but the
+      // redundant full-state diff does not.
+      flushFrames(1);
+      expect(pollSpy.mock.calls.length).toBe(pollsAfterFirst);
+
+      pollSpy.mockRestore();
+      engine.destroy();
+    });
   });
 
   describe('settleToFull (deterministic drain-to-Full capture affordance)', () => {

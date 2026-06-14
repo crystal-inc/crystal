@@ -122,10 +122,27 @@ export interface RenderCoreModule {
   // `_sample_pixels_len` bytes (tightly-packed unpremultiplied RGBA8888).
   _sample_pixels: (x: number, y: number, w: number, h: number) => number;
   _sample_pixels_len: () => number;
+  // Text-layout READ-BACK channel (9b.8 / C.2) — the editor caret/selection
+  // geometry + auto-resize box-fit read these after the flip. `_text_layout_snapshot`
+  // returns a byte pointer to a static glyph-complete snapshot buffer of
+  // `_text_layout_snapshot_len` bytes; `_text_extents` returns a byte pointer to
+  // 2×LE-f32 [content_width, total_height]; `_measure_label` returns a one-line
+  // advance width. A cache miss yields len 0 / a zero pointer.
+  _text_layout_snapshot: (id: number) => number;
+  _text_layout_snapshot_len: (id: number) => number;
+  _text_extents: (id: number) => number;
+  _measure_label: (ptr: number, len: number, fontSize: number) => number;
 }
 
 export interface LoadedRenderCore {
   module: RenderCoreModule;
+  /**
+   * The text-layout READ-BACK exports (9d.2) the `RenderCoreCanvasEngine` uses
+   * to build its `ReadbackChannel` for the editor caret/selection + auto-resize.
+   * Identical to `module` (which satisfies `RenderCoreReadbackExports`); exposed
+   * under the typed name the engine's `RenderCoreHandle.readback` expects.
+   */
+  readback: RenderCoreModule;
   /** Draw one frame: clears + draws the 120×120 blue rect at (x, y) world coords. */
   drawFrame: (x: number, y: number) => void;
   /**
@@ -417,6 +434,10 @@ export async function loadRenderCore(
 
   return {
     module,
+    // The text-layout read-back exports the `RenderCoreCanvasEngine` builds its
+    // `ReadbackChannel` from (9d.2). `module` satisfies `RenderCoreReadbackExports`
+    // structurally (the `_text_*` exports + `HEAPU8` / `_malloc` / `_free`).
+    readback: module,
     isContextLost: () => contextLost,
     teardown,
     drawFrame: (x: number, y: number) => module._draw_frame(x, y),
