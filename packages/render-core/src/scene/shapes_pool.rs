@@ -514,23 +514,58 @@ impl ShapesPool {
 
     /// Replace `parent`'s ordered child list with `ids` after validating the id
     /// SETS are equal (same members, no duplicates, nothing added or missing —
-    /// a REORDER never changes membership, only order). Returns `false` without
+    /// a REORDER never changes membership, only order). Returns `None` without
     /// mutating on a mismatched set so the caller can fail fast (BadReorder).
-    pub fn reorder_children(&mut self, parent: u32, ids: &[u32]) -> bool {
+    ///
+    /// On success returns `Some(moved)` — the MINIMAL set of ids that actually
+    /// changed relative order. A REORDER is paint-order only: a node's world
+    /// position/tile membership is untouched, but its z-order among overlapping
+    /// siblings shifts, so only the moved ids' subtrees need to re-rasterize.
+    ///
+    /// The moved set is the COMPLEMENT of the longest sub-sequence of ids that
+    /// kept their relative order (the LIS over old indices, the classic
+    /// "minimum moves to reorder"). This matters: a full-list REORDER that bumps
+    /// the LAST root to the FRONT shifts EVERY other id's absolute index by one —
+    /// a naive index-equality diff would flag all ~2000 of them — but their
+    /// relative order is unchanged, so only the ONE bumped node actually crossed
+    /// anything. The bumped node is the only id outside the LIS, so `moved` is a
+    /// single id and the caller re-tiles O(1), not O(roots) (the 9b.2 fix for the
+    /// 67 ms full-root-reorder blocker).
+    pub fn reorder_children(&mut self, parent: u32, ids: &[u32]) -> Option<Vec<u32>> {
         let current = self.children_of(parent);
         if current.len() != ids.len() {
-            return false;
+            return None;
         }
-        let mut remaining: HashSet<u32> = current.iter().copied().collect();
-        // A duplicate in `ids` fails the second `remove`, so set equality here
-        // also guarantees `ids` is duplicate-free (lengths match).
-        if !ids.iter().all(|id| remaining.remove(id)) {
-            return false;
+        // Map each id to its OLD index; a missing id (or a duplicate, which would
+        // make two `ids` entries claim one old slot) means the sets aren't equal —
+        // fail fast without mutating, matching BadReorder.
+        let old_index: HashMap<u32, usize> =
+            current.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+        let mut seq = Vec::with_capacity(ids.len());
+        let mut seen: HashSet<u32> = HashSet::with_capacity(ids.len());
+        for id in ids {
+            let Some(&oi) = old_index.get(id) else {
+                return None; // foreign id
+            };
+            if !seen.insert(*id) {
+                return None; // duplicate
+            }
+            seq.push(oi);
         }
+        // `seq` is now a permutation of 0..len. Ids whose old index lies on a
+        // longest INCREASING subsequence kept their relative order; everything
+        // else moved. Re-tile only the movers.
+        let kept = longest_increasing_subsequence_positions(&seq);
+        let moved: Vec<u32> = ids
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !kept.contains(i))
+            .map(|(_, id)| *id)
+            .collect();
         if !ids.is_empty() {
             self.by_parent.insert(parent, ids.to_vec());
         }
-        true
+        Some(moved)
     }
 
     pub fn clear(&mut self) {
@@ -586,6 +621,50 @@ impl Default for ShapesPool {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Positions (indices into `seq`) of one longest STRICTLY-INCREASING subsequence.
+/// `seq` is a permutation of `0..seq.len()` (the new order's elements keyed by
+/// their old index), so a longest increasing run is the largest set of ids that
+/// kept their relative order — its COMPLEMENT is the minimal "moved" set a REORDER
+/// must re-tile. O(n log n) patience sorting with predecessor links.
+fn longest_increasing_subsequence_positions(seq: &[usize]) -> HashSet<usize> {
+    let n = seq.len();
+    let mut result = HashSet::new();
+    if n == 0 {
+        return result;
+    }
+    // `tails[k]` = index (into `seq`) of the smallest tail of an increasing
+    // subsequence of length k+1. `prev[i]` links each element to the predecessor
+    // that extended its subsequence, for reconstruction.
+    let mut tails: Vec<usize> = Vec::with_capacity(n);
+    let mut prev: Vec<Option<usize>> = vec![None; n];
+    for i in 0..n {
+        // Binary-search the first tail whose value is >= seq[i] (strict LIS).
+        let mut lo = 0usize;
+        let mut hi = tails.len();
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if seq[tails[mid]] < seq[i] {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        prev[i] = if lo > 0 { Some(tails[lo - 1]) } else { None };
+        if lo == tails.len() {
+            tails.push(i);
+        } else {
+            tails[lo] = i;
+        }
+    }
+    // Walk the predecessor chain from the longest subsequence's tail.
+    let mut cur = tails.last().copied();
+    while let Some(i) = cur {
+        result.insert(i);
+        cur = prev[i];
+    }
+    result
 }
 
 #[cfg(test)]
@@ -838,31 +917,65 @@ mod tests {
     }
 
     #[test]
-    fn reorder_children_replaces_order_for_equal_sets() {
+    fn reorder_children_replaces_order_and_reports_minimal_moved_set() {
         let mut pool = pool_with_children();
         assert_eq!(pool.children_of(1), &[2, 3, 4]);
-        assert!(pool.reorder_children(1, &[4, 2, 3]));
+        // [2,3,4] → [4,2,3] bumps the LAST child to the FRONT. Only id 4 actually
+        // crossed anything — 2 and 3 kept their relative order — so the MINIMAL
+        // moved set is {4}, not all three (the LIS-complement, not index-equality).
+        assert_eq!(pool.reorder_children(1, &[4, 2, 3]), Some(vec![4]));
         assert_eq!(pool.children_of(1), &[4, 2, 3]);
+    }
+
+    #[test]
+    fn reorder_children_reports_only_the_moved_ids() {
+        let mut pool = pool_with_children();
+        // Identity: nothing moved.
+        assert_eq!(pool.reorder_children(1, &[2, 3, 4]), Some(vec![]));
+        // [2,3,4] → [2,4,3] swaps the tail two: 2 keeps its slot, and one of {3,4}
+        // is on the kept subsequence while the other is the single mover.
+        assert_eq!(pool.reorder_children(1, &[2, 4, 3]), Some(vec![4]));
+    }
+
+    #[test]
+    fn reorder_children_front_insert_moves_only_one_not_the_whole_shifted_band() {
+        // The 67ms-blocker shape: a long child list with the LAST element bumped to
+        // the FRONT. Every other id's ABSOLUTE index shifts by one, but their
+        // RELATIVE order is unchanged, so the minimal moved set is exactly {the
+        // bumped id} — NOT the whole list. This is the bound that makes the root
+        // reorder O(1) instead of O(roots).
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape(1, ROOT_PARENT));
+        let n = 50u32;
+        for id in 10..(10 + n) {
+            pool.upsert(shape(id, 1));
+        }
+        let old: Vec<u32> = (10..(10 + n)).collect();
+        assert_eq!(pool.children_of(1), old.as_slice());
+        // Move the last (id 10+n-1) to the front.
+        let mut new = vec![10 + n - 1];
+        new.extend(10..(10 + n - 1));
+        assert_eq!(pool.reorder_children(1, &new), Some(vec![10 + n - 1]));
     }
 
     #[test]
     fn reorder_children_rejects_mismatched_sets_without_mutating() {
         let mut pool = pool_with_children();
         // Missing member.
-        assert!(!pool.reorder_children(1, &[2, 3]));
+        assert_eq!(pool.reorder_children(1, &[2, 3]), None);
         // Foreign member.
-        assert!(!pool.reorder_children(1, &[2, 3, 99]));
+        assert_eq!(pool.reorder_children(1, &[2, 3, 99]), None);
         // Duplicate (same length, but not the same set).
-        assert!(!pool.reorder_children(1, &[2, 3, 3]));
+        assert_eq!(pool.reorder_children(1, &[2, 3, 3]), None);
         assert_eq!(pool.children_of(1), &[2, 3, 4]);
     }
 
     #[test]
     fn reorder_children_accepts_empty_for_childless_parent() {
         let mut pool = pool_with_children();
-        assert!(pool.reorder_children(2, &[]));
+        assert_eq!(pool.reorder_children(2, &[]), Some(vec![]));
         // Root works too.
-        assert!(pool.reorder_children(ROOT_PARENT, &[1]));
+        assert_eq!(pool.reorder_children(ROOT_PARENT, &[1]), Some(vec![]));
     }
 
     fn geo_shape(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32) -> Shape {

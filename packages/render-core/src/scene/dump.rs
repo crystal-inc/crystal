@@ -511,7 +511,7 @@ mod tests {
         pool.upsert(shape(1, 0, Kind::Rect));
         pool.upsert(shape(3, 2, Kind::Rect));
         pool.upsert(shape(4, 2, Kind::Rect));
-        assert!(pool.reorder_children(2, &[4, 3]));
+        assert!(pool.reorder_children(2, &[4, 3]).is_some());
         let json = dump_json_v2(&pool);
         // Roots keep INSERTION order (2 before 1), not id order.
         assert!(json.starts_with("{\"roots\":[2,1],\"shapes\":["));
