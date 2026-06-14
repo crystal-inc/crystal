@@ -27,6 +27,10 @@ pub mod text;
 // render loop bumps at its work sites and the export/bench reads once per frame.
 pub mod metrics;
 
+// VRAM budget (phase 8b.1): the absolute GPU-memory byte ceiling, the Skia-LRU
+// backstop that enforces it, and the tile-pool sub-budget derived from it.
+pub mod budget;
+
 pub fn raster_smoke() -> Vec<u8> {
     use skia_safe::{surfaces, Color, Paint, Rect};
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");

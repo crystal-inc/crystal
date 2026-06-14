@@ -105,6 +105,11 @@ pub extern "C" fn init_gl(width: i32, height: i32) -> i32 {
         surface_h: height as f32,
         ..Viewport::default()
     };
+    // VRAM budget (8b.1): the web target gets the DESKTOP-class default cap
+    // (512 MiB) — `RenderState::new` applies the Skia-LRU backstop
+    // (`set_resource_cache_limit`) + builds the tile pool from the derived
+    // sub-budget. The iPad PWA path will swap in `RenderState::with_budget(...,
+    // VramBudget::ipad())` once it exists.
     STATE.with(|s| {
         *s.borrow_mut() = Some(RenderState::new(ctx, screen, viewport));
     });

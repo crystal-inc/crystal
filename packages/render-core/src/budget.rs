@@ -1,0 +1,246 @@
+// VRAM budget (phase 8b.1): the absolute GPU-memory byte ceiling the renderer
+// holds itself to, the Skia-LRU backstop that enforces it, and the tile-pool
+// SUB-budget derived from it.
+//
+// GROUND TRUTH. The single VRAM number is Skia's
+// `DirectContext::resource_cache_usage().resource_bytes` — it already counts
+// EVERY GPU texture this context allocated (tile surfaces, instance snapshots,
+// decoded images, text MSDF/SkParagraph atlases, Skia internals). The 8a bench
+// proved tiles are inside it (the `text_residual` identity only holds with
+// tiles counted), so the budget caps `resource_bytes` DIRECTLY — never
+// `resource_bytes + tile_pool_bytes` (that double-counts the tiles).
+//
+// THREE PIECES (this module owns the pure config; `RenderState` wires it):
+//   1. `VramBudget` — the absolute cap, per target (desktop 512 MiB / iPad
+//      256 MiB). A constructor parameter on `RenderState`, defaulting to the web
+//      target; the native bench overrides it to gate against a chosen cap.
+//   2. `skia_cache_limit_bytes()` — the cap minus a headroom margin, fed to
+//      `ctx.set_resource_cache_limit(...)`. This is the BACKSTOP that prevents
+//      OOM: Skia's own LRU purges the textures IT owns once over the limit, so
+//      we never blow the absolute ceiling. It is NOT the policy — Skia's LRU
+//      does NOT honor app cross-pool priority (text > image > instance > tile);
+//      explicit cross-pool priority eviction is 8b.2's job. The headroom makes
+//      Skia start purging BEFORE the hard cap, so a frame's fresh allocations
+//      have room under the ceiling.
+//   3. `tile_pool_bytes()` — the tile pool's byte sub-budget, bounded to ≤50%
+//      of the global cap (and ≤ the historical 128 MiB default). On iPad
+//      (256 MiB global) this drops to 128 MiB → but capped further by the 64
+//      MiB iPad tile cap so tiles can't crowd out text/image/instance textures.
+//      The tile pool keeps its existing farthest-from-view eviction WITHIN this
+//      sub-budget.
+
+use crate::tiles::pool::{TILE_BYTES, TILE_POOL_BYTES};
+
+/// Absolute desktop VRAM ceiling: 512 MiB. A roomy laptop/desktop GPU budget —
+/// the 8a bench observed 35–63 MB peaks, so this leaves wide margin while still
+/// being a hard backstop against a pathological scene.
+pub const DESKTOP_VRAM_BYTES: usize = 512 * 1024 * 1024;
+
+/// Absolute iPad/mobile VRAM ceiling: 256 MiB. Half the desktop cap — mobile
+/// GPUs share memory with the system and tolerate far less resident texture.
+pub const IPAD_VRAM_BYTES: usize = 256 * 1024 * 1024;
+
+/// The web/wasm default the emscripten shim passes at `init_gl`. The browser
+/// target is desktop-class today (the iPad PWA path picks `IPAD_VRAM_BYTES`
+/// explicitly once it exists).
+pub const DEFAULT_VRAM_BYTES: usize = DESKTOP_VRAM_BYTES;
+
+/// Headroom fraction reserved below the absolute cap for the Skia-LRU backstop.
+/// `set_resource_cache_limit` is set to `cap × (1 − HEADROOM)` so Skia begins
+/// purging BEFORE the hard ceiling — a frame's in-flight fresh allocations
+/// (a few tiles + a snapshot) then fit under the absolute cap. 12% of 512 MiB ≈
+/// 61 MiB of slack, comfortably more than one frame's worst-case new textures.
+pub const SKIA_LIMIT_HEADROOM: f32 = 0.12;
+
+/// The MOST of the global cap the tile pool may claim: 50%. Tiles are the
+/// largest single pool but must leave room for text atlases + decoded images +
+/// instance snapshots, so they never take more than half the ceiling. The
+/// derived sub-budget is `min(global × 0.5, TILE_POOL_BYTES, per-target cap)`.
+pub const TILE_POOL_GLOBAL_FRACTION: f32 = 0.5;
+
+/// Hard cap on the tile-pool sub-budget for the iPad/mobile target: 64 MiB ⇒ 64
+/// resident tile slots. On a 256 MiB global cap the 50% fraction would allow
+/// 128 MiB, but tiles crowding out text/image/instance textures on a
+/// memory-tight device is the failure we guard against — so the mobile tile
+/// pool is pinned to 64 MiB regardless of the fraction.
+pub const IPAD_TILE_POOL_BYTES: usize = 64 * 1024 * 1024;
+
+/// The VRAM budget for one `RenderState`: the absolute byte ceiling plus the
+/// derived Skia-limit + tile-pool sub-budget. Constructed per target; the
+/// absolute `cap_bytes` is the number the budget GATE asserts `resource_bytes`
+/// stays under.
+///
+/// DPI NOTE: the cap is the ABSOLUTE byte ceiling regardless of devicePixelRatio
+/// — a high-DPR device fits FEWER logical tiles under the same byte cap (each
+/// tile texture is a fixed 512² RGBA8 = 1 MiB irrespective of DPR), which is
+/// correct: VRAM is bytes, not logical area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VramBudget {
+    /// The absolute VRAM byte ceiling — the GATE number `resource_bytes` must
+    /// stay at or below.
+    cap_bytes: usize,
+    /// `true` for the iPad/mobile target — pins the tile-pool sub-budget to the
+    /// tighter `IPAD_TILE_POOL_BYTES` so tiles can't starve other pools.
+    mobile: bool,
+}
+
+impl VramBudget {
+    /// The desktop budget (512 MiB cap, desktop tile-pool sizing).
+    pub const fn desktop() -> Self {
+        Self {
+            cap_bytes: DESKTOP_VRAM_BYTES,
+            mobile: false,
+        }
+    }
+
+    /// The iPad/mobile budget (256 MiB cap, 64 MiB tile-pool sub-budget).
+    pub const fn ipad() -> Self {
+        Self {
+            cap_bytes: IPAD_VRAM_BYTES,
+            mobile: true,
+        }
+    }
+
+    /// A budget with an EXPLICIT absolute cap (desktop tile-pool sizing). Used by
+    /// the native bench to gate against a chosen ceiling without picking a target
+    /// preset.
+    pub const fn with_cap_bytes(cap_bytes: usize) -> Self {
+        Self {
+            cap_bytes,
+            mobile: false,
+        }
+    }
+
+    /// The absolute VRAM byte ceiling — the budget-GATE number.
+    pub const fn cap_bytes(&self) -> usize {
+        self.cap_bytes
+    }
+
+    /// The Skia resource-cache limit (`set_resource_cache_limit`): the cap minus
+    /// the headroom margin, so Skia's LRU purges BEFORE the hard ceiling. Floored
+    /// at one tile so a pathological tiny cap never yields a zero limit.
+    pub fn skia_cache_limit_bytes(&self) -> usize {
+        let limit = (self.cap_bytes as f32 * (1.0 - SKIA_LIMIT_HEADROOM)) as usize;
+        limit.max(TILE_BYTES)
+    }
+
+    /// The tile-pool byte sub-budget, derived from the global cap: the MIN of
+    /// (a) `global × TILE_POOL_GLOBAL_FRACTION`, (b) the historical
+    /// `TILE_POOL_BYTES` default (so a huge cap never inflates the tile pool past
+    /// its tuned size), and — on the mobile target — (c) `IPAD_TILE_POOL_BYTES`.
+    /// Floored at one tile so the pool always holds at least the tile being
+    /// acquired. Always ≤ the global cap by construction (the 50% fraction).
+    pub fn tile_pool_bytes(&self) -> usize {
+        let from_fraction = (self.cap_bytes as f32 * TILE_POOL_GLOBAL_FRACTION) as usize;
+        let mut budget = from_fraction.min(TILE_POOL_BYTES);
+        if self.mobile {
+            budget = budget.min(IPAD_TILE_POOL_BYTES);
+        }
+        budget.max(TILE_BYTES)
+    }
+}
+
+impl Default for VramBudget {
+    /// The web/wasm default: the desktop-class browser ceiling.
+    fn default() -> Self {
+        Self::with_cap_bytes(DEFAULT_VRAM_BYTES)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_cap_is_512_mib() {
+        assert_eq!(VramBudget::desktop().cap_bytes(), 512 * 1024 * 1024);
+    }
+
+    #[test]
+    fn ipad_cap_is_256_mib() {
+        assert_eq!(VramBudget::ipad().cap_bytes(), 256 * 1024 * 1024);
+    }
+
+    #[test]
+    fn default_is_the_desktop_web_cap() {
+        assert_eq!(VramBudget::default().cap_bytes(), DEFAULT_VRAM_BYTES);
+        assert_eq!(DEFAULT_VRAM_BYTES, DESKTOP_VRAM_BYTES);
+    }
+
+    #[test]
+    fn skia_limit_is_cap_minus_headroom_and_below_cap() {
+        let b = VramBudget::desktop();
+        let limit = b.skia_cache_limit_bytes();
+        // The limit is the cap minus ~12%, so Skia purges before the hard ceiling.
+        let expected = (b.cap_bytes() as f32 * (1.0 - SKIA_LIMIT_HEADROOM)) as usize;
+        assert_eq!(limit, expected);
+        // CRITICAL backstop invariant: the Skia limit is STRICTLY below the cap.
+        assert!(
+            limit < b.cap_bytes(),
+            "skia limit {limit} must be below the cap {}",
+            b.cap_bytes()
+        );
+    }
+
+    #[test]
+    fn skia_limit_floored_at_one_tile_for_a_tiny_cap() {
+        // A pathological sub-tile cap must never yield a zero Skia limit.
+        let b = VramBudget::with_cap_bytes(1);
+        assert_eq!(b.skia_cache_limit_bytes(), TILE_BYTES);
+    }
+
+    #[test]
+    fn desktop_tile_pool_is_the_tuned_128_mib_default() {
+        // Desktop: 50% of 512 MiB = 256 MiB, but clamped to the tuned 128 MiB
+        // default — a big cap doesn't inflate the tile pool past its tuned size.
+        let b = VramBudget::desktop();
+        assert_eq!(b.tile_pool_bytes(), TILE_POOL_BYTES);
+        assert_eq!(b.tile_pool_bytes(), 128 * 1024 * 1024);
+    }
+
+    #[test]
+    fn ipad_tile_pool_drops_to_64_mib() {
+        // iPad: 50% of 256 MiB = 128 MiB, clamped to TILE_POOL_BYTES (128 MiB),
+        // then pinned to the 64 MiB mobile tile cap so tiles can't starve other
+        // pools — 64 resident slots.
+        let b = VramBudget::ipad();
+        assert_eq!(b.tile_pool_bytes(), IPAD_TILE_POOL_BYTES);
+        assert_eq!(b.tile_pool_bytes(), 64 * 1024 * 1024);
+        assert_eq!(b.tile_pool_bytes() / TILE_BYTES, 64);
+    }
+
+    #[test]
+    fn tile_pool_never_exceeds_half_the_global_cap() {
+        // The sub-budget is ≤ 50% of the global cap for EVERY target/cap.
+        for b in [
+            VramBudget::desktop(),
+            VramBudget::ipad(),
+            VramBudget::with_cap_bytes(64 * 1024 * 1024),
+            VramBudget::with_cap_bytes(1024 * 1024 * 1024),
+        ] {
+            let half = (b.cap_bytes() as f32 * TILE_POOL_GLOBAL_FRACTION) as usize;
+            assert!(
+                b.tile_pool_bytes() <= half,
+                "tile pool {} must be ≤ half the cap {half} (cap {})",
+                b.tile_pool_bytes(),
+                b.cap_bytes()
+            );
+        }
+    }
+
+    #[test]
+    fn small_cap_tile_pool_follows_the_fraction() {
+        // A 64 MiB cap: 50% = 32 MiB, below both TILE_POOL_BYTES and the iPad
+        // cap, so the fraction wins — 32 resident slots.
+        let b = VramBudget::with_cap_bytes(64 * 1024 * 1024);
+        assert_eq!(b.tile_pool_bytes(), 32 * 1024 * 1024);
+        assert_eq!(b.tile_pool_bytes() / TILE_BYTES, 32);
+    }
+
+    #[test]
+    fn tile_pool_floored_at_one_tile_for_a_tiny_cap() {
+        // Even a sub-tile cap holds at least the one tile being acquired.
+        let b = VramBudget::with_cap_bytes(1);
+        assert_eq!(b.tile_pool_bytes(), TILE_BYTES);
+    }
+}

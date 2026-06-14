@@ -42,6 +42,7 @@ use skia_safe::{
     AlphaType, Color, ColorType, Data, Image, ImageInfo, Paint, Rect, SamplingOptions, Surface,
 };
 
+use crate::budget::VramBudget;
 // ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
 use crate::delta::generated_layout_v2::{LOD_HIDE_TEXT, ZOOM_LADDER};
 use crate::render::chrome::paint_chrome;
@@ -339,22 +340,60 @@ pub struct RenderState {
     /// chrome pass projects + draws it as a screen-space pass. Independent of the
     /// throwaway `chrome_spike` above. `Default` = empty chrome (nothing to draw).
     chrome: ChromeState,
+    /// VRAM BUDGET (phase 8b.1): the absolute GPU-memory byte ceiling this state
+    /// holds itself to, plus the derived Skia-limit + tile-pool sub-budget. Set
+    /// at construction (the web shim passes the web default, the native bench
+    /// overrides). The Skia-LRU backstop (`set_resource_cache_limit`) is applied
+    /// in `new`; the tile pool is built from `budget.tile_pool_bytes()`. The
+    /// budget GATE asserts `vram_report().resource_bytes ≤ budget.cap_bytes()`.
+    budget: VramBudget,
 }
 
 impl RenderState {
     /// Construct a `RenderState` over an already-created Skia GPU context + target
-    /// surface. The CALLER owns context/surface creation (the platform-specific
-    /// part): the web shim wraps the JS WebGL2 context; a native bench builds a
-    /// Metal context + offscreen render target. The viewport's `surface_w/h` should
-    /// match the surface's device dimensions.
+    /// surface, with the DEFAULT (web/desktop) VRAM budget. The CALLER owns
+    /// context/surface creation (the platform-specific part): the web shim wraps
+    /// the JS WebGL2 context; a native bench builds a Metal context + offscreen
+    /// render target. The viewport's `surface_w/h` should match the surface's
+    /// device dimensions. To gate against a different ceiling (the iPad target,
+    /// or a bench-chosen cap), use [`RenderState::with_budget`].
     pub fn new(ctx: gpu::DirectContext, screen: Surface, viewport: Viewport) -> Self {
+        Self::with_budget(ctx, screen, viewport, VramBudget::default())
+    }
+
+    /// Construct a `RenderState` with an EXPLICIT VRAM budget (phase 8b.1). The
+    /// budget drives two things at construction:
+    ///   * the Skia-LRU BACKSTOP — `ctx.set_resource_cache_limit(cap − headroom)`
+    ///     so Skia purges the textures IT owns (tiles, instance snapshots,
+    ///     decoded images, text atlases) before the absolute byte ceiling, the
+    ///     guarantee we never OOM. NOTE: Skia's LRU is age-based and does NOT
+    ///     honor app cross-pool priority (text > image > instance > tile) — that
+    ///     explicit eviction is 8b.2; this backstop only enforces the cap.
+    ///   * the tile-pool SUB-budget — the tile texture pool is built from
+    ///     `budget.tile_pool_bytes()` (≤50% of the cap), so on a tighter (iPad)
+    ///     cap the tile pool shrinks and can't crowd out the other pools.
+    pub fn with_budget(
+        mut ctx: gpu::DirectContext,
+        screen: Surface,
+        viewport: Viewport,
+        budget: VramBudget,
+    ) -> Self {
+        // SKIA-LIMIT BACKSTOP. Cap the resource cache below the absolute ceiling
+        // so Skia's own LRU keeps total VRAM under budget under pressure. This is
+        // the OOM guard, not the policy — see the doc comment above.
+        ctx.set_resource_cache_limit(budget.skia_cache_limit_bytes());
+
         RenderState {
             ctx,
             screen,
             pool: ShapesPool::new(),
             grid: TileGrid::new(),
             modifiers: Modifiers::new(),
-            textures: TexturePool::default(),
+            // The tile pool's byte sub-budget is DERIVED from the global cap
+            // (≤50%, ≤ the tuned 128 MiB, ≤ 64 MiB on mobile) rather than a fixed
+            // 128 MiB independent of it. Keeps the existing farthest-from-view
+            // eviction, just within a cap that scales with the target.
+            textures: TexturePool::with_budget_bytes(budget.tile_pool_bytes()),
             bake_factors: std::collections::HashMap::new(),
             zoom_step: zoom_step(viewport.scale),
             last_scale: viewport.scale,
@@ -374,6 +413,7 @@ impl RenderState {
             chrome_spike: None,
             chrome_dpr: 1.0,
             chrome: ChromeState::default(),
+            budget,
         }
     }
 
@@ -1018,6 +1058,12 @@ impl RenderState {
             .inter_typeface()
             .map(|tf| measure_label_width(tf, text, font_size))
             .unwrap_or(0.0)
+    }
+
+    /// The VRAM budget this state was constructed with (phase 8b.1). The
+    /// budget-GATE asserts `vram_report().resource_bytes ≤ budget().cap_bytes()`.
+    pub fn budget(&self) -> VramBudget {
+        self.budget
     }
 
     /// Build a full `VramReport` (phase 8a.2): the GROUND-TRUTH Skia
