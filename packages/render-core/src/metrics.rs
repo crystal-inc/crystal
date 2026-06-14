@@ -40,11 +40,18 @@ pub struct FrameMetrics {
     /// Tiles still scheduled but unpainted when the frame ended (`pending.len()`
     /// — `0` on a `Full` frame).
     pub tiles_pending_remaining: u32,
-    /// Per-tile cache HITS: a scheduled tile whose texture was already resident
-    /// before the paint closure ran.
+    /// Per-tile cache HITS: a SCHEDULED tile whose texture was already resident
+    /// before the paint closure ran. COUNTING SEMANTICS: only tiles that reach
+    /// `paint_one_tile` (i.e. are scheduled/re-baked this frame) are counted — a
+    /// warm cached + clean tile is BLITTED straight to the screen without being
+    /// scheduled, so it's counted as NEITHER a hit nor a miss. A fully warm-idle
+    /// frame therefore shows `hits == misses == 0` (everything blitted, nothing
+    /// scheduled), not "all hits".
     pub cache_hits: u32,
-    /// Per-tile cache MISSES: a scheduled tile with no resident texture (a fresh
-    /// rasterization). Non-zero on the cold first frame.
+    /// Per-tile cache MISSES: a SCHEDULED tile with no resident texture (a fresh
+    /// rasterization). Non-zero on the cold first frame. Same scheduled-only
+    /// counting semantics as `cache_hits` — a warm blitted tile reaches neither
+    /// counter.
     pub cache_misses: u32,
     /// Tiles actually rasterized this frame (the paint closure ran). Today this
     /// equals `cache_misses` (a tile only paints when uncached), but it is a

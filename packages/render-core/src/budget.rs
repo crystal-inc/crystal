@@ -22,6 +22,18 @@
 //      explicit cross-pool priority eviction is 8b.2's job. The headroom makes
 //      Skia start purging BEFORE the hard cap, so a frame's fresh allocations
 //      have room under the ceiling.
+//
+//      SCOPE OF "HOLDS THE LINE". The app cross-pool eviction (8b.2) holds total
+//      VRAM under the cap down to each scene's irreducible WARM working set — the
+//      textures the VISIBLE content needs THIS frame (visible tiles, on-screen
+//      effect-leaf / variant snapshots, the visible images' textures, the text
+//      atlas). It sheds only COLD off-screen pools, so it CANNOT drive VRAM below
+//      that warm floor: effects-2k's visible shadowed leaves, for instance, hold
+//      ~36 MB of effect-leaf snapshots that no app eviction can free while they're
+//      on screen. The Skia LRU backstop (3, above) is the LAST resort below that
+//      floor — it can purge a warm texture under genuine OOM pressure (then it
+//      re-bakes next frame). So the guarantee is: app eviction holds an arbitrary
+//      cap down to the warm working set; the backstop guards anything tighter.
 //   3. `tile_pool_bytes()` — the tile pool's byte sub-budget, bounded to ≤50%
 //      of the global cap (and ≤ the historical 128 MiB default). On iPad
 //      (256 MiB global) this drops to 128 MiB → but capped further by the 64
@@ -32,8 +44,9 @@
 use crate::tiles::pool::{TILE_BYTES, TILE_POOL_BYTES};
 
 /// Absolute desktop VRAM ceiling: 512 MiB. A roomy laptop/desktop GPU budget —
-/// the 8a bench observed 35–63 MB peaks, so this leaves wide margin while still
-/// being a hard backstop against a pathological scene.
+/// at this cap the 8a/8d bench peaks well under it (the heaviest, effects-2k,
+/// peaks ~80 MB; the lighter scenes far less), so this leaves wide margin while
+/// still being a hard backstop against a pathological scene.
 pub const DESKTOP_VRAM_BYTES: usize = 512 * 1024 * 1024;
 
 /// Absolute iPad/mobile VRAM ceiling: 256 MiB. Half the desktop cap — mobile

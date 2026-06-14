@@ -46,7 +46,14 @@ const UPDATE = process.env.UPDATE_FIXTURES === '1';
 // regenerated explicitly via `UPDATE_FIXTURES=1` and otherwise only presence-
 // checked. (The cross-language guarantee is that the committed `.delta.bin` IS
 // what TS produced at the last UPDATE.)
-const FULL_DRIFT_CHECK: ReadonlySet<BenchSceneId> = new Set<BenchSceneId>(['mixed-1k', 'mixed-10k']);
+const FULL_DRIFT_CHECK: ReadonlySet<BenchSceneId> = new Set<BenchSceneId>([
+  'mixed-1k',
+  'mixed-10k',
+  // instances-1k is small (~1060 nodes — sets + 1000 instances), so the full
+  // byte-regen drift check stays well under the per-test budget while covering
+  // the component/instance generator path.
+  'instances-1k',
+]);
 
 /** Build the scene on a standalone graph and serialize its full BULK delta. */
 function serializeScene(id: BenchSceneId): Uint8Array {

@@ -377,10 +377,10 @@ pub struct RenderState {
     /// instance is SHARP. Wired into `vram_report` (`snapshot_est`) + 8b.2 cross-pool
     /// eviction (instances at the `ColdInstances` slot, leaves at `Level2Layers`).
     snapshot_pool: SnapshotPool,
-    /// THROWAWAY phase-5 GATE-2 caret spike: the bundled Inter font store and the
-    /// current text, lazily laid out by `spike_set_text` and read back by
-    /// `spike_caret_rect`. Independent of the tile pipeline above.
-    spike_fonts: FontStore,
+    /// THROWAWAY phase-5 GATE-2 caret spike: the current spike text, lazily laid
+    /// out by `spike_set_text` and read back by `spike_caret_rect`. Independent of
+    /// the tile pipeline above. The font store it lays out with is the production
+    /// `fonts` (also bundled Inter) — no separate spike font alloc.
     spike_text: String,
     /// THROWAWAY spike: devicePixelRatio the spike canvas was sized at. The
     /// screen surface is `CANVAS_W*dpr` device px; `spike_set_text` scales the
@@ -508,7 +508,6 @@ impl RenderState {
             reindex_cursor: None,
             assets: AssetStore::new(),
             snapshot_pool: SnapshotPool::new(),
-            spike_fonts: FontStore::with_bundled(),
             spike_text: String::new(),
             spike_dpr: 1.0,
             // The warm-up's bundled store, reused (it warmed the glyph shader).
@@ -620,7 +619,7 @@ impl RenderState {
             .copied()
             .chain(applied.removed.iter().copied())
             .collect();
-        invalidate_instance_caches(self, &touched);
+        invalidate_variant_snapshots(self, &touched);
         // 8d.1: drop the baked effect-leaf snapshot of every touched id. A leaf has
         // no children, so a content change (its geometry/fills/strokes/effects) is
         // fully captured by the node's OWN touched record — invalidating exactly the
@@ -1107,7 +1106,7 @@ impl RenderState {
         // surface_w is DEVICE px (CANVAS_W*dpr); lay out in CSS units so the
         // wrap + caret coords match the CSS-sized DOM overlay.
         let box_w = (self.viewport.surface_w / dpr - PAINT_ORIGIN_X * 2.0).max(50.0);
-        let paragraph = layout_text(&self.spike_fonts, &self.spike_text, box_w);
+        let paragraph = layout_text(&self.fonts, &self.spike_text, box_w);
 
         // Paint straight to the screen — simplest path for the spike. Scale
         // the canvas by dpr so glyphs render at full device resolution
@@ -1130,7 +1129,7 @@ impl RenderState {
         // device px = CANVAS_W*dpr), so the caret coords are in CSS space and
         // line up with the CSS-sized DOM overlay.
         let box_w = (self.viewport.surface_w / self.spike_dpr - PAINT_ORIGIN_X * 2.0).max(50.0);
-        let paragraph = layout_text(&self.spike_fonts, &self.spike_text, box_w);
+        let paragraph = layout_text(&self.fonts, &self.spike_text, box_w);
         let (x, y, h) = caret_rect_for_pos(&paragraph, pos as usize);
         [x, y, h]
     }
@@ -1804,7 +1803,7 @@ fn ensure_asset_uploaded(
 ///
 /// RE-BAKE TRIGGERS: a zoom-STEP crossing (the `step` is part of the pool key, like
 /// effect leaves) bakes sharper; a CONTENT change is invalidated by `apply_deltas`
-/// (`invalidate_instance_caches` drops the variant's key when it OR a descendant is
+/// (`invalidate_variant_snapshots` drops the variant's key when it OR a descendant is
 /// touched); a pure pan/within-band zoom REUSES the snapshot (blitted stretched).
 ///
 /// Mirrors `bake_effect_leaves`: an O(1) instance-count short-circuit, a mid-sweep
@@ -2311,7 +2310,7 @@ fn layout_text_nodes(state: &mut RenderState) {
 /// changed" AND "a descendant changed". The dropped entry re-snapshots on the next
 /// render pre-pass. A hop cap guards malformed parent cycles. The variant snapshots
 /// now live in the unified `SnapshotPool` (8d.3), so this invalidates pool keys.
-fn invalidate_instance_caches(state: &mut RenderState, touched: &[u32]) {
+fn invalidate_variant_snapshots(state: &mut RenderState, touched: &[u32]) {
     // O(1) short-circuit: no instances in the scene → no variant snapshot to drop.
     if state.pool.instance_count() == 0 {
         return;

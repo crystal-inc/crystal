@@ -14,6 +14,11 @@
 //!       current step is NOT cached (it paints live).
 //!   (e) CONTENT CHANGE RE-BAKES — an incremental delta touching a cached leaf
 //!       drops its snapshot, so the next render re-bakes exactly it.
+//!   (f) GPU PIXEL EQUALITY — the cached bake→blit path (through the real
+//!       `gpu::surfaces::render_target` + `image_snapshot` GPU round-trip) is
+//!       pixel-equal (tight tolerance) to the SAME leaf painted through the LIVE
+//!       effect filter chain. Proves the GPU blit (premultiply, sampling) matches
+//!       the live filter — the round-trip the raster unit tests can't see.
 //!
 //! Skipped (logged, not failed) on a headless box with no system-default Metal
 //! device, exactly like the golden/bench/eviction native tests.
@@ -192,6 +197,18 @@ fn add_shadowed_leaf() -> Vec<u8> {
     buf
 }
 
+/// A single cacheable shadowed RECT leaf at (200,200) 160×120 — one node, so a
+/// full-screen read-back is JUST this leaf + its shadow over the clear color. Used
+/// by the GPU pixel-equality test (cached blit vs live filter).
+fn single_leaf_scene() -> Vec<u8> {
+    let mut s = fills_section(RED);
+    s.extend_from_slice(&effects_section(SHADOW, (8.0, 8.0), 12.0, 0.0));
+    let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
+    let mut buf = bulk_header(1);
+    write_upsert(&mut buf, &core_bytes(1, 0, KIND_RECT, 200.0, 200.0, 160.0, 120.0, mask), &s);
+    buf
+}
+
 fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
     let device = MTLCreateSystemDefaultDevice()?;
     let command_queue = device.newCommandQueue()?;
@@ -222,6 +239,27 @@ fn render_once(state: &mut RenderState) {
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     let clock = InstantClock { start: Instant::now() };
     state.render(1000.0, &clock); // generous budget so the frame is Full
+}
+
+/// Channel-by-channel image closeness over two raw unpremultiplied RGBA8888
+/// buffers (the `read_screen_rgba_for_test` shape) — the SAME comparison
+/// `render_core::testing::assert_image_close` runs, but on the already-decoded GPU
+/// read-back rather than on PNG bytes (both screens are real GPU surfaces; this
+/// skips the redundant PNG encode/decode round-trip). Fails if more than `max_frac`
+/// of all RGBA channels differ by more than `tol` (absolute 0..=255).
+fn assert_rgba_close(actual: &[u8], expected: &[u8], tol: u8, max_frac: f64) {
+    assert_eq!(actual.len(), expected.len(), "rgba buffers differ in length");
+    assert!(!actual.is_empty(), "empty rgba read-back (degenerate surface)");
+    let diff = actual
+        .iter()
+        .zip(expected.iter())
+        .filter(|(a, e)| a.abs_diff(**e) > tol)
+        .count();
+    let frac = diff as f64 / actual.len() as f64;
+    assert!(
+        frac <= max_frac,
+        "cached blit vs live filter differ: {frac:.5} of channels exceed tol {tol} (max {max_frac:.5})"
+    );
 }
 
 #[test]
@@ -335,4 +373,64 @@ fn effect_prepass_short_circuits_without_effect_nodes_then_fires_when_one_appear
         state.vram_report().snapshot_est > 0,
         "the newly-baked snapshot occupies VRAM"
     );
+}
+
+#[test]
+fn cached_effect_leaf_blit_is_pixel_equal_to_the_live_filter() {
+    // GPU PIXEL EQUALITY (8d.1, #1 I1). Two render states paint the SAME single
+    // shadowed leaf at the SAME viewport, one via the CACHED bake→blit path (through
+    // the real `gpu::surfaces::render_target` + `image_snapshot` round-trip) and one
+    // via the LIVE effect filter chain. A zero-translation gesture overlay on the
+    // leaf makes `should_cache_effect_leaf` return false (an active gesture falls
+    // back to live), so the LIVE state paints the filter directly WITHOUT moving the
+    // node a single pixel — the geometry is byte-identical, only the path differs.
+    // The two GPU read-backs must be pixel-equal at a tight tolerance, proving the
+    // cached blit's premultiply + sampling reproduce the live filter.
+    let Some((ctx_c, screen_c)) = make_metal() else {
+        eprintln!("cached_effect_leaf_pixel_equality: no system-default Metal device — skipping");
+        return;
+    };
+    let Some((ctx_l, screen_l)) = make_metal() else {
+        eprintln!("cached_effect_leaf_pixel_equality: no system-default Metal device — skipping");
+        return;
+    };
+
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+
+    // CACHED state: render the leaf normally — the pre-pass bakes its snapshot and
+    // the paint walk blits it. A roomy cap so it's never evicted.
+    let mut cached = RenderState::with_budget(ctx_c, screen_c, viewport, VramBudget::desktop());
+    cached.apply_deltas(&single_leaf_scene());
+    render_once(&mut cached);
+    // Sanity: the cached path actually baked (so we're truly comparing a blit).
+    assert!(
+        cached.vram_report().snapshot_est > 0,
+        "the cached render baked the effect-leaf snapshot (so the screen shows a blit)"
+    );
+    let cached_px = cached.read_screen_rgba_for_test();
+
+    // LIVE state: a zero-translation overlay on the leaf forces the live filter path
+    // (active gesture → not cacheable), leaving its position untouched.
+    let mut live = RenderState::with_budget(ctx_l, screen_l, viewport, VramBudget::desktop());
+    live.apply_deltas(&single_leaf_scene());
+    live.set_modifier(1, 0.0, 0.0);
+    render_once(&mut live);
+    // Sanity: the live path baked NOTHING (the leaf was painted through the filter).
+    assert_eq!(
+        live.vram_report().snapshot_est,
+        0,
+        "the gesturing leaf took the LIVE filter path (no snapshot baked)"
+    );
+    let live_px = live.read_screen_rgba_for_test();
+
+    // Tight tolerance: the blit and the live filter rasterize the SAME pixels; a few
+    // channels at the soft shadow's anti-aliased edge may differ by ≤2 (GPU
+    // resampling), so allow a small fraction past tol 2.
+    assert_rgba_close(&cached_px, &live_px, 2, 0.01);
 }
