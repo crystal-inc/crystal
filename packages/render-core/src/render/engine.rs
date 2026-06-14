@@ -1449,6 +1449,12 @@ fn invalidate_text_tiles_for_family(state: &mut RenderState, family_alias: &str)
 /// `with_default_mipmaps` attaches mip levels once at decode so the per-tile
 /// `draw_image` trilinear sampling has them on a zoom-out (no per-frame rebake).
 fn decode_referenced_assets(state: &mut RenderState) {
+    // O(1) SHORT-CIRCUIT: a scene with no image nodes has nothing to decode. The
+    // pool keeps this count incrementally on delta apply, so the common case (no
+    // images — e.g. flat-100k) skips the whole O(N) pool scan below.
+    if state.pool.image_count() == 0 {
+        return;
+    }
     // Collect the asset ids referenced by a node whose painted AABB overlaps the
     // visible-or-interest range. PHASE 8b.2: an OFF-SCREEN image's GPU texture is
     // never sampled this frame (the paint walk only touches scheduled tiles), so
@@ -1573,6 +1579,17 @@ fn ensure_asset_uploaded(entry: &mut AssetEntry, ctx: &mut gpu::DirectContext) {
 /// id with no live pool shape (a stale `_reserved` id whose variant left the
 /// scene) is skipped → its instances paint nothing.
 fn snapshot_referenced_variants(state: &mut RenderState) {
+    // O(1) SHORT-CIRCUIT: no instance nodes → no variant is referenced. Drop any
+    // lingering cache (equivalent to the `retain` against an empty referenced set
+    // below) and skip the O(N) pool scan. The pool keeps `instance_count`
+    // incrementally on delta apply, so a scene without instances (flat-100k) pays
+    // nothing here.
+    if state.pool.instance_count() == 0 {
+        if !state.instance_cache.is_empty() {
+            state.instance_cache.clear();
+        }
+        return;
+    }
     // Referenced variant ids (each instance's `instance_variant`) — distinct
     // instances of one variant collapse to a single id → one shared snapshot.
     let referenced = referenced_variant_ids(&state.pool);
@@ -1701,6 +1718,16 @@ fn bake_effect_leaves(state: &mut RenderState) -> std::collections::HashMap<u32,
 
     // Shadows off → no effect chain is painted live, so there's nothing to cache.
     if !state.lod_flags.show_shadows {
+        return out;
+    }
+
+    // O(1) SHORT-CIRCUIT: no node carries a visible effect → no leaf is eligible to
+    // bake. The pool keeps `effect_node_count` (shapes with ≥1 visible effect)
+    // incrementally on delta apply, so an effect-free scene (flat-100k) skips BOTH
+    // the mid-sweep scan and the candidate-collection scan below. (`effect_node_
+    // count` is a superset of the full per-node `should_cache_effect_leaf`
+    // eligibility — when it's 0, no node can be eligible, so the skip is sound.)
+    if state.pool.effect_node_count() == 0 {
         return out;
     }
 
@@ -1895,6 +1922,16 @@ fn bake_effect_leaves(state: &mut RenderState) -> std::collections::HashMap<u32,
 /// version / box changed (and entries left stale during the zoom-out re-validate
 /// via the version/box key), so staleness self-heals.
 fn layout_text_nodes(state: &mut RenderState) {
+    // O(1) SHORT-CIRCUIT: no text nodes → nothing to lay out. Drop any lingering
+    // cache (equivalent to the `retain` against an empty live set below) and skip
+    // the O(N) pool scan. The pool keeps `text_count` incrementally on delta apply,
+    // so a text-free scene (flat-100k) pays nothing here.
+    if state.pool.text_count() == 0 {
+        if !state.text_layout.is_empty() {
+            state.text_layout.clear();
+        }
+        return;
+    }
     // GREEKING SKIP: no layout while the whole scene's text is a gray bar.
     if state.viewport.scale < LOD_HIDE_TEXT {
         return;

@@ -177,6 +177,29 @@ pub struct ShapesPool {
     // (`version_of`). Non-text nodes never get an entry. `clear()` (a BULK reset)
     // drops the map — the new scene's text nodes start fresh from version 1.
     text_versions: HashMap<u32, u64>,
+    // PER-KIND/PER-FEATURE LIVE COUNTS (8 perf: O(changed) idle frame). Maintained
+    // incrementally on `upsert` / `remove` / `clear` so a per-frame render pre-pass
+    // for a node category the scene LACKS short-circuits in O(1) instead of scanning
+    // the whole pool. Each counts the number of LIVE shapes contributing to that
+    // category — `text_count > 0` gates `layout_text_nodes`, `image_count` gates
+    // `decode_referenced_assets`, `instance_count` gates `snapshot_referenced_
+    // variants`, `effect_node_count` (shapes with ≥1 visible effect) gates
+    // `bake_effect_leaves`. An in-place upsert that changes a node's kind / effect
+    // presence decrements the OLD contribution before adding the new (see
+    // `kind_count_of` / `has_visible_effect`).
+    text_count: usize,
+    image_count: usize,
+    instance_count: usize,
+    effect_node_count: usize,
+}
+
+/// Whether a shape carries at least one visible effect (the cheap predicate the
+/// `effect_node_count` is keyed on — a superset of `should_cache_effect_leaf`'s
+/// full eligibility, which the bake pre-pass still applies per node). Used only
+/// for the O(1) short-circuit: if the scene has ZERO effect-bearing nodes, the
+/// whole effect-leaf bake pre-pass is skipped.
+fn has_visible_effect(shape: &Shape) -> bool {
+    shape.effects.iter().any(|e| e.visible)
 }
 
 impl ShapesPool {
@@ -186,6 +209,57 @@ impl ShapesPool {
             id_to_idx: HashMap::new(),
             by_parent: HashMap::new(),
             text_versions: HashMap::new(),
+            text_count: 0,
+            image_count: 0,
+            instance_count: 0,
+            effect_node_count: 0,
+        }
+    }
+
+    /// Live count of `Kind::Text` shapes — gates `layout_text_nodes` (O(1)
+    /// short-circuit when the scene has no text).
+    pub fn text_count(&self) -> usize {
+        self.text_count
+    }
+
+    /// Live count of `Kind::Image` shapes — gates `decode_referenced_assets`.
+    pub fn image_count(&self) -> usize {
+        self.image_count
+    }
+
+    /// Live count of `Kind::Instance` shapes — gates `snapshot_referenced_variants`.
+    pub fn instance_count(&self) -> usize {
+        self.instance_count
+    }
+
+    /// Live count of shapes carrying ≥1 visible effect — gates `bake_effect_leaves`.
+    pub fn effect_node_count(&self) -> usize {
+        self.effect_node_count
+    }
+
+    /// Add (`+1`) or remove (`-1`) one shape's contribution to the per-kind /
+    /// per-feature live counts. Called with the OLD shape (delta `-1`) before an
+    /// in-place upsert overwrites it, and with the NEW shape (delta `+1`) after —
+    /// so a kind / effect change is reflected exactly. `delta` is `+1` on insert /
+    /// new-state, `-1` on remove / old-state. Takes only the count-relevant fields
+    /// (kind + effect presence) so the caller need not hand over a whole `&Shape`
+    /// reference that would clash with a concurrent `&mut self.shapes[idx]` borrow.
+    fn adjust_counts(&mut self, kind: &Kind, has_effect: bool, delta: isize) {
+        let apply = |c: &mut usize| {
+            if delta > 0 {
+                *c += 1;
+            } else {
+                *c = c.saturating_sub(1);
+            }
+        };
+        match kind {
+            Kind::Text => apply(&mut self.text_count),
+            Kind::Image => apply(&mut self.image_count),
+            Kind::Instance => apply(&mut self.instance_count),
+            _ => {}
+        }
+        if has_effect {
+            apply(&mut self.effect_node_count);
         }
     }
 
@@ -304,8 +378,16 @@ impl ShapesPool {
                 self.unlink_from_parent(old_parent, id);
                 self.by_parent.entry(new_parent).or_default().push(id);
             }
-            self.shapes[idx] = shape;
+            // In-place update: drop the OLD shape's count contribution before the
+            // overwrite, then add the NEW one's — so a kind / effect change is
+            // reflected exactly (the kind/effects may differ between versions).
+            let new_kind = shape.kind.clone();
+            let new_has_effect = has_visible_effect(&shape);
+            let old = std::mem::replace(&mut self.shapes[idx], shape);
+            self.adjust_counts(&old.kind, has_visible_effect(&old), -1);
+            self.adjust_counts(&new_kind, new_has_effect, 1);
         } else {
+            self.adjust_counts(&shape.kind, has_visible_effect(&shape), 1);
             let idx = self.shapes.len();
             self.shapes.push(shape);
             self.id_to_idx.insert(id, idx);
@@ -374,6 +456,10 @@ impl ShapesPool {
         self.id_to_idx.clear();
         self.by_parent.clear();
         self.text_versions.clear();
+        self.text_count = 0;
+        self.image_count = 0;
+        self.instance_count = 0;
+        self.effect_node_count = 0;
     }
 
     /// Remove a single id from the dense Vec, keeping `id_to_idx` consistent via
@@ -385,6 +471,10 @@ impl ShapesPool {
         let Some(idx) = self.id_to_idx.remove(&id) else {
             return;
         };
+        // Drop this shape's contribution to the per-kind / per-feature counts.
+        let victim = &self.shapes[idx];
+        let (vkind, vhas_effect) = (victim.kind.clone(), has_visible_effect(victim));
+        self.adjust_counts(&vkind, vhas_effect, -1);
         let last = self.shapes.len() - 1;
         self.shapes.swap_remove(idx);
         if idx != last {
@@ -429,6 +519,118 @@ mod tests {
         pool.upsert(shape(3, 1));
         pool.upsert(shape(4, 1));
         pool
+    }
+
+    fn kind_shape(id: u32, parent: u32, kind: Kind) -> Shape {
+        Shape {
+            id,
+            parent,
+            kind,
+            ..Shape::default()
+        }
+    }
+
+    fn effect_shape(id: u32, parent: u32, visible: bool) -> Shape {
+        use crate::scene::paint_data::{Effect, EffectKind};
+        Shape {
+            id,
+            parent,
+            effects: vec![Effect {
+                kind: EffectKind::DropShadow,
+                visible,
+                rgba: 0,
+                offset: (0.0, 0.0),
+                radius: 4.0,
+                spread: 0.0,
+            }],
+            ..Shape::default()
+        }
+    }
+
+    #[test]
+    fn per_kind_counts_track_insert_and_remove() {
+        let mut pool = ShapesPool::new();
+        assert_eq!(pool.text_count(), 0);
+        assert_eq!(pool.image_count(), 0);
+        assert_eq!(pool.instance_count(), 0);
+        assert_eq!(pool.effect_node_count(), 0);
+
+        pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
+        pool.upsert(kind_shape(2, ROOT_PARENT, Kind::Image));
+        pool.upsert(kind_shape(3, ROOT_PARENT, Kind::Instance));
+        pool.upsert(kind_shape(4, ROOT_PARENT, Kind::Rect)); // a kind we don't count
+        assert_eq!(pool.text_count(), 1);
+        assert_eq!(pool.image_count(), 1);
+        assert_eq!(pool.instance_count(), 1);
+
+        pool.remove(2); // drop the image
+        assert_eq!(pool.image_count(), 0);
+        assert_eq!(pool.text_count(), 1);
+        assert_eq!(pool.instance_count(), 1);
+
+        pool.remove(1);
+        pool.remove(3);
+        assert_eq!(pool.text_count(), 0);
+        assert_eq!(pool.instance_count(), 0);
+    }
+
+    #[test]
+    fn in_place_kind_flip_adjusts_counts() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
+        assert_eq!(pool.text_count(), 1);
+        assert_eq!(pool.image_count(), 0);
+        // Re-upsert the SAME id as an image — the old text contribution must be
+        // dropped and the new image contribution added (no double-count, no leak).
+        pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Image));
+        assert_eq!(pool.text_count(), 0);
+        assert_eq!(pool.image_count(), 1);
+    }
+
+    #[test]
+    fn effect_node_count_tracks_visible_effects() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(effect_shape(1, ROOT_PARENT, true));
+        pool.upsert(effect_shape(2, ROOT_PARENT, false)); // invisible effect — not counted
+        assert_eq!(pool.effect_node_count(), 1);
+
+        // Flip node 1's effect to invisible in place → count drops.
+        pool.upsert(effect_shape(1, ROOT_PARENT, false));
+        assert_eq!(pool.effect_node_count(), 0);
+
+        // Flip node 2's effect to visible in place → count rises.
+        pool.upsert(effect_shape(2, ROOT_PARENT, true));
+        assert_eq!(pool.effect_node_count(), 1);
+
+        pool.remove(2);
+        assert_eq!(pool.effect_node_count(), 0);
+    }
+
+    #[test]
+    fn clear_resets_all_counts() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
+        pool.upsert(kind_shape(2, ROOT_PARENT, Kind::Image));
+        pool.upsert(effect_shape(3, ROOT_PARENT, true));
+        pool.clear();
+        assert_eq!(pool.text_count(), 0);
+        assert_eq!(pool.image_count(), 0);
+        assert_eq!(pool.instance_count(), 0);
+        assert_eq!(pool.effect_node_count(), 0);
+    }
+
+    #[test]
+    fn recursive_remove_decrements_descendant_counts() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Frame));
+        pool.upsert(kind_shape(2, 1, Kind::Text));
+        pool.upsert(kind_shape(3, 2, Kind::Image));
+        assert_eq!(pool.text_count(), 1);
+        assert_eq!(pool.image_count(), 1);
+        // Removing the frame cascades to its text + image descendants.
+        pool.remove(1);
+        assert_eq!(pool.text_count(), 0);
+        assert_eq!(pool.image_count(), 0);
     }
 
     #[test]

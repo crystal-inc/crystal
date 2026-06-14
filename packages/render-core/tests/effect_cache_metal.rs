@@ -165,6 +165,33 @@ fn touch_leaf_1() -> Vec<u8> {
     buf
 }
 
+/// A BULK scene of two RECT leaves with FILLS ONLY — no effects. The pool's
+/// `effect_node_count` stays 0, so `bake_effect_leaves` must short-circuit
+/// (zero re-bakes) without scanning the pool.
+fn no_effect_scene() -> Vec<u8> {
+    let mask = SECTION_BIT_FILLS;
+    let mut buf = bulk_header(2);
+    write_upsert(&mut buf, &core_bytes(1, 0, KIND_RECT, 20.0, 20.0, 100.0, 100.0, mask), &fills_section(RED));
+    write_upsert(&mut buf, &core_bytes(2, 0, KIND_RECT, 200.0, 20.0, 100.0, 100.0, mask), &fills_section(BLUE));
+    buf
+}
+
+/// An INCREMENTAL delta that ADDS a third shadowed RECT leaf to the no-effect
+/// scene — flips `effect_node_count` from 0 to 1, so the next render's
+/// short-circuit must NO LONGER fire and the new leaf bakes.
+fn add_shadowed_leaf() -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&1u32.to_le_bytes()); // 1 record
+    buf.extend_from_slice(&0u16.to_le_bytes()); // incremental
+    let mut sections = fills_section(RED);
+    sections.extend_from_slice(&effects_section(SHADOW, (0.0, 4.0), 8.0, 0.0));
+    let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
+    write_upsert(&mut buf, &core_bytes(3, 0, KIND_RECT, 20.0, 200.0, 100.0, 100.0, mask), &sections);
+    buf
+}
+
 fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
     let device = MTLCreateSystemDefaultDevice()?;
     let command_queue = device.newCommandQueue()?;
@@ -260,5 +287,52 @@ fn effect_leaf_cache_hits_after_the_warm_frame() {
         frame_metrics().effect_rebakes,
         0,
         "the frame after the content-change re-bake is a full cache hit again"
+    );
+}
+
+#[test]
+fn effect_prepass_short_circuits_without_effect_nodes_then_fires_when_one_appears() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("effect_prepass_short_circuit: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+
+    // (a) NO-EFFECT SCENE: the per-kind short-circuit fires — `effect_node_count`
+    // is 0, so `bake_effect_leaves` returns before scanning the pool. Zero re-bakes,
+    // no snapshots in VRAM.
+    state.apply_deltas(&no_effect_scene());
+    render_once(&mut state);
+    assert_eq!(
+        frame_metrics().effect_rebakes,
+        0,
+        "an effect-free scene bakes nothing (the pre-pass short-circuits)"
+    );
+    assert_eq!(
+        state.vram_report().snapshot_est,
+        0,
+        "no effect snapshots are baked for an effect-free scene"
+    );
+
+    // (b) ADD A SHADOWED LEAF: the short-circuit must NO LONGER fire — the kind is
+    // now present, so the pre-pass runs and bakes exactly the new leaf. This proves
+    // the count gate doesn't permanently disable the pre-pass.
+    state.apply_deltas(&add_shadowed_leaf());
+    render_once(&mut state);
+    assert_eq!(
+        frame_metrics().effect_rebakes,
+        1,
+        "once an effect node appears the pre-pass fires and bakes it (no false skip)"
+    );
+    assert!(
+        state.vram_report().snapshot_est > 0,
+        "the newly-baked snapshot occupies VRAM"
     );
 }
