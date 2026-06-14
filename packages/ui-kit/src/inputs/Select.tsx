@@ -26,7 +26,7 @@ export function Select({ value, onChange, options, className }: SelectProps): JS
           'appearance-none pr-6 transition-colors',
           className,
         )}
-        style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
+        style={{ background: 'var(--panel-input-bg)' }}
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>{o.label}</option>

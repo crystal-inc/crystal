@@ -8,7 +8,7 @@ export function LayersAssetsPlaceholder() {
   const { toggle } = useVariableManagerVisibility();
 
   return (
-    <div className="px-3 py-2">
+    <div className="px-5 py-2">
       <button
         ref={buttonRef}
         type="button"

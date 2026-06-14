@@ -22,14 +22,16 @@ export function PageSection() {
   const paint: Paint = { type: 'solid', color: hexToRgba(canvasBg.color) };
   const hex = rgbaToHex(paint.color).toUpperCase();
 
-  const setCanvasBackground = (partial: Parameters<typeof doc.setCanvasBackground>[0]) => {
-    doc.atomic('Canvas background', () => doc.setCanvasBackground(partial)).catch((e) =>
-      console.error('Canvas background failed:', e),
-    );
+  const setCanvasBackground = (
+    partial: Parameters<typeof doc.setCanvasBackground>[0],
+  ) => {
+    doc
+      .atomic('Canvas background', () => doc.setCanvasBackground(partial))
+      .catch((e) => console.error('Canvas background failed:', e));
   };
 
   return (
-    <Properties.Section label='Canvas'>
+    <Properties.Section label='Canvas' defaultOpen={false}>
       <Properties.Stack gap='2'>
         <SegmentedControl<CanvasBackgroundPattern>
           value={canvasBg.pattern}
@@ -42,9 +44,15 @@ export function PageSection() {
 
         <button
           type='button'
-          onClick={(e) => setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect())}
+          onClick={(e) =>
+            setAnchorRect(
+              (e.currentTarget as HTMLElement).getBoundingClientRect(),
+            )
+          }
           className='flex items-center gap-2 h-7 px-2 rounded-md cursor-pointer text-[11px] text-foreground hover:bg-[var(--surface-hover)] transition-colors'
-          style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
+          style={{
+            background: 'var(--panel-input-bg)',
+          }}
         >
           <ColorSwatch paint={paint} size={14} />
           <span className='tabular-nums truncate flex-1 text-left'>{hex}</span>
@@ -66,4 +74,3 @@ export function PageSection() {
     </Properties.Section>
   );
 }
-

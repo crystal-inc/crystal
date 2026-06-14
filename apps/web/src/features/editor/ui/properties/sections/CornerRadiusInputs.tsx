@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { useCornerRadius } from '../hooks/useCornerRadius';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
@@ -15,6 +16,28 @@ export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
     toggleMode, setUniform, setCorner, setSmoothing,
   } = useCornerRadius(ids);
   const nodeId = ids.length === 1 ? ids[0] : undefined;
+
+  // The smoothing slider stays revealed once opened — independent of its value
+  // — so dragging to 0 doesn't collapse it. A non-zero stored value also keeps
+  // it open. Reset the manual-open flag when the selection changes (render-time
+  // pattern, no effect).
+  const [showSmoothing, setShowSmoothing] = useState(false);
+  const idsKey = ids.join(',');
+  const [prevIdsKey, setPrevIdsKey] = useState(idsKey);
+  if (idsKey !== prevIdsKey) {
+    setPrevIdsKey(idsKey);
+    setShowSmoothing(false);
+  }
+  const smoothingVisible = showSmoothing || smoothing > 0;
+
+  const toggleSmoothing = () => {
+    if (smoothingVisible) {
+      setShowSmoothing(false);
+      if (smoothing > 0) setSmoothing(0);
+    } else {
+      setShowSmoothing(true);
+    }
+  };
 
   return (
     <Properties.Section label="Corner Radius">
@@ -50,6 +73,21 @@ export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
             />
           )}
         </div>
+        {hasRadius && (
+          <button
+            type="button"
+            onClick={toggleSmoothing}
+            title={smoothingVisible ? 'Remove corner smoothing' : 'Corner smoothing'}
+            aria-pressed={smoothingVisible}
+            className={`flex items-center justify-center w-7 h-7 rounded-md transition-colors cursor-pointer shrink-0 mt-px ${
+              smoothingVisible
+                ? 'text-foreground bg-surface-hover'
+                : 'text-foreground-muted hover:text-foreground hover:bg-surface-hover'
+            }`}
+          >
+            <SmoothingIcon />
+          </button>
+        )}
         <button
           type="button"
           onClick={toggleMode}
@@ -59,16 +97,74 @@ export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
           {perCorner ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
         </button>
       </div>
-      {hasRadius && (
-        <PropertyInput
-          label={<SmoothingIcon />}
-          value={Math.round(smoothing * 100)}
-          onChange={setSmoothing}
-          min={0}
-          max={100}
-          suffix="%"
-        />
+      {hasRadius && smoothingVisible && (
+        <SmoothingSlider value={Math.round(smoothing * 100)} onChange={setSmoothing} />
       )}
     </Properties.Section>
+  );
+}
+
+const IOS_SMOOTHING = 60;
+
+/** Corner-smoothing slider (0–100%) with an "iOS" marker at the 60% preset. */
+function SmoothingSlider({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (v: number) => void;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+
+  const setFromClientX = (clientX: number) => {
+    const el = trackRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const pct = Math.round(Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * 100);
+    onChange(pct);
+  };
+
+  return (
+    <div className="px-1 pt-3">
+      <div className="mb-2 flex items-center justify-between">
+        <span className="text-[11px] text-foreground-muted">Smoothing</span>
+        <span className="text-[11px] tabular-nums text-foreground">{value}%</span>
+      </div>
+
+      <div
+        ref={trackRef}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setFromClientX(e.clientX);
+        }}
+        onPointerMove={(e) => {
+          if (e.buttons === 1) setFromClientX(e.clientX);
+        }}
+        className="relative flex h-4 cursor-pointer touch-none items-center"
+      >
+        <div className="h-1 w-full rounded-full bg-foreground/10" />
+        <div
+          className="absolute h-1 rounded-full bg-foreground/60"
+          style={{ width: `${value}%` }}
+        />
+        <div
+          className="pointer-events-none absolute h-2.5 w-px -translate-x-1/2 bg-foreground/25"
+          style={{ left: `${IOS_SMOOTHING}%` }}
+        />
+        <div
+          className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 rounded-full bg-white shadow ring-1 ring-foreground/10"
+          style={{ left: `${value}%` }}
+        />
+      </div>
+
+      <div className="relative mt-1 h-3">
+        <span
+          className="absolute -translate-x-1/2 text-[9px] font-medium text-foreground-muted"
+          style={{ left: `${IOS_SMOOTHING}%` }}
+        >
+          iOS
+        </span>
+      </div>
+    </div>
   );
 }

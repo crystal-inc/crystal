@@ -19,6 +19,7 @@ export function VariablesSection() {
   return (
     <Properties.Section
       label='Variables'
+      defaultOpen={false}
       action={
         <IconButton
           icon={ArrowUpRight}
@@ -44,7 +45,7 @@ export function VariablesSection() {
               type='button'
               onClick={handleOpen}
               className='flex items-center gap-2 h-7 px-2 rounded-md cursor-pointer text-[11px] hover:bg-[var(--surface-hover)] transition-colors'
-              style={{ background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }}
+              style={{ background: 'var(--panel-input-bg)' }}
             >
               <Braces size={12} className='text-foreground-muted shrink-0' />
               <span className='truncate flex-1 text-left text-foreground'>{set.name}</span>
