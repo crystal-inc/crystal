@@ -2,24 +2,32 @@ import { describe, it, expect } from 'vitest';
 import {
   decodeLayoutSnapshot,
   createStubReadbackChannel,
+  LAYOUT_SNAPSHOT_VERSION,
 } from '../../src/render-core/ReadbackChannel';
+import { mapPMPosToLayout, expandSelectionToWord } from '../../src/shapes/text/caretPosition';
 
 /**
  * Hand-build a snapshot buffer matching render-core's `serialize_layout_snapshot`
- * (C.1) byte layout. This is the load-bearing test: it pins the TS decoder to the
- * Rust encoder's exact byte format. Any drift on either side breaks it.
+ * (9b.8) byte layout. This is the load-bearing test: it pins the TS decoder to
+ * the Rust encoder's exact byte format. Any drift on either side breaks it.
  *
  * Layout (all little-endian):
+ *   u8  version
  *   u32 line_count
  *   per line: f32 block_start, baseline, height, x_origin
  *             u32 pm_start, pm_end, run_count
  *             per run: u32 run_pm_start, run_pm_end | f32 x_offset, width
+ *                      u32 source_text_len | u8[source_text_len]
+ *                      u32 step_count | per step: u32 source_cu | f32 advance
  */
 interface RunSpec {
   pmStart: number;
   pmEnd: number;
   xOffset: number;
   width: number;
+  sourceText: string;
+  /** One (sourceCodeUnit, advance) per source code unit. */
+  steps: { sourceCodeUnit: number; advance: number }[];
 }
 interface LineSpec {
   blockStart: number;
@@ -32,16 +40,26 @@ interface LineSpec {
 }
 
 function buildSnapshot(linesSpec: LineSpec[]): ArrayBuffer {
-  let size = 4;
-  for (const line of linesSpec) {
-    size += 4 * 4 + 4 * 3 + line.runs.length * (4 * 4);
-  }
+  const enc = new TextEncoder();
+  const runSrcBytes = linesSpec.map((l) => l.runs.map((r) => enc.encode(r.sourceText)));
+  let size = 1 + 4; // version + line_count
+  linesSpec.forEach((line, li) => {
+    size += 4 * 4 + 4 * 3; // line geom + pm_start/pm_end/run_count
+    line.runs.forEach((run, ri) => {
+      size += 4 * 4; // pm_start/pm_end/x_offset/width
+      size += 4 + runSrcBytes[li]![ri]!.length; // source_text_len + bytes
+      size += 4 + run.steps.length * (4 + 4); // step_count + steps
+    });
+  });
   const buf = new ArrayBuffer(size);
   const view = new DataView(buf);
+  const bytes = new Uint8Array(buf);
   let offset = 0;
+  view.setUint8(offset, LAYOUT_SNAPSHOT_VERSION);
+  offset += 1;
   view.setUint32(offset, linesSpec.length, true);
   offset += 4;
-  for (const line of linesSpec) {
+  linesSpec.forEach((line, li) => {
     view.setFloat32(offset, line.blockStart, true);
     offset += 4;
     view.setFloat32(offset, line.baseline, true);
@@ -56,7 +74,7 @@ function buildSnapshot(linesSpec: LineSpec[]): ArrayBuffer {
     offset += 4;
     view.setUint32(offset, line.runs.length, true);
     offset += 4;
-    for (const run of line.runs) {
+    line.runs.forEach((run, ri) => {
       view.setUint32(offset, run.pmStart, true);
       offset += 4;
       view.setUint32(offset, run.pmEnd, true);
@@ -65,9 +83,31 @@ function buildSnapshot(linesSpec: LineSpec[]): ArrayBuffer {
       offset += 4;
       view.setFloat32(offset, run.width, true);
       offset += 4;
-    }
-  }
+      const src = runSrcBytes[li]![ri]!;
+      view.setUint32(offset, src.length, true);
+      offset += 4;
+      bytes.set(src, offset);
+      offset += src.length;
+      view.setUint32(offset, run.steps.length, true);
+      offset += 4;
+      for (const step of run.steps) {
+        view.setUint32(offset, step.sourceCodeUnit, true);
+        offset += 4;
+        view.setFloat32(offset, step.advance, true);
+        offset += 4;
+      }
+    });
+  });
   return buf;
+}
+
+/** One step per code unit of `sourceText`, advancing `perUnit` px each. */
+function uniformSteps(sourceText: string, perUnit: number): RunSpec['steps'] {
+  const steps: RunSpec['steps'] = [];
+  for (let i = 0; i < sourceText.length; i++) {
+    steps.push({ sourceCodeUnit: i, advance: (i + 1) * perUnit });
+  }
+  return steps;
 }
 
 describe('decodeLayoutSnapshot', () => {
@@ -81,8 +121,8 @@ describe('decodeLayoutSnapshot', () => {
         pmStart: 1,
         pmEnd: 11,
         runs: [
-          { pmStart: 1, pmEnd: 6, xOffset: 0, width: 40 },
-          { pmStart: 6, pmEnd: 11, xOffset: 40, width: 35 },
+          { pmStart: 1, pmEnd: 6, xOffset: 0, width: 40, sourceText: 'Hello', steps: uniformSteps('Hello', 8) },
+          { pmStart: 6, pmEnd: 11, xOffset: 40, width: 35, sourceText: 'World', steps: uniformSteps('World', 7) },
         ],
       },
       {
@@ -92,7 +132,7 @@ describe('decodeLayoutSnapshot', () => {
         xOrigin: 8,
         pmStart: 12,
         pmEnd: 18,
-        runs: [{ pmStart: 12, pmEnd: 18, xOffset: 0, width: 60 }],
+        runs: [{ pmStart: 12, pmEnd: 18, xOffset: 0, width: 60, sourceText: 'foobar', steps: uniformSteps('foobar', 10) }],
       },
     ]);
 
@@ -121,12 +161,14 @@ describe('decodeLayoutSnapshot', () => {
     expect(l0.runs[0]).toMatchObject({ pmStart: 1, pmEnd: 6, inlineSize: 40, blockSize: 20 });
     expect(l0.runs[1]).toMatchObject({ pmStart: 6, pmEnd: 11, inlineSize: 35, blockSize: 20 });
 
-    // Glyph-level fields are defaulted (partial snapshot).
+    // Glyph-level fields are carried (glyph-complete snapshot).
     const r0 = l0.runs[0]!;
-    expect(r0.glyphAdvances).toEqual([]);
-    expect(r0.sourceText).toBe('');
+    expect(r0.sourceText).toBe('Hello');
+    expect(r0.glyphAdvances).toEqual([8, 16, 24, 32, 40]);
+    // graphemeToSourceCodeUnit: one per step + a trailing boundary.
+    expect(r0.graphemeToSourceCodeUnit).toEqual([0, 1, 2, 3, 4, 5]);
+    // graphemeToCodeUnit (painted side) stays empty on the read-back path.
     expect(r0.graphemeToCodeUnit).toEqual([]);
-    expect(r0.graphemeToSourceCodeUnit).toEqual([]);
 
     // Line 1.
     expect(l1.blockStart).toBe(20);
@@ -158,6 +200,85 @@ describe('decodeLayoutSnapshot', () => {
     expect(result.lines).toHaveLength(0);
     expect(result.inlineSize).toBe(0);
     expect(result.blockSize).toBe(0);
+  });
+
+  it('fails closed on a wrong version byte', () => {
+    const buf = buildSnapshot([
+      {
+        blockStart: 0,
+        baseline: 16,
+        height: 20,
+        xOrigin: 0,
+        pmStart: 1,
+        pmEnd: 6,
+        runs: [{ pmStart: 1, pmEnd: 6, xOffset: 0, width: 40, sourceText: 'Hello', steps: uniformSteps('Hello', 8) }],
+      },
+    ]);
+    // Corrupt the version byte → decoder returns a zero result (no mis-parse).
+    new DataView(buf).setUint8(0, LAYOUT_SNAPSHOT_VERSION + 1);
+    const result = decodeLayoutSnapshot(buf);
+    expect(result.lines).toHaveLength(0);
+  });
+});
+
+describe('decoded snapshot drives the caret helpers (glyph-complete)', () => {
+  // 'Hello' run with per-char advances [8,16,24,32,40] — uniform suffices to
+  // prove the mappers index BETWEEN glyphs (not just at run boundaries).
+  const layout = decodeLayoutSnapshot(
+    buildSnapshot([
+      {
+        blockStart: 0,
+        baseline: 16,
+        height: 20,
+        xOrigin: 0,
+        pmStart: 1,
+        pmEnd: 11,
+        runs: [
+          { pmStart: 1, pmEnd: 6, xOffset: 0, width: 40, sourceText: 'Hello', steps: uniformSteps('Hello', 8) },
+          { pmStart: 6, pmEnd: 11, xOffset: 40, width: 35, sourceText: 'World', steps: uniformSteps('World', 7) },
+        ],
+      },
+    ]),
+  );
+
+  it('positions the caret mid-word from the snapshot advances', () => {
+    // pm 3 = before the 3rd char ('l') → run-local offset 2 → advances[1] = 16.
+    const caret = mapPMPosToLayout({ pmPos: 3, layout, containerInlineSize: 200, storedMarks: null });
+    expect(caret.line).toBe(0);
+    expect(caret.inlineStart).toBeCloseTo(16, 3);
+  });
+
+  it('positions the caret across a run boundary', () => {
+    // Runs: 'Hello' pm 1..6, 'World' pm 6..11. pm 6 = start of the bold 'World'
+    // run → priorRuns inlineSize (40) + 0.
+    const caret = mapPMPosToLayout({ pmPos: 6, layout, containerInlineSize: 200, storedMarks: null });
+    expect(caret.inlineStart).toBeCloseTo(40, 3);
+    // pm 8 = 3rd char of 'World' ('r') → 40 + advances[1] = 40 + 14 = 54.
+    const caret2 = mapPMPosToLayout({ pmPos: 8, layout, containerInlineSize: 200, storedMarks: null });
+    expect(caret2.inlineStart).toBeCloseTo(54, 3);
+  });
+
+  it('expands selection to a word using the decoded sourceText', () => {
+    // A space-separated layout so the word boundary is real: 'Hello ' (pm 1..7)
+    // then 'World' (pm 7..12). Double-click inside 'Hello' (pm 3) selects [1, 6).
+    const spaced = decodeLayoutSnapshot(
+      buildSnapshot([
+        {
+          blockStart: 0,
+          baseline: 16,
+          height: 20,
+          xOrigin: 0,
+          pmStart: 1,
+          pmEnd: 12,
+          runs: [
+            { pmStart: 1, pmEnd: 7, xOffset: 0, width: 48, sourceText: 'Hello ', steps: uniformSteps('Hello ', 8) },
+            { pmStart: 7, pmEnd: 12, xOffset: 48, width: 35, sourceText: 'World', steps: uniformSteps('World', 7) },
+          ],
+        },
+      ]),
+    );
+    const word = expandSelectionToWord({ pmPos: 3, layout: spaced });
+    expect(word).toEqual({ from: 1, to: 6 });
   });
 });
 
