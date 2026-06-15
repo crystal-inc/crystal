@@ -78,8 +78,9 @@ pub fn draw_shape_strokes(
     eff: &EffectiveLocal,
     world_opacity: f32,
     flatten_gradients: bool,
+    anti_alias: bool,
 ) {
-    draw_shape_strokes_dashed(canvas, shape, eff, world_opacity, flatten_gradients, None);
+    draw_shape_strokes_dashed(canvas, shape, eff, world_opacity, flatten_gradients, anti_alias, None);
 }
 
 /// `draw_shape_strokes` with an optional dash pattern applied to EVERY stroke
@@ -87,12 +88,14 @@ pub fn draw_shape_strokes(
 /// (bottom-to-top, same anti-grouping rule as fills), each with its own blend
 /// mode; the opacity chain is identical to the fill pass:
 /// `skia_paint(paint, stroke.opacity, …)` × `world_opacity`.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_shape_strokes_dashed(
     canvas: &Canvas,
     shape: &Shape,
     eff: &EffectiveLocal,
     world_opacity: f32,
     flatten_gradients: bool,
+    anti_alias: bool,
     dash: Option<DashPattern>,
 ) {
     if !shape.strokes.iter().any(|s| s.visible && s.width > 0.0) {
@@ -117,7 +120,8 @@ pub fn draw_shape_strokes_dashed(
         .filter(|s| s.visible && s.width > 0.0)
     {
         let blend = skia_blend(stroke.blend_mode);
-        let mut paint = skia_paint(&stroke.paint, stroke.opacity, eff.w, eff.h, flatten_gradients);
+        let mut paint =
+            skia_paint(&stroke.paint, stroke.opacity, eff.w, eff.h, flatten_gradients, anti_alias);
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
 
         // Clone the prepared paint for this stroke's arrowheads BEFORE the
@@ -333,7 +337,7 @@ mod tests {
         let eff = EffectiveLocal::from_shape(shape);
         surface.canvas().save();
         surface.canvas().translate((shape.x, shape.y));
-        draw_shape_strokes_dashed(surface.canvas(), shape, &eff, world_opacity, false, dash);
+        draw_shape_strokes_dashed(surface.canvas(), shape, &eff, world_opacity, false, true, dash);
         surface.canvas().restore();
         surface
     }

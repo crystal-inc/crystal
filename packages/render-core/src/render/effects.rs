@@ -551,13 +551,14 @@ fn draw_backdrop_body(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, worl
         for fill in shape.fills.iter().filter(|f| f.visible) {
             // flatten_gradients = false: the backdrop pass is far-zoom-rare and
             // wants the true fill (LOD flatten is a tile-walk concern).
-            let mut paint = skia_paint(&fill.paint, fill.opacity, eff.w, eff.h, false);
+            let mut paint = skia_paint(&fill.paint, fill.opacity, eff.w, eff.h, false, true);
             paint.set_blend_mode(skia_blend(fill.blend_mode));
             paint.set_alpha_f(paint.alpha_f() * world_opacity);
             canvas.draw_path(&path, &paint);
         }
     }
-    crate::render::strokes::draw_shape_strokes(canvas, shape, eff, world_opacity, false);
+    // Backdrop pass is far-zoom-rare + screen-space — always full-fidelity (AA on).
+    crate::render::strokes::draw_shape_strokes(canvas, shape, eff, world_opacity, false, true);
 }
 
 /// The SCREEN-SPACE backdrop pass (C.6). Walks every backdrop node in `pool` (a
@@ -847,6 +848,7 @@ mod tests {
             // Seed from the test scale (no hysteresis) — matches the old raw
             // per-tile `scale >= LOD_SHADOWS` check the shadow-LOD tests rely on.
             crate::render::lod::lod_flags_for(vp.scale),
+            false, // fast_mode off — full fidelity
             None,
         );
         surface

@@ -975,6 +975,7 @@ pub fn draw_text_greeking(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         // Seed flags from the scale (no hysteresis): scale 0.1 < LOD_HIDE_TEXT
         // → greeking, exactly the behavior this golden exercises.
         lod_flags_for(viewport.scale),
+        false, // fast_mode off — rendered at rest (full fidelity)
         None,
     );
 }

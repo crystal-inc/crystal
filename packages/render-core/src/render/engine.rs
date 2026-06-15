@@ -136,6 +136,42 @@ const SCALE_STABLE_EPS: f32 = 0.005;
 /// once the user stops zooming.
 const SETTLE_FRAMES: u32 = 4;
 
+/// GIANT-TILE BOUND (B3). The maximum WORLD-UNIT span a single tile cell may
+/// cover. At extreme zoom-out the device-anchored grid makes one 512-device-px
+/// tile span `TILE_SIZE / (bake_scale·dpr)` world units — at `bake_scale` 0.05 /
+/// dpr 2 that is 5120 world units, so ONE tile's candidate set + DFS covers a
+/// huge slice of the scene → a multi-hundred-ms raster (the 40–470 ms spike).
+/// Clamping the BAKE scale to a floor so a tile never spans more than this many
+/// world units bounds the per-tile candidate count by construction (Penpot's
+/// world-anchored bounded coverage). The blit re-projects the bounded-coverage
+/// baked tiles DOWN to the live (tinier) scale, so the screen is unchanged — just
+/// composited from finer-but-fewer-candidate tiles.
+///
+/// VALUE (768): tuned on the heavy-mixed bench so the worst extreme-zoom-out settle
+/// frame stays UNDER the 16.7 ms budget (62 ms at 2048 → 12 ms at 768). A smaller
+/// span = more, cheaper tiles; 768 is the knee where the giant-tile raster is
+/// bounded without flooding the tile pool.
+///
+/// INERT AT WORKING ZOOM: the floor is `TILE_SIZE / (MAX_TILE_WORLD_SPAN · dpr)` =
+/// `512/(768·2) ≈ 0.333×` at dpr 2 — BELOW the 0.5–2× working-zoom band, so the
+/// clamp never engages at normal working zoom: `clamped_bake_scale` returns the
+/// live scale unchanged and every golden (rendered at scale 1) is byte-identical.
+const MAX_TILE_WORLD_SPAN: f32 = 768.0;
+
+/// The BAKE scale clamped so a tile cell spans at most `MAX_TILE_WORLD_SPAN` world
+/// units (B3). A tile spans `TILE_SIZE / (scale·dpr)` world units, so the floor is
+/// `scale >= TILE_SIZE / (MAX_TILE_WORLD_SPAN · dpr)`. Above the floor (working
+/// zoom) the live scale passes through unchanged; below it (extreme zoom-out) the
+/// bake scale is pinned to the floor and the blit stretches the result down. A
+/// non-positive dpr (never with a real viewport) returns the scale unchanged.
+fn clamped_bake_scale(scale: f32, dpr: f32) -> f32 {
+    if dpr <= 0.0 {
+        return scale;
+    }
+    let floor = TILE_SIZE / (MAX_TILE_WORLD_SPAN * dpr);
+    scale.max(floor)
+}
+
 /// Snap a continuous scale to its ladder band index. Used to detect a STEP
 /// crossing between `set_viewport` calls.
 ///
@@ -501,7 +537,40 @@ pub struct RenderState {
     /// LOD (no stale tiles showing the old detail). Seeded `lod_flags_for` at
     /// construction (no hysteresis on the first read), as `LodSystem` does in TS.
     lod_flags: LodFlags,
+    /// INTERACTION FAST-MODE motion latch (B1). Set TRUE by any setter that
+    /// signals an in-flight gesture — `set_viewport` when pan OR scale moved this
+    /// frame, and `set_modifier*` (a presence drag/resize/rotate/corner overlay).
+    /// `render()` reads + clears it: a frame where it was set resets
+    /// `fast_idle_frames` to 0; otherwise the counter climbs. So fast-mode is the
+    /// "moved within the last few frames" predicate, mirroring the existing
+    /// `stable_frames` settle detection but covering pan + presence too (which never
+    /// move `viewport.scale`, so `stable_frames` alone wouldn't catch them).
+    fast_motion_this_frame: bool,
+    /// Consecutive `render()` frames with NO motion latch. Reaches
+    /// `FAST_MODE_IDLE_FRAMES` → the gesture is considered settled and fast-mode
+    /// clears (the next full-fidelity bake lands). Reset to 0 on any latched motion.
+    fast_idle_frames: u32,
+    /// EXPLICIT fast-mode override from the TS shell (`set_fast_mode`). `Some(true)`
+    /// forces fast-mode on, `Some(false)` forces it off, `None` (the default) lets
+    /// the internal motion detector decide. The shell uses this to drive fast-mode
+    /// directly off its own gesture lifecycle (pointerdown→up) when it prefers an
+    /// explicit signal over the core's inferred one; left `None`, the core's
+    /// pan/zoom/presence detector is fully self-driving.
+    fast_mode_override: Option<bool>,
+    /// `interacting` from the PREVIOUS `render()` frame (B1). On the FALLING edge
+    /// (true → false: a gesture just settled) the visible tiles painted in fast-mode
+    /// hold shadow/blur/AA-free pixels, so `render` re-dirties them to re-bake at
+    /// full fidelity — WITHOUT this, a pure pan or drag (no zoom-band crossing, so no
+    /// settle reindex) would leave the degraded tiles cached indefinitely.
+    was_interacting: bool,
 }
+
+/// INTERACTION FAST-MODE settle window (B1). How many consecutive motion-free
+/// `render()` frames clear fast-mode. Mirrors `SETTLE_FRAMES` (the zoom-settle
+/// window) — at ~60 Hz this is ~67 ms after the last pan/zoom/drag tick, long
+/// enough that a continuous gesture never drops out of fast-mode between ticks,
+/// short enough that the crisp full-fidelity re-bake lands promptly on release.
+const FAST_MODE_IDLE_FRAMES: u32 = 4;
 
 impl RenderState {
     /// Construct a `RenderState` over an already-created Skia GPU context + target
@@ -594,6 +663,12 @@ impl RenderState {
             // so the first frame's tiles bake against the correct LOD — e.g. a
             // restored far-zoom-out viewport. Mirrors LodSystem.init in TS.
             lod_flags: lod_flags_for(viewport.scale),
+            // INTERACTION FAST-MODE (B1): start at rest (no motion, fully idle), so
+            // the first frame bakes at full fidelity. No explicit shell override.
+            fast_motion_this_frame: false,
+            fast_idle_frames: FAST_MODE_IDLE_FRAMES,
+            fast_mode_override: None,
+            was_interacting: false,
         }
     }
 
@@ -660,7 +735,10 @@ impl RenderState {
             // A BULK rebuilds the whole grid NOW at the live scale, so anchor the
             // bake space to it (set BEFORE reindex_grid → update_subtree_tiles reads
             // it) and sync the debounce state so the settle reindex doesn't redo it.
-            self.bake_scale = self.viewport.scale;
+            // B3: clamp so a tile never covers > MAX_TILE_WORLD_SPAN world units
+            // (bounds the per-tile candidate set at extreme zoom-out; inert at
+            // working zoom). The blit re-projects to the live scale.
+            self.bake_scale = clamped_bake_scale(self.viewport.scale, self.viewport.dpr);
             reindex_grid(self);
             self.baked_step = self.zoom_step;
             return;
@@ -785,6 +863,23 @@ impl RenderState {
     /// moving for `SETTLE_FRAMES` consecutive calls the gesture is considered
     /// settled and the next `render` sharpens the view.
     pub fn set_viewport(&mut self, x: f32, y: f32, scale: f32, w: f32, h: f32, dpr: f32) {
+        // INTERACTION FAST-MODE (B1): latch motion when pan OR zoom moved this
+        // frame. Pan never touches `viewport.scale` (so `stable_frames` wouldn't
+        // catch a pure pan), hence the separate pan compare here. The latch is read
+        // + cleared by `render`; a continuous pan/zoom keeps re-latching every frame
+        // so fast-mode holds for the whole gesture, then `fast_idle_frames` climbs
+        // to the settle window once motion stops.
+        let pan_moved = (x - self.viewport.tx).abs() > f32::EPSILON
+            || (y - self.viewport.ty).abs() > f32::EPSILON;
+        let zoom_moved = if self.viewport.scale > 0.0 && scale > 0.0 {
+            (scale / self.viewport.scale).ln().abs() >= SCALE_STABLE_EPS
+        } else {
+            (scale - self.viewport.scale).abs() >= SCALE_STABLE_EPS
+        };
+        if pan_moved || zoom_moved {
+            self.fast_motion_this_frame = true;
+        }
+
         self.viewport.tx = x;
         self.viewport.ty = y;
         self.viewport.scale = scale;
@@ -884,6 +979,9 @@ impl RenderState {
     /// drag — old tiles vacated, new tiles dirtied, children carried along (the
     /// paint walk inherits the overlay the same way).
     pub fn set_modifier(&mut self, id: u32, tx: f32, ty: f32) {
+        // FAST-MODE (B1): a presence overlay = an in-flight drag gesture. Latch
+        // motion so this frame's re-rastered tiles paint shadow/blur/AA-free.
+        self.fast_motion_this_frame = true;
         self.modifiers.set_modifier(id, tx, ty);
         update_subtree_tiles(self, id);
     }
@@ -893,6 +991,8 @@ impl RenderState {
     /// gesture runs; a translation overlay still adds on top. The subtree is
     /// re-indexed so the dirty-tile footprint follows the live box.
     pub fn set_modifier_box(&mut self, id: u32, x: f32, y: f32, w: f32, h: f32, rotation: f32) {
+        // FAST-MODE (B1): a resize/rotate/scale gesture in flight — latch motion.
+        self.fast_motion_this_frame = true;
         self.modifiers.set_box(id, x, y, w, h, rotation);
         update_subtree_tiles(self, id);
     }
@@ -902,8 +1002,26 @@ impl RenderState {
     /// don't change the shape's AABB, but the body re-rasterizes — re-index so
     /// the shape's current tiles are dirtied.
     pub fn set_modifier_corner(&mut self, id: u32, radii: [f32; 4]) {
+        // FAST-MODE (B1): a corner-radius gesture in flight — latch motion.
+        self.fast_motion_this_frame = true;
         self.modifiers.set_corner(id, radii);
         update_subtree_tiles(self, id);
+    }
+
+    /// EXPLICIT fast-mode override from the TS shell (B1). The core's internal
+    /// motion detector (pan / zoom / presence) self-drives fast-mode by default;
+    /// this lets the shell instead pin it directly off its own gesture lifecycle —
+    /// `set_fast_mode(true)` on pointerdown of a pan/zoom/drag, `set_fast_mode(false)`
+    /// on release. While an override is set it WINS over the internal detector. The
+    /// shell can return to the self-driving detector by calling `clear_fast_mode`.
+    pub fn set_fast_mode(&mut self, on: bool) {
+        self.fast_mode_override = Some(on);
+    }
+
+    /// Drop the explicit fast-mode override (B1) — return to the internal
+    /// pan/zoom/presence motion detector.
+    pub fn clear_fast_mode(&mut self) {
+        self.fast_mode_override = None;
     }
 
     /// End a gesture: clear ALL overlays (translation, box, corner — `clean()`
@@ -953,6 +1071,24 @@ impl RenderState {
         // snapshot pre-passes below fill it with ids the bake budget pushed past this
         // frame; it is drained AFTER paint (re-dirty + force Partial).
         state.deferred_bake_ids.clear();
+
+        // INTERACTION FAST-MODE (B1, Penpot `is_fast_mode()`). Read + clear the
+        // per-frame motion latch the setters raised (pan/zoom in `set_viewport`, a
+        // presence overlay in `set_modifier*`). A latched frame resets the idle
+        // counter; an idle frame climbs it. `interacting` is true while the counter
+        // is under the settle window OR an explicit shell override forces it on —
+        // so every tile this frame skips shadows/blur/AA, then the settle re-bake
+        // (interacting=false) restores full fidelity. False at rest → goldens
+        // byte-identical (a golden frame moves nothing + sets no override).
+        if state.fast_motion_this_frame {
+            state.fast_idle_frames = 0;
+        } else {
+            state.fast_idle_frames = state.fast_idle_frames.saturating_add(1);
+        }
+        state.fast_motion_this_frame = false;
+        let interacting = state
+            .fast_mode_override
+            .unwrap_or(state.fast_idle_frames < FAST_MODE_IDLE_FRAMES);
 
         // Step 1b telemetry: zero the per-frame save_layer tally BEFORE any tile
         // paints, so `saved_layer_count()` reflects exactly this frame's
@@ -1061,6 +1197,24 @@ impl RenderState {
         let (visible, interest) = visible_interest_rects(&bake_vp);
         let center = viewport_center_tile(&bake_vp);
 
+        // FAST-MODE SETTLE RE-BAKE (B1 + B2). On the FALLING edge of `interacting`
+        // (a pan/zoom/drag just stopped) the cached VISIBLE tiles hold fast-mode
+        // pixels (no shadows/blur/AA). Re-bake them at full fidelity THIS frame —
+        // but KEEP the texture (drawn at the slightly-degraded detail) and
+        // `mark_tile_dirty` so the schedule re-bakes IN PLACE, never blanking the
+        // tile (B2). A zoom-band settle ALSO triggers the reindex above (whole-grid
+        // re-bake), but a pure pan / drag never crosses a band, so this edge handler
+        // is what restores their crispness. Off-screen fast-mode tiles re-bake when
+        // they scroll back into view.
+        if state.was_interacting && !interacting {
+            for tile in visible.tiles() {
+                if state.textures.contains(tile) {
+                    state.grid.mark_tile_dirty(tile);
+                }
+            }
+        }
+        state.was_interacting = interacting;
+
         // Build (or continue) the schedule. A `Partial` continuation reuses the
         // carried iterator so no tile is painted twice.
         let mut pending = match state.pending.take() {
@@ -1124,10 +1278,17 @@ impl RenderState {
             let bake_factor = viewport.factor();
             // HELD LOD flags for this frame (updated with hysteresis just above).
             let lod = state.lod_flags;
+            // INTERACTION FAST-MODE (B1): true ONLY while a pan/zoom/drag is in
+            // flight (the `interacting` motion detector, computed at the top of
+            // `render`). Threaded into every tile raster this frame so the body
+            // paint skips shadows/blur/AA during motion, then the settle re-bake
+            // (fast_mode false) restores full fidelity. False at rest → goldens
+            // byte-identical.
+            let fast_mode = interacting;
             run_frame(&mut pending, budget_ms, clock, NODE_BATCH, |tile| {
                 paint_one_tile(
                     ctx, textures, pool, grid, modifiers, viewport, &images, &instances, fonts,
-                    &text_layouts, &effect_snapshots, lod, tile,
+                    &text_layouts, &effect_snapshots, lod, fast_mode, tile,
                 );
                 // METRICS (8a.1): one tile painted this frame (`run_frame`'s
                 // painted count — it has no return-count, so we tally per call).
@@ -1601,16 +1762,28 @@ fn update_lod_flags(state: &mut RenderState) {
     }
     state.lod_flags = next;
 
-    // A content-affecting flag flipped (shadows / gradients / greeking). Drop
-    // every cached tile texture + its bake stamp so no stale-LOD pixels survive.
-    // The render schedule unions "visible tile not cached → dirty" (same path the
-    // C.8 stale-texture invalidation relies on), so clearing the textures forces
-    // the visible region to re-bake against the new LOD this frame; an off-screen
-    // tile is likewise uncached and re-bakes when it scrolls back into view.
-    let cached: Vec<Tile> = state.bake_factors.keys().copied().collect();
-    for tile in cached {
-        state.bake_factors.remove(&tile);
-        state.textures.remove(tile);
+    // A content-affecting flag flipped (shadows / gradients / greeking). The cached
+    // tiles now show the WRONG detail level, so they must re-bake — but B2
+    // (no-flicker): a VISIBLE tile is NOT dropped (dropping ALL textures here was the
+    // worst flicker offender — a whole-screen blank on a LOD-flag flip mid-zoom).
+    // Instead a visible cached tile is KEPT (drawn at the old detail) and
+    // `mark_tile_dirty`'d so the schedule re-bakes it IN PLACE this frame; the stale
+    // pixels are overwritten, never blanked. An OFF-SCREEN tile is dropped
+    // immediately (re-bakes uncached when it scrolls back in — Penpot's "overwrite
+    // visible, drop off-screen").
+    let vp = state.viewport;
+    let cached: Vec<(Tile, f32)> = state
+        .bake_factors
+        .iter()
+        .map(|(&t, &bf)| (t, bf))
+        .collect();
+    for (tile, bf) in cached {
+        if tile_on_screen(tile, bf, &vp) {
+            state.grid.mark_tile_dirty(tile); // re-bake in place; keep the texture
+        } else {
+            state.bake_factors.remove(&tile);
+            state.textures.remove(tile);
+        }
     }
     // 8d.1: a shadows-on↔off (or solid-fill) flip changes whether an effect leaf
     // paints its shadows / gradient, so every baked effect-leaf snapshot is stale —
@@ -2619,6 +2792,34 @@ fn reindex_grid(state: &mut RenderState) {
 /// recomputed here — but `grid.remove` already dirtied their OLD tiles, and the
 /// post-frame `bake_factors` prune + the dirty re-bake clear them. Only `upserted`
 /// (still-live) ids drive this content invalidation.
+/// Whether a tile baked at `bake_factor` projects to ANY part of the current
+/// screen under the LIVE viewport (B2 — the no-flicker visible-tile guard). This
+/// is the SAME world→device projection + screen cull `blit_visible` applies (the
+/// tile's baked world rect mapped by the current factor + pan, intersected with
+/// the surface rect), so "this tile is drawn this frame" and "this tile is kept
+/// on invalidate" agree by construction. A non-positive factor (never with a real
+/// viewport) is treated as off-screen.
+fn tile_on_screen(tile: Tile, bake_factor: f32, vp: &Viewport) -> bool {
+    if bake_factor <= 0.0 {
+        return false;
+    }
+    let current_factor = vp.factor();
+    let pan_dx = vp.tx * current_factor;
+    let pan_dy = vp.ty * current_factor;
+    let (col, row) = tile;
+    let inv_bf = 1.0 / bake_factor;
+    let wx0 = col as f32 * TILE_SIZE * inv_bf;
+    let wy0 = row as f32 * TILE_SIZE * inv_bf;
+    let wx1 = (col + 1) as f32 * TILE_SIZE * inv_bf;
+    let wy1 = (row + 1) as f32 * TILE_SIZE * inv_bf;
+    let dx0 = wx0 * current_factor + pan_dx;
+    let dy0 = wy0 * current_factor + pan_dy;
+    let dx1 = wx1 * current_factor + pan_dx;
+    let dy1 = wy1 * current_factor + pan_dy;
+    // Same cull as blit_visible: drawn iff the dest rect overlaps the screen.
+    !(dx1 <= 0.0 || dy1 <= 0.0 || dx0 >= vp.surface_w || dy0 >= vp.surface_h)
+}
+
 fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32]) {
     if state.bake_factors.is_empty() || upserted.is_empty() {
         return;
@@ -2653,19 +2854,34 @@ fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32]) {
     }
 
     // Find every cached tile (at any baked factor) whose baked world footprint
-    // overlaps any touched region, then evict it from both maps so it re-bakes.
-    let stale: Vec<Tile> = state
+    // overlaps any touched region. B2 (no-flicker): a VISIBLE such tile is NOT
+    // dropped — its grid entry is already dirtied (the delta path called
+    // `update_subtree_tiles` before this), so it re-bakes IN PLACE this frame and
+    // the stale pixels are overwritten, never blanked. Only an OFF-SCREEN stale
+    // tile is removed immediately (freeing it costs nothing visible; it re-bakes
+    // when it scrolls back in). This is Penpot's "overwrite changed tiles, never
+    // clear a visible one."
+    let vp = state.viewport;
+    let overlapping: Vec<(Tile, f32)> = state
         .bake_factors
         .iter()
         .filter(|(&tile, &bf)| {
             let tile_world = tile_baked_world_rect(tile, bf);
             regions.iter().any(|r| bounds_overlap(&tile_world, r))
         })
-        .map(|(&tile, _)| tile)
+        .map(|(&tile, &bf)| (tile, bf))
         .collect();
-    for tile in stale {
-        state.bake_factors.remove(&tile);
-        state.textures.remove(tile);
+    for (tile, bf) in overlapping {
+        if tile_on_screen(tile, bf, &vp) {
+            // Visible → keep the texture (drawn stale) + re-bake in place. The grid
+            // entry was dirtied by `update_subtree_tiles` already; marking it
+            // explicitly is belt-and-suspenders so a tile whose only shape left the
+            // pool (no `update_subtree_tiles` re-dirty) still re-bakes here.
+            state.grid.mark_tile_dirty(tile);
+        } else {
+            state.bake_factors.remove(&tile);
+            state.textures.remove(tile);
+        }
     }
 }
 
@@ -2689,8 +2905,11 @@ fn start_settle_reindex(state: &mut RenderState) {
     // run — each `run_settle_reindex_slice` → `update_subtree_tiles` indexes at
     // `bake_scale`, so the rebuilt grid lands in the NEW band's tile space. The old
     // `bake_factors` textures keep their old factor and the stretch-blit keeps the
-    // screen filled until the new-band tiles bake in.
-    state.bake_scale = state.viewport.scale;
+    // screen filled until the new-band tiles bake in. B3: clamp the bake scale to
+    // the giant-tile floor so an extreme-zoom-out settle re-bakes BOUNDED-coverage
+    // tiles (the blit stretches them down to the live scale) instead of a few
+    // scene-spanning monsters.
+    state.bake_scale = clamped_bake_scale(state.viewport.scale, state.viewport.dpr);
     let roots = state.pool.roots().to_vec();
     state.reindex_cursor = Some(ReindexCursor { roots, next: 0 });
 }
@@ -2825,6 +3044,7 @@ fn paint_one_tile(
     text_layout: &dyn TextLayoutProvider,
     effect_snapshots: &dyn EffectSnapshotProvider,
     lod: LodFlags,
+    fast_mode: bool,
     tile: Tile,
 ) {
     // METRICS (8a.1): classify this scheduled tile BEFORE the (re)bake. A tile
@@ -2888,6 +3108,7 @@ fn paint_one_tile(
             text_layout,
             effect_snapshots,
             lod,
+            fast_mode,
             Some(&relevant),
         );
     }
@@ -3460,5 +3681,131 @@ mod culling_tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod interaction_tests {
+    //! Pure (non-GPU) coverage for the B1/B2/B3 interaction fast-paths:
+    //!   * B3 — `clamped_bake_scale` bounds a tile's world coverage at extreme
+    //!     zoom-out and is INERT at working zoom (so goldens stay byte-identical).
+    //!   * B2 — `tile_on_screen` classifies a tile against the live viewport with
+    //!     the SAME projection `blit_visible` uses (so "drawn this frame" and "kept
+    //!     on invalidate" agree).
+
+    use super::{clamped_bake_scale, tile_on_screen, Viewport, MAX_TILE_WORLD_SPAN};
+    use crate::tiles::grid::TILE_SIZE;
+
+    fn vp(scale: f32, tx: f32, ty: f32, dpr: f32) -> Viewport {
+        Viewport {
+            tx,
+            ty,
+            scale,
+            dpr,
+            surface_w: 1600.0,
+            surface_h: 1000.0,
+        }
+    }
+
+    // ── B3: giant-tile bound ─────────────────────────────────────────────────
+
+    /// The clamped bake scale must keep a tile's world span at or under
+    /// `MAX_TILE_WORLD_SPAN` at ANY zoom-out (including the bench's extreme 0.05).
+    /// A tile spans `TILE_SIZE / (scale·dpr)` world units.
+    #[test]
+    fn clamped_bake_scale_bounds_tile_world_span() {
+        for &dpr in &[1.0f32, 2.0] {
+            for &scale in &[0.05f32, 0.01, 0.0008, 0.2, 0.35] {
+                let baked = clamped_bake_scale(scale, dpr);
+                let world_span = TILE_SIZE / (baked * dpr);
+                assert!(
+                    world_span <= MAX_TILE_WORLD_SPAN + 1e-3,
+                    "tile world span {world_span} exceeds the bound \
+                     {MAX_TILE_WORLD_SPAN} (scale {scale}, dpr {dpr}, baked {baked})"
+                );
+                // The clamp never INCREASES detail beyond the live scale (it only
+                // raises a too-small scale to the floor).
+                assert!(baked >= scale, "clamp must not lower the scale");
+            }
+        }
+    }
+
+    /// INERT at working zoom — `clamped_bake_scale` returns the live scale
+    /// unchanged at any scale at/above the floor, so the bake space (and every
+    /// golden rendered at scale 1) is untouched. The floor is well below the 0.5–2×
+    /// working-zoom band at the production dpr (≥1), so normal zoom never clamps.
+    #[test]
+    fn clamped_bake_scale_inert_at_working_zoom() {
+        for &dpr in &[1.0f32, 2.0] {
+            let floor = TILE_SIZE / (MAX_TILE_WORLD_SPAN * dpr);
+            // The full working-zoom band (1×–4×) is above the floor at any dpr ≥ 1
+            // (floor ≤ 0.667 at dpr 1, ≤ 0.333 at dpr 2) → passes through unchanged.
+            for &scale in &[1.0f32, 2.0, 4.0] {
+                assert_eq!(
+                    clamped_bake_scale(scale, dpr),
+                    scale,
+                    "clamp must be a no-op at working zoom (scale {scale}, dpr {dpr})"
+                );
+            }
+            // A scale at the floor passes through unchanged; one just below is raised.
+            assert_eq!(clamped_bake_scale(floor, dpr), floor);
+            assert_eq!(
+                clamped_bake_scale(floor * 0.5, dpr),
+                floor,
+                "a scale below the floor is raised to it (dpr {dpr})"
+            );
+        }
+    }
+
+    // ── B2: visible-tile classification ──────────────────────────────────────
+
+    /// `tile_on_screen` must agree with the blit's cull: a tile whose projected
+    /// device rect overlaps the surface is on-screen; one fully past the surface is
+    /// off-screen. The tile (0,0) baked at the live factor sits at the top-left.
+    #[test]
+    fn tile_on_screen_matches_blit_cull() {
+        let v = vp(1.0, 0.0, 0.0, 1.0);
+        let bf = v.factor();
+        // (0,0) at the origin is on-screen.
+        assert!(tile_on_screen((0, 0), bf, &v), "origin tile is on-screen");
+        // A tile far to the right (beyond surface_w / TILE_SIZE columns) is off.
+        let far_col = (v.surface_w / TILE_SIZE).ceil() as i32 + 4;
+        assert!(
+            !tile_on_screen((far_col, 0), bf, &v),
+            "a tile past the right edge is off-screen"
+        );
+        // A negative-column tile fully left of the screen is off.
+        assert!(
+            !tile_on_screen((-4, 0), bf, &v),
+            "a tile fully left of the screen is off-screen"
+        );
+    }
+
+    /// A pan brings an off-screen tile on-screen — `tile_on_screen` tracks the
+    /// LIVE pan (the no-flicker guard must follow the camera so a tile scrolled
+    /// into view is treated as visible and kept on invalidate).
+    #[test]
+    fn tile_on_screen_follows_pan() {
+        let bf = 1.0;
+        // Tile at column 4 (device x ∈ [2048, 2560]) is fully past the 1600-wide
+        // surface at pan 0 → off-screen.
+        let no_pan = vp(1.0, 0.0, 0.0, 1.0);
+        assert!(!tile_on_screen((4, 0), bf, &no_pan));
+        // Pan left by 700 world units (factor 1) shifts content +(-700) device px:
+        // pan_dx = tx·factor = -700, so tile 4 now spans device x ∈ [1348, 1860],
+        // overlapping the 1600-wide surface → on-screen.
+        let panned = vp(1.0, -700.0, 0.0, 1.0);
+        assert!(
+            tile_on_screen((4, 0), bf, &panned),
+            "a pan that scrolls a tile into view marks it on-screen"
+        );
+    }
+
+    /// A non-positive factor is treated as off-screen (degenerate guard).
+    #[test]
+    fn tile_on_screen_guards_bad_factor() {
+        let v = vp(1.0, 0.0, 0.0, 1.0);
+        assert!(!tile_on_screen((0, 0), 0.0, &v));
+        assert!(!tile_on_screen((0, 0), -1.0, &v));
     }
 }
