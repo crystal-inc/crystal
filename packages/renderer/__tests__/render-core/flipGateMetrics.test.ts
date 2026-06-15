@@ -138,6 +138,28 @@ describe('pacingStats — Partial carve-out', () => {
     const p = pacingStats([frame(20, 0), frame(20, 0)], 33.4);
     expect(p.onTimeRatio).toBe(1); // both under 33.4
   });
+
+  describe('B#7 — Partial-frame ceilings', () => {
+    it('reports the worst (max) Partial-frame inter-frame delta', () => {
+      const p = pacingStats([
+        frame(40, 1),
+        frame(18, 1),
+        frame(120, 1), // worst Partial frame
+        frame(8, 0),
+      ]);
+      expect(p.maxPartialDeltaMs).toBe(120);
+    });
+
+    it('reports 0 maxPartialDeltaMs when there are no Partial frames', () => {
+      const p = pacingStats([frame(10, 0), frame(8, null)]);
+      expect(p.maxPartialDeltaMs).toBe(0);
+    });
+
+    it('partialRatio still reflects the carve-out fraction', () => {
+      const p = pacingStats([frame(40, 1), frame(40, 1), frame(8, 0)]);
+      expect(p.partialRatio).toBeCloseTo(2 / 3, 5);
+    });
+  });
 });
 
 describe('loafStats', () => {
@@ -293,23 +315,88 @@ describe('assembleScorecard', () => {
     expect(card.pacing.pass).toBe(false);
   });
 
-  it('does NOT fail pacing for a high Partial ratio (carve-out)', () => {
-    // 95 Partial + 5 on-time Full frames → pacedFrames = 5, all on-time.
-    const mostlyPartial: FrameSample[] = [
-      ...Array.from({ length: 95 }, () => ({ deltaMs: 40, frameType: 1, instanceRebakes: 0 })),
-      ...Array.from({ length: 5 }, () => ({ deltaMs: 8, frameType: 0, instanceRebakes: 0 })),
+  it('tolerates a MODERATE Partial ratio of short Partial frames (legit timeslice)', () => {
+    // 40 short Partial (each well under budget) + 60 on-time Full frames →
+    // partialRatio = 0.4 (under the ceiling) and no Partial frame is janky-long.
+    const moderatePartial: FrameSample[] = [
+      ...Array.from({ length: 40 }, () => ({ deltaMs: 12, frameType: 1, instanceRebakes: 0 })),
+      ...Array.from({ length: 60 }, () => ({ deltaMs: 8, frameType: 0, instanceRebakes: 0 })),
     ];
     const card = assembleScorecard({
       caretLatencies: [5],
       caretFirstFrameCorrect: true,
       gestureLatencies: [],
-      frames: mostlyPartial,
+      frames: moderatePartial,
       loaf: [],
       idleFrames: 0,
       imePaths: okIme,
     });
-    expect(card.pacing.stats.partialRatio).toBeCloseTo(0.95, 5);
+    expect(card.pacing.stats.partialRatio).toBeCloseTo(0.4, 5);
     expect(card.pacing.pass).toBe(true);
+  });
+
+  describe('B#7 — Partial-ratio ceiling + Partial-frame max-delta gate', () => {
+    it('FAILS pacing when the run is mostly Partial during interaction', () => {
+      // 95 Partial + 5 on-time Full frames. The old carve-out exempted ALL
+      // Partial frames so this passed — but a 95%-Partial run IS jank (the
+      // renderer never finished a frame during interaction). The ceiling FAILS it.
+      const mostlyPartial: FrameSample[] = [
+        ...Array.from({ length: 95 }, () => ({ deltaMs: 12, frameType: 1, instanceRebakes: 0 })),
+        ...Array.from({ length: 5 }, () => ({ deltaMs: 8, frameType: 0, instanceRebakes: 0 })),
+      ];
+      const card = assembleScorecard({
+        caretLatencies: [5],
+        caretFirstFrameCorrect: true,
+        gestureLatencies: [],
+        frames: mostlyPartial,
+        loaf: [],
+        idleFrames: 0,
+        imePaths: okIme,
+      });
+      expect(card.pacing.stats.partialRatio).toBeCloseTo(0.95, 5);
+      expect(card.pacing.pass).toBe(false); // ceiling exceeded
+    });
+
+    it('FAILS pacing when a Partial frame is perceptibly long (40ms+) even at a low ratio', () => {
+      // Only 2 Partial frames (ratio 0.02, well under the ceiling) but one is a
+      // 50ms Partial frame — perceptible jank. A long Partial frame fails the gate.
+      const longPartial: FrameSample[] = [
+        ...Array.from({ length: 97 }, () => ({ deltaMs: 8, frameType: 0, instanceRebakes: 0 })),
+        { deltaMs: 14, frameType: 1, instanceRebakes: 0 },
+        { deltaMs: 50, frameType: 1, instanceRebakes: 0 }, // janky Partial frame
+      ];
+      const card = assembleScorecard({
+        caretLatencies: [5],
+        caretFirstFrameCorrect: true,
+        gestureLatencies: [],
+        frames: longPartial,
+        loaf: [],
+        idleFrames: 0,
+        imePaths: okIme,
+      });
+      expect(card.pacing.stats.partialRatio).toBeLessThan(0.05);
+      expect(card.pacing.stats.maxPartialDeltaMs).toBe(50);
+      expect(card.pacing.pass).toBe(false); // max-delta gate
+    });
+
+    it('the partial-ratio + max-delta gates are surfaced on the pacing axis', () => {
+      const okPartial: FrameSample[] = [
+        ...Array.from({ length: 20 }, () => ({ deltaMs: 12, frameType: 1, instanceRebakes: 0 })),
+        ...Array.from({ length: 80 }, () => ({ deltaMs: 8, frameType: 0, instanceRebakes: 0 })),
+      ];
+      const card = assembleScorecard({
+        caretLatencies: [5],
+        caretFirstFrameCorrect: true,
+        gestureLatencies: [],
+        frames: okPartial,
+        loaf: [],
+        idleFrames: 0,
+        imePaths: okIme,
+      });
+      expect(card.pacing.partialRatioCeiling).toBeGreaterThan(0);
+      expect(card.pacing.partialMaxDeltaGateMs).toBeGreaterThan(0);
+      expect(card.pacing.pass).toBe(true);
+    });
   });
 
   it('fails the ime axis when any path fails', () => {

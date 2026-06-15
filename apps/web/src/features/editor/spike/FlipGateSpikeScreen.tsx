@@ -756,7 +756,7 @@ export function FlipGateSpikeScreen() {
             {axisRow(
               '4 — frame-pacing',
               card.pacing.pass,
-              `${(card.pacing.stats.onTimeRatio * 100).toFixed(1)}% <16.7ms (gate ${(card.pacing.passRatioGate * 100).toFixed(0)}%); partial=${(card.pacing.stats.partialRatio * 100).toFixed(1)}%; LoAF ${card.pacing.loaf.count}; idle ${card.pacing.idleFrames}; maxRebakes ${card.pacing.stats.maxInstanceRebakes}`,
+              `${(card.pacing.stats.onTimeRatio * 100).toFixed(1)}% <16.7ms (gate ${(card.pacing.passRatioGate * 100).toFixed(0)}%); partial=${(card.pacing.stats.partialRatio * 100).toFixed(1)}% (ceiling ${(card.pacing.partialRatioCeiling * 100).toFixed(0)}%); maxPartialΔ=${card.pacing.stats.maxPartialDeltaMs.toFixed(1)}ms (gate <${card.pacing.partialMaxDeltaGateMs}ms); LoAF ${card.pacing.loaf.count}; idle ${card.pacing.idleFrames}; maxRebakes ${card.pacing.stats.maxInstanceRebakes}`,
             )}
             {axisRow(
               card.ime.glyphCorrectnessAsserted ? '3 — IME (glyph-verified)' : '3 — IME (pipeline only)',

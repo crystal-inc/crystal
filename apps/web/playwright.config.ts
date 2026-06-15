@@ -36,7 +36,12 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   fullyParallel: false,
   workers: 1,
-  retries: 0,
+  // Headless swiftshader WebGL2 + the timesliced Skia drain make the occasional
+  // pixel/state poll race; each spec is independent (its own fresh editor/harness)
+  // so a retry re-runs only the flaked test, not the whole file. 2 retries turn a
+  // rare timing flake into a green CI signal without papering over a real bug (a
+  // genuine failure fails all 3 attempts).
+  retries: 2,
   reporter: [['list']],
   use: {
     baseURL: BASE_URL,

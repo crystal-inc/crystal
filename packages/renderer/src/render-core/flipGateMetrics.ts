@@ -49,6 +49,27 @@ export const CARET_P95_GATE_MS = 20;
 export const PACING_PASS_RATIO = 0.95;
 
 /**
+ * B#7 — Partial-ratio ceiling. The Partial carve-out (a Partial frame is
+ * timesliced work CONTINUING, not a dropped frame) is correct in isolation, but
+ * exempting ALL Partial frames means a run that's mostly Partial DURING
+ * interaction sails through pacing — even though the renderer never actually
+ * finished a frame for the user. A run whose Partial fraction exceeds this
+ * ceiling FAILS pacing: the carve-out is for the occasional tail of a timeslice,
+ * not for a renderer that spends the whole interaction never reaching Full.
+ */
+export const PACING_PARTIAL_RATIO_CEILING = 0.5;
+
+/**
+ * B#7 — Partial-frame max-delta gate. A SINGLE Partial frame whose inter-frame
+ * delta is at/over this is perceptible jank regardless of the overall ratio: a
+ * 40ms+ frame is a visible hitch even if it's "legitimately" a long timeslice.
+ * The carve-out keeps it out of the on-time %, but the worst Partial-frame delta
+ * is gated separately so a low-ratio-but-janky run can't pass. 40ms ≈ 2.4 missed
+ * 60fps budgets — the threshold above which a single frame reads as a stutter.
+ */
+export const PACING_PARTIAL_MAX_DELTA_MS = 40;
+
+/**
  * The percentile of a sorted-ascending numeric sample, by the
  * nearest-rank method (Excel `PERCENTILE.INC` style, linear interpolation
  * between ranks). `p` is in [0, 1]. Returns `0` for an empty sample.
@@ -127,6 +148,13 @@ export interface PacingStats {
   onTimeRatio: number;
   /** p50/p95/p99 of the paced (non-Partial) inter-frame deltas (ms). */
   deltaStats: LatencyStats;
+  /**
+   * B#7 — the worst (max) inter-frame delta among the carved-out Partial frames
+   * (ms; `0` when there are no Partial frames). A long Partial frame is
+   * perceptible jank even though it's excluded from the on-time %, so this is
+   * gated separately against {@link PACING_PARTIAL_MAX_DELTA_MS}.
+   */
+  maxPartialDeltaMs: number;
   /** Max `instanceRebakes` seen on any single frame (cache-thrash signal). */
   maxInstanceRebakes: number;
   /** Total `instanceRebakes` across all sampled frames. */
@@ -153,13 +181,17 @@ export function pacingStats(
   let onTime = 0;
   let maxRebakes = 0;
   let totalRebakes = 0;
+  let maxPartialDelta = 0;
   const pacedDeltas: number[] = [];
   for (const s of samples) {
     if (s.instanceRebakes > maxRebakes) maxRebakes = s.instanceRebakes;
     totalRebakes += s.instanceRebakes;
     if (s.frameType === 1) {
-      // Partial — carve out: not a paced frame, not on-time, not dropped.
+      // Partial — carve out: not a paced frame, not on-time, not dropped. We
+      // still track the worst Partial delta (B#7) so a long Partial frame is
+      // gated even though it's excluded from the on-time %.
       partial++;
+      if (s.deltaMs > maxPartialDelta) maxPartialDelta = s.deltaMs;
       continue;
     }
     pacedDeltas.push(s.deltaMs);
@@ -176,6 +208,7 @@ export function pacingStats(
     // there's no evidence of jank to fail on.
     onTimeRatio: paced > 0 ? onTime / paced : 1,
     deltaStats: latencyStats(pacedDeltas),
+    maxPartialDeltaMs: maxPartialDelta,
     maxInstanceRebakes: maxRebakes,
     totalInstanceRebakes: totalRebakes,
   };
@@ -298,6 +331,10 @@ export interface FlipGateScorecard {
     /** Frames produced over the idle window — must be 0. */
     idleFrames: number;
     passRatioGate: number;
+    /** B#7 — the Partial-fraction ceiling the run's `partialRatio` is gated against. */
+    partialRatioCeiling: number;
+    /** B#7 — the max-delta (ms) any single Partial frame is gated against. */
+    partialMaxDeltaGateMs: number;
   };
   /** Axis 3 — IME functional matrix. */
   ime: ImeAxisResult;
@@ -324,7 +361,9 @@ export interface ScorecardInput {
  * its threshold:
  *   - caret: p95 < {@link CARET_P95_GATE_MS} AND first-frame correct.
  *   - pacing: on-time ratio ≥ {@link PACING_PASS_RATIO} (Partial carved out) AND
- *     idle frames === 0.
+ *     idle frames === 0 AND (B#7) Partial ratio ≤
+ *     {@link PACING_PARTIAL_RATIO_CEILING} AND worst Partial-frame delta &lt;
+ *     {@link PACING_PARTIAL_MAX_DELTA_MS}.
  *   - ime: every path passed.
  * The top-level `pass` is the AND of all three.
  */
@@ -341,7 +380,12 @@ export function assembleScorecard(input: ScorecardInput): FlipGateScorecard {
   const pacingPass =
     pacing.pacedFrames > 0 &&
     pacing.onTimeRatio >= PACING_PASS_RATIO &&
-    input.idleFrames === 0;
+    input.idleFrames === 0 &&
+    // B#7 — the Partial carve-out can't be a blanket exemption: a mostly-Partial
+    // interaction (the renderer never reaching Full) and a single perceptibly-long
+    // Partial frame are both jank the on-time % alone wouldn't catch.
+    pacing.partialRatio <= PACING_PARTIAL_RATIO_CEILING &&
+    pacing.maxPartialDeltaMs < PACING_PARTIAL_MAX_DELTA_MS;
 
   const ime = imeAxis(input.imePaths);
 
@@ -359,6 +403,8 @@ export function assembleScorecard(input: ScorecardInput): FlipGateScorecard {
       loaf: loafStats(input.loaf),
       idleFrames: input.idleFrames,
       passRatioGate: PACING_PASS_RATIO,
+      partialRatioCeiling: PACING_PARTIAL_RATIO_CEILING,
+      partialMaxDeltaGateMs: PACING_PARTIAL_MAX_DELTA_MS,
     },
     ime,
     pass: caretPass && pacingPass && ime.pass,
