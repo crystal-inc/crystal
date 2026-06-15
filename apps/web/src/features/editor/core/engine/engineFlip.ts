@@ -1,17 +1,17 @@
 /**
  * THE FLIP FLAG (Task 9b.9 seam → wired into the production editor in 9e.1).
  *
- * Selects the live canvas renderer: the PixiJS `CanvasEngine` (default) or the
- * forked `RenderCoreCanvasEngine` (Skia/Rust/WASM via render-core). The env flag
- * `VITE_RENDER_CORE=1` is the DEFAULT source; a RUNTIME override (URL param /
- * localStorage) wins over it so the rollout/retire stages have an instant
- * kill-switch without a rebuild.
+ * Selects the live canvas renderer: the forked `RenderCoreCanvasEngine`
+ * (Skia/Rust/WASM via render-core — the DEFAULT since the phase-9 flip) or the
+ * legacy PixiJS `CanvasEngine`. A RUNTIME override (URL param / localStorage) and
+ * an explicit `VITE_RENDER_CORE=0` build opt-out both fall back to PixiJS — the
+ * instant kill-switch the rollout/retire stages rely on without a rebuild.
  *
  * Resolution precedence (first match wins):
  *   1. `?renderer=pixi` | `?renderer=render-core`  (URL param — convenience + kill-switch)
  *   2. `localStorage['renderer']` = same values     (sticky per-browser override)
- *   3. `VITE_RENDER_CORE === '1'`                    (build-time default)
- *   4. PixiJS                                        (the fallback default — OFF)
+ *   3. `VITE_RENDER_CORE === '0'` → PixiJS           (explicit build opt-out / kill-switch)
+ *   4. render-core                                   (the default — THE FLIP)
  */
 
 export type CanvasBackend = 'pixi' | 'render-core';
@@ -52,14 +52,15 @@ function readStorageOverride(): CanvasBackend | null {
 
 /**
  * The effective canvas backend for THIS load. The runtime override (URL param,
- * then localStorage) wins over the build flag — so a `?renderer=pixi` instantly
- * forces PixiJS even on a `VITE_RENDER_CORE=1` build (the kill-switch), and a
- * `?renderer=render-core` opts in without rebuilding. Default stays PixiJS.
+ * then localStorage) wins over the build flag — so `?renderer=pixi` instantly
+ * forces PixiJS (the kill-switch) and `?renderer=render-core` forces the fork.
+ * With no override, render-core is the DEFAULT (the flip); only an explicit
+ * `VITE_RENDER_CORE=0` build falls back to PixiJS.
  */
 export function resolveCanvasBackend(): CanvasBackend {
   const override = readUrlOverride() ?? readStorageOverride();
   if (override) return override;
-  return import.meta.env.VITE_RENDER_CORE === '1' ? 'render-core' : 'pixi';
+  return import.meta.env.VITE_RENDER_CORE === '0' ? 'pixi' : 'render-core';
 }
 
 /**
