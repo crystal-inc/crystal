@@ -94,7 +94,20 @@ describe('useCanvasEngine — flip branch', () => {
     window.history.replaceState({}, '', '/');
   });
 
-  it('builds the PixiJS engine with the real provider when the flag is OFF (default)', () => {
+  it('builds the render-core fork with the real provider by DEFAULT (the flip — no override)', async () => {
+    mountWithContainer();
+    expect(loadRenderCore).toHaveBeenCalledTimes(1);
+    expect(createEngine).not.toHaveBeenCalled();
+    await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledTimes(1));
+    expect(forkInit).toHaveBeenCalledWith(
+      expect.any(HTMLElement),
+      realStateProvider,
+      presenceProvider,
+    );
+  });
+
+  it('builds the PixiJS engine when VITE_RENDER_CORE=0 (explicit build opt-out)', () => {
+    vi.stubEnv('VITE_RENDER_CORE', '0');
     mountWithContainer();
     expect(createEngine).toHaveBeenCalledTimes(1);
     expect(createRenderCoreEngine).not.toHaveBeenCalled();
@@ -106,7 +119,7 @@ describe('useCanvasEngine — flip branch', () => {
     );
   });
 
-  it('builds the render-core fork with the REAL provider when the flag is ON', async () => {
+  it('builds the render-core fork with the REAL provider when the flag is explicitly ON', async () => {
     vi.stubEnv('VITE_RENDER_CORE', '1');
     mountWithContainer();
 
