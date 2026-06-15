@@ -341,6 +341,23 @@ pub struct RenderState {
     /// reindexes (rebuilds the grid at the live `zoom_step`) only when the zoom has
     /// settled AND `zoom_step != baked_step`, then advances this to match.
     baked_step: usize,
+    /// The EXACT scale the grid is currently INDEXED at + every cached tile is
+    /// BAKED at — the single tile-space anchor (the "bake scale"). It is held
+    /// STABLE across a continuous zoom sweep: `set_viewport` moves the live
+    /// `viewport.scale` every frame, but the grid stays indexed at `bake_scale`
+    /// until the zoom SETTLES into a new band (or a BULK delta lands), at which
+    /// point the settle reindex advances `bake_scale` to the new live scale.
+    ///
+    /// LOAD-BEARING (high-zoom culling fix): the schedule's visible-tile range,
+    /// the per-tile paint transform, the grid's tile assignment, and the eviction
+    /// center MUST all be computed at THIS scale — never the live continuous
+    /// `viewport.scale`. If the schedule/paint used the live scale while the grid
+    /// sat at `bake_scale`, a freshly-scheduled live-factor tile would look up an
+    /// EMPTY bucket in the bake-factor grid and paint nothing — in-view content
+    /// disappears at any zoom that hasn't settled. Only the COMPOSE blit consumes
+    /// the live scale: it projects each baked tile's world rect to the current
+    /// device rect, stretching the stable bake-scale tiles to the continuous zoom.
+    bake_scale: f32,
     /// Ids currently indexed in the grid. Lets a re-index detect REMOVALS (an id
     /// that was tracked but is no longer in the pool) so its vacated tiles get
     /// dirtied — the grid has no id iterator of its own.
@@ -510,6 +527,10 @@ impl RenderState {
             last_scale: viewport.scale,
             stable_frames: 0,
             baked_step: zoom_step(viewport.scale),
+            // The grid is indexed at the initial viewport scale on the first
+            // `apply_deltas` (BULK), so seed the bake anchor to match. It only
+            // moves on a settle reindex / BULK thereafter.
+            bake_scale: viewport.scale,
             tracked_ids: std::collections::HashSet::new(),
             viewport,
             pending: None,
@@ -597,10 +618,11 @@ impl RenderState {
             // two render frames while a multi-frame reindex is mid-flight, so
             // this is not redundant with the intra-frame serialization.
             self.reindex_cursor = None;
+            // A BULK rebuilds the whole grid NOW at the live scale, so anchor the
+            // bake space to it (set BEFORE reindex_grid → update_subtree_tiles reads
+            // it) and sync the debounce state so the settle reindex doesn't redo it.
+            self.bake_scale = self.viewport.scale;
             reindex_grid(self);
-            // The rebuild indexes at the LIVE viewport scale, so the grid is
-            // now baked at the current band — sync the debounce state so the
-            // settle reindex in `render` doesn't redo it.
             self.baked_step = self.zoom_step;
             return;
         }
@@ -734,8 +756,10 @@ impl RenderState {
         self.zoom_step = zoom_step(scale);
 
         // Keep the texture pool's eviction origin at the viewport center tile
-        // so a pan sheds the now-farthest tiles.
-        let center = viewport_center_tile(&self.viewport);
+        // so a pan sheds the now-farthest tiles. Computed in BAKE space (the tile
+        // coordinates the pool actually keys on), not the live continuous scale —
+        // otherwise a zoom would mis-locate the center and shed on-screen tiles.
+        let center = viewport_center_tile(&self.bake_viewport());
         self.textures.set_viewport_center(center);
 
         // Scale-stability counter (debounce). Scale-invariant comparison via the
@@ -853,6 +877,22 @@ impl RenderState {
         }
     }
 
+    /// The TILE-SPACE viewport: the live viewport with its `scale` REPLACED by the
+    /// stable `bake_scale` (the scale the grid is indexed at + tiles are baked at).
+    /// Every tile-space query — the visible/interest schedule, the eviction center,
+    /// the subtree indexer, and the per-tile paint transform — runs against THIS
+    /// viewport so they all agree on tile coordinates regardless of the live
+    /// continuous zoom. Pan / dpr / surface size are the LIVE values (pan only
+    /// changes WHICH baked tiles are visible; it never re-assigns a tile). Only the
+    /// COMPOSE blit uses the live `self.viewport` (it stretches baked tiles to the
+    /// continuous scale). Keeping these two apart is the high-zoom culling fix.
+    fn bake_viewport(&self) -> Viewport {
+        Viewport {
+            scale: self.bake_scale,
+            ..self.viewport
+        }
+    }
+
     /// Run one timesliced frame: schedule dirty/visible-uncached tiles, paint as
     /// many as the budget allows into per-tile GPU surfaces, then blit every
     /// visible tile onto the screen. Returns [`FrameType::Full`] (schedule drained)
@@ -966,8 +1006,16 @@ impl RenderState {
         // pre-passes' "bake once, blit per tile" shape.
         let effect_snapshot_images = bake_effect_leaves(state);
 
-        let (visible, interest) = visible_interest_rects(&state.viewport);
-        let center = viewport_center_tile(&state.viewport);
+        // The schedule + paint operate in BAKE tile space (the stable scale the
+        // grid is indexed at), NOT the live continuous scale — so a scheduled tile's
+        // coordinate always matches the grid bucket the indexer filled. Using the
+        // live scale here was the high-zoom culling bug: a zoomed-in visible-tile
+        // range pointed at empty bake-space buckets → freshly-scheduled tiles
+        // painted nothing → in-view content vanished. The blit (live `self.viewport`)
+        // stretches these baked tiles to the continuous zoom.
+        let bake_vp = state.bake_viewport();
+        let (visible, interest) = visible_interest_rects(&bake_vp);
+        let center = viewport_center_tile(&bake_vp);
 
         // Build (or continue) the schedule. A `Partial` continuation reuses the
         // carried iterator so no tile is painted twice.
@@ -1011,7 +1059,10 @@ impl RenderState {
             let pool = &state.pool;
             let grid = &state.grid;
             let modifiers = &state.modifiers;
-            let viewport = &state.viewport;
+            // Paint each tile in BAKE space — same scale the grid indexed it at, so
+            // the tile-local transform lands the content exactly where the bucket
+            // says it lives. The compose blit re-projects to the live viewport.
+            let viewport = &bake_vp;
             let bake_factors = &mut state.bake_factors;
             // Read-only decoded-asset provider for this frame (the pre-pass
             // already decoded everything referenced).
@@ -1338,7 +1389,8 @@ impl RenderState {
     /// CURRENT viewport's visible range — used to assert visible tiles are NOT
     /// evicted by the cross-pool policy (they're excluded from the cold set).
     pub fn visible_cached_tile_count(&self) -> usize {
-        let (visible, _) = visible_interest_rects(&self.viewport);
+        // BAKE space — `bake_factors` keys are bake-space tile coordinates.
+        let (visible, _) = visible_interest_rects(&self.bake_viewport());
         self.bake_factors
             .keys()
             .filter(|t| visible.contains(**t))
@@ -1614,9 +1666,13 @@ fn decode_referenced_assets(state: &mut RenderState) -> Vec<DeferredDecode> {
     // is never sampled this frame, so uploading it would just churn against the
     // cross-pool eviction. The interest ring is included so a freshly-scrolled-in
     // image is uploaded one ring early (no first-paint miss).
-    let (_visible, interest) = visible_interest_rects(&state.viewport);
-    let scale = state.viewport.scale;
-    let dpr = state.viewport.dpr;
+    // Visibility is computed in BAKE space (the tile space the schedule + grid use)
+    // so an asset whose node WILL paint into a scheduled tile is decoded this frame
+    // — using the live scale here would mis-classify nodes at any unsettled zoom.
+    let bake_vp = state.bake_viewport();
+    let (_visible, interest) = visible_interest_rects(&bake_vp);
+    let scale = bake_vp.scale;
+    let dpr = bake_vp.dpr;
     let mut footprints: AssetFootprints = AssetFootprints::new();
     // Iterate ONLY the image-node bucket (O(nodes-per-kind), not O(scene)): the working set is the
     // scene's image nodes, never the whole pool. Collected first so the immutable
@@ -1948,8 +2004,10 @@ fn snapshot_referenced_variants(
     // instance — an off-screen instance's snapshot isn't sampled this frame, so
     // baking it would just be re-evicted. A cold cached snapshot stays in the pool
     // (un-stamped, ages out under pressure) until an instance scrolls on-screen.
-    let (_, interest) = visible_interest_rects(&state.viewport);
-    let scale = state.viewport.scale;
+    // BAKE space (matches the schedule's visible range, see decode pre-pass).
+    let bake_vp = state.bake_viewport();
+    let (_, interest) = visible_interest_rects(&bake_vp);
+    let scale = bake_vp.scale;
     // Iterate ONLY the instance-node bucket (O(nodes-per-kind), not O(scene)) — same working set as
     // `referenced_variant_ids`, gated to the visible/interest ring here.
     let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
@@ -2128,8 +2186,13 @@ fn bake_effect_leaves(state: &mut RenderState) -> std::collections::HashMap<u32,
         return out;
     }
 
-    let scale = state.viewport.scale;
-    let dpr = state.viewport.dpr;
+    // BAKE scale/dpr for VISIBILITY classification (`node_overlaps_range` below) so
+    // an effect leaf that WILL paint into a scheduled tile is baked — matching the
+    // schedule's bake-space visible range. The MIN-DEVICE-SIZE gate further down
+    // uses the LIVE factor instead (it's about the live on-screen pixel size).
+    let bake_vp = state.bake_viewport();
+    let scale = bake_vp.scale;
+    let dpr = bake_vp.dpr;
     // DEBOUNCED BAKE STEP (mirrors the tile re-tiling debounce). The snapshot step
     // is derived from the DEBOUNCED tile band (`baked_step`), NOT the live scale —
     // so a continuous zoom SWEEP (which never settles) keeps every snapshot at its
@@ -2142,7 +2205,7 @@ fn bake_effect_leaves(state: &mut RenderState) -> std::collections::HashMap<u32,
     let band_scale = ZOOM_LADDER[state.baked_step.min(ZOOM_LADDER.len() - 1)];
     let step = stepped_snapshot_step(band_scale, dpr);
     let frame = state.frame_counter;
-    let (_, interest) = visible_interest_rects(&state.viewport);
+    let (_, interest) = visible_interest_rects(&bake_vp);
 
     // Collect eligible VISIBLE effect-leaf ids first (immutable pool borrow), then
     // bake the missing/stale ones (mutable pool/ctx borrow) — mirrors the
@@ -2157,7 +2220,7 @@ fn bake_effect_leaves(state: &mut RenderState) -> std::collections::HashMap<u32,
     // → the cheap live path runs. The cache's value is at NORMAL working zoom where
     // shadows are large and expensive; this keeps it there. Any already-cached entry
     // for a now-too-small leaf is dropped (it ages out / re-bakes if it grows back).
-    let live_factor = scale * dpr;
+    let live_factor = state.viewport.factor();
     let mut candidates: Vec<u32> = Vec::new();
     let mut too_small: Vec<u32> = Vec::new();
     // Iterate ONLY the effect-node bucket (O(nodes-per-kind), not O(scene)): a node with no visible
@@ -2502,6 +2565,12 @@ fn start_settle_reindex(state: &mut RenderState) {
     state.grid = TileGrid::new();
     state.tracked_ids.clear();
     state.pending = None;
+    // Advance the bake-space anchor to the now-settled live scale BEFORE the slices
+    // run — each `run_settle_reindex_slice` → `update_subtree_tiles` indexes at
+    // `bake_scale`, so the rebuilt grid lands in the NEW band's tile space. The old
+    // `bake_factors` textures keep their old factor and the stretch-blit keeps the
+    // screen filled until the new-band tiles bake in.
+    state.bake_scale = state.viewport.scale;
     let roots = state.pool.roots().to_vec();
     state.reindex_cursor = Some(ReindexCursor { roots, next: 0 });
 }
@@ -2551,8 +2620,9 @@ fn run_settle_reindex_slice(
     Some(frame_type)
 }
 
-/// Re-derive tile ranges for `root` and every descendant, at the LIVE viewport
-/// scale/dpr. World bounds follow the D10 hierarchical matrix composition
+/// Re-derive tile ranges for `root` and every descendant, at the stable BAKE
+/// scale (`bake_scale`) and live dpr. World bounds follow the D10 hierarchical
+/// matrix composition
 /// (center-pivot rotation + flip through the ancestor chain), with the
 /// gesture overlays (translation / box / corner) folded in per id via
 /// `Modifiers::effective_local` (a dragged/resized container carries its
@@ -2570,7 +2640,12 @@ fn run_settle_reindex_slice(
 /// instead of re-walking node→root per descendant. The grid's `update` dirties
 /// the union of each shape's old + new tiles.
 fn update_subtree_tiles(state: &mut RenderState, root: u32) {
-    let scale = state.viewport.scale;
+    // Index at the BAKE scale — the stable tile-space anchor — NOT the live
+    // continuous scale. The grid, the schedule, and the paint all share this scale,
+    // so a tile a shape is filed under is the same tile the schedule looks up and
+    // the paint fills. (An incremental delta mid-zoom thus files touched nodes into
+    // the SAME bake space as the rest of the grid — no space-mixing.)
+    let scale = state.bake_scale;
     let dpr = state.viewport.dpr;
 
     let Some(root_parent_affine) = state.pool.parent_world_affine(root, &state.modifiers) else {
@@ -2892,13 +2967,17 @@ fn run_priority_eviction_if_over_target(state: &mut RenderState) -> EvictionRepo
 /// the SAME range the paint schedule used, so the cold/warm signal can never
 /// disagree with what's on screen.
 fn build_warm_set(state: &RenderState) -> WarmSet {
-    let (visible, _interest) = visible_interest_rects(&state.viewport);
+    // BAKE space — the SAME tile space the paint schedule + grid use, so the
+    // warm/cold signal can never disagree with which baked tiles are on screen
+    // (a live-scale range here would protect the wrong tiles at any unsettled zoom).
+    let bake_vp = state.bake_viewport();
+    let (visible, _interest) = visible_interest_rects(&bake_vp);
     compute_warm_set(
         &state.pool,
         &state.modifiers,
         visible,
-        state.viewport.scale,
-        state.viewport.dpr,
+        bake_vp.scale,
+        bake_vp.dpr,
     )
 }
 
@@ -2972,7 +3051,9 @@ fn evict_cold_tiles(
     report: &mut EvictionReport,
 ) -> usize {
     use crate::tiles::pool::TILE_BYTES;
-    let center = viewport_center_tile(&state.viewport);
+    // BAKE space — `bake_factors` keys + the warm set's visible range are all in
+    // bake tile space, so the center this Chebyshev-sorts against must match.
+    let center = viewport_center_tile(&state.bake_viewport());
     // Cold = a cached tile NOT in the visible range. Sort farthest-first so the
     // least-likely-to-be-looked-at tile sheds first (mirrors the pool policy).
     let mut cold: Vec<Tile> = state
@@ -3159,5 +3240,105 @@ fn text_v_offset(state: &RenderState, id: u32, cached: &CachedText) -> f32 {
             }
         }
         _ => 0.0,
+    }
+}
+
+#[cfg(test)]
+mod culling_tests {
+    //! Pure (non-GPU) coverage tests for the viewport→tile-range math that drives
+    //! the schedule. These guard the high-zoom CULLING contract directly: the
+    //! visible-tile range must COVER the whole screen, and the tile a node lands in
+    //! (via the grid indexer's `world_to_tiles`) must fall INSIDE that range — so a
+    //! node on screen is always scheduled and painted. The bug these lock down was a
+    //! coordinate-space mismatch (schedule at the live factor, grid at the bake
+    //! factor); here we prove that AT ANY ONE factor the two agree by construction.
+
+    use super::{visible_interest_rects, viewport_center_tile, Viewport};
+    use crate::tiles::grid::{world_to_tiles, Bounds, TILE_SIZE};
+
+    fn vp(scale: f32, tx: f32, ty: f32) -> Viewport {
+        Viewport {
+            tx,
+            ty,
+            scale,
+            dpr: 1.0,
+            surface_w: 1024.0,
+            surface_h: 1024.0,
+        }
+    }
+
+    /// The visible range must cover every device pixel of the screen: each of the
+    /// four screen corners maps back to a tile that the visible range contains. A
+    /// dropped corner tile = a strip of the screen culled (content vanishing).
+    #[test]
+    fn visible_range_covers_the_whole_screen_at_high_zoom() {
+        for &scale in &[1.0f32, 2.0, 4.0, 8.0] {
+            for &(tx, ty) in &[(0.0f32, 0.0f32), (-200.0, -50.0), (-1970.0, -70.0)] {
+                let v = vp(scale, tx, ty);
+                let (visible, _interest) = visible_interest_rects(&v);
+                let factor = v.factor();
+                let pan_dx = v.tx * factor;
+                let pan_dy = v.ty * factor;
+                // The screen's four device corners (top-left inclusive, bottom-right
+                // just inside) mapped back to tile space (undo the pan).
+                let corners = [
+                    (0.0f32, 0.0f32),
+                    (v.surface_w - 1.0, 0.0),
+                    (0.0, v.surface_h - 1.0),
+                    (v.surface_w - 1.0, v.surface_h - 1.0),
+                ];
+                for (sx, sy) in corners {
+                    let col = ((sx - pan_dx) / TILE_SIZE).floor() as i32;
+                    let row = ((sy - pan_dy) / TILE_SIZE).floor() as i32;
+                    assert!(
+                        visible.contains((col, row)),
+                        "screen corner ({sx},{sy}) maps to tile ({col},{row}) but the \
+                         visible range {visible:?} doesn't cover it (scale {scale}, \
+                         pan ({tx},{ty})) — that strip of the screen would be culled"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A node at the viewport center must land in a tile INSIDE the visible range,
+    /// when both the indexer and the schedule use the SAME factor. This is the
+    /// space-agreement invariant the bake-viewport fix restores: index + schedule +
+    /// paint share one factor, so an on-screen node is never scheduled into an empty
+    /// bucket. (Indexing at one factor and scheduling at another — the bug — breaks
+    /// exactly this.)
+    #[test]
+    fn centered_node_is_inside_the_visible_range_at_any_factor() {
+        for &scale in &[0.5f32, 1.0, 2.0, 4.0, 8.0] {
+            let v = vp(scale, -123.0, -45.0);
+            let factor = v.factor();
+            // World point currently under the screen center.
+            let center_world_x = (v.surface_w * 0.5) / factor - v.tx;
+            let center_world_y = (v.surface_h * 0.5) / factor - v.ty;
+            // A small node at that world point, indexed at the SAME factor.
+            let node = Bounds {
+                x: center_world_x - 5.0,
+                y: center_world_y - 5.0,
+                w: 10.0,
+                h: 10.0,
+            };
+            let node_range = world_to_tiles(&node, v.scale, v.dpr);
+            let (visible, _) = visible_interest_rects(&v);
+            // The center tile reported for eviction/spiral must also be the node's
+            // tile (both derived from the same center-world point + factor).
+            let center_tile = viewport_center_tile(&v);
+            assert!(
+                visible.contains(center_tile),
+                "the viewport center tile {center_tile:?} must be inside the visible \
+                 range {visible:?} (scale {scale})"
+            );
+            for tile in node_range.tiles() {
+                assert!(
+                    visible.contains(tile),
+                    "a centered node's tile {tile:?} must be inside the visible range \
+                     {visible:?} at scale {scale} — same factor for index + schedule"
+                );
+            }
+        }
     }
 }
