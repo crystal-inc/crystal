@@ -1,0 +1,297 @@
+//! High-zoom tile-culling + scroll-perf regression test (flip blocker fix).
+//!
+//! Reproduces the two symptoms the live render-core editor showed when zooming in
+//! CLOSE on the canvas, and proves both are fixed:
+//!
+//!   (1) DISAPPEARING ELEMENTS — at a high live zoom that hasn't SETTLED into the
+//!       new band yet, an in-viewport node must still PAINT. The bug was a
+//!       coordinate-space mismatch: the schedule + per-tile paint ran at the LIVE
+//!       continuous scale while the grid stayed indexed at the stable BAKE scale,
+//!       so a freshly-scheduled live-factor tile looked up an EMPTY bake-space grid
+//!       bucket and painted nothing. The fix routes the schedule, the grid lookup,
+//!       and the per-tile paint all through the stable bake scale (`bake_viewport`),
+//!       and the compose blit stretches those baked tiles to the live zoom — so a
+//!       visible node always paints, at any unsettled zoom.
+//!
+//!   (2) SCROLL STAYS O(VISIBLE) — the SAME mismatch made every scroll/zoom frame
+//!       schedule a full screen of brand-new live-factor tiles that each allocated a
+//!       GPU surface, painted nothing (empty bucket), and were never usefully cached
+//!       (next frame's live factor differed). That per-frame GPU-surface churn was
+//!       the visible FPS drop. With the fix, an unsettled zoom frame at a steady
+//!       scale re-rasterizes ZERO tiles (blit-only) — `tiles_rerastered` is bounded,
+//!       NOT O(scene)/O(screen) per frame.
+//!
+//! Skipped (logged, not failed) on a headless box with no system-default Metal
+//! device, exactly like the other native render tests.
+
+#![cfg(all(target_os = "macos", feature = "metal"))]
+
+use std::time::Instant;
+
+use objc2::rc::Retained;
+use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
+
+use skia_safe::{
+    gpu::{self, mtl, Budgeted, SurfaceOrigin},
+    AlphaType, ColorType, ImageInfo,
+};
+
+use render_core::budget::VramBudget;
+use render_core::delta::generated_layout_v2::{
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
+    KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
+    OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
+    SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+};
+use render_core::metrics::frame_metrics;
+use render_core::render::{Clock, RenderState, Viewport};
+
+const SURFACE: i32 = 1024;
+
+struct InstantClock {
+    start: Instant,
+}
+impl Clock for InstantClock {
+    fn now_ms(&self) -> f64 {
+        self.start.elapsed().as_secs_f64() * 1000.0
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn core_bytes(id: u32, parent: u32, kind: u8, x: f32, y: f32, w: f32, h: f32, mask: u16) -> Vec<u8> {
+    let mut core = vec![0u8; UPSERT_CORE_SIZE];
+    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
+    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
+    core[OFFSET_KIND] = kind;
+    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
+    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
+    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
+    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
+    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
+    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
+    core
+}
+
+fn fills_section(rgba: u32) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(&1u16.to_le_bytes()); // count
+    b.push(1); // visible
+    b.push(BLEND_NORMAL);
+    b.extend_from_slice(&[0u8; 2]); // pad
+    b.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
+    b.push(PAINT_SOLID);
+    b.extend_from_slice(&rgba.to_le_bytes());
+    b
+}
+
+fn write_upsert(buf: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
+    buf.push(OP_UPSERT);
+    buf.extend_from_slice(&[0u8; 3]); // pad
+    buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
+    buf.extend_from_slice(core);
+    buf.extend_from_slice(sections);
+}
+
+fn bulk_header(count: u32) -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&count.to_le_bytes());
+    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    buf
+}
+
+const RED: u32 = 0xFF0000FF;
+const BLUE: u32 = 0x0000FFFF;
+
+/// Two rects: a BLUE one at world (10, 10) 40×40 near the origin (warmed into the
+/// cache at scale 1 / pan 0), and a RED one FAR away at world (2000, 100) 40×40.
+/// At warmup (scale 1, pan 0) the far rect maps to device x≈2000 — far OFF the 1024
+/// screen — so its tile is NEVER baked. The culling test then zooms in AND pans so
+/// the far rect scrolls into view: its tile must paint FRESH (no pre-cached tile to
+/// stale-blit), which is the exact disappearing-elements scenario.
+fn two_rect_scene() -> Vec<u8> {
+    let mask = SECTION_BIT_FILLS;
+    let mut buf = bulk_header(2);
+    write_upsert(
+        &mut buf,
+        &core_bytes(1, 0, KIND_RECT, 10.0, 10.0, 40.0, 40.0, mask),
+        &fills_section(BLUE),
+    );
+    write_upsert(
+        &mut buf,
+        &core_bytes(2, 0, KIND_RECT, 2000.0, 100.0, 40.0, 40.0, mask),
+        &fills_section(RED),
+    );
+    buf
+}
+
+fn pixel_at(buf: &[u8], x: i32, y: i32) -> (u8, u8, u8, u8) {
+    let i = ((y as usize) * (SURFACE as usize) + (x as usize)) * 4;
+    (buf[i], buf[i + 1], buf[i + 2], buf[i + 3])
+}
+
+fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
+    let device = MTLCreateSystemDefaultDevice()?;
+    let command_queue = device.newCommandQueue()?;
+    let backend = unsafe {
+        mtl::BackendContext::new(
+            Retained::as_ptr(&device) as mtl::Handle,
+            Retained::as_ptr(&command_queue) as mtl::Handle,
+        )
+    };
+    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
+    let image_info = ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let surface = gpu::surfaces::render_target(
+        &mut ctx,
+        Budgeted::Yes,
+        &image_info,
+        None,
+        SurfaceOrigin::TopLeft,
+        None,
+        false,
+        None,
+    )?;
+    Some((ctx, surface))
+}
+
+fn fresh_state() -> Option<RenderState> {
+    let (ctx, screen) = make_metal()?;
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    Some(RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop()))
+}
+
+/// One render at the CURRENT viewport (the caller sets it). Generous budget so a
+/// schedulable frame drains to `Full` — but a zoom that hasn't settled never
+/// triggers a reindex, so this is the steady-state per-frame cost.
+fn render(state: &mut RenderState) {
+    let clock = InstantClock { start: Instant::now() };
+    state.render(1000.0, &clock);
+}
+
+/// (1) DISAPPEARING ELEMENTS — an in-view node must paint at a high, NOT-yet-settled
+/// zoom. Before the fix the zoomed-in frame painted blank (live-factor schedule vs
+/// bake-factor grid); the screen center of the rect must now be RED.
+#[test]
+fn in_view_node_paints_at_high_unsettled_zoom() {
+    let Some(mut state) = fresh_state() else {
+        eprintln!("high_zoom_culling: no system-default Metal device — skipping");
+        return;
+    };
+    state.apply_deltas(&two_rect_scene());
+
+    // Warm the cache at scale 1 / pan 0 — only the origin region is on screen, so the
+    // FAR rect's tile is NEVER baked (no stale tile can mask it later).
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    render(&mut state);
+    render(&mut state);
+
+    // ZOOM IN to scale 4 AND pan so the FAR rect (world 2000,100) scrolls into view.
+    // The scale jumps (sweep), so the gesture is NOT settled (`stable_frames` resets)
+    // and the grid stays baked at scale 1. Pan chosen so the far rect's world center
+    // (2020, 120) lands near device (200, 200):
+    //   device = world·factor + pan·factor  ⇒  tx = 200/4 − 2020 = −1970, ty = 200/4 − 120 = −70.
+    state.set_viewport(-1970.0, -70.0, 4.0, SURFACE as f32, SURFACE as f32, 1.0);
+    render(&mut state);
+
+    // The far rect scrolled into view at high zoom with NO pre-cached tile — it MUST
+    // paint fresh (the disappearing-elements case). Before the fix the live-factor
+    // schedule looked up an empty bake-space bucket → blank.
+    let buf = state.read_screen_rgba_for_test();
+    assert!(!buf.is_empty(), "degenerate surface read-back");
+    let (r, g, b, _) = pixel_at(&buf, 200, 200);
+    assert!(
+        r > 200 && g < 60 && b < 60,
+        "a node scrolled into view at a high unsettled zoom must PAINT (disappearing-\
+         elements bug): expected RED near device (200,200), got rgba=({r},{g},{b}). \
+         A near-background pixel means the freshly-scheduled tile looked up an empty \
+         bake-space grid bucket and painted nothing."
+    );
+}
+
+/// A LARGE scene: a grid of small rects across world x,y ∈ [0, ~6000] (≈400 nodes),
+/// most of them OFF-SCREEN for any given viewport. Used by the perf test to prove a
+/// zoom sweep's per-frame re-raster stays bounded by the VISIBLE tile count, NOT the
+/// total scene size — if a sweep frame did O(scene) work it would re-raster far more.
+fn large_grid_scene() -> Vec<u8> {
+    let mask = SECTION_BIT_FILLS;
+    let cols: u32 = 20;
+    let rows: u32 = 20;
+    let mut buf = bulk_header(cols * rows);
+    for r in 0..rows {
+        for c in 0..cols {
+            let id = 1 + r * cols + c;
+            let x = (c as f32) * 300.0;
+            let y = (r as f32) * 300.0;
+            write_upsert(
+                &mut buf,
+                &core_bytes(id, 0, KIND_RECT, x, y, 80.0, 80.0, mask),
+                &fills_section(if (r + c) % 2 == 0 { RED } else { BLUE }),
+            );
+        }
+    }
+    buf
+}
+
+/// (2) SCROLL STAYS O(VISIBLE), NOT O(SCENE) — a CONTINUOUS zoom sweep must never
+/// trigger a full settle reindex (the O(N) rebuild fires once, AFTER the gesture
+/// stops) and every sweep frame's re-raster must stay BOUNDED by the visible tile
+/// count, independent of the (large) scene size. Before the fix the schedule ran at
+/// the LIVE factor while the grid sat at the BAKE factor, so a sweep churned fresh
+/// live-factor tiles every frame (the FPS drop). The screen has only a handful of
+/// visible tiles, so a bounded re-raster proves the per-frame cost is O(visible).
+#[test]
+fn continuous_zoom_sweep_is_bounded_and_never_reindexes() {
+    let Some(mut state) = fresh_state() else {
+        eprintln!("high_zoom_culling perf: no system-default Metal device — skipping");
+        return;
+    };
+    state.apply_deltas(&large_grid_scene());
+
+    // Warm at scale 1, panned off the origin (tx = −200) so the warmed bake tiles
+    // sit where the sweep below will look. The non-zero pan is what makes the LIVE
+    // vs BAKE visible-tile ranges diverge as the zoom climbs (`pan_dx = tx · factor`
+    // grows with the live factor), the exact case that churned re-raster.
+    const PAN_X: f32 = -200.0;
+    state.set_viewport(PAN_X, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    render(&mut state);
+    render(&mut state);
+
+    // The screen is SURFACE/TILE_SIZE = 1024/512 = 2 tiles per axis; with the +1
+    // interest ring the schedule touches at most a 4×4 = 16-tile neighborhood. A
+    // per-frame re-raster that stays at/under that — and far under the scene's 400
+    // nodes — proves the sweep cost is O(visible), not O(scene).
+    const VISIBLE_TILE_BOUND: u32 = 16;
+
+    // Drive a CONTINUOUS zoom-in sweep: the scale moves every frame, so the gesture
+    // never settles (`stable_frames` stays low) and no reindex should fire.
+    let mut scale = 1.0_f32;
+    for _ in 0..8 {
+        scale *= 1.3; // a real zoom step — never "stable", never settles
+        state.set_viewport(PAN_X, 0.0, scale, SURFACE as f32, SURFACE as f32, 1.0);
+        render(&mut state);
+        let m = frame_metrics();
+        assert_eq!(
+            m.reindex_active, 0,
+            "a continuous zoom sweep must NOT trigger a settle reindex mid-gesture \
+             (O(scene) spike); reindex_active was {} at scale {scale}",
+            m.reindex_active
+        );
+        assert!(
+            m.tiles_rerastered <= VISIBLE_TILE_BOUND,
+            "a sweep frame's re-raster must stay O(visible) ({VISIBLE_TILE_BOUND} tile \
+             bound), NOT O(scene): got {} re-rastered tiles at scale {scale} over a \
+             400-node scene. A large count means the schedule is churning the whole \
+             screen of fresh live-factor tiles every frame.",
+            m.tiles_rerastered
+        );
+    }
+}
