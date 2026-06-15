@@ -33,6 +33,7 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
+import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
 
 /**
  * The minimal engine surface the ancillary wiring (font re-render listeners +
@@ -179,6 +180,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       console.warn(`[useCanvasEngine] render-core unavailable — falling back to PixiJS: ${reason}`, err);
       ancillaryTeardown?.();
       ancillaryTeardown = null;
+      if (import.meta.env.DEV) setDevSamplePixel(null);
       engine?.destroy();
       engine = null;
       renderCore?.teardown();
@@ -232,6 +234,16 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           // source internally (see RenderCoreCanvasEngine.init).
           fork.init(container!, provider, presenceProvider);
           ancillaryTeardown = wireAncillary(fork);
+          // Dev-only: expose the render-core device-pixel sampler + a settle
+          // drive so the e2e image-paint gate can force a fresh frame (the GL
+          // surface doesn't preserve the drawing buffer) then assert a node
+          // painted a real bitmap.
+          if (import.meta.env.DEV) {
+            setDevSamplePixel(
+              (x, y) => loaded.samplePixel(x, y),
+              () => fork.settleToFull(),
+            );
+          }
         } catch (err) {
           fallbackToPixi('render-core engine init threw', err);
         }
@@ -252,6 +264,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       resizeObserver.disconnect();
       ancillaryTeardown?.();
       ancillaryTeardown = null;
+      if (import.meta.env.DEV) setDevSamplePixel(null);
       engine?.destroy();
       engine = null;
       renderCore?.teardown();
