@@ -1,15 +1,27 @@
 import { describe, it, expect } from 'vitest';
 import type { FrameMetricsSnapshot } from '@repo/renderer';
+import type { TsEngineTiming } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
+import type { WorkerLaneSnapshot } from '@repo/renderer/render-core/renderInstrumentation';
 import {
   FRAME_BUDGET_MS,
   PASS_DESCRIPTORS,
+  TS_STAGE_DESCRIPTORS,
+  LANE_BACKED_UP_THRESHOLD,
   passMicros,
   computePassBreakdown,
   computeFrameTimeStats,
   captureSpike,
   pushBounded,
   serializeNdjson,
+  computeFrameBudgetSplit,
+  computeAvgBudgetSplit,
+  computeTsStageBreakdown,
+  computeCurrentFrameSummary,
+  isLaneBackedUp,
+  laneReadout,
+  loafStats,
   type ProfilerFrame,
+  type LoafEntry,
 } from '@/features/editor/devtools/profiler/profilerReducers';
 
 /** A zero-valued snapshot with the given overrides — keeps the tests terse. */
@@ -53,6 +65,46 @@ function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
 
 function frame(over: Partial<FrameMetricsSnapshot>, timestampMs = 0, deltaMs = 0): ProfilerFrame {
   return { snapshot: snap(over), timestampMs, deltaMs };
+}
+
+/** A `TsEngineTiming` from per-stage overrides; `totalMs` defaults to the Σ. */
+function ts(over: Partial<TsEngineTiming> = {}): TsEngineTiming {
+  const serializeMs = over.serializeMs ?? 0;
+  const viewportMs = over.viewportMs ?? 0;
+  const chromeMs = over.chromeMs ?? 0;
+  const presenceMs = over.presenceMs ?? 0;
+  const backgroundMs = over.backgroundMs ?? 0;
+  const sum = serializeMs + viewportMs + chromeMs + presenceMs + backgroundMs;
+  return {
+    serializeMs,
+    viewportMs,
+    chromeMs,
+    presenceMs,
+    backgroundMs,
+    totalMs: over.totalMs ?? sum,
+  };
+}
+
+/** A frame carrying a `tsEngine` timing + an explicit `dt`. */
+function frameTs(
+  over: Partial<FrameMetricsSnapshot>,
+  tsEngine: TsEngineTiming,
+  deltaMs = 0,
+  timestampMs = 0,
+): ProfilerFrame {
+  return { snapshot: snap(over), timestampMs, deltaMs, tsEngine };
+}
+
+/** A `WorkerLaneSnapshot` from overrides (zeros elsewhere). */
+function lane(over: Partial<WorkerLaneSnapshot> = {}): WorkerLaneSnapshot {
+  return {
+    active: 0,
+    peakActive: 0,
+    completed: 0,
+    lastDurationMs: 0,
+    maxDurationMs: 0,
+    ...over,
+  };
 }
 
 describe('passMicros', () => {
@@ -240,5 +292,151 @@ describe('PASS_DESCRIPTORS', () => {
 
   it('exposes the budget constant', () => {
     expect(FRAME_BUDGET_MS).toBeCloseTo(16.7, 5);
+  });
+});
+
+describe('computeFrameBudgetSplit', () => {
+  it('splits dt into wasm + ts + gap, all summing back to dt', () => {
+    // dt = 16, wasm = 10 (10_000µs), ts = 3 → gap = 3.
+    const f = frameTs({ totalFrameUs: 10_000 }, ts({ serializeMs: 2, chromeMs: 1 }), 16);
+    const split = computeFrameBudgetSplit(f);
+    expect(split.dtMs).toBe(16);
+    expect(split.wasmRenderMs).toBe(10);
+    expect(split.tsEngineMs).toBe(3);
+    expect(split.browserGapMs).toBe(3);
+    expect(split.wasmRenderMs + split.tsEngineMs + split.browserGapMs).toBeCloseTo(split.dtMs, 5);
+  });
+
+  it('clamps the browser gap at 0 when wasm + ts exceed dt (measurement slop)', () => {
+    // wasm 12ms + ts 6ms = 18ms > dt 16ms → gap clamps to 0.
+    const f = frameTs({ totalFrameUs: 12_000 }, ts({ serializeMs: 6 }), 16);
+    const split = computeFrameBudgetSplit(f);
+    expect(split.browserGapMs).toBe(0);
+  });
+
+  it('defaults ts-engine to 0 when the frame carries no tsEngine', () => {
+    const f = frame({ totalFrameUs: 5_000 }, 0, 16);
+    const split = computeFrameBudgetSplit(f);
+    expect(split.tsEngineMs).toBe(0);
+    expect(split.wasmRenderMs).toBe(5);
+    expect(split.browserGapMs).toBe(11);
+  });
+
+  it('is zero across the board for a dt-less first frame', () => {
+    const f = frameTs({ totalFrameUs: 10_000 }, ts({ serializeMs: 2 }), 0);
+    const split = computeFrameBudgetSplit(f);
+    expect(split.dtMs).toBe(0);
+    expect(split.browserGapMs).toBe(0);
+  });
+});
+
+describe('computeAvgBudgetSplit', () => {
+  it('averages each bucket across the window', () => {
+    const frames = [
+      frameTs({ totalFrameUs: 10_000 }, ts({ serializeMs: 2 }), 16), // wasm10 ts2 gap4
+      frameTs({ totalFrameUs: 20_000 }, ts({ serializeMs: 4 }), 30), // wasm20 ts4 gap6
+    ];
+    const avg = computeAvgBudgetSplit(frames);
+    expect(avg.dtMs).toBe(23);
+    expect(avg.wasmRenderMs).toBe(15);
+    expect(avg.tsEngineMs).toBe(3);
+    expect(avg.browserGapMs).toBe(5);
+  });
+
+  it('is empty-safe', () => {
+    const avg = computeAvgBudgetSplit([]);
+    expect(avg).toEqual({ dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 });
+  });
+});
+
+describe('computeTsStageBreakdown', () => {
+  it('covers the five stages', () => {
+    expect(TS_STAGE_DESCRIPTORS).toHaveLength(5);
+  });
+
+  it('computes per-stage ms + fractions summing to 1', () => {
+    const f = frameTs({}, ts({ serializeMs: 6, chromeMs: 3, presenceMs: 1 }), 16);
+    const bd = computeTsStageBreakdown([f]);
+    expect(bd.totalMs).toBe(10);
+    const serialize = bd.segments.find((s) => s.label === 'serialize')!;
+    const chrome = bd.segments.find((s) => s.label === 'chrome')!;
+    expect(serialize.fraction).toBeCloseTo(0.6, 5);
+    expect(chrome.fraction).toBeCloseTo(0.3, 5);
+    expect(bd.segments.reduce((a, s) => a + s.fraction, 0)).toBeCloseTo(1, 5);
+  });
+
+  it('sums stages across frames + is zero-safe', () => {
+    const bd = computeTsStageBreakdown([
+      frameTs({}, ts({ viewportMs: 1 }), 16),
+      frameTs({}, ts({ viewportMs: 3 }), 16),
+    ]);
+    expect(bd.segments.find((s) => s.label === 'viewport')!.ms).toBe(4);
+    const empty = computeTsStageBreakdown([]);
+    expect(empty.totalMs).toBe(0);
+    expect(empty.segments.every((s) => s.fraction === 0)).toBe(true);
+    // A frame with no tsEngine contributes zero, no NaN.
+    const noTs = computeTsStageBreakdown([frame({}, 0, 16)]);
+    expect(noTs.segments.every((s) => s.fraction === 0)).toBe(true);
+  });
+});
+
+describe('computeCurrentFrameSummary', () => {
+  it('reports dt, total render ms, ts ms, and the dominant pass', () => {
+    const f = frameTs(
+      { totalFrameUs: 22_000, tilePaintUs: 15_000, blitVisibleUs: 4_000 },
+      ts({ serializeMs: 2 }),
+      18,
+    );
+    const summary = computeCurrentFrameSummary(f);
+    expect(summary.dtMs).toBe(18);
+    expect(summary.totalFrameMs).toBe(22);
+    expect(summary.tsEngineMs).toBe(2);
+    expect(summary.dominant.label).toBe('tile_paint');
+    expect(summary.dominant.ms).toBe(15);
+  });
+
+  it('reports a placeholder dominant pass when every pass is zero', () => {
+    const summary = computeCurrentFrameSummary(frame({ totalFrameUs: 1_000 }, 0, 16));
+    expect(summary.dominant).toEqual({ label: '—', ms: 0 });
+  });
+});
+
+describe('isLaneBackedUp / laneReadout', () => {
+  it('flags backed up at or above the threshold', () => {
+    expect(isLaneBackedUp(lane({ active: 0 }))).toBe(false);
+    expect(isLaneBackedUp(lane({ active: 1 }))).toBe(false);
+    expect(isLaneBackedUp(lane({ active: LANE_BACKED_UP_THRESHOLD }))).toBe(true);
+    expect(isLaneBackedUp(lane({ active: 5 }))).toBe(true);
+  });
+
+  it('respects a custom threshold', () => {
+    expect(isLaneBackedUp(lane({ active: 1 }), 1)).toBe(true);
+    expect(isLaneBackedUp(lane({ active: 3 }), 4)).toBe(false);
+  });
+
+  it('builds a readout with the backed-up flag', () => {
+    const ro = laneReadout('font-bake', lane({ active: 3, lastDurationMs: 12 }));
+    expect(ro.label).toBe('font-bake');
+    expect(ro.lane.lastDurationMs).toBe(12);
+    expect(ro.backedUp).toBe(true);
+  });
+});
+
+describe('loafStats (re-exported v2)', () => {
+  it('aggregates count, worst duration, and total blocking', () => {
+    const entries: LoafEntry[] = [
+      { durationMs: 60, blockingDurationMs: 10 },
+      { durationMs: 120, blockingDurationMs: 70 },
+      { durationMs: 55, blockingDurationMs: 5 },
+    ];
+    const stats = loafStats(entries);
+    expect(stats.count).toBe(3);
+    expect(stats.maxDurationMs).toBe(120);
+    expect(stats.totalBlockingMs).toBe(85);
+  });
+
+  it('is empty-safe', () => {
+    const stats = loafStats([]);
+    expect(stats).toEqual({ count: 0, maxDurationMs: 0, totalBlockingMs: 0 });
   });
 });

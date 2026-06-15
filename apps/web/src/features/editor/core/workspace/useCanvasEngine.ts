@@ -264,6 +264,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
                 snapshot: sample.snapshot,
                 timestampMs: sample.timestampMs,
                 deltaMs: sample.deltaMs,
+                tsEngine: sample.tsEngine,
               }),
             );
           }

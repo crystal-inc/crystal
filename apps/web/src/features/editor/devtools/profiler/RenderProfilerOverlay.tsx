@@ -1,36 +1,58 @@
 /**
- * DEV-only live render-core perf overlay. Mounted at the editor canvas root behind
- * an `import.meta.env.DEV` gate (stripped from prod). Toggled with Cmd/Ctrl+Shift+P.
+ * DEV-only live render-core perf overlay (v2). Mounted at the editor canvas root
+ * behind an `import.meta.env.DEV` gate (stripped from prod). Toggled with
+ * Cmd/Ctrl+Shift+P.
  *
- * It subscribes to the frame-metrics bus (fed by the engine sink) and shows, live:
- *   1. a rolling frame-time sparkline (totalFrameUs/1000 ms) with a 16.7ms line +
- *      red over-budget bars, and the windowed p50/p95/max;
- *   2. a per-pass stacked breakdown (the 11 passes) — current frame + rolling avg —
- *      so the dominant pass (usually tile_paint) reads at a glance;
- *   3. a counters strip (tiles re-rastered, save_layers, rebakes, paint-walk nodes,
- *      reindex, fast-mode, VRAM);
- *   4. a pinned spike list — frames over the threshold frozen with their cause.
+ * It subscribes to the frame-metrics bus (fed by the engine sink) and the
+ * worker-instrumentation snapshot, and shows, live, in clear sections:
  *
- * Plus a record toggle: buffer every frame, export NDJSON on stop (bounded so a
- * long record can't OOM).
+ *   1. CURRENT frame — large: this frame's `dt` + total render ms + dominant pass,
+ *      with the rolling p50/p95/max as secondary (the v1 overlay only surfaced the
+ *      30f average, which couldn't be read per-frame).
+ *   2. BUDGET — the key view: a stacked bar splitting the real `dt` budget into
+ *      `wasm-render` / `ts-engine` / `browser-gap` (current + rolling avg). A large
+ *      gap means the cost is browser/GPU, NOT our render.
+ *   3. PER-PASS + TS-STAGES — the wasm per-pass breakdown AND the ts-engine
+ *      per-stage breakdown (current + avg), so the dominant pass/stage reads at a
+ *      glance.
+ *   4. THREADS / LoAF — compact lanes: Main, Image-decode + Font-bake workers
+ *      (queue depth + last/avg ms, highlighted when backed up), GPU (flush-submit),
+ *      and a LoAF lane listing recent long animation frames (the browser's own
+ *      "what blocked main thread").
+ *   5. COUNTERS / VRAM, SPIKES, RECORD.
  *
- * To stay cheap, it SAMPLES every frame into refs but only re-renders the DOM at
- * ~10Hz (a `setInterval`), and paints the sparkline into a tiny `<canvas>` rather
- * than per-bar DOM. Under the PixiJS kill-switch (no render-core metrics) it shows
- * a "render-core not active" notice + the rAF frame-time it can still derive.
+ * The header bar is pointer-DRAGGABLE; its position is clamped to the viewport and
+ * persisted to localStorage. To stay cheap it SAMPLES every frame into refs but
+ * only re-renders the DOM at ~10Hz (a `setInterval`), and paints the sparkline into
+ * a tiny `<canvas>` rather than per-bar DOM. Under the PixiJS kill-switch (no
+ * render-core metrics) it shows a "render-core not active" notice.
  */
 
 import { useRef, useState, useCallback } from 'react';
 import { useMountEffect } from '@repo/shared/react';
+import { readInstrumentation } from '@repo/renderer/render-core/renderInstrumentation';
 import {
   FRAME_BUDGET_MS,
   computeFrameTimeStats,
   computePassBreakdown,
+  computeTsStageBreakdown,
+  computeFrameBudgetSplit,
+  computeAvgBudgetSplit,
+  computeCurrentFrameSummary,
+  laneReadout,
+  loafStats,
   captureSpike,
   pushBounded,
   serializeNdjson,
   type ProfilerFrame,
   type SpikeCapture,
+  type FrameBudgetSplit,
+  type PassBreakdown,
+  type TsStageBreakdown,
+  type CurrentFrameSummary,
+  type LaneReadout,
+  type LoafEntry,
+  type LoafStats,
 } from './profilerReducers';
 import {
   subscribeFrameMetrics,
@@ -41,7 +63,7 @@ import {
 
 /** Rolling sparkline window (frames) — ~2.5s at 60fps. */
 const WINDOW_FRAMES = 150;
-/** Rolling average window for the per-pass breakdown (frames). */
+/** Rolling average window for the breakdowns + avg budget bar (frames). */
 const AVG_FRAMES = 30;
 /** DOM-refresh cadence (ms) — sample every frame, repaint at ~10Hz. */
 const REFRESH_MS = 100;
@@ -49,9 +71,50 @@ const REFRESH_MS = 100;
 const RECORD_CAP = 10_000;
 /** Max pinned spikes kept. */
 const SPIKE_CAP = 20;
+/** Max recent LoAF entries kept in the lane. */
+const LOAF_CAP = 12;
 /** Sparkline canvas dims (CSS px). */
 const SPARK_W = 320;
-const SPARK_H = 48;
+const SPARK_H = 44;
+/** Panel width (px) — used by the drag clamp. */
+const PANEL_W = 380;
+/** localStorage key for the persisted panel position. */
+const POS_KEY = 'render-profiler-pos';
+
+/** Colours for the budget bar's three buckets. */
+const BUDGET_COLORS = {
+  wasm: '#e74c3c',
+  ts: '#8e44ad',
+  gap: '#34495e',
+} as const;
+
+interface PanelPos {
+  x: number;
+  y: number;
+}
+
+/** Read the persisted panel position; defaults to the top-right corner. */
+function loadPanelPos(): PanelPos {
+  try {
+    const raw = window.localStorage.getItem(POS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PanelPos>;
+      if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+        return clampPos(parsed.x, parsed.y);
+      }
+    }
+  } catch {
+    // ignore — fall through to the default corner.
+  }
+  return clampPos(window.innerWidth - PANEL_W - 8, 8);
+}
+
+/** Clamp a position so the panel header stays on-screen. */
+function clampPos(x: number, y: number): PanelPos {
+  const maxX = Math.max(0, window.innerWidth - PANEL_W);
+  const maxY = Math.max(0, window.innerHeight - 32);
+  return { x: Math.min(Math.max(0, x), maxX), y: Math.min(Math.max(0, y), maxY) };
+}
 
 /** A snapshot of the derived views the DOM renders, computed at the refresh tick. */
 interface OverlayView {
@@ -60,11 +123,18 @@ interface OverlayView {
   p95: number;
   max: number;
   overBudget: number;
-  /** Current-frame per-pass breakdown. */
-  current: ReturnType<typeof computePassBreakdown>;
-  /** Rolling-average per-pass breakdown. */
-  avg: ReturnType<typeof computePassBreakdown>;
-  /** Latest frame's snapshot for the counters strip (null before the first). */
+  current: PassBreakdown;
+  avg: PassBreakdown;
+  tsCurrent: TsStageBreakdown;
+  tsAvg: TsStageBreakdown;
+  budgetCurrent: FrameBudgetSplit;
+  budgetAvg: FrameBudgetSplit;
+  summary: CurrentFrameSummary | null;
+  lanes: LaneReadout[];
+  /** The GPU-submit proxy (ms) — `flushSubmitUs / 1000` of the latest frame. */
+  gpuSubmitMs: number;
+  loaf: LoafStats;
+  recentLoaf: LoafEntry[];
   last: ProfilerFrame | null;
 }
 
@@ -76,6 +146,15 @@ const EMPTY_VIEW: OverlayView = {
   overBudget: 0,
   current: { segments: [], totalMicros: 0 },
   avg: { segments: [], totalMicros: 0 },
+  tsCurrent: { segments: [], totalMs: 0 },
+  tsAvg: { segments: [], totalMs: 0 },
+  budgetCurrent: { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 },
+  budgetAvg: { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 },
+  summary: null,
+  lanes: [],
+  gpuSubmitMs: 0,
+  loaf: { count: 0, maxDurationMs: 0, totalBlockingMs: 0 },
+  recentLoaf: [],
   last: null,
 };
 
@@ -87,6 +166,7 @@ export function RenderProfilerOverlay() {
   const [recording, setRecording] = useState(false);
   const [recordCount, setRecordCount] = useState(0);
   const [thresholdMs, setThresholdMs] = useState(FRAME_BUDGET_MS);
+  const [pos, setPos] = useState<PanelPos | null>(null);
 
   // Live state held in refs — written every frame, read at the 10Hz tick.
   const windowRef = useRef<ProfilerFrame[]>([]);
@@ -97,6 +177,9 @@ export function RenderProfilerOverlay() {
   const originRef = useRef<number | null>(null);
   const sparkRef = useRef<HTMLCanvasElement | null>(null);
   const openRef = useRef(open);
+  const loafRef = useRef<LoafEntry[]>([]);
+  const posRef = useRef<PanelPos | null>(null);
+  const dragRef = useRef<{ dx: number; dy: number } | null>(null);
 
   // The live threshold for the per-frame spike check + the 10Hz tick. Updated
   // through the slider handler (never during render, per react-hooks/refs).
@@ -104,6 +187,14 @@ export function RenderProfilerOverlay() {
     thresholdRef.current = ms;
     setThresholdMs(ms);
   }, []);
+
+  // Load the persisted panel position once on mount (window dims are read here,
+  // not during render, so SSR / a 0×0 jsdom window doesn't throw).
+  useMountEffect(() => {
+    const p = loadPanelPos();
+    posRef.current = p;
+    setPos(p);
+  });
 
   // Toggle hotkey: Cmd/Ctrl+Shift+P (no clash — plain P is the pen tool).
   useMountEffect(() => {
@@ -119,6 +210,32 @@ export function RenderProfilerOverlay() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // LoAF observer — captures recent long-animation-frame entries (the browser's
+  // own "what blocked main thread"). Graceful no-op where unsupported.
+  useMountEffect(() => {
+    if (
+      typeof PerformanceObserver === 'undefined' ||
+      !PerformanceObserver.supportedEntryTypes?.includes('long-animation-frame')
+    ) {
+      return;
+    }
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const e = entry as PerformanceEntry & { duration: number; blockingDuration?: number };
+        loafRef.current.push({ durationMs: e.duration, blockingDurationMs: e.blockingDuration ?? 0 });
+      }
+      if (loafRef.current.length > LOAF_CAP) {
+        loafRef.current.splice(0, loafRef.current.length - LOAF_CAP);
+      }
+    });
+    try {
+      observer.observe({ type: 'long-animation-frame', buffered: true } as PerformanceObserverInit);
+    } catch {
+      // ignore — observer type unsupported at runtime.
+    }
+    return () => observer.disconnect();
   });
 
   // Subscribe to the metrics bus + backend, accumulate into refs. Runs once;
@@ -152,25 +269,41 @@ export function RenderProfilerOverlay() {
     };
   });
 
-  // 10Hz DOM refresh: recompute the derived views from the window ref + paint the
-  // sparkline. Only runs while open (no work when the overlay is hidden).
+  // 10Hz DOM refresh: recompute the derived views from the window ref + the
+  // worker instrumentation snapshot + the LoAF buffer, and paint the sparkline.
+  // Only runs while open (no work when the overlay is hidden).
   useMountEffect(() => {
     const tick = (): void => {
-      // No DOM work while the overlay is hidden — sampling into refs continues so
-      // the window is warm the moment it's reopened, but we don't re-render.
       if (!openRef.current) return;
       const frames = windowRef.current;
       const ft = computeFrameTimeStats(frames, thresholdRef.current);
       const avgFrames = frames.slice(-AVG_FRAMES);
+      const last = frames.length ? frames[frames.length - 1]! : null;
+      const instr = readInstrumentation();
+      const flushSubmitMs = last ? last.snapshot.flushSubmitUs / 1000 : 0;
       setView({
         frameMs: ft.frameMs,
         p50: ft.stats.p50,
         p95: ft.stats.p95,
         max: ft.stats.max,
         overBudget: ft.overBudgetCount,
-        current: computePassBreakdown(frames.length ? [frames[frames.length - 1]!.snapshot] : []),
+        current: computePassBreakdown(last ? [last.snapshot] : []),
         avg: computePassBreakdown(avgFrames.map((f) => f.snapshot)),
-        last: frames.length ? frames[frames.length - 1]! : null,
+        tsCurrent: computeTsStageBreakdown(last ? [last] : []),
+        tsAvg: computeTsStageBreakdown(avgFrames),
+        budgetCurrent: last
+          ? computeFrameBudgetSplit(last)
+          : { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 },
+        budgetAvg: computeAvgBudgetSplit(avgFrames),
+        summary: last ? computeCurrentFrameSummary(last) : null,
+        lanes: [
+          laneReadout('image-decode', instr.imageDecode),
+          laneReadout('font-bake', instr.fontWorker),
+        ],
+        gpuSubmitMs: flushSubmitMs,
+        loaf: loafStats(loafRef.current),
+        recentLoaf: [...loafRef.current],
+        last,
       });
       if (recordingRef.current) setRecordCount(recordRef.current.length);
       paintSparkline(sparkRef.current, ft.frameMs, thresholdRef.current);
@@ -178,6 +311,35 @@ export function RenderProfilerOverlay() {
     const id = window.setInterval(tick, REFRESH_MS);
     return () => window.clearInterval(id);
   });
+
+  // ── Drag the header to reposition ─────────────────────────────────────────
+  const onHeaderPointerDown = useCallback((e: React.PointerEvent) => {
+    const start = posRef.current ?? { x: 0, y: 0 };
+    dragRef.current = { dx: e.clientX - start.x, dy: e.clientY - start.y };
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  }, []);
+
+  const onHeaderPointerMove = useCallback((e: React.PointerEvent) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const next = clampPos(e.clientX - drag.dx, e.clientY - drag.dy);
+    posRef.current = next;
+    setPos(next);
+  }, []);
+
+  const onHeaderPointerUp = useCallback((e: React.PointerEvent) => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
+    const p = posRef.current;
+    if (p) {
+      try {
+        window.localStorage.setItem(POS_KEY, JSON.stringify(p));
+      } catch {
+        // ignore — persistence is best-effort.
+      }
+    }
+  }, []);
 
   const startRecording = useCallback(() => {
     recordRef.current = [];
@@ -205,19 +367,31 @@ export function RenderProfilerOverlay() {
   if (!open) return null;
 
   const isRenderCore = backend === 'render-core';
+  const panelStyle: React.CSSProperties = pos
+    ? { left: pos.x, top: pos.y, width: PANEL_W }
+    : { right: 8, top: 8, width: PANEL_W };
 
   return (
     <div
       role="dialog"
       aria-label="Render profiler"
-      className="absolute right-2 top-2 z-50 w-[360px] rounded-md border border-border bg-background/95 p-3 font-mono text-xs text-foreground shadow-lg backdrop-blur"
+      style={panelStyle}
+      className="absolute z-50 rounded-md border border-border bg-background/95 font-mono text-xs text-foreground shadow-lg backdrop-blur"
     >
-      <div className="mb-2 flex items-center justify-between">
+      {/* Draggable header */}
+      <div
+        aria-label="Profiler drag handle"
+        onPointerDown={onHeaderPointerDown}
+        onPointerMove={onHeaderPointerMove}
+        onPointerUp={onHeaderPointerUp}
+        className="flex cursor-move items-center justify-between rounded-t-md border-b border-border bg-black/20 px-3 py-1.5 select-none"
+      >
         <span className="font-semibold">render profiler</span>
         <button
           type="button"
           aria-label="Close profiler"
           className="text-foreground-muted hover:text-foreground"
+          onPointerDown={(e) => e.stopPropagation()}
           onClick={() => {
             openRef.current = false;
             setOpen(false);
@@ -227,89 +401,205 @@ export function RenderProfilerOverlay() {
         </button>
       </div>
 
-      {!isRenderCore ? (
-        <p className="text-foreground-muted">
-          render-core not active ({backend}). Per-pass metrics are only available
-          under the render-core backend.
-        </p>
-      ) : (
-        <>
-          {/* 1 — frame-time sparkline + windowed stats */}
-          <section className="mb-3">
-            <div className="mb-1 flex justify-between">
-              <span>frame time</span>
-              <span>
-                p50 {view.p50.toFixed(1)} · p95 {view.p95.toFixed(1)} · max {view.max.toFixed(1)} ms
-              </span>
-            </div>
-            <canvas
-              ref={sparkRef}
-              width={SPARK_W}
-              height={SPARK_H}
-              style={{ width: SPARK_W, height: SPARK_H }}
-              className="w-full rounded bg-black/20"
+      <div className="p-3">
+        {!isRenderCore ? (
+          <p className="text-foreground-muted">
+            render-core not active ({backend}). Per-pass metrics are only available
+            under the render-core backend.
+          </p>
+        ) : (
+          <>
+            {/* 1 — CURRENT frame (prominent) */}
+            <CurrentFramePanel
+              summary={view.summary}
+              p50={view.p50}
+              p95={view.p95}
+              max={view.max}
             />
-            <div className="mt-0.5 text-foreground-muted">
-              over budget ({thresholdMs.toFixed(1)}ms): {view.overBudget}/{view.frameMs.length}
-            </div>
-          </section>
 
-          {/* 2 — per-pass breakdown (current + rolling avg) */}
-          <section className="mb-3">
-            <div className="mb-1">per-pass (current frame)</div>
-            <StackedBar breakdown={view.current} />
-            <div className="mb-1 mt-2">per-pass (avg {AVG_FRAMES}f)</div>
-            <StackedBar breakdown={view.avg} />
-            <PassLegend breakdown={view.avg} />
-          </section>
-
-          {/* 3 — counters strip */}
-          {view.last && <CountersStrip frame={view.last} />}
-
-          {/* 4 — spike capture + record */}
-          <section className="mt-3 border-t border-border pt-2">
-            <div className="mb-1 flex items-center justify-between">
-              <label className="flex items-center gap-1">
-                spike &gt;
-                <input
-                  type="number"
-                  aria-label="Spike threshold ms"
-                  className="w-12 rounded bg-black/20 px-1"
-                  value={thresholdMs}
-                  step={1}
-                  onChange={(e) => setThreshold(Number(e.target.value) || FRAME_BUDGET_MS)}
-                />
-                ms
-              </label>
-              <div className="flex items-center gap-2">
-                {recording && <span className="text-red-400">● rec {recordCount}</span>}
-                <button
-                  type="button"
-                  className="rounded bg-black/30 px-2 py-0.5 hover:bg-black/50"
-                  onClick={recording ? stopRecording : startRecording}
-                >
-                  {recording ? 'stop + export' : 'record'}
-                </button>
+            {/* 1b — frame-time sparkline */}
+            <section className="mb-3">
+              <canvas
+                ref={sparkRef}
+                width={SPARK_W}
+                height={SPARK_H}
+                style={{ width: '100%', height: SPARK_H }}
+                className="rounded bg-black/20"
+              />
+              <div className="mt-0.5 text-foreground-muted">
+                over budget ({thresholdMs.toFixed(1)}ms): {view.overBudget}/{view.frameMs.length}
               </div>
-            </div>
-            <ul className="max-h-32 space-y-0.5 overflow-auto">
-              {spikes.length === 0 && <li className="text-foreground-muted">no spikes</li>}
-              {spikes.map((s, i) => (
-                <li key={`${s.timestampMs}-${i}`} className="text-foreground-muted">
-                  ⚠ {s.frameMs.toFixed(1)}ms @ +{s.relativeSeconds.toFixed(1)}s —{' '}
-                  {s.topPasses.map((p) => `${p.label} ${(p.micros / 1000).toFixed(1)}ms`).join(' · ')}
-                </li>
+            </section>
+
+            {/* 2 — BUDGET split (the key new view) */}
+            <section className="mb-3 border-t border-border pt-2">
+              <div className="mb-1 font-semibold">frame budget (dt split)</div>
+              <BudgetBar label="current" split={view.budgetCurrent} />
+              <BudgetBar label="avg 30f" split={view.budgetAvg} />
+              <BudgetLegend split={view.budgetCurrent} />
+            </section>
+
+            {/* 3 — per-pass (wasm) + ts-stages */}
+            <section className="mb-3 border-t border-border pt-2">
+              <div className="mb-1 font-semibold">wasm per-pass</div>
+              <StackedBar breakdown={view.current} />
+              <div className="mb-1 mt-1 text-foreground-muted">avg {AVG_FRAMES}f</div>
+              <StackedBar breakdown={view.avg} />
+              <PassLegend breakdown={view.avg} />
+
+              <div className="mb-1 mt-2 font-semibold">ts-engine stages</div>
+              <TsStackedBar breakdown={view.tsCurrent} />
+              <div className="mb-1 mt-1 text-foreground-muted">avg {AVG_FRAMES}f</div>
+              <TsStackedBar breakdown={view.tsAvg} />
+              <TsLegend breakdown={view.tsAvg} />
+            </section>
+
+            {/* 4 — threads / workers / GPU / LoAF lanes */}
+            <section className="mb-3 border-t border-border pt-2">
+              <div className="mb-1 font-semibold">threads / lanes</div>
+              <MainLane summary={view.summary} />
+              {view.lanes.map((l) => (
+                <WorkerLaneRow key={l.label} readout={l} />
               ))}
-            </ul>
-          </section>
-        </>
-      )}
+              <GpuLane submitMs={view.gpuSubmitMs} uploads={view.last?.snapshot.imageUploads ?? 0} />
+              <LoafLane stats={view.loaf} recent={view.recentLoaf} />
+            </section>
+
+            {/* 5 — counters strip */}
+            {view.last && <CountersStrip frame={view.last} />}
+
+            {/* 6 — spike capture + record */}
+            <section className="mt-3 border-t border-border pt-2">
+              <div className="mb-1 flex items-center justify-between">
+                <label className="flex items-center gap-1">
+                  spike &gt;
+                  <input
+                    type="number"
+                    aria-label="Spike threshold ms"
+                    className="w-12 rounded bg-black/20 px-1"
+                    value={thresholdMs}
+                    step={1}
+                    onChange={(e) => setThreshold(Number(e.target.value) || FRAME_BUDGET_MS)}
+                  />
+                  ms
+                </label>
+                <div className="flex items-center gap-2">
+                  {recording && <span className="text-red-400">● rec {recordCount}</span>}
+                  <button
+                    type="button"
+                    className="rounded bg-black/30 px-2 py-0.5 hover:bg-black/50"
+                    onClick={recording ? stopRecording : startRecording}
+                  >
+                    {recording ? 'stop + export' : 'record'}
+                  </button>
+                </div>
+              </div>
+              <ul aria-label="Spike list" className="max-h-28 space-y-0.5 overflow-auto">
+                {spikes.length === 0 && <li className="text-foreground-muted">no spikes</li>}
+                {spikes.map((s, i) => (
+                  <li key={`${s.timestampMs}-${i}`} className="text-foreground-muted">
+                    ⚠ {s.frameMs.toFixed(1)}ms @ +{s.relativeSeconds.toFixed(1)}s —{' '}
+                    {s.topPasses.map((p) => `${p.label} ${(p.micros / 1000).toFixed(1)}ms`).join(' · ')}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </>
+        )}
+      </div>
     </div>
   );
 }
 
+/** The big current-frame headline: dt / render ms / dominant pass + rolling stats. */
+function CurrentFramePanel({
+  summary,
+  p50,
+  p95,
+  max,
+}: {
+  summary: CurrentFrameSummary | null;
+  p50: number;
+  p95: number;
+  max: number;
+}) {
+  return (
+    <section className="mb-3" aria-label="Current frame">
+      <div className="flex items-baseline justify-between">
+        <span className="font-semibold">current frame</span>
+        <span className="text-foreground-muted">
+          p50 {p50.toFixed(1)} · p95 {p95.toFixed(1)} · max {max.toFixed(1)} ms
+        </span>
+      </div>
+      <div className="mt-1 flex items-baseline gap-4">
+        <span className="text-2xl font-bold tabular-nums">
+          {summary ? summary.dtMs.toFixed(1) : '—'}
+          <span className="ml-0.5 text-sm font-normal text-foreground-muted">ms dt</span>
+        </span>
+        <span className="text-lg tabular-nums">
+          {summary ? summary.totalFrameMs.toFixed(1) : '—'}
+          <span className="ml-0.5 text-xs text-foreground-muted">ms render</span>
+        </span>
+      </div>
+      <div className="text-foreground-muted">
+        dominant:{' '}
+        <span className="text-foreground">
+          {summary ? `${summary.dominant.label} ${summary.dominant.ms.toFixed(1)}ms` : '—'}
+        </span>
+      </div>
+    </section>
+  );
+}
+
+/** The frame-budget stacked bar: wasm / ts / browser-gap, normalized to `dt`. */
+function BudgetBar({ label, split }: { label: string; split: FrameBudgetSplit }) {
+  const total = split.dtMs > 0 ? split.dtMs : split.wasmRenderMs + split.tsEngineMs + split.browserGapMs;
+  const pct = (ms: number): number => (total > 0 ? (ms / total) * 100 : 0);
+  return (
+    <div className="mb-1 flex items-center gap-2">
+      <span className="w-14 shrink-0 text-foreground-muted">{label}</span>
+      <div className="flex h-3 flex-1 overflow-hidden rounded bg-black/20">
+        <div
+          title={`wasm-render ${split.wasmRenderMs.toFixed(2)}ms`}
+          style={{ width: `${pct(split.wasmRenderMs)}%`, backgroundColor: BUDGET_COLORS.wasm }}
+        />
+        <div
+          title={`ts-engine ${split.tsEngineMs.toFixed(2)}ms`}
+          style={{ width: `${pct(split.tsEngineMs)}%`, backgroundColor: BUDGET_COLORS.ts }}
+        />
+        <div
+          title={`browser/gap ${split.browserGapMs.toFixed(2)}ms`}
+          style={{ width: `${pct(split.browserGapMs)}%`, backgroundColor: BUDGET_COLORS.gap }}
+        />
+      </div>
+      <span className="w-12 shrink-0 text-right tabular-nums text-foreground-muted">
+        {total.toFixed(1)}
+      </span>
+    </div>
+  );
+}
+
+/** A legend for the budget bar's three buckets with their current-frame ms. */
+function BudgetLegend({ split }: { split: FrameBudgetSplit }) {
+  const rows = [
+    { label: 'wasm-render', color: BUDGET_COLORS.wasm, ms: split.wasmRenderMs },
+    { label: 'ts-engine', color: BUDGET_COLORS.ts, ms: split.tsEngineMs },
+    { label: 'browser/gap', color: BUDGET_COLORS.gap, ms: split.browserGapMs },
+  ];
+  return (
+    <ul className="mt-1 flex gap-3 text-[10px] text-foreground-muted">
+      {rows.map((r) => (
+        <li key={r.label} className="flex items-center gap-1">
+          <span className="inline-block h-2 w-2 rounded-sm" style={{ backgroundColor: r.color }} />
+          {r.label} {r.ms.toFixed(1)}ms
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** A horizontal stacked bar of the per-pass µs (DOM flex, fraction-widthed). */
-function StackedBar({ breakdown }: { breakdown: ReturnType<typeof computePassBreakdown> }) {
+function StackedBar({ breakdown }: { breakdown: PassBreakdown }) {
   return (
     <div className="flex h-3 w-full overflow-hidden rounded bg-black/20">
       {breakdown.segments
@@ -326,7 +616,7 @@ function StackedBar({ breakdown }: { breakdown: ReturnType<typeof computePassBre
 }
 
 /** A compact legend listing the non-zero passes with their µs + %. */
-function PassLegend({ breakdown }: { breakdown: ReturnType<typeof computePassBreakdown> }) {
+function PassLegend({ breakdown }: { breakdown: PassBreakdown }) {
   const rows = breakdown.segments.filter((s) => s.micros > 0).sort((a, b) => b.micros - a.micros);
   return (
     <ul className="mt-1 grid grid-cols-2 gap-x-2 text-[10px] text-foreground-muted">
@@ -340,12 +630,123 @@ function PassLegend({ breakdown }: { breakdown: ReturnType<typeof computePassBre
   );
 }
 
+/** The ts-engine per-stage stacked bar (fraction-widthed, ms). */
+function TsStackedBar({ breakdown }: { breakdown: TsStageBreakdown }) {
+  return (
+    <div className="flex h-3 w-full overflow-hidden rounded bg-black/20">
+      {breakdown.segments
+        .filter((s) => s.fraction > 0)
+        .map((s) => (
+          <div
+            key={s.label}
+            title={`${s.label}: ${s.ms.toFixed(2)}ms (${(s.fraction * 100).toFixed(1)}%)`}
+            style={{ width: `${s.fraction * 100}%`, backgroundColor: s.color }}
+          />
+        ))}
+    </div>
+  );
+}
+
+/** A compact legend for the ts-engine stages with their ms + %. */
+function TsLegend({ breakdown }: { breakdown: TsStageBreakdown }) {
+  const rows = breakdown.segments.filter((s) => s.ms > 0).sort((a, b) => b.ms - a.ms);
+  return (
+    <ul className="mt-1 grid grid-cols-2 gap-x-2 text-[10px] text-foreground-muted">
+      {rows.length === 0 && <li>ts: idle</li>}
+      {rows.map((s) => (
+        <li key={s.label} className="flex items-center gap-1">
+          <span className="inline-block h-2 w-2 rounded-sm" style={{ backgroundColor: s.color }} />
+          {s.label} {s.ms.toFixed(2)}ms ({(s.fraction * 100).toFixed(0)}%)
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The Main thread lane: ts-engine + wasm render ms for the current frame. */
+function MainLane({ summary }: { summary: CurrentFrameSummary | null }) {
+  return (
+    <div className="flex items-center justify-between text-[10px]">
+      <span className="text-foreground-muted">main</span>
+      <span className="tabular-nums">
+        ts {summary ? summary.tsEngineMs.toFixed(2) : '0.00'}ms · wasm{' '}
+        {summary ? summary.totalFrameMs.toFixed(2) : '0.00'}ms
+      </span>
+    </div>
+  );
+}
+
+/** A worker lane row: queue depth + last/avg ms; highlighted when backed up. */
+function WorkerLaneRow({ readout }: { readout: LaneReadout }) {
+  const l = readout.lane;
+  return (
+    <div
+      className={`flex items-center justify-between text-[10px] ${
+        readout.backedUp ? 'font-semibold text-red-400' : ''
+      }`}
+    >
+      <span className={readout.backedUp ? '' : 'text-foreground-muted'}>
+        {readout.label}
+        {readout.backedUp ? ' ⚠' : ''}
+      </span>
+      <span className="tabular-nums">
+        q{l.active} (peak {l.peakActive}) · last {l.lastDurationMs.toFixed(1)}ms · max{' '}
+        {l.maxDurationMs.toFixed(1)}ms · done {l.completed}
+      </span>
+    </div>
+  );
+}
+
+/** The GPU lane: flush-submit ms as the submit proxy + image uploads. */
+function GpuLane({ submitMs, uploads }: { submitMs: number; uploads: number }) {
+  return (
+    <div className="flex items-center justify-between text-[10px]">
+      <span className="text-foreground-muted">gpu (submit)</span>
+      <span className="tabular-nums">
+        {submitMs.toFixed(2)}ms · uploads {uploads}
+      </span>
+    </div>
+  );
+}
+
+/** The LoAF lane: count + worst + total blocking, plus the recent entries. */
+function LoafLane({ stats, recent }: { stats: LoafStats; recent: LoafEntry[] }) {
+  const backedUp = stats.count > 0;
+  return (
+    <div className="mt-0.5">
+      <div
+        className={`flex items-center justify-between text-[10px] ${
+          backedUp ? 'text-amber-400' : ''
+        }`}
+      >
+        <span className={backedUp ? '' : 'text-foreground-muted'}>loaf</span>
+        <span className="tabular-nums">
+          {stats.count} · worst {stats.maxDurationMs.toFixed(0)}ms · block{' '}
+          {stats.totalBlockingMs.toFixed(0)}ms
+        </span>
+      </div>
+      {recent.length > 0 && (
+        <ul className="mt-0.5 max-h-14 space-y-px overflow-auto text-[10px] text-foreground-muted">
+          {recent
+            .slice(-4)
+            .reverse()
+            .map((e, i) => (
+              <li key={i} className="tabular-nums">
+                {e.durationMs.toFixed(0)}ms (block {e.blockingDurationMs.toFixed(0)}ms)
+              </li>
+            ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** The raw counters line — tiles, save_layers, rebakes, walk, reindex, VRAM, mode. */
 function CountersStrip({ frame }: { frame: ProfilerFrame }) {
   const s = frame.snapshot;
   const mib = (b: number): string => (b / 1_048_576).toFixed(1);
   return (
-    <section className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[10px] text-foreground-muted">
+    <section className="grid grid-cols-2 gap-x-3 gap-y-0.5 border-t border-border pt-2 text-[10px] text-foreground-muted">
       <span>reraster: {s.tilesRerastered}</span>
       <span>save_layers: {s.saveLayers}</span>
       <span>fx_rebake: {s.effectRebakes}</span>
