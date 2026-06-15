@@ -289,6 +289,50 @@ pub extern "C" fn set_viewport(x: f32, y: f32, scale: f32, w: f32, h: f32, dpr: 
     });
 }
 
+/// Recreate the on-screen Skia surface at a NEW framebuffer size, reusing the live
+/// context + every offscreen pool (see `RenderState::resize_screen`). The JS shell
+/// MUST resize the canvas backing store (`canvas.width/height`) FIRST — that
+/// resizes the GL default framebuffer this wraps — then call this so Skia's
+/// `BackendRenderTarget` tracks the new size (otherwise content stops following the
+/// canvas on a window/panel resize). Returns 0 ok, -1 uninit, 3 surface-wrap
+/// failed (old surface kept). The next `render` recomposites the cached tiles onto
+/// the fresh surface, so the shell only needs to mark a frame dirty after.
+#[no_mangle]
+pub extern "C" fn resize_surface(width: i32, height: i32) -> i32 {
+    STATE.with(|s| {
+        let mut slot = s.borrow_mut();
+        let Some(state) = slot.as_mut() else {
+            return -1;
+        };
+        let ok = state.resize_screen(width as f32, height as f32, |ctx| {
+            let fb_info = gpu::gl::FramebufferInfo {
+                fboid: 0,
+                format: gpu::gl::Format::RGBA8.into(),
+                ..Default::default()
+            };
+            let target = gpu::backend_render_targets::make_gl(
+                (width, height),
+                0,
+                SCREEN_STENCIL_BITS,
+                fb_info,
+            );
+            gpu::surfaces::wrap_backend_render_target(
+                ctx,
+                &target,
+                gpu::SurfaceOrigin::BottomLeft,
+                skia_safe::ColorType::RGBA8888,
+                None,
+                None,
+            )
+        });
+        if ok {
+            0
+        } else {
+            3
+        }
+    })
+}
+
 /// INTERACTION FAST-MODE override (B1). `on != 0` forces fast-mode (skip
 /// shadows/blur/AA during the gesture), `on == 0` forces it off, and the shell
 /// returns to the core's internal pan/zoom/presence motion detector by calling

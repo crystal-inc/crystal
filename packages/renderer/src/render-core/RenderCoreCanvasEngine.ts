@@ -42,6 +42,15 @@ export interface RenderCoreHandle {
   applyDeltas(buf: ArrayBuffer): void;
   /** Push the camera (world x/y + scale, device w/h, dpr) into the core. */
   setViewport(x: number, y: number, scale: number, w: number, h: number, dpr: number): void;
+  /**
+   * Recreate the on-screen surface at a new framebuffer size (`width`/`height` in
+   * device px), reusing the GL context + every cache. The shell calls this AFTER
+   * resizing the canvas backing store on a container resize — `setViewport` alone
+   * only updates the cull math, leaving Skia drawing into the init-time-sized
+   * target (content stops tracking the canvas). Optional — an older build / test
+   * stub omits it, in which case the engine skips the re-wrap (a graceful degrade).
+   */
+  resizeSurface?(width: number, height: number): void;
   /** Render one (possibly timesliced) frame. Returns 0 = Full, 1 = Partial, -1 = uninit. */
   render(nowMs: number, budgetMs: number): number;
   /** Push the per-frame chrome buffer (encoded by `serializeChrome`). Empty clears. */
@@ -302,6 +311,11 @@ export class RenderCoreCanvasEngine {
       if (this.canvas.width !== w || this.canvas.height !== h) {
         this.canvas.width = w;
         this.canvas.height = h;
+        // The backing store (the GL default framebuffer) just resized + cleared.
+        // Re-wrap Skia's on-screen surface to the new size so the core stops
+        // drawing into the stale init-time region (content tracks the canvas).
+        // Caches survive — the next render recomposites onto the fresh surface.
+        this.core?.resizeSurface?.(w, h);
       }
       // A resize changes the screen size the poll reads — signal it (7f.2).
       this.stateDirtySignaled = true;

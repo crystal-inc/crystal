@@ -959,6 +959,42 @@ impl RenderState {
         }
     }
 
+    /// Recreate the ON-SCREEN surface at a new framebuffer size, reusing the live
+    /// GPU `DirectContext` + every offscreen pool (tiles / snapshots / fonts /
+    /// assets live in the same context but are independent of the screen target,
+    /// so they survive untouched — no re-decode, no re-bake, no cache flush).
+    ///
+    /// WHY THIS EXISTS. `set_viewport` updates `surface_w/h` for the CULL math, but
+    /// the Skia `Surface` wraps a `BackendRenderTarget` baked at a FIXED size at
+    /// init. When the canvas backing store resizes, that target is stale, so Skia
+    /// keeps drawing into the old-sized region (content stops tracking the canvas —
+    /// "canvas nie zmienia wielkości po resize"). The only other re-wrap paths
+    /// (`init_gl` / `reinit_gl`) drop the WHOLE `RenderState`; this swaps ONLY the
+    /// screen so a resize is cheap and cache-preserving.
+    ///
+    /// `build` is the platform-specific surface factory (the GL re-wrap lives in
+    /// the emscripten `wasm_api` layer, so this method stays target-agnostic — the
+    /// native bench can resize with a Metal/offscreen factory the same way). On a
+    /// failed wrap the old surface is KEPT and `false` is returned. The next
+    /// `render` recomposites the cached tiles onto the fresh (blank) surface via
+    /// `blit_visible` (which runs every frame), and the larger viewport's
+    /// newly-revealed tiles schedule through the normal visible-range path — so the
+    /// caller only needs to mark a frame dirty, not invalidate any tile.
+    pub fn resize_screen(
+        &mut self,
+        width: f32,
+        height: f32,
+        build: impl FnOnce(&mut gpu::DirectContext) -> Option<Surface>,
+    ) -> bool {
+        let Some(screen) = build(&mut self.ctx) else {
+            return false;
+        };
+        self.screen = screen;
+        self.viewport.surface_w = width;
+        self.viewport.surface_h = height;
+        true
+    }
+
     /// Update the viewport (pan/zoom/dpr/surface-size).
     ///
     /// DEBOUNCE MODEL. This NO LONGER reindexes on a zoom-band crossing. During an
