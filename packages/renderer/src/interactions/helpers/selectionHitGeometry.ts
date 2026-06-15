@@ -15,11 +15,17 @@
  * backends — the Pixi `SelectionRenderer` delegates to it too, so the two paths
  * can never drift.
  */
-import { computeCombinedBounds, type HandlePosition, type Point } from '@repo/engine/geometry';
-import { shouldHideSelectionHandles } from '@repo/engine/nodes';
+import {
+  computeCombinedBounds,
+  visualToStoredCorner,
+  type HandlePosition,
+  type Point,
+} from '@repo/engine/geometry';
+import { hasComponent, shouldHideSelectionHandles } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { PresenceProvider } from '../../core/PresenceProvider';
+import { CORNER_RADIUS_MIN_SIZE } from '../../config';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
 import {
   HANDLE_BIT,
@@ -28,7 +34,13 @@ import {
   rotatedScreenCorners,
   screenBoxFromWorld,
 } from '../../rendering/helpers/selectionGeometry';
-import type { CornerHitInfo, HandleHitInfo, SelectionHitGeometry } from './chromeHitTest';
+import {
+  cornerHandleScreenPositions,
+  type CornerHandleScreenInfo,
+  type CornerHitInfo,
+  type HandleHitInfo,
+  type SelectionHitGeometry,
+} from './chromeHitTest';
 
 export interface BuildSelectionHitGeometryInputs {
   selectedIds: Set<string>;
@@ -206,4 +218,88 @@ export function buildSelectionHitGeometry(
   }
 
   return EMPTY;
+}
+
+export interface BuildCornerRadiusHitHandlesInputs {
+  selectedIds: Set<string>;
+  graph: SceneGraphLike;
+  presence: PresenceProvider;
+  worldTransformCache: WorldTransformCache;
+  viewport: { x: number; y: number; scale: number };
+}
+
+/**
+ * Build the four corner-radius handles' screen positions for the current
+ * selection — render-AGNOSTICALLY, mirroring `CornerRadiusRenderer.draw`'s gates:
+ *
+ * - single selection only (corner radius is a single-node gesture),
+ * - the node must carry a `cornerRadius` component,
+ * - the on-screen box must be at least `CORNER_RADIUS_MIN_SIZE` in both dims.
+ *
+ * Why it exists: under the PixiJS engine, `CornerRadiusRenderer` computed the
+ * handle positions as a side effect of drawing (storing `this.handles`) and
+ * `CornerRadiusInteraction` hit-tested them via `getPlugin('cornerRadius')`. Under
+ * the forked render-core engine there is no `CornerRadiusRenderer` (render-core
+ * paints the chrome), so `getPlugin('cornerRadius')` returns undefined and the
+ * corner-radius gesture never started. Sourcing the geometry from this pure builder
+ * makes the corner-radius drag work on BOTH backends — it consumes the exact same
+ * `cornerHandleScreenPositions` formula the renderer's draw path uses.
+ */
+export function buildCornerRadiusHitHandles(
+  inputs: BuildCornerRadiusHitHandlesInputs,
+): CornerHandleScreenInfo[] {
+  const { selectedIds, graph, presence, worldTransformCache, viewport } = inputs;
+  if (selectedIds.size !== 1) return [];
+
+  const id = selectedIds.values().next().value!;
+  const node = graph.getNode(id);
+  if (!node || !hasComponent(node, 'cornerRadius')) return [];
+
+  const size = getEffectiveLocalSize(graph, presence, id) ?? node.components.transform;
+  const { width, height } = size;
+  const screenW = width * viewport.scale;
+  const screenH = height * viewport.scale;
+  if (screenW < CORNER_RADIUS_MIN_SIZE || screenH < CORNER_RADIUS_MIN_SIZE) return [];
+
+  const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
+
+  // Prefer the live presence radii (mid-gesture preview) over the committed value,
+  // matching the renderer so the handle inset tracks the live rounding.
+  const presenceOverride = presence.getLocalPresence()?.overrides.get(id);
+  const cr = presenceOverride?.cornerRadius ?? node.components.cornerRadius?.cornerRadius ?? 0;
+  const stored: [number, number, number, number] = Array.isArray(cr) ? cr : [cr, cr, cr, cr];
+
+  // `cornerHandleScreenPositions` places handle i at box-corner i (frac order).
+  // For a flipped node the radius painted at box-corner i is the STORED radius at
+  // `visualToStoredCorner(i)`, so the handle inset uses the radius actually drawn
+  // there — keeping the handle hugging its rounded corner.
+  const flipHorizontal = node.components.transform.flipHorizontal ?? false;
+  const radii = toVisualCornerOrder(stored, flipHorizontal);
+
+  return cornerHandleScreenPositions({
+    x: world.x,
+    y: world.y,
+    width,
+    height,
+    rotation: world.rotation,
+    radii,
+    viewport,
+  });
+}
+
+/**
+ * Re-order STORED corner radii ([TL, TR, BR, BL]) into VISUAL box-corner order
+ * for a (possibly flipped) node — `visual[i] = stored[visualToStoredCorner(i)]`.
+ * Identity when not flipped.
+ */
+export function toVisualCornerOrder(
+  stored: readonly [number, number, number, number],
+  flipHorizontal: boolean,
+): [number, number, number, number] {
+  return [
+    stored[visualToStoredCorner(0, flipHorizontal)],
+    stored[visualToStoredCorner(1, flipHorizontal)],
+    stored[visualToStoredCorner(2, flipHorizontal)],
+    stored[visualToStoredCorner(3, flipHorizontal)],
+  ];
 }

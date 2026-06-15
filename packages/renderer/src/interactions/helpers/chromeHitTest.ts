@@ -118,7 +118,14 @@ export interface CornerHandleGeometryInput {
   height: number;
   /** World rotation in DEGREES (the engine's transform unit). */
   rotation: number;
-  /** Effective corner radii in world units, TL/TR/BR/BL order. */
+  /**
+   * Effective corner radii in VISUAL-corner order (TL/TR/BR/BL of the box on
+   * screen). Callers that read straight from a node's stored `cornerRadius` must
+   * first remap through `visualToStoredCorner` for a flipped node — a horizontal
+   * flip mirrors WHICH stored index paints at each box corner WITHOUT moving the
+   * box corners themselves, so the handle inset must use the radius that actually
+   * paints there. See `flipCorner.ts`.
+   */
   radii: readonly [number, number, number, number];
   viewport: ViewportState;
 }

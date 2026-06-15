@@ -26,6 +26,7 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../core/PresenceProvider';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../core/effectiveTransform';
 import { CORNER_RADIUS_MIN_SIZE } from '../config';
+import { toVisualCornerOrder } from '../interactions/helpers/selectionHitGeometry';
 import { degToRad, type FlatCornerHandles } from './encodeChrome';
 
 export interface CollectCornerHandlesChromeInputs {
@@ -66,7 +67,16 @@ export function collectCornerHandlesChrome(
   // the committed component value. Scalar broadens to all four corners.
   const presenceOverride = presence.getLocalPresence()?.overrides.get(id);
   const cr = presenceOverride?.cornerRadius ?? node.components.cornerRadius?.cornerRadius ?? 0;
-  const radii: [number, number, number, number] = Array.isArray(cr) ? cr : [cr, cr, cr, cr];
+  const stored: [number, number, number, number] = Array.isArray(cr) ? cr : [cr, cr, cr, cr];
+
+  // The Rust chrome pass places handle i at box-corner i (frac order, no flip),
+  // matching `cornerHandleScreenPositions`. For a flipped node the radius painted
+  // at box-corner i is the STORED radius at `visualToStoredCorner(i)`, so remap to
+  // visual order here — the handle inset then hugs the rounded corner the user sees
+  // and stays in lockstep with the hit-test (`buildCornerRadiusHitHandles`). The
+  // box corners themselves don't move under a flip, so no wire/`render/chrome.rs`
+  // change is needed (BUG#4).
+  const radii = toVisualCornerOrder(stored, node.components.transform.flipHorizontal ?? false);
 
   return {
     x: world.x,
