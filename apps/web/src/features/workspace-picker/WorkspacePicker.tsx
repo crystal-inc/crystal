@@ -1,10 +1,45 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
+import { Plus, Trash2, FileUp } from 'lucide-react';
 import { workspaceDbName } from '@repo/workspace';
 import { useWorkspaceIndex } from '@/features/editor/core/hooks';
 import { useNavigation } from '@/app/router';
 import { importFigFile } from '@/features/figma-import';
 import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
 import { WindowDragRegion } from '@/shared/components/WindowDragRegion';
+import blueLogo from '@/assets/icons/blue_logo.svg';
+import bgUrl from '@/assets/img/bg.png';
+
+/** Deterministic hue (0–359) from a workspace id. */
+function hueFor(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 360;
+  return h;
+}
+
+/** Branded gradient photo (bg.png), hue-shifted per workspace for variety. */
+function previewStyle(id: string): CSSProperties {
+  return {
+    backgroundImage: `url(${bgUrl})`,
+    backgroundSize: 'cover',
+    backgroundPosition: 'center',
+    filter: `hue-rotate(${hueFor(id)}deg)`,
+  };
+}
+
+function relativeDate(ts: number): string {
+  const diff = Date.now() - ts;
+  const day = 86_400_000;
+  if (diff < day) return 'Today';
+  if (diff < 2 * day) return 'Yesterday';
+  const days = Math.floor(diff / day);
+  if (days < 7) return `${days} days ago`;
+  if (days < 30) return `${Math.floor(days / 7)} weeks ago`;
+  return new Date(ts).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
 
 export function WorkspacePicker() {
   const { entries, createWorkspace, removeWorkspace } = useWorkspaceIndex();
@@ -13,8 +48,7 @@ export function WorkspacePicker() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { navigate } = useNavigation();
 
-  const openEditor = (id: string) =>
-    navigate({ screen: 'editor', workspaceId: id });
+  const openEditor = (id: string) => navigate({ screen: 'editor', workspaceId: id });
 
   const handleCreate = async () => {
     const id = await createWorkspace('Untitled');
@@ -41,107 +75,114 @@ export function WorkspacePicker() {
   const handleDelete = async (id: string) => {
     if (!window.confirm('Delete this workspace? This cannot be undone.')) return;
     await removeWorkspace(id);
-    // Also wipe the associated IndexedDB so a stale id isn't re-listed on
-    // next open. `indexedDB.deleteDatabase` is best-effort — y-indexeddb
-    // holds no lock outside the active doc, which we never opened here.
     try {
       indexedDB.deleteDatabase(workspaceDbName(id));
     } catch {
-      // Non-fatal: the doc will just take up space until the user clears
-      // site data. Worth logging for debugging but not user-facing.
+      // Non-fatal — the doc just lingers until site data is cleared.
     }
-  };
-
-  const formatDate = (timestamp: number) => {
-    return new Date(timestamp).toLocaleDateString(undefined, {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
   };
 
   const loading = entries === null;
   const workspaces = entries ?? [];
 
   return (
-    <div className='min-h-screen bg-background flex flex-col items-center pt-20 px-4'>
+    <div className="min-h-screen bg-background px-6 py-16">
       <WindowDragRegion />
-      <div className='w-full max-w-xl'>
-        <div className='flex items-center justify-between mb-8'>
-          <h1 className='text-2xl font-semibold text-foreground'>Workspaces</h1>
-          <div className='flex items-center gap-2'>
+      <div className="mx-auto w-full max-w-5xl">
+        {/* Brand + actions */}
+        <header className="mb-9 flex items-end justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <img src={blueLogo} alt="" className="h-10 w-auto" />
+            <div>
+              <h1 className="font-display text-[22px] font-medium leading-tight text-foreground">
+                Workspaces
+              </h1>
+              <p className="text-[13px] text-foreground-subtle">
+                Pick up where you left off
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1">
             <ImportFromWebButton onImported={openEditor} />
             <button
-              type='button'
+              type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={importing}
-              className='px-4 py-2 rounded-lg border border-foreground/10 text-sm font-medium text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer disabled:opacity-50'
+              className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 cursor-pointer"
             >
-              {importing ? 'Importing...' : 'Import .fig'}
+              <FileUp size={15} />
+              {importing ? 'Importing…' : 'Import .fig'}
             </button>
             <input
               ref={fileInputRef}
-              type='file'
-              accept='.fig'
+              type="file"
+              accept=".fig"
               onChange={handleImport}
-              className='hidden'
+              className="hidden"
             />
-            <button
-              type='button'
-              onClick={handleCreate}
-              className='px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors cursor-pointer'
-            >
-              New workspace
-            </button>
           </div>
-        </div>
+        </header>
 
         {importError && (
-          <div className='mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-sm text-red-400'>
+          <div className="mb-4 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-[13px] text-red-500">
             {importError}
           </div>
         )}
 
-        {loading ? (
-          <p className='text-foreground-muted text-sm'>Loading...</p>
-        ) : workspaces.length === 0 ? (
-          <div className='text-center py-16'>
-            <p className='text-foreground-muted text-sm mb-4'>
-              No workspaces yet
-            </p>
-          </div>
-        ) : (
-          <div className='flex flex-col gap-1'>
-            {workspaces.map((ws) => (
-              <div
-                key={ws.id}
-                className='flex items-center justify-between p-3 rounded-lg hover:bg-surface-hover transition-colors group cursor-pointer'
-                onClick={() => openEditor(ws.id)}
-              >
-                <div className='flex flex-col gap-0.5'>
-                  <span className='text-sm font-medium text-foreground'>
-                    {ws.name}
-                  </span>
-                  <span className='text-xs text-foreground-muted'>
-                    {formatDate(ws.lastOpened)}
-                  </span>
-                </div>
-                <button
-                  type='button'
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleDelete(ws.id);
-                  }}
-                  className='opacity-0 group-hover:opacity-100 px-2 py-1 rounded text-xs text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-all cursor-pointer'
-                >
-                  Delete
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+        <div className="grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
+          {/* New workspace */}
+          <button
+            type="button"
+            onClick={handleCreate}
+            className="group flex aspect-[16/10] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-foreground/15 text-foreground-subtle transition-colors hover:border-foreground/30 hover:bg-surface-hover hover:text-foreground cursor-pointer"
+          >
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-foreground/[0.06] transition-colors group-hover:bg-foreground/10">
+              <Plus size={18} strokeWidth={2.25} />
+            </span>
+            <span className="text-[12px] font-medium">New workspace</span>
+          </button>
+
+          {loading
+            ? Array.from({ length: 2 }).map((_, i) => (
+                <div key={i} className="aspect-[16/10] animate-pulse rounded-2xl bg-foreground/[0.05]" />
+              ))
+            : workspaces.map((ws) => {
+                const initial = ws.name.trim().charAt(0).toUpperCase() || 'U';
+                return (
+                  <div key={ws.id} className="group cursor-pointer" onClick={() => openEditor(ws.id)}>
+                    <div className="relative aspect-[16/10] overflow-hidden rounded-2xl ring-1 ring-foreground/[0.06] transition-all duration-200 group-hover:-translate-y-1 group-hover:ring-foreground/10 group-hover:shadow-[0_12px_32px_rgba(0,0,0,0.12)]">
+                      <div className="absolute inset-0" style={previewStyle(ws.id)} />
+                      <span className="absolute inset-0 flex select-none items-center justify-center font-display text-[64px] font-medium leading-none text-white/55">
+                        {initial}
+                      </span>
+                      {/* soft top sheen */}
+                      <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent" />
+                      <button
+                        type="button"
+                        aria-label="Delete workspace"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDelete(ws.id);
+                        }}
+                        className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-lg bg-white/70 text-foreground-secondary opacity-0 backdrop-blur transition-all hover:bg-white hover:text-foreground group-hover:opacity-100 cursor-pointer"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+
+                    <div className="mt-2.5 px-0.5">
+                      <div className="truncate font-display text-[13px] font-medium text-foreground">
+                        {ws.name}
+                      </div>
+                      <div className="text-[11px] text-foreground-subtle">
+                        {relativeDate(ws.lastOpened)}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+        </div>
       </div>
     </div>
   );

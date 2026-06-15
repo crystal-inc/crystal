@@ -1,6 +1,11 @@
 import type { FigmaPaint } from './parseFigFile';
 import { solidFill, type Fill, type Stroke, type Paint, type RGBA, type ColorStop } from '@repo/paint';
 import { convertBlendMode } from './convertBlendMode';
+import {
+  linearAngleFromTransform,
+  radialGeometryFromTransform,
+  angularGeometryFromTransform,
+} from './gradientGeometry';
 
 function convertColor(color: { r: number; g: number; b: number; a: number }): RGBA {
   return { r: color.r, g: color.g, b: color.b, a: color.a };
@@ -13,9 +18,15 @@ function convertStops(stops: Array<{ color: { r: number; g: number; b: number; a
   }));
 }
 
-// engine has no gradient transform; gradient stops use angle/center only
+// Figma encodes a gradient's orientation / position / scale in `paint.transform`
+// (a 2×3 matrix mapping box space → gradient unit space), NOT in `rotation`
+// (which is an image-paint field). `gradientGeometry` recovers the angle /
+// center / radius our engine model holds. When no transform is present (older
+// files / synthetic inputs) we fall back to the legacy `rotation` + centred
+// defaults so prior behaviour is preserved.
 function convertPaintType(paint: FigmaPaint): Paint | undefined {
   const type = paint.type;
+  const t = paint.transform;
 
   if (type === 'SOLID') {
     if (!paint.color) return undefined;
@@ -27,38 +38,32 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
     return {
       type: 'linear-gradient',
       stops: convertStops(paint.stops),
-      angle: paint.rotation ?? 0,
+      angle: t ? linearAngleFromTransform(t) : (paint.rotation ?? 0),
     };
   }
 
   if (type === 'GRADIENT_RADIAL') {
     if (!paint.stops?.length) return undefined;
-    return {
-      type: 'radial-gradient',
-      stops: convertStops(paint.stops),
-      center: { x: 0.5, y: 0.5 },
-      radius: { x: 0.5, y: 0.5 },
-    };
+    const { center, radius } = t
+      ? radialGeometryFromTransform(t)
+      : { center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 } };
+    return { type: 'radial-gradient', stops: convertStops(paint.stops), center, radius };
   }
 
   if (type === 'GRADIENT_ANGULAR') {
     if (!paint.stops?.length) return undefined;
-    return {
-      type: 'angular-gradient',
-      stops: convertStops(paint.stops),
-      center: { x: 0.5, y: 0.5 },
-      angle: paint.rotation ?? 0,
-    };
+    const { center, angle } = t
+      ? angularGeometryFromTransform(t)
+      : { center: { x: 0.5, y: 0.5 }, angle: paint.rotation ?? 0 };
+    return { type: 'angular-gradient', stops: convertStops(paint.stops), center, angle };
   }
 
   if (type === 'GRADIENT_DIAMOND') {
     if (!paint.stops?.length) return undefined;
-    return {
-      type: 'diamond-gradient',
-      stops: convertStops(paint.stops),
-      center: { x: 0.5, y: 0.5 },
-      radius: { x: 0.5, y: 0.5 },
-    };
+    const { center, radius } = t
+      ? radialGeometryFromTransform(t)
+      : { center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 } };
+    return { type: 'diamond-gradient', stops: convertStops(paint.stops), center, radius };
   }
 
   return undefined;
@@ -119,6 +124,28 @@ export function convertStrokes(
     });
   }
   return strokes;
+}
+
+/**
+ * Map Figma's `imageScaleMode` to the engine's `ImageComponent.fit`.
+ *
+ * Beware the terminology clash: Figma's `FILL` means "scale to fill the box,
+ * cropping the overflow" — that is CSS `object-fit: cover`, NOT the engine's
+ * `'fill'` (which STRETCHES and distorts). Figma's default scale mode is `FILL`,
+ * so an absent value maps to `cover` too. `CROP`/`TILE` have no exact engine
+ * equivalent (custom crop transform / tiling) and approximate to `cover`.
+ */
+export function convertImageFit(scaleMode: string | undefined): 'fill' | 'contain' | 'cover' {
+  switch (scaleMode) {
+    case 'FIT':
+      return 'contain';
+    case 'FILL':
+    case 'CROP':
+    case 'TILE':
+      return 'cover';
+    default:
+      return 'cover';
+  }
 }
 
 export function hasImageFill(paints: FigmaPaint[] | undefined): FigmaPaint | undefined {

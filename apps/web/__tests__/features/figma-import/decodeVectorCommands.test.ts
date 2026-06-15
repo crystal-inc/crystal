@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { decodeVectorCommands } from '../decodeVectorCommands';
+import { decodeVectorCommands } from '@/features/figma-import/decodeVectorCommands';
 
 /**
  * Figma's `fillGeometry[].commandsBlob` is a flat command stream:

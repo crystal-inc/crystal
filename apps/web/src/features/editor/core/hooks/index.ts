@@ -9,3 +9,4 @@ export { usePageActions, usePages } from './usePage';
 export { useIsEditing, useEditingNodeId, useEditingState } from './useEditing';
 export { useWorkspaceIndex } from './useWorkspace';
 export { useDisableBrowserZoom } from './useDisableBrowserZoom';
+export { useAiMode } from './useAiMode';

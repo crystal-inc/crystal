@@ -2,10 +2,7 @@ import { defineConfig } from 'vitest/config';
 import { resolve } from 'path';
 import react from '@vitejs/plugin-react';
 
-const include = [
-  '__tests__/**/*.test.{ts,tsx}',
-  'src/**/__tests__/**/*.test.{ts,tsx}',
-];
+const include = ['__tests__/**/*.test.{ts,tsx}'];
 
 const typesInclude = ['__tests__/**/*.types.test.ts'];
 

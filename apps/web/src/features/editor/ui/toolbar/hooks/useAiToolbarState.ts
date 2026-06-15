@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { useAiModeStore } from '@/features/editor/core/stores/aiMode'
+
 const CHAT_EXPAND_MS = 300
 
 /** State machine for the AI-mode toolbar:
@@ -19,7 +21,8 @@ const CHAT_EXPAND_MS = 300
  *  cursor doesn't immediately bounce back.
  */
 export function useAiToolbarState() {
-  const [aiActive, setAiActive] = useState(false)
+  const aiActive = useAiModeStore((s) => s.aiActive)
+  const toggleAi = useAiModeStore((s) => s.toggleAiActive)
   const [hovering, setHovering] = useState(false)
   const [hasInteracted, setHasInteracted] = useState(false)
   const [chatExpanded, setChatExpanded] = useState(false)
@@ -39,8 +42,6 @@ export function useAiToolbarState() {
     setHovering(false)
     setHasInteracted(false)
   }, [aiActive])
-
-  const toggleAi = useCallback(() => setAiActive((v) => !v), [])
 
   const onAreaEnter = useCallback(() => {
     if (!hasInteracted) return

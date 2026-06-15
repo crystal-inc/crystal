@@ -84,7 +84,7 @@ export function LayersTree() {
 
   if (rootIds.length === 0) {
     return (
-      <div className="px-4 py-2">
+      <div className="px-5 py-2">
         <span className="text-[11px] text-foreground-muted">No layers</span>
       </div>
     )
@@ -96,7 +96,7 @@ export function LayersTree() {
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <div className="flex flex-col gap-0.5 px-3">
+      <div className="flex flex-col gap-0.5 px-5">
         {flatItems.map(({ id, key, depth }, index) => {
           const node = allNodes.get(id)
           if (!node) return null
