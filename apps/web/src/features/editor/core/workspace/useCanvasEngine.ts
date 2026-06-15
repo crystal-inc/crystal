@@ -35,6 +35,10 @@ import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvas
 import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
+import {
+  publishFrameMetrics,
+  setProfilerBackend,
+} from '@/features/editor/devtools/profiler/frameMetricsBus';
 
 /**
  * The minimal engine surface the ancillary wiring (font re-render listeners +
@@ -164,6 +168,9 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           return;
         }
         ancillaryTeardown = wireAncillary(pixi);
+        // Under the PixiJS kill-switch there are no render-core metrics — tell the
+        // profiler overlay to degrade (dev-only).
+        if (import.meta.env.DEV) setProfilerBackend('pixi');
         // Dev-only canvas debug hooks (window.__fitContent/__focusRect/__focusNode/
         // __setPage/__PIXI_APP__) for console + headless screenshot driving. PixiJS
         // path only — they expose the Pixi Application; stripped from prod by the DEV guard.
@@ -247,6 +254,17 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
             setDevSamplePixel(
               (x, y) => loaded.samplePixel(x, y),
               () => fork.settleToFull(),
+            );
+            // Feed the perf-overlay bus: each rendered frame's render-core metrics
+            // flow through the engine sink to the profiler. Zero-cost in prod
+            // (this whole block is stripped) and when no overlay subscribes.
+            setProfilerBackend('render-core');
+            fork.setFrameMetricsSink((sample) =>
+              publishFrameMetrics({
+                snapshot: sample.snapshot,
+                timestampMs: sample.timestampMs,
+                deltaMs: sample.deltaMs,
+              }),
             );
           }
         } catch (err) {
