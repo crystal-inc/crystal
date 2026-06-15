@@ -3754,16 +3754,73 @@ fn blit_visible(state: &mut RenderState) {
 /// eviction until total estimated VRAM is back under the target. Returns the
 /// per-pool `EvictionReport` (used by the forced-eviction test to assert the
 /// pool ORDER; pure observability otherwise).
+/// What the over-target handler should do, decided purely from the budget target
+/// and Skia's `(resource_bytes, purgeable)` reading — split out so the THRESHOLD
+/// policy (the bug was judging on TOTAL, not PINNED) is unit-tested without Skia.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OverTargetAction {
+    /// Under target on pinned bytes AND nothing reclaimable over target → no-op.
+    Nothing,
+    /// Pinned working set fits, but the TOTAL is over target because Skia is still
+    /// holding purgeable scratch (our own evicted tiles + bake scratch) → reclaim
+    /// it; never touch a cached tile.
+    PurgeThenNothing,
+    /// The PINNED working set itself exceeds the target → reclaim scratch first,
+    /// then evict pools against whatever remains resident.
+    PurgeThenEvict,
+}
+
+/// Decide the over-target action from the budget soft target and Skia's resource
+/// reading. PINNED = `resource_bytes − purgeable`: our CACHED tiles are LOCKED
+/// (the pool holds their `Surface` refs) so they are not purgeable, whereas the
+/// purgeable bytes are overwhelmingly our OWN just-evicted tile textures + bake
+/// scratch Skia hasn't reclaimed. Judging on the inflated TOTAL evicts still-cached
+/// tiles needlessly and the re-raster churn refills the purgeable pile — a
+/// self-sustaining eviction loop (measured: ~53% tile cache hit-rate, thousands of
+/// evictions, VRAM pinned at the cap). Judging on PINNED breaks the loop.
+fn over_target_action(soft_target: usize, resource_bytes: usize, purgeable: usize) -> OverTargetAction {
+    let pinned = resource_bytes.saturating_sub(purgeable);
+    if pinned > soft_target {
+        OverTargetAction::PurgeThenEvict
+    } else if resource_bytes > soft_target && purgeable > 0 {
+        OverTargetAction::PurgeThenNothing
+    } else {
+        OverTargetAction::Nothing
+    }
+}
+
 fn run_priority_eviction_if_over_target(state: &mut RenderState) -> EvictionReport {
     let soft_target = state.budget.soft_target_bytes();
-    let (_, resource_bytes, _) = crate::metrics::read_vram(&state.ctx);
-    if resource_bytes <= soft_target {
-        return EvictionReport::default();
+    let (_, resource_bytes, purgeable) = crate::metrics::read_vram(&state.ctx);
+
+    match over_target_action(soft_target, resource_bytes, purgeable) {
+        OverTargetAction::Nothing => EvictionReport::default(),
+        OverTargetAction::PurgeThenNothing => {
+            // Reclaim the purgeable scratch so the cache total reflects reality and
+            // leaves headroom — `AllResources` purges only UNLOCKED resources
+            // (scratch + our already-dropped tiles); a locked/in-use texture (a
+            // cached tile, the live atlas) is never freed.
+            state
+                .ctx
+                .purge_unlocked_resources(gpu::PurgeResourceOptions::AllResources);
+            EvictionReport::default()
+        }
+        OverTargetAction::PurgeThenEvict => {
+            // Genuinely over budget on PINNED bytes (working set too big for the
+            // cap). Reclaim scratch first (free, no tile loss), then size the pool
+            // eviction against whatever is still resident after the purge.
+            state
+                .ctx
+                .purge_unlocked_resources(gpu::PurgeResourceOptions::AllResources);
+            let (_, resource_bytes, _) = crate::metrics::read_vram(&state.ctx);
+            if resource_bytes <= soft_target {
+                return EvictionReport::default();
+            }
+            let need = resource_bytes - soft_target;
+            let warm = build_warm_set(state);
+            run_priority_eviction(state, &warm, need)
+        }
     }
-    // We need to free at least this many bytes to get back under the target.
-    let need = resource_bytes - soft_target;
-    let warm = build_warm_set(state);
-    run_priority_eviction(state, &warm, need)
 }
 
 /// Build the frame's WARM set from the current viewport's visible tile range —
@@ -4059,6 +4116,58 @@ fn text_v_offset(state: &RenderState, id: u32, cached: &CachedText) -> f32 {
             }
         }
         _ => 0.0,
+    }
+}
+
+#[cfg(test)]
+mod eviction_policy_tests {
+    //! The over-target threshold policy: eviction must judge PINNED bytes
+    //! (`resource_bytes − purgeable`), not the inflated TOTAL. Locks the fix for
+    //! the self-sustaining eviction loop (evict tiles → re-raster → purgeable
+    //! refills total → evict again → ~53% cache hit-rate).
+    use super::{over_target_action, OverTargetAction};
+
+    const MB: usize = 1024 * 1024;
+
+    #[test]
+    fn purgeable_inflated_total_with_room_pinned_only_purges_never_evicts() {
+        // The measured bug scenario: total 451 MB is over the 410 MB target, but
+        // 296 MB of it is purgeable scratch → pinned 155 MB is well under target.
+        // The OLD code evicted tiles here (churn); the fix only reclaims scratch.
+        let target = 410 * MB;
+        assert_eq!(
+            over_target_action(target, 451 * MB, 296 * MB),
+            OverTargetAction::PurgeThenNothing
+        );
+    }
+
+    #[test]
+    fn pinned_working_set_over_target_still_evicts_pools() {
+        // Genuinely too much LOCKED (in-use) VRAM for the cap → must evict.
+        let target = 410 * MB;
+        assert_eq!(
+            over_target_action(target, 500 * MB, 20 * MB),
+            OverTargetAction::PurgeThenEvict
+        );
+    }
+
+    #[test]
+    fn comfortably_under_target_is_a_no_op() {
+        let target = 410 * MB;
+        assert_eq!(
+            over_target_action(target, 250 * MB, 40 * MB),
+            OverTargetAction::Nothing
+        );
+    }
+
+    #[test]
+    fn total_at_target_with_no_purgeable_is_a_no_op() {
+        // Boundary: total == target, nothing reclaimable → nothing to do.
+        let target = 410 * MB;
+        assert_eq!(
+            over_target_action(target, 410 * MB, 0),
+            OverTargetAction::Nothing
+        );
     }
 }
 
