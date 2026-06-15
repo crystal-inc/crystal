@@ -64,7 +64,7 @@ use crate::render::paint::{relevant_ids_for_tile, reset_save_layer_count};
 // Aliased to avoid colliding with the throwaway spike's `layout_text` import just
 // below (the spike is superseded by this production path but still lives).
 use crate::render::text::{
-    caret_rect_for as caret_rect_query, layout_text as layout_text_node, layout_width,
+    caret_rect_for as caret_rect_query, effective_layout_box, layout_text as layout_text_node,
     pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query,
     serialize_layout_snapshot, text_extents as text_extents_query, CachedText, TextLayoutProvider,
     TextStroke,
@@ -2333,13 +2333,18 @@ fn layout_text_nodes(state: &mut RenderState) {
                     }),
                     _ => None,
                 });
-            (
-                id,
-                state.pool.version_of(id),
-                layout_width(mode, s.w),
-                s.h,
-                stroke,
-            )
+            // LIVE-RESIZE RE-WRAP: while a resize/scale gesture is in flight the
+            // renderer writes a per-id box override (`set_modifier_box`) every frame
+            // with the live width/height — the committed `Shape` is untouched until
+            // commit. Lay out at the EFFECTIVE box (modifier wins when active) so the
+            // paragraph re-wraps to the dragged width per frame instead of staying
+            // wrapped to the stale committed width. `effective_layout_box` also folds
+            // in the auto-resize mode (auto-width still hugs content). The effective
+            // dims are part of the staleness key below, so each frame's new modifier
+            // box re-lays-out the node (single text node per frame — cheap).
+            let (box_w, box_h) =
+                effective_layout_box(mode, (s.w, s.h), state.modifiers.box_dims(id));
+            (id, state.pool.version_of(id), box_w, box_h, stroke)
         })
         .collect();
 
