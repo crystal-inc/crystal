@@ -41,3 +41,33 @@ export function flipTransform(
     rotation: ((target % 360) + 360) % 360,
   };
 }
+
+/** A corner index in the engine's stored `cornerRadius` order: TL, TR, BR, BL. */
+export type CornerIndex = 0 | 1 | 2 | 3;
+
+/**
+ * Horizontal-flip permutation of the corner indices: visual TL↔TR and BL↔BR.
+ * Self-inverse. `[TL→TR, TR→TL, BR→BL, BL→BR]`.
+ */
+const FLIP_H_CORNER: readonly [CornerIndex, CornerIndex, CornerIndex, CornerIndex] = [1, 0, 3, 2];
+
+/**
+ * Map a VISUAL box-corner index (which corner of the on-screen box the user is
+ * pointing at — TL/TR/BR/BL = 0/1/2/3) to the STORED `cornerRadius` index whose
+ * radius actually paints at that box corner.
+ *
+ * The renderer paints the rounded-rect silhouette in LOCAL space under the flip
+ * matrix (`scale(-1, 1)` about the box center for a horizontal flip), so a
+ * horizontal flip mirrors WHICH stored radius shows at each box corner WITHOUT
+ * moving the box corners themselves. So when the user grabs the corner-radius
+ * handle at a flipped node's visual top-right, they must read/write the stored
+ * top-LEFT radius (the one painted there). The identity when not flipped.
+ *
+ * Vertical flip is carried by the data model as `flipHorizontal + rotation 180°`
+ * (see `flipTransform`); the 180° rotation already places the visual corners, so
+ * only the horizontal-flip bit permutes the radius order — this single boolean
+ * covers both axes.
+ */
+export function visualToStoredCorner(visual: CornerIndex, flipHorizontal: boolean): CornerIndex {
+  return flipHorizontal ? FLIP_H_CORNER[visual] : visual;
+}

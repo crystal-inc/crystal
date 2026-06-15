@@ -13,6 +13,7 @@ import {
   type CornerIndex,
   type CornerRadiusHit,
 } from '../interactions/helpers/chromeHitTest';
+import { toVisualCornerOrder } from '../interactions/helpers/selectionHitGeometry';
 
 // Re-export the corner-radius hit types from their new home so existing callers
 // (e.g. CornerRadiusInteraction) keep importing them from here — the offset +
@@ -76,9 +77,14 @@ export class CornerRadiusRenderer extends BaseRenderer {
     const cr = presenceOverride?.cornerRadius
       ?? node.components.cornerRadius?.cornerRadius
       ?? 0;
-    const radii: [number, number, number, number] = Array.isArray(cr)
+    const stored: [number, number, number, number] = Array.isArray(cr)
       ? cr
       : [cr, cr, cr, cr];
+
+    // Handle i sits at box-corner i; for a flipped node the radius PAINTED there is
+    // the stored radius at `visualToStoredCorner(i)`, so the inset hugs the rounded
+    // corner. Remap stored → visual order before placement (identity when unflipped).
+    const radii = toVisualCornerOrder(stored, node.components.transform.flipHorizontal ?? false);
 
     // Single source of truth for the inset offset + screen placement, shared with
     // the render-core chrome pass's hit-test (`chromeHitTest.ts`).
