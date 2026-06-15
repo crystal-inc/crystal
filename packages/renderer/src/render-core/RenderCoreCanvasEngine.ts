@@ -23,6 +23,7 @@ import {
   setActiveTextLayoutSource,
   type TextLayoutSource,
 } from './activeTextLayoutSource';
+import type { FrameMetricsSnapshot } from './FrameMetricsSnapshot';
 
 /**
  * Structural subset of `LoadedRenderCore` (apps/web `spike/loadRenderCore.ts`)
@@ -78,6 +79,13 @@ export interface RenderCoreHandle {
   /** `true` between a context loss and a successful restore (render() no-ops). */
   isContextLost(): boolean;
   /**
+   * Read the LAST `render` frame's per-frame metrics + VRAM report (8a.3). The
+   * dev-tools profiler sink (`setFrameMetricsSink`) polls this AFTER each
+   * `render`. Optional — the host's `loadRenderCore` provides it; when absent
+   * the engine emits no metrics (a graceful degrade, e.g. a test stub).
+   */
+  readFrameMetrics?(): FrameMetricsSnapshot;
+  /**
    * The render-core wasm exports the text-layout READ-BACK channel reaches
    * (9d.2): `_text_layout_snapshot` / `_text_extents` / `HEAPU8` / `_malloc` /
    * `_free`. The host's `loadRenderCore` module satisfies this shape directly.
@@ -86,6 +94,25 @@ export interface RenderCoreHandle {
    */
   readback?: RenderCoreReadbackExports;
 }
+
+/**
+ * One per-frame metrics sample handed to a registered {@link FrameMetricsSink}.
+ * The render-core snapshot plus the two JS-side timings the dev-tools profiler
+ * needs but render-core can't know: the `performance.now()` timestamp the frame
+ * was sampled at, and the rAF inter-frame delta (ms) since the previous emitted
+ * frame (`0` for the first). DEV-tools only; never read in production.
+ */
+export interface FrameMetricsSample {
+  /** render-core's decoded last-frame snapshot (counters + per-pass µs + VRAM). */
+  snapshot: FrameMetricsSnapshot;
+  /** `performance.now()` at the moment of the read-back (ms). */
+  timestampMs: number;
+  /** Inter-frame delta since the previous emitted sample (ms; `0` on the first). */
+  deltaMs: number;
+}
+
+/** A registered per-frame metrics consumer (the dev-tools profiler overlay). */
+export type FrameMetricsSink = (sample: FrameMetricsSample) => void;
 
 /** The wasm `Full` render code: 0 = the frame's whole tile schedule drained. */
 const RENDER_FULL = 0;
@@ -165,6 +192,14 @@ export class RenderCoreCanvasEngine {
   private disposeFontPush: (() => void) | null = null;
   /** Detaches the onAssetRegistered listener that pushes asset bytes to render-core. */
   private disposeAssetPush: (() => void) | null = null;
+  /**
+   * DEV-tools per-frame metrics sink (the profiler overlay). `null` ⇒ zero-cost:
+   * the post-render emit path short-circuits before touching the wasm read-back,
+   * so a production session with no sink registered pays nothing.
+   */
+  private frameMetricsSink: FrameMetricsSink | null = null;
+  /** `performance.now()` of the previous emitted metrics frame (for the delta). */
+  private lastMetricsTimestamp = 0;
 
   readonly systems = new SystemLayer();
   readonly interactions = new InteractionLayer();
@@ -580,6 +615,41 @@ export class RenderCoreCanvasEngine {
     const code = this.pushAndRender(performance.now(), changedNodeIds);
     // A Partial (timesliced) render re-arms the loop next frame to drain.
     this.corePartialPending = code === RENDER_PARTIAL;
+
+    // DEV-tools profiler feed: emit this frame's metrics to a registered sink.
+    // Zero-cost when no sink (the guard short-circuits before the wasm read-back).
+    this.emitFrameMetrics();
+  }
+
+  /**
+   * Register (or clear with `null`) the DEV-tools per-frame metrics sink. While a
+   * sink is set, each live `renderFrame` reads render-core's last-frame snapshot
+   * and calls the sink with it plus the sample timestamp + rAF inter-frame delta.
+   * No-op / zero-cost when cleared. The host (apps/web) wires the profiler overlay
+   * through this — the renderer package never imports the overlay.
+   */
+  public setFrameMetricsSink(sink: FrameMetricsSink | null): void {
+    this.frameMetricsSink = sink;
+    // Reset the delta baseline so the first frame after (re)registering reports a
+    // 0 delta instead of a stale gap spanning the time the sink was absent.
+    this.lastMetricsTimestamp = 0;
+  }
+
+  /**
+   * Read the last frame's render-core metrics and push them to the sink. Guarded
+   * on BOTH a registered sink AND the core exposing `readFrameMetrics` (a test
+   * stub or an older handle may not) — so it's a true no-op otherwise.
+   */
+  private emitFrameMetrics(): void {
+    const sink = this.frameMetricsSink;
+    if (!sink) return;
+    const read = this.core?.readFrameMetrics;
+    if (!read || !this.core) return;
+    const snapshot = read.call(this.core);
+    const timestampMs = performance.now();
+    const deltaMs = this.lastMetricsTimestamp > 0 ? timestampMs - this.lastMetricsTimestamp : 0;
+    this.lastMetricsTimestamp = timestampMs;
+    sink({ snapshot, timestampMs, deltaMs });
   }
 
   /**
