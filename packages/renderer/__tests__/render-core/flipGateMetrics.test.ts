@@ -157,12 +157,13 @@ describe('loafStats', () => {
 });
 
 describe('imeAxis', () => {
-  const path = (label: string, pass: boolean): ImePathResult => ({
+  const path = (label: string, pass: boolean, glyphChecked = false): ImePathResult => ({
     path: label,
     pass,
     committed: pass ? 'x' : 'y',
     expected: 'x',
     simulated: true,
+    glyphChecked,
   });
 
   it('fails on an empty path list', () => {
@@ -173,6 +174,33 @@ describe('imeAxis', () => {
     expect(imeAxis([path('cjk', true), path('emoji', true)]).pass).toBe(true);
     expect(imeAxis([path('cjk', true), path('emoji', false)]).pass).toBe(false);
   });
+
+  describe('B#6 — pipeline-pass never overstates glyph-correctness', () => {
+    it('a pipeline PASS with glyphChecked=false reports glyphCorrectnessAsserted=false', () => {
+      // The 9R-2 tofu finding: CJK with no bundled font commits to the doc + a tile
+      // re-rasters (tofu IS ink), so the PIPELINE passes — but the glyph is WRONG.
+      // The axis must NOT claim glyph-correctness for this headless PASS.
+      const result = imeAxis([path('cjk', true), path('emoji', true), path('dead-key', true)]);
+      expect(result.pass).toBe(true); // pipeline verified
+      expect(result.glyphCorrectnessAsserted).toBe(false); // glyphs NOT verified
+    });
+
+    it('glyphCorrectnessAsserted is true only when EVERY path verified glyphs', () => {
+      expect(
+        imeAxis([path('cjk', true, true), path('emoji', true, true)]).glyphCorrectnessAsserted,
+      ).toBe(true);
+      // One unverified path drops the whole-axis glyph claim.
+      expect(
+        imeAxis([path('cjk', true, true), path('emoji', true, false)]).glyphCorrectnessAsserted,
+      ).toBe(false);
+    });
+
+    it('an empty path list asserts neither pipeline nor glyph-correctness', () => {
+      const result = imeAxis([]);
+      expect(result.pass).toBe(false);
+      expect(result.glyphCorrectnessAsserted).toBe(false);
+    });
+  });
 });
 
 describe('assembleScorecard', () => {
@@ -182,9 +210,9 @@ describe('assembleScorecard', () => {
     instanceRebakes: 0,
   }));
   const okIme: ImePathResult[] = [
-    { path: 'cjk', pass: true, committed: '中', expected: '中', simulated: true },
-    { path: 'dead-key', pass: true, committed: 'é', expected: 'é', simulated: true },
-    { path: 'emoji', pass: true, committed: '😀', expected: '😀', simulated: true },
+    { path: 'cjk', pass: true, committed: '中', expected: '中', simulated: true, glyphChecked: false },
+    { path: 'dead-key', pass: true, committed: 'é', expected: 'é', simulated: true, glyphChecked: false },
+    { path: 'emoji', pass: true, committed: '😀', expected: '😀', simulated: true, glyphChecked: false },
   ];
 
   it('passes all axes when every threshold is met', () => {
@@ -292,7 +320,7 @@ describe('assembleScorecard', () => {
       frames: okFrames,
       loaf: [],
       idleFrames: 0,
-      imePaths: [{ path: 'cjk', pass: false, committed: '', expected: '中', simulated: true }],
+      imePaths: [{ path: 'cjk', pass: false, committed: '', expected: '中', simulated: true, glyphChecked: false }],
     });
     expect(card.ime.pass).toBe(false);
     expect(card.pass).toBe(false);

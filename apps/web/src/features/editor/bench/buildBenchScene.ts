@@ -33,7 +33,8 @@ export type BenchSceneId =
   | 'effects-2k'
   | 'instances-1k'
   | 'flat-100k'
-  | 'real-file';
+  | 'real-file'
+  | 'parity-surface';
 
 /** 32-bit linear congruential generator → [0, 1] (1.0 only when s === 0xffffffff). Numerical-Recipes constants. */
 function lcg(seed: number) {
@@ -518,6 +519,179 @@ function buildInstances(graph: SceneGraph, seed = 8): void {
   });
 }
 
+/**
+ * B#4 — the PARITY-SURFACE breadth scene. The shadow corpus historically only
+ * exercised LINEAR gradients, CENTER strokes, and unsmoothed corners, so parity
+ * for the rest of render-core's non-text drawing surface was never MEASURED (it is
+ * IMPLEMENTED — just never diffed vs PixiJS). This fixed-coordinate scene lays out
+ * one node per uncovered draw feature in a tidy band so the dual-render harness can
+ * score each in isolation:
+ *
+ *   - radial / angular / diamond gradient fills (only linear was covered),
+ *   - INSIDE-aligned stroke + OUTSIDE-aligned stroke (only center was covered),
+ *   - a high-cornerSmoothing SQUIRCLE (rounded-rect smoothing was never covered),
+ *   - a MULTI-FILL node (two stacked semi-transparent fills — fill ORDER + alpha
+ *     compositing),
+ *   - a CLIPPED frame whose child overflows its right/bottom edge (clipContent —
+ *     the mask the bench's plain frames never exercised),
+ *   - an IMAGE node with a deterministic src (fit: 'cover'). NOTE: measuring real
+ *     image fit/mask parity needs the asset BYTES registered on BOTH substrates
+ *     (the asset-push wiring owned by the parallel asset task). Without it the image
+ *     paints the gray placeholder on both, so this node only proves the image-KIND
+ *     walk + asset reference cross the wire — true pixel parity is pending that wiring.
+ *
+ * Deterministic: a single seeded LCG drives the multi-fill colors; every transform,
+ * gradient stop, stroke, and corner value is a fixed literal — byte-for-byte
+ * repeatable. No DASHED stroke node: the engine `Stroke` model carries no dash
+ * pattern (dashing is renderer chrome on slice / component-set outlines only), so a
+ * dashed stroke is not representable as a scene node here.
+ */
+function gradientFill(
+  paint:
+    | { type: 'radial-gradient'; center: { x: number; y: number }; radius: { x: number; y: number }; stops: { position: number; color: { r: number; g: number; b: number; a: number } }[] }
+    | { type: 'angular-gradient'; center: { x: number; y: number }; angle: number; stops: { position: number; color: { r: number; g: number; b: number; a: number } }[] }
+    | { type: 'diamond-gradient'; center: { x: number; y: number }; radius: { x: number; y: number }; stops: { position: number; color: { r: number; g: number; b: number; a: number } }[] },
+) {
+  return { paint, opacity: 1, visible: true } as const;
+}
+
+function buildParitySurface(graph: SceneGraph, seed = 9): void {
+  const rnd = lcg(seed);
+  const Y = 0;
+  const STOPS = [
+    { position: 0, color: { r: 1, g: 0.2, b: 0.1, a: 1 } },
+    { position: 1, color: { r: 0.1, g: 0.3, b: 1, a: 1 } },
+  ];
+  graph.batchUpdate(() => {
+    // Radial gradient ellipse.
+    graph.addNode(
+      createNode('ellipse', {
+        transform: { x: 0, y: Y, width: 100, height: 100 },
+        fills: {
+          fills: [
+            gradientFill({
+              type: 'radial-gradient',
+              center: { x: 0.5, y: 0.5 },
+              radius: { x: 0.5, y: 0.5 },
+              stops: STOPS,
+            }),
+          ],
+        },
+      }),
+      null,
+    );
+
+    // Angular gradient rect.
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 140, y: Y, width: 100, height: 100 },
+        fills: {
+          fills: [
+            gradientFill({
+              type: 'angular-gradient',
+              center: { x: 0.5, y: 0.5 },
+              angle: 0,
+              stops: STOPS,
+            }),
+          ],
+        },
+      }),
+      null,
+    );
+
+    // Diamond gradient rect.
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 280, y: Y, width: 100, height: 100 },
+        fills: {
+          fills: [
+            gradientFill({
+              type: 'diamond-gradient',
+              center: { x: 0.5, y: 0.5 },
+              radius: { x: 0.5, y: 0.5 },
+              stops: STOPS,
+            }),
+          ],
+        },
+      }),
+      null,
+    );
+
+    // INSIDE-aligned thick stroke on a solid rect.
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 420, y: Y, width: 100, height: 100 },
+        fills: { fills: [solidFill({ r: 0.9, g: 0.9, b: 0.9, a: 1 })] },
+        strokes: {
+          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, width: 12, opacity: 1, position: 'inside', visible: true }],
+        },
+      }),
+      null,
+    );
+
+    // OUTSIDE-aligned thick stroke on a solid rect.
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 560, y: Y, width: 100, height: 100 },
+        fills: { fills: [solidFill({ r: 0.9, g: 0.9, b: 0.9, a: 1 })] },
+        strokes: {
+          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, width: 12, opacity: 1, position: 'outside', visible: true }],
+        },
+      }),
+      null,
+    );
+
+    // High-cornerSmoothing SQUIRCLE.
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 0, y: Y + 160, width: 100, height: 100 },
+        fills: { fills: [solidFill({ r: 0.2, g: 0.7, b: 0.4, a: 1 })] },
+        cornerRadius: { cornerRadius: 28 },
+        cornerSmoothing: { cornerSmoothing: 0.6 },
+      }),
+      null,
+    );
+
+    // MULTI-FILL node: two stacked semi-transparent fills (fill order + alpha).
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 140, y: Y + 160, width: 100, height: 100 },
+        fills: {
+          fills: [
+            { paint: { type: 'solid', color: { r: rnd(), g: rnd(), b: rnd(), a: 1 } }, opacity: 1, visible: true },
+            { paint: { type: 'solid', color: { r: rnd(), g: rnd(), b: rnd(), a: 1 } }, opacity: 0.5, visible: true },
+          ],
+        },
+      }),
+      null,
+    );
+
+    // CLIPPED frame whose child overflows the right + bottom edge.
+    const clipped = createNode('frame', {
+      transform: { x: 280, y: Y + 160, width: 100, height: 100 },
+      children: { clipContent: true },
+      fills: { fills: [solidFill({ r: 0.95, g: 0.95, b: 0.85, a: 1 })] },
+    });
+    graph.addNode(clipped, null);
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 60, y: 60, width: 100, height: 100 },
+        fills: { fills: [solidFill({ r: 0.85, g: 0.3, b: 0.2, a: 1 })] },
+      }),
+      clipped.id,
+    );
+
+    // IMAGE node (gray placeholder until the asset-push wiring registers bytes).
+    graph.addNode(
+      createNode('image', {
+        transform: { x: 420, y: Y + 160, width: 140, height: 100 },
+        image: { src: 'bench://parity-surface.png', fit: 'cover' },
+      }),
+      null,
+    );
+  });
+}
+
 export const BENCH_SCENES: Record<BenchSceneId, (graph: SceneGraph) => void> = {
   'mixed-1k': (g) => buildMixed(g, 1000),
   'mixed-10k': (g) => buildMixed(g, 10000),
@@ -527,6 +701,7 @@ export const BENCH_SCENES: Record<BenchSceneId, (graph: SceneGraph) => void> = {
   'instances-1k': (g) => buildInstances(g),
   'flat-100k': (g) => buildRects(g, 100000),
   'real-file': (g) => buildRealFile(g),
+  'parity-surface': (g) => buildParitySurface(g),
 };
 
 export function buildBenchScene(graph: SceneGraph, id: BenchSceneId): void {

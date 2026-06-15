@@ -35,11 +35,14 @@ export interface CorpusEntry {
 
 /**
  * The seeded corpus. Scenes chosen to cover the full drawing surface:
- *   - mixed-1k     — solid + gradient rects, text, nested frames, all-kinds row
- *   - instances-1k — component-instance snapshots (the only scene exercising them)
- *   - effects-2k   — drop/inner shadow + blur (re-baseline-class fringes)
- *   - text-5k      — glyph layout + atlas (re-baseline-class glyph rasterizer)
- *   - real-file    — ~10k realistic doc (auto-layout cards + components)
+ *   - mixed-1k       — solid + gradient rects, text, nested frames, all-kinds row
+ *   - instances-1k   — component-instance snapshots (the only scene exercising them)
+ *   - effects-2k     — drop/inner shadow + blur (re-baseline-class fringes)
+ *   - text-5k        — glyph layout + atlas (re-baseline-class glyph rasterizer)
+ *   - real-file      — ~10k realistic doc (auto-layout cards + components)
+ *   - parity-surface — B#4 breadth: radial/angular/diamond gradients, inside +
+ *                      outside strokes, cornerSmoothing squircle, multi-fill node,
+ *                      clipped frame, image node (the rest of the non-text surface)
  *
  * Cameras: a "fit" far zoom-out (whole scene, parity of bulk layout), a "zoom-1x"
  * near view (per-glyph / per-edge detail where substrate drift is most visible),
@@ -86,6 +89,19 @@ export const SHADOW_CORPUS: CorpusEntry[] = [
       { label: 'fit', x: 0, y: 0, scale: 0.05 },
       { label: 'zoom-1x', x: -20, y: -20, scale: 1 },
       { label: 'pan', x: -1000, y: -2000, scale: 0.5 },
+    ],
+  },
+  {
+    // B#4 — the broadened drawing-surface coverage: radial/angular/diamond
+    // gradients, inside + outside strokes, cornerSmoothing squircle, a multi-fill
+    // node, a clipped frame, and an image node. zoom-1x is the headline camera —
+    // stroke-alignment, squircle, and clip parity are most visible per-edge there;
+    // the fit camera proves the bulk-layout parity of the same band.
+    sceneId: 'parity-surface',
+    name: 'parity-surface (gradients/strokes/smoothing/multi-fill/clip/image)',
+    cameras: [
+      { label: 'zoom-1x', x: -20, y: -20, scale: 1 },
+      { label: 'fit', x: 60, y: 80, scale: 0.6 },
     ],
   },
 ];

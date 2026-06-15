@@ -211,7 +211,14 @@ export function loafStats(entries: readonly LoafEntry[]): LoafStats {
 export interface ImePathResult {
   /** The path label: `'cjk'` / `'dead-key'` / `'emoji'`. */
   path: string;
-  /** Did the composed text land in the doc + repaint correctly? */
+  /**
+   * Did the composition→doc→repaint PIPELINE succeed (committed string landed in
+   * the doc AND render-core re-rasterized the changed tile)? This is the honest
+   * meaning of `pass` (B#6): it asserts the pipeline, NOT that the right GLYPHS
+   * drew. A tile re-rastering is "something repainted", which is true even when
+   * render-core draws tofu for an unbundled script (the 9R-2 CJK finding) — so a
+   * `pass` here must NOT be read as glyph-correctness. See `glyphChecked`.
+   */
   pass: boolean;
   /** What was committed (for the scorecard's audit trail). */
   committed: string;
@@ -223,17 +230,50 @@ export interface ImePathResult {
    * simulated PASS proves the composition→doc→repaint PIPELINE, not the OS IME.
    */
   simulated: boolean;
+  /**
+   * B#6 — `true` ONLY when GLYPH-CORRECTNESS was actually asserted (the painted ink
+   * was verified to be the EXPECTED glyphs, not tofu / a wrong rasterization). A
+   * headless harness cannot do this: `tilesRerastered > 0` proves "a tile
+   * repainted", but render-core paints tofu for an unbundled script (no CJK font),
+   * which re-rasters a tile just the same — so the pipeline `pass` is true while the
+   * glyph is WRONG. Left `false` by the headless harness; the axis surfaces it so a
+   * green pipeline-PASS never overstates as glyph-verified. A real font + OS-IME
+   * hand-verify (or a future expected-glyph pixel oracle) sets it true.
+   */
+  glyphChecked: boolean;
 }
 
-/** The axis-3 IME verdict: every path must pass. */
+/** The axis-3 IME verdict: every path's PIPELINE must pass. */
 export interface ImeAxisResult {
+  /**
+   * Every path's composition→doc→repaint PIPELINE succeeded. This is NOT a
+   * glyph-correctness claim (B#6) — see `glyphCorrectnessAsserted`.
+   */
   pass: boolean;
+  /**
+   * `true` only when EVERY path also asserted glyph-correctness (no tofu blind
+   * spot). When `false`, the axis is "composition-pipeline verified; glyph-
+   * correctness NOT asserted (needs font + OS-IME hand-verify)" — the honest label
+   * for a headless run, so the green pipeline checkmark doesn't imply the right
+   * glyphs drew.
+   */
+  glyphCorrectnessAsserted: boolean;
   paths: ImePathResult[];
 }
 
-/** Aggregate per-path IME results into the axis verdict (all must pass). */
+/**
+ * Aggregate per-path IME results into the axis verdict. `pass` means every path's
+ * PIPELINE succeeded; `glyphCorrectnessAsserted` is true only when every path also
+ * verified the painted GLYPHS (B#6 — a headless run leaves this false, so a
+ * pipeline-PASS is never mistaken for glyph-verified, even when render-core drew
+ * tofu for an unbundled script).
+ */
 export function imeAxis(paths: readonly ImePathResult[]): ImeAxisResult {
-  return { pass: paths.length > 0 && paths.every((p) => p.pass), paths: [...paths] };
+  return {
+    pass: paths.length > 0 && paths.every((p) => p.pass),
+    glyphCorrectnessAsserted: paths.length > 0 && paths.every((p) => p.glyphChecked),
+    paths: [...paths],
+  };
 }
 
 /** The four-axis (here: three-axis) gate scorecard. */

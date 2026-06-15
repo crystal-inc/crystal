@@ -111,11 +111,25 @@ export interface AttributionOptions {
    * seam between two flat regions, never a content bug. Default 64 (one 8×8 window).
    */
   aaMaxSliverAreaPx2?: number;
+  /**
+   * B#1 — the erode is CLAMPED per-axis to `dim × erodeFraction` so a node smaller
+   * than `2 × aaErodePx` (≈32 device px) still retains an interior to test. Without
+   * this clamp a sub-32px node had NO eroded interior → every divergence on it was
+   * misclassified as AA-edge re-baseline (a 24×24 box flooded with SSIM 0.1 passed).
+   * At the corpus's `fit` cameras (scale 0.05–0.18 × dpr 2) nearly every node
+   * projects below 32px, so the absolute-erode interior test was BLIND there. The
+   * effective per-axis erode is `min(aaErodePx, floor(dim × erodeFraction))` — a
+   * fraction of the node keeps an interior at any size, while a thin 1–2px AA band
+   * (the perimeter) still never reaches a `≥ erodeFraction`-deep interior window.
+   * Default 0.25 (the outer quarter on each side is the AA-perimeter band).
+   */
+  erodeFraction?: number;
 }
 
 const DEFAULT_SSIM_THRESHOLD = 0.995;
 const DEFAULT_AA_ERODE_PX = 16;
 const DEFAULT_AA_MAX_SLIVER_AREA_PX2 = 64;
+const DEFAULT_ERODE_FRACTION = 0.25;
 
 /** Axis-aligned overlap test between a window and a projected box. */
 function overlaps(w: SsimWindow, b: ProjectedNodeBox): boolean {
@@ -128,17 +142,30 @@ function overlaps(w: SsimWindow, b: ProjectedNodeBox): boolean {
 }
 
 /**
- * True when a window lies fully inside a box ERODED by `erode` px on all sides —
- * i.e. it samples the box's INTERIOR, not its antialiased perimeter band. A window
- * straddling (or just inside) the true edge fails this; only a window deeper than
- * the erode margin passes. Boxes smaller than `2×erode` have no interior, so they
- * can never claim an interior window (correct: a tiny box is all perimeter).
+ * True when a window lies fully inside a box ERODED on all sides — i.e. it samples
+ * the box's INTERIOR, not its antialiased perimeter band. A window straddling (or
+ * just inside) the true edge fails this; only a window deeper than the erode margin
+ * passes.
+ *
+ * B#1 — the erode SCALES with node size: per axis it is `min(erode, dim × fraction)`,
+ * so a node smaller than `2×erode` still keeps an interior (its outer `fraction` on
+ * each side is the AA band; the inner `1 − 2×fraction` is interior content). A thin
+ * 1–2px AA edge lives entirely in that outer band, so it never satisfies this test;
+ * a full-interior bug (missing fill / wrong color / shifted block) floods the inner
+ * window and DOES — exactly the small-node distinction the fixed absolute erode lost.
  */
-function windowInInterior(w: SsimWindow, b: ProjectedNodeBox, erode: number): boolean {
-  const ix = b.x + erode;
-  const iy = b.y + erode;
-  const iw = b.width - 2 * erode;
-  const ih = b.height - 2 * erode;
+function windowInInterior(
+  w: SsimWindow,
+  b: ProjectedNodeBox,
+  erode: number,
+  erodeFraction: number,
+): boolean {
+  const ex = Math.min(erode, Math.floor(b.width * erodeFraction));
+  const ey = Math.min(erode, Math.floor(b.height * erodeFraction));
+  const ix = b.x + ex;
+  const iy = b.y + ey;
+  const iw = b.width - 2 * ex;
+  const ih = b.height - 2 * ey;
   if (iw <= 0 || ih <= 0) return false;
   return w.x >= ix && w.y >= iy && w.x + w.size <= ix + iw && w.y + w.size <= iy + ih;
 }
@@ -157,6 +184,7 @@ export function attributeDivergence(
 ): DivergentRegion[] {
   const threshold = options.ssimThreshold ?? DEFAULT_SSIM_THRESHOLD;
   const erode = options.aaErodePx ?? DEFAULT_AA_ERODE_PX;
+  const erodeFraction = options.erodeFraction ?? DEFAULT_ERODE_FRACTION;
   const sliverArea = options.aaMaxSliverAreaPx2 ?? DEFAULT_AA_MAX_SLIVER_AREA_PX2;
   const divergent = windows.filter((w) => w.ssim < threshold);
   if (divergent.length === 0) return [];
@@ -198,7 +226,7 @@ export function attributeDivergence(
         }
       }
     }
-    regions.push(buildRegion(cluster, boxes, erode, sliverArea));
+    regions.push(buildRegion(cluster, boxes, erode, erodeFraction, sliverArea));
   }
 
   // Largest divergent area first — the most actionable region leads the report.
@@ -222,6 +250,7 @@ function buildRegion(
   cluster: readonly SsimWindow[],
   boxes: readonly ProjectedNodeBox[],
   erode: number,
+  erodeFraction: number,
   sliverArea: number,
 ): DivergentRegion {
   let minX = Infinity;
@@ -264,7 +293,7 @@ function buildRegion(
   if (!hasReBaseline) {
     for (const w of cluster) {
       for (const b of parityBoxes) {
-        if (windowInInterior(w, b, erode)) {
+        if (windowInInterior(w, b, erode, erodeFraction)) {
           interiorDivergence = true;
           break;
         }
