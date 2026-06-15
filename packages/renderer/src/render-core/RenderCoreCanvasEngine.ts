@@ -15,6 +15,7 @@ import { createPresenceModifierBridge, type PresenceModifierBridge } from './Pre
 import { ChromeProducer } from './ChromeProducer';
 import { onFontRegistered, getAllRegistered } from '../shapes/text/harfbuzzjs/fontRegistry';
 import { onAssetRegistered, getAllRegisteredAssets } from './assetRegistry';
+import { decodeToRgba, isOffThreadDecodeAvailable } from './decodeImageBitmap';
 import {
   createRenderCoreReadbackChannel,
   type RenderCoreReadbackExports,
@@ -76,6 +77,18 @@ export interface RenderCoreHandle {
    * on the SAME id the wire emits (`serializer.resolveAssetId(src)`).
    */
   registerAsset(assetId: number, bytes: Uint8Array): void;
+  /**
+   * Register an image asset's ALREADY-DECODED raw RGBA8888 pixels under the
+   * serializer's `assetId` — the OFF-THREAD-DECODE web fast path that kills the
+   * render-thread `from_encoded` stall (the C.5 60–326 ms jank). The shell
+   * decodes the encoded image OFF the render thread in TS (browser
+   * `createImageBitmap`) and hands the tightly-packed UNPREMULTIPLIED RGBA
+   * (`w·h·4` bytes, row-major, top-left origin) here; render-core wraps them
+   * with NO decode (`decodeUs` ≈ 0). Optional — a handle that omits it (an older
+   * build / a test stub) makes the engine fall back to the encoded
+   * `registerAsset` path, so the wire stays compatible.
+   */
+  registerAssetRgba?(assetId: number, rgba: Uint8Array, width: number, height: number): void;
   /** `true` between a context loss and a successful restore (render() no-ops). */
   isContextLost(): boolean;
   /**
@@ -421,28 +434,76 @@ export class RenderCoreCanvasEngine {
    * disposer detaching the `onAssetRegistered` listener. Without this, every
    * image node renders as render-core's placeholder (the assetId resolves to no
    * registered bitmap).
+   *
+   * OFF-THREAD DECODE (the perf fix): on the web the bytes are decoded OFF the
+   * render thread in TS (`createImageBitmap`) and pushed as RAW RGBA via
+   * `registerAssetRgba`, so render-core never runs the C.5 `from_encoded` stall
+   * (`decodeUs` ≈ 0). The placeholder shows while the async decode is in flight;
+   * each push `markDirty()`s AFTER the pixels land so the image node repaints off
+   * its placeholder. A non-`createImageBitmap` environment / a handle without
+   * `registerAssetRgba` falls back to the synchronous encoded push.
    */
   private installAssetPush(serializer: DeltaSerializerV2): () => void {
     this.pushAllAssets(serializer);
     return onAssetRegistered((entry) => {
-      this.pushAsset(serializer, entry.src, entry.bytes);
-      // The bytes arrived outside a frame — wake the loop so the image node
-      // repaints off the placeholder (mirrors the font push's reflow kick).
-      this.markDirty();
+      // The bytes arrived outside a frame — `pushAsset` markDirty()s once the
+      // pixels are registered (synchronously for the encoded fallback, after the
+      // off-thread decode resolves for the RGBA path).
+      void this.pushAsset(serializer, entry.src, entry.bytes);
     });
   }
 
   /** Push every asset currently in the asset registry under `serializer`'s ids. */
   private pushAllAssets(serializer: DeltaSerializerV2): void {
     for (const entry of getAllRegisteredAssets()) {
-      this.pushAsset(serializer, entry.src, entry.bytes);
+      void this.pushAsset(serializer, entry.src, entry.bytes);
     }
   }
 
-  /** Push one asset's bytes under `serializer`'s wire assetId for its src. */
-  private pushAsset(serializer: DeltaSerializerV2, src: string, bytes: Uint8Array): void {
+  /**
+   * Push one asset under `serializer`'s wire assetId for its src, then wake the
+   * loop so the image node repaints off its placeholder. On the web the encoded
+   * bytes are decoded OFF the render thread (`decodeToRgba` → `createImageBitmap`)
+   * and pushed as RAW RGBA via `registerAssetRgba` (render-core skips the decode
+   * → `decodeUs` ≈ 0). A failed/unavailable off-thread decode falls back to the
+   * synchronous encoded push (`registerAsset`), so the image still paints (the
+   * decode just lands back on the render thread for that asset). `markDirty()`
+   * fires AFTER the pixels are registered, not before — the async decode means a
+   * premature wake would paint a frame that still resolves to the placeholder.
+   */
+  private async pushAsset(
+    serializer: DeltaSerializerV2,
+    src: string,
+    bytes: Uint8Array,
+  ): Promise<void> {
     if (!this.core) return;
-    this.core.registerAsset(serializer.resolveAssetId(src), bytes);
+    const assetId = serializer.resolveAssetId(src);
+
+    // Web fast path: decode off-thread, push raw RGBA (no render-thread decode).
+    if (this.core.registerAssetRgba && isOffThreadDecodeAvailable()) {
+      const decoded = await decodeToRgba(bytes);
+      // The engine may have been torn down / re-bound while the decode ran.
+      if (this.destroyed || !this.core) return;
+      if (decoded) {
+        // `getImageData` yields a `Uint8ClampedArray`; the wasm heap copy takes a
+        // plain `Uint8Array` view over the SAME bytes (no copy — same buffer).
+        const rgba = new Uint8Array(
+          decoded.rgba.buffer,
+          decoded.rgba.byteOffset,
+          decoded.rgba.byteLength,
+        );
+        this.core.registerAssetRgba(assetId, rgba, decoded.width, decoded.height);
+        this.markDirty();
+        return;
+      }
+      // Off-thread decode failed (malformed / unsupported) — fall through to the
+      // encoded push so render-core gets a chance to decode it itself.
+    }
+
+    // Encoded fallback (native, jsdom tests, or a failed off-thread decode):
+    // render-core decodes the bytes on its render thread (the original C.5 path).
+    this.core.registerAsset(assetId, bytes);
+    this.markDirty();
   }
 
   /**

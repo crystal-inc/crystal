@@ -80,6 +80,10 @@ export interface RenderCoreModule {
   // Image asset channel (Task C.5) — bytes cross HERE, NOT in the scene delta
   // (the serializer emits only the assetId). Register/unregister by interned id.
   _register_asset: (id: number, ptr: number, len: number) => void;
+  // Off-thread-decode twin (the perf fix): raw RGBA8888 pixels (w·h·4 bytes,
+  // UNPREMULTIPLIED, row-major) decoded in TS off the render thread — render-core
+  // wraps them with NO `from_encoded` decode (`decodeUs` ≈ 0). Same channel id space.
+  _register_asset_rgba: (id: number, ptr: number, len: number, w: number, h: number) => void;
   _unregister_asset: (id: number) => void;
   // Font channel (Task 9b.6 / D14) — TTF bytes cross HERE, NOT in the scene
   // delta (the serializer emits only the per-span `fontId`). The core keys the
@@ -216,6 +220,15 @@ export interface LoadedRenderCore {
    * and lazily decodes them at first paint. Re-registering an id replaces it.
    */
   registerAsset: (assetId: number, bytes: Uint8Array) => void;
+  /**
+   * Register an image asset's ALREADY-DECODED raw RGBA8888 pixels under `assetId`
+   * — the OFF-THREAD-DECODE web fast path that kills the C.5 render-thread
+   * `from_encoded` stall. The shell decodes the encoded image OFF the render
+   * thread (`createImageBitmap`) and passes the tightly-packed UNPREMULTIPLIED
+   * RGBA (`width·height·4` bytes, row-major, top-left origin); render-core wraps
+   * them with NO decode (`decodeUs` ≈ 0). A re-register replaces the asset.
+   */
+  registerAssetRgba: (assetId: number, rgba: Uint8Array, width: number, height: number) => void;
   /** Drop a registered image asset (nodes referencing it show a placeholder). */
   unregisterAsset: (assetId: number) => void;
   /**
@@ -485,6 +498,16 @@ export async function loadRenderCore(
       const ptr = module._malloc(bytes.length);
       module.HEAPU8.set(bytes, ptr);
       module._register_asset(assetId, ptr, bytes.length);
+      module._free(ptr);
+    },
+    registerAssetRgba: (assetId, rgba, width, height) => {
+      // OFF-THREAD-DECODE web fast path: the shell decoded the image off the
+      // render thread (`createImageBitmap`) and hands raw UNPREMULTIPLIED RGBA
+      // (w·h·4 bytes) — render-core wraps them with NO `from_encoded` decode
+      // (`decodeUs` ≈ 0). Same heap dance: malloc → HEAPU8.set → register → free.
+      const ptr = module._malloc(rgba.length);
+      module.HEAPU8.set(rgba, ptr);
+      module._register_asset_rgba(assetId, ptr, rgba.length, width, height);
       module._free(ptr);
     },
     unregisterAsset: (assetId) => module._unregister_asset(assetId),

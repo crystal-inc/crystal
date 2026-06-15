@@ -219,11 +219,18 @@ fn frame_type_byte(frame_type: FrameType) -> u8 {
 /// One registered image asset. THREE layers, finest-to-coarsest cost to rebuild:
 ///   * `bytes` — the encoded PNG/JPEG (copied off the wasm heap at
 ///     `register_asset`). The original source; only `from_encoded` (a DECODE)
-///     reconstructs the raster from it.
+///     reconstructs the raster from it. EMPTY for an asset registered via the
+///     OFF-THREAD-DECODE path (`register_asset_rgba`): the decode already
+///     happened in TS (browser `createImageBitmap` off the render thread), so
+///     the raster is handed over ready and `bytes` carries nothing to decode.
 ///   * `cpu_source` — the DECODED raster, made non-texture (CPU-backed) so it
-///     survives a GPU-texture eviction. Decoded ONCE from `bytes`; re-uploading
-///     to the GPU reads from here, NOT from `bytes`, so a re-upload after
-///     eviction costs zero `from_encoded` (the keep-source contract of 8b.2).
+///     survives a GPU-texture eviction. For the ENCODED path it is decoded ONCE
+///     from `bytes` (the `from_encoded` stall the C.5 caveat names); for the
+///     RGBA path it is built UP FRONT at register time from the raw pixels
+///     (`images::raster_from_data` — NO decode), so the render-thread decode is
+///     eliminated. Re-uploading to the GPU reads from here, NOT from `bytes`, so
+///     a re-upload after eviction costs zero `from_encoded` (the keep-source
+///     contract of 8b.2) — and an RGBA asset NEVER pays a decode at all.
 ///   * `gpu_texture` — the GPU `Image` the paint walk samples. The EVICTABLE
 ///     layer: 8b.2's cross-pool eviction drops this (frees VRAM) while keeping
 ///     `cpu_source`, so the next reference re-uploads cheaply via
@@ -810,6 +817,40 @@ impl RenderState {
             AssetEntry {
                 bytes,
                 cpu_source: None,
+                gpu_texture: None,
+                mipmapped: false,
+                last_used: 0,
+            },
+        );
+    }
+
+    /// Register an image asset's ALREADY-DECODED raw RGBA8888 pixels (the
+    /// off-thread-decode path that kills the C.5 render-thread `from_encoded`
+    /// stall — the #1 felt jank on image-bearing scenes). The web shell decodes
+    /// the encoded image OFF the render thread (browser `createImageBitmap` →
+    /// `OffscreenCanvas` → `getImageData`) and hands the tightly-packed,
+    /// UNPREMULTIPLIED RGBA pixels here. We wrap them into a CPU-backed raster
+    /// `Image` (`images::raster_from_data` — a no-decode pixel wrap) and seat it
+    /// straight into `cpu_source`, so the render pre-pass NEVER decodes this
+    /// asset: `decode_referenced_assets` sees `cpu_source.is_some()` and just
+    /// uploads (`decodeUs` ≈ 0). `bytes` stays empty (the encoded source lives in
+    /// TS, not here).
+    ///
+    /// `w`/`h` are the pixel dimensions; `rgba.len()` must be `w * h * 4`
+    /// (UNPREMULTIPLIED, row-major, top-left origin) or the wrap fails and the
+    /// node keeps its placeholder. A re-register REPLACES the entry (drops the old
+    /// GPU texture; the next paint re-uploads from the new raster). The NATIVE
+    /// (Metal) path has no `createImageBitmap`, so it keeps using `register_asset`
+    /// + the Skia decode — this RGBA twin is the web fast path.
+    pub fn register_asset_rgba(&mut self, id: u32, rgba: Vec<u8>, w: u32, h: u32) {
+        let cpu_source = raster_from_rgba(&rgba, w, h);
+        self.assets.insert(
+            id,
+            AssetEntry {
+                // The encoded source lives in TS for the RGBA path — nothing to
+                // decode here, so `bytes` is empty (a re-upload reads `cpu_source`).
+                bytes: Vec::new(),
+                cpu_source,
                 gpu_texture: None,
                 mipmapped: false,
                 last_used: 0,
@@ -2077,6 +2118,38 @@ fn node_overlaps_range(
         && node_range.max_col >= range.min_col
         && node_range.min_row <= range.max_row
         && node_range.max_row >= range.min_row
+}
+
+/// Wrap raw UNPREMULTIPLIED RGBA8888 pixels into a CPU-backed raster `Image`
+/// WITHOUT decoding (the off-thread-decode upload path). `w`/`h` are the pixel
+/// dimensions; `rgba` must hold exactly `w * h * 4` bytes (row-major, top-left
+/// origin) — a mismatch or a zero dimension returns `None` (the node keeps its
+/// placeholder, same as a malformed encoded asset). `make_non_texture_image`
+/// ensures the result is CPU-resident (survives a GPU-texture eviction; the
+/// re-upload reads from it), matching the encoded path's `cpu_source` contract.
+/// This is the ONLY pixel ingress that bypasses `Image::from_encoded` — the
+/// whole point of the off-thread-decode change.
+fn raster_from_rgba(rgba: &[u8], w: u32, h: u32) -> Option<Image> {
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let expected = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    if rgba.len() != expected {
+        return None;
+    }
+    let info = ImageInfo::new(
+        (w as i32, h as i32),
+        ColorType::RGBA8888,
+        AlphaType::Unpremul,
+        None,
+    );
+    let row_bytes = (w as usize) * 4;
+    let data = Data::new_copy(rgba);
+    let raster = skia_safe::images::raster_from_data(&info, data, row_bytes)?;
+    // CPU-resident copy so a future GPU eviction never loses the source (mirrors
+    // the encoded path's `make_non_texture_image`); fall back to the raster image
+    // itself if the non-texture copy can't be made.
+    Some(raster.make_non_texture_image(None).unwrap_or(raster))
 }
 
 /// Upload a raster to the GPU at the requested mip mode (8e.1 gated mipmaps).
@@ -3867,5 +3940,115 @@ mod interaction_tests {
         let v = vp(1.0, 0.0, 0.0, 1.0);
         assert!(!tile_on_screen((0, 0), 0.0, &v));
         assert!(!tile_on_screen((0, 0), -1.0, &v));
+    }
+}
+
+#[cfg(test)]
+mod rgba_asset_tests {
+    //! Pure (non-GPU) coverage for the OFF-THREAD-DECODE asset path
+    //! (`register_asset_rgba` + `raster_from_rgba`). The whole point of this
+    //! change is to ELIMINATE the render-thread `Image::from_encoded` decode (the
+    //! C.5 60–326 ms stall): the web shell decodes off-thread in TS and hands raw
+    //! RGBA here, which we wrap WITHOUT decoding. These tests prove
+    //!   (a) `raster_from_rgba` builds a paintable image from raw pixels (the
+    //!       pixels survive the wrap), with strict length/dimension validation, and
+    //!   (b) an RGBA-registered asset arrives with `cpu_source` ALREADY populated
+    //!       so `ensure_asset_uploaded`'s `from_encoded` branch (guarded on
+    //!       `cpu_source.is_none()`) is NEVER taken → `decodeUs` ≈ 0.
+
+    use super::{raster_from_rgba, AssetEntry};
+    use skia_safe::{surfaces, Color, Paint, Rect};
+
+    /// `w·h·4` UNPREMULTIPLIED RGBA bytes of one solid color (the shape the TS
+    /// `getImageData` push produces).
+    fn solid_rgba(w: u32, h: u32, r: u8, g: u8, b: u8, a: u8) -> Vec<u8> {
+        let mut out = Vec::with_capacity((w * h * 4) as usize);
+        for _ in 0..(w * h) {
+            out.extend_from_slice(&[r, g, b, a]);
+        }
+        out
+    }
+
+    /// The raster wrap accepts well-formed pixels and the wrapped image paints
+    /// those exact pixels — no decode involved, the bytes ARE the raster. This is
+    /// the "produces a paintable image" assertion the task asks for.
+    #[test]
+    fn raster_from_rgba_wraps_raw_pixels_into_a_paintable_image() {
+        // 4×4 opaque green, raw RGBA (what TS hands over after off-thread decode).
+        let rgba = solid_rgba(4, 4, 0, 200, 0, 255);
+        let img = raster_from_rgba(&rgba, 4, 4).expect("valid RGBA wraps");
+        assert_eq!(img.width(), 4);
+        assert_eq!(img.height(), 4);
+
+        // Paint it into a surface and read a pixel back — the green must survive
+        // the wrap intact (proving the pixels, not a decode, drive the image).
+        let mut surface = surfaces::raster_n32_premul((4, 4)).expect("raster surface");
+        surface.canvas().clear(Color::WHITE);
+        let mut paint = Paint::default();
+        paint.set_anti_alias(false);
+        surface.canvas().draw_image_rect(
+            &img,
+            None,
+            Rect::from_wh(4.0, 4.0),
+            &paint,
+        );
+        let snap = surface.image_snapshot();
+        let info = skia_safe::ImageInfo::new(
+            (1, 1),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let mut px = [0u8; 4];
+        assert!(snap.read_pixels(&info, &mut px, 4, (2, 2), skia_safe::image::CachingHint::Allow));
+        assert!(px[1] > 180 && px[0] < 40 && px[2] < 40, "green survives the wrap, got {px:?}");
+    }
+
+    /// Strict validation: a wrong-length buffer or a zero dimension returns `None`
+    /// (the node keeps its placeholder — never a panic / garbage read).
+    #[test]
+    fn raster_from_rgba_rejects_malformed_input() {
+        // One byte short of 2×2×4 = 16.
+        assert!(raster_from_rgba(&vec![0u8; 15], 2, 2).is_none(), "short buffer rejected");
+        // One byte long.
+        assert!(raster_from_rgba(&vec![0u8; 17], 2, 2).is_none(), "over-long buffer rejected");
+        // Zero dimensions.
+        assert!(raster_from_rgba(&[], 0, 4).is_none(), "zero width rejected");
+        assert!(raster_from_rgba(&[], 4, 0).is_none(), "zero height rejected");
+    }
+
+    /// THE decode-bypass proof: an `AssetEntry` built the way `register_asset_rgba`
+    /// builds it carries `cpu_source = Some(..)` and EMPTY `bytes`. Because
+    /// `ensure_asset_uploaded` decodes ONLY when `cpu_source.is_none()` (the sole
+    /// `Image::from_encoded` / `bump_image_decodes` site), an RGBA asset can never
+    /// reach that branch — its `decodeUs` is 0. We assert the precondition that
+    /// makes the bypass hold (the same `cpu_source.is_some()` short-circuit
+    /// `decode_referenced_assets` checks to resolve an asset pre-paint instead of
+    /// deferring it).
+    #[test]
+    fn rgba_asset_entry_is_pre_decoded_so_upload_never_decodes() {
+        let rgba = solid_rgba(8, 8, 10, 20, 30, 255);
+        let cpu_source = raster_from_rgba(&rgba, 8, 8);
+        let entry = AssetEntry {
+            bytes: Vec::new(),
+            cpu_source,
+            gpu_texture: None,
+            mipmapped: false,
+            last_used: 0,
+        };
+        // cpu_source present → the `from_encoded` decode branch is unreachable.
+        assert!(
+            entry.cpu_source.is_some(),
+            "RGBA asset must arrive pre-decoded (cpu_source populated)"
+        );
+        // The encoded bytes are NOT carried — the encoded source stays in TS.
+        assert!(entry.bytes.is_empty(), "RGBA path carries no encoded bytes");
+        // The decode-or-defer decision in `decode_referenced_assets` keys off this
+        // exact condition: `cpu_source.is_some() || gpu_texture.is_some()` →
+        // resolve now (cheap upload), never defer/decode. Pin that it holds.
+        assert!(
+            entry.cpu_source.is_some() || entry.gpu_texture.is_some(),
+            "RGBA asset resolves pre-paint (no deferred decode)"
+        );
     }
 }
