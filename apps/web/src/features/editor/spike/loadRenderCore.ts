@@ -48,6 +48,12 @@ export interface RenderCoreModule {
     h: number,
     dpr: number,
   ) => void;
+  /**
+   * Re-wrap the on-screen Skia surface at a new framebuffer size (device px),
+   * reusing the GL context + caches. Called AFTER resizing `canvas.width/height`
+   * on a container resize. Returns 0 ok, -1 uninit, 3 surface-wrap failed.
+   */
+  _resize_surface: (width: number, height: number) => number;
   /** Returns 0 = Full frame, 1 = Partial (timesliced; re-arm rAF to finish). */
   _render: (nowMs: number, budgetMs: number) => number;
   /**
@@ -173,6 +179,12 @@ export interface LoadedRenderCore {
     h: number,
     dpr: number,
   ) => void;
+  /**
+   * Re-wrap the on-screen surface at a new framebuffer size (device px), reusing
+   * the GL context + caches. Called after resizing `canvas.width/height` on a
+   * container resize so Skia's render target tracks the canvas.
+   */
+  resizeSurface: (width: number, height: number) => void;
   /** Render one (possibly timesliced) frame. Returns 0 = Full, 1 = Partial. */
   render: (nowMs: number, budgetMs: number) => number;
   /** Set a per-node drag override (interned id, world-space translation). */
@@ -483,6 +495,7 @@ export async function loadRenderCore(
     },
     setViewport: (x, y, scale, w, h, dpr) =>
       module._set_viewport(x, y, scale, w, h, dpr),
+    resizeSurface: (width, height) => module._resize_surface(width, height),
     render: (nowMs, budgetMs) => module._render(nowMs, budgetMs),
     setModifier: (internedId, tx, ty) => module._set_modifier(internedId, tx, ty),
     setModifierBox: (internedId, x, y, w, h, rotation) =>
