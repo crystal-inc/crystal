@@ -266,6 +266,73 @@ fn placeholder_first_frame_then_real_image_pops_next_frame() {
     );
 }
 
+/// A solid `ASSET_PX`-square block of UNPREMULTIPLIED RGBA8 — the off-thread
+/// decode product the web shell hands to `register_asset_rgba` (no PNG header).
+fn solid_rgba(color: Color) -> (Vec<u8>, u32, u32) {
+    let (r, g, b) = (color.r(), color.g(), color.b());
+    let mut px = Vec::with_capacity((ASSET_PX * ASSET_PX * 4) as usize);
+    for _ in 0..(ASSET_PX * ASSET_PX) {
+        px.extend_from_slice(&[r, g, b, 255]);
+    }
+    (px, ASSET_PX as u32, ASSET_PX as u32)
+}
+
+/// (2b — THE off-thread-decode regression) The web fast path decodes images OFF
+/// the render thread and lands them via `register_asset_rgba` (which seats
+/// `cpu_source`) AFTER the scene's tiles are already painted + cached, with only a
+/// bare `markDirty()` — NO scene delta. Before the fix, `decode_referenced_assets`
+/// uploaded the texture but never dirtied the referencing node's cached tiles, so
+/// the image stayed a gray placeholder until an unrelated viewport change happened
+/// to re-raster it (the "images only appear after I scroll, all-or-nothing" bug).
+/// This asserts the image POPS on the very next render with NO viewport change and
+/// the node's tiles actually re-raster.
+#[test]
+fn rgba_asset_registered_after_paint_pops_same_frame_without_scroll() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("rgba_post_paint_pop: no system-default Metal device — skipping");
+        return;
+    };
+    let mut state = RenderState::new(ctx, screen, viewport());
+
+    // The scene references asset 7, but it is NOT registered yet — exactly the
+    // real flow: the node commits before its off-thread decode resolves.
+    state.apply_deltas(&one_image_scene(10, 0.0, 0.0, 200.0, 200.0, 7));
+
+    // ── FRAME 1: no asset → the paint draws the gray placeholder and CACHES the
+    // tile. Probe the flat top-left interior (away from the centered photo glyph).
+    render_once(&mut state);
+    let px1 = state.screen_pixel(10, 10);
+    assert!(
+        px1[0] > 0xD0 && px1[1] > 0xD0 && px1[2] > 0xD0,
+        "frame 1 paints the gray placeholder (asset not yet registered), got {px1:?}"
+    );
+
+    // The off-thread decode resolves: the web shell hands raw RGBA in. This is a
+    // bare register with NO delta — the only signal is `markDirty()` (the loop wakes
+    // and renders the next frame), so render-core itself must dirty the tiles.
+    let (rgba, w, h) = solid_rgba(Color::from_rgb(30, 30, 220));
+    state.register_asset_rgba(7, rgba, w, h);
+
+    // ── FRAME 2: NO viewport change, NO delta — just the next render after the
+    // asset landed. The fix dirties the node's tiles in `decode_referenced_assets`
+    // (before the schedule's `take_dirty`), so they re-raster THIS frame and the
+    // probed pixel pops to blue.
+    render_once(&mut state);
+    let rerastered = frame_metrics().tiles_rerastered;
+    let px2 = state.screen_pixel(10, 10);
+    assert!(
+        rerastered > 0,
+        "frame 2 re-rasters the image's tiles after the post-paint RGBA upload, got {rerastered}"
+    );
+    assert!(
+        px2[2] > 150 && px2[0] < 90 && px2[1] < 90,
+        "frame 2 POPS to the real blue image without any scroll, got {px2:?}"
+    );
+    eprintln!(
+        "{{\"event\":\"rgba_post_paint_pop\",\"frame1_pixel\":{px1:?},\"frame2_pixel\":{px2:?},\"frame2_rerastered\":{rerastered}}}"
+    );
+}
+
 /// (3 — Lever 1) FOOTPRINT DOWNSCALE: a 200px-native asset drawn into a small
 /// 50×50 box uploads a SMALL texture (≈ the displayed footprint, stepped), NOT
 /// the full 200×200 native — the core VRAM lever. Asserts the uploaded dims are

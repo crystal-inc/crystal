@@ -2157,38 +2157,80 @@ fn decode_referenced_assets(state: &mut RenderState) -> Vec<DeferredDecode> {
 
     let frame = state.frame_counter;
     let mut deferred: Vec<DeferredDecode> = Vec::new();
+    // Assets that gained a GPU texture THIS pass (a first upload, or a re-upload
+    // after eviction). The off-thread RGBA decode path (`register_asset_rgba`)
+    // seats `cpu_source` and fires a bare `markDirty()` with NO scene delta — so
+    // nothing dirties the referencing image node's tiles, and its cached tile keeps
+    // showing the gray placeholder until an unrelated viewport change happens to
+    // re-raster it. That is the "images only appear after I scroll, all-or-nothing"
+    // bug. We collect those asset ids and dirty their tiles below (BEFORE the
+    // schedule's `take_dirty()` a few lines down in `render`), so they re-bake with
+    // the real pixels THIS same frame instead of waiting for a scroll.
+    let mut newly_uploaded: Vec<u32> = Vec::new();
     // LEVER 3 budget: how many (re)uploads this pre-paint pass may still do. The
     // post-paint upgrade shares the SAME frame budget (read live via the metric),
     // so a frame with N first-decodes + M re-uploads never exceeds the cap total.
-    let RenderState { assets, ctx, .. } = state;
-    for (asset_id, (device_w, device_h)) in footprints {
-        let Some(entry) = assets.get_mut(&asset_id) else {
-            continue;
-        };
-        // LRU stamp: this asset is referenced this frame. Stamped whether or not
-        // the upload succeeds, so a decode-failing / deferred asset isn't treated
-        // as "coldest" and starved (it's retried regardless). This-frame stamp ALSO
-        // protects it from cold-image eviction (Lever 2), so a deferred upload's
-        // existing texture is never dropped out from under it.
-        entry.last_used = frame;
+    {
+        let RenderState { assets, ctx, .. } = state;
+        for (asset_id, (device_w, device_h)) in footprints {
+            let Some(entry) = assets.get_mut(&asset_id) else {
+                continue;
+            };
+            // LRU stamp: this asset is referenced this frame. Stamped whether or not
+            // the upload succeeds, so a decode-failing / deferred asset isn't treated
+            // as "coldest" and starved (it's retried regardless). This-frame stamp ALSO
+            // protects it from cold-image eviction (Lever 2), so a deferred upload's
+            // existing texture is never dropped out from under it.
+            entry.last_used = frame;
 
-        // Already-decoded paths (hot or evicted-with-source) → resolve now: the
-        // gate decision is known (native size in hand) and any re-upload is cheap.
-        if entry.cpu_source.is_some() || entry.gpu_texture.is_some() {
-            let remaining = MAX_IMAGE_UPLOADS_PER_FRAME
-                .saturating_sub(crate::metrics::image_uploads_this_frame());
-            // Over budget → leave this asset's texture as-is for this frame (stale
-            // blit or placeholder); it's still referenced next frame, so it retries
-            // then. The timeslice spreads a big batch across frames (no 2.5s freeze).
-            ensure_asset_uploaded(entry, ctx, device_w, device_h, remaining);
-            continue;
+            // Already-decoded paths (hot or evicted-with-source) → resolve now: the
+            // gate decision is known (native size in hand) and any re-upload is cheap.
+            if entry.cpu_source.is_some() || entry.gpu_texture.is_some() {
+                let had_texture = entry.gpu_texture.is_some();
+                let remaining = MAX_IMAGE_UPLOADS_PER_FRAME
+                    .saturating_sub(crate::metrics::image_uploads_this_frame());
+                // Over budget → leave this asset's texture as-is for this frame (stale
+                // blit or placeholder); it's still referenced next frame, so it retries
+                // then. The timeslice spreads a big batch across frames (no 2.5s freeze).
+                ensure_asset_uploaded(entry, ctx, device_w, device_h, remaining);
+                // The texture just became available (the off-thread RGBA first upload,
+                // or a post-eviction re-upload) → any cached tile of a referencing node
+                // still shows the placeholder, so it must re-raster.
+                if !had_texture && entry.gpu_texture.is_some() {
+                    newly_uploaded.push(asset_id);
+                }
+                continue;
+            }
+            // First-decode path → DEFER past paint (placeholder this frame, pop next).
+            deferred.push(DeferredDecode {
+                asset_id,
+                device_w,
+                device_h,
+            });
         }
-        // First-decode path → DEFER past paint (placeholder this frame, pop next).
-        deferred.push(DeferredDecode {
-            asset_id,
-            device_w,
-            device_h,
-        });
+    }
+
+    // Dirty the tiles of every node referencing a freshly-uploaded asset. The
+    // schedule built right after this (off `grid.take_dirty()`) then re-bakes them
+    // with the real image THIS frame — closing the gap where the off-thread RGBA
+    // decode lands with no delta to dirty its tiles. Iterates only the image-node
+    // bucket (an asset can only be referenced by an image node), so this is
+    // O(image nodes), not O(scene), and runs only on the upload frame.
+    for asset_id in newly_uploaded {
+        let referencing: Vec<u32> = state
+            .pool
+            .image_ids()
+            .filter(|&id| {
+                state
+                    .pool
+                    .get(id)
+                    .and_then(|s| s.image.as_ref())
+                    .is_some_and(|img| img.asset_id == asset_id)
+            })
+            .collect();
+        for id in referencing {
+            update_subtree_tiles(state, id);
+        }
     }
     deferred
 }
