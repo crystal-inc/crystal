@@ -23,6 +23,7 @@
     "./render-core/ReadbackChannel": "./src/render-core/ReadbackChannel.ts",
     "./render-core/activeTextLayoutSource": "./src/render-core/activeTextLayoutSource.ts",
     "./render-core/FrameMetricsSnapshot": "./src/render-core/FrameMetricsSnapshot.ts",
+    "./render-core/renderInstrumentation": "./src/render-core/renderInstrumentation.ts",
     "./render-core/registerFont": "./src/render-core/registerFont.ts",
     "./render-core/RenderCoreCanvasEngine": "./src/render-core/RenderCoreCanvasEngine.ts",
     "./render-core/ChromeProducer": "./src/render-core/ChromeProducer.ts",
