@@ -536,3 +536,97 @@ fn settle_bake_storm_is_capped_per_frame_and_drains_over_frames() {
         "after the settle drains, the cache is fully populated — a warm frame re-bakes nothing (deferred, not dropped)"
     );
 }
+
+/// PER-PASS FRAME TIMING (dev-tools profiler foundation). The cold frame on the
+/// effects scene BAKES effect leaves, so `effect_bake_us` must be nonzero; a
+/// subsequent pure-PAN frame (no zoom, nothing new scheduled, every leaf cached)
+/// re-bakes nothing, so its `effect_bake_us` is ~0 — but the screen is still
+/// recomposed, so `blit_visible_us` is nonzero. And `total_frame_us` must be ≈ the
+/// sum of the per-pass µs (within a slop for the unattributed glue between passes,
+/// plus the post-paint eviction not folded into any pass). The timings come from
+/// the REAL monotonic clock (`metrics::now`), NOT the injected `InstantClock`.
+#[test]
+fn per_pass_timing_attributes_work_to_the_right_pass() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("per_pass_timing: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.apply_deltas(&effects_scene());
+
+    // (a) COLD FRAME: bakes the 3 cacheable effect leaves → effect_bake_us > 0.
+    render_once(&mut state);
+    let cold = frame_metrics();
+    assert!(
+        cold.effect_bake_us > 0,
+        "a cold frame that bakes effect leaves must register nonzero effect_bake_us, got {}",
+        cold.effect_bake_us
+    );
+    assert!(
+        cold.total_frame_us > 0,
+        "the whole render() must register nonzero total_frame_us, got {}",
+        cold.total_frame_us
+    );
+
+    // (b) PURE PAN: pan the viewport (no zoom — bake space unchanged, every leaf
+    // cached). The pre-pass re-bakes nothing → effect_bake_us ~0, but the screen
+    // is recomposed every frame → blit_visible_us > 0.
+    state.set_viewport(50.0, 50.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    let clock = InstantClock { start: Instant::now() };
+    state.render(1000.0, &clock);
+    let pan = frame_metrics();
+    assert_eq!(
+        pan.effect_rebakes, 0,
+        "sanity: the pan frame must not re-bake any effect leaf (all cached)"
+    );
+    // The pre-pass still SCANS the pool on a warm frame (the cache-hit path costs a
+    // few µs), so this isn't strictly 0 — but with no actual bake it must be a small
+    // fraction of the cold frame's bake time, proving the bake work was attributed
+    // to the cold frame, not leaked into the warm one.
+    assert!(
+        pan.effect_bake_us < cold.effect_bake_us,
+        "a pan frame that bakes no effect leaf must spend far less in the effect-bake pass than the cold frame (cold {} µs, pan {} µs)",
+        cold.effect_bake_us,
+        pan.effect_bake_us
+    );
+    assert!(
+        pan.blit_visible_us > 0,
+        "every frame recomposes the screen → blit_visible_us must be nonzero, got {}",
+        pan.blit_visible_us
+    );
+
+    // (c) TOTAL ≈ Σ passes. The sum of the timed passes must be within the total
+    // (a pass can never out-measure the whole) and the total must not wildly
+    // exceed the sum (the unattributed glue + eviction is small). We assert the
+    // sum is a healthy fraction of the total — never more than the total (clamped
+    // by construction) and at least half of it (the passes ARE the frame's work).
+    let sum = cold.reindex_us
+        + cold.decode_us
+        + cold.instance_snapshot_us
+        + cold.text_layout_us
+        + cold.effect_bake_us
+        + cold.tile_paint_us
+        + cold.blit_visible_us
+        + cold.blit_backdrop_us
+        + cold.blit_chrome_us
+        + cold.flush_submit_us;
+    assert!(
+        sum <= cold.total_frame_us,
+        "Σ per-pass µs ({sum}) must not exceed the total ({}) — a pass can't out-time the whole frame",
+        cold.total_frame_us
+    );
+    // The passes account for the bulk of the frame; allow generous slop for the
+    // glue + post-paint eviction (and timer granularity on a fast frame).
+    assert!(
+        sum * 2 >= cold.total_frame_us,
+        "Σ per-pass µs ({sum}) should account for the bulk of the total ({}) — too much unattributed time",
+        cold.total_frame_us
+    );
+}

@@ -1062,6 +1062,13 @@ impl RenderState {
     pub fn render(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
         let state = self;
 
+        // PER-PASS FRAME TIMING (dev-tools profiler foundation). Bracket the whole
+        // `render()` with a REAL monotonic instant (`metrics::now()` →
+        // `std::time::Instant`, NOT the injected deterministic timeslice `clock`,
+        // which would report fake µs). Each major pass below is timed the same way
+        // at its boundary; `total_frame_us` is stamped just before every return.
+        let frame_start = crate::metrics::now();
+
         // Phase 8b.2: advance the monotonic frame counter — the LRU timestamp the
         // pre-passes stamp onto every referenced asset/snapshot and the cross-pool
         // eviction reads to find the coldest off-screen entries.
@@ -1131,7 +1138,13 @@ impl RenderState {
         {
             start_settle_reindex(state);
         }
-        if let Some(frame_type) = run_settle_reindex_slice(state, clock, budget_ms) {
+        // PER-PASS TIMING: the settle-reindex slice. `run_settle_reindex_slice`
+        // returns `None` cheaply when no reindex is in flight, so this brackets
+        // the actual reindex work only (the common no-reindex frame reads ~0 µs).
+        let reindex_start = crate::metrics::now();
+        let reindex_slice = run_settle_reindex_slice(state, clock, budget_ms);
+        crate::metrics::with_metrics(|m| m.reindex_us = crate::metrics::elapsed_us(reindex_start));
+        if let Some(frame_type) = reindex_slice {
             // METRICS (8a.1): a settle-reindex slice ran this frame.
             crate::metrics::with_metrics(|m| m.reindex_active = 1);
             // A reindex is in flight. Keep the screen filled from the cached (mostly
@@ -1141,12 +1154,13 @@ impl RenderState {
             // tiles (so a tiny scene that reindexes in one slice still paints same-frame).
             if frame_type == FrameType::Partial {
                 // This frame is reindex-only (no tile paint): record the outcome
-                // and bail before the paint path.
+                // and bail before the paint path. Time the compose passes the same
+                // way the normal path does, then stamp the total before returning.
                 crate::metrics::with_metrics(|m| m.frame_type = frame_type_byte(FrameType::Partial));
-                blit_visible(state);
-                blit_backdrop(state);
-                blit_chrome(state);
-                state.ctx.flush_and_submit();
+                time_compose_passes(state);
+                crate::metrics::with_metrics(|m| {
+                    m.total_frame_us = crate::metrics::elapsed_us(frame_start)
+                });
                 return FrameType::Partial;
             }
         }
@@ -1159,7 +1173,9 @@ impl RenderState {
         // gray placeholder this frame, and `upgrade_deferred_assets` dirties its
         // tiles so the next frame pops to the real image. Each upload re-applies the
         // gated-mipmap decision for this frame's footprint.
+        let decode_start = crate::metrics::now();
         let deferred_decodes = decode_referenced_assets(state);
+        crate::metrics::with_metrics(|m| m.decode_us = crate::metrics::elapsed_us(decode_start));
 
         // C.7: snapshot any referenced-but-uncached variant subtree to an
         // offscreen surface BEFORE the tile walk (after image decode, so a
@@ -1170,13 +1186,21 @@ impl RenderState {
         // Returns the extracted `variant_id → (Image, local_w, local_h)` map the
         // paint walk blits per instance — each variant snapshot is baked ONCE here
         // (shared across its instances) at the zoom-stepped resolution.
+        let instance_snapshot_start = crate::metrics::now();
         let instance_images = snapshot_referenced_variants(state);
+        crate::metrics::with_metrics(|m| {
+            m.instance_snapshot_us = crate::metrics::elapsed_us(instance_snapshot_start)
+        });
 
         // B.1: lay out any missing/stale text node BEFORE the tile walk (the
         // SPEED MECHANISM — layout runs ONCE here, the per-tile paint only blits
         // the cached paragraphs). After this the paint closure takes a read-only
         // `&CachedText` provider with no `&mut` contention.
+        let text_layout_start = crate::metrics::now();
         layout_text_nodes(state);
+        crate::metrics::with_metrics(|m| {
+            m.text_layout_us = crate::metrics::elapsed_us(text_layout_start)
+        });
 
         // 8d.1: bake any missing/stale VISIBLE effect leaf into the SnapshotPool
         // BEFORE the tile walk (after image decode so an effect leaf's nested fills
@@ -1184,7 +1208,11 @@ impl RenderState {
         // `node_id → Image` map the paint walk blits instead of rebuilding the live
         // filter chain per tile — the effects-2k win. Mirrors the instance/text
         // pre-passes' "bake once, blit per tile" shape.
+        let effect_bake_start = crate::metrics::now();
         let effect_snapshot_images = bake_effect_leaves(state);
+        crate::metrics::with_metrics(|m| {
+            m.effect_bake_us = crate::metrics::elapsed_us(effect_bake_start)
+        });
 
         // The schedule + paint operate in BAKE tile space (the stable scale the
         // grid is indexed at), NOT the live continuous scale — so a scheduled tile's
@@ -1251,6 +1279,9 @@ impl RenderState {
         // fields at once (textures pool + ctx + pool/grid/viewport reads). We pass
         // raw field refs by splitting the borrow through a helper that takes them
         // explicitly, so the closure doesn't capture all of `state`.
+        // PER-PASS TIMING: the per-tile paint loop — the BIG pass. Brackets the
+        // whole `run_frame` (scheduling iterator pull + per-tile Skia raster).
+        let tile_paint_start = crate::metrics::now();
         let frame_type = {
             let ctx = &mut state.ctx;
             let textures = &mut state.textures;
@@ -1303,6 +1334,9 @@ impl RenderState {
                 bake_factors.insert(tile, bake_factor);
             })
         };
+        crate::metrics::with_metrics(|m| {
+            m.tile_paint_us = crate::metrics::elapsed_us(tile_paint_start)
+        });
 
         // METRICS (8a.1): tiles still scheduled but unpainted when the frame
         // ended — `0` on a Full frame (pending drained).
@@ -1311,11 +1345,10 @@ impl RenderState {
         // Compose: stale-scale blit. Every CACHED tile is drawn by projecting its
         // baked world rect to the current device rect (current pan + continuous
         // scale × dpr), so tiles baked at a different scale still fill the screen
-        // (stretched) — never a blank frame mid-zoom.
-        blit_visible(state);
-        blit_backdrop(state);
-        blit_chrome(state);
-        state.ctx.flush_and_submit();
+        // (stretched) — never a blank frame mid-zoom. The shared helper times each
+        // compose pass (blit_visible / blit_backdrop / blit_chrome / flush_submit)
+        // the same way the reindex-Partial early return does.
+        time_compose_passes(state);
 
         // 8e.1 PLACEHOLDER-THEN-UPGRADE. The placeholder frame is now SUBMITTED, so
         // the deferred first-decode (the `from_encoded` stall) runs OFF the visible
@@ -1372,6 +1405,9 @@ impl RenderState {
         crate::metrics::with_metrics(|m| {
             m.frame_type = frame_type_byte(effective_type);
             m.tiles_pending_remaining = pending_remaining;
+            // PER-PASS TIMING: stamp the whole-render total now that every pass
+            // (and the post-paint eviction) is done. ≈ Σ per-pass µs + glue slop.
+            m.total_frame_us = crate::metrics::elapsed_us(frame_start);
         });
 
         match frame_type {
@@ -3119,6 +3155,30 @@ fn paint_one_tile(
 /// content. Uses the SAME `state.viewport` the blit used, so the chrome is
 /// sync-by-construction. No clip, no transform on the canvas — `paint_chrome`
 /// projects each world box to device px itself. Empty `ChromeState` draws nothing.
+/// Run + TIME the four compose passes that every paint path ends with:
+/// `blit_visible` (incl. the canvas-background pass), `blit_backdrop`,
+/// `blit_chrome`, and the GPU `flush_and_submit`. Each pass is bracketed with the
+/// REAL monotonic clock (`metrics::now`) and its µs stamped onto the per-frame
+/// metrics. Shared by the normal paint path AND the reindex-only Partial early
+/// return so both attribute the compose time identically.
+fn time_compose_passes(state: &mut RenderState) {
+    let t = crate::metrics::now();
+    blit_visible(state);
+    crate::metrics::with_metrics(|m| m.blit_visible_us = crate::metrics::elapsed_us(t));
+
+    let t = crate::metrics::now();
+    blit_backdrop(state);
+    crate::metrics::with_metrics(|m| m.blit_backdrop_us = crate::metrics::elapsed_us(t));
+
+    let t = crate::metrics::now();
+    blit_chrome(state);
+    crate::metrics::with_metrics(|m| m.blit_chrome_us = crate::metrics::elapsed_us(t));
+
+    let t = crate::metrics::now();
+    state.ctx.flush_and_submit();
+    crate::metrics::with_metrics(|m| m.flush_submit_us = crate::metrics::elapsed_us(t));
+}
+
 fn blit_chrome(state: &mut RenderState) {
     paint_chrome(
         state.screen.canvas(),

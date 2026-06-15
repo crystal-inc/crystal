@@ -88,6 +88,49 @@ pub struct FrameMetrics {
     /// `emscripten_get_now`). Accumulates across every `apply_deltas` between two
     /// `reset_frame_metrics()` calls.
     pub delta_apply_us: u32,
+    // ── PER-PASS FRAME TIMING (dev-tools profiler foundation) ────────────────
+    //
+    // Wall-clock microseconds spent in each MAJOR pass of one `render()` call,
+    // measured at pass boundaries only (a handful of `now_us()` reads per frame —
+    // never inside a hot per-node loop, so the overhead is negligible). Uses a
+    // REAL monotonic clock (`now_us`, backed by `std::time::Instant`), NOT the
+    // injected deterministic `Clock` the timeslice uses — that would report fake
+    // µs. Each field is the time of ONE pass; `total_frame_us` is the whole
+    // `render()` and ≈ the sum of the passes (within a small slop for the
+    // unattributed glue between them). `delta_apply_us` (above) is the matching
+    // pre-frame timing for the delta apply that happens BETWEEN frames.
+    /// µs in the timesliced settle-reindex slice (`run_settle_reindex_slice`).
+    /// ~0 on a frame with no reindex in flight.
+    pub reindex_us: u32,
+    /// µs decoding referenced image assets in the pre-pass
+    /// (`decode_referenced_assets`). ~0 when nothing references an undecoded asset.
+    pub decode_us: u32,
+    /// µs baking referenced variant snapshots (`snapshot_referenced_variants`).
+    /// ~0 when no instances reference an un-snapshotted variant.
+    pub instance_snapshot_us: u32,
+    /// µs laying out text nodes in the pre-pass (`layout_text_nodes`). ~0 when no
+    /// text node's layout is missing/stale.
+    pub text_layout_us: u32,
+    /// µs baking effect-leaf snapshots (`bake_effect_leaves`). ~0 on a frame whose
+    /// effect leaves are all cached (or a scene with no effect nodes).
+    pub effect_bake_us: u32,
+    /// µs in the per-tile paint loop (`run_frame` → `paint_one_tile`) — the BIG
+    /// one. ~0 on a pure pan (everything blitted from cache, nothing scheduled).
+    pub tile_paint_us: u32,
+    /// µs composing cached tiles onto the screen (`blit_visible`, incl. the
+    /// canvas-background pass). Nonzero every frame (the screen is always recomposed).
+    pub blit_visible_us: u32,
+    /// µs in the backgroundBlur backdrop pass (`blit_backdrop`). ~0 with no
+    /// backdrop nodes (the `effect_node_count` short-circuit).
+    pub blit_backdrop_us: u32,
+    /// µs in the screen-space chrome pass (`blit_chrome`). ~0 with empty chrome.
+    pub blit_chrome_us: u32,
+    /// µs in the GPU `flush_and_submit` (command-buffer submit). The cost of the
+    /// frame's drawing actually reaching the GPU.
+    pub flush_submit_us: u32,
+    /// µs for the WHOLE `render()` call (start to return). ≈ the sum of the
+    /// per-pass fields, plus a small slop for the unattributed glue between passes.
+    pub total_frame_us: u32,
 }
 
 thread_local! {
@@ -106,7 +149,41 @@ thread_local! {
         reindex_active: 0,
         image_decodes: 0,
         delta_apply_us: 0,
+        reindex_us: 0,
+        decode_us: 0,
+        instance_snapshot_us: 0,
+        text_layout_us: 0,
+        effect_bake_us: 0,
+        tile_paint_us: 0,
+        blit_visible_us: 0,
+        blit_backdrop_us: 0,
+        blit_chrome_us: 0,
+        flush_submit_us: 0,
+        total_frame_us: 0,
     }) };
+}
+
+/// A wall-clock instant for per-pass frame timing. THIS is the REAL monotonic
+/// clock — distinct from the injected deterministic `render::Clock` the timeslice
+/// budget uses (a test clock would report fake µs). `std::time::Instant` is the
+/// monotonic source on BOTH native and `wasm32-unknown-emscripten` (emscripten's
+/// libc backs `Instant` with its high-res monotonic clock — the SAME source the
+/// already-shipping `apply_deltas` timing reads, see `render::engine`).
+///
+/// Returns the elapsed microseconds since `start`, saturated into a `u32` (a
+/// single pass overflowing ~71 minutes is unreachable; the saturate is belt-and-
+/// braces against a pathological clock).
+#[inline]
+pub fn elapsed_us(start: std::time::Instant) -> u32 {
+    start.elapsed().as_micros().min(u32::MAX as u128) as u32
+}
+
+/// Take a fresh timing instant for the start of a pass. A thin wrapper over
+/// `Instant::now()` so the per-pass timing call sites read uniformly and the REAL
+/// clock choice lives in ONE place.
+#[inline]
+pub fn now() -> std::time::Instant {
+    std::time::Instant::now()
 }
 
 /// Reset the per-frame counters to all-zero. Called by `RenderState::render` at
@@ -261,9 +338,59 @@ mod tests {
             m.frame_type = 1;
             m.tiles_painted = 5;
             m.delta_apply_us = 99;
+            // Per-pass timing fields are reset too.
+            m.reindex_us = 1;
+            m.tile_paint_us = 2;
+            m.blit_visible_us = 3;
+            m.total_frame_us = 4;
         });
         reset_frame_metrics();
         assert_eq!(frame_metrics(), FrameMetrics::default());
+    }
+
+    #[test]
+    fn per_pass_timing_fields_accumulate_via_with_metrics() {
+        reset_frame_metrics();
+        with_metrics(|m| {
+            m.reindex_us = 10;
+            m.decode_us = 11;
+            m.instance_snapshot_us = 12;
+            m.text_layout_us = 13;
+            m.effect_bake_us = 14;
+            m.tile_paint_us = 15;
+            m.blit_visible_us = 16;
+            m.blit_backdrop_us = 17;
+            m.blit_chrome_us = 18;
+            m.flush_submit_us = 19;
+            m.total_frame_us = 200;
+        });
+        let m = frame_metrics();
+        assert_eq!(m.reindex_us, 10);
+        assert_eq!(m.decode_us, 11);
+        assert_eq!(m.instance_snapshot_us, 12);
+        assert_eq!(m.text_layout_us, 13);
+        assert_eq!(m.effect_bake_us, 14);
+        assert_eq!(m.tile_paint_us, 15);
+        assert_eq!(m.blit_visible_us, 16);
+        assert_eq!(m.blit_backdrop_us, 17);
+        assert_eq!(m.blit_chrome_us, 18);
+        assert_eq!(m.flush_submit_us, 19);
+        assert_eq!(m.total_frame_us, 200);
+    }
+
+    #[test]
+    fn elapsed_us_measures_a_real_interval() {
+        let start = now();
+        // A short busy interval so the elapsed time is provably > 0 µs without a
+        // sleep (no busy-wait on a wall timer — just spin a tiny accumulator).
+        let mut acc: u64 = 0;
+        for i in 0..2_000_000u64 {
+            acc = acc.wrapping_add(i);
+        }
+        std::hint::black_box(acc);
+        // Can't assert a tight bound (wall time is environment-dependent), only
+        // that a non-trivial interval registers as nonzero µs.
+        assert!(elapsed_us(start) > 0, "a real interval must register nonzero µs");
     }
 
     #[test]
