@@ -43,7 +43,7 @@ use render_core::delta::generated_layout_v2::{
     OP_UPSERT, PAINT_SOLID, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
-use render_core::render::{Clock, RenderState, Viewport};
+use render_core::render::{Clock, RenderState, Viewport, MAX_SNAPSHOT_BAKES_PER_FRAME};
 
 /// Offscreen surface size (device px). Large enough to hold all the test leaves at
 /// the origin so they're all visible (the bake gate is visible-only).
@@ -433,4 +433,106 @@ fn cached_effect_leaf_blit_is_pixel_equal_to_the_live_filter() {
     // channels at the soft shadow's anti-aliased edge may differ by ≤2 (GPU
     // resampling), so allow a small fraction past tol 2.
     assert_rgba_close(&cached_px, &live_px, 2, 0.01);
+}
+
+/// A BULK scene of `count` small shadowed RECT leaves packed in a dense grid so a
+/// large fraction is VISIBLE at once at any working zoom — the heavy-effects field
+/// that, on a zoom SETTLE, used to re-bake EVERY visible leaf in one frame (the
+/// 600 ms continuous-zoom stutter BUG#5 follow-up targets). `count` is chosen well
+/// above `MAX_SNAPSHOT_BAKES_PER_FRAME` so the per-frame bake budget MUST kick in.
+fn many_shadowed_leaves(count: u32) -> Vec<u8> {
+    let mut fills_and_effects = |fill: u32| {
+        let mut s = fills_section(fill);
+        s.extend_from_slice(&effects_section(SHADOW, (0.0, 4.0), 8.0, 0.0));
+        s
+    };
+    let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
+    let cols = 16u32;
+    let pitch = 40.0f32; // tight: 16×~10 grid fits the 1024² viewport at scale ~1
+    let mut buf = bulk_header(count);
+    for i in 0..count {
+        let x = (i % cols) as f32 * pitch;
+        let y = (i / cols) as f32 * pitch;
+        let fill = if i % 2 == 0 { RED } else { BLUE };
+        write_upsert(
+            &mut buf,
+            &core_bytes(i + 1, 0, KIND_RECT, x, y, 30.0, 30.0, mask),
+            &fills_and_effects(fill),
+        );
+    }
+    buf
+}
+
+/// Drive one frame at an explicit viewport, returning the per-frame metrics. The
+/// budget is the REAL 16 ms frame budget (not the generous 1000 ms `render_once`),
+/// so the bake budget + paint timeslice are both live.
+fn render_at(state: &mut RenderState, scale: f32) -> render_core::metrics::FrameMetrics {
+    state.set_viewport(0.0, 0.0, scale, SURFACE as f32, SURFACE as f32, 1.0);
+    let clock = InstantClock { start: Instant::now() };
+    state.render(16.0, &clock);
+    frame_metrics()
+}
+
+#[test]
+fn settle_bake_storm_is_capped_per_frame_and_drains_over_frames() {
+    // BUG#5 follow-up (continuous-zoom stutter). A heavy shadow field, zoomed
+    // continuously then settled, must NEVER bake more than MAX_SNAPSHOT_BAKES_PER_FRAME
+    // effect-leaf snapshots in a single frame — the deferred bakes spread across
+    // subsequent frames instead of stalling one (the 600 ms storm). And the cache
+    // MUST still fully populate: after enough settled frames every visible leaf is
+    // baked (re-bakes drop to 0), proving the budget defers rather than drops work.
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("settle_bake_storm_cap: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+
+    // ~150 shadowed leaves — well over the 64/frame budget, so a single-frame bake of
+    // all of them would be the storm. All visible in the 1024² viewport at scale ~1.
+    const LEAVES: u32 = 150;
+    state.apply_deltas(&many_shadowed_leaves(LEAVES));
+
+    // Warm cold idle at scale 1 (the first frame is allowed to bake — it caps at the
+    // budget too). Then a CONTINUOUS zoom sweep (scale moving each frame → the
+    // mid-sweep skip defers ALL bakes), then a SETTLE (scale held → the deferred
+    // bakes resume, capped per frame). We assert the cap across EVERY frame.
+    let mut max_bakes_one_frame = 0u32;
+
+    // Cold + a short zoom-in sweep: every frame's bakes must stay within budget.
+    for f in 0..6 {
+        // Cold frame at 1.0, then move the scale a little each frame (a sweep).
+        let scale = 1.0 * 1.12f32.powi(f);
+        let m = render_at(&mut state, scale);
+        max_bakes_one_frame = max_bakes_one_frame.max(m.effect_rebakes);
+    }
+
+    // SETTLE: hold the scale stable for many frames so the deferred bakes drain. Each
+    // frame stays within budget; by the end the cache is fully populated (0 re-bakes).
+    let settle_scale = 1.0 * 1.12f32.powi(5);
+    let mut last_rebakes = u32::MAX;
+    for _ in 0..40 {
+        let m = render_at(&mut state, settle_scale);
+        max_bakes_one_frame = max_bakes_one_frame.max(m.effect_rebakes);
+        last_rebakes = m.effect_rebakes;
+    }
+
+    assert!(
+        max_bakes_one_frame <= MAX_SNAPSHOT_BAKES_PER_FRAME,
+        "no single frame may exceed the per-frame bake budget: peak {max_bakes_one_frame} > cap {MAX_SNAPSHOT_BAKES_PER_FRAME}"
+    );
+    assert!(
+        max_bakes_one_frame > 0,
+        "the scene IS effect-heavy — some frame must have baked (sanity)"
+    );
+    assert_eq!(
+        last_rebakes, 0,
+        "after the settle drains, the cache is fully populated — a warm frame re-bakes nothing (deferred, not dropped)"
+    );
 }

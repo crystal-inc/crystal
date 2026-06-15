@@ -94,6 +94,21 @@ use crate::tiles::pool::TexturePool;
 /// Penpot's `node_batch_threshold`).
 const NODE_BATCH: usize = 16;
 
+/// SETTLE-BAKE BUDGET (BUG#5 follow-up — continuous-zoom stutter fix). The mid-sweep
+/// skip defers ALL snapshot bakes during a continuous zoom. When the zoom SETTLES the
+/// deferred work would otherwise hit in ONE frame — on a heavy scene that is THOUSANDS
+/// of effect-leaf and variant bakes (the bench measured 3000 effect bakes at 602 ms in
+/// a single settle frame). To keep the settle (and any first-frame transition)
+/// responsive we cap how many NEW snapshot bakes one `render()` may perform across BOTH
+/// pre-passes combined. The remainder are deferred to the next frame (they paint live,
+/// which is cheap since they are already on-screen, until baked — then a future
+/// re-raster pops to the crisp blit). The loop runs every frame, so the deferred bakes
+/// drain over a few frames — the same timeslice model the tile paint and the settle
+/// reindex already use. Tuned so one frame's bakes stay well under the 16 ms budget on
+/// the heavy-mixed bench (each effect-leaf bake is roughly 0.2 ms, so 64 is a few ms,
+/// leaving headroom for the tile paint and blit in the same frame).
+pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 64;
+
 /// EFFECT-LEAF CACHE min painted DEVICE size (8d.1). A leaf whose largest painted
 /// dimension (box + reach) maps below this many device pixels is NOT baked into the
 /// snapshot cache: its live shadow filter is a tiny, cheap kernel, so the bake isn't
@@ -141,6 +156,18 @@ fn zoom_step(scale: f32) -> usize {
         }
     }
     step
+}
+
+/// Snapshot bakes performed SO FAR this frame, across BOTH pre-passes (variant
+/// snapshots + effect leaves). Read off the per-frame metrics — each ACTUAL bake
+/// bumps `instance_rebakes` / `effect_rebakes` (a cache hit / blit does not), and
+/// the counters are reset at frame start — so their sum is the live bake tally the
+/// `MAX_SNAPSHOT_BAKES_PER_FRAME` budget gates on. The variant pre-pass runs first,
+/// so by the time `bake_effect_leaves` reads this the variant bakes are already
+/// counted, giving the two pre-passes one SHARED budget.
+fn snapshot_bakes_this_frame() -> u32 {
+    let m = crate::metrics::frame_metrics();
+    m.instance_rebakes.saturating_add(m.effect_rebakes)
 }
 
 /// Map a `FrameType` to the wire byte the metrics carry (`0` Full / `1`
@@ -454,6 +481,17 @@ pub struct RenderState {
     /// near-statics, and instances/images before any visible tile). Default
     /// (all-zero) on a frame that stayed under the soft target.
     last_eviction: EvictionReport,
+    /// DEFERRED SNAPSHOT BAKES (BUG#5 follow-up). Node/variant ids whose effect-leaf /
+    /// variant snapshot bake the per-frame `MAX_SNAPSHOT_BAKES_PER_FRAME` budget pushed
+    /// past THIS frame (the settle-storm spreader). Collected by the two pre-passes;
+    /// `render` reads only whether it is NON-EMPTY after paint and, if so, reports the
+    /// frame `Partial` so the render-on-demand loop stays awake to drain the bakes over
+    /// the next frames. The tiles are NOT re-dirtied (they were painted live this frame
+    /// — correct, just cache-less — and re-rastering giant settled-zoom tiles would
+    /// cost as much as the storm we're spreading). Empty on a frame that baked
+    /// everything within budget (the common case). The ids are retained (rather than a
+    /// bare count) so a future targeted re-raster could consume them if needed.
+    deferred_bake_ids: Vec<u32>,
     /// HELD LOD FLAGS (8c.1). Updated once per `render()` from the viewport scale
     /// WITH per-threshold hysteresis (`next_lod_flags`), so the paint walk + the
     /// chrome label pass read STABLE flags — a scale jittering at a threshold
@@ -550,6 +588,7 @@ impl RenderState {
             background: BackgroundState::default(),
             budget,
             frame_counter: 0,
+            deferred_bake_ids: Vec::new(),
             last_eviction: EvictionReport::default(),
             // Seed from the initial viewport with NO hysteresis (the first read),
             // so the first frame's tiles bake against the correct LOD — e.g. a
@@ -910,6 +949,11 @@ impl RenderState {
         // eviction reads to find the coldest off-screen entries.
         state.frame_counter = state.frame_counter.wrapping_add(1);
 
+        // BUG#5 follow-up: reset the per-frame deferred-bake accumulator. The two
+        // snapshot pre-passes below fill it with ids the bake budget pushed past this
+        // frame; it is drained AFTER paint (re-dirty + force Partial).
+        state.deferred_bake_ids.clear();
+
         // Step 1b telemetry: zero the per-frame save_layer tally BEFORE any tile
         // paints, so `saved_layer_count()` reflects exactly this frame's
         // group-composition + blur layers (the HUD reads it after `render`).
@@ -1142,19 +1186,37 @@ impl RenderState {
         // target (one resource-cache read, no eviction work).
         state.last_eviction = run_priority_eviction_if_over_target(state);
 
+        // BUG#5 follow-up: the per-frame bake budget pushed some leaves/instances past
+        // this frame (the settle-storm spreader). Those tiles were already painted
+        // LIVE this frame, so the user sees correct (if cache-less) content — we do
+        // NOT re-dirty them: re-rastering a tile that holds the whole heavy scene at a
+        // settled zoom costs as much as the bake storm we're avoiding. Instead the
+        // snapshots bake opportunistically over the next frames (the pre-pass re-bakes
+        // up to the budget each frame, skipping already-baked leaves), and a tile picks
+        // up its crisp blit only on its NEXT natural re-raster (a pan/zoom/edit). All
+        // we do here is force the frame `Partial` so the render-on-demand loop stays
+        // awake to finish draining the deferred bakes.
+        let deferred_bakes = !state.deferred_bake_ids.is_empty();
+        state.deferred_bake_ids.clear();
+        let effective_type = if deferred_bakes {
+            FrameType::Partial
+        } else {
+            frame_type
+        };
+
         // METRICS (8a.1): the frame outcome + the unpainted-tile remainder. This
         // is the NORMAL paint path (no reindex in flight this frame), so
         // `reindex_active` stays 0 (the default). The reindex-Partial early return
         // above sets its own metrics.
         crate::metrics::with_metrics(|m| {
-            m.frame_type = frame_type_byte(frame_type);
+            m.frame_type = frame_type_byte(effective_type);
             m.tiles_pending_remaining = pending_remaining;
         });
 
         match frame_type {
             FrameType::Full => {
                 state.pending = None;
-                FrameType::Full
+                effective_type
             }
             FrameType::Partial => {
                 state.pending = Some(pending);
@@ -2021,6 +2083,35 @@ fn snapshot_referenced_variants(
         if !visible_variants.contains(&variant_id) {
             continue; // off-screen this frame — don't bake/stamp (let it age out)
         }
+        // SETTLE-BAKE BUDGET (shared with `bake_effect_leaves`). Over budget → blit
+        // only an already-valid snapshot, never bake a new one this frame; the rest
+        // bake on later frames as the budget refreshes (the settle storm is spread).
+        if snapshot_bakes_this_frame() >= MAX_SNAPSHOT_BAKES_PER_FRAME {
+            let Some(variant) = state.pool.get(variant_id) else {
+                continue;
+            };
+            let (vw, vh) = (variant.w, variant.h);
+            if state
+                .snapshot_pool
+                .is_valid(SnapshotKey::Variant(variant_id), step, 0)
+            {
+                if let Some(img) = state.snapshot_pool.get_or_bake(
+                    SnapshotKey::Variant(variant_id),
+                    step,
+                    0,
+                    frame,
+                    || None,
+                ) {
+                    out.insert(variant_id, (img.clone(), vw, vh));
+                }
+            } else {
+                // Defer: record the variant so `render` forces `Partial` (loop stays
+                // awake to bake it next frame). No tile re-dirty — the instances were
+                // already painted this frame (live, or blitting a stale-step snapshot).
+                state.deferred_bake_ids.push(variant_id);
+            }
+            continue;
+        }
         let Some(variant) = state.pool.get(variant_id).cloned() else {
             continue; // stale variant id — the subtree left the scene
         };
@@ -2252,6 +2343,35 @@ fn bake_effect_leaves(state: &mut RenderState) -> std::collections::HashMap<u32,
     }
 
     for id in candidates {
+        // SETTLE-BAKE BUDGET. Once this frame has spent its combined snapshot-bake
+        // budget (variants baked earlier in `snapshot_referenced_variants` + effect
+        // leaves baked so far), stop baking NEW snapshots — but keep handing the paint
+        // walk any leaf whose snapshot is ALREADY valid at this step (a blit, not a
+        // bake). A leaf without one paints live this frame and bakes on a later frame
+        // once the budget refreshes — the storm is spread, not stalled.
+        if snapshot_bakes_this_frame() >= MAX_SNAPSHOT_BAKES_PER_FRAME {
+            // Only blit an entry already VALID at this step; leave a stale-step entry
+            // untouched (it still stretch-blits) and never bake here. Record the id as
+            // DEFERRED so `render` re-dirties its tiles + stays awake to bake it next
+            // frame (unless it's already valid → nothing to defer).
+            if state
+                .snapshot_pool
+                .is_valid(SnapshotKey::EffectLeaf(id), step, 0)
+            {
+                if let Some(img) = state.snapshot_pool.get_or_bake(
+                    SnapshotKey::EffectLeaf(id),
+                    step,
+                    0,
+                    frame,
+                    || None,
+                ) {
+                    out.insert(id, img.clone());
+                }
+            } else {
+                state.deferred_bake_ids.push(id);
+            }
+            continue;
+        }
         let Some(shape) = state.pool.get(id).cloned() else {
             continue;
         };

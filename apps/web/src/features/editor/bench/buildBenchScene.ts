@@ -34,6 +34,7 @@ export type BenchSceneId =
   | 'instances-1k'
   | 'flat-100k'
   | 'real-file'
+  | 'heavy-mixed'
   | 'parity-surface';
 
 /** 32-bit linear congruential generator → [0, 1] (1.0 only when s === 0xffffffff). Numerical-Recipes constants. */
@@ -520,6 +521,102 @@ function buildInstances(graph: SceneGraph, seed = 8): void {
 }
 
 /**
+ * `heavy-mixed` — the WORST-CASE continuous-zoom stress scene. Densely packs
+ * thousands of EXPENSIVE-to-bake nodes — drop shadows, inner shadows, layer blur,
+ * gradients — INTERLEAVED with thousands of text nodes, all in a tight grid so a
+ * large fraction is on-screen at once at every working zoom band. This is the
+ * scene that reproduces the continuous-zoom stutter: a smooth zoom sweep brings
+ * many shadow/blur/gradient leaves AND text nodes across band boundaries, so any
+ * per-band re-bake / re-layout storm shows up as a multi-ms frame spike.
+ *
+ * Layout: a `DENSE_COLS`-wide grid at a tight `PITCH`, cycling node kinds so every
+ * neighborhood mixes shadows + blur + inner shadows + gradients + text. ~6000 nodes
+ * at 100px boxes on a 110px pitch → a ~6.6k-wide × ~6.6k-tall world packed edge to
+ * edge, so the 1600×1000 viewport sees hundreds of expensive nodes at scale 1.0
+ * and the whole field as a zoom-out sweep crosses every band. Deterministic: one
+ * seeded LCG drives every fill; fixed coordinates + a fixed kind cycle otherwise.
+ */
+function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
+  const rnd = lcg(seed);
+  const DENSE_COLS = 78;
+  const PITCH = 110;
+  const BOX = 100;
+
+  const SHADOW: Effect = {
+    type: 'dropShadow',
+    visible: true,
+    color: { r: 0, g: 0, b: 0, a: 0.4 },
+    offset: { x: 0, y: 4 },
+    radius: 8,
+    spread: 0,
+  };
+  const BLUR: Effect = { type: 'blur', visible: true, radius: 4 };
+  const INNER: Effect = {
+    type: 'innerShadow',
+    visible: true,
+    color: { r: 0, g: 0, b: 0, a: 0.5 },
+    offset: { x: 0, y: 2 },
+    radius: 6,
+    spread: 0,
+  };
+  const gradientPaint = {
+    type: 'linear-gradient' as const,
+    angle: 45,
+    stops: [
+      { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+      { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+    ],
+  };
+
+  graph.batchUpdate(() => {
+    for (let i = 0; i < count; i++) {
+      const x = (i % DENSE_COLS) * PITCH;
+      const y = Math.floor(i / DENSE_COLS) * PITCH;
+      // Kind cycle (period 6): shadow rect, inner-shadow rect, blur rect,
+      // gradient rect, text, text — so every neighborhood mixes all the
+      // expensive-to-bake kinds AND text. ~33% effects, ~17% gradient, ~33% text.
+      const roll = i % 6;
+      if (roll === 0 || roll === 1) {
+        const effect = roll === 0 ? SHADOW : INNER;
+        graph.addNode(
+          createNode('rect', {
+            transform: { x, y, width: BOX, height: BOX },
+            fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
+            effects: { effects: [effect] },
+          }),
+          null,
+        );
+      } else if (roll === 2) {
+        graph.addNode(
+          createNode('rect', {
+            transform: { x, y, width: BOX, height: BOX },
+            fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
+            effects: { effects: [BLUR] },
+          }),
+          null,
+        );
+      } else if (roll === 3) {
+        graph.addNode(
+          createNode('rect', {
+            transform: { x, y, width: BOX, height: BOX },
+            fills: { fills: [{ paint: gradientPaint, opacity: 1, visible: true }] },
+          }),
+          null,
+        );
+      } else {
+        graph.addNode(
+          createNode('text', {
+            transform: { x, y, width: BOX, height: 60 },
+            text: textComponent(buildTextDocFragment(threeLineParagraphSpec(i))),
+          }),
+          null,
+        );
+      }
+    }
+  });
+}
+
+/**
  * B#4 — the PARITY-SURFACE breadth scene. The shadow corpus historically only
  * exercised LINEAR gradients, CENTER strokes, and unsmoothed corners, so parity
  * for the rest of render-core's non-text drawing surface was never MEASURED (it is
@@ -701,6 +798,7 @@ export const BENCH_SCENES: Record<BenchSceneId, (graph: SceneGraph) => void> = {
   'instances-1k': (g) => buildInstances(g),
   'flat-100k': (g) => buildRects(g, 100000),
   'real-file': (g) => buildRealFile(g),
+  'heavy-mixed': (g) => buildHeavyMixed(g),
   'parity-surface': (g) => buildParitySurface(g),
 };
 
