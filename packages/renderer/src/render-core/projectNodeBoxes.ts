@@ -36,12 +36,20 @@ export interface ProjectViewport {
 
 /**
  * True when a node carries a RE-BASELINE-class visual: any visible blur / drop /
- * inner shadow effect, OR any visible gradient fill. Such a node's divergence is
- * an expected Skia-vs-PixiJS substrate difference, not a parity bug.
+ * inner shadow effect, any visible gradient fill, OR it is a component INSTANCE.
+ * Such a node's divergence is an expected Skia-vs-PixiJS substrate difference, not
+ * a parity bug.
+ *
+ * Instances are re-baseline because render-core snapshots each variant at a FLAT
+ * device factor 1.0 (the documented C.7 zoom-flat limitation — the same blur-at-zoom
+ * tradeoff PixiJS's own instance snapshots have), so a zoomed instance is EXPECTED
+ * to differ from PixiJS at the sub-pixel level. This is a known accepted divergence,
+ * not a draw bug, so it is flagged for human sign-off rather than failing the gate.
  */
 function isReBaselineNode(graph: SceneGraphLike, id: string): boolean {
   const node = graph.getNode(id);
   if (!node) return false;
+  if (hasComponent(node, 'instance')) return true;
   if (hasComponent(node, 'effects')) {
     const effects = node.components.effects?.effects ?? [];
     if (effects.some((e) => e.visible)) return true;

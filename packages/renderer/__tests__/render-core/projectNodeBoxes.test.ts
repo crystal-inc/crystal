@@ -77,6 +77,19 @@ describe('projectNodeBoxes', () => {
     expect(boxes[0]!.reBaseline).toBe(true);
   });
 
+  it('flags a component instance as re-baseline (zoom-flat snapshot, C.7)', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      createNode('frame', {
+        transform: { x: 0, y: 0, width: 40, height: 40 },
+        instance: { mainComponentId: 'cs1', activeVariantId: 'v1' },
+      }),
+      null,
+    );
+    const boxes = projectNodeBoxes(graph, { x: 0, y: 0, scale: 1, dpr: 1, deviceWidth: 500, deviceHeight: 500 });
+    expect(boxes[0]!.reBaseline).toBe(true);
+  });
+
   it('culls boxes fully outside the captured frame', () => {
     const graph = createStandaloneSceneGraph();
     // Way off to the right of a 100×100 device frame.
