@@ -3,7 +3,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
-import { RenderCoreCanvasEngine, type RenderCoreHandle } from '../../src/render-core/RenderCoreCanvasEngine';
+import {
+  RenderCoreCanvasEngine,
+  type RenderCoreHandle,
+  type FrameMetricsSample,
+} from '../../src/render-core/RenderCoreCanvasEngine';
+import type { FrameMetricsSnapshot } from '../../src/render-core/FrameMetricsSnapshot';
 import {
   registerAsset,
   clearAssetRegistry,
@@ -777,6 +782,155 @@ describe('RenderCoreCanvasEngine', () => {
       // The re-push covers the loaded asset (the [7,7] bytes).
       expect(assets.length).toBeGreaterThan(assetPushesBefore);
       expect(assets.some((a) => a.len === 2)).toBe(true);
+
+      engine.destroy();
+    });
+  });
+
+  describe('frame-metrics sink (dev-tools profiler feed)', () => {
+    /** A zero-valued snapshot with the one field a test wants set, for assertions. */
+    function snapshotWith(over: Partial<FrameMetricsSnapshot>): FrameMetricsSnapshot {
+      const zero = {
+        frameType: 0,
+        tilesPainted: 0,
+        tilesPendingRemaining: 0,
+        cacheHits: 0,
+        cacheMisses: 0,
+        tilesRerastered: 0,
+        evictions: 0,
+        saveLayers: 0,
+        effectRebakes: 0,
+        instanceRebakes: 0,
+        paintWalkNodes: 0,
+        reindexActive: 0,
+        imageDecodes: 0,
+        deltaApplyUs: 0,
+        vramResourceCount: 0,
+        vramResourceBytes: 0,
+        vramPurgeableBytes: 0,
+        vramTileEst: 0,
+        vramInstanceEst: 0,
+        vramImageEst: 0,
+        vramTextAtlasResidual: 0,
+        reindexUs: 0,
+        decodeUs: 0,
+        instanceSnapshotUs: 0,
+        textLayoutUs: 0,
+        effectBakeUs: 0,
+        tilePaintUs: 0,
+        blitVisibleUs: 0,
+        blitBackdropUs: 0,
+        blitChromeUs: 0,
+        flushSubmitUs: 0,
+        totalFrameUs: 0,
+      } satisfies FrameMetricsSnapshot;
+      return { ...zero, ...over };
+    }
+
+    /** A recording core whose `readFrameMetrics` returns a per-frame counter. */
+    function metricsCore(): { core: RenderCoreHandle; reads: { n: number } } {
+      const reads = { n: 0 };
+      const core: RenderCoreHandle = {
+        applyDeltas: () => {},
+        setViewport: () => {},
+        setChrome: () => {},
+        setBackground: () => {},
+        setModifier: () => {},
+        setModifierBox: () => {},
+        setModifierCorner: () => {},
+        registerFont: () => {},
+        registerAsset: () => {},
+        cleanModifiers: () => {},
+        render: () => 0,
+        isContextLost: () => false,
+        readFrameMetrics: () => snapshotWith({ tilePaintUs: ++reads.n }),
+      };
+      return { core, reads };
+    }
+
+    it('emits one sample per rendered frame to a registered sink', () => {
+      const { core } = metricsCore();
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+
+      const samples: FrameMetricsSample[] = [];
+      engine.setFrameMetricsSink((s) => samples.push(s));
+
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 1 });
+      engine.markDirty();
+      flushFrames(1);
+
+      expect(samples.length).toBeGreaterThan(0);
+      expect(samples[0]!.snapshot.tilePaintUs).toBeGreaterThan(0);
+      expect(typeof samples[0]!.timestampMs).toBe('number');
+      // First sample after (re)register has a 0 delta baseline.
+      expect(samples[0]!.deltaMs).toBe(0);
+
+      engine.destroy();
+    });
+
+    it('is zero-cost when no sink is registered (never reads metrics)', () => {
+      const { core } = metricsCore();
+      const readSpy = vi.spyOn(core, 'readFrameMetrics');
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 2 });
+      engine.markDirty();
+      flushFrames(1);
+
+      expect(readSpy).not.toHaveBeenCalled();
+
+      engine.destroy();
+    });
+
+    it('clearing the sink (null) stops emission', () => {
+      const { core } = metricsCore();
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+
+      const samples: FrameMetricsSample[] = [];
+      engine.setFrameMetricsSink((s) => samples.push(s));
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 3 });
+      engine.markDirty();
+      flushFrames(1);
+      const after = samples.length;
+      expect(after).toBeGreaterThan(0);
+
+      engine.setFrameMetricsSink(null);
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 4 });
+      engine.markDirty();
+      flushFrames(1);
+
+      expect(samples.length).toBe(after);
+
+      engine.destroy();
+    });
+
+    it('degrades gracefully when the core lacks readFrameMetrics (no throw)', () => {
+      const { core } = recordingCore();
+      delete (core as { readFrameMetrics?: unknown }).readFrameMetrics;
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+
+      const samples: FrameMetricsSample[] = [];
+      engine.setFrameMetricsSink((s) => samples.push(s));
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 5 });
+      engine.markDirty();
+      expect(() => flushFrames(1)).not.toThrow();
+      expect(samples.length).toBe(0);
 
       engine.destroy();
     });

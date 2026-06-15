@@ -32,7 +32,14 @@ export { CanvasEngine } from './CanvasEngine';
 export {
   RenderCoreCanvasEngine,
   type RenderCoreHandle,
+  type FrameMetricsSink,
+  type FrameMetricsSample,
 } from './render-core/RenderCoreCanvasEngine';
+export {
+  parseFrameMetrics,
+  FRAME_METRICS_BYTES,
+  type FrameMetricsSnapshot,
+} from './render-core/FrameMetricsSnapshot';
 export { ChromeProducer } from './render-core/ChromeProducer';
 export { SnapGuideStore } from './render-core/SnapGuideStore';
 export type { ViewportSink } from './systems/ViewportManager';
