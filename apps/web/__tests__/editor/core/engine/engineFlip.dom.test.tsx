@@ -40,7 +40,13 @@ describe('resolveCanvasBackend', () => {
     vi.unstubAllGlobals();
   });
 
-  it('defaults to pixi when nothing is set', () => {
+  it('defaults to render-core when nothing is set (the flip)', () => {
+    expect(resolveCanvasBackend()).toBe('render-core');
+    expect(useRenderCoreEngine()).toBe(true);
+  });
+
+  it('VITE_RENDER_CORE=0 forces pixi (explicit build opt-out / kill-switch)', () => {
+    vi.stubEnv('VITE_RENDER_CORE', '0');
     expect(resolveCanvasBackend()).toBe('pixi');
     expect(useRenderCoreEngine()).toBe(false);
   });
