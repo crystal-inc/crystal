@@ -53,7 +53,7 @@ use crate::render::chrome_spike::ChromeBox;
 use crate::render::effect_cache::{
     bake_effect_leaf, padded_local_box, should_cache_effect_leaf, EffectSnapshotProvider,
 };
-use crate::render::effects::painted_outset;
+use crate::render::effects::{draw_backdrop_pass, is_backdrop_node, painted_outset};
 use crate::render::eviction::{compute_warm_set, EvictPool, EvictionReport, WarmSet};
 use crate::render::snapshot_cache::{fits_cap, stepped_snapshot_step, SnapshotKey, SnapshotPool};
 use crate::render::images::ImageProvider;
@@ -924,6 +924,7 @@ impl RenderState {
                 // and bail before the paint path.
                 crate::metrics::with_metrics(|m| m.frame_type = frame_type_byte(FrameType::Partial));
                 blit_visible(state);
+                blit_backdrop(state);
                 blit_chrome(state);
                 state.ctx.flush_and_submit();
                 return FrameType::Partial;
@@ -1056,6 +1057,7 @@ impl RenderState {
         // scale × dpr), so tiles baked at a different scale still fill the screen
         // (stretched) — never a blank frame mid-zoom.
         blit_visible(state);
+        blit_backdrop(state);
         blit_chrome(state);
         state.ctx.flush_and_submit();
 
@@ -2705,6 +2707,41 @@ fn blit_chrome(state: &mut RenderState) {
         // LOD gate (8c.1): the held `show_labels` flag (with hysteresis) hides
         // container labels below LOD_MIN_LABEL.
         state.lod_flags.show_labels,
+    );
+}
+
+/// C.6: the SCREEN-SPACE backgroundBlur (frosted glass) pass. Run AFTER
+/// `blit_visible` (the screen holds the composited tiles) and BEFORE
+/// `blit_chrome` — a backdrop filter reads the composited scene beneath each
+/// frosted node, blurs it, and draws the node's translucent body over it. The
+/// node's own fill is NOT baked into any tile (the tile walk skips a backdrop
+/// node's body — see `paint.rs`), so this is the ONLY place a backgroundBlur node
+/// paints; it is excluded from the L2 tile cache by construction and does not
+/// touch the tile pipeline.
+///
+/// Backdrop nodes are the effect-bearing nodes with a visible backgroundBlur,
+/// SORTED by id for a deterministic z-order (the v1 "panels on top, in document
+/// order" simplification — see the effects.rs C.6 note). Cheap when the scene has
+/// no effect nodes (the `effect_node_count` gate short-circuits to an empty list).
+fn blit_backdrop(state: &mut RenderState) {
+    if state.pool.effect_node_count() == 0 {
+        return; // O(1) short-circuit: no effect nodes → no backdrop nodes
+    }
+    let mut ids: Vec<u32> = state
+        .pool
+        .effect_node_ids()
+        .filter(|&id| state.pool.get(id).is_some_and(is_backdrop_node))
+        .collect();
+    if ids.is_empty() {
+        return;
+    }
+    ids.sort_unstable(); // deterministic z-order (v1: panels on top, doc order)
+    draw_backdrop_pass(
+        state.screen.canvas(),
+        &state.pool,
+        &state.modifiers,
+        &state.viewport,
+        &ids,
     );
 }
 

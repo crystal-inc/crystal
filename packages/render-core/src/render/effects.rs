@@ -76,16 +76,18 @@
 
 use skia_safe::{
     canvas::SaveLayerRec, color_filters, image_filters, BlendMode as SkBlendMode, Canvas, Color,
-    Color4f, ImageFilter, Paint, PaintStyle, Path, PathBuilder, PathOp,
+    Color4f, ImageFilter, Matrix, Paint, PaintStyle, Path, PathBuilder, PathOp, TileMode,
 };
 
 use crate::render::arrows::ARROWHEAD_LENGTH;
 use crate::render::geometry::{ellipse_path, rounded_rect_path, silhouette};
+use crate::render::paint::Viewport;
 use crate::render::paints::unpack_color4f;
 use crate::render::strokes::silhouette_is_closed;
-use crate::scene::modifiers::EffectiveLocal;
+use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::paint_data::{ArrowheadKind, EffectKind, StrokePosition};
 use crate::scene::shape::{Kind, Shape};
+use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 
 /// Figma's Gaussian σ for a shadow/blur `radius` (see the module SIGMA note —
 /// NOT Penpot's 0.577·r + 0.5).
@@ -363,12 +365,14 @@ pub fn draw_inner_shadows(
 /// sequentially), returning how many layers were pushed so the caller can
 /// `restore()` them after painting the node's WHOLE scope (shadows, body,
 /// children — see the blur-children note in `paint.rs`). BackgroundBlur is
-/// skipped (post-flip — design doc C.6).
+/// NOT a per-node tile effect (it reads the composited backdrop beneath the
+/// node, which a single tile never holds) — it is painted in the separate
+/// SCREEN-SPACE `draw_backdrop_pass` after the tile blit (C.6, see below).
 pub fn push_layer_blurs(canvas: &Canvas, shape: &Shape) -> usize {
     let mut pushed = 0;
     for effect in &shape.effects {
         if !effect.visible || effect.kind != EffectKind::Blur || effect.radius <= 0.0 {
-            continue; // BackgroundBlur → C.6 (post-flip)
+            continue; // BackgroundBlur → draw_backdrop_pass (screen-space, C.6)
         }
         let sigma = shadow_sigma(effect.radius);
         let mut paint = Paint::default();
@@ -377,6 +381,236 @@ pub fn push_layer_blurs(canvas: &Canvas, shape: &Shape) -> usize {
         pushed += 1;
     }
     pushed
+}
+
+// ── BACKGROUND BLUR — the screen-space backdrop pass (C.6) ────────────────────
+//
+// `backgroundBlur` (frosted glass) is categorically different from every other
+// effect in this file: drop/inner shadow + layer blur are functions of the NODE
+// (its silhouette, fills, strokes), painted per-tile in isolation. A backdrop
+// filter reads what is ALREADY PAINTED BENEATH the node — the composited scene,
+// which may span many tiles and many other nodes — blurs THAT, then draws the
+// node's own (translucent) fill over the blurred result. A single tile surface
+// never holds the composited backdrop, so backgroundBlur CANNOT be a per-tile
+// effect (the reason it was deferred at phase 4 and skipped by the tile walk).
+//
+// THE FIX (binding contract: `docs/renderer-v2-backdrop-pass-design.md`): a
+// SEPARATE screen-space pass run AFTER `blit_visible` (the screen holds the
+// composited tiles) and BEFORE `blit_chrome` / `flush_and_submit`, on the screen
+// canvas. For each backdrop node, set the canvas matrix to device × world, clip
+// to the node's silhouette, `save_layer` with a backdrop blur image-filter (which
+// blurs the pixels already on screen inside the clip), then draw the node's own
+// translucent body over the blurred backdrop. This is EXCLUDED from the L2 tile
+// cache (there is nothing of the node in any tile), so it does not entangle the
+// tile pipeline — the same screen-space slot `blit_chrome` already occupies.
+//
+// σ = radius / 2 — the SAME Figma mapping the other blurs use (`shadow_sigma`).
+//
+// v1 SIMPLIFICATIONS (stated honestly, per the design doc §5):
+//   * Backdrop nodes are assumed to be ON TOP of the content they frost (the
+//     typical frosted-glass overlay: a translucent panel/toolbar over a scene).
+//     A backdrop node sitting UNDER other normal nodes will blur the full
+//     composited backdrop including content conceptually above it. Full
+//     interleaving with normal nodes is deferred past v1.
+//   * The pass runs every frame unconditionally (the screen is recomposited each
+//     frame), so "anything beneath changed" can never strand a stale panel — no
+//     per-node backdrop-dirty bookkeeping in v1.
+//   * Drop/inner shadows of a backdrop node are NOT painted in v1 (its tile fill
+//     IS skipped — see the wiring in `engine.rs`); the node's fill+stroke body is
+//     drawn over the blurred backdrop here.
+
+/// The largest visible `backgroundBlur` radius on `shape`, or `None` if it has
+/// no visible backgroundBlur effect (the cheap predicate the backdrop pass gates
+/// on). Mirrors the "widest blur wins" rule the layer-blur path uses implicitly.
+fn max_visible_background_blur_radius(shape: &Shape) -> Option<f32> {
+    shape
+        .effects
+        .iter()
+        .filter(|e| e.visible && e.kind == EffectKind::BackgroundBlur && e.radius > 0.0)
+        .map(|e| e.radius)
+        .fold(None, |acc, r| Some(acc.map_or(r, |a: f32| a.max(r))))
+}
+
+/// Whether `shape` is a backdrop node (has a visible, non-zero `backgroundBlur`)
+/// — the membership test the tile walk uses to SKIP painting the node's fill into
+/// any tile (it is painted in `draw_backdrop_pass` instead), and the backdrop
+/// pass uses to select the nodes to draw.
+pub fn is_backdrop_node(shape: &Shape) -> bool {
+    max_visible_background_blur_radius(shape).is_some()
+}
+
+/// The node-local transform (D10 — the SAME formula as `paint.rs::local_matrix`
+/// and `shapes_pool.rs::local_affine`): pivot at the shape's center, position the
+/// unrotated top-left, rotation in degrees, flip-h on the shape's own axis.
+/// Replicated here (the paint-side `local_matrix` is private) so the backdrop
+/// pass composes a node's world matrix without reaching into the scene mirror.
+fn backdrop_local_matrix(eff: &EffectiveLocal, flip_horizontal: bool) -> Matrix {
+    let flip_x = if flip_horizontal { -1.0 } else { 1.0 };
+    Matrix::translate((eff.x + eff.w * 0.5, eff.y + eff.h * 0.5))
+        * Matrix::rotate_deg(eff.rotation)
+        * Matrix::scale((flip_x, 1.0))
+        * Matrix::translate((-eff.w * 0.5, -eff.h * 0.5))
+}
+
+/// The composed WORLD matrix of `id` — its parent chain (root-down) × its own
+/// local matrix, with each node's gesture overlay folded in via `modifiers`.
+/// Mirrors `shapes_pool.rs::parent_world_affine` + `local_affine`, but builds a
+/// `skia_safe::Matrix` directly (the screen pass draws with Skia, not the mirror's
+/// dep-free `Affine`). A malformed parent cycle is bounded by the same hop cap.
+fn backdrop_world_matrix(pool: &ShapesPool, id: u32, modifiers: &Modifiers) -> Option<Matrix> {
+    let mut chain: Vec<u32> = Vec::new();
+    let mut current = pool.get(id)?;
+    chain.push(id);
+    let mut hops = 0usize;
+    while current.parent != ROOT_PARENT && hops < 10_000 {
+        let Some(parent) = pool.get(current.parent) else {
+            break; // unknown ancestor (forward reference) — treat as root
+        };
+        chain.push(parent.id);
+        current = parent;
+        hops += 1;
+    }
+    // chain is leaf→root; compose root-down so the nearest ancestor applies last.
+    let mut world = Matrix::default();
+    for &node_id in chain.iter().rev() {
+        let Some(shape) = pool.get(node_id) else {
+            continue;
+        };
+        let eff = modifiers.effective_local(shape);
+        world = world * backdrop_local_matrix(&eff, shape.flip_horizontal);
+    }
+    Some(world)
+}
+
+/// Draw one backdrop node's frosted-glass effect onto `canvas` (the SCREEN
+/// canvas, whose matrix is identity/device on entry). `device` is the
+/// world→screen device CTM (`T(pan_device) · S(factor)`); `world_opacity` is the
+/// node's accumulated ancestor opacity (the backdrop pass has no parent-walk for
+/// opacity in v1 — the node's own `opacity` rides the body, ancestors are assumed
+/// opaque, matching the "panel on top" simplification).
+///
+/// Sequence (design doc §2): set the canvas matrix to `device × world`, clip to
+/// the node's silhouette (rect / rrect / squircle / ellipse — the SAME outline
+/// the fills use, so a rounded panel frosts a rounded region), `save_layer` with
+/// a backdrop blur image-filter (blurs the screen pixels inside the clip), then
+/// draw the node's own body (fills + strokes) over the blurred backdrop. The
+/// body MUST be translucent for the effect to show (Figma: fill opacity 1–99%).
+fn draw_one_backdrop(
+    canvas: &Canvas,
+    shape: &Shape,
+    eff: &EffectiveLocal,
+    world: &Matrix,
+    device: &Matrix,
+    radius: f32,
+    world_opacity: f32,
+) {
+    let Some(path) = silhouette(shape, eff) else {
+        return; // no fillable silhouette (e.g. a line) — nothing to frost
+    };
+    let sigma = shadow_sigma(radius);
+    let Some(blur) = image_filters::blur((sigma, sigma), None, None, None) else {
+        return; // blur filter failed to build — paint nothing rather than wrong
+    };
+
+    canvas.save();
+    // device × world: everything below is in the node's LOCAL space, like the
+    // tile paint walk — the silhouette + body geometry are at (0, 0, w, h).
+    canvas.concat(device);
+    canvas.concat(world);
+    canvas.clip_path(&path, skia_safe::ClipOp::Intersect, true);
+
+    // The backdrop blur: a save_layer initialized WITH the prior screen content
+    // (the `backdrop` filter implies INIT_WITH_PREVIOUS) and that content blurred
+    // inside the clip. Mirror tile-mode gives cleaner clip edges than the default
+    // Clamp (no smeared border). The layer's bounds are the silhouette's local
+    // bounds — the clip already constrains the blur read.
+    let bounds = *path.bounds();
+    let rec = SaveLayerRec::default()
+        .bounds(&bounds)
+        .backdrop(&blur)
+        .backdrop_tile_mode(TileMode::Mirror);
+    canvas.save_layer(&rec);
+
+    // Draw the node's OWN body over the blurred backdrop: fills (in array order,
+    // each with its blend mode) then strokes — the same fills/strokes sequence
+    // the tile walk paints, but here over the frosted region. Translucent fills
+    // let the blur show through.
+    draw_backdrop_body(canvas, shape, eff, world_opacity);
+
+    canvas.restore(); // pop the save_layer (composites the frosted body)
+    canvas.restore(); // pop the clip + matrix scope
+}
+
+/// Draw a backdrop node's fills (array order, per-fill blend) then strokes over
+/// the blurred backdrop, in LOCAL space, at `world_opacity`. Mirrors the tile
+/// walk's fill→stroke body sequence; lines/arrows are not backdrop nodes (their
+/// silhouette is open), so this only runs for fillable kinds.
+fn draw_backdrop_body(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, world_opacity: f32) {
+    use crate::render::paints::{skia_blend, skia_paint};
+    if let Some(path) = silhouette(shape, eff) {
+        for fill in shape.fills.iter().filter(|f| f.visible) {
+            // flatten_gradients = false: the backdrop pass is far-zoom-rare and
+            // wants the true fill (LOD flatten is a tile-walk concern).
+            let mut paint = skia_paint(&fill.paint, fill.opacity, eff.w, eff.h, false);
+            paint.set_blend_mode(skia_blend(fill.blend_mode));
+            paint.set_alpha_f(paint.alpha_f() * world_opacity);
+            canvas.draw_path(&path, &paint);
+        }
+    }
+    crate::render::strokes::draw_shape_strokes(canvas, shape, eff, world_opacity, false);
+}
+
+/// The SCREEN-SPACE backdrop pass (C.6). Walks every backdrop node in `pool` (a
+/// node with a visible `backgroundBlur`) in `ids` order and frosts the composited
+/// screen beneath it. Run AFTER `blit_visible` (the screen holds the composited
+/// tiles) and BEFORE `blit_chrome` / `flush_and_submit`, on the screen canvas.
+///
+/// `device` = the world→screen device CTM (`T(pan·factor) · S(factor)`) the blit
+/// used, so the frosted region lines up with the painted tiles by construction.
+/// `ids` is the backdrop-node id list in DOCUMENT order (the caller passes the
+/// pool's backdrop bucket sorted, so the v1 "panels on top, in z-order" rule
+/// holds). Each node's own `opacity` rides its body; ancestors are assumed opaque
+/// (the v1 simplification). A node missing from the pool, invisible, or with a
+/// zero-radius/zero-size box is skipped. Returns how many backdrop nodes actually
+/// drew (telemetry / test hook).
+pub fn draw_backdrop_pass(
+    canvas: &Canvas,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    viewport: &Viewport,
+    ids: &[u32],
+) -> u32 {
+    let factor = viewport.factor();
+    if factor <= 0.0 {
+        return 0;
+    }
+    // World→screen device CTM: scale by the device factor, then translate by the
+    // pan in device pixels (pan is world units × factor — same math as the blit).
+    let device = Matrix::translate((viewport.tx * factor, viewport.ty * factor))
+        * Matrix::scale((factor, factor));
+
+    let mut drawn = 0u32;
+    for &id in ids {
+        let Some(shape) = pool.get(id) else {
+            continue;
+        };
+        if !shape.visible {
+            continue;
+        }
+        let Some(radius) = max_visible_background_blur_radius(shape) else {
+            continue;
+        };
+        let eff = modifiers.effective_local(shape);
+        if eff.w <= 0.0 || eff.h <= 0.0 {
+            continue;
+        }
+        let Some(world) = backdrop_world_matrix(pool, id, modifiers) else {
+            continue;
+        };
+        draw_one_backdrop(canvas, shape, &eff, &world, &device, radius, shape.opacity);
+        drawn += 1;
+    }
+    drawn
 }
 
 /// How far this shape's PAINT reaches outside its transform box, in
@@ -485,7 +719,7 @@ mod tests {
     };
     use crate::scene::shapes_pool::ShapesPool;
     use crate::testing::{assert_image_close, golden_update_requested};
-    use skia_safe::{surfaces, Color, EncodedImageFormat, Surface};
+    use skia_safe::{surfaces, Color, EncodedImageFormat, Rect, Surface};
     use std::path::PathBuf;
 
     const BLACK: u32 = 0x000000FF;
@@ -1500,5 +1734,170 @@ mod tests {
         );
         let expected = std::fs::read(&path).expect("read golden");
         assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    // ── (C.6) backgroundBlur: the screen-space backdrop pass ─────────────────
+
+    fn background_blur(radius: f32) -> Effect {
+        Effect {
+            kind: EffectKind::BackgroundBlur,
+            visible: true,
+            rgba: 0,
+            offset: (0.0, 0.0),
+            radius,
+            spread: 0.0,
+        }
+    }
+
+    /// A node with a TRANSLUCENT fill (Figma requires fill opacity 1–99% for the
+    /// frosted effect to be visible) and a visible backgroundBlur.
+    fn backdrop_node(x: f32, y: f32, w: f32, h: f32, fill_rgba: u32, radius: f32) -> Shape {
+        let mut s = filled_rect(x, y, w, h, fill_rgba);
+        s.effects = vec![background_blur(radius)];
+        s
+    }
+
+    /// Paint a 384² screen with a SHARP vertical color boundary (left half blue,
+    /// right half red) at world x = `seam`, then run the backdrop pass over
+    /// `pool`. Returns the surface for pixel probing. Identity viewport (factor 1,
+    /// no pan) so world == device.
+    fn backdrop_over_split(pool: &ShapesPool, seam: f32) -> Surface {
+        let mut surface = surfaces::raster_n32_premul((384, 384)).expect("raster surface");
+        let canvas = surface.canvas();
+        canvas.clear(Color::TRANSPARENT);
+        // Left half blue, right half red — the SHARP backdrop the blur must smear.
+        let mut blue = Paint::default();
+        blue.set_color(Color::BLUE);
+        canvas.draw_rect(Rect::new(0.0, 0.0, seam, 384.0), &blue);
+        let mut red = Paint::default();
+        red.set_color(Color::RED);
+        canvas.draw_rect(Rect::new(seam, 0.0, 384.0, 384.0), &red);
+
+        let ids: Vec<u32> = pool.effect_node_ids().collect();
+        draw_backdrop_pass(canvas, pool, &Modifiers::new(), &test_viewport(), &ids);
+        surface
+    }
+
+    #[test]
+    fn max_visible_background_blur_radius_picks_widest_visible() {
+        let mut s = filled_rect(0.0, 0.0, 10.0, 10.0, RED);
+        assert_eq!(max_visible_background_blur_radius(&s), None, "no effect → None");
+        s.effects = vec![layer_blur(4.0)];
+        assert_eq!(max_visible_background_blur_radius(&s), None, "layer blur is not backgroundBlur");
+        let mut hidden = background_blur(20.0);
+        hidden.visible = false;
+        s.effects = vec![hidden, background_blur(8.0), background_blur(12.0)];
+        assert_eq!(
+            max_visible_background_blur_radius(&s),
+            Some(12.0),
+            "widest VISIBLE backgroundBlur wins; hidden ignored",
+        );
+        assert!(is_backdrop_node(&s), "a node with a visible backgroundBlur is a backdrop node");
+        s.effects = vec![drop_shadow(BLACK, (0.0, 0.0), 4.0, 0.0)];
+        assert!(!is_backdrop_node(&s), "a shadow-only node is not a backdrop node");
+    }
+
+    #[test]
+    fn backdrop_pass_blurs_the_screen_beneath_a_translucent_node() {
+        // A translucent node (50% white fill) over a SHARP blue|red seam at x=192,
+        // backgroundBlur radius 40 → σ = 20. After the pass, the seam UNDER the
+        // node must be a SMOOTH gradient (blue and red bleed across it) instead of
+        // a hard edge — that is the whole observable effect.
+        let mut pool = ShapesPool::new();
+        // Node covers x ∈ [92, 292], straddling the seam; alpha 0x80 = 50%.
+        pool.upsert(backdrop_node(92.0, 92.0, 200.0, 200.0, 0xFFFFFF80, 40.0));
+        let mut surface = backdrop_over_split(&pool, 192.0);
+
+        // ON the seam, deep inside the node (y=192): the blurred backdrop mixes
+        // blue + red → both channels are substantial (a sharp seam would be pure
+        // blue OR pure red here). The 50% white fill lifts both channels further.
+        let on_seam = read_px(&mut surface, 192, 192);
+        assert!(
+            on_seam[0] > 60 && on_seam[2] > 60,
+            "seam under the node mixes red+blue (blurred): {on_seam:?}",
+        );
+
+        // 30 px LEFT of the seam (x=162), inside the node: a sharp backdrop would
+        // be pure blue (R≈0); the blur bleeds red in → R is clearly non-zero.
+        let left = read_px(&mut surface, 162, 192);
+        assert!(left[0] > 25, "blur bled red into the blue side under the node: {left:?}");
+
+        // 30 px RIGHT of the seam (x=222), inside the node: blur bleeds blue in.
+        let right = read_px(&mut surface, 222, 192);
+        assert!(right[2] > 25, "blur bled blue into the red side under the node: {right:?}");
+    }
+
+    #[test]
+    fn backdrop_pass_leaves_the_screen_outside_the_node_sharp() {
+        // The pass must ONLY affect the region under the node — outside its
+        // silhouette the seam stays a hard edge.
+        let mut pool = ShapesPool::new();
+        pool.upsert(backdrop_node(92.0, 92.0, 200.0, 200.0, 0xFFFFFF80, 40.0));
+        let mut surface = backdrop_over_split(&pool, 192.0);
+
+        // Far ABOVE the node (y=20, well outside [92,292] vertically), 5 px left
+        // of the seam: untouched → pure blue.
+        let outside_blue = read_px(&mut surface, 187, 20);
+        assert_eq!(outside_blue, [0, 0, 255, 255], "outside the node, left of seam stays pure blue");
+        // 5 px right of the seam, above the node: pure red.
+        let outside_red = read_px(&mut surface, 197, 20);
+        assert_eq!(outside_red, [255, 0, 0, 255], "outside the node, right of seam stays pure red");
+    }
+
+    #[test]
+    fn backdrop_pass_is_a_noop_without_a_backdrop_node() {
+        // A scene whose only effect node is a plain layer blur (not background)
+        // draws ZERO backdrops — the regression guard that the pass is selective.
+        let mut pool = ShapesPool::new();
+        let mut s = filled_rect(92.0, 92.0, 200.0, 200.0, 0xFFFFFF80);
+        s.effects = vec![layer_blur(40.0)];
+        pool.upsert(s);
+
+        let mut surface = surfaces::raster_n32_premul((384, 384)).expect("raster surface");
+        surface.canvas().clear(Color::TRANSPARENT);
+        let ids: Vec<u32> = pool.effect_node_ids().collect();
+        let drawn = draw_backdrop_pass(
+            surface.canvas(),
+            &pool,
+            &Modifiers::new(),
+            &test_viewport(),
+            &ids,
+        );
+        assert_eq!(drawn, 0, "a layer-blur-only scene has no backdrop nodes");
+    }
+
+    #[test]
+    fn backdrop_pass_respects_pan_and_zoom() {
+        // Under a 2× zoom + a world pan, the frosted region must follow the node
+        // to its on-screen position (the device CTM lines it up with the blit).
+        let mut pool = ShapesPool::new();
+        // Small node at world (40,40) 40×40, radius 20.
+        pool.upsert(backdrop_node(40.0, 40.0, 40.0, 40.0, 0xFFFFFF80, 20.0));
+
+        let mut surface = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
+        let canvas = surface.canvas();
+        canvas.clear(Color::TRANSPARENT);
+        // Sharp blue|red seam at DEVICE x=180 (independent of the node's world pos).
+        let mut blue = Paint::default();
+        blue.set_color(Color::BLUE);
+        canvas.draw_rect(Rect::new(0.0, 0.0, 180.0, 512.0), &blue);
+        let mut red = Paint::default();
+        red.set_color(Color::RED);
+        canvas.draw_rect(Rect::new(180.0, 0.0, 512.0, 512.0), &red);
+
+        // factor 2 (scale 2, dpr 1), pan world (50, 50). Node world (40..80, 40..80)
+        // → device: x = (40+50)*2 = 180 .. (80+50)*2 = 260; y = 180 .. 260. So the
+        // node's device box is [180,260]² — its LEFT edge sits ON the seam (180).
+        let vp = Viewport { tx: 50.0, ty: 50.0, scale: 2.0, dpr: 1.0, surface_w: 512.0, surface_h: 512.0 };
+        let ids: Vec<u32> = pool.effect_node_ids().collect();
+        let drawn = draw_backdrop_pass(canvas, &pool, &Modifiers::new(), &vp, &ids);
+        assert_eq!(drawn, 1, "the backdrop node drew at its panned/zoomed position");
+
+        // Inside the node, just RIGHT of the seam (device x=190, y=220): the node
+        // covers it (red backdrop) and the blur bleeds blue from the seam → B>0.
+        // Without the pan/zoom-aware CTM the node would be elsewhere and this
+        // pixel would stay pure red (B==0).
+        let inside = read_px(&mut surface, 190, 220);
+        assert!(inside[2] > 20, "frosted region tracks pan+zoom (blue bled in): {inside:?}");
     }
 }
