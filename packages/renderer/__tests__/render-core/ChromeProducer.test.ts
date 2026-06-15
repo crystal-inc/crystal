@@ -13,8 +13,9 @@
  */
 import { describe, it, expect } from 'vitest';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode } from '@repo/engine/nodes';
 import type { SnapLine } from '@repo/engine/snapping';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { PresenceProvider } from '../../src/core/PresenceProvider';
@@ -23,6 +24,7 @@ import type { MarqueeState } from '../../src/interactions/gestures/MarqueeIntera
 import type { PenPreviewState } from '../../src/rendering/PenPreviewRenderer';
 import { ChromeProducer } from '../../src/render-core/ChromeProducer';
 import { FULL_DETAIL } from '../../src/core/lod';
+import { CONTAINER_LABEL_COLOR_LIGHT } from '../../src/config';
 
 interface Plugins {
   marquee?: MarqueeState | null;
@@ -30,8 +32,15 @@ interface Plugins {
   pen?: PenPreviewState | null;
 }
 
-function makeContext(plugins: Plugins = {}): SharedEngineContext {
-  const graph = createStandaloneSceneGraph();
+interface ContextOptions {
+  graph?: SceneGraph;
+  selectedIds?: Set<string>;
+  hoveredId?: string | null;
+  lodFlags?: SharedEngineContext['lodFlags'];
+}
+
+function makeContext(plugins: Plugins = {}, opts: ContextOptions = {}): SharedEngineContext {
+  const graph = opts.graph ?? createStandaloneSceneGraph();
 
   const presence: PresenceProvider = {
     getLocalPresence: () => null,
@@ -42,7 +51,11 @@ function makeContext(plugins: Plugins = {}): SharedEngineContext {
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds: new Set<string>(), hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => ({
+      selectedIds: opts.selectedIds ?? new Set<string>(),
+      hoveredId: opts.hoveredId ?? null,
+      dropTargetFrameId: null,
+    }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff, primaryColor: 0xff00ffff }),
@@ -73,7 +86,7 @@ function makeContext(plugins: Plugins = {}): SharedEngineContext {
     worldTransformCache: new WorldTransformCache(),
     spatialIndex: new SpatialIndex(),
     localScene: new LocalScene(graph),
-    lodFlags: { ...FULL_DETAIL },
+    lodFlags: opts.lodFlags ?? { ...FULL_DETAIL },
   };
 }
 
@@ -121,5 +134,93 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
     // One rubber-band guide: last vertex (40,0) → cursor (80,30).
     const rubber = chrome.penGuides.find((g) => g.isRubberBand);
     expect(rubber).toMatchObject({ x1: 40, y1: 0, x2: 80, y2: 30 });
+  });
+});
+
+/**
+ * Production-wiring coverage for the frame-name container labels (the bug a user
+ * hit on the live render-core `/editor`: a top-level frame showed NO name). The
+ * gesture-transient tests above seed an EMPTY graph and never assert labels emit,
+ * so they don't guard the `ChromeProducer.build → collectContainerLabelsChrome`
+ * wire. These do: drive the FULL producer with real frame nodes and assert the
+ * label record reaches `chrome.labels` with the Figma show/hide rules
+ *   (top-level shows, nested-in-frame hides, LOD gate, ellipsis, collision).
+ *
+ * Anchor/font/color resolution + the deterministic 8px/char measurer live in the
+ * shared `layoutContainerLabels` (covered by its own suite); here we assert the
+ * producer ROUTES through it for a real scene. The DOM canvas measurer is absent
+ * under jsdom, so the producer falls back to a `{ width: 0 }` box — which makes
+ * `truncateToWidth` keep the full name (0 < maxWidth always) — so ellipsis is
+ * driven from the dedicated layout suite, not here.
+ */
+function addFrame(
+  graph: SceneGraph,
+  name: string,
+  transform: { x: number; y: number; width: number; height: number },
+  parentId: string | null = null,
+): string {
+  const node = createNode('frame', { transform });
+  node.name = name;
+  graph.addNode(node, parentId);
+  return node.id;
+}
+
+describe('ChromeProducer — container labels (frame names)', () => {
+  it('emits a label for a top-level frame carrying its world box + name', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'Frame 1', { x: 10, y: 20, width: 300, height: 150 });
+
+    const chrome = new ChromeProducer(makeContext({}, { graph })).build();
+
+    expect(chrome.labels).toHaveLength(1);
+    expect(chrome.labels[0]).toMatchObject({
+      x: 10,
+      y: 20,
+      w: 300,
+      h: 150,
+      rotation: 0,
+      fontSize: 11,
+      text: 'Frame 1',
+    });
+    // Idle (unselected, unhovered) → theme-default gray, opaque (0xRRGGBBAA).
+    expect(chrome.labels[0]!.color).toBe(((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0);
+    expect(chrome.labels[0]!.selected).toBe(false);
+  });
+
+  it('HIDES the label of a frame nested inside another frame (Figma nested-hide)', () => {
+    const graph = createStandaloneSceneGraph();
+    const outerId = addFrame(graph, 'Outer', { x: 0, y: 0, width: 400, height: 400 });
+    addFrame(graph, 'Inner', { x: 20, y: 20, width: 100, height: 100 }, outerId);
+
+    const chrome = new ChromeProducer(makeContext({}, { graph })).build();
+
+    // Only the top-level frame labels; the nested child is suppressed.
+    expect(chrome.labels.map((l) => l.text)).toEqual(['Outer']);
+  });
+
+  it('HIDES all labels below LOD_MIN_LABEL (showContainerLabels false)', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'Frame 1', { x: 0, y: 0, width: 300, height: 150 });
+
+    const chrome = new ChromeProducer(
+      makeContext({}, { graph, lodFlags: { ...FULL_DETAIL, showContainerLabels: false } }),
+    ).build();
+
+    expect(chrome.labels).toEqual([]);
+  });
+
+  it('flags a selected frame label as selected (color resolution covered by the layout suite)', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'Picked', { x: 0, y: 0, width: 300, height: 150 });
+
+    const idle = new ChromeProducer(makeContext({}, { graph })).build();
+    const picked = new ChromeProducer(
+      makeContext({}, { graph, selectedIds: new Set([id]) }),
+    ).build();
+
+    expect(idle.labels[0]!.selected).toBe(false);
+    expect(picked.labels[0]!.selected).toBe(true);
+    // Selection flips the color away from the idle gray default.
+    expect(picked.labels[0]!.color).not.toBe(idle.labels[0]!.color);
   });
 });
