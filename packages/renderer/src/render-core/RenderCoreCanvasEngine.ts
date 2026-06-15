@@ -255,6 +255,20 @@ export class RenderCoreCanvasEngine {
   /** Detaches the onAssetRegistered listener that pushes asset bytes to render-core. */
   private disposeAssetPush: (() => void) | null = null;
   /**
+   * Max image decodes whose MAIN-THREAD tail runs concurrently (the LoAF fix).
+   * `createImageBitmap` decodes off-thread, but the `getImageData` pixel
+   * extraction + the RGBA→wasm-heap copy run on the MAIN thread once it resolves.
+   * Firing a whole page's images at once drains all those continuations back-to-
+   * back in ONE microtask turn → a multi-hundred-ms main-thread block (a Long
+   * Animation Frame). Capping the burst width spreads that tail across frames so
+   * the main thread keeps breathing between decodes.
+   */
+  private static readonly MAX_CONCURRENT_IMAGE_DECODES = 3;
+  /** Decodes whose main-thread tail is currently in flight (≤ the cap above). */
+  private decodeInFlight = 0;
+  /** Parked acquirers waiting for a decode slot; resolved FIFO as slots free. */
+  private readonly decodeWaiters: Array<() => void> = [];
+  /**
    * DEV-tools per-frame metrics sink (the profiler overlay). `null` ⇒ zero-cost:
    * the post-render emit path short-circuits before touching the wasm read-back,
    * so a production session with no sink registered pays nothing.
@@ -509,15 +523,44 @@ export class RenderCoreCanvasEngine {
     return onAssetRegistered((entry) => {
       // The bytes arrived outside a frame — `pushAsset` markDirty()s once the
       // pixels are registered (synchronously for the encoded fallback, after the
-      // off-thread decode resolves for the RGBA path).
-      void this.pushAsset(serializer, entry.src, entry.bytes);
+      // off-thread decode resolves for the RGBA path). Throttled so a burst of
+      // late-loading images doesn't stall the main thread (see LoAF note above).
+      void this.pushAssetThrottled(serializer, entry.src, entry.bytes);
     });
   }
 
   /** Push every asset currently in the asset registry under `serializer`'s ids. */
   private pushAllAssets(serializer: DeltaSerializerV2): void {
     for (const entry of getAllRegisteredAssets()) {
-      void this.pushAsset(serializer, entry.src, entry.bytes);
+      void this.pushAssetThrottled(serializer, entry.src, entry.bytes);
+    }
+  }
+
+  /**
+   * {@link pushAsset} bounded to `MAX_CONCURRENT_IMAGE_DECODES` in-flight at once.
+   * A page-open or page-switch pushes every image asset simultaneously; each one's
+   * `getImageData` + heap-copy tail runs on the MAIN thread when its decode
+   * resolves, and unbounded they all drain in one microtask turn (the 441ms LoAF).
+   * Acquiring a slot before the decode (and releasing in `finally`, handing the
+   * slot to the next FIFO waiter) caps how many of those main-thread tails land
+   * together, so the burst is spread across frames. No effect on a single image.
+   */
+  private async pushAssetThrottled(
+    serializer: DeltaSerializerV2,
+    src: string,
+    bytes: Uint8Array,
+  ): Promise<void> {
+    if (this.decodeInFlight >= RenderCoreCanvasEngine.MAX_CONCURRENT_IMAGE_DECODES) {
+      await new Promise<void>((resolve) => this.decodeWaiters.push(resolve));
+    }
+    if (this.destroyed || !this.core) return;
+    this.decodeInFlight++;
+    try {
+      await this.pushAsset(serializer, src, bytes);
+    } finally {
+      this.decodeInFlight--;
+      // Hand the freed slot to the next parked acquirer (FIFO), if any.
+      this.decodeWaiters.shift()?.();
     }
   }
 
@@ -980,6 +1023,10 @@ export class RenderCoreCanvasEngine {
 
   destroy(): void {
     this.destroyed = true;
+
+    // Release any decode acquirers parked on a slot — they re-check `destroyed`
+    // after the await and bail, so no orphaned image-push runs post-teardown.
+    this.decodeWaiters.splice(0).forEach((resolve) => resolve());
 
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
