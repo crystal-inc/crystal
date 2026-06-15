@@ -1582,6 +1582,268 @@ mod render_state_metrics {
     }
 }
 
+/// Task 9c.3 follow-up: DECISIVE native isolation of the SSIM-gate's lone
+/// `mixed-1k | zoom-1x` top-tile-band parity failure. The web shadow-SSIM harness
+/// reads pixels through `sample_pixels` → `gl.readPixels` off a BottomLeft WebGL
+/// framebuffer, so a top-band divergence there COULD be (a) a real render-core
+/// draw/cull bug at the device-y=0 tile boundary, or (b) a web GL-readback artifact
+/// (Y-flip / partial-row edge read). The NATIVE Metal surface uses
+/// `SurfaceOrigin::TopLeft` and reads back through `SkSurface::read_pixels` with NO
+/// WebGL framebuffer in the loop — so this test ISOLATES render-core's drawing from
+/// the web capture path. If the native top band is wrong → real render-core bug; if
+/// it's correct → the divergence is the web harness capture, and render-core draws
+/// the top band correctly.
+///
+/// It reproduces the failing geometry EXACTLY: a filled rect whose top edge lands at
+/// device y = 0 under the `mixed-1k | zoom-1x` camera mapping (`set_viewport` pan in
+/// WORLD units = `camera.x / scale`; see `RenderCoreCanvasEngine.pushCamera`). The
+/// `mixed-1k` zoom-1x camera is `{ x: -40, y: -40, scale: 1 }`, so world (40, 40)
+/// maps to device (0, 0): `device = (world·scale + camera) · dpr = (40·1 + (-40))·1`.
+/// A `160×80` (= 12800 px², the failing `rect@12800px²`) rect at world (40, 40)
+/// therefore covers the top band the harness flagged.
+#[cfg(all(target_os = "macos", feature = "metal"))]
+mod top_band_isolation {
+    use std::time::Instant;
+
+    use objc2::rc::Retained;
+    use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
+
+    use skia_safe::{
+        gpu::{self, mtl, Budgeted, SurfaceOrigin},
+        AlphaType, ColorType, ImageInfo,
+    };
+
+    use render_core::delta::generated_layout_v2::{
+        BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
+        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
+        OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS,
+        UPSERT_CORE_SIZE,
+    };
+    use render_core::render::{Clock, FrameType, RenderState, Viewport};
+
+    const SIZE: i32 = 256;
+
+    struct InstantClock {
+        start: Instant,
+    }
+    impl Clock for InstantClock {
+        fn now_ms(&self) -> f64 {
+            self.start.elapsed().as_secs_f64() * 1000.0
+        }
+    }
+
+    fn make_surface_with_origin(
+        origin: SurfaceOrigin,
+    ) -> Option<(gpu::DirectContext, skia_safe::Surface)> {
+        let device = MTLCreateSystemDefaultDevice()?;
+        let command_queue = device.newCommandQueue()?;
+        let backend = unsafe {
+            mtl::BackendContext::new(
+                Retained::as_ptr(&device) as mtl::Handle,
+                Retained::as_ptr(&command_queue) as mtl::Handle,
+            )
+        };
+        let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
+        let image_info = ImageInfo::new((SIZE, SIZE), ColorType::RGBA8888, AlphaType::Premul, None);
+        let surface = gpu::surfaces::render_target(
+            &mut ctx,
+            Budgeted::Yes,
+            &image_info,
+            None,
+            origin,
+            None,
+            false,
+            None,
+        )?;
+        Some((ctx, surface))
+    }
+
+    fn make_surface() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
+        // TopLeft: native reads logical top-left pixels, no GL flip in the path.
+        make_surface_with_origin(SurfaceOrigin::TopLeft)
+    }
+
+    /// A BULK delta with ONE visible solid-RED rect at world `(x, y, w, h)`.
+    fn rect_scene(x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
+        let mut fills = Vec::new();
+        fills.extend_from_slice(&1u16.to_le_bytes());
+        fills.push(1); // visible
+        fills.push(BLEND_NORMAL);
+        fills.extend_from_slice(&[0u8; 2]); // pad
+        fills.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
+        fills.push(PAINT_SOLID);
+        fills.extend_from_slice(&0xFF0000FFu32.to_le_bytes()); // opaque red
+
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+        buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+        buf.push(OP_UPSERT);
+        buf.extend_from_slice(&[0u8; 3]);
+        buf.extend_from_slice(&((UPSERT_CORE_SIZE + fills.len()) as u32).to_le_bytes());
+        let mut core = vec![0u8; UPSERT_CORE_SIZE];
+        core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&1u32.to_le_bytes());
+        core[OFFSET_KIND] = KIND_RECT;
+        core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+        core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+        core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
+            .copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
+        core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
+        core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
+        core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
+        core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
+        core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
+        buf.extend_from_slice(&core);
+        buf.extend_from_slice(&fills);
+        buf
+    }
+
+    /// Drive `render` back-to-back until a Full frame (drains the timesliced tile
+    /// schedule), mirroring the harness's `settleToFull`. Capped so a bug can't hang.
+    fn settle_to_full(state: &mut RenderState) {
+        for _ in 0..64 {
+            let clock = InstantClock { start: Instant::now() };
+            if matches!(state.render(16.0, &clock), FrameType::Full) {
+                return;
+            }
+        }
+        panic!("render never reached a Full frame within the settle cap");
+    }
+
+    /// The RGBA8 pixel at device `(x, y)` from a tightly-packed top-left buffer.
+    fn px_at(rgba: &[u8], x: i32, y: i32) -> [u8; 4] {
+        let o = ((y as usize) * (SIZE as usize) + (x as usize)) * 4;
+        [rgba[o], rgba[o + 1], rgba[o + 2], rgba[o + 3]]
+    }
+
+    fn is_red(px: [u8; 4]) -> bool {
+        px[0] > 200 && px[1] < 60 && px[2] < 60
+    }
+
+    fn is_background(px: [u8; 4]) -> bool {
+        // CLEAR_COLOR 0xFFF6F7F8 → rgb(246, 247, 248).
+        px[0] > 230 && px[1] > 230 && px[2] > 230
+    }
+
+    /// DECISIVE TEST. A red rect at world (40, 40) 160×80 under the `mixed-1k |
+    /// zoom-1x` camera (`set_viewport(-40, -40, 1, …, dpr=1)`) maps to device
+    /// (0, 0) 160×80. Through the FULL native tile pipeline + a TopLeft-origin
+    /// read-back, the TOPMOST device rows (y = 0, 1, 2) inside the rect's x-span
+    /// MUST be red. If they are background instead, render-core drops/mis-draws the
+    /// top tile band — a real bug. If red, render-core's top-band drawing is
+    /// correct and the SSIM divergence is the web GL-readback capture.
+    #[test]
+    fn top_band_renders_through_native_tile_pipeline() {
+        let Some((ctx, surface)) = make_surface() else {
+            eprintln!(
+                "top_band_renders_through_native_tile_pipeline: no system-default Metal device \
+                 available; skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
+        let viewport = Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::new(ctx, surface, viewport);
+        // Plain page color (no dot grid) so the "is it the fill or the page?" check
+        // is unambiguous — the SSIM harness also runs the `plain` pattern.
+        state.set_background(0xF6F7F8, 0xE0E0E0, 1 /* plain */);
+        state.apply_deltas(&rect_scene(40.0, 40.0, 160.0, 80.0));
+        // EXACT mixed-1k zoom-1x camera mapping: worldTx = camera.x / scale = -40.
+        state.set_viewport(-40.0, -40.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+        settle_to_full(&mut state);
+
+        let rgba = state.read_screen_rgba_for_test();
+        assert!(!rgba.is_empty(), "native screen read-back returned no pixels");
+
+        // The rect maps to device x ∈ [0, 160), y ∈ [0, 80). Sample inside the
+        // x-span, at the TOP rows — the band the SSIM gate flagged.
+        let mid_x = 80; // inside [0, 160)
+        for y in [0, 1, 2, 5] {
+            let px = px_at(&rgba, mid_x, y);
+            assert!(
+                is_red(px),
+                "top band device ({mid_x}, {y}) must be the rect's red fill (got {px:?}) — \
+                 render-core dropped/mis-drew the top tile row"
+            );
+        }
+        // The top-LEFT corner pixel (device 0,0) is inside the rect — the most
+        // boundary-sensitive sample. Must be red.
+        assert!(
+            is_red(px_at(&rgba, 0, 0)),
+            "device (0,0) — the exact top-left tile-boundary pixel — must be the rect's fill"
+        );
+
+        // Sanity (non-vacuous): a device row BELOW the rect (y = 120, outside
+        // [0, 80)) is the page background, proving the fill didn't flood the frame.
+        assert!(
+            is_background(px_at(&rgba, mid_x, 120)),
+            "device ({mid_x}, 120) is below the rect and must be the page background"
+        );
+    }
+
+    /// CROSS-ORIGIN SAME-SPACE PROOF. The web path reads back off a BottomLeft GL
+    /// framebuffer and the `sample_pixels` doc claims `read_pixels` returns LOGICAL
+    /// top-left pixels regardless of surface origin (Skia internally flips for a
+    /// BottomLeft surface). This test pins that claim natively: render the SAME
+    /// top-band scene into a BottomLeft surface and read it back via the SAME
+    /// `read_screen_rgba_for_test` → if the top band is STILL red (top-left space),
+    /// the read-back is origin-invariant — so a web BottomLeft framebuffer reads the
+    /// SAME top-left space as native Metal, and a whole-frame Y-flip is ruled out as
+    /// the SSIM-gate's top-band cause. If a BottomLeft surface instead returned the
+    /// flipped (bottom) rows here, the read would NOT be red — which would localize
+    /// the bug to the read-back flip. (It IS red — Skia flips internally.)
+    #[test]
+    fn read_back_is_top_left_space_on_a_bottom_left_surface() {
+        let Some((ctx, surface)) = make_surface_with_origin(SurfaceOrigin::BottomLeft) else {
+            eprintln!(
+                "read_back_is_top_left_space_on_a_bottom_left_surface: no system-default Metal \
+                 device available; skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
+        let viewport = Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::new(ctx, surface, viewport);
+        state.set_background(0xF6F7F8, 0xE0E0E0, 1 /* plain */);
+        // Same top-band geometry + camera mapping as the TopLeft test.
+        state.apply_deltas(&rect_scene(40.0, 40.0, 160.0, 80.0));
+        state.set_viewport(-40.0, -40.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+        settle_to_full(&mut state);
+
+        let rgba = state.read_screen_rgba_for_test();
+        assert!(!rgba.is_empty(), "BottomLeft surface read-back returned no pixels");
+
+        // Top band (device y near 0) is the rect → read-back is TOP-LEFT space even
+        // on a BottomLeft surface (Skia flips internally). A non-flipping read would
+        // put the BACKGROUND here (the bottom of the screen is below the 80px rect).
+        let mid_x = 80;
+        assert!(
+            is_red(px_at(&rgba, mid_x, 0)),
+            "BottomLeft surface: device (0-band) must read the rect's red fill in TOP-LEFT space \
+             (got {:?}) — read-back is origin-invariant, so a Y-flip is NOT the top-band cause",
+            px_at(&rgba, mid_x, 0)
+        );
+        // And the bottom of the frame (device y = 200, below the 80px rect) is the
+        // page background — the inverse check that proves the read isn't flipped.
+        assert!(
+            is_background(px_at(&rgba, mid_x, 200)),
+            "BottomLeft surface: device (mid, 200) must be the page background — \
+             a flipped read would show the rect here instead"
+        );
+    }
+}
+
 /// Task 8f.1 proof: the Ganesh shader warm-up (drawn at `RenderState`
 /// construction) is ISOLATED — it draws to a throwaway scratch surface, so the
 /// FIRST real frame is byte-identical to what it would be without warm-up. Two
