@@ -47,6 +47,7 @@ import { MultiSelectDrag } from './MultiSelectDrag';
 import { DragSnapHelper } from './DragSnapHelper';
 import { DragTracker } from '../../helpers/DragTracker';
 import { hasMod } from '@repo/shared';
+import { isModifierKeyEvent } from '../../../shortcuts/matching';
 import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD, SLICE_OUTLINE_HIT_PX } from '../../../config';
 
 /**
@@ -86,6 +87,16 @@ interface MoveState {
    * the cursor (Figma's insertion preview). Empty when not reordering.
    */
   siblingReflow: Map<string, { x: number; y: number }>;
+  /**
+   * Last pointer world position seen on a pointermove. Cached so a modifier key
+   * pressed/released MID-gesture (no pointer move) can recompute the drag from
+   * the same cursor point (Figma's Shift-axis-lock snap-without-moving).
+   */
+  lastWorldPoint: Point;
+  /** Whether Shift was held on the last move/key event (axis-lock state). */
+  shiftHeld: boolean;
+  /** Pointer world position at pointerdown — the axis-lock delta origin. */
+  cursorStartWorld: Point;
 }
 
 function newGestureId(): string {
@@ -100,6 +111,8 @@ export class NodeDragInteraction implements CanvasInteraction {
   private readonly snap: DragSnapHelper;
   private readonly altDuplicate: AltDragDuplicator;
   private readonly cursor = new DragTracker();
+  private unsubKeyDown?: () => void;
+  private unsubKeyUp?: () => void;
 
   private readonly context: SharedEngineContext;
   constructor(context: SharedEngineContext) {
@@ -163,6 +176,11 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     this.beginDrag(nodeId, worldPoint);
 
+    // Subscribe to modifier keys for the gesture's lifetime so Shift press/release
+    // re-computes the axis-lock live without a pointer move (Figma behavior).
+    this.unsubKeyDown = this.context.keyboard.onKeydown(this.onKeyChange);
+    this.unsubKeyUp = this.context.keyboard.onKeyup(this.onKeyChange);
+
     // Alt+drag: arm with ALL selected nodes so the entire selection is
     // duplicated once the pointer crosses the drag threshold.
     if (e.altKey) {
@@ -188,9 +206,57 @@ export class NodeDragInteraction implements CanvasInteraction {
     const drag = this.cursor.update(worldPoint);
     if (!drag) return;
 
-    const { nodeId, nodeStartWorldX, nodeStartWorldY, excludeIds } = this.moveState;
-    let targetWorldX = nodeStartWorldX + drag.dx;
-    let targetWorldY = nodeStartWorldY + drag.dy;
+    this.moveState.lastWorldPoint = worldPoint;
+    this.moveState.shiftHeld = e.shiftKey;
+    this.applyDrag(e.shiftKey, e.altKey || hasMod(e));
+  }
+
+  /**
+   * Mid-gesture modifier change (Shift / Alt / Cmd / Ctrl press or release).
+   * Recomputes the drag from the LAST pointer position and re-publishes presence
+   * so the axis-lock (Shift) snaps on/off the instant the key changes, WITHOUT
+   * the pointer moving — Figma's snap-without-moving behavior. Keyed on the
+   * physical modifier KEY (press AND release) rather than held state so a keyUP
+   * — where e.shiftKey is already false — is not missed.
+   */
+  private readonly onKeyChange = (e: KeyboardEvent): void => {
+    if (!this.moveState) return;
+    if (!isModifierKeyEvent(e)) return;
+    // alt-drag duplication is still pending (threshold not crossed): a key event
+    // here has nothing to recompute.
+    if (this.altDuplicate.isPending) return;
+    this.moveState.shiftHeld = e.shiftKey;
+    this.applyDrag(e.shiftKey, e.altKey || hasMod(e));
+  };
+
+  /**
+   * Compute the drag target for the current `lastWorldPoint`, apply Shift
+   * axis-lock + snapping, run the dwell / reorder state machine, and publish
+   * presence. Shared by `onPointerMove` (pointer drives it) and `onKeyChange`
+   * (a modifier change re-runs it from the cached pointer position).
+   */
+  private applyDrag(shiftKey: boolean, snapBypass: boolean): void {
+    const ms = this.moveState;
+    if (!ms) return;
+
+    const { nodeId, nodeStartWorldX, nodeStartWorldY, excludeIds, cursorStartWorld } = ms;
+    const worldPoint = ms.lastWorldPoint;
+    let dx = worldPoint.x - cursorStartWorld.x;
+    let dy = worldPoint.y - cursorStartWorld.y;
+
+    // Shift axis-lock: constrain to the dominant axis (Figma). The dominated
+    // delta collapses to zero so the node moves on a single axis.
+    if (shiftKey) {
+      if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
+      else dx = 0;
+    }
+
+    let targetWorldX = nodeStartWorldX + dx;
+    let targetWorldY = nodeStartWorldY + dy;
+
+    // The axis-locked pointer position — feeds snap + reorder so their deltas
+    // honor the lock too (not the raw cursor).
+    const lockedCursor: Point = { x: cursorStartWorld.x + dx, y: cursorStartWorld.y + dy };
 
     const state = this.context.state;
     const graph = state.getGraph();
@@ -198,9 +264,9 @@ export class NodeDragInteraction implements CanvasInteraction {
     if (!node) return;
 
     // Snap using combined bounds of all dragged nodes.
-    if (!hasMod(e)) {
+    if (!snapBypass) {
       const combinedBounds = this.multiSelect.computeCombinedBounds(
-        { x: nodeStartWorldX, y: nodeStartWorldY }, worldPoint, graph,
+        { x: nodeStartWorldX, y: nodeStartWorldY }, lockedCursor, graph,
       );
       const snapDelta = this.snap.computeSnap(combinedBounds, this.multiSelect.getAllDraggedIds(), graph);
       targetWorldX += snapDelta.dx;
@@ -209,8 +275,8 @@ export class NodeDragInteraction implements CanvasInteraction {
       this.snap.clearGuides();
     }
 
-    this.moveState.lastTargetX = targetWorldX;
-    this.moveState.lastTargetY = targetWorldY;
+    ms.lastTargetX = targetWorldX;
+    ms.lastTargetY = targetWorldY;
 
     // Auto-layout fast path: when the node's committed parent is an auto-layout
     // frame, drag reorders siblings along the layout axis via `LocalScene.reorder`
@@ -229,7 +295,7 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     // Dwell state machine — three cases, keyed on the relationship between the
     // pointer's candidate frame and the current PREVIEW parent.
-    const current = this.moveState.previewParentId;
+    const current = ms.previewParentId;
     if (candidateParentId === null && current !== null) {
       // Leaving the current frame to empty canvas — immediate reparent preview
       // back to root. Entering takes dwell, leaving is instant (original UX).
@@ -469,6 +535,10 @@ export class NodeDragInteraction implements CanvasInteraction {
   }
 
   private cleanup(): void {
+    this.unsubKeyDown?.();
+    this.unsubKeyUp?.();
+    this.unsubKeyDown = undefined;
+    this.unsubKeyUp = undefined;
     this.dropHighlight.set(null);
     this.snap.clearGuides();
     this.multiSelect.clear();
@@ -560,6 +630,9 @@ export class NodeDragInteraction implements CanvasInteraction {
       originalParentId: parentId,
       reorderIntent: null,
       siblingReflow: new Map(),
+      lastWorldPoint: worldPoint,
+      shiftHeld: false,
+      cursorStartWorld: { x: worldPoint.x, y: worldPoint.y },
     };
 
     this.cursor.begin(worldPoint);
