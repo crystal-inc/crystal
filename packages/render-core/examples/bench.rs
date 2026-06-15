@@ -143,6 +143,31 @@ mod metal_bench {
         CameraKeyframe::hold("zoom", 0.0, 0.0, 1.0, 2.0, 60).zoom(0.85),
         CameraKeyframe::hold("settle", 0.0, 0.0, 0.05, 2.0, 10),
         CameraKeyframe::hold("drag", 0.0, 0.0, 0.05, 2.0, 30),
+        // CONTINUOUS-ZOOM STUTTER REPRODUCER (BUG#5 follow-up). A burst-and-pause
+        // zoom-IN sweep at WORKING zoom, where content is LARGE on-screen so the
+        // settle re-bake of every visible effect leaf / variant / text re-layout
+        // is EXPENSIVE — the multi-ms-per-settle stall a user feels as stutter.
+        //
+        // `recenter` resets the camera back to a working zoom (scale 0.8) before the
+        // burst sweep — a single hold frame (NOT measured against the smoothness gate)
+        // so the sweep starts from a realistic working-zoom band, not from the
+        // extreme-zoom-out `drag` phase that precedes it. (Jumping straight from 0.05
+        // to a working scale would re-raster the whole scene at the stale low bake
+        // band — the few-giant-tiles C.1 caveat, unrelated to the bake storm under
+        // test; the recenter settles the bake band first.)
+        //
+        // Each "zin-N" burst zooms in ~5 frames (×1.18/frame) then "settle-N" pauses
+        // 6 frames (long enough to cross SETTLE_FRAMES and fire the deferred re-tile
+        // + re-bake), repeated across several working-zoom bands. The metric to watch
+        // is the per-settle / per-burst spike: it must stay bounded (no 600 ms bake
+        // storm), not a multi-frame stall.
+        CameraKeyframe::hold("recenter", 0.0, 0.0, 0.8, 2.0, 8),
+        CameraKeyframe::hold("zin-1", 0.0, 0.0, 0.8, 2.0, 5).zoom(1.18),
+        CameraKeyframe::hold("settle-1", 0.0, 0.0, 1.44, 2.0, 8),
+        CameraKeyframe::hold("zin-2", 0.0, 0.0, 1.44, 2.0, 5).zoom(1.18),
+        CameraKeyframe::hold("settle-2", 0.0, 0.0, 2.60, 2.0, 8),
+        CameraKeyframe::hold("zin-3", 0.0, 0.0, 2.60, 2.0, 5).zoom(1.10),
+        CameraKeyframe::hold("settle-3", 0.0, 0.0, 3.80, 2.0, 8),
     ];
 
     /// The scene fixtures, in the order the default (all-scenes) run replays them
@@ -163,6 +188,7 @@ mod metal_bench {
         "instances-1k",
         "flat-100k",
         "real-file",
+        "heavy-mixed",
     ];
 
     /// Load a scene fixture's bulk-delta bytes from disk, or `None` if absent.

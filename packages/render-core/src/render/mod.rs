@@ -50,7 +50,7 @@ pub mod warmup;
 
 pub use background::{paint_background, BackgroundPattern, BackgroundState};
 pub use chrome::paint_chrome;
-pub use engine::RenderState;
+pub use engine::{RenderState, MAX_SNAPSHOT_BAKES_PER_FRAME};
 pub use eviction::{compute_warm_set, EvictPool, EvictionReport, WarmSet};
 pub use frame::{run_frame, run_reindex, Clock, FrameType};
 pub use lod::{lod_flags_for, next_lod_flags, path_simplify_threshold, LodFlags};

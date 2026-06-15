@@ -38,7 +38,7 @@ describe('buildBenchScene', () => {
   it('knows all bench + corpus scenes', () => {
     expect(Object.keys(BENCH_SCENES)).toEqual([
       'mixed-1k', 'mixed-10k', 'rects-50k', 'text-5k', 'effects-2k',
-      'instances-1k', 'flat-100k', 'real-file', 'parity-surface',
+      'instances-1k', 'flat-100k', 'real-file', 'heavy-mixed', 'parity-surface',
     ]);
   });
   it('S6 flat-100k: 100k flat root rects, no nesting', () => {
