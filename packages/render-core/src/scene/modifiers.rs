@@ -124,6 +124,16 @@ impl Modifiers {
         self.translations.is_empty() && self.boxes.is_empty() && self.corners.is_empty()
     }
 
+    /// The active full-box override's `(w, h)` for `id`, `None` when no resize /
+    /// scale / rotate box is in flight on it. The text-layout pre-pass reads this
+    /// to re-wrap a text node to its LIVE resize width each frame (the box isn't
+    /// folded into the committed `Shape`, so the layout would otherwise wrap to the
+    /// stale committed width until commit). Width-only here — geometry consumers
+    /// that need x/y/rotation use `effective_local`.
+    pub fn box_dims(&self, id: u32) -> Option<(f32, f32)> {
+        self.boxes.get(&id).map(|b| (b.w, b.h))
+    }
+
     /// Whether shape `id` has ANY active overlay (translation, box, or corner).
     /// The effect-leaf snapshot cache (8d.1) reads this to fall back to the live
     /// path for a gesturing leaf — a per-frame geometry change with no content

@@ -222,6 +222,30 @@ pub fn layout_width(mode: AutoResize, box_w: f32) -> f32 {
     }
 }
 
+/// The constraint `(box_w, box_h)` a text node lays out at, honoring an ACTIVE
+/// RESIZE MODIFIER box. During a resize gesture the renderer writes a per-id box
+/// override (`set_modifier_box`) every frame with the LIVE width/height — the
+/// graph isn't mutated until commit. The text layout must re-wrap to that live
+/// width so wrapping updates per frame (Figma/PixiJS parity); without this the
+/// paragraph stays wrapped to the COMMITTED width until pointerup.
+///
+/// `committed` is the node's committed `(w, h)`; `modifier_box` is the active
+/// gesture box's `(w, h)` (`None` when no resize/scale/rotate gesture is on this
+/// node). When a modifier is active its dimensions win; otherwise the committed
+/// dimensions are used. The returned width is run through `layout_width` so the
+/// auto-resize mode (auto-width hugs content) still governs wrapping — a resized
+/// auto-width box keeps laying out unbounded, a resized fixed box re-wraps to the
+/// dragged width. The height is the effective box height verbatim (drives the
+/// truncation height-fit budget + staleness key, same as the committed path).
+pub fn effective_layout_box(
+    mode: AutoResize,
+    committed: (f32, f32),
+    modifier_box: Option<(f32, f32)>,
+) -> (f32, f32) {
+    let (w, h) = modifier_box.unwrap_or(committed);
+    (layout_width(mode, w), h)
+}
+
 /// PRE-PASS (EXPENSIVE): lay out `text` at constraint width `box_w` × `box_h`,
 /// stamping `version` onto the result. Builds + lays out one `SkParagraph` per
 /// logical paragraph. Call ONLY when a node's cache is missing or stale — NEVER
@@ -1714,6 +1738,57 @@ mod tests {
             list_level: 0,
             spans,
         }
+    }
+
+    #[test]
+    fn effective_layout_box_uses_modifier_width_when_active() {
+        // No active modifier → the committed box is used verbatim (fixed mode).
+        assert_eq!(
+            effective_layout_box(AutoResize::Fixed, (200.0, 80.0), None),
+            (200.0, 80.0),
+        );
+        // Active resize modifier → its live width/height win over the committed box.
+        assert_eq!(
+            effective_layout_box(AutoResize::Fixed, (200.0, 80.0), Some((90.0, 50.0))),
+            (90.0, 50.0),
+        );
+        // Auto-width hugs content regardless of modifier (lays out unbounded), so the
+        // modifier width does NOT clamp wrapping — it only changes the box height.
+        let (w, h) = effective_layout_box(AutoResize::AutoWidth, (200.0, 80.0), Some((90.0, 50.0)));
+        assert_eq!(w, f32::MAX);
+        assert_eq!(h, 50.0);
+    }
+
+    #[test]
+    fn narrower_modifier_width_wraps_into_more_lines() {
+        // Resizing a text box NARROWER must re-wrap the paragraph into MORE lines
+        // live (the live-resize bug): the layout honors the active modifier width.
+        let fonts = FontStore::with_bundled();
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![span(
+                "The quick brown fox jumps over the lazy dog",
+                "inter-400-normal",
+                20.0,
+                0x000000FF,
+            )])],
+            ..Default::default()
+        };
+
+        // Committed (wide) box — derive the constraint with NO modifier.
+        let (cw, ch) = effective_layout_box(AutoResize::Fixed, (400.0, 100.0), None);
+        let wide = layout_text(&fonts, &text, cw, ch, 1, None);
+        let wide_lines: usize = wide.paragraphs[0].get_line_metrics().len();
+
+        // Active resize modifier shrinks the width — same node, same content.
+        let (nw, nh) = effective_layout_box(AutoResize::Fixed, (400.0, 100.0), Some((120.0, 100.0)));
+        let narrow = layout_text(&fonts, &text, nw, nh, 1, None);
+        let narrow_lines: usize = narrow.paragraphs[0].get_line_metrics().len();
+
+        assert!(
+            narrow_lines > wide_lines,
+            "narrow modifier ({nw}) should wrap into more lines than committed ({cw}): \
+             narrow={narrow_lines} wide={wide_lines}",
+        );
     }
 
     #[test]
