@@ -759,6 +759,118 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
+    /**
+     * A core that ALSO implements the off-thread-decode RGBA channel. Records
+     * encoded `registerAsset` pushes AND raw-RGBA `registerAssetRgba` pushes
+     * separately so a test can assert which channel an asset took.
+     */
+    function rgbaRecordingCore(): {
+      core: RenderCoreHandle;
+      encoded: { id: number; len: number }[];
+      rgba: { id: number; len: number; w: number; h: number }[];
+    } {
+      const encoded: { id: number; len: number }[] = [];
+      const rgba: { id: number; len: number; w: number; h: number }[] = [];
+      const core: RenderCoreHandle = {
+        applyDeltas: () => {},
+        setViewport: () => {},
+        setChrome: () => {},
+        setBackground: () => {},
+        setModifier: () => {},
+        setModifierBox: () => {},
+        setModifierCorner: () => {},
+        registerFont: () => {},
+        registerAsset: (id, bytes) => encoded.push({ id, len: bytes.length }),
+        registerAssetRgba: (id, px, w, h) => rgba.push({ id, len: px.length, w, h }),
+        cleanModifiers: () => {},
+        render: () => 0,
+        isContextLost: () => false,
+      };
+      return { core, encoded, rgba };
+    }
+
+    /** Stub `createImageBitmap` + `OffscreenCanvas` to decode to a `w×h` bitmap. */
+    function stubOffThreadDecode(w: number, h: number): void {
+      vi.stubGlobal(
+        'createImageBitmap',
+        vi.fn().mockResolvedValue({ width: w, height: h, close: () => {} }),
+      );
+      const data = new Uint8ClampedArray(w * h * 4).fill(200);
+      class FakeOffscreenCanvas {
+        constructor(
+          public width: number,
+          public height: number,
+        ) {}
+        getContext() {
+          return {
+            drawImage: () => {},
+            getImageData: () => ({ data, width: w, height: h }),
+          };
+        }
+      }
+      vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
+    }
+
+    it('decodes OFF-THREAD and pushes RAW RGBA (no encoded push) when the core supports it', async () => {
+      // The web fast path: the encoded bytes are decoded off the render thread
+      // (createImageBitmap) and handed to render-core as raw RGBA — so the core
+      // NEVER runs its on-render-thread `from_encoded` decode (decodeUs ≈ 0).
+      stubOffThreadDecode(3, 2);
+      const src = 'img-rgba';
+      registerAsset(src, new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+
+      const { core, encoded, rgba } = rgbaRecordingCore();
+      const sp = makeStateProvider(imageGraph(src));
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+
+      // The off-thread decode is async — let the microtask chain settle.
+      await vi.waitFor(() => expect(rgba.length).toBeGreaterThanOrEqual(1));
+
+      // Pushed as RGBA, w·h·4 bytes, with the decoded dims — NOT the encoded channel.
+      const pushed = rgba.find((a) => a.w === 3 && a.h === 2);
+      expect(pushed).toBeDefined();
+      expect(pushed!.len).toBe(3 * 2 * 4);
+      expect(encoded.length).toBe(0); // the C.5 render-thread decode is bypassed
+      // The id matches the wire id the serializer interns for this src.
+      const wireId = (engine as unknown as {
+        serializer: { resolveAssetId: (s: string) => number };
+      }).serializer.resolveAssetId(src);
+      expect(pushed!.id).toBe(wireId);
+
+      engine.destroy();
+    });
+
+    it('falls back to the ENCODED push when off-thread decode fails', async () => {
+      // A malformed/unsupported image: createImageBitmap rejects → the engine
+      // falls back to the encoded push so render-core still gets a chance to paint.
+      vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('bad')));
+      class FakeOffscreenCanvas {
+        getContext() {
+          return { drawImage: () => {}, getImageData: () => ({ data: new Uint8ClampedArray(4) }) };
+        }
+      }
+      vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
+
+      const src = 'img-bad';
+      registerAsset(src, new Uint8Array([1, 2, 3, 4, 5]));
+
+      const { core, encoded, rgba } = rgbaRecordingCore();
+      const sp = makeStateProvider(imageGraph(src));
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+
+      await vi.waitFor(() => expect(encoded.length).toBeGreaterThanOrEqual(1));
+      expect(encoded.some((a) => a.len === 5)).toBe(true);
+      expect(rgba.length).toBe(0); // decode failed → no RGBA push
+
+      engine.destroy();
+    });
+
     it('reapplyAfterRestore re-pushes ALL fonts AND assets (empty pools after reinit_gl)', () => {
       const src = 'img-restore';
       registerAsset(src, new Uint8Array([7, 7]));

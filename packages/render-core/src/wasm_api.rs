@@ -208,6 +208,33 @@ pub extern "C" fn register_asset(id: u32, ptr: *const u8, len: usize) {
     });
 }
 
+/// Register an image asset's ALREADY-DECODED raw RGBA8888 pixels under `id` (the
+/// OFF-THREAD-DECODE web fast path — kills the C.5 render-thread `from_encoded`
+/// stall). The web shell decodes off the render thread in TS (browser
+/// `createImageBitmap` → `OffscreenCanvas` → `getImageData`) and hands the
+/// tightly-packed UNPREMULTIPLIED RGBA pixels (`w * h * 4` bytes, row-major,
+/// top-left origin) here; the core wraps them WITHOUT decoding, so the render
+/// pre-pass uploads with `decodeUs` ≈ 0. The bytes are COPIED off the wasm heap.
+/// See `RenderState::register_asset_rgba`.
+///
+/// # Safety
+/// `ptr`/`len` must describe a valid byte range inside the wasm linear memory for
+/// the duration of the call (the JS side writes it via `HEAPU8` before calling).
+/// `len` must equal `w * h * 4`; a mismatch / empty range registers no usable
+/// raster (the node keeps its placeholder).
+#[no_mangle]
+pub extern "C" fn register_asset_rgba(id: u32, ptr: *const u8, len: usize, w: u32, h: u32) {
+    if ptr.is_null() || len == 0 {
+        return;
+    }
+    let rgba = unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec();
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            state.register_asset_rgba(id, rgba, w, h);
+        }
+    });
+}
+
 /// Drop a registered image asset (frees its bytes + any cached decode). A
 /// node still referencing the id paints the gray placeholder on the next frame.
 /// No-op for an unknown id.
