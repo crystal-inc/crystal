@@ -6,23 +6,34 @@ import {
 } from '../../src/render-core/FrameMetricsSnapshot';
 
 /**
- * Build the exact 108-byte little-endian buffer render-core's
- * `read_frame_metrics` emits: 15 u32 then 6 f64. Pins the TS parser to the Rust
- * encoder's byte layout — a field reorder / type change on either side fails here.
+ * Build the exact 152-byte little-endian buffer render-core's
+ * `read_frame_metrics` emits: 15 leading u32, then 6 f64 (VRAM byte figures),
+ * then 11 trailing u32 (per-pass timing µs, appended after VRAM). Pins the TS
+ * parser to the Rust encoder's byte layout — a field reorder / type change on
+ * either side fails here.
  */
-function buildBuffer(u32: readonly number[], f64: readonly number[]): ArrayBuffer {
-  expect(u32.length).toBe(15);
+function buildBuffer(
+  leadingU32: readonly number[],
+  f64: readonly number[],
+  timingU32: readonly number[],
+): ArrayBuffer {
+  expect(leadingU32.length).toBe(15);
   expect(f64.length).toBe(6);
+  expect(timingU32.length).toBe(11);
   const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
   const view = new DataView(buf);
   let o = 0;
-  for (const v of u32) {
+  for (const v of leadingU32) {
     view.setUint32(o, v, true);
     o += 4;
   }
   for (const v of f64) {
     view.setFloat64(o, v, true);
     o += 8;
+  }
+  for (const v of timingU32) {
+    view.setUint32(o, v, true);
+    o += 4;
   }
   expect(o).toBe(FRAME_METRICS_BYTES);
   return buf;
@@ -34,6 +45,8 @@ describe('parseFrameMetrics', () => {
     const buf = buildBuffer(
       [1, 12, 3, 40, 5, 5, 2, 7, 4, 11, 9000, 1, 6, 1234, 88],
       [134_217_728, 67_108_864, 1_048_576, 524_288, 262_144, 130_000],
+      // 11 distinct timing µs so a transposed pair is caught.
+      [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 310],
     );
 
     const snap = parseFrameMetrics(buf);
@@ -59,6 +72,17 @@ describe('parseFrameMetrics', () => {
       vramInstanceEst: 524_288,
       vramImageEst: 262_144,
       vramTextAtlasResidual: 130_000,
+      reindexUs: 21,
+      decodeUs: 22,
+      instanceSnapshotUs: 23,
+      textLayoutUs: 24,
+      effectBakeUs: 25,
+      tilePaintUs: 26,
+      blitVisibleUs: 27,
+      blitBackdropUs: 28,
+      blitChromeUs: 29,
+      flushSubmitUs: 30,
+      totalFrameUs: 310,
     };
     expect(snap).toEqual(expected);
   });
@@ -69,6 +93,7 @@ describe('parseFrameMetrics', () => {
     const buf = buildBuffer(
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       [fiveGiB, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     );
     expect(parseFrameMetrics(buf).vramResourceBytes).toBe(fiveGiB);
   });

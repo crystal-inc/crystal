@@ -437,6 +437,8 @@ pub extern "C" fn saved_layer_count() -> u32 {
 // sides — the TS parser throws on a buffer shorter than `FRAME_METRICS_BYTES`, and
 // the round-trip test pins the layout. Adding `instance_rebakes` (9b.11) grows the
 // buffer 104 → 108, which the length check + the bumped constant honor in lockstep.
+// The dev-tools per-pass timing block appends 11 u32 µs fields (108 → 152) the
+// same way — fields ADDED at the END, existing offsets unchanged.
 //
 // BYTE LAYOUT (all little-endian; the field order + types are LOAD-BEARING — the
 // TS parser mirrors them EXACTLY). Counts are `u32`; byte figures (which can run
@@ -465,14 +467,27 @@ pub extern "C" fn saved_layer_count() -> u32 {
 //    84  f64   vram_instance_est
 //    92  f64   vram_image_est
 //   100  f64   vram_text_atlas_residual
+//   ── per-pass frame timing (dev-tools profiler), all u32 µs, appended after VRAM ──
+//   108  u32   reindex_us
+//   112  u32   decode_us
+//   116  u32   instance_snapshot_us
+//   120  u32   text_layout_us
+//   124  u32   effect_bake_us
+//   128  u32   tile_paint_us
+//   132  u32   blit_visible_us
+//   136  u32   blit_backdrop_us
+//   140  u32   blit_chrome_us
+//   144  u32   flush_submit_us
+//   148  u32   total_frame_us
 //   ───
-//   108  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
+//   152  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
 
 /// Fixed serialized size of the `read_frame_metrics` buffer (see the layout
 /// table above). 14 `u32` (the FrameMetrics-derived block, frame_type/reindex
 /// widened from `u8`) + `vram_resource_count` `u32` = 15×4 = 60 bytes, then 6
-/// `f64` VRAM byte figures = 48 bytes ⇒ 108.
-const FRAME_METRICS_BYTES: usize = 108;
+/// `f64` VRAM byte figures = 48 bytes ⇒ 108, then 11 `u32` per-pass timing µs
+/// (appended after VRAM so the existing offsets stay put) = 44 bytes ⇒ 152.
+const FRAME_METRICS_BYTES: usize = 152;
 
 /// Static return buffer for `read_frame_metrics`. Safe because the core is
 /// single-threaded (one main thread, one render): JS reads the bytes
@@ -481,7 +496,7 @@ static mut FRAME_METRICS_BUF: [u8; FRAME_METRICS_BYTES] = [0; FRAME_METRICS_BYTE
 
 /// Serialize the LAST `render` frame's `FrameMetrics` + the current
 /// `vram_report()` into the static buffer (layout above) and return its pointer.
-/// JS reads `FRAME_METRICS_BYTES` (104) bytes off the heap and parses them with
+/// JS reads `FRAME_METRICS_BYTES` (152) bytes off the heap and parses them with
 /// `parseFrameMetrics`. Before the first frame / when uninitialized, the metrics
 /// are all-zero and the VRAM numbers reflect an empty resource cache.
 #[no_mangle]
@@ -529,6 +544,26 @@ pub extern "C" fn read_frame_metrics() -> *const u8 {
     put_f64(buf, v.instance_est as f64);
     put_f64(buf, v.image_est as f64);
     put_f64(buf, v.text_atlas_residual as f64);
+    drop(put_f64);
+
+    // PER-PASS FRAME TIMING (dev-tools profiler), appended AFTER the VRAM block so
+    // every pre-existing offset stays put. All u32 µs, measured by the REAL
+    // monotonic clock in `RenderState::render`.
+    let mut put_u32 = |buf: &mut [u8; FRAME_METRICS_BYTES], val: u32| {
+        buf[o..o + 4].copy_from_slice(&val.to_le_bytes());
+        o += 4;
+    };
+    put_u32(buf, m.reindex_us);
+    put_u32(buf, m.decode_us);
+    put_u32(buf, m.instance_snapshot_us);
+    put_u32(buf, m.text_layout_us);
+    put_u32(buf, m.effect_bake_us);
+    put_u32(buf, m.tile_paint_us);
+    put_u32(buf, m.blit_visible_us);
+    put_u32(buf, m.blit_backdrop_us);
+    put_u32(buf, m.blit_chrome_us);
+    put_u32(buf, m.flush_submit_us);
+    put_u32(buf, m.total_frame_us);
     debug_assert_eq!(o, FRAME_METRICS_BYTES);
 
     // SAFETY: single-threaded; the static outlives the call, JS reads

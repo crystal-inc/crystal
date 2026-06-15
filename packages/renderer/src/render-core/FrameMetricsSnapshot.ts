@@ -63,16 +63,41 @@ export interface FrameMetricsSnapshot {
   vramImageEst: number;
   /** Diagnostic residual (resourceBytes − known pools, clamped at 0). */
   vramTextAtlasResidual: number;
+  // ── per-pass frame timing (dev-tools profiler), all µs ─────────────────────
+  /** µs in the timesliced settle-reindex slice (~0 with no reindex in flight). */
+  reindexUs: number;
+  /** µs decoding referenced image assets in the pre-pass. */
+  decodeUs: number;
+  /** µs baking referenced variant snapshots in the pre-pass. */
+  instanceSnapshotUs: number;
+  /** µs laying out text nodes in the pre-pass. */
+  textLayoutUs: number;
+  /** µs baking effect-leaf snapshots in the pre-pass. */
+  effectBakeUs: number;
+  /** µs in the per-tile paint loop (the BIG pass; ~0 on a pure pan). */
+  tilePaintUs: number;
+  /** µs composing cached tiles onto the screen (incl. canvas background). */
+  blitVisibleUs: number;
+  /** µs in the backgroundBlur backdrop pass (~0 with no backdrop nodes). */
+  blitBackdropUs: number;
+  /** µs in the screen-space chrome pass (~0 with empty chrome). */
+  blitChromeUs: number;
+  /** µs in the GPU flush_and_submit (command-buffer submit). */
+  flushSubmitUs: number;
+  /** µs for the WHOLE render() call (≈ Σ per-pass µs + glue slop). */
+  totalFrameUs: number;
 }
 
 /**
  * Fixed serialized byte size of the `read_frame_metrics` buffer. MUST match the
  * Rust `FRAME_METRICS_BYTES` constant in `wasm_api.rs`: 15 × u32 (the 14 frame
  * counters + `vramResourceCount`) = 60 bytes, then 6 × f64 VRAM byte figures =
- * 48 bytes ⇒ 108. This read-back is NOT versioned (a fixed layout, no magic byte);
- * the length check below is the drift guard, in lockstep with this constant.
+ * 48 bytes ⇒ 108, then 11 × u32 per-pass timing µs (appended after VRAM so the
+ * existing offsets stay put) = 44 bytes ⇒ 152. This read-back is NOT versioned (a
+ * fixed layout, no magic byte); the length check below is the drift guard, in
+ * lockstep with this constant.
  */
-export const FRAME_METRICS_BYTES = 108;
+export const FRAME_METRICS_BYTES = 152;
 
 /**
  * Decode render-core's `read_frame_metrics` buffer into a typed snapshot.
@@ -103,6 +128,18 @@ export const FRAME_METRICS_BYTES = 108;
  *    84  f64   vramInstanceEst
  *    92  f64   vramImageEst
  *   100  f64   vramTextAtlasResidual
+ *   ── per-pass timing (dev-tools profiler), all u32 µs ──
+ *   108  u32   reindexUs
+ *   112  u32   decodeUs
+ *   116  u32   instanceSnapshotUs
+ *   120  u32   textLayoutUs
+ *   124  u32   effectBakeUs
+ *   128  u32   tilePaintUs
+ *   132  u32   blitVisibleUs
+ *   136  u32   blitBackdropUs
+ *   140  u32   blitChromeUs
+ *   144  u32   flushSubmitUs
+ *   148  u32   totalFrameUs
  *
  * A buffer shorter than {@link FRAME_METRICS_BYTES} throws — a short read means
  * the wasm export drifted from this parser, which we want to surface loudly.
@@ -136,5 +173,16 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     vramInstanceEst: view.getFloat64(84, true),
     vramImageEst: view.getFloat64(92, true),
     vramTextAtlasResidual: view.getFloat64(100, true),
+    reindexUs: view.getUint32(108, true),
+    decodeUs: view.getUint32(112, true),
+    instanceSnapshotUs: view.getUint32(116, true),
+    textLayoutUs: view.getUint32(120, true),
+    effectBakeUs: view.getUint32(124, true),
+    tilePaintUs: view.getUint32(128, true),
+    blitVisibleUs: view.getUint32(132, true),
+    blitBackdropUs: view.getUint32(136, true),
+    blitChromeUs: view.getUint32(140, true),
+    flushSubmitUs: view.getUint32(144, true),
+    totalFrameUs: view.getUint32(148, true),
   };
 }
