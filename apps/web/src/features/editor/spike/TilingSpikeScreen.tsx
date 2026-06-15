@@ -114,6 +114,7 @@ function dumpBenchRows(scene: string, rows: readonly BenchMetricsRow[]): void {
         effect_rebakes: r.effectRebakes,
         instance_rebakes: r.instanceRebakes,
         image_decodes: r.imageDecodes,
+        image_uploads: r.imageUploads,
         reindex: r.reindexActive,
         pending: r.tilesPendingRemaining,
         vram_bytes: r.vramResourceBytes,
@@ -128,7 +129,7 @@ function dumpBenchRows(scene: string, rows: readonly BenchMetricsRow[]): void {
     .join('\n');
 
   const csvHeader =
-    'scene,frame,phase,ms,ft,painted,hits,misses,reraster,evict,walk_nodes,save_layers,effect_rebakes,instance_rebakes,image_decodes,reindex,pending,vram_bytes,vram_purgeable,vram_count,tile_est,inst_est,img_est,text_residual';
+    'scene,frame,phase,ms,ft,painted,hits,misses,reraster,evict,walk_nodes,save_layers,effect_rebakes,instance_rebakes,image_decodes,image_uploads,reindex,pending,vram_bytes,vram_purgeable,vram_count,tile_est,inst_est,img_est,text_residual';
   const csvBody = rows
     .map((r) =>
       [
@@ -147,6 +148,7 @@ function dumpBenchRows(scene: string, rows: readonly BenchMetricsRow[]): void {
         r.effectRebakes,
         r.instanceRebakes,
         r.imageDecodes,
+        r.imageUploads,
         r.reindexActive,
         r.tilesPendingRemaining,
         r.vramResourceBytes,
@@ -669,7 +671,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
             {`painted:  ${metrics.tilesPainted}  pending: ${metrics.tilesPendingRemaining}\n`}
             {`hits:     ${metrics.cacheHits}  misses: ${metrics.cacheMisses}  reraster: ${metrics.tilesRerastered}\n`}
             {`walk:     ${metrics.paintWalkNodes}  save_layers: ${metrics.saveLayers}  fx_rebakes: ${metrics.effectRebakes}  inst_rebakes: ${metrics.instanceRebakes}\n`}
-            {`evict:    ${metrics.evictions}  decodes: ${metrics.imageDecodes}  reindex: ${metrics.reindexActive}\n`}
+            {`evict:    ${metrics.evictions}  decodes: ${metrics.imageDecodes}  uploads: ${metrics.imageUploads}  reindex: ${metrics.reindexActive}\n`}
             {`timing µs: total ${metrics.totalFrameUs}  delta ${metrics.deltaApplyUs}  reindex ${metrics.reindexUs}  decode ${metrics.decodeUs}\n`}
             {`  inst ${metrics.instanceSnapshotUs}  text ${metrics.textLayoutUs}  fx_bake ${metrics.effectBakeUs}  tile_paint ${metrics.tilePaintUs}\n`}
             {`  blit ${metrics.blitVisibleUs}  backdrop ${metrics.blitBackdropUs}  chrome ${metrics.blitChromeUs}  flush ${metrics.flushSubmitUs}\n`}

@@ -109,6 +109,19 @@ const NODE_BATCH: usize = 16;
 /// leaving headroom for the tile paint and blit in the same frame).
 pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 64;
 
+/// LEVER 3 (8e.2 timeslice): the maximum number of image GPU-texture (re)uploads
+/// ONE `render()` may perform across BOTH the pre-paint upload pass and the
+/// post-paint deferred-decode upgrade combined. The profiler caught a 2.5s frame
+/// where an aggressive pan over a heavy-image scene forced the whole working set
+/// to re-upload in ONE frame (eviction had dropped them). Capping the per-frame
+/// upload work spreads a pathological batch over several frames (the deferred
+/// uploads keep painting their stale/placeholder texture until they land) — the
+/// SAME timeslice model the snapshot bakes + tile paint + settle reindex use.
+/// Tuned generously: with Lever 1 (footprint downscale) each upload is now a
+/// small texture, so even a full visible-set refresh fits a couple of frames at
+/// 8, while a steady pan re-uploads ~0 (the size is stepped, so nothing changes).
+pub const MAX_IMAGE_UPLOADS_PER_FRAME: u32 = 8;
+
 /// EFFECT-LEAF CACHE min painted DEVICE size (8d.1). A leaf whose largest painted
 /// dimension (box + reach) maps below this many device pixels is NOT baked into the
 /// snapshot cache: its live shadow filter is a tiny, cheap kernel, so the bake isn't
@@ -265,6 +278,15 @@ struct AssetEntry {
     /// ever drawn at/above native (plain bilinear, no +1/3 VRAM). Meaningless
     /// when `gpu_texture` is `None`.
     mipmapped: bool,
+    /// The device-pixel size the resident `gpu_texture` was UPLOADED at (8e.2
+    /// footprint-downscale). NOT the native size — the texture is uploaded at
+    /// ≈ the displayed footprint (stepped, capped at native + `MAX_IMAGE_UPLOAD_PX`),
+    /// so a 4000px photo shown at 200px holds a ~256² texture, not ~48MB. This is
+    /// the re-upload trigger: when the stepped target for THIS frame's footprint
+    /// differs from `upload_px`, the texture is re-uploaded at the new (coarser /
+    /// sharper) size; within a power-of-two band the target is constant ⇒ no
+    /// re-upload. `(0, 0)` when no texture is resident.
+    upload_px: (i32, i32),
     /// Frame index this asset's GPU texture was last referenced by a visible
     /// node (the cold-asset LRU key).
     last_used: u64,
@@ -819,6 +841,7 @@ impl RenderState {
                 cpu_source: None,
                 gpu_texture: None,
                 mipmapped: false,
+                upload_px: (0, 0),
                 last_used: 0,
             },
         );
@@ -853,6 +876,7 @@ impl RenderState {
                 cpu_source,
                 gpu_texture: None,
                 mipmapped: false,
+                upload_px: (0, 0),
                 last_used: 0,
             },
         );
@@ -1685,6 +1709,29 @@ impl RenderState {
             .is_some_and(|e| e.gpu_texture.is_some() && e.mipmapped)
     }
 
+    /// TEST PROBE (phase 8e.2): the device-pixel size asset `id`'s RESIDENT GPU
+    /// texture was UPLOADED at — `(0, 0)` when no texture is resident. The
+    /// footprint-downscale assertion compares this against the displayed footprint
+    /// (≈ device box) rather than the native source size.
+    pub fn asset_upload_px(&self, id: u32) -> (i32, i32) {
+        self.assets
+            .get(&id)
+            .filter(|e| e.gpu_texture.is_some())
+            .map(|e| e.upload_px)
+            .unwrap_or((0, 0))
+    }
+
+    /// TEST PROBE (phase 8e.2): the native pixel size of asset `id`'s decoded CPU
+    /// source — `(0, 0)` when not yet decoded. Used to assert the uploaded texture
+    /// (`asset_upload_px`) is SMALLER than the native source (Lever 1).
+    pub fn asset_native_px(&self, id: u32) -> (i32, i32) {
+        self.assets
+            .get(&id)
+            .and_then(|e| e.cpu_source.as_ref())
+            .map(|img| (img.width(), img.height()))
+            .unwrap_or((0, 0))
+    }
+
     /// TEST PROBE (phase 8b.2): the number of cached tiles currently inside the
     /// CURRENT viewport's visible range — used to assert visible tiles are NOT
     /// evicted by the cross-pool policy (they're excluded from the cold set).
@@ -2015,6 +2062,9 @@ fn decode_referenced_assets(state: &mut RenderState) -> Vec<DeferredDecode> {
 
     let frame = state.frame_counter;
     let mut deferred: Vec<DeferredDecode> = Vec::new();
+    // LEVER 3 budget: how many (re)uploads this pre-paint pass may still do. The
+    // post-paint upgrade shares the SAME frame budget (read live via the metric),
+    // so a frame with N first-decodes + M re-uploads never exceeds the cap total.
     let RenderState { assets, ctx, .. } = state;
     for (asset_id, (device_w, device_h)) in footprints {
         let Some(entry) = assets.get_mut(&asset_id) else {
@@ -2022,13 +2072,20 @@ fn decode_referenced_assets(state: &mut RenderState) -> Vec<DeferredDecode> {
         };
         // LRU stamp: this asset is referenced this frame. Stamped whether or not
         // the upload succeeds, so a decode-failing / deferred asset isn't treated
-        // as "coldest" and starved (it's retried regardless).
+        // as "coldest" and starved (it's retried regardless). This-frame stamp ALSO
+        // protects it from cold-image eviction (Lever 2), so a deferred upload's
+        // existing texture is never dropped out from under it.
         entry.last_used = frame;
 
         // Already-decoded paths (hot or evicted-with-source) → resolve now: the
         // gate decision is known (native size in hand) and any re-upload is cheap.
         if entry.cpu_source.is_some() || entry.gpu_texture.is_some() {
-            ensure_asset_uploaded(entry, ctx, device_w, device_h);
+            let remaining = MAX_IMAGE_UPLOADS_PER_FRAME
+                .saturating_sub(crate::metrics::image_uploads_this_frame());
+            // Over budget → leave this asset's texture as-is for this frame (stale
+            // blit or placeholder); it's still referenced next frame, so it retries
+            // then. The timeslice spreads a big batch across frames (no 2.5s freeze).
+            ensure_asset_uploaded(entry, ctx, device_w, device_h, remaining);
             continue;
         }
         // First-decode path → DEFER past paint (placeholder this frame, pop next).
@@ -2057,9 +2114,15 @@ fn upgrade_deferred_assets(state: &mut RenderState, deferred: &[DeferredDecode])
         let Some(entry) = state.assets.get_mut(&d.asset_id) else {
             continue;
         };
-        ensure_asset_uploaded(entry, &mut state.ctx, d.device_w, d.device_h);
-        // Only dirty tiles if the decode actually produced a texture — a malformed
-        // asset stays `None` (placeholder persists) and is retried next frame.
+        // LEVER 3: share the frame's upload budget with the pre-paint pass — once
+        // exhausted, the upload is deferred (placeholder persists, retried next
+        // frame), spreading a big first-paint batch across frames.
+        let remaining = MAX_IMAGE_UPLOADS_PER_FRAME
+            .saturating_sub(crate::metrics::image_uploads_this_frame());
+        ensure_asset_uploaded(entry, &mut state.ctx, d.device_w, d.device_h, remaining);
+        // Only dirty tiles if the upload actually produced a texture — a malformed
+        // asset OR a budget-deferred upload stays `None` (placeholder persists) and
+        // is retried next frame.
         if entry.gpu_texture.is_none() {
             continue;
         }
@@ -2190,34 +2253,93 @@ fn upload_raster(
     (Some(raster.clone()), false)
 }
 
-/// Ensure an asset's GPU texture is resident at the mip mode the 8e.1 GATE wants
-/// for this frame's footprint, decoding + uploading the minimum amount of work
-/// (phase 8b.2 keep-CPU-source contract). `device_w/device_h` is the asset's
-/// LARGEST on-screen draw size in device px across this frame's referencing
-/// visible nodes; `node_downscales_asset(device, native)` is the gate.
-///   * `gpu_texture` present AND its mode already matches the gate → nothing to do.
-///   * `gpu_texture` present but the gate FLIPPED (e.g. zoomed past native) →
-///     re-upload from `cpu_source` at the new mode (cheap — no decode).
+/// Resize a CPU raster to `(target_w, target_h)` device pixels (8e.2
+/// footprint-downscale). Returns `None` (so the caller falls back to uploading
+/// the source as-is) when the target equals the source size OR the scale fails.
+/// `make_scaled` retains the raster (CPU) domain, so the result is still a
+/// non-texture image suitable for `upload_raster`. Linear sampling keeps the
+/// downscaled texture clean before any mip chain is attached on upload.
+fn resize_raster(src: &Image, target_w: u32, target_h: u32) -> Option<Image> {
+    if target_w == 0 || target_h == 0 {
+        return None;
+    }
+    // Already at target — no resize, signal the caller to upload `src` directly.
+    if src.width() as u32 == target_w && src.height() as u32 == target_h {
+        return None;
+    }
+    let info = ImageInfo::new(
+        (target_w as i32, target_h as i32),
+        src.color_type(),
+        src.alpha_type(),
+        src.color_space(),
+    );
+    // Linear-with-mipmaps-disabled cubic-ish downscale: a clean minified raster.
+    let sampling = SamplingOptions::new(FilterMode::Linear, skia_safe::MipmapMode::None);
+    src.make_scaled(&info, sampling)
+}
+
+/// Ensure an asset's GPU texture is resident at the SIZE + mip mode this frame's
+/// footprint wants (8e.2 footprint-downscale + 8e.1 gated mipmaps), decoding +
+/// uploading the minimum work (phase 8b.2 keep-CPU-source contract).
+/// `device_w/device_h` is the asset's LARGEST on-screen draw size in device px
+/// across this frame's referencing visible nodes.
+///
+/// LEVER 1 (8e.2): the GPU texture is uploaded at the DISPLAYED FOOTPRINT, not
+/// the native size — a 4000×3000 photo shown at 200px uploads a ~256² texture
+/// (~0.25MB) instead of ~48MB. The footprint is STEPPED (`upload_target_dim` →
+/// power-of-two ladder) so a continuous zoom re-uploads only on a band crossing,
+/// capped at native (never upscale) and at `MAX_IMAGE_UPLOAD_PX`. `cpu_source`
+/// keeps the FULL native raster so a zoom-in can re-derive a sharper texture.
+///
+///   * `gpu_texture` present AND its uploaded size + mip mode already match this
+///     frame's target → nothing to do (the common steady-state — no re-upload).
+///   * `gpu_texture` present but the target SIZE or mode changed (zoom crossed a
+///     band, or the gate flipped) → re-upload from `cpu_source` resized to the
+///     new target (cheap — no decode).
 ///   * `cpu_source` present, `gpu_texture` gone (an 8b.2 eviction) → RE-UPLOAD at
-///     the gated mode from the retained raster. NO decode.
+///     the target size from the retained raster. NO decode.
 ///   * neither present (first paint) → DECODE once via `from_encoded` (bumps the
-///     decode counter), keep the raster as `cpu_source`, then upload at the gate.
+///     decode counter), keep the FULL raster as `cpu_source`, then upload resized.
 ///
 /// A decode/upload failure leaves `gpu_texture` `None` and is retried next frame
 /// (cheap; a malformed asset never decodes regardless).
+///
+/// LEVER 3 (8e.2 timeslice): `budget_remaining` caps the (re)upload work this
+/// call may do. When this entry NEEDS a (re)upload (first paint, eviction
+/// recovery, or a size/mode change) but `budget_remaining == 0`, the upload is
+/// DEFERRED — the entry's texture state is left untouched (a stale-but-resident
+/// texture keeps painting; a not-yet-resident one paints the placeholder) and
+/// `UploadOutcome::Deferred` is returned so the caller retries it next frame.
+/// A no-op (already resident at the right size) returns `Skipped` and costs no
+/// budget. An actual upload returns `Uploaded` and bumps the frame counter.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum UploadOutcome {
+    /// Already resident at the target size + mode — no work, no budget spent.
+    Skipped,
+    /// A (re)upload was performed this call (decode may or may not have run).
+    Uploaded,
+    /// A (re)upload was needed but the per-frame budget was exhausted — deferred.
+    Deferred,
+}
+
 fn ensure_asset_uploaded(
     entry: &mut AssetEntry,
     ctx: &mut gpu::DirectContext,
     device_w: f32,
     device_h: f32,
-) {
-    // FIRST-PAINT path: decode once (the only `from_encoded` site), keep the
-    // raster CPU-side for cheap re-upload after a future eviction, then upload at
-    // the gate (the native size is now known from the decode).
+    budget_remaining: u32,
+) -> UploadOutcome {
+    // Decode-or-defer is decided by the CALLER (`decode_referenced_assets` defers
+    // first decodes past paint), so here a missing `cpu_source` means this is the
+    // post-paint upgrade decoding for the first time. Decode once (the only
+    // `from_encoded` site), keep the FULL native raster CPU-side for cheap
+    // re-derivation (a zoom-in re-uploads a sharper texture from it) + re-upload
+    // after eviction. The decode itself is NOT budget-gated (the caller already
+    // deferred it off the visible frame); only the UPLOAD work is timesliced.
     if entry.cpu_source.is_none() {
         crate::metrics::bump_image_decodes();
         let Some(decoded) = Image::from_encoded(Data::new_copy(&entry.bytes)) else {
-            return; // malformed — retried next frame
+            return UploadOutcome::Skipped; // malformed — retried next frame
         };
         // The CPU-resident raster: a non-texture copy survives GPU eviction. Falls
         // back to the decoded image itself if the raster copy can't be made.
@@ -2225,29 +2347,63 @@ fn ensure_asset_uploaded(
         entry.cpu_source = Some(raster);
     }
 
-    // The raster is now resident CPU-side; the gate compares this frame's device
-    // footprint against its native pixel size.
+    // The full native raster is resident CPU-side. Compute this frame's stepped
+    // upload target (≈ displayed footprint, capped at native + MAX_IMAGE_UPLOAD_PX)
+    // and the mip gate against the source's native pixel size.
     let src = entry.cpu_source.as_ref().expect("cpu_source just ensured");
+    let native_w = src.width() as u32;
+    let native_h = src.height() as u32;
+    let Some((target_w, target_h)) = crate::render::images::upload_target_dim(
+        device_w, device_h, native_w, native_h,
+    ) else {
+        return UploadOutcome::Skipped; // degenerate 0px source — nothing to upload
+    };
     let want_mip = crate::render::images::node_downscales_asset(
         device_w,
         device_h,
-        src.width() as f32,
-        src.height() as f32,
+        native_w as f32,
+        native_h as f32,
     );
 
-    // Hot texture whose mode already matches the gate → nothing to do.
-    if entry.gpu_texture.is_some() && entry.mipmapped == want_mip {
-        return;
+    // Hot texture whose uploaded SIZE and mip mode already match the target →
+    // nothing to do (the steady-state: pan / within-band zoom never re-uploads).
+    if entry.gpu_texture.is_some()
+        && entry.upload_px == (target_w as i32, target_h as i32)
+        && entry.mipmapped == want_mip
+    {
+        return UploadOutcome::Skipped;
     }
 
-    // (Re)upload at the gated mode — from the retained raster, so a re-upload
-    // after eviction OR a mode flip never re-decodes. The mipmapped flag comes from
-    // whether the upload ACTUALLY attached a mip chain (the clone-fallback path
-    // uploads chainless even with `want_mip`), not from the request (#1 M2).
+    // A (re)upload IS needed. LEVER 3: timeslice — defer when the per-frame upload
+    // budget is exhausted, leaving the existing texture state untouched.
+    if budget_remaining == 0 {
+        return UploadOutcome::Deferred;
+    }
+
+    // (Re)upload at the target size + gated mode — from the retained FULL raster,
+    // resized to the footprint, so a re-upload after eviction / a band crossing /
+    // a mode flip never re-decodes. `resize_raster` returns `None` when the
+    // target == native (an at/above-native 1:1 image), so we upload `src` as-is.
     let src = src.clone();
-    let (texture, mipped) = upload_raster(&src, ctx, want_mip);
+    let resized = resize_raster(&src, target_w, target_h);
+    let upload_src = resized.as_ref().unwrap_or(&src);
+    let (texture, mipped) = upload_raster(upload_src, ctx, want_mip);
+    let uploaded = texture.is_some();
+    entry.upload_px = if uploaded {
+        (upload_src.width(), upload_src.height())
+    } else {
+        (0, 0)
+    };
     entry.gpu_texture = texture;
-    entry.mipmapped = mipped && entry.gpu_texture.is_some();
+    entry.mipmapped = mipped && uploaded;
+    if uploaded {
+        crate::metrics::bump_image_uploads();
+        UploadOutcome::Uploaded
+    } else {
+        // Upload failed (never, given the clone fallback) — treat as deferred so
+        // the caller retries; no budget consumed for a non-upload.
+        UploadOutcome::Deferred
+    }
 }
 
 /// VARIANT-SNAPSHOT PRE-PASS (C.7 + ZOOM-STEPPED 8d.3): walk the pool for
@@ -3614,16 +3770,32 @@ fn evict_any_instances_lru(
 /// `gpu_texture` is dropped (freeing VRAM); `cpu_source` + `bytes` stay, so the
 /// next reference re-uploads via `new_texture_image` with NO re-decode (the
 /// keep-source contract). Frees the texture's estimated VRAM (`px × 4 × 1.33`).
+///
+/// LEVER 2 (8e.2): a VISIBLE image's texture is NEVER a candidate — dropping a
+/// texture a node draws THIS frame just forces an immediate re-upload next frame
+/// (the thrash the profiler caught: evict→re-upload→over-budget→evict, up to a
+/// 2.5s freeze). An asset is protected when it's in the warm set (its node's AABB
+/// overlaps the visible screen) OR it was referenced/uploaded THIS frame
+/// (`last_used == frame_counter` — the interest ring `decode_referenced_assets`
+/// uploads one ring wider than `warm` protects, mirroring the snapshot pools'
+/// this-frame protection). Only truly OFF-SCREEN, not-this-frame assets shed.
 fn evict_cold_images(
     state: &mut RenderState,
     warm: &WarmSet,
     need: usize,
     report: &mut EvictionReport,
 ) -> usize {
+    let frame = state.frame_counter;
     let mut cold: Vec<(u32, u64)> = state
         .assets
         .iter()
-        .filter(|(id, e)| e.gpu_texture.is_some() && !warm.warm_assets.contains(*id))
+        .filter(|(id, e)| {
+            e.gpu_texture.is_some()
+                && !warm.warm_assets.contains(*id)
+                // This-frame protection: an asset referenced/uploaded this frame
+                // is immediately re-needed — never evict it (the thrash guard).
+                && e.last_used != frame
+        })
         .map(|(id, e)| (*id, e.last_used))
         .collect();
     cold.sort_by_key(|&(_, last_used)| last_used); // oldest first
@@ -4034,6 +4206,7 @@ mod rgba_asset_tests {
             cpu_source,
             gpu_texture: None,
             mipmapped: false,
+            upload_px: (0, 0),
             last_used: 0,
         };
         // cpu_source present → the `from_encoded` decode branch is unreachable.

@@ -83,6 +83,12 @@ pub struct FrameMetrics {
     pub reindex_active: u8,
     /// Image-asset decodes performed in the decode pre-pass this frame.
     pub image_decodes: u32,
+    /// Image-asset GPU-texture (re)uploads performed this frame (8e.2 Lever 3).
+    /// Gated by `MAX_IMAGE_UPLOADS_PER_FRAME` so a pathological batch (a fast
+    /// pan over many heavy images) spreads its uploads across frames instead of
+    /// freezing one frame for seconds. Distinct from `image_decodes` — a
+    /// re-upload after eviction / a zoom-band crossing uploads WITHOUT decoding.
+    pub image_uploads: u32,
     /// Wall-clock microseconds spent in `apply_deltas` since the last frame
     /// reset. Measured with the injected `Clock` (native `Instant`, wasm
     /// `emscripten_get_now`). Accumulates across every `apply_deltas` between two
@@ -148,6 +154,7 @@ thread_local! {
         paint_walk_nodes: 0,
         reindex_active: 0,
         image_decodes: 0,
+        image_uploads: 0,
         delta_apply_us: 0,
         reindex_us: 0,
         decode_us: 0,
@@ -318,6 +325,17 @@ pub fn bump_evictions() {
 /// Add one decode to `image_decodes` (called per decode in the asset pre-pass).
 pub fn bump_image_decodes() {
     with_metrics(|m| m.image_decodes = m.image_decodes.saturating_add(1));
+}
+
+/// Add one GPU-texture (re)upload to `image_uploads` (8e.2 Lever 3 — bumped per
+/// ACTUAL upload, the per-frame budget gates on this).
+pub fn bump_image_uploads() {
+    with_metrics(|m| m.image_uploads = m.image_uploads.saturating_add(1));
+}
+
+/// The image (re)uploads counted so far this frame (8e.2 Lever 3 budget gate).
+pub fn image_uploads_this_frame() -> u32 {
+    frame_metrics().image_uploads
 }
 
 #[cfg(test)]

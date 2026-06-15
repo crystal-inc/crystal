@@ -116,9 +116,10 @@ fn image_section(asset_id: u32) -> Vec<u8> {
 }
 
 /// A BULK delta carrying `N_IMAGES` image nodes laid out in a column down the
-/// world: node `i` at `(0, i × 600)`, 256×256, referencing asset id `i`. Only the
-/// top few fall inside the 512² viewport at the origin; the rest are off-screen
-/// cold candidates.
+/// world: node `i` at `(0, i × 600)`, `ASSET_PX`-square (AT NATIVE — so the 8e.2
+/// footprint-downscale uploads them FULL-SIZE, preserving the eviction stress
+/// this test forces), referencing asset id `i`. Only the top few fall inside the
+/// 512² viewport at the origin; the rest are off-screen cold candidates.
 fn many_images_scene() -> Vec<u8> {
     let mut buf = Vec::new();
     buf.extend_from_slice(&DELTA_MAGIC_BYTES);
@@ -129,7 +130,9 @@ fn many_images_scene() -> Vec<u8> {
     for i in 0..N_IMAGES {
         let id = i + 1; // ids number from 1
         let y = (i as f32) * 600.0;
-        let core = image_core(id, 0.0, y, 256.0, 256.0);
+        // ASSET_PX box at scale 1 → device footprint == native → full-size upload
+        // (the footprint-downscale lever is a no-op here, so eviction still fires).
+        let core = image_core(id, 0.0, y, ASSET_PX as f32, ASSET_PX as f32);
         let section = image_section(id);
         // record tag: op + pad×3 + bodyLen
         buf.push(OP_UPSERT);

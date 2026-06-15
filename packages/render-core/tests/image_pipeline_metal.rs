@@ -186,23 +186,32 @@ fn mipmap_gate_mips_downscaled_and_not_at_native() {
         "an at/above-native image (200px asset in a 300px box) must upload PLAIN (no mip chain)"
     );
 
-    eprintln!(
-        "{{\"event\":\"mipmap_gate\",\"asset_px\":{},\"downscaled_resource_bytes\":{},\"at_native_resource_bytes\":{},\"image_vram_saved_bytes\":{}}}",
-        ASSET_PX,
-        downscaled_vram,
-        at_native_vram,
-        downscaled_vram.saturating_sub(at_native_vram),
-    );
-
-    // The plain (at-native) texture skips the +1/3 mip chain, so the at-native
-    // state's image VRAM is strictly lower than the mipmapped one. The image is
-    // the only asset, so the total resource bytes carry the saving (tiles are the
-    // same 512² surface in both, modulo the same scene → same tile count).
+    // The mip OVERHEAD (+1/3) is verified like-for-like on each texture's own
+    // upload size (8e.2 footprint-downscale means the two assets no longer upload
+    // at the SAME size — the downscaled one is now SMALLER too, so a raw
+    // cross-state VRAM compare would conflate two savings). For each, derive the
+    // expected per-texel estimate from its actual uploaded dims and assert the
+    // mipmapped one carries the +1/3 while the plain one does not.
+    let (mw, mh) = state.asset_upload_px(1);
+    let (pw, ph) = state2.asset_upload_px(1);
+    let mip_texels = (mw as usize) * (mh as usize) * 4;
+    let plain_texels = (pw as usize) * (ph as usize) * 4;
     let image_est_mip = state.vram_report().image_est;
     let image_est_plain = state2.vram_report().image_est;
-    assert!(
-        image_est_plain < image_est_mip,
-        "at-native image VRAM ({image_est_plain}) must be < mipmapped ({image_est_mip}) — the gated −1/3 saving"
+    eprintln!(
+        "{{\"event\":\"mipmap_gate\",\"asset_px\":{},\"downscaled_resource_bytes\":{},\"at_native_resource_bytes\":{},\"mip_upload_px\":[{mw},{mh}],\"plain_upload_px\":[{pw},{ph}],\"image_est_mip\":{image_est_mip},\"image_est_plain\":{image_est_plain}}}",
+        ASSET_PX, downscaled_vram, at_native_vram,
+    );
+    // Mipmapped texture's VRAM share = texels × 4/3 (the +1/3 mip chain).
+    assert_eq!(
+        image_est_mip,
+        mip_texels + mip_texels / 3,
+        "mipmapped image VRAM carries the +1/3 mip chain"
+    );
+    // Plain texture's VRAM share = exactly its texels (no mip chain).
+    assert_eq!(
+        image_est_plain, plain_texels,
+        "at-native image VRAM is plain (no +1/3 mip overhead — the gated saving)"
     );
 }
 
@@ -254,5 +263,122 @@ fn placeholder_first_frame_then_real_image_pops_next_frame() {
     );
     eprintln!(
         "{{\"event\":\"placeholder_pop\",\"frame1_pixel\":{px1:?},\"frame2_pixel\":{px2:?},\"frame1_decodes\":{decodes_frame1},\"frame2_decodes\":{decodes_frame2}}}"
+    );
+}
+
+/// (3 — Lever 1) FOOTPRINT DOWNSCALE: a 200px-native asset drawn into a small
+/// 50×50 box uploads a SMALL texture (≈ the displayed footprint, stepped), NOT
+/// the full 200×200 native — the core VRAM lever. Asserts the uploaded dims are
+/// well below native AND the image VRAM is a fraction of a full-size upload.
+#[test]
+fn upload_downscales_a_large_asset_to_its_small_footprint() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("footprint_downscale: no system-default Metal device — skipping");
+        return;
+    };
+    let mut state = RenderState::new(ctx, screen, viewport());
+
+    // 200px asset drawn 1:1 INTO a 50×50 box at scale 1 → device footprint 50.
+    state.register_asset(1, solid_png(Color::from_rgb(0, 200, 0)));
+    state.apply_deltas(&one_image_scene(10, 20.0, 20.0, 50.0, 50.0, 1));
+    // Frame 1 defers the decode (placeholder); frame 2 decodes + uploads resized.
+    render_once(&mut state);
+    render_once(&mut state);
+
+    let (uw, uh) = state.asset_upload_px(1);
+    let (nw, nh) = state.asset_native_px(1);
+    // The native source is retained full-size (for a future zoom-in re-derive)…
+    assert_eq!((nw, nh), (ASSET_PX, ASSET_PX), "native source kept full-size");
+    // …but the GPU texture is uploaded at ≈ the displayed footprint (50 → step 64),
+    // FAR below native (200). This is THE Lever-1 assertion: dims ≈ footprint.
+    assert!(
+        uw <= 64 && uh <= 64,
+        "uploaded texture ≈ footprint (≤64), not native — got {uw}×{uh}"
+    );
+    assert!(uw < nw && uh < nh, "uploaded smaller than native: {uw}×{uh} vs {nw}×{nh}");
+
+    // VRAM: the image's attributed share is the small texture, a fraction of the
+    // full-size ~200²×4 ≈ 160KB it would otherwise hold.
+    let image_est = state.vram_report().image_est;
+    let full_size_est = (ASSET_PX as usize) * (ASSET_PX as usize) * 4;
+    assert!(
+        image_est < full_size_est / 4,
+        "footprint upload cuts image VRAM to a fraction: {image_est} vs full {full_size_est}"
+    );
+    eprintln!(
+        "{{\"event\":\"footprint_downscale\",\"native_px\":[{nw},{nh}],\"upload_px\":[{uw},{uh}],\"image_est\":{image_est},\"full_size_est\":{full_size_est}}}"
+    );
+}
+
+/// (3 — Lever 3) UPLOAD TIMESLICE: a single frame newly referencing MANY heavy
+/// never-decoded images caps its (re)uploads at `MAX_IMAGE_UPLOADS_PER_FRAME` —
+/// the rest defer to later frames (placeholder meanwhile), so one frame can never
+/// freeze on a pathological batch. Renders repeatedly and asserts NO frame ever
+/// exceeds the budget, and that the working set fully resolves across frames.
+#[test]
+fn per_frame_image_uploads_are_capped_by_the_budget() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("upload_timeslice: no system-default Metal device — skipping");
+        return;
+    };
+    let mut state = RenderState::new(ctx, screen, viewport());
+
+    // Pack MANY small images all inside the viewport so every one is visible the
+    // first frame → all need a first upload at once (the batch the budget spreads).
+    const N: u32 = 30;
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&render_core::delta::generated_layout_v2::DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&N.to_le_bytes());
+    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    for i in 0..N {
+        let id = i + 1;
+        // A grid inside the 512² viewport: 6 cols × 5 rows of 40px boxes.
+        let col = (i % 6) as f32;
+        let row = (i / 6) as f32;
+        let core = image_core(id, col * 60.0 + 5.0, row * 60.0 + 5.0, 40.0, 40.0);
+        let section = image_section(id);
+        buf.push(OP_UPSERT);
+        buf.extend_from_slice(&[0u8; 3]);
+        buf.extend_from_slice(&((UPSERT_CORE_SIZE + section.len()) as u32).to_le_bytes());
+        buf.extend_from_slice(&core);
+        buf.extend_from_slice(&section);
+        // Distinct color per asset so they're real distinct textures.
+        state.register_asset(id, solid_png(Color::from_rgb((10 + i * 5) as u8, 180, 60)));
+    }
+    state.apply_deltas(&buf);
+
+    // Render up to many frames; each frame's image_uploads must stay ≤ the budget,
+    // and the whole working set must resolve (all textures resident) within a
+    // bounded number of frames (the timeslice drains over frames).
+    let budget = render_core::render::MAX_IMAGE_UPLOADS_PER_FRAME;
+    let mut max_uploads_seen = 0u32;
+    let mut frames_to_resolve = 0;
+    for f in 0..20 {
+        render_once(&mut state);
+        let uploaded = frame_metrics().image_uploads;
+        max_uploads_seen = max_uploads_seen.max(uploaded);
+        assert!(
+            uploaded <= budget,
+            "frame {f}: image_uploads {uploaded} must not exceed the budget {budget}"
+        );
+        if state.resident_image_textures() == N as usize {
+            frames_to_resolve = f + 1;
+            break;
+        }
+    }
+    assert!(
+        state.resident_image_textures() == N as usize,
+        "the full {N}-image working set resolved across frames (timeslice drained)"
+    );
+    // With N=30 and a budget of 8, it takes at least ceil(30/8)=4 paint frames
+    // (each first-decode also needs a following frame to pop) — so MORE than one
+    // frame did the work (proving the spread), never all in one.
+    assert!(
+        frames_to_resolve > 1,
+        "the batch spread across multiple frames (not one freeze), took {frames_to_resolve}"
+    );
+    eprintln!(
+        "{{\"event\":\"upload_timeslice\",\"n_images\":{N},\"budget\":{budget},\"max_uploads_per_frame\":{max_uploads_seen},\"frames_to_resolve\":{frames_to_resolve}}}"
     );
 }
