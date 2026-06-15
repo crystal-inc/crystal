@@ -17,6 +17,10 @@ import { onFontRegistered, getAllRegistered } from '../shapes/text/harfbuzzjs/fo
 import { onAssetRegistered, getAllRegisteredAssets } from './assetRegistry';
 import { decodeToRgba, isOffThreadDecodeAvailable } from './decodeImageBitmap';
 import {
+  reportImageDecodeEnqueued,
+  reportImageDecodeComplete,
+} from './renderInstrumentation';
+import {
   createRenderCoreReadbackChannel,
   type RenderCoreReadbackExports,
 } from './ReadbackChannel';
@@ -109,11 +113,35 @@ export interface RenderCoreHandle {
 }
 
 /**
+ * The TS-ENGINE per-stage timing (ms) the shell measures around its own per-frame
+ * work — the costs the render-core read-back can't see because they happen in JS
+ * BEFORE (and the chrome/presence pushes around) the wasm `render()` call. The
+ * profiler v2 uses these to split the rAF frame budget into `wasm render` (the
+ * read-back's `totalFrameUs`), `ts engine` (Σ of these), and the unexplained
+ * `browser/other` gap (`dt − wasm − ts`). Measured with `performance.now()`.
+ */
+export interface TsEngineTiming {
+  /** Serializing the scene delta (`serializeBulk` / `serializeIncremental`). */
+  serializeMs: number;
+  /** Pushing the camera (`set_viewport`). */
+  viewportMs: number;
+  /** Building + encoding the screen-space chrome (`ChromeProducer` + `set_chrome`). */
+  chromeMs: number;
+  /** Pushing presence gesture overlays (`PresenceModifierBridge.apply`). */
+  presenceMs: number;
+  /** Pushing the canvas background (`set_background`). */
+  backgroundMs: number;
+  /** Σ of the above — the whole TS-engine frame cost (excludes `core.render`). */
+  totalMs: number;
+}
+
+/**
  * One per-frame metrics sample handed to a registered {@link FrameMetricsSink}.
- * The render-core snapshot plus the two JS-side timings the dev-tools profiler
- * needs but render-core can't know: the `performance.now()` timestamp the frame
- * was sampled at, and the rAF inter-frame delta (ms) since the previous emitted
- * frame (`0` for the first). DEV-tools only; never read in production.
+ * The render-core snapshot plus the JS-side timings the dev-tools profiler needs
+ * but render-core can't know: the `performance.now()` timestamp the frame was
+ * sampled at, the rAF inter-frame delta (ms) since the previous emitted frame
+ * (`0` for the first), and the {@link TsEngineTiming} per-stage split of the
+ * shell's own per-frame work. DEV-tools only; never read in production.
  */
 export interface FrameMetricsSample {
   /** render-core's decoded last-frame snapshot (counters + per-pass µs + VRAM). */
@@ -122,6 +150,8 @@ export interface FrameMetricsSample {
   timestampMs: number;
   /** Inter-frame delta since the previous emitted sample (ms; `0` on the first). */
   deltaMs: number;
+  /** The TS-engine per-stage timings measured around this frame's shell work. */
+  tsEngine: TsEngineTiming;
 }
 
 /** A registered per-frame metrics consumer (the dev-tools profiler overlay). */
@@ -143,6 +173,16 @@ const RENDER_BUDGET_MS = 16;
  * within this many drives is itself a finding (the method reports `drained=false`).
  */
 const SETTLE_MAX_FRAMES = 240;
+
+/** The all-zero TS-engine timing — the baseline before the first metrics frame. */
+const ZERO_TS_ENGINE_TIMING: TsEngineTiming = {
+  serializeMs: 0,
+  viewportMs: 0,
+  chromeMs: 0,
+  presenceMs: 0,
+  backgroundMs: 0,
+  totalMs: 0,
+};
 
 /**
  * FORKED render-on-demand engine that drives `@repo/render-core` (Skia/Rust/WASM)
@@ -213,6 +253,13 @@ export class RenderCoreCanvasEngine {
   private frameMetricsSink: FrameMetricsSink | null = null;
   /** `performance.now()` of the previous emitted metrics frame (for the delta). */
   private lastMetricsTimestamp = 0;
+  /**
+   * The TS-engine per-stage timing captured by the LAST `pushAndRender` (the
+   * profiler's frame-budget split). Written only while a metrics sink is set
+   * (zero-cost otherwise — `pushAndRender` skips the `performance.now()` calls).
+   * Read by `emitFrameMetrics` right after the render returns.
+   */
+  private lastTsEngineTiming: TsEngineTiming = ZERO_TS_ENGINE_TIMING;
 
   readonly systems = new SystemLayer();
   readonly interactions = new InteractionLayer();
@@ -481,7 +528,11 @@ export class RenderCoreCanvasEngine {
 
     // Web fast path: decode off-thread, push raw RGBA (no render-thread decode).
     if (this.core.registerAssetRgba && isOffThreadDecodeAvailable()) {
+      // Instrument the off-thread image-decode lane (profiler thread view).
+      reportImageDecodeEnqueued();
+      const decodeStart = performance.now();
       const decoded = await decodeToRgba(bytes);
+      reportImageDecodeComplete(performance.now() - decodeStart);
       // The engine may have been torn down / re-bound while the decode ran.
       if (this.destroyed || !this.core) return;
       if (decoded) {
@@ -710,7 +761,7 @@ export class RenderCoreCanvasEngine {
     const timestampMs = performance.now();
     const deltaMs = this.lastMetricsTimestamp > 0 ? timestampMs - this.lastMetricsTimestamp : 0;
     this.lastMetricsTimestamp = timestampMs;
-    sink({ snapshot, timestampMs, deltaMs });
+    sink({ snapshot, timestampMs, deltaMs, tsEngine: this.lastTsEngineTiming });
   }
 
   /**
@@ -728,18 +779,28 @@ export class RenderCoreCanvasEngine {
     const serializer = this.serializer;
     if (!core || !serializer || !this.context) return -1;
 
+    // DEV-tools profiler: time each TS-engine stage only when a metrics sink is
+    // registered — production / no-overlay sessions skip every `performance.now()`
+    // and write the zero timing once. `mark()` returns the current high-res clock
+    // when timing is on, else `0` (the deltas collapse to 0). This keeps the live
+    // render hot path free of the profiler when nobody's watching.
+    const timing = this.frameMetricsSink !== null;
+    const mark = (): number => (timing ? performance.now() : 0);
+
     // ── Scene delta ──────────────────────────────────────────────────────────
     // A bulk re-seed on the first frame / page switch / restore; otherwise the
     // incremental dirty-pull (overlay-aware inside the serializer). `changedNodeIds`
     // is the `DirtyTracker`'s already-flushed set (the live loop owns the drain);
     // when absent (the `settleToFull` capture drive), the serializer drains the
     // graph itself.
+    const t0 = mark();
     if (this.needsBulk) {
       core.applyDeltas(serializer.serializeBulk());
       this.needsBulk = false;
     } else {
       core.applyDeltas(serializer.serializeIncremental(changedNodeIds));
     }
+    const t1 = mark();
 
     // ── Viewport ─────────────────────────────────────────────────────────────
     // The ViewportManager system pushes the camera via this engine's render-core
@@ -748,20 +809,42 @@ export class RenderCoreCanvasEngine {
     // drain frame (empty dirty, corePartialPending) where systems didn't run, so
     // the camera is always current for the timesliced continuation.
     this.pushViewport();
+    const t2 = mark();
 
     // ── Chrome ───────────────────────────────────────────────────────────────
     if (this.chromeProducer) {
       core.setChrome(this.chromeProducer.serialize());
     }
+    const t3 = mark();
 
     // ── Presence (gesture overlays) ──────────────────────────────────────────
     if (this.bridge) {
       this.bridge.apply(this.context.presence.getLocalPresence());
     }
+    const t4 = mark();
 
     // ── Background ───────────────────────────────────────────────────────────
     const { background, dotColor, backgroundPattern } = this.context.state.getTheme();
     core.setBackground(background, dotColor, backgroundPattern === 'plain' ? 1 : 0);
+    const t5 = mark();
+
+    // Capture the per-stage TS-engine timing for the profiler's frame-budget
+    // split. `emitFrameMetrics` reads it right after `core.render` returns.
+    if (timing) {
+      const serializeMs = t1 - t0;
+      const viewportMs = t2 - t1;
+      const chromeMs = t3 - t2;
+      const presenceMs = t4 - t3;
+      const backgroundMs = t5 - t4;
+      this.lastTsEngineTiming = {
+        serializeMs,
+        viewportMs,
+        chromeMs,
+        presenceMs,
+        backgroundMs,
+        totalMs: serializeMs + viewportMs + chromeMs + presenceMs + backgroundMs,
+      };
+    }
 
     // ── Render ───────────────────────────────────────────────────────────────
     return core.render(now, RENDER_BUDGET_MS);
