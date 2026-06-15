@@ -43,6 +43,7 @@ import {
 } from './encodeSections';
 import { flattenTextDoc } from './flattenTextDoc';
 import { mergedEntries } from './mergeLocalScene';
+import { ensureAssetLoaded } from './assetRegistry';
 
 /** REORDER body header: parent u32 + child count u32. */
 const REORDER_BODY_HEADER_SIZE = 8;
@@ -193,6 +194,23 @@ export class DeltaSerializerV2 {
    */
   resolveFontId(family: string, weight: number, italic: boolean): number {
     return this.fontIdFor(family, weight, italic);
+  }
+
+  /**
+   * Resolve (assigning on first sight) the wire assetId for an image `src` — the
+   * SAME id `assetIdFor` writes into every image section of that src. The
+   * serializer is the SOURCE OF TRUTH for the wire id, so the asset PUSH
+   * (`register_asset`) must register the bytes under THIS id: the Rust mirror
+   * resolves an image node's bitmap by `asset_id` (see `render/images.rs`), so a
+   * node's image paints only when the push used the id this method returns.
+   *
+   * Idempotent — the same src always returns the same id within a serializer
+   * instance (the intern map is NOT reset by a bulk). Mirrors `resolveFontId`'s
+   * role for fonts: external code (the engine's asset-push) drives this to stay
+   * in lockstep with what the serializer writes on the wire.
+   */
+  resolveAssetId(src: string): number {
+    return this.assetIdFor(src);
   }
 
   /** Intern a node id, assigning a fresh monotonic u32 on first sight. */
@@ -858,12 +876,22 @@ export class DeltaSerializerV2 {
     return this.intern(variantId);
   }
 
-  /** Intern an image src, assigning a fresh monotonic asset id on first sight. */
+  /**
+   * Intern an image src, assigning a fresh monotonic asset id on first sight.
+   * On first sight ALSO kicks off the asset's byte load (fire-and-forget,
+   * coalesced + idempotent in the registry) so the bytes land on the SEPARATE
+   * asset channel — the wire carries only this id. The engine's `installAssetPush`
+   * forwards the registered bytes under `resolveAssetId(src)` (== this id), and
+   * re-paints off the placeholder when they arrive. Standalone callers (tests)
+   * that never wire the push simply never have a registered asset — the load is
+   * best-effort and never throws into the serialize path.
+   */
   private assetIdFor(src: string): number {
     const existing = this.assetIds.get(src);
     if (existing !== undefined) return existing;
     const id = this.nextAssetId++;
     this.assetIds.set(src, id);
+    void ensureAssetLoaded(src);
     return id;
   }
 

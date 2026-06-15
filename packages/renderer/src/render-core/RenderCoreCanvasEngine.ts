@@ -14,6 +14,7 @@ import { DeltaSerializerV2 } from './DeltaSerializerV2';
 import { createPresenceModifierBridge, type PresenceModifierBridge } from './PresenceModifierBridge';
 import { ChromeProducer } from './ChromeProducer';
 import { onFontRegistered, getAllRegistered } from '../shapes/text/harfbuzzjs/fontRegistry';
+import { onAssetRegistered, getAllRegisteredAssets } from './assetRegistry';
 import {
   createRenderCoreReadbackChannel,
   type RenderCoreReadbackExports,
@@ -66,6 +67,14 @@ export interface RenderCoreHandle {
     bytes: Uint8Array,
     opts: { weight: number; italic: boolean; isFallback?: boolean; isEmoji?: boolean },
   ): void;
+  /**
+   * Register an image asset's ENCODED bytes (PNG/JPEG/…) under the serializer's
+   * `assetId` (the asset channel — bytes do NOT travel in the scene delta, only
+   * the id). The core copies the bytes off the heap and lazily decodes them at
+   * first paint; re-registering an id replaces it (stale-asset recovery). Keyed
+   * on the SAME id the wire emits (`serializer.resolveAssetId(src)`).
+   */
+  registerAsset(assetId: number, bytes: Uint8Array): void;
   /** `true` between a context loss and a successful restore (render() no-ops). */
   isContextLost(): boolean;
   /**
@@ -154,6 +163,8 @@ export class RenderCoreCanvasEngine {
   private needsBulk = true;
   /** Detaches the onFontRegistered listener that pushes faces to render-core. */
   private disposeFontPush: (() => void) | null = null;
+  /** Detaches the onAssetRegistered listener that pushes asset bytes to render-core. */
+  private disposeAssetPush: (() => void) | null = null;
 
   readonly systems = new SystemLayer();
   readonly interactions = new InteractionLayer();
@@ -186,6 +197,11 @@ export class RenderCoreCanvasEngine {
     // viewport push next frame re-syncs screen size).
     this.resizeObserver = new ResizeObserver(() => {
       if (!this.canvas || this.destroyed) return;
+      // Re-read the device pixel ratio each resize (A#4): a monitor move between
+      // displays of different density, or a browser-zoom change, alters the dpr
+      // WITHOUT changing the CSS size — the backing store + the camera's device
+      // dims must follow it, not the once-at-init value.
+      this.dpr = window.devicePixelRatio || 1;
       const w = Math.round(container.clientWidth * this.dpr);
       const h = Math.round(container.clientHeight * this.dpr);
       if (this.canvas.width !== w || this.canvas.height !== h) {
@@ -303,6 +319,11 @@ export class RenderCoreCanvasEngine {
     // under the dead id space). Detach the old one first.
     this.disposeFontPush?.();
     this.disposeFontPush = this.installFontPush(serializer);
+    // Asset push: the twin of the font push for image bytes. A fresh serializer
+    // means a fresh assetId space, so re-register every loaded asset under THIS
+    // serializer's ids + keep pushing as more load. Detach the old listener first.
+    this.disposeAssetPush?.();
+    this.disposeAssetPush = this.installAssetPush(serializer);
     // Register the read-back text-layout source against THIS serializer's
     // interned-id space (9d.2). A fresh serializer means fresh ids, so the
     // source must rebind on every page switch — same lifecycle as the font push.
@@ -329,15 +350,64 @@ export class RenderCoreCanvasEngine {
    * never resolves to the bundled-Inter literal aliases).
    */
   private installFontPush(serializer: DeltaSerializerV2): () => void {
-    const push = (family: string, weight: number, italic: boolean, buffer: ArrayBuffer): void => {
-      if (!this.core) return;
-      const id = serializer.resolveFontId(family, weight, italic);
-      this.core.registerFont(id, new Uint8Array(buffer), { weight, italic });
-    };
-    for (const entry of getAllRegistered()) {
-      push(entry.family, entry.weight, entry.italic, entry.buffer);
+    // Push EVERY already-loaded face now (factored so the GL-restore re-push
+    // can reuse it — the fresh RenderState has an empty font pool).
+    this.pushAllFonts(serializer);
+    return onFontRegistered((entry) => this.pushFont(serializer, entry));
+  }
+
+  /** Push every face currently in the font registry under `serializer`'s ids. */
+  private pushAllFonts(serializer: DeltaSerializerV2): void {
+    for (const entry of getAllRegistered()) this.pushFont(serializer, entry);
+  }
+
+  /** Push one font face's bytes under `serializer`'s wire fontId. */
+  private pushFont(
+    serializer: DeltaSerializerV2,
+    entry: { family: string; weight: number; italic: boolean; buffer: ArrayBuffer },
+  ): void {
+    if (!this.core) return;
+    const id = serializer.resolveFontId(entry.family, entry.weight, entry.italic);
+    this.core.registerFont(id, new Uint8Array(entry.buffer), {
+      weight: entry.weight,
+      italic: entry.italic,
+    });
+  }
+
+  /**
+   * The ASSET-byte twin of {@link installFontPush}. Push every image asset's
+   * encoded bytes into render-core under `serializer`'s wire assetId (the asset
+   * channel — bytes don't travel in the scene delta), then keep pushing as more
+   * assets load. The serializer is the source of truth for the id
+   * (`resolveAssetId`), keyed by the image node's `src` — the SAME value the
+   * wire interns (`assetIdFor`) — so the push + the wire stay in lockstep. Each
+   * push `markDirty()`s so the image node repaints off its placeholder (the
+   * bytes arrive async, often after the render-on-demand loop slept). Returns a
+   * disposer detaching the `onAssetRegistered` listener. Without this, every
+   * image node renders as render-core's placeholder (the assetId resolves to no
+   * registered bitmap).
+   */
+  private installAssetPush(serializer: DeltaSerializerV2): () => void {
+    this.pushAllAssets(serializer);
+    return onAssetRegistered((entry) => {
+      this.pushAsset(serializer, entry.src, entry.bytes);
+      // The bytes arrived outside a frame — wake the loop so the image node
+      // repaints off the placeholder (mirrors the font push's reflow kick).
+      this.markDirty();
+    });
+  }
+
+  /** Push every asset currently in the asset registry under `serializer`'s ids. */
+  private pushAllAssets(serializer: DeltaSerializerV2): void {
+    for (const entry of getAllRegisteredAssets()) {
+      this.pushAsset(serializer, entry.src, entry.bytes);
     }
-    return onFontRegistered((entry) => push(entry.family, entry.weight, entry.italic, entry.buffer));
+  }
+
+  /** Push one asset's bytes under `serializer`'s wire assetId for its src. */
+  private pushAsset(serializer: DeltaSerializerV2, src: string, bytes: Uint8Array): void {
+    if (!this.core) return;
+    this.core.registerAsset(serializer.resolveAssetId(src), bytes);
   }
 
   /**
@@ -668,6 +738,15 @@ export class RenderCoreCanvasEngine {
    */
   public reapplyAfterRestore(): void {
     this.needsBulk = true;
+    // `reinit_gl` dropped the Rust RenderState — its font + asset GPU pools are
+    // EMPTY. The bulk re-apply re-seeds the scene mirror, but the font/asset
+    // bytes travel on their OWN channels (not the delta), so they must be
+    // re-pushed explicitly or text renders in the fallback face + images vanish
+    // until the next page switch re-runs `bindGraph`. Re-push BOTH now.
+    if (this.serializer) {
+      this.pushAllFonts(this.serializer);
+      this.pushAllAssets(this.serializer);
+    }
     this.markDirty();
   }
 
@@ -707,6 +786,8 @@ export class RenderCoreCanvasEngine {
 
     this.disposeFontPush?.();
     this.disposeFontPush = null;
+    this.disposeAssetPush?.();
+    this.disposeAssetPush = null;
     // Drop the read-back text-layout source so the editor/auto-resize fall back
     // to in-thread once this render-core engine is gone (9d.2).
     setActiveTextLayoutSource(null);

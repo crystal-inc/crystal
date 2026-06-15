@@ -46,9 +46,24 @@ declare global {
       viewport: () => { x: number; y: number; scale: number };
       resetViewport: () => void;
       activeTool: () => { tool: string; subTool: string | undefined };
+      insertImage: (
+        src: string,
+        box: { x: number; y: number; width: number; height: number },
+      ) => Promise<string | null>;
+      samplePixel: (
+        x: number,
+        y: number,
+      ) => { r: number; g: number; b: number; a: number } | null;
+      settleRender: () => boolean;
     };
   }
 }
+
+// A 4×4 solid-red (220,30,30) PNG data URL — distinct from both the light
+// background (~0xf5f5f5) and the image placeholder (0xE8E8E8 / gray), so a
+// sampled pixel proves the real bitmap painted (not a placeholder, not the bg).
+const RED_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGO4IycHRwzEcQDTIxGBFNCZswAAAABJRU5ErkJggg==';
 
 interface EditorHandle {
   /** Canvas top-left in viewport coords + size. */
@@ -293,6 +308,60 @@ test.describe('render-core editor — committing gestures', () => {
       })
       .toContain('hello');
     await page.screenshot({ path: join(SHOT_DIR, 'text.png') });
+  });
+
+  test('image: an inserted image node paints its real bitmap (not a placeholder)', async ({
+    page,
+  }) => {
+    const ed = await openEditor(page);
+    const dpr = await page.evaluate(() => window.devicePixelRatio || 1);
+
+    // Place the image at a world box whose CENTER maps to the safe-zone center
+    // (vp reset → scale 1, pan 0, so screen = canvas-origin + world). The safe
+    // zone is clear of panels, so the sampled pixel is render-core content.
+    const worldCx = (ed.safe.cx - ed.box.x - ed.vp.x) / ed.vp.scale;
+    const worldCy = (ed.safe.cy - ed.box.y - ed.vp.y) / ed.vp.scale;
+    const W = 120;
+    const H = 120;
+    const box = { x: worldCx - W / 2, y: worldCy - H / 2, width: W, height: H };
+
+    const before = await nodeCount(page);
+    const id = await page.evaluate(
+      ([src, b]) => window.__designerDebug!.insertImage(src as string, b as { x: number; y: number; width: number; height: number }),
+      [RED_PNG, box] as const,
+    );
+    expect(id).toBeTruthy();
+    await expect.poll(() => nodeCount(page)).toBe(before + 1);
+
+    // The asset bytes decode + upload + paint asynchronously. Poll the center
+    // device pixel until it reads the red bitmap (it starts as a placeholder).
+    const devX = Math.round((ed.safe.cx - ed.box.x) * dpr);
+    const devY = Math.round((ed.safe.cy - ed.box.y) * dpr);
+
+    await expect
+      .poll(
+        async () => {
+          const px = await page.evaluate(
+            ([x, y]) => {
+              // Force a fresh painted frame (the GL surface doesn't preserve the
+              // drawing buffer), THEN read the pixel off the Skia surface.
+              window.__designerDebug!.settleRender();
+              return window.__designerDebug!.samplePixel(x as number, y as number);
+            },
+            [devX, devY] as const,
+          );
+          if (!px) return 'no-sample';
+          // Red bitmap: r dominant, distinctly NOT the light bg (~245) and NOT
+          // the gray placeholder (~232 on every channel).
+          const isReddish = px.r > 120 && px.g < 120 && px.b < 120;
+          const isBackground = px.r > 200 && px.g > 200 && px.b > 200;
+          return isReddish && !isBackground ? 'red' : `other:${px.r},${px.g},${px.b}`;
+        },
+        { timeout: 15_000 },
+      )
+      .toBe('red');
+
+    await page.screenshot({ path: join(SHOT_DIR, 'image.png') });
   });
 
   test('pen: pen tool clicks create a path node', async ({ page }) => {

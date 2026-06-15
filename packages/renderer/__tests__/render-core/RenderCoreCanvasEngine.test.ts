@@ -4,6 +4,10 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import { RenderCoreCanvasEngine, type RenderCoreHandle } from '../../src/render-core/RenderCoreCanvasEngine';
+import {
+  registerAsset,
+  clearAssetRegistry,
+} from '../../src/render-core/assetRegistry';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import { ViewportManager } from '../../src/systems/ViewportManager';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
@@ -62,6 +66,7 @@ function recordingCore(renderCodes?: number[]): {
     setModifierBox: () => {},
     setModifierCorner: () => {},
     registerFont: () => {},
+    registerAsset: () => {},
     cleanModifiers: () => calls.push({ kind: 'cleanModifiers' }),
     render: (_now, budget) => {
       calls.push({ kind: 'render', budget });
@@ -176,6 +181,7 @@ function flushFrames(n = 1): void {
 }
 
 beforeEach(() => {
+  clearAssetRegistry();
   rafQueue = [];
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
     rafQueue.push(cb);
@@ -571,6 +577,7 @@ describe('RenderCoreCanvasEngine', () => {
         setModifierBox: () => {},
         setModifierCorner: () => {},
         registerFont: () => {},
+        registerAsset: () => {},
         cleanModifiers: () => {},
         render: () => 0, // always Full
         isContextLost: () => false,
@@ -656,6 +663,121 @@ describe('RenderCoreCanvasEngine', () => {
       expect(drainSpy.mock.calls.length).toBe(1);
 
       drainSpy.mockRestore();
+      engine.destroy();
+    });
+  });
+
+  describe('asset push + re-register on context restore (A#1 / A#3)', () => {
+    /** A core recording every registerFont / registerAsset id (the push channels). */
+    function pushRecordingCore(): {
+      core: RenderCoreHandle;
+      fonts: number[];
+      assets: { id: number; len: number }[];
+    } {
+      const fonts: number[] = [];
+      const assets: { id: number; len: number }[] = [];
+      const core: RenderCoreHandle = {
+        applyDeltas: () => {},
+        setViewport: () => {},
+        setChrome: () => {},
+        setBackground: () => {},
+        setModifier: () => {},
+        setModifierBox: () => {},
+        setModifierCorner: () => {},
+        registerFont: (id) => fonts.push(id),
+        registerAsset: (id, bytes) => assets.push({ id, len: bytes.length }),
+        cleanModifiers: () => {},
+        render: () => 0,
+        isContextLost: () => false,
+      };
+      return { core, fonts, assets };
+    }
+
+    /** A graph seeded with one image node carrying `src`. */
+    function imageGraph(src: string): SceneGraph {
+      const g = createStandaloneSceneGraph();
+      g.addNode(
+        createNode('image', {
+          transform: { x: 0, y: 0, width: 100, height: 100 },
+          image: { src, fit: 'fill' },
+        }),
+        null,
+      );
+      return g;
+    }
+
+    it('pushes an already-registered asset to the core, keyed by the serializer assetId', () => {
+      const src = 'img-already-loaded';
+      // Bytes land in the registry BEFORE the engine binds (the common case once
+      // the data-URL/fetch decode resolved).
+      registerAsset(src, new Uint8Array([1, 2, 3, 4, 5]));
+
+      const { core, assets } = pushRecordingCore();
+      const sp = makeStateProvider(imageGraph(src));
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+
+      // Exactly one asset pushed, with the bytes we registered.
+      expect(assets.length).toBeGreaterThanOrEqual(1);
+      const five = assets.find((a) => a.len === 5);
+      expect(five).toBeDefined();
+      // The push id must equal the wire id the serializer interns for this src.
+      const wireId = (engine as unknown as {
+        serializer: { resolveAssetId: (s: string) => number };
+      }).serializer.resolveAssetId(src);
+      expect(five!.id).toBe(wireId);
+
+      engine.destroy();
+    });
+
+    it('pushes a newly-registered asset (onAssetRegistered) and re-paints', () => {
+      const src = 'img-lands-late';
+      const { core, assets } = pushRecordingCore();
+      const sp = makeStateProvider(imageGraph(src));
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+      const before = assets.length;
+
+      // The decode/fetch resolves LATER — bytes register after init.
+      registerAsset(src, new Uint8Array([9, 9, 9]));
+
+      const three = assets.find((a) => a.len === 3);
+      expect(three).toBeDefined();
+      expect(assets.length).toBeGreaterThan(before);
+      // The registration re-painted (markDirty wakes the loop).
+      expect(rafQueue.length).toBeGreaterThan(0);
+
+      engine.destroy();
+    });
+
+    it('reapplyAfterRestore re-pushes ALL fonts AND assets (empty pools after reinit_gl)', () => {
+      const src = 'img-restore';
+      registerAsset(src, new Uint8Array([7, 7]));
+
+      const { core, assets } = pushRecordingCore();
+      const registerAssetSpy = vi.spyOn(core, 'registerAsset');
+      const sp = makeStateProvider(imageGraph(src));
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+
+      const assetPushesBefore = assets.length;
+      registerAssetSpy.mockClear();
+
+      // The GL context was lost + restored — the fresh RenderState has empty
+      // font/asset pools, so the re-push must fire synchronously here.
+      engine.reapplyAfterRestore();
+
+      expect(registerAssetSpy.mock.calls.length).toBeGreaterThan(0);
+      // The re-push covers the loaded asset (the [7,7] bytes).
+      expect(assets.length).toBeGreaterThan(assetPushesBefore);
+      expect(assets.some((a) => a.len === 2)).toBe(true);
+
       engine.destroy();
     });
   });

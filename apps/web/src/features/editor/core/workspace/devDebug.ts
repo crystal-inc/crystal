@@ -13,6 +13,35 @@ import { useActivePageStore } from '../stores/activePage';
 import { useSelectionStore } from '../stores/selection';
 import { useViewportStore } from '../stores/viewport';
 import { useToolStore } from '../stores/tools';
+import { insertNode } from '../operations/insertNode';
+
+/**
+ * Device-pixel reader off the active renderer's surface, set by `useCanvasEngine`
+ * when the render-core backend mounts (`setDevSamplePixel`). Null on PixiJS or
+ * before the fork loads. The e2e image-paint gate reads it to assert an image
+ * node painted a real bitmap (non-background) on render-core.
+ */
+type SamplePixel = (x: number, y: number) => { r: number; g: number; b: number; a: number } | null;
+let samplePixelImpl: SamplePixel | null = null;
+
+/**
+ * Synchronously drive render-core to a fully-painted (Full) frame, set by
+ * `useCanvasEngine` alongside the sampler. Needed before a `samplePixel` read:
+ * the GL surface uses `preserveDrawingBuffer: false`, so a sample taken when no
+ * render happened this turn reads a cleared (black) buffer. Returns whether a
+ * Full frame was reached. Null on PixiJS / before the fork loads.
+ */
+type SettleRender = () => boolean;
+let settleRenderImpl: SettleRender | null = null;
+
+/** Wire (or clear) the render-core device-pixel sampler + settle for `__designerDebug`. */
+export function setDevSamplePixel(
+  sample: SamplePixel | null,
+  settle: SettleRender | null = null,
+): void {
+  samplePixelImpl = sample;
+  settleRenderImpl = settle;
+}
 
 /** A flat, JSON-safe projection of one node — what the driver asserts against. */
 interface DebugNode {
@@ -45,6 +74,29 @@ export interface DesignerDebug {
   resetViewport: () => void;
   /** Active tool + sub-tool — confirms a keyboard tool switch landed. */
   activeTool: () => { tool: string; subTool: string | undefined };
+  /**
+   * Insert an image node at a fixed world box (the e2e image-paint gate). Returns
+   * the created node id. The `src` is a data URL; the render-core asset push
+   * decodes + uploads its bytes so the node paints a real bitmap.
+   */
+  insertImage: (
+    src: string,
+    box: { x: number; y: number; width: number; height: number },
+  ) => Promise<string | null>;
+  /**
+   * Read one DEVICE pixel off the render-core surface at screen-space (x, y).
+   * `null` on the PixiJS backend or before the fork loads. The image-paint gate
+   * asserts a node's center pixel is a real (non-background) color.
+   */
+  samplePixel: (x: number, y: number) =>
+    | { r: number; g: number; b: number; a: number }
+    | null;
+  /**
+   * Drive render-core to a fully-painted frame so the next `samplePixel` reads a
+   * fresh framebuffer (the GL surface doesn't preserve the drawing buffer).
+   * `false` on PixiJS / when no Full frame was reached.
+   */
+  settleRender: () => boolean;
 }
 
 function activeGraph(doc: WorkspaceDoc) {
@@ -103,6 +155,23 @@ export function installDevDebug(doc: WorkspaceDoc): void {
       const t = useToolStore.getState();
       return { tool: t.activeTool, subTool: t.activeSubTools[t.activeTool] };
     },
+    insertImage: async (src, box) => {
+      const res = await insertNode({
+        parentId: null,
+        node: {
+          type: 'image',
+          name: 'Debug image',
+          components: {
+            transform: { x: box.x, y: box.y, width: box.width, height: box.height, rotation: 0 },
+            appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+            image: { src, fit: 'fill' },
+          },
+        },
+      });
+      return res.ok && res.data ? res.data.nodeId : null;
+    },
+    samplePixel: (x, y) => samplePixelImpl?.(x, y) ?? null,
+    settleRender: () => settleRenderImpl?.() ?? false,
   };
 }
 
