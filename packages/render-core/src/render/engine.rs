@@ -566,15 +566,26 @@ pub struct RenderState {
     /// LOD (no stale tiles showing the old detail). Seeded `lod_flags_for` at
     /// construction (no hysteresis on the first read), as `LodSystem` does in TS.
     lod_flags: LodFlags,
-    /// INTERACTION FAST-MODE motion latch (B1). Set TRUE by any setter that
-    /// signals an in-flight gesture — `set_viewport` when pan OR scale moved this
-    /// frame, and `set_modifier*` (a presence drag/resize/rotate/corner overlay).
-    /// `render()` reads + clears it: a frame where it was set resets
-    /// `fast_idle_frames` to 0; otherwise the counter climbs. So fast-mode is the
-    /// "moved within the last few frames" predicate, mirroring the existing
-    /// `stable_frames` settle detection but covering pan + presence too (which never
-    /// move `viewport.scale`, so `stable_frames` alone wouldn't catch them).
-    fast_motion_this_frame: bool,
+    /// INTERACTION FAST-MODE — PRESENCE latch (B1). Set TRUE by `set_modifier*` (a
+    /// presence drag/resize/rotate/corner overlay) — the user is ACTIVELY
+    /// transforming a node, the legitimate fast-mode case. `render()` reads +
+    /// clears it: a presence-latched frame engages fast-mode IMMEDIATELY (no
+    /// magnitude / sustain gate), since a transform gesture is unambiguous intent.
+    fast_presence_this_frame: bool,
+    /// INTERACTION FAST-MODE — VIEWPORT motion latch (B1, flicker fix). Set TRUE by
+    /// `set_viewport` ONLY when the pan OR zoom delta this frame is SIGNIFICANT
+    /// (`FAST_MODE_PAN_DEVICE_PX` / `FAST_MODE_ZOOM_RATIO`) — a tiny nudge (1px pan,
+    /// a hair of zoom) does NOT set it. `render()` reads + clears it and feeds the
+    /// SUSTAIN counter below; this gate is why blur/shadow no longer pop out on the
+    /// slightest pan/zoom (the 64 `saveLayers` flips the profiler caught).
+    fast_viewport_motion_this_frame: bool,
+    /// Consecutive `render()` frames of SIGNIFICANT viewport motion (the sustain /
+    /// hysteresis counter, B1 flicker fix). Reaches
+    /// `FAST_MODE_VIEWPORT_SUSTAIN_FRAMES` → a continuous pan/zoom SWEEP is in
+    /// flight, so viewport fast-mode engages (preserving ARCH-2's heavy-zoom jank
+    /// fix). A single jittery frame of motion never reaches it, so brief
+    /// interactions keep full fidelity. Reset to 0 on any motion-free frame.
+    fast_viewport_motion_frames: u32,
     /// Consecutive `render()` frames with NO motion latch. Reaches
     /// `FAST_MODE_IDLE_FRAMES` → the gesture is considered settled and fast-mode
     /// clears (the next full-fidelity bake lands). Reset to 0 on any latched motion.
@@ -592,6 +603,12 @@ pub struct RenderState {
     /// full fidelity — WITHOUT this, a pure pan or drag (no zoom-band crossing, so no
     /// settle reindex) would leave the degraded tiles cached indefinitely.
     was_interacting: bool,
+    /// TEST-ONLY mirror of the LAST frame's `interacting` (fast-mode) decision (B1).
+    /// Lets a native test assert the engage-gating logic directly — robust against
+    /// tile-cache raster timing (the `save_layers` tally is only nonzero on frames
+    /// that actually re-rasterize, which a cached-at-rest tile does not). Updated
+    /// once per `render()` right after `interacting` is computed.
+    last_interacting_for_test: bool,
 }
 
 /// INTERACTION FAST-MODE settle window (B1). How many consecutive motion-free
@@ -600,6 +617,33 @@ pub struct RenderState {
 /// enough that a continuous gesture never drops out of fast-mode between ticks,
 /// short enough that the crisp full-fidelity re-bake lands promptly on release.
 const FAST_MODE_IDLE_FRAMES: u32 = 4;
+
+/// INTERACTION FAST-MODE viewport ENGAGE threshold — pan magnitude (B1 flicker
+/// fix). A `set_viewport` whose pan delta this frame is below this many DEVICE
+/// pixels does NOT count as significant viewport motion (so it can't engage
+/// fast-mode). Pan is stored in WORLD units, so the per-frame device-px delta is
+/// `world_delta · scale · dpr` (the `viewport.factor()`). Tuned so a small nudge
+/// (a 1–2 px scroll, a stray trackpad twitch) keeps effects drawing, while a real
+/// continuous pan sweep (tens of device px per frame at 60 Hz) crosses it easily.
+const FAST_MODE_PAN_DEVICE_PX: f32 = 6.0;
+
+/// INTERACTION FAST-MODE viewport ENGAGE threshold — zoom magnitude (B1 flicker
+/// fix). A `set_viewport` whose per-frame zoom log-ratio (`(scale/prev).ln().abs()`)
+/// is below this does NOT count as significant viewport motion. Scale-invariant
+/// (the log ratio means the same fractional step counts at any zoom level). Set
+/// well ABOVE `SCALE_STABLE_EPS` (0.5%, the settle-detect epsilon) so a hair of
+/// zoom — the slightest scroll-wheel tick — keeps effects drawing; a real zoom
+/// sweep moves the scale several percent per frame and crosses it at once.
+const FAST_MODE_ZOOM_RATIO: f32 = 0.03;
+
+/// INTERACTION FAST-MODE viewport SUSTAIN window (B1 flicker fix / hysteresis).
+/// How many CONSECUTIVE significant-viewport-motion frames must occur before
+/// viewport fast-mode engages. Requiring >1 means a single jittery frame of
+/// motion never drops effects (no flicker on a brief interaction); a continuous
+/// pan/zoom sweep crosses it within ~2 frames (~33 ms) so ARCH-2's heavy-scene
+/// zoom still drops effects and stays smooth. Presence gestures bypass this (a
+/// transform is unambiguous intent — see `fast_presence_this_frame`).
+const FAST_MODE_VIEWPORT_SUSTAIN_FRAMES: u32 = 2;
 
 impl RenderState {
     /// Construct a `RenderState` over an already-created Skia GPU context + target
@@ -694,10 +738,13 @@ impl RenderState {
             lod_flags: lod_flags_for(viewport.scale),
             // INTERACTION FAST-MODE (B1): start at rest (no motion, fully idle), so
             // the first frame bakes at full fidelity. No explicit shell override.
-            fast_motion_this_frame: false,
+            fast_presence_this_frame: false,
+            fast_viewport_motion_this_frame: false,
+            fast_viewport_motion_frames: 0,
             fast_idle_frames: FAST_MODE_IDLE_FRAMES,
             fast_mode_override: None,
             was_interacting: false,
+            last_interacting_for_test: false,
         }
     }
 
@@ -928,21 +975,27 @@ impl RenderState {
     /// moving for `SETTLE_FRAMES` consecutive calls the gesture is considered
     /// settled and the next `render` sharpens the view.
     pub fn set_viewport(&mut self, x: f32, y: f32, scale: f32, w: f32, h: f32, dpr: f32) {
-        // INTERACTION FAST-MODE (B1): latch motion when pan OR zoom moved this
-        // frame. Pan never touches `viewport.scale` (so `stable_frames` wouldn't
-        // catch a pure pan), hence the separate pan compare here. The latch is read
-        // + cleared by `render`; a continuous pan/zoom keeps re-latching every frame
-        // so fast-mode holds for the whole gesture, then `fast_idle_frames` climbs
-        // to the settle window once motion stops.
-        let pan_moved = (x - self.viewport.tx).abs() > f32::EPSILON
-            || (y - self.viewport.ty).abs() > f32::EPSILON;
-        let zoom_moved = if self.viewport.scale > 0.0 && scale > 0.0 {
-            (scale / self.viewport.scale).ln().abs() >= SCALE_STABLE_EPS
+        // INTERACTION FAST-MODE (B1, flicker fix): latch viewport motion ONLY when
+        // it is SIGNIFICANT this frame — a large enough pan or zoom that the user is
+        // plainly sweeping the view, not a 1px nudge / a hair of scroll. A tiny
+        // movement must NOT drop effects (that was the 64 `saveLayers` flips). The
+        // latch is read by `render`, which additionally requires the motion to be
+        // SUSTAINED for a couple of frames before engaging (hysteresis) — so even a
+        // single significant-but-brief frame doesn't flip. Pan is stored in WORLD
+        // units, so the device-px delta is `world_delta · factor` (scale·dpr); a
+        // mid-zoom factor is fine here since the threshold is generous.
+        let factor = (scale * dpr).max(f32::EPSILON);
+        let pan_device_dx = (x - self.viewport.tx).abs() * factor;
+        let pan_device_dy = (y - self.viewport.ty).abs() * factor;
+        let pan_significant =
+            pan_device_dx >= FAST_MODE_PAN_DEVICE_PX || pan_device_dy >= FAST_MODE_PAN_DEVICE_PX;
+        let zoom_significant = if self.viewport.scale > 0.0 && scale > 0.0 {
+            (scale / self.viewport.scale).ln().abs() >= FAST_MODE_ZOOM_RATIO
         } else {
-            (scale - self.viewport.scale).abs() >= SCALE_STABLE_EPS
+            (scale - self.viewport.scale).abs() >= FAST_MODE_ZOOM_RATIO
         };
-        if pan_moved || zoom_moved {
-            self.fast_motion_this_frame = true;
+        if pan_significant || zoom_significant {
+            self.fast_viewport_motion_this_frame = true;
         }
 
         self.viewport.tx = x;
@@ -1044,9 +1097,11 @@ impl RenderState {
     /// drag — old tiles vacated, new tiles dirtied, children carried along (the
     /// paint walk inherits the overlay the same way).
     pub fn set_modifier(&mut self, id: u32, tx: f32, ty: f32) {
-        // FAST-MODE (B1): a presence overlay = an in-flight drag gesture. Latch
-        // motion so this frame's re-rastered tiles paint shadow/blur/AA-free.
-        self.fast_motion_this_frame = true;
+        // FAST-MODE (B1): a presence overlay = an in-flight drag gesture. Latch the
+        // PRESENCE channel so this frame engages fast-mode IMMEDIATELY (no
+        // magnitude / sustain gate — a transform is unambiguous intent) and the
+        // re-rastered tiles paint shadow/blur/AA-free.
+        self.fast_presence_this_frame = true;
         self.modifiers.set_modifier(id, tx, ty);
         update_subtree_tiles(self, id);
     }
@@ -1056,8 +1111,9 @@ impl RenderState {
     /// gesture runs; a translation overlay still adds on top. The subtree is
     /// re-indexed so the dirty-tile footprint follows the live box.
     pub fn set_modifier_box(&mut self, id: u32, x: f32, y: f32, w: f32, h: f32, rotation: f32) {
-        // FAST-MODE (B1): a resize/rotate/scale gesture in flight — latch motion.
-        self.fast_motion_this_frame = true;
+        // FAST-MODE (B1): a resize/rotate/scale gesture in flight — latch the
+        // presence channel (immediate engage, see `set_modifier`).
+        self.fast_presence_this_frame = true;
         self.modifiers.set_box(id, x, y, w, h, rotation);
         update_subtree_tiles(self, id);
     }
@@ -1067,8 +1123,9 @@ impl RenderState {
     /// don't change the shape's AABB, but the body re-rasterizes — re-index so
     /// the shape's current tiles are dirtied.
     pub fn set_modifier_corner(&mut self, id: u32, radii: [f32; 4]) {
-        // FAST-MODE (B1): a corner-radius gesture in flight — latch motion.
-        self.fast_motion_this_frame = true;
+        // FAST-MODE (B1): a corner-radius gesture in flight — latch the presence
+        // channel (immediate engage, see `set_modifier`).
+        self.fast_presence_this_frame = true;
         self.modifiers.set_corner(id, radii);
         update_subtree_tiles(self, id);
     }
@@ -1144,23 +1201,51 @@ impl RenderState {
         // frame; it is drained AFTER paint (re-dirty + force Partial).
         state.deferred_bake_ids.clear();
 
-        // INTERACTION FAST-MODE (B1, Penpot `is_fast_mode()`). Read + clear the
-        // per-frame motion latch the setters raised (pan/zoom in `set_viewport`, a
-        // presence overlay in `set_modifier*`). A latched frame resets the idle
-        // counter; an idle frame climbs it. `interacting` is true while the counter
-        // is under the settle window OR an explicit shell override forces it on —
-        // so every tile this frame skips shadows/blur/AA, then the settle re-bake
-        // (interacting=false) restores full fidelity. False at rest → goldens
-        // byte-identical (a golden frame moves nothing + sets no override).
-        if state.fast_motion_this_frame {
+        // INTERACTION FAST-MODE (B1, Penpot `is_fast_mode()` + the flicker fix).
+        // Read + clear the per-frame motion latches the setters raised. TWO
+        // channels, gated differently so blur/shadow stay put through small/brief
+        // interactions and only drop on a real sustained sweep (the 64 `saveLayers`
+        // flips the profiler caught):
+        //   * PRESENCE (`set_modifier*`) — an active transform gesture, unambiguous
+        //     intent → engages IMMEDIATELY, no magnitude / sustain gate.
+        //   * VIEWPORT (pan/zoom in `set_viewport`) — only latched when the motion
+        //     was already SIGNIFICANT (`set_viewport`'s magnitude gate), and only
+        //     ENGAGES once it has been SUSTAINED for
+        //     `FAST_MODE_VIEWPORT_SUSTAIN_FRAMES` consecutive frames (hysteresis), so
+        //     a single jittery frame never flips effects, while a continuous sweep
+        //     crosses it in ~2 frames (preserving ARCH-2's heavy-zoom jank fix).
+        // A motion-engaged frame resets the idle counter; a fully-idle frame climbs
+        // it. `interacting` is true while the idle counter is under the settle
+        // window OR an explicit shell override forces it on — so every tile this
+        // frame skips shadows/blur/AA, then the settle re-bake (interacting=false)
+        // restores full fidelity. False at rest → goldens byte-identical (a golden
+        // frame moves nothing + sets no override).
+        let presence_motion = state.fast_presence_this_frame;
+        let viewport_motion = state.fast_viewport_motion_this_frame;
+        state.fast_presence_this_frame = false;
+        state.fast_viewport_motion_this_frame = false;
+        // Sustain / hysteresis on the VIEWPORT channel only.
+        if viewport_motion {
+            state.fast_viewport_motion_frames =
+                state.fast_viewport_motion_frames.saturating_add(1);
+        } else {
+            state.fast_viewport_motion_frames = 0;
+        }
+        let viewport_engaged =
+            state.fast_viewport_motion_frames >= FAST_MODE_VIEWPORT_SUSTAIN_FRAMES;
+        // A frame counts as "in motion" for the idle/settle counter when EITHER
+        // channel engages this frame (presence immediately, viewport once sustained).
+        let motion_engaged = presence_motion || viewport_engaged;
+        if motion_engaged {
             state.fast_idle_frames = 0;
         } else {
             state.fast_idle_frames = state.fast_idle_frames.saturating_add(1);
         }
-        state.fast_motion_this_frame = false;
         let interacting = state
             .fast_mode_override
             .unwrap_or(state.fast_idle_frames < FAST_MODE_IDLE_FRAMES);
+        // TEST-ONLY mirror of the fast-mode decision (see the field doc).
+        state.last_interacting_for_test = interacting;
 
         // Step 1b telemetry: zero the per-frame save_layer tally BEFORE any tile
         // paints, so `saved_layer_count()` reflects exactly this frame's
@@ -1826,6 +1911,16 @@ impl RenderState {
             snapshot_est,
             text_atlas_residual,
         }
+    }
+
+    /// TEST-ONLY: the LAST `render()` frame's fast-mode (`interacting`) decision
+    /// (B1). `true` ⇒ that frame skipped shadows/blur/AA (fast-mode engaged); `false`
+    /// ⇒ full fidelity. Used by the fast-mode engage-gating test to assert the
+    /// magnitude + sustain logic directly, without depending on tile-cache raster
+    /// timing (`save_layers` is only nonzero on frames that actually re-rasterize).
+    /// Not part of the FFI surface — a native test helper, like `vram_report`.
+    pub fn fast_mode_active_for_test(&self) -> bool {
+        self.last_interacting_for_test
     }
 
     /// TEST-ONLY: read back the on-screen surface's pixels as tightly-packed
