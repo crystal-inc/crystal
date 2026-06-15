@@ -13,6 +13,8 @@
  */
 
 import type { FrameMetricsSnapshot } from '@repo/renderer';
+import type { TsEngineTiming } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
+import type { WorkerLaneSnapshot } from '@repo/renderer/render-core/renderInstrumentation';
 import { latencyStats, type LatencyStats } from '@repo/renderer/render-core/flipGateMetrics';
 
 /** 60fps frame budget (ms) — the over-budget threshold + the graph reference line. */
@@ -29,6 +31,28 @@ export interface ProfilerFrame {
   timestampMs: number;
   /** Inter-frame delta since the previous sample (ms; `0` on the first). */
   deltaMs: number;
+  /**
+   * The TS-engine per-stage timings (ms) the shell measured around this frame's
+   * own work — serialize / viewport / chrome / presence / background + their Σ.
+   * Optional so a frame published before the foundation landed (or a synthetic
+   * test frame) degrades to "no ts-engine cost" rather than throwing.
+   */
+  tsEngine?: TsEngineTiming;
+}
+
+/** The all-zero TS-engine timing — used when a frame carries no `tsEngine`. */
+const ZERO_TS_ENGINE: TsEngineTiming = {
+  serializeMs: 0,
+  viewportMs: 0,
+  chromeMs: 0,
+  presenceMs: 0,
+  backgroundMs: 0,
+  totalMs: 0,
+};
+
+/** Read a frame's `tsEngine` timing, defaulting to all-zero when absent. */
+export function frameTsEngine(frame: ProfilerFrame): TsEngineTiming {
+  return frame.tsEngine ?? ZERO_TS_ENGINE;
 }
 
 /**
@@ -217,4 +241,207 @@ export function serializeNdjson(frames: readonly ProfilerFrame[]): string {
       JSON.stringify({ t: f.timestampMs, dt: f.deltaMs, ...f.snapshot }),
     )
     .join('\n');
+}
+
+// ── v2: frame-budget split ───────────────────────────────────────────────────
+
+/** Re-export the LoAF reducer + shapes so the overlay imports them from one place. */
+export { loafStats, type LoafEntry, type LoafStats } from '@repo/renderer/render-core/flipGateMetrics';
+
+/**
+ * The three buckets a frame's real rAF budget (`dt`, ms) splits into — so the
+ * user sees WHERE the frame's time went at a glance:
+ *
+ *   - `wasmRenderMs` — render-core's whole `render()` (`totalFrameUs / 1000`).
+ *   - `tsEngineMs`   — the shell's per-frame JS work (`tsEngine.totalMs`).
+ *   - `browserGapMs` — `dt − wasm − ts`, clamped ≥0 = React / event handling /
+ *                      GPU-wait / general browser overhead the profiler can't see.
+ *
+ * A large `browserGapMs` is the signal "the cost is NOT our render" — it's the
+ * browser/GPU. `dtMs` is the denominator the stacked bar normalizes against.
+ */
+export interface FrameBudgetSplit {
+  /** The real inter-frame budget (ms) — the bar's total width. */
+  dtMs: number;
+  /** render-core `render()` time (ms). */
+  wasmRenderMs: number;
+  /** TS-engine shell work (ms) — Σ of the `tsEngine` stages. */
+  tsEngineMs: number;
+  /** Unexplained remainder (ms, clamped ≥0) — browser / event / GPU-wait. */
+  browserGapMs: number;
+}
+
+/**
+ * Split one frame's rAF budget into the wasm-render / ts-engine / browser-gap
+ * buckets. Pure. The gap is clamped at 0 so measurement slop (the three measured
+ * costs slightly exceeding `dt`) never paints a negative segment. When `dt` is 0
+ * (the first frame, no delta yet) every bucket is 0 — the bar renders empty
+ * rather than dividing by zero.
+ */
+export function computeFrameBudgetSplit(frame: ProfilerFrame): FrameBudgetSplit {
+  const dtMs = Math.max(0, frame.deltaMs);
+  const wasmRenderMs = frame.snapshot.totalFrameUs / 1000;
+  const tsEngineMs = frameTsEngine(frame).totalMs;
+  const browserGapMs = Math.max(0, dtMs - wasmRenderMs - tsEngineMs);
+  return { dtMs, wasmRenderMs, tsEngineMs, browserGapMs };
+}
+
+/**
+ * The same three-bucket split over a WINDOW of frames — each bucket is the MEAN
+ * across the frames (so the avg bar is comparable to the current bar). Empty
+ * window → all zeros.
+ */
+export function computeAvgBudgetSplit(frames: readonly ProfilerFrame[]): FrameBudgetSplit {
+  if (frames.length === 0) return { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 };
+  const acc = { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 };
+  for (const f of frames) {
+    const s = computeFrameBudgetSplit(f);
+    acc.dtMs += s.dtMs;
+    acc.wasmRenderMs += s.wasmRenderMs;
+    acc.tsEngineMs += s.tsEngineMs;
+    acc.browserGapMs += s.browserGapMs;
+  }
+  const n = frames.length;
+  return {
+    dtMs: acc.dtMs / n,
+    wasmRenderMs: acc.wasmRenderMs / n,
+    tsEngineMs: acc.tsEngineMs / n,
+    browserGapMs: acc.browserGapMs / n,
+  };
+}
+
+// ── v2: ts-engine per-stage breakdown ────────────────────────────────────────
+
+/** A `TsEngineTiming` stage that maps to a labelled, coloured bucket. */
+export interface TsStageDescriptor {
+  /** The `TsEngineTiming` ms field this stage reads. */
+  key: keyof Omit<TsEngineTiming, 'totalMs'>;
+  /** Short label for the breakdown bar + legend. */
+  label: string;
+  /** Stable hue for the stacked segment + legend swatch. */
+  color: string;
+}
+
+/** The five TS-engine stages, in push order, with stable colours. */
+export const TS_STAGE_DESCRIPTORS: readonly TsStageDescriptor[] = [
+  { key: 'serializeMs', label: 'serialize', color: '#8e44ad' },
+  { key: 'viewportMs', label: 'viewport', color: '#2980b9' },
+  { key: 'chromeMs', label: 'chrome', color: '#16a085' },
+  { key: 'presenceMs', label: 'presence', color: '#d35400' },
+  { key: 'backgroundMs', label: 'background', color: '#7f8c8d' },
+] as const;
+
+/** One TS-stage's contribution: label, colour, ms, and %-of-ts-total. */
+export interface TsStageSegment {
+  label: string;
+  color: string;
+  /** Milliseconds (summed over the frames, if a window). */
+  ms: number;
+  /** Fraction in [0, 1] of the ts-engine total (0 when total is 0). */
+  fraction: number;
+}
+
+/** A full ts-engine breakdown: every stage segment + the summed total ms. */
+export interface TsStageBreakdown {
+  segments: TsStageSegment[];
+  /** Σ of every stage's ms. */
+  totalMs: number;
+}
+
+/**
+ * Reduce one or more frames to the TS-engine per-stage breakdown: each stage's
+ * summed ms + its fraction of the SUM-OF-STAGES total (so the fractions add to 1
+ * and the bar is a clean decomposition of the measured stages).
+ */
+export function computeTsStageBreakdown(frames: readonly ProfilerFrame[]): TsStageBreakdown {
+  const ms = TS_STAGE_DESCRIPTORS.map((stage) =>
+    frames.reduce((sum, f) => sum + frameTsEngine(f)[stage.key], 0),
+  );
+  const totalMs = ms.reduce((a, b) => a + b, 0);
+  const segments = TS_STAGE_DESCRIPTORS.map((stage, i) => ({
+    label: stage.label,
+    color: stage.color,
+    ms: ms[i]!,
+    fraction: totalMs > 0 ? ms[i]! / totalMs : 0,
+  }));
+  return { segments, totalMs };
+}
+
+// ── v2: worker-lane backed-up detection ──────────────────────────────────────
+
+/** Queue depth at or above which a worker lane is flagged "backed up" (red). */
+export const LANE_BACKED_UP_THRESHOLD = 2;
+
+/** A worker lane's UI-ready readout: its snapshot + whether it's backed up. */
+export interface LaneReadout {
+  /** The lane's display label (e.g. `'image-decode'`). */
+  label: string;
+  /** The raw lane snapshot (active / peak / completed / last+max ms). */
+  lane: WorkerLaneSnapshot;
+  /** `true` when `active >= LANE_BACKED_UP_THRESHOLD` — the lane is congested. */
+  backedUp: boolean;
+}
+
+/**
+ * Decide whether a worker lane is backed up: `active` in-flight tasks at or above
+ * {@link LANE_BACKED_UP_THRESHOLD}. A backed-up lane is the "this worker is the
+ * bottleneck" signal the overlay highlights.
+ */
+export function isLaneBackedUp(
+  lane: WorkerLaneSnapshot,
+  threshold: number = LANE_BACKED_UP_THRESHOLD,
+): boolean {
+  return lane.active >= threshold;
+}
+
+/** Build a {@link LaneReadout} from a label + snapshot (backed-up computed). */
+export function laneReadout(
+  label: string,
+  lane: WorkerLaneSnapshot,
+  threshold: number = LANE_BACKED_UP_THRESHOLD,
+): LaneReadout {
+  return { label, lane, backedUp: isLaneBackedUp(lane, threshold) };
+}
+
+// ── v2: current-vs-avg current-frame summary ─────────────────────────────────
+
+/** The dominant render pass of a frame: its label + ms (0 when no pass ran). */
+export interface DominantPass {
+  label: string;
+  ms: number;
+}
+
+/**
+ * The headline numbers for the CURRENT frame — its `dt`, total render time, and
+ * dominant pass — shown large at the top of the overlay (the v1 overlay only
+ * surfaced the 30f average, which the user couldn't read per-frame).
+ */
+export interface CurrentFrameSummary {
+  /** The frame's real inter-frame delta (ms). */
+  dtMs: number;
+  /** render-core `render()` total (ms) — `totalFrameUs / 1000`. */
+  totalFrameMs: number;
+  /** TS-engine shell work (ms). */
+  tsEngineMs: number;
+  /** The single most expensive render pass this frame. */
+  dominant: DominantPass;
+}
+
+/**
+ * Reduce one frame to its headline summary: dt, total render ms, ts-engine ms,
+ * and the dominant render pass (the largest-µs pass, `{ label: '—', ms: 0 }` when
+ * every pass is zero). Pure — the overlay calls it on the latest window frame.
+ */
+export function computeCurrentFrameSummary(frame: ProfilerFrame): CurrentFrameSummary {
+  let dominant: DominantPass = { label: '—', ms: 0 };
+  for (const pass of PASS_DESCRIPTORS) {
+    const ms = passMicros(frame.snapshot, pass) / 1000;
+    if (ms > dominant.ms) dominant = { label: pass.label, ms };
+  }
+  return {
+    dtMs: Math.max(0, frame.deltaMs),
+    totalFrameMs: frame.snapshot.totalFrameUs / 1000,
+    tsEngineMs: frameTsEngine(frame).totalMs,
+    dominant,
+  };
 }

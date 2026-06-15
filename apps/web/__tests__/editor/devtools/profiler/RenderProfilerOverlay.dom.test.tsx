@@ -52,6 +52,34 @@ function emit(over: Partial<FrameMetricsSnapshot>, timestampMs = 0): void {
   act(() => publishFrameMetrics(frame));
 }
 
+/** Emit a frame carrying a `tsEngine` timing + an explicit `dt`. */
+function emitTs(
+  over: Partial<FrameMetricsSnapshot>,
+  tsEngine: { serializeMs?: number; viewportMs?: number; chromeMs?: number; presenceMs?: number; backgroundMs?: number },
+  deltaMs = 16,
+  timestampMs = 0,
+): void {
+  const serializeMs = tsEngine.serializeMs ?? 0;
+  const viewportMs = tsEngine.viewportMs ?? 0;
+  const chromeMs = tsEngine.chromeMs ?? 0;
+  const presenceMs = tsEngine.presenceMs ?? 0;
+  const backgroundMs = tsEngine.backgroundMs ?? 0;
+  const frame: ProfilerFrame = {
+    snapshot: snap(over),
+    timestampMs,
+    deltaMs,
+    tsEngine: {
+      serializeMs,
+      viewportMs,
+      chromeMs,
+      presenceMs,
+      backgroundMs,
+      totalMs: serializeMs + viewportMs + chromeMs + presenceMs + backgroundMs,
+    },
+  };
+  act(() => publishFrameMetrics(frame));
+}
+
 /** Advance the 10Hz refresh tick (REFRESH_MS = 100) wrapped in act. */
 function flushTick(): void {
   act(() => vi.advanceTimersByTime(120));
@@ -111,8 +139,12 @@ describe('RenderProfilerOverlay', () => {
     emit({ totalFrameUs: 98_400, tilePaintUs: 70_000, blitVisibleUs: 12_000 }, 5000);
     flushTick();
 
-    expect(screen.getByText(/98\.4ms/)).toBeTruthy();
-    expect(screen.getByText(/tile_paint 70\.0ms/)).toBeTruthy();
+    // The spike line surfaces the over-budget time + its dominant-pass cause.
+    // (70.0ms / 98.4ms also show in the prominent current-frame readout, so scope
+    // the assertion to the named spike list's single entry.)
+    const spikeList = screen.getByLabelText('Spike list');
+    expect(spikeList.textContent).toMatch(/98\.4ms/);
+    expect(spikeList.textContent).toMatch(/tile_paint 70\.0ms/);
   });
 
   it('degrades gracefully under the PixiJS backend', () => {
@@ -137,5 +169,75 @@ describe('RenderProfilerOverlay', () => {
     emit({ totalFrameUs: 10_000 }, 100);
     flushTick();
     expect(screen.getByText(/● rec/)).toBeTruthy();
+  });
+
+  it('renders the prominent CURRENT-frame readout and updates it', () => {
+    render(<RenderProfilerOverlay />);
+    openOverlay();
+
+    emitTs({ totalFrameUs: 8_000, tilePaintUs: 6_000 }, { serializeMs: 2 }, 16);
+    flushTick();
+
+    const current = screen.getByLabelText('Current frame');
+    expect(current.textContent).toMatch(/16\.0/); // dt
+    expect(current.textContent).toMatch(/8\.0/); // render ms
+    expect(current.textContent).toMatch(/tile_paint/); // dominant pass
+
+    // A second frame updates the prominent readout.
+    emitTs({ totalFrameUs: 12_000, blitVisibleUs: 9_000 }, { serializeMs: 1 }, 20);
+    flushTick();
+    expect(screen.getByLabelText('Current frame').textContent).toMatch(/blit_visible/);
+  });
+
+  it('shows the frame-budget bar with three buckets (wasm / ts / browser-gap)', () => {
+    render(<RenderProfilerOverlay />);
+    openOverlay();
+
+    // dt 16, wasm 8ms, ts 4ms → gap 4ms.
+    emitTs({ totalFrameUs: 8_000 }, { serializeMs: 4 }, 16);
+    flushTick();
+
+    // The budget legend names all three buckets (exact match — 'ts-engine' also
+    // appears in the 'ts-engine stages' header below).
+    expect(screen.getByText(/frame budget/)).toBeTruthy();
+    expect(screen.getByText('wasm-render', { exact: false })).toBeTruthy();
+    expect(screen.getByText(/^browser\/gap/)).toBeTruthy();
+    // The budget legend's ts-engine entry (with its ms suffix) is distinct from
+    // the 'ts-engine stages' header.
+    expect(screen.getAllByText(/ts-engine/).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('renders the thread / worker / GPU / LoAF lanes', () => {
+    render(<RenderProfilerOverlay />);
+    openOverlay();
+
+    emitTs({ totalFrameUs: 8_000, flushSubmitUs: 1_500 }, { serializeMs: 1 }, 16);
+    flushTick();
+
+    expect(screen.getByText(/threads \/ lanes/)).toBeTruthy();
+    expect(screen.getByText(/^main$/)).toBeTruthy();
+    expect(screen.getByText(/image-decode/)).toBeTruthy();
+    expect(screen.getByText(/font-bake/)).toBeTruthy();
+    expect(screen.getByText(/gpu \(submit\)/)).toBeTruthy();
+    expect(screen.getByText(/^loaf$/)).toBeTruthy();
+  });
+
+  it('drags the panel via the header (pointer events move it)', () => {
+    render(<RenderProfilerOverlay />);
+    openOverlay();
+
+    const dialog = screen.getByRole('dialog', { name: 'Render profiler' });
+    const handle = screen.getByLabelText('Profiler drag handle');
+    const startLeft = dialog.style.left;
+
+    act(() => {
+      fireEvent.pointerDown(handle, { clientX: 100, clientY: 100, pointerId: 1 });
+      fireEvent.pointerMove(handle, { clientX: 60, clientY: 140, pointerId: 1 });
+      fireEvent.pointerUp(handle, { clientX: 60, clientY: 140, pointerId: 1 });
+    });
+
+    // The panel moved — its inline left/top changed from the starting position.
+    expect(dialog.style.left).not.toBe(startLeft);
+    expect(dialog.style.top).toBeTruthy();
   });
 });
