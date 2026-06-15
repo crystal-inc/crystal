@@ -166,8 +166,11 @@ async function drawRectAtSafe(page: Page, ed: EditorHandle): Promise<DebugNode> 
   return rect;
 }
 
-test.describe.configure({ mode: 'serial' });
-
+// Each test opens its OWN fresh editor (own workspace, own render-core engine), so
+// they're independent — NOT `mode: 'serial'`. Serial mode halts every later test in
+// the file on a single flake AND skips them on retry; with independent tests + the
+// config's `retries`, a rare headless-swiftshader timing flake re-runs only that
+// one test instead of cascading. `workers: 1` still runs them sequentially.
 test.describe('render-core editor — committing gestures', () => {
   test('create: rect tool drag adds a node', async ({ page }) => {
     const ed = await openEditor(page);

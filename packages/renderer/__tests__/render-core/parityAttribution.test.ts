@@ -253,6 +253,58 @@ describe('B#1 — small-node interior scales with node size', () => {
   });
 });
 
+describe('B#2-live — empty-kinds fringe adjacent to a re-baseline box is its AA edge', () => {
+  // The LIVE corpus surfaced false parity-fails on `instances-1k` / `parity-surface`
+  // at zoom-1x: divergent windows with EMPTY kinds (no projected box overlaps them)
+  // and NEGATIVE worst-SSIM, sitting just OUTSIDE a re-baseline node's AABB. The
+  // `debugRegion` shift-scan proved bestShift=0,0 with IDENTICAL mean RGB on both
+  // renderers — i.e. NOT a content/shift bug, but the antialiased edge of a
+  // re-baseline node (an instance snapshot's zoom-flat blur edge / a gradient or
+  // shadow fringe) bleeding 1px past the crisp projected box. Such a fringe is the
+  // re-baseline node's own edge → re-baseline, not a stray-content parity fail.
+  //
+  // The guard stays narrow: a multi-window block in TRUE empty background (near NO
+  // re-baseline box) still stays PARITY, so a genuine stray-content bug is never hidden.
+
+  it('an empty-kinds fringe within the AA band of a re-baseline box → re-baseline', () => {
+    // A 2-window divergent strip at x=56..72 (cells 7,8) — OUTSIDE the re-baseline
+    // box [0..56] but within the 16px AA erode of its right edge. It overlaps NO
+    // box (empty kinds) but is that box's edge fringe.
+    const cells: number[][] = [Array.from({ length: 10 }, (_, cx) => (cx === 7 || cx === 8 ? 0.2 : 1))];
+    const windows = gridWindows(cells);
+    const boxes = [box('inst', 'frame', 0, 0, 56, 24, /* reBaseline */ true)];
+    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
+    expect(regions).toHaveLength(1);
+    expect(regions[0]!.kinds).toEqual([]); // no box overlapped → empty kinds
+    expect(regions[0]!.parityClass).toBe('re-baseline');
+    expect(regions[0]!.aaEdge).toBe(true);
+  });
+
+  it('SAFETY NET: an empty-kinds block far from any re-baseline box stays PARITY', () => {
+    // The same 2-window block, but the only box is a PARITY rect far away. Nothing
+    // re-baseline is near → a real stray-content divergence → must stay parity.
+    const cells: number[][] = [Array.from({ length: 10 }, (_, cx) => (cx === 7 || cx === 8 ? 0.2 : 1))];
+    const windows = gridWindows(cells);
+    const boxes = [box('r1', 'rect', 200, 200, 56, 56)];
+    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
+    expect(regions).toHaveLength(1);
+    expect(regions[0]!.kinds).toEqual([]);
+    expect(regions[0]!.parityClass).toBe('parity');
+    expect(regions[0]!.aaEdge).toBe(false);
+  });
+
+  it('SAFETY NET: a fringe near a PARITY box (not re-baseline) stays PARITY', () => {
+    // Edge fringe adjacent to a plain rect (parity) — a plain-rect edge MUST match
+    // pixel-for-pixel, so its fringe divergence is a real parity concern, not waved.
+    const cells: number[][] = [Array.from({ length: 10 }, (_, cx) => (cx === 7 || cx === 8 ? 0.2 : 1))];
+    const windows = gridWindows(cells);
+    const boxes = [box('r1', 'rect', 0, 0, 56, 24, /* reBaseline */ false)];
+    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
+    expect(regions).toHaveLength(1);
+    expect(regions[0]!.parityClass).toBe('parity');
+  });
+});
+
 describe('B#8 — gate cap alignment (boundary proof at 256)', () => {
   // The harness now runs at MAX_PARITY_REGION_PX2 = 256 (16×16), matching the
   // cap every synthetic validates against. Prove a 257–1024px² interior bug

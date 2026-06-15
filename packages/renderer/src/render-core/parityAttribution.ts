@@ -142,6 +142,21 @@ function overlaps(w: SsimWindow, b: ProjectedNodeBox): boolean {
 }
 
 /**
+ * True when a window lies within `band` device px of a box's edge but does NOT
+ * overlap it — i.e. it sits in the antialiased-perimeter band JUST OUTSIDE the
+ * box's crisp AABB. A re-baseline node's AA edge (an instance-snapshot zoom-flat
+ * blur, a gradient/shadow fringe) can bleed one window past its projected box, so
+ * an off-box divergent window this close to a re-baseline box is that box's edge,
+ * not a stray-content bug. The band mirrors the interior-erode width.
+ */
+function withinEdgeBand(w: SsimWindow, b: ProjectedNodeBox, band: number): boolean {
+  return overlaps(
+    w,
+    { ...b, x: b.x - band, y: b.y - band, width: b.width + 2 * band, height: b.height + 2 * band },
+  );
+}
+
+/**
  * True when a window lies fully inside a box ERODED on all sides — i.e. it samples
  * the box's INTERIOR, not its antialiased perimeter band. A window straddling (or
  * just inside) the true edge fails this; only a window deeper than the erode margin
@@ -265,6 +280,13 @@ function buildRegion(
   // are the ones whose INTERIOR a real draw bug would flood. A re-baseline box
   // already settles the verdict, so we only need parity boxes for the erode test.
   const parityBoxes: ProjectedNodeBox[] = [];
+  // The re-baseline boxes (text / blur / shadow / gradient / instance) in the
+  // scene — used for the off-box-fringe test below (their antialiased perimeter
+  // can bleed one window PAST their crisp projected AABB).
+  const reBaselineBoxes: ProjectedNodeBox[] = [];
+  for (const b of boxes) {
+    if (b.kind === TEXT_KIND || b.reBaseline) reBaselineBoxes.push(b);
+  }
   // Does ANY divergent window sit in the eroded interior of a parity box? If so,
   // the divergence reaches the fill interior → it's a content/geometry bug, not AA.
   let interiorDivergence = false;
@@ -302,19 +324,32 @@ function buildRegion(
     }
   }
 
+  // Off-box fringe of a RE-BASELINE node: an empty-kinds region (overlaps NO box)
+  // whose EVERY window sits in the edge band just outside a re-baseline box is that
+  // node's antialiased perimeter bleeding one window past its crisp AABB (B#2-live —
+  // the instances-1k / parity-surface zoom-1x false fails: bestShift 0,0 + identical
+  // mean RGB proved AA edge, not a content/shift bug). Only fires when NO box
+  // overlaps the region (true gap) AND a re-baseline box is within the band — a
+  // window near a PARITY box, or in true empty background, is unaffected.
+  const reBaselineEdgeFringe =
+    kinds.size === 0 &&
+    reBaselineBoxes.length > 0 &&
+    cluster.every((w) => reBaselineBoxes.some((b) => withinEdgeBand(w, b, erode)));
+
   // AA-edge tolerance: a parity-class region is treated as antialiased-edge drift
   // (→ re-baseline) when:
   //   (a) it's a sub-floor sliver (a 1-window sub-pixel seam, anywhere), OR
   //   (b) it overlaps at least one parity box AND none of its divergent windows
   //       survive the interior-erode (the fill interior matches; only perimeters
-  //       diverge → Skia-vs-PixiJS AA).
+  //       diverge → Skia-vs-PixiJS AA), OR
+  //   (c) it's an off-box fringe hugging a re-baseline node's edge band (above).
   // A genuine interior block (shifted / missing / wrong-fill) keeps
   // `interiorDivergence` true → stays parity. A divergence NOT attributable to any
-  // node box (e.g. render-core painting over empty background) has no perimeter to
-  // attribute to → stays parity, so a stray-content bug is never hidden.
+  // node box and NOT near a re-baseline box (e.g. render-core painting over empty
+  // background) stays parity, so a stray-content bug is never hidden.
   const subFloorSliver = area <= sliverArea;
   const perimeterOnly = parityBoxes.length > 0 && !interiorDivergence;
-  const aaEdge = !hasReBaseline && (subFloorSliver || perimeterOnly);
+  const aaEdge = !hasReBaseline && (subFloorSliver || perimeterOnly || reBaselineEdgeFringe);
 
   const reBaseline = hasReBaseline || aaEdge;
 
