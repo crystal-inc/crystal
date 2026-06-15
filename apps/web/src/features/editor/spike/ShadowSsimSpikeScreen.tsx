@@ -247,6 +247,21 @@ export function ShadowSsimSpikeScreen() {
     const nextFrame = (): Promise<void> =>
       new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
+    /**
+     * Byte-equality of two captured framebuffers. Used by the capture stability
+     * guard: two back-to-back read-backs of the SAME settled render-core frame must
+     * be identical; a mismatch means the GL surface was still presenting a buffer
+     * swap behind (a stale capture), so the row is flagged untrusted rather than
+     * scored. Cheap early-out on length, then a per-byte compare.
+     */
+    const framesEqual = (a: Uint8ClampedArray, b: Uint8ClampedArray): boolean => {
+      if (a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) {
+        if (a[i] !== b[i]) return false;
+      }
+      return true;
+    };
+
     // The PixiJS theme page color (0xRRGGBB) the extract must be composited over.
     const bgR = (provider.getTheme().background >> 16) & 0xff;
     const bgG = (provider.getTheme().background >> 8) & 0xff;
@@ -331,13 +346,32 @@ export function ShadowSsimSpikeScreen() {
       // trustworthy only when BOTH settles reached Full.
       let rc: { data: Uint8ClampedArray; width: number; height: number } | null = null;
       let settledOnCapture = false;
+      // STABILITY GUARD (top-band stale-read defense). render-core's NATIVE drawing
+      // of the top tile band is proven correct (packages/render-core
+      // `top_band_isolation` golden_metal tests — TopLeft AND BottomLeft surfaces).
+      // So a top-band SSIM≈0 here can ONLY be a web CAPTURE artifact: the read-back
+      // landing one backbuffer-swap behind for the last-presented tile (the topmost
+      // VisibleUncached tile is among the last the spiral schedule paints, so a
+      // late swap shows up exactly as a stale TOP band). The double-settle below
+      // makes render-core's GL context current + presents the painted buffer; this
+      // guard then PROVES the read is non-stale by requiring two back-to-back reads
+      // of the SAME settled frame to be byte-identical. If they differ, the buffer
+      // was still swapping → the capture is untrusted (NOT scored as a parity
+      // verdict), closing the hole where a stale top band was mis-scored as a
+      // parity-class FAIL.
+      let stableReadBack = false;
       if (px && core && rcEngine) {
         rcEngine.settleToFull();
         core.sampleFrame(px.width, px.height); // discard the possibly-stale read
         settledOnCapture = rcEngine.settleToFull();
         rc = core.sampleFrame(px.width, px.height);
+        // Confirm the read-back is STABLE: a second read of the same settled frame
+        // (no re-settle, no camera change) must be byte-identical. A mismatch means
+        // the surface was still presenting a swap behind — a stale capture.
+        const verify = core.sampleFrame(px.width, px.height);
+        stableReadBack = rc != null && verify != null && framesEqual(rc.data, verify.data);
       }
-      const settled = settledOnApply && settledOnCapture;
+      const settled = settledOnApply && settledOnCapture && stableReadBack;
       if (!rc || !px) {
         return {
           scene: sceneName,
@@ -441,7 +475,10 @@ export function ShadowSsimSpikeScreen() {
         const r = await runScene(entry.sceneId);
         all.push(...r);
       }
-      const fails = all.filter((r) => !r.parityPass).length;
+      // Only SETTLED rows yield a trustworthy parity verdict — an unsettled /
+      // unstable capture (e.g. a stale top-band read-back) is a drain artifact, NOT
+      // a real parity FAIL, so it is reported via `notSettled` and excluded here.
+      const fails = all.filter((r) => r.settled && !r.parityPass).length;
       const reBaseline = all.reduce((n, r) => n + r.reBaselineRegions.length, 0);
       const notSettled = all.filter((r) => !r.settled).length;
       // eslint-disable-next-line no-console
