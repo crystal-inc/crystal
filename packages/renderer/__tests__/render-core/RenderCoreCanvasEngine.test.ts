@@ -936,6 +936,7 @@ describe('RenderCoreCanvasEngine', () => {
         flushSubmitUs: 0,
         totalFrameUs: 0,
         imageUploads: 0,
+        blankVisibleTiles: 0,
       } satisfies FrameMetricsSnapshot;
       return { ...zero, ...over };
     }

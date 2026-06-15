@@ -1438,11 +1438,20 @@ impl RenderState {
                 // isn't cached yet (first paint of a freshly-scrolled-in region).
                 let mut dirty: std::collections::HashSet<Tile> =
                     state.grid.take_dirty().into_iter().collect();
+                // BLANK-ON-SCREEN metric (dev-tools): visible tiles with NO cached
+                // texture at frame start are gaps the user actually SEES until this
+                // frame paints them. Persistently > 0 (especially on a wake after a
+                // long idle `dt`) means content was missing while the loop slept —
+                // the "tiles only render on interaction" symptom, otherwise invisible
+                // in the per-frame counters (which only describe frames that ran).
+                let mut blank_visible: u32 = 0;
                 for tile in visible.tiles() {
                     if !state.textures.contains(tile) {
                         dirty.insert(tile);
+                        blank_visible += 1;
                     }
                 }
+                crate::metrics::with_metrics(|m| m.blank_visible_tiles = blank_visible);
                 let cached_snapshot: std::collections::HashSet<Tile> = visible
                     .tiles()
                     .chain(interest.tiles())

@@ -136,6 +136,10 @@ interface OverlayView {
   loaf: LoafStats;
   recentLoaf: LoafEntry[];
   last: ProfilerFrame | null;
+  /** Max `blankVisibleTiles` over the window — content seen MISSING (peak). */
+  blankPeak: number;
+  /** Tile cache hit-rate over the window (hits / (hits+misses)); 1 = all cached. */
+  cacheHitRate: number;
 }
 
 const EMPTY_VIEW: OverlayView = {
@@ -156,6 +160,8 @@ const EMPTY_VIEW: OverlayView = {
   loaf: { count: 0, maxDurationMs: 0, totalBlockingMs: 0 },
   recentLoaf: [],
   last: null,
+  blankPeak: 0,
+  cacheHitRate: 1,
 };
 
 export function RenderProfilerOverlay() {
@@ -281,6 +287,19 @@ export function RenderProfilerOverlay() {
       const last = frames.length ? frames[frames.length - 1]! : null;
       const instr = readInstrumentation();
       const flushSubmitMs = last ? last.snapshot.flushSubmitUs / 1000 : 0;
+      // Tile-health signals over the window: peak BLANK visible tiles (content the
+      // user saw missing — the "tiles wait for interaction" symptom) and the tile
+      // cache HIT-RATE (a low rate = eviction churn / constant re-raster). Both are
+      // invisible in the per-pass timings; they're the headline correctness signals.
+      let blankPeak = 0;
+      let hits = 0;
+      let misses = 0;
+      for (const f of frames) {
+        if (f.snapshot.blankVisibleTiles > blankPeak) blankPeak = f.snapshot.blankVisibleTiles;
+        hits += f.snapshot.cacheHits;
+        misses += f.snapshot.cacheMisses;
+      }
+      const cacheHitRate = hits + misses > 0 ? hits / (hits + misses) : 1;
       setView({
         frameMs: ft.frameMs,
         p50: ft.stats.p50,
@@ -304,6 +323,8 @@ export function RenderProfilerOverlay() {
         loaf: loafStats(loafRef.current),
         recentLoaf: [...loafRef.current],
         last,
+        blankPeak,
+        cacheHitRate,
       });
       if (recordingRef.current) setRecordCount(recordRef.current.length);
       paintSparkline(sparkRef.current, ft.frameMs, thresholdRef.current);
@@ -429,6 +450,17 @@ export function RenderProfilerOverlay() {
               <div className="mt-0.5 text-foreground-muted">
                 over budget ({thresholdMs.toFixed(1)}ms): {view.overBudget}/{view.frameMs.length}
               </div>
+            </section>
+
+            {/* 1c — TILE HEALTH (correctness, not timing): blank-on-screen + cache hit-rate */}
+            <section className="mb-3 border-t border-border pt-2">
+              <div className="mb-1 font-semibold">tiles (correctness)</div>
+              <TileHealth
+                blankNow={view.last?.snapshot.blankVisibleTiles ?? 0}
+                blankPeak={view.blankPeak}
+                hitRate={view.cacheHitRate}
+                evictions={view.last?.snapshot.evictions ?? 0}
+              />
             </section>
 
             {/* 2 — BUDGET split (the key new view) */}
@@ -702,6 +734,49 @@ function Metric({ name, value, strong }: { name?: string; value: string; strong?
       {name ? <span className="opacity-60">{name} </span> : null}
       {value}
     </span>
+  );
+}
+
+/**
+ * Tile correctness signals — what the timing lanes can't show: how much of the
+ * visible canvas is BLANK (no cached texture → the user sees nothing there until
+ * a frame paints it, the "tiles wait for interaction" symptom) and the tile cache
+ * HIT-RATE (low = eviction churn / constant re-raster). Coloured by severity so a
+ * glance tells you whether the renderer is actually showing the scene.
+ */
+function TileHealth({
+  blankNow,
+  blankPeak,
+  hitRate,
+  evictions,
+}: {
+  blankNow: number;
+  blankPeak: number;
+  hitRate: number;
+  evictions: number;
+}) {
+  const hitPct = Math.round(hitRate * 100);
+  const hitColor = hitPct < 85 ? 'text-red-400' : hitPct < 95 ? 'text-amber-400' : 'text-emerald-400';
+  return (
+    <div className="grid grid-cols-[1fr_1fr] gap-x-3 gap-y-0.5 text-[10px]">
+      <LaneRow label="blank" warn={blankNow > 0}>
+        <Metric value={`${blankNow}`} strong />
+        <Metric name="peak" value={`${blankPeak}`} />
+      </LaneRow>
+      <div className={`grid grid-cols-[3.25rem_1fr] items-baseline gap-x-2 ${hitColor}`}>
+        <span className="whitespace-nowrap">cache hit</span>
+        <span className="flex justify-end tabular-nums">{hitPct}%</span>
+      </div>
+      <div className="col-span-2 text-foreground-muted">
+        {blankNow > 0
+          ? `⚠ ${blankNow} visible tile(s) painting blank THIS frame`
+          : blankPeak > 0
+            ? `recently saw ${blankPeak} blank tile(s) — content waited for a frame`
+            : hitPct < 95
+              ? `eviction churn: ${evictions} evicted this frame, re-rastering`
+              : 'all visible tiles cached ✓'}
+      </div>
+    </div>
   );
 }
 

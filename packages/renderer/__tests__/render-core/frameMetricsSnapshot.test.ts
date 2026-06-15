@@ -21,7 +21,7 @@ function buildBuffer(
   expect(leadingU32.length).toBe(15);
   expect(f64.length).toBe(6);
   expect(timingU32.length).toBe(11);
-  expect(trailingU32.length).toBe(1);
+  expect(trailingU32.length).toBe(2);
   const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
   const view = new DataView(buf);
   let o = 0;
@@ -49,8 +49,8 @@ describe('parseFrameMetrics', () => {
       [134_217_728, 67_108_864, 1_048_576, 524_288, 262_144, 130_000],
       // 11 distinct timing µs so a transposed pair is caught.
       [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 310],
-      // imageUploads (8e.2) — a distinct trailing value.
-      [13],
+      // imageUploads (8e.2) + blankVisibleTiles — distinct trailing values.
+      [13, 99],
     );
 
     const snap = parseFrameMetrics(buf);
@@ -88,6 +88,7 @@ describe('parseFrameMetrics', () => {
       flushSubmitUs: 30,
       totalFrameUs: 310,
       imageUploads: 13,
+      blankVisibleTiles: 99,
     };
     expect(snap).toEqual(expected);
   });
@@ -99,7 +100,7 @@ describe('parseFrameMetrics', () => {
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       [fiveGiB, 0, 0, 0, 0, 0],
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-      [0],
+      [0, 0],
     );
     expect(parseFrameMetrics(buf).vramResourceBytes).toBe(fiveGiB);
   });
