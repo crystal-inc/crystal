@@ -45,7 +45,7 @@ export function PageRow({
       )}
       style={
         isActive
-          ? { background: 'var(--panel-input-bg)', border: '0.5px solid rgba(0,0,0,0.03)' }
+          ? { background: 'var(--panel-input-bg)' }
           : undefined
       }
     >

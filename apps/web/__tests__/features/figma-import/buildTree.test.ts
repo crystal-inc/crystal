@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildTree } from '../buildTree';
+import { buildTree } from '@/features/figma-import/buildTree';
 
 function makeNode(sessionID: number, localID: number, type: string, parentSession?: number, parentLocal?: number) {
   return {

@@ -1,5 +1,7 @@
 import type { CSSProperties } from 'react';
 
+import { isMacWindowChrome } from '@/shared/utils/platform';
+
 /**
  * Invisible macOS-only strip pinned to the top of the viewport that lets the
  * user drag the Electron desktop window.
@@ -16,7 +18,7 @@ import type { CSSProperties } from 'react';
  * out with `style={{ WebkitAppRegion: 'no-drag' }}`.
  */
 export function WindowDragRegion() {
-  if (!navigator.platform.startsWith('Mac')) return null;
+  if (!isMacWindowChrome()) return null;
   return (
     <div
       aria-hidden

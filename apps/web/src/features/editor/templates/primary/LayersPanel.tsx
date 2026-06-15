@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react';
-import { ChevronLeft, ChevronDown } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import { Layers } from '@/features/editor/ui/layers';
 import { useNavigation } from '@/app/router';
-import { useWorkspaceIndex } from '@/features/editor/core/hooks';
+import { useWorkspaceIndex, useAiMode } from '@/features/editor/core/hooks';
+import blueLogo from '@/assets/icons/blue_logo.svg';
+import pinkLogo from '@/assets/icons/pink_logo.svg';
 
 type Browser = 'layers' | 'assets';
 
@@ -17,11 +19,12 @@ export function PrimaryLayersPanel() {
   const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
   const { entries, renameWorkspace } = useWorkspaceIndex();
   const workspaceName =
-    (workspaceId && entries?.find((e) => e.id === workspaceId)?.name) || 'Untitled';
+    (workspaceId && entries?.find((e) => e.id === workspaceId)?.name) ||
+    'Untitled';
 
   return (
     <Layers.Provider>
-      <WorkspaceTitle
+      <WorkspaceLogoHeader
         name={workspaceName}
         onRename={(next) => {
           if (workspaceId) void renameWorkspace(workspaceId, next);
@@ -44,23 +47,29 @@ export function PrimaryLayersPanel() {
           open={browserOpen}
           onOpenChange={setBrowserOpen}
         >
-          {browser === 'layers' ? <Layers.Tree /> : <Layers.AssetsPlaceholder />}
+          {browser === 'layers' ? (
+            <Layers.Tree />
+          ) : (
+            <Layers.AssetsPlaceholder />
+          )}
         </BrowserSection>
       </ScrollArea>
     </Layers.Provider>
   );
 }
 
-interface WorkspaceTitleProps {
+interface WorkspaceLogoHeaderProps {
   name: string;
   onRename: (next: string) => void;
   onBack: () => void;
 }
 
-/** Mirrors NodeNameInput from the right panel — same typography, hover
- *  underline, and inline-rename flow — but with a back-arrow trigger in
- *  the icon slot instead of a node-type icon. */
-function WorkspaceTitle({ name, onRename, onBack }: WorkspaceTitleProps) {
+export function WorkspaceLogoHeader({
+  name,
+  onRename,
+  onBack,
+}: WorkspaceLogoHeaderProps) {
+  const { aiActive } = useAiMode();
   const [isEditing, setIsEditing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -71,34 +80,53 @@ function WorkspaceTitle({ name, onRename, onBack }: WorkspaceTitleProps) {
 
   return (
     <div
-      className='group flex items-center gap-2 px-3 pt-3 pb-2 shrink-0'
+      className='group flex items-center gap-4 px-5 py-6 shrink-0'
       style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
     >
       <button
         type='button'
         onClick={onBack}
         aria-label='Back to workspaces'
-        className='shrink-0 text-foreground-muted opacity-50 hover:opacity-100 cursor-pointer transition-opacity'
+        className='shrink-0 cursor-pointer rounded-md transition-opacity hover:opacity-80'
       >
-        <ChevronLeft size={14} />
-      </button>
-      {isEditing ? (
-        <WorkspaceNameInput
-          inputRef={inputRef}
-          name={name}
-          onCommit={(next) => {
-            if (next && next !== name) onRename(next);
-            setIsEditing(false);
-          }}
+        <img
+          src={aiActive ? pinkLogo : blueLogo}
+          alt='Back to workspaces'
+          width={26}
+          className='block h-[29px] w-auto'
         />
-      ) : (
-        <span
-          onClick={handleStartEdit}
-          className='text-[13px] font-medium text-foreground cursor-text truncate flex-1 group-hover:border-b group-hover:border-foreground-muted/20'
-        >
-          {name}
+      </button>
+
+      <div className='flex min-w-0 flex-1 flex-col'>
+        {isEditing ? (
+          <WorkspaceNameInput
+            inputRef={inputRef}
+            name={name}
+            onCommit={(next) => {
+              if (next && next !== name) onRename(next);
+              setIsEditing(false);
+            }}
+          />
+        ) : (
+          <span
+            onClick={handleStartEdit}
+            className='font-display cursor-text truncate text-[12px] font-[450] text-foreground group-hover:border-b group-hover:border-foreground-muted/20 leading-3'
+          >
+            {name}
+          </span>
+        )}
+        <span className='truncate text-[9px] font-[350] text-foreground-subtle'>
+          Personal Team
         </span>
-      )}
+      </div>
+
+      <button
+        type='button'
+        aria-label='Workspace menu'
+        className='shrink-0 cursor-pointer text-foreground-muted opacity-50 transition-opacity hover:opacity-100'
+      >
+        <ChevronDown size={14} />
+      </button>
     </div>
   );
 }
@@ -122,7 +150,7 @@ function WorkspaceNameInput({
       ref={inputRef}
       type='text'
       {...bindings}
-      className='text-[13px] font-medium text-foreground bg-transparent border-none focus:outline-none flex-1 min-w-0'
+      className='font-display text-[12px] font-[450] text-foreground bg-transparent border-none focus:outline-none flex-1 min-w-0'
     />
   );
 }
@@ -151,21 +179,23 @@ function BrowserSection({
       className='last:border-b-0'
       style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
     >
-      <div className='flex items-center w-full px-3 pt-3 pb-2 gap-1'>
+      <div className='flex items-center w-full px-5 py-3 gap-1'>
         <button
           type='button'
           onClick={() => onBrowserChange('layers')}
-          className={`text-[12px] font-semibold text-foreground-secondary cursor-pointer transition-opacity ${
+          className={`text-[12px] font-medium text-foreground-secondary cursor-pointer transition-opacity ${
             browser === 'layers' ? 'opacity-100' : 'opacity-35 hover:opacity-70'
           }`}
         >
           Layers
         </button>
-        <span className='text-[12px] text-foreground-muted opacity-35 select-none'>/</span>
+        <span className='text-[12px] text-foreground-muted opacity-35 select-none'>
+          /
+        </span>
         <button
           type='button'
           onClick={() => onBrowserChange('assets')}
-          className={`text-[12px] font-semibold text-foreground-secondary cursor-pointer transition-opacity ${
+          className={`text-[12px] font-medium text-foreground-secondary cursor-pointer transition-opacity ${
             browser === 'assets' ? 'opacity-100' : 'opacity-35 hover:opacity-70'
           }`}
         >

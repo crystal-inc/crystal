@@ -2,7 +2,7 @@ import { generateId } from '@repo/shared';
 import type { FigmaBlob, FigmaGUID, FigmaNodeChange as NodeChange } from './parseFigFile';
 import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
-import { convertFills, convertStrokes, hasImageFill } from './convertPaint';
+import { convertFills, convertStrokes, hasImageFill, convertImageFit } from './convertPaint';
 import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
@@ -299,9 +299,14 @@ function resolveCornerRadius(
   return nc.cornerRadius ?? 0;
 }
 
-function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<string, Uint8Array>): string | null {
+function resolveImageSrc(
+  nc: NodeChange,
+  blobs: FigmaBlob[],
+  zipImages: Map<string, Uint8Array>,
+): { src: string; fit: 'fill' | 'contain' | 'cover' } | null {
   const imgPaint = hasImageFill(nc.fillPaints) ?? hasImageFill(nc.backgroundPaints);
   if (!imgPaint) return null;
+  const fit = convertImageFit(imgPaint.imageScaleMode);
 
   // Detect MIME type from image bytes
   function detectMime(bytes: Uint8Array): string {
@@ -329,7 +334,7 @@ function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<stri
     const hashHex = Array.from(imgPaint.image.hash).map(b => b.toString(16).padStart(2, '0')).join('');
     const imgBytes = zipImages.get(hashHex);
     if (imgBytes) {
-      return toDataUrl(imgBytes);
+      return { src: toDataUrl(imgBytes), fit };
     }
   }
 
@@ -338,7 +343,7 @@ function resolveImageSrc(nc: NodeChange, blobs: FigmaBlob[], zipImages: Map<stri
   if (blobIndex != null && blobIndex >= 0 && blobIndex < blobs.length) {
     const blob = blobs[blobIndex];
     if (blob?.bytes) {
-      return toDataUrl(blob.bytes);
+      return { src: toDataUrl(blob.bytes), fit };
     }
   }
 
@@ -401,11 +406,15 @@ function processNode(
   const ownKey = guidKey(nc.guid);
   if (ownKey) guidMap.set(ownKey, node.id);
 
-  // Appearance
+  // Appearance. Deliberately import every node UNLOCKED — Figma files lock
+  // decorative/background layers (e.g. gradient washes), which then can't be
+  // selected on canvas or via the layers panel, blocking inspection/debugging.
+  // We'd rather surface everything as editable on import than faithfully carry
+  // a lock the user can't easily clear. (Figma's `nc.locked` is ignored.)
   node.components.appearance = {
     opacity: nc.opacity ?? 1,
     visible: nc.visible !== false,
-    locked: nc.locked === true,
+    locked: false,
     blendMode: convertBlendMode(nc.blendMode),
   };
 
@@ -420,10 +429,14 @@ function processNode(
     }
   }
 
-  // Strokes
-  if (node.components.strokes) {
+  // Strokes. Attach when Figma carries stroke paints even if this node type
+  // has no strokes component by default (e.g. text — TextShape renders node
+  // strokes as glyph outlines). Otherwise an authored stroke is silently lost.
+  {
     const strokes = convertStrokes(nc.strokePaints, nc.strokeWeight, nc.strokeAlign);
-    node.components.strokes = { strokes };
+    if (node.components.strokes || strokes.length > 0) {
+      node.components.strokes = { strokes };
+    }
   }
 
   // Corner radius (rect, frame, image). An ELLIPSE with an image fill imports as
@@ -446,10 +459,14 @@ function processNode(
     };
   }
 
-  // Effects
-  if (node.components.effects) {
+  // Effects. Attach when Figma carries effects even if this node type has no
+  // effects component by default (e.g. section — SectionShape inherits
+  // BaseShape's effect application). Otherwise an authored shadow is lost.
+  {
     const effects = convertEffects(nc.effects);
-    node.components.effects = { effects };
+    if (node.components.effects || effects.length > 0) {
+      node.components.effects = { effects };
+    }
   }
 
   // Text
@@ -459,9 +476,9 @@ function processNode(
 
   // Image
   if (nodeType === 'image') {
-    const src = resolveImageSrc(nc, blobs, zipImages);
-    if (src) {
-      node.components.image = { src, fit: 'fill' };
+    const resolved = resolveImageSrc(nc, blobs, zipImages);
+    if (resolved) {
+      node.components.image = { src: resolved.src, fit: resolved.fit };
     }
   }
 
@@ -499,19 +516,22 @@ function processNode(
   if (figmaType === 'COMPONENT' || figmaType === 'SYMBOL') {
     node.components.component = { isComponent: true };
   }
-  // Cross-canvas instance flatten. A childless INSTANCE whose component lives
-  // on ANOTHER canvas can't be a texture-snapshot (the renderer can't snapshot
-  // a variant on a different page), so inline the component's content as this
-  // node's children and drop the instance marker. Same-canvas instances stay
-  // instances — Pass 2 (resolveInstances) links them and the renderer snapshots
-  // the local variant. `flattenChain` breaks component-references-itself cycles.
+  // Instance flatten → EDITABLE content. Imported component instances are
+  // inlined as their real vector children instead of being kept as instances
+  // (which render as a blurry texture-snapshot you can't select/edit — users
+  // expect imported icons to behave like any other SVG/vector). A childless
+  // instance inlines its component's content (from any canvas); an instance
+  // that already carries its resolved children renders them directly. The
+  // `instance` marker is kept ONLY as a fallback when a childless instance's
+  // component isn't in the file (so a missing icon still shows something).
+  // `flattenChain` breaks component-references-itself cycles.
   let childrenTree: readonly FigmaTreeNode[] = treeNode.children;
   let childFlattenChain = flattenChain;
   let flattenedInstance = false;
   let componentSize: { x: number; y: number } | undefined;
   if (figmaType === 'INSTANCE' && treeNode.children.length === 0) {
     const compKey = guidKey(instanceComponentGuid(nc));
-    if (compKey && !currentCanvasGuids.has(compKey) && !flattenChain.has(compKey)) {
+    if (compKey && !flattenChain.has(compKey)) {
       const compTree = componentLibrary.get(compKey);
       if (compTree) {
         childrenTree = compTree.children;
@@ -522,7 +542,8 @@ function processNode(
     }
   }
 
-  if (figmaType === 'INSTANCE' && !flattenedInstance) {
+  // Fallback only: a childless instance whose component we couldn't inline.
+  if (figmaType === 'INSTANCE' && !flattenedInstance && treeNode.children.length === 0) {
     // Pass 2 (resolveInstances) fills these with real ids.
     node.components.instance = { mainComponentId: '', activeVariantId: '' };
   }

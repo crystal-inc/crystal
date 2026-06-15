@@ -35,14 +35,17 @@ export function Section({
   };
 
   return (
-    <div className='last:border-b-0' style={{ borderBottom: '0.5px solid var(--panel-separator)' }}>
-      <div className='flex items-center w-full px-3 pt-3 pb-2'>
+    <div
+      className='last:border-b-0'
+      style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
+    >
+      <div className='flex items-center w-full px-5 py-3'>
         <button
           type='button'
           onClick={handleToggle}
           className='flex items-center gap-1 flex-1 cursor-pointer'
         >
-          <span className='text-[12px] font-semibold text-foreground-secondary'>
+          <span className='text-[12px] font-medium text-foreground-secondary'>
             {label}
           </span>
           <ChevronDown

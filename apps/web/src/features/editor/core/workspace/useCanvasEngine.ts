@@ -25,6 +25,7 @@ import type { RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { onMsdfRegistered, type RenderCoreCanvasEngine, type CanvasEngine } from '@repo/renderer';
 import { createEngine, createRenderCoreEngine } from '@/features/editor/core/engine/setupEngine';
+import { installDevCanvasHooks } from '@/features/editor/core/workspace/installDevCanvasHooks';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { resolveCanvasBackend } from '@/features/editor/core/engine/engineFlip';
@@ -163,6 +164,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           return;
         }
         ancillaryTeardown = wireAncillary(pixi);
+        // Dev-only canvas debug hooks (window.__fitContent/__focusRect/__focusNode/
+        // __setPage/__PIXI_APP__) for console + headless screenshot driving. PixiJS
+        // path only — they expose the Pixi Application; stripped from prod by the DEV guard.
+        if (import.meta.env.DEV) installDevCanvasHooks(pixi, provider);
       }).catch((err) => {
         if (!cancelled) console.error('CanvasEngine init failed:', err);
       });
