@@ -78,6 +78,8 @@ interface SerializableRegion {
   worstSsim: number;
   kinds: string[];
   parityClass: string;
+  /** True when this re-baseline region is antialiased-edge drift (not content). */
+  aaEdge: boolean;
 }
 
 interface ShadowGlobal {
@@ -88,6 +90,14 @@ interface ShadowGlobal {
   runScene?: (sceneId: string) => Promise<ScorecardRow[]>;
   /** Debug probe — capture both buffers raw and report luma stats (diagnostics). */
   debugCapture?: () => Record<string, unknown>;
+  /**
+   * Diagnostic — at the CURRENT viewport, capture both frames and report per-region
+   * mean RGB for each renderer + whether shifting render-core by ±1px improves SSIM
+   * (the test for "is this a coherent sub-pixel registration drift vs a real bug").
+   */
+  debugRegion?: (x: number, y: number, w: number, h: number) => Record<string, unknown>;
+  /** Diagnostic — switch scene + apply a specific camera (so debugRegion can probe it). */
+  debugApplyCamera?: (sceneId: string, cam: { x: number; y: number; scale: number }) => Promise<boolean>;
   scorecard: ScorecardRow[];
 }
 
@@ -107,6 +117,7 @@ function toSerializable(r: DivergentRegion): SerializableRegion {
     worstSsim: Number(r.worstSsim.toFixed(4)),
     kinds: r.kinds,
     parityClass: r.parityClass,
+    aaEdge: r.aaEdge,
   };
 }
 
@@ -309,9 +320,20 @@ export function ShadowSsimSpikeScreen() {
       // Full frame (no rAF dependency) so the read-back is always fully painted.
       // The capture is trustworthy only when BOTH the camera-step settle AND this
       // post-extract re-settle reached Full.
+      // DOUBLE settle+read-back (9c.3). The FIRST `settleToFull()` drains the
+      // timesliced schedule and makes render-core's GL context current, but after a
+      // LARGE camera jump (the 'pan' / 'fit' rows) the surface the first
+      // `sampleFrame` reads can still be ONE backbuffer-swap behind — the schedule
+      // reached Full, yet the swapped buffer isn't the one read back, so the SSIM
+      // lands on a stale frame even though `settled` reports true. A second
+      // settle+sample reads the now-presented buffer (verified: a stale-frame region
+      // re-captures pixel-identical). We keep the SECOND read-back; the capture is
+      // trustworthy only when BOTH settles reached Full.
       let rc: { data: Uint8ClampedArray; width: number; height: number } | null = null;
       let settledOnCapture = false;
       if (px && core && rcEngine) {
+        rcEngine.settleToFull();
+        core.sampleFrame(px.width, px.height); // discard the possibly-stale read
         settledOnCapture = rcEngine.settleToFull();
         rc = core.sampleFrame(px.width, px.height);
       }
@@ -563,6 +585,114 @@ export function ShadowSsimSpikeScreen() {
                 }
               : null,
           };
+        };
+        global.debugRegion = (rx, ry, rw, rh) => {
+          const pxRaw = pixiEngine?.captureFrame() ?? null;
+          const px = pxRaw ? compositeOverBg(pxRaw) : null;
+          let rc: { data: Uint8ClampedArray; width: number; height: number } | null = null;
+          if (px && core && rcEngine) {
+            rcEngine.settleToFull();
+            rc = core.sampleFrame(px.width, px.height);
+          }
+          if (!rc || !px) return { error: 'capture failed' };
+          const meanRgb = (
+            f: { data: Uint8ClampedArray; width: number; height: number },
+            ox: number,
+            oy: number,
+          ): { r: number; g: number; b: number } => {
+            let r = 0;
+            let g = 0;
+            let b = 0;
+            let n = 0;
+            for (let y = ry + oy; y < ry + rh + oy; y++) {
+              for (let x = rx + ox; x < rx + rw + ox; x++) {
+                if (x < 0 || y < 0 || x >= f.width || y >= f.height) continue;
+                const o = (y * f.width + x) * 4;
+                r += f.data[o]!;
+                g += f.data[o + 1]!;
+                b += f.data[o + 2]!;
+                n++;
+              }
+            }
+            return n ? { r: Math.round(r / n), g: Math.round(g / n), b: Math.round(b / n) } : { r: -1, g: -1, b: -1 };
+          };
+          // Per-pixel mean ABS luma diff for several integer shifts of render-core.
+          // A coherent sub-pixel registration drift minimizes at a non-zero shift;
+          // a genuine color/content bug stays high at every shift.
+          const meanAbsLumaDiff = (ox: number, oy: number): number => {
+            let sum = 0;
+            let n = 0;
+            for (let y = ry; y < ry + rh; y++) {
+              for (let x = rx; x < rx + rw; x++) {
+                const op = (y * px.width + x) * 4;
+                const sx = x + ox;
+                const sy = y + oy;
+                if (sx < 0 || sy < 0 || sx >= rc.width || sy >= rc.height) continue;
+                const orc = (sy * rc.width + sx) * 4;
+                const lp = 0.299 * px.data[op]! + 0.587 * px.data[op + 1]! + 0.114 * px.data[op + 2]!;
+                const lr = 0.299 * rc.data[orc]! + 0.587 * rc.data[orc + 1]! + 0.114 * rc.data[orc + 2]!;
+                sum += Math.abs(lp - lr);
+                n++;
+              }
+            }
+            return n ? Number((sum / n).toFixed(2)) : -1;
+          };
+          const shifts: Record<string, number> = {};
+          for (let oy = -2; oy <= 2; oy++) {
+            for (let ox = -2; ox <= 2; ox++) {
+              shifts[`${ox},${oy}`] = meanAbsLumaDiff(ox, oy);
+            }
+          }
+          let best = '0,0';
+          for (const k of Object.keys(shifts)) if (shifts[k]! < shifts[best]!) best = k;
+          // MAX per-pixel luma diff in the region (catches a localized mismatch the
+          // mean would hide) + the windowed SSIM over the cropped region (the EXACT
+          // metric the scorecard uses, scoped to this region for cross-check).
+          let maxAbs = 0;
+          const crop = (
+            f: { data: Uint8ClampedArray; width: number; height: number },
+          ): { data: Uint8ClampedArray; width: number; height: number } => {
+            const out = new Uint8ClampedArray(rw * rh * 4);
+            for (let y = 0; y < rh; y++) {
+              for (let x = 0; x < rw; x++) {
+                const so = ((ry + y) * f.width + (rx + x)) * 4;
+                const do2 = (y * rw + x) * 4;
+                out[do2] = f.data[so]!;
+                out[do2 + 1] = f.data[so + 1]!;
+                out[do2 + 2] = f.data[so + 2]!;
+                out[do2 + 3] = f.data[so + 3]!;
+              }
+            }
+            return { data: out, width: rw, height: rh };
+          };
+          for (let y = ry; y < ry + rh; y++) {
+            for (let x = rx; x < rx + rw; x++) {
+              const op = (y * px.width + x) * 4;
+              const orc = (y * rc.width + x) * 4;
+              const lp = 0.299 * px.data[op]! + 0.587 * px.data[op + 1]! + 0.114 * px.data[op + 2]!;
+              const lr = 0.299 * rc.data[orc]! + 0.587 * rc.data[orc + 1]! + 0.114 * rc.data[orc + 2]!;
+              maxAbs = Math.max(maxAbs, Math.abs(lp - lr));
+            }
+          }
+          const regionSsim = computeSsim(crop(rc), crop(px), { windowSize: SSIM_WINDOW });
+          return {
+            rcMeanRgb: meanRgb(rc, 0, 0),
+            pxMeanRgb: meanRgb(px, 0, 0),
+            lumaDiffNoShift: shifts['0,0'],
+            maxAbsLumaDiff: Number(maxAbs.toFixed(2)),
+            regionMssim: Number(regionSsim.mssim.toFixed(4)),
+            regionWorstWindow: Number(Math.min(...regionSsim.windows.map((w) => w.ssim)).toFixed(4)),
+            bestShift: best,
+            lumaDiffBestShift: shifts[best],
+            shifts,
+          };
+        };
+        global.debugApplyCamera = async (sceneId, cam) => {
+          const pageId = [...sceneIdByPage.entries()].find(([, id]) => id === sceneId)?.[0];
+          if (pageId) switchToScene(pageId);
+          await nextFrame();
+          await nextFrame();
+          return applyCameraAndRender({ label: 'debug', ...cam });
         };
         global.ready = true;
         setStatus(`ready — ${SHADOW_CORPUS.length} corpus scenes seeded; click RUN CORPUS`);

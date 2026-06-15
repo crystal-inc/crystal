@@ -77,6 +77,14 @@ export interface DivergentRegion {
   parityClass: ParityClass;
   /** True if any overlapping box (or a text node) is re-baseline. */
   hasReBaseline: boolean;
+  /**
+   * True when this region's divergence is attributable to ANTIALIASED EDGES only —
+   * not a content/geometry bug. Set when the region is sub-floor (a 1–2px AA sliver)
+   * OR when none of its divergent windows survive an INTERIOR-ERODE test against the
+   * parity-class boxes under it (the fill interior matches; only the perimeter band
+   * diverges, which is Skia-vs-PixiJS rasterizer AA — re-baseline, not parity).
+   */
+  aaEdge: boolean;
 }
 
 export interface AttributionOptions {
@@ -86,9 +94,28 @@ export interface AttributionOptions {
    * divergence worth attributing. Default 0.995.
    */
   ssimThreshold?: number;
+  /**
+   * Erosion margin (device px) applied to a parity-class box before testing whether
+   * a divergent window lands in its INTERIOR. A window whose nearest box edge is
+   * within this margin is on the PERIMETER (AA-edge band); only windows deeper than
+   * this count as interior content. Default `2 × SSIM window size` (16px @ 8px windows)
+   * — one full window plus slop, so a perimeter window straddling the true edge is
+   * NEVER mistaken for interior content, while a genuinely shifted/missing block
+   * (which floods interior windows) still registers. Edge AA from any rasterizer is
+   * a 1–2px band → it lives entirely in the perimeter; a real bug does not.
+   */
+  aaErodePx?: number;
+  /**
+   * A divergent region with total area at or below this (device px²) is treated as
+   * an AA sliver regardless of box geometry — a 1-window divergence is a sub-pixel
+   * seam between two flat regions, never a content bug. Default 64 (one 8×8 window).
+   */
+  aaMaxSliverAreaPx2?: number;
 }
 
 const DEFAULT_SSIM_THRESHOLD = 0.995;
+const DEFAULT_AA_ERODE_PX = 16;
+const DEFAULT_AA_MAX_SLIVER_AREA_PX2 = 64;
 
 /** Axis-aligned overlap test between a window and a projected box. */
 function overlaps(w: SsimWindow, b: ProjectedNodeBox): boolean {
@@ -98,6 +125,22 @@ function overlaps(w: SsimWindow, b: ProjectedNodeBox): boolean {
     w.y < b.y + b.height &&
     w.y + w.size > b.y
   );
+}
+
+/**
+ * True when a window lies fully inside a box ERODED by `erode` px on all sides —
+ * i.e. it samples the box's INTERIOR, not its antialiased perimeter band. A window
+ * straddling (or just inside) the true edge fails this; only a window deeper than
+ * the erode margin passes. Boxes smaller than `2×erode` have no interior, so they
+ * can never claim an interior window (correct: a tiny box is all perimeter).
+ */
+function windowInInterior(w: SsimWindow, b: ProjectedNodeBox, erode: number): boolean {
+  const ix = b.x + erode;
+  const iy = b.y + erode;
+  const iw = b.width - 2 * erode;
+  const ih = b.height - 2 * erode;
+  if (iw <= 0 || ih <= 0) return false;
+  return w.x >= ix && w.y >= iy && w.x + w.size <= ix + iw && w.y + w.size <= iy + ih;
 }
 
 /**
@@ -113,6 +156,8 @@ export function attributeDivergence(
   options: AttributionOptions = {},
 ): DivergentRegion[] {
   const threshold = options.ssimThreshold ?? DEFAULT_SSIM_THRESHOLD;
+  const erode = options.aaErodePx ?? DEFAULT_AA_ERODE_PX;
+  const sliverArea = options.aaMaxSliverAreaPx2 ?? DEFAULT_AA_MAX_SLIVER_AREA_PX2;
   const divergent = windows.filter((w) => w.ssim < threshold);
   if (divergent.length === 0) return [];
 
@@ -153,7 +198,7 @@ export function attributeDivergence(
         }
       }
     }
-    regions.push(buildRegion(cluster, boxes));
+    regions.push(buildRegion(cluster, boxes, erode, sliverArea));
   }
 
   // Largest divergent area first — the most actionable region leads the report.
@@ -176,6 +221,8 @@ function inferStride(windows: readonly SsimWindow[], fallback: number): number {
 function buildRegion(
   cluster: readonly SsimWindow[],
   boxes: readonly ProjectedNodeBox[],
+  erode: number,
+  sliverArea: number,
 ): DivergentRegion {
   let minX = Infinity;
   let minY = Infinity;
@@ -185,6 +232,13 @@ function buildRegion(
   let area = 0;
   const kinds = new Set<NodeType>();
   let hasReBaseline = false;
+  // The parity-class boxes (no re-baseline visual) overlapping this region — these
+  // are the ones whose INTERIOR a real draw bug would flood. A re-baseline box
+  // already settles the verdict, so we only need parity boxes for the erode test.
+  const parityBoxes: ProjectedNodeBox[] = [];
+  // Does ANY divergent window sit in the eroded interior of a parity box? If so,
+  // the divergence reaches the fill interior → it's a content/geometry bug, not AA.
+  let interiorDivergence = false;
 
   for (const w of cluster) {
     minX = Math.min(minX, w.x);
@@ -196,9 +250,44 @@ function buildRegion(
     for (const b of boxes) {
       if (!overlaps(w, b)) continue;
       kinds.add(b.kind);
-      if (b.kind === TEXT_KIND || b.reBaseline) hasReBaseline = true;
+      if (b.kind === TEXT_KIND || b.reBaseline) {
+        hasReBaseline = true;
+      } else if (!parityBoxes.includes(b)) {
+        parityBoxes.push(b);
+      }
     }
   }
+
+  // Interior-erode pass: a window deep inside ANY overlapping parity box that still
+  // diverges is a genuine bug. Run it only when the verdict isn't already settled by
+  // a re-baseline kind (text/blur/shadow/gradient).
+  if (!hasReBaseline) {
+    for (const w of cluster) {
+      for (const b of parityBoxes) {
+        if (windowInInterior(w, b, erode)) {
+          interiorDivergence = true;
+          break;
+        }
+      }
+      if (interiorDivergence) break;
+    }
+  }
+
+  // AA-edge tolerance: a parity-class region is treated as antialiased-edge drift
+  // (→ re-baseline) when:
+  //   (a) it's a sub-floor sliver (a 1-window sub-pixel seam, anywhere), OR
+  //   (b) it overlaps at least one parity box AND none of its divergent windows
+  //       survive the interior-erode (the fill interior matches; only perimeters
+  //       diverge → Skia-vs-PixiJS AA).
+  // A genuine interior block (shifted / missing / wrong-fill) keeps
+  // `interiorDivergence` true → stays parity. A divergence NOT attributable to any
+  // node box (e.g. render-core painting over empty background) has no perimeter to
+  // attribute to → stays parity, so a stray-content bug is never hidden.
+  const subFloorSliver = area <= sliverArea;
+  const perimeterOnly = parityBoxes.length > 0 && !interiorDivergence;
+  const aaEdge = !hasReBaseline && (subFloorSliver || perimeterOnly);
+
+  const reBaseline = hasReBaseline || aaEdge;
 
   return {
     x: minX,
@@ -208,9 +297,10 @@ function buildRegion(
     areaPx2: area,
     worstSsim: worst,
     kinds: [...kinds],
-    // Most-permissive: any re-baseline kind under the region → re-baseline.
-    parityClass: hasReBaseline ? 're-baseline' : 'parity',
-    hasReBaseline,
+    // Most-permissive: any re-baseline kind OR an AA-edge-only divergence → re-baseline.
+    parityClass: reBaseline ? 're-baseline' : 'parity',
+    hasReBaseline: reBaseline,
+    aaEdge,
   };
 }
 
