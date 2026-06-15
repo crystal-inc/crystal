@@ -2035,6 +2035,74 @@ pub fn draw_background_pixel_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
     paint_background(canvas, &bg, &viewport);
 }
 
+/// C.6: the backgroundBlur (frosted glass) backdrop pass golden. Paints a SHARP
+/// two-color backdrop (left half deep blue, right half orange) straight to the
+/// canvas, then runs `draw_backdrop_pass` over a single translucent frosted panel
+/// straddling the color seam. EXPECT: a rounded panel in the middle whose region
+/// shows the two colors BLURRED into each other across the seam (frosted glass)
+/// while the seam OUTSIDE the panel stays a hard edge — proving backgroundBlur now
+/// paints a blurred backdrop instead of nothing (the phase-9 regression fix).
+/// GPU-agnostic (any Skia canvas), so the same reference runs on Metal + raster.
+pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
+    use crate::render::effects::draw_backdrop_pass;
+    use crate::render::paint::Viewport;
+    use crate::scene::modifiers::Modifiers;
+    use crate::scene::paint_data::{BlendMode, Effect, EffectKind, Fill, Paint as PaintData};
+    use crate::scene::shape::{Kind, Shape};
+    use crate::scene::shapes_pool::ShapesPool;
+
+    let seam = w * 0.5;
+
+    // SHARP backdrop: left deep blue, right orange — the composited screen the
+    // frosted panel reads + blurs.
+    let mut left = skia_safe::Paint::default();
+    left.set_color(skia_safe::Color::from_argb(255, 30, 60, 200));
+    canvas.draw_rect(skia_safe::Rect::new(0.0, 0.0, seam, h), &left);
+    let mut right = skia_safe::Paint::default();
+    right.set_color(skia_safe::Color::from_argb(255, 230, 140, 30));
+    canvas.draw_rect(skia_safe::Rect::new(seam, 0.0, w, h), &right);
+
+    // A translucent rounded panel straddling the seam, with a backgroundBlur.
+    let panel = Shape {
+        id: 1,
+        parent: 0,
+        kind: Kind::Rect,
+        x: w * 0.2,
+        y: h * 0.25,
+        w: w * 0.6,
+        h: h * 0.5,
+        corner_radius: [w * 0.06; 4],
+        fills: vec![Fill {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            opacity: 0.35, // translucent — required for the frost to show (Figma 1–99%)
+            paint: PaintData::Solid { rgba: 0xFFFFFFFF },
+        }],
+        effects: vec![Effect {
+            kind: EffectKind::BackgroundBlur,
+            visible: true,
+            rgba: 0,
+            offset: (0.0, 0.0),
+            radius: w * 0.08, // a healthy blur radius relative to the panel
+            spread: 0.0,
+        }],
+        ..Shape::default()
+    };
+    let mut pool = ShapesPool::new();
+    pool.upsert(panel);
+
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: w,
+        surface_h: h,
+    };
+    let ids: Vec<u32> = pool.effect_node_ids().collect();
+    draw_backdrop_pass(canvas, &pool, &Modifiers::new(), &viewport, &ids);
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity

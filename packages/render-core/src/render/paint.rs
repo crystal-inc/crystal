@@ -111,7 +111,7 @@ use crate::render::effect_cache::{
     blit_effect_leaf, should_cache_effect_leaf, EffectSnapshotProvider,
 };
 use crate::render::effects::{
-    draw_drop_shadows, draw_inner_shadows, painted_outset, push_layer_blurs,
+    draw_drop_shadows, draw_inner_shadows, is_backdrop_node, painted_outset, push_layer_blurs,
 };
 use crate::render::lod::{path_simplify_threshold, LodFlags};
 use crate::render::geometry::{clamp_radii_figma, rrect_with_radii, silhouette, silhouette_lod};
@@ -789,7 +789,17 @@ fn paint_subtree(
         && should_cache_effect_leaf(s, pass.pool, pass.modifiers)
         && pass.effect_snapshots.effect_snapshot(id).is_some();
 
-    if intersects {
+    // BACKGROUND BLUR (C.6): a backdrop node's OWN body (fills/strokes/shadows)
+    // is NOT baked into any tile — it reads the composited backdrop beneath it,
+    // which a tile never holds, so it's painted in the SCREEN-SPACE
+    // `draw_backdrop_pass` after the blit (see effects.rs). Skipping the body here
+    // keeps the sharp (un-frosted) fill out of the tile texture. The node's clip +
+    // children walk still run below (a backdrop node may be a non-clipping frame
+    // with children — those are normal tile content). v1: backdrop nodes are
+    // typically leaf frosted panels, so the body is the whole node.
+    let is_backdrop = is_backdrop_node(s);
+
+    if intersects && !is_backdrop {
         if matches!(s.kind, Kind::Slice) {
             // SLICE (B.6): a dedicated marker pass INSTEAD of fills/strokes —
             // the dashed outline is an internal painting rule (the wire sends
@@ -991,7 +1001,8 @@ fn paint_subtree(
     // SKIPPED when `effect_cached` — the blit above already baked this leaf's
     // inner shadows OVER its body (a leaf has no children, so there's nothing
     // between the body and the inner shadow that the snapshot misses).
-    if intersects && pass.show_shadows && !effect_cached && !matches!(s.kind, Kind::Slice) {
+    if intersects && pass.show_shadows && !effect_cached && !is_backdrop && !matches!(s.kind, Kind::Slice)
+    {
         draw_inner_shadows(canvas, s, &eff, body_opacity);
     }
 
