@@ -25,13 +25,20 @@ use crate::text::fonts::FontStore;
 use skia_safe::{Canvas, Color, Font, Paint, PaintStyle, PathBuilder, Rect, TextBlob};
 
 // ── Constants (CSS px → device px via `* dpr`); mirror config.ts discipline ──
-/// Handle side length in CSS px. Constant regardless of zoom.
-const HANDLE_PX: f32 = 7.0;
+/// Handle side length in CSS px. Constant regardless of zoom. Mirrors the
+/// PixiJS `SELECTION_HANDLE_SIZE` (8) so render-core's resize handles read the
+/// same on-screen size as the legacy renderer.
+const HANDLE_PX: f32 = 8.0;
 /// Hairline stroke width in CSS px — a 1px line at any zoom.
 const HAIRLINE_PX: f32 = 1.0;
 /// Component-selection accent (skia ARGB) — Figma's component purple `#9747FF`.
 const COMPONENT_PURPLE: u32 = 0xFF9747FF;
-/// Snap-guide accent (skia ARGB) — Figma's snap red `#FF0000`.
+/// Snap-guide accent (skia ARGB) — mirrors the PixiJS `SNAP_GUIDE_COLOR`
+/// (`0xff3366`, Figma's pink-red snap line) so the snap guides read the SAME
+/// color as the legacy renderer (was a flat `#FF0000`, which read harsher).
+const SNAP_GUIDE_RED: u32 = 0xFFFF3366;
+/// Live-measurement accent (skia ARGB) — Figma's distance red `#FF0000`. Used by
+/// the measurement dimension lines (no live PixiJS producer to mirror).
 const SNAP_RED: u32 = 0xFFFF0000;
 /// Equal-distribution accent (skia ARGB) — Figma's equal-spacing magenta `#FF00FF`.
 /// Equal-spacing markers (segment + `=` glyph) draw in this instead of `SNAP_RED`
@@ -39,9 +46,8 @@ const SNAP_RED: u32 = 0xFFFF0000;
 const MEASURE_MAGENTA: u32 = 0xFFFF00FF;
 /// Marquee fill alpha (over the selection color).
 const MARQUEE_FILL_ALPHA: u8 = 0x1A; // ~0.1
-/// Drop-target dash on/off run length in CSS px (× dpr at draw time).
-const DROP_TARGET_DASH_PX: f32 = 4.0;
 /// Drop-target outline stroke multiplier — reads thicker than a plain selection.
+/// Mirrors the PixiJS `drawDropTarget` (`width: 2` solid).
 const DROP_TARGET_STROKE_MUL: f32 = 2.0;
 /// Per-node outline alpha in a MULTI-selection (the non-primary, handle-less
 /// boxes), so the primary combined bbox reads as the main chrome. Mirrors the
@@ -183,7 +189,7 @@ pub fn paint_chrome(
         let mut snap = Paint::default();
         snap.set_anti_alias(true);
         snap.set_style(PaintStyle::Stroke);
-        snap.set_color(Color::from(SNAP_RED));
+        snap.set_color(Color::from(SNAP_GUIDE_RED));
         snap.set_stroke_width(hairline);
         for line in &chrome.snap_lines {
             // axis 0 = vertical line at world x = value; 1 = horizontal at world y.
@@ -248,13 +254,11 @@ pub fn paint_chrome(
         stroke.set_stroke_width(hairline);
 
         if sel.is_drop_target {
-            // Drop target: a thicker dashed outline so it reads distinctly from a
-            // plain selection (the node being dropped INTO).
+            // Drop target: a thicker SOLID outline in the selection color, so it
+            // reads distinctly from a plain selection (the node being dropped
+            // INTO) without the busier dashed look. Mirrors the PixiJS
+            // `SelectionRenderer.drawDropTarget` (`stroke({ width: 2 })`, solid).
             stroke.set_stroke_width(hairline * DROP_TARGET_STROKE_MUL);
-            let dash = DROP_TARGET_DASH_PX * dpr;
-            if let Some(effect) = skia_safe::PathEffect::dash(&[dash, dash], 0.0) {
-                stroke.set_path_effect(effect);
-            }
         } else if !sel.is_primary && !sel.show_handles {
             // A non-primary, handle-less box is a per-node outline in a
             // multi-selection — drawn lighter so the primary combined bbox reads
@@ -773,7 +777,99 @@ mod tests {
         let side_lo = side;
         let side_hi = side;
         assert_eq!(side_lo, side_hi);
-        assert_eq!(side_lo, HANDLE_PX * dpr); // 7 CSS px × 2 dpr = 14 device px square.
+        assert_eq!(side_lo, HANDLE_PX * dpr); // 8 CSS px × 2 dpr = 16 device px square.
+    }
+
+    /// CHROME FIDELITY (PixiJS parity): the screen-space chrome constants must
+    /// match the legacy `SelectionRenderer` / `config.ts` values so the
+    /// render-core highlight reads at-or-above the old PixiJS look.
+    ///
+    /// - handle side = `SELECTION_HANDLE_SIZE` (8 CSS px) → 8 × dpr device px,
+    /// - selection / hover / handle-border stroke = 1 CSS px (`HAIRLINE_PX`),
+    /// - snap-guide color = `SNAP_GUIDE_COLOR` (`0xff3366`),
+    /// - drop-target stroke = 2 CSS px solid (`width: 2`, no dash).
+    #[test]
+    fn chrome_constants_match_pixi_targets() {
+        // Handle side: PixiJS SELECTION_HANDLE_SIZE = 8.
+        assert_eq!(HANDLE_PX, 8.0, "handle side must match SELECTION_HANDLE_SIZE");
+
+        // Hairline: PixiJS selection/hover/handle-border stroke width = 1.
+        assert_eq!(HAIRLINE_PX, 1.0, "hairline must be a 1px CSS stroke");
+
+        // The handle's drawn device side at dpr 2 is 8 × 2 = 16 device px.
+        let dpr = 2.0;
+        let device_side = HANDLE_PX * dpr;
+        assert_eq!(device_side, 16.0, "handle device side at dpr 2");
+
+        // Snap guide color: PixiJS SNAP_GUIDE_COLOR = 0xff3366 (opaque ARGB).
+        let c = Color::from(SNAP_GUIDE_RED);
+        assert_eq!(
+            (c.a(), c.r(), c.g(), c.b()),
+            (0xFF, 0xFF, 0x33, 0x66),
+            "snap guide color must match SNAP_GUIDE_COLOR 0xff3366",
+        );
+
+        // Drop target: a 2× SOLID stroke (PixiJS width: 2), never dashed.
+        assert_eq!(DROP_TARGET_STROKE_MUL, 2.0, "drop-target stroke = 2 CSS px");
+    }
+
+    /// The drop-target outline is a SOLID thick stroke (no dash). GPU-free: paint
+    /// a drop-target selection box and read a pixel ON the top edge a short way IN
+    /// from a corner — it must be tinted (the solid stroke), not white. A dashed
+    /// stroke would leave gaps; a solid one paints the whole edge.
+    #[test]
+    fn drop_target_outline_is_solid() {
+        use crate::scene::chrome_state::{ChromeBox, ChromeSelection};
+        use skia_safe::surfaces;
+
+        let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
+        surface.canvas().clear(Color::WHITE);
+
+        let v = vp(1.0, 1.0);
+        let chrome = ChromeState {
+            selection: vec![ChromeSelection {
+                bbox: ChromeBox { x: 8.0, y: 8.0, w: 48.0, h: 48.0, rotation: 0.0 },
+                is_component: false,
+                is_primary: false,
+                show_handles: false,
+                is_drop_target: true,
+                handle_mask: 0,
+            }],
+            selection_color: 0x0D99FFFF, // chrome blue, straight RGBA
+            ..ChromeState::default()
+        };
+
+        let fonts = FontStore::default();
+        paint_chrome(surface.canvas(), &chrome, &v, &fonts, false);
+
+        let image = surface.image_snapshot();
+        let info = skia_safe::ImageInfo::new(
+            (1, 1),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let read = |x: i32, y: i32| -> [u8; 4] {
+            let mut px = [0u8; 4];
+            assert!(image.read_pixels(
+                &info,
+                &mut px,
+                4,
+                (x, y),
+                skia_safe::image::CachingHint::Allow
+            ));
+            px
+        };
+
+        // Sample several points along the top edge (y = 8). A SOLID 2px stroke
+        // tints every one of them; a dashed stroke would leave white gaps.
+        for x in [16, 24, 32, 40, 48] {
+            let px = read(x, 8);
+            assert!(
+                px != [255, 255, 255, 255],
+                "drop-target top edge at x={x} is white (stroke not solid): {px:?}",
+            );
+        }
     }
 
     #[test]
