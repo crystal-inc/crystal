@@ -6,20 +6,22 @@ import {
 } from '../../src/render-core/FrameMetricsSnapshot';
 
 /**
- * Build the exact 152-byte little-endian buffer render-core's
+ * Build the exact 156-byte little-endian buffer render-core's
  * `read_frame_metrics` emits: 15 leading u32, then 6 f64 (VRAM byte figures),
- * then 11 trailing u32 (per-pass timing µs, appended after VRAM). Pins the TS
- * parser to the Rust encoder's byte layout — a field reorder / type change on
- * either side fails here.
+ * then 11 u32 (per-pass timing µs, appended after VRAM), then 1 trailing u32
+ * (`imageUploads`, 8e.2, appended at the end). Pins the TS parser to the Rust
+ * encoder's byte layout — a field reorder / type change on either side fails here.
  */
 function buildBuffer(
   leadingU32: readonly number[],
   f64: readonly number[],
   timingU32: readonly number[],
+  trailingU32: readonly number[],
 ): ArrayBuffer {
   expect(leadingU32.length).toBe(15);
   expect(f64.length).toBe(6);
   expect(timingU32.length).toBe(11);
+  expect(trailingU32.length).toBe(1);
   const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
   const view = new DataView(buf);
   let o = 0;
@@ -31,7 +33,7 @@ function buildBuffer(
     view.setFloat64(o, v, true);
     o += 8;
   }
-  for (const v of timingU32) {
+  for (const v of [...timingU32, ...trailingU32]) {
     view.setUint32(o, v, true);
     o += 4;
   }
@@ -47,6 +49,8 @@ describe('parseFrameMetrics', () => {
       [134_217_728, 67_108_864, 1_048_576, 524_288, 262_144, 130_000],
       // 11 distinct timing µs so a transposed pair is caught.
       [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 310],
+      // imageUploads (8e.2) — a distinct trailing value.
+      [13],
     );
 
     const snap = parseFrameMetrics(buf);
@@ -83,6 +87,7 @@ describe('parseFrameMetrics', () => {
       blitChromeUs: 29,
       flushSubmitUs: 30,
       totalFrameUs: 310,
+      imageUploads: 13,
     };
     expect(snap).toEqual(expected);
   });
@@ -94,6 +99,7 @@ describe('parseFrameMetrics', () => {
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       [fiveGiB, 0, 0, 0, 0, 0],
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      [0],
     );
     expect(parseFrameMetrics(buf).vramResourceBytes).toBe(fiveGiB);
   });

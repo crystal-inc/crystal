@@ -506,15 +506,18 @@ pub extern "C" fn saved_layer_count() -> u32 {
 //   140  u32   blit_chrome_us
 //   144  u32   flush_submit_us
 //   148  u32   total_frame_us
+//   ── image upload counter (8e.2), appended at the END ──
+//   152  u32   image_uploads           (GPU (re)uploads this frame)
 //   ───
-//   152  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
+//   156  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
 
 /// Fixed serialized size of the `read_frame_metrics` buffer (see the layout
 /// table above). 14 `u32` (the FrameMetrics-derived block, frame_type/reindex
 /// widened from `u8`) + `vram_resource_count` `u32` = 15×4 = 60 bytes, then 6
 /// `f64` VRAM byte figures = 48 bytes ⇒ 108, then 11 `u32` per-pass timing µs
-/// (appended after VRAM so the existing offsets stay put) = 44 bytes ⇒ 152.
-const FRAME_METRICS_BYTES: usize = 152;
+/// (appended after VRAM so the existing offsets stay put) = 44 bytes ⇒ 152, then
+/// 1 `u32` `image_uploads` (8e.2) appended at the end ⇒ 156.
+const FRAME_METRICS_BYTES: usize = 156;
 
 /// Static return buffer for `read_frame_metrics`. Safe because the core is
 /// single-threaded (one main thread, one render): JS reads the bytes
@@ -591,6 +594,11 @@ pub extern "C" fn read_frame_metrics() -> *const u8 {
     put_u32(buf, m.blit_chrome_us);
     put_u32(buf, m.flush_submit_us);
     put_u32(buf, m.total_frame_us);
+    // 8e.2: image GPU (re)uploads this frame, appended at the very END so every
+    // pre-existing offset stays put. The profiler reads this to distinguish the
+    // upload-thrash pass (now ~0 after the footprint-downscale fix) from a true
+    // decode (`image_decodes`) — the misattribution the original diagnosis caught.
+    put_u32(buf, m.image_uploads);
     debug_assert_eq!(o, FRAME_METRICS_BYTES);
 
     // SAFETY: single-threaded; the static outlives the call, JS reads

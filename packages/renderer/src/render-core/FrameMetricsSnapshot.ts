@@ -86,6 +86,14 @@ export interface FrameMetricsSnapshot {
   flushSubmitUs: number;
   /** µs for the WHOLE render() call (≈ Σ per-pass µs + glue slop). */
   totalFrameUs: number;
+  /**
+   * Image GPU-texture (re)uploads this frame (8e.2). Distinct from
+   * {@link imageDecodes}: a re-upload after eviction / a zoom-band crossing
+   * uploads WITHOUT decoding. Capped per frame by the upload timeslice budget;
+   * the profiler reads this to confirm the upload-thrash pass dropped to ~0
+   * after the footprint-downscale fix.
+   */
+  imageUploads: number;
 }
 
 /**
@@ -93,11 +101,12 @@ export interface FrameMetricsSnapshot {
  * Rust `FRAME_METRICS_BYTES` constant in `wasm_api.rs`: 15 × u32 (the 14 frame
  * counters + `vramResourceCount`) = 60 bytes, then 6 × f64 VRAM byte figures =
  * 48 bytes ⇒ 108, then 11 × u32 per-pass timing µs (appended after VRAM so the
- * existing offsets stay put) = 44 bytes ⇒ 152. This read-back is NOT versioned (a
- * fixed layout, no magic byte); the length check below is the drift guard, in
- * lockstep with this constant.
+ * existing offsets stay put) = 44 bytes ⇒ 152, then 1 × u32 `imageUploads` (8e.2)
+ * appended at the end ⇒ 156. This read-back is NOT versioned (a fixed layout, no
+ * magic byte); the length check below is the drift guard, in lockstep with this
+ * constant.
  */
-export const FRAME_METRICS_BYTES = 152;
+export const FRAME_METRICS_BYTES = 156;
 
 /**
  * Decode render-core's `read_frame_metrics` buffer into a typed snapshot.
@@ -140,6 +149,7 @@ export const FRAME_METRICS_BYTES = 152;
  *   140  u32   blitChromeUs
  *   144  u32   flushSubmitUs
  *   148  u32   totalFrameUs
+ *   152  u32   imageUploads         (GPU (re)uploads this frame, 8e.2)
  *
  * A buffer shorter than {@link FRAME_METRICS_BYTES} throws — a short read means
  * the wasm export drifted from this parser, which we want to surface loudly.
@@ -184,5 +194,6 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     blitChromeUs: view.getUint32(140, true),
     flushSubmitUs: view.getUint32(144, true),
     totalFrameUs: view.getUint32(148, true),
+    imageUploads: view.getUint32(152, true),
   };
 }

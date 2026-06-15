@@ -147,6 +147,88 @@ pub fn node_downscales_asset(device_w: f32, device_h: f32, native_w: f32, native
     device_w < native_w || device_h < native_h
 }
 
+/// Hard ceiling on an UPLOADED image texture's longest edge in device pixels
+/// (8e.2 footprint-downscale). A node drawn larger than this still uploads at
+/// most a `MAX_IMAGE_UPLOAD_PX`-edge texture — the cap protects VRAM against a
+/// huge node (or a giant native asset shown at/above native) blowing the budget
+/// on one texture. 2048 is a sane working ceiling: it covers a full retina
+/// screen at 1:1 while keeping a single heavy image at ~16MB instead of ~48MB.
+pub const MAX_IMAGE_UPLOAD_PX: u32 = 2048;
+
+/// Snap a continuous device footprint edge to a coarse power-of-two STEP ladder
+/// (8e.2). A zoom-in grows the footprint continuously, but the uploaded texture
+/// edge only jumps when the footprint crosses a power-of-two rung — so a slow
+/// zoom re-uploads at most once per doubling, not every frame. Mirrors the
+/// `ZOOM_LADDER` stepping the snapshot bake uses (constant within a band ⇒ no
+/// per-frame re-upload), but on the raw pixel edge rather than the zoom scale.
+///
+/// Returns the SMALLEST power of two `>= footprint` (so the upload never has
+/// LESS resolution than the node draws at), floored at 1. A non-finite / <= 0
+/// footprint returns 1 (the degenerate-tiny path; the 0px asset is handled
+/// upstream).
+fn step_up_pow2(footprint: f32) -> u32 {
+    if !footprint.is_finite() || footprint <= 1.0 {
+        return 1;
+    }
+    let mut step = 1u32;
+    // Grow until the rung covers the footprint. `footprint` is bounded by the
+    // surface size × MAX_SNAPSHOT_RESOLUTION in practice; the cap below clamps
+    // anything pathological, so this loop is short.
+    while (step as f32) < footprint && step < (1u32 << 30) {
+        step <<= 1;
+    }
+    step
+}
+
+/// The device-pixel size to UPLOAD an asset's GPU texture at, for a node whose
+/// on-screen draw footprint is `(device_w, device_h)` against a `(native_w,
+/// native_h)`-pixel source (8e.2 footprint-downscale — Lever 1). This is THE
+/// VRAM lever: a 4000×3000 photo shown at 200px uploads a ~256² texture
+/// (~0.25MB) instead of the full ~48MB.
+///
+/// Rules, in order:
+///   * a degenerate source (0px) → `None` (nothing to upload; placeholder path).
+///   * the upload edge is STEPPED (`step_up_pow2`) off the footprint so a
+///     continuous zoom re-uploads only on a power-of-two crossing, not per frame.
+///   * NEVER UPSCALE: the upload edge is capped at the native pixel size — a
+///     node drawn above native still only uploads the native texture (uploading
+///     bigger than the source can't add detail, only waste VRAM).
+///   * capped at `MAX_IMAGE_UPLOAD_PX` so one giant node/asset can't blow VRAM.
+///   * ASPECT-PRESERVING: the stepped/capped factor is taken on the dimension
+///     whose limit binds hardest and applied to BOTH axes, so the uploaded
+///     texture keeps the source's aspect ratio (no distortion — `draw_image`'s
+///     fit math expects the source aspect).
+///
+/// Returns the upload `(w, h)` in device pixels (≈ the displayed footprint,
+/// clamped to [1, native] per axis). When it equals the native size the caller
+/// uploads `cpu_source` directly (no resize); otherwise it resizes first.
+pub fn upload_target_dim(
+    device_w: f32,
+    device_h: f32,
+    native_w: u32,
+    native_h: u32,
+) -> Option<(u32, u32)> {
+    if native_w == 0 || native_h == 0 {
+        return None;
+    }
+    // Stepped device edge per axis, then never above native (no upscale) and
+    // never above the hard cap.
+    let cap = MAX_IMAGE_UPLOAD_PX;
+    let want_w = step_up_pow2(device_w).clamp(1, native_w.min(cap));
+    let want_h = step_up_pow2(device_h).clamp(1, native_h.min(cap));
+
+    // Preserve the source aspect ratio: take the per-axis downscale factor that
+    // binds hardest (the smallest want/native), apply it to both axes. This
+    // keeps the texture proportional so `fit_dst` (which scales by the source
+    // aspect) is undistorted. Round to nearest, floor at 1.
+    let fx = want_w as f32 / native_w as f32;
+    let fy = want_h as f32 / native_h as f32;
+    let factor = fx.min(fy).min(1.0);
+    let out_w = ((native_w as f32 * factor).round() as u32).clamp(1, native_w);
+    let out_h = ((native_h as f32 * factor).round() as u32).clamp(1, native_h);
+    Some((out_w, out_h))
+}
+
 /// The photo-icon glyph (TS parity: `drawPlaceholder` lines 42-56), drawn
 /// centered in the box. `icon_size = min(w, h) * 0.25`; suppressed when
 /// `icon_size <= 4` (ImageLoader.ts:42). All coordinates are LOCAL.
@@ -597,6 +679,65 @@ mod tests {
             .iter()
             .any(|&(dw, dh)| node_downscales_asset(dw, dh, native, native));
         assert!(!none, "all-upscale → not mipmapped");
+    }
+
+    // ── (8e.2) upload-target downscale: texture sized to displayed footprint ──
+
+    #[test]
+    fn upload_target_downscales_a_huge_asset_to_its_small_footprint() {
+        // A 4000×3000 photo shown at ~200px device → the upload edge steps to the
+        // smallest power-of-two >= 200 (256), applied aspect-preserving. The
+        // texture is TINY vs native (4000×3000) — the VRAM lever. Asserting the
+        // uploaded dims ≈ footprint, NOT native, is the core Lever-1 contract.
+        let (w, h) = upload_target_dim(200.0, 150.0, 4000, 3000).expect("dims");
+        assert!(w <= 256 && h <= 256, "downscaled near footprint, got {w}×{h}");
+        assert!(w < 4000 && h < 3000, "not native: {w}×{h}");
+        // Aspect ratio preserved (4:3 ≈ 1.333).
+        let ar = w as f32 / h as f32;
+        assert!((ar - 4.0 / 3.0).abs() < 0.05, "aspect ~4:3, got {ar}");
+    }
+
+    #[test]
+    fn upload_target_never_upscales_above_native() {
+        // A 100×100 asset drawn at 800px device → the upload is capped at native
+        // (100×100): uploading bigger than the source can't add detail. The 1:1
+        // (at-native) case returns exactly native so the caller skips the resize.
+        assert_eq!(upload_target_dim(800.0, 800.0, 100, 100), Some((100, 100)));
+        assert_eq!(upload_target_dim(100.0, 100.0, 100, 100), Some((100, 100)));
+    }
+
+    #[test]
+    fn upload_target_caps_a_giant_at_max_upload_px() {
+        // A 8000×8000 native asset drawn larger than the cap → the upload edge is
+        // clamped to MAX_IMAGE_UPLOAD_PX (2048), so one heavy image can't blow the
+        // VRAM budget on a single texture.
+        let (w, h) =
+            upload_target_dim(9000.0, 9000.0, 8000, 8000).expect("dims");
+        assert!(
+            w <= MAX_IMAGE_UPLOAD_PX && h <= MAX_IMAGE_UPLOAD_PX,
+            "capped at {MAX_IMAGE_UPLOAD_PX}, got {w}×{h}"
+        );
+    }
+
+    #[test]
+    fn upload_target_is_stepped_no_reupload_within_a_band() {
+        // The stepping contract: a continuous zoom that grows the footprint within
+        // one power-of-two band yields the SAME upload dims (no re-upload). 200 and
+        // 250 both step to 256; 130 also steps to 256 → identical target.
+        let a = upload_target_dim(200.0, 200.0, 4000, 4000).unwrap();
+        let b = upload_target_dim(250.0, 250.0, 4000, 4000).unwrap();
+        let c = upload_target_dim(130.0, 130.0, 4000, 4000).unwrap();
+        assert_eq!(a, b, "no re-upload within a step band (200 vs 250)");
+        assert_eq!(a, c, "no re-upload within a step band (130 vs 200)");
+        // Crossing the band (260 → 512 rung) DOES change the target.
+        let d = upload_target_dim(600.0, 600.0, 4000, 4000).unwrap();
+        assert_ne!(a, d, "crossing the band re-uploads sharper");
+    }
+
+    #[test]
+    fn upload_target_degenerate_source_is_none() {
+        assert_eq!(upload_target_dim(100.0, 100.0, 0, 100), None);
+        assert_eq!(upload_target_dim(100.0, 100.0, 100, 0), None);
     }
 
     // ── world opacity ────────────────────────────────────────────────────────
