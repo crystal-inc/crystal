@@ -28,7 +28,7 @@
  * render-core metrics) it shows a "render-core not active" notice.
  */
 
-import { useRef, useState, useCallback } from 'react';
+import { useRef, useState, useCallback, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { readInstrumentation } from '@repo/renderer/render-core/renderInstrumentation';
 import {
@@ -663,78 +663,116 @@ function TsLegend({ breakdown }: { breakdown: TsStageBreakdown }) {
   );
 }
 
-/** The Main thread lane: ts-engine + wasm render ms for the current frame. */
-function MainLane({ summary }: { summary: CurrentFrameSummary | null }) {
+/**
+ * Shared lane row: a fixed-width label column (never wraps) + a right-aligned,
+ * wrapping metric area. The fixed first column makes every lane's label and
+ * metrics line up vertically so the panel scans like a table instead of ragged
+ * `·`-separated text. `warn` reddens/bolds the row when the lane is backed up.
+ */
+function LaneRow({
+  label,
+  warn,
+  accent,
+  children,
+}: {
+  label: string;
+  warn?: boolean;
+  accent?: string;
+  children: ReactNode;
+}) {
   return (
-    <div className="flex items-center justify-between text-[10px]">
-      <span className="text-foreground-muted">main</span>
-      <span className="tabular-nums">
-        ts {summary ? summary.tsEngineMs.toFixed(2) : '0.00'}ms · wasm{' '}
-        {summary ? summary.totalFrameMs.toFixed(2) : '0.00'}ms
+    <div
+      className={`grid grid-cols-[4.75rem_1fr] items-baseline gap-x-2 py-px text-[10px] ${
+        warn ? 'font-semibold text-red-400' : ''
+      } ${accent ?? ''}`}
+    >
+      <span className={`whitespace-nowrap ${warn || accent ? '' : 'text-foreground-muted'}`}>
+        {label}
+        {warn ? ' ⚠' : ''}
       </span>
+      <div className="flex flex-wrap justify-end gap-x-2.5 gap-y-px tabular-nums">{children}</div>
     </div>
   );
 }
 
-/** A worker lane row: queue depth + last/avg ms; highlighted when backed up. */
+/** One metric chip: a muted caption + a value (value brightened when `strong`). */
+function Metric({ name, value, strong }: { name?: string; value: string; strong?: boolean }) {
+  return (
+    <span className={strong ? 'text-foreground' : 'text-foreground-muted'}>
+      {name ? <span className="opacity-60">{name} </span> : null}
+      {value}
+    </span>
+  );
+}
+
+/** The Main thread lane: ts-engine + wasm render ms for the current frame. */
+function MainLane({ summary }: { summary: CurrentFrameSummary | null }) {
+  return (
+    <LaneRow label="main">
+      <Metric name="ts" value={`${summary ? summary.tsEngineMs.toFixed(2) : '0.00'}ms`} />
+      <Metric name="wasm" value={`${summary ? summary.totalFrameMs.toFixed(2) : '0.00'}ms`} strong />
+    </LaneRow>
+  );
+}
+
+/** A worker lane row: queue depth + last/max ms; highlighted when backed up. */
 function WorkerLaneRow({ readout }: { readout: LaneReadout }) {
   const l = readout.lane;
   return (
-    <div
-      className={`flex items-center justify-between text-[10px] ${
-        readout.backedUp ? 'font-semibold text-red-400' : ''
-      }`}
-    >
-      <span className={readout.backedUp ? '' : 'text-foreground-muted'}>
-        {readout.label}
-        {readout.backedUp ? ' ⚠' : ''}
-      </span>
-      <span className="tabular-nums">
-        q{l.active} (peak {l.peakActive}) · last {l.lastDurationMs.toFixed(1)}ms · max{' '}
-        {l.maxDurationMs.toFixed(1)}ms · done {l.completed}
-      </span>
-    </div>
+    <LaneRow label={readout.label} warn={readout.backedUp}>
+      <Metric name="queue" value={l.peakActive > l.active ? `${l.active} ↑${l.peakActive}` : `${l.active}`} />
+      <Metric name="last" value={`${l.lastDurationMs.toFixed(0)}ms`} strong />
+      <Metric name="max" value={`${l.maxDurationMs.toFixed(0)}ms`} />
+      <Metric name="done" value={`${l.completed}`} />
+    </LaneRow>
   );
 }
 
 /** The GPU lane: flush-submit ms as the submit proxy + image uploads. */
 function GpuLane({ submitMs, uploads }: { submitMs: number; uploads: number }) {
   return (
-    <div className="flex items-center justify-between text-[10px]">
-      <span className="text-foreground-muted">gpu (submit)</span>
-      <span className="tabular-nums">
-        {submitMs.toFixed(2)}ms · uploads {uploads}
-      </span>
-    </div>
+    <LaneRow label="gpu">
+      <Metric name="submit" value={`${submitMs.toFixed(2)}ms`} strong />
+      <Metric name="uploads" value={`${uploads}`} />
+    </LaneRow>
   );
 }
 
-/** The LoAF lane: count + worst + total blocking, plus the recent entries. */
+/** A single recent-LoAF entry rendered as a mini bar: light track = total frame
+ * time, bright fill = the blocking portion, scaled to the worst recent frame. */
+function LoafBar({ totalMs, blockMs, maxMs }: { totalMs: number; blockMs: number; maxMs: number }) {
+  const pct = (v: number): string => `${Math.min(100, (v / Math.max(maxMs, 1)) * 100)}%`;
+  return (
+    <li className="grid grid-cols-[1fr_auto] items-center gap-2">
+      <span className="relative h-1.5 overflow-hidden rounded-sm bg-white/10">
+        <span className="absolute inset-y-0 left-0 rounded-sm bg-amber-400/30" style={{ width: pct(totalMs) }} />
+        <span className="absolute inset-y-0 left-0 rounded-sm bg-amber-400/80" style={{ width: pct(blockMs) }} />
+      </span>
+      <span className="tabular-nums text-foreground-muted">
+        {totalMs.toFixed(0)}
+        <span className="opacity-50">/{blockMs.toFixed(0)}</span>ms
+      </span>
+    </li>
+  );
+}
+
+/** The LoAF lane: count + worst + total blocking, plus the recent entries as bars. */
 function LoafLane({ stats, recent }: { stats: LoafStats; recent: LoafEntry[] }) {
   const backedUp = stats.count > 0;
+  const shown = recent.slice(-4).reverse();
+  const maxMs = Math.max(stats.maxDurationMs, ...shown.map((e) => e.durationMs), 1);
   return (
     <div className="mt-0.5">
-      <div
-        className={`flex items-center justify-between text-[10px] ${
-          backedUp ? 'text-amber-400' : ''
-        }`}
-      >
-        <span className={backedUp ? '' : 'text-foreground-muted'}>loaf</span>
-        <span className="tabular-nums">
-          {stats.count} · worst {stats.maxDurationMs.toFixed(0)}ms · block{' '}
-          {stats.totalBlockingMs.toFixed(0)}ms
-        </span>
-      </div>
-      {recent.length > 0 && (
-        <ul className="mt-0.5 max-h-14 space-y-px overflow-auto text-[10px] text-foreground-muted">
-          {recent
-            .slice(-4)
-            .reverse()
-            .map((e, i) => (
-              <li key={i} className="tabular-nums">
-                {e.durationMs.toFixed(0)}ms (block {e.blockingDurationMs.toFixed(0)}ms)
-              </li>
-            ))}
+      <LaneRow label="loaf" accent={backedUp ? 'text-amber-400' : undefined}>
+        <Metric name="count" value={`${stats.count}`} strong />
+        <Metric name="worst" value={`${stats.maxDurationMs.toFixed(0)}ms`} />
+        <Metric name="block" value={`${stats.totalBlockingMs.toFixed(0)}ms`} />
+      </LaneRow>
+      {shown.length > 0 && (
+        <ul className="ml-[4.75rem] mt-0.5 max-h-16 space-y-0.5 overflow-auto pl-2 text-[10px]">
+          {shown.map((e, i) => (
+            <LoafBar key={i} totalMs={e.durationMs} blockMs={e.blockingDurationMs} maxMs={maxMs} />
+          ))}
         </ul>
       )}
     </div>
