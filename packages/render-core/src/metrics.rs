@@ -89,6 +89,13 @@ pub struct FrameMetrics {
     /// freezing one frame for seconds. Distinct from `image_decodes` — a
     /// re-upload after eviction / a zoom-band crossing uploads WITHOUT decoding.
     pub image_uploads: u32,
+    /// Visible tiles with NO cached texture at this frame's schedule time — the
+    /// content the user SEES blank until the frame paints it (dev-tools). A
+    /// non-zero value on a frame that wakes after a long idle gap is the
+    /// "tiles only appear on interaction" symptom made measurable; 0 on a settled
+    /// view means the whole visible region is cached. Only set on a fresh schedule
+    /// (a Partial continuation reuses the prior schedule and leaves it 0).
+    pub blank_visible_tiles: u32,
     /// Wall-clock microseconds spent in `apply_deltas` since the last frame
     /// reset. Measured with the injected `Clock` (native `Instant`, wasm
     /// `emscripten_get_now`). Accumulates across every `apply_deltas` between two
@@ -155,6 +162,7 @@ thread_local! {
         reindex_active: 0,
         image_decodes: 0,
         image_uploads: 0,
+        blank_visible_tiles: 0,
         delta_apply_us: 0,
         reindex_us: 0,
         decode_us: 0,

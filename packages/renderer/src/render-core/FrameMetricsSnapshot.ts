@@ -94,6 +94,13 @@ export interface FrameMetricsSnapshot {
    * after the footprint-downscale fix.
    */
   imageUploads: number;
+  /**
+   * Visible tiles with NO cached texture at this frame's schedule time — content
+   * the user SEES blank until the frame paints it. Non-zero on a frame that wakes
+   * after a long idle gap is the "tiles only appear on interaction" symptom made
+   * measurable; 0 on a settled view means the whole visible region is cached.
+   */
+  blankVisibleTiles: number;
 }
 
 /**
@@ -106,7 +113,7 @@ export interface FrameMetricsSnapshot {
  * magic byte); the length check below is the drift guard, in lockstep with this
  * constant.
  */
-export const FRAME_METRICS_BYTES = 156;
+export const FRAME_METRICS_BYTES = 160;
 
 /**
  * Decode render-core's `read_frame_metrics` buffer into a typed snapshot.
@@ -195,5 +202,6 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     flushSubmitUs: view.getUint32(144, true),
     totalFrameUs: view.getUint32(148, true),
     imageUploads: view.getUint32(152, true),
+    blankVisibleTiles: view.getUint32(156, true),
   };
 }
