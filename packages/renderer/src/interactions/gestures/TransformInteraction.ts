@@ -20,7 +20,7 @@ import { hitTestHandles, type SelectionHit } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
 import type { SnapRenderer } from '../../rendering/SnapRenderer';
 import { hasMod } from '@repo/shared';
-import { isKey } from '../../shortcuts/matching';
+import { isModifierKeyEvent } from '../../shortcuts/matching';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
 
@@ -74,7 +74,12 @@ export class TransformInteraction implements CanvasInteraction {
     // shift/alt drive the transform math; mod (Ctrl/Cmd) toggles the snap
     // bypass — all three must re-run applyTransform so the live preview + snap
     // guides update the instant the user presses or releases the modifier.
-    if (!isKey(e, ['shift', 'alt', 'mod'])) return;
+    // Keyed on the physical modifier KEY (press AND release) rather than the
+    // held state: on a Shift/Alt keyUP the matching e.shiftKey/e.altKey flag is
+    // already false, so a held-state check would miss the release and the
+    // constraint would stick on. Recompute from the LAST pointer position so the
+    // preview snaps without the pointer moving (Figma behavior).
+    if (!isModifierKeyEvent(e)) return;
     this.applyTransform(e);
   };
 
