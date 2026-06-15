@@ -1,0 +1,168 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { renderHook, waitFor } from '@testing-library/react';
+import { createRef } from 'react';
+
+/**
+ * Branch + fallback + kill-switch coverage for `useCanvasEngine`. We mock the
+ * engine factories (`createEngine` / `createRenderCoreEngine`) + the render-core
+ * loader so no real PixiJS Application / WASM module is constructed — the test
+ * proves WIRING: which engine the flag selects, that the REAL stateProvider is
+ * passed to the fork, and that a render-core load failure falls back to PixiJS.
+ */
+
+// ── Mocks ────────────────────────────────────────────────────────────────────
+
+const pixiInit = vi.fn(() => Promise.resolve());
+const pixiEngine = {
+  init: pixiInit,
+  destroy: vi.fn(),
+  markDirty: vi.fn(),
+  getLocalScene: vi.fn(() => null),
+};
+const createEngine = vi.fn(() => pixiEngine);
+
+const forkInit = vi.fn();
+const forkEngine = {
+  init: forkInit,
+  destroy: vi.fn(),
+  markDirty: vi.fn(),
+  getLocalScene: vi.fn(() => null),
+  reapplyAfterRestore: vi.fn(),
+};
+const createRenderCoreEngine = vi.fn(() => forkEngine);
+
+vi.mock('@/features/editor/core/engine/setupEngine', () => ({
+  createEngine: () => createEngine(),
+  createRenderCoreEngine: (core: unknown, canvas: unknown) =>
+    createRenderCoreEngine(core, canvas),
+}));
+
+const loadedCore = { teardown: vi.fn() };
+const loadRenderCore = vi.fn(() => Promise.resolve(loadedCore));
+
+vi.mock('@/features/editor/spike/loadRenderCore', () => ({
+  loadRenderCore: (...args: unknown[]) => loadRenderCore(...args),
+}));
+
+// The state provider is the REAL one — that's the point of the assertion. But
+// guard against it touching a non-existent graph at construction time (it only
+// builds the object; getGraph is lazy).
+const realStateProvider = { __real__: true };
+vi.mock('@/features/editor/core/engine/stateProvider', () => ({
+  createStateProvider: () => realStateProvider,
+}));
+
+// Quiet the ancillary wiring's store reads (they're harmless but keep the test
+// focused on the branch selection).
+vi.mock('@/features/editor/core/preview/installPreviewConsumer', () => ({
+  installPreviewConsumer: vi.fn(),
+}));
+
+import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
+import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+
+function mountWithContainer() {
+  const ref = createRef<HTMLDivElement>();
+  const div = document.createElement('div');
+  document.body.appendChild(div);
+  (ref as { current: HTMLDivElement | null }).current = div;
+  const result = renderHook(() => useCanvasEngine(ref));
+  return { result, div };
+}
+
+describe('useCanvasEngine — flip branch', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    loadRenderCore.mockImplementation(() => Promise.resolve(loadedCore));
+    window.history.replaceState({}, '', '/');
+    vi.unstubAllEnvs();
+    // jsdom has no ResizeObserver; the hook observes the container on mount.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('builds the PixiJS engine with the real provider when the flag is OFF (default)', () => {
+    mountWithContainer();
+    expect(createEngine).toHaveBeenCalledTimes(1);
+    expect(createRenderCoreEngine).not.toHaveBeenCalled();
+    expect(loadRenderCore).not.toHaveBeenCalled();
+    expect(pixiInit).toHaveBeenCalledWith(
+      expect.any(HTMLElement),
+      realStateProvider,
+      presenceProvider,
+    );
+  });
+
+  it('builds the render-core fork with the REAL provider when the flag is ON', async () => {
+    vi.stubEnv('VITE_RENDER_CORE', '1');
+    mountWithContainer();
+
+    expect(loadRenderCore).toHaveBeenCalledTimes(1);
+    expect(createEngine).not.toHaveBeenCalled();
+
+    // The fork is constructed after the async WASM load resolves.
+    await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledTimes(1));
+    expect(createRenderCoreEngine).toHaveBeenCalledWith(loadedCore, expect.any(HTMLCanvasElement));
+    // The fork receives the SAME production stateProvider + presenceProvider.
+    expect(forkInit).toHaveBeenCalledWith(
+      expect.any(HTMLElement),
+      realStateProvider,
+      presenceProvider,
+    );
+  });
+
+  it('falls back to PixiJS when loadRenderCore rejects (mid-session safety net)', async () => {
+    vi.stubEnv('VITE_RENDER_CORE', '1');
+    loadRenderCore.mockImplementation(() => Promise.reject(new Error('wasm fetch failed')));
+    mountWithContainer();
+
+    expect(loadRenderCore).toHaveBeenCalledTimes(1);
+    // After the rejection the hook builds PixiJS instead — the editor still mounts.
+    await waitFor(() => expect(createEngine).toHaveBeenCalledTimes(1));
+    expect(createRenderCoreEngine).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(pixiInit).toHaveBeenCalledWith(
+        expect.any(HTMLElement),
+        realStateProvider,
+        presenceProvider,
+      ),
+    );
+  });
+
+  it('falls back to PixiJS when the fork init throws', async () => {
+    vi.stubEnv('VITE_RENDER_CORE', '1');
+    forkInit.mockImplementationOnce(() => {
+      throw new Error('init_gl wrap failed');
+    });
+    mountWithContainer();
+
+    await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledTimes(1));
+    // The throwing fork is torn down and PixiJS takes over for the session.
+    await waitFor(() => expect(createEngine).toHaveBeenCalledTimes(1));
+    expect(forkEngine.destroy).toHaveBeenCalled();
+    expect(loadedCore.teardown).toHaveBeenCalled();
+  });
+
+  it('kill-switch: ?renderer=pixi forces PixiJS even with the env flag ON', () => {
+    vi.stubEnv('VITE_RENDER_CORE', '1');
+    window.history.replaceState({}, '', '/?renderer=pixi');
+    mountWithContainer();
+
+    expect(createEngine).toHaveBeenCalledTimes(1);
+    expect(loadRenderCore).not.toHaveBeenCalled();
+    expect(createRenderCoreEngine).not.toHaveBeenCalled();
+  });
+});
