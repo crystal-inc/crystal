@@ -321,15 +321,21 @@ fn apply_gradient(paint: &mut Paint, shader: Option<Shader>, stops: &[GradientSt
 ///   every gradient kind paints as a SOLID of its first stop (the same
 ///   degenerate-shader path `apply_gradient` already takes — opacity folded,
 ///   transparent when stop-less). Solids are unaffected.
+/// * `anti_alias` — INTERACTION FAST-MODE gate (B1, Penpot `is_fast_mode()`
+///   parity): `true` at rest (the byte-identical golden path), `false` while a
+///   pan/zoom/drag is in flight so the body paint skips edge anti-aliasing (the
+///   per-frame cost the heavy-scene jank came from). Restored to `true` on
+///   settle, when the tile re-bakes at full fidelity.
 pub fn skia_paint(
     paint: &PaintData,
     opacity: f32,
     w: f32,
     h: f32,
     flatten_gradients: bool,
+    anti_alias: bool,
 ) -> Paint {
     let mut sk = Paint::default();
-    sk.set_anti_alias(true);
+    sk.set_anti_alias(anti_alias);
     let opacity = opacity.clamp(0.0, 1.0);
     // LOD flatten routes through `apply_gradient`'s no-shader branch so the
     // flattened color matches the degenerate-gradient fallback byte-for-byte.
@@ -406,7 +412,7 @@ mod tests {
     /// the same paint-to-surface idiom as `render/paint.rs`'s tests.
     fn paint_rect(paint_data: &PaintData, opacity: f32, w: i32, h: i32) -> Surface {
         let mut surface = surfaces::raster_n32_premul((w, h)).expect("raster surface");
-        let paint = skia_paint(paint_data, opacity, w as f32, h as f32, false);
+        let paint = skia_paint(paint_data, opacity, w as f32, h as f32, false, true);
         surface
             .canvas()
             .draw_rect(Rect::from_wh(w as f32, h as f32), &paint);
@@ -681,7 +687,7 @@ mod tests {
             angle: 0.0,
         };
         let mut surface = surfaces::raster_n32_premul((200, 200)).expect("raster surface");
-        let paint = skia_paint(&data, 0.5, 200.0, 200.0, true);
+        let paint = skia_paint(&data, 0.5, 200.0, 200.0, true, true);
         surface
             .canvas()
             .draw_rect(Rect::from_wh(200.0, 200.0), &paint);

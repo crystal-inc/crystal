@@ -262,6 +262,32 @@ pub extern "C" fn set_viewport(x: f32, y: f32, scale: f32, w: f32, h: f32, dpr: 
     });
 }
 
+/// INTERACTION FAST-MODE override (B1). `on != 0` forces fast-mode (skip
+/// shadows/blur/AA during the gesture), `on == 0` forces it off, and the shell
+/// returns to the core's internal pan/zoom/presence motion detector by calling
+/// `clear_fast_mode`. See `RenderState::set_fast_mode`. The core ALSO self-drives
+/// fast-mode from motion signals, so this export is OPTIONAL — the shell uses it
+/// only when it prefers to pin the flag off its own gesture lifecycle.
+#[no_mangle]
+pub extern "C" fn set_fast_mode(on: u32) {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            state.set_fast_mode(on != 0);
+        }
+    });
+}
+
+/// Drop the explicit fast-mode override (B1) — return to the core's internal
+/// motion detector. See `RenderState::clear_fast_mode`.
+#[no_mangle]
+pub extern "C" fn clear_fast_mode() {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            state.clear_fast_mode();
+        }
+    });
+}
+
 /// PRODUCTION canvas-background channel (9b.5): set the document's canvas
 /// background — page color + dot/grid color (both 24-bit `0xRRGGBB`) + pattern
 /// (0 = dots, 1 = plain). See `RenderState::set_background`. Stored only; the

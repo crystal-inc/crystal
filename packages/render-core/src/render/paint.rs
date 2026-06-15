@@ -453,6 +453,18 @@ struct PaintPass<'a> {
     /// `EmptyEffectSnapshotProvider`) falls through to the unchanged live path, so
     /// behavior is byte-identical when the cache is absent.
     effect_snapshots: &'a dyn EffectSnapshotProvider,
+    /// INTERACTION FAST-MODE (B1, Penpot `is_fast_mode()` parity). `true` ONLY
+    /// while a pan/zoom/drag is in flight; the tile raster then SKIPS the expensive
+    /// per-frame work that Penpot also skips during a gesture — drop + inner shadows
+    /// (the live image-filter chain), layer-blur `save_layer`s, and edge anti-
+    /// aliasing on fills/strokes (threaded into `skia_paint`). Gradients stay (cheap),
+    /// group-composition (opacity/blend) layers stay (correctness, not a perf-only
+    /// effect). When motion STOPS the settle re-tile re-bakes at full fidelity, so
+    /// this is `false` at rest — every golden (rendered at rest) stays byte-identical,
+    /// and an effect leaf only ever skips its shadows for the brief window the user is
+    /// actively moving. A snapshot bake always passes `false` (it IS the crisp result
+    /// a settled tile blits).
+    fast_mode: bool,
 }
 
 // ── Slice marker (B.6) — TS parity source: SliceShape.ts ─────────────────────
@@ -492,7 +504,13 @@ const SLICE_CORNER_RADIUS_PX: f32 = 6.0;
 /// no phase correction (matrix §1, slice row). The dash pattern is measured
 /// along the path in LOCAL space, so it is identical in every tile (no seams)
 /// and under any pan.
-fn draw_slice_marker(canvas: &Canvas, eff: &EffectiveLocal, world_opacity: f32, screen_scale: f32) {
+fn draw_slice_marker(
+    canvas: &Canvas,
+    eff: &EffectiveLocal,
+    world_opacity: f32,
+    screen_scale: f32,
+    anti_alias: bool,
+) {
     // TS parity: SliceShape.redraw bails on a degenerate box.
     if eff.w <= 0.0 || eff.h <= 0.0 || screen_scale <= 0.0 {
         return;
@@ -507,7 +525,7 @@ fn draw_slice_marker(canvas: &Canvas, eff: &EffectiveLocal, world_opacity: f32, 
         .detach();
 
     let mut paint = Paint::default();
-    paint.set_anti_alias(true);
+    paint.set_anti_alias(anti_alias);
     paint.set_color(SLICE_OUTLINE_COLOR);
     // Same accumulated-ancestor-opacity chain as fills/strokes; the marker
     // itself is fully opaque (TS draws it at alpha 1).
@@ -560,6 +578,7 @@ fn draw_shape_fills(
     eff: &EffectiveLocal,
     world_opacity: f32,
     flatten_gradients: bool,
+    anti_alias: bool,
     path_simplify_area: f32,
 ) {
     if matches!(s.kind, Kind::Line | Kind::Arrow) {
@@ -576,7 +595,8 @@ fn draw_shape_fills(
         return;
     };
     for fill in s.fills.iter().filter(|f| f.visible) {
-        let mut paint = skia_paint(&fill.paint, fill.opacity, eff.w, eff.h, flatten_gradients);
+        let mut paint =
+            skia_paint(&fill.paint, fill.opacity, eff.w, eff.h, flatten_gradients, anti_alias);
         paint.set_blend_mode(skia_blend(fill.blend_mode));
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
         canvas.draw_path(&path, &paint);
@@ -594,9 +614,11 @@ pub(crate) fn draw_shape_fills_and_strokes_for_cache(
     s: &Shape,
     eff: &EffectiveLocal,
 ) {
-    // Full detail: flatten_gradients = false, path_simplify_area = 0.0 (identity).
-    draw_shape_fills(canvas, s, eff, 1.0, false, 0.0);
-    draw_shape_strokes(canvas, s, eff, 1.0, false);
+    // Full detail: flatten_gradients = false, anti_alias = true, path_simplify_area
+    // = 0.0 (identity). A cache bake is full-fidelity by definition (it's the crisp
+    // snapshot a settled tile blits), so it never takes the fast-mode AA-off path.
+    draw_shape_fills(canvas, s, eff, 1.0, false, true, 0.0);
+    draw_shape_strokes(canvas, s, eff, 1.0, false, true);
 }
 
 /// Recursively paint a shape and its subtree into the tile canvas.
@@ -766,7 +788,17 @@ fn paint_subtree(
     // Pushed even when the body misses the tile — a child inside the tile
     // must still paint blurred. NOT LOD-gated (blur ≠ shadow). Counted into the
     // same per-frame save_layer tally as the D2/D4 layers (step 1b telemetry).
-    let blur_layers = push_layer_blurs(canvas, s);
+    //
+    // FAST-MODE (B1, Penpot `skip_effects`): a layer blur's `save_layer` + Gaussian
+    // image filter is one of the heaviest per-frame costs, so it is SKIPPED while a
+    // pan/zoom/drag is in flight. `blur_layers` stays 0, so the matching `restore()`
+    // loop below pops nothing — the node paints sharp (un-blurred) for the brief
+    // motion window, then the settle re-bake restores the blur at full fidelity.
+    let blur_layers = if pass.fast_mode {
+        0
+    } else {
+        push_layer_blurs(canvas, s)
+    };
     bump_save_layer_count(blur_layers as u32);
     // METRICS (8d.1): the layer-blur `save_layer`s are NOT counted as effect
     // re-bakes — `effect_rebakes` now counts actual snapshot bakes in the
@@ -784,7 +816,12 @@ fn paint_subtree(
     // unchanged. The eligibility gate excludes containers/image/text/instance/slice
     // and a gesturing leaf, so a cached leaf's body is exactly fills+strokes —
     // matching what `bake_effect_leaf` reproduced.
+    // FAST-MODE (B1): a cached effect-leaf snapshot BAKES IN the drop + inner
+    // shadows, so blitting it during a gesture would paint the very effects fast-mode
+    // is meant to skip. Fall through to the live path instead (which, gated below,
+    // draws fills/strokes only) so the gesture frame stays shadow-free + cheap.
     let effect_cached = intersects
+        && !pass.fast_mode
         && pass.show_shadows
         && should_cache_effect_leaf(s, pass.pool, pass.modifiers)
         && pass.effect_snapshots.effect_snapshot(id).is_some();
@@ -805,7 +842,7 @@ fn paint_subtree(
             // the dashed outline is an internal painting rule (the wire sends
             // no fills/strokes for slices; any that arrive are ignored). A
             // slice paints no effects either — it's a marker.
-            draw_slice_marker(canvas, &eff, body_opacity, pass.screen_scale);
+            draw_slice_marker(canvas, &eff, body_opacity, pass.screen_scale, !pass.fast_mode);
         } else if effect_cached {
             // CACHE HIT: one blit of the pre-baked shape+effects snapshot,
             // positioned by the canvas's world matrix, with node opacity folded in.
@@ -823,7 +860,10 @@ fn paint_subtree(
             // node's own factor when a D2 alpha layer is consuming it (the
             // layer applies s.opacity once on the flattened result), else the
             // full per-drawable chain (`next_opacity`).
-            if pass.show_shadows {
+            // FAST-MODE (B1, Penpot `skip_shadows`): drop shadows are SKIPPED while a
+            // gesture is in flight (the live blur image-filter is a top per-frame
+            // cost); the settle re-bake restores them.
+            if pass.show_shadows && !pass.fast_mode {
                 draw_drop_shadows(canvas, s, &eff, body_opacity);
             }
             // IMAGE (C.5): an image node paints its decoded asset (or the gray
@@ -863,6 +903,9 @@ fn paint_subtree(
                 &eff,
                 body_opacity,
                 pass.flatten_gradients,
+                // FAST-MODE (B1): edge AA off while moving (Penpot `antialias =
+                // !fast_mode`); on at rest so goldens stay byte-identical.
+                !pass.fast_mode,
                 pass.path_simplify_area,
             );
             // TEXT (B.1): blit the node's already-laid-out paragraphs. The
@@ -913,8 +956,9 @@ fn paint_subtree(
                     // re-paints the cached paragraphs through a `drop_shadow_only`
                     // image-filter layer so the blurred + offset glyph silhouette
                     // lands UNDER the fill/stroke glyphs. LOD-gated like every
-                    // other drop shadow (`show_shadows`).
-                    if pass.show_shadows {
+                    // other drop shadow (`show_shadows`). FAST-MODE (B1): skipped
+                    // while moving, like every other drop shadow.
+                    if pass.show_shadows && !pass.fast_mode {
                         paint_text_shadows(
                             canvas,
                             cached,
@@ -932,7 +976,8 @@ fn paint_subtree(
             // note), and BEFORE the frame clip below: a frame's own stroke
             // straddles its outline, so clipping it to its own bounds would
             // halve it.
-            draw_shape_strokes(canvas, s, &eff, body_opacity, pass.flatten_gradients);
+            // FAST-MODE (B1): stroke edge AA off while moving (matches the fill pass).
+            draw_shape_strokes(canvas, s, &eff, body_opacity, pass.flatten_gradients, !pass.fast_mode);
         }
     }
 
@@ -1001,7 +1046,13 @@ fn paint_subtree(
     // SKIPPED when `effect_cached` — the blit above already baked this leaf's
     // inner shadows OVER its body (a leaf has no children, so there's nothing
     // between the body and the inner shadow that the snapshot misses).
-    if intersects && pass.show_shadows && !effect_cached && !is_backdrop && !matches!(s.kind, Kind::Slice)
+    // FAST-MODE (B1, Penpot `skip_shadows`): inner shadows skipped while moving.
+    if intersects
+        && pass.show_shadows
+        && !pass.fast_mode
+        && !effect_cached
+        && !is_backdrop
+        && !matches!(s.kind, Kind::Slice)
     {
         draw_inner_shadows(canvas, s, &eff, body_opacity);
     }
@@ -1049,6 +1100,7 @@ pub fn paint_tile(
     text_layout: &dyn TextLayoutProvider,
     effect_snapshots: &dyn EffectSnapshotProvider,
     lod: LodFlags,
+    fast_mode: bool,
     relevant: Option<&HashSet<u32>>,
 ) {
     let factor = viewport.factor();
@@ -1093,6 +1145,9 @@ pub fn paint_tile(
         path_simplify_area: path_simplify_threshold(lod, factor),
         // EFFECT-LEAF SNAPSHOT CACHE (8d.1): the per-frame baked-snapshot provider.
         effect_snapshots,
+        // INTERACTION FAST-MODE (B1): threaded from `render()` — true ONLY while a
+        // pan/zoom/drag is in flight, so this tile's raster skips shadows/blur/AA.
+        fast_mode,
     };
 
     let identity = Matrix::new_identity();
@@ -1181,6 +1236,9 @@ pub fn snapshot_variant(
         // effect-leaf cache) — an empty provider so every effect leaf inside the
         // variant paints live into the snapshot.
         effect_snapshots: &crate::render::effect_cache::EmptyEffectSnapshotProvider,
+        // A snapshot IS the crisp result a settled tile blits — always full fidelity
+        // (shadows / blur / AA on), never the fast-mode path.
+        fast_mode: false,
     };
     let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
     paint_subtree(canvas, &pass, variant_id, &base, 1.0);
@@ -1310,6 +1368,35 @@ mod tests {
             // Seed flags from the test viewport scale (no hysteresis) so the held
             // flags match the old raw `scale </>= threshold` checks exactly.
             crate::render::lod::lod_flags_for(vp.scale),
+            false, // fast_mode off — full fidelity
+            None,
+        );
+        surface
+    }
+
+    /// Rasterize tile (0,0) with an explicit `fast_mode` flag (B1). At `true` the
+    /// tile raster skips drop/inner shadows, layer blur, and edge AA — the
+    /// interaction fast path.
+    fn paint_to_surface_fast(
+        pool: &ShapesPool,
+        modifiers: &Modifiers,
+        vp: &Viewport,
+        fast_mode: bool,
+    ) -> Surface {
+        let mut surface = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
+        paint_tile(
+            surface.canvas(),
+            (0, 0),
+            pool,
+            modifiers,
+            vp,
+            &crate::render::images::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
+            &crate::text::fonts::FontStore::new(),
+            &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
+            crate::render::lod::lod_flags_for(vp.scale),
+            fast_mode,
             None,
         );
         surface
@@ -1412,6 +1499,7 @@ mod tests {
             &crate::render::text::EmptyTextLayoutProvider,
             &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             crate::render::lod::lod_flags_for(low.scale),
+            false, // fast_mode off — full fidelity
             None,
         );
         assert_eq!(
@@ -1470,6 +1558,7 @@ mod tests {
             &crate::render::text::EmptyTextLayoutProvider,
             &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             crate::render::lod::lod_flags_for(low.scale),
+            false, // fast_mode off — full fidelity
             None,
         );
         let _ = &mut surface;
@@ -3075,6 +3164,7 @@ mod tests {
             &crate::render::text::EmptyTextLayoutProvider,
             &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             crate::render::lod::lod_flags_for(vp.scale),
+            false, // fast_mode off — full fidelity
             Some(&relevant),
         );
 
@@ -3124,6 +3214,7 @@ mod tests {
             &crate::render::text::EmptyTextLayoutProvider,
             &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             crate::render::lod::lod_flags_for(test_viewport().scale),
+            false, // fast_mode off — full fidelity
             Some(&relevant),
         );
         // Tile (1,1) maps world (512,512) to local (0,0). World (560,560) → tile
@@ -3336,5 +3427,100 @@ mod tests {
         );
         let expected = std::fs::read(&path).expect("read golden");
         assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    // ── B1: INTERACTION FAST-MODE skips shadows + blur ───────────────────────
+    // Penpot `is_fast_mode()` parity: while a pan/zoom/drag is in flight, the tile
+    // raster skips the expensive per-frame effect work. These pin that fast-mode
+    // (a) drops a drop shadow, (b) drops a layer blur, while at-rest (fast_mode
+    // false) both still paint — so the goldens (rendered at rest) are unaffected.
+
+    /// A red rect with a black drop shadow that bleeds LEFT of the body. In
+    /// fast-mode the shadow band must be EMPTY (skipped); at rest it must paint.
+    #[test]
+    fn fast_mode_skips_drop_shadow() {
+        let mut pool = ShapesPool::new();
+        let mut r = rect(1, ROOT_PARENT, 100.0, 100.0, 100.0, 100.0, 0xFF0000FF);
+        // Shadow offset (-20, 0), radius 0 (crisp): the shadow is a black band at
+        // x ∈ [80, 100], outside the body's left edge (x = 100).
+        r.effects = vec![Effect {
+            kind: EffectKind::DropShadow,
+            visible: true,
+            rgba: 0x000000FF,
+            offset: (-20.0, 0.0),
+            radius: 0.0,
+            spread: 0.0,
+        }];
+        pool.upsert(r);
+        let vp = test_viewport();
+        let modifiers = Modifiers::new();
+
+        // AT REST: the shadow band is opaque black.
+        let mut rest = paint_to_surface_fast(&pool, &modifiers, &vp, false);
+        let rest_px = read_px(&mut rest, 90, 150);
+        assert!(
+            rest_px[3] > 200,
+            "at rest the drop shadow must paint (got {rest_px:?})"
+        );
+
+        // FAST-MODE: the same band is empty (shadow skipped).
+        let mut fast = paint_to_surface_fast(&pool, &modifiers, &vp, true);
+        let fast_px = read_px(&mut fast, 90, 150);
+        assert_eq!(
+            fast_px[3], 0,
+            "fast-mode must skip the drop shadow (got {fast_px:?})"
+        );
+
+        // The BODY still paints in fast-mode (only effects are skipped).
+        let body_px = read_px(&mut fast, 150, 150);
+        assert!(
+            body_px[0] > 200 && body_px[3] > 200,
+            "fast-mode must still paint the body fill (got {body_px:?})"
+        );
+    }
+
+    /// A red rect with a layer blur. In fast-mode the blur `save_layer` is skipped,
+    /// so the body's RIGHT edge (x = 200) is a SHARP step — a pixel just inside is
+    /// fully opaque red and a pixel just outside is empty. At rest the blur softens
+    /// the edge (a partial-alpha ramp straddles it).
+    #[test]
+    fn fast_mode_skips_layer_blur() {
+        let mut pool = ShapesPool::new();
+        let mut r = rect(1, ROOT_PARENT, 100.0, 100.0, 100.0, 100.0, 0xFF0000FF);
+        r.effects = vec![Effect {
+            kind: EffectKind::Blur,
+            visible: true,
+            rgba: 0,
+            offset: (0.0, 0.0),
+            radius: 16.0, // σ = 8 — a wide, clearly-visible blur
+            spread: 0.0,
+        }];
+        pool.upsert(r);
+        let vp = test_viewport();
+        let modifiers = Modifiers::new();
+
+        // FAST-MODE: blur skipped → sharp edge. Just inside (x=198) opaque red,
+        // a few px outside (x=210, well past where a σ=8 blur would still bleed)
+        // fully empty.
+        let mut fast = paint_to_surface_fast(&pool, &modifiers, &vp, true);
+        let inside = read_px(&mut fast, 198, 150);
+        assert!(
+            inside[0] > 200 && inside[3] > 200,
+            "fast-mode (blur skipped): interior is sharp opaque red (got {inside:?})"
+        );
+        let outside = read_px(&mut fast, 215, 150);
+        assert_eq!(
+            outside[3], 0,
+            "fast-mode (blur skipped): no blur bleed past the body edge (got {outside:?})"
+        );
+
+        // AT REST: the σ=8 blur bleeds the body well past its edge — the same
+        // outside probe now carries non-zero alpha (the blur is back).
+        let mut rest = paint_to_surface_fast(&pool, &modifiers, &vp, false);
+        let rest_outside = read_px(&mut rest, 215, 150);
+        assert!(
+            rest_outside[3] > 0,
+            "at rest the layer blur must bleed past the edge (got {rest_outside:?})"
+        );
     }
 }

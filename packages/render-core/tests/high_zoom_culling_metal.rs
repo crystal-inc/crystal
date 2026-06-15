@@ -103,6 +103,18 @@ fn bulk_header(count: u32) -> Vec<u8> {
     buf
 }
 
+/// An INCREMENTAL (non-bulk) header — the dirty-pull edit path. Used by the B2
+/// no-blank test to land a content change on an already-cached visible node
+/// mid-gesture.
+fn incremental_header(count: u32) -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&count.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes()); // flags: NOT bulk
+    buf
+}
+
 const RED: u32 = 0xFF0000FF;
 const BLUE: u32 = 0x0000FFFF;
 
@@ -292,6 +304,102 @@ fn continuous_zoom_sweep_is_bounded_and_never_reindexes() {
              400-node scene. A large count means the schedule is churning the whole \
              screen of fresh live-factor tiles every frame.",
             m.tiles_rerastered
+        );
+    }
+}
+
+/// A single big rect filling the origin region — warmed into the cache so the B2
+/// no-blank test has a VISIBLE cached tile to (try to) invalidate mid-gesture.
+fn one_big_rect_scene() -> Vec<u8> {
+    let mask = SECTION_BIT_FILLS;
+    let mut buf = bulk_header(1);
+    write_upsert(
+        &mut buf,
+        &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 600.0, 600.0, mask),
+        &fills_section(RED),
+    );
+    buf
+}
+
+/// An INCREMENTAL recolor of node 1 to BLUE (same box) — the content edit the B2
+/// test lands on the visible cached tile while a zoom is in flight.
+fn recolor_node1_blue() -> Vec<u8> {
+    let mask = SECTION_BIT_FILLS;
+    let mut buf = incremental_header(1);
+    write_upsert(
+        &mut buf,
+        &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 600.0, 600.0, mask),
+        &fills_section(BLUE),
+    );
+    buf
+}
+
+/// B2 (NO-FLICKER) — a content edit (or LOD flip) on a VISIBLE node DURING a zoom
+/// must NEVER blank the region. `invalidate_stale_textures` used to drop the
+/// touched node's cached tile unconditionally; if the re-bake didn't land the same
+/// frame the region flashed the page background. The fix KEEPS the on-screen tile
+/// (drawn stale) and re-bakes it in place. Here: warm a red rect, start zooming
+/// (fast-mode), land a recolor-to-blue delta the very same frame, and assert the
+/// rect's screen pixel reads a SHAPE color (red OR blue) — NEVER the page
+/// background — across the edit's re-bake window.
+#[test]
+fn visible_node_edit_during_zoom_never_blanks() {
+    let Some(mut state) = fresh_state() else {
+        eprintln!("b2 no-blank: no system-default Metal device — skipping");
+        return;
+    };
+    state.apply_deltas(&one_big_rect_scene());
+
+    // Warm at scale 1 / pan 0 — the rect fills the origin region, its tiles cached.
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    render(&mut state);
+    render(&mut state);
+
+    // Sanity: the region is RED before the edit.
+    let buf0 = state.read_screen_rgba_for_test();
+    let (r0, _g0, _b0, _) = pixel_at(&buf0, 100, 100);
+    assert!(r0 > 200, "warmup: region should be red (got r={r0})");
+
+    // Drive a few continuous-zoom frames (fast-mode active) and, on each, land a
+    // recolor delta on the VISIBLE node BEFORE the render. The page background is
+    // ~(246,247,248) (near-white, all channels high + equal); a SHAPE pixel is red
+    // (high R, low G/B) or blue (low R, high B). Across EVERY frame the region must
+    // read a shape color — never the background.
+    let mut scale = 1.0_f32;
+    for frame in 0..6 {
+        scale *= 1.15; // continuous zoom-in → fast-mode stays on, never settles
+        // Alternate the edit so a fresh delta lands while zooming (drives the
+        // invalidate_stale_textures path on a visible cached tile every other frame).
+        if frame % 2 == 0 {
+            state.apply_deltas(&recolor_node1_blue());
+        } else {
+            // recolor back to red (same box) — another visible-tile invalidation
+            let mask = SECTION_BIT_FILLS;
+            let mut b = incremental_header(1);
+            write_upsert(
+                &mut b,
+                &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 600.0, 600.0, mask),
+                &fills_section(RED),
+            );
+            state.apply_deltas(&b);
+        }
+        state.set_viewport(0.0, 0.0, scale, SURFACE as f32, SURFACE as f32, 1.0);
+        render(&mut state);
+
+        let buf = state.read_screen_rgba_for_test();
+        // Probe the region near the screen origin (the rect covers it at every zoom
+        // step here — it starts 600 world units and only grows on screen as we zoom).
+        let (r, g, b, _) = pixel_at(&buf, 60, 60);
+        // The page background is near-white with all three channels high AND close
+        // together. A shape pixel is saturated (red: R≫G,B or blue: B≫R,G). Assert
+        // we are NOT on a background-like pixel.
+        let background_like = r > 200 && g > 200 && b > 200;
+        assert!(
+            !background_like,
+            "B2 no-blank: a visible node edited during a zoom flashed the page \
+             background at frame {frame} (rgba=({r},{g},{b})). The touched tile was \
+             dropped without an immediate replacement instead of being re-baked in \
+             place."
         );
     }
 }

@@ -242,6 +242,15 @@ impl TileGrid {
         self.dirty.drain().collect()
     }
 
+    /// Mark ONE individual tile dirty (B2). Used by the no-flicker invalidation
+    /// paths (`update_lod_flags`, `invalidate_stale_textures`) to force a still-on-
+    /// screen cached tile to re-bake IN PLACE — its texture is kept (drawn stale)
+    /// until the re-bake overwrites it, never dropped to a blank. Distinct from the
+    /// range-based `mark_dirty` (which dirties a whole shape's tile span).
+    pub fn mark_tile_dirty(&mut self, tile: Tile) {
+        self.dirty.insert(tile);
+    }
+
     /// Shape ids occupying `tile`. Empty set if none.
     pub fn ids_in(&self, tile: Tile) -> Option<&HashSet<u32>> {
         self.tile_to_ids.get(&tile)

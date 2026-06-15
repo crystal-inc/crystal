@@ -50,6 +50,16 @@ export interface RenderCoreModule {
   ) => void;
   /** Returns 0 = Full frame, 1 = Partial (timesliced; re-arm rAF to finish). */
   _render: (nowMs: number, budgetMs: number) => number;
+  /**
+   * INTERACTION FAST-MODE override (B1). `on != 0` forces fast-mode (the tile
+   * raster skips shadows/blur/AA during a gesture); `on == 0` forces it off. The
+   * core ALSO self-drives fast-mode from its internal pan/zoom/presence motion
+   * detector, so this is OPTIONAL — used only when the shell prefers to pin the
+   * flag off its own gesture lifecycle (pointerdown→up).
+   */
+  _set_fast_mode: (on: number) => void;
+  /** Drop the explicit fast-mode override — return to the internal detector. */
+  _clear_fast_mode: () => void;
   _set_modifier: (id: number, tx: number, ty: number) => void;
   _set_modifier_box: (
     id: number,
@@ -189,6 +199,16 @@ export interface LoadedRenderCore {
   ) => void;
   /** Drop all drag overrides (after a committed move re-lands via apply_deltas). */
   cleanModifiers: () => void;
+  /**
+   * INTERACTION FAST-MODE override (B1). Force fast-mode on (`true`) / off
+   * (`false`) — the tile raster skips shadows/blur/AA while on, restoring full
+   * fidelity on the settle re-bake. The core self-drives fast-mode from pan/zoom/
+   * presence motion too, so this is OPTIONAL: call it only to pin the flag off the
+   * shell's own gesture lifecycle. `clearFastMode` returns to the internal detector.
+   */
+  setFastMode: (on: boolean) => void;
+  /** Drop the explicit fast-mode override — return to the internal motion detector. */
+  clearFastMode: () => void;
   /**
    * Register an image asset's ENCODED bytes (PNG/JPEG/…) under `assetId` — the
    * separate asset channel (image bytes do NOT travel in the scene delta; the
@@ -457,6 +477,8 @@ export async function loadRenderCore(
     setModifierCorner: (internedId, r0, r1, r2, r3) =>
       module._set_modifier_corner(internedId, r0, r1, r2, r3),
     cleanModifiers: () => module._clean_modifiers(),
+    setFastMode: (on: boolean) => module._set_fast_mode(on ? 1 : 0),
+    clearFastMode: () => module._clear_fast_mode(),
     registerAsset: (assetId, bytes) => {
       // Same heap dance as applyDeltas: malloc → HEAPU8.set → register → free
       // (the core copies the bytes into its own store, so freeing here is safe).

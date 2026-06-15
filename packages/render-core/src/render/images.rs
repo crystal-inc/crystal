@@ -725,6 +725,7 @@ mod tests {
             &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             // Full detail at scale 1.0 (no hysteresis on the test seed).
             crate::render::lod::lod_flags_for(vp.scale),
+            false, // fast_mode off — full fidelity
             None,
         );
 
