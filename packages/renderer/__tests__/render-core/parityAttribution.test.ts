@@ -179,6 +179,109 @@ describe('AA-edge tolerance (interior-erode + min-area)', () => {
   });
 });
 
+describe('B#1 — small-node interior scales with node size', () => {
+  // A node smaller than 2×aaErodePx (≈32 device px) used to have NO eroded
+  // interior, so EVERY divergence on it was misclassified AA-edge re-baseline.
+  // The interior erode now scales with node size (min(aaErodePx, dim×fraction)),
+  // so even a sub-32px node retains an interior — a full-interior bug FAILS, a
+  // thin perimeter AA band still PASSES.
+
+  it('a SUB-32px (24×24) box with interior divergence FAILS parity', () => {
+    // 24×24 box = 3×3 cells at 8px windows. The CENTER cell [1][1] (x=8..16)
+    // is interior once the erode scales down (erode = min(16, 24×0.25=6) = 6 →
+    // interior x∈[6,18]). A divergent center cell reaching the interior is a real
+    // draw bug. `aaMaxSliverAreaPx2: 0` isolates the interior-scaling logic from
+    // the single-window sub-floor sliver short-circuit (which is a separate
+    // sub-pixel-seam tolerance, exercised below by the full-flood regression).
+    const cells = [
+      [1, 1, 1],
+      [1, 0.1, 1],
+      [1, 1, 1],
+    ];
+    const windows = gridWindows(cells);
+    const boxes = [box('r1', 'rect', 0, 0, 24, 24)];
+    const regions = attributeDivergence(windows, boxes, {
+      ssimThreshold: 0.995,
+      aaMaxSliverAreaPx2: 0,
+    });
+    expect(regions).toHaveLength(1);
+    // The crux of B#1: the interior window is now classed PARITY (not the old
+    // re-baseline blind spot), so it is no longer waved through as an AA edge.
+    expect(regions[0]!.parityClass).toBe('parity');
+    expect(regions[0]!.aaEdge).toBe(false);
+    // A single 64px² window stays under the area cap, so it trips the gate via the
+    // MSSIM guard rather than as an oversized parity region — either way: NOT a pass.
+    const v = parityVerdict(0.5, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 });
+    expect(v.pass).toBe(false);
+  });
+
+  it('a SUB-32px (24×24) box with only a 1px-edge AA band still PASSES', () => {
+    // Only the OUTER ring of the 3×3 grid diverges (the perimeter band); the
+    // center cell matches. None of the ring cells reach the 6px-eroded interior
+    // (x∈[6,18] only contains cell [1]) → AA edge → re-baseline → pass.
+    const ring = (cx: number, cy: number): number =>
+      cx === 0 || cy === 0 || cx === 2 || cy === 2 ? 0.4 : 1;
+    const cells: number[][] = [];
+    for (let cy = 0; cy < 3; cy++) {
+      cells.push(Array.from({ length: 3 }, (_, cx) => ring(cx, cy)));
+    }
+    const windows = gridWindows(cells);
+    const boxes = [box('r1', 'rect', 0, 0, 24, 24)];
+    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
+    expect(regions).toHaveLength(1);
+    expect(regions[0]!.parityClass).toBe('re-baseline');
+    expect(regions[0]!.aaEdge).toBe(true);
+    const v = parityVerdict(0.9, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 });
+    expect(v.pass).toBe(true);
+  });
+
+  it('REGRESSION: a 24×24 box flooded with SSIM 0.1 (missing fill / wrong color) FAILS', () => {
+    // The exact bug the review proved silent: a sub-32px box whose WHOLE area
+    // diverges (every cell). With scaled erode the center cell reaches the
+    // interior → parity fail, not a re-baseline pass.
+    const cells = [
+      [0.1, 0.1, 0.1],
+      [0.1, 0.1, 0.1],
+      [0.1, 0.1, 0.1],
+    ];
+    const windows = gridWindows(cells);
+    const boxes = [box('r1', 'rect', 0, 0, 24, 24)];
+    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
+    const v = parityVerdict(0.3, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 });
+    expect(v.pass).toBe(false);
+    expect(regions[0]!.parityClass).toBe('parity');
+  });
+});
+
+describe('B#8 — gate cap alignment (boundary proof at 256)', () => {
+  // The harness now runs at MAX_PARITY_REGION_PX2 = 256 (16×16), matching the
+  // cap every synthetic validates against. Prove a 257–1024px² interior bug
+  // (which the OLD 1024 cap would have tolerated) FAILS at the aligned 256 cap.
+
+  it('a 320px² interior divergent block (>256, ≤1024) FAILS at the aligned cap', () => {
+    // 5 divergent 8px windows = 320px² in the interior of a 56×56 box. Under the
+    // old 1024 cap this passed; under the aligned 256 cap it FAILS.
+    const cells: number[][] = [];
+    for (let cy = 0; cy < 7; cy++) {
+      cells.push(
+        Array.from({ length: 7 }, (_, cx) =>
+          // A plus-shaped 5-window interior block centered at (3,3).
+          (cx === 3 && cy >= 2 && cy <= 4) || (cy === 3 && cx >= 2 && cx <= 4) ? 0.2 : 1,
+        ),
+      );
+    }
+    const windows = gridWindows(cells);
+    const boxes = [box('r1', 'rect', 0, 0, 56, 56)];
+    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
+    expect(regions).toHaveLength(1);
+    expect(regions[0]!.areaPx2).toBe(5 * 64); // 320px²
+    expect(regions[0]!.parityClass).toBe('parity');
+    const v = parityVerdict(0.8, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 });
+    expect(v.pass).toBe(false);
+    expect(v.parityFailures).toHaveLength(1);
+  });
+});
+
 describe('parityVerdict', () => {
   it('passes a clean frame (no divergent regions, mssim above gate)', () => {
     const v = parityVerdict(0.999, [], { mssimGate: 0.995, maxRegionAreaPx2: 256 });

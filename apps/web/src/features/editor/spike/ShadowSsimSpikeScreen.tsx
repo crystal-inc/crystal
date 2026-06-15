@@ -47,8 +47,16 @@ const CANVAS_H = 600;
 const SSIM_WINDOW = 8;
 /** Parity gate: a window below this SSIM is a divergence worth attributing. */
 const PARITY_SSIM_GATE = 0.995;
-/** A parity-class region larger than this (device px²) fails the gate. */
-const MAX_PARITY_REGION_PX2 = 1024; // 32×32 — tolerant of AA fringes, not real bugs.
+/**
+ * A parity-class region larger than this (device px²) fails the gate. Aligned with
+ * the cap every `parityAttribution.test.ts` synthetic validates against (256 = 16×16),
+ * so the live gate is no MORE permissive than what the unit suite proves safe (B#8).
+ * The old 1024 (32×32) was 4× looser than the tested cap — a 257–1024px² shifted /
+ * interior bug would have passed the harness while the synthetics never exercised
+ * that band. 256 is the safer, proven floor (a 320px² interior block FAILS — see the
+ * "B#8 — gate cap alignment" boundary synthetic).
+ */
+const MAX_PARITY_REGION_PX2 = 256; // 16×16 — matches the tested attribution cap.
 
 /** One scorecard row: a scene at a camera, with its SSIM + classified divergence. */
 interface ScorecardRow {

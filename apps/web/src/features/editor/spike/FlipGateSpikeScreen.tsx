@@ -510,10 +510,18 @@ export function FlipGateSpikeScreen() {
         const docOk = committed === c.commit;
         out.push({
           path: c.path,
+          // PIPELINE pass: the commit landed in the doc AND a tile re-rastered.
           pass: docOk && repainted,
           committed,
           expected: c.commit,
           simulated: true,
+          // B#6 — glyph-correctness is NOT asserted headlessly: `repainted` is
+          // `tilesRerastered > 0`, which is true even when render-core draws TOFU
+          // for an unbundled script (the 9R-2 CJK finding). A tile re-rastering
+          // proves "something repainted", not "the right glyphs drew". Verifying
+          // the glyphs needs a real font + OS-IME hand-verify, so this stays false
+          // and the axis is labeled pipeline-verified (NOT glyph-verified).
+          glyphChecked: false,
         });
       }
       logging = false;
@@ -704,7 +712,10 @@ export function FlipGateSpikeScreen() {
         The forked <b>RenderCoreCanvasEngine</b> driving a real doc with a text node. Measures the
         3 non-SSIM flip axes: caret input→paint latency (p95 &lt; 20ms + first-frame correctness),
         frame-pacing (% &lt; 16.7ms, LoAF, Partial-ratio carve-out, idle=0), and the IME matrix
-        (CJK / dead-key / emoji — composition events simulated; OS-IME leg hand-verify).
+        (CJK / dead-key / emoji — composition events simulated; the IME axis verifies the
+        composition→doc→repaint PIPELINE only, NOT glyph-correctness: a tile re-rasters even
+        when render-core draws tofu for an unbundled script, so glyphs need a font + OS-IME
+        hand-verify).
       </p>
       <div style={{ display: 'flex', gap: 8, marginBottom: 8, fontSize: 12 }}>
         <button type="button" data-run="gate" onClick={() => void runAll()} disabled={running || !!error}>
@@ -748,9 +759,15 @@ export function FlipGateSpikeScreen() {
               `${(card.pacing.stats.onTimeRatio * 100).toFixed(1)}% <16.7ms (gate ${(card.pacing.passRatioGate * 100).toFixed(0)}%); partial=${(card.pacing.stats.partialRatio * 100).toFixed(1)}%; LoAF ${card.pacing.loaf.count}; idle ${card.pacing.idleFrames}; maxRebakes ${card.pacing.stats.maxInstanceRebakes}`,
             )}
             {axisRow(
-              '3 — IME',
+              card.ime.glyphCorrectnessAsserted ? '3 — IME (glyph-verified)' : '3 — IME (pipeline only)',
               card.ime.pass,
-              card.ime.paths.map((p) => `${p.path}:${p.pass ? 'OK' : 'FAIL'}(${p.committed || '∅'})`).join('  '),
+              // B#6 — be explicit that a headless PASS verifies the composition→doc→
+              // repaint PIPELINE, NOT glyph-correctness (render-core draws tofu for an
+              // unbundled script and still re-rasters a tile). The qualifier rides
+              // alongside the per-path verdicts so the green checkmark can't be read
+              // as "the right glyphs drew".
+              `${card.ime.glyphCorrectnessAsserted ? 'glyphs verified' : 'PIPELINE verified; glyph-correctness NOT asserted (needs font + OS-IME hand-verify)'}; ` +
+                card.ime.paths.map((p) => `${p.path}:${p.pass ? 'OK' : 'FAIL'}(${p.committed || '∅'})`).join('  '),
             )}
             {axisRow('GATE', card.pass, card.pass ? 'all measured axes pass' : 'one or more axes FAIL')}
           </tbody>
