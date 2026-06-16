@@ -36,6 +36,8 @@ import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
 import { installAi, type AiProviders, type InstallHandle, type LanguageModel } from '@repo/ai';
+import { runExperiment, stopExperiment } from '@repo/ai/runtime';
+import { ALT_LAYOUTS_EXPERIMENT_ID } from '@repo/ai/experiments/alt-layouts';
 import { setStockPhotoSearch } from '@repo/ai/agent/render-agent';
 import { picsumSearch } from './picsumSearch';
 import { env } from '@/env';
@@ -117,7 +119,14 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
         if (firstPageId !== undefined) {
           useActivePageStore.getState().setActivePageId(firstPageId);
         }
+        // Start the alt-layouts experiment ONCE from the winner (idempotent; it
+        // idles awaiting the pill's `request-layouts` command). Gated on AI being
+        // available (dev + installed) — `runAgent` is the existing availability proxy.
+        if (boot.runAgent !== null) {
+          void runExperiment(ALT_LAYOUTS_EXPERIMENT_ID);
+        }
         dispose = () => {
+          if (boot.runAgent !== null) stopExperiment(ALT_LAYOUTS_EXPERIMENT_ID);
           setCurrentDoc(null);
           useAiAgentStore.getState().setRunAgent(null);
           useAiAgentStore.getState().setRenderAgentModel(null);

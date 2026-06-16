@@ -337,12 +337,7 @@ export class NodeSyncRenderer extends BaseRenderer {
     }
 
     // Reconcile Pixi display order to match the merged root order
-    for (let i = 0; i < rootIds.length; i++) {
-      const shape = group.shapes.get(rootIds[i]!);
-      if (shape && i < group.container.children.length && shape.container.parent === group.container && group.container.children[i] !== shape.container) {
-        group.container.setChildIndex(shape.container, i);
-      }
-    }
+    this.reconcileChildOrder(group.container, rootIds, group);
   }
 
   /**
@@ -365,6 +360,13 @@ export class NodeSyncRenderer extends BaseRenderer {
 
     const graph = this.context.state.getGraph();
     const allNodes = graph.getAllNodes();
+    // Parents whose child container gained or migrated a shape this pass. A
+    // structural `addChild` appends to the END of the parent container,
+    // ignoring `sys:index`, so we reconcile each touched parent's child order
+    // after the pass (without this, a node added behind a sibling renders on
+    // top until a full resync — the "rect covers text until reload" bug).
+    // null = the page root.
+    const reorderParents = new Set<string | null>();
 
     for (const id of dirtyIds) {
       const node = allNodes.get(id);
@@ -393,9 +395,11 @@ export class NodeSyncRenderer extends BaseRenderer {
         // into, and catching no pointer events. Presence may override the
         // expected parent during a drag (preview reparent) — renderer
         // follows it, SceneGraph reparent still waits for commit.
-        const expectedContainer = this.expectedParentContainer(node, group);
+        const effectiveParentId = this.effectiveParentIdOf(node);
+        const expectedContainer = this.parentContainerForId(effectiveParentId, group);
         if (shape.container.parent !== expectedContainer) {
           expectedContainer.addChild(shape.container);
+          reorderParents.add(effectiveParentId);
         }
         shape.update(this.getEffectiveNodeForRender(node), resolveTouched(id));
         this.reconcileViewportDependence(group, id, shape);
@@ -403,7 +407,9 @@ export class NodeSyncRenderer extends BaseRenderer {
       }
 
       if (node && !shape) {
-        this.syncTree(id, allNodes, this.expectedParentContainer(node, group), group, new Set<string>());
+        const effectiveParentId = this.effectiveParentIdOf(node);
+        this.syncTree(id, allNodes, this.parentContainerForId(effectiveParentId, group), group, new Set<string>());
+        reorderParents.add(effectiveParentId);
         continue;
       }
 
@@ -411,26 +417,57 @@ export class NodeSyncRenderer extends BaseRenderer {
         this.removeShapeFromGroup(group, id);
       }
     }
+
+    // Reconcile each touched parent's child order against the scene-graph
+    // sibling order so the added/migrated shape lands at its correct z-index.
+    for (const parentId of reorderParents) {
+      const orderedIds = getMergedChildEntries(parentId, graph, this.context.localScene).map((e) => e.id);
+      this.reconcileChildOrder(this.parentContainerForId(parentId, group), orderedIds, group);
+    }
+  }
+
+  /** The effective parent id for rendering — the LocalScene overlay reparent
+   *  when present (so ghost reparents render under their ghost parent without
+   *  mutating the SceneGraph), else the node's real parentId. */
+  private effectiveParentIdOf(node: BaseNode): string | null {
+    return this.context.localScene.getEffectiveParentId(node.id) ?? node.parentId;
   }
 
   /**
-   * Resolve the PIXI container that a node SHOULD be parented under given
-   * its effective parent. For a rooted node that's the page group's
-   * container; for a node inside a frame it's that frame's child container
-   * (the clipped region). Falls back to the frame's own container if the
-   * parent shape hasn't registered a child container yet.
-   *
-   * The effective parent is read from `localScene` when present so overlay
-   * reparents land under their ghost parent during rendering without
-   * mutating the SceneGraph.
+   * Resolve the PIXI container that a node whose effective parent is `parentId`
+   * SHOULD be parented under. For a root that's the page group's container; for
+   * a node inside a frame it's that frame's child container (the clipped
+   * region), falling back to the frame's own container if the parent shape
+   * hasn't registered a child container yet (or the group if the parent shape
+   * isn't created yet).
    */
-  private expectedParentContainer(node: BaseNode, group: PageGroup): Container {
-    const effectiveParentId =
-      this.context.localScene.getEffectiveParentId(node.id) ?? node.parentId;
-    if (!effectiveParentId) return group.container;
-    const parentShape = group.shapes.get(effectiveParentId);
+  private parentContainerForId(parentId: string | null, group: PageGroup): Container {
+    if (!parentId) return group.container;
+    const parentShape = group.shapes.get(parentId);
     if (!parentShape) return group.container;
     return this.getChildContainer(parentShape) ?? parentShape.container;
+  }
+
+  /**
+   * Reorder `container`'s children so the shapes for `orderedIds` sit in that
+   * order, matching the scene-graph sibling order (`sys:index`). Ids without a
+   * registered shape in this container are skipped. Shared by full sync, subtree
+   * sync, and the targeted fast path so z-order is reconciled the same way
+   * everywhere — a structural `addChild` always appends, so without this an
+   * incrementally-added/reparented node renders on top until a full resync.
+   */
+  private reconcileChildOrder(container: Container, orderedIds: readonly string[], group: PageGroup): void {
+    for (let i = 0; i < orderedIds.length; i++) {
+      const childShape = group.shapes.get(orderedIds[i]!);
+      if (
+        childShape &&
+        i < container.children.length &&
+        childShape.container.parent === container &&
+        container.children[i] !== childShape.container
+      ) {
+        container.setChildIndex(childShape.container, i);
+      }
+    }
   }
 
   private syncTree(
@@ -480,12 +517,7 @@ export class NodeSyncRenderer extends BaseRenderer {
         this.syncTree(childId, allNodes, childContainer, group, visited);
       }
       // Reconcile Pixi display order to match the sorted child list
-      for (let i = 0; i < childrenIds.length; i++) {
-        const childShape = group.shapes.get(childrenIds[i]!);
-        if (childShape && i < childContainer.children.length && childShape.container.parent === childContainer && childContainer.children[i] !== childShape.container) {
-          childContainer.setChildIndex(childShape.container, i);
-        }
-      }
+      this.reconcileChildOrder(childContainer, childrenIds, group);
     }
   }
 

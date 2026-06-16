@@ -2,7 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type { EngineContext } from '../core/EnginePlugin';
 import { applyTransform, drawFills, drawStrokes, type PatternFillOptions } from './helpers';
-import { applyEffects, refreshEffectCacheTexture, isEffectCacheActive } from './applyEffects';
+import { applyEffects, refreshEffectCacheTexture, isEffectCacheActive, teardownEffectCache } from './applyEffects';
 import { GradientPatternCache } from '../rendering/GradientPatternCache';
 import { ImageTextureCache } from '../traits/ImageTextureCache';
 
@@ -146,7 +146,7 @@ export abstract class BaseShape {
     // and re-cached/rebuilt already (that path bakes fresh), and skip a pure
     // move (geometry=false, effects=false → texture translates for free).
     if (decision.geometry && !decision.effects && wasCached) {
-      refreshEffectCacheTexture(this.container);
+      refreshEffectCacheTexture(this.container, this.node, this.context.app?.renderer);
     }
   }
 
@@ -175,6 +175,14 @@ export abstract class BaseShape {
 
   destroy(): void {
     try {
+      // Free the baked effect RenderTexture BEFORE the container teardown —
+      // `container.destroy({ children: true })` destroys the cache Sprite but
+      // not its texture, which would leak GPU memory on every node delete.
+      teardownEffectCache(this.container);
+    } catch {
+      // Best-effort — display objects may already be partially destroyed.
+    }
+    try {
       this.onDestroy();
     } catch {
       // Subclass destroy may throw if display objects were already destroyed.
@@ -189,9 +197,9 @@ export abstract class BaseShape {
   /**
    * Subclasses return `true` if their rendering depends on `viewport.scale` —
    * e.g. screen-stable outlines that must redraw when the user zooms. The base
-   * returns `true` whenever this shape's shadow/blur is currently cached as a
-   * texture: `cacheAsTexture` bakes at the bake-time size, so the texture must
-   * be re-baked at a higher resolution when the user zooms in, else the shadow
+   * returns `true` whenever this shape's shadow/blur is currently baked to a
+   * texture: the bake renders at the bake-time size, so the texture must be
+   * re-baked at a higher resolution when the user zooms in, else the shadow
    * looks blurry. The re-bake itself only fires on a zoom-STEP change (see
    * `applyEffects`' stepped resolution) — a pan or in-band zoom is a no-op.
    * Subclasses that override should `|| super.isViewportScaleDependent()`.
@@ -259,6 +267,6 @@ export abstract class BaseShape {
       ? all
       : all.filter((e) => e.type !== 'dropShadow' && e.type !== 'innerShadow');
     const scale = this.context.state.getViewport().scale;
-    applyEffects(this.container, effects, this.node, scale);
+    applyEffects(this.container, effects, this.node, scale, this.context.app?.renderer);
   }
 }

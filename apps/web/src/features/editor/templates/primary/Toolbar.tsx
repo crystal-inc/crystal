@@ -27,29 +27,16 @@ import {
   PenMenuTrigger,
 } from '@/features/editor/ui/toolbar/triggers';
 import { useAiToolbarState } from '@/features/editor/ui/toolbar/hooks/useAiToolbarState';
+import { AI_ROW_COLLAPSED_H, AI_ROW_EXPANDED_H } from '@/features/editor/ui/toolbar/constants';
 
-const COLLAPSED_H = 42; // matches a toolbar pill: h-10 (40) + Pill p-1 (8)
-const EXPANDED_H = 100; // focused composer height (spec)
 const ROW_GAP = 8; // gap-2 — equals the horizontal inter-pill gap
-const RADIUS_MS = 75; // radius (AiChatInput) settles first; height waits this long
-const HEIGHT_MS = 100; // height transition duration
+const HEIGHT_MS = 100; // height duration — AiChatInput's border-radius runs in lockstep (same 100ms)
 const CLOSE_MS = HEIGHT_MS + 10; // keep the composer mounted while the close anim runs
 
 export function PrimaryToolbar() {
   useToolShortcuts();
   const { activeTool, setTool } = useActiveTool();
   const { aiActive, toggleAi, focused, onFocus, onBlur } = useAiToolbarState();
-
-  // Stagger the focus-driven expand/collapse: radius animates first (in
-  // AiChatInput, no delay), THEN height — both at once glitches the rounded clip.
-  // Open/close frames (0↔collapsed, radius unchanged) keep zero delay so toggling
-  // AI stays snappy. isOpenFrame is the render AI just turned on.
-  const prevAiActive = useRef(aiActive);
-  const isOpenFrame = aiActive && !prevAiActive.current;
-  useEffect(() => {
-    prevAiActive.current = aiActive;
-  });
-  const heightDelayMs = aiActive && !isOpenFrame ? RADIUS_MS : 0;
 
   // Keep the composer mounted through its close animation: when AI turns off we
   // animate the row height to 0 and only THEN unmount, so it shrinks instead of
@@ -87,7 +74,7 @@ export function PrimaryToolbar() {
           </defs>
         </svg>
 
-        {/* AI input row — height 0 (off) → 48 (collapsed) → 100 (focused).
+        {/* AI input row — height 0 (off) → 42 (collapsed) → 100 (focused).
             The row is always mounted so the height transition runs; AiChatInput
             mounts only while AI is active and fills h-full (its own
             overflow-hidden clips content during the grow; the glass drop-shadow
@@ -95,12 +82,11 @@ export function PrimaryToolbar() {
         <div
           className='w-full ease-out'
           style={{
-            height: aiActive ? (focused ? EXPANDED_H : COLLAPSED_H) : 0,
+            height: aiActive ? (focused ? AI_ROW_EXPANDED_H : AI_ROW_COLLAPSED_H) : 0,
             marginBottom: aiActive ? ROW_GAP : 0,
             transitionProperty: 'height, margin-bottom',
             transitionDuration: `${HEIGHT_MS}ms`,
             transitionTimingFunction: 'ease-out',
-            transitionDelay: `${heightDelayMs}ms`,
           }}
         >
           {mounted && (
