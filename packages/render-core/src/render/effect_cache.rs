@@ -39,7 +39,9 @@
 
 use skia_safe::{Canvas, Image, Rect, SamplingOptions};
 
-use crate::render::effects::{draw_drop_shadows, draw_inner_shadows, painted_outset};
+use crate::render::effects::{
+    draw_drop_shadows, draw_inner_shadows, painted_outset, push_layer_blurs,
+};
 use crate::render::paint::draw_shape_fills_and_strokes_for_cache;
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::shape::{Kind, Shape};
@@ -150,6 +152,18 @@ pub fn bake_effect_leaf(
     // local→surface transform and paint.
     canvas.save();
     canvas.translate((-origin_x, -origin_y));
+    // LAYER BLUR baked IN (the per-tile-blur fix). A layer blur used to be applied
+    // LIVE per tile (`push_layer_blurs` in `paint.rs`), which clipped the Gaussian
+    // to each tile's clip — so a blur spanning tiles came out as hard rectangular
+    // blobs AND cost a `save_layer`+filter per tile (the 3.3ms/tile flush). Baking
+    // it into the WHOLE-shape snapshot (the padded box already includes the blur
+    // reach via `painted_outset`) computes the blur ONCE over the full silhouette;
+    // the paint walk then just blits it (and skips its own `push_layer_blurs` for a
+    // cached leaf). The bake canvas carries the `step` scale, so the local sigma
+    // (radius/2) lands at `sigma·step` here and the blit re-projects it to the live
+    // factor — identical to the live path. Only LEAVES are cached (no children to
+    // wrap), so this matches `push_layer_blurs`' whole-scope semantics.
+    let blur_layers = push_layer_blurs(canvas, shape);
     // Drop shadows UNDER the body (live parity — paint_subtree order).
     if show_shadows {
         draw_drop_shadows(canvas, shape, eff, 1.0);
@@ -166,6 +180,11 @@ pub fn bake_effect_leaf(
     // Inner shadows OVER the body (live parity).
     if show_shadows {
         draw_inner_shadows(canvas, shape, eff, 1.0);
+    }
+    // Pop the layer-blur save_layer(s) (applies the Gaussian to the baked body+
+    // shadows) BEFORE the outer restore.
+    for _ in 0..blur_layers {
+        canvas.restore();
     }
     canvas.restore();
 }
@@ -491,6 +510,44 @@ mod tests {
         // Body core was opaque red; at 0.5 it composites to ~128 alpha.
         let px = read_px(&mut out, 150, 150);
         assert_px_close(px, [255, 0, 0, 128], 6, "world opacity folded at blit");
+    }
+
+    #[test]
+    fn cached_leaf_bakes_layer_blur_into_the_snapshot() {
+        // THE per-tile-blur fix: a layer blur must be baked INTO the effect-leaf
+        // snapshot (it used to be applied LIVE per tile, where it clipped to each
+        // tile's clip → hard rectangular blobs + a save_layer+filter per tile).
+        // Proof: after bake + blit the blurred fill BLEEDS OUTSIDE the rect's
+        // geometry (non-zero alpha beyond the edge). If the blur were absent the
+        // snapshot would be a sharp rect and just-outside would be transparent.
+        let mut s = shadowed_rect();
+        s.effects = vec![layer_blur(24.0)]; // blur only, no shadow, to isolate it
+        let eff = EffectiveLocal::from_shape(&s);
+        let (_, _, padded_w, padded_h) = padded_local_box(&s, &eff);
+        let mut bake =
+            surfaces::raster_n32_premul((padded_w.ceil() as i32, padded_h.ceil() as i32))
+                .expect("bake");
+        bake.canvas().clear(Color::TRANSPARENT);
+        bake_effect_leaf(bake.canvas(), &s, &eff, true);
+        let snapshot = bake.image_snapshot();
+
+        let mut out = surfaces::raster_n32_premul((384, 384)).expect("out");
+        out.canvas().clear(Color::TRANSPARENT);
+        out.canvas().save();
+        out.canvas().translate((s.x, s.y));
+        blit_effect_leaf(out.canvas(), &snapshot, &s, &eff, 1.0);
+        out.canvas().restore();
+
+        // Rect geometry is (100,100)-(200,200). 8px OUTSIDE the left edge — inside
+        // the 24px blur reach — must carry blurred-out red (the blur is baked in).
+        let outside = read_px(&mut out, 92, 150);
+        assert!(
+            outside[3] > 10 && outside[0] > 10,
+            "layer blur bled outside the rect (baked into snapshot), got {outside:?}"
+        );
+        // The core stays substantially red (the blur softens, doesn't erase it).
+        let center = read_px(&mut out, 150, 150);
+        assert!(center[0] > 120, "rect core stays red under the blur, got {center:?}");
     }
 
     #[test]
