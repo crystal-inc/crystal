@@ -53,6 +53,19 @@ export function isOffThreadDecodeAvailable(): boolean {
  * OFF-THREAD — that's the whole point. The `getImageData` afterwards copies the
  * already-decoded pixels (cheap), so the main thread never blocks on the decode.
  */
+/**
+ * Cap on the largest dimension of the RGBA we hand render-core. A source bigger
+ * than this is DOWNSCALED here, during decode, so render-core never resizes a
+ * multi-megapixel NATIVE raster on its render thread — the measured ~100ms
+ * `make_scaled` per first upload (a 4000×3000 photo software-resized 12M px in one
+ * atomic op the per-frame scheduler can't slice). The downscale runs via the 2D
+ * canvas's GPU-accelerated `drawImage` on the already-off-thread-decoded bitmap, so
+ * it costs ~nothing here and shrinks BOTH the heap copy and render-core's upload.
+ * 2048 covers retina display of UI imagery; a source shown larger is marginally
+ * soft — a v1 trade to keep image-upload frames off the 100ms cliff.
+ */
+const MAX_DECODE_PX = 2048;
+
 export async function decodeToRgba(
   bytes: Uint8Array,
   type = '',
@@ -68,12 +81,21 @@ export async function decodeToRgba(
     return null; // malformed/unsupported — caller falls back to encoded push
   }
   try {
-    const { width, height } = bitmap;
-    if (width === 0 || height === 0) return null;
+    const { width: nativeW, height: nativeH } = bitmap;
+    if (nativeW === 0 || nativeH === 0) return null;
+    // Downscale a too-large source to MAX_DECODE_PX (largest side), preserving
+    // aspect. `drawImage(..., w, h)` does the minify on the GPU; render-core then
+    // gets a small raster and skips (or cheaply does) its own resize.
+    const scale = Math.min(1, MAX_DECODE_PX / Math.max(nativeW, nativeH));
+    const width = Math.max(1, Math.round(nativeW * scale));
+    const height = Math.max(1, Math.round(nativeH * scale));
     const canvas = new OffscreenCanvas(width, height);
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
-    ctx.drawImage(bitmap, 0, 0);
+    // High-quality minify so the downscaled texture stays clean.
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bitmap, 0, 0, width, height);
     // getImageData returns UNPREMULTIPLIED RGBA8888 — the exact layout
     // render-core's `register_asset_rgba` wraps (no decode, no unpremul math).
     const { data } = ctx.getImageData(0, 0, width, height);
