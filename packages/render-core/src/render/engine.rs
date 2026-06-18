@@ -122,6 +122,26 @@ pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 64;
 /// 8, while a steady pan re-uploads ~0 (the size is stepped, so nothing changes).
 pub const MAX_IMAGE_UPLOADS_PER_FRAME: u32 = 8;
 
+/// S1 UNIFIED PER-FRAME DEADLINE. Fraction of the frame budget the decode/upload
+/// pre-pass may consume before it yields, so a heavy upload batch can't eat the
+/// whole frame and starve the tile paint (the measured 90ms decode pass that
+/// blocked the thread). The remainder of the budget is left for paint; uploads
+/// that don't fit are retried next frame (decode re-derives its footprints every
+/// call, so it is naturally resumable). The deadline is checked BETWEEN uploads,
+/// so a single in-flight (atomic, non-divisible) GPU upload can overshoot by at
+/// most one upload — far below the old whole-batch 90ms.
+const DECODE_BUDGET_FRACTION: f64 = 0.5;
+
+/// S1 UNIFIED PER-FRAME DEADLINE. The remaining wall-clock budget for the rest of
+/// this frame: the total `budget_ms` minus the time already elapsed since the
+/// frame started, floored at 0. Every budgeted pass reads THIS instead of the full
+/// `budget_ms`, so the passes share ONE deadline and stop STACKING (the measured
+/// reindex 233ms + decode 90ms + paint 16ms = ~one-frame 100–230ms block). Pure +
+/// `clock`-agnostic so it is unit-tested directly.
+fn remaining_budget_ms(budget_ms: f64, frame_start_ms: f64, now_ms: f64) -> f64 {
+    (budget_ms - (now_ms - frame_start_ms)).max(0.0)
+}
+
 /// EFFECT-LEAF CACHE min painted DEVICE size (8d.1). A leaf whose largest painted
 /// dimension (box + reach) maps below this many device pixels is NOT baked into the
 /// snapshot cache: its live shadow filter is a tiny, cheap kernel, so the bake isn't
@@ -1232,6 +1252,15 @@ impl RenderState {
         // eviction reads to find the coldest off-screen entries.
         state.frame_counter = state.frame_counter.wrapping_add(1);
 
+        // S1 UNIFIED PER-FRAME DEADLINE. Frame start on the injected timeslice
+        // `clock` (NOT the metrics instant) so every budgeted pass below shares ONE
+        // deadline: each reads `remaining_budget_ms(budget_ms, frame_start_ms, now)`
+        // instead of the full `budget_ms`, so reindex + decode + bake + paint stop
+        // STACKING into a single 100–230ms main-thread block. They run in dependency
+        // order (paint reads decoded/laid-out/baked state) — the shared deadline is
+        // what's new, the order is fixed by data deps.
+        let frame_start_ms = clock.now_ms();
+
         // BUG#5 follow-up: reset the per-frame deferred-bake accumulator. The two
         // snapshot pre-passes below fill it with ids the bake budget pushed past this
         // frame; it is drained AFTER paint (re-dirty + force Partial).
@@ -1360,7 +1389,12 @@ impl RenderState {
         // tiles so the next frame pops to the real image. Each upload re-applies the
         // gated-mipmap decision for this frame's footprint.
         let decode_start = crate::metrics::now();
-        let deferred_decodes = decode_referenced_assets(state);
+        // S1: time-gate the upload loop to a FRACTION of the frame budget so a heavy
+        // batch can't starve paint — the rest is retried next frame (decode is
+        // naturally resumable: it re-derives its footprints every call).
+        let decode_deadline_ms = budget_ms * DECODE_BUDGET_FRACTION;
+        let deferred_decodes =
+            decode_referenced_assets(state, clock, frame_start_ms, decode_deadline_ms);
         crate::metrics::with_metrics(|m| m.decode_us = crate::metrics::elapsed_us(decode_start));
 
         // C.7: snapshot any referenced-but-uncached variant subtree to an
@@ -1511,7 +1545,14 @@ impl RenderState {
             // (fast_mode false) restores full fidelity. False at rest → goldens
             // byte-identical.
             let fast_mode = interacting;
-            run_frame(&mut pending, budget_ms, clock, NODE_BATCH, |tile| {
+            // S1 UNIFIED DEADLINE: paint gets what's LEFT of the frame budget after
+            // reindex + decode + bake + layout already ran this frame — not a fresh
+            // full `budget_ms`. This is what stops the passes stacking past the
+            // deadline. If little remains, paint does a few tiles and returns
+            // `Partial`; the loop re-arms and finishes next frame (the wake loop
+            // drains Partial to completion even with no input).
+            let paint_budget_ms = remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms());
+            run_frame(&mut pending, paint_budget_ms, clock, NODE_BATCH, |tile| {
                 paint_one_tile(
                     ctx, textures, pool, grid, modifiers, viewport, &images, &instances, fonts,
                     &text_layouts, &effect_snapshots, lod, fast_mode, tile,
@@ -2152,7 +2193,12 @@ struct DeferredDecode {
 /// `&Image` borrow (no `&mut AssetStore` fighting the tile-paint closure's
 /// borrows). The visible-only gate is phase 8b.2: an off-screen asset's texture
 /// is never sampled, so uploading it would just churn against eviction.
-fn decode_referenced_assets(state: &mut RenderState) -> Vec<DeferredDecode> {
+fn decode_referenced_assets(
+    state: &mut RenderState,
+    clock: &impl Clock,
+    frame_start_ms: f64,
+    decode_deadline_ms: f64,
+) -> Vec<DeferredDecode> {
     // O(1) SHORT-CIRCUIT: a scene with no image nodes has nothing to decode. The
     // pool keeps this count incrementally on delta apply, so the common case (no
     // images — e.g. flat-100k) skips the whole O(N) pool scan below.
@@ -2218,6 +2264,14 @@ fn decode_referenced_assets(state: &mut RenderState) -> Vec<DeferredDecode> {
     {
         let RenderState { assets, ctx, .. } = state;
         for (asset_id, (device_w, device_h)) in footprints {
+            // S1 DEADLINE: once the decode pass has spent its slice of the frame
+            // budget, STOP — the remaining footprints are retried next frame (they
+            // re-derive every call, so decode is naturally resumable). Checked
+            // BETWEEN uploads, so a single in-flight (atomic, non-divisible) GPU
+            // upload overshoots by at most one — never the old whole-batch 90ms.
+            if clock.now_ms() - frame_start_ms >= decode_deadline_ms {
+                break;
+            }
             let Some(entry) = assets.get_mut(&asset_id) else {
                 continue;
             };
@@ -4125,6 +4179,40 @@ fn text_v_offset(state: &RenderState, id: u32, cached: &CachedText) -> f32 {
             }
         }
         _ => 0.0,
+    }
+}
+
+#[cfg(test)]
+mod frame_budget_tests {
+    //! S1 unified per-frame deadline: every budgeted pass reads the REMAINING
+    //! budget (total − elapsed this frame), so they share one deadline instead of
+    //! each getting a fresh full budget and stacking into a 100–230ms block.
+    use super::{remaining_budget_ms, DECODE_BUDGET_FRACTION};
+
+    #[test]
+    fn full_budget_at_frame_start() {
+        assert_eq!(remaining_budget_ms(16.0, 100.0, 100.0), 16.0);
+    }
+
+    #[test]
+    fn shrinks_by_elapsed_so_passes_share_one_deadline() {
+        // 8ms already spent (reindex+decode) → paint gets the other 8, not a fresh 16.
+        assert_eq!(remaining_budget_ms(16.0, 100.0, 108.0), 8.0);
+    }
+
+    #[test]
+    fn floors_at_zero_when_budget_already_blown() {
+        // A pre-pass overran the whole budget → paint gets 0 (does one batch, returns
+        // Partial, resumes next frame) — never a negative that would disable the check.
+        assert_eq!(remaining_budget_ms(16.0, 100.0, 130.0), 0.0);
+    }
+
+    #[test]
+    fn decode_reserves_room_for_paint() {
+        // Decode may use only a fraction of the frame, leaving the rest for paint so
+        // a heavy upload batch can't starve the visible repaint.
+        assert!(DECODE_BUDGET_FRACTION > 0.0 && DECODE_BUDGET_FRACTION < 1.0);
+        assert_eq!(16.0 * DECODE_BUDGET_FRACTION, 8.0);
     }
 }
 
