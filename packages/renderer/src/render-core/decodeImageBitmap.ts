@@ -61,10 +61,12 @@ export function isOffThreadDecodeAvailable(): boolean {
  * atomic op the per-frame scheduler can't slice). The downscale runs via the 2D
  * canvas's GPU-accelerated `drawImage` on the already-off-thread-decoded bitmap, so
  * it costs ~nothing here and shrinks BOTH the heap copy and render-core's upload.
- * 2048 covers retina display of UI imagery; a source shown larger is marginally
- * soft — a v1 trade to keep image-upload frames off the 100ms cliff.
+ * Sized so a single first-upload (resize + GPU texture) lands UNDER the ~16ms
+ * frame budget (a 2048 cap measured ~30ms; ~1280 lands ~13ms). A source shown
+ * larger than this is marginally soft — a v1 trade to keep image-upload frames at
+ * 60fps; a future zoom-aware re-decode can sharpen on demand.
  */
-const MAX_DECODE_PX = 2048;
+const MAX_DECODE_PX = 1280;
 
 export async function decodeToRgba(
   bytes: Uint8Array,

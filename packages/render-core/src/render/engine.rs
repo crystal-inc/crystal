@@ -107,7 +107,12 @@ const NODE_BATCH: usize = 16;
 /// reindex already use. Tuned so one frame's bakes stay well under the 16 ms budget on
 /// the heavy-mixed bench (each effect-leaf bake is roughly 0.2 ms, so 64 is a few ms,
 /// leaving headroom for the tile paint and blit in the same frame).
-pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 64;
+// Lowered 64 → 12: a settle frame that re-bakes every visible effect leaf at once
+// queues that many offscreen renders, and the GPU FLUSH draining them blocks the
+// frame (the profiler caught a 44-bake settle flushing ~90ms). 12 keeps the
+// per-frame bake flush bounded; the overflow re-dirties + forces Partial, so the
+// settle re-bake spreads across a few frames (each responsive) instead of one spike.
+pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 12;
 
 /// LEVER 3 (8e.2 timeslice): the maximum number of image GPU-texture (re)uploads
 /// ONE `render()` may perform across BOTH the pre-paint upload pass and the
@@ -120,7 +125,12 @@ pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 64;
 /// Tuned generously: with Lever 1 (footprint downscale) each upload is now a
 /// small texture, so even a full visible-set refresh fits a couple of frames at
 /// 8, while a steady pan re-uploads ~0 (the size is stepped, so nothing changes).
-pub const MAX_IMAGE_UPLOADS_PER_FRAME: u32 = 8;
+// Lowered 8 → 3: the cost that blocks a frame is the GPU FLUSH draining the
+// uploaded textures, not the CPU enqueue. The profiler caught 8-upload frames
+// flushing ~40ms; 3 keeps the per-frame upload flush bounded (~one budget), and
+// the rest spread over the next frames (decode re-derives every call, so it's
+// resumable). Images appear in a couple more waves — never a freeze.
+pub const MAX_IMAGE_UPLOADS_PER_FRAME: u32 = 3;
 
 /// S1 UNIFIED PER-FRAME DEADLINE. Fraction of the frame budget the decode/upload
 /// pre-pass may consume before it yields, so a heavy upload batch can't eat the
