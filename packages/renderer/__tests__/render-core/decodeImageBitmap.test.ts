@@ -79,8 +79,8 @@ describe('decodeToRgba (off-thread image decode)', () => {
     expect(Array.from(decoded!.rgba.slice(0, 4))).toEqual([10, 20, 30, 255]);
   });
 
-  it('downscales a source larger than the 2048 cap (kills render-thread resize)', async () => {
-    // A 4096×2048 source must come back capped to 2048×1024 (largest side ≤ 2048,
+  it('downscales a source larger than the 1280 cap (kills render-thread resize)', async () => {
+    // A 4096×2048 source must come back capped to 1280×640 (largest side ≤ 1280,
     // aspect preserved) so render-core never resizes a multi-megapixel native
     // raster on its render thread. Lightweight stub — assert the dims, not pixels.
     const close = vi.fn();
@@ -103,7 +103,7 @@ describe('decodeToRgba (off-thread image decode)', () => {
             drawnW = w;
             drawnH = h;
           },
-          getImageData: () => ({ data: new Uint8ClampedArray(4), width: 2048, height: 1024 }),
+          getImageData: () => ({ data: new Uint8ClampedArray(4), width: 1280, height: 640 }),
         };
       }
     }
@@ -111,10 +111,10 @@ describe('decodeToRgba (off-thread image decode)', () => {
 
     const decoded = await decodeToRgba(PNG_HEADER, 'image/png');
     expect(decoded).not.toBeNull();
-    expect(decoded!.width).toBe(2048);
-    expect(decoded!.height).toBe(1024);
+    expect(decoded!.width).toBe(1280);
+    expect(decoded!.height).toBe(640);
     // The minify target was passed to drawImage (the GPU downscale), not native.
-    expect([drawnW, drawnH]).toEqual([2048, 1024]);
+    expect([drawnW, drawnH]).toEqual([1280, 640]);
   });
 
   it('returns null (caller falls back to encoded) when the decode throws', async () => {
