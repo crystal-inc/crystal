@@ -639,6 +639,11 @@ pub struct RenderState {
     /// that actually re-rasterize, which a cached-at-rest tile does not). Updated
     /// once per `render()` right after `interacting` is computed.
     last_interacting_for_test: bool,
+    /// DEV-TOOLS tile debug overlay (off by default). When on, `render` draws each
+    /// cached tile's projected boundary on top of the composited scene, tinted by
+    /// state (current-factor vs stale-factor blit), so a misplaced / ghost / stale
+    /// tile is visible directly on the canvas. Toggled from the profiler.
+    debug_tiles: bool,
 }
 
 /// INTERACTION FAST-MODE settle window (B1). How many consecutive motion-free
@@ -775,6 +780,7 @@ impl RenderState {
             fast_mode_override: None,
             was_interacting: false,
             last_interacting_for_test: false,
+            debug_tiles: false,
         }
     }
 
@@ -1210,6 +1216,13 @@ impl RenderState {
     /// pan/zoom/presence motion detector.
     pub fn clear_fast_mode(&mut self) {
         self.fast_mode_override = None;
+    }
+
+    /// DEV-TOOLS: toggle the tile-boundary debug overlay (see
+    /// `draw_tile_debug_overlay`). Off by default; the profiler flips it on to make
+    /// ghost / stale / misplaced tiles visible directly on the canvas.
+    pub fn set_debug_tiles(&mut self, on: bool) {
+        self.debug_tiles = on;
     }
 
     /// End a gesture: clear ALL overlays (translation, box, corner — `clean()`
@@ -3636,10 +3649,54 @@ fn paint_one_tile(
 /// REAL monotonic clock (`metrics::now`) and its µs stamped onto the per-frame
 /// metrics. Shared by the normal paint path AND the reindex-only Partial early
 /// return so both attribute the compose time identically.
+/// DEV-TOOLS: outline each cached tile on the screen canvas using the SAME
+/// world→device projection as `blit_visible`, so an outline lands exactly where
+/// the tile's pixels were composited. GREEN = a current-factor (crisp) tile;
+/// ORANGE = a stale-factor (stretched) tile. A ghost / orphaned / misplaced tile
+/// shows as an outline where no content should be — the direct visual for the
+/// "incomplete copies in random places" report.
+fn draw_tile_debug_overlay(state: &mut RenderState) {
+    use skia_safe::{Paint, PaintStyle, Rect};
+    let vp = state.viewport;
+    let current_factor = vp.factor();
+    let pan_dx = vp.tx * current_factor;
+    let pan_dy = vp.ty * current_factor;
+    let (screen_w, screen_h) = (vp.surface_w, vp.surface_h);
+    let tiles: Vec<(Tile, f32)> = state.bake_factors.iter().map(|(&t, &bf)| (t, bf)).collect();
+    let canvas = state.screen.canvas();
+    for ((col, row), bf) in tiles {
+        if bf <= 0.0 {
+            continue;
+        }
+        let inv_bf = 1.0 / bf;
+        let dx0 = (col as f32 * TILE_SIZE * inv_bf) * current_factor + pan_dx;
+        let dy0 = (row as f32 * TILE_SIZE * inv_bf) * current_factor + pan_dy;
+        let dx1 = ((col + 1) as f32 * TILE_SIZE * inv_bf) * current_factor + pan_dx;
+        let dy1 = ((row + 1) as f32 * TILE_SIZE * inv_bf) * current_factor + pan_dy;
+        if dx1 <= 0.0 || dy1 <= 0.0 || dx0 >= screen_w || dy0 >= screen_h {
+            continue;
+        }
+        let is_current = (bf - current_factor).abs() <= f32::EPSILON;
+        let mut paint = Paint::default();
+        paint.set_anti_alias(false);
+        paint.set_style(PaintStyle::Stroke);
+        paint.set_stroke_width(1.0);
+        // ARGB: translucent green (current) / orange (stale).
+        paint.set_color(if is_current { 0x9000_FF00 } else { 0xC0FF_8000 });
+        canvas.draw_rect(Rect::new(dx0 + 0.5, dy0 + 0.5, dx1 - 0.5, dy1 - 0.5), &paint);
+    }
+}
+
 fn time_compose_passes(state: &mut RenderState) {
     let t = crate::metrics::now();
     blit_visible(state);
     crate::metrics::with_metrics(|m| m.blit_visible_us = crate::metrics::elapsed_us(t));
+
+    // DEV-TOOLS: tile boundaries on top of the composited tiles (before chrome, so
+    // chrome stays readable). Off unless the profiler toggled it on.
+    if state.debug_tiles {
+        draw_tile_debug_overlay(state);
+    }
 
     let t = crate::metrics::now();
     blit_backdrop(state);

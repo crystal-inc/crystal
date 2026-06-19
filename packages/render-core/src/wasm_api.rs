@@ -359,6 +359,17 @@ pub extern "C" fn clear_fast_mode() {
     });
 }
 
+/// DEV-TOOLS: toggle the tile-boundary debug overlay (`on != 0`). See
+/// `RenderState::set_debug_tiles`.
+#[no_mangle]
+pub extern "C" fn set_debug_tiles(on: u32) {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            state.set_debug_tiles(on != 0);
+        }
+    });
+}
+
 /// PRODUCTION canvas-background channel (9b.5): set the document's canvas
 /// background — page color + dot/grid color (both 24-bit `0xRRGGBB`) + pattern
 /// (0 = dots, 1 = plain). See `RenderState::set_background`. Stored only; the

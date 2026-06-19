@@ -52,3 +52,28 @@ export function subscribeProfilerBackend(cb: BackendListener): () => void {
   backendListeners.add(cb);
   return () => backendListeners.delete(cb);
 }
+
+// ── DEBUG CONTROL CHANNEL (overlay → engine) ─────────────────────────────────
+// The overlay can't reach the engine directly (same reason as the metrics sink),
+// so the engine registers its tile-debug toggle here and the overlay calls it.
+type DebugTilesHandler = (on: boolean) => void;
+let debugTilesHandler: DebugTilesHandler | null = null;
+let debugTilesOn = false;
+
+/** The engine registers (or clears with `null`) its tile-debug toggle. On
+ * (re)registration the current state is re-applied so a page switch keeps it. */
+export function registerDebugTilesHandler(h: DebugTilesHandler | null): void {
+  debugTilesHandler = h;
+  if (h) h(debugTilesOn);
+}
+
+/** The overlay flips the render-core tile-boundary debug overlay. */
+export function setDebugTilesOverlay(on: boolean): void {
+  debugTilesOn = on;
+  debugTilesHandler?.(on);
+}
+
+/** Current tile-debug overlay state (for the checkbox's initial render). */
+export function getDebugTilesOverlay(): boolean {
+  return debugTilesOn;
+}
