@@ -1629,6 +1629,34 @@ impl RenderState {
             bake_factors.retain(|tile, _| textures.contains(*tile));
         }
 
+        // GHOST-TILE PRUNE (the "leftovers from the previous view" bug the tile
+        // debug overlay exposed). Tiles are stamped with the BAKE factor
+        // (`bake_scale × dpr`) they were rendered at. During a zoom the grid stays
+        // at the OLD `bake_scale` and the stale-scale blit STRETCHES those tiles —
+        // correct, keep them. But once the settle reindex advances `bake_scale` to
+        // the new band, the OLD-band tiles live at OLD-factor coordinates and the
+        // blit re-projects them to stale WORLD positions → ghosts of the prior view
+        // composited under/over the fresh tiles. The design relied on LRU eviction
+        // churn to clear them; the pinned-VRAM eviction fix removed that pressure,
+        // so they linger forever. Drop every tile whose bake factor isn't the
+        // CURRENT band's, but ONLY when no reindex is in flight (mid-reindex the old
+        // tiles are the still-needed stretch-blit bridge). The fresh-band tiles are
+        // a SEPARATE coordinate set that already covers the view, so this is
+        // flash-free — it only removes the redundant ghost copies.
+        if state.reindex_cursor.is_none() {
+            let current_bake_factor = state.bake_scale * state.viewport.dpr;
+            let ghosts: Vec<Tile> = state
+                .bake_factors
+                .iter()
+                .filter(|(_, &bf)| (bf - current_bake_factor).abs() > 1e-3)
+                .map(|(&t, _)| t)
+                .collect();
+            for tile in ghosts {
+                state.textures.remove(tile);
+                state.bake_factors.remove(&tile);
+            }
+        }
+
         // CROSS-POOL PRIORITY EVICTION (phase 8b.2). After paint + flush (so the
         // VRAM read is ground-truth for the work just done), if total VRAM is over
         // the soft target, shed the lowest-value pools in priority order until
@@ -3658,7 +3686,13 @@ fn paint_one_tile(
 fn draw_tile_debug_overlay(state: &mut RenderState) {
     use skia_safe::{Paint, PaintStyle, Rect};
     let vp = state.viewport;
-    let current_factor = vp.factor();
+    let current_factor = vp.factor(); // LIVE factor — for screen projection.
+    // CURRENT BAKE factor — for the green/orange classification. A tile baked at
+    // the current `bake_scale` is correct even when STRETCHED to a clamped/unsettled
+    // live zoom (so it's "green"); only a tile from an OLD `bake_scale` is a ghost
+    // ("orange"). Comparing to the live factor would paint every correctly-stretched
+    // tile orange at any clamped zoom — misleading.
+    let current_bake = state.bake_scale * vp.dpr;
     let pan_dx = vp.tx * current_factor;
     let pan_dy = vp.ty * current_factor;
     let (screen_w, screen_h) = (vp.surface_w, vp.surface_h);
@@ -3676,7 +3710,7 @@ fn draw_tile_debug_overlay(state: &mut RenderState) {
         if dx1 <= 0.0 || dy1 <= 0.0 || dx0 >= screen_w || dy0 >= screen_h {
             continue;
         }
-        let is_current = (bf - current_factor).abs() <= f32::EPSILON;
+        let is_current = (bf - current_bake).abs() <= 1e-3;
         let mut paint = Paint::default();
         paint.set_anti_alias(false);
         paint.set_style(PaintStyle::Stroke);
