@@ -329,13 +329,15 @@ fn fast_mode_skips_blur_when_a_tile_rerasters_under_motion() {
         return;
     };
 
-    // COLD frame at rest: the leaf rasterizes for the first time, full fidelity →
-    // the blur save_layer is pushed.
-    let (fast0, saved0) = render_at(&mut state, 0.0, 0.0, 1.0);
+    // COLD frame at rest, full fidelity. The layer blur is now BAKED INTO the
+    // effect-leaf snapshot (the per-tile-blur fix), not pushed as a live
+    // `save_layer` per tile — so the cold frame BAKES the leaf (effect_rebakes > 0)
+    // and the live `save_layers` blur counter stays 0 (the blur is in the bake).
+    let (fast0, _saved0) = render_at(&mut state, 0.0, 0.0, 1.0);
     assert!(!fast0, "the cold rest frame is full fidelity (fast-mode off)");
     assert!(
-        saved0 > 0,
-        "the cold full-fidelity raster of a blur leaf pushes the blur save_layer (save_layers>0), got {saved0}"
+        frame_metrics().effect_rebakes > 0,
+        "the cold full-fidelity frame bakes the blur leaf's snapshot (blur baked in, not a live save_layer)"
     );
 
     settle_at_rest(&mut state);
