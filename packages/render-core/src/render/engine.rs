@@ -192,6 +192,17 @@ const SETTLE_FRAMES: u32 = 2;
 /// the same idea with a dead-band.
 const RETILE_SCALE_EPS: f32 = 0.01;
 
+/// Max blit UPSCALE before a re-tile is forced MID-SWEEP (not waiting for the zoom
+/// to stop). The stale-scale blit upscales tiles baked at `bake_scale` to the live
+/// scale; a continuous zoom-in with re-tile gated only on settle stretches them
+/// UNBOUNDEDLY (measured up to 115×: the content is a blurry mush and a baked layer
+/// blur smears into a giant blob/circle). Capping the stretch here is Penpot's
+/// "keep re-tiling so the stretch stays small" — once the live scale runs past 2×
+/// the baked scale, re-tile to the current scale even during the gesture. The
+/// in-motion re-bake is fast-mode (no shadows/blur), which ALSO clears the blur
+/// blobs until the settle re-bake restores them sharp.
+const MAX_BLIT_STRETCH: f32 = 2.0;
+
 /// GIANT-TILE BOUND (B3). The maximum WORLD-UNIT span a single tile cell may
 /// cover. At extreme zoom-out the device-anchored grid makes one 512-device-px
 /// tile span `TILE_SIZE / (bake_scale·dpr)` world units — at `bake_scale` 0.05 /
@@ -1426,8 +1437,15 @@ impl RenderState {
         // returns `Partial`, resuming next frame, so even a big re-tile stays
         // responsive. Combined with the eager trigger this is Penpot's
         // "immediate + progressive + time-sliced" sharpening, not a debounced snap.
+        // STRETCH BOUND: force a re-tile mid-sweep once the live scale has run past
+        // MAX_BLIT_STRETCH × the baked scale, so a fast continuous zoom never reaches
+        // the 100×+ blur/blob territory — it re-tiles in ~2× steps instead, like
+        // Penpot. (Downscale, stretch < 1, stays on the settle path: a minified tile
+        // is sharp.)
+        let stretch_over =
+            state.bake_scale > 0.0 && state.viewport.scale / state.bake_scale > MAX_BLIT_STRETCH;
         if state.reindex_cursor.is_none()
-            && state.render_settle_frames >= SETTLE_FRAMES
+            && (state.render_settle_frames >= SETTLE_FRAMES || stretch_over)
             && retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale)
         {
             start_settle_reindex(state);
