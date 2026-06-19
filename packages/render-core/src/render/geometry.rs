@@ -421,7 +421,9 @@ pub fn silhouette_lod(shape: &Shape, eff: &EffectiveLocal, path_area_threshold: 
         // image — but a rect silhouette is the harmless rounded-box outline its
         // (empty) fill/stroke passes skip over anyway.
         Kind::Rect | Kind::Frame | Kind::Section | Kind::Image | Kind::Slice | Kind::Instance => {
-            Some(rounded_rect_path(
+            // Memoized: the rounded-rect/squircle build is the dominant per-tile CPU
+            // cost, and its LOCAL-space key is stable across zoom (see the cache).
+            Some(cached_rounded_rect(
                 eff.w,
                 eff.h,
                 eff.corner_radius,
@@ -469,10 +471,13 @@ impl SilhouetteKey {
     }
 }
 
+/// Safety-valve cap on the distinct silhouette keys retained (see `rounded_rect`).
+const SILHOUETTE_CACHE_CAP: usize = 4096;
+
 /// Keyed cache over `rounded_rect_path` (the only parametric silhouette
 /// family worth caching — squircle tessellation is the expensive build).
-/// No eviction yet — phase 8 adds an LRU when the tile renderer goes live.
-/// The `build_*` functions stay pure; callers opt into caching via this.
+/// Bounded by `SILHOUETTE_CACHE_CAP` (clear-on-overflow). The `build_*` functions
+/// stay pure; callers opt into caching via the thread-local below.
 #[derive(Default)]
 pub struct SilhouetteCache {
     map: HashMap<SilhouetteKey, Path>,
@@ -487,6 +492,13 @@ impl SilhouetteCache {
     /// it on first request. Returns a clone (Skia paths are copy-on-write —
     /// the clone shares the immutable path data).
     pub fn rounded_rect(&mut self, w: f32, h: f32, radii: [f32; 4], smoothing: f32) -> Path {
+        // Bound the memo. Keys are LOCAL-space geometries (scale-independent), so a
+        // doc has at most a few thousand distinct ones — the cap is a safety valve,
+        // almost never hit. Clear-on-overflow (vs a full LRU) keeps it simple; the
+        // rebuild after a rare clear is cheap and self-heals on the next frame.
+        if self.map.len() >= SILHOUETTE_CACHE_CAP {
+            self.map.clear();
+        }
         self.map
             .entry(SilhouetteKey::new(w, h, radii, smoothing))
             .or_insert_with(|| rounded_rect_path(w, h, radii, smoothing))
@@ -500,6 +512,33 @@ impl SilhouetteCache {
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
+}
+
+thread_local! {
+    /// Process-wide (per render thread) silhouette memo. Keys are LOCAL-space
+    /// geometries — scale-INDEPENDENT — so an entry is correct forever (a path for
+    /// 200×120 r8 is always that path) and, crucially, STABLE across a zoom: the
+    /// fill/clip silhouette of a shape spanning N tiles is built ONCE and reused for
+    /// every tile and every frame of the zoom, instead of rebuilt per-shape-per-tile
+    /// (the dominant CPU cost in `tile_paint`). Render-core is single-threaded per
+    /// surface (same pattern as `metrics`/`STATE`), so a thread-local + `RefCell` is
+    /// safe and needs no signature threading through the paint walk.
+    static SILHOUETTE_CACHE: std::cell::RefCell<SilhouetteCache> =
+        std::cell::RefCell::new(SilhouetteCache::new());
+}
+
+/// The memoized rounded-rect/squircle silhouette (via the thread-local cache). The
+/// build is a pure function of the params, so the cache only ever returns the
+/// correct path; the win is skipping the squircle trig rebuild on a cache hit.
+fn cached_rounded_rect(w: f32, h: f32, radii: [f32; 4], smoothing: f32) -> Path {
+    SILHOUETTE_CACHE.with(|c| c.borrow_mut().rounded_rect(w, h, radii, smoothing))
+}
+
+/// Test-only: clear the thread-local silhouette memo so a cache-sensitive test
+/// (or a fresh measurement) starts from an empty cache.
+#[cfg(test)]
+pub fn clear_silhouette_cache_for_test() {
+    SILHOUETTE_CACHE.with(|c| c.borrow_mut().map.clear());
 }
 
 #[cfg(test)]
@@ -1128,6 +1167,25 @@ mod tests {
             let rrect = path.is_rrect().unwrap_or_else(|| panic!("{kind:?} → rrect"));
             assert_eq!(rrect.bounds(), &Rect::from_wh(120.0, 80.0));
         }
+    }
+
+    #[test]
+    fn silhouette_lod_memoizes_the_rounded_rect_family() {
+        // The fill/clip silhouette of a rect-family shape is memoized by its
+        // LOCAL-space key, so repeated calls (same shape across N tiles / N frames of
+        // a zoom) reuse one built path instead of rebuilding the squircle each time.
+        clear_silhouette_cache_for_test();
+        let mut s = shape_of(Kind::Rect, 200.0, 120.0);
+        s.corner_radius = [8.0; 4];
+        let eff = EffectiveLocal::from_shape(&s);
+        let _ = silhouette_lod(&s, &eff, 0.0).unwrap();
+        let _ = silhouette_lod(&s, &eff, 0.0).unwrap(); // same key → cache HIT
+        let mut other = shape_of(Kind::Rect, 100.0, 50.0);
+        other.corner_radius = [4.0; 4];
+        let eff2 = EffectiveLocal::from_shape(&other);
+        let _ = silhouette_lod(&other, &eff2, 0.0).unwrap(); // distinct key
+        // Two repeated calls + one distinct geometry → exactly TWO retained entries.
+        SILHOUETTE_CACHE.with(|c| assert_eq!(c.borrow().len(), 2));
     }
 
     #[test]
