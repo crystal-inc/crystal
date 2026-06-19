@@ -1240,15 +1240,14 @@ impl RenderState {
     /// Every tile-space query — the visible/interest schedule, the eviction center,
     /// the subtree indexer, and the per-tile paint transform — runs against THIS
     /// viewport so they all agree on tile coordinates regardless of the live
-    /// continuous zoom. Pan / dpr / surface size are the LIVE values (pan only
-    /// changes WHICH baked tiles are visible; it never re-assigns a tile). Only the
-    /// COMPOSE blit uses the live `self.viewport` (it stretches baked tiles to the
-    /// continuous scale). Keeping these two apart is the high-zoom culling fix.
+    /// continuous zoom. Pan / dpr are the LIVE values (pan only changes WHICH baked
+    /// tiles are visible; it never re-assigns a tile). The SURFACE span is rescaled
+    /// to bake-device px (`bake_space_viewport`) so a screen→tile range covers the
+    /// whole screen even when the bake scale is clamped above the live scale. Only
+    /// the COMPOSE blit uses the live `self.viewport` (it stretches baked tiles to
+    /// the continuous scale). Keeping these two apart is the high-zoom culling fix.
     fn bake_viewport(&self) -> Viewport {
-        Viewport {
-            scale: self.bake_scale,
-            ..self.viewport
-        }
+        bake_space_viewport(&self.viewport, self.bake_scale)
     }
 
     /// Run one timesliced frame: schedule dirty/visible-uncached tiles, paint as
@@ -4228,6 +4227,32 @@ fn viewport_center_tile(vp: &Viewport) -> Tile {
     )
 }
 
+/// The BAKE-space viewport: the bake scale, the live pan/dpr, and the surface
+/// span EXPRESSED IN BAKE-DEVICE PIXELS. Every tile-space query (visible/interest
+/// schedule, eviction center, subtree indexer) runs against this so they agree on
+/// tile coordinates regardless of the live continuous zoom.
+///
+/// The surface span must be rescaled: the live screen is `surface_w` LIVE-device
+/// px, which is `surface_w × (bake_scale / live_scale)` BAKE-device px. At a
+/// clamped zoom-out (`bake_scale > live_scale`) the live span under-states the
+/// bake span, so a screen→tile range built from the raw live surface covers only
+/// `live/bake` of the screen — a top-left sub-rectangle (the "tiles render in only
+/// part of the screen at max zoom-out" bug). Rescaling restores full coverage; at
+/// working zoom (`bake_scale == live_scale`) the ratio is 1 → identity.
+fn bake_space_viewport(live: &Viewport, bake_scale: f32) -> Viewport {
+    let ratio = if live.scale > 0.0 {
+        bake_scale / live.scale
+    } else {
+        1.0
+    };
+    Viewport {
+        scale: bake_scale,
+        surface_w: live.surface_w * ratio,
+        surface_h: live.surface_h * ratio,
+        ..*live
+    }
+}
+
 /// The visible tile rect (tiles covering the screen) and the interest rect (one
 /// ring wider). Both in tile coordinates, derived from the surface size + pan.
 fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
@@ -4379,7 +4404,10 @@ mod culling_tests {
     //! coordinate-space mismatch (schedule at the live factor, grid at the bake
     //! factor); here we prove that AT ANY ONE factor the two agree by construction.
 
-    use super::{visible_interest_rects, viewport_center_tile, Viewport};
+    use super::{
+        bake_space_viewport, clamped_bake_scale, visible_interest_rects, viewport_center_tile,
+        Viewport,
+    };
     use crate::tiles::grid::{world_to_tiles, Bounds, TILE_SIZE};
 
     fn vp(scale: f32, tx: f32, ty: f32) -> Viewport {
@@ -4421,6 +4449,46 @@ mod culling_tests {
                         "screen corner ({sx},{sy}) maps to tile ({col},{row}) but the \
                          visible range {visible:?} doesn't cover it (scale {scale}, \
                          pan ({tx},{ty})) — that strip of the screen would be culled"
+                    );
+                }
+            }
+        }
+    }
+
+    /// At an extreme zoom-OUT the bake scale CLAMPS above the live scale, so the
+    /// bake factor exceeds the live factor. `bake_space_viewport` must rescale the
+    /// surface span (× bake/live) so the visible tile range still covers the WHOLE
+    /// live screen. Regression guard for the "tiles render in only a top-left part
+    /// of the screen at max zoom-out" bug: each live-screen corner — mapped
+    /// screen→world via the LIVE factor, world→tile via the BAKE factor (exactly the
+    /// compose blit's mapping) — must fall inside the visible range.
+    #[test]
+    fn visible_range_covers_the_screen_at_a_clamped_zoom_out() {
+        for &scale in &[0.05f32, 0.1, 0.3] {
+            let bake_scale = clamped_bake_scale(scale, 1.0);
+            assert!(bake_scale > scale, "scale {scale} must clamp (the bug's regime)");
+            for &(tx, ty) in &[(0.0f32, 0.0f32), (-3000.0, -1500.0), (1500.0, 900.0)] {
+                let live = vp(scale, tx, ty);
+                let bake_vp = bake_space_viewport(&live, bake_scale);
+                let (visible, _) = visible_interest_rects(&bake_vp);
+                let live_factor = live.factor();
+                let bake_factor = bake_scale * live.dpr;
+                let corners = [
+                    (0.0f32, 0.0f32),
+                    (live.surface_w - 1.0, 0.0),
+                    (0.0, live.surface_h - 1.0),
+                    (live.surface_w - 1.0, live.surface_h - 1.0),
+                ];
+                for (sx, sy) in corners {
+                    let world_x = sx / live_factor - tx;
+                    let world_y = sy / live_factor - ty;
+                    let col = (world_x * bake_factor / TILE_SIZE).floor() as i32;
+                    let row = (world_y * bake_factor / TILE_SIZE).floor() as i32;
+                    assert!(
+                        visible.contains((col, row)),
+                        "live screen corner ({sx},{sy}) → bake tile ({col},{row}) not covered \
+                         by {visible:?} (scale {scale}, bake {bake_scale}, pan ({tx},{ty})) — \
+                         that strip of the screen renders blank"
                     );
                 }
             }
