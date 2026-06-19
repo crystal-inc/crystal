@@ -486,6 +486,16 @@ pub struct RenderState {
     /// `SCALE_STABLE_EPS`). Reaches `SETTLE_FRAMES` → the zoom is considered settled
     /// and `render` performs the deferred re-tiling once.
     stable_frames: u32,
+    /// The live scale at the previous `render()` frame — the RENDER-driven settle
+    /// detector. `stable_frames` advances only on `set_viewport` (viewport EVENTS),
+    /// which STOP when a zoom gesture ends, so it freezes at 0 after a zoom-stop and
+    /// the settle reindex never fires (only a later pan, which resumes `set_viewport`,
+    /// unfreezes it). `render_settle_frames` advances per RENDER frame instead, so the
+    /// view settles + re-tiles after a zoom even with no further viewport events.
+    last_render_scale: f32,
+    /// Consecutive `render()` frames whose live scale was stable vs `last_render_scale`
+    /// — the event-independent settle counter that gates the zoom re-tile.
+    render_settle_frames: u32,
     /// The zoom-ladder step the grid is CURRENTLY indexed + baked at. `render`
     /// reindexes (rebuilds the grid at the live `zoom_step`) only when the zoom has
     /// settled AND `zoom_step != baked_step`, then advances this to match.
@@ -768,6 +778,8 @@ impl RenderState {
             zoom_step: zoom_step(viewport.scale),
             last_scale: viewport.scale,
             stable_frames: 0,
+            last_render_scale: viewport.scale,
+            render_settle_frames: 0,
             baked_step: zoom_step(viewport.scale),
             // The grid is indexed at the initial viewport scale on the first
             // `apply_deltas` (BULK), so seed the bake anchor to match. It only
@@ -1379,15 +1391,34 @@ impl RenderState {
         // are consumed screen-space in `blit_chrome` every frame (no re-bake).
         update_lod_flags(state);
 
-        // EAGER ZOOM RE-TILING (Penpot model). During a continuous sweep
-        // `stable_frames` stays 0 (scale moves every frame), so this branch is
-        // skipped → the sweep is blit-only (~9 ms/frame). The MOMENT the user pauses
-        // (stable_frames ≥ SETTLE_FRAMES, now ~33 ms not 67 ms) AND the baked tiles
-        // have drifted from the live scale (`retile_needed`, any ~1 % zoom — not the
-        // old 2× band gate that left a small zoom permanently soft), the grid is
-        // re-tiled at the EXACT current scale. Old (stale-factor) textures keep
-        // filling the screen via the stretch-blit until the fresh tiles bake in and
-        // the ghost-prune drops the superseded ones.
+        // RENDER-DRIVEN SETTLE DETECTOR. `stable_frames` advances only in
+        // `set_viewport` (viewport EVENTS), which STOP the instant a zoom gesture
+        // ends — so after a zoom it freezes at 0 and the reindex below never fires
+        // (a pan, which keeps pushing `set_viewport`, was the only thing that
+        // unfroze it: the "re-tile happens on pan, not zoom" bug). Advance a
+        // RENDER-frame counter instead, so a settled-but-stale view re-tiles with no
+        // further viewport events. The loop is kept awake to RUN these frames by the
+        // `retile_owed` Partial below.
+        let scale_stable_vs_render = if state.last_render_scale > 0.0 && state.viewport.scale > 0.0 {
+            (state.viewport.scale / state.last_render_scale).ln().abs() < SCALE_STABLE_EPS
+        } else {
+            (state.viewport.scale - state.last_render_scale).abs() < SCALE_STABLE_EPS
+        };
+        if scale_stable_vs_render {
+            state.render_settle_frames = state.render_settle_frames.saturating_add(1);
+        } else {
+            state.render_settle_frames = 0;
+            state.last_render_scale = state.viewport.scale;
+        }
+
+        // EAGER ZOOM RE-TILING (Penpot model). During a continuous sweep the scale
+        // moves every frame so `render_settle_frames` stays 0 → blit-only (~9 ms/
+        // frame). The MOMENT the user pauses (≥ SETTLE_FRAMES stable RENDER frames)
+        // AND the baked tiles have drifted from the live scale (`retile_needed`, any
+        // ~1 % zoom — not the old 2× band gate that left a small zoom permanently
+        // soft), the grid is re-tiled at the EXACT current scale. Old (stale-factor)
+        // textures keep filling the screen via the stretch-blit until the fresh tiles
+        // bake in and the ghost-prune drops the superseded ones.
         //
         // C.8 step 2 — TIMESLICED settle reindex. The rebuild is resumable: starting
         // the reindex sets up a `ReindexCursor`; each frame runs a slice under the
@@ -1396,7 +1427,7 @@ impl RenderState {
         // responsive. Combined with the eager trigger this is Penpot's
         // "immediate + progressive + time-sliced" sharpening, not a debounced snap.
         if state.reindex_cursor.is_none()
-            && state.stable_frames >= SETTLE_FRAMES
+            && state.render_settle_frames >= SETTLE_FRAMES
             && retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale)
         {
             start_settle_reindex(state);
@@ -1720,7 +1751,16 @@ impl RenderState {
         // A deferred asset upgrade dirtied tiles this frame (post-submit upload) —
         // keep the loop awake so the next frame paints the real image instead of
         // sleeping on the placeholder until an interaction (see upgrade_deferred_assets).
-        let effective_type = if deferred_bakes || upgraded_assets {
+        //
+        // RE-TILE OWED: a zoom drifted the baked scale from the live scale and the
+        // re-tile hasn't caught up (a reindex is in flight, or one is still owed).
+        // Force the loop awake so the render-driven settle counter climbs + the
+        // reindex fires + the timesliced bake completes WITHOUT needing a further
+        // viewport event — the fix for "zoom stays blurry until you pan". Converges:
+        // once re-tiled, `bake_scale == live scale` → `retile_needed` false → sleep.
+        let retile_owed = state.reindex_cursor.is_some()
+            || retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale);
+        let effective_type = if deferred_bakes || upgraded_assets || retile_owed {
             FrameType::Partial
         } else {
             frame_type

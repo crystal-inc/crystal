@@ -367,6 +367,48 @@ fn fast_mode_skips_blur_when_a_tile_rerasters_under_motion() {
 }
 
 #[test]
+fn zoom_re_tiles_without_further_viewport_events() {
+    // REGRESSION: the settle reindex used to be gated on `stable_frames`, which
+    // advances ONLY in `set_viewport` (viewport events). A wheel-zoom ends by simply
+    // not sending more events, so `stable_frames` froze at 0 and the re-tile NEVER
+    // fired — the view stayed blurry (stretch climbing) until a later PAN resumed
+    // `set_viewport`. The render-driven settle (`render_settle_frames`) + the
+    // `retile_owed` keep-awake must re-tile after a zoom with NO further events.
+    let Some(mut state) = fresh_state() else {
+        eprintln!("zoom re-tile: no system-default Metal device — skipping");
+        return;
+    };
+    settle_at_rest(&mut state); // settled, baked at scale 1.0
+
+    // The LAST event of a wheel-zoom: jump to 2× and then send NOTHING more.
+    state.set_viewport(0.0, 0.0, 2.0, SURFACE as f32, SURFACE as f32, 1.0);
+    let clock = InstantClock { start: Instant::now() };
+
+    // Drive frames with NO further set_viewport — the loop is kept awake by
+    // `retile_owed`, the render-settle counter climbs, and the reindex must fire and
+    // re-tile to the live 2× scale.
+    let mut reindexed = false;
+    for _ in 0..12 {
+        state.render(16.0, &clock);
+        if frame_metrics().reindex_active == 1 {
+            reindexed = true;
+        }
+    }
+    assert!(
+        reindexed,
+        "a zoom with no further viewport events MUST still re-tile (render-driven settle)"
+    );
+    // And the result is sharp: the blit stretch returned to ~1.0 (baked at the live
+    // 2× scale), not stuck at ~2.0 (the old frozen-stable_frames blur).
+    let stretch = frame_metrics().blit_stretch_milli;
+    assert!(
+        stretch < 1150,
+        "after a zoom + settle frames (no events) the view re-tiled to the live scale \
+         (stretch ~1.0), got {stretch} (1000 = sharp, 2000 = 2× blurry)"
+    );
+}
+
+#[test]
 fn presence_gesture_engages_fast_mode_immediately() {
     let Some(mut state) = fresh_state() else {
         eprintln!("fast_mode presence: no system-default Metal device — skipping");
