@@ -565,8 +565,9 @@ pub extern "C" fn saved_layer_count() -> u32 {
 //   152  u32   image_uploads           (GPU (re)uploads this frame)
 //   ── blank-visible-tiles signal (dev-tools), appended at the END ──
 //   156  u32   blank_visible_tiles     (visible tiles with no cached texture)
+//   160  u32   blit_stretch_milli      (live/bake × 1000; blur proxy, 1000 = sharp)
 //   ───
-//   160  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
+//   164  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
 
 /// Fixed serialized size of the `read_frame_metrics` buffer (see the layout
 /// table above). 14 `u32` (the FrameMetrics-derived block, frame_type/reindex
@@ -574,7 +575,7 @@ pub extern "C" fn saved_layer_count() -> u32 {
 /// `f64` VRAM byte figures = 48 bytes ⇒ 108, then 11 `u32` per-pass timing µs
 /// (appended after VRAM so the existing offsets stay put) = 44 bytes ⇒ 152, then
 /// 1 `u32` `image_uploads` (8e.2) appended at the end ⇒ 156.
-const FRAME_METRICS_BYTES: usize = 160;
+const FRAME_METRICS_BYTES: usize = 164;
 
 /// Static return buffer for `read_frame_metrics`. Safe because the core is
 /// single-threaded (one main thread, one render): JS reads the bytes
@@ -661,6 +662,9 @@ pub extern "C" fn read_frame_metrics() -> *const u8 {
     // "content the user sees missing" signal (the tiles-wait-for-interaction
     // symptom), invisible in the other per-frame counters.
     put_u32(buf, m.blank_visible_tiles);
+    // Blit stretch × 1000 (blur proxy) — appended at the END so existing offsets
+    // stay put. 1000 = sharp (baked at live scale); > 1000 = upscaled/blurry.
+    put_u32(buf, m.blit_stretch_milli);
     debug_assert_eq!(o, FRAME_METRICS_BYTES);
 
     // SAFETY: single-threaded; the static outlives the call, JS reads
