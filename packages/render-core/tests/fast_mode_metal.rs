@@ -409,6 +409,31 @@ fn zoom_re_tiles_without_further_viewport_events() {
 }
 
 #[test]
+fn fast_zoom_re_tiles_mid_sweep_before_settling() {
+    // A big continuous zoom must NOT stretch unboundedly. The settle gate alone
+    // never fires during a sweep (the scale moves every frame), so the view used to
+    // stretch to 100×+ (blur mush + blur blobs). The STRETCH BOUND must force a
+    // re-tile mid-sweep once the live scale runs past MAX_BLIT_STRETCH (2×) — even
+    // though the view is still "in motion" (render_settle_frames == 0).
+    let Some(mut state) = fresh_state() else {
+        eprintln!("fast-zoom stretch bound: no system-default Metal device — skipping");
+        return;
+    };
+    settle_at_rest(&mut state); // baked at scale 1.0
+
+    // Jump to 3× (> 2×) — the FIRST render is in-motion (settle counter resets), so
+    // ONLY the stretch bound can trigger the re-tile here.
+    state.set_viewport(0.0, 0.0, 3.0, SURFACE as f32, SURFACE as f32, 1.0);
+    let clock = InstantClock { start: Instant::now() };
+    state.render(16.0, &clock);
+    assert_eq!(
+        frame_metrics().reindex_active,
+        1,
+        "a zoom past 2× MUST re-tile mid-sweep (stretch bound), not wait for the zoom to stop"
+    );
+}
+
+#[test]
 fn presence_gesture_engages_fast_mode_immediately() {
     let Some(mut state) = fresh_state() else {
         eprintln!("fast_mode presence: no system-default Metal device — skipping");
