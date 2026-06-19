@@ -58,6 +58,8 @@ import {
   subscribeFrameMetrics,
   subscribeProfilerBackend,
   getProfilerBackend,
+  setDebugTilesOverlay,
+  getDebugTilesOverlay,
   type ProfilerBackend,
 } from './frameMetricsBus';
 
@@ -171,6 +173,7 @@ export function RenderProfilerOverlay() {
   const [spikes, setSpikes] = useState<SpikeCapture[]>([]);
   const [recording, setRecording] = useState(false);
   const [recordCount, setRecordCount] = useState(0);
+  const [debugTiles, setDebugTiles] = useState(getDebugTilesOverlay());
   const [thresholdMs, setThresholdMs] = useState(FRAME_BUDGET_MS);
   const [pos, setPos] = useState<PanelPos | null>(null);
 
@@ -454,7 +457,20 @@ export function RenderProfilerOverlay() {
 
             {/* 1c — TILE HEALTH (correctness, not timing): blank-on-screen + cache hit-rate */}
             <section className="mb-3 border-t border-border pt-2">
-              <div className="mb-1 font-semibold">tiles (correctness)</div>
+              <div className="mb-1 flex items-center justify-between">
+                <span className="font-semibold">tiles (correctness)</span>
+                <label className="flex items-center gap-1 text-[10px] text-foreground-muted">
+                  <input
+                    type="checkbox"
+                    checked={debugTiles}
+                    onChange={(e) => {
+                      setDebugTiles(e.target.checked);
+                      setDebugTilesOverlay(e.target.checked);
+                    }}
+                  />
+                  tile outlines
+                </label>
+              </div>
               <TileHealth
                 blankNow={view.last?.snapshot.blankVisibleTiles ?? 0}
                 blankPeak={view.blankPeak}

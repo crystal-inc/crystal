@@ -38,6 +38,7 @@ import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
 import {
   publishFrameMetrics,
   setProfilerBackend,
+  registerDebugTilesHandler,
 } from '@/features/editor/devtools/profiler/frameMetricsBus';
 
 /**
@@ -267,6 +268,8 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
                 tsEngine: sample.tsEngine,
               }),
             );
+            // Let the profiler's tile-debug checkbox drive render-core's overlay.
+            registerDebugTilesHandler((on) => fork.setDebugTiles(on));
           }
         } catch (err) {
           fallbackToPixi('render-core engine init threw', err);
