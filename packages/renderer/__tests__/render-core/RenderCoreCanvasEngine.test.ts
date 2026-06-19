@@ -937,6 +937,7 @@ describe('RenderCoreCanvasEngine', () => {
         totalFrameUs: 0,
         imageUploads: 0,
         blankVisibleTiles: 0,
+        blitStretchMilli: 1000,
       } satisfies FrameMetricsSnapshot;
       return { ...zero, ...over };
     }

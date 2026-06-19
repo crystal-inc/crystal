@@ -101,6 +101,14 @@ export interface FrameMetricsSnapshot {
    * measurable; 0 on a settled view means the whole visible region is cached.
    */
   blankVisibleTiles: number;
+  /**
+   * Blit STRETCH × 1000 (blur proxy): `live_scale / bake_scale × 1000`. 1000 =
+   * tiles baked at the live scale (perfectly sharp); > 1000 = upscaled stale tiles
+   * (blurry — e.g. 1400 = 1.4× soft); < 1000 = downscaled (sharp/supersampled).
+   * Stuck > 1000 across a settled view = a re-tile that should have fired but
+   * didn't (cross-check `reindexActive`). The direct zoom-sharpness signal.
+   */
+  blitStretchMilli: number;
 }
 
 /**
@@ -113,7 +121,7 @@ export interface FrameMetricsSnapshot {
  * magic byte); the length check below is the drift guard, in lockstep with this
  * constant.
  */
-export const FRAME_METRICS_BYTES = 160;
+export const FRAME_METRICS_BYTES = 164;
 
 /**
  * Decode render-core's `read_frame_metrics` buffer into a typed snapshot.
@@ -203,5 +211,6 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     totalFrameUs: view.getUint32(148, true),
     imageUploads: view.getUint32(152, true),
     blankVisibleTiles: view.getUint32(156, true),
+    blitStretchMilli: view.getUint32(160, true),
   };
 }

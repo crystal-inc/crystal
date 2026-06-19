@@ -96,6 +96,13 @@ pub struct FrameMetrics {
     /// view means the whole visible region is cached. Only set on a fresh schedule
     /// (a Partial continuation reuses the prior schedule and leaves it 0).
     pub blank_visible_tiles: u32,
+    /// Blit STRETCH × 1000 (dev-tools): `live_scale / bake_scale × 1000`. The
+    /// stale-scale blit upscales tiles baked at `bake_scale` to the live scale, so
+    /// this is the DIRECT blur proxy — 1000 = baked at the live scale (perfectly
+    /// sharp), > 1000 = upscaled (blurry, e.g. 1400 = 1.4× soft), < 1000 = downscaled
+    /// (sharp/supersampled). Stuck > 1000 across a settled view = a re-tile that
+    /// should have fired but didn't (cross-check with `reindex_active`).
+    pub blit_stretch_milli: u32,
     /// Wall-clock microseconds spent in `apply_deltas` since the last frame
     /// reset. Measured with the injected `Clock` (native `Instant`, wasm
     /// `emscripten_get_now`). Accumulates across every `apply_deltas` between two
@@ -163,6 +170,7 @@ thread_local! {
         image_decodes: 0,
         image_uploads: 0,
         blank_visible_tiles: 0,
+        blit_stretch_milli: 0,
         delta_apply_us: 0,
         reindex_us: 0,
         decode_us: 0,

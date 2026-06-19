@@ -1730,9 +1730,19 @@ impl RenderState {
         // is the NORMAL paint path (no reindex in flight this frame), so
         // `reindex_active` stays 0 (the default). The reindex-Partial early return
         // above sets its own metrics.
+        // BLIT STRETCH (dev-tools blur proxy): how far the composited tiles are
+        // upscaled from their bake scale to the live scale. 1000 = baked at the live
+        // scale (sharp); > 1000 = upscaled (blurry); stuck > 1000 on a settled view
+        // means a re-tile that should have fired didn't.
+        let stretch_milli = if state.bake_scale > 0.0 {
+            ((state.viewport.scale / state.bake_scale) * 1000.0).round() as u32
+        } else {
+            1000
+        };
         crate::metrics::with_metrics(|m| {
             m.frame_type = frame_type_byte(effective_type);
             m.tiles_pending_remaining = pending_remaining;
+            m.blit_stretch_milli = stretch_milli;
             // PER-PASS TIMING: stamp the whole-render total now that every pass
             // (and the post-paint eviction) is done. ≈ Σ per-pass µs + glue slop.
             m.total_frame_us = crate::metrics::elapsed_us(frame_start);

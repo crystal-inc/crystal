@@ -142,6 +142,10 @@ interface OverlayView {
   blankPeak: number;
   /** Tile cache hit-rate over the window (hits / (hits+misses)); 1 = all cached. */
   cacheHitRate: number;
+  /** Current blit stretch (live/bake); 1.0 = sharp, >1 = blurry. Last frame. */
+  blitStretch: number;
+  /** Peak blit stretch over the window — worst (blurriest) frame. */
+  blitStretchPeak: number;
 }
 
 const EMPTY_VIEW: OverlayView = {
@@ -164,6 +168,8 @@ const EMPTY_VIEW: OverlayView = {
   last: null,
   blankPeak: 0,
   cacheHitRate: 1,
+  blitStretch: 1,
+  blitStretchPeak: 1,
 };
 
 export function RenderProfilerOverlay() {
@@ -297,12 +303,16 @@ export function RenderProfilerOverlay() {
       let blankPeak = 0;
       let hits = 0;
       let misses = 0;
+      let blitStretchPeak = 1;
       for (const f of frames) {
         if (f.snapshot.blankVisibleTiles > blankPeak) blankPeak = f.snapshot.blankVisibleTiles;
         hits += f.snapshot.cacheHits;
         misses += f.snapshot.cacheMisses;
+        const s = f.snapshot.blitStretchMilli / 1000;
+        if (s > blitStretchPeak) blitStretchPeak = s;
       }
       const cacheHitRate = hits + misses > 0 ? hits / (hits + misses) : 1;
+      const blitStretch = last ? last.snapshot.blitStretchMilli / 1000 : 1;
       setView({
         frameMs: ft.frameMs,
         p50: ft.stats.p50,
@@ -328,6 +338,8 @@ export function RenderProfilerOverlay() {
         last,
         blankPeak,
         cacheHitRate,
+        blitStretch,
+        blitStretchPeak,
       });
       if (recordingRef.current) setRecordCount(recordRef.current.length);
       paintSparkline(sparkRef.current, ft.frameMs, thresholdRef.current);
@@ -476,6 +488,8 @@ export function RenderProfilerOverlay() {
                 blankPeak={view.blankPeak}
                 hitRate={view.cacheHitRate}
                 evictions={view.last?.snapshot.evictions ?? 0}
+                stretchNow={view.blitStretch}
+                stretchPeak={view.blitStretchPeak}
               />
             </section>
 
@@ -765,14 +779,21 @@ function TileHealth({
   blankPeak,
   hitRate,
   evictions,
+  stretchNow,
+  stretchPeak,
 }: {
   blankNow: number;
   blankPeak: number;
   hitRate: number;
   evictions: number;
+  stretchNow: number;
+  stretchPeak: number;
 }) {
   const hitPct = Math.round(hitRate * 100);
   const hitColor = hitPct < 85 ? 'text-red-400' : hitPct < 95 ? 'text-amber-400' : 'text-emerald-400';
+  // Blur signal: 1.0 = baked at the live scale (sharp); >1 = upscaled stale tiles.
+  const stretchColor =
+    stretchNow > 1.5 ? 'text-red-400' : stretchNow > 1.08 ? 'text-amber-400' : 'text-emerald-400';
   return (
     <div className="grid grid-cols-[1fr_1fr] gap-x-3 gap-y-0.5 text-[10px]">
       <LaneRow label="blank" warn={blankNow > 0}>
@@ -783,14 +804,22 @@ function TileHealth({
         <span className="whitespace-nowrap">cache hit</span>
         <span className="flex justify-end tabular-nums">{hitPct}%</span>
       </div>
+      <div className={`grid grid-cols-[3.25rem_1fr] items-baseline gap-x-2 ${stretchColor}`}>
+        <span className="whitespace-nowrap">sharpness</span>
+        <span className="flex justify-end tabular-nums">
+          {stretchNow.toFixed(2)}× <span className="text-foreground-muted">pk {stretchPeak.toFixed(2)}×</span>
+        </span>
+      </div>
       <div className="col-span-2 text-foreground-muted">
         {blankNow > 0
           ? `⚠ ${blankNow} visible tile(s) painting blank THIS frame`
-          : blankPeak > 0
-            ? `recently saw ${blankPeak} blank tile(s) — content waited for a frame`
-            : hitPct < 95
-              ? `eviction churn: ${evictions} evicted this frame, re-rastering`
-              : 'all visible tiles cached ✓'}
+          : stretchNow > 1.08
+            ? `⚠ tiles upscaled ${stretchNow.toFixed(2)}× — blurry (re-tile not caught up)`
+            : blankPeak > 0
+              ? `recently saw ${blankPeak} blank tile(s) — content waited for a frame`
+              : hitPct < 95
+                ? `eviction churn: ${evictions} evicted this frame, re-rastering`
+                : 'sharp + all visible tiles cached ✓'}
       </div>
     </div>
   );
