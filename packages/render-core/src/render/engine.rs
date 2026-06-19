@@ -3586,12 +3586,20 @@ fn run_settle_reindex_slice(
     let frame_type = {
         // Snapshot the roots out so `process_root` can take `&mut state`.
         let roots = std::mem::take(&mut cursor.roots);
+        // Batch = 1: check the budget after EVERY root, not every NODE_BATCH (16).
+        // A reindex root is a whole SUBTREE (`update_subtree_tiles`), and at high zoom
+        // one root re-keys each node into MANY small tiles — so 16 roots per budget
+        // check let a single slice run 300–566 ms (one frozen frame, measured). Per-
+        // root checks cap a slice at ~one root's cost, spreading the rebuild across
+        // frames so the zoom stays responsive (blit-stretched, then sharp) instead of
+        // freezing. (A single giant root can still overrun — sub-root resumability is
+        // the deeper fix — but the common multi-root case stops overrunning here.)
         let result = run_reindex(
             &roots,
             &mut cursor.next,
             budget_ms,
             clock,
-            NODE_BATCH,
+            1,
             |root| update_subtree_tiles(state, root),
         );
         cursor.roots = roots;
