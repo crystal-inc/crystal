@@ -174,10 +174,23 @@ const CLEAR_COLOR: Color = Color::new(0xFFF6F7F8); // rgb(246, 247, 248)
 const SCALE_STABLE_EPS: f32 = 0.005;
 
 /// How many consecutive stable `set_viewport` frames mark the gesture as SETTLED.
-/// At ~60 Hz this is ~67 ms of no scale movement — long enough that an in-flight
-/// continuous sweep never reaches it, short enough that the view sharpens promptly
-/// once the user stops zooming.
-const SETTLE_FRAMES: u32 = 4;
+/// At ~60 Hz this is ~33 ms of no scale movement — a continuous sweep moves every
+/// frame so it never reaches it (stays blit-only), but the moment the user pauses
+/// the re-tile starts almost immediately. Penpot re-tiles with NO debounce
+/// (gesture-end event); we approximate via this short motion-detect window — kept
+/// at 2 (not 1) so a 1-frame gap between wheel events doesn't trigger a premature
+/// re-tile mid-zoom. Lowered from 4 (~67 ms, the "delayed sharpening" the user saw).
+const SETTLE_FRAMES: u32 = 2;
+
+/// Relative-scale dead-band for "the baked tiles are stale enough to re-tile". The
+/// stale-scale blit STRETCHES tiles baked at `bake_scale` to the live scale; once
+/// the live scale has drifted past this (~1 %), the stretch is a visible softness,
+/// so re-tile at the now-current scale. Replaces the old 2× ZOOM_LADDER band gate
+/// (which left ANY sub-2× zoom permanently stretched — the "small zoom stays
+/// blurry forever" bug). The tiny dead-band keeps a pure pan (no zoom) from
+/// re-tiling. Penpot re-tiles at the EXACT scale (continuous `512/scale`); this is
+/// the same idea with a dead-band.
+const RETILE_SCALE_EPS: f32 = 0.01;
 
 /// GIANT-TILE BOUND (B3). The maximum WORLD-UNIT span a single tile cell may
 /// cover. At extreme zoom-out the device-anchored grid makes one 512-device-px
@@ -213,6 +226,20 @@ fn clamped_bake_scale(scale: f32, dpr: f32) -> f32 {
     }
     let floor = TILE_SIZE / (MAX_TILE_WORLD_SPAN * dpr);
     scale.max(floor)
+}
+
+/// Whether the baked tile scale has drifted from the live view enough that a
+/// re-tile would visibly sharpen it. Compares the IDEAL bake scale for the live
+/// view (`clamped_bake_scale`, so a clamped zoom-out already at the floor reports
+/// no drift — re-tiling can't go finer) against the scale tiles are currently baked
+/// at. Returns true past `RETILE_SCALE_EPS` relative drift — so a small in-range
+/// zoom re-tiles to crisp (unlike the old 2× band gate that left it stretched).
+fn retile_needed(scale: f32, dpr: f32, bake_scale: f32) -> bool {
+    let target = clamped_bake_scale(scale, dpr);
+    if target <= 0.0 || bake_scale <= 0.0 {
+        return false;
+    }
+    (target / bake_scale).ln().abs() > RETILE_SCALE_EPS
 }
 
 /// Snap a continuous scale to its ladder band index. Used to detect a STEP
@@ -1352,26 +1379,25 @@ impl RenderState {
         // are consumed screen-space in `blit_chrome` every frame (no re-bake).
         update_lod_flags(state);
 
-        // DEBOUNCED ZOOM RE-TILING. The reindex that USED to fire synchronously in
-        // `set_viewport` on every band crossing now happens here, gated on the zoom
-        // having SETTLED. During a continuous sweep `stable_frames` never reaches
-        // `SETTLE_FRAMES`, so this branch is skipped every frame → the whole sweep is
-        // blit-only (~9 ms/frame), clearing the continuous-sweep gate. When the user
-        // stops zooming, `stable_frames` climbs to the threshold and — if the grid is
-        // baked at a stale band — the grid is rebuilt at the now-current band. Old
-        // (stale-factor) textures keep filling the screen via the stretch-blit until
-        // the LRU evicts them as the fresh tiles bake in.
+        // EAGER ZOOM RE-TILING (Penpot model). During a continuous sweep
+        // `stable_frames` stays 0 (scale moves every frame), so this branch is
+        // skipped → the sweep is blit-only (~9 ms/frame). The MOMENT the user pauses
+        // (stable_frames ≥ SETTLE_FRAMES, now ~33 ms not 67 ms) AND the baked tiles
+        // have drifted from the live scale (`retile_needed`, any ~1 % zoom — not the
+        // old 2× band gate that left a small zoom permanently soft), the grid is
+        // re-tiled at the EXACT current scale. Old (stale-factor) textures keep
+        // filling the screen via the stretch-blit until the fresh tiles bake in and
+        // the ghost-prune drops the superseded ones.
         //
-        // C.8 step 2 — TIMESLICED settle reindex. The rebuild used to be ONE
-        // un-timesliced O(N) frame (~34 ms at 50k shapes) at gesture-end. It is now
-        // resumable: starting the reindex sets up a `ReindexCursor`; each frame runs
-        // a slice under the frame budget and — if it doesn't finish — blits the stale
-        // textures and returns `Partial`, resuming next frame. The 34 ms is spread
-        // over as many frames as the budget needs, so even the settle frame stays
-        // responsive.
+        // C.8 step 2 — TIMESLICED settle reindex. The rebuild is resumable: starting
+        // the reindex sets up a `ReindexCursor`; each frame runs a slice under the
+        // frame budget and — if it doesn't finish — blits the stale textures and
+        // returns `Partial`, resuming next frame, so even a big re-tile stays
+        // responsive. Combined with the eager trigger this is Penpot's
+        // "immediate + progressive + time-sliced" sharpening, not a debounced snap.
         if state.reindex_cursor.is_none()
             && state.stable_frames >= SETTLE_FRAMES
-            && state.zoom_step != state.baked_step
+            && retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale)
         {
             start_settle_reindex(state);
         }
@@ -4435,10 +4461,28 @@ mod culling_tests {
     //! factor); here we prove that AT ANY ONE factor the two agree by construction.
 
     use super::{
-        bake_space_viewport, clamped_bake_scale, visible_interest_rects, viewport_center_tile,
-        Viewport,
+        bake_space_viewport, clamped_bake_scale, retile_needed, visible_interest_rects,
+        viewport_center_tile, Viewport,
     };
     use crate::tiles::grid::{world_to_tiles, Bounds, TILE_SIZE};
+
+    /// The eager re-tile trigger: a small in-range zoom MUST re-tile (the old 2×
+    /// band gate left a sub-2× zoom permanently stretched), a pure pan must NOT, a
+    /// sub-dead-band drift must NOT (anti-thrash), and a clamped zoom-out already at
+    /// the floor must NOT (re-tiling can't go finer).
+    #[test]
+    fn retile_needed_fires_on_small_zoom_only() {
+        let dpr = 1.0;
+        // 10% zoom past the baked scale → re-tile (band gate would have skipped it).
+        assert!(retile_needed(1.1, dpr, 1.0));
+        // No zoom (pure pan) → no re-tile.
+        assert!(!retile_needed(1.0, dpr, 1.0));
+        // Sub-1% drift → below the dead-band → no re-tile (anti-thrash).
+        assert!(!retile_needed(1.005, dpr, 1.0));
+        // Clamped far zoom-out, already baked AT the floor → no finer tile possible.
+        let floor = clamped_bake_scale(0.001, dpr);
+        assert!(!retile_needed(0.001, dpr, floor));
+    }
 
     fn vp(scale: f32, tx: f32, ty: f32) -> Viewport {
         Viewport {
