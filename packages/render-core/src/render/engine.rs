@@ -1627,7 +1627,7 @@ impl RenderState {
         // tiles so the next `render` pops to the real image. On web (on-thread) the
         // decode still costs time, but it lands AFTER the placeholder is on screen,
         // never blocking the frame the user just saw.
-        upgrade_deferred_assets(state, &deferred_decodes);
+        let upgraded_assets = upgrade_deferred_assets(state, &deferred_decodes);
 
         // Prune `bake_factors` to the pool's live keys: the LRU may have evicted
         // textures during this frame's bakes, leaving stale stamps. Keep the two
@@ -1691,7 +1691,10 @@ impl RenderState {
         // awake to finish draining the deferred bakes.
         let deferred_bakes = !state.deferred_bake_ids.is_empty();
         state.deferred_bake_ids.clear();
-        let effective_type = if deferred_bakes {
+        // A deferred asset upgrade dirtied tiles this frame (post-submit upload) —
+        // keep the loop awake so the next frame paints the real image instead of
+        // sleeping on the placeholder until an interaction (see upgrade_deferred_assets).
+        let effective_type = if deferred_bakes || upgraded_assets {
             FrameType::Partial
         } else {
             frame_type
@@ -2405,10 +2408,17 @@ fn decode_referenced_assets(
 /// this frame is already submitted to the screen, so the expensive `from_encoded`
 /// runs OFF the visible frame's critical path (web: on-thread, but after the
 /// placeholder is shown; the decode cost lands between submit and the next rAF).
-fn upgrade_deferred_assets(state: &mut RenderState, deferred: &[DeferredDecode]) {
+/// Returns `true` if any asset actually upgraded (got its GPU texture + dirtied
+/// its referencing nodes' tiles) this frame — the caller forces the frame
+/// `Partial` so the render-on-demand loop runs the follow-up frame that PAINTS the
+/// upgrade. Without that, at REST the loop sleeps right after this post-submit
+/// upload and the gray placeholder persists until the next interaction wakes it
+/// (the "image placeholder / ghost that clears on a 1px pan" bug).
+fn upgrade_deferred_assets(state: &mut RenderState, deferred: &[DeferredDecode]) -> bool {
     if deferred.is_empty() {
-        return;
+        return false;
     }
+    let mut upgraded = false;
     for d in deferred {
         let Some(entry) = state.assets.get_mut(&d.asset_id) else {
             continue;
@@ -2441,7 +2451,9 @@ fn upgrade_deferred_assets(state: &mut RenderState, deferred: &[DeferredDecode])
         for id in referencing {
             update_subtree_tiles(state, id);
         }
+        upgraded = true;
     }
+    upgraded
 }
 
 /// Whether node `id`'s painted-outset world AABB maps to a tile range that
