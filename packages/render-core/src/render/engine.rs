@@ -1508,6 +1508,19 @@ impl RenderState {
                     }
                 }
                 crate::metrics::with_metrics(|m| m.blank_visible_tiles = blank_visible);
+                // OVERSCAN: schedule the INTEREST ring (one tile-ring BEYOND the
+                // screen) when uncached, so a tile is baked BEFORE it scrolls into
+                // view — a pan reveals ready content instead of a leading-edge blank
+                // (the "elements disappear at the screen edge, should happen
+                // off-screen" report). These land in the lowest priority class
+                // (`InterestUncached`), so on-screen tiles are ALWAYS baked first;
+                // the margin fills only with spare budget (typically at rest / slow
+                // pan), never stealing a frame from the visible region.
+                for tile in interest.tiles() {
+                    if !state.textures.contains(tile) {
+                        dirty.insert(tile);
+                    }
+                }
                 let cached_snapshot: std::collections::HashSet<Tile> = visible
                     .tiles()
                     .chain(interest.tiles())
@@ -3994,11 +4007,16 @@ fn build_warm_set(state: &RenderState) -> WarmSet {
     // warm/cold signal can never disagree with which baked tiles are on screen
     // (a live-scale range here would protect the wrong tiles at any unsettled zoom).
     let bake_vp = state.bake_viewport();
-    let (visible, _interest) = visible_interest_rects(&bake_vp);
+    // Protect the INTEREST range (visible + one ring), not just visible: the
+    // schedule now pre-bakes that margin (overscan), so a just-off-screen tile must
+    // survive eviction until it scrolls in — else it bakes then immediately evicts
+    // (thrash) and the leading edge blanks anyway. Interest is a superset of
+    // visible, so on-screen tiles stay protected.
+    let (_visible, interest) = visible_interest_rects(&bake_vp);
     compute_warm_set(
         &state.pool,
         &state.modifiers,
-        visible,
+        interest,
         bake_vp.scale,
         bake_vp.dpr,
     )
