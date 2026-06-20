@@ -1567,8 +1567,24 @@ impl RenderState {
             None => {
                 // Dirty tiles since the last drain, UNION any visible tile that
                 // isn't cached yet (first paint of a freshly-scrolled-in region).
+                // The grid dirties CANONICAL tiles (scale-invariant index); map each
+                // to the BAKE tiles overlapping its world region so the schedule
+                // re-bakes the right tiles (the schedule paints in bake space). The
+                // map is over-inclusive but bounded — off-screen over-dirty is
+                // dropped by `PendingTiles` (only visible∪interest is scheduled).
                 let mut dirty: std::collections::HashSet<Tile> =
-                    state.grid.take_dirty().into_iter().collect();
+                    std::collections::HashSet::new();
+                for ctile in state.grid.take_dirty() {
+                    let wrect = crate::tiles::grid::tile_baked_world_rect(
+                        ctile,
+                        crate::tiles::grid::CANONICAL_INDEX_FACTOR,
+                    );
+                    for bt in crate::tiles::grid::world_to_tiles(&wrect, bake_vp.scale, bake_vp.dpr)
+                        .tiles()
+                    {
+                        dirty.insert(bt);
+                    }
+                }
                 // BLANK-ON-SCREEN metric (dev-tools): visible tiles with NO cached
                 // texture at frame start are gaps the user actually SEES until this
                 // frame paints them. Persistently > 0 (especially on a wake after a
@@ -3568,20 +3584,18 @@ fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32]) {
 /// the new-band tiles bake in (Chrome-cc model), so the screen never goes blank
 /// during the (now-timesliced) reindex.
 fn start_settle_reindex(state: &mut RenderState) {
-    state.grid = TileGrid::new();
-    state.tracked_ids.clear();
-    state.pending = None;
-    // Advance the bake-space anchor to the now-settled live scale BEFORE the slices
-    // run — each `run_settle_reindex_slice` → `update_subtree_tiles` indexes at
-    // `bake_scale`, so the rebuilt grid lands in the NEW band's tile space. The old
-    // `bake_factors` textures keep their old factor and the stretch-blit keeps the
-    // screen filled until the new-band tiles bake in. B3: clamp the bake scale to
-    // the giant-tile floor so an extreme-zoom-out settle re-bakes BOUNDED-coverage
-    // tiles (the blit stretches them down to the live scale) instead of a few
-    // scene-spanning monsters.
+    // The tile→shape index is now SCALE-INVARIANT (canonical, `ids_in_world`), so a
+    // zoom needs NO grid rebuild — the index is already correct at the new scale.
+    // Only advance the bake-space anchor to the settled live scale: the visible BAKE
+    // tiles get new coords → uncached → the schedule re-bakes them at the new scale
+    // (O(visible)), and the old textures keep filling the screen via the stretch-blit
+    // until the new ones land. This replaces the old O(scene × tiles-per-node) settle
+    // reindex (the 300–566 ms zoom stall) with a scalar bump + a fresh schedule.
+    // B3: clamp to the giant-tile floor so an extreme zoom-out bakes bounded-coverage
+    // tiles (the blit stretches them down) instead of scene-spanning monsters.
     state.bake_scale = clamped_bake_scale(state.viewport.scale, state.viewport.dpr);
-    let roots = state.pool.roots().to_vec();
-    state.reindex_cursor = Some(ReindexCursor { roots, next: 0 });
+    state.baked_step = state.zoom_step;
+    state.pending = None; // the carried schedule was built in the OLD bake space
 }
 
 /// Run one timesliced slice of an in-flight settle reindex (C.8 step 2). Returns
@@ -3657,13 +3671,14 @@ fn run_settle_reindex_slice(
 /// instead of re-walking node→root per descendant. The grid's `update` dirties
 /// the union of each shape's old + new tiles.
 fn update_subtree_tiles(state: &mut RenderState, root: u32) {
-    // Index at the BAKE scale — the stable tile-space anchor — NOT the live
-    // continuous scale. The grid, the schedule, and the paint all share this scale,
-    // so a tile a shape is filed under is the same tile the schedule looks up and
-    // the paint fills. (An incremental delta mid-zoom thus files touched nodes into
-    // the SAME bake space as the rest of the grid — no space-mixing.)
-    let scale = state.bake_scale;
-    let dpr = state.viewport.dpr;
+    // Index at the FIXED CANONICAL factor (scale 1 × dpr 1) — SCALE-INVARIANT — NOT
+    // the bake scale. The index is keyed once in world-cell space and never re-keyed
+    // on zoom, so a zoom no longer triggers an O(scene) reindex; the schedule queries
+    // it by each bake tile's WORLD footprint (`grid.ids_in_world`). A side effect:
+    // at the canonical factor each node spans few cells, so even the BULK/settle
+    // re-derivation is cheap (it was O(scene × tiles-per-node), exploding at zoom).
+    let scale = crate::tiles::grid::CANONICAL_INDEX_FACTOR;
+    let dpr = 1.0;
 
     let Some(root_parent_affine) = state.pool.parent_world_affine(root, &state.modifiers) else {
         return;
@@ -3767,9 +3782,14 @@ fn paint_one_tile(
         textures.acquire(tile, move || surface);
     }
 
-    // TILE-LOCAL PRUNE SET (C.8): candidates (grid bucket) ∪ ancestors. Empty
-    // when the bucket is absent — then `paint_tile` paints nothing for this tile.
-    let candidates = grid.ids_in(tile).cloned().unwrap_or_default();
+    // TILE-LOCAL PRUNE SET (C.8): candidates (grid bucket) ∪ ancestors. The index
+    // is scale-invariant (canonical), so query by this BAKE tile's WORLD footprint
+    // instead of a same-space tile key. Empty when no shape overlaps — then
+    // `paint_tile` paints nothing for this tile.
+    let candidates = grid.ids_in_world(&crate::tiles::grid::tile_baked_world_rect(
+        tile,
+        viewport.factor(),
+    ));
     let relevant = relevant_ids_for_tile(&candidates, pool);
 
     // Paint into the (now-present) tile surface.

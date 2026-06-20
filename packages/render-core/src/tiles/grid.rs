@@ -24,6 +24,12 @@ use std::collections::{HashMap, HashSet};
 /// this to find the covered tiles.
 pub const TILE_SIZE: f32 = 512.0;
 
+/// The FIXED device factor the tile→shape index is keyed at (scale 1 × dpr 1) —
+/// SCALE-INVARIANT. The schedule/bake run at the live bake factor; the index never
+/// re-keys on zoom, so a zoom no longer triggers an O(scene) reindex (only deltas
+/// mutate it). Queried by world footprint via `ids_in_world`.
+pub const CANONICAL_INDEX_FACTOR: f32 = 1.0;
+
 /// A tile coordinate: `(col, row)`. Tiles may be negative on an infinite canvas
 /// (a shape at negative world coordinates maps to negative tile indices).
 pub type Tile = (i32, i32);
@@ -254,6 +260,24 @@ impl TileGrid {
     /// Shape ids occupying `tile`. Empty set if none.
     pub fn ids_in(&self, tile: Tile) -> Option<&HashSet<u32>> {
         self.tile_to_ids.get(&tile)
+    }
+
+    /// Candidate ids for a WORLD-space rect against the CANONICALLY-indexed grid:
+    /// the union of the id sets of every canonical cell the rect overlaps. The grid
+    /// is indexed at the fixed `CANONICAL_INDEX_FACTOR` (scale-invariant), but the
+    /// schedule paints BAKE-scale tiles — so it queries by a bake tile's WORLD
+    /// footprint (`tile_baked_world_rect`) instead of a same-space tile key. This
+    /// decouples the index scale from the bake scale: a zoom no longer re-keys the
+    /// index, so it no longer triggers an O(scene) reindex (only deltas mutate it).
+    pub fn ids_in_world(&self, bounds: &Bounds) -> HashSet<u32> {
+        let range = world_to_tiles(bounds, CANONICAL_INDEX_FACTOR, 1.0);
+        let mut out = HashSet::new();
+        for tile in range.tiles() {
+            if let Some(ids) = self.tile_to_ids.get(&tile) {
+                out.extend(ids.iter().copied());
+            }
+        }
+        out
     }
 
     /// Tiles a shape currently occupies, if tracked.
