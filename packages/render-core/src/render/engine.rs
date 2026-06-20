@@ -1829,14 +1829,7 @@ impl RenderState {
         // once re-tiled, `bake_scale == live scale` → `retile_needed` false → sleep.
         let retile_owed = state.reindex_cursor.is_some()
             || retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale);
-        // SETTLE KEEP-AWAKE: while `interacting` (an active gesture OR the few-frame
-        // idle settle window after it), the schedule SKIPS baking uncached tiles
-        // (Penpot fast-mode parity). Force the loop awake so it keeps ticking until
-        // `interacting` falls — then the uncached-visible gate opens, the freshly
-        // panned-in tiles bake, and the loop sleeps. Without this the loop would sleep
-        // mid-settle (nothing scheduled during the gesture) and the new area would
-        // stay BLANK until the next interaction.
-        let effective_type = if deferred_bakes || upgraded_assets || retile_owed || interacting {
+        let effective_type = if deferred_bakes || upgraded_assets || retile_owed {
             FrameType::Partial
         } else {
             frame_type

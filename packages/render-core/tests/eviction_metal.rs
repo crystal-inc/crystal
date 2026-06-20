@@ -295,18 +295,8 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     let cold_world_y = (cold_id as f32 - 1.0) * 600.0;
     state.set_viewport(0.0, -cold_world_y, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     let clock = InstantClock { start: Instant::now() };
-    // Fast-mode (Penpot parity) does NOT bake uncached tiles DURING a gesture — the
-    // panned-in cold asset re-uploads on the SETTLE frame, after `interacting` falls
-    // past the idle window. Render until it's resident, capturing the decode count on
-    // the frame that actually re-uploaded (the loop is kept awake by the settle gate).
-    let mut decodes_on_reupload = u32::MAX;
-    for _ in 0..12 {
-        state.render(16.0, &clock);
-        if state.asset_texture_resident(cold_id) {
-            decodes_on_reupload = frame_metrics().image_decodes;
-            break;
-        }
-    }
+    state.render(16.0, &clock);
+    let decodes_on_reupload = frame_metrics().image_decodes;
 
     assert!(
         state.asset_texture_resident(cold_id),
@@ -323,11 +313,7 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     // color (not the placeholder gray).
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     let clock = InstantClock { start: Instant::now() };
-    // Fast-mode skips baking during the pan-back gesture; render past the settle
-    // window so the origin tile re-bakes before the pixel probe.
-    for _ in 0..8 {
-        state.render(16.0, &clock);
-    }
+    state.render(16.0, &clock);
     // Read back a pixel inside image 1's box (world 0..256, 0..256 → device same).
     let px = state.screen_pixel(40, 40);
     // Image 1's color is (10, 200, 50). Allow tolerance for sampling.
