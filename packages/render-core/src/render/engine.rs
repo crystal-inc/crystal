@@ -238,22 +238,23 @@ const MAX_BLIT_STRETCH: f32 = 2.0;
 /// bounded without flooding the tile pool.
 ///
 /// INERT AT WORKING ZOOM: the floor is `TILE_SIZE / (MAX_TILE_WORLD_SPAN · dpr)` =
-/// `512/(2048·2) ≈ 0.125×` at dpr 2 — BELOW the 0.5–2× working-zoom band, so the
-/// clamp never engages at normal working zoom: `clamped_bake_scale` returns the
+/// `512/(16384·2) ≈ 0.0156×` at dpr 2 — FAR below the 0.5–2× working-zoom band, so
+/// the clamp never engages at normal working zoom: `clamped_bake_scale` returns the
 /// live scale unchanged and every golden (rendered at scale 1) is byte-identical.
 ///
-/// SIZED FOR THE ZOOM-OUT TILE COUNT, not just per-tile paint. A tile baked at the
-/// clamped (higher-than-live) scale appears SHRUNK on screen, so covering the live
-/// screen needs `bake_scale/live_scale` MORE tiles per axis — at 15× zoom-out the
-/// old 768 floor (0.333) over a live 0.067 meant ~5× tiles/axis = ~25× tiles (~466
-/// visible), which overflowed VRAM (eviction thrash) and baked too slowly (capped),
-/// so visible tiles went BLANK ("tiles disappearing"). 2048 lowers the floor to
-/// 0.125 → ~2× tiles/axis at the same zoom (~65 visible) — fits VRAM, fills in ~1–2
-/// frames. The bigger world span does NOT raise total paint cost: the SAME shapes
-/// are painted, just grouped into fewer-but-larger tiles (and far-zoom LOD already
-/// greeks/sub-pixel-culls them). Extreme zoom-out still over-generates; the real
-/// cure is screen-anchored tiles (Stage 2).
-const MAX_TILE_WORLD_SPAN: f32 = 2048.0;
+/// SIZED FOR THE ZOOM-OUT TILE COUNT (the "tiles disappearing" report), not per-tile
+/// paint. A tile baked at the clamped (higher-than-live) scale appears SHRUNK on
+/// screen, so covering the live screen needs `bake_scale/live_scale` MORE tiles per
+/// axis. At ~114× zoom-out the old 768/2048 floors made that ratio ~71 → ~5000 tiles
+/// to fill ONE screen — they could never bake in time, so the screen stayed BLANK.
+/// 16384 pushes the floor to 0.0156 so the clamp only engages past ~64× zoom-out;
+/// across the whole realistic range (≤ ~64×) tiles bake at ~the live scale (a
+/// screen's worth, ~16–40 tiles) and fill in 1–2 frames. The bigger world span does
+/// NOT raise TOTAL paint cost (same shapes, fewer-but-larger tiles; far-zoom LOD
+/// greeks / sub-pixel-culls them) — it trades a possible brief monster-tile bake
+/// stutter at deep zoom-out for NO blanking (a stutter beats a gap). True
+/// screen-anchored tiles (Stage 2) remove the clamp entirely.
+const MAX_TILE_WORLD_SPAN: f32 = 16384.0;
 
 /// The BAKE scale clamped so a tile cell spans at most `MAX_TILE_WORLD_SPAN` world
 /// units (B3). A tile spans `TILE_SIZE / (scale·dpr)` world units, so the floor is
@@ -4680,10 +4681,10 @@ mod culling_tests {
     /// compose blit's mapping) — must fall inside the visible range.
     #[test]
     fn visible_range_covers_the_screen_at_a_clamped_zoom_out() {
-        // All below the dpr-1 floor (512/2048 = 0.25) so the clamp engages — the
+        // All below the dpr-1 floor (512/16384 = 0.03125) so the clamp engages — the
         // regime where a bake tile is shrunk on screen and the visible range must be
         // scaled up to still cover the live screen.
-        for &scale in &[0.05f32, 0.1, 0.2] {
+        for &scale in &[0.008f32, 0.015, 0.025] {
             let bake_scale = clamped_bake_scale(scale, 1.0);
             assert!(bake_scale > scale, "scale {scale} must clamp (the bug's regime)");
             for &(tx, ty) in &[(0.0f32, 0.0f32), (-3000.0, -1500.0), (1500.0, 900.0)] {
@@ -4811,7 +4812,7 @@ mod interaction_tests {
         for &dpr in &[1.0f32, 2.0] {
             let floor = TILE_SIZE / (MAX_TILE_WORLD_SPAN * dpr);
             // The full working-zoom band (1×–4×) is above the floor at any dpr ≥ 1
-            // (floor ≤ 0.25 at dpr 1, ≤ 0.125 at dpr 2) → passes through unchanged.
+            // (floor ≤ 0.03 at dpr 1, ≤ 0.0156 at dpr 2) → passes through unchanged.
             for &scale in &[1.0f32, 2.0, 4.0] {
                 assert_eq!(
                     clamped_bake_scale(scale, dpr),
