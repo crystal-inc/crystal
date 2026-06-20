@@ -599,8 +599,12 @@ function CurrentFramePanel({
           <span className="ml-0.5 text-sm font-normal text-foreground-muted">ms dt</span>
         </span>
         <span className="text-lg tabular-nums">
-          {summary ? summary.totalFrameMs.toFixed(1) : '—'}
+          {summary ? summary.renderCostMs.toFixed(1) : '—'}
           <span className="ml-0.5 text-xs text-foreground-muted">ms render</span>
+        </span>
+        <span className="text-xs tabular-nums text-foreground-muted" title="render() wall-to-wall timer — counts the idle gap before a wake frame; not jank">
+          {summary ? summary.totalFrameMs.toFixed(0) : '—'}
+          <span className="ml-0.5">ms wall</span>
         </span>
       </div>
       <div className="text-foreground-muted">
@@ -830,7 +834,7 @@ function MainLane({ summary }: { summary: CurrentFrameSummary | null }) {
   return (
     <LaneRow label="main">
       <Metric name="ts" value={`${summary ? summary.tsEngineMs.toFixed(2) : '0.00'}ms`} />
-      <Metric name="wasm" value={`${summary ? summary.totalFrameMs.toFixed(2) : '0.00'}ms`} strong />
+      <Metric name="wasm" value={`${summary ? summary.renderCostMs.toFixed(2) : '0.00'}ms`} strong />
     </LaneRow>
   );
 }

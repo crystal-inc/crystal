@@ -157,11 +157,13 @@ describe('computePassBreakdown', () => {
 });
 
 describe('computeFrameTimeStats', () => {
-  it('converts totalFrameUs → ms series and reports p50/p95/max', () => {
+  // The series is RENDER COST (Σ passes), not `totalFrameUs` (which counts the idle
+  // gap before a render-on-demand wake). A single pass stands in for the cost here.
+  it('converts render cost (Σ passes) → ms series and reports p50/p95/max', () => {
     const frames = [
-      frame({ totalFrameUs: 10_000 }), // 10ms
-      frame({ totalFrameUs: 20_000 }), // 20ms
-      frame({ totalFrameUs: 30_000 }), // 30ms
+      frame({ tilePaintUs: 10_000 }), // 10ms
+      frame({ tilePaintUs: 20_000 }), // 20ms
+      frame({ tilePaintUs: 30_000 }), // 30ms
     ];
     const ft = computeFrameTimeStats(frames);
     expect(ft.frameMs).toEqual([10, 20, 30]);
@@ -172,17 +174,23 @@ describe('computeFrameTimeStats', () => {
 
   it('counts over-budget frames against the default 16.7ms budget', () => {
     const frames = [
-      frame({ totalFrameUs: 5_000 }), // 5ms — ok
-      frame({ totalFrameUs: 16_700 }), // 16.7ms — exactly budget, NOT over
-      frame({ totalFrameUs: 33_000 }), // 33ms — over
-      frame({ totalFrameUs: 99_000 }), // 99ms — over
+      frame({ tilePaintUs: 5_000 }), // 5ms — ok
+      frame({ tilePaintUs: 16_700 }), // 16.7ms — exactly budget, NOT over
+      frame({ tilePaintUs: 33_000 }), // 33ms — over
+      frame({ tilePaintUs: 99_000 }), // 99ms — over
     ];
     const ft = computeFrameTimeStats(frames);
     expect(ft.overBudgetCount).toBe(2);
   });
 
+  it('ignores an idle-wake frame (huge totalFrameUs, zero render cost)', () => {
+    // A render-on-demand wake: 700ms wall-clock but ~0 real work → NOT over budget.
+    const frames = [frame({ totalFrameUs: 700_000 })];
+    expect(computeFrameTimeStats(frames).overBudgetCount).toBe(0);
+  });
+
   it('respects a custom budget', () => {
-    const frames = [frame({ totalFrameUs: 9_000 }), frame({ totalFrameUs: 12_000 })];
+    const frames = [frame({ tilePaintUs: 9_000 }), frame({ tilePaintUs: 12_000 })];
     expect(computeFrameTimeStats(frames, 10).overBudgetCount).toBe(1);
   });
 
@@ -196,7 +204,12 @@ describe('computeFrameTimeStats', () => {
 
 describe('captureSpike', () => {
   it('returns null for an on-budget frame', () => {
-    expect(captureSpike(frame({ totalFrameUs: 10_000 }, 100), 0)).toBeNull();
+    expect(captureSpike(frame({ tilePaintUs: 10_000 }, 100), 0)).toBeNull();
+  });
+
+  it('returns null for an idle-wake frame (huge totalFrameUs, ~0 render cost)', () => {
+    // A 700ms wall-clock wake that did no work must NOT be pinned as a spike.
+    expect(captureSpike(frame({ totalFrameUs: 700_000 }, 100), 0)).toBeNull();
   });
 
   it('captures an over-budget frame with relative seconds + dominant passes', () => {
@@ -206,7 +219,8 @@ describe('captureSpike', () => {
     );
     const cap = captureSpike(f, 0);
     expect(cap).not.toBeNull();
-    expect(cap!.frameMs).toBeCloseTo(98.4, 3);
+    // frameMs is the RENDER COST (Σ passes = 70+12+9+5 = 96), not totalFrameUs (98.4).
+    expect(cap!.frameMs).toBeCloseTo(96.0, 3);
     expect(cap!.relativeSeconds).toBeCloseTo(12.3, 3);
     // Top passes sorted descending by µs.
     expect(cap!.topPasses.map((p) => p.label)).toEqual([
@@ -229,7 +243,7 @@ describe('captureSpike', () => {
   });
 
   it('clamps relativeSeconds to 0 for a frame before the origin', () => {
-    const cap = captureSpike(frame({ totalFrameUs: 50_000 }, 5), 100);
+    const cap = captureSpike(frame({ tilePaintUs: 50_000 }, 5), 100);
     expect(cap!.relativeSeconds).toBe(0);
   });
 });
@@ -389,7 +403,8 @@ describe('computeCurrentFrameSummary', () => {
     );
     const summary = computeCurrentFrameSummary(f);
     expect(summary.dtMs).toBe(18);
-    expect(summary.totalFrameMs).toBe(22);
+    expect(summary.totalFrameMs).toBe(22); // wall-clock timer
+    expect(summary.renderCostMs).toBe(19); // Σ passes (15 + 4) — the honest cost
     expect(summary.tsEngineMs).toBe(2);
     expect(summary.dominant.label).toBe('tile_paint');
     expect(summary.dominant.ms).toBe(15);
