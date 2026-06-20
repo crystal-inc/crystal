@@ -3788,28 +3788,44 @@ fn paint_one_tile(
     // We can't borrow `ctx` inside the FnOnce AND pass it mutably elsewhere, so
     // build the surface up-front only when absent.
     if !textures.contains(tile) {
-        let image_info = ImageInfo::new(
-            (TILE_SIZE as i32, TILE_SIZE as i32),
-            ColorType::RGBA8888,
-            AlphaType::Premul,
-            None,
-        );
-        let surface = gpu::surfaces::render_target(
-            ctx,
-            Budgeted::Yes,
-            &image_info,
-            None,
-            SurfaceOrigin::TopLeft,
-            None,
-            false,
-            None,
-        );
-        // If the GPU can't allocate the target, skip this tile (it stays
-        // uncached → rescheduled next frame). Never panic on the render thread.
-        let Some(surface) = surface else {
-            return;
+        // RECYCLE the evicted tile's GPU surface instead of allocating a new render
+        // target per new tile. Allocating a render target (FBO) at render time is an
+        // implicit `glFinish` pipeline stall (Ganesh's `glCheckFramebufferStatus`),
+        // measured at ~2 ms PER PLAIN tile — so a pan re-rastering 25–48 fresh tiles
+        // spent 50–86 ms in the flush even with ZERO blur/content. `reclaim_slot`
+        // hands back the farthest tile's surface when the pool is full; we `clear`
+        // it and repaint (no FBO churn). Only a non-full pool (warming up) allocates.
+        let surface = match textures.reclaim_slot() {
+            Some(mut recycled) => {
+                recycled.canvas().clear(Color::TRANSPARENT);
+                recycled
+            }
+            None => {
+                let image_info = ImageInfo::new(
+                    (TILE_SIZE as i32, TILE_SIZE as i32),
+                    ColorType::RGBA8888,
+                    AlphaType::Premul,
+                    None,
+                );
+                let surface = gpu::surfaces::render_target(
+                    ctx,
+                    Budgeted::Yes,
+                    &image_info,
+                    None,
+                    SurfaceOrigin::TopLeft,
+                    None,
+                    false,
+                    None,
+                );
+                // If the GPU can't allocate the target, skip this tile (it stays
+                // uncached → rescheduled next frame). Never panic on the render thread.
+                let Some(surface) = surface else {
+                    return;
+                };
+                surface
+            }
         };
-        textures.acquire(tile, move || surface);
+        textures.insert_directly(tile, surface);
     }
 
     // TILE-LOCAL PRUNE SET (C.8): candidates (grid bucket) ∪ ancestors. The index

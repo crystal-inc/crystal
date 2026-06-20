@@ -158,7 +158,7 @@ impl<T> TexturePool<T> {
 
     /// Evict the cached tile farthest (Chebyshev) from the current viewport center.
     /// No-op if the pool is empty. The evicted tile becomes uncached.
-    fn evict_farthest(&mut self) {
+    fn evict_farthest(&mut self) -> Option<T> {
         let center = self.viewport_center;
         // Pick the farthest tile; tiebreak by the largest (col, row) key for a
         // stable, deterministic choice among equidistant candidates. The map is
@@ -168,12 +168,42 @@ impl<T> TexturePool<T> {
             .keys()
             .copied()
             .max_by_key(|&tile| (chebyshev(tile, center), tile.0, tile.1));
-        if let Some(victim) = victim {
-            self.textures.remove(&victim);
+        victim.map(|victim| {
+            let surface = self.textures.remove(&victim);
             // METRICS (8a.1): one farthest-from-view eviction this frame. Pure
             // observability — same contract as the save-layer tally.
             crate::metrics::bump_evictions();
+            surface.expect("victim key was just read from the map")
+        })
+    }
+
+    /// Make room for ONE new tile and HAND BACK the evicted tile's surface for
+    /// REUSE — the anti-FBO-churn primitive. Returns `Some(surface)` when the pool
+    /// was full (the farthest tile's GPU surface, for the caller to `clear` +
+    /// repaint instead of allocating a fresh render target — allocating one per new
+    /// tile during a pan is an implicit `glFinish` FBO-creation stall that dominated
+    /// the flush, ~2 ms PER PLAIN tile). Returns `None` when the pool has a free slot
+    /// (warming up) — then the caller allocates. If the budget shrank below `len`,
+    /// the FIRST evicted surface is returned for reuse and the rest are dropped
+    /// (truly freeing VRAM). Budget-clean: `len` ends `< capacity`, so the
+    /// subsequent `insert_directly` lands the new tile within budget.
+    pub fn reclaim_slot(&mut self) -> Option<T> {
+        let cap = self.capacity().max(1);
+        if self.textures.len() < cap {
+            return None;
         }
+        let reused = self.evict_farthest();
+        while self.textures.len() >= cap {
+            self.evict_farthest(); // budget shrank — drop extras (free VRAM)
+        }
+        reused
+    }
+
+    /// Insert a tile's surface WITHOUT running the eviction loop — the caller already
+    /// made room via [`reclaim_slot`]. Pairs with the recycle path so a reused
+    /// surface re-enters the map under its new tile key.
+    pub fn insert_directly(&mut self, tile: Tile, surface: T) {
+        self.textures.insert(tile, surface);
     }
 }
 
@@ -192,6 +222,29 @@ mod tests {
     /// A small test pool: 8 slots (8 × TILE_BYTES budget).
     fn pool8() -> TexturePool<u32> {
         TexturePool::with_budget_bytes(8 * TILE_BYTES)
+    }
+
+    #[test]
+    fn reclaim_slot_recycles_when_full_else_none() {
+        let mut p = pool8();
+        p.set_viewport_center((0, 0));
+        // Not full → no surface handed back (caller allocates).
+        assert_eq!(p.reclaim_slot(), None, "a non-full pool allocates, no recycle");
+        // Fill to capacity (8 tiles along a row; (7,0) is farthest from center (0,0)).
+        for col in 0..8 {
+            p.acquire((col, 0), || col as u32);
+        }
+        assert_eq!(p.len(), 8);
+        // Full → reclaim hands back the FARTHEST tile's handle for reuse, and the
+        // pool now has exactly one free slot (len == cap - 1), NOT over budget.
+        let recycled = p.reclaim_slot();
+        assert_eq!(recycled, Some(7), "the farthest tile's surface is handed back");
+        assert_eq!(p.len(), 7, "reclaim freed exactly one slot");
+        assert!(!p.contains((7, 0)), "the farthest tile was evicted");
+        // The recycled surface re-enters under a new key via insert_directly.
+        p.insert_directly((8, 0), recycled.unwrap());
+        assert_eq!(p.len(), 8);
+        assert!(p.contains((8, 0)));
     }
 
     #[test]
