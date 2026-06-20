@@ -123,6 +123,15 @@ pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 12;
 /// frames (stale-blit fills meanwhile) instead of one flush spike.
 pub const MAX_TILE_BAKES_PER_FRAME: usize = 48;
 
+/// Max LIVE layer-blur `save_layer`s baked per frame (the cost cap in `run_frame`).
+/// Tile COUNT is a poor flush-cost proxy for blur-heavy scenes: a single re-bake of
+/// 48 tiles carrying overlapping layer blurs measured 291 save_layers → 382 ms GPU
+/// flush. Capping the cumulative save_layer tally streams a blur-heavy re-bake over
+/// frames (each bounded) instead of one freeze; a no-blur scene never trips it and
+/// bakes its full tile count. (The real fix is caching blurred subtrees — level-2 —
+/// so they blit instead of re-blurring; until then this bounds the stutter.)
+pub const MAX_SAVE_LAYERS_PER_FRAME: u32 = 32;
+
 /// LEVER 3 (8e.2 timeslice): the maximum number of image GPU-texture (re)uploads
 /// ONE `render()` may perform across BOTH the pre-paint upload pass and the
 /// post-paint deferred-decode upgrade combined. The profiler caught a 2.5s frame
@@ -1687,7 +1696,7 @@ impl RenderState {
             // `Partial`; the loop re-arms and finishes next frame (the wake loop
             // drains Partial to completion even with no input).
             let paint_budget_ms = remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms());
-            run_frame(&mut pending, paint_budget_ms, clock, NODE_BATCH, MAX_TILE_BAKES_PER_FRAME, |tile| {
+            run_frame(&mut pending, paint_budget_ms, clock, NODE_BATCH, MAX_TILE_BAKES_PER_FRAME, MAX_SAVE_LAYERS_PER_FRAME, crate::render::paint::save_layer_count, |tile| {
                 paint_one_tile(
                     ctx, textures, pool, grid, modifiers, viewport, &images, &instances, fonts,
                     &text_layouts, &effect_snapshots, lod, fast_mode, tile,

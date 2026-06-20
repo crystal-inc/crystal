@@ -84,6 +84,8 @@ pub fn run_frame(
     clock: &impl Clock,
     node_batch: usize,
     max_tiles: usize,
+    max_cost: u32,
+    read_cost: impl Fn() -> u32,
     mut paint_tile: impl FnMut(Tile),
 ) -> FrameType {
     let batch = node_batch.max(1);
@@ -105,6 +107,18 @@ pub fn run_frame(
                 // frames (the stale-blit fills the screen meanwhile). Tests pass
                 // `usize::MAX` for "no count cap, time budget only".
                 if painted >= max_tiles {
+                    return FrameType::Partial;
+                }
+
+                // BAKE-COST CAP. The tile COUNT is a poor proxy for flush cost when
+                // tiles carry layer blurs — each live `save_layer` blur is a heavy
+                // GPU filter (measured: 291 save_layers in one re-bake → 382 ms
+                // flush). `read_cost()` returns the cumulative per-frame save_layer
+                // tally; once it crosses `max_cost` we stop so a blur-heavy re-bake
+                // streams over frames (each bounded) instead of one freeze, while a
+                // cheap scene (no blur) never trips it and bakes its full count. At
+                // least one tile is always painted first (progress guaranteed).
+                if read_cost() >= max_cost {
                     return FrameType::Partial;
                 }
 
@@ -212,7 +226,7 @@ mod tests {
         let clock = FakeClock::new(0.1);
         let mut painted = Vec::new();
 
-        let result = run_frame(&mut pending, 1000.0, &clock, 2, usize::MAX, |t| painted.push(t));
+        let result = run_frame(&mut pending, 1000.0, &clock, 2, usize::MAX, u32::MAX, || 0, |t| painted.push(t));
 
         assert_eq!(result, FrameType::Full, "every tile fit → Full");
         assert_eq!(painted, tiles, "paint must be called for every tile, in order");
@@ -230,7 +244,7 @@ mod tests {
         let clock = FakeClock::new(10.0);
         let mut painted = Vec::new();
 
-        let result = run_frame(&mut pending, 10.0, &clock, 1, usize::MAX, |t| painted.push(t));
+        let result = run_frame(&mut pending, 10.0, &clock, 1, usize::MAX, u32::MAX, || 0, |t| painted.push(t));
 
         assert_eq!(result, FrameType::Partial, "budget hit → Partial");
         assert_eq!(painted, vec![(0, 0)], "only the first tile painted this frame");
@@ -254,14 +268,14 @@ mod tests {
         // Frame 1: budget 10ms, 10ms/check, batch 1 → stops after the first tile.
         let clock1 = FakeClock::new(10.0);
         let mut painted_a = Vec::new();
-        let r1 = run_frame(&mut pending, 10.0, &clock1, 1, usize::MAX, |t| painted_a.push(t));
+        let r1 = run_frame(&mut pending, 10.0, &clock1, 1, usize::MAX, u32::MAX, || 0, |t| painted_a.push(t));
         assert_eq!(r1, FrameType::Partial);
         assert_eq!(painted_a, vec![(0, 0)], "frame 1 painted set A");
 
         // Frame 2: generous budget → drains the rest.
         let clock2 = FakeClock::new(0.1);
         let mut painted_b = Vec::new();
-        let r2 = run_frame(&mut pending, 1000.0, &clock2, 1, usize::MAX, |t| painted_b.push(t));
+        let r2 = run_frame(&mut pending, 1000.0, &clock2, 1, usize::MAX, u32::MAX, || 0, |t| painted_b.push(t));
         assert_eq!(r2, FrameType::Full, "frame 2 drained pending → Full");
         assert_eq!(
             painted_b,
@@ -306,7 +320,7 @@ mod tests {
         let clock = FakeClock::new(1000.0);
         let mut painted = Vec::new();
 
-        let result = run_frame(&mut pending, 1.0, &clock, 4, usize::MAX, |t| painted.push(t));
+        let result = run_frame(&mut pending, 1.0, &clock, 4, usize::MAX, u32::MAX, || 0, |t| painted.push(t));
 
         assert_eq!(result, FrameType::Partial);
         assert_eq!(
@@ -328,7 +342,7 @@ mod tests {
         let clock = FakeClock::new(5.0);
         let mut painted = Vec::new();
 
-        let result = run_frame(&mut pending, 0.0, &clock, 2, usize::MAX, |t| painted.push(t));
+        let result = run_frame(&mut pending, 0.0, &clock, 2, usize::MAX, u32::MAX, || 0, |t| painted.push(t));
 
         assert_eq!(result, FrameType::Partial, "zero budget stops after one batch");
         assert_eq!(painted, vec![(0, 0), (1, 0)], "exactly one batch painted");
@@ -341,7 +355,7 @@ mod tests {
         let clock = FakeClock::new(1000.0);
         let mut paint_calls = 0;
 
-        let result = run_frame(&mut pending, 0.0, &clock, 1, usize::MAX, |_| paint_calls += 1);
+        let result = run_frame(&mut pending, 0.0, &clock, 1, usize::MAX, u32::MAX, || 0, |_| paint_calls += 1);
 
         assert_eq!(result, FrameType::Full, "an empty schedule is trivially Full");
         assert_eq!(paint_calls, 0, "paint is never called for an empty schedule");
@@ -355,7 +369,7 @@ mod tests {
         let clock = FakeClock::new(10.0); // budget hit after the first tile
         let mut painted = Vec::new();
 
-        let result = run_frame(&mut pending, 10.0, &clock, 0, usize::MAX, |t| painted.push(t));
+        let result = run_frame(&mut pending, 10.0, &clock, 0, usize::MAX, u32::MAX, || 0, |t| painted.push(t));
 
         assert_eq!(result, FrameType::Partial);
         assert_eq!(painted, vec![(0, 0)], "batch 0 behaves like batch 1");
