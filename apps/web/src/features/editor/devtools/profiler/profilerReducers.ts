@@ -102,6 +102,20 @@ export function passMicros(snapshot: FrameMetricsSnapshot, pass: PassDescriptor)
   return typeof v === 'number' ? v : 0;
 }
 
+/**
+ * The TRUE render cost (µs) = Σ of every pass — what the main thread actually spent
+ * rendering THIS frame. UNLIKE `totalFrameUs`, which is a wall-to-wall timer that
+ * also counts the idle gap BEFORE a render-on-demand wake frame: after an idle
+ * sleep, `totalFrameUs` can read 700 ms while the frame did 0.4 ms of real work.
+ * Spike detection, the over-budget count, and the headline all key off THIS so an
+ * idle-wake frame is never mistaken for jank (forensics: it over-counted ~90%).
+ */
+export function renderCostUs(snapshot: FrameMetricsSnapshot): number {
+  let sum = 0;
+  for (const pass of PASS_DESCRIPTORS) sum += passMicros(snapshot, pass);
+  return sum;
+}
+
 /** One pass's contribution to a (set of) frame(s): label, colour, µs, and %-of-total. */
 export interface PassBreakdownSegment {
   label: string;
@@ -160,7 +174,9 @@ export function computeFrameTimeStats(
   frames: readonly ProfilerFrame[],
   budgetMs: number = FRAME_BUDGET_MS,
 ): FrameTimeStats {
-  const frameMs = frames.map((f) => f.snapshot.totalFrameUs / 1000);
+  // RENDER COST (Σ passes), NOT `totalFrameUs` — the latter counts the pre-frame
+  // idle gap on render-on-demand wake frames and would paint them red as false jank.
+  const frameMs = frames.map((f) => renderCostUs(f.snapshot) / 1000);
   let overBudget = 0;
   for (const ms of frameMs) if (ms > budgetMs) overBudget++;
   return { frameMs, stats: latencyStats(frameMs), overBudgetCount: overBudget };
@@ -193,7 +209,9 @@ export function captureSpike(
   thresholdMs: number = FRAME_BUDGET_MS,
   topN = 4,
 ): SpikeCapture | null {
-  const frameMs = frame.snapshot.totalFrameUs / 1000;
+  // Spike = real RENDER COST over budget, NOT `totalFrameUs` (which counts the idle
+  // gap on a render-on-demand wake → would pin a 700ms "spike" that did ~0 work).
+  const frameMs = renderCostUs(frame.snapshot) / 1000;
   if (frameMs <= thresholdMs) return null;
   const topPasses = PASS_DESCRIPTORS.map((pass) => ({
     label: pass.label,
@@ -419,8 +437,13 @@ export interface DominantPass {
 export interface CurrentFrameSummary {
   /** The frame's real inter-frame delta (ms). */
   dtMs: number;
-  /** render-core `render()` total (ms) — `totalFrameUs / 1000`. */
+  /** render-core `render()` wall-to-wall timer (ms) — `totalFrameUs / 1000`. NOTE:
+   *  counts the idle gap before a render-on-demand wake; for "is this jank?" read
+   *  `renderCostMs` instead. Kept as the frame INTERVAL readout. */
   totalFrameMs: number;
+  /** The TRUE main-thread render cost (ms) = Σ passes — the honest "did this frame
+   *  do expensive work?" number, free of the idle-wake over-count. */
+  renderCostMs: number;
   /** TS-engine shell work (ms). */
   tsEngineMs: number;
   /** The single most expensive render pass this frame. */
@@ -441,6 +464,7 @@ export function computeCurrentFrameSummary(frame: ProfilerFrame): CurrentFrameSu
   return {
     dtMs: Math.max(0, frame.deltaMs),
     totalFrameMs: frame.snapshot.totalFrameUs / 1000,
+    renderCostMs: renderCostUs(frame.snapshot) / 1000,
     tsEngineMs: frameTsEngine(frame).totalMs,
     dominant,
   };

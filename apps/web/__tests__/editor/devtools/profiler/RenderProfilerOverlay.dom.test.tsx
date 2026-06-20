@@ -139,11 +139,10 @@ describe('RenderProfilerOverlay', () => {
     emit({ totalFrameUs: 98_400, tilePaintUs: 70_000, blitVisibleUs: 12_000 }, 5000);
     flushTick();
 
-    // The spike line surfaces the over-budget time + its dominant-pass cause.
-    // (70.0ms / 98.4ms also show in the prominent current-frame readout, so scope
-    // the assertion to the named spike list's single entry.)
+    // The spike line surfaces the over-budget RENDER COST (Σ passes = 70+12 = 82ms,
+    // NOT totalFrameUs 98.4) + its dominant-pass cause. Scope to the named spike list.
     const spikeList = screen.getByLabelText('Spike list');
-    expect(spikeList.textContent).toMatch(/98\.4ms/);
+    expect(spikeList.textContent).toMatch(/82\.0ms/);
     expect(spikeList.textContent).toMatch(/tile_paint 70\.0ms/);
   });
 
@@ -180,7 +179,7 @@ describe('RenderProfilerOverlay', () => {
 
     const current = screen.getByLabelText('Current frame');
     expect(current.textContent).toMatch(/16\.0/); // dt
-    expect(current.textContent).toMatch(/8\.0/); // render ms
+    expect(current.textContent).toMatch(/6\.0/); // render cost (Σ passes = 6ms), not wall 8
     expect(current.textContent).toMatch(/tile_paint/); // dominant pass
 
     // A second frame updates the prominent readout.
@@ -218,7 +217,7 @@ describe('RenderProfilerOverlay', () => {
     expect(screen.getByText(/^main$/)).toBeTruthy();
     expect(screen.getByText(/image-decode/)).toBeTruthy();
     expect(screen.getByText(/font-bake/)).toBeTruthy();
-    expect(screen.getByText(/gpu \(submit\)/)).toBeTruthy();
+    expect(screen.getByText(/^gpu$/)).toBeTruthy();
     expect(screen.getByText(/^loaf$/)).toBeTruthy();
   });
 
