@@ -812,9 +812,14 @@ fn paint_subtree(
         && should_cache_effect_leaf(s, pass.pool, pass.modifiers)
         && pass.effect_snapshots.effect_snapshot(id).is_some();
 
-    // FAST-MODE skips the LIVE blur (motion, B1); a CACHED leaf skips it too (baked
-    // into the snapshot, blitted below). Otherwise apply it LIVE, wrapping the scope.
-    let blur_layers = if pass.fast_mode || effect_cached {
+    // A CACHED leaf skips the live blur (baked into its snapshot, blitted below).
+    // Otherwise apply it LIVE — INCLUDING in fast-mode. The tile bake writes the
+    // CACHE, so dropping the blur here bakes a blur-LESS tile that persists until the
+    // settle re-bake → the "blur, no blur" FLICKER on every pan/zoom. Penpot keeps
+    // cached tiles full-fidelity (it only drops effects on a transient target it
+    // never caches); we have no transient path, so the bake stays full-fidelity and
+    // motion-speed comes from the stale-blit + the per-frame tile-bake cap instead.
+    let blur_layers = if effect_cached {
         0
     } else {
         push_layer_blurs(canvas, s)
@@ -878,10 +883,10 @@ fn paint_subtree(
             // node's own factor when a D2 alpha layer is consuming it (the
             // layer applies s.opacity once on the flattened result), else the
             // full per-drawable chain (`next_opacity`).
-            // FAST-MODE (B1, Penpot `skip_shadows`): drop shadows are SKIPPED while a
-            // gesture is in flight (the live blur image-filter is a top per-frame
-            // cost); the settle re-bake restores them.
-            if pass.show_shadows && !pass.fast_mode {
+            // Drop shadows render in the bake REGARDLESS of fast-mode — a cached tile
+            // must be full-fidelity, else a gesture bakes a shadow-less tile that
+            // persists until settle (the flicker). Only `show_shadows` (LOD) gates it.
+            if pass.show_shadows {
                 draw_drop_shadows(canvas, s, &eff, body_opacity);
             }
             // IMAGE (C.5): an image node paints its decoded asset (or the gray
@@ -974,9 +979,9 @@ fn paint_subtree(
                     // re-paints the cached paragraphs through a `drop_shadow_only`
                     // image-filter layer so the blurred + offset glyph silhouette
                     // lands UNDER the fill/stroke glyphs. LOD-gated like every
-                    // other drop shadow (`show_shadows`). FAST-MODE (B1): skipped
-                    // while moving, like every other drop shadow.
-                    if pass.show_shadows && !pass.fast_mode {
+                    // other drop shadow (`show_shadows`). Renders in fast-mode too —
+                    // a cached tile must carry it (no flicker on motion).
+                    if pass.show_shadows {
                         paint_text_shadows(
                             canvas,
                             cached,
@@ -1064,10 +1069,9 @@ fn paint_subtree(
     // SKIPPED when `effect_cached` — the blit above already baked this leaf's
     // inner shadows OVER its body (a leaf has no children, so there's nothing
     // between the body and the inner shadow that the snapshot misses).
-    // FAST-MODE (B1, Penpot `skip_shadows`): inner shadows skipped while moving.
+    // Renders in fast-mode too — a cached tile must carry its inner shadow.
     if intersects
         && pass.show_shadows
-        && !pass.fast_mode
         && !effect_cached
         && !is_backdrop
         && !matches!(s.kind, Kind::Slice)
@@ -3447,16 +3451,18 @@ mod tests {
         assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    // ── B1: INTERACTION FAST-MODE skips shadows + blur ───────────────────────
-    // Penpot `is_fast_mode()` parity: while a pan/zoom/drag is in flight, the tile
-    // raster skips the expensive per-frame effect work. These pin that fast-mode
-    // (a) drops a drop shadow, (b) drops a layer blur, while at-rest (fast_mode
-    // false) both still paint — so the goldens (rendered at rest) are unaffected.
+    // ── B1: the TILE BAKE keeps effects in fast-mode (no cache poisoning) ─────
+    // A tile bake writes the CACHE; a cached tile must be FULL-FIDELITY. Dropping an
+    // effect during a gesture would bake an effect-LESS tile that persists until the
+    // settle re-bake — the "blur, no blur" FLICKER the user reported. (Penpot drops
+    // effects only on a transient target it never caches; we have no transient path,
+    // so the bake stays full-fidelity in BOTH modes.) These pin that a fast-mode bake
+    // paints the same drop shadow / layer blur as a rest bake.
 
-    /// A red rect with a black drop shadow that bleeds LEFT of the body. In
-    /// fast-mode the shadow band must be EMPTY (skipped); at rest it must paint.
+    /// A red rect with a black drop shadow that bleeds LEFT of the body. The shadow
+    /// band must paint in BOTH rest and fast-mode bakes (cache stays full-fidelity).
     #[test]
-    fn fast_mode_skips_drop_shadow() {
+    fn fast_mode_bake_keeps_drop_shadow() {
         let mut pool = ShapesPool::new();
         let mut r = rect(1, ROOT_PARENT, 100.0, 100.0, 100.0, 100.0, 0xFF0000FF);
         // Shadow offset (-20, 0), radius 0 (crisp): the shadow is a black band at
@@ -3473,36 +3479,23 @@ mod tests {
         let vp = test_viewport();
         let modifiers = Modifiers::new();
 
-        // AT REST: the shadow band is opaque black.
-        let mut rest = paint_to_surface_fast(&pool, &modifiers, &vp, false);
-        let rest_px = read_px(&mut rest, 90, 150);
-        assert!(
-            rest_px[3] > 200,
-            "at rest the drop shadow must paint (got {rest_px:?})"
-        );
-
-        // FAST-MODE: the same band is empty (shadow skipped).
-        let mut fast = paint_to_surface_fast(&pool, &modifiers, &vp, true);
-        let fast_px = read_px(&mut fast, 90, 150);
-        assert_eq!(
-            fast_px[3], 0,
-            "fast-mode must skip the drop shadow (got {fast_px:?})"
-        );
-
-        // The BODY still paints in fast-mode (only effects are skipped).
-        let body_px = read_px(&mut fast, 150, 150);
-        assert!(
-            body_px[0] > 200 && body_px[3] > 200,
-            "fast-mode must still paint the body fill (got {body_px:?})"
-        );
+        // The shadow band is opaque black at rest AND in fast-mode — the bake never
+        // drops it, so a tile cached mid-gesture is not shadow-less (no flicker).
+        for fast in [false, true] {
+            let mut surf = paint_to_surface_fast(&pool, &modifiers, &vp, fast);
+            let px = read_px(&mut surf, 90, 150);
+            assert!(
+                px[3] > 200,
+                "the drop shadow must paint in the bake (fast={fast}, got {px:?})"
+            );
+        }
     }
 
-    /// A red rect with a layer blur. In fast-mode the blur `save_layer` is skipped,
-    /// so the body's RIGHT edge (x = 200) is a SHARP step — a pixel just inside is
-    /// fully opaque red and a pixel just outside is empty. At rest the blur softens
-    /// the edge (a partial-alpha ramp straddles it).
+    /// A red rect with a layer blur. The blur bleeds past the body edge in BOTH rest
+    /// and fast-mode bakes — the cache is full-fidelity, so the soft edge never
+    /// snaps to sharp mid-gesture (the flicker).
     #[test]
-    fn fast_mode_skips_layer_blur() {
+    fn fast_mode_bake_keeps_layer_blur() {
         let mut pool = ShapesPool::new();
         let mut r = rect(1, ROOT_PARENT, 100.0, 100.0, 100.0, 100.0, 0xFF0000FF);
         r.effects = vec![Effect {
@@ -3517,28 +3510,15 @@ mod tests {
         let vp = test_viewport();
         let modifiers = Modifiers::new();
 
-        // FAST-MODE: blur skipped → sharp edge. Just inside (x=198) opaque red,
-        // a few px outside (x=210, well past where a σ=8 blur would still bleed)
-        // fully empty.
-        let mut fast = paint_to_surface_fast(&pool, &modifiers, &vp, true);
-        let inside = read_px(&mut fast, 198, 150);
-        assert!(
-            inside[0] > 200 && inside[3] > 200,
-            "fast-mode (blur skipped): interior is sharp opaque red (got {inside:?})"
-        );
-        let outside = read_px(&mut fast, 215, 150);
-        assert_eq!(
-            outside[3], 0,
-            "fast-mode (blur skipped): no blur bleed past the body edge (got {outside:?})"
-        );
-
-        // AT REST: the σ=8 blur bleeds the body well past its edge — the same
-        // outside probe now carries non-zero alpha (the blur is back).
-        let mut rest = paint_to_surface_fast(&pool, &modifiers, &vp, false);
-        let rest_outside = read_px(&mut rest, 215, 150);
-        assert!(
-            rest_outside[3] > 0,
-            "at rest the layer blur must bleed past the edge (got {rest_outside:?})"
-        );
+        // The σ=8 blur bleeds the body well past its edge (x=200) in BOTH modes — the
+        // outside probe carries non-zero alpha whether or not a gesture is in flight.
+        for fast in [false, true] {
+            let mut surf = paint_to_surface_fast(&pool, &modifiers, &vp, fast);
+            let outside = read_px(&mut surf, 215, 150);
+            assert!(
+                outside[3] > 0,
+                "the layer blur must bleed past the edge in the bake (fast={fast}, got {outside:?})"
+            );
+        }
     }
 }
