@@ -385,21 +385,15 @@ fn zoom_re_tiles_without_further_viewport_events() {
     let clock = InstantClock { start: Instant::now() };
 
     // Drive frames with NO further set_viewport — the loop is kept awake by
-    // `retile_owed`, the render-settle counter climbs, and the reindex must fire and
-    // re-tile to the live 2× scale.
-    let mut reindexed = false;
+    // `retile_owed`, the render-driven settle counter climbs, and the re-tile must
+    // advance the bake scale to the live 2× (canonical index → re-tile is just a
+    // `bake_scale` bump + a fresh schedule, no O(scene) reindex).
     for _ in 0..12 {
         state.render(16.0, &clock);
-        if frame_metrics().reindex_active == 1 {
-            reindexed = true;
-        }
     }
-    assert!(
-        reindexed,
-        "a zoom with no further viewport events MUST still re-tile (render-driven settle)"
-    );
-    // And the result is sharp: the blit stretch returned to ~1.0 (baked at the live
-    // 2× scale), not stuck at ~2.0 (the old frozen-stable_frames blur).
+    // The result is sharp: the blit stretch returned to ~1.0 (baked at the live 2×
+    // scale), not stuck at ~2.0 (the old frozen-stable_frames blur) — proving the
+    // view re-tiled with no further viewport events.
     let stretch = frame_metrics().blit_stretch_milli;
     assert!(
         stretch < 1150,
@@ -426,10 +420,14 @@ fn fast_zoom_re_tiles_mid_sweep_before_settling() {
     state.set_viewport(0.0, 0.0, 3.0, SURFACE as f32, SURFACE as f32, 1.0);
     let clock = InstantClock { start: Instant::now() };
     state.render(16.0, &clock);
-    assert_eq!(
-        frame_metrics().reindex_active,
-        1,
-        "a zoom past 2× MUST re-tile mid-sweep (stretch bound), not wait for the zoom to stop"
+    // The stretch bound re-tiled THIS frame: the bake scale advanced to ~3×, so the
+    // blit stretch dropped from 3× back to ~1.0 — not stuck stretched until the zoom
+    // stops. (Canonical index → the re-tile is a `bake_scale` bump, no reindex flag.)
+    let stretch = frame_metrics().blit_stretch_milli;
+    assert!(
+        stretch < 1150,
+        "a zoom past 2× MUST re-tile mid-sweep (stretch bound) → stretch drops to ~1.0, \
+         got {stretch} (3000 = stuck stretched 3×)"
     );
 }
 
