@@ -280,13 +280,15 @@ fn effect_leaf_cache_hits_after_the_warm_frame() {
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
     state.apply_deltas(&effects_scene());
 
-    // (a) COLD FRAME: bakes the 3 cacheable rect leaves (1,2,3). The frame (4) is a
-    // container (not cached), the oversized rect (5) is over the cap (not cached).
+    // (a) COLD FRAME: bakes the 4 cacheable shapes — the 3 rect leaves (1,2,3) plus
+    // the CHILDLESS frame (4), which now caches as a whole-shape effect snapshot
+    // (Stage 3a: a childless container has no live descendants to freeze, so its
+    // effect bakes once instead of per-tile). The oversized rect (5) is over the cap.
     render_once(&mut state);
     let cold = frame_metrics();
     assert_eq!(
-        cold.effect_rebakes, 3,
-        "cold frame bakes exactly the 3 cacheable leaves (frame + oversized excluded), got {}",
+        cold.effect_rebakes, 4,
+        "cold frame bakes the 4 cacheable shapes (3 rect leaves + childless frame; oversized excluded), got {}",
         cold.effect_rebakes
     );
     let snap_after_cold = state.vram_report().snapshot_est;

@@ -23,12 +23,13 @@
 // own resolution the round-trip is byte-equivalent within tolerance.
 //
 // ELIGIBILITY (ported `shouldCacheShape` + the cap + a transient-gesture guard):
-//   1. LEAF — never a container (frame/section) NOR an instance/slice. PixiJS
-//      reads `getParentingConfig(node).acceptsChildren` (type-based: a frame is a
-//      container even with zero children). The render-core twin gates on KIND so a
-//      childless frame is never cached either (caching a container would freeze its
-//      live children into the texture; level-2 promotion 8d.2a handles container
-//      subtrees differently).
+//   1. LEAF or CHILDLESS container — never an instance/slice. A frame/section is
+//      cacheable ONLY when it has NO children (Stage 3a): a childless container's
+//      body is fills+strokes (a rounded rect), with no live descendants to freeze
+//      into the texture, so its layer blur bakes ONCE as a whole-shape snapshot
+//      instead of the per-tile `save_layer` that seam-blobs across tiles. A
+//      container WITH children stays live (its blur wraps the subtree → needs a
+//      whole-subtree bake, deferred level-2 8d.2a).
 //   2. ≥1 VISIBLE effect — nothing to cache otherwise.
 //   3. NO active modifier (drag/resize/rotate/corner) — a gesture-in-flight changes
 //      geometry per frame with NO content-version bump, so caching it would bake a
@@ -79,10 +80,8 @@ impl EffectSnapshotProvider for EmptyEffectSnapshotProvider {
 /// `pool` resolves the node's children (a container is never cached) and
 /// `modifiers` flags an active gesture (a gesturing leaf falls back to live).
 pub fn should_cache_effect_leaf(shape: &Shape, pool: &ShapesPool, modifiers: &Modifiers) -> bool {
-    // (1) LEAF only — a container/instance/slice is never cached. Gate on KIND
-    // (matches PixiJS's type-based `acceptsChildren`): a frame/section is a
-    // container even with zero children; an instance already paints a snapshot;
-    // a slice is a marker with no effects.
+    // (1) INSTANCE/SLICE never cached — an instance already paints a snapshot, a
+    // slice is a marker with no effects.
     //
     // IMAGE/TEXT EXCLUDED (v1): their body is NOT fills+strokes — an image leaf
     // paints its decoded asset (resolved via the per-frame `ImageProvider`), a text
@@ -93,12 +92,18 @@ pub fn should_cache_effect_leaf(shape: &Shape, pool: &ShapesPool, modifiers: &Mo
     // measures (effects-2k). Caching image/text bodies is a future tightening.
     if matches!(
         shape.kind,
-        Kind::Frame | Kind::Section | Kind::Instance | Kind::Slice | Kind::Image | Kind::Text
+        Kind::Instance | Kind::Slice | Kind::Image | Kind::Text
     ) {
         return false;
     }
-    // Defense in depth: a non-container kind that somehow has children is treated
-    // as a container (its live descendants must not freeze into the texture).
+    // CONTAINER gate (Stage 3a): a frame/section is cacheable ONLY when CHILDLESS.
+    // A childless container's body is just fills+strokes (a rounded rect) — exactly
+    // what the bake reproduces — and there are no live descendants to freeze into the
+    // texture. This is what lets a blurred backdrop FRAME (the common glow case) bake
+    // its layer blur ONCE as a whole-shape snapshot instead of per-tile (the per-tile
+    // `save_layer` blur clipped to each tile is what produced the seam "circles").
+    // A container WITH children still falls to the live path — its layer blur wraps
+    // the subtree, so a correct cache needs a whole-subtree bake (deferred level-2).
     if !pool.children_of(shape.id).is_empty() {
         return false;
     }
@@ -304,28 +309,40 @@ mod tests {
     }
 
     #[test]
-    fn frame_is_never_cached_even_with_a_shadow() {
-        // A container (frame/section) is NEVER cached — caching its container would
-        // freeze its live children into the texture (the PixiJS rule, ported).
+    fn childless_frame_with_effect_caches_but_not_with_children() {
+        // Stage 3a: a CHILDLESS container's body is fills+strokes (a rounded rect)
+        // with no descendants to freeze, so it caches — this is what lets a blurred
+        // backdrop frame bake its layer blur ONCE (whole-shape) instead of per-tile
+        // (the seam "circles"). A frame WITH children stays live (blur wraps subtree).
         let mut pool = ShapesPool::new();
         let mut f = shadowed_rect();
         f.kind = Kind::Frame;
         pool.upsert(f);
         let shape = pool.get(1).unwrap();
-        assert!(!should_cache_effect_leaf(shape, &pool, &Modifiers::new()));
+        assert!(
+            should_cache_effect_leaf(shape, &pool, &Modifiers::new()),
+            "a childless frame with an effect must cache (whole-shape effect bake)"
+        );
+
+        // Give it a child → no longer cacheable (a live descendant must not freeze).
+        let mut child = shadowed_rect();
+        child.id = 2;
+        child.parent = 1;
+        pool.upsert(child);
+        let shape = pool.get(1).unwrap();
+        assert!(
+            !should_cache_effect_leaf(shape, &pool, &Modifiers::new()),
+            "a frame WITH children must stay on the live path"
+        );
     }
 
     #[test]
-    fn section_and_instance_and_slice_and_image_and_text_are_never_cached() {
-        // Image/text bodies aren't fills+strokes (asset/glyph providers), so the
-        // bake can't reproduce them — they stay on the live path in v1.
-        for kind in [
-            Kind::Section,
-            Kind::Instance,
-            Kind::Slice,
-            Kind::Image,
-            Kind::Text,
-        ] {
+    fn instance_and_slice_and_image_and_text_are_never_cached() {
+        // Instance paints its own snapshot; slice is a marker. Image/text bodies
+        // aren't fills+strokes (asset/glyph providers), so the bake can't reproduce
+        // them — they stay on the live path in v1. (Section, like Frame, now caches
+        // when childless — see `childless_frame_with_effect_caches_but_not_with_children`.)
+        for kind in [Kind::Instance, Kind::Slice, Kind::Image, Kind::Text] {
             let mut pool = ShapesPool::new();
             let mut s = shadowed_rect();
             s.kind = kind.clone();
