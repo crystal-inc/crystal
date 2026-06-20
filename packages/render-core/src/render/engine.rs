@@ -1572,22 +1572,14 @@ impl RenderState {
         let (visible, interest) = visible_interest_rects(&bake_vp);
         let center = viewport_center_tile(&bake_vp);
 
-        // FAST-MODE SETTLE RE-BAKE (B1 + B2). On the FALLING edge of `interacting`
-        // (a pan/zoom/drag just stopped) the cached VISIBLE tiles hold fast-mode
-        // pixels (no shadows/blur/AA). Re-bake them at full fidelity THIS frame —
-        // but KEEP the texture (drawn at the slightly-degraded detail) and
-        // `mark_tile_dirty` so the schedule re-bakes IN PLACE, never blanking the
-        // tile (B2). A zoom-band settle ALSO triggers the reindex above (whole-grid
-        // re-bake), but a pure pan / drag never crosses a band, so this edge handler
-        // is what restores their crispness. Off-screen fast-mode tiles re-bake when
-        // they scroll back into view.
-        if state.was_interacting && !interacting {
-            for tile in visible.tiles() {
-                if state.textures.contains(tile) {
-                    state.grid.mark_tile_dirty(tile);
-                }
-            }
-        }
+        // NO settle re-bake of CACHED visible tiles (Penpot parity). Cached tiles are
+        // now ALWAYS full-fidelity — fast-mode no longer bakes degraded pixels into
+        // them (it bakes NOTHING; see the uncached-visible gate below), so there is
+        // nothing to "restore" on the falling edge of `interacting`. Re-baking the
+        // cached visible here would re-run every blurred tile's `save_layer`s on the
+        // settle frame — the exact 140 ms blur stall we're removing — for zero gain.
+        // A zoom-band settle still re-keys via `start_settle_reindex` (new bake
+        // scale → the visible tiles are uncached → baked by the gate below).
         state.was_interacting = interacting;
 
         // Build (or continue) the schedule. A `Partial` continuation reuses the
@@ -1624,8 +1616,16 @@ impl RenderState {
                 let mut blank_visible: u32 = 0;
                 for tile in visible.tiles() {
                     if !state.textures.contains(tile) {
-                        dirty.insert(tile);
                         blank_visible += 1;
+                        // PENPOT FAST-MODE PARITY: during an active pan/zoom/drag, do
+                        // NOT bake uncached tiles — only the cached ones blit (shifted).
+                        // Baking a fresh tile mid-gesture re-runs its shapes' blur
+                        // `save_layer`s (measured 35/frame → 140 ms flush over a frosted
+                        // background); the cached tiles already hold the blurred pixels.
+                        // The genuinely-new area fills on the first settled frame.
+                        if !interacting {
+                            dirty.insert(tile);
+                        }
                     }
                 }
                 crate::metrics::with_metrics(|m| m.blank_visible_tiles = blank_visible);
@@ -1637,9 +1637,14 @@ impl RenderState {
                 // (`InterestUncached`), so on-screen tiles are ALWAYS baked first;
                 // the margin fills only with spare budget (typically at rest / slow
                 // pan), never stealing a frame from the visible region.
-                for tile in interest.tiles() {
-                    if !state.textures.contains(tile) {
-                        dirty.insert(tile);
+                // Also gated on `!interacting` — the overscan ring only fills at rest /
+                // on settle, never stealing a gesture frame (Penpot bakes nothing
+                // during a gesture).
+                if !interacting {
+                    for tile in interest.tiles() {
+                        if !state.textures.contains(tile) {
+                            dirty.insert(tile);
+                        }
                     }
                 }
                 let cached_snapshot: std::collections::HashSet<Tile> = visible
