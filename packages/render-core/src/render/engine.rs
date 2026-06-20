@@ -114,6 +114,15 @@ const NODE_BATCH: usize = 16;
 // settle re-bake spreads across a few frames (each responsive) instead of one spike.
 pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 12;
 
+/// Max TILE textures baked per frame (the count cap in `run_frame`, complementing
+/// the time budget). The time budget bounds CPU recording, but each baked tile's
+/// real cost is the GPU FLUSH of the batch; a band-cross / zoom-out re-bake records
+/// many cheap tiles, then flushes them all (measured: 192 tiles → ~34 ms flush).
+/// 48 covers a normal screen's worth of tiles (≈ 1080p / 512² + interest ring) so
+/// ordinary re-bakes are uncapped; a huge zoom-out backlog streams over a few
+/// frames (stale-blit fills meanwhile) instead of one flush spike.
+pub const MAX_TILE_BAKES_PER_FRAME: usize = 48;
+
 /// LEVER 3 (8e.2 timeslice): the maximum number of image GPU-texture (re)uploads
 /// ONE `render()` may perform across BOTH the pre-paint upload pass and the
 /// post-paint deferred-decode upgrade combined. The profiler caught a 2.5s frame
@@ -1678,7 +1687,7 @@ impl RenderState {
             // `Partial`; the loop re-arms and finishes next frame (the wake loop
             // drains Partial to completion even with no input).
             let paint_budget_ms = remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms());
-            run_frame(&mut pending, paint_budget_ms, clock, NODE_BATCH, |tile| {
+            run_frame(&mut pending, paint_budget_ms, clock, NODE_BATCH, MAX_TILE_BAKES_PER_FRAME, |tile| {
                 paint_one_tile(
                     ctx, textures, pool, grid, modifiers, viewport, &images, &instances, fonts,
                     &text_layouts, &effect_snapshots, lod, fast_mode, tile,
