@@ -799,14 +799,21 @@ fn paint_subtree(
     // INTO the snapshot (`bake_effect_leaf`), so applying it live too would
     // double-blur AND re-introduce the per-tile clipping (the rectangular-blob bug +
     // the 3.3ms/tile flush). The full eligibility doc is on the blit below.
+    // NOTE: a cached snapshot IS used during fast-mode (no `!fast_mode` term). The
+    // snapshot is pre-baked (drop+inner shadows + layer blur baked in), so blitting
+    // it is ONE cheap texture draw — NOT the expensive live filter chain fast-mode
+    // exists to skip. Dropping it during a gesture only to re-show it at rest is what
+    // made effects FLICKER on every pan/zoom ("blur, no blur, blur"); keeping the
+    // cheap blit holds the effect steady through motion (a zoom blits the last-baked
+    // step stretched — slightly soft, never absent). Only an UNCACHED effect leaf
+    // (no snapshot — e.g. a frame WITH children) still drops live in fast-mode.
     let effect_cached = intersects
-        && !pass.fast_mode
         && pass.show_shadows
         && should_cache_effect_leaf(s, pass.pool, pass.modifiers)
         && pass.effect_snapshots.effect_snapshot(id).is_some();
 
-    // FAST-MODE skips the blur (motion, B1); a CACHED leaf skips it too (baked into
-    // the snapshot). Otherwise apply it LIVE, wrapping the node's whole scope.
+    // FAST-MODE skips the LIVE blur (motion, B1); a CACHED leaf skips it too (baked
+    // into the snapshot, blitted below). Otherwise apply it LIVE, wrapping the scope.
     let blur_layers = if pass.fast_mode || effect_cached {
         0
     } else {
@@ -829,12 +836,13 @@ fn paint_subtree(
     // unchanged. The eligibility gate excludes containers/image/text/instance/slice
     // and a gesturing leaf, so a cached leaf's body is exactly fills+strokes —
     // matching what `bake_effect_leaf` reproduced.
-    // FAST-MODE (B1): a cached effect-leaf snapshot BAKES IN the drop + inner
-    // shadows (+ now the layer blur), so blitting it during a gesture would paint
-    // the very effects fast-mode is meant to skip. The `!pass.fast_mode` term in
-    // `effect_cached` (computed above, before the blur push) already routes a
-    // gesture frame to the live path (which, gated below, draws fills/strokes only)
-    // so it stays shadow/blur-free + cheap.
+    // FAST-MODE (B1): a cached effect-leaf snapshot BAKES IN the drop + inner shadows
+    // (+ the layer blur), and blitting it is ONE texture draw — cheap enough to keep
+    // ON during a gesture. We deliberately DO blit it in fast-mode (the `!fast_mode`
+    // term was removed from `effect_cached` above): dropping the cheap cached effect
+    // only to re-show it at rest is exactly the per-motion FLICKER the user reported.
+    // Only an UNCACHED effect (no snapshot) still falls to the live path, which is
+    // gated below to fills/strokes only in fast-mode (the expensive filter stays off).
 
     // BACKGROUND BLUR (C.6): a backdrop node's OWN body (fills/strokes/shadows)
     // is NOT baked into any tile — it reads the composited backdrop beneath it,
