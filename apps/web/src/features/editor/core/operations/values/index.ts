@@ -7,3 +7,9 @@ export {
   type ApplyOptions,
 } from './apply';
 export { planCompositeBindings, type CompositeBindingLeg } from './composite';
+export {
+  setValueSource,
+  clearValueSource,
+  type SetValueSourceInput,
+  type ClearValueSourceInput,
+} from './setValueSource';
