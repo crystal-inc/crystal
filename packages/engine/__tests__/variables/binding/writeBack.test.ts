@@ -1,14 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import { writeResolvedValue } from '../../../src/variables/binding/writeBack';
+import { writeResolvedValue, resolveAndWriteSource } from '../../../src/variables/binding/writeBack';
 import type { SceneGraph } from '../../../src/scene';
-import { createStandaloneSceneGraph } from '../../../src/testing';
+import { createStandaloneSceneGraph, createStandaloneVariableStore } from '../../../src/testing';
 import { createNode } from '../../../src/nodes/factory';
 import { DEFAULT_LAYOUT_CONFIG } from '../../../src/layout/defaults';
 import type { Fill, Stroke, Effect, RGBA } from '@repo/paint';
 import type { ParsedLiteral } from '../../../src/variables/source/literalParsers';
 import { textSchema } from '../../../src/nodes/text/schema';
+import type { Variable, ColorModifier } from '../../../src/variables/types';
 
 /**
  * The Yjs-backed `SceneGraph` only serialises array collections
@@ -595,5 +596,160 @@ describe('writeResolvedValue — text targets', () => {
     writeResolvedValue(graph, id, { kind: 'text', field: 'letterSpacing' },
       { type: 'string', value: 'auto' } as ParsedLiteral, 16, null);
     expect(readMark()).toEqual({ unit: 'px', value: 0 });
+  });
+});
+
+/** Read a text mark's `value` attr off the first run of a text node's PM doc. */
+function readTextMarkValue(graph: SceneGraph, id: string, markType: string): unknown {
+  const node = graph.getNode(id);
+  if (!node || !node.components.text) throw new Error('text not present');
+  const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
+  const textRun = json.content?.[0]?.content?.[0];
+  return textRun?.marks?.find(
+    (m: { type: string; attrs?: Record<string, unknown> }) => m.type === markType,
+  )?.attrs?.value;
+}
+
+describe('resolveAndWriteSource', () => {
+  describe('atomic path', () => {
+    it('resolves a reference-free expression and writes the result', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph);
+
+      const ok = resolveAndWriteSource(
+        graph,
+        id,
+        { kind: 'transform', field: 'width' },
+        '25 + 3',
+        new Map(),
+        16,
+      );
+
+      expect(ok).toBe(true);
+      expect(graph.getNode(id)?.components.transform.width).toBe(28);
+    });
+
+    it('resolves a rem literal against baseFontSize', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph);
+
+      const ok = resolveAndWriteSource(
+        graph,
+        id,
+        { kind: 'transform', field: 'width' },
+        '1rem',
+        new Map(),
+        16,
+      );
+
+      expect(ok).toBe(true);
+      expect(graph.getNode(id)?.components.transform.width).toBe(16);
+    });
+
+    it('keeps percent fidelity on a tagged-unit text field (120% stays percent)', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addTextNode(graph, true);
+
+      const ok = resolveAndWriteSource(
+        graph,
+        id,
+        { kind: 'text', field: 'lineHeight' },
+        '120%',
+        new Map(),
+        16,
+      );
+
+      expect(ok).toBe(true);
+      // The whole point of resolveAndWriteSource: the unit is preserved all the
+      // way to the single narrow inside writeResolvedValue, so 120% lands as a
+      // percent mark — NOT the lossy { unit: 'px', value: 1.2 } the old
+      // resolved-value roundtrip produced.
+      expect(readTextMarkValue(graph, id, 'lineHeight')).toEqual({ unit: 'percent', value: 120 });
+    });
+
+    it('applies a color modifier to a resolved color literal', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph, {
+        fills: [{ paint: { type: 'solid', color: BLACK }, opacity: 1, visible: true, referenceId: 'f1' }],
+      });
+
+      const modifier: ColorModifier = { type: 'darken', value: '0.1', space: 'srgb' };
+      const ok = resolveAndWriteSource(
+        graph,
+        id,
+        { kind: 'fill', fillKey: 'f1', field: 'paint' },
+        '#808080ff',
+        new Map(),
+        16,
+        modifier,
+      );
+
+      expect(ok).toBe(true);
+      const fill = graph.getNode(id)?.components.fills?.fills[0];
+      const paint = fill?.paint;
+      if (!paint || paint.type !== 'solid') throw new Error('expected solid paint');
+      // Darken lowers OKLCH lightness, so every RGB channel ends up below the
+      // mid-grey 0x80 (≈0.502) starting point.
+      expect(paint.color.r).toBeLessThan(0.502);
+      expect(paint.color.g).toBeLessThan(0.502);
+      expect(paint.color.b).toBeLessThan(0.502);
+    });
+
+    it('returns false (writes nothing) when the source cannot be resolved', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph);
+      const v = graph.getVersion();
+
+      const ok = resolveAndWriteSource(
+        graph,
+        id,
+        { kind: 'transform', field: 'width' },
+        '{missing.token}',
+        new Map(),
+        16,
+      );
+
+      expect(ok).toBe(false);
+      expect(graph.getVersion()).toBe(v);
+    });
+  });
+
+  describe('composite path (subField)', () => {
+    it('picks the subField off a resolved typography composite and writes it', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addTextNode(graph, true);
+
+      const store = createStandaloneVariableStore();
+      store.addSet({ id: 's', name: 'Set', variables: {} });
+      const typographyVar: Variable = {
+        name: 'Body',
+        type: 'typography',
+        value: {
+          type: 'typography',
+          parts: {
+            fontFamily: 'Inter',
+            fontSize: '18',
+            fontWeight: '400',
+            lineHeight: '24',
+            letterSpacing: '0',
+          },
+        },
+      };
+      store.setVariable('s', 'type.body', typographyVar);
+
+      const ok = resolveAndWriteSource(
+        graph,
+        id,
+        { kind: 'text', field: 'fontSize' },
+        '{type.body}',
+        store.getFlatContext(),
+        16,
+        undefined,
+        'fontSize',
+      );
+
+      expect(ok).toBe(true);
+      expect(readTextMarkValue(graph, id, 'fontSize')).toBe(18);
+    });
   });
 });
