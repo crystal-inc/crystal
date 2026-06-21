@@ -2,7 +2,7 @@ import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { parseLetterSpacing, formatLetterSpacing, type LetterSpacingValue, type ValueSource } from '@repo/engine/nodes';
 import type { BindingTarget } from '@repo/engine/variables';
-import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
+import { VariableBindTrigger } from '@/features/editor/ui/values/binding/VariableBindTrigger';
 import type { TextFieldValue } from '../../hooks/useText';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 

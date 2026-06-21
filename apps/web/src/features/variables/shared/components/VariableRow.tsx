@@ -19,7 +19,7 @@ import { useApplyVariable } from '../hooks';
 import { useResolvedValue } from '@/features/editor/core/values/hooks';
 import { variableValueToSourceText } from '@/features/editor/core/values/resolve/format';
 import { getLeafName } from '../domain/pathUtils';
-import { ValuePreview } from './ValuePreview';
+import { ValuePreview } from '@/features/editor/ui/values/ValuePreview';
 import { buildApplyMenu, type ApplyMenuNode } from './buildApplyMenu';
 
 interface VariableRowProps {

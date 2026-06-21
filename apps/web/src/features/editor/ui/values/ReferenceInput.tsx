@@ -1,8 +1,8 @@
 import { useState, useRef, useMemo } from 'react';
-import { useVariableSets } from '../hooks';
+import { useVariableSets } from '@/features/variables/shared/hooks';
 import { Braces } from 'lucide-react';
 import type { VariableType } from '@repo/engine/variables';
-import { MAX_AUTOCOMPLETE_SUGGESTIONS } from './VariableAutocomplete';
+import { MAX_AUTOCOMPLETE_SUGGESTIONS } from './ValueSourceInput';
 import { filterVariables } from '@/features/editor/core/values/autocomplete/filterTokens';
 
 interface ReferenceInputProps {
