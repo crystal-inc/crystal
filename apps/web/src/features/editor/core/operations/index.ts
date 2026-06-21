@@ -23,7 +23,29 @@ import { detachInstance } from './component-nodes/detachInstance';
 import { applyVariable } from './variables/applyVariable';
 import { clearVariableBinding } from './variables/clearVariableBinding';
 import { convertNodeType } from './convertNodeType';
+import { removeNode } from './removeNode';
+import { reorderChildren } from './reorderChildren';
+import { updateComponent } from './updateComponent';
+import { insertCollectionItem, updateCollectionItem, removeCollectionItem } from './collectionItems';
 import { duplicateNodes } from './duplicateNodes';
+import { moveSelection } from './moveSelection';
+import { renameSelection } from './renameSelection';
+import { alignSelection } from './alignSelection';
+import { distributeSelection } from './distributeSelection';
+import { applyTextMark } from './text/applyTextMark';
+import { applyParagraphAttr } from './text/applyParagraphAttr';
+import { applyListKind } from './text/applyListKind';
+import { wrapVariantInComponentSet } from './component-nodes/wrapVariantInComponentSetOp';
+import { setTextContent } from './text/setTextContent';
+import {
+  createVariableSet,
+  setVariable,
+  removeVariable,
+  renameVariable,
+  createVariableCollection,
+  addVariableMode,
+  setActiveVariableMode,
+} from './variables/authoring';
 
 async function dispatch(op: Operation): Promise<OperationResult> {
   switch (op.kind) {
@@ -46,6 +68,29 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'applyVariable': return applyVariable(op.input);
     case 'clearVariableBinding': return clearVariableBinding(op.input);
     case 'convertNodeType': return convertNodeType(op.input);
+    case 'removeNode': return removeNode(op.input);
+    case 'reorderChildren': return reorderChildren(op.input);
+    case 'updateComponent': return updateComponent(op.input);
+    case 'insertCollectionItem': return insertCollectionItem(op.input);
+    case 'updateCollectionItem': return updateCollectionItem(op.input);
+    case 'removeCollectionItem': return removeCollectionItem(op.input);
+    case 'setTextContent': return setTextContent(op.input);
+    case 'moveSelection': return moveSelection(op.input);
+    case 'renameSelection': return renameSelection(op.input);
+    case 'alignSelection': return alignSelection(op.input);
+    case 'distributeSelection': return distributeSelection(op.input);
+    case 'duplicateNodes': return duplicateNodes(op.input);
+    case 'applyTextMark': return applyTextMark(op.input);
+    case 'applyParagraphAttr': return applyParagraphAttr(op.input);
+    case 'applyListKind': return applyListKind(op.input);
+    case 'wrapVariantInComponentSet': return wrapVariantInComponentSet(op.input);
+    case 'createVariableSet': return createVariableSet(op.input);
+    case 'setVariable': return setVariable(op.input);
+    case 'removeVariable': return removeVariable(op.input);
+    case 'renameVariable': return renameVariable(op.input);
+    case 'createVariableCollection': return createVariableCollection(op.input);
+    case 'addVariableMode': return addVariableMode(op.input);
+    case 'setActiveVariableMode': return setActiveVariableMode(op.input);
     default: {
       void (op as never);
       return { ok: false, error: { code: 'unknown-op', message: 'unknown op kind' } };
@@ -73,6 +118,28 @@ export {
   applyVariable,
   clearVariableBinding,
   convertNodeType,
+  removeNode,
+  reorderChildren,
+  updateComponent,
+  insertCollectionItem,
+  updateCollectionItem,
+  removeCollectionItem,
   duplicateNodes,
+  moveSelection,
+  renameSelection,
+  alignSelection,
+  distributeSelection,
+  applyTextMark,
+  applyParagraphAttr,
+  applyListKind,
+  wrapVariantInComponentSet,
+  setTextContent,
+  createVariableSet,
+  setVariable,
+  removeVariable,
+  renameVariable,
+  createVariableCollection,
+  addVariableMode,
+  setActiveVariableMode,
   dispatch,
 };
