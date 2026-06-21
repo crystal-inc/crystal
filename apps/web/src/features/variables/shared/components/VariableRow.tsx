@@ -13,7 +13,7 @@ import { useSelectedIds } from '@/features/editor/core/hooks';
 import {
   applyVariable as applyVariableOp,
   canApplyVariable,
-} from '@/features/editor/core/operations/variables';
+} from '@/features/editor/core/operations/values';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useApplyVariable, useResolvedValue } from '../hooks';
 import { variableValueToSourceText } from '@/features/editor/core/values/resolve/format';

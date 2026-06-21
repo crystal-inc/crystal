@@ -6,7 +6,7 @@ import {
   removeVariable,
   isVariableApplied,
   canApplyVariable,
-} from '@/features/editor/core/operations/variables';
+} from '@/features/editor/core/operations/values';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectedIds } from '@/features/editor/core/hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';

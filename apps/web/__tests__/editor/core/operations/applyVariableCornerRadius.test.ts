@@ -16,7 +16,7 @@ import { propagateValueSources, type WorkspaceDoc } from '@repo/workspace';
 import { createNode } from '@repo/engine/nodes';
 import { asPureReference } from '@repo/engine/variables';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { applyVariable } from '@/features/editor/core/operations/variables/apply';
+import { applyVariable } from '@/features/editor/core/operations/values/apply';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { DIMENSION_CASES } from '@engine-test/variables/_dimensionCases';
 
