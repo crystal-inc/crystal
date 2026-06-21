@@ -1,0 +1,180 @@
+/**
+ * PropertyInput → SourceablePropertyInput delegation.
+ *
+ * When a property field carries both a `nodeId` and a binding `target`, it's
+ * "sourceable": `PropertyInput` delegates the value cell + scrub to
+ * `SourceablePropertyInput`, so advanced values (math `25+3`, units `1rem`,
+ * `{refs}`) work in EVERY numeric/dimension field. The variable picker pill is
+ * still owned by `PropertyInput` (rendered into the shared input row via the
+ * `affordance` slot) — never double-rendered against the `=` glyph.
+ *
+ * Without a `target` (some inputs are used target-less — auto-layout
+ * padding/gap, path-edit, preferences) the field keeps the plain-number path.
+ *
+ * Integration-style: render `PropertyInput` against a real `WorkspaceDoc`, drive
+ * it like a user, assert against the node in `page.sceneGraph`.
+ */
+import { describe, expect, it, afterEach } from 'vitest';
+import React from 'react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createNode } from '@repo/engine/nodes';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { attachSceneGraph, useSceneNode } from '@/features/editor/core/stores/scene';
+import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { PropertyInput } from '@/features/editor/ui/properties/inputs';
+import { renderWithDoc } from '../../../../_test-utils';
+
+const WIDTH_TARGET = { kind: 'transform', field: 'width' } as const;
+
+/** Seed a rect on the active page + wire the imperative pointers the ops read. */
+function seedRect(doc: WorkspaceDoc, width = 100) {
+  setCurrentDoc(doc);
+  const page = doc.getPages()[0]!;
+  attachSceneGraph(page.sceneGraph);
+  const rect = createNode('rect', { transform: { x: 0, y: 0, width, height: 70 } });
+  page.sceneGraph.addNode(rect);
+  return { page, rect };
+}
+
+/**
+ * Mirrors how the property panel drives `PropertyInput`: subscribe to the node
+ * and feed its current width as `value`, write through the plain `onChange`
+ * (the section's setter). `useSceneNode` keeps `value` live across commits.
+ */
+function WidthField({ nodeId, onChange }: { nodeId: string; onChange: (n: number) => void }) {
+  const node = useSceneNode(nodeId);
+  const width = node?.components.transform.width ?? 0;
+  return (
+    <PropertyInput
+      nodeId={nodeId}
+      target={WIDTH_TARGET}
+      label="W"
+      value={width}
+      onChange={onChange}
+      ariaLabel="Width"
+    />
+  );
+}
+
+function Harness({
+  doc,
+  nodeId,
+  onChange = () => {},
+}: {
+  doc: WorkspaceDoc;
+  nodeId: string;
+  onChange?: (n: number) => void;
+}) {
+  return (
+    <WorkspaceDocProvider value={doc}>
+      <WidthField nodeId={nodeId} onChange={onChange} />
+    </WorkspaceDocProvider>
+  );
+}
+
+describe('PropertyInput — sourceable delegation', () => {
+  afterEach(() => cleanup());
+
+  it('routes a sourceable field through SourceablePropertyInput: `25+3` → 28 + stored entry', async () => {
+    const user = userEvent.setup();
+    const { doc } = await renderWithDoc(<div />);
+    const { page, rect } = seedRect(doc, 100);
+    cleanup();
+    render(<Harness doc={doc} nodeId={rect.id} />);
+
+    const input = screen.getByLabelText('Width') as HTMLInputElement;
+    expect(input.value).toBe('100');
+
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '25+3');
+    await user.tab(); // blur → commit
+
+    // Field collapses to the resolved px.
+    await waitFor(() => {
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('28');
+    });
+
+    // Node carries the resolved px AND a valueSources entry holding the source.
+    const stored = page.sceneGraph.getNode(rect.id);
+    expect(stored?.components.transform.width).toBe(28);
+    expect(stored?.components.valueSources?.sources).toMatchObject({
+      'transform:width': { source: '25+3' },
+    });
+  });
+
+  it('a plain number leaves no valueSources entry', async () => {
+    const user = userEvent.setup();
+    const { doc } = await renderWithDoc(<div />);
+    const { page, rect } = seedRect(doc, 100);
+    cleanup();
+    render(<Harness doc={doc} nodeId={rect.id} />);
+
+    const input = screen.getByLabelText('Width') as HTMLInputElement;
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '50');
+    await user.tab();
+
+    await waitFor(() => {
+      const stored = page.sceneGraph.getNode(rect.id);
+      expect(stored?.components.transform.width).toBe(50);
+      expect(stored?.components.valueSources?.sources['transform:width']).toBeUndefined();
+    });
+    expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('50');
+  });
+
+  it('a pure-reference binding still shows the variable pill (owned by PropertyInput), no `=` glyph', async () => {
+    const { doc } = await renderWithDoc(<div />, {
+      setup: (doc) => {
+        doc.variableStore.addSet({
+          id: 's',
+          name: 'Sizing',
+          variables: {
+            base: { name: 'base', type: 'sizing', value: { type: 'sizing', source: '40px' } },
+          },
+        });
+      },
+    });
+    const { page, rect } = seedRect(doc, 40);
+    await doc.atomic('seed', () => {
+      page.sceneGraph.updateComponent(rect.id, 'valueSources', {
+        sources: { 'transform:width': { source: '{base}' } },
+      });
+    });
+    cleanup();
+    render(<Harness doc={doc} nodeId={rect.id} />);
+
+    // Pill is present (rendered by PropertyInput into the input row).
+    await waitFor(() => {
+      expect(screen.getByText('{base}')).toBeTruthy();
+    });
+    // No `=` glyph alongside the pill — pure reference belongs to the pill only.
+    expect(screen.queryByText('=')).toBeNull();
+  });
+
+  it('a target-less field keeps the plain-number path (no source entry, no pill)', async () => {
+    // Sanity: PropertyInput used without nodeId/target is the plain numeric
+    // field (auto-layout padding/gap, path-edit, preferences use it this way).
+    let committed = -1;
+    const { doc } = await renderWithDoc(
+      <PropertyInput label="Gap" value={8} onChange={(n) => { committed = n; }} ariaLabel="Gap" min={0} />,
+    );
+
+    const input = screen.getByLabelText('Gap') as HTMLInputElement;
+    expect(input.value).toBe('8');
+
+    const user = userEvent.setup();
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '12');
+    await user.tab();
+
+    await waitFor(() => expect(committed).toBe(12));
+    // No variable pill / Braces trigger surfaces without a target.
+    expect(screen.queryByText('{base}')).toBeNull();
+    void doc;
+  });
+});

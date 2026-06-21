@@ -36,6 +36,15 @@ interface SourceablePropertyInputProps {
   /** Accessible name for the focused-edit input — forwarded so DOM tests can
    * query via `getByLabelText`. */
   ariaLabel?: string;
+  /**
+   * Optional affordance rendered inside the input row, between the value cell
+   * (`=` glyph included) and the suffix. The parent (`PropertyInput`) uses this
+   * slot to mount the variable-binding pill / picker trigger so it sits inside
+   * the shared `Input.Root` (gets the `group` hover behavior + the same
+   * baseline). Pure-reference bindings own the pill here; this component keeps
+   * the `=` glyph suppressed for them, so there's never a pill + glyph double-up.
+   */
+  affordance?: ReactNode;
 }
 
 /** Round/format a px number the same way `Input.Provider` displays it. */
@@ -89,6 +98,7 @@ export function SourceablePropertyInput({
   mixed,
   className,
   ariaLabel,
+  affordance,
 }: SourceablePropertyInputProps) {
   const sources = useNodeValueSources(nodeId);
   const entry = getBindingForTarget(sources, target);
@@ -175,6 +185,8 @@ export function SourceablePropertyInput({
               =
             </span>
           )}
+
+          {affordance}
 
           {suffix && <Input.Suffix>{suffix}</Input.Suffix>}
         </Input.Root>

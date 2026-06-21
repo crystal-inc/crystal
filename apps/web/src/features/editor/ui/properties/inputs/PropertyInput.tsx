@@ -2,11 +2,9 @@ import { type ReactNode } from 'react';
 import { Braces } from 'lucide-react';
 import { Input } from '@repo/ui-kit/inputs/Input';
 import { asPureReference, type BindingTarget } from '@repo/engine/variables';
-import {
-  useDetachOnEdit,
-  useVariablePicker,
-} from '@/features/editor/core/values/hooks';
+import { useVariablePicker } from '@/features/editor/core/values/hooks';
 import { VariableBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
+import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
 
 interface PropertyInputProps {
@@ -40,23 +38,81 @@ export function PropertyInput({
   readOnly, variant, className, nodeId, target, mixed, mixedDetails,
   ariaLabel,
 }: PropertyInputProps) {
-  const detach = useDetachOnEdit(nodeId ?? '');
   const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
     useVariablePicker(nodeId, target);
 
-  const hasBinding = !!(nodeId && target);
+  // A field is "sourceable" only when it carries both a node id and a binding
+  // target — then advanced values (math, units, refs) + the variable picker
+  // make sense. Without a target there's nowhere to store a source string, so
+  // the plain-number fast path stays.
+  const sourceable = !!(nodeId && target);
   const boundPath = binding ? asPureReference(binding.source) : null;
 
-  function handleChange(v: number) {
-    if (hasBinding && target) detach(target);
-    onChange(v);
+  // The variable picker affordance — a pill when a pure-reference binding
+  // exists, else a hover-only `Braces` trigger. Rendered INSIDE the input row
+  // (the sourceable path slots it into `SourceablePropertyInput`'s `Input.Root`
+  // via the `affordance` prop; the plain path renders it directly).
+  const affordance =
+    boundPath !== null ? (
+      <Input.Action onClick={openPicker} className="max-w-[60px]">
+        <VariableBindingPill path={boundPath} />
+      </Input.Action>
+    ) : (
+      <Input.HoverAction onClick={openPicker}>
+        <Braces size={10} />
+      </Input.HoverAction>
+    );
+
+  // The picker popover — shared by both paths once an anchor rect is set.
+  const picker = anchorRect && sourceable && target && (
+    <VariablePicker
+      target={target}
+      anchorRect={anchorRect}
+      currentBinding={boundPath ?? undefined}
+      onBind={bind}
+      onDetach={detachBinding}
+      onClose={closePicker}
+    />
+  );
+
+  // Sourceable: delegate the value cell + scrub to SourceablePropertyInput
+  // (it owns px↔source editing, fail-closed commit, the quiet `=` glyph, and
+  // the scrub-collapse). It keeps the `=` glyph suppressed for a pure-reference
+  // source, and the pill renders in its place via `affordance` — so there's
+  // never a pill + glyph double-up. A read-only field has no advanced editing,
+  // so it falls back to the plain path below.
+  if (sourceable && nodeId && target && !readOnly) {
+    return (
+      <>
+        <SourceablePropertyInput
+          nodeId={nodeId}
+          target={target}
+          value={value}
+          onChange={onChange}
+          label={label}
+          suffix={suffix}
+          min={min}
+          max={max}
+          step={step}
+          precision={precision}
+          mixed={mixed}
+          className={className}
+          ariaLabel={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
+          affordance={affordance}
+        />
+        {picker}
+      </>
+    );
   }
 
+  // Non-sourceable (no node/target) or read-only: the original plain-number
+  // path, unchanged. Still surfaces the picker affordance when sourceable
+  // (read-only fields can still be bound/unbound from a variable).
   return (
     <>
       <Input.Provider
         value={value}
-        onChange={hasBinding ? handleChange : onChange}
+        onChange={onChange}
         min={min}
         max={max}
         step={step}
@@ -68,29 +124,12 @@ export function PropertyInput({
         <Input.Root variant={variant} className={className}>
           {label && <Input.DragLabel>{label}</Input.DragLabel>}
           <Input.Value aria-label={ariaLabel ?? (typeof label === 'string' ? label : undefined)} />
-          {hasBinding && boundPath !== null ? (
-            <Input.Action onClick={openPicker} className="max-w-[60px]">
-              <VariableBindingPill path={boundPath} />
-            </Input.Action>
-          ) : hasBinding ? (
-            <Input.HoverAction onClick={openPicker}>
-              <Braces size={10} />
-            </Input.HoverAction>
-          ) : null}
+          {sourceable && affordance}
           {suffix && <Input.Suffix>{suffix}</Input.Suffix>}
         </Input.Root>
       </Input.Provider>
 
-      {anchorRect && hasBinding && target && (
-        <VariablePicker
-          target={target}
-          anchorRect={anchorRect}
-          currentBinding={boundPath ?? undefined}
-          onBind={bind}
-          onDetach={detachBinding}
-          onClose={closePicker}
-        />
-      )}
+      {picker}
     </>
   );
 }
