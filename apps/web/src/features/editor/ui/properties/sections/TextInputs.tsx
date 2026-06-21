@@ -11,7 +11,7 @@ import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useNodeVariableBindings, useDetachOnEdit } from '@/features/variables/shared/hooks';
-import { getBindingForTarget } from '@/features/variables/shared/domain';
+import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';

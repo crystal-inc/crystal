@@ -3,9 +3,9 @@ import { useDebouncedCallback } from '@repo/shared/react';
 import { useVariableSets, useVariableVersion } from '../hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { VariableType } from '@repo/engine/variables';
-import { filterVariables } from '../domain/filter';
-import { resolveRawTextToDisplay } from '../domain/resolve';
-import { extractPartialRef } from '../domain/extractPartialRef';
+import { filterVariables } from '@/features/editor/core/values/autocomplete/filterTokens';
+import { resolveRawTextToDisplay } from '@/features/editor/core/values/resolve/resolveSourceForDisplay';
+import { extractPartialRef } from '@/features/editor/core/values/autocomplete/extractPartialRef';
 
 export const MAX_AUTOCOMPLETE_SUGGESTIONS = 5;
 

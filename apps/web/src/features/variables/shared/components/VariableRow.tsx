@@ -16,7 +16,7 @@ import {
 } from '@/features/editor/core/operations/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useApplyVariable, useResolvedValue } from '../hooks';
-import { variableValueToSourceText } from '../domain/format';
+import { variableValueToSourceText } from '@/features/editor/core/values/resolve/format';
 import { getLeafName } from '../domain/pathUtils';
 import { ValuePreview } from './ValuePreview';
 import { buildApplyMenu, type ApplyMenuNode } from './buildApplyMenu';
