@@ -124,7 +124,7 @@ interface NodeComponents {
   instance?: InstanceComponent;               // read-only instance of a component
 
   // variables
-  variableBindings?: VariableBindingsComponent;
+  valueSources?: ValueSourcesComponent;        // { source, subField?, modifier? } per target — a binding is a source that is a pure reference
   variableModeOverrides?: VariableModeOverridesComponent;
 
   // auto-layout
