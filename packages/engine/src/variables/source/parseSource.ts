@@ -30,6 +30,14 @@ export function parseSource(source: string, type: VariableType): ParsedSource {
   }
 
   const literal = parseLiteral(trimmed, type);
-  if (!literal) return { kind: 'invalid', error: `Cannot parse "${trimmed}" as ${type}` };
-  return { kind: 'literal', value: literal };
+  if (literal) return { kind: 'literal', value: literal };
+
+  // Reference-free arithmetic ("25 + 3", "100 / 2"): the evaluator already
+  // handles it (substituteReferences is a no-op with zero refs); only the
+  // classifier gated it out. Literal is tried first above, so unit literals
+  // ("50%", "16px", "-5") never reach this fallback. HAS_BRACE_RE was already
+  // checked above, so a stray brace can't reach here either.
+  if (HAS_OPERATOR_RE.test(trimmed)) return { kind: 'expression', expr: trimmed };
+
+  return { kind: 'invalid', error: `Cannot parse "${trimmed}" as ${type}` };
 }

@@ -22,3 +22,23 @@ describe('parseSource — dispatch', () => {
     expect(parseSource('{unclosed', 'dimension').kind).toBe('invalid');
   });
 });
+
+describe('reference-free arithmetic', () => {
+  it('classifies bare math as an expression', () => {
+    expect(parseSource('25 + 3', 'number')).toEqual({ kind: 'expression', expr: '25 + 3' });
+    expect(parseSource('100 / 2', 'sizing')).toEqual({ kind: 'expression', expr: '100 / 2' });
+    expect(parseSource('2 * (3 + 4)', 'number')).toEqual({ kind: 'expression', expr: '2 * (3 + 4)' });
+  });
+  it('still prefers a literal when the whole string parses as one', () => {
+    expect(parseSource('50%', 'sizing')).toMatchObject({ kind: 'literal' });
+    expect(parseSource('16px', 'sizing')).toMatchObject({ kind: 'literal' });
+    expect(parseSource('-5', 'number')).toMatchObject({ kind: 'literal' });
+    expect(parseSource('1.5rem', 'fontSize')).toMatchObject({ kind: 'literal' });
+  });
+  it('keeps the stray-brace guard ahead of the arithmetic fallback', () => {
+    expect(parseSource('{spacing', 'sizing')).toMatchObject({ kind: 'invalid' });
+  });
+  it('leaves reference-bearing expressions unchanged', () => {
+    expect(parseSource('{spacing.base} * 2', 'sizing')).toEqual({ kind: 'expression', expr: '{spacing.base} * 2' });
+  });
+});
