@@ -375,30 +375,30 @@ describe('Scenario: cascade cleanup when a real node disappears from SceneGraph'
 // Scenario family 3 — Variable bindings & component overrides
 // ───────────────────────────────────────────────────────────────────────────
 
-describe('Scenario: variable bindings and component overrides', () => {
-  it('a ghost node carrying variableBindings is returned verbatim by getEffectiveNode — bindings preserved untouched', () => {
+describe('Scenario: value sources and component overrides', () => {
+  it('a ghost node carrying valueSources is returned verbatim by getEffectiveNode — sources preserved untouched', () => {
     const graph = createStandaloneSceneGraph();
     const local = new LocalScene(graph);
 
     const ghost = createNode('rect', {
-      variableBindings: {
-        bindings: {
-          'fills[0].color': { variablePath: 'brand.primary', expectedType: 'color' },
+      valueSources: {
+        sources: {
+          'fills[0].color': { source: '{brand.primary}' },
         },
       },
     });
     local.addNode(ghost, null);
 
     const effective = local.getEffectiveNode(ghost.id);
-    expect(effective?.components.variableBindings?.bindings['fills[0].color']?.variablePath).toBe('brand.primary');
+    expect(effective?.components.valueSources?.sources['fills[0].color']?.source).toBe('{brand.primary}');
   });
 
-  it('an override that patches variableBindings on a real node surfaces the new binding through getEffectiveNode while the SceneGraph node is unchanged', () => {
+  it('an override that patches valueSources on a real node surfaces the new source through getEffectiveNode while the SceneGraph node is unchanged', () => {
     const graph = createStandaloneSceneGraph();
     const real = createNode('rect', {
-      variableBindings: {
-        bindings: {
-          'fills[0].color': { variablePath: 'brand.primary', expectedType: 'color' },
+      valueSources: {
+        sources: {
+          'fills[0].color': { source: '{brand.primary}' },
         },
       },
     });
@@ -407,16 +407,16 @@ describe('Scenario: variable bindings and component overrides', () => {
     const before = snapshotGraph(graph);
     const local = new LocalScene(graph);
     local.override(real.id, {
-      variableBindings: {
-        bindings: {
-          'fills[0].color': { variablePath: 'brand.secondary', expectedType: 'color' },
+      valueSources: {
+        sources: {
+          'fills[0].color': { source: '{brand.secondary}' },
         },
       },
     });
 
-    expect(local.getEffectiveNode(real.id)?.components.variableBindings?.bindings['fills[0].color']?.variablePath).toBe('brand.secondary');
+    expect(local.getEffectiveNode(real.id)?.components.valueSources?.sources['fills[0].color']?.source).toBe('{brand.secondary}');
     // SceneGraph unchanged
-    expect(graph.getNode(real.id)?.components.variableBindings?.bindings['fills[0].color']?.variablePath).toBe('brand.primary');
+    expect(graph.getNode(real.id)?.components.valueSources?.sources['fills[0].color']?.source).toBe('{brand.primary}');
     expect(snapshotGraph(graph)).toBe(before);
   });
 

@@ -1,6 +1,7 @@
 import type * as Y from 'yjs';
 import type { Fill, Stroke, Effect, BlendMode } from '@repo/paint';
 import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
+import type { ColorModifier } from '../variables/types';
 
 export type NodeType =
   | 'frame'
@@ -157,19 +158,24 @@ export interface InstanceComponent {
   activeVariantId: string;
 }
 
-// --- Variable binding ---
+// --- Value sources ---
 
-export interface VariableBinding {
-  /** Dot-path to variable in set: "color.primary" or "heading.h1" (for composite) */
-  variablePath: string;
-  /** For composite sub-fields: "fontSize", "fontFamily", etc. If absent: atomic binding */
+export interface ValueSource {
+  /**
+   * The classified source string driving this target. A binding to a variable
+   * is the pure braced reference `"{the.path}"`; sources may also be literals
+   * or expressions. Dispatch with `parseSource`; for the binding case,
+   * `asPureReference(source)` yields the variable path (null otherwise).
+   */
+  source: string;
+  /** For composite sub-fields: "fontSize", "fontFamily", etc. If absent: atomic source */
   subField?: string;
-  /** Expected resolved type — for runtime validation */
-  expectedType: string;
+  /** Optional color post-processing modifier riding on a color source. */
+  modifier?: ColorModifier;
 }
 
-export interface VariableBindingsComponent {
-  bindings: Record<string, VariableBinding>;
+export interface ValueSourcesComponent {
+  sources: Record<string, ValueSource>;
 }
 
 export interface VariableModeOverridesComponent {
@@ -207,7 +213,7 @@ export interface NodeComponents {
   instance?: InstanceComponent;
 
   // ── Variables ──────────────────────
-  variableBindings?: VariableBindingsComponent;
+  valueSources?: ValueSourcesComponent;
   variableModeOverrides?: VariableModeOverridesComponent;
 }
 

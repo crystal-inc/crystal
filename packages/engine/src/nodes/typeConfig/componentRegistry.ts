@@ -11,7 +11,7 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
   effects: DEFAULT, cornerRadius: DEFAULT, cornerSmoothing: DEFAULT,
   children: DEFAULT, text: DEFAULT, image: DEFAULT, points: DEFAULT,
   arrowheads: DEFAULT, path: DEFAULT, layoutChild: DEFAULT,
-  variableBindings: DEFAULT, variableModeOverrides: DEFAULT,
+  valueSources: DEFAULT, variableModeOverrides: DEFAULT,
 
   // ── Behavioral markers ──
   // Variant marker: must live inside a componentSet, UNLESS this node IS a
