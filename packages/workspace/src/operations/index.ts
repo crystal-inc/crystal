@@ -25,3 +25,8 @@ export {
   type CreateImportedWorkspaceOptions,
   type CreateImportedWorkspaceResult,
 } from './createImportedWorkspace';
+export {
+  propagateValueSources,
+  propagateAllValueSources,
+  renameVariableWithConsumers,
+} from './values';

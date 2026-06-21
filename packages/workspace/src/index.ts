@@ -48,3 +48,8 @@ export {
 } from './doc/WorkspaceIndex';
 export { AtomicError } from './atomic/AtomicError';
 export { atomicWithStackItemMeta } from './atomic/atomicWithStackItemMeta';
+export {
+  propagateValueSources,
+  propagateAllValueSources,
+  renameVariableWithConsumers,
+} from './operations/values';
