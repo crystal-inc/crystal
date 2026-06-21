@@ -50,8 +50,8 @@ export type ImageScaleMode = 'fill' | 'fit' | 'crop' | 'tile';
  * An image paint. `imageHash` is a content hash that resolves the image bytes
  * against the document's image registry (`WorkspaceDoc.getImage`). The bytes
  * themselves never live on the paint — only the handle. `scaleMode` controls
- * how the resolved texture fits the node's box (mirrors the figma-api facade's
- * `ScaleMode`, lower-cased to match the rest of the engine's paint vocabulary).
+ * how the resolved texture fits the node's box (a `ScaleMode`, lower-cased to
+ * match the rest of the engine's paint vocabulary).
  */
 export interface ImagePaint {
   type: 'image';
