@@ -1,5 +1,5 @@
 import type { AnyVariableValue, VariableType } from '@repo/engine/variables';
-import { VariableAutocomplete } from '@/features/variables/shared/components/VariableAutocomplete';
+import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
 import { useSyncedText } from '@/features/editor/core/values/hooks';
 import { variableValueToSourceText } from '@/features/editor/core/values/resolve/format';
 
@@ -41,7 +41,7 @@ export function TextValueInput({
   }
 
   return (
-    <VariableAutocomplete
+    <ValueSourceInput
       text={text}
       onTextChange={(t) => {
         focusedRef.current = true;

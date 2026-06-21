@@ -6,7 +6,7 @@ import {
   useDetachOnEdit,
   useVariablePicker,
 } from '@/features/editor/core/values/hooks';
-import { VariableBindingPill } from '@/features/variables/shared/components/VariableBindingPill';
+import { VariableBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
 
 interface PropertyInputProps {

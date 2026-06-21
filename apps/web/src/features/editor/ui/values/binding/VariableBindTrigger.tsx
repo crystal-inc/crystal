@@ -4,7 +4,7 @@ import { asPureReference, type BindingTarget } from '@repo/engine/variables';
 import type { ValueSource } from '@repo/engine/nodes';
 import { useVariablePicker } from '@/features/editor/core/values/hooks';
 import { VariableBindingPill } from './VariableBindingPill';
-import { VariablePicker } from '../../picker/components/VariablePicker';
+import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
 
 interface VariableBindTriggerProps {
   nodeId: string;

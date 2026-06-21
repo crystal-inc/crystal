@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo } from 'react';
 import { useDebouncedCallback } from '@repo/shared/react';
-import { useVariableSets, useVariableVersion } from '../hooks';
+import { useVariableSets, useVariableVersion } from '@/features/variables/shared/hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { VariableType } from '@repo/engine/variables';
 import { filterVariables } from '@/features/editor/core/values/autocomplete/filterTokens';
@@ -9,7 +9,7 @@ import { extractPartialRef } from '@/features/editor/core/values/autocomplete/ex
 
 export const MAX_AUTOCOMPLETE_SUGGESTIONS = 5;
 
-interface VariableAutocompleteProps {
+interface ValueSourceInputProps {
   /** Current text value of the input */
   text: string;
   /** Called on every keystroke */
@@ -38,7 +38,7 @@ interface VariableAutocompleteProps {
  *
  * When the value contains references or expressions, a hint shows the resolved result.
  */
-export function VariableAutocomplete({
+export function ValueSourceInput({
   text,
   onTextChange,
   onCommit,
@@ -47,7 +47,7 @@ export function VariableAutocomplete({
   excludePath,
   className,
   placeholder,
-}: VariableAutocompleteProps) {
+}: ValueSourceInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const sets = useVariableSets();
