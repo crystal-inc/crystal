@@ -5,7 +5,7 @@ import { asPureReference, type BindingTarget } from '@repo/engine/variables';
 import {
   useDetachOnEdit,
   useVariablePicker,
-} from '@/features/variables/shared/hooks';
+} from '@/features/editor/core/values/hooks';
 import { VariableBindingPill } from '@/features/variables/shared/components/VariableBindingPill';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
 

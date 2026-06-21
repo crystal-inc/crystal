@@ -7,7 +7,7 @@ import {
   hasParts,
   hasSource,
 } from '@repo/engine/variables';
-import { useResolvedValue } from '../hooks';
+import { useResolvedValue } from '@/features/editor/core/values/hooks';
 
 interface ValuePreviewProps {
   variable: Variable;

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { AnyVariableValue } from '@repo/engine/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useVariableVersion } from './useVariables';
+import { useVariableVersion } from '@/features/variables/shared/hooks/useVariables';
 import { resolveToDisplay, type ResolveResult } from '@/features/editor/core/values/resolve/resolveSourceForDisplay';
 
 /**

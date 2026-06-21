@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { BLACK, type Effect } from '@repo/paint';
 import type { BindingTarget } from '@repo/engine/variables';
-import { useStableTargetKey } from '@/features/variables/shared/hooks';
+import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import { Properties } from '../index';
 import { PropertyInput, ColorInput } from '../inputs';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
