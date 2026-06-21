@@ -4479,12 +4479,21 @@ fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
         max_col,
         max_row,
     };
-    // Interest = one tile ring wider on every side.
+    // OVERSCAN interest ring — pre-bake a surrounding region BIGGER than the screen
+    // so a zoom-out / pan reveals ALREADY-BAKED content (scaled) during the gesture
+    // instead of BLANK (Penpot's doc-space atlas covers more than the viewport for
+    // exactly this). Sized ~half the visible span on every side → the cached region
+    // is ~2× the screen each axis (~4× area), covering a moderate gesture reveal. The
+    // ring bakes at the LOWEST priority (spare budget, never stealing a visible-tile
+    // frame), and at the live bake scale the visible set is small, so the ring stays
+    // a bounded handful — it fits the tile pool and doesn't thrash eviction.
+    let ring_col = (((max_col - min_col) / 2) + 1).max(2);
+    let ring_row = (((max_row - min_row) / 2) + 1).max(2);
     let interest = TileRange {
-        min_col: min_col - 1,
-        min_row: min_row - 1,
-        max_col: max_col + 1,
-        max_row: max_row + 1,
+        min_col: min_col - ring_col,
+        min_row: min_row - ring_row,
+        max_col: max_col + ring_col,
+        max_row: max_row + ring_row,
     };
     (visible, interest)
 }

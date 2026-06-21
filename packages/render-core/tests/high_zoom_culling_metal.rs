@@ -277,14 +277,14 @@ fn continuous_zoom_sweep_is_bounded_and_never_reindexes() {
     render(&mut state);
     render(&mut state);
 
-    // The screen is ~2 tiles per axis + a +1 interest ring on each side, so the
-    // re-raster set is a small viewport NEIGHBOURHOOD. Its exact size varies across
-    // the sweep with the bake-scale stepping (a band edge can land a partial extra
-    // row/column → up to a ~5×5 neighbourhood), so the bound is generous at 40 — what
-    // matters is it stays a SMALL CONSTANT, far under the scene's 400 nodes, proving
-    // the sweep cost is O(visible) not O(scene). (A churn regression would re-raster
-    // the whole screen of fresh live-factor tiles → climb toward the node count.)
-    const VISIBLE_TILE_BOUND: u32 = 40;
+    // The screen is ~2 tiles per axis PLUS the OVERSCAN interest ring (~half the
+    // visible span each side → the cached region is ~2× the screen, so a zoom-out
+    // reveals pre-baked content not blank). So the re-raster set is a bounded viewport
+    // NEIGHBOURHOOD whose size is a SMALL CONSTANT (and hard-capped by the per-frame
+    // bake cap of 48), NOT the scene's 400 nodes — that's what proves the sweep cost
+    // is O(visible) not O(scene). (A churn regression would climb toward the node
+    // count.) Generous at 56 to cover the overscan ring + the bake cap.
+    const VISIBLE_TILE_BOUND: u32 = 56;
 
     // Drive a CONTINUOUS zoom-in sweep: the scale moves every frame, so the gesture
     // never settles (`stable_frames` stays low) and no reindex should fire.
