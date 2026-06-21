@@ -11,11 +11,17 @@ export type { NodeId };
  * `{ transform: { x: 50 } }` to update a single field. The type mirrors that
  * behaviour by allowing `Partial<NodeComponents[K]>` per slot for object
  * components (every component is currently an object).
+ *
+ * `NonNullable` strips the `undefined` that OPTIONAL components carry in
+ * `NodeComponents` (e.g. `text?: TextComponent`). Without it the
+ * `extends object` check fails for `TextComponent | undefined` and the slot
+ * collapses to the full component, rejecting valid single-field patches like
+ * `{ text: { doc } }`.
  */
 export type LocalSceneComponentPatch = {
-  [K in keyof NodeComponents]?: NodeComponents[K] extends object
-    ? Partial<NodeComponents[K]>
-    : NodeComponents[K];
+  [K in keyof NodeComponents]?: NonNullable<NodeComponents[K]> extends object
+    ? Partial<NonNullable<NodeComponents[K]>>
+    : NonNullable<NodeComponents[K]>;
 };
 
 export interface LocalSceneChildEntry {
@@ -38,7 +44,8 @@ export interface LocalSceneSize {
  */
 export class LocalScene {
   private readonly ghosts = new Map<NodeId, BaseNode>();
-  private readonly reparents = new Map<NodeId, NodeId>();
+  /** realId → new parent. `null` = reparented onto the document root. */
+  private readonly reparents = new Map<NodeId, NodeId | null>();
   private readonly overrides = new Map<NodeId, Partial<NodeComponents>>();
   private readonly hidden = new Set<NodeId>();
   /**
@@ -123,30 +130,39 @@ export class LocalScene {
   // ─── Reparent ────────────────────────────────────────────────────────────
 
   /**
-   * Move a node — real OR ghost — under a ghost parent.
+   * Move a node — real OR ghost — under a ghost parent, a committed REAL
+   * parent, or the document root (`null`).
    *
    * - **Real source**: records a claim in `reparents` so the renderer's
-   *   merged child view sees the real node under the new ghost parent
-   *   instead of its committed parent. Original SceneGraph is untouched.
+   *   merged child view sees the real node under the new parent (ghost,
+   *   real, or root) instead of its committed parent. Original SceneGraph
+   *   is untouched.
    * - **Ghost source**: rewrites the ghost's stored `parentId` in place
    *   (equivalent to `addNode(ghost, newParent)`). Lets `createComponent`
    *   / `wrapInContainer` operate on mixed selections of ghosts + reals.
-   * - **Unknown id**: silently no-ops (the caller may pass ids from an
-   *   earlier batch that have since been removed).
+   * - **Unknown source id**: silently no-ops (the caller may pass ids from
+   *   an earlier batch that have since been removed).
+   * - **Unknown PARENT id** (neither a ghost, nor a committed real node, nor
+   *   `null`): throws — a reparent under a parent that doesn't exist in
+   *   either view is a programming error, not a benign no-op.
    */
-  reparent(id: NodeId, ghostParentId: NodeId, index?: string): void {
-    if (!this.ghosts.has(ghostParentId)) {
-      throw new Error(`LocalScene.reparent: unknown ghost parent '${ghostParentId}'`);
+  reparent(id: NodeId, parentId: NodeId | null, index?: string): void {
+    const parentKnown =
+      parentId === null ||
+      this.ghosts.has(parentId) ||
+      this.mainScene.getNode(parentId) !== undefined;
+    if (!parentKnown) {
+      throw new Error(`LocalScene.reparent: unknown parent '${parentId}'`);
     }
     const existingGhost = this.ghosts.get(id);
     if (existingGhost) {
       // Ghost source — re-add with the new parent. addNode handles the
       // stored-ref update + last-write-wins on the index entry.
-      this.addNode(existingGhost, ghostParentId, index);
+      this.addNode(existingGhost, parentId, index);
       return;
     }
     if (this.mainScene.getNode(id) === undefined) return; // unknown id → no-op
-    this.reparents.set(id, ghostParentId);
+    this.reparents.set(id, parentId);
     if (index !== undefined) this.indices.set(id, index);
     this.notify();
   }
