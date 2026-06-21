@@ -2,6 +2,13 @@ export { type BindingTarget, bindingTargetKey, parseBindingTargetKey, narrowBind
 export { canBindVariable, expectedTypeForTarget } from './scoping';
 export { writeResolvedValue, resolveAndWriteSource } from './writeBack';
 export {
+  type ValueSourceWrite,
+  writeValueSourceEntry,
+  writeValueSourceEntries,
+  clearValueSourceEntry,
+  clearValueSourceEntries,
+} from './valueSourceEntries';
+export {
   targetCollectionLocator,
   readCollection,
 } from './collection';
