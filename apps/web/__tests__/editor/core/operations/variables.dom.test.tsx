@@ -4,8 +4,8 @@ import { renderWithDoc } from '../../../_test-utils';
 import { useSceneStore, attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { insertNode } from '@/features/editor/core/operations/insertNode';
-import { applyVariable } from '@/features/editor/core/operations/variables/applyVariable';
-import { clearVariableBinding } from '@/features/editor/core/operations/variables/clearVariableBinding';
+import { applyVariable } from '@/features/editor/core/operations/values/applyVariable';
+import { clearVariableBinding } from '@/features/editor/core/operations/values/clearVariableBinding';
 import { hasComponent } from '@repo/engine/nodes';
 
 let cleanups: Array<() => void> = [];

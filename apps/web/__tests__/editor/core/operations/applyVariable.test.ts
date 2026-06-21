@@ -15,7 +15,7 @@ import {
   isVariableApplied,
   canApplyVariable,
   clearBindingAt,
-} from '@/features/editor/core/operations/variables';
+} from '@/features/editor/core/operations/values';
 
 /**
  * Integration tests for `applyVariable` and friends. Each test boots a

@@ -20,8 +20,8 @@ import { createComponent } from './component-nodes/createComponent';
 import { addVariant } from './component-nodes/addVariant';
 import { createInstance } from './component-nodes/createInstance';
 import { detachInstance } from './component-nodes/detachInstance';
-import { applyVariable } from './variables/applyVariable';
-import { clearVariableBinding } from './variables/clearVariableBinding';
+import { applyVariable } from './values/applyVariable';
+import { clearVariableBinding } from './values/clearVariableBinding';
 import { convertNodeType } from './convertNodeType';
 import { removeNode } from './removeNode';
 import { reorderChildren } from './reorderChildren';
@@ -45,7 +45,7 @@ import {
   createVariableCollection,
   addVariableMode,
   setActiveVariableMode,
-} from './variables/authoring';
+} from './values/authoring';
 
 async function dispatch(op: Operation): Promise<OperationResult> {
   switch (op.kind) {

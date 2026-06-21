@@ -10,7 +10,7 @@ import React from 'react';
 import { cleanup } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { applyVariable } from '@/features/editor/core/operations/variables/apply';
+import { applyVariable } from '@/features/editor/core/operations/values/apply';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { renderWithDoc } from '../../_test-utils';
 import { DIMENSION_CASES } from '@engine-test/variables/_dimensionCases';

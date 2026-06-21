@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { clearBindingAt } from '@/features/editor/core/operations/variables';
+import { clearBindingAt } from '@/features/editor/core/operations/values';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useNodeVariableBindings } from './useNodeVariableBindings';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
