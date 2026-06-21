@@ -1,6 +1,6 @@
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
-import { parseLetterSpacing, formatLetterSpacing, type LetterSpacingValue, type VariableBinding } from '@repo/engine/nodes';
+import { parseLetterSpacing, formatLetterSpacing, type LetterSpacingValue, type ValueSource } from '@repo/engine/nodes';
 import type { BindingTarget } from '@repo/engine/variables';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import type { TextFieldValue } from '../../hooks/useText';
@@ -20,7 +20,7 @@ export function LetterSpacingInput({
   onCommit: (next: LetterSpacingValue) => void;
   nodeId?: string;
   target?: BindingTarget;
-  binding?: VariableBinding;
+  binding?: ValueSource;
 }) {
   const isMixed = letterSpacing === MIXED;
   const externalValue: LetterSpacingValue = isMixed

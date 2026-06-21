@@ -21,8 +21,9 @@
  *    binding that was driving this property).
  *  - `isVariableApplied` / `canApplyVariable` — predicates for toggle UX.
  *
- * Wraps the `bindings.ts` primitives, the engine's `writeResolvedValue`,
- * and the `composite/` plan helpers.
+ * Wraps the engine's `valueSources` primitives (`writeValueSourceEntries` /
+ * `clearValueSourceEntries`), the engine's `resolveAndWriteSource`, and the
+ * `composite/` plan helpers.
  */
 
 import { requireGraph } from '../../stores/scene';
@@ -32,18 +33,15 @@ import {
   bindingTargetKey,
   defaultTargetsForVariable,
   isCompositeType,
-  writeResolvedValue,
-  resolvedValueToParsedLiteral,
+  asPureReference,
+  resolveAndWriteSource,
+  writeValueSourceEntries,
+  clearValueSourceEntry,
+  clearValueSourceEntries,
   type BindingTarget,
-  type ResolvedValue,
   type VariableStore,
   type VariableType,
 } from '@repo/engine/variables';
-import {
-  writeBindingEntries,
-  clearBindingEntry,
-  clearBindingEntries,
-} from './bindings';
 import { planCompositeBindings, type CompositeBindingLeg } from './composite';
 
 export interface ApplyOptions {
@@ -83,19 +81,20 @@ function planForVariable(node: BaseNode, variable: VariableRef): CompositeBindin
 
 /**
  * Find every existing sub-binding on `node` that points at `variablePath`.
- * Returns the binding-key strings — feed them straight to `clearBindingEntry`.
+ * Returns the value-source key strings — feed them straight to
+ * `clearValueSourceEntry`.
  *
  * Uniform for all composite types: typography/border/boxShadow legs all
- * carry `subField` on the binding entry, so the discriminator is "matching
- * `variablePath` AND has `subField`". Survives node-shape changes after the
- * original apply (e.g. user removed a stroke after binding a border token —
- * the orphan binding still cleans up here).
+ * carry `subField` on the value-source entry, so the discriminator is "the
+ * source is a pure reference to `variablePath` AND has `subField`". Survives
+ * node-shape changes after the original apply (e.g. user removed a stroke
+ * after binding a border token — the orphan entry still cleans up here).
  */
 function findCompositeSubBindingKeys(node: BaseNode, variablePath: string): string[] {
-  if (!hasComponent(node, 'variableBindings')) return [];
+  if (!hasComponent(node, 'valueSources')) return [];
   const keys: string[] = [];
-  for (const [key, binding] of Object.entries(node.components.variableBindings.bindings)) {
-    if (binding.variablePath === variablePath && binding.subField !== undefined) {
+  for (const [key, entry] of Object.entries(node.components.valueSources.sources)) {
+    if (asPureReference(entry.source) === variablePath && entry.subField !== undefined) {
       keys.push(key);
     }
   }
@@ -116,44 +115,60 @@ export function applyVariable(
   const node = graph.getNode(nodeId);
   if (!node) return false;
 
+  // A binding to a variable is the entry whose source is the pure braced
+  // reference to the variable's path.
+  const source = `{${variable.name}}`;
+  const context = ctx.variableStore.getFlatContext();
+  const baseFontSize = ctx.variableStore.getBaseFontSize();
+
   if (isCompositeType(variable.type)) {
     const plan = planForVariable(node, variable);
     if (plan.length === 0) return false;
 
-    const compositeRecord = asRecord(ctx.variableStore.resolve(variable.name));
-
-    // ─── Write all binding entries in ONE updateComponent ────────────────
+    // ─── Write all value-source entries in ONE updateComponent ───────────
     // Sequential single-entry writes inside one transaction would each
     // read the same stale `existing` snapshot from the shadow and the
-    // last write would clobber every prior one. Batch via writeBindingEntries.
-    writeBindingEntries(
+    // last write would clobber every prior one. Batch via
+    // writeValueSourceEntries. Each leg becomes a `{ source, subField }`
+    // entry — the composite token reference plus the field that picks the
+    // matching sub-value out of it at resolve time.
+    writeValueSourceEntries(
       graph,
       nodeId,
-      plan.map((leg) => ({ target: leg.target, variablePath: variable.name, subField: leg.subField })),
+      plan.map((leg) => ({ target: leg.target, source, subField: leg.subField })),
     );
 
     // ─── Write resolved sub-values ───────────────────────────────────────
     // For boxShadow, `offsetX` and `offsetY` writes both touch the same
-    // `effect.offset` field. Sequential `writeResolvedValue` calls would
-    // hit the same shadow-staleness trap (each axis would clobber the
-    // other). Group offset writes per `effectKey` and emit one combined
-    // updateCollectionItem per effect.
+    // `effect.offset` field. Two `resolveAndWriteSource` calls in the same
+    // transaction would each read the same stale `effect.offset` from the
+    // shadow and the last axis would clobber the other. Group the offset
+    // axes per `effectKey` and emit one combined updateCollectionItem per
+    // effect; resolve everything else directly through the engine.
+    const compositeRecord = asRecord(ctx.variableStore.resolve(variable.name));
     const offsetGroups = new Map<string, { x?: number; y?: number }>();
-    const otherLegs: typeof plan = [];
     for (const leg of plan) {
-      const subValue = compositeRecord?.[leg.subField];
-      if (subValue === undefined) continue;
       if (
         leg.target.kind === 'effect' &&
-        (leg.target.field === 'offsetX' || leg.target.field === 'offsetY') &&
-        typeof subValue === 'number'
+        (leg.target.field === 'offsetX' || leg.target.field === 'offsetY')
       ) {
+        const subValue = compositeRecord?.[leg.subField];
+        if (typeof subValue !== 'number') continue;
         const group = offsetGroups.get(leg.target.effectKey) ?? {};
         if (leg.target.field === 'offsetX') group.x = subValue;
         else group.y = subValue;
         offsetGroups.set(leg.target.effectKey, group);
       } else {
-        otherLegs.push(leg);
+        resolveAndWriteSource(
+          graph,
+          nodeId,
+          leg.target,
+          source,
+          context,
+          baseFontSize,
+          undefined,
+          leg.subField,
+        );
       }
     }
 
@@ -165,14 +180,6 @@ export function applyVariable(
         offset: { x: axes.x ?? cur.x, y: axes.y ?? cur.y },
       });
     }
-
-    for (const leg of otherLegs) {
-      const subValue = compositeRecord?.[leg.subField];
-      if (subValue !== undefined) {
-        const literal = resolvedValueToParsedLiteral(subValue as ResolvedValue);
-        if (literal !== null) writeResolvedValue(graph, nodeId, leg.target, literal, undefined, variable.name);
-      }
-    }
     return true;
   }
 
@@ -183,20 +190,14 @@ export function applyVariable(
   const targets = options?.target ? [options.target] : defaultTargetsForVariable(node, variable.type);
   if (targets.length === 0) return false;
 
-  writeBindingEntries(
+  writeValueSourceEntries(
     graph,
     nodeId,
-    targets.map((target) => ({ target, variablePath: variable.name })),
+    targets.map((target) => ({ target, source })),
   );
 
-  const resolved = ctx.variableStore.resolve(variable.name);
-  if (resolved !== undefined) {
-    const literal = resolvedValueToParsedLiteral(resolved);
-    if (literal !== null) {
-      for (const target of targets) {
-        writeResolvedValue(graph, nodeId, target, literal, undefined, variable.name);
-      }
-    }
+  for (const target of targets) {
+    resolveAndWriteSource(graph, nodeId, target, source, context, baseFontSize);
   }
   return true;
 }
@@ -218,27 +219,27 @@ export function removeVariable(
   if (isCompositeType(variable.type)) {
     const keys = findCompositeSubBindingKeys(node, variable.name);
     if (keys.length === 0) return false;
-    clearBindingEntries(graph, nodeId, keys);
+    clearValueSourceEntries(graph, nodeId, keys);
     return true;
   }
 
   // Multi-default atomic types (sizing → W+H, borderWidth → every stroke)
-  // need every default target's binding cleared in one batch — clearing
+  // need every default target's entry cleared in one batch — clearing
   // only the first would leave the variable applied to the rest.
   const targets = options?.target ? [options.target] : defaultTargetsForVariable(node, variable.type);
   if (targets.length === 0) return false;
-  clearBindingEntries(graph, nodeId, targets.map(bindingTargetKey));
+  clearValueSourceEntries(graph, nodeId, targets.map(bindingTargetKey));
   return true;
 }
 
 /**
- * Drop the binding at this target without needing variable info. Used by
- * the auto-detach-on-edit flow where the user typed a new value and we
- * kill whatever binding was driving the property.
+ * Drop the value-source entry at this target without needing variable info.
+ * Used by the auto-detach-on-edit flow where the user typed a new value and
+ * we kill whatever binding was driving the property.
  */
 export function clearBindingAt(nodeId: string, target: BindingTarget): void {
   const graph = requireGraph();
-  clearBindingEntry(graph, nodeId, bindingTargetKey(target));
+  clearValueSourceEntry(graph, nodeId, bindingTargetKey(target));
 }
 
 /**
@@ -286,16 +287,18 @@ export function isVariableApplied(
 ): boolean {
   const graph = requireGraph();
   const node = graph.getNode(nodeId);
-  if (!node || !hasComponent(node, 'variableBindings')) return false;
+  if (!node || !hasComponent(node, 'valueSources')) return false;
 
-  const bindings = node.components.variableBindings.bindings;
+  const sources = node.components.valueSources.sources;
+  const boundTo = (key: string): boolean => {
+    const entry = sources[key];
+    return entry !== undefined && asPureReference(entry.source) === variable.name;
+  };
 
   if (isCompositeType(variable.type)) {
     const plan = planForVariable(node, variable);
     if (plan.length === 0) return false;
-    return plan.every(
-      (leg) => bindings[bindingTargetKey(leg.target)]?.variablePath === variable.name,
-    );
+    return plan.every((leg) => boundTo(bindingTargetKey(leg.target)));
   }
 
   // Multi-default atomic: ALL fan-out targets must be bound for the toggle
@@ -303,7 +306,5 @@ export function isVariableApplied(
   // the missing slot, not unbind the present one).
   const targets = options?.target ? [options.target] : defaultTargetsForVariable(node, variable.type);
   if (targets.length === 0) return false;
-  return targets.every(
-    (target) => bindings[bindingTargetKey(target)]?.variablePath === variable.name,
-  );
+  return targets.every((target) => boundTo(bindingTargetKey(target)));
 }

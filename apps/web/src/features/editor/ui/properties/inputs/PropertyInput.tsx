@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 import { Braces } from 'lucide-react';
 import { Input } from '@repo/ui-kit/inputs/Input';
-import type { BindingTarget } from '@repo/engine/variables';
+import { asPureReference, type BindingTarget } from '@repo/engine/variables';
 import {
   useDetachOnEdit,
   useVariablePicker,
@@ -45,6 +45,7 @@ export function PropertyInput({
     useVariablePicker(nodeId, target);
 
   const hasBinding = !!(nodeId && target);
+  const boundPath = binding ? asPureReference(binding.source) : null;
 
   function handleChange(v: number) {
     if (hasBinding && target) detach(target);
@@ -67,9 +68,9 @@ export function PropertyInput({
         <Input.Root variant={variant} className={className}>
           {label && <Input.DragLabel>{label}</Input.DragLabel>}
           <Input.Value aria-label={ariaLabel ?? (typeof label === 'string' ? label : undefined)} />
-          {hasBinding && binding ? (
+          {hasBinding && boundPath !== null ? (
             <Input.Action onClick={openPicker} className="max-w-[60px]">
-              <VariableBindingPill path={binding.variablePath} />
+              <VariableBindingPill path={boundPath} />
             </Input.Action>
           ) : hasBinding ? (
             <Input.HoverAction onClick={openPicker}>
@@ -84,7 +85,7 @@ export function PropertyInput({
         <VariablePicker
           target={target}
           anchorRect={anchorRect}
-          currentBinding={binding?.variablePath}
+          currentBinding={boundPath ?? undefined}
           onBind={bind}
           onDetach={detachBinding}
           onClose={closePicker}

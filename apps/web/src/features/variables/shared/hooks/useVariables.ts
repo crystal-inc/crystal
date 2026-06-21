@@ -22,12 +22,12 @@ import type {
 } from '@repo/engine/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { VariableStore } from '@repo/engine/variables';
-import type { WorkspaceDoc } from '@repo/workspace';
 import {
-  propagateVariableChange,
-  propagateVariableModeChange,
-} from '../operations/propagation';
-import { renameVariableWithConsumers } from '../operations/renameConsumers';
+  type WorkspaceDoc,
+  propagateValueSources,
+  propagateAllValueSources,
+  renameVariableWithConsumers,
+} from '@repo/workspace';
 
 export type SetStatus = EngineSetStatus;
 
@@ -66,7 +66,7 @@ export function useVariableActions() {
       reorderVariableSets: (newOrder: string[]) =>
         transact('Reorder variable sets', () => {
           store.reorderSets(newOrder);
-          propagateVariableModeChange(doc);
+          propagateAllValueSources(doc);
         }),
 
       setVariableSetStatus: (id: string, status: SetStatus) =>
@@ -75,19 +75,19 @@ export function useVariableActions() {
           // Manual override exits theme context; clear active modes and
           // re-derive statuses in a single undoable step.
           store.clearAllActiveVariableModes();
-          propagateVariableModeChange(doc);
+          propagateAllValueSources(doc);
         }),
 
       setVariable: (setId: string, path: string, variable: Variable) =>
         transact('Edit variable', () => {
           store.setVariable(setId, path, variable);
-          propagateVariableChange(doc, new Set([path]));
+          propagateValueSources(doc, new Set([path]));
         }),
 
       removeVariable: (setId: string, path: string) =>
         transact('Delete variable', () => {
           store.removeVariable(setId, path);
-          propagateVariableChange(doc, new Set([path]));
+          propagateValueSources(doc, new Set([path]));
         }),
 
       renameVariable: (
@@ -99,7 +99,7 @@ export function useVariableActions() {
         doc.atomic('Rename variable', () => {
           const report = renameVariableWithConsumers(doc, setId, oldPath, newPath, opts);
           if (!report.conflict) {
-            propagateVariableChange(doc, new Set([oldPath, newPath]));
+            propagateValueSources(doc, new Set([oldPath, newPath]));
           }
           return report;
         }),
@@ -119,7 +119,7 @@ export function useVariableActions() {
             }
           }
           store.setVariable(setId, newPath, variable);
-          propagateVariableChange(doc, new Set([oldPath, newPath]));
+          propagateValueSources(doc, new Set([oldPath, newPath]));
           return { conflict: false };
         }),
 
@@ -148,7 +148,7 @@ export function useVariableActions() {
             touched.add(oldPath);
             touched.add(newPath);
           }
-          propagateVariableChange(doc, touched);
+          propagateValueSources(doc, touched);
           return result;
         }),
 
@@ -174,7 +174,7 @@ export function useVariableActions() {
               touched.add(newPath);
             }
           }
-          propagateVariableChange(doc, touched);
+          propagateValueSources(doc, touched);
           return out;
         }),
 
@@ -214,7 +214,7 @@ export function useVariableActions() {
           for (const oldPath of matching) {
             store.removeVariable(setId, oldPath);
           }
-          propagateVariableChange(doc, new Set(matching));
+          propagateValueSources(doc, new Set(matching));
         }),
 
       addVariableMode: (mode: VariableMode) =>
@@ -246,20 +246,20 @@ export function useVariableActions() {
         transact('Switch mode', () => {
           store.setActiveVariableMode(collectionId, modeId);
           store.applySetStatusesFromActiveModes();
-          propagateVariableModeChange(doc);
+          propagateAllValueSources(doc);
         }),
 
       clearActiveVariableMode: (collectionId: string) =>
         transact('Clear mode', () => {
           store.clearActiveVariableMode(collectionId);
           store.applySetStatusesFromActiveModes();
-          propagateVariableModeChange(doc);
+          propagateAllValueSources(doc);
         }),
 
       setBaseFontSize: (value: number) =>
         transact('Change base font size', () => {
           store.setBaseFontSize(value);
-          propagateVariableModeChange(doc);
+          propagateAllValueSources(doc);
         }),
     };
   }, [doc]);

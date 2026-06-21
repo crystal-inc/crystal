@@ -1,6 +1,6 @@
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
-import { parseLineHeight, formatLineHeight, type LineHeightValue, type VariableBinding } from '@repo/engine/nodes';
+import { parseLineHeight, formatLineHeight, type LineHeightValue, type ValueSource } from '@repo/engine/nodes';
 import type { BindingTarget } from '@repo/engine/variables';
 import { VariableBindTrigger } from '@/features/variables/shared/components/VariableBindTrigger';
 import type { TextFieldValue } from '../../hooks/useText';
@@ -22,7 +22,7 @@ export function LineHeightInput({
   onCommit: (next: LineHeightValue) => void;
   nodeId?: string;
   target?: BindingTarget;
-  binding?: VariableBinding;
+  binding?: ValueSource;
 }) {
   const isMixed = lineHeight === MIXED;
   const externalValue: LineHeightValue = isMixed ? { unit: 'auto' } : lineHeight;
