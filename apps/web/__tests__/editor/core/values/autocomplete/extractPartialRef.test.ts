@@ -5,7 +5,7 @@
  * whitespace, etc.).
  */
 import { describe, expect, it } from 'vitest';
-import { extractPartialRef } from '@/features/variables/shared/domain/extractPartialRef';
+import { extractPartialRef } from '@/features/editor/core/values/autocomplete/extractPartialRef';
 
 describe('extractPartialRef — `{` brace syntax', () => {
   it.each([
