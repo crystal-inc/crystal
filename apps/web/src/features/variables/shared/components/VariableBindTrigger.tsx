@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 import { Braces } from 'lucide-react';
-import type { BindingTarget } from '@repo/engine/variables';
-import type { VariableBinding } from '@repo/engine/nodes';
+import { asPureReference, type BindingTarget } from '@repo/engine/variables';
+import type { ValueSource } from '@repo/engine/nodes';
 import { useVariablePicker } from '../hooks/useVariablePicker';
 import { VariableBindingPill } from './VariableBindingPill';
 import { VariablePicker } from '../../picker/components/VariablePicker';
@@ -9,7 +9,7 @@ import { VariablePicker } from '../../picker/components/VariablePicker';
 interface VariableBindTriggerProps {
   nodeId: string;
   target: BindingTarget;
-  binding: VariableBinding | undefined;
+  binding: ValueSource | undefined;
   /** Content to show when not bound (e.g. the raw value display). Replaced by pill when bound. */
   fallback?: ReactNode;
 }
@@ -25,15 +25,17 @@ export function VariableBindTrigger({ nodeId, target, binding, fallback }: Varia
     target,
   );
 
+  const boundPath = binding ? asPureReference(binding.source) : null;
+
   return (
     <>
-      {binding ? (
+      {boundPath !== null ? (
         <button
           type="button"
           onClick={openPicker}
           className="flex-1 flex items-center gap-1 min-w-0 overflow-hidden"
         >
-          <VariableBindingPill path={binding.variablePath} className="max-w-[80px]" />
+          <VariableBindingPill path={boundPath} className="max-w-[80px]" />
           {fallback && <span className="opacity-50 truncate">{fallback}</span>}
         </button>
       ) : (
@@ -54,7 +56,7 @@ export function VariableBindTrigger({ nodeId, target, binding, fallback }: Varia
         <VariablePicker
           target={target}
           anchorRect={anchorRect}
-          currentBinding={binding?.variablePath}
+          currentBinding={boundPath ?? undefined}
           onBind={bind}
           onDetach={detach}
           onClose={closePicker}

@@ -3,7 +3,7 @@ import { Braces } from 'lucide-react';
 import { rgbaToHex, type Paint } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { Input } from '@repo/ui-kit/inputs/Input';
-import type { BindingTarget } from '@repo/engine/variables';
+import { asPureReference, type BindingTarget } from '@repo/engine/variables';
 import {
   useDetachOnEdit,
   useVariablePicker,
@@ -29,6 +29,7 @@ export function ColorInput({
     useVariablePicker(nodeId, target);
 
   const hasBinding = !!(nodeId && target);
+  const boundPath = binding ? asPureReference(binding.source) : null;
 
   function openColorPicker(e: React.MouseEvent) {
     setColorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
@@ -53,12 +54,12 @@ export function ColorInput({
         />
       )}
 
-      {hasBinding && binding ? (
+      {hasBinding && boundPath !== null ? (
         <button
           onClick={openPicker}
           className="flex-1 flex items-center min-w-0 overflow-hidden"
         >
-          <VariableBindingPill path={binding.variablePath} className="max-w-[80px]" />
+          <VariableBindingPill path={boundPath} className="max-w-[80px]" />
         </button>
       ) : (
         <span className="flex-1 text-[11px] text-foreground font-mono truncate">
@@ -66,7 +67,7 @@ export function ColorInput({
         </span>
       )}
 
-      {hasBinding && !binding && (
+      {hasBinding && boundPath === null && (
         <Input.HoverAction onClick={openPicker}>
           <Braces size={10} />
         </Input.HoverAction>
@@ -76,7 +77,7 @@ export function ColorInput({
         <VariablePicker
           target={target}
           anchorRect={anchorRect}
-          currentBinding={binding?.variablePath}
+          currentBinding={boundPath ?? undefined}
           onBind={bind}
           onDetach={detachBinding}
           onClose={closePicker}

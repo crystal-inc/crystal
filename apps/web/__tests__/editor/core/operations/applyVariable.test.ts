@@ -5,6 +5,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { Variable, VariableSet } from '@repo/engine/variables';
+import { asPureReference } from '@repo/engine/variables';
 import { createNode, textSchema } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
@@ -116,7 +117,7 @@ describe('applyVariable — atomic color → fill paint', () => {
 
     const updated = graph.getNode(node.id)!;
     // Binding entry written under the fill key.
-    expect(updated.components.variableBindings?.bindings['fill:fill-A:paint']?.variablePath).toBe(
+    expect(asPureReference(updated.components.valueSources?.sources['fill:fill-A:paint']?.source ?? '')).toBe(
       'brand.primary',
     );
     // Resolved RGBA written to the fill's paint.
@@ -156,7 +157,7 @@ describe('applyVariable — atomic color → fill paint', () => {
     await doc.atomic('remove', () => removeVariable(node.id, ref));
     expect(isVariableApplied(node.id, ref)).toBe(false);
     // Binding component is dropped entirely once the last entry goes.
-    expect(graph.getNode(node.id)!.components.variableBindings).toBeUndefined();
+    expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
   });
 });
 
@@ -191,7 +192,7 @@ describe('applyVariable — typography (composite fanout)', () => {
     await doc.atomic('apply', () => expect(applyVariable(node.id, ref, { variableStore: doc.variableStore })).toBe(true));
 
     const updated = graph.getNode(node.id)!;
-    const bindings = updated.components.variableBindings!.bindings;
+    const sources = updated.components.valueSources!.sources;
     // All 8 text-field keys bound.
     for (const field of [
       'fontFamily',
@@ -203,8 +204,8 @@ describe('applyVariable — typography (composite fanout)', () => {
       'textCase',
       'textDecoration',
     ]) {
-      expect(bindings[`text:${field}`]?.variablePath).toBe('typo.heading');
-      expect(bindings[`text:${field}`]?.subField).toBe(field);
+      expect(asPureReference(sources[`text:${field}`]?.source ?? '')).toBe('typo.heading');
+      expect(sources[`text:${field}`]?.subField).toBe(field);
     }
 
     // Walk the PM JSON to verify resolved values landed in the correct storage layers.
@@ -270,7 +271,7 @@ describe('applyVariable — typography (composite fanout)', () => {
 
     await doc.atomic('remove', () => removeVariable(node.id, ref));
     expect(isVariableApplied(node.id, ref)).toBe(false);
-    expect(graph.getNode(node.id)!.components.variableBindings).toBeUndefined();
+    expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
   });
 });
 
@@ -314,9 +315,9 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
     expect(stroke.paint).toEqual({ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } });
     expect(stroke.width).toBe(4);
 
-    const bindings = graph.getNode(node.id)!.components.variableBindings!.bindings;
-    expect(bindings['stroke:stroke-A:paint']?.variablePath).toBe('border.thick');
-    expect(bindings['stroke:stroke-A:width']?.variablePath).toBe('border.thick');
+    const sources = graph.getNode(node.id)!.components.valueSources!.sources;
+    expect(asPureReference(sources['stroke:stroke-A:paint']?.source ?? '')).toBe('border.thick');
+    expect(asPureReference(sources['stroke:stroke-A:width']?.source ?? '')).toBe('border.thick');
   });
 
   it('canApplyVariable returns false on a node with no strokes', async () => {
@@ -398,11 +399,11 @@ describe('clearBindingAt — atomic single-target detach', () => {
       value: { type: 'color', source: '#000000ff' } as Variable['value'],
     });
     await doc.atomic('apply', () => applyVariable(node.id, { name: 'c.x', type: 'color' }, { variableStore: doc.variableStore }));
-    expect(graph.getNode(node.id)!.components.variableBindings?.bindings['fill:fill-A:paint']).toBeDefined();
+    expect(graph.getNode(node.id)!.components.valueSources?.sources['fill:fill-A:paint']).toBeDefined();
 
     await doc.atomic('clear', () =>
       clearBindingAt(node.id, { kind: 'fill', fillKey: 'fill-A', field: 'paint' }),
     );
-    expect(graph.getNode(node.id)!.components.variableBindings).toBeUndefined();
+    expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
   });
 });

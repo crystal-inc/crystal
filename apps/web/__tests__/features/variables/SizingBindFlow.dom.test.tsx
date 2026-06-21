@@ -46,8 +46,8 @@ describe('binding sizing variable to a node width — full flow', () => {
 
     const stored = page.sceneGraph.getNode(rect.id);
     // Binding entry must exist (proves the binding-write arm fires)
-    expect(stored?.components.variableBindings?.bindings).toMatchObject({
-      'transform:width': { variablePath: 'asd.d' },
+    expect(stored?.components.valueSources?.sources).toMatchObject({
+      'transform:width': { source: '{asd.d}' },
     });
     // And the resolved value must land — the failure mode is W stays at
     // its original value while the binding pill renders.
@@ -88,8 +88,8 @@ describe('binding sizing variable to a node width — full flow', () => {
 
       const stored = page.sceneGraph.getNode(rect.id);
       expect(stored?.components.transform.width).toBe(expectedWidth);
-      expect(stored?.components.variableBindings?.bindings).toMatchObject({
-        'transform:width': { variablePath: 'asd.d' },
+      expect(stored?.components.valueSources?.sources).toMatchObject({
+        'transform:width': { source: '{asd.d}' },
       });
     });
   }

@@ -12,11 +12,11 @@
  */
 import { describe, expect, it, beforeEach } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { propagateValueSources, type WorkspaceDoc } from '@repo/workspace';
 import { createNode } from '@repo/engine/nodes';
+import { asPureReference } from '@repo/engine/variables';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { applyVariable } from '@/features/editor/core/operations/variables/apply';
-import { propagateVariableChange } from '@/features/variables/shared/operations/propagation';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { DIMENSION_CASES } from '@engine-test/variables/_dimensionCases';
 
@@ -48,7 +48,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
 
     const stored = page.sceneGraph.getNode(rect.id);
     expect(stored?.components.cornerRadius?.cornerRadius).toBe(12);
-    expect(stored?.components.variableBindings?.bindings['cornerRadius:all']?.variablePath).toBe('radius.lg');
+    expect(asPureReference(stored?.components.valueSources?.sources['cornerRadius:all']?.source ?? '')).toBe('radius.lg');
   });
 
   it('per-corner bind writes only the targeted corner slot', () => {
@@ -66,7 +66,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
 
     const stored = page.sceneGraph.getNode(rect.id);
     expect(stored?.components.cornerRadius?.cornerRadius).toEqual([12, 0, 0, 0]);
-    expect(stored?.components.variableBindings?.bindings['cornerRadius:topLeft']?.variablePath).toBe('radius.lg');
+    expect(asPureReference(stored?.components.valueSources?.sources['cornerRadius:topLeft']?.source ?? '')).toBe('radius.lg');
   });
 
   it('uniform binding propagates value changes', () => {
@@ -83,7 +83,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
       type: 'borderRadius',
       value: { type: 'borderRadius', source: '24' },
     });
-    propagateVariableChange(doc, new Set(['radius.lg']));
+    propagateValueSources(doc, new Set(['radius.lg']));
 
     expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toBe(24);
   });

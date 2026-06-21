@@ -1,12 +1,14 @@
-import type { VariableBinding } from '@repo/engine/nodes';
+import type { ValueSource } from '@repo/engine/nodes';
 import { bindingTargetKey, type BindingTarget } from '@repo/engine/variables';
 
 /**
- * Get the binding for a specific target on a node.
+ * Get the value-source entry for a specific target on a node. A binding to a
+ * variable is the entry whose `source` is a pure braced reference; recover the
+ * variable path via `asPureReference(entry.source)`.
  */
 export function getBindingForTarget(
-  bindings: Record<string, VariableBinding>,
+  sources: Record<string, ValueSource>,
   target: BindingTarget,
-): VariableBinding | undefined {
-  return bindings[bindingTargetKey(target)];
+): ValueSource | undefined {
+  return sources[bindingTargetKey(target)];
 }

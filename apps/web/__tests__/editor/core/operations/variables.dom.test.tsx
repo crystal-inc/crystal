@@ -152,7 +152,7 @@ describe('variables canonical ops', () => {
 
     // Verify the width binding was written
     const nodeAfterApply = page.sceneGraph.getNode(nodeId)!;
-    expect(hasComponent(nodeAfterApply, 'variableBindings')).toBe(true);
+    expect(hasComponent(nodeAfterApply, 'valueSources')).toBe(true);
 
     // Clear the width binding via the canonical op
     const clearR = await clearVariableBinding({
