@@ -237,24 +237,25 @@ const MAX_BLIT_STRETCH: f32 = 2.0;
 /// span = more, cheaper tiles; 768 is the knee where the giant-tile raster is
 /// bounded without flooding the tile pool.
 ///
-/// INERT AT WORKING ZOOM: the floor is `TILE_SIZE / (MAX_TILE_WORLD_SPAN · dpr)` =
-/// `512/(16384·2) ≈ 0.0156×` at dpr 2 — FAR below the 0.5–2× working-zoom band, so
-/// the clamp never engages at normal working zoom: `clamped_bake_scale` returns the
-/// live scale unchanged and every golden (rendered at scale 1) is byte-identical.
+/// EFFECTIVELY DISABLED — Stage 2 (screen-anchored bake). The floor is
+/// `TILE_SIZE / (MAX_TILE_WORLD_SPAN · dpr)` = `512/(1048576·2) ≈ 0.00024×` at dpr 2,
+/// i.e. ~4000× zoom-out, so the clamp NEVER engages in any realistic session:
+/// `clamped_bake_scale` returns the live scale → every tile bakes at the LIVE scale
+/// (screen-anchored sizing, like Penpot's `512/scale`).
 ///
-/// SIZED FOR THE ZOOM-OUT TILE COUNT (the "tiles disappearing" report), not per-tile
-/// paint. A tile baked at the clamped (higher-than-live) scale appears SHRUNK on
-/// screen, so covering the live screen needs `bake_scale/live_scale` MORE tiles per
-/// axis. At ~114× zoom-out the old 768/2048 floors made that ratio ~71 → ~5000 tiles
-/// to fill ONE screen — they could never bake in time, so the screen stayed BLANK.
-/// 16384 pushes the floor to 0.0156 so the clamp only engages past ~64× zoom-out;
-/// across the whole realistic range (≤ ~64×) tiles bake at ~the live scale (a
-/// screen's worth, ~16–40 tiles) and fill in 1–2 frames. The bigger world span does
-/// NOT raise TOTAL paint cost (same shapes, fewer-but-larger tiles; far-zoom LOD
-/// greeks / sub-pixel-culls them) — it trades a possible brief monster-tile bake
-/// stutter at deep zoom-out for NO blanking (a stutter beats a gap). True
-/// screen-anchored tiles (Stage 2) remove the clamp entirely.
-const MAX_TILE_WORLD_SPAN: f32 = 16384.0;
+/// WHY (the "tiles disappearing" root cause): a tile baked at the clamped
+/// (higher-than-live) scale appears SHRUNK on screen, so covering the live screen
+/// needs `bake_scale/live_scale` MORE tiles per axis — at ~114× zoom-out the old
+/// 768/2048/16384 floors made that ratio reach ~71 → THOUSANDS of tiles to fill ONE
+/// screen → they could never bake in time → the screen stayed BLANK. Baking at the
+/// LIVE scale keeps the visible count CONSTANT (~a screen's worth, ~16–40 tiles) at
+/// ANY zoom. The bigger world span does NOT raise TOTAL paint cost — the SAME shapes
+/// are painted, spread over fewer-but-larger tiles, and far-zoom LOD (8c.2 sub-pixel
+/// skip, Penpot's `MIN_VISIBLE_SIZE`) culls the tiny ones. The screen is always
+/// tiled into ~16 budgetable bakes, so there is no single scene-spanning "monster
+/// tile" (the original B3 fear) — the work spreads + LOD-culls. The tiny residual
+/// floor (4000×) only guards a degenerate sub-pixel scale.
+const MAX_TILE_WORLD_SPAN: f32 = 1_048_576.0;
 
 /// The BAKE scale clamped so a tile cell spans at most `MAX_TILE_WORLD_SPAN` world
 /// units (B3). A tile spans `TILE_SIZE / (scale·dpr)` world units, so the floor is
@@ -4672,21 +4673,18 @@ mod culling_tests {
         }
     }
 
-    /// At an extreme zoom-OUT the bake scale CLAMPS above the live scale, so the
-    /// bake factor exceeds the live factor. `bake_space_viewport` must rescale the
-    /// surface span (× bake/live) so the visible tile range still covers the WHOLE
-    /// live screen. Regression guard for the "tiles render in only a top-left part
-    /// of the screen at max zoom-out" bug: each live-screen corner — mapped
-    /// screen→world via the LIVE factor, world→tile via the BAKE factor (exactly the
-    /// compose blit's mapping) — must fall inside the visible range.
+    /// Stage 2: the bake scale = the LIVE scale (clamp effectively disabled), so a
+    /// zoom-out bakes ~a screen's worth of tiles at the live factor and the visible
+    /// tile range must cover the WHOLE live screen. Regression guard for the "tiles
+    /// render in only a top-left part of the screen at max zoom-out" bug: each
+    /// live-screen corner — mapped screen→world→tile at the live factor — must fall
+    /// inside the visible range. (Pre-Stage-2 this exercised the clamp; now bake ==
+    /// live, so `bake_space_viewport` is the identity and the check is direct.)
     #[test]
-    fn visible_range_covers_the_screen_at_a_clamped_zoom_out() {
-        // All below the dpr-1 floor (512/16384 = 0.03125) so the clamp engages — the
-        // regime where a bake tile is shrunk on screen and the visible range must be
-        // scaled up to still cover the live screen.
+    fn visible_range_covers_the_screen_at_a_zoom_out() {
         for &scale in &[0.008f32, 0.015, 0.025] {
             let bake_scale = clamped_bake_scale(scale, 1.0);
-            assert!(bake_scale > scale, "scale {scale} must clamp (the bug's regime)");
+            assert_eq!(bake_scale, scale, "clamp is disabled — bake at the live scale");
             for &(tx, ty) in &[(0.0f32, 0.0f32), (-3000.0, -1500.0), (1500.0, 900.0)] {
                 let live = vp(scale, tx, ty);
                 let bake_vp = bake_space_viewport(&live, bake_scale);
