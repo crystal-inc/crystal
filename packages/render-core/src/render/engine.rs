@@ -1617,6 +1617,28 @@ impl RenderState {
                         dirty.insert(bt);
                     }
                 }
+                // STALE-FACTOR RE-BAKE (the "blank until I pan after a zoom" bug). A
+                // tile is "cached" for the schedule ONLY if it was baked at the
+                // CURRENT bake factor. When `start_settle_reindex` advances
+                // `bake_scale` to the settled live scale, the OLD-factor textures live
+                // at the SAME (col,row) keys (near the origin the device-tile keys
+                // collide across scales), so a plain `textures.contains` would mistake
+                // them for fresh: the schedule would SKIP them, `blank_visible` would
+                // falsely read 0, and the post-paint ghost-prune (which drops every
+                // wrong-factor texture) would then leave HOLES the frame never
+                // re-bakes — the frame already drained to `Full`, so the loop sleeps
+                // and the holes persist until the next viewport event (a pan). Treat a
+                // wrong-factor tile as needing a re-bake here; the stale texture stays
+                // in `cached_snapshot` below for the stretch-blit, so the region is
+                // never blank DURING the re-bake — it just sharpens to the new scale.
+                let current_bake_factor = bake_vp.factor();
+                let bake_factors_ref = &state.bake_factors;
+                let is_stale_factor = |tile: Tile| -> bool {
+                    bake_factors_ref
+                        .get(&tile)
+                        .map(|&bf| (bf - current_bake_factor).abs() > 1e-3)
+                        .unwrap_or(false)
+                };
                 // BLANK-ON-SCREEN metric (dev-tools): visible tiles with NO cached
                 // texture at frame start are gaps the user actually SEES until this
                 // frame paints them. Persistently > 0 (especially on a wake after a
@@ -1628,6 +1650,12 @@ impl RenderState {
                     if !state.textures.contains(tile) {
                         dirty.insert(tile);
                         blank_visible += 1;
+                    } else if is_stale_factor(tile) {
+                        // Cached but at a stale scale (a settle just advanced
+                        // `bake_scale`). Re-bake at the current factor. NOT counted as
+                        // blank: the stale texture still blits (stretched) this frame,
+                        // so the user sees content, not a gap.
+                        dirty.insert(tile);
                     }
                 }
                 crate::metrics::with_metrics(|m| m.blank_visible_tiles = blank_visible);
@@ -1640,7 +1668,7 @@ impl RenderState {
                 // the margin fills only with spare budget (typically at rest / slow
                 // pan), never stealing a frame from the visible region.
                 for tile in interest.tiles() {
-                    if !state.textures.contains(tile) {
+                    if !state.textures.contains(tile) || is_stale_factor(tile) {
                         dirty.insert(tile);
                     }
                 }

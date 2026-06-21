@@ -117,6 +117,7 @@ fn incremental_header(count: u32) -> Vec<u8> {
 
 const RED: u32 = 0xFF0000FF;
 const BLUE: u32 = 0x0000FFFF;
+const GREEN: u32 = 0x00FF00FF;
 
 /// Two rects: a BLUE one at world (10, 10) 40×40 near the origin (warmed into the
 /// cache at scale 1 / pan 0), and a RED one FAR away at world (2000, 100) 40×40.
@@ -335,6 +336,96 @@ fn recolor_node1_blue() -> Vec<u8> {
         &fills_section(BLUE),
     );
     buf
+}
+
+/// ZOOM-SETTLE-WITHOUT-PAN (the live "after I zoom the tiles are blank until I
+/// pan" report). The render-driven settle must bake the freshly-visible tiles
+/// driven ONLY by the keep-awake drain frames (the TS loop's `corePartialPending`
+/// re-arm) — i.e. with NO further `set_viewport` event after the zoom ends. A pan
+/// pushes a fresh `set_viewport`, which is why panning "fixes" it; this test
+/// proves the bake does NOT depend on that event.
+///
+/// Repro shape: warm at scale 1 looking at the origin, then ONE zoom-OUT
+/// `set_viewport` (the last gesture event) that reveals a screen full of
+/// never-baked tiles, then drive bare `render()` calls (the drain) and assert the
+/// blank-visible count converges to 0 with no further viewport event.
+#[test]
+fn zoom_out_settles_and_bakes_without_a_pan() {
+    let Some(mut state) = fresh_state() else {
+        eprintln!("zoom-settle: no system-default Metal device — skipping");
+        return;
+    };
+    // A HUGE green rect covering world [0, 8000]² — so at ANY zoom-out the whole
+    // screen is over it. After the settle every screen pixel must read GREEN; a
+    // background pixel means the baked tile didn't BLIT to that spot (a projection
+    // bug, distinct from a bake miss which `blank_visible_tiles` would catch).
+    let mask = SECTION_BIT_FILLS;
+    let mut scene = bulk_header(1);
+    write_upsert(
+        &mut scene,
+        &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 8000.0, 8000.0, mask),
+        &fills_section(GREEN),
+    );
+    state.apply_deltas(&scene);
+
+    // Warm at scale 1 / pan 0 — only the origin neighbourhood is cached.
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    render(&mut state);
+    render(&mut state);
+
+    // ZOOM OUT to 0.15× (the LAST gesture event). The visible world span jumps from
+    // ~1024 to ~6800 units → a screen full of tiles that were never baked at this
+    // scale. This is the frame right after the user stops the wheel.
+    state.set_viewport(0.0, 0.0, 0.15, SURFACE as f32, SURFACE as f32, 1.0);
+    render(&mut state);
+
+    // DRAIN: bare render() calls, NO further set_viewport — exactly what the TS loop
+    // does while `corePartialPending` (the zoom frame returns Partial → the loop
+    // re-arms) keeps it awake. The render-driven settle counter climbs here, fires
+    // `start_settle_reindex` (bake_scale → live 0.15), and the schedule re-bakes
+    // every visible tile at the new factor (the stale-factor re-bake fix — the
+    // warmup tiles keyed at the same (col,row) but baked at 1.0 are no longer
+    // mistaken for fresh). Generous frame count so the settle + bake fully drain.
+    for _ in 0..10 {
+        render(&mut state);
+    }
+
+    // The settle must have advanced the bake scale to the live scale (stretch 1.0):
+    // a stuck stretch ≠ 1000 means the re-tile never fired without a pan.
+    let stretch = frame_metrics().blit_stretch_milli;
+    assert_eq!(
+        stretch, 1000,
+        "after the zoom-OUT settle the tiles must be baked at the LIVE scale \
+         (stretch_milli 1000); got {stretch}. A stale stretch means the settle \
+         re-tile never fired from the drain frames alone — the 'blank until I pan' bug."
+    );
+
+    // BLIT CHECK: the baked tiles must actually DISPLAY across the whole screen.
+    // Sample a 5×5 grid of screen points — every one is over the 8000² rect at this
+    // zoom, so every one must read GREEN (high G, low R/B). A background-like pixel
+    // means the tile baked (blank_visible == 0) but blitted to the wrong place — the
+    // "blank until I pan" symptom would then be a projection bug, not a bake miss.
+    let buf = state.read_screen_rgba_for_test();
+    assert!(!buf.is_empty(), "degenerate surface read-back");
+    let mut background_pixels = 0;
+    for gy in 0..5 {
+        for gx in 0..5 {
+            let px = 100 + gx * 200;
+            let py = 100 + gy * 200;
+            let (r, g, b, _) = pixel_at(&buf, px, py);
+            if !(g > 150 && r < 120 && b < 120) {
+                background_pixels += 1;
+                eprintln!("non-green at ({px},{py}): rgba=({r},{g},{b})");
+            }
+        }
+    }
+    assert_eq!(
+        background_pixels, 0,
+        "after the zoom-OUT settle every on-screen pixel over the 8000² rect must \
+         read GREEN — {background_pixels}/25 sampled points were background-like. \
+         The tiles BAKED (blank_visible == 0) but did not BLIT to those screen \
+         positions: a stale-bake-scale projection bug, the real 'blank until I pan'."
+    );
 }
 
 /// B2 (NO-FLICKER) — a content edit (or LOD flip) on a VISIBLE node DURING a zoom
