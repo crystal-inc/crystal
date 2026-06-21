@@ -1,0 +1,166 @@
+/**
+ * Re-resolve bound node properties when variables or modes change.
+ *
+ * A node carries a `valueSources.sources` bag: each entry maps a targetKey
+ * (e.g. `"transform:width"`, `"text:fontSize"`) to a `ValueSource`
+ * (`{ source, subField?, modifier? }`). The source string may reference 0..n
+ * variables; when those variables (or the active mode) change we walk every
+ * affected node and re-run `resolveAndWriteSource` per entry so the cached
+ * component value tracks the new resolution.
+ *
+ * This is pure doc / index / store / graph orchestration — no React, no editor
+ * state. It lives in `@repo/workspace` because it composes the
+ * `ValueSourceIndex`, the `VariableStore`, and each page's `SceneGraph` write
+ * path, all of which are workspace-owned.
+ *
+ * The inner resolve uses the engine's direct, unit-faithful
+ * `resolveAndWriteSource` (atomic path keeps the literal's unit until the
+ * single narrow inside `writeResolvedValue`; composite path picks `subField`).
+ */
+
+import type { SceneGraph } from '@repo/engine/scene';
+import type { VariableStore } from '@repo/engine/variables';
+import {
+  parseBindingTargetKey,
+  resolveAndWriteSource,
+  asPureReference,
+  type Variable,
+} from '@repo/engine/variables';
+import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+
+/**
+ * Re-resolve every node whose value sources reference one of `changedPaths`.
+ *
+ * Collects affected nodes per page via the value-source index, then re-runs
+ * each affected node's value sources inside a single `batchUpdate` per page
+ * (one shadow rebuild). No-op for pages or nodes that have been removed since
+ * the index was populated.
+ */
+export function propagateValueSources(
+  doc: WorkspaceDoc,
+  changedPaths: Set<string>,
+): void {
+  const { variableStore, valueSourceIndex } = doc;
+
+  // Collect affected nodes per page.
+  const nodesToUpdate = new Map<string, Set<string>>();
+  for (const path of changedPaths) {
+    for (const ref of valueSourceIndex.getNodesForVariable(path)) {
+      let set = nodesToUpdate.get(ref.pageId);
+      if (!set) {
+        set = new Set();
+        nodesToUpdate.set(ref.pageId, set);
+      }
+      set.add(ref.nodeId);
+    }
+  }
+
+  for (const [pageId, nodeIds] of nodesToUpdate) {
+    const page = doc.getPage(pageId);
+    if (!page) continue;
+    page.sceneGraph.batchUpdate(() => {
+      for (const nodeId of nodeIds) {
+        resolveAndWriteNode(variableStore, page.sceneGraph, nodeId);
+      }
+    });
+  }
+}
+
+/**
+ * Re-resolve every value source on every page. Use after a mode switch, where
+ * any bound node may resolve differently even though no individual variable
+ * path was edited.
+ */
+export function propagateAllValueSources(doc: WorkspaceDoc): void {
+  const { variableStore } = doc;
+  for (const page of doc.getPages()) {
+    const boundNodeIds: string[] = [];
+    for (const [, node] of page.sceneGraph.getAllNodes()) {
+      if (node.components.valueSources) {
+        boundNodeIds.push(node.id);
+      }
+    }
+    if (boundNodeIds.length === 0) continue;
+    page.sceneGraph.batchUpdate(() => {
+      for (const nodeId of boundNodeIds) {
+        resolveAndWriteNode(variableStore, page.sceneGraph, nodeId);
+      }
+    });
+  }
+}
+
+/**
+ * Walk up from `nodeId` through the graph and merge every ancestor's
+ * `variableModeOverrides.overrides` map (nearest ancestor wins per
+ * collection). Returns `null` when no ancestor has overrides — callers
+ * should fall back to the global flat context in that case.
+ *
+ * Ported verbatim from the apps/web propagation helper — the
+ * `variableModeOverrides` component is unchanged.
+ */
+function collectModeOverrides(graph: SceneGraph, nodeId: string): Record<string, string> | null {
+  let merged: Record<string, string> | null = null;
+  let currentId: string | null = nodeId;
+  while (currentId) {
+    const node = graph.getNode(currentId);
+    if (!node) break;
+    const ov = node.components.variableModeOverrides?.overrides;
+    if (ov) {
+      if (!merged) merged = {};
+      // Nearest wins: only set keys not already present from a closer ancestor.
+      for (const [collectionId, modeId] of Object.entries(ov)) {
+        if (!(collectionId in merged)) merged[collectionId] = modeId;
+      }
+    }
+    currentId = node.parentId;
+  }
+  return merged;
+}
+
+function resolveAndWriteNode(
+  store: VariableStore,
+  graph: SceneGraph,
+  nodeId: string,
+): void {
+  const node = graph.getNode(nodeId);
+  if (!node || !node.components.valueSources) return;
+
+  // If any ancestor (or this node) carries `variableModeOverrides`, resolve
+  // with a per-node context that layers those overrides over the global
+  // active modes. Otherwise the cheap cached global context is fine.
+  const overrides = collectModeOverrides(graph, nodeId);
+  let context: ReadonlyMap<string, Variable>;
+  let enabledPaths: ReadonlySet<string>;
+  if (overrides) {
+    const scoped = store.getContextWithOverrides(overrides);
+    context = scoped.flatContext;
+    enabledPaths = scoped.enabledPaths;
+  } else {
+    context = store.getFlatContext();
+    enabledPaths = store.getEnabledPaths();
+  }
+  const baseFontSize = store.getBaseFontSize();
+
+  for (const [key, entry] of Object.entries(node.components.valueSources.sources)) {
+    // Preserve the original `enabledPaths` write-gate for direct bindings: a
+    // source that is a *pure reference* to a path coming from a `'source'`-status
+    // set is referenceable-but-not-applicable, and must not clobber the node's
+    // component value. Non-pure sources (literals, expressions) are resolved
+    // directly against `context` — the engine's `resolveAndWriteSource` returns
+    // false on its own when they can't resolve.
+    const pureRef = asPureReference(entry.source);
+    if (pureRef !== null && !enabledPaths.has(pureRef)) continue;
+
+    const target = parseBindingTargetKey(key);
+    resolveAndWriteSource(
+      graph,
+      nodeId,
+      target,
+      entry.source,
+      context,
+      baseFontSize,
+      entry.modifier,
+      entry.subField,
+    );
+  }
+}
