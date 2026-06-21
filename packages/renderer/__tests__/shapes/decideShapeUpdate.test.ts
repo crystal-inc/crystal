@@ -83,7 +83,7 @@ describe('decideShapeUpdate', () => {
   it('safe-by-default: an unknown visual component forces geometry', () => {
     // Deny-list design: any key not explicitly transform/appearance/effects
     // redraws. Guards against a future component silently skipping its rebuild.
-    const d = decideShapeUpdate(touched('variableBindings'), wh(100, 50), wh(100, 50));
+    const d = decideShapeUpdate(touched('valueSources'), wh(100, 50), wh(100, 50));
     expect(d.geometry).toBe(true);
   });
 

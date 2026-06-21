@@ -31,6 +31,29 @@ import type {
   ApplyVariableInput,
   ClearBindingInput,
   ConvertNodeTypeInput,
+  RemoveNodeInput,
+  ReorderChildrenInput,
+  UpdateComponentInput,
+  InsertCollectionItemInput,
+  UpdateCollectionItemInput,
+  RemoveCollectionItemInput,
+  SetTextContentInput,
+  MoveSelectionInput,
+  RenameSelectionInput,
+  AlignSelectionInput,
+  DistributeSelectionInput,
+  DuplicateNodesInput,
+  ApplyTextMarkInput,
+  ApplyParagraphAttrInput,
+  ApplyListKindInput,
+  WrapVariantInComponentSetInput,
+  CreateVariableSetInput,
+  SetVariableInput,
+  RemoveVariableInput,
+  RenameVariableInput,
+  CreateVariableCollectionInput,
+  AddVariableModeInput,
+  SetActiveVariableModeInput,
 } from '../operations';
 import type { UserId } from '@repo/workspace';
 
@@ -87,6 +110,16 @@ export interface WorkspaceReads {
   getSiblings(id: NodeId): Promise<BaseNode[]>;
   getDescendants(id: NodeId): Promise<BaseNode[]>;
   getAncestors(id: NodeId): Promise<BaseNode[]>;
+  /**
+   * World-space RENDERED bounds of a node: the node's transform x/y with the
+   * RENDERED width/height. For `autoResize: 'fixed'` text whose content
+   * overflows its fixed box, width/height report the measured content extent
+   * (which the transform — pinned to the fixed box — can't reveal). For every
+   * other node, and when no renderer is mounted, this falls back to the raw
+   * transform bounds. Read-only — never writes back to the graph. Returns
+   * `null` when the node doesn't exist.
+   */
+  getRenderedBounds(id: NodeId): Promise<Bounds | null>;
   getVariables(setId?: string): Promise<VariableView[]>;
   getVariable(setId: string, path: string): Promise<VariableView | null>;
   getModes(): Promise<ModeView[]>;
@@ -99,6 +132,31 @@ export interface WorkspaceReads {
   getPages(): Promise<PageMeta[]>;
   getTheme(): Promise<'light' | 'dark'>;
   getWorkspaceMeta(): Promise<WorkspaceMeta>;
+}
+
+/** Metadata for one saved sample — a top-level frame-clone on the hidden samples page. */
+export interface SavedSampleMeta {
+  /** The clone root's node id on the samples page. */
+  id: string;
+  /** Display name (the original frame's name at save time). */
+  name: string;
+}
+
+/**
+ * Save / list / delete / replay-instantiate design samples. Backed by a hidden
+ * `__samples__` page in the doc (lossless `deepCloneSubtree`, persists via Yjs).
+ */
+export interface WorkspaceSavedSamples {
+  /** Clone the selected subtree onto the samples page. Returns its meta, or
+   *  null if `selectedId` doesn't exist on the active page. */
+  save(selectedId: string): Promise<SavedSampleMeta | null>;
+  /** List saved samples (the samples page's top-level frames). */
+  list(): Promise<SavedSampleMeta[]>;
+  /** Remove a saved sample (recursive). */
+  delete(id: string): Promise<void>;
+  /** Clone a saved sample onto the ACTIVE page at its original position.
+   *  Returns the new active-page root id, or null if the sample is missing. */
+  instantiate(id: string): Promise<string | null>;
 }
 
 // ── Awareness (keyed presence, generic) ─────────────────────────
@@ -132,6 +190,29 @@ export interface WorkspaceActions {
   clearVariableBinding(input: ClearBindingInput): Promise<OperationResult>;
   unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>>;
   convertNodeType(input: ConvertNodeTypeInput): Promise<OperationResult>;
+  removeNode(input: RemoveNodeInput): Promise<OperationResult>;
+  reorderChildren(input: ReorderChildrenInput): Promise<OperationResult>;
+  updateComponent(input: UpdateComponentInput): Promise<OperationResult>;
+  insertCollectionItem(input: InsertCollectionItemInput): Promise<OperationResult>;
+  updateCollectionItem(input: UpdateCollectionItemInput): Promise<OperationResult>;
+  removeCollectionItem(input: RemoveCollectionItemInput): Promise<OperationResult>;
+  setTextContent(input: SetTextContentInput): Promise<OperationResult>;
+  moveSelection(input: MoveSelectionInput): Promise<OperationResult>;
+  renameSelection(input: RenameSelectionInput): Promise<OperationResult>;
+  alignSelection(input: AlignSelectionInput): Promise<OperationResult>;
+  distributeSelection(input: DistributeSelectionInput): Promise<OperationResult>;
+  duplicateNodes(input: DuplicateNodesInput): Promise<OperationResult<{ rootIds: string[] }>>;
+  applyTextMark(input: ApplyTextMarkInput): Promise<OperationResult>;
+  applyParagraphAttr(input: ApplyParagraphAttrInput): Promise<OperationResult>;
+  applyListKind(input: ApplyListKindInput): Promise<OperationResult>;
+  wrapVariantInComponentSet(input: WrapVariantInComponentSetInput): Promise<OperationResult<{ setId: NodeId }>>;
+  createVariableSet(input: CreateVariableSetInput): Promise<OperationResult>;
+  setVariable(input: SetVariableInput): Promise<OperationResult>;
+  removeVariable(input: RemoveVariableInput): Promise<OperationResult>;
+  renameVariable(input: RenameVariableInput): Promise<OperationResult>;
+  createVariableCollection(input: CreateVariableCollectionInput): Promise<OperationResult>;
+  addVariableMode(input: AddVariableModeInput): Promise<OperationResult>;
+  setActiveVariableMode(input: SetActiveVariableModeInput): Promise<OperationResult>;
   dispatch(op: Operation): Promise<OperationResult>;
 }
 
@@ -139,6 +220,14 @@ export interface WorkspaceActions {
 export interface FocusBoundsOptions extends FitBoundsOptions {
   /** Animation duration in milliseconds; default 200. */
   durationMs?: number;
+}
+
+export interface SnapshotOptions {
+  /** Extract resolution multiplier; default 1 (a critique needs no DPR). */
+  resolution?: number;
+  format?: 'png' | 'jpg' | 'webp';
+  /** 0–1 for lossy formats. */
+  quality?: number;
 }
 
 export interface WorkspaceControls {
@@ -149,6 +238,32 @@ export interface WorkspaceControls {
    * Session-state — not persisted, not collaborative.
    */
   focusBounds(bounds: Bounds, options?: FocusBoundsOptions): void;
+  /**
+   * Capture a node's rendered subtree (e.g. a screen frame) as an image data
+   * URL via the renderer. Resolves `null` when no renderer is mounted (headless)
+   * or the node isn't rendered on the active page. OPTIONAL — surfaces without a
+   * live renderer (test stubs) omit it; callers degrade gracefully. Used by AI
+   * vision features.
+   */
+  snapshot?(nodeId: string, options?: SnapshotOptions): Promise<string | null>;
+  /**
+   * Force-load and wait for every font the active page's text uses to be baked
+   * into the renderer's MSDF atlas, so text paints its REAL font immediately
+   * instead of racing the async load/bake (which can flash blank or fall back).
+   * Resolves when all used fonts are ready OR `timeoutMs` elapses (whichever
+   * first) — callers proceed regardless so a stuck/unavailable font never hangs
+   * the flow. OPTIONAL — headless/test surfaces omit it. Used by the AI replay
+   * to prewarm fonts during the phase-1 pulse before revealing text.
+   */
+  awaitFontsReady?(options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<void>;
+  /**
+   * Report whether a generation is in progress (an agent run or a sample
+   * replay), so the host can show its generation indicator for the WHOLE run —
+   * from the first call with `true` until the matching `false`. Session-state,
+   * per-user. OPTIONAL — headless/test surfaces omit it; callers invoke it
+   * defensively (`controls.setGenerating?.(true)`).
+   */
+  setGenerating?(on: boolean): void;
 }
 
 // ── The full surface ─────────────────────────────────────────────
@@ -158,6 +273,20 @@ export interface WorkspaceSurface {
   awareness: WorkspaceAwareness;
   actions: WorkspaceActions;
   controls: WorkspaceControls;
+  savedSamples: WorkspaceSavedSamples;
   transact<T>(label: string, fn: (actions: WorkspaceActions) => Promise<T>): Promise<T>;
+  /**
+   * Run an async write that should NOT appear in the undo stack — the
+   * untracked counterpart of `transact`. Used for transient scaffolding
+   * (e.g. offscreen thumbnail-capture clones) that mutates the scene but must
+   * never pollute the user's history.
+   *
+   * CONSTRAINT: must NOT overlap an in-flight `transact` — they share the
+   * document origin, so a tracked write landing during an open ephemeral
+   * window would be silently dropped from undo history. Intended for
+   * self-contained transient work that doesn't run concurrently with
+   * user-driven actions.
+   */
+  ephemeral<T>(fn: (actions: WorkspaceActions) => Promise<T>): Promise<T>;
   signal: AbortSignal;
 }

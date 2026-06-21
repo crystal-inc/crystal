@@ -63,4 +63,51 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     }
     return queue.enqueue(() => runAtomic(label, fn));
   };
+
+  // --- ephemeral (async, untracked) -----------------------------------------
+  // The async counterpart of `doc.ephemeralTransact`. SceneGraph mutations
+  // route through `transact(ydoc, workspaceDoc, …)` — i.e. the WorkspaceDoc
+  // instance is the (single) tracked origin. To make an entire ASYNC body
+  // untracked we can't keep one Yjs transaction open across `await`s; instead
+  // we drop the WorkspaceDoc from `Y.UndoManager.trackedOrigins` for the
+  // duration of the call, so every write inside (sync slice or post-await) is
+  // ignored by the manager. A depth counter keeps overlapping ephemerals
+  // (ephemeral bypasses the ActionQueue, so concurrency is possible) from
+  // re-tracking the origin while another is still in flight.
+  let ephemeralDepth = 0;
+
+  async function runEphemeral<T>(fn: () => T | Promise<T>): Promise<T> {
+    if (ephemeralDepth === 0) {
+      // Dev-only NON-FATAL warning: `atomic` writes route through the SAME
+      // WorkspaceDoc origin that ephemeral removes from trackedOrigins. If an
+      // atomic write lands during this open ephemeral window, it silently
+      // misses the undo stack. Warn (don't throw — a stray overlap must not
+      // break generation) so the hazard is at least visible in dev.
+      if (
+        activeAtomic !== null &&
+        typeof process !== 'undefined' &&
+        process.env.NODE_ENV !== 'production'
+      ) {
+        console.warn(
+          '[workspace] ephemeral() started while an atomic is in flight — its writes may be dropped from undo history',
+        );
+      }
+      doc.undo.removeTrackedOrigin(doc);
+    }
+    ephemeralDepth += 1;
+    try {
+      return await Promise.resolve(fn());
+    } finally {
+      ephemeralDepth -= 1;
+      if (ephemeralDepth === 0) {
+        // Re-arm tracking and force a coalesce boundary so the next tracked
+        // write opens its own stack item rather than merging (via the 500ms
+        // captureTimeout) with anything that landed during the ephemeral.
+        doc.undo.addTrackedOrigin(doc);
+        doc.undo.stopCapturing();
+      }
+    }
+  }
+
+  doc.ephemeral = <T>(fn: () => T | Promise<T>): Promise<T> => runEphemeral(fn);
 }
