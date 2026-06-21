@@ -11,6 +11,16 @@ import {
 import { applyMarkToYFragment, applyParagraphAttrToYFragment } from '../../nodes/text/markOps';
 import type { LineHeightValue, LetterSpacingValue } from '../../nodes/text/schema';
 import { TEXT_FIELD_SCHEMA, type UnitKind } from './textFields';
+import {
+  resolveTokenSource,
+  resolveFromContext,
+  resolvedValueToParsedLiteral,
+} from '../resolution/references';
+import { makeEvalContext } from '../resolution/context';
+import { applyColorModifier } from '../resolution/modifier';
+import { asPureReference } from '../source/references';
+import { expectedTypeForTarget } from './scoping';
+import type { Variable, VariableType, ColorModifier, ResolvedValue } from '../types';
 
 /**
  * Convert a parsed literal into the tagged-union shape the text-mark schema
@@ -252,4 +262,58 @@ export function writeResolvedValue(
       // future implementation without crashing existing flows.
       break;
   }
+}
+
+/**
+ * Resolve ONE value source for a target and write the resolved value into the
+ * component.
+ *
+ * Two paths:
+ *  - Atomic (no `subField`): direct, unit-faithful — `resolveTokenSource` keeps
+ *    the literal's unit until the single narrow inside `writeResolvedValue`, so
+ *    tagged-unit fields (lineHeight `120%`) stay faithful, and reference-free
+ *    arithmetic / unit literals resolve directly.
+ *  - Composite (`subField` set): unchanged from today — resolve the WHOLE
+ *    composite token, pick `record[subField]`, wrap via
+ *    `resolvedValueToParsedLiteral`, write.
+ *
+ * Returns false (writes nothing) when the source can't be resolved.
+ */
+export function resolveAndWriteSource(
+  graph: SceneGraphLike,
+  nodeId: string,
+  target: BindingTarget,
+  source: string,
+  context: ReadonlyMap<string, Variable>,
+  baseFontSize = 16,
+  modifier?: ColorModifier,
+  subField?: string,
+): boolean {
+  if (subField) {
+    const path = asPureReference(source);
+    if (!path) return false;
+    const resolved = resolveFromContext(path, context);
+    if (!resolved || typeof resolved !== 'object' || Array.isArray(resolved)) return false;
+    const part = (resolved as unknown as Record<string, unknown>)[subField];
+    if (part === undefined) return false;
+    const literal = resolvedValueToParsedLiteral(part as ResolvedValue);
+    if (!literal) return false;
+    writeResolvedValue(graph, nodeId, target, literal, baseFontSize, path);
+    return true;
+  }
+
+  const type = expectedTypeForTarget(target) as VariableType;
+  const ctx = makeEvalContext(context, new Set());
+  const res = resolveTokenSource(source, type, ctx);
+  if (!res.ok) return false;
+
+  let literal = res.literal;
+  if (modifier && literal.type === 'color') {
+    const modified = applyColorModifier(literal.rgba, modifier, ctx);
+    if (!modified) return false;
+    literal = { type: 'color', rgba: modified };
+  }
+
+  writeResolvedValue(graph, nodeId, target, literal, baseFontSize, asPureReference(source));
+  return true;
 }
