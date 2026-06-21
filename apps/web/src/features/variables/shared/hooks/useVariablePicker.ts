@@ -3,7 +3,7 @@ import type { BindingTarget, VariableType } from '@repo/engine/variables';
 import { applyVariable, clearBindingAt } from '@/features/editor/core/operations/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useNodeVariableBindings } from './useNodeVariableBindings';
-import { getBindingForTarget } from '../domain/bindings';
+import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 
 /**
  * State machine shared by every input that surfaces a `{variable}` pill +

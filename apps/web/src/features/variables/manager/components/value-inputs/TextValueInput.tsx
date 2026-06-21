@@ -1,7 +1,7 @@
 import type { AnyVariableValue, VariableType } from '@repo/engine/variables';
 import { VariableAutocomplete } from '@/features/variables/shared/components/VariableAutocomplete';
 import { useSyncedText } from '@/features/variables/shared/hooks';
-import { variableValueToSourceText } from '@/features/variables/shared/domain/format';
+import { variableValueToSourceText } from '@/features/editor/core/values/resolve/format';
 
 /** All numeric-resolving types -- shown as autocomplete suggestions in number inputs. */
 const NUMERIC_TYPES: VariableType[] = ['number', 'dimension', 'opacity', 'fontWeight'];

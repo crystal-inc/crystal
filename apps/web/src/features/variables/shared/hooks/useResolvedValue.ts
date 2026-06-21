@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { AnyVariableValue } from '@repo/engine/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useVariableVersion } from './useVariables';
-import { resolveToDisplay, type ResolveResult } from '../domain/resolve';
+import { resolveToDisplay, type ResolveResult } from '@/features/editor/core/values/resolve/resolveSourceForDisplay';
 
 /**
  * Resolves an AnyVariableValue against the current flat context. Returns `null` for

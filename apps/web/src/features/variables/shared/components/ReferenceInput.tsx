@@ -3,7 +3,7 @@ import { useVariableSets } from '../hooks';
 import { Braces } from 'lucide-react';
 import type { VariableType } from '@repo/engine/variables';
 import { MAX_AUTOCOMPLETE_SUGGESTIONS } from './VariableAutocomplete';
-import { filterVariables } from '../domain/filter';
+import { filterVariables } from '@/features/editor/core/values/autocomplete/filterTokens';
 
 interface ReferenceInputProps {
   /** Current reference path, or null if in raw mode */
