@@ -24,6 +24,12 @@ interface ValueSourceInputProps {
   excludePath?: string;
   className?: string;
   placeholder?: string;
+  /** Accessible name for the input — forwarded to the `<input aria-label>`. */
+  ariaLabel?: string;
+  /** Fired when the input gains focus (after the dropdown bookkeeping). Lets a
+   * parent seed the editable draft on focus (e.g. swap a displayed px number
+   * for its source string). */
+  onFocus?: () => void;
 }
 
 
@@ -47,6 +53,8 @@ export function ValueSourceInput({
   excludePath,
   className,
   placeholder,
+  ariaLabel,
+  onFocus,
 }: ValueSourceInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -99,6 +107,7 @@ export function ValueSourceInput({
   function handleFocus() {
     closeAfterBlur.cancel();
     setShowSuggestions(extractPartialRef(text) !== null);
+    onFocus?.();
   }
 
   function handleBlur() {
@@ -117,6 +126,7 @@ export function ValueSourceInput({
         className={className}
         value={text}
         placeholder={placeholder}
+        aria-label={ariaLabel}
         onChange={(e) => handleChange(e.target.value)}
         onFocus={handleFocus}
         onBlur={handleBlur}

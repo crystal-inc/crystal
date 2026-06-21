@@ -1,0 +1,282 @@
+/**
+ * SourceablePropertyInput — a property-panel number field that ALSO accepts
+ * advanced values (math `25+3`, units `1rem`/`50%`, `{refs}`).
+ *
+ * UX under test:
+ * - Blurred: shows the resolved px number (from `value`).
+ * - Focused: shows the source string (from the node's stored `valueSources`
+ *   entry, or the formatted px when there's no entry).
+ * - Commit (Enter/blur): routes through `setValueSource`. On `{ ok:false }` it
+ *   fails closed — reverts the field + shows a brief inline error.
+ * - A quiet `=` glyph indicates a non-trivial source (unit/expression) exists;
+ *   it's absent for a plain number.
+ *
+ * These are integration-style tests: render the component against a real
+ * `WorkspaceDoc`, drive it like a user, assert against the node in
+ * `page.sceneGraph`.
+ */
+import { describe, expect, it, afterEach } from 'vitest';
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createNode } from '@repo/engine/nodes';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { attachSceneGraph, useSceneNode } from '@/features/editor/core/stores/scene';
+import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
+import { renderWithDoc } from '../../../../_test-utils';
+
+const WIDTH_TARGET = { kind: 'transform', field: 'width' } as const;
+
+/**
+ * Seed a rect on the active page and wire the imperative pointers the ops read
+ * (`setCurrentDoc` for the atomic boundary + resolution context, the scene
+ * store for `requireGraph` / `useSceneNode`).
+ */
+function seedRect(doc: WorkspaceDoc, width = 100) {
+  setCurrentDoc(doc);
+  const page = doc.getPages()[0]!;
+  attachSceneGraph(page.sceneGraph);
+  const rect = createNode('rect', { transform: { x: 0, y: 0, width, height: 70 } });
+  page.sceneGraph.addNode(rect);
+  return { page, rect };
+}
+
+/**
+ * A small harness that subscribes to the node and feeds its current width as
+ * `value` — mirrors how the property panel passes the resolved px down. Using
+ * `useSceneNode` keeps `value` live across commits/scrubs.
+ */
+function Inner({ nodeId }: { nodeId: string }) {
+  const node = useSceneNode(nodeId);
+  const width = node?.components.transform.width ?? 0;
+  return (
+    <SourceablePropertyInput
+      nodeId={nodeId}
+      target={WIDTH_TARGET}
+      value={width}
+      onChange={() => {}}
+      label="W"
+      ariaLabel="Width"
+    />
+  );
+}
+
+function Harness({ doc, nodeId }: { doc: WorkspaceDoc; nodeId: string }) {
+  return (
+    <WorkspaceDocProvider value={doc}>
+      <Inner nodeId={nodeId} />
+    </WorkspaceDocProvider>
+  );
+}
+
+describe('SourceablePropertyInput', () => {
+  afterEach(() => cleanup());
+
+  it('blurred shows resolved px', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const { rect } = seedRect(doc, 100);
+    cleanup();
+    render(<Harness doc={doc} nodeId={rect.id} />);
+
+    const input = screen.getByLabelText('Width') as HTMLInputElement;
+    expect(input.value).toBe('100');
+  });
+
+  it('typing `25+3` then blur → shows 28, retains source on refocus, node width is 28', async () => {
+    const user = userEvent.setup();
+    const { doc } = await renderWithDoc(<div />);
+    const { page, rect } = seedRect(doc, 100);
+    cleanup();
+    render(<Harness doc={doc} nodeId={rect.id} />);
+
+    const input = screen.getByLabelText('Width') as HTMLInputElement;
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '25+3');
+    await user.tab(); // blur → commit
+
+    // Field collapses to the resolved px.
+    await waitFor(() => {
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('28');
+    });
+
+    // Node updated with a valueSources entry holding the raw source.
+    const stored = page.sceneGraph.getNode(rect.id);
+    expect(stored?.components.transform.width).toBe(28);
+    expect(stored?.components.valueSources?.sources).toMatchObject({
+      'transform:width': { source: '25+3' },
+    });
+
+    // Refocusing shows the SOURCE string, not the px.
+    await user.click(screen.getByLabelText('Width'));
+    await waitFor(() => {
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('25+3');
+    });
+  });
+
+  it('typing `1rem` then blur → shows 16, entry stored', async () => {
+    const user = userEvent.setup();
+    const { doc } = await renderWithDoc(<div />);
+    const { page, rect } = seedRect(doc, 100);
+    cleanup();
+    render(<Harness doc={doc} nodeId={rect.id} />);
+
+    const input = screen.getByLabelText('Width') as HTMLInputElement;
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '1rem');
+    await user.tab();
+
+    await waitFor(() => {
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('16');
+    });
+    const stored = page.sceneGraph.getNode(rect.id);
+    expect(stored?.components.transform.width).toBe(16);
+    expect(stored?.components.valueSources?.sources).toMatchObject({
+      'transform:width': { source: '1rem' },
+    });
+  });
+
+  it('typing a plain `120` clears a prior entry, shows 120, no valueSources entry', async () => {
+    const user = userEvent.setup();
+    const { doc } = await renderWithDoc(<div />);
+    const { page, rect } = seedRect(doc, 100);
+
+    // Prime a prior unit-source entry.
+    await doc.atomic('seed', () => {
+      page.sceneGraph.updateComponent(rect.id, 'valueSources', {
+        sources: { 'transform:width': { source: '1rem' } },
+      });
+    });
+
+    cleanup();
+    render(<Harness doc={doc} nodeId={rect.id} />);
+
+    const input = screen.getByLabelText('Width') as HTMLInputElement;
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '120');
+    await user.tab();
+
+    // Wait for the (debounced) commit to land on the node — the plain-number
+    // path clears the entry and writes the bare number.
+    await waitFor(() => {
+      const stored = page.sceneGraph.getNode(rect.id);
+      expect(stored?.components.transform.width).toBe(120);
+      expect(stored?.components.valueSources?.sources['transform:width']).toBeUndefined();
+    });
+    expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('120');
+  });
+
+  it('typing invalid `abc` reverts to the prior value and shows an inline error; node unchanged', async () => {
+    const user = userEvent.setup();
+    const { doc } = await renderWithDoc(<div />);
+    const { page, rect } = seedRect(doc, 100);
+    cleanup();
+    render(<Harness doc={doc} nodeId={rect.id} />);
+
+    const input = screen.getByLabelText('Width') as HTMLInputElement;
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, 'abc');
+    await user.tab();
+
+    // Field reverts to the prior px (no bad text left behind).
+    await waitFor(() => {
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('100');
+    });
+    // Inline error surfaced.
+    expect(screen.getByRole('alert')).toBeTruthy();
+    // Node untouched.
+    const stored = page.sceneGraph.getNode(rect.id);
+    expect(stored?.components.transform.width).toBe(100);
+    expect(stored?.components.valueSources?.sources['transform:width']).toBeUndefined();
+  });
+
+  it('quiet `=` glyph is present for a unit/expression source, absent for a plain number', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const { page, rect } = seedRect(doc, 16);
+
+    // Plain number → no glyph.
+    cleanup();
+    const { unmount } = render(<Harness doc={doc} nodeId={rect.id} />);
+    expect(screen.queryByText('=')).toBeNull();
+    unmount();
+
+    // Unit source → glyph present.
+    await doc.atomic('seed', () => {
+      page.sceneGraph.updateComponent(rect.id, 'valueSources', {
+        sources: { 'transform:width': { source: '1rem' } },
+      });
+    });
+    render(<Harness doc={doc} nodeId={rect.id} />);
+    await waitFor(() => {
+      expect(screen.getByText('=')).toBeTruthy();
+    });
+  });
+
+  it('quiet `=` glyph is absent for a pure-reference source (handled by the binding pill)', async () => {
+    const { doc } = await renderWithDoc(<div />, {
+      setup: (doc) => {
+        doc.variableStore.addSet({
+          id: 's',
+          name: 'Sizing',
+          variables: {
+            base: { name: 'base', type: 'sizing', value: { type: 'sizing', source: '40px' } },
+          },
+        });
+      },
+    });
+    const { page, rect } = seedRect(doc, 40);
+    await doc.atomic('seed', () => {
+      page.sceneGraph.updateComponent(rect.id, 'valueSources', {
+        sources: { 'transform:width': { source: '{base}' } },
+      });
+    });
+    cleanup();
+    render(<Harness doc={doc} nodeId={rect.id} />);
+    expect(screen.queryByText('=')).toBeNull();
+  });
+
+  it('scrubbing the label collapses a `1rem` field to a plain number and drops the entry', async () => {
+    // jsdom lacks the Pointer Lock API the `useScrub` hook relies on, so we
+    // stub it on the prototypes and drive a real pointerdown → mousemove →
+    // mouseup through the actual DragLabel scrub wiring. This exercises the
+    // end-to-end collapse path (scrub `onChange` → setValueSource(String(n))).
+    const origRPL = (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock;
+    const origEPL = (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock;
+    (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock = () => {};
+    (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock = () => {};
+
+    try {
+      const { doc } = await renderWithDoc(<div />);
+      const { page, rect } = seedRect(doc, 16);
+      await doc.atomic('seed', () => {
+        page.sceneGraph.updateComponent(rect.id, 'valueSources', {
+          sources: { 'transform:width': { source: '1rem' } },
+        });
+      });
+      cleanup();
+      render(<Harness doc={doc} nodeId={rect.id} />);
+
+      const label = screen.getByText('W');
+      fireEvent.pointerDown(label);
+      // Drag right by 10px → +10 from the starting value (16) = 26.
+      act(() => {
+        window.dispatchEvent(new MouseEvent('mousemove', { movementX: 10 }));
+        window.dispatchEvent(new MouseEvent('mouseup'));
+      });
+
+      await waitFor(() => {
+        const stored = page.sceneGraph.getNode(rect.id);
+        expect(stored?.components.transform.width).toBe(26);
+        expect(stored?.components.valueSources?.sources['transform:width']).toBeUndefined();
+      });
+    } finally {
+      (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock = origRPL;
+      (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock = origEPL;
+    }
+  });
+});
