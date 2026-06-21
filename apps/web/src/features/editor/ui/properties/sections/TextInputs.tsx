@@ -10,7 +10,7 @@ import { TextAlignButtons } from './TextAlignButtons';
 import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import { useNodeVariableBindings, useDetachOnEdit } from '@/features/variables/shared/hooks';
+import { useNodeValueSources, useDetachOnEdit } from '@/features/editor/core/values/hooks';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
@@ -150,7 +150,7 @@ const TEXT_CASE_TARGET: BindingTarget = { kind: 'text', field: 'textCase' };
 export function TextInputs({ ids }: { ids: readonly string[] }) {
   const result = useText(ids);
   const firstId = ids[0];
-  const bindings = useNodeVariableBindings(firstId ?? '');
+  const bindings = useNodeValueSources(firstId ?? '');
   const detach = useDetachOnEdit(firstId ?? '');
   const updateComponent = useSceneStore((s) => s.updateComponent);
   const edit = useEditSelection(ids);

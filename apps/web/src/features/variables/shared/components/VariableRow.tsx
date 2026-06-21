@@ -15,7 +15,8 @@ import {
   canApplyVariable,
 } from '@/features/editor/core/operations/values';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useApplyVariable, useResolvedValue } from '../hooks';
+import { useApplyVariable } from '../hooks';
+import { useResolvedValue } from '@/features/editor/core/values/hooks';
 import { variableValueToSourceText } from '@/features/editor/core/values/resolve/format';
 import { getLeafName } from '../domain/pathUtils';
 import { ValuePreview } from './ValuePreview';

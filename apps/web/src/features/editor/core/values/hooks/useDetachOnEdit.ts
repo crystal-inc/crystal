@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { clearBindingAt } from '@/features/editor/core/operations/values';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useNodeVariableBindings } from './useNodeVariableBindings';
+import { useNodeValueSources } from './useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import type { BindingTarget } from '@repo/engine/variables';
 
@@ -22,7 +22,7 @@ import type { BindingTarget } from '@repo/engine/variables';
  * the detach and then immediately write the new value.
  */
 export function useDetachOnEdit(nodeId: string) {
-  const bindings = useNodeVariableBindings(nodeId);
+  const bindings = useNodeValueSources(nodeId);
   const doc = useWorkspaceDoc();
 
   return useCallback(

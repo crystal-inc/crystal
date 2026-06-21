@@ -2,7 +2,7 @@ import { type ReactNode } from 'react';
 import { Braces } from 'lucide-react';
 import { asPureReference, type BindingTarget } from '@repo/engine/variables';
 import type { ValueSource } from '@repo/engine/nodes';
-import { useVariablePicker } from '../hooks/useVariablePicker';
+import { useVariablePicker } from '@/features/editor/core/values/hooks';
 import { VariableBindingPill } from './VariableBindingPill';
 import { VariablePicker } from '../../picker/components/VariablePicker';
 
