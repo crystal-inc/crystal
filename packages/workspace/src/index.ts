@@ -30,7 +30,7 @@ export {
   type CanvasBackgroundPattern,
 } from './doc/WorkspaceDoc';
 export { WorkspacePage } from './doc/WorkspacePage';
-export { VariableBindingIndex, type BoundNodeRef } from './indexes/BindingIndex';
+export { ValueSourceIndex, type BoundNodeRef } from './indexes/ValueSourceIndex';
 export { ComponentRegistry } from './indexes/ComponentRegistry';
 export {
   Undo,

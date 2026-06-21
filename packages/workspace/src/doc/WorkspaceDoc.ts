@@ -2,7 +2,7 @@
  * Top-level composition. Owns the Y.Doc for one workspace. Composes:
  *   - WorkspacePage per page (each wraps a SceneGraph)
  *   - VariableStore (sets/modes/collections/activeModes/setStatuses)
- *   - BindingIndex + ComponentRegistry (cross-page via per-page hooks)
+ *   - ValueSourceIndex + ComponentRegistry (cross-page via per-page hooks)
  *   - Undo (Y.UndoManager with all relevant maps in scope)
  *   - Persistence (optional y-indexeddb binding)
  *
@@ -14,7 +14,7 @@
 
 import * as Y from 'yjs';
 import type { NodeLifecycleHooks } from '@repo/engine/scene';
-import { VariableBindingIndex } from '../indexes/BindingIndex';
+import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
 import { Persistence } from '../persistence/Persistence';
 import { Undo } from '../undo/Undo';
@@ -100,7 +100,7 @@ const docPool = createRefCountedPool<WorkspaceDoc>();
 
 export class WorkspaceDoc {
   readonly ydoc: Y.Doc;
-  readonly bindingIndex: VariableBindingIndex;
+  readonly valueSourceIndex: ValueSourceIndex;
   readonly componentRegistry: ComponentRegistry;
   readonly variableStore: VariableStore;
 
@@ -243,7 +243,7 @@ export class WorkspaceDoc {
     this.yCanvasBackground = yCanvasBackground;
     this.yEditingSessions = yEditingSessions;
 
-    this.bindingIndex = new VariableBindingIndex();
+    this.valueSourceIndex = new ValueSourceIndex();
     this.componentRegistry = new ComponentRegistry();
 
     this.variableStore = new VariableStore(
@@ -704,11 +704,11 @@ export class WorkspaceDoc {
     yPage.observe(metaObserver);
     this.pageMetaObservers.set(id, metaObserver);
     // Merge per-page hooks from both cross-page indexes.
-    const bindingHooks = this.bindingIndex.createHooksForPage(id, () => page.sceneGraph);
+    const valueSourceHooks = this.valueSourceIndex.createHooksForPage(id, () => page.sceneGraph);
     const registryHooks = this.componentRegistry.createHooksForPage(id, () => page.sceneGraph);
-    page.setHooks(mergeHooks(bindingHooks, registryHooks));
+    page.setHooks(mergeHooks(valueSourceHooks, registryHooks));
     // Rebuild indexes against any pre-existing content (cold-loaded pages).
-    this.bindingIndex.rebuildPage(id, page.sceneGraph);
+    this.valueSourceIndex.rebuildPage(id, page.sceneGraph);
     this.componentRegistry.rebuildPage(id, page.sceneGraph);
   }
 
@@ -731,7 +731,7 @@ export class WorkspaceDoc {
     const liveIds = new Set([...yPages.keys()]);
     for (const id of this.pages.keys()) {
       if (!liveIds.has(id)) {
-        this.bindingIndex.removePage(id);
+        this.valueSourceIndex.removePage(id);
         this.componentRegistry.removePage(id);
         const observer = this.pageMetaObservers.get(id);
         if (observer) {

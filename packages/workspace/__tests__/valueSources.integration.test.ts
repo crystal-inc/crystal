@@ -1,6 +1,6 @@
 /**
  * End-to-end test for the "click a variable to bind it" flow. Mirrors the
- * UI path: `doc.atomic('Bind variable', () => graph.updateComponent(id, 'variableBindings', ...))`.
+ * UI path: `doc.atomic('Bind variable', () => graph.updateComponent(id, 'valueSources', ...))`.
  *
  * Added after a user report that binding stopped working after the
  * ephemeralTransact / drag rewrite landed. Verifies the write path itself
@@ -24,24 +24,24 @@ function rect(id: string): BaseNode {
   };
 }
 
-describe('variable binding flow (end-to-end)', () => {
-  it('atomic + updateComponent(variableBindings) persists the binding', async () => {
+describe('value source binding flow (end-to-end)', () => {
+  it('atomic + updateComponent(valueSources) persists the binding', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
     const graph = page.sceneGraph;
     graph.addNode(rect('n1'));
 
     await doc.atomic('Bind variable', () => {
-      graph.updateComponent('n1', 'variableBindings', {
-        bindings: {
-          'fill:paint': { variablePath: 'color.primary', expectedType: 'color' },
+      graph.updateComponent('n1', 'valueSources', {
+        sources: {
+          'fill:paint': { source: '{color.primary}' },
         },
       });
     });
 
     const node = graph.getNode('n1');
-    expect(node?.components.variableBindings?.bindings).toEqual({
-      'fill:paint': { variablePath: 'color.primary', expectedType: 'color' },
+    expect(node?.components.valueSources?.sources).toEqual({
+      'fill:paint': { source: '{color.primary}' },
     });
     await doc.destroy();
   });
@@ -50,16 +50,16 @@ describe('variable binding flow (end-to-end)', () => {
     // The drag rewrite runs `commit('Move', applySnapshot(...))` on every
     // pointerup — including pure clicks — and that writes the transform
     // component unconditionally. This test verifies that such writes do NOT
-    // clobber the variableBindings stored on the same node.
+    // clobber the valueSources stored on the same node.
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
     const graph = page.sceneGraph;
     graph.addNode(rect('n1'));
 
     await doc.atomic('Bind variable', () => {
-      graph.updateComponent('n1', 'variableBindings', {
-        bindings: {
-          'fill:paint': { variablePath: 'color.primary', expectedType: 'color' },
+      graph.updateComponent('n1', 'valueSources', {
+        sources: {
+          'fill:paint': { source: '{color.primary}' },
         },
       });
     });
@@ -74,8 +74,8 @@ describe('variable binding flow (end-to-end)', () => {
     });
 
     const node = graph.getNode('n1');
-    expect(node?.components.variableBindings?.bindings).toEqual({
-      'fill:paint': { variablePath: 'color.primary', expectedType: 'color' },
+    expect(node?.components.valueSources?.sources).toEqual({
+      'fill:paint': { source: '{color.primary}' },
     });
     await doc.destroy();
   });

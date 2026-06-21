@@ -1,6 +1,7 @@
 import type { NodeLifecycleHooks } from '@repo/engine/scene';
 import type { SceneGraph } from '@repo/engine/scene';
 import { getOrCreateSet } from '@repo/engine/scene';
+import { findReferences } from '@repo/engine/variables';
 
 export interface BoundNodeRef {
   pageId: string;
@@ -8,15 +9,21 @@ export interface BoundNodeRef {
 }
 
 /**
- * Auto-maintained reverse index: variablePath → which nodes are bound to it.
+ * Auto-maintained reverse index: variablePath → which nodes reference it.
  * Stays in sync via NodeLifecycleHooks attached to each page's SceneGraph.
+ *
+ * A node carries a `valueSources.sources` bag where each entry holds a source
+ * STRING that may reference 0..n variables: a pure binding references exactly
+ * one (`{spacing.base}`), an expression references several (`{a} * {b}`), and
+ * a literal references none (`1rem`). Every referenced path is extracted from
+ * each source via `findReferences` and tracked independently.
  *
  * Maintains two maps:
  *   - `index`: `variablePath → BoundNodeRef[]` (forward lookup)
  *   - `pathsByNode`: `"pageId:nodeId" → Set<variablePath>` (reverse lookup
  *      so `untrackNode` is O(paths-on-this-node), not O(all-paths)).
  */
-export class VariableBindingIndex {
+export class ValueSourceIndex {
   private index = new Map<string, BoundNodeRef[]>();
   private pathsByNode = new Map<string, Set<string>>();
 
@@ -78,9 +85,9 @@ export class VariableBindingIndex {
   rebuildPage(pageId: string, graph: SceneGraph): void {
     this.removePage(pageId);
     for (const [, node] of graph.getAllNodes()) {
-      if (node.components.variableBindings) {
-        for (const [, binding] of Object.entries(node.components.variableBindings.bindings)) {
-          this.track(binding.variablePath, pageId, node.id);
+      if (node.components.valueSources) {
+        for (const path of this.referencedPaths(node.components.valueSources.sources)) {
+          this.track(path, pageId, node.id);
         }
       }
     }
@@ -103,9 +110,9 @@ export class VariableBindingIndex {
   createHooksForPage(pageId: string, getGraph: () => SceneGraph): NodeLifecycleHooks {
     return {
       onNodeAdded: (node) => {
-        if (node.components.variableBindings) {
-          for (const [, binding] of Object.entries(node.components.variableBindings.bindings)) {
-            this.track(binding.variablePath, pageId, node.id);
+        if (node.components.valueSources) {
+          for (const path of this.referencedPaths(node.components.valueSources.sources)) {
+            this.track(path, pageId, node.id);
           }
         }
       },
@@ -113,7 +120,7 @@ export class VariableBindingIndex {
         this.untrackNode(pageId, nodeId);
       },
       onComponentChanged: (nodeId, componentKey) => {
-        if (componentKey !== 'variableBindings') return;
+        if (componentKey !== 'valueSources') return;
         // Diff-based update — wipe-and-rebuild would briefly leave the index
         // in a broken state visible to any synchronous observer running in
         // the same fan-out. Compute (oldPaths, newPaths) and apply only the
@@ -122,12 +129,9 @@ export class VariableBindingIndex {
         const oldPaths = this.pathsByNode.get(key) ?? new Set<string>();
         const graph = getGraph();
         const currentNode = graph.getNode(nodeId);
-        const newPaths = new Set<string>();
-        if (currentNode?.components.variableBindings) {
-          for (const [, binding] of Object.entries(currentNode.components.variableBindings.bindings)) {
-            newPaths.add(binding.variablePath);
-          }
-        }
+        const newPaths = currentNode?.components.valueSources
+          ? this.referencedPaths(currentNode.components.valueSources.sources)
+          : new Set<string>();
         for (const path of oldPaths) {
           if (!newPaths.has(path)) this.untrack(path, pageId, nodeId);
         }
@@ -136,5 +140,20 @@ export class VariableBindingIndex {
         }
       },
     };
+  }
+
+  /**
+   * Every variable path referenced by any source in the bag, deduplicated.
+   * A source that mentions the same path twice (`{a} + {a}`) yields it once;
+   * a reference-free source (`1rem`, `25 + 3`) contributes nothing.
+   */
+  private referencedPaths(sources: Record<string, { source: string }>): Set<string> {
+    const paths = new Set<string>();
+    for (const entry of Object.values(sources)) {
+      for (const path of findReferences(entry.source)) {
+        paths.add(path);
+      }
+    }
+    return paths;
   }
 }
