@@ -248,17 +248,20 @@ mod tests {
     }
 
     #[test]
-    fn desktop_tile_pool_is_the_tuned_128_mib_default() {
-        // Desktop: 50% of 512 MiB = 256 MiB, but clamped to the tuned 128 MiB
-        // default — a big cap doesn't inflate the tile pool past its tuned size.
+    fn desktop_tile_pool_is_256_mib() {
+        // Desktop: 50% of 512 MiB = 256 MiB, and TILE_POOL_BYTES is now 256 MiB, so
+        // the min is 256 MiB ⇒ 256 resident tile slots. Raised from the old 128 MiB
+        // clamp, which throttled the tile cache below a retina screen's working set
+        // (visible ∪ interest) → eviction thrash.
         let b = VramBudget::desktop();
         assert_eq!(b.tile_pool_bytes(), TILE_POOL_BYTES);
-        assert_eq!(b.tile_pool_bytes(), 128 * 1024 * 1024);
+        assert_eq!(b.tile_pool_bytes(), 256 * 1024 * 1024);
+        assert_eq!(b.tile_pool_bytes() / TILE_BYTES, 256);
     }
 
     #[test]
     fn ipad_tile_pool_drops_to_64_mib() {
-        // iPad: 50% of 256 MiB = 128 MiB, clamped to TILE_POOL_BYTES (128 MiB),
+        // iPad: 50% of 256 MiB = 128 MiB, clamped under TILE_POOL_BYTES (256 MiB),
         // then pinned to the 64 MiB mobile tile cap so tiles can't starve other
         // pools — 64 resident slots.
         let b = VramBudget::ipad();
