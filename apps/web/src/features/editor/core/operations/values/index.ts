@@ -13,3 +13,7 @@ export {
   type SetValueSourceInput,
   type ClearValueSourceInput,
 } from './setValueSource';
+export {
+  setColorModifier,
+  type SetColorModifierInput,
+} from './setColorModifier';

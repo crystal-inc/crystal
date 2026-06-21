@@ -9,6 +9,7 @@ import {
   useVariablePicker,
 } from '@/features/editor/core/values/hooks';
 import { VariableBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
+import { BoundColorModifierControl } from '@/features/editor/ui/values/color/BoundColorModifierControl';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
 
 interface ColorInputProps {
@@ -81,6 +82,11 @@ export function ColorInput({
           onBind={bind}
           onDetach={detachBinding}
           onClose={closePicker}
+          advanced={
+            nodeId && boundPath !== null ? (
+              <BoundColorModifierControl nodeId={nodeId} target={target} />
+            ) : undefined
+          }
         />
       )}
     </div>

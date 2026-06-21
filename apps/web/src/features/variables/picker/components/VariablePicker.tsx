@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, type ReactNode } from 'react';
 import { useKeyDown } from '@repo/shared/react';
 import { createPortal } from 'react-dom';
 import { Search } from 'lucide-react';
@@ -13,6 +13,12 @@ interface VariablePickerProps {
   onBind: (variable: { name: string; type: VariableType }) => void;
   onDetach: () => void;
   onClose: () => void;
+  /**
+   * Extra controls rendered below the variable list (e.g. the structured
+   * color-modifier editor for a bound color). Only the caller knows whether
+   * the target carries advanced post-processing, so it's a slot.
+   */
+  advanced?: ReactNode;
 }
 
 export function VariablePicker({
@@ -22,6 +28,7 @@ export function VariablePicker({
   onBind,
   onDetach,
   onClose,
+  advanced,
 }: VariablePickerProps) {
   const ref = useRef<HTMLDivElement>(null);
   const { groups, search, setSearch } = usePickerFilter(target);
@@ -65,6 +72,13 @@ export function VariablePicker({
 
         {/* Variable list */}
         <PickerVariableList groups={groups} onSelect={onBind} />
+
+        {/* Advanced controls (e.g. color modifier on a bound color) */}
+        {advanced && (
+          <div className="px-3 py-2 border-t border-[var(--panel-separator)]">
+            {advanced}
+          </div>
+        )}
 
         {/* Detach button */}
         {currentBinding && (
