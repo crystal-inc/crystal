@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
-import { VariableBindingIndex } from '../src/indexes/BindingIndex';
+import { ValueSourceIndex } from '../src/indexes/ValueSourceIndex';
 import { SceneGraph } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 
@@ -13,13 +13,13 @@ function freshGraph() {
   return { ydoc, yNodes, graph };
 }
 
-function binding(path: string) {
-  return { variablePath: path, expectedType: 'color' };
+function source(src: string) {
+  return { source: src };
 }
 
-function rectWithBindings(
+function rectWithSources(
   id: string,
-  bindings: Record<string, { variablePath: string; expectedType: string }>,
+  sources: Record<string, { source: string }>,
 ): BaseNode {
   return {
     id,
@@ -29,15 +29,15 @@ function rectWithBindings(
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
       appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      variableBindings: { bindings },
+      valueSources: { sources },
     },
   };
 }
 
-describe('VariableBindingIndex', () => {
+describe('ValueSourceIndex', () => {
   describe('track / untrack', () => {
     it('round-trips a single binding', () => {
-      const index = new VariableBindingIndex();
+      const index = new ValueSourceIndex();
       index.track('color.primary', 'p1', 'n1');
       expect(index.getNodesForVariable('color.primary')).toEqual([
         { pageId: 'p1', nodeId: 'n1' },
@@ -47,7 +47,7 @@ describe('VariableBindingIndex', () => {
     });
 
     it('untrackNode wipes all paths for one node in O(paths)', () => {
-      const index = new VariableBindingIndex();
+      const index = new ValueSourceIndex();
       index.track('a', 'p1', 'n1');
       index.track('b', 'p1', 'n1');
       index.track('a', 'p1', 'n2');
@@ -57,7 +57,7 @@ describe('VariableBindingIndex', () => {
     });
 
     it('ignores duplicate track calls', () => {
-      const index = new VariableBindingIndex();
+      const index = new ValueSourceIndex();
       index.track('a', 'p1', 'n1');
       index.track('a', 'p1', 'n1');
       expect(index.getNodesForVariable('a')).toHaveLength(1);
@@ -65,37 +65,71 @@ describe('VariableBindingIndex', () => {
   });
 
   describe('hooks diff-update', () => {
-    it('onNodeAdded tracks every binding on the new node', () => {
+    it('onNodeAdded tracks every source on the new node', () => {
       const { graph } = freshGraph();
-      const index = new VariableBindingIndex();
+      const index = new ValueSourceIndex();
       graph.setHooks(index.createHooksForPage('p1', () => graph));
-      graph.addNode(rectWithBindings('n1', { fill: binding('color.primary') }));
+      graph.addNode(rectWithSources('n1', { fill: source('{color.primary}') }));
       expect(index.getNodesForVariable('color.primary')).toEqual([
         { pageId: 'p1', nodeId: 'n1' },
       ]);
     });
 
+    it('indexes every variable referenced by a source, including inside expressions', () => {
+      const { graph } = freshGraph();
+      const index = new ValueSourceIndex();
+      graph.setHooks(index.createHooksForPage('p1', () => graph));
+      graph.addNode(
+        rectWithSources('n1', {
+          'transform:width': source('{spacing.base} * 2'),
+          'transform:height': source('{spacing.lg}'),
+        }),
+      );
+      expect(index.getNodesForVariable('spacing.base')).toEqual([
+        { pageId: 'p1', nodeId: 'n1' },
+      ]);
+      expect(index.getNodesForVariable('spacing.lg')).toEqual([
+        { pageId: 'p1', nodeId: 'n1' },
+      ]);
+    });
+
+    it('does not index reference-free sources', () => {
+      const { graph } = freshGraph();
+      const index = new ValueSourceIndex();
+      graph.setHooks(index.createHooksForPage('p1', () => graph));
+      graph.addNode(
+        rectWithSources('n1', {
+          'transform:width': source('25 + 3'),
+          'transform:height': source('1rem'),
+        }),
+      );
+      expect(index.getNodesForVariable('25')).toEqual([]);
+      expect(index.getNodesForVariable('3')).toEqual([]);
+      expect(index.getNodesForVariable('1rem')).toEqual([]);
+      expect(index.getNodesForVariable('rem')).toEqual([]);
+    });
+
     it('onComponentChanged updates only the delta (old path gone, new path added)', () => {
       const { graph } = freshGraph();
-      const index = new VariableBindingIndex();
+      const index = new ValueSourceIndex();
       graph.setHooks(index.createHooksForPage('p1', () => graph));
-      graph.addNode(rectWithBindings('n1', { fill: binding('a') }));
+      graph.addNode(rectWithSources('n1', { fill: source('{a}') }));
       expect(index.getNodesForVariable('a')).toHaveLength(1);
-      graph.updateComponent('n1', 'variableBindings', {
-        bindings: { fill: binding('b') },
+      graph.updateComponent('n1', 'valueSources', {
+        sources: { fill: source('{b}') },
       });
       expect(index.getNodesForVariable('a')).toEqual([]);
       expect(index.getNodesForVariable('b')).toEqual([{ pageId: 'p1', nodeId: 'n1' }]);
     });
 
-    it('onNodeRemoved wipes all bindings for that node', () => {
+    it('onNodeRemoved wipes all sources for that node', () => {
       const { graph } = freshGraph();
-      const index = new VariableBindingIndex();
+      const index = new ValueSourceIndex();
       graph.setHooks(index.createHooksForPage('p1', () => graph));
       graph.addNode(
-        rectWithBindings('n1', {
-          fill: binding('a'),
-          stroke: binding('b'),
+        rectWithSources('n1', {
+          fill: source('{a}'),
+          stroke: source('{b}'),
         }),
       );
       graph.removeNode('n1');
@@ -106,7 +140,7 @@ describe('VariableBindingIndex', () => {
 
   describe('removePage', () => {
     it('wipes only entries for the removed page; other pages untouched', () => {
-      const index = new VariableBindingIndex();
+      const index = new ValueSourceIndex();
       index.track('color.primary', 'p1', 'n1');
       index.track('color.primary', 'p2', 'n2');
       index.removePage('p1');
@@ -119,8 +153,8 @@ describe('VariableBindingIndex', () => {
   describe('rebuildPage', () => {
     it('scans the graph and seeds the index', () => {
       const { graph } = freshGraph();
-      graph.addNode(rectWithBindings('n1', { fill: binding('a') }));
-      const index = new VariableBindingIndex();
+      graph.addNode(rectWithSources('n1', { fill: source('{a}') }));
+      const index = new ValueSourceIndex();
       index.rebuildPage('p1', graph);
       expect(index.getNodesForVariable('a')).toEqual([{ pageId: 'p1', nodeId: 'n1' }]);
     });
