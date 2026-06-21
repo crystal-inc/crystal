@@ -47,6 +47,11 @@ src/
 │   │   │   │   ├── usePage.ts      — page CRUD via doc.atomic
 │   │   │   │   ├── useEditing.ts   — text-editing state hooks
 │   │   │   │   └── useWorkspace.ts — workspace + cross-workspace index
+│   │   │   ├── values/             — value-editing subsystem (single source of truth, used by BOTH the property panel and the variables modal). Relocated out of features/variables/shared.
+│   │   │   │   ├── resolve/         — resolveSourceForDisplay (live preview), format
+│   │   │   │   ├── autocomplete/    — extractPartialRef, filterTokens, pathUtils ({-trigger token suggestions)
+│   │   │   │   ├── sources/         — valueSources read helpers (getBindingForTarget over the node's valueSources component)
+│   │   │   │   └── hooks/           — useResolvedValue, useSyncedText, useDetachOnEdit, useVariablePicker, useStableTargetKey, useNodeValueSources
 │   │   │   ├── operations/         — pure surface ops (typed *Input + OperationResult envelope, no UI state reads)
 │   │   │   │   ↳ canonical types (`Operation`, 16 `*Input`, `OperationResult`)
 │   │   │   │     live in `@repo/workspace/operations` — these files implement
@@ -66,7 +71,7 @@ src/
 │   │   │   │   ├── alignSelection.ts, distributeSelection.ts — geometric multi-arrange
 │   │   │   │   ├── locks.ts
 │   │   │   │   ├── component-nodes/       — createComponent, addVariant, createInstance, detachInstance
-│   │   │   │   ├── variables/             — bind/unbind, apply
+│   │   │   │   ├── values/                — value-source writes: setValueSource/clearValueSource (classify + write a literal/expression/ref source), setColorModifier, apply/bind/unbind, authoring, composite
 │   │   │   │   └── interactive/           — THIN UI wrappers (read selection/viewport, delegate to surface op)
 │   │   │   │       ├── createPresetFrameFromViewport.ts      — reads viewport, calls createPresetFrame
 │   │   │   │       ├── createComponentFromSelection.ts       — ⌥⌘K
@@ -90,7 +95,8 @@ src/
 │   │   │   ├── toolbar/            — Toolbar.Provider, Bar, Group, Button, Menu, Separator + tools/ + triggers/
 │   │   │   ├── panel/              — Panel.Provider, Root, Header, Body, Tabs, Tab
 │   │   │   ├── layers/             — Layers.Provider, Tree, Row, DragRow, Pages
-│   │   │   └── properties/         — Properties.Section, Grid, Stack, Row + sections/ (incl. sections/text/ — MixedNumberInput, LineHeightInput, LetterSpacingInput) + color/ + fonts/ + inputs/
+│   │   │   ├── properties/         — Properties.Section, Grid, Stack, Row + sections/ (incl. sections/text/ — LineHeightInput, LetterSpacingInput) + color/ + fonts/ + inputs/ (PropertyInput delegates editing to ui/values/SourceablePropertyInput for sourceable targets)
+│   │   │   └── values/             — editor-wide value-input family (consumed by property panel AND variables modal): ValueSourceInput (text + {-autocomplete + `= resolved` hint), SourceablePropertyInput (focus=source / blur=px, scrub-collapse, quiet `=` glyph), ReferenceInput, ValuePreview, binding/ (VariableBindingPill, VariableBindTrigger), color/ (ColorModifierEditor, BoundColorModifierControl)
 │   │   │
 │   │   └── templates/              — layout compositions (one per UI style)
 │   │       └── primary/            — Layout + Toolbar + LayersPanel + PropertiesPanel (default)
@@ -149,7 +155,7 @@ src/
 
 **`templates/`** composes shared compounds into a specific layout. Switching template = swapping UI style. Templates can read selection state to decide which sections to show, but never define new domain behavior.
 
-**`features/variables/`** is organized like a mini-app. `shared/` holds cross-cutting code used by manager + picker + modes + mode-switcher. Operations that mutate only the `VariableStore` (import/export) live in `shared/operations/`. Operations that mutate node bindings live in `editor/core/operations/variables/`.
+**`features/variables/`** is organized like a mini-app. `shared/` holds the registry-specific cross-cutting code used by manager + picker + modes + mode-switcher. Operations that mutate only the `VariableStore` (import/export) live in `shared/operations/`. The shared **value-editing** subsystem (resolve/format/autocomplete logic, hooks, the `ValueSourceInput` family) was relocated OUT of here into `editor/core/values/` + `editor/ui/values/` so the property panel and the variables modal consume ONE source of truth — the manager is now a consumer. Operations that mutate node value sources (bind/unbind, `setValueSource`, color modifier, composite) live in `editor/core/operations/values/`.
 
 ## Compound component pattern
 
