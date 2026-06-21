@@ -44,9 +44,16 @@ use crate::tiles::pending::chebyshev;
 /// Bytes one cached tile texture occupies in VRAM: 512×512 RGBA8 = 1 MiB.
 pub const TILE_BYTES: usize = 512 * 512 * 4;
 
-/// Default VRAM budget for the tile pool: 128 MiB ⇒ 128 resident tile slots.
-/// Deliberately FAR below Penpot's ~1 GiB; see the BYTE BUDGET note above.
-pub const TILE_POOL_BYTES: usize = 128 * 1024 * 1024;
+/// VRAM budget for the tile pool: 256 MiB ⇒ 256 resident tile slots — the natural
+/// 50% of the 512 MiB desktop global cap (`tile_pool_bytes` takes the min of this and
+/// `global × 0.5`, so this no longer CLAMPS desktop below that half — it just bounds
+/// a pathologically huge global cap). RAISED from 128 MiB: a retina canvas
+/// (`visible ∪ interest` working set) exceeded 128 tiles, so eviction shed tiles
+/// needed next frame → re-bake → re-evict (the measured 8% cache hit-rate / 98%
+/// Partial-frame thrash). 256 slots hold a retina screen's visible set + the
+/// fixed-margin interest ring with headroom; still FAR below Penpot's ~1 GiB, and ≤
+/// half the global cap so tiles can't starve text/image/instance pools.
+pub const TILE_POOL_BYTES: usize = 256 * 1024 * 1024;
 
 /// A byte-budgeted cache of per-tile texture handles with farthest-from-view
 /// eviction. `T` is the opaque texture handle (a GPU `Surface` in D.5; a simple
@@ -250,9 +257,9 @@ mod tests {
     #[test]
     fn capacity_is_budget_bytes_div_tile_bytes() {
         assert_eq!(pool8().capacity(), 8);
-        // Default budget is 128 MiB ⇒ 128 one-MiB tiles.
+        // Default budget is 256 MiB ⇒ 256 one-MiB tiles.
         assert_eq!(TexturePool::<u32>::default().capacity(), TILE_POOL_BYTES / TILE_BYTES);
-        assert_eq!(TexturePool::<u32>::default().capacity(), 128);
+        assert_eq!(TexturePool::<u32>::default().capacity(), 256);
         // The byte budget is exposed alongside the derived capacity.
         assert_eq!(pool8().budget_bytes(), 8 * TILE_BYTES);
     }

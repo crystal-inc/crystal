@@ -182,6 +182,38 @@ fn fresh_state() -> Option<RenderState> {
     Some(RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop()))
 }
 
+/// A LARGE (`px`×`px`) surface — to drive a `visible ∪ interest` working set big
+/// enough to exceed the 128-tile pool (the live retina-thrash regime the profiler
+/// caught), which the default 1024² surface (~2×2 visible) is too small to hit.
+fn make_metal_sized(px: i32) -> Option<(gpu::DirectContext, skia_safe::Surface)> {
+    let device = MTLCreateSystemDefaultDevice()?;
+    let command_queue = device.newCommandQueue()?;
+    let backend = unsafe {
+        mtl::BackendContext::new(
+            Retained::as_ptr(&device) as mtl::Handle,
+            Retained::as_ptr(&command_queue) as mtl::Handle,
+        )
+    };
+    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
+    let image_info = ImageInfo::new((px, px), ColorType::RGBA8888, AlphaType::Premul, None);
+    let surface = gpu::surfaces::render_target(
+        &mut ctx, Budgeted::Yes, &image_info, None, SurfaceOrigin::TopLeft, None, false, None,
+    )?;
+    Some((ctx, surface))
+}
+
+fn fresh_state_sized(px: i32) -> Option<RenderState> {
+    let (ctx, screen) = make_metal_sized(px)?;
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: px as f32,
+        surface_h: px as f32,
+        ..Viewport::default()
+    };
+    Some(RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop()))
+}
+
 /// One render at the CURRENT viewport (the caller sets it). Generous budget so a
 /// schedulable frame drains to `Full` — but a zoom that hasn't settled never
 /// triggers a reindex, so this is the steady-state per-frame cost.
@@ -425,6 +457,67 @@ fn zoom_out_settles_and_bakes_without_a_pan() {
          read GREEN — {background_pixels}/25 sampled points were background-like. \
          The tiles BAKED (blank_visible == 0) but did not BLIT to those screen \
          positions: a stale-bake-scale projection bug, the real 'blank until I pan'."
+    );
+}
+
+/// TILE-CACHE THRASH (the live retina-jank the profiler caught: 8% cache hit-rate,
+/// 11k evictions, 98% Partial frames). Root cause: the `visible ∪ interest` working
+/// set exceeds the 128-tile pool, so eviction sheds tiles that are needed again next
+/// frame → re-bake → re-evict. A FULLY-WARMED, STATIC view must reach a steady state
+/// where NOTHING re-rasters — a static frame that still re-bakes + evicts means the
+/// working set doesn't fit the pool (thrash). Driven on a large (retina-class)
+/// surface so `visible ∪ interest` is big enough to hit the regime the default 1024²
+/// surface can't.
+#[test]
+fn warmed_static_view_does_not_thrash_the_tile_cache() {
+    // 4096² → ~8×8 visible tiles; the OLD overscan ring (~half-span each side) blows
+    // `interest` to ~16×16 ≈ 256 tiles (also overflowing the OLD 128-tile pool, and
+    // exactly at the new 256 pool — so the ring fix is what gives headroom). The fix
+    // (fixed +2 ring → ~12×12 ≈ 144 tiles, AND 256-tile pool) keeps the working set
+    // inside the pool with room to spare.
+    let Some(mut state) = fresh_state_sized(4096) else {
+        eprintln!("thrash: no system-default Metal device — skipping");
+        return;
+    };
+    let mask = SECTION_BIT_FILLS;
+    let mut scene = bulk_header(1);
+    write_upsert(
+        &mut scene,
+        &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 8000.0, 8000.0, mask),
+        &fills_section(GREEN),
+    );
+    state.apply_deltas(&scene);
+
+    // WARM: a static viewport, driven long enough for the whole working set to bake
+    // in (the per-frame bake cap is 48, so a ~120-tile set needs a few frames). If
+    // the set fits the pool this converges to "nothing left to bake"; if it doesn't,
+    // it churns forever.
+    state.set_viewport(0.0, 0.0, 1.0, 3072.0, 3072.0, 1.0);
+    for _ in 0..40 {
+        render(&mut state);
+    }
+
+    // STEADY STATE: 4 more STATIC frames (no viewport change, no edit). A
+    // non-thrashing cache re-bakes NOTHING here — the view is fully cached. Sum the
+    // re-rasters + evictions across them; both must be ~0. A churning cache keeps
+    // re-baking the slice of the working set that doesn't fit (≈ cap-per-frame).
+    let mut rerastered = 0u32;
+    let mut evictions = 0u32;
+    for _ in 0..4 {
+        render(&mut state);
+        let m = frame_metrics();
+        rerastered += m.tiles_rerastered;
+        evictions += m.evictions;
+    }
+
+    assert_eq!(
+        (rerastered, evictions),
+        (0, 0),
+        "a fully-warmed STATIC view must reach steady state with zero re-raster + \
+         zero eviction; got {rerastered} re-rasters + {evictions} evictions across 4 \
+         static frames. Non-zero means the visible∪interest working set does not fit \
+         the tile pool → it re-bakes + evicts the overflow every frame (the live 8%- \
+         hit-rate thrash)."
     );
 }
 

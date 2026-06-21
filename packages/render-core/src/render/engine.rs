@@ -221,6 +221,15 @@ const RETILE_SCALE_EPS: f32 = 0.01;
 /// blobs until the settle re-bake restores them sharp.
 const MAX_BLIT_STRETCH: f32 = 2.0;
 
+/// Overscan interest-ring margin, in TILES, on each side of the visible rect (see
+/// `visible_interest_rects`). A small FIXED margin — NOT proportional to the visible
+/// span — so `visible ∪ interest` stays ≈ visible + a constant perimeter and fits
+/// the tile pool at any screen size. A proportional ring (the old `span/2`) made the
+/// interest area ~4× the visible area, which on a retina screen (~50 visible tiles)
+/// overflowed the 128-tile pool → eviction thrash (8% cache hit-rate, 98% Partial
+/// frames in the live profiler). 2 tiles ≈ a 1024-device-px reveal margin each side.
+const INTEREST_RING_TILES: i32 = 2;
+
 /// GIANT-TILE BOUND (B3). The maximum WORLD-UNIT span a single tile cell may
 /// cover. At extreme zoom-out the device-anchored grid makes one 512-device-px
 /// tile span `TILE_SIZE / (bake_scale·dpr)` world units — at `bake_scale` 0.05 /
@@ -4507,16 +4516,23 @@ fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
         max_col,
         max_row,
     };
-    // OVERSCAN interest ring — pre-bake a surrounding region BIGGER than the screen
-    // so a zoom-out / pan reveals ALREADY-BAKED content (scaled) during the gesture
-    // instead of BLANK (Penpot's doc-space atlas covers more than the viewport for
-    // exactly this). Sized ~half the visible span on every side → the cached region
-    // is ~2× the screen each axis (~4× area), covering a moderate gesture reveal. The
-    // ring bakes at the LOWEST priority (spare budget, never stealing a visible-tile
-    // frame), and at the live bake scale the visible set is small, so the ring stays
-    // a bounded handful — it fits the tile pool and doesn't thrash eviction.
-    let ring_col = (((max_col - min_col) / 2) + 1).max(2);
-    let ring_row = (((max_row - min_row) / 2) + 1).max(2);
+    // OVERSCAN interest ring — pre-bake a small margin BEYOND the screen so a pan /
+    // zoom-out reveals ALREADY-BAKED content during the gesture instead of BLANK
+    // (Penpot's doc-space atlas covers a bit more than the viewport for exactly this).
+    //
+    // FIXED MARGIN, NOT PROPORTIONAL (the live retina-thrash fix). The previous ring
+    // was ~half the visible span EACH side → `interest` grew to ~2× the visible span
+    // per axis ≈ 4× the visible AREA. On a retina screen the visible set alone is
+    // ~50 tiles, so a 4× ring → ~200 interest tiles — far past the 128-tile pool, so
+    // eviction shed tiles that were needed next frame → re-bake → re-evict (the
+    // measured 8% cache hit-rate, 98% Partial frames). A FIXED `INTEREST_RING_TILES`
+    // margin keeps `visible ∪ interest` ≈ visible + a constant perimeter, so the
+    // working set scales with the screen (not its square) and fits the pool. The ring
+    // still bakes at the LOWEST priority (spare budget only) so it never steals a
+    // visible-tile frame; a non-thrashing cache then fills a revealed region in 1–2
+    // frames, which is what actually keeps zoom-out/pan from going blank.
+    let ring_col = INTEREST_RING_TILES;
+    let ring_row = INTEREST_RING_TILES;
     let interest = TileRange {
         min_col: min_col - ring_col,
         min_row: min_row - ring_row,
