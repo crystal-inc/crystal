@@ -342,7 +342,7 @@ export function applyOpToLocalScene(
     // applyVariable / clearVariableBinding need the VariableStore to resolve
     // the literal that lands on the bound component (fill color, width, …) —
     // and the interpreter only receives `localScene` + `mainScene`, never the
-    // store. The binding METADATA (variableBindings component) is invisible to
+    // store. The binding METADATA (valueSources component) is invisible to
     // the renderer on its own, so overriding it would produce no visible
     // preview change. Deliberately drawn as nothing here rather than warned.
     case 'applyVariable':
