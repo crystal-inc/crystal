@@ -9,6 +9,9 @@ pub mod arrows;
 // PRODUCTION canvas-background pass (9b.5): page background color + dot grid +
 // fine pixel grid, painted in screen space BEHIND the content tile blit.
 pub mod background;
+// Margin-bleed scratch geometry (stage A1, infra): the per-side bleed margin +
+// the reused 768² scratch-surface dimension that node effects will bake through.
+pub mod bleed;
 // PRODUCTION phase-7 screen-space chrome pass (7a.3): selection + handles, snap
 // lines, marquee, hover, container labels, remote cursors from `ChromeState`.
 pub mod chrome;
