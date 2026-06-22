@@ -1757,6 +1757,10 @@ impl RenderState {
             // says it lives. The compose blit re-projects to the live viewport.
             let viewport = &bake_vp;
             let bake_factors = &mut state.bake_factors;
+            // A3a: split out the 768² margin-bleed scratch surface as a disjoint
+            // &mut field (distinct from `textures`/`ctx`/`pool`), so the closure
+            // can hand it to `paint_one_tile`. Inert until A3b routes the bake.
+            let bleed_scratch = &mut state.bleed_scratch;
             // Read-only decoded-asset provider for this frame (the pre-pass
             // already decoded everything referenced).
             let images = DecodedAssets(&state.assets);
@@ -1790,7 +1794,7 @@ impl RenderState {
             run_frame(&mut pending, paint_budget_ms, clock, NODE_BATCH, MAX_TILE_BAKES_PER_FRAME, MAX_SAVE_LAYERS_PER_FRAME, crate::render::paint::save_layer_count, |tile| {
                 paint_one_tile(
                     ctx, textures, pool, grid, modifiers, viewport, &images, &instances, fonts,
-                    &text_layouts, &effect_snapshots, lod, fast_mode, tile,
+                    &text_layouts, &effect_snapshots, bleed_scratch, lod, fast_mode, tile,
                 );
                 // METRICS (8a.1): one tile painted this frame (`run_frame`'s
                 // painted count — it has no return-count, so we tally per call).
@@ -3845,10 +3849,14 @@ fn paint_one_tile(
     fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
     effect_snapshots: &dyn EffectSnapshotProvider,
+    bleed_scratch: &mut Surface,
     lod: LodFlags,
     fast_mode: bool,
     tile: Tile,
 ) {
+    // Wired in A3a; consumed in A3b (margin-bleed effect bake routes through this
+    // scratch surface). Inert today — paint is byte-identical to before.
+    let _ = &bleed_scratch;
     // METRICS (8a.1): classify this scheduled tile BEFORE the (re)bake. A tile
     // with a resident texture is a cache HIT (scheduled because it's dirty → a
     // re-bake of cached pixels); an absent texture is a cache MISS (a fresh
