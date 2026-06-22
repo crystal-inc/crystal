@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { X, Plus } from 'lucide-react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { ModeSetConfig, VariableCollection } from '@repo/engine/variables';
-import { useVariableSets } from '../../shared/hooks';
+import { useVariableSets } from '@/features/editor/core/variables';
 import { useModeManagement } from '../hooks/useModeManagement';
 import { ModeEditForm } from './ModeEditForm';
 import { CollectionSection } from './CollectionSection';

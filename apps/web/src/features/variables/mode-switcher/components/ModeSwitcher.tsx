@@ -3,7 +3,7 @@ import {
   useVariableModes,
   useActiveVariableModes,
   useVariableActions,
-} from '../../shared/hooks';
+} from '@/features/editor/core/variables';
 
 /** Persistent bar above the canvas for quick mode switching. Hidden when no collections exist. */
 export function ModeSwitcher() {

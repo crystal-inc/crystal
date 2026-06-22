@@ -9,7 +9,8 @@ import {
   type VariableType,
   type AnyVariableValue,
 } from '@repo/engine/variables';
-import { useVariableSet, useVariableActions, useUsageCount } from '../../shared/hooks';
+import { useVariableSet, useVariableActions } from '@/features/editor/core/variables';
+import { useUsageCount } from '../../shared/hooks';
 import { ValueInputSwitch } from './ValueInputSwitch';
 
 /**

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useVariableSets, useSetStatuses } from '../../shared/hooks';
+import { useVariableSets, useSetStatuses } from '@/features/editor/core/variables';
 import { canBindVariable, type BindingTarget } from '@repo/engine/variables';
 import type { FilteredVariableGroup } from '../../shared/types';
 

@@ -1,5 +1,5 @@
 import { useState, useRef, useMemo } from 'react';
-import { useVariableSets } from '@/features/variables/shared/hooks';
+import { useVariableSets } from '@/features/editor/core/variables';
 import { Braces } from 'lucide-react';
 import type { VariableType } from '@repo/engine/variables';
 import { MAX_AUTOCOMPLETE_SUGGESTIONS } from './ValueSourceInput';

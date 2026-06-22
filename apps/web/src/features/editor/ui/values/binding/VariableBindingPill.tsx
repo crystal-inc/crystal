@@ -1,4 +1,4 @@
-import { useNodeHasUnresolvedBinding } from '@/features/variables/shared/hooks';
+import { useNodeHasUnresolvedBinding } from '@/features/editor/core/variables';
 
 /**
  * Compact `{dot.path}` pill shown anywhere a node property is bound to a
