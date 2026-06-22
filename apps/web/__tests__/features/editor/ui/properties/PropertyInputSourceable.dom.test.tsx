@@ -167,9 +167,23 @@ describe('PropertyInput — sourceable delegation', () => {
     expect(input.value).toBe('8');
 
     const user = userEvent.setup();
+    // Entering edit mode swaps the read-only input for an editing input that
+    // `Input.Value` focuses + selects on a deferred requestAnimationFrame. If we
+    // start typing before that rAF fires, its mid-type `select()` clobbers the
+    // caret and drops the leading char (`12` → `2`) — the source of the flake.
+    // Click to enter edit mode, then await the focus+select rAF to settle (the
+    // input becomes the active element and its full value is selected) BEFORE
+    // typing. This makes the keystroke sequence deterministic without weakening
+    // what the test proves (target-less → plain-number commit).
     await user.click(input);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(input);
+      expect(input.selectionStart).toBe(0);
+      expect(input.selectionEnd).toBe(input.value.length);
+    });
     await user.clear(input);
     await user.type(input, '12');
+    expect(input.value).toBe('12');
     await user.tab();
 
     await waitFor(() => expect(committed).toBe(12));
