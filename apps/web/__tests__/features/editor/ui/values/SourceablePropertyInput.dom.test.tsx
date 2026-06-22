@@ -116,6 +116,68 @@ describe('SourceablePropertyInput', () => {
     });
   });
 
+  it('typing `25+3` then ENTER keeps the source entry (no debounced blur double-commit)', async () => {
+    // Regression: Enter commits `25+3` (entry stored), then `inputRef.blur()`
+    // fires the 150ms-debounced blur-commit with the now-resolved `28` text →
+    // a SECOND setValueSource('28') silently wipes the expression. The Enter
+    // commit must cancel the pending blur-commit so the entry survives.
+    const user = userEvent.setup();
+    const { doc } = await renderWithDoc(<div />);
+    const { page, rect } = seedRect(doc, 100);
+    cleanup();
+    render(<Harness doc={doc} nodeId={rect.id} />);
+
+    const input = screen.getByLabelText('Width') as HTMLInputElement;
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '25+3');
+    await user.keyboard('{Enter}');
+
+    // Field collapses to the resolved px.
+    await waitFor(() => {
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('28');
+    });
+
+    // Wait past the 150ms debounced-blur window so any stray second commit
+    // would have landed and wiped the entry.
+    await new Promise((r) => setTimeout(r, 250));
+
+    // The expression entry SURVIVES + the resolved px is intact.
+    const stored = page.sceneGraph.getNode(rect.id);
+    expect(stored?.components.transform.width).toBe(28);
+    expect(stored?.components.valueSources?.sources['transform:width']?.source).toBe('25+3');
+
+    // Refocusing still shows the SOURCE string (source retained).
+    await user.click(screen.getByLabelText('Width'));
+    await waitFor(() => {
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('25+3');
+    });
+  });
+
+  it('typing `1rem` then ENTER keeps the source entry (no debounced blur double-commit)', async () => {
+    const user = userEvent.setup();
+    const { doc } = await renderWithDoc(<div />);
+    const { page, rect } = seedRect(doc, 100);
+    cleanup();
+    render(<Harness doc={doc} nodeId={rect.id} />);
+
+    const input = screen.getByLabelText('Width') as HTMLInputElement;
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '1rem');
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => {
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('16');
+    });
+
+    await new Promise((r) => setTimeout(r, 250));
+
+    const stored = page.sceneGraph.getNode(rect.id);
+    expect(stored?.components.transform.width).toBe(16);
+    expect(stored?.components.valueSources?.sources['transform:width']?.source).toBe('1rem');
+  });
+
   it('typing `1rem` then blur → shows 16, entry stored', async () => {
     const user = userEvent.setup();
     const { doc } = await renderWithDoc(<div />);
@@ -244,7 +306,7 @@ describe('SourceablePropertyInput', () => {
     // jsdom lacks the Pointer Lock API the `useScrub` hook relies on, so we
     // stub it on the prototypes and drive a real pointerdown → mousemove →
     // mouseup through the actual DragLabel scrub wiring. This exercises the
-    // end-to-end collapse path (scrub `onChange` → setValueSource(String(n))).
+    // end-to-end collapse path (scrub start drops the entry; ticks land the px).
     const origRPL = (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock;
     const origEPL = (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock;
     (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock = () => {};
@@ -259,21 +321,56 @@ describe('SourceablePropertyInput', () => {
         });
       });
       cleanup();
-      render(<Harness doc={doc} nodeId={rect.id} />);
+      // Drive the live value through a real `onChange` (bare updateComponent) —
+      // mirrors how the property section's setter writes width, so the gesture
+      // coalesces into ~one undo entry instead of one atomic per tick.
+      function ScrubInner({ nodeId }: { nodeId: string }) {
+        const node = useSceneNode(nodeId);
+        const width = node?.components.transform.width ?? 0;
+        return (
+          <SourceablePropertyInput
+            nodeId={nodeId}
+            target={WIDTH_TARGET}
+            value={width}
+            onChange={(n) => {
+              page.sceneGraph.updateComponent(nodeId, 'transform', { width: n });
+            }}
+            label="W"
+            ariaLabel="Width"
+          />
+        );
+      }
+      render(
+        <WorkspaceDocProvider value={doc}>
+          <ScrubInner nodeId={rect.id} />
+        </WorkspaceDocProvider>,
+      );
+
+      const undoBefore = doc.undo.undoStackLength;
 
       const label = screen.getByText('W');
       fireEvent.pointerDown(label);
-      // Drag right by 10px → +10 from the starting value (16) = 26.
+      // Several ticks of a single drag → +10 total from the starting value (16).
       act(() => {
-        window.dispatchEvent(new MouseEvent('mousemove', { movementX: 10 }));
+        window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
+        window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
+        window.dispatchEvent(new MouseEvent('mousemove', { movementX: 4 }));
         window.dispatchEvent(new MouseEvent('mouseup'));
       });
 
       await waitFor(() => {
         const stored = page.sceneGraph.getNode(rect.id);
+        // Final value landed.
         expect(stored?.components.transform.width).toBe(26);
+        // Source entry dropped (detach-on-edit).
         expect(stored?.components.valueSources?.sources['transform:width']).toBeUndefined();
       });
+
+      // The whole multi-tick gesture coalesced into ~ONE undo entry, not one
+      // per tick. (Allow a small slack for the entry-clear + the px writes
+      // collapsing into the same capture window.)
+      const undoGrew = doc.undo.undoStackLength - undoBefore;
+      expect(undoGrew).toBeLessThanOrEqual(1);
     } finally {
       (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock = origRPL;
       (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock = origEPL;

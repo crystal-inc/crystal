@@ -62,6 +62,13 @@ export function ValueSourceInput({
   const wsVersion = useVariableVersion();
   const doc = useWorkspaceDoc();
 
+  // An Enter (or suggestion-select) commit already fires `onCommit` and then
+  // blurs the input. The blur path schedules its OWN debounced commit, which
+  // would re-commit the (now resolved-px) `text` and silently wipe the just-
+  // stored source entry. This ref lets the blur path know a commit already
+  // happened so it can close the dropdown without re-committing.
+  const committedExplicitly = useRef(false);
+
   // Closing the dropdown via blur is delayed so the user can click a
   // suggestion (mousedown on a suggestion fires before blur completes).
   // Re-focusing within the window cancels the close.
@@ -99,6 +106,10 @@ export function ValueSourceInput({
     const before = text.slice(0, lastOpen);
     const completed = triggerChar === '{' ? `${before}{${path}}` : `${before}$${path}`;
     onTextChange(completed);
+    // Cancel any pending blur-commit and mark this as an explicit commit so the
+    // refocus-then-blur cycle below doesn't re-commit the resolved px.
+    closeAfterBlur.cancel();
+    committedExplicitly.current = true;
     onCommit(completed);
     setShowSuggestions(false);
     inputRef.current?.focus();
@@ -106,11 +117,19 @@ export function ValueSourceInput({
 
   function handleFocus() {
     closeAfterBlur.cancel();
+    committedExplicitly.current = false;
     setShowSuggestions(extractPartialRef(text) !== null);
     onFocus?.();
   }
 
   function handleBlur() {
+    // If a commit already fired (Enter / suggestion-select), don't schedule a
+    // second one — that would re-commit the now-resolved px and wipe the entry.
+    if (committedExplicitly.current) {
+      committedExplicitly.current = false;
+      setShowSuggestions(false);
+      return;
+    }
     closeAfterBlur.trigger();
   }
 
@@ -136,6 +155,11 @@ export function ValueSourceInput({
             if (suggestions.length > 0 && partialRef !== null) {
               handleSelect(suggestions[0].path);
             } else {
+              // Commit once here; cancel + flag the pending blur-commit so the
+              // `blur()` below doesn't re-commit the resolved px (which would
+              // silently wipe the just-stored advanced-value source entry).
+              closeAfterBlur.cancel();
+              committedExplicitly.current = true;
               onCommit(text);
               setShowSuggestions(false);
               inputRef.current?.blur();
