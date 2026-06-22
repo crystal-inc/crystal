@@ -1,4 +1,5 @@
 import { useCallback, useRef, useEffect, type ReactNode } from 'react';
+import { cn } from '../utils/cn';
 import { Portal } from '../overlays/Portal';
 import { rgbaToHsva, hsvaToRgba, type Paint, type RGBA, type HSVA, type GradientPaint, type ColorStop } from '@repo/paint';
 import { SegmentedControl } from '../inputs/SegmentedControl';
@@ -41,6 +42,13 @@ interface ColorPickerPopoverProps {
   anchorRect: DOMRect;
   solidOnly?: boolean;
   extraTabs?: ReactNode;
+  /**
+   * Extra classes for the popover container. Defaults to `z-50`; pass a higher
+   * z-index (e.g. `z-[1001]`) when the popover opens above another stacked
+   * overlay (the variable-picker's z-999 outside-click catcher would otherwise
+   * occlude it). Purely presentational.
+   */
+  className?: string;
 }
 
 function paintToDefaultGradient(
@@ -82,6 +90,7 @@ export function ColorPickerPopover({
   anchorRect,
   solidOnly,
   extraTabs,
+  className,
 }: ColorPickerPopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
 
@@ -157,7 +166,11 @@ export function ColorPickerPopover({
     <Portal>
       <div
         ref={popoverRef}
-        className='fixed z-50 w-72 rounded-2xl p-3 flex flex-col gap-2'
+        className={cn(
+          'fixed w-72 rounded-2xl p-3 flex flex-col gap-2',
+          // Default stacking; a caller passes a higher z to clear another overlay.
+          className ?? 'z-50',
+        )}
         style={
           {
             left,

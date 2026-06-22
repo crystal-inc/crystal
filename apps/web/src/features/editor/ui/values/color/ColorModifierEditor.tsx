@@ -168,6 +168,10 @@ function MixWithField({
           onClose={() => setAnchorRect(null)}
           anchorRect={anchorRect}
           solidOnly
+          // The modifier editor lives inside the variable-picker popover, whose
+          // z-999 outside-click overlay would otherwise occlude this picker and
+          // swallow every pointerdown. Render above it.
+          className="z-[1001]"
         />
       )}
     </label>

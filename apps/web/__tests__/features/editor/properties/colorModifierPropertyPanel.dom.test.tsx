@@ -15,7 +15,7 @@
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import React from 'react';
-import { screen, cleanup } from '@testing-library/react';
+import { screen, cleanup, within } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import type { SolidPaint } from '@repo/paint';
 import type { ColorModifier } from '@repo/engine/variables';
@@ -176,5 +176,42 @@ describe('property-panel color picker — structured color modifier', () => {
 
     // Mixing toward white raises luma.
     expect(luma(readFillPaint(s))).toBeGreaterThan(luma(base));
+  });
+
+  it('the mix-color "With" picker opens above the variable-picker overlay and accepts input', async () => {
+    const s = await setupBoundFill();
+
+    await openPicker(s.user);
+    await s.user.click(screen.getByRole('button', { name: '+ Modify' }));
+    await s.user.selectOptions(screen.getByLabelText('Operation') as HTMLSelectElement, 'mix');
+
+    // Open the mix-color "With" swatch. The swatch is the only button inside the
+    // "With" row (no accessible name), so scope to that row.
+    const withRow = screen.getByText('With').closest('label') as HTMLLabelElement;
+    const withSwatch = within(withRow).getByRole('button');
+    await s.user.click(withSwatch);
+
+    // The mix-color ColorPickerPopover must render. Its hex field is reachable
+    // (proving it isn't occluded / closed by the z-999 outside-click overlay).
+    // Default mode is hex; there's exactly one hex field in the popover.
+    const hexInput = await screen.findByDisplayValue(/^#?ffffff$/i);
+
+    // Regression guard for the z-index fix: the popover container sits ABOVE the
+    // variable-picker's z-999 outside-click overlay. clsx passes `z-[1001]`
+    // through verbatim onto the popover's positioned container.
+    const popoverContainer = hexInput.closest('div.fixed') as HTMLDivElement;
+    expect(popoverContainer.className).toContain('z-[1001]');
+    expect(popoverContainer.className).not.toContain('z-50');
+
+    // Typing a new hex commits the mix color onto the modifier — the picker is
+    // alive and receiving input, not unmounted by the overlay's onClose.
+    await s.user.clear(hexInput);
+    await s.user.type(hexInput, '#000000');
+    await s.user.keyboard('{Enter}');
+
+    const entry = readFillEntry(s);
+    expect(entry?.modifier?.type).toBe('mix');
+    // rgbaToHex8 of opaque black.
+    expect((entry?.modifier as { color?: string }).color).toBe('#000000ff');
   });
 });
