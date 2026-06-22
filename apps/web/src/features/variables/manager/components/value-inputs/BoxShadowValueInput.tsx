@@ -11,7 +11,7 @@ import {
 import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { TypedField } from './TypedField';
-import { VariableSelect } from './VariableInput';
+import { VariableSelect } from '@/features/editor/ui/values/VariableInput';
 
 interface Props {
   value: CompositeVariableValue<'boxShadow'>;
