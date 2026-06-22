@@ -215,7 +215,13 @@ export function SourceablePropertyInput({
             compatibleTypes={[variableType]}
             ariaLabel={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
             placeholder={mixed ? 'Mixed' : undefined}
-            className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-[11px] tabular-nums"
+            // The wrapper is the flex child of `Input.Root` — it must grow/shrink
+            // to the cell (`flex-1 min-w-0`); the input then fills the wrapper
+            // (`w-full min-w-0`). Putting `flex-1` on the input instead is inert
+            // (its parent is the block `relative` wrapper) and the input overflows
+            // the cell to the right.
+            containerClassName="flex-1 min-w-0"
+            className="w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-[11px] tabular-nums"
           />
 
           {hasNonTrivialSource && !focused && (
