@@ -137,6 +137,25 @@ describe('setValueSource', () => {
     expect(updated.components.transform.width).toBe(42);
     expect(updated.components.valueSources).toBeUndefined();
   });
+
+  it('valid-but-unresolvable "{does.not.exist}" → ok:false, NO orphan entry, width unchanged', async () => {
+    // Regression: a syntactically-valid reference that can't resolve (no such
+    // variable) parses fine, so the non-trivial branch writes the source entry
+    // BEFORE resolve fails. Since the op RETURNS (not throws), doc.atomic does
+    // not roll back → a dead `{does.not.exist}` entry would be committed. The
+    // op must clear the just-written entry when resolve fails.
+    const { doc, graph } = await setup();
+    const node = createNode('rect', { transform: { width: 42 } });
+    await addNode(doc, graph, node);
+
+    const res = await setValueSource({ nodeId: node.id, target: WIDTH, text: '{does.not.exist}' });
+
+    expect(res.ok).toBe(false);
+    const updated = graph.getNode(node.id)!;
+    expect(updated.components.transform.width).toBe(42);
+    // No orphan entry left behind.
+    expect(updated.components.valueSources).toBeUndefined();
+  });
 });
 
 describe('clearValueSource', () => {
