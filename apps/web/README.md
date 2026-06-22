@@ -49,7 +49,7 @@ src/
 │   │   │   │   └── useWorkspace.ts — workspace + cross-workspace index
 │   │   │   ├── values/             — value-editing subsystem (single source of truth, used by BOTH the property panel and the variables modal). Relocated out of features/variables/shared.
 │   │   │   │   ├── resolve/         — resolveSourceForDisplay (live preview), format
-│   │   │   │   ├── autocomplete/    — extractPartialRef, filterTokens, pathUtils ({-trigger token suggestions)
+│   │   │   │   ├── autocomplete/    — extractPartialRef, filterTokens ({-trigger token suggestions)
 │   │   │   │   ├── sources/         — valueSources read helpers (getBindingForTarget over the node's valueSources component)
 │   │   │   │   └── hooks/           — useResolvedValue, useSyncedText, useDetachOnEdit, useVariablePicker, useStableTargetKey, useNodeValueSources
 │   │   │   ├── operations/         — pure surface ops (typed *Input + OperationResult envelope, no UI state reads)

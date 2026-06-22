@@ -80,7 +80,21 @@ function _setColorModifier(input: SetColorModifierInput, env: ResolveEnv): Opera
       ...(entry.subField !== undefined && { subField: entry.subField }),
     };
     graph.updateComponent(nodeId, 'valueSources', { sources: next });
-    resolveAndWriteSource(graph, nodeId, target, entry.source, env.context, env.baseFontSize);
+    // Pass `entry.subField` through so a composite color sub-binding (a single
+    // color part of a typography/border composite) resolves against that part,
+    // not the whole composite. Unreachable today (the modifier UI only mounts on
+    // fill/stroke paint bindings, which have no subField), but cheap to keep
+    // correct for a future composite-color path.
+    resolveAndWriteSource(
+      graph,
+      nodeId,
+      target,
+      entry.source,
+      env.context,
+      env.baseFontSize,
+      undefined,
+      entry.subField,
+    );
     return { ok: true };
   }
 
@@ -95,6 +109,8 @@ function _setColorModifier(input: SetColorModifierInput, env: ResolveEnv): Opera
     env.context,
     env.baseFontSize,
     modifier,
+    // See note above — keep the subField pass-through symmetric with the clear path.
+    entry.subField,
   );
   return { ok: true };
 }
