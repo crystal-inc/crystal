@@ -87,6 +87,11 @@ function _setValueSource(input: SetValueSourceInput, env: ResolveEnv): Operation
   writeValueSourceEntries(graph, nodeId, [{ target, source: text }]);
   const wrote = resolveAndWriteSource(graph, nodeId, target, text, env.context, env.baseFontSize);
   if (!wrote) {
+    // The source parsed but couldn't resolve (e.g. a reference to a variable
+    // that doesn't exist). The op RETURNS rather than throws, so doc.atomic
+    // won't roll back — clear the entry we just wrote so no orphan
+    // `valueSources` record (dead `=` glyph, stale index seed) is committed.
+    clearValueSourceEntries(graph, nodeId, [bindingTargetKey(target)]);
     return { ok: false, error: { code: 'unresolved-value', message: `Cannot resolve "${text}"` } };
   }
   return { ok: true };
