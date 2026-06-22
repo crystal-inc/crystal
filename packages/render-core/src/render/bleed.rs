@@ -15,7 +15,10 @@
 // reused scratch dimension — one tile plus a bleed margin on each of the two
 // opposing sides (so `tile + 2 × bleed`).
 
-use crate::tiles::grid::TILE_SIZE;
+use crate::tiles::grid::{Tile, TILE_SIZE};
+use skia_safe::{
+    canvas::SrcRectConstraint, Canvas, Color, FilterMode, Paint, Rect, SamplingOptions, Surface,
+};
 
 /// Per-side bleed margin, in device pixels: how far past a tile's edge the
 /// scratch surface reaches so an edge-touching blur/shadow samples real
@@ -27,13 +30,125 @@ pub const EFFECT_BLEED_PX: i32 = 128;
 /// sides → 512 + 2 × 128 = 768.
 pub const BLEED_SURFACE_PX: i32 = TILE_SIZE as i32 + 2 * EFFECT_BLEED_PX;
 
+/// Bake one tile through the bleed scratch: paint into a (TILE_SIZE + 2·EFFECT_BLEED_PX)²
+/// surface with the world content shifted +EFFECT_BLEED_PX on each axis, then copy the
+/// center TILE_SIZE² region into `tile_surface`. The margin gives a tile-edge effect
+/// (blur/shadow) real neighbour content to sample → no seam. For NON-effect content the
+/// center is byte-identical to a direct tile bake (integer offset, nearest 1:1 copy).
+pub fn bake_tile_with_bleed(
+    scratch: &mut Surface,
+    tile_surface: &mut Surface,
+    tile: Tile,
+    factor: f32,
+    paint_into: impl FnOnce(&Canvas),
+) {
+    let (col, row) = tile;
+
+    {
+        let canvas = scratch.canvas();
+        // Drop any stale CTM first, then clear in identity space so the whole
+        // scratch (including the bleed margin) starts transparent.
+        canvas.reset_matrix();
+        canvas.clear(Color::TRANSPARENT);
+        // Same net mapping a direct tile bake uses
+        // (`translate(-col·TILE_SIZE, -row·TILE_SIZE); scale(factor)`), pre-composed
+        // with a +EFFECT_BLEED_PX device translate so world content lands one bleed
+        // margin in from the scratch's top-left.
+        canvas.translate((EFFECT_BLEED_PX as f32, EFFECT_BLEED_PX as f32));
+        canvas.translate((-(col as f32) * TILE_SIZE, -(row as f32) * TILE_SIZE));
+        canvas.scale((factor, factor));
+        paint_into(canvas);
+    }
+
+    // Copy the center tile-sized region (skipping the bleed margin) into the tile.
+    let img = scratch.image_snapshot();
+    let src = Rect::from_xywh(
+        EFFECT_BLEED_PX as f32,
+        EFFECT_BLEED_PX as f32,
+        TILE_SIZE,
+        TILE_SIZE,
+    );
+    let dst = Rect::from_xywh(0.0, 0.0, TILE_SIZE, TILE_SIZE);
+    tile_surface.canvas().draw_image_rect_with_sampling_options(
+        &img,
+        Some((&src, SrcRectConstraint::Strict)),
+        dst,
+        SamplingOptions::from(FilterMode::Nearest),
+        &Paint::default(),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use skia_safe::surfaces;
 
     #[test]
     fn bleed_surface_is_tile_plus_two_margins() {
         assert_eq!(EFFECT_BLEED_PX, 128);
         assert_eq!(BLEED_SURFACE_PX, 768); // 512 tile + 2×128 margin
+    }
+
+    // Read a full 512² tile surface back as RGBA8888 bytes (deterministic raster).
+    fn read_tile_bytes(surface: &mut Surface) -> Vec<u8> {
+        let size = TILE_SIZE as i32;
+        let image = surface.image_snapshot();
+        let info = skia_safe::ImageInfo::new(
+            (size, size),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let row_bytes = (size as usize) * 4;
+        let mut bytes = vec![0u8; row_bytes * size as usize];
+        assert!(image.read_pixels(
+            &info,
+            &mut bytes,
+            row_bytes,
+            (0, 0),
+            skia_safe::image::CachingHint::Allow,
+        ));
+        bytes
+    }
+
+    // Paint one solid opaque red rect in world space — non-effect content.
+    fn paint_red_rect(canvas: &Canvas) {
+        let mut paint = Paint::default();
+        paint.set_color(Color::RED);
+        canvas.draw_rect(Rect::from_xywh(40.0, 40.0, 200.0, 200.0), &paint);
+    }
+
+    // Direct bake: the transform a direct tile bake uses, into a 512² tile surface.
+    fn direct_tile(tile: Tile, factor: f32) -> Vec<u8> {
+        let (col, row) = tile;
+        let size = TILE_SIZE as i32;
+        let mut surface = surfaces::raster_n32_premul((size, size)).expect("direct tile surface");
+        {
+            let canvas = surface.canvas();
+            canvas.clear(Color::TRANSPARENT);
+            canvas.translate((-(col as f32) * TILE_SIZE, -(row as f32) * TILE_SIZE));
+            canvas.scale((factor, factor));
+            paint_red_rect(canvas);
+        }
+        read_tile_bytes(&mut surface)
+    }
+
+    // Bleed bake: through the 768² scratch → 512² tile via `bake_tile_with_bleed`.
+    fn bleed_tile(tile: Tile, factor: f32) -> Vec<u8> {
+        let size = TILE_SIZE as i32;
+        let mut scratch =
+            surfaces::raster_n32_premul((BLEED_SURFACE_PX, BLEED_SURFACE_PX)).expect("scratch");
+        let mut tile_surface =
+            surfaces::raster_n32_premul((size, size)).expect("bleed tile surface");
+        bake_tile_with_bleed(&mut scratch, &mut tile_surface, tile, factor, paint_red_rect);
+        read_tile_bytes(&mut tile_surface)
+    }
+
+    #[test]
+    fn bleed_center_extract_byte_identical_to_direct_bake() {
+        // Origin tile: net transform reduces to identity here.
+        assert_eq!(direct_tile((0, 0), 1.0), bleed_tile((0, 0), 1.0));
+        // Non-origin tile: exercises the per-tile translate.
+        assert_eq!(direct_tile((1, 1), 1.0), bleed_tile((1, 1), 1.0));
     }
 }
