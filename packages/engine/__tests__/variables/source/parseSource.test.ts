@@ -41,4 +41,15 @@ describe('reference-free arithmetic', () => {
   it('leaves reference-bearing expressions unchanged', () => {
     expect(parseSource('{spacing.base} * 2', 'sizing')).toEqual({ kind: 'expression', expr: '{spacing.base} * 2' });
   });
+  it('rejects unit-bearing arithmetic instead of mis-evaluating it', () => {
+    // `100% - 10`: `%` is the modulo operator to expr-eval, so the old arithmetic
+    // fallback silently evaluated `100 % 10 = 0` (width → 0). A unit token glued
+    // to a digit can't be valid reference-free arithmetic, so reject it cleanly.
+    expect(parseSource('100% - 10', 'sizing')).toMatchObject({ kind: 'invalid' });
+    expect(parseSource('100%-10', 'sizing')).toMatchObject({ kind: 'invalid' });
+    expect(parseSource('5px + 2', 'sizing')).toMatchObject({ kind: 'invalid' });
+  });
+  it('keeps unitless modulo working as an expression', () => {
+    expect(parseSource('10 % 3', 'number')).toEqual({ kind: 'expression', expr: '10 % 3' });
+  });
 });
