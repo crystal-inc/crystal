@@ -46,6 +46,7 @@ use crate::budget::VramBudget;
 // ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
 use crate::delta::generated_layout_v2::{LOD_HIDE_TEXT, ZOOM_LADDER};
 use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
+use crate::render::bleed::BLEED_SURFACE_PX;
 use crate::render::chrome::paint_chrome;
 // The throwaway GATE-7 spike box is still set by `set_chrome_box` (kept until the
 // GATE-7 cleanup); its painter is no longer called from `render`.
@@ -733,6 +734,21 @@ pub struct RenderState {
     /// state (current-factor vs stale-factor blit), so a misplaced / ghost / stale
     /// tile is visible directly on the canvas. Toggled from the profiler.
     debug_tiles: bool,
+    /// MARGIN-BLEED EFFECT SCRATCH (stage A1, infra). ONE reused 768² GPU surface
+    /// (`BLEED_SURFACE_PX²` = one tile + an `EFFECT_BLEED_PX` margin on each side)
+    /// that node effects (blur / drop & inner shadow) will bake through: the tile
+    /// plus its surrounding bleed margin is painted here, the filter runs over the
+    /// whole thing so an edge-touching blur samples REAL neighbor content (no
+    /// tile-seam fringe), then the central tile-sized region is copied back. Lives
+    /// in the same GPU context as the tile/snapshot pools, so a `resize_screen`
+    /// (which only re-wraps the screen target) leaves it untouched; a true context
+    /// loss reinit (`init_gl` / `reinit_gl`) drops the WHOLE `RenderState` and so
+    /// recreates this through the constructor. Nothing consumes it yet (A1 is
+    /// infra-only) — the bake walk lands in a later stage.
+    // Allocated + held now; the first reader (the effect bake walk) lands in a
+    // later stage, so the field is unread by design until then.
+    #[allow(dead_code)]
+    bleed_scratch: Surface,
 }
 
 /// INTERACTION FAST-MODE settle window (B1). How many consecutive motion-free
@@ -815,6 +831,29 @@ impl RenderState {
         let fonts = FontStore::with_bundled();
         crate::render::warmup::warm_up_shaders(&mut ctx, &fonts);
 
+        // MARGIN-BLEED EFFECT SCRATCH (stage A1). Allocate the ONE reused 768² GPU
+        // surface effects will bake through. Init-time alloc on an already-valid
+        // context (the caller built the screen target on it), so a failure here is
+        // a genuine GPU-init fault — expect rather than degrade. A context-loss
+        // reinit re-runs this whole constructor, so the scratch is recreated then.
+        let bleed_info = ImageInfo::new(
+            (BLEED_SURFACE_PX, BLEED_SURFACE_PX),
+            ColorType::RGBA8888,
+            AlphaType::Premul,
+            None,
+        );
+        let bleed_scratch = gpu::surfaces::render_target(
+            &mut ctx,
+            Budgeted::Yes,
+            &bleed_info,
+            None,
+            SurfaceOrigin::TopLeft,
+            None,
+            false,
+            None,
+        )
+        .expect("failed to allocate margin-bleed effect scratch surface");
+
         RenderState {
             ctx,
             screen,
@@ -872,6 +911,7 @@ impl RenderState {
             was_interacting: false,
             last_interacting_for_test: false,
             debug_tiles: false,
+            bleed_scratch,
         }
     }
 
