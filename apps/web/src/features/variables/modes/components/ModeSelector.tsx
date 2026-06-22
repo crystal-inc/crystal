@@ -5,7 +5,7 @@ import {
   useVariableCollections,
   useActiveVariableModes,
   useVariableActions,
-} from '../../shared/hooks';
+} from '@/features/editor/core/variables';
 import { useClickOutside } from '@repo/shared/react';
 import { ManageModesModal } from './ManageModesModal';
 

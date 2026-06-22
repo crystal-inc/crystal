@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo } from 'react';
 import { useDebouncedCallback } from '@repo/shared/react';
-import { useVariableSets, useVariableVersion } from '@/features/variables/shared/hooks';
+import { useVariableSets, useVariableVersion } from '@/features/editor/core/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { VariableType } from '@repo/engine/variables';
 import { filterVariables } from '@/features/editor/core/values/autocomplete/filterTokens';

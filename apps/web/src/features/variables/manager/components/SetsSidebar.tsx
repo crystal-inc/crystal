@@ -10,7 +10,7 @@ import {
   useSetStatuses,
   useSetOrder,
   useOrderedSets,
-} from '../../shared/hooks';
+} from '@/features/editor/core/variables';
 import { SetRow } from './SetRow';
 import { DraggableRow } from '@/shared/components/DraggableRow';
 import { useSetsDrag } from '../hooks/useSetsDrag';
