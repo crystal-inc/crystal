@@ -46,7 +46,7 @@ use crate::budget::VramBudget;
 // ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
 use crate::delta::generated_layout_v2::{LOD_HIDE_TEXT, ZOOM_LADDER};
 use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
-use crate::render::bleed::BLEED_SURFACE_PX;
+use crate::render::bleed::{bake_tile_with_bleed, BLEED_SURFACE_PX};
 use crate::render::chrome::paint_chrome;
 // The throwaway GATE-7 spike box is still set by `set_chrome_box` (kept until the
 // GATE-7 cleanup); its painter is no longer called from `render`.
@@ -3854,9 +3854,6 @@ fn paint_one_tile(
     fast_mode: bool,
     tile: Tile,
 ) {
-    // Wired in A3a; consumed in A3b (margin-bleed effect bake routes through this
-    // scratch surface). Inert today — paint is byte-identical to before.
-    let _ = &bleed_scratch;
     // METRICS (8a.1): classify this scheduled tile BEFORE the (re)bake. A tile
     // with a resident texture is a cache HIT (scheduled because it's dirty → a
     // re-bake of cached pixels); an absent texture is a cache MISS (a fresh
@@ -3927,21 +3924,34 @@ fn paint_one_tile(
 
     // Paint into the (now-present) tile surface.
     if let Some(surface) = textures.get_mut(tile) {
-        paint_tile(
-            surface.canvas(),
-            tile,
-            pool,
-            modifiers,
-            viewport,
-            images,
-            instances,
-            fonts,
-            text_layout,
-            effect_snapshots,
-            lod,
-            fast_mode,
-            Some(&relevant),
-        );
+        // A3b: route the per-tile bake through the margin-bleed scratch. Effects
+        // still flow through the snapshot provider (unchanged) — only the bake
+        // DESTINATION changes: `paint_tile` now draws into the 768² scratch (one
+        // bleed margin in from its top-left, set by `bake_tile_with_bleed`), and the
+        // helper copies the center 512² region back into the tile surface. The
+        // factor is `viewport.factor()` (= scale·dpr), the SAME value the direct
+        // path passed to `paint_tile`'s tile transform. `paint_tile` `save()`s and
+        // composes its own tile transform ON TOP of the +bleed base (relative,
+        // never `set_matrix`), so the net mapping is the bleed-shifted twin of the
+        // old direct bake → the center extract is byte-identical for non-effect
+        // content (goldens unchanged).
+        bake_tile_with_bleed(bleed_scratch, surface, tile, viewport.factor(), |canvas| {
+            paint_tile(
+                canvas,
+                tile,
+                pool,
+                modifiers,
+                viewport,
+                images,
+                instances,
+                fonts,
+                text_layout,
+                effect_snapshots,
+                lod,
+                fast_mode,
+                Some(&relevant),
+            );
+        });
     }
 }
 

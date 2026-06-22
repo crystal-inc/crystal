@@ -30,11 +30,24 @@ pub const EFFECT_BLEED_PX: i32 = 128;
 /// sides → 512 + 2 × 128 = 768.
 pub const BLEED_SURFACE_PX: i32 = TILE_SIZE as i32 + 2 * EFFECT_BLEED_PX;
 
-/// Bake one tile through the bleed scratch: paint into a (TILE_SIZE + 2·EFFECT_BLEED_PX)²
-/// surface with the world content shifted +EFFECT_BLEED_PX on each axis, then copy the
-/// center TILE_SIZE² region into `tile_surface`. The margin gives a tile-edge effect
-/// (blur/shadow) real neighbour content to sample → no seam. For NON-effect content the
-/// center is byte-identical to a direct tile bake (integer offset, nearest 1:1 copy).
+/// Bake one tile through the bleed scratch: run `paint_into` over a
+/// (TILE_SIZE + 2·EFFECT_BLEED_PX)² surface pre-translated +EFFECT_BLEED_PX on each
+/// axis, then copy the center TILE_SIZE² region into `tile_surface`. The margin gives
+/// a tile-edge effect (blur/shadow) real neighbour content to sample → no seam. For
+/// NON-effect content the center is byte-identical to a direct tile bake (integer
+/// offset, nearest 1:1 copy).
+///
+/// TRANSFORM OWNERSHIP (A3b): the helper owns ONLY the +EFFECT_BLEED_PX device
+/// translate (the bleed offset) and the clear — it does NOT apply the per-tile
+/// `translate(-col·TILE_SIZE) ∘ scale(factor)` mapping. `paint_into` owns that: the
+/// production closure is `paint_tile`, which `save()`s and composes its own tile
+/// transform ON TOP of the bleed base (relative `translate`/`scale`, never
+/// `set_matrix`). So the net CTM the closure draws under is
+/// `T(+bleed) ∘ T(-col·TILE_SIZE, -row·TILE_SIZE) ∘ S(factor)` — the bleed-shifted
+/// twin of a direct tile bake — without the helper double-applying the tile
+/// transform. `tile` / `factor` are unused by the helper now (kept on the signature
+/// so the call site reads as "bake THIS tile at THIS factor"); the `_` bindings make
+/// that explicit.
 pub fn bake_tile_with_bleed(
     scratch: &mut Surface,
     tile_surface: &mut Surface,
@@ -42,7 +55,7 @@ pub fn bake_tile_with_bleed(
     factor: f32,
     paint_into: impl FnOnce(&Canvas),
 ) {
-    let (col, row) = tile;
+    let _ = (tile, factor); // owned by `paint_into` (the tile transform), see doc above.
 
     {
         let canvas = scratch.canvas();
@@ -50,13 +63,10 @@ pub fn bake_tile_with_bleed(
         // scratch (including the bleed margin) starts transparent.
         canvas.reset_matrix();
         canvas.clear(Color::TRANSPARENT);
-        // Same net mapping a direct tile bake uses
-        // (`translate(-col·TILE_SIZE, -row·TILE_SIZE); scale(factor)`), pre-composed
-        // with a +EFFECT_BLEED_PX device translate so world content lands one bleed
-        // margin in from the scratch's top-left.
+        // ONLY the +EFFECT_BLEED_PX device translate — the bleed base. `paint_into`
+        // (`paint_tile`) composes its own per-tile transform on top of this, so the
+        // helper must NOT pre-apply it (that would double-map → every golden breaks).
         canvas.translate((EFFECT_BLEED_PX as f32, EFFECT_BLEED_PX as f32));
-        canvas.translate((-(col as f32) * TILE_SIZE, -(row as f32) * TILE_SIZE));
-        canvas.scale((factor, factor));
         paint_into(canvas);
     }
 
@@ -134,13 +144,24 @@ mod tests {
     }
 
     // Bleed bake: through the 768² scratch → 512² tile via `bake_tile_with_bleed`.
+    // A3b: the helper owns ONLY the +bleed offset; the closure owns the per-tile
+    // transform (mirroring `paint_tile`, which `save()`s + composes its tile
+    // translate/scale on top of the bleed base). So the closure here applies the
+    // SAME `translate(-col·TILE_SIZE) ∘ scale(factor)` a direct tile bake uses.
     fn bleed_tile(tile: Tile, factor: f32) -> Vec<u8> {
+        let (col, row) = tile;
         let size = TILE_SIZE as i32;
         let mut scratch =
             surfaces::raster_n32_premul((BLEED_SURFACE_PX, BLEED_SURFACE_PX)).expect("scratch");
         let mut tile_surface =
             surfaces::raster_n32_premul((size, size)).expect("bleed tile surface");
-        bake_tile_with_bleed(&mut scratch, &mut tile_surface, tile, factor, paint_red_rect);
+        bake_tile_with_bleed(&mut scratch, &mut tile_surface, tile, factor, |canvas| {
+            canvas.save();
+            canvas.translate((-(col as f32) * TILE_SIZE, -(row as f32) * TILE_SIZE));
+            canvas.scale((factor, factor));
+            paint_red_rect(canvas);
+            canvas.restore();
+        });
         read_tile_bytes(&mut tile_surface)
     }
 
