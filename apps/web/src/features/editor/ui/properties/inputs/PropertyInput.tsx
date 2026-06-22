@@ -97,6 +97,7 @@ export function PropertyInput({
           precision={precision}
           mixed={mixed}
           className={className}
+          variant={variant}
           ariaLabel={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
           affordance={affordance}
         />

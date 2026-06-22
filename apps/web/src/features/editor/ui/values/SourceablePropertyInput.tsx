@@ -36,6 +36,10 @@ interface SourceablePropertyInputProps {
   precision?: number;
   mixed?: boolean;
   className?: string;
+  /** `Input.Root` variant — `'inline'` drops the box background (for fields
+   * that already sit inside another bordered row, e.g. a fill's opacity in
+   * `InputRow`). Forwarded straight to `Input.Root`. Defaults to `'default'`. */
+  variant?: 'default' | 'inline';
   /** Accessible name for the focused-edit input — forwarded so DOM tests can
    * query via `getByLabelText`. */
   ariaLabel?: string;
@@ -119,6 +123,7 @@ export function SourceablePropertyInput({
   precision = 0,
   mixed,
   className,
+  variant,
   ariaLabel,
   affordance,
 }: SourceablePropertyInputProps) {
@@ -203,7 +208,7 @@ export function SourceablePropertyInput({
         mixed={mixed}
       >
         <ScrubLifecycle onScrubStart={handleScrubStart} />
-        <Input.Root className={className}>
+        <Input.Root variant={variant} className={className}>
           {label && <Input.DragLabel>{label}</Input.DragLabel>}
 
           <ValueSourceInput
