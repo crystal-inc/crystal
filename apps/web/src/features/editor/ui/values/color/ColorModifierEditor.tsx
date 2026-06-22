@@ -5,7 +5,7 @@ import { Select } from '@repo/ui-kit/inputs/Select';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { VariableInput } from '@/features/variables/manager/components/value-inputs/VariableInput';
+import { VariableInput } from '@/features/editor/ui/values/VariableInput';
 
 interface ColorModifierEditorProps {
   modifier: ColorModifier;

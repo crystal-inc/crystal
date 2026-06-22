@@ -3,7 +3,7 @@ import { rgbaToHex8, hexToRgba, cssToRgba, type Paint, type RGBA } from '@repo/p
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { type PrimitiveVariableValue, asPureReference, containsReference } from '@repo/engine/variables';
 import { ColorModifierEditor } from '@/features/editor/ui/values/color/ColorModifierEditor';
-import { VariableInput } from './VariableInput';
+import { VariableInput } from '@/features/editor/ui/values/VariableInput';
 
 interface Props {
   value: PrimitiveVariableValue<'color'>;
