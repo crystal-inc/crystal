@@ -1,4 +1,5 @@
 import { useState, useRef, useMemo } from 'react';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { useDebouncedCallback } from '@repo/shared/react';
 import { useVariableSets, useVariableVersion } from '@/features/editor/core/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -23,6 +24,11 @@ interface ValueSourceInputProps {
   /** Path of the variable being edited — excluded from suggestions to prevent self-reference. */
   excludePath?: string;
   className?: string;
+  /** Classes for the wrapping element (the `relative` positioning context that
+   * hosts the input + the absolute hint/suggestions). The input itself only
+   * fills this wrapper, so a flex-row host (the property panel) must size the
+   * wrapper here — e.g. `flex-1 min-w-0` — or the input overflows its cell. */
+  containerClassName?: string;
   placeholder?: string;
   /** Accessible name for the input — forwarded to the `<input aria-label>`. */
   ariaLabel?: string;
@@ -52,6 +58,7 @@ export function ValueSourceInput({
   variableType = 'string',
   excludePath,
   className,
+  containerClassName,
   placeholder,
   ariaLabel,
   onFocus,
@@ -139,7 +146,7 @@ export function ValueSourceInput({
   }
 
   return (
-    <div className="relative">
+    <div className={cn('relative', containerClassName)}>
       <input
         ref={inputRef}
         className={className}
