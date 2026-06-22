@@ -1,4 +1,5 @@
 import { Editor } from '@/features/editor/ui/editor';
+import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import { Panel } from '@/features/editor/ui/panel';
 import { PrimaryLayersPanel } from './LayersPanel';
 import { PrimaryPropertiesPanel } from './PropertiesPanel';
@@ -94,7 +95,14 @@ function PrimaryEditor() {
             >
 
               <Panel.Root>
-                <PrimaryPropertiesPanel />
+                {/* Properties content scrolls when it overflows the panel
+                    (mirrors the layers panel). `min-h-0` lets the scroll
+                    container shrink inside the flex column so `overflow-y-auto`
+                    actually engages; without it the content would clip against
+                    `Panel.Root`'s `overflow-hidden`. */}
+                <ScrollArea className="flex-1 min-h-0">
+                  <PrimaryPropertiesPanel />
+                </ScrollArea>
                 <Panel.ResizeHandle />
               </Panel.Root>
             </Panel.Provider>
