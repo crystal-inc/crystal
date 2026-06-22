@@ -1,15 +1,15 @@
-import { useState, type ReactNode } from 'react';
-import { Input } from '@repo/ui-kit/inputs/Input';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
 import {
   asPureReference,
+  bindingTargetKey,
+  clearValueSourceEntries,
   type BindingTarget,
   type VariableType,
   expectedTypeForTarget,
 } from '@repo/engine/variables';
-import {
-  setValueSource,
-  clearValueSource,
-} from '@/features/editor/core/operations/values';
+import { setValueSource } from '@/features/editor/core/operations/values';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
@@ -20,9 +20,12 @@ interface SourceablePropertyInputProps {
   /** The resolved px value to display when idle (blurred). */
   value: number;
   /**
-   * Plain-number write path used only by the scrub live-drag. Source commits
-   * route through `setValueSource` instead. The component itself collapses the
-   * source entry on scrub via `clearValueSource` + a number write.
+   * Plain-number write path used by the scrub live-drag — the SAME bare
+   * `updateComponent` setter the plain numeric field uses, so a drag coalesces
+   * into ~one undo entry. Source commits (Enter/blur) route through
+   * `setValueSource` instead. On scrub start the component drops any source
+   * entry ONCE (a bare graph write that joins the same coalesced undo step),
+   * NOT per tick.
    */
   onChange: (n: number) => void;
   label?: ReactNode;
@@ -53,6 +56,23 @@ function formatPx(value: number, precision: number): string {
 }
 
 /**
+ * Invisible bridge that observes the `Input.Provider`'s scrub state from inside
+ * the provider and fires `onScrubStart` on the idle→scrubbing transition. Lets
+ * `SourceablePropertyInput` (which owns the `onChange` passed INTO the provider,
+ * so it can't read the context directly) reset its per-gesture "already dropped
+ * the source entry" latch exactly once per drag.
+ */
+function ScrubLifecycle({ onScrubStart }: { onScrubStart: () => void }) {
+  const { state } = useInputContext();
+  const wasScrubbing = useRef(false);
+  useEffect(() => {
+    if (state.scrubbing && !wasScrubbing.current) onScrubStart();
+    wasScrubbing.current = state.scrubbing;
+  }, [state.scrubbing, onScrubStart]);
+  return null;
+}
+
+/**
  * A property-panel number field that ALSO accepts advanced values — math
  * (`25 + 3`), unit literals (`1rem`, `50%`), and variable references
  * (`{spacing.base}`).
@@ -67,8 +87,10 @@ function formatPx(value: number, precision: number): string {
  * - **Commit (Enter/blur):** routes through the `setValueSource` op. On an
  *   invalid value it **fails closed** — the field reverts to the prior value
  *   and a brief inline error is shown; the bad text is never left behind.
- * - **Scrub (drag the label):** collapses the field to a plain px number —
- *   drops the source entry (`clearValueSource`) and writes the dragged number.
+ * - **Scrub (drag the label):** collapses the field to a plain px number. The
+ *   source entry is dropped ONCE on scrub start (a bare graph write); each tick
+ *   writes the dragged px through the plain `onChange`, so the whole gesture is
+ *   ~one undo entry (like the plain numeric field).
  *
  * A very subtle `=` glyph indicates a non-trivial source entry (a unit literal
  * or expression) exists. A pure-reference entry is rendered by the parent's
@@ -110,6 +132,12 @@ export function SourceablePropertyInput({
   const [draft, setDraft] = useState('');
   const [error, setError] = useState(false);
 
+  // Scrub turns a sourced field into a plain number (detach-on-edit). The drop
+  // happens exactly ONCE per gesture (on scrub start), NOT per tick — so the
+  // whole drag coalesces into a single undo entry. This latch is armed on
+  // scrub start and consumed on the first tick.
+  const scrubClearedRef = useRef(true);
+
   // A non-trivial source entry (unit literal / expression) gets the quiet `=`
   // glyph. A pure reference belongs to the binding pill (parent), and a plain
   // number leaves no entry at all.
@@ -142,12 +170,24 @@ export function SourceablePropertyInput({
     setError(false);
   }
 
-  async function handleScrub(n: number) {
-    // Collapse to a plain px number: drop the source entry, then land the
-    // dragged number. setValueSource's trivial-number path would clear the
-    // entry too, but we keep the explicit clear + the live-drag `onChange`.
-    await clearValueSource({ nodeId, target });
-    await setValueSource({ nodeId, target, text: String(n) });
+  function handleScrubStart() {
+    // Arm the per-gesture detach. The actual clear happens on the first tick
+    // (below) so it lands in the same Yjs capture window as the px writes.
+    scrubClearedRef.current = false;
+  }
+
+  function handleScrub(n: number) {
+    // Live drag: write the px through the plain `onChange` (a bare
+    // `updateComponent`, NO atomic) so every tick coalesces into ~one undo
+    // entry — exactly like the plain numeric field. NO `setValueSource` per
+    // tick (each of those forces an undo-step boundary → drag-end undo spam).
+    if (!scrubClearedRef.current) {
+      // Detach-on-edit, ONCE per gesture: drop the source entry with a BARE
+      // graph write (no `doc.atomic`) so it joins the same coalesced undo step
+      // as the px writes rather than opening its own.
+      clearValueSourceEntries(requireGraph(), nodeId, [bindingTargetKey(target)]);
+      scrubClearedRef.current = true;
+    }
     onChange(n);
   }
 
@@ -162,6 +202,7 @@ export function SourceablePropertyInput({
         precision={precision}
         mixed={mixed}
       >
+        <ScrubLifecycle onScrubStart={handleScrubStart} />
         <Input.Root className={className}>
           {label && <Input.DragLabel>{label}</Input.DragLabel>}
 
