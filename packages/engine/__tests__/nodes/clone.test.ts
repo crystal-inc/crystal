@@ -118,3 +118,53 @@ describe('cloneNode — non-text components unaffected', () => {
     expect(cloned.components.transform).not.toBe(rect.components.transform);
   });
 });
+
+describe('cloneNode — valueSources component', () => {
+  it('deep-clones a value-source entry incl. its color modifier', () => {
+    const node = createNode('rect');
+    node.components.valueSources = {
+      sources: {
+        'fill:ref-1:paint': {
+          source: '{brand.primary}',
+          modifier: { type: 'darken', value: '0.1', space: 'lch' },
+        },
+      },
+    };
+
+    const cloned = cloneNode(node);
+    const src = cloned.components.valueSources!.sources['fill:ref-1:paint']!;
+
+    // Values preserved...
+    expect(src.source).toBe('{brand.primary}');
+    expect(src.modifier).toEqual({ type: 'darken', value: '0.1', space: 'lch' });
+    // ...but the modifier is a NEW object, and the sources map / entry are new.
+    expect(src.modifier).not.toBe(node.components.valueSources!.sources['fill:ref-1:paint']!.modifier);
+    expect(cloned.components.valueSources).not.toBe(node.components.valueSources);
+    expect(src).not.toBe(node.components.valueSources!.sources['fill:ref-1:paint']);
+  });
+
+  it('mutating the clone modifier does NOT leak into the original', () => {
+    const node = createNode('rect');
+    node.components.valueSources = {
+      sources: { 'fill:r:paint': { source: '{a}', modifier: { type: 'alpha', value: '0.5', space: 'srgb' } } },
+    };
+    const cloned = cloneNode(node);
+
+    cloned.components.valueSources!.sources['fill:r:paint']!.modifier!.value = '0.9';
+
+    expect(node.components.valueSources!.sources['fill:r:paint']!.modifier!.value).toBe('0.5');
+  });
+
+  it('clones an image-paint fill as an independent flat handle', () => {
+    const node = createNode('rect');
+    node.components.fills = {
+      fills: [{ paint: { type: 'image', imageHash: 'abc', scaleMode: 'fill' }, opacity: 1, visible: true }],
+    };
+
+    const cloned = cloneNode(node);
+    const paint = cloned.components.fills!.fills[0]!.paint;
+
+    expect(paint).toEqual({ type: 'image', imageHash: 'abc', scaleMode: 'fill' });
+    expect(paint).not.toBe(node.components.fills!.fills[0]!.paint);
+  });
+});

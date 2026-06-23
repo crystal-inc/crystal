@@ -1,5 +1,4 @@
-import type { BaseNode } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { TYPOGRAPHY_FIELDS } from '@repo/engine/variables';
 import type { CompositeBindingLeg } from './types';
 

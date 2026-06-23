@@ -28,11 +28,19 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
       }
     >
       <Properties.Stack gap="1">
-        {/* Index key: fills are append-only (never reordered), so the index is
-            stable. Crucially it does NOT change when a fill gains a `referenceId`
-            mid-session (first bind / first color modifier from inside the open
-            picker) — a key that flipped there would remount the row and close
-            the open color-picker popover. */}
+        {/* Index key (deliberately NOT `referenceId ?? i`): a fill gains a
+            `referenceId` mid-session the moment a bind or a color modifier is
+            applied from inside the OPEN picker. A referenceId-derived key would
+            flip at that instant → remount the row → close the popover the user
+            is mid-interaction with. An index key never flips, so the picker
+            survives. `referenceId` can't be the key here at all — it's owned by
+            the binding subsystem (stamped on bind, stripped on unbind), so it's
+            neither stable nor present from creation. Trade-off: removing a fill
+            from the MIDDLE shifts later rows under a reused instance, briefly
+            bleeding transient row-local UI state (open picker / focus) onto the
+            shifted item — never document data. EffectsInputs keeps
+            `referenceId ?? i` because effects have no in-popover modifier flow,
+            so they never hit the flip and benefit from per-item identity. */}
         {fills.map((fill, i) => (
           <FillRow
             key={i}

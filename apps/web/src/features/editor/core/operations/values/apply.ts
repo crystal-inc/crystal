@@ -27,8 +27,7 @@
  */
 
 import { requireGraph } from '../../stores/scene';
-import { hasComponent } from '@repo/engine/nodes';
-import type { BaseNode } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
   bindingTargetKey,
   defaultTargetsForVariable,
