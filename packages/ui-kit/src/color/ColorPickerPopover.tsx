@@ -43,6 +43,13 @@ interface ColorPickerPopoverProps {
   solidOnly?: boolean;
   extraTabs?: ReactNode;
   /**
+   * Optional "Advanced" disclosure rendered at the very bottom of the popover,
+   * visually separated by a thin top border (only when present). Purely a
+   * presentational slot — the picker renders whatever the consumer hands it and
+   * holds no advanced-section logic itself.
+   */
+  advanced?: ReactNode;
+  /**
    * Extra classes for the popover container. Defaults to `z-50`; pass a higher
    * z-index (e.g. `z-[1001]`) when the popover opens above another stacked
    * overlay (the variable-picker's z-999 outside-click catcher would otherwise
@@ -90,6 +97,7 @@ export function ColorPickerPopover({
   anchorRect,
   solidOnly,
   extraTabs,
+  advanced,
   className,
 }: ColorPickerPopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -210,6 +218,12 @@ export function ColorPickerPopover({
         )}
 
         {extraTabs}
+
+        {advanced && (
+          <div className="border-t border-[var(--panel-border)] pt-2">
+            {advanced}
+          </div>
+        )}
       </div>
     </Portal>
   );
