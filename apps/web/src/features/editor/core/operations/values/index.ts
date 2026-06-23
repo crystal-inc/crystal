@@ -15,5 +15,7 @@ export {
 } from './setValueSource';
 export {
   setColorModifier,
+  setColorBase,
   type SetColorModifierInput,
+  type SetColorBaseInput,
 } from './setColorModifier';

@@ -9,7 +9,7 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { StrokeWidthIcon } from '@repo/ui-kit/icons';
 import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
-import { useStableTargetKey } from '@/features/editor/core/values/hooks';
+import { useStableTargetKey, useStableCollectionKeys } from '@/features/editor/core/values/hooks';
 import type { BindingTarget } from '@repo/engine/variables';
 
 const POSITION_OPTIONS = [
@@ -21,6 +21,9 @@ const POSITION_OPTIONS = [
 export function StrokeInputs({ ids }: { ids: readonly string[] }) {
   const { strokes, addStroke, removeStroke, updateStroke, toggleStrokeVisibility } = useStroke(ids);
   const nodeId = ids.length === 1 ? ids[0] : '';
+  // Stable keys so a stroke gaining a `referenceId` mid-session (first bind /
+  // first color modifier from the open picker) doesn't remount + close the popover.
+  const strokeKeys = useStableCollectionKeys(strokes);
 
   return (
     <Properties.Section
@@ -34,7 +37,7 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
       <Properties.Stack gap="1.5">
         {strokes.map((stroke, i) => (
           <StrokeRow
-            key={stroke.referenceId ?? i}
+            key={strokeKeys[i]}
             nodeId={nodeId}
             stroke={stroke}
             onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}
