@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Plus, ChevronDown, ChevronRight } from 'lucide-react';
 import { DragProvider } from '@repo/ui-kit/list/drag';
@@ -39,11 +39,10 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
   const [isCreating, setIsCreating] = useState(false);
   const [renamingSetId, setRenamingSetId] = useState<string | null>(null);
 
-  // Stable getter for current order — read via ref so drag callback isn't
-  // rebuilt on every order change.
-  const setOrderRef = useRef(setOrder);
-  setOrderRef.current = setOrder;
-  const getSetOrder = useCallback(() => setOrderRef.current, []);
+  // Fresh-order getter for the drag-end commit. No ref/identity-stability dance
+  // needed: `DragProvider` reads `onDragEnd` through its own `callbacksRef`, so
+  // a getter that changes each render never churns the drag manager.
+  const getSetOrder = useCallback(() => setOrder, [setOrder]);
 
   const { intent, handleDragStart, handleDragEnd } = useSetsDrag(
     reorderVariableSets,
