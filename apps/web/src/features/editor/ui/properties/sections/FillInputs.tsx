@@ -8,7 +8,7 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
-import { useStableTargetKey, useStableCollectionKeys } from '@/features/editor/core/values/hooks';
+import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import type { BindingTarget } from '@repo/engine/variables';
 
 export function FillInputs({ ids }: { ids: readonly string[] }) {
@@ -17,10 +17,6 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
   // selection currently hides that plumbing (no detach button); the underlying
   // doc.atomic write still fans out to all ids via the hook.
   const nodeId = ids.length === 1 ? ids[0] : '';
-  // Stable React keys — a fill that gains a `referenceId` mid-session (first
-  // variable bind or first color modifier from inside the open picker) must NOT
-  // remount its row, or the open color-picker popover would close instantly.
-  const fillKeys = useStableCollectionKeys(fills);
 
   return (
     <Properties.Section
@@ -32,9 +28,14 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
       }
     >
       <Properties.Stack gap="1">
+        {/* Index key: fills are append-only (never reordered), so the index is
+            stable. Crucially it does NOT change when a fill gains a `referenceId`
+            mid-session (first bind / first color modifier from inside the open
+            picker) — a key that flipped there would remount the row and close
+            the open color-picker popover. */}
         {fills.map((fill, i) => (
           <FillRow
-            key={fillKeys[i]}
+            key={i}
             nodeId={nodeId}
             fill={fill}
             onPaintChange={(paint, opacity) => updateFill(i, { paint, opacity })}
