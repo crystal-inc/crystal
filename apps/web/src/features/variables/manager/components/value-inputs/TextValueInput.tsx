@@ -24,7 +24,7 @@ export function TextValueInput({
   excludePath,
   numeric = false,
 }: TextValueInputProps) {
-  const { text, setText, focusedRef } = useSyncedText(variableValueToSourceText(value));
+  const { text, setText, setEditing } = useSyncedText(variableValueToSourceText(value));
   const effectiveType = variableType ?? (numeric ? 'number' : 'string');
 
   function handleCommit(committed: string) {
@@ -44,14 +44,14 @@ export function TextValueInput({
     <ValueSourceInput
       text={text}
       onTextChange={(t) => {
-        focusedRef.current = true;
+        setEditing(true);
         setText(t);
         if (!numeric) {
           onChange({ ...value, source: t } as AnyVariableValue);
         }
       }}
       onCommit={(t) => {
-        focusedRef.current = false;
+        setEditing(false);
         handleCommit(t);
       }}
       compatibleTypes={numeric ? NUMERIC_TYPES : undefined}
