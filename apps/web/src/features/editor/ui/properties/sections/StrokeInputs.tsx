@@ -32,10 +32,13 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
       }
     >
       <Properties.Stack gap="1.5">
-        {/* Index key: strokes are append-only (never reordered), so the index is
-            stable AND doesn't change when a stroke gains a `referenceId`
-            mid-session — a flipping key would remount the row and close the open
-            color-picker popover. */}
+        {/* Index key (deliberately NOT `referenceId ?? i`) — same reasoning as
+            FillInputs: a stroke gains a `referenceId` mid-session on the first
+            bind / color modifier from the OPEN picker, and a referenceId-derived
+            key would flip there → remount → close the popover. `referenceId` is
+            owned by the binding subsystem (not stable, not present at creation),
+            so it can't be the key. Trade-off: a middle removal briefly bleeds
+            transient row-local UI state onto the shifted item, never data. */}
         {strokes.map((stroke, i) => (
           <StrokeRow
             key={i}
