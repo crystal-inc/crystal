@@ -72,13 +72,23 @@ export function useDragBounds({
     el.addEventListener('pointermove', onPointerMove);
     el.addEventListener('pointerup', onPointerUp);
     window.addEventListener('resize', reclamp);
-    reclamp(); // clamp on show
+    reclamp(); // clamp on show (synchronous — no unclamped first frame)
+
+    // Re-clamp when the element's OWN size changes (collapse/expand, content
+    // growth, …) — a smaller element at a dragged-to-the-edge position can fall
+    // fully off-screen, so its new size has to be re-evaluated against the
+    // viewport. Guarded for environments without ResizeObserver (jsdom, which
+    // has no layout anyway).
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(reclamp) : null;
+    resizeObserver?.observe(el);
 
     return () => {
       el.removeEventListener('pointerdown', onPointerDown);
       el.removeEventListener('pointermove', onPointerMove);
       el.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('resize', reclamp);
+      resizeObserver?.disconnect();
     };
   }, [targetRef, handleSelector, ratio, active]);
 }
