@@ -319,7 +319,9 @@ describe('color picker — structured color modifier (bound + plain)', () => {
     await s.user.click(withSwatch);
 
     const hexInput = await screen.findByDisplayValue(/^#?ffffff$/i);
-    const popoverContainer = hexInput.closest('div.fixed') as HTMLDivElement;
+    // The nested mix picker is the dialog popover wrapping the hex input; assert
+    // it stacks above the parent picker via the z-[1001] override.
+    const popoverContainer = hexInput.closest('[role="dialog"]') as HTMLDivElement;
     expect(popoverContainer.className).toContain('z-[1001]');
 
     await s.user.clear(hexInput);
