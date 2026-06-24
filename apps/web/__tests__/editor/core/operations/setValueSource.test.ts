@@ -3,8 +3,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { Variable, VariableSet } from '@repo/engine/variables';
-import { createNode } from '@repo/engine/nodes';
-import type { BaseNode } from '@repo/engine/nodes';
+import { createNode, type BaseNode } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setValueSource, clearValueSource } from '@/features/editor/core/operations/values';
@@ -16,7 +15,7 @@ import { setValueSource, clearValueSource } from '@/features/editor/core/operati
  * the `valueSources` entry) — engine truth, not spies.
  */
 
-let cleanups: Array<() => void> = [];
+const cleanups: Array<() => void> = [];
 
 afterEach(() => {
   for (const fn of cleanups.splice(0)) fn();

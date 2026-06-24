@@ -13,10 +13,10 @@
 
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { ValueSource } from '@repo/engine/nodes';
-import type { RemapReport } from '@repo/engine/variables';
 import {
   rewriteRefsInVariableValue,
   replaceReference,
+  type RemapReport,
 } from '@repo/engine/variables';
 
 export function renameVariableWithConsumers(

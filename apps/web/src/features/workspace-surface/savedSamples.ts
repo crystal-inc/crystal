@@ -1,7 +1,6 @@
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import type { SavedSampleMeta, WorkspaceSavedSamples } from '@repo/workspace/surface';
-import type { SceneGraphLike } from '@repo/engine/scene';
-import { deepCloneSubtree } from '@repo/engine/scene';
+import { deepCloneSubtree, type SceneGraphLike } from '@repo/engine/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 
 export const SAMPLES_PAGE_NAME = '__samples__';
