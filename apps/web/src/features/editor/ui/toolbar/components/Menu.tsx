@@ -84,7 +84,7 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }
   const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open,
     onOpenChange: (o) => { if (!o) setOpen(false) },
-    anchor: triggerEl ?? new DOMRect(),
+    anchor: triggerEl,
     placement: state.orientation === 'horizontal' ? 'top-start' : 'right-start',
     role: 'menu',
   })
