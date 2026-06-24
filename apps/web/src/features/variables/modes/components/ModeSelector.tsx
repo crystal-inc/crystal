@@ -22,7 +22,7 @@ export function ModeSelector() {
   const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open: dropdownOpen,
     onOpenChange: (o) => { if (!o) setDropdownOpen(false); },
-    anchor: triggerEl ?? new DOMRect(),
+    anchor: triggerEl,
     placement: 'bottom-end',
     role: 'listbox',
   });

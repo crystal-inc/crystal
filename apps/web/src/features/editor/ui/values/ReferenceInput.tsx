@@ -52,7 +52,7 @@ export function ReferenceInput({
     onOpenChange: (o) => {
       if (!o) setEditing(false);
     },
-    anchor: inputEl ?? new DOMRect(),
+    anchor: inputEl,
     placement: 'bottom-start',
     role: 'listbox',
     dismiss: { outsidePress: false, escapeKey: false },

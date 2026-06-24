@@ -109,7 +109,7 @@ export function ValueSourceInput({
     onOpenChange: (o) => {
       if (!o) setShowSuggestions(false);
     },
-    anchor: inputEl ?? new DOMRect(),
+    anchor: inputEl,
     placement: 'bottom-start',
     role: 'listbox',
     dismiss: { outsidePress: false, escapeKey: false },

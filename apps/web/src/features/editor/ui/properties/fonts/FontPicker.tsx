@@ -25,7 +25,7 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
   const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open,
     onOpenChange: (o) => { if (!o) setOpen(false); },
-    anchor: triggerEl ?? new DOMRect(),
+    anchor: triggerEl,
     placement: 'bottom-start',
     role: 'listbox',
   });

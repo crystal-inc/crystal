@@ -35,7 +35,15 @@ export interface UseOverlayReturn {
 export interface UseOverlayOptions {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  anchor: OverlayAnchor;
+  /**
+   * The element / rect / point to anchor against. May be `null` before the
+   * trigger element exists — positioning is then skipped until it's set.
+   * IMPORTANT: pass a STABLE value (an element from state, or a memoised rect) —
+   * a fresh object every render (e.g. `triggerEl ?? new DOMRect()`) re-runs the
+   * positioning effect each render and loops. Use `null` as the "not ready yet"
+   * value, never a throwaway rect.
+   */
+  anchor: OverlayAnchor | null;
   placement?: Placement;
   role?: 'menu' | 'listbox' | 'dialog' | 'tooltip';
   gap?: number;
@@ -72,8 +80,11 @@ export function useOverlay({
   const { refs } = floating;
 
   // Element anchors use the live reference; rect/point anchors go through a
-  // virtual element (getBoundingClientRect) via setPositionReference.
+  // virtual element (getBoundingClientRect) via setPositionReference. A null
+  // anchor (trigger not mounted yet) skips positioning — without this guard a
+  // `?? new DOMRect()` fallback in a caller would loop the effect.
   useLayoutEffect(() => {
+    if (!anchor) return;
     if (anchor instanceof HTMLElement) {
       refs.setReference(anchor);
       return;

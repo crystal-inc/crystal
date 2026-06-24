@@ -18,7 +18,7 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
   const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open: showPicker,
     onOpenChange: (o) => { if (!o) setShowPicker(false); },
-    anchor: triggerEl ?? new DOMRect(),
+    anchor: triggerEl,
     placement: 'bottom-end',
     role: 'menu',
   });

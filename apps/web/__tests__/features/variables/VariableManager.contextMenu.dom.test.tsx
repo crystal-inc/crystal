@@ -76,7 +76,7 @@ describe('VariableManager — folder row context menu', () => {
     const folderRow = await screen.findByRole('button', { name: /^brand$/ });
     await user.pointer({ keys: '[MouseRight]', target: folderRow });
 
-    const renameItem = await screen.findByRole('button', { name: 'Rename' });
+    const renameItem = await screen.findByRole('menuitem', { name: 'Rename' });
     await user.click(renameItem);
 
     const input = await screen.findByLabelText('New name');
@@ -95,7 +95,7 @@ describe('VariableManager — folder row context menu', () => {
     const folderRow = await screen.findByRole('button', { name: /^brand$/ });
     await user.pointer({ keys: '[MouseRight]', target: folderRow });
 
-    const deleteItem = await screen.findByRole('button', { name: 'Delete' });
+    const deleteItem = await screen.findByRole('menuitem', { name: 'Delete' });
     await user.click(deleteItem);
 
     // Confirm dialog wires through useConfirmDialog — click "Delete group".
@@ -112,7 +112,7 @@ describe('VariableManager — folder row context menu', () => {
     const folderRow = await screen.findByRole('button', { name: /^brand$/ });
     await user.pointer({ keys: '[MouseRight]', target: folderRow });
 
-    const renameItem = await screen.findByRole('button', { name: 'Rename' });
+    const renameItem = await screen.findByRole('menuitem', { name: 'Rename' });
     await user.click(renameItem);
 
     const input = await screen.findByLabelText('New name');
@@ -135,7 +135,7 @@ describe('VariableManager — folder row context menu', () => {
     const folderRow = await screen.findByRole('button', { name: /^brand$/ });
     await user.pointer({ keys: '[MouseRight]', target: folderRow });
 
-    const duplicateItem = await screen.findByRole('button', { name: 'Duplicate' });
+    const duplicateItem = await screen.findByRole('menuitem', { name: 'Duplicate' });
     await user.click(duplicateItem);
 
     const stored = doc.variableStore.getSet(SET_ID)?.variables ?? {};
@@ -175,7 +175,7 @@ describe('VariableManager — folder row context menu', () => {
     const folderRow = await screen.findByRole('button', { name: /^brand$/ });
     await user.pointer({ keys: '[MouseRight]', target: folderRow });
 
-    const renameItem = await screen.findByRole('button', { name: 'Rename' });
+    const renameItem = await screen.findByRole('menuitem', { name: 'Rename' });
     await user.click(renameItem);
 
     const input = await screen.findByLabelText('New name');
@@ -204,17 +204,17 @@ describe('VariableManager — variable row context menu', () => {
     const row = await screen.findByRole('button', { name: /\bprimary\b/ });
     await user.pointer({ keys: '[MouseRight]', target: row });
 
-    const editItem = await screen.findByRole('button', { name: /^Edit/ });
+    const editItem = await screen.findByRole('menuitem', { name: /^Edit/ });
     expect(editItem).toBeTruthy();
 
-    const deleteItem = await screen.findByRole('button', { name: /Delete variable/ });
+    const deleteItem = await screen.findByRole('menuitem', { name: /Delete variable/ });
     expect(deleteItem).toBeTruthy();
 
     // These items must be gone from the variable row's menu.
-    expect(screen.queryByRole('button', { name: /^Rename$/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Rename group/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Duplicate group/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Delete group/ })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /^Rename$/ })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /Rename group/ })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /Duplicate group/ })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /^Delete group/ })).toBeNull();
   });
 
   it('Edit menu item opens the EditVariableModal', async () => {
@@ -222,7 +222,7 @@ describe('VariableManager — variable row context menu', () => {
 
     const row = await screen.findByRole('button', { name: /\bprimary\b/ });
     await user.pointer({ keys: '[MouseRight]', target: row });
-    await user.click(await screen.findByRole('button', { name: /^Edit/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
 
     // Modal opens — the Name input is in the DOM with the variable's current
     // (leaf) name. The exact content isn't load-bearing here, only that the
