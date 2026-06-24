@@ -1,6 +1,6 @@
-import { useCallback, useRef, useEffect, type ReactNode } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { cn } from '../utils/cn';
-import { Portal } from '../overlays/Portal';
+import { FloatingPortal, useOverlay } from '../overlays';
 import { rgbaToHsva, hsvaToRgba, type Paint, type RGBA, type HSVA, type GradientPaint, type ColorStop } from '@repo/paint';
 import { SegmentedControl } from '../inputs/SegmentedControl';
 import { SaturationBrightnessArea } from './SaturationBrightnessArea';
@@ -100,28 +100,15 @@ export function ColorPickerPopover({
   advanced,
   className,
 }: ColorPickerPopoverProps) {
-  const popoverRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    // Delay adding the outside-click handler to avoid the opening click closing it immediately
-    let frameId = requestAnimationFrame(() => {
-      frameId = 0;
-      document.addEventListener('pointerdown', handleClick);
-    });
-    function handleClick(e: MouseEvent) {
-      if (popoverRef.current && !popoverRef.current.contains(e.target as Node))
-        onClose();
-    }
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      if (frameId) cancelAnimationFrame(frameId);
-      document.removeEventListener('pointerdown', handleClick);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [onClose]);
+  const { refs, floatingStyles, getFloatingProps } = useOverlay({
+    open: true,
+    onOpenChange: (o) => {
+      if (!o) onClose();
+    },
+    anchor: anchorRect,
+    placement: 'left-start',
+    role: 'dialog',
+  });
 
   const handleTabChange = useCallback(
     (tab: PaintTab) => {
@@ -156,33 +143,18 @@ export function ColorPickerPopover({
     [opacity, onChange],
   );
 
-  const popoverWidth = 288;
-  const popoverHeight = 420;
-  const left = Math.max(
-    8,
-    Math.min(
-      anchorRect.left - popoverWidth - 40,
-      window.innerWidth - popoverWidth - 8,
-    ),
-  );
-  const top = Math.max(
-    8,
-    Math.min(anchorRect.top, window.innerHeight - popoverHeight - 8),
-  );
-
   return (
-    <Portal>
+    <FloatingPortal>
       <div
-        ref={popoverRef}
+        ref={refs.setFloating}
         className={cn(
-          'fixed w-72 rounded-2xl p-3 flex flex-col gap-2',
+          'w-72 rounded-2xl p-3 flex flex-col gap-2 overflow-y-auto',
           // Default stacking; a caller passes a higher z to clear another overlay.
           className ?? 'z-50',
         )}
         style={
           {
-            left,
-            top,
+            ...floatingStyles,
             background: 'var(--panel-bg)',
             backdropFilter: 'blur(12px) saturate(150%)',
             WebkitBackdropFilter: 'blur(12px) saturate(150%)',
@@ -191,6 +163,7 @@ export function ColorPickerPopover({
           } as React.CSSProperties
         }
         onPointerDown={(e) => e.stopPropagation()}
+        {...getFloatingProps()}
       >
         {!solidOnly && (
           <SegmentedControl<PaintTab>
@@ -225,6 +198,6 @@ export function ColorPickerPopover({
           </div>
         )}
       </div>
-    </Portal>
+    </FloatingPortal>
   );
 }
