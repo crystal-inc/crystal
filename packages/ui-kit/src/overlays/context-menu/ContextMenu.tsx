@@ -1,104 +1,342 @@
+// This file forwards Floating UI's stable handles (`floatingRefs.setFloating`,
+// `floatingContext`) and the `elementsRef` / `labelsRef` list refs that
+// `FloatingList` REQUIRES as props. The React Compiler's `react-hooks/refs`
+// heuristic mis-flags these as React-ref reads during render (we never read a
+// `.current` for rendering) — same false-positive class already tolerated in
+// Popover.tsx / ColorPickerPopover.tsx. Suppressed file-wide:
+/* eslint-disable react-hooks/refs */
 import {
   createContext,
   use,
   useCallback,
-  useEffect,
-  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
-  type ReactNode,
+  type CSSProperties,
   type JSX,
+  type ReactNode,
 } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { useDebouncedCallback, useWindowEvent } from '@repo/shared/react';
-import { Portal } from '../Portal';
-import { useContextMenu } from './useContextMenu';
-import { useAnchorPosition } from '../../hooks/useAnchorPosition';
+import { useMountEffect } from '@repo/shared/react';
+import {
+  useFloating,
+  useInteractions,
+  useDismiss,
+  useRole,
+  useClick,
+  useListNavigation,
+  useTypeahead,
+  useHover,
+  safePolygon,
+  useMergeRefs,
+  FloatingPortal,
+  FloatingFocusManager,
+  FloatingList,
+  useListItem,
+  FloatingTree,
+  FloatingNode,
+  useFloatingTree,
+  useFloatingNodeId,
+  useFloatingParentNodeId,
+  autoUpdate,
+  type FloatingContext,
+  type UseFloatingReturn,
+} from '../floating';
+import { overlayMiddleware } from '../overlayMiddleware';
 import { cn } from '../../utils/cn';
 
 const SUBMENU_MIN_WIDTH = 200;
 
-interface ContextMenuContextValue {
-  state: {
-    isOpen: boolean;
-    x: number;
-    y: number;
-  };
-  actions: {
-    open: (e: React.MouseEvent) => void;
-    close: () => void;
-  };
-  meta: {
-    menuRef: React.RefObject<HTMLDivElement | null>;
-  };
+/** Glass-surface styling shared by the root menu + every submenu panel. */
+const MENU_SURFACE_STYLE: CSSProperties = {
+  background: 'var(--glass-bg)',
+  backdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
+  WebkitBackdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
+  border: '0.5px solid var(--glass-border)',
+  boxShadow: 'var(--glass-shadow)',
+};
+
+type GetProps = (userProps?: Record<string, unknown>) => Record<string, unknown>;
+
+// ---------------------------------------------------------------------------
+// Per-level menu context.
+//
+// One `MenuLevel` is created per menu node (the root menu + every `Sub`). It
+// owns that level's `useFloating` + interaction prop-getters + list refs, and
+// shares them with the level's reference part (Trigger / SubTrigger) and
+// floating part (Content / SubContent), plus every Item registered inside it.
+//
+// A nested `Sub` reads the *enclosing* level via `MenuLevelCtx` (that is its
+// parent) before creating its own level — that's how a `SubTrigger` registers
+// as an item in the parent list while also being the reference that opens its
+// own submenu (mirrors Floating UI's official nested-menu example).
+// ---------------------------------------------------------------------------
+
+interface MenuLevelValue {
+  /** This level is the root menu (opened by right-click) vs a nested submenu. */
+  isRoot: boolean;
+  open: boolean;
+  // Named `floating*` (not `refs` / `context`) so the React Compiler's
+  // `react-hooks/refs` heuristic — which keys on those property names — doesn't
+  // mistake Floating UI's stable handles for React refs read during render.
+  floatingRefs: UseFloatingReturn['refs'];
+  floatingContext: FloatingContext;
+  floatingStyles: UseFloatingReturn['floatingStyles'];
+  nodeId: string | undefined;
+  getReferenceProps: GetProps;
+  getFloatingProps: GetProps;
+  getItemProps: GetProps;
+  activeIndex: number | null;
+  elementsRef: React.MutableRefObject<Array<HTMLButtonElement | null>>;
+  labelsRef: React.MutableRefObject<Array<string | null>>;
+  /** Root-only: place the menu at the cursor point on right-click. */
+  openAt?: (e: React.MouseEvent) => void;
 }
 
-const Ctx = createContext<ContextMenuContextValue | null>(null);
+const MenuLevelCtx = createContext<MenuLevelValue | null>(null);
 
-function useCtx() {
-  const ctx = use(Ctx);
-  if (!ctx) throw new Error('ContextMenu compound components must be used within <ContextMenu>');
+function useMenuLevel(): MenuLevelValue {
+  const ctx = use(MenuLevelCtx);
+  if (!ctx)
+    throw new Error('ContextMenu compound components must be used within <ContextMenu>');
   return ctx;
 }
 
-// --- Root ---
+// Parent-level context — lets a SubTrigger reach the parent menu's item props
+// (roving focus + list navigation) while it lives inside its own Sub's level.
+const ParentLevelCtx = createContext<MenuLevelValue | null>(null);
+function useParentLevel(): MenuLevelValue | null {
+  return use(ParentLevelCtx);
+}
 
-function Root({ children }: { children: ReactNode }): JSX.Element {
-  const { state, menuRef, open, close } = useContextMenu();
+/**
+ * The engine behind one menu level. Wires up `useFloating` with a tree node id,
+ * list navigation / typeahead, dismiss + role, and (for submenus) hover +
+ * click open. Renders a `MenuLevelCtx` provider over `children` so this level's
+ * reference + floating + items can consume the shared handles. The actual DOM
+ * (trigger, portalled panel) is rendered by the compound parts.
+ */
+function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
+  const tree = useFloatingTree();
+  const nodeId = useFloatingNodeId();
+  const parentId = useFloatingParentNodeId();
+  const isRoot = parentId == null;
+
+  // The enclosing level (only meaningful for a Sub — it's the parent menu).
+  const parentLevel = use(MenuLevelCtx);
+
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+
+  const elementsRef = useRef<Array<HTMLButtonElement | null>>([]);
+  const labelsRef = useRef<Array<string | null>>([]);
+
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
+      setOpen(next);
+      if (!next) setActiveIndex(null);
+      if (next && !isRoot && tree) {
+        tree.events.emit('menuopen', { parentId, nodeId });
+      }
+    },
+    [isRoot, parentId, nodeId, tree],
+  );
+
+  const floating = useFloating({
+    nodeId,
+    open,
+    onOpenChange: handleOpenChange,
+    placement: isRoot ? 'bottom-start' : 'right-start',
+    middleware: overlayMiddleware(),
+    whileElementsMounted: autoUpdate,
+  });
+  const { refs, context, floatingStyles } = floating;
+
+  // Root menu positions against a virtual element at the cursor point. We store
+  // the point and re-point on every right-click via `openAt`.
+  const openAt = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const x = e.clientX;
+      const y = e.clientY;
+      refs.setPositionReference({
+        getBoundingClientRect: () => DOMRect.fromRect({ x, y, width: 0, height: 0 }),
+      });
+      setOpen(true);
+    },
+    [refs],
+  );
+
+  const listNavigation = useListNavigation(context, {
+    listRef: elementsRef,
+    activeIndex,
+    nested: !isRoot,
+    onNavigate: setActiveIndex,
+  });
+  const typeahead = useTypeahead(context, {
+    listRef: labelsRef,
+    activeIndex,
+    onMatch: setActiveIndex,
+  });
+  const dismiss = useDismiss(context, { bubbles: true });
+  const role = useRole(context, { role: 'menu' });
+  // Submenus open on hover (with a safe-polygon grace area) AND on click of
+  // the SubTrigger. The root menu opens only via right-click (`openAt`).
+  const hover = useHover(context, {
+    enabled: !isRoot,
+    delay: { open: 75 },
+    handleClose: safePolygon({ blockPointerEvents: true }),
+  });
+  const click = useClick(context, {
+    enabled: !isRoot,
+    toggle: false,
+    ignoreMouse: false,
+  });
+
+  const interactions = useInteractions([
+    listNavigation,
+    typeahead,
+    dismiss,
+    role,
+    hover,
+    click,
+  ]);
+
+  const value = useMemo<MenuLevelValue>(
+    () => ({
+      isRoot,
+      open,
+      floatingRefs: refs,
+      floatingContext: context,
+      floatingStyles,
+      nodeId,
+      getReferenceProps: interactions.getReferenceProps,
+      getFloatingProps: interactions.getFloatingProps,
+      getItemProps: interactions.getItemProps,
+      activeIndex,
+      elementsRef,
+      labelsRef,
+      openAt: isRoot ? openAt : undefined,
+    }),
+    [isRoot, open, refs, context, floatingStyles, nodeId, interactions, activeIndex, openAt],
+  );
+
+  // Tree coordination: collapse this level when an item is selected anywhere
+  // (tree "click"), and close when a SIBLING submenu opens under the same
+  // parent (only one branch open at a time). Mount-only subscription. `close`
+  // is stable (state setters are), so the subscription never needs to re-run.
+  const close = useCallback(() => {
+    setOpen(false);
+    setActiveIndex(null);
+  }, []);
+  useTreeCoordination(tree, nodeId, parentId, close);
+
   return (
-    <Ctx value={{ state, actions: { open, close }, meta: { menuRef } }}>
-      {children}
-    </Ctx>
+    <FloatingNode id={nodeId}>
+      <ParentLevelCtx value={parentLevel}>
+        <MenuLevelCtx value={value}>{children}</MenuLevelCtx>
+      </ParentLevelCtx>
+    </FloatingNode>
   );
 }
 
-// --- Trigger ---
+/**
+ * Mount-only subscription to the FloatingTree event emitter. `tree` / `nodeId`
+ * / `parentId` are stable for the level's lifetime and `close` is a stable
+ * `useCallback`, so a mount/unmount effect is the right shape (the project's
+ * sanctioned `useMountEffect` escape hatch for pub-sub wiring).
+ */
+function useTreeCoordination(
+  tree: ReturnType<typeof useFloatingTree>,
+  nodeId: string | undefined,
+  parentId: string | null,
+  close: () => void,
+): void {
+  useMountEffect(() => {
+    if (!tree) return;
+    const onTreeClick = () => close();
+    const onSubOpen = (event: { nodeId: string | undefined; parentId: string | null }) => {
+      if (event.nodeId !== nodeId && event.parentId === parentId) close();
+    };
+    tree.events.on('click', onTreeClick);
+    tree.events.on('menuopen', onSubOpen);
+    return () => {
+      tree.events.off('click', onTreeClick);
+      tree.events.off('menuopen', onSubOpen);
+    };
+  });
+}
 
-function Trigger({ children, className }: { children: ReactNode; className?: string }): JSX.Element {
-  const { actions } = useCtx();
+// ---------------------------------------------------------------------------
+// Root — wraps the whole subtree in a FloatingTree and the root MenuLevel.
+// ---------------------------------------------------------------------------
+
+function Root({ children }: { children: ReactNode }): JSX.Element {
   return (
-    <div className={className} onContextMenu={actions.open}>
+    <FloatingTree>
+      <MenuLevel>{children}</MenuLevel>
+    </FloatingTree>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Trigger — the right-click surface for the root menu.
+// ---------------------------------------------------------------------------
+
+function Trigger({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}): JSX.Element {
+  const level = useMenuLevel();
+  return (
+    <div className={className} onContextMenu={level.openAt}>
       {children}
     </div>
   );
 }
 
-// --- Content ---
+// ---------------------------------------------------------------------------
+// Content — the root menu panel (portalled, positioned at the cursor point).
+// ---------------------------------------------------------------------------
 
 function Content({ children }: { children: ReactNode }): JSX.Element | null {
-  const { state, actions, meta } = useCtx();
-  const anchor = state.isOpen ? { x: state.x, y: state.y } : undefined;
-  const anchorRef = useAnchorPosition(anchor, state.isOpen, meta.menuRef);
+  const level = useMenuLevel();
+  const tree = useFloatingTree();
 
-  if (!state.isOpen) return null;
+  if (!level.open) return null;
 
   return (
-    <Portal>
-      <div
-        ref={anchorRef}
-        className="fixed z-50 min-w-[160px] py-1 rounded-lg"
-        style={{
-          left: state.x,
-          top: state.y,
-          visibility: 'hidden',
-          background: 'var(--glass-bg)',
-          backdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
-          WebkitBackdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
-          border: '0.5px solid var(--glass-border)',
-          boxShadow: 'var(--glass-shadow)',
-        }}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          actions.close();
-        }}
-      >
-        {children}
-      </div>
-    </Portal>
+    <FloatingPortal>
+      <FloatingFocusManager context={level.floatingContext} modal={false} initialFocus={-1}>
+        <div
+          ref={level.floatingRefs.setFloating}
+          data-context-menu-content
+          data-context-menu-portal=""
+          className="z-50 min-w-[160px] py-1 rounded-lg outline-none"
+          style={{ ...level.floatingStyles, ...MENU_SURFACE_STYLE }}
+          {...level.getFloatingProps({
+            onContextMenu: (e: React.MouseEvent) => {
+              e.preventDefault();
+              tree?.events.emit('click', null);
+            },
+          })}
+        >
+          <FloatingList elementsRef={level.elementsRef} labelsRef={level.labelsRef}>
+            {children}
+          </FloatingList>
+        </div>
+      </FloatingFocusManager>
+    </FloatingPortal>
   );
 }
 
-// --- Item ---
+// ---------------------------------------------------------------------------
+// Item — a selectable leaf. Registers with its level's FloatingList.
+// ---------------------------------------------------------------------------
 
 interface ItemProps {
   children: ReactNode;
@@ -108,10 +346,17 @@ interface ItemProps {
 }
 
 function Item({ children, onSelect, destructive, disabled }: ItemProps): JSX.Element {
-  const { actions } = useCtx();
+  const level = useMenuLevel();
+  const tree = useFloatingTree();
+  const label = typeof children === 'string' ? children : undefined;
+  const { ref, index } = useListItem({ label: disabled ? null : label });
+  const isActive = level.activeIndex === index;
+
   return (
     <button
       type="button"
+      ref={ref}
+      role="menuitem"
       data-menu-item
       data-disabled={disabled || undefined}
       disabled={disabled}
@@ -122,82 +367,76 @@ function Item({ children, onSelect, destructive, disabled }: ItemProps): JSX.Ele
           : destructive
             ? 'text-red-400 hover:bg-foreground/8 focus:bg-foreground/8 cursor-default'
             : 'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default',
+        isActive && !disabled && 'bg-foreground/8',
       )}
-      onClick={() => {
-        if (disabled) return;
-        onSelect();
-        actions.close();
-      }}
-      tabIndex={-1}
+      tabIndex={isActive ? 0 : -1}
+      {...level.getItemProps({
+        onClick: () => {
+          if (disabled) return;
+          onSelect();
+          // Collapse the entire tree: the "click" event fans out to every
+          // level's coordination handler.
+          tree?.events.emit('click', null);
+        },
+      })}
     >
       {children}
     </button>
   );
 }
 
-// --- Separator ---
+// ---------------------------------------------------------------------------
+// Separator.
+// ---------------------------------------------------------------------------
 
 function Separator(): JSX.Element {
-  return <div className="my-1 h-px bg-foreground/8" />;
+  return <div className="my-1 h-px bg-foreground/8" role="separator" />;
 }
 
-// --- Sub / SubTrigger / SubContent ---
-
-interface SubContextValue {
-  open: boolean;
-  setOpen: (open: boolean) => void;
-  triggerRef: React.RefObject<HTMLButtonElement | null>;
-}
-
-const SubCtx = createContext<SubContextValue | null>(null);
-
-function useSubCtx() {
-  const ctx = use(SubCtx);
-  if (!ctx)
-    throw new Error('ContextMenu.SubTrigger / SubContent must be used within <ContextMenu.Sub>');
-  return ctx;
-}
+// ---------------------------------------------------------------------------
+// Sub / SubTrigger / SubContent — a nested menu level.
+// ---------------------------------------------------------------------------
 
 function Sub({ children }: { children: ReactNode }): JSX.Element {
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  return <SubCtx value={{ open, setOpen, triggerRef }}>{children}</SubCtx>;
+  // Each Sub is its own MenuLevel: useFloatingNodeId() (inside MenuLevel) picks
+  // up the parent via the surrounding FloatingNode, so the level renders as a
+  // submenu (hover + click open, right placement). MenuLevel also re-provides
+  // the enclosing level under ParentLevelCtx so SubTrigger can register in it.
+  return <MenuLevel>{children}</MenuLevel>;
 }
 
-const SUBMENU_HOVER_OPEN_DELAY_MS = 150;
-
 function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
-  const sub = useSubCtx();
-  const hoverOpen = useDebouncedCallback(() => sub.setOpen(true), SUBMENU_HOVER_OPEN_DELAY_MS);
+  const level = useMenuLevel(); // this Sub's own level (the submenu it opens)
+  const parentLevel = useParentLevel(); // the menu this trigger is an item of
+  const label = typeof children === 'string' ? children : undefined;
+  const item = useListItem({ label });
+  const isActive = parentLevel?.activeIndex === item.index;
+
+  const ref = useMergeRefs([level.floatingRefs.setReference, item.ref]);
+
+  // Compose the parent's item props (roving focus, list nav) with this level's
+  // reference props (hover/click to open its submenu).
+  const referenceProps = level.getReferenceProps();
+  const mergedProps = parentLevel
+    ? parentLevel.getItemProps(referenceProps)
+    : referenceProps;
 
   return (
     <button
-      ref={sub.triggerRef}
       type="button"
+      ref={ref}
+      role="menuitem"
+      aria-haspopup="menu"
+      aria-expanded={level.open}
       data-menu-item
       data-submenu-trigger
+      tabIndex={isActive ? 0 : -1}
       className={cn(
         'flex w-full items-center justify-between px-3 py-1.5 text-[11px] text-left outline-none',
         'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default',
+        (isActive || level.open) && 'bg-foreground/8',
       )}
-      onClick={(e) => {
-        e.preventDefault();
-        hoverOpen.cancel();
-        sub.setOpen(!sub.open);
-      }}
-      onMouseEnter={hoverOpen.trigger}
-      onMouseLeave={hoverOpen.cancel}
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowRight') {
-          // Don't let this bubble to the window-level root handler (which
-          // would treat it as a no-op but still consume the event).
-          e.preventDefault();
-          e.stopPropagation();
-          hoverOpen.cancel();
-          sub.setOpen(true);
-        }
-      }}
-      tabIndex={-1}
+      {...mergedProps}
     >
       <span>{children}</span>
       <ChevronRight size={12} className="ml-2 opacity-60" aria-hidden />
@@ -206,91 +445,38 @@ function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
 }
 
 function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
-  const sub = useSubCtx();
-  const contentRef = useRef<HTMLDivElement | null>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const level = useMenuLevel();
 
-  // Compute portal position from the trigger's bounding rect. Default opens
-  // to the right of the trigger; flips to the left if the right edge would
-  // overflow the viewport.
-  const updatePos = useCallback(() => {
-    const trigger = sub.triggerRef.current;
-    if (!trigger) return;
-    const r = trigger.getBoundingClientRect();
-    let left = r.right;
-    const top = r.top;
-    if (left + SUBMENU_MIN_WIDTH > window.innerWidth) {
-      left = r.left - SUBMENU_MIN_WIDTH;
-    }
-    setPos({ left, top });
-  }, [sub.triggerRef]);
+  if (!level.open) return null;
 
-  useLayoutEffect(() => {
-    if (!sub.open) {
-      setPos(null);
-      return;
-    }
-    updatePos();
-  }, [sub.open, updatePos]);
-
-  // Recompute on viewport resize while the submenu is open.
-  useWindowEvent('resize', updatePos, sub.open);
-
-  // After opening, move focus to the first non-disabled item inside the
-  // submenu so ArrowDown / ArrowUp cycle within it via the existing
-  // window-level handler (which scopes off menuRef and finds the focused
-  // item via document.activeElement-relative logic). Not mount-only (runs
-  // on every open transition), not derivable (DOM ref read), so the
-  // no-useEffect rule's useMountEffect / event-handler / derived-state
-  // escape hatches don't apply — keep useEffect.
-  // eslint-disable-next-line no-restricted-syntax
-  useEffect(() => {
-    if (!sub.open) return;
-    const first = contentRef.current?.querySelector(
-      '[data-menu-item]:not([data-disabled])',
-    ) as HTMLElement | null;
-    first?.focus();
-  }, [sub.open]);
-
-  if (!sub.open || !pos) return null;
   return (
-    <Portal>
-      <div
-        ref={contentRef}
-        role="menu"
-        data-submenu-content
-        data-context-menu-portal=""
-        className="fixed z-50 py-1 rounded-lg"
-        style={{
-          left: pos.left,
-          top: pos.top,
-          minWidth: SUBMENU_MIN_WIDTH,
-          background: 'var(--glass-bg)',
-          backdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
-          WebkitBackdropFilter: 'blur(var(--glass-blur)) saturate(180%)',
-          border: '0.5px solid var(--glass-border)',
-          boxShadow: 'var(--glass-shadow)',
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowLeft') {
-            // Close the submenu and return focus to the parent SubTrigger.
-            // Stop propagation so the root window-level handler doesn't react.
-            e.preventDefault();
-            e.stopPropagation();
-            sub.setOpen(false);
-            sub.triggerRef.current?.focus();
-          }
-          // Escape: intentionally NOT stopped — the root window-level handler
-          // in useContextMenu closes the whole menu.
-        }}
-      >
-        {children}
-      </div>
-    </Portal>
+    <FloatingPortal>
+      <FloatingFocusManager context={level.floatingContext} modal={false} initialFocus={0}>
+        <div
+          ref={level.floatingRefs.setFloating}
+          role="menu"
+          data-submenu-content
+          data-context-menu-portal=""
+          className="z-50 py-1 rounded-lg outline-none"
+          style={{
+            ...level.floatingStyles,
+            minWidth: SUBMENU_MIN_WIDTH,
+            ...MENU_SURFACE_STYLE,
+          }}
+          {...level.getFloatingProps()}
+        >
+          <FloatingList elementsRef={level.elementsRef} labelsRef={level.labelsRef}>
+            {children}
+          </FloatingList>
+        </div>
+      </FloatingFocusManager>
+    </FloatingPortal>
   );
 }
 
-// --- Export ---
+// ---------------------------------------------------------------------------
+// Export.
+// ---------------------------------------------------------------------------
 
 export const ContextMenu = Object.assign(Root, {
   Trigger,
