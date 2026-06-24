@@ -34,6 +34,8 @@ describe('reference-free arithmetic', () => {
     expect(parseSource('16px', 'sizing')).toMatchObject({ kind: 'literal' });
     expect(parseSource('-5', 'number')).toMatchObject({ kind: 'literal' });
     expect(parseSource('1.5rem', 'fontSize')).toMatchObject({ kind: 'literal' });
+    expect(parseSource('.5', 'number')).toMatchObject({ kind: 'literal' });
+    expect(parseSource('-.25rem', 'fontSize')).toMatchObject({ kind: 'literal' });
   });
   it('keeps the stray-brace guard ahead of the arithmetic fallback', () => {
     expect(parseSource('{spacing', 'sizing')).toMatchObject({ kind: 'invalid' });
