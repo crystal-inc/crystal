@@ -100,7 +100,7 @@ export function ColorPickerPopover({
   advanced,
   className,
 }: ColorPickerPopoverProps) {
-  const { refs, floatingStyles, getFloatingProps } = useOverlay({
+  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open: true,
     onOpenChange: (o) => {
       if (!o) onClose();
@@ -146,7 +146,7 @@ export function ColorPickerPopover({
   return (
     <FloatingPortal>
       <div
-        ref={refs.setFloating}
+        ref={setFloating}
         className={cn(
           'w-72 rounded-2xl p-3 flex flex-col gap-2 overflow-y-auto',
           // Default stacking; a caller passes a higher z to clear another overlay.
