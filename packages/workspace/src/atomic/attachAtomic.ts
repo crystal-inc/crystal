@@ -75,20 +75,22 @@ export function attachAtomic(doc: WorkspaceDoc): void {
   // (ephemeral bypasses the ActionQueue, so concurrency is possible) from
   // re-tracking the origin while another is still in flight.
   let ephemeralDepth = 0;
+  // Surface the overlap hazard at most once per doc — a multi-tick gesture that
+  // overlaps an atomic would otherwise log on every pointermove.
+  let warnedEphemeralOverlap = false;
 
   async function runEphemeral<T>(fn: () => T | Promise<T>): Promise<T> {
     if (ephemeralDepth === 0) {
-      // Dev-only NON-FATAL warning: `atomic` writes route through the SAME
-      // WorkspaceDoc origin that ephemeral removes from trackedOrigins. If an
-      // atomic write lands during this open ephemeral window, it silently
-      // misses the undo stack. Warn (don't throw — a stray overlap must not
-      // break generation) so the hazard is at least visible in dev.
-      if (
-        activeAtomic !== null &&
-        typeof process !== 'undefined' &&
-        process.env.NODE_ENV !== 'production'
-      ) {
-        console.warn(
+      // NON-FATAL hazard, surfaced in EVERY env: `atomic` writes route through the
+      // SAME WorkspaceDoc origin that ephemeral removes from trackedOrigins, so an
+      // atomic write landing during this open ephemeral window silently misses the
+      // undo stack. We don't throw (a stray overlap must not break a live gesture)
+      // and don't serialize (that shares the reverted undo-queue hazard) — but in
+      // production this loss is otherwise INVISIBLE, so log it once so a real
+      // overlap is diagnosable from a user report.
+      if (activeAtomic !== null && !warnedEphemeralOverlap) {
+        warnedEphemeralOverlap = true;
+        console.error(
           '[workspace] ephemeral() started while an atomic is in flight — its writes may be dropped from undo history',
         );
       }
