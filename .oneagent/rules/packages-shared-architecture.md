@@ -13,7 +13,7 @@ Small shared utilities used by multiple packages. Zero-dependency TypeScript.
 
 ```
 @repo/shared          — framework-agnostic utilities (id generator, ref-counted pool)
-@repo/shared/react    — React hooks (useClickOutside, useDebouncedCallback, useKeyDown, useMountEffect, useWindowEvent)
+@repo/shared/react    — React hooks (useDebouncedCallback, useKeyDown, useMountEffect, useWindowEvent)
 ```
 
 The React subpath is opt-in — `react` is an optional peer dependency, so consumers that only use the framework-agnostic utilities don't pull React in.
@@ -43,7 +43,7 @@ Used by `@repo/workspace` for `WorkspaceDoc` and `WorkspaceIndex`. Anything whos
 **React hooks:**
 
 ```ts
-import { useClickOutside, useDebouncedCallback, useKeyDown, useMountEffect, useWindowEvent } from '@repo/shared/react';
+import { useDebouncedCallback, useKeyDown, useMountEffect, useWindowEvent } from '@repo/shared/react';
 ```
 
 ## When to add something here
