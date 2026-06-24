@@ -1,5 +1,6 @@
 import { useState, useRef, useMemo } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { useDebouncedCallback } from '@repo/shared/react';
 import { useVariableSets, useVariableVersion } from '@/features/editor/core/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -64,6 +65,7 @@ export function ValueSourceInput({
   onFocus,
 }: ValueSourceInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [inputEl, setInputEl] = useState<HTMLInputElement | null>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const sets = useVariableSets();
   const wsVersion = useVariableVersion();
@@ -95,6 +97,23 @@ export function ValueSourceInput({
       limit: MAX_AUTOCOMPLETE_SUGGESTIONS,
     });
   }, [partialRef, sets, compatibleTypes, excludePath]);
+
+  const dropdownOpen = suggestions.length > 0;
+
+  // Positioning-only overlay for the suggestion dropdown: anchor to the input,
+  // `flip()` opens it upward near the screen bottom, `size` caps its height.
+  // Dismiss is left to the component's own blur/key logic (outsidePress +
+  // escapeKey disabled) so the delicate explicit-commit path stays intact.
+  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+    open: dropdownOpen,
+    onOpenChange: (o) => {
+      if (!o) setShowSuggestions(false);
+    },
+    anchor: inputEl ?? new DOMRect(),
+    placement: 'bottom-start',
+    role: 'listbox',
+    dismiss: { outsidePress: false, escapeKey: false },
+  });
 
   // Resolve the current text to show a preview hint
   const resolvedHint = useMemo(() => {
@@ -148,7 +167,10 @@ export function ValueSourceInput({
   return (
     <div className={cn('relative', containerClassName)}>
       <input
-        ref={inputRef}
+        ref={(el) => {
+          inputRef.current = el;
+          setInputEl(el);
+        }}
         className={className}
         value={text}
         placeholder={placeholder}
@@ -187,23 +209,30 @@ export function ValueSourceInput({
       )}
 
       {/* Autocomplete suggestions */}
-      {suggestions.length > 0 && (
-        <div className="absolute top-full left-0 right-0 mt-0.5 z-50 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded shadow-lg max-h-40 overflow-y-auto">
-          {suggestions.map(({ path, setName }) => (
-            <button
-              key={path}
-              type="button"
-              className="w-full text-left px-2 py-1 text-[10px] hover:bg-[var(--surface-hover)] flex items-center gap-2"
-              onPointerDown={(e) => {
-                e.preventDefault();
-                handleSelect(path);
-              }}
-            >
-              <span className="font-mono flex-1 truncate">{path}</span>
-              <span className="text-[var(--foreground-muted)] shrink-0">{setName}</span>
-            </button>
-          ))}
-        </div>
+      {dropdownOpen && (
+        <FloatingPortal>
+          <div
+            ref={setFloating}
+            style={{ ...floatingStyles, width: inputEl?.offsetWidth }}
+            className="z-50 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded shadow-lg max-h-40 overflow-y-auto"
+            {...getFloatingProps()}
+          >
+            {suggestions.map(({ path, setName }) => (
+              <button
+                key={path}
+                type="button"
+                className="w-full text-left px-2 py-1 text-[10px] hover:bg-[var(--surface-hover)] flex items-center gap-2"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  handleSelect(path);
+                }}
+              >
+                <span className="font-mono flex-1 truncate">{path}</span>
+                <span className="text-[var(--foreground-muted)] shrink-0">{setName}</span>
+              </button>
+            ))}
+          </div>
+        </FloatingPortal>
       )}
     </div>
   );
