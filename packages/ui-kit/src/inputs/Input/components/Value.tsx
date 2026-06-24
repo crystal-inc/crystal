@@ -21,14 +21,17 @@ export function Value(props: ValueProps) {
   const [editingDraft, setEditingDraft] = useState('');
   const [mixedDraft, setMixedDraft] = useState('');
   const [focused, setFocused] = useState(false);
-  // We track the DOM node both as a ref (for legacy focus/select calls below) and
-  // as state (so the focus-transparent Popover can anchor to it without reading
-  // a ref during render).
-  const inputRef = useRef<HTMLInputElement>(null);
+  // We track the editing DOM node as state (not a ref) so the focus-transparent
+  // Popover can anchor to it without reading a ref during render.
   const [inputEl, setInputEl] = useState<HTMLInputElement | null>(null);
   const setInputElRef = useCallback((el: HTMLInputElement | null) => {
-    inputRef.current = el;
     setInputEl(el);
+  }, []);
+  // Focus + select on mount via a callback ref instead of an effect: the editing
+  // <input> only renders once editing starts, so attaching the ref IS "entered
+  // editing". rAF defers past the commit so the element is laid out.
+  const focusEditingInput = useCallback((el: HTMLInputElement | null) => {
+    if (el) requestAnimationFrame(() => { el.focus(); el.select(); });
   }, []);
   // Mirror the draft + commit fn into refs SYNCHRONOUSLY (in render), so the
   // unmount-only cleanup below reads the CURRENT draft. This must be a render
@@ -43,14 +46,6 @@ export function Value(props: ValueProps) {
   const commitRef = useRef(actions.commitEdit);
   // eslint-disable-next-line react-hooks/refs
   commitRef.current = actions.commitEdit;
-
-  useEffect(() => {
-    if (!state.editing) return;
-    requestAnimationFrame(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    });
-  }, [state.editing]);
 
   // If the input unmounts MID-EDIT, commit whatever the user had typed — the
   // blur/Enter/Escape handlers already commit + clear on their own, so this is
@@ -108,7 +103,7 @@ export function Value(props: ValueProps) {
     return (
       <input
         {...props}
-        ref={inputRef}
+        ref={focusEditingInput}
         type="text"
         value={editingDraft}
         onChange={(e) => setEditingDraft(e.target.value)}
