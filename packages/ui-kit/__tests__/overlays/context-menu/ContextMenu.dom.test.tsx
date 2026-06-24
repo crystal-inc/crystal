@@ -21,7 +21,7 @@ function MenuFixture({
   return (
     <ContextMenu>
       <ContextMenu.Trigger>
-        <div data-testid="trigger">right-click me</div>
+        <div>right-click me</div>
       </ContextMenu.Trigger>
       <ContextMenu.Content>
         <ContextMenu.Item onSelect={onTop}>Top item</ContextMenu.Item>
@@ -38,7 +38,7 @@ function MenuFixture({
 }
 
 function openRoot() {
-  fireEvent.contextMenu(screen.getByTestId('trigger'));
+  fireEvent.contextMenu(screen.getByText('right-click me'));
 }
 
 describe('ContextMenu — root menu', () => {
@@ -61,7 +61,7 @@ describe('ContextMenu — root menu', () => {
     openRoot();
 
     // SubTrigger present…
-    expect(document.querySelector('[data-submenu-trigger]')).not.toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Sizing' })).toBeDefined();
     // …but its SubContent items are NOT mounted yet.
     expect(screen.queryByText('Width')).toBeNull();
     expect(screen.queryByText('Height')).toBeNull();
@@ -74,7 +74,7 @@ describe('ContextMenu — submenu open', () => {
     render(<MenuFixture />);
     openRoot();
 
-    const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
+    const subTrigger = screen.getByRole('menuitem', { name: 'Sizing' });
     expect(subTrigger).not.toBeNull();
 
     await user.hover(subTrigger);
@@ -91,7 +91,7 @@ describe('ContextMenu — submenu open', () => {
     render(<MenuFixture />);
     openRoot();
 
-    const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
+    const subTrigger = screen.getByRole('menuitem', { name: 'Sizing' });
     await user.click(subTrigger);
 
     await waitFor(() => {
@@ -104,13 +104,11 @@ describe('ContextMenu — submenu open', () => {
     render(<MenuFixture />);
     openRoot();
 
-    const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
+    const subTrigger = screen.getByRole('menuitem', { name: 'Sizing' });
     await user.hover(subTrigger);
 
     await waitFor(() => {
-      const subContent = document.body.querySelector(
-        '[role="menu"][data-submenu-content]',
-      ) as HTMLElement | null;
+      const subContent = screen.getByText('Width').closest('[role="menu"]') as HTMLElement | null;
       expect(subContent).not.toBeNull();
       // Portalled — it is NOT a descendant of the trigger button.
       expect(subTrigger.contains(subContent)).toBe(false);
@@ -143,13 +141,11 @@ describe('ContextMenu — selection', () => {
     render(<MenuFixture onWidth={onWidth} />);
     openRoot();
 
-    const subTrigger = document.querySelector('[data-submenu-trigger]') as HTMLElement;
+    const subTrigger = screen.getByRole('menuitem', { name: 'Sizing' });
     await user.click(subTrigger);
 
     await screen.findByText('Width');
-    const widthItem = Array.from(
-      document.querySelectorAll('[data-submenu-content] [data-menu-item]'),
-    ).find((el) => el.textContent === 'Width') as HTMLElement;
+    const widthItem = screen.getByRole('menuitem', { name: 'Width' });
     await user.click(widthItem);
 
     expect(onWidth).toHaveBeenCalledTimes(1);
@@ -165,7 +161,7 @@ describe('ContextMenu — selection', () => {
     render(
       <ContextMenu>
         <ContextMenu.Trigger>
-          <div data-testid="trigger">right-click me</div>
+          <div>right-click me</div>
         </ContextMenu.Trigger>
         <ContextMenu.Content>
           <ContextMenu.Item onSelect={onDelete} destructive disabled>
