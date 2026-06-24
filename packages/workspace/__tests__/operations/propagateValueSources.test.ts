@@ -11,9 +11,8 @@ import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { WorkspaceTesting } from '../../src/testing';
 import { propagateValueSources } from '../../src/operations/values/propagateValueSources';
-import { textSchema } from '@repo/engine/nodes';
+import { textSchema, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { BaseNode } from '@repo/engine/nodes';
 import type { Variable } from '@repo/engine/variables';
 
 function rect(id: string): BaseNode {
@@ -89,6 +88,35 @@ describe('propagateValueSources', () => {
     });
     propagateValueSources(doc, new Set(['spacing.base']));
     expect(graph.getNode('n1')?.components.transform.width).toBe(20);
+
+    await doc.destroy();
+  });
+
+  it('skips a malformed valueSources entry instead of aborting the page batch', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'prop-resilient' });
+    const page = doc.getPages()[0]!;
+    const graph = page.sceneGraph;
+
+    doc.variableStore.addSet({ id: 's', name: 'S', variables: {} });
+    doc.variableStore.setVariable('s', 'spacing.base', {
+      name: 'base', type: 'number', value: { type: 'number', source: '8' },
+    });
+
+    graph.addNode(rect('n1'));
+    // A bad targetKey (parseBindingTargetKey throws on it) ordered BEFORE a valid
+    // one. Pre-fix the throw aborted the whole page re-resolution; now the bad
+    // entry is skipped and the valid sibling still applies.
+    await doc.atomic('Bind', () => {
+      graph.updateComponent('n1', 'valueSources', {
+        sources: {
+          'bogus-target-key': { source: '8' },
+          'transform:width': { source: '{spacing.base}' },
+        },
+      });
+    });
+
+    expect(() => propagateValueSources(doc, new Set(['spacing.base']))).not.toThrow();
+    expect(graph.getNode('n1')?.components.transform.width).toBe(8);
 
     await doc.destroy();
   });

@@ -19,12 +19,12 @@
  */
 
 import type { SceneGraph } from '@repo/engine/scene';
-import type { VariableStore } from '@repo/engine/variables';
 import {
   parseBindingTargetKey,
   resolveAndWriteSource,
   asPureReference,
   type Variable,
+  type VariableStore,
 } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 
@@ -151,16 +151,26 @@ function resolveAndWriteNode(
     const pureRef = asPureReference(entry.source);
     if (pureRef !== null && !enabledPaths.has(pureRef)) continue;
 
-    const target = parseBindingTargetKey(key);
-    resolveAndWriteSource(
-      graph,
-      nodeId,
-      target,
-      entry.source,
-      context,
-      baseFontSize,
-      entry.modifier,
-      entry.subField,
-    );
+    // Isolate per-entry failures: a malformed targetKey (parseBindingTargetKey
+    // throws) or a type-mismatched composite part (a narrow* throws inside
+    // writeResolvedValue) must not abort this node's OTHER entries — nor, since
+    // this runs inside a page-wide batchUpdate, every OTHER node on the page.
+    // The clear path already guards the same way (safeParse). The component
+    // keeps its prior resolved value when an entry can't be applied.
+    try {
+      const target = parseBindingTargetKey(key);
+      resolveAndWriteSource(
+        graph,
+        nodeId,
+        target,
+        entry.source,
+        context,
+        baseFontSize,
+        entry.modifier,
+        entry.subField,
+      );
+    } catch {
+      // skip the unresolvable entry
+    }
   }
 }
