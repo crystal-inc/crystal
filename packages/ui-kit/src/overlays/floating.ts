@@ -33,4 +33,5 @@ export type {
   Middleware,
   FloatingContext,
   ReferenceType,
+  UseFloatingReturn,
 } from '@floating-ui/react';
