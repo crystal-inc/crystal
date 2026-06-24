@@ -1,6 +1,5 @@
 export { Portal } from './Portal';
 export { ContextMenu } from './context-menu/ContextMenu';
-export { useContextMenu } from './context-menu/useContextMenu';
 
 // Floating-UI-backed overlay subsystem. `floating.ts` is the single dependency
 // boundary — consumers (ui-kit AND apps/web features) import these, never
