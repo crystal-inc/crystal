@@ -358,7 +358,6 @@ function Item({ children, onSelect, destructive, disabled }: ItemProps): JSX.Ele
       type="button"
       ref={ref}
       role="menuitem"
-      data-menu-item
       data-disabled={disabled || undefined}
       disabled={disabled}
       className={cn(
@@ -429,8 +428,6 @@ function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
       role="menuitem"
       aria-haspopup="menu"
       aria-expanded={level.open}
-      data-menu-item
-      data-submenu-trigger
       tabIndex={isActive ? 0 : -1}
       className={cn(
         'flex w-full items-center justify-between px-3 py-1.5 text-[11px] text-left outline-none',
@@ -456,7 +453,6 @@ function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
         <div
           ref={level.floatingRefs.setFloating}
           role="menu"
-          data-submenu-content
           data-context-menu-portal=""
           className="z-50 py-1 rounded-lg outline-none"
           style={{
