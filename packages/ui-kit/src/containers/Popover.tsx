@@ -33,7 +33,7 @@ export function Popover({
   className,
   focusTransparent,
 }: PopoverProps): JSX.Element {
-  const { refs, floatingStyles, context, getFloatingProps } = useOverlay({
+  const { setFloating, floatingStyles, context, getFloatingProps } = useOverlay({
     open: true,
     onOpenChange: (o) => {
       if (!o) onClose();
@@ -53,7 +53,7 @@ export function Popover({
   const content = (
     <Glass>
       <div
-        ref={refs.setFloating}
+        ref={setFloating}
         data-popover-content
         tabIndex={focusTransparent ? -1 : 0}
         className={cn('relative flex flex-col gap-0.5 rounded-3xl p-1.5', className)}

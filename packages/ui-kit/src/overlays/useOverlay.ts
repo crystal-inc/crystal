@@ -22,6 +22,10 @@ type Interactions = ReturnType<typeof useInteractions>;
  */
 export interface UseOverlayReturn {
   refs: UseFloatingReturn['refs'];
+  /** Callback ref for the floating element. Use `ref={setFloating}` directly. */
+  setFloating: UseFloatingReturn['refs']['setFloating'];
+  /** Callback ref for an element anchor (when not using the `anchor` option). */
+  setReference: UseFloatingReturn['refs']['setReference'];
   floatingStyles: UseFloatingReturn['floatingStyles'];
   context: UseFloatingReturn['context'];
   getReferenceProps: Interactions['getReferenceProps'];
@@ -89,6 +93,8 @@ export function useOverlay({
 
   return {
     refs: floating.refs,
+    setFloating: floating.refs.setFloating,
+    setReference: floating.refs.setReference,
     floatingStyles: floating.floatingStyles,
     context: floating.context,
     getReferenceProps: interactions.getReferenceProps,

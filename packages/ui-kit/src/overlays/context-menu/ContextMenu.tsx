@@ -1,9 +1,10 @@
-// This file forwards Floating UI's stable handles (`floatingRefs.setFloating`,
-// `floatingContext`) and the `elementsRef` / `labelsRef` list refs that
-// `FloatingList` REQUIRES as props. The React Compiler's `react-hooks/refs`
-// heuristic mis-flags these as React-ref reads during render (we never read a
-// `.current` for rendering) — same false-positive class already tolerated in
-// Popover.tsx / ColorPickerPopover.tsx. Suppressed file-wide:
+// Floating UI's `FloatingList` REQUIRES `elementsRef`/`labelsRef` ref objects as
+// PROPS, and `useMergeRefs` forwards callback-ref handles — neither is a
+// `.current` read for rendering, but the React Compiler's `react-hooks/refs`
+// heuristic mis-flags passing ref objects as props during render. It cannot be
+// avoided with FloatingList's API, so it's suppressed file-wide here. (Simpler
+// overlays like Popover/ColorPickerPopover stay clean by consuming useOverlay's
+// destructured `setFloating` callback instead.)
 /* eslint-disable react-hooks/refs */
 import {
   createContext,
