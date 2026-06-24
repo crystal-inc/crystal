@@ -16,7 +16,11 @@ export function overlayMiddleware({ gap = 4 }: { gap?: number } = {}): Middlewar
     size({
       padding: OVERLAY_VIEWPORT_PADDING,
       apply({ availableHeight, elements }) {
+        // Cap to the viewport AND let the floating element scroll, so a tall
+        // overlay (or a short viewport) scrolls instead of clipping. `auto`
+        // only shows a scrollbar when the cap is actually hit.
         elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
+        elements.floating.style.overflowY = 'auto';
       },
     }),
   ];

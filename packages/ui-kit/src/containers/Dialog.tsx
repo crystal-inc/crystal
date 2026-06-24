@@ -64,7 +64,11 @@ export function Dialog({ open, onClose, anchor, closeOnOutsideClick = false, gla
 
   return (
     <FloatingPortal>
-      <FloatingFocusManager context={floating.context} modal>
+      {/* Centered dialogs are blocking modals (trap + inert siblings). The
+          DRAGGABLE variant is a movable panel, NOT modal — `modal` would
+          aria-hide sibling portals, including a ContextMenu opened from a row
+          inside it. `modal={false}` keeps focus management without inerting. */}
+      <FloatingFocusManager context={floating.context} modal={!isAnchored}>
         {isAnchored ? (
           <DraggableContent anchor={anchor} onClose={onClose} className={className} glass={glass} opacity={opacity} setFloating={setFloating}>
             {children}

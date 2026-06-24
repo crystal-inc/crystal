@@ -30,8 +30,16 @@ export function useDragBounds({
     const el = targetRef.current;
     if (!el || !active) return;
 
-    const currentLeft = () => parseFloat(el.style.left) || el.getBoundingClientRect().left;
-    const currentTop = () => parseFloat(el.style.top) || el.getBoundingClientRect().top;
+    // Read the inline position, falling back to the measured rect ONLY when the
+    // style is unset (NaN) — a legitimate `left: 0` must not fall through.
+    const currentLeft = () => {
+      const n = parseFloat(el.style.left);
+      return Number.isNaN(n) ? el.getBoundingClientRect().left : n;
+    };
+    const currentTop = () => {
+      const n = parseFloat(el.style.top);
+      return Number.isNaN(n) ? el.getBoundingClientRect().top : n;
+    };
 
     const apply = (left: number, top: number) => {
       const rect = el.getBoundingClientRect();
@@ -71,6 +79,7 @@ export function useDragBounds({
     el.addEventListener('pointerdown', onPointerDown);
     el.addEventListener('pointermove', onPointerMove);
     el.addEventListener('pointerup', onPointerUp);
+    el.addEventListener('pointercancel', onPointerUp); // end a drag interrupted by touch / lost capture
     window.addEventListener('resize', reclamp);
     reclamp(); // clamp on show (synchronous — no unclamped first frame)
 
@@ -87,6 +96,7 @@ export function useDragBounds({
       el.removeEventListener('pointerdown', onPointerDown);
       el.removeEventListener('pointermove', onPointerMove);
       el.removeEventListener('pointerup', onPointerUp);
+      el.removeEventListener('pointercancel', onPointerUp);
       window.removeEventListener('resize', reclamp);
       resizeObserver?.disconnect();
     };
