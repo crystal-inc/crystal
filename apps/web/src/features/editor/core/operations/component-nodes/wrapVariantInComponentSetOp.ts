@@ -1,6 +1,5 @@
 import type { WrapVariantInComponentSetInput, OperationResult } from '@repo/workspace/operations';
-import type { NodeId } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, type NodeId } from '@repo/engine/nodes';
 import { wrapInContainer } from '@repo/engine/operations';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';

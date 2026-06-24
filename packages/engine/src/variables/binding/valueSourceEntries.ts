@@ -13,8 +13,7 @@ import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import { hasComponent } from '../../nodes/guards';
 import type { ValueSource } from '../../nodes/types';
 import type { ColorModifier } from '../types';
-import type { BindingTarget } from './targets';
-import { bindingTargetKey, parseBindingTargetKey } from './targets';
+import { bindingTargetKey, parseBindingTargetKey, type BindingTarget } from './targets';
 import { targetCollectionLocator, readCollection } from './collection';
 
 export interface ValueSourceWrite {

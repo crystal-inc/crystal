@@ -19,9 +19,9 @@ import type {
   VariableCollection,
   SetStatus as EngineSetStatus,
   RemapReport,
+  VariableStore,
 } from '@repo/engine/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import type { VariableStore } from '@repo/engine/variables';
 import {
   type WorkspaceDoc,
   propagateValueSources,
