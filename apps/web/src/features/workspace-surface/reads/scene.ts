@@ -1,6 +1,6 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import { hasComponent, type BaseNode, type NodeId } from '@repo/engine/nodes';
-import type { Bounds } from '@repo/engine/geometry';
+import { getNodeWorldBounds, type Bounds } from '@repo/engine/geometry';
 import type { SceneSnapshot } from '@repo/workspace/surface';
 import { getMeasuredSize } from '@/features/editor/core/engine/renderedSize';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
@@ -50,21 +50,26 @@ export function createSceneReads(doc: WorkspaceDoc) {
     },
 
     async getRenderedBounds(nodeId: NodeId): Promise<Bounds | null> {
-      const node = getPage().sceneGraph.getNode(nodeId);
+      const graph = getPage().sceneGraph;
+      const node = graph.getNode(nodeId);
       if (!node) return null;
-      const { x, y, width, height } = node.components.transform;
-      // Only fixed-box text can hide overflow behind its pinned transform;
-      // every other node (and auto-resizing text, whose transform already
-      // tracks content) renders at its transform size. So only consult the
-      // renderer's measured size for fixed text, and fall back to the
-      // transform when no renderer is mounted (headless) or it reports none.
+      // WORLD-space bounds (the documented surface contract): accumulate ancestor
+      // transforms via getNodeWorldBounds, NOT the parent-LOCAL transform.x/y — a
+      // node nested under an offset frame would otherwise report wrong coordinates
+      // (capture/placement offset). Width/height come from the transform box.
+      const world = getNodeWorldBounds(graph, nodeId);
+      // Only fixed-box text can hide overflow behind its pinned transform; every
+      // other node (and auto-resizing text, whose transform already tracks
+      // content) renders at its transform size. So only consult the renderer's
+      // measured size for fixed text, and fall back to the world bounds when no
+      // renderer is mounted (headless) or it reports none.
       if (hasComponent(node, 'text') && node.components.text.autoResize === 'fixed') {
         const measured = getMeasuredSize(nodeId);
         if (measured) {
-          return { x, y, width: measured.width, height: measured.height };
+          return { x: world.x, y: world.y, width: measured.width, height: measured.height };
         }
       }
-      return { x, y, width, height };
+      return world;
     },
   };
 }

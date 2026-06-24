@@ -143,6 +143,20 @@ export function SourceablePropertyInput({
   // scrub start and consumed on the first tick.
   const scrubClearedRef = useRef(true);
 
+  // Discard an in-progress edit when the field switches to a DIFFERENT node /
+  // target without blurring first (a keyboard / AI / marquee selection change
+  // doesn't fire blur). Otherwise a draft typed for the previous node would
+  // commit against the new one. "Adjust state during render" (no effect): the
+  // conditional setState re-renders immediately with the reset draft.
+  const targetKey = `${nodeId}:${bindingTargetKey(target)}`;
+  const [activeKey, setActiveKey] = useState(targetKey);
+  if (activeKey !== targetKey) {
+    setActiveKey(targetKey);
+    setFocused(false);
+    setDraft('');
+    setError(false);
+  }
+
   // A non-trivial source entry (unit literal / expression) gets the quiet `=`
   // glyph. A pure reference belongs to the binding pill (parent), and a plain
   // number leaves no entry at all.
