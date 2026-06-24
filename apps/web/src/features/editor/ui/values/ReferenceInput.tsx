@@ -1,4 +1,5 @@
 import { useState, useRef, useMemo } from 'react';
+import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { useVariableSets } from '@/features/editor/core/variables';
 import { Braces } from 'lucide-react';
 import type { VariableType } from '@repo/engine/variables';
@@ -28,6 +29,7 @@ export function ReferenceInput({
   const [editing, setEditing] = useState(false);
   const [query, setQuery] = useState(referencePath ?? '');
   const inputRef = useRef<HTMLInputElement>(null);
+  const [inputEl, setInputEl] = useState<HTMLInputElement | null>(null);
   const sets = useVariableSets();
 
   // Compute suggestions
@@ -39,6 +41,22 @@ export function ReferenceInput({
       limit: MAX_AUTOCOMPLETE_SUGGESTIONS,
     });
   }, [editing, query, sets, expectedType]);
+
+  const dropdownOpen = editing && suggestions.length > 0;
+
+  // Positioning-only overlay for the suggestion dropdown (anchored to the path
+  // input). Dismiss is left to the input's own blur/key handling so selection
+  // and commit stay untouched.
+  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+    open: dropdownOpen,
+    onOpenChange: (o) => {
+      if (!o) setEditing(false);
+    },
+    anchor: inputEl ?? new DOMRect(),
+    placement: 'bottom-start',
+    role: 'listbox',
+    dismiss: { outsidePress: false, escapeKey: false },
+  });
 
   if (referencePath && !editing) {
     // Show reference badge with clear button
@@ -71,7 +89,10 @@ export function ReferenceInput({
     return (
       <div className="relative flex-1">
         <input
-          ref={inputRef}
+          ref={(el) => {
+            inputRef.current = el;
+            setInputEl(el);
+          }}
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -88,24 +109,31 @@ export function ReferenceInput({
           placeholder="variable.path"
           className="w-full px-1.5 py-0.5 text-[10px] font-mono bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded border border-[var(--color-accent)] outline-none"
         />
-        {suggestions.length > 0 && (
-          <div className="absolute top-full left-0 right-0 mt-0.5 z-50 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded shadow-lg max-h-32 overflow-y-auto">
-            {suggestions.map(({ path, setName }) => (
-              <button
-                key={path}
-                type="button"
-                className="w-full text-left px-2 py-1 text-[10px] hover:bg-[var(--surface-hover)] flex justify-between"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  onSetReference(path);
-                  setEditing(false);
-                }}
-              >
-                <span className="font-mono">{path}</span>
-                <span className="text-[var(--foreground-muted)]">{setName}</span>
-              </button>
-            ))}
-          </div>
+        {dropdownOpen && (
+          <FloatingPortal>
+            <div
+              ref={setFloating}
+              style={{ ...floatingStyles, width: inputEl?.offsetWidth }}
+              className="z-50 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded shadow-lg max-h-32 overflow-y-auto"
+              {...getFloatingProps()}
+            >
+              {suggestions.map(({ path, setName }) => (
+                <button
+                  key={path}
+                  type="button"
+                  className="w-full text-left px-2 py-1 text-[10px] hover:bg-[var(--surface-hover)] flex justify-between"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    onSetReference(path);
+                    setEditing(false);
+                  }}
+                >
+                  <span className="font-mono">{path}</span>
+                  <span className="text-[var(--foreground-muted)]">{setName}</span>
+                </button>
+              ))}
+            </div>
+          </FloatingPortal>
         )}
       </div>
     );
