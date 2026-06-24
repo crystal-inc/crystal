@@ -124,11 +124,11 @@ Generic controller for text inputs that need to validate before committing. Mirr
 
 ### Context-menu submenus
 
-`ContextMenu.Sub` / `Sub.Trigger` / `Sub.Content` render nested menus through a portal with edge-flipping (auto-positions left when right edge is clipped). Hover-delayed open (150 ms), arrow-key navigation (`→` opens, `←` / `Esc` closes). Submenus are render-only — state lives in the `useContextMenu` hook above them.
+`ContextMenu.Sub` / `Sub.Trigger` / `Sub.Content` render nested menus on Floating UI's nested-menu pattern (`FloatingTree` + per-level `FloatingNode`): submenus portal to the body and flip/shift to stay in the viewport, open on `safePolygon`-aware hover or `→`, close on `←` / `Esc`, with `useListNavigation` roving-tabindex keyboard nav. One submenu branch is open at a time (the tree collapses siblings). The public compound API is unchanged; the old hand-rolled `useContextMenu` state hook is gone.
 
 ### Dialogs & popovers
 
-`Dialog` and `Popover` render through portals with their own `IntersectionObserver`-based repositioning. `Popover` accepts an anchor rect; `ColorPickerPopover` computes one from the click target. Both `Glass` and `Dialog` accept an `opacity` prop for when the surface needs to sit lighter on top of busy content (variable manager dialog uses `opacity={0.92}`).
+`Dialog` and `Popover` render through `FloatingPortal` and position via the overlay subsystem (Floating UI `autoUpdate` + the `overlayMiddleware` preset). `Popover` accepts an `HTMLElement` or `DOMRect` anchor; `ColorPickerPopover` passes a rect from the click target. The draggable `Dialog` variant is a non-modal movable panel (drag-bounds via `useDragBounds`); centered dialogs are modal. Both `Glass` and `Dialog` accept an `opacity` prop for when the surface needs to sit lighter on top of busy content (variable manager dialog uses `opacity={0.92}`).
 
 ## Overlay subsystem (`@repo/ui-kit/overlays`)
 
