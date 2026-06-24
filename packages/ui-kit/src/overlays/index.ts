@@ -1,4 +1,3 @@
-export { Portal } from './Portal';
 export { ContextMenu } from './context-menu/ContextMenu';
 
 // Floating-UI-backed overlay subsystem. `floating.ts` is the single dependency
