@@ -8,8 +8,8 @@ import { useVariableSets, useVariableActions, useBaseFontSize } from '@/features
 import { useUsageIndex, useVariableListActions } from '../../shared/hooks';
 import { SetsSidebar } from './SetsSidebar';
 import { ModeSelector } from '../../modes/components/ModeSelector';
-import { VariableList } from './VariableList';
-import { EditVariableModal } from './EditVariableModal';
+import { VariableList } from '../../shared/components/VariableList';
+import { EditVariableModal } from '../../shared/components/EditVariableModal';
 import { JsonView } from './JsonView';
 import { BulkRemapModal } from './BulkRemapModal';
 import { ImportReportDialog } from './ImportReportDialog';

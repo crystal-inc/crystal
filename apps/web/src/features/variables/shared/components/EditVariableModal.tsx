@@ -10,8 +10,8 @@ import {
   type AnyVariableValue,
 } from '@repo/engine/variables';
 import { useVariableSet, useVariableActions } from '@/features/editor/core/variables';
-import { useUsageCount } from '../../shared/hooks';
-import { SCOPES_BY_TYPE } from '../../shared/constants';
+import { useUsageCount } from '../hooks';
+import { SCOPES_BY_TYPE } from '../constants';
 import { ValueInputSwitch } from './ValueInputSwitch';
 
 interface EditVariableModalProps {
