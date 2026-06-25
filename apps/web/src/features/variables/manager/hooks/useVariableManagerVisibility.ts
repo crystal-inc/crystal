@@ -1,4 +1,5 @@
 import { useState, useCallback, createContext, use } from 'react';
+import { clampAnchorToViewport, MANAGER_MODAL_MARGIN } from '../managerModalAnchor';
 
 interface ManagerVisibility {
   open: boolean;
@@ -31,7 +32,14 @@ export function useVariableManagerVisibilityValue(): ManagerVisibility {
     }
     const rect = buttonRef.current?.getBoundingClientRect();
     if (!rect) return;
-    setAnchor({ x: rect.right + 8, y: rect.top });
+    // Prefer just to the right of the trigger, then clamp so the whole modal
+    // stays on-screen — a right-edge pop-out would otherwise push it off.
+    setAnchor(
+      clampAnchorToViewport(
+        { x: rect.right + MANAGER_MODAL_MARGIN, y: rect.top },
+        { width: window.innerWidth, height: window.innerHeight },
+      ),
+    );
   }, [anchor, minimized]);
 
   const close = useCallback(() => {
