@@ -26,7 +26,6 @@ import {
   ArrowheadInputs,
   ImageInputs,
   PageSection,
-  VariablesSection,
   PreferencesSection,
   PathEditSection,
   ComponentSection,
@@ -59,7 +58,6 @@ export function PrimaryPropertiesPanel() {
     return (
       <Properties.Stack className='pt-3'>
         <PageSection />
-        <VariablesSection />
         <PreferencesSection />
       </Properties.Stack>
     );
