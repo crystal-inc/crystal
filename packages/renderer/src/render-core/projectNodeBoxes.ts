@@ -56,7 +56,13 @@ function isReBaselineNode(graph: SceneGraphLike, id: string): boolean {
   }
   if (hasComponent(node, 'fills')) {
     const fills = node.components.fills?.fills ?? [];
-    if (fills.some((f) => f.visible && f.paint.type !== 'solid')) return true;
+    // GRADIENT fills tessellate differently on Skia vs PixiJS → expected divergence.
+    // Solid AND image fills do not: an image fill flattens to the SAME
+    // IMAGE_PAINT_PLACEHOLDER grey on both backends, so it renders identically and
+    // stays under strict parity (only gradients re-baseline).
+    if (fills.some((f) => f.visible && f.paint.type !== 'solid' && f.paint.type !== 'image')) {
+      return true;
+    }
   }
   return false;
 }

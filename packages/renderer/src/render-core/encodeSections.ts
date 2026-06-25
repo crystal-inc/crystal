@@ -4,6 +4,7 @@ import type {
   PathComponent,
   PointsComponent,
 } from '@repo/engine/nodes';
+import { IMAGE_PAINT_PLACEHOLDER } from '@repo/paint';
 import type { ColorStop, Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
 import {
   ARROWHEADS,
@@ -99,6 +100,8 @@ function measurePaint(paint: Paint): number {
   switch (paint.type) {
     case 'solid':
       return 1 + 4; // paintType + rgba
+    case 'image':
+      return 1 + 4; // encoded as a solid placeholder (paintType + rgba)
     case 'linear-gradient':
       return 1 + 2 + paint.stops.length * 8 + 4; // + angle
     case 'radial-gradient':
@@ -124,6 +127,13 @@ function writePaint(view: DataView, off: number, paint: Paint): number {
     case 'solid':
       view.setUint8(off, PAINT_TYPES.solid);
       view.setUint32(off + 1, packRgbaStraight(paint.color), true);
+      return off + 5;
+    case 'image':
+      // Image fills flatten to the shared placeholder solid (image-fill rendering
+      // isn't in the delta protocol yet) — identical to the PixiJS shell, so both
+      // backends paint the same grey instead of dropping the fill.
+      view.setUint8(off, PAINT_TYPES.solid);
+      view.setUint32(off + 1, packRgbaStraight(IMAGE_PAINT_PLACEHOLDER), true);
       return off + 5;
     case 'linear-gradient': {
       view.setUint8(off, PAINT_TYPES.linear);

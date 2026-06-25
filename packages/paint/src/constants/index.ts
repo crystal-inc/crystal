@@ -1,1 +1,1 @@
-export { BLACK, WHITE } from './colors';
+export { BLACK, WHITE, IMAGE_PAINT_PLACEHOLDER } from './colors';
