@@ -4,8 +4,7 @@ import {
   GENERAL_TYPE_OPTIONS,
   isGeneralAncestorOf,
 } from '../../src/variables/typeHierarchy';
-import { DIMENSION_SUBTYPES } from '../../src/variables/helpers';
-import { getDefaultVariableValue } from '../../src/variables/helpers';
+import { DIMENSION_SUBTYPES, getDefaultVariableValue } from '../../src/variables/helpers';
 import type { VariableType } from '../../src/variables/types';
 
 // Every concrete VariableType — the runtime source of truth for "is this a
