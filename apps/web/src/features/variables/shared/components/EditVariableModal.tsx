@@ -14,7 +14,22 @@ import {
 import { useVariableSet, useVariableActions } from '@/features/editor/core/variables';
 import { useUsageCount } from '../hooks';
 import { SCOPES_BY_TYPE } from '../constants';
+import { clampAnchorToViewport } from '../../manager/managerModalAnchor';
 import { ValueInputSwitch } from './ValueInputSwitch';
+
+/** Modal footprint — mirrors `w-[360px]` on the Dialog; height is a generous
+ *  estimate so the on-screen clamp keeps the whole sheet visible. */
+const EDIT_MODAL_W = 360;
+const EDIT_MODAL_H = 480;
+
+/** Pull a trigger-relative anchor fully on-screen for the modal's footprint. */
+function clampedAnchor(anchor: { x: number; y: number }): { x: number; y: number } {
+  return clampAnchorToViewport(
+    anchor,
+    { width: window.innerWidth, height: window.innerHeight },
+    { width: EDIT_MODAL_W, height: EDIT_MODAL_H },
+  );
+}
 
 /**
  * Find the create-funnel general bucket whose defaultType OR child set covers
@@ -48,9 +63,11 @@ interface EditVariableModalProps {
   editPath: string | null;
   defaultType: VariableType | null;
   onClose: () => void;
+  /** Trigger-relative point to open near (clamped on-screen). Omit → centered. */
+  anchor?: { x: number; y: number };
 }
 
-export function EditVariableModal({ setId, editPath, defaultType, onClose }: EditVariableModalProps) {
+export function EditVariableModal({ setId, editPath, defaultType, onClose, anchor }: EditVariableModalProps) {
   const variableSet = useVariableSet(setId);
   const { setVariable, updateVariableAtomic } = useVariableActions();
 
@@ -173,7 +190,14 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   }
 
   return (
-    <Dialog open onClose={onClose} closeOnOutsideClick glass={false} className="w-[360px] p-0">
+    <Dialog
+      open
+      onClose={onClose}
+      anchor={anchor ? clampedAnchor(anchor) : undefined}
+      closeOnOutsideClick
+      glass={false}
+      className="w-[360px] p-0"
+    >
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
         <span className="text-sm font-medium text-[var(--foreground)]">

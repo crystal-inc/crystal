@@ -12,10 +12,19 @@ import { VariableRow } from './VariableRow';
 import { hasCollapsedAncestor } from '../domain/pathUtils';
 import { buildVariablesTree, type VariablesTreeNode } from './variablesTree';
 
+/** Trigger-relative point used to anchor the edit/create modal. */
+type TriggerAnchor = { x: number; y: number };
+
+/** Anchor just to the right of the clicked element's top edge. */
+function anchorFromEvent(e: React.MouseEvent): TriggerAnchor {
+  const r = e.currentTarget.getBoundingClientRect();
+  return { x: r.right + 8, y: r.top };
+}
+
 interface VariableListProps {
   setId: string | null;
-  onEditVariable?: (path: string) => void;
-  onCreateVariable?: (type: VariableType) => void;
+  onEditVariable?: (path: string, anchor?: TriggerAnchor) => void;
+  onCreateVariable?: (type: VariableType, anchor?: TriggerAnchor) => void;
   onDeleteVariable?: (path: string) => void;
   onRenameGroup?: (oldPath: string, newPath: string) => void;
   onDuplicateGroup?: (prefix: string) => void;
@@ -124,7 +133,7 @@ export function VariableList({
         <span className="text-[11px] text-[var(--foreground-muted)]">No variables in this set</span>
         <button
           type="button"
-          onClick={() => onCreateVariable?.('color')}
+          onClick={(e) => onCreateVariable?.('color', anchorFromEvent(e))}
           className="flex items-center gap-1 px-3 py-1.5 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
         >
           <Plus size={12} />
@@ -148,7 +157,7 @@ export function VariableList({
               count={leafCount}
               collapsed={collapsed}
               onToggle={(e) => toggleType(type, e.altKey)}
-              onAdd={() => onCreateVariable?.(type)}
+              onAdd={(e) => onCreateVariable?.(type, anchorFromEvent(e))}
             />
             {!collapsed && tree.length > 0 && (
               <TreeRows
@@ -182,7 +191,7 @@ interface TreeRowsProps {
   allPaths: Record<string, Variable>;
   collapsedFolders: Set<string>;
   onToggleFolder: (key: string) => void;
-  onEditVariable?: (path: string) => void;
+  onEditVariable?: (path: string, anchor?: TriggerAnchor) => void;
   onDeleteVariable?: (path: string) => void;
   onRenameGroup?: (oldPath: string, newPath: string) => void;
   onDuplicateGroup?: (prefix: string) => void;
@@ -302,7 +311,7 @@ function TreeRows({
             variable={node.variable}
             variant="row"
             paddingLeft={INDENT_BASE + INDENT_STEP * node.level + 10}
-            onEdit={() => onEditVariable?.(node.path)}
+            onEdit={(e) => onEditVariable?.(node.path, e ? anchorFromEvent(e) : undefined)}
             withContextMenu
             onDelete={onDeleteVariable}
           />
