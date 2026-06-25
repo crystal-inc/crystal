@@ -46,9 +46,12 @@ export function TextValueInput({
       onTextChange={(t) => {
         setEditing(true);
         setText(t);
-        if (!numeric) {
-          onChange({ ...value, source: t } as AnyVariableValue);
-        }
+        // Push the raw text to the parent on EVERY keystroke (numeric included)
+        // so the parent value is never stale. The modal's Save reads `value`
+        // synchronously while the blur-commit is debounced (150ms) — without a
+        // live push, clicking Save right after typing persisted the default.
+        // `onCommit` still normalizes numeric (empty → '0') on blur/Enter.
+        onChange({ ...value, source: t } as AnyVariableValue);
       }}
       onCommit={(t) => {
         setEditing(false);

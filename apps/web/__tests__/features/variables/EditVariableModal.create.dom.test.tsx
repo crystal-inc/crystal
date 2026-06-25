@@ -80,6 +80,26 @@ describe('EditVariableModal — create-flow type picker', () => {
     expect(stored?.type).toBe('typography');
   });
 
+  it('numeric value typed then Save (without Enter/blur-commit) persists the typed value', async () => {
+    const { user, doc } = await openCreateModal();
+
+    await user.click(screen.getByRole('button', { name: 'Number' }));
+    await user.click(screen.getByRole('button', { name: 'Spacing' }));
+    await typeName(user, 'gap');
+
+    const valueInput = screen.getByLabelText('Value') as HTMLInputElement;
+    await user.click(valueInput);
+    await user.clear(valueInput);
+    await user.keyboard('16');
+
+    // Click Save WITHOUT first pressing Enter/Tab. The blur-commit is debounced,
+    // so Save must still persist the typed value — not the default.
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    const stored = doc.variableStore.getVariable(SET_ID, 'gap');
+    expect(stored?.value).toMatchObject({ source: '16' });
+  });
+
   it('Color shows no specialize control and stores type=color', async () => {
     const { user, doc } = await openCreateModal();
 
