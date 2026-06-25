@@ -6,7 +6,7 @@ import { useVariableManagerVisibility } from '../manager/hooks/useVariableManage
 import { useVariableListActions } from '../shared/hooks';
 import { VariableList } from '../shared/components/VariableList';
 import { EditVariableModal } from '../shared/components/EditVariableModal';
-import { anchorFromTriggerRect } from '../shared/modalAnchor';
+import { anchorBesideTrigger } from '../shared/modalAnchor';
 
 /**
  * Simple, placement-agnostic inline view of the workspace variables — the
@@ -65,7 +65,7 @@ export function VariablesPanel() {
         <button
           type="button"
           onClick={(e) => {
-            startCreate('color', anchorFromTriggerRect(e.currentTarget.getBoundingClientRect()));
+            startCreate('color', anchorBesideTrigger(e.currentTarget));
           }}
           className="flex items-center gap-1 h-6 px-2 rounded-md text-[10px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
         >

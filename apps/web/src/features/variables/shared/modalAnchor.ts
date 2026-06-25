@@ -18,15 +18,36 @@ export const MANAGER_MODAL_H = 480;
 export const ANCHOR_MARGIN = 8;
 
 /**
- * Anchor just to the right of a trigger element's top edge.
+ * Anchor just to the right of a SURFACE's right edge, vertically aligned to the
+ * trigger's top. Splitting X (surface) from Y (trigger) is what lets the modal
+ * sit BESIDE the panel that holds the trigger instead of overlapping it.
  *
- * Pure — the trigger's `DOMRect` is passed in so it's testable without a DOM.
+ * Pure — the geometry is passed in so it's testable without a DOM.
  */
-export function anchorFromTriggerRect(
-  rect: DOMRect,
+export function anchorBesideSurface(
+  surfaceRight: number,
+  triggerTop: number,
   margin = ANCHOR_MARGIN,
 ): { x: number; y: number } {
-  return { x: rect.right + margin, y: rect.top };
+  return { x: surfaceRight + margin, y: triggerTop };
+}
+
+/**
+ * Anchor a modal just OUTSIDE the panel/menu that holds `triggerEl` (so it sits
+ * beside it, never over it), aligned to the trigger's top. Uses the nearest
+ * enclosing panel (`<aside>`) as the surface; falls back to the trigger's own
+ * right edge when there's none (e.g. a trigger inside the floating manager).
+ */
+export function anchorBesideTrigger(
+  triggerEl: Element,
+  margin = ANCHOR_MARGIN,
+): { x: number; y: number } {
+  const surface = triggerEl.closest('aside') ?? triggerEl;
+  return anchorBesideSurface(
+    surface.getBoundingClientRect().right,
+    triggerEl.getBoundingClientRect().top,
+    margin,
+  );
 }
 
 function clamp(value: number, min: number, max: number): number {
