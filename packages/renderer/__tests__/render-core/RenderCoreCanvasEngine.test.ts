@@ -952,6 +952,28 @@ describe('RenderCoreCanvasEngine', () => {
         phantomPixels: 0,
         phantomChecked: 0,
         phantomUs: 0,
+        paint: {
+          rect: 0,
+          frame: 0,
+          ellipse: 0,
+          line: 0,
+          arrow: 0,
+          path: 0,
+          slice: 0,
+          section: 0,
+          image: 0,
+          instance: 0,
+          text: 0,
+          solidFills: 0,
+          gradientFills: 0,
+          strokes: 0,
+          glyphRuns: 0,
+          imageDraws: 0,
+          clips: 0,
+          dropShadows: 0,
+          innerShadows: 0,
+          blurLayers: 0,
+        },
       } satisfies FrameMetricsSnapshot;
       return { ...zero, ...over };
     }

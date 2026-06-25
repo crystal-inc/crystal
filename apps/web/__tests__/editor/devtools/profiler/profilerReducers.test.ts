@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import type { FrameMetricsSnapshot } from '@repo/renderer';
+import type { FrameMetricsSnapshot, PaintBreakdown } from '@repo/renderer';
+import { PAINT_BREAKDOWN_ZERO } from '@repo/renderer';
 import type { TsEngineTiming } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import type { WorkerLaneSnapshot } from '@repo/renderer/render-core/renderInstrumentation';
 import {
@@ -17,6 +18,7 @@ import {
   computeAvgBudgetSplit,
   computeTsStageBreakdown,
   computeCurrentFrameSummary,
+  summarizePaintBreakdown,
   isLaneBackedUp,
   laneReadout,
   loafStats,
@@ -59,8 +61,31 @@ function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
     blitChromeUs: 0,
     flushSubmitUs: 0,
     totalFrameUs: 0,
+    imageUploads: 0,
+    blankVisibleTiles: 0,
+    blitStretchMilli: 0,
+    vramSnapshotEst: 0,
+    snapshotLeafCount: 0,
+    snapshotVariantCount: 0,
+    effectNodeCount: 0,
+    tilesBlitted: 0,
+    staleTilesBlitted: 0,
+    ghostsPruned: 0,
+    bakeScaleMilli: 0,
+    liveScaleMilli: 0,
+    staleContentTiles: 0,
+    visibleCachedTiles: 0,
+    phantomPixels: 0,
+    phantomChecked: 0,
+    phantomUs: 0,
+    paint: { ...PAINT_BREAKDOWN_ZERO },
   } satisfies FrameMetricsSnapshot;
   return { ...zero, ...over };
+}
+
+/** A `PaintBreakdown` from per-field overrides, the rest zero — keeps tests terse. */
+function paint(over: Partial<PaintBreakdown> = {}): PaintBreakdown {
+  return { ...PAINT_BREAKDOWN_ZERO, ...over };
 }
 
 function frame(over: Partial<FrameMetricsSnapshot>, timestampMs = 0, deltaMs = 0): ProfilerFrame {
@@ -300,8 +325,8 @@ describe('serializeNdjson', () => {
 });
 
 describe('PASS_DESCRIPTORS', () => {
-  it('covers all 11 passes', () => {
-    expect(PASS_DESCRIPTORS).toHaveLength(11);
+  it('covers all 12 passes (10 render + phantom probe + delta_apply)', () => {
+    expect(PASS_DESCRIPTORS).toHaveLength(12);
   });
 
   it('exposes the budget constant', () => {
@@ -453,5 +478,56 @@ describe('loafStats (re-exported v2)', () => {
   it('is empty-safe', () => {
     const stats = loafStats([]);
     expect(stats).toEqual({ count: 0, maxDurationMs: 0, totalBlockingMs: 0 });
+  });
+});
+
+describe('summarizePaintBreakdown', () => {
+  it('lists only non-zero per-kind + per-op rows, descending, with totals', () => {
+    const s = snap({
+      paint: paint({
+        rect: 3,
+        text: 5,
+        frame: 1,
+        solidFills: 4,
+        glyphRuns: 5,
+        strokes: 2,
+      }),
+    });
+    const summary = summarizePaintBreakdown([s]);
+    // Per-kind: text(5) > rect(3) > frame(1); zeros (ellipse, line, …) dropped.
+    expect(summary.kinds).toEqual([
+      { label: 'text', count: 5 },
+      { label: 'rect', count: 3 },
+      { label: 'frame', count: 1 },
+    ]);
+    // Per-op: glyph_runs(5) > solid_fills(4) > strokes(2); zeros dropped.
+    expect(summary.ops).toEqual([
+      { label: 'glyph_runs', count: 5 },
+      { label: 'solid_fills', count: 4 },
+      { label: 'strokes', count: 2 },
+    ]);
+    expect(summary.totalShapes).toBe(9); // 3 + 5 + 1
+    expect(summary.totalOps).toBe(11); // 4 + 5 + 2
+  });
+
+  it('sums the paint blocks across a window of frames', () => {
+    const a = snap({ paint: paint({ rect: 2, solidFills: 2 }) });
+    const b = snap({ paint: paint({ rect: 3, ellipse: 1, solidFills: 4 }) });
+    const summary = summarizePaintBreakdown([a, b]);
+    expect(summary.kinds).toEqual([
+      { label: 'rect', count: 5 },
+      { label: 'ellipse', count: 1 },
+    ]);
+    expect(summary.ops).toEqual([{ label: 'solid_fills', count: 6 }]);
+    expect(summary.totalShapes).toBe(6);
+    expect(summary.totalOps).toBe(6);
+  });
+
+  it('returns empty rows + zero totals for an all-zero paint block', () => {
+    const summary = summarizePaintBreakdown([snap()]);
+    expect(summary.kinds).toEqual([]);
+    expect(summary.ops).toEqual([]);
+    expect(summary.totalShapes).toBe(0);
+    expect(summary.totalOps).toBe(0);
   });
 });
