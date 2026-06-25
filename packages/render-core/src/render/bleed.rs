@@ -17,7 +17,8 @@
 
 use crate::tiles::grid::{Tile, TILE_SIZE};
 use skia_safe::{
-    canvas::SrcRectConstraint, Canvas, Color, FilterMode, Paint, Rect, SamplingOptions, Surface,
+    canvas::SrcRectConstraint, BlendMode, Canvas, Color, FilterMode, Paint, Rect, SamplingOptions,
+    Surface,
 };
 
 /// Per-side bleed margin, in device pixels: how far past a tile's edge the
@@ -79,12 +80,24 @@ pub fn bake_tile_with_bleed(
         TILE_SIZE,
     );
     let dst = Rect::from_xywh(0.0, 0.0, TILE_SIZE, TILE_SIZE);
+    // REPLACE the tile with the freshly-baked center — a `Src` blend overwrites
+    // EVERY destination pixel, INCLUDING the regions the new content leaves
+    // transparent. The old direct `paint_tile` cleared the tile at the start of
+    // every bake; routing the bake through the scratch (A3b) moved that clear to the
+    // SCRATCH and lost it for the tile, so a REUSED tile surface (the cache-HIT
+    // in-place re-bake a drag/pan does every frame) retained pixels from the
+    // previous bake under the now-transparent regions — the drag-trail ("ślad") bug.
+    // `Src` restores "the bake fully owns the tile" in ONE op (no separate clear +
+    // source-over). On a FRESH/transparent tile (every golden + the byte-identical
+    // test) `Src` and `SrcOver` produce identical pixels, so goldens are unchanged.
+    let mut copy_paint = Paint::default();
+    copy_paint.set_blend_mode(BlendMode::Src);
     tile_surface.canvas().draw_image_rect_with_sampling_options(
         &img,
         Some((&src, SrcRectConstraint::Strict)),
         dst,
         SamplingOptions::from(FilterMode::Nearest),
-        &Paint::default(),
+        &copy_paint,
     );
 }
 
@@ -171,5 +184,58 @@ mod tests {
         assert_eq!(direct_tile((0, 0), 1.0), bleed_tile((0, 0), 1.0));
         // Non-origin tile: exercises the per-tile translate.
         assert_eq!(direct_tile((1, 1), 1.0), bleed_tile((1, 1), 1.0));
+    }
+
+    // Read one pixel (RGBA) from a tile surface at device (x, y).
+    fn pixel_at(surface: &mut Surface, x: i32, y: i32) -> (u8, u8, u8, u8) {
+        let bytes = read_tile_bytes(surface);
+        let i = (y as usize * TILE_SIZE as usize + x as usize) * 4;
+        (bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3])
+    }
+
+    /// THE DRAG-TRAIL REGRESSION (the live "ślad" bug). A cached tile that is
+    /// re-baked IN PLACE (the drag/pan case: `paint_one_tile`'s cache-HIT path
+    /// reuses the resident surface WITHOUT clearing it) must not retain pixels from
+    /// the PREVIOUS bake. `bake_tile_with_bleed` copies the center extract onto the
+    /// tile surface with a source-over `draw_image_rect`; if it doesn't clear the
+    /// tile first, a region the new content no longer covers keeps the old opaque
+    /// pixels → a trail. The byte-identical test above misses this because it uses a
+    /// FRESH tile surface each call; production reuses pooled surfaces across frames.
+    ///
+    /// Bake FULL-tile RED, then re-bake a SMALL BLUE rect into the SAME surface. A
+    /// pixel that was RED but is OUTSIDE the blue rect must now be TRANSPARENT, not
+    /// still RED. Fails with the missing clear (proves the root cause).
+    #[test]
+    fn in_place_rebake_does_not_leave_a_trail() {
+        let mut scratch =
+            surfaces::raster_n32_premul((BLEED_SURFACE_PX, BLEED_SURFACE_PX)).expect("scratch");
+        let mut tile = surfaces::raster_n32_premul((TILE_SIZE as i32, TILE_SIZE as i32))
+            .expect("tile surface");
+
+        // Bake 1: fill the whole tile RED (a node fully covering this tile).
+        bake_tile_with_bleed(&mut scratch, &mut tile, (0, 0), 1.0, |canvas| {
+            let mut p = Paint::default();
+            p.set_color(Color::RED);
+            canvas.draw_rect(Rect::from_xywh(0.0, 0.0, TILE_SIZE, TILE_SIZE), &p);
+        });
+        assert_eq!(pixel_at(&mut tile, 400, 400).0, 255, "bake 1 must paint RED");
+
+        // Bake 2 (in-place re-bake of the SAME surface): a SMALL blue rect in the
+        // top-left only (the node moved away from (400,400)).
+        bake_tile_with_bleed(&mut scratch, &mut tile, (0, 0), 1.0, |canvas| {
+            let mut p = Paint::default();
+            p.set_color(Color::BLUE);
+            canvas.draw_rect(Rect::from_xywh(0.0, 0.0, 80.0, 80.0), &p);
+        });
+
+        // (400,400) is OUTSIDE the new blue rect → it must be TRANSPARENT now, NOT
+        // the leftover RED from bake 1. A non-zero alpha here is the trail.
+        let (r, _g, _b, a) = pixel_at(&mut tile, 400, 400);
+        assert_eq!(
+            a, 0,
+            "in-place re-bake left a trail: device (400,400) retained alpha={a} (r={r}) from \
+             the previous bake — `bake_tile_with_bleed` must clear the tile surface before \
+             compositing the center extract (the clear the direct `paint_tile` path had)."
+        );
     }
 }
