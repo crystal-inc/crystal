@@ -6,11 +6,11 @@ import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDe
 import { useVariableSet } from '@/features/editor/core/variables';
 import { useUsageIndex } from '../hooks';
 import { VARIABLE_TYPE_ORDER, VARIABLE_TYPE_LABELS } from '../constants';
-import { VariableGroupHeader } from '../../manager/components/VariableGroupHeader';
-import { FolderRenameInput } from '../../manager/components/FolderRenameInput';
+import { VariableGroupHeader } from './VariableGroupHeader';
+import { FolderRenameInput } from './FolderRenameInput';
 import { VariableRow } from './VariableRow';
 import { hasCollapsedAncestor } from '../domain/pathUtils';
-import { buildVariablesTree, type VariablesTreeNode } from '../../manager/components/variablesTree';
+import { buildVariablesTree, type VariablesTreeNode } from './variablesTree';
 
 interface VariableListProps {
   setId: string | null;
