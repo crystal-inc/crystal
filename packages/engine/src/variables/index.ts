@@ -37,4 +37,11 @@ export { validateVariableValue, validateName, type ValidationResult } from './va
 export { defaultTargetsForVariable, compatibleTargetsForVariable } from './apply';
 export { hasSource, hasParts, isMultiShadow } from './predicates';
 export { forEachSource, mapSources } from './walk';
-export { GENERAL_TYPE_CHILDREN, isGeneralAncestorOf } from './typeHierarchy';
+export {
+  GENERAL_TYPE_CHILDREN,
+  GENERAL_TYPE_OPTIONS,
+  isGeneralAncestorOf,
+  type GeneralTypeKind,
+  type GeneralTypeChild,
+  type GeneralTypeOption,
+} from './typeHierarchy';
