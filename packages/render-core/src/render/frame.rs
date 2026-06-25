@@ -78,6 +78,10 @@ pub trait Clock {
 /// at least one batch is always painted before the loop can stop. With
 /// `budget_ms <= 0` the first post-batch check fires immediately and returns
 /// `Partial` (unless that batch already drained `pending`, in which case `Full`).
+// The eight params are cohesive frame-loop knobs (budget, clock, batch size, the
+// two caps, the cost reader, the paint closure) — splitting them into a struct
+// would obscure the timeslice contract, so the lint is allowed here by intent.
+#[allow(clippy::too_many_arguments)]
 pub fn run_frame(
     pending: &mut impl Iterator<Item = Tile>,
     budget_ms: f64,
