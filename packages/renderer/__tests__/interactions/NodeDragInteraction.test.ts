@@ -438,6 +438,25 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
     expect(localScene.isEmpty()).toBe(true);
   });
 
+  it('a zero-distance click (pointerdown → up, NO move) does NOT commit or touch the graph', async () => {
+    const { drag, graph, presence, localScene, rec, canvasRect } = setup({ select: ['r1'] });
+
+    // Grab r1 but never move — a pure select. `beginDrag` arms moveState on
+    // pointerdown for any hit node, so this exercises the zero-distance guard.
+    expect(drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect)).toBe(true);
+    await drag.onPointerUp(pup());
+
+    // NO commit: writing the node's unchanged transform would be a CRDT no-op that
+    // still re-serializes it — so render-core re-bakes the node's tiles on EVERY
+    // click — AND pushes a spurious 'Move' entry onto the undo stack. The transform
+    // stays put and the overlays are cleared.
+    expect(rec.commits).toHaveLength(0);
+    expect(graph.getNode('r1')!.components.transform.x).toBe(10);
+    expect(graph.getNode('r1')!.components.transform.y).toBe(10);
+    expect(presence.current).toBeNull();
+    expect(localScene.isEmpty()).toBe(true);
+  });
+
   it('a reparent preview commits as a real moveNode on pointerup', async () => {
     vi.useFakeTimers();
     try {

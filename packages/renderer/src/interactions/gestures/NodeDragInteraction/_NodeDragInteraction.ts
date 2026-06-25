@@ -352,6 +352,33 @@ export class NodeDragInteraction implements CanvasInteraction {
     const reorderIntent = this.moveState.reorderIntent;
     const overrides = this.collectOverrides();
 
+    // ZERO-DISTANCE GUARD: a pure click (or a drag returned to its start) must NOT
+    // commit. `beginDrag` arms `moveState` on pointerdown for ANY hit node, so a
+    // plain select reaches here with overrides equal to the node's committed
+    // transform. Writing that unchanged transform is a CRDT no-op that still
+    // re-serializes the node — so render-core re-bakes its tiles on EVERY click
+    // (expensive on text/gradient tiles) — AND pushes a spurious 'Move' entry onto
+    // the undo stack, dirtying the document. Commit ONLY when the gesture actually
+    // changed something: a reparent, an auto-layout reorder, or a transform that
+    // differs from the committed value. (When reparented, override coords are in the
+    // NEW parent's space, so the transform compare is meaningful only for the
+    // same-parent case — which is exactly the zero-distance click we guard against.)
+    const graph = state.getGraph();
+    const reparented = finalParentId !== originalParentId;
+    const transformChanged = [...overrides].some(([id, ov]) => {
+      const t = graph.getNode(id)?.components.transform;
+      if (!t) return true; // node gone — let the commit path handle it
+      return (ov.x !== undefined && ov.x !== t.x) || (ov.y !== undefined && ov.y !== t.y);
+    });
+    if (!reparented && !reorderIntent && !transformChanged) {
+      // Pure select / no-op gesture: release the lock + clear overlays (presence,
+      // guides, cursor) WITHOUT a commit. Selection was set on pointerdown, so the
+      // node stays selected; the scene + undo stack are left untouched.
+      state.tryReleaseLock(nodeId);
+      this.cleanup();
+      return;
+    }
+
     try {
       // await ensures the atomic commit lands before maybeAbsorbAfterPlace
       // reads the updated graph — prevents post-gesture flicker.
