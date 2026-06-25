@@ -4,13 +4,13 @@ import type { Variable, VariableType } from '@repo/engine/variables';
 import type { ParseResult } from '@repo/ui-kit/hooks';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { useVariableSet } from '@/features/editor/core/variables';
-import { useUsageIndex } from '../../shared/hooks';
-import { VARIABLE_TYPE_ORDER, VARIABLE_TYPE_LABELS } from '../../shared/constants';
-import { VariableGroupHeader } from './VariableGroupHeader';
-import { FolderRenameInput } from './FolderRenameInput';
-import { VariableRow } from '../../shared/components/VariableRow';
-import { hasCollapsedAncestor } from '../../shared/domain/pathUtils';
-import { buildVariablesTree, type VariablesTreeNode } from './variablesTree';
+import { useUsageIndex } from '../hooks';
+import { VARIABLE_TYPE_ORDER, VARIABLE_TYPE_LABELS } from '../constants';
+import { VariableGroupHeader } from '../../manager/components/VariableGroupHeader';
+import { FolderRenameInput } from '../../manager/components/FolderRenameInput';
+import { VariableRow } from './VariableRow';
+import { hasCollapsedAncestor } from '../domain/pathUtils';
+import { buildVariablesTree, type VariablesTreeNode } from '../../manager/components/variablesTree';
 
 interface VariableListProps {
   setId: string | null;
