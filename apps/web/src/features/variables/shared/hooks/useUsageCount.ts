@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { computeUsageIndex, type UsageInfo } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useVariableVersion } from './useVariables';
+import { useVariableVersion } from '@/features/editor/core/variables';
 
 /**
  * Per-doc cache keyed by reference identity. Switching workspaces in the

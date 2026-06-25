@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import { renameVariableWithConsumers } from '@repo/workspace';
+import { asPureReference } from '@repo/engine/variables';
 import type { Variable, VariableSet } from '@repo/engine/variables';
-import { renameVariableWithConsumers } from '@/features/variables/shared/operations/renameConsumers';
 
 function makeSet(id: string, variables: Record<string, Variable>): VariableSet {
   return { id, name: id, variables };
@@ -43,11 +44,10 @@ describe('renameVariableWithConsumers', () => {
         components: {
           transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
           appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-          variableBindings: {
-            bindings: {
+          valueSources: {
+            sources: {
               'fills[0].color': {
-                variablePath: 'colors.primary',
-                expectedType: 'color',
+                source: '{colors.primary}',
               },
             },
           },
@@ -73,8 +73,8 @@ describe('renameVariableWithConsumers', () => {
 
     // Node binding is rewritten.
     const nodeAfter = page.sceneGraph.getNode('rect1');
-    const bindingsAfter = nodeAfter?.components.variableBindings?.bindings;
-    expect(bindingsAfter?.['fills[0].color']?.variablePath).toBe('colors.brand.primary');
+    const sourcesAfter = nodeAfter?.components.valueSources?.sources;
+    expect(asPureReference(sourcesAfter?.['fills[0].color']?.source ?? '')).toBe('colors.brand.primary');
 
     doc.destroy();
   });

@@ -11,6 +11,16 @@ import {
 import { applyMarkToYFragment, applyParagraphAttrToYFragment } from '../../nodes/text/markOps';
 import type { LineHeightValue, LetterSpacingValue } from '../../nodes/text/schema';
 import { TEXT_FIELD_SCHEMA, type UnitKind } from './textFields';
+import {
+  resolveTokenSource,
+  resolveFromContext,
+  resolvedValueToParsedLiteral,
+} from '../resolution/references';
+import { makeEvalContext } from '../resolution/context';
+import { applyColorModifier } from '../resolution/modifier';
+import { asPureReference } from '../source/references';
+import { expectedTypeForTarget } from './scoping';
+import type { Variable, VariableType, ColorModifier, ResolvedValue } from '../types';
 
 /**
  * Convert a parsed literal into the tagged-union shape the text-mark schema
@@ -21,20 +31,19 @@ import { TEXT_FIELD_SCHEMA, type UnitKind } from './textFields';
  * `{ unit: 'auto' }` because letterSpacing doesn't list `'auto'` in its
  * units.
  *
- * Today the literal's unit is often `'px'` even when the variable's
- * original source was `'120%'` or `'auto'`, because `variableStore.resolve`
- * → `literalToResolvedValue` → `narrowDimension` collapses dimensions to a
- * single px-normalized number before the apply path constructs a fresh
- * `{ type: 'dimension', value, unit: 'px' }` via `resolvedValueToParsedLiteral`.
- * The mark therefore lands with the correct SHAPE (so the renderer reads
- * `value.unit` without falling through to NaN math) but the unit tag is
- * `'px'` and the value is the px-normalized number — bound `120%` renders
- * as `1.2px`, not `120%` of fontSize.
+ * ATOMIC sources keep full unit fidelity: a directly-bound
+ * `lineHeight`/`letterSpacing` variable (or a literal/expression typed in the
+ * panel) reaches here via `resolveAndWriteSource` → `resolveTokenSource`,
+ * which preserves the literal's unit, so `'120%'` arrives as
+ * `{ unit: '%', value: 120 }` and lands as `{ unit: 'percent', value: 120 }`.
  *
- * Restoring full unit fidelity needs the apply path to bypass the
- * resolved-value roundtrip and pass the unit-preserving literal directly —
- * see the matching TODO on `ResolvedTypographyValue.lineHeight` in
- * `../types.ts`.
+ * KNOWN GAP — composite only: a `lineHeight`/`letterSpacing` PART of a
+ * typography composite still flows through `variableStore.resolve` →
+ * `literalToResolvedValue` → `narrowDimension` (px-collapse) → a fresh
+ * `{ unit: 'px' }` via `resolvedValueToParsedLiteral`, so a composite
+ * typography `lineHeight: '120%'` still lands px-normalized (`1.2px`). Closing
+ * it needs the composite path to bypass that roundtrip — see the matching note
+ * on `ResolvedTypographyValue.lineHeight` in `../types.ts`.
  */
 function narrowToTaggedDimension(
   literal: ParsedLiteral,
@@ -188,12 +197,18 @@ export function writeResolvedValue(
       // Scalar fields (fontSize, fontWeight, fontFamily, …) narrow
       // straight to string|number.
       //
-      // TODO(typography-tagged-units): the literal at this point has unit
-      // info collapsed to `'px'` by the resolved-value roundtrip in the
-      // apply path — bound `120%` ends up as `1.2px`, not `120% of
-      // fontSize`. Shape is correct (renderer reads `value.unit`), value
-      // fidelity for percent/auto needs the apply path to bypass the
-      // roundtrip. See `ResolvedTypographyValue.lineHeight` in `../types.ts`.
+      // Unit fidelity: an ATOMIC source (a `lineHeight`/`letterSpacing`
+      // variable bound directly, or a literal/expression typed in the panel)
+      // reaches here via `resolveAndWriteSource` → `resolveTokenSource`, which
+      // preserves the literal's unit — so bound `120%` lands as
+      // `{ unit:'percent', value:120 }` faithfully.
+      // KNOWN GAP (composite only): a `lineHeight`/`letterSpacing` PART of a
+      // typography composite still flows through the
+      // `resolveFromContext → resolvedValueToParsedLiteral` roundtrip (which
+      // collapses `120%` → `1.2px`), so a composite typography `lineHeight`
+      // still lands px-normalized. Fixing that needs the composite path to
+      // bypass the roundtrip too. See `ResolvedTypographyValue.lineHeight` in
+      // `../types.ts`.
       const units = 'units' in meta ? meta.units : undefined;
       let fieldValue: string | number | LineHeightValue | LetterSpacingValue;
       if (units) {
@@ -252,4 +267,58 @@ export function writeResolvedValue(
       // future implementation without crashing existing flows.
       break;
   }
+}
+
+/**
+ * Resolve ONE value source for a target and write the resolved value into the
+ * component.
+ *
+ * Two paths:
+ *  - Atomic (no `subField`): direct, unit-faithful — `resolveTokenSource` keeps
+ *    the literal's unit until the single narrow inside `writeResolvedValue`, so
+ *    tagged-unit fields (lineHeight `120%`) stay faithful, and reference-free
+ *    arithmetic / unit literals resolve directly.
+ *  - Composite (`subField` set): unchanged from today — resolve the WHOLE
+ *    composite token, pick `record[subField]`, wrap via
+ *    `resolvedValueToParsedLiteral`, write.
+ *
+ * Returns false (writes nothing) when the source can't be resolved.
+ */
+export function resolveAndWriteSource(
+  graph: SceneGraphLike,
+  nodeId: string,
+  target: BindingTarget,
+  source: string,
+  context: ReadonlyMap<string, Variable>,
+  baseFontSize = 16,
+  modifier?: ColorModifier,
+  subField?: string,
+): boolean {
+  if (subField) {
+    const path = asPureReference(source);
+    if (!path) return false;
+    const resolved = resolveFromContext(path, context);
+    if (!resolved || typeof resolved !== 'object' || Array.isArray(resolved)) return false;
+    const part = (resolved as unknown as Record<string, unknown>)[subField];
+    if (part === undefined) return false;
+    const literal = resolvedValueToParsedLiteral(part as ResolvedValue);
+    if (!literal) return false;
+    writeResolvedValue(graph, nodeId, target, literal, baseFontSize, path);
+    return true;
+  }
+
+  const type = expectedTypeForTarget(target) as VariableType;
+  const ctx = makeEvalContext(context, new Set());
+  const res = resolveTokenSource(source, type, ctx);
+  if (!res.ok) return false;
+
+  let literal = res.literal;
+  if (modifier && literal.type === 'color') {
+    const modified = applyColorModifier(literal.rgba, modifier, ctx);
+    if (!modified) return false;
+    literal = { type: 'color', rgba: modified };
+  }
+
+  writeResolvedValue(graph, nodeId, target, literal, baseFontSize, asPureReference(source));
+  return true;
 }

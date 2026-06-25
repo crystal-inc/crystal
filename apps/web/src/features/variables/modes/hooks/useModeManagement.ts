@@ -5,7 +5,7 @@ import {
   useVariableModes,
   useVariableCollections,
   useVariableActions,
-} from '../../shared/hooks';
+} from '@/features/editor/core/variables';
 
 /**
  * Encapsulates all CRUD logic for managing variable modes and collections.

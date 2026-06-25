@@ -64,9 +64,9 @@ describe('computeUsageIndex', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } });
     graph.addNode(rect);
-    graph.updateComponent(rect.id, 'variableBindings', {
-      bindings: {
-        'cornerRadius:all': { variablePath: 'base.gap', expectedType: 'spacing' },
+    graph.updateComponent(rect.id, 'valueSources', {
+      sources: {
+        'cornerRadius:all': { source: '{base.gap}' },
       },
     });
     const idx = computeUsageIndex(store, graph);
@@ -101,8 +101,8 @@ describe('computeUsageIndex', () => {
     const r2 = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } });
     g1.addNode(r1);
     g2.addNode(r2);
-    g1.updateComponent(r1.id, 'variableBindings', { bindings: { 'cornerRadius:all': { variablePath: 'base.gap', expectedType: 'spacing' } } });
-    g2.updateComponent(r2.id, 'variableBindings', { bindings: { 'cornerRadius:all': { variablePath: 'base.gap', expectedType: 'spacing' } } });
+    g1.updateComponent(r1.id, 'valueSources', { sources: { 'cornerRadius:all': { source: '{base.gap}' } } });
+    g2.updateComponent(r2.id, 'valueSources', { sources: { 'cornerRadius:all': { source: '{base.gap}' } } });
     const idx = computeUsageIndex(store, null, [
       { id: 'p1', graph: g1 },
       { id: 'p2', graph: g2 },

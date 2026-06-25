@@ -1,0 +1,239 @@
+import { useState, useRef, useMemo } from 'react';
+import { cn } from '@repo/ui-kit/utils/cn';
+import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
+import { useDebouncedCallback } from '@repo/shared/react';
+import { useVariableSets, useVariableVersion } from '@/features/editor/core/variables';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import type { VariableType } from '@repo/engine/variables';
+import { filterVariables } from '@/features/editor/core/values/autocomplete/filterTokens';
+import { resolveRawTextToDisplay } from '@/features/editor/core/values/resolve/resolveSourceForDisplay';
+import { extractPartialRef } from '@/features/editor/core/values/autocomplete/extractPartialRef';
+
+export const MAX_AUTOCOMPLETE_SUGGESTIONS = 5;
+
+interface ValueSourceInputProps {
+  /** Current text value of the input */
+  text: string;
+  /** Called on every keystroke */
+  onTextChange: (text: string) => void;
+  /** Called when user commits (Enter/blur) */
+  onCommit: (text: string) => void;
+  /** Filter suggestions to these types. Undefined = show all. */
+  compatibleTypes?: VariableType[];
+  /** Variable type for parsing and resolving. Used for the preview hint. */
+  variableType?: VariableType;
+  /** Path of the variable being edited — excluded from suggestions to prevent self-reference. */
+  excludePath?: string;
+  className?: string;
+  /** Classes for the wrapping element (the `relative` positioning context that
+   * hosts the input + the absolute hint/suggestions). The input itself only
+   * fills this wrapper, so a flex-row host (the property panel) must size the
+   * wrapper here — e.g. `flex-1 min-w-0` — or the input overflows its cell. */
+  containerClassName?: string;
+  placeholder?: string;
+  /** Accessible name for the input — forwarded to the `<input aria-label>`. */
+  ariaLabel?: string;
+  /** Fired when the input gains focus (after the dropdown bookkeeping). Lets a
+   * parent seed the editable draft on focus (e.g. swap a displayed px number
+   * for its source string). */
+  onFocus?: () => void;
+}
+
+
+/**
+ * Text input with inline variable autocomplete and resolved value preview.
+ *
+ * Typing `{` opens a suggestion dropdown. Supports:
+ * - Pure references: `{spacing.base}` → kind: 'reference'
+ * - Expressions: `{spacing.base} + 2` → kind: 'expression'
+ * - Multiple refs: `{a} * {b}` → kind: 'expression'
+ * - Raw values: `16` → kind: 'raw'
+ *
+ * When the value contains references or expressions, a hint shows the resolved result.
+ */
+export function ValueSourceInput({
+  text,
+  onTextChange,
+  onCommit,
+  compatibleTypes,
+  variableType = 'string',
+  excludePath,
+  className,
+  containerClassName,
+  placeholder,
+  ariaLabel,
+  onFocus,
+}: ValueSourceInputProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [inputEl, setInputEl] = useState<HTMLInputElement | null>(null);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const sets = useVariableSets();
+  const wsVersion = useVariableVersion();
+  const doc = useWorkspaceDoc();
+
+  // An Enter (or suggestion-select) commit already fires `onCommit` and then
+  // blurs the input. The blur path schedules its OWN debounced commit, which
+  // would re-commit the (now resolved-px) `text` and silently wipe the just-
+  // stored source entry. This ref lets the blur path know a commit already
+  // happened so it can close the dropdown without re-committing.
+  const committedExplicitly = useRef(false);
+
+  // Closing the dropdown via blur is delayed so the user can click a
+  // suggestion (mousedown on a suggestion fires before blur completes).
+  // Re-focusing within the window cancels the close.
+  const closeAfterBlur = useDebouncedCallback(() => {
+    setShowSuggestions(false);
+    onCommit(text);
+  }, 150);
+
+  const partialRef = showSuggestions ? extractPartialRef(text) : null;
+
+  const suggestions = useMemo(() => {
+    if (partialRef === null) return [];
+    return filterVariables(sets, {
+      query: partialRef.partial,
+      compatibleTypes,
+      excludePath,
+      limit: MAX_AUTOCOMPLETE_SUGGESTIONS,
+    });
+  }, [partialRef, sets, compatibleTypes, excludePath]);
+
+  const dropdownOpen = suggestions.length > 0;
+
+  // Positioning-only overlay for the suggestion dropdown: anchor to the input,
+  // `flip()` opens it upward near the screen bottom, `size` caps its height.
+  // Dismiss is left to the component's own blur/key logic (outsidePress +
+  // escapeKey disabled) so the delicate explicit-commit path stays intact.
+  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+    open: dropdownOpen,
+    onOpenChange: (o) => {
+      if (!o) setShowSuggestions(false);
+    },
+    anchor: inputEl,
+    placement: 'bottom-start',
+    role: 'listbox',
+    dismiss: { outsidePress: false, escapeKey: false },
+  });
+
+  // Resolve the current text to show a preview hint
+  const resolvedHint = useMemo(() => {
+    const context = doc.variableStore.getFlatContext();
+    return resolveRawTextToDisplay(text, variableType, context);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, variableType, wsVersion, doc]);
+
+  function handleSelect(path: string) {
+    if (partialRef === null) return;
+    // Cut the partial ref the user was typing, replace with the completed
+    // reference. Preserve the original prefix (`{` or `$`) so users that
+    // started typing in one syntax don't get switched to the other.
+    const triggerChar = partialRef.prefix;
+    const lastOpen = text.lastIndexOf(triggerChar);
+    const before = text.slice(0, lastOpen);
+    const completed = triggerChar === '{' ? `${before}{${path}}` : `${before}$${path}`;
+    onTextChange(completed);
+    // Cancel any pending blur-commit and mark this as an explicit commit so the
+    // refocus-then-blur cycle below doesn't re-commit the resolved px.
+    closeAfterBlur.cancel();
+    committedExplicitly.current = true;
+    onCommit(completed);
+    setShowSuggestions(false);
+    inputRef.current?.focus();
+  }
+
+  function handleFocus() {
+    closeAfterBlur.cancel();
+    committedExplicitly.current = false;
+    setShowSuggestions(extractPartialRef(text) !== null);
+    onFocus?.();
+  }
+
+  function handleBlur() {
+    // If a commit already fired (Enter / suggestion-select), don't schedule a
+    // second one — that would re-commit the now-resolved px and wipe the entry.
+    if (committedExplicitly.current) {
+      committedExplicitly.current = false;
+      setShowSuggestions(false);
+      return;
+    }
+    closeAfterBlur.trigger();
+  }
+
+  function handleChange(newText: string) {
+    onTextChange(newText);
+    setShowSuggestions(extractPartialRef(newText) !== null);
+  }
+
+  return (
+    <div className={cn('relative', containerClassName)}>
+      <input
+        ref={(el) => {
+          inputRef.current = el;
+          setInputEl(el);
+        }}
+        className={className}
+        value={text}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        onChange={(e) => handleChange(e.target.value)}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            if (suggestions.length > 0 && partialRef !== null) {
+              handleSelect(suggestions[0].path);
+            } else {
+              // Commit once here; cancel + flag the pending blur-commit so the
+              // `blur()` below doesn't re-commit the resolved px (which would
+              // silently wipe the just-stored advanced-value source entry).
+              closeAfterBlur.cancel();
+              committedExplicitly.current = true;
+              onCommit(text);
+              setShowSuggestions(false);
+              inputRef.current?.blur();
+            }
+          }
+          if (e.key === 'Escape') {
+            setShowSuggestions(false);
+            inputRef.current?.blur();
+          }
+        }}
+      />
+
+      {/* Resolved value hint */}
+      {resolvedHint !== null && !showSuggestions && (
+        <div className={`absolute -bottom-4 left-0 text-[9px] truncate max-w-full ${resolvedHint.error ? 'text-red-400/70' : 'text-[var(--foreground-muted)]'}`}>
+          = {resolvedHint.text}
+        </div>
+      )}
+
+      {/* Autocomplete suggestions */}
+      {dropdownOpen && (
+        <FloatingPortal>
+          <div
+            ref={setFloating}
+            style={{ ...floatingStyles, width: inputEl?.offsetWidth }}
+            className="z-50 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded shadow-lg max-h-40 overflow-y-auto"
+            {...getFloatingProps()}
+          >
+            {suggestions.map(({ path, setName }) => (
+              <button
+                key={path}
+                type="button"
+                className="w-full text-left px-2 py-1 text-[10px] hover:bg-[var(--surface-hover)] flex items-center gap-2"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  handleSelect(path);
+                }}
+              >
+                <span className="font-mono flex-1 truncate">{path}</span>
+                <span className="text-[var(--foreground-muted)] shrink-0">{setName}</span>
+              </button>
+            ))}
+          </div>
+        </FloatingPortal>
+      )}
+    </div>
+  );
+}

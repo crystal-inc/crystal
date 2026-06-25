@@ -73,6 +73,10 @@ function buildRadialGradient(paint: RadialGradientPaint): FillGradient {
  */
 export function representativeSolidColor(paint: Paint): RGBA | null {
   if (paint.type === 'solid') return null;
+  // Image paints carry no color data — flatten (at LOD / while unresolved) to a
+  // neutral placeholder grey rather than nothing. (Full image-fill rendering is
+  // a separate feature not ported here.)
+  if (paint.type === 'image') return { r: 0.91, g: 0.91, b: 0.91, a: 1 };
   return paint.stops[0]?.color ?? null;
 }
 

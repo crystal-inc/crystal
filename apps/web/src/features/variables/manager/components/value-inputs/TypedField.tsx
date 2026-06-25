@@ -5,8 +5,8 @@ import {
   asPureReference,
 } from '@repo/engine/variables';
 import { rgbaToCss, cssToRgba, rgbaToHex, BLACK } from '@repo/paint';
-import { ReferenceInput } from '@/features/variables/shared/components/ReferenceInput';
-import { VariableInput } from './VariableInput';
+import { ReferenceInput } from '@/features/editor/ui/values/ReferenceInput';
+import { VariableInput } from '@/features/editor/ui/values/VariableInput';
 
 const fieldClass = 'flex-1 min-w-0';
 

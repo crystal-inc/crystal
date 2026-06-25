@@ -5,7 +5,7 @@ import {
   TRANSFORM_X,
   APPEARANCE_OPACITY,
   FILLS,
-  BINDINGS,
+  VALUE_SOURCES,
   CORNER_RADIUS,
   EXT,
 } from '../../src/scene/keys';
@@ -16,7 +16,7 @@ describe('sceneKeys', () => {
     expect(TRANSFORM_X).toBe('transform:x');
     expect(APPEARANCE_OPACITY).toBe('appearance:opacity');
     expect(FILLS).toBe('fills');
-    expect(BINDINGS).toBe('bindings');
+    expect(VALUE_SOURCES).toBe('valueSources');
     expect(CORNER_RADIUS).toBe('cornerRadius');
     expect(EXT).toBe('ext');
   });
@@ -38,7 +38,7 @@ describe('sceneKeys', () => {
       expect(componentPrefixOf('effects')).toBe('effects');
       expect(componentPrefixOf('points')).toBe('points');
       expect(componentPrefixOf('path')).toBe('path');
-      expect(componentPrefixOf('bindings')).toBe('variableBindings');
+      expect(componentPrefixOf('valueSources')).toBe('valueSources');
       expect(componentPrefixOf('modeOverrides')).toBe('variableModeOverrides');
       expect(componentPrefixOf('cornerRadius')).toBe('cornerRadius');
     });

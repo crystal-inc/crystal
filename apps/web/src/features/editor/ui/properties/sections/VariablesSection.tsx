@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { ArrowUpRight, Braces } from 'lucide-react';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import { useOrderedSets } from '@/features/variables/shared/hooks';
+import { useOrderedSets } from '@/features/editor/core/variables';
 import { useVariableManagerVisibility } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { Properties } from '../index';
 

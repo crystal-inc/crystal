@@ -28,7 +28,7 @@ import {
   APPEARANCE_VISIBLE,
   ARROWHEADS_END,
   ARROWHEADS_START,
-  BINDINGS,
+  VALUE_SOURCES,
   CHILDREN_CLIP,
   CHILDREN_LAYOUT,
   LAYOUT_CHILD,
@@ -75,7 +75,7 @@ import type {
   PathComponent,
   PointsComponent,
   TextComponent,
-  VariableBindingsComponent,
+  ValueSourcesComponent,
   VariableModeOverridesComponent,
 } from '../nodes/types';
 import { compareIndices, indexAfter, indexBetween, sortedArrayEntriesBySysIndex } from '../crdt/FractionalIndex';
@@ -768,7 +768,7 @@ export class SceneGraph {
    */
   private populateNestedYTypes(yNode: Y.Map<unknown>, node: BaseNode): void {
     if (node.components.text) writeText(yNode, node.components.text);
-    if (node.components.variableBindings) writeBindings(yNode, node.components.variableBindings);
+    if (node.components.valueSources) writeValueSources(yNode, node.components.valueSources);
     if (node.components.variableModeOverrides) writeModeOverrides(yNode, node.components.variableModeOverrides);
   }
 
@@ -1215,8 +1215,8 @@ function writeComponentPartial<K extends keyof NodeComponents>(
         );
       }
       return;
-    case 'variableBindings':
-      writeBindings(yNode, partial as Partial<VariableBindingsComponent>);
+    case 'valueSources':
+      writeValueSources(yNode, partial as Partial<ValueSourcesComponent>);
       return;
     case 'variableModeOverrides':
       writeModeOverrides(yNode, partial as Partial<VariableModeOverridesComponent>);
@@ -1285,7 +1285,7 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
     case 'fills':               yNode.delete(FILLS); return;
     case 'strokes':             yNode.delete(STROKES); return;
     case 'effects':             yNode.delete(EFFECTS); return;
-    case 'variableBindings':    yNode.delete(BINDINGS); return;
+    case 'valueSources':        yNode.delete(VALUE_SOURCES); return;
     case 'variableModeOverrides': yNode.delete(MODE_OVERRIDES); return;
     default: {
       const _exhaustive: never = key;
@@ -1354,19 +1354,19 @@ function writeArrowheads(yNode: Y.Map<unknown>, a: ArrowheadComponent): void {
   yNode.set(ARROWHEADS_END, a.endArrowhead);
 }
 
-function writeBindings(yNode: Y.Map<unknown>, b: Partial<VariableBindingsComponent>): void {
-  if (!b.bindings) return;
-  let yMap = yNode.get(BINDINGS) as Y.Map<unknown> | undefined;
+function writeValueSources(yNode: Y.Map<unknown>, b: Partial<ValueSourcesComponent>): void {
+  if (!b.sources) return;
+  let yMap = yNode.get(VALUE_SOURCES) as Y.Map<unknown> | undefined;
   if (!yMap) {
     yMap = new Y.Map<unknown>();
-    yNode.set(BINDINGS, yMap);
+    yNode.set(VALUE_SOURCES, yMap);
   }
   // Diff-based update — wipe-and-refill loses concurrent edits in yjs.
-  const nextKeys = new Set(Object.keys(b.bindings));
+  const nextKeys = new Set(Object.keys(b.sources));
   for (const k of [...yMap.keys()]) {
     if (!nextKeys.has(k)) yMap.delete(k);
   }
-  for (const [k, v] of Object.entries(b.bindings)) {
+  for (const [k, v] of Object.entries(b.sources)) {
     const cur = yMap.get(k);
     if (!shallowEqual(cur, v)) yMap.set(k, v);
   }

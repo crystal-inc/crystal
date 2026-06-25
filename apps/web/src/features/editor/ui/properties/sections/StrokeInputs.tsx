@@ -9,7 +9,7 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { StrokeWidthIcon } from '@repo/ui-kit/icons';
 import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
-import { useStableTargetKey } from '@/features/variables/shared/hooks';
+import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import type { BindingTarget } from '@repo/engine/variables';
 
 const POSITION_OPTIONS = [
@@ -32,9 +32,16 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
       }
     >
       <Properties.Stack gap="1.5">
+        {/* Index key (deliberately NOT `referenceId ?? i`) — same reasoning as
+            FillInputs: a stroke gains a `referenceId` mid-session on the first
+            bind / color modifier from the OPEN picker, and a referenceId-derived
+            key would flip there → remount → close the popover. `referenceId` is
+            owned by the binding subsystem (not stable, not present at creation),
+            so it can't be the key. Trade-off: a middle removal briefly bleeds
+            transient row-local UI state onto the shifted item, never data. */}
         {strokes.map((stroke, i) => (
           <StrokeRow
-            key={stroke.referenceId ?? i}
+            key={i}
             nodeId={nodeId}
             stroke={stroke}
             onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}

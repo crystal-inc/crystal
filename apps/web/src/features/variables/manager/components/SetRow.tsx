@@ -1,6 +1,6 @@
 import { ChevronDown, GripVertical } from 'lucide-react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
-import type { SetStatus } from '../../shared/hooks';
+import type { SetStatus } from '@/features/editor/core/variables';
 
 interface SetRowProps {
   name: string;
