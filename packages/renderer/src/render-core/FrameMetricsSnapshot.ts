@@ -168,6 +168,13 @@ export interface FrameMetricsSnapshot {
   phantomPixels: number;
   /** `1` if the phantom probe actually RAN this frame (toggle on + at rest), else `0`. */
   phantomChecked: number;
+  /**
+   * µs spent in the phantom-pixel probe this frame — its OWN per-pass timing,
+   * counted toward render cost but NOT folded into {@link tilePaintUs}. The probe
+   * re-bakes every visible sync tile + reads each back (real main-thread work); the
+   * split keeps enabling it from making tile-paint read as scene cost. 0 when off.
+   */
+  phantomUs: number;
 }
 
 /**
@@ -183,7 +190,14 @@ export interface FrameMetricsSnapshot {
  * ⇒ 220. Every addition is appended at the END so pre-existing offsets stay put.
  * NOT versioned (fixed layout); the length check below is the drift guard.
  */
-export const FRAME_METRICS_BYTES = 220;
+export const FRAME_METRICS_BYTES = 224;
+
+/**
+ * The phantom-pixel-counters layout size (through `phantomChecked`). `phantomUs`
+ * (offset >= 220) is read only when present, so this reader stays compatible with a
+ * wasm built before it existed (220-byte readback) — `phantomUs` defaults to 0.
+ */
+export const FRAME_METRICS_PHANTOM_BYTES = 220;
 
 /**
  * The snapshot-diagnostics layout size (everything through `effectNodeCount`).
@@ -277,6 +291,7 @@ export const FRAME_METRICS_BASE_BYTES = 164;
  *   ── phantom-pixel detection (general correctness probe, opt-in) ──
  *   212  u32   phantomPixels        (pixels where a cached tile ≠ its clean re-bake)
  *   216  u32   phantomChecked       (1 if the probe ran this frame, else 0)
+ *   220  u32   phantomUs            (probe timing — its own pass, not folded into tilePaint)
  *
  * Length-tolerant by design (append-only readback): a buffer at least
  * {@link FRAME_METRICS_BASE_BYTES} long is parsed; the bake-together snapshot
@@ -294,7 +309,8 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
   const hasSnapshotDiag = buf.byteLength >= FRAME_METRICS_SNAPSHOT_BYTES;
   const hasGhostDiag = buf.byteLength >= FRAME_METRICS_GHOST_BYTES;
   const hasContentDiag = buf.byteLength >= FRAME_METRICS_CONTENT_BYTES;
-  const hasPhantomDiag = buf.byteLength >= FRAME_METRICS_BYTES;
+  const hasPhantomDiag = buf.byteLength >= FRAME_METRICS_PHANTOM_BYTES;
+  const hasPhantomUs = buf.byteLength >= FRAME_METRICS_BYTES;
   return {
     frameType: view.getUint32(0, true),
     tilesPainted: view.getUint32(4, true),
@@ -344,5 +360,6 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     visibleCachedTiles: hasContentDiag ? view.getUint32(208, true) : 0,
     phantomPixels: hasPhantomDiag ? view.getUint32(212, true) : 0,
     phantomChecked: hasPhantomDiag ? view.getUint32(216, true) : 0,
+    phantomUs: hasPhantomUs ? view.getUint32(220, true) : 0,
   };
 }

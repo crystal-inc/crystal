@@ -596,8 +596,9 @@ pub extern "C" fn saved_layer_count() -> u32 {
 //   ── phantom-pixel detection (general correctness probe, opt-in), appended at END ──
 //   212  u32   phantom_pixels          (pixels where a cached tile ≠ its clean re-bake = trail/ghost)
 //   216  u32   phantom_checked         (1 if the probe ran this frame, else 0)
+//   220  u32   phantom_us              (µs in the phantom probe — its OWN pass, NOT folded into tile_paint)
 //   ───
-//   220  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
+//   224  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
 
 /// Fixed serialized size of the `read_frame_metrics` buffer (see the layout
 /// table above). 15 leading `u32` (the FrameMetrics-derived block +
@@ -608,8 +609,9 @@ pub extern "C" fn saved_layer_count() -> u32 {
 /// 184, then 5 `u32` ghost / stale-tile detection counters ⇒ 204, then 2 `u32`
 /// content-staleness counters (`stale_content_tiles` / `visible_cached_tiles`) ⇒
 /// 212, then 2 `u32` phantom-pixel counters (`phantom_pixels` / `phantom_checked`)
-/// ⇒ 220. Every addition is appended at the END so pre-existing offsets stay put.
-const FRAME_METRICS_BYTES: usize = 220;
+/// ⇒ 220, then 1 `u32` `phantom_us` (the probe's own timing pass) ⇒ 224. Every
+/// addition is appended at the END so pre-existing offsets stay put.
+const FRAME_METRICS_BYTES: usize = 224;
 
 /// Static return buffer for `read_frame_metrics`. Safe because the core is
 /// single-threaded (one main thread, one render): JS reads the bytes
@@ -731,6 +733,7 @@ pub extern "C" fn read_frame_metrics() -> *const u8 {
     // PHANTOM-PIXEL DETECTION (general correctness probe), appended at the END.
     put_u32(buf, m.phantom_pixels);
     put_u32(buf, m.phantom_checked);
+    put_u32(buf, m.phantom_us);
     debug_assert_eq!(o, FRAME_METRICS_BYTES);
 
     // SAFETY: single-threaded; the static outlives the call, JS reads

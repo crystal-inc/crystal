@@ -951,6 +951,7 @@ describe('RenderCoreCanvasEngine', () => {
         visibleCachedTiles: 0,
         phantomPixels: 0,
         phantomChecked: 0,
+        phantomUs: 0,
       } satisfies FrameMetricsSnapshot;
       return { ...zero, ...over };
     }

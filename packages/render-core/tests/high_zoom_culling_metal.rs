@@ -530,6 +530,49 @@ fn clean_drag_leaves_no_trail_after_fix() {
     );
 }
 
+/// PROFILER ATTRIBUTION: the phantom probe's cost must land in its OWN pass
+/// (`phantom_us`), NOT in `tile_paint_us`. The probe re-bakes every visible tile +
+/// reads each back — real main-thread work — but it runs AFTER the tile-paint timer
+/// is stamped, so folding it into `tile_paint_us` made enabling the probe read as
+/// scene-paint cost (the "tile_paint 76ms" confusion). On a SETTLED frame (nothing
+/// scheduled → `run_frame` paints 0 tiles) with the probe on, `tile_paint_us` must
+/// be ~0 and the probe's cost must show up in `phantom_us`.
+#[test]
+fn phantom_probe_cost_is_attributed_to_phantom_not_tile_paint() {
+    let Some(mut state) = fresh_state() else {
+        eprintln!("phantom-attribution: no system-default Metal device — skipping");
+        return;
+    };
+    let mask = SECTION_BIT_FILLS;
+    let mut scene = bulk_header(3);
+    write_upsert(&mut scene, &core_bytes(1, 0, KIND_RECT, 100.0, 100.0, 180.0, 180.0, mask), &fills_section(RED));
+    write_upsert(&mut scene, &core_bytes(2, 0, KIND_RECT, 540.0, 200.0, 180.0, 180.0, mask), &fills_section(BLUE));
+    write_upsert(&mut scene, &core_bytes(3, 0, KIND_RECT, 300.0, 560.0, 180.0, 180.0, mask), &fills_section(GREEN));
+    state.apply_deltas(&scene);
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    render(&mut state);
+    render(&mut state);
+
+    // Enable the probe; settle so `run_frame` schedules nothing (paints 0 tiles).
+    state.set_phantom_check(true);
+    render(&mut state);
+    render(&mut state);
+
+    let m = frame_metrics();
+    assert_eq!(m.phantom_checked, 1, "the probe must run on the settled frame");
+    assert!(
+        m.phantom_us > 0,
+        "the probe's cost must be recorded in phantom_us; got {}",
+        m.phantom_us
+    );
+    assert!(
+        m.phantom_us > m.tile_paint_us,
+        "on a settled frame the probe (re-bake all + read-back) dominates and must NOT be folded \
+         into tile_paint; got tile_paint={} phantom={}",
+        m.tile_paint_us, m.phantom_us
+    );
+}
+
 /// MOTION LEAVES NO SMUDGE — the general "moving things never leaves a trail"
 /// regression. Drives a multi-rect scene through a SEQUENCE of real motions (node
 /// drag, node resize, viewport pan, a second drag, then commit) and after each one

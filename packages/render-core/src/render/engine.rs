@@ -1862,12 +1862,20 @@ impl RenderState {
                 tile_content_versions
                     .insert(tile, tile_content_hash(grid, pool, modifiers, tile, bake_factor));
             });
+            // Stamp the tile-paint cost NOW — `run_frame` (the actual tile
+            // rasterization) ONLY. The phantom probe below is real main-thread work
+            // but is timed into its own `phantom_us` pass, so enabling the probe
+            // never inflates `tile_paint_us` (the "tile_paint 76ms" mis-attribution).
+            crate::metrics::with_metrics(|m| {
+                m.tile_paint_us = crate::metrics::elapsed_us(tile_paint_start)
+            });
             // PHANTOM-PIXEL PROBE (opt-in, AT REST only). Re-bake each visible cached
             // tile fresh and diff vs the resident texture — the general "is there
             // content on screen a clean render wouldn't produce" detector (trails /
             // ghosts / stale residue). Skipped during motion: a mid-zoom stale-scale
             // tile legitimately differs from a crisp re-bake (that's not a phantom).
             if phantom_check && !interacting {
+                let phantom_start = crate::metrics::now();
                 let visible_tiles: Vec<(Tile, f32)> = bake_factors
                     .iter()
                     .filter(|(&t, &bf)| bf > 0.0 && tile_on_screen(t, bf, &live_vp))
@@ -1893,13 +1901,11 @@ impl RenderState {
                 crate::metrics::with_metrics(|m| {
                     m.phantom_pixels = phantom;
                     m.phantom_checked = 1;
+                    m.phantom_us = crate::metrics::elapsed_us(phantom_start);
                 });
             }
             frame_type_result
         };
-        crate::metrics::with_metrics(|m| {
-            m.tile_paint_us = crate::metrics::elapsed_us(tile_paint_start)
-        });
 
         // METRICS (8a.1): tiles still scheduled but unpainted when the frame
         // ended — `0` on a Full frame (pending drained).
