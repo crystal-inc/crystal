@@ -370,6 +370,19 @@ pub extern "C" fn set_debug_tiles(on: u32) {
     });
 }
 
+/// DEV-TOOLS: toggle the phantom-pixel correctness probe (`on != 0`). See
+/// `RenderState::set_phantom_check`. Off by default (the per-tile re-bake +
+/// read-back is costly); the profiler flips it on to measure on-screen content a
+/// clean render wouldn't produce (trails / ghosts / stale residue).
+#[no_mangle]
+pub extern "C" fn set_phantom_check(on: u32) {
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            state.set_phantom_check(on != 0);
+        }
+    });
+}
+
 /// PRODUCTION canvas-background channel (9b.5): set the document's canvas
 /// background — page color + dot/grid color (both 24-bit `0xRRGGBB`) + pattern
 /// (0 = dots, 1 = plain). See `RenderState::set_background`. Stored only; the
@@ -566,16 +579,37 @@ pub extern "C" fn saved_layer_count() -> u32 {
 //   ── blank-visible-tiles signal (dev-tools), appended at the END ──
 //   156  u32   blank_visible_tiles     (visible tiles with no cached texture)
 //   160  u32   blit_stretch_milli      (live/bake × 1000; blur proxy, 1000 = sharp)
+//   ── snapshot-pool diagnostics (bake-together investigation), appended at the END ──
+//   164  f64   vram_snapshot_est       (per-element EFFECT-LEAF snapshot bytes — the suspected VRAM term)
+//   172  u32   snapshot_leaf_count     (cached EffectLeaf entries)
+//   176  u32   snapshot_variant_count  (cached Variant entries)
+//   180  u32   effect_node_count       (scene nodes with ≥1 visible effect — bake candidates)
+//   ── ghost / stale-tile detection (bake_scale-mismatch bug), appended at the END ──
+//   184  u32   tiles_blitted           (cached tiles composed to screen this frame)
+//   188  u32   stale_tiles_blitted     (of those, drawn with a STALE bake factor = ghosts on screen)
+//   192  u32   ghosts_pruned           (stale tiles the post-paint ghost-prune dropped)
+//   196  u32   bake_scale_milli        (bake_scale × 1000)
+//   200  u32   live_scale_milli        (viewport.scale × 1000)
+//   ── content-staleness detection (drag-trail / "ślad" bug), appended at the END ──
+//   204  u32   stale_content_tiles     (visible tiles whose painted content ≠ live scene = a trail)
+//   208  u32   visible_cached_tiles    (denominator: cached tiles projecting on-screen)
+//   ── phantom-pixel detection (general correctness probe, opt-in), appended at END ──
+//   212  u32   phantom_pixels          (pixels where a cached tile ≠ its clean re-bake = trail/ghost)
+//   216  u32   phantom_checked         (1 if the probe ran this frame, else 0)
 //   ───
-//   164  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
+//   220  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
 
 /// Fixed serialized size of the `read_frame_metrics` buffer (see the layout
-/// table above). 14 `u32` (the FrameMetrics-derived block, frame_type/reindex
-/// widened from `u8`) + `vram_resource_count` `u32` = 15×4 = 60 bytes, then 6
-/// `f64` VRAM byte figures = 48 bytes ⇒ 108, then 11 `u32` per-pass timing µs
-/// (appended after VRAM so the existing offsets stay put) = 44 bytes ⇒ 152, then
-/// 1 `u32` `image_uploads` (8e.2) appended at the end ⇒ 156.
-const FRAME_METRICS_BYTES: usize = 164;
+/// table above). 15 leading `u32` (the FrameMetrics-derived block +
+/// `vram_resource_count`) = 60 bytes, then 6 `f64` VRAM byte figures ⇒ 108, then
+/// 11 `u32` per-pass timing µs ⇒ 152, then 3 trailing `u32` (`image_uploads` /
+/// `blank_visible_tiles` / `blit_stretch_milli`) ⇒ 164, then the bake-together
+/// snapshot diagnostics: 1 `f64` `vram_snapshot_est` ⇒ 172 and 3 `u32` counts ⇒
+/// 184, then 5 `u32` ghost / stale-tile detection counters ⇒ 204, then 2 `u32`
+/// content-staleness counters (`stale_content_tiles` / `visible_cached_tiles`) ⇒
+/// 212, then 2 `u32` phantom-pixel counters (`phantom_pixels` / `phantom_checked`)
+/// ⇒ 220. Every addition is appended at the END so pre-existing offsets stay put.
+const FRAME_METRICS_BYTES: usize = 220;
 
 /// Static return buffer for `read_frame_metrics`. Safe because the core is
 /// single-threaded (one main thread, one render): JS reads the bytes
@@ -665,6 +699,38 @@ pub extern "C" fn read_frame_metrics() -> *const u8 {
     // Blit stretch × 1000 (blur proxy) — appended at the END so existing offsets
     // stay put. 1000 = sharp (baked at live scale); > 1000 = upscaled/blurry.
     put_u32(buf, m.blit_stretch_milli);
+    drop(put_u32);
+    // SNAPSHOT-POOL DIAGNOSTICS (bake-together investigation), appended at the END
+    // so every pre-existing offset stays put. `snapshot_est` is the per-element
+    // EFFECT-LEAF snapshot VRAM term we're confirming as the ~1.2GB cause; the three
+    // counts say how the pool is populated (leaves vs variants) vs how many scene
+    // nodes actually carry effects.
+    let mut put_f64 = |buf: &mut [u8; FRAME_METRICS_BYTES], val: f64| {
+        buf[o..o + 8].copy_from_slice(&val.to_le_bytes());
+        o += 8;
+    };
+    put_f64(buf, v.snapshot_est as f64);
+    drop(put_f64);
+    let mut put_u32 = |buf: &mut [u8; FRAME_METRICS_BYTES], val: u32| {
+        buf[o..o + 4].copy_from_slice(&val.to_le_bytes());
+        o += 4;
+    };
+    put_u32(buf, v.snapshot_leaf_count as u32);
+    put_u32(buf, v.snapshot_variant_count as u32);
+    put_u32(buf, v.effect_node_count as u32);
+    // GHOST / STALE-TILE DETECTION (bake_scale-mismatch bug), appended at the END
+    // so every pre-existing offset stays put. From `m` (FrameMetrics), not `v`.
+    put_u32(buf, m.tiles_blitted);
+    put_u32(buf, m.stale_tiles_blitted);
+    put_u32(buf, m.ghosts_pruned);
+    put_u32(buf, m.bake_scale_milli);
+    put_u32(buf, m.live_scale_milli);
+    // CONTENT-STALENESS DETECTION (drag-trail / "ślad" bug), appended at the END.
+    put_u32(buf, m.stale_content_tiles);
+    put_u32(buf, m.visible_cached_tiles);
+    // PHANTOM-PIXEL DETECTION (general correctness probe), appended at the END.
+    put_u32(buf, m.phantom_pixels);
+    put_u32(buf, m.phantom_checked);
     debug_assert_eq!(o, FRAME_METRICS_BYTES);
 
     // SAFETY: single-threaded; the static outlives the call, JS reads

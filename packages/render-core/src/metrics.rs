@@ -103,6 +103,56 @@ pub struct FrameMetrics {
     /// (sharp/supersampled). Stuck > 1000 across a settled view = a re-tile that
     /// should have fired but didn't (cross-check with `reindex_active`).
     pub blit_stretch_milli: u32,
+    // ── GHOST / STALE-TILE DETECTION (bake_scale-mismatch bug) ───────────────
+    /// Total cached tiles composed to the screen in `blit_visible` this frame
+    /// (after the off-screen cull) — the denominator for `stale_tiles_blitted`.
+    pub tiles_blitted: u32,
+    /// Of `tiles_blitted`, how many were drawn with a STALE bake factor
+    /// (`|bake_factor − bake_scale·dpr| > 1e-3`): tiles baked at a DIFFERENT scale
+    /// than the current band, stretch-blitted at their own projection. Non-zero
+    /// DURING a zoom is expected (the stale-scale blit fills while the re-bake
+    /// catches up); non-zero on the LAST frame before the loop sleeps = the screen
+    /// is STUCK showing ghosts (the "larger element reappears" bug) — the
+    /// ghost-prune runs AFTER this blit and render-on-demand never re-composes.
+    pub stale_tiles_blitted: u32,
+    /// Tiles the post-paint ghost-prune dropped this frame (stale bake factor,
+    /// `reindex_cursor` idle). Steady churn at rest = ghosts that keep coming back.
+    pub ghosts_pruned: u32,
+    /// `bake_scale × 1000` — the scale the grid is indexed at + tiles are baked at.
+    pub bake_scale_milli: u32,
+    /// `viewport.scale × 1000` — the live (on-screen) scale. `blit_stretch_milli`
+    /// ≈ `live_scale_milli / bake_scale_milli × 1000`; these give the absolutes.
+    pub live_scale_milli: u32,
+    // ── CONTENT-STALENESS DETECTION (drag-trail / "ślad" bug) ────────────────
+    /// Visible cached tiles whose PAINTED content no longer matches the live
+    /// scene this frame: the per-tile content fingerprint (node-set + effective
+    /// geometry covering its world footprint) stamped at bake ≠ recomputed now.
+    /// A node moved / resized inside the tile's region but the tile was never
+    /// re-baked, so it blits stale pixels — THE direct signal for a drag trail
+    /// or "weird trail left behind". Non-zero on the LAST frame before the loop
+    /// sleeps = a trail is STUCK on screen (re-bake never fired for that tile).
+    pub stale_content_tiles: u32,
+    /// Total cached tiles projecting onto the live screen this frame — the
+    /// denominator for `stale_content_tiles` (e.g. "3 / 28 tiles stale").
+    pub visible_cached_tiles: u32,
+    // ── PHANTOM-PIXEL DETECTION (general correctness probe, opt-in) ───────────
+    /// GENERAL phantom-content count: pixels where a visible cached tile differs
+    /// from a FRESH, clean re-bake of the same tile (beyond an AA threshold). A
+    /// non-zero value means the screen shows content a correct render would NOT
+    /// produce — a drag/pan TRAIL, a ghost, stale residue, or (inversely) missing
+    /// content. Unlike the scene/scale/content-hash metrics, this compares actual
+    /// PIXELS, so it catches paint-correctness bugs invisible to those. Computed
+    /// only while the `phantom_check` toggle is on AND the view is at rest (a
+    /// mid-zoom stale-scale tile legitimately differs, so motion frames are
+    /// skipped). Tiles with ASYNC content (images decoding, text during FOUT,
+    /// instance / effect snapshots) are EXCLUDED — their cached state lawfully lags
+    /// a fresh re-bake, which would otherwise read as a false phantom. So the count
+    /// reflects SYNCHRONOUS content (shapes / paths / fills). 0 when the toggle off.
+    pub phantom_pixels: u32,
+    /// `1` if the phantom-pixel probe actually RAN this frame (toggle on + at
+    /// rest), else `0`. Distinguishes "checked, found 0" from "not checked", so a
+    /// 0 in `phantom_pixels` isn't misread as "verified clean" when it was skipped.
+    pub phantom_checked: u32,
     /// Wall-clock microseconds spent in `apply_deltas` since the last frame
     /// reset. Measured with the injected `Clock` (native `Instant`, wasm
     /// `emscripten_get_now`). Accumulates across every `apply_deltas` between two
@@ -171,6 +221,15 @@ thread_local! {
         image_uploads: 0,
         blank_visible_tiles: 0,
         blit_stretch_milli: 0,
+        tiles_blitted: 0,
+        stale_tiles_blitted: 0,
+        ghosts_pruned: 0,
+        bake_scale_milli: 0,
+        live_scale_milli: 0,
+        stale_content_tiles: 0,
+        visible_cached_tiles: 0,
+        phantom_pixels: 0,
+        phantom_checked: 0,
         delta_apply_us: 0,
         reindex_us: 0,
         decode_us: 0,
@@ -292,6 +351,16 @@ pub struct VramReport {
     /// MAY be 0 when the known pools over-estimate vs Skia's packing — never
     /// gate on it.
     pub text_atlas_residual: usize,
+    /// DIAGNOSTIC COUNTS (bake-together investigation, not bytes): how the
+    /// `SnapshotPool` is populated, to confirm whether per-element effect-leaf
+    /// snapshots are the dominant VRAM term. `snapshot_leaf_count` = cached
+    /// `SnapshotKey::EffectLeaf` entries (the textures summed in `snapshot_est`);
+    /// `snapshot_variant_count` = cached `SnapshotKey::Variant` entries (summed in
+    /// `instance_est`); `effect_node_count` = scene nodes with ≥1 visible effect
+    /// (the bake candidates — invariant `snapshot_leaf_count ≤ effect_node_count`).
+    pub snapshot_leaf_count: usize,
+    pub snapshot_variant_count: usize,
+    pub effect_node_count: usize,
 }
 
 /// Read the GROUND-TRUTH VRAM numbers from a Skia GPU `DirectContext` — the
