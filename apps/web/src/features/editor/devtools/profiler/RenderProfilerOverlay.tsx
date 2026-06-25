@@ -60,6 +60,8 @@ import {
   getProfilerBackend,
   setDebugTilesOverlay,
   getDebugTilesOverlay,
+  setPhantomCheckOverlay,
+  getPhantomCheckOverlay,
   type ProfilerBackend,
 } from './frameMetricsBus';
 
@@ -180,6 +182,12 @@ export function RenderProfilerOverlay() {
   const [recording, setRecording] = useState(false);
   const [recordCount, setRecordCount] = useState(0);
   const [debugTiles, setDebugTiles] = useState(getDebugTilesOverlay());
+  const [phantomCheck, setPhantomCheck] = useState(getPhantomCheckOverlay());
+  // STICKY last phantom-probe result: the probe runs only on at-rest frames, so
+  // most frames carry `phantomChecked === 0`. Holding the last CHECKED value stops
+  // the readout flickering to "off"/0 between probe frames. `null` = enabled but
+  // not measured yet ("measuring…"); reset to null when the toggle goes off.
+  const [lastPhantomPixels, setLastPhantomPixels] = useState<number | null>(null);
   const [thresholdMs, setThresholdMs] = useState(FRAME_BUDGET_MS);
   const [pos, setPos] = useState<PanelPos | null>(null);
 
@@ -259,6 +267,12 @@ export function RenderProfilerOverlay() {
     const offBackend = subscribeProfilerBackend(setBackend);
     const offFrames = subscribeFrameMetrics((frame) => {
       if (originRef.current === null) originRef.current = frame.timestampMs;
+      // STICKY phantom: only refresh the readout on a frame that actually RAN the
+      // probe (`phantomChecked === 1`); other frames keep the last value rather
+      // than reverting the display to "off".
+      if (frame.snapshot.phantomChecked === 1) {
+        setLastPhantomPixels(frame.snapshot.phantomPixels);
+      }
       // Rolling window for the live views.
       const w = windowRef.current;
       w.push(frame);
@@ -437,7 +451,7 @@ export function RenderProfilerOverlay() {
         </button>
       </div>
 
-      <div className="p-3">
+      <div className="max-h-[80vh] overflow-y-auto overscroll-contain p-3">
         {!isRenderCore ? (
           <p className="text-foreground-muted">
             render-core not active ({backend}). Per-pass metrics are only available
@@ -471,17 +485,35 @@ export function RenderProfilerOverlay() {
             <section className="mb-3 border-t border-border pt-2">
               <div className="mb-1 flex items-center justify-between">
                 <span className="font-semibold">tiles (correctness)</span>
-                <label className="flex items-center gap-1 text-[10px] text-foreground-muted">
-                  <input
-                    type="checkbox"
-                    checked={debugTiles}
-                    onChange={(e) => {
-                      setDebugTiles(e.target.checked);
-                      setDebugTilesOverlay(e.target.checked);
-                    }}
-                  />
-                  tile outlines
-                </label>
+                <div className="flex items-center gap-2">
+                  <label className="flex items-center gap-1 text-[10px] text-foreground-muted">
+                    <input
+                      type="checkbox"
+                      checked={debugTiles}
+                      onChange={(e) => {
+                        setDebugTiles(e.target.checked);
+                        setDebugTilesOverlay(e.target.checked);
+                      }}
+                    />
+                    tile outlines
+                  </label>
+                  {/* General phantom-pixel probe: cached tile ≠ clean re-bake =
+                      trail/ghost. Opt-in (costly per-tile re-bake + read-back). */}
+                  <label className="flex items-center gap-1 text-[10px] text-foreground-muted">
+                    <input
+                      type="checkbox"
+                      checked={phantomCheck}
+                      onChange={(e) => {
+                        setPhantomCheck(e.target.checked);
+                        setPhantomCheckOverlay(e.target.checked);
+                        // Clear the sticky readout so re-enabling shows "measuring…"
+                        // until the first at-rest probe, not a stale value.
+                        if (!e.target.checked) setLastPhantomPixels(null);
+                      }}
+                    />
+                    phantom check
+                  </label>
+                </div>
               </div>
               <TileHealth
                 blankNow={view.last?.snapshot.blankVisibleTiles ?? 0}
@@ -528,7 +560,13 @@ export function RenderProfilerOverlay() {
             </section>
 
             {/* 5 — counters strip */}
-            {view.last && <CountersStrip frame={view.last} />}
+            {view.last && (
+              <CountersStrip
+                frame={view.last}
+                phantomEnabled={phantomCheck}
+                phantomPixels={lastPhantomPixels}
+              />
+            )}
 
             {/* 6 — spike capture + record */}
             <section className="mt-3 border-t border-border pt-2">
@@ -904,7 +942,17 @@ function LoafLane({ stats, recent }: { stats: LoafStats; recent: LoafEntry[] }) 
 }
 
 /** The raw counters line — tiles, save_layers, rebakes, walk, reindex, VRAM, mode. */
-function CountersStrip({ frame }: { frame: ProfilerFrame }) {
+function CountersStrip({
+  frame,
+  phantomEnabled,
+  phantomPixels,
+}: {
+  frame: ProfilerFrame;
+  /** Whether the phantom-pixel probe toggle is ON (distinct from "this frame ran it"). */
+  phantomEnabled: boolean;
+  /** Sticky last CHECKED phantom-pixel count; `null` = enabled but not measured yet. */
+  phantomPixels: number | null;
+}) {
   const s = frame.snapshot;
   const mib = (b: number): string => (b / 1_048_576).toFixed(1);
   return (
@@ -917,6 +965,28 @@ function CountersStrip({ frame }: { frame: ProfilerFrame }) {
       <span>reindex: {s.reindexActive ? 'on' : 'off'}</span>
       <span>frame: {s.frameType === 0 ? 'Full' : 'Partial'}</span>
       <span>vram: {mib(s.vramResourceBytes)} MiB ({s.vramResourceCount})</span>
+      <span>fx-snap: {mib(s.vramSnapshotEst)} ({s.snapshotLeafCount}/{s.effectNodeCount} fx)</span>
+      <span>tiles: {mib(s.vramTileEst)} · img: {mib(s.vramImageEst)}</span>
+      <span>var-snap: {mib(s.vramInstanceEst)} ({s.snapshotVariantCount})</span>
+      <span>resid: {mib(s.vramTextAtlasResidual)}</span>
+      <span>ghosts: {s.staleTilesBlitted}/{s.tilesBlitted} blit · {s.ghostsPruned} pruned</span>
+      <span>scale: live {s.liveScaleMilli} / bake {s.bakeScaleMilli}</span>
+      <span className={s.staleContentTiles > 0 ? 'col-span-2 font-semibold text-red-400' : 'col-span-2'}>
+        {s.staleContentTiles > 0 ? '⚠ ' : ''}trail (stale content): {s.staleContentTiles}/{s.visibleCachedTiles} tiles
+      </span>
+      <span
+        className={
+          phantomEnabled && phantomPixels && phantomPixels > 0
+            ? 'col-span-2 font-semibold text-red-400'
+            : 'col-span-2'
+        }
+      >
+        {!phantomEnabled
+          ? 'phantom: off (enable “phantom check”)'
+          : phantomPixels === null
+            ? 'phantom: measuring… (idle a frame)'
+            : `${phantomPixels > 0 ? '⚠ ' : ''}phantom px: ${phantomPixels.toLocaleString()} (sync tiles)`}
+      </span>
     </section>
   );
 }

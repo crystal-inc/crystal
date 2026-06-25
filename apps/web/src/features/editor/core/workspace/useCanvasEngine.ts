@@ -39,6 +39,7 @@ import {
   publishFrameMetrics,
   setProfilerBackend,
   registerDebugTilesHandler,
+  registerPhantomCheckHandler,
 } from '@/features/editor/devtools/profiler/frameMetricsBus';
 
 /**
@@ -190,6 +191,9 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     function fallbackToPixi(reason: string, err?: unknown): void {
       if (cancelled || fellBack) return;
       fellBack = true;
+      // [TRAIL-DEBUG] record the fallback so a headless probe can read the reason.
+      const __d = (window as unknown as { __BACKEND_DEBUG?: Record<string, unknown> }).__BACKEND_DEBUG;
+      if (__d) { __d.fellBack = true; __d.fallbackReason = `${reason}: ${err instanceof Error ? err.message : String(err)}`; }
       console.warn(`[useCanvasEngine] render-core unavailable — falling back to PixiJS: ${reason}`, err);
       ancillaryTeardown?.();
       ancillaryTeardown = null;
@@ -270,6 +274,8 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
             );
             // Let the profiler's tile-debug checkbox drive render-core's overlay.
             registerDebugTilesHandler((on) => fork.setDebugTiles(on));
+            // Let the profiler's phantom-check checkbox drive render-core's probe.
+            registerPhantomCheckHandler((on) => fork.setPhantomCheck(on));
           }
         } catch (err) {
           fallbackToPixi('render-core engine init threw', err);
@@ -280,9 +286,25 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       });
     }
 
+    // [TRAIL-DEBUG] expose the backend decision + fallback reason so a headless
+    // Playwright session can confirm which renderer actually mounted.
+    if (import.meta.env.DEV) {
+      (window as unknown as { __BACKEND_DEBUG?: unknown }).__BACKEND_DEBUG = {
+        resolved: resolveCanvasBackend(),
+        viteFlag: import.meta.env.VITE_RENDER_CORE ?? '(undefined)',
+        urlOverride: new URLSearchParams(window.location.search).get('renderer'),
+        lsOverride: (() => { try { return window.localStorage.getItem('renderer'); } catch { return 'THREW'; } })(),
+        mounted: null,
+        fellBack: false,
+        fallbackReason: null,
+      };
+    }
+    const __dbg = (window as unknown as { __BACKEND_DEBUG?: Record<string, unknown> }).__BACKEND_DEBUG;
     if (resolveCanvasBackend() === 'render-core') {
+      if (__dbg) __dbg.mounted = 'render-core(attempt)';
       mountRenderCore();
     } else {
+      if (__dbg) __dbg.mounted = 'pixi';
       mountPixi();
     }
 

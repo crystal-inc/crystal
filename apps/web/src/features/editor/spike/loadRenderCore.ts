@@ -68,6 +68,8 @@ export interface RenderCoreModule {
   _clear_fast_mode: () => void;
   /** DEV-TOOLS: toggle the tile-boundary debug overlay (`on != 0`). */
   _set_debug_tiles: (on: number) => void;
+  /** DEV-TOOLS: toggle the phantom-pixel correctness probe (`on != 0`). */
+  _set_phantom_check: (on: number) => void;
   _set_modifier: (id: number, tx: number, ty: number) => void;
   _set_modifier_box: (
     id: number,
@@ -229,6 +231,8 @@ export interface LoadedRenderCore {
   clearFastMode: () => void;
   /** DEV-TOOLS: toggle the render-core tile-boundary debug overlay. */
   setDebugTiles: (on: boolean) => void;
+  /** DEV-TOOLS: toggle the render-core phantom-pixel correctness probe. */
+  setPhantomCheck: (on: boolean) => void;
   /**
    * Register an image asset's ENCODED bytes (PNG/JPEG/…) under `assetId` — the
    * separate asset channel (image bytes do NOT travel in the scene delta; the
@@ -510,6 +514,7 @@ export async function loadRenderCore(
     setFastMode: (on: boolean) => module._set_fast_mode(on ? 1 : 0),
     clearFastMode: () => module._clear_fast_mode(),
     setDebugTiles: (on: boolean) => module._set_debug_tiles(on ? 1 : 0),
+    setPhantomCheck: (on: boolean) => module._set_phantom_check(on ? 1 : 0),
     registerAsset: (assetId, bytes) => {
       // Same heap dance as applyDeltas: malloc → HEAPU8.set → register → free
       // (the core copies the bytes into its own store, so freeing here is safe).

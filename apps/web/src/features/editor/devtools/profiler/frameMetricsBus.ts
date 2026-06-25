@@ -77,3 +77,28 @@ export function setDebugTilesOverlay(on: boolean): void {
 export function getDebugTilesOverlay(): boolean {
   return debugTilesOn;
 }
+
+// ── PHANTOM-CHECK CONTROL CHANNEL (overlay → engine) ─────────────────────────
+// Same pattern: the engine registers its phantom-pixel-probe toggle here and the
+// overlay flips it. Off by default — the per-tile re-bake + read-back is costly.
+type PhantomCheckHandler = (on: boolean) => void;
+let phantomCheckHandler: PhantomCheckHandler | null = null;
+let phantomCheckOn = false;
+
+/** The engine registers (or clears with `null`) its phantom-check toggle. On
+ * (re)registration the current state is re-applied so a page switch keeps it. */
+export function registerPhantomCheckHandler(h: PhantomCheckHandler | null): void {
+  phantomCheckHandler = h;
+  if (h) h(phantomCheckOn);
+}
+
+/** The overlay flips the render-core phantom-pixel correctness probe. */
+export function setPhantomCheckOverlay(on: boolean): void {
+  phantomCheckOn = on;
+  phantomCheckHandler?.(on);
+}
+
+/** Current phantom-check state (for the checkbox's initial render). */
+export function getPhantomCheckOverlay(): boolean {
+  return phantomCheckOn;
+}
