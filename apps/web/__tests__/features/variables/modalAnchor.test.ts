@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  anchorFromTriggerRect,
+  anchorBesideSurface,
   clampAnchorToViewport,
   MANAGER_MODAL_W,
   MANAGER_MODAL_H,
@@ -18,22 +18,19 @@ import {
 
 const viewport = { width: 1440, height: 900 };
 
-/** Minimal DOMRect-shaped stub (only the fields `anchorFromTriggerRect` reads). */
-function rect(partial: { right: number; top: number }): DOMRect {
-  return { right: partial.right, top: partial.top } as DOMRect;
-}
-
-describe('anchorFromTriggerRect', () => {
-  it('anchors just to the right of the trigger top edge (default margin)', () => {
-    expect(anchorFromTriggerRect(rect({ right: 100, top: 40 }))).toEqual({
-      x: 100 + ANCHOR_MARGIN,
+describe('anchorBesideSurface', () => {
+  it('anchors just beyond the surface right edge, aligned to the trigger top (default margin)', () => {
+    // x from the SURFACE (panel) right edge, y from the TRIGGER top — so the
+    // modal sits beside the panel, not over it.
+    expect(anchorBesideSurface(240, 40)).toEqual({
+      x: 240 + ANCHOR_MARGIN,
       y: 40,
     });
   });
 
   it('honors a custom margin', () => {
-    expect(anchorFromTriggerRect(rect({ right: 100, top: 40 }), 20)).toEqual({
-      x: 120,
+    expect(anchorBesideSurface(240, 40, 20)).toEqual({
+      x: 260,
       y: 40,
     });
   });
