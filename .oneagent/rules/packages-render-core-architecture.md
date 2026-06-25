@@ -44,6 +44,22 @@ layer.
   label width, variant bounds) — on-demand, never per-frame; everything else is TS→render
   deltas.
 
+## Design rules (carry to every new target)
+
+The spec's load-bearing decisions — apply them when adding a target (Tauri / iOS / RN) or a feature:
+
+- **Platform code lives only in `Surface`/context creation.** A new target adds a `Surface`, never a renderer; `#[cfg(emscripten)]` must not leak past `wasm_api.rs`.
+- **Inject time / IO / randomness — never read ambient.** `Clock` is injected (`emscripten_get_now` vs `Instant`); a monotonic clock is a documented caller obligation. Image decode and fonts cross the same way.
+- **Capabilities cross as injected traits with `Empty*` defaults** (`ImageProvider` / `InstanceProvider` / `EffectSnapshotProvider` / `TextLayoutProvider`). The paint walk stays pure — it never reaches a concrete store.
+- **Bytes travel on their own channel, not in the scene delta** (`register_font` / `register_asset`). GPU pools are ephemeral → re-push fonts + assets on context loss.
+- **One source of truth; pin unavoidable cross-language twins with an equivalence test.** `geometry::silhouette` (one outline builder), `painted_outset` (one reach); `paint::local_matrix ≡ shapes_pool::local_affine` is held by `transform_equivalence.rs`.
+- **Chrome in device-px screen-space, content in world-units.** Handles/strokes scale `×dpr`, never `×scale`; unit conversions (deg→rad) happen at one wire boundary.
+- **Budget every unbounded pass + keep a continuation cursor.** One shared per-frame deadline, per-frame caps, `Full`/`Partial` resume. The only per-platform perf knob is the VRAM cap (`budget.rs`).
+- **O(changed), not O(scene).** Per-kind id buckets; a scale-invariant tile index so zoom never reindexes the scene.
+- **Risky changes ship behind a measurable gate + kill-switch + automatic fallback** (SSIM parity harness, flip-gate, one-way `fallbackToPixi`).
+- **De-risk the load-bearing assumption with a throwaway spike + explicit GO/NO-GO before building on it** (e.g. "render off the input thread"). Spikes are marked throwaway — never reused.
+- **Document accepted limitations as explicitly as solutions** (see Known v1 limitations below).
+
 ## Layout
 
 ```
