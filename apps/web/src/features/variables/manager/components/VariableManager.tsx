@@ -2,11 +2,10 @@ import { useState, useCallback, useRef, useMemo, useDeferredValue } from 'react'
 import { X, Upload, Download, Minimize2, Maximize2, Braces, Replace, Search, EyeOff, Eye } from 'lucide-react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import type { VariableType, ImportReport } from '@repo/engine/variables';
+import type { ImportReport } from '@repo/engine/variables';
 import { useVariableManagerVisibility } from '../hooks/useVariableManagerVisibility';
-import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { useVariableSets, useVariableActions, useBaseFontSize } from '@/features/editor/core/variables';
-import { useUsageIndex } from '../../shared/hooks';
+import { useUsageIndex, useVariableListActions } from '../../shared/hooks';
 import { SetsSidebar } from './SetsSidebar';
 import { ModeSelector } from '../../modes/components/ModeSelector';
 import { VariableList } from './VariableList';
@@ -63,8 +62,6 @@ function ExpandedContent() {
   const { close, minimize } = useVariableManagerVisibility();
   const doc = useWorkspaceDoc();
   const [activeSetId, setActiveSetId] = useState<string | null>(null);
-  const [editingPath, setEditingPath] = useState<string | null>(null);
-  const [creatingType, setCreatingType] = useState<VariableType | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<ManagerTab>('list');
   const [unusedFilter, setUnusedFilter] = useState(false);
@@ -75,11 +72,19 @@ function ExpandedContent() {
 
   const sets = useVariableSets();
   const {
-    removeVariable,
-    duplicateVariableGroup,
-    deleteVariableGroup,
-    renameVariableGroup,
-  } = useVariableActions();
+    editingPath,
+    creatingType,
+    setEditingPath,
+    setCreatingType,
+    handleCloseEdit,
+    handleDeleteVariable,
+    handleRenameGroup,
+    handleDuplicateGroup,
+    handleDeleteGroup,
+    confirm,
+    confirmDialog,
+  } = useVariableListActions(activeSetId);
+  const { removeVariable } = useVariableActions();
   const showEditModal = editingPath !== null || creatingType !== null;
 
   const usageIndex = useUsageIndex();
@@ -107,59 +112,6 @@ function ExpandedContent() {
     }
     return matches;
   }, [sets, lowerQuery]);
-
-  const handleCloseEdit = useCallback(() => {
-    setEditingPath(null);
-    setCreatingType(null);
-  }, []);
-
-  const { confirm, element: confirmDialog } = useConfirmDialog();
-
-  const handleDeleteVariable = useCallback(
-    async (path: string) => {
-      if (!activeSetId) return;
-      const ok = await confirm({
-        title: 'Delete variable',
-        message: `Delete variable "${path}"? Any bindings pointing to it will become broken references.`,
-        confirmLabel: 'Delete',
-        destructive: true,
-      });
-      if (!ok) return;
-      removeVariable(activeSetId, path);
-    },
-    [activeSetId, removeVariable, confirm],
-  );
-
-  const handleRenameGroup = useCallback(
-    (oldPath: string, newPath: string) => {
-      if (!activeSetId) return;
-      renameVariableGroup(activeSetId, oldPath, newPath);
-    },
-    [activeSetId, renameVariableGroup],
-  );
-
-  const handleDuplicateGroup = useCallback(
-    (prefix: string) => {
-      if (!activeSetId) return;
-      duplicateVariableGroup(activeSetId, prefix);
-    },
-    [activeSetId, duplicateVariableGroup],
-  );
-
-  const handleDeleteGroup = useCallback(
-    async (prefix: string) => {
-      if (!activeSetId) return;
-      const ok = await confirm({
-        title: 'Delete group',
-        message: `Delete group "${prefix}" and every variable under it?`,
-        confirmLabel: 'Delete group',
-        destructive: true,
-      });
-      if (!ok) return;
-      deleteVariableGroup(activeSetId, prefix);
-    },
-    [activeSetId, deleteVariableGroup, confirm],
-  );
 
   const handleDeleteAllUnused = useCallback(async () => {
     if (!activeSetId || !activeSet || unusedCount === 0) return;
