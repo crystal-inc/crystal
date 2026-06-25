@@ -344,6 +344,260 @@ fn continuous_zoom_sweep_is_bounded_and_never_reindexes() {
     }
 }
 
+/// CONTINUOUS ZOOM-OUT must keep `bake_scale` tracking the live scale (symmetric
+/// stretch bound). The original bound was ASYMMETRIC — it forced a mid-sweep
+/// re-tile only on zoom-IN (`live/bake > 2`), so a continuous zoom-OUT left
+/// `bake_scale` FROZEN high (the settle path only fires once the user PAUSES).
+/// The baked tiles then cover a tiny slice of the shrinking viewport, the visible
+/// BAKE-tile range explodes (`tiles_pending_remaining` ~3470 vs ~30 on the bench),
+/// the schedule starves at the per-frame bake cap, and content pops in
+/// progressively. With the symmetric bound the bake scale re-tiles DOWN in ~2×
+/// steps so `live/bake` (the blit stretch) never collapses toward 0.
+#[test]
+fn continuous_zoom_out_sweep_keeps_bake_scale_tracking_live() {
+    let Some(mut state) = fresh_state() else {
+        eprintln!("high_zoom_culling perf: no system-default Metal device — skipping");
+        return;
+    };
+    state.apply_deltas(&large_grid_scene());
+
+    // Warm zoomed-IN at 4× so the bake scale starts HIGH; the sweep below then drives
+    // the live scale far BELOW it.
+    let mut scale = 4.0_f32;
+    state.set_viewport(0.0, 0.0, scale, SURFACE as f32, SURFACE as f32, 1.0);
+    render(&mut state);
+    render(&mut state);
+
+    // `blit_stretch_milli` = live/bake × 1000. A FROZEN bake scale makes this COLLAPSE
+    // toward 0 as live drops (bake 4 / live ~0.09 → ~22). The symmetric bound caps
+    // bake/live at MAX_BLIT_STRETCH (2×), so even mid-step (a 1.3× step overshoots
+    // bake/live to ~2.2 before the re-tile fires) it never falls below ~455. 300 sits
+    // comfortably below the healthy floor and FAR above the frozen-bake value.
+    const STRETCH_FLOOR: u32 = 300;
+
+    for _ in 0..9 {
+        scale /= 1.3; // continuous zoom-OUT, never settles
+        state.set_viewport(0.0, 0.0, scale, SURFACE as f32, SURFACE as f32, 1.0);
+        render(&mut state);
+        let m = frame_metrics();
+        assert!(
+            m.blit_stretch_milli >= STRETCH_FLOOR,
+            "a continuous zoom-OUT sweep must keep bake_scale tracking live \
+             (blit_stretch_milli ≥ {STRETCH_FLOOR}); got {} at scale {scale}. A small \
+             value means bake_scale froze high while live dropped — the asymmetric \
+             stretch bound the symmetric fix closes.",
+            m.blit_stretch_milli
+        );
+    }
+}
+
+/// DRAG TRAIL — moving a node via the MODIFIER (presence drag, no graph delta) must
+/// re-bake the tiles it VACATED so its old position clears (no smear/trail). The
+/// modifier path (`set_modifier` → `update_subtree_tiles`) dirties old∪new tiles;
+/// the schedule must then re-bake the vacated tiles to the BACKGROUND, not leave the
+/// stale node pixels behind. A red trail at the old spot = the vacated tile was never
+/// re-baked after the modifier moved the node.
+#[test]
+fn dragging_a_node_clears_its_vacated_tiles_no_trail() {
+    let Some(mut state) = fresh_state() else {
+        eprintln!("drag-trail: no system-default Metal device — skipping");
+        return;
+    };
+    let mask = SECTION_BIT_FILLS;
+    let mut scene = bulk_header(2);
+    // GREEN background over the whole viewport, RED rect on the LEFT.
+    write_upsert(
+        &mut scene,
+        &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 2000.0, 2000.0, mask),
+        &fills_section(GREEN),
+    );
+    write_upsert(
+        &mut scene,
+        &core_bytes(2, 0, KIND_RECT, 80.0, 80.0, 120.0, 120.0, mask),
+        &fills_section(RED),
+    );
+    state.apply_deltas(&scene);
+
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    render(&mut state);
+    render(&mut state);
+
+    // Precondition: the rect is RED at its centre (140, 140).
+    let before = state.read_screen_rgba_for_test();
+    let (r, _g, _b, _) = pixel_at(&before, 140, 140);
+    assert!(r > 200, "precondition: rect must be RED at (140,140) before the drag; got r={r}");
+
+    // DRAG the rect +600px right via the modifier (the presence path). Drain a few
+    // frames so the vacated + new tiles fully re-bake (the drag latches fast-mode and
+    // may return Partial).
+    state.set_modifier(2, 600.0, 0.0);
+    for _ in 0..8 {
+        render(&mut state);
+    }
+
+    let after = state.read_screen_rgba_for_test();
+    // (a) NO TRAIL: the spot the rect VACATED (140, 140) must re-bake to GREEN.
+    let (vr, vg, vb, _) = pixel_at(&after, 140, 140);
+    assert!(
+        vg > 200 && vr < 80,
+        "drag trail: the tile the rect VACATED at (140,140) must re-bake to GREEN \
+         (no red trail); got ({vr},{vg},{vb}). A red pixel = the vacated tile was \
+         never re-baked after the modifier moved the node.",
+    );
+    // (b) MOVED: the rect must now paint RED at its new position (740, 140).
+    let (nr, _ng, _nb, _) = pixel_at(&after, 740, 140);
+    assert!(nr > 200, "the rect must paint RED at its new position (740,140); got r={nr}");
+
+    // (c) METRIC — NO FALSE POSITIVE: the content-staleness detector must read ZERO
+    // on this clean drag. The vacated tile re-baked (asserted in (a)), so no on-screen
+    // tile is blitting stale pixels. A non-zero `stale_content_tiles` here would be the
+    // profiler crying "trail" when the pixels prove there is none — the guard that the
+    // detector doesn't fire on a correctly-rebaked frame. The denominator must be > 0
+    // (the view HAS cached tiles), else the scan never looked at anything.
+    let m = frame_metrics();
+    assert_eq!(
+        m.stale_content_tiles, 0,
+        "a clean drag (vacated tile re-baked to GREEN) must report 0 stale-content \
+         tiles; got {} of {} visible cached — false-positive trail signal",
+        m.stale_content_tiles, m.visible_cached_tiles,
+    );
+    assert!(
+        m.visible_cached_tiles > 0,
+        "the view has cached tiles on screen, so the staleness denominator must be > 0; \
+         got {}",
+        m.visible_cached_tiles,
+    );
+}
+
+/// THE FIX (`bake_tile_with_bleed` Src-blend) — a drag on a TRANSPARENT-canvas
+/// scene must NO LONGER trail. Before the fix, the vacated tile re-baked a
+/// transparent center source-over the cached RED, so the red residue survived; the
+/// Src blend now REPLACES the whole tile each bake, so the vacated region clears.
+/// The scene is a RED rect on a transparent canvas (the live repro shape — a full
+/// opaque bg would mask the bug, as the `dragging_a_node…` test above does). The
+/// phantom probe is the cross-check: 0 on the static view AND 0 after the drag.
+#[test]
+fn clean_drag_leaves_no_trail_after_fix() {
+    let Some(mut state) = fresh_state() else {
+        eprintln!("phantom-probe: no system-default Metal device — skipping");
+        return;
+    };
+    let mut scene = bulk_header(1);
+    write_upsert(
+        &mut scene,
+        &core_bytes(1, 0, KIND_RECT, 80.0, 80.0, 200.0, 200.0, SECTION_BIT_FILLS),
+        &fills_section(RED),
+    );
+    state.apply_deltas(&scene);
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    render(&mut state);
+    render(&mut state);
+
+    // Enable the probe; a CLEAN static view must report 0 phantom pixels (the probe
+    // RAN — `phantom_checked == 1` — and found nothing → no false positive).
+    state.set_phantom_check(true);
+    render(&mut state);
+    let clean = frame_metrics();
+    assert_eq!(clean.phantom_checked, 1, "the probe must RUN on an at-rest frame");
+    assert_eq!(
+        clean.phantom_pixels, 0,
+        "a clean static view must report 0 phantom pixels; got {}",
+        clean.phantom_pixels
+    );
+
+    // Drag the rect far; with the fix the vacated tile re-bakes CLEAN (Src replace).
+    state.set_modifier(1, 600.0, 0.0);
+    for _ in 0..8 {
+        render(&mut state);
+    }
+    let after = state.read_screen_rgba_for_test();
+    // (a) NO TRAIL: the vacated centre (180,180) must NOT be the old RED residue.
+    let (vr, vg, vb, _) = pixel_at(&after, 180, 180);
+    assert!(
+        !(vr > 200 && vg < 80 && vb < 80),
+        "the fix must clear the vacated tile — (180,180) still shows RED residue \
+         ({vr},{vg},{vb}); a trail survived"
+    );
+    // (b) the rect MOVED: RED at its new position (180+600=780, 180).
+    let (nr, _ng, _nb, _) = pixel_at(&after, 780, 180);
+    assert!(nr > 200, "the rect must paint RED at its new position (780,180); got r={nr}");
+    // (c) the probe agrees: 0 phantom pixels after the (now-clean) drag.
+    let trailed = frame_metrics();
+    assert_eq!(
+        trailed.phantom_pixels, 0,
+        "after the fix a clean drag leaves NO phantom pixels; got {}",
+        trailed.phantom_pixels
+    );
+}
+
+/// MOTION LEAVES NO SMUDGE — the general "moving things never leaves a trail"
+/// regression. Drives a multi-rect scene through a SEQUENCE of real motions (node
+/// drag, node resize, viewport pan, a second drag, then commit) and after each one
+/// SETTLES and asserts the phantom-pixel probe reads ZERO. The probe is the general
+/// oracle — it re-bakes every visible synchronous tile and diffs it against the
+/// resident texture — so this guards the WHOLE class of trail bugs across motion
+/// types, not just the single `bake_tile_with_bleed` drag the fix targeted. A
+/// future regression that re-introduces residue on ANY re-bake-in-place path fails
+/// here. (Zoom is excluded: a mid-zoom stale-scale tile legitimately differs from a
+/// crisp re-bake during the settle window — zoom correctness is covered by the
+/// dedicated `continuous_zoom_*` tests above.)
+#[test]
+fn motion_leaves_no_phantom_smudge() {
+    let Some(mut state) = fresh_state() else {
+        eprintln!("motion-smudge: no system-default Metal device — skipping");
+        return;
+    };
+    // Three rects spread across the viewport so a motion crosses several tiles.
+    let mask = SECTION_BIT_FILLS;
+    let mut scene = bulk_header(3);
+    write_upsert(&mut scene, &core_bytes(1, 0, KIND_RECT, 100.0, 100.0, 180.0, 180.0, mask), &fills_section(RED));
+    write_upsert(&mut scene, &core_bytes(2, 0, KIND_RECT, 540.0, 200.0, 180.0, 180.0, mask), &fills_section(BLUE));
+    write_upsert(&mut scene, &core_bytes(3, 0, KIND_RECT, 300.0, 560.0, 180.0, 180.0, mask), &fills_section(GREEN));
+    state.apply_deltas(&scene);
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    render(&mut state);
+    render(&mut state);
+    state.set_phantom_check(true);
+
+    // Settle to rest (so the probe runs) and assert NO phantom content.
+    let settle_assert = |state: &mut RenderState, label: &str| {
+        for _ in 0..8 {
+            render(state);
+        }
+        let m = frame_metrics();
+        assert_eq!(m.phantom_checked, 1, "{label}: the phantom probe must run at rest");
+        assert_eq!(
+            m.phantom_pixels, 0,
+            "{label}: motion left a smudge — {} phantom px (a tile shows content a clean \
+             render wouldn't produce)",
+            m.phantom_pixels
+        );
+    };
+
+    settle_assert(&mut state, "static baseline");
+
+    // (1) DRAG node 1 far across the viewport.
+    state.set_modifier(1, 520.0, 360.0);
+    settle_assert(&mut state, "after node drag");
+
+    // (2) RESIZE node 2 (grow then the box shrinks elsewhere → vacated region must clear).
+    state.set_modifier_box(2, 540.0, 200.0, 60.0, 60.0, 0.0);
+    settle_assert(&mut state, "after node resize");
+
+    // (3) PAN the viewport (newly-visible tiles bake fresh; existing re-project).
+    state.set_viewport(-360.0, -240.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    settle_assert(&mut state, "after pan");
+
+    // (4) A SECOND drag (node 3) at the panned viewport.
+    state.set_modifier(3, -260.0, -380.0);
+    settle_assert(&mut state, "after second drag");
+
+    // (5) COMMIT all gestures (overlays cleared → nodes snap to committed values,
+    // every affected subtree re-bakes) — still no residue.
+    state.clean_modifiers();
+    settle_assert(&mut state, "after commit");
+}
+
 /// A single big rect filling the origin region — warmed into the cache so the B2
 /// no-blank test has a VISIBLE cached tile to (try to) invalidate mid-gesture.
 fn one_big_rect_scene() -> Vec<u8> {

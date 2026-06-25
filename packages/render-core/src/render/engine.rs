@@ -521,6 +521,13 @@ pub struct RenderState {
     /// `textures`: written in `paint_one_tile`, pruned to the pool's live keys
     /// after each frame.
     bake_factors: std::collections::HashMap<Tile, f32>,
+    /// CONTENT-STALENESS detection (the drag-trail / "weird trails" diagnostic). For
+    /// each cached BAKE tile, a fingerprint of the node-set + their EFFECTIVE geometry
+    /// that was PAINTED into it. Recomputed at blit time and compared: a mismatch =
+    /// the tile shows STALE CONTENT (a node moved / changed in its region but the tile
+    /// was never re-baked → a trail / smear that lingers until something else dirties
+    /// it). Kept in lockstep with `bake_factors` / `textures`.
+    tile_content_versions: std::collections::HashMap<Tile, u64>,
     viewport: Viewport,
     /// The current quantized zoom band of the LIVE viewport scale. Bumped every
     /// `set_viewport`; it no longer triggers a synchronous reindex (see the
@@ -749,6 +756,19 @@ pub struct RenderState {
     // later stage, so the field is unread by design until then.
     #[allow(dead_code)]
     bleed_scratch: Surface,
+    /// PHANTOM-PIXEL PROBE (general correctness detector, opt-in). When `true`,
+    /// each at-rest frame re-bakes every visible cached tile FRESH into
+    /// `phantom_temp` (a clean 512² surface) and diffs it against the resident
+    /// tile texture; the mismatched-pixel total is `FrameMetrics.phantom_pixels`.
+    /// Catches any "content on screen a clean render wouldn't produce" — trails,
+    /// ghosts, stale residue — that the scene/scale/content-hash metrics miss
+    /// (they compare scene-to-stamp; this compares PIXELS). Off by default
+    /// (the readback is costly); the profiler toggles it like `debug_tiles`.
+    phantom_check: bool,
+    /// Lazily-allocated clean 512² scratch for the phantom probe's fresh re-bake
+    /// (the diff baseline). `None` until the first enabled check; recreated with
+    /// the whole `RenderState` on a context-loss reinit.
+    phantom_temp: Option<Surface>,
 }
 
 /// INTERACTION FAST-MODE settle window (B1). How many consecutive motion-free
@@ -866,6 +886,7 @@ impl RenderState {
             // eviction, just within a cap that scales with the target.
             textures: TexturePool::with_budget_bytes(budget.tile_pool_bytes()),
             bake_factors: std::collections::HashMap::new(),
+            tile_content_versions: std::collections::HashMap::new(),
             zoom_step: zoom_step(viewport.scale),
             last_scale: viewport.scale,
             stable_frames: 0,
@@ -912,6 +933,8 @@ impl RenderState {
             last_interacting_for_test: false,
             debug_tiles: false,
             bleed_scratch,
+            phantom_check: false,
+            phantom_temp: None,
         }
     }
 
@@ -1356,6 +1379,14 @@ impl RenderState {
         self.debug_tiles = on;
     }
 
+    /// DEV-TOOLS: toggle the phantom-pixel correctness probe (see the `phantom_check`
+    /// field + `count_phantom_pixels`). Off by default — the per-tile re-bake +
+    /// readback is costly. The profiler flips it on to measure on-screen content a
+    /// clean render wouldn't produce (trails / ghosts / stale residue).
+    pub fn set_phantom_check(&mut self, on: bool) {
+        self.phantom_check = on;
+    }
+
     /// End a gesture: clear ALL overlays (translation, box, corner — `clean()`
     /// returns the union of affected ids) and re-derive the affected subtrees'
     /// tiles so they re-rasterize against their committed values.
@@ -1518,13 +1549,25 @@ impl RenderState {
         // returns `Partial`, resuming next frame, so even a big re-tile stays
         // responsive. Combined with the eager trigger this is Penpot's
         // "immediate + progressive + time-sliced" sharpening, not a debounced snap.
-        // STRETCH BOUND: force a re-tile mid-sweep once the live scale has run past
-        // MAX_BLIT_STRETCH × the baked scale, so a fast continuous zoom never reaches
-        // the 100×+ blur/blob territory — it re-tiles in ~2× steps instead, like
-        // Penpot. (Downscale, stretch < 1, stays on the settle path: a minified tile
-        // is sharp.)
-        let stretch_over =
-            state.bake_scale > 0.0 && state.viewport.scale / state.bake_scale > MAX_BLIT_STRETCH;
+        // STRETCH BOUND (symmetric — finishes Stage-2's "constant tile count at any
+        // zoom"). Force a re-tile mid-sweep once the live scale runs past
+        // MAX_BLIT_STRETCH× the baked scale IN EITHER DIRECTION:
+        //   • UPSCALE (zoom-in) past 2× → blur/blob territory (the original bound).
+        //   • DOWNSCALE (zoom-out) past 2× → each baked tile covers far less than the
+        //     viewport, so the visible BAKE-tile range EXPLODES (measured
+        //     `tiles_pending_remaining` ~3470 vs ~30 at a matched scale) and the
+        //     schedule starves at `MAX_TILE_BAKES_PER_FRAME` → content pops in
+        //     progressively. A minified tile is still sharp, but the tile-COUNT blows
+        //     up — so re-tile in ~2× steps to keep `bake_scale` tracking live and the
+        //     visible count bounded. The old comment ("downscale stays on the settle
+        //     path, a minified tile is sharp") missed this COUNT consequence; the
+        //     settle path only fires once the user PAUSES, so a continuous zoom-out
+        //     left `bake_scale` frozen high for the whole sweep.
+        let stretch_over = state.bake_scale > 0.0
+            && state.viewport.scale > 0.0
+            && (state.viewport.scale / state.bake_scale)
+                .max(state.bake_scale / state.viewport.scale)
+                > MAX_BLIT_STRETCH;
         if state.reindex_cursor.is_none()
             && (state.render_settle_frames >= SETTLE_FRAMES || stretch_over)
             && retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale)
@@ -1757,10 +1800,16 @@ impl RenderState {
             // says it lives. The compose blit re-projects to the live viewport.
             let viewport = &bake_vp;
             let bake_factors = &mut state.bake_factors;
+            let tile_content_versions = &mut state.tile_content_versions;
             // A3a: split out the 768² margin-bleed scratch surface as a disjoint
             // &mut field (distinct from `textures`/`ctx`/`pool`), so the closure
             // can hand it to `paint_one_tile`. Inert until A3b routes the bake.
             let bleed_scratch = &mut state.bleed_scratch;
+            // PHANTOM-PIXEL PROBE (opt-in): disjoint &mut scratch + the toggle + the
+            // LIVE viewport (Copy) for the at-rest correctness diff after `run_frame`.
+            let phantom_temp = &mut state.phantom_temp;
+            let phantom_check = state.phantom_check;
+            let live_vp = state.viewport;
             // Read-only decoded-asset provider for this frame (the pre-pass
             // already decoded everything referenced).
             let images = DecodedAssets(&state.assets);
@@ -1791,7 +1840,7 @@ impl RenderState {
             // `Partial`; the loop re-arms and finishes next frame (the wake loop
             // drains Partial to completion even with no input).
             let paint_budget_ms = remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms());
-            run_frame(&mut pending, paint_budget_ms, clock, NODE_BATCH, MAX_TILE_BAKES_PER_FRAME, MAX_SAVE_LAYERS_PER_FRAME, crate::render::paint::save_layer_count, |tile| {
+            let frame_type_result = run_frame(&mut pending, paint_budget_ms, clock, NODE_BATCH, MAX_TILE_BAKES_PER_FRAME, MAX_SAVE_LAYERS_PER_FRAME, crate::render::paint::save_layer_count, |tile| {
                 paint_one_tile(
                     ctx, textures, pool, grid, modifiers, viewport, &images, &instances, fonts,
                     &text_layouts, &effect_snapshots, bleed_scratch, lod, fast_mode, tile,
@@ -1807,7 +1856,46 @@ impl RenderState {
                 // it; the blit guards on `textures.get_mut` so an absent surface is
                 // simply not drawn and the stale stamp is pruned next frame.
                 bake_factors.insert(tile, bake_factor);
-            })
+                // CONTENT-STALENESS: stamp the content fingerprint painted into this
+                // tile so the blit can detect if it later goes stale (a node moved
+                // away but the tile wasn't re-baked → a trail).
+                tile_content_versions
+                    .insert(tile, tile_content_hash(grid, pool, modifiers, tile, bake_factor));
+            });
+            // PHANTOM-PIXEL PROBE (opt-in, AT REST only). Re-bake each visible cached
+            // tile fresh and diff vs the resident texture — the general "is there
+            // content on screen a clean render wouldn't produce" detector (trails /
+            // ghosts / stale residue). Skipped during motion: a mid-zoom stale-scale
+            // tile legitimately differs from a crisp re-bake (that's not a phantom).
+            if phantom_check && !interacting {
+                let visible_tiles: Vec<(Tile, f32)> = bake_factors
+                    .iter()
+                    .filter(|(&t, &bf)| bf > 0.0 && tile_on_screen(t, bf, &live_vp))
+                    .map(|(&t, &bf)| (t, bf))
+                    .collect();
+                let phantom = count_phantom_pixels(
+                    ctx,
+                    textures,
+                    phantom_temp,
+                    bleed_scratch,
+                    &visible_tiles,
+                    pool,
+                    grid,
+                    modifiers,
+                    viewport,
+                    &images,
+                    &instances,
+                    fonts,
+                    &text_layouts,
+                    &effect_snapshots,
+                    lod,
+                );
+                crate::metrics::with_metrics(|m| {
+                    m.phantom_pixels = phantom;
+                    m.phantom_checked = 1;
+                });
+            }
+            frame_type_result
         };
         crate::metrics::with_metrics(|m| {
             m.tile_paint_us = crate::metrics::elapsed_us(tile_paint_start)
@@ -1840,9 +1928,11 @@ impl RenderState {
             let RenderState {
                 textures,
                 bake_factors,
+                tile_content_versions,
                 ..
             } = state;
             bake_factors.retain(|tile, _| textures.contains(*tile));
+            tile_content_versions.retain(|tile, _| textures.contains(*tile));
         }
 
         // GHOST-TILE PRUNE (the "leftovers from the previous view" bug the tile
@@ -1867,9 +1957,11 @@ impl RenderState {
                 .filter(|(_, &bf)| (bf - current_bake_factor).abs() > 1e-3)
                 .map(|(&t, _)| t)
                 .collect();
+            crate::metrics::with_metrics(|m| m.ghosts_pruned = ghosts.len() as u32);
             for tile in ghosts {
                 state.textures.remove(tile);
                 state.bake_factors.remove(&tile);
+                state.tile_content_versions.remove(&tile);
             }
         }
 
@@ -1926,10 +2018,21 @@ impl RenderState {
         } else {
             1000
         };
+        let bake_scale_milli = (state.bake_scale * 1000.0).round() as u32;
+        let live_scale_milli = (state.viewport.scale * 1000.0).round() as u32;
+        // CONTENT-STALENESS scan: visible cached tiles whose painted content no
+        // longer matches the live scene (drag trail / "ślad"). Computed once per
+        // frame here, after all bakes + prunes settled, so the count reflects what
+        // the user actually sees this frame.
+        let (stale_content_tiles, visible_cached_tiles) = count_content_staleness(state);
         crate::metrics::with_metrics(|m| {
             m.frame_type = frame_type_byte(effective_type);
             m.tiles_pending_remaining = pending_remaining;
             m.blit_stretch_milli = stretch_milli;
+            m.bake_scale_milli = bake_scale_milli;
+            m.live_scale_milli = live_scale_milli;
+            m.stale_content_tiles = stale_content_tiles;
+            m.visible_cached_tiles = visible_cached_tiles;
             // PER-PASS TIMING: stamp the whole-render total now that every pass
             // (and the post-paint eviction) is done. ≈ Σ per-pass µs + glue slop.
             m.total_frame_us = crate::metrics::elapsed_us(frame_start);
@@ -2285,6 +2388,9 @@ impl RenderState {
             image_est,
             snapshot_est,
             text_atlas_residual,
+            snapshot_leaf_count: self.snapshot_pool.effect_leaf_count(),
+            snapshot_variant_count: self.snapshot_pool.variant_count(),
+            effect_node_count: self.pool.effect_node_count(),
         }
     }
 
@@ -2324,6 +2430,7 @@ impl RenderState {
             Vec::new()
         }
     }
+
 }
 
 /// The canonical run→font alias. MUST match the TS `fontAlias` in registerFont.ts.
@@ -2377,6 +2484,7 @@ fn update_lod_flags(state: &mut RenderState) {
         } else {
             state.bake_factors.remove(&tile);
             state.textures.remove(tile);
+            state.tile_content_versions.remove(&tile);
         }
     }
     // 8d.1: a shadows-on↔off (or solid-fill) flip changes whether an effect leaf
@@ -2438,6 +2546,7 @@ fn invalidate_text_tiles_for_family(state: &mut RenderState, family_alias: &str)
     for tile in stale {
         state.bake_factors.remove(&tile);
         state.textures.remove(tile);
+        state.tile_content_versions.remove(&tile);
     }
 }
 
@@ -3680,6 +3789,7 @@ fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32]) {
         } else {
             state.bake_factors.remove(&tile);
             state.textures.remove(tile);
+            state.tile_content_versions.remove(&tile);
         }
     }
 }
@@ -4119,6 +4229,10 @@ fn blit_visible(state: &mut RenderState) {
     // cover stale-factor tiles anyway.
     let vp = state.viewport;
     let current_factor = vp.factor();
+    // GHOST DETECTION: count tiles composed + those drawn with a stale bake factor
+    // (≠ current band) — the latter are the ghosts visible on screen this frame.
+    let mut blitted_count = 0u32;
+    let mut stale_blitted_count = 0u32;
     // Pan offset in DEVICE pixels: world pan × current factor.
     let pan_dx = vp.tx * current_factor;
     let pan_dy = vp.ty * current_factor;
@@ -4190,6 +4304,10 @@ fn blit_visible(state: &mut RenderState) {
         if dx1 <= 0.0 || dy1 <= 0.0 || dx0 >= screen_w || dy0 >= screen_h {
             continue;
         }
+        blitted_count += 1;
+        if (bf - current_factor).abs() > 1e-3 {
+            stale_blitted_count += 1;
+        }
 
         // ANTI-COW: snapshot is taken + drawn + dropped here, never held across a
         // frame (the tile is repainted on a LATER frame, by which point this Image
@@ -4199,6 +4317,250 @@ fn blit_visible(state: &mut RenderState) {
         let dest = Rect::new(dx0, dy0, dx1, dy1);
         canvas.draw_image_rect_with_sampling_options(&image, None, dest, sampling, &Paint::default());
     }
+
+    crate::metrics::with_metrics(|m| {
+        m.tiles_blitted = blitted_count;
+        m.stale_tiles_blitted = stale_blitted_count;
+    });
+}
+
+/// CONTENT fingerprint of a BAKE tile: the node-set covering the tile's world
+/// footprint, each node's id + EFFECTIVE geometry (position / size / rotation /
+/// corner radii, with drag overlays applied) folded in (FNV-1a). Stamped at bake
+/// (`tile_content_versions`), recomputed at finalization, compared: a mismatch
+/// means a node MOVED or its geometry CHANGED inside the tile's region but the
+/// tile was never re-baked — so it is blitting STALE pixels (a drag trail /
+/// smear). Geometry-only by design — that is exactly the reported "ślad" failure
+/// mode; a fills/text edit is already covered by `invalidate_stale_textures` on
+/// the delta path. Computed identically at bake and here so the hashes compare.
+fn tile_content_hash(
+    grid: &TileGrid,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    tile: Tile,
+    bake_factor: f32,
+) -> u64 {
+    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+    let world_rect = tile_baked_world_rect(tile, bake_factor);
+    let mut ids: Vec<u32> = grid.ids_in_world(&world_rect).into_iter().collect();
+    ids.sort_unstable();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325; // FNV-1a offset basis
+    for id in ids {
+        h = (h ^ id as u64).wrapping_mul(FNV_PRIME);
+        if let Some(shape) = pool.get(id) {
+            let eff = modifiers.effective_local(shape);
+            for bits in [
+                eff.x.to_bits(),
+                eff.y.to_bits(),
+                eff.w.to_bits(),
+                eff.h.to_bits(),
+                eff.rotation.to_bits(),
+                eff.corner_radius[0].to_bits(),
+                eff.corner_radius[1].to_bits(),
+                eff.corner_radius[2].to_bits(),
+                eff.corner_radius[3].to_bits(),
+            ] {
+                h = (h ^ bits as u64).wrapping_mul(FNV_PRIME);
+            }
+        }
+    }
+    h
+}
+
+/// Content-staleness scan over every cached tile: returns
+/// `(stale_content_tiles, visible_cached_tiles)`. For each cached tile that
+/// projects onto the LIVE screen, recompute its content fingerprint and compare
+/// to the value stamped when it was baked — a mismatch is a tile blitting stale
+/// pixels (the drag-trail / "weird trails" signal). The visible count is the
+/// denominator, so the profiler can show e.g. "3 / 28 tiles stale". Read-only.
+fn count_content_staleness(state: &RenderState) -> (u32, u32) {
+    let live = state.viewport;
+    let mut stale = 0u32;
+    let mut visible = 0u32;
+    for (&tile, &bf) in &state.bake_factors {
+        if !tile_on_screen(tile, bf, &live) {
+            continue;
+        }
+        visible += 1;
+        if let Some(&baked) = state.tile_content_versions.get(&tile) {
+            let current = tile_content_hash(&state.grid, &state.pool, &state.modifiers, tile, bf);
+            if baked != current {
+                stale += 1;
+            }
+        }
+    }
+    (stale, visible)
+}
+
+/// True when every node covering this tile paints SYNCHRONOUSLY (plain shapes /
+/// paths / fills / strokes). False if any covering node is an Image, Instance, or
+/// Text node, or carries a visible Effect — those bake through async / per-frame
+/// providers (image decode, font FOUT, instance & effect-leaf snapshot caches)
+/// whose CACHED state legitimately lags a fresh re-bake during the load/bake
+/// window. A pixel diff on such a tile is a transient refresh, not a phantom, so
+/// the phantom probe excludes them to stay false-positive-free.
+fn tile_content_is_synchronous(
+    relevant: &std::collections::HashSet<u32>,
+    pool: &ShapesPool,
+) -> bool {
+    for &id in relevant {
+        let Some(shape) = pool.get(id) else {
+            continue;
+        };
+        if matches!(shape.kind, Kind::Image | Kind::Instance | Kind::Text) {
+            return false;
+        }
+        if shape.effects.iter().any(|e| e.visible) {
+            return false;
+        }
+    }
+    true
+}
+
+/// GENERAL phantom-pixel probe (opt-in, at-rest only). For each visible cached
+/// tile with SYNCHRONOUS content (async/image/text/instance/effect tiles are
+/// excluded — see `tile_content_is_synchronous`), re-bake it FRESH into a CLEAN
+/// scratch (the correct render of that tile)
+/// and diff it against the resident tile texture; return the total mismatched
+/// pixel count (max channel abs-diff > `PHANTOM_DIFF_THRESHOLD`). A non-zero
+/// result means the screen shows tile content a clean render would NOT produce —
+/// a drag/pan trail, a ghost, stale residue (or, inversely, missing content).
+/// This is the PIXEL-level correctness check the scene/scale/content-hash metrics
+/// can't be: those compare scene-to-stamp (all CORRECT for a residue bug); this
+/// compares actual pixels. Costly (per-tile re-bake + two GPU read-backs) → only
+/// runs while the `phantom_check` toggle is on and the view is at rest (a mid-zoom
+/// stale-scale tile legitimately differs, so motion frames are excluded by the
+/// caller to avoid false positives).
+#[allow(clippy::too_many_arguments)]
+fn count_phantom_pixels(
+    ctx: &mut gpu::DirectContext,
+    textures: &mut TexturePool<Surface>,
+    phantom_temp: &mut Option<Surface>,
+    bleed_scratch: &mut Surface,
+    visible_tiles: &[(Tile, f32)],
+    pool: &ShapesPool,
+    grid: &TileGrid,
+    modifiers: &Modifiers,
+    viewport: &Viewport,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layouts: &dyn TextLayoutProvider,
+    effect_snapshots: &dyn EffectSnapshotProvider,
+    lod: LodFlags,
+) -> u32 {
+    // Per-channel tolerance: ignore sub-pixel AA jitter at tile seams (a genuine
+    // trail diverges by full opaque channels, far above this).
+    const PHANTOM_DIFF_THRESHOLD: i32 = 24;
+
+    // Lazily allocate the clean 512² reference scratch (the diff baseline).
+    if phantom_temp.is_none() {
+        let image_info = ImageInfo::new(
+            (TILE_SIZE as i32, TILE_SIZE as i32),
+            ColorType::RGBA8888,
+            AlphaType::Premul,
+            None,
+        );
+        *phantom_temp = gpu::surfaces::render_target(
+            ctx,
+            Budgeted::Yes,
+            &image_info,
+            None,
+            SurfaceOrigin::TopLeft,
+            None,
+            false,
+            None,
+        );
+    }
+    let Some(temp) = phantom_temp.as_mut() else {
+        return 0;
+    };
+
+    let read_info = ImageInfo::new(
+        (TILE_SIZE as i32, TILE_SIZE as i32),
+        ColorType::RGBA8888,
+        AlphaType::Unpremul,
+        None,
+    );
+    let row_bytes = TILE_SIZE as usize * 4;
+    let buf_len = row_bytes * TILE_SIZE as usize;
+    let mut cached_px = vec![0u8; buf_len];
+    let mut fresh_px = vec![0u8; buf_len];
+
+    let mut phantom = 0u32;
+    for &(tile, _bf) in visible_tiles {
+        // Which nodes cover this tile (grid bucket ∪ ancestors).
+        let candidates = grid.ids_in_world(&tile_baked_world_rect(tile, viewport.factor()));
+        let relevant = relevant_ids_for_tile(&candidates, pool);
+        // SKIP tiles with ASYNC / EXTERNAL content (images decoding, text during
+        // FOUT, instance / effect snapshots): there the cached tile legitimately
+        // LAGS a fresh re-bake during the load/bake window, so a pixel diff is a
+        // transient refresh, NOT a phantom. Only SYNCHRONOUS content (shapes / paths
+        // / fills) gives a reliable residue signal. Coverage caveat: a trail under an
+        // image/text region isn't counted — but the trail bug is content-agnostic
+        // surface residue, so plain-shape tiles in the same drag path still catch it.
+        if !tile_content_is_synchronous(&relevant, pool) {
+            continue;
+        }
+        // Read back the resident (possibly residued) tile texture. NB: the SURFACE
+        // method (not `image_snapshot().read_pixels`) — the latter fails silently on
+        // a GPU-backed surface; `Surface::read_pixels` does the proper context
+        // read-back (same path as `read_screen_rgba_for_test`).
+        let Some(cached) = textures.get_mut(tile) else {
+            continue;
+        };
+        if !cached.read_pixels(&read_info, &mut cached_px, row_bytes, (0, 0)) {
+            continue;
+        }
+
+        // Re-bake the SAME tile FRESH into `temp` — the CORRECT render of this tile.
+        // `bake_tile_with_bleed` REPLACES the whole surface (Src blend), so `temp` is
+        // a clean baseline with no carry-over; the cached tile is the suspect.
+        bake_tile_with_bleed(bleed_scratch, temp, tile, viewport.factor(), |canvas| {
+            paint_tile(
+                canvas,
+                tile,
+                pool,
+                modifiers,
+                viewport,
+                images,
+                instances,
+                fonts,
+                text_layouts,
+                effect_snapshots,
+                lod,
+                false, // full fidelity (at rest) — match the settled cached bake
+                Some(&relevant),
+            );
+        });
+        if !temp.read_pixels(&read_info, &mut fresh_px, row_bytes, (0, 0)) {
+            continue;
+        }
+
+        phantom += count_mismatched_pixels(&cached_px, &fresh_px, PHANTOM_DIFF_THRESHOLD);
+    }
+    phantom
+}
+
+/// Count RGBA8888 pixels whose MAX per-channel absolute difference exceeds
+/// `threshold` (the AA tolerance). The pure core of the phantom-pixel diff — unit-
+/// tested directly with real byte buffers so a regression in the comparison is
+/// caught WITHOUT a GPU round-trip or any test-only injection into the scene.
+fn count_mismatched_pixels(a: &[u8], b: &[u8], threshold: i32) -> u32 {
+    let n = a.len().min(b.len());
+    let mut count = 0u32;
+    let mut i = 0;
+    while i + 4 <= n {
+        let dr = (a[i] as i32 - b[i] as i32).abs();
+        let dg = (a[i + 1] as i32 - b[i + 1] as i32).abs();
+        let db = (a[i + 2] as i32 - b[i + 2] as i32).abs();
+        let da = (a[i + 3] as i32 - b[i + 3] as i32).abs();
+        if dr.max(dg).max(db).max(da) > threshold {
+            count += 1;
+        }
+        i += 4;
+    }
+    count
 }
 
 /// CROSS-POOL PRIORITY EVICTION ENTRY (phase 8b.2). Read total VRAM; if it is at
@@ -4388,6 +4750,7 @@ fn evict_cold_tiles(
             break;
         }
         state.bake_factors.remove(&tile);
+        state.tile_content_versions.remove(&tile);
         if state.textures.remove(tile).is_some() {
             freed += TILE_BYTES;
             report.tiles += 1;
@@ -4863,6 +5226,118 @@ mod culling_tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod content_staleness_tests {
+    //! Pure (non-GPU) coverage for the drag-trail / "ślad" DETECTOR — the per-tile
+    //! content fingerprint behind `stale_content_tiles`. `tile_content_hash` MUST
+    //! change when a covered node's EFFECTIVE geometry changes (so a tile baked
+    //! before a move but never re-baked after it is detectable as stale), and be
+    //! stable for an unchanged scene (no false-positive trail storm). The grid
+    //! membership is fixed at index/bake time; the geometry folded is the LIVE
+    //! effective value — exactly the (baked-then ≠ live-now) comparison the
+    //! frame-level `count_content_staleness` makes.
+
+    use super::tile_content_hash;
+    use crate::scene::modifiers::Modifiers;
+    use crate::scene::shape::Shape;
+    use crate::scene::shapes_pool::ShapesPool;
+    use crate::tiles::grid::{world_to_tiles, Bounds, TileGrid, CANONICAL_INDEX_FACTOR};
+
+    /// One rect at world (80,80) size 120×120, indexed so the bake tile (0,0) at
+    /// factor 1.0 (world [0,512)) sees it via `ids_in_world`.
+    fn pool_grid() -> (ShapesPool, TileGrid) {
+        let mut pool = ShapesPool::new();
+        pool.upsert(Shape {
+            id: 1,
+            x: 80.0,
+            y: 80.0,
+            w: 120.0,
+            h: 120.0,
+            ..Shape::default()
+        });
+        let mut grid = TileGrid::new();
+        let bounds = Bounds { x: 80.0, y: 80.0, w: 120.0, h: 120.0 };
+        grid.insert(1, world_to_tiles(&bounds, CANONICAL_INDEX_FACTOR, 1.0));
+        (pool, grid)
+    }
+
+    /// Deterministic: an unchanged scene hashes identically. A flapping hash would
+    /// make every tile read stale every frame (a false-positive trail storm).
+    #[test]
+    fn content_hash_is_stable_for_an_unchanged_scene() {
+        let (pool, grid) = pool_grid();
+        let mods = Modifiers::new();
+        let h1 = tile_content_hash(&grid, &pool, &mods, (0, 0), 1.0);
+        let h2 = tile_content_hash(&grid, &pool, &mods, (0, 0), 1.0);
+        assert_eq!(
+            h1, h2,
+            "an unchanged scene must hash identically (no false-positive staleness)"
+        );
+    }
+
+    /// Dragging the node (a translation modifier — the presence-drag path) changes
+    /// its EFFECTIVE geometry. The grid still maps id 1 into tile (0,0) (indexed at
+    /// the rest position), but the folded geometry is now the dragged value — so the
+    /// fingerprint differs. THIS is the trail signal: a tile baked at rest but never
+    /// re-baked after the drag would mismatch and count as stale content.
+    #[test]
+    fn content_hash_changes_when_a_node_is_dragged() {
+        let (pool, grid) = pool_grid();
+
+        let at_rest = tile_content_hash(&grid, &pool, &Modifiers::new(), (0, 0), 1.0);
+
+        let mut dragged = Modifiers::new();
+        dragged.set_modifier(1, 600.0, 0.0); // +600px right
+        let after_drag = tile_content_hash(&grid, &pool, &dragged, (0, 0), 1.0);
+
+        assert_ne!(
+            at_rest, after_drag,
+            "moving a node must change its tile's content fingerprint — the drag-trail \
+             detector: a tile baked at rest but never re-baked after the drag mismatches"
+        );
+    }
+
+    /// The phantom-pixel diff core: identical buffers → 0 mismatches.
+    #[test]
+    fn count_mismatched_pixels_zero_for_identical() {
+        let a = [255u8, 0, 0, 255, 0, 0, 255, 255, 10, 20, 30, 40];
+        assert_eq!(super::count_mismatched_pixels(&a, &a, 24), 0);
+    }
+
+    /// A full-channel divergence (opaque red vs transparent) is a phantom pixel.
+    #[test]
+    fn count_mismatched_pixels_counts_above_threshold() {
+        let red = [255u8, 0, 0, 255];
+        let clear = [0u8, 0, 0, 0];
+        assert_eq!(super::count_mismatched_pixels(&red, &clear, 24), 1);
+        // Two divergent pixels → 2.
+        let a = [255u8, 0, 0, 255, 0, 0, 0, 255];
+        let b = [0u8, 0, 0, 0, 0, 0, 0, 255];
+        assert_eq!(super::count_mismatched_pixels(&a, &b, 24), 1); // only the first differs
+    }
+
+    /// Sub-threshold differences (AA jitter at tile seams) are ignored.
+    #[test]
+    fn count_mismatched_pixels_ignores_sub_threshold() {
+        let a = [100u8, 100, 100, 255];
+        let b = [110u8, 108, 92, 255]; // max channel diff = 10 < 24
+        assert_eq!(super::count_mismatched_pixels(&a, &b, 24), 0);
+    }
+
+    /// A tile whose covering node-set is EMPTY folds no ids → the bare FNV-1a offset
+    /// basis, regardless of the scene elsewhere (an empty region is never stale).
+    #[test]
+    fn empty_tile_hashes_to_the_offset_basis() {
+        let (pool, grid) = pool_grid();
+        // Tile (100,100) at factor 1.0 → world [51200,…), far from the rect.
+        let empty = tile_content_hash(&grid, &pool, &Modifiers::new(), (100, 100), 1.0);
+        assert_eq!(
+            empty, 0xcbf2_9ce4_8422_2325,
+            "an empty tile folds no ids → bare FNV-1a offset basis"
+        );
     }
 }
 

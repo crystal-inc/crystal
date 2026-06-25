@@ -181,6 +181,26 @@ impl SnapshotPool {
         self.entries.is_empty()
     }
 
+    /// DIAGNOSTIC (bake-together investigation): number of cached `EffectLeaf`
+    /// snapshots — the per-element effect textures whose total bytes are reported
+    /// as `snapshot_est`. Confirms how many separate effect snapshots the pool holds
+    /// vs how many scene nodes actually carry effects (`effect_node_count`).
+    pub fn effect_leaf_count(&self) -> usize {
+        self.entries
+            .keys()
+            .filter(|k| matches!(k, SnapshotKey::EffectLeaf(_)))
+            .count()
+    }
+
+    /// DIAGNOSTIC: number of cached `Variant` (instance) snapshots — the share
+    /// reported as `instance_est`.
+    pub fn variant_count(&self) -> usize {
+        self.entries
+            .keys()
+            .filter(|k| matches!(k, SnapshotKey::Variant(_)))
+            .count()
+    }
+
     /// Whether `key` has a LIVE snapshot valid at `(step, content_version)` — i.e.
     /// the next `get_or_bake` would HIT (no re-bake). The cache-hit predicate the
     /// effect-leaf test asserts: a second paint of the same tile at the same step
