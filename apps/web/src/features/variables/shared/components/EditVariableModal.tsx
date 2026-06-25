@@ -1,18 +1,47 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import {
   getDefaultVariableValue,
   validateVariableValue,
   validateName,
+  GENERAL_TYPE_OPTIONS,
   type Variable,
   type VariableType,
   type AnyVariableValue,
+  type GeneralTypeOption,
 } from '@repo/engine/variables';
 import { useVariableSet, useVariableActions } from '@/features/editor/core/variables';
 import { useUsageCount } from '../hooks';
 import { SCOPES_BY_TYPE } from '../constants';
 import { ValueInputSwitch } from './ValueInputSwitch';
+
+/**
+ * Find the create-funnel general bucket whose defaultType OR child set covers
+ * `type` — so a legacy `defaultType` from the category plus-button seeds the
+ * right general selection. Returns undefined for null / unmatched types.
+ */
+function findOptionForType(type: VariableType | null): GeneralTypeOption | undefined {
+  if (type === null) return undefined;
+  return GENERAL_TYPE_OPTIONS.find(
+    (o) => o.defaultType === type || o.children.some((c) => c.type === type),
+  );
+}
+
+/** Engine validators for the typed name + value, in display order. */
+function computeValidationError(
+  isEmpty: boolean,
+  name: string,
+  type: VariableType,
+  value: AnyVariableValue,
+): string | null {
+  if (isEmpty) return null;
+  const nameCheck = validateName(name);
+  if (!nameCheck.ok) return nameCheck.reason;
+  const tokenCheck = validateVariableValue(type, value);
+  if (!tokenCheck.ok) return tokenCheck.reason;
+  return null;
+}
 
 interface EditVariableModalProps {
   setId: string;
@@ -28,16 +57,66 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
   const existing = editPath ? variableSet?.variables[editPath] : undefined;
   const isEditMode = editPath !== null && existing !== undefined;
 
-  // Type is fixed for the lifetime of the modal — edit takes it from the
-  // existing variable, create takes it from the category plus-button. The
-  // user can't change it from inside the modal.
-  const type: VariableType = existing?.type ?? defaultType ?? 'color';
+  // --- Create-flow type funnel ---
+  //
+  // EDIT mode: the type is FIXED to the existing variable's type — no chooser.
+  // CREATE mode: the designer picks a GENERAL bucket (Color / Number / …) and
+  // then optionally / mandatorily SPECIALIZES it to a concrete stored type.
+  //   - leaf      → stored type = option.defaultType, no specialize step
+  //   - umbrella  → stored type = chosen child OR option.defaultType (general)
+  //   - grouping  → stored type = chosen child (REQUIRED — Save gated until set)
+  //
+  // `defaultType` (from the legacy category plus-button, if any) seeds the
+  // initial general selection so existing call sites keep their behavior.
+  const initialGeneral: GeneralTypeOption = isEditMode
+    ? GENERAL_TYPE_OPTIONS[0]! // unused in edit mode (chooser hidden)
+    : (findOptionForType(defaultType) ?? GENERAL_TYPE_OPTIONS[0]!);
+  const initialChild: VariableType | null =
+    !isEditMode && defaultType !== null && initialGeneral.defaultType !== defaultType
+      ? defaultType
+      : null;
+
+  const [generalKey, setGeneralKey] = useState(initialGeneral.general);
+  const [childType, setChildType] = useState<VariableType | null>(initialChild);
+
+  const generalOption =
+    GENERAL_TYPE_OPTIONS.find((o) => o.general === generalKey) ?? initialGeneral;
+
+  // The concrete stored type, resolved from the funnel in create mode. A
+  // grouping with no child chosen has no resolved type yet (Save is gated).
+  const resolvedType: VariableType | null = isEditMode
+    ? existing!.type
+    : (childType ?? generalOption.defaultType);
+
+  // `type` is what every downstream field (value input, scoping, validation)
+  // reads. It always has a concrete value — falls back to 'color' only while a
+  // grouping awaits its child choice (Save is disabled in that window anyway).
+  const type: VariableType = resolvedType ?? 'color';
 
   const initialName = existing?.name ?? editPath ?? '';
   const [name, setName] = useState(initialName);
   const [value, setValue] = useState<AnyVariableValue>(
     existing?.value ?? getDefaultVariableValue(type),
   );
+
+  // Switch the funnel's general bucket: reset any specialization + the value to
+  // the new type's default. No useEffect — value reset rides the click handler.
+  function selectGeneral(option: GeneralTypeOption) {
+    if (option.general === generalKey) return;
+    setGeneralKey(option.general);
+    setChildType(null);
+    const nextType = option.defaultType;
+    if (nextType !== null) setValue(getDefaultVariableValue(nextType));
+  }
+
+  // Pick (or clear) a specialization. Resets the value to the new concrete
+  // type's default so the value input never shows a stale shape.
+  function selectChild(next: VariableType | null) {
+    setChildType(next);
+    const nextType = next ?? generalOption.defaultType;
+    if (nextType !== null) setValue(getDefaultVariableValue(nextType));
+  }
+
   const [description, setDescription] = useState(existing?.description ?? '');
   const [scopes, setScopes] = useState<string[]>(existing?.scopes ?? []);
   const [updateConsumers, setUpdateConsumers] = useState(true);
@@ -54,17 +133,15 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
 
   // Run engine validators on the typed value + name. Only raw values get
   // range-checked — references and expressions resolve at display time
-  // and surface errors via the broken-ref badge.
-  const validationError = useMemo<string | null>(() => {
-    if (isEmpty) return null;
-    const nameCheck = validateName(name);
-    if (!nameCheck.ok) return nameCheck.reason;
-    const tokenCheck = validateVariableValue(type, value);
-    if (!tokenCheck.ok) return tokenCheck.reason;
-    return null;
-  }, [name, type, value, isEmpty]);
+  // and surface errors via the broken-ref badge. Plain const — the React
+  // Compiler memoizes it (a manual useMemo on the funnel-derived `type`
+  // tripped preserve-manual-memoization).
+  const validationError: string | null = computeValidationError(isEmpty, name, type, value);
 
-  const canSave = !isEmpty && !isDuplicate && !validationError;
+  // Groupings (Combination / Option) have no generic value — Save stays
+  // disabled until a child specialization is chosen (resolvedType becomes
+  // non-null). Leaves / umbrellas always have a concrete resolvedType.
+  const canSave = !isEmpty && !isDuplicate && !validationError && resolvedType !== null;
 
   function toggleScope(scope: string) {
     setScopes((prev) =>
@@ -113,6 +190,60 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose }: Edi
 
       {/* Body */}
       <div className="flex flex-col gap-3 px-4 py-3">
+        {/* Type chooser — create flow only. Edit mode keeps the type fixed. */}
+        {!isEditMode && (
+          <fieldset className="flex flex-col gap-1">
+            <label className="text-[11px] text-[var(--foreground-muted)]">Type</label>
+            <div className="flex flex-wrap gap-1">
+              {GENERAL_TYPE_OPTIONS.map((option) => {
+                const active = option.general === generalKey;
+                return (
+                  <button
+                    key={option.general}
+                    type="button"
+                    className={`h-6 px-2 rounded-md text-[10px] transition-colors ${
+                      active
+                        ? 'bg-[var(--foreground)] text-[var(--panel-bg)]'
+                        : 'bg-[var(--panel-input-bg)] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
+                    }`}
+                    onClick={() => selectGeneral(option)}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Specialize — shown for umbrellas (optional) + groupings (required) */}
+            {generalOption.children.length > 0 && (
+              <div className="mt-1 flex flex-col gap-1">
+                <span className="text-[10px] text-[var(--foreground-muted)]">
+                  {generalOption.kind === 'grouping' ? 'Variant' : 'Specialize (optional)'}
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {generalOption.children.map((child) => {
+                    const active = childType === child.type;
+                    return (
+                      <button
+                        key={child.type}
+                        type="button"
+                        className={`h-6 px-2 rounded-md text-[10px] transition-colors ${
+                          active
+                            ? 'bg-[var(--foreground)] text-[var(--panel-bg)]'
+                            : 'bg-[var(--panel-input-bg)] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
+                        }`}
+                        onClick={() => selectChild(active ? null : child.type)}
+                      >
+                        {child.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </fieldset>
+        )}
+
         {/* Name */}
         <fieldset className="flex flex-col gap-1">
           <label className="flex flex-col gap-1">
