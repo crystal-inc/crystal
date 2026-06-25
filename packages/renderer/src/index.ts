@@ -38,7 +38,9 @@ export {
 export {
   parseFrameMetrics,
   FRAME_METRICS_BYTES,
+  PAINT_BREAKDOWN_ZERO,
   type FrameMetricsSnapshot,
+  type PaintBreakdown,
 } from './render-core/FrameMetricsSnapshot';
 export { ChromeProducer } from './render-core/ChromeProducer';
 export { SnapGuideStore } from './render-core/SnapGuideStore';

@@ -44,6 +44,8 @@ import {
   captureSpike,
   pushBounded,
   serializeNdjson,
+  renderCostUs,
+  summarizePaintBreakdown,
   type ProfilerFrame,
   type SpikeCapture,
   type FrameBudgetSplit,
@@ -53,6 +55,7 @@ import {
   type LaneReadout,
   type LoafEntry,
   type LoafStats,
+  type PaintBreakdownSummary,
 } from './profilerReducers';
 import {
   subscribeFrameMetrics,
@@ -190,6 +193,11 @@ export function RenderProfilerOverlay() {
   const [lastPhantomPixels, setLastPhantomPixels] = useState<number | null>(null);
   const [thresholdMs, setThresholdMs] = useState(FRAME_BUDGET_MS);
   const [pos, setPos] = useState<PanelPos | null>(null);
+  // A FROZEN frame the user clicked in the sparkline (or a spike row) — drives the
+  // paint-breakdown drill-down panel. Null = nothing selected (panel hidden). The
+  // captured `ProfilerFrame` is a stable object, so it keeps showing its breakdown
+  // even after the live window has rolled past it.
+  const [selectedFrame, setSelectedFrame] = useState<ProfilerFrame | null>(null);
 
   // Live state held in refs — written every frame, read at the 10Hz tick.
   const windowRef = useRef<ProfilerFrame[]>([]);
@@ -391,6 +399,19 @@ export function RenderProfilerOverlay() {
     }
   }, []);
 
+  // Click a sparkline bar → freeze that frame for the paint-breakdown drill-down.
+  // Maps the click's x-fraction across the canvas to an index in the live window
+  // (read at click time), then captures that stable `ProfilerFrame`.
+  const onSparkClick = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    const frames = windowRef.current;
+    if (frames.length === 0) return;
+    const width = e.currentTarget.clientWidth;
+    if (width <= 0) return;
+    const fraction = Math.min(0.999, Math.max(0, e.nativeEvent.offsetX / width));
+    const index = Math.min(frames.length - 1, Math.floor(fraction * frames.length));
+    setSelectedFrame(frames[index] ?? null);
+  }, []);
+
   const startRecording = useCallback(() => {
     recordRef.current = [];
     recordDroppedRef.current = 0;
@@ -468,18 +489,29 @@ export function RenderProfilerOverlay() {
               budgetMs={thresholdMs}
             />
 
-            {/* 1b — frame-time sparkline */}
+            {/* 1b — frame-time sparkline (click a bar → paint-breakdown drill-down) */}
             <section className="mb-3">
               <canvas
                 ref={sparkRef}
                 width={SPARK_W}
                 height={SPARK_H}
                 style={{ width: '100%', height: SPARK_H }}
-                className="rounded bg-black/20"
+                onClick={onSparkClick}
+                title="Click a bar to drill into that frame's paint breakdown"
+                className="cursor-pointer rounded bg-black/20"
               />
-              <div className="mt-0.5 text-foreground-muted">
-                over budget ({thresholdMs.toFixed(1)}ms): {view.overBudget}/{view.frameMs.length}
+              <div className="mt-0.5 flex items-center justify-between text-foreground-muted">
+                <span>
+                  over budget ({thresholdMs.toFixed(1)}ms): {view.overBudget}/{view.frameMs.length}
+                </span>
+                <span className="text-[10px] opacity-60">click a bar → breakdown</span>
               </div>
+              {selectedFrame && (
+                <PaintBreakdownPanel
+                  frame={selectedFrame}
+                  onClose={() => setSelectedFrame(null)}
+                />
+              )}
             </section>
 
             {/* 1c — TILE HEALTH (correctness, not timing): blank-on-screen + cache hit-rate */}
@@ -598,9 +630,18 @@ export function RenderProfilerOverlay() {
               <ul aria-label="Spike list" className="max-h-28 space-y-0.5 overflow-auto">
                 {spikes.length === 0 && <li className="text-foreground-muted">no spikes</li>}
                 {spikes.map((s, i) => (
-                  <li key={`${s.timestampMs}-${i}`} className="text-foreground-muted">
-                    ⚠ {s.frameMs.toFixed(1)}ms @ +{s.relativeSeconds.toFixed(1)}s —{' '}
-                    {s.topPasses.map((p) => `${p.label} ${(p.micros / 1000).toFixed(1)}ms`).join(' · ')}
+                  <li key={`${s.timestampMs}-${i}`}>
+                    <button
+                      type="button"
+                      title="Drill into this spike's paint breakdown"
+                      onClick={() =>
+                        setSelectedFrame({ snapshot: s.snapshot, timestampMs: s.timestampMs, deltaMs: 0 })
+                      }
+                      className="w-full cursor-pointer text-left text-foreground-muted hover:text-foreground"
+                    >
+                      ⚠ {s.frameMs.toFixed(1)}ms @ +{s.relativeSeconds.toFixed(1)}s —{' '}
+                      {s.topPasses.map((p) => `${p.label} ${(p.micros / 1000).toFixed(1)}ms`).join(' · ')}
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -1013,6 +1054,83 @@ function CountersStrip({
             : `${phantomPixels > 0 ? '⚠ ' : ''}phantom px: ${phantomPixels.toLocaleString()} (sync tiles)`}
       </span>
     </section>
+  );
+}
+
+/**
+ * The paint-breakdown DRILL-DOWN: when the user clicks a sparkline bar (or a spike
+ * row), this frozen-frame panel explains WHAT the paint pass drew that frame — the
+ * per-KIND shapes (rect / frame / text / …) and the per-OP draws (fills, strokes,
+ * glyph runs, shadows, clips, blur layers), each summed for that one frame. It ties
+ * the cost (tile_paint ms + render cost + walk nodes) to its CAUSE, so a spike has
+ * an explanation, not just a magnitude. The full (incl. zero) data rides in every
+ * recorded NDJSON frame (`snapshot.paint`) for AI / offline analysis — this is the
+ * on-click UI view. Empty (all-zero) frames say "nothing painted" (a pure pan/blit).
+ */
+function PaintBreakdownPanel({ frame, onClose }: { frame: ProfilerFrame; onClose: () => void }) {
+  const s = frame.snapshot;
+  const summary: PaintBreakdownSummary = summarizePaintBreakdown([s]);
+  const renderMs = renderCostUs(s) / 1000;
+  const tilePaintMs = s.tilePaintUs / 1000;
+  const empty = summary.totalShapes === 0 && summary.totalOps === 0;
+  return (
+    <section
+      aria-label="Paint breakdown"
+      className="mt-2 rounded border border-border bg-black/30 p-2 text-[10px]"
+    >
+      <div className="mb-1 flex items-center justify-between">
+        <span className="font-semibold text-foreground">paint breakdown (selected frame)</span>
+        <button
+          type="button"
+          aria-label="Close paint breakdown"
+          className="text-foreground-muted hover:text-foreground"
+          onClick={onClose}
+        >
+          ✕
+        </button>
+      </div>
+      <div className="mb-1 text-foreground-muted">
+        render {renderMs.toFixed(2)}ms · tile_paint {tilePaintMs.toFixed(2)}ms · walk{' '}
+        {s.paintWalkNodes} nodes · {summary.totalShapes} shapes / {summary.totalOps} ops
+      </div>
+      {empty ? (
+        <div className="text-foreground-muted">nothing painted this frame (pure pan / blit)</div>
+      ) : (
+        <div className="grid grid-cols-2 gap-x-3">
+          <PaintColumn title="shapes (kind)" rows={summary.kinds} total={summary.totalShapes} />
+          <PaintColumn title="draws (op)" rows={summary.ops} total={summary.totalOps} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** One column of the paint drill-down: a titled list of `label … count` rows. */
+function PaintColumn({
+  title,
+  rows,
+  total,
+}: {
+  title: string;
+  rows: { label: string; count: number }[];
+  total: number;
+}) {
+  return (
+    <div>
+      <div className="mb-0.5 flex items-baseline justify-between text-foreground-muted">
+        <span className="font-semibold">{title}</span>
+        <span className="tabular-nums">{total}</span>
+      </div>
+      <ul className="space-y-px">
+        {rows.length === 0 && <li className="text-foreground-muted">—</li>}
+        {rows.map((r) => (
+          <li key={r.label} className="flex items-baseline justify-between gap-2">
+            <span className="text-foreground-muted">{r.label}</span>
+            <span className="tabular-nums text-foreground">{r.count}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

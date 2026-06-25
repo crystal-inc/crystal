@@ -6,7 +6,10 @@ import {
   FRAME_METRICS_GHOST_BYTES,
   FRAME_METRICS_CONTENT_BYTES,
   FRAME_METRICS_PHANTOM_BYTES,
+  FRAME_METRICS_PHANTOM_US_BYTES,
+  PAINT_BREAKDOWN_ZERO,
   type FrameMetricsSnapshot,
+  type PaintBreakdown,
 } from '../../src/render-core/FrameMetricsSnapshot';
 
 /**
@@ -14,9 +17,10 @@ import {
  * 15 leading u32, then 6 f64 (VRAM byte figures), then 11 u32 (per-pass timing µs),
  * then 3 trailing u32 (imageUploads / blankVisibleTiles / blitStretchMilli), then
  * the bake-together snapshot diagnostics — 1 f64 (vramSnapshotEst) + 3 u32 counts,
- * then 5 u32 ghost / stale-tile counters + 2 u32 content-staleness counters.
- * Pins the TS parser to the Rust encoder's byte layout — a field reorder / type
- * change on either side fails here.
+ * then 5 u32 ghost / stale-tile counters + 2 u32 content-staleness counters + 2 u32
+ * phantom-pixel + 1 u32 phantomUs, then the 20 u32 paint-breakdown counters. Pins
+ * the TS parser to the Rust encoder's byte layout — a field reorder / type change
+ * on either side fails here.
  */
 function buildBuffer(
   leadingU32: readonly number[],
@@ -26,14 +30,17 @@ function buildBuffer(
   snapshotEst: number,
   tailU32: readonly number[],
   tail2U32: readonly number[],
+  paintU32: readonly number[],
 ): ArrayBuffer {
   expect(leadingU32.length).toBe(15);
   expect(f64.length).toBe(6);
   expect(timingU32.length).toBe(11);
   expect(trailingU32.length).toBe(3);
   expect(tailU32.length).toBe(3);
-  // 5 ghost / stale-tile + 2 content-staleness + 2 phantom-pixel counters.
+  // 5 ghost / stale-tile + 2 content-staleness + 2 phantom-pixel + 1 phantomUs.
   expect(tail2U32.length).toBe(10);
+  // 11 per-kind + 9 per-op paint-breakdown counters.
+  expect(paintU32.length).toBe(20);
   const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
   const view = new DataView(buf);
   let o = 0;
@@ -51,7 +58,7 @@ function buildBuffer(
   }
   view.setFloat64(o, snapshotEst, true);
   o += 8;
-  for (const v of [...tailU32, ...tail2U32]) {
+  for (const v of [...tailU32, ...tail2U32, ...paintU32]) {
     view.setUint32(o, v, true);
     o += 4;
   }
@@ -74,8 +81,11 @@ describe('parseFrameMetrics', () => {
       // snapshotLeafCount / snapshotVariantCount / effectNodeCount — distinct counts.
       [7, 3, 9],
       // tilesBlitted / staleTilesBlitted / ghostsPruned / bakeScaleMilli / liveScaleMilli
-      // / staleContentTiles / visibleCachedTiles / phantomPixels / phantomChecked.
+      // / staleContentTiles / visibleCachedTiles / phantomPixels / phantomChecked / phantomUs.
       [101, 17, 3, 250, 1000, 5, 28, 40000, 1, 60000],
+      // paint breakdown — 11 per-kind then 9 per-op, distinct so a transposed pair is caught.
+      // rect..text, then solidFills..blurLayers.
+      [401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420],
     );
 
     const snap = parseFrameMetrics(buf);
@@ -129,6 +139,28 @@ describe('parseFrameMetrics', () => {
       phantomPixels: 40000,
       phantomChecked: 1,
       phantomUs: 60000,
+      paint: {
+        rect: 401,
+        frame: 402,
+        ellipse: 403,
+        line: 404,
+        arrow: 405,
+        path: 406,
+        slice: 407,
+        section: 408,
+        image: 409,
+        instance: 410,
+        text: 411,
+        solidFills: 412,
+        gradientFills: 413,
+        strokes: 414,
+        glyphRuns: 415,
+        imageDraws: 416,
+        clips: 417,
+        dropShadows: 418,
+        innerShadows: 419,
+        blurLayers: 420,
+      },
     };
     expect(snap).toEqual(expected);
   });
@@ -144,6 +176,7 @@ describe('parseFrameMetrics', () => {
       0,
       [0, 0, 0],
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     );
     expect(parseFrameMetrics(buf).vramResourceBytes).toBe(fiveGiB);
   });
@@ -151,7 +184,10 @@ describe('parseFrameMetrics', () => {
   it('decodes an all-zero buffer (pre-first-frame / uninitialized core)', () => {
     const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
     const snap = parseFrameMetrics(buf);
-    expect(Object.values(snap).every((v) => v === 0)).toBe(true);
+    const { paint, ...scalars } = snap;
+    expect(Object.values(scalars).every((v) => v === 0)).toBe(true);
+    expect(paint).toEqual(PAINT_BREAKDOWN_ZERO);
+    expect(Object.values(paint).every((v) => v === 0)).toBe(true);
   });
 
   it('throws on a buffer shorter than the base layout (real drift)', () => {
@@ -193,12 +229,41 @@ describe('parseFrameMetrics', () => {
     expect(snap.phantomUs).toBe(0);
   });
 
-  it('tolerates a phantom-length buffer (older 220-byte wasm), defaulting phantomUs to 0', () => {
+  it('tolerates a phantom-length buffer (older 220-byte wasm), defaulting phantomUs + paint to 0', () => {
     // Carries the phantom-pixel counters but NOT phantomUs (the probe-timing pass).
     const view = new DataView(new ArrayBuffer(FRAME_METRICS_PHANTOM_BYTES));
     view.setUint32(216, 1, true); // phantomChecked — prove the phantom block reads
     const snap = parseFrameMetrics(view.buffer);
     expect(snap.phantomChecked).toBe(1);
     expect(snap.phantomUs).toBe(0);
+    expect(snap.paint).toEqual(PAINT_BREAKDOWN_ZERO);
+  });
+
+  it('tolerates a phantomUs-length buffer (older 224-byte wasm), defaulting paint to all-zero', () => {
+    // Carries phantomUs but NOT the paint-breakdown block (offsets ≥ 224).
+    const view = new DataView(new ArrayBuffer(FRAME_METRICS_PHANTOM_US_BYTES));
+    view.setUint32(220, 777, true); // phantomUs — prove the phantomUs slot still reads
+    const snap = parseFrameMetrics(view.buffer);
+    expect(snap.phantomUs).toBe(777);
+    expect(snap.paint).toEqual(PAINT_BREAKDOWN_ZERO);
+  });
+
+  it('parses the paint-breakdown block when present (full 304-byte wasm)', () => {
+    // A full-length buffer with ONLY the paint block stamped — proves the 20 u32
+    // at offset 224 decode in order (rect first, blurLayers last).
+    const view = new DataView(new ArrayBuffer(FRAME_METRICS_BYTES));
+    view.setUint32(224, 5, true); // paint.rect — first paint counter
+    view.setUint32(264, 9, true); // paint.text — 11th (last per-kind) @ 224 + 10*4
+    view.setUint32(268, 12, true); // paint.solidFills — first per-op
+    view.setUint32(300, 3, true); // paint.blurLayers — last counter @ 224 + 19*4
+    const snap = parseFrameMetrics(view.buffer);
+    const expected: PaintBreakdown = {
+      ...PAINT_BREAKDOWN_ZERO,
+      rect: 5,
+      text: 9,
+      solidFills: 12,
+      blurLayers: 3,
+    };
+    expect(snap.paint).toEqual(expected);
   });
 });

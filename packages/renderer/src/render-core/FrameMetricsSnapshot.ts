@@ -15,6 +15,64 @@
  */
 
 /**
+ * Per-kind + per-op draw tally for ONE frame — the drill-down attribution behind
+ * a profiler spike. Mirrors render-core's `metrics::PaintBreakdown`. Captured every
+ * frame (cheap saturating counters) but NOT a headline number: the profiler shows
+ * it only when the user clicks into a spike. `rect`…`text` count SHAPES painted
+ * (per node kind); `solidFills`…`blurLayers` count the draw OPERATIONS those shapes
+ * issued (one shape can emit several — e.g. a frame with a fill, a stroke, a clip,
+ * and a drop shadow bumps four op counters + `frame`).
+ */
+export interface PaintBreakdown {
+  // ── per-kind shapes painted this frame ──
+  rect: number;
+  frame: number;
+  ellipse: number;
+  line: number;
+  arrow: number;
+  path: number;
+  slice: number;
+  section: number;
+  image: number;
+  instance: number;
+  text: number;
+  // ── per-op draw operations this frame ──
+  solidFills: number;
+  gradientFills: number;
+  strokes: number;
+  glyphRuns: number;
+  imageDraws: number;
+  clips: number;
+  dropShadows: number;
+  innerShadows: number;
+  blurLayers: number;
+}
+
+/** All-zero {@link PaintBreakdown} — the default when a buffer predates the block. */
+export const PAINT_BREAKDOWN_ZERO: PaintBreakdown = {
+  rect: 0,
+  frame: 0,
+  ellipse: 0,
+  line: 0,
+  arrow: 0,
+  path: 0,
+  slice: 0,
+  section: 0,
+  image: 0,
+  instance: 0,
+  text: 0,
+  solidFills: 0,
+  gradientFills: 0,
+  strokes: 0,
+  glyphRuns: 0,
+  imageDraws: 0,
+  clips: 0,
+  dropShadows: 0,
+  innerShadows: 0,
+  blurLayers: 0,
+};
+
+/**
  * One frame's measurement snapshot. The 14 per-frame `FrameMetrics` counters
  * (counts) plus the `VramReport` figures (GPU resource cache + per-pool
  * attributed estimate, in bytes). Mirrors render-core's `metrics::FrameMetrics`
@@ -175,6 +233,15 @@ export interface FrameMetricsSnapshot {
    * split keeps enabling it from making tile-paint read as scene cost. 0 when off.
    */
   phantomUs: number;
+  // ── paint breakdown (per-kind + per-op draw tally, drill-down attribution) ──
+  /**
+   * The per-kind + per-op draw tally for this frame ({@link PaintBreakdown}). Always
+   * present (zero-filled when the wasm predates the block); surfaced in the profiler
+   * only when the user drills into a spike. Tells WHAT the paint pass drew — which
+   * node kinds, how many fills / strokes / glyph runs / shadows / clips / blur layers
+   * — so a `tilePaintUs` spike has an explanation, not just a magnitude.
+   */
+  paint: PaintBreakdown;
 }
 
 /**
@@ -187,10 +254,12 @@ export interface FrameMetricsSnapshot {
  * counts ⇒ 184, then 5 × u32 ghost / stale-tile detection counters ⇒ 204, then
  * 2 × u32 content-staleness counters (`staleContentTiles` / `visibleCachedTiles`)
  * ⇒ 212, then 2 × u32 phantom-pixel counters (`phantomPixels` / `phantomChecked`)
- * ⇒ 220. Every addition is appended at the END so pre-existing offsets stay put.
- * NOT versioned (fixed layout); the length check below is the drift guard.
+ * ⇒ 220, then 1 × u32 `phantomUs` ⇒ 224, then the 20 × u32 paint-breakdown
+ * counters (11 per-kind + 9 per-op draw tally) ⇒ 304. Every addition is appended
+ * at the END so pre-existing offsets stay put. NOT versioned (fixed layout); the
+ * length check below is the drift guard.
  */
-export const FRAME_METRICS_BYTES = 224;
+export const FRAME_METRICS_BYTES = 304;
 
 /**
  * The phantom-pixel-counters layout size (through `phantomChecked`). `phantomUs`
@@ -198,6 +267,14 @@ export const FRAME_METRICS_BYTES = 224;
  * wasm built before it existed (220-byte readback) — `phantomUs` defaults to 0.
  */
 export const FRAME_METRICS_PHANTOM_BYTES = 220;
+
+/**
+ * The phantom-timing layout size (everything through `phantomUs`). The paint-
+ * breakdown block (offsets ≥ 224) is read only when present, so this reader stays
+ * compatible with a wasm built before it existed (224-byte readback) — the whole
+ * {@link PaintBreakdown} defaults to all-zero.
+ */
+export const FRAME_METRICS_PHANTOM_US_BYTES = 224;
 
 /**
  * The snapshot-diagnostics layout size (everything through `effectNodeCount`).
@@ -292,6 +369,12 @@ export const FRAME_METRICS_BASE_BYTES = 164;
  *   212  u32   phantomPixels        (pixels where a cached tile ≠ its clean re-bake)
  *   216  u32   phantomChecked       (1 if the probe ran this frame, else 0)
  *   220  u32   phantomUs            (probe timing — its own pass, not folded into tilePaint)
+ *   ── paint breakdown (per-kind + per-op draw tally → snap.paint) ──
+ *   224  u32   paint.rect           ┐ 11 per-KIND shape counts
+ *   …                               ┘ (frame, ellipse, line, arrow, path, slice, section, image, instance, text)
+ *   268  u32   paint.solidFills     ┐ 9 per-OP draw counts
+ *   …                               ┘ (gradientFills, strokes, glyphRuns, imageDraws, clips, dropShadows, innerShadows, blurLayers)
+ *   300  u32   paint.blurLayers     (last; 304 = FRAME_METRICS_BYTES)
  *
  * Length-tolerant by design (append-only readback): a buffer at least
  * {@link FRAME_METRICS_BASE_BYTES} long is parsed; the bake-together snapshot
@@ -310,7 +393,8 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
   const hasGhostDiag = buf.byteLength >= FRAME_METRICS_GHOST_BYTES;
   const hasContentDiag = buf.byteLength >= FRAME_METRICS_CONTENT_BYTES;
   const hasPhantomDiag = buf.byteLength >= FRAME_METRICS_PHANTOM_BYTES;
-  const hasPhantomUs = buf.byteLength >= FRAME_METRICS_BYTES;
+  const hasPhantomUs = buf.byteLength >= FRAME_METRICS_PHANTOM_US_BYTES;
+  const hasPaint = buf.byteLength >= FRAME_METRICS_BYTES;
   return {
     frameType: view.getUint32(0, true),
     tilesPainted: view.getUint32(4, true),
@@ -361,5 +445,43 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     phantomPixels: hasPhantomDiag ? view.getUint32(212, true) : 0,
     phantomChecked: hasPhantomDiag ? view.getUint32(216, true) : 0,
     phantomUs: hasPhantomUs ? view.getUint32(220, true) : 0,
+    paint: hasPaint ? readPaintBreakdown(view) : { ...PAINT_BREAKDOWN_ZERO },
+  };
+}
+
+/**
+ * Read the 20-u32 paint-breakdown block (offset 224) into a {@link PaintBreakdown}.
+ * Order MUST match the Rust packing in `wasm_api.rs` `read_frame_metrics` — 11
+ * per-kind counts, then 9 per-op counts. Only called when the buffer carries the
+ * block (`buf.byteLength >= FRAME_METRICS_BYTES`).
+ */
+function readPaintBreakdown(view: DataView): PaintBreakdown {
+  let o = FRAME_METRICS_PHANTOM_US_BYTES; // 224 — first paint counter
+  const u = (): number => {
+    const v = view.getUint32(o, true);
+    o += 4;
+    return v;
+  };
+  return {
+    rect: u(),
+    frame: u(),
+    ellipse: u(),
+    line: u(),
+    arrow: u(),
+    path: u(),
+    slice: u(),
+    section: u(),
+    image: u(),
+    instance: u(),
+    text: u(),
+    solidFills: u(),
+    gradientFills: u(),
+    strokes: u(),
+    glyphRuns: u(),
+    imageDraws: u(),
+    clips: u(),
+    dropShadows: u(),
+    innerShadows: u(),
+    blurLayers: u(),
   };
 }

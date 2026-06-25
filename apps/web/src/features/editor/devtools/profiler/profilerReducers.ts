@@ -12,7 +12,7 @@
  * same nearest-rank-with-interpolation definition.
  */
 
-import type { FrameMetricsSnapshot } from '@repo/renderer';
+import type { FrameMetricsSnapshot, PaintBreakdown } from '@repo/renderer';
 import type { TsEngineTiming } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import type { WorkerLaneSnapshot } from '@repo/renderer/render-core/renderInstrumentation';
 import { latencyStats, type LatencyStats } from '@repo/renderer/render-core/flipGateMetrics';
@@ -73,9 +73,11 @@ export interface PassDescriptor {
 }
 
 /**
- * The 11 per-pass µs fields, in paint order, with stable colours. `tile_paint`
- * (the big one) gets the most saturated hue so the dominant pass reads at a glance.
- * The order matches render-core's pre-pass → tile-paint → blit → submit pipeline.
+ * The per-pass µs fields, in paint order, with stable colours: 10 render passes,
+ * then the opt-in phantom probe, then the synthetic `delta_apply` (12 total).
+ * `tile_paint` (the big one) gets the most saturated hue so the dominant pass reads
+ * at a glance. The order matches render-core's pre-pass → tile-paint → blit → submit
+ * pipeline.
  */
 export const PASS_DESCRIPTORS: readonly PassDescriptor[] = [
   { key: 'reindexUs', label: 'reindex', color: '#7c7cff' },
@@ -470,5 +472,101 @@ export function computeCurrentFrameSummary(frame: ProfilerFrame): CurrentFrameSu
     renderCostMs: renderCostUs(frame.snapshot) / 1000,
     tsEngineMs: frameTsEngine(frame).totalMs,
     dominant,
+  };
+}
+
+// ── paint breakdown (per-kind + per-op drill-down) ───────────────────────────
+
+/** One paint-breakdown field that maps to a labelled, grouped row. */
+export interface PaintFieldDescriptor {
+  /** The `PaintBreakdown` field this row reads. */
+  key: keyof PaintBreakdown;
+  /** Short label shown in the drill-down panel. */
+  label: string;
+}
+
+/**
+ * The 11 per-KIND shape counters, in `NodeType` order. These say WHICH node kinds
+ * the paint pass drew this frame — the "what's on screen" half of a `tile_paint`
+ * spike's explanation.
+ */
+export const PAINT_KIND_DESCRIPTORS: readonly PaintFieldDescriptor[] = [
+  { key: 'rect', label: 'rect' },
+  { key: 'frame', label: 'frame' },
+  { key: 'ellipse', label: 'ellipse' },
+  { key: 'line', label: 'line' },
+  { key: 'arrow', label: 'arrow' },
+  { key: 'path', label: 'path' },
+  { key: 'slice', label: 'slice' },
+  { key: 'section', label: 'section' },
+  { key: 'image', label: 'image' },
+  { key: 'instance', label: 'instance' },
+  { key: 'text', label: 'text' },
+] as const;
+
+/**
+ * The 9 per-OP draw counters. These say WHAT the painted shapes cost — fills,
+ * strokes, glyph runs, image draws, clips, shadows, blur layers — the "why is it
+ * expensive" half. A solid rect is cheap; the same rect with a gradient, a stroke,
+ * a clip, and a drop shadow bumps four op counters.
+ */
+export const PAINT_OP_DESCRIPTORS: readonly PaintFieldDescriptor[] = [
+  { key: 'solidFills', label: 'solid_fills' },
+  { key: 'gradientFills', label: 'gradient_fills' },
+  { key: 'strokes', label: 'strokes' },
+  { key: 'glyphRuns', label: 'glyph_runs' },
+  { key: 'imageDraws', label: 'image_draws' },
+  { key: 'clips', label: 'clips' },
+  { key: 'dropShadows', label: 'drop_shadows' },
+  { key: 'innerShadows', label: 'inner_shadows' },
+  { key: 'blurLayers', label: 'blur_layers' },
+] as const;
+
+/** One drilled-down paint row: label + summed count over the frame(s). */
+export interface PaintBreakdownRow {
+  label: string;
+  count: number;
+}
+
+/**
+ * The drill-down view of the paint pass: the non-zero per-kind + per-op rows
+ * (descending by count), plus the two totals. `nonZero` filters so the panel shows
+ * only what actually drew — a frame with 3 rects lists `rect: 3`, not 20 zero rows.
+ */
+export interface PaintBreakdownSummary {
+  /** Per-kind shape rows (non-zero, descending). */
+  kinds: PaintBreakdownRow[];
+  /** Per-op draw rows (non-zero, descending). */
+  ops: PaintBreakdownRow[];
+  /** Σ of every per-kind count (shapes painted). */
+  totalShapes: number;
+  /** Σ of every per-op count (draw operations). */
+  totalOps: number;
+}
+
+/**
+ * Reduce one or more snapshots' `paint` blocks to the drill-down summary: each
+ * non-zero per-kind + per-op counter summed over the frames, sorted descending,
+ * plus the two totals. Pure — the overlay calls it on the clicked frame (or the
+ * window) to explain WHAT the paint pass drew. The full (incl. zero) data is always
+ * in the NDJSON stream via `serializeNdjson`; this is just the UI-facing reduction.
+ */
+export function summarizePaintBreakdown(
+  snapshots: readonly FrameMetricsSnapshot[],
+): PaintBreakdownSummary {
+  const sum = (key: keyof PaintBreakdown): number =>
+    snapshots.reduce((acc, s) => acc + s.paint[key], 0);
+  const rows = (descriptors: readonly PaintFieldDescriptor[]): PaintBreakdownRow[] =>
+    descriptors
+      .map((d) => ({ label: d.label, count: sum(d.key) }))
+      .filter((r) => r.count > 0)
+      .sort((a, b) => b.count - a.count);
+  const kinds = rows(PAINT_KIND_DESCRIPTORS);
+  const ops = rows(PAINT_OP_DESCRIPTORS);
+  return {
+    kinds,
+    ops,
+    totalShapes: kinds.reduce((a, r) => a + r.count, 0),
+    totalOps: ops.reduce((a, r) => a + r.count, 0),
   };
 }

@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, act, cleanup, fireEvent } from '@testing-library/react';
 import type { FrameMetricsSnapshot } from '@repo/renderer';
+import { PAINT_BREAKDOWN_ZERO } from '@repo/renderer';
 import { RenderProfilerOverlay } from '@/features/editor/devtools/profiler/RenderProfilerOverlay';
 import {
   publishFrameMetrics,
@@ -43,6 +44,24 @@ function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
     blitChromeUs: 0,
     flushSubmitUs: 0,
     totalFrameUs: 0,
+    imageUploads: 0,
+    blankVisibleTiles: 0,
+    blitStretchMilli: 0,
+    vramSnapshotEst: 0,
+    snapshotLeafCount: 0,
+    snapshotVariantCount: 0,
+    effectNodeCount: 0,
+    tilesBlitted: 0,
+    staleTilesBlitted: 0,
+    ghostsPruned: 0,
+    bakeScaleMilli: 0,
+    liveScaleMilli: 0,
+    staleContentTiles: 0,
+    visibleCachedTiles: 0,
+    phantomPixels: 0,
+    phantomChecked: 0,
+    phantomUs: 0,
+    paint: { ...PAINT_BREAKDOWN_ZERO },
   } satisfies FrameMetricsSnapshot;
   return { ...zero, ...over };
 }
@@ -146,6 +165,46 @@ describe('RenderProfilerOverlay', () => {
     expect(spikeList.textContent).toMatch(/tile_paint 70\.0ms/);
   });
 
+  it('drills into a clicked spike’s paint breakdown (per-kind + per-op)', () => {
+    render(<RenderProfilerOverlay />);
+    openOverlay();
+
+    // An over-budget frame carrying a paint breakdown: 3 rects + 1 frame painted,
+    // issuing 3 solid fills + 1 clip (the frame's clip).
+    emit(
+      {
+        totalFrameUs: 98_400,
+        tilePaintUs: 70_000,
+        blitVisibleUs: 12_000,
+        paintWalkNodes: 4,
+        paint: { ...PAINT_BREAKDOWN_ZERO, rect: 3, frame: 1, solidFills: 3, clips: 1 },
+      },
+      5000,
+    );
+    flushTick();
+
+    // No drill-down panel until the user clicks a spike.
+    expect(screen.queryByLabelText('Paint breakdown')).toBeNull();
+
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: /tile_paint 70\.0ms/ }));
+    });
+
+    // The drill-down panel now explains WHAT painted: 4 shapes (rect 3 + frame 1),
+    // 4 ops (solid_fills 3 + clips 1).
+    const panel = screen.getByLabelText('Paint breakdown');
+    expect(panel.textContent).toMatch(/4 shapes \/ 4 ops/);
+    expect(panel.textContent).toMatch(/rect/);
+    expect(panel.textContent).toMatch(/solid_fills/);
+    expect(panel.textContent).toMatch(/clips/);
+
+    // Closing it hides the panel again.
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Close paint breakdown' }));
+    });
+    expect(screen.queryByLabelText('Paint breakdown')).toBeNull();
+  });
+
   it('degrades gracefully under the PixiJS backend', () => {
     setProfilerBackend('pixi');
     render(<RenderProfilerOverlay />);
@@ -178,7 +237,7 @@ describe('RenderProfilerOverlay', () => {
     flushTick();
 
     const current = screen.getByLabelText('Current frame');
-    expect(current.textContent).toMatch(/16\.0/); // dt
+    expect(current.textContent).toMatch(/16ms since/); // dt (muted, .toFixed(0))
     expect(current.textContent).toMatch(/6\.0/); // render cost (Σ passes = 6ms), not wall 8
     expect(current.textContent).toMatch(/tile_paint/); // dominant pass
 
