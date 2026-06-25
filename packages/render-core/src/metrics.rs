@@ -208,6 +208,77 @@ pub struct FrameMetrics {
     /// µs for the WHOLE `render()` call (start to return). ≈ the sum of the
     /// per-pass fields, plus a small slop for the unattributed glue between passes.
     pub total_frame_us: u32,
+    /// Per-frame paint breakdown — WHAT the tile-paint walk drew, by node KIND and
+    /// draw OPERATION. See `PaintBreakdown`. Not surfaced in the profiler by default
+    /// (streamed for AI; revealed on a spike click). Bumped at each draw site.
+    pub paint: PaintBreakdown,
+}
+
+/// PER-FRAME PAINT ATTRIBUTION ("what made this frame expensive"). Counts, summed
+/// over every tile painted this frame, of WHAT the paint walk drew — every node
+/// `Kind` plus the cost-driving draw operations. Cheap saturating increments at each
+/// draw site (the same `with_metrics` path as `paint_walk_nodes`). Per-(node, tile):
+/// a node painted into N tiles counts N times, so totals reflect paint COST, not
+/// unique node count. The drill-down behind a tile-paint spike — "76ms = 5000 glyphs
+/// + 1200 gradients".
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaintBreakdown {
+    // ── per node KIND painted (all 11 Kind variants) ──
+    pub rect: u32,
+    pub frame: u32,
+    pub ellipse: u32,
+    pub line: u32,
+    pub arrow: u32,
+    pub path: u32,
+    pub slice: u32,
+    pub section: u32,
+    pub image: u32,
+    pub instance: u32,
+    pub text: u32,
+    // ── per draw OPERATION (the cost drivers) ──
+    /// Solid (single-colour) fills drawn.
+    pub solid_fills: u32,
+    /// Gradient fills drawn (linear/radial/angular/diamond — far costlier than solid).
+    pub gradient_fills: u32,
+    /// Stroke passes drawn (incl. dashed).
+    pub strokes: u32,
+    /// Text runs rasterized (one per `paint_text` run — the glyph-paint cost).
+    pub glyph_runs: u32,
+    /// Image draws (a `Kind::Image` blit or an image FILL).
+    pub image_draws: u32,
+    /// Clip pushes (a clipping frame's `clip_path`).
+    pub clips: u32,
+    /// Drop-shadow effect passes drawn.
+    pub drop_shadows: u32,
+    /// Inner-shadow effect passes drawn.
+    pub inner_shadows: u32,
+    /// Layer-blur `save_layer`s pushed (each a Gaussian image-filter layer).
+    pub blur_layers: u32,
+}
+
+impl PaintBreakdown {
+    pub const ZERO: PaintBreakdown = PaintBreakdown {
+        rect: 0,
+        frame: 0,
+        ellipse: 0,
+        line: 0,
+        arrow: 0,
+        path: 0,
+        slice: 0,
+        section: 0,
+        image: 0,
+        instance: 0,
+        text: 0,
+        solid_fills: 0,
+        gradient_fills: 0,
+        strokes: 0,
+        glyph_runs: 0,
+        image_draws: 0,
+        clips: 0,
+        drop_shadows: 0,
+        inner_shadows: 0,
+        blur_layers: 0,
+    };
 }
 
 thread_local! {
@@ -250,6 +321,7 @@ thread_local! {
         blit_chrome_us: 0,
         flush_submit_us: 0,
         total_frame_us: 0,
+        paint: PaintBreakdown::ZERO,
     }) };
 }
 
@@ -389,6 +461,13 @@ pub fn read_vram(ctx: &skia_safe::gpu::DirectContext) -> (usize, usize, usize) {
 /// DFS, summed over the frame).
 pub fn bump_paint_walk_nodes() {
     with_metrics(|m| m.paint_walk_nodes = m.paint_walk_nodes.saturating_add(1));
+}
+
+/// Mutate this frame's `PaintBreakdown` (the per-kind + per-op draw tally). The
+/// callers (paint walk, strokes, effects, text) bump exactly the field they drew —
+/// `with_paint(|p| p.gradient_fills = p.gradient_fills.saturating_add(1))`.
+pub fn with_paint(f: impl FnOnce(&mut PaintBreakdown)) {
+    with_metrics(|m| f(&mut m.paint));
 }
 
 /// Add `n` to the `save_layers` tally (the generalized counterpart of
