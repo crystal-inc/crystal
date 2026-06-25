@@ -115,28 +115,32 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
   const [value, setValue] = useState<AnyVariableValue>(
     existing?.value ?? getDefaultVariableValue(type),
   );
+  const [description, setDescription] = useState(existing?.description ?? '');
+  const [scopes, setScopes] = useState<string[]>(existing?.scopes ?? []);
+  const [updateConsumers, setUpdateConsumers] = useState(true);
 
-  // Switch the funnel's general bucket: reset any specialization + the value to
-  // the new type's default. No useEffect — value reset rides the click handler.
+  // Switch the funnel's general bucket: reset specialization, scopes, AND the
+  // value. No useEffect — the reset rides the click handler.
+  //   - value: ALWAYS reset to the resolved type's default, falling back to
+  //     'color' for a grouping with no child yet (matching the `type` fallback)
+  //     so the value input never renders a stale, mismatched shape — e.g. a
+  //     typography composite (no `source`) leaking into the color input → crash.
+  //   - scopes: cleared because they're type-specific — a stale scope from the
+  //     previous type would otherwise persist (and be uneditable) under the new.
   function selectGeneral(option: GeneralTypeOption) {
     if (option.general === generalKey) return;
     setGeneralKey(option.general);
     setChildType(null);
-    const nextType = option.defaultType;
-    if (nextType !== null) setValue(getDefaultVariableValue(nextType));
+    setScopes([]);
+    setValue(getDefaultVariableValue(option.defaultType ?? 'color'));
   }
 
-  // Pick (or clear) a specialization. Resets the value to the new concrete
-  // type's default so the value input never shows a stale shape.
+  // Pick (or clear) a specialization. Same reset discipline as selectGeneral.
   function selectChild(next: VariableType | null) {
     setChildType(next);
-    const nextType = next ?? generalOption.defaultType;
-    if (nextType !== null) setValue(getDefaultVariableValue(nextType));
+    setScopes([]);
+    setValue(getDefaultVariableValue((next ?? generalOption.defaultType) ?? 'color'));
   }
-
-  const [description, setDescription] = useState(existing?.description ?? '');
-  const [scopes, setScopes] = useState<string[]>(existing?.scopes ?? []);
-  const [updateConsumers, setUpdateConsumers] = useState(true);
 
   // Surface "Update X usages" only when this is a real rename (path changed
   // on an existing variable) AND there are consumers to migrate.
