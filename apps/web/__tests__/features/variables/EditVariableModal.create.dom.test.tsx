@@ -100,6 +100,51 @@ describe('EditVariableModal — create-flow type picker', () => {
     expect(stored?.value).toMatchObject({ source: '16' });
   });
 
+  it('clearing a numeric value then Save persists 0 (not an empty/broken source)', async () => {
+    const { user, doc } = await openCreateModal();
+
+    await user.click(screen.getByRole('button', { name: 'Number' }));
+    await user.click(screen.getByRole('button', { name: 'Spacing' }));
+    await typeName(user, 'gap');
+
+    const valueInput = screen.getByLabelText('Value') as HTMLInputElement;
+    await user.click(valueInput);
+    await user.clear(valueInput);
+    // Save without committing (no Enter). Empty numeric must normalize to '0',
+    // never persist an unresolvable empty source.
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    const stored = doc.variableStore.getVariable(SET_ID, 'gap');
+    expect(stored?.value).toMatchObject({ source: '0' });
+  });
+
+  it('deselecting a grouping child does not crash (value resets to a renderable default)', async () => {
+    const { user } = await openCreateModal();
+
+    await user.click(screen.getByRole('button', { name: 'Combination' }));
+    await user.click(screen.getByRole('button', { name: 'Typography' }));
+    // Deselect the child: resolved type collapses to none and the value field
+    // falls back to color — the stale composite (no `source`) must not crash it.
+    await user.click(screen.getByRole('button', { name: 'Typography' }));
+
+    // Modal is still alive and Save is gated (grouping with no child chosen).
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+  });
+
+  it('switching the general type clears scopes from the previous type', async () => {
+    const { user, doc } = await openCreateModal();
+
+    await user.click(screen.getByRole('button', { name: 'Number' }));
+    await user.click(screen.getByRole('button', { name: 'Border width' }));
+    await user.click(screen.getByRole('button', { name: 'Stroke' })); // STROKE_FLOAT scope
+    await user.click(screen.getByRole('button', { name: 'Color' }));   // switch general type
+    await typeName(user, 'brand');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    const stored = doc.variableStore.getVariable(SET_ID, 'brand');
+    expect(stored?.scopes ?? []).not.toContain('STROKE_FLOAT');
+  });
+
   it('Color shows no specialize control and stores type=color', async () => {
     const { user, doc } = await openCreateModal();
 
