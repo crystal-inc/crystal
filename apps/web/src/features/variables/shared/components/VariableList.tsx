@@ -11,15 +11,10 @@ import { FolderRenameInput } from './FolderRenameInput';
 import { VariableRow } from './VariableRow';
 import { hasCollapsedAncestor } from '../domain/pathUtils';
 import { buildVariablesTree, type VariablesTreeNode } from './variablesTree';
+import { anchorFromTriggerRect } from '../modalAnchor';
 
 /** Trigger-relative point used to anchor the edit/create modal. */
 type TriggerAnchor = { x: number; y: number };
-
-/** Anchor just to the right of the clicked element's top edge. */
-function anchorFromEvent(e: React.MouseEvent): TriggerAnchor {
-  const r = e.currentTarget.getBoundingClientRect();
-  return { x: r.right + 8, y: r.top };
-}
 
 interface VariableListProps {
   setId: string | null;
@@ -133,7 +128,7 @@ export function VariableList({
         <span className="text-[11px] text-[var(--foreground-muted)]">No variables in this set</span>
         <button
           type="button"
-          onClick={(e) => onCreateVariable?.('color', anchorFromEvent(e))}
+          onClick={(e) => onCreateVariable?.('color', anchorFromTriggerRect(e.currentTarget.getBoundingClientRect()))}
           className="flex items-center gap-1 px-3 py-1.5 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
         >
           <Plus size={12} />
@@ -157,7 +152,7 @@ export function VariableList({
               count={leafCount}
               collapsed={collapsed}
               onToggle={(e) => toggleType(type, e.altKey)}
-              onAdd={(e) => onCreateVariable?.(type, anchorFromEvent(e))}
+              onAdd={(e) => onCreateVariable?.(type, anchorFromTriggerRect(e.currentTarget.getBoundingClientRect()))}
             />
             {!collapsed && tree.length > 0 && (
               <TreeRows
@@ -311,7 +306,7 @@ function TreeRows({
             variable={node.variable}
             variant="row"
             paddingLeft={INDENT_BASE + INDENT_STEP * node.level + 10}
-            onEdit={(e) => onEditVariable?.(node.path, e ? anchorFromEvent(e) : undefined)}
+            onEdit={(e) => onEditVariable?.(node.path, e ? anchorFromTriggerRect(e.currentTarget.getBoundingClientRect()) : undefined)}
             withContextMenu
             onDelete={onDeleteVariable}
           />
