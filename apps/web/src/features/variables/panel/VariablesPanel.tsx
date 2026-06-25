@@ -1,7 +1,7 @@
-import { useRef } from 'react';
-import { Plus, Maximize2 } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Plus, Maximize2, ChevronDown } from 'lucide-react';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { useVariableSets } from '@/features/editor/core/variables';
+import { useOrderedSets } from '@/features/editor/core/variables';
 import { useVariableManagerVisibility } from '../manager/hooks/useVariableManagerVisibility';
 import { useVariableListActions } from '../shared/hooks';
 import { VariableList } from '../shared/components/VariableList';
@@ -18,15 +18,23 @@ import { EditVariableModal } from '../shared/components/EditVariableModal';
  * Placement-agnostic: no left/right assumptions, no side-tied fixed widths. The
  * host decides where it lives; the panel fills whatever column it's dropped in.
  *
- * A labeled set selector (for workspaces with >1 set) and the pop-out anchor
- * fix arrive in later Variables 2.0 tasks — this shell intentionally stops at
- * "view + edit + create the active set, with an escape hatch to the manager".
+ * Progressive disclosure: a labeled `Set:` selector appears ONLY when the
+ * workspace has more than one set; with a single set the view stays clean and
+ * auto-uses it. Mode switching is deliberately absent — that lives in the
+ * canvas-top `ModeSwitcher` bar, not here.
  */
 export function VariablesPanel() {
-  const sets = useVariableSets();
-  // First set by insertion order — the seeded `global` set in a fresh doc.
-  // A labeled selector for multi-set workspaces is a later task.
-  const activeSetId = sets.keys().next().value ?? null;
+  const sets = useOrderedSets();
+
+  // Local selection, defaulting to the first set; kept valid as sets change
+  // (a removed selected set falls back to the first). With one set this is
+  // effectively that set; the selector below only renders for >1.
+  const [selectedSetId, setSelectedSetId] = useState<string | null>(null);
+  const activeSetId = useMemo(() => {
+    const fallback = sets[0]?.id ?? null;
+    if (selectedSetId && sets.some((s) => s.id === selectedSetId)) return selectedSetId;
+    return fallback;
+  }, [sets, selectedSetId]);
 
   const {
     editingPath,
@@ -75,6 +83,36 @@ export function VariablesPanel() {
           <Maximize2 size={12} />
         </button>
       </div>
+
+      {/* Set selector — progressive: only when there's more than one set.
+       *  A native labeled <select> (a11y via the wrapping <label>) overlaid on
+       *  a styled pill, mirroring the manager's status dropdown pattern. */}
+      {sets.length > 1 && (
+        <label className="flex items-center gap-2 px-3 py-2 border-b border-[var(--panel-separator)] shrink-0">
+          <span className="text-[10px] text-[var(--foreground-muted)] shrink-0">Set</span>
+          <span
+            className="relative flex items-center gap-1 h-6 px-2 rounded-md text-[11px] text-[var(--foreground)] flex-1 min-w-0"
+            style={{ background: 'var(--panel-input-bg)' }}
+          >
+            <span className="truncate flex-1">
+              {sets.find((s) => s.id === activeSetId)?.name ?? ''}
+            </span>
+            <ChevronDown size={11} className="text-[var(--foreground-muted)] shrink-0" />
+            <select
+              value={activeSetId ?? ''}
+              onChange={(e) => setSelectedSetId(e.target.value)}
+              aria-label="Set"
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            >
+              {sets.map((set) => (
+                <option key={set.id} value={set.id}>
+                  {set.name}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+      )}
 
       {/* Body — the shared list, simple view (non-empty type groups only). */}
       <VariableList
