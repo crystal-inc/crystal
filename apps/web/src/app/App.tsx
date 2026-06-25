@@ -55,6 +55,8 @@ import { WorkspacePrefsSchema } from '@repo/ai/experiments/autocomplete/schemas'
 import { commandRegistry } from '@repo/ai/runtime';
 import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
 import { env } from '@/env';
+import { useMountEffect } from '@repo/shared/react';
+import { maybeStartMetricsStream } from '@/features/editor/devtools/profiler/metricsStream';
 
 const defaultAutocompletePrefs = WorkspacePrefsSchema.parse({});
 
@@ -145,6 +147,13 @@ function AutocompleteMount() {
 }
 
 export default function App() {
+  // DEV-only: when the page URL carries `?stream[=port]`, forward each frame's
+  // profiler snapshot to a local collector so it can be watched live. No-op
+  // otherwise (and in production).
+  useMountEffect(() => {
+    maybeStartMetricsStream();
+  });
+
   return (
     <RouterProvider>
       <AppRoutes />
