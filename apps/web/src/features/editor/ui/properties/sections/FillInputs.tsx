@@ -8,7 +8,7 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
-import { useStableTargetKey } from '@/features/variables/shared/hooks';
+import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import type { BindingTarget } from '@repo/engine/variables';
 
 export function FillInputs({ ids }: { ids: readonly string[] }) {
@@ -28,9 +28,22 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
       }
     >
       <Properties.Stack gap="1">
+        {/* Index key (deliberately NOT `referenceId ?? i`): a fill gains a
+            `referenceId` mid-session the moment a bind or a color modifier is
+            applied from inside the OPEN picker. A referenceId-derived key would
+            flip at that instant → remount the row → close the popover the user
+            is mid-interaction with. An index key never flips, so the picker
+            survives. `referenceId` can't be the key here at all — it's owned by
+            the binding subsystem (stamped on bind, stripped on unbind), so it's
+            neither stable nor present from creation. Trade-off: removing a fill
+            from the MIDDLE shifts later rows under a reused instance, briefly
+            bleeding transient row-local UI state (open picker / focus) onto the
+            shifted item — never document data. EffectsInputs keeps
+            `referenceId ?? i` because effects have no in-popover modifier flow,
+            so they never hit the flip and benefit from per-item identity. */}
         {fills.map((fill, i) => (
           <FillRow
-            key={fill.referenceId ?? i}
+            key={i}
             nodeId={nodeId}
             fill={fill}
             onPaintChange={(paint, opacity) => updateFill(i, { paint, opacity })}

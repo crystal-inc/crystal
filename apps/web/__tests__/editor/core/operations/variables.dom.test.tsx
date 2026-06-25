@@ -4,8 +4,8 @@ import { renderWithDoc } from '../../../_test-utils';
 import { useSceneStore, attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { insertNode } from '@/features/editor/core/operations/insertNode';
-import { applyVariable } from '@/features/editor/core/operations/variables/applyVariable';
-import { clearVariableBinding } from '@/features/editor/core/operations/variables/clearVariableBinding';
+import { applyVariable } from '@/features/editor/core/operations/values/applyVariable';
+import { clearVariableBinding } from '@/features/editor/core/operations/values/clearVariableBinding';
 import { hasComponent } from '@repo/engine/nodes';
 
 let cleanups: Array<() => void> = [];
@@ -152,7 +152,7 @@ describe('variables canonical ops', () => {
 
     // Verify the width binding was written
     const nodeAfterApply = page.sceneGraph.getNode(nodeId)!;
-    expect(hasComponent(nodeAfterApply, 'variableBindings')).toBe(true);
+    expect(hasComponent(nodeAfterApply, 'valueSources')).toBe(true);
 
     // Clear the width binding via the canonical op
     const clearR = await clearVariableBinding({

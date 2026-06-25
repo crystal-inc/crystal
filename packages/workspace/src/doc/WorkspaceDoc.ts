@@ -2,7 +2,7 @@
  * Top-level composition. Owns the Y.Doc for one workspace. Composes:
  *   - WorkspacePage per page (each wraps a SceneGraph)
  *   - VariableStore (sets/modes/collections/activeModes/setStatuses)
- *   - BindingIndex + ComponentRegistry (cross-page via per-page hooks)
+ *   - ValueSourceIndex + ComponentRegistry (cross-page via per-page hooks)
  *   - Undo (Y.UndoManager with all relevant maps in scope)
  *   - Persistence (optional y-indexeddb binding)
  *
@@ -14,7 +14,7 @@
 
 import * as Y from 'yjs';
 import type { NodeLifecycleHooks } from '@repo/engine/scene';
-import { VariableBindingIndex } from '../indexes/BindingIndex';
+import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
 import { Persistence } from '../persistence/Persistence';
 import { Undo } from '../undo/Undo';
@@ -47,6 +47,7 @@ const CANVAS_BACKGROUND = 'canvasBackground';
 const CANVAS_BG_PATTERN = 'pattern';
 const CANVAS_BG_COLOR = 'color';
 const EDITING_SESSIONS = 'editingSessions';
+const IMAGES = 'images';
 const META_WORKSPACE_ID = 'workspaceId';
 const META_WORKSPACE_NAME = 'workspaceName';
 const META_UPDATED_AT = 'updatedAt';
@@ -100,7 +101,7 @@ const docPool = createRefCountedPool<WorkspaceDoc>();
 
 export class WorkspaceDoc {
   readonly ydoc: Y.Doc;
-  readonly bindingIndex: VariableBindingIndex;
+  readonly valueSourceIndex: ValueSourceIndex;
   readonly componentRegistry: ComponentRegistry;
   readonly variableStore: VariableStore;
 
@@ -113,6 +114,25 @@ export class WorkspaceDoc {
   atomic: <T>(label: string, fn: () => T | Promise<T>) => Promise<T> = () => {
     throw new Error(
       'WorkspaceDoc.atomic invoked before attachAtomic — likely a constructor-ordering bug',
+    );
+  };
+
+  /** Run an async write that should NOT appear in the undo stack — the async,
+   *  untracked counterpart of `ephemeralTransact` (which is sync-only). All
+   *  Yjs writes inside `fn` (including SceneGraph mutations that would
+   *  normally route through the tracked WorkspaceDoc origin) are made
+   *  untracked for the duration of the call, so `Y.UndoManager` records no
+   *  stack item. Installed by `attachAtomic(this)`; the placeholder surfaces
+   *  a diagnosable error if invoked before installation.
+   *
+   *  CONSTRAINT: must NOT overlap an in-flight `atomic`. `atomic` and
+   *  `ephemeral` share the document origin, so an atomic write landing during
+   *  an open ephemeral window would be silently dropped from undo history.
+   *  Intended for self-contained transient work (e.g. offscreen thumbnail
+   *  capture) that does not run concurrently with user-driven atomics. */
+  ephemeral: <T>(fn: () => T | Promise<T>) => Promise<T> = () => {
+    throw new Error(
+      'WorkspaceDoc.ephemeral invoked before attachAtomic — likely a constructor-ordering bug',
     );
   };
 
@@ -159,6 +179,14 @@ export class WorkspaceDoc {
   private readonly yEditingSessions: Y.Map<string | null>;
   private readonly editingSessionsObserver: () => void;
   private readonly editingSessionsListeners = new Set<() => void>();
+  /**
+   * Document image registry: content-hash → raw image bytes. Populated by the
+   * facade's `createImage` (render-agent `set_image_fill` flow) and read by the
+   * renderer to resolve an `ImagePaint`'s `imageHash` to a texture. Bytes are
+   * stored as a plain `Uint8Array`, which Yjs persists/syncs natively. Minimal
+   * by design — no eviction / GC; the hash is computed by the caller.
+   */
+  private readonly yImages: Y.Map<Uint8Array>;
   private readonly canvasBackgroundListeners = new Set<() => void>();
   private readonly canvasBackgroundObserver: () => void;
   /** Reference-stable snapshot of the canvas background; invalidated by the
@@ -238,12 +266,14 @@ export class WorkspaceDoc {
     const ySetStatuses = this.ydoc.getMap<string>(SET_STATUSES);
     const yCanvasBackground = this.ydoc.getMap<unknown>(CANVAS_BACKGROUND);
     const yEditingSessions = this.ydoc.getMap<string | null>(EDITING_SESSIONS);
+    const yImages = this.ydoc.getMap<Uint8Array>(IMAGES);
     this.yMeta = yMeta;
     this.yPages = yPages;
     this.yCanvasBackground = yCanvasBackground;
     this.yEditingSessions = yEditingSessions;
+    this.yImages = yImages;
 
-    this.bindingIndex = new VariableBindingIndex();
+    this.valueSourceIndex = new ValueSourceIndex();
     this.componentRegistry = new ComponentRegistry();
 
     this.variableStore = new VariableStore(
@@ -594,6 +624,27 @@ export class WorkspaceDoc {
     return () => this.editingSessionsListeners.delete(cb);
   }
 
+  // --- Image registry (content-hash → bytes) ---
+
+  /**
+   * Register image bytes under their content hash. The caller computes `hash`
+   * (the render-agent facade uses the reference's deterministic hash so the
+   * same bytes always map to the same key). Idempotent: re-adding the same
+   * hash overwrites with identical bytes. Written under the WorkspaceDoc
+   * tracked origin so the registry entry rides on the same undo step as the
+   * fill that references it.
+   */
+  addImage(hash: string, bytes: Uint8Array): void {
+    transact(this.ydoc, this, () => {
+      this.yImages.set(hash, bytes);
+    });
+  }
+
+  /** Read image bytes by content hash, or `null` if unregistered. */
+  getImage(hash: string): Uint8Array | null {
+    return this.yImages.get(hash) ?? null;
+  }
+
   // --- Teardown ---
 
   destroy(): Promise<void> {
@@ -704,11 +755,11 @@ export class WorkspaceDoc {
     yPage.observe(metaObserver);
     this.pageMetaObservers.set(id, metaObserver);
     // Merge per-page hooks from both cross-page indexes.
-    const bindingHooks = this.bindingIndex.createHooksForPage(id, () => page.sceneGraph);
+    const valueSourceHooks = this.valueSourceIndex.createHooksForPage(id, () => page.sceneGraph);
     const registryHooks = this.componentRegistry.createHooksForPage(id, () => page.sceneGraph);
-    page.setHooks(mergeHooks(bindingHooks, registryHooks));
+    page.setHooks(mergeHooks(valueSourceHooks, registryHooks));
     // Rebuild indexes against any pre-existing content (cold-loaded pages).
-    this.bindingIndex.rebuildPage(id, page.sceneGraph);
+    this.valueSourceIndex.rebuildPage(id, page.sceneGraph);
     this.componentRegistry.rebuildPage(id, page.sceneGraph);
   }
 
@@ -731,7 +782,7 @@ export class WorkspaceDoc {
     const liveIds = new Set([...yPages.keys()]);
     for (const id of this.pages.keys()) {
       if (!liveIds.has(id)) {
-        this.bindingIndex.removePage(id);
+        this.valueSourceIndex.removePage(id);
         this.componentRegistry.removePage(id);
         const observer = this.pageMetaObservers.get(id);
         if (observer) {

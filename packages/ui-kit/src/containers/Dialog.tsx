@@ -1,8 +1,14 @@
-import { useRef, type ReactNode, type JSX, type PointerEvent as ReactPointerEvent, type CSSProperties } from 'react';
-import { createPortal } from 'react-dom';
+// Forwards Floating UI's `setFloating` callback ref (needed so
+// `FloatingFocusManager` can scope its focus trap to the dialog) and merges it
+// with the drag container ref. These are callback refs, never `.current` reads
+// for rendering, but the React Compiler's `react-hooks/refs` heuristic mis-flags
+// the forwarding — same false-positive class as ContextMenu's `FloatingList`
+// ref props. Suppressed file-wide:
+/* eslint-disable react-hooks/refs */
+import { useRef, type ReactNode, type JSX, type CSSProperties } from 'react';
 import { cn } from '../utils/cn';
 import { Glass } from './Glass';
-import { useAnchorPosition } from '../hooks/useAnchorPosition';
+import { FloatingFocusManager, FloatingPortal, useDragBounds, useFloating, useMergeRefs } from '../overlays';
 
 interface AnchorPoint {
   x: number;
@@ -39,122 +45,121 @@ const plainStyle: CSSProperties = {
 /** Portal-based dialog with glass morphism styling, Escape-to-close.
  *  Pass `anchor` to open at a specific position and enable dragging. */
 export function Dialog({ open, onClose, anchor, closeOnOutsideClick = false, glass = true, opacity, className, children }: DialogProps): JSX.Element | null {
+  // `useFloating` here is ONLY a source for the `FloatingContext` + the
+  // `setFloating` callback ref that `FloatingFocusManager` needs to scope its
+  // focus trap — no `whileElementsMounted`, no positioning/autoUpdate loop (a
+  // free-dragged or centered modal positions itself; Floating UI must not fight
+  // that). The floating element MUST carry `setFloating` or the trap is inert.
+  const floating = useFloating({
+    open,
+    onOpenChange: (o) => {
+      if (!o) onClose();
+    },
+  });
+  const setFloating = floating.refs.setFloating;
+
   if (!open) return null;
 
   const isAnchored = !!anchor;
-  const content = <div className={cn('relative rounded-xl', className)}>{children}</div>;
-  const wrapped = glass ? <Glass opacity={opacity}>{content}</Glass> : <div style={plainStyle} className="rounded-xl">{content}</div>;
 
-  return createPortal(
+  return (
+    <FloatingPortal>
+      {/* Centered dialogs are blocking modals (trap + inert siblings). The
+          DRAGGABLE variant is a movable panel, NOT modal — `modal` would
+          aria-hide sibling portals, including a ContextMenu opened from a row
+          inside it. `modal={false}` keeps focus management without inerting. */}
+      <FloatingFocusManager context={floating.context} modal={!isAnchored}>
+        {isAnchored ? (
+          <DraggableContent anchor={anchor} onClose={onClose} className={className} glass={glass} opacity={opacity} setFloating={setFloating}>
+            {children}
+          </DraggableContent>
+        ) : (
+          <div
+            ref={setFloating}
+            className="fixed inset-0 z-50 flex items-center justify-center"
+            onPointerDown={(e) => {
+              if (closeOnOutsideClick && e.target === e.currentTarget) onClose();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                onClose();
+              }
+            }}
+          >
+            <Surface glass={glass} opacity={opacity} className={className}>
+              {children}
+            </Surface>
+          </div>
+        )}
+      </FloatingFocusManager>
+    </FloatingPortal>
+  );
+}
+
+function Surface({
+  glass,
+  opacity,
+  className,
+  children,
+}: {
+  glass: boolean;
+  opacity?: number;
+  className?: string;
+  children: ReactNode;
+}) {
+  const content = <div className={cn('relative rounded-xl', className)}>{children}</div>;
+  return glass ? (
+    <Glass opacity={opacity}>{content}</Glass>
+  ) : (
+    <div style={plainStyle} className="rounded-xl">
+      {content}
+    </div>
+  );
+}
+
+function DraggableContent({
+  anchor,
+  onClose,
+  className,
+  glass = true,
+  opacity,
+  setFloating,
+  children,
+}: {
+  anchor: AnchorPoint;
+  onClose: () => void;
+  className?: string;
+  glass?: boolean;
+  opacity?: number;
+  /** Floating UI's floating-element callback ref (for the focus trap). */
+  setFloating: (node: HTMLElement | null) => void;
+  children: ReactNode;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  // Owns drag-from-header AND keeps the modal on-screen: clamps on every move,
+  // on window resize, and on mount/show — so the initial anchor position is
+  // pulled into view and the modal can never be dragged fully off-screen.
+  useDragBounds({ targetRef: containerRef, handleSelector: DRAG_HANDLE, active: true });
+  // The container is both the drag target (containerRef) and Floating UI's
+  // floating element (setFloating, for the focus trap).
+  const ref = useMergeRefs([containerRef, setFloating]);
+
+  return (
     <div
-      className={cn(
-        'fixed z-50',
-        isAnchored ? 'inset-0 pointer-events-none' : 'inset-0 flex items-center justify-center',
-      )}
-      onPointerDown={(e) => {
-        if (closeOnOutsideClick && e.target === e.currentTarget) onClose();
-      }}
+      ref={ref}
+      className="fixed z-50"
+      style={{ left: anchor.x, top: anchor.y }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.stopPropagation();
           onClose();
         }
       }}
-      tabIndex={-1}
-      ref={(el) => {
-        // Focus the overlay so Escape works without a prior click — but
-        // only when nothing inside the dialog already owns focus. Without
-        // this guard the ref callback (which fires on every render) steals
-        // focus from any input mid-typing, truncating input to a single
-        // character per re-render.
-        if (!el || el.contains(el.ownerDocument.activeElement)) return;
-        el.focus();
-      }}
     >
-      {isAnchored ? (
-        <DraggableContent anchor={anchor} className={className} glass={glass} opacity={opacity}>
-          {children}
-        </DraggableContent>
-      ) : (
-        wrapped
-      )}
-    </div>,
-    document.body,
-  );
-}
-
-function DraggableContent({
-  anchor,
-  className,
-  glass = true,
-  opacity,
-  children,
-}: {
-  anchor: AnchorPoint;
-  className?: string;
-  glass?: boolean;
-  opacity?: number;
-  children: ReactNode;
-}) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const anchorRef = useAnchorPosition(anchor, true);
-  const dragStart = useRef<{ px: number; py: number; startLeft: number; startTop: number } | null>(null);
-
-  function handlePointerDown(e: ReactPointerEvent<HTMLDivElement>) {
-    const target = e.target as HTMLElement;
-    // Only drag from header, but not from interactive elements inside it
-    if (!target.closest(DRAG_HANDLE)) return;
-    if (target.closest('button, input, select, textarea, a')) return;
-    const el = containerRef.current;
-    if (!el) return;
-
-    e.preventDefault();
-    dragStart.current = {
-      px: e.clientX,
-      py: e.clientY,
-      startLeft: parseFloat(el.style.left) || 0,
-      startTop: parseFloat(el.style.top) || 0,
-    };
-    el.setPointerCapture(e.pointerId);
-  }
-
-  function handlePointerMove(e: ReactPointerEvent<HTMLDivElement>) {
-    if (!dragStart.current || !containerRef.current) return;
-    const dx = e.clientX - dragStart.current.px;
-    const dy = e.clientY - dragStart.current.py;
-    containerRef.current.style.left = `${dragStart.current.startLeft + dx}px`;
-    containerRef.current.style.top = `${dragStart.current.startTop + dy}px`;
-  }
-
-  function handlePointerUp() {
-    dragStart.current = null;
-  }
-
-  return (
-    <div
-      ref={(el) => {
-        containerRef.current = el;
-        anchorRef(el);
-      }}
-      className="fixed pointer-events-auto"
-      style={{
-        left: anchor.x,
-        top: anchor.y,
-        visibility: 'hidden',
-      }}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-    >
-      {glass ? (
-        <Glass opacity={opacity}>
-          <div className={cn('relative rounded-xl', className)}>{children}</div>
-        </Glass>
-      ) : (
-        <div style={plainStyle} className="rounded-xl">
-          <div className={cn('relative rounded-xl', className)}>{children}</div>
-        </div>
-      )}
+      <Surface glass={glass} opacity={opacity} className={className}>
+        {children}
+      </Surface>
     </div>
   );
 }

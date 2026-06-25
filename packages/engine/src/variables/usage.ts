@@ -117,13 +117,18 @@ export function computeUsageIndex(
   // 2. Node bindings (single-page or multi-page)
   const walkGraph = (pageId: string, g: { getAllNodes(): ReadonlyMap<string, BaseNode> }): void => {
     for (const [, node] of g.getAllNodes()) {
-      const bindings = node.components.variableBindings?.bindings;
-      if (!bindings) continue;
-      for (const [targetKey, binding] of Object.entries(bindings)) {
-        const info = ensure(binding.variablePath);
-        info.nodes.push({ node: { pageId, nodeId: node.id, targetKey } });
-        info.byCategory.nodeCount++;
-        info.total++;
+      const sources = node.components.valueSources?.sources;
+      if (!sources) continue;
+      for (const [targetKey, entry] of Object.entries(sources)) {
+        // A source string may reference 0..n variable paths (a pure binding
+        // references one; an expression may reference several). Record one
+        // node-usage per distinct referenced path.
+        for (const path of new Set(findReferences(entry.source))) {
+          const info = ensure(path);
+          info.nodes.push({ node: { pageId, nodeId: node.id, targetKey } });
+          info.byCategory.nodeCount++;
+          info.total++;
+        }
       }
     }
   };

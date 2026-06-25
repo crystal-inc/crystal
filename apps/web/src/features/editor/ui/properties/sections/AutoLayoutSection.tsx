@@ -87,6 +87,8 @@ export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
     setPaddingLeft,
   } = useAutoLayout(ids);
 
+  const firstId = ids.length === 1 ? ids[0] : undefined;
+
   if (!hasAutoLayout) return null;
 
   const isSpaceBetween = layout!.primaryAxisAlign === 'space-between';
@@ -106,7 +108,7 @@ export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
           onChange={(p, c) => patchLayout({ primaryAxisAlign: p, crossAxisAlign: c })}
         />
         <div className='flex-1 flex flex-col gap-0.5'>
-          <PropertyInput label='Gap' value={layout!.gap} onChange={setGap} min={0} />
+          <PropertyInput label='Gap' value={layout!.gap} onChange={setGap} min={0} nodeId={firstId} target={{ kind: 'layout', field: 'gap' }} />
           <button
             type='button'
             onClick={() => setPrimaryAxisAlign(isSpaceBetween ? 'min' : 'space-between')}
@@ -140,10 +142,10 @@ export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
 
       {perSidePadding && (
         <Properties.Grid>
-          <PropertyInput label={<PaddingTopIcon />}    value={layout!.paddingTop}    onChange={setPaddingTop}    min={0} />
-          <PropertyInput label={<PaddingRightIcon />}  value={layout!.paddingRight}  onChange={setPaddingRight}  min={0} />
-          <PropertyInput label={<PaddingBottomIcon />} value={layout!.paddingBottom} onChange={setPaddingBottom} min={0} />
-          <PropertyInput label={<PaddingLeftIcon />}   value={layout!.paddingLeft}   onChange={setPaddingLeft}   min={0} />
+          <PropertyInput label={<PaddingTopIcon />}    value={layout!.paddingTop}    onChange={setPaddingTop}    min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingTop' }} />
+          <PropertyInput label={<PaddingRightIcon />}  value={layout!.paddingRight}  onChange={setPaddingRight}  min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingRight' }} />
+          <PropertyInput label={<PaddingBottomIcon />} value={layout!.paddingBottom} onChange={setPaddingBottom} min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingBottom' }} />
+          <PropertyInput label={<PaddingLeftIcon />}   value={layout!.paddingLeft}   onChange={setPaddingLeft}   min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingLeft' }} />
         </Properties.Grid>
       )}
     </PropertyStack>

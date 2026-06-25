@@ -6,6 +6,11 @@ export function clonePaint(paint: Paint): Paint {
   if (paint.type === 'solid') {
     return { type: 'solid', color: { ...paint.color } };
   }
+  if (paint.type === 'image') {
+    // Image paints are flat handles (imageHash + scaleMode) with no nested
+    // color data — a shallow copy is a full clone.
+    return { ...paint };
+  }
   return {
     ...paint,
     stops: paint.stops.map((s) => ({ ...s, color: { ...s.color } })),
@@ -91,12 +96,15 @@ export function cloneNode(node: BaseNode): BaseNode {
   if (c.instance) {
     components.instance = { ...c.instance };
   }
-  if (c.variableBindings) {
-    const clonedBindings: Record<string, typeof c.variableBindings.bindings[string]> = {};
-    for (const [key, binding] of Object.entries(c.variableBindings.bindings)) {
-      clonedBindings[key] = { ...binding };
+  if (c.valueSources) {
+    const clonedSources: Record<string, typeof c.valueSources.sources[string]> = {};
+    for (const [key, src] of Object.entries(c.valueSources.sources)) {
+      clonedSources[key] = {
+        ...src,
+        ...(src.modifier ? { modifier: { ...src.modifier } } : {}),
+      };
     }
-    components.variableBindings = { bindings: clonedBindings };
+    components.valueSources = { sources: clonedSources };
   }
   if (c.variableModeOverrides) {
     components.variableModeOverrides = {

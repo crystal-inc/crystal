@@ -1,7 +1,7 @@
 import { Sun, Moon, Type } from 'lucide-react';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import { useTheme } from '@/features/editor/core/hooks';
-import { useBaseFontSize } from '@/features/variables/shared/hooks';
+import { useBaseFontSize } from '@/features/editor/core/variables';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 

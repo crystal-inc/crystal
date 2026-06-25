@@ -1,0 +1,160 @@
+import { useState, useRef, useMemo } from 'react';
+import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
+import { useVariableSets } from '@/features/editor/core/variables';
+import { Braces } from 'lucide-react';
+import type { VariableType } from '@repo/engine/variables';
+import { MAX_AUTOCOMPLETE_SUGGESTIONS } from './ValueSourceInput';
+import { filterVariables } from '@/features/editor/core/values/autocomplete/filterTokens';
+
+interface ReferenceInputProps {
+  /** Current reference path, or null if in raw mode */
+  referencePath: string | null;
+  /** Expected variable type for filtering autocomplete */
+  expectedType: VariableType;
+  /** Called when user selects a reference */
+  onSetReference: (path: string) => void;
+  /** Called when user clears the reference (back to raw) */
+  onClearReference: () => void;
+  /** Raw value input to render when not in reference mode */
+  children: React.ReactNode;
+}
+
+export function ReferenceInput({
+  referencePath,
+  expectedType,
+  onSetReference,
+  onClearReference,
+  children,
+}: ReferenceInputProps) {
+  const [editing, setEditing] = useState(false);
+  const [query, setQuery] = useState(referencePath ?? '');
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [inputEl, setInputEl] = useState<HTMLInputElement | null>(null);
+  const sets = useVariableSets();
+
+  // Compute suggestions
+  const suggestions = useMemo(() => {
+    if (!editing) return [];
+    return filterVariables(sets, {
+      query,
+      compatibleTypes: [expectedType],
+      limit: MAX_AUTOCOMPLETE_SUGGESTIONS,
+    });
+  }, [editing, query, sets, expectedType]);
+
+  const dropdownOpen = editing && suggestions.length > 0;
+
+  // Positioning-only overlay for the suggestion dropdown (anchored to the path
+  // input). Dismiss is left to the input's own blur/key handling so selection
+  // and commit stay untouched.
+  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+    open: dropdownOpen,
+    onOpenChange: (o) => {
+      if (!o) setEditing(false);
+    },
+    anchor: inputEl,
+    placement: 'bottom-start',
+    role: 'listbox',
+    dismiss: { outsidePress: false, escapeKey: false },
+  });
+
+  if (referencePath && !editing) {
+    // Show reference badge with clear button
+    return (
+      <div className="flex items-center gap-1 flex-1">
+        <button
+          type="button"
+          className="flex-1 text-left px-1.5 py-0.5 text-[10px] font-mono bg-[var(--color-accent)]/10 text-[var(--color-accent)] rounded truncate"
+          onClick={() => {
+            setEditing(true);
+            setQuery(referencePath);
+            requestAnimationFrame(() => inputRef.current?.focus());
+          }}
+        >
+          {'{' + referencePath + '}'}
+        </button>
+        <button
+          type="button"
+          className="text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+          onClick={onClearReference}
+        >
+          ×
+        </button>
+      </div>
+    );
+  }
+
+  if (editing) {
+    // Show path input with autocomplete
+    return (
+      <div className="relative flex-1">
+        <input
+          ref={(el) => {
+            inputRef.current = el;
+            setInputEl(el);
+          }}
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setEditing(false);
+              setQuery('');
+            } else if (e.key === 'Enter' && suggestions.length > 0) {
+              onSetReference(suggestions[0]!.path);
+              setEditing(false);
+            }
+          }}
+          onBlur={() => setEditing(false)}
+          placeholder="variable.path"
+          className="w-full px-1.5 py-0.5 text-[10px] font-mono bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded border border-[var(--color-accent)] outline-none"
+        />
+        {dropdownOpen && (
+          <FloatingPortal>
+            <div
+              ref={setFloating}
+              style={{ ...floatingStyles, width: inputEl?.offsetWidth }}
+              className="z-50 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded shadow-lg max-h-32 overflow-y-auto"
+              {...getFloatingProps()}
+            >
+              {suggestions.map(({ path, setName }) => (
+                <button
+                  key={path}
+                  type="button"
+                  className="w-full text-left px-2 py-1 text-[10px] hover:bg-[var(--surface-hover)] flex justify-between"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    onSetReference(path);
+                    setEditing(false);
+                  }}
+                >
+                  <span className="font-mono">{path}</span>
+                  <span className="text-[var(--foreground-muted)]">{setName}</span>
+                </button>
+              ))}
+            </div>
+          </FloatingPortal>
+        )}
+      </div>
+    );
+  }
+
+  // Raw mode — show children + toggle button
+  return (
+    <div className="flex items-center gap-1 flex-1">
+      {children}
+      <button
+        type="button"
+        className="shrink-0 text-[var(--foreground-muted)] hover:text-[var(--foreground)] opacity-50 hover:opacity-100"
+        title="Use variable reference"
+        onClick={() => {
+          setEditing(true);
+          setQuery('');
+          requestAnimationFrame(() => inputRef.current?.focus());
+        }}
+      >
+        <Braces size={12} />
+      </button>
+    </div>
+  );
+}

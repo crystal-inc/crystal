@@ -1,6 +1,6 @@
 /**
  * Per-page wrapper: owns the page's `nodes: Y.Map` slice + the bound
- * SceneGraph. Lifecycle hooks (BindingIndex + ComponentRegistry) are
+ * SceneGraph. Lifecycle hooks (ValueSourceIndex + ComponentRegistry) are
  * merged and attached from WorkspaceDoc.
  */
 

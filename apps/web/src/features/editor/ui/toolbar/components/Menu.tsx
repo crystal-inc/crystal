@@ -1,6 +1,5 @@
 import {
   useState,
-  useRef,
   useCallback,
   createContext,
   use,
@@ -9,14 +8,12 @@ import {
   type ReactNode,
   type ReactElement,
 } from 'react'
-import { Portal } from '@repo/ui-kit/overlays'
+import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays'
 import { ChevronDown } from 'lucide-react'
 import { Glass } from '@repo/ui-kit/containers/Glass'
 import { cn } from '@repo/ui-kit/utils/cn'
-import { useClickOutside } from '@repo/shared/react'
 import { useToolbarContext } from '../context/ToolbarContext'
 import { useLongPress } from '../hooks/useLongPress'
-import { useDropdownPosition } from '../hooks/useDropdownPosition'
 
 // --- Menu Context (for children in dropdown mode) ---
 
@@ -74,16 +71,23 @@ function extractSlots(children: ReactNode): { trigger: ReactNode; items: ReactNo
 function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }: ToolbarMenuProps) {
   const { state } = useToolbarContext()
   const [open, setOpen] = useState(false)
-  const dropdownRef = useRef<HTMLDivElement>(null)
+  const [triggerEl, setTriggerEl] = useState<HTMLDivElement | null>(null)
 
   const closeMenu = useCallback(() => setOpen(false), [])
-  useClickOutside(dropdownRef, closeMenu, open)
 
   const { handleMouseDown, handleMouseUp, didLongPress } = useLongPress(
     useCallback(() => setOpen((prev) => !prev), []),
   )
 
-  const { triggerRef, getDropdownStyle } = useDropdownPosition(state.orientation)
+  // Horizontal toolbar opens the menu above its trigger; vertical opens to the
+  // right — matching the previous fixed-position behaviour.
+  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+    open,
+    onOpenChange: (o) => { if (!o) setOpen(false) },
+    anchor: triggerEl,
+    placement: state.orientation === 'horizontal' ? 'top-start' : 'right-start',
+    role: 'menu',
+  })
 
   const handleClick = useCallback(() => {
     if (didLongPress.current) return
@@ -102,7 +106,7 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }
     <div className="relative flex items-center">
       {/* Trigger — icon+chevron lift on active + dot indicator below the group. */}
       <div
-        ref={triggerRef}
+        ref={setTriggerEl}
         className="relative flex items-center rounded-full"
       >
         <div
@@ -146,19 +150,20 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }
 
       {/* Dropdown — portaled to body so Glass backdrop-filter works against the canvas */}
       {open && (
-        <Portal>
+        <FloatingPortal>
           <Glass>
             <div
-              ref={dropdownRef}
+              ref={setFloating}
               className="flex flex-col gap-0.5 rounded-3xl p-1.5"
-              style={getDropdownStyle()}
+              style={floatingStyles}
+              {...getFloatingProps()}
             >
               <MenuContext value={{ closeMenu }}>
                 {items}
               </MenuContext>
             </div>
           </Glass>
-        </Portal>
+        </FloatingPortal>
       )}
     </div>
   )

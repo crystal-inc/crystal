@@ -63,4 +63,53 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     }
     return queue.enqueue(() => runAtomic(label, fn));
   };
+
+  // --- ephemeral (async, untracked) -----------------------------------------
+  // The async counterpart of `doc.ephemeralTransact`. SceneGraph mutations
+  // route through `transact(ydoc, workspaceDoc, …)` — i.e. the WorkspaceDoc
+  // instance is the (single) tracked origin. To make an entire ASYNC body
+  // untracked we can't keep one Yjs transaction open across `await`s; instead
+  // we drop the WorkspaceDoc from `Y.UndoManager.trackedOrigins` for the
+  // duration of the call, so every write inside (sync slice or post-await) is
+  // ignored by the manager. A depth counter keeps overlapping ephemerals
+  // (ephemeral bypasses the ActionQueue, so concurrency is possible) from
+  // re-tracking the origin while another is still in flight.
+  let ephemeralDepth = 0;
+  // Surface the overlap hazard at most once per doc — a multi-tick gesture that
+  // overlaps an atomic would otherwise log on every pointermove.
+  let warnedEphemeralOverlap = false;
+
+  async function runEphemeral<T>(fn: () => T | Promise<T>): Promise<T> {
+    if (ephemeralDepth === 0) {
+      // NON-FATAL hazard, surfaced in EVERY env: `atomic` writes route through the
+      // SAME WorkspaceDoc origin that ephemeral removes from trackedOrigins, so an
+      // atomic write landing during this open ephemeral window silently misses the
+      // undo stack. We don't throw (a stray overlap must not break a live gesture)
+      // and don't serialize (that shares the reverted undo-queue hazard) — but in
+      // production this loss is otherwise INVISIBLE, so log it once so a real
+      // overlap is diagnosable from a user report.
+      if (activeAtomic !== null && !warnedEphemeralOverlap) {
+        warnedEphemeralOverlap = true;
+        console.error(
+          '[workspace] ephemeral() started while an atomic is in flight — its writes may be dropped from undo history',
+        );
+      }
+      doc.undo.removeTrackedOrigin(doc);
+    }
+    ephemeralDepth += 1;
+    try {
+      return await Promise.resolve(fn());
+    } finally {
+      ephemeralDepth -= 1;
+      if (ephemeralDepth === 0) {
+        // Re-arm tracking and force a coalesce boundary so the next tracked
+        // write opens its own stack item rather than merging (via the 500ms
+        // captureTimeout) with anything that landed during the ephemeral.
+        doc.undo.addTrackedOrigin(doc);
+        doc.undo.stopCapturing();
+      }
+    }
+  }
+
+  doc.ephemeral = <T>(fn: () => T | Promise<T>): Promise<T> => runEphemeral(fn);
 }

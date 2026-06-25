@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { BaseNode } from '@repo/engine/nodes';
 import { createNode } from '@repo/engine/nodes';
-import { planCompositeBindings } from '@/features/editor/core/operations/variables/composite';
+import { planCompositeBindings } from '@/features/editor/core/operations/values/composite';
 
 /**
  * The composite plan helpers are pure: they take a `BaseNode` and return a

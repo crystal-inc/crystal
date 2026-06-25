@@ -19,8 +19,7 @@ import {
   type ImportReport,
 } from '@repo/engine/variables';
 import { generateId } from '@repo/shared';
-import type { WorkspaceDoc } from '@repo/workspace';
-import { propagateVariableModeChange } from './propagation';
+import { type WorkspaceDoc, propagateAllValueSources } from '@repo/workspace';
 
 export function exportVariables(doc: WorkspaceDoc): void {
   const data = serializeVariableStore(doc.variableStore);
@@ -54,7 +53,7 @@ async function replaceAll(doc: WorkspaceDoc, data: SerializedVariableStore): Pro
     store.clearAllActiveVariableModes();
 
     const report = deserializeIntoVariableStore(store, data);
-    propagateVariableModeChange(doc);
+    propagateAllValueSources(doc);
     return report;
   });
 }

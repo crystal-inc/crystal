@@ -1,7 +1,8 @@
-import { useState, useRef } from 'react';
+import { useState } from 'react';
 import { FONT_LIST, FONT_CATEGORIES, type FontCategory } from '@/features/editor/core/fonts/fontList';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
-import { useClickOutside, useHoverIntent } from '@repo/shared/react';
+import { useHoverIntent } from '@repo/shared/react';
+import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { fontFamilyWithFallback } from '@repo/renderer';
 
 const HOVER_INTENT_MS = 120;
@@ -19,8 +20,15 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState<FontCategory | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  useClickOutside(containerRef, () => setOpen(false), open);
+  const [triggerEl, setTriggerEl] = useState<HTMLButtonElement | null>(null);
+
+  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+    open,
+    onOpenChange: (o) => { if (!o) setOpen(false); },
+    anchor: triggerEl,
+    placement: 'bottom-start',
+    role: 'listbox',
+  });
 
   const filtered = FONT_LIST.filter((f) => {
     const matchesSearch = !search || f.family.toLowerCase().includes(search.toLowerCase());
@@ -36,8 +44,9 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
     .filter((g) => g.fonts.length > 0);
 
   return (
-    <div ref={containerRef} className="relative">
+    <div className="relative">
       <button
+        ref={setTriggerEl}
         type="button"
         onClick={() => setOpen(!open)}
         className={`w-full h-7 rounded px-2 text-[11px] text-left truncate cursor-pointer focus:outline-none ${mixed ? 'text-foreground-muted' : 'text-foreground-secondary'}`}
@@ -47,7 +56,8 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
       </button>
 
       {open && (
-        <div className="absolute top-8 left-0 z-50 w-64 rounded-lg shadow-lg border border-border overflow-hidden" style={{ background: 'var(--panel-bg)' }}>
+        <FloatingPortal>
+          <div ref={setFloating} {...getFloatingProps()} className="z-50 w-64 rounded-lg shadow-lg border border-border overflow-hidden" style={{ ...floatingStyles, background: 'var(--panel-bg)' }}>
           <div className="p-2 border-b border-border">
             <input
               autoFocus
@@ -108,7 +118,8 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
               </div>
             )}
           </div>
-        </div>
+          </div>
+        </FloatingPortal>
       )}
     </div>
   );

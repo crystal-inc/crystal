@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import { useVariableSet, useVariableActions } from '../../shared/hooks';
+import { useVariableSet, useVariableActions } from '@/features/editor/core/variables';
 
 interface BulkRemapModalProps {
   open: boolean;
