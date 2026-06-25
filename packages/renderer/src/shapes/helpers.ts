@@ -1,6 +1,6 @@
 import { Container, FillGradient, Graphics, type BLEND_MODES } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
-import { rgbaToPixi, type Fill, type Stroke, type Paint, type LinearGradientPaint, type RadialGradientPaint, type ColorStop, type RGBA } from '@repo/paint';
+import { rgbaToPixi, IMAGE_PAINT_PLACEHOLDER, type Fill, type Stroke, type Paint, type LinearGradientPaint, type RadialGradientPaint, type ColorStop, type RGBA } from '@repo/paint';
 import type { GradientPatternCache } from '../rendering/GradientPatternCache';
 
 /**
@@ -73,10 +73,10 @@ function buildRadialGradient(paint: RadialGradientPaint): FillGradient {
  */
 export function representativeSolidColor(paint: Paint): RGBA | null {
   if (paint.type === 'solid') return null;
-  // Image paints carry no color data — flatten (at LOD / while unresolved) to a
-  // neutral placeholder grey rather than nothing. (Full image-fill rendering is
-  // a separate feature not ported here.)
-  if (paint.type === 'image') return { r: 0.91, g: 0.91, b: 0.91, a: 1 };
+  // Image paints carry no color data — flatten (at LOD / while unresolved) to the
+  // shared placeholder grey rather than nothing. (Full image-fill rendering is a
+  // separate feature not ported here.)
+  if (paint.type === 'image') return IMAGE_PAINT_PLACEHOLDER;
   return paint.stops[0]?.color ?? null;
 }
 

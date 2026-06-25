@@ -21,7 +21,7 @@ import type {
 import { createNode } from '@repo/engine/nodes';
 import { SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import type { BlendMode, Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
+import type { BlendMode, Effect, Fill, ImageScaleMode, Paint, RGBA, Stroke } from '@repo/paint';
 
 /** A finite, f32-representable float so the round-trip is exact in both langs. */
 const finiteCoord = fc.float({
@@ -98,6 +98,13 @@ const paintArb: fc.Arbitrary<Paint> = fc.oneof(
     stops: stopsArb,
     center: fc.record({ x: unit01, y: unit01 }),
     radius: fc.record({ x: unit01, y: unit01 }),
+  }),
+  // Image fills: the encoder flattens these to the shared placeholder solid, so
+  // the round-trip exercises that path (image in → placeholder solid out).
+  fc.record({
+    type: fc.constant('image' as const),
+    imageHash: fc.string(),
+    scaleMode: fc.constantFrom('fill', 'fit', 'crop', 'tile') as fc.Arbitrary<ImageScaleMode>,
   }),
 );
 

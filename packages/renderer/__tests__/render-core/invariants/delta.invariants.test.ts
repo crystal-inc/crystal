@@ -19,6 +19,7 @@ import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import { IMAGE_PAINT_PLACEHOLDER } from '@repo/paint';
 import type { Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../../src/render-core/DeltaSerializerV2';
@@ -76,6 +77,9 @@ function paintToDecoded(paint: Paint): DecodedPaintV2 {
   switch (paint.type) {
     case 'solid':
       return { type: PAINT_TYPES.solid, rgba: packRgba(paint.color) };
+    case 'image':
+      // The encoder flattens image fills to the shared placeholder solid.
+      return { type: PAINT_TYPES.solid, rgba: packRgba(IMAGE_PAINT_PLACEHOLDER) };
     case 'linear-gradient':
       return {
         type: PAINT_TYPES.linear,
