@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Copy } from 'lucide-react';
 import { unflattenToJSON } from '@repo/engine/variables';
-import { useVariableSet } from '@/features/variables/shared/hooks';
+import { useVariableSet } from '@/features/editor/core/variables';
 
 interface JsonViewProps {
   setId: string | null;

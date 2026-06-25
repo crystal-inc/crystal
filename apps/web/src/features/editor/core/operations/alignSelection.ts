@@ -1,14 +1,7 @@
-import type { OperationResult } from '@repo/workspace/operations';
-import type { NodeId } from '@repo/engine/nodes';
+import type { AlignSelectionInput, OperationResult } from '@repo/workspace/operations';
 import { alignNodes, type AlignAxis, type AlignAnchor } from '@repo/engine/operations';
 import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-
-export interface AlignSelectionInput {
-  nodeIds: readonly NodeId[];
-  axis: AlignAxis;
-  anchor: AlignAnchor;
-}
 
 const ANCHOR_LABELS: Record<AlignAxis, Record<AlignAnchor, string>> = {
   horizontal: { start: 'Align left', center: 'Align center H', end: 'Align right' },

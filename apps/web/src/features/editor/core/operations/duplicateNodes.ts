@@ -1,12 +1,8 @@
-import type { OperationResult } from '@repo/workspace/operations';
+import type { DuplicateNodesInput, OperationResult } from '@repo/workspace/operations';
 import { duplicateNodes as engineDuplicateNodes } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-
-export interface DuplicateNodesInput {
-  nodeIds: readonly string[];
-}
 
 export interface DuplicateNodesData {
   rootIds: string[];

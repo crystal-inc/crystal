@@ -22,8 +22,8 @@ import type {
   PathComponent,
   StrokeComponent,
   TextComponent,
-  VariableBinding,
-  VariableBindingsComponent,
+  ValueSource,
+  ValueSourcesComponent,
   VariableModeOverridesComponent,
 } from '../nodes/types';
 import type { Fill, Stroke, Effect } from '@repo/paint';
@@ -36,7 +36,7 @@ import {
   APPEARANCE_VISIBLE,
   ARROWHEADS_END,
   ARROWHEADS_START,
-  BINDINGS,
+  VALUE_SOURCES,
   CHILDREN_CLIP,
   CHILDREN_LAYOUT,
   LAYOUT_CHILD,
@@ -257,10 +257,10 @@ function assignComponent(
         delete components.instance;
       }
       return;
-    case 'variableBindings': {
-      const bindings = readBindings(yNode);
-      if (bindings) components.variableBindings = bindings;
-      else delete components.variableBindings;
+    case 'valueSources': {
+      const sources = readValueSources(yNode);
+      if (sources) components.valueSources = sources;
+      else delete components.valueSources;
       return;
     }
     case 'variableModeOverrides': {
@@ -344,14 +344,14 @@ function readText(yNode: Y.Map<unknown>): TextComponent {
   };
 }
 
-function readBindings(yNode: Y.Map<unknown>): VariableBindingsComponent | undefined {
-  const yMap = yNode.get(BINDINGS) as Y.Map<VariableBinding> | undefined;
+function readValueSources(yNode: Y.Map<unknown>): ValueSourcesComponent | undefined {
+  const yMap = yNode.get(VALUE_SOURCES) as Y.Map<ValueSource> | undefined;
   if (!yMap || yMap.size === 0) return undefined;
-  const bindings: Record<string, VariableBinding> = {};
+  const sources: Record<string, ValueSource> = {};
   yMap.forEach((value, key) => {
-    bindings[key] = value;
+    sources[key] = value;
   });
-  return { bindings };
+  return { sources };
 }
 
 function readModeOverrides(yNode: Y.Map<unknown>): VariableModeOverridesComponent | undefined {

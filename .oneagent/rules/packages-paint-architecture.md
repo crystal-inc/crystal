@@ -46,7 +46,7 @@ src/
 ## Paint model
 
 ```ts
-type Paint = SolidPaint | GradientPaint;
+type Paint = SolidPaint | GradientPaint | ImagePaint;
 
 interface SolidPaint          { type: 'solid'; color: RGBA; }
 
@@ -81,6 +81,16 @@ interface DiamondGradientPaint {
 }
 
 interface ColorStop { position: number /* 0–1 */; color: RGBA; }
+
+// Image fill — only a content-hash HANDLE lives on the paint; the bytes resolve
+// against the document's image registry (`WorkspaceDoc.getImage`).
+type ImageScaleMode = 'fill' | 'fit' | 'crop' | 'tile';
+
+interface ImagePaint {
+  type: 'image';
+  imageHash: string;            // resolves bytes against the doc image registry
+  scaleMode: ImageScaleMode;    // how the texture fits the node's box
+}
 ```
 
 `sampleGradient(stops, t)` returns the interpolated `RGBA` at `t ∈ [0, 1]`. Used by gradient previews and renderer fills.

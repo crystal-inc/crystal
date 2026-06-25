@@ -1,5 +1,5 @@
 import { type AnyVariableValue, hasSource } from '@repo/engine/variables';
-import { VariableSelect } from './VariableInput';
+import { VariableSelect } from '@/features/editor/ui/values/VariableInput';
 
 interface Props {
   value: AnyVariableValue;

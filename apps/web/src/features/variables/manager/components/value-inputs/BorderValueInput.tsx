@@ -8,7 +8,7 @@ import {
   hasSource,
 } from '@repo/engine/variables';
 import { TypedField } from './TypedField';
-import { VariableSelect } from './VariableInput';
+import { VariableSelect } from '@/features/editor/ui/values/VariableInput';
 
 interface Props {
   value: CompositeVariableValue<'border'>;

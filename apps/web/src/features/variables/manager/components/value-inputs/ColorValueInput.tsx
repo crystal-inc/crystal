@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { rgbaToHex8, hexToRgba, cssToRgba, type Paint, type RGBA } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { type PrimitiveVariableValue, asPureReference, containsReference } from '@repo/engine/variables';
-import { ColorModifierEditor } from './ColorModifierEditor';
-import { VariableInput } from './VariableInput';
+import { ColorModifierEditor } from '@/features/editor/ui/values/color/ColorModifierEditor';
+import { VariableInput } from '@/features/editor/ui/values/VariableInput';
 
 interface Props {
   value: PrimitiveVariableValue<'color'>;
