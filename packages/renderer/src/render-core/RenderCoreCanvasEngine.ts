@@ -53,6 +53,8 @@ export interface RenderCoreHandle {
   resizeSurface?(width: number, height: number): void;
   /** DEV-TOOLS: toggle render-core's tile-boundary debug overlay. Optional. */
   setDebugTiles?(on: boolean): void;
+  /** DEV-TOOLS: toggle render-core's phantom-pixel correctness probe. Optional. */
+  setPhantomCheck?(on: boolean): void;
   /** Render one (possibly timesliced) frame. Returns 0 = Full, 1 = Partial, -1 = uninit. */
   render(nowMs: number, budgetMs: number): number;
   /** Push the per-frame chrome buffer (encoded by `serializeChrome`). Empty clears. */
@@ -998,6 +1000,12 @@ export class RenderCoreCanvasEngine {
   /** DEV-TOOLS: toggle render-core's tile-boundary debug overlay + repaint. */
   public setDebugTiles(on: boolean): void {
     this.core?.setDebugTiles?.(on);
+    this.markDirty();
+  }
+
+  /** DEV-TOOLS: toggle render-core's phantom-pixel correctness probe + repaint. */
+  public setPhantomCheck(on: boolean): void {
+    this.core?.setPhantomCheck?.(on);
     this.markDirty();
   }
 

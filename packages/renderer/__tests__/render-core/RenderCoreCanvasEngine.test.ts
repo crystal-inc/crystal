@@ -938,6 +938,19 @@ describe('RenderCoreCanvasEngine', () => {
         imageUploads: 0,
         blankVisibleTiles: 0,
         blitStretchMilli: 1000,
+        vramSnapshotEst: 0,
+        snapshotLeafCount: 0,
+        snapshotVariantCount: 0,
+        effectNodeCount: 0,
+        tilesBlitted: 0,
+        staleTilesBlitted: 0,
+        ghostsPruned: 0,
+        bakeScaleMilli: 0,
+        liveScaleMilli: 0,
+        staleContentTiles: 0,
+        visibleCachedTiles: 0,
+        phantomPixels: 0,
+        phantomChecked: 0,
       } satisfies FrameMetricsSnapshot;
       return { ...zero, ...over };
     }
