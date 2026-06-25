@@ -109,19 +109,112 @@ export interface FrameMetricsSnapshot {
    * didn't (cross-check `reindexActive`). The direct zoom-sharpness signal.
    */
   blitStretchMilli: number;
+  // ── snapshot-pool diagnostics (bake-together investigation) ────────────────
+  /**
+   * Per-element EFFECT-LEAF snapshot bytes — the unified SnapshotPool's
+   * `SnapshotKey::EffectLeaf` share (mirrors render-core `VramReport.snapshot_est`).
+   * The VRAM term we're confirming as the ~1.2GB overflow cause: each shadowed/
+   * blurred leaf holds its own padded texture ON TOP of the tiles that blit it.
+   * Part of {@link vramResourceBytes}.
+   */
+  vramSnapshotEst: number;
+  /** Cached `EffectLeaf` snapshot entries (how many per-element effect textures). */
+  snapshotLeafCount: number;
+  /** Cached `Variant` (instance) snapshot entries. */
+  snapshotVariantCount: number;
+  /** Scene nodes with ≥1 visible effect (bake candidates; leafCount ≤ this). */
+  effectNodeCount: number;
+  // ── ghost / stale-tile detection (bake_scale-mismatch bug) ─────────────────
+  /** Cached tiles composed to the screen this frame (denominator for ghosts). */
+  tilesBlitted: number;
+  /**
+   * Of {@link tilesBlitted}, how many were drawn with a STALE bake factor — tiles
+   * baked at a different scale than the current band, stretch-blitted as ghosts.
+   * Non-zero during a zoom is normal; non-zero on the LAST frame before the loop
+   * sleeps = the screen is stuck showing ghosts (the "larger element reappears").
+   */
+  staleTilesBlitted: number;
+  /** Stale tiles the post-paint ghost-prune dropped this frame. */
+  ghostsPruned: number;
+  /** `bake_scale × 1000` (the scale tiles are baked at). */
+  bakeScaleMilli: number;
+  /** `viewport.scale × 1000` (the live on-screen scale). */
+  liveScaleMilli: number;
+  // ── content-staleness detection (drag-trail / "ślad" bug) ──────────────────
+  /**
+   * Visible cached tiles whose PAINTED content no longer matches the live scene
+   * this frame: the per-tile content fingerprint (node-set + effective geometry)
+   * stamped at bake ≠ recomputed now. A node moved / resized inside the tile's
+   * region but the tile was never re-baked, so it blits stale pixels — THE direct
+   * signal for a drag trail / "weird trail left behind". Non-zero on the LAST
+   * frame before the loop sleeps = a trail is STUCK on screen (re-bake never
+   * fired). Cross-check against {@link visibleCachedTiles} for the ratio.
+   */
+  staleContentTiles: number;
+  /** Cached tiles projecting on-screen this frame — denominator for {@link staleContentTiles}. */
+  visibleCachedTiles: number;
+  // ── phantom-pixel detection (general correctness probe, opt-in) ────────────
+  /**
+   * GENERAL phantom-content count: pixels where a visible cached tile differs from
+   * a FRESH, clean re-bake of the same tile (beyond an AA threshold). Non-zero =
+   * the screen shows content a correct render would NOT produce — a drag/pan TRAIL,
+   * a ghost, stale residue (or, inversely, missing content). Unlike the scene/scale/
+   * content-hash metrics, this compares actual PIXELS, so it catches paint-
+   * correctness bugs invisible to those. Runs only while the phantom-check toggle is
+   * on AND the view is at rest; tiles with ASYNC content (images / text / instances
+   * / effects) are excluded to avoid FOUT/decode false positives. 0 when off — pair
+   * with {@link phantomChecked} to tell "verified clean" from "not checked".
+   */
+  phantomPixels: number;
+  /** `1` if the phantom probe actually RAN this frame (toggle on + at rest), else `0`. */
+  phantomChecked: number;
 }
 
 /**
  * Fixed serialized byte size of the `read_frame_metrics` buffer. MUST match the
  * Rust `FRAME_METRICS_BYTES` constant in `wasm_api.rs`: 15 × u32 (the 14 frame
  * counters + `vramResourceCount`) = 60 bytes, then 6 × f64 VRAM byte figures =
- * 48 bytes ⇒ 108, then 11 × u32 per-pass timing µs (appended after VRAM so the
- * existing offsets stay put) = 44 bytes ⇒ 152, then 1 × u32 `imageUploads` (8e.2)
- * appended at the end ⇒ 156. This read-back is NOT versioned (a fixed layout, no
- * magic byte); the length check below is the drift guard, in lockstep with this
- * constant.
+ * 48 bytes ⇒ 108, then 11 × u32 per-pass timing µs ⇒ 152, then 3 × u32
+ * (`imageUploads` / `blankVisibleTiles` / `blitStretchMilli`) ⇒ 164, then the
+ * bake-together snapshot diagnostics: 1 × f64 `vramSnapshotEst` ⇒ 172 and 3 × u32
+ * counts ⇒ 184, then 5 × u32 ghost / stale-tile detection counters ⇒ 204, then
+ * 2 × u32 content-staleness counters (`staleContentTiles` / `visibleCachedTiles`)
+ * ⇒ 212, then 2 × u32 phantom-pixel counters (`phantomPixels` / `phantomChecked`)
+ * ⇒ 220. Every addition is appended at the END so pre-existing offsets stay put.
+ * NOT versioned (fixed layout); the length check below is the drift guard.
  */
-export const FRAME_METRICS_BYTES = 164;
+export const FRAME_METRICS_BYTES = 220;
+
+/**
+ * The snapshot-diagnostics layout size (everything through `effectNodeCount`).
+ * The ghost / stale-tile detection counters (offsets ≥ 184) are read only when
+ * present, so this reader is compatible with a wasm built before they existed.
+ */
+export const FRAME_METRICS_SNAPSHOT_BYTES = 184;
+
+/**
+ * The ghost / stale-tile layout size (everything through `liveScaleMilli`). The
+ * content-staleness counters (offsets ≥ 204) are read only when present, so this
+ * reader stays compatible with a wasm built before they existed (204-byte
+ * readback) — the new fields default to 0.
+ */
+export const FRAME_METRICS_GHOST_BYTES = 204;
+
+/**
+ * The content-staleness layout size (everything through `visibleCachedTiles`).
+ * The phantom-pixel counters (offsets ≥ 212) are read only when present, so this
+ * reader stays compatible with a wasm built before they existed (212-byte
+ * readback) — `phantomPixels` / `phantomChecked` default to 0.
+ */
+export const FRAME_METRICS_CONTENT_BYTES = 212;
+
+/**
+ * The pre-diagnostics layout size (everything through `blitStretchMilli`). A
+ * buffer at least this long is always parseable; the bake-together snapshot
+ * diagnostics (offsets ≥ 164) are read only when present, so this reader stays
+ * compatible with an older 164-byte wasm readback (new fields default to 0).
+ */
+export const FRAME_METRICS_BASE_BYTES = 164;
 
 /**
  * Decode render-core's `read_frame_metrics` buffer into a typed snapshot.
@@ -165,17 +258,43 @@ export const FRAME_METRICS_BYTES = 164;
  *   144  u32   flushSubmitUs
  *   148  u32   totalFrameUs
  *   152  u32   imageUploads         (GPU (re)uploads this frame, 8e.2)
+ *   156  u32   blankVisibleTiles
+ *   160  u32   blitStretchMilli     (live/bake × 1000; blur proxy)
+ *   ── snapshot-pool diagnostics (bake-together investigation) ──
+ *   164  f64   vramSnapshotEst      (per-element EFFECT-LEAF snapshot bytes)
+ *   172  u32   snapshotLeafCount
+ *   176  u32   snapshotVariantCount
+ *   180  u32   effectNodeCount
+ *   ── ghost / stale-tile detection (bake_scale-mismatch bug) ──
+ *   184  u32   tilesBlitted
+ *   188  u32   staleTilesBlitted    (ghosts on screen this frame)
+ *   192  u32   ghostsPruned
+ *   196  u32   bakeScaleMilli       (bake_scale × 1000)
+ *   200  u32   liveScaleMilli       (viewport.scale × 1000)
+ *   ── content-staleness detection (drag-trail / "ślad" bug) ──
+ *   204  u32   staleContentTiles    (visible tiles whose painted content ≠ live scene)
+ *   208  u32   visibleCachedTiles   (denominator: cached tiles on-screen)
+ *   ── phantom-pixel detection (general correctness probe, opt-in) ──
+ *   212  u32   phantomPixels        (pixels where a cached tile ≠ its clean re-bake)
+ *   216  u32   phantomChecked       (1 if the probe ran this frame, else 0)
  *
- * A buffer shorter than {@link FRAME_METRICS_BYTES} throws — a short read means
- * the wasm export drifted from this parser, which we want to surface loudly.
+ * Length-tolerant by design (append-only readback): a buffer at least
+ * {@link FRAME_METRICS_BASE_BYTES} long is parsed; the bake-together snapshot
+ * diagnostics (offsets ≥ 164) are read only when the buffer carries them, so a
+ * parser paired with an OLDER wasm (164-byte readback) still works — the new
+ * fields default to 0. Only a buffer shorter than the base throws (real drift).
  */
 export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
-  if (buf.byteLength < FRAME_METRICS_BYTES) {
+  if (buf.byteLength < FRAME_METRICS_BASE_BYTES) {
     throw new Error(
-      `frame-metrics buffer too short: got ${buf.byteLength}, need ${FRAME_METRICS_BYTES}`,
+      `frame-metrics buffer too short: got ${buf.byteLength}, need ${FRAME_METRICS_BASE_BYTES}`,
     );
   }
   const view = new DataView(buf);
+  const hasSnapshotDiag = buf.byteLength >= FRAME_METRICS_SNAPSHOT_BYTES;
+  const hasGhostDiag = buf.byteLength >= FRAME_METRICS_GHOST_BYTES;
+  const hasContentDiag = buf.byteLength >= FRAME_METRICS_CONTENT_BYTES;
+  const hasPhantomDiag = buf.byteLength >= FRAME_METRICS_BYTES;
   return {
     frameType: view.getUint32(0, true),
     tilesPainted: view.getUint32(4, true),
@@ -212,5 +331,18 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     imageUploads: view.getUint32(152, true),
     blankVisibleTiles: view.getUint32(156, true),
     blitStretchMilli: view.getUint32(160, true),
+    vramSnapshotEst: hasSnapshotDiag ? view.getFloat64(164, true) : 0,
+    snapshotLeafCount: hasSnapshotDiag ? view.getUint32(172, true) : 0,
+    snapshotVariantCount: hasSnapshotDiag ? view.getUint32(176, true) : 0,
+    effectNodeCount: hasSnapshotDiag ? view.getUint32(180, true) : 0,
+    tilesBlitted: hasGhostDiag ? view.getUint32(184, true) : 0,
+    staleTilesBlitted: hasGhostDiag ? view.getUint32(188, true) : 0,
+    ghostsPruned: hasGhostDiag ? view.getUint32(192, true) : 0,
+    bakeScaleMilli: hasGhostDiag ? view.getUint32(196, true) : 0,
+    liveScaleMilli: hasGhostDiag ? view.getUint32(200, true) : 0,
+    staleContentTiles: hasContentDiag ? view.getUint32(204, true) : 0,
+    visibleCachedTiles: hasContentDiag ? view.getUint32(208, true) : 0,
+    phantomPixels: hasPhantomDiag ? view.getUint32(212, true) : 0,
+    phantomChecked: hasPhantomDiag ? view.getUint32(216, true) : 0,
   };
 }
