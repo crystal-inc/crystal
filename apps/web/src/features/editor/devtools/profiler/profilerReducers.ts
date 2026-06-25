@@ -88,6 +88,9 @@ export const PASS_DESCRIPTORS: readonly PassDescriptor[] = [
   { key: 'blitBackdropUs', label: 'blit_backdrop', color: '#27ae60' },
   { key: 'blitChromeUs', label: 'blit_chrome', color: '#16a085' },
   { key: 'flushSubmitUs', label: 'flush_submit', color: '#f1c40f' },
+  // Opt-in phantom-pixel probe — its own pass so enabling it never inflates
+  // `tile_paint`. 0 (a no-width segment) when the toggle is off.
+  { key: 'phantomUs', label: 'phantom', color: '#e84393' },
   { key: 'delta_apply', label: 'delta_apply', color: '#95a5a6' },
 ] as const;
 

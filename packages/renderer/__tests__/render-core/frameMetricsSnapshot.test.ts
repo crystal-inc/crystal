@@ -5,6 +5,7 @@ import {
   FRAME_METRICS_BASE_BYTES,
   FRAME_METRICS_GHOST_BYTES,
   FRAME_METRICS_CONTENT_BYTES,
+  FRAME_METRICS_PHANTOM_BYTES,
   type FrameMetricsSnapshot,
 } from '../../src/render-core/FrameMetricsSnapshot';
 
@@ -32,7 +33,7 @@ function buildBuffer(
   expect(trailingU32.length).toBe(3);
   expect(tailU32.length).toBe(3);
   // 5 ghost / stale-tile + 2 content-staleness + 2 phantom-pixel counters.
-  expect(tail2U32.length).toBe(9);
+  expect(tail2U32.length).toBe(10);
   const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
   const view = new DataView(buf);
   let o = 0;
@@ -74,7 +75,7 @@ describe('parseFrameMetrics', () => {
       [7, 3, 9],
       // tilesBlitted / staleTilesBlitted / ghostsPruned / bakeScaleMilli / liveScaleMilli
       // / staleContentTiles / visibleCachedTiles / phantomPixels / phantomChecked.
-      [101, 17, 3, 250, 1000, 5, 28, 40000, 1],
+      [101, 17, 3, 250, 1000, 5, 28, 40000, 1, 60000],
     );
 
     const snap = parseFrameMetrics(buf);
@@ -127,6 +128,7 @@ describe('parseFrameMetrics', () => {
       visibleCachedTiles: 28,
       phantomPixels: 40000,
       phantomChecked: 1,
+      phantomUs: 60000,
     };
     expect(snap).toEqual(expected);
   });
@@ -141,7 +143,7 @@ describe('parseFrameMetrics', () => {
       [0, 0, 0],
       0,
       [0, 0, 0],
-      [0, 0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     );
     expect(parseFrameMetrics(buf).vramResourceBytes).toBe(fiveGiB);
   });
@@ -188,5 +190,15 @@ describe('parseFrameMetrics', () => {
     expect(snap.visibleCachedTiles).toBe(28);
     expect(snap.phantomPixels).toBe(0);
     expect(snap.phantomChecked).toBe(0);
+    expect(snap.phantomUs).toBe(0);
+  });
+
+  it('tolerates a phantom-length buffer (older 220-byte wasm), defaulting phantomUs to 0', () => {
+    // Carries the phantom-pixel counters but NOT phantomUs (the probe-timing pass).
+    const view = new DataView(new ArrayBuffer(FRAME_METRICS_PHANTOM_BYTES));
+    view.setUint32(216, 1, true); // phantomChecked — prove the phantom block reads
+    const snap = parseFrameMetrics(view.buffer);
+    expect(snap.phantomChecked).toBe(1);
+    expect(snap.phantomUs).toBe(0);
   });
 });

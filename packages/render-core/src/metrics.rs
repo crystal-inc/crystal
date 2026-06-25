@@ -153,6 +153,13 @@ pub struct FrameMetrics {
     /// rest), else `0`. Distinguishes "checked, found 0" from "not checked", so a
     /// 0 in `phantom_pixels` isn't misread as "verified clean" when it was skipped.
     pub phantom_checked: u32,
+    /// Wall-clock µs spent in the phantom-pixel probe this frame (re-bake every
+    /// visible sync tile + two GPU read-backs per tile). It is REAL main-thread
+    /// work, so it counts toward the per-pass render cost — but as its OWN pass, NOT
+    /// folded into `tile_paint_us` (the probe runs after the tile-paint timer is
+    /// stamped). 0 when the toggle is off. Without this split, enabling the probe
+    /// made `tile_paint_us` balloon (e.g. 76 ms) and read as scene-paint cost.
+    pub phantom_us: u32,
     /// Wall-clock microseconds spent in `apply_deltas` since the last frame
     /// reset. Measured with the injected `Clock` (native `Instant`, wasm
     /// `emscripten_get_now`). Accumulates across every `apply_deltas` between two
@@ -230,6 +237,7 @@ thread_local! {
         visible_cached_tiles: 0,
         phantom_pixels: 0,
         phantom_checked: 0,
+        phantom_us: 0,
         delta_apply_us: 0,
         reindex_us: 0,
         decode_us: 0,
