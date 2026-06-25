@@ -4,12 +4,11 @@
  */
 import { describe, expect, it, beforeEach } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { propagateValueSources, type WorkspaceDoc } from '@repo/workspace';
 import { createNode } from '@repo/engine/nodes';
-import { canBindVariable } from '@repo/engine/variables';
+import { canBindVariable, asPureReference } from '@repo/engine/variables';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { applyVariable } from '@/features/editor/core/operations/variables/apply';
-import { propagateVariableChange } from '@/features/variables/shared/operations/propagation';
+import { applyVariable } from '@/features/editor/core/operations/values/apply';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { DIMENSION_CASES } from '@engine-test/variables/_dimensionCases';
 
@@ -74,7 +73,7 @@ describe('applyVariable — sizing/color parity', () => {
       type: 'sizing',
       value: { type: 'sizing', source: '240' },
     });
-    propagateVariableChange(doc, new Set(['size.lg']));
+    propagateValueSources(doc, new Set(['size.lg']));
 
     expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(240);
   });
@@ -87,8 +86,8 @@ describe('applyVariable — sizing/color parity', () => {
     applyVariable(rect.id, { name: 'size.lg', type: 'sizing' }, { variableStore: doc.variableStore });
 
     const stored = page.sceneGraph.getNode(rect.id);
-    const bindings = stored?.components.variableBindings?.bindings;
-    expect(Object.values(bindings ?? {}).some((b) => b.variablePath === 'size.lg')).toBe(true);
+    const sources = stored?.components.valueSources?.sources;
+    expect(Object.values(sources ?? {}).some((s) => asPureReference(s.source) === 'size.lg')).toBe(true);
   });
 
   // Probe: which variable types can the width-picker show?
@@ -143,8 +142,8 @@ describe('applyVariable — sizing/color parity', () => {
     const stored = page.sceneGraph.getNode(rect.id);
     expect(stored?.components.transform.width).toBe(120);
     expect(stored?.components.transform.height).toBe(120);
-    const bindings = stored?.components.variableBindings?.bindings ?? {};
-    expect(bindings['transform:width']?.variablePath).toBe('size.lg');
-    expect(bindings['transform:height']?.variablePath).toBe('size.lg');
+    const sources = stored?.components.valueSources?.sources ?? {};
+    expect(asPureReference(sources['transform:width']?.source ?? '')).toBe('size.lg');
+    expect(asPureReference(sources['transform:height']?.source ?? '')).toBe('size.lg');
   });
 });

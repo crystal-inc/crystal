@@ -16,6 +16,30 @@ export type {
   ClearBindingInput,
   NodeLockInput,
   ConvertNodeTypeInput,
+  RemoveNodeInput,
+  ReorderChildrenInput,
+  UpdateComponentInput,
+  CollectionKind,
+  InsertCollectionItemInput,
+  UpdateCollectionItemInput,
+  RemoveCollectionItemInput,
+  SetTextContentInput,
+  MoveSelectionInput,
+  RenameSelectionInput,
+  AlignSelectionInput,
+  DistributeSelectionInput,
+  DuplicateNodesInput,
+  ApplyTextMarkInput,
+  ApplyParagraphAttrInput,
+  ApplyListKindInput,
+  WrapVariantInComponentSetInput,
+  CreateVariableSetInput,
+  SetVariableInput,
+  RemoveVariableInput,
+  RenameVariableInput,
+  CreateVariableCollectionInput,
+  AddVariableModeInput,
+  SetActiveVariableModeInput,
 } from './types';
 export { applyOpToLocalScene } from './applyOpToLocalScene';
 export { insertNodeForest, type InsertNodeForestOptions } from './insertNodeForest';
@@ -25,3 +49,8 @@ export {
   type CreateImportedWorkspaceOptions,
   type CreateImportedWorkspaceResult,
 } from './createImportedWorkspace';
+export {
+  propagateValueSources,
+  propagateAllValueSources,
+  renameVariableWithConsumers,
+} from './values';

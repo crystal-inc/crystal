@@ -36,6 +36,7 @@
     "test:watch": "vitest --watch"
   },
   "devDependencies": {
+    "@fast-check/vitest": "catalog:testing",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@testing-library/dom": "catalog:testing",
@@ -50,6 +51,7 @@
     "vitest": "catalog:testing"
   },
   "dependencies": {
+    "@floating-ui/react": "^0.27.19",
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
     "clsx": "^2.1.1",

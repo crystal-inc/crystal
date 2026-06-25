@@ -11,11 +11,17 @@ export type { NodeId };
  * `{ transform: { x: 50 } }` to update a single field. The type mirrors that
  * behaviour by allowing `Partial<NodeComponents[K]>` per slot for object
  * components (every component is currently an object).
+ *
+ * `NonNullable` strips the `undefined` that OPTIONAL components carry in
+ * `NodeComponents` (e.g. `text?: TextComponent`). Without it the
+ * `extends object` check fails for `TextComponent | undefined` and the slot
+ * collapses to the full component, rejecting valid single-field patches like
+ * `{ text: { doc } }`.
  */
 export type LocalSceneComponentPatch = {
-  [K in keyof NodeComponents]?: NodeComponents[K] extends object
-    ? Partial<NodeComponents[K]>
-    : NodeComponents[K];
+  [K in keyof NodeComponents]?: NonNullable<NodeComponents[K]> extends object
+    ? Partial<NonNullable<NodeComponents[K]>>
+    : NonNullable<NodeComponents[K]>;
 };
 
 export interface LocalSceneChildEntry {
@@ -150,22 +156,23 @@ export class LocalScene {
    * Throws ONLY when a non-null parent is unknown to BOTH the overlay and the
    * committed scene — a typo guard, not a ghost-vs-real restriction.
    */
-  reparent(id: NodeId, ghostParentId: NodeId | null, index?: string): void {
-    if (ghostParentId !== null) {
-      const parentIsGhost = this.ghosts.has(ghostParentId);
-      if (!parentIsGhost && this.mainScene.getNode(ghostParentId) === undefined) {
-        throw new Error(`LocalScene.reparent: unknown ghost parent '${ghostParentId}'`);
-      }
+  reparent(id: NodeId, parentId: NodeId | null, index?: string): void {
+    const parentKnown =
+      parentId === null ||
+      this.ghosts.has(parentId) ||
+      this.mainScene.getNode(parentId) !== undefined;
+    if (!parentKnown) {
+      throw new Error(`LocalScene.reparent: unknown parent '${parentId}'`);
     }
     const existingGhost = this.ghosts.get(id);
     if (existingGhost) {
       // Ghost source — re-add with the new parent. addNode handles the
       // stored-ref update + last-write-wins on the index entry.
-      this.addNode(existingGhost, ghostParentId, index);
+      this.addNode(existingGhost, parentId, index);
       return;
     }
     if (this.mainScene.getNode(id) === undefined) return; // unknown id → no-op
-    this.reparents.set(id, ghostParentId);
+    this.reparents.set(id, parentId);
     if (index !== undefined) this.indices.set(id, index);
     this.notify();
   }

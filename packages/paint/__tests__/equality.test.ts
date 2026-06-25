@@ -5,6 +5,7 @@ import type { Stroke } from '../src/types/stroke';
 import type {
   AngularGradientPaint,
   DiamondGradientPaint,
+  ImagePaint,
   LinearGradientPaint,
   RadialGradientPaint,
   SolidPaint,
@@ -108,6 +109,15 @@ describe('equalPaint', () => {
     };
     expect(equalPaint(diamond, { ...diamond })).toBe(true);
     expect(equalPaint(diamond, { ...diamond, radius: { x: 0.5, y: 1 } })).toBe(false);
+  });
+
+  it('compares image paints by hash + scaleMode', () => {
+    const image: ImagePaint = { type: 'image', imageHash: 'abc', scaleMode: 'fill' };
+    expect(equalPaint(image, { ...image })).toBe(true);
+    expect(equalPaint(image, { ...image, imageHash: 'def' })).toBe(false);
+    expect(equalPaint(image, { ...image, scaleMode: 'crop' })).toBe(false);
+    // Cross-kind: an image never equals a solid/gradient.
+    expect(equalPaint(image, solidRed)).toBe(false);
   });
 });
 

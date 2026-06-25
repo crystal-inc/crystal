@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { VariableMode, ModeSetConfig } from '@repo/engine/variables';
-import { useOrderedSets, type SetStatus } from '../../shared/hooks';
+import { useOrderedSets, type SetStatus } from '@/features/editor/core/variables';
 import { STATUS_CYCLE, STATUS_ICON } from '../../shared/constants';
 import { buildSetsTree } from '../../shared/setsTree';
 

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useSceneStore, useSceneNode } from '@/features/editor/core/stores/scene';
-import { useVariableCollections, useVariableModes } from './useVariables';
+import { useVariableCollections, useVariableModes } from '@/features/editor/core/variables';
 import type { VariableMode, VariableCollection } from '@repo/engine/variables';
 
 interface ModeOverridesResult {

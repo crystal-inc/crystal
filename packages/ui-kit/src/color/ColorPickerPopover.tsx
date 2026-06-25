@@ -1,6 +1,7 @@
-import { useCallback, useRef, useEffect, type ReactNode } from 'react';
-import { Portal } from '../overlays/Portal';
-import { rgbaToHsva, hsvaToRgba, type Paint, type HSVA, type GradientPaint, type ColorStop } from '@repo/paint';
+import { useCallback, type ReactNode } from 'react';
+import { cn } from '../utils/cn';
+import { FloatingPortal, useOverlay } from '../overlays';
+import { rgbaToHsva, hsvaToRgba, type Paint, type RGBA, type HSVA, type GradientPaint, type ColorStop } from '@repo/paint';
 import { SegmentedControl } from '../inputs/SegmentedControl';
 import { SaturationBrightnessArea } from './SaturationBrightnessArea';
 import { HueSlider } from './HueSlider';
@@ -8,7 +9,22 @@ import { AlphaSlider } from './AlphaSlider';
 import { ColorInputs } from './ColorInputs';
 import { GradientPanel } from './GradientPanel';
 
-type PaintTab = Paint['type'];
+// Image paints aren't editable here; they're routed through the solid editor as
+// a non-destructive fallback (the live image renders on canvas, not in this UI).
+type PaintTab = Exclude<Paint['type'], 'image'>;
+
+const WHITE: RGBA = { r: 1, g: 1, b: 1, a: 1 };
+
+/**
+ * Extract a representative color from any paint for the solid editor: a solid's
+ * color, a gradient's first stop, else white (image paints have no editable
+ * color in this picker).
+ */
+function representativeColor(paint: Paint): RGBA {
+  if (paint.type === 'solid') return paint.color;
+  if (paint.type === 'image') return WHITE;
+  return paint.stops[0]?.color ?? WHITE;
+}
 
 const TABS: { value: PaintTab; label: string }[] = [
   { value: 'solid', label: 'Solid' },
@@ -26,16 +42,27 @@ interface ColorPickerPopoverProps {
   anchorRect: DOMRect;
   solidOnly?: boolean;
   extraTabs?: ReactNode;
+  /**
+   * Optional "Advanced" disclosure rendered at the very bottom of the popover,
+   * visually separated by a thin top border (only when present). Purely a
+   * presentational slot — the picker renders whatever the consumer hands it and
+   * holds no advanced-section logic itself.
+   */
+  advanced?: ReactNode;
+  /**
+   * Extra classes for the popover container. Defaults to `z-50`; pass a higher
+   * z-index (e.g. `z-[1001]`) when the popover opens above another stacked
+   * overlay (the variable-picker's z-999 outside-click catcher would otherwise
+   * occlude it). Purely presentational.
+   */
+  className?: string;
 }
 
 function paintToDefaultGradient(
   paint: Paint,
   type: GradientPaint['type'],
 ): GradientPaint {
-  const baseColor =
-    paint.type === 'solid'
-      ? paint.color
-      : (paint.stops[0]?.color ?? { r: 1, g: 1, b: 1, a: 1 });
+  const baseColor = representativeColor(paint);
   const stops: ColorStop[] = [
     { position: 0, color: baseColor },
     { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
@@ -70,41 +97,26 @@ export function ColorPickerPopover({
   anchorRect,
   solidOnly,
   extraTabs,
+  advanced,
+  className,
 }: ColorPickerPopoverProps) {
-  const popoverRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    // Delay adding the outside-click handler to avoid the opening click closing it immediately
-    let frameId = requestAnimationFrame(() => {
-      frameId = 0;
-      document.addEventListener('pointerdown', handleClick);
-    });
-    function handleClick(e: MouseEvent) {
-      if (popoverRef.current && !popoverRef.current.contains(e.target as Node))
-        onClose();
-    }
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      if (frameId) cancelAnimationFrame(frameId);
-      document.removeEventListener('pointerdown', handleClick);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [onClose]);
+  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+    open: true,
+    onOpenChange: (o) => {
+      if (!o) onClose();
+    },
+    anchor: anchorRect,
+    placement: 'left-start',
+    role: 'dialog',
+  });
 
   const handleTabChange = useCallback(
     (tab: PaintTab) => {
       if (tab === 'solid') {
-        const color =
-          paint.type === 'solid'
-            ? paint.color
-            : (paint.stops[0]?.color ?? { r: 1, g: 1, b: 1, a: 1 });
-        onChange({ type: 'solid', color }, opacity);
+        onChange({ type: 'solid', color: representativeColor(paint) }, opacity);
       } else {
         const gradientPaint =
-          paint.type !== 'solid' && paint.type === tab
+          paint.type !== 'solid' && paint.type !== 'image' && paint.type === tab
             ? paint
             : paintToDefaultGradient(paint, tab);
         onChange(gradientPaint, opacity);
@@ -113,10 +125,9 @@ export function ColorPickerPopover({
     [paint, opacity, onChange],
   );
 
-  const solidHsva: HSVA =
-    paint.type === 'solid'
-      ? rgbaToHsva(paint.color)
-      : rgbaToHsva({ r: 1, g: 1, b: 1, a: 1 });
+  const solidHsva: HSVA = rgbaToHsva(
+    paint.type === 'solid' ? paint.color : WHITE,
+  );
 
   const handleSolidChange = useCallback(
     (hsva: HSVA) => {
@@ -132,29 +143,18 @@ export function ColorPickerPopover({
     [opacity, onChange],
   );
 
-  const popoverWidth = 288;
-  const popoverHeight = 420;
-  const left = Math.max(
-    8,
-    Math.min(
-      anchorRect.left - popoverWidth - 40,
-      window.innerWidth - popoverWidth - 8,
-    ),
-  );
-  const top = Math.max(
-    8,
-    Math.min(anchorRect.top, window.innerHeight - popoverHeight - 8),
-  );
-
   return (
-    <Portal>
+    <FloatingPortal>
       <div
-        ref={popoverRef}
-        className='fixed z-50 w-72 rounded-2xl p-3 flex flex-col gap-2'
+        ref={setFloating}
+        className={cn(
+          'w-72 rounded-2xl p-3 flex flex-col gap-2 overflow-y-auto',
+          // Default stacking; a caller passes a higher z to clear another overlay.
+          className ?? 'z-50',
+        )}
         style={
           {
-            left,
-            top,
+            ...floatingStyles,
             background: 'var(--panel-bg)',
             backdropFilter: 'blur(12px) saturate(150%)',
             WebkitBackdropFilter: 'blur(12px) saturate(150%)',
@@ -163,10 +163,11 @@ export function ColorPickerPopover({
           } as React.CSSProperties
         }
         onPointerDown={(e) => e.stopPropagation()}
+        {...getFloatingProps()}
       >
         {!solidOnly && (
           <SegmentedControl<PaintTab>
-            value={paint.type}
+            value={paint.type === 'image' ? 'solid' : paint.type}
             onChange={handleTabChange}
             options={TABS.map(({ value, label }) => ({
               value,
@@ -175,7 +176,7 @@ export function ColorPickerPopover({
           />
         )}
 
-        {solidOnly || paint.type === 'solid' ? (
+        {solidOnly || paint.type === 'solid' || paint.type === 'image' ? (
           <div className='flex flex-col gap-2'>
             <SaturationBrightnessArea
               hsva={solidHsva}
@@ -190,7 +191,13 @@ export function ColorPickerPopover({
         )}
 
         {extraTabs}
+
+        {advanced && (
+          <div className="border-t border-[var(--panel-border)] pt-2">
+            {advanced}
+          </div>
+        )}
       </div>
-    </Portal>
+    </FloatingPortal>
   );
 }

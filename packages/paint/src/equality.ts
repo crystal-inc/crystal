@@ -7,6 +7,7 @@ import type {
   RadialGradientPaint,
   AngularGradientPaint,
   DiamondGradientPaint,
+  ImagePaint,
 } from './types/paint';
 import type { Fill } from './types/fill';
 import type { Stroke } from './types/stroke';
@@ -70,6 +71,10 @@ export function equalPaint(a: Paint, b: Paint): boolean {
         equalPoint(a.radius, bb.radius) &&
         equalStops(a.stops, bb.stops)
       );
+    }
+    case 'image': {
+      const bb = b as ImagePaint;
+      return a.imageHash === bb.imageHash && a.scaleMode === bb.scaleMode;
     }
   }
 }

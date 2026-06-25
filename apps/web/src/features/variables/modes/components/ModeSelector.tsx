@@ -1,12 +1,12 @@
-import { useState, useRef } from 'react';
+import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import {
   useVariableModes,
   useVariableCollections,
   useActiveVariableModes,
   useVariableActions,
-} from '../../shared/hooks';
-import { useClickOutside } from '@repo/shared/react';
+} from '@/features/editor/core/variables';
+import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { ManageModesModal } from './ManageModesModal';
 
 export function ModeSelector() {
@@ -17,8 +17,15 @@ export function ModeSelector() {
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
-  const wrapperRef = useRef<HTMLDivElement>(null);
-  useClickOutside(wrapperRef, () => setDropdownOpen(false), dropdownOpen);
+  const [triggerEl, setTriggerEl] = useState<HTMLButtonElement | null>(null);
+
+  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+    open: dropdownOpen,
+    onOpenChange: (o) => { if (!o) setDropdownOpen(false); },
+    anchor: triggerEl,
+    placement: 'bottom-end',
+    role: 'listbox',
+  });
 
   if (collections.size === 0) {
     return (
@@ -45,8 +52,9 @@ export function ModeSelector() {
 
   return (
     <>
-      <div ref={wrapperRef} className="relative">
+      <div className="relative">
         <button
+          ref={setTriggerEl}
           type="button"
           className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] text-[var(--foreground)] bg-[var(--panel-input-bg)] hover:bg-[var(--surface-hover)] transition-colors"
           onClick={() => setDropdownOpen((v) => !v)}
@@ -56,7 +64,8 @@ export function ModeSelector() {
         </button>
 
         {dropdownOpen && (
-          <div className="absolute right-0 top-full mt-1 w-48 rounded-lg bg-[var(--glass-bg)] border border-[var(--glass-border)] shadow-lg backdrop-blur-[var(--glass-blur)] z-10 py-1">
+          <FloatingPortal>
+          <div ref={setFloating} {...getFloatingProps()} style={floatingStyles} className="w-48 rounded-lg bg-[var(--glass-bg)] border border-[var(--glass-border)] shadow-lg backdrop-blur-[var(--glass-blur)] z-10 py-1">
             {[...collections.values()].map((collection) => (
               <div key={collection.id}>
                 <div className="px-3 pt-2 pb-1 text-[10px] font-medium text-[var(--foreground-muted)]">
@@ -109,6 +118,7 @@ export function ModeSelector() {
               </button>
             </div>
           </div>
+          </FloatingPortal>
         )}
       </div>
 

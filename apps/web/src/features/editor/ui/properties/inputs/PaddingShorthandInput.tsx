@@ -14,7 +14,7 @@ import {
 } from '@repo/ui-kit/inputs/parseCssShorthand';
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import type { LayoutConfig } from '@repo/engine/layout';
-import { useBaseFontSize } from '@/features/variables/shared/hooks';
+import { useBaseFontSize } from '@/features/editor/core/variables';
 
 interface PaddingShorthandInputProps {
   layout: LayoutConfig;

@@ -1,9 +1,9 @@
-import { useState, useRef } from 'react';
+import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useEffects } from '../hooks/useEffects';
 import { Properties } from '../index';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import { useClickOutside } from '@repo/shared/react';
+import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import type { Effect } from '@repo/paint';
 import { EffectRow, EFFECT_LABELS } from './EffectRow';
 
@@ -13,8 +13,16 @@ const EFFECT_TYPES: Effect['type'][] = ['dropShadow', 'innerShadow', 'blur', 'ba
 export function EffectsInputs({ ids }: { ids: readonly string[] }) {
   const { effects, addEffect, removeEffect, updateEffect } = useEffects(ids);
   const [showPicker, setShowPicker] = useState(false);
-  const pickerRef = useRef<HTMLDivElement>(null);
-  useClickOutside(pickerRef, () => setShowPicker(false), showPicker);
+  const [triggerEl, setTriggerEl] = useState<HTMLDivElement | null>(null);
+
+  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+    open: showPicker,
+    onOpenChange: (o) => { if (!o) setShowPicker(false); },
+    anchor: triggerEl,
+    placement: 'bottom-end',
+    role: 'menu',
+  });
+
   const nodeId = ids.length === 1 ? ids[0] : '';
 
   return (
@@ -22,25 +30,29 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
       label="Effects"
       action={
         ids.length >= 1 ? (
-          <div className="relative" ref={pickerRef}>
+          <div className="relative" ref={setTriggerEl}>
             <IconButton icon={Plus} variant="compact" size={10} onClick={() => setShowPicker((v) => !v)} />
             {showPicker && (
-              <div
-                className="absolute right-0 top-5 z-50 rounded shadow-lg py-1 min-w-[140px]"
-                style={{ background: 'var(--panel-bg)', border: '0.5px solid var(--panel-separator)' }}
-              >
-                {EFFECT_TYPES.map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => { addEffect(type); setShowPicker(false); }}
-                    className="w-full text-left px-3 py-1.5 text-[11px] text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
-                    style={{ background: 'transparent' }}
-                  >
-                    {EFFECT_LABELS[type]}
-                  </button>
-                ))}
-              </div>
+              <FloatingPortal>
+                <div
+                  ref={setFloating}
+                  {...getFloatingProps()}
+                  className="z-50 rounded shadow-lg py-1 min-w-[140px]"
+                  style={{ ...floatingStyles, background: 'var(--panel-bg)', border: '0.5px solid var(--panel-separator)' }}
+                >
+                  {EFFECT_TYPES.map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => { addEffect(type); setShowPicker(false); }}
+                      className="w-full text-left px-3 py-1.5 text-[11px] text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
+                      style={{ background: 'transparent' }}
+                    >
+                      {EFFECT_LABELS[type]}
+                    </button>
+                  ))}
+                </div>
+              </FloatingPortal>
             )}
           </div>
         ) : null

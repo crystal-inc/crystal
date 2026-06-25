@@ -5,7 +5,8 @@ export interface UnitValue {
   unit: Unit;
 }
 
-const UNIT_REGEX = /^(-?\d+(?:\.\d+)?)(px|rem|em|%)?$/;
+// Accept leading-dot decimals (`.5`, `-.25rem`) alongside the usual `5` / `5.5`.
+const UNIT_REGEX = /^(-?(?:\d+(?:\.\d+)?|\.\d+))(px|rem|em|%)?$/;
 
 /**
  * Parse a string or number into a UnitValue.

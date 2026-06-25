@@ -1,7 +1,7 @@
 import type { AnyVariableValue, VariableType } from '@repo/engine/variables';
-import { VariableAutocomplete } from '@/features/variables/shared/components/VariableAutocomplete';
-import { useSyncedText } from '@/features/variables/shared/hooks';
-import { variableValueToSourceText } from '@/features/variables/shared/domain/format';
+import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
+import { useSyncedText } from '@/features/editor/core/values/hooks';
+import { variableValueToSourceText } from '@/features/editor/core/values/resolve/format';
 
 /** All numeric-resolving types -- shown as autocomplete suggestions in number inputs. */
 const NUMERIC_TYPES: VariableType[] = ['number', 'dimension', 'opacity', 'fontWeight'];
@@ -24,7 +24,7 @@ export function TextValueInput({
   excludePath,
   numeric = false,
 }: TextValueInputProps) {
-  const { text, setText, focusedRef } = useSyncedText(variableValueToSourceText(value));
+  const { text, setText, setEditing } = useSyncedText(variableValueToSourceText(value));
   const effectiveType = variableType ?? (numeric ? 'number' : 'string');
 
   function handleCommit(committed: string) {
@@ -41,17 +41,17 @@ export function TextValueInput({
   }
 
   return (
-    <VariableAutocomplete
+    <ValueSourceInput
       text={text}
       onTextChange={(t) => {
-        focusedRef.current = true;
+        setEditing(true);
         setText(t);
         if (!numeric) {
           onChange({ ...value, source: t } as AnyVariableValue);
         }
       }}
       onCommit={(t) => {
-        focusedRef.current = false;
+        setEditing(false);
         handleCommit(t);
       }}
       compatibleTypes={numeric ? NUMERIC_TYPES : undefined}

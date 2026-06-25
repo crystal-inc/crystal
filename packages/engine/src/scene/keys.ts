@@ -98,7 +98,7 @@ export const EFFECTS = 'effects';
 
 // --- Variable bindings / mode overrides ---
 
-export const BINDINGS = 'bindings';
+export const VALUE_SOURCES = 'valueSources';
 export const MODE_OVERRIDES = 'modeOverrides';
 
 // --- Helpers ---
@@ -125,7 +125,7 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'component',
   'componentSet',
   'instance',
-  'variableBindings',
+  'valueSources',
   'variableModeOverrides',
   'layoutChild',
 ];
@@ -142,7 +142,7 @@ export function componentPrefixOf(key: string): keyof NodeComponents | null {
   if (key === EFFECTS) return 'effects';
   if (key === POINTS) return 'points';
   if (key === PATH) return 'path';
-  if (key === BINDINGS) return 'variableBindings';
+  if (key === VALUE_SOURCES) return 'valueSources';
   if (key === MODE_OVERRIDES) return 'variableModeOverrides';
   if (key === CORNER_RADIUS) return 'cornerRadius';
   if (key === LAYOUT_CHILD) return 'layoutChild';

@@ -10,7 +10,7 @@ Shared React component library for the editor. Purely presentational — data in
 src/
 ├── utils/
 │   └── cn.ts                   — clsx wrapper
-├── hooks/                      — useAnchorPosition, useDraftEditor (draft + commit-on-Enter/blur + cancel-on-Escape + parse-error machinery)
+├── hooks/                      — useDraftEditor (draft + commit-on-Enter/blur + cancel-on-Escape + parse-error machinery)
 ├── icons/                      — inline SVG icons (beyond lucide)
 ├── buttons/
 │   └── IconButton.tsx          — variant-aware icon button
@@ -31,9 +31,13 @@ src/
 │   ├── Row.tsx                 — labeled row primitive
 │   ├── Section.tsx             — collapsible section
 │   └── PropertyGrid.tsx
-├── overlays/
-│   ├── Portal.tsx              — react-dom createPortal wrapper
-│   └── context-menu/           — portal-based menus with hover-delayed Sub/SubTrigger/SubContent submenus + edge-flip + arrow-key nav
+├── overlays/                   — Floating-UI-backed overlay subsystem (positioning + dismiss + drag-bounds)
+│   ├── floating.ts             — the ONLY @floating-ui/react import; curated re-export (single dependency boundary)
+│   ├── useOverlay.ts           — useFloating + useDismiss + useRole composition (anchor: element | DOMRect | point)
+│   ├── overlayMiddleware.ts    — shared preset: offset+flip+shift+size (fits any anchored overlay to the viewport)
+│   ├── constants.ts            — OVERLAY_VIEWPORT_PADDING, MAX_OFFSCREEN_RATIO
+│   ├── drag/                   — clampOffscreen (pure) + useDragBounds + DragBounds (keep a free-dragged modal ≥20% on screen)
+│   └── context-menu/           — Floating-UI nested menu (FloatingTree + useListNavigation + useHover/safePolygon); Sub/SubTrigger/SubContent compound
 ├── color/                      — full color picker system
 │   ├── ColorPickerPopover.tsx  — top-level entry (tabbed solid/gradient picker)
 │   ├── ColorSwatch.tsx
@@ -113,11 +117,40 @@ Generic controller for text inputs that need to validate before committing. Mirr
 
 ### Context-menu submenus
 
-`ContextMenu.Sub` / `Sub.Trigger` / `Sub.Content` render nested menus through a portal with edge-flipping (auto-positions left when right edge is clipped). Hover-delayed open (150 ms), arrow-key navigation (`→` opens, `←` / `Esc` closes). Submenus are render-only — state lives in the `useContextMenu` hook above them.
+`ContextMenu.Sub` / `Sub.Trigger` / `Sub.Content` render nested menus on Floating UI's nested-menu pattern (`FloatingTree` + per-level `FloatingNode`): submenus portal to the body and flip/shift to stay in the viewport, open on `safePolygon`-aware hover or `→`, close on `←` / `Esc`, with `useListNavigation` roving-tabindex keyboard nav. One submenu branch is open at a time (the tree collapses siblings). The public compound API is unchanged; the old hand-rolled `useContextMenu` state hook is gone.
 
 ### Dialogs & popovers
 
-`Dialog` and `Popover` render through portals with their own `IntersectionObserver`-based repositioning. `Popover` accepts an anchor rect; `ColorPickerPopover` computes one from the click target. Both `Glass` and `Dialog` accept an `opacity` prop for when the surface needs to sit lighter on top of busy content (variable manager dialog uses `opacity={0.92}`).
+`Dialog` and `Popover` render through `FloatingPortal` and position via the overlay subsystem (Floating UI `autoUpdate` + the `overlayMiddleware` preset). `Popover` accepts an `HTMLElement` or `DOMRect` anchor; `ColorPickerPopover` passes a rect from the click target. The draggable `Dialog` variant is a non-modal movable panel (drag-bounds via `useDragBounds`); centered dialogs are modal. Both `Glass` and `Dialog` accept an `opacity` prop for when the surface needs to sit lighter on top of busy content (variable manager dialog uses `opacity={0.92}`).
+
+## Overlay subsystem (`@repo/ui-kit/overlays`)
+
+All anchored overlays (popovers, menus, dropdowns, autocompletes) and draggable
+modals run on **Floating UI** through one subsystem. `@repo/ui-kit` is the SOLE
+owner of `@floating-ui/react` — `overlays/floating.ts` is the only file that
+imports it (a curated re-export), so the positioning engine has a single swap
+point. Consumers (ui-kit components AND apps/web features) import from
+`@repo/ui-kit/overlays`, NEVER `@floating-ui/react` directly.
+
+Three exposure levels:
+
+1. **Ready-made components** — `Popover`, `ContextMenu`, `Dialog`,
+   `ColorPickerPopover`. The 90% case.
+2. **`useOverlay({ open, onOpenChange, anchor, placement, role, dismiss })`** —
+   composition of `useFloating` + the `overlayMiddleware` preset (offset/flip/
+   shift/**size** → caps height to the viewport, so a tall popover scrolls
+   instead of overflowing) + `useDismiss` + `useRole`. `anchor` accepts an
+   `HTMLElement | DOMRect | { x, y }`. Returns `setFloating` (a callback ref —
+   spread `ref={setFloating}`), `floatingStyles`, `context`, `getFloatingProps`.
+3. **Curated primitives** (`floating.ts`) — `useFloating`, `useListNavigation`,
+   `useHover`/`safePolygon`, `FloatingPortal`, `FloatingFocusManager`,
+   `FloatingTree`, the middleware, etc. — for bespoke composition.
+
+**Drag bounds** (Floating UI only does anchored positioning): `clampOffscreen`
+(pure) + `useDragBounds({ targetRef, handleSelector, active })` keep a
+free-dragged modal at least `1 - MAX_OFFSCREEN_RATIO` (20%) on screen, and
+re-clamp on resize / re-show so a modal can never be lost off-screen. `Dialog`'s
+draggable variant uses it.
 
 ## Design rules
 

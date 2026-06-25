@@ -1,7 +1,5 @@
-import { useCallback, useRef } from 'react';
-import { useKeyDown } from '@repo/shared/react';
-import { createPortal } from 'react-dom';
 import { Search } from 'lucide-react';
+import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import type { BindingTarget, VariableType } from '@repo/engine/variables';
 import { usePickerFilter } from '../hooks/usePickerFilter';
 import { PickerVariableList } from './PickerVariableList';
@@ -23,33 +21,31 @@ export function VariablePicker({
   onDetach,
   onClose,
 }: VariablePickerProps) {
-  const ref = useRef<HTMLDivElement>(null);
   const { groups, search, setSearch } = usePickerFilter(target);
 
-  useKeyDown(useCallback((e: KeyboardEvent) => {
-    if (e.key === 'Escape') onClose();
-  }, [onClose]));
+  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+    open: true,
+    onOpenChange: (o) => {
+      if (!o) onClose();
+    },
+    anchor: anchorRect,
+    placement: 'bottom-start',
+    role: 'menu',
+  });
 
-  const left = Math.max(8, anchorRect.left - 240 - 12);
-  const top = Math.max(8, Math.min(anchorRect.top, window.innerHeight - 300));
-
-  return createPortal(
-    <>
-      {/* Invisible overlay to catch outside clicks */}
-      <div className="fixed inset-0 z-[999]" onPointerDown={onClose} />
-
+  return (
+    <FloatingPortal>
       <div
-        ref={ref}
-        className="fixed z-[1000] w-[240px] rounded-lg overflow-hidden"
+        ref={setFloating}
+        className="z-[1000] w-[240px] rounded-lg overflow-hidden"
         style={{
-          left,
-          top,
+          ...floatingStyles,
           background: 'var(--panel-bg)',
           border: '1px solid var(--panel-border)',
           boxShadow: 'var(--panel-shadow)',
           backdropFilter: 'blur(20px)',
         }}
-        onPointerDown={(e) => e.stopPropagation()}
+        {...getFloatingProps()}
       >
         {/* Search */}
         <div className="flex items-center gap-2 px-3 py-2 border-b border-[var(--panel-separator)]">
@@ -77,7 +73,6 @@ export function VariablePicker({
           </button>
         )}
       </div>
-    </>,
-    document.body,
+    </FloatingPortal>
   );
 }

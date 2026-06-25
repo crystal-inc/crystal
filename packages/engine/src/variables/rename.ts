@@ -1,9 +1,9 @@
 /**
  * Pure helpers for renaming a variable and rewriting references to it. The
  * `VariableStore.renameVariable` method only moves the entry within its set —
- * rewriting references across other variables and node bindings lives in the
- * consumer layer (e.g. `apps/web/.../renameConsumers.ts`) because it needs to
- * wrap the whole rewrite in a single labeled undo transaction.
+ * rewriting references across other variables and node value sources lives in
+ * the consumer layer (e.g. `apps/web/.../renameConsumers.ts`) because it needs
+ * to wrap the whole rewrite in a single labeled undo transaction.
  */
 
 import type { AnyVariableValue } from './types';
@@ -18,7 +18,7 @@ export interface RemapReport {
   newPath: string;
   /** Dot-paths of variables whose Token was rewritten. */
   variablesUpdated: string[];
-  /** Node IDs whose `variableBindings` component was rewritten. */
+  /** Node IDs whose `valueSources` component was rewritten. */
   nodesUpdated: string[];
   /** True when newPath already existed in the same set — rename is aborted. */
   conflict: boolean;
