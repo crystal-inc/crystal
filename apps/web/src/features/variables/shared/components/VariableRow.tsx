@@ -25,7 +25,10 @@ import { buildApplyMenu, type ApplyMenuNode } from './buildApplyMenu';
 interface VariableRowProps {
   path: string;
   variable: Variable;
-  onEdit?: () => void;
+  /** Carries the originating click event (when available) so the caller can
+   *  anchor the edit modal at the row's screen rect. The context-menu "Edit"
+   *  path fires it with no event — the caller falls back to a centered modal. */
+  onEdit?: (e?: React.MouseEvent) => void;
   onDelete?: (path: string) => void;
   /** Optional left-click handler — fired only when there's no canvas
    *  selection (selection mode click-to-apply takes precedence). The Picker
@@ -257,7 +260,7 @@ export function VariableRow({
             <ContextMenu.Separator />
           </>
         )}
-        {onEdit && <ContextMenu.Item onSelect={onEdit}>Edit&hellip;</ContextMenu.Item>}
+        {onEdit && <ContextMenu.Item onSelect={() => onEdit()}>Edit&hellip;</ContextMenu.Item>}
         {onDelete && (
           <>
             {onEdit && <ContextMenu.Separator />}

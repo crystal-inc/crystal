@@ -80,8 +80,9 @@ function ExpandedContent() {
   const {
     editingPath,
     creatingType,
-    setEditingPath,
-    setCreatingType,
+    anchor,
+    startCreate,
+    startEdit,
     handleCloseEdit,
     handleDeleteVariable,
     handleRenameGroup,
@@ -263,8 +264,8 @@ function ExpandedContent() {
               </div>
               <VariableList
                 setId={activeSetId}
-                onEditVariable={setEditingPath}
-                onCreateVariable={setCreatingType}
+                onEditVariable={startEdit}
+                onCreateVariable={startCreate}
                 onDeleteVariable={handleDeleteVariable}
                 onRenameGroup={handleRenameGroup}
                 onDuplicateGroup={handleDuplicateGroup}
@@ -285,6 +286,7 @@ function ExpandedContent() {
           editPath={editingPath}
           defaultType={creatingType}
           onClose={handleCloseEdit}
+          anchor={anchor ?? undefined}
         />
       )}
 

@@ -13,9 +13,15 @@ import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
  * can reuse the SAME dialog for adjacent destructive actions (e.g. delete-all-
  * unused) instead of mounting a second one; render `confirmDialog` once.
  */
+/** Trigger-relative point the edit/create modal opens near. Null → centered. */
+type ModalAnchor = { x: number; y: number } | null;
+
 export function useVariableListActions(activeSetId: string | null) {
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [creatingType, setCreatingType] = useState<VariableType | null>(null);
+  // Where the modal should open. Set alongside the path/type by the start
+  // helpers so the modal anchors near whatever trigger opened it.
+  const [anchor, setAnchor] = useState<ModalAnchor>(null);
 
   const {
     removeVariable,
@@ -26,9 +32,24 @@ export function useVariableListActions(activeSetId: string | null) {
 
   const { confirm, element: confirmDialog } = useConfirmDialog();
 
+  // Open the CREATE modal for `type`, anchored near the trigger (if provided).
+  const startCreate = useCallback((type: VariableType, at?: ModalAnchor) => {
+    setEditingPath(null);
+    setCreatingType(type);
+    setAnchor(at ?? null);
+  }, []);
+
+  // Open the EDIT modal for `path`, anchored near the trigger (if provided).
+  const startEdit = useCallback((path: string, at?: ModalAnchor) => {
+    setCreatingType(null);
+    setEditingPath(path);
+    setAnchor(at ?? null);
+  }, []);
+
   const handleCloseEdit = useCallback(() => {
     setEditingPath(null);
     setCreatingType(null);
+    setAnchor(null);
   }, []);
 
   const handleDeleteVariable = useCallback(
@@ -80,8 +101,9 @@ export function useVariableListActions(activeSetId: string | null) {
   return {
     editingPath,
     creatingType,
-    setEditingPath,
-    setCreatingType,
+    anchor,
+    startCreate,
+    startEdit,
     handleCloseEdit,
     handleDeleteVariable,
     handleRenameGroup,

@@ -39,8 +39,9 @@ export function VariablesPanel() {
   const {
     editingPath,
     creatingType,
-    setEditingPath,
-    setCreatingType,
+    anchor,
+    startCreate,
+    startEdit,
     handleCloseEdit,
     handleDeleteVariable,
     handleRenameGroup,
@@ -62,7 +63,10 @@ export function VariablesPanel() {
 
         <button
           type="button"
-          onClick={() => setCreatingType('color')}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            startCreate('color', { x: r.right + 8, y: r.top });
+          }}
           className="flex items-center gap-1 h-6 px-2 rounded-md text-[10px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
         >
           <Plus size={12} />
@@ -117,8 +121,8 @@ export function VariablesPanel() {
       {/* Body — the shared list, simple view (non-empty type groups only). */}
       <VariableList
         setId={activeSetId}
-        onEditVariable={setEditingPath}
-        onCreateVariable={setCreatingType}
+        onEditVariable={startEdit}
+        onCreateVariable={startCreate}
         onDeleteVariable={handleDeleteVariable}
         onRenameGroup={handleRenameGroup}
         onDuplicateGroup={handleDuplicateGroup}
@@ -132,6 +136,7 @@ export function VariablesPanel() {
           editPath={editingPath}
           defaultType={creatingType}
           onClose={handleCloseEdit}
+          anchor={anchor ?? undefined}
         />
       )}
 

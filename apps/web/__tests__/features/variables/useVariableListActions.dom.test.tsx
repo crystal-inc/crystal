@@ -40,8 +40,8 @@ function Harness({ activeSetId }: { activeSetId: string | null }) {
   const {
     editingPath,
     creatingType,
-    setEditingPath,
-    setCreatingType,
+    startEdit,
+    startCreate,
     handleCloseEdit,
     handleDeleteVariable,
     handleRenameGroup,
@@ -66,10 +66,10 @@ function Harness({ activeSetId }: { activeSetId: string | null }) {
       <button type="button" onClick={() => handleDeleteGroup('color')}>
         Trigger delete group
       </button>
-      <button type="button" onClick={() => setEditingPath('color.brand')}>
+      <button type="button" onClick={() => startEdit('color.brand')}>
         Edit brand
       </button>
-      <button type="button" onClick={() => setCreatingType('color')}>
+      <button type="button" onClick={() => startCreate('color')}>
         Create color
       </button>
       <button type="button" onClick={handleCloseEdit}>
