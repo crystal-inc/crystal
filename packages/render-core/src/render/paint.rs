@@ -163,6 +163,28 @@ fn bump_save_layer_count(n: u32) {
     crate::metrics::bump_save_layers(n);
 }
 
+/// Tally one painted node into the per-frame `PaintBreakdown` by its `Kind` — the
+/// "what made this tile-paint expensive" attribution. Called once per node that
+/// paints its body into a tile (so per-(node, tile), matching the cost).
+fn bump_paint_kind(kind: &Kind) {
+    crate::metrics::with_paint(|p| {
+        let c = match kind {
+            Kind::Rect => &mut p.rect,
+            Kind::Frame => &mut p.frame,
+            Kind::Ellipse => &mut p.ellipse,
+            Kind::Line => &mut p.line,
+            Kind::Arrow => &mut p.arrow,
+            Kind::Path => &mut p.path,
+            Kind::Slice => &mut p.slice,
+            Kind::Section => &mut p.section,
+            Kind::Image => &mut p.image,
+            Kind::Instance => &mut p.instance,
+            Kind::Text => &mut p.text,
+        };
+        *c = c.saturating_add(1);
+    });
+}
+
 /// Push one tracked `save_layer` carrying `paint` (the telemetry counterpart of
 /// a bare `canvas.save_layer`) — the D2 alpha-flatten and D4 container-blend
 /// layers go through here so they're counted. Returns nothing; the caller pairs
@@ -600,6 +622,17 @@ fn draw_shape_fills(
         paint.set_blend_mode(skia_blend(fill.blend_mode));
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
         canvas.draw_path(&path, &paint);
+        // PAINT BREAKDOWN: a flattened gradient paints as a solid (its first stop),
+        // so it costs like a solid — attribute it as solid when `flatten_gradients`.
+        let is_gradient = !flatten_gradients
+            && !matches!(fill.paint, crate::scene::paint_data::Paint::Solid { .. });
+        crate::metrics::with_paint(|p| {
+            if is_gradient {
+                p.gradient_fills = p.gradient_fills.saturating_add(1);
+            } else {
+                p.solid_fills = p.solid_fills.saturating_add(1);
+            }
+        });
     }
 }
 
@@ -825,6 +858,9 @@ fn paint_subtree(
         push_layer_blurs(canvas, s)
     };
     bump_save_layer_count(blur_layers as u32);
+    crate::metrics::with_paint(|p| {
+        p.blur_layers = p.blur_layers.saturating_add(blur_layers as u32)
+    });
     // METRICS (8d.1): the layer-blur `save_layer`s are NOT counted as effect
     // re-bakes — `effect_rebakes` now counts actual snapshot bakes in the
     // effect-leaf cache pre-pass (`engine::bake_effect_leaves`), and a layer blur
@@ -860,6 +896,8 @@ fn paint_subtree(
     let is_backdrop = is_backdrop_node(s);
 
     if intersects && !is_backdrop {
+        // PAINT BREAKDOWN: this node paints its body into this tile — tally its kind.
+        bump_paint_kind(&s.kind);
         if matches!(s.kind, Kind::Slice) {
             // SLICE (B.6): a dedicated marker pass INSTEAD of fills/strokes —
             // the dashed outline is an internal painting rule (the wire sends
@@ -904,6 +942,9 @@ fn paint_subtree(
                         s.corner_smoothing,
                         body_opacity,
                     );
+                    crate::metrics::with_paint(|p| {
+                        p.image_draws = p.image_draws.saturating_add(1)
+                    });
                 }
             }
             // INSTANCE (C.7, §14.5): an instance node paints its active variant's
@@ -1022,6 +1063,7 @@ fn paint_subtree(
     if clips {
         if let Some(path) = silhouette(s, &eff) {
             canvas.clip_path(&path, skia_safe::ClipOp::Intersect, true);
+            crate::metrics::with_paint(|p| p.clips = p.clips.saturating_add(1));
         }
     }
 

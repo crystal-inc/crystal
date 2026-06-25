@@ -862,6 +862,8 @@ pub fn paint_text(
             let block_top = y + v_offset + cached.block_offsets[i];
             draw_list_prefix(canvas, fonts, prefix, x + prefix.x, block_top);
         }
+        // PAINT BREAKDOWN: one glyph run (laid-out paragraph) blitted.
+        crate::metrics::with_paint(|p| p.glyph_runs = p.glyph_runs.saturating_add(1));
         para.paint(
             canvas,
             (x + cached.x_origins[i], y + v_offset + cached.block_offsets[i]),

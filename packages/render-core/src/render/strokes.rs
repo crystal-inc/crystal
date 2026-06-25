@@ -119,6 +119,8 @@ pub fn draw_shape_strokes_dashed(
         .iter()
         .filter(|s| s.visible && s.width > 0.0)
     {
+        // PAINT BREAKDOWN: one stroke pass drawn.
+        crate::metrics::with_paint(|p| p.strokes = p.strokes.saturating_add(1));
         let blend = skia_blend(stroke.blend_mode);
         let mut paint =
             skia_paint(&stroke.paint, stroke.opacity, eff.w, eff.h, flatten_gradients, anti_alias);

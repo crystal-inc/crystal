@@ -597,8 +597,29 @@ pub extern "C" fn saved_layer_count() -> u32 {
 //   212  u32   phantom_pixels          (pixels where a cached tile ≠ its clean re-bake = trail/ghost)
 //   216  u32   phantom_checked         (1 if the probe ran this frame, else 0)
 //   220  u32   phantom_us              (µs in the phantom probe — its OWN pass, NOT folded into tile_paint)
+//   ── paint breakdown (per-kind + per-op draw tally, drill-down attribution), appended at END ──
+//   224  u32   paint.rect              ┐ per-KIND shapes painted this frame
+//   228  u32   paint.frame             │
+//   232  u32   paint.ellipse           │
+//   236  u32   paint.line              │
+//   240  u32   paint.arrow             │
+//   244  u32   paint.path              │
+//   248  u32   paint.slice             │
+//   252  u32   paint.section           │
+//   256  u32   paint.image             │
+//   260  u32   paint.instance          │
+//   264  u32   paint.text              ┘
+//   268  u32   paint.solid_fills       ┐ per-OP draw operations this frame
+//   272  u32   paint.gradient_fills    │
+//   276  u32   paint.strokes           │
+//   280  u32   paint.glyph_runs        │
+//   284  u32   paint.image_draws       │
+//   288  u32   paint.clips             │
+//   292  u32   paint.drop_shadows      │
+//   296  u32   paint.inner_shadows     │
+//   300  u32   paint.blur_layers       ┘
 //   ───
-//   224  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
+//   304  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
 
 /// Fixed serialized size of the `read_frame_metrics` buffer (see the layout
 /// table above). 15 leading `u32` (the FrameMetrics-derived block +
@@ -609,9 +630,10 @@ pub extern "C" fn saved_layer_count() -> u32 {
 /// 184, then 5 `u32` ghost / stale-tile detection counters ⇒ 204, then 2 `u32`
 /// content-staleness counters (`stale_content_tiles` / `visible_cached_tiles`) ⇒
 /// 212, then 2 `u32` phantom-pixel counters (`phantom_pixels` / `phantom_checked`)
-/// ⇒ 220, then 1 `u32` `phantom_us` (the probe's own timing pass) ⇒ 224. Every
-/// addition is appended at the END so pre-existing offsets stay put.
-const FRAME_METRICS_BYTES: usize = 224;
+/// ⇒ 220, then 1 `u32` `phantom_us` (the probe's own timing pass) ⇒ 224, then the
+/// 20 `u32` paint-breakdown counters (11 per-kind + 9 per-op draw tally) ⇒ 304.
+/// Every addition is appended at the END so pre-existing offsets stay put.
+const FRAME_METRICS_BYTES: usize = 304;
 
 /// Static return buffer for `read_frame_metrics`. Safe because the core is
 /// single-threaded (one main thread, one render): JS reads the bytes
@@ -734,6 +756,30 @@ pub extern "C" fn read_frame_metrics() -> *const u8 {
     put_u32(buf, m.phantom_pixels);
     put_u32(buf, m.phantom_checked);
     put_u32(buf, m.phantom_us);
+    // PAINT BREAKDOWN (per-kind + per-op draw tally), appended at the END so every
+    // pre-existing offset stays put. 11 per-kind shape counts, then 9 per-op draw
+    // counts — the drill-down attribution behind a profiler spike. From `m.paint`.
+    let pb = &m.paint;
+    put_u32(buf, pb.rect);
+    put_u32(buf, pb.frame);
+    put_u32(buf, pb.ellipse);
+    put_u32(buf, pb.line);
+    put_u32(buf, pb.arrow);
+    put_u32(buf, pb.path);
+    put_u32(buf, pb.slice);
+    put_u32(buf, pb.section);
+    put_u32(buf, pb.image);
+    put_u32(buf, pb.instance);
+    put_u32(buf, pb.text);
+    put_u32(buf, pb.solid_fills);
+    put_u32(buf, pb.gradient_fills);
+    put_u32(buf, pb.strokes);
+    put_u32(buf, pb.glyph_runs);
+    put_u32(buf, pb.image_draws);
+    put_u32(buf, pb.clips);
+    put_u32(buf, pb.drop_shadows);
+    put_u32(buf, pb.inner_shadows);
+    put_u32(buf, pb.blur_layers);
     debug_assert_eq!(o, FRAME_METRICS_BYTES);
 
     // SAFETY: single-threaded; the static outlives the call, JS reads

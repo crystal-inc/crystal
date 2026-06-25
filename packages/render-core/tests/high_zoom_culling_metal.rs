@@ -573,6 +573,42 @@ fn phantom_probe_cost_is_attributed_to_phantom_not_tile_paint() {
     );
 }
 
+/// PAINT BREAKDOWN — the per-frame attribution that explains a tile-paint spike.
+/// A deterministic scene (3 solid rects, each inside tile (0,0) so each is painted
+/// exactly once) must populate the breakdown: rect=3, solid_fills=3, and every other
+/// kind/op counter 0 (no gradients / strokes / text / images / shadows). Drives the
+/// instrumentation at every draw site.
+#[test]
+fn paint_breakdown_counts_kinds_and_ops() {
+    let Some(mut state) = fresh_state() else {
+        eprintln!("paint-breakdown: no system-default Metal device — skipping");
+        return;
+    };
+    let mask = SECTION_BIT_FILLS;
+    let mut scene = bulk_header(3);
+    write_upsert(&mut scene, &core_bytes(1, 0, KIND_RECT, 20.0, 20.0, 40.0, 40.0, mask), &fills_section(RED));
+    write_upsert(&mut scene, &core_bytes(2, 0, KIND_RECT, 120.0, 120.0, 40.0, 40.0, mask), &fills_section(BLUE));
+    write_upsert(&mut scene, &core_bytes(3, 0, KIND_RECT, 250.0, 250.0, 40.0, 40.0, mask), &fills_section(GREEN));
+    state.apply_deltas(&scene);
+    // 512² viewport → only tile (0,0) is visible; all three rects live inside it.
+    state.set_viewport(0.0, 0.0, 1.0, 512.0, 512.0, 1.0);
+    // ONE render bakes tile (0,0) (cold) → the breakdown reflects that bake. A second
+    // render would re-use the cached tile (paints nothing → breakdown 0).
+    render(&mut state);
+
+    let p = frame_metrics().paint;
+    assert_eq!(p.rect, 3, "3 rects painted into tile (0,0); got {}", p.rect);
+    assert_eq!(p.solid_fills, 3, "3 solid fills drawn; got {}", p.solid_fills);
+    assert_eq!(p.gradient_fills, 0, "no gradients; got {}", p.gradient_fills);
+    assert_eq!(p.strokes, 0, "no strokes; got {}", p.strokes);
+    assert_eq!(p.text, 0, "no text nodes; got {}", p.text);
+    assert_eq!(p.glyph_runs, 0, "no glyph runs; got {}", p.glyph_runs);
+    assert_eq!(p.ellipse, 0, "no ellipses; got {}", p.ellipse);
+    assert_eq!(p.image, 0, "no images; got {}", p.image);
+    assert_eq!(p.instance, 0, "no instances; got {}", p.instance);
+    assert_eq!(p.drop_shadows, 0, "no drop shadows; got {}", p.drop_shadows);
+}
+
 /// MOTION LEAVES NO SMUDGE — the general "moving things never leaves a trail"
 /// regression. Drives a multi-rect scene through a SEQUENCE of real motions (node
 /// drag, node resize, viewport pan, a second drag, then commit) and after each one

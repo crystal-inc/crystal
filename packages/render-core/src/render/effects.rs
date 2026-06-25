@@ -260,6 +260,8 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
         canvas.translate(effect.offset);
         canvas.draw_path(&path, &paint);
         canvas.restore();
+        // PAINT BREAKDOWN: one drop-shadow filter pass drawn.
+        crate::metrics::with_paint(|p| p.drop_shadows = p.drop_shadows.saturating_add(1));
         // METRICS (8d.1): no longer bumped here. `effect_rebakes` now counts ACTUAL
         // snapshot re-BAKES in the effect-leaf cache pre-pass (`engine::bake_effect_
         // leaves`), not every live filter build. A leaf painted live here is either
@@ -355,6 +357,8 @@ pub fn draw_inner_shadows(
         paint.set_anti_alias(true);
         paint.set_image_filter(filter);
         canvas.draw_path(&path, &paint);
+        // PAINT BREAKDOWN: one inner-shadow filter pass drawn.
+        crate::metrics::with_paint(|p| p.inner_shadows = p.inner_shadows.saturating_add(1));
         // METRICS (8d.1): no longer bumped here — see the drop-shadow note above.
         // `effect_rebakes` counts actual snapshot re-bakes, not live filter builds.
     }
