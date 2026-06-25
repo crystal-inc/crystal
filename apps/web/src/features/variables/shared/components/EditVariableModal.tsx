@@ -14,7 +14,7 @@ import {
 import { useVariableSet, useVariableActions } from '@/features/editor/core/variables';
 import { useUsageCount } from '../hooks';
 import { SCOPES_BY_TYPE } from '../constants';
-import { clampAnchorToViewport } from '../../manager/managerModalAnchor';
+import { clampAnchorToViewport } from '../modalAnchor';
 import { ValueInputSwitch } from './ValueInputSwitch';
 
 /** Modal footprint — mirrors `w-[360px]` on the Dialog; height is a generous

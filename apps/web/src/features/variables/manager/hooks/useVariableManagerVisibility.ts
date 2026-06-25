@@ -1,5 +1,5 @@
 import { useState, useCallback, createContext, use } from 'react';
-import { clampAnchorToViewport, MANAGER_MODAL_MARGIN } from '../managerModalAnchor';
+import { anchorFromTriggerRect, clampAnchorToViewport } from '../../shared/modalAnchor';
 
 interface ManagerVisibility {
   open: boolean;
@@ -36,7 +36,7 @@ export function useVariableManagerVisibilityValue(): ManagerVisibility {
     // stays on-screen — a right-edge pop-out would otherwise push it off.
     setAnchor(
       clampAnchorToViewport(
-        { x: rect.right + MANAGER_MODAL_MARGIN, y: rect.top },
+        anchorFromTriggerRect(rect),
         { width: window.innerWidth, height: window.innerHeight },
       ),
     );

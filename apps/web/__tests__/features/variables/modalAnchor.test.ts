@@ -9,13 +9,35 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  anchorFromTriggerRect,
   clampAnchorToViewport,
   MANAGER_MODAL_W,
   MANAGER_MODAL_H,
-  MANAGER_MODAL_MARGIN,
-} from '@/features/variables/manager/managerModalAnchor';
+  ANCHOR_MARGIN,
+} from '@/features/variables/shared/modalAnchor';
 
 const viewport = { width: 1440, height: 900 };
+
+/** Minimal DOMRect-shaped stub (only the fields `anchorFromTriggerRect` reads). */
+function rect(partial: { right: number; top: number }): DOMRect {
+  return { right: partial.right, top: partial.top } as DOMRect;
+}
+
+describe('anchorFromTriggerRect', () => {
+  it('anchors just to the right of the trigger top edge (default margin)', () => {
+    expect(anchorFromTriggerRect(rect({ right: 100, top: 40 }))).toEqual({
+      x: 100 + ANCHOR_MARGIN,
+      y: 40,
+    });
+  });
+
+  it('honors a custom margin', () => {
+    expect(anchorFromTriggerRect(rect({ right: 100, top: 40 }), 20)).toEqual({
+      x: 120,
+      y: 40,
+    });
+  });
+});
 
 describe('manager modal dimension constants', () => {
   // Drift guard: these MUST match the literal `w-[560px] h-[480px]` Tailwind
@@ -41,9 +63,9 @@ describe('clampAnchorToViewport', () => {
     const anchor = clampAnchorToViewport({ x: 1408, y: 120 }, viewport);
 
     expect(anchor.x + MANAGER_MODAL_W).toBeLessThanOrEqual(
-      viewport.width - MANAGER_MODAL_MARGIN,
+      viewport.width - ANCHOR_MARGIN,
     );
-    expect(anchor.x).toBe(viewport.width - MANAGER_MODAL_W - MANAGER_MODAL_MARGIN);
+    expect(anchor.x).toBe(viewport.width - MANAGER_MODAL_W - ANCHOR_MARGIN);
     // y was already fine.
     expect(anchor.y).toBe(120);
   });
@@ -54,19 +76,19 @@ describe('clampAnchorToViewport', () => {
       viewport,
     );
 
-    expect(anchor.x).toBeGreaterThanOrEqual(MANAGER_MODAL_MARGIN);
+    expect(anchor.x).toBeGreaterThanOrEqual(ANCHOR_MARGIN);
     expect(anchor.x + MANAGER_MODAL_W).toBeLessThanOrEqual(
-      viewport.width - MANAGER_MODAL_MARGIN,
+      viewport.width - ANCHOR_MARGIN,
     );
-    expect(anchor.y).toBeGreaterThanOrEqual(MANAGER_MODAL_MARGIN);
+    expect(anchor.y).toBeGreaterThanOrEqual(ANCHOR_MARGIN);
     expect(anchor.y + MANAGER_MODAL_H).toBeLessThanOrEqual(
-      viewport.height - MANAGER_MODAL_MARGIN,
+      viewport.height - ANCHOR_MARGIN,
     );
   });
 
   it('clamps a negative/off-top-left anchor up to the margin', () => {
     const anchor = clampAnchorToViewport({ x: -50, y: -30 }, viewport);
-    expect(anchor).toEqual({ x: MANAGER_MODAL_MARGIN, y: MANAGER_MODAL_MARGIN });
+    expect(anchor).toEqual({ x: ANCHOR_MARGIN, y: ANCHOR_MARGIN });
   });
 
   it('pins the origin to the margin when the modal is larger than the viewport', () => {
@@ -74,6 +96,6 @@ describe('clampAnchorToViewport', () => {
     // margin (never NaN, never a negative max flipping the clamp).
     const tiny = { width: 300, height: 200 };
     const anchor = clampAnchorToViewport({ x: 250, y: 180 }, tiny);
-    expect(anchor).toEqual({ x: MANAGER_MODAL_MARGIN, y: MANAGER_MODAL_MARGIN });
+    expect(anchor).toEqual({ x: ANCHOR_MARGIN, y: ANCHOR_MARGIN });
   });
 });
