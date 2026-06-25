@@ -39,6 +39,23 @@ function seedSet(doc: WorkspaceDoc) {
   } satisfies Variable);
 }
 
+/**
+ * Seeds the first set (so the panel has a token to list) AND a SECOND set with
+ * its own token, so the progressive `Set:` selector is exercised. Returns the
+ * second set's id via the module-level `secondSetId`.
+ */
+let secondSetId = '';
+function seedTwoSets(doc: WorkspaceDoc) {
+  seedSet(doc);
+  secondSetId = 'set-secondary';
+  doc.variableStore.addSet({ id: secondSetId, name: 'Theme', variables: {} });
+  doc.variableStore.setVariable(secondSetId, 'color.accent', {
+    name: 'color.accent',
+    type: 'color',
+    value: { type: 'color', source: '#00ff00ff' },
+  } satisfies Variable);
+}
+
 /** Exposes the visibility `open` flag so the pop-out toggle is observable. */
 function VisibilityProbe() {
   const { open } = useVariableManagerVisibility();
@@ -57,6 +74,10 @@ function Harness() {
 
 function renderPanel() {
   return renderWithDoc(<Harness />, { setup: seedSet });
+}
+
+function renderTwoSetsPanel() {
+  return renderWithDoc(<Harness />, { setup: seedTwoSets });
 }
 
 describe('VariablesPanel — simple inline shell', () => {
@@ -115,6 +136,33 @@ describe('VariablesPanel — simple inline shell', () => {
     // preselected — no specialize chips for a leaf type.
     expect(await screen.findByText('New Variable')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Spacing' })).toBeNull();
+  });
+
+  it('with a single set, no "Set" selector is shown (auto-uses it)', async () => {
+    await renderPanel();
+
+    // The token still lists from the lone set …
+    expect(screen.getByRole('button', { name: /^brand/ })).toBeTruthy();
+    // … but the clean single-set view exposes no labeled set selector.
+    expect(screen.queryByLabelText('Set')).toBeNull();
+  });
+
+  it('with >1 set, a labeled "Set" selector appears and switching it changes the listed tokens', async () => {
+    const { user } = await renderTwoSetsPanel();
+
+    // First set is selected by default → its token lists, the other does not.
+    expect(screen.getByRole('button', { name: /^brand/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^accent/ })).toBeNull();
+
+    // The labeled selector is present once there's more than one set.
+    const selector = screen.getByLabelText('Set') as HTMLSelectElement;
+    expect(selector).toBeTruthy();
+
+    // Choosing the second set re-lists that set's tokens.
+    await user.selectOptions(selector, secondSetId);
+
+    expect(await screen.findByRole('button', { name: /^accent/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^brand/ })).toBeNull();
   });
 
   it('pop-out toggles the advanced manager visibility', async () => {
