@@ -87,6 +87,24 @@ describe('canBindVariable', () => {
   it('string variable can bind to text content', () => {
     expect(canBindVariable(makeVar('string'), { kind: 'text', field: 'content' })).toBe(true);
   });
+
+  // General number is hierarchy-aware: binds to any numeric slot
+  it('number variable binds broadly to every numeric slot', () => {
+    expect(canBindVariable(makeVar('number'), { kind: 'transform', field: 'width' })).toBe(true);    // sizing
+    expect(canBindVariable(makeVar('number'), { kind: 'transform', field: 'x' })).toBe(true);        // spacing
+    expect(canBindVariable(makeVar('number'), { kind: 'cornerRadius', field: 'all' })).toBe(true);   // borderRadius
+    expect(canBindVariable(makeVar('number'), { kind: 'text', field: 'fontSize' })).toBe(true);      // fontSize
+    expect(canBindVariable(makeVar('number'), { kind: 'appearance', field: 'opacity' })).toBe(true); // opacity
+    expect(canBindVariable(makeVar('number'), { kind: 'transform', field: 'rotation' })).toBe(true); // number
+  });
+  it('number variable does NOT bind to non-numeric slots', () => {
+    expect(canBindVariable(makeVar('number'), { kind: 'fill', fillKey: 'f1', field: 'paint' })).toBe(false); // color
+    expect(canBindVariable(makeVar('number'), { kind: 'appearance-visibility' })).toBe(false);              // boolean
+  });
+  it('specific dimension subtypes never widen across siblings', () => {
+    expect(canBindVariable(makeVar('sizing'), { kind: 'transform', field: 'x' })).toBe(false);     // spacing slot
+    expect(canBindVariable(makeVar('spacing'), { kind: 'transform', field: 'width' })).toBe(false); // sizing slot
+  });
 });
 
 describe('expectedTypeForTarget — dimension subtypes', () => {
