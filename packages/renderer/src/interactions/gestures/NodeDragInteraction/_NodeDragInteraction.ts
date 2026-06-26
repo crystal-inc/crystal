@@ -366,9 +366,15 @@ export class NodeDragInteraction implements CanvasInteraction {
     const graph = state.getGraph();
     const reparented = finalParentId !== originalParentId;
     const transformChanged = [...overrides].some(([id, ov]) => {
-      const t = graph.getNode(id)?.components.transform;
+      const node = graph.getNode(id);
+      const t = node?.components.transform;
       if (!t) return true; // node gone — let the commit path handle it
-      return (ov.x !== undefined && ov.x !== t.x) || (ov.y !== undefined && ov.y !== t.y);
+      // Override x/y are WORLD; compare against the node's WORLD position
+      // (committed-parent offset + local). A pure click leaves the world position
+      // unchanged → no commit. (Only the same-parent case matters here; a reparent
+      // already set `reparented` above.)
+      const off = getParentWorldOffset(graph, node.parentId);
+      return (ov.x !== undefined && ov.x !== t.x + off.x) || (ov.y !== undefined && ov.y !== t.y + off.y);
     });
     if (!reparented && !reorderIntent && !transformChanged) {
       // Pure select / no-op gesture: release the lock + clear overlays (presence,
@@ -388,11 +394,17 @@ export class NodeDragInteraction implements CanvasInteraction {
         if (finalParentId !== originalParentId) {
           state.moveNode(nodeId, finalParentId);
         }
-        // 2. Write final transforms (local to each node's now-committed parent).
+        // 2. Write final transforms. Override x/y are WORLD; convert to LOCAL
+        //    relative to each node's now-committed parent. The primary was
+        //    reparented in step 1, so every node's current `parentId` IS its final
+        //    parent — subtract that parent's world offset.
         for (const [id, override] of overrides) {
+          const node = graph.getNode(id);
+          if (!node) continue;
+          const off = getParentWorldOffset(graph, node.parentId);
           const partial: Partial<{ x: number; y: number }> = {};
-          if (override.x !== undefined) partial.x = override.x;
-          if (override.y !== undefined) partial.y = override.y;
+          if (override.x !== undefined) partial.x = override.x - off.x;
+          if (override.y !== undefined) partial.y = override.y - off.y;
           if (partial.x !== undefined || partial.y !== undefined) {
             state.updateComponent(id, 'transform', partial);
           }
@@ -556,6 +568,15 @@ export class NodeDragInteraction implements CanvasInteraction {
     } else {
       // Reparent claim to a frame OR to root (null) — both supported by
       // LocalScene. Preview-only; the real moveNode waits for commit.
+      //
+      // The overlay is SHARED: the AI-preview consumer disables it on every
+      // selection change as a soft-dismiss, and selecting-to-drag IS a selection
+      // change — so by the time we get here the overlay is usually disabled and
+      // our claim would be inert (every reader, incl. `getEffectiveParentId`, is
+      // gated on `enabled`, so the body would render under the COMMITTED parent
+      // with a preview-parent-local override → a constant frame-offset jump). As
+      // the active gesture we own the overlay, so re-enable it for our claim.
+      this.context.localScene.setEnabled(true);
       this.context.localScene.reparent(ms.nodeId, parentId);
     }
     ms.previewParentId = parentId;
@@ -577,10 +598,11 @@ export class NodeDragInteraction implements CanvasInteraction {
   }
 
   /**
-   * Build the per-node translation overrides for the current target position.
-   * Primary node: LOCAL to its effective (preview) parent. Secondary nodes:
-   * LOCAL to their own committed parent (they never reparent). Returns a map
-   * consumed by both `publishPresence` and the pointerup commit.
+   * Build the per-node WORLD-space translation overrides for the current target
+   * position (see {@link NodeTransformOverride} — x/y are world, not parent-local).
+   * The body backends convert world → their own local frame; chrome reads it
+   * verbatim. Consumed by both `publishPresence` and the pointerup commit (which
+   * converts back to local relative to the FINAL parent before writing the graph).
    */
   private collectOverrides(): Map<string, NodeTransformOverride> {
     const overrides = new Map<string, NodeTransformOverride>();
@@ -589,35 +611,27 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     const graph = this.context.state.getGraph();
 
-    // Primary — local to the preview parent (the LocalScene reparent target).
-    const primaryOffset = getParentWorldOffset(graph, ms.previewParentId);
-    overrides.set(ms.nodeId, {
-      x: ms.lastTargetX - primaryOffset.x,
-      y: ms.lastTargetY - primaryOffset.y,
-    });
+    // Primary — the WORLD target. Unambiguous across the preview-reparent: the
+    // body lives under the preview parent while the graph still says the committed
+    // one, but world position doesn't depend on which parent owns the node.
+    overrides.set(ms.nodeId, { x: ms.lastTargetX, y: ms.lastTargetY });
 
-    // Secondary selected nodes track the primary's corrected delta. They never
-    // reparent; each override is local to that node's committed parent.
+    // Secondary selected nodes track the primary's world delta (they never reparent).
     const correctedDx = ms.lastTargetX - ms.nodeStartWorldX;
     const correctedDy = ms.lastTargetY - ms.nodeStartWorldY;
     for (const [id, startWorld] of this.multiSelect.getStartPositions()) {
+      overrides.set(id, { x: startWorld.x + correctedDx, y: startWorld.y + correctedDy });
+    }
+
+    // Displaced-sibling reflow during an auto-layout reorder drag: resolved flow
+    // positions are LOCAL to the reorder parent, so lift them to WORLD (+ parent
+    // offset) to match the override contract. They never overwrite the dragged
+    // node (excluded when built).
+    for (const [id, pos] of ms.siblingReflow) {
       const node = graph.getNode(id);
       if (!node) continue;
       const offset = getParentWorldOffset(graph, node.parentId);
-      overrides.set(id, {
-        x: startWorld.x + correctedDx - offset.x,
-        y: startWorld.y + correctedDy - offset.y,
-      });
-    }
-
-    // Displaced-sibling reflow during an auto-layout reorder drag. These are the
-    // resolved flow positions (LOCAL to the reorder parent) of every
-    // participating child except the dragged node — they shift to open a gap
-    // under the cursor. They never overwrite the dragged node (excluded when
-    // built) and would only collide with a multi-selected sibling, which the
-    // reorder fast path doesn't drive (single primary), so a plain set is safe.
-    for (const [id, pos] of ms.siblingReflow) {
-      overrides.set(id, { x: pos.x, y: pos.y });
+      overrides.set(id, { x: pos.x + offset.x, y: pos.y + offset.y });
     }
     return overrides;
   }

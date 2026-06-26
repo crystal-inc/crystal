@@ -1,6 +1,7 @@
 // packages/renderer/src/rendering/NodeSyncRenderer.ts
 import { Container, type Application } from 'pixi.js';
 import { hasComponent, type BaseNode, type NodeComponents } from '@repo/engine/nodes';
+import { getParentWorldOffset } from '@repo/engine/geometry';
 import type { EngineContext } from '../core/EnginePlugin';
 import type { GestureKind, NodeTransformOverride } from '../core/PresenceProvider';
 import { BaseRenderer } from './RenderingLayer';
@@ -459,13 +460,29 @@ export class NodeSyncRenderer extends BaseRenderer {
 
   private applyOverride(node: BaseNode, override: NodeTransformOverride): BaseNode {
     const t = node.components.transform;
+    // Override x/y are WORLD. This node's PIXI container is parented under its
+    // EFFECTIVE parent (see `expectedParentContainer` — the LocalScene reparent
+    // target during a drag, else the committed parent), so the node's LOCAL
+    // transform within that container is `world − effectiveParentOffset`. For
+    // non-reparenting gestures (resize/rotate/scale) effective == committed, so
+    // this is the plain world→parent-local conversion.
+    let x = t.x;
+    let y = t.y;
+    if (override.x !== undefined || override.y !== undefined) {
+      const graph = this.context.state.getGraph();
+      const effectiveParentId =
+        this.context.localScene.getEffectiveParentId(node.id) ?? node.parentId;
+      const off = getParentWorldOffset(graph, effectiveParentId);
+      if (override.x !== undefined) x = override.x - off.x;
+      if (override.y !== undefined) y = override.y - off.y;
+    }
     const merged: BaseNode = {
       ...node,
       components: {
         ...node.components,
         transform: {
-          x: override.x ?? t.x,
-          y: override.y ?? t.y,
+          x,
+          y,
           width: override.width ?? t.width,
           height: override.height ?? t.height,
           rotation: override.rotation ?? t.rotation,

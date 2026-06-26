@@ -7,7 +7,7 @@ import { RenderScheduler } from '../core/RenderScheduler';
 import { KeyboardEmitter } from '../core/KeyboardEmitter';
 import { SystemLayer } from '../systems/SystemLayer';
 import { InteractionLayer } from '../interactions/InteractionLayer';
-import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
+import { WorldTransformCache, SpatialIndex, getParentWorldOffset } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { FULL_DETAIL } from '../core/lod';
 import { DeltaSerializerV2 } from './DeltaSerializerV2';
@@ -463,6 +463,14 @@ export class RenderCoreCanvasEngine {
         if (!node) return undefined;
         const t = node.components.transform;
         return { x: t.x, y: t.y, width: t.width, height: t.height, rotation: t.rotation };
+      },
+      // Committed parent's world offset — the bridge subtracts it to re-anchor the
+      // WORLD override into the committed-local frame render-core draws in (the core
+      // never reparents mid-gesture; the body stays under its committed parent).
+      (id) => {
+        const node = graph.getNode(id);
+        if (!node) return { x: 0, y: 0 };
+        return getParentWorldOffset(graph, node.parentId);
       },
     );
   }

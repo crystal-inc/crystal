@@ -58,6 +58,7 @@ import {
   getRotatedCornersWorld,
   boundsFromPoints,
   getWorldTransform,
+  getParentWorldOffset,
   getNodeWorldBounds,
   getNodeRotatedVisualBounds,
   getNodeStrokeOutset,
@@ -362,13 +363,20 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
   // Pair 4 — world translation only.
   const worldTranslation = { x: world.x, y: world.y };
 
-  // Pair 5 — effective world AABB under a box override. The effective world
-  // transform merges the local override (local x/y → world via parent offset);
-  // size comes from the override too. We rotate the OVERRIDDEN box at the
-  // effective world transform, mirroring how the Rust `world_aabb(id, mods)`
-  // maps the override rect.
+  // Pair 5 — effective world AABB under a box override. Presence override x/y are
+  // now WORLD-space (see NodeTransformOverride), but `inputs.modifier` is the LOCAL
+  // box the Rust `world_aabb(id, mods)` receives (mirroring production, where the
+  // bridge sends render-core a committed-LOCAL box). So lift the local modifier to
+  // world (+ parent offset) before feeding TS's getEffectiveWorldTransform — both
+  // sides then land on the SAME world AABB (the committed corpus is unchanged).
   const cache = new WorldTransformCache();
-  const presence = makePresenceWithBox(leafId, inputs.modifier);
+  const parentOff = getParentWorldOffset(graph, leaf.parentId);
+  const worldModifier = {
+    ...inputs.modifier,
+    x: inputs.modifier.x + parentOff.x,
+    y: inputs.modifier.y + parentOff.y,
+  };
+  const presence = makePresenceWithBox(leafId, worldModifier);
   const eff = getEffectiveWorldTransform(graph, cache, presence, leafId);
   const effSize = getEffectiveLocalSize(graph, presence, leafId)!;
   const modifierAabb = boundsFromPoints(

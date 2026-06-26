@@ -370,14 +370,17 @@ export class TransformInteraction implements CanvasInteraction {
       const node = graph.getNode(id);
       if (!node) continue;
 
-      const inWorldSpace = startNodes.has(id);
-      const offset = inWorldSpace
+      // Override x/y are WORLD (see NodeTransformOverride). The primary `startNodes`
+      // partials are already computed in world space; DESCENDANT partials are local
+      // to their parent, so lift only those to world (+ parent offset).
+      const liftToWorld = !startNodes.has(id);
+      const offset = liftToWorld
         ? getParentWorldOffset(graph, node.parentId)
         : { x: 0, y: 0 };
 
       const override: NodeTransformOverride = {};
-      if (partial.x !== undefined) override.x = Math.round(partial.x - offset.x);
-      if (partial.y !== undefined) override.y = Math.round(partial.y - offset.y);
+      if (partial.x !== undefined) override.x = Math.round(partial.x + offset.x);
+      if (partial.y !== undefined) override.y = Math.round(partial.y + offset.y);
       if (partial.width !== undefined) override.width = partial.width;
       if (partial.height !== undefined) override.height = partial.height;
       if (partial.rotation !== undefined) override.rotation = partial.rotation;

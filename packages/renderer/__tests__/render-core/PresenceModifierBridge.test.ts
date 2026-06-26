@@ -67,10 +67,29 @@ describe('PresenceModifierBridge', () => {
       presence('resize', [['a', { x: 5, y: 6, width: 40, height: 50, rotation: 0 }]]),
     );
 
-    // Each apply re-applies from a clean slate, then sets the overrides.
+    // Each apply re-applies from a clean slate, then sets the overrides. Committed
+    // parent = root (offset 0), so the world box x/y pass through as local x/y.
     expect(calls).toEqual([
       { kind: 'clean' },
       { kind: 'box', id: 1, x: 5, y: 6, w: 40, h: 50, rotation: 0 },
+    ]);
+  });
+
+  it('resize with a committed-parent offset: world box x/y convert to committed-local', () => {
+    const { sink, calls } = recordingSink();
+    // Node 'a' committed inside a frame at world (100, 50). The override box x/y are
+    // WORLD; set_modifier_box wants LOCAL, so the bridge subtracts the committed
+    // offset: x = 115−100 = 15, y = 76−50 = 26. Size/rotation are unaffected.
+    const committedOffset = (id: string) => (id === 'a' ? { x: 100, y: 50 } : { x: 0, y: 0 });
+    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox, committedOffset);
+
+    bridge.apply(
+      presence('resize', [['a', { x: 115, y: 76, width: 40, height: 50, rotation: 0 }]]),
+    );
+
+    expect(calls).toEqual([
+      { kind: 'clean' },
+      { kind: 'box', id: 1, x: 15, y: 26, w: 40, h: 50, rotation: 0 },
     ]);
   });
 
@@ -139,16 +158,62 @@ describe('PresenceModifierBridge', () => {
     ]);
   });
 
-  it('dispatches drag → setModifier with the translation delta (override − base)', () => {
+  it('dispatches drag → setModifier with the translation delta (world override − committed)', () => {
     const { sink, calls } = recordingSink();
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
 
-    // base a = (10, 20); override local (15, 26) → delta (5, 6).
+    // base a = (10, 20); WORLD override (15, 26), committed parent = root (offset 0)
+    // → delta = world − offset − base = (5, 6).
     bridge.apply(presence('drag', [['a', { x: 15, y: 26 }]]));
 
     expect(calls).toEqual([
       { kind: 'clean' },
       { kind: 'modifier', id: 1, tx: 5, ty: 6 },
+    ]);
+  });
+
+  it('drag with a committed-parent offset: world override re-anchors to a committed-local delta', () => {
+    const { sink, calls } = recordingSink();
+    // Node 'a' is committed INSIDE a frame at world (100, 50); base (10, 20) is
+    // frame-local. The override is WORLD (115, 76). render-core draws under the
+    // committed parent, so the bridge subtracts the committed offset:
+    //   tx = world − committedOffset − base = (115−100−10, 76−50−20) = (5, 6).
+    // This is the drag-into/out-of-frame correctness: the world target is parent-
+    // agnostic, re-anchored to whatever frame the core actually draws in.
+    const committedOffset = (id: string) => (id === 'a' ? { x: 100, y: 50 } : { x: 0, y: 0 });
+    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox, committedOffset);
+
+    bridge.apply(presence('drag', [['a', { x: 115, y: 76 }]]));
+
+    expect(calls).toEqual([
+      { kind: 'clean' },
+      { kind: 'modifier', id: 1, tx: 5, ty: 6 },
+    ]);
+  });
+
+  it('drag with no committed-parent offset (root default): world override = plain delta off base', () => {
+    const { sink, calls } = recordingSink();
+    // Default committedParentOffset = root (0, 0): tx = world − base.
+    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
+
+    bridge.apply(presence('drag', [['a', { x: 15, y: 26 }]]));
+
+    expect(calls).toEqual([
+      { kind: 'clean' },
+      { kind: 'modifier', id: 1, tx: 5, ty: 6 },
+    ]);
+  });
+
+  it('drag override with only x → no y translation (ty 0)', () => {
+    const { sink, calls } = recordingSink();
+    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
+
+    bridge.apply(presence('drag', [['a', { x: 15 }]]));
+
+    // x present → tx = 15 − 10 = 5; y absent → ty = 0 (no translation, not −20).
+    expect(calls).toEqual([
+      { kind: 'clean' },
+      { kind: 'modifier', id: 1, tx: 5, ty: 0 },
     ]);
   });
 
