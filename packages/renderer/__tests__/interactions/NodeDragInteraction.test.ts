@@ -287,11 +287,13 @@ describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
     expect(localScene.getEffectiveParentId('r1')).toBe('f1');
     expect(graph.getNode('r1')!.parentId).toBeNull();
 
-    // Presence x/y is now LOCAL to the frame (frame origin 400,0).
+    // Presence x/y are WORLD (parent-agnostic — the body backends convert to their
+    // own local frame; see NodeTransformOverride). The reparent into f1 is carried
+    // by the LocalScene claim (asserted above), NOT by re-anchoring the override.
     const ov = presence.current!.overrides.get('r1')!;
     // grab cursor (50,50), node start world (10,10) → drag delta (450,100).
-    // r1 target world = (460,110); local to f1 (400,0) = (60,110).
-    expect(ov.x).toBe(60);
+    // r1 target WORLD = (460,110) — verbatim, no frame-origin subtraction.
+    expect(ov.x).toBe(460);
     expect(ov.y).toBe(110);
   });
 });

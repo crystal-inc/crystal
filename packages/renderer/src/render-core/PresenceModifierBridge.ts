@@ -11,16 +11,23 @@
  * This bridge is the one translator: presence snapshot → modifier calls. The
  * gestures stay render-core-agnostic — they only ever write presence.
  *
- * COORDINATE SEMANTICS (proven by 7d.1, the de-risk gate):
- *   - Presence override x/y/width/height are LOCAL (parent-relative), rotation in
- *     degrees — they replace `node.components.transform.*` verbatim.
- *   - `set_modifier_box(id, x, y, w, h, rotation)` takes the node's LOCAL box and
- *     Rust composes `parent_world_affine · local_affine(box)` — so a presence
- *     override box maps DIRECTLY onto it. No world-transform math here; the bridge
- *     forwards local boxes and inherits the 7d gate's ancestor-rotation≡0 guarantee.
- *   - `set_modifier(id, tx, ty)` is a LOCAL translation DELTA added onto the
- *     committed local x/y. A drag override carries absolute local x/y, so the
- *     delta is `override.(x,y) − base.(x,y)` (base = committed local position).
+ * COORDINATE SEMANTICS:
+ *   - Presence override x/y are WORLD-space (see `NodeTransformOverride`); width/
+ *     height are local sizes; rotation is degrees. render-core's modifiers, though,
+ *     speak the node's COMMITTED-LOCAL frame — the core only translates/replaces the
+ *     node where the committed scene placed it; it NEVER reparents mid-gesture (a
+ *     drag's preview-reparent lives in PixiJS's container or render-core's translate-
+ *     only preview, not in the committed mirror). So the bridge converts world →
+ *     committed-local by subtracting `committedParentOffset` (the node's committed
+ *     parent's world offset). This is what makes the body land at the cursor even
+ *     when the drag previews into / out of a frame — the world target is parent-
+ *     agnostic, and we re-anchor it to the committed frame the core actually draws in.
+ *   - `set_modifier(id, tx, ty)` is a LOCAL translation DELTA off the committed local
+ *     position: `tx = override_world − committedParentOffset − base` (base = committed
+ *     local x/y). Zero when the override carries no x/y.
+ *   - `set_modifier_box(id, x, y, w, h, rotation)` replaces the LOCAL box; the world
+ *     override x/y convert to committed-local as `override_world − committedParentOffset`
+ *     (omitted fields fall back to the committed `base`).
  *
  * PER-FRAME DISCIPLINE: modifiers are cheap and re-applied each gesture frame, so
  * `apply()` clears ALL overlays (`cleanModifiers`) then re-applies the current
@@ -45,6 +52,24 @@ export interface BaseLocalBox {
 
 /** Resolves a string node id to its committed local box. */
 export type BaseLocalBoxResolver = (nodeId: string) => BaseLocalBox | undefined;
+
+/** A node's COMMITTED parent's accumulated world offset (`getParentWorldOffset`). */
+export interface ParentOffset {
+  x: number;
+  y: number;
+}
+
+/**
+ * Resolves a node id to its {@link ParentOffset} — the world offset of the node's
+ * COMMITTED parent. Presence override x/y are WORLD-space, but render-core's
+ * modifiers want the node's COMMITTED-LOCAL frame (the core only translates the
+ * node where the committed scene already placed it — it never reparents during a
+ * gesture), so the bridge subtracts this offset to convert world → committed-local.
+ * Defaults to the root offset (0, 0).
+ */
+export type CommittedParentOffsetResolver = (nodeId: string) => ParentOffset;
+
+const ROOT_OFFSET: ParentOffset = { x: 0, y: 0 };
 
 /**
  * The render-core modifier surface the bridge drives. The live wiring passes the
@@ -95,11 +120,16 @@ function cornerTuple(
  *                     read-back channel use — do NOT invent a second interning).
  * @param baseLocalBox string node id → committed local box (drag delta + missing
  *                     box-field fallback).
+ * @param committedParentOffset string node id → {@link ParentOffset}: its COMMITTED
+ *                     parent's world offset. Subtracted from the world override to
+ *                     re-anchor it into the committed-local frame render-core draws
+ *                     in (see COORDINATE SEMANTICS). Defaults to the root offset.
  */
 export function createPresenceModifierBridge(
   sink: ModifierSink,
   idResolver: NodeIdResolver,
   baseLocalBox: BaseLocalBoxResolver,
+  committedParentOffset: CommittedParentOffsetResolver = () => ROOT_OFFSET,
 ): PresenceModifierBridge {
   // Track whether any overlay is currently applied so repeated idle frames don't
   // spam `cleanModifiers`. Starts `true` so the FIRST apply (whatever its kind)
@@ -123,7 +153,7 @@ export function createPresenceModifierBridge(
       for (const [nodeId, override] of presence.overrides) {
         const internedId = idResolver(nodeId);
         if (internedId === undefined) continue;
-        if (applyOne(sink, presence.kind, internedId, nodeId, override, baseLocalBox)) {
+        if (applyOne(sink, presence.kind, internedId, nodeId, override, baseLocalBox, committedParentOffset)) {
           applied = true;
         }
       }
@@ -144,6 +174,7 @@ function applyOne(
   nodeId: string,
   override: NodeTransformOverride,
   baseLocalBox: BaseLocalBoxResolver,
+  committedParentOffset: CommittedParentOffsetResolver,
 ): boolean {
   switch (kind) {
     case 'corner-radius': {
@@ -156,10 +187,12 @@ function applyOne(
     case 'drag': {
       const base = baseLocalBox(nodeId);
       if (!base) return false;
-      // Presence drag overrides carry absolute LOCAL x/y; the modifier wants a
-      // delta off the committed local position.
-      const tx = (override.x ?? base.x) - base.x;
-      const ty = (override.y ?? base.y) - base.y;
+      // Override x/y are WORLD; the modifier wants a LOCAL delta off the committed
+      // position. Convert: committed-local target = world − committedParentOffset,
+      // delta = that − base. No x/y in the override → no translation.
+      const off = committedParentOffset(nodeId);
+      const tx = override.x === undefined ? 0 : override.x - off.x - base.x;
+      const ty = override.y === undefined ? 0 : override.y - off.y - base.y;
       sink.setModifier(internedId, tx, ty);
       return true;
     }
@@ -168,11 +201,13 @@ function applyOne(
     case 'rotate':
     case 'scale': {
       const base = baseLocalBox(nodeId);
-      // set_modifier_box REPLACES the whole box, so any field the override omits
-      // falls back to the committed base. Width/height MUST resolve to a number
-      // (override or base) — a box with no dims is not a valid replacement.
-      const x = override.x ?? base?.x;
-      const y = override.y ?? base?.y;
+      // set_modifier_box REPLACES the whole LOCAL box, so any field the override
+      // omits falls back to the committed base. Override x/y are WORLD → convert to
+      // committed-local (− committedParentOffset); the base is already local.
+      // Width/height MUST resolve to a number (a box with no dims is invalid).
+      const off = committedParentOffset(nodeId);
+      const x = override.x === undefined ? base?.x : override.x - off.x;
+      const y = override.y === undefined ? base?.y : override.y - off.y;
       const w = override.width ?? base?.width;
       const h = override.height ?? base?.height;
       const rotation = override.rotation ?? base?.rotation;
