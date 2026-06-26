@@ -1,7 +1,7 @@
 // packages/renderer/src/rendering/NodeSyncRenderer.ts
 import { Container, type Application } from 'pixi.js';
 import { hasComponent, type BaseNode, type NodeComponents } from '@repo/engine/nodes';
-import { getParentWorldOffset } from '@repo/engine/geometry';
+import { effectiveBodyParentOffset } from '../render-core/effectiveBodyParentOffset';
 import type { EngineContext } from '../core/EnginePlugin';
 import type { GestureKind, NodeTransformOverride } from '../core/PresenceProvider';
 import { BaseRenderer } from './RenderingLayer';
@@ -469,10 +469,11 @@ export class NodeSyncRenderer extends BaseRenderer {
     let x = t.x;
     let y = t.y;
     if (override.x !== undefined || override.y !== undefined) {
-      const graph = this.context.state.getGraph();
-      const effectiveParentId =
-        this.context.localScene.getEffectiveParentId(node.id) ?? node.parentId;
-      const off = getParentWorldOffset(graph, effectiveParentId);
+      const off = effectiveBodyParentOffset(
+        this.context.state.getGraph(),
+        this.context.localScene,
+        node.id,
+      );
       if (override.x !== undefined) x = override.x - off.x;
       if (override.y !== undefined) y = override.y - off.y;
     }
