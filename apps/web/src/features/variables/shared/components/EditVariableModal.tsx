@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
-import { Dialog } from '@repo/ui-kit/containers/Dialog';
+import { FloatingFocusManager, FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import {
   getDefaultVariableValue,
   validateVariableValue,
@@ -14,22 +14,15 @@ import {
 import { useVariableSet, useVariableActions } from '@/features/editor/core/variables';
 import { useUsageCount } from '../hooks';
 import { SCOPES_BY_TYPE } from '../constants';
-import { clampAnchorToViewport } from '../modalAnchor';
 import { ValueInputSwitch } from './ValueInputSwitch';
 
-/** Modal footprint — mirrors `w-[360px]` on the Dialog; height is a generous
- *  estimate so the on-screen clamp keeps the whole sheet visible. */
-const EDIT_MODAL_W = 360;
-const EDIT_MODAL_H = 480;
-
-/** Pull a trigger-relative anchor fully on-screen for the modal's footprint. */
-function clampedAnchor(anchor: { x: number; y: number }): { x: number; y: number } {
-  return clampAnchorToViewport(
-    anchor,
-    { width: window.innerWidth, height: window.innerHeight },
-    { width: EDIT_MODAL_W, height: EDIT_MODAL_H },
-  );
-}
+/** Surface chrome — a plain solid sheet (the modal hosts nested popovers like
+ *  the colour picker, so no glass). Matches the old `Dialog glass={false}`. */
+const SURFACE_STYLE = {
+  background: 'var(--panel-bg, #1e1e1e)',
+  border: '0.5px solid var(--panel-border)',
+  boxShadow: 'var(--panel-shadow)',
+} as const;
 
 /**
  * Find the create-funnel general bucket whose defaultType OR child set covers
@@ -63,7 +56,8 @@ interface EditVariableModalProps {
   editPath: string | null;
   defaultType: VariableType | null;
   onClose: () => void;
-  /** Trigger-relative point to open near (clamped on-screen). Omit → centered. */
+  /** Trigger-relative point to open beside (Floating UI flips/shifts/sizes it
+   *  fully on-screen). Omit → a near-top fallback point. */
   anchor?: { x: number; y: number };
 }
 
@@ -193,15 +187,36 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
     onClose();
   }
 
+  // Position + size like the colour picker: Floating UI offset/flip/shift/size
+  // keeps the WHOLE sheet on-screen and caps its height (it scrolls inside) so
+  // it can never overflow the viewport. The anchor point comes from the trigger
+  // (beside the panel); a near-top fallback covers triggers with no rect.
+  const overlayAnchor = useMemo(
+    () => anchor ?? { x: Math.max(8, window.innerWidth / 2 - 180), y: 72 },
+    [anchor],
+  );
+  const { setFloating, floatingStyles, context, getFloatingProps } = useOverlay({
+    open: true,
+    onOpenChange: (open) => {
+      if (!open) onClose();
+    },
+    anchor: overlayAnchor,
+    placement: 'bottom-start',
+    role: 'dialog',
+    // Only Escape / Cancel / Save / ✕ close it — outside-press is OFF so a click
+    // on a nested popover (colour picker, autocomplete) can't tear it down.
+    dismiss: { outsidePress: false, escapeKey: true },
+  });
+
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      anchor={anchor ? clampedAnchor(anchor) : undefined}
-      closeOnOutsideClick
-      glass={false}
-      className="w-[360px] p-0"
-    >
+    <FloatingPortal>
+      <FloatingFocusManager context={context} modal={false}>
+        <div
+          ref={setFloating}
+          style={{ ...floatingStyles, zIndex: 50, ...SURFACE_STYLE }}
+          {...getFloatingProps()}
+          className="w-[360px] rounded-xl"
+        >
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
         <span className="text-sm font-medium text-[var(--foreground)]">
@@ -379,6 +394,8 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
       {validationError && !isDuplicate && !isEmpty && (
         <div className="px-4 pb-3 text-[10px] text-red-400/80">{validationError}</div>
       )}
-    </Dialog>
+        </div>
+      </FloatingFocusManager>
+    </FloatingPortal>
   );
 }
