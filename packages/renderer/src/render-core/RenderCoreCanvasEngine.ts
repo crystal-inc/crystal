@@ -7,11 +7,12 @@ import { RenderScheduler } from '../core/RenderScheduler';
 import { KeyboardEmitter } from '../core/KeyboardEmitter';
 import { SystemLayer } from '../systems/SystemLayer';
 import { InteractionLayer } from '../interactions/InteractionLayer';
-import { WorldTransformCache, SpatialIndex, getParentWorldOffset } from '@repo/engine/geometry';
+import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { FULL_DETAIL } from '../core/lod';
 import { DeltaSerializerV2 } from './DeltaSerializerV2';
 import { createPresenceModifierBridge, type PresenceModifierBridge } from './PresenceModifierBridge';
+import { effectiveBodyParentOffset } from './effectiveBodyParentOffset';
 import { ChromeProducer } from './ChromeProducer';
 import { onFontRegistered, getAllRegistered } from '../shapes/text/harfbuzzjs/fontRegistry';
 import { onAssetRegistered, getAllRegisteredAssets } from './assetRegistry';
@@ -464,14 +465,13 @@ export class RenderCoreCanvasEngine {
         const t = node.components.transform;
         return { x: t.x, y: t.y, width: t.width, height: t.height, rotation: t.rotation };
       },
-      // Committed parent's world offset — the bridge subtracts it to re-anchor the
-      // WORLD override into the committed-local frame render-core draws in (the core
-      // never reparents mid-gesture; the body stays under its committed parent).
-      (id) => {
-        const node = graph.getNode(id);
-        if (!node) return { x: 0, y: 0 };
-        return getParentWorldOffset(graph, node.parentId);
-      },
+      // The world offset of the parent render-core's MIRROR draws the node under —
+      // its EFFECTIVE (preview/reparent) parent, matching DeltaSerializerV2's overlay
+      // contract (it upserts each node under getEffectiveParentId, not node.parentId).
+      // The bridge subtracts it to re-anchor the WORLD override into that local frame.
+      // Committed when no reparent preview is active. Using the committed parent while
+      // the serializer reparents the body would push it a frame-offset off-screen.
+      (id) => effectiveBodyParentOffset(graph, localScene, id),
     );
   }
 
