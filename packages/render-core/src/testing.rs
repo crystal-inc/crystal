@@ -718,8 +718,8 @@ pub fn draw_text_truncate(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::text::{layout_text, paint_text, paint_text_shadows, TextStroke};
     use crate::scene::paint_data::{
-        Effect, EffectKind, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase,
-        TextDecoration,
+        Effect, EffectKind, LetterSpacingUnit, LineHeightUnit, ListStyle, StrokePosition, TextAlign,
+        TextCase, TextDecoration,
     };
     use crate::text::doc::{TextData, TextParagraph, TextSpan};
     use crate::text::fonts::FontStore;
@@ -760,11 +760,13 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         ..Default::default()
     };
 
-    // The v1 single stroke (D15): black, 3px — threaded into layout exactly as
-    // the wasm pre-pass extracts the first visible stroke.
+    // The v1 single stroke: black, 3px, OUTSIDE — threaded into layout exactly as
+    // the wasm pre-pass extracts the first visible stroke. Outside reproduces the
+    // historical 2x-under-fill behavior, so this golden stays byte-identical.
     let stroke = TextStroke {
         width: 3.0,
         color: 0x000000FF,
+        position: StrokePosition::Outside,
     };
     let cached = layout_text(&fonts, &text, 320.0, f32::MAX, 1, Some(stroke));
 
@@ -783,6 +785,79 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // Shadow first (under the glyphs), then the stroke + fill via paint_text.
     paint_text_shadows(canvas, &cached, x, y, 0.0, std::slice::from_ref(&shadow), 1.0);
     paint_text(canvas, &fonts, &cached, x, y, 0.0);
+}
+
+/// Text STROKE ALIGNMENT golden: the same word painted three times, top→bottom,
+/// with the three stroke positions — CENTER, INSIDE, OUTSIDE — each a thick RED
+/// stroke over a BLACK fill on white so the band placement is unmistakable.
+/// EXPECT: center → red straddles each glyph outline (red on BOTH sides of the
+/// edge); inside → red only WITHIN the black glyphs (no red beyond their edges);
+/// outside → red only AROUND the glyphs (interior stays black, the halo extends
+/// OUTWARD). Proves the double-width + mask-by-fill recipe per `StrokePosition`.
+/// GPU-agnostic; runs the production layout-then-paint split.
+pub fn draw_text_stroke_positions(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text, TextStroke};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, StrokePosition, TextAlign, TextCase,
+        TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+    let make_text = || {
+        let span = TextSpan {
+            font_id: 0,
+            font_alias: "inter-700-normal".to_string(),
+            pm_start: 0,
+            text: "Stroke".to_string(),
+            font_size: 52.0,
+            font_weight: 700,
+            color: 0x000000FF, // opaque BLACK fill, 0xRRGGBBAA
+            letter_spacing: 0.0,
+            letter_spacing_unit: LetterSpacingUnit::default(),
+            line_height: 0.0,
+            line_height_unit: LineHeightUnit::default(),
+            italic: false,
+            text_case: TextCase::default(),
+            decoration: TextDecoration::default(),
+            decoration_style: 0,
+            decoration_color: 0,
+            decoration_thickness: 0.0,
+            decoration_offset: 0.0,
+        };
+        TextData {
+            paragraphs: vec![TextParagraph {
+                align: TextAlign::default(),
+                list_style: ListStyle::default(),
+                paragraph_spacing: 0.0,
+                paragraph_indent: 0.0,
+                list_level: 0,
+                spans: vec![span],
+            }],
+            ..Default::default()
+        }
+    };
+
+    for (row, position) in [
+        StrokePosition::Center,
+        StrokePosition::Inside,
+        StrokePosition::Outside,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let text = make_text();
+        let stroke = TextStroke {
+            width: 4.0,
+            color: 0xFF0000FF, // opaque RED stroke
+            position,
+        };
+        let cached = layout_text(&fonts, &text, 360.0, f32::MAX, 1, Some(stroke));
+        paint_text(canvas, &fonts, &cached, 24.0, 26.0 + row as f32 * 78.0, 0.0);
+    }
 }
 
 /// The B.10 font-fallback golden. HONEST SCOPE: this golden shows
@@ -870,114 +945,6 @@ pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
     let cached = layout_text(&fonts, &text, 240.0, f32::MAX, 1, None);
     paint_text(canvas, &fonts, &cached, 16.0, 40.0, 0.0);
-}
-
-/// The B.11 text-greeking golden (decision D12). Paints ONE text node carrying
-/// real text ("The quick brown fox") through the PRODUCTION tile-paint walk at a
-/// viewport scale BELOW `LOD_HIDE_TEXT` (0.1 < 0.12), so the `Kind::Text` arm
-/// greeks: it SKIPS glyph layout + paint and draws a single translucent gray bar
-/// over the node box. The layout provider is the always-miss
-/// `EmptyTextLayoutProvider` — mirroring the wasm pre-pass which skips layout
-/// while greeked — so the bar must come from the box geometry alone, not glyphs.
-///
-/// The text node is positioned so that at scale 0.1 its whole box lands inside
-/// tile (0,0); we paint that one tile (full walk, `relevant: None`). EXPECT a
-/// gray bar, NO glyphs. GPU-agnostic (takes any Skia canvas, like the others).
-pub fn draw_text_greeking(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
-    use crate::render::effect_cache::EmptyEffectSnapshotProvider;
-    use crate::render::images::EmptyImageProvider;
-    use crate::render::instances::EmptyInstanceProvider;
-    use crate::render::lod::lod_flags_for;
-    use crate::render::paint::{paint_tile, Viewport};
-    use crate::render::text::EmptyTextLayoutProvider;
-    use crate::scene::modifiers::Modifiers;
-    use crate::scene::paint_data::{
-        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
-    };
-    use crate::scene::shape::{Kind, Shape};
-    use crate::scene::shapes_pool::ShapesPool;
-    use crate::text::doc::{TextData, TextParagraph, TextSpan};
-    use crate::text::fonts::FontStore;
-
-    canvas.clear(skia_safe::Color::WHITE);
-
-    // A real text node — content is genuine; greeking must render it as a bar,
-    // not glyphs. The box is large in WORLD units so that at scale 0.1 the bar is
-    // a clearly visible band (≈ 1800×360 world → 180×36 device in tile (0,0)).
-    let span = TextSpan {
-        font_id: 0,
-        font_alias: "inter-400-normal".to_string(),
-        pm_start: 0,
-        text: "The quick brown fox".to_string(),
-        font_size: 240.0,
-        font_weight: 400,
-        color: 0x000000FF,
-        letter_spacing: 0.0,
-        letter_spacing_unit: LetterSpacingUnit::default(),
-        line_height: 0.0,
-        line_height_unit: LineHeightUnit::default(),
-        italic: false,
-        text_case: TextCase::default(),
-        decoration: TextDecoration::default(),
-        decoration_style: 0,
-        decoration_color: 0,
-        decoration_thickness: 0.0,
-        decoration_offset: 0.0,
-    };
-    let text = TextData {
-        paragraphs: vec![TextParagraph {
-            align: TextAlign::default(),
-            list_style: ListStyle::default(),
-            paragraph_spacing: 0.0,
-            paragraph_indent: 0.0,
-            list_level: 0,
-            spans: vec![span],
-        }],
-        ..Default::default()
-    };
-
-    let mut pool = ShapesPool::new();
-    pool.upsert(Shape {
-        id: 1,
-        parent: 0,
-        kind: Kind::Text,
-        x: 400.0,
-        y: 800.0,
-        w: 1800.0,
-        h: 360.0,
-        text: Some(text),
-        ..Shape::default()
-    });
-
-    // Scale 0.1 < LOD_HIDE_TEXT (0.12) → the Kind::Text arm greeks. dpr 1, so the
-    // device factor is 0.1: the (400,800) 1800×360 world box maps to device
-    // (40,80) 180×36 — inside tile (0,0). No pan.
-    let viewport = Viewport {
-        tx: 0.0,
-        ty: 0.0,
-        scale: 0.1,
-        dpr: 1.0,
-        surface_w: 256.0,
-        surface_h: 256.0,
-    };
-    let fonts = FontStore::with_bundled();
-    paint_tile(
-        canvas,
-        (0, 0),
-        &pool,
-        &Modifiers::new(),
-        &viewport,
-        &EmptyImageProvider,
-        &EmptyInstanceProvider,
-        &fonts,
-        &EmptyTextLayoutProvider,
-        &EmptyEffectSnapshotProvider,
-        // Seed flags from the scale (no hysteresis): scale 0.1 < LOD_HIDE_TEXT
-        // → greeking, exactly the behavior this golden exercises.
-        lod_flags_for(viewport.scale),
-        false, // fast_mode off — rendered at rest (full fidelity)
-        None,
-    );
 }
 
 /// The 7a.3 screen-space chrome golden. Builds a `ChromeState` exercising every

@@ -3595,6 +3595,7 @@ fn layout_text_nodes(state: &mut RenderState) {
                     PaintData::Solid { rgba } => Some(TextStroke {
                         width: st.width,
                         color: *rgba,
+                        position: st.position,
                     }),
                     _ => None,
                 });

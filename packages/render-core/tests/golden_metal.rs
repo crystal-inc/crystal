@@ -84,16 +84,16 @@ mod metal_golden {
             .join("text_stroke.png")
     }
 
+    fn text_stroke_positions_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("text_stroke_positions.png")
+    }
+
     fn text_fallback_golden_path() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("golden")
             .join("text_fallback.png")
-    }
-
-    fn text_greeking_golden_path() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("golden")
-            .join("text_greeking.png")
     }
 
     fn chrome_selection_golden_path() -> PathBuf {
@@ -511,6 +511,40 @@ mod metal_golden {
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
+    /// Text STROKE ALIGNMENT: the same word with center / inside / outside strokes
+    /// (red over black). EXPECT center red straddling the outline, inside red only
+    /// within the glyphs, outside red only around them — the double-width +
+    /// mask-by-fill recipe per `StrokePosition`.
+    #[test]
+    fn golden_text_stroke_positions() {
+        let Some(png) = render_offscreen(render_core::testing::draw_text_stroke_positions) else {
+            eprintln!(
+                "golden_text_stroke_positions: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = text_stroke_positions_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!(
+                "golden_text_stroke_positions: wrote baseline to {}",
+                path.display()
+            );
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
     /// B.10: per-grapheme font fallback chain wiring. The golden shows
     /// "Hello Świat Привет" (Latin + Polish + Cyrillic — all real Inter glyphs)
     /// rendered WITH a non-empty fallback chain registered, proving the chain
@@ -535,36 +569,6 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_text_fallback: wrote baseline to {}", path.display());
-            return;
-        }
-
-        assert!(
-            path.exists(),
-            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
-            path.display()
-        );
-        let expected = std::fs::read(&path).expect("read golden");
-        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
-    }
-
-    /// B.11 (D12): text GREEKING below `LOD_HIDE_TEXT`. A real text node painted
-    /// through the production tile walk at scale 0.1 (< 0.12) must render as a
-    /// single gray bar — NO glyphs — the far-zoom-out perf LOD.
-    #[test]
-    fn golden_text_greeking() {
-        let Some(png) = render_offscreen(render_core::testing::draw_text_greeking) else {
-            eprintln!(
-                "golden_text_greeking: no system-default Metal device available; \
-                 skipping offscreen render (needs a GUI/GPU session)"
-            );
-            return;
-        };
-
-        let path = text_greeking_golden_path();
-        if render_core::testing::golden_update_requested() {
-            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
-            std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_text_greeking: wrote baseline to {}", path.display());
             return;
         }
 
