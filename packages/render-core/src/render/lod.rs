@@ -59,7 +59,9 @@ pub const PATH_SIMPLIFY_DEVICE_AREA: f32 = 2.0;
 /// the dead-band (no glyphs↔bar / shadow on↔off / label show↔hide thrash).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LodFlags {
-    /// Render text glyphs (vs. greeking to a cheap gray placeholder bar).
+    /// Render text glyphs. The renderer no longer greeks or LOD-culls text — it
+    /// always paints real glyphs at every zoom — so this flag is not read by the
+    /// paint walk; it is kept only as a parity mirror of `lod.ts`'s `showText`.
     pub show_text: bool,
     /// Build shadow effect structures (drop / inner shadows). Blur is NOT gated.
     pub show_shadows: bool,
