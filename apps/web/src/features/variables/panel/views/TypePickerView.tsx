@@ -1,6 +1,6 @@
 import { Check } from 'lucide-react';
 import { GENERAL_TYPE_OPTIONS, type GeneralTypeOption, type VariableType } from '@repo/engine/variables';
-import type { VariableDraft } from '../../../shared/hooks';
+import type { VariableDraft } from '../../shared/hooks';
 
 interface TypePickerViewProps {
   /** The lifted draft — selections write straight into it. */

@@ -1,7 +1,7 @@
 import { ChevronRight } from 'lucide-react';
-import type { VariableDraft } from '../../../shared/hooks';
-import { SCOPES_BY_TYPE } from '../../../shared/constants';
-import { ValueInputSwitch } from '../../../shared/components/ValueInputSwitch';
+import type { VariableDraft } from '../../shared/hooks';
+import { SCOPES_BY_TYPE } from '../../shared/constants';
+import { ValueInputSwitch } from '../../shared/components/ValueInputSwitch';
 
 interface EditViewProps {
   /** The lifted create/edit form — survives push/pop (host owns it). */
@@ -18,7 +18,7 @@ interface EditViewProps {
 
 /**
  * The variable create/edit form, presented as a drill-down view inside the
- * popover. Reuses `EditVariableModal`'s field markup (name + duplicate hint,
+ * variables card. Reuses `EditVariableModal`'s field markup (name + duplicate hint,
  * value via `ValueInputSwitch`, description, scoping, consent row, validation)
  * driven by the SHARED `useVariableDraft` — the ONE difference vs the modal is
  * that the create-mode type CHIPS are replaced by a single **Type row** that

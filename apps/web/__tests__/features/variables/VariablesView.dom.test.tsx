@@ -1,11 +1,12 @@
 /**
- * Integration test for the glass `VariablesPopover` — the vertical drill-down
- * (List → Edit → Type-picker) over the reusable `ViewStack` primitive.
+ * Integration test for `VariablesView` — the host-agnostic vertical drill-down
+ * (List → Edit → Type-picker) over the reusable `ViewStack` primitive, now
+ * re-hosted as an in-sidebar card view (previously the floating `VariablesPopover`).
  *
  * Trophy-style: a real `WorkspaceDoc` via `renderWithDoc`, driven the way a user
  * would, asserting on the variable store / rendered views rather than callback
- * spies. The popover lifts a single `useVariableDraft`, so a push/pop never
- * destroys form state — these tests exercise that by drilling in and back out.
+ * spies. The view lifts a single `useVariableDraft`, so a push/pop never destroys
+ * form state — these tests exercise that by drilling in and back out.
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import React from 'react';
@@ -13,14 +14,14 @@ import { screen, cleanup } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import type { Variable } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { VariablesPopover } from '@/features/variables/panel/popover';
+import { VariablesView } from '@/features/variables/panel';
 import { renderWithDoc } from '../../_test-utils';
 
 /**
- * The active set the popover picks is the FIRST set in the store — the seeded
+ * The active set the view picks is the FIRST set in the store — the seeded
  * `global` set a fresh doc cold-boots with (its id is a random `set-<uuid>`).
  * We capture that real id during setup so assertions read the same set the
- * popover renders, then seed a token into it.
+ * view renders, then seed a token into it.
  */
 let activeSetId = '';
 
@@ -33,11 +34,11 @@ function seedSet(doc: WorkspaceDoc) {
   } satisfies Variable);
 }
 
-function renderPopover() {
+function renderView() {
   const onClose = vi.fn();
   const onPopOut = vi.fn();
   return renderWithDoc(
-    <VariablesPopover anchor={{ x: 100, y: 100 }} onClose={onClose} onPopOut={onPopOut} />,
+    <VariablesView onClose={onClose} onPopOut={onPopOut} />,
     { setup: seedSet },
   ).then((handle) => ({ ...handle, onClose, onPopOut }));
 }
@@ -46,7 +47,7 @@ function renderPopover() {
  * Drill into the EDIT view for the seeded `brand` token. `VariableList` surfaces
  * edit through the row's right-click context menu "Edit…" item (a left-click
  * applies the variable to the current canvas selection, not opens edit), so the
- * popover's drill-down is reached the same way.
+ * drill-down is reached the same way.
  */
 async function openEditForBrand(user: ReturnType<typeof userEvent.setup>) {
   const row = screen.getByRole('button', { name: /^brand/ });
@@ -54,11 +55,11 @@ async function openEditForBrand(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
 }
 
-describe('VariablesPopover — glass drill-down', () => {
+describe('VariablesView — in-sidebar drill-down', () => {
   afterEach(() => cleanup());
 
   it('opens on the LIST view (seeded token visible, no back button)', async () => {
-    await renderPopover();
+    await renderView();
 
     // The seeded token lists; the header reads "Variables".
     expect(screen.getByRole('button', { name: /^brand/ })).toBeTruthy();
@@ -68,7 +69,7 @@ describe('VariablesPopover — glass drill-down', () => {
   });
 
   it('opening a variable slides to EDIT in-place (name populated, back button shown)', async () => {
-    const { user } = await renderPopover();
+    const { user } = await renderView();
 
     await openEditForBrand(user);
 
@@ -81,7 +82,7 @@ describe('VariablesPopover — glass drill-down', () => {
   });
 
   it('Back returns to the list', async () => {
-    const { user } = await renderPopover();
+    const { user } = await renderView();
 
     await openEditForBrand(user);
     await screen.findByLabelText('Name');
@@ -94,7 +95,7 @@ describe('VariablesPopover — glass drill-down', () => {
   });
 
   it('create flow: New variable → Type row → picker → Number/Spacing → Save persists', async () => {
-    const { user, doc } = await renderPopover();
+    const { user, doc } = await renderView();
 
     await user.click(screen.getByRole('button', { name: /New variable/i }));
 
@@ -123,7 +124,7 @@ describe('VariablesPopover — glass drill-down', () => {
   });
 
   it('✕ calls onClose; ⤢ calls onPopOut — both present on list AND drilled-in views', async () => {
-    const { user, onClose, onPopOut } = await renderPopover();
+    const { user, onClose, onPopOut } = await renderView();
 
     // List view: both buttons present.
     expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
