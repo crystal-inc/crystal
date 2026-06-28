@@ -88,18 +88,18 @@ describe('VariablesPopover — glass drill-down', () => {
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
 
-    // The list content reappears (the token row), and the back button is gone.
+    // The list content reappears (the variable row), and the back button is gone.
     expect(await screen.findByRole('button', { name: /^brand/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
   });
 
-  it('create flow: New token → Type row → picker → Number/Spacing → Save persists', async () => {
+  it('create flow: New variable → Type row → picker → Number/Spacing → Save persists', async () => {
     const { user, doc } = await renderPopover();
 
-    await user.click(screen.getByRole('button', { name: /New token/i }));
+    await user.click(screen.getByRole('button', { name: /New variable/i }));
 
-    // Edit view in create mode — the header reads "New token".
-    expect(await screen.findByText('New token')).toBeTruthy();
+    // Edit view in create mode — the header reads "New variable".
+    expect(await screen.findByText('New variable')).toBeTruthy();
 
     // Open the type picker via the Type row, then pick Number → Spacing.
     await user.click(screen.getByRole('button', { name: /^Type/ }));
@@ -118,7 +118,7 @@ describe('VariablesPopover — glass drill-down', () => {
     const stored = doc.variableStore.getVariable(activeSetId, 'space.gap');
     expect(stored?.type).toBe('spacing');
 
-    // The view returned to the list (the new token's group/row appears).
+    // The view returned to the list (the new variable's group/row appears).
     expect(await screen.findByRole('button', { name: /^gap/ })).toBeTruthy();
   });
 

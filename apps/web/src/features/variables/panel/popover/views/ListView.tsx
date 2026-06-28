@@ -41,7 +41,7 @@ export function ListView({
           className="flex items-center gap-1 h-6 px-2 rounded-md text-[10px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
         >
           <Plus size={12} />
-          New token
+          New variable
         </button>
       </div>
 
@@ -76,7 +76,9 @@ export function ListView({
       )}
 
       {/* The shared list, simple view (non-empty type groups only). Edit/create
-       *  drill in; the `anchor` arg the callbacks pass is dropped. */}
+       *  drill in; the `anchor` arg the callbacks pass is dropped. The empty
+       *  state's own "Add Variable" button is suppressed — the persistent
+       *  "New variable" button above is the single add affordance here. */}
       <VariableList
         setId={activeSetId}
         onEditVariable={(path) => onEditVariable(path)}
@@ -86,6 +88,7 @@ export function ListView({
         onDuplicateGroup={actions.handleDuplicateGroup}
         onDeleteGroup={actions.handleDeleteGroup}
         showEmptyGroups={false}
+        hideEmptyStateAdd
       />
     </div>
   );
