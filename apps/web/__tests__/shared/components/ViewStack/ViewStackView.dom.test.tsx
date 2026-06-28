@@ -57,6 +57,39 @@ describe('ViewStackView', () => {
     expect(await screen.findByText('List view')).toBeDefined();
   });
 
+  it('renders content under prefers-reduced-motion (opacity-only swap, no crash)', async () => {
+    // framer-motion's useReducedMotion reads this media query.
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      onchange: null,
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+
+    try {
+      const { rerender } = render(
+        <ViewStackView viewKey="a" direction={1}>
+          <p>Reduced A</p>
+        </ViewStackView>,
+      );
+      expect(screen.getByText('Reduced A')).toBeDefined();
+
+      rerender(
+        <ViewStackView viewKey="b" direction={1}>
+          <p>Reduced B</p>
+        </ViewStackView>,
+      );
+      expect(await screen.findByText('Reduced B')).toBeDefined();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
   it('forwards a className to the clipping container', () => {
     const { container } = render(
       <ViewStackView viewKey="a" direction={1} className="custom-class">

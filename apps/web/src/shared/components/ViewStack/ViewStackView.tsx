@@ -64,10 +64,11 @@ const fadeVariants: Variants = {
  * Renders the current view's content with a horizontal drill-down slide keyed
  * by `viewKey`.
  *
- * Variable view heights: the container is `relative` and the OUTGOING view is
- * positioned `absolute` (via the `position` style on `exit`), so it's lifted
- * out of layout flow during the transition. The container therefore sizes to
- * the INCOMING view and the box never jumps or clips vertically. The parent
+ * Variable view heights: the container is `relative` and `AnimatePresence
+ * mode="popLayout"` lifts the OUTGOING view out of layout flow (framer-motion
+ * pins it `position: absolute` at its measured size during exit). The container
+ * therefore sizes to the INCOMING view and the box never jumps or clips
+ * vertically — do NOT remove `mode="popLayout"`. The parent
  * owns any height cap / scroll (e.g. a height-capped popover); this component
  * only clips the horizontal travel (`overflow-x: hidden`).
  *
