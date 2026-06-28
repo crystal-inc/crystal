@@ -1,1 +1,0 @@
-export { VariablesPopover } from './VariablesPopover';

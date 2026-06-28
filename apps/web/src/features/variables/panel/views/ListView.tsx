@@ -1,7 +1,7 @@
 import { Plus, ChevronDown } from 'lucide-react';
 import type { VariableSet, VariableType } from '@repo/engine/variables';
-import { VariableList } from '../../../shared/components/VariableList';
-import type { UseVariableListActions } from '../../../shared/hooks';
+import { VariableList } from '../../shared/components/VariableList';
+import type { UseVariableListActions } from '../../shared/hooks';
 
 interface ListViewProps {
   sets: readonly VariableSet[];
@@ -16,9 +16,9 @@ interface ListViewProps {
 }
 
 /**
- * The root view of the variables popover — the BODY of the variables view
+ * The root view of the variables drill-down — the BODY of the variables view
  * (set selector + create + the shared `VariableList`) MINUS its own header /
- * title (the popover host owns the chrome). Edit/create route to ViewStack
+ * title (the host owns the chrome). Edit/create route to ViewStack
  * pushes (`onEditVariable` / `onCreateVariable`) instead of mounting a modal,
  * so the `anchor` argument the list callbacks pass is intentionally ignored —
  * a drill-down doesn't anchor.
