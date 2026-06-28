@@ -44,7 +44,7 @@ use skia_safe::{
 
 use crate::budget::VramBudget;
 // ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
-use crate::delta::generated_layout_v2::{LOD_HIDE_TEXT, ZOOM_LADDER};
+use crate::delta::generated_layout_v2::ZOOM_LADDER;
 use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
 use crate::render::bleed::{bake_tile_with_bleed, BLEED_SURFACE_PX};
 use crate::render::chrome::paint_chrome;
@@ -3546,14 +3546,13 @@ fn bake_effect_leaves(state: &mut RenderState) -> std::collections::HashMap<u32,
 /// Entries for ids no longer in the pool (removed / replaced) are dropped so the
 /// cache doesn't grow unbounded across edits.
 ///
-/// LOD GREEKING (B.11, D12): below `LOD_HIDE_TEXT` (world scale) every text node
-/// greeks to a gray bar in the paint walk, so laying it out is wasted HarfBuzz +
-/// ICU work — the perf win the greeking is FOR. We skip the whole pre-pass while
-/// greeked; the existing `CachedText` entries are simply left in place (stale but
-/// harmless — the paint walk ignores them while greeking). When the user zooms
-/// back in above the threshold, the next pre-pass re-lays-out any node whose
-/// version / box changed (and entries left stale during the zoom-out re-validate
-/// via the version/box key), so staleness self-heals.
+/// TEXT IS ALWAYS LAID OUT — no greeking, no LOD cull. Every text node is laid
+/// out and painted as real glyphs at every zoom; there is no gray-bar fallback
+/// and no sub-pixel skip. At extreme zoom-out a glyph just collapses into a cheap
+/// sub-pixel smudge (Skia clips it to a couple of device px), exactly like a
+/// resolution-independent renderer — never replaced by a box. Layout is cached on
+/// the version/box key (scale-independent), so zooming never re-lays-out; only a
+/// content / box-size edit does.
 fn layout_text_nodes(state: &mut RenderState) {
     // O(1) SHORT-CIRCUIT: no text nodes → nothing to lay out. Drop any lingering
     // cache (equivalent to the `retain` against an empty live set below) and skip
@@ -3563,10 +3562,6 @@ fn layout_text_nodes(state: &mut RenderState) {
         if !state.text_layout.is_empty() {
             state.text_layout.clear();
         }
-        return;
-    }
-    // GREEKING SKIP: no layout while the whole scene's text is a gray bar.
-    if state.viewport.scale < LOD_HIDE_TEXT {
         return;
     }
     // Collect the live text node ids + their layout inputs first (immutable pool
