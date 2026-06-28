@@ -21,7 +21,7 @@
 //! NEVER in `scene/` (the scene mirror stays Skia-free).
 
 use crate::scene::paint_data::{
-    AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase,
+    AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, StrokePosition, TextAlign, TextCase,
     TextDecoration as Deco, TextTruncation,
 };
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
@@ -34,21 +34,23 @@ use skia_safe::{
         Paragraph, ParagraphBuilder, ParagraphStyle, RectHeightStyle, RectWidthStyle,
         TextDecoration as SkDeco, TextDecorationStyle, TextStyle,
     },
-    Canvas, Color, FontArguments, FourByteTag, Paint, Rect,
+    BlendMode, Canvas, Color, FontArguments, FourByteTag, Paint, Rect,
 };
 
-/// The single v1 text stroke (decision D15) baked into the layout cache. The
-/// pre-pass extracts the FIRST visible stroke's width + color from the node's
+/// The single v1 text stroke baked into the layout cache. The pre-pass extracts
+/// the FIRST visible stroke's width + color + position from the node's
 /// `Shape.strokes` and passes it to `layout_text`; `None` when the node has no
-/// visible stroke. `color` is the wire's straight-alpha `0xRRGGBBAA`. Position
-/// does NOT apply — the foreground-paint mechanism is center-only (documented
-/// on `stroke_paragraphs`); multiple strokes are backlog.
+/// visible stroke. `color` is the wire's straight-alpha `0xRRGGBBAA`. All three
+/// `position`s are honored (center / inside / outside) by `paint_text` via the
+/// double-width + mask-by-fill model; multiple strokes are backlog.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStroke {
     /// World-unit stroke width (the wire `Stroke.width`).
     pub width: f32,
     /// Straight-alpha `0xRRGGBBAA` stroke color.
     pub color: u32,
+    /// Alignment relative to the glyph outline (center / inside / outside).
+    pub position: StrokePosition,
 }
 
 /// A list marker (bullet / number) prefix for a paragraph. B.6 fills this in;
@@ -160,13 +162,18 @@ pub struct CachedText {
     pub box_h: f32,
     /// One laid-out paragraph per logical paragraph, in document order.
     pub paragraphs: Vec<Paragraph>,
-    /// STROKE paragraphs (B.9, decision D15 — the single v1 stroke). When the
-    /// node carries a visible stroke, this is a SECOND laid-out set identical to
-    /// `paragraphs` except each run's `TextStyle` foreground is a stroked
-    /// `SkPaint` (Penpot's technique). Laid out at the SAME box width so glyph
-    /// positions match `paragraphs` exactly; `paint_text` paints these FIRST so
-    /// the stroke peeks out around the fill glyphs. `None` when no visible stroke.
+    /// STROKE paragraphs (the single v1 stroke). When the node carries a visible
+    /// stroke, this is a SECOND laid-out set identical to `paragraphs` except each
+    /// run's `TextStyle` foreground is a stroked `SkPaint` (Penpot's technique).
+    /// Laid out at the SAME box width so glyph positions match `paragraphs`
+    /// exactly. The stroke width baked in is `width` for center and `2×width` for
+    /// inside/outside (the doubled band is masked by the fill — see `paint_text`).
+    /// `None` when no visible stroke.
     pub stroke_paragraphs: Option<Vec<Paragraph>>,
+    /// Alignment of `stroke_paragraphs` relative to the glyph outline. Selects the
+    /// `paint_text` recipe (center over fill / outside-under-fill / inside SrcIn
+    /// mask). Meaningful only when `stroke_paragraphs` is `Some`; `Center` default.
+    pub stroke_position: StrokePosition,
     /// Cumulative block-axis (y) offset of each paragraph's top. B.6 adds
     /// paragraph spacing; B.1 stacks paragraphs by their measured heights.
     pub block_offsets: Vec<f32>,
@@ -296,6 +303,7 @@ pub fn layout_text(
     if let Some(stroke) = stroke {
         if stroke.width > 0.0 {
             cached.stroke_paragraphs = Some(build_stroke_paragraphs(fonts, text, box_w, &cached, stroke));
+            cached.stroke_position = stroke.position;
         }
     }
 
@@ -316,7 +324,15 @@ fn build_stroke_paragraphs(
     cached: &CachedText,
     stroke: TextStroke,
 ) -> Vec<Paragraph> {
-    let transform = move |base: &TextStyle| stroke_text_style(base, stroke.color, stroke.width);
+    // Center strokes at the raw width (the stroke straddles the glyph outline).
+    // Inside/outside bake a DOUBLED band that `paint_text` masks by the fill to
+    // keep only the inner / outer half (the double-width + mask-by-fill model).
+    let stroke_w = if matches!(stroke.position, StrokePosition::Center) {
+        stroke.width
+    } else {
+        stroke.width * 2.0
+    };
+    let transform = move |base: &TextStyle| stroke_text_style(base, stroke.color, stroke_w);
     let mut out = Vec::with_capacity(cached.paragraphs.len());
     for (slot, fill_para) in cached.paragraphs.iter().enumerate() {
         let Some(src) = text.paragraphs.get(slot) else {
@@ -337,15 +353,15 @@ fn build_stroke_paragraphs(
 
 /// Build a stroked-foreground `TextStyle` from a fill run's `base` style: clone
 /// it (so font / size / spacing / variation axes are preserved) and replace its
-/// foreground paint with a Stroke-style `SkPaint`. The stroke width is doubled
-/// so the VISIBLE half ≈ the requested width (the inner half is overpainted by
-/// the fill glyphs drawn on top — Penpot's technique). Center-only: stroke
-/// position does not apply to this mechanism in v1 (D15).
+/// foreground paint with a Stroke-style `SkPaint` of exactly `width`. The caller
+/// (`build_stroke_paragraphs`) passes the position-adjusted width — raw for
+/// center, doubled for inside/outside (the doubled band is masked by the fill in
+/// `paint_text`). No blend mode here: `paint_text` does the per-position layering.
 fn stroke_text_style(base: &TextStyle, stroke_color: u32, width: f32) -> TextStyle {
     let mut s = base.clone();
     let mut p = Paint::default();
     p.set_style(skia_safe::paint::Style::Stroke);
-    p.set_stroke_width(width * 2.0);
+    p.set_stroke_width(width);
     let c = stroke_color;
     p.set_color(Color::from_argb(
         (c & 0xff) as u8,
@@ -661,6 +677,7 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
         paragraphs,
         // Filled by `layout_text` after assembly when the node carries a stroke.
         stroke_paragraphs: None,
+        stroke_position: StrokePosition::Center,
         block_offsets,
         x_origins,
         prefixes,
@@ -838,36 +855,85 @@ pub fn paint_text(
     y: f32,
     v_offset: f32,
 ) {
-    // STROKE PASS (B.9): paint the stroked-foreground paragraphs FIRST, at the
-    // SAME x / y / offsets as the fill, so the stroke band sits UNDER the fill
-    // glyphs and peeks out around their edges (Penpot's technique). The stroke
-    // set has the same slot count + box width as the fill, so `x_origins` /
-    // `block_offsets` line up index-for-index. List prefixes + decoration
-    // overlays are NOT stroked — they paint once, with the fill pass below.
-    if let Some(stroke_paragraphs) = &cached.stroke_paragraphs {
-        for (i, para) in stroke_paragraphs.iter().enumerate() {
+    // Per-paragraph painters, factored so the three stroke-alignment recipes can
+    // compose them. The stroke band is already baked at the right width by
+    // `build_stroke_paragraphs` (raw for center, doubled for inside/outside); here
+    // we only choose the COMPOSITING recipe per position.
+    //
+    // `paint_fill_paras` = the glyph fill paragraphs only (no list prefixes). It
+    // doubles as the SrcIn coverage mask for the inside recipe, so it must stay
+    // prefix-free (a prefix would extend the mask and stroke the bullet).
+    let paint_fill_paras = || {
+        for (i, para) in cached.paragraphs.iter().enumerate() {
+            // PAINT BREAKDOWN: one glyph run (laid-out paragraph) blitted.
+            crate::metrics::with_paint(|p| p.glyph_runs = p.glyph_runs.saturating_add(1));
             para.paint(
                 canvas,
                 (x + cached.x_origins[i], y + v_offset + cached.block_offsets[i]),
             );
         }
-    }
-
-    for (i, para) in cached.paragraphs.iter().enumerate() {
-        // B.6: draw the list marker (if any) in the gutter, on the body's first-
-        // line baseline. This DOES lay out the 1–3 marker glyphs, but it's
-        // negligible and only runs for list paragraphs — the BODY paragraph below
-        // is still blitted from the cache (no relayout).
-        if let Some(prefix) = &cached.prefixes[i] {
-            let block_top = y + v_offset + cached.block_offsets[i];
-            draw_list_prefix(canvas, fonts, prefix, x + prefix.x, block_top);
+    };
+    // List markers (bullets / numbers) in the gutter — part of the visible fill,
+    // never stroked. Painted once with the fill.
+    let paint_prefixes = || {
+        for (i, prefix) in cached.prefixes.iter().enumerate() {
+            if let Some(prefix) = prefix {
+                let block_top = y + v_offset + cached.block_offsets[i];
+                draw_list_prefix(canvas, fonts, prefix, x + prefix.x, block_top);
+            }
         }
-        // PAINT BREAKDOWN: one glyph run (laid-out paragraph) blitted.
-        crate::metrics::with_paint(|p| p.glyph_runs = p.glyph_runs.saturating_add(1));
-        para.paint(
-            canvas,
-            (x + cached.x_origins[i], y + v_offset + cached.block_offsets[i]),
-        );
+    };
+    let paint_stroke = |paras: &[Paragraph]| {
+        for (i, para) in paras.iter().enumerate() {
+            para.paint(
+                canvas,
+                (x + cached.x_origins[i], y + v_offset + cached.block_offsets[i]),
+            );
+        }
+    };
+
+    match cached.stroke_paragraphs.as_deref() {
+        // CENTER: raw-width stroke straddling the outline, painted OVER the fill.
+        Some(stroke_paras) if matches!(cached.stroke_position, StrokePosition::Center) => {
+            paint_prefixes();
+            paint_fill_paras();
+            paint_stroke(stroke_paras);
+        }
+        // OUTSIDE: the doubled stroke UNDER the fill — the fill glyphs hide its
+        // inner half, leaving the outer band. Opaque-fill correct; a translucent
+        // fill would let the inner half bleed (the DstOut-knockout variant is a
+        // follow-up tightening).
+        Some(stroke_paras) if matches!(cached.stroke_position, StrokePosition::Outside) => {
+            paint_stroke(stroke_paras);
+            paint_prefixes();
+            paint_fill_paras();
+        }
+        // INSIDE: clip the doubled stroke to the glyph silhouette with a SrcIn
+        // layer, then place the fill BEHIND it with DstOver (Penpot's recipe). The
+        // fill paragraphs double as the coverage mask (opaque-fill correct).
+        Some(stroke_paras) => {
+            canvas.save_layer(&SaveLayerRec::default()); // composite group
+            canvas.save_layer(&SaveLayerRec::default()); // mask group
+            paint_fill_paras(); // mask coverage (the glyph silhouette)
+            let mut src_in = Paint::default();
+            src_in.set_blend_mode(BlendMode::SrcIn);
+            canvas.save_layer(&SaveLayerRec::default().paint(&src_in));
+            paint_stroke(stroke_paras); // kept where the mask is opaque → inner half
+            canvas.restore(); // SrcIn → inner-stroke band (mask consumed)
+            canvas.restore(); // mask group
+            let mut dst_over = Paint::default();
+            dst_over.set_blend_mode(BlendMode::DstOver);
+            canvas.save_layer(&SaveLayerRec::default().paint(&dst_over));
+            paint_fill_paras(); // real fill, placed BEHIND the inner stroke
+            canvas.restore(); // DstOver
+            canvas.restore(); // composite group
+            paint_prefixes();
+        }
+        // No visible stroke — plain fill.
+        None => {
+            paint_prefixes();
+            paint_fill_paras();
+        }
     }
 
     // D5: blit the cached self-painted underline segments (offset runs). The
