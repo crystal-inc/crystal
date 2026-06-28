@@ -16,7 +16,7 @@ interface ListViewProps {
 }
 
 /**
- * The root view of the variables popover — a port of `VariablesPanel`'s BODY
+ * The root view of the variables popover — the BODY of the variables view
  * (set selector + create + the shared `VariableList`) MINUS its own header /
  * title (the popover host owns the chrome). Edit/create route to ViewStack
  * pushes (`onEditVariable` / `onCreateVariable`) instead of mounting a modal,

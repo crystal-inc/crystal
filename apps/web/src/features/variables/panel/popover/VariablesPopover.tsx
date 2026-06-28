@@ -42,7 +42,7 @@ export function VariablesPopover({ anchor, onClose, onPopOut }: VariablesPopover
   const sets = useOrderedSets();
 
   // Active set — defaults to the first; falls back when a selected set is
-  // removed. Mirrors VariablesPanel.
+  // removed.
   const [selectedSetId, setSelectedSetId] = useState<string | null>(null);
   const activeSetId = useMemo(() => {
     const fallback = sets[0]?.id ?? null;

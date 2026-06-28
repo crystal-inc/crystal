@@ -4,7 +4,7 @@ import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import { Layers } from '@/features/editor/ui/layers';
-import { VariablesPanel } from '@/features/variables/panel';
+import { VariablesAssetEntry } from '@/features/variables/panel';
 import { useNavigation } from '@/app/router';
 import { useWorkspaceIndex, useAiMode } from '@/features/editor/core/hooks';
 import blueLogo from '@/assets/icons/blue_logo.svg';
@@ -48,7 +48,7 @@ export function PrimaryLayersPanel() {
           open={browserOpen}
           onOpenChange={setBrowserOpen}
         >
-          {browser === 'layers' ? <Layers.Tree /> : <VariablesPanel />}
+          {browser === 'layers' ? <Layers.Tree /> : <VariablesAssetEntry />}
         </BrowserSection>
       </ScrollArea>
     </Layers.Provider>

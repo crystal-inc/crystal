@@ -1,1 +1,1 @@
-export { VariablesPanel } from './VariablesPanel';
+export { VariablesAssetEntry } from './VariablesAssetEntry';
