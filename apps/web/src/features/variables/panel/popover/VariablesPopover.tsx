@@ -72,7 +72,7 @@ export function VariablesPopover({ anchor, onClose, onPopOut }: VariablesPopover
   function beginCreate(type?: VariableType) {
     draft.reset(null, type ?? null);
     setEditPath(null);
-    push({ key: 'edit', title: 'New token' });
+    push({ key: 'edit', title: 'New variable' });
   }
 
   function openTypePicker() {

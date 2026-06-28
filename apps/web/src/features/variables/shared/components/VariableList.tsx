@@ -31,6 +31,11 @@ interface VariableListProps {
    *  `+` action). When false, only non-empty groups appear. Controlled at
    *  the manager-toolbar level. */
   showEmptyGroups?: boolean;
+  /** When true, the "no variables" empty state shows only its message — its
+   *  own "Add Variable" button is suppressed. The popover sets this because it
+   *  already provides a persistent "New variable" button above the list, so a
+   *  second add affordance would be redundant. */
+  hideEmptyStateAdd?: boolean;
 }
 
 const INDENT_BASE = 12;
@@ -47,6 +52,7 @@ export function VariableList({
   searchQuery = '',
   onlyUnused = false,
   showEmptyGroups = true,
+  hideEmptyStateAdd = false,
 }: VariableListProps) {
   const set = useVariableSet(setId ?? '');
   const usageIndex = useUsageIndex();
@@ -126,14 +132,16 @@ export function VariableList({
     return (
       <div className="flex flex-col items-center justify-center h-full gap-2">
         <span className="text-[11px] text-[var(--foreground-muted)]">No variables in this set</span>
-        <button
-          type="button"
-          onClick={(e) => onCreateVariable?.('color', anchorBesideTrigger(e.currentTarget))}
-          className="flex items-center gap-1 px-3 py-1.5 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
-        >
-          <Plus size={12} />
-          Add Variable
-        </button>
+        {!hideEmptyStateAdd && (
+          <button
+            type="button"
+            onClick={(e) => onCreateVariable?.('color', anchorBesideTrigger(e.currentTarget))}
+            className="flex items-center gap-1 px-3 py-1.5 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
+          >
+            <Plus size={12} />
+            Add Variable
+          </button>
+        )}
       </div>
     );
   }
