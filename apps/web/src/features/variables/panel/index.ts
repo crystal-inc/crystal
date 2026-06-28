@@ -1,3 +1,2 @@
-export { VariablesAssetEntry } from './VariablesAssetEntry';
-export { VariablesSidebarCard } from './VariablesSidebarCard';
+export { VariablesExpandable } from './VariablesExpandable';
 export { VariablesView } from './VariablesView';

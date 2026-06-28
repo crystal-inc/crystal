@@ -3,6 +3,7 @@ import { ChevronLeft, Boxes, Maximize2, X } from 'lucide-react';
 import type { VariableType } from '@repo/engine/variables';
 import { useOrderedSets } from '@/features/editor/core/variables';
 import { useViewStack, ViewStackView } from '@/shared/components/ViewStack';
+import { previewStyle } from '@/shared/utils/workspaceGradient';
 import { useVariableDraft, useVariableListActions } from '../shared/hooks';
 import { ListView } from './views/ListView';
 import { EditView } from './views/EditView';
@@ -28,9 +29,12 @@ interface VariablesViewProps {
  * selection, the list actions, and the view stack. `draft.reset(...)` re-targets
  * the form for a different token without a remount.
  *
- * Structural note — the view FILLS its parent (`h-full min-h-0`): the header is
- * `shrink-0` and the body is the `flex-1 min-h-0 overflow-y-auto` scroll
- * container, so the header stays pinned while rows scroll under it.
+ * Structural note — the view grows to its CONTENT (`flex flex-col`, no fixed
+ * height): it expands INLINE inside the sidebar's outer `ScrollArea`, so there's
+ * no inner scroll container. The header is the branded gradient band (the same
+ * `previewStyle` the workspace cards use, stable hue from the literal id
+ * `'variables'`); its controls are white, layered over a faint scrim for
+ * legibility, and the gradient edge replaces the `border-b` divider.
  */
 export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
   const sets = useOrderedSets();
@@ -79,27 +83,35 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
   }
 
   return (
-    <div className="flex flex-col h-full min-h-0">
-      {/* Header — pinned (`shrink-0`); the body below scrolls under it. */}
-      <header className="shrink-0 flex items-center gap-2 px-2 py-2 border-b border-[var(--panel-separator)]">
+    <div className="flex flex-col">
+      {/* Header — branded gradient band. The gradient sits in an `inset-0` layer
+       *  with a faint dark scrim for white-control legibility; the controls ride
+       *  in a `relative` row on top. The gradient edge is the divider (no
+       *  `border-b`). */}
+      <header className="relative flex items-center gap-2 px-2 py-2 overflow-hidden">
+        {/* Gradient + scrim — behind the controls. */}
+        <div className="absolute inset-0" style={previewStyle('variables')} />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent" />
+        <div className="pointer-events-none absolute inset-0 bg-black/10" />
+
         {/* LEFT — back when drilled in, else a variables glyph. */}
         {canPop ? (
           <button
             type="button"
             aria-label="Back"
             onClick={pop}
-            className="p-1 rounded-md text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
+            className="relative p-1 rounded-md text-white/90 hover:text-white hover:bg-white/15 transition-colors"
           >
             <ChevronLeft size={14} />
           </button>
         ) : (
-          <span className="p-1 text-[var(--foreground-muted)]">
+          <span className="relative p-1 text-white/90">
             <Boxes size={14} />
           </span>
         )}
 
         {/* CENTER — current view's title. */}
-        <span className="flex-1 min-w-0 truncate text-[11px] font-semibold text-[var(--foreground)]">
+        <span className="relative flex-1 min-w-0 truncate text-[11px] font-semibold text-white">
           {current.title ?? 'Variables'}
         </span>
 
@@ -109,7 +121,7 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
           aria-label="Open in manager"
           title="Open in manager"
           onClick={onPopOut}
-          className="p-1 rounded-md text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
+          className="relative p-1 rounded-md text-white/90 hover:text-white hover:bg-white/15 transition-colors"
         >
           <Maximize2 size={13} />
         </button>
@@ -117,15 +129,15 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
           type="button"
           aria-label="Close"
           onClick={onClose}
-          className="p-1 rounded-md text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
+          className="relative p-1 rounded-md text-white/90 hover:text-white hover:bg-white/15 transition-colors"
         >
           <X size={14} />
         </button>
       </header>
 
-      {/* Body — the scroll container; slides between views keyed by the stack's
-       *  current key. */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      {/* Body — content-height host; the outer sidebar `ScrollArea` owns
+       *  overflow. Slides between views keyed by the stack's current key. */}
+      <div>
         <ViewStackView viewKey={current.key} direction={direction} className="min-h-0">
           {current.key === 'list' && (
             <ListView

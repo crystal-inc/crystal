@@ -4,8 +4,7 @@ import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import { Layers } from '@/features/editor/ui/layers';
-import { VariablesAssetEntry, VariablesSidebarCard } from '@/features/variables/panel';
-import { useVariableManagerVisibility } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
+import { VariablesExpandable } from '@/features/variables/panel';
 import { useNavigation } from '@/app/router';
 import { useWorkspaceIndex, useAiMode } from '@/features/editor/core/hooks';
 import blueLogo from '@/assets/icons/blue_logo.svg';
@@ -17,12 +16,6 @@ export function PrimaryLayersPanel() {
   const { route, navigate } = useNavigation();
   const [browser, setBrowser] = useState<Browser>('layers');
   const [browserOpen, setBrowserOpen] = useState(true);
-  // When open, the left sidebar SWITCHES to the dedicated variables card view —
-  // Pages + Layers/Assets hide; ✕ returns to the normal sidebar.
-  const [variablesOpen, setVariablesOpen] = useState(false);
-  // Anchor for the ⤢ pop-out (the manager opens BESIDE the panel).
-  const panelRef = useRef<HTMLDivElement>(null);
-  const { toggle } = useVariableManagerVisibility();
 
   const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
   const { entries, renameWorkspace } = useWorkspaceIndex();
@@ -32,7 +25,7 @@ export function PrimaryLayersPanel() {
 
   return (
     <Layers.Provider>
-      <div ref={panelRef} className='flex flex-col flex-1 min-h-0'>
+      <div className='flex flex-col flex-1 min-h-0'>
         <WorkspaceLogoHeader
           name={workspaceName}
           onRename={(next) => {
@@ -41,40 +34,24 @@ export function PrimaryLayersPanel() {
           onBack={() => navigate({ screen: 'picker' })}
         />
 
-        {variablesOpen ? (
-          // The card owns its own scroll, so it renders OUTSIDE a ScrollArea and
-          // fills the remaining column.
-          <VariablesSidebarCard
-            onClose={() => setVariablesOpen(false)}
-            onPopOut={() => {
-              toggle(panelRef);
-              setVariablesOpen(false);
-            }}
-          />
-        ) : (
-          <ScrollArea className='flex-1 min-h-0'>
-            <Section
-              label='Pages'
-              action={<Layers.AddPageButton />}
-              bodyClassName='pb-3'
-            >
-              <Layers.Pages />
-            </Section>
+        <ScrollArea className='flex-1 min-h-0'>
+          <Section
+            label='Pages'
+            action={<Layers.AddPageButton />}
+            bodyClassName='pb-3'
+          >
+            <Layers.Pages />
+          </Section>
 
-            <BrowserSection
-              browser={browser}
-              onBrowserChange={setBrowser}
-              open={browserOpen}
-              onOpenChange={setBrowserOpen}
-            >
-              {browser === 'layers' ? (
-                <Layers.Tree />
-              ) : (
-                <VariablesAssetEntry onOpen={() => setVariablesOpen(true)} />
-              )}
-            </BrowserSection>
-          </ScrollArea>
-        )}
+          <BrowserSection
+            browser={browser}
+            onBrowserChange={setBrowser}
+            open={browserOpen}
+            onOpenChange={setBrowserOpen}
+          >
+            {browser === 'layers' ? <Layers.Tree /> : <VariablesExpandable />}
+          </BrowserSection>
+        </ScrollArea>
       </div>
     </Layers.Provider>
   );
