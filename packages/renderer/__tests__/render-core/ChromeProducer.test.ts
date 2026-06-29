@@ -326,5 +326,16 @@ describe('ChromeProducer — container-label caching (#6)', () => {
     expect(
       producer.build({ ...emptyDirty(), isEmpty: false, selection: true }).labels.map((l) => l.text),
     ).toEqual(['X']);
+
+    // COMPONENT-marker touch (it recolors the label to the purple component color) →
+    // rebuild. Defence-in-depth: in practice the marker co-bundles a structural change.
+    graph.updateNode(id, { name: 'C' });
+    const comp: DirtyFlags = {
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([id]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['component'])]]),
+    };
+    expect(producer.build(comp).labels.map((l) => l.text)).toEqual(['C']);
   });
 });
