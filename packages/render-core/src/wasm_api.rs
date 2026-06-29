@@ -642,7 +642,7 @@ static mut FRAME_METRICS_BUF: [u8; FRAME_METRICS_BYTES] = [0; FRAME_METRICS_BYTE
 
 /// Serialize the LAST `render` frame's `FrameMetrics` + the current
 /// `vram_report()` into the static buffer (layout above) and return its pointer.
-/// JS reads `FRAME_METRICS_BYTES` (152) bytes off the heap and parses them with
+/// JS reads `FRAME_METRICS_BYTES` bytes off the heap and parses them with
 /// `parseFrameMetrics`. Before the first frame / when uninitialized, the metrics
 /// are all-zero and the VRAM numbers reflect an empty resource cache.
 #[no_mangle]
