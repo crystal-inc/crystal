@@ -1,14 +1,11 @@
 import { useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
-import { Section } from '@repo/ui-kit/layout/Section';
-import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
-import { Layers } from '@/features/editor/ui/layers';
-import { VariablesView } from '@/features/variables/panel';
-import { useVariableManagerVisibility } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { useNavigation } from '@/app/router';
 import { useWorkspaceIndex } from '@/features/editor/core/hooks';
 import { usePrimaryNav } from './PrimaryNavContext';
+import { LEFT_VIEWS, LEFT_TABPANEL_ID, leftTabId } from './leftViews';
+import { PanelCard } from './PanelCard';
 
 /**
  * The main left panel. A CONSTANT workspace-name header sits at the top; below
@@ -25,8 +22,13 @@ export function PrimaryLayersPanel() {
     (workspaceId && entries?.find((e) => e.id === workspaceId)?.name) ||
     'Untitled';
 
+  const active = LEFT_VIEWS.find((v) => v.key === view) ?? LEFT_VIEWS[0];
+  const ActiveView = active.View;
+
   return (
-    <div className='flex flex-col flex-1 min-h-0'>
+    // The whole panel — constant header + the swappable view — sits on a white
+    // card inside the shared left glass (see `LeftGlassTray` / `PanelCard`).
+    <PanelCard className='flex flex-col flex-1 min-h-0'>
       <WorkspaceNameHeader
         name={workspaceName}
         onRename={(next) => {
@@ -34,58 +36,16 @@ export function PrimaryLayersPanel() {
         }}
       />
 
-      {view === 'file' && <FileView />}
-      {view === 'assets' && <AssetsView />}
-      {view === 'variables' && <VariablesPanelView />}
-    </div>
-  );
-}
-
-/** File view — Pages + Layers, the editor's default content. */
-function FileView() {
-  return (
-    <Layers.Provider>
-      <ScrollArea className='flex-1 min-h-0'>
-        <Section
-          label='Pages'
-          action={<Layers.AddPageButton />}
-          bodyClassName='pb-3'
-        >
-          <Layers.Pages />
-        </Section>
-
-        <Section label='Layers'>
-          <Layers.Tree />
-        </Section>
-      </ScrollArea>
-    </Layers.Provider>
-  );
-}
-
-/** Assets view — placeholder until the assets browser ships. */
-function AssetsView() {
-  return (
-    <div className='flex flex-1 min-h-0 items-center justify-center p-6'>
-      <span className='text-[11px] text-foreground-muted'>
-        Assets — coming soon
-      </span>
-    </div>
-  );
-}
-
-/** Variables view — the full in-panel variable list + beside-panel edit. */
-function VariablesPanelView() {
-  const popoutRef = useRef<HTMLDivElement>(null);
-  const { toggle } = useVariableManagerVisibility();
-  const { setView } = usePrimaryNav();
-
-  return (
-    <div ref={popoutRef} className='flex-1 min-h-0 overflow-y-auto'>
-      <VariablesView
-        onClose={() => setView('file')}
-        onPopOut={() => toggle(popoutRef)}
-      />
-    </div>
+      <div
+        role='tabpanel'
+        id={LEFT_TABPANEL_ID}
+        aria-labelledby={leftTabId(view)}
+        tabIndex={0}
+        className='flex flex-col flex-1 min-h-0'
+      >
+        <ActiveView />
+      </div>
+    </PanelCard>
   );
 }
 

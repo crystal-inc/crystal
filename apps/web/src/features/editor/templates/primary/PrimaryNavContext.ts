@@ -1,7 +1,7 @@
 import { createContext, use } from 'react';
-
-/** Which content the main left panel shows. The rail switches between these. */
-export type LeftView = 'file' | 'assets' | 'variables';
+// Type-only — erased at runtime, so importing the union from `leftViews` (which
+// imports `usePrimaryNav` from here) creates NO runtime cycle.
+import type { LeftView } from './leftViews';
 
 export interface PrimaryNavValue {
   view: LeftView;
