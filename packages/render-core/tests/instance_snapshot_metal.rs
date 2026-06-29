@@ -534,6 +534,84 @@ fn deleting_inside_a_variant_repaints_its_on_screen_instances() {
     );
 }
 
+/// THIRTEEN distinct variants (> MAX_SNAPSHOT_BAKES_PER_FRAME = 12), each a solid
+/// GREEN 60×60 rect, with ONE on-screen instance apiece in a 4-column grid. The cold
+/// frame can only bake 12 variant snapshots — the 13th is DEFERRED to a later frame —
+/// so this forces the budget-deferred snapshot path the test exercises. The variant
+/// roots all sit at the origin (drawn directly there, overlapping; the snapshot cancels
+/// their position) — the test reads only the spread-out INSTANCE grid.
+fn thirteen_variants_with_instances() -> Vec<u8> {
+    let mut buf = bulk_header(26); // 13 variants + 13 instances
+    let fmask = SECTION_BIT_FILLS;
+    for i in 0..13u32 {
+        let vid = 100 + i; // variant root id
+        let iid = 200 + i; // instance id
+        // Variant root: a 60×60 green rect at the origin. Its position is irrelevant to
+        // the snapshot (the base matrix cancels x,y) — it only needs to exist so the
+        // variant id resolves.
+        write_upsert(
+            &mut buf,
+            &core_bytes(vid, 0, KIND_RECT, 0.0, 0.0, 60.0, 60.0, fmask, 0),
+            &fills_section(GREEN),
+        );
+        // Instance in a 4-col grid within world (0..360)².
+        let col = (i % 4) as f32;
+        let row = (i / 4) as f32;
+        write_upsert(
+            &mut buf,
+            &core_bytes(iid, 0, KIND_INSTANCE, col * 110.0, row * 110.0, 60.0, 60.0, 0, vid),
+            &[],
+        );
+    }
+    buf
+}
+
+#[test]
+fn all_instances_render_when_variants_exceed_the_per_frame_bake_budget() {
+    // BUG #1-instance (deferred-bake repaint). A page with MORE on-screen component
+    // instances than MAX_SNAPSHOT_BAKES_PER_FRAME (12) can only bake 12 variant
+    // snapshots on the cold frame — the 13th is DEFERRED to a later frame. The deferred
+    // variant's instance is painted BLANK on the cold frame (no snapshot yet); when the
+    // snapshot finally bakes a frame later, the instance's tile is already clean, so
+    // pre-fix it was NEVER re-dirtied → the instance stayed permanently BLANK. The fix
+    // re-dirties the instances of any variant that (re)bakes, so its tile repaints with
+    // the fresh snapshot. (peek_any, the sibling fix, additionally prevents a BLANK
+    // during a zoom-sweep band cross by blitting the old-band snapshot — covered by the
+    // snapshot_cache unit tests.)
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("instance budget-defer: no Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.apply_deltas(&thirteen_variants_with_instances());
+
+    // Render until settled. The cold frame bakes 12 snapshots + defers the 13th; the
+    // deferred-bake tile re-dirty repaints that instance once its snapshot lands a frame
+    // later. By the end of the settle EVERY instance must be painted — pre-fix the
+    // deferred one stayed background-blank forever.
+    render_settled(&mut state, 1.0);
+
+    let full = state.read_screen_rgba_for_test();
+    for i in 0..13u32 {
+        let cx = (i % 4) as usize * 110 + 30;
+        let cy = (i / 4) as usize * 110 + 30;
+        let p = px(&full, cx, cy);
+        assert!(
+            p.1 > 150 && p.0 < 120,
+            "instance {i} never rendered: pixel {p:?} at ({cx},{cy}) — a variant snapshot \
+             bake deferred past the per-frame budget must still repaint its instance once \
+             the bake lands"
+        );
+    }
+}
+
 #[test]
 fn instance_snapshot_rebakes_on_zoom_settle_without_a_pan() {
     // REGRESSION (#1 settle-freeze). After a zoom the viewport events STOP (a wheel /

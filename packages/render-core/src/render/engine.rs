@@ -3064,19 +3064,17 @@ fn snapshot_referenced_variants(
                 continue;
             };
             let (vw, vh) = (variant.w, variant.h);
-            if state
+            // We never BAKE mid-sweep. Blit whatever step this variant last baked —
+            // the current band's snapshot if it's valid, OR an earlier step as a soft
+            // fallback (#1-instance): once the sweep's `step` reflects the new band,
+            // a variant only holding the OLD band's snapshot is NOT valid here, and
+            // blitting nothing flashed it BLANK. `peek_any` blits the old band stretched
+            // (the canvas matrix re-projects to the live scale) until the settle bakes it.
+            if let Some(img) = state
                 .snapshot_pool
-                .is_valid(SnapshotKey::Variant(*variant_id), step, 0)
+                .peek_any(SnapshotKey::Variant(*variant_id), frame)
             {
-                if let Some(img) = state.snapshot_pool.get_or_bake(
-                    SnapshotKey::Variant(*variant_id),
-                    step,
-                    0,
-                    frame,
-                    || None, // valid → never invoked; just stamps + returns the image
-                ) {
-                    out.insert(*variant_id, (img.clone(), vw, vh));
-                }
+                out.insert(*variant_id, (img.clone(), vw, vh));
             }
         }
         return out;
@@ -3099,6 +3097,9 @@ fn snapshot_referenced_variants(
         .filter_map(|id| state.pool.get(id).and_then(|s| s.instance_variant))
         .collect();
 
+    // Variants whose snapshot ACTUALLY (re)baked this frame — their instances must
+    // repaint with the new pixels (the post-loop dirty below). #1-instance.
+    let mut baked_now: Vec<u32> = Vec::new();
     for variant_id in referenced {
         if !visible_variants.contains(&variant_id) {
             continue; // off-screen this frame — don't bake/stamp (let it age out)
@@ -3111,27 +3112,32 @@ fn snapshot_referenced_variants(
                 continue;
             };
             let (vw, vh) = (variant.w, variant.h);
-            if state
+            // Over budget: never bake here. If the current-step snapshot isn't valid,
+            // DEFER the re-bake (record it so `render` forces `Partial` and the loop
+            // stays awake to bake it next frame; no tile re-dirty — the instance is
+            // painted THIS frame from the fallback below). EITHER WAY blit whatever
+            // step this variant last baked (`peek_any`) — the current band's snapshot
+            // if valid, else the old band's as a soft fallback (#1-instance) — so a
+            // deferred instance never flashes BLANK while its re-bake is pending.
+            if !state
                 .snapshot_pool
                 .is_valid(SnapshotKey::Variant(variant_id), step, 0)
             {
-                if let Some(img) = state.snapshot_pool.get_or_bake(
-                    SnapshotKey::Variant(variant_id),
-                    step,
-                    0,
-                    frame,
-                    || None,
-                ) {
-                    out.insert(variant_id, (img.clone(), vw, vh));
-                }
-            } else {
-                // Defer: record the variant so `render` forces `Partial` (loop stays
-                // awake to bake it next frame). No tile re-dirty — the instances were
-                // already painted this frame (live, or blitting a stale-step snapshot).
                 state.deferred_bake_ids.push(variant_id);
+            }
+            if let Some(img) = state
+                .snapshot_pool
+                .peek_any(SnapshotKey::Variant(variant_id), frame)
+            {
+                out.insert(variant_id, (img.clone(), vw, vh));
             }
             continue;
         }
+        // Whether the current-step snapshot was ALREADY valid before this bake — if
+        // not, the closure below produces FRESH pixels and the instances must repaint.
+        let was_valid = state
+            .snapshot_pool
+            .is_valid(SnapshotKey::Variant(variant_id), step, 0);
         let Some(variant) = state.pool.get(variant_id).cloned() else {
             continue; // stale variant id — the subtree left the scene
         };
@@ -3201,6 +3207,23 @@ fn snapshot_referenced_variants(
 
         if let Some(image) = image {
             out.insert(variant_id, (image, vw, vh));
+            if !was_valid {
+                baked_now.push(variant_id);
+            }
+        }
+    }
+
+    // #1-instance: a variant that JUST (re)baked has NEW snapshot pixels its instances
+    // must show. The instances sit elsewhere on the canvas, so on a non-cold frame
+    // (a budget-DEFERRED bake landing a frame late, or a band-step re-bake) their tiles
+    // are already clean and would keep showing the pre-bake state — blank on the first
+    // bake, the old step after a band cross. Dirty them HERE, before `render` builds
+    // the tile schedule (which drains `grid.take_dirty()`), so the SAME frame repaints
+    // them with the fresh snapshot. `instances_of` returns an owned Vec, so the `&pool`
+    // borrow ends before `update_subtree_tiles` takes `&mut state`.
+    for v in baked_now {
+        for inst in state.pool.instances_of(v) {
+            update_subtree_tiles(state, inst);
         }
     }
 

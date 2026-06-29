@@ -263,6 +263,22 @@ impl SnapshotPool {
         Some(&self.entries.get(&key).expect("just inserted").image)
     }
 
+    /// Peek the cached `Image` for `key` IGNORING step / content_version — the
+    /// stale-but-present fallback for the budget-deferred + mid-zoom-sweep snapshot
+    /// branches (#1-instance). When the snapshot for the CURRENT step isn't ready
+    /// (a zoom band just changed and the re-bake is deferred / suppressed mid-sweep),
+    /// an instance blits whatever step it LAST baked at — slightly soft, but never a
+    /// BLANK flash. Stamps `last_used = frame` so the fallback we're actively showing
+    /// isn't LRU-evicted out from under the pending re-bake. Crucially, unlike
+    /// `get_or_bake` (which DROPS a stale entry before re-baking), `peek_any` KEEPS
+    /// it — so the fallback survives until the real re-bake replaces it. `None` only
+    /// when the key has NEVER baked (nothing to fall back to → genuinely blank).
+    pub fn peek_any(&mut self, key: SnapshotKey, frame: u64) -> Option<&Image> {
+        let entry = self.entries.get_mut(&key)?;
+        entry.last_used = frame;
+        Some(&entry.image)
+    }
+
     /// Drop the cached snapshot for `key` (a content-change invalidation). No-op
     /// when absent. The delta-apply touched-set drives this for effect leaves AND
     /// variants — a touched leaf / a touched variant subtree drops its snapshot.
@@ -601,6 +617,44 @@ mod tests {
         assert!(!pool.is_valid(SnapshotKey::Variant(2), 1.0, 0), "unreferenced variant dropped");
         assert!(pool.is_valid(SnapshotKey::EffectLeaf(3), 1.0, 0), "effect leaf untouched");
         assert_eq!(pool.byte_usage(), 10 * 10 * 4 * 2, "byte accounting tracks the drop");
+    }
+
+    #[test]
+    fn peek_any_returns_a_stale_step_snapshot_as_a_soft_fallback() {
+        // The band-cross fallback (#1-instance). A variant baked at step 1.0 is NOT
+        // valid once a zoom moves it to step 2.0 (is_valid → false; get_or_bake would
+        // re-bake) — but during the budget-deferred / mid-sweep settle, peek_any still
+        // hands back the step-1.0 image so the instance blits it (soft) instead of
+        // flashing BLANK.
+        let mut pool = SnapshotPool::new();
+        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 1, || {
+            Some(solid_snapshot(20, 20, Color::RED))
+        });
+        assert!(!pool.is_valid(SnapshotKey::Variant(1), 2.0, 0), "stale at the new step");
+        assert!(
+            pool.peek_any(SnapshotKey::Variant(1), 9).is_some(),
+            "peek_any returns the stale-step image as a fallback"
+        );
+        // A never-baked variant has nothing to fall back to → None (genuinely blank).
+        assert!(pool.peek_any(SnapshotKey::Variant(2), 9).is_none());
+    }
+
+    #[test]
+    fn peek_any_keeps_the_stale_entry_and_stamps_lru() {
+        // Unlike get_or_bake (which DROPS a stale entry before re-baking), peek_any
+        // must KEEP the old snapshot so the pending re-bake still has it to blit next
+        // frame — and it stamps last_used so the fallback we're showing isn't evicted.
+        let mut pool = SnapshotPool::new();
+        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 1, || {
+            Some(solid_snapshot(20, 20, Color::RED))
+        });
+        let before = pool.len();
+        assert!(pool.peek_any(SnapshotKey::Variant(1), 9).is_some());
+        assert_eq!(pool.len(), before, "peek_any never evicts");
+        assert!(
+            pool.is_valid(SnapshotKey::Variant(1), 1.0, 0),
+            "the entry survives at its own step for the eventual hit"
+        );
     }
 
     #[test]
