@@ -40,7 +40,8 @@ use render_core::delta::generated_layout_v2::{
     BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
     KIND_FRAME, KIND_INSTANCE, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID,
     OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y,
-    OFFSET__RESERVED, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    OFFSET__RESERVED, OP_REMOVE, OP_UPSERT, PAINT_SOLID, REMOVE_SIZE, SECTION_BIT_FILLS,
+    UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::{Clock, RenderState, Viewport};
@@ -167,6 +168,60 @@ fn recolor_variant_child() -> Vec<u8> {
         &mut buf,
         &core_bytes(11, 10, KIND_RECT, 50.0, 50.0, 40.0, 40.0, SECTION_BIT_FILLS, 0),
         &fills_section(GREEN),
+    );
+    buf
+}
+
+/// Append one OP_REMOVE record (tag + id) — the dirty-pull delete path.
+fn write_remove(buf: &mut Vec<u8>, id: u32) {
+    buf.push(OP_REMOVE);
+    buf.extend_from_slice(&[0u8; 3]); // pad
+    buf.extend_from_slice(&(REMOVE_SIZE as u32).to_le_bytes());
+    buf.extend_from_slice(&id.to_le_bytes());
+}
+
+/// An INCREMENTAL delta REMOVING the variant's magenta child (id 11) — deleting
+/// content inside a variant, which must invalidate variant 10's snapshot AND repaint
+/// its instances.
+fn remove_variant_child() -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&1u32.to_le_bytes()); // 1 record
+    buf.extend_from_slice(&0u16.to_le_bytes()); // incremental
+    write_remove(&mut buf, 11);
+    buf
+}
+
+/// One screen pixel (device coords) from a full unpremultiplied RGBA8888 read-back.
+fn px(full: &[u8], x: usize, y: usize) -> (u8, u8, u8, u8) {
+    let i = (y * SURFACE as usize + x) * 4;
+    (full[i], full[i + 1], full[i + 2], full[i + 3])
+}
+
+/// Variant 10 (green frame + magenta child 11) + ONE instance FAR from it: instance
+/// 20 at (700,700) lands in tile (1,1) while the variant sits in tile (0,0). So
+/// dirtying the variant's tile does NOT incidentally re-bake the instance — only an
+/// explicit variant→instance invalidation does. (The shared `variant_with_two_instances`
+/// places its instances at (200,200)/(400,400), the SAME tile (0,0) as the variant, so
+/// a variant edit re-bakes them by accident — it can't isolate the #2 bug.)
+fn variant_with_distant_instance() -> Vec<u8> {
+    let mut buf = bulk_header(3);
+    let fmask = SECTION_BIT_FILLS;
+    write_upsert(
+        &mut buf,
+        &core_bytes(10, 0, KIND_FRAME, 0.0, 0.0, 100.0, 100.0, fmask, 0),
+        &fills_section(GREEN),
+    );
+    write_upsert(
+        &mut buf,
+        &core_bytes(11, 10, KIND_RECT, 50.0, 50.0, 40.0, 40.0, fmask, 0),
+        &fills_section(MAGENTA),
+    );
+    write_upsert(
+        &mut buf,
+        &core_bytes(20, 0, KIND_INSTANCE, 700.0, 700.0, 100.0, 100.0, 0, 10),
+        &[],
     );
     buf
 }
@@ -391,6 +446,92 @@ fn instance_snapshot_blit_is_pixel_equal_to_the_live_variant() {
     // per local unit), so the blit is a 1:1 copy of the live variant draw; the soft
     // edges of the magenta child may differ by ≤2 in a few channels (GPU resample).
     assert_rgba_close(&blit_instance, &live_variant, 2, 0.01);
+}
+
+#[test]
+fn editing_a_variant_repaints_its_on_screen_instances() {
+    // BUG #2: editing a variant's child re-bakes the shared snapshot, but the INSTANCE
+    // nodes' cached tiles were never re-dirtied → they kept blitting the OLD snapshot.
+    // The existing content-change test only asserts `instance_rebakes == 1`; it never
+    // reads instance pixels, which is exactly why this slipped through.
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("instance edit repaint: no Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.apply_deltas(&variant_with_distant_instance());
+    let clock = InstantClock { start: Instant::now() };
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    state.render(1000.0, &clock);
+
+    // Instance 20 (world 700,700, a DIFFERENT tile from the variant) blits the variant
+    // snapshot: green body with the magenta child at variant-local (50,50)-(90,90) →
+    // device (750,750)-(790,790).
+    let before = px(&state.read_screen_rgba_for_test(), 770, 770);
+    assert!(
+        before.0 > 150 && before.2 > 150 && before.1 < 120,
+        "precondition: instance 20's child region is MAGENTA, got {before:?}"
+    );
+
+    // Recolor the variant's child to GREEN → the instance's child region must follow.
+    state.apply_deltas(&recolor_variant_child());
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    state.render(1000.0, &clock);
+    let after = px(&state.read_screen_rgba_for_test(), 770, 770);
+    assert!(
+        after.1 > 150 && after.0 < 120 && after.2 < 120,
+        "editing the variant must REPAINT the instance: its child region should be GREEN \
+         now, got {after:?} (stale magenta = the instance tile was never re-rastered)"
+    );
+}
+
+#[test]
+fn deleting_inside_a_variant_repaints_its_on_screen_instances() {
+    // BUG #3: deleting a node inside a variant didn't even invalidate the variant
+    // snapshot (`invalidated_variant_ids` broke on the already-gone removed id), so
+    // every instance kept showing the deleted element.
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("instance delete repaint: no Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.apply_deltas(&variant_with_distant_instance());
+    let clock = InstantClock { start: Instant::now() };
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    state.render(1000.0, &clock);
+
+    // Instance 20 (world 700,700) — a DIFFERENT tile from the variant — so a stale blit
+    // can only come from a stale SNAPSHOT, not from a missed tile dirty.
+    let before = px(&state.read_screen_rgba_for_test(), 770, 770);
+    assert!(
+        before.0 > 150 && before.2 > 150 && before.1 < 120,
+        "precondition: instance 20's child region is MAGENTA, got {before:?}"
+    );
+
+    // DELETE the variant's child → the instance must stop showing it (green body fills in).
+    state.apply_deltas(&remove_variant_child());
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    state.render(1000.0, &clock);
+    let after = px(&state.read_screen_rgba_for_test(), 770, 770);
+    assert!(
+        after.1 > 150 && after.0 < 120,
+        "deleting inside the variant must REPAINT the instance to the GREEN body, got \
+         {after:?} (stale magenta = the variant snapshot was never invalidated)"
+    );
 }
 
 #[test]

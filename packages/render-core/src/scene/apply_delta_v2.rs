@@ -98,6 +98,12 @@ pub struct AppliedDelta {
     /// A full-list root REORDER that bumps one node thus re-tiles O(moved), not
     /// O(roots) (9b.2: the bounded-root-reorder fix).
     pub reordered_moved: Vec<u32>,
+    /// Variant roots made stale by a REMOVE in this buffer (#3). A removed subtree's
+    /// parent links vanish with it, so the engine can't walk up to the owning
+    /// variant AFTER the fact — we capture `owning_variants_of(id)` HERE, BEFORE
+    /// `remove(id)`, while the chain is intact. The engine drops these variants'
+    /// snapshots and repaints their instances (the upserted side walks up live).
+    pub dirty_variants: Vec<u32>,
 }
 
 /// Bounds-checked sequential reader over one record body. Every primitive read
@@ -697,6 +703,10 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                     return Err(DeltaError::BodyLenMismatch);
                 }
                 let id = u32_at(buf, body_off);
+                // #3: capture the owning variant root(s) BEFORE the subtree's parent
+                // links are torn down by `remove` — a post-removal walk-up can't reach
+                // them. The engine invalidates these snapshots + repaints instances.
+                applied.dirty_variants.extend(pool.owning_variants_of(id));
                 applied.removed.extend(pool.remove(id));
             }
             OP_REORDER => {

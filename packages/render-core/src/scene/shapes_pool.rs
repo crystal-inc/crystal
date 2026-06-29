@@ -208,6 +208,15 @@ pub struct ShapesPool {
     image_ids: HashSet<u32>,
     instance_ids: HashSet<u32>,
     effect_node_ids: HashSet<u32>,
+    // REVERSE VARIANT→INSTANCES INDEX (#2/#3: editing a variant must repaint its
+    // instances). `instance_ids` above answers "which nodes are instances"; this
+    // answers the inverse "which instances reference variant root V", so a change
+    // inside a variant subtree can find the on-screen instances that blit its shared
+    // snapshot and re-rasterize their (elsewhere-on-canvas) tiles. Keyed on each
+    // instance's `instance_variant` LINK — maintained at the SAME sites as
+    // `adjust_buckets` via `adjust_variant_index`, but on the link, not the kind.
+    // Empty key sets are pruned so `is_variant_key` never reports a phantom variant.
+    instances_by_variant: HashMap<u32, HashSet<u32>>,
 }
 
 /// Whether a shape carries at least one visible effect (the cheap predicate the
@@ -234,6 +243,7 @@ impl ShapesPool {
             image_ids: HashSet::new(),
             instance_ids: HashSet::new(),
             effect_node_ids: HashSet::new(),
+            instances_by_variant: HashMap::new(),
         }
     }
 
@@ -280,6 +290,49 @@ impl ShapesPool {
     /// which the bake pre-pass still applies per node).
     pub fn effect_node_ids(&self) -> impl Iterator<Item = u32> + '_ {
         self.effect_node_ids.iter().copied()
+    }
+
+    /// Whether `id` is the root of a variant subtree at least one live instance
+    /// references (a key in the reverse index). The test the snapshot-invalidation
+    /// path uses to decide if a dirtied ancestor is a variant whose shared snapshot
+    /// (and on-screen instances) must repaint.
+    pub fn is_variant_key(&self, id: u32) -> bool {
+        self.instances_by_variant.contains_key(&id)
+    }
+
+    /// The live instance ids that reference variant root `v` (owned — empty if
+    /// none). Returned by value so the `&self` borrow is released before the caller
+    /// re-dirties each instance's tiles via `&mut self` (collect-then-mutate).
+    pub fn instances_of(&self, v: u32) -> Vec<u32> {
+        self.instances_by_variant
+            .get(&v)
+            .map(|s| s.iter().copied().collect())
+            .unwrap_or_default()
+    }
+
+    /// Walk `id` and its ancestor chain (self → root), collecting every ancestor
+    /// that is a variant root some instance references (`is_variant_key`). The
+    /// owning variant root(s) whose shared snapshot an edit/delete UNDER them makes
+    /// stale — usually one; a nested variant could yield more. MUST be called while
+    /// the chain is still intact: for a REMOVE the caller invokes this BEFORE
+    /// `remove(id)` (a removed subtree's parent links are gone, so a post-removal
+    /// walk can't reach the variant). A hop cap guards malformed parent cycles.
+    pub fn owning_variants_of(&self, id: u32) -> Vec<u32> {
+        let mut out = Vec::new();
+        let mut current = id;
+        let mut hops = 0usize;
+        loop {
+            if self.is_variant_key(current) {
+                out.push(current);
+            }
+            let Some(shape) = self.get(current) else { break };
+            if shape.parent == ROOT_PARENT || hops >= 10_000 {
+                break;
+            }
+            current = shape.parent;
+            hops += 1;
+        }
+        out
     }
 
     /// Add (`+1`) or remove (`-1`) one shape's contribution to the per-kind /
@@ -334,6 +387,29 @@ impl ShapesPool {
                 self.effect_node_ids.insert(id);
             } else {
                 self.effect_node_ids.remove(&id);
+            }
+        }
+    }
+
+    /// Maintain the reverse `variant root → instances` index for one instance.
+    /// Called at the SAME maintenance sites as `adjust_buckets`, but keyed on the
+    /// instance's `instance_variant` LINK (not its kind) — so a non-instance, or an
+    /// instance with no resolved variant (`None`), contributes nothing. `delta > 0`
+    /// links `instance_id` under `variant`; `delta < 0` unlinks it, pruning the key
+    /// when its last instance leaves (so `is_variant_key` never reports a phantom).
+    /// An in-place upsert whose `instance_variant` changed unlinks the OLD link
+    /// (old-state `-1`) before linking the NEW one (`+1`), exactly like a kind flip.
+    fn adjust_variant_index(&mut self, instance_id: u32, variant: Option<u32>, delta: isize) {
+        let Some(v) = variant else { return };
+        if delta > 0 {
+            self.instances_by_variant
+                .entry(v)
+                .or_default()
+                .insert(instance_id);
+        } else if let Some(set) = self.instances_by_variant.get_mut(&v) {
+            set.remove(&instance_id);
+            if set.is_empty() {
+                self.instances_by_variant.remove(&v);
             }
         }
     }
@@ -458,6 +534,7 @@ impl ShapesPool {
             // reflected exactly (the kind/effects may differ between versions).
             let new_kind = shape.kind.clone();
             let new_has_effect = has_visible_effect(&shape);
+            let new_variant = shape.instance_variant;
             let old = std::mem::replace(&mut self.shapes[idx], shape);
             let old_kind = old.kind.clone();
             let old_has_effect = has_visible_effect(&old);
@@ -465,11 +542,15 @@ impl ShapesPool {
             self.adjust_counts(&new_kind, new_has_effect, 1);
             self.adjust_buckets(id, &old_kind, old_has_effect, -1);
             self.adjust_buckets(id, &new_kind, new_has_effect, 1);
+            self.adjust_variant_index(id, old.instance_variant, -1);
+            self.adjust_variant_index(id, new_variant, 1);
         } else {
             let ins_kind = shape.kind.clone();
             let ins_has_effect = has_visible_effect(&shape);
+            let ins_variant = shape.instance_variant;
             self.adjust_counts(&ins_kind, ins_has_effect, 1);
             self.adjust_buckets(id, &ins_kind, ins_has_effect, 1);
+            self.adjust_variant_index(id, ins_variant, 1);
             let idx = self.shapes.len();
             self.shapes.push(shape);
             self.id_to_idx.insert(id, idx);
@@ -581,6 +662,7 @@ impl ShapesPool {
         self.image_ids.clear();
         self.instance_ids.clear();
         self.effect_node_ids.clear();
+        self.instances_by_variant.clear();
     }
 
     /// Remove a single id from the dense Vec, keeping `id_to_idx` consistent via
@@ -595,9 +677,14 @@ impl ShapesPool {
         // Drop this shape's contribution to the per-kind / per-feature counts +
         // buckets (both in lockstep — the bucket must never retain a removed id).
         let victim = &self.shapes[idx];
-        let (vkind, vhas_effect) = (victim.kind.clone(), has_visible_effect(victim));
+        let (vkind, vhas_effect, vvariant) = (
+            victim.kind.clone(),
+            has_visible_effect(victim),
+            victim.instance_variant,
+        );
         self.adjust_counts(&vkind, vhas_effect, -1);
         self.adjust_buckets(id, &vkind, vhas_effect, -1);
+        self.adjust_variant_index(id, vvariant, -1);
         let last = self.shapes.len() - 1;
         self.shapes.swap_remove(idx);
         if idx != last {
@@ -1100,5 +1187,84 @@ mod tests {
         s.flip_horizontal = true;
         pool.upsert(s);
         assert_aabb_close(pool.world_aabb(1, &no_drag()).unwrap(), 10.0, 20.0, 100.0, 50.0);
+    }
+
+    // ── reverse variant→instances index (#2/#3) ────────────────────────────────
+
+    fn instance_shape(id: u32, parent: u32, variant: Option<u32>) -> Shape {
+        Shape {
+            id,
+            parent,
+            kind: Kind::Instance,
+            instance_variant: variant,
+            ..Shape::default()
+        }
+    }
+
+    #[test]
+    fn variant_index_links_instances_to_their_variant_root() {
+        // Two instances of variant 10, one of variant 20. The reverse index resolves
+        // each variant to exactly its instances (the #2/#3 repaint fan-out).
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape(10, ROOT_PARENT)); // variant root
+        pool.upsert(shape(20, ROOT_PARENT)); // another variant root
+        pool.upsert(instance_shape(100, ROOT_PARENT, Some(10)));
+        pool.upsert(instance_shape(101, ROOT_PARENT, Some(10)));
+        pool.upsert(instance_shape(102, ROOT_PARENT, Some(20)));
+
+        assert!(pool.is_variant_key(10));
+        assert!(pool.is_variant_key(20));
+        assert!(!pool.is_variant_key(999));
+        let mut of_10 = pool.instances_of(10);
+        of_10.sort_unstable();
+        assert_eq!(of_10, vec![100, 101]);
+        assert_eq!(pool.instances_of(20), vec![102]);
+    }
+
+    #[test]
+    fn owning_variants_of_walks_up_to_the_variant_root() {
+        // Variant 10 → child 11 → grandchild 12, with one instance of 10. Editing the
+        // GRANDCHILD resolves up to variant 10 (the whole subtree is snapshotted); an
+        // UNRELATED root resolves to nothing. (Re-homed from the deleted
+        // `invalidated_variant_ids` tests — the ancestor walk lives on the pool now.)
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape(10, ROOT_PARENT));
+        pool.upsert(shape(11, 10));
+        pool.upsert(shape(12, 11));
+        pool.upsert(shape(30, ROOT_PARENT)); // unrelated
+        pool.upsert(instance_shape(100, ROOT_PARENT, Some(10)));
+
+        assert_eq!(pool.owning_variants_of(12), vec![10]);
+        assert_eq!(pool.owning_variants_of(11), vec![10]);
+        assert_eq!(pool.owning_variants_of(10), vec![10]); // a variant root edited directly
+        assert!(pool.owning_variants_of(30).is_empty());
+    }
+
+    #[test]
+    fn variant_index_prunes_when_the_last_instance_leaves() {
+        // Removing the only instance drops the variant key entirely — no phantom that
+        // would make `is_variant_key` lie after the instance is gone.
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape(10, ROOT_PARENT));
+        pool.upsert(instance_shape(100, ROOT_PARENT, Some(10)));
+        assert!(pool.is_variant_key(10));
+        pool.remove(100);
+        assert!(!pool.is_variant_key(10));
+        assert!(pool.instances_of(10).is_empty());
+    }
+
+    #[test]
+    fn variant_index_follows_an_in_place_relink() {
+        // An in-place upsert that re-points an instance from variant 10 to 20 moves it
+        // between buckets (old link removed, new added) — no stale entry under 10.
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape(10, ROOT_PARENT));
+        pool.upsert(shape(20, ROOT_PARENT));
+        pool.upsert(instance_shape(100, ROOT_PARENT, Some(10)));
+        assert_eq!(pool.instances_of(10), vec![100]);
+        pool.upsert(instance_shape(100, ROOT_PARENT, Some(20)));
+        assert!(pool.instances_of(10).is_empty());
+        assert!(!pool.is_variant_key(10));
+        assert_eq!(pool.instances_of(20), vec![100]);
     }
 }

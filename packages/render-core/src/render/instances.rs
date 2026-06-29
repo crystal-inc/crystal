@@ -185,36 +185,6 @@ pub fn referenced_variant_ids(pool: &ShapesPool) -> HashSet<u32> {
         .collect()
 }
 
-/// The set of cached variant ids whose snapshot is invalidated by a change to
-/// any id in `touched` (C.7). A snapshot is stale when the variant itself OR any
-/// descendant changed — so for each touched id, walk its ancestor chain (self →
-/// root) and collect every id along the way; the intersection with the live
-/// cache keys is what the caller drops. A hop cap guards malformed parent
-/// cycles. A touched id absent from the pool (a removal) still contributes
-/// ITSELF (so a removed variant's own entry drops) — its surviving ancestors are
-/// walked from the pool. Ctx-agnostic twin of `wasm_api::invalidate_instance_caches`.
-pub fn invalidated_variant_ids(pool: &ShapesPool, touched: &[u32]) -> HashSet<u32> {
-    const MAX_HOPS: usize = 1024;
-    let mut out = HashSet::new();
-    for &start in touched {
-        out.insert(start); // a removed id contributes itself even when gone
-        let mut cur = start;
-        let mut hops = 0;
-        while hops < MAX_HOPS {
-            let Some(shape) = pool.get(cur) else {
-                break;
-            };
-            out.insert(cur);
-            if shape.parent == 0 {
-                break;
-            }
-            cur = shape.parent;
-            hops += 1;
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,43 +383,6 @@ mod tests {
         let mut pool = ShapesPool::new();
         pool.upsert(instance(20, 0, None));
         assert!(referenced_variant_ids(&pool).is_empty());
-    }
-
-    #[test]
-    fn editing_a_variant_descendant_invalidates_the_variant_snapshot() {
-        // Variant 10 → child 11 → grandchild 12. Touching the GRANDCHILD must
-        // invalidate variant 10's snapshot (the snapshot bakes the whole
-        // subtree), so both the variant AND every instance of it repaint.
-        let mut pool = ShapesPool::new();
-        pool.upsert(frame(10, 0, 0.0, 0.0, 80.0, 80.0));
-        pool.upsert(frame(11, 10, 5.0, 5.0, 40.0, 40.0));
-        pool.upsert(frame(12, 11, 2.0, 2.0, 10.0, 10.0));
-
-        let stale = invalidated_variant_ids(&pool, &[12]);
-        assert!(stale.contains(&10), "ancestor variant must be invalidated");
-        assert!(stale.contains(&11));
-        assert!(stale.contains(&12));
-    }
-
-    #[test]
-    fn editing_an_unrelated_node_does_not_invalidate_the_variant() {
-        // Variant 10 and an unrelated root rect 30. Touching 30 must NOT mark
-        // variant 10 stale.
-        let mut pool = ShapesPool::new();
-        pool.upsert(frame(10, 0, 0.0, 0.0, 80.0, 80.0));
-        pool.upsert(frame(30, 0, 200.0, 0.0, 50.0, 50.0));
-        let stale = invalidated_variant_ids(&pool, &[30]);
-        assert!(!stale.contains(&10));
-        assert!(stale.contains(&30));
-    }
-
-    #[test]
-    fn a_removed_variant_id_invalidates_itself_even_when_gone() {
-        // A removed variant id is no longer in the pool, but it must still be
-        // reported stale so its cache entry drops.
-        let pool = ShapesPool::new(); // empty — the id 10 was removed
-        let stale = invalidated_variant_ids(&pool, &[10]);
-        assert!(stale.contains(&10));
     }
 
     // ── full integration: snapshot_variant → draw_instance shows variant pixels ─
