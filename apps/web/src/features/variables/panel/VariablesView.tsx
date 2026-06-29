@@ -1,13 +1,11 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, Boxes, Maximize2, X } from 'lucide-react';
-import type { VariableType } from '@repo/engine/variables';
+import { motion } from 'framer-motion';
+import { Boxes, Maximize2, X } from 'lucide-react';
 import { useOrderedSets } from '@/features/editor/core/variables';
-import { useViewStack, ViewStackView } from '@/shared/components/ViewStack';
 import { previewStyle } from '@/shared/utils/workspaceGradient';
-import { useVariableDraft, useVariableListActions } from '../shared/hooks';
+import { useVariableListActions } from '../shared/hooks';
+import { EditVariableModal } from '../shared/components/EditVariableModal';
 import { ListView } from './views/ListView';
-import { EditView } from './views/EditView';
-import { TypePickerView } from './views/TypePickerView';
 
 interface VariablesViewProps {
   /** ✕ — leave the variables view (the host returns to the normal sidebar). */
@@ -17,24 +15,25 @@ interface VariablesViewProps {
 }
 
 /**
- * The host-agnostic variables drill-down: presents the workspace variables as an
- * in-place List → Edit → Type-picker stack over the reusable `ViewStack`
- * primitive. The SHALLOW counterpart to the `VariableManager` pop-out — no sets
- * sidebar, no JSON/import/export/bulk/modes. Re-hosted from the old floating
- * popover into the left sidebar's card view; the chrome (header + body scroll)
- * is owned here, the outer card shell is the host's concern.
+ * The host-agnostic variables card: presents the workspace variables as a flat
+ * in-sidebar list (set selector + create + the shared `VariableList`). The
+ * SHALLOW counterpart to the `VariableManager` pop-out — no sets sidebar, no
+ * JSON/import/export/bulk/modes.
  *
- * State is LIFTED so a push/pop never destroys the draft: this view owns one
- * `useVariableDraft` shared by the Edit + Type-picker views, the active-set
- * selection, the list actions, and the view stack. `draft.reset(...)` re-targets
- * the form for a different token without a remount.
+ * Creating or editing a variable opens the shared `EditVariableModal` as a
+ * floating popup anchored BESIDE the panel (just outside the left `<aside>`,
+ * never over the card, never centered). The anchor is supplied by the list's
+ * row/group triggers via `anchorBesideTrigger` and threaded through
+ * `useVariableListActions` (`startCreate` / `startEdit` carry the trigger
+ * point; `anchor` feeds the modal). There is no in-card edit drill-down.
  *
  * Structural note — the view grows to its CONTENT (`flex flex-col`, no fixed
- * height): it expands INLINE inside the sidebar's outer `ScrollArea`, so there's
- * no inner scroll container. The header is the branded gradient band (the same
- * `previewStyle` the workspace cards use, stable hue from the literal id
- * `'variables'`); its controls are white, layered over a faint scrim for
- * legibility, and the gradient edge replaces the `border-b` divider.
+ * height): it expands INLINE inside the sidebar's outer `ScrollArea`. The header
+ * is the branded gradient band (the same `previewStyle` the workspace cards use,
+ * stable hue from the literal id `'variables'`). Its gradient + title share
+ * `layoutId="variables-gradient"` / `layoutId="variables-label"` with the
+ * collapsed trigger in `VariablesExpandable`, so both magic-move (one element,
+ * shared transition) on expand rather than swapping out for one another.
  */
 export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
   const sets = useOrderedSets();
@@ -48,72 +47,44 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
     return fallback;
   }, [sets, selectedSetId]);
 
-  // ONE lifted draft, shared by Edit + Type-picker. Re-targeted via reset(...)
-  // on each edit/create push — never remounted, so the form survives a
-  // type-picker round trip.
-  const draft = useVariableDraft(activeSetId ?? '', { editPath: null, defaultType: null });
-
-  // Group/variable mutation handlers + the confirm dialog. The view drives
-  // edit/create through the view stack, so the modal-oriented bits of this hook
-  // (editingPath/creatingType/anchor/startEdit/…) are intentionally unused.
+  // Edit/create modal state (editingPath / creatingType / anchor) + the
+  // group/variable mutation handlers + the confirm dialog, all scoped to the
+  // active set. The list triggers feed the modal via startEdit / startCreate.
   const actions = useVariableListActions(activeSetId);
-
-  const { current, direction, canPop, push, pop } = useViewStack({ key: 'list', title: 'Variables' });
-  const [editPath, setEditPath] = useState<string | null>(null);
-
-  function beginEdit(path: string) {
-    draft.reset(path, null);
-    setEditPath(path);
-    push({ key: 'edit', title: path });
-  }
-
-  function beginCreate(type?: VariableType) {
-    draft.reset(null, type ?? null);
-    setEditPath(null);
-    push({ key: 'edit', title: 'New variable' });
-  }
-
-  function openTypePicker() {
-    push({ key: 'type', title: 'Select type' });
-  }
-
-  async function handleSave() {
-    const result = await draft.save();
-    if (!result.conflict) pop();
-  }
+  const showEditModal = actions.editingPath !== null || actions.creatingType !== null;
 
   return (
-    <div className="flex flex-col">
-      {/* Header — branded gradient band. The gradient sits in an `inset-0` layer
-       *  with a faint dark scrim for white-control legibility; the controls ride
-       *  in a `relative` row on top. The gradient edge is the divider (no
-       *  `border-b`). */}
-      <header className="relative flex items-center gap-2 px-2 py-2 overflow-hidden">
+    <div className="flex flex-col gap-2">
+      {/* Header — its OWN gradient card, detached from the body card below (a gap
+       *  separates them). Shares `layoutId="variables-gradient"` with the
+       *  collapsed trigger in `VariablesExpandable`, so the gradient does a
+       *  magic-move morph between the two states (one element, shared
+       *  transition) instead of one swapping out for the other. The gradient
+       *  sits in an `inset-0` layer with a faint dark scrim for white-control
+       *  legibility; the controls ride in a `relative` row on top. */}
+      <motion.header
+        layoutId="variables-gradient"
+        className="relative flex items-center gap-2 px-2 py-2 overflow-hidden rounded-xl"
+      >
         {/* Gradient + scrim — behind the controls. */}
         <div className="absolute inset-0" style={previewStyle('variables')} />
         <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent" />
         <div className="pointer-events-none absolute inset-0 bg-black/10" />
 
-        {/* LEFT — back when drilled in, else a variables glyph. */}
-        {canPop ? (
-          <button
-            type="button"
-            aria-label="Back"
-            onClick={pop}
-            className="relative p-1 rounded-md text-white/90 hover:text-white hover:bg-white/15 transition-colors"
-          >
-            <ChevronLeft size={14} />
-          </button>
-        ) : (
-          <span className="relative p-1 text-white/90">
-            <Boxes size={14} />
-          </span>
-        )}
-
-        {/* CENTER — current view's title. */}
-        <span className="relative flex-1 min-w-0 truncate text-[11px] font-semibold text-white">
-          {current.title ?? 'Variables'}
+        {/* LEFT — variables glyph (no in-card drilling → no Back button). */}
+        <span className="relative p-1 text-white/90">
+          <Boxes size={14} />
         </span>
+
+        {/* CENTER — the static title. Shares `layoutId="variables-label"` with
+         *  the collapsed trigger's centered label, so "Variables" magic-moves
+         *  from the rectangle's center to here on expand. */}
+        <motion.span
+          layoutId="variables-label"
+          className="relative flex-1 min-w-0 truncate text-[11px] font-semibold text-white"
+        >
+          Variables
+        </motion.span>
 
         {/* RIGHT — pop-out (always) + close. */}
         <button
@@ -133,34 +104,42 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
         >
           <X size={14} />
         </button>
-      </header>
+      </motion.header>
 
-      {/* Body — content-height host; the outer sidebar `ScrollArea` owns
-       *  overflow. Slides between views keyed by the stack's current key. */}
-      <div>
-        <ViewStackView viewKey={current.key} direction={direction} className="min-h-0">
-          {current.key === 'list' && (
-            <ListView
-              sets={sets}
-              activeSetId={activeSetId}
-              onSelectSet={setSelectedSetId}
-              onEditVariable={beginEdit}
-              onCreateVariable={beginCreate}
-              actions={actions}
-            />
-          )}
-          {current.key === 'edit' && (
-            <EditView
-              draft={draft}
-              editPath={editPath}
-              onSave={handleSave}
-              onCancel={pop}
-              onOpenTypePicker={openTypePicker}
-            />
-          )}
-          {current.key === 'type' && <TypePickerView draft={draft} onPicked={pop} />}
-        </ViewStackView>
-      </div>
+      {/* Body — its OWN plain white card, separate from the gradient header
+       *  above. Fades in just after the header gradient starts its magic-move
+       *  morph (the gradient leads, the list follows). Content-height host; the
+       *  outer sidebar `ScrollArea` owns overflow. */}
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.2, delay: 0.05 }}
+        className="rounded-xl border border-[var(--panel-separator)] overflow-hidden"
+        style={{ background: 'var(--white)' }}
+      >
+        <ListView
+          sets={sets}
+          activeSetId={activeSetId}
+          onSelectSet={setSelectedSetId}
+          onEditVariable={actions.startEdit}
+          onCreateVariable={(type, at) => actions.startCreate(type ?? 'color', at)}
+          actions={actions}
+        />
+      </motion.div>
+
+      {/* Edit/create popup — anchored BESIDE the panel (the anchor point comes
+       *  from the trigger via `useVariableListActions`). Mounted only while
+       *  creating/editing; portals to the body, so it sits over the canvas next
+       *  to the sidebar, never inside the card. */}
+      {showEditModal && activeSetId && (
+        <EditVariableModal
+          setId={activeSetId}
+          editPath={actions.editingPath}
+          defaultType={actions.creatingType}
+          onClose={actions.handleCloseEdit}
+          anchor={actions.anchor ?? undefined}
+        />
+      )}
       {actions.confirmDialog}
     </div>
   );
