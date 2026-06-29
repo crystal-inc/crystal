@@ -20,8 +20,9 @@ layer.
 > stroke alignments + dashing, bezier paths with even-odd holes, Figma-correct drop / inner
 > shadows + layer blur, rounded / squircle frame clipping, group-opacity flatten,
 > image assets (fit / mask / mipmaps), and instance snapshots — all behind the v2 boundary
-> driving the `/spike-tiling` page. The tile-local paint walk, timesliced zoom-settle
-> reindex, and stale-texture content invalidation landed in C.8. **Text** is the one
+> driving the `/spike-tiling` page. The tile-local paint walk, the scale-invariant tile
+> index (a settled zoom is a `bake_scale` bump, not a grid reindex), and stale-texture
+> content invalidation landed in C.8. **Text** is the one
 > remaining drawing domain — it comes in phase 5.
 > Design: `docs/superpowers/specs/2026-06-09-skia-renderer-architecture-design.md`.
 
@@ -71,7 +72,8 @@ src/
 │                        set_viewport, render(now, budget) → 0 Full / 1 Partial / -1 uninit,
 │                        set_modifier, clean_modifiers (+ legacy draw_frame smoke).
 │                        Holds RenderState: grid reindex (incremental per touched subtree;
-│                        full on BULK / zoom-settle), stale-scale blit, debounced re-tiling.
+│                        full on BULK), stale-scale blit, debounced re-tiling (a settled
+│                        zoom is a bake_scale bump, not a reindex).
 ├── delta/            — generated_layout_v2.rs (codegen from schema/delta-v2.json — do not edit)
 ├── scene/            — shape.rs, shapes_pool.rs (flat mirror + by_parent + world_xy),
 │                        apply_delta_v2.rs (validating reader → AppliedDelta touched/removed ids),
@@ -124,7 +126,7 @@ binaries (no from-source build).
 
 The three perf caveats from the phase-3 spike are **resolved by C.8**: `paint_tile` now
 walks only `grid.ids_in(tile)` ∪ each candidate's ancestor chain (no whole-pool scan),
-the zoom-settle reindex is timesliced across frames, and stale-factor tile textures are
+a settled zoom is a `bake_scale` bump (no grid reindex), and stale-factor tile textures are
 content-invalidated by incoming deltas (no longer relying on LRU age-out alone). What
 remains:
 
@@ -151,7 +153,7 @@ remains:
   the dispatch but currently unreachable. Surfacing it needs a wire model change (a
   separate "isolate" flag); deferred.
 - Tile ranges for incremental deltas are derived at the LIVE viewport scale; a delta
-  landing MID-ZOOM mixes spaces until the settle reindex (same caveat as the stale blit).
+  landing MID-ZOOM mixes spaces until the settle re-tile (same caveat as the stale blit).
 
 ## Dependencies
 
