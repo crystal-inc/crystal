@@ -15,9 +15,10 @@ import { describe, it, expect } from 'vitest';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, type NodeComponents } from '@repo/engine/nodes';
 import type { SnapLine } from '@repo/engine/snapping';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import type { DirtyFlags } from '../../src/types';
 import type { PresenceProvider } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { MarqueeState } from '../../src/interactions/gestures/MarqueeInteraction';
@@ -37,6 +38,8 @@ interface ContextOptions {
   selectedIds?: Set<string>;
   hoveredId?: string | null;
   lodFlags?: SharedEngineContext['lodFlags'];
+  /** A live viewport getter so a test can mutate pan / scale between builds. */
+  getViewport?: () => { x: number; y: number; scale: number };
 }
 
 function makeContext(plugins: Plugins = {}, opts: ContextOptions = {}): SharedEngineContext {
@@ -56,7 +59,7 @@ function makeContext(plugins: Plugins = {}, opts: ContextOptions = {}): SharedEn
       hoveredId: opts.hoveredId ?? null,
       dropTargetFrameId: null,
     }),
-    getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+    getViewport: opts.getViewport ?? (() => ({ x: 0, y: 0, scale: 1 })),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff, primaryColor: 0xff00ffff }),
     getEditingPathId: () => null,
@@ -222,5 +225,106 @@ describe('ChromeProducer — container labels (frame names)', () => {
     expect(picked.labels[0]!.selected).toBe(true);
     // Selection flips the color away from the idle gray default.
     expect(picked.labels[0]!.color).not.toBe(idle.labels[0]!.color);
+  });
+});
+
+/**
+ * #6: the container-label layout is the ONLY O(scene) collector (it walks
+ * `getAllNodes()` + `measureText`s every label). It used to re-run on EVERY awake
+ * frame, including every Partial-settle drain frame — a fixed O(scene) per-frame
+ * tax. The producer now caches it and recomputes only on a label-relevant
+ * `DirtyFlags` change.
+ *
+ * The cache is asserted BEHAVIOURALLY: a rename that ISN'T signalled in `dirty`
+ * stays STALE (proof the scene wasn't re-walked); the same rename WITH its dirty
+ * signal rebuilds. Pan / fill-only edits keep the cache; scale / transform /
+ * selection rebuild it.
+ */
+function emptyDirty(): DirtyFlags {
+  return {
+    isEmpty: true,
+    nodes: new Set<string>(),
+    nodeTouches: new Map<string, Set<keyof NodeComponents>>(),
+    viewport: false,
+    selection: false,
+    background: false,
+    cursor: false,
+    editing: false,
+    variables: false,
+    presence: false,
+  };
+}
+
+describe('ChromeProducer — container-label caching (#6)', () => {
+  it('reuses the cached layout until a label-relevant input changes', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'Frame 1', { x: 0, y: 0, width: 300, height: 150 });
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+
+    expect(producer.build(emptyDirty()).labels.map((l) => l.text)).toEqual(['Frame 1']);
+
+    // Rename WITHOUT signalling a node-dirty: the cache must hold (the STALE label is
+    // the proof it did not re-walk the scene). The real engine always signals a rename.
+    graph.updateNode(id, { name: 'Renamed' });
+    expect(producer.build(emptyDirty()).labels.map((l) => l.text)).toEqual(['Frame 1']);
+
+    // Signal the node change (a rename lands the id in `dirty.nodes` with no component
+    // touch → structural) → the layout re-runs and reflects it.
+    const renamed: DirtyFlags = { ...emptyDirty(), isEmpty: false, nodes: new Set([id]) };
+    expect(producer.build(renamed).labels.map((l) => l.text)).toEqual(['Renamed']);
+  });
+
+  it('keeps the cache on a pure pan and a fill-only edit', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'F', { x: 0, y: 0, width: 300, height: 150 });
+    let viewport = { x: 0, y: 0, scale: 1 };
+    const producer = new ChromeProducer(makeContext({}, { graph, getViewport: () => viewport }));
+    producer.build(emptyDirty());
+    graph.updateNode(id, { name: 'STALE' }); // only a re-run would surface this
+
+    // Pure PAN (viewport flag set, scale unchanged) → labels are pan-invariant → cache holds.
+    viewport = { x: -500, y: 200, scale: 1 };
+    const pan: DirtyFlags = { ...emptyDirty(), isEmpty: false, viewport: true };
+    expect(producer.build(pan).labels.map((l) => l.text)).toEqual(['F']);
+
+    // FILL-only edit → not label-relevant (DENY-list) → cache holds.
+    const fill: DirtyFlags = {
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([id]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['fills'])]]),
+    };
+    expect(producer.build(fill).labels.map((l) => l.text)).toEqual(['F']);
+  });
+
+  it('rebuilds on a scale change, a transform touch, and a selection change', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'F', { x: 0, y: 0, width: 300, height: 150 });
+    let viewport = { x: 0, y: 0, scale: 1 };
+    const producer = new ChromeProducer(makeContext({}, { graph, getViewport: () => viewport }));
+    producer.build(emptyDirty());
+
+    // SCALE change (ellipsis + min-width gate + collision scale with zoom) → rebuild.
+    graph.updateNode(id, { name: 'S' });
+    viewport = { x: 0, y: 0, scale: 2 };
+    expect(
+      producer.build({ ...emptyDirty(), isEmpty: false, viewport: true }).labels.map((l) => l.text),
+    ).toEqual(['S']);
+
+    // TRANSFORM touch (move / resize) → rebuild.
+    graph.updateNode(id, { name: 'T' });
+    const move: DirtyFlags = {
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([id]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['transform'])]]),
+    };
+    expect(producer.build(move).labels.map((l) => l.text)).toEqual(['T']);
+
+    // SELECTION change (label color is selection-aware) → rebuild.
+    graph.updateNode(id, { name: 'X' });
+    expect(
+      producer.build({ ...emptyDirty(), isEmpty: false, selection: true }).labels.map((l) => l.text),
+    ).toEqual(['X']);
   });
 });
