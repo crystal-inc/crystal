@@ -16,7 +16,7 @@
 //
 // BYTE BUDGET (load-bearing):
 //   The budget is in BYTES, not a tile count. Penpot's "1024 tiles" ≈ 1 GiB of
-//   VRAM is unacceptable for this product; we cap by bytes (128 MiB default = 128
+//   VRAM is unacceptable for this product; we cap by bytes (256 MiB default = 256
 //   slots) and DERIVE the slot capacity = budget_bytes / TILE_BYTES. The pool's
 //   `byte_usage()` MUST NEVER exceed the budget — eviction runs BEFORE an insert
 //   that would overflow.
@@ -215,7 +215,7 @@ impl<T> TexturePool<T> {
 }
 
 impl<T> Default for TexturePool<T> {
-    /// A pool capped at the default `TILE_POOL_BYTES` (128 MiB ⇒ 128 slots).
+    /// A pool capped at the default `TILE_POOL_BYTES` (256 MiB ⇒ 256 slots).
     fn default() -> Self {
         Self::with_budget_bytes(TILE_POOL_BYTES)
     }

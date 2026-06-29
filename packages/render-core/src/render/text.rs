@@ -158,7 +158,9 @@ pub struct CachedText {
     /// The box HEIGHT the paragraphs were laid out at (B.8). Only consulted for
     /// `Ending` truncation (the height-fit line budget depends on it), but stored
     /// unconditionally so the pre-pass can key staleness on it — a box-height
-    /// change re-lays-out a truncated node. `f32::MAX` for non-truncated nodes.
+    /// change re-lays-out a truncated node. Holds the effective box height
+    /// (committed `s.h`, or the live modifier height during a resize gesture),
+    /// not a sentinel.
     pub box_h: f32,
     /// One laid-out paragraph per logical paragraph, in document order.
     pub paragraphs: Vec<Paragraph>,

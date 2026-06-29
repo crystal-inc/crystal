@@ -985,14 +985,18 @@ fn paint_subtree(
                     // has slack to distribute; auto modes hug content so the box
                     // height tracks the text and vertical-align is a no-op (Figma
                     // semantics). Clamp to >= 0 so overflowing text never shifts up.
+                    // Use the EFFECTIVE box height (`eff.h`, modifier-aware) — the
+                    // same height the cached layout keyed on — so centering tracks a
+                    // live resize gesture instead of lagging on the committed `s.h`.
+                    // At rest `eff.h == s.h`, so goldens are unchanged.
                     let v_offset = match s.text.as_ref().map(|t| t.auto_resize) {
                         Some(AutoResize::Fixed) => {
                             match s.text.as_ref().map(|t| t.vertical_align).unwrap_or_default() {
                                 VerticalAlign::Top => 0.0,
                                 VerticalAlign::Middle => {
-                                    ((s.h - cached.total_height) / 2.0).max(0.0)
+                                    ((eff.h - cached.total_height) / 2.0).max(0.0)
                                 }
-                                VerticalAlign::Bottom => (s.h - cached.total_height).max(0.0),
+                                VerticalAlign::Bottom => (eff.h - cached.total_height).max(0.0),
                             }
                         }
                         _ => 0.0,
