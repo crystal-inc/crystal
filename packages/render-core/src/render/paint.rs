@@ -645,6 +645,58 @@ pub(crate) fn draw_shape_fills_and_strokes_for_cache(
     draw_shape_strokes(canvas, s, eff, 1.0, false, true);
 }
 
+/// Effective overlapping drawables in `id`'s subtree, capped at 2 — the only
+/// distinction the group-opacity alpha-layer decision needs: 0/1 means the parent's
+/// `opacity` folds down per-drawable exactly (no layer), >= 2 means the subtree MUST
+/// be isolated into one layer or overlapping children leak through each other.
+/// Short-circuits the instant the count reaches 2.
+///
+/// Bias is ONE-DIRECTIONAL (it can only OVER-count, never under): a child that pushes
+/// its OWN whole-scope composition layer — own `opacity < 1` or a real blend
+/// (≠ `PassThrough`/`Normal`) — flattens to exactly ONE composite before the parent
+/// sees it, so it counts as 1; everything else recurses to its ACTUAL count. A
+/// `Kind::Text` node returns the cap (its kerned glyphs self-overlap, so per-glyph
+/// alpha is wrong — Flutter #122266). Clip and drop/inner shadows do NOT push a
+/// whole-scope layer here, so they are NOT treated as self-isolating — they recurse
+/// (a layer-blur child also isolates, but we conservatively recurse it: at worst a
+/// needless parent layer). So the only possible error is a NEEDLESS `save_layer`
+/// (slow but correct), never an elided layer that was needed (the leak).
+fn effective_drawables(pool: &ShapesPool, id: u32) -> usize {
+    let Some(s) = pool.get(id) else {
+        return 0;
+    };
+    if !s.visible {
+        return 0;
+    }
+    if matches!(s.kind, Kind::Text) {
+        return 2;
+    }
+    let mut count = s.fills.iter().filter(|f| f.visible).count()
+        + s.strokes.iter().filter(|st| st.visible && st.width > 0.0).count();
+    if count >= 2 {
+        return 2;
+    }
+    for &child in pool.children_of(id) {
+        let Some(c) = pool.get(child) else {
+            continue;
+        };
+        if !c.visible {
+            continue;
+        }
+        let self_isolating =
+            c.opacity < 1.0 || !matches!(c.blend_mode, BlendMode::PassThrough | BlendMode::Normal);
+        count += if self_isolating {
+            1
+        } else {
+            effective_drawables(pool, child)
+        };
+        if count >= 2 {
+            return 2;
+        }
+    }
+    count
+}
+
 /// Recursively paint a shape and its subtree into the tile canvas.
 ///
 /// * `pass` — the walk-wide read-only inputs (pool, modifiers, tile cell,
@@ -731,13 +783,14 @@ fn paint_subtree(
     // container logic here — or a "normal" container would isolate-instead-of-
     // pass-through (or vice versa).
     let is_container = !pass.pool.children_of(id).is_empty();
-    let has_own_drawable = s.fills.iter().any(|f| f.visible)
-        || s.strokes.iter().any(|st| st.visible && st.width > 0.0);
-    // Single-drawable opt: a container with ≤1 direct child and no own fill/
-    // stroke is one drawable — alpha folds down exactly without a layer.
-    let single_drawable_container =
-        is_container && pass.pool.children_of(id).len() <= 1 && !has_own_drawable;
-    let needs_alpha_layer = is_container && s.opacity < 1.0 && !single_drawable_container;
+    // GROUP OPACITY = isolation (SVG/CSS semantics: render the subtree to one offscreen
+    // layer, then composite it at the alpha). The layer can be safely ELIDED — folding
+    // the opacity per-drawable down the normal chain — only when the whole SUBTREE is a
+    // single drawable (`effective_drawables <= 1`). Counting DIRECT children was the #5
+    // bug: a lone child that is itself a multi-drawable sub-group leaked (its
+    // overlapping leaves each took the alpha independently → the overlap doubled).
+    let needs_alpha_layer =
+        is_container && s.opacity < 1.0 && effective_drawables(pass.pool, id) > 1;
     // D4: PassThrough (container default) and Normal-on-a-LEAF need no blend
     // layer; any other blend (a real blend on any kind, or an explicit Normal
     // ISOLATION on a container — the deferred model-change follow-up) gets one.
@@ -1824,6 +1877,42 @@ mod tests {
             2,
             "child outside the frame body flattened at the group opacity",
         );
+    }
+
+    #[test]
+    fn group_opacity_flattens_through_single_subgroup_child_bug5() {
+        // BUG #5: the single-drawable opt counted DIRECT children, so a container with
+        // ONE child that is itself a multi-drawable SUB-GROUP wrongly skipped the
+        // isolation layer → the sub-group's overlapping children composited per-leaf
+        // (the overlap doubled) instead of flatten-then-fade.
+        //
+        // Frame id=1 (50,50) 100×100, NO fill, opacity 0.5 — exactly the old
+        // `single_drawable_container` trap (1 direct child, no own drawable). Its one
+        // child id=2 is a sub-group (no fill) of TWO OVERLAPPING opaque rects:
+        //   green id=3 LOCAL (0,0) 80×80   → world (50..130)
+        //   red   id=4 LOCAL (30,30) 80×80 → world (80..160)
+        // The subtree therefore has 2 effective drawables → the frame MUST isolate.
+        let mut pool = ShapesPool::new();
+        let mut f = frame(1, 0, 50.0, 50.0, 100.0, 100.0, 0); // no fill
+        f.opacity = 0.5;
+        pool.upsert(f);
+        pool.upsert(frame(2, 1, 0.0, 0.0, 100.0, 100.0, 0)); // sub-group, no fill
+        pool.upsert(rect(3, 2, 0.0, 0.0, 80.0, 80.0, 0x00FF00FF));
+        pool.upsert(rect(4, 2, 30.0, 30.0, 80.0, 80.0, 0xFF0000FF));
+
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        // OVERLAP world (100,100): inside the isolated layer green paints opaque then
+        // red opaque OVER it → red; the layer composites ONCE at 0.5 → [255,0,0,128].
+        // WITHOUT the fix (per-leaf double composite) this is [170,85,0,191].
+        assert_px_close(
+            read_px(&mut surface, 100, 100),
+            [255, 0, 0, 128],
+            3,
+            "overlap flattened once (red over green inside the layer), not per-leaf doubled",
+        );
+        // Green-only (60,60) and red-only (150,150): each halved exactly once.
+        assert_px_close(read_px(&mut surface, 60, 60), [0, 255, 0, 128], 3, "green-only at 0.5");
+        assert_px_close(read_px(&mut surface, 150, 150), [255, 0, 0, 128], 3, "red-only at 0.5");
     }
 
     #[test]
