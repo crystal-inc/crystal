@@ -931,6 +931,49 @@ fn visible_node_edit_during_zoom_never_blanks() {
     }
 }
 
+/// PAGE-SWITCH GHOST (#4). A BULK delta (page switch / document load) resets the
+/// grid, tracked ids, pending schedule, snapshot pool, and text-layout cache — but
+/// used NOT to reset the tile TEXTURE pool or `bake_factors`. So after switching pages
+/// at the same zoom + dpr, the old page's cached tiles (same `(col,row)`, same bake
+/// factor → the factor-only ghost-prune can't drop them) still blit under/over the new
+/// page — worst case, switching to an EMPTY page shows the entire previous page. The
+/// fix clears the texture pool on BULK (Penpot's `remove_cached_tiles` discipline).
+#[test]
+fn bulk_reset_does_not_ghost_the_previous_scene() {
+    let Some(mut state) = fresh_state() else {
+        eprintln!("bulk-ghost: no system-default Metal device — skipping");
+        return;
+    };
+    // Page A: a RED rect filling the origin region; warm it into the tile cache.
+    let mut a = bulk_header(1);
+    write_upsert(
+        &mut a,
+        &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 400.0, 400.0, SECTION_BIT_FILLS),
+        &fills_section(RED),
+    );
+    state.apply_deltas(&a);
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    render(&mut state);
+    render(&mut state);
+    let (ra, _, _, _) = pixel_at(&state.read_screen_rgba_for_test(), 100, 100);
+    assert!(ra > 200, "precondition: page A is RED at (100,100); got r={ra}");
+
+    // PAGE SWITCH (BULK reset): page B is EMPTY, at the SAME zoom + dpr (so the old
+    // tiles share the current bake factor — the factor-only ghost-prune won't drop them).
+    state.apply_deltas(&bulk_header(0));
+    render(&mut state);
+    render(&mut state);
+
+    // The region where A's RED was must NOT ghost — page B is empty there.
+    let (r, g, b, _) = pixel_at(&state.read_screen_rgba_for_test(), 100, 100);
+    assert!(
+        !(r > 200 && g < 80 && b < 80),
+        "page-switch ghost: page A's RED ({r},{g},{b}) survived into the EMPTY page B at \
+         (100,100). The BULK reset cleared the grid/index but not the tile TEXTURE pool, \
+         so the old page's cached tile (same coord + bake factor) still blits."
+    );
+}
+
 /// RETINA SETTLE FLASH (#7) — `#[ignore]`d: a ready reproduction of a real,
 /// currently-UNFIXED bug, kept for the zoom-transient-gap work (task #28).
 ///

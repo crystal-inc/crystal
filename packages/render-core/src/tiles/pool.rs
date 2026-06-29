@@ -135,6 +135,15 @@ impl<T> TexturePool<T> {
         self.textures.remove(&tile)
     }
 
+    /// Drop EVERY cached texture handle. The handles are owned (a GPU `Surface` in
+    /// D.5), so dropping them releases the backing VRAM. Called on a BULK reset (a
+    /// page switch / document load = a new scene), where the old scene's tiles can
+    /// never be valid for the new one — keeping them would ghost the previous page
+    /// (same `(col,row)` + bake factor → the factor-only ghost-prune can't drop them).
+    pub fn clear(&mut self) {
+        self.textures.clear();
+    }
+
     /// Read the cached handle for `tile`, if present.
     pub fn get(&self, tile: Tile) -> Option<&T> {
         self.textures.get(&tile)
