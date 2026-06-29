@@ -189,7 +189,7 @@ const CLEAR_COLOR: Color = Color::new(0xFFF6F7F8); // rgb(246, 247, 248)
 /// Relative epsilon for "the zoom scale didn't change this frame". Compared as
 /// `(new / last).ln().abs()` so the threshold is scale-invariant (a 0.5% step
 /// counts as stable at scale 0.1 and at scale 4 alike). A continuous zoom sweep
-/// moves the scale far more than this each frame, so `stable_frames` stays 0.
+/// moves the scale far more than this each frame, so `render_settle_frames` stays 0.
 const SCALE_STABLE_EPS: f32 = 0.005;
 
 /// How many consecutive stable `set_viewport` frames mark the gesture as SETTLED.
@@ -518,23 +518,17 @@ pub struct RenderState {
     /// few frames, never on a mid-gesture band crossing. During an active sweep the
     /// blit just stretches the cached `baked_step` tiles to the continuous scale.
     ///
-    /// `last_scale` — the scale at the last `set_viewport` that was NOT a no-op
-    /// (i.e. the last frame the scale actually moved). Compared against the incoming
-    /// scale to grow/reset `stable_frames`.
-    last_scale: f32,
-    /// Consecutive `set_viewport` calls whose scale matched `last_scale` (within
-    /// `SCALE_STABLE_EPS`). Reaches `SETTLE_FRAMES` → the zoom is considered settled
-    /// and `render` performs the deferred re-tiling once.
-    stable_frames: u32,
-    /// The live scale at the previous `render()` frame — the RENDER-driven settle
-    /// detector. `stable_frames` advances only on `set_viewport` (viewport EVENTS),
-    /// which STOP when a zoom gesture ends, so it freezes at 0 after a zoom-stop and
-    /// the settle reindex never fires (only a later pan, which resumes `set_viewport`,
-    /// unfreezes it). `render_settle_frames` advances per RENDER frame instead, so the
-    /// view settles + re-tiles after a zoom even with no further viewport events.
+    /// `last_render_scale` — the live scale at the previous `render()` frame. The
+    /// settle is RENDER-driven: a zoom gesture ends when its viewport EVENTS stop, so
+    /// an event-driven counter would freeze the moment the gesture released — the
+    /// re-tile AND the snapshot/effect re-bakes would then never fire until a later
+    /// pan. Counting stable RENDER frames instead lets the view settle after a zoom
+    /// with no further viewport events (the loop is held awake by `retile_owed`).
     last_render_scale: f32,
     /// Consecutive `render()` frames whose live scale was stable vs `last_render_scale`
-    /// — the event-independent settle counter that gates the zoom re-tile.
+    /// — the event-independent settle counter. Reaches `SETTLE_FRAMES` → the zoom is
+    /// settled and `render` does the deferred re-tile AND resumes the snapshot/effect
+    /// bake pre-passes (both gated `render_settle_frames < SETTLE_FRAMES` mid-sweep).
     render_settle_frames: u32,
     /// The zoom-ladder step the grid is CURRENTLY indexed + baked at. On a settled
     /// zoom where `zoom_step != baked_step`, `render` advances this to the live
@@ -859,8 +853,6 @@ impl RenderState {
             bake_factors: std::collections::HashMap::new(),
             tile_content_versions: std::collections::HashMap::new(),
             zoom_step: zoom_step(viewport.scale),
-            last_scale: viewport.scale,
-            stable_frames: 0,
             last_render_scale: viewport.scale,
             render_settle_frames: 0,
             baked_step: zoom_step(viewport.scale),
@@ -1204,23 +1196,10 @@ impl RenderState {
         let center = viewport_center_tile(&self.bake_viewport());
         self.textures.set_viewport_center(center);
 
-        // Scale-stability counter (debounce). Scale-invariant comparison via the
-        // log ratio so the same EPS works at any zoom level. A continuous sweep
-        // moves the scale well past EPS each frame → `stable_frames` stays at 0,
-        // so the deferred reindex in `render` never fires mid-sweep. A near-zero
-        // or zero last/scale (shouldn't happen with real dpr/scale) falls back to
-        // an absolute compare so we never divide by zero or take ln(0).
-        let stable = if self.last_scale > 0.0 && scale > 0.0 {
-            (scale / self.last_scale).ln().abs() < SCALE_STABLE_EPS
-        } else {
-            (scale - self.last_scale).abs() < SCALE_STABLE_EPS
-        };
-        if stable {
-            self.stable_frames = self.stable_frames.saturating_add(1);
-        } else {
-            self.stable_frames = 0;
-            self.last_scale = scale;
-        }
+        // The zoom-settle counter is RENDER-driven (`render_settle_frames`, updated in
+        // `render`), NOT tracked here: a `set_viewport`-driven counter froze the moment
+        // a zoom gesture's events stopped. So `set_viewport` no longer touches settle
+        // state — it just records the live scale + bake anchor above.
 
         // NOTE: neither a within-band pan NOR a mid-sweep zoom clears
         // `self.pending`. Tiles are pan-invariant, and a zoom is now handled by
@@ -3054,13 +3033,16 @@ fn snapshot_referenced_variants(
     let step = stepped_snapshot_step(band_scale, dpr);
     let frame = state.frame_counter;
 
-    // MID-ZOOM-SWEEP SKIP (mirrors `bake_effect_leaves`). During a continuous zoom
-    // (`stable_frames == 0`, past the cold first frame) we do NOT bake new variant
-    // snapshots: a fast zoom that brings many instances on-screen at once would be a
-    // bake storm. Instead, hand the paint walk every snapshot already valid at the
-    // baked step so mid-sweep frames BLIT (stretched) the cached variants; variants
-    // without one paint nothing this frame and bake once the zoom settles.
-    if state.stable_frames == 0 && state.frame_counter > 1 {
+    // MID-ZOOM-SWEEP SKIP (mirrors `bake_effect_leaves`). While the zoom is still
+    // moving (`render_settle_frames < SETTLE_FRAMES`, past the cold first frame) we do
+    // NOT bake new variant snapshots: a fast zoom that brings many instances on-screen
+    // at once would be a bake storm. Instead, hand the paint walk every snapshot already
+    // valid at the baked step so mid-sweep frames BLIT (stretched) the cached variants;
+    // variants without one paint nothing this frame and bake once the zoom SETTLES.
+    // Render-driven, not the event-driven `stable_frames` that froze after a zoom-stop
+    // (re-bake then only fired on a later pan); lockstep with `start_settle_retile`,
+    // which advances `baked_step` earlier in the same settle frame.
+    if state.render_settle_frames < SETTLE_FRAMES && state.frame_counter > 1 {
         for variant_id in &referenced {
             let Some(variant) = state.pool.get(*variant_id) else {
                 continue;
@@ -3258,19 +3240,21 @@ fn bake_effect_leaves(state: &mut RenderState) -> std::collections::HashMap<u32,
         return out;
     }
 
-    // MID-ZOOM-SWEEP SKIP (mirrors the tile re-tiling debounce). During a CONTINUOUS
-    // zoom (scale moved this frame → `stable_frames == 0`) we do NOT bake new
+    // MID-ZOOM-SWEEP SKIP (mirrors the tile re-tiling debounce). While the zoom is
+    // still moving (`render_settle_frames < SETTLE_FRAMES`) we do NOT bake new
     // snapshots: a fast zoom-out can bring a whole shadow-heavy scene on-screen at
     // once, and baking every newly-visible leaf in one frame is a stall (the bench's
     // zoom-sweep spike). Instead, leaves that already have a snapshot keep blitting
     // it STRETCHED (the canvas matrix re-projects to the live scale, exactly like the
     // stale-scale tile blit), and leaves WITHOUT one paint live (cheap mid-sweep —
-    // they're shrinking toward sub-pixel). When the zoom SETTLES (`stable_frames`
-    // climbs) the bake resumes and the now-stable visible leaves bake once. The very
-    // first frame (`frame_counter <= 1`, the cold paint) is allowed through so the
-    // initial view caches. Returning the (still-valid) extracted snapshots below
-    // keeps mid-sweep blits working off the existing pool.
-    if state.stable_frames == 0 && state.frame_counter > 1 {
+    // they're shrinking toward sub-pixel). When the zoom SETTLES (`render_settle_frames`
+    // reaches `SETTLE_FRAMES`) the bake resumes and the now-stable visible leaves bake
+    // once. Render-driven, not the event-driven `stable_frames` that froze after a
+    // zoom-stop (re-bake then only fired on a later pan). The very first frame
+    // (`frame_counter <= 1`, the cold paint) is allowed through so the initial view
+    // caches. Returning the (still-valid) extracted snapshots below keeps mid-sweep
+    // blits working off the existing pool.
+    if state.render_settle_frames < SETTLE_FRAMES && state.frame_counter > 1 {
         // Still hand the paint walk every snapshot that's currently valid at the
         // baked step so mid-sweep frames BLIT (not re-bake) the cached leaves.
         let dpr = state.viewport.dpr;
