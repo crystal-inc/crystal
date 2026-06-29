@@ -796,11 +796,14 @@ fn paint_subtree(
     // ISOLATION on a container — the deferred model-change follow-up) gets one.
     let needs_blend_layer = !matches!(s.blend_mode, BlendMode::PassThrough | BlendMode::Normal);
     let needs_group_layer = needs_alpha_layer || needs_blend_layer;
-    // When the group layer carries the opacity, it's applied ONCE on the
-    // flattened result — the body + children must then paint at the ANCESTOR
-    // opacity (without this node's own factor), or the alpha double-counts.
-    // Otherwise (no alpha layer) the normal chain folds s.opacity per drawable.
-    let body_opacity = if needs_alpha_layer { world_opacity } else { next_opacity };
+    // When the group layer carries the opacity, it fades the FLATTENED result by the
+    // FULL ACCUMULATED opacity (`next_opacity` = ancestor × own, set on the layer
+    // below), so the body + children paint OPAQUE (1.0): overlapping children flatten
+    // correctly, AND a faded ANCESTOR reaches this layer instead of folding per-leaf
+    // into the children (the nested-group-opacity bleed). Without an alpha layer (a
+    // single drawable, no overlap) the normal chain folds `next_opacity` per drawable,
+    // which is exact for one drawable.
+    let body_opacity = if needs_alpha_layer { 1.0 } else { next_opacity };
     let child_opacity = body_opacity;
 
     // Whether THIS node's body draws: its world AABB (the local rect mapped
@@ -847,7 +850,7 @@ fn paint_subtree(
     if needs_group_layer {
         let mut layer_paint = Paint::default();
         if needs_alpha_layer {
-            layer_paint.set_alpha_f(s.opacity.clamp(0.0, 1.0));
+            layer_paint.set_alpha_f(next_opacity.clamp(0.0, 1.0));
         }
         if needs_blend_layer {
             // PassThrough/Normal are filtered out above; skia_blend maps the
@@ -1913,6 +1916,41 @@ mod tests {
         // Green-only (60,60) and red-only (150,150): each halved exactly once.
         assert_px_close(read_px(&mut surface, 60, 60), [0, 255, 0, 128], 3, "green-only at 0.5");
         assert_px_close(read_px(&mut surface, 150, 150), [255, 0, 0, 128], 3, "red-only at 0.5");
+    }
+
+    #[test]
+    fn nested_group_opacity_composes_without_overlap_bleed() {
+        // NESTED isolation must COMPOSE (SVG/CSS isolation, matching Penpot): an outer group at
+        // opacity 0.5 holding a single inner group at opacity 0.5 (with two OVERLAPPING
+        // rects) shows the overlap as the TOP shape at the accumulated 0.25 — NO
+        // bleed-through. The outer's opacity must reach the inner's FLATTENED result,
+        // not fold per-leaf into the inner's overlapping children (which would
+        // composite green-through-red at ~0.75 before the fade).
+        //   green id=3 LOCAL (0,0) 80×80   → world (50..130)
+        //   red   id=4 LOCAL (30,30) 80×80 → world (80..160)
+        let mut pool = ShapesPool::new();
+        let mut outer = frame(1, 0, 50.0, 50.0, 100.0, 100.0, 0); // no fill
+        outer.opacity = 0.5;
+        pool.upsert(outer);
+        let mut inner = frame(2, 1, 0.0, 0.0, 100.0, 100.0, 0); // no fill
+        inner.opacity = 0.5;
+        pool.upsert(inner);
+        pool.upsert(rect(3, 2, 0.0, 0.0, 80.0, 80.0, 0x00FF00FF));
+        pool.upsert(rect(4, 2, 30.0, 30.0, 80.0, 80.0, 0xFF0000FF));
+
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        // Overlap (100,100): red over green flattened OPAQUE, faded ONCE by the
+        // accumulated 0.5×0.5 = 0.25 → [255,0,0,64]. The leak (per-leaf fold of the
+        // outer 0.5 into the inner's children) reads [170,85,0,~96] (green bleeds).
+        assert_px_close(
+            read_px(&mut surface, 100, 100),
+            [255, 0, 0, 64],
+            4,
+            "nested overlap: top shape at the accumulated 0.25, no green bleed-through",
+        );
+        // Green-only (60,60) and red-only (150,150): each at the accumulated 0.25.
+        assert_px_close(read_px(&mut surface, 60, 60), [0, 255, 0, 64], 4, "green-only at 0.25");
+        assert_px_close(read_px(&mut surface, 150, 150), [255, 0, 0, 64], 4, "red-only at 0.25");
     }
 
     #[test]
