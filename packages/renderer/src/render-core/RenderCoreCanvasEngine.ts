@@ -660,7 +660,9 @@ export class RenderCoreCanvasEngine {
         if (interned === undefined) return null;
         const ptr = exports._text_extents(interned);
         if (ptr === 0) return null;
-        const view = new DataView(exports.HEAPU8.buffer, ptr, 8);
+        // Copy off the heap before reading — `HEAPU8.buffer` detaches on wasm
+        // memory growth (see ReadbackChannel.textExtents for the same guard).
+        const view = new DataView(exports.HEAPU8.slice(ptr, ptr + 8).buffer);
         const width = view.getFloat32(0, true);
         const height = view.getFloat32(4, true);
         // A zero-size read on a non-empty node means the layout cache hasn't
