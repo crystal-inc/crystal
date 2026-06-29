@@ -1,27 +1,33 @@
 import { Plus, ChevronDown } from 'lucide-react';
 import type { VariableSet, VariableType } from '@repo/engine/variables';
 import { VariableList } from '../../shared/components/VariableList';
+import { anchorBesideTrigger } from '../../shared/modalAnchor';
 import type { UseVariableListActions } from '../../shared/hooks';
+
+/** Trigger-relative point used to anchor the edit/create modal beside the panel. */
+type TriggerAnchor = { x: number; y: number };
 
 interface ListViewProps {
   sets: readonly VariableSet[];
   activeSetId: string | null;
   onSelectSet: (id: string) => void;
-  /** Drill into the EDIT view for an existing variable. */
-  onEditVariable: (path: string) => void;
-  /** Drill into the EDIT view in CREATE mode, optionally seeding the type. */
-  onCreateVariable: (type?: VariableType) => void;
+  /** Open the EDIT popup for an existing variable, anchored at the trigger. */
+  onEditVariable: (path: string, anchor?: TriggerAnchor) => void;
+  /** Open the CREATE popup, anchored at the trigger, optionally seeding the type. */
+  onCreateVariable: (type?: VariableType, anchor?: TriggerAnchor) => void;
   /** Group/variable mutation handlers shared with the manager. */
   actions: UseVariableListActions;
 }
 
 /**
- * The root view of the variables drill-down — the BODY of the variables view
- * (set selector + create + the shared `VariableList`) MINUS its own header /
- * title (the host owns the chrome). Edit/create route to ViewStack
- * pushes (`onEditVariable` / `onCreateVariable`) instead of mounting a modal,
- * so the `anchor` argument the list callbacks pass is intentionally ignored —
- * a drill-down doesn't anchor.
+ * The BODY of the variables card — set selector + create + the shared
+ * `VariableList`, MINUS its own header / title (the host owns the chrome).
+ *
+ * Edit/create open the `EditVariableModal` popup beside the panel. The list's
+ * row/group triggers already compute the beside-panel anchor (via
+ * `VariableList`'s `anchorBesideTrigger` call); this view forwards that anchor
+ * straight through to the host. The top "New variable" button computes its own
+ * anchor from its element.
  */
 export function ListView({
   sets,
@@ -33,11 +39,11 @@ export function ListView({
 }: ListViewProps) {
   return (
     <div className="flex flex-col min-h-0">
-      {/* Create — pushes the edit view in create mode (no anchor needed). */}
+      {/* Create — opens the popup beside the panel, anchored at this button. */}
       <div className="flex items-center px-3 py-2 shrink-0">
         <button
           type="button"
-          onClick={() => onCreateVariable('color')}
+          onClick={(e) => onCreateVariable('color', anchorBesideTrigger(e.currentTarget))}
           className="flex items-center gap-1 h-6 px-2 rounded-md text-[10px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
         >
           <Plus size={12} />
@@ -76,13 +82,14 @@ export function ListView({
       )}
 
       {/* The shared list, simple view (non-empty type groups only). Edit/create
-       *  drill in; the `anchor` arg the callbacks pass is dropped. The empty
-       *  state's own "Add Variable" button is suppressed — the persistent
-       *  "New variable" button above is the single add affordance here. */}
+       *  open the beside-panel popup; the `anchor` arg the callbacks pass is
+       *  forwarded straight through. The empty state's own "Add Variable" button
+       *  is suppressed — the persistent "New variable" button above is the
+       *  single add affordance here. */}
       <VariableList
         setId={activeSetId}
-        onEditVariable={(path) => onEditVariable(path)}
-        onCreateVariable={(type) => onCreateVariable(type)}
+        onEditVariable={onEditVariable}
+        onCreateVariable={onCreateVariable}
         onDeleteVariable={actions.handleDeleteVariable}
         onRenameGroup={actions.handleRenameGroup}
         onDuplicateGroup={actions.handleDuplicateGroup}
