@@ -392,3 +392,68 @@ fn instance_snapshot_blit_is_pixel_equal_to_the_live_variant() {
     // edges of the magenta child may differ by ≤2 in a few channels (GPU resample).
     assert_rgba_close(&blit_instance, &live_variant, 2, 0.01);
 }
+
+#[test]
+fn instance_snapshot_rebakes_on_zoom_settle_without_a_pan() {
+    // REGRESSION (#1 settle-freeze). After a zoom the viewport events STOP (a wheel /
+    // pinch gesture ends), so the event-driven `stable_frames` freezes at 0. The
+    // variant-snapshot pre-pass used to gate its mid-sweep skip on `stable_frames == 0`
+    // → it skipped FOREVER after a zoom-without-pan → the variant never re-baked at the
+    // new band → instances stayed at the stale (or blank, on a band cross) snapshot
+    // until the user panned. The settle is now render-driven (`render_settle_frames`,
+    // forced awake by `retile_owed`), so the re-bake resumes with ZERO further viewport
+    // events — mirroring the re-tile path's fix.
+    //
+    // The other instance tests pass DESPITE the bug because `render_settled` calls
+    // `set_viewport` every iteration (which keeps `stable_frames` climbing). This test
+    // deliberately drives `render()` with NO `set_viewport` after the zoom — exactly
+    // what a real wheel-zoom-then-stop does — so it exercises the freeze.
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("instance_snapshot_settle: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.apply_deltas(&variant_with_two_instances());
+
+    // Settle at 1× — the shared variant snapshot bakes at the 1× band (baseline).
+    render_settled(&mut state, 1.0);
+    assert_eq!(
+        state.vram_report().instance_est,
+        100 * 100 * 4,
+        "1× band baseline before the zoom"
+    );
+
+    let clock = InstantClock { start: Instant::now() };
+    // ZOOM to 2× with ONE viewport event (the last wheel tick), then STOP sending
+    // viewport events — the moment a wheel/pinch zoom ends.
+    state.set_viewport(0.0, 0.0, 2.0, SURFACE as f32, SURFACE as f32, 1.0);
+
+    // Drive render() with NO further set_viewport. The render-driven settle counter
+    // must climb (held awake by retile_owed), fire the band re-tile, and re-bake the
+    // variant at the 2× band — all with zero viewport events.
+    let mut baked_without_pan = false;
+    for _ in 0..12 {
+        state.render(1000.0, &clock);
+        if frame_metrics().instance_rebakes > 0 {
+            baked_without_pan = true;
+        }
+    }
+    assert!(
+        baked_without_pan,
+        "the variant snapshot must re-bake on a render-driven settle with NO pan \
+         (instance_rebakes stayed 0 across the drain — the settle-freeze bug)"
+    );
+    assert_eq!(
+        state.vram_report().instance_est,
+        200 * 200 * 4,
+        "after the no-pan settle the snapshot is re-baked at the sharp 2× band, got {}",
+        state.vram_report().instance_est
+    );
+}
