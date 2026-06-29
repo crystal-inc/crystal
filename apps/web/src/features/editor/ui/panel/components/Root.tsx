@@ -24,14 +24,16 @@ export function PanelRoot({ children }: PanelRootProps) {
     [isLeft ? 'left' : 'right']: state.offset,
   };
 
-  return (
-    <Glass>
-      <aside
-        className='fixed flex flex-col z-40 overflow-hidden rounded-2xl'
-        style={style}
-      >
-        {children}
-      </aside>
-    </Glass>
+  const aside = (
+    <aside
+      className='fixed flex flex-col z-40 overflow-hidden rounded-2xl'
+      style={style}
+    >
+      {children}
+    </aside>
   );
+
+  // `ownGlass: false` → a plain transparent shell; a shared glass tray sits
+  // behind it. Otherwise the panel is its own frosted glass card.
+  return state.ownGlass ? <Glass>{aside}</Glass> : aside;
 }

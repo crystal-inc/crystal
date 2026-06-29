@@ -90,13 +90,15 @@ describe('Panel.ResizeHandle', () => {
   })
 
   it('reads the initial width from localStorage', () => {
-    window.localStorage.setItem('panel:left', '420')
+    // The panel reads through the editorStorage seam, which namespaces keys
+    // under `editor:` and JSON-encodes the value (a plain number is valid JSON).
+    window.localStorage.setItem('editor:panel:left', '420')
     renderPanel({ storageKey: 'panel:left', defaultWidth: 240 })
     expect(aside().style.width).toBe('420px')
   })
 
   it('clamps a persisted width that is out of range', () => {
-    window.localStorage.setItem('panel:left', '9999')
+    window.localStorage.setItem('editor:panel:left', '9999')
     renderPanel({ storageKey: 'panel:left', defaultWidth: 240, maxWidth: 600 })
     expect(aside().style.width).toBe('600px')
   })
@@ -107,7 +109,7 @@ describe('Panel.ResizeHandle', () => {
       renderPanel({ side: 'left', defaultWidth: 240, storageKey: 'panel:left' })
       drag(240, 320) // → 320
       vi.runAllTimers()
-      expect(window.localStorage.getItem('panel:left')).toBe('320')
+      expect(window.localStorage.getItem('editor:panel:left')).toBe('320')
     } finally {
       vi.useRealTimers()
     }

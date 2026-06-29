@@ -5,7 +5,7 @@ import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { ImportReport } from '@repo/engine/variables';
 import { useVariableManagerVisibility } from '../hooks/useVariableManagerVisibility';
 import { useVariableSets, useVariableActions, useBaseFontSize } from '@/features/editor/core/variables';
-import { useUsageIndex, useVariableListActions } from '../../shared/hooks';
+import { useUsageIndex, useVariableListActions, useVariablesSurface } from '../../shared/hooks';
 import { SetsSidebar } from './SetsSidebar';
 import { ModeSelector } from '../../modes/components/ModeSelector';
 import { VariableList } from '../../shared/components/VariableList';
@@ -20,11 +20,20 @@ type ManagerTab = 'list' | 'json';
 
 export function VariableManager() {
   const { open, minimized, anchor, close } = useVariableManagerVisibility();
+  const { setSurface } = useVariablesSurface();
+
+  // Closing the manager (✕, Escape, click-away) returns the variables surface
+  // to the side panel, so re-entering the Variables view shows the panel rather
+  // than re-popping the manager.
+  const handleClose = useCallback(() => {
+    setSurface('panel');
+    close();
+  }, [setSurface, close]);
 
   return (
     <Dialog
       open={open}
-      onClose={close}
+      onClose={handleClose}
       anchor={anchor}
       // Tailwind needs literal arbitrary-value classes, so the expanded size is
       // `w-[560px] h-[480px]` here. The matching MANAGER_MODAL_W / MANAGER_MODAL_H
@@ -35,9 +44,9 @@ export function VariableManager() {
       className={cn('p-0', minimized ? 'w-[200px]' : 'w-[560px] h-[480px] flex flex-col')}
     >
       {minimized ? (
-        <MinimizedHeader />
+        <MinimizedHeader onClose={handleClose} />
       ) : (
-        <ExpandedContent />
+        <ExpandedContent onClose={handleClose} />
       )}
     </Dialog>
   );
@@ -47,15 +56,15 @@ export function VariableManager() {
 // Minimized
 // ---------------------------------------------------------------------------
 
-function MinimizedHeader() {
-  const { expand, close } = useVariableManagerVisibility();
+function MinimizedHeader({ onClose }: { onClose: () => void }) {
+  const { expand } = useVariableManagerVisibility();
 
   return (
     <div data-dialog-header className="flex items-center gap-2 px-3 py-2 cursor-grab active:cursor-grabbing">
       <Braces size={14} className="text-[var(--foreground-muted)] shrink-0" />
       <span className="text-[11px] font-medium text-[var(--foreground)] flex-1">Variables</span>
       <HeaderButton title="Expand" onClick={expand}><Maximize2 size={12} /></HeaderButton>
-      <HeaderButton onClick={close}><X size={12} /></HeaderButton>
+      <HeaderButton onClick={onClose}><X size={12} /></HeaderButton>
     </div>
   );
 }
@@ -64,8 +73,8 @@ function MinimizedHeader() {
 // Expanded
 // ---------------------------------------------------------------------------
 
-function ExpandedContent() {
-  const { close, minimize } = useVariableManagerVisibility();
+function ExpandedContent({ onClose }: { onClose: () => void }) {
+  const { minimize } = useVariableManagerVisibility();
   const doc = useWorkspaceDoc();
   const [activeSetId, setActiveSetId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -203,7 +212,7 @@ function ExpandedContent() {
         <HeaderButton title="Minimize" onClick={minimize}>
           <Minimize2 size={14} />
         </HeaderButton>
-        <HeaderButton onClick={close}>
+        <HeaderButton onClick={onClose}>
           <X size={14} />
         </HeaderButton>
       </div>

@@ -1,35 +1,24 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { editorStorage, EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
 import { PrimaryNavContext, type PrimaryNavValue } from './PrimaryNavContext';
 import { LEFT_VIEWS, type LeftView } from './leftViews';
 
-const STORAGE_KEY = 'editor:leftView';
-
 /** Reads the persisted view, falling back to `'file'` for an unknown / missing
- *  value or when storage is unavailable (private mode / SSR). */
+ *  value (the seam already handles storage being unavailable). */
 function readStoredView(): LeftView {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored && LEFT_VIEWS.some((v) => v.key === stored)) {
-      return stored as LeftView;
-    }
-  } catch {
-    // storage unavailable — fall through to the default
-  }
-  return 'file';
+  const stored = editorStorage.get<string>(EDITOR_STORAGE_KEYS.leftView, 'file');
+  return LEFT_VIEWS.some((v) => v.key === stored) ? (stored as LeftView) : 'file';
 }
 
-/** Holds the active left-panel view, persisted to localStorage (like the panels
- *  persist their width). Wraps the editor body in the primary layout. */
+/** Holds the active left-panel view, persisted through the editor storage seam
+ *  (like the panels persist their width). Wraps the editor body in the primary
+ *  layout. */
 export function PrimaryNavProvider({ children }: { children: ReactNode }) {
   const [view, setViewState] = useState<LeftView>(readStoredView);
 
   const setView = useCallback((next: LeftView) => {
     setViewState(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // storage unavailable — keep the in-memory state, skip persistence
-    }
+    editorStorage.set(EDITOR_STORAGE_KEYS.leftView, next);
   }, []);
 
   const value = useMemo<PrimaryNavValue>(() => ({ view, setView }), [view, setView]);
