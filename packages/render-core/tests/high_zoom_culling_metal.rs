@@ -146,6 +146,13 @@ fn pixel_at(buf: &[u8], x: i32, y: i32) -> (u8, u8, u8, u8) {
     (buf[i], buf[i + 1], buf[i + 2], buf[i + 3])
 }
 
+/// Read a pixel from a read-back of a `width`×`width` surface (the default
+/// `pixel_at` hardcodes the 1024² `SURFACE`; the large-surface settle repro uses 4096²).
+fn pixel_at_sized(buf: &[u8], width: i32, x: i32, y: i32) -> (u8, u8, u8, u8) {
+    let i = ((y as usize) * (width as usize) + (x as usize)) * 4;
+    (buf[i], buf[i + 1], buf[i + 2], buf[i + 3])
+}
+
 fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
     let device = MTLCreateSystemDefaultDevice()?;
     let command_queue = device.newCommandQueue()?;
@@ -922,4 +929,79 @@ fn visible_node_edit_during_zoom_never_blanks() {
              place."
         );
     }
+}
+
+/// RETINA SETTLE FLASH (#7) — `#[ignore]`d: a ready reproduction of a real,
+/// currently-UNFIXED bug, kept for the zoom-transient-gap work (task #28).
+///
+/// On a surface with MORE visible tiles than the per-frame bake cap
+/// (`MAX_TILE_BAKES_PER_FRAME = 48`), a zoom-settle advances `bake_scale` and the
+/// visible tiles re-bake over several frames. The pool keys tiles by `(col,row)` ONLY
+/// (the bake factor lives in a separate map), so re-baking a tile at the new factor
+/// OVERWRITES it in place and MOVES its world coverage — the old-factor tile that was
+/// bridging a world region is gone before the (different-`(col,row)`) new-factor tile
+/// covering that region is baked. With >48 visible tiles the farthest ones lag, so the
+/// corners flash blank for ~1 frame on every retina zoom-settle.
+///
+/// This is NOT a ghost-prune issue — the blank appears at the BLIT, before the prune
+/// runs. The real fix needs OLD/NEW tile COEXISTENCE: key tiles by `(col,row,factor)`
+/// (Chromium's separate-tiling model) or a doc-space backdrop that fills the gap during
+/// the settle (the existing "zoom-transient gap" task #28). A prune-side gate cannot
+/// help, since the bridge is destroyed by the overwrite, not by the prune.
+#[ignore = "retina zoom-settle flash; fix is tile-factor coexistence / the #28 zoom-transient-gap backdrop"]
+#[test]
+fn retina_zoom_settle_never_flashes_edge_tiles() {
+    // 4096² @ scale 1 dpr 1 → 8×8 = 64 visible tiles > the 48 bake cap, so a settle
+    // re-bake spans >1 frame (the regime the flash needs; the 1024² surface can't).
+    let Some(mut state) = fresh_state_sized(4096) else {
+        eprintln!("retina-settle-flash: no system-default Metal device — skipping");
+        return;
+    };
+    // A huge GREEN rect covering the whole viewport at any zoom — EVERY visible tile
+    // has content, so a non-green screen pixel is unambiguously a coverage gap.
+    let mask = SECTION_BIT_FILLS;
+    let mut scene = bulk_header(1);
+    write_upsert(
+        &mut scene,
+        &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 16000.0, 16000.0, mask),
+        &fills_section(GREEN),
+    );
+    state.apply_deltas(&scene);
+
+    // Warm fully at scale 1 — all 64 visible tiles baked at factor 1.
+    state.set_viewport(0.0, 0.0, 1.0, 4096.0, 4096.0, 1.0);
+    for _ in 0..20 {
+        render(&mut state);
+    }
+
+    // ZOOM to scale 2 (a different ladder band → the settle advances `bake_scale`).
+    // ONE viewport event, then drain. `blank_visible_tiles` can't see this (it is
+    // recomputed only on a schedule REBUILD, but the settle carries `pending` across
+    // the Partial frames), so the gap is a SCREEN-pixel event, sampled here.
+    state.set_viewport(0.0, 0.0, 2.0, 4096.0, 4096.0, 1.0);
+
+    let is_green = |px: (u8, u8, u8, u8)| px.1 > 150 && px.0 < 120 && px.2 < 120;
+    let probes = [(40, 40), (4050, 40), (40, 4050), (4050, 4050), (2048, 2048)];
+    let mut flash_frames = 0;
+    for _ in 0..12 {
+        render(&mut state);
+        let buf = state.read_screen_rgba_for_test();
+        if buf.is_empty() {
+            continue;
+        }
+        let bg = probes
+            .iter()
+            .filter(|&&(x, y)| !is_green(pixel_at_sized(&buf, 4096, x, y)))
+            .count();
+        if bg > 0 {
+            flash_frames += 1;
+        }
+    }
+    assert_eq!(
+        flash_frames, 0,
+        "retina settle flash: {flash_frames} settle frame(s) showed a non-GREEN corner \
+         over the full-viewport GREEN rect. A new-factor re-bake OVERWRITES the (col,row) \
+         bridge tile and moves its world coverage; the >48 cap leaves the farthest tiles \
+         un-baked → the corner blanks for a frame (needs tile-factor coexistence / #28)."
+    );
 }
