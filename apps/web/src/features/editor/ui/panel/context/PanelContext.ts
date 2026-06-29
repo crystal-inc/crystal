@@ -1,7 +1,7 @@
 import { createContext, use } from 'react'
 
 export interface PanelContextValue {
-  state: { collapsed: boolean; width: number; side: 'left' | 'right' }
+  state: { collapsed: boolean; width: number; side: 'left' | 'right'; offset: number }
   actions: { toggle: () => void; resize: (width: number) => void }
   meta: {}
 }

@@ -14,6 +14,11 @@ import {
   VariableManagerVisibilityProvider,
   useVariableManagerVisibilityValue,
 } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
+import { PrimaryNavProvider } from './PrimaryNavProvider';
+import { PrimaryRail, RAIL_WIDTH } from './PrimaryRail';
+
+/** Left-panel inset: rail at left:8 + its width + an 8px gap to the panel. */
+const LEFT_PANEL_OFFSET = RAIL_WIDTH + 8 + 8;
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -65,54 +70,57 @@ function PrimaryEditor() {
   const visibility = useVariableManagerVisibilityValue();
   return (
     <VariableManagerVisibilityProvider value={visibility}>
-      <Editor.Provider>
-        <Editor.Shell>
-          <Editor.Content>
-            <Panel.Provider
-              side="left"
-              defaultWidth={240}
-              minWidth={200}
-              maxWidth={600}
-              storageKey="panel:left"
-            >
-              <Panel.Root>
-                <PrimaryLayersPanel />
-                <Panel.ResizeHandle />
-              </Panel.Root>
-            </Panel.Provider>
-            <div className="flex flex-col flex-1 min-w-0">
-              <ModeSwitcher />
-              <div className="relative flex-1">
-                <Editor.Canvas />
+      <PrimaryNavProvider>
+        <PrimaryRail />
+        <Editor.Provider>
+          <Editor.Shell>
+            <Editor.Content>
+              <Panel.Provider
+                side="left"
+                defaultWidth={240}
+                minWidth={200}
+                maxWidth={600}
+                offset={LEFT_PANEL_OFFSET}
+                storageKey="panel:left"
+              >
+                <Panel.Root>
+                  <PrimaryLayersPanel />
+                  <Panel.ResizeHandle />
+                </Panel.Root>
+              </Panel.Provider>
+              <div className="flex flex-col flex-1 min-w-0">
+                <ModeSwitcher />
+                <div className="relative flex-1">
+                  <Editor.Canvas />
+                </div>
               </div>
+              <Panel.Provider
+                side="right"
+                defaultWidth={240}
+                minWidth={200}
+                maxWidth={600}
+                storageKey="panel:right"
+              >
+                <Panel.Root>
+                  {/* Properties content scrolls when it overflows the panel
+                      (mirrors the layers panel). `min-h-0` lets the scroll
+                      container shrink inside the flex column so `overflow-y-auto`
+                      actually engages; without it the content would clip against
+                      `Panel.Root`'s `overflow-hidden`. */}
+                  <ScrollArea className="flex-1 min-h-0">
+                    <PrimaryPropertiesPanel />
+                  </ScrollArea>
+                  <Panel.ResizeHandle />
+                </Panel.Root>
+              </Panel.Provider>
+            </Editor.Content>
+            <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 scale-110 origin-bottom">
+              <PrimaryToolbar />
             </div>
-            <Panel.Provider
-              side="right"
-              defaultWidth={240}
-              minWidth={200}
-              maxWidth={600}
-              storageKey="panel:right"
-            >
-
-              <Panel.Root>
-                {/* Properties content scrolls when it overflows the panel
-                    (mirrors the layers panel). `min-h-0` lets the scroll
-                    container shrink inside the flex column so `overflow-y-auto`
-                    actually engages; without it the content would clip against
-                    `Panel.Root`'s `overflow-hidden`. */}
-                <ScrollArea className="flex-1 min-h-0">
-                  <PrimaryPropertiesPanel />
-                </ScrollArea>
-                <Panel.ResizeHandle />
-              </Panel.Root>
-            </Panel.Provider>
-          </Editor.Content>
-          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 scale-110 origin-bottom">
-            <PrimaryToolbar />
-          </div>
-        </Editor.Shell>
-      </Editor.Provider>
-      <VariableManager />
+          </Editor.Shell>
+        </Editor.Provider>
+        <VariableManager />
+      </PrimaryNavProvider>
     </VariableManagerVisibilityProvider>
   );
 }

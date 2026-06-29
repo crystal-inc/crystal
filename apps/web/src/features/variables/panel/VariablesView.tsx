@@ -30,10 +30,7 @@ interface VariablesViewProps {
  * Structural note — the view grows to its CONTENT (`flex flex-col`, no fixed
  * height): it expands INLINE inside the sidebar's outer `ScrollArea`. The header
  * is the branded gradient band (the same `previewStyle` the workspace cards use,
- * stable hue from the literal id `'variables'`). Its gradient + title share
- * `layoutId="variables-gradient"` / `layoutId="variables-label"` with the
- * collapsed trigger in `VariablesExpandable`, so both magic-move (one element,
- * shared transition) on expand rather than swapping out for one another.
+ * stable hue from the literal id `'variables'`).
  */
 export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
   const sets = useOrderedSets();
@@ -56,16 +53,10 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
   return (
     <div className="flex flex-col gap-2">
       {/* Header — its OWN gradient card, detached from the body card below (a gap
-       *  separates them). Shares `layoutId="variables-gradient"` with the
-       *  collapsed trigger in `VariablesExpandable`, so the gradient does a
-       *  magic-move morph between the two states (one element, shared
-       *  transition) instead of one swapping out for the other. The gradient
-       *  sits in an `inset-0` layer with a faint dark scrim for white-control
-       *  legibility; the controls ride in a `relative` row on top. */}
-      <motion.header
-        layoutId="variables-gradient"
-        className="relative flex items-center gap-2 px-2 py-2 overflow-hidden rounded-xl"
-      >
+       *  separates them). The gradient sits in an `inset-0` layer with a faint
+       *  dark scrim for white-control legibility; the controls ride in a
+       *  `relative` row on top. */}
+      <header className="relative flex items-center gap-2 px-2 py-2 overflow-hidden rounded-xl">
         {/* Gradient + scrim — behind the controls. */}
         <div className="absolute inset-0" style={previewStyle('variables')} />
         <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent" />
@@ -76,15 +67,10 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
           <Boxes size={14} />
         </span>
 
-        {/* CENTER — the static title. Shares `layoutId="variables-label"` with
-         *  the collapsed trigger's centered label, so "Variables" magic-moves
-         *  from the rectangle's center to here on expand. */}
-        <motion.span
-          layoutId="variables-label"
-          className="relative flex-1 min-w-0 truncate text-[11px] font-semibold text-white"
-        >
+        {/* CENTER — the static title. */}
+        <span className="relative flex-1 min-w-0 truncate text-[11px] font-semibold text-white">
           Variables
-        </motion.span>
+        </span>
 
         {/* RIGHT — pop-out (always) + close. */}
         <button
@@ -104,12 +90,11 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
         >
           <X size={14} />
         </button>
-      </motion.header>
+      </header>
 
       {/* Body — its OWN plain white card, separate from the gradient header
-       *  above. Fades in just after the header gradient starts its magic-move
-       *  morph (the gradient leads, the list follows). Content-height host; the
-       *  outer sidebar `ScrollArea` owns overflow. */}
+       *  above. Fades in on mount. Content-height host; the outer sidebar
+       *  `ScrollArea` owns overflow. */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}

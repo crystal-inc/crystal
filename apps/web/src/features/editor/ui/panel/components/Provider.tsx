@@ -9,6 +9,8 @@ interface PanelProviderProps {
   minWidth?: number
   /** Upper bound for resize, in px. Default 600. */
   maxWidth?: number
+  /** Distance from the viewport edge to this panel, in px. Default 8. */
+  offset?: number
   /** When set, width is read from / written to `localStorage[storageKey]`. */
   storageKey?: string
   children: ReactNode
@@ -16,6 +18,7 @@ interface PanelProviderProps {
 
 const DEFAULT_MIN_WIDTH = 200
 const DEFAULT_MAX_WIDTH = 600
+const DEFAULT_OFFSET = 8
 const PERSIST_DELAY_MS = 200
 
 interface PanelState {
@@ -67,6 +70,7 @@ export function PanelProvider({
   defaultWidth,
   minWidth = DEFAULT_MIN_WIDTH,
   maxWidth = DEFAULT_MAX_WIDTH,
+  offset = DEFAULT_OFFSET,
   storageKey,
   children,
 }: PanelProviderProps) {
@@ -89,7 +93,7 @@ export function PanelProvider({
 
   const value = useMemo<PanelContextValue>(
     () => ({
-      state: { ...state, side },
+      state: { ...state, side, offset },
       actions: {
         toggle: () => dispatch({ type: 'toggle' }),
         // Single write path — clamp here so no consumer can set an out-of-range
@@ -101,7 +105,7 @@ export function PanelProvider({
       },
       meta: {},
     }),
-    [state, side, minWidth, maxWidth, schedulePersist],
+    [state, side, offset, minWidth, maxWidth, schedulePersist],
   )
 
   return <PanelContext value={value}>{children}</PanelContext>
