@@ -1,0 +1,27 @@
+import { Glass } from '@repo/ui-kit/containers/Glass';
+import { usePanelContext } from '@/features/editor/ui/panel/context/PanelContext';
+import { RAIL_WIDTH, RAIL_GAP } from './PrimaryRail';
+
+/**
+ * ONE shared glass surface behind the left rail + main panel (the white-inner
+ * look). Spans from the rail's left edge (left:8) to the main panel's right
+ * edge; the white rail + white panel float on top (z-40), so the single glass
+ * shows in their margins + the gap between them. Reads the live panel width from
+ * its enclosing left `Panel.Provider`, so it tracks the panel as it's resized.
+ */
+export function LeftGlassTray() {
+  const { state } = usePanelContext();
+  // The rail (rendered outside this provider) draws its glass from THIS tray —
+  // so if left-panel collapse is ever wired up, the rail's glass needs its own
+  // source here, not just `return null`.
+  if (state.collapsed) return null;
+  // rail (left:8, RAIL_WIDTH) + gap + panel(width) → spans left:8 to panel right.
+  return (
+    <Glass>
+      <div
+        className='fixed z-30 rounded-2xl'
+        style={{ left: 8, top: 8, bottom: 8, width: RAIL_WIDTH + RAIL_GAP + state.width }}
+      />
+    </Glass>
+  );
+}

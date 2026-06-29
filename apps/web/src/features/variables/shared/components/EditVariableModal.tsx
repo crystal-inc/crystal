@@ -1,18 +1,52 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { Glass } from '@repo/ui-kit/containers/Glass';
 import { FloatingFocusManager, FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { GENERAL_TYPE_OPTIONS, type VariableType } from '@repo/engine/variables';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { useVariableDraft } from '../hooks';
 import { SCOPES_BY_TYPE } from '../constants';
 import { ValueInputSwitch } from './ValueInputSwitch';
 
-/** Surface chrome — a plain solid sheet (the modal hosts nested popovers like
- *  the colour picker, so no glass). Matches the old `Dialog glass={false}`. */
-const SURFACE_STYLE = {
-  background: 'var(--panel-bg, #1e1e1e)',
-  border: '0.5px solid var(--panel-border)',
-  boxShadow: 'var(--panel-shadow)',
-} as const;
+// Inputs use the app-standard subtle gray surface (`var(--panel-input-bg)`) —
+// the same as every other panel/dialog input — not white.
+const INPUT_GRAY =
+  'bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none';
+
+/** Track holding a group of toggle chips — the segmented-control look from
+ *  `@repo/ui-kit`'s `SegmentedControl` (subtle inset track behind the chips).
+ *  That component is single-row / single-select, so it doesn't fit these
+ *  wrapping, many-option / multi-select groups directly; its style is reused
+ *  here with text labels and `flex-wrap`. */
+function ChipTrack({ children }: { children: ReactNode }) {
+  return (
+    <div
+      className="flex flex-wrap gap-0.5 rounded-lg p-1"
+      style={{ background: 'var(--panel-input-bg)' }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** A toggle chip inside a `ChipTrack`. Selected → a white pill with a soft
+ *  shadow (the active segment); otherwise muted text on the track. */
+function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'cursor-pointer rounded-md px-2 py-1 text-[10px] transition-all duration-200',
+        active
+          ? 'bg-white text-[var(--foreground)] font-medium shadow-sm'
+          : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
 
 interface EditVariableModalProps {
   setId: string;
@@ -26,9 +60,9 @@ interface EditVariableModalProps {
 
 export function EditVariableModal({ setId, editPath, defaultType, onClose, anchor }: EditVariableModalProps) {
   // All create/edit form logic lives in the shared `useVariableDraft` hook so
-  // the future glass popover can drive the SAME funnel/value/scope/validation/
-  // save behavior with a different presentation. The modal owns only chrome:
-  // overlay positioning, the rendered JSX, and the close-on-save decision.
+  // the panel + the manager drive the SAME funnel/value/scope/validation/save
+  // behavior. The modal owns only chrome: overlay positioning, the rendered
+  // JSX, and the close-on-save decision.
   const {
     generalKey,
     childType,
@@ -66,7 +100,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
   // it can never overflow the viewport. The anchor point comes from the trigger
   // (beside the panel); a near-top fallback covers triggers with no rect.
   const overlayAnchor = useMemo(
-    () => anchor ?? { x: Math.max(8, window.innerWidth / 2 - 180), y: 72 },
+    () => anchor ?? { x: Math.max(8, window.innerWidth / 2 - 150), y: 72 },
     [anchor],
   );
   const { setFloating, floatingStyles, context, getFloatingProps } = useOverlay({
@@ -85,190 +119,182 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
   return (
     <FloatingPortal>
       <FloatingFocusManager context={context} modal={false}>
-        <div
-          ref={setFloating}
-          style={{ ...floatingStyles, zIndex: 50, ...SURFACE_STYLE }}
-          {...getFloatingProps()}
-          className="w-[360px] rounded-xl"
-        >
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
-        <span className="text-sm font-medium text-[var(--foreground)]">
-          {isEditMode ? 'Edit Variable' : 'New Variable'}
-        </span>
-        <button
-          type="button"
-          className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
-          onClick={onClose}
-        >
-          <X size={14} />
-        </button>
-      </div>
-
-      {/* Body */}
-      <div className="flex flex-col gap-3 px-4 py-3">
-        {/* Type chooser — create flow only. Edit mode keeps the type fixed. */}
-        {!isEditMode && (
-          <fieldset className="flex flex-col gap-1">
-            <label className="text-[11px] text-[var(--foreground-muted)]">Type</label>
-            <div className="flex flex-wrap gap-1">
-              {GENERAL_TYPE_OPTIONS.map((option) => {
-                const active = option.general === generalKey;
-                return (
-                  <button
-                    key={option.general}
-                    type="button"
-                    className={`h-6 px-2 rounded-md text-[10px] transition-colors ${
-                      active
-                        ? 'bg-[var(--foreground)] text-[var(--panel-bg)]'
-                        : 'bg-[var(--panel-input-bg)] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
-                    }`}
-                    onClick={() => selectGeneral(option)}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
+        {/* Frosted glass sheet — same motif as the side panel (Glass clones the
+         *  glass surface/blur/border/shadow onto the floating div). Narrow +
+         *  tall. */}
+        <Glass>
+          <div
+            ref={setFloating}
+            style={{ ...floatingStyles, zIndex: 50 }}
+            {...getFloatingProps()}
+            className="w-[300px] rounded-xl"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between px-4 py-3.5 border-b border-[var(--panel-separator)]">
+              <span className="text-sm font-medium text-[var(--foreground)]">
+                {isEditMode ? 'Edit Variable' : 'New Variable'}
+              </span>
+              <button
+                type="button"
+                className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
+                onClick={onClose}
+              >
+                <X size={14} />
+              </button>
             </div>
 
-            {/* Specialize — shown for umbrellas (optional) + groupings (required) */}
-            {generalOption.children.length > 0 && (
-              <div className="mt-1 flex flex-col gap-1">
-                <span className="text-[10px] text-[var(--foreground-muted)]">
-                  {generalOption.kind === 'grouping' ? 'Variant' : 'Specialize (optional)'}
-                </span>
-                <div className="flex flex-wrap gap-1">
-                  {generalOption.children.map((child) => {
-                    const active = childType === child.type;
-                    return (
-                      <button
-                        key={child.type}
-                        type="button"
-                        className={`h-6 px-2 rounded-md text-[10px] transition-colors ${
-                          active
-                            ? 'bg-[var(--foreground)] text-[var(--panel-bg)]'
-                            : 'bg-[var(--panel-input-bg)] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
-                        }`}
-                        onClick={() => selectChild(active ? null : child.type)}
+            {/* Body — the editable / addable values sit on a white card inset
+                on the glass sheet; only the header + footer stay on bare glass.
+                Gray inputs on white = the app-standard look. */}
+            <div
+              className="flex flex-col gap-4 mx-3 my-3 rounded-xl p-3"
+              style={{ background: 'var(--white)' }}
+            >
+              {/* Type chooser — create flow only. Edit mode keeps the type fixed. */}
+              {!isEditMode && (
+                <fieldset className="flex flex-col gap-1.5">
+                  <label className="text-[11px] text-[var(--foreground-muted)]">Type</label>
+                  <ChipTrack>
+                    {GENERAL_TYPE_OPTIONS.map((option) => (
+                      <Chip
+                        key={option.general}
+                        active={option.general === generalKey}
+                        onClick={() => selectGeneral(option)}
                       >
-                        {child.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </fieldset>
-        )}
+                        {option.label}
+                      </Chip>
+                    ))}
+                  </ChipTrack>
 
-        {/* Name */}
-        <fieldset className="flex flex-col gap-1">
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] text-[var(--foreground-muted)]">Name</span>
-            <input
-              className={`h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${isDuplicate ? 'ring-1 ring-red-400/50' : ''}`}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. color.primary"
-              autoFocus
-            />
-          </label>
-          {isDuplicate ? (
-            <span className="text-[10px] text-red-400/80">A variable with this name already exists</span>
-          ) : (
-            <span className="text-[10px] text-[var(--foreground-muted)]">
-              Use <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">.</code> to group variables — e.g.{' '}
-              <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.primary</code> and{' '}
-              <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.secondary</code> share a{' '}
-              <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color</code> group.
-            </span>
-          )}
-        </fieldset>
+                  {/* Specialize — shown for umbrellas (optional) + groupings (required) */}
+                  {generalOption.children.length > 0 && (
+                    <div className="mt-1 flex flex-col gap-1.5">
+                      <span className="text-[10px] text-[var(--foreground-muted)]">
+                        {generalOption.kind === 'grouping' ? 'Variant' : 'Specialize (optional)'}
+                      </span>
+                      <ChipTrack>
+                        {generalOption.children.map((child) => {
+                          const active = childType === child.type;
+                          return (
+                            <Chip
+                              key={child.type}
+                              active={active}
+                              onClick={() => selectChild(active ? null : child.type)}
+                            >
+                              {child.label}
+                            </Chip>
+                          );
+                        })}
+                      </ChipTrack>
+                    </div>
+                  )}
+                </fieldset>
+              )}
 
-        {/* Rename-consumer consent — only shown when this is a rename
-            (existing variable, name changed) AND there are consumers to
-            migrate. Default-checked: refs follow the renamed variable. */}
-        {showConsentRow && (
-          <label className="flex items-center gap-2 text-[11px] text-[var(--foreground-muted)]">
-            <input
-              type="checkbox"
-              checked={updateConsumers}
-              onChange={(e) => setUpdateConsumers(e.target.checked)}
-            />
-            <span>Update {usageTotal} usages across the workspace</span>
-          </label>
-        )}
+              {/* Name */}
+              <fieldset className="flex flex-col gap-1.5">
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-[11px] text-[var(--foreground-muted)]">Name</span>
+                  <input
+                    className={`h-8 w-full px-2 rounded-md text-[11px] ${INPUT_GRAY} ${isDuplicate ? 'ring-1 ring-red-400/50' : ''}`}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. color.primary"
+                    autoFocus
+                  />
+                </label>
+                {isDuplicate ? (
+                  <span className="text-[10px] text-red-400/80">A variable with this name already exists</span>
+                ) : (
+                  <span className="text-[10px] text-[var(--foreground-muted)]">
+                    Use <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">.</code> to group variables — e.g.{' '}
+                    <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.primary</code> and{' '}
+                    <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.secondary</code> share a{' '}
+                    <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color</code> group.
+                  </span>
+                )}
+              </fieldset>
 
-        {/* Value */}
-        <fieldset className="flex flex-col gap-1">
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] text-[var(--foreground-muted)]">Value</span>
-            <ValueInputSwitch type={type} value={value} onChange={setValue} editingPath={editPath ?? undefined} />
-          </label>
-        </fieldset>
+              {/* Rename-consumer consent — only shown when this is a rename
+                  (existing variable, name changed) AND there are consumers to
+                  migrate. Default-checked: refs follow the renamed variable. */}
+              {showConsentRow && (
+                <label className="flex items-center gap-2 text-[11px] text-[var(--foreground-muted)]">
+                  <input
+                    type="checkbox"
+                    checked={updateConsumers}
+                    onChange={(e) => setUpdateConsumers(e.target.checked)}
+                  />
+                  <span>Update {usageTotal} usages across the workspace</span>
+                </label>
+              )}
 
-        {/* Description */}
-        <fieldset className="flex flex-col gap-1">
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] text-[var(--foreground-muted)]">Description</span>
-            <input
-              className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Optional"
-            />
-          </label>
-        </fieldset>
+              {/* Value */}
+              <fieldset className="flex flex-col gap-1.5">
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-[11px] text-[var(--foreground-muted)]">Value</span>
+                  <ValueInputSwitch type={type} value={value} onChange={setValue} editingPath={editPath ?? undefined} />
+                </label>
+              </fieldset>
 
-        {/* Scoping */}
-        {SCOPES_BY_TYPE[type] && (
-          <fieldset className="flex flex-col gap-1">
-            <label className="text-[11px] text-[var(--foreground-muted)]">Scoping</label>
-            <div className="flex flex-wrap gap-1">
-              {SCOPES_BY_TYPE[type]?.map((scope) => {
-                const active = scopes.includes(scope.value);
-                return (
-                  <button
-                    key={scope.value}
-                    type="button"
-                    className={`h-6 px-2 rounded-md text-[10px] transition-colors ${
-                      active
-                        ? 'bg-[var(--foreground)] text-[var(--panel-bg)]'
-                        : 'bg-[var(--panel-input-bg)] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
-                    }`}
-                    onClick={() => toggleScope(scope.value)}
-                  >
-                    {scope.label}
-                  </button>
-                );
-              })}
+              {/* Description */}
+              <fieldset className="flex flex-col gap-1.5">
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-[11px] text-[var(--foreground-muted)]">Description</span>
+                  <input
+                    className={`h-8 w-full px-2 rounded-md text-[11px] ${INPUT_GRAY}`}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Optional"
+                  />
+                </label>
+              </fieldset>
+
+              {/* Scoping */}
+              {SCOPES_BY_TYPE[type] && (
+                <fieldset className="flex flex-col gap-1.5">
+                  <label className="text-[11px] text-[var(--foreground-muted)]">Scoping</label>
+                  <ChipTrack>
+                    {SCOPES_BY_TYPE[type]?.map((scope) => {
+                      const active = scopes.includes(scope.value);
+                      return (
+                        <Chip
+                          key={scope.value}
+                          active={active}
+                          onClick={() => toggleScope(scope.value)}
+                        >
+                          {scope.label}
+                        </Chip>
+                      );
+                    })}
+                  </ChipTrack>
+                </fieldset>
+              )}
             </div>
-          </fieldset>
-        )}
-      </div>
 
-      {/* Footer */}
-      <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-[var(--panel-separator)]">
-        <button
-          type="button"
-          className="h-7 px-3 rounded-md text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
-          onClick={onClose}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="h-7 px-3 rounded-md text-[11px] bg-[var(--foreground)] text-[var(--panel-bg)] font-medium transition-colors"
-          onClick={handleSave}
-          disabled={!canSave}
-        >
-          Save
-        </button>
-      </div>
-      {validationError && !isDuplicate && !isEmpty && (
-        <div className="px-4 pb-3 text-[10px] text-red-400/80">{validationError}</div>
-      )}
-        </div>
+            {/* Footer */}
+            <div className="flex items-center justify-end gap-2 px-4 py-3.5 border-t border-[var(--panel-separator)]">
+              <button
+                type="button"
+                className="h-8 px-3 rounded-md text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
+                onClick={onClose}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="h-8 px-3 rounded-md text-[11px] bg-primary text-primary-foreground font-medium transition-colors hover:bg-[var(--primary-hover)] disabled:opacity-40 disabled:cursor-not-allowed"
+                onClick={handleSave}
+                disabled={!canSave}
+              >
+                Save
+              </button>
+            </div>
+            {validationError && !isDuplicate && !isEmpty && (
+              <div className="px-4 pb-3 text-[10px] text-red-400/80">{validationError}</div>
+            )}
+          </div>
+        </Glass>
       </FloatingFocusManager>
     </FloatingPortal>
   );

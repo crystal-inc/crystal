@@ -7,6 +7,7 @@ import { PrimaryToolbar } from './Toolbar';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useDisableBrowserZoom } from '@/features/editor/core/hooks';
+import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
 import { useNavigation } from '@/app/router';
 import { ModeSwitcher } from '@/features/variables/mode-switcher/components/ModeSwitcher';
 import { VariableManager } from '@/features/variables/manager/components/VariableManager';
@@ -15,10 +16,12 @@ import {
   useVariableManagerVisibilityValue,
 } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
-import { PrimaryRail, RAIL_WIDTH } from './PrimaryRail';
+import { PrimaryRail, RAIL_WIDTH, RAIL_GAP } from './PrimaryRail';
+import { LeftGlassTray } from './LeftGlassTray';
+import { PanelCard } from './PanelCard';
 
-/** Left-panel inset: rail at left:8 + its width + an 8px gap to the panel. */
-const LEFT_PANEL_OFFSET = RAIL_WIDTH + 8 + 8;
+/** Left-panel inset: rail at left:8 + its width + the rail↔panel gap. */
+const LEFT_PANEL_OFFSET = 8 + RAIL_WIDTH + RAIL_GAP;
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -81,8 +84,13 @@ function PrimaryEditor() {
                 minWidth={200}
                 maxWidth={600}
                 offset={LEFT_PANEL_OFFSET}
-                storageKey="panel:left"
+                ownGlass={false}
+                storageKey={EDITOR_STORAGE_KEYS.panelWidth('left')}
               >
+                {/* One shared glass spans the rail + this panel; each renders its
+                    content on a white card, so the glass reads as a thin border
+                    around + between them. */}
+                <LeftGlassTray />
                 <Panel.Root>
                   <PrimaryLayersPanel />
                   <Panel.ResizeHandle />
@@ -99,17 +107,18 @@ function PrimaryEditor() {
                 defaultWidth={240}
                 minWidth={200}
                 maxWidth={600}
-                storageKey="panel:right"
+                storageKey={EDITOR_STORAGE_KEYS.panelWidth('right')}
               >
                 <Panel.Root>
-                  {/* Properties content scrolls when it overflows the panel
-                      (mirrors the layers panel). `min-h-0` lets the scroll
-                      container shrink inside the flex column so `overflow-y-auto`
-                      actually engages; without it the content would clip against
-                      `Panel.Root`'s `overflow-hidden`. */}
-                  <ScrollArea className="flex-1 min-h-0">
-                    <PrimaryPropertiesPanel />
-                  </ScrollArea>
+                  {/* Properties content sits on a white card inside this panel's
+                      own glass — same look as the left panel. `min-h-0` lets the
+                      scroll container shrink inside the flex column so
+                      `overflow-y-auto` engages instead of clipping. */}
+                  <PanelCard className="flex flex-col flex-1 min-h-0">
+                    <ScrollArea className="flex-1 min-h-0">
+                      <PrimaryPropertiesPanel />
+                    </ScrollArea>
+                  </PanelCard>
                   <Panel.ResizeHandle />
                 </Panel.Root>
               </Panel.Provider>

@@ -1,5 +1,6 @@
 import { useReducer, useMemo, type ReactNode } from 'react'
 import { useDebouncedCallback } from '@repo/shared/react'
+import { editorStorage } from '@/features/editor/core/storage/editorStorage'
 import { PanelContext, type PanelContextValue } from '../context/PanelContext'
 
 interface PanelProviderProps {
@@ -11,7 +12,11 @@ interface PanelProviderProps {
   maxWidth?: number
   /** Distance from the viewport edge to this panel, in px. Default 8. */
   offset?: number
-  /** When set, width is read from / written to `localStorage[storageKey]`. */
+  /** `false` drops the panel's own glass (plain transparent shell) so a shared
+   *  glass tray can sit behind it; `true` (default) = its own frosted card. */
+  ownGlass?: boolean
+  /** When set, width is read from / written to the editor storage seam under
+   *  this key (see `editorStorage`). */
   storageKey?: string
   children: ReactNode
 }
@@ -52,16 +57,10 @@ function initialWidth(
   min: number,
   max: number,
 ): number {
-  if (storageKey) {
-    try {
-      const raw = window.localStorage.getItem(storageKey)
-      const parsed = raw == null ? NaN : Number(raw)
-      if (Number.isFinite(parsed)) return clamp(parsed, min, max)
-    } catch {
-      // localStorage unavailable (private mode / SSR) — fall through to default.
-    }
-  }
-  return clamp(defaultWidth, min, max)
+  const stored = storageKey
+    ? editorStorage.get<number>(storageKey, defaultWidth)
+    : defaultWidth
+  return clamp(Number.isFinite(stored) ? stored : defaultWidth, min, max)
 }
 
 /** Provides panel state (collapsed, width, side) to compound children. */
@@ -71,6 +70,7 @@ export function PanelProvider({
   minWidth = DEFAULT_MIN_WIDTH,
   maxWidth = DEFAULT_MAX_WIDTH,
   offset = DEFAULT_OFFSET,
+  ownGlass = true,
   storageKey,
   children,
 }: PanelProviderProps) {
@@ -84,16 +84,12 @@ export function PanelProvider({
   // `schedulePersist` is referentially stable across renders.
   const { trigger: schedulePersist } = useDebouncedCallback(() => {
     if (!storageKey) return
-    try {
-      window.localStorage.setItem(storageKey, String(state.width))
-    } catch {
-      // Ignore quota / unavailable storage.
-    }
+    editorStorage.set(storageKey, state.width)
   }, PERSIST_DELAY_MS)
 
   const value = useMemo<PanelContextValue>(
     () => ({
-      state: { ...state, side, offset },
+      state: { ...state, side, offset, ownGlass },
       actions: {
         toggle: () => dispatch({ type: 'toggle' }),
         // Single write path — clamp here so no consumer can set an out-of-range
@@ -105,7 +101,7 @@ export function PanelProvider({
       },
       meta: {},
     }),
-    [state, side, offset, minWidth, maxWidth, schedulePersist],
+    [state, side, offset, ownGlass, minWidth, maxWidth, schedulePersist],
   )
 
   return <PanelContext value={value}>{children}</PanelContext>
