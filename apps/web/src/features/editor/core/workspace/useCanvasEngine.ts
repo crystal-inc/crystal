@@ -156,6 +156,14 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         previewCtrl?.abort();
         previewCtrl = null;
         installedGraph = null;
+        // Dev-only: the render-core profiler handlers close over the engine, so
+        // clear them on teardown/fallback — otherwise toggling a profiler
+        // checkbox after the fork is gone would call into a destroyed engine.
+        // (Whole block is tree-shaken from production.)
+        if (import.meta.env.DEV) {
+          registerDebugTilesHandler(null);
+          registerPhantomCheckHandler(null);
+        }
       };
     }
 

@@ -377,9 +377,11 @@ export function createRenderCoreReadbackChannel(
       if (id === undefined) return Promise.resolve({ width: 0, height: 0 });
 
       const ptr = mod._text_extents(id);
-      // Read 2×f32 LE off a fresh view on the live buffer (valid across memory
-      // growth — mirrors the spike's caret-rect reader).
-      const view = new DataView(mod.HEAPU8.buffer, ptr, 8);
+      // Copy the 8 bytes off the heap before reading: `HEAPU8.buffer` DETACHES
+      // if wasm memory grows, so a view onto it is only valid until the next
+      // wasm call. Reading from the copy is order-independent (matches the
+      // snapshot/sample readers above).
+      const view = new DataView(mod.HEAPU8.slice(ptr, ptr + 8).buffer);
       const width = view.getFloat32(0, true);
       const height = view.getFloat32(4, true);
       return Promise.resolve({ width, height });
