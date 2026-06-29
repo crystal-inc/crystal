@@ -59,7 +59,7 @@ use crate::render::eviction::{compute_warm_set, EvictPool, EvictionReport, WarmS
 use crate::render::snapshot_cache::{fits_cap, stepped_snapshot_step, SnapshotKey, SnapshotPool};
 use crate::render::images::ImageProvider;
 use crate::render::instances::{
-    invalidated_variant_ids, referenced_variant_ids, snapshot_factor_stepped, InstanceProvider,
+    referenced_variant_ids, snapshot_factor_stepped, InstanceProvider,
 };
 use crate::render::paint::{relevant_ids_for_tile, reset_save_layer_count};
 // Aliased to avoid colliding with the throwaway spike's `layout_text` import just
@@ -76,7 +76,7 @@ use crate::render::{
     lod_flags_for, next_lod_flags, paint_tile, run_frame, snapshot_variant, Clock,
     FrameType, LodFlags, Viewport,
 };
-use crate::scene::apply_delta_v2::apply_delta_v2;
+use crate::scene::apply_delta_v2::{apply_delta_v2, AppliedDelta};
 use crate::scene::chrome_state::{decode_chrome, ChromeState};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::Paint as PaintData;
@@ -993,16 +993,21 @@ impl RenderState {
         // now, not just LRU-aged. The grid `update` above already dirtied the
         // tiles (they re-bake next schedule); this drops the outdated pixels.
         invalidate_stale_textures(self, &applied.upserted);
-        // C.7: drop any variant snapshot whose subtree contains a touched id
-        // (the variant itself or a descendant) so the next render re-snapshots
-        // — TS parity with InstanceRenderer's per-variant regeneration.
+        // C.7 + #2/#3: a change inside a variant subtree drops the variant's shared
+        // snapshot AND re-rasterizes every on-screen instance that blits it (the
+        // instances sit elsewhere on the canvas — the edited subtree's own tile-dirty
+        // above never reaches them). TS parity with InstanceRenderer's per-variant
+        // regeneration, extended to the instance tiles the snapshot-only path missed.
+        repaint_variant_instances(self, &applied);
+        // The `touched` set (upserted ∪ removed) drives the effect-leaf invalidation
+        // below — a leaf's content change is fully captured by its OWN record, so no
+        // ancestor walk is needed there (unlike variant snapshots).
         let touched: Vec<u32> = applied
             .upserted
             .iter()
             .copied()
             .chain(applied.removed.iter().copied())
             .collect();
-        invalidate_variant_snapshots(self, &touched);
         // 8d.1: drop the baked effect-leaf snapshot of every touched id. A leaf has
         // no children, so a content change (its geometry/fills/strokes/effects) is
         // fully captured by the node's OWN touched record — invalidating exactly the
@@ -3568,24 +3573,39 @@ fn layout_text_nodes(state: &mut RenderState) {
     }
 }
 
-/// INSTANCE-SNAPSHOT INVALIDATION (C.7 + 8d.3). A cached variant snapshot is stale
-/// once the variant OR any of its descendants changes (TS parity: InstanceRenderer
-/// regenerates when the variant id, the instance, or any variant descendant is
-/// dirty). For each touched id, walk its ancestor chain (self → root) and drop any
-/// cached `SnapshotKey::Variant` on the way up — that covers "the variant itself
-/// changed" AND "a descendant changed". The dropped entry re-snapshots on the next
-/// render pre-pass. A hop cap guards malformed parent cycles. The variant snapshots
-/// now live in the unified `SnapshotPool` (8d.3), so this invalidates pool keys.
-fn invalidate_variant_snapshots(state: &mut RenderState, touched: &[u32]) {
-    // O(1) short-circuit: no instances in the scene → no variant snapshot to drop.
+/// INSTANCE-SNAPSHOT INVALIDATION + INSTANCE REPAINT (C.7 + 8d.3 + #2/#3). A change
+/// inside a variant subtree (an edit OR a delete) does TWO things:
+///   1. The variant's SHARED snapshot is stale → drop it so the next render
+///      pre-pass re-snapshots (TS parity: InstanceRenderer regenerates when the
+///      variant, an instance, or any variant descendant is dirty).
+///   2. Every on-screen INSTANCE blitting that snapshot must re-rasterize. The
+///      instances live ELSEWHERE on the canvas, so the edited subtree's own
+///      `update_subtree_tiles` never dirtied their tiles — without this they keep
+///      blitting the now-invalidated (or about-to-be-rebaked) snapshot's OLD pixels.
+///
+/// The owning variant roots come from two sources because a REMOVED node's ancestor
+/// chain is already gone from the pool: UPSERTED ids walk up live
+/// (`owning_variants_of`), REMOVED ids were captured at OP_REMOVE while the chain
+/// was intact (`applied.dirty_variants`). `owning_variants_of` collects only TRUE
+/// variant roots (keys an instance references), so this is precise — no ancestor
+/// over-collection. The variant snapshots live in the unified `SnapshotPool`.
+fn repaint_variant_instances(state: &mut RenderState, applied: &AppliedDelta) {
+    // O(1) short-circuit: no instances in the scene → no shared snapshot, no repaint.
     if state.pool.instance_count() == 0 {
         return;
     }
-    // The shared ctx-agnostic walk (self → root per touched id) decides WHICH
-    // variant ids are stale; we drop exactly those pool entries.
-    let stale = invalidated_variant_ids(&state.pool, touched);
-    for id in stale {
-        state.snapshot_pool.invalidate(SnapshotKey::Variant(id));
+    let mut dirty_variants: std::collections::HashSet<u32> =
+        applied.dirty_variants.iter().copied().collect();
+    for &id in &applied.upserted {
+        dirty_variants.extend(state.pool.owning_variants_of(id));
+    }
+    for v in dirty_variants {
+        state.snapshot_pool.invalidate(SnapshotKey::Variant(v));
+        // `instances_of` returns an owned Vec so the `&state.pool` borrow ends before
+        // `update_subtree_tiles` takes `&mut state` (collect-then-mutate).
+        for inst in state.pool.instances_of(v) {
+            update_subtree_tiles(state, inst);
+        }
     }
 }
 
