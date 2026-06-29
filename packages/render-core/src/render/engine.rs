@@ -954,6 +954,17 @@ impl RenderState {
             // 8d.1/8d.3: a BULK is a new id space → every baked snapshot (effect
             // leaves AND variant snapshots) is stale. Clear the whole unified pool.
             self.snapshot_pool.clear();
+            // A BULK is a NEW scene (page switch / document load): the old scene's
+            // BAKED TILES can never be valid for it. Keeping them GHOSTS the previous
+            // page — at the same zoom + dpr the old tiles share the current bake factor,
+            // so the factor-only ghost-prune can't drop them and `blit_visible` composes
+            // them under/over the new page (worst case: switching to an EMPTY page shows
+            // the whole previous one). Drop the texture pool + its companion factor /
+            // content-version maps (Penpot's `remove_cached_tiles` on a scene rebuild);
+            // the grid is rebuilt below, so the new page bakes fresh from blank.
+            self.textures.clear();
+            self.bake_factors.clear();
+            self.tile_content_versions.clear();
             // A BULK rebuilds the whole grid NOW at the live scale, so anchor the
             // bake space to it (set BEFORE reindex_grid → update_subtree_tiles reads
             // it) and sync the debounce state so the settle reindex doesn't redo it.
