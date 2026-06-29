@@ -3,6 +3,7 @@ import type { CanvasStateProvider } from '../types';
 import type { SharedEngineContext, EnginePlugin, TextEditingShim } from '../core/EnginePlugin';
 import type { PresenceProvider } from '../core/PresenceProvider';
 import { DirtyTracker, ALL_SENTINEL as ALL_NODES_SENTINEL } from '../core/DirtyTracker';
+import type { DirtyFlags } from '../types';
 import { RenderScheduler } from '../core/RenderScheduler';
 import { KeyboardEmitter } from '../core/KeyboardEmitter';
 import { SystemLayer } from '../systems/SystemLayer';
@@ -795,7 +796,7 @@ export class RenderCoreCanvasEngine {
     // Push delta → viewport → chrome → presence → background → render. Factored
     // into `pushAndRender` so the deterministic `settleToFull` capture affordance
     // shares the EXACT same per-frame work (no second, drifting code path).
-    const code = this.pushAndRender(performance.now(), changedNodeIds);
+    const code = this.pushAndRender(performance.now(), changedNodeIds, dirty);
     // A Partial (timesliced) render re-arms the loop next frame to drain.
     this.corePartialPending = code === RENDER_PARTIAL;
 
@@ -845,7 +846,11 @@ export class RenderCoreCanvasEngine {
    * monotonic clock), so a synthetic monotonic `now` from `settleToFull` is
    * indistinguishable from `performance.now()` here.
    */
-  private pushAndRender(now: number, changedNodeIds?: ReadonlySet<string>): number {
+  private pushAndRender(
+    now: number,
+    changedNodeIds?: ReadonlySet<string>,
+    dirty?: DirtyFlags,
+  ): number {
     const core = this.core;
     const serializer = this.serializer;
     if (!core || !serializer || !this.context) return -1;
@@ -883,8 +888,11 @@ export class RenderCoreCanvasEngine {
     const t2 = mark();
 
     // ── Chrome ───────────────────────────────────────────────────────────────
+    // `dirty` lets the producer cache its one O(scene) piece (container labels) and
+    // recompute it only on a label-relevant change; `undefined` (the `settleToFull`
+    // capture path) forces a recompute. The bounded chrome stays per-frame.
     if (this.chromeProducer) {
-      core.setChrome(this.chromeProducer.serialize());
+      core.setChrome(this.chromeProducer.serialize(dirty));
     }
     const t3 = mark();
 
@@ -1095,6 +1103,7 @@ export class RenderCoreCanvasEngine {
     this.serializer?.dispose();
     this.serializer = null;
     this.bridge = null;
+    this.chromeProducer?.dispose();
     this.chromeProducer = null;
     // The host owns the render-core handle's GL teardown (it loaded the module);
     // the engine just drops its reference.
