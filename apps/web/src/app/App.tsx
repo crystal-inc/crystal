@@ -11,22 +11,9 @@ import { WorkspacePicker } from '@/features/workspace-picker';
 const BenchScreen = lazy(() =>
   import('@/features/editor/bench/BenchScreen').then((m) => ({ default: m.BenchScreen })),
 );
-const SkiaSpikeScreen = lazy(() =>
-  import('@/features/editor/spike/SkiaSpikeScreen').then((m) => ({ default: m.SkiaSpikeScreen })),
-);
 const TilingSpikeScreen = lazy(() =>
   import('@/features/editor/spike/TilingSpikeScreen').then((m) => ({
     default: m.TilingSpikeScreen,
-  })),
-);
-const CaretSpikeScreen = lazy(() =>
-  import('@/features/editor/spike/CaretSpikeScreen').then((m) => ({
-    default: m.CaretSpikeScreen,
-  })),
-);
-const ChromeSpikeScreen = lazy(() =>
-  import('@/features/editor/spike/ChromeSpikeScreen').then((m) => ({
-    default: m.ChromeSpikeScreen,
   })),
 );
 const IntegrationSpikeScreen = lazy(() =>
@@ -76,28 +63,10 @@ function AppRoutes() {
           <BenchScreen key={route.sceneId} sceneId={route.sceneId} />
         </Suspense>
       );
-    case 'spike-skia':
-      return (
-        <Suspense fallback={null}>
-          <SkiaSpikeScreen />
-        </Suspense>
-      );
     case 'spike-tiling':
       return (
         <Suspense fallback={null}>
           <TilingSpikeScreen key={route.sceneId} sceneId={route.sceneId} />
-        </Suspense>
-      );
-    case 'spike-caret':
-      return (
-        <Suspense fallback={null}>
-          <CaretSpikeScreen />
-        </Suspense>
-      );
-    case 'spike-chrome':
-      return (
-        <Suspense fallback={null}>
-          <ChromeSpikeScreen />
         </Suspense>
       );
     case 'spike-integration':

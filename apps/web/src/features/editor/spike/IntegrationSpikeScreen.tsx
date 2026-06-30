@@ -9,7 +9,7 @@
  *
  * The deliverable is the MEASUREMENT + the blocker verdict, NOT production code.
  *
- * The per-frame loop mirrors `TilingSpikeScreen` / `ChromeSpikeScreen`:
+ * The per-frame loop mirrors `TilingSpikeScreen`:
  *   serializeIncremental() → core.applyDeltas
  *   viewport → core.setViewport
  *   presence → PresenceModifierBridge.apply → core.setModifier*
