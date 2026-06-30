@@ -87,6 +87,9 @@ fn straight_srgb() -> Interpolation {
 /// `pub(crate)`: the one ARGB-byte unpack shared by the text + chrome paths.
 /// (Sibling unpacks, deliberately distinct: `unpack_color4f` → normalized `Color4f`;
 /// `background.rs::rgb_color` → a 24-bit `0xRRGGBB` no-alpha `from_rgb`.)
+/// `#[inline]`: a trivial bit-unpack called per text run — inlined so the shared
+/// helper is identical to the former inline expressions.
+#[inline]
 pub(crate) fn rgba_color(rgba: u32) -> Color {
     Color::from_argb(
         (rgba & 0xff) as u8,

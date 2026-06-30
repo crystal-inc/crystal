@@ -3607,6 +3607,9 @@ fn tile_on_screen(tile: Tile, bake_factor: f32, vp: &Viewport) -> bool {
 /// Far edges use `(col + 1) · TILE_SIZE · inv_bf` DIRECTLY — never
 /// `tile_baked_world_rect`'s `x + w`, whose float result can differ by an ULP and
 /// shift an edge pixel on the golden-guarded blit path.
+/// `#[inline]`: called per tile in the blit + cull loops — inlined so the extraction
+/// adds no per-tile call overhead.
+#[inline]
 fn tile_device_rect(tile: Tile, bake_factor: f32, vp: &Viewport) -> skia_safe::Rect {
     let factor = vp.factor();
     let (pan_dx, pan_dy) = (vp.tx * factor, vp.ty * factor);

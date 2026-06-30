@@ -21,6 +21,10 @@ use crate::scene::modifiers::EffectiveLocal;
 /// `flip_horizontal` is the shape's own flip (no flip overlay exists). Skia
 /// `a * b` = `Matrix::concat(a, b)` applies `b` FIRST — the rightmost factor is
 /// innermost, matching the formula read left-to-right.
+///
+/// `#[inline]`: called once per node in the paint walk — inlined so the cross-module
+/// extraction adds ZERO call overhead vs the pre-refactor in-file version.
+#[inline]
 pub(crate) fn local_matrix(eff: &EffectiveLocal, flip_horizontal: bool) -> Matrix {
     let flip_x = if flip_horizontal { -1.0 } else { 1.0 };
     Matrix::translate((eff.x + eff.w * 0.5, eff.y + eff.h * 0.5))
