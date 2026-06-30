@@ -147,7 +147,7 @@ impl Affine {
 }
 
 /// The node-local transform per D10 (parity matrix §1) — the SAME formula as
-/// `render/paint.rs::local_matrix` (the painting twin; the two MUST stay in
+/// `render/transform.rs::local_matrix` (the painting twin; the two MUST stay in
 /// lockstep or the dirty-tile footprint desyncs from the pixels):
 /// `T(x + w/2, y + h/2) · R(rotation°) · F(flipH) · T(-w/2, -h/2)`
 /// over the gesture-effective values (`Modifiers::effective_local` — box
