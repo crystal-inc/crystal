@@ -20,6 +20,7 @@
 //! lives in the render-side cache (`wasm_api.rs` `RenderState.text_layout`),
 //! NEVER in `scene/` (the scene mirror stays Skia-free).
 
+use crate::render::paints::rgba_color;
 use crate::scene::paint_data::{
     AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, StrokePosition, TextAlign, TextCase,
     TextDecoration as Deco, TextTruncation,
@@ -364,13 +365,7 @@ fn stroke_text_style(base: &TextStyle, stroke_color: u32, width: f32) -> TextSty
     let mut p = Paint::default();
     p.set_style(skia_safe::paint::Style::Stroke);
     p.set_stroke_width(width);
-    let c = stroke_color;
-    p.set_color(Color::from_argb(
-        (c & 0xff) as u8,
-        ((c >> 24) & 0xff) as u8,
-        ((c >> 16) & 0xff) as u8,
-        ((c >> 8) & 0xff) as u8,
-    ));
+    p.set_color(rgba_color(stroke_color));
     p.set_anti_alias(true);
     s.set_foreground_paint(&p);
     s
@@ -814,20 +809,9 @@ fn collect_decoration_overlays(
                 };
                 let dc = span.decoration_color;
                 let color = if dc != 0 {
-                    Color::from_argb(
-                        (dc & 0xff) as u8,
-                        ((dc >> 24) & 0xff) as u8,
-                        ((dc >> 16) & 0xff) as u8,
-                        ((dc >> 8) & 0xff) as u8,
-                    )
+                    rgba_color(dc)
                 } else {
-                    let c = span.color;
-                    Color::from_argb(
-                        (c & 0xff) as u8,
-                        ((c >> 24) & 0xff) as u8,
-                        ((c >> 16) & 0xff) as u8,
-                        ((c >> 8) & 0xff) as u8,
-                    )
+                    rgba_color(span.color)
                 };
                 out.push(DecorationOverlay {
                     paragraph: paragraph_index,
@@ -987,13 +971,7 @@ pub fn paint_text_shadows(
         }
         let sigma = effect.radius * 0.5;
         // Straight-alpha 0xRRGGBBAA → Skia (a, r, g, b), then fold world opacity.
-        let c = effect.rgba;
-        let color = Color::from_argb(
-            (c & 0xff) as u8,
-            ((c >> 24) & 0xff) as u8,
-            ((c >> 16) & 0xff) as u8,
-            ((c >> 8) & 0xff) as u8,
-        );
+        let color = rgba_color(effect.rgba);
         let Some(filter) = image_filters::drop_shadow_only(
             effect.offset,
             (sigma, sigma),
@@ -1413,13 +1391,7 @@ fn draw_list_prefix(
     let mut style = TextStyle::new();
     style.set_font_size(prefix.font_size);
     style.set_font_families(&["inter-400-normal"]);
-    let c = prefix.color;
-    style.set_color(Color::from_argb(
-        (c & 0xff) as u8,
-        ((c >> 24) & 0xff) as u8,
-        ((c >> 16) & 0xff) as u8,
-        ((c >> 8) & 0xff) as u8,
-    ));
+    style.set_color(rgba_color(prefix.color));
     builder.push_style(&style);
     builder.add_text(&prefix.glyph);
     builder.pop();
@@ -1631,14 +1603,7 @@ fn span_to_text_style(fonts: &FontStore, span: &TextSpan) -> TextStyle {
         }
     }
     style.set_font_families(&families);
-    // Wire color is straight `0xRRGGBBAA`; Skia ARGB wants (a, r, g, b).
-    let c = span.color;
-    style.set_color(Color::from_argb(
-        (c & 0xff) as u8,
-        ((c >> 24) & 0xff) as u8,
-        ((c >> 16) & 0xff) as u8,
-        ((c >> 8) & 0xff) as u8,
-    ));
+    style.set_color(rgba_color(span.color));
 
     // Letter spacing: percent is relative to the run's font size; px is absolute.
     let letter_spacing = match span.letter_spacing_unit {
@@ -1741,13 +1706,7 @@ fn apply_decoration(style: &mut TextStyle, span: &TextSpan) {
     // `decoration_color == 0` means "use the text color" — leave Skia's default
     // (it tracks the run color). A non-zero value is a straight 0xRRGGBBAA.
     if span.decoration_color != 0 {
-        let c = span.decoration_color;
-        style.set_decoration_color(Color::from_argb(
-            (c & 0xff) as u8,
-            ((c >> 24) & 0xff) as u8,
-            ((c >> 16) & 0xff) as u8,
-            ((c >> 8) & 0xff) as u8,
-        ));
+        style.set_decoration_color(rgba_color(span.decoration_color));
     }
 
     style.set_decoration_style(match span.decoration_style {

@@ -16,6 +16,7 @@
 //! `Color::from` the latter.
 
 use crate::render::paint::Viewport;
+use crate::render::paints::rgba_color;
 use crate::scene::chrome_state::{
     ChromeBox, ChromeCornerHandles, ChromeMeasureLine, ChromePathVertex, ChromePenGuide,
     ChromeRemoteSelection, ChromeState,
@@ -115,18 +116,6 @@ const CORNER_FRACS: [(f32, f32); 4] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0,
 fn world_to_device(wx: f32, wy: f32, vp: &Viewport) -> (f32, f32) {
     let factor = vp.factor();
     ((wx + vp.tx) * factor, (wy + vp.ty) * factor)
-}
-
-/// Unpack a wire straight-alpha `0xRRGGBBAA` into a skia `Color` (same channel
-/// order as the text path's `Color::from_argb`).
-#[inline]
-fn rgba_color(rgba: u32) -> Color {
-    Color::from_argb(
-        (rgba & 0xff) as u8,
-        ((rgba >> 24) & 0xff) as u8,
-        ((rgba >> 16) & 0xff) as u8,
-        ((rgba >> 8) & 0xff) as u8,
-    )
 }
 
 /// The four corners of a rotated world box, projected to device px, in
