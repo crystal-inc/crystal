@@ -84,6 +84,7 @@ use crate::render::geometry::{ellipse_path, rounded_rect_path, silhouette};
 use crate::render::paint::Viewport;
 use crate::render::paints::unpack_color4f;
 use crate::render::strokes::silhouette_is_closed;
+use crate::render::transform::local_matrix;
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::paint_data::{ArrowheadKind, EffectKind, StrokePosition};
 use crate::scene::shape::{Kind, Shape};
@@ -443,19 +444,6 @@ pub fn is_backdrop_node(shape: &Shape) -> bool {
     max_visible_background_blur_radius(shape).is_some()
 }
 
-/// The node-local transform (D10 — the SAME formula as `paint.rs::local_matrix`
-/// and `shapes_pool.rs::local_affine`): pivot at the shape's center, position the
-/// unrotated top-left, rotation in degrees, flip-h on the shape's own axis.
-/// Replicated here (the paint-side `local_matrix` is private) so the backdrop
-/// pass composes a node's world matrix without reaching into the scene mirror.
-fn backdrop_local_matrix(eff: &EffectiveLocal, flip_horizontal: bool) -> Matrix {
-    let flip_x = if flip_horizontal { -1.0 } else { 1.0 };
-    Matrix::translate((eff.x + eff.w * 0.5, eff.y + eff.h * 0.5))
-        * Matrix::rotate_deg(eff.rotation)
-        * Matrix::scale((flip_x, 1.0))
-        * Matrix::translate((-eff.w * 0.5, -eff.h * 0.5))
-}
-
 /// The composed WORLD matrix of `id` — its parent chain (root-down) × its own
 /// local matrix, with each node's gesture overlay folded in via `modifiers`.
 /// Mirrors `shapes_pool.rs::parent_world_affine` + `local_affine`, but builds a
@@ -481,7 +469,7 @@ fn backdrop_world_matrix(pool: &ShapesPool, id: u32, modifiers: &Modifiers) -> O
             continue;
         };
         let eff = modifiers.effective_local(shape);
-        world = world * backdrop_local_matrix(&eff, shape.flip_horizontal);
+        world = world * local_matrix(&eff, shape.flip_horizontal);
     }
     Some(world)
 }

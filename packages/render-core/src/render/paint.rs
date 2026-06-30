@@ -120,6 +120,7 @@ use crate::render::instances::{draw_instance, InstanceProvider};
 use crate::render::paints::{skia_blend, skia_paint};
 use crate::render::strokes::{draw_shape_strokes, set_stroke_geometry, DashPattern};
 use crate::render::text::{paint_text, paint_text_shadows, TextLayoutProvider};
+use crate::render::transform::local_matrix;
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::paint_data::{AutoResize, BlendMode, VerticalAlign};
 use crate::scene::shape::{Kind, Shape};
@@ -297,26 +298,6 @@ fn is_subpixel_leaf(s: &Shape, pool: &ShapesPool, factor: f32) -> bool {
     let reach = painted_outset(s);
     let painted = s.w.max(s.h) + 2.0 * reach;
     painted * factor < SUB_PX_THRESHOLD
-}
-
-/// The node-local transform per D10 (parity matrix §1):
-/// `T(x + w/2, y + h/2) · R(rotation°) · F(flipH) · T(-w/2, -h/2)`
-/// — pivot at the shape's center, position stored as unrotated top-left.
-/// Geometry comes from the gesture-effective values (`Modifiers::
-/// effective_local`): a box override replaces x/y/w/h/rotation, a drag
-/// translation is already folded into `eff.x`/`eff.y` — composing BEFORE the
-/// local matrix, so descendants ride along. Flip stays the shape's own (no
-/// flip overlay exists). Skia `a * b` = `Matrix::concat(a, b)` applies `b`
-/// FIRST — rightmost factor innermost, matching the formula left-to-right.
-/// TWIN: `scene/shapes_pool.rs::local_affine` is the tile-indexing twin of
-/// this function — the two MUST stay in lockstep (pinned by the
-/// `world_aabb_matches_skia_*` parity test) or dirty tiles desync from pixels.
-fn local_matrix(s: &Shape, eff: &EffectiveLocal) -> Matrix {
-    let flip_x = if s.flip_horizontal { -1.0 } else { 1.0 };
-    Matrix::translate((eff.x + eff.w * 0.5, eff.y + eff.h * 0.5))
-        * Matrix::rotate_deg(eff.rotation)
-        * Matrix::scale((flip_x, 1.0))
-        * Matrix::translate((-eff.w * 0.5, -eff.h * 0.5))
 }
 
 /// Closed-interval AABB overlap, safe for ZERO-EXTENT rects (a horizontal
@@ -735,7 +716,7 @@ fn paint_subtree(
     crate::metrics::bump_paint_walk_nodes();
 
     let eff = pass.modifiers.effective_local(s);
-    let local = local_matrix(s, &eff);
+    let local = local_matrix(&eff, s.flip_horizontal);
     let world_matrix = *parent_matrix * local;
     let next_opacity = world_opacity * s.opacity;
 
@@ -2143,8 +2124,9 @@ mod tests {
                         // Skia side: parent_local · child_local, map the
                         // child's local rect.
                         let no_mods = Modifiers::new();
-                        let skia_world = local_matrix(&parent, &no_mods.effective_local(&parent))
-                            * local_matrix(&child, &no_mods.effective_local(&child));
+                        let skia_world =
+                            local_matrix(&no_mods.effective_local(&parent), parent.flip_horizontal)
+                                * local_matrix(&no_mods.effective_local(&child), child.flip_horizontal);
                         let expected = skia_world.map_rect(Rect::from_wh(child.w, child.h)).0;
 
                         // Pool side: the same chain through the hand-rolled
@@ -2182,8 +2164,8 @@ mod tests {
         mods.set_modifier(2, 7.0, -3.0); // translation composes ON TOP of the box
 
         let eff_child = mods.effective_local(&child);
-        let skia_world = local_matrix(&parent, &mods.effective_local(&parent))
-            * local_matrix(&child, &eff_child);
+        let skia_world = local_matrix(&mods.effective_local(&parent), parent.flip_horizontal)
+            * local_matrix(&eff_child, child.flip_horizontal);
         let expected = skia_world
             .map_rect(Rect::from_wh(eff_child.w, eff_child.h))
             .0;

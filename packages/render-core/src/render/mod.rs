@@ -41,6 +41,9 @@ pub mod paints;
 pub mod snapshot_cache;
 pub mod strokes;
 pub mod text;
+// The node-local skia `Matrix` (D10) shared by the paint walk + backdrop pass; the
+// twin of `scene/shapes_pool::local_affine` (pinned by the world-AABB parity test).
+pub mod transform;
 // Ganesh shader warm-up (phase 8f.1): draw a tiny offscreen frame of the common
 // shape families at engine init so their GPU programs JIT-compile during load,
 // not during the user's first gesture (the worst jank moment, esp. WebGL).
