@@ -31,7 +31,7 @@
 use skia_safe::{
     gradient::{self, interpolation, Gradient, Interpolation},
     runtime_effect::ChildPtr,
-    Color4f, ColorSpace, Data, Matrix, Paint, Point, RuntimeEffect, Shader, TileMode,
+    Color, Color4f, ColorSpace, Data, Matrix, Paint, Point, RuntimeEffect, Shader, TileMode,
 };
 
 use crate::scene::paint_data::{BlendMode, GradientStop, Paint as PaintData};
@@ -81,6 +81,19 @@ fn straight_srgb() -> Interpolation {
         color_space: interpolation::ColorSpace::Destination,
         hue_method: interpolation::HueMethod::Shorter,
     }
+}
+
+/// Unpack a wire straight-alpha `0xRRGGBBAA` into a skia 8-bit `Color`.
+/// `pub(crate)`: the one ARGB-byte unpack shared by the text + chrome paths.
+/// (Sibling unpacks, deliberately distinct: `unpack_color4f` → normalized `Color4f`;
+/// `background.rs::rgb_color` → a 24-bit `0xRRGGBB` no-alpha `from_rgb`.)
+pub(crate) fn rgba_color(rgba: u32) -> Color {
+    Color::from_argb(
+        (rgba & 0xff) as u8,
+        ((rgba >> 24) & 0xff) as u8,
+        ((rgba >> 16) & 0xff) as u8,
+        ((rgba >> 8) & 0xff) as u8,
+    )
 }
 
 /// Unpack a straight-alpha `0xRRGGBBAA` into a straight-alpha `Color4f`.
