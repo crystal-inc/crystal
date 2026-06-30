@@ -2899,6 +2899,25 @@ fn ensure_asset_uploaded(
     }
 }
 
+/// The DEBOUNCED snapshot bake step — `stepped_snapshot_step` of the SETTLED tile
+/// band (`baked_step`), NOT the live scale. A continuous zoom sweep keeps every
+/// snapshot at its current step (the blit stretches; the canvas matrix re-projects
+/// to the live scale) and a mass re-bake only fires once the zoom settles + the grid
+/// re-tiles. Shared by the variant + effect-leaf bake pre-passes.
+fn band_snapshot_step(state: &RenderState) -> f32 {
+    let band_scale = ZOOM_LADDER[state.baked_step.min(ZOOM_LADDER.len() - 1)];
+    stepped_snapshot_step(band_scale, state.viewport.dpr)
+}
+
+/// Whether the zoom is still MOVING — a continuous sweep past the cold first frame.
+/// The bake pre-passes do NOT bake new snapshots while this holds (a fast zoom that
+/// brings many nodes on-screen at once would be a bake storm); they blit the existing
+/// stretched snapshots and re-bake once the zoom SETTLES. Render-driven, shared by
+/// the variant + effect-leaf pre-passes.
+fn is_mid_zoom_sweep(state: &RenderState) -> bool {
+    state.render_settle_frames < SETTLE_FRAMES && state.frame_counter > 1
+}
+
 /// VARIANT-SNAPSHOT PRE-PASS (C.7 + ZOOM-STEPPED 8d.3): walk the pool for
 /// `Kind::Instance` nodes and bake any referenced-but-missing/stale VARIANT subtree
 /// into the unified `SnapshotPool` keyed `SnapshotKey::Variant(id)`, SHARED across
@@ -2951,7 +2970,6 @@ fn snapshot_referenced_variants(
         .snapshot_pool
         .retain_variants(|id| referenced.contains(&id));
 
-    let dpr = state.viewport.dpr;
     // DEBOUNCED BAKE STEP (mirrors the tile re-tiling + effect-cache debounce): the
     // snapshot step is derived from the settled tile band (`baked_step`), NOT the
     // live scale — so a continuous zoom SWEEP keeps every snapshot at its current
@@ -2959,8 +2977,7 @@ fn snapshot_referenced_variants(
     // scale), and a mass re-bake only happens once the zoom SETTLES and the grid
     // re-tiles. Without this, every band crossing mid-sweep re-baked all visible
     // variants (the storm 8d.1 fixed for effect leaves).
-    let band_scale = ZOOM_LADDER[state.baked_step.min(ZOOM_LADDER.len() - 1)];
-    let step = stepped_snapshot_step(band_scale, dpr);
+    let step = band_snapshot_step(state);
     let frame = state.frame_counter;
 
     // MID-ZOOM-SWEEP SKIP (mirrors `bake_effect_leaves`). While the zoom is still
@@ -2972,7 +2989,7 @@ fn snapshot_referenced_variants(
     // Render-driven, not the event-driven `stable_frames` that froze after a zoom-stop
     // (re-bake then only fired on a later pan); lockstep with `start_settle_retile`,
     // which advances `baked_step` earlier in the same settle frame.
-    if state.render_settle_frames < SETTLE_FRAMES && state.frame_counter > 1 {
+    if is_mid_zoom_sweep(state) {
         for variant_id in &referenced {
             let Some(variant) = state.pool.get(*variant_id) else {
                 continue;
@@ -3002,6 +3019,7 @@ fn snapshot_referenced_variants(
     let bake_vp = state.bake_viewport();
     let (_, interest) = visible_interest_rects(&bake_vp);
     let scale = bake_vp.scale;
+    let dpr = bake_vp.dpr;
     // Iterate ONLY the instance-node bucket (O(nodes-per-kind), not O(scene)) — same working set as
     // `referenced_variant_ids`, gated to the visible/interest ring here.
     let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
@@ -3196,12 +3214,10 @@ fn bake_effect_leaves(state: &mut RenderState) -> std::collections::HashMap<u32,
     // (`frame_counter <= 1`, the cold paint) is allowed through so the initial view
     // caches. Returning the (still-valid) extracted snapshots below keeps mid-sweep
     // blits working off the existing pool.
-    if state.render_settle_frames < SETTLE_FRAMES && state.frame_counter > 1 {
+    if is_mid_zoom_sweep(state) {
         // Still hand the paint walk every snapshot that's currently valid at the
         // baked step so mid-sweep frames BLIT (not re-bake) the cached leaves.
-        let dpr = state.viewport.dpr;
-        let band_scale = ZOOM_LADDER[state.baked_step.min(ZOOM_LADDER.len() - 1)];
-        let step = stepped_snapshot_step(band_scale, dpr);
+        let step = band_snapshot_step(state);
         let frame = state.frame_counter;
         // Only effect-bearing nodes can have an effect-leaf snapshot — iterate the
         // bucket, not the whole pool (O(nodes-per-kind), not O(scene)).
@@ -3241,8 +3257,7 @@ fn bake_effect_leaves(state: &mut RenderState) -> std::collections::HashMap<u32,
     // grid re-tiles at the new band — so the sweep stays cheap (no per-band re-bake
     // storm) and the view sharpens once on settle. Without this, every band crossing
     // mid-sweep re-baked all visible leaves (the 8d.1 review regression).
-    let band_scale = ZOOM_LADDER[state.baked_step.min(ZOOM_LADDER.len() - 1)];
-    let step = stepped_snapshot_step(band_scale, dpr);
+    let step = band_snapshot_step(state);
     let frame = state.frame_counter;
     let (_, interest) = visible_interest_rects(&bake_vp);
 
