@@ -39,7 +39,7 @@
 use skia_safe::{
     gpu::{self, Budgeted, SurfaceOrigin},
     sampling_options::FilterMode,
-    AlphaType, Color, ColorType, Data, Image, ImageInfo, Paint, Rect, SamplingOptions, Surface,
+    AlphaType, Color, ColorType, Data, Image, ImageInfo, Paint, SamplingOptions, Surface,
 };
 
 use crate::budget::VramBudget;
@@ -3579,21 +3579,29 @@ fn tile_on_screen(tile: Tile, bake_factor: f32, vp: &Viewport) -> bool {
     if bake_factor <= 0.0 {
         return false;
     }
-    let current_factor = vp.factor();
-    let pan_dx = vp.tx * current_factor;
-    let pan_dy = vp.ty * current_factor;
+    let r = tile_device_rect(tile, bake_factor, vp);
+    // Same cull as blit_visible: drawn iff the dest rect overlaps the screen.
+    !(r.right <= 0.0 || r.bottom <= 0.0 || r.left >= vp.surface_w || r.top >= vp.surface_h)
+}
+
+/// The device-px destination rect a tile baked at `bake_factor` projects to under
+/// `vp` — its baked world rect (`tile cell × TILE_SIZE / bake_factor`) mapped by the
+/// live factor + pan. The SAME projection `blit_visible` / `tile_on_screen` / the
+/// debug overlay all apply, so "drawn this frame" and "kept on invalidate" agree by
+/// construction. Consumers add their own cull / inset; this returns the RAW rect.
+/// Far edges use `(col + 1) · TILE_SIZE · inv_bf` DIRECTLY — never
+/// `tile_baked_world_rect`'s `x + w`, whose float result can differ by an ULP and
+/// shift an edge pixel on the golden-guarded blit path.
+fn tile_device_rect(tile: Tile, bake_factor: f32, vp: &Viewport) -> skia_safe::Rect {
+    let factor = vp.factor();
+    let (pan_dx, pan_dy) = (vp.tx * factor, vp.ty * factor);
     let (col, row) = tile;
     let inv_bf = 1.0 / bake_factor;
-    let wx0 = col as f32 * TILE_SIZE * inv_bf;
-    let wy0 = row as f32 * TILE_SIZE * inv_bf;
-    let wx1 = (col + 1) as f32 * TILE_SIZE * inv_bf;
-    let wy1 = (row + 1) as f32 * TILE_SIZE * inv_bf;
-    let dx0 = wx0 * current_factor + pan_dx;
-    let dy0 = wy0 * current_factor + pan_dy;
-    let dx1 = wx1 * current_factor + pan_dx;
-    let dy1 = wy1 * current_factor + pan_dy;
-    // Same cull as blit_visible: drawn iff the dest rect overlaps the screen.
-    !(dx1 <= 0.0 || dy1 <= 0.0 || dx0 >= vp.surface_w || dy0 >= vp.surface_h)
+    let dx0 = (col as f32 * TILE_SIZE * inv_bf) * factor + pan_dx;
+    let dy0 = (row as f32 * TILE_SIZE * inv_bf) * factor + pan_dy;
+    let dx1 = ((col + 1) as f32 * TILE_SIZE * inv_bf) * factor + pan_dx;
+    let dy1 = ((row + 1) as f32 * TILE_SIZE * inv_bf) * factor + pan_dy;
+    skia_safe::Rect::new(dx0, dy0, dx1, dy1)
 }
 
 fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32]) {
@@ -3872,15 +3880,12 @@ fn paint_one_tile(
 fn draw_tile_debug_overlay(state: &mut RenderState) {
     use skia_safe::{Paint, PaintStyle, Rect};
     let vp = state.viewport;
-    let current_factor = vp.factor(); // LIVE factor — for screen projection.
     // CURRENT BAKE factor — for the green/orange classification. A tile baked at
     // the current `bake_scale` is correct even when STRETCHED to a clamped/unsettled
     // live zoom (so it's "green"); only a tile from an OLD `bake_scale` is a ghost
     // ("orange"). Comparing to the live factor would paint every correctly-stretched
     // tile orange at any clamped zoom — misleading.
     let current_bake = state.bake_scale * vp.dpr;
-    let pan_dx = vp.tx * current_factor;
-    let pan_dy = vp.ty * current_factor;
     let (screen_w, screen_h) = (vp.surface_w, vp.surface_h);
     let tiles: Vec<(Tile, f32)> = state.bake_factors.iter().map(|(&t, &bf)| (t, bf)).collect();
     let canvas = state.screen.canvas();
@@ -3888,12 +3893,8 @@ fn draw_tile_debug_overlay(state: &mut RenderState) {
         if bf <= 0.0 {
             continue;
         }
-        let inv_bf = 1.0 / bf;
-        let dx0 = (col as f32 * TILE_SIZE * inv_bf) * current_factor + pan_dx;
-        let dy0 = (row as f32 * TILE_SIZE * inv_bf) * current_factor + pan_dy;
-        let dx1 = ((col + 1) as f32 * TILE_SIZE * inv_bf) * current_factor + pan_dx;
-        let dy1 = ((row + 1) as f32 * TILE_SIZE * inv_bf) * current_factor + pan_dy;
-        if dx1 <= 0.0 || dy1 <= 0.0 || dx0 >= screen_w || dy0 >= screen_h {
+        let r = tile_device_rect((col, row), bf, &vp);
+        if r.right <= 0.0 || r.bottom <= 0.0 || r.left >= screen_w || r.top >= screen_h {
             continue;
         }
         let is_current = (bf - current_bake).abs() <= 1e-3;
@@ -3903,7 +3904,10 @@ fn draw_tile_debug_overlay(state: &mut RenderState) {
         paint.set_stroke_width(1.0);
         // ARGB: translucent green (current) / orange (stale).
         paint.set_color(if is_current { 0x9000_FF00 } else { 0xC0FF_8000 });
-        canvas.draw_rect(Rect::new(dx0 + 0.5, dy0 + 0.5, dx1 - 0.5, dy1 - 0.5), &paint);
+        canvas.draw_rect(
+            Rect::new(r.left + 0.5, r.top + 0.5, r.right - 0.5, r.bottom - 0.5),
+            &paint,
+        );
     }
 }
 
@@ -4021,8 +4025,6 @@ fn blit_visible(state: &mut RenderState) {
     let mut blitted_count = 0u32;
     let mut stale_blitted_count = 0u32;
     // Pan offset in DEVICE pixels: world pan × current factor.
-    let pan_dx = vp.tx * current_factor;
-    let pan_dy = vp.ty * current_factor;
     let screen_w = vp.surface_w;
     let screen_h = vp.surface_h;
 
@@ -4072,23 +4074,11 @@ fn blit_visible(state: &mut RenderState) {
         let Some(surface) = textures.get_mut(tile) else {
             continue; // evicted between prune and now (shouldn't happen) — skip.
         };
-        let (col, row) = tile;
-
-        // The tile's baked WORLD rect (512 device px at the bake factor).
-        let inv_bf = 1.0 / bf;
-        let wx0 = col as f32 * TILE_SIZE * inv_bf;
-        let wy0 = row as f32 * TILE_SIZE * inv_bf;
-        let wx1 = (col + 1) as f32 * TILE_SIZE * inv_bf;
-        let wy1 = (row + 1) as f32 * TILE_SIZE * inv_bf;
-
-        // Project that world rect to the CURRENT device rect.
-        let dx0 = wx0 * current_factor + pan_dx;
-        let dy0 = wy0 * current_factor + pan_dy;
-        let dx1 = wx1 * current_factor + pan_dx;
-        let dy1 = wy1 * current_factor + pan_dy;
+        // The tile's baked WORLD rect projected to the CURRENT device rect.
+        let dest = tile_device_rect(tile, bf, &vp);
 
         // Cull tiles fully off-screen (cheap; the dest rect is in device px).
-        if dx1 <= 0.0 || dy1 <= 0.0 || dx0 >= screen_w || dy0 >= screen_h {
+        if dest.right <= 0.0 || dest.bottom <= 0.0 || dest.left >= screen_w || dest.top >= screen_h {
             continue;
         }
         blitted_count += 1;
@@ -4101,7 +4091,6 @@ fn blit_visible(state: &mut RenderState) {
         // is long gone). `draw_image_rect_with_sampling_options` stretches the tile
         // image into the dest rect with linear sampling.
         let image = surface.image_snapshot();
-        let dest = Rect::new(dx0, dy0, dx1, dy1);
         canvas.draw_image_rect_with_sampling_options(&image, None, dest, sampling, &Paint::default());
     }
 
