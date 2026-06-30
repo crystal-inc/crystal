@@ -387,8 +387,8 @@ mod tests {
 
     // ── full integration: snapshot_variant → draw_instance shows variant pixels ─
 
-    use crate::render::paint::{paint_tile, snapshot_variant, Viewport};
-    use crate::render::EmptyImageProvider;
+    use crate::render::paint::{paint_tile, snapshot_variant};
+    use crate::render::{EmptyImageProvider, Viewport};
     use crate::scene::modifiers::Modifiers;
     use crate::scene::paint_data::{BlendMode, Fill, Paint as PaintData};
 

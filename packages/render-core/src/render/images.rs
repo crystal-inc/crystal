@@ -771,7 +771,8 @@ mod tests {
 
     // ── full-walk golden: Kind::Image through paint_tile + an ImageProvider ──
 
-    use crate::render::paint::{paint_tile, Viewport};
+    use crate::render::paint::paint_tile;
+    use crate::render::Viewport;
     use crate::scene::modifiers::Modifiers;
     use crate::scene::paint_data::ImageRef;
     use crate::scene::shape::{Kind, Shape};

@@ -81,7 +81,7 @@ use skia_safe::{
 
 use crate::render::arrows::ARROWHEAD_LENGTH;
 use crate::render::geometry::{ellipse_path, rounded_rect_path, silhouette};
-use crate::render::paint::Viewport;
+use crate::render::Viewport;
 use crate::render::paints::unpack_color4f;
 use crate::render::strokes::silhouette_is_closed;
 use crate::render::transform::local_matrix;
@@ -704,7 +704,8 @@ pub fn painted_outset(shape: &Shape) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::paint::{paint_tile, Viewport};
+    use crate::render::paint::paint_tile;
+    use crate::render::Viewport;
     use crate::scene::modifiers::Modifiers;
     use crate::scene::paint_data::{
         BlendMode, Effect, Fill, FillRule, Paint as PaintData, PathData, PathVertex, PointsData,

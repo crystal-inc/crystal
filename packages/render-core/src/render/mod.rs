@@ -44,6 +44,9 @@ pub mod text;
 // The node-local skia `Matrix` (D10) shared by the paint walk + backdrop pass; the
 // twin of `scene/shapes_pool::local_affine` (pinned by the world-AABB parity test).
 pub mod transform;
+// The camera state (pan/zoom/dpr/surface) the paint + compose steps read — a
+// cross-cutting render-layer type, hoisted out of the paint walk.
+pub mod viewport;
 // Ganesh shader warm-up (phase 8f.1): draw a tiny offscreen frame of the common
 // shape families at engine init so their GPU programs JIT-compile during load,
 // not during the user's first gesture (the worst jank moment, esp. WebGL).
@@ -59,9 +62,10 @@ pub use images::{draw_image, EmptyImageProvider, ImageProvider};
 pub use instances::{
     draw_instance, snapshot_base_matrix, snapshot_factor, EmptyInstanceProvider, InstanceProvider,
 };
-pub use paint::{paint_tile, snapshot_variant, Viewport};
+pub use paint::{paint_tile, snapshot_variant};
 pub use paints::{skia_blend, skia_paint};
 pub use strokes::{draw_shape_strokes, draw_shape_strokes_dashed, DashPattern};
 pub use text::{
     layout_text, paint_text, CachedText, EmptyTextLayoutProvider, TextLayoutProvider,
 };
+pub use viewport::Viewport;
