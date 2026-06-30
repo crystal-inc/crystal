@@ -37,7 +37,6 @@ export interface RenderCoreModule {
   HEAPF32: Float32Array;
   _malloc: (size: number) => number;
   _free: (ptr: number) => void;
-  _draw_frame: (x: number, y: number) => void;
   // Tiling renderer exports (Task D.6).
   _apply_deltas: (ptr: number, len: number) => void;
   _set_viewport: (
@@ -110,19 +109,6 @@ export interface RenderCoreModule {
     flags: number,
   ) => void;
   _unregister_font: (id: number, weight: number, style: number) => void;
-  // THROWAWAY phase-5 GATE-2 caret spike exports.
-  _spike_set_text: (ptr: number, len: number, dpr: number) => void;
-  /** Returns a byte pointer to a static [x, y, height] packed as 3 LE f32. */
-  _spike_caret_rect: (pos: number) => number;
-  // THROWAWAY phase-7 GATE-7 chrome spike export.
-  _set_chrome_box: (
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    rotation: number,
-    dpr: number,
-  ) => void;
   /**
    * Re-initialize the core after a WebGL context loss + restore (Task 9b.3).
    * Drops the dead `RenderState` (releasing the old context's GPU pool) and
@@ -167,8 +153,6 @@ export interface LoadedRenderCore {
    * under the typed name the engine's `RenderCoreHandle.readback` expects.
    */
   readback: RenderCoreModule;
-  /** Draw one frame: clears + draws the 120×120 blue rect at (x, y) world coords. */
-  drawFrame: (x: number, y: number) => void;
   /**
    * Copy a delta `ArrayBuffer` into the wasm heap and apply it to the Rust
    * scene mirror (bulk or incremental — the header carries the BULK flag).
@@ -266,24 +250,6 @@ export interface LoadedRenderCore {
   ) => void;
   /** Drop a registered font face (a re-register replaces; this is API symmetry). */
   unregisterFont: (fontId: number, weight: number, italic: boolean) => void;
-  // THROWAWAY phase-5 GATE-2 caret spike helpers.
-  /** Lay out + paint `text` (UTF-8 to the heap), Inter 24px black, to the screen. */
-  spikeSetText: (text: string, dpr: number) => void;
-  /** Caret rect for UTF-16 code-unit `pos` against the current spike text. */
-  spikeCaretRect: (pos: number) => { x: number; y: number; height: number };
-  // THROWAWAY phase-7 GATE-7 chrome spike helper.
-  /**
-   * Set the selection chrome box (world coords + rotation in radians) + dpr.
-   * `render` draws it as a screen-space pass after the content blit.
-   */
-  setChromeBox: (
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    rotation: number,
-    dpr: number,
-  ) => void;
   /**
    * Push a per-frame chrome buffer (encoded by `serializeChrome`) over the
    * production chrome channel. An empty buffer (len 0) clears all chrome.
@@ -493,7 +459,6 @@ export async function loadRenderCore(
     readback: module,
     isContextLost: () => contextLost,
     teardown,
-    drawFrame: (x: number, y: number) => module._draw_frame(x, y),
     applyDeltas: (buf: ArrayBuffer) => {
       const bytes = new Uint8Array(buf);
       const ptr = module._malloc(bytes.length);
@@ -537,26 +502,6 @@ export async function loadRenderCore(
     registerFont: (fontId, bytes, opts) => pushFont(module, fontId, bytes, opts),
     unregisterFont: (fontId, weight, italic) =>
       module._unregister_font(fontId, weight, italic ? 1 : 0),
-    spikeSetText: (text: string, dpr: number) => {
-      const bytes = new TextEncoder().encode(text);
-      const ptr = module._malloc(Math.max(bytes.length, 1));
-      module.HEAPU8.set(bytes, ptr);
-      module._spike_set_text(ptr, bytes.length, dpr);
-      module._free(ptr);
-    },
-    spikeCaretRect: (pos: number) => {
-      const bytePtr = module._spike_caret_rect(pos);
-      // Read 3 LE f32 directly off the live heap buffer via a DataView — robust to
-      // ALLOW_MEMORY_GROWTH (the cached HEAPF32 view can detach on a memory grow).
-      const view = new DataView(module.HEAPU8.buffer, bytePtr, 12);
-      return {
-        x: view.getFloat32(0, true),
-        y: view.getFloat32(4, true),
-        height: view.getFloat32(8, true),
-      };
-    },
-    setChromeBox: (x, y, w, h, rotation, dpr) =>
-      module._set_chrome_box(x, y, w, h, rotation, dpr),
     setChrome: (bytes: Uint8Array) => {
       // Same heap dance as applyDeltas: malloc → HEAPU8.set → set_chrome → free
       // (the core copies the decoded chrome off the heap, so freeing is safe).

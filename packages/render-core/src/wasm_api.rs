@@ -157,16 +157,6 @@ pub extern "C" fn reinit_gl(width: i32, height: i32) -> i32 {
     build_state(width, height)
 }
 
-/// Legacy GL smoke (kept for the D.4 browser harness): draw a blue square.
-#[no_mangle]
-pub extern "C" fn draw_frame(x: f32, y: f32) {
-    STATE.with(|s| {
-        if let Some(state) = s.borrow_mut().as_mut() {
-            state.draw_frame_smoke(x, y);
-        }
-    });
-}
-
 /// Apply a TS delta buffer (`ptr`/`len` into the WASM heap) onto the scene pool,
 /// then re-index ONLY the touched shapes' tiles. See `RenderState::apply_deltas`.
 ///
@@ -396,18 +386,6 @@ pub extern "C" fn set_background(bg_color: u32, dot_color: u32, pattern: u32) {
     });
 }
 
-/// THROWAWAY phase-7 GATE-7 chrome spike: set the selection chrome box (world
-/// coords + rotation in radians) + the dpr to draw it at. See
-/// `RenderState::set_chrome_box`.
-#[no_mangle]
-pub extern "C" fn set_chrome_box(x: f32, y: f32, w: f32, h: f32, rotation: f32, dpr: f32) {
-    STATE.with(|s| {
-        if let Some(state) = s.borrow_mut().as_mut() {
-            state.set_chrome_box(x, y, w, h, rotation, dpr);
-        }
-    });
-}
-
 /// PRODUCTION chrome channel (7a.2): decode a per-frame chrome buffer and store
 /// it for the 7a.3 chrome pass. See `RenderState::set_chrome` for the push policy.
 ///
@@ -523,7 +501,7 @@ pub extern "C" fn saved_layer_count() -> u32 {
 // `RenderState::render`) PLUS `state.vram_report()` (the GROUND-TRUTH Skia
 // resource-cache numbers + the per-pool attributed estimate) into ONE fixed-size
 // static buffer, returned by pointer (the same pointer-out-of-wasm convention as
-// `spike_caret_rect` / `text_extents`). The JS side reads `FRAME_METRICS_BYTES`
+// `text_extents`). The JS side reads `FRAME_METRICS_BYTES`
 // bytes off the heap and parses the layout below (mirrored by
 // `FrameMetricsSnapshot.ts`'s `parseFrameMetrics`).
 //
@@ -785,65 +763,6 @@ pub extern "C" fn read_frame_metrics() -> *const u8 {
     // SAFETY: single-threaded; the static outlives the call, JS reads
     // FRAME_METRICS_BYTES bytes synchronously before the next call overwrites it.
     (&raw const FRAME_METRICS_BUF) as *const u8
-}
-
-// ─── THROWAWAY phase-5 GATE-2 caret spike ────────────────────────────────────
-//
-// `spike_set_text` lays out the given UTF-8 string with bundled Inter 24px and
-// PAINTS it straight to the screen (no tile pipeline). `spike_caret_rect`
-// returns the caret rect for a UTF-16 code-unit position against that SAME
-// layout — so the JS overlay caret and the painted glyphs share one source of
-// truth and cannot drift.
-
-/// Static return buffer for `spike_caret_rect`: packed `[x, y, height]` as 3
-/// little-endian f32. Returned by pointer; JS reads 12 bytes off the heap. Safe
-/// because the core is single-threaded (one main thread, one render).
-static mut SPIKE_CARET_BUF: [f32; 3] = [0.0; 3];
-
-/// Set the spike text, lay it out, and paint it to the screen at the spike
-/// paint origin. `box_w` is taken from the current surface width minus a margin.
-///
-/// # Safety
-/// `ptr`/`len` must describe a valid UTF-8 byte range in the WASM heap for the
-/// duration of the call (JS writes it via HEAPU8 before calling). Invalid UTF-8
-/// is replaced lossily.
-#[no_mangle]
-pub extern "C" fn spike_set_text(ptr: *const u8, len: usize, dpr: f32) {
-    let text = if ptr.is_null() || len == 0 {
-        String::new()
-    } else {
-        let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
-        String::from_utf8_lossy(bytes).into_owned()
-    };
-    STATE.with(|s| {
-        if let Some(state) = s.borrow_mut().as_mut() {
-            state.spike_set_text(text, dpr);
-        }
-    });
-}
-
-/// Return the caret rect (packed `[x, y, height]`, 3×f32 LE) for UTF-16
-/// code-unit `pos` against the currently laid-out spike text, in screen coords
-/// matching the painted glyphs.
-#[no_mangle]
-pub extern "C" fn spike_caret_rect(pos: u32) -> *const u8 {
-    STATE.with(|s| {
-        let buf = match s.borrow().as_ref() {
-            Some(state) => state.spike_caret_rect(pos),
-            None => [
-                render_core::render::text_spike::PAINT_ORIGIN_X,
-                render_core::render::text_spike::PAINT_ORIGIN_Y,
-                0.0,
-            ],
-        };
-        unsafe {
-            SPIKE_CARET_BUF = buf;
-        }
-    });
-    // SAFETY: single-threaded; the buffer outlives the call (static), JS reads it
-    // synchronously before the next spike call overwrites it. `&raw const` takes
-    // the address without forming a reference to the mutable static.
-    (&raw const SPIKE_CARET_BUF) as *const u8
 }
 
 // ──────────────────── PRODUCTION TEXT GEOMETRY READ-BACK (C.1) ──────────────

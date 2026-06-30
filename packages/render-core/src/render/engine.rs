@@ -48,9 +48,6 @@ use crate::delta::generated_layout_v2::ZOOM_LADDER;
 use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
 use crate::render::bleed::{bake_tile_with_bleed, BLEED_SURFACE_PX};
 use crate::render::chrome::paint_chrome;
-// The throwaway GATE-7 spike box is still set by `set_chrome_box` (kept until the
-// GATE-7 cleanup); its painter is no longer called from `render`.
-use crate::render::chrome_spike::ChromeBox;
 use crate::render::effect_cache::{
     bake_effect_leaf, padded_local_box, should_cache_effect_leaf, EffectSnapshotProvider,
 };
@@ -62,16 +59,12 @@ use crate::render::instances::{
     referenced_variant_ids, snapshot_factor_stepped, InstanceProvider,
 };
 use crate::render::paint::{relevant_ids_for_tile, reset_save_layer_count};
-// Aliased to avoid colliding with the throwaway spike's `layout_text` import just
-// below (the spike is superseded by this production path but still lives).
 use crate::render::text::{
-    caret_rect_for as caret_rect_query, effective_layout_box, layout_text as layout_text_node,
+    caret_rect_for as caret_rect_query, effective_layout_box, layout_text,
     pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query,
     serialize_layout_snapshot, text_extents as text_extents_query, CachedText, TextLayoutProvider,
     TextStroke,
 };
-// THROWAWAY phase-5 GATE-2 caret spike imports.
-use crate::render::text_spike::{caret_rect_for_pos, layout_text, PAINT_ORIGIN_X, PAINT_ORIGIN_Y};
 use crate::render::{
     lod_flags_for, next_lod_flags, paint_tile, run_frame, snapshot_variant, Clock,
     FrameType, LodFlags, Viewport,
@@ -180,11 +173,6 @@ fn remaining_budget_ms(budget_ms: f64, frame_start_ms: f64, now_ms: f64) -> f64 
 /// the live path is already cheap. 64 device px ≈ a small icon — well under any
 /// real working-zoom content size, so the cache stays active there.
 const MIN_CACHE_DEVICE_PX: f32 = 64.0;
-
-/// The neutral page background the screen is cleared to each frame (also used
-/// by the legacy `draw_frame` GL smoke). The stale-scale blit can under-cover
-/// the screen mid-zoom, so the clear is what shows at the margins.
-const CLEAR_COLOR: Color = Color::new(0xFFF6F7F8); // rgb(246, 247, 248)
 
 /// Relative epsilon for "the zoom scale didn't change this frame". Compared as
 /// `(new / last).ln().abs()` so the threshold is scale-invariant (a 0.5% step
@@ -579,21 +567,9 @@ pub struct RenderState {
     /// instance is SHARP. Wired into `vram_report` (`snapshot_est`) + 8b.2 cross-pool
     /// eviction (instances at the `ColdInstances` slot, leaves at `Level2Layers`).
     snapshot_pool: SnapshotPool,
-    /// THROWAWAY phase-5 GATE-2 caret spike: the current spike text, lazily laid
-    /// out by `spike_set_text` and read back by `spike_caret_rect`. Independent of
-    /// the tile pipeline above. The font store it lays out with is the production
-    /// `fonts` (also bundled Inter) — no separate spike font alloc.
-    spike_text: String,
-    /// THROWAWAY spike: devicePixelRatio the spike canvas was sized at. The
-    /// screen surface is `CANVAS_W*dpr` device px; `spike_set_text` scales the
-    /// canvas by `dpr` so glyphs render at full device resolution (crisp on
-    /// retina) while paint/layout coords stay in CSS units. `spike_caret_rect`
-    /// reads it to lay out at the SAME CSS box width.
-    spike_dpr: f32,
     /// The production text font registry (D14). Seeded with bundled defaults at
     /// init; app fonts pushed via `register_font` on a SEPARATE channel (bytes
-    /// never travel in the scene delta — only a per-run font_id does). Distinct
-    /// from the throwaway `spike_fonts`.
+    /// never travel in the scene delta — only a per-run font_id does).
     fonts: FontStore,
     /// PER-NODE LAID-OUT TEXT CACHE (B.1) — the SPEED MECHANISM. The `render()`
     /// pre-pass `layout_text_nodes` lays out each `Kind::Text` node ONCE, keyed
@@ -601,16 +577,11 @@ pub struct RenderState {
     /// or layout box width changes; the per-tile paint walk reads it read-only
     /// and never lays out. Holds Skia `Paragraph` handles → render-side only.
     text_layout: TextLayoutCache,
-    /// THROWAWAY phase-7 GATE-7 chrome spike: the current selection chrome box
-    /// (world coords) painted as a SCREEN-SPACE pass after `blit_visible`, and
-    /// the dpr it was pushed with. `None` = no chrome this frame.
-    chrome_spike: Option<ChromeBox>,
-    chrome_dpr: f32,
     /// PRODUCTION phase-7 chrome mirror (7a.2): the decoded editor chrome
     /// (selection + handles, snap guides, marquee, hover, container labels,
     /// remote cursors), pushed each frame via `set_chrome`. Skia-free — the 7a.3
-    /// chrome pass projects + draws it as a screen-space pass. Independent of the
-    /// throwaway `chrome_spike` above. `Default` = empty chrome (nothing to draw).
+    /// chrome pass projects + draws it as a screen-space pass. `Default` = empty
+    /// chrome (nothing to draw).
     chrome: ChromeState,
     /// PRODUCTION canvas-background mirror (9b.5): the document's
     /// `canvasBackground` (page color + dot/grid color + pattern), pushed via
@@ -865,13 +836,9 @@ impl RenderState {
             pending: None,
             assets: AssetStore::new(),
             snapshot_pool: SnapshotPool::new(),
-            spike_text: String::new(),
-            spike_dpr: 1.0,
             // The warm-up's bundled store, reused (it warmed the glyph shader).
             fonts,
             text_layout: TextLayoutCache::new(),
-            chrome_spike: None,
-            chrome_dpr: 1.0,
             chrome: ChromeState::default(),
             // Default canvas background (workspace default `#f6f7f8` / dots) until
             // TS pushes the document's via `set_background`.
@@ -898,17 +865,6 @@ impl RenderState {
             phantom_check: false,
             phantom_temp: None,
         }
-    }
-
-    /// Legacy GL smoke (kept for the D.4 browser harness): draw a blue square.
-    pub fn draw_frame_smoke(&mut self, x: f32, y: f32) {
-        let canvas = self.screen.canvas();
-        canvas.clear(CLEAR_COLOR);
-        let mut paint = Paint::default();
-        paint.set_color(Color::from_rgb(13, 153, 255));
-        paint.set_anti_alias(true);
-        canvas.draw_rect(Rect::from_xywh(x, y, 120.0, 120.0), &paint);
-        self.ctx.flush_and_submit();
     }
 
     /// Apply a TS delta buffer onto the scene pool, then re-index ONLY the touched
@@ -1223,20 +1179,6 @@ impl RenderState {
         // continuation (which is indexed against `baked_step`) stays valid. The
         // ONLY thing that invalidates `pending` is the settle reindex itself,
         // which clears it where it rebuilds the grid (in `render`).
-    }
-
-    /// THROWAWAY phase-7 GATE-7 chrome spike: set the selection chrome box (world
-    /// coords + rotation in radians) + the dpr to draw it at. Stored only — no
-    /// reindex, no dirtying: the chrome is screen-space and repaints every frame.
-    pub fn set_chrome_box(&mut self, x: f32, y: f32, w: f32, h: f32, rotation: f32, dpr: f32) {
-        self.chrome_spike = Some(ChromeBox {
-            x,
-            y,
-            w,
-            h,
-            rotation,
-        });
-        self.chrome_dpr = dpr;
     }
 
     /// PRODUCTION chrome channel (7a.2): decode a per-frame chrome buffer and store
@@ -1984,51 +1926,6 @@ impl RenderState {
                 FrameType::Partial
             }
         }
-    }
-
-    // ── THROWAWAY phase-5 GATE-2 caret spike ─────────────────────────────────
-    //
-    // `spike_set_text` lays out the given string with bundled Inter 24px and
-    // PAINTS it straight to the screen (no tile pipeline). `spike_caret_rect`
-    // returns the caret rect for a UTF-16 code-unit position against that SAME
-    // layout — so the JS overlay caret and the painted glyphs share one source of
-    // truth and cannot drift.
-
-    /// Set the spike text, lay it out, and paint it to the screen at the spike
-    /// paint origin. `box_w` is taken from the current surface width minus a margin.
-    pub fn spike_set_text(&mut self, text: String, dpr: f32) {
-        let dpr = if dpr > 0.0 { dpr } else { 1.0 };
-        self.spike_text = text;
-        self.spike_dpr = dpr;
-        // surface_w is DEVICE px (CANVAS_W*dpr); lay out in CSS units so the
-        // wrap + caret coords match the CSS-sized DOM overlay.
-        let box_w = (self.viewport.surface_w / dpr - PAINT_ORIGIN_X * 2.0).max(50.0);
-        let paragraph = layout_text(&self.fonts, &self.spike_text, box_w);
-
-        // Paint straight to the screen — simplest path for the spike. Scale
-        // the canvas by dpr so glyphs render at full device resolution
-        // (crisp on retina) while paint coords stay in CSS units.
-        let canvas = self.screen.canvas();
-        canvas.clear(Color::WHITE);
-        canvas.save();
-        canvas.scale((dpr, dpr));
-        paragraph.paint(canvas, (PAINT_ORIGIN_X, PAINT_ORIGIN_Y));
-        canvas.restore();
-        self.ctx.flush_and_submit();
-    }
-
-    /// Return the caret rect (packed `[x, y, height]`) for UTF-16 code-unit `pos`
-    /// against the currently laid-out spike text, in screen coords matching the
-    /// painted glyphs. Re-lays out from the stored text each call (the spike
-    /// doesn't cache the Paragraph — it isn't `Clone` and this is throwaway).
-    pub fn spike_caret_rect(&self, pos: u32) -> [f32; 3] {
-        // Lay out at the SAME CSS box width spike_set_text used (surface_w is
-        // device px = CANVAS_W*dpr), so the caret coords are in CSS space and
-        // line up with the CSS-sized DOM overlay.
-        let box_w = (self.viewport.surface_w / self.spike_dpr - PAINT_ORIGIN_X * 2.0).max(50.0);
-        let paragraph = layout_text(&self.fonts, &self.spike_text, box_w);
-        let (x, y, h) = caret_rect_for_pos(&paragraph, pos as usize);
-        [x, y, h]
     }
 
     // ── PRODUCTION TEXT GEOMETRY READ-BACK (C.1) ─────────────────────────────
@@ -3591,7 +3488,7 @@ fn layout_text_nodes(state: &mut RenderState) {
         let Some(text) = shape.text.as_ref() else {
             continue;
         };
-        let cached = layout_text_node(&state.fonts, text, box_w, box_h, version, stroke);
+        let cached = layout_text(&state.fonts, text, box_w, box_h, version, stroke);
         state.text_layout.insert(id, cached);
     }
 }

@@ -15,8 +15,6 @@ pub mod bleed;
 // PRODUCTION phase-7 screen-space chrome pass (7a.3): selection + handles, snap
 // lines, marquee, hover, container labels, remote cursors from `ChromeState`.
 pub mod chrome;
-// THROWAWAY phase-7 GATE-7 chrome-pass spike (screen-space selection chrome).
-pub mod chrome_spike;
 // Effect-leaf caching (phase 8d.1): the first consumer of the unified
 // `SnapshotPool`. Bakes a LEAF node's shape+effects once into a snapshot and blits
 // it per tile instead of rebuilding the live filter chain every tile.
@@ -43,9 +41,6 @@ pub mod paints;
 pub mod snapshot_cache;
 pub mod strokes;
 pub mod text;
-// THROWAWAY phase-5 GATE-2 caret spike (superseded by C.1–C.4). Minimal
-// SkParagraph layout + caret-rect read-back proving caret/glyph non-drift.
-pub mod text_spike;
 // Ganesh shader warm-up (phase 8f.1): draw a tiny offscreen frame of the common
 // shape families at engine init so their GPU programs JIT-compile during load,
 // not during the user's first gesture (the worst jank moment, esp. WebGL).

@@ -2,9 +2,8 @@
 //!
 //! Draws the editing CHROME — selection boxes + transform handles, snap guides,
 //! marquee, hover outline, container labels, remote cursors — from the decoded
-//! `ChromeState` (7a.2), in SCREEN space, AFTER the content tile blit. GATE 7's
-//! throwaway `chrome_spike` proved the mechanics (world→device projection +
-//! constant-device-px handles); this is the real `ChromeState`-driven version.
+//! `ChromeState` (7a.2), in SCREEN space, AFTER the content tile blit
+//! (world→device projection + constant-device-px handles).
 //!
 //! THE INVARIANT (the defining property of Figma-style chrome): every stroke
 //! width, handle size, label/cursor font is `* dpr` (device px), NEVER `* scale`.

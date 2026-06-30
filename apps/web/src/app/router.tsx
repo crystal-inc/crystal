@@ -9,9 +9,6 @@ type Route =
   | { screen: 'editor'; workspaceId: string }
   | { screen: 'bench'; sceneId: string }
   | { screen: 'spike-tiling'; sceneId: string }
-  | { screen: 'spike-skia' }
-  | { screen: 'spike-caret' }
-  | { screen: 'spike-chrome' }
   | { screen: 'spike-integration' }
   | { screen: 'spike-rendercore-engine' }
   | { screen: 'spike-shadow-ssim' }
@@ -23,21 +20,6 @@ interface RoutePattern {
 }
 
 const routePatterns: RoutePattern[] = [
-  // Dev-only Skia/WASM renderer spike (#0a).
-  {
-    match: (path) => (path === '/spike-skia' ? { screen: 'spike-skia' } : null),
-    toPath: (route) => (route.screen === 'spike-skia' ? '/spike-skia' : null),
-  },
-  // Dev-only phase-5 GATE-2 caret spike.
-  {
-    match: (path) => (path === '/spike-caret' ? { screen: 'spike-caret' } : null),
-    toPath: (route) => (route.screen === 'spike-caret' ? '/spike-caret' : null),
-  },
-  // Dev-only phase-7 GATE-7 chrome-pass spike.
-  {
-    match: (path) => (path === '/spike-chrome' ? { screen: 'spike-chrome' } : null),
-    toPath: (route) => (route.screen === 'spike-chrome' ? '/spike-chrome' : null),
-  },
   // Dev-only phase-9 9a end-to-end live-doc integration spike (GATE-ZERO).
   {
     match: (path) => (path === '/spike-integration' ? { screen: 'spike-integration' } : null),
