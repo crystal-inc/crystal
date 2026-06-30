@@ -39,11 +39,11 @@
 #![allow(deprecated)]
 
 use skia_safe::{
-    gpu::{self, Budgeted, SurfaceOrigin},
-    gradient_shader, image_filters, surfaces, AlphaType, Color, Color4f, ColorType, Font,
-    ImageInfo, Paint, PaintStyle, Path, Point, Rect, TileMode,
+    gpu, gradient_shader, image_filters, surfaces, Color, Color4f, Font, Paint, PaintStyle, Path,
+    Point, Rect, TileMode,
 };
 
+use crate::render::engine::alloc_render_target;
 use crate::text::fonts::FontStore;
 
 /// The scratch surface edge in device px. Tiny — the warm draws only need to
@@ -69,22 +69,7 @@ pub fn warm_up_shaders(ctx: &mut gpu::DirectContext, fonts: &FontStore) -> u32 {
     // Allocate the offscreen scratch render target against the SAME context, so
     // the compiled programs match the real GPU-backed pipeline. A headless GPU
     // that can't allocate it → `None` → warm nothing (no-op, not a panic).
-    let image_info = ImageInfo::new(
-        (SCRATCH_PX, SCRATCH_PX),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
-    );
-    let Some(mut scratch) = gpu::surfaces::render_target(
-        ctx,
-        Budgeted::Yes,
-        &image_info,
-        None,
-        SurfaceOrigin::TopLeft,
-        None,
-        false,
-        None,
-    ) else {
+    let Some(mut scratch) = alloc_render_target(ctx, SCRATCH_PX, SCRATCH_PX) else {
         return 0;
     };
 

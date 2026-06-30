@@ -792,23 +792,8 @@ impl RenderState {
         // context (the caller built the screen target on it), so a failure here is
         // a genuine GPU-init fault — expect rather than degrade. A context-loss
         // reinit re-runs this whole constructor, so the scratch is recreated then.
-        let bleed_info = ImageInfo::new(
-            (BLEED_SURFACE_PX, BLEED_SURFACE_PX),
-            ColorType::RGBA8888,
-            AlphaType::Premul,
-            None,
-        );
-        let bleed_scratch = gpu::surfaces::render_target(
-            &mut ctx,
-            Budgeted::Yes,
-            &bleed_info,
-            None,
-            SurfaceOrigin::TopLeft,
-            None,
-            false,
-            None,
-        )
-        .expect("failed to allocate margin-bleed effect scratch surface");
+        let bleed_scratch = alloc_render_target(&mut ctx, BLEED_SURFACE_PX, BLEED_SURFACE_PX)
+            .expect("failed to allocate margin-bleed effect scratch surface");
 
         RenderState {
             ctx,
@@ -2659,6 +2644,31 @@ fn node_overlaps_range(
         && node_range.max_row >= range.min_row
 }
 
+/// Allocate a budgeted, top-left-origin RGBA8888-premul GPU render target of
+/// `w × h` device px. `None` on a GPU allocation failure — every caller degrades
+/// gracefully (the render thread never panics; the bleed scratch is the lone
+/// `expect`, at construction). A FREE function by design, NOT a `&self` method:
+/// the snapshot / tile bake callers invoke it inside a `get_or_bake` closure that
+/// has already split `ctx` off `self`, so a method would re-borrow the rest of
+/// `self` and collide with the live `snapshot_pool` borrow.
+pub(crate) fn alloc_render_target(
+    ctx: &mut gpu::DirectContext,
+    w: i32,
+    h: i32,
+) -> Option<Surface> {
+    let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Premul, None);
+    gpu::surfaces::render_target(
+        ctx,
+        Budgeted::Yes,
+        &info,
+        None,
+        SurfaceOrigin::TopLeft,
+        None,
+        false,
+        None,
+    )
+}
+
 /// Wrap raw UNPREMULTIPLIED RGBA8888 pixels into a CPU-backed raster `Image`
 /// WITHOUT decoding (the off-thread-decode upload path). `w`/`h` are the pixel
 /// dimensions; `rgba` must hold exactly `w * h * 4` bytes (row-major, top-left
@@ -3059,18 +3069,7 @@ fn snapshot_referenced_variants(
         } = state;
         let image = snapshot_pool
             .get_or_bake(SnapshotKey::Variant(variant_id), step, 0, frame, || {
-                let image_info =
-                    ImageInfo::new((surf_w, surf_h), ColorType::RGBA8888, AlphaType::Premul, None);
-                let surface = gpu::surfaces::render_target(
-                    ctx,
-                    Budgeted::Yes,
-                    &image_info,
-                    None,
-                    SurfaceOrigin::TopLeft,
-                    None,
-                    false,
-                    None,
-                );
+                let surface = alloc_render_target(ctx, surf_w, surf_h);
                 // GPU alloc failure → no cache this frame (the instance paints
                 // nothing, retried next frame). Never panic on the render thread.
                 let mut surface = surface?;
@@ -3350,18 +3349,7 @@ fn bake_effect_leaves(state: &mut RenderState) -> std::collections::HashMap<u32,
         } = state;
         let image = snapshot_pool
             .get_or_bake(key, step, 0, frame, || {
-                let image_info =
-                    ImageInfo::new((surf_w, surf_h), ColorType::RGBA8888, AlphaType::Premul, None);
-                let surface = gpu::surfaces::render_target(
-                    ctx,
-                    Budgeted::Yes,
-                    &image_info,
-                    None,
-                    SurfaceOrigin::TopLeft,
-                    None,
-                    false,
-                    None,
-                );
+                let surface = alloc_render_target(ctx, surf_w, surf_h);
                 // GPU alloc failure → no cache this frame (the leaf paints live,
                 // retried next frame). Never panic on the render thread.
                 let mut surface = surface?;
@@ -3805,22 +3793,7 @@ fn paint_one_tile(
                 recycled
             }
             None => {
-                let image_info = ImageInfo::new(
-                    (TILE_SIZE as i32, TILE_SIZE as i32),
-                    ColorType::RGBA8888,
-                    AlphaType::Premul,
-                    None,
-                );
-                let surface = gpu::surfaces::render_target(
-                    ctx,
-                    Budgeted::Yes,
-                    &image_info,
-                    None,
-                    SurfaceOrigin::TopLeft,
-                    None,
-                    false,
-                    None,
-                );
+                let surface = alloc_render_target(ctx, TILE_SIZE as i32, TILE_SIZE as i32);
                 // If the GPU can't allocate the target, skip this tile (it stays
                 // uncached → rescheduled next frame). Never panic on the render thread.
                 let Some(surface) = surface else {
@@ -4264,22 +4237,7 @@ fn count_phantom_pixels(
 
     // Lazily allocate the clean 512² reference scratch (the diff baseline).
     if phantom_temp.is_none() {
-        let image_info = ImageInfo::new(
-            (TILE_SIZE as i32, TILE_SIZE as i32),
-            ColorType::RGBA8888,
-            AlphaType::Premul,
-            None,
-        );
-        *phantom_temp = gpu::surfaces::render_target(
-            ctx,
-            Budgeted::Yes,
-            &image_info,
-            None,
-            SurfaceOrigin::TopLeft,
-            None,
-            false,
-            None,
-        );
+        *phantom_temp = alloc_render_target(ctx, TILE_SIZE as i32, TILE_SIZE as i32);
     }
     let Some(temp) = phantom_temp.as_mut() else {
         return 0;
