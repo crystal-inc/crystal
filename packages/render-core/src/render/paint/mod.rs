@@ -1,0 +1,228 @@
+// Tile painting: rasterize one 512² tile's worth of the scene into a Skia
+// canvas. This is the testable core of D.5 — given a `ShapesPool`, the tile
+// grid, and the viewport, it paints the solid rect/frame fills that fall in a
+// tile, in the correct world transform, with frame clipping.
+//
+// COORDINATE MODEL (load-bearing — matches `tiles/grid.rs`, NOT generic Skia):
+//   A shape's tile assignment is `floor(world × scale × dpr / TILE_SIZE)` with
+//   NO viewport pan (pan-invariance by construction — see grid.rs). Painting a
+//   tile therefore maps WORLD content into the tile's own DEVICE cell:
+//
+//     device = world × scale × dpr           (the "factor" below)
+//     tile cell origin = (col, row) × TILE_SIZE   (device space)
+//
+//   So a tile canvas is set up as:
+//     translate(-col·TILE_SIZE, -row·TILE_SIZE) ∘ scale(factor)
+//   and shapes are then drawn at their raw world (x, y, w, h). PAN is NOT
+//   applied here — it only shifts WHERE a finished tile is blitted on screen
+//   (the compose step in `wasm_api`), never a shape's position within a tile.
+//   This keeps a cached tile texture valid across pans (Chrome-cc model).
+//
+// TRANSFORM (parity matrix §1 / D10 — hierarchical composition):
+//   Transforms compose HIERARCHICALLY, Figma / PixiJS nested-container
+//   semantics (`absoluteTransform = parent × relative`). A shape's stored
+//   (x, y) is LOCAL — parent-relative, the UNROTATED top-left. Its node-local
+//   matrix is
+//
+//     T(x + w/2, y + h/2) · R(rotation°) · F(flipH: scale(-1,1)) · T(-w/2, -h/2)
+//
+//   — pivot at the shape's own center (exactly today's PixiJS
+//   `pivot.set(w/2,h/2); position.set(x+w/2, y+h/2)`), rotation in DEGREES.
+//   World matrix = product down the ancestor chain (parent_world · local), so
+//   a child of a rotated frame ORBITS and rotates with it — its POSITION
+//   rotates too, not just its body. Scale through ancestors stays 1 (no scale
+//   on the wire yet).
+//
+// PRESENCE OVERLAY (modifiers):
+//   A gesture-in-flight is a per-id overlay (`Modifiers`): translation (drag),
+//   box (resize/rotate/scale — replaces x/y/w/h/rotation) and corner radii.
+//   `Modifiers::effective_local` merges them onto the base shape (box first,
+//   translation added on top); the local matrix + body geometry read those
+//   effective values, shifting the node's whole coordinate system —
+//   descendants ride along, as before D10.
+//
+// DRAW ORDER:
+//   Shapes are drawn PARENTS-BEFORE-CHILDREN via a roots→children DFS over the
+//   pool, restricted to shapes whose device AABB intersects the tile. A frame
+//   with `clip_content` pushes a clip — the frame's `geometry::silhouette`
+//   (sharp rect / rounded / squircle, rotated with the frame; C.3) — that
+//   bounds the painting of its subtree; the clip is popped when the DFS
+//   leaves the frame. This is the simplest correct ordering: a child whose
+//   parent lives in another tile still inherits the parent's clip because we
+//   walk the whole relevant subtree per tile, gated by AABB intersection for
+//   the actual draw.
+//
+//   TILE-LOCAL WALK (C.8 — formerly the O(pool)-per-tile gap): the recursion is
+//   PRUNED to the `relevant` set = `grid.ids_in(tile)` (the candidates whose AABB
+//   touches the tile) ∪ all their ANCESTORS. The DFS recurses into a child C iff
+//   `relevant.contains(C)` — so a subtree with no candidate inside it is never
+//   visited, and per-tile cost stops scaling with total scene size. The ancestor
+//   inclusion is REQUIRED for correctness: a candidate under a clipping frame
+//   whose body lives in another tile must still reach the frame so its clip +
+//   world-matrix accumulation apply. A node's own body still DRAWS only when its
+//   reach-inflated AABB intersects the tile (the unchanged per-node cull) — an
+//   ancestor in `relevant` but not itself a candidate pushes its clip/matrix and
+//   recurses, but its body is gated as before. `relevant == None` (tests +
+//   instance snapshots) walks the full subtree (the pre-C.8 behavior).
+//
+// PAINT SCOPE (B.3 + B.4): the FULL fill list per shape — every visible fill
+// in ARRAY order (bottom-to-top, matrix §2 "kolejność"; NOT PixiJS's grouping
+// by blend mode, a known gap this pass fixes), per-fill blend mode, fill
+// geometry from `geometry::silhouette` (rect/rrect/squircle/ellipse/path share
+// ONE outline source), node opacity, frame clipping, and the LOD solid-fills
+// flatten (matrix §14 — Rust computes the flag from `viewport.scale` against
+// the GENERATED `LOD_SOLID_FILLS` threshold; zero push channel from TS).
+// Then the stroke pass (B.4, `render/strokes.rs`) — TS parity: BaseShape.
+// redraw draws fills then strokes, and children are separate display objects
+// added after, so the order is fills → strokes → children. A frame's own
+// stroke is NOT clipped by its own clip (PixiJS masks only the child
+// container), so strokes draw BEFORE the clip is pushed.
+// SLICE (B.6) takes a dedicated marker pass instead of fills/strokes — see
+// `draw_slice_marker`. No text yet.
+//
+// EFFECTS (C.1, `render/effects.rs`): drop shadows paint UNDER the body
+// (before fills/strokes, in effect-array order — TS parity: applyEffects.ts
+// inserts each shadow container before the main graphics) and are LOD-gated
+// (`viewport.scale < LOD_SHADOWS` strict → skipped; blur is NOT gated). Layer
+// blur wraps the node's WHOLE scope — shadows, body, AND children — in a
+// `save_layer` whose paint carries a Gaussian image filter (σ = radius/2).
+// BLUR-CHILDREN DECISION (TS evidence): applyEffects.ts sets
+// `container.filters` on the shape's ROOT container, and ClipRegion.ts adds a
+// frame's childContainer INTO that same root container — so PixiJS today
+// blurs the children (and the shadow children) along with the body. The
+// save_layer here mirrors that exactly. InnerShadow is task C.2;
+// BackgroundBlur is post-flip (design doc C.6) — both silently skipped.
+//
+// PAINTED-REACH CULL (C.1 step 1b — the former KNOWN CULLING GAP, now
+// closed; arrowheads included): the per-tile AABB cull inflates each shape's
+// mapped body rect by `effects::painted_outset` (stroke outset + engine-
+// formula effect padding SUMMED, then max'd with arrowhead reach) — the SAME
+// function the
+// tile-INDEXING twin (`wasm_api::update_subtree_tiles`) uses, so a stroke
+// band / shadow / arrowhead overhang both schedules its tiles AND paints
+// into them.
+
+use std::collections::HashSet;
+
+use skia_safe::Rect;
+
+use crate::render::effect_cache::EffectSnapshotProvider;
+use crate::render::images::ImageProvider;
+use crate::render::instances::InstanceProvider;
+use crate::render::text::TextLayoutProvider;
+use crate::scene::modifiers::Modifiers;
+use crate::scene::shapes_pool::ShapesPool;
+use crate::text::fonts::FontStore;
+
+mod cull;
+mod entry;
+mod fills;
+mod group;
+mod slice;
+mod telemetry;
+mod walk;
+
+#[cfg(test)]
+mod tests;
+
+pub use cull::relevant_ids_for_tile;
+pub use entry::{paint_tile, snapshot_variant};
+pub use telemetry::{reset_save_layer_count, save_layer_count};
+pub(crate) use fills::draw_shape_fills_and_strokes_for_cache;
+
+/// Read-only inputs shared by every node of one tile's paint walk (bundled so
+/// the recursion's signature stays within clippy's argument budget).
+struct PaintPass<'a> {
+    pool: &'a ShapesPool,
+    modifiers: &'a Modifiers,
+    /// The tile's world-space cell, for AABB culling.
+    tile_world: Rect,
+    /// The world→device factor (`viewport.scale × dpr`) — the SAME factor the
+    /// tile grid + `world_to_device` use. Drives the 8c.2 sub-pixel leaf skip
+    /// (`is_subpixel_leaf`): a leaf whose painted footprint × factor is below one
+    /// device pixel is skipped before the recursion reaches it. A snapshot passes
+    /// its bake factor (full detail — the bake factor keeps every variant glyph
+    /// above 1 px), so the skip stays scale-correct there too.
+    factor: f32,
+    /// LOD solid-fills flag (matrix §14). Now HELD: derived once per frame in
+    /// `render()` from `LodFlags::solid_fills` (`scale < LOD_SOLID_FILLS` WITH
+    /// hysteresis) and threaded in, so a scale jittering at the threshold doesn't
+    /// flip gradients↔solid every frame. The threshold is the generated constant,
+    /// so TS and Rust can't drift. When set, gradients paint as their first stop.
+    flatten_gradients: bool,
+    /// LOD shadows flag (HELD, same model — `LodFlags::show_shadows`,
+    /// `scale >= LOD_SHADOWS` with hysteresis): drop/inner shadows are SKIPPED
+    /// when off. Layer blur is NOT gated — it changes the shape's own appearance
+    /// materially (TS parity: BaseShape.applyNodeEffects filters only shadow
+    /// kinds, keeps blur).
+    show_shadows: bool,
+    /// The viewport zoom factor WITHOUT dpr — the slice marker pass divides
+    /// its SCREEN-pixel (CSS px) constants by this to get world units, so the
+    /// dashed outline stays screen-stable across zoom AND reads the same
+    /// logical size on any dpr (TS parity: SliceShape.ts divides by
+    /// `viewport.scale` only; PixiJS resolution handles dpr — matrix §1
+    /// "w px ekranu"). B.6.
+    screen_scale: f32,
+    /// Decoded image assets, keyed by interned asset id (C.5). A `Kind::Image`
+    /// node resolves its `ImageRef.asset_id` here; a miss (no asset registered
+    /// yet, or a decode failure) paints the gray placeholder. The `wasm_api`
+    /// asset channel owns the store + the decode-on-first-paint pre-pass and
+    /// passes a read-only provider in; tests pass an `EmptyImageProvider`.
+    images: &'a dyn ImageProvider,
+    /// Rendered variant snapshots, keyed by interned variant id (C.7). A
+    /// `Kind::Instance` node resolves its `instance_variant` here; a miss (no
+    /// snapshot baked yet, or a missing/unresolvable variant) paints nothing.
+    /// The `wasm_api` layer owns the `InstanceCache` + snapshot pre-pass and
+    /// passes a read-only provider in; tests pass an `EmptyInstanceProvider`.
+    instances: &'a dyn InstanceProvider,
+    /// TILE-LOCAL RECURSION PRUNE (C.8): the `relevant` id set for this tile —
+    /// `grid.ids_in(tile)` ∪ their ancestors (see `relevant_ids_for_tile`). The
+    /// DFS recurses into a child C iff `relevant.contains(C)`, so a subtree with
+    /// no candidate inside it is never walked. `None` disables the prune (the
+    /// full-subtree walk): instance snapshots want the whole variant, and the
+    /// unit tests have no grid. The per-node DRAW gate (reach-inflated AABB ∩
+    /// tile) is UNCHANGED regardless — pruning only skips recursion.
+    relevant: Option<&'a HashSet<u32>>,
+    /// The font registry (B.1). Threaded so `paint_text` can resolve list-marker
+    /// prefixes (B.6); the glyph runs themselves are already shaped into the
+    /// cached `Paragraph`s, so paint reuses those blobs without touching fonts.
+    fonts: &'a FontStore,
+    /// PER-NODE LAID-OUT TEXT (B.1). A `Kind::Text` node resolves its CachedText
+    /// here; a miss (not yet laid out / greeked) paints nothing. The layout
+    /// itself runs ONCE in the `wasm_api` render PRE-PASS — `paint_text` NEVER
+    /// lays out, it only blits the cached paragraphs (the speed mechanism).
+    text_layout: &'a dyn TextLayoutProvider,
+    /// PATH GEOMETRY LOD (8c.3): the held zoom-band doubled-area threshold for
+    /// Visvalingam-Whyatt path simplification. A `Kind::Path` node's FILL
+    /// silhouette drops every precomputed-weight vertex below this cutoff (pure
+    /// O(n) filter over the cached weights), so a >100-vertex pen-drawn path
+    /// tessellates fewer segments when zoomed far enough out that the dropped
+    /// detail is sub-pixel. `0.0` (the normal-zoom / golden value) is the identity
+    /// — no vertex is dropped, so the painted path is byte-identical to the full
+    /// one. Held with hysteresis in `render()` (mirrors the other LOD flags), so a
+    /// scale jittering at a band edge doesn't pop vertices in/out. Consumed ONLY by
+    /// the fill silhouette: strokes/clips/shadows/snapshots keep the EXACT contour.
+    path_simplify_area: f32,
+    /// EFFECT-LEAF SNAPSHOT CACHE (8d.1). The per-frame baked-snapshot provider: a
+    /// HIT for an eligible effect leaf is BLITTED (one image draw) instead of
+    /// rebuilding the live drop/inner-shadow filter chain in EVERY tile the leaf
+    /// touches — the biggest single perf win on the shadow-heavy effects-2k scene.
+    /// The render pre-pass bakes each eligible visible leaf into the `SnapshotPool`
+    /// and exposes the extracted images here; a MISS (ineligible, over the 4096²
+    /// cap, gesturing, or no pre-pass — instance snapshots + unit tests pass
+    /// `EmptyEffectSnapshotProvider`) falls through to the unchanged live path, so
+    /// behavior is byte-identical when the cache is absent.
+    effect_snapshots: &'a dyn EffectSnapshotProvider,
+    /// INTERACTION FAST-MODE (B1, Penpot `is_fast_mode()` parity). `true` ONLY
+    /// while a pan/zoom/drag is in flight; the tile raster then SKIPS the expensive
+    /// per-frame work that Penpot also skips during a gesture — drop + inner shadows
+    /// (the live image-filter chain), layer-blur `save_layer`s, and edge anti-
+    /// aliasing on fills/strokes (threaded into `skia_paint`). Gradients stay (cheap),
+    /// group-composition (opacity/blend) layers stay (correctness, not a perf-only
+    /// effect). When motion STOPS the settle re-tile re-bakes at full fidelity, so
+    /// this is `false` at rest — every golden (rendered at rest) stays byte-identical,
+    /// and an effect leaf only ever skips its shadows for the brief window the user is
+    /// actively moving. A snapshot bake always passes `false` (it IS the crisp result
+    /// a settled tile blits).
+    fast_mode: bool,
+}
