@@ -1821,9 +1821,7 @@ impl RenderState {
             .collect();
         crate::metrics::with_metrics(|m| m.ghosts_pruned = ghosts.len() as u32);
         for tile in ghosts {
-            state.textures.remove(tile);
-            state.bake_factors.remove(&tile);
-            state.tile_content_versions.remove(&tile);
+            drop_tile(state, tile);
         }
 
         // CROSS-POOL PRIORITY EVICTION (phase 8b.2). After paint + flush (so the
@@ -2300,9 +2298,7 @@ fn update_lod_flags(state: &mut RenderState) {
         if tile_on_screen(tile, bf, &vp) {
             state.grid.mark_tile_dirty(tile); // re-bake in place; keep the texture
         } else {
-            state.bake_factors.remove(&tile);
-            state.textures.remove(tile);
-            state.tile_content_versions.remove(&tile);
+            drop_tile(state, tile);
         }
     }
     // 8d.1: a shadows-on↔off (or solid-fill) flip changes whether an effect leaf
@@ -2362,9 +2358,7 @@ fn invalidate_text_tiles_for_family(state: &mut RenderState, family_alias: &str)
         .map(|(&tile, _)| tile)
         .collect();
     for tile in stale {
-        state.bake_factors.remove(&tile);
-        state.textures.remove(tile);
-        state.tile_content_versions.remove(&tile);
+        drop_tile(state, tile);
     }
 }
 
@@ -2667,6 +2661,19 @@ pub(crate) fn alloc_render_target(
         false,
         None,
     )
+}
+
+/// Drop a tile's cached texture plus its companion bake-factor / content-version
+/// map entries — the lockstep triple every per-tile eviction performs. Returns the
+/// removed `Surface` (if any) so the VRAM eviction can account for the freed bytes;
+/// the other callers discard it. The three maps are independent, so the removal
+/// order is unobservable. `textures` is a `TexturePool<Surface>` (remove BY VALUE →
+/// returns the surface); `bake_factors` / `tile_content_versions` are `HashMap`
+/// (remove by ref).
+fn drop_tile(state: &mut RenderState, tile: Tile) -> Option<Surface> {
+    state.bake_factors.remove(&tile);
+    state.tile_content_versions.remove(&tile);
+    state.textures.remove(tile)
 }
 
 /// Wrap raw UNPREMULTIPLIED RGBA8888 pixels into a CPU-backed raster `Image`
@@ -3648,9 +3655,7 @@ fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32]) {
             // pool (no `update_subtree_tiles` re-dirty) still re-bakes here.
             state.grid.mark_tile_dirty(tile);
         } else {
-            state.bake_factors.remove(&tile);
-            state.textures.remove(tile);
-            state.tile_content_versions.remove(&tile);
+            drop_tile(state, tile);
         }
     }
 }
@@ -4516,9 +4521,7 @@ fn evict_cold_tiles(
         if freed >= need {
             break;
         }
-        state.bake_factors.remove(&tile);
-        state.tile_content_versions.remove(&tile);
-        if state.textures.remove(tile).is_some() {
+        if drop_tile(state, tile).is_some() {
             freed += TILE_BYTES;
             report.tiles += 1;
             crate::metrics::bump_evictions();
