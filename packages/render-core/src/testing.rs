@@ -956,7 +956,7 @@ pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// zoom. GPU-agnostic (takes any Skia canvas, like the text goldens).
 pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
     use crate::scene::chrome_state::{
         ChromeBox, ChromeCursor, ChromeLabel, ChromeSelection, ChromeState, SnapLine,
     };
@@ -1055,7 +1055,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// the SAME viewport mapping the content blit uses (no swim).
 pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
     use crate::scene::chrome_state::{ChromeState, SnapLine};
     use crate::text::fonts::FontStore;
 
@@ -1107,7 +1107,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// with purple handles, and a dashed drop-target rectangle.
 pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
     use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeSelection, ChromeState};
     use crate::text::fonts::FontStore;
 
@@ -1215,7 +1215,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
 /// EXPECT: two thin blue rectangles (one upright, one tilted), no handles.
 pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
     use crate::scene::chrome_state::{ChromeBox, ChromeState};
     use crate::text::fonts::FontStore;
 
@@ -1281,7 +1281,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// directly. EXPECT: four small white circles inset into each rect's corners.
 pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
     use crate::scene::chrome_state::{ChromeBox, ChromeCornerHandles, ChromeState};
     use crate::text::fonts::FontStore;
 
@@ -1337,7 +1337,7 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// circles at each handle endpoint, with thin connecting lines.
 pub fn draw_chrome_pathedit(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
     use crate::scene::chrome_state::{ChromePathVertex, ChromeState};
     use crate::text::fonts::FontStore;
 
@@ -1443,7 +1443,7 @@ pub fn draw_chrome_pathedit(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// GPU-agnostic (takes any Skia canvas, like the other chrome goldens).
 pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
     use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeState};
     use crate::text::fonts::FontStore;
 
@@ -1513,7 +1513,7 @@ pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// but this fixture carries labels only, so the whole frame is empty.
 pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
     use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeState};
     use crate::text::fonts::FontStore;
 
@@ -1581,7 +1581,7 @@ pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// red 1px segments + constant-px ticks + the red numbers. GPU-agnostic.
 pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
     use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeMeasureLine, ChromeState};
     use crate::text::fonts::FontStore;
 
@@ -1674,7 +1674,7 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// is the engine's `computeEqualSpacing` (TS-unit-tested); this is render-only.
 pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
     use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeMeasureLine, ChromeState};
     use crate::text::fonts::FontStore;
 
@@ -1754,7 +1754,7 @@ pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// the engine's `computeAltMeasure` (TS-unit-tested); this is render-only.
 pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
     use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeMeasureLine, ChromeState};
     use crate::text::fonts::FontStore;
 
@@ -1843,7 +1843,7 @@ pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// settling is proven by its TS unit tests. GPU-agnostic.
 pub fn draw_chrome_cursors(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
     use crate::scene::chrome_state::{ChromeBox, ChromeCursor, ChromeRemoteSelection, ChromeState};
     use crate::text::fonts::FontStore;
 
@@ -1898,7 +1898,7 @@ pub fn draw_chrome_cursors(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// EXPECT: a uniform teal field, no dots. GPU-agnostic (takes any Skia canvas).
 pub fn draw_background_color(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
 
     let viewport = Viewport {
         tx: 0.0,
@@ -1924,7 +1924,7 @@ pub fn draw_background_color(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// above the LOD floor. GPU-agnostic.
 pub fn draw_background_dot_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
 
     // scale 4, dpr 2 → folded dot spacing clears the LOD threshold (4 doubles to
     // 32 CSS px → 64 device px) so the lattice is sparse + clearly visible. Scale
@@ -1955,7 +1955,7 @@ pub fn draw_background_dot_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// thinned rather than vanishing). GPU-agnostic.
 pub fn draw_background_dot_grid_far(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
 
     // scale 0.05, dpr 2: 1 world unit = 0.05 CSS px; the fold doubles toward the
     // 24px LOD threshold, so on-screen dots land a constant ~24–48 CSS px apart —
@@ -1982,7 +1982,7 @@ pub fn draw_background_dot_grid_far(canvas: &skia_safe::Canvas, _w: f32, _h: f32
 /// gridlines one world unit apart, NO dots. GPU-agnostic.
 pub fn draw_background_pixel_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
 
     // scale 20, dpr 2: > PIXEL_GRID_MIN_SPACING(8)·2 = 16 → pixel grid fully
     // present (presence == 1) AND the dot grid suppressed (1 - presence == 0). One
@@ -2013,7 +2013,7 @@ pub fn draw_background_pixel_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
 /// GPU-agnostic (any Skia canvas), so the same reference runs on Metal + raster.
 pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     use crate::render::effects::draw_backdrop_pass;
-    use crate::render::paint::Viewport;
+    use crate::render::Viewport;
     use crate::scene::modifiers::Modifiers;
     use crate::scene::paint_data::{BlendMode, Effect, EffectKind, Fill, Paint as PaintData};
     use crate::scene::shape::{Kind, Shape};

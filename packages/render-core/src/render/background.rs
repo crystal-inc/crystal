@@ -20,7 +20,7 @@
 //! `cssToPixi` drops alpha); the per-frame dot/grid ALPHA is computed render-side
 //! from the viewport scale (the LOD crossfade), exactly as the TS renderer does.
 
-use crate::render::paint::Viewport;
+use crate::render::Viewport;
 use skia_safe::{Canvas, Color, Paint, PaintStyle};
 
 // ── Constants — mirror `packages/renderer/src/config.ts` ────────────────────

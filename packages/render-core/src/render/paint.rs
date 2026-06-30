@@ -121,6 +121,7 @@ use crate::render::paints::{skia_blend, skia_paint};
 use crate::render::strokes::{draw_shape_strokes, set_stroke_geometry, DashPattern};
 use crate::render::text::{paint_text, paint_text_shadows, TextLayoutProvider};
 use crate::render::transform::local_matrix;
+use crate::render::viewport::Viewport;
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::paint_data::{AutoResize, BlendMode, VerticalAlign};
 use crate::scene::shape::{Kind, Shape};
@@ -195,50 +196,6 @@ fn tracked_save_layer(canvas: &Canvas, paint: &Paint) {
     bump_save_layer_count(1);
 }
 use crate::tiles::grid::{Tile, TILE_SIZE};
-
-/// Viewport state the paint + compose steps read. Pan (`tx`, `ty`) is in WORLD
-/// units; `scale` is the zoom factor; `dpr` the device-pixel ratio; `surface_w`
-/// / `surface_h` the backing surface size in device pixels.
-///
-/// NOTE: `paint_tile` uses ONLY `scale` + `dpr` (the device factor) — pan is
-/// deliberately absent from the per-tile transform so a cached tile stays valid
-/// across pans. Pan is consumed by the compose/blit step in `wasm_api`.
-#[derive(Clone, Copy, Debug)]
-pub struct Viewport {
-    /// Pan translation in WORLD units (applied at compose/blit time, not here).
-    pub tx: f32,
-    /// Pan translation in WORLD units.
-    pub ty: f32,
-    /// Zoom factor (world → screen scale before dpr).
-    pub scale: f32,
-    /// Device-pixel ratio.
-    pub dpr: f32,
-    /// Backing surface width in device pixels.
-    pub surface_w: f32,
-    /// Backing surface height in device pixels.
-    pub surface_h: f32,
-}
-
-impl Viewport {
-    /// The world→device scale factor (`scale × dpr`). Both the tile grid and the
-    /// per-tile paint transform use this; pan is separate.
-    pub fn factor(&self) -> f32 {
-        self.scale * self.dpr
-    }
-}
-
-impl Default for Viewport {
-    fn default() -> Self {
-        Self {
-            tx: 0.0,
-            ty: 0.0,
-            scale: 1.0,
-            dpr: 1.0,
-            surface_w: 0.0,
-            surface_h: 0.0,
-        }
-    }
-}
 
 /// A shape's body rect in LOCAL space — `(0, 0, w, h)` of the gesture-effective
 /// size. D10 paints in local coordinates; the shape's world matrix lives on

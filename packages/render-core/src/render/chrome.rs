@@ -15,7 +15,7 @@
 //! constants here are skia ARGB (`0xAARRGGBB`). `rgba_color` bridges the former,
 //! `Color::from` the latter.
 
-use crate::render::paint::Viewport;
+use crate::render::Viewport;
 use crate::render::paints::rgba_color;
 use crate::scene::chrome_state::{
     ChromeBox, ChromeCornerHandles, ChromeMeasureLine, ChromePathVertex, ChromePenGuide,
