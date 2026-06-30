@@ -1,0 +1,506 @@
+//! The per-node recursive paint walk (`paint_subtree`): one `save()`+`concat`
+//! per node, body → children → over-body effects, group-opacity/blend isolation,
+//! clipping, the tile-local prune + sub-pixel skip. The hot core of the tile
+//! raster; never inlined (large recursive fn).
+
+use skia_safe::{Canvas, Matrix, Paint};
+
+use crate::render::effect_cache::{blit_effect_leaf, should_cache_effect_leaf};
+use crate::render::effects::{
+    draw_drop_shadows, draw_inner_shadows, is_backdrop_node, painted_outset, push_layer_blurs,
+};
+use crate::render::geometry::silhouette;
+use crate::render::images::draw_image;
+use crate::render::instances::draw_instance;
+use crate::render::paints::skia_blend;
+use crate::render::strokes::draw_shape_strokes;
+use crate::render::text::{paint_text, paint_text_shadows};
+use crate::render::transform::local_matrix;
+use crate::scene::paint_data::{AutoResize, BlendMode, VerticalAlign};
+use crate::scene::shape::Kind;
+
+use super::cull::{is_subpixel_leaf, rects_touch, shape_rect};
+use super::fills::draw_shape_fills;
+use super::group::effective_drawables;
+use super::slice::draw_slice_marker;
+use super::telemetry::{bump_paint_kind, bump_save_layer_count, tracked_save_layer};
+use super::PaintPass;
+
+/// Recursively paint a shape and its subtree into the tile canvas.
+///
+/// * `pass` — the walk-wide read-only inputs (pool, modifiers, tile cell,
+///   LOD flatten flag).
+/// * `parent_matrix` — the parent's accumulated WORLD matrix (D10: matrices
+///   compose hierarchically; includes any dragged ancestor's overlay).
+/// * `world_opacity` — accumulated ancestor opacity (multiplicative).
+///
+/// The node's WHOLE scope — body, clip, children — runs under one
+/// `save()` + `concat(local)`, so a frame's clip naturally rotates with the
+/// frame and bounds its subtree; `restore()` pops both matrix and clip when
+/// the DFS leaves the node. Geometry is drawn in LOCAL space (0, 0, w, h) —
+/// the canvas matrix carries placement.
+pub(super) fn paint_subtree(
+    canvas: &Canvas,
+    pass: &PaintPass,
+    id: u32,
+    parent_matrix: &Matrix,
+    world_opacity: f32,
+) {
+    let Some(s) = pass.pool.get(id) else {
+        return;
+    };
+
+    // Skip invisible subtrees entirely (children inherit invisibility).
+    if !s.visible {
+        return;
+    }
+
+    // METRICS (8a.1): count this node as VISITED by the per-tile paint walk —
+    // summed over every painted tile this frame. The number that validates the
+    // tiling hypothesis (must stay ~flat as scene size grows). Counted AFTER the
+    // existence + visibility checks, so it tracks nodes the DFS actually
+    // processes; the recursion is `relevant`-pruned by the caller, so a subtree
+    // with no candidate in the tile is never reached here.
+    crate::metrics::bump_paint_walk_nodes();
+
+    let eff = pass.modifiers.effective_local(s);
+    let local = local_matrix(&eff, s.flip_horizontal);
+    let world_matrix = *parent_matrix * local;
+    let next_opacity = world_opacity * s.opacity;
+
+    // ── C.4 GROUP COMPOSITION (D2 flatten-opacity + D4 pass-through) ──────────
+    // A container (a node WITH children) composes its subtree as a UNIT under
+    // two conditions, each pushing ONE `save_layer` around the whole scope
+    // (own fills/strokes + children + inner shadows):
+    //
+    //   D2 flatten-opacity (Figma "nested layer opacity"): when the container's
+    //   opacity < 1, the layer's alpha halves the FLATTENED result, so
+    //   overlapping children do NOT show through one another (the layer makes
+    //   the group one half-transparent sheet). Without it, each child's paint
+    //   alpha is multiplied independently (the B.7 baseline this REPLACES) and
+    //   overlaps composite wrong.
+    //   OPTIMIZATION (Flutter `Layer.alpha`): a container that is a SINGLE
+    //   drawable — 0 or 1 direct child AND no own visible fill/stroke — needs
+    //   no layer: there's nothing to flatten against, so propagating alpha down
+    //   the normal chain produces identical pixels. Pinned by a golden-equality
+    //   test against the always-layer path. (Disjoint-children detection is the
+    //   richer Flutter opt; costly, so v1 stops at the single-drawable case.)
+    //
+    //   D4 container blend: `blend_mode == PassThrough` (the wire default for a
+    //   "normal" frame/section — see DeltaSerializerV2 `coreBlendMode`) means NO
+    //   isolation — children blend against the backdrop BENEATH the container
+    //   (just recurse, each child carries its own blend). A REAL blend
+    //   (multiply/screen/…) isolates the subtree into one unit that composites
+    //   with that blend against the backdrop → a layer whose paint carries the
+    //   Skia blend. `Normal` (byte 1) means ISOLATE-without-blend (a plain
+    //   layer); the wire never produces it on a container today (normal →
+    //   pass-through), so the explicit force-normal-isolation case is the
+    //   DEFERRED model-change follow-up — but the dispatch below handles it
+    //   correctly regardless (PassThrough → no layer; anything else → layer).
+    //   For a LEAF, a real node-level blend likewise isolates it as a unit
+    //   (leaf `Normal` → no layer; per-fill blends are already handled in B.3).
+    //
+    // INTERACTION: opacity < 1 AND a real blend ⇒ ONE combined layer carrying
+    // both the alpha and the blend on its paint (never two stacked layers).
+    //
+    // CONTAINER DEFINITION (cross-link — keep consistent): here "container" =
+    // a node WITH children (structural). The wire's container→pass-through
+    // blend mapping (`DeltaSerializerV2.coreBlendMode`) defines it by KIND
+    // (frame || section) instead. The two converge today (only frame/section
+    // hold children), but if a new container KIND is added it must be reflected
+    // in BOTH places — `coreBlendMode`'s kind list AND any kind-specific
+    // container logic here — or a "normal" container would isolate-instead-of-
+    // pass-through (or vice versa).
+    let is_container = !pass.pool.children_of(id).is_empty();
+    // GROUP OPACITY = isolation (SVG/CSS semantics: render the subtree to one offscreen
+    // layer, then composite it at the alpha). The layer can be safely ELIDED — folding
+    // the opacity per-drawable down the normal chain — only when the whole SUBTREE is a
+    // single drawable (`effective_drawables <= 1`). Counting DIRECT children was the #5
+    // bug: a lone child that is itself a multi-drawable sub-group leaked (its
+    // overlapping leaves each took the alpha independently → the overlap doubled).
+    let needs_alpha_layer =
+        is_container && s.opacity < 1.0 && effective_drawables(pass.pool, id) > 1;
+    // D4: PassThrough (container default) and Normal-on-a-LEAF need no blend
+    // layer; any other blend (a real blend on any kind, or an explicit Normal
+    // ISOLATION on a container — the deferred model-change follow-up) gets one.
+    let needs_blend_layer = !matches!(s.blend_mode, BlendMode::PassThrough | BlendMode::Normal);
+    let needs_group_layer = needs_alpha_layer || needs_blend_layer;
+    // When the group layer carries the opacity, it fades the FLATTENED result by the
+    // FULL ACCUMULATED opacity (`next_opacity` = ancestor × own, set on the layer
+    // below), so the body + children paint OPAQUE (1.0): overlapping children flatten
+    // correctly, AND a faded ANCESTOR reaches this layer instead of folding per-leaf
+    // into the children (the nested-group-opacity bleed). Without an alpha layer (a
+    // single drawable, no overlap) the normal chain folds `next_opacity` per drawable,
+    // which is exact for one drawable.
+    let body_opacity = if needs_alpha_layer { 1.0 } else { next_opacity };
+    let child_opacity = body_opacity;
+
+    // Whether THIS node's body draws: its world AABB (the local rect mapped
+    // through the composed matrix — rotation-exact), inflated by the shape's
+    // PAINTED reach (stroke outset + effect padding + arrowhead reach — the
+    // indexing twin uses the same `painted_outset`, see the module
+    // PAINTED-REACH CULL note), must intersect the tile.
+    // A NON-clipping frame still recurses even if its own body misses the
+    // tile — a child may land inside. Closed-interval overlap, NOT
+    // `Rect::intersects` (which is false for empty rects): a horizontal
+    // line/arrow legitimately has h = 0 (its transform box is the points'
+    // bbox), and the tile-INDEXING twin (`world_to_tiles`) DOES schedule a
+    // zero-extent AABB onto its tile — the cull must agree or the shape's
+    // stroke never paints. The outset is in local = world units (ancestor
+    // scale is 1 on the wire) and the reach is rotation-invariant (a uniform
+    // band), so inflating the mapped AABB is exact.
+    let reach = painted_outset(s);
+    let aabb = world_matrix
+        .map_rect(shape_rect(&eff))
+        .0
+        .with_outset((reach, reach));
+    let intersects = rects_touch(aabb, pass.tile_world);
+
+    let clips = matches!(s.kind, Kind::Frame) && s.clip_content;
+
+    // EARLY-OUT: a clipping frame whose mapped AABB misses the tile bounds its
+    // ENTIRE subtree (children are clipped to the body, which is a subset of
+    // the reach-inflated AABB; the frame's OWN stroke/shadow overhang is
+    // inside the inflation), so nothing inside can paint into this tile —
+    // skip the recursion.
+    if clips && !intersects {
+        return;
+    }
+
+    // Enter the node's coordinate space. The canvas already carries the tile
+    // transform (and the ancestors' matrices, concat'd by the recursion), so
+    // CONCAT — never set_matrix — preserves it.
+    canvas.save();
+    canvas.concat(&local);
+
+    // GROUP COMPOSITION LAYER (C.4 — D2/D4): pushed OUTSIDE the blur layer so a
+    // group's opacity/blend applies to the FINAL (already-blurred) result. One
+    // layer carries both the alpha and any real blend.
+    if needs_group_layer {
+        let mut layer_paint = Paint::default();
+        if needs_alpha_layer {
+            layer_paint.set_alpha_f(next_opacity.clamp(0.0, 1.0));
+        }
+        if needs_blend_layer {
+            // PassThrough/Normal are filtered out above; skia_blend maps the
+            // real blend. (Normal would map to SrcOver — a plain isolation
+            // layer — but the wire never reaches here with Normal today.)
+            layer_paint.set_blend_mode(skia_blend(s.blend_mode));
+        }
+        tracked_save_layer(canvas, &layer_paint);
+    }
+
+    // LAYER BLUR (C.1): one save_layer per visible blur effect, wrapping the
+    // node's WHOLE scope — shadows, body, AND children (see the module
+    // BLUR-CHILDREN DECISION note: PixiJS puts the filter on the root
+    // container which holds the child container, so children blur today).
+    // Pushed even when the body misses the tile — a child inside the tile
+    // must still paint blurred. NOT LOD-gated (blur ≠ shadow). Counted into the
+    // same per-frame save_layer tally as the D2/D4 layers (step 1b telemetry).
+    //
+    // FAST-MODE (B1, Penpot `skip_effects`): a layer blur's `save_layer` + Gaussian
+    // image filter is one of the heaviest per-frame costs, so it is SKIPPED while a
+    // pan/zoom/drag is in flight. `blur_layers` stays 0, so the matching `restore()`
+    // loop below pops nothing — the node paints sharp (un-blurred) for the brief
+    // motion window, then the settle re-bake restores the blur at full fidelity.
+    // EFFECT-LEAF CACHE eligibility — computed HERE (before the blur push) so a
+    // cached leaf SKIPS the live `push_layer_blurs`: its layer blur is now baked
+    // INTO the snapshot (`bake_effect_leaf`), so applying it live too would
+    // double-blur AND re-introduce the per-tile clipping (the rectangular-blob bug +
+    // the 3.3ms/tile flush). The full eligibility doc is on the blit below.
+    // NOTE: a cached snapshot IS used during fast-mode (no `!fast_mode` term). The
+    // snapshot is pre-baked (drop+inner shadows + layer blur baked in), so blitting
+    // it is ONE cheap texture draw — NOT the expensive live filter chain fast-mode
+    // exists to skip. Dropping it during a gesture only to re-show it at rest is what
+    // made effects FLICKER on every pan/zoom ("blur, no blur, blur"); keeping the
+    // cheap blit holds the effect steady through motion (a zoom blits the last-baked
+    // step stretched — slightly soft, never absent). Only an UNCACHED effect leaf
+    // (no snapshot — e.g. a frame WITH children) still drops live in fast-mode.
+    let effect_cached = intersects
+        && pass.show_shadows
+        && should_cache_effect_leaf(s, pass.pool, pass.modifiers)
+        && pass.effect_snapshots.effect_snapshot(id).is_some();
+
+    // A CACHED leaf skips the live blur (baked into its snapshot, blitted below).
+    // Otherwise apply it LIVE — INCLUDING in fast-mode. The tile bake writes the
+    // CACHE, so dropping the blur here bakes a blur-LESS tile that persists until the
+    // settle re-bake → the "blur, no blur" FLICKER on every pan/zoom. Penpot keeps
+    // cached tiles full-fidelity (it only drops effects on a transient target it
+    // never caches); we have no transient path, so the bake stays full-fidelity and
+    // motion-speed comes from the stale-blit + the per-frame tile-bake cap instead.
+    let blur_layers = if effect_cached {
+        0
+    } else {
+        push_layer_blurs(canvas, s)
+    };
+    bump_save_layer_count(blur_layers as u32);
+    crate::metrics::with_paint(|p| {
+        p.blur_layers = p.blur_layers.saturating_add(blur_layers as u32)
+    });
+    // METRICS (8d.1): the layer-blur `save_layer`s are NOT counted as effect
+    // re-bakes — `effect_rebakes` now counts actual snapshot bakes in the
+    // effect-leaf cache pre-pass (`engine::bake_effect_leaves`), and a layer blur
+    // wraps the node's whole scope live (it's not cached by the leaf path). The
+    // save-layer tally above still tracks the group-composition + blur layers.
+
+    // EFFECT-LEAF SNAPSHOT CACHE (8d.1): an eligible effect leaf with a baked
+    // snapshot this frame is BLITTED ONCE — drop shadows + body (fills/strokes) +
+    // inner shadows in a single image draw — instead of rebuilding the live filter
+    // chain in EVERY tile it touches. The blit replaces the whole drop→body→inner
+    // sequence below (and the separate inner-shadow pass after the child loop), so
+    // an `effect_cached` leaf skips them. A MISS (ineligible, over the 4096² cap,
+    // gesturing, or no pre-pass) leaves `effect_cached` false → the live path runs
+    // unchanged. The eligibility gate excludes containers/image/text/instance/slice
+    // and a gesturing leaf, so a cached leaf's body is exactly fills+strokes —
+    // matching what `bake_effect_leaf` reproduced.
+    // FAST-MODE (B1): a cached effect-leaf snapshot BAKES IN the drop + inner shadows
+    // (+ the layer blur), and blitting it is ONE texture draw — cheap enough to keep
+    // ON during a gesture. We deliberately DO blit it in fast-mode (the `!fast_mode`
+    // term was removed from `effect_cached` above): dropping the cheap cached effect
+    // only to re-show it at rest is exactly the per-motion FLICKER the user reported.
+    // Only an UNCACHED effect (no snapshot) still falls to the live path, which is
+    // gated below to fills/strokes only in fast-mode (the expensive filter stays off).
+
+    // BACKGROUND BLUR (C.6): a backdrop node's OWN body (fills/strokes/shadows)
+    // is NOT baked into any tile — it reads the composited backdrop beneath it,
+    // which a tile never holds, so it's painted in the SCREEN-SPACE
+    // `draw_backdrop_pass` after the blit (see effects.rs). Skipping the body here
+    // keeps the sharp (un-frosted) fill out of the tile texture. The node's clip +
+    // children walk still run below (a backdrop node may be a non-clipping frame
+    // with children — those are normal tile content). v1: backdrop nodes are
+    // typically leaf frosted panels, so the body is the whole node.
+    let is_backdrop = is_backdrop_node(s);
+
+    if intersects && !is_backdrop {
+        // PAINT BREAKDOWN: this node paints its body into this tile — tally its kind.
+        bump_paint_kind(&s.kind);
+        if matches!(s.kind, Kind::Slice) {
+            // SLICE (B.6): a dedicated marker pass INSTEAD of fills/strokes —
+            // the dashed outline is an internal painting rule (the wire sends
+            // no fills/strokes for slices; any that arrive are ignored). A
+            // slice paints no effects either — it's a marker.
+            draw_slice_marker(canvas, &eff, body_opacity, pass.screen_scale, !pass.fast_mode);
+        } else if effect_cached {
+            // CACHE HIT: one blit of the pre-baked shape+effects snapshot,
+            // positioned by the canvas's world matrix, with node opacity folded in.
+            // No live filter chain is built this tile (the whole win).
+            let snapshot = pass
+                .effect_snapshots
+                .effect_snapshot(id)
+                .expect("checked in effect_cached");
+            blit_effect_leaf(canvas, snapshot, s, &eff, body_opacity);
+        } else {
+            // Drop shadows UNDER the body (TS parity: shadow containers sit
+            // before the main graphics), LOD-gated. InnerShadow (C.2) and
+            // BackgroundBlur (C.6) are skipped inside.
+            // OPACITY: `body_opacity` — the ancestor accumulation WITHOUT this
+            // node's own factor when a D2 alpha layer is consuming it (the
+            // layer applies s.opacity once on the flattened result), else the
+            // full per-drawable chain (`next_opacity`).
+            // Drop shadows render in the bake REGARDLESS of fast-mode — a cached tile
+            // must be full-fidelity, else a gesture bakes a shadow-less tile that
+            // persists until settle (the flicker). Only `show_shadows` (LOD) gates it.
+            if pass.show_shadows {
+                draw_drop_shadows(canvas, s, &eff, body_opacity);
+            }
+            // IMAGE (C.5): an image node paints its decoded asset (or the gray
+            // placeholder when unregistered) UNDER its fills/strokes — TS
+            // parity: ImageLoader adds the sprite, then `drawFillsAndStrokes`
+            // paints over it. The asset resolves via `pass.images`; fit + mask
+            // + mipmaps live in `render/images.rs`.
+            if matches!(s.kind, Kind::Image) {
+                if let Some(image) = &s.image {
+                    draw_image(
+                        canvas,
+                        &eff,
+                        pass.images.image(image.asset_id),
+                        image.fit,
+                        s.corner_smoothing,
+                        body_opacity,
+                    );
+                    crate::metrics::with_paint(|p| {
+                        p.image_draws = p.image_draws.saturating_add(1)
+                    });
+                }
+            }
+            // INSTANCE (C.7, §14.5): an instance node paints its active variant's
+            // SNAPSHOT (rendered once to an offscreen surface in the render
+            // pre-pass) at the instance ORIGIN, at the variant's natural size —
+            // TS parity: InstanceRenderer puts a Sprite of the variant texture at
+            // the instance's childContainer (0,0). The snapshot resolves via
+            // `pass.instances`; a missing/unresolved variant paints nothing.
+            // An instance has no own fills/strokes/effects/children (a frame with
+            // the `instance` component carries none on the wire), so the fill/
+            // stroke passes below are no-ops and the child loop is empty.
+            if matches!(s.kind, Kind::Instance) {
+                if let Some(variant) = s.instance_variant {
+                    draw_instance(canvas, pass.instances.variant_snapshot(variant), body_opacity);
+                }
+            }
+            draw_shape_fills(
+                canvas,
+                s,
+                &eff,
+                body_opacity,
+                pass.flatten_gradients,
+                // FAST-MODE (B1): edge AA off while moving (Penpot `antialias =
+                // !fast_mode`); on at rest so goldens stay byte-identical.
+                !pass.fast_mode,
+                pass.path_simplify_area,
+            );
+            // TEXT (B.1): blit the node's already-laid-out paragraphs. The
+            // EXPENSIVE layout ran ONCE in the render pre-pass and is cached by
+            // node id; `paint_text` only calls `paragraph.paint()`, clipped to
+            // this tile by the canvas — it does NO layout (the speed mechanism).
+            // A miss (not yet laid out / greeked this frame) paints nothing.
+            // Drawn in node-local space, like fills (the world matrix is on the
+            // canvas). `v_offset` is the vertical-align shift — 0.0 in B.1
+            // (B.7 fills it). Painted AFTER fills so a text node's fill (e.g. a
+            // highlight) sits under the glyphs.
+            if matches!(s.kind, Kind::Text) {
+                // Text always renders real glyphs at every zoom — there is NO
+                // greek-bar fallback (it read as an ugly solid box; reference
+                // renderers keep real text instead) and NO sub-pixel LOD cull. At
+                // extreme zoom-out a glyph just collapses into a cheap sub-pixel
+                // smudge (Skia clips it) — never a box. A cache miss (text not laid
+                // out yet) simply paints nothing.
+                if let Some(cached) = pass.text_layout.layout(id) {
+                    // Vertical-align shift (B.7) — CHEAP, computed here per frame,
+                    // NO layout (reads the cached `total_height`). Only a FIXED box
+                    // has slack to distribute; auto modes hug content so the box
+                    // height tracks the text and vertical-align is a no-op (Figma
+                    // semantics). Clamp to >= 0 so overflowing text never shifts up.
+                    // Use the EFFECTIVE box height (`eff.h`, modifier-aware) — the
+                    // same height the cached layout keyed on — so centering tracks a
+                    // live resize gesture instead of lagging on the committed `s.h`.
+                    // At rest `eff.h == s.h`, so goldens are unchanged.
+                    let v_offset = match s.text.as_ref().map(|t| t.auto_resize) {
+                        Some(AutoResize::Fixed) => {
+                            match s.text.as_ref().map(|t| t.vertical_align).unwrap_or_default() {
+                                VerticalAlign::Top => 0.0,
+                                VerticalAlign::Middle => {
+                                    ((eff.h - cached.total_height) / 2.0).max(0.0)
+                                }
+                                VerticalAlign::Bottom => (eff.h - cached.total_height).max(0.0),
+                            }
+                        }
+                        _ => 0.0,
+                    };
+                    // TEXT DROP SHADOW (B.9): a text node's `silhouette` is None,
+                    // so `draw_drop_shadows` (above) casts nothing for it — the
+                    // shadow of TEXT is the shadow of its GLYPHS. `paint_text_shadows`
+                    // re-paints the cached paragraphs through a `drop_shadow_only`
+                    // image-filter layer so the blurred + offset glyph silhouette
+                    // lands UNDER the fill/stroke glyphs. LOD-gated like every
+                    // other drop shadow (`show_shadows`). Renders in fast-mode too —
+                    // a cached tile must carry it (no flicker on motion).
+                    if pass.show_shadows {
+                        paint_text_shadows(
+                            canvas,
+                            cached,
+                            0.0,
+                            0.0,
+                            v_offset,
+                            &s.effects,
+                            body_opacity,
+                        );
+                    }
+                    paint_text(canvas, pass.fonts, cached, 0.0, 0.0, v_offset);
+                }
+            }
+            // Strokes after fills (TS parity — see the module PAINT SCOPE
+            // note), and BEFORE the frame clip below: a frame's own stroke
+            // straddles its outline, so clipping it to its own bounds would
+            // halve it.
+            // FAST-MODE (B1): stroke edge AA off while moving (matches the fill pass).
+            draw_shape_strokes(canvas, s, &eff, body_opacity, pass.flatten_gradients, !pass.fast_mode);
+        }
+    }
+
+    // Frame clip: pushed inside this node's matrix scope, so it rotates WITH
+    // the frame and bounds the subtree (popped by the restore below).
+    //
+    // C.3 (re-baseline, matrix §5 "clip Figma-correct: z promieniami/squircle"):
+    // route the clip through the SAME `geometry::silhouette` the fills use,
+    // instead of a bare `clip_rrect`/`clip_rect`. This fixes today's TS bug
+    // where `ClipRegion` masks the child container with a SHARP rect
+    // (`traits/ClipRegion.ts:25` is `rect(0,0,w,h)` — radii ignored), AND adds
+    // squircle clipping that `clip_rrect` could never express (it has no
+    // cornerSmoothing channel). The silhouette reads the gesture-effective
+    // `eff` (live size during a resize) and already applies the Figma per-edge
+    // corner clamp. For a radius-0 frame `silhouette` returns a plain rect path
+    // — `clip_path` over a rect path is equivalent to `clip_rect`, so radius-0
+    // clipping (the tile_paint golden's frame) stays binary-identical. AA on
+    // the clip matches today's PixiJS mask (anti-aliased fill).
+    if clips {
+        if let Some(path) = silhouette(s, &eff) {
+            canvas.clip_path(&path, skia_safe::ClipOp::Intersect, true);
+            crate::metrics::with_paint(|p| p.clips = p.clips.saturating_add(1));
+        }
+    }
+
+    for &child in pass.pool.children_of(id) {
+        // TILE-LOCAL PRUNE (C.8): skip a child subtree that contains no candidate
+        // for this tile. `relevant` = candidates ∪ their ancestors, so a child in
+        // `relevant` is either a candidate (its own body may be in the tile) or an
+        // ancestor of one (must be walked so its clip/matrix reach the candidate).
+        // A child NOT in `relevant` has no descendant touching this tile — pruning
+        // it is exact, never a missed paint. `None` (snapshots / tests) walks all.
+        if let Some(relevant) = pass.relevant {
+            if !relevant.contains(&child) {
+                continue;
+            }
+        }
+        // SUB-PIXEL LEAF SKIP (8c.2 — geometry LOD): drop a LEAF child whose
+        // painted device footprint is below one device pixel at the current
+        // scale·dpr. Skipped BEFORE descending, so the child is never visited
+        // (paint_walk_nodes drops too). Leaf-only — a sub-pixel container may
+        // hold larger descendants, so `is_subpixel_leaf` returns false for it and
+        // the recursion proceeds. Per-frame + scale-driven ⇒ the leaf paints
+        // again on zoom-in. See the module SUB-PIXEL NODE SKIP note.
+        if let Some(child_shape) = pass.pool.get(child) {
+            if is_subpixel_leaf(child_shape, pass.pool, pass.factor) {
+                continue;
+            }
+        }
+        // `child_opacity` == `body_opacity`: when a D2 alpha layer wraps this
+        // subtree, children paint at the ancestor opacity (the layer applies
+        // s.opacity once on the flattened group), so overlapping children no
+        // longer multiply their alphas independently — that's the flatten.
+        paint_subtree(canvas, pass, child, &world_matrix, child_opacity);
+    }
+
+    // INNER SHADOWS (C.2): OVER the body AND over the children — TS parity:
+    // applyEffects.ts APPENDS each innerShadow container via addChild, so it
+    // lands after the graphics AND after ClipRegion's childContainer (a
+    // frame's children) — see the effects.rs EFFECT ORDER note. Still inside
+    // this node's matrix scope (local space) and inside any clip pushed above,
+    // so the SrcIn-clipped shadow can't escape the silhouette. LOD-gated on the
+    // same `show_shadows` flag as drops (inner shadows are shadows — matrix:
+    // "drop/inner znikają, blur zostaje"). Painted only when this node's own
+    // body is in the tile (`intersects`) — the inner shadow is the shape's own
+    // silhouette, never a child's. A non-slice kind only (slices are markers).
+    // SKIPPED when `effect_cached` — the blit above already baked this leaf's
+    // inner shadows OVER its body (a leaf has no children, so there's nothing
+    // between the body and the inner shadow that the snapshot misses).
+    // Renders in fast-mode too — a cached tile must carry its inner shadow.
+    if intersects
+        && pass.show_shadows
+        && !effect_cached
+        && !is_backdrop
+        && !matches!(s.kind, Kind::Slice)
+    {
+        draw_inner_shadows(canvas, s, &eff, body_opacity);
+    }
+
+    // Pop the blur layers (each restore composites one blurred layer), then the
+    // group composition layer (D2/D4 — composites the flattened/blended unit),
+    // then the node's matrix/clip scope.
+    for _ in 0..blur_layers {
+        canvas.restore();
+    }
+    if needs_group_layer {
+        canvas.restore();
+    }
+    canvas.restore();
+}

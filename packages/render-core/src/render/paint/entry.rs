@@ -1,0 +1,191 @@
+//! Tile-paint + variant-snapshot entry points: build the `PaintPass`, set up the
+//! world→tile-device transform (or the snapshot base matrix), and drive the
+//! roots→children walk.
+
+use std::collections::HashSet;
+
+use skia_safe::{Canvas, Color, Matrix, Rect};
+
+use crate::render::effect_cache::EffectSnapshotProvider;
+use crate::render::images::ImageProvider;
+use crate::render::instances::InstanceProvider;
+use crate::render::lod::{path_simplify_threshold, LodFlags};
+use crate::render::text::TextLayoutProvider;
+use crate::render::viewport::Viewport;
+use crate::scene::modifiers::Modifiers;
+use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+use crate::text::fonts::FontStore;
+use crate::tiles::grid::{Tile, TILE_SIZE};
+
+use super::cull::{is_subpixel_leaf, tile_world_rect};
+use super::walk::paint_subtree;
+use super::PaintPass;
+
+/// Paint one tile of the scene into `canvas`.
+///
+/// Clears the tile to transparent, sets up the world→tile-device transform
+/// (`translate(-tile_origin) ∘ scale(scale·dpr)`, NO pan), then walks the pool
+/// roots→children DFS painting each shape's fill list — composing each shape's
+/// WORLD matrix hierarchically (D10) from its ancestors' local matrices + the
+/// `modifiers` drag overlay — gated by mapped-AABB intersection with the tile
+/// and honoring frame `clip_content`. The LOD flags (`solid_fills`,
+/// `show_shadows`, greeking) are HELD — computed once per frame in `render()`
+/// with hysteresis (matrix §14 — Rust-owned) and threaded in via `lod`, so a
+/// scale jittering at a threshold doesn't flip them per frame.
+///
+/// TILE-LOCAL WALK (C.8): `relevant` is the prune set (`grid.ids_in(tile)` ∪
+/// ancestors — see `relevant_ids_for_tile`); the DFS only descends into subtrees
+/// containing a candidate, so per-tile cost stops scaling with total scene size.
+/// `None` walks the full pool (the pre-C.8 behavior; used by the unit tests,
+/// which have no grid). The per-node DRAW gate (reach-inflated AABB ∩ tile) is
+/// unchanged, so pruning is a pure optimization — same pixels, fewer visits.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_tile(
+    canvas: &Canvas,
+    tile: Tile,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    viewport: &Viewport,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
+    effect_snapshots: &dyn EffectSnapshotProvider,
+    lod: LodFlags,
+    fast_mode: bool,
+    relevant: Option<&HashSet<u32>>,
+) {
+    let factor = viewport.factor();
+    let (col, row) = tile;
+
+    // A fresh tile cell starts fully transparent so the compose blit composites
+    // it over whatever is already on screen.
+    canvas.clear(Color::TRANSPARENT);
+
+    canvas.save();
+    // Map world → this tile's device cell. (No pan — see module note.)
+    canvas.translate((-(col as f32) * TILE_SIZE, -(row as f32) * TILE_SIZE));
+    canvas.scale((factor, factor));
+
+    let pass = PaintPass {
+        pool,
+        modifiers,
+        tile_world: tile_world_rect(tile, factor),
+        factor,
+        // HELD LOD flags (computed once per frame in `render()` WITH hysteresis,
+        // see render/lod.rs). The held flags replace the old raw per-tile
+        // `scale </>= threshold` checks so a flag flip is stable across the
+        // dead-band (no gradient↔solid / shadow on↔off / glyphs↔bar thrash).
+        flatten_gradients: lod.solid_fills,
+        // Drop/inner shadows draw when the held flag is on, off below. Layer blur
+        // is NOT gated (changes the shape's own appearance — TS parity).
+        show_shadows: lod.show_shadows,
+        screen_scale: viewport.scale,
+        images,
+        instances,
+        relevant,
+        fonts,
+        text_layout,
+        // PATH GEOMETRY LOD (8c.3): derive the world-space doubled-area threshold
+        // from the held `simplify_paths` flag + this frame's device factor. 0.0
+        // when the flag is off (normal/golden zoom) → the fill silhouette draws
+        // the full path. A snapshot bake passes `factor = bake_factor` (full
+        // detail), so its variants never simplify.
+        path_simplify_area: path_simplify_threshold(lod, factor),
+        // EFFECT-LEAF SNAPSHOT CACHE (8d.1): the per-frame baked-snapshot provider.
+        effect_snapshots,
+        // INTERACTION FAST-MODE (B1): threaded from `render()` — true ONLY while a
+        // pan/zoom/drag is in flight, so this tile's raster skips shadows/blur/AA.
+        fast_mode,
+    };
+
+    let identity = Matrix::new_identity();
+    for &root in pool.children_of(ROOT_PARENT) {
+        // TILE-LOCAL PRUNE (C.8): skip a root subtree with no candidate inside it
+        // (mirrors the per-child prune in `paint_subtree`). `None` walks all roots.
+        if let Some(relevant) = relevant {
+            if !relevant.contains(&root) {
+                continue;
+            }
+        }
+        // SUB-PIXEL LEAF SKIP (8c.2) — mirrors the per-child prune in
+        // `paint_subtree`: a root-level leaf below one device pixel is dropped
+        // before it's visited.
+        if let Some(root_shape) = pool.get(root) {
+            if is_subpixel_leaf(root_shape, pool, factor) {
+                continue;
+            }
+        }
+        paint_subtree(canvas, &pass, root, &identity, 1.0);
+    }
+
+    canvas.restore();
+}
+
+/// Render ONE variant subtree into `canvas` for an instance snapshot (C.7,
+/// §14.5). CTX-AGNOSTIC: the caller provides the canvas (a GPU offscreen surface
+/// in `wasm_api`, a raster surface in tests), so this never touches the GPU
+/// context — the snapshot cache + surface allocation live in `wasm_api`.
+///
+/// The variant's body is rendered at the surface ORIGIN: `snapshot_base_matrix`
+/// cancels the variant's stored `(x, y)` and applies the bake `factor`, so the
+/// variant occupies `(0, 0, w·factor, h·factor)` in surface space and its
+/// descendants ride along. The walk reuses the SAME `paint_subtree` as a tile
+/// paint, so nested fills/strokes/effects/clips/images all render correctly.
+///
+/// NESTED INSTANCES (v1 limitation): an instance INSIDE the variant subtree
+/// gets an `EmptyInstanceProvider` here, so it snapshots nothing — instance-of-
+/// instance nesting isn't supported in v1 (it would need a recursive snapshot
+/// pre-pass; deferred). Nested IMAGES render normally via the passed `images`.
+/// NO LOD / pan: a snapshot is the variant's full content at bake scale.
+#[allow(clippy::too_many_arguments)]
+pub fn snapshot_variant(
+    canvas: &Canvas,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    fonts: &FontStore,
+    variant_id: u32,
+    variant_x: f32,
+    variant_y: f32,
+    factor: f32,
+) {
+    canvas.clear(Color::TRANSPARENT);
+    let pass = PaintPass {
+        pool,
+        modifiers,
+        // A snapshot has no tile cell — the variant's whole content is wanted,
+        // so the cull rect spans everything.
+        tile_world: Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX),
+        // A snapshot bakes the variant at full detail; the bake `factor` keeps
+        // every variant element above 1 px, so the sub-pixel skip is inert here
+        // (and stays scale-correct rather than disabled).
+        factor,
+        // A snapshot bakes the variant's full detail (no LOD flatten/skip): it's
+        // a fixed-resolution intermediate, not a zoom-dependent tile.
+        flatten_gradients: false,
+        show_shadows: true,
+        screen_scale: 1.0,
+        images,
+        instances: &crate::render::instances::EmptyInstanceProvider,
+        // A snapshot wants the WHOLE variant subtree (no tile prune).
+        relevant: None,
+        fonts,
+        // Text inside an instance snapshot is deferred (v1 limitation, mirrors
+        // nested instances) — an empty provider so any variant text paints
+        // nothing rather than reaching into the live node's layout cache.
+        text_layout: &crate::render::text::EmptyTextLayoutProvider,
+        // A snapshot bakes the variant's full path detail (no geometry LOD) —
+        // 0.0 is the identity threshold (8c.3).
+        path_simplify_area: 0.0,
+        // A variant snapshot bakes the variant's full content directly (no nested
+        // effect-leaf cache) — an empty provider so every effect leaf inside the
+        // variant paints live into the snapshot.
+        effect_snapshots: &crate::render::effect_cache::EmptyEffectSnapshotProvider,
+        // A snapshot IS the crisp result a settled tile blits — always full fidelity
+        // (shadows / blur / AA on), never the fast-mode path.
+        fast_mode: false,
+    };
+    let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
+    paint_subtree(canvas, &pass, variant_id, &base, 1.0);
+}
