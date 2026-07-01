@@ -1,8 +1,10 @@
 use skia_safe::Surface;
 use crate::render::effects::painted_outset;
+use crate::render::text::text_extent_height;
+use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{Affine, local_affine};
 use crate::tiles::grid::{Bounds, Tile, bounds_overlap, tile_baked_world_rect, world_to_tiles};
-use super::RenderState;
+use super::{RenderState, RetainedTile};
 use super::tile_space::{clamped_bake_scale, tile_on_screen};
 
 /// Drop a tile's cached texture plus its companion bake-factor / content-version
@@ -124,6 +126,29 @@ pub(super) fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32
 /// (This replaced the old O(scene) timesliced grid reindex — the 300–566 ms zoom
 /// stall — with a scalar bump + a fresh schedule.)
 pub(super) fn start_settle_retile(state: &mut RenderState) {
+    // RETAIN the OUTGOING band as a previous generation so the settle re-bake never
+    // blanks (coverage-aware retain — Chromium `cc`'s model, one generation deep).
+    // Snapshot each on-screen cached tile BEFORE the bump: Skia copy-on-write keeps
+    // the pre-overwrite pixels on a distinct texture at ZERO FBO allocs (the live
+    // surface is still overwritten in place by the new-factor bake, fast). Bounded to
+    // ONE generation — clear the prior one first. `blit_visible` draws these UNDER the
+    // fresh tiles; the per-frame coverage-drain drops each once covered.
+    state.retained_prev.clear();
+    let vp = state.viewport; // already the NEW live scale (the settle just fired)
+    let outgoing: Vec<(Tile, f32)> = state
+        .bake_factors
+        .iter()
+        .filter(|(&tile, &bf)| tile_on_screen(tile, bf, &vp))
+        .map(|(&tile, &bf)| (tile, bf))
+        .collect();
+    for (tile, factor) in outgoing {
+        if let Some(surface) = state.textures.get_mut(tile) {
+            state
+                .retained_prev
+                .insert(tile, RetainedTile { image: surface.image_snapshot(), factor });
+        }
+    }
+
     // B3: clamp to the giant-tile floor so an extreme zoom-out bakes bounded-coverage
     // tiles (the blit stretches them down) instead of scene-spanning monsters.
     state.bake_scale = clamped_bake_scale(state.viewport.scale, state.viewport.dpr);
@@ -172,8 +197,19 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
         };
         let eff = state.modifiers.effective_local(shape);
         let world = parent_affine.concat(&local_affine(shape, &eff));
+        // A TEXT node's glyphs can extend BELOW its box (content taller than the fixed
+        // height): the AABB must cover the laid-out glyph extent (`total_height`), not
+        // just the box, or the tiles below the box exclude the node → the paint walk
+        // prunes it there → the overflow is ragged-cut. `text_extent_height` falls back
+        // to the box height when the layout isn't cached yet (first frame); the text
+        // pre-pass re-derives this node's range once it lays out (see `layout_text_nodes`).
+        let aabb_h = if matches!(shape.kind, Kind::Text) {
+            text_extent_height(eff.h, state.text_layout.get(&id).map(|c| c.total_height))
+        } else {
+            eff.h
+        };
         let aabb = world
-            .map_rect_aabb(eff.w, eff.h)
+            .map_rect_aabb(eff.w, aabb_h)
             .outset(painted_outset(shape));
 
         for &child in state.pool.children_of(id) {

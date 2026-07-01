@@ -3,7 +3,7 @@
 //! clipping, the tile-local prune + sub-pixel skip. The hot core of the tile
 //! raster; never inlined (large recursive fn).
 
-use skia_safe::{Canvas, Matrix, Paint};
+use skia_safe::{Canvas, Matrix, Paint, Rect};
 
 use crate::render::effect_cache::{blit_effect_leaf, should_cache_effect_leaf};
 use crate::render::effects::{
@@ -14,12 +14,12 @@ use crate::render::images::draw_image;
 use crate::render::instances::draw_instance;
 use crate::render::paints::skia_blend;
 use crate::render::strokes::draw_shape_strokes;
-use crate::render::text::{paint_text, paint_text_shadows};
+use crate::render::text::{paint_text, paint_text_shadows, text_extent_height};
 use crate::render::transform::local_matrix;
 use crate::scene::paint_data::{AutoResize, BlendMode, VerticalAlign};
 use crate::scene::shape::Kind;
 
-use super::cull::{is_subpixel_leaf, rects_touch, shape_rect};
+use super::cull::{is_subpixel_leaf, rects_touch};
 use super::fills::draw_shape_fills;
 use super::group::effective_drawables;
 use super::slice::draw_slice_marker;
@@ -150,8 +150,17 @@ pub(super) fn paint_subtree(
     // scale is 1 on the wire) and the reach is rotation-invariant (a uniform
     // band), so inflating the mapped AABB is exact.
     let reach = painted_outset(s);
+    // Text can overflow its box DOWNWARD (content taller than the fixed height); cull
+    // by the glyph extent (`total_height`) so an overflowing paragraph isn't pruned in
+    // the tiles BELOW its box (→ the ragged bottom-cut). Non-text keeps the box height
+    // and skips the cache lookup. Matches the tile-INDEXING twin (`update_subtree_tiles`).
+    let cull_h = if matches!(s.kind, Kind::Text) {
+        text_extent_height(eff.h, pass.text_layout.layout(id).map(|c| c.total_height))
+    } else {
+        eff.h
+    };
     let aabb = world_matrix
-        .map_rect(shape_rect(&eff))
+        .map_rect(Rect::from_wh(eff.w, cull_h))
         .0
         .with_outset((reach, reach));
     let intersects = rects_touch(aabb, pass.tile_world);

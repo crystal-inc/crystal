@@ -875,3 +875,18 @@ use crate::text::fonts::FontStore;
         let families: Vec<&str> = fams.iter().collect();
         assert_eq!(families.first(), Some(&"4-700-italic"));
     }
+
+    /// A text node whose glyphs overflow its box must be indexed / culled by the GLYPH
+    /// extent (`total_height`), not the box height, so the tiles BELOW the box still
+    /// include it — the fix for the "bottom half of a line ragged-cut, worse at higher
+    /// zoom" bug (the paint walk was pruning the overflow in those tiles).
+    #[test]
+    fn text_extent_height_covers_glyph_overflow() {
+        // No cached layout yet (first frame before the pre-pass) → the box height.
+        assert_eq!(text_extent_height(80.0, None), 80.0);
+        // Content SHORTER than the box → the box height (the node still owns its box).
+        assert_eq!(text_extent_height(80.0, Some(60.0)), 80.0);
+        // Content TALLER than the box (e.g. 3-4 lines in an 80px box) → the glyph
+        // extent, so the overflow tiles cover the node instead of pruning it.
+        assert_eq!(text_extent_height(80.0, Some(126.0)), 126.0);
+    }

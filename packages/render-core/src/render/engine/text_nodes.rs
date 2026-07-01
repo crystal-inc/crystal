@@ -3,6 +3,7 @@ use crate::scene::paint_data::{AutoResize, Paint as PaintData, VerticalAlign};
 use crate::text::fonts::measure_label_width;
 use crate::tiles::grid::{Bounds, tile_baked_world_rect};
 use super::tile_space::visible_interest_rects;
+use super::tiles::update_subtree_tiles;
 use super::RenderState;
 
 /// TEXT-LAYOUT PRE-PASS (B.1) — the SPEED MECHANISM. Walk the pool for
@@ -136,6 +137,13 @@ pub(super) fn layout_text_nodes(state: &mut RenderState) {
     // it never holds shaped text for shapes it isn't painting).
     state.text_layout.retain(|id, _| visible.contains(id));
 
+    // Text nodes whose laid-out glyphs OVERFLOW their box (`total_height > box_h`) need
+    // their grid tile-range re-derived to cover the overflow — the range built by
+    // `update_subtree_tiles` used the box (the layout didn't exist yet), so the tiles
+    // BELOW the box exclude the node and the paint walk prunes it there → the bottom of
+    // the text ragged-cuts. Collected here, re-indexed AFTER the layout loop (below) —
+    // before this frame's schedule is built, so the overflow tiles bake this frame.
+    let mut reindex_overflow: Vec<u32> = Vec::new();
     for (id, version, box_w, box_h, stroke) in jobs {
         // Skip a fresh, same-box entry — the cache is hot for this node. Height is
         // part of the key so resizing a truncated box re-fits the ellipsis.
@@ -154,7 +162,17 @@ pub(super) fn layout_text_nodes(state: &mut RenderState) {
         // INSTRUMENTATION: count only nodes that reach the actual layout (cache-miss).
         crate::metrics::bump_text_laid_out();
         let cached = layout_text(&state.fonts, text, box_w, box_h, version, stroke);
+        let overflows = cached.total_height > box_h;
         state.text_layout.insert(id, cached);
+        if overflows {
+            reindex_overflow.push(id);
+        }
+    }
+    // Re-derive the grid range for any overflowing text NOW (layout is cached, so
+    // `update_subtree_tiles` reads the glyph extent via `text_extent_height`), before
+    // the schedule is built — so the overflow tiles are scheduled + painted this frame.
+    for id in reindex_overflow {
+        update_subtree_tiles(state, id);
     }
 }
 

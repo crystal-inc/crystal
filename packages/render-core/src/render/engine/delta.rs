@@ -97,6 +97,10 @@ impl RenderState {
             self.textures.clear();
             self.bake_factors.clear();
             self.tile_content_versions.clear();
+            // Drop any retained previous-generation snapshots too — they belong to the
+            // OLD page; keeping them would let the settle under-layer ghost the previous
+            // scene until the coverage-drain caught up.
+            self.retained_prev.clear();
             // A BULK rebuilds the whole grid NOW at the live scale, so anchor the
             // bake space to it (set BEFORE reindex_grid → update_subtree_tiles reads
             // it) and sync the debounce state so the settle reindex doesn't redo it.

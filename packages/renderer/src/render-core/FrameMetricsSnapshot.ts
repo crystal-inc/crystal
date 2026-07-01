@@ -256,6 +256,14 @@ export interface FrameMetricsSnapshot {
    * that the text cost is unconditional, not proportional to real layout work.
    */
   textNodesLaidOut: number;
+  /**
+   * Previous-generation tile snapshots still live at frame end — the coverage-aware
+   * retain under-layer that bridges the zoom-settle so the periphery never blanks.
+   * > 0 during a settle = the retain is active + covering; 0 while
+   * {@link blankVisibleTiles} > 0 = it isn't populating (settle path not firing, or a
+   * stale wasm without this code).
+   */
+  retainedTiles: number;
 }
 
 /**
@@ -273,7 +281,7 @@ export interface FrameMetricsSnapshot {
  * at the END so pre-existing offsets stay put. NOT versioned (fixed layout); the
  * length check below is the drift guard.
  */
-export const FRAME_METRICS_BYTES = 312;
+export const FRAME_METRICS_BYTES = 316;
 
 /**
  * Layout size through the paint-breakdown block (offset 304). The text pre-pass
@@ -282,6 +290,13 @@ export const FRAME_METRICS_BYTES = 312;
  * readback) — `textNodesScanned` / `textNodesLaidOut` default to 0.
  */
 export const FRAME_METRICS_PAINT_BYTES = 304;
+
+/**
+ * Layout size through the text pre-pass block (offset 312). `retainedTiles` (offset
+ * >= 312) is read only when present, so this reader stays compatible with a wasm
+ * built before it existed (312-byte readback) — `retainedTiles` defaults to 0.
+ */
+export const FRAME_METRICS_TEXT_BYTES = 312;
 
 /**
  * The phantom-pixel-counters layout size (through `phantomChecked`). `phantomUs`
@@ -417,7 +432,8 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
   const hasPhantomDiag = buf.byteLength >= FRAME_METRICS_PHANTOM_BYTES;
   const hasPhantomUs = buf.byteLength >= FRAME_METRICS_PHANTOM_US_BYTES;
   const hasPaint = buf.byteLength >= FRAME_METRICS_PAINT_BYTES;
-  const hasTextInstr = buf.byteLength >= FRAME_METRICS_BYTES;
+  const hasTextInstr = buf.byteLength >= FRAME_METRICS_TEXT_BYTES;
+  const hasRetain = buf.byteLength >= FRAME_METRICS_BYTES;
   return {
     frameType: view.getUint32(0, true),
     tilesPainted: view.getUint32(4, true),
@@ -471,6 +487,7 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     paint: hasPaint ? readPaintBreakdown(view) : { ...PAINT_BREAKDOWN_ZERO },
     textNodesScanned: hasTextInstr ? view.getUint32(304, true) : 0,
     textNodesLaidOut: hasTextInstr ? view.getUint32(308, true) : 0,
+    retainedTiles: hasRetain ? view.getUint32(312, true) : 0,
   };
 }
 

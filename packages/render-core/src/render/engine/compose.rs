@@ -328,6 +328,7 @@ fn blit_visible(state: &mut RenderState) {
         screen,
         textures,
         background,
+        retained_prev,
         ..
     } = &mut *state;
     let canvas = screen.canvas();
@@ -340,6 +341,22 @@ fn blit_visible(state: &mut RenderState) {
     // guarantees the cached tiles tile the screen edge-to-edge — a stretched set
     // can under-cover when zooming out — so the edge-to-edge fill is mandatory).
     paint_background(canvas, background, &vp);
+
+    // RETAIN UNDER-LAYER (coverage-aware retain). Draw the PREVIOUS generation's tile
+    // snapshots (taken at the settle bump) UNDER the fresh tiles, stretched to the
+    // current viewport by the SAME projection. The fresh current-factor tiles
+    // over-paint them where baked; they only show through the gap the >48-cap re-bake
+    // hasn't filled yet, so the periphery is never blank during a settle — it just
+    // sharpens. EMPTY at rest, so a static (golden) frame skips this entirely. The
+    // per-frame coverage-drain (frame.rs) drops each once a current-factor tile covers
+    // its region.
+    for (tile, rt) in retained_prev.iter() {
+        let dest = tile_device_rect(*tile, rt.factor, &vp);
+        if dest.right <= 0.0 || dest.bottom <= 0.0 || dest.left >= screen_w || dest.top >= screen_h {
+            continue;
+        }
+        canvas.draw_image_rect_with_sampling_options(&rt.image, None, dest, sampling, &Paint::default());
+    }
 
     for (tile, bf) in staged {
         if bf <= 0.0 {

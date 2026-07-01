@@ -32,6 +32,7 @@ function buildBuffer(
   tail2U32: readonly number[],
   paintU32: readonly number[],
   textInstrU32: readonly number[],
+  retainedU32: readonly number[],
 ): ArrayBuffer {
   expect(leadingU32.length).toBe(15);
   expect(f64.length).toBe(6);
@@ -43,6 +44,7 @@ function buildBuffer(
   // 11 per-kind + 9 per-op paint-breakdown counters.
   expect(paintU32.length).toBe(20);
   expect(textInstrU32.length).toBe(2);
+  expect(retainedU32.length).toBe(1);
   const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
   const view = new DataView(buf);
   let o = 0;
@@ -60,7 +62,7 @@ function buildBuffer(
   }
   view.setFloat64(o, snapshotEst, true);
   o += 8;
-  for (const v of [...tailU32, ...tail2U32, ...paintU32, ...textInstrU32]) {
+  for (const v of [...tailU32, ...tail2U32, ...paintU32, ...textInstrU32, ...retainedU32]) {
     view.setUint32(o, v, true);
     o += 4;
   }
@@ -90,6 +92,8 @@ describe('parseFrameMetrics', () => {
       [401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420],
       // textNodesScanned / textNodesLaidOut — distinct so a transposed pair is caught.
       [501, 502],
+      // retainedTiles.
+      [503],
     );
 
     const snap = parseFrameMetrics(buf);
@@ -167,6 +171,7 @@ describe('parseFrameMetrics', () => {
       },
       textNodesScanned: 501,
       textNodesLaidOut: 502,
+      retainedTiles: 503,
     };
     expect(snap).toEqual(expected);
   });
@@ -184,6 +189,7 @@ describe('parseFrameMetrics', () => {
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       [0, 0],
+      [0],
     );
     expect(parseFrameMetrics(buf).vramResourceBytes).toBe(fiveGiB);
   });

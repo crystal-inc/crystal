@@ -599,7 +599,8 @@ pub extern "C" fn saved_layer_count() -> u32 {
 //   ───
 //   304  u32   text_nodes_scanned      (text nodes the layout pre-pass iterated — the O(N) driver)
 //   308  u32   text_nodes_laid_out     (of those, actually re-laid-out; scanned >> laid_out = pure scan)
-//   312  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
+//   312  u32   retained_tiles          (previous-gen snapshots live at frame end — the settle retain under-layer)
+//   316  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
 
 /// Fixed serialized size of the `read_frame_metrics` buffer (see the layout
 /// table above). 15 leading `u32` (the FrameMetrics-derived block +
@@ -613,7 +614,7 @@ pub extern "C" fn saved_layer_count() -> u32 {
 /// ⇒ 220, then 1 `u32` `phantom_us` (the probe's own timing pass) ⇒ 224, then the
 /// 20 `u32` paint-breakdown counters (11 per-kind + 9 per-op draw tally) ⇒ 304.
 /// Every addition is appended at the END so pre-existing offsets stay put.
-const FRAME_METRICS_BYTES: usize = 312;
+const FRAME_METRICS_BYTES: usize = 316;
 
 /// Static return buffer for `read_frame_metrics`. Safe because the core is
 /// single-threaded (one main thread, one render): JS reads the bytes
@@ -764,6 +765,10 @@ pub extern "C" fn read_frame_metrics() -> *const u8 {
     // every pre-existing offset stays put. From `m` (FrameMetrics).
     put_u32(buf, m.text_nodes_scanned);
     put_u32(buf, m.text_nodes_laid_out);
+    // RETAIN INSTRUMENTATION (coverage-aware retain), appended at END so every
+    // pre-existing offset stays put. Retained previous-generation snapshots live at
+    // frame end — > 0 during a settle = the under-layer is active + covering.
+    put_u32(buf, m.retained_tiles);
     debug_assert_eq!(o, FRAME_METRICS_BYTES);
 
     // SAFETY: single-threaded; the static outlives the call, JS reads

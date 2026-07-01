@@ -220,6 +220,12 @@ pub struct FrameMetrics {
     /// overhead — the pre-pass paying O(all text) to lay out O(0). The direct proof
     /// for the "text cost is unconditional, not proportional to work" diagnosis.
     pub text_nodes_laid_out: u32,
+    /// RETAIN INSTRUMENTATION (coverage-aware retain). Previous-generation tile
+    /// snapshots still live at frame end — the `retained_prev` under-layer that
+    /// bridges the zoom-settle so the periphery never blanks. > 0 during a settle =
+    /// the retain is active + covering; 0 while `blank_visible_tiles` > 0 = the retain
+    /// isn't populating (settle path not firing, or a stale WASM without this code).
+    pub retained_tiles: u32,
 }
 
 /// PER-FRAME PAINT ATTRIBUTION ("what made this frame expensive"). Counts, summed
@@ -332,6 +338,7 @@ thread_local! {
         paint: PaintBreakdown::ZERO,
         text_nodes_scanned: 0,
         text_nodes_laid_out: 0,
+        retained_tiles: 0,
     }) };
 }
 

@@ -7,18 +7,9 @@ use std::collections::HashSet;
 use skia_safe::Rect;
 
 use crate::render::effects::painted_outset;
-use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::tiles::grid::{Tile, TILE_SIZE};
-
-/// A shape's body rect in LOCAL space — `(0, 0, w, h)` of the gesture-effective
-/// size. D10 paints in local coordinates; the shape's world matrix lives on
-/// the canvas.
-#[inline]
-pub(super) fn shape_rect(eff: &EffectiveLocal) -> Rect {
-    Rect::from_wh(eff.w, eff.h)
-}
 
 // ── Sub-pixel node skip (8c.2 — geometry LOD) ────────────────────────────────
 // A node whose painted DEVICE footprint is below one device pixel contributes
