@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { LayersContext, type LayersContextValue } from '../context/LayersContext'
 import { useLayerCollapse } from '../hooks/useLayerCollapse'
 import { useRenameShortcut } from '../hooks/useRenameShortcut'
@@ -20,19 +20,18 @@ export function LayersProvider({ children }: LayersProviderProps) {
   const [editingPageId, setEditingPageId] = useState<string | null>(null)
   const [renamingNodeId, setRenamingNodeId] = useState<string | null>(null)
   const [lastInteractedRowId, setLastInteractedRowId] = useState<string | null>(null)
-  useRenameShortcut(setRenamingNodeId, lastInteractedRowId)
 
-  // Mirror the previous `clearSelection` behavior — when nothing is selected,
-  // the "last interacted row" is meaningless and would only confuse the F2 +
-  // rename-from-double-click resolution.
+  // When nothing is selected, the "last interacted row" is meaningless (it would
+  // only confuse F2 / rename-from-double-click resolution) — DERIVE it as null
+  // rather than syncing state in an effect.
   const selectionSize = useSelectionStore((s) => s.selectedIds.size)
-  useEffect(() => {
-    if (selectionSize === 0) setLastInteractedRowId(null)
-  }, [selectionSize])
+  const effectiveLastInteractedRowId = selectionSize === 0 ? null : lastInteractedRowId
+
+  useRenameShortcut(setRenamingNodeId, effectiveLastInteractedRowId)
 
   const value = useMemo<LayersContextValue>(
     () => ({
-      state: { collapsedIds, editingPageId, renamingNodeId, lastInteractedRowId },
+      state: { collapsedIds, editingPageId, renamingNodeId, lastInteractedRowId: effectiveLastInteractedRowId },
       actions: {
         toggleCollapse,
         setCollapsedIds,
@@ -42,7 +41,7 @@ export function LayersProvider({ children }: LayersProviderProps) {
       },
       meta: {},
     }),
-    [collapsedIds, toggleCollapse, setCollapsedIds, editingPageId, renamingNodeId, lastInteractedRowId],
+    [collapsedIds, toggleCollapse, setCollapsedIds, editingPageId, renamingNodeId, effectiveLastInteractedRowId],
   )
 
   return <LayersContext value={value}>{children}</LayersContext>
