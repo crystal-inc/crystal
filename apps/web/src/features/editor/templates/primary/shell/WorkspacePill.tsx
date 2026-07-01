@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { GlassCard } from '@repo/ui-kit/containers/GlassCard';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { useNavigation } from '@/app/router';
-import { useAiMode, useWorkspaceIndex } from '@/features/editor/core/hooks';
+import { useAiMode, useWorkspaceName } from '@/features/editor/core/hooks';
 import blueLogo from '@/assets/icons/blue_logo.svg';
 import pinkLogo from '@/assets/icons/pink_logo.svg';
 import { usePanelsCollapsed } from './PanelsCollapsedContext';
@@ -29,10 +29,7 @@ export function WorkspacePill() {
   const { toggle } = usePanelsCollapsed();
 
   const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
-  const { entries, renameWorkspace } = useWorkspaceIndex();
-  const workspaceName =
-    (workspaceId && entries?.find((e) => e.id === workspaceId)?.name) ||
-    'Untitled';
+  const { name: workspaceName, rename } = useWorkspaceName(workspaceId);
 
   return (
     <GlassCard
@@ -57,9 +54,7 @@ export function WorkspacePill() {
 
       <WorkspaceIdentity
         name={workspaceName}
-        onRename={(next) => {
-          if (workspaceId) void renameWorkspace(workspaceId, next);
-        }}
+        onRename={rename}
         layoutId={SHELL_LAYOUT_ID.identity}
         nameDisplayClassName='font-display truncate text-[12px] font-[450] leading-3 text-foreground'
         nameInputClassName='font-display min-w-0 flex-1 border-none bg-transparent text-[12px] font-[450] text-foreground focus:outline-none'

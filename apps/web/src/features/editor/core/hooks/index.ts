@@ -9,7 +9,7 @@ export { useViewport } from './useViewport';
 export { useTheme } from './useTheme';
 export { usePageActions, usePages } from './usePage';
 export { useIsEditing, useEditingNodeId, useEditingState } from './useEditing';
-export { useWorkspaceIndex } from './useWorkspace';
+export { useWorkspaceIndex, useWorkspaceName } from './useWorkspace';
 export { useDisableBrowserZoom } from './useDisableBrowserZoom';
 export { useZoomKeyboard } from './useZoomKeyboard';
 export { useAiMode } from './useAiMode';

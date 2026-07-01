@@ -2,7 +2,7 @@ import { ChevronDown, PanelLeft } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { useNavigation } from '@/app/router';
-import { useWorkspaceIndex } from '@/features/editor/core/hooks';
+import { useWorkspaceName } from '@/features/editor/core/hooks';
 import { usePrimaryNav } from './PrimaryNavContext';
 import { usePanelsCollapsed } from './shell/PanelsCollapsedContext';
 import { LEFT_VIEWS, LEFT_TABPANEL_ID, leftTabId } from './leftViews';
@@ -22,10 +22,7 @@ export function PrimaryLayersPanel() {
   const { view } = usePrimaryNav();
 
   const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
-  const { entries, renameWorkspace } = useWorkspaceIndex();
-  const workspaceName =
-    (workspaceId && entries?.find((e) => e.id === workspaceId)?.name) ||
-    'Untitled';
+  const { name: workspaceName, rename } = useWorkspaceName(workspaceId);
 
   const active = LEFT_VIEWS.find((v) => v.key === view) ?? LEFT_VIEWS[0];
   const ActiveView = active.View;
@@ -34,12 +31,7 @@ export function PrimaryLayersPanel() {
     // The whole panel — constant header + the swappable view — sits on a white
     // card inside the shared left glass (see `LeftGlassTray` / `PanelCard`).
     <PanelCard className='flex flex-col flex-1 min-h-0'>
-      <WorkspaceNameHeader
-        name={workspaceName}
-        onRename={(next) => {
-          if (workspaceId) void renameWorkspace(workspaceId, next);
-        }}
-      />
+      <WorkspaceNameHeader name={workspaceName} onRename={rename} />
 
       <div
         role='tabpanel'
