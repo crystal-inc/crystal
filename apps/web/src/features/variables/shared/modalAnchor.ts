@@ -37,6 +37,12 @@ export function anchorBesideSurface(
  * beside it, never over it), aligned to the trigger's top. Uses the nearest
  * enclosing panel (`<aside>`) as the surface; falls back to the trigger's own
  * right edge when there's none (e.g. a trigger inside the floating manager).
+ *
+ * Returns the PREFERRED point only — NOT clamped. The editor never scrolls, so
+ * nothing may end up off-screen: every consumer MUST keep the modal on-screen —
+ * either route this through Floating UI's overlay (its offset/flip/shift/size
+ * clamp it, and smarter than a hard clamp) OR, for a modal that positions at the
+ * raw point (e.g. the `VariableManager` Dialog), use `anchorBesideTriggerOnScreen`.
  */
 export function anchorBesideTrigger(
   triggerEl: Element,
