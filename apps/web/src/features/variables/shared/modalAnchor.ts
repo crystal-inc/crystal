@@ -79,3 +79,24 @@ export function clampAnchorToViewport(
     y: clamp(preferred.y, margin, viewport.height - modal.height - margin),
   };
 }
+
+/**
+ * DOM-side convenience: anchor a modal beside the trigger's panel, then keep the
+ * WHOLE modal inside the LIVE viewport. Composes `anchorBesideTrigger` +
+ * `clampAnchorToViewport`, reading `window` here (the two building blocks stay
+ * DOM-/window-free so they can be unit-tested).
+ *
+ * Reach for THIS when the modal positions itself at the raw anchor point (e.g.
+ * the `VariableManager` Dialog). Modals that route the anchor through Floating
+ * UI's overlay (offset/flip/shift/size already clamp) should pass the raw
+ * `anchorBesideTrigger(el)` instead — no manual clamp needed.
+ */
+export function anchorBesideTriggerOnScreen(
+  triggerEl: Element,
+  margin = ANCHOR_MARGIN,
+): { x: number; y: number } {
+  return clampAnchorToViewport(anchorBesideTrigger(triggerEl, margin), {
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
+}

@@ -1,5 +1,5 @@
 import { useState, useCallback, createContext, use } from 'react';
-import { anchorBesideTrigger, clampAnchorToViewport } from '../../shared/modalAnchor';
+import { anchorBesideTriggerOnScreen } from '../../shared/modalAnchor';
 
 interface ManagerVisibility {
   open: boolean;
@@ -32,15 +32,10 @@ export function useVariableManagerVisibilityValue(): ManagerVisibility {
     }
     const el = buttonRef.current;
     if (!el) return;
-    // Prefer just BESIDE the panel that holds the trigger (so the modal sits
-    // next to it, not over it), then clamp so the whole modal stays on-screen —
-    // a right-edge pop-out would otherwise push it off.
-    setAnchor(
-      clampAnchorToViewport(
-        anchorBesideTrigger(el),
-        { width: window.innerWidth, height: window.innerHeight },
-      ),
-    );
+    // Beside the panel that holds the trigger (so the modal sits next to it, not
+    // over it), then clamped fully on-screen — a right-edge pop-out would
+    // otherwise push it off.
+    setAnchor(anchorBesideTriggerOnScreen(el));
   }, [anchor, minimized]);
 
   const close = useCallback(() => {
