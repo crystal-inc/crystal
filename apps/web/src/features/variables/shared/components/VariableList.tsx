@@ -20,7 +20,7 @@ import { FolderRenameInput } from './FolderRenameInput';
 import { VariableRow } from './VariableRow';
 import { hasCollapsedAncestor } from '../domain/pathUtils';
 import { buildVariablesTree, type VariablesTreeNode } from './variablesTree';
-import { anchorBesideTrigger } from '../modalAnchor';
+import { anchorBesideTrigger } from '@/shared/overlays/modalAnchor';
 
 /** Trigger-relative point used to anchor the edit/create modal. */
 type TriggerAnchor = { x: number; y: number };

@@ -1,5 +1,6 @@
 import { useState, useCallback, createContext, use } from 'react';
-import { anchorBesideTriggerOnScreen } from '../../shared/modalAnchor';
+import { anchorBesideTriggerFullyOnScreen } from '@/shared/overlays/modalAnchor';
+import { MANAGER_MODAL_W, MANAGER_MODAL_H } from '../dimensions';
 
 interface ManagerVisibility {
   open: boolean;
@@ -35,7 +36,7 @@ export function useVariableManagerVisibilityValue(): ManagerVisibility {
     // Beside the panel that holds the trigger (so the modal sits next to it, not
     // over it), then clamped fully on-screen — a right-edge pop-out would
     // otherwise push it off.
-    setAnchor(anchorBesideTriggerOnScreen(el));
+    setAnchor(anchorBesideTriggerFullyOnScreen(el, { width: MANAGER_MODAL_W, height: MANAGER_MODAL_H }));
   }, [anchor, minimized]);
 
   const close = useCallback(() => {
