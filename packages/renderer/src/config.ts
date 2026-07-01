@@ -47,14 +47,13 @@ export const WHEEL_LINE_HEIGHT_PX = 16;
 /**
  * Two-finger-scroll PAN speed: the (deltaMode-normalized) scroll delta is scaled
  * by this before moving the viewport (in screen px, zoom-independent). 1.0 = move
- * exactly the OS-reported scroll pixels. 2.5 was set after MEASURING a pro design
- * tool by pixel-tracking its canvas: a `100` scroll moved its view ~300 px (≈3×),
- * zoom-independent — much further than 1:1. (That tool also adds inertia/momentum
- * after the gesture; we don't yet, so this scale approximates its reach without
- * the glide.) Pointer-drag panning (space / hand / middle-button) is unaffected:
- * a grab follows the cursor 1:1.
+ * exactly the OS-reported scroll pixels. Pixel-tracking a pro design tool showed
+ * its canvas moving ~3× the OS scroll (a `100` scroll → ~300 px, zoom-independent),
+ * but that tool also adds inertia/momentum after the gesture — which we don't yet —
+ * so 1.6 is tuned lower: faster than 1:1 without overshooting its reach. Pointer-drag
+ * panning (space / hand / middle-button) is unaffected: a grab follows the cursor 1:1.
  */
-export const PAN_SPEED = 2.5;
+export const PAN_SPEED = 1.6;
 
 // Level-of-detail (LOD) — far-zoom-out savings. Each threshold is a viewport
 // `scale` boundary; flags are computed off a QUANTIZED zoom with hysteresis
