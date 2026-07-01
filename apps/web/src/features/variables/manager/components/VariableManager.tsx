@@ -291,6 +291,9 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
 
       {showEditModal && activeSetId && (
         <EditVariableModal
+          // Key on the target so re-pointing (edit A → edit B, edit → create)
+          // remounts + re-seeds the draft — reset-with-key, no effect.
+          key={editingPath !== null ? `edit:${editingPath}` : `new:${creatingType}`}
           setId={activeSetId}
           editPath={editingPath}
           defaultType={creatingType}

@@ -95,6 +95,9 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
        *  to the sidebar, never inside the card. */}
       {showEditModal && activeSetId && (
         <EditVariableModal
+          // Key on the target so re-pointing (edit A → edit B, edit → create)
+          // remounts + re-seeds the draft — reset-with-key, no effect.
+          key={actions.editingPath !== null ? `edit:${actions.editingPath}` : `new:${actions.creatingType}`}
           setId={activeSetId}
           editPath={actions.editingPath}
           defaultType={actions.creatingType}

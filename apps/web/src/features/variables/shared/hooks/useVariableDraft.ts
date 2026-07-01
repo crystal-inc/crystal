@@ -75,7 +75,6 @@ export interface VariableDraft {
   toggleScope: (scope: string) => void;
   setUpdateConsumers: (updateConsumers: boolean) => void;
   save: () => Promise<{ conflict?: boolean }>;
-  reset: (editPath: string | null, defaultType: VariableType | null) => void;
 }
 
 /**
@@ -91,17 +90,17 @@ export interface VariableDraft {
  * `defaultType` (from the legacy category plus-button, if any) seeds the
  * initial general selection so existing call sites keep their behavior.
  *
- * A host that re-points the form at a different target WITHOUT remounting
- * (`EditVariableModal`, when its `editPath` / `defaultType` props change) calls
- * `reset(editPath, defaultType)` to re-initialize the whole draft.
+ * Re-targeting at a different variable/type is a REMOUNT: `EditVariableModal`'s
+ * call sites key it on its target, so this hook re-seeds from `init` naturally
+ * (reset-with-key) — there is no imperative reset path.
  */
 export function useVariableDraft(setId: string, init: DraftInit): VariableDraft {
   const variableSet = useVariableSet(setId);
   const { setVariable, updateVariableAtomic } = useVariableActions();
 
-  // Mount-time initialization is derived from `init`; `reset` re-runs the same
-  // computation imperatively to re-target the form (no useEffect).
-  const [editPath, setEditPath] = useState<string | null>(init.editPath);
+  // All state is seeded from `init` at mount; re-targeting is a remount
+  // (reset-with-key at the call site), so there's no imperative re-seed.
+  const [editPath] = useState<string | null>(init.editPath);
 
   const existing = editPath ? variableSet?.variables[editPath] : undefined;
   const isEditMode = editPath !== null && existing !== undefined;
@@ -235,41 +234,6 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
     updateVariableAtomic,
   ]);
 
-  // Re-initialize ALL draft state for a fresh target (the modal re-points at a
-  // different variable/type without remounting). An imperative setter bundle —
-  // mirrors the mount-time derivation, no useEffect inside the hook.
-  const reset = useCallback(
-    (nextEditPath: string | null, nextDefaultType: VariableType | null) => {
-      const nextExisting = nextEditPath ? variableSet?.variables[nextEditPath] : undefined;
-      const nextIsEditMode = nextEditPath !== null && nextExisting !== undefined;
-
-      const nextInitialGeneral: GeneralTypeOption = nextIsEditMode
-        ? GENERAL_TYPE_OPTIONS[0]!
-        : (findOptionForType(nextDefaultType) ?? GENERAL_TYPE_OPTIONS[0]!);
-      const nextInitialChild: VariableType | null =
-        !nextIsEditMode &&
-        nextDefaultType !== null &&
-        nextInitialGeneral.defaultType !== nextDefaultType
-          ? nextDefaultType
-          : null;
-
-      const nextResolvedType: VariableType | null = nextIsEditMode
-        ? nextExisting!.type
-        : (nextInitialChild ?? nextInitialGeneral.defaultType);
-      const nextType: VariableType = nextResolvedType ?? 'color';
-
-      setEditPath(nextEditPath);
-      setGeneralKey(nextInitialGeneral.general);
-      setChildType(nextInitialChild);
-      setName(nextExisting?.name ?? nextEditPath ?? '');
-      setValue(nextExisting?.value ?? getDefaultVariableValue(nextType));
-      setDescription(nextExisting?.description ?? '');
-      setScopes(nextExisting?.scopes ?? []);
-      setUpdateConsumers(true);
-    },
-    [variableSet],
-  );
-
   return {
     generalKey,
     childType,
@@ -296,6 +260,5 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
     toggleScope,
     setUpdateConsumers,
     save,
-    reset,
   };
 }
