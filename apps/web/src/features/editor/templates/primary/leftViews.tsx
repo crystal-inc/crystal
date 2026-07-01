@@ -19,7 +19,7 @@ import { usePrimaryNav } from './PrimaryNavContext';
 function FileView() {
   return (
     <Layers.Provider>
-      <ScrollArea className='flex-1 min-h-0'>
+      <ScrollArea orientation='both' className='flex-1 min-h-0'>
         <Section
           label='Pages'
           action={<Layers.AddPageButton />}
@@ -28,7 +28,7 @@ function FileView() {
           <Layers.Pages />
         </Section>
 
-        <Section label='Layers'>
+        <Section label='Layers' bodyClassName='pb-3'>
           <Layers.Tree />
         </Section>
       </ScrollArea>
