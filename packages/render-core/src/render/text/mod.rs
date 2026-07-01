@@ -1,0 +1,224 @@
+//! Production text painting (phase 5, B.1) — the SPEED MECHANISM.
+//!
+//! The hard invariant of this module is the LAYOUT-vs-PAINT split:
+//!
+//!   * `layout_text(...)` is EXPENSIVE — it builds + lays out one `SkParagraph`
+//!     per logical paragraph (HarfBuzz shaping + ICU line breaking). It runs in
+//!     the `render()` PRE-PASS, ONCE per node, only when that node's cache is
+//!     missing or stale (its content version or its layout box width changed).
+//!     The result is a `CachedText` keyed by node id in the render-side cache.
+//!
+//!   * `paint_text(...)` is CHEAP and runs PER DIRTY TILE — it ONLY calls
+//!     `paragraph.paint()` on the already-laid-out paragraphs (reusing cached
+//!     glyph blobs). It NEVER lays out. The tile clip discards off-tile parts.
+//!
+//! This is how Figma/Penpot stay fast: shaping is paid once, painting is paid
+//! per tile but is just a blob blit. Getting this split right is foundational —
+//! every later Part-B task builds on it.
+//!
+//! TWIN INVARIANT: the cached `Paragraph` is a Skia handle, so `CachedText`
+//! lives in the render-side cache (`wasm_api.rs` `RenderState.text_layout`),
+//! NEVER in `scene/` (the scene mirror stays Skia-free).
+
+use skia_safe::{textlayout::Paragraph, Color};
+
+use crate::scene::paint_data::StrokePosition;
+
+mod layout;
+mod lists;
+mod paint;
+mod readback;
+mod snapshot;
+mod style;
+mod textcase;
+
+#[cfg(test)]
+mod tests;
+
+pub use layout::{effective_layout_box, layout_text, layout_width};
+pub use paint::{paint_text, paint_text_shadows};
+pub use readback::{caret_rect_for, pm_pos_at_point, selection_rects_for, text_extents};
+pub use snapshot::{serialize_layout_snapshot, LAYOUT_SNAPSHOT_VERSION};
+pub use textcase::apply_text_case;
+
+/// The single v1 text stroke baked into the layout cache. The pre-pass extracts
+/// the FIRST visible stroke's width + color + position from the node's
+/// `Shape.strokes` and passes it to `layout_text`; `None` when the node has no
+/// visible stroke. `color` is the wire's straight-alpha `0xRRGGBBAA`. All three
+/// `position`s are honored (center / inside / outside) by `paint_text` via the
+/// double-width + mask-by-fill model; multiple strokes are backlog.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextStroke {
+    /// World-unit stroke width (the wire `Stroke.width`).
+    pub width: f32,
+    /// Straight-alpha `0xRRGGBBAA` stroke color.
+    pub color: u32,
+    /// Alignment relative to the glyph outline (center / inside / outside).
+    pub position: StrokePosition,
+}
+
+/// A list marker (bullet / number) prefix for a paragraph. B.6 fills this in;
+/// B.1 always leaves it `None` (no list rendering yet). The marker is laid out +
+/// painted as its own tiny throwaway paragraph in `paint_text` (1–3 glyphs, only
+/// for list paragraphs — the BODY text is still blitted from the cache). All
+/// geometry is PARAGRAPH-LOCAL: `x` is the marker's inline origin inside the
+/// indent gutter (left of the body text), `baseline_y` the body's first-line
+/// baseline so the marker sits on the same baseline as the text it precedes.
+pub struct ListPrefix {
+    pub glyph: String,
+    /// Inline (x) origin of the marker, paragraph-local (sits in the gutter).
+    pub x: f32,
+    /// First-line baseline of the body paragraph (paragraph-local y) — the
+    /// marker is painted to land on the same baseline as the body's first line.
+    pub baseline_y: f32,
+    pub font_size: f32,
+    /// Marker color (the paragraph's first-span color), captured at layout time
+    /// so `paint_text` never reaches back into the scene `TextData`.
+    pub color: u32,
+}
+
+/// One self-painted underline segment for decision D5 — a run that carries an
+/// explicit `decoration_offset`. SkParagraph has no underline-offset control, so
+/// for these runs we SUPPRESS Skia's underline and draw it ourselves at the
+/// requested offset. The geometry is computed ONCE in `layout_text` (from the
+/// run's painted rects) and only blitted as a thin rect in `paint_text` — the
+/// layout-vs-paint split holds (no `get_rects_for_range` in the paint path).
+/// Coordinates are PARAGRAPH-LOCAL: x0/x1 along the inline axis, `baseline_y`
+/// the run's baseline within the paragraph; `paint_text` adds the node origin +
+/// the paragraph's block offset. Common case (no offset) leaves the vec empty.
+pub struct DecorationOverlay {
+    /// Index of the owning paragraph in `CachedText.paragraphs`.
+    pub paragraph: usize,
+    pub x0: f32,
+    pub x1: f32,
+    /// Run baseline (paragraph-local y); the line sits at `baseline_y + offset`.
+    pub baseline_y: f32,
+    pub offset: f32,
+    pub thickness: f32,
+    /// Premultiplied-source ARGB color for the line.
+    pub color: Color,
+}
+
+/// PM-position → paragraph mapping for one cached paragraph (C.1). A text node's
+/// `CachedText` holds N stacked paragraphs, but ProseMirror positions are
+/// node-level (one coordinate space across all paragraphs), so the caret /
+/// selection read-back must map a node-level PM position to (paragraph index,
+/// paragraph-local code-unit offset) before querying the laid-out `Paragraph`.
+///
+/// `pm_start` is the PM position of this paragraph's FIRST source code unit (the
+/// first span's `pm_start`); `code_unit_len` is the total SOURCE UTF-16 code-unit
+/// length of the paragraph's text (the sum of its spans' lengths). A node PM pos
+/// `p` lands in this paragraph when `pm_start <= p <= pm_start + code_unit_len`,
+/// at SOURCE-local offset `p - pm_start`.
+///
+/// TRUNCATED-TAIL CLAMP (9b.8): `code_unit_len` stays the FULL source length so
+/// the cross-paragraph PM math (`pm_start + code_unit_len` as the next
+/// paragraph's boundary) is unchanged. But for a paragraph `apply_truncation`
+/// re-fit with `set_max_lines`+ellipsis, the PAINTED text ends at the last
+/// visible line, BEFORE the source end — so a read-back query
+/// (`caret_rect_for`/`selection_rects_for`) for a PM position inside the
+/// ellipsized-away tail must not index past the painted glyphs. When the
+/// paragraph was ellipsized, `painted_code_unit_len` is `Some(n)` with `n` the
+/// painted code-unit count of the LAST VISIBLE LINE end; the caret / selection
+/// queries clamp the painted offset to it, so a caret in the hidden tail lands
+/// on the visible trailing edge instead of returning empty rects / NaN. `None`
+/// for non-truncated paragraphs (painted length == source length, identity).
+///
+/// `source_to_painted` bridges the B.5 textCase length-change caveat: UPPER /
+/// TITLE can change code-unit length (e.g. 'ß' → "SS"), so the PAINTED paragraph
+/// (which `get_rects_for_range` indexes over) has different code units than the
+/// source PM text. When ANY span in the paragraph carries a length-changing
+/// transform, this is `Some(map)` where `map[source_offset] = painted_offset`
+/// (length `code_unit_len + 1`, so the trailing caret offset maps too); otherwise
+/// `None` (identity — the common case, no per-paragraph allocation).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParagraphPmRange {
+    /// PM position of this paragraph's first source code unit.
+    pub pm_start: u32,
+    /// Total SOURCE UTF-16 code-unit length of the paragraph's text.
+    pub code_unit_len: u32,
+    /// Source-offset → painted-offset map (length `code_unit_len + 1`), `None`
+    /// when no span transformed the text length (identity mapping).
+    pub source_to_painted: Option<Vec<u32>>,
+    /// Painted code-unit count of the last visible line for an ellipsized
+    /// paragraph (9b.8 truncated-tail clamp). `Some(n)` only when
+    /// `apply_truncation` re-fit this paragraph with an ellipsis; the caret /
+    /// selection queries clamp painted offsets to `n` so a PM pos in the hidden
+    /// tail maps to the visible trailing edge. `None` (no cap) otherwise.
+    pub painted_code_unit_len: Option<u32>,
+}
+
+/// A text node's laid-out paragraphs + derived metrics. Built ONCE per
+/// content/size change by `layout_text` (the pre-pass); `paint_text` reads it.
+/// Holds Skia `Paragraph` handles → lives render-side (the scene mirror stays
+/// Skia-free, per the twin invariant).
+pub struct CachedText {
+    /// Matches the node's text-upsert version (`ShapesPool::version_of`). The
+    /// pre-pass re-lays out when the live version diverges from this.
+    pub version: u64,
+    /// The constraint width the paragraphs were laid out at. A change to the
+    /// node's box width forces a re-layout (wrapping depends on it).
+    pub box_w: f32,
+    /// The box HEIGHT the paragraphs were laid out at (B.8). Only consulted for
+    /// `Ending` truncation (the height-fit line budget depends on it), but stored
+    /// unconditionally so the pre-pass can key staleness on it — a box-height
+    /// change re-lays-out a truncated node. Holds the effective box height
+    /// (committed `s.h`, or the live modifier height during a resize gesture),
+    /// not a sentinel.
+    pub box_h: f32,
+    /// One laid-out paragraph per logical paragraph, in document order.
+    pub paragraphs: Vec<Paragraph>,
+    /// STROKE paragraphs (the single v1 stroke). When the node carries a visible
+    /// stroke, this is a SECOND laid-out set identical to `paragraphs` except each
+    /// run's `TextStyle` foreground is a stroked `SkPaint` (Penpot's technique).
+    /// Laid out at the SAME box width so glyph positions match `paragraphs`
+    /// exactly. The stroke width baked in is `width` for center and `2×width` for
+    /// inside/outside (the doubled band is masked by the fill — see `paint_text`).
+    /// `None` when no visible stroke.
+    pub stroke_paragraphs: Option<Vec<Paragraph>>,
+    /// Alignment of `stroke_paragraphs` relative to the glyph outline. Selects the
+    /// `paint_text` recipe (center over fill / outside-under-fill / inside SrcIn
+    /// mask). Meaningful only when `stroke_paragraphs` is `Some`; `Center` default.
+    pub stroke_position: StrokePosition,
+    /// Cumulative block-axis (y) offset of each paragraph's top. B.6 adds
+    /// paragraph spacing; B.1 stacks paragraphs by their measured heights.
+    pub block_offsets: Vec<f32>,
+    /// Per-paragraph x origin. B.6 fills indent / list-marker offsets; 0.0 here.
+    pub x_origins: Vec<f32>,
+    /// List markers per paragraph. B.6 fills these; `None` everywhere in B.1.
+    pub prefixes: Vec<Option<ListPrefix>>,
+    /// Total block height of all paragraphs stacked. B.7 (vertical-align) and
+    /// the textExtents read-back consume this.
+    pub total_height: f32,
+    /// Max intrinsic (unwrapped) content width across all paragraphs — the width
+    /// the laid-out content actually occupies. Drives auto-width box sizing and
+    /// the C.2 textExtents read-back.
+    pub content_width: f32,
+    /// Self-painted underline segments for D5 offset runs (empty in the common
+    /// no-offset case — those runs use Skia's native decoration instead).
+    pub decoration_overlays: Vec<DecorationOverlay>,
+    /// Per-cached-paragraph PM range + (when textCase changes length) the
+    /// source→painted code-unit map, in cache-slot order (C.1). Drives the
+    /// node-level PM-pos → (paragraph, painted code-unit offset) mapping the
+    /// caret / selection read-back needs. One entry per slot in `paragraphs`.
+    pub pm_ranges: Vec<ParagraphPmRange>,
+}
+
+/// Read-only access to the laid-out text of a node, handed to the paint walk
+/// for one frame (mirrors `ImageProvider` / `InstanceProvider`). The pre-pass in
+/// `wasm_api` owns the `CachedText` map (`RenderState.text_layout`) + the layout
+/// pre-pass and passes a read-only provider in; a miss (node not yet laid out /
+/// greeked) paints nothing. Keeps `paint.rs` free of the wasm_api cache type.
+pub trait TextLayoutProvider {
+    fn layout(&self, node_id: u32) -> Option<&CachedText>;
+}
+
+/// A `TextLayoutProvider` that always misses — for tests / snapshots that don't
+/// drive a layout cache (text in an instance snapshot is deferred).
+pub struct EmptyTextLayoutProvider;
+
+impl TextLayoutProvider for EmptyTextLayoutProvider {
+    fn layout(&self, _node_id: u32) -> Option<&CachedText> {
+        None
+    }
+}
