@@ -9,6 +9,12 @@ import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { Panel } from '@/features/editor/ui/panel'
+import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage'
+
+// The production key the left panel persists under (registry-derived, never a
+// stale literal) and its `editor:`-namespaced localStorage form.
+const LEFT_WIDTH_KEY = EDITOR_STORAGE_KEYS.panelWidth('left')
+const NS_LEFT_WIDTH_KEY = `editor:${LEFT_WIDTH_KEY}`
 
 /**
  * jsdom (as configured here) exposes only a bare `{}` for `window.localStorage`,
@@ -92,24 +98,24 @@ describe('Panel.ResizeHandle', () => {
   it('reads the initial width from localStorage', () => {
     // The panel reads through the editorStorage seam, which namespaces keys
     // under `editor:` and JSON-encodes the value (a plain number is valid JSON).
-    window.localStorage.setItem('editor:panel:left', '420')
-    renderPanel({ storageKey: 'panel:left', defaultWidth: 240 })
+    window.localStorage.setItem(NS_LEFT_WIDTH_KEY, '420')
+    renderPanel({ storageKey: LEFT_WIDTH_KEY, defaultWidth: 240 })
     expect(aside().style.width).toBe('420px')
   })
 
   it('clamps a persisted width that is out of range', () => {
-    window.localStorage.setItem('editor:panel:left', '9999')
-    renderPanel({ storageKey: 'panel:left', defaultWidth: 240, maxWidth: 600 })
+    window.localStorage.setItem(NS_LEFT_WIDTH_KEY, '9999')
+    renderPanel({ storageKey: LEFT_WIDTH_KEY, defaultWidth: 240, maxWidth: 600 })
     expect(aside().style.width).toBe('600px')
   })
 
   it('persists width to localStorage after a drag (debounced)', () => {
     vi.useFakeTimers()
     try {
-      renderPanel({ side: 'left', defaultWidth: 240, storageKey: 'panel:left' })
+      renderPanel({ side: 'left', defaultWidth: 240, storageKey: LEFT_WIDTH_KEY })
       drag(240, 320) // → 320
       vi.runAllTimers()
-      expect(window.localStorage.getItem('editor:panel:left')).toBe('320')
+      expect(window.localStorage.getItem(NS_LEFT_WIDTH_KEY)).toBe('320')
     } finally {
       vi.useRealTimers()
     }
