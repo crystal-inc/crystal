@@ -102,7 +102,13 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
     confirmDialog,
   } = useVariableListActions(activeSetId);
   const { removeVariable } = useVariableActions();
-  const showEditModal = editingPath !== null || creatingType !== null;
+  // Also guards against the edited variable vanishing mid-edit (its set deleted
+  // here): otherwise the draft type/value desync and the value input crashes.
+  const showEditModal =
+    creatingType !== null ||
+    (editingPath !== null &&
+      activeSetId !== null &&
+      sets.get(activeSetId)?.variables[editingPath] !== undefined);
 
   const usageIndex = useUsageIndex();
   const activeSet = activeSetId ? sets.get(activeSetId) : undefined;
