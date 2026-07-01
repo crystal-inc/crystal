@@ -1,4 +1,6 @@
 import { useMemo } from 'react';
+import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
+import { PanelCard } from './PanelCard';
 import {
   useSelectedIds,
   useSceneActions,
@@ -34,9 +36,26 @@ import {
 } from '@/features/editor/ui/properties/sections';
 
 export function PrimaryPropertiesPanel() {
-  // Single source of truth for what the panel shows — the collapsed-chrome
-  // visibility flag (`useInspectorVisible`) derives from the SAME hook, so the
-  // two can't drift. A new branch = one arm here + one line in the union.
+  // Mirrors `PrimaryLayersPanel`: the panel OWNS its white card (view-in-view)
+  // inside the `Panel.Root` glass, so `Layout` composes both side panels the
+  // same way — `Panel.Root > <PrimaryXPanel /> > ResizeHandle`. `min-h-0` lets
+  // the scroll container shrink in the flex column (scrolls instead of clipping).
+  return (
+    <PanelCard className="flex flex-col flex-1 min-h-0">
+      <ScrollArea className="flex-1 min-h-0">
+        <PropertiesPanelContent />
+      </ScrollArea>
+    </PanelCard>
+  );
+}
+
+/**
+ * What the properties panel shows — driven by the single source of truth
+ * `useInspectorContent` (from which `useInspectorVisible` also derives, so the
+ * collapsed-chrome visibility can't drift). A new branch = one arm here + one
+ * union member.
+ */
+function PropertiesPanelContent() {
   const content = useInspectorContent();
 
   switch (content) {
