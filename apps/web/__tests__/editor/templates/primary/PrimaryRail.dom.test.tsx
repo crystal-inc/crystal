@@ -3,7 +3,7 @@ import React from 'react';
 import { cleanup, screen } from '@testing-library/react';
 import { renderWithDoc } from '../../../_test-utils';
 import { RouterProvider } from '@/app/router';
-import { PrimaryRail } from '@/features/editor/templates/primary/PrimaryRail';
+import { PrimaryRail } from '@/features/editor/templates/primary/shell/PrimaryRail';
 import { usePrimaryNav } from '@/features/editor/templates/primary/PrimaryNavContext';
 import { PrimaryNavProvider } from '@/features/editor/templates/primary/PrimaryNavProvider';
 

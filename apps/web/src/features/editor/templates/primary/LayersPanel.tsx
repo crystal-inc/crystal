@@ -4,11 +4,11 @@ import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { useNavigation } from '@/app/router';
 import { useWorkspaceIndex } from '@/features/editor/core/hooks';
 import { usePrimaryNav } from './PrimaryNavContext';
-import { usePanelsCollapsed } from './PanelsCollapsedContext';
+import { usePanelsCollapsed } from './shell/PanelsCollapsedContext';
 import { LEFT_VIEWS, LEFT_TABPANEL_ID, leftTabId } from './leftViews';
 import { PanelCard } from './PanelCard';
-import { WorkspaceIdentity } from './WorkspaceIdentity';
-import { CHROME_LAYOUT_ID, CHROME_LAYOUT_TRANSITION } from './chromeMotion';
+import { WorkspaceIdentity } from './shell/WorkspaceIdentity';
+import { SHELL_LAYOUT_ID, SHELL_LAYOUT_TRANSITION } from './shell/motion';
 
 /**
  * The main left panel. A CONSTANT workspace-name header sits at the top; below
@@ -73,7 +73,7 @@ export function WorkspaceNameHeader({ name, onRename }: WorkspaceNameHeaderProps
       <WorkspaceIdentity
         name={name}
         onRename={onRename}
-        layoutId={CHROME_LAYOUT_ID.identity}
+        layoutId={SHELL_LAYOUT_ID.identity}
         nameDisplayClassName='font-display truncate text-[12px] font-[450] text-foreground group-hover:border-b group-hover:border-foreground-muted/20 leading-3'
         nameInputClassName='font-display min-w-0 flex-1 border-none bg-transparent text-[12px] font-[450] text-foreground focus:outline-none'
       />
@@ -87,8 +87,8 @@ export function WorkspaceNameHeader({ name, onRename }: WorkspaceNameHeaderProps
       </button>
 
       <motion.div
-        layoutId={CHROME_LAYOUT_ID.toggle}
-        transition={CHROME_LAYOUT_TRANSITION}
+        layoutId={SHELL_LAYOUT_ID.toggle}
+        transition={SHELL_LAYOUT_TRANSITION}
         className='shrink-0'
       >
         <IconButton

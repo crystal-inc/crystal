@@ -5,11 +5,11 @@ import { useNavigation } from '@/app/router';
 import { useAiMode } from '@/features/editor/core/hooks';
 import blueLogo from '@/assets/icons/blue_logo.svg';
 import pinkLogo from '@/assets/icons/pink_logo.svg';
-import { usePrimaryNav } from './PrimaryNavContext';
-import { LEFT_VIEWS, LEFT_TABPANEL_ID, leftTabId, type LeftView } from './leftViews';
-import { PanelCard } from './PanelCard';
-import { CHROME_LAYOUT_ID, CHROME_LAYOUT_TRANSITION } from './chromeMotion';
-import { EDGE_INSET, RAIL_WIDTH } from './chromeMetrics';
+import { usePrimaryNav } from '../PrimaryNavContext';
+import { LEFT_VIEWS, LEFT_TABPANEL_ID, leftTabId, type LeftView } from '../leftViews';
+import { PanelCard } from '../PanelCard';
+import { SHELL_LAYOUT_ID, SHELL_LAYOUT_TRANSITION } from './motion';
+import { EDGE_INSET, RAIL_WIDTH } from './metrics';
 
 /**
  * The far-left vertical icon rail. Top: the app logo doubling as
@@ -71,8 +71,8 @@ export function PrimaryRail() {
           className='shrink-0 cursor-pointer rounded-md py-4 transition-opacity hover:opacity-80'
         >
           <motion.img
-            layoutId={CHROME_LAYOUT_ID.logo}
-            transition={CHROME_LAYOUT_TRANSITION}
+            layoutId={SHELL_LAYOUT_ID.logo}
+            transition={SHELL_LAYOUT_TRANSITION}
             src={aiActive ? pinkLogo : blueLogo}
             alt='Back to workspaces'
             width={24}

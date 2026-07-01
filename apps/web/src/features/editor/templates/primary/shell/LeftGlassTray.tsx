@@ -1,6 +1,6 @@
 import { Glass } from '@repo/ui-kit/containers/Glass';
 import { usePanelContext } from '@/features/editor/ui/panel/context/PanelContext';
-import { EDGE_INSET, RAIL_WIDTH, RAIL_GAP } from './chromeMetrics';
+import { EDGE_INSET, RAIL_WIDTH, RAIL_GAP } from './metrics';
 
 /**
  * ONE shared glass surface behind the left rail + main panel (the white-inner

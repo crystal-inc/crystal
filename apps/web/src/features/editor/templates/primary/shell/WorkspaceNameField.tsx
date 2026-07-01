@@ -13,8 +13,8 @@ interface WorkspaceNameFieldProps {
 
 /**
  * Click-to-edit workspace name: a span that swaps to a draft input committing on
- * Enter / blur. Shared by the floating pill (collapsed chrome) and the left-panel
- * header (expanded chrome) so the rename mechanism lives in ONE place — the two
+ * Enter / blur. Shared by the floating pill (collapsed shell) and the left-panel
+ * header (expanded shell) so the rename mechanism lives in ONE place — the two
  * surfaces only differ in styling, passed via `displayClassName` / `inputClassName`.
  */
 export function WorkspaceNameField({
