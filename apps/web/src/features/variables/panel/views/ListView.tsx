@@ -3,7 +3,7 @@ import type { VariableSet, VariableType } from '@repo/engine/variables';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { VariableList } from '../../shared/components/VariableList';
 import { buildSetSelectTree } from '../../shared/setsTree';
-import { anchorBesideTrigger } from '../../shared/modalAnchor';
+import { anchorBesideTrigger } from '@/shared/overlays/modalAnchor';
 import type { UseVariableListActions } from '../../shared/hooks';
 
 /** Trigger-relative point used to anchor the edit/create modal beside the panel. */

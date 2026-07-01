@@ -37,9 +37,9 @@ export function VariableManager() {
       anchor={anchor}
       // Tailwind needs literal arbitrary-value classes, so the expanded size is
       // `w-[560px] h-[480px]` here. The matching MANAGER_MODAL_W / MANAGER_MODAL_H
-      // constants in `shared/modalAnchor.ts` drive the on-screen anchor clamp —
-      // keep the two in lockstep (modalAnchor.test.ts pins those constants
-      // to 560 / 480 so a clamp/size drift fails CI; if you change the size here,
+      // constants in `../dimensions` drive the on-screen anchor clamp — keep the
+      // two in lockstep (managerDimensions.test.ts pins those constants to
+      // 560 / 480 so a clamp/size drift fails CI; if you change the size here,
       // change the constants too).
       className={cn('p-0', minimized ? 'w-[200px]' : 'w-[560px] h-[480px] flex flex-col')}
     >
