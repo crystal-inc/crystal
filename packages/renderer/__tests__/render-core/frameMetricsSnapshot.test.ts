@@ -31,6 +31,7 @@ function buildBuffer(
   tailU32: readonly number[],
   tail2U32: readonly number[],
   paintU32: readonly number[],
+  textInstrU32: readonly number[],
 ): ArrayBuffer {
   expect(leadingU32.length).toBe(15);
   expect(f64.length).toBe(6);
@@ -41,6 +42,7 @@ function buildBuffer(
   expect(tail2U32.length).toBe(10);
   // 11 per-kind + 9 per-op paint-breakdown counters.
   expect(paintU32.length).toBe(20);
+  expect(textInstrU32.length).toBe(2);
   const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
   const view = new DataView(buf);
   let o = 0;
@@ -58,7 +60,7 @@ function buildBuffer(
   }
   view.setFloat64(o, snapshotEst, true);
   o += 8;
-  for (const v of [...tailU32, ...tail2U32, ...paintU32]) {
+  for (const v of [...tailU32, ...tail2U32, ...paintU32, ...textInstrU32]) {
     view.setUint32(o, v, true);
     o += 4;
   }
@@ -86,6 +88,8 @@ describe('parseFrameMetrics', () => {
       // paint breakdown — 11 per-kind then 9 per-op, distinct so a transposed pair is caught.
       // rect..text, then solidFills..blurLayers.
       [401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420],
+      // textNodesScanned / textNodesLaidOut — distinct so a transposed pair is caught.
+      [501, 502],
     );
 
     const snap = parseFrameMetrics(buf);
@@ -161,6 +165,8 @@ describe('parseFrameMetrics', () => {
         innerShadows: 419,
         blurLayers: 420,
       },
+      textNodesScanned: 501,
+      textNodesLaidOut: 502,
     };
     expect(snap).toEqual(expected);
   });
@@ -177,6 +183,7 @@ describe('parseFrameMetrics', () => {
       [0, 0, 0],
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0],
     );
     expect(parseFrameMetrics(buf).vramResourceBytes).toBe(fiveGiB);
   });

@@ -86,6 +86,10 @@ pub(super) fn layout_text_nodes(state: &mut RenderState) {
         })
         .collect();
 
+    // TEXT PRE-PASS INSTRUMENTATION: the scan count (every text node iterated) — the
+    // O(N) cost driver, set once here regardless of how many actually re-lay-out.
+    crate::metrics::set_text_scanned(jobs.len() as u32);
+
     let live: std::collections::HashSet<u32> = jobs.iter().map(|(id, _, _, _, _)| *id).collect();
     // Drop cache entries for text nodes that left the scene (removed / kind-flipped).
     state.text_layout.retain(|id, _| live.contains(id));
@@ -105,6 +109,8 @@ pub(super) fn layout_text_nodes(state: &mut RenderState) {
         let Some(text) = shape.text.as_ref() else {
             continue;
         };
+        // INSTRUMENTATION: count only nodes that reach the actual layout (cache-miss).
+        crate::metrics::bump_text_laid_out();
         let cached = layout_text(&state.fonts, text, box_w, box_h, version, stroke);
         state.text_layout.insert(id, cached);
     }

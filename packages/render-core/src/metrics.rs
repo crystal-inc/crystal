@@ -212,6 +212,14 @@ pub struct FrameMetrics {
     /// draw OPERATION. See `PaintBreakdown`. Not surfaced in the profiler by default
     /// (streamed for AI; revealed on a spike click). Bumped at each draw site.
     pub paint: PaintBreakdown,
+    /// TEXT PRE-PASS INSTRUMENTATION (layout-cull investigation). Text nodes the
+    /// `layout_text_nodes` pre-pass ITERATED this frame — the O(N) scan cost driver.
+    pub text_nodes_scanned: u32,
+    /// Of `text_nodes_scanned`, how many were actually (re)LAID OUT this frame
+    /// (cache-miss). A frame with `scanned` large but `laid_out` ~0 is PURE scan
+    /// overhead — the pre-pass paying O(all text) to lay out O(0). The direct proof
+    /// for the "text cost is unconditional, not proportional to work" diagnosis.
+    pub text_nodes_laid_out: u32,
 }
 
 /// PER-FRAME PAINT ATTRIBUTION ("what made this frame expensive"). Counts, summed
@@ -322,6 +330,8 @@ thread_local! {
         flush_submit_us: 0,
         total_frame_us: 0,
         paint: PaintBreakdown::ZERO,
+        text_nodes_scanned: 0,
+        text_nodes_laid_out: 0,
     }) };
 }
 
@@ -508,6 +518,17 @@ pub fn bump_image_uploads() {
 /// The image (re)uploads counted so far this frame (8e.2 Lever 3 budget gate).
 pub fn image_uploads_this_frame() -> u32 {
     frame_metrics().image_uploads
+}
+
+/// Record the text-pre-pass SCAN count (nodes iterated this frame) — set once by
+/// `layout_text_nodes` after it builds the job list.
+pub fn set_text_scanned(n: u32) {
+    with_metrics(|m| m.text_nodes_scanned = n);
+}
+
+/// Bump the text-pre-pass LAID-OUT count — one per ACTUAL (cache-miss) re-layout.
+pub fn bump_text_laid_out() {
+    with_metrics(|m| m.text_nodes_laid_out = m.text_nodes_laid_out.saturating_add(1));
 }
 
 #[cfg(test)]

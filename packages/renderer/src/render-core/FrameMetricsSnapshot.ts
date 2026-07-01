@@ -242,6 +242,20 @@ export interface FrameMetricsSnapshot {
    * — so a `tilePaintUs` spike has an explanation, not just a magnitude.
    */
   paint: PaintBreakdown;
+  // ── text pre-pass instrumentation (layout-cull investigation) ──────────────
+  /**
+   * Text nodes the `layout_text_nodes` pre-pass ITERATED this frame — the O(N) scan
+   * cost driver behind {@link textLayoutUs}. Scales with the doc's text-node count,
+   * not with how many actually changed.
+   */
+  textNodesScanned: number;
+  /**
+   * Of {@link textNodesScanned}, how many were actually (re)LAID OUT this frame
+   * (cache-miss). A frame with `scanned` large but `laidOut` ~0 is PURE scan
+   * overhead — the pre-pass paying O(all text) to lay out O(0). The direct proof
+   * that the text cost is unconditional, not proportional to real layout work.
+   */
+  textNodesLaidOut: number;
 }
 
 /**
@@ -259,7 +273,15 @@ export interface FrameMetricsSnapshot {
  * at the END so pre-existing offsets stay put. NOT versioned (fixed layout); the
  * length check below is the drift guard.
  */
-export const FRAME_METRICS_BYTES = 304;
+export const FRAME_METRICS_BYTES = 312;
+
+/**
+ * Layout size through the paint-breakdown block (offset 304). The text pre-pass
+ * instrumentation counters (offsets >= 304) are read only when present, so this
+ * reader stays compatible with a wasm built before they existed (304-byte
+ * readback) — `textNodesScanned` / `textNodesLaidOut` default to 0.
+ */
+export const FRAME_METRICS_PAINT_BYTES = 304;
 
 /**
  * The phantom-pixel-counters layout size (through `phantomChecked`). `phantomUs`
@@ -394,7 +416,8 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
   const hasContentDiag = buf.byteLength >= FRAME_METRICS_CONTENT_BYTES;
   const hasPhantomDiag = buf.byteLength >= FRAME_METRICS_PHANTOM_BYTES;
   const hasPhantomUs = buf.byteLength >= FRAME_METRICS_PHANTOM_US_BYTES;
-  const hasPaint = buf.byteLength >= FRAME_METRICS_BYTES;
+  const hasPaint = buf.byteLength >= FRAME_METRICS_PAINT_BYTES;
+  const hasTextInstr = buf.byteLength >= FRAME_METRICS_BYTES;
   return {
     frameType: view.getUint32(0, true),
     tilesPainted: view.getUint32(4, true),
@@ -446,6 +469,8 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     phantomChecked: hasPhantomDiag ? view.getUint32(216, true) : 0,
     phantomUs: hasPhantomUs ? view.getUint32(220, true) : 0,
     paint: hasPaint ? readPaintBreakdown(view) : { ...PAINT_BREAKDOWN_ZERO },
+    textNodesScanned: hasTextInstr ? view.getUint32(304, true) : 0,
+    textNodesLaidOut: hasTextInstr ? view.getUint32(308, true) : 0,
   };
 }
 

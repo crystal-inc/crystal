@@ -597,7 +597,9 @@ pub extern "C" fn saved_layer_count() -> u32 {
 //   296  u32   paint.inner_shadows     │
 //   300  u32   paint.blur_layers       ┘
 //   ───
-//   304  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
+//   304  u32   text_nodes_scanned      (text nodes the layout pre-pass iterated — the O(N) driver)
+//   308  u32   text_nodes_laid_out     (of those, actually re-laid-out; scanned >> laid_out = pure scan)
+//   312  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
 
 /// Fixed serialized size of the `read_frame_metrics` buffer (see the layout
 /// table above). 15 leading `u32` (the FrameMetrics-derived block +
@@ -611,7 +613,7 @@ pub extern "C" fn saved_layer_count() -> u32 {
 /// ⇒ 220, then 1 `u32` `phantom_us` (the probe's own timing pass) ⇒ 224, then the
 /// 20 `u32` paint-breakdown counters (11 per-kind + 9 per-op draw tally) ⇒ 304.
 /// Every addition is appended at the END so pre-existing offsets stay put.
-const FRAME_METRICS_BYTES: usize = 304;
+const FRAME_METRICS_BYTES: usize = 312;
 
 /// Static return buffer for `read_frame_metrics`. Safe because the core is
 /// single-threaded (one main thread, one render): JS reads the bytes
@@ -758,6 +760,10 @@ pub extern "C" fn read_frame_metrics() -> *const u8 {
     put_u32(buf, pb.drop_shadows);
     put_u32(buf, pb.inner_shadows);
     put_u32(buf, pb.blur_layers);
+    // TEXT PRE-PASS INSTRUMENTATION (layout-cull investigation), appended at END so
+    // every pre-existing offset stays put. From `m` (FrameMetrics).
+    put_u32(buf, m.text_nodes_scanned);
+    put_u32(buf, m.text_nodes_laid_out);
     debug_assert_eq!(o, FRAME_METRICS_BYTES);
 
     // SAFETY: single-threaded; the static outlives the call, JS reads
