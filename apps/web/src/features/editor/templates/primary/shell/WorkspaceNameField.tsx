@@ -46,7 +46,19 @@ export function WorkspaceNameField({
   }
 
   return (
-    <span onClick={startEdit} className={cn('cursor-text', displayClassName)}>
+    <span
+      role='button'
+      tabIndex={0}
+      title='Rename workspace'
+      onClick={startEdit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          startEdit();
+        }
+      }}
+      className={cn('cursor-text', displayClassName)}
+    >
       {name}
     </span>
   );
@@ -68,5 +80,5 @@ function WorkspaceNameInput({
     onCommit: (next) => onCommit(next.trim()),
   });
 
-  return <input ref={inputRef} type='text' {...bindings} className={className} />;
+  return <input ref={inputRef} type='text' aria-label='Workspace name' {...bindings} className={className} />;
 }
