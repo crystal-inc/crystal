@@ -974,24 +974,24 @@ fn bulk_reset_does_not_ghost_the_previous_scene() {
     );
 }
 
-/// RETINA SETTLE FLASH (#7) — `#[ignore]`d: a ready reproduction of a real,
-/// currently-UNFIXED bug, kept for the zoom-transient-gap work (task #28).
+/// RETINA SETTLE FLASH (#7) — the ACCEPTANCE test for the coverage-aware retain fix.
 ///
 /// On a surface with MORE visible tiles than the per-frame bake cap
 /// (`MAX_TILE_BAKES_PER_FRAME = 48`), a zoom-settle advances `bake_scale` and the
 /// visible tiles re-bake over several frames. The pool keys tiles by `(col,row)` ONLY
 /// (the bake factor lives in a separate map), so re-baking a tile at the new factor
-/// OVERWRITES it in place and MOVES its world coverage — the old-factor tile that was
-/// bridging a world region is gone before the (different-`(col,row)`) new-factor tile
-/// covering that region is baked. With >48 visible tiles the farthest ones lag, so the
-/// corners flash blank for ~1 frame on every retina zoom-settle.
+/// OVERWRITES it in place — the old-factor tile that was bridging a world region is
+/// gone before the new-factor tile covering that region is baked; with >48 visible
+/// tiles the farthest ones lag, so the corners USED TO flash blank for ~1 frame.
 ///
-/// This is NOT a ghost-prune issue — the blank appears at the BLIT, before the prune
-/// runs. The real fix needs OLD/NEW tile COEXISTENCE: key tiles by `(col,row,factor)`
-/// (Chromium's separate-tiling model) or a doc-space backdrop that fills the gap during
-/// the settle (the existing "zoom-transient gap" task #28). A prune-side gate cannot
-/// help, since the bridge is destroyed by the overwrite, not by the prune.
-#[ignore = "retina zoom-settle flash; fix is tile-factor coexistence / the #28 zoom-transient-gap backdrop"]
+/// The fix (`start_settle_retile` → `retained_prev`): before the `bake_scale` bump,
+/// snapshot the outgoing on-screen tiles (Skia COW, zero FBO allocs). `blit_visible`
+/// draws them UNDER the fresh tiles (stretched by the same projection), and a
+/// per-frame coverage-drain drops each once a current-factor tile covers its region.
+/// So the corners keep showing the retained (stretched) tile through the settle —
+/// never blank — then sharpen as the new-factor tiles land. One generation deep,
+/// bounded, empty at rest (goldens unaffected). This is Chromium `cc`'s coverage
+/// model without a `(col,row,factor)` re-key.
 #[test]
 fn retina_zoom_settle_never_flashes_edge_tiles() {
     // 4096² @ scale 1 dpr 1 → 8×8 = 64 visible tiles > the 48 bake cap, so a settle

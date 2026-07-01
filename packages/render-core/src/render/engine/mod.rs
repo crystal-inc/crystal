@@ -37,7 +37,7 @@
 //                       scale) and corner-radius gesture overlays.
 //   * `clean_modifiers` — end a gesture; re-dirty the affected tiles.
 
-use skia_safe::{gpu::{self, Budgeted, SurfaceOrigin}, AlphaType, ColorType, ImageInfo, Surface};
+use skia_safe::{gpu::{self, Budgeted, SurfaceOrigin}, AlphaType, ColorType, Image, ImageInfo, Surface};
 use crate::budget::VramBudget;
 use crate::render::{LodFlags, Viewport, lod_flags_for};
 use crate::render::background::BackgroundState;
@@ -170,6 +170,19 @@ type TextLayoutCache = std::collections::HashMap<u32, CachedText>;
 /// FFI-singleton (a `thread_local` `Option<RenderState>`) so the `extern "C"`
 /// entry points can reach it without a handle; a native driver owns the value
 /// directly.
+/// A snapshot of a tile from the PREVIOUS bake generation, retained across a
+/// zoom-settle so the settle re-bake never blanks. Taken in `start_settle_retile`
+/// (Skia copy-on-write — the live surface is still overwritten in place; the
+/// snapshot holds the pre-overwrite pixels on a distinct texture), drawn UNDER the
+/// fresh tiles by `blit_visible`, and dropped per-frame by the coverage-drain once a
+/// current-factor tile covers its world region. `factor` is the device factor it was
+/// baked at, so its world rect re-projects to the current viewport exactly like a
+/// live tile.
+struct RetainedTile {
+    image: Image,
+    factor: f32,
+}
+
 pub struct RenderState {
     ctx: gpu::DirectContext,
     /// The on-screen surface (wraps the default framebuffer on web, an offscreen
@@ -196,6 +209,14 @@ pub struct RenderState {
     /// was never re-baked → a trail / smear that lingers until something else dirties
     /// it). Kept in lockstep with `bake_factors` / `textures`.
     tile_content_versions: std::collections::HashMap<Tile, u64>,
+    /// PREVIOUS-GENERATION tile snapshots, retained across a zoom-settle so the
+    /// re-bake at the new bake factor is never blank (the coverage-aware retain — the
+    /// Chromium `cc` coverage model, one generation deep). Populated in
+    /// `start_settle_retile` BEFORE the `bake_scale` bump, blitted UNDER the fresh
+    /// tiles in `blit_visible`, and drained per-frame once each tile's world region is
+    /// covered by a current-factor tile. EMPTY at rest, so it never affects a static
+    /// (golden) frame.
+    retained_prev: std::collections::HashMap<Tile, RetainedTile>,
     viewport: Viewport,
     /// The current quantized zoom band of the LIVE viewport scale. Bumped every
     /// `set_viewport`; it no longer triggers a synchronous reindex (see the
@@ -475,6 +496,7 @@ impl RenderState {
             textures: TexturePool::with_budget_bytes(budget.tile_pool_bytes()),
             bake_factors: std::collections::HashMap::new(),
             tile_content_versions: std::collections::HashMap::new(),
+            retained_prev: std::collections::HashMap::new(),
             zoom_step: zoom_step(viewport.scale),
             last_render_scale: viewport.scale,
             render_settle_frames: 0,

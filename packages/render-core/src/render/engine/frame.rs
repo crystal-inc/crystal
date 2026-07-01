@@ -11,7 +11,7 @@ use super::providers::{DecodedAssets, EffectSnapshots, RenderedInstances, TextLa
 use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels, tile_content_hash};
 use super::text_nodes::layout_text_nodes;
-use super::tile_space::{bake_space_viewport, retile_needed, tile_on_screen, viewport_center_tile, visible_interest_rects};
+use super::tile_space::{bake_space_viewport, count_blank_visible, retile_needed, tile_on_screen, viewport_center_tile, visible_interest_rects};
 use super::tiles::{drop_tile, start_settle_retile};
 
 /// Per-frame node-batch granularity for the timeslice clock check (mirrors
@@ -381,6 +381,16 @@ impl RenderState {
         let (visible, interest) = visible_interest_rects(&bake_vp);
         let center = viewport_center_tile(&bake_vp);
 
+        // BLANK-ON-SCREEN metric (dev-tools) — computed EVERY frame. Visible tiles
+        // with NO cached texture are gaps the user actually SEES until they paint (a
+        // stale-factor tile still blits stretched, so it is NOT blank). Computing it
+        // only in the schedule-REBUILD branch below under-reported the blank window on
+        // carried `Partial` settle frames (which reuse the schedule and skip that
+        // branch) — exactly the frames that blank. Persistently > 0 means content was
+        // missing while a frame ran, otherwise invisible in the per-frame counters.
+        let blank_visible = count_blank_visible(&visible, |t| state.textures.contains(t));
+        crate::metrics::with_metrics(|m| m.blank_visible_tiles = blank_visible);
+
         // FAST-MODE SETTLE RE-BAKE (B1 + B2). On the FALLING edge of `interacting`
         // (a pan/zoom/drag just stopped) the cached VISIBLE tiles hold fast-mode
         // pixels (no shadows/blur/AA). Re-bake them at full fidelity THIS frame —
@@ -447,26 +457,18 @@ impl RenderState {
                         .map(|&bf| (bf - current_bake_factor).abs() > 1e-3)
                         .unwrap_or(false)
                 };
-                // BLANK-ON-SCREEN metric (dev-tools): visible tiles with NO cached
-                // texture at frame start are gaps the user actually SEES until this
-                // frame paints them. Persistently > 0 (especially on a wake after a
-                // long idle `dt`) means content was missing while the loop slept —
-                // the "tiles only render on interaction" symptom, otherwise invisible
-                // in the per-frame counters (which only describe frames that ran).
-                let mut blank_visible: u32 = 0;
+                // SCHEDULE the visible tiles that need a (re-)bake: uncached (their
+                // region is currently blank) OR stale-factor (a settle just advanced
+                // `bake_scale`; the stale texture still blits stretched this frame, so
+                // re-baking sharpens it without a gap). The blank-count METRIC is
+                // computed every frame ABOVE — not here — so a carried `Partial`
+                // continuation, which skips this rebuild branch, still reports the true
+                // blank window.
                 for tile in visible.tiles() {
-                    if !state.textures.contains(tile) {
-                        dirty.insert(tile);
-                        blank_visible += 1;
-                    } else if is_stale_factor(tile) {
-                        // Cached but at a stale scale (a settle just advanced
-                        // `bake_scale`). Re-bake at the current factor. NOT counted as
-                        // blank: the stale texture still blits (stretched) this frame,
-                        // so the user sees content, not a gap.
+                    if !state.textures.contains(tile) || is_stale_factor(tile) {
                         dirty.insert(tile);
                     }
                 }
-                crate::metrics::with_metrics(|m| m.blank_visible_tiles = blank_visible);
                 // OVERSCAN: schedule the INTEREST ring (one tile-ring BEYOND the
                 // screen) when uncached, so a tile is baked BEFORE it scrolls into
                 // view — a pan reveals ready content instead of a leading-edge blank
@@ -679,6 +681,43 @@ impl RenderState {
         crate::metrics::with_metrics(|m| m.ghosts_pruned = ghosts.len() as u32);
         for tile in ghosts {
             drop_tile(state, tile);
+        }
+
+        // COVERAGE-DRAIN of the retained previous generation (coverage-aware retain).
+        // Drop a retained tile once it is OFF-SCREEN (its region isn't scheduled, so it
+        // would never become covered — dropping keeps the buffer leak-free) OR its
+        // world region is FULLY covered by CURRENT-factor cached tiles (the fresh bake
+        // caught up, so the under-layer is redundant there). What remains is exactly
+        // the still-bridging periphery. Empty at rest → no-op. Content edits are
+        // handled upstream (`invalidate_stale_textures` drops/dirties the edited tile
+        // before this), so a retained tile can't ghost stale content.
+        {
+            let cf = state.bake_scale * state.viewport.dpr;
+            let live = state.viewport;
+            let drop_retained: Vec<Tile> = state
+                .retained_prev
+                .iter()
+                .filter(|(&tile, rt)| {
+                    if !tile_on_screen(tile, rt.factor, &live) {
+                        return true; // off-screen → drop (no leak)
+                    }
+                    let world = crate::tiles::grid::tile_baked_world_rect(tile, rt.factor);
+                    crate::tiles::grid::world_to_tiles(&world, state.bake_scale, live.dpr)
+                        .tiles()
+                        .all(|t| {
+                            state.textures.contains(t)
+                                && state
+                                    .bake_factors
+                                    .get(&t)
+                                    .is_some_and(|&bf| (bf - cf).abs() <= 1e-3)
+                        })
+                })
+                .map(|(&tile, _)| tile)
+                .collect();
+            for tile in drop_retained {
+                state.retained_prev.remove(&tile);
+            }
+            crate::metrics::with_metrics(|m| m.retained_tiles = state.retained_prev.len() as u32);
         }
 
         // CROSS-POOL PRIORITY EVICTION (phase 8b.2). After paint + flush (so the

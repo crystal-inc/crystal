@@ -41,6 +41,18 @@ pub use readback::{caret_rect_for, pm_pos_at_point, selection_rects_for, text_ex
 pub use snapshot::{serialize_layout_snapshot, LAYOUT_SNAPSHOT_VERSION};
 pub use textcase::apply_text_case;
 
+/// The AABB HEIGHT a shape should be indexed / culled by. A `Kind::Text` node whose
+/// glyphs overflow its box (content taller than the fixed height) must be covered by
+/// its laid-out `total_height`, not the box: otherwise the tiles BELOW the box
+/// exclude the node, the paint walk prunes it there, and the overflow is ragged-cut
+/// (the "bottom half of a line disappears, worse at higher zoom" bug). Falls back to
+/// the box height for non-text and for text with no cached layout yet (the pre-pass
+/// re-derives the node's tile range the frame it lays out). Only the DOWN direction
+/// matters — the layout starts at the box top (y = 0), so glyphs overflow downward.
+pub fn text_extent_height(box_h: f32, total_height: Option<f32>) -> f32 {
+    box_h.max(total_height.unwrap_or(box_h))
+}
+
 /// The single v1 text stroke baked into the layout cache. The pre-pass extracts
 /// the FIRST visible stroke's width + color + position from the node's
 /// `Shape.strokes` and passes it to `layout_text`; `None` when the node has no

@@ -264,6 +264,16 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
     (visible, interest)
 }
 
+/// Count of VISIBLE bake tiles the user currently sees as blank — a visible tile
+/// with no cached texture. A stale-factor tile still blits (stretched) so it is NOT
+/// blank; only a tile absent from the cache shows the page background. Pure over the
+/// range + a cache predicate so it can run EVERY frame — including carried `Partial`
+/// settle frames, where the schedule-rebuild scan is skipped and the metric would
+/// otherwise read 0 while the periphery is actually blank.
+pub(super) fn count_blank_visible(visible: &TileRange, is_cached: impl Fn(Tile) -> bool) -> u32 {
+    visible.tiles().filter(|&t| !is_cached(t)).count() as u32
+}
+
 
 #[cfg(test)]
 mod culling_tests {
@@ -480,6 +490,24 @@ mod culling_tests {
              and the bake-device tile key are NOT expected to coincide off scale 1; if \
              they now do, this regression guard has gone stale"
         );
+    }
+
+    /// The blank-visible metric counts VISIBLE tiles with no cached texture, and it
+    /// must be computable from just the range + a cache predicate (so the frame loop
+    /// can run it EVERY frame, including carried `Partial` settle frames).
+    #[test]
+    fn count_blank_visible_counts_uncached_visible_tiles() {
+        // A 3×2 visible range = 6 tiles.
+        let visible = crate::tiles::grid::TileRange { min_col: 0, min_row: 0, max_col: 2, max_row: 1 };
+        // Cache 4 of the 6 → 2 blank.
+        let cached: std::collections::HashSet<(i32, i32)> =
+            [(0, 0), (1, 0), (2, 0), (0, 1)].into_iter().collect();
+        assert_eq!(super::count_blank_visible(&visible, |t| cached.contains(&t)), 2);
+        // All cached → 0 blank.
+        let all: std::collections::HashSet<(i32, i32)> = visible.tiles().collect();
+        assert_eq!(super::count_blank_visible(&visible, |t| all.contains(&t)), 0);
+        // None cached → all 6 blank.
+        assert_eq!(super::count_blank_visible(&visible, |_| false), 6);
     }
 }
 
