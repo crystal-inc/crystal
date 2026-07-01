@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useId, useMemo, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Glass } from '@repo/ui-kit/containers/Glass';
 import { FloatingFocusManager, FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
@@ -39,6 +39,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={cn(
         'cursor-pointer rounded-md px-2 py-1 text-[10px] transition-all duration-200',
         active
@@ -93,6 +94,12 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
     save,
   } = useVariableDraft(setId, { editPath, defaultType });
 
+  // Accessible name (header) + initial-focus target (the Name input) for the
+  // dialog's focus manager — without an explicit initialFocus, the manager
+  // focuses the first tabbable (the ✕) instead of the Name field.
+  const titleId = useId();
+  const nameInputRef = useRef<HTMLInputElement>(null);
+
   // Re-targeting at a different variable/type (edit A → edit B, edit → create)
   // is a REMOUNT, not an in-place mutation: the call site keys this modal on its
   // target, so `useVariableDraft` re-seeds from `init` on its own (React's
@@ -127,7 +134,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
 
   return (
     <FloatingPortal>
-      <FloatingFocusManager context={context} modal={false}>
+      <FloatingFocusManager context={context} modal={false} initialFocus={nameInputRef}>
         {/* Frosted glass sheet — same motif as the side panel (Glass clones the
          *  glass surface/blur/border/shadow onto the floating div). Narrow +
          *  tall. */}
@@ -136,15 +143,17 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
             ref={setFloating}
             style={{ ...floatingStyles, zIndex: 50, width: MODAL_W }}
             {...getFloatingProps()}
+            aria-labelledby={titleId}
             className="rounded-xl"
           >
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3.5 border-b border-[var(--panel-separator)]">
-              <span className="text-sm font-medium text-[var(--foreground)]">
+              <span id={titleId} className="text-sm font-medium text-[var(--foreground)]">
                 {isEditMode ? 'Edit Variable' : 'New Variable'}
               </span>
               <button
                 type="button"
+                aria-label="Close"
                 className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
                 onClick={onClose}
               >
@@ -205,11 +214,11 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
                 <label className="flex flex-col gap-1.5">
                   <span className="text-[11px] text-[var(--foreground-muted)]">Name</span>
                   <input
+                    ref={nameInputRef}
                     className={`h-8 w-full px-2 rounded-md text-[11px] ${INPUT_GRAY} ${isDuplicate ? 'ring-1 ring-red-400/50' : ''}`}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. color.primary"
-                    autoFocus
                   />
                 </label>
                 {isDuplicate ? (
