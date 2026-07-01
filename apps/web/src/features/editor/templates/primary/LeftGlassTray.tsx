@@ -1,6 +1,6 @@
 import { Glass } from '@repo/ui-kit/containers/Glass';
 import { usePanelContext } from '@/features/editor/ui/panel/context/PanelContext';
-import { RAIL_WIDTH, RAIL_GAP } from './PrimaryRail';
+import { EDGE_INSET, RAIL_WIDTH, RAIL_GAP } from './chromeMetrics';
 
 /**
  * ONE shared glass surface behind the left rail + main panel (the white-inner
@@ -20,7 +20,7 @@ export function LeftGlassTray() {
     <Glass>
       <div
         className='fixed z-30 rounded-2xl'
-        style={{ left: 8, top: 8, bottom: 8, width: RAIL_WIDTH + RAIL_GAP + state.width }}
+        style={{ left: EDGE_INSET, top: EDGE_INSET, bottom: EDGE_INSET, width: RAIL_WIDTH + RAIL_GAP + state.width }}
       />
     </Glass>
   );

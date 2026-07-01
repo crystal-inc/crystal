@@ -11,8 +11,8 @@ function readStoredView(): LeftView {
 }
 
 /** Holds the active left-panel view, persisted through the editor storage seam
- *  (like the panels persist their width). Wraps the editor body in the primary
- *  layout. */
+ *  (like the panels persist their width). The collapse toggle is a sibling
+ *  concern — see `PanelsCollapsedProvider`. */
 export function PrimaryNavProvider({ children }: { children: ReactNode }) {
   const [view, setViewState] = useState<LeftView>(readStoredView);
 

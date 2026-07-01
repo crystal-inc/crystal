@@ -16,6 +16,7 @@
 export const EDITOR_STORAGE_KEYS = {
   leftView: 'leftView',
   panelWidth: (side: 'left' | 'right') => `panel:${side}:width`,
+  panelsCollapsed: 'panelsCollapsed',
   variablesSurface: 'variablesSurface',
 } as const;
 
