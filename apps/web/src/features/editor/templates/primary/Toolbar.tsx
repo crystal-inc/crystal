@@ -57,7 +57,7 @@ function CollapsedChatStrip() {
 export function PrimaryToolbar() {
   useToolShortcuts()
   const { activeTool, setTool } = useActiveTool()
-  const { aiActive, toggleAi, hovering, chatExpanded, row2Ref, aiRef, onAreaEnter, onRow2Leave, onAiLeave } =
+  const { aiActive, toggleAi, hovering, chatExpanded, row2Ref, aiRef, onAreaEnter, onRow2Leave, onAiLeave, onChatRowTransitionEnd } =
     useAiToolbarState()
 
   // Compact toolbar only when AI is active AND user is NOT hovering the tool row.
@@ -129,6 +129,7 @@ export function PrimaryToolbar() {
           {/* Row 1 — chat. Height + bottom margin collapse to 0 when AI is
               inactive; expand to ROW1_HEIGHT + ROW_GAP on activation. */}
           <div
+            onTransitionEnd={onChatRowTransitionEnd}
             className={cn(
               'transition-[height,margin-bottom] duration-300 ease-out',
               !chatExpanded && 'overflow-hidden',

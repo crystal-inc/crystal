@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState, type TransitionEvent } from 'react'
 
 import { useAiModeStore } from '@/features/editor/core/stores/aiMode'
-
-const CHAT_EXPAND_MS = 300
 
 /** State machine for the AI-mode toolbar:
  *  - `aiActive` — AI mode is on (chat row + tools row + AI pill at top-right)
@@ -29,19 +27,27 @@ export function useAiToolbarState() {
   const row2Ref = useRef<HTMLDivElement>(null)
   const aiRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    if (aiActive) {
-      setHasInteracted(false)
-      setHovering(false)
-      const t = setTimeout(() => setChatExpanded(true), CHAT_EXPAND_MS)
-      return () => clearTimeout(t)
-    }
-    // Reset hover/interaction state on deactivate too — otherwise the AI pill
-    // would keep its hovered translateY and slide below the collapsed toolbar.
-    setChatExpanded(false)
+  // Reset hover / interaction / expand state whenever AI mode flips — no effect,
+  // just adjust state during render (React's documented alternative to a sync
+  // effect). On ACTIVATE, chatExpanded flips back true via
+  // `onChatRowTransitionEnd` once row 1's expand animation finishes — that's the
+  // signal that lets the consumer drop `overflow-hidden` (chat shadow visible).
+  const [prevAiActive, setPrevAiActive] = useState(aiActive)
+  if (aiActive !== prevAiActive) {
+    setPrevAiActive(aiActive)
     setHovering(false)
     setHasInteracted(false)
-  }, [aiActive])
+    setChatExpanded(false)
+  }
+
+  // Row 1's height/margin transition ended. If AI is (still) active it just
+  // EXPANDED, so let the consumer drop overflow-hidden. Filtered to the row's
+  // OWN transition (not a bubbled child) and re-reads the store so a fast
+  // toggle-off mid-animation doesn't wrongly expand.
+  const onChatRowTransitionEnd = useCallback((e: TransitionEvent) => {
+    if (e.target !== e.currentTarget) return
+    if (useAiModeStore.getState().aiActive) setChatExpanded(true)
+  }, [])
 
   const onAreaEnter = useCallback(() => {
     if (!hasInteracted) return
@@ -70,5 +76,6 @@ export function useAiToolbarState() {
     onAreaEnter,
     onRow2Leave,
     onAiLeave,
+    onChatRowTransitionEnd,
   } as const
 }

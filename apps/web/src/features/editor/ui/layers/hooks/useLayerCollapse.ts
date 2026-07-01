@@ -26,7 +26,8 @@ export function useLayerCollapse() {
   const toggleCollapse = useCallback((id: string) => {
     setCollapsedIds((prev) => {
       const next = new Set(prev)
-      next.has(id) ? next.delete(id) : next.add(id)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
       return next
     })
   }, [])
@@ -37,11 +38,12 @@ export function useLayerCollapse() {
   // is done by ADJUSTING STATE DURING RENDER when the graph changes (React's
   // documented alternative to a sync effect), guarded by `seededGraph` so it
   // runs exactly once per graph and never re-collapses after the user expands a
-  // row. `structuralVersion` (bumps on add/remove/reparent) is subscribed only
-  // to drive the re-render as nodes hydrate / on page switch — hence `void`.
+  // row.
   const graph = useSceneStore((s) => s.graph)
-  const structuralVersion = useSceneStore((s) => s.structuralVersion)
-  void structuralVersion
+  // Subscribe to structuralVersion (bumps on add/remove/reparent) purely to
+  // drive the re-render that re-runs the seeding check below as nodes hydrate /
+  // on page switch — the value itself is unused.
+  useSceneStore((s) => s.structuralVersion)
   const [seededGraph, setSeededGraph] = useState<SceneGraph | null>(null)
   if (graph && graph !== seededGraph) {
     const nodes = graph.getAllNodes()

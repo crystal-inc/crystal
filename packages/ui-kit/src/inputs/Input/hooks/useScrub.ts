@@ -6,9 +6,11 @@ interface UseScrubOptions {
   onChange: (v: number) => void;
   clamp: (v: number) => number;
   step: number;
+  /** Fires once when a scrub gesture begins (pointer-down on the drag label). */
+  onScrubStart?: () => void;
 }
 
-export function useScrub({ value, onChange, clamp, step }: UseScrubOptions) {
+export function useScrub({ value, onChange, clamp, step, onScrubStart }: UseScrubOptions) {
   const [scrubbing, setScrubbing] = useState(false);
   const scrubStartValue = useRef(value);
   const accumulatedDelta = useRef(0);
@@ -19,9 +21,10 @@ export function useScrub({ value, onChange, clamp, step }: UseScrubOptions) {
       scrubStartValue.current = value;
       accumulatedDelta.current = 0;
       setScrubbing(true);
+      onScrubStart?.();
       (e.currentTarget as HTMLElement).requestPointerLock();
     },
-    [value],
+    [value, onScrubStart],
   );
 
   const handleMove = useCallback(
