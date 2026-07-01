@@ -1,6 +1,7 @@
 use crate::render::text::{CachedText, TextStroke, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, text_extents as text_extents_query};
 use crate::scene::paint_data::{AutoResize, Paint as PaintData, VerticalAlign};
 use crate::text::fonts::measure_label_width;
+use super::tile_space::visible_interest_rects;
 use super::RenderState;
 
 /// TEXT-LAYOUT PRE-PASS (B.1) — the SPEED MECHANISM. Walk the pool for
@@ -36,23 +37,44 @@ pub(super) fn layout_text_nodes(state: &mut RenderState) {
         }
         return;
     }
-    // Collect the live text node ids + their layout inputs first (immutable pool
-    // borrow), then build/refresh entries (mutable cache borrow) — the two
-    // borrows don't overlap. version + box width are the staleness key.
+    // VISIBLE-SET CULL (Penpot parity). Penpot's renderer shapes a text node only
+    // when a tile containing it paints — never all text every frame. Ours used to
+    // scan the WHOLE text bucket each frame (O(all text)): the profiler measured
+    // 5000 scanned / 0 laid-out / 6.6 ms during a pure PAN — pure scan for nothing.
+    // Now we lay out ONLY text whose tiles are (re)baked this frame: the ids the
+    // grid placed in the INTEREST tile range (visible ∪ overscan ring — the same
+    // range `bake_effect_leaves` bakes against), filtered to text. An off-screen
+    // text node is not laid out (and its cache entry is dropped below) until it
+    // re-enters the ring — exactly Penpot's "shape it when its tile paints" model.
+    // The staleness key (version + effective box) is UNCHANGED; only the candidate
+    // SET shrank from all-text to visible-text, so a re-entering node re-lays-out
+    // (a cache miss) exactly as Penpot re-shapes it on first paint.
+    let bake_vp = state.bake_viewport();
+    let (_, interest) = visible_interest_rects(&bake_vp);
+    let mut visible: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    for tile in interest.tiles() {
+        if let Some(ids) = state.grid.ids_in(tile) {
+            for &id in ids {
+                if state.pool.get(id).is_some_and(|s| s.text.is_some()) {
+                    visible.insert(id);
+                }
+            }
+        }
+    }
+
+    // Build the layout inputs for the VISIBLE text only (immutable pool borrow),
+    // then build/refresh entries below (mutable cache borrow) — the two borrows
+    // don't overlap. version + effective box are the staleness key.
     // B.9: the v1 single text stroke (decision D15) is the FIRST visible stroke,
     // extracted from the node's `Shape.strokes` (width + solid color). A gradient
     // stroke on text is out of v1 scope — only `Paint::Solid` contributes a color;
-    // a non-solid first visible stroke yields `None` (no stroke painted). The
-    // stroke rides the node's text version (`version_of` bumps on any node edit,
-    // incl. a stroke change), so the existing staleness key already re-lays-out
-    // when the stroke changes — no extra key needed.
-    // Iterate ONLY the text-node bucket (O(nodes-per-kind), not O(scene)): a realistic doc with a
-    // handful of text nodes among 100k shapes lays out in O(text), never O(scene).
-    let jobs: Vec<(u32, u64, f32, f32, Option<TextStroke>)> = state
-        .pool
-        .text_ids()
-        .filter_map(|id| state.pool.get(id).map(|s| (id, s)))
-        .filter(|(_, s)| s.text.is_some())
+    // a non-solid first visible stroke yields `None` (no stroke painted). The stroke
+    // rides the node's text version (`version_of` bumps on any node edit, incl. a
+    // stroke change), so the existing staleness key already re-lays-out when the
+    // stroke changes — no extra key needed.
+    let jobs: Vec<(u32, u64, f32, f32, Option<TextStroke>)> = visible
+        .iter()
+        .filter_map(|&id| state.pool.get(id).map(|s| (id, s)))
         // The EFFECTIVE layout width (auto-resize aware), not the raw box width:
         // auto-width nodes hug content (lay out unbounded). Keying staleness on
         // this means toggling auto-width re-lays-out. The box HEIGHT (B.8) drives
@@ -90,9 +112,10 @@ pub(super) fn layout_text_nodes(state: &mut RenderState) {
     // O(N) cost driver, set once here regardless of how many actually re-lay-out.
     crate::metrics::set_text_scanned(jobs.len() as u32);
 
-    let live: std::collections::HashSet<u32> = jobs.iter().map(|(id, _, _, _, _)| *id).collect();
-    // Drop cache entries for text nodes that left the scene (removed / kind-flipped).
-    state.text_layout.retain(|id, _| live.contains(id));
+    // Drop cache entries for text NOT visible this frame (off-screen or removed) —
+    // the cache now tracks the working set, re-laid-out on re-entry (Penpot parity:
+    // it never holds shaped text for shapes it isn't painting).
+    state.text_layout.retain(|id, _| visible.contains(id));
 
     for (id, version, box_w, box_h, stroke) in jobs {
         // Skip a fresh, same-box entry — the cache is hot for this node. Height is
