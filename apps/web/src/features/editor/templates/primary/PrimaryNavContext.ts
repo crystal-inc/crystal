@@ -4,11 +4,14 @@ import { createContext, use } from 'react';
 import type { LeftView } from './leftViews';
 
 export interface PrimaryNavValue {
+  /** Which view fills the main left panel (File / Assets / Variables). */
   view: LeftView;
   setView: (view: LeftView) => void;
 }
 
-/** Active left-panel view + setter. Template-local wiring — not a store. */
+/** Active left-panel view + setter, persisted (see `PrimaryNavProvider`). The
+ *  collapse toggle is a sibling concern — see `usePanelsCollapsed`. Template-
+ *  local wiring, not a store. */
 export const PrimaryNavContext = createContext<PrimaryNavValue | null>(null);
 
 /** Returns the active left-panel view + setter. Throws outside the provider. */

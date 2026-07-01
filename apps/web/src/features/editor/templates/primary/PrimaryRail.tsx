@@ -1,4 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { motion } from 'framer-motion';
+import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { useNavigation } from '@/app/router';
 import { useAiMode } from '@/features/editor/core/hooks';
 import blueLogo from '@/assets/icons/blue_logo.svg';
@@ -6,14 +8,8 @@ import pinkLogo from '@/assets/icons/pink_logo.svg';
 import { usePrimaryNav } from './PrimaryNavContext';
 import { LEFT_VIEWS, LEFT_TABPANEL_ID, leftTabId, type LeftView } from './leftViews';
 import { PanelCard } from './PanelCard';
-
-/** Total width of the rail, in px. The left panel offsets past it. */
-export const RAIL_WIDTH = 72;
-
-/** Gap between the rail and the main panel, in px. Small because the rail's and
- *  panel's white cards add their own `m-1` margins on top. Shared by the panel
- *  offset and the glass tray so they stay consistent. */
-export const RAIL_GAP = 2;
+import { CHROME_LAYOUT_ID, CHROME_LAYOUT_TRANSITION } from './chromeMotion';
+import { EDGE_INSET, RAIL_WIDTH } from './chromeMetrics';
 
 /**
  * The far-left vertical icon rail. Top: the app logo doubling as
@@ -65,7 +61,7 @@ export function PrimaryRail() {
   return (
     <aside
       className='fixed flex flex-col items-center z-40 overflow-hidden rounded-2xl'
-      style={{ width: RAIL_WIDTH, top: 8, bottom: 8, left: 8 }}
+      style={{ width: RAIL_WIDTH, top: EDGE_INSET, bottom: EDGE_INSET, left: EDGE_INSET }}
     >
       <PanelCard className='flex flex-1 flex-col items-center self-stretch'>
         <button
@@ -74,7 +70,9 @@ export function PrimaryRail() {
           aria-label='Back to workspaces'
           className='shrink-0 cursor-pointer rounded-md py-4 transition-opacity hover:opacity-80'
         >
-          <img
+          <motion.img
+            layoutId={CHROME_LAYOUT_ID.logo}
+            transition={CHROME_LAYOUT_TRANSITION}
             src={aiActive ? pinkLogo : blueLogo}
             alt='Back to workspaces'
             width={24}
@@ -132,23 +130,19 @@ function RailItem({
   registerRef,
 }: RailItemProps) {
   return (
-    <button
+    <ToolIconButton
       ref={registerRef}
-      type='button'
+      active={active}
+      icon={icon}
+      label={label}
+      activeClassName='text-primary bg-[var(--panel-input-bg)]'
       role='tab'
       id={leftTabId(viewKey)}
       aria-controls={LEFT_TABPANEL_ID}
       aria-selected={active}
       tabIndex={active ? 0 : -1}
       onClick={onActivate}
-      className={`flex w-full flex-col items-center gap-1 rounded-lg py-2 cursor-pointer transition-colors ${
-        active
-          ? 'bg-primary/10 text-primary'
-          : 'text-foreground-muted hover:text-foreground hover:bg-foreground/5'
-      }`}
-    >
-      {icon}
-      <span className='text-[9px] leading-none font-medium'>{label}</span>
-    </button>
+      className='w-full rounded-lg py-2'
+    />
   );
 }

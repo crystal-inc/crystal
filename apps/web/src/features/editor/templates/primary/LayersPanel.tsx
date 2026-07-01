@@ -1,16 +1,21 @@
-import { useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
-import { useDraftEditor } from '@repo/ui-kit/hooks';
+import { ChevronDown, PanelLeft } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { useNavigation } from '@/app/router';
 import { useWorkspaceIndex } from '@/features/editor/core/hooks';
 import { usePrimaryNav } from './PrimaryNavContext';
+import { usePanelsCollapsed } from './PanelsCollapsedContext';
 import { LEFT_VIEWS, LEFT_TABPANEL_ID, leftTabId } from './leftViews';
 import { PanelCard } from './PanelCard';
+import { WorkspaceIdentity } from './WorkspaceIdentity';
+import { CHROME_LAYOUT_ID, CHROME_LAYOUT_TRANSITION } from './chromeMotion';
 
 /**
  * The main left panel. A CONSTANT workspace-name header sits at the top; below
  * it the content swaps wholesale by the rail's active view (File / Assets /
- * Variables). The app logo + back-to-workspaces moved to the rail.
+ * Variables). The app logo + back-to-workspaces live on the rail. The header
+ * also carries the collapse toggle — collapsing hides this whole cluster and
+ * shows the floating `WorkspacePill` instead.
  */
 export function PrimaryLayersPanel() {
   const { route } = useNavigation();
@@ -54,44 +59,24 @@ interface WorkspaceNameHeaderProps {
   onRename: (next: string) => void;
 }
 
-/** Constant panel header: the workspace name (inline-editable) + a menu chevron.
- *  No logo / back button — those live on the rail. */
+/** Constant panel header: the workspace name (inline-editable), a menu chevron,
+ *  and the panels-collapse toggle. No logo / back button — those live on the
+ *  rail. */
 export function WorkspaceNameHeader({ name, onRename }: WorkspaceNameHeaderProps) {
-  const [isEditing, setIsEditing] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const handleStartEdit = () => {
-    setIsEditing(true);
-    requestAnimationFrame(() => inputRef.current?.select());
-  };
+  const { collapsed, toggle } = usePanelsCollapsed();
 
   return (
     <div
-      className='group flex items-center gap-3 px-5 py-5 shrink-0'
+      className='group flex items-center gap-2 px-5 py-5 shrink-0'
       style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
     >
-      <div className='flex min-w-0 flex-1 flex-col'>
-        {isEditing ? (
-          <WorkspaceNameInput
-            inputRef={inputRef}
-            name={name}
-            onCommit={(next) => {
-              if (next && next !== name) onRename(next);
-              setIsEditing(false);
-            }}
-          />
-        ) : (
-          <span
-            onClick={handleStartEdit}
-            className='font-display cursor-text truncate text-[12px] font-[450] text-foreground group-hover:border-b group-hover:border-foreground-muted/20 leading-3'
-          >
-            {name}
-          </span>
-        )}
-        <span className='truncate text-[9px] font-[350] text-foreground-subtle'>
-          Personal Team
-        </span>
-      </div>
+      <WorkspaceIdentity
+        name={name}
+        onRename={onRename}
+        layoutId={CHROME_LAYOUT_ID.identity}
+        nameDisplayClassName='font-display truncate text-[12px] font-[450] text-foreground group-hover:border-b group-hover:border-foreground-muted/20 leading-3'
+        nameInputClassName='font-display min-w-0 flex-1 border-none bg-transparent text-[12px] font-[450] text-foreground focus:outline-none'
+      />
 
       <button
         type='button'
@@ -100,30 +85,21 @@ export function WorkspaceNameHeader({ name, onRename }: WorkspaceNameHeaderProps
       >
         <ChevronDown size={14} />
       </button>
+
+      <motion.div
+        layoutId={CHROME_LAYOUT_ID.toggle}
+        transition={CHROME_LAYOUT_TRANSITION}
+        className='shrink-0'
+      >
+        <IconButton
+          icon={PanelLeft}
+          active={collapsed}
+          onClick={toggle}
+          title='Toggle panels'
+          variant='compact'
+          className='h-7 w-7 rounded-lg text-foreground-muted hover:bg-foreground/5 hover:text-foreground'
+        />
+      </motion.div>
     </div>
-  );
-}
-
-function WorkspaceNameInput({
-  inputRef,
-  name,
-  onCommit,
-}: {
-  inputRef: React.RefObject<HTMLInputElement | null>;
-  name: string;
-  onCommit: (next: string) => void;
-}) {
-  const { bindings } = useDraftEditor<string>({
-    external: name,
-    onCommit: (next) => onCommit(next.trim()),
-  });
-
-  return (
-    <input
-      ref={inputRef}
-      type='text'
-      {...bindings}
-      className='font-display text-[12px] font-[450] text-foreground bg-transparent border-none focus:outline-none flex-1 min-w-0'
-    />
   );
 }

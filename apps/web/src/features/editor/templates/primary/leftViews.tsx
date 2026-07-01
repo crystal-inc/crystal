@@ -5,7 +5,7 @@
  * can't isolate them. Co-locating them is the single source of truth the rest
  * of the nav derives from. */
 import { useRef, type ComponentType } from 'react';
-import { Boxes, Component, File } from 'lucide-react';
+import { Braces, Component, File } from 'lucide-react';
 import { useMountEffect } from '@repo/shared/react';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
@@ -83,7 +83,7 @@ function VariablesPanelView() {
 export const LEFT_VIEWS = [
   { key: 'file', label: 'File', Icon: File, View: FileView },
   { key: 'assets', label: 'Assets', Icon: Component, View: AssetsView },
-  { key: 'variables', label: 'Variables', Icon: Boxes, View: VariablesPanelView },
+  { key: 'variables', label: 'Variables', Icon: Braces, View: VariablesPanelView },
 ] as const satisfies ReadonlyArray<{
   key: string;
   label: string;
