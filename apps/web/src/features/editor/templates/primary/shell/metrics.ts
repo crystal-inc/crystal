@@ -1,12 +1,12 @@
 /**
- * Geometry of the editor's left chrome — the icon rail, the main side panel, and
+ * Geometry of the editor's left shell — the icon rail, the main side panel, and
  * the collapsed workspace pill. ONE source so the pieces (rail, glass tray, panel
  * offset, pill width) can't drift.
  */
 
-/** Inset of the whole left chrome from the viewport edges (top/left/bottom), in
+/** Inset of the whole left shell from the viewport edges (top/left/bottom), in
  *  px. The rail, the glass tray, and the pill all sit at this inset — keep them
- *  reading it from here so the chrome never drifts off its corner. */
+ *  reading it from here so the shell never drifts off its corner. */
 export const EDGE_INSET = 8;
 
 /** Width of the icon rail, in px. The main panel offsets past it. */

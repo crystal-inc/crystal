@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
 import { WorkspaceNameField } from './WorkspaceNameField';
-import { CHROME_LAYOUT_TRANSITION } from './chromeMotion';
+import { SHELL_LAYOUT_TRANSITION } from './motion';
 
 interface WorkspaceIdentityProps {
   name: string;
@@ -18,8 +18,8 @@ interface WorkspaceIdentityProps {
 
 /**
  * The workspace identity block: the inline-editable name stacked over the
- * team / plan label. Shared by the floating pill (collapsed chrome) and the
- * left-panel header (expanded chrome) so both read identically — the only
+ * team / plan label. Shared by the floating pill (collapsed shell) and the
+ * left-panel header (expanded shell) so both read identically — the only
  * difference is the name's typography, passed via `nameDisplayClassName`.
  */
 export function WorkspaceIdentity({
@@ -33,7 +33,7 @@ export function WorkspaceIdentity({
     <motion.div
       layoutId={layoutId}
       layout='position'
-      transition={CHROME_LAYOUT_TRANSITION}
+      transition={SHELL_LAYOUT_TRANSITION}
       className='flex min-w-0 flex-1 flex-col'
     >
       <WorkspaceNameField

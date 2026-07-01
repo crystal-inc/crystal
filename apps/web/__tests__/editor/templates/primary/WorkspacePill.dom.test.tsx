@@ -3,9 +3,9 @@ import React, { act } from 'react';
 import { cleanup, screen } from '@testing-library/react';
 import { renderWithDoc } from '../../../_test-utils';
 import { RouterProvider } from '@/app/router';
-import { WorkspacePill } from '@/features/editor/templates/primary/WorkspacePill';
-import { PanelsCollapsedProvider } from '@/features/editor/templates/primary/PanelsCollapsedProvider';
-import { usePanelsCollapsed } from '@/features/editor/templates/primary/PanelsCollapsedContext';
+import { WorkspacePill } from '@/features/editor/templates/primary/shell/WorkspacePill';
+import { PanelsCollapsedProvider } from '@/features/editor/templates/primary/shell/PanelsCollapsedProvider';
+import { usePanelsCollapsed } from '@/features/editor/templates/primary/shell/PanelsCollapsedContext';
 import { useAiModeStore } from '@/features/editor/core/stores/aiMode';
 
 afterEach(() => {

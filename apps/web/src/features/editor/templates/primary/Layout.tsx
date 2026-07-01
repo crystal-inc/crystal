@@ -15,12 +15,12 @@ import {
   useVariableManagerVisibilityValue,
 } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
-import { PrimaryRail } from './PrimaryRail';
-import { LeftGlassTray } from './LeftGlassTray';
-import { WorkspacePill } from './WorkspacePill';
-import { PanelsCollapsedProvider } from './PanelsCollapsedProvider';
-import { usePanelsCollapsed } from './PanelsCollapsedContext';
-import { SIDE_PANEL_WIDTH, LEFT_PANEL_OFFSET } from './chromeMetrics';
+import { PrimaryRail } from './shell/PrimaryRail';
+import { LeftGlassTray } from './shell/LeftGlassTray';
+import { WorkspacePill } from './shell/WorkspacePill';
+import { PanelsCollapsedProvider } from './shell/PanelsCollapsedProvider';
+import { usePanelsCollapsed } from './shell/PanelsCollapsedContext';
+import { SIDE_PANEL_WIDTH, LEFT_PANEL_OFFSET } from './shell/metrics';
 
 interface PrimaryLayoutProps {
   workspaceId: string;

@@ -3,8 +3,8 @@ import React from 'react';
 import { cleanup, screen } from '@testing-library/react';
 import { renderWithDoc } from '../../../_test-utils';
 import { WorkspaceNameHeader } from '@/features/editor/templates/primary/LayersPanel';
-import { PanelsCollapsedProvider } from '@/features/editor/templates/primary/PanelsCollapsedProvider';
-import { usePanelsCollapsed } from '@/features/editor/templates/primary/PanelsCollapsedContext';
+import { PanelsCollapsedProvider } from '@/features/editor/templates/primary/shell/PanelsCollapsedProvider';
+import { usePanelsCollapsed } from '@/features/editor/templates/primary/shell/PanelsCollapsedContext';
 
 afterEach(() => {
   cleanup();

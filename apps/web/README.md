@@ -99,7 +99,7 @@ src/
 │   │   │   └── values/             — editor-wide value-input family (consumed by property panel AND variables modal): ValueSourceInput (text + {-autocomplete + `= resolved` hint), SourceablePropertyInput (focus=source / blur=px, scrub-collapse, quiet `=` glyph), ReferenceInput, ValuePreview, binding/ (VariableBindingPill, VariableBindTrigger), color/ (ColorModifierEditor, BoundColorModifierControl)
 │   │   │
 │   │   └── templates/              — layout compositions (one per UI style)
-│   │       └── primary/            — Layout + Toolbar + LayersPanel + PropertiesPanel + PrimaryRail (left icon nav) + WorkspacePill (collapsed-chrome floating pill) + chromeMetrics/chromeMotion + leftViews (LEFT_VIEWS registry) (default)
+│   │       └── primary/            — Layout + Toolbar + LayersPanel + PropertiesPanel + leftViews (LEFT_VIEWS registry) + shell/ (the collapsible left frame: PrimaryRail left icon nav, WorkspacePill/Identity/NameField, LeftGlassTray, PanelsCollapsed*, metrics + motion for the shared-element collapse transition) (default)
 │   │
 │   ├── variables/                  — variables UI (cross-links into features/editor/)
 │   │   ├── panel/                  — VariablesView (+ views/ListView): the simple variables home, a first-class view in the LEFT icon rail (File/Assets/Variables). Shared VariableList grouped by GENERAL category + a Set selector; create/edit opens EditVariableModal beside the panel
