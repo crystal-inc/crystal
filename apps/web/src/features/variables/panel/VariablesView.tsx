@@ -48,7 +48,13 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
   // group/variable mutation handlers + the confirm dialog, all scoped to the
   // active set. The list triggers feed the modal via startEdit / startCreate.
   const actions = useVariableListActions(activeSetId);
-  const showEditModal = actions.editingPath !== null || actions.creatingType !== null;
+  // Also guards against the edit target vanishing mid-edit (its set deleted
+  // elsewhere): otherwise the draft's type collapses to 'color' while the value
+  // stays non-color and the value input crashes.
+  const showEditModal =
+    actions.creatingType !== null ||
+    (actions.editingPath !== null &&
+      sets.find((s) => s.id === activeSetId)?.variables[actions.editingPath] !== undefined);
 
   return (
     <div className="flex flex-col">

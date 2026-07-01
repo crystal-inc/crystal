@@ -61,6 +61,9 @@ export function Select({
 
   const { items, leafValues, leafLabels } = flattenSelect(options);
   const selectedLabel = findSelectPath(options, value);
+  // `-1` (the controlled value isn't among the options) → null, so list-nav
+  // seeds no initial selection instead of indexing `listRef[-1]`.
+  const selectedIndex = leafValues.indexOf(value);
 
   const { refs, floatingStyles, context } = useFloating({
     open,
@@ -95,7 +98,7 @@ export function Select({
     useListNavigation(context, {
       listRef,
       activeIndex,
-      selectedIndex: leafValues.indexOf(value),
+      selectedIndex: selectedIndex < 0 ? null : selectedIndex,
       onNavigate: setActiveIndex,
       loop: true,
     }),
