@@ -101,6 +101,20 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       onDoubleClick={handleDoubleClick}
       onMouseEnter={() => setHovered(nodeId)}
       onMouseLeave={() => setHovered(null)}
+      // Tree-item disclosure: announce collapsed/expanded state and let the
+      // keyboard expand/collapse via Arrow keys (the chevron below is a
+      // pointer-only affordance).
+      aria-expanded={hasChildren ? !isCollapsed : undefined}
+      onKeyDown={(e) => {
+        if (!hasChildren) return
+        if (e.key === 'ArrowRight' && isCollapsed) {
+          e.preventDefault()
+          toggleCollapse(nodeId)
+        } else if (e.key === 'ArrowLeft' && !isCollapsed) {
+          e.preventDefault()
+          toggleCollapse(nodeId)
+        }
+      }}
       className={`flex items-center gap-1.5 w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-[11px] text-foreground ${
         isDropTarget
           ? 'ring-1 ring-inset ring-primary bg-primary/8 text-primary'
@@ -210,6 +224,7 @@ function RenameInput({
   return (
     <input
       autoFocus
+      aria-label="Layer name"
       onFocus={(e) => e.currentTarget.select()}
       // Don't propagate the click — otherwise it would re-fire `handleClick` and
       // re-set selection from inside the row.
