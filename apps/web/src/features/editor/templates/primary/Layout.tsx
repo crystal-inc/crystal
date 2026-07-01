@@ -1,5 +1,4 @@
 import { Editor } from '@/features/editor/ui/editor';
-import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import { Panel } from '@/features/editor/ui/panel';
 import { PrimaryLayersPanel } from './LayersPanel';
 import { PrimaryPropertiesPanel } from './PropertiesPanel';
@@ -18,7 +17,6 @@ import {
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { PrimaryRail } from './PrimaryRail';
 import { LeftGlassTray } from './LeftGlassTray';
-import { PanelCard } from './PanelCard';
 import { WorkspacePill } from './WorkspacePill';
 import { PanelsCollapsedProvider } from './PanelsCollapsedProvider';
 import { usePanelsCollapsed } from './PanelsCollapsedContext';
@@ -142,15 +140,7 @@ function PrimaryEditorBody() {
               storageKey={EDITOR_STORAGE_KEYS.panelWidth('right')}
             >
               <Panel.Root>
-                {/* Properties content sits on a white card inside this panel's
-                    own glass — same look as the left panel. `min-h-0` lets the
-                    scroll container shrink inside the flex column so
-                    `overflow-y-auto` engages instead of clipping. */}
-                <PanelCard className="flex flex-col flex-1 min-h-0">
-                  <ScrollArea className="flex-1 min-h-0">
-                    <PrimaryPropertiesPanel />
-                  </ScrollArea>
-                </PanelCard>
+                <PrimaryPropertiesPanel />
                 <Panel.ResizeHandle />
               </Panel.Root>
             </Panel.Provider>
