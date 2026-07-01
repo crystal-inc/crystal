@@ -120,6 +120,21 @@ describe('VariablesView — in-sidebar card + beside-panel edit popup', () => {
     expect(nameInput.value).toBe('brand');
   });
 
+  it('disables "New variable" when the workspace has no variable set (avoids a silent no-op)', async () => {
+    // Every set deleted → activeSetId is null → the create modal is gated on it,
+    // so a live button would set creatingType and then render nothing.
+    await renderWithDoc(<VariablesView onClose={vi.fn()} onPopOut={vi.fn()} />, {
+      setup: (doc) => {
+        for (const id of [...doc.variableStore.getSets().keys()]) {
+          doc.variableStore.removeSet(id);
+        }
+      },
+    });
+
+    const btn = screen.getByRole('button', { name: /New variable/i }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+  });
+
   it('✕ calls onClose; ⤢ calls onPopOut', async () => {
     const { user, onClose, onPopOut } = await renderView();
 
