@@ -1,8 +1,6 @@
 import { useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
-import { Boxes, Maximize2, X } from 'lucide-react';
+import { Maximize2, X } from 'lucide-react';
 import { useOrderedSets } from '@/features/editor/core/variables';
-import { previewStyle } from '@/shared/utils/workspaceGradient';
 import { useVariableListActions } from '../shared/hooks';
 import { EditVariableModal } from '../shared/components/EditVariableModal';
 import { ListView } from './views/ListView';
@@ -29,8 +27,10 @@ interface VariablesViewProps {
  *
  * Structural note — the view grows to its CONTENT (`flex flex-col`, no fixed
  * height): it expands INLINE inside the sidebar's outer `ScrollArea`. The header
- * is the branded gradient band (the same `previewStyle` the workspace cards use,
- * stable hue from the literal id `'variables'`).
+ * is a flat mini-header (title + pop-out + close) matching the rest of the left
+ * panel; it has room to grow (search, set switching come next). The body is
+ * flush — no bordered card — so the type-group `Section`s read like Pages /
+ * Layers.
  */
 export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
   const sets = useOrderedSets();
@@ -51,34 +51,20 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
   const showEditModal = actions.editingPath !== null || actions.creatingType !== null;
 
   return (
-    <div className="flex flex-col gap-2">
-      {/* Header — its OWN gradient card, detached from the body card below (a gap
-       *  separates them). The gradient sits in an `inset-0` layer with a faint
-       *  dark scrim for white-control legibility; the controls ride in a
-       *  `relative` row on top. */}
-      <header className="relative flex items-center gap-2 px-2 py-2 overflow-hidden rounded-xl">
-        {/* Gradient + scrim — behind the controls. */}
-        <div className="absolute inset-0" style={previewStyle('variables')} />
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/25 to-transparent" />
-        <div className="pointer-events-none absolute inset-0 bg-black/10" />
-
-        {/* LEFT — variables glyph (no in-card drilling → no Back button). */}
-        <span className="relative p-1 text-white/90">
-          <Boxes size={14} />
-        </span>
-
-        {/* CENTER — the static title. */}
-        <span className="relative flex-1 min-w-0 truncate text-[11px] font-semibold text-white">
+    <div className="flex flex-col">
+      {/* Mini header — flat chrome (no gradient). Title on the left; pop-out +
+       *  close on the right. Deliberately roomy for what lands here next (a
+       *  search field, set switching). */}
+      <header className="flex items-center gap-1 px-3 py-2">
+        <span className="flex-1 min-w-0 truncate text-[12px] font-medium text-foreground-secondary">
           Variables
         </span>
-
-        {/* RIGHT — pop-out (always) + close. */}
         <button
           type="button"
           aria-label="Open in manager"
           title="Open in manager"
           onClick={onPopOut}
-          className="relative p-1 rounded-md text-white/90 hover:text-white hover:bg-white/15 transition-colors"
+          className="flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors"
         >
           <Maximize2 size={13} />
         </button>
@@ -86,31 +72,22 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
           type="button"
           aria-label="Close"
           onClick={onClose}
-          className="relative p-1 rounded-md text-white/90 hover:text-white hover:bg-white/15 transition-colors"
+          className="flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors"
         >
           <X size={14} />
         </button>
       </header>
 
-      {/* Body — its OWN plain white card, separate from the gradient header
-       *  above. Fades in on mount. Content-height host; the outer sidebar
-       *  `ScrollArea` owns overflow. */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.2, delay: 0.05 }}
-        className="rounded-xl border border-[var(--panel-separator)] overflow-hidden"
-        style={{ background: 'var(--white)' }}
-      >
-        <ListView
-          sets={sets}
-          activeSetId={activeSetId}
-          onSelectSet={setSelectedSetId}
-          onEditVariable={actions.startEdit}
-          onCreateVariable={(type, at) => actions.startCreate(type ?? 'color', at)}
-          actions={actions}
-        />
-      </motion.div>
+      {/* Body — flush, no bordered card: the type-group `Section`s carry their
+       *  own subtle separators, like Pages / Layers. */}
+      <ListView
+        sets={sets}
+        activeSetId={activeSetId}
+        onSelectSet={setSelectedSetId}
+        onEditVariable={actions.startEdit}
+        onCreateVariable={(type, at) => actions.startCreate(type ?? 'color', at)}
+        actions={actions}
+      />
 
       {/* Edit/create popup — anchored BESIDE the panel (the anchor point comes
        *  from the trigger via `useVariableListActions`). Mounted only while

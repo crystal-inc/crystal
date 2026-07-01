@@ -1,6 +1,8 @@
-import { Plus, ChevronDown } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import type { VariableSet, VariableType } from '@repo/engine/variables';
+import { Select } from '@repo/ui-kit/inputs/Select';
 import { VariableList } from '../../shared/components/VariableList';
+import { buildSetSelectTree } from '../../shared/setsTree';
 import { anchorBesideTrigger } from '../../shared/modalAnchor';
 import type { UseVariableListActions } from '../../shared/hooks';
 
@@ -44,40 +46,25 @@ export function ListView({
         <button
           type="button"
           onClick={(e) => onCreateVariable('color', anchorBesideTrigger(e.currentTarget))}
-          className="flex items-center gap-1 h-6 px-2 rounded-md text-[10px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
+          className="flex items-center gap-1 h-6 px-2 rounded-md text-[12px] font-medium text-[var(--foreground-secondary)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
         >
-          <Plus size={12} />
+          <Plus size={14} />
           New variable
         </button>
       </div>
 
-      {/* Set selector — progressive: only when there's more than one set. A
-       *  native labeled <select> (a11y via the wrapping <label>) overlaid on a
-       *  styled pill, mirroring the panel. */}
+      {/* Set selector — only when there's more than one set. The custom Select
+       *  renders sets as a nested tree (grouped by `/`), always on-screen. */}
       {sets.length > 1 && (
         <label className="flex items-center gap-2 px-3 py-2 border-b border-[var(--panel-separator)] shrink-0">
           <span className="text-[10px] text-[var(--foreground-muted)] shrink-0">Set</span>
-          <span
-            className="relative flex items-center gap-1 h-6 px-2 rounded-md text-[11px] text-[var(--foreground)] flex-1 min-w-0"
-            style={{ background: 'var(--panel-input-bg)' }}
-          >
-            <span className="truncate flex-1">
-              {sets.find((s) => s.id === activeSetId)?.name ?? ''}
-            </span>
-            <ChevronDown size={11} className="text-[var(--foreground-muted)] shrink-0" />
-            <select
-              value={activeSetId ?? ''}
-              onChange={(e) => onSelectSet(e.target.value)}
-              aria-label="Set"
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-            >
-              {sets.map((set) => (
-                <option key={set.id} value={set.id}>
-                  {set.name}
-                </option>
-              ))}
-            </select>
-          </span>
+          <Select
+            value={activeSetId ?? ''}
+            onChange={onSelectSet}
+            options={buildSetSelectTree(sets)}
+            aria-label="Set"
+            className="flex-1 min-w-0"
+          />
         </label>
       )}
 
@@ -96,6 +83,8 @@ export function ListView({
         onDeleteGroup={actions.handleDeleteGroup}
         showEmptyGroups={false}
         hideEmptyStateAdd
+        groupHeaderVariant="section"
+        groupBy="general"
       />
     </div>
   );
