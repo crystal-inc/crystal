@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
 import { useEffects } from '../hooks/useEffects';
 import { Properties } from '../index';
-import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import type { Effect } from '@repo/paint';
 import { EffectRow, EFFECT_LABELS } from './EffectRow';
@@ -31,7 +30,7 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
       action={
         ids.length >= 1 ? (
           <div className="relative" ref={setTriggerEl}>
-            <IconButton icon={Plus} variant="compact" size={10} onClick={() => setShowPicker((v) => !v)} />
+            <SectionAddButton label="Add effect" onClick={() => setShowPicker((v) => !v)} />
             {showPicker && (
               <FloatingPortal>
                 <div

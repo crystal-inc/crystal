@@ -1,3 +1,5 @@
+import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton'
+
 function SparkleIcon() {
   return (
     <svg
@@ -22,22 +24,18 @@ interface AiToolProps {
 
 /** Intentionally does NOT read the toolbar `compact` variant — the AI pill
  *  keeps its full size in row 1 next to the chat input regardless of whether
- *  the tool row is in its compact paseczek state. */
+ *  the tool row is in its compact paseczek state. Uses the shared tool button
+ *  with the `ai` accent and no indicator dot. */
 export function AiTool({ active = false, onClick }: AiToolProps) {
   return (
-    <button
-      type="button"
-      title="AI"
+    <ToolIconButton
+      active={active}
+      showIndicator={false}
+      activeClassName="text-ai [&_svg]:fill-current"
       onClick={onClick}
-      className={`
-        flex items-center justify-center w-10 h-10 rounded-full transition-colors duration-200 cursor-pointer
-        ${active
-          ? 'text-ai [&_svg]:fill-current'
-          : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground'
-        }
-      `}
-    >
-      <SparkleIcon />
-    </button>
+      title="AI"
+      icon={<SparkleIcon />}
+      className="h-10 w-10 rounded-full"
+    />
   )
 }

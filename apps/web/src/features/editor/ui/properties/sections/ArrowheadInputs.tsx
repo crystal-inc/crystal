@@ -17,11 +17,13 @@ export function ArrowheadInputs({ ids }: { ids: readonly string[] }) {
     <Properties.Section label="Arrowheads">
       <Properties.Grid>
         <Select
+          aria-label="Start arrowhead"
           value={valueOrFallback<'none' | 'arrow' | 'circle'>(startArrowhead, 'none')}
           onChange={(v) => setStartArrowhead(v as 'none' | 'arrow' | 'circle')}
           options={ARROWHEAD_OPTIONS}
         />
         <Select
+          aria-label="End arrowhead"
           value={valueOrFallback<'none' | 'arrow' | 'circle'>(endArrowhead, 'none')}
           onChange={(v) => setEndArrowhead(v as 'none' | 'arrow' | 'circle')}
           options={ARROWHEAD_OPTIONS}
