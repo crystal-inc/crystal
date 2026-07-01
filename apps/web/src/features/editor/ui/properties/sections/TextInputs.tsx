@@ -247,6 +247,7 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
         />
         <Properties.Grid>
           <Select
+            aria-label="Font weight"
             value={isMixed(fontWeight) ? MIXED_SENTINEL : String(fontWeight)}
             onChange={(v) => {
               if (v === MIXED_SENTINEL) return;
