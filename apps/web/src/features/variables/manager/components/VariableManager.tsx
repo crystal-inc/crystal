@@ -35,6 +35,7 @@ export function VariableManager() {
       open={open}
       onClose={handleClose}
       anchor={anchor}
+      ariaLabel="Variables manager"
       // Tailwind needs literal arbitrary-value classes, so the expanded size is
       // `w-[560px] h-[480px]` here. The matching MANAGER_MODAL_W / MANAGER_MODAL_H
       // constants in `../dimensions` drive the on-screen anchor clamp — keep the
@@ -64,7 +65,7 @@ function MinimizedHeader({ onClose }: { onClose: () => void }) {
       <Braces size={14} className="text-[var(--foreground-muted)] shrink-0" />
       <span className="text-[11px] font-medium text-[var(--foreground)] flex-1">Variables</span>
       <HeaderButton title="Expand" onClick={expand}><Maximize2 size={12} /></HeaderButton>
-      <HeaderButton onClick={onClose}><X size={12} /></HeaderButton>
+      <HeaderButton title="Close" onClick={onClose}><X size={12} /></HeaderButton>
     </div>
   );
 }
@@ -212,7 +213,7 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
         <HeaderButton title="Minimize" onClick={minimize}>
           <Minimize2 size={14} />
         </HeaderButton>
-        <HeaderButton onClick={onClose}>
+        <HeaderButton title="Close" onClick={onClose}>
           <X size={14} />
         </HeaderButton>
       </div>
@@ -234,6 +235,7 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
                   <Search size={12} className="text-[var(--foreground-muted)] shrink-0" />
                   <input
                     type="text"
+                    aria-label="Search variables"
                     placeholder="Search variables…"
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="flex-1 bg-transparent text-[11px] text-[var(--foreground)] outline-none placeholder:text-[var(--foreground-muted)]"
@@ -325,11 +327,12 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
 // Shared
 // ---------------------------------------------------------------------------
 
-function HeaderButton({ title, onClick, active = false, children }: { title?: string; onClick: () => void; active?: boolean; children: React.ReactNode }) {
+function HeaderButton({ title, onClick, active, children }: { title?: string; onClick: () => void; active?: boolean; children: React.ReactNode }) {
   return (
     <button
       type="button"
       title={title}
+      aria-label={title}
       aria-pressed={active}
       className={cn(
         'p-1 rounded-md transition-colors',
