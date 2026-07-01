@@ -109,7 +109,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
             : 'hover:bg-foreground/4'
       } ${!isVisible ? 'opacity-50' : ''}`}
       style={{
-        paddingLeft: `${depth * 16 + 12}px`,
+        paddingLeft: `${depth * 16 + 4}px`,
         ...(isSelected && !isDropTarget
           ? { background: 'var(--panel-input-bg)' }
           : null),
@@ -154,7 +154,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
           onComplete={() => setRenamingNodeId(null)}
         />
       ) : (
-        <span className="truncate">{nodeName}</span>
+        <span className="whitespace-nowrap">{nodeName}</span>
       )}
     </button>
   )
