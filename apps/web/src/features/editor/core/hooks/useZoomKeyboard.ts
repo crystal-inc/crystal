@@ -15,7 +15,7 @@ import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvas
  * Two extension points keep adding a shortcut a one-liner:
  *   1. a new ACTION (what the viewport becomes) → add an entry to `ZOOM_ACTIONS`;
  *   2. a new KEY BINDING (which keys trigger it) → add a `ZOOM_SHORTCUTS` row.
- * A Figma-style "zoom to fit" (Shift+1) is exactly that — both sketched in the
+ * A "zoom to fit" (Shift+1) is exactly that — both sketched in the
  * comments below.
  */
 
@@ -61,7 +61,7 @@ const ZOOM_SHORTCUTS: readonly ZoomShortcut[] = [
   // Bare +/- — only when not typing (bare 0 is just a digit, so it has no row).
   { matches: (e) => !hasMod(e) && isPlus(e), action: 'in', guardTyping: true },
   { matches: (e) => !hasMod(e) && isMinus(e), action: 'out', guardTyping: true },
-  // Figma-style zoom-to-fit — add a matching 'fit' action to ZOOM_ACTIONS:
+  // Zoom-to-fit — add a matching 'fit' action to ZOOM_ACTIONS:
   // { matches: (e) => e.shiftKey && e.key === '1', action: 'fit', guardTyping: true },
 ];
 

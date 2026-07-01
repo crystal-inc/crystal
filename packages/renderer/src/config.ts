@@ -87,8 +87,8 @@ export const MAX_CACHE_TEXTURE_PX = 4096;
  * tiny element from demanding an absurd resolution at extreme zoom. */
 export const MAX_CACHE_RESOLUTION = 16;
 /** Layer-blur `Effect.radius` → PixiJS `BlurFilter` strength. Our radius follows
- * Figma's blur semantics (the product's reference behavior), which over-diffuses
- * through Pixi's strength 1:1 — this factor matches Figma's softness. Visually
+ * a pro design tool's blur semantics (the reference behavior), which over-diffuses
+ * through Pixi's strength 1:1 — this factor matches that softness. Visually
  * tuned. Used for the filter strength AND the bake padding (kept in lockstep so
  * bake frames stay as tight as possible). */
 export const LAYER_BLUR_TO_PIXI_STRENGTH = 0.32;
