@@ -1,0 +1,218 @@
+use crate::render::text::{CachedText, TextStroke, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, text_extents as text_extents_query};
+use crate::scene::paint_data::{AutoResize, Paint as PaintData, VerticalAlign};
+use crate::text::fonts::measure_label_width;
+use super::RenderState;
+
+/// TEXT-LAYOUT PRE-PASS (B.1) — the SPEED MECHANISM. Walk the pool for
+/// `Kind::Text` nodes and lay out (EXPENSIVE: HarfBuzz + ICU) any whose cache is
+/// missing or stale, caching the result keyed by node id. Runs ONCE per
+/// `render()` BEFORE the tile walk (mirrors `decode_referenced_assets` /
+/// `snapshot_referenced_variants`), so the subsequent paint takes a read-only
+/// `&CachedText` provider and NEVER lays out.
+///
+/// STALENESS is precise: re-lay-out only when the node's text version
+/// (`pool.version_of`, bumped per text upsert) diverges from the cached version,
+/// OR its layout box width (`shape.w`, which drives wrapping) changed. So
+/// editing one text node re-lays-out only that node — not the whole scene.
+///
+/// Entries for ids no longer in the pool (removed / replaced) are dropped so the
+/// cache doesn't grow unbounded across edits.
+///
+/// TEXT IS ALWAYS LAID OUT — no greeking, no LOD cull. Every text node is laid
+/// out and painted as real glyphs at every zoom; there is no gray-bar fallback
+/// and no sub-pixel skip. At extreme zoom-out a glyph just collapses into a cheap
+/// sub-pixel smudge (Skia clips it to a couple of device px), exactly like a
+/// resolution-independent renderer — never replaced by a box. Layout is cached on
+/// the version/box key (scale-independent), so zooming never re-lays-out; only a
+/// content / box-size edit does.
+pub(super) fn layout_text_nodes(state: &mut RenderState) {
+    // O(1) SHORT-CIRCUIT: no text nodes → nothing to lay out. Drop any lingering
+    // cache (equivalent to the `retain` against an empty live set below) and skip
+    // the O(N) pool scan. The pool keeps `text_count` incrementally on delta apply,
+    // so a text-free scene (flat-100k) pays nothing here.
+    if state.pool.text_count() == 0 {
+        if !state.text_layout.is_empty() {
+            state.text_layout.clear();
+        }
+        return;
+    }
+    // Collect the live text node ids + their layout inputs first (immutable pool
+    // borrow), then build/refresh entries (mutable cache borrow) — the two
+    // borrows don't overlap. version + box width are the staleness key.
+    // B.9: the v1 single text stroke (decision D15) is the FIRST visible stroke,
+    // extracted from the node's `Shape.strokes` (width + solid color). A gradient
+    // stroke on text is out of v1 scope — only `Paint::Solid` contributes a color;
+    // a non-solid first visible stroke yields `None` (no stroke painted). The
+    // stroke rides the node's text version (`version_of` bumps on any node edit,
+    // incl. a stroke change), so the existing staleness key already re-lays-out
+    // when the stroke changes — no extra key needed.
+    // Iterate ONLY the text-node bucket (O(nodes-per-kind), not O(scene)): a realistic doc with a
+    // handful of text nodes among 100k shapes lays out in O(text), never O(scene).
+    let jobs: Vec<(u32, u64, f32, f32, Option<TextStroke>)> = state
+        .pool
+        .text_ids()
+        .filter_map(|id| state.pool.get(id).map(|s| (id, s)))
+        .filter(|(_, s)| s.text.is_some())
+        // The EFFECTIVE layout width (auto-resize aware), not the raw box width:
+        // auto-width nodes hug content (lay out unbounded). Keying staleness on
+        // this means toggling auto-width re-lays-out. The box HEIGHT (B.8) drives
+        // the truncation height-fit budget, so it's part of the staleness key too.
+        .map(|(id, s)| {
+            let mode = s.text.as_ref().map(|t| t.auto_resize).unwrap_or_default();
+            let stroke = s
+                .strokes
+                .iter()
+                .find(|st| st.visible && st.width > 0.0)
+                .and_then(|st| match &st.paint {
+                    PaintData::Solid { rgba } => Some(TextStroke {
+                        width: st.width,
+                        color: *rgba,
+                        position: st.position,
+                    }),
+                    _ => None,
+                });
+            // LIVE-RESIZE RE-WRAP: while a resize/scale gesture is in flight the
+            // renderer writes a per-id box override (`set_modifier_box`) every frame
+            // with the live width/height — the committed `Shape` is untouched until
+            // commit. Lay out at the EFFECTIVE box (modifier wins when active) so the
+            // paragraph re-wraps to the dragged width per frame instead of staying
+            // wrapped to the stale committed width. `effective_layout_box` also folds
+            // in the auto-resize mode (auto-width still hugs content). The effective
+            // dims are part of the staleness key below, so each frame's new modifier
+            // box re-lays-out the node (single text node per frame — cheap).
+            let (box_w, box_h) =
+                effective_layout_box(mode, (s.w, s.h), state.modifiers.box_dims(id));
+            (id, state.pool.version_of(id), box_w, box_h, stroke)
+        })
+        .collect();
+
+    let live: std::collections::HashSet<u32> = jobs.iter().map(|(id, _, _, _, _)| *id).collect();
+    // Drop cache entries for text nodes that left the scene (removed / kind-flipped).
+    state.text_layout.retain(|id, _| live.contains(id));
+
+    for (id, version, box_w, box_h, stroke) in jobs {
+        // Skip a fresh, same-box entry — the cache is hot for this node. Height is
+        // part of the key so resizing a truncated box re-fits the ellipsis.
+        if let Some(cached) = state.text_layout.get(&id) {
+            if cached.version == version && cached.box_w == box_w && cached.box_h == box_h {
+                continue;
+            }
+        }
+        // (Re)lay-out: EXPENSIVE, paid here ONCE, never per tile.
+        let Some(shape) = state.pool.get(id) else {
+            continue;
+        };
+        let Some(text) = shape.text.as_ref() else {
+            continue;
+        };
+        let cached = layout_text(&state.fonts, text, box_w, box_h, version, stroke);
+        state.text_layout.insert(id, cached);
+    }
+}
+
+
+/// The node's vertical-align shift in node-local paint space — identical to the
+/// paint walk's `v_offset` (only a FIXED-box node distributes slack; auto modes
+/// hug content so it's a no-op). Reads the cached `total_height`, no layout.
+fn text_v_offset(state: &RenderState, id: u32, cached: &CachedText) -> f32 {
+    let Some(shape) = state.pool.get(id) else {
+        return 0.0;
+    };
+    match shape.text.as_ref().map(|t| t.auto_resize) {
+        Some(AutoResize::Fixed) => {
+            match shape.text.as_ref().map(|t| t.vertical_align).unwrap_or_default() {
+                VerticalAlign::Top => 0.0,
+                VerticalAlign::Middle => ((shape.h - cached.total_height) / 2.0).max(0.0),
+                VerticalAlign::Bottom => (shape.h - cached.total_height).max(0.0),
+            }
+        }
+        _ => 0.0,
+    }
+}
+
+
+impl RenderState {
+    /// Caret rect (packed `[x, y, height]`) for node-level PM `pm_pos` against text
+    /// node `id`'s cached layout, node-local with `v_offset` folded in. A cache
+    /// miss returns `[0, 0, 0]`.
+    pub fn caret_rect_for(&self, id: u32, pm_pos: u32) -> [f32; 3] {
+        if let Some(cached) = self.text_layout.get(&id) {
+            let (x, y, h) = caret_rect_query(cached, pm_pos);
+            let v = text_v_offset(self, id, cached);
+            [x, y + v, h]
+        } else {
+            [0.0, 0.0, 0.0]
+        }
+    }
+
+    /// Selection rects for node-level PM range `from..to` against text node `id`'s
+    /// cached layout. Returns a length-prefixed LE buffer: `u32 rect_count`, then
+    /// `rect_count × [f32 x, f32 y, f32 w, f32 h]` — each rect node-local with
+    /// `v_offset` folded in. A cache miss / collapsed range yields a zero count.
+    pub fn selection_rects_for(&self, id: u32, from: u32, to: u32) -> Vec<u8> {
+        let mut buf = Vec::new();
+        if let Some(cached) = self.text_layout.get(&id) {
+            let rects = selection_rects_query(cached, from, to);
+            let v = text_v_offset(self, id, cached);
+            buf.extend_from_slice(&(rects.len() as u32).to_le_bytes());
+            for (x, y, w, h) in rects {
+                buf.extend_from_slice(&x.to_le_bytes());
+                buf.extend_from_slice(&(y + v).to_le_bytes());
+                buf.extend_from_slice(&w.to_le_bytes());
+                buf.extend_from_slice(&h.to_le_bytes());
+            }
+        } else {
+            buf.extend_from_slice(&0u32.to_le_bytes());
+        }
+        buf
+    }
+
+    /// Node-local PAINT point `(x, y)` → nearest node-level PM position for text
+    /// node `id`. The `v_offset` is subtracted before the query so the result
+    /// round-trips with `caret_rect_for`. A cache miss returns 0.
+    pub fn pm_pos_at_point(&self, id: u32, x: f32, y: f32) -> u32 {
+        if let Some(cached) = self.text_layout.get(&id) {
+            let v = text_v_offset(self, id, cached);
+            pm_pos_at_point_query(cached, x, y - v)
+        } else {
+            0
+        }
+    }
+
+    /// Serialize the minimal layout snapshot for text node `id` (a length-prefixed
+    /// per-line + per-run binary buffer C.3 decodes into a `LayoutResult`). A cache
+    /// miss / no source text yields an empty buffer.
+    pub fn text_layout_snapshot(&self, id: u32) -> Vec<u8> {
+        match (self.text_layout.get(&id), self.pool.get(id)) {
+            (Some(cached), Some(shape)) => match shape.text.as_ref() {
+                Some(text) => serialize_layout_snapshot(cached, text),
+                None => Vec::new(),
+            },
+            _ => Vec::new(),
+        }
+    }
+
+    /// Laid-out extents (packed `[content_width, total_height]`) for text node
+    /// `id`'s cached layout. A cache miss returns `[0, 0]`.
+    pub fn text_extents(&self, id: u32) -> [f32; 2] {
+        match self.text_layout.get(&id) {
+            Some(cached) => {
+                let (w, h) = text_extents_query(cached);
+                [w, h]
+            }
+            None => [0.0, 0.0],
+        }
+    }
+
+    /// Rendered width of the UTF-8 label string measured with the bundled Inter at
+    /// `font_size` (device units). Single-line advance width via `SkFont::measure_str`
+    /// — no SkParagraph layout. Returns 0.0 on a non-positive `font_size` or a
+    /// missing bundled Inter typeface.
+    pub fn measure_label(&self, text: &str, font_size: f32) -> f32 {
+        self.fonts
+            .inter_typeface()
+            .map(|tf| measure_label_width(tf, text, font_size))
+            .unwrap_or(0.0)
+    }
+
+}
