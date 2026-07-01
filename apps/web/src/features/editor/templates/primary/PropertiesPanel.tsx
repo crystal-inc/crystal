@@ -1,9 +1,8 @@
 import { useMemo } from 'react';
 import {
   useSelectedIds,
-  useEditingPathId,
-  useActiveTool,
   useSceneActions,
+  useInspectorContent,
 } from '@/features/editor/core/hooks';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import {
@@ -35,35 +34,34 @@ import {
 } from '@/features/editor/ui/properties/sections';
 
 export function PrimaryPropertiesPanel() {
-  const selectedIds = useSelectedIds();
-  const editingPathId = useEditingPathId();
-  const { activeTool } = useActiveTool();
+  // Single source of truth for what the panel shows — the collapsed-chrome
+  // visibility flag (`useInspectorVisible`) derives from the SAME hook, so the
+  // two can't drift. A new branch = one arm here + one line in the union.
+  const content = useInspectorContent();
 
-  // Path edit mode — show path vertex editor
-  if (editingPathId)
-    return (
-      <div className='pt-3'>
-        <PathEditSection />
-      </div>
-    );
-
-  if (selectedIds.size === 0) {
-    if (activeTool === 'frame')
+  switch (content) {
+    case 'path':
+      return (
+        <div className='pt-3'>
+          <PathEditSection />
+        </div>
+      );
+    case 'selection':
+      return <SelectionInspector />;
+    case 'frame-presets':
       return (
         <div className='pt-3'>
           <FramePresetsGrid />
         </div>
       );
-
-    return (
-      <Properties.Stack className='pt-3'>
-        <PageSection />
-        <PreferencesSection />
-      </Properties.Stack>
-    );
+    case 'default':
+      return (
+        <Properties.Stack className='pt-3'>
+          <PageSection />
+          <PreferencesSection />
+        </Properties.Stack>
+      );
   }
-
-  return <SelectionInspector />;
 }
 
 /**
