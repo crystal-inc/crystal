@@ -1,6 +1,7 @@
 use crate::render::text::{CachedText, TextStroke, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, text_extents as text_extents_query};
 use crate::scene::paint_data::{AutoResize, Paint as PaintData, VerticalAlign};
 use crate::text::fonts::measure_label_width;
+use crate::tiles::grid::{Bounds, tile_baked_world_rect};
 use super::tile_space::visible_interest_rects;
 use super::RenderState;
 
@@ -49,15 +50,33 @@ pub(super) fn layout_text_nodes(state: &mut RenderState) {
     // The staleness key (version + effective box) is UNCHANGED; only the candidate
     // SET shrank from all-text to visible-text, so a re-entering node re-lays-out
     // (a cache miss) exactly as Penpot re-shapes it on first paint.
+    //
+    // The candidate query goes through WORLD space, not per bake-device tile. The
+    // grid is indexed at `CANONICAL_INDEX_FACTOR` (scale-invariant), so a bake-scale
+    // tile key only coincides with the index at scale 1: `ids_in(tile)` hits at 1×
+    // but MISSES at any zoom (the profiler measured `text_nodes_scanned = 0` → text
+    // blanking out on zoom-in). `ids_in_world` — the same call `staleness` +
+    // `compose` use — converts a world rect to canonical tiles internally, so it
+    // finds the visible text at EVERY zoom. One query over the interest range's
+    // world footprint (candidate SUPERSET, like `bake_effect_leaves`: over-inclusive
+    // by a canonical cell is harmless; never under-inclusive, so no visible text is
+    // missed).
     let bake_vp = state.bake_viewport();
     let (_, interest) = visible_interest_rects(&bake_vp);
     let mut visible: std::collections::HashSet<u32> = std::collections::HashSet::new();
-    for tile in interest.tiles() {
-        if let Some(ids) = state.grid.ids_in(tile) {
-            for &id in ids {
-                if state.pool.get(id).is_some_and(|s| s.text.is_some()) {
-                    visible.insert(id);
-                }
+    if !interest.is_empty() {
+        let factor = bake_vp.factor();
+        let tl = tile_baked_world_rect((interest.min_col, interest.min_row), factor);
+        let br = tile_baked_world_rect((interest.max_col, interest.max_row), factor);
+        let world = Bounds {
+            x: tl.x,
+            y: tl.y,
+            w: (br.x + br.w) - tl.x,
+            h: (br.y + br.h) - tl.y,
+        };
+        for id in state.grid.ids_in_world(&world) {
+            if state.pool.get(id).is_some_and(|s| s.text.is_some()) {
+                visible.insert(id);
             }
         }
     }

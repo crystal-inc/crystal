@@ -279,7 +279,9 @@ mod culling_tests {
         bake_space_viewport, clamped_bake_scale, retile_needed, visible_interest_rects,
         viewport_center_tile, Viewport,
     };
-    use crate::tiles::grid::{world_to_tiles, Bounds, TILE_SIZE};
+    use crate::tiles::grid::{
+        tile_baked_world_rect, world_to_tiles, Bounds, TileGrid, CANONICAL_INDEX_FACTOR, TILE_SIZE,
+    };
 
     /// The eager re-tile trigger: a small in-range zoom MUST re-tile (the old 2×
     /// band gate left a sub-2× zoom permanently stretched), a pure pan must NOT, a
@@ -423,6 +425,61 @@ mod culling_tests {
                 );
             }
         }
+    }
+
+    /// SCALE-INVARIANT CANDIDATE QUERY (text-cull regression). The text-layout
+    /// pre-pass culls to the ids the grid placed in the interest range. The grid is
+    /// indexed at `CANONICAL_INDEX_FACTOR` (scale-invariant), so the cull MUST query
+    /// by the interest range's WORLD footprint (`ids_in_world`) — NOT by a bake-device
+    /// tile key (`ids_in`). A device tile key only coincides with the canonical index
+    /// at scale 1; at any zoom the per-device-tile lookup misses entirely, which is
+    /// the exact bug the profiler caught (`text_nodes_scanned = 0` → text blanks out
+    /// on zoom-in). This proves the world query finds an on-screen node at 4× while
+    /// the device-tile key does not.
+    #[test]
+    fn interest_world_query_finds_a_node_at_high_zoom_where_a_device_tile_key_misses() {
+        // A node FAR from the origin, indexed canonically (factor 1.0) exactly as the
+        // reindex does (`tiles.rs`: `world_to_tiles` at `CANONICAL_INDEX_FACTOR`).
+        let mut grid = TileGrid::new();
+        let node = Bounds { x: 2000.0, y: 100.0, w: 40.0, h: 40.0 };
+        grid.insert(7, world_to_tiles(&node, CANONICAL_INDEX_FACTOR, 1.0));
+
+        // Zoom to 4× and pan so the node's world centre (2020,120) lands near device
+        // (200,200) — the same framing as the Metal `in_view_node_paints_at_high_
+        // unsettled_zoom` test: tx = 200/4 − 2020, ty = 200/4 − 120.
+        let v = vp(4.0, 200.0 / 4.0 - 2020.0, 200.0 / 4.0 - 120.0);
+        let (_visible, interest) = visible_interest_rects(&v);
+        let factor = v.factor();
+
+        // NEW (fixed) cull path: query the interest range's WORLD footprint. The
+        // world rect spans the min→max interest tile, projected back to world by the
+        // bake factor — the node must be found.
+        let tl = tile_baked_world_rect((interest.min_col, interest.min_row), factor);
+        let br = tile_baked_world_rect((interest.max_col, interest.max_row), factor);
+        let world = Bounds {
+            x: tl.x,
+            y: tl.y,
+            w: (br.x + br.w) - tl.x,
+            h: (br.y + br.h) - tl.y,
+        };
+        assert!(
+            grid.ids_in_world(&world).contains(&7),
+            "the interest WORLD query must find the on-screen node at 4× (interest \
+             world {world:?}); a miss is the `text_nodes_scanned = 0` blank-on-zoom bug"
+        );
+
+        // OLD (buggy) cull path: per bake-device interest tile → `ids_in`. The grid is
+        // canonical, so at 4× NO device tile key matches → the node is never found.
+        // Asserting the miss documents the regression the world query closes.
+        let found_via_device_tile = interest
+            .tiles()
+            .any(|t| grid.ids_in(t).is_some_and(|ids| ids.contains(&7)));
+        assert!(
+            !found_via_device_tile,
+            "per-device-tile `ids_in` unexpectedly matched at 4× — the canonical index \
+             and the bake-device tile key are NOT expected to coincide off scale 1; if \
+             they now do, this regression guard has gone stale"
+        );
     }
 }
 
