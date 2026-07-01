@@ -2,10 +2,19 @@ import { useState, useMemo, useCallback } from 'react';
 import { Plus, ChevronDown, ChevronRight } from 'lucide-react';
 import type { Variable, VariableType } from '@repo/engine/variables';
 import type { ParseResult } from '@repo/ui-kit/hooks';
+import { Section } from '@repo/ui-kit/layout/Section';
+import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { useVariableSet } from '@/features/editor/core/variables';
 import { useUsageIndex } from '../hooks';
-import { VARIABLE_TYPE_ORDER, VARIABLE_TYPE_LABELS } from '../constants';
+import {
+  VARIABLE_TYPE_ORDER,
+  VARIABLE_TYPE_LABELS,
+  GENERAL_GROUP_ORDER,
+  GENERAL_GROUP_LABELS,
+  GENERAL_GROUP_OF_TYPE,
+  GENERAL_CREATE_TYPE,
+} from '../constants';
 import { VariableGroupHeader } from './VariableGroupHeader';
 import { FolderRenameInput } from './FolderRenameInput';
 import { VariableRow } from './VariableRow';
@@ -36,6 +45,22 @@ interface VariableListProps {
    *  already provides a persistent "New variable" button above the list, so a
    *  second add affordance would be redundant. */
   hideEmptyStateAdd?: boolean;
+  /**
+   * How each type-group header renders:
+   *   - `'badge'` (default) — the manager / picker header (count + hover `+`).
+   *   - `'section'` — the left-panel `Section` chrome (chevron after the label,
+   *     always-visible `+`, subtle separators, no bordered box). The left
+   *     variables panel uses this so it matches Pages / Layers / the right panel.
+   */
+  groupHeaderVariant?: 'badge' | 'section';
+  /**
+   * Grouping granularity:
+   *   - `'type'` (default) — one group per concrete `VariableType` (manager / picker).
+   *   - `'general'` — collapse types into their broad create-funnel buckets
+   *     (Color / Number / Boolean / Combination / Option / Asset / String). The
+   *     simple panel uses this; variable storage is UNCHANGED, display only.
+   */
+  groupBy?: 'type' | 'general';
 }
 
 const INDENT_BASE = 12;
@@ -53,6 +78,8 @@ export function VariableList({
   onlyUnused = false,
   showEmptyGroups = true,
   hideEmptyStateAdd = false,
+  groupHeaderVariant = 'badge',
+  groupBy = 'type',
 }: VariableListProps) {
   const set = useVariableSet(setId ?? '');
   const usageIndex = useUsageIndex();
@@ -61,26 +88,43 @@ export function VariableList({
 
   const lowerQuery = searchQuery.toLowerCase();
 
-  const treesByType = useMemo(() => {
-    if (!set) return new Map<VariableType, VariablesTreeNode[]>();
+  // Grouping axis — concrete type (manager / picker) vs general bucket (panel).
+  const groupOrder: readonly string[] =
+    groupBy === 'general' ? GENERAL_GROUP_ORDER : VARIABLE_TYPE_ORDER;
+  const labelOf = (key: string): string =>
+    groupBy === 'general'
+      ? GENERAL_GROUP_LABELS[key] ?? VARIABLE_TYPE_LABELS[key as VariableType] ?? key
+      : VARIABLE_TYPE_LABELS[key as VariableType] ?? key;
+  /** Concrete type the group's `+` seeds the create modal with. */
+  const createTypeOf = (key: string): VariableType =>
+    groupBy === 'general'
+      ? GENERAL_CREATE_TYPE[key] ?? (key as VariableType)
+      : (key as VariableType);
 
-    const groups = new Map<VariableType, Array<[string, Variable]>>();
+  const treesByGroup = useMemo(() => {
+    if (!set) return new Map<string, VariablesTreeNode[]>();
+
+    const groups = new Map<string, Array<[string, Variable]>>();
     for (const [path, variable] of Object.entries(set.variables)) {
       if (lowerQuery && !path.toLowerCase().includes(lowerQuery)) continue;
       if (onlyUnused && (usageIndex.get(path)?.total ?? 0) > 0) continue;
-      const existing = groups.get(variable.type);
+      const key =
+        groupBy === 'general'
+          ? GENERAL_GROUP_OF_TYPE[variable.type] ?? variable.type
+          : variable.type;
+      const existing = groups.get(key);
       if (existing) {
         existing.push([path, variable]);
       } else {
-        groups.set(variable.type, [[path, variable]]);
+        groups.set(key, [[path, variable]]);
       }
     }
-    const trees = new Map<VariableType, VariablesTreeNode[]>();
-    for (const [type, entries] of groups) {
-      trees.set(type, buildVariablesTree(entries));
+    const trees = new Map<string, VariablesTreeNode[]>();
+    for (const [key, entries] of groups) {
+      trees.set(key, buildVariablesTree(entries));
     }
     return trees;
-  }, [set, lowerQuery, onlyUnused, usageIndex]);
+  }, [set, lowerQuery, onlyUnused, usageIndex, groupBy]);
 
   const toggleFolder = useCallback((key: string) => {
     setCollapsedFolders((prev) => {
@@ -99,15 +143,19 @@ export function VariableList({
     );
   }
 
-  // Non-empty sections first, then empty ones.
-  const nonEmptyTypes = VARIABLE_TYPE_ORDER.filter((t) => treesByType.has(t));
-  const emptyTypes = VARIABLE_TYPE_ORDER.filter((t) => !treesByType.has(t));
+  // Non-empty groups first (in order), then — only when showing empty groups —
+  // the empty ones. General grouping can yield a key outside `groupOrder` (the
+  // rare `dimension` / `other` fallbacks); append those so they never vanish.
+  const orderedNonEmpty = groupOrder.filter((k) => treesByGroup.has(k));
+  const extraNonEmpty = [...treesByGroup.keys()].filter((k) => !groupOrder.includes(k));
+  const nonEmptyTypes: string[] = [...orderedNonEmpty, ...extraNonEmpty];
+  const emptyTypes = groupOrder.filter((k) => !treesByGroup.has(k));
   const orderedTypes = nonEmptyTypes;
 
   const toggleType = (type: string, altKey: boolean) => {
     if (altKey) {
       setCollapsedTypes((prev) => {
-        const visible = showEmptyGroups ? VARIABLE_TYPE_ORDER : nonEmptyTypes;
+        const visible: string[] = showEmptyGroups ? [...groupOrder] : nonEmptyTypes;
         const anyExpanded = visible.some((t) => !prev.has(t));
         return anyExpanded ? new Set(visible) : new Set();
       });
@@ -149,33 +197,66 @@ export function VariableList({
   return (
     <div className="flex-1 overflow-y-auto">
       {visibleTypes.map((type) => {
-        const tree = treesByType.get(type) ?? [];
+        const tree = treesByGroup.get(type) ?? [];
+        // Count is still computed (the badge variant / manager surfaces it); the
+        // section variant deliberately does NOT show it in the UI.
         const leafCount = tree.reduce((n, node) => (node.kind === 'leaf' ? n + 1 : n), 0);
         const collapsed = collapsedTypes.has(type);
 
+        const rows =
+          tree.length > 0 ? (
+            <TreeRows
+              type={type}
+              nodes={tree}
+              allPaths={set.variables}
+              collapsedFolders={collapsedFolders}
+              onToggleFolder={toggleFolder}
+              onEditVariable={onEditVariable}
+              onDeleteVariable={onDeleteVariable}
+              onRenameGroup={onRenameGroup}
+              onDuplicateGroup={onDuplicateGroup}
+              onDeleteGroup={onDeleteGroup}
+            />
+          ) : null;
+
+        // Section variant — matches the rest of the left panel (Pages / Layers)
+        // and the right panel: chevron AFTER the label, an ALWAYS-visible `+`,
+        // subtle separators, no bordered box. Collapse stays controlled here
+        // (no alt-click-collapse-all in this variant — consistent with the
+        // other left-panel sections, which don't offer it either).
+        if (groupHeaderVariant === 'section') {
+          return (
+            <Section
+              key={type}
+              label={labelOf(type)}
+              open={!collapsed}
+              onOpenChange={() => toggleType(type, false)}
+              bodyClassName="pb-1"
+              action={
+                <SectionAddButton
+                  label={`Add ${labelOf(type)} variable`}
+                  onClick={(e) =>
+                    onCreateVariable?.(createTypeOf(type), anchorBesideTrigger(e.currentTarget))
+                  }
+                />
+              }
+            >
+              {rows}
+            </Section>
+          );
+        }
+
+        // Badge variant — the manager / picker header (count + hover `+`).
         return (
           <div key={type}>
             <VariableGroupHeader
-              label={VARIABLE_TYPE_LABELS[type]}
+              label={labelOf(type)}
               count={leafCount}
               collapsed={collapsed}
               onToggle={(e) => toggleType(type, e.altKey)}
-              onAdd={(e) => onCreateVariable?.(type, anchorBesideTrigger(e.currentTarget))}
+              onAdd={(e) => onCreateVariable?.(createTypeOf(type), anchorBesideTrigger(e.currentTarget))}
             />
-            {!collapsed && tree.length > 0 && (
-              <TreeRows
-                type={type}
-                nodes={tree}
-                allPaths={set.variables}
-                collapsedFolders={collapsedFolders}
-                onToggleFolder={toggleFolder}
-                onEditVariable={onEditVariable}
-                onDeleteVariable={onDeleteVariable}
-                onRenameGroup={onRenameGroup}
-                onDuplicateGroup={onDuplicateGroup}
-                onDeleteGroup={onDeleteGroup}
-              />
-            )}
+            {!collapsed && rows}
           </div>
         );
       })}
@@ -184,7 +265,9 @@ export function VariableList({
 }
 
 interface TreeRowsProps {
-  type: VariableType;
+  /** Group key — a concrete `VariableType` or a general bucket key; used only to
+   *  namespace folder-collapse state, so a plain string is sufficient. */
+  type: string;
   nodes: VariablesTreeNode[];
   /**
    * The full `setId`-scoped variables map. Used to validate folder rename

@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Glass } from '@repo/ui-kit/containers/Glass';
 import { FloatingFocusManager, FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
@@ -12,6 +12,9 @@ import { ValueInputSwitch } from './ValueInputSwitch';
 // the same as every other panel/dialog input — not white.
 const INPUT_GRAY =
   'bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none';
+
+/** Sheet width (px). The no-anchor fallback centers the modal by half this. */
+const MODAL_W = 300;
 
 /** Track holding a group of toggle chips — the segmented-control look from
  *  `@repo/ui-kit`'s `SegmentedControl` (subtle inset track behind the chips).
@@ -88,7 +91,27 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
     toggleScope,
     setUpdateConsumers,
     save,
+    reset,
   } = useVariableDraft(setId, { editPath, defaultType });
+
+  // The host can re-point this modal at a different variable/type WITHOUT
+  // unmounting (edit A → edit B, or edit → create). `useVariableDraft` seeds its
+  // state from `init` at MOUNT only, so reflect later prop changes by
+  // re-targeting the draft. Skip the mount run (state already seeded), and read
+  // `reset` through a ref so a post-save `variableSet` change (which re-creates
+  // `reset`) can't re-fire this and wipe the form.
+  const resetRef = useRef(reset);
+  useEffect(() => {
+    resetRef.current = reset;
+  }, [reset]);
+  const mounted = useRef(false);
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      return;
+    }
+    resetRef.current(editPath, defaultType);
+  }, [editPath, defaultType]);
 
   async function handleSave() {
     const result = await save();
@@ -100,7 +123,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
   // it can never overflow the viewport. The anchor point comes from the trigger
   // (beside the panel); a near-top fallback covers triggers with no rect.
   const overlayAnchor = useMemo(
-    () => anchor ?? { x: Math.max(8, window.innerWidth / 2 - 150), y: 72 },
+    () => anchor ?? { x: Math.max(8, window.innerWidth / 2 - MODAL_W / 2), y: 72 },
     [anchor],
   );
   const { setFloating, floatingStyles, context, getFloatingProps } = useOverlay({
@@ -125,9 +148,9 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
         <Glass>
           <div
             ref={setFloating}
-            style={{ ...floatingStyles, zIndex: 50 }}
+            style={{ ...floatingStyles, zIndex: 50, width: MODAL_W }}
             {...getFloatingProps()}
-            className="w-[300px] rounded-xl"
+            className="rounded-xl"
           >
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3.5 border-b border-[var(--panel-separator)]">

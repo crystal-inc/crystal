@@ -91,8 +91,9 @@ export interface VariableDraft {
  * `defaultType` (from the legacy category plus-button, if any) seeds the
  * initial general selection so existing call sites keep their behavior.
  *
- * Long-lived hosts (the glass popover) call `reset(editPath, defaultType)` to
- * re-initialize the whole draft for a different target without remounting.
+ * A host that re-points the form at a different target WITHOUT remounting
+ * (`EditVariableModal`, when its `editPath` / `defaultType` props change) calls
+ * `reset(editPath, defaultType)` to re-initialize the whole draft.
  */
 export function useVariableDraft(setId: string, init: DraftInit): VariableDraft {
   const variableSet = useVariableSet(setId);
@@ -234,9 +235,9 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
     updateVariableAtomic,
   ]);
 
-  // Re-initialize ALL draft state for a fresh target (long-lived popover edits
-  // different tokens without remounting). An imperative setter bundle — mirrors
-  // the mount-time derivation, no useEffect.
+  // Re-initialize ALL draft state for a fresh target (the modal re-points at a
+  // different variable/type without remounting). An imperative setter bundle —
+  // mirrors the mount-time derivation, no useEffect inside the hook.
   const reset = useCallback(
     (nextEditPath: string | null, nextDefaultType: VariableType | null) => {
       const nextExisting = nextEditPath ? variableSet?.variables[nextEditPath] : undefined;
