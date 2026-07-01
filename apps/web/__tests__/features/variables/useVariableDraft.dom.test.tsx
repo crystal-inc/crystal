@@ -141,7 +141,10 @@ describe('useVariableDraft', () => {
     expect(stored?.type).toBe('spacing');
   });
 
-  it('reset re-initializes the draft for a different target', async () => {
+  // Re-targeting at runtime is a REMOUNT with a fresh init (the modal is keyed on
+  // its target — reset-with-key), so seeding is verified by MOUNTING with each
+  // init, which is exactly the path a remount takes.
+  it('seeds edit mode from an existing target at mount', async () => {
     const seed = (doc: WorkspaceDoc) => {
       doc.variableStore.setVariable(SET_ID, 'brand', {
         name: 'brand',
@@ -152,27 +155,19 @@ describe('useVariableDraft', () => {
     };
     const { wrapper } = await setup(seed);
 
-    // Start in create mode (no target).
-    const { result } = renderDraft(wrapper, { editPath: null, defaultType: null });
-    act(() => {
-      result.current.setName('temp');
-    });
-    expect(result.current.isEditMode).toBe(false);
-
-    // Re-target onto the existing `brand` variable.
-    act(() => {
-      result.current.reset('brand', null);
-    });
+    const { result } = renderDraft(wrapper, { editPath: 'brand', defaultType: null });
 
     expect(result.current.isEditMode).toBe(true);
     expect(result.current.name).toBe('brand');
     expect(result.current.type).toBe('color');
     expect(result.current.description).toBe('Brand color');
+  });
 
-    // Re-target back to a fresh create with a seeded default type.
-    act(() => {
-      result.current.reset(null, 'spacing');
-    });
+  it('seeds create mode from a default type at mount', async () => {
+    const { wrapper } = await setup();
+
+    const { result } = renderDraft(wrapper, { editPath: null, defaultType: 'spacing' });
+
     expect(result.current.isEditMode).toBe(false);
     expect(result.current.name).toBe('');
     expect(result.current.type).toBe('spacing');

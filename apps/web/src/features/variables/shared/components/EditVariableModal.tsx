@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Glass } from '@repo/ui-kit/containers/Glass';
 import { FloatingFocusManager, FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
@@ -91,27 +91,13 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
     toggleScope,
     setUpdateConsumers,
     save,
-    reset,
   } = useVariableDraft(setId, { editPath, defaultType });
 
-  // The host can re-point this modal at a different variable/type WITHOUT
-  // unmounting (edit A → edit B, or edit → create). `useVariableDraft` seeds its
-  // state from `init` at MOUNT only, so reflect later prop changes by
-  // re-targeting the draft. Skip the mount run (state already seeded), and read
-  // `reset` through a ref so a post-save `variableSet` change (which re-creates
-  // `reset`) can't re-fire this and wipe the form.
-  const resetRef = useRef(reset);
-  useEffect(() => {
-    resetRef.current = reset;
-  }, [reset]);
-  const mounted = useRef(false);
-  useEffect(() => {
-    if (!mounted.current) {
-      mounted.current = true;
-      return;
-    }
-    resetRef.current(editPath, defaultType);
-  }, [editPath, defaultType]);
+  // Re-targeting at a different variable/type (edit A → edit B, edit → create)
+  // is a REMOUNT, not an in-place mutation: the call site keys this modal on its
+  // target, so `useVariableDraft` re-seeds from `init` on its own (React's
+  // reset-with-key pattern — no effect choreography). See VariablesView /
+  // VariableManager.
 
   async function handleSave() {
     const result = await save();
