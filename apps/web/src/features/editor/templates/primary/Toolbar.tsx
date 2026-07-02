@@ -64,7 +64,7 @@ export function PrimaryToolbar() {
   const isCompact = aiActive && !hovering
 
   // Unified tool pills — natural widths when inactive / on hover; Tools pill
-  // stretches via flex-1 only in active compact (paseczek) state.
+  // stretches via flex-1 only in the active compact-strip state.
   const toolPills = (
     <>
       <Toolbar.Bar className="!p-0">
