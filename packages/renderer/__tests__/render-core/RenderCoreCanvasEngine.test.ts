@@ -952,6 +952,9 @@ describe('RenderCoreCanvasEngine', () => {
         phantomPixels: 0,
         phantomChecked: 0,
         phantomUs: 0,
+        textNodesScanned: 0,
+        textNodesLaidOut: 0,
+        retainedTiles: 0,
         paint: {
           rect: 0,
           frame: 0,
