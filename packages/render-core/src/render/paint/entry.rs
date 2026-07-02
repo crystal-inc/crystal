@@ -75,8 +75,9 @@ pub fn paint_tile(
         // HELD LOD flags (computed once per frame in `render()` WITH hysteresis,
         // see render/lod.rs). The held flags replace the old raw per-tile
         // `scale </>= threshold` checks so a flag flip is stable across the
-        // dead-band (no gradient↔solid / shadow on↔off / glyphs↔bar thrash).
-        flatten_gradients: lod.solid_fills,
+        // dead-band (no shadow on↔off / glyphs↔bar thrash). Gradient flatten is NOT
+        // among them — it is a per-shape, per-effect device-size decision in the
+        // paint walk (`gradient_below_perceptible`), not a global zoom flag.
         // Drop/inner shadows draw when the held flag is on, off below. Layer blur
         // is NOT gated (changes the shape's own appearance — TS parity).
         show_shadows: lod.show_shadows,
@@ -161,9 +162,10 @@ pub fn snapshot_variant(
         // every variant element above 1 px, so the sub-pixel skip is inert here
         // (and stays scale-correct rather than disabled).
         factor,
-        // A snapshot bakes the variant's full detail (no LOD flatten/skip): it's
-        // a fixed-resolution intermediate, not a zoom-dependent tile.
-        flatten_gradients: false,
+        // A snapshot bakes the variant's full detail (no LOD skip): it's a
+        // fixed-resolution intermediate, not a zoom-dependent tile. The per-shape
+        // gradient flatten in the walk is inert here — the snapshot `factor` keeps
+        // every variant element well above the near-dot threshold.
         show_shadows: true,
         screen_scale: 1.0,
         images,

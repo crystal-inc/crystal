@@ -192,10 +192,10 @@ use std::path::PathBuf;
         }
     }
 
-    // ── (a) σ = radius / 2 (Figma) ───────────────────────────────────────
+    // ── (a) σ = radius / 2 ────────────────────────────────────────────────
 
     #[test]
-    fn drop_shadow_sigma_is_figma_radius_half_not_penpot() {
+    fn drop_shadow_sigma_is_radius_half() {
         // Rect (100,100) 100×100, black shadow radius 8 → σ = 4, no offset,
         // no spread. The blurred step edge follows the Gaussian CDF:
         // alpha(d outside) = Φ(−d/σ). Probes on the left-edge mid-height
@@ -206,8 +206,8 @@ use std::path::PathBuf;
 
         // (99,150): d = 0.5 → Φ(−0.125) = 0.450 → α ≈ 115.
         assert_px_close(read_px(&mut surface, 99, 150), [0, 0, 0, 115], 8, "near edge");
-        // (95,150): d = 4.5 → Φ(−1.125) = 0.130 → α ≈ 33. ANTI-PENPOT
-        // DISCRIMINATOR: Penpot's σ = 0.577·8 + 0.5 = 5.116 predicts
+        // (95,150): d = 4.5 → Φ(−1.125) = 0.130 → α ≈ 33. SIGMA
+        // DISCRIMINATOR: the σ = 0.577·8 + 0.5 = 5.116 approximation predicts
         // Φ(−0.880) = 0.190 → α ≈ 48 — outside this pin's ±7 band.
         assert_px_close(read_px(&mut surface, 95, 150), [0, 0, 0, 33], 7, "σ = r/2 falloff");
         // (87,150): d = 12.5 ≈ 3.1σ → essentially zero.
@@ -393,7 +393,7 @@ use std::path::PathBuf;
         let mut surface = tile_surface(&pool, (0, 0), &test_viewport());
 
         assert_px_close(read_px(&mut surface, 99, 150), [255, 0, 0, 115], 8, "near edge");
-        // Anti-Penpot discriminator (see the shadow sigma test): 33 vs 48.
+        // Sigma discriminator (see the shadow sigma test): 33 vs 48.
         assert_px_close(read_px(&mut surface, 95, 150), [255, 0, 0, 33], 7, "σ = r/2");
         assert_px_close(read_px(&mut surface, 150, 150), [255, 0, 0, 255], 2, "core");
     }
@@ -423,10 +423,17 @@ use std::path::PathBuf;
         assert_px_close(read_px(&mut surface, 275, 125), [255, 0, 0, 255], 3, "child core");
     }
 
-    // ── (e) LOD: shadows off below LOD_SHADOWS, blur stays ───────────────
+    // ── (e) Per-effect shadow LOD: perceptible shadow stays, blur never gates ─
 
     #[test]
-    fn lod_drops_shadows_below_threshold_and_keeps_blur() {
+    fn perceptible_shadow_stays_below_global_lod_and_blur_never_gates() {
+        // PER-EFFECT shadow LOD (the fix): a shadow is judged on ITS OWN footprint,
+        // not a single global zoom flag. Shape A's crisp shadow (offset 40 →
+        // footprint 40 world) is 8 device px at scale 0.2 — perceptible — so it STAYS,
+        // even though 0.2 is below the old global LOD_SHADOWS (0.25) that used to drop
+        // EVERY shadow. Shape B's blur is NEVER gated (it changes the shape's own
+        // look, not a cast shadow). (A genuinely tiny shadow still drops — see
+        // `tiny_shadow_still_drops_far_zoom_out`.)
         let mut pool = ShapesPool::new();
         // A: shadowed rect — crisp shadow offset (0,40).
         let mut a = filled_rect(100.0, 100.0, 100.0, 100.0, RED);
@@ -438,21 +445,57 @@ use std::path::PathBuf;
         b.effects = vec![layer_blur(40.0)];
         pool.upsert(b);
 
-        // scale 0.2 < LOD_SHADOWS (0.25): the shadow is SKIPPED…
+        // scale 0.2 < LOD_SHADOWS (0.25): the PERCEPTIBLE shadow still paints.
         let vp = Viewport { scale: 0.2, ..test_viewport() };
         let mut surface = tile_surface(&pool, (0, 0), &vp);
-        // Shadow-only region: device y ∈ (40, 48) below the body (20..40).
-        assert_eq!(read_px(&mut surface, 30, 44), [0, 0, 0, 0], "shadow off at 0.2");
-        // …but the blur STAYS: B device (60,20)-(80,40), σ_dev = 20·0.2 = 4 →
-        // 4.5 px left of the edge reads Φ(−1.125) ≈ 33, not 0 (no blur) and
-        // not 255.
-        assert_px_close(read_px(&mut surface, 55, 30), [255, 0, 0, 33], 8, "blur stays");
+        // Shadow-only region below body A: device silhouette (20,28)-(40,48).
+        assert_px_close(read_px(&mut surface, 30, 44), [0, 0, 0, 255], 2, "perceptible shadow stays at 0.2");
+        // The blur STAYS: B device (60,20)-(80,40), σ_dev = 20·0.2 = 4 → 4.5 px left
+        // of the edge reads Φ(−1.125) ≈ 33, not 0 (no blur) and not 255.
+        assert_px_close(read_px(&mut surface, 55, 30), [255, 0, 0, 33], 8, "blur never gated");
+    }
 
-        // scale 0.25 == LOD_SHADOWS: strict `<` → shadows are ON again.
-        let vp = Viewport { scale: 0.25, ..test_viewport() };
+    // ── (e2) Per-effect shadow LOD: a BIG shadow on a tiny shape survives ────
+
+    #[test]
+    fn big_drop_shadow_survives_far_zoom_out() {
+        // The reported bug: a TINY shape with a HUGE drop shadow. 8×8 body, black
+        // shadow spread 100 (footprint radius+spread+offset = 8+100+0 = 108 world
+        // px). Rendered at scale 0.2 — BELOW the old global LOD_SHADOWS (0.25) that
+        // dropped EVERY shadow regardless of size. The shadow's on-screen footprint
+        // is 108 × 0.2 ≈ 22 device px — nowhere near imperceptible — so the
+        // per-effect gate MUST keep painting it. (Before: the global flag killed it,
+        // and a clearly-visible 22 px shadow vanished the instant you zoomed past
+        // 0.25 — exactly the two screenshots.)
+        let mut pool = ShapesPool::new();
+        let mut s = filled_rect(256.0, 256.0, 8.0, 8.0, 0xFFFFFFFF);
+        s.effects = vec![drop_shadow(BLACK, (0.0, 0.0), 8.0, 100.0)];
+        pool.upsert(s);
+        let vp = Viewport { scale: 0.2, ..test_viewport() };
         let mut surface = tile_surface(&pool, (0, 0), &vp);
-        // Shadow-only region at 0.25: body (25,25)-(50,50), shadow y ∈ (50,60).
-        assert_px_close(read_px(&mut surface, 37, 55), [0, 0, 0, 255], 2, "shadow on at 0.25");
+        // Body center world (260,260) → device (52,52), ~1.6 px. Probe 12 px above,
+        // inside the shadow's grown silhouette (spread 100 world = 20 device px) but
+        // clear of the body → solid black shadow core.
+        assert_px_close(read_px(&mut surface, 52, 40), [0, 0, 0, 255], 6, "big shadow survives far zoom-out");
+    }
+
+    #[test]
+    fn tiny_shadow_still_drops_far_zoom_out() {
+        // The perf side of the per-effect gate: a SMALL shadow (footprint 8 world:
+        // radius 8, no spread/offset) at scale 0.2 is 8 × 0.2 = 1.6 device px — below
+        // the ~4 px perceptibility floor AND below the global threshold — so it is
+        // still dropped (the zoom-out perf win is preserved for the many tiny
+        // shadows). Only genuinely-large casts survive.
+        let mut pool = ShapesPool::new();
+        let mut s = filled_rect(100.0, 100.0, 100.0, 100.0, RED);
+        // Small footprint: radius 8, no offset/spread → 8 world px.
+        s.effects = vec![drop_shadow(BLACK, (0.0, 0.0), 8.0, 0.0)];
+        pool.upsert(s);
+        let vp = Viewport { scale: 0.2, ..test_viewport() };
+        let mut surface = tile_surface(&pool, (0, 0), &vp);
+        // Body device (20,20)-(40,40); the 1.6 px halo is imperceptible. Just outside
+        // the body edge reads transparent (shadow dropped).
+        assert_eq!(read_px(&mut surface, 30, 44), [0, 0, 0, 0], "tiny shadow dropped far zoom-out");
     }
 
     // ── tile-boundary continuity (CropRect: None + AABB padding) ─────────
@@ -630,7 +673,7 @@ use std::path::PathBuf;
         );
     }
 
-    // ── (C.2) inner shadow: Figma SVG-filter chain, alpha honored, choke ──
+    // ── (C.2) inner shadow: SVG-filter chain, alpha honored, choke ────────
 
     #[test]
     fn inner_shadow_darkens_inside_the_offset_edge_alpha_honored() {
@@ -779,29 +822,23 @@ use std::path::PathBuf;
     }
 
     #[test]
-    fn lod_drops_inner_shadows_below_threshold() {
-        // Inner shadows are shadows → OFF below LOD_SHADOWS, like drops
-        // (matrix: "drop/inner znikają, blur zostaje"). Red rect with a strong
-        // crisp inner shadow (choke 30, no offset, opaque black).
+    fn perceptible_inner_shadow_stays_below_global_lod() {
+        // Per-effect LOD applies to inner shadows too: a spread-30 inner shadow
+        // (footprint 30 world = 6 device px at scale 0.2) is perceptible, so it STAYS
+        // below the old global LOD_SHADOWS (0.25) that used to drop every shadow. Red
+        // rect with a strong crisp inner shadow (choke 30, no offset, opaque black).
         let mut pool = ShapesPool::new();
         let mut s = filled_rect(100.0, 100.0, 100.0, 100.0, RED);
         s.effects = vec![inner_shadow(0x000000FF, (0.0, 0.0), 0.0, 30.0)];
         pool.upsert(s);
 
-        // scale 0.2 < LOD_SHADOWS (0.25): the inner shadow is SKIPPED — the
-        // body's near-edge pixel reads BARE red. Body at scale 0.2 spans device
-        // (20,20)-(40,40); 2 px inside the top edge = device (30,24) ← local
-        // (50,20) world.
+        // scale 0.2 < LOD_SHADOWS (0.25): the 6 px choke is perceptible → STAYS. Body
+        // spans device (20,20)-(40,40); 4 px inside the top edge = device (30,24)
+        // ← world (150,120), within the choke band → darkened (NOT bare red).
         let vp = Viewport { scale: 0.2, ..test_viewport() };
         let mut surface = tile_surface(&pool, (0, 0), &vp);
-        assert_px_close(read_px(&mut surface, 30, 24), [255, 0, 0, 255], 4, "inner shadow off at 0.2");
-
-        // scale 0.25 == LOD_SHADOWS: strict `>=` → inner shadows ON. Body spans
-        // device (25,25)-(50,50); near the top edge it is shadowed (dark).
-        let vp = Viewport { scale: 0.25, ..test_viewport() };
-        let mut surface = tile_surface(&pool, (0, 0), &vp);
-        let on = read_px(&mut surface, 37, 27);
-        assert!(on[0] < 120, "inner shadow on at 0.25 (edge darkened): {on:?}");
+        let px = read_px(&mut surface, 30, 24);
+        assert!(px[0] < 120, "perceptible inner shadow stays at 0.2 (edge darkened): {px:?}");
     }
 
     // ── golden: composite effects scene ──────────────────────────────────
@@ -812,7 +849,7 @@ use std::path::PathBuf;
             .join("effects_paint.png")
     }
 
-    /// Composite scene covering every C.1 surface: Figma-σ shadow, geometric
+    /// Composite scene covering every C.1 surface: σ = r/2 shadow, geometric
     /// rrect spread, ellipse spread, stroke-ring shadow, layer blur, blurred
     /// container with a protruding child, path-kind dilate spread, and the
     /// two-shadow array order. All within tile (0,0) at scale 1.
@@ -1047,7 +1084,7 @@ use std::path::PathBuf;
         }
     }
 
-    /// A node with a TRANSLUCENT fill (Figma requires fill opacity 1–99% for the
+    /// A node with a TRANSLUCENT fill (fill opacity must be 1–99% for the
     /// frosted effect to be visible) and a visible backgroundBlur.
     fn backdrop_node(x: f32, y: f32, w: f32, h: f32, fill_rgba: u32, radius: f32) -> Shape {
         let mut s = filled_rect(x, y, w, h, fill_rgba);

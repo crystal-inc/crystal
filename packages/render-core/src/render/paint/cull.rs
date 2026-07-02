@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use skia_safe::Rect;
 
 use crate::render::effects::painted_outset;
+use crate::scene::paint_data::EffectKind;
 use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::tiles::grid::{Tile, TILE_SIZE};
@@ -63,6 +64,70 @@ pub(super) fn is_subpixel_leaf(s: &Shape, pool: &ShapesPool, factor: f32) -> boo
     let reach = painted_outset(s);
     let painted = s.w.max(s.h) + 2.0 * reach;
     painted * factor < SUB_PX_THRESHOLD
+}
+
+// ── Gradient perceptibility (per-EFFECT device-size LOD) ─────────────────────
+// A gradient fill flattens to a representative solid ONLY when the area it PAINTS
+// is a near-dot on screen — below `GRADIENT_FLATTEN_MAX_DEVICE_PX` device px in its
+// largest dimension. Below that the ramp spans too few pixels to read as a gradient
+// (and the shape is a couple pixels from the sub-pixel cull), while the batchable
+// solid is far cheaper exactly where the most tiny gradients cluster (extreme
+// zoom-out).
+//
+// PER-EFFECT, NOT PER-SHAPE (the load-bearing distinction): the measure is the
+// GRADIENT's OWN painted footprint. A gradient fills its shape and cannot exceed
+// it, so the shape's fill box IS the gradient's footprint — hence the shape size is
+// correct HERE. This does NOT generalize to a per-shape rule: a drop shadow / layer
+// blur on the SAME 2×2 shape can paint 100×100 px (`painted_outset` = radius +
+// spread + offset), so it is judged on ITS extent, never the shape's, and is NOT
+// gated by this constant (that per-effect shadow/blur LOD is separate).
+//
+// DETERMINISTIC: the decision is a pure function of (shape size, world→device
+// factor) — stable per bake, no motion-state (`fast_mode`) input, so a cached tile
+// is always correct at rest (no intermittent flat-vs-gradient — the failure mode a
+// fast-mode-gated flatten had).
+const GRADIENT_FLATTEN_MAX_DEVICE_PX: f32 = 4.0;
+
+/// Whether a gradient painted over a shape of local size `(w, h)` is too small on
+/// screen to read as a gradient — its largest dimension is below
+/// `GRADIENT_FLATTEN_MAX_DEVICE_PX` device px at the world→device `factor`
+/// (`scale·dpr`). When true the caller flattens the gradient to a representative
+/// solid. See the module note: this is the GRADIENT's own footprint (a gradient
+/// can't exceed its shape), NOT a generic per-shape size gate.
+#[inline]
+pub(super) fn gradient_below_perceptible(w: f32, h: f32, factor: f32) -> bool {
+    w.max(h) * factor < GRADIENT_FLATTEN_MAX_DEVICE_PX
+}
+
+// ── Shadow perceptibility (per-EFFECT device-size LOD) ───────────────────────
+// A drop / inner shadow is painted while its OWN cast is at least
+// `SHADOW_MIN_DEVICE_PX` device px on screen — the per-effect analogue of
+// `gradient_below_perceptible`, and the fix for a global "drop ALL shadows below
+// scale X" flag that killed clearly-visible shadows on zoom-out. The measure is the
+// SHADOW's footprint (`radius + spread + offset`), NOT the shape's box: a 2×2 shape
+// with a 486-spread shadow casts a huge dark region that stays visible far zoomed
+// out, so it must keep painting even though the shape itself is a dot. A small
+// shadow still drops early (imperceptible + the perf win). Blur is NOT gated here —
+// it changes the shape's own appearance, not a cast shadow.
+const SHADOW_MIN_DEVICE_PX: f32 = 4.0;
+
+/// Whether ANY of `shape`'s drop / inner shadows still reaches at least
+/// `SHADOW_MIN_DEVICE_PX` device px at the world→device `factor` — i.e. its cast is
+/// still perceptible and must paint regardless of global zoom LOD. Footprint =
+/// `radius + spread + max(|offset.x|, |offset.y|)` (the same reach `painted_outset`
+/// sums), so a large shadow on a tiny shape is judged on the SHADOW, not the shape.
+#[inline]
+pub(super) fn shadow_perceptible(shape: &Shape, factor: f32) -> bool {
+    shape
+        .effects
+        .iter()
+        .filter(|e| {
+            e.visible && matches!(e.kind, EffectKind::DropShadow | EffectKind::InnerShadow)
+        })
+        .any(|e| {
+            let footprint = e.radius + e.spread + e.offset.0.abs().max(e.offset.1.abs());
+            footprint * factor >= SHADOW_MIN_DEVICE_PX
+        })
 }
 
 /// Closed-interval AABB overlap, safe for ZERO-EXTENT rects (a horizontal
@@ -128,4 +193,27 @@ pub fn relevant_ids_for_tile(candidates: &HashSet<u32>, pool: &ShapesPool) -> Ha
         }
     }
     relevant
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gradient_below_perceptible_keys_off_device_footprint() {
+        // A gradient flattens only when its largest painted dimension is below the
+        // ~4 device-px near-dot threshold (max(w,h) × factor). Deterministic in
+        // (size, factor) — no motion-state input.
+        // Perceptible: a 200-unit shape at any working zoom is far above 4 px.
+        assert!(!gradient_below_perceptible(200.0, 200.0, 0.3)); // 60 px → live
+        assert!(!gradient_below_perceptible(200.0, 200.0, 1.0)); // 200 px → live
+        // Even a SMALL shape stays a gradient while it's still several px on screen.
+        assert!(!gradient_below_perceptible(10.0, 10.0, 1.0)); // 10 px → live
+        // Near-dot: below ~4 device px in the largest dimension → flatten.
+        assert!(gradient_below_perceptible(200.0, 200.0, 0.015)); // 3 px → flatten
+        assert!(gradient_below_perceptible(2.0, 2.0, 1.0)); // 2 px dot → flatten
+        // A THIN-but-LONG shape keeps its gradient — the ramp runs along the long
+        // axis, so max(w,h) (not min) is the perceptibility measure.
+        assert!(!gradient_below_perceptible(200.0, 1.0, 1.0)); // 200 px long → live
+    }
 }

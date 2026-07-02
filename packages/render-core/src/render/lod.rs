@@ -22,9 +22,7 @@
 //! `deltaLayoutV2.test.ts`), so they can't drift; `HYSTERESIS` is mirrored here
 //! by value (the dead-band test below pins it).
 
-use crate::delta::generated_layout_v2::{
-    LOD_HIDE_TEXT, LOD_MIN_LABEL, LOD_SHADOWS, LOD_SOLID_FILLS,
-};
+use crate::delta::generated_layout_v2::{LOD_HIDE_TEXT, LOD_MIN_LABEL, LOD_SHADOWS};
 
 /// Fraction a scale must travel PAST a boundary before a flag is allowed to
 /// flip. A small band (5%) is enough to stop per-frame oscillation when the user
@@ -65,8 +63,6 @@ pub struct LodFlags {
     pub show_text: bool,
     /// Build shadow effect structures (drop / inner shadows). Blur is NOT gated.
     pub show_shadows: bool,
-    /// Flatten gradient/pattern fills to a representative solid color.
-    pub solid_fills: bool,
     /// Draw screen-space container labels above frames/sections/component-sets.
     pub show_labels: bool,
     /// PATH GEOMETRY LOD (8c.3): simplify high-vertex bezier paths' FILL geometry
@@ -88,7 +84,6 @@ impl Default for LodFlags {
         LodFlags {
             show_text: true,
             show_shadows: true,
-            solid_fills: false,
             show_labels: true,
             simplify_paths: false,
         }
@@ -102,7 +97,7 @@ impl Default for LodFlags {
 /// previous state is held — so jittering exactly at the threshold never flips.
 ///
 /// `ge` semantics: the flag means "scale >= threshold". For "scale < threshold"
-/// semantics (`solid_fills`) the caller inverts (see `next_lod_flags`).
+/// semantics (`simplify_paths`) the caller inverts (see `next_lod_flags`).
 fn next_ge_flag(prev: bool, scale: f32, threshold: f32) -> bool {
     if prev {
         scale >= threshold * (1.0 - HYSTERESIS)
@@ -118,9 +113,8 @@ pub fn lod_flags_for(scale: f32) -> LodFlags {
     LodFlags {
         show_shadows: scale >= LOD_SHADOWS,
         show_text: scale >= LOD_HIDE_TEXT,
-        solid_fills: scale < LOD_SOLID_FILLS,
         show_labels: scale >= LOD_MIN_LABEL,
-        // Path simplification is ON BELOW the threshold (like `solid_fills`).
+        // Path simplification is ON BELOW the threshold (inverted flag).
         simplify_paths: scale < LOD_PATH_SIMPLIFY,
     }
 }
@@ -136,11 +130,7 @@ pub fn next_lod_flags(prev: LodFlags, scale: f32) -> LodFlags {
         show_shadows: next_ge_flag(prev.show_shadows, scale, LOD_SHADOWS),
         show_text: next_ge_flag(prev.show_text, scale, LOD_HIDE_TEXT),
         show_labels: next_ge_flag(prev.show_labels, scale, LOD_MIN_LABEL),
-        // `solid_fills` means "scale < LOD_SOLID_FILLS" → it is ON BELOW the
-        // threshold. Express via the ge-flag of the inverse condition:
-        // solid_fills = !(scale >= T). Mirrors lod.ts exactly.
-        solid_fills: !next_ge_flag(!prev.solid_fills, scale, LOD_SOLID_FILLS),
-        // `simplify_paths` is the SAME inverted-flag shape as `solid_fills`: ON
+        // `simplify_paths` is an inverted-flag shape (ON BELOW the threshold): ON
         // below `LOD_PATH_SIMPLIFY`, held across the dead-band so a scale at the
         // band edge doesn't flip path simplification on/off every frame (8c.3).
         simplify_paths: !next_ge_flag(!prev.simplify_paths, scale, LOD_PATH_SIMPLIFY),
@@ -174,15 +164,14 @@ mod tests {
 
     #[test]
     fn seed_flags_have_no_hysteresis() {
-        // At-or-above the threshold the ge-flags are ON; the solid-fills flag is
-        // strictly-below so it is OFF at-or-above the threshold. Path
-        // simplification is OFF at scale 1 (normal/golden zoom — full path).
+        // At-or-above the threshold the ge-flags are ON. Path simplification is OFF
+        // at scale 1 (normal/golden zoom — full path).
         let f = lod_flags_for(1.0);
-        assert!(f.show_text && f.show_shadows && f.show_labels && !f.solid_fills);
+        assert!(f.show_text && f.show_shadows && f.show_labels);
         assert!(!f.simplify_paths, "no path simplification at normal zoom");
         // Far zoom out: every detail flag flips, INCLUDING path simplification.
         let f = lod_flags_for(0.05);
-        assert!(!f.show_text && !f.show_shadows && !f.show_labels && f.solid_fills);
+        assert!(!f.show_text && !f.show_shadows && !f.show_labels);
         assert!(f.simplify_paths, "path simplification on at far zoom-out");
     }
 
@@ -216,7 +205,7 @@ mod tests {
 
     #[test]
     fn simplify_paths_dead_band() {
-        // Same inverted-flag shape as `solid_fills`: ON below LOD_PATH_SIMPLIFY,
+        // Inverted-flag shape (ON below the threshold): ON below LOD_PATH_SIMPLIFY,
         // held across the dead-band around it.
         let prev_on = LodFlags {
             simplify_paths: true,
@@ -288,47 +277,6 @@ mod tests {
         assert!(
             !still_off.show_shadows,
             "OFF flag rises only above threshold*(1+H)"
-        );
-    }
-
-    // ── DEAD-BAND on the inverted flag (solid_fills, "scale < T") ────────────
-    #[test]
-    fn solid_fills_inverted_dead_band() {
-        // solid_fills is ON below LOD_SOLID_FILLS (0.35). The dead-band is around
-        // the same threshold; because it's the inverse ge-flag, an ON solid_fills
-        // (scale was below) holds ON until scale rises above threshold*(1+H), and
-        // an OFF solid_fills (scale was above) holds OFF until scale drops below
-        // threshold*(1-H).
-        let prev_on = LodFlags {
-            solid_fills: true,
-            ..LodFlags::default()
-        };
-        let upper_edge = LOD_SOLID_FILLS * (1.0 + HYSTERESIS); // 0.3675
-        // Just above the threshold but inside the dead-band → HELD on.
-        assert!(
-            next_lod_flags(prev_on, 0.36).solid_fills,
-            "ON solid_fills holds inside the dead-band"
-        );
-        // Above the upper edge → finally OFF (gradients paint live again).
-        assert!(
-            !next_lod_flags(prev_on, upper_edge + 0.001).solid_fills,
-            "ON solid_fills clears only above threshold*(1+H)"
-        );
-
-        let prev_off = LodFlags {
-            solid_fills: false,
-            ..LodFlags::default()
-        };
-        let lower_edge = LOD_SOLID_FILLS * (1.0 - HYSTERESIS); // 0.3325
-        // Just below the threshold but inside the dead-band → HELD off.
-        assert!(
-            !next_lod_flags(prev_off, 0.34).solid_fills,
-            "OFF solid_fills holds inside the dead-band"
-        );
-        // Below the lower edge → finally ON (flatten gradients).
-        assert!(
-            next_lod_flags(prev_off, lower_edge - 0.001).solid_fills,
-            "OFF solid_fills sets only below threshold*(1-H)"
         );
     }
 
