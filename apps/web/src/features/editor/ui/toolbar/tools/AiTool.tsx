@@ -24,7 +24,7 @@ interface AiToolProps {
 
 /** Intentionally does NOT read the toolbar `compact` variant — the AI pill
  *  keeps its full size in row 1 next to the chat input regardless of whether
- *  the tool row is in its compact paseczek state. Uses the shared tool button
+ *  the tool row is in its compact-strip state. Uses the shared tool button
  *  with the `ai` accent and no indicator dot. */
 export function AiTool({ active = false, onClick }: AiToolProps) {
   return (
