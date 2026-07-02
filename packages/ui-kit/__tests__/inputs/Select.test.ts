@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import { flattenSelect, findSelectPath, type SelectNode } from '../../src/inputs/Select/types';
+
+const NESTED: SelectNode[] = [
+  { value: 'g', label: 'global' },
+  {
+    label: 'primitives',
+    options: [
+      { value: 'd', label: 'dupa' },
+      { label: 'deep', options: [{ value: 'x', label: 'leaf' }] },
+    ],
+  },
+];
+
+describe('flattenSelect', () => {
+  it('emits group headers inline (non-navigable) and numbers only leaves', () => {
+    const { items, leafValues, leafLabels } = flattenSelect(NESTED);
+    expect(
+      items.map((i) => `${i.kind}:${i.depth}:${i.kind === 'option' ? i.value : i.label}`),
+    ).toEqual(['option:0:g', 'group:0:primitives', 'option:1:d', 'group:1:deep', 'option:2:x']);
+    // navIndex ↔ leafValues/leafLabels round-trip
+    expect(leafValues).toEqual(['g', 'd', 'x']);
+    expect(leafLabels).toEqual(['global', 'dupa', 'leaf']);
+  });
+
+  it('flat options produce depth-0 leaves only', () => {
+    const { items, leafValues } = flattenSelect([
+      { value: 'a', label: 'A' },
+      { value: 'b', label: 'B' },
+    ]);
+    expect(items.every((i) => i.kind === 'option' && i.depth === 0)).toBe(true);
+    expect(leafValues).toEqual(['a', 'b']);
+  });
+
+  it('empty options → empty', () => {
+    expect(flattenSelect([])).toEqual({ items: [], leafValues: [], leafLabels: [] });
+  });
+});
+
+describe('findSelectPath', () => {
+  it('joins ancestor group labels with the leaf, "/"-separated', () => {
+    expect(findSelectPath(NESTED, 'x')).toBe('primitives/deep/leaf');
+    expect(findSelectPath(NESTED, 'd')).toBe('primitives/dupa');
+    expect(findSelectPath(NESTED, 'g')).toBe('global'); // flat leaf → no prefix
+  });
+
+  it('returns undefined for a value not in the tree', () => {
+    expect(findSelectPath(NESTED, 'nope')).toBeUndefined();
+  });
+});

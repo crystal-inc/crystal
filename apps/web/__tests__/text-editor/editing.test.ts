@@ -248,7 +248,7 @@ describe('exitEditing — empty-delete contract', () => {
 
 // ---------------------------------------------------------------------------
 // Undo integration: editing-mode entry / exit produce stack items that the
-// user can cmd+z. Matches Figma's behaviour where double-clicking a text
+// user can cmd+z. Matches the reference behaviour where double-clicking a text
 // node, then cmd+z, exits the editing surface — and where deleting an
 // empty text via "click away" can be undone back to "in editing on the
 // restored node".
@@ -384,7 +384,7 @@ describe('editing-mode undo integration', () => {
     // Cmd+Z: the combined "Exit editing + delete" atomic is undone.
     doc.undo.undo();
 
-    // Node restored AND editing re-enters on it (Figma-style).
+    // Node restored AND editing re-enters on it (matches the reference behaviour).
     expect(page.sceneGraph.getNode(textNodeId)).toBeDefined();
     expect(useEditingStore.getState().nodeId).toBe(textNodeId);
   });

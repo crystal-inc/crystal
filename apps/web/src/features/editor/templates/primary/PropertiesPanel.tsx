@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
+import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
+import { PanelCard } from './PanelCard';
 import {
   useSelectedIds,
-  useEditingPathId,
-  useActiveTool,
   useSceneActions,
+  useInspectorContent,
 } from '@/features/editor/core/hooks';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import {
@@ -26,7 +27,6 @@ import {
   ArrowheadInputs,
   ImageInputs,
   PageSection,
-  VariablesSection,
   PreferencesSection,
   PathEditSection,
   ComponentSection,
@@ -36,36 +36,51 @@ import {
 } from '@/features/editor/ui/properties/sections';
 
 export function PrimaryPropertiesPanel() {
-  const selectedIds = useSelectedIds();
-  const editingPathId = useEditingPathId();
-  const { activeTool } = useActiveTool();
+  // Mirrors `PrimaryLayersPanel`: the panel OWNS its white card (view-in-view)
+  // inside the `Panel.Root` glass, so `Layout` composes both side panels the
+  // same way — `Panel.Root > <PrimaryXPanel /> > ResizeHandle`. `min-h-0` lets
+  // the scroll container shrink in the flex column (scrolls instead of clipping).
+  return (
+    <PanelCard className="flex flex-col flex-1 min-h-0">
+      <ScrollArea className="flex-1 min-h-0">
+        <PropertiesPanelContent />
+      </ScrollArea>
+    </PanelCard>
+  );
+}
 
-  // Path edit mode — show path vertex editor
-  if (editingPathId)
-    return (
-      <div className='pt-3'>
-        <PathEditSection />
-      </div>
-    );
+/**
+ * What the properties panel shows — driven by the single source of truth
+ * `useInspectorContent` (from which `useInspectorVisible` also derives, so the
+ * collapsed-chrome visibility can't drift). A new branch = one arm here + one
+ * union member.
+ */
+function PropertiesPanelContent() {
+  const content = useInspectorContent();
 
-  if (selectedIds.size === 0) {
-    if (activeTool === 'frame')
+  switch (content) {
+    case 'path':
+      return (
+        <div className='pt-3'>
+          <PathEditSection />
+        </div>
+      );
+    case 'selection':
+      return <SelectionInspector />;
+    case 'frame-presets':
       return (
         <div className='pt-3'>
           <FramePresetsGrid />
         </div>
       );
-
-    return (
-      <Properties.Stack className='pt-3'>
-        <PageSection />
-        <VariablesSection />
-        <PreferencesSection />
-      </Properties.Stack>
-    );
+    case 'default':
+      return (
+        <Properties.Stack className='pt-3'>
+          <PageSection />
+          <PreferencesSection />
+        </Properties.Stack>
+      );
   }
-
-  return <SelectionInspector />;
 }
 
 /**

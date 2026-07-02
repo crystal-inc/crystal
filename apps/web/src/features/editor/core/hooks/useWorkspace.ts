@@ -94,3 +94,26 @@ export function useWorkspaceIndex() {
 
   return { entries, createWorkspace, removeWorkspace, renameWorkspace };
 }
+
+/**
+ * The current workspace's display name + a bound rename, resolved from the
+ * cross-workspace index. Shared by the panel header and the collapsed
+ * `WorkspacePill` so the two render arms of the shell never drift. `name` falls
+ * back to `'Untitled'` while the index loads or the id is unknown; `rename` is a
+ * no-op when there's no id.
+ */
+export function useWorkspaceName(workspaceId: string | null): {
+  name: string;
+  rename: (next: string) => void;
+} {
+  const { entries, renameWorkspace } = useWorkspaceIndex();
+  const name =
+    (workspaceId && entries?.find((e) => e.id === workspaceId)?.name) || 'Untitled';
+  const rename = useCallback(
+    (next: string) => {
+      if (workspaceId) void renameWorkspace(workspaceId, next);
+    },
+    [workspaceId, renameWorkspace],
+  );
+  return { name, rename };
+}

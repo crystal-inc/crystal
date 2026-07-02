@@ -9,7 +9,7 @@ import { describe, expect, it, afterEach } from 'vitest';
 import React from 'react';
 import { screen, cleanup } from '@testing-library/react';
 import type { ColorModifier, PrimitiveVariableValue } from '@repo/engine/variables';
-import { EditVariableModal } from '@/features/variables/manager/components/EditVariableModal';
+import { EditVariableModal } from '@/features/variables/shared/components/EditVariableModal';
 import { renderWithDoc } from '../../_test-utils';
 
 const SET_ID = 'colors';

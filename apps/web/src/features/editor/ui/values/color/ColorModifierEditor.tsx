@@ -81,6 +81,7 @@ export function ColorModifierEditor({ modifier, onChange, onRemove }: ColorModif
       <label className="flex items-center gap-2 text-[11px]">
         <span className="w-16 shrink-0 text-[var(--foreground-muted)]">Operation</span>
         <Select
+          aria-label="Operation"
           value={modifier.type}
           options={OPERATION_OPTIONS}
           onChange={(v) => setOperationType(v as ColorModifier['type'])}
@@ -100,6 +101,7 @@ export function ColorModifierEditor({ modifier, onChange, onRemove }: ColorModif
       <label className="flex items-center gap-2 text-[11px]">
         <span className="w-16 shrink-0 text-[var(--foreground-muted)]">Space</span>
         <Select
+          aria-label="Space"
           value={modifier.space}
           options={SPACE_OPTIONS}
           onChange={(v) => setSpace(v as ColorSpace)}

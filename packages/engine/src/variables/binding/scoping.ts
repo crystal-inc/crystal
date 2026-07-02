@@ -1,6 +1,7 @@
 import type { Variable } from '../types';
 import type { BindingTarget } from './targets';
 import { EXPECTED_TYPE_FOR_TEXT_FIELD } from './textFields';
+import { isGeneralAncestorOf } from '../typeHierarchy';
 
 /** Returns the variable type required for a given binding target */
 export function expectedTypeForTarget(target: BindingTarget): string {
@@ -38,5 +39,5 @@ export function expectedTypeForTarget(target: BindingTarget): string {
 
 export function canBindVariable(variable: Variable, target: BindingTarget): boolean {
   const expected = expectedTypeForTarget(target);
-  return variable.type === expected;
+  return variable.type === expected || isGeneralAncestorOf(variable.type, expected);
 }

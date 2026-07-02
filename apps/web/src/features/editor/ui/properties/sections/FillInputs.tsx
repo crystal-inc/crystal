@@ -1,9 +1,8 @@
-import { Plus } from 'lucide-react';
 import type { Fill, BlendMode, RGBA } from '@repo/paint';
 import { useFill } from '../hooks/useFill';
 import { Properties } from '../index';
 import { PaintRow } from '../inputs';
-import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { DocumentColors } from '@/features/editor/ui/properties/color';
@@ -23,7 +22,7 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
       label="Fill"
       action={
         ids.length >= 1 ? (
-          <IconButton icon={Plus} variant="compact" size={12} onClick={addFill} />
+          <SectionAddButton label="Add fill" onClick={addFill} />
         ) : null
       }
     >
@@ -103,6 +102,7 @@ function FillRow({
       {fill.blendMode && fill.blendMode !== 'normal' && (
         <InputRow>
           <Select
+            aria-label="Fill blend mode"
             value={fill.blendMode}
             onChange={(v) => onBlendModeChange(v as BlendMode)}
             options={BLEND_OPTIONS}

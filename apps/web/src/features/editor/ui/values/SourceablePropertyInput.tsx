@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
+import { useRef, useState, type ReactNode } from 'react';
+import { Input } from '@repo/ui-kit/inputs/Input';
 import {
   asPureReference,
   bindingTargetKey,
@@ -57,23 +57,6 @@ interface SourceablePropertyInputProps {
 /** Round/format a px number the same way `Input.Provider` displays it. */
 function formatPx(value: number, precision: number): string {
   return precision > 0 ? value.toFixed(precision) : String(Math.round(value));
-}
-
-/**
- * Invisible bridge that observes the `Input.Provider`'s scrub state from inside
- * the provider and fires `onScrubStart` on the idle→scrubbing transition. Lets
- * `SourceablePropertyInput` (which owns the `onChange` passed INTO the provider,
- * so it can't read the context directly) reset its per-gesture "already dropped
- * the source entry" latch exactly once per drag.
- */
-function ScrubLifecycle({ onScrubStart }: { onScrubStart: () => void }) {
-  const { state } = useInputContext();
-  const wasScrubbing = useRef(false);
-  useEffect(() => {
-    if (state.scrubbing && !wasScrubbing.current) onScrubStart();
-    wasScrubbing.current = state.scrubbing;
-  }, [state.scrubbing, onScrubStart]);
-  return null;
 }
 
 /**
@@ -215,13 +198,13 @@ export function SourceablePropertyInput({
       <Input.Provider
         value={value}
         onChange={handleScrub}
+        onScrubStart={handleScrubStart}
         min={min}
         max={max}
         step={step}
         precision={precision}
         mixed={mixed}
       >
-        <ScrubLifecycle onScrubStart={handleScrubStart} />
         <Input.Root variant={variant} className={className}>
           {label && <Input.DragLabel>{label}</Input.DragLabel>}
 

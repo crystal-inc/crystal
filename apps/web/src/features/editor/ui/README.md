@@ -57,7 +57,6 @@ Hierarchical layer tree with drag-and-drop.
 | `Layers.Row` | Single layer — icon, name, selection, visibility |
 | `Layers.DragRow` | Draggable row wrapper with drop indicators |
 | `Layers.Pages` | Page list with active indicator |
-| `Layers.AssetsPlaceholder` | Empty state for assets tab |
 
 ### Properties (`ui/properties/`)
 
