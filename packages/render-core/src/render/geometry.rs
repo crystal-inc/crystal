@@ -7,15 +7,15 @@
 // gesture-effective size (`EffectiveLocal`). D10 puts placement on the canvas
 // matrix; a silhouette never carries x/y/rotation.
 //
-// CORNER RADIUS — FIGMA'S PER-EDGE CLAMP (parity matrix §1): "if an edge
+// CORNER RADIUS — PER-EDGE CLAMP (parity matrix §1): "if an edge
 // length is less than twice the corner radius, the corner radius for each
 // vertex of the edge is clamped to half the edge length". Each corner is
 // clamped INDEPENDENTLY against half of EACH adjacent edge — NOT the CSS rule
 // (which scales all radii by one shared factor, preserving their ratio). The
 // discriminating case: `[100, 0, 0, 0]` on a 100×300 rect — CSS keeps 100
-// (the top edge fits `100 + 0`), Figma clamps to `min(100, w/2, h/2) = 50`.
+// (the top edge fits `100 + 0`), the per-edge clamp gives `min(100, w/2, h/2) = 50`.
 //
-// CORNER SMOOTHING (squircle): Figma's continuous-curvature corner from the
+// CORNER SMOOTHING (squircle): the continuous-curvature corner from the
 // "Desperately seeking squircles" blog post — Bezier transition → circular
 // arc → Bezier transition per corner. Ported 1:1 from the TS implementation
 // (`packages/renderer/src/shapes/helpers.ts` — `computeCornerParams` +
@@ -39,12 +39,12 @@ use crate::scene::paint_data::{FillRule, PathData, PathVertex, PointsData, SubPa
 use crate::scene::path_simplify::simplified_indices;
 use crate::scene::shape::{Kind, Shape};
 
-/// Figma's per-edge corner-radius clamp (corner order `[tl, tr, br, bl]`):
+/// Per-edge corner-radius clamp (corner order `[tl, tr, br, bl]`):
 /// every corner on an edge shorter than twice its radius is clamped to half
 /// that edge — each corner independently, against BOTH of its adjacent edges.
 /// Net per corner: `min(r, w/2, h/2)`, with negatives floored to 0. No CSS
 /// proportional scaling.
-pub fn clamp_radii_figma(w: f32, h: f32, radii: [f32; 4]) -> [f32; 4] {
+pub fn clamp_radii(w: f32, h: f32, radii: [f32; 4]) -> [f32; 4] {
     let [mut tl, mut tr, mut br, mut bl] = radii.map(|r| r.max(0.0));
     // Top edge (length w) clamps tl + tr; bottom edge clamps bl + br.
     let half_w = w / 2.0;
@@ -62,7 +62,7 @@ pub fn clamp_radii_figma(w: f32, h: f32, radii: [f32; 4]) -> [f32; 4] {
 }
 
 /// Build the Skia `RRect` for `rect` with engine-order `[tl, tr, br, bl]`
-/// radii (callers pass ALREADY-clamped radii — see `clamp_radii_figma`).
+/// radii (callers pass ALREADY-clamped radii — see `clamp_radii`).
 /// Single construction point shared by the fill silhouette and the stroke
 /// pass's outside-ring builder (`render/strokes.rs`), so the Skia corner-order
 /// mapping can't drift between the two.
@@ -80,11 +80,11 @@ pub fn rrect_with_radii(rect: Rect, radii: [f32; 4]) -> RRect {
     )
 }
 
-/// Rounded-rect silhouette at LOCAL (0, 0, w, h). Radii go through the Figma
+/// Rounded-rect silhouette at LOCAL (0, 0, w, h). Radii go through the
 /// per-edge clamp. `smoothing == 0` → a plain rect (all radii 0) or an
 /// `RRect`-backed path; `smoothing > 0` → the squircle path.
 pub fn rounded_rect_path(w: f32, h: f32, radii: [f32; 4], smoothing: f32) -> Path {
-    let radii = clamp_radii_figma(w, h, radii);
+    let radii = clamp_radii(w, h, radii);
     if radii.iter().all(|&r| r <= 0.0) {
         return PathBuilder::new()
             .add_rect(Rect::from_wh(w, h), None, None)
@@ -207,9 +207,10 @@ fn add_segment(pb: &mut PathBuilder, from: &PathVertex, to: &PathVertex) {
     );
 }
 
-// ── squircle (Figma corner smoothing) — 1:1 port of helpers.ts ──────────────
+// ── squircle (corner smoothing) — 1:1 port of helpers.ts ──────────────
 
-/// Per-corner squircle parameters (figure 11.1 of the Figma blog post):
+/// Per-corner squircle parameters (figure 11.1 of the "Desperately seeking
+/// squircles" blog post):
 /// `a`/`b` shape the zero-curvature Bezier onset, `c`/`d` bridge the Bezier to
 /// the circular arc, `p` is the total edge length the corner consumes on each
 /// side, and `arc_measure` the remaining circular-arc sweep in degrees.
@@ -223,7 +224,7 @@ struct CornerParams {
 }
 
 /// Port of `computeCornerParams` (helpers.ts): clamp smoothing to the budget
-/// (`maxSmoothing = budget/r − 1`, Figma's behavior — large radii absorb the
+/// (`maxSmoothing = budget/r − 1` — large radii absorb the
 /// smoothing), then derive the transition lengths from
 /// `arcMeasure = 90·(1 − cs)`.
 fn compute_corner_params(r: f32, smoothing: f32, budget: f32) -> CornerParams {
@@ -638,34 +639,34 @@ mod tests {
         assert_eq!(rrect.radii(skia_safe::rrect::Corner::LowerLeft).x, 40.0);
     }
 
-    // ── (b) Figma per-edge radius clamp ──────────────────────────────────
+    // ── (b) per-edge radius clamp ──────────────────────────────────
 
     #[test]
-    fn figma_clamp_limits_each_corner_to_half_of_each_adjacent_edge() {
+    fn radii_clamp_limits_each_corner_to_half_of_each_adjacent_edge() {
         // Tall rect: the 100-wide TOP edge clamps both its corners to 50 even
         // though the 300-tall side edges would allow 150 (matrix §1 case —
         // 60/60 on a 100-long edge → effective 50/50).
         assert_eq!(
-            clamp_radii_figma(100.0, 300.0, [60.0, 60.0, 60.0, 60.0]),
+            clamp_radii(100.0, 300.0, [60.0, 60.0, 60.0, 60.0]),
             [50.0; 4]
         );
         // Radii that fit pass through untouched.
         assert_eq!(
-            clamp_radii_figma(200.0, 100.0, [10.0, 20.0, 30.0, 40.0]),
+            clamp_radii(200.0, 100.0, [10.0, 20.0, 30.0, 40.0]),
             [10.0, 20.0, 30.0, 40.0]
         );
         // Negative radii floor to 0.
-        assert_eq!(clamp_radii_figma(100.0, 100.0, [-5.0, 0.0, 10.0, 0.0])[0], 0.0);
+        assert_eq!(clamp_radii(100.0, 100.0, [-5.0, 0.0, 10.0, 0.0])[0], 0.0);
     }
 
     #[test]
-    fn figma_clamp_is_per_corner_not_css_proportional() {
+    fn radii_clamp_is_per_corner_not_css_proportional() {
         // The CSS rule scales radii by a SHARED factor only when a pair
         // overflows its edge. [100, 0, 0, 0] on 100×300 does NOT overflow any
         // edge under CSS (100 + 0 ≤ 100 and 100 + 0 ≤ 300) so CSS keeps 100;
-        // Figma clamps the single corner to min(100, w/2, h/2) = 50.
+        // the per-edge clamp limits the single corner to min(100, w/2, h/2) = 50.
         assert_eq!(
-            clamp_radii_figma(100.0, 300.0, [100.0, 0.0, 0.0, 0.0]),
+            clamp_radii(100.0, 300.0, [100.0, 0.0, 0.0, 0.0]),
             [50.0, 0.0, 0.0, 0.0]
         );
     }
@@ -681,7 +682,7 @@ mod tests {
         // Deep inside the clamped TL arc's cut → outside the silhouette.
         assert!(!path.contains((2.0, 2.0)));
 
-        // CSS-discriminator pixel: with the Figma clamp (tl = 50) the left
+        // CSS-discriminator pixel: with the per-edge clamp (tl = 50) the left
         // edge below y = 50 is straight, so (1, 60) is inside. CSS would keep
         // tl = 100, whose arc at y = 60 only starts at x ≈ 8.35 → outside.
         let path = rounded_rect_path(100.0, 300.0, [100.0, 0.0, 0.0, 0.0], 0.0);
@@ -775,9 +776,9 @@ mod tests {
     }
 
     #[test]
-    fn squircle_matches_figma_squircle_crate_raster() {
+    fn squircle_matches_reference_crate_raster() {
         // Cross-verification against the `figma_squircle` crate (the Rust
-        // port of the figma-squircle JS reference). Uniform radii only — the
+        // port of the squircle JS reference). Uniform radii only — the
         // crate's uniform budget (min(w,h)/2) matches our per-edge budget for
         // equal corners, so the shapes must agree to sub-pixel tolerance.
         // Non-uniform radii use a different budget-distribution heuristic in

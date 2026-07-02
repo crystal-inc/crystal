@@ -3,8 +3,8 @@
 /**
  * Smooths remote collaborators' cursors between sparse network presence updates
  * (7f.3). Multiplayer cursor positions arrive at the network tick rate (sparse,
- * jittery); rendering them verbatim teleports the cursor each update (Penpot's
- * anti-pattern). This interpolator holds per-user `{ current, target }` state and
+ * jittery); rendering them verbatim teleports the cursor each update. This
+ * interpolator holds per-user `{ current, target }` state and
  * eases `current` toward `target` every render frame so a remote cursor GLIDES
  * and SETTLES instead of jumping.
  *

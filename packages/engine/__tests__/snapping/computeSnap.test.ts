@@ -119,11 +119,11 @@ describe('computeSnap', () => {
     expect(xGuides).toContainEqual({ axis: 'x', value: 100, sourceId: 's2' });
   });
 
-  // ── Figma-completeness: every moving like-axis line snaps to every target
+  // ── Completeness: every moving like-axis line snaps to every target
   // like-axis line (full 3×3 cross-match per axis). Pins the behavior that
   // a moving LEFT can snap to a target RIGHT/CENTER, a moving CENTER to a
   // target edge, etc. — not just same-key-to-same-key. ──
-  describe('cross-axis line matching (Figma 3×3)', () => {
+  describe('cross-axis line matching (3×3)', () => {
     it('moving right edge snaps to sibling left edge (adjacency on the other side)', () => {
       // moving.right = 100, sibling.left = 98 → delta 2, snap right→98.
       const moving = { x: 0, y: 300, width: 100, height: 100 };
@@ -170,7 +170,7 @@ describe('computeSnap', () => {
       expect(result.guides).toContainEqual({ axis: 'y', value: 98, sourceId: 's1' });
     });
 
-    it('prefers the EDGE over the center on an X tie (Figma tie-break)', () => {
+    it('prefers the EDGE over the center on an X tie (edge-wins tie-break)', () => {
       // Sibling left=0, centerX=20 (x=0, w=40). Moving left=10 is EQUIDISTANT
       // (delta 10) from both. The large moving width keeps its OWN centerX/right far
       // from every sibling point (> threshold), so the ONLY two in-threshold
@@ -187,7 +187,7 @@ describe('computeSnap', () => {
       expect(result.guides).not.toContainEqual({ axis: 'x', value: 20, sourceId: 's1' });
     });
 
-    it('prefers the EDGE over the center on a Y tie (Figma tie-break)', () => {
+    it('prefers the EDGE over the center on a Y tie (edge-wins tie-break)', () => {
       // Mirror on Y: sibling top=0, centerY=20 (y=0, h=40). Moving top=10 is
       // equidistant; the tall moving box keeps its own centerY/bottom far → edge wins.
       const moving = { x: 500, y: 10, width: 40, height: 300 };

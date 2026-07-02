@@ -2,8 +2,8 @@ import type { Bounds } from '../geometry/types';
 import type { SnapTarget } from './types';
 
 /**
- * One equal-spacing dimension segment (Figma's "distribute evenly" affordance):
- * a matched red gap segment between the dragged box and a neighbor, emitted in
+ * One equal-spacing dimension segment: a matched red gap segment between the
+ * dragged box and a neighbor, emitted in
  * PAIRS when the dragged box's two opposing gaps on an axis equalize during a
  * drag. PURE geometry in world space; the renderer projects + draws the red
  * segment plus a small `=` marker (the `equal` flag) at the midpoint.
@@ -55,8 +55,9 @@ interface NeighborGap {
  * Detect equal spacing around a dragged box: on each axis, find the nearest
  * neighbor gap on BOTH sides (the same nearest-edge logic as `computeMeasurements`)
  * and, when both sides have a non-zero gap that matches within `epsilon`, emit the
- * matched pair of segments (both flagged `equal`). This is the canonical Figma cue
- * — the dragged box centered between two siblings so its two gaps become equal.
+ * matched pair of segments (both flagged `equal`). This is the canonical
+ * equal-spacing cue — the dragged box centered between two siblings so its two
+ * gaps become equal.
  *
  * `targets` are the siblings + parent from `getSnapTargets` (already excludes the
  * dragged ids + inert containers). Pure — no graph access, fully unit-tested.

@@ -81,7 +81,7 @@ pub fn paint_text(
             paint_fill_paras();
         }
         // INSIDE: clip the doubled stroke to the glyph silhouette with a SrcIn
-        // layer, then place the fill BEHIND it with DstOver (Penpot's recipe). The
+        // layer, then place the fill BEHIND it with DstOver. The
         // fill paragraphs double as the coverage mask (opaque-fill correct).
         Some(stroke_paras) => {
             canvas.save_layer(&SaveLayerRec::default()); // composite group
@@ -134,7 +134,7 @@ pub fn paint_text(
 /// carries a `drop_shadow_only` image filter (the SHADOW of the layer content,
 /// without the content itself) — Skia produces the blurred + offset glyph
 /// silhouette, the body glyphs then paint on top in `paint_text`. σ = radius / 2
-/// (the Figma rule, matching `effects::shadow_sigma`).
+/// (matching `effects::shadow_sigma`).
 ///
 /// Called by the paint walk for `Kind::Text` BEFORE `paint_text`, so the shadow
 /// lands under the fill (and stroke) glyphs. `world_opacity` folds into the

@@ -59,11 +59,10 @@ export const MAX_CACHE_TEXTURE_PX = 4096;
  * the texture pixel cap (clamped per element by its padded size); this just stops a
  * tiny element from demanding an absurd resolution at extreme zoom. */
 export const MAX_CACHE_RESOLUTION = 16;
-/** Layer-blur `Effect.radius` → PixiJS `BlurFilter` strength. Our radius follows
- * Figma's blur semantics (the product's reference behavior), which over-diffuses
- * through Pixi's strength 1:1 — this factor matches Figma's softness. Visually
- * tuned. Used for the filter strength AND the bake padding (kept in lockstep so
- * bake frames stay as tight as possible). */
+/** Layer-blur `Effect.radius` → PixiJS `BlurFilter` strength. Our blur radius
+ * over-diffuses when fed to Pixi's strength 1:1, so this factor scales it back to
+ * the intended softness. Visually tuned. Used for the filter strength AND the bake
+ * padding (kept in lockstep so bake frames stay as tight as possible). */
 export const LAYER_BLUR_TO_PIXI_STRENGTH = 0.32;
 
 // Interaction
@@ -93,7 +92,7 @@ export const CONTAINER_LABEL_MIN_WIDTH_PX = 16;
 export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;
 export const CONTAINER_LABEL_COLOR_DARK = 0xb3b3b3;
 export const CONTAINER_LABEL_HOVER_ALPHA = 0.7;
-// Figma's component purple (`#9747FF`) as a 24-bit PixiJS fill — the container
+// The component purple (`#9747FF`) as a 24-bit PixiJS fill — the container
 // label color for component / component-set nodes. The render-core chrome pass
 // mirrors this as the wire-RGBA `0x9747FFFF` (Rust's `COMPONENT_PURPLE`).
 export const CONTAINER_LABEL_COMPONENT_COLOR = 0x9747ff;

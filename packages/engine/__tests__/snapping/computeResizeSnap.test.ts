@@ -227,7 +227,7 @@ describe('computeResizeSnap', () => {
     expect(result.guides).toContainEqual({ axis: 'x', value: 201, sourceId: 's2' });
   });
 
-  // Figma-completeness: the moving free edge cross-matches EVERY target key
+  // Completeness: the moving free edge cross-matches EVERY target key
   // (left/right/centerX), not just the same-named one. Pins the 1×3 fan-out.
   it('right edge snaps to sibling centerX (cross-match)', () => {
     // moving.right = 200; sibling centerX = 198 → delta 2, snap right→198.

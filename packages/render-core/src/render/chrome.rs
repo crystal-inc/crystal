@@ -5,7 +5,7 @@
 //! `ChromeState` (7a.2), in SCREEN space, AFTER the content tile blit
 //! (world→device projection + constant-device-px handles).
 //!
-//! THE INVARIANT (the defining property of Figma-style chrome): every stroke
+//! THE INVARIANT (the defining property of the screen-space chrome): every stroke
 //! width, handle size, label/cursor font is `* dpr` (device px), NEVER `* scale`.
 //! The chrome stays crisp + constant-size at any zoom. World geometry projects
 //! through the SAME `Viewport` mapping `blit_visible` uses → sync-by-construction,
@@ -31,16 +31,16 @@ use skia_safe::{Canvas, Color, Font, Paint, PaintStyle, PathBuilder, Rect, TextB
 const HANDLE_PX: f32 = 8.0;
 /// Hairline stroke width in CSS px — a 1px line at any zoom.
 const HAIRLINE_PX: f32 = 1.0;
-/// Component-selection accent (skia ARGB) — Figma's component purple `#9747FF`.
+/// Component-selection accent (skia ARGB) — component purple `#9747FF`.
 const COMPONENT_PURPLE: u32 = 0xFF9747FF;
 /// Snap-guide accent (skia ARGB) — mirrors the PixiJS `SNAP_GUIDE_COLOR`
-/// (`0xff3366`, Figma's pink-red snap line) so the snap guides read the SAME
+/// (`0xff3366`, the pink-red snap line) so the snap guides read the SAME
 /// color as the legacy renderer (was a flat `#FF0000`, which read harsher).
 const SNAP_GUIDE_RED: u32 = 0xFFFF3366;
-/// Live-measurement accent (skia ARGB) — Figma's distance red `#FF0000`. Used by
+/// Live-measurement accent (skia ARGB) — distance red `#FF0000`. Used by
 /// the measurement dimension lines (no live PixiJS producer to mirror).
 const SNAP_RED: u32 = 0xFFFF0000;
-/// Equal-distribution accent (skia ARGB) — Figma's equal-spacing magenta `#FF00FF`.
+/// Equal-distribution accent (skia ARGB) — equal-spacing magenta `#FF00FF`.
 /// Equal-spacing markers (segment + `=` glyph) draw in this instead of `SNAP_RED`
 /// so they read distinctly from plain red distance measurements.
 const MEASURE_MAGENTA: u32 = 0xFFFF00FF;
@@ -75,7 +75,7 @@ const PATH_VERTEX_STROKE_PX: f32 = 1.5;
 /// TS `HANDLE_RADIUS`.
 const PATH_HANDLE_RADIUS_PX: f32 = 3.0;
 /// Live-measurement dimension-line perpendicular end-tick half-length in CSS px
-/// (× dpr). A short cap at each measured edge, Figma-style.
+/// (× dpr). A short cap at each measured edge.
 const MEASURE_TICK_PX: f32 = 4.0;
 /// Equal-spacing `=` marker: each of the two parallel ticks is `2 *
 /// EQUAL_MARK_HALF_PX` long (CSS px × dpr), running ALONG the segment.
@@ -97,7 +97,7 @@ const PEN_HINT_RING_STROKE_PX: f32 = 2.0;
 const PEN_CONNECT_CROSS_HALF_PX: f32 = 2.5;
 /// Pen-creation connect `×` stroke width in CSS px (× dpr). Mirrors the PixiJS `1.5`.
 const PEN_CONNECT_CROSS_STROKE_PX: f32 = 1.5;
-/// Pen-creation connect `×` accent (skia ARGB) — Figma's amber/orange close cue,
+/// Pen-creation connect `×` accent (skia ARGB) — amber/orange close cue,
 /// matching the PixiJS `CONNECT_COLOR` `0xf59e0b` at `alpha: 0.8`.
 const PEN_CONNECT_AMBER: u32 = 0xCCF59E0B; // 0.8 alpha, #F59E0B
 
@@ -461,7 +461,7 @@ fn draw_corner_handles(
 /// effective world affine, the bug-fix locus), so this just projects each point
 /// with the SAME `world_to_device` as the rest of the chrome (no swim) and applies
 /// the constant device-px sizes. Uses `accent` (the theme selection color) for
-/// strokes — the PixiJS literal `0x0d99ff` is Figma's blue ≈ the light-theme
+/// strokes — the PixiJS literal `0x0d99ff` is the selection blue ≈ the light-theme
 /// selectionColor, so routing through the theme keeps the two passes consistent.
 fn draw_path_edit_vertices(
     canvas: &Canvas,

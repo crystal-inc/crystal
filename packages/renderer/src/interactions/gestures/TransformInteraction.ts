@@ -78,7 +78,7 @@ export class TransformInteraction implements CanvasInteraction {
     // held state: on a Shift/Alt keyUP the matching e.shiftKey/e.altKey flag is
     // already false, so a held-state check would miss the release and the
     // constraint would stick on. Recompute from the LAST pointer position so the
-    // preview snaps without the pointer moving (Figma behavior).
+    // preview snaps without the pointer moving.
     if (!isModifierKeyEvent(e)) return;
     this.applyTransform(e);
   };

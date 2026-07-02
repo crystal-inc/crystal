@@ -4,7 +4,7 @@
 
 use skia_safe::{Canvas, Color, Paint, PathBuilder, PathDirection, Rect};
 
-use crate::render::geometry::{clamp_radii_figma, rrect_with_radii};
+use crate::render::geometry::{clamp_radii, rrect_with_radii};
 use crate::render::strokes::{set_stroke_geometry, DashPattern};
 use crate::scene::modifiers::EffectiveLocal;
 
@@ -57,9 +57,9 @@ pub(super) fn draw_slice_marker(
         return;
     }
     let inv = 1.0 / screen_scale;
-    // The fixed 6-device-px radius still respects the Figma per-edge clamp so
+    // The fixed 6-device-px radius still respects the per-edge clamp so
     // a tiny slice degrades like every other rounded rect.
-    let radii = clamp_radii_figma(eff.w, eff.h, [SLICE_CORNER_RADIUS_PX * inv; 4]);
+    let radii = clamp_radii(eff.w, eff.h, [SLICE_CORNER_RADIUS_PX * inv; 4]);
     let rrect = rrect_with_radii(Rect::from_wh(eff.w, eff.h), radii);
     let path = PathBuilder::new()
         .add_rrect(rrect, PathDirection::CW, Some(0))

@@ -1,14 +1,14 @@
 import type { Bounds } from '../geometry/types';
 
 /**
- * One Alt/Option measure-on-hover dimension line (Figma): with a node selected,
+ * One Alt/Option measure-on-hover dimension line: with a node selected,
  * holding Alt and hovering another node draws red H + V dimension lines showing the
  * bounding-box distances between the two AABBs. PURE world geometry — the renderer
  * projects + draws the red segment, the end-ticks, and the distance number.
  *
  * A horizontal gap is a segment at a shared `y` (`y1===y2`); a vertical gap is a
  * segment at a shared `x` (`x1===x2`). `distance` is the non-negative pixel gap.
- * Both end-ticks are set (Figma caps the dimension lines at both boxes).
+ * Both end-ticks are set (the dimension lines are capped at both boxes).
  */
 export interface AltMeasureLine {
   x1: number;

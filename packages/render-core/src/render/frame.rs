@@ -7,10 +7,6 @@
 // elapsed time reaches the budget it stops, leaving the remaining tiles in
 // `pending`. A frame that drains `pending` returns `Full`; one that stops early
 // returns `Partial` and the next frame resumes from the same iterator position.
-//
-// Model: Penpot `render-wasm/src/render.rs` (`should_stop_rendering`,
-// `FrameType`, `start_render_loop`/`continue_render_loop`,
-// `node_batch_threshold` + `max_blocking_time_ms`).
 
 use crate::tiles::grid::Tile;
 

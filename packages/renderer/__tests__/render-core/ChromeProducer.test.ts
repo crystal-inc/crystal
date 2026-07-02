@@ -146,7 +146,7 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
  * gesture-transient tests above seed an EMPTY graph and never assert labels emit,
  * so they don't guard the `ChromeProducer.build → collectContainerLabelsChrome`
  * wire. These do: drive the FULL producer with real frame nodes and assert the
- * label record reaches `chrome.labels` with the Figma show/hide rules
+ * label record reaches `chrome.labels` with the show/hide rules
  *   (top-level shows, nested-in-frame hides, LOD gate, ellipsis, collision).
  *
  * Anchor/font/color resolution + the deterministic 8px/char measurer live in the
@@ -190,7 +190,7 @@ describe('ChromeProducer — container labels (frame names)', () => {
     expect(chrome.labels[0]!.selected).toBe(false);
   });
 
-  it('HIDES the label of a frame nested inside another frame (Figma nested-hide)', () => {
+  it('HIDES the label of a frame nested inside another frame (nested-hide)', () => {
     const graph = createStandaloneSceneGraph();
     const outerId = addFrame(graph, 'Outer', { x: 0, y: 0, width: 400, height: 400 });
     addFrame(graph, 'Inner', { x: 20, y: 20, width: 100, height: 100 }, outerId);

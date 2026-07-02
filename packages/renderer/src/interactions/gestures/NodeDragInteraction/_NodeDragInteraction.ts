@@ -84,13 +84,13 @@ interface MoveState {
    * during an auto-layout reorder drag — every participating child of the
    * reorder parent EXCEPT the dragged node, at its slot in the merged order.
    * Published as presence overrides so the siblings shift to open a gap under
-   * the cursor (Figma's insertion preview). Empty when not reordering.
+   * the cursor (the insertion preview). Empty when not reordering.
    */
   siblingReflow: Map<string, { x: number; y: number }>;
   /**
    * Last pointer world position seen on a pointermove. Cached so a modifier key
    * pressed/released MID-gesture (no pointer move) can recompute the drag from
-   * the same cursor point (Figma's Shift-axis-lock snap-without-moving).
+   * the same cursor point (Shift-axis-lock snap-without-moving).
    */
   lastWorldPoint: Point;
   /** Whether Shift was held on the last move/key event (axis-lock state). */
@@ -177,7 +177,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     this.beginDrag(nodeId, worldPoint);
 
     // Subscribe to modifier keys for the gesture's lifetime so Shift press/release
-    // re-computes the axis-lock live without a pointer move (Figma behavior).
+    // re-computes the axis-lock live without a pointer move.
     this.unsubKeyDown = this.context.keyboard.onKeydown(this.onKeyChange);
     this.unsubKeyUp = this.context.keyboard.onKeyup(this.onKeyChange);
 
@@ -215,7 +215,7 @@ export class NodeDragInteraction implements CanvasInteraction {
    * Mid-gesture modifier change (Shift / Alt / Cmd / Ctrl press or release).
    * Recomputes the drag from the LAST pointer position and re-publishes presence
    * so the axis-lock (Shift) snaps on/off the instant the key changes, WITHOUT
-   * the pointer moving — Figma's snap-without-moving behavior. Keyed on the
+   * the pointer moving — the snap-without-moving behavior. Keyed on the
    * physical modifier KEY (press AND release) rather than held state so a keyUP
    * — where e.shiftKey is already false — is not missed.
    */
@@ -244,7 +244,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     let dx = worldPoint.x - cursorStartWorld.x;
     let dy = worldPoint.y - cursorStartWorld.y;
 
-    // Shift axis-lock: constrain to the dominant axis (Figma). The dominated
+    // Shift axis-lock: constrain to the dominant axis. The dominated
     // delta collapses to zero so the node moves on a single axis.
     if (shiftKey) {
       if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
@@ -514,7 +514,7 @@ export class NodeDragInteraction implements CanvasInteraction {
    *
    * The DRAGGED node is intentionally excluded — it keeps its cursor-following
    * float override (built in `collectOverrides`) so it floats over the gap its
-   * target slot opens, exactly like Figma's insertion preview.
+   * target slot opens.
    *
    * Zero graph mutation: the merged order is read-only (LocalScene), the layout
    * pass is pure, and the result is published only as presence. The frame's own

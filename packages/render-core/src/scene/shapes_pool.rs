@@ -1,6 +1,6 @@
-// Flat shape pool with a parent-link + `by_parent` index. Mirrors Penpot's
-// `shapes_pool.rs` storage strategy (dense Vec + id→index map), but the
-// hierarchy is parent-link based and the child lists are rebuilt from deltas
+// Flat shape pool with a parent-link + `by_parent` index. Storage is a dense
+// Vec + id→index map, the hierarchy is parent-link based, and the child lists
+// are rebuilt from deltas
 // (engine model: NO denormalized child list lives on the shape itself).
 
 use std::collections::{HashMap, HashSet};

@@ -68,7 +68,7 @@ impl RenderState {
     /// `{id}-{weight}-{style}` so a run's `font_id` resolves to exactly this face.
     /// `style`: 0 = normal, 1 = italic. `flags` bit 0 = fallback, bit 1 = emoji.
     ///
-    /// TRAP #1 (Penpot #9574): a render that landed before this call baked fallback
+    /// TRAP #1: a render that landed before this call baked fallback
     /// glyphs into the tile cache. After registering, every tile of every text node
     /// using this family is dirtied + its stale texture dropped, so the next frame
     /// re-bakes with the real font (see `invalidate_text_tiles_for_family`).

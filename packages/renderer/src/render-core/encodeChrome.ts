@@ -206,7 +206,7 @@ export interface FlatMeasureLine {
   endTick: boolean;
   /**
    * Equal-spacing affordance (7c.3): when set, the render-core pass draws a small
-   * `=` marker at the segment midpoint — Figma's "distribute evenly" cue for gaps
+   * `=` marker at the segment midpoint — the "distribute evenly" cue for gaps
    * that have equalized during a drag. Optional (defaults to false on the wire).
    */
   equalMark?: boolean;

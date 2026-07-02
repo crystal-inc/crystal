@@ -15,7 +15,7 @@ use crate::scene::shape::{Kind, Shape};
 
 use super::shadow_sigma;
 
-/// The Figma SVG-filter chain for ONE inner shadow (see the module INNER
+/// The SVG-filter chain for ONE inner shadow (see the module INNER
 /// SHADOW note): blurred+offset white copy of the source alpha → SrcOut
 /// inverse tint with the authored color (× `world_opacity`) → optional
 /// dilate choke → SrcIn clip to the source. `None` when any stage of the
@@ -42,7 +42,7 @@ fn inner_shadow_filter(
         None,
     )?;
     // 3. Spread = CHOKE: dilating the INVERSE contracts the lit area. Only
-    //    positive spread chokes (Penpot parity — negative is ignored).
+    //    positive spread chokes (negative is ignored).
     let choked = if effect.spread > 0.0 {
         image_filters::dilate((effect.spread, effect.spread), tinted, None)?
     } else {

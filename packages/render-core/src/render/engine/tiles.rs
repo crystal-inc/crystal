@@ -90,7 +90,7 @@ pub(super) fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32
     // `update_subtree_tiles` before this), so it re-bakes IN PLACE this frame and
     // the stale pixels are overwritten, never blanked. Only an OFF-SCREEN stale
     // tile is removed immediately (freeing it costs nothing visible; it re-bakes
-    // when it scrolls back in). This is Penpot's "overwrite changed tiles, never
+    // when it scrolls back in). The rule is "overwrite changed tiles, never
     // clear a visible one."
     let vp = state.viewport;
     let overlapping: Vec<(Tile, f32)> = state

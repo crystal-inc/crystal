@@ -3,7 +3,7 @@
  * WORLD-space chrome the engine-drawn chrome pass consumes: a `FlatMeasureLine`
  * per gap (the red segment + end-ticks) plus a red distance-number `FlatChromeLabel`
  * anchored at each segment's midpoint. There is NO live PixiJS measurement
- * renderer to mirror — Figma-style live measurement is net-new in the chrome pass,
+ * renderer to mirror — live dimension measurement is net-new in the chrome pass,
  * so this collector is the single producer.
  *
  * COMPUTE stays in the engine (`computeMeasurements`, fully unit-tested, pure);
@@ -14,13 +14,13 @@ import type { AltMeasureLine, EqualSpacingSegment, Measurement } from '@repo/eng
 import type { FlatChromeLabel, FlatMeasureLine } from './encodeChrome';
 
 /**
- * Figma's live-measurement red, 0xRRGGBBAA straight (matches the render-core
+ * The live-measurement red, 0xRRGGBBAA straight (matches the render-core
  * `SNAP_RED` / measure-red `#FF0000`). The distance number is drawn in this color.
  */
 export const MEASURE_RED = 0xff0000ff;
 
 /**
- * Figma's equal-distribution magenta, 0xRRGGBBAA straight (matches the render-core
+ * The equal-distribution magenta, 0xRRGGBBAA straight (matches the render-core
  * `MEASURE_MAGENTA`). Equal-spacing markers (segment + `=` + distance number) are
  * drawn in this color to distinguish them from plain red distance measurements.
  */
@@ -38,7 +38,7 @@ export interface CollectedMeasurementChrome {
 
 /**
  * Build the measurement chrome (segments + red number labels) from the engine's
- * measurements. Both end-ticks are drawn on every segment (Figma's edge caps). The
+ * measurements. Both end-ticks are drawn on every segment (edge caps). The
  * number text is the rounded pixel gap; it anchors at the segment midpoint via a
  * zero-size label box (the render-core label path lifts text above the box's
  * top-left, so the number sits just above each segment).
