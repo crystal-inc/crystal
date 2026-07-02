@@ -10,7 +10,7 @@ import { screen, cleanup } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import type { Variable } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { EditVariableModal } from '@/features/variables/manager/components/EditVariableModal';
+import { EditVariableModal } from '@/features/variables/shared/components/EditVariableModal';
 import { renderWithDoc } from '../../_test-utils';
 
 type UserEvent = ReturnType<typeof userEvent.setup>;

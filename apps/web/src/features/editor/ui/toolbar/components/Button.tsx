@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton'
+import { cn } from '@repo/ui-kit/utils/cn'
 import { useMenuContext } from './Menu'
 import { ToolbarShortcutBadge } from './ShortcutBadge'
 import { useToolbarContext } from '../context/ToolbarContext'
@@ -53,32 +55,21 @@ export function ToolbarButton({
     )
   }
 
-  // Standalone — active state lifts the icon and reveals a dot just below.
-  // Compact variant shrinks button + icons (used in AI-active default state).
+  // Standalone — `ToolIconButton` supplies the lift + bottom-dot active treatment.
+  // Compact variant (AI-active default state) shrinks the button + icons and drops
+  // the indicator.
   return (
-    <button
-      type="button"
+    <ToolIconButton
+      active={active}
+      showIndicator={!isCompact}
       onClick={onClick}
       title={title}
-      className={`
-        relative flex items-center justify-center rounded-full transition-[width,height,color,background-color] duration-300 cursor-pointer
-        ${isCompact ? 'w-8 h-5 [&_svg]:!w-3.5 [&_svg]:!h-3.5' : 'w-8 h-8'}
-        ${active ? 'text-primary [&_svg]:fill-current' : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground'}
-        ${className ?? ''}
-      `}
-    >
-      <span
-        className={`flex items-center transition-transform duration-200 ${active && !isCompact ? '-translate-y-0.5' : ''}`}
-      >
-        {children}
-      </span>
-      {!isCompact && (
-        <span
-          className={`absolute left-1/2 -translate-x-1/2 top-[calc(50%+10px)] w-1 h-1 rounded-full bg-current pointer-events-none transition-all duration-150 ${
-            active ? 'opacity-100 scale-100' : 'opacity-0 scale-50'
-          }`}
-        />
+      icon={children}
+      className={cn(
+        'rounded-full',
+        isCompact ? 'h-5 w-8 [&_svg]:!h-3.5 [&_svg]:!w-3.5' : 'h-8 w-8',
+        className,
       )}
-    </button>
+    />
   )
 }

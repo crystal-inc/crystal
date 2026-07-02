@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback } from 'react'
 import type { BaseNode } from '@repo/engine/nodes'
 import type { SceneGraph } from '@repo/engine/scene'
 import { useSceneStore } from '@/features/editor/core/stores/scene'
@@ -26,31 +26,32 @@ export function useLayerCollapse() {
   const toggleCollapse = useCallback((id: string) => {
     setCollapsedIds((prev) => {
       const next = new Set(prev)
-      next.has(id) ? next.delete(id) : next.add(id)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
       return next
     })
   }, [])
 
   // Seed-once per graph: collapse all parents so only roots show on first load.
   // The graph hydrates asynchronously, so `graph` identity can be set BEFORE its
-  // nodes exist — the first run then sees an empty map. We key the effect on
-  // `structuralVersion` (which bumps only on add/remove/reparent — exactly the
-  // hydration/shape signal), so it re-fires as nodes hydrate without re-running
-  // on every scene mutation. The `seededGraphRef` guard ensures we seed exactly
-  // once per graph (the first non-empty run) and never re-collapse after the
-  // user has expanded rows. On page switch `graph` re-points and we re-seed for
-  // the new page.
+  // nodes exist — the first non-empty pass is what seeds. No effect: the seeding
+  // is done by ADJUSTING STATE DURING RENDER when the graph changes (React's
+  // documented alternative to a sync effect), guarded by `seededGraph` so it
+  // runs exactly once per graph and never re-collapses after the user expands a
+  // row.
   const graph = useSceneStore((s) => s.graph)
-  const structuralVersion = useSceneStore((s) => s.structuralVersion)
-  const seededGraphRef = useRef<SceneGraph | null>(null)
-  useEffect(() => {
-    if (!graph) return
-    if (seededGraphRef.current === graph) return
+  // Subscribe to structuralVersion (bumps on add/remove/reparent) purely to
+  // drive the re-render that re-runs the seeding check below as nodes hydrate /
+  // on page switch — the value itself is unused.
+  useSceneStore((s) => s.structuralVersion)
+  const [seededGraph, setSeededGraph] = useState<SceneGraph | null>(null)
+  if (graph && graph !== seededGraph) {
     const nodes = graph.getAllNodes()
-    if (nodes.size === 0) return
-    setCollapsedIds(computeInitialCollapsedIds(nodes))
-    seededGraphRef.current = graph
-  }, [graph, structuralVersion])
+    if (nodes.size > 0) {
+      setSeededGraph(graph)
+      setCollapsedIds(computeInitialCollapsedIds(nodes))
+    }
+  }
 
   return { collapsedIds, setCollapsedIds, toggleCollapse }
 }

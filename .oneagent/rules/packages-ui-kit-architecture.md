@@ -20,9 +20,12 @@ src/
 ├── hooks/                      — useDraftEditor (draft + commit-on-Enter/blur + cancel-on-Escape + parse-error machinery)
 ├── icons/                      — inline SVG icons (beyond lucide)
 ├── buttons/
-│   └── IconButton.tsx          — variant-aware icon button
+│   ├── IconButton.tsx          — variant-aware icon button
+│   ├── ToolIconButton.tsx      — icon (+ optional label) button with active-indicator treatment: hover color, accent (+ optional icon fill); icon-only buttons also lift + show a dot, labelled ones mark active by accent alone (toolbar tools + left-rail nav)
+│   └── SectionAddButton.tsx    — the always-visible "+" on a section header, shared across the left panel (Pages, variable groups) and the right properties panel (Fill/Stroke/Effects)
 ├── containers/                 — glass morphism surfaces
 │   ├── Glass.tsx               — applies styling to child via cloneElement (no wrapper div)
+│   ├── GlassCard.tsx           — Glass + inset white inner card ("view-in-view"); self-contained glass border for standalone floating chrome
 │   ├── Panel.tsx
 │   ├── Pill.tsx
 │   ├── Popover.tsx
@@ -30,7 +33,7 @@ src/
 ├── inputs/
 │   ├── Input/                  — base text input (folder for variants)
 │   ├── HexInput.tsx
-│   ├── Select.tsx
+│   ├── Select/                — custom dropdown: nested groups, keyboard nav + typeahead, overlay-positioned (always on-screen); a drop-in for a native <select> (flat options unchanged)
 │   ├── InputRow.tsx
 │   ├── ColorPicker.tsx         — inline picker (non-popover)
 │   └── parseCssShorthand.ts    — pure parser + expandShorthandToSides/Corners helpers (1/2/3/4-value CSS-spec rules)
@@ -82,6 +85,8 @@ Benefits: explicit imports mirror the directory structure, tree-shaking works pe
 ### Glass morphism via `cloneElement`
 
 `Glass` applies styling directly to its child element using `cloneElement` — no extra wrapper `div`. `Panel`, `Pill`, `Popover` compose it for their shapes. CSS variables drive the look: `--glass-bg`, `--glass-blur`, `--glass-border`, `--glass-shadow`.
+
+`GlassCard` composes `Glass` with an inset white inner card (`m-1`, `--white`) so the frosted edge reads as a thin border around the content — the same "view-in-view" double layer the editor's rail + panels have, but self-contained (its own glass) so it works for standalone floating chrome (a toolbar pill, a HUD). Pass positioning/width via `className` + `style`, content layout via `innerClassName`.
 
 ### CSS variable theming
 

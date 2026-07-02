@@ -2,15 +2,14 @@ import { useState, useCallback, useRef, useMemo, useDeferredValue } from 'react'
 import { X, Upload, Download, Minimize2, Maximize2, Braces, Replace, Search, EyeOff, Eye } from 'lucide-react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import type { VariableType, ImportReport } from '@repo/engine/variables';
+import type { ImportReport } from '@repo/engine/variables';
 import { useVariableManagerVisibility } from '../hooks/useVariableManagerVisibility';
-import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { useVariableSets, useVariableActions, useBaseFontSize } from '@/features/editor/core/variables';
-import { useUsageIndex } from '../../shared/hooks';
+import { useUsageIndex, useVariableListActions, useVariablesSurface } from '../../shared/hooks';
 import { SetsSidebar } from './SetsSidebar';
 import { ModeSelector } from '../../modes/components/ModeSelector';
-import { VariableList } from './VariableList';
-import { EditVariableModal } from './EditVariableModal';
+import { VariableList } from '../../shared/components/VariableList';
+import { EditVariableModal } from '../../shared/components/EditVariableModal';
 import { JsonView } from './JsonView';
 import { BulkRemapModal } from './BulkRemapModal';
 import { ImportReportDialog } from './ImportReportDialog';
@@ -21,18 +20,34 @@ type ManagerTab = 'list' | 'json';
 
 export function VariableManager() {
   const { open, minimized, anchor, close } = useVariableManagerVisibility();
+  const { setSurface } = useVariablesSurface();
+
+  // Closing the manager (✕, Escape, click-away) returns the variables surface
+  // to the side panel, so re-entering the Variables view shows the panel rather
+  // than re-popping the manager.
+  const handleClose = useCallback(() => {
+    setSurface('panel');
+    close();
+  }, [setSurface, close]);
 
   return (
     <Dialog
       open={open}
-      onClose={close}
+      onClose={handleClose}
       anchor={anchor}
+      ariaLabel="Variables manager"
+      // Tailwind needs literal arbitrary-value classes, so the expanded size is
+      // `w-[560px] h-[480px]` here. The matching MANAGER_MODAL_W / MANAGER_MODAL_H
+      // constants in `../dimensions` drive the on-screen anchor clamp — keep the
+      // two in lockstep (managerDimensions.test.ts pins those constants to
+      // 560 / 480 so a clamp/size drift fails CI; if you change the size here,
+      // change the constants too).
       className={cn('p-0', minimized ? 'w-[200px]' : 'w-[560px] h-[480px] flex flex-col')}
     >
       {minimized ? (
-        <MinimizedHeader />
+        <MinimizedHeader onClose={handleClose} />
       ) : (
-        <ExpandedContent />
+        <ExpandedContent onClose={handleClose} />
       )}
     </Dialog>
   );
@@ -42,15 +57,15 @@ export function VariableManager() {
 // Minimized
 // ---------------------------------------------------------------------------
 
-function MinimizedHeader() {
-  const { expand, close } = useVariableManagerVisibility();
+function MinimizedHeader({ onClose }: { onClose: () => void }) {
+  const { expand } = useVariableManagerVisibility();
 
   return (
     <div data-dialog-header className="flex items-center gap-2 px-3 py-2 cursor-grab active:cursor-grabbing">
       <Braces size={14} className="text-[var(--foreground-muted)] shrink-0" />
       <span className="text-[11px] font-medium text-[var(--foreground)] flex-1">Variables</span>
       <HeaderButton title="Expand" onClick={expand}><Maximize2 size={12} /></HeaderButton>
-      <HeaderButton onClick={close}><X size={12} /></HeaderButton>
+      <HeaderButton title="Close" onClick={onClose}><X size={12} /></HeaderButton>
     </div>
   );
 }
@@ -59,12 +74,10 @@ function MinimizedHeader() {
 // Expanded
 // ---------------------------------------------------------------------------
 
-function ExpandedContent() {
-  const { close, minimize } = useVariableManagerVisibility();
+function ExpandedContent({ onClose }: { onClose: () => void }) {
+  const { minimize } = useVariableManagerVisibility();
   const doc = useWorkspaceDoc();
   const [activeSetId, setActiveSetId] = useState<string | null>(null);
-  const [editingPath, setEditingPath] = useState<string | null>(null);
-  const [creatingType, setCreatingType] = useState<VariableType | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<ManagerTab>('list');
   const [unusedFilter, setUnusedFilter] = useState(false);
@@ -75,12 +88,27 @@ function ExpandedContent() {
 
   const sets = useVariableSets();
   const {
-    removeVariable,
-    duplicateVariableGroup,
-    deleteVariableGroup,
-    renameVariableGroup,
-  } = useVariableActions();
-  const showEditModal = editingPath !== null || creatingType !== null;
+    editingPath,
+    creatingType,
+    anchor,
+    startCreate,
+    startEdit,
+    handleCloseEdit,
+    handleDeleteVariable,
+    handleRenameGroup,
+    handleDuplicateGroup,
+    handleDeleteGroup,
+    confirm,
+    confirmDialog,
+  } = useVariableListActions(activeSetId);
+  const { removeVariable } = useVariableActions();
+  // Also guards against the edited variable vanishing mid-edit (its set deleted
+  // here): otherwise the draft type/value desync and the value input crashes.
+  const showEditModal =
+    creatingType !== null ||
+    (editingPath !== null &&
+      activeSetId !== null &&
+      sets.get(activeSetId)?.variables[editingPath] !== undefined);
 
   const usageIndex = useUsageIndex();
   const activeSet = activeSetId ? sets.get(activeSetId) : undefined;
@@ -107,59 +135,6 @@ function ExpandedContent() {
     }
     return matches;
   }, [sets, lowerQuery]);
-
-  const handleCloseEdit = useCallback(() => {
-    setEditingPath(null);
-    setCreatingType(null);
-  }, []);
-
-  const { confirm, element: confirmDialog } = useConfirmDialog();
-
-  const handleDeleteVariable = useCallback(
-    async (path: string) => {
-      if (!activeSetId) return;
-      const ok = await confirm({
-        title: 'Delete variable',
-        message: `Delete variable "${path}"? Any bindings pointing to it will become broken references.`,
-        confirmLabel: 'Delete',
-        destructive: true,
-      });
-      if (!ok) return;
-      removeVariable(activeSetId, path);
-    },
-    [activeSetId, removeVariable, confirm],
-  );
-
-  const handleRenameGroup = useCallback(
-    (oldPath: string, newPath: string) => {
-      if (!activeSetId) return;
-      renameVariableGroup(activeSetId, oldPath, newPath);
-    },
-    [activeSetId, renameVariableGroup],
-  );
-
-  const handleDuplicateGroup = useCallback(
-    (prefix: string) => {
-      if (!activeSetId) return;
-      duplicateVariableGroup(activeSetId, prefix);
-    },
-    [activeSetId, duplicateVariableGroup],
-  );
-
-  const handleDeleteGroup = useCallback(
-    async (prefix: string) => {
-      if (!activeSetId) return;
-      const ok = await confirm({
-        title: 'Delete group',
-        message: `Delete group "${prefix}" and every variable under it?`,
-        confirmLabel: 'Delete group',
-        destructive: true,
-      });
-      if (!ok) return;
-      deleteVariableGroup(activeSetId, prefix);
-    },
-    [activeSetId, deleteVariableGroup, confirm],
-  );
 
   const handleDeleteAllUnused = useCallback(async () => {
     if (!activeSetId || !activeSet || unusedCount === 0) return;
@@ -244,7 +219,7 @@ function ExpandedContent() {
         <HeaderButton title="Minimize" onClick={minimize}>
           <Minimize2 size={14} />
         </HeaderButton>
-        <HeaderButton onClick={close}>
+        <HeaderButton title="Close" onClick={onClose}>
           <X size={14} />
         </HeaderButton>
       </div>
@@ -266,6 +241,7 @@ function ExpandedContent() {
                   <Search size={12} className="text-[var(--foreground-muted)] shrink-0" />
                   <input
                     type="text"
+                    aria-label="Search variables"
                     placeholder="Search variables…"
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="flex-1 bg-transparent text-[11px] text-[var(--foreground)] outline-none placeholder:text-[var(--foreground-muted)]"
@@ -305,8 +281,8 @@ function ExpandedContent() {
               </div>
               <VariableList
                 setId={activeSetId}
-                onEditVariable={setEditingPath}
-                onCreateVariable={setCreatingType}
+                onEditVariable={startEdit}
+                onCreateVariable={startCreate}
                 onDeleteVariable={handleDeleteVariable}
                 onRenameGroup={handleRenameGroup}
                 onDuplicateGroup={handleDuplicateGroup}
@@ -323,10 +299,14 @@ function ExpandedContent() {
 
       {showEditModal && activeSetId && (
         <EditVariableModal
+          // Key on the target so re-pointing (edit A → edit B, edit → create)
+          // remounts + re-seeds the draft — reset-with-key, no effect.
+          key={editingPath !== null ? `edit:${editingPath}` : `new:${creatingType}`}
           setId={activeSetId}
           editPath={editingPath}
           defaultType={creatingType}
           onClose={handleCloseEdit}
+          anchor={anchor ?? undefined}
         />
       )}
 
@@ -353,11 +333,12 @@ function ExpandedContent() {
 // Shared
 // ---------------------------------------------------------------------------
 
-function HeaderButton({ title, onClick, active = false, children }: { title?: string; onClick: () => void; active?: boolean; children: React.ReactNode }) {
+function HeaderButton({ title, onClick, active, children }: { title?: string; onClick: () => void; active?: boolean; children: React.ReactNode }) {
   return (
     <button
       type="button"
       title={title}
+      aria-label={title}
       aria-pressed={active}
       className={cn(
         'p-1 rounded-md transition-colors',

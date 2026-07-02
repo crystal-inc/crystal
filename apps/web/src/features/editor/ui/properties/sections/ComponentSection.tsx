@@ -15,6 +15,7 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
         <Properties.Stack gap="1">
           {data.variants.length > 0 && (
             <Select
+              aria-label="Variant"
               value={data.activeVariantId}
               onChange={data.switchVariant}
               options={data.variants.map((v) => ({ value: v.id, label: v.name }))}

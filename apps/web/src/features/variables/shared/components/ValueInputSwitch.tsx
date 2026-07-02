@@ -1,5 +1,5 @@
 import type { VariableType, AnyVariableValue, PrimitiveVariableValue, CompositeVariableValue } from '@repo/engine/variables';
-import { TEXT_CASE_OPTIONS, TEXT_DECORATION_OPTIONS } from '../../shared/constants';
+import { TEXT_CASE_OPTIONS, TEXT_DECORATION_OPTIONS } from '../constants';
 import {
   ColorValueInput,
   TextValueInput,

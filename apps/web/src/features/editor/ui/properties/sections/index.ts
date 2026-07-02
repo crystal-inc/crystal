@@ -10,7 +10,6 @@ export { AppearanceInputs } from './AppearanceInputs';
 export { ArrowheadInputs } from './ArrowheadInputs';
 export { ImageInputs } from './ImageInputs';
 export { PageSection } from './PageSection';
-export { VariablesSection } from './VariablesSection';
 export { PreferencesSection } from './PreferencesSection';
 export { default as PathEditSection } from './PathEditSection';
 export { ComponentSection } from './ComponentSection';

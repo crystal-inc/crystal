@@ -43,6 +43,7 @@ export function Section({
         <button
           type='button'
           onClick={handleToggle}
+          aria-expanded={open}
           className='flex items-center gap-1 flex-1 cursor-pointer'
         >
           <span className='text-[12px] font-medium text-foreground-secondary'>

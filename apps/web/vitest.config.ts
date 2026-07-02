@@ -60,8 +60,11 @@ export default defineConfig({
           include: ['**/*.dom.test.tsx'],
           // Some DOM tests drive the real import flow, which opens a
           // `WorkspaceDoc` (y-indexeddb persistence). jsdom has no IndexedDB,
-          // so shim it — same rationale as the unit project above.
-          setupFiles: ['fake-indexeddb/auto'],
+          // so shim it — same rationale as the unit project above. The
+          // localStorage setup gives every DOM test a working
+          // `window.localStorage` (jsdom + Node 22+ experimental Web Storage
+          // don't provide one), so persisted editor state doesn't crash.
+          setupFiles: ['fake-indexeddb/auto', './__tests__/_setup/localStorage.ts'],
         },
       },
     ],

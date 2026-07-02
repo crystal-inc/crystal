@@ -31,6 +31,9 @@ interface DialogProps {
   /** Surface alpha override (only when `glass` is true) — see `Glass`. */
   opacity?: number;
   className?: string;
+  /** Accessible name for the dialog (`aria-label`). Strongly recommended — a
+   *  dialog with no name is announced as just "dialog". */
+  ariaLabel?: string;
   children: ReactNode;
 }
 
@@ -44,7 +47,7 @@ const plainStyle: CSSProperties = {
 
 /** Portal-based dialog with glass morphism styling, Escape-to-close.
  *  Pass `anchor` to open at a specific position and enable dragging. */
-export function Dialog({ open, onClose, anchor, closeOnOutsideClick = false, glass = true, opacity, className, children }: DialogProps): JSX.Element | null {
+export function Dialog({ open, onClose, anchor, closeOnOutsideClick = false, glass = true, opacity, className, ariaLabel, children }: DialogProps): JSX.Element | null {
   // `useFloating` here is ONLY a source for the `FloatingContext` + the
   // `setFloating` callback ref that `FloatingFocusManager` needs to scope its
   // focus trap — no `whileElementsMounted`, no positioning/autoUpdate loop (a
@@ -70,12 +73,15 @@ export function Dialog({ open, onClose, anchor, closeOnOutsideClick = false, gla
           inside it. `modal={false}` keeps focus management without inerting. */}
       <FloatingFocusManager context={floating.context} modal={!isAnchored}>
         {isAnchored ? (
-          <DraggableContent anchor={anchor} onClose={onClose} className={className} glass={glass} opacity={opacity} setFloating={setFloating}>
+          <DraggableContent anchor={anchor} onClose={onClose} className={className} glass={glass} opacity={opacity} ariaLabel={ariaLabel} setFloating={setFloating}>
             {children}
           </DraggableContent>
         ) : (
           <div
             ref={setFloating}
+            role="dialog"
+            aria-modal={true}
+            aria-label={ariaLabel}
             className="fixed inset-0 z-50 flex items-center justify-center"
             onPointerDown={(e) => {
               if (closeOnOutsideClick && e.target === e.currentTarget) onClose();
@@ -124,6 +130,7 @@ function DraggableContent({
   className,
   glass = true,
   opacity,
+  ariaLabel,
   setFloating,
   children,
 }: {
@@ -132,6 +139,7 @@ function DraggableContent({
   className?: string;
   glass?: boolean;
   opacity?: number;
+  ariaLabel?: string;
   /** Floating UI's floating-element callback ref (for the focus trap). */
   setFloating: (node: HTMLElement | null) => void;
   children: ReactNode;
@@ -148,6 +156,8 @@ function DraggableContent({
   return (
     <div
       ref={ref}
+      role="dialog"
+      aria-label={ariaLabel}
       className="fixed z-50"
       style={{ left: anchor.x, top: anchor.y }}
       onKeyDown={(e) => {

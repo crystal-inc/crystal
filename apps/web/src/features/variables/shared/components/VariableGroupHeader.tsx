@@ -5,7 +5,9 @@ interface VariableGroupHeaderProps {
   count: number;
   collapsed: boolean;
   onToggle: (e: React.MouseEvent) => void;
-  onAdd: () => void;
+  /** Carries the click event so the caller can anchor the create modal at the
+   *  `+` button's screen rect. */
+  onAdd: (e: React.MouseEvent) => void;
 }
 
 export function VariableGroupHeader({
@@ -33,7 +35,7 @@ export function VariableGroupHeader({
       <button
         type="button"
         className="p-1 rounded hover:bg-[var(--panel-input-bg)] text-[var(--foreground-muted)] opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
-        onClick={onAdd}
+        onClick={(e) => onAdd(e)}
         aria-label={`Add ${label} variable`}
       >
         <Plus size={12} />
