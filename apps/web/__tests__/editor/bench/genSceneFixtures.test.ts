@@ -87,9 +87,18 @@ function reconcileScene(id: BenchSceneId): void {
 
 describe('cross-language stress-scene fixtures (generator + drift guard)', () => {
   for (const id of Object.keys(BENCH_SCENES) as BenchSceneId[]) {
-    // The large stress scenes (flat-100k, rects-50k, …) build + serialize tens
-    // of thousands of nodes — well past vitest's default 5s per-test budget.
-    it(
+    const path = resolve(FIXTURES_DIR, `${id}.delta.bin`);
+    // The fixtures dir is GITIGNORED (`packages/render-core/.gitignore`) — the
+    // `.delta.bin` are LOCAL artifacts regenerated on demand for the native
+    // `examples/bench.rs`, never committed (they'd bloat the repo). So on a clean
+    // checkout / CI they don't exist, and a scene whose fixture was never
+    // generated here is SKIPPED, not failed: the drift guard only applies to the
+    // fixtures a developer actually has on disk. `UPDATE_FIXTURES=1` always
+    // (re)writes every scene.
+    //
+    // The large stress scenes (flat-100k, rects-50k, …) build + serialize tens of
+    // thousands of nodes — well past vitest's default 5s per-test budget.
+    it.skipIf(!UPDATE && !existsSync(path))(
       `${id}: ${UPDATE ? 'writes' : 'matches committed'} fixture`,
       () => {
         reconcileScene(id);
