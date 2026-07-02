@@ -1,124 +1,74 @@
-import { useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
-import { useDraftEditor } from '@repo/ui-kit/hooks';
-import { Section } from '@repo/ui-kit/layout/Section';
-import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
-import { Layers } from '@/features/editor/ui/layers';
+import { ChevronDown, PanelLeft } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { useNavigation } from '@/app/router';
-import { useWorkspaceIndex, useAiMode } from '@/features/editor/core/hooks';
-import blueLogo from '@/assets/icons/blue_logo.svg';
-import pinkLogo from '@/assets/icons/pink_logo.svg';
+import { useWorkspaceName } from '@/features/editor/core/hooks';
+import { usePrimaryNav } from './PrimaryNavContext';
+import { usePanelsCollapsed } from './shell/PanelsCollapsedContext';
+import { LEFT_VIEWS, LEFT_TABPANEL_ID, leftTabId } from './leftViews';
+import { PanelCard } from './PanelCard';
+import { WorkspaceIdentity } from './shell/WorkspaceIdentity';
+import { SHELL_LAYOUT_ID, SHELL_LAYOUT_TRANSITION } from './shell/motion';
 
-type Browser = 'layers' | 'assets';
-
+/**
+ * The main left panel. A CONSTANT workspace-name header sits at the top; below
+ * it the content swaps wholesale by the rail's active view (File / Assets /
+ * Variables). The app logo + back-to-workspaces live on the rail. The header
+ * also carries the collapse toggle — collapsing hides this whole cluster and
+ * shows the floating `WorkspacePill` instead.
+ */
 export function PrimaryLayersPanel() {
-  const { route, navigate } = useNavigation();
-  const [browser, setBrowser] = useState<Browser>('layers');
-  const [browserOpen, setBrowserOpen] = useState(true);
+  const { route } = useNavigation();
+  const { view } = usePrimaryNav();
 
   const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
-  const { entries, renameWorkspace } = useWorkspaceIndex();
-  const workspaceName =
-    (workspaceId && entries?.find((e) => e.id === workspaceId)?.name) ||
-    'Untitled';
+  const { name: workspaceName, rename } = useWorkspaceName(workspaceId);
+
+  const active = LEFT_VIEWS.find((v) => v.key === view) ?? LEFT_VIEWS[0];
+  const ActiveView = active.View;
 
   return (
-    <Layers.Provider>
-      <WorkspaceLogoHeader
-        name={workspaceName}
-        onRename={(next) => {
-          if (workspaceId) void renameWorkspace(workspaceId, next);
-        }}
-        onBack={() => navigate({ screen: 'picker' })}
-      />
+    // The whole panel — constant header + the swappable view — sits on a white
+    // card inside the shared left glass (see `LeftGlassTray` / `PanelCard`).
+    <PanelCard className='flex flex-col flex-1 min-h-0'>
+      <WorkspaceNameHeader name={workspaceName} onRename={rename} />
 
-      <ScrollArea className='flex-1 min-h-0'>
-        <Section
-          label='Pages'
-          action={<Layers.AddPageButton />}
-          bodyClassName='pb-3'
-        >
-          <Layers.Pages />
-        </Section>
-
-        <BrowserSection
-          browser={browser}
-          onBrowserChange={setBrowser}
-          open={browserOpen}
-          onOpenChange={setBrowserOpen}
-        >
-          {browser === 'layers' ? (
-            <Layers.Tree />
-          ) : (
-            <Layers.AssetsPlaceholder />
-          )}
-        </BrowserSection>
-      </ScrollArea>
-    </Layers.Provider>
+      <div
+        role='tabpanel'
+        id={LEFT_TABPANEL_ID}
+        aria-labelledby={leftTabId(view)}
+        tabIndex={0}
+        className='flex flex-col flex-1 min-h-0'
+      >
+        <ActiveView />
+      </div>
+    </PanelCard>
   );
 }
 
-interface WorkspaceLogoHeaderProps {
+interface WorkspaceNameHeaderProps {
   name: string;
   onRename: (next: string) => void;
-  onBack: () => void;
 }
 
-export function WorkspaceLogoHeader({
-  name,
-  onRename,
-  onBack,
-}: WorkspaceLogoHeaderProps) {
-  const { aiActive } = useAiMode();
-  const [isEditing, setIsEditing] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const handleStartEdit = () => {
-    setIsEditing(true);
-    requestAnimationFrame(() => inputRef.current?.select());
-  };
+/** Constant panel header: the workspace name (inline-editable), a menu chevron,
+ *  and the panels-collapse toggle. No logo / back button — those live on the
+ *  rail. */
+export function WorkspaceNameHeader({ name, onRename }: WorkspaceNameHeaderProps) {
+  const { collapsed, toggle } = usePanelsCollapsed();
 
   return (
     <div
-      className='group flex items-center gap-4 px-5 py-6 shrink-0'
+      className='group flex items-center gap-2 px-5 py-5 shrink-0'
       style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
     >
-      <button
-        type='button'
-        onClick={onBack}
-        aria-label='Back to workspaces'
-        className='shrink-0 cursor-pointer rounded-md transition-opacity hover:opacity-80'
-      >
-        <img
-          src={aiActive ? pinkLogo : blueLogo}
-          alt='Back to workspaces'
-          width={26}
-          className='block h-[29px] w-auto'
-        />
-      </button>
-
-      <div className='flex min-w-0 flex-1 flex-col'>
-        {isEditing ? (
-          <WorkspaceNameInput
-            inputRef={inputRef}
-            name={name}
-            onCommit={(next) => {
-              if (next && next !== name) onRename(next);
-              setIsEditing(false);
-            }}
-          />
-        ) : (
-          <span
-            onClick={handleStartEdit}
-            className='font-display cursor-text truncate text-[12px] font-[450] text-foreground group-hover:border-b group-hover:border-foreground-muted/20 leading-3'
-          >
-            {name}
-          </span>
-        )}
-        <span className='truncate text-[9px] font-[350] text-foreground-subtle'>
-          Personal Team
-        </span>
-      </div>
+      <WorkspaceIdentity
+        name={name}
+        onRename={onRename}
+        layoutId={SHELL_LAYOUT_ID.identity}
+        nameDisplayClassName='font-display truncate text-[12px] font-[450] text-foreground group-hover:border-b group-hover:border-foreground-muted/20 leading-3'
+        nameInputClassName='font-display min-w-0 flex-1 border-none bg-transparent text-[12px] font-[450] text-foreground focus:outline-none'
+      />
 
       <button
         type='button'
@@ -127,93 +77,21 @@ export function WorkspaceLogoHeader({
       >
         <ChevronDown size={14} />
       </button>
-    </div>
-  );
-}
 
-function WorkspaceNameInput({
-  inputRef,
-  name,
-  onCommit,
-}: {
-  inputRef: React.RefObject<HTMLInputElement | null>;
-  name: string;
-  onCommit: (next: string) => void;
-}) {
-  const { bindings } = useDraftEditor<string>({
-    external: name,
-    onCommit: (next) => onCommit(next.trim()),
-  });
-
-  return (
-    <input
-      ref={inputRef}
-      type='text'
-      {...bindings}
-      className='font-display text-[12px] font-[450] text-foreground bg-transparent border-none focus:outline-none flex-1 min-w-0'
-    />
-  );
-}
-
-interface BrowserSectionProps {
-  browser: Browser;
-  onBrowserChange: (next: Browser) => void;
-  open: boolean;
-  onOpenChange: (next: boolean) => void;
-  children: React.ReactNode;
-}
-
-/** Section header with an inline "Layers / Assets" toggle. Chevron
- *  collapses the whole section; the two text labels switch which content
- *  renders. Visually matches `Section` from `@repo/ui-kit/layout` so it
- *  belongs to the same family. */
-function BrowserSection({
-  browser,
-  onBrowserChange,
-  open,
-  onOpenChange,
-  children,
-}: BrowserSectionProps) {
-  return (
-    <div
-      className='last:border-b-0'
-      style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
-    >
-      <div className='flex items-center w-full px-5 py-3 gap-1'>
-        <button
-          type='button'
-          onClick={() => onBrowserChange('layers')}
-          className={`text-[12px] font-medium text-foreground-secondary cursor-pointer transition-opacity ${
-            browser === 'layers' ? 'opacity-100' : 'opacity-35 hover:opacity-70'
-          }`}
-        >
-          Layers
-        </button>
-        <span className='text-[12px] text-foreground-muted opacity-35 select-none'>
-          /
-        </span>
-        <button
-          type='button'
-          onClick={() => onBrowserChange('assets')}
-          className={`text-[12px] font-medium text-foreground-secondary cursor-pointer transition-opacity ${
-            browser === 'assets' ? 'opacity-100' : 'opacity-35 hover:opacity-70'
-          }`}
-        >
-          Assets
-        </button>
-        <button
-          type='button'
-          onClick={() => onOpenChange(!open)}
-          aria-label={open ? 'Collapse' : 'Expand'}
-          className='ml-1 flex items-center justify-center cursor-pointer text-foreground-muted opacity-50 hover:opacity-100 transition-opacity'
-        >
-          <ChevronDown
-            size={10}
-            className={`transition-transform duration-200 ${open ? '' : '-rotate-90'}`}
-          />
-        </button>
-      </div>
-      {open && <div className='pb-3'>{children}</div>}
+      <motion.div
+        layoutId={SHELL_LAYOUT_ID.toggle}
+        transition={SHELL_LAYOUT_TRANSITION}
+        className='shrink-0'
+      >
+        <IconButton
+          icon={PanelLeft}
+          active={collapsed}
+          onClick={toggle}
+          title='Toggle panels'
+          variant='compact'
+          className='h-7 w-7 rounded-lg text-foreground-muted hover:bg-foreground/5 hover:text-foreground'
+        />
+      </motion.div>
     </div>
   );
 }

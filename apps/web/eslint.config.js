@@ -19,5 +19,18 @@ export default defineConfig([
       ecmaVersion: 2020,
       globals: globals.browser,
     },
+    rules: {
+      // Raw useEffect is banned (see the no-use-effect skill). Reach for
+      // `useMountEffect` (the escape hatch, from @repo/shared/react), derived
+      // state, an event handler, or reset-with-key instead.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.name='useEffect']",
+          message:
+            'Raw useEffect is banned — use useMountEffect, derived state, an event handler, or reset-with-key (see the no-use-effect skill).',
+        },
+      ],
+    },
   },
 ])

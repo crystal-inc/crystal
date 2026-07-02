@@ -18,6 +18,9 @@ interface ProviderProps {
    */
   mixed?: boolean;
   mixedDetails?: ReactNode;
+  /** Fires once when a scrub (drag-label) gesture begins — lets a composing
+   *  parent react to scrub start without reading the context from inside. */
+  onScrubStart?: () => void;
   children: ReactNode;
 }
 
@@ -31,6 +34,7 @@ export function Provider({
   readOnly = false,
   mixed = false,
   mixedDetails,
+  onScrubStart,
   children,
 }: ProviderProps) {
   const [editing, setEditing] = useState(false);
@@ -47,7 +51,7 @@ export function Provider({
 
   const displayValue = precision > 0 ? value.toFixed(precision) : String(Math.round(value));
 
-  const { scrubbing, startScrub } = useScrub({ value, onChange, clamp, step });
+  const { scrubbing, startScrub } = useScrub({ value, onChange, clamp, step, onScrubStart });
 
   const commitEdit = useCallback(
     (raw: string) => {

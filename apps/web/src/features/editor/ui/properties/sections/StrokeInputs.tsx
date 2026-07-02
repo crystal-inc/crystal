@@ -1,9 +1,8 @@
-import { Plus } from 'lucide-react';
 import type { Stroke, BlendMode, RGBA } from '@repo/paint';
 import { useStroke } from '../hooks/useStroke';
 import { Properties } from '../index';
 import { PropertyInput, PaintRow } from '../inputs';
-import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { StrokeWidthIcon } from '@repo/ui-kit/icons';
@@ -27,7 +26,7 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
       label="Stroke"
       action={
         ids.length >= 1 ? (
-          <IconButton icon={Plus} variant="compact" size={12} onClick={addStroke} />
+          <SectionAddButton label="Add stroke" onClick={addStroke} />
         ) : null
       }
     >
@@ -114,6 +113,7 @@ function StrokeRow({
           className="!w-14 !px-1"
         />
         <Select
+          aria-label="Stroke position"
           value={stroke.position}
           onChange={(v) => onPositionChange(v as Stroke['position'])}
           options={POSITION_OPTIONS}
@@ -123,6 +123,7 @@ function StrokeRow({
       {stroke.blendMode && stroke.blendMode !== 'normal' && (
         <InputRow>
           <Select
+            aria-label="Stroke blend mode"
             value={stroke.blendMode}
             onChange={(v) => onBlendModeChange(v as BlendMode)}
             options={BLEND_OPTIONS}

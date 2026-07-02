@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useRef, useState } from 'react';
 import { Plus, Trash2, FileUp } from 'lucide-react';
 import { workspaceDbName } from '@repo/workspace';
 import { useWorkspaceIndex } from '@/features/editor/core/hooks';
@@ -6,25 +6,8 @@ import { useNavigation } from '@/app/router';
 import { importFigFile } from '@/features/figma-import';
 import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
 import { WindowDragRegion } from '@/shared/components/WindowDragRegion';
+import { previewStyle } from '@/shared/utils/workspaceGradient';
 import blueLogo from '@/assets/icons/blue_logo.svg';
-import bgUrl from '@/assets/img/bg.png';
-
-/** Deterministic hue (0–359) from a workspace id. */
-function hueFor(id: string): number {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 360;
-  return h;
-}
-
-/** Branded gradient photo (bg.png), hue-shifted per workspace for variety. */
-function previewStyle(id: string): CSSProperties {
-  return {
-    backgroundImage: `url(${bgUrl})`,
-    backgroundSize: 'cover',
-    backgroundPosition: 'center',
-    filter: `hue-rotate(${hueFor(id)}deg)`,
-  };
-}
 
 function relativeDate(ts: number): string {
   const diff = Date.now() - ts;

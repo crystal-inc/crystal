@@ -2,7 +2,7 @@ import { describe, expect, it, vi, afterEach } from 'vitest';
 import React, { useState, type ReactNode } from 'react';
 import { screen, cleanup } from '@testing-library/react';
 import type { AnyVariableValue } from '@repo/engine/variables';
-import { TextValueInput } from '@/features/variables/manager/components/value-inputs/TextValueInput';
+import { TextValueInput } from '@/features/variables/shared/components/value-inputs/TextValueInput';
 import { renderWithDoc } from '../../../_test-utils';
 
 /**

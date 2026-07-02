@@ -99,14 +99,15 @@ src/
 │   │   │   └── values/             — editor-wide value-input family (consumed by property panel AND variables modal): ValueSourceInput (text + {-autocomplete + `= resolved` hint), SourceablePropertyInput (focus=source / blur=px, scrub-collapse, quiet `=` glyph), ReferenceInput, ValuePreview, binding/ (VariableBindingPill, VariableBindTrigger), color/ (ColorModifierEditor, BoundColorModifierControl)
 │   │   │
 │   │   └── templates/              — layout compositions (one per UI style)
-│   │       └── primary/            — Layout + Toolbar + LayersPanel + PropertiesPanel (default)
+│   │       └── primary/            — Layout + Toolbar + LayersPanel + PropertiesPanel + leftViews (LEFT_VIEWS registry) + shell/ (the collapsible left frame: PrimaryRail left icon nav, WorkspacePill/Identity/NameField, LeftGlassTray, PanelsCollapsed*, metrics + motion for the shared-element collapse transition) (default)
 │   │
 │   ├── variables/                  — variables UI (cross-links into features/editor/)
-│   │   ├── manager/                — Variable Manager dialog (list + inspect + json tabs)
+│   │   ├── panel/                  — VariablesView (+ views/ListView): the simple variables home, a first-class view in the LEFT icon rail (File/Assets/Variables). Shared VariableList grouped by GENERAL category + a Set selector; create/edit opens EditVariableModal beside the panel
+│   │   ├── manager/                — VariableManager: advanced pop-out modal (sets sidebar + statuses + modes + json + import/export + bulk-remap)
 │   │   ├── picker/                 — variable binding popover
 │   │   ├── modes/                  — mode management modal
 │   │   ├── mode-switcher/          — persistent bar above canvas
-│   │   └── shared/                 — hooks, components, domain helpers, operations used by all of the above
+│   │   └── shared/                 — ONE shared core behind both panel + manager: components/ (VariableList, EditVariableModal, ValueInputSwitch, value-inputs/, VariableRow, VariableGroupHeader, FolderRenameInput, variablesTree), hooks/ (useVariableListActions, …), constants/ (scopes), domain helpers, VariableStore-only operations (the manager's `dimensions.ts` — `MANAGER_MODAL_W/H` — feeds the app-wide `shared/overlays/modalAnchor` clamp)
 │   │
 │   ├── text-editor/                — in-canvas ProseMirror editor + keymap + active-context singleton
 │   │   ├── editMode.ts             — Zustand store: mount/unmount the PM editor, wire activeContext
@@ -137,6 +138,7 @@ src/
     ├── stores/theme.ts             — light/dark theme (persisted)
     ├── components/                 — reusable shared-scope components
     ├── hooks/                      — shared hooks
+    ├── overlays/modalAnchor.ts     — app-wide modal geometry: anchor a modal beside a trigger's panel + clamp it fully on-screen (the non-Floating-UI, draggable-Dialog path)
     ├── utils/
     └── types/
 ```
@@ -155,7 +157,7 @@ src/
 
 **`templates/`** composes shared compounds into a specific layout. Switching template = swapping UI style. Templates can read selection state to decide which sections to show, but never define new domain behavior.
 
-**`features/variables/`** is organized like a mini-app. `shared/` holds the registry-specific cross-cutting code used by manager + picker + modes + mode-switcher. Operations that mutate only the `VariableStore` (import/export) live in `shared/operations/`. The shared **value-editing** subsystem (resolve/format/autocomplete logic, hooks, the `ValueSourceInput` family) was relocated OUT of here into `editor/core/values/` + `editor/ui/values/` so the property panel and the variables modal consume ONE source of truth — the manager is now a consumer. Operations that mutate node value sources (bind/unbind, `setValueSource`, color modifier, composite) live in `editor/core/operations/values/`.
+**`features/variables/`** is organized like a mini-app. `shared/` holds the registry-specific cross-cutting code used by panel + manager + picker + modes + mode-switcher — including the shared variable-list **core** (`shared/components/` + `shared/hooks/useVariableListActions` + `shared/constants/scopes`) that the simple `panel/` and the advanced `manager/` modal are both thin shells over (see Variables UI below). Operations that mutate only the `VariableStore` (import/export) live in `shared/operations/`. The shared **value-editing** subsystem (resolve/format/autocomplete logic, hooks, the `ValueSourceInput` family) was relocated OUT of here into `editor/core/values/` + `editor/ui/values/` so the property panel and the variables modal consume ONE source of truth. Operations that mutate node value sources (bind/unbind, `setValueSource`, color modifier, composite) live in `editor/core/operations/values/`.
 
 ## Compound component pattern
 
@@ -343,17 +345,28 @@ The keymap and the property-panel buttons converge on these engine commands — 
 
 ## Variables UI
 
-`features/variables/` is split by surface:
+Variables 2.0 has a SINGLE home — the simple panel, mounted inline in the LEFT panel's **Assets** tab. The advanced manager is its pop-out. `features/variables/` is split by surface:
 
-- **manager/** — dialog with list + inspect + json tabs, per-type value editors (color + color modifier, number, boolean, text, select, typography, box-shadow, border). Composition and gradient are not first-class types — DTCG `composition` migrates to typography/border/boxShadow on import; gradient/transition/duration/cubicBezier are reported as skipped in the post-import dialog.
-- **picker/** — popover to bind a variable to a property. Left-click fans the variable out to **all default targets** for the slot (e.g. binding a `sizing` token from the W field also writes the H slot; binding a `borderWidth` from the stroke side writes every stroke). Right-click reveals the per-target submenu (`@repo/ui-kit/overlays` `ContextMenu.Sub`) for explicit selection.
+- **panel/** — the simple variables home: `VariablesView` (+ `views/ListView`), a first-class view in the LEFT icon rail (File / Assets / **Variables**, driven by `templates/primary/leftViews.tsx`'s `LEFT_VIEWS` registry — one entry, no three-site drift). A flat mini-header (title + `⤢` pop-out + ✕) over the SHARED `VariableList`, rendered with `groupBy="general"` so tokens group by their broad create-funnel category (Color / Number / …) — simpler for the panel than the manager's per-concrete-type grouping (the `VariableList` default; storage is unchanged either way). Above the list: a "New variable" button and, only when the workspace has >1 set, a `Set:` selector — the custom `@repo/ui-kit/inputs/Select`, whose nested-group support renders `/`-named sets as a tree (`buildSetSelectTree`). Create/edit opens the SHARED `EditVariableModal` BESIDE the panel (a portaled dialog; it re-targets on `editPath`/`defaultType` prop change via `useVariableDraft`'s `reset`, no remount). Defaults to the first set (seeded `global`); mode switching lives in the canvas-top `ModeSwitcher`. The `⤢` pop-out opens the advanced `VariableManager`.
+- **manager/** — `VariableManager`: the advanced pop-out modal (the same shared `VariableList` core PLUS the sets sidebar, Active/Library/Off set statuses, modes, JSON tab, import/export, bulk-remap). Opened via the panel's pop-out; its open anchor is placed BESIDE the panel (not over it) and clamped fully on-screen (the app-wide `@/shared/overlays/modalAnchor`'s `anchorBesideTriggerFullyOnScreen`, fed the manager's `MANAGER_MODAL_W/H` from `manager/dimensions`, via `useVariableManagerVisibility`). Per-type value editors: color + color modifier, number, boolean, text, select, typography, box-shadow, border. Composition and gradient are not first-class types — DTCG `composition` migrates to typography/border/boxShadow on import; gradient/transition/duration/cubicBezier are reported as skipped in the post-import dialog.
+- **picker/** — the per-property binding popover on a selected node (`VariableBindTrigger` / `VariablePicker`), unchanged. Left-click fans the variable out to **all default targets** for the slot (e.g. binding a `sizing` token from the W field also writes the H slot; binding a `borderWidth` from the stroke side writes every stroke). Right-click reveals the per-target submenu (`@repo/ui-kit/overlays` `ContextMenu.Sub`) for explicit selection.
 - **modes/** — create/edit modes + collections.
 - **mode-switcher/** — persistent bar above the canvas, switches active mode per collection.
-- **shared/** — hooks (`useVariables`, `useNodeVariableBindings`, `useDetachOnEdit`, `useModeOverrides`, `useApplyVariable`, `useStableTargetKey`, `useVariablePicker`), components, domain helpers, operations. Variable values store source strings (engine: `AnyVariableValue` / `PrimitiveVariableValue<T>`), so editors send raw strings — `parseSource` dispatches at resolve time and `narrowDimension` handles `rem`/`em`/`%` unit conversion downstream.
+- **shared/** — the ONE shared core behind panel + manager: `components/` (`VariableList`, `EditVariableModal`, `ValueInputSwitch`, `value-inputs/`, `VariableRow`, `VariableGroupHeader`, `FolderRenameInput`, `variablesTree` — all relocated here from `manager/components/`), `hooks/` (`useVariableListActions` extracted from the manager's orchestrator, plus `useApplyVariable`, `useModeOverrides`, `useUsageIndex`/`useUsageCount`), `constants/scopes.ts` (`SCOPES_BY_TYPE` / `SCOPE_LABELS`), domain helpers, and `VariableStore`-only operations. Variable values store source strings (engine: `AnyVariableValue` / `PrimitiveVariableValue<T>`), so editors send raw strings — `parseSource` dispatches at resolve time and `narrowDimension` handles `rem`/`em`/`%` unit conversion downstream.
 
 All variable writes route through `await doc.atomic(...)` so rename/bind/unbind become single undo steps. The `rename-with-consumers` operation (`shared/operations/renameConsumers.ts`) rewrites every `{ref}` and `$ref` reference in other variables AND every node binding inside one atomic action (delegates to engine's `rewriteRefsInVariableValue`).
 
-Type vocabulary in the picker is grouped: **Color**, **Dimension** (sizing / spacing / borderRadius / borderWidth / dimension), **Typography** (fontSize / lineHeight / letterSpacing / paragraphSpacing / paragraphIndent / fontFamily / fontWeight / textCase / textDecoration), **Composite** (typography / boxShadow / border), **Other** (string / number / boolean / opacity / asset). Scope picker is per-type — only scopes the engine recognises for the type appear, with `NONE` (no restriction) and `ALL_SCOPES` (every applicable slot) leading the list.
+### Type model — general → specialize
+
+Creation is driven by the engine's `GENERAL_TYPE_OPTIONS` (`@repo/engine/variables`, in `typeHierarchy.ts`): the designer first picks a GENERAL type, then optionally / mandatorily SPECIALIZES to a concrete stored type. All 22 concrete `VariableType`s are kept — this only reorganizes them for the create flow. Three kinds of general option:
+
+- **`leaf`** — selectable, no specialize step (**Color**, **Boolean**, **Asset**, **String**); `defaultType` is the stored type.
+- **`umbrella`** — may stay general OR specialize (**Number** → Sizing / Spacing / Border radius / Border width / Font size / Line height / Letter spacing / Paragraph spacing / Paragraph indent / Opacity). Unspecialized stores `number`; specialized stores the chosen child type (e.g. Number → Spacing stores `type: 'spacing'`, displays as spacing).
+- **`grouping`** — no generic value of its own; a child is REQUIRED before Save (**Combination** → Typography / Box shadow / Border; **Option** → Text case / Text decoration / Font family / Font weight).
+
+### Hierarchy-aware binding
+
+The engine's `canBindVariable` (`variables/binding/scoping.ts`) is hierarchy-aware: it accepts a binding when `variable.type === expected OR isGeneralAncestorOf(variable.type, expected)`. So a general `number` binds to ANY numeric slot (width, gap, corner radius, stroke width, font size, …), while a specific type (sizing / spacing / borderRadius / …) stays exact-match. **Type and scope remain SEPARATE axes** — the per-type scope chips shown in create/edit (`SCOPES_BY_TYPE`, each list led by `NONE` = no restriction and `ALL_SCOPES` = every applicable slot) are cosmetic today and are NOT enforced by the picker.
 
 ## Web import
 

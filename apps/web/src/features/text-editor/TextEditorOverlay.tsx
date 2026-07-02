@@ -1,4 +1,5 @@
-import { useRef, useEffect } from 'react';
+import { useRef, useState } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useSceneNode, requireGraph } from '@/features/editor/core/stores/scene';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
@@ -81,14 +82,13 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   const viewport: ViewportState = { x, y, scale };
   const { mount, unmount } = useTextEditMode();
 
-  // Has the node's text component arrived? Drives the mount effect's
-  // "is the graph ready?" gate — depending on `node` directly would re-mount
-  // PM on every transform change, depending on just `nodeId` would miss the
-  // pre-bootstrap → bootstrapped transition.
-  const hasTextComponent = node?.components.text !== undefined;
-
-  // Mount PM EditorView on first render, after the host div is in the DOM.
-  useEffect(() => {
+  // Mount the PM EditorView once per mount, after the host div is in the DOM.
+  // This component is KEYED by `nodeId` at the call site and its parent only
+  // renders it once the text component exists — so a new nodeId (or the
+  // pre-bootstrap → bootstrapped transition) remounts it and re-runs this mount,
+  // WITHOUT an effect that depends on `node` (which would re-fire on every
+  // transform mutation).
+  useMountEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
@@ -127,13 +127,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     return () => {
       unmount();
     };
-    // Only remount when the nodeId changes, or when the text component first
-    // arrives (handles the pre-bootstrap race where `enterEditing` lands a
-    // nodeId before the SceneGraph attaches). Transform / mark mutations
-    // re-render the component but do NOT re-fire this effect because we
-    // depend on the boolean `hasTextComponent`, not on `node` itself.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nodeId, hasTextComponent]);
+  });
 
   // Direct computation — no useState/useEffect needed. The component already
   // re-renders when nodeId, the subscribed node (via useSceneNode above), or
@@ -198,7 +192,9 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
   // that arrive in the first ~100ms — those are almost always a residue from
   // the canvas click that triggered text-edit mode (event replay through
   // React's delegation onto the newly-mounted catcher).
-  const mountTimeRef = useRef<number>(Date.now());
+  // Lazy state initializer (runs once at mount) keeps the impure `Date.now()`
+  // out of the render body — the value is the mount timestamp, stable after.
+  const [mountTime] = useState(() => Date.now());
 
   // Only mount for text nodes — other edit states (path editing, etc.) must
   // not trigger the PM overlay.
@@ -223,14 +219,14 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
           pointerEvents: 'auto',
         }}
         onPointerDown={() => {
-          const sinceMount = Date.now() - mountTimeRef.current;
+          const sinceMount = Date.now() - mountTime;
           if (sinceMount < 100) {
             return;
           }
           useEditingStore.getState().exitEditing();
         }}
       />
-      <ActiveTextEditor nodeId={nodeId} />
+      <ActiveTextEditor key={nodeId} nodeId={nodeId} />
     </>
   );
 }

@@ -94,9 +94,9 @@ describe('applyVariable — sizing/color parity', () => {
   // Mirrors the picker's filter (canBindVariable) for transform.width.
   it.each([
     ['sizing', true],
-    ['dimension', false],  // umbrella type — exact match required
+    ['dimension', false],  // legacy specific type — not the umbrella; exact match only
     ['spacing', false],    // distinct subtype — picker filters out
-    ['number', false],     // generic numeric — picker filters out
+    ['number', true],      // general umbrella — binds to any numeric slot (type hierarchy)
     ['borderRadius', false],
     ['fontSize', false],
   ])('canBindVariable(type=%j → transform.width) = %j', (type, expected) => {

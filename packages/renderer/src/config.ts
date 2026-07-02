@@ -23,10 +23,37 @@ export const CORNER_RADIUS_HANDLE_RADIUS = 3.5;
 export const CORNER_RADIUS_HANDLE_HIT = 6;
 export const CORNER_RADIUS_MIN_SIZE = 40;
 
-// Navigation
-export const MIN_SCALE = 0.1;
-export const MAX_SCALE = 100;
-export const ZOOM_SENSITIVITY = 1.05;
+// Navigation — wheel/pinch zoom INPUT tuning. The zoom bounds + ladder are
+// domain geometry and live in `@repo/engine/geometry` (MIN_ZOOM/MAX_ZOOM/…).
+/**
+ * Exponent applied to the clamped wheel delta: `factor = 2^(-clampedDelta * COEFF)`.
+ * This is the zoom "speed" knob. 0.020 is MEASURED from a pro design tool by
+ * driving its canvas with controlled `deltaY` and reading the resulting zoom %:
+ * its effective coefficient is a rock-steady ~0.020 for deltaY up to ~100 (it only
+ * saturates past that), and it does NOT clamp small deltas. So this is a direct
+ * 1:1 match of that tool's pinch feel, not a guess.
+ */
+export const ZOOM_WHEEL_COEFF = 0.02;
+/** Clamp `wheel.deltaY` to ±this. The reference tool barely clamps (~120), so on a
+ *  trackpad (pinch deltas seen here max ~12) nothing is ever clipped — set well
+ *  above that so trackpad pinch matches the reference exactly. A chunky mouse-wheel
+ *  notch (≈100) still clamps to 25 → ~1.4× per notch, deliberately calmer than the
+ *  reference's jumpy ~4×/notch. */
+export const MAX_WHEEL_DELTA = 25;
+/** Approx px per line, used to normalize `deltaMode === 1` (line) wheel events
+ *  to pixels (for BOTH zoom-clamp and pan), so line-reporting mice/browsers
+ *  behave like pixel ones instead of crawling. */
+export const WHEEL_LINE_HEIGHT_PX = 16;
+/**
+ * Two-finger-scroll PAN speed: the (deltaMode-normalized) scroll delta is scaled
+ * by this before moving the viewport (in screen px, zoom-independent). 1.0 = move
+ * exactly the OS-reported scroll pixels. Pixel-tracking a pro design tool showed
+ * its canvas moving ~3× the OS scroll (a `100` scroll → ~300 px, zoom-independent),
+ * but that tool also adds inertia/momentum after the gesture — which we don't yet —
+ * so 1.6 is tuned lower: faster than 1:1 without overshooting its reach. Pointer-drag
+ * panning (space / hand / middle-button) is unaffected: a grab follows the cursor 1:1.
+ */
+export const PAN_SPEED = 1.6;
 
 // Level-of-detail (LOD) — far-zoom-out savings. Each threshold is a viewport
 // `scale` boundary; flags are computed off a QUANTIZED zoom with hysteresis
@@ -39,8 +66,8 @@ export const ZOOM_SENSITIVITY = 1.05;
 export const LOD_SHADOWS = 0.25;
 /**
  * Text renders at >= this scale; below (VERY far out) glyphs are replaced by a
- * placeholder bar. Set just above the ladder floor (0.1, which equals
- * `MIN_SCALE`) so text hides ONLY in the deepest zoom band — at any practical
+ * placeholder bar. Sits in the deep zoom band (between the 1% floor `MIN_ZOOM`
+ * and ~12%) so text hides ONLY when extremely zoomed out — at any practical
  * zoom text is always rendered.
  */
 export const LOD_HIDE_TEXT = 0.12;
@@ -60,8 +87,8 @@ export const MAX_CACHE_TEXTURE_PX = 4096;
  * tiny element from demanding an absurd resolution at extreme zoom. */
 export const MAX_CACHE_RESOLUTION = 16;
 /** Layer-blur `Effect.radius` → PixiJS `BlurFilter` strength. Our radius follows
- * Figma's blur semantics (the product's reference behavior), which over-diffuses
- * through Pixi's strength 1:1 — this factor matches Figma's softness. Visually
+ * a pro design tool's blur semantics (the reference behavior), which over-diffuses
+ * through Pixi's strength 1:1 — this factor matches that softness. Visually
  * tuned. Used for the filter strength AND the bake padding (kept in lockstep so
  * bake frames stay as tight as possible). */
 export const LAYER_BLUR_TO_PIXI_STRENGTH = 0.32;

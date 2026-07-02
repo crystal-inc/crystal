@@ -96,7 +96,7 @@ export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
         Import from website
       </button>
 
-      <Dialog open={open} onClose={handleClose} closeOnOutsideClick glass={false} className='w-[440px] p-0'>
+      <Dialog open={open} onClose={handleClose} ariaLabel='Import from website' closeOnOutsideClick glass={false} className='w-[440px] p-0'>
         <div className='flex items-center justify-between px-5 py-4 border-b border-[var(--panel-separator)]'>
           <div className='flex flex-col gap-0.5'>
             <span className='text-sm font-semibold text-[var(--foreground)]'>Import from website</span>
