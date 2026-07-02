@@ -58,7 +58,7 @@ interface RawImageishNode {
  * Collect the unique IMAGE-fill URLs present in the flat extractor output. Deterministic order
  * (first-seen) so downstream asset arrays are stable.
  *
- * TODO(capture-svg-truncation): the vendor (`@builder.io/html-to-figma`) can hand us a
+ * TODO(capture-svg-truncation): the vendor extractor can hand us a
  * TRUNCATED `fill.url` for an inline-SVG background-image — e.g. linear.app's hero bg arrived as
  * `data:image/svg+xml,<svg ...><g filter='url(#a` cut to ~138 chars mid-tag. A `data:` URL passes
  * straight through `collectAssets` untouched, so the cut only surfaces far downstream where the

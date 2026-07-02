@@ -33,4 +33,12 @@ export {
   type CornerIndex as FlipCornerIndex,
 } from './flip';
 export { fitBoundsToViewport } from './fitBounds';
+export {
+  MIN_ZOOM,
+  MAX_ZOOM,
+  ZOOM_LEVELS,
+  clampZoom,
+  nextZoomLevel,
+  zoomViewportToPoint,
+} from './zoom';
 export { SpatialIndex } from './SpatialIndex';

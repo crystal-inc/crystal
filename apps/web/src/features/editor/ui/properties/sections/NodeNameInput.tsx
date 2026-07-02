@@ -7,11 +7,11 @@ import { usePages } from '@/features/editor/core/hooks';
 import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 
-/** Selected-node header — mirrors the left panel's WorkspaceLogoHeader layout
- *  and spacing (gap-4 / px-5 / py-6 / bottom separator). Logo slot → a 26×26
- *  node-type icon whose thick stroke is painted with the brand gradient;
- *  subtitle → the node's location (page › ancestor frames); right slot → a
- *  create-component action. */
+/** Selected-node header — a panel header with a leading icon, name, subtitle,
+ *  and a trailing action (gap-4 / px-5 / py-6 / bottom separator). Icon slot →
+ *  a 26×26 node-type icon whose thick stroke is painted with the brand
+ *  gradient; subtitle → the node's location (page › ancestor frames); right
+ *  slot → a create-component action. */
 export function NodeNameInput({ nodeId }: { nodeId: string }) {
   const nodeName = useSceneStore((s) => s.getNode(nodeId)?.name);
   const nodeType = useSceneStore((s) => s.getNode(nodeId)?.type);

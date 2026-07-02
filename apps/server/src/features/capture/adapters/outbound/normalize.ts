@@ -1,7 +1,7 @@
 import type { CaptureWarning, WebImportAsset, WebImportLayerNode, WebImportLayerTree } from '@repo/api-contracts'
 
 /**
- * Anti-corruption boundary: turn `@builder.io/html-to-figma`'s raw flat output into OUR
+ * Anti-corruption boundary: turn the HTML-extractor library's raw flat output into OUR
  * `WebImportLayerTree` contract. PURE — no IO, no framework.
  *
  * This is the adapter side, so it MAY reference the third-party output SHAPE locally. Our own

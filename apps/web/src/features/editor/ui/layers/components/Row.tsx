@@ -101,6 +101,20 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       onDoubleClick={handleDoubleClick}
       onMouseEnter={() => setHovered(nodeId)}
       onMouseLeave={() => setHovered(null)}
+      // Tree-item disclosure: announce collapsed/expanded state and let the
+      // keyboard expand/collapse via Arrow keys (the chevron below is a
+      // pointer-only affordance).
+      aria-expanded={hasChildren ? !isCollapsed : undefined}
+      onKeyDown={(e) => {
+        if (!hasChildren) return
+        if (e.key === 'ArrowRight' && isCollapsed) {
+          e.preventDefault()
+          toggleCollapse(nodeId)
+        } else if (e.key === 'ArrowLeft' && !isCollapsed) {
+          e.preventDefault()
+          toggleCollapse(nodeId)
+        }
+      }}
       className={`flex items-center gap-1.5 w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-[11px] text-foreground ${
         isDropTarget
           ? 'ring-1 ring-inset ring-primary bg-primary/8 text-primary'
@@ -109,7 +123,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
             : 'hover:bg-foreground/4'
       } ${!isVisible ? 'opacity-50' : ''}`}
       style={{
-        paddingLeft: `${depth * 16 + 12}px`,
+        paddingLeft: `${depth * 16 + 4}px`,
         ...(isSelected && !isDropTarget
           ? { background: 'var(--panel-input-bg)' }
           : null),
@@ -154,7 +168,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
           onComplete={() => setRenamingNodeId(null)}
         />
       ) : (
-        <span className="truncate">{nodeName}</span>
+        <span className="whitespace-nowrap">{nodeName}</span>
       )}
     </button>
   )
@@ -210,6 +224,7 @@ function RenameInput({
   return (
     <input
       autoFocus
+      aria-label="Layer name"
       onFocus={(e) => e.currentTarget.select()}
       // Don't propagate the click — otherwise it would re-fire `handleClick` and
       // re-set selection from inside the row.

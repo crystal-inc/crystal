@@ -19,7 +19,7 @@ export function ImportReportDialog({ open, report, onClose }: ImportReportDialog
   if (!report || (report.skipped.length === 0 && report.migrated.length === 0)) return null;
 
   return (
-    <Dialog open={open} onClose={onClose} className="w-[520px] max-h-[480px] flex flex-col">
+    <Dialog open={open} onClose={onClose} ariaLabel="Import report" className="w-[520px] max-h-[480px] flex flex-col">
       <div data-dialog-header className="flex items-center gap-2 px-4 py-3 border-b border-[var(--panel-separator)] cursor-grab active:cursor-grabbing">
         <AlertTriangle size={14} className="text-[var(--foreground-muted)] shrink-0" />
         <span className="text-sm font-medium text-[var(--foreground)] flex-1">Import report</span>

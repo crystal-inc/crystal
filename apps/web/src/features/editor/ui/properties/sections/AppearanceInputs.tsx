@@ -47,6 +47,7 @@ export function AppearanceInputs({ ids }: { ids: readonly string[] }) {
           mixedDetails={opacityItems ? <MixedValuesPopover items={opacityItems} /> : undefined}
         />
         <Select
+          aria-label="Blend mode"
           value={valueOrFallback<BlendMode>(blendMode, 'normal')}
           onChange={(v) => setBlendMode(v as BlendMode)}
           options={BLEND_OPTIONS}
