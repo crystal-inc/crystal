@@ -374,7 +374,7 @@ use crate::tiles::grid::TILE_SIZE;
     #[test]
     fn child_under_rotated_parent_composes_hierarchically_d10() {
         // Parent frame at (0,0) 100×100 rotated 90° (pivot = its center (50,50));
-        // child rect LOCAL (150,0) 80×20, rotation 0. D10 (Figma semantics): the
+        // child rect LOCAL (150,0) 80×20, rotation 0. D10 (hierarchical composition): the
         // child's POSITION rotates with the parent. Local center of child = (190,10) ->
         // rotate 90° CW around (50,50) -> world (90, 190). The child also
         // RENDERS rotated 90°. So pixels at world (90,190)±(10,40) are blue.
@@ -503,7 +503,7 @@ use crate::tiles::grid::TILE_SIZE;
 
     #[test]
     fn group_opacity_flattens_overlapping_children_d2() {
-        // C.4 D2 (Figma "nested layer opacity"), REPLACING the B.7 per-child
+        // C.4 D2 (nested-layer opacity), REPLACING the B.7 per-child
         // multiply baseline: a container at opacity < 1 with >1 child composes
         // its subtree as ONE half-transparent sheet via `save_layer` with
         // alpha = s.opacity, so overlapping children do NOT show through each
@@ -582,7 +582,7 @@ use crate::tiles::grid::TILE_SIZE;
 
     #[test]
     fn nested_group_opacity_composes_without_overlap_bleed() {
-        // NESTED isolation must COMPOSE (SVG/CSS isolation, matching Penpot): an outer group at
+        // NESTED isolation must COMPOSE (SVG/CSS isolation): an outer group at
         // opacity 0.5 holding a single inner group at opacity 0.5 (with two OVERLAPPING
         // rects) shows the overlap as the TOP shape at the accumulated 0.25 — NO
         // bleed-through. The outer's opacity must reach the inner's FLATTENED result,
@@ -1096,7 +1096,7 @@ use crate::tiles::grid::TILE_SIZE;
         assert_eq!(read_px(&mut surface, 50, 50), [255, 0, 0, 255]);
     }
 
-    // ── B.3 LOD solid fills (matrix §14 — Rust computes from viewport.scale) ─
+    // ── Gradient LOD: per-effect DEVICE-SIZE flatten (near-dot only) ─────────
 
     /// One left→right red→blue linear-gradient fill on a 200×200 rect.
     fn gradient_scene() -> ShapesPool {
@@ -1119,27 +1119,29 @@ use crate::tiles::grid::TILE_SIZE;
     }
 
     #[test]
-    fn gradient_flattens_to_first_stop_below_lod_solid_fills() {
-        // viewport.scale = 0.3 < LOD_SOLID_FILLS (0.35): the gradient must
-        // paint as a SOLID of its first stop. Probe near the shape's RIGHT
-        // edge — device (55,30), center (55.5,30.5) → world x ≈ 185 →
-        // t = 0.925: a live gradient would be mostly blue here; the LOD
-        // flatten paints first-stop red.
+    fn gradient_renders_live_when_shape_is_perceptible() {
+        // PER-EFFECT DEVICE-SIZE flatten: a gradient flattens ONLY when the shape it
+        // fills is a near-dot on screen. At scale 0.3 the 200×200 shape is 60 device
+        // px — far above the ~4 px dot threshold — so the gradient renders LIVE. This
+        // is the fix: the old zoom-only flatten wrongly solidified this at scale <
+        // 0.35, even though a 60 px gradient is clearly visible. Probe near the RIGHT
+        // edge — device (55,30) → world x ≈ 185 → t = 0.925 → mostly blue.
         let pool = gradient_scene();
         let vp = Viewport { scale: 0.3, ..test_viewport() };
         let mut surface = paint_to_surface(&pool, &Modifiers::new(), &vp);
-        assert_eq!(read_px(&mut surface, 55, 30), [255, 0, 0, 255]);
+        assert_px_close(read_px(&mut surface, 55, 30), [19, 0, 236, 255], 4, "live, perceptible shape");
     }
 
     #[test]
-    fn gradient_stays_live_at_and_above_the_lod_threshold() {
-        // The flag is STRICT `scale < LOD_SOLID_FILLS`: exactly at the 0.35
-        // threshold the gradient still paints. Device (66,35), center
-        // (66.5,35.5) → world x = 190 → t = 0.95 → r ≈ 13, b ≈ 242.
+    fn gradient_flattens_only_when_shape_is_a_near_dot() {
+        // At extreme zoom the 200×200 shape shrinks to a few device px (200 × 0.015 =
+        // 3 px < the ~4 px threshold): the ramp is imperceptible, so the gradient
+        // flattens to its FIRST stop (red). A probe INSIDE the 3 px dot reads solid
+        // red — not the live-gradient purple its world position (t = 0.5) would give.
         let pool = gradient_scene();
-        let vp = Viewport { scale: 0.35, ..test_viewport() };
+        let vp = Viewport { scale: 0.015, ..test_viewport() };
         let mut surface = paint_to_surface(&pool, &Modifiers::new(), &vp);
-        assert_px_close(read_px(&mut surface, 66, 35), [13, 0, 242, 255], 3, "live at threshold");
+        assert_eq!(read_px(&mut surface, 1, 1), [255, 0, 0, 255]);
     }
 
     // ── B.4 stroke pass wiring ───────────────────────────────────────────
@@ -1401,7 +1403,7 @@ use crate::tiles::grid::TILE_SIZE;
     fn circle_arrowhead_paints_a_filled_dot() {
         // Re-baseline (matrix §11 known-gap): TS never painted the `circle`
         // arrowhead. v2 paints it as a FILLED circle of radius
-        // ARROWHEAD_LENGTH / 2 = 5 centered on the endpoint — the Figma-like
+        // ARROWHEAD_LENGTH / 2 = 5 centered on the endpoint — the natural
         // reading ("round" arrowheads are filled dots).
         let mut s = polyline_shape(
             Kind::Arrow,
@@ -2267,8 +2269,8 @@ use crate::tiles::grid::TILE_SIZE;
     // ── B1: the TILE BAKE keeps effects in fast-mode (no cache poisoning) ─────
     // A tile bake writes the CACHE; a cached tile must be FULL-FIDELITY. Dropping an
     // effect during a gesture would bake an effect-LESS tile that persists until the
-    // settle re-bake — the "blur, no blur" FLICKER the user reported. (Penpot drops
-    // effects only on a transient target it never caches; we have no transient path,
+    // settle re-bake — the "blur, no blur" FLICKER the user reported. (Dropping
+    // effects only works on a transient target that is never cached; we have no transient path,
     // so the bake stays full-fidelity in BOTH modes.) These pin that a fast-mode bake
     // paints the same drop shadow / layer blur as a rest bake.
 

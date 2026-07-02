@@ -333,12 +333,14 @@ fn apply_gradient(paint: &mut Paint, shader: Option<Shader>, stops: &[GradientSt
 ///   colors; see the module's opacity model).
 /// * `w` / `h` — the shape's LOCAL bounds; gradient geometry (angle box,
 ///   normalized centers/radii) is resolved against them.
-/// * `flatten_gradients` — the LOD solid-fills flag (matrix §14): when set,
-///   every gradient kind paints as a SOLID of its first stop (the same
-///   degenerate-shader path `apply_gradient` already takes — opacity folded,
-///   transparent when stop-less). Solids are unaffected.
-/// * `anti_alias` — INTERACTION FAST-MODE gate (B1, Penpot `is_fast_mode()`
-///   parity): `true` at rest (the byte-identical golden path), `false` while a
+/// * `flatten_gradients` — the per-effect device-size LOD decision (computed per
+///   shape in the paint walk via `gradient_below_perceptible`): when set (the
+///   gradient's shape is a near-dot on screen), every gradient kind paints as a
+///   SOLID of its first stop (the same degenerate-shader path `apply_gradient`
+///   already takes — opacity folded, transparent when stop-less). Solids are
+///   unaffected.
+/// * `anti_alias` — INTERACTION FAST-MODE gate (B1): `true` at rest (the
+///   byte-identical golden path), `false` while a
 ///   pan/zoom/drag is in flight so the body paint skips edge anti-aliasing (the
 ///   per-frame cost the heavy-scene jank came from). Restored to `true` on
 ///   settle, when the tile re-bakes at full fidelity.

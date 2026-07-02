@@ -19,7 +19,7 @@ use crate::render::transform::local_matrix;
 use crate::scene::paint_data::{AutoResize, BlendMode, VerticalAlign};
 use crate::scene::shape::Kind;
 
-use super::cull::{is_subpixel_leaf, rects_touch};
+use super::cull::{gradient_below_perceptible, is_subpixel_leaf, rects_touch, shadow_perceptible};
 use super::fills::draw_shape_fills;
 use super::group::effective_drawables;
 use super::slice::draw_slice_marker;
@@ -73,7 +73,7 @@ pub(super) fn paint_subtree(
     // two conditions, each pushing ONE `save_layer` around the whole scope
     // (own fills/strokes + children + inner shadows):
     //
-    //   D2 flatten-opacity (Figma "nested layer opacity"): when the container's
+    //   D2 flatten-opacity (nested-layer opacity): when the container's
     //   opacity < 1, the layer's alpha halves the FLATTENED result, so
     //   overlapping children do NOT show through one another (the layer makes
     //   the group one half-transparent sheet). Without it, each child's paint
@@ -165,6 +165,15 @@ pub(super) fn paint_subtree(
         .with_outset((reach, reach));
     let intersects = rects_touch(aabb, pass.tile_world);
 
+    // SHADOW LOD (per-effect, device-size): drop/inner/text shadows paint when the
+    // global `show_shadows` flag is on (normal zoom) OR — the fix — when THIS shape's
+    // shadow is still perceptible by its OWN footprint far zoomed out. A tiny shadow
+    // drops below the global threshold (perf); a big shadow (huge spread/blur on a
+    // dot) keeps painting, because a global zoom flag can't see that its cast is
+    // still large on screen. Deterministic in (shadow size, factor) — no motion
+    // state, so a cached tile is always correct at rest.
+    let shadows_visible = pass.show_shadows || shadow_perceptible(s, pass.factor);
+
     let clips = matches!(s.kind, Kind::Frame) && s.clip_content;
 
     // EARLY-OUT: a clipping frame whose mapped AABB misses the tile bounds its
@@ -207,7 +216,7 @@ pub(super) fn paint_subtree(
     // must still paint blurred. NOT LOD-gated (blur ≠ shadow). Counted into the
     // same per-frame save_layer tally as the D2/D4 layers (step 1b telemetry).
     //
-    // FAST-MODE (B1, Penpot `skip_effects`): a layer blur's `save_layer` + Gaussian
+    // FAST-MODE (B1): a layer blur's `save_layer` + Gaussian
     // image filter is one of the heaviest per-frame costs, so it is SKIPPED while a
     // pan/zoom/drag is in flight. `blur_layers` stays 0, so the matching `restore()`
     // loop below pops nothing — the node paints sharp (un-blurred) for the brief
@@ -233,10 +242,11 @@ pub(super) fn paint_subtree(
     // A CACHED leaf skips the live blur (baked into its snapshot, blitted below).
     // Otherwise apply it LIVE — INCLUDING in fast-mode. The tile bake writes the
     // CACHE, so dropping the blur here bakes a blur-LESS tile that persists until the
-    // settle re-bake → the "blur, no blur" FLICKER on every pan/zoom. Penpot keeps
-    // cached tiles full-fidelity (it only drops effects on a transient target it
-    // never caches); we have no transient path, so the bake stays full-fidelity and
-    // motion-speed comes from the stale-blit + the per-frame tile-bake cap instead.
+    // settle re-bake → the "blur, no blur" FLICKER on every pan/zoom. Cached
+    // tiles must stay full-fidelity (dropping effects only works on a transient
+    // target that is never cached); we have no transient path, so the bake stays
+    // full-fidelity and motion-speed comes from the stale-blit + the per-frame
+    // tile-bake cap instead.
     let blur_layers = if effect_cached {
         0
     } else {
@@ -308,8 +318,10 @@ pub(super) fn paint_subtree(
             // full per-drawable chain (`next_opacity`).
             // Drop shadows render in the bake REGARDLESS of fast-mode — a cached tile
             // must be full-fidelity, else a gesture bakes a shadow-less tile that
-            // persists until settle (the flicker). Only `show_shadows` (LOD) gates it.
-            if pass.show_shadows {
+            // persists until settle (the flicker). `shadows_visible` (per-effect LOD)
+            // gates it: painted while the global flag is on OR this shadow's own cast
+            // is still big on screen (a huge shadow on a dot stays far zoomed out).
+            if shadows_visible {
                 draw_drop_shadows(canvas, s, &eff, body_opacity);
             }
             // IMAGE (C.5): an image node paints its decoded asset (or the gray
@@ -346,14 +358,22 @@ pub(super) fn paint_subtree(
                     draw_instance(canvas, pass.instances.variant_snapshot(variant), body_opacity);
                 }
             }
+            // GRADIENT LOD (per-effect, device-size): flatten a gradient to a solid
+            // ONLY when the shape it fills is a near-dot on screen (its ramp is then
+            // imperceptible AND there are the most of them → the batchable-solid win).
+            // Deterministic in (size, factor) — no motion-state input, so a cached
+            // tile is always correct at rest (no intermittent flat-vs-gradient). A big
+            // shadow/blur on a tiny shape is a SEPARATE per-effect decision (its own
+            // footprint), never gated by this.
+            let flatten_gradient = gradient_below_perceptible(eff.w, eff.h, pass.factor);
             draw_shape_fills(
                 canvas,
                 s,
                 &eff,
                 body_opacity,
-                pass.flatten_gradients,
-                // FAST-MODE (B1): edge AA off while moving (Penpot `antialias =
-                // !fast_mode`); on at rest so goldens stay byte-identical.
+                flatten_gradient,
+                // FAST-MODE (B1): edge AA off while moving; on at rest so goldens stay
+                // byte-identical.
                 !pass.fast_mode,
                 pass.path_simplify_area,
             );
@@ -377,8 +397,8 @@ pub(super) fn paint_subtree(
                     // Vertical-align shift (B.7) — CHEAP, computed here per frame,
                     // NO layout (reads the cached `total_height`). Only a FIXED box
                     // has slack to distribute; auto modes hug content so the box
-                    // height tracks the text and vertical-align is a no-op (Figma
-                    // semantics). Clamp to >= 0 so overflowing text never shifts up.
+                    // height tracks the text and vertical-align is a no-op.
+                    // Clamp to >= 0 so overflowing text never shifts up.
                     // Use the EFFECTIVE box height (`eff.h`, modifier-aware) — the
                     // same height the cached layout keyed on — so centering tracks a
                     // live resize gesture instead of lagging on the committed `s.h`.
@@ -401,9 +421,9 @@ pub(super) fn paint_subtree(
                     // re-paints the cached paragraphs through a `drop_shadow_only`
                     // image-filter layer so the blurred + offset glyph silhouette
                     // lands UNDER the fill/stroke glyphs. LOD-gated like every
-                    // other drop shadow (`show_shadows`). Renders in fast-mode too —
+                    // other drop shadow (`shadows_visible`). Renders in fast-mode too —
                     // a cached tile must carry it (no flicker on motion).
-                    if pass.show_shadows {
+                    if shadows_visible {
                         paint_text_shadows(
                             canvas,
                             cached,
@@ -422,21 +442,21 @@ pub(super) fn paint_subtree(
             // straddles its outline, so clipping it to its own bounds would
             // halve it.
             // FAST-MODE (B1): stroke edge AA off while moving (matches the fill pass).
-            draw_shape_strokes(canvas, s, &eff, body_opacity, pass.flatten_gradients, !pass.fast_mode);
+            draw_shape_strokes(canvas, s, &eff, body_opacity, flatten_gradient, !pass.fast_mode);
         }
     }
 
     // Frame clip: pushed inside this node's matrix scope, so it rotates WITH
     // the frame and bounds the subtree (popped by the restore below).
     //
-    // C.3 (re-baseline, matrix §5 "clip Figma-correct: z promieniami/squircle"):
-    // route the clip through the SAME `geometry::silhouette` the fills use,
+    // C.3 (re-baseline, matrix §5 — clip through the shared silhouette, rounded
+    // + squircle corners): route the clip through the SAME `geometry::silhouette` the fills use,
     // instead of a bare `clip_rrect`/`clip_rect`. This fixes today's TS bug
     // where `ClipRegion` masks the child container with a SHARP rect
     // (`traits/ClipRegion.ts:25` is `rect(0,0,w,h)` — radii ignored), AND adds
     // squircle clipping that `clip_rrect` could never express (it has no
     // cornerSmoothing channel). The silhouette reads the gesture-effective
-    // `eff` (live size during a resize) and already applies the Figma per-edge
+    // `eff` (live size during a resize) and already applies the per-edge
     // corner clamp. For a radius-0 frame `silhouette` returns a plain rect path
     // — `clip_path` over a rect path is equivalent to `clip_rect`, so radius-0
     // clipping (the tile_paint golden's frame) stays binary-identical. AA on
@@ -494,7 +514,7 @@ pub(super) fn paint_subtree(
     // between the body and the inner shadow that the snapshot misses).
     // Renders in fast-mode too — a cached tile must carry its inner shadow.
     if intersects
-        && pass.show_shadows
+        && shadows_visible
         && !effect_cached
         && !is_backdrop
         && !matches!(s.kind, Kind::Slice)

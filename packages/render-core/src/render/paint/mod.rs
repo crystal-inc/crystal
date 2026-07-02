@@ -19,7 +19,7 @@
 //   This keeps a cached tile texture valid across pans (Chrome-cc model).
 //
 // TRANSFORM (parity matrix §1 / D10 — hierarchical composition):
-//   Transforms compose HIERARCHICALLY, Figma / PixiJS nested-container
+//   Transforms compose HIERARCHICALLY, PixiJS nested-container
 //   semantics (`absoluteTransform = parent × relative`). A shape's stored
 //   (x, y) is LOCAL — parent-relative, the UNROTATED top-left. Its node-local
 //   matrix is
@@ -69,9 +69,10 @@
 // in ARRAY order (bottom-to-top, matrix §2 "kolejność"; NOT PixiJS's grouping
 // by blend mode, a known gap this pass fixes), per-fill blend mode, fill
 // geometry from `geometry::silhouette` (rect/rrect/squircle/ellipse/path share
-// ONE outline source), node opacity, frame clipping, and the LOD solid-fills
-// flatten (matrix §14 — Rust computes the flag from `viewport.scale` against
-// the GENERATED `LOD_SOLID_FILLS` threshold; zero push channel from TS).
+// ONE outline source), node opacity, frame clipping, and the per-effect
+// device-size gradient flatten (a gradient collapses to a solid only when the
+// shape it fills is a near-dot on screen — `gradient_below_perceptible`,
+// computed per shape in the walk; NOT a global zoom flag).
 // Then the stroke pass (B.4, `render/strokes.rs`) — TS parity: BaseShape.
 // redraw draws fills then strokes, and children are separate display objects
 // added after, so the order is fills → strokes → children. A frame's own
@@ -144,12 +145,6 @@ struct PaintPass<'a> {
     /// its bake factor (full detail — the bake factor keeps every variant glyph
     /// above 1 px), so the skip stays scale-correct there too.
     factor: f32,
-    /// LOD solid-fills flag (matrix §14). Now HELD: derived once per frame in
-    /// `render()` from `LodFlags::solid_fills` (`scale < LOD_SOLID_FILLS` WITH
-    /// hysteresis) and threaded in, so a scale jittering at the threshold doesn't
-    /// flip gradients↔solid every frame. The threshold is the generated constant,
-    /// so TS and Rust can't drift. When set, gradients paint as their first stop.
-    flatten_gradients: bool,
     /// LOD shadows flag (HELD, same model — `LodFlags::show_shadows`,
     /// `scale >= LOD_SHADOWS` with hysteresis): drop/inner shadows are SKIPPED
     /// when off. Layer blur is NOT gated — it changes the shape's own appearance
@@ -213,9 +208,9 @@ struct PaintPass<'a> {
     /// `EmptyEffectSnapshotProvider`) falls through to the unchanged live path, so
     /// behavior is byte-identical when the cache is absent.
     effect_snapshots: &'a dyn EffectSnapshotProvider,
-    /// INTERACTION FAST-MODE (B1, Penpot `is_fast_mode()` parity). `true` ONLY
+    /// INTERACTION FAST-MODE (B1). `true` ONLY
     /// while a pan/zoom/drag is in flight; the tile raster then SKIPS the expensive
-    /// per-frame work that Penpot also skips during a gesture — drop + inner shadows
+    /// per-frame work skipped during a gesture — drop + inner shadows
     /// (the live image-filter chain), layer-blur `save_layer`s, and edge anti-
     /// aliasing on fills/strokes (threaded into `skia_paint`). Gradients stay (cheap),
     /// group-composition (opacity/blend) layers stay (correctness, not a perf-only
