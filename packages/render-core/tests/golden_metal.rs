@@ -479,7 +479,7 @@ mod metal_golden {
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// B.9: text STROKE via a stroked foreground paint (Penpot's technique, the
+    /// B.9: text STROKE via a stroked foreground paint (a stroked-foreground technique, the
     /// single v1 stroke per D15) AND a node-level drop shadow CAST BY THE GLYPHS.
     /// Proves both: glyphs carry a visible black outline around an amber fill, and
     /// a soft shadow sits behind the text node (the `paint_text_shadows` glyph-
@@ -649,7 +649,7 @@ mod metal_golden {
     /// 7c.1: the OBJECT-SNAPPING guide chrome — three red full-bleed snap lines
     /// (two vertical: an edge + a center, one horizontal edge) painted via the
     /// production `paint_chrome` at dpr 2 and compared against the committed
-    /// golden. Proves the snap-guide draw is Figma-red, 1px-per-dpr, and spans the
+    /// golden. Proves the snap-guide draw is the snap red, 1px-per-dpr, and spans the
     /// whole viewport at each guide's projected screen x/y.
     #[test]
     fn golden_chrome_snap_guides() {
@@ -852,7 +852,7 @@ mod metal_golden {
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// 7c.2: the LIVE-MEASUREMENT chrome — Figma-style red dimension lines from a
+    /// 7c.2: the LIVE-MEASUREMENT chrome — red dimension lines from a
     /// dragged box to its nearest sibling/parent edges, each with a red distance
     /// number at the midpoint + short perpendicular end-ticks. Renders three
     /// measurement segments (left sibling, top sibling, right parent edge) + their

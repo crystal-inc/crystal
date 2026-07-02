@@ -2,10 +2,8 @@
 // farthest-from-view eviction. Pure bookkeeping — the texture handle `T` is an
 // opaque marker here; the real GPU `Surface` per slot is wired in D.5.
 //
-// Model: Penpot `render-wasm/src/tiles.rs` (`TileTextureCache`).
-//
 // ATLAS vs PER-SLOT (architectural note):
-//   Penpot caches tiles in a single texture ATLAS — one big render target sliced
+//   An ATLAS design caches tiles in a single texture — one big render target sliced
 //   into tile-sized cells, so there is ONE GPU texture object to manage and bind.
 //   This spike deliberately uses PER-SLOT textures: each cached tile owns its own
 //   independent texture handle (N separate render targets). Per-slot trades the
@@ -15,7 +13,7 @@
 //   the path to fewer GPU objects / binds if this proves a bottleneck later.
 //
 // BYTE BUDGET (load-bearing):
-//   The budget is in BYTES, not a tile count. Penpot's "1024 tiles" ≈ 1 GiB of
+//   The budget is in BYTES, not a tile count. A fixed 1024-tile cache ≈ 1 GiB of
 //   VRAM is unacceptable for this product; we cap by bytes (256 MiB default = 256
 //   slots) and DERIVE the slot capacity = budget_bytes / TILE_BYTES. The pool's
 //   `byte_usage()` MUST NEVER exceed the budget — eviction runs BEFORE an insert
@@ -51,7 +49,7 @@ pub const TILE_BYTES: usize = 512 * 512 * 4;
 /// (`visible ∪ interest` working set) exceeded 128 tiles, so eviction shed tiles
 /// needed next frame → re-bake → re-evict (the measured 8% cache hit-rate / 98%
 /// Partial-frame thrash). 256 slots hold a retina screen's visible set + the
-/// fixed-margin interest ring with headroom; still FAR below Penpot's ~1 GiB, and ≤
+/// fixed-margin interest ring with headroom; still FAR below ~1 GiB, and ≤
 /// half the global cap so tiles can't starve text/image/instance pools.
 pub const TILE_POOL_BYTES: usize = 256 * 1024 * 1024;
 

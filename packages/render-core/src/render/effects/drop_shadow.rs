@@ -50,9 +50,9 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
                 if w <= 0.0 || h <= 0.0 {
                     return None; // negative spread swallowed the whole shape
                 }
-                // CSS box-shadow corner rule (Figma copied it): rounded
+                // CSS box-shadow corner rule: rounded
                 // corners grow by the spread, sharp corners stay sharp. The
-                // grown radii go through the normal Figma per-edge clamp
+                // grown radii go through the normal per-edge clamp
                 // inside `rounded_rect_path`, against the OUTSET box.
                 let radii = eff
                     .corner_radius
@@ -88,8 +88,8 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
         .filter(|s| s.visible && s.width > 0.0)
         .max_by(|a, b| a.width.total_cmp(&b.width))?;
     let base = silhouette(shape, eff)?;
-    // Spread thickens the ring by `spread` on each side (Figma research:
-    // stroke ring thickened by 2·spread).
+    // Spread thickens the ring by `spread` on each side (the ring is
+    // thickened by 2·spread).
     let ring_width = widest.width + 2.0 * spread;
     if ring_width <= 0.0 {
         return None;
@@ -166,7 +166,7 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
         paint.set_anti_alias(true);
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
         // Morphology (path-kind spread) runs FIRST, then the Gaussian — the
-        // CSS/Figma order (spread expands the silhouette the blur sees).
+        // CSS order (spread expands the silhouette the blur sees).
         let filter = if effect.radius > 0.0 {
             let sigma = shadow_sigma(effect.radius);
             image_filters::blur((sigma, sigma), None, morphology, None)

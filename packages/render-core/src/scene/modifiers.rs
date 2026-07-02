@@ -1,5 +1,5 @@
 // Per-id transform overlays applied on top of the committed `ShapesPool`
-// during a gesture (Penpot's `interactive_transform` model). Three orthogonal
+// during a gesture. Three orthogonal
 // overlays, all keyed by shape id:
 //
 //   * translation (`set_modifier`)  — drag: adds (tx, ty) to the effective x/y.

@@ -9,8 +9,8 @@ use crate::tiles::grid::{TILE_SIZE, Tile, TileRange};
 /// so re-tile at the now-current scale. Replaces the old 2× ZOOM_LADDER band gate
 /// (which left ANY sub-2× zoom permanently stretched — the "small zoom stays
 /// blurry forever" bug). The tiny dead-band keeps a pure pan (no zoom) from
-/// re-tiling. Penpot re-tiles at the EXACT scale (continuous `512/scale`); this is
-/// the same idea with a dead-band.
+/// re-tiling. A continuous exact-scale re-tile (`512/scale`) is the same idea
+/// without the dead-band.
 const RETILE_SCALE_EPS: f32 = 0.01;
 
 
@@ -30,8 +30,8 @@ const INTEREST_RING_TILES: i32 = 2;
 /// dpr 2 that is 5120 world units, so ONE tile's candidate set + DFS covers a
 /// huge slice of the scene → a multi-hundred-ms raster (the 40–470 ms spike).
 /// Clamping the BAKE scale to a floor so a tile never spans more than this many
-/// world units bounds the per-tile candidate count by construction (Penpot's
-/// world-anchored bounded coverage). The blit re-projects the bounded-coverage
+/// world units bounds the per-tile candidate count by construction
+/// (world-anchored bounded coverage). The blit re-projects the bounded-coverage
 /// baked tiles DOWN to the live (tinier) scale, so the screen is unchanged — just
 /// composited from finer-but-fewer-candidate tiles.
 ///
@@ -44,7 +44,7 @@ const INTEREST_RING_TILES: i32 = 2;
 /// `TILE_SIZE / (MAX_TILE_WORLD_SPAN · dpr)` = `512/(1048576·2) ≈ 0.00024×` at dpr 2,
 /// i.e. ~4000× zoom-out, so the clamp NEVER engages in any realistic session:
 /// `clamped_bake_scale` returns the live scale → every tile bakes at the LIVE scale
-/// (screen-anchored sizing, like Penpot's `512/scale`).
+/// (screen-anchored sizing, like `512/scale`).
 ///
 /// WHY (the "tiles disappearing" root cause): a tile baked at the clamped
 /// (higher-than-live) scale appears SHRUNK on screen, so covering the live screen
@@ -54,7 +54,7 @@ const INTEREST_RING_TILES: i32 = 2;
 /// LIVE scale keeps the visible count CONSTANT (~a screen's worth, ~16–40 tiles) at
 /// ANY zoom. The bigger world span does NOT raise TOTAL paint cost — the SAME shapes
 /// are painted, spread over fewer-but-larger tiles, and far-zoom LOD (8c.2 sub-pixel
-/// skip, Penpot's `MIN_VISIBLE_SIZE`) culls the tiny ones. The screen is always
+/// skip, a min-visible-size cull) culls the tiny ones. The screen is always
 /// tiled into ~16 budgetable bakes, so there is no single scene-spanning "monster
 /// tile" (the original B3 fear) — the work spreads + LOD-culls. The tiny residual
 /// floor (4000×) only guards a degenerate sub-pixel scale.
@@ -240,7 +240,7 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
     };
     // OVERSCAN interest ring — pre-bake a small margin BEYOND the screen so a pan /
     // zoom-out reveals ALREADY-BAKED content during the gesture instead of BLANK
-    // (Penpot's doc-space atlas covers a bit more than the viewport for exactly this).
+    // (a doc-space atlas would cover a bit more than the viewport for exactly this).
     //
     // FIXED MARGIN, NOT PROPORTIONAL (the live retina-thrash fix). The previous ring
     // was ~half the visible span EACH side → `interest` grew to ~2× the visible span

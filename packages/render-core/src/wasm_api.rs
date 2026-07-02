@@ -1,5 +1,5 @@
-// Emscripten-only WASM API. Exported to JS via #[no_mangle] extern "C" (Penpot
-// pattern; no wasm-bindgen). The WebGL context is created and registered on the JS
+// Emscripten-only WASM API. Exported to JS via #[no_mangle] extern "C" (no
+// wasm-bindgen). The WebGL context is created and registered on the JS
 // side (Module.GL.registerContext) — Rust does NOT create it.
 //
 // This is a THIN FFI SHIM. The render loop + scene mirror + tile machinery now

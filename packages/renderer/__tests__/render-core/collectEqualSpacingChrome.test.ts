@@ -42,7 +42,7 @@ describe('collectEqualSpacingChrome', () => {
     expect(labels).toHaveLength(1);
     expect(labels[0]!.text).toBe('60');
     // Equal-spacing markers read as ONE magenta set (segment + `=` + number) to
-    // distinguish them from plain red distance measurements (Figma fidelity).
+    // distinguish them from plain red distance measurements.
     expect(labels[0]!.color).toBe(MEASURE_MAGENTA);
     expect(labels[0]!.color).not.toBe(MEASURE_RED);
     expect(labels[0]!.x).toBe(70); // midpoint x

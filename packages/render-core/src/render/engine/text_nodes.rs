@@ -39,18 +39,18 @@ pub(super) fn layout_text_nodes(state: &mut RenderState) {
         }
         return;
     }
-    // VISIBLE-SET CULL (Penpot parity). Penpot's renderer shapes a text node only
-    // when a tile containing it paints — never all text every frame. Ours used to
+    // VISIBLE-SET CULL: shape a text node only when a tile containing it paints —
+    // never all text every frame. Ours used to
     // scan the WHOLE text bucket each frame (O(all text)): the profiler measured
     // 5000 scanned / 0 laid-out / 6.6 ms during a pure PAN — pure scan for nothing.
     // Now we lay out ONLY text whose tiles are (re)baked this frame: the ids the
     // grid placed in the INTEREST tile range (visible ∪ overscan ring — the same
     // range `bake_effect_leaves` bakes against), filtered to text. An off-screen
     // text node is not laid out (and its cache entry is dropped below) until it
-    // re-enters the ring — exactly Penpot's "shape it when its tile paints" model.
+    // re-enters the ring — exactly the "shape it when its tile paints" model.
     // The staleness key (version + effective box) is UNCHANGED; only the candidate
     // SET shrank from all-text to visible-text, so a re-entering node re-lays-out
-    // (a cache miss) exactly as Penpot re-shapes it on first paint.
+    // (a cache miss), re-shaped on first paint.
     //
     // The candidate query goes through WORLD space, not per bake-device tile. The
     // grid is indexed at `CANONICAL_INDEX_FACTOR` (scale-invariant), so a bake-scale
@@ -133,8 +133,8 @@ pub(super) fn layout_text_nodes(state: &mut RenderState) {
     crate::metrics::set_text_scanned(jobs.len() as u32);
 
     // Drop cache entries for text NOT visible this frame (off-screen or removed) —
-    // the cache now tracks the working set, re-laid-out on re-entry (Penpot parity:
-    // it never holds shaped text for shapes it isn't painting).
+    // the cache now tracks the working set, re-laid-out on re-entry (the cache
+    // never holds shaped text for shapes it isn't painting).
     state.text_layout.retain(|id, _| visible.contains(id));
 
     // Text nodes whose laid-out glyphs OVERFLOW their box (`total_height > box_h`) need

@@ -60,7 +60,7 @@ export function matchShortcutKey(e: KeyboardEvent, candidates: string[]): string
  * the corresponding `e.shiftKey`/`e.altKey` flag is already `false`, so a
  * held-state check (`isKey(e, 'shift')`) misses the release. Matching `e.key`
  * catches both edges so a gesture can recompute the instant the modifier
- * changes, without the pointer moving (Figma's snap-without-moving behavior).
+ * changes, without the pointer moving (the snap-without-moving behavior).
  */
 export function isModifierKeyEvent(e: KeyboardEvent): boolean {
   return e.key === 'Shift' || e.key === 'Alt' || e.key === 'Meta' || e.key === 'Control';

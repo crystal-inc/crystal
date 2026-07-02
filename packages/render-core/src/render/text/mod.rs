@@ -12,7 +12,7 @@
 //!     `paragraph.paint()` on the already-laid-out paragraphs (reusing cached
 //!     glyph blobs). It NEVER lays out. The tile clip discards off-tile parts.
 //!
-//! This is how Figma/Penpot stay fast: shaping is paid once, painting is paid
+//! This split is what keeps text fast: shaping is paid once, painting is paid
 //! per tile but is just a blob blit. Getting this split right is foundational —
 //! every later Part-B task builds on it.
 //!
@@ -182,7 +182,7 @@ pub struct CachedText {
     pub paragraphs: Vec<Paragraph>,
     /// STROKE paragraphs (the single v1 stroke). When the node carries a visible
     /// stroke, this is a SECOND laid-out set identical to `paragraphs` except each
-    /// run's `TextStyle` foreground is a stroked `SkPaint` (Penpot's technique).
+    /// run's `TextStyle` foreground is a stroked `SkPaint`.
     /// Laid out at the SAME box width so glyph positions match `paragraphs`
     /// exactly. The stroke width baked in is `width` for center and `2×width` for
     /// inside/outside (the doubled band is masked by the fill — see `paint_text`).

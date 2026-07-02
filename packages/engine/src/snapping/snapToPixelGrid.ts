@@ -6,7 +6,7 @@ export interface PixelGridSnapOptions {
   /** The user's pixel-grid preference (default ON at the call site). */
   enabled: boolean;
   /** Force snapping regardless of `enabled` — containers stay pixel-aligned
-   *  even when the preference is off (Figma behavior). */
+   *  even when the preference is off. */
   alwaysSnap: boolean;
 }
 

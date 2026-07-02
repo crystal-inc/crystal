@@ -2,8 +2,6 @@
 // scheduled tiles (D.2's `PendingTiles`) into per-frame work bounded by a time
 // budget. The actual tile painting is injected as a callback — D.5 plugs in the
 // real Skia raster.
-//
-// Model: Penpot `render-wasm/src/render.rs`.
 
 pub mod arrows;
 // PRODUCTION canvas-background pass (9b.5): page background color + dot grid +

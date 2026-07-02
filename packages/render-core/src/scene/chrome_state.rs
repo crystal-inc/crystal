@@ -171,7 +171,7 @@ pub struct ChromeMeasureLine {
     pub start_tick: bool,
     pub end_tick: bool,
     /// Equal-spacing affordance (7c.3): when set, the chrome pass draws a small
-    /// `=` marker at the segment midpoint (Figma's "distribute evenly" cue).
+    /// `=` marker at the segment midpoint (the "distribute evenly" cue).
     pub equal_mark: bool,
 }
 

@@ -6,8 +6,6 @@
 // already-cached tiles before uncached ones. This module is the pure scheduler
 // that decides WHICH tile to rasterize next — no GPU, no Skia.
 //
-// Model: Penpot `render-wasm/src/tiles.rs` (`TileSpiral`, `PendingTiles`).
-//
 // SPIRAL ORDER (load-bearing, documented + tested):
 //   `spiral_from(center)` emits tiles in NON-DECREASING Chebyshev distance
 //   `max(|dcol|, |drow|)` from `center`. Ring 0 is the center; ring `r` is the

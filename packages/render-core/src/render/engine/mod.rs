@@ -135,8 +135,8 @@ pub const MAX_IMAGE_UPLOADS_PER_FRAME: u32 = 3;
 /// How many consecutive stable `set_viewport` frames mark the gesture as SETTLED.
 /// At ~60 Hz this is ~33 ms of no scale movement — a continuous sweep moves every
 /// frame so it never reaches it (stays blit-only), but the moment the user pauses
-/// the re-tile starts almost immediately. Penpot re-tiles with NO debounce
-/// (gesture-end event); we approximate via this short motion-detect window — kept
+/// the re-tile starts almost immediately. A gesture-end event would re-tile with
+/// NO debounce; we approximate via this short motion-detect window — kept
 /// at 2 (not 1) so a 1-frame gap between wheel events doesn't trigger a premature
 /// re-tile mid-zoom. Lowered from 4 (~67 ms, the "delayed sharpening" the user saw).
 const SETTLE_FRAMES: u32 = 2;

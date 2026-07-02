@@ -20,7 +20,7 @@
 // CIRCLE (documented v2 choice — re-baseline class, no TS precedent): the
 // `circle` arrowhead exists in the engine model but TS never painted it
 // (matrix §11 known gap). v2 paints it as a FILLED circle of radius
-// `ARROWHEAD_LENGTH / 2` centered on the endpoint — the Figma-like reading
+// `ARROWHEAD_LENGTH / 2` centered on the endpoint — the natural reading
 // ("round" arrowheads are filled dots), not a stroked ring.
 
 use skia_safe::{Canvas, Paint, PaintStyle, PathBuilder};

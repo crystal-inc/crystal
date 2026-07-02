@@ -136,7 +136,7 @@ function mapCornerRadius(node: RawNode): ContractCornerRadius {
   return [tl, tr, br, bl]
 }
 
-/** Borders. The library emits Figma-shaped SOLID strokes + a single `strokeWeight`. */
+/** Borders. The library emits SOLID strokes + a single `strokeWeight`. */
 function mapStrokes(node: RawNode): ContractStroke[] {
   const weight = num(node.strokeWeight, 1)
   const strokes: ContractStroke[] = []

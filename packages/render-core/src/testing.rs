@@ -1051,7 +1051,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// a horizontal EDGE guide), painted via the production `paint_chrome` at dpr 2
 /// over a white background. EXPECT: three 1px-per-dpr red lines spanning the whole
 /// viewport — two vertical (at world x = 30 and x = 96), one horizontal (world y =
-/// 70) — proving the snap-guide draw is Figma-red, full-bleed, and projects through
+/// 70) — proving the snap-guide draw is the snap red, full-bleed, and projects through
 /// the SAME viewport mapping the content blit uses (no swim).
 pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
@@ -1488,7 +1488,7 @@ pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             label(16.0, 18.0, 100.0, 0.0, 0x555555FF, false, "Frame 1"),
             // Blue selected (selection accent).
             label(16.0, 42.0, 100.0, 0.0, 0x0D99FFFF, true, "Selected"),
-            // Purple component (Figma component accent `0x9747FF`).
+            // Purple component (the component accent `0x9747FF`).
             label(16.0, 66.0, 100.0, 0.0, 0x9747FFFF, false, "Component"),
             // Already-ellipsized (TS owns the truncation; this is the final text).
             label(16.0, 90.0, 80.0, 0.0, 0x555555FF, false, "Long fra…"),
@@ -1571,7 +1571,7 @@ pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_chrome(canvas, &chrome, &viewport, &fonts, false);
 }
 
-/// 7c.2: the LIVE-MEASUREMENT chrome — Figma-style red dimension lines from a
+/// 7c.2: the LIVE-MEASUREMENT chrome — red dimension lines from a
 /// dragged box to its nearest neighbors + parent edges, each with a red distance
 /// NUMBER at the segment midpoint and short perpendicular end-ticks. Builds a
 /// `ChromeState` with three `measure_lines` (gap to a left sibling, a top sibling,
@@ -2043,7 +2043,7 @@ pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
         fills: vec![Fill {
             visible: true,
             blend_mode: BlendMode::Normal,
-            opacity: 0.35, // translucent — required for the frost to show (Figma 1–99%)
+            opacity: 0.35, // translucent — required for the frost to show
             paint: PaintData::Solid { rgba: 0xFFFFFFFF },
         }],
         effects: vec![Effect {

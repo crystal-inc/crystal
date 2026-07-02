@@ -49,9 +49,8 @@ export interface GeometryConfig {
   primitive: 'rect' | 'ellipse' | 'polyline' | 'path' | 'none';
   /** This type's position/size are ALWAYS snapped to whole pixels on commit,
    *  even when the user's pixel-grid preference is off. Containers (frame,
-   *  section) set this so they stay pixel-aligned regardless of the toggle
-   *  (Figma behavior); leaf shapes leave it false and only snap when the
-   *  preference is enabled. */
+   *  section) set this so they stay pixel-aligned regardless of the toggle;
+   *  leaf shapes leave it false and only snap when the preference is enabled. */
   alwaysPixelSnaps: boolean;
 }
 

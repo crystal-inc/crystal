@@ -2,8 +2,8 @@ import type { Bounds } from '../geometry/types';
 import type { SnapTarget } from './types';
 
 /**
- * One live-measurement dimension segment (Figma-style): the gap between the
- * dragged box's edge and the nearest neighbor / parent edge on ONE side. PURE
+ * One live-measurement dimension segment: the gap between the dragged box's
+ * edge and the nearest neighbor / parent edge on ONE side. PURE
  * geometry in world space — the renderer projects + draws the red segment, the
  * end-ticks, and the distance number.
  *
@@ -106,8 +106,8 @@ export function computeMeasurements(
       // the box, else the parent's left edge if it encloses the box left side.
       // Skip candidates whose resulting gap is ≤ epsilon — a FLUSH neighbor
       // (gap 0) must not mask the real positive-gap measurement to a parent / next
-      // sibling out, nor emit a degenerate zero-length segment (Figma shows the
-      // real distance, not a zero to a flush neighbor).
+      // sibling out, nor emit a degenerate zero-length segment (the real
+      // distance is shown, not a zero to a flush neighbor).
       const leftCandidate = t.right <= m.left ? t.right : t.left <= m.left ? t.left : null;
       if (
         leftCandidate !== null &&

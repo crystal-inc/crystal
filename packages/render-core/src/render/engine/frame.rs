@@ -14,8 +14,7 @@ use super::text_nodes::layout_text_nodes;
 use super::tile_space::{bake_space_viewport, count_blank_visible, retile_needed, tile_on_screen, viewport_center_tile, visible_interest_rects};
 use super::tiles::{drop_tile, start_settle_retile};
 
-/// Per-frame node-batch granularity for the timeslice clock check (mirrors
-/// Penpot's `node_batch_threshold`).
+/// Per-frame node-batch granularity for the timeslice clock check.
 const NODE_BATCH: usize = 16;
 
 
@@ -52,8 +51,8 @@ const SCALE_STABLE_EPS: f32 = 0.005;
 /// to stop). The stale-scale blit upscales tiles baked at `bake_scale` to the live
 /// scale; a continuous zoom-in with re-tile gated only on settle stretches them
 /// UNBOUNDEDLY (measured up to 115×: the content is a blurry mush and a baked layer
-/// blur smears into a giant blob/circle). Capping the stretch here is Penpot's
-/// "keep re-tiling so the stretch stays small" — once the live scale runs past 2×
+/// blur smears into a giant blob/circle). Capping the stretch here keeps
+/// re-tiling so the stretch stays small — once the live scale runs past 2×
 /// the baked scale, re-tile to the current scale even during the gesture. The
 /// in-motion re-bake is fast-mode (no shadows/blur), which ALSO clears the blur
 /// blobs until the settle re-bake restores them sharp.
@@ -82,7 +81,7 @@ const FAST_MODE_VIEWPORT_SUSTAIN_FRAMES: u32 = 2;
 
 
 /// Dirty + drop cached textures of every text node whose run uses `family_alias`,
-/// so the next frame re-bakes with the real font (Penpot trap #9574). Mirrors
+/// so the next frame re-bakes with the real font. Mirrors
 /// `invalidate_stale_textures`: gather each affected node's painted world region,
 /// dirty its subtree grid tiles, then evict every cached tile texture (at any
 /// baked factor) whose footprint overlaps a region.
@@ -112,8 +111,8 @@ fn update_lod_flags(state: &mut RenderState) {
     // Instead a visible cached tile is KEPT (drawn at the old detail) and
     // `mark_tile_dirty`'d so the schedule re-bakes it IN PLACE this frame; the stale
     // pixels are overwritten, never blanked. An OFF-SCREEN tile is dropped
-    // immediately (re-bakes uncached when it scrolls back in — Penpot's "overwrite
-    // visible, drop off-screen").
+    // immediately (re-bakes uncached when it scrolls back in — the "overwrite
+    // visible, drop off-screen" rule).
     let vp = state.viewport;
     let cached: Vec<(Tile, f32)> = state
         .bake_factors
@@ -193,7 +192,7 @@ impl RenderState {
         // frame; it is drained AFTER paint (re-dirty + force Partial).
         state.deferred_bake_ids.clear();
 
-        // INTERACTION FAST-MODE (B1, Penpot `is_fast_mode()` + the flicker fix).
+        // INTERACTION FAST-MODE (B1 + the flicker fix).
         // Read + clear the per-frame motion latches the setters raised. TWO
         // channels, gated differently so blur/shadow stay put through small/brief
         // interactions and only drop on a real sustained sweep (the 64 `saveLayers`
@@ -277,7 +276,7 @@ impl RenderState {
             state.last_render_scale = state.viewport.scale;
         }
 
-        // EAGER ZOOM RE-TILING (Penpot model). During a continuous sweep the scale
+        // EAGER ZOOM RE-TILING. During a continuous sweep the scale
         // moves every frame so `render_settle_frames` stays 0 → blit-only (~9 ms/
         // frame). The MOMENT the user pauses (≥ SETTLE_FRAMES stable RENDER frames)
         // AND the baked tiles have drifted from the live scale (`retile_needed`, any
@@ -289,7 +288,7 @@ impl RenderState {
         // The settle is a `bake_scale` bump (`start_settle_retile`), NOT a grid
         // rebuild — the scale-invariant index is already correct at the new scale,
         // so only the visible tiles re-bake (O(visible)). Combined with the eager
-        // trigger this is Penpot's "immediate + progressive" sharpening, not a
+        // trigger this is the "immediate + progressive" sharpening, not a
         // debounced snap.
         // STRETCH BOUND (symmetric — finishes Stage-2's "constant tile count at any
         // zoom"). Force a re-tile mid-sweep once the live scale runs past

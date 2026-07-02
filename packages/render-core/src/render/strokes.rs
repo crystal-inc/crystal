@@ -3,7 +3,7 @@
 // uses (`render/geometry.rs`), in stroke-array order with the fill pass's
 // opacity/blend chain.
 //
-// PATTERN SOURCE — Penpot `render-wasm/src/render/strokes.rs`:
+// STROKE-ALIGNMENT MECHANICS:
 //   * CENTER:  plain `PaintStyle::Stroke` draw of the silhouette at `width`.
 //   * INSIDE:  stroke at 2× width, clipped to the silhouette
 //     (`ClipOp::Intersect`) — the outer half of the doubled band is clipped
@@ -13,9 +13,9 @@
 //     outside the outline. Rect-family shapes (plain rrect silhouette, no
 //     squircle smoothing) take a `draw_drrect(outer, inner)` fast path
 //     instead (no layer).
-//   DEVIATIONS from Penpot: no blur/sigma plumbing (effects are B.5), and
+//   NOT HANDLED HERE: no blur/sigma plumbing (effects are B.5), and
 //   dash intervals are NEVER derived from the doubled stroke width — see the
-//   dash note below. Penpot folds dashing into `stroke.to_paint`, which sees
+//   dash note below. Folding dashing into the stroke paint would make it see
 //   the doubled width.
 //
 // DASH (decision D7): intervals are arc length along the NOMINAL silhouette —
@@ -23,13 +23,13 @@
 // pattern's path. Skia's `dash_path_effect` dashes the contour BEFORE
 // stroking, so passing the nominal intervals unchanged with the doubled
 // inside/outside width keeps the rhythm identical across alignments (pinned
-// by the inside-vs-center pixel-compare test). Figma does NOT fit-normalize
-// the pattern to close the contour, so neither do we — a dash can straddle
+// by the inside-vs-center pixel-compare test). We do NOT fit-normalize
+// the pattern to close the contour — a dash can straddle
 // the path seam. The v2 wire carries NO per-stroke dash (today's product has
 // no user dashes); `DashPattern` is an INTERNAL parameter exercised by tests
 // and consumed by B.6's slice marker. Do not add it to the wire.
 //
-// OPEN PATHS (parity matrix §3; Penpot behaves the same): inside/outside on
+// OPEN PATHS (parity matrix §3): inside/outside on
 // an open contour degrade to CENTER — there is no interior to clip against
 // or erase. A `path` kind mixing closed and open sub-paths counts as closed
 // iff ALL sub-paths are closed (documented simplification).
@@ -41,10 +41,10 @@
 // shaft and with that stroke's paint (`render/arrows.rs` — the ArrowShape.ts
 // port; constants + direction + the documented `circle` choice live there).
 //
-// OUTSIDE CORNERS (Figma): a ROUNDED corner's outer radius grows by the
+// OUTSIDE CORNERS: a ROUNDED corner's outer radius grows by the
 // stroke width (`r + w`); a SHARP (r = 0) corner stays sharp. Unconditional
-// `r + w` would round the outer corners of sharp rects — diverging from both
-// Figma and our own layer route (whose default miter join keeps sharp
+// `r + w` would round the outer corners of sharp rects — diverging from our
+// own layer route (whose default miter join keeps sharp
 // corners sharp).
 
 use skia_safe::{
@@ -53,7 +53,7 @@ use skia_safe::{
 };
 
 use crate::render::arrows::draw_polyline_arrowheads;
-use crate::render::geometry::{clamp_radii_figma, rrect_with_radii, silhouette};
+use crate::render::geometry::{clamp_radii, rrect_with_radii, silhouette};
 use crate::render::paints::{skia_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::{ArrowheadKind, StrokePosition};
@@ -137,7 +137,7 @@ pub fn draw_shape_strokes_dashed(
         });
 
         // Open contours have no interior to clip/erase against — inside and
-        // outside degrade to center (matrix §3; Penpot same).
+        // outside degrade to center (matrix §3).
         let position = if closed {
             stroke.position
         } else {
@@ -232,7 +232,7 @@ fn draw_outside_layer(
 
 /// The outside fast path's (outer, inner) ring for rect-family shapes whose
 /// silhouette is a plain `RRect` (no squircle smoothing): inner = the
-/// silhouette rrect (same Figma clamp as `rounded_rect_path`), outer = the
+/// silhouette rrect (same per-edge clamp as `rounded_rect_path`), outer = the
 /// rect outset by `width` with rounded radii grown `r + width` and sharp
 /// (r = 0) corners kept sharp (see the module's OUTSIDE CORNERS note).
 /// `None` routes the caller to the layer fallback.
@@ -244,7 +244,7 @@ fn rect_family_rings(shape: &Shape, eff: &EffectiveLocal, width: f32) -> Option<
     if !rect_family || shape.corner_smoothing > 0.0 {
         return None;
     }
-    let radii = clamp_radii_figma(eff.w, eff.h, eff.corner_radius);
+    let radii = clamp_radii(eff.w, eff.h, eff.corner_radius);
     let inner = rrect_with_radii(Rect::from_wh(eff.w, eff.h), radii);
     let outer_radii = radii.map(|r| if r > 0.0 { r + width } else { 0.0 });
     let outer = rrect_with_radii(
@@ -437,7 +437,7 @@ mod tests {
     fn outside_stroke_on_rrect_grows_corner_radii_by_width() {
         // r=20, w=8 outside → drrect fast path. Left-edge band x ∈ [42, 50];
         // TL corner arc center sits at world (70, 70): inner radius 20,
-        // outer radius r + w = 28 (Figma growth).
+        // outer radius r + w = 28 (grown by the stroke width).
         let mut s = base_rect();
         s.corner_radius = [20.0; 4];
         s.strokes = vec![solid_stroke(RED, 8.0, StrokePosition::Outside)];

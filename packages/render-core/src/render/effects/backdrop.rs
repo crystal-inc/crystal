@@ -37,7 +37,7 @@ use super::shadow_sigma;
 // cache (there is nothing of the node in any tile), so it does not entangle the
 // tile pipeline — the same screen-space slot `blit_chrome` already occupies.
 //
-// σ = radius / 2 — the SAME Figma mapping the other blurs use (`shadow_sigma`).
+// σ = radius / 2 — the SAME mapping the other blurs use (`shadow_sigma`).
 //
 // v1 SIMPLIFICATIONS (stated honestly, per the design doc §5):
 //   * Backdrop nodes are assumed to be ON TOP of the content they frost (the
@@ -114,7 +114,7 @@ fn backdrop_world_matrix(pool: &ShapesPool, id: u32, modifiers: &Modifiers) -> O
 /// the fills use, so a rounded panel frosts a rounded region), `save_layer` with
 /// a backdrop blur image-filter (blurs the screen pixels inside the clip), then
 /// draw the node's own body (fills + strokes) over the blurred backdrop. The
-/// body MUST be translucent for the effect to show (Figma: fill opacity 1–99%).
+/// body MUST be translucent for the effect to show (fill opacity 1–99%).
 fn draw_one_backdrop(
     canvas: &Canvas,
     shape: &Shape,

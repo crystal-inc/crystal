@@ -155,12 +155,13 @@ pub(super) fn build_paragraph(
 /// with `is_fallback` / `is_emoji`); once registered they appear in the chain
 /// and missing glyphs resolve down it.
 ///
-/// TOTAL-MISS NOTE (Figma parity, D6 backlog — NOT implemented here): when even
+/// TOTAL-MISS NOTE (D6 backlog — NOT implemented here): when even
 /// the fallback chain has no glyph for a grapheme, Skia paints the matched face's
-/// `.notdef` (a tofu box). Figma draws NOTHING for a genuine total miss. Full
+/// `.notdef` (a tofu box). The desired behavior is to draw NOTHING for a genuine
+/// total miss. Full
 /// notdef-suppression needs a custom `FontCollection` fallback manager that
 /// reports "no coverage" instead of returning a tofu glyph; that is deferred to
-/// the D6 Figma-quality family. Accepted v1 behavior: a tofu box for a grapheme
+/// the D6 quality family. Accepted v1 behavior: a tofu box for a grapheme
 /// no registered font (bundled or fallback) covers.
 pub(super) fn span_to_text_style(fonts: &FontStore, span: &TextSpan) -> TextStyle {
     let mut style = TextStyle::new();
@@ -193,7 +194,7 @@ pub(super) fn span_to_text_style(fonts: &FontStore, span: &TextSpan) -> TextStyl
     // Line height (B.3). Skia's `set_height` is a MULTIPLIER of the font size,
     // so px / percent line heights are converted to a ratio. `Auto` keeps the
     // font's own metrics (no override). `set_half_leading(true)` centers the
-    // glyph band within the line box — matches Figma's centered leading and the
+    // glyph band within the line box — matches the
     // current PixiJS renderer's vertical centering.
     match span.line_height_unit {
         LineHeightUnit::Auto => {

@@ -8,7 +8,7 @@ export const FillSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('image'), assetId: z.string() }),
 ])
 
-/** A solid border. Vendor-neutral: CSS borders + Figma INSIDE strokes both map here. */
+/** A solid border. Vendor-neutral: CSS borders and inside-aligned strokes both map here. */
 export const StrokeSchema = z.object({ color: ColorSchema, weight: z.number().nonnegative() })
 
 /** A drop/inner shadow (CSS `box-shadow`). Blur radius + spread in px; offset in px. */
@@ -42,8 +42,8 @@ const BaseNode = z.object({
   strokes: z.array(StrokeSchema).optional(),
   effects: z.array(EffectSchema).optional(),
   cornerRadius: CornerRadiusSchema.default(0),
-  // Whether a container masks its children to its bounds (Figma `clipsContent`,
-  // derived by the extractor from the element's CSS `overflow` ≠ visible).
+  // Whether a container masks its children to its bounds (derived by the
+  // extractor from the element's CSS `overflow` ≠ visible).
   // Meaningful only on frames; the converter reads it to set `clipContent`.
   clipsContent: z.boolean().optional(),
 })

@@ -2,12 +2,10 @@
 // per node by the tile walk (`render/paint.rs`). Background blur is post-flip
 // (design doc C.6) — SILENTLY skipped at the paint site until its task lands.
 //
-// SIGMA (provenance — anti-Penpot warning): Figma's shadow/blur `radius` maps
-// to a Gaussian σ of **radius / 2** — Figma's own SVG export writes
-// `feGaussianBlur stdDeviation = radius / 2`. Penpot uses σ = 0.577·r + 0.5
-// (their hand-fitted approximation, render-wasm/src/render/shadows.rs) —
-// copying Penpot's shadow math FAILS our Figma-parity goldens. Do not "fix"
-// this to match Penpot.
+// SIGMA: a shadow/blur `radius` maps to a Gaussian σ of **radius / 2** — the
+// standard SVG mapping (`feGaussianBlur stdDeviation = radius / 2`). A
+// hand-fitted approximation such as σ = 0.577·r + 0.5 FAILS our shadow
+// goldens — do NOT "fix" the math to that.
 //
 // SHADOW DRAW APPROACH: each drop shadow paints the SPREAD-ADJUSTED silhouette
 // directly, filled with the effect color, with a Gaussian-blur IMAGE FILTER on
@@ -25,19 +23,19 @@
 // SPREAD (decision D3): GEOMETRIC outset for the rect/rrect/squircle/ellipse
 // families — the silhouette is rebuilt at (w + 2·spread, h + 2·spread) with
 // each corner radius GROWN by `r + spread` where r > 0 (the CSS box-shadow
-// rule, which Figma copied; a sharp r = 0 corner stays sharp). The ellipse
+// rule; a sharp r = 0 corner stays sharp). The ellipse
 // outset is "radius + spread" (a slightly-off true offset curve — conscious
-// approximation, matches Figma's own behavior closely enough for parity).
+// approximation, close enough that the difference doesn't show).
 // `image_filters::dilate` / `erode` is ONLY the `path`-kind fallback (no
 // closed-form offset exists for arbitrary beziers); a morphological dilate
 // produces BOXY corners, which is exactly why the rect family doesn't use it.
 //
 // STROKE-ONLY SHAPES (re-baseline vs TS — parity matrix §3): a shape with no
-// visible fill but visible strokes shadows its STROKE GEOMETRY (Figma is
-// "physically based" — the shadow is of what is painted). TS today wrongly
+// visible fill but visible strokes shadows its STROKE GEOMETRY (physically
+// based — the shadow is of what is painted). TS today wrongly
 // shadows the filled primitive / bbox (applyEffects.ts `drawShadowShape`'s
 // default arm). v1 SIMPLIFICATION: only the WIDEST visible stroke's ring is
-// shadowed (Figma composites every stroke's ring; the multi-stroke union is
+// shadowed (full fidelity would composite every stroke's ring; the multi-stroke union is
 // deferred), spread thickens the ring width by 2·spread, and arrowheads are
 // not part of the shadow geometry.
 //
@@ -49,19 +47,19 @@
 // they paint OVER fills, strokes, and a frame's children, in ARRAY order with
 // the LAST effect top-most. The paint walk mirrors both placements.
 //
-// INNER SHADOW (C.2 — the Figma SVG-filter chain): one image filter per
+// INNER SHADOW (C.2 — the SVG-filter chain): one image filter per
 // effect, applied to the B.1 SILHOUETTE drawn opaque:
 //   1. `drop_shadow_only(offset, σ, WHITE)` — blurred + offset copy of the
 //      source alpha (white is neutral; only its alpha is read downstream),
 //   2. `color_filter(blend(shadow_color, SrcOut))` — inverse-alpha tint:
 //      shadow_color × (1 − copy_alpha), the `feComposite arithmetic k2=-1
-//      k3=1` of Figma's own SVG export (verified 1:1 against Penpot
-//      render-wasm shadows.rs::get_inner_shadow_filter and react-native-skia),
+//      k3=1` of the standard SVG export (verified 1:1 against
+//      react-native-skia's inner-shadow filter),
 //   3. spread > 0 → `dilate(spread)` — grows the inverse → CHOKES the lit
 //      area (positive spread CONTRACTS the un-shadowed interior; on an rrect
 //      the lit corners tighten — the inverse of drop-shadow spread). Skia's
 //      dilate is a RECT structuring element (Chebyshev ball), accepted as the
-//      chain's native behavior. Negative spread is ignored (Penpot parity),
+//      chain's native behavior. Negative spread is ignored,
 //   4. `blend(SrcIn, None /* dst = source */, chain)` — clip to the source
 //      silhouette so nothing paints outside the shape.
 // The authored color alpha is HONORED (re-baseline: today's TS hardcodes
@@ -89,8 +87,8 @@ pub use drop_shadow::draw_drop_shadows;
 pub use inner_shadow::draw_inner_shadows;
 pub use reach::painted_outset;
 
-/// Figma's Gaussian σ for a shadow/blur `radius` (see the module SIGMA note —
-/// NOT Penpot's 0.577·r + 0.5).
+/// Gaussian σ for a shadow/blur `radius` (see the module SIGMA note —
+/// NOT the 0.577·r + 0.5 approximation).
 ///
 /// `#[inline]`: a one-multiply hot helper called per shadow / blur / backdrop —
 /// the `mod.rs → concern` split must add ZERO call overhead vs the pre-split

@@ -92,7 +92,7 @@ impl RenderState {
             // so the factor-only ghost-prune can't drop them and `blit_visible` composes
             // them under/over the new page (worst case: switching to an EMPTY page shows
             // the whole previous one). Drop the texture pool + its companion factor /
-            // content-version maps (Penpot's `remove_cached_tiles` on a scene rebuild);
+            // content-version maps (the cached-tile drop on a scene rebuild);
             // the grid is rebuilt below, so the new page bakes fresh from blank.
             self.textures.clear();
             self.bake_factors.clear();

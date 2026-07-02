@@ -937,7 +937,7 @@ fn visible_node_edit_during_zoom_never_blanks() {
 /// at the same zoom + dpr, the old page's cached tiles (same `(col,row)`, same bake
 /// factor → the factor-only ghost-prune can't drop them) still blit under/over the new
 /// page — worst case, switching to an EMPTY page shows the entire previous page. The
-/// fix clears the texture pool on BULK (Penpot's `remove_cached_tiles` discipline).
+/// fix clears the texture pool on BULK (the remove-cached-tiles discipline).
 #[test]
 fn bulk_reset_does_not_ghost_the_previous_scene() {
     let Some(mut state) = fresh_state() else {

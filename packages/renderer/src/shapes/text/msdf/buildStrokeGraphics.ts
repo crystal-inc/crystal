@@ -49,8 +49,8 @@ export interface ResolvedTextStroke {
    * Defaults to 'round'. Glyph outlines have very acute interior angles (the V
    * of 'y', diagonal→tail junctions, etc.); a 'miter' join shoots a long spike
    * into those notches (up to miterLimit) and fills them with stroke colour —
-   * the self-overlap pileup. 'round' keeps junctions clean. (A proper Figma-
-   * style fix renders the stroke as a filled offset region; round joins are the
+   * the self-overlap pileup. 'round' keeps junctions clean. (A proper fix
+   * renders the stroke as a filled offset region; round joins are the
    * cheap win that removes the worst artifact.)
    */
   join?: 'miter' | 'round' | 'bevel';

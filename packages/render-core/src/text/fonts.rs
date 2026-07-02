@@ -5,14 +5,14 @@ use skia_safe::{
 };
 use std::collections::HashSet;
 
-/// Per-font registration flags (mirrors Penpot's is_emoji/is_fallback bits).
+/// Per-font registration flags (is_emoji / is_fallback bits).
 #[derive(Default, Clone, Copy)]
 pub struct FontFlags {
     pub is_emoji: bool,
     pub is_fallback: bool,
 }
 
-/// The font registry. EMSCRIPTEN-SAFE PATTERN (Penpot render-wasm, PR #6050):
+/// The font registry. EMSCRIPTEN-SAFE PATTERN:
 /// `FontMgr::new()` is used ONLY to decode bytes into a `Typeface`
 /// (`new_from_data` works for that even on wasm, where building a font manager
 /// from system fonts is impossible and `set_asset_font_manager` is unreliable).
@@ -29,7 +29,7 @@ pub struct FontStore {
     fallback_aliases: Vec<String>,
     /// Every registered alias (drives `uses_family` + tile invalidation).
     aliases: HashSet<String>,
-    /// The single emoji alias, if registered (Penpot: one emoji font, all platforms).
+    /// The single emoji alias, if registered (one emoji font, all platforms).
     emoji_alias: Option<String>,
     /// The bundled Inter regular `Typeface`, kept decoded so single-line label
     /// measurement (`measure_label`, C.2) can build an `SkFont` directly without
