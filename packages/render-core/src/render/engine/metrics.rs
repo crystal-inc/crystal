@@ -174,6 +174,13 @@ impl RenderState {
         self.last_interacting_for_test
     }
 
+    /// TEST-ONLY: content hashes recomputed (memo misses) in the last frame's
+    /// staleness scan — the BLOK 3.3 gate observable. Not part of the FFI
+    /// surface — a native test helper, like `vram_report`.
+    pub fn content_hash_recomputes_for_test(&self) -> u32 {
+        self.content_hash_recomputes_last
+    }
+
     /// TEST-ONLY: read back the on-screen surface's pixels as tightly-packed
     /// unpremultiplied RGBA8888 (`surface_w × surface_h × 4` bytes). Used by the
     /// 8f.1 warm-up isolation test to prove the warm-up scratch never leaks onto

@@ -340,6 +340,19 @@ pub struct RenderState {
     /// node finally lays out, its tile range is re-dirtied. Pruned with the
     /// visible working set alongside `text_layout`.
     deferred_text_ids: std::collections::HashSet<u32>,
+    /// BLOK 3.3: CONTENT EPOCH — bumped by every scene-content mutation (delta
+    /// apply, presence modifier set/clean). The per-tile content-hash cache
+    /// below is valid only within one epoch: within it a tile's hash cannot
+    /// change, so the per-frame staleness scan recomputes each visible tile's
+    /// hash AT MOST ONCE per epoch instead of every frame (the old O(visible ×
+    /// nodes-per-tile) per-frame scan).
+    content_epoch: u64,
+    /// Per-tile content-hash memo for the CURRENT `content_epoch`:
+    /// `tile → (epoch, hash)`. Stale-epoch entries are overwritten lazily.
+    content_hash_cache: std::collections::HashMap<crate::tiles::grid::Tile, (u64, u64)>,
+    /// TEST-ONLY observability for the 3.3 gate: content hashes actually
+    /// recomputed (cache misses) during the LAST `count_content_staleness` run.
+    pub(super) content_hash_recomputes_last: u32,
     /// HELD LOD FLAGS (8c.1). Updated once per `render()` from the viewport scale
     /// WITH per-threshold hysteresis (`next_lod_flags`), so the paint walk + the
     /// chrome label pass read STABLE flags — a scale jittering at a threshold
@@ -512,6 +525,9 @@ impl RenderState {
             frame_counter: 0,
             deferred_bake_ids: Vec::new(),
             deferred_text_ids: std::collections::HashSet::new(),
+            content_epoch: 0,
+            content_hash_cache: std::collections::HashMap::new(),
+            content_hash_recomputes_last: 0,
             last_eviction: EvictionReport::default(),
             // Seed from the initial viewport with NO hysteresis (the first read),
             // so the first frame's tiles bake against the correct LOD — e.g. a

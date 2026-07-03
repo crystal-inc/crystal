@@ -64,22 +64,38 @@ pub(super) fn tile_content_hash(
 /// to the value stamped when it was baked — a mismatch is a tile blitting stale
 /// pixels (the drag-trail / "weird trails" signal). The visible count is the
 /// denominator, so the profiler can show e.g. "3 / 28 tiles stale". Read-only.
-pub(super) fn count_content_staleness(state: &RenderState) -> (u32, u32) {
+pub(super) fn count_content_staleness(state: &mut RenderState) -> (u32, u32) {
     let live = state.viewport;
+    let epoch = state.content_epoch;
     let mut stale = 0u32;
     let mut visible = 0u32;
+    let mut recomputes = 0u32;
     for (&tile, &bf) in &state.bake_factors {
         if !tile_on_screen(tile, bf, &live) {
             continue;
         }
         visible += 1;
         if let Some(&baked) = state.tile_content_versions.get(&tile) {
-            let current = tile_content_hash(&state.grid, &state.pool, &state.modifiers, tile, bf);
+            // BLOK 3.3: within one content epoch a tile's fingerprint cannot
+            // change — memoize it, so a pure pan/zoom (no deltas, no modifier
+            // writes) hashes each visible tile at most ONCE per epoch instead
+            // of every frame (the old per-frame O(visible × nodes-per-tile)).
+            let current = match state.content_hash_cache.get(&tile) {
+                Some(&(e, h)) if e == epoch => h,
+                _ => {
+                    recomputes += 1;
+                    let h =
+                        tile_content_hash(&state.grid, &state.pool, &state.modifiers, tile, bf);
+                    state.content_hash_cache.insert(tile, (epoch, h));
+                    h
+                }
+            };
             if baked != current {
                 stale += 1;
             }
         }
     }
+    state.content_hash_recomputes_last = recomputes;
     (stale, visible)
 }
 

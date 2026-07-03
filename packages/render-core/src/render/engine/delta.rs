@@ -72,6 +72,8 @@ impl RenderState {
     /// diagnostic (never per-call — a caller retry-looping the same rejected
     /// buffer must not spam the console; see `metrics::bump_delta_error_count`).
     pub fn apply_deltas(&mut self, buf: &[u8]) -> i32 {
+        // BLOK 3.3: any applied delta may change any tile's content fingerprint.
+        self.content_epoch = self.content_epoch.wrapping_add(1);
         // METRICS (8a.1): wall-clock the whole delta apply and accumulate the
         // microseconds into `FrameMetrics.delta_apply_us`. `Instant` is the
         // monotonic wall clock on both native and `wasm32-unknown-emscripten`
