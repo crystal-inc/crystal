@@ -97,11 +97,10 @@
 // PAINTED-REACH CULL (C.1 step 1b — the former KNOWN CULLING GAP, now
 // closed; arrowheads included): the per-tile AABB cull inflates each shape's
 // mapped body rect by `effects::painted_outset` (stroke outset + engine-
-// formula effect padding SUMMED, then max'd with arrowhead reach) — the SAME
-// function the
-// tile-INDEXING twin (`wasm_api::update_subtree_tiles`) uses, so a stroke
-// band / shadow / arrowhead overhang both schedules its tiles AND paints
-// into them.
+// filter write-extent SUMMED per side, then max'd with arrowhead reach) — the
+// SAME function the tile-INDEXING twin (`engine::tiles::update_subtree_tiles`)
+// uses, so a stroke band / shadow / arrowhead overhang both schedules its
+// tiles AND paints into them.
 
 use std::collections::HashSet;
 

@@ -6,7 +6,8 @@
 use skia_safe::{Canvas, Matrix, Paint, Rect};
 
 use crate::render::effects::{
-    draw_drop_shadows, draw_inner_shadows, is_backdrop_node, painted_outset, push_layer_blurs,
+    draw_drop_shadows, draw_inner_shadows, is_backdrop_node, painted_outset_per_side,
+    push_layer_blurs,
 };
 use crate::render::geometry::silhouette;
 use crate::render::images::draw_image;
@@ -158,21 +159,23 @@ pub(super) fn paint_subtree(
     let body_opacity = if needs_alpha_layer { 1.0 } else { next_opacity };
     let child_opacity = body_opacity;
 
-    // Whether THIS node's body draws: its world AABB (the local rect mapped
-    // through the composed matrix — rotation-exact), inflated by the shape's
-    // PAINTED reach (stroke outset + effect padding + arrowhead reach — the
-    // indexing twin uses the same `painted_outset`, see the module
-    // PAINTED-REACH CULL note), must intersect the tile.
+    // Whether THIS node's body draws: its world AABB (the per-side-inflated
+    // LOCAL rect mapped through the composed matrix — rotation-exact), must
+    // intersect the tile. The reach (stroke outset + filter write-extent +
+    // arrowhead — the indexing twin uses the same `painted_outset_per_side`,
+    // see the module PAINTED-REACH CULL note) is applied in LOCAL space.
     // A NON-clipping frame still recurses even if its own body misses the
     // tile — a child may land inside. Closed-interval overlap, NOT
     // `Rect::intersects` (which is false for empty rects): a horizontal
     // line/arrow legitimately has h = 0 (its transform box is the points'
     // bbox), and the tile-INDEXING twin (`world_to_tiles`) DOES schedule a
     // zero-extent AABB onto its tile — the cull must agree or the shape's
-    // stroke never paints. The outset is in local = world units (ancestor
-    // scale is 1 on the wire) and the reach is rotation-invariant (a uniform
-    // band), so inflating the mapped AABB is exact.
-    let reach = painted_outset(s);
+    // stroke never paints. The reach is PER-SIDE in LOCAL units (P3): a drop
+    // shadow's offset rides INSIDE the node's matrix scope (it rotates with
+    // the node), so the LOCAL rect is inflated per side BEFORE mapping to the
+    // world AABB — inflating the mapped AABB by local side reaches would be
+    // wrong under rotation.
+    let [reach_l, reach_t, reach_r, reach_b] = painted_outset_per_side(s);
     // Text can overflow its box DOWNWARD (content taller than the fixed height); cull
     // by the glyph extent (`total_height`) so an overflowing paragraph isn't pruned in
     // the tiles BELOW its box (→ the ragged bottom-cut). Non-text keeps the box height
@@ -183,9 +186,8 @@ pub(super) fn paint_subtree(
         eff.h
     };
     let aabb = world_matrix
-        .map_rect(Rect::from_wh(eff.w, cull_h))
-        .0
-        .with_outset((reach, reach));
+        .map_rect(Rect::new(-reach_l, -reach_t, eff.w + reach_r, cull_h + reach_b))
+        .0;
     let intersects = rects_touch(aabb, pass.tile_world);
 
     // SHADOW LOD (per-effect, device-size): drop/inner/text shadows paint when the

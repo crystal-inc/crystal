@@ -1,5 +1,5 @@
 use skia_safe::Surface;
-use crate::render::effects::painted_outset;
+use crate::render::effects::{painted_outset, painted_outset_per_side};
 use crate::render::text::text_extent_height;
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{Affine, local_affine};
@@ -166,7 +166,7 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
 /// gesture overlays (translation / box / corner) folded in per id via
 /// `Modifiers::effective_local` (a dragged/resized container carries its
 /// children — mirrors the paint walk's matrix). Each AABB is inflated by the
-/// shape's PAINTED reach (`painted_outset` — stroke outset + engine-formula
+/// shape's PAINTED reach (`painted_outset_per_side` — stroke outset + filter write-extent
 /// effect padding SUMMED, max'd with arrowhead reach, C.1 step 1b), the SAME
 /// function the
 /// paint cull uses, so a shadow/stroke/arrowhead overhang schedules its
@@ -220,9 +220,16 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
         } else {
             eff.h
         };
-        let aabb = world
-            .map_rect_aabb(eff.w, aabb_h)
-            .outset(painted_outset(shape));
+        // PER-SIDE REACH (P3): inflate the LOCAL rect per side (the shadow
+        // offset is local — it rotates with the node), THEN map to a world
+        // AABB. Matches the per-tile cull twin in `paint/walk.rs`.
+        let [reach_l, reach_t, reach_r, reach_b] = painted_outset_per_side(shape);
+        let aabb = world.map_rect_aabb_ltrb(
+            -reach_l,
+            -reach_t,
+            eff.w + reach_r,
+            aabb_h + reach_b,
+        );
 
         for &child in state.pool.children_of(id) {
             stack.push((child, world));
