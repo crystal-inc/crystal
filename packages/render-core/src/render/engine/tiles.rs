@@ -5,7 +5,7 @@ use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{Affine, local_affine};
 use crate::tiles::grid::{Bounds, Tile, bounds_overlap, tile_baked_world_rect, world_to_tiles};
 use super::{RenderState, RetainedTile};
-use super::tile_space::{clamped_bake_scale, tile_on_screen};
+use super::tile_space::{clamped_bake_scale, mark_bake_tile_dirty, tile_on_screen};
 
 /// Drop a tile's cached texture plus its companion bake-factor / content-version
 /// map entries — the lockstep triple every per-tile eviction performs. Returns the
@@ -107,8 +107,10 @@ pub(super) fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32
             // Visible → keep the texture (drawn stale) + re-bake in place. The grid
             // entry was dirtied by `update_subtree_tiles` already; marking it
             // explicitly is belt-and-suspenders so a tile whose only shape left the
-            // pool (no `update_subtree_tiles` re-dirty) still re-bakes here.
-            state.grid.mark_tile_dirty(tile);
+            // pool (no `update_subtree_tiles` re-dirty) still re-bakes here. `tile`
+            // is BAKE-space (keyed off `bake_factors`) — convert to canonical space
+            // before dirtying (see `mark_bake_tile_dirty`).
+            mark_bake_tile_dirty(&mut state.grid, tile, bf);
         } else {
             drop_tile(state, tile);
         }
@@ -190,8 +192,18 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
         return;
     };
 
+    // DEFENSE-IN-DEPTH (P0 #13): `apply_delta_v2`'s `would_create_parent_cycle`
+    // guard is the primary defense against a parent-link cycle ever entering
+    // the pool; `visited` is the backstop — without it, a self-parent or
+    // A→B→A cycle's `children_of` re-discovers the same id forever, growing
+    // this stack unbounded (mirrors `ShapesPool::remove`'s same fix). A
+    // legitimate subtree never revisits an id.
+    let mut visited: std::collections::HashSet<u32> = std::collections::HashSet::new();
     let mut stack: Vec<(u32, Affine)> = vec![(root, root_parent_affine)];
     while let Some((id, parent_affine)) = stack.pop() {
+        if !visited.insert(id) {
+            continue;
+        }
         let Some(shape) = state.pool.get(id) else {
             continue;
         };

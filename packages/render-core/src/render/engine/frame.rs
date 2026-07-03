@@ -3,7 +3,7 @@ use crate::render::paint::reset_save_layer_count;
 use crate::tiles::grid::Tile;
 use crate::tiles::pending::PendingTiles;
 use super::{FAST_MODE_IDLE_FRAMES, MAX_SAVE_LAYERS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME, RenderState, SETTLE_FRAMES};
-use super::assets::{decode_referenced_assets, upgrade_deferred_assets};
+use super::assets::{decode_referenced_assets, enforce_cpu_asset_budget, upgrade_deferred_assets, CPU_ASSET_BUDGET_BYTES};
 use super::compose::{paint_one_tile, time_compose_passes};
 use super::effect_bake::bake_effect_leaves;
 use super::evict::run_priority_eviction_if_over_target;
@@ -11,7 +11,7 @@ use super::providers::{DecodedAssets, EffectSnapshots, RenderedInstances, TextLa
 use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels, tile_content_hash};
 use super::text_nodes::layout_text_nodes;
-use super::tile_space::{bake_space_viewport, count_blank_visible, retile_needed, tile_on_screen, viewport_center_tile, visible_interest_rects};
+use super::tile_space::{bake_space_viewport, count_blank_visible, mark_bake_tile_dirty, retile_needed, tile_on_screen, viewport_center_tile, visible_interest_rects};
 use super::tiles::{drop_tile, start_settle_retile};
 
 /// Per-frame node-batch granularity for the timeslice clock check.
@@ -121,7 +121,9 @@ fn update_lod_flags(state: &mut RenderState) {
         .collect();
     for (tile, bf) in cached {
         if tile_on_screen(tile, bf, &vp) {
-            state.grid.mark_tile_dirty(tile); // re-bake in place; keep the texture
+            // `tile` is BAKE-space (keyed off `bake_factors`) — convert to canonical
+            // space before dirtying (see `mark_bake_tile_dirty`).
+            mark_bake_tile_dirty(&mut state.grid, tile, bf); // re-bake in place; keep the texture
         } else {
             drop_tile(state, tile);
         }
@@ -401,9 +403,12 @@ impl RenderState {
         // is what restores their crispness. Off-screen fast-mode tiles re-bake when
         // they scroll back into view.
         if state.was_interacting && !interacting {
+            // `visible` is derived from `bake_vp` (BAKE-space) — convert each tile
+            // to canonical space before dirtying (see `mark_bake_tile_dirty`).
+            let bake_factor = bake_vp.factor();
             for tile in visible.tiles() {
                 if state.textures.contains(tile) {
-                    state.grid.mark_tile_dirty(tile);
+                    mark_bake_tile_dirty(&mut state.grid, tile, bake_factor);
                 }
             }
         }
@@ -641,7 +646,16 @@ impl RenderState {
         // tiles so the next `render` pops to the real image. On web (on-thread) the
         // decode still costs time, but it lands AFTER the placeholder is on screen,
         // never blocking the frame the user just saw.
-        let upgraded_assets = upgrade_deferred_assets(state, &deferred_decodes);
+        let upgraded_assets =
+            upgrade_deferred_assets(state, &deferred_decodes, clock, frame_start_ms, budget_ms);
+
+        // FIX #17: cap the CPU-side decoded-raster cache AFTER the decode passes
+        // grew it (this frame's decodes are the only growth sites). Encoded-path
+        // rasters over budget shed LRU-oldest (they re-decode from `bytes` on the
+        // next need); RGBA-path rasters are never touched (the only pixel source —
+        // see `enforce_cpu_asset_budget`'s policy comment). Cheap when under
+        // budget: one O(assets) sum, no allocation.
+        enforce_cpu_asset_budget(&mut state.assets, state.frame_counter, CPU_ASSET_BUDGET_BYTES);
 
         // Prune `bake_factors` to the pool's live keys: the LRU may have evicted
         // textures during this frame's bakes, leaving stale stamps. Keep the two
@@ -844,6 +858,8 @@ mod frame_budget_tests {
     }
 
     #[test]
+    // The asserts pin a compile-time constant on purpose — the test IS the pin.
+    #[allow(clippy::assertions_on_constants)]
     fn decode_reserves_room_for_paint() {
         // Decode may use only a fraction of the frame, leaving the rest for paint so
         // a heavy upload batch can't starve the visible repaint.

@@ -3,7 +3,7 @@ use crate::render::eviction::{EvictPool, EvictionReport, WarmSet, compute_warm_s
 use crate::render::snapshot_cache::SnapshotKey;
 use crate::tiles::grid::Tile;
 use super::RenderState;
-use super::tile_space::{viewport_center_tile, visible_interest_rects};
+use super::tile_space::{tile_on_screen, viewport_center_tile, visible_interest_rects};
 use super::tiles::drop_tile;
 
 /// CROSS-POOL PRIORITY EVICTION ENTRY (phase 8b.2). Read total VRAM; if it is at
@@ -51,6 +51,29 @@ fn over_target_action(soft_target: usize, resource_bytes: usize, purgeable: usiz
 
 pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> EvictionReport {
     let soft_target = state.budget.soft_target_bytes();
+    let (_, resource_bytes, purgeable) = crate::metrics::read_vram(&state.ctx);
+
+    // THE CHEAP COMMON PATH: at or under the soft target on the RAW read → one
+    // resource-cache read, no sync, no eviction work. Every steady-state frame
+    // takes this exit.
+    if over_target_action(soft_target, resource_bytes, purgeable) == OverTargetAction::Nothing {
+        return EvictionReport::default();
+    }
+
+    // GPU-QUEUE DRAIN UNDER PRESSURE (the forced-eviction "line held" fix).
+    // In-flight (submitted-but-unfinished) command buffers PIN every texture they
+    // reference — including tiles/images this frame already DROPPED — so when the
+    // CPU runs ahead of the GPU (an unpaced burst of frames) the raw
+    // `resource_bytes` read is INFLATED by the whole in-flight set (measured:
+    // ~+0.3 MB/frame accumulating, purgeable = 0, resource COUNT climbing), and an
+    // eviction decided on it frees NOTHING until the GPU catches up — the line
+    // breaks in the exact frame it should hold. Draining the queue (flush +
+    // submit(SyncCpu)) releases the completed work's refs, so the re-read below is
+    // ground truth and the eviction that follows actually frees memory. The sync
+    // is paid ONLY on an over-target frame (never in steady state), and doubling
+    // as BACKPRESSURE there is desirable: under memory pressure a CPU that
+    // outruns the GPU is the pathology, not the goal.
+    state.ctx.flush_submit_and_sync_cpu();
     let (_, resource_bytes, purgeable) = crate::metrics::read_vram(&state.ctx);
 
     match over_target_action(soft_target, resource_bytes, purgeable) {
@@ -128,6 +151,9 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
             break;
         }
         match pool {
+            EvictPool::RetainedPrev => {
+                freed += evict_retained_prev(state, need - freed, &mut report);
+            }
             EvictPool::ColdTiles => {
                 freed += evict_cold_tiles(state, warm, need - freed, &mut report);
             }
@@ -149,11 +175,18 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
                 // LRU-oldest first; they re-bake on next reference (safe). When
                 // 8d.2a adds level-2 layers they share this same pool + slot.
                 let frame = state.frame_counter;
-                let (snap_freed, _) = state.snapshot_pool.evict_lru(
+                let (snap_freed, dropped) = state.snapshot_pool.evict_lru(
                     need - freed,
                     |key| matches!(key, SnapshotKey::Variant(_)),
                     frame,
                 );
+                // Observability parity with every other slot (the audit's missing
+                // piece): tally the dropped leaves + bump the eviction counter, so
+                // the slot's work shows up in `EvictionReport` and `frame_metrics`.
+                report.leaves += dropped;
+                for _ in 0..dropped {
+                    crate::metrics::bump_evictions();
+                }
                 freed += snap_freed;
             }
             EvictPool::NearStatics => {
@@ -165,6 +198,55 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
         }
     }
     report
+}
+
+
+/// (0) Evict RETAINED PREVIOUS-GENERATION tile snapshots (FIX #18) — the
+/// zoom-settle anti-blank under-layer. Runs FIRST (see `EvictPool::RetainedPrev`
+/// for the priority rationale): the layer is transient by construction (the
+/// per-frame coverage-drain empties it within frames), one generation stale, and
+/// its loss under pressure costs at most a momentary periphery blank during the
+/// settle — the cheapest bytes on the board. Off-screen entries shed before
+/// on-screen ones (an off-screen retained tile has NO visible cost at all; the
+/// coverage-drain would drop it this frame anyway).
+///
+/// Freed-bytes estimate: each snapshot's `w × h × 4`. Skia's copy-on-write means
+/// a snapshot whose live surface was NOT yet rewritten still SHARES the texture
+/// (dropping it frees ~nothing until the re-bake lands), so this can
+/// over-estimate — same estimate-then-correct contract as the rest of the pass
+/// (the next frame's ground-truth read corrects any drift).
+fn evict_retained_prev(
+    state: &mut RenderState,
+    need: usize,
+    report: &mut EvictionReport,
+) -> usize {
+    if state.retained_prev.is_empty() {
+        return 0;
+    }
+    let live = state.viewport;
+    let mut entries: Vec<(Tile, usize, bool)> = state
+        .retained_prev
+        .iter()
+        .map(|(&tile, rt)| {
+            let px = (rt.image.width() as usize) * (rt.image.height() as usize) * 4;
+            (tile, px, tile_on_screen(tile, rt.factor, &live))
+        })
+        .collect();
+    // Off-screen first (zero visible cost), on-screen after (momentary blank at
+    // the settle periphery — acceptable under genuine pressure). `false < true`.
+    entries.sort_by_key(|&(_, _, on_screen)| on_screen);
+
+    let mut freed = 0;
+    for (tile, px, _) in entries {
+        if freed >= need {
+            break;
+        }
+        state.retained_prev.remove(&tile);
+        freed += px;
+        report.retained += 1;
+        crate::metrics::bump_evictions();
+    }
+    freed
 }
 
 

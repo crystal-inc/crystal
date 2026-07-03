@@ -1,7 +1,10 @@
 // ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
 use crate::delta::generated_layout_v2::ZOOM_LADDER;
 use crate::render::Viewport;
-use crate::tiles::grid::{TILE_SIZE, Tile, TileRange};
+use crate::tiles::grid::{
+    tile_baked_world_rect, world_to_tiles, Tile, TileGrid, TileRange, CANONICAL_INDEX_FACTOR,
+    TILE_SIZE,
+};
 
 /// Relative-scale dead-band for "the baked tiles are stale enough to re-tile". The
 /// stale-scale blit STRETCHES tiles baked at `bake_scale` to the live scale; once
@@ -171,6 +174,33 @@ pub(super) fn tile_device_rect(tile: Tile, bake_factor: f32, vp: &Viewport) -> s
 }
 
 
+/// Dirty every CANONICAL tile a BAKE-space tile's world footprint overlaps.
+///
+/// CONTRACT: `grid.dirty` (drained by `take_dirty`) is CANONICAL-space — the
+/// schedule-rebuild in `frame.rs` re-reads each drained tile at
+/// `CANONICAL_INDEX_FACTOR`, projects it to world, then maps that world rect
+/// FORWARD to bake tiles at the live bake factor. A caller holding a BAKE-space
+/// tile (`invalidate_stale_textures`, `update_lod_flags`, the fast-mode settle
+/// falling edge — all keyed off `bake_factors`/the bake viewport) must go through
+/// the SAME projection in reverse before calling `TileGrid::mark_tile_dirty`
+/// directly, or the two spaces mix: at `bake_factor != CANONICAL_INDEX_FACTOR`
+/// the schedule reinterprets the mark and dirties an unrelated region (ref
+/// 00-podsumowanie-i-plan.md P0 #1). This is that reverse conversion, so all
+/// three call sites share one math path instead of three copies.
+///
+/// Covers the WHOLE bake tile's world rect, not just its center — the
+/// projection can straddle more than one canonical tile depending on the ratio
+/// between `bake_factor` and `CANONICAL_INDEX_FACTOR`; under-covering would
+/// reproduce the same bug in a subtler form. Over-covering by a tile is
+/// harmless (an extra re-bake, never a missed one).
+pub(super) fn mark_bake_tile_dirty(grid: &mut TileGrid, tile: Tile, bake_factor: f32) {
+    let world = tile_baked_world_rect(tile, bake_factor);
+    for ctile in world_to_tiles(&world, CANONICAL_INDEX_FACTOR, 1.0).tiles() {
+        grid.mark_tile_dirty(ctile);
+    }
+}
+
+
 /// The viewport center tile (drives spiral scheduling + farthest eviction).
 pub(super) fn viewport_center_tile(vp: &Viewport) -> Tile {
     let factor = vp.factor();
@@ -229,8 +259,19 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
     let min_col = (min_x / TILE_SIZE).floor() as i32;
     let min_row = (min_y / TILE_SIZE).floor() as i32;
     // Exclusive far edge: the last tile contains max - epsilon.
-    let max_col = ((max_x / TILE_SIZE).ceil() as i32 - 1).max(min_col);
-    let max_row = ((max_y / TILE_SIZE).ceil() as i32 - 1).max(min_row);
+    //
+    // `saturating_sub(1)`, NOT a raw `- 1` (P0 #15). An absurdly large but
+    // FINITE `scale`/pan/surface (the audit's "1e30" case — `set_viewport`
+    // rejects true NaN/inf, but a huge finite value still reaches here) can
+    // saturate `(max_x / TILE_SIZE).ceil() as i32` to EXACTLY `i32::MIN` (a
+    // huge finite negative float still saturates the float→int cast, same as
+    // an infinity would) — a raw `- 1` on that panics with "attempt to
+    // subtract with overflow" in every debug build (confirmed while writing
+    // the P0 #15 regression test). `saturating_sub` clamps at the i32 floor
+    // instead, so an extreme-but-finite viewport degrades to a tiny
+    // (possibly single-tile) range rather than crashing the render thread.
+    let max_col = ((max_x / TILE_SIZE).ceil() as i32).saturating_sub(1).max(min_col);
+    let max_row = ((max_y / TILE_SIZE).ceil() as i32).saturating_sub(1).max(min_row);
 
     let visible = TileRange {
         min_col,
@@ -255,11 +296,14 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
     // frames, which is what actually keeps zoom-out/pan from going blank.
     let ring_col = INTEREST_RING_TILES;
     let ring_row = INTEREST_RING_TILES;
+    // `saturating_add`/`saturating_sub` (P0 #15) — `min_col`/`max_col` can
+    // already sit at the i32 extremes for an absurd-but-finite viewport (see
+    // the guard above); a raw `±` would overflow the SAME way.
     let interest = TileRange {
-        min_col: min_col - ring_col,
-        min_row: min_row - ring_row,
-        max_col: max_col + ring_col,
-        max_row: max_row + ring_row,
+        min_col: min_col.saturating_sub(ring_col),
+        min_row: min_row.saturating_sub(ring_row),
+        max_col: max_col.saturating_add(ring_col),
+        max_row: max_row.saturating_add(ring_row),
     };
     (visible, interest)
 }
@@ -508,6 +552,75 @@ mod culling_tests {
         assert_eq!(super::count_blank_visible(&visible, |t| all.contains(&t)), 0);
         // None cached → all 6 blank.
         assert_eq!(super::count_blank_visible(&visible, |_| false), 6);
+    }
+
+    // ── P0 #15: `visible_interest_rects` never panics on an extreme viewport ──
+
+    /// A `Viewport` whose fields are individually finite but whose PRODUCTS
+    /// (`pan_dx = tx · scale · dpr`, etc.) saturate the tile-space float→i32
+    /// casts to the SAME extreme on both `min`/`max` sides — the exact
+    /// pre-fix repro (`scale = 1e30` panicked "attempt to subtract with
+    /// overflow" at this file's `max_col` line; the `INTEREST_RING_TILES`
+    /// expansion then panicked "attempt to add with overflow" one line later).
+    /// This function's OWN contract (post-fix) is narrow — NEVER PANIC — not
+    /// "always return a small range": bounding the input to something sane is
+    /// `RenderState::set_viewport`'s job (`MAX_SANE_SCALE` / `MAX_SANE_SURFACE_
+    /// PX`), exercised by `tests/viewport_finite_cap_metal.rs`. Calling this
+    /// pure function directly (as this unit test does) bypasses that gate on
+    /// purpose, to pin the narrower guarantee this file alone is responsible
+    /// for.
+    #[test]
+    fn visible_interest_rects_does_not_panic_on_an_extreme_finite_viewport() {
+        for v in [
+            // Absurd scale, nonzero pan (the audit's own "1e30" case).
+            Viewport { tx: 50.0, ty: 30.0, scale: 1.0e30, dpr: 1.0, surface_w: 256.0, surface_h: 256.0 },
+            Viewport { tx: 50.0, ty: 30.0, scale: -1.0e30, dpr: 1.0, surface_w: 256.0, surface_h: 256.0 },
+            // Absurd pan alone, with an otherwise-sane scale — the case a
+            // `scale`-only sanity gate at `set_viewport` can't catch; only
+            // this function's own saturating arithmetic protects it.
+            Viewport { tx: 1.0e30, ty: 30.0, scale: 1.0, dpr: 1.0, surface_w: 256.0, surface_h: 256.0 },
+            Viewport { tx: 30.0, ty: -1.0e30, scale: 1.0, dpr: 1.0, surface_w: 256.0, surface_h: 256.0 },
+            // Absurd surface size alone. UNLIKE the scale/pan cases above, this
+            // one does NOT stay small — `max_x = surface_w - pan_dx` inflates
+            // ONLY the max side, so `min_col`/`max_col` diverge instead of
+            // saturating together (a `TileRange` genuinely spanning ~2 BILLION
+            // tiles). No panic either way (that's this test's assertion) — but
+            // bounding SURFACE SIZE specifically is `set_viewport`'s
+            // `MAX_SANE_SURFACE_PX` gate, not this function's job.
+            Viewport { tx: 0.0, ty: 0.0, scale: 1.0, dpr: 1.0, surface_w: 1.0e30, surface_h: 256.0 },
+        ] {
+            // The call itself must not panic — that is this test's entire
+            // assertion (a `for` loop over a non-panicking call has nothing
+            // else to check without also asserting a stronger contract this
+            // function doesn't own — see the doc comment above).
+            let _ = visible_interest_rects(&v);
+        }
+    }
+
+    /// The narrower companion to the test above: for the two cases that DO
+    /// stay bounded by construction (scale-driven and pan-driven corruption,
+    /// where the SAME `pan_dx` shifts `min_x` and `max_x` together so they
+    /// saturate to the same i32 extreme), pin that the range is ALSO small —
+    /// not just non-panicking. Span is checked via `i64` subtraction (never
+    /// overflows for `i32` operands), never by calling `.tiles()` — actually
+    /// iterating a still-broken multi-billion-tile range would defeat the
+    /// point of a fast unit test.
+    #[test]
+    fn visible_interest_rects_stays_bounded_when_min_and_max_saturate_together() {
+        let span = |r: crate::tiles::grid::TileRange| {
+            (r.max_col as i64 - r.min_col as i64, r.max_row as i64 - r.min_row as i64)
+        };
+        const MAX_SANE_SPAN: i64 = 1_000_000;
+        for v in [
+            Viewport { tx: 50.0, ty: 30.0, scale: 1.0e30, dpr: 1.0, surface_w: 256.0, surface_h: 256.0 },
+            Viewport { tx: 1.0e30, ty: 30.0, scale: 1.0, dpr: 1.0, surface_w: 256.0, surface_h: 256.0 },
+        ] {
+            let (visible, interest) = visible_interest_rects(&v);
+            let (vw, vh) = span(visible);
+            let (iw, ih) = span(interest);
+            assert!(vw.abs() < MAX_SANE_SPAN && vh.abs() < MAX_SANE_SPAN, "visible span exploded: {visible:?}");
+            assert!(iw.abs() < MAX_SANE_SPAN && ih.abs() < MAX_SANE_SPAN, "interest span exploded: {interest:?}");
+        }
     }
 }
 

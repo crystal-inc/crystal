@@ -125,6 +125,95 @@ fn needs_mask(fit: ImageFit, corner_radius: [f32; 4]) -> bool {
     matches!(fit, ImageFit::Cover) || corner_radius.iter().any(|&r| r > 0.0)
 }
 
+/// The device-pixel footprint a node ACTUALLY paints its image at, honoring the
+/// fit mode (FIX #7 — fit-aware footprint, 8e.2). Sizing the upload from the raw
+/// node BOX under-resolves `cover`/`fill` in a box whose aspect doesn't match the
+/// source: `cover` scales the image up to COVER the box (the overflow is
+/// clipped, not absent), so the painted rect can be LARGER than the box in the
+/// axis that ISN'T dictating the scale — e.g. an 800×100 banner covered by a
+/// 1000×1000 source scales by the width (800/1000 = 0.8) to an 800×800 `dst`,
+/// not the box's own 800×100. Sizing the upload from the box's raw AABB there
+/// starves the actually-sampled 800-tall region down to a fraction of what's
+/// needed. Returns the `fit_dst` rect (the same rect `draw_image` paints)
+/// scaled to device pixels by `factor` (= scale × dpr).
+pub fn fit_device_footprint(
+    fit: ImageFit,
+    box_w: f32,
+    box_h: f32,
+    native_w: f32,
+    native_h: f32,
+    factor: f32,
+) -> (f32, f32) {
+    let dst = fit_dst(fit, box_w, box_h, native_w, native_h);
+    (dst.width() * factor, dst.height() * factor)
+}
+
+/// Per-asset device-footprint aggregate across every referencing VISIBLE node
+/// this frame (8e.1 gated mipmaps + 8e.2 footprint-downscale). Two SEPARATE
+/// rollups are kept from the same per-node footprints, because they answer two
+/// different questions:
+///   * `max_w`/`max_h` — the LARGEST footprint. Drives the UPLOAD SIZE (Lever
+///     1): the ONE shared texture must be large enough to stay sharp for the
+///     sharpest referencing use (a thumbnail sharing a hero's asset must not
+///     starve the hero's resolution).
+///   * `min_w`/`min_h` — the SMALLEST footprint. Drives the MIPMAP GATE (FIX
+///     #6): mipmaps should attach iff ANY referencing node downscales the
+///     asset — that reduces to "the per-axis MIN footprint is below native",
+///     NOT "the per-axis MAX footprint is below native" (the pre-fix bug).
+///
+///     Proof: `node_downscales_asset` per node is `dw < native_w || dh <
+///     native_h`. ORing that over every referencing node factors as
+///     `(OR_i dw_i < native_w) || (OR_i dh_i < native_h)` =
+///     `(min_i dw_i < native_w) || (min_i dh_i < native_h)` — EXACTLY
+///     `node_downscales_asset(min_w, min_h, native_w, native_h)`. So a shared
+///     hero (upscaled, no downscale) + thumbnail (downscaled) asset — the
+///     pre-fix MAX-based check pinned the decision at the hero's at/above-native
+///     footprint and never saw the thumbnail's downscale — now correctly mips
+///     via the MIN aggregate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AssetFootprint {
+    pub max_w: f32,
+    pub max_h: f32,
+    pub min_w: f32,
+    pub min_h: f32,
+}
+
+impl AssetFootprint {
+    /// A fresh aggregate with no node folded in yet. `max` starts at the
+    /// smallest possible value (0) so the first `accumulate` sets it; `min`
+    /// starts at +infinity so the first `accumulate` sets it too.
+    pub fn new() -> Self {
+        Self {
+            max_w: 0.0,
+            max_h: 0.0,
+            min_w: f32::INFINITY,
+            min_h: f32::INFINITY,
+        }
+    }
+
+    /// Fold one more referencing node's device footprint `(dw, dh)` into the
+    /// running MAX (sizing) and MIN (mip-gate) aggregates.
+    pub fn accumulate(&mut self, dw: f32, dh: f32) {
+        self.max_w = self.max_w.max(dw);
+        self.max_h = self.max_h.max(dh);
+        self.min_w = self.min_w.min(dw);
+        self.min_h = self.min_h.min(dh);
+    }
+
+    /// Whether the mip gate should fire for this asset against a
+    /// `(native_w, native_h)`-pixel source (FIX #6: the MIN-based "ANY node
+    /// downscales" check — see the struct doc for the proof).
+    pub fn wants_mipmaps(&self, native_w: f32, native_h: f32) -> bool {
+        node_downscales_asset(self.min_w, self.min_h, native_w, native_h)
+    }
+}
+
+impl Default for AssetFootprint {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The DOWNSCALE RULE for the gated-mipmap decision (8e.1): does a node whose
 /// on-screen draw size is `(device_w, device_h)` device pixels draw a
 /// `(native_w, native_h)`-pixel asset BELOW its native size in EITHER dimension?
@@ -659,26 +748,91 @@ mod tests {
     #[test]
     fn downscale_decision_mips_when_any_node_shrinks_below_native() {
         // The pure downscale rule (8e.1): an asset is mipmapped iff ANY referencing
-        // VISIBLE node draws it below its native pixel size. `asset_wants_mipmaps`
-        // ORs the per-node `node_downscales_asset` over the referencing footprints.
-        // A 100px-native asset drawn into a 200px device box does NOT downscale (it
-        // upscales → no mip needed); into an 80px device box it DOES.
+        // VISIBLE node draws it below its native pixel size. A 100px-native asset
+        // drawn into a 200px device box does NOT downscale (it upscales → no mip
+        // needed); into an 80px device box it DOES.
         let native = 100.0;
         assert!(!node_downscales_asset(200.0, 200.0, native, native), "upscale: no mip");
         assert!(node_downscales_asset(80.0, 80.0, native, native), "downscale: mip");
-        // Mixed footprints across nodes: one upscales, one downscales → mipmapped
-        // (prefer mip when ANY referencing visible node shrinks it).
-        let footprints = [(200.0f32, 200.0f32), (80.0, 80.0)];
-        let wants = footprints
-            .iter()
-            .any(|&(dw, dh)| node_downscales_asset(dw, dh, native, native));
-        assert!(wants, "any-node-downscales → mipmapped");
+
+        // Mixed footprints across nodes, run through the PRODUCTION aggregation
+        // (`AssetFootprint`) — NOT a hand-rolled `.any()` composed independently
+        // of the real code path. A test that composes its own aggregation can
+        // pass while the production aggregation (which used MAX, not MIN — FIX
+        // #6) computes something else entirely; routing through `AssetFootprint`
+        // is what actually exercises the bug/fix.
+        let mut mixed = AssetFootprint::new();
+        mixed.accumulate(200.0, 200.0); // one node upscales
+        mixed.accumulate(80.0, 80.0); // another downscales
+        assert!(mixed.wants_mipmaps(native, native), "any-node-downscales → mipmapped");
+
         // All upscale → no mip.
-        let all_up = [(200.0f32, 200.0f32), (150.0, 150.0)];
-        let none = all_up
-            .iter()
-            .any(|&(dw, dh)| node_downscales_asset(dw, dh, native, native));
-        assert!(!none, "all-upscale → not mipmapped");
+        let mut all_up = AssetFootprint::new();
+        all_up.accumulate(200.0, 200.0);
+        all_up.accumulate(150.0, 150.0);
+        assert!(!all_up.wants_mipmaps(native, native), "all-upscale → not mipmapped");
+    }
+
+    // ── FIX #6: mipmap gate must use MIN (ANY node downscales), not MAX ───────
+
+    #[test]
+    fn mip_gate_uses_min_footprint_so_any_downscaling_node_wins() {
+        // Shared asset: hero draws it upscaled (300 vs native 200 → no
+        // downscale), thumbnail draws it downscaled (40 vs native 200 →
+        // downscale). The mip gate must fire because ANY node downscales, even
+        // though the hero's SIZING footprint (MAX) stays at/above native.
+        let native = (200.0_f32, 200.0_f32);
+        let mut agg = AssetFootprint::new();
+        agg.accumulate(300.0, 300.0); // hero: upscale
+        agg.accumulate(40.0, 40.0); // thumbnail: downscale
+
+        assert_eq!(
+            (agg.max_w, agg.max_h),
+            (300.0, 300.0),
+            "the SIZING footprint stays the hero's larger (MAX) footprint"
+        );
+        assert!(
+            agg.wants_mipmaps(native.0, native.1),
+            "ANY node downscales (the thumbnail) → mipmapped"
+        );
+        // Pin the PRE-FIX bug: a MAX-based mip decision on this same aggregate
+        // would wrongly say "no mip" (the hero's footprint is at/above native).
+        assert!(
+            !node_downscales_asset(agg.max_w, agg.max_h, native.0, native.1),
+            "the old MAX-based decision is the wrong answer here — pins the bug this fix removes"
+        );
+    }
+
+    // ── FIX #7: fit-aware footprint must follow fit_dst, not the raw box ─────
+
+    #[test]
+    fn fit_device_footprint_uses_the_cover_dst_rect_not_the_raw_box() {
+        // An 800×100 banner box covered by a 1000×1000 native asset scales by
+        // the WIDTH (800/1000 = 0.8 — the axis that dictates cover's max-scale)
+        // to an 800×800 dst, NOT the box's own 800×100. The footprint used to
+        // size the upload must reflect the 800×800 dst (what's actually
+        // painted, even though only the center 100px-tall strip survives the
+        // clip) — sizing from the raw box would starve the height axis to a
+        // small fraction of what's sampled.
+        let (dw, dh) = fit_device_footprint(ImageFit::Cover, 800.0, 100.0, 1000.0, 1000.0, 1.0);
+        assert_eq!((dw, dh), (800.0, 800.0), "cover footprint follows the dictating edge");
+        assert_ne!((dw, dh), (800.0, 100.0), "must NOT equal the raw AABB box — the pre-fix bug");
+    }
+
+    #[test]
+    fn fit_device_footprint_applies_the_device_factor() {
+        // Same cover geometry, but at a 2× device factor (scale × dpr) — the
+        // dst rect scales linearly with it, same as the pre-fix AABB path did.
+        let (dw, dh) = fit_device_footprint(ImageFit::Cover, 800.0, 100.0, 1000.0, 1000.0, 2.0);
+        assert_eq!((dw, dh), (1600.0, 1600.0));
+    }
+
+    #[test]
+    fn fit_device_footprint_fill_matches_the_box_exactly() {
+        // `fill` maps exactly to the box regardless of native size — the
+        // AABB-based footprint was never wrong for this fit mode.
+        let (dw, dh) = fit_device_footprint(ImageFit::Fill, 200.0, 80.0, 500.0, 500.0, 1.0);
+        assert_eq!((dw, dh), (200.0, 80.0));
     }
 
     // ── (8e.2) upload-target downscale: texture sized to displayed footprint ──

@@ -50,7 +50,7 @@ use super::paint_data::{
 };
 use super::path_simplify::{compute_effective_areas, SIMPLIFY_MIN_VERTICES};
 use super::shape::{Kind, Shape};
-use super::shapes_pool::ShapesPool;
+use super::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 
 /// Header field offsets within the 12-byte header.
@@ -59,6 +59,41 @@ const HEADER_OFFSET_COUNT: usize = 6;
 const HEADER_OFFSET_FLAGS: usize = 10;
 
 /// Reader error — every way a delta buffer can fail validation.
+///
+/// FFI STATUS-CODE CONTRACT (render-core-audit P0 #19): `RenderState::apply_deltas`
+/// (and the `apply_deltas` wasm export it backs) surfaces this enum across the FFI
+/// boundary as a plain `i32` — `0` on success, a NEGATIVE code identifying the
+/// variant on failure. The mapping is FIXED (never renumber an existing variant;
+/// append new variants at the end with the next negative number) because the TS
+/// side (`packages/renderer/src/render-core/`) hand-mirrors it for logging:
+///
+/// | Variant                | Code |
+/// |-------------------------|------|
+/// | `Magic`                 |  -1  |
+/// | `Version(u16)`          |  -2  |
+/// | `UnknownOp(u8)`         |  -3  |
+/// | `UnknownKind(u8)`       |  -4  |
+/// | `Truncated`             |  -5  |
+/// | `BadReorder`            |  -6  |
+/// | `BodyLenMismatch`       |  -7  |
+/// | `ParentCycle`           |  -8  |
+///
+/// See `DeltaError::code()` below for the canonical (only) place this mapping is
+/// materialized in Rust, and `wasm_api::apply_deltas`'s doc comment for the wire
+/// contract (incl. the reserved uninitialized-core sentinel).
+///
+/// PARTIAL-APPLY CONTRACT: a body-level failure (any variant except `Magic` /
+/// `Version`, which fail before touching the pool) can leave the buffer's
+/// records BEFORE the failing one already applied to the `ShapesPool` — see
+/// `apply_delta_v2`'s doc comment. `RenderState::apply_deltas_inner` does NOT
+/// re-index the tile grid in that case (the early-return keeps the grid at its
+/// pre-call state), so the pool and the grid can disagree. **The only legal next
+/// delta after a negative status is a BULK buffer** (`serializeBulk` on the TS
+/// side) — it unconditionally clears + rebuilds both the pool and the grid from
+/// scratch, so a partial apply is never something callers need to reconcile
+/// field-by-field. This crate does not attempt transactional (all-or-nothing)
+/// apply — see the audit doc's reframe for why a resync-on-error protocol was
+/// chosen instead.
 #[derive(Debug, PartialEq)]
 pub enum DeltaError {
     /// Magic bytes did not match `DELTA_MAGIC_LE`.
@@ -79,6 +114,51 @@ pub enum DeltaError {
     BadReorder,
     /// A record's declared `bodyLen` disagreed with the actually-parsed length.
     BodyLenMismatch,
+    /// An UPSERT's `parent` would close a parent-link cycle (self-parent, or a
+    /// multi-hop loop back to the shape's own id) against the pool's CURRENT
+    /// state — checked at the wire boundary (P0 #13) so a malformed/adversarial
+    /// buffer can never construct a cycle in the first place. The tree-walking
+    /// consumers downstream (`ShapesPool::remove`, the tile re-indexer, the
+    /// paint walk, …) keep their own hop-cap/visited-set guards as
+    /// defense-in-depth, but THIS check is the primary line of defense.
+    ParentCycle,
+}
+
+impl DeltaError {
+    /// The stable negative FFI status code for this variant — see the mapping
+    /// table on the enum's doc comment. `0` is reserved for success (never
+    /// returned here); every variant maps to a NEGATIVE `i32`, one-to-one, and
+    /// the mapping never changes for an existing variant once shipped (the wasm
+    /// ABI + the TS mirror both pin these numbers).
+    pub fn code(&self) -> i32 {
+        match self {
+            DeltaError::Magic => -1,
+            DeltaError::Version(_) => -2,
+            DeltaError::UnknownOp(_) => -3,
+            DeltaError::UnknownKind(_) => -4,
+            DeltaError::Truncated => -5,
+            DeltaError::BadReorder => -6,
+            DeltaError::BodyLenMismatch => -7,
+            DeltaError::ParentCycle => -8,
+        }
+    }
+
+    /// Stable lowercase-free variant name for the one-shot Rust-side diagnostic
+    /// log (`RenderState::apply_deltas`) — mirrors `Debug` for the no-payload
+    /// variants and folds in the payload for the two that carry one, so the log
+    /// line is self-contained without needing `{:?}` on the whole enum.
+    pub fn name(&self) -> String {
+        match self {
+            DeltaError::Magic => "Magic".to_string(),
+            DeltaError::Version(v) => format!("Version({v})"),
+            DeltaError::UnknownOp(b) => format!("UnknownOp({b})"),
+            DeltaError::UnknownKind(b) => format!("UnknownKind({b})"),
+            DeltaError::Truncated => "Truncated".to_string(),
+            DeltaError::BadReorder => "BadReorder".to_string(),
+            DeltaError::BodyLenMismatch => "BodyLenMismatch".to_string(),
+            DeltaError::ParentCycle => "ParentCycle".to_string(),
+        }
+    }
 }
 
 /// What a successfully applied delta touched.
@@ -404,12 +484,19 @@ fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
     let end = c.end;
 
     // Bounds-checked unaligned LE reads relative to the section, validated
-    // against the cursor's `end`. A read past `end` is `Truncated`.
+    // against the cursor's `end`. A read past `end` is `Truncated` — and so is
+    // an `off + n` that would OVERFLOW `usize` (P0 #12): on wasm32 (32-bit
+    // `usize`) a malformed/adversarial `byteLen` near `u32::MAX` can wrap
+    // `off + n` around to a small value, defeating a plain `>` comparison and
+    // driving a later raw slice (`&buf[blob_off..blob_off + len]`) to a
+    // `start > end` panic that aborts the whole WASM module instead of
+    // returning `Err`. `checked_add` makes an overflow itself `Truncated`,
+    // matching the same fail-fast contract `Cursor::take` gets for free from
+    // its subtraction-first check (`end - pos < n`).
     let need = |off: usize, n: usize| -> Result<(), DeltaError> {
-        if off + n > end {
-            Err(DeltaError::Truncated)
-        } else {
-            Ok(())
+        match off.checked_add(n) {
+            Some(sum) if sum <= end => Ok(()),
+            _ => Err(DeltaError::Truncated),
         }
     };
 
@@ -695,6 +782,17 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
         match op {
             OP_UPSERT => {
                 let shape = parse_upsert(buf, body_off, body_end)?;
+                // WIRE-BOUNDARY CYCLE GUARD (P0 #13, primary defense): reject a
+                // parent link that would close a cycle — self-parent, or a
+                // multi-hop loop — BEFORE it ever lands in the pool. Checked
+                // against the pool's state as it stands right now, which is why
+                // this also catches a cycle assembled across TWO buffers (buffer
+                // 1 upserts A→B as a forward reference, buffer 2 later upserts
+                // B→A: by the time B's UPSERT is validated, A is already in the
+                // pool with parent B, so walking up from B reaches A's id).
+                if shape.parent != ROOT_PARENT && pool.would_create_parent_cycle(shape.id, shape.parent) {
+                    return Err(DeltaError::ParentCycle);
+                }
                 applied.upserted.push(shape.id);
                 pool.upsert(shape);
             }

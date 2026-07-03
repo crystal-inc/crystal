@@ -59,6 +59,47 @@ struct BoxOverride {
     rotation: f32,
 }
 
+/// Maximum world-unit MAGNITUDE a box-override's `w`/`h` may carry (P0 #14).
+/// `set_box` is the layer directly behind the raw FFI entry point
+/// (`set_modifier_box`) with no upstream validation — a corrupted/fuzzed
+/// gesture value (the audit's worked example: ~1e9 world units) becomes a
+/// `TileRange` the tile indexer must fully iterate: `update_subtree_tiles`
+/// derives a shape's tiles via `world_to_tiles` at `CANONICAL_INDEX_FACTOR`
+/// (1.0), where world span == device span, so a 1e9 box covers
+/// ~(1e9 / TILE_SIZE)² ≈ 4e12 tiles — each a `HashMap`/`HashSet` insert, not a
+/// scalar op — wedging the render thread indefinitely (confirmed:
+/// `docs/render-core-audit/02-modifiers-presence.md`, finding #4 / P0 #2).
+///
+/// CLAMPED, not rejected: a real resize/rotate/scale gesture never approaches
+/// this span, and a box legitimately this large would land almost entirely
+/// outside `visible ∪ interest` at any sane zoom anyway — nothing bakes or
+/// shows that far out, so clamping its magnitude changes nothing a user could
+/// see; it just bounds the tile-grid work to a knowable ceiling. Worst case
+/// (`w == h == cap`) is `(MAX_MODIFIER_BOX_SPAN / TILE_SIZE)²` ≈ 16,384 tiles —
+/// fast, allocation-cheap, and still generous (128 tiles ≈ 65k world units per
+/// edge — far past anything a real node reaches).
+pub const MAX_MODIFIER_BOX_SPAN: f32 = 65_536.0;
+
+/// Clamp `v`'s MAGNITUDE to `MAX_MODIFIER_BOX_SPAN`, preserving sign — a
+/// negative `w`/`h` is a legitimate flip (mirrors the base shape's own
+/// negative-dimension flip support), not garbage, so this bounds size without
+/// forcing non-negativity. NaN is sanitized to `0.0` FIRST, explicitly:
+/// `f32::clamp(self, min, max)` only panics on a bad MIN/MAX (ours are fixed,
+/// valid constants, so that's moot here) — a NaN `self` passes straight
+/// through unclamped (documented: "clamp returns NaN if the input is NaN"),
+/// which would leave a NaN box override live downstream. The explicit
+/// pre-check makes that sanitizing step visible instead of relying on
+/// `max`/`min`'s NaN-argument-picks-the-other-side behavior to do it
+/// implicitly (which is what clippy's `manual_clamp` lint flags — this IS the
+/// two-arg-clamp shape it wants, plus the one extra case `clamp` alone can't
+/// cover).
+fn clamp_span(v: f32) -> f32 {
+    if v.is_nan() {
+        return 0.0;
+    }
+    v.clamp(-MAX_MODIFIER_BOX_SPAN, MAX_MODIFIER_BOX_SPAN)
+}
+
 /// Gesture overlays keyed by shape id. All maps empty == no active gesture.
 #[derive(Default)]
 pub struct Modifiers {
@@ -79,9 +120,14 @@ impl Modifiers {
 
     /// Record a full-box override for `id` (resize / rotate / scale gesture).
     /// Replaces the shape's x/y/w/h/rotation in `effective_local`; an active
-    /// translation overlay still adds on top. Last-write-wins.
+    /// translation overlay still adds on top. Last-write-wins. `w`/`h` are
+    /// magnitude-clamped to `MAX_MODIFIER_BOX_SPAN` (P0 #14) — see its doc for
+    /// why this is a clamp, not a rejection.
     pub fn set_box(&mut self, id: u32, x: f32, y: f32, w: f32, h: f32, rotation: f32) {
-        self.boxes.insert(id, BoxOverride { x, y, w, h, rotation });
+        self.boxes.insert(
+            id,
+            BoxOverride { x, y, w: clamp_span(w), h: clamp_span(h), rotation },
+        );
     }
 
     /// Record a corner-radius override for `id` (`[tl, tr, br, bl]`).
@@ -269,6 +315,54 @@ mod tests {
         let mut cleaned = mods.clean();
         cleaned.sort_unstable();
         assert_eq!(cleaned, vec![2, 7]);
+    }
+
+    // ── P0 #14: box-override span cap ────────────────────────────────────
+
+    #[test]
+    fn set_box_clamps_giant_dimensions_to_the_span_cap() {
+        // The audit's worked example (~1e9 world units) must land at the cap,
+        // not pass through raw — this is what keeps `update_subtree_tiles`'s
+        // derived `TileRange` bounded.
+        let mut mods = Modifiers::new();
+        mods.set_box(7, 0.0, 0.0, 1_000_000_000.0, 1_000_000_000.0, 0.0);
+        let eff = mods.effective_local(&base_shape(7));
+        assert_eq!(eff.w, MAX_MODIFIER_BOX_SPAN);
+        assert_eq!(eff.h, MAX_MODIFIER_BOX_SPAN);
+    }
+
+    #[test]
+    fn set_box_clamps_giant_negative_dimensions_preserving_sign() {
+        // A negative w/h is a legitimate flip (mirrors the base shape's own
+        // flip support) — the clamp must bound MAGNITUDE, not force a sign.
+        let mut mods = Modifiers::new();
+        mods.set_box(7, 0.0, 0.0, -1_000_000_000.0, -1_000_000_000.0, 0.0);
+        let eff = mods.effective_local(&base_shape(7));
+        assert_eq!(eff.w, -MAX_MODIFIER_BOX_SPAN);
+        assert_eq!(eff.h, -MAX_MODIFIER_BOX_SPAN);
+    }
+
+    #[test]
+    fn set_box_leaves_ordinary_dimensions_untouched() {
+        // Any real resize/rotate/scale gesture is nowhere near the cap — the
+        // clamp must be a no-op for legitimate values (byte-identical to the
+        // pre-guard behavior pinned by `set_box_overrides_geometry_and_rotation`).
+        let mut mods = Modifiers::new();
+        mods.set_box(7, 100.0, 110.0, 200.0, 220.0, 45.0);
+        let eff = mods.effective_local(&base_shape(7));
+        assert_eq!((eff.w, eff.h), (200.0, 220.0));
+    }
+
+    #[test]
+    fn set_box_clamps_nan_dimensions_to_a_finite_bound_without_panicking() {
+        // A NaN w/h must never reach `f32::clamp` downstream (chrome's P0 #16
+        // panics exactly this way) — `clamp_span`'s max/min composition must
+        // saturate NaN to a finite value instead of propagating it.
+        let mut mods = Modifiers::new();
+        mods.set_box(7, 0.0, 0.0, f32::NAN, f32::NAN, 0.0);
+        let eff = mods.effective_local(&base_shape(7));
+        assert!(eff.w.is_finite(), "w must not stay NaN, got {}", eff.w);
+        assert!(eff.h.is_finite(), "h must not stay NaN, got {}", eff.h);
     }
 
     #[test]

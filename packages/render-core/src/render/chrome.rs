@@ -1021,4 +1021,88 @@ mod tests {
             }
         }
     }
+
+    // ── P0 #16 (docs/render-core-audit/14-testing-goldens.md): a corner-handle
+    // box with a negative (or NaN) `w`/`h` used to panic HERE — `max_radius =
+    // b.w.min(b.h) * 0.5` goes negative/NaN, and the immediately following
+    // `radii[i].clamp(0.0, max_radius)` panics (`f32::clamp` unconditionally
+    // `assert!(min <= max)`, every build profile including wasm). The fix
+    // lives at the WIRE-DECODE boundary (`scene/chrome_state.rs::read_box`,
+    // ONE shared path every `ChromeBox` goes through), not here — these tests
+    // drive the REAL entry point (`decode_chrome` on a hand-built wire buffer)
+    // rather than hand-constructing a `ChromeState` directly, so they exercise
+    // the actual fix instead of a downstream symptom.
+
+    /// A minimal chrome wire buffer: header + exactly one corner-handle record
+    /// (box 10,20, `w`×`h`, rotation 0, radius 4 on TL only), no other records.
+    fn corner_handle_wire_buffer(w: f32, h: f32) -> Vec<u8> {
+        use crate::delta::generated_layout_v2::{
+            CHROME_CORNER_HANDLE_OFFSET_H, CHROME_CORNER_HANDLE_OFFSET_R0,
+            CHROME_CORNER_HANDLE_OFFSET_W, CHROME_CORNER_HANDLE_OFFSET_X,
+            CHROME_CORNER_HANDLE_OFFSET_Y, CHROME_CORNER_HANDLE_RECORD_SIZE,
+            CHROME_HEADER_OFFSET_CORNERHANDLECOUNT, CHROME_HEADER_SIZE,
+        };
+
+        let mut buf = vec![0u8; CHROME_HEADER_SIZE];
+        buf[CHROME_HEADER_OFFSET_CORNERHANDLECOUNT..CHROME_HEADER_OFFSET_CORNERHANDLECOUNT + 2]
+            .copy_from_slice(&1u16.to_le_bytes());
+
+        let mut corner = vec![0u8; CHROME_CORNER_HANDLE_RECORD_SIZE];
+        corner[CHROME_CORNER_HANDLE_OFFSET_X..CHROME_CORNER_HANDLE_OFFSET_X + 4]
+            .copy_from_slice(&10.0f32.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_Y..CHROME_CORNER_HANDLE_OFFSET_Y + 4]
+            .copy_from_slice(&20.0f32.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_W..CHROME_CORNER_HANDLE_OFFSET_W + 4]
+            .copy_from_slice(&w.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_H..CHROME_CORNER_HANDLE_OFFSET_H + 4]
+            .copy_from_slice(&h.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_R0..CHROME_CORNER_HANDLE_OFFSET_R0 + 4]
+            .copy_from_slice(&4.0f32.to_le_bytes());
+        buf.extend_from_slice(&corner);
+        buf
+    }
+
+    /// Decode a wire buffer with the given corner-handle `(w, h)` and paint it
+    /// via the PRODUCTION `paint_chrome` onto a raster (GPU-free) surface — the
+    /// test's only assertion is that this does not panic.
+    fn decode_and_paint_corner_handle(w: f32, h: f32) {
+        use crate::scene::chrome_state::decode_chrome;
+        use crate::text::fonts::FontStore;
+        use skia_safe::surfaces;
+
+        let buf = corner_handle_wire_buffer(w, h);
+        let chrome = decode_chrome(&buf).expect("valid chrome buffer decodes");
+
+        let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
+        let fonts = FontStore::default();
+        paint_chrome(surface.canvas(), &chrome, &vp(1.0, 1.0), &fonts, true);
+    }
+
+    #[test]
+    fn corner_handle_with_negative_height_does_not_panic() {
+        decode_and_paint_corner_handle(100.0, -50.0);
+    }
+
+    #[test]
+    fn corner_handle_with_negative_width_does_not_panic() {
+        decode_and_paint_corner_handle(-100.0, 50.0);
+    }
+
+    #[test]
+    fn corner_handle_with_both_dimensions_negative_does_not_panic() {
+        decode_and_paint_corner_handle(-100.0, -50.0);
+    }
+
+    #[test]
+    fn corner_handle_with_nan_dimensions_does_not_panic() {
+        decode_and_paint_corner_handle(f32::NAN, f32::NAN);
+    }
+
+    #[test]
+    fn corner_handle_with_ordinary_dimensions_still_paints() {
+        // Sanity: the guard must not perturb a normal box (already pinned
+        // pixel-wise by `draw_chrome_corner_radius` in `testing.rs`'s golden —
+        // this is just the no-panic half of that same claim, cheaply).
+        decode_and_paint_corner_handle(100.0, 50.0);
+    }
 }

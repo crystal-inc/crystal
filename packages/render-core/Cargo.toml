@@ -61,6 +61,11 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc
 # path against an independent implementation. Never a runtime dependency.
 [dev-dependencies]
 figma_squircle = "0.1.0"
+# TEST-ONLY: property-based / fuzz-style testing (mirrors fast-check on the TS
+# side — see .oneagent/rules/testing-conventions.md at the repo root). Backs
+# tests/delta_fuzz.rs, the safety net over the v2 delta reader
+# (src/scene/apply_delta_v2.rs) ahead of the P0 #12/#13 fixes.
+proptest = "1.11.0"
 # TEST-ONLY: parse the cross-language transform-equivalence corpus
 # (tests/fixtures/transform_corpus.json, authored by @repo/renderer's
 # transformEquivalence.invariants.test.ts). Both already in the lockfile as

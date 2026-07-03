@@ -137,8 +137,12 @@ remains:
   pre-pass on the render thread at first paint, not off-thread; off-thread decode is a
   phase-8 optimization. Texture eviction is the LRU pool's byte-budget policy — there is
   no separate asset-cache eviction.
-- **`backgroundBlur` is not painted (C.6).** Backdrop-filter is design-only in phase 4
-  (`docs/renderer-v2-backdrop-pass-design.md`); it lands post-flip.
+- **`backgroundBlur` IS painted (C.6 landed).** The backdrop pass (`render/effects/
+  backdrop.rs` + `blit_backdrop` in `engine/compose.rs`) is implemented as a separate
+  screen-space pass over the flat backdrop-node bucket (design:
+  `docs/renderer-v2-backdrop-pass-design.md`). It cascades ancestor `visible` (audit fix
+  B#5); ancestor `clip_content` cascading is a known follow-up — a backdrop node inside a
+  clipping ancestor frame is not clipped by it yet.
 - **Container `Normal` isolate-without-blend is unreachable (C.4 follow-up).** A container
   with an explicit `Normal` blend should isolate its subtree into a plain layer (no blend),
   but the wire maps a "normal" container to `pass-through` (`coreBlendMode`), so the paint

@@ -1,4 +1,5 @@
 use skia_safe::{gpu, sampling_options::FilterMode, Data, Image, ImageInfo, SamplingOptions};
+use crate::render::images::AssetFootprint;
 use super::assets::AssetEntry;
 
 /// Upload a raster to the GPU at the requested mip mode (8e.1 gated mipmaps).
@@ -69,8 +70,12 @@ fn resize_raster(src: &Image, target_w: u32, target_h: u32) -> Option<Image> {
 /// Ensure an asset's GPU texture is resident at the SIZE + mip mode this frame's
 /// footprint wants (8e.2 footprint-downscale + 8e.1 gated mipmaps), decoding +
 /// uploading the minimum work (phase 8b.2 keep-CPU-source contract).
-/// `device_w/device_h` is the asset's LARGEST on-screen draw size in device px
-/// across this frame's referencing visible nodes.
+/// `footprint` is the asset's device-footprint AGGREGATE across this frame's
+/// referencing visible nodes (see `AssetFootprint`'s doc): `max_w`/`max_h` (the
+/// LARGEST on-screen draw size) drives the upload SIZE below, `min_w`/`min_h`
+/// (the SMALLEST) drives the MIPMAP GATE — FIX #6, a shared hero+thumbnail
+/// asset must mip because the thumbnail downscales, even though the hero alone
+/// wouldn't.
 ///
 /// LEVER 1 (8e.2): the GPU texture is uploaded at the DISPLAYED FOOTPRINT, not
 /// the native size — a 4000×3000 photo shown at 200px uploads a ~256² texture
@@ -111,29 +116,49 @@ pub(super) enum UploadOutcome {
 }
 
 
+/// Materialize `cpu_source` from the encoded `bytes` — the ONLY
+/// `Image::from_encoded` site in the crate (bumps the decode counter). `true`
+/// when the raster is (now) resident; `false` when the bytes are malformed (the
+/// caller keeps the placeholder and retries next frame). A no-op returning
+/// `true` when already materialized. This is ALSO the RE-DECODE recovery path
+/// for FIX #17: a `cpu_source` the CPU-asset budget dropped re-materializes
+/// here on the next upload need — the conscious re-decode stall the budget's
+/// policy comment documents (consistent with C.5).
+pub(super) fn ensure_cpu_source(entry: &mut AssetEntry) -> bool {
+    if entry.cpu_source.is_some() {
+        return true;
+    }
+    crate::metrics::bump_image_decodes();
+    let Some(decoded) = Image::from_encoded(Data::new_copy(&entry.bytes)) else {
+        return false; // malformed — retried next frame
+    };
+    // The CPU-resident raster: a non-texture copy survives GPU eviction. Falls
+    // back to the decoded image itself if the raster copy can't be made.
+    let raster = decoded.make_non_texture_image(None).unwrap_or(decoded);
+    entry.cpu_source = Some(raster);
+    true
+}
+
+
 pub(super) fn ensure_asset_uploaded(
     entry: &mut AssetEntry,
     ctx: &mut gpu::DirectContext,
-    device_w: f32,
-    device_h: f32,
+    footprint: AssetFootprint,
     budget_remaining: u32,
 ) -> UploadOutcome {
     // Decode-or-defer is decided by the CALLER (`decode_referenced_assets` defers
     // first decodes past paint), so here a missing `cpu_source` means this is the
-    // post-paint upgrade decoding for the first time. Decode once (the only
+    // post-paint upgrade decoding for the first time (or a FIX #17 budget-dropped
+    // raster re-materializing). Decode once (`ensure_cpu_source` — the only
     // `from_encoded` site), keep the FULL native raster CPU-side for cheap
     // re-derivation (a zoom-in re-uploads a sharper texture from it) + re-upload
-    // after eviction. The decode itself is NOT budget-gated (the caller already
-    // deferred it off the visible frame); only the UPLOAD work is timesliced.
-    if entry.cpu_source.is_none() {
-        crate::metrics::bump_image_decodes();
-        let Some(decoded) = Image::from_encoded(Data::new_copy(&entry.bytes)) else {
-            return UploadOutcome::Skipped; // malformed — retried next frame
-        };
-        // The CPU-resident raster: a non-texture copy survives GPU eviction. Falls
-        // back to the decoded image itself if the raster copy can't be made.
-        let raster = decoded.make_non_texture_image(None).unwrap_or(decoded);
-        entry.cpu_source = Some(raster);
+    // after eviction. Within THIS call the decode itself always runs once
+    // reached (only the UPLOAD below is further gated by `budget_remaining`) —
+    // FIX #22 bounds how many deferred entries the caller (`upgrade_deferred_assets`)
+    // even calls this function for per frame, so the unbounded-decode-batch risk
+    // is closed one level up, not here.
+    if !ensure_cpu_source(entry) {
+        return UploadOutcome::Skipped; // malformed — retried next frame
     }
 
     // The full native raster is resident CPU-side. Compute this frame's stepped
@@ -143,16 +168,13 @@ pub(super) fn ensure_asset_uploaded(
     let native_w = src.width() as u32;
     let native_h = src.height() as u32;
     let Some((target_w, target_h)) = crate::render::images::upload_target_dim(
-        device_w, device_h, native_w, native_h,
+        footprint.max_w, footprint.max_h, native_w, native_h,
     ) else {
         return UploadOutcome::Skipped; // degenerate 0px source — nothing to upload
     };
-    let want_mip = crate::render::images::node_downscales_asset(
-        device_w,
-        device_h,
-        native_w as f32,
-        native_h as f32,
-    );
+    // FIX #6: the mip gate reads the MIN footprint (ANY referencing node
+    // downscales), not the MAX one `upload_target_dim` just used for sizing.
+    let want_mip = footprint.wants_mipmaps(native_w as f32, native_h as f32);
 
     // Hot texture whose uploaded SIZE and mip mode already match the target →
     // nothing to do (the steady-state: pan / within-band zoom never re-uploads).

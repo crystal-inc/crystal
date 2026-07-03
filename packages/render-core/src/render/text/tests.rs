@@ -890,3 +890,69 @@ use crate::text::fonts::FontStore;
         // extent, so the overflow tiles cover the node instead of pruning it.
         assert_eq!(text_extent_height(80.0, Some(126.0)), 126.0);
     }
+
+    /// P0 #2: `paint_text` must apply the text node's OWN opacity — before the
+    /// fix it ignored the parameter entirely (`paint_text_shadows`, painted
+    /// right next to it for the same node, already faded correctly, so the
+    /// bug was an inconsistency WITHIN one node, not a missing concept).
+    /// CPU-raster (no GPU/Metal needed) — draws the same cached layout at
+    /// three opacities and compares raw pixel buffers directly.
+    #[test]
+    fn paint_text_applies_node_opacity_and_hides_glyphs_at_zero() {
+        let fonts = FontStore::with_bundled();
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![span(
+                "Opacity",
+                "inter-400-normal",
+                40.0,
+                0x000000FF,
+            )])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 200.0, f32::MAX, 1, None);
+
+        const W: i32 = 64;
+        const H: i32 = 64;
+        let info = skia_safe::ImageInfo::new_n32_premul((W, H), None);
+        let row_bytes = (W * 4) as usize;
+
+        let read_back = |canvas: &skia_safe::Canvas| -> Vec<u8> {
+            let mut buf = vec![0u8; row_bytes * H as usize];
+            assert!(
+                canvas.read_pixels(&info, &mut buf, row_bytes, (0, 0)),
+                "read_pixels"
+            );
+            buf
+        };
+
+        let render_at_opacity = |opacity: f32| -> Vec<u8> {
+            let mut surface = skia_safe::surfaces::raster_n32_premul((W, H)).expect("raster surface");
+            let canvas = surface.canvas();
+            canvas.clear(skia_safe::Color::WHITE);
+            paint_text(canvas, &fonts, &cached, 4.0, 4.0, 0.0, opacity);
+            read_back(canvas)
+        };
+
+        let blank = {
+            let mut surface = skia_safe::surfaces::raster_n32_premul((W, H)).expect("raster surface");
+            surface.canvas().clear(skia_safe::Color::WHITE);
+            read_back(surface.canvas())
+        };
+
+        let opaque = render_at_opacity(1.0);
+        let faded = render_at_opacity(0.3);
+        let invisible = render_at_opacity(0.0);
+
+        assert_ne!(
+            opaque, blank,
+            "sanity check: opacity 1.0 must actually paint something"
+        );
+        assert_ne!(
+            opaque, faded,
+            "opacity 0.3 must NOT be pixel-identical to opacity 1.0 (the fade bug)"
+        );
+        assert_eq!(
+            invisible, blank,
+            "opacity 0.0 must paint nothing — identical to an untouched blank canvas"
+        );
+    }

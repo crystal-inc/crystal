@@ -117,7 +117,7 @@ pub fn paint_tile(
                 continue;
             }
         }
-        paint_subtree(canvas, &pass, root, &identity, 1.0);
+        paint_subtree(canvas, &pass, root, &identity, 1.0, 0);
     }
 
     canvas.restore();
@@ -189,5 +189,5 @@ pub fn snapshot_variant(
         fast_mode: false,
     };
     let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
-    paint_subtree(canvas, &pass, variant_id, &base, 1.0);
+    paint_subtree(canvas, &pass, variant_id, &base, 1.0, 0);
 }

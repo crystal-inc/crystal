@@ -446,6 +446,15 @@ fn write_shape_v2(out: &mut String, pool: &ShapesPool, s: &Shape) {
 /// `{"roots":[ordered root ids],"shapes":[id-ascending shape objects]}`.
 /// `roots` (and each shape's `children`) carry the pool's ORDERED child lists,
 /// so a REORDER's effect is part of the canonical state.
+///
+/// NOT subject to the parent-link-cycle hang/stack-overflow class (P0 #13):
+/// this walks `pool.ids()` — a flat, non-hierarchical iteration over every
+/// live id exactly once — and `write_shape_v2` only LISTS each shape's
+/// `children_of(id)` as raw numbers (`write_id_list`), it never recurses INTO
+/// them. A self-parent or A→B→A cycle changes what numbers get printed, not
+/// how many times this function visits a node, so no hop-cap/visited-set is
+/// needed here (verified by reading the call graph — confirmed independently
+/// of the audit note that originally flagged this function as a bonus item).
 pub fn dump_json_v2(pool: &ShapesPool) -> String {
     let mut ids: Vec<u32> = pool.ids().collect();
     ids.sort_unstable();

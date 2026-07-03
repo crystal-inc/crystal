@@ -45,6 +45,7 @@ use crate::render::effects::{
 };
 use crate::render::paint::draw_shape_fills_and_strokes_for_cache;
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
+use crate::scene::paint_data::BlendMode;
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::ShapesPool;
 
@@ -110,6 +111,31 @@ pub fn should_cache_effect_leaf(shape: &Shape, pool: &ShapesPool, modifiers: &Mo
     // (3) NO active gesture overlay — transient per-frame geometry, no content
     // version to key on; the live path serves it until the gesture ends.
     if modifiers.has_overlay(shape.id) {
+        return false;
+    }
+    // (4) NO non-Normal fill/stroke blend (P0 audit fix). `bake_effect_leaf`
+    // paints onto a TRANSPARENT offscreen surface (see the module doc's
+    // ELIGIBILITY note + `bake_effect_leaf`'s own doc) — a `multiply`/`screen`/…
+    // blend composited against transparent is NOT equivalent to compositing
+    // against the leaf's REAL destination inside the tile (a different blend
+    // result for every blend mode except the identity case). Baking it in and
+    // later alpha-blitting the snapshot over the tile would silently and
+    // PERMANENTLY lose that interaction — the live path recomputes the blend
+    // against the true painted content beneath it every frame, so a leaf with
+    // any non-Normal fill/stroke blend must stay live. Checked before the
+    // effect-presence gate so an otherwise-eligible leaf still falls back
+    // correctly. `PassThrough` never reaches a fill/stroke (wire contract,
+    // debug-asserted in `paints::skia_blend`), so it's excluded from the
+    // "non-Normal" set here defensively but is never actually seen.
+    let has_non_normal_blend = shape
+        .fills
+        .iter()
+        .any(|f| f.visible && !matches!(f.blend_mode, BlendMode::Normal | BlendMode::PassThrough))
+        || shape
+            .strokes
+            .iter()
+            .any(|st| st.visible && !matches!(st.blend_mode, BlendMode::Normal | BlendMode::PassThrough));
+    if has_non_normal_blend {
         return false;
     }
     // (2) ≥1 visible effect.
@@ -384,6 +410,65 @@ mod tests {
         pool.upsert(s2);
         let shape2 = pool.get(2).unwrap();
         assert!(!should_cache_effect_leaf(shape2, &pool, &Modifiers::new()));
+    }
+
+    // P0 AUDIT FIX #4: a leaf with a non-Normal fill/stroke blend must never be
+    // cached — `bake_effect_leaf` paints onto a TRANSPARENT surface, so a
+    // multiply/screen/… blend baked in there is NOT equivalent to the same
+    // blend composited live against the leaf's real destination inside the
+    // tile (only the identity/Normal case is destination-independent).
+
+    #[test]
+    fn leaf_with_a_multiply_fill_is_not_cached() {
+        let mut pool = ShapesPool::new();
+        let mut s = shadowed_rect();
+        s.fills[0].blend_mode = BlendMode::Multiply;
+        pool.upsert(s);
+        let shape = pool.get(1).unwrap();
+        assert!(
+            !should_cache_effect_leaf(shape, &pool, &Modifiers::new()),
+            "a multiply-blend fill must fall back to the live path"
+        );
+    }
+
+    #[test]
+    fn leaf_with_a_screen_stroke_is_not_cached() {
+        let mut pool = ShapesPool::new();
+        let mut s = shadowed_rect();
+        s.strokes = vec![crate::scene::paint_data::Stroke {
+            visible: true,
+            blend_mode: BlendMode::Screen,
+            position: StrokePosition::Outside,
+            opacity: 1.0,
+            width: 4.0,
+            paint: PaintData::Solid { rgba: RED },
+        }];
+        pool.upsert(s);
+        let shape = pool.get(1).unwrap();
+        assert!(
+            !should_cache_effect_leaf(shape, &pool, &Modifiers::new()),
+            "a screen-blend stroke must fall back to the live path"
+        );
+    }
+
+    #[test]
+    fn leaf_with_a_hidden_non_normal_fill_is_still_cached() {
+        // An INVISIBLE fill's blend can't affect what's painted, so it must not
+        // block caching — only VISIBLE non-Normal fills/strokes count.
+        let mut pool = ShapesPool::new();
+        let mut s = shadowed_rect();
+        s.fills.push(Fill {
+            visible: false,
+            blend_mode: BlendMode::Multiply,
+            opacity: 1.0,
+            paint: PaintData::Solid { rgba: BLACK },
+        });
+        pool.upsert(s);
+        let shape = pool.get(1).unwrap();
+        assert!(
+            should_cache_effect_leaf(shape, &pool, &Modifiers::new()),
+            "a hidden non-Normal fill must not block caching"
+        );
     }
 
     #[test]

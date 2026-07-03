@@ -72,6 +72,43 @@ pub fn is_backdrop_node(shape: &Shape) -> bool {
     max_visible_background_blur_radius(shape).is_some()
 }
 
+/// Whether `id` — AND every one of its ancestors — is visible (P0 audit fix
+/// #5). The tile paint walk gets this cascade for free: `paint_subtree`
+/// early-returns on an invisible node BEFORE recursing into its children, so
+/// an invisible ancestor's entire subtree is never visited (`walk.rs`'s
+/// `if !s.visible { return; }`). The backdrop pass is a SEPARATE screen-space
+/// pass — it iterates the flat backdrop-node bucket directly (`blit_backdrop`
+/// in `engine/compose.rs`), not a top-down tree walk — so it must replicate
+/// the same cascade explicitly by walking `id` → root and checking `visible`
+/// at every level. Returns `false` as soon as `id` itself or any ancestor is
+/// invisible; an unknown ancestor (forward reference) is treated as root
+/// (same convention as `backdrop_world_matrix`/`parent_world_affine`). The hop
+/// cap guards a malformed parent cycle.
+///
+/// NOTE (scope): this covers `visible` only — ancestor `clip_content`
+/// cascading (a backdrop node clipped by a clipping ancestor frame) is a
+/// related but separate gap, not covered here.
+fn is_effectively_visible(pool: &ShapesPool, id: u32) -> bool {
+    let Some(mut current) = pool.get(id) else {
+        return false;
+    };
+    if !current.visible {
+        return false;
+    }
+    let mut hops = 0usize;
+    while current.parent != ROOT_PARENT && hops < 10_000 {
+        let Some(parent) = pool.get(current.parent) else {
+            break; // unknown ancestor (forward reference) — treat as root
+        };
+        if !parent.visible {
+            return false;
+        }
+        current = parent;
+        hops += 1;
+    }
+    true
+}
+
 /// The composed WORLD matrix of `id` — its parent chain (root-down) × its own
 /// local matrix, with each node's gesture overlay folded in via `modifiers`.
 /// Mirrors `shapes_pool.rs::parent_world_affine` + `local_affine`, but builds a
@@ -215,7 +252,12 @@ pub fn draw_backdrop_pass(
         let Some(shape) = pool.get(id) else {
             continue;
         };
-        if !shape.visible {
+        // ANCESTOR VISIBILITY CASCADE (P0 audit fix #5): supersedes a bare
+        // `!shape.visible` check — `is_effectively_visible` walks the FULL
+        // parent chain, so a node hidden by an invisible ANCESTOR (a
+        // collapsed panel, a hidden frame) is rejected too, matching what the
+        // tile paint walk already does structurally for every other effect.
+        if !is_effectively_visible(pool, id) {
             continue;
         }
         let Some(radius) = max_visible_background_blur_radius(shape) else {

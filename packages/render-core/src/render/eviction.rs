@@ -53,6 +53,19 @@ use crate::tiles::grid::{world_to_tiles, Bounds, Tile, TileRange};
 /// pool + slot); the slot's eviction does REAL work today.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EvictPool {
+    /// (0) RETAINED PREVIOUS-GENERATION tile snapshots (FIX #18) — the zoom-settle
+    /// anti-blank under-layer (`retained_prev`). LOWEST value of every pool, so it
+    /// sheds FIRST, because: (a) it is TRANSIENT by construction — the per-frame
+    /// coverage-drain drops it within a few frames regardless, so evicting it early
+    /// forfeits almost nothing; (b) its content is one generation STALE (the
+    /// outgoing bake scale) and already superseded wherever a fresh tile landed;
+    /// (c) its loss under pressure costs at most a MOMENTARY blank at the
+    /// not-yet-rebaked settle periphery, whereas shedding the cold pools below
+    /// costs re-bake / re-upload churn that persists across later pans. The
+    /// anti-blank guarantee of the coverage-aware retain is NOT regressed: this
+    /// slot only runs when VRAM is over the soft target (genuine pressure) — the
+    /// no-pressure settle path never touches it.
+    RetainedPrev,
     /// (1) Cold off-screen tiles — shed beyond the tile pool's own farthest-view
     /// policy when global VRAM is over the soft target.
     ColdTiles,
@@ -71,7 +84,8 @@ pub enum EvictPool {
 
 impl EvictPool {
     /// The priority-ordered list the driver walks (lowest value → highest).
-    pub const ORDER: [EvictPool; 5] = [
+    pub const ORDER: [EvictPool; 6] = [
+        EvictPool::RetainedPrev,
         EvictPool::ColdTiles,
         EvictPool::ColdInstances,
         EvictPool::ColdImages,
@@ -85,16 +99,22 @@ impl EvictPool {
 /// entries dropped from each pool this pass.
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EvictionReport {
+    /// Retained previous-generation tile snapshots dropped (`RetainedPrev`, FIX #18).
+    pub retained: u32,
     pub tiles: u32,
     pub instances: u32,
     pub images: u32,
+    /// Effect-leaf snapshots dropped at the `Level2Layers` slot (8d.1). Previously
+    /// the slot's dropped count was discarded — invisible in diagnostics and
+    /// untestable for pool order; now tallied like every other slot.
+    pub leaves: u32,
     pub statics: u32,
 }
 
 impl EvictionReport {
     /// Total entries evicted across every pool this pass.
     pub fn total(&self) -> u32 {
-        self.tiles + self.instances + self.images + self.statics
+        self.retained + self.tiles + self.instances + self.images + self.leaves + self.statics
     }
 }
 
@@ -213,11 +233,14 @@ mod tests {
 
     #[test]
     fn evict_pool_order_is_priority_low_to_high() {
-        // The driver walks this exact order — cold tiles first (lowest value),
-        // near-statics last (highest value app resort before the Skia backstop).
+        // The driver walks this exact order — the transient retained settle
+        // under-layer first (lowest value: it self-drains within frames anyway),
+        // then the cold off-screen pools, near-statics last (highest value app
+        // resort before the Skia backstop).
         assert_eq!(
             EvictPool::ORDER,
             [
+                EvictPool::RetainedPrev,
                 EvictPool::ColdTiles,
                 EvictPool::ColdInstances,
                 EvictPool::ColdImages,
@@ -290,12 +313,16 @@ mod tests {
 
     #[test]
     fn eviction_report_totals() {
+        // Every slot counts toward the total — including the FIX #18 `retained`
+        // slot and the previously-discarded `Level2Layers` leaves tally.
         let r = EvictionReport {
+            retained: 5,
             tiles: 3,
             instances: 2,
             images: 4,
+            leaves: 6,
             statics: 1,
         };
-        assert_eq!(r.total(), 10);
+        assert_eq!(r.total(), 21);
     }
 }

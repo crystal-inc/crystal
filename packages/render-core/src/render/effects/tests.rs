@@ -1183,6 +1183,58 @@ use std::path::PathBuf;
     }
 
     #[test]
+    fn backdrop_pass_ignores_a_node_hidden_by_an_invisible_ancestor() {
+        // P0 AUDIT FIX #5: the tile paint walk cascades ancestor `visible` for
+        // free — `paint_subtree` early-returns on an invisible node BEFORE
+        // recursing, so an invisible ancestor's whole subtree is never
+        // visited. The backdrop pass is a SEPARATE screen-space pass that
+        // iterates the flat backdrop-node bucket directly (not a top-down
+        // tree walk), so it must replicate that cascade explicitly. A
+        // backdrop node parented under an invisible ancestor must draw
+        // NOTHING — pixel-identical to a scene where the node doesn't exist.
+        let mut pool = ShapesPool::new();
+        let mut hidden_parent = filled_rect(0.0, 0.0, 400.0, 400.0, 0);
+        hidden_parent.id = 1;
+        hidden_parent.kind = Kind::Frame;
+        hidden_parent.visible = false;
+        pool.upsert(hidden_parent);
+        let mut node = backdrop_node(92.0, 92.0, 200.0, 200.0, 0xFFFFFF80, 40.0);
+        node.id = 2;
+        node.parent = 1;
+        pool.upsert(node);
+
+        // Build the sharp blue|red split surface directly (NOT via
+        // `backdrop_over_split`, which already invokes `draw_backdrop_pass`
+        // once internally — this test needs exactly ONE call so the `drawn`
+        // count is a precise proof).
+        let mut surface = surfaces::raster_n32_premul((384, 384)).expect("raster surface");
+        let canvas = surface.canvas();
+        canvas.clear(Color::TRANSPARENT);
+        let mut blue = Paint::default();
+        blue.set_color(Color::BLUE);
+        canvas.draw_rect(Rect::new(0.0, 0.0, 192.0, 384.0), &blue);
+        let mut red = Paint::default();
+        red.set_color(Color::RED);
+        canvas.draw_rect(Rect::new(192.0, 0.0, 384.0, 384.0), &red);
+
+        // Zero backdrop nodes actually drew — the precise, cheap proof (the
+        // `drawn` telemetry contract already documented on `draw_backdrop_pass`).
+        let ids: Vec<u32> = pool.effect_node_ids().collect();
+        let drawn = draw_backdrop_pass(canvas, &pool, &Modifiers::new(), &test_viewport(), &ids);
+        assert_eq!(drawn, 0, "a backdrop node under an invisible ancestor must not draw");
+
+        // Pixel proof: the seam stays SHARP everywhere the node would have
+        // frosted it — same probe points as
+        // `backdrop_pass_blurs_the_screen_beneath_a_translucent_node` (which
+        // proves the blur DOES bleed color across the seam for a VISIBLE
+        // node), but here — with the ancestor hidden — no frost/bleed at all.
+        let left = read_px(&mut surface, 162, 192);
+        assert_eq!(left, [0, 0, 255, 255], "no frost: 30px left of seam stays pure blue: {left:?}");
+        let right = read_px(&mut surface, 222, 192);
+        assert_eq!(right, [255, 0, 0, 255], "no frost: 30px right of seam stays pure red: {right:?}");
+    }
+
+    #[test]
     fn backdrop_pass_respects_pan_and_zoom() {
         // Under a 2× zoom + a world pan, the frosted region must follow the node
         // to its on-screen position (the device CTM lines it up with the blit).

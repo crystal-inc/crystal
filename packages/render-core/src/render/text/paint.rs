@@ -19,6 +19,17 @@ use super::{CachedText, ListPrefix};
 /// in B.1). Reuses the cached glyph blobs — the tile clip on the canvas
 /// discards the off-tile parts. Does NO layout. `fonts` is taken for the
 /// list-marker prefix path (B.6); B.1 doesn't read it yet.
+///
+/// NODE OPACITY (P0 #2 fix): `opacity` is the node's own accumulated paint-walk
+/// opacity (`body_opacity` in `walk.rs` — same value every other leaf draw call
+/// folds in). `SkParagraph::paint` takes no `Paint`/alpha argument, so unlike
+/// fills/strokes (which multiply the alpha directly into the `Paint` they draw
+/// with) there is no per-call alpha to fold into — the fix mirrors
+/// `paint_text_shadows` below (and the D2 group-opacity layer in `walk.rs`):
+/// the WHOLE body (fill/stroke glyphs, list markers, decoration overlays) paints
+/// into one alpha `save_layer` when `opacity < 1.0`. At `opacity == 1.0` (the
+/// overwhelming common case, and every existing golden) no layer is pushed —
+/// byte-identical to the pre-fix path.
 pub fn paint_text(
     canvas: &Canvas,
     fonts: &FontStore,
@@ -26,7 +37,15 @@ pub fn paint_text(
     x: f32,
     y: f32,
     v_offset: f32,
+    opacity: f32,
 ) {
+    let needs_opacity_layer = opacity < 1.0;
+    if needs_opacity_layer {
+        let mut layer_paint = Paint::default();
+        layer_paint.set_alpha_f(opacity.clamp(0.0, 1.0));
+        canvas.save_layer(&SaveLayerRec::default().paint(&layer_paint));
+    }
+
     // Per-paragraph painters, factored so the three stroke-alignment recipes can
     // compose them. The stroke band is already baked at the right width by
     // `build_stroke_paragraphs` (raw for center, doubled for inside/outside); here
@@ -123,6 +142,10 @@ pub fn paint_text(
             Rect::from_xywh(px + ov.x0, top, ov.x1 - ov.x0, ov.thickness),
             &paint,
         );
+    }
+
+    if needs_opacity_layer {
+        canvas.restore();
     }
 }
 

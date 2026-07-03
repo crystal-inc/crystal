@@ -443,7 +443,7 @@ fn cached_effect_leaf_blit_is_pixel_equal_to_the_live_filter() {
 /// 600 ms continuous-zoom stutter BUG#5 follow-up targets). `count` is chosen well
 /// above `MAX_SNAPSHOT_BAKES_PER_FRAME` so the per-frame bake budget MUST kick in.
 fn many_shadowed_leaves(count: u32) -> Vec<u8> {
-    let mut fills_and_effects = |fill: u32| {
+    let fills_and_effects = |fill: u32| {
         let mut s = fills_section(fill);
         s.extend_from_slice(&effects_section(SHADOW, (0.0, 4.0), 8.0, 0.0));
         s
