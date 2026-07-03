@@ -106,6 +106,15 @@ interface ShadowGlobal {
   debugRegion?: (x: number, y: number, w: number, h: number) => Record<string, unknown>;
   /** Diagnostic — switch scene + apply a specific camera (so debugRegion can probe it). */
   debugApplyCamera?: (sceneId: string, cam: { x: number; y: number; scale: number }) => Promise<boolean>;
+  /** Diagnostics (zoom-flicker probe, 2026-07-03) — RAW camera set: no settle,
+   *  no frame waits; lets an external driver run a LIVE zoom sweep frame-by-frame
+   *  exactly like a user gesture (debugApplyCamera settles each step, which hides
+   *  in-gesture behavior). Pair with `readMetrics`/`samplePx` per rAF. */
+  setCamera?: (cam: { x: number; y: number; scale: number }) => void;
+  /** Diagnostics — render-core frame metrics passthrough (effectRebakes, frameType, …). */
+  readMetrics?: () => unknown;
+  /** Diagnostics — single device-pixel readback off render-core's surface. */
+  samplePx?: (x: number, y: number) => { r: number; g: number; b: number; a: number } | null;
   scorecard: ScorecardRow[];
 }
 
@@ -732,6 +741,14 @@ export function ShadowSsimSpikeScreen() {
             shifts,
           };
         };
+        global.setCamera = (cam) => {
+          viewport = { x: cam.x, y: cam.y, scale: cam.scale };
+          fire();
+          pixiEngine?.markDirty();
+          rcEngine?.markDirty();
+        };
+        global.readMetrics = () => core?.readFrameMetrics();
+        global.samplePx = (x, y) => core?.samplePixel(x, y) ?? null;
         global.debugApplyCamera = async (sceneId, cam) => {
           const pageId = [...sceneIdByPage.entries()].find(([, id]) => id === sceneId)?.[0];
           if (pageId) switchToScene(pageId);
