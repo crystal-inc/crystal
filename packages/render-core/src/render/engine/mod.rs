@@ -99,6 +99,7 @@ pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 12;
 /// ordinary re-bakes are uncapped; a huge zoom-out backlog streams over a few
 /// frames (stale-blit fills meanwhile) instead of one flush spike.
 pub const MAX_TILE_BAKES_PER_FRAME: usize = 48;
+pub use text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME;
 
 
 /// Max LIVE layer-blur `save_layer`s baked per frame (the cost cap in `run_frame`).
@@ -334,6 +335,11 @@ pub struct RenderState {
     /// everything within budget (the common case). The ids are retained (rather than a
     /// bare count) so a future targeted re-raster could consume them if needed.
     deferred_bake_ids: Vec<u32>,
+    /// BLOK 3.1: text nodes whose (re)layout the per-frame budget pushed past
+    /// this frame. Membership means "tiles may hold a TEXTLESS bake" — when the
+    /// node finally lays out, its tile range is re-dirtied. Pruned with the
+    /// visible working set alongside `text_layout`.
+    deferred_text_ids: std::collections::HashSet<u32>,
     /// HELD LOD FLAGS (8c.1). Updated once per `render()` from the viewport scale
     /// WITH per-threshold hysteresis (`next_lod_flags`), so the paint walk + the
     /// chrome label pass read STABLE flags — a scale jittering at a threshold
@@ -505,6 +511,7 @@ impl RenderState {
             budget,
             frame_counter: 0,
             deferred_bake_ids: Vec::new(),
+            deferred_text_ids: std::collections::HashSet::new(),
             last_eviction: EvictionReport::default(),
             // Seed from the initial viewport with NO hysteresis (the first read),
             // so the first frame's tiles bake against the correct LOD — e.g. a

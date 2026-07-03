@@ -28,7 +28,16 @@ use super::RenderState;
 /// resolution-independent renderer — never replaced by a box. Layout is cached on
 /// the version/box key (scale-independent), so zooming never re-lays-out; only a
 /// content / box-size edit does.
-pub(super) fn layout_text_nodes(state: &mut RenderState) {
+/// BLOK 3.1: hard per-frame cap on text (re)layouts — the deterministic
+/// backstop under the shared S1 deadline. A zoom-to-fit that brings a big doc's
+/// whole text set on-screen at once lays out at most this many nodes per frame
+/// and DEFERS the rest (the frame reports Partial via `deferred_bake_ids`, the
+/// loop stays awake, later frames drain). Deferred nodes paint no glyphs for
+/// the frames they wait (FOUT-style, like a font mid-load); when their layout
+/// lands, their tiles are re-dirtied so the textless bakes are overwritten.
+pub const MAX_TEXT_LAYOUTS_PER_FRAME: u32 = 64;
+
+pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_ms: impl Fn() -> f64) {
     // O(1) SHORT-CIRCUIT: no text nodes → nothing to lay out. Drop any lingering
     // cache (equivalent to the `retain` against an empty live set below) and skip
     // the O(N) pool scan. The pool keeps `text_count` incrementally on delta apply,
@@ -134,8 +143,11 @@ pub(super) fn layout_text_nodes(state: &mut RenderState) {
 
     // Drop cache entries for text NOT visible this frame (off-screen or removed) —
     // the cache now tracks the working set, re-laid-out on re-entry (the cache
-    // never holds shaped text for shapes it isn't painting).
+    // never holds shaped text for shapes it isn't painting). The deferred set
+    // follows the same working-set rule (an off-screen deferred node re-enters
+    // as a plain cache miss).
     state.text_layout.retain(|id, _| visible.contains(id));
+    state.deferred_text_ids.retain(|id| visible.contains(id));
 
     // Text nodes whose laid-out glyphs OVERFLOW their box (`total_height > box_h`) need
     // their grid tile-range re-derived to cover the overflow — the range built by
@@ -144,6 +156,13 @@ pub(super) fn layout_text_nodes(state: &mut RenderState) {
     // the text ragged-cuts. Collected here, re-indexed AFTER the layout loop (below) —
     // before this frame's schedule is built, so the overflow tiles bake this frame.
     let mut reindex_overflow: Vec<u32> = Vec::new();
+    // BLOK 3.1 BUDGET: hard cap + the shared S1 deadline. Past either, remaining
+    // cache-miss jobs are DEFERRED — recorded so (a) this frame reports Partial
+    // (the render loop stays awake to drain), (b) when a deferred node's layout
+    // finally lands, its tiles are re-dirtied (they may have baked TEXTLESS in
+    // the waiting frames — the same overwrite-in-place model as a LOD flip).
+    let mut laid_out_this_frame: u32 = 0;
+    let mut over_budget = false;
     for (id, version, box_w, box_h, stroke) in jobs {
         // Skip a fresh, same-box entry — the cache is hot for this node. Height is
         // part of the key so resizing a truncated box re-fits the ellipsis.
@@ -151,6 +170,15 @@ pub(super) fn layout_text_nodes(state: &mut RenderState) {
             if cached.version == version && cached.box_w == box_w && cached.box_h == box_h {
                 continue;
             }
+        }
+        if over_budget
+            || laid_out_this_frame >= MAX_TEXT_LAYOUTS_PER_FRAME
+            || now_ms() >= deadline_ms
+        {
+            over_budget = true;
+            state.deferred_text_ids.insert(id);
+            state.deferred_bake_ids.push(id); // force Partial → the loop drains
+            continue;
         }
         // (Re)lay-out: EXPENSIVE, paid here ONCE, never per tile.
         let Some(shape) = state.pool.get(id) else {
@@ -161,10 +189,14 @@ pub(super) fn layout_text_nodes(state: &mut RenderState) {
         };
         // INSTRUMENTATION: count only nodes that reach the actual layout (cache-miss).
         crate::metrics::bump_text_laid_out();
+        laid_out_this_frame += 1;
         let cached = layout_text(&state.fonts, text, box_w, box_h, version, stroke);
         let overflows = cached.total_height > box_h;
         state.text_layout.insert(id, cached);
-        if overflows {
+        // A previously-DEFERRED node caught up: its tiles may hold textless
+        // bakes from the waiting frames — re-derive + dirty its range so the
+        // glyphs paint (grid.update dirties even an unchanged range).
+        if state.deferred_text_ids.remove(&id) || overflows {
             reindex_overflow.push(id);
         }
     }
