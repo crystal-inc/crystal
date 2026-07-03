@@ -21,15 +21,64 @@ use skia_safe::{
     Surface,
 };
 
-/// Per-side bleed margin, in device pixels: how far past a tile's edge the
-/// scratch surface reaches so an edge-touching blur/shadow samples real
-/// neighbor content rather than blank space (no tile-seam fringe).
+/// The historical fixed per-side bleed margin, in device pixels — now the MID
+/// bucket of the adaptive ladder (see `bleed_bucket_for`). Kept as the default
+/// the correctness probes (phantom / unit tests) bake with.
 pub const EFFECT_BLEED_PX: i32 = 128;
 
-/// Edge length of the reused square scratch surface, in device pixels: one tile
+/// Edge length of the 128-bucket scratch surface, in device pixels: one tile
 /// (`TILE_SIZE`) plus an `EFFECT_BLEED_PX` margin on each of the two opposing
 /// sides → 512 + 2 × 128 = 768.
 pub const BLEED_SURFACE_PX: i32 = TILE_SIZE as i32 + 2 * EFFECT_BLEED_PX;
+
+/// ADAPTIVE BLEED (audit BLOK 4 / P1). Only a LAYER blur actually samples the
+/// scratch's rendered pixels (its `save_layer` wraps the painted subtree) —
+/// drop/inner shadows are GEOMETRIC image filters Skia evaluates from the
+/// path, so they land correctly however far the geometry sits outside the
+/// scratch (pinned by `far_reaching_shadow_tail_paints_past_the_tile_boundary`).
+/// The per-tile margin therefore only needs to cover the largest layer-blur
+/// WRITE extent (3σ = 1.5·radius, in device px) among the nodes whose subtree
+/// touches the tile:
+///
+///   * `0` — no layer blur in reach → paint STRAIGHT into the tile surface
+///     (no scratch, no copy-back; the overwhelmingly common tile).
+///   * `64 / 128` — the smallest bucket covering the need; one lazily
+///     allocated scratch per bucket. Need > 128 CLAMPS to 128 (the historical
+///     fixed margin): a layer blur whose 3σ write extent exceeds 128 device px
+///     may still seam faintly at a tile edge — the pre-adaptive status quo,
+///     accepted v1 limit. A 256 bucket (1024² scratch) was measured and
+///     REJECTED: on heavy-mixed's deep-zoom band the big-σ blur bake cliffed
+///     ~13× per tile on the 1024² surface (unexplained Skia/Metal behavior —
+///     the plain-rect microbench does NOT reproduce it; audit BLOK 6
+///     follow-up), and at those magnifications the whole tile is one smear
+///     anyway, so the clamp is imperceptible.
+pub const BLEED_BUCKETS: [i32; 2] = [64, 128];
+
+/// The smallest bleed bucket covering `need_px` (a layer-blur write extent in
+/// device px): `0` when no blur is in reach, else 64/128/256 (clamped).
+///
+/// SUB-DEVICE-PIXEL GATE: a need below one device pixel cannot produce a
+/// visible seam, and returning a bucket for it is actively harmful — the walk
+/// pad is `bucket / factor` WORLD units, so at deep zoom-out (factor 0.02) a
+/// 64-bucket pad balloons to thousands of world units and every tile's
+/// relevant set becomes the whole scene (a measured 7× tile-paint blow-up on
+/// heavy-mixed).
+pub fn bleed_bucket_for(need_px: f32) -> i32 {
+    if need_px < 1.0 {
+        return 0;
+    }
+    for bucket in BLEED_BUCKETS {
+        if need_px <= bucket as f32 {
+            return bucket;
+        }
+    }
+    BLEED_BUCKETS[BLEED_BUCKETS.len() - 1]
+}
+
+/// Scratch surface edge for a non-zero `bucket`: tile + a margin per side.
+pub fn bleed_surface_px(bucket: i32) -> i32 {
+    TILE_SIZE as i32 + 2 * bucket
+}
 
 /// Bake one tile through the bleed scratch: run `paint_into` over a
 /// (TILE_SIZE + 2·EFFECT_BLEED_PX)² surface pre-translated +EFFECT_BLEED_PX on each
@@ -54,6 +103,7 @@ pub fn bake_tile_with_bleed(
     tile_surface: &mut Surface,
     tile: Tile,
     factor: f32,
+    margin_px: i32,
     paint_into: impl FnOnce(&Canvas),
 ) {
     let _ = (tile, factor); // owned by `paint_into` (the tile transform), see doc above.
@@ -64,21 +114,16 @@ pub fn bake_tile_with_bleed(
         // scratch (including the bleed margin) starts transparent.
         canvas.reset_matrix();
         canvas.clear(Color::TRANSPARENT);
-        // ONLY the +EFFECT_BLEED_PX device translate — the bleed base. `paint_into`
+        // ONLY the +margin device translate — the bleed base. `paint_into`
         // (`paint_tile`) composes its own per-tile transform on top of this, so the
         // helper must NOT pre-apply it (that would double-map → every golden breaks).
-        canvas.translate((EFFECT_BLEED_PX as f32, EFFECT_BLEED_PX as f32));
+        canvas.translate((margin_px as f32, margin_px as f32));
         paint_into(canvas);
     }
 
     // Copy the center tile-sized region (skipping the bleed margin) into the tile.
     let img = scratch.image_snapshot();
-    let src = Rect::from_xywh(
-        EFFECT_BLEED_PX as f32,
-        EFFECT_BLEED_PX as f32,
-        TILE_SIZE,
-        TILE_SIZE,
-    );
+    let src = Rect::from_xywh(margin_px as f32, margin_px as f32, TILE_SIZE, TILE_SIZE);
     let dst = Rect::from_xywh(0.0, 0.0, TILE_SIZE, TILE_SIZE);
     // REPLACE the tile with the freshly-baked center — a `Src` blend overwrites
     // EVERY destination pixel, INCLUDING the regions the new content leaves
@@ -168,7 +213,7 @@ mod tests {
             surfaces::raster_n32_premul((BLEED_SURFACE_PX, BLEED_SURFACE_PX)).expect("scratch");
         let mut tile_surface =
             surfaces::raster_n32_premul((size, size)).expect("bleed tile surface");
-        bake_tile_with_bleed(&mut scratch, &mut tile_surface, tile, factor, |canvas| {
+        bake_tile_with_bleed(&mut scratch, &mut tile_surface, tile, factor, EFFECT_BLEED_PX, |canvas| {
             canvas.save();
             canvas.translate((-(col as f32) * TILE_SIZE, -(row as f32) * TILE_SIZE));
             canvas.scale((factor, factor));
@@ -213,7 +258,7 @@ mod tests {
             .expect("tile surface");
 
         // Bake 1: fill the whole tile RED (a node fully covering this tile).
-        bake_tile_with_bleed(&mut scratch, &mut tile, (0, 0), 1.0, |canvas| {
+        bake_tile_with_bleed(&mut scratch, &mut tile, (0, 0), 1.0, EFFECT_BLEED_PX, |canvas| {
             let mut p = Paint::default();
             p.set_color(Color::RED);
             canvas.draw_rect(Rect::from_xywh(0.0, 0.0, TILE_SIZE, TILE_SIZE), &p);
@@ -222,7 +267,7 @@ mod tests {
 
         // Bake 2 (in-place re-bake of the SAME surface): a SMALL blue rect in the
         // top-left only (the node moved away from (400,400)).
-        bake_tile_with_bleed(&mut scratch, &mut tile, (0, 0), 1.0, |canvas| {
+        bake_tile_with_bleed(&mut scratch, &mut tile, (0, 0), 1.0, EFFECT_BLEED_PX, |canvas| {
             let mut p = Paint::default();
             p.set_color(Color::BLUE);
             canvas.draw_rect(Rect::from_xywh(0.0, 0.0, 80.0, 80.0), &p);

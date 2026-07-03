@@ -1,7 +1,7 @@
 use skia_safe::{gpu, sampling_options::FilterMode, Color, Paint, SamplingOptions, Surface};
 use crate::render::{LodFlags, Viewport, paint_tile};
 use crate::render::background::paint_background;
-use crate::render::bleed::bake_tile_with_bleed;
+use crate::render::bleed::{bake_tile_with_bleed, bleed_bucket_for};
 use crate::render::chrome::paint_chrome;
 use crate::render::effects::{draw_backdrop_pass, is_backdrop_node};
 use crate::render::images::ImageProvider;
@@ -13,7 +13,7 @@ use crate::scene::shapes_pool::ShapesPool;
 use crate::text::fonts::FontStore;
 use crate::tiles::grid::{TILE_SIZE, Tile, TileGrid};
 use crate::tiles::pool::TexturePool;
-use super::{RenderState, alloc_render_target};
+use super::{BleedScratches, RenderState, alloc_render_target};
 use super::tile_space::tile_device_rect;
 
 /// Acquire (or reuse) the tile's GPU Surface and rasterize the scene into it.
@@ -37,7 +37,7 @@ pub(super) fn paint_one_tile(
     instances: &dyn InstanceProvider,
     fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
-    bleed_scratch: &mut Surface,
+    bleed: &mut BleedScratches,
     lod: LodFlags,
     fast_mode: bool,
     tile: Tile,
@@ -93,25 +93,38 @@ pub(super) fn paint_one_tile(
         tile,
         viewport.factor(),
     ));
-    let relevant = relevant_ids_for_tile(&candidates, pool);
+    let mut relevant = relevant_ids_for_tile(&candidates, pool);
+
+    // ADAPTIVE BLEED (audit BLOK 4 / P1): only a LAYER blur samples the
+    // scratch's rendered pixels, so the margin need is the largest layer-blur
+    // write extent (3σ = 1.5·radius, device px) among the tile's relevant
+    // nodes. Bucket 0 (no blur in reach — the common tile) paints STRAIGHT
+    // into the tile surface: no scratch pass, no copy-back.
+    //
+    // TWO-PHASE: the bucket decision reads the EXACT-tile relevant set (a
+    // blurred subtree whose output reaches this tile is always in it — the
+    // per-side index reach covers 1.5·radius); with a margin chosen, the
+    // WALK's relevant set is re-derived over the PADDED footprint so content
+    // living only in the margin band (what the blur must sample) is painted
+    // into the scratch instead of being pruned at the tile edge.
+    let bucket = tile_bleed_bucket(pool, &relevant, viewport.factor());
+    if bucket > 0 {
+        let mut padded = crate::tiles::grid::tile_baked_world_rect(tile, viewport.factor());
+        let pad_world = bucket as f32 / viewport.factor();
+        padded.x -= pad_world;
+        padded.y -= pad_world;
+        padded.w += 2.0 * pad_world;
+        padded.h += 2.0 * pad_world;
+        relevant = relevant_ids_for_tile(&grid.ids_in_world(&padded), pool);
+    }
 
     // Paint into the (now-present) tile surface.
     if let Some(surface) = textures.get_mut(tile) {
-        // A3b: route the per-tile bake through the margin-bleed scratch. Effects
-        // still flow through the snapshot provider (unchanged) — only the bake
-        // DESTINATION changes: `paint_tile` now draws into the 768² scratch (one
-        // bleed margin in from its top-left, set by `bake_tile_with_bleed`), and the
-        // helper copies the center 512² region back into the tile surface. The
-        // factor is `viewport.factor()` (= scale·dpr), the SAME value the direct
-        // path passed to `paint_tile`'s tile transform. `paint_tile` `save()`s and
-        // composes its own tile transform ON TOP of the +bleed base (relative,
-        // never `set_matrix`), so the net mapping is the bleed-shifted twin of the
-        // old direct bake → the center extract is byte-identical for non-effect
-        // content (goldens unchanged).
-        bake_tile_with_bleed(bleed_scratch, surface, tile, viewport.factor(), |canvas| {
+        let paint_into = |canvas: &skia_safe::Canvas| {
             paint_tile(
                 canvas,
                 tile,
+                bucket,
                 pool,
                 modifiers,
                 viewport,
@@ -123,8 +136,46 @@ pub(super) fn paint_one_tile(
                 fast_mode,
                 Some(&relevant),
             );
-        });
+        };
+        match (bucket > 0).then(|| bleed.get(ctx, bucket)).flatten() {
+            // A3b: route the bake through the bleed scratch — `paint_tile`
+            // draws one margin in from its top-left and the helper copies the
+            // center TILE_SIZE² back (Src — the bake fully owns the tile). The
+            // factor is `viewport.factor()`, the SAME value the direct path
+            // passes; `paint_tile` composes its tile transform ON TOP of the
+            // +margin base, so the center extract is byte-identical to a
+            // direct bake for content that doesn't sample the margin.
+            Some(scratch) => {
+                bake_tile_with_bleed(scratch, surface, tile, viewport.factor(), bucket, paint_into);
+            }
+            // Direct bake (bucket 0, or a scratch alloc failure): `paint_tile`
+            // clears the tile and owns the whole transform — the pre-A3b path.
+            None => paint_into(surface.canvas()),
+        }
     }
+}
+
+/// The bleed bucket a tile's bake needs: the smallest bucket covering the
+/// largest LAYER-blur write extent (3σ = 1.5·radius × device factor) among the
+/// tile's relevant nodes (candidates ∪ ancestors — a blurred container wraps
+/// its subtree, so it is in the ancestor closure whenever its content is).
+/// Drop/inner shadows are geometric filters and need no margin (see
+/// `render/bleed.rs`).
+pub(super) fn tile_bleed_bucket(
+    pool: &ShapesPool,
+    relevant: &std::collections::HashSet<u32>,
+    factor: f32,
+) -> i32 {
+    let mut need: f32 = 0.0;
+    for &id in relevant {
+        let Some(s) = pool.get(id) else { continue };
+        for e in s.effects.iter().filter(|e| e.visible) {
+            if matches!(e.kind, crate::scene::paint_data::EffectKind::Blur) {
+                need = need.max(1.5 * e.radius);
+            }
+        }
+    }
+    bleed_bucket_for(need * factor)
 }
 
 

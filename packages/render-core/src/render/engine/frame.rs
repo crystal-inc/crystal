@@ -509,7 +509,7 @@ impl RenderState {
             // A3a: split out the 768² margin-bleed scratch surface as a disjoint
             // &mut field (distinct from `textures`/`ctx`/`pool`), so the closure
             // can hand it to `paint_one_tile`. Inert until A3b routes the bake.
-            let bleed_scratch = &mut state.bleed_scratch;
+            let bleed_scratches = &mut state.bleed_scratches;
             // PHANTOM-PIXEL PROBE (opt-in): disjoint &mut scratch + the toggle + the
             // LIVE viewport (Copy) for the at-rest correctness diff after `run_frame`.
             let phantom_temp = &mut state.phantom_temp;
@@ -545,7 +545,7 @@ impl RenderState {
             let frame_type_result = run_frame(&mut pending, paint_budget_ms, clock, NODE_BATCH, MAX_TILE_BAKES_PER_FRAME, MAX_SAVE_LAYERS_PER_FRAME, crate::render::paint::save_layer_count, |tile| {
                 paint_one_tile(
                     ctx, textures, pool, grid, modifiers, viewport, &images, &instances, fonts,
-                    &text_layouts, bleed_scratch, lod, fast_mode, tile,
+                    &text_layouts, bleed_scratches, lod, fast_mode, tile,
                 );
                 // METRICS (8a.1): one tile painted this frame (`run_frame`'s
                 // painted count — it has no return-count, so we tally per call).
@@ -587,7 +587,7 @@ impl RenderState {
                     ctx,
                     textures,
                     phantom_temp,
-                    bleed_scratch,
+                    bleed_scratches,
                     &visible_tiles,
                     pool,
                     grid,

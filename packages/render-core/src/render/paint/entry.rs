@@ -42,6 +42,7 @@ use super::PaintPass;
 pub fn paint_tile(
     canvas: &Canvas,
     tile: Tile,
+    margin_px: i32,
     pool: &ShapesPool,
     modifiers: &Modifiers,
     viewport: &Viewport,
@@ -68,7 +69,13 @@ pub fn paint_tile(
     let pass = PaintPass {
         pool,
         modifiers,
-        tile_world: tile_world_rect(tile, factor),
+        // ADAPTIVE BLEED (P1): the cull rect covers the tile PLUS the bleed
+        // margin — content in the margin band must paint into the scratch so
+        // an edge-crossing layer blur samples it (margin 0 = the exact tile).
+        tile_world: tile_world_rect(tile, factor).with_outset((
+            margin_px as f32 / factor,
+            margin_px as f32 / factor,
+        )),
         factor,
         // HELD LOD flags (computed once per frame in `render()` WITH hysteresis,
         // see render/lod.rs). The held flags replace the old raw per-tile

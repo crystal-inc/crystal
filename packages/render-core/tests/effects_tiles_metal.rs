@@ -40,7 +40,7 @@ use render_core::delta::generated_layout_v2::{
     BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, EFFECT_DROP_SHADOW,
     HEADER_FLAG_BULK, KIND_FRAME, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID,
     OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y,
-    OP_UPSERT, PAINT_SOLID, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    EFFECT_BLUR, OP_UPSERT, PAINT_SOLID, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::{Clock, RenderState, Viewport, MAX_TILE_BAKES_PER_FRAME};
@@ -91,9 +91,14 @@ fn fills_section(rgba: u32) -> Vec<u8> {
 
 /// One EFFECT item (24 B), count-prefixed: a visible drop shadow.
 fn effects_section(rgba: u32, offset: (f32, f32), radius: f32, spread: f32) -> Vec<u8> {
+    effects_section_kind(EFFECT_DROP_SHADOW, rgba, offset, radius, spread)
+}
+
+/// One EFFECT item (24 B) of an arbitrary `kind`, count-prefixed.
+fn effects_section_kind(kind: u8, rgba: u32, offset: (f32, f32), radius: f32, spread: f32) -> Vec<u8> {
     let mut b = Vec::new();
     b.extend_from_slice(&1u16.to_le_bytes()); // count
-    b.push(EFFECT_DROP_SHADOW);
+    b.push(kind);
     b.push(1); // visible
     b.extend_from_slice(&[0u8; 2]); // pad
     b.extend_from_slice(&rgba.to_le_bytes());
@@ -324,6 +329,75 @@ fn far_reaching_shadow_tail_paints_past_the_tile_boundary() {
         "the shadow's outer tail must cross the tile boundary (RGB at (512,515) = {tail}, bg {bg}); \
          no darkening means the reach under-covered the 3σ write extent and the \
          tile-index/cull twins clipped the tail at the tile edge"
+    );
+}
+
+#[test]
+fn wide_layer_blur_does_not_seam_at_the_tile_boundary() {
+    // P1 (adaptive bleed). A LAYER blur is the one effect that samples the
+    // scratch's RENDERED pixels (its save_layer wraps the painted subtree), so
+    // the bleed margin bounds how far past the tile edge sampled content can
+    // come from. With a fixed 128px margin, a blur whose write extent
+    // (1.5·radius) exceeds it MISSES contributions from content sitting in the
+    // 128..reach band beyond the edge — the two tiles sharing a boundary then
+    // disagree about the same world pixels (one saw the feature, one didn't) =
+    // a visible SEAM.
+    //
+    // Scene: a blurred (radius 80 → 3σ reach 120 → bucket 128) white container
+    // spanning the x=512 tile boundary, with a BLACK stripe at x 582..622 —
+    // 70..110 past the boundary: INSIDE the 128px margin, but historically
+    // NEVER PAINTED into tile (0,0)'s scratch because the per-node cull used
+    // the EXACT tile rect (margin-band content was pruned at the tile edge).
+    // Tile (0,0)'s boundary pixels then missed the stripe's darkening
+    // (~9/255) that tile (1,0) has → a step exactly at x = 512. The adaptive
+    // path culls by the PADDED rect, so the stripe is sampled on both sides.
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("wide_layer_blur_seam: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+
+    let mut buf = bulk_header(2);
+    let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
+    // Node 1: the blurred WHITE rect spanning the boundary (x 200..900).
+    let mut blurred = fills_section(0xFFFFFFFF);
+    blurred.extend_from_slice(&effects_section_kind(EFFECT_BLUR, 0, (0.0, 0.0), 80.0, 0.0));
+    write_upsert(&mut buf, &core_bytes(1, 0, KIND_RECT, 200.0, 100.0, 700.0, 300.0, mask), &blurred);
+    // Node 2: a BLACK stripe as a CHILD of the blurred container (the blur's
+    // save_layer wraps the whole subtree, so the stripe IS sampled by it) at
+    // world x 582..622 — in the margin band past the x=512 boundary (local to
+    // the container at 200,100: x 382).
+    let stripe = fills_section(0x000000FF);
+    write_upsert(&mut buf, &core_bytes(2, 1, KIND_RECT, 382.0, 50.0, 40.0, 200.0, SECTION_BIT_FILLS), &stripe);
+    state.apply_deltas(&buf);
+
+    for _ in 0..8 {
+        render_once(&mut state);
+    }
+
+    let px = state.read_screen_rgba_for_test();
+    let red = |x: i32, y: i32| px[(y as usize * SURFACE as usize + x as usize) * 4] as i32;
+    // The stripe's blurred falloff makes a NATURAL horizontal gradient here, so
+    // a raw left-vs-right comparison would flag the slope itself. The seam
+    // signature is a DISCONTINUITY: the step ACROSS the boundary must not
+    // exceed the same-width step measured fully INSIDE the left tile (the
+    // local slope) by more than rounding.
+    let y = 250;
+    let step_across = (red(516, y) - red(508, y)).abs();
+    let slope_inside = (red(508, y) - red(500, y)).abs();
+    let bg = red(60, 950);
+    assert!(
+        step_across <= slope_inside + 2,
+        "layer-blur seam at the tile boundary: step across {step_across} vs local slope \
+         {slope_inside} (bg {bg}) — the tile's bleed margin under-covered the blur's \
+         3σ sampling reach"
     );
 }
 

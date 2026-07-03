@@ -126,7 +126,7 @@ pub(super) fn count_phantom_pixels(
     ctx: &mut gpu::DirectContext,
     textures: &mut TexturePool<Surface>,
     phantom_temp: &mut Option<Surface>,
-    bleed_scratch: &mut Surface,
+    bleed: &mut super::BleedScratches,
     visible_tiles: &[(Tile, f32)],
     pool: &ShapesPool,
     grid: &TileGrid,
@@ -165,7 +165,20 @@ pub(super) fn count_phantom_pixels(
     for &(tile, _bf) in visible_tiles {
         // Which nodes cover this tile (grid bucket ∪ ancestors).
         let candidates = grid.ids_in_world(&tile_baked_world_rect(tile, viewport.factor()));
-        let relevant = relevant_ids_for_tile(&candidates, pool);
+        let mut relevant = relevant_ids_for_tile(&candidates, pool);
+        // ADAPTIVE BLEED (P1): mirror production's two-phase bucket + padded
+        // relevant set (see `paint_one_tile`) — the probe must re-bake through
+        // the SAME path or a bucket difference would read as a phantom.
+        let bucket = super::compose::tile_bleed_bucket(pool, &relevant, viewport.factor());
+        if bucket > 0 {
+            let mut padded = tile_baked_world_rect(tile, viewport.factor());
+            let pad_world = bucket as f32 / viewport.factor();
+            padded.x -= pad_world;
+            padded.y -= pad_world;
+            padded.w += 2.0 * pad_world;
+            padded.h += 2.0 * pad_world;
+            relevant = relevant_ids_for_tile(&grid.ids_in_world(&padded), pool);
+        }
         // SKIP tiles with ASYNC / EXTERNAL content (images decoding, text during
         // FOUT, instance / effect snapshots): there the cached tile legitimately
         // LAGS a fresh re-bake during the load/bake window, so a pixel diff is a
@@ -187,13 +200,17 @@ pub(super) fn count_phantom_pixels(
             continue;
         }
 
-        // Re-bake the SAME tile FRESH into `temp` — the CORRECT render of this tile.
-        // `bake_tile_with_bleed` REPLACES the whole surface (Src blend), so `temp` is
-        // a clean baseline with no carry-over; the cached tile is the suspect.
-        bake_tile_with_bleed(bleed_scratch, temp, tile, viewport.factor(), |canvas| {
+        // Re-bake the SAME tile FRESH into `temp` — the CORRECT render of this
+        // tile, through the SAME bleed bucket the production bake chose (the
+        // probe must mirror the real pipeline or a bucket-path difference would
+        // read as a phantom). `bake_tile_with_bleed` REPLACES the whole surface
+        // (Src blend), so `temp` is a clean baseline; the cached tile is the
+        // suspect. Bucket 0 / alloc failure → the direct bake, like production.
+        let paint_into = |canvas: &skia_safe::Canvas| {
             paint_tile(
                 canvas,
                 tile,
+                bucket,
                 pool,
                 modifiers,
                 viewport,
@@ -205,7 +222,17 @@ pub(super) fn count_phantom_pixels(
                 false, // full fidelity (at rest) — match the settled cached bake
                 Some(&relevant),
             );
-        });
+        };
+        match (bucket > 0).then(|| bleed.get(ctx, bucket)).flatten() {
+            Some(scratch) => {
+                bake_tile_with_bleed(scratch, temp, tile, viewport.factor(), bucket, paint_into);
+            }
+            None => {
+                // Direct bake needs the explicit clear the scratch path's Src
+                // copy provided — `temp` is reused across tiles.
+                paint_into(temp.canvas());
+            }
+        }
         if !temp.read_pixels(&read_info, &mut fresh_px, row_bytes, (0, 0)) {
             continue;
         }

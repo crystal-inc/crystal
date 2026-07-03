@@ -41,7 +41,6 @@ use skia_safe::{gpu::{self, Budgeted, SurfaceOrigin}, AlphaType, ColorType, Imag
 use crate::budget::VramBudget;
 use crate::render::{LodFlags, Viewport, lod_flags_for};
 use crate::render::background::BackgroundState;
-use crate::render::bleed::BLEED_SURFACE_PX;
 use crate::render::eviction::EvictionReport;
 use crate::render::snapshot_cache::SnapshotPool;
 use crate::render::text::CachedText;
@@ -397,16 +396,16 @@ pub struct RenderState {
     /// that node effects (blur / drop & inner shadow) will bake through: the tile
     /// plus its surrounding bleed margin is painted here, the filter runs over the
     /// whole thing so an edge-touching blur samples REAL neighbor content (no
-    /// tile-seam fringe), then the central tile-sized region is copied back. Lives
-    /// in the same GPU context as the tile/snapshot pools, so a `resize_screen`
-    /// (which only re-wraps the screen target) leaves it untouched; a true context
-    /// loss reinit (`init_gl` / `reinit_gl`) drops the WHOLE `RenderState` and so
-    /// recreates this through the constructor. Nothing consumes it yet (A1 is
-    /// infra-only) — the bake walk lands in a later stage.
-    // Allocated + held now; the first reader (the effect bake walk) lands in a
-    // later stage, so the field is unread by design until then.
-    #[allow(dead_code)]
-    bleed_scratch: Surface,
+    /// tile-seam fringe), then the central tile-sized region is copied back.
+    /// ADAPTIVE (audit BLOK 4 / P1): one lazily-allocated scratch per bleed
+    /// bucket (64/128/256 — see `bleed::bleed_bucket_for`); a tile with no
+    /// layer blur in reach (bucket 0, the common case) paints STRAIGHT into
+    /// its tile surface and never touches a scratch. Lives in the same GPU
+    /// context as the tile/snapshot pools, so a `resize_screen` (which only
+    /// re-wraps the screen target) leaves it untouched; a true context-loss
+    /// reinit (`init_gl` / `reinit_gl`) drops the WHOLE `RenderState` and so
+    /// recreates the (empty) pool through the constructor.
+    bleed_scratches: BleedScratches,
     /// PHANTOM-PIXEL PROBE (general correctness detector, opt-in). When `true`,
     /// each at-rest frame re-bakes every visible cached tile FRESH into
     /// `phantom_temp` (a clean 512² surface) and diffs it against the resident
@@ -469,14 +468,6 @@ impl RenderState {
         let fonts = FontStore::with_bundled();
         crate::render::warmup::warm_up_shaders(&mut ctx, &fonts);
 
-        // MARGIN-BLEED EFFECT SCRATCH (stage A1). Allocate the ONE reused 768² GPU
-        // surface effects will bake through. Init-time alloc on an already-valid
-        // context (the caller built the screen target on it), so a failure here is
-        // a genuine GPU-init fault — expect rather than degrade. A context-loss
-        // reinit re-runs this whole constructor, so the scratch is recreated then.
-        let bleed_scratch = alloc_render_target(&mut ctx, BLEED_SURFACE_PX, BLEED_SURFACE_PX)
-            .expect("failed to allocate margin-bleed effect scratch surface");
-
         RenderState {
             ctx,
             screen,
@@ -529,12 +520,40 @@ impl RenderState {
             was_interacting: false,
             last_interacting_for_test: false,
             debug_tiles: false,
-            bleed_scratch,
+            bleed_scratches: BleedScratches::default(),
             phantom_check: false,
             phantom_temp: None,
         }
     }
 
+}
+
+/// The per-bucket bleed scratch pool (audit BLOK 4 / P1): one lazily-allocated
+/// square GPU surface per non-zero bleed bucket. Lazy: the first tile that
+/// needs a bucket pays the one-off `alloc_render_target` (~2 ms FBO stall);
+/// blur-free sessions allocate nothing.
+#[derive(Default)]
+pub(super) struct BleedScratches {
+    /// Indexed in lockstep with `bleed::BLEED_BUCKETS` (64 / 128 / 256).
+    by_bucket: [Option<Surface>; crate::render::bleed::BLEED_BUCKETS.len()],
+}
+
+impl BleedScratches {
+    /// The scratch for `bucket` (one of `BLEED_BUCKETS`), allocating on first
+    /// use. `None` on GPU alloc failure — the caller falls back to the direct
+    /// tile bake (a possible faint blur seam beats a skipped tile).
+    pub(super) fn get(
+        &mut self,
+        ctx: &mut gpu::DirectContext,
+        bucket: i32,
+    ) -> Option<&mut Surface> {
+        let slot = crate::render::bleed::BLEED_BUCKETS.iter().position(|&b| b == bucket)?;
+        if self.by_bucket[slot].is_none() {
+            let px = crate::render::bleed::bleed_surface_px(bucket);
+            self.by_bucket[slot] = alloc_render_target(ctx, px, px);
+        }
+        self.by_bucket[slot].as_mut()
+    }
 }
 
 /// Allocate a budgeted, top-left-origin RGBA8888-premul GPU render target of
