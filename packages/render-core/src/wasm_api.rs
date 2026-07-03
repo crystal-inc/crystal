@@ -567,80 +567,67 @@ pub extern "C" fn saved_layer_count() -> u32 {
 //   112  u32   decode_us
 //   116  u32   instance_snapshot_us
 //   120  u32   text_layout_us
-//   124  u32   effect_bake_us
-//   128  u32   tile_paint_us
-//   132  u32   blit_visible_us
-//   136  u32   blit_backdrop_us
-//   140  u32   blit_chrome_us
-//   144  u32   flush_submit_us
-//   148  u32   total_frame_us
+//   124  u32   tile_paint_us
+//   128  u32   blit_visible_us
+//   132  u32   blit_backdrop_us
+//   136  u32   blit_chrome_us
+//   140  u32   flush_submit_us
+//   144  u32   total_frame_us
 //   ── image upload counter (8e.2), appended at the END ──
-//   152  u32   image_uploads           (GPU (re)uploads this frame)
+//   148  u32   image_uploads           (GPU (re)uploads this frame)
 //   ── blank-visible-tiles signal (dev-tools), appended at the END ──
-//   156  u32   blank_visible_tiles     (visible tiles with no cached texture)
-//   160  u32   blit_stretch_milli      (live/bake × 1000; blur proxy, 1000 = sharp)
-//   ── snapshot-pool diagnostics (bake-together investigation), appended at the END ──
-//   164  f64   vram_snapshot_est       (per-element EFFECT-LEAF snapshot bytes — the suspected VRAM term)
-//   172  u32   snapshot_leaf_count     (cached EffectLeaf entries)
-//   176  u32   snapshot_variant_count  (cached Variant entries)
-//   180  u32   effect_node_count       (scene nodes with ≥1 visible effect — bake candidates)
+//   152  u32   blank_visible_tiles     (visible tiles with no cached texture)
+//   156  u32   blit_stretch_milli      (live/bake × 1000; blur proxy, 1000 = sharp)
+//   ── snapshot-pool diagnostics, appended at the END ──
+//   160  u32   snapshot_variant_count  (cached Variant entries)
+//   164  u32   effect_node_count       (scene nodes with ≥1 visible effect)
 //   ── ghost / stale-tile detection (bake_scale-mismatch bug), appended at the END ──
-//   184  u32   tiles_blitted           (cached tiles composed to screen this frame)
-//   188  u32   stale_tiles_blitted     (of those, drawn with a STALE bake factor = ghosts on screen)
-//   192  u32   ghosts_pruned           (stale tiles the post-paint ghost-prune dropped)
-//   196  u32   bake_scale_milli        (bake_scale × 1000)
-//   200  u32   live_scale_milli        (viewport.scale × 1000)
+//   168  u32   tiles_blitted           (cached tiles composed to screen this frame)
+//   172  u32   stale_tiles_blitted     (of those, drawn with a STALE bake factor = ghosts on screen)
+//   176  u32   ghosts_pruned           (stale tiles the post-paint ghost-prune dropped)
+//   180  u32   bake_scale_milli        (bake_scale × 1000)
+//   184  u32   live_scale_milli        (viewport.scale × 1000)
 //   ── content-staleness detection (drag-trail / "ślad" bug), appended at the END ──
-//   204  u32   stale_content_tiles     (visible tiles whose painted content ≠ live scene = a trail)
-//   208  u32   visible_cached_tiles    (denominator: cached tiles projecting on-screen)
+//   188  u32   stale_content_tiles     (visible tiles whose painted content ≠ live scene = a trail)
+//   192  u32   visible_cached_tiles    (denominator: cached tiles projecting on-screen)
 //   ── phantom-pixel detection (general correctness probe, opt-in), appended at END ──
-//   212  u32   phantom_pixels          (pixels where a cached tile ≠ its clean re-bake = trail/ghost)
-//   216  u32   phantom_checked         (1 if the probe ran this frame, else 0)
-//   220  u32   phantom_us              (µs in the phantom probe — its OWN pass, NOT folded into tile_paint)
+//   196  u32   phantom_pixels          (pixels where a cached tile ≠ its clean re-bake = trail/ghost)
+//   200  u32   phantom_checked         (1 if the probe ran this frame, else 0)
+//   204  u32   phantom_us              (µs in the phantom probe — its OWN pass, NOT folded into tile_paint)
 //   ── paint breakdown (per-kind + per-op draw tally, drill-down attribution), appended at END ──
-//   224  u32   paint.rect              ┐ per-KIND shapes painted this frame
-//   228  u32   paint.frame             │
-//   232  u32   paint.ellipse           │
-//   236  u32   paint.line              │
-//   240  u32   paint.arrow             │
-//   244  u32   paint.path              │
-//   248  u32   paint.slice             │
-//   252  u32   paint.section           │
-//   256  u32   paint.image             │
-//   260  u32   paint.instance          │
-//   264  u32   paint.text              ┘
-//   268  u32   paint.solid_fills       ┐ per-OP draw operations this frame
-//   272  u32   paint.gradient_fills    │
-//   276  u32   paint.strokes           │
-//   280  u32   paint.glyph_runs        │
-//   284  u32   paint.image_draws       │
-//   288  u32   paint.clips             │
-//   292  u32   paint.drop_shadows      │
-//   296  u32   paint.inner_shadows     │
-//   300  u32   paint.blur_layers       ┘
+//   208  u32   paint.rect              ┐ per-KIND shapes painted this frame
+//   212  u32   paint.frame             │
+//   216  u32   paint.ellipse           │
+//   220  u32   paint.line              │
+//   224  u32   paint.arrow             │
+//   228  u32   paint.path              │
+//   232  u32   paint.slice             │
+//   236  u32   paint.section           │
+//   240  u32   paint.image             │
+//   244  u32   paint.instance          │
+//   248  u32   paint.text              ┘
+//   252  u32   paint.solid_fills       ┐ per-OP draw operations this frame
+//   256  u32   paint.gradient_fills    │
+//   260  u32   paint.strokes           │
+//   264  u32   paint.glyph_runs        │
+//   268  u32   paint.image_draws       │
+//   272  u32   paint.clips             │
+//   276  u32   paint.drop_shadows      │
+//   280  u32   paint.inner_shadows     │
+//   284  u32   paint.blur_layers       ┘
 //   ───
-//   304  u32   text_nodes_scanned      (text nodes the layout pre-pass iterated — the O(N) driver)
-//   308  u32   text_nodes_laid_out     (of those, actually re-laid-out; scanned >> laid_out = pure scan)
-//   312  u32   retained_tiles          (previous-gen snapshots live at frame end — the settle retain under-layer)
+//   288  u32   text_nodes_scanned      (text nodes the layout pre-pass iterated — the O(N) driver)
+//   292  u32   text_nodes_laid_out     (of those, actually re-laid-out; scanned >> laid_out = pure scan)
+//   296  u32   retained_tiles          (previous-gen snapshots live at frame end — the settle retain under-layer)
 //   ── retained-generation VRAM attribution (FIX #18), appended at the END ──
-//   316  f64   vram_retained_est       (Σ w×h×4 over retained_prev — the settle spike, split out of the residual)
-//   324  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
+//   300  f64   vram_retained_est       (Σ w×h×4 over retained_prev — the settle spike, split out of the residual)
+//   308  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
 
-/// Fixed serialized size of the `read_frame_metrics` buffer (see the layout
-/// table above). 15 leading `u32` (the FrameMetrics-derived block +
-/// `vram_resource_count`) = 60 bytes, then 6 `f64` VRAM byte figures ⇒ 108, then
-/// 11 `u32` per-pass timing µs ⇒ 152, then 3 trailing `u32` (`image_uploads` /
-/// `blank_visible_tiles` / `blit_stretch_milli`) ⇒ 164, then the bake-together
-/// snapshot diagnostics: 1 `f64` `vram_snapshot_est` ⇒ 172 and 3 `u32` counts ⇒
-/// 184, then 5 `u32` ghost / stale-tile detection counters ⇒ 204, then 2 `u32`
-/// content-staleness counters (`stale_content_tiles` / `visible_cached_tiles`) ⇒
-/// 212, then 2 `u32` phantom-pixel counters (`phantom_pixels` / `phantom_checked`)
-/// ⇒ 220, then 1 `u32` `phantom_us` (the probe's own timing pass) ⇒ 224, then the
-/// 20 `u32` paint-breakdown counters (11 per-kind + 9 per-op draw tally) ⇒ 304,
-/// then 3 trailing `u32` (`text_nodes_scanned` / `text_nodes_laid_out` /
-/// `retained_tiles`) ⇒ 316, then 1 `f64` `vram_retained_est` (FIX #18) ⇒ 324.
-/// Every addition is appended at the END so pre-existing offsets stay put.
-const FRAME_METRICS_BYTES: usize = 324;
+/// Fixed serialized size of the `read_frame_metrics` buffer — the byte offsets
+/// are enumerated field-by-field in the layout table above (u32 = 4, f64 = 8;
+/// the table is renumbered whenever a field is added or removed, and the TS
+/// parser reads the SAME sequence in `FrameMetricsSnapshot.ts`, co-deployed).
+const FRAME_METRICS_BYTES: usize = 308;
 
 /// Static return buffer for `read_frame_metrics`. Safe because the core is
 /// single-threaded (one main thread, one render): JS reads the bytes
@@ -710,7 +697,6 @@ pub extern "C" fn read_frame_metrics() -> *const u8 {
     put_u32(buf, m.decode_us);
     put_u32(buf, m.instance_snapshot_us);
     put_u32(buf, m.text_layout_us);
-    put_u32(buf, m.effect_bake_us);
     put_u32(buf, m.tile_paint_us);
     put_u32(buf, m.blit_visible_us);
     put_u32(buf, m.blit_backdrop_us);
@@ -730,23 +716,8 @@ pub extern "C" fn read_frame_metrics() -> *const u8 {
     // Blit stretch × 1000 (blur proxy) — appended at the END so existing offsets
     // stay put. 1000 = sharp (baked at live scale); > 1000 = upscaled/blurry.
     put_u32(buf, m.blit_stretch_milli);
-    drop(put_u32);
-    // SNAPSHOT-POOL DIAGNOSTICS (bake-together investigation), appended at the END
-    // so every pre-existing offset stays put. `snapshot_est` is the per-element
-    // EFFECT-LEAF snapshot VRAM term we're confirming as the ~1.2GB cause; the three
-    // counts say how the pool is populated (leaves vs variants) vs how many scene
-    // nodes actually carry effects.
-    let mut put_f64 = |buf: &mut [u8; FRAME_METRICS_BYTES], val: f64| {
-        buf[o..o + 8].copy_from_slice(&val.to_le_bytes());
-        o += 8;
-    };
-    put_f64(buf, v.snapshot_est as f64);
-    drop(put_f64);
-    let mut put_u32 = |buf: &mut [u8; FRAME_METRICS_BYTES], val: u32| {
-        buf[o..o + 4].copy_from_slice(&val.to_le_bytes());
-        o += 4;
-    };
-    put_u32(buf, v.snapshot_leaf_count as u32);
+    // SNAPSHOT-POOL DIAGNOSTICS: variant snapshots + effect-node candidates
+    // (effects bake INTO tiles since audit BLOK 4 / P4 — no per-leaf pool term).
     put_u32(buf, v.snapshot_variant_count as u32);
     put_u32(buf, v.effect_node_count as u32);
     // GHOST / STALE-TILE DETECTION (bake_scale-mismatch bug), appended at the END

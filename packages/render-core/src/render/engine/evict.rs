@@ -305,9 +305,7 @@ fn evict_cold_instances(
     let (freed, dropped) = state.snapshot_pool.evict_lru(
         need,
         |key| match key {
-            // Protect effect-leaf snapshots (Level2Layers slot owns those) AND warm
-            // variants (referenced by a visible instance this frame).
-            SnapshotKey::EffectLeaf(_) => true,
+            // Protect warm variants (referenced by a visible instance this frame).
             SnapshotKey::Variant(id) => warm.warm_variants.contains(id),
         },
         frame,
@@ -334,9 +332,8 @@ fn evict_any_instances_lru(
     let frame = state.frame_counter;
     let (freed, dropped) = state.snapshot_pool.evict_lru(
         need,
-        // Keep only effect leaves (their pool slot owns them); ANY variant is fair
-        // game now — including near-viewport statics.
-        |key| matches!(key, SnapshotKey::EffectLeaf(_)),
+        // ANY variant is fair game now — including near-viewport statics.
+        |_key| false,
         frame,
     );
     report.statics += dropped;

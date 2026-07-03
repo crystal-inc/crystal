@@ -5,9 +5,8 @@ use crate::tiles::pending::PendingTiles;
 use super::{FAST_MODE_IDLE_FRAMES, MAX_SAVE_LAYERS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME, RenderState, SETTLE_FRAMES};
 use super::assets::{decode_referenced_assets, enforce_cpu_asset_budget, upgrade_deferred_assets, CPU_ASSET_BUDGET_BYTES};
 use super::compose::{paint_one_tile, time_compose_passes};
-use super::effect_bake::bake_effect_leaves;
 use super::evict::run_priority_eviction_if_over_target;
-use super::providers::{DecodedAssets, EffectSnapshots, RenderedInstances, TextLayouts};
+use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels, tile_content_hash};
 use super::text_nodes::layout_text_nodes;
@@ -128,15 +127,11 @@ fn update_lod_flags(state: &mut RenderState) {
             drop_tile(state, tile);
         }
     }
-    // 8d.1: a shadows-on↔off (or solid-fill) flip changes whether an effect leaf
-    // paints its shadows / gradient, so every baked effect-leaf snapshot is stale —
-    // drop them. The next render re-bakes the eligible visible leaves against the
-    // new flag (or, if shadows are now off, `bake_effect_leaves` early-returns and
-    // the live path paints shadow-free). #1 M3: clear ONLY the effect-leaf
-    // snapshots — VARIANT snapshots don't depend on the text / shadow / fill LOD
-    // flags, so dropping them here was pure over-eviction (an extra re-bake storm
-    // next far-zoom frame). A variant's own zoom-step re-bake handles its sharpness.
-    state.snapshot_pool.clear_effect_leaves();
+    // Effects bake INTO tiles (audit BLOK 4 / P4), so the tile re-bake above is
+    // the whole flip response — there is no separate effect-snapshot cache to
+    // drop. VARIANT snapshots don't depend on the text / shadow / fill LOD flags,
+    // so they are deliberately untouched (dropping them here was pure
+    // over-eviction — an extra re-bake storm on the next far-zoom frame).
 }
 
 
@@ -359,18 +354,6 @@ impl RenderState {
             m.text_layout_us = crate::metrics::elapsed_us(text_layout_start)
         });
 
-        // 8d.1: bake any missing/stale VISIBLE effect leaf into the SnapshotPool
-        // BEFORE the tile walk (after image decode so an effect leaf's nested fills
-        // resolve, though v1 caches fills/strokes only). Returns the extracted
-        // `node_id → Image` map the paint walk blits instead of rebuilding the live
-        // filter chain per tile — the effects-2k win. Mirrors the instance/text
-        // pre-passes' "bake once, blit per tile" shape.
-        let effect_bake_start = crate::metrics::now();
-        let effect_snapshot_images = bake_effect_leaves(state);
-        crate::metrics::with_metrics(|m| {
-            m.effect_bake_us = crate::metrics::elapsed_us(effect_bake_start)
-        });
-
         // The schedule + paint operate in BAKE tile space (the stable scale the
         // grid is indexed at), NOT the live continuous scale — so a scheduled tile's
         // coordinate always matches the grid bucket the indexer filled. Using the
@@ -542,9 +525,6 @@ impl RenderState {
             // text node just above; paint only blits the cached paragraphs).
             let fonts = &state.fonts;
             let text_layouts = TextLayouts(&state.text_layout);
-            // Read-only effect-leaf snapshot provider (8d.1 — the pre-pass baked
-            // every eligible visible leaf just above; paint only blits the images).
-            let effect_snapshots = EffectSnapshots(&effect_snapshot_images);
             let bake_factor = viewport.factor();
             // HELD LOD flags for this frame (updated with hysteresis just above).
             let lod = state.lod_flags;
@@ -565,7 +545,7 @@ impl RenderState {
             let frame_type_result = run_frame(&mut pending, paint_budget_ms, clock, NODE_BATCH, MAX_TILE_BAKES_PER_FRAME, MAX_SAVE_LAYERS_PER_FRAME, crate::render::paint::save_layer_count, |tile| {
                 paint_one_tile(
                     ctx, textures, pool, grid, modifiers, viewport, &images, &instances, fonts,
-                    &text_layouts, &effect_snapshots, bleed_scratch, lod, fast_mode, tile,
+                    &text_layouts, bleed_scratch, lod, fast_mode, tile,
                 );
                 // METRICS (8a.1): one tile painted this frame (`run_frame`'s
                 // painted count — it has no return-count, so we tally per call).
@@ -617,7 +597,6 @@ impl RenderState {
                     &instances,
                     fonts,
                     &text_layouts,
-                    &effect_snapshots,
                     lod,
                 );
                 crate::metrics::with_metrics(|m| {

@@ -131,14 +131,6 @@ impl RenderState {
             })
             .sum();
 
-        // SNAPSHOT (8d.1): the unified SnapshotPool's EFFECT-LEAF share only — the
-        // total `byte_usage()` minus the variant share attributed to `instance_est`
-        // above, so the two pool consumers don't double-count under `resource_bytes`.
-        let snapshot_est = self
-            .snapshot_pool
-            .byte_usage()
-            .saturating_sub(instance_est);
-
         // RETAINED PREVIOUS-GENERATION snapshots (FIX #18): the zoom-settle
         // anti-blank under-layer's attributed share. Σ w × h × 4 per retained
         // snapshot — an UPPER bound (a snapshot whose live surface wasn't
@@ -156,7 +148,7 @@ impl RenderState {
         // pools — text MSDF/SkParagraph atlases + Skia internals. Saturating sub
         // clamps at 0 when the known-pool estimate exceeds Skia's packed bytes.
         let text_atlas_residual = resource_bytes
-            .saturating_sub(tile_est + instance_est + image_est + snapshot_est + retained_est);
+            .saturating_sub(tile_est + instance_est + image_est + retained_est);
 
         crate::metrics::VramReport {
             resource_count,
@@ -165,10 +157,8 @@ impl RenderState {
             tile_est,
             instance_est,
             image_est,
-            snapshot_est,
             retained_est,
             text_atlas_residual,
-            snapshot_leaf_count: self.snapshot_pool.effect_leaf_count(),
             snapshot_variant_count: self.snapshot_pool.variant_count(),
             effect_node_count: self.pool.effect_node_count(),
         }

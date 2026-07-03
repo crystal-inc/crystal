@@ -84,7 +84,6 @@ export const PASS_DESCRIPTORS: readonly PassDescriptor[] = [
   { key: 'decodeUs', label: 'decode', color: '#5fb3b3' },
   { key: 'instanceSnapshotUs', label: 'instance', color: '#6699cc' },
   { key: 'textLayoutUs', label: 'text', color: '#9b59b6' },
-  { key: 'effectBakeUs', label: 'effect_bake', color: '#e67e22' },
   { key: 'tilePaintUs', label: 'tile_paint', color: '#e74c3c' },
   { key: 'blitVisibleUs', label: 'blit_visible', color: '#2ecc71' },
   { key: 'blitBackdropUs', label: 'blit_backdrop', color: '#27ae60' },

@@ -28,6 +28,8 @@ pub fn push_layer_blurs(canvas: &Canvas, shape: &Shape) -> usize {
         paint.set_image_filter(image_filters::blur((sigma, sigma), None, None, None));
         canvas.save_layer(&SaveLayerRec::default().paint(&paint));
         pushed += 1;
+        // Live chain build = re-filter volume (see the drop-shadow note).
+        crate::metrics::bump_effect_rebakes(1);
     }
     pushed
 }

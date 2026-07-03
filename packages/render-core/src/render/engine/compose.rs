@@ -3,7 +3,6 @@ use crate::render::{LodFlags, Viewport, paint_tile};
 use crate::render::background::paint_background;
 use crate::render::bleed::bake_tile_with_bleed;
 use crate::render::chrome::paint_chrome;
-use crate::render::effect_cache::EffectSnapshotProvider;
 use crate::render::effects::{draw_backdrop_pass, is_backdrop_node};
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
@@ -38,7 +37,6 @@ pub(super) fn paint_one_tile(
     instances: &dyn InstanceProvider,
     fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
-    effect_snapshots: &dyn EffectSnapshotProvider,
     bleed_scratch: &mut Surface,
     lod: LodFlags,
     fast_mode: bool,
@@ -121,7 +119,6 @@ pub(super) fn paint_one_tile(
                 instances,
                 fonts,
                 text_layout,
-                effect_snapshots,
                 lod,
                 fast_mode,
                 Some(&relevant),

@@ -181,11 +181,9 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
         canvas.restore();
         // PAINT BREAKDOWN: one drop-shadow filter pass drawn.
         crate::metrics::with_paint(|p| p.drop_shadows = p.drop_shadows.saturating_add(1));
-        // METRICS (8d.1): no longer bumped here. `effect_rebakes` now counts ACTUAL
-        // snapshot re-BAKES in the effect-leaf cache pre-pass (`engine::bake_effect_
-        // leaves`), not every live filter build. A leaf painted live here is either
-        // ineligible to cache (container / image / text / over the 4096² cap /
-        // gesturing) or a variant-snapshot bake — neither is a cache re-bake, so it
-        // must not inflate the counter the cache is measured against.
+        // Effects bake INTO tiles (audit BLOK 4 / P4) — every live chain build is
+        // the re-filter volume `effect_rebakes` now measures (~0 at rest, since a
+        // cached tile holds the final pixels and never re-runs the filter).
+        crate::metrics::bump_effect_rebakes(1);
     }
 }

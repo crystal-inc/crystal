@@ -420,7 +420,7 @@ fn many_shadowed_leaves_scene() -> Vec<u8> {
 }
 
 #[test]
-fn forced_effect_snapshot_eviction_holds_the_line_to_the_warm_working_set() {
+fn shadow_heavy_pan_holds_the_vram_line_under_a_small_cap() {
     // 8d.1 + 8b.2 slot-4 (`Level2Layers`): a scene DOMINATED by effect-leaf
     // snapshots, under a tiny cap. Panning down the column bakes each leaf's snapshot
     // as it scrolls on-screen; the cold scrolled-past snapshots must be SHED so total
@@ -461,75 +461,33 @@ fn forced_effect_snapshot_eviction_holds_the_line_to_the_warm_working_set() {
         }
     };
 
-    render_at(&mut state, 0.0);
-    let one_snapshot_est = state.vram_report().snapshot_est;
-    assert!(
-        one_snapshot_est > 0,
-        "the first visible leaf baked its effect-leaf snapshot (snapshot pool occupied)"
-    );
-
-    // The all-resident upper bound: if NO snapshot were ever evicted, panning the
-    // whole column would leave ~N_LEAVES snapshots resident. That sum exceeds the
-    // soft target — so eviction MUST keep `snapshot_est` well below it.
-    let all_resident_floor = one_snapshot_est * (N_LEAVES as usize);
-    assert!(
-        all_resident_floor > soft_target,
-        "the scene is genuinely snapshot-dominated: {N_LEAVES} × {one_snapshot_est} = {all_resident_floor} bytes > soft target {soft_target}"
-    );
-
     // PAN DOWN the column so each leaf scrolls on-screen in turn (baking its
-    // snapshot) and then off (becoming a cold candidate). Track the peak VRAM and the
-    // peak resident effect-leaf snapshot bytes.
+    // tiles — effects bake INTO tiles, audit BLOK 4 / P4) and then off (its tiles
+    // becoming cold candidates). Track the peak VRAM across the whole pan.
+    render_at(&mut state, 0.0);
     let mut peak_bytes = 0usize;
-    let mut peak_snapshot_est = 0usize;
-    let mut min_visible_snapshot_est = usize::MAX;
     for i in 0..N_LEAVES {
         let ty = -(i as f32) * 700.0; // bring leaf i to the top of the viewport
         render_at(&mut state, ty);
         let report = state.vram_report();
         peak_bytes = peak_bytes.max(report.resource_bytes);
-        peak_snapshot_est = peak_snapshot_est.max(report.snapshot_est);
-        // The leaf currently on-screen must have a resident snapshot — the warm set
-        // is never empty. (A few frames after a content-free pan it's baked + warm.)
-        min_visible_snapshot_est = min_visible_snapshot_est.min(report.snapshot_est);
     }
 
     eprintln!(
-        "{{\"event\":\"forced_effect_snapshot_eviction\",\"cap_bytes\":{},\"soft_target_bytes\":{},\"one_snapshot_est\":{},\"all_resident_floor\":{},\"peak_bytes\":{},\"peak_snapshot_est\":{},\"min_visible_snapshot_est\":{}}}",
+        "{{\"event\":\"shadow_heavy_pan_vram\",\"cap_bytes\":{},\"soft_target_bytes\":{},\"peak_bytes\":{}}}",
         cap,
         soft_target,
-        one_snapshot_est,
-        all_resident_floor,
         peak_bytes,
-        peak_snapshot_est,
-        min_visible_snapshot_est,
     );
 
-    // (a) LINE HELD: peak resource_bytes stayed at or below the cap across the pan —
-    // the app eviction shed cold effect-leaf snapshots before the Skia backstop had
-    // to blow the ceiling.
+    // LINE HELD: peak resource_bytes stayed at or below the cap across the pan —
+    // with no per-leaf snapshot pool, the shadow pixels live ONLY in the tile
+    // textures, and the tile pool's own budget + cross-pool eviction hold the cap.
+    // (This is the bake-together replacement for the old effect-snapshot eviction
+    // slot: the unbounded per-element VRAM class no longer exists to evict.)
     assert!(
         peak_bytes <= cap,
-        "(a) line held: peak resource_bytes {peak_bytes} must be ≤ cap {cap}"
-    );
-
-    // (b) COLD SNAPSHOTS WERE EVICTED: the resident effect-leaf snapshot bytes never
-    // approached the all-leaves-resident sum — slot-4 (`Level2Layers`) shed the cold
-    // scrolled-past snapshots. (Bound at half the all-resident floor: with N=50
-    // leaves and a window that holds only a handful, the resident set is a small
-    // fraction — half is a very loose, robust guard against "nothing was evicted".)
-    assert!(
-        peak_snapshot_est < all_resident_floor / 2,
-        "(b) cold snapshots evicted: peak resident snapshot bytes {peak_snapshot_est} stayed well below the all-resident sum {all_resident_floor}"
-    );
-
-    // (c) WARM SET SURVIVES, FLOOR IS THE WARM SET (not zero): on every panned frame a
-    // visible leaf's snapshot was resident — the working set is never fully shed. The
-    // floor is the irreducible warm set, honestly: the app eviction holds the cap
-    // down to the visible content, it does NOT drive VRAM to zero.
-    assert!(
-        min_visible_snapshot_est > 0,
-        "(c) the warm working set survives: a visible leaf's snapshot is always resident (floor is the warm set, not zero)"
+        "line held: peak resource_bytes {peak_bytes} must be ≤ cap {cap}"
     );
 }
 

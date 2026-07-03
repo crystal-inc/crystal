@@ -107,7 +107,6 @@ use std::collections::HashSet;
 
 use skia_safe::Rect;
 
-use crate::render::effect_cache::EffectSnapshotProvider;
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::text::TextLayoutProvider;
@@ -129,7 +128,6 @@ mod tests;
 pub use cull::relevant_ids_for_tile;
 pub use entry::{paint_tile, snapshot_variant};
 pub use telemetry::{reset_save_layer_count, save_layer_count};
-pub(crate) use fills::draw_shape_fills_and_strokes_for_cache;
 
 /// Read-only inputs shared by every node of one tile's paint walk (bundled so
 /// the recursion's signature stays within clippy's argument budget).
@@ -198,16 +196,6 @@ struct PaintPass<'a> {
     /// scale jittering at a band edge doesn't pop vertices in/out. Consumed ONLY by
     /// the fill silhouette: strokes/clips/shadows/snapshots keep the EXACT contour.
     path_simplify_area: f32,
-    /// EFFECT-LEAF SNAPSHOT CACHE (8d.1). The per-frame baked-snapshot provider: a
-    /// HIT for an eligible effect leaf is BLITTED (one image draw) instead of
-    /// rebuilding the live drop/inner-shadow filter chain in EVERY tile the leaf
-    /// touches — the biggest single perf win on the shadow-heavy effects-2k scene.
-    /// The render pre-pass bakes each eligible visible leaf into the `SnapshotPool`
-    /// and exposes the extracted images here; a MISS (ineligible, over the 4096²
-    /// cap, gesturing, or no pre-pass — instance snapshots + unit tests pass
-    /// `EmptyEffectSnapshotProvider`) falls through to the unchanged live path, so
-    /// behavior is byte-identical when the cache is absent.
-    effect_snapshots: &'a dyn EffectSnapshotProvider,
     /// INTERACTION FAST-MODE (B1). `true` ONLY
     /// while a pan/zoom/drag is in flight; the tile raster then SKIPS the expensive
     /// per-frame work skipped during a gesture — drop + inner shadows

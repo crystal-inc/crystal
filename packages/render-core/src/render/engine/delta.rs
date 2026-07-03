@@ -177,23 +177,6 @@ impl RenderState {
         // above never reaches them). TS parity with InstanceRenderer's per-variant
         // regeneration, extended to the instance tiles the snapshot-only path missed.
         repaint_variant_instances(self, &applied);
-        // The `touched` set (upserted ∪ removed) drives the effect-leaf invalidation
-        // below — a leaf's content change is fully captured by its OWN record, so no
-        // ancestor walk is needed there (unlike variant snapshots).
-        let touched: Vec<u32> = applied
-            .upserted
-            .iter()
-            .copied()
-            .chain(applied.removed.iter().copied())
-            .collect();
-        // 8d.1: drop the baked effect-leaf snapshot of every touched id. A leaf has
-        // no children, so a content change (its geometry/fills/strokes/effects) is
-        // fully captured by the node's OWN touched record — invalidating exactly the
-        // touched + removed ids is precise (no ancestor walk needed, unlike instance
-        // snapshots). The next render re-bakes any that are still eligible + visible.
-        for id in &touched {
-            self.snapshot_pool.invalidate(SnapshotKey::EffectLeaf(*id));
-        }
         // REORDER changes paint order only (membership + geometry untouched), so
         // the MOVED children's tiles must re-rasterize to show the new z-order.
         // `apply_delta_v2` already diffed old vs new order and handed us exactly

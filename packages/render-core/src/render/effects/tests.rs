@@ -140,7 +140,6 @@ use std::path::PathBuf;
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
-            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             // Seed from the test scale (no hysteresis) — matches the old raw
             // per-tile `scale >= LOD_SHADOWS` check the shadow-LOD tests rely on.
             crate::render::lod::lod_flags_for(vp.scale),

@@ -6,7 +6,6 @@ use skia_safe::Canvas;
 
 use crate::render::geometry::silhouette_lod;
 use crate::render::paints::{skia_blend, skia_paint};
-use crate::render::strokes::draw_shape_strokes;
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::shape::{Kind, Shape};
 
@@ -86,20 +85,3 @@ pub(super) fn draw_shape_fills(
     }
 }
 
-/// Paint a leaf's BODY (fills then strokes) into `canvas` for the effect-leaf
-/// snapshot cache (8d.1), at FULL opacity and FULL detail (no LOD flatten, no path
-/// simplify). This is the body portion of the live paint sequence the bake
-/// reproduces between drop shadows (under) and inner shadows (over) — `effect_cache::
-/// bake_effect_leaf` calls it so the cached snapshot is visually equal to the live
-/// path. Node opacity rides on the BLIT, so the bake stays opacity-neutral.
-pub(crate) fn draw_shape_fills_and_strokes_for_cache(
-    canvas: &Canvas,
-    s: &Shape,
-    eff: &EffectiveLocal,
-) {
-    // Full detail: flatten_gradients = false, anti_alias = true, path_simplify_area
-    // = 0.0 (identity). A cache bake is full-fidelity by definition (it's the crisp
-    // snapshot a settled tile blits), so it never takes the fast-mode AA-off path.
-    draw_shape_fills(canvas, s, eff, 1.0, false, true, 0.0);
-    draw_shape_strokes(canvas, s, eff, 1.0, false, true);
-}

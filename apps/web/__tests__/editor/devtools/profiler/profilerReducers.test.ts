@@ -54,7 +54,6 @@ function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
     decodeUs: 0,
     instanceSnapshotUs: 0,
     textLayoutUs: 0,
-    effectBakeUs: 0,
     tilePaintUs: 0,
     blitVisibleUs: 0,
     blitBackdropUs: 0,
@@ -64,8 +63,6 @@ function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
     imageUploads: 0,
     blankVisibleTiles: 0,
     blitStretchMilli: 0,
-    vramSnapshotEst: 0,
-    snapshotLeafCount: 0,
     snapshotVariantCount: 0,
     effectNodeCount: 0,
     tilesBlitted: 0,
@@ -145,15 +142,15 @@ describe('passMicros', () => {
 
 describe('computePassBreakdown', () => {
   it('computes per-pass µs + fraction summing to 1 over a single frame', () => {
-    const s = snap({ tilePaintUs: 7000, blitVisibleUs: 2000, effectBakeUs: 1000 });
+    const s = snap({ tilePaintUs: 7000, blitVisibleUs: 2000, reindexUs: 1000 });
     const bd = computePassBreakdown([s]);
     expect(bd.totalMicros).toBe(10000);
     const tile = bd.segments.find((seg) => seg.label === 'tile_paint')!;
     const blit = bd.segments.find((seg) => seg.label === 'blit_visible')!;
-    const fx = bd.segments.find((seg) => seg.label === 'effect_bake')!;
+    const reindex = bd.segments.find((seg) => seg.label === 'reindex')!;
     expect(tile.fraction).toBeCloseTo(0.7, 5);
     expect(blit.fraction).toBeCloseTo(0.2, 5);
-    expect(fx.fraction).toBeCloseTo(0.1, 5);
+    expect(reindex.fraction).toBeCloseTo(0.1, 5);
     const sumFraction = bd.segments.reduce((a, seg) => a + seg.fraction, 0);
     expect(sumFraction).toBeCloseTo(1, 5);
   });
@@ -239,7 +236,7 @@ describe('captureSpike', () => {
 
   it('captures an over-budget frame with relative seconds + dominant passes', () => {
     const f = frame(
-      { totalFrameUs: 98_400, tilePaintUs: 70_000, blitVisibleUs: 12_000, effectBakeUs: 9_000, reindexUs: 5_000 },
+      { totalFrameUs: 98_400, tilePaintUs: 70_000, blitVisibleUs: 12_000, decodeUs: 9_000, reindexUs: 5_000 },
       12_300, // 12.3s after origin 0
     );
     const cap = captureSpike(f, 0);
@@ -251,7 +248,7 @@ describe('captureSpike', () => {
     expect(cap!.topPasses.map((p) => p.label)).toEqual([
       'tile_paint',
       'blit_visible',
-      'effect_bake',
+      'decode',
       'reindex',
     ]);
     expect(cap!.topPasses[0]!.micros).toBe(70_000);
@@ -325,8 +322,10 @@ describe('serializeNdjson', () => {
 });
 
 describe('PASS_DESCRIPTORS', () => {
-  it('covers all 12 passes (10 render + phantom probe + delta_apply)', () => {
-    expect(PASS_DESCRIPTORS).toHaveLength(12);
+  it('covers all 11 passes (9 render + phantom probe + delta_apply)', () => {
+    // effect_bake dropped with the per-leaf snapshot pre-pass (audit BLOK 4 / P4
+    // — effects bake INTO tiles, so their cost lives inside tile_paint).
+    expect(PASS_DESCRIPTORS).toHaveLength(11);
   });
 
   it('exposes the budget constant', () => {

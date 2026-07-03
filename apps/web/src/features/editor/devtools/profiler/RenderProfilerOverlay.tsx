@@ -1031,7 +1031,7 @@ function CountersStrip({
       <span>reindex: {s.reindexActive ? 'on' : 'off'}</span>
       <span>frame: {s.frameType === 0 ? 'Full' : 'Partial'}</span>
       <span>vram: {mib(s.vramResourceBytes)} MiB ({s.vramResourceCount})</span>
-      <span>fx-snap: {mib(s.vramSnapshotEst)} ({s.snapshotLeafCount}/{s.effectNodeCount} fx)</span>
+      <span>fx-nodes: {s.effectNodeCount}</span>
       <span>tiles: {mib(s.vramTileEst)} · img: {mib(s.vramImageEst)}</span>
       <span>var-snap: {mib(s.vramInstanceEst)} ({s.snapshotVariantCount})</span>
       <span>resid: {mib(s.vramTextAtlasResidual)}</span>
