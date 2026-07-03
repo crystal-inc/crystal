@@ -701,6 +701,17 @@ impl RenderState {
                     crate::tiles::grid::world_to_tiles(&world, state.bake_scale, live.dpr)
                         .tiles()
                         .all(|t| {
+                            // A covering bake-space tile that is itself OFF-SCREEN
+                            // can never be scheduled — and never shows either, so
+                            // its absence must not pin the retained under-layer
+                            // forever (the measured retained=1-at-rest leak: a
+                            // lower-factor retained tile spans more world than the
+                            // visible set, its edge tile never bakes, the drain
+                            // predicate never passes → one texture pinned until a
+                            // pan). Coverage only matters where pixels can show.
+                            if !tile_on_screen(t, cf, &live) {
+                                return true;
+                            }
                             state.textures.contains(t)
                                 && state
                                     .bake_factors
