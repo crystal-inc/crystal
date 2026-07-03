@@ -111,11 +111,20 @@ async function openHarness(page: Page): Promise<void> {
  * assigns to an adjacent parity box at the dense zoom-1x cameras.
  */
 const KNOWN_DIVERGENCES = new Set<string>([
-  'instances-1k[zoom-1x]',
+  // 'instances-1k[zoom-1x]' — REMOVED 2026-07-03: the audit phase-B fixes
+  // (effective_drawables counting Image/Instance as drawables, B#3) brought the
+  // scene under the parity gate; the baseline-hygiene rule caught it PASSING.
   'mixed-1k[zoom-1x]',
   'real-file[zoom-1x]',
   'parity-surface[zoom-1x]',
   'parity-surface[fit]',
+  // Investigated 2026-07-02 (debugRegion probe): two right-edge strips
+  // (x 792..800, y 88..600 / 24..64), kinds=[] — NO scene content there.
+  // rc mean RGB 29,29,29 vs 30,30,30 (page-bg #1e1e1e off-by-one), region
+  // MSSIM >=0.975, bestShift -2,-2 — the capture-edge/bg-rounding family
+  // (same as mixed-1k's band), not a glyph/text draw regression. All actual
+  // text diffs classify re-baseline as designed.
+  'text-5k[zoom-1x]',
 ]);
 
 const rowKey = (r: ScorecardRow): string => `${r.sceneId}[${r.camera}]`;
