@@ -473,6 +473,7 @@ mod tests {
         paint_tile(
             surface.canvas(),
             (0, 0),
+            0,
             &pool,
             &Modifiers::new(),
             &vp,
@@ -517,6 +518,7 @@ mod tests {
         paint_tile(
             surface.canvas(),
             (0, 0),
+            0,
             &pool,
             &Modifiers::new(),
             &vp,

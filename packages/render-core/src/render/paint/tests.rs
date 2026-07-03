@@ -138,6 +138,7 @@ use crate::tiles::grid::TILE_SIZE;
         paint_tile(
             surface.canvas(),
             (0, 0),
+            0,
             pool,
             modifiers,
             vp,
@@ -167,6 +168,7 @@ use crate::tiles::grid::TILE_SIZE;
         paint_tile(
             surface.canvas(),
             (0, 0),
+            0,
             pool,
             modifiers,
             vp,
@@ -269,6 +271,7 @@ use crate::tiles::grid::TILE_SIZE;
         paint_tile(
             surface.canvas(),
             (0, 0),
+            0,
             &pool,
             &Modifiers::new(),
             &low,
@@ -327,6 +330,7 @@ use crate::tiles::grid::TILE_SIZE;
         paint_tile(
             surface.canvas(),
             (0, 0),
+            0,
             &pool,
             &Modifiers::new(),
             &low,
@@ -2052,6 +2056,7 @@ use crate::tiles::grid::TILE_SIZE;
         paint_tile(
             pruned.canvas(),
             (0, 0),
+            0,
             &pool,
             &Modifiers::new(),
             &vp,
@@ -2101,6 +2106,7 @@ use crate::tiles::grid::TILE_SIZE;
         paint_tile(
             surface.canvas(),
             (1, 1),
+            0,
             &pool,
             &Modifiers::new(),
             &test_viewport(),

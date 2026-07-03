@@ -133,6 +133,7 @@ use std::path::PathBuf;
         paint_tile(
             surface.canvas(),
             tile,
+            0,
             pool,
             &Modifiers::new(),
             vp,
