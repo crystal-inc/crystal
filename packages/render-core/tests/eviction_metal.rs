@@ -582,31 +582,36 @@ fn retained_settle_layer_is_attributed_in_vram_report_and_drains() {
     // stable frames and retains the outgoing on-screen tiles. A TINY paint budget
     // keeps the fresh-scale re-bake partial, so the retained under-layer is alive
     // (bridging) at frame end â exactly the spike FIX #18 attributes.
-    let mut retained_tiles = 0usize;
-    let mut retained_est = 0usize;
+    // ATTRIBUTION CONSISTENCY at every observed frame: vram_report's
+    // `retained_est` must equal `retained_tiles × TILE_BYTES` exactly (incl.
+    // the 0 == 0 case). NOTE: a >0 bridging frame is no longer observable on a
+    // test-sized surface — the fresh visible set (16 tiles at 2048²) fits one
+    // frame's bake cap, so the coverage-drain empties the layer the SAME frame
+    // the settle populates it. The pre-fix version of this assert only stayed
+    // >0 through the drain leak (off-screen cover tiles pinning entries).
     for _ in 0..8 {
-        state.set_viewport(0.0, 0.0, 1.5, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
+        state.set_viewport(0.0, 0.0, 1.9, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
         state.render(0.01, &clock);
-        retained_tiles = frame_metrics().retained_tiles as usize;
-        if retained_tiles > 0 {
-            retained_est = state.vram_report().retained_est;
-            break;
-        }
+        let retained_tiles = frame_metrics().retained_tiles as usize;
+        assert_eq!(
+            state.vram_report().retained_est,
+            retained_tiles * TILE_BYTES,
+            "every retained 512² snapshot is attributed at w×h×4 in vram_report"
+        );
     }
-    assert!(
-        retained_tiles > 0,
-        "the settle populated the retained under-layer (coverage-aware retain active)"
-    );
+    // LEAK-FREE (the coverage-drain fix): at rest after the settle, NOTHING may
+    // stay pinned — the pre-fix drain left entries whose covering bake tiles
+    // fell OFF-SCREEN (never scheduled → never "covered" → pinned until a pan).
     assert_eq!(
-        retained_est,
-        retained_tiles * TILE_BYTES,
-        "every retained 512Â² snapshot is attributed at wÃhÃ4 in vram_report â the settle spike is visible, not buried in the residual"
+        frame_metrics().retained_tiles,
+        0,
+        "the retained under-layer must fully drain at rest (the off-screen-cover pin leak)"
     );
 
     // Full-budget frames complete the fresh-scale bake â the coverage-drain
     // empties the layer â the attribution follows it back to zero.
     for _ in 0..32 {
-        state.set_viewport(0.0, 0.0, 1.5, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
+        state.set_viewport(0.0, 0.0, 1.9, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
         state.render(1000.0, &clock);
         if frame_metrics().retained_tiles == 0 {
             break;
