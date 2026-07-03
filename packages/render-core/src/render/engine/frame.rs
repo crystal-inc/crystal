@@ -349,7 +349,11 @@ impl RenderState {
         // the cached paragraphs). After this the paint closure takes a read-only
         // `&CachedText` provider with no `&mut` contention.
         let text_layout_start = crate::metrics::now();
-        layout_text_nodes(state);
+        // BLOK 3.1: the layout pass shares the S1 frame deadline (absolute
+        // `now_ms` target) — past it (or the hard per-frame cap) remaining
+        // layouts defer to later frames instead of stacking into this one.
+        let layout_deadline_ms = frame_start_ms + budget_ms;
+        layout_text_nodes(state, layout_deadline_ms, || clock.now_ms());
         crate::metrics::with_metrics(|m| {
             m.text_layout_us = crate::metrics::elapsed_us(text_layout_start)
         });
