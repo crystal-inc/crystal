@@ -113,6 +113,13 @@ pub(super) fn is_mid_zoom_sweep(state: &RenderState) -> bool {
 /// visible-only gate (off-screen variants aren't baked/LRU-stamped), and the same
 /// debounced step. A variant id with no live pool shape (a stale `_reserved` id
 /// whose variant left the scene) is skipped → its instances paint nothing.
+/// P7 promotion threshold: a variant is snapshot-baked (paint once, blit per
+/// instance) only when at least this many VISIBLE instances reference it.
+/// Below it the instances paint the variant subtree inline (see the walk's
+/// INLINE FALLBACK) — sharper at zoom and cheaper in VRAM for the common
+/// used-once-or-twice component.
+pub(super) const VARIANT_SNAPSHOT_MIN_INSTANCES: u32 = 3;
+
 pub(super) fn snapshot_referenced_variants(
     state: &mut RenderState,
 ) -> std::collections::HashMap<u32, (Image, f32, f32)> {
@@ -192,10 +199,26 @@ pub(super) fn snapshot_referenced_variants(
     // Iterate ONLY the instance-node bucket (O(nodes-per-kind), not O(scene)) — same working set as
     // `referenced_variant_ids`, gated to the visible/interest ring here.
     let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
-    let visible_variants: std::collections::HashSet<u32> = instance_ids
-        .into_iter()
-        .filter(|&id| node_overlaps_range(&state.pool, &state.modifiers, id, interest, scale, dpr))
-        .filter_map(|id| state.pool.get(id).and_then(|s| s.instance_variant))
+    // P7 PROMOTION GATE: count the VISIBLE instances per variant. A variant
+    // referenced by fewer than `VARIANT_SNAPSHOT_MIN_INSTANCES` visible
+    // instances is NOT baked — its instances paint the variant subtree INLINE
+    // in the walk (always sharp at any zoom — no stepped-snapshot softness —
+    // and no snapshot VRAM). The snapshot's paint-once/blit-many economics only
+    // beat the inline repaint when enough instances share the bake.
+    let mut visible_variant_counts: std::collections::HashMap<u32, u32> =
+        std::collections::HashMap::new();
+    for id in instance_ids {
+        if !node_overlaps_range(&state.pool, &state.modifiers, id, interest, scale, dpr) {
+            continue;
+        }
+        if let Some(variant) = state.pool.get(id).and_then(|s| s.instance_variant) {
+            *visible_variant_counts.entry(variant).or_insert(0) += 1;
+        }
+    }
+    let visible_variants: std::collections::HashSet<u32> = visible_variant_counts
+        .iter()
+        .filter(|&(_, &n)| n >= VARIANT_SNAPSHOT_MIN_INSTANCES)
+        .map(|(&v, _)| v)
         .collect();
 
     // Variants whose snapshot ACTUALLY (re)baked this frame — their instances must
