@@ -52,11 +52,36 @@ export default defineConfig({
     trace: 'off',
     screenshot: 'off',
   },
+  // TWO ENVIRONMENTS (render-core audit, 2026-07-03). The default `chromium`
+  // project is headless + SwiftShader (software GL): deterministic, runs
+  // anywhere, and is the committed gate. `chromium-gpu` re-runs the SAME specs
+  // headed on the REAL hardware GL stack (ANGLE Metal on macOS) — the pacing
+  // diagnosis showed the two backends CAN behave identically-yet-differently
+  // enough that a hardware pass is worth having on demand (perf-flavored axes,
+  // driver-specific rendering quirks). It is OPT-IN via `E2E_GPU=1` so the
+  // ordinary run doesn't double its wall time:
+  //   pnpm --filter web test:e2e                    # swiftshader only (default)
+  //   E2E_GPU=1 pnpm --filter web test:e2e          # both environments
+  //   E2E_GPU=1 pnpm --filter web exec playwright test --project=chromium-gpu
   projects: [
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },
+    ...(process.env.E2E_GPU
+      ? [
+          {
+            name: 'chromium-gpu',
+            use: {
+              ...devices['Desktop Chrome'],
+              headless: false,
+              // Hardware GL: DROP the swiftshader launch args from the base
+              // `use` — real ANGLE (Metal on macOS) initializes WebGL2 headed.
+              launchOptions: { args: [] },
+            },
+          },
+        ]
+      : []),
   ],
   webServer: {
     // Web app only (no backend) on render-core. `--host` so the server binds
