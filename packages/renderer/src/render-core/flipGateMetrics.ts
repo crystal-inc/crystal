@@ -44,17 +44,24 @@ export const FRAME_BUDGET_MS = 16.7;
 
 /**
  * Vsync-jitter headroom for the ON-TIME classification (render-core audit,
- * flip-gate pacing diagnosis 2026-07-03). On a 60Hz display the REAL rAF
- * period is 16.667ms with ±~0.5ms scheduler jitter, so a razor-sharp
- * `delta <= 16.7` misclassifies roughly HALF of perfectly-vsynced frames as
- * late — measured empirically: a pacing window with an EMPTY main thread
- * (CPU profile showed no function over 2ms, max delta 19.8ms) still read
- * onTime = exactly 50.0%, p50 = 16.7ms, on hardware Metal AND SwiftShader
- * alike. (The sharp gate only ever passes on a 120Hz display, where deltas
- * sit at ~8.3ms.) The semantic this axis wants is "did we MISS a vsync": a
- * missed vsync lands at ~2 periods (~33ms), so the standard dropped-frame
- * boundary of 1.5× the period (25ms) separates the two populations cleanly
- * while still catching every real 30fps-style stutter.
+ * flip-gate pacing diagnosis 2026-07-03; measured on a 60Hz Apple M1, hardware
+ * Metal AND SwiftShader identically):
+ *   - CONTROL (bare rAF loop, engine asleep, ZERO work): 49% of deltas already
+ *     exceed a razor-sharp 16.7ms (p50=16.70, p99=17.7, max 18.4) — pure rAF
+ *     callback jitter; the sharp gate is unpassable on 60Hz even with an empty
+ *     main thread (it only ever passed on 120Hz, where deltas sit at ~8.3ms).
+ *   - EDIT frames add a REAL 2–4ms callback slip (p99 20.6, max 21.4) — but
+ *     ZERO deltas reach even 25ms, and 99/106 late callbacks are followed by a
+ *     correspondingly SHORT one: the vsync train never drops a frame, so the
+ *     user-visible cadence stays a locked 60fps.
+ * The semantic this axis wants is "did we MISS a vsync": a missed vsync lands
+ * at ~2 periods (~33ms). The standard dropped-frame boundary of 1.5× the
+ * period (25ms) sits in the empty gap between the two measured populations
+ * (max observed slip 21.4 ↔ missed vsync 33) — it tolerates clock jitter and
+ * still catches every real 30fps-style stutter. The e2e gate ALSO asserts
+ * deltaStats.p99 < the same boundary, so even the worst paced frames must stay
+ * inside the vsync train — the intent ("nothing may blow the frame") is kept
+ * sharp, not loosened.
  */
 export const ON_TIME_VSYNC_HEADROOM = 1.5;
 

@@ -130,6 +130,13 @@ test.describe('render-core flip gate', () => {
     expect(card.pacing.stats.maxPartialDeltaMs, 'no perceptibly-long Partial frame').toBeLessThan(
       card.pacing.partialMaxDeltaGateMs,
     );
+    // TIGHTENING (pacing diagnosis 2026-07-03): even the WORST paced frames must
+    // stay inside the same vsync train — p99 under the 1.5×period dropped-frame
+    // boundary. Measured headroom: edits p99=20.6ms vs the 25ms boundary.
+    expect(
+      card.pacing.stats.deltaStats.p99,
+      'p99 inter-frame delta inside the vsync train (<1.5×period)',
+    ).toBeLessThan(16.7 * 1.5);
     expect(card.pacing.pass).toBe(true);
 
     // AXIS 3 — IME PIPELINE pass for every path (glyph-correctness NOT asserted,
