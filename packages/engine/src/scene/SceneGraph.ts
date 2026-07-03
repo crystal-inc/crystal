@@ -156,6 +156,18 @@ export class SceneGraph {
    *  helper that increments it (`runNested`). */
   private nestedTxDepth = 0;
 
+  /** Per-OUTER-TRANSACTION sibling cache for `computeIndexAt`'s nested path.
+   *  Keyed by the live Yjs transaction's identity (`ydoc._transaction`): the
+   *  first nested `computeIndexAt` in a batch seeds a parent's entry with ONE
+   *  O(all nodes) scan, and the mutators that change `sys:parentId`/`sys:index`
+   *  during the batch (`addNode`, `moveNode`, `removeNode`, `removeNodeOnly`,
+   *  `reorderChildren`) keep it in lockstep incrementally. Without this, every
+   *  nested `addNode` re-scanned and re-sorted ALL of `yNodes` — O(n²·log n)
+   *  for a batched bulk insert (a 10k append took >30s; the flat-100k bench
+   *  scene never finished). A new outer transaction invalidates by identity. */
+  private batchSiblingsTx: unknown = null;
+  private batchSiblingsCache = new Map<string | null, { id: string; sysIndex: string }[]>();
+
   private hooks?: NodeLifecycleHooks;
   private readonly observerCallback: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
 
@@ -339,6 +351,7 @@ export class SceneGraph {
         const yNode = this.buildYMapShell(node, parentId ?? null, index);
         this.yNodes.set(node.id, yNode); // attach before nested-Y-type writes
         this.populateNestedYTypes(yNode, node);
+        this.batchSiblingsRecord(parentId ?? null, node.id, yNode.get(SYS_INDEX) as string);
       });
     });
   }
@@ -349,7 +362,10 @@ export class SceneGraph {
       const victims = this.collectDescendants(id);
       victims.push(id);
       for (const vid of victims) {
-        if (this.yNodes.has(vid)) this.yNodes.delete(vid);
+        const yNode = this.yNodes.get(vid);
+        if (!yNode) continue;
+        this.batchSiblingsDrop((yNode.get(SYS_PARENT_ID) as string | null) ?? null, vid);
+        this.yNodes.delete(vid);
       }
     });
   }
@@ -364,7 +380,10 @@ export class SceneGraph {
   removeNodeOnly(id: string): void {
     this.assertNotNotifying('removeNodeOnly');
     transact(this.ydoc, this.origin, () => {
-      if (this.yNodes.has(id)) this.yNodes.delete(id);
+      const yNode = this.yNodes.get(id);
+      if (!yNode) return;
+      this.batchSiblingsDrop((yNode.get(SYS_PARENT_ID) as string | null) ?? null, id);
+      this.yNodes.delete(id);
     });
   }
 
@@ -374,8 +393,16 @@ export class SceneGraph {
       transact(this.ydoc, this.origin, () => {
         const yNode = this.yNodes.get(id);
         if (!yNode) return;
+        const oldParentId = (yNode.get(SYS_PARENT_ID) as string | null) ?? null;
+        const sysIndex = this.computeIndexAt(newParentId, index);
         yNode.set(SYS_PARENT_ID, newParentId);
-        yNode.set(SYS_INDEX, this.computeIndexAt(newParentId, index));
+        yNode.set(SYS_INDEX, sysIndex);
+        // Batch sibling cache: the node leaves its old slot and lands at the
+        // new index — AFTER computeIndexAt, so a same-parent reposition sees
+        // the same sibling set the live-scan path saw (self included).
+        this.batchSiblingsDrop(oldParentId, id);
+        this.batchSiblingsDrop(newParentId, id);
+        this.batchSiblingsRecord(newParentId, id, sysIndex);
       });
     });
   }
@@ -384,6 +411,10 @@ export class SceneGraph {
     this.assertNotNotifying('reorderChildren');
     let writes = 0;
     transact(this.ydoc, this.origin, () => {
+      // The reorder rewrites the parent's whole sys:index chain — drop the
+      // batch sibling cache entry so a later nested computeIndexAt re-seeds
+      // from the live (rewritten) state instead of the stale snapshot.
+      if (this.batchSiblingsLive()) this.batchSiblingsCache.delete(parentId);
       let prev: string | null = null;
       for (const id of newOrder) {
         const yNode = this.yNodes.get(id);
@@ -687,13 +718,7 @@ export class SceneGraph {
       return indexBetween(prev ?? null, next ?? null);
     }
 
-    const siblings: { sysIndex: string }[] = [];
-    for (const [, yNode] of this.yNodes) {
-      if (yNode.get(SYS_PARENT_ID) === parentId) {
-        siblings.push({ sysIndex: yNode.get(SYS_INDEX) as string });
-      }
-    }
-    siblings.sort((a, b) => (a.sysIndex < b.sysIndex ? -1 : a.sysIndex > b.sysIndex ? 1 : 0));
+    const siblings = this.batchSiblingsOf(parentId);
 
     if (siblings.length === 0 || index === undefined || index >= siblings.length) {
       const last = siblings[siblings.length - 1]?.sysIndex;
@@ -702,6 +727,70 @@ export class SceneGraph {
     const prev = siblings[index - 1]?.sysIndex;
     const next = siblings[index]?.sysIndex;
     return indexBetween(prev ?? null, next ?? null);
+  }
+
+  /** The live sibling list of `parentId` DURING the current outer transaction,
+   *  sorted by `sys:index` — seeded with one full `yNodes` scan on first use
+   *  per (transaction, parent), then maintained incrementally by the sys-index
+   *  mutators (see `batchSiblingsTx`). Equivalent to the old per-call scan of
+   *  live `yNodes`, minus the quadratic re-scan-and-sort per insert. */
+  private batchSiblingsOf(parentId: string | null): { id: string; sysIndex: string }[] {
+    if (this.batchSiblingsTx !== this.ydoc._transaction) {
+      this.batchSiblingsTx = this.ydoc._transaction;
+      this.batchSiblingsCache = new Map();
+    }
+    let list = this.batchSiblingsCache.get(parentId);
+    if (!list) {
+      list = [];
+      for (const [id, yNode] of this.yNodes) {
+        if (yNode.get(SYS_PARENT_ID) === parentId) {
+          list.push({ id, sysIndex: yNode.get(SYS_INDEX) as string });
+        }
+      }
+      list.sort((a, b) => (a.sysIndex < b.sysIndex ? -1 : a.sysIndex > b.sysIndex ? 1 : 0));
+      this.batchSiblingsCache.set(parentId, list);
+    }
+    return list;
+  }
+
+  /** True when the batch sibling cache belongs to the CURRENT transaction —
+   *  the mutator hooks below only maintain a live cache; with no cache (or a
+   *  stale one from a previous batch) they no-op and the next
+   *  `batchSiblingsOf` re-seeds from live `yNodes`. */
+  private batchSiblingsLive(): boolean {
+    return this.batchSiblingsTx === this.ydoc._transaction && this.ydoc._transaction != null;
+  }
+
+  /** Record `id`'s freshly-written `sys:index` under `parentId` in the batch
+   *  sibling cache (sorted insert; appends — the bulk-import case — hit the
+   *  O(1) push fast path). No-op when the cache isn't live or the parent
+   *  hasn't been seeded (the next seed scan will see the live write). */
+  private batchSiblingsRecord(parentId: string | null, id: string, sysIndex: string): void {
+    if (!this.batchSiblingsLive()) return;
+    const list = this.batchSiblingsCache.get(parentId);
+    if (!list) return;
+    if (list.length === 0 || list[list.length - 1]!.sysIndex < sysIndex) {
+      list.push({ id, sysIndex });
+      return;
+    }
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid]!.sysIndex < sysIndex) lo = mid + 1;
+      else hi = mid;
+    }
+    list.splice(lo, 0, { id, sysIndex });
+  }
+
+  /** Drop `id` from `parentId`'s batch sibling cache entry (a removal or the
+   *  source side of a move). No-op when the cache isn't live/seeded. */
+  private batchSiblingsDrop(parentId: string | null, id: string): void {
+    if (!this.batchSiblingsLive()) return;
+    const list = this.batchSiblingsCache.get(parentId);
+    if (!list) return;
+    const at = list.findIndex((e) => e.id === id);
+    if (at >= 0) list.splice(at, 1);
   }
 
   /**
