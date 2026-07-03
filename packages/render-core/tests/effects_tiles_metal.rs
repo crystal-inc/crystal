@@ -590,3 +590,50 @@ fn per_pass_timing_attributes_work_to_the_right_pass() {
         cold.total_frame_us
     );
 }
+
+/// BLOK 3.3: the per-frame content-staleness scan memoizes tile fingerprints
+/// per CONTENT EPOCH. A rendered frame with NO content change (same epoch —
+/// pure re-render / pan) must recompute ZERO hashes for already-visible tiles;
+/// a delta (epoch bump) re-hashes; a pan re-hashes only newly-visible tiles.
+#[test]
+fn content_staleness_scan_memoizes_within_an_epoch() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("staleness_memo: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.apply_deltas(&effects_scene());
+
+    // Cold: the first frame's scan hashes the freshly-baked visible tiles.
+    render_once(&mut state);
+    assert!(
+        state.content_hash_recomputes_for_test() > 0,
+        "the first scan hashes the visible tiles"
+    );
+    for _ in 0..3 {
+        render_once(&mut state);
+    }
+
+    // Same epoch, same view: the memo must serve every tile (zero recomputes).
+    render_once(&mut state);
+    assert_eq!(
+        state.content_hash_recomputes_for_test(),
+        0,
+        "a no-content-change frame must not re-hash any tile"
+    );
+
+    // A delta bumps the epoch → the next scan re-hashes.
+    state.apply_deltas(&touch_leaf_1());
+    render_once(&mut state);
+    assert!(
+        state.content_hash_recomputes_for_test() > 0,
+        "a content change must invalidate the memo"
+    );
+}

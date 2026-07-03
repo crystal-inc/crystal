@@ -264,6 +264,7 @@ impl RenderState {
     /// drag — old tiles vacated, new tiles dirtied, children carried along (the
     /// paint walk inherits the overlay the same way).
     pub fn set_modifier(&mut self, id: u32, tx: f32, ty: f32) {
+        self.content_epoch = self.content_epoch.wrapping_add(1);
         // FAST-MODE (B1): a presence overlay = an in-flight drag gesture. Latch the
         // PRESENCE channel so this frame engages fast-mode IMMEDIATELY (no
         // magnitude / sustain gate — a transform is unambiguous intent) and the
@@ -278,6 +279,7 @@ impl RenderState {
     /// gesture runs; a translation overlay still adds on top. The subtree is
     /// re-indexed so the dirty-tile footprint follows the live box.
     pub fn set_modifier_box(&mut self, id: u32, x: f32, y: f32, w: f32, h: f32, rotation: f32) {
+        self.content_epoch = self.content_epoch.wrapping_add(1);
         // FAST-MODE (B1): a resize/rotate/scale gesture in flight — latch the
         // presence channel (immediate engage, see `set_modifier`).
         self.fast_presence_this_frame = true;
@@ -290,6 +292,7 @@ impl RenderState {
     /// don't change the shape's AABB, but the body re-rasterizes — re-index so
     /// the shape's current tiles are dirtied.
     pub fn set_modifier_corner(&mut self, id: u32, radii: [f32; 4]) {
+        self.content_epoch = self.content_epoch.wrapping_add(1);
         // FAST-MODE (B1): a corner-radius gesture in flight — latch the presence
         // channel (immediate engage, see `set_modifier`).
         self.fast_presence_this_frame = true;
@@ -332,6 +335,7 @@ impl RenderState {
     /// returns the union of affected ids) and re-derive the affected subtrees'
     /// tiles so they re-rasterize against their committed values.
     pub fn clean_modifiers(&mut self) {
+        self.content_epoch = self.content_epoch.wrapping_add(1);
         let dirty_ids = self.modifiers.clean();
         for id in dirty_ids {
             update_subtree_tiles(self, id);
