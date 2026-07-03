@@ -121,35 +121,61 @@ pub fn compute_effective_areas(vertices: &[PathVertex], closed: bool) -> Vec<f32
         doubled_triangle_area(pt(p), pt(i), pt(nx))
     };
 
-    // The removable set: every currently-live vertex. We repeatedly pick the
-    // smallest-area one. A simple O(n²) scan is fine — this runs ONCE per path
-    // geometry change, and high-vertex paths are bounded by the document's size.
-    // (A heap would cut it to O(n log n); deferred — correctness first, and the
-    // gate keeps n modest.)
-    let mut last_removed_area = 0.0_f32;
-    loop {
-        // Find the live interior vertex with the smallest current effective area.
-        // The index `i` feeds `area_of(i, &prev, &next, …)` (parallel arrays + a
-        // closure), so a plain index loop reads cleaner than enumerating one array.
-        let mut best: Option<usize> = None;
-        let mut best_area = f32::INFINITY;
-        for (i, &is_alive) in alive.iter().enumerate() {
-            if !is_alive {
-                continue;
-            }
-            let a = area_of(i, &prev, &next, &pt);
-            if a < best_area {
-                best_area = a;
-                best = Some(i);
-            }
+    // The removable set: a LAZY-DELETION min-heap over (current area, vertex)
+    // — the standard O(n log n) Visvalingam-Whyatt (BLOK 3.2; the previous
+    // O(n²) full re-scan per removal made a pencil stroke's per-point delta
+    // re-run cost O(n²) → visible jank on long strokes). Removing a vertex
+    // changes only its two neighbors' areas, so those are RE-PUSHED with fresh
+    // areas; stale heap entries (an area that no longer matches the vertex's
+    // CURRENT area, or a dead vertex) are skipped on pop. `f32::total_cmp`
+    // gives the heap a total order (no NaNs reach it — areas are finite,
+    // pinned vertices are never pushed).
+    #[derive(PartialEq)]
+    struct Entry {
+        area: f32,
+        i: usize,
+    }
+    impl Eq for Entry {}
+    impl Ord for Entry {
+        fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+            // Reversed: BinaryHeap is a max-heap; we want the SMALLEST area.
+            other
+                .area
+                .total_cmp(&self.area)
+                .then_with(|| other.i.cmp(&self.i))
         }
-        let Some(i) = best else {
-            break; // nothing left to remove
-        };
+    }
+    impl PartialOrd for Entry {
+        fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+
+    let mut heap: std::collections::BinaryHeap<Entry> =
+        std::collections::BinaryHeap::with_capacity(n);
+    // `current[i]` is vertex i's area under its CURRENT neighbors — the lazy
+    // validity check for popped entries.
+    let mut current = vec![f32::INFINITY; n];
+    for (i, &is_alive) in alive.iter().enumerate() {
+        if is_alive {
+            let a = area_of(i, &prev, &next, &pt);
+            current[i] = a;
+            heap.push(Entry { area: a, i });
+        }
+    }
+
+    let mut last_removed_area = 0.0_f32;
+    while let Some(Entry { area, i }) = heap.pop() {
+        // Stale entry: the vertex was already removed, or its neighbors changed
+        // since this entry was pushed (a fresh entry with the current area is
+        // in the heap too — or the vertex died).
+        if !alive[i] || area != current[i] {
+            continue;
+        }
 
         // MONOTONE weight: never record below the previously-removed area, so the
         // weights are non-decreasing in removal order (see the module note).
-        let recorded = best_area.max(last_removed_area);
+        let recorded = area.max(last_removed_area);
         weights[i] = recorded;
         last_removed_area = recorded;
 
@@ -163,6 +189,15 @@ pub fn compute_effective_areas(vertices: &[PathVertex], closed: bool) -> Vec<f32
             prev[nx] = p;
         }
         alive[i] = false;
+
+        // The two neighbors' triangles changed — refresh their areas.
+        for &j in &[p, nx] {
+            if j != usize::MAX && alive[j] {
+                let a = area_of(j, &prev, &next, &pt);
+                current[j] = a;
+                heap.push(Entry { area: a, i: j });
+            }
+        }
     }
 
     weights
@@ -324,6 +359,31 @@ mod tests {
         assert_eq!(
             compute_effective_areas(&[v(0.0, 0.0), v(1.0, 1.0)], false),
             vec![f32::INFINITY, f32::INFINITY]
+        );
+    }
+
+    /// BLOK 3.2 PERF GATE: the lazy-deletion heap keeps the weight build
+    /// O(n log n). The previous full-rescan-per-removal O(n²) took multiple
+    /// seconds at this size (20k² ≈ 4·10⁸ area evaluations) — a pencil stroke's
+    /// per-point delta re-runs this, so the bound is user-facing. Generous 10×
+    /// headroom over the measured heap time keeps slow CI green while the
+    /// quadratic regression stays hundreds of × over the gate.
+    #[test]
+    fn effective_areas_scale_past_the_quadratic_wall() {
+        let n = 20_000;
+        let vertices: Vec<PathVertex> = (0..n)
+            .map(|i| {
+                let x = i as f32;
+                v(x, (x * 0.37).sin() * 40.0 + (x * 0.011).cos() * 15.0)
+            })
+            .collect();
+        let t0 = std::time::Instant::now();
+        let weights = compute_effective_areas(&vertices, false);
+        let elapsed = t0.elapsed();
+        assert_eq!(weights.len(), n);
+        assert!(
+            elapsed < std::time::Duration::from_millis(500),
+            "20k-vertex weight build took {elapsed:?} — the O(n log n) heap bound regressed"
         );
     }
 }
