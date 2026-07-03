@@ -310,18 +310,52 @@ pub(super) fn paint_subtree(
                     });
                 }
             }
-            // INSTANCE (C.7, §14.5): an instance node paints its active variant's
-            // SNAPSHOT (rendered once to an offscreen surface in the render
-            // pre-pass) at the instance ORIGIN, at the variant's natural size —
-            // TS parity: InstanceRenderer puts a Sprite of the variant texture at
-            // the instance's childContainer (0,0). The snapshot resolves via
-            // `pass.instances`; a missing/unresolved variant paints nothing.
+            // INSTANCE (C.7, §14.5 + BLOK 4 / P7): an instance paints its active
+            // variant's SNAPSHOT when the pre-pass baked one (a variant referenced
+            // by ≥ VARIANT_SNAPSHOT_MIN_INSTANCES visible instances — the
+            // paint-once/blit-many win), at the instance ORIGIN at the variant's
+            // natural size (TS parity: InstanceRenderer puts a Sprite of the
+            // variant texture at the instance's childContainer (0,0)).
+            //
+            // INLINE FALLBACK (P7): below the promotion threshold (a component
+            // used once or twice — the common real-doc case) the variant subtree
+            // paints DIRECTLY into the tile: always sharp at any zoom (no
+            // stepped-snapshot softness — the C.7 zoom-flat blur), no snapshot
+            // VRAM, and nested instances now RESOLVE (each paints via its own
+            // snapshot-or-inline instead of the v1 not-recursed gap). The base
+            // transform mirrors `snapshot_base_matrix`: cancel the variant's own
+            // stored (x, y) so its body lands at the instance origin. The subtree
+            // walks with `relevant: None` — the variant's nodes live at THEIR
+            // world position in the grid, so the tile's candidate set can't prune
+            // them (the per-node AABB∩tile cull still applies via the matrices).
+            // A missing/unresolved variant paints nothing.
             // An instance has no own fills/strokes/effects/children (a frame with
             // the `instance` component carries none on the wire), so the fill/
             // stroke passes below are no-ops and the child loop is empty.
             if matches!(s.kind, Kind::Instance) {
                 if let Some(variant) = s.instance_variant {
-                    draw_instance(canvas, pass.instances.variant_snapshot(variant), body_opacity);
+                    if let Some(snapshot) = pass.instances.variant_snapshot(variant) {
+                        draw_instance(canvas, Some(snapshot), body_opacity);
+                    } else if let Some(v) = pass.pool.get(variant) {
+                        let (vx, vy) = (v.x, v.y);
+                        canvas.save();
+                        canvas.translate((-vx, -vy));
+                        let inline_parent =
+                            world_matrix * Matrix::translate((-vx, -vy));
+                        let inline_pass = PaintPass {
+                            relevant: None,
+                            ..*pass
+                        };
+                        paint_subtree(
+                            canvas,
+                            &inline_pass,
+                            variant,
+                            &inline_parent,
+                            body_opacity,
+                            depth + 1,
+                        );
+                        canvas.restore();
+                    }
                 }
             }
             // GRADIENT LOD (per-effect, device-size): flatten a gradient to a solid

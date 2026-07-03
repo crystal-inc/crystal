@@ -130,6 +130,7 @@ pub use telemetry::{reset_save_layer_count, save_layer_count};
 
 /// Read-only inputs shared by every node of one tile's paint walk (bundled so
 /// the recursion's signature stays within clippy's argument budget).
+#[derive(Clone, Copy)]
 struct PaintPass<'a> {
     pool: &'a ShapesPool,
     modifiers: &'a Modifiers,

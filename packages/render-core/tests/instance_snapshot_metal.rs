@@ -124,11 +124,13 @@ const GREEN: u32 = 0x33CC66FF;
 const MAGENTA: u32 = 0xCC33CCFF;
 
 /// VARIANT id 10: a 100×100 green frame with a 40×40 magenta child rect (a sharp
-/// internal feature). Plus TWO instances (20, 21) of variant 10, placed apart so
-/// both fit in the 1024² viewport. The variant itself sits at the origin (it's
-/// drawn directly too, but the instances are what we assert about).
+/// internal feature). Plus THREE instances (20, 21, 22) of variant 10 — the P7
+/// promotion threshold (`VARIANT_SNAPSHOT_MIN_INSTANCES` = 3), so the variant
+/// snapshot-bakes and these tests exercise the bake/blit machinery (a variant
+/// under the threshold paints INLINE — covered by its own tests). All fit in
+/// the 1024² viewport; the asserts target instances 20/21.
 fn variant_with_two_instances() -> Vec<u8> {
-    let mut buf = bulk_header(4);
+    let mut buf = bulk_header(5);
     let fmask = SECTION_BIT_FILLS;
     // Variant frame 10 + magenta child 11.
     write_upsert(
@@ -150,6 +152,11 @@ fn variant_with_two_instances() -> Vec<u8> {
     write_upsert(
         &mut buf,
         &core_bytes(21, 0, KIND_INSTANCE, 400.0, 400.0, 100.0, 100.0, 0, 10),
+        &[],
+    );
+    write_upsert(
+        &mut buf,
+        &core_bytes(22, 0, KIND_INSTANCE, 600.0, 600.0, 100.0, 100.0, 0, 10),
         &[],
     );
     buf
@@ -674,5 +681,89 @@ fn instance_snapshot_rebakes_on_zoom_settle_without_a_pan() {
         200 * 200 * 4,
         "after the no-pan settle the snapshot is re-baked at the sharp 2× band, got {}",
         state.vram_report().instance_est
+    );
+}
+
+/// P7 INLINE FALLBACK: a variant referenced by FEWER than
+/// `VARIANT_SNAPSHOT_MIN_INSTANCES` visible instances is NOT snapshot-baked —
+/// its instances paint the variant subtree INLINE into the tile. Asserts BOTH
+/// halves: zero snapshot bakes across the run (the promotion gate), and the
+/// instance pixels ARE the variant's content (body + the sharp child feature)
+/// at the instance origin — the pre-gate code would have baked (rebakes > 0);
+/// pre-inline code with a gate would paint NOTHING here.
+#[test]
+fn under_threshold_variant_paints_inline_without_a_snapshot() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("inline_variant: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+
+    // Variant 10 (green, magenta child) + only TWO instances → below the gate.
+    let mut buf = bulk_header(4);
+    let fmask = SECTION_BIT_FILLS;
+    write_upsert(
+        &mut buf,
+        &core_bytes(10, 0, KIND_FRAME, 0.0, 0.0, 100.0, 100.0, fmask, 0),
+        &fills_section(GREEN),
+    );
+    write_upsert(
+        &mut buf,
+        &core_bytes(11, 10, KIND_RECT, 50.0, 50.0, 40.0, 40.0, fmask, 0),
+        &fills_section(MAGENTA),
+    );
+    write_upsert(
+        &mut buf,
+        &core_bytes(20, 0, KIND_INSTANCE, 200.0, 200.0, 100.0, 100.0, 0, 10),
+        &[],
+    );
+    write_upsert(
+        &mut buf,
+        &core_bytes(21, 0, KIND_INSTANCE, 400.0, 400.0, 100.0, 100.0, 0, 10),
+        &[],
+    );
+    state.apply_deltas(&buf);
+
+    let clock = InstantClock { start: Instant::now() };
+    let mut total_rebakes = 0u32;
+    for _ in 0..6 {
+        state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+        state.render(1000.0, &clock);
+        total_rebakes += frame_metrics().instance_rebakes;
+    }
+    assert_eq!(
+        total_rebakes, 0,
+        "a variant with 2 visible instances (< the promotion threshold) must never snapshot-bake"
+    );
+
+    let px = state.read_screen_rgba_for_test();
+    let at = |x: usize, y: usize| {
+        let i = (y * SURFACE as usize + x) * 4;
+        [px[i], px[i + 1], px[i + 2]]
+    };
+    // Instance 20's body (200..300): green everywhere except the magenta child
+    // (local 50..90 → world 250..290).
+    let body = at(220, 220);
+    assert!(
+        body[1] > 180 && body[0] < 80,
+        "instance body must paint the variant's green fill inline, got {body:?}"
+    );
+    let child = at(260, 260);
+    assert!(
+        child[0] > 180 && child[2] > 180 && child[1] < 80,
+        "the variant's magenta child must paint inside the instance, got {child:?}"
+    );
+    // Instance 21 too (the inline paint runs per instance).
+    let body2 = at(420, 420);
+    assert!(
+        body2[1] > 180 && body2[0] < 80,
+        "the second instance must inline-paint as well, got {body2:?}"
     );
 }
