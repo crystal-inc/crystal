@@ -35,6 +35,8 @@ export type BenchSceneId =
   | 'flat-100k'
   | 'real-file'
   | 'heavy-mixed'
+  | 'gradients-2k'
+  | 'flat-2k'
   | 'parity-surface';
 
 /** 32-bit linear congruential generator → [0, 1] (1.0 only when s === 0xffffffff). Numerical-Recipes constants. */
@@ -249,6 +251,40 @@ function buildMixed(graph: SceneGraph, count: number, seed = 1): void {
       }
     }
     appendKindShowcaseRow(graph, count);
+  });
+}
+
+/**
+ * BLOK-1 (pomiar gradientów) — `gradients-2k`: ta sama siatka `place(i)` co
+ * effects-2k/flat, każdy rect z JEDNYM gradientowym fillem, typy cyklicznie
+ * 25/25/25/25: linear / radial / angular / diamond (diamond = custom SkSL w
+ * render-core — główny podejrzany kosztowy). Deterministyczne kolory (LCG).
+ */
+function buildGradients(graph: SceneGraph, count: number, seed = 7): void {
+  const rnd = lcg(seed);
+  graph.batchUpdate(() => {
+    for (let i = 0; i < count; i++) {
+      const stops = [
+        { position: 0, color: { r: rnd(), g: rnd(), b: rnd(), a: 1 } },
+        { position: 1, color: { r: rnd(), g: rnd(), b: rnd(), a: 1 } },
+      ];
+      const kind = i % 4;
+      const paint =
+        kind === 0
+          ? ({ type: 'linear-gradient', stops, angle: 45 } as const)
+          : kind === 1
+            ? ({ type: 'radial-gradient', stops, center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 } } as const)
+            : kind === 2
+              ? ({ type: 'angular-gradient', stops, center: { x: 0.5, y: 0.5 }, angle: 0 } as const)
+              : ({ type: 'diamond-gradient', stops, center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 } } as const);
+      graph.addNode(
+        createNode('rect', {
+          transform: place(i),
+          fills: { fills: [{ paint, opacity: 1, visible: true }] },
+        }),
+        null,
+      );
+    }
   });
 }
 
@@ -793,6 +829,11 @@ export const BENCH_SCENES: Record<BenchSceneId, (graph: SceneGraph) => void> = {
   'mixed-1k': (g) => buildMixed(g, 1000),
   'mixed-10k': (g) => buildMixed(g, 10000),
   'rects-50k': (g) => buildRects(g, 50000),
+  // BLOK-1 pomiar gradientów (plan-dlugofalowy.md): para A/B o identycznej
+  // geometrii — 2000 gradientów (cykl linear/radial/angular/diamond) vs 2000
+  // solidów; różnica tilePaintUs/gradientFills = czysty koszt gradientów.
+  'gradients-2k': (g) => buildGradients(g, 2000),
+  'flat-2k': (g) => buildRects(g, 2000),
   'text-5k': (g) => buildText(g, 5000),
   'effects-2k': (g) => buildEffects(g, 2000),
   'instances-1k': (g) => buildInstances(g),
