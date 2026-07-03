@@ -26,6 +26,29 @@ export interface InstrumentationSnapshot {
   fontWorker: WorkerLaneSnapshot;
   /** Off-thread image decode (`createImageBitmap` + pixel read-back). */
   imageDecode: WorkerLaneSnapshot;
+  /** `apply_deltas` rejections (render-core-audit P0 #19). */
+  deltaErrors: DeltaErrorSnapshot;
+}
+
+/**
+ * Tally of `apply_deltas` status codes < 0 this session — the render-core-audit
+ * P0 #19 status-code contract. Deliberately NOT shaped like {@link WorkerLaneSnapshot}
+ * (there's no "in flight" concept for a synchronous FFI call); it's a plain
+ * since-session counter plus the most recent rejection's context, for the
+ * profiler to surface alongside the `console.error` `RenderCoreCanvasEngine`
+ * already emits.
+ */
+export interface DeltaErrorSnapshot {
+  /** Rejections since page load (never reset by {@link resetInstrumentation} —
+   *  a rejected delta is a correctness event, not a per-window perf stat). */
+  count: number;
+  /** The most recent rejection's status code, or `0` if none yet. */
+  lastCode: number;
+  /** The most recent rejection's `DeltaError` variant name (mirrors the Rust
+   *  `deltaApplyStatusName` mapping), or `''` if none yet. */
+  lastReason: string;
+  /** Whether the most recently rejected buffer was a BULK (vs incremental). */
+  lastWasBulk: boolean;
 }
 
 /** One async-work lane: in-flight + queued depth + completion stats. */
@@ -54,10 +77,16 @@ function emptyLane(): MutableLane {
   return { active: 0, peakActive: 0, completed: 0, lastDurationMs: 0, maxDurationMs: 0 };
 }
 
+function emptyDeltaErrors(): DeltaErrorSnapshot {
+  return { count: 0, lastCode: 0, lastReason: '', lastWasBulk: false };
+}
+
 const state = {
   fontWorker: emptyLane(),
   imageDecode: emptyLane(),
 };
+
+const deltaErrorState: DeltaErrorSnapshot = emptyDeltaErrors();
 
 type LaneKey = keyof typeof state;
 
@@ -101,11 +130,25 @@ export function reportImageDecodeComplete(durationMs: number): void {
   complete(state.imageDecode, durationMs);
 }
 
+/**
+ * Report an `apply_deltas` rejection (a negative status code — render-core-audit
+ * P0 #19). Called by `RenderCoreCanvasEngine`'s recovery ladder alongside its
+ * `console.error`, so the profiler can surface "a delta was rejected this
+ * session" without re-deriving it from console output.
+ */
+export function reportDeltaApplyError(code: number, reason: string, wasBulk: boolean): void {
+  deltaErrorState.count += 1;
+  deltaErrorState.lastCode = code;
+  deltaErrorState.lastReason = reason;
+  deltaErrorState.lastWasBulk = wasBulk;
+}
+
 /** Read a deep copy of the current instrumentation state (safe to retain). */
 export function readInstrumentation(): InstrumentationSnapshot {
   return {
     fontWorker: { ...state.fontWorker },
     imageDecode: { ...state.imageDecode },
+    deltaErrors: { ...deltaErrorState },
   };
 }
 

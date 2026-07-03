@@ -4,6 +4,7 @@ import {
   reportFontBakeComplete,
   reportImageDecodeEnqueued,
   reportImageDecodeComplete,
+  reportDeltaApplyError,
   readInstrumentation,
   resetInstrumentation,
 } from '@repo/renderer/render-core/renderInstrumentation';
@@ -115,5 +116,38 @@ describe('renderInstrumentation', () => {
     const s = readInstrumentation();
     expect(s.fontWorker.completed).toBe(1); // untouched
     expect(s.imageDecode.completed).toBe(0); // reset
+  });
+
+  describe('deltaErrors (render-core-audit P0 #19)', () => {
+    // `deltaErrors.count` is a SESSION-LIFETIME tally (mirrors the Rust-side
+    // `metrics::delta_error_count`, also never reset) — deliberately never
+    // zeroed by `resetInstrumentation` or a test helper, so these assertions
+    // are RELATIVE to a captured baseline rather than an absolute `0`, to stay
+    // order-independent within this module.
+
+    it('tracks count + the most recent rejection context', () => {
+      const before = readInstrumentation().deltaErrors.count;
+
+      reportDeltaApplyError(-5, 'Truncated', false);
+      let s = readInstrumentation();
+      expect(s.deltaErrors.count).toBe(before + 1);
+      expect(s.deltaErrors.lastCode).toBe(-5);
+      expect(s.deltaErrors.lastReason).toBe('Truncated');
+      expect(s.deltaErrors.lastWasBulk).toBe(false);
+
+      reportDeltaApplyError(-2, 'Version', true);
+      s = readInstrumentation();
+      expect(s.deltaErrors.count).toBe(before + 2);
+      expect(s.deltaErrors.lastCode).toBe(-2);
+      expect(s.deltaErrors.lastReason).toBe('Version');
+      expect(s.deltaErrors.lastWasBulk).toBe(true);
+    });
+
+    it('is NOT cleared by resetInstrumentation (a correctness event, not a per-window perf stat)', () => {
+      const before = readInstrumentation().deltaErrors.count;
+      reportDeltaApplyError(-5, 'Truncated', false);
+      resetInstrumentation();
+      expect(readInstrumentation().deltaErrors.count).toBe(before + 1);
+    });
   });
 });

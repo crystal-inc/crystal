@@ -361,8 +361,17 @@ export function createRenderCoreReadbackChannel(
       const id = idResolver(nodeId);
       if (id === undefined) return null;
 
-      const len = mod._text_layout_snapshot_len(id);
+      // ORDER CONTRACT (render-core `wasm_api.rs`): `_text_layout_snapshot(id)`
+      // SERIALIZES into the static buffer and returns its pointer;
+      // `_text_layout_snapshot_len` returns the length of THAT last serialize —
+      // it must be read AFTER the snapshot call. Reading it first returned the
+      // PREVIOUS snapshot's length: whenever the layout length changed between
+      // polls (every keystroke while editing), the slice below carried the
+      // wrong byte count and `decodeLayoutSnapshot` ran off the buffer
+      // (`RangeError: Offset is outside the bounds of the DataView` — the
+      // caret/selection overlay warning storm).
       const ptr = mod._text_layout_snapshot(id);
+      const len = mod._text_layout_snapshot_len(id);
       if (len === 0 || ptr === 0) return null;
 
       // Copy the bytes off the heap before decoding — HEAPU8.buffer can be

@@ -28,10 +28,42 @@
  *     override x/y convert to local as `override_world − bodyParentOffset` (omitted
  *     fields fall back to `base`).
  *
- * PER-FRAME DISCIPLINE: modifiers are cheap and re-applied each gesture frame, so
- * `apply()` clears ALL overlays (`cleanModifiers`) then re-applies the current
- * overrides. That makes the shrinking-id-set case correct for free — an id dropped
- * between frames is cleared by the clean and simply not re-applied.
+ * PER-FRAME DISCIPLINE (P0 #20, render-core audit
+ * `docs/render-core-audit/02-modifiers-presence.md`): `apply()` DIFFS the
+ * resolved call it's about to send against the one it sent last frame, and only
+ * touches the sink for what's new, changed, or gone — a frame that republishes
+ * byte-identical overrides (no pointer movement, or only some of several
+ * dragged nodes actually moved) costs ZERO FFI calls. Every `set_modifier*` on
+ * the Rust side unconditionally re-indexes the shape's subtree tiles
+ * (`update_subtree_tiles`), so re-sending an unchanged value used to re-dirty
+ * and re-bake tiles at the COMMITTED position every single gesture frame —
+ * Penpot's `clean_modifiers` has an explicit guard against exactly this
+ * ping-pong; this is our equivalent.
+ *
+ * render-core has no PER-ID clean export — only the global `cleanModifiers()`
+ * (`clean_modifiers` in Rust), which wipes every overlay. So a full
+ * `cleanModifiers()` + reapply-everything-current pass is reserved for the two
+ * cases that actually need it:
+ *   - the FIRST `apply()` call this bridge instance ever makes (`previous ===
+ *     null`, "unknown baseline") — defends against page-switch: a NEW bridge
+ *     is constructed per page, but render-core's overlay maps are NOT reset on
+ *     a page switch (only on a real gesture end), so a page swapped mid-gesture
+ *     could otherwise leave a stale overlay keyed by an interned id the new
+ *     page's serializer reuses for an unrelated node.
+ *   - a node PRESENT in the previous frame's resolved set but ABSENT from this
+ *     frame's (the "shrinking id set" case — e.g. a dragged node removed from
+ *     the graph mid-gesture). There's no per-id clean to surgically drop just
+ *     that id, so the bridge falls back to the same full clean+reapply it
+ *     already needs for the unknown-baseline case — cheap because this is rare
+ *     (an external mutation mid-gesture), not the 60fps steady state.
+ * Every other frame — unchanged values, changed values, growing the id set —
+ * never calls `cleanModifiers()` at all; `set_modifier*` is last-write-wins on
+ * the Rust side, so updating a value in place needs no clean first.
+ *
+ * The diff compares the RESOLVED call (post `baseLocalBox`/`bodyParentOffset`),
+ * not the raw `NodeTransformOverride` — a reparent-preview target change can
+ * shift the resolved local delta even when the WORLD override itself is
+ * byte-identical, so diffing the raw override would under-detect changes.
  */
 import type { GesturePresence, NodeTransformOverride } from '../core/PresenceProvider';
 import type { NodeIdResolver } from './ReadbackChannel';
@@ -113,6 +145,17 @@ function cornerTuple(
 }
 
 /**
+ * One node's override, RESOLVED into the concrete numeric args {@link dispatch}
+ * would send to the {@link ModifierSink}. Kept separate from the raw
+ * `NodeTransformOverride` so `apply()` can diff frame-to-frame on the values
+ * render-core will actually see (see the module doc's PER-FRAME DISCIPLINE).
+ */
+type ResolvedCall =
+  | { kind: 'modifier'; internedId: number; tx: number; ty: number }
+  | { kind: 'box'; internedId: number; x: number; y: number; w: number; h: number; rotation: number }
+  | { kind: 'corner'; internedId: number; r0: number; r1: number; r2: number; r3: number };
+
+/**
  * Build the presence→modifier bridge.
  *
  * @param sink         render-core modifier surface (live: `LoadedRenderCore`).
@@ -132,70 +175,118 @@ export function createPresenceModifierBridge(
   baseLocalBox: BaseLocalBoxResolver,
   bodyParentOffset: BodyParentOffsetResolver = () => ROOT_OFFSET,
 ): PresenceModifierBridge {
-  // Track whether any overlay is currently applied so repeated idle frames don't
-  // spam `cleanModifiers`. Starts `true` so the FIRST apply (whatever its kind)
-  // begins from a known-clean slate.
-  let hasActive = true;
-
+  // `null` = UNKNOWN baseline: this bridge has never applied a frame, so it
+  // can't assume render-core's overlay maps are empty (see the module doc's
+  // page-switch note). Once primed, `previous` is the exact set of resolved
+  // calls the sink was last told about — the ground truth `apply()` diffs
+  // against. An id absent from `previous` (a fresh Map after a real clean, or
+  // after gesture end) is simply "new", not "changed" — no clean needed for it.
+  let previous: Map<string, ResolvedCall> | null = null;
+  // The gesture the `previous` map belongs to. Two gestures CAN land on
+  // consecutive frames with no `null` in between (pointerup + pointerdown
+  // inside one rAF interval): if the new gesture reuses a node id with a
+  // DIFFERENT modifier kind, the plain diff would dispatch only the new kind
+  // and the old kind's entry would LINGER in render-core's per-kind overlay
+  // maps (the old clean-every-frame code was immune). A gestureId change
+  // therefore forces the full clean+reapply path, same as a shrink.
+  let previousGestureId: string | null = null;
   return {
     apply(presence: GesturePresence | null): void {
-      // Idle → idle: nothing to do (avoid re-cleaning every frame at rest).
-      if (!presence && !hasActive) return;
-
-      // Per-frame clear-then-reapply: cheap, and makes a shrinking id set correct.
-      sink.cleanModifiers();
-
-      if (!presence || presence.overrides.size === 0) {
-        hasActive = false;
+      if (!presence) {
+        if (previous === null) {
+          // Unknown baseline, and idle: still a defensive clean (page-switch
+          // safety) so a NEW bridge never trusts stale render-core state.
+          sink.cleanModifiers();
+          previous = new Map();
+          return;
+        }
+        if (previous.size === 0) return; // already idle & known-clean — no-op.
+        sink.cleanModifiers(); // gesture end.
+        previous = new Map();
+        previousGestureId = null;
         return;
       }
 
-      let applied = false;
+      // Resolve every override into the concrete args its kind would send —
+      // WITHOUT touching the sink yet, so unresolvable ids (bad id, missing
+      // base) are simply absent from `current`, same as the old skip-'em logic.
+      const current = new Map<string, ResolvedCall>();
       for (const [nodeId, override] of presence.overrides) {
         const internedId = idResolver(nodeId);
         if (internedId === undefined) continue;
-        if (applyOne(sink, presence.kind, internedId, nodeId, override, baseLocalBox, bodyParentOffset)) {
-          applied = true;
+        const resolved = resolveOne(
+          presence.kind,
+          internedId,
+          nodeId,
+          override,
+          baseLocalBox,
+          bodyParentOffset,
+        );
+        if (resolved) current.set(nodeId, resolved);
+      }
+
+      const unknownBaseline = previous === null;
+      const gestureSwitched =
+        !unknownBaseline && previousGestureId !== presence.gestureId && previous!.size > 0;
+      let shrank = false;
+      if (!unknownBaseline) {
+        for (const id of previous!.keys()) {
+          if (!current.has(id)) {
+            shrank = true;
+            break;
+          }
         }
       }
-      hasActive = applied;
+
+      if (unknownBaseline || shrank || gestureSwitched) {
+        // No per-id clean export exists (render-core audit P0 #20) — fall back
+        // to the full clean+reapply, reserved for exactly these cases (unknown
+        // baseline / shrink / back-to-back gesture switch with no null frame).
+        sink.cleanModifiers();
+        for (const call of current.values()) dispatch(sink, call);
+      } else {
+        for (const [id, call] of current) {
+          const prevCall = previous!.get(id);
+          if (!prevCall || !sameCall(prevCall, call)) dispatch(sink, call);
+        }
+      }
+
+      previous = current;
+      previousGestureId = presence.gestureId;
     },
   };
 }
 
 /**
- * Dispatch a single node's override to the right modifier call by gesture kind.
- * Returns whether a modifier was actually emitted (false when the override/base
- * didn't supply enough to form a valid call).
+ * Resolve one node's override into the concrete args its gesture kind would
+ * send to the {@link ModifierSink} — WITHOUT calling the sink. `null` when the
+ * override/base didn't supply enough to form a valid call.
  */
-function applyOne(
-  sink: ModifierSink,
+function resolveOne(
   kind: GesturePresence['kind'],
   internedId: number,
   nodeId: string,
   override: NodeTransformOverride,
   baseLocalBox: BaseLocalBoxResolver,
   bodyParentOffset: BodyParentOffsetResolver,
-): boolean {
+): ResolvedCall | null {
   switch (kind) {
     case 'corner-radius': {
-      if (override.cornerRadius === undefined) return false;
+      if (override.cornerRadius === undefined) return null;
       const [r0, r1, r2, r3] = cornerTuple(override.cornerRadius);
-      sink.setModifierCorner(internedId, r0, r1, r2, r3);
-      return true;
+      return { kind: 'corner', internedId, r0, r1, r2, r3 };
     }
 
     case 'drag': {
       const base = baseLocalBox(nodeId);
-      if (!base) return false;
+      if (!base) return null;
       // Override x/y are WORLD; the modifier wants a LOCAL delta off the committed
       // position. Convert: committed-local target = world − bodyParentOffset,
       // delta = that − base. No x/y in the override → no translation.
       const off = bodyParentOffset(nodeId);
       const tx = override.x === undefined ? 0 : override.x - off.x - base.x;
       const ty = override.y === undefined ? 0 : override.y - off.y - base.y;
-      sink.setModifier(internedId, tx, ty);
-      return true;
+      return { kind: 'modifier', internedId, tx, ty };
     }
 
     case 'resize':
@@ -219,13 +310,59 @@ function applyOne(
         h === undefined ||
         rotation === undefined
       ) {
-        return false;
+        return null;
       }
-      sink.setModifierBox(internedId, x, y, w, h, rotation);
-      return true;
+      return { kind: 'box', internedId, x, y, w, h, rotation };
     }
 
     default:
-      return false;
+      return null;
+  }
+}
+
+/** Send one resolved call to the sink — the only place that touches `sink`. */
+function dispatch(sink: ModifierSink, call: ResolvedCall): void {
+  switch (call.kind) {
+    case 'modifier':
+      sink.setModifier(call.internedId, call.tx, call.ty);
+      return;
+    case 'box':
+      sink.setModifierBox(call.internedId, call.x, call.y, call.w, call.h, call.rotation);
+      return;
+    case 'corner':
+      sink.setModifierCorner(call.internedId, call.r0, call.r1, call.r2, call.r3);
+      return;
+  }
+}
+
+/**
+ * Field-by-field equality of two resolved calls for the same node. `kind` can
+ * only differ across an intervening `null` (a gesture's kind is fixed for its
+ * whole non-null presence lifetime — see the module doc), which always resets
+ * `previous` to a fresh Map first, so a same-node kind mismatch never reaches
+ * this comparison in practice; the check is still here defensively.
+ */
+function sameCall(a: ResolvedCall, b: ResolvedCall): boolean {
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case 'modifier':
+      return b.kind === 'modifier' && a.tx === b.tx && a.ty === b.ty;
+    case 'box':
+      return (
+        b.kind === 'box' &&
+        a.x === b.x &&
+        a.y === b.y &&
+        a.w === b.w &&
+        a.h === b.h &&
+        a.rotation === b.rotation
+      );
+    case 'corner':
+      return (
+        b.kind === 'corner' &&
+        a.r0 === b.r0 &&
+        a.r1 === b.r1 &&
+        a.r2 === b.r2 &&
+        a.r3 === b.r3
+      );
   }
 }
