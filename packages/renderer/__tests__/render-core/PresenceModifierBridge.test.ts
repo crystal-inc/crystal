@@ -48,10 +48,11 @@ function baseLocalBox(id: string): BaseLocalBox | undefined {
 function presence(
   kind: GesturePresence['kind'],
   overrides: Iterable<[string, NodeTransformOverride]>,
+  gestureId = 'g1',
 ): GesturePresence {
   const map = new Map(overrides);
   return {
-    gestureId: 'g1',
+    gestureId,
     kind,
     nodeIds: [...map.keys()],
     overrides: map,
@@ -288,5 +289,146 @@ describe('PresenceModifierBridge', () => {
     bridge.apply(presence('resize', [['a', { x: 5, y: 6, rotation: 0 }]]));
 
     expect(calls).toEqual([{ kind: 'clean' }]);
+  });
+});
+
+/**
+ * P0 #20 (render-core audit, docs/render-core-audit/02-modifiers-presence.md):
+ * the bridge used to `cleanModifiers()` + re-`set*` EVERY gesture frame,
+ * unconditionally — even when nothing actually changed between frames, or when
+ * only one of several dragged nodes moved. That re-dirties + re-bakes tiles at
+ * the COMMITTED position every frame and doubles the per-node subtree DFS. The
+ * fix diffs the resolved (post base/offset) call against the previous frame's
+ * and only touches the sink for what's new, changed, or gone.
+ */
+describe('PresenceModifierBridge — frame-to-frame diffing (P0 #20)', () => {
+  it('a NEW gesture on the very next frame (no null in between) forces a clean — no stale-kind lingering', () => {
+    // pointerup + pointerdown can land inside ONE rAF interval, so the bridge
+    // can see gesture B's presence right after gesture A's with no `null`
+    // frame between them. If B reuses a node id with a DIFFERENT modifier
+    // kind, a plain value-diff would dispatch only B's call and A's entry
+    // would LINGER in render-core's per-kind overlay maps (double-applied
+    // until gesture end). The gestureId change must force the clean path.
+    const { sink, calls } = recordingSink();
+    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
+
+    // Gesture A: drag on 'a' (translation modifier).
+    bridge.apply(presence('drag', [['a', { x: 15, y: 26 }]], 'gesture-A'));
+    calls.length = 0;
+
+    // Gesture B, next frame, SAME node, different kind (corner-radius).
+    bridge.apply(presence('corner-radius', [['a', { cornerRadius: 8 }]], 'gesture-B'));
+
+    expect(calls[0]).toEqual({ kind: 'clean' });
+    expect(calls.slice(1)).toEqual([{ kind: 'corner', id: 1, r0: 8, r1: 8, r2: 8, r3: 8 }]);
+  });
+
+  it('re-applying an identical presence on the next frame emits zero FFI calls', () => {
+    const { sink, calls } = recordingSink();
+    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
+
+    bridge.apply(presence('drag', [['a', { x: 15, y: 26 }]]));
+    calls.length = 0;
+
+    // A FRESH presence object (as a gesture would republish on a frame with no
+    // pointer movement) carrying byte-identical values.
+    bridge.apply(presence('drag', [['a', { x: 15, y: 26 }]]));
+
+    expect(calls).toEqual([]);
+  });
+
+  it('only the changed node among three gets re-dispatched; the other two stay silent', () => {
+    const { sink, calls } = recordingSink();
+    const threeResolver = (id: string): number | undefined =>
+      ({ a: 1, b: 2, c: 3 })[id as 'a' | 'b' | 'c'];
+    const threeBase = (id: string): BaseLocalBox | undefined =>
+      (
+        {
+          a: { x: 10, y: 20, width: 40, height: 50, rotation: 0 },
+          b: { x: 100, y: 200, width: 80, height: 90, rotation: 0 },
+          c: { x: 5, y: 5, width: 10, height: 10, rotation: 0 },
+        } as Record<string, BaseLocalBox>
+      )[id];
+    const bridge = createPresenceModifierBridge(sink, threeResolver, threeBase);
+
+    bridge.apply(
+      presence('drag', [
+        ['a', { x: 15, y: 26 }],
+        ['b', { x: 105, y: 206 }],
+        ['c', { x: 7, y: 7 }],
+      ]),
+    );
+    calls.length = 0;
+
+    // Only 'b' actually moves this frame — 'a' and 'c' republish identical values.
+    bridge.apply(
+      presence('drag', [
+        ['a', { x: 15, y: 26 }],
+        ['b', { x: 110, y: 210 }],
+        ['c', { x: 7, y: 7 }],
+      ]),
+    );
+
+    expect(calls).toEqual([{ kind: 'modifier', id: 2, tx: 10, ty: 10 }]);
+  });
+
+  it('a node dropped from the presence mid-gesture triggers a clean + reapply of the survivors only', () => {
+    const { sink, calls } = recordingSink();
+    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
+
+    bridge.apply(
+      presence('drag', [
+        ['a', { x: 15, y: 26 }],
+        ['b', { x: 105, y: 206 }],
+      ]),
+    );
+    calls.length = 0;
+
+    // Frame 2: unchanged for both — proves the diff-skip path is live BEFORE
+    // the shrink (i.e. the clean below is really shrink-triggered, not just
+    // "always cleans" leftover behavior).
+    bridge.apply(
+      presence('drag', [
+        ['a', { x: 15, y: 26 }],
+        ['b', { x: 105, y: 206 }],
+      ]),
+    );
+    expect(calls).toEqual([]);
+
+    // Frame 3: 'b' drops out of the presence (gesture continues on 'a' alone —
+    // e.g. 'b' was removed from the graph mid-drag).
+    bridge.apply(presence('drag', [['a', { x: 15, y: 26 }]]));
+
+    expect(calls).toEqual([
+      { kind: 'clean' },
+      { kind: 'modifier', id: 1, tx: 5, ty: 6 },
+    ]);
+  });
+
+  it('end of gesture after several unchanged frames still cleans exactly once', () => {
+    const { sink, calls } = recordingSink();
+    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
+
+    bridge.apply(presence('drag', [['a', { x: 15, y: 26 }]]));
+    bridge.apply(presence('drag', [['a', { x: 15, y: 26 }]]));
+    bridge.apply(presence('drag', [['a', { x: 15, y: 26 }]]));
+    calls.length = 0;
+
+    bridge.apply(null);
+
+    expect(calls).toEqual([{ kind: 'clean' }]);
+  });
+
+  it('a value change after several unchanged frames still emits exactly one call, no clean', () => {
+    const { sink, calls } = recordingSink();
+    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
+
+    bridge.apply(presence('drag', [['a', { x: 15, y: 26 }]]));
+    bridge.apply(presence('drag', [['a', { x: 15, y: 26 }]]));
+    calls.length = 0;
+
+    bridge.apply(presence('drag', [['a', { x: 20, y: 26 }]]));
+
+    expect(calls).toEqual([{ kind: 'modifier', id: 1, tx: 10, ty: 6 }]);
   });
 });

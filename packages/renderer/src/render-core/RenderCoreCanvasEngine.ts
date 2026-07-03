@@ -21,6 +21,7 @@ import { decodeToRgba, isOffThreadDecodeAvailable } from './decodeImageBitmap';
 import {
   reportImageDecodeEnqueued,
   reportImageDecodeComplete,
+  reportDeltaApplyError,
 } from './renderInstrumentation';
 import {
   createRenderCoreReadbackChannel,
@@ -31,6 +32,11 @@ import {
   type TextLayoutSource,
 } from './activeTextLayoutSource';
 import type { FrameMetricsSnapshot } from './FrameMetricsSnapshot';
+import {
+  DELTA_APPLY_OK,
+  deltaApplyStatusName,
+  isDeploymentSkewStatus,
+} from './deltaApplyStatus';
 
 /**
  * Structural subset of `LoadedRenderCore` (apps/web `spike/loadRenderCore.ts`)
@@ -40,8 +46,17 @@ import type { FrameMetricsSnapshot } from './FrameMetricsSnapshot';
  * used by the per-frame loop + the recovery/teardown paths.
  */
 export interface RenderCoreHandle {
-  /** Apply a scene delta `ArrayBuffer` (bulk or incremental) to the Rust mirror. */
-  applyDeltas(buf: ArrayBuffer): void;
+  /**
+   * Apply a scene delta `ArrayBuffer` (bulk or incremental) to the Rust mirror.
+   *
+   * Returns the render-core-audit P0 #19 status code: `0` on success, a
+   * negative `DeltaError` code (see `deltaApplyStatus.ts`) when the buffer was
+   * rejected, or `-9` if the core isn't initialized. `RenderCoreCanvasEngine`
+   * owns the recovery ladder (log → one re-BULK → reload-required signal on a
+   * deployment-skew code) — callers of `applyDeltas` itself never need to
+   * branch on the return value beyond forwarding it.
+   */
+  applyDeltas(buf: ArrayBuffer): number;
   /** Push the camera (world x/y + scale, device w/h, dpr) into the core. */
   setViewport(x: number, y: number, scale: number, w: number, h: number, dpr: number): void;
   /**
@@ -172,6 +187,26 @@ export interface FrameMetricsSample {
 /** A registered per-frame metrics consumer (the dev-tools profiler overlay). */
 export type FrameMetricsSink = (sample: FrameMetricsSample) => void;
 
+/**
+ * Surfaced via {@link RenderCoreCanvasEngine.setReloadRequiredSink} when the
+ * render-core-audit P0 #19 recovery ladder determines the wasm binary and the
+ * JS bundle disagree on the scene-delta wire format (a deployment skew — a
+ * stale cached `.wasm` paired with a newer bundle, or vice versa) — the ONE
+ * case a re-BULK resync can never fix, since every future buffer will fail
+ * the same way. The engine stops pushing scene deltas once this fires (the
+ * canvas freezes on its last-good frame) — it never reloads the page itself;
+ * the host decides how to prompt/act (see the method doc).
+ */
+export interface ReloadRequiredInfo {
+  /** The status code that triggered this — always `Magic` (-1) or `Version` (-2). */
+  code: number;
+  /** Human-readable variant name (mirrors the Rust `DeltaError` mapping). */
+  reason: string;
+}
+
+/** A registered reload-required consumer (see {@link ReloadRequiredInfo}). */
+export type ReloadRequiredSink = (info: ReloadRequiredInfo) => void;
+
 /** The wasm `Full` render code: 0 = the frame's whole tile schedule drained. */
 const RENDER_FULL = 0;
 
@@ -289,6 +324,22 @@ export class RenderCoreCanvasEngine {
    * Read by `emitFrameMetrics` right after the render returns.
    */
   private lastTsEngineTiming: TsEngineTiming = ZERO_TS_ENGINE_TIMING;
+  /**
+   * Registered consumer for {@link ReloadRequiredInfo} (render-core-audit P0
+   * #19's deployment-skew signal). `null` ⇒ the ladder still detects + logs +
+   * stops pushing deltas, it just has nobody to notify.
+   */
+  private reloadRequiredSink: ReloadRequiredSink | null = null;
+  /**
+   * STICKY hard-stop (render-core-audit P0 #19): set once the recovery ladder
+   * confirms a deployment skew (a re-BULK itself failed on `Magic`/`Version`).
+   * From then on `pushAndRender` skips the delta push entirely for the rest of
+   * this session — resyncing can never succeed until the app reloads a
+   * consistent bundle, so retrying every frame would be pure noise (and would
+   * re-fire the reload prompt every frame). The canvas freezes on its
+   * last-good frame instead of degrading silently.
+   */
+  private reloadRequired = false;
 
   readonly systems = new SystemLayer();
   readonly interactions = new InteractionLayer();
@@ -820,6 +871,21 @@ export class RenderCoreCanvasEngine {
   }
 
   /**
+   * Register (or clear with `null`) the render-core-audit P0 #19 reload-required
+   * consumer. Fires AT MOST ONCE per session (`reloadRequired` is sticky — see
+   * that field's doc), the moment the recovery ladder confirms a deployment
+   * skew. The renderer package never triggers browser navigation itself
+   * (`RenderCoreCanvasEngine` has no DOM-reload side effect anywhere in it) —
+   * the host (apps/web) decides how to act: show a "please reload" banner,
+   * auto-reload after a delay, whatever fits the product. If no sink is
+   * registered when the skew is detected, the engine still stops pushing
+   * deltas (the hard stop is unconditional); only the NOTIFICATION is optional.
+   */
+  public setReloadRequiredSink(sink: ReloadRequiredSink | null): void {
+    this.reloadRequiredSink = sink;
+  }
+
+  /**
    * Read the last frame's render-core metrics and push them to the sink. Guarded
    * on BOTH a registered sink AND the core exposing `readFrameMetrics` (a test
    * stub or an older handle may not) — so it's a true no-op otherwise.
@@ -869,12 +935,33 @@ export class RenderCoreCanvasEngine {
     // is the `DirtyTracker`'s already-flushed set (the live loop owns the drain);
     // when absent (the `settleToFull` capture drive), the serializer drains the
     // graph itself.
+    //
+    // STATUS-CODE RECOVERY LADDER (render-core-audit P0 #19): once the sticky
+    // `reloadRequired` hard stop has fired, no more deltas are pushed for the
+    // rest of this session — see that field's doc. Otherwise every push routes
+    // through `applyDeltaWithRecovery`, which logs + attempts exactly one
+    // re-BULK on a rejected buffer; `needsBulk` bookkeeping here reflects the
+    // FINAL status so a still-unresolved failure retries naturally next frame
+    // instead of silently reverting to (possibly stale) incremental pushes.
     const t0 = mark();
-    if (this.needsBulk) {
-      core.applyDeltas(serializer.serializeBulk());
-      this.needsBulk = false;
-    } else {
-      core.applyDeltas(serializer.serializeIncremental(changedNodeIds));
+    if (!this.reloadRequired) {
+      if (this.needsBulk) {
+        const status = this.applyDeltaWithRecovery(
+          core,
+          serializer,
+          serializer.serializeBulk(),
+          true,
+        );
+        this.needsBulk = status !== DELTA_APPLY_OK;
+      } else {
+        const status = this.applyDeltaWithRecovery(
+          core,
+          serializer,
+          serializer.serializeIncremental(changedNodeIds),
+          false,
+        );
+        if (status !== DELTA_APPLY_OK && !this.reloadRequired) this.needsBulk = true;
+      }
     }
     const t1 = mark();
 
@@ -927,6 +1014,71 @@ export class RenderCoreCanvasEngine {
 
     // ── Render ───────────────────────────────────────────────────────────────
     return core.render(now, RENDER_BUDGET_MS);
+  }
+
+  /**
+   * Push one delta buffer to render-core and react to a rejection per the
+   * render-core-audit P0 #19 status-code contract. `0` (success) returns
+   * immediately. On a negative status:
+   *
+   * 1. Log a `console.error` with full context (code, variant name, buffer
+   *    length, whether this push was BULK) and report it to
+   *    {@link reportDeltaApplyError} for the dev-tools profiler.
+   * 2. If the REJECTED push was incremental, attempt EXACTLY ONE recovery: a
+   *    full resync (`serializer.serializeBulk()` — the same buffer a page
+   *    switch sends). It unconditionally rebuilds both the Rust scene pool
+   *    and the tile grid, so the partial-apply state a body-level failure can
+   *    leave behind (see `RenderState::apply_deltas`'s Rust-side doc comment)
+   *    is never something this layer has to reconcile field-by-field.
+   * 3. If the REJECTED push was already a BULK (either the top-level call or
+   *    step 2's recovery attempt), there is no further retry within this
+   *    call — recursion stops here (the guard against an unbounded loop). A
+   *    `Magic`/`Version` code (a deployment skew — the wasm binary and the JS
+   *    bundle disagree on the wire format) can never be fixed by resyncing,
+   *    so it fires {@link signalReloadRequired} instead.
+   *
+   * Returns the FINAL status: the recovery bulk's status when one ran, else
+   * the original call's.
+   */
+  private applyDeltaWithRecovery(
+    core: RenderCoreHandle,
+    serializer: DeltaSerializerV2,
+    buf: ArrayBuffer,
+    isBulk: boolean,
+  ): number {
+    const status = core.applyDeltas(buf);
+    if (status === DELTA_APPLY_OK) return status;
+
+    const reason = deltaApplyStatusName(status);
+    console.error(
+      `render-core: apply_deltas rejected a ${isBulk ? 'BULK' : 'incremental'} delta ` +
+        `(code=${status}, variant=${reason}, bufLen=${buf.byteLength}, wasBulk=${isBulk}). ` +
+        (isBulk
+          ? 'This was already the recovery attempt — no further retry this call.'
+          : 'Attempting one full re-BULK resync.'),
+    );
+    reportDeltaApplyError(status, reason, isBulk);
+
+    if (isBulk) {
+      if (isDeploymentSkewStatus(status)) {
+        this.signalReloadRequired(status, reason);
+      }
+      return status;
+    }
+
+    return this.applyDeltaWithRecovery(core, serializer, serializer.serializeBulk(), true);
+  }
+
+  /**
+   * Fire the reload-required sink at most ONCE per session (sticky —
+   * `reloadRequired` never resets) and flip the hard-stop flag `pushAndRender`
+   * checks before every future delta push. See {@link setReloadRequiredSink}
+   * and the `reloadRequired` field doc for the full contract.
+   */
+  private signalReloadRequired(code: number, reason: string): void {
+    if (this.reloadRequired) return;
+    this.reloadRequired = true;
+    this.reloadRequiredSink?.({ code, reason });
   }
 
   /**

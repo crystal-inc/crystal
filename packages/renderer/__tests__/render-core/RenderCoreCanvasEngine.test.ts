@@ -7,6 +7,7 @@ import {
   RenderCoreCanvasEngine,
   type RenderCoreHandle,
   type FrameMetricsSample,
+  type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { FrameMetricsSnapshot } from '../../src/render-core/FrameMetricsSnapshot';
 import {
@@ -53,7 +54,10 @@ function isBulkBuffer(buf: ArrayBuffer): boolean {
  *   timesliced drain (e.g. `[1, 1, 0]` = Partial, Partial, then Full) so the
  *   `settleToFull` drive loop is exercised deterministically without a real core.
  */
-function recordingCore(renderCodes?: number[]): {
+function recordingCore(
+  renderCodes?: number[],
+  applyDeltaCodes?: number[],
+): {
   core: RenderCoreHandle;
   calls: CoreCall[];
   lost: { value: boolean };
@@ -61,9 +65,16 @@ function recordingCore(renderCodes?: number[]): {
   const calls: CoreCall[] = [];
   const lost = { value: false };
   const codes = renderCodes ? [...renderCodes] : [];
+  // `applyDeltaCodes` scripts a sequence of `apply_deltas` status codes (P0
+  // #19) so a test can stage a rejection ladder deterministically, mirroring
+  // `renderCodes`. Once exhausted (or omitted entirely) every call returns
+  // `0` (success) — the pre-existing behavior every other test here assumes.
+  const applyCodes = applyDeltaCodes ? [...applyDeltaCodes] : [];
   const core: RenderCoreHandle = {
-    applyDeltas: (buf) =>
-      calls.push({ kind: 'applyDeltas', bulk: isBulkBuffer(buf), byteLength: buf.byteLength }),
+    applyDeltas: (buf) => {
+      calls.push({ kind: 'applyDeltas', bulk: isBulkBuffer(buf), byteLength: buf.byteLength });
+      return applyCodes.length > 0 ? applyCodes.shift()! : 0;
+    },
     setViewport: (x, y, scale) => calls.push({ kind: 'setViewport', x, y, scale }),
     setChrome: (bytes) => calls.push({ kind: 'setChrome', len: bytes.length }),
     setBackground: (bg, dot, pattern) => calls.push({ kind: 'setBackground', bg, dot, pattern }),
@@ -386,6 +397,115 @@ describe('RenderCoreCanvasEngine', () => {
     engine.destroy();
   });
 
+  describe('apply_deltas status-code recovery ladder (render-core-audit P0 #19)', () => {
+    /**
+     * Drive the engine past its init BULK frame with a `recordingCore` whose
+     * FIRST scripted `applyDeltas` code is consumed there — every test below
+     * scripts `[0, ...]` so the init frame succeeds normally and the scripted
+     * failure codes land on the frame the test actually drives.
+     */
+    function initPastBulk(core: RenderCoreHandle, calls: CoreCall[], graph: SceneGraph) {
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1); // init BULK — consumes the scripted `0`.
+      calls.length = 0;
+      return { engine, sp };
+    }
+
+    it('a rejected incremental delta logs with full context and performs exactly ONE re-BULK recovery', () => {
+      // codes: [init bulk OK, incremental REJECTED (Truncated), recovery bulk OK].
+      const { core, calls } = recordingCore(undefined, [0, -5, 0]);
+      const graph = seedGraph();
+      const { engine } = initPastBulk(core, calls, graph);
+
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 999 });
+      engine.markDirty();
+      flushFrames(1);
+
+      const applies = calls.filter((c) => c.kind === 'applyDeltas');
+      expect(applies).toHaveLength(2);
+      expect(applies[0]).toMatchObject({ kind: 'applyDeltas', bulk: false });
+      expect(applies[1]).toMatchObject({ kind: 'applyDeltas', bulk: true });
+
+      // Full-context log: code, variant name, buffer length, BULK-ness.
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const message = errorSpy.mock.calls[0]![0] as string;
+      expect(message).toContain('code=-5');
+      expect(message).toContain('Truncated');
+      expect(message).toContain('bufLen=');
+      expect(message).toContain('wasBulk=false');
+
+      errorSpy.mockRestore();
+      engine.destroy();
+    });
+
+    it('a recovery re-BULK that also fails on Version fires the reload-required signal exactly once, then stops pushing further deltas', () => {
+      // codes: [init bulk OK, incremental REJECTED, recovery bulk REJECTED (Version)].
+      const { core, calls } = recordingCore(undefined, [0, -5, -2]);
+      const graph = seedGraph();
+      const { engine } = initPastBulk(core, calls, graph);
+
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const reloadInfos: ReloadRequiredInfo[] = [];
+      engine.setReloadRequiredSink((info) => reloadInfos.push(info));
+
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 999 });
+      engine.markDirty();
+      flushFrames(1);
+
+      // Exactly two attempts this call — the rejected incremental, then ONE
+      // re-BULK — never a second re-BULK (the guard against looping).
+      const applies = calls.filter((c) => c.kind === 'applyDeltas');
+      expect(applies).toHaveLength(2);
+      expect(errorSpy).toHaveBeenCalledTimes(2);
+      expect(reloadInfos).toEqual([{ code: -2, reason: 'Version' }]);
+
+      // Sticky hard stop: a LATER frame never pushes another delta (or
+      // re-fires the sink) — the guard holds across frames, not just within
+      // the one triggering call.
+      calls.length = 0;
+      reloadInfos.length = 0;
+      errorSpy.mockClear();
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 1234 });
+      engine.markDirty();
+      flushFrames(1);
+      expect(calls.filter((c) => c.kind === 'applyDeltas')).toHaveLength(0);
+      expect(reloadInfos).toHaveLength(0);
+
+      errorSpy.mockRestore();
+      engine.destroy();
+    });
+
+    it('status 0 does no extra work: no log, no retry, no reload signal', () => {
+      const { core, calls } = recordingCore(); // every applyDeltas call returns 0.
+      const graph = seedGraph();
+      const { engine } = initPastBulk(core, calls, graph);
+
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      let reloadFired = 0;
+      engine.setReloadRequiredSink(() => {
+        reloadFired += 1;
+      });
+
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 999 });
+      engine.markDirty();
+      flushFrames(1);
+
+      const applies = calls.filter((c) => c.kind === 'applyDeltas');
+      expect(applies).toHaveLength(1);
+      expect(applies[0]).toMatchObject({ kind: 'applyDeltas', bulk: false });
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(reloadFired).toBe(0);
+
+      errorSpy.mockRestore();
+      engine.destroy();
+    });
+  });
+
   describe('wake-loop in the JS shell (7f.2)', () => {
     it('sleeps when idle — a frame with no change queues no further rAF', () => {
       const { core } = recordingCore();
@@ -574,7 +694,10 @@ describe('RenderCoreCanvasEngine', () => {
     function bufferRecordingCore(): { core: RenderCoreHandle; deltas: ArrayBuffer[] } {
       const deltas: ArrayBuffer[] = [];
       const core: RenderCoreHandle = {
-        applyDeltas: (buf) => deltas.push(buf),
+        applyDeltas: (buf) => {
+          deltas.push(buf);
+          return 0;
+        },
         setViewport: () => {},
         setChrome: () => {},
         setBackground: () => {},
@@ -682,7 +805,7 @@ describe('RenderCoreCanvasEngine', () => {
       const fonts: number[] = [];
       const assets: { id: number; len: number }[] = [];
       const core: RenderCoreHandle = {
-        applyDeltas: () => {},
+        applyDeltas: () => 0,
         setViewport: () => {},
         setChrome: () => {},
         setBackground: () => {},
@@ -772,7 +895,7 @@ describe('RenderCoreCanvasEngine', () => {
       const encoded: { id: number; len: number }[] = [];
       const rgba: { id: number; len: number; w: number; h: number }[] = [];
       const core: RenderCoreHandle = {
-        applyDeltas: () => {},
+        applyDeltas: () => 0,
         setViewport: () => {},
         setChrome: () => {},
         setBackground: () => {},
@@ -985,7 +1108,7 @@ describe('RenderCoreCanvasEngine', () => {
     function metricsCore(): { core: RenderCoreHandle; reads: { n: number } } {
       const reads = { n: 0 };
       const core: RenderCoreHandle = {
-        applyDeltas: () => {},
+        applyDeltas: () => 0,
         setViewport: () => {},
         setChrome: () => {},
         setBackground: () => {},
