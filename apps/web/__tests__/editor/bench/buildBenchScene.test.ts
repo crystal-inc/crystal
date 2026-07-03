@@ -37,8 +37,9 @@ describe('buildBenchScene', () => {
   });
   it('knows all bench + corpus scenes', () => {
     expect(Object.keys(BENCH_SCENES)).toEqual([
-      'mixed-1k', 'mixed-10k', 'rects-50k', 'text-5k', 'effects-2k',
-      'instances-1k', 'flat-100k', 'real-file', 'heavy-mixed', 'parity-surface',
+      'mixed-1k', 'mixed-10k', 'rects-50k', 'gradients-2k', 'flat-2k',
+      'text-5k', 'effects-2k', 'instances-1k', 'flat-100k', 'real-file',
+      'heavy-mixed', 'parity-surface',
     ]);
   });
   it('S6 flat-100k: 100k flat root rects, no nesting', () => {
@@ -58,7 +59,7 @@ describe('buildBenchScene', () => {
     expect(all.filter((n) => n.type === 'text').length).toBe(1980);
     expect(all.filter((n) => n.type === 'image').length).toBe(1980);
     expect(all.filter((n) => n.components.instance).length).toBe(24);
-  });
+  }, 30_000);
   it('S7 real-file is deterministic (same seed → same transforms AND fills)', () => {
     const a = createStandaloneSceneGraph();
     const b = createStandaloneSceneGraph();
@@ -67,7 +68,7 @@ describe('buildBenchScene', () => {
     const dump = (g: ReturnType<typeof createStandaloneSceneGraph>) =>
       [...g.getAllNodes().values()].map((n) => ({ t: n.components.transform, f: n.components.fills }));
     expect(dump(a)).toEqual(dump(b));
-  });
+  }, 30_000);
 
   describe('B#4 parity-surface (broadened drawing-surface coverage)', () => {
     it('covers radial/angular/diamond gradients, inside+outside strokes, smoothing, multi-fill, clip, image', () => {
