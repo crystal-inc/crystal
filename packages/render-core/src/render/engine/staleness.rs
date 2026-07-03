@@ -1,7 +1,6 @@
 use skia_safe::{gpu, AlphaType, ColorType, ImageInfo, Surface};
 use crate::render::{LodFlags, Viewport, paint_tile};
 use crate::render::bleed::bake_tile_with_bleed;
-use crate::render::effect_cache::EffectSnapshotProvider;
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::paint::relevant_ids_for_tile;
@@ -103,9 +102,6 @@ fn tile_content_is_synchronous(
         if matches!(shape.kind, Kind::Image | Kind::Instance | Kind::Text) {
             return false;
         }
-        if shape.effects.iter().any(|e| e.visible) {
-            return false;
-        }
     }
     true
 }
@@ -140,7 +136,6 @@ pub(super) fn count_phantom_pixels(
     instances: &dyn InstanceProvider,
     fonts: &FontStore,
     text_layouts: &dyn TextLayoutProvider,
-    effect_snapshots: &dyn EffectSnapshotProvider,
     lod: LodFlags,
 ) -> u32 {
     // Per-channel tolerance: ignore sub-pixel AA jitter at tile seams (a genuine
@@ -206,7 +201,6 @@ pub(super) fn count_phantom_pixels(
                 instances,
                 fonts,
                 text_layouts,
-                effect_snapshots,
                 lod,
                 false, // full fidelity (at rest) — match the settled cached bake
                 Some(&relevant),

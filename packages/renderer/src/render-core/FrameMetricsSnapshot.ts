@@ -95,7 +95,7 @@ export interface FrameMetricsSnapshot {
   evictions: number;
   /** `save_layer` calls the paint walk made this frame. */
   saveLayers: number;
-  /** Effect layers BUILT this frame (shadow chains + layer blur). */
+  /** LIVE effect chains built this frame (shadow chains + layer blur), per tile. */
   effectRebakes: number;
   /** Variant SNAPSHOTS baked this frame (re-bakes; a cached/shared blit is 0). */
   instanceRebakes: number;
@@ -130,8 +130,6 @@ export interface FrameMetricsSnapshot {
   instanceSnapshotUs: number;
   /** µs laying out text nodes in the pre-pass. */
   textLayoutUs: number;
-  /** µs baking effect-leaf snapshots in the pre-pass. */
-  effectBakeUs: number;
   /** µs in the per-tile paint loop (the BIG pass; ~0 on a pure pan). */
   tilePaintUs: number;
   /** µs composing cached tiles onto the screen (incl. canvas background). */
@@ -168,16 +166,6 @@ export interface FrameMetricsSnapshot {
    */
   blitStretchMilli: number;
   // ── snapshot-pool diagnostics (bake-together investigation) ────────────────
-  /**
-   * Per-element EFFECT-LEAF snapshot bytes — the unified SnapshotPool's
-   * `SnapshotKey::EffectLeaf` share (mirrors render-core `VramReport.snapshot_est`).
-   * The VRAM term we're confirming as the ~1.2GB overflow cause: each shadowed/
-   * blurred leaf holds its own padded texture ON TOP of the tiles that blit it.
-   * Part of {@link vramResourceBytes}.
-   */
-  vramSnapshotEst: number;
-  /** Cached `EffectLeaf` snapshot entries (how many per-element effect textures). */
-  snapshotLeafCount: number;
   /** Cached `Variant` (instance) snapshot entries. */
   snapshotVariantCount: number;
   /** Scene nodes with ≥1 visible effect (bake candidates; leafCount ≤ this). */
@@ -268,81 +256,56 @@ export interface FrameMetricsSnapshot {
 
 /**
  * Fixed serialized byte size of the `read_frame_metrics` buffer. MUST match the
- * Rust `FRAME_METRICS_BYTES` constant in `wasm_api.rs`: 15 × u32 (the 14 frame
- * counters + `vramResourceCount`) = 60 bytes, then 6 × f64 VRAM byte figures =
- * 48 bytes ⇒ 108, then 11 × u32 per-pass timing µs ⇒ 152, then 3 × u32
- * (`imageUploads` / `blankVisibleTiles` / `blitStretchMilli`) ⇒ 164, then the
- * bake-together snapshot diagnostics: 1 × f64 `vramSnapshotEst` ⇒ 172 and 3 × u32
- * counts ⇒ 184, then 5 × u32 ghost / stale-tile detection counters ⇒ 204, then
- * 2 × u32 content-staleness counters (`staleContentTiles` / `visibleCachedTiles`)
- * ⇒ 212, then 2 × u32 phantom-pixel counters (`phantomPixels` / `phantomChecked`)
- * ⇒ 220, then 1 × u32 `phantomUs` ⇒ 224, then the 20 × u32 paint-breakdown
- * counters (11 per-kind + 9 per-op draw tally) ⇒ 304. Every addition is appended
- * at the END so pre-existing offsets stay put. NOT versioned (fixed layout); the
- * length check below is the drift guard.
+ * Rust `FRAME_METRICS_BYTES` constant in `wasm_api.rs` — the byte offsets are
+ * enumerated field-by-field in the layout table below (u32 = 4, f64 = 8). The
+ * writer and this reader are CO-DEPLOYED (same repo, dist rebuilt in the same
+ * commit); the length-gate constants below guard a short buffer, they are NOT a
+ * cross-version compatibility scheme.
  */
-export const FRAME_METRICS_BYTES = 316;
+export const FRAME_METRICS_BYTES = 308;
 
 /**
- * Layout size through the paint-breakdown block (offset 304). The text pre-pass
- * instrumentation counters (offsets >= 304) are read only when present, so this
- * reader stays compatible with a wasm built before they existed (304-byte
- * readback) — `textNodesScanned` / `textNodesLaidOut` default to 0.
+ * Layout size through the paint-breakdown block (text pre-pass counters follow).
  */
-export const FRAME_METRICS_PAINT_BYTES = 304;
+export const FRAME_METRICS_PAINT_BYTES = 288;
 
 /**
- * Layout size through the text pre-pass block (offset 312). `retainedTiles` (offset
- * >= 312) is read only when present, so this reader stays compatible with a wasm
- * built before it existed (312-byte readback) — `retainedTiles` defaults to 0.
+ * Layout size through the text pre-pass block (`retainedTiles` follows).
  */
-export const FRAME_METRICS_TEXT_BYTES = 312;
+export const FRAME_METRICS_TEXT_BYTES = 296;
 
 /**
- * The phantom-pixel-counters layout size (through `phantomChecked`). `phantomUs`
- * (offset >= 220) is read only when present, so this reader stays compatible with a
- * wasm built before it existed (220-byte readback) — `phantomUs` defaults to 0.
+ * The phantom-pixel-counters layout size (through `phantomChecked`).
  */
-export const FRAME_METRICS_PHANTOM_BYTES = 220;
+export const FRAME_METRICS_PHANTOM_BYTES = 204;
 
 /**
- * The phantom-timing layout size (everything through `phantomUs`). The paint-
- * breakdown block (offsets ≥ 224) is read only when present, so this reader stays
- * compatible with a wasm built before it existed (224-byte readback) — the whole
- * {@link PaintBreakdown} defaults to all-zero.
+ * The phantom-timing layout size (everything through `phantomUs`); the paint-
+ * breakdown block starts here.
  */
-export const FRAME_METRICS_PHANTOM_US_BYTES = 224;
+export const FRAME_METRICS_PHANTOM_US_BYTES = 208;
 
 /**
  * The snapshot-diagnostics layout size (everything through `effectNodeCount`).
- * The ghost / stale-tile detection counters (offsets ≥ 184) are read only when
- * present, so this reader is compatible with a wasm built before they existed.
  */
-export const FRAME_METRICS_SNAPSHOT_BYTES = 184;
+export const FRAME_METRICS_SNAPSHOT_BYTES = 168;
 
 /**
- * The ghost / stale-tile layout size (everything through `liveScaleMilli`). The
- * content-staleness counters (offsets ≥ 204) are read only when present, so this
- * reader stays compatible with a wasm built before they existed (204-byte
- * readback) — the new fields default to 0.
+ * The ghost / stale-tile layout size (everything through `liveScaleMilli`).
  */
-export const FRAME_METRICS_GHOST_BYTES = 204;
+export const FRAME_METRICS_GHOST_BYTES = 188;
 
 /**
  * The content-staleness layout size (everything through `visibleCachedTiles`).
- * The phantom-pixel counters (offsets ≥ 212) are read only when present, so this
- * reader stays compatible with a wasm built before they existed (212-byte
- * readback) — `phantomPixels` / `phantomChecked` default to 0.
  */
-export const FRAME_METRICS_CONTENT_BYTES = 212;
+export const FRAME_METRICS_CONTENT_BYTES = 196;
 
 /**
  * The pre-diagnostics layout size (everything through `blitStretchMilli`). A
- * buffer at least this long is always parseable; the bake-together snapshot
- * diagnostics (offsets ≥ 164) are read only when present, so this reader stays
- * compatible with an older 164-byte wasm readback (new fields default to 0).
+ * buffer at least this long is always parseable; later blocks are read only
+ * when the buffer carries them (short-buffer guard).
  */
-export const FRAME_METRICS_BASE_BYTES = 164;
+export const FRAME_METRICS_BASE_BYTES = 160;
 
 /**
  * Decode render-core's `read_frame_metrics` buffer into a typed snapshot.
@@ -378,40 +341,41 @@ export const FRAME_METRICS_BASE_BYTES = 164;
  *   112  u32   decodeUs
  *   116  u32   instanceSnapshotUs
  *   120  u32   textLayoutUs
- *   124  u32   effectBakeUs
- *   128  u32   tilePaintUs
- *   132  u32   blitVisibleUs
- *   136  u32   blitBackdropUs
- *   140  u32   blitChromeUs
- *   144  u32   flushSubmitUs
- *   148  u32   totalFrameUs
- *   152  u32   imageUploads         (GPU (re)uploads this frame, 8e.2)
- *   156  u32   blankVisibleTiles
- *   160  u32   blitStretchMilli     (live/bake × 1000; blur proxy)
- *   ── snapshot-pool diagnostics (bake-together investigation) ──
- *   164  f64   vramSnapshotEst      (per-element EFFECT-LEAF snapshot bytes)
- *   172  u32   snapshotLeafCount
- *   176  u32   snapshotVariantCount
- *   180  u32   effectNodeCount
+ *   124  u32   tilePaintUs
+ *   128  u32   blitVisibleUs
+ *   132  u32   blitBackdropUs
+ *   136  u32   blitChromeUs
+ *   140  u32   flushSubmitUs
+ *   144  u32   totalFrameUs
+ *   148  u32   imageUploads         (GPU (re)uploads this frame, 8e.2)
+ *   152  u32   blankVisibleTiles
+ *   156  u32   blitStretchMilli     (live/bake × 1000; blur proxy)
+ *   ── snapshot-pool diagnostics ──
+ *   160  u32   snapshotVariantCount
+ *   164  u32   effectNodeCount
  *   ── ghost / stale-tile detection (bake_scale-mismatch bug) ──
- *   184  u32   tilesBlitted
- *   188  u32   staleTilesBlitted    (ghosts on screen this frame)
- *   192  u32   ghostsPruned
- *   196  u32   bakeScaleMilli       (bake_scale × 1000)
- *   200  u32   liveScaleMilli       (viewport.scale × 1000)
+ *   168  u32   tilesBlitted
+ *   172  u32   staleTilesBlitted    (ghosts on screen this frame)
+ *   176  u32   ghostsPruned
+ *   180  u32   bakeScaleMilli       (bake_scale × 1000)
+ *   184  u32   liveScaleMilli       (viewport.scale × 1000)
  *   ── content-staleness detection (drag-trail / "ślad" bug) ──
- *   204  u32   staleContentTiles    (visible tiles whose painted content ≠ live scene)
- *   208  u32   visibleCachedTiles   (denominator: cached tiles on-screen)
+ *   188  u32   staleContentTiles    (visible tiles whose painted content ≠ live scene)
+ *   192  u32   visibleCachedTiles   (denominator: cached tiles on-screen)
  *   ── phantom-pixel detection (general correctness probe, opt-in) ──
- *   212  u32   phantomPixels        (pixels where a cached tile ≠ its clean re-bake)
- *   216  u32   phantomChecked       (1 if the probe ran this frame, else 0)
- *   220  u32   phantomUs            (probe timing — its own pass, not folded into tilePaint)
+ *   196  u32   phantomPixels        (pixels where a cached tile ≠ its clean re-bake)
+ *   200  u32   phantomChecked       (1 if the probe ran this frame, else 0)
+ *   204  u32   phantomUs            (probe timing — its own pass, not folded into tilePaint)
  *   ── paint breakdown (per-kind + per-op draw tally → snap.paint) ──
- *   224  u32   paint.rect           ┐ 11 per-KIND shape counts
+ *   208  u32   paint.rect           ┐ 11 per-KIND shape counts
  *   …                               ┘ (frame, ellipse, line, arrow, path, slice, section, image, instance, text)
- *   268  u32   paint.solidFills     ┐ 9 per-OP draw counts
+ *   252  u32   paint.solidFills     ┐ 9 per-OP draw counts
  *   …                               ┘ (gradientFills, strokes, glyphRuns, imageDraws, clips, dropShadows, innerShadows, blurLayers)
- *   300  u32   paint.blurLayers     (last; 304 = FRAME_METRICS_BYTES)
+ *   284  u32   paint.blurLayers
+ *   288  u32   textNodesScanned
+ *   292  u32   textNodesLaidOut
+ *   296  u32   retainedTiles
+ *   300  f64   vramRetainedEst      (not parsed here; 308 = FRAME_METRICS_BYTES)
  *
  * Length-tolerant by design (append-only readback): a buffer at least
  * {@link FRAME_METRICS_BASE_BYTES} long is parsed; the bake-together snapshot
@@ -433,7 +397,7 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
   const hasPhantomUs = buf.byteLength >= FRAME_METRICS_PHANTOM_US_BYTES;
   const hasPaint = buf.byteLength >= FRAME_METRICS_PAINT_BYTES;
   const hasTextInstr = buf.byteLength >= FRAME_METRICS_TEXT_BYTES;
-  const hasRetain = buf.byteLength >= FRAME_METRICS_BYTES;
+  const hasRetain = buf.byteLength >= 300; // through retainedTiles (the final f64 is not parsed)
   return {
     frameType: view.getUint32(0, true),
     tilesPainted: view.getUint32(4, true),
@@ -460,45 +424,42 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     decodeUs: view.getUint32(112, true),
     instanceSnapshotUs: view.getUint32(116, true),
     textLayoutUs: view.getUint32(120, true),
-    effectBakeUs: view.getUint32(124, true),
-    tilePaintUs: view.getUint32(128, true),
-    blitVisibleUs: view.getUint32(132, true),
-    blitBackdropUs: view.getUint32(136, true),
-    blitChromeUs: view.getUint32(140, true),
-    flushSubmitUs: view.getUint32(144, true),
-    totalFrameUs: view.getUint32(148, true),
-    imageUploads: view.getUint32(152, true),
-    blankVisibleTiles: view.getUint32(156, true),
-    blitStretchMilli: view.getUint32(160, true),
-    vramSnapshotEst: hasSnapshotDiag ? view.getFloat64(164, true) : 0,
-    snapshotLeafCount: hasSnapshotDiag ? view.getUint32(172, true) : 0,
-    snapshotVariantCount: hasSnapshotDiag ? view.getUint32(176, true) : 0,
-    effectNodeCount: hasSnapshotDiag ? view.getUint32(180, true) : 0,
-    tilesBlitted: hasGhostDiag ? view.getUint32(184, true) : 0,
-    staleTilesBlitted: hasGhostDiag ? view.getUint32(188, true) : 0,
-    ghostsPruned: hasGhostDiag ? view.getUint32(192, true) : 0,
-    bakeScaleMilli: hasGhostDiag ? view.getUint32(196, true) : 0,
-    liveScaleMilli: hasGhostDiag ? view.getUint32(200, true) : 0,
-    staleContentTiles: hasContentDiag ? view.getUint32(204, true) : 0,
-    visibleCachedTiles: hasContentDiag ? view.getUint32(208, true) : 0,
-    phantomPixels: hasPhantomDiag ? view.getUint32(212, true) : 0,
-    phantomChecked: hasPhantomDiag ? view.getUint32(216, true) : 0,
-    phantomUs: hasPhantomUs ? view.getUint32(220, true) : 0,
+    tilePaintUs: view.getUint32(124, true),
+    blitVisibleUs: view.getUint32(128, true),
+    blitBackdropUs: view.getUint32(132, true),
+    blitChromeUs: view.getUint32(136, true),
+    flushSubmitUs: view.getUint32(140, true),
+    totalFrameUs: view.getUint32(144, true),
+    imageUploads: view.getUint32(148, true),
+    blankVisibleTiles: view.getUint32(152, true),
+    blitStretchMilli: view.getUint32(156, true),
+    snapshotVariantCount: hasSnapshotDiag ? view.getUint32(160, true) : 0,
+    effectNodeCount: hasSnapshotDiag ? view.getUint32(164, true) : 0,
+    tilesBlitted: hasGhostDiag ? view.getUint32(168, true) : 0,
+    staleTilesBlitted: hasGhostDiag ? view.getUint32(172, true) : 0,
+    ghostsPruned: hasGhostDiag ? view.getUint32(176, true) : 0,
+    bakeScaleMilli: hasGhostDiag ? view.getUint32(180, true) : 0,
+    liveScaleMilli: hasGhostDiag ? view.getUint32(184, true) : 0,
+    staleContentTiles: hasContentDiag ? view.getUint32(188, true) : 0,
+    visibleCachedTiles: hasContentDiag ? view.getUint32(192, true) : 0,
+    phantomPixels: hasPhantomDiag ? view.getUint32(196, true) : 0,
+    phantomChecked: hasPhantomDiag ? view.getUint32(200, true) : 0,
+    phantomUs: hasPhantomUs ? view.getUint32(204, true) : 0,
     paint: hasPaint ? readPaintBreakdown(view) : { ...PAINT_BREAKDOWN_ZERO },
-    textNodesScanned: hasTextInstr ? view.getUint32(304, true) : 0,
-    textNodesLaidOut: hasTextInstr ? view.getUint32(308, true) : 0,
-    retainedTiles: hasRetain ? view.getUint32(312, true) : 0,
+    textNodesScanned: hasTextInstr ? view.getUint32(288, true) : 0,
+    textNodesLaidOut: hasTextInstr ? view.getUint32(292, true) : 0,
+    retainedTiles: hasRetain ? view.getUint32(296, true) : 0,
   };
 }
 
 /**
- * Read the 20-u32 paint-breakdown block (offset 224) into a {@link PaintBreakdown}.
+ * Read the 20-u32 paint-breakdown block (offset 208) into a {@link PaintBreakdown}.
  * Order MUST match the Rust packing in `wasm_api.rs` `read_frame_metrics` — 11
  * per-kind counts, then 9 per-op counts. Only called when the buffer carries the
  * block (`buf.byteLength >= FRAME_METRICS_BYTES`).
  */
 function readPaintBreakdown(view: DataView): PaintBreakdown {
-  let o = FRAME_METRICS_PHANTOM_US_BYTES; // 224 — first paint counter
+  let o = FRAME_METRICS_PHANTOM_US_BYTES; // 208 — first paint counter
   const u = (): number => {
     const v = view.getUint32(o, true);
     o += 4;

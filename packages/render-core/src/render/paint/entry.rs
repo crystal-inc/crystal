@@ -6,7 +6,6 @@ use std::collections::HashSet;
 
 use skia_safe::{Canvas, Color, Matrix, Rect};
 
-use crate::render::effect_cache::EffectSnapshotProvider;
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::lod::{path_simplify_threshold, LodFlags};
@@ -50,7 +49,6 @@ pub fn paint_tile(
     instances: &dyn InstanceProvider,
     fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
-    effect_snapshots: &dyn EffectSnapshotProvider,
     lod: LodFlags,
     fast_mode: bool,
     relevant: Option<&HashSet<u32>>,
@@ -93,8 +91,6 @@ pub fn paint_tile(
         // the full path. A snapshot bake passes `factor = bake_factor` (full
         // detail), so its variants never simplify.
         path_simplify_area: path_simplify_threshold(lod, factor),
-        // EFFECT-LEAF SNAPSHOT CACHE (8d.1): the per-frame baked-snapshot provider.
-        effect_snapshots,
         // INTERACTION FAST-MODE (B1): threaded from `render()` — true ONLY while a
         // pan/zoom/drag is in flight, so this tile's raster skips shadows/blur/AA.
         fast_mode,
@@ -180,10 +176,6 @@ pub fn snapshot_variant(
         // A snapshot bakes the variant's full path detail (no geometry LOD) —
         // 0.0 is the identity threshold (8c.3).
         path_simplify_area: 0.0,
-        // A variant snapshot bakes the variant's full content directly (no nested
-        // effect-leaf cache) — an empty provider so every effect leaf inside the
-        // variant paints live into the snapshot.
-        effect_snapshots: &crate::render::effect_cache::EmptyEffectSnapshotProvider,
         // A snapshot IS the crisp result a settled tile blits — always full fidelity
         // (shadows / blur / AA on), never the fast-mode path.
         fast_mode: false,

@@ -13,16 +13,6 @@ use super::providers::DecodedAssets;
 use super::tile_space::visible_interest_rects;
 use super::tiles::update_subtree_tiles;
 
-/// EFFECT-LEAF CACHE min painted DEVICE size (8d.1). A leaf whose largest painted
-/// dimension (box + reach) maps below this many device pixels is NOT baked into the
-/// snapshot cache: its live shadow filter is a tiny, cheap kernel, so the bake isn't
-/// worth it, and a fast zoom-OUT bringing a whole shadow-heavy scene on-screen at
-/// once would otherwise bake thousands of soon-sub-pixel leaves in one frame. The
-/// cache earns its keep at normal working zoom where shadows are large; below this
-/// the live path is already cheap. 64 device px ≈ a small icon — well under any
-/// real working-zoom content size, so the cache stays active there.
-pub(super) const MIN_CACHE_DEVICE_PX: f32 = 64.0;
-
 
 /// Snapshot bakes performed SO FAR this frame, across BOTH pre-passes (variant
 /// snapshots + effect leaves). Read off the per-frame metrics — each ACTUAL bake

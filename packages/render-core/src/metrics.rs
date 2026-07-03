@@ -63,16 +63,17 @@ pub struct FrameMetrics {
     /// `save_layer` calls the paint walk made this frame — the SAME tally as the
     /// legacy `save_layer_count` (folded in via `paint.rs::bump_save_layer_count`).
     pub save_layers: u32,
-    /// Effect layers BUILT this frame (drop/inner shadow filter chains + layer
-    /// blur `save_layer`s). There is no effect CACHE yet (8d), so this counts
-    /// BUILDS — the right baseline for the future cache to beat.
+    /// LIVE effect filter chains built this frame (drop/inner shadow chains +
+    /// layer-blur `save_layer`s), summed over every painted tile. Effects bake
+    /// INTO tiles (audit BLOK 4 / P4 — no per-leaf snapshot cache), so this is
+    /// the re-filter volume: ~0 at rest (tiles cached), spikes on a fresh bake.
     pub effect_rebakes: u32,
     /// Variant SNAPSHOTS baked this frame (8d.3) — one per variant subtree
     /// actually re-rendered into an offscreen surface. A cache HIT (a within-band
     /// blit of an existing snapshot, shared across instances) does NOT bump this,
     /// so it counts re-bakes: the cold frame bakes once per referenced variant, a
     /// warm idle frame bakes 0, a zoom-step crossing or content change re-bakes the
-    /// affected variants. Distinct from `effect_rebakes` (leaves vs variants).
+    /// affected variants. Distinct from `effect_rebakes` (live chains vs variants).
     pub instance_rebakes: u32,
     /// Candidate nodes VISITED across all painted tiles this frame (summed over
     /// the per-tile DFS). THE number that validates the tiling hypothesis: it
@@ -188,9 +189,6 @@ pub struct FrameMetrics {
     /// µs laying out text nodes in the pre-pass (`layout_text_nodes`). ~0 when no
     /// text node's layout is missing/stale.
     pub text_layout_us: u32,
-    /// µs baking effect-leaf snapshots (`bake_effect_leaves`). ~0 on a frame whose
-    /// effect leaves are all cached (or a scene with no effect nodes).
-    pub effect_bake_us: u32,
     /// µs in the per-tile paint loop (`run_frame` → `paint_one_tile`) — the BIG
     /// one. ~0 on a pure pan (everything blitted from cache, nothing scheduled).
     pub tile_paint_us: u32,
@@ -328,7 +326,6 @@ thread_local! {
         decode_us: 0,
         instance_snapshot_us: 0,
         text_layout_us: 0,
-        effect_bake_us: 0,
         tile_paint_us: 0,
         blit_visible_us: 0,
         blit_backdrop_us: 0,
@@ -459,23 +456,14 @@ pub struct VramReport {
     /// Attributed tile-pool bytes: `tile_count × TILE_BYTES` (EXACT — every slot
     /// is a 512² RGBA8 1 MiB texture).
     pub tile_est: usize,
-    /// Attributed instance-snapshot bytes (8d.3): the unified `SnapshotPool`'s
+    /// Attributed instance-snapshot bytes (8d.3): the `SnapshotPool`'s
     /// `Variant`-keyed share (`variant_byte_usage()`) — Σ over cached variant
-    /// snapshots of `snapshot_w × snapshot_h × 4`, recorded exactly at bake. The
-    /// variant snapshots now allocate from the SAME pool as effect leaves, so this
-    /// is split out of `snapshot_est` to avoid double-counting under `resource_bytes`.
+    /// snapshots of `snapshot_w × snapshot_h × 4`, recorded exactly at bake.
     pub instance_est: usize,
     /// Attributed decoded-image bytes: Σ over decoded assets of
     /// `w × h × 4 × 1.33` (the ×1.33 accounts for the mip chain attached at
     /// decode).
     pub image_est: usize,
-    /// Attributed effect-leaf snapshot bytes (8d.1): the unified `SnapshotPool`'s
-    /// EFFECT-LEAF share (`byte_usage()` minus the `Variant` share counted in
-    /// `instance_est`) — Σ over cached effect-leaf snapshots of `padded_w·step ×
-    /// padded_h·step × 4`. Part of `resource_bytes` (the snapshots are
-    /// `Budgeted::Yes` GPU surfaces); this is the attributed split, mirroring
-    /// `tile_est` / `instance_est` (which now also comes from the same pool).
-    pub snapshot_est: usize,
     /// Attributed RETAINED previous-generation tile-snapshot bytes (FIX #18): Σ
     /// over `retained_prev` entries of `w × h × 4`. The zoom-settle anti-blank
     /// under-layer — previously invisible here (its bytes landed in the misleading
@@ -490,14 +478,10 @@ pub struct VramReport {
     /// MAY be 0 when the known pools over-estimate vs Skia's packing — never
     /// gate on it.
     pub text_atlas_residual: usize,
-    /// DIAGNOSTIC COUNTS (bake-together investigation, not bytes): how the
-    /// `SnapshotPool` is populated, to confirm whether per-element effect-leaf
-    /// snapshots are the dominant VRAM term. `snapshot_leaf_count` = cached
-    /// `SnapshotKey::EffectLeaf` entries (the textures summed in `snapshot_est`);
-    /// `snapshot_variant_count` = cached `SnapshotKey::Variant` entries (summed in
-    /// `instance_est`); `effect_node_count` = scene nodes with ≥1 visible effect
-    /// (the bake candidates — invariant `snapshot_leaf_count ≤ effect_node_count`).
-    pub snapshot_leaf_count: usize,
+    /// DIAGNOSTIC COUNTS (not bytes): `snapshot_variant_count` = cached
+    /// `SnapshotKey::Variant` entries (the textures summed in `instance_est`);
+    /// `effect_node_count` = scene nodes with ≥1 visible effect (drives the
+    /// backdrop pass short-circuit + the bake-together re-filter expectations).
     pub snapshot_variant_count: usize,
     pub effect_node_count: usize,
 }
@@ -535,8 +519,8 @@ pub fn bump_save_layers(n: u32) {
     with_metrics(|m| m.save_layers = m.save_layers.saturating_add(n));
 }
 
-/// Add `n` effect BUILDS to `effect_rebakes` (drop/inner shadow chains + layer
-/// blur layers built this frame).
+/// Add `n` LIVE effect-chain builds to `effect_rebakes` (drop/inner shadow
+/// chains + layer-blur layers built this frame, per tile).
 pub fn bump_effect_rebakes(n: u32) {
     with_metrics(|m| m.effect_rebakes = m.effect_rebakes.saturating_add(n));
 }
@@ -616,7 +600,6 @@ mod tests {
             m.decode_us = 11;
             m.instance_snapshot_us = 12;
             m.text_layout_us = 13;
-            m.effect_bake_us = 14;
             m.tile_paint_us = 15;
             m.blit_visible_us = 16;
             m.blit_backdrop_us = 17;
@@ -629,7 +612,6 @@ mod tests {
         assert_eq!(m.decode_us, 11);
         assert_eq!(m.instance_snapshot_us, 12);
         assert_eq!(m.text_layout_us, 13);
-        assert_eq!(m.effect_bake_us, 14);
         assert_eq!(m.tile_paint_us, 15);
         assert_eq!(m.blit_visible_us, 16);
         assert_eq!(m.blit_backdrop_us, 17);

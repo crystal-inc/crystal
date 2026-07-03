@@ -145,7 +145,6 @@ use crate::tiles::grid::TILE_SIZE;
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
-            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             // Seed flags from the test viewport scale (no hysteresis) so the held
             // flags match the old raw `scale </>= threshold` checks exactly.
             crate::render::lod::lod_flags_for(vp.scale),
@@ -175,7 +174,6 @@ use crate::tiles::grid::TILE_SIZE;
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
-            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             crate::render::lod::lod_flags_for(vp.scale),
             fast_mode,
             None,
@@ -278,7 +276,6 @@ use crate::tiles::grid::TILE_SIZE;
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
-            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             crate::render::lod::lod_flags_for(low.scale),
             false, // fast_mode off — full fidelity
             None,
@@ -337,7 +334,6 @@ use crate::tiles::grid::TILE_SIZE;
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
-            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             crate::render::lod::lod_flags_for(low.scale),
             false, // fast_mode off — full fidelity
             None,
@@ -714,140 +710,6 @@ use crate::tiles::grid::TILE_SIZE;
             read_px(&mut reference, 85, 125),
             3,
             "overlapping image children must isolate: overlap == a single placeholder at 0.5, not a double composite",
-        );
-    }
-
-    // ── P0 AUDIT FIX #4: effect-leaf cache must not swallow non-Normal blend ──
-
-    struct SingleSnapshotProvider {
-        id: u32,
-        image: skia_safe::Image,
-    }
-
-    impl crate::render::effect_cache::EffectSnapshotProvider for SingleSnapshotProvider {
-        fn effect_snapshot(&self, node_id: u32) -> Option<&skia_safe::Image> {
-            if node_id == self.id {
-                Some(&self.image)
-            } else {
-                None
-            }
-        }
-    }
-
-    #[test]
-    fn multiply_fill_leaf_is_never_cached_against_a_real_background() {
-        // `bake_effect_leaf` bakes a leaf onto a TRANSPARENT offscreen surface.
-        // A MULTIPLY fill against a transparent destination degenerates to
-        // `src` (see `build_composite_scene`'s note above: "multiply(src,
-        // dst=0, dst_a=0) = src·(1−0) = src") — so baking it in and later
-        // alpha-blitting the snapshot over the REAL scene background silently
-        // turns the multiply into a plain Normal composite, losing the blend's
-        // interaction with whatever the live tile paints beneath it.
-        // `should_cache_effect_leaf` must refuse to cache such a leaf so it
-        // always takes the live path (which composites against the true
-        // in-tile background).
-        //
-        // Background: opaque RED rect id=1, spans the whole probed region.
-        // Leaf: opaque GREEN MULTIPLY fill + a visible drop shadow (so it is
-        // otherwise cache-ELIGIBLE — leaf kind, no children, no gesture, has a
-        // visible effect) id=2, overlapping the background.
-        use crate::render::effect_cache::{bake_effect_leaf, padded_local_box};
-        use crate::scene::modifiers::EffectiveLocal;
-
-        let mut pool = ShapesPool::new();
-        pool.upsert(rect(1, 0, 0.0, 0.0, 300.0, 300.0, 0xFF0000FF));
-        let mut leaf = rect(2, 0, 50.0, 50.0, 100.0, 100.0, 0);
-        leaf.fills = vec![Fill {
-            visible: true,
-            blend_mode: BlendMode::Multiply,
-            opacity: 1.0,
-            paint: PaintData::Solid { rgba: 0x00FF00FF },
-        }];
-        // Offset the shadow FAR from the body (well outside the leaf's own
-        // silhouette) so it can't dominate the probed pixel itself — the shadow
-        // is drawn first, under the body, at the SAME local rect shifted by
-        // `offset`; a large offset keeps this test's discriminating pixel
-        // (inside the body) uncontaminated by the leaf's OWN shadow, so what's
-        // "beneath" the multiply fill there is genuinely the true destination
-        // (the real scene background in the live render; TRANSPARENT in the
-        // bake) — not the shadow's opaque core. The effect only needs to be
-        // VISIBLE for cache eligibility; its own painted position is unrelated
-        // to the multiply-vs-background bug under test.
-        leaf.effects = vec![Effect {
-            kind: EffectKind::DropShadow,
-            visible: true,
-            rgba: 0x000000FF,
-            offset: (400.0, 400.0),
-            radius: 4.0,
-            spread: 0.0,
-        }];
-        pool.upsert(leaf.clone());
-
-        let vp = test_viewport();
-
-        // BASELINE: always-live render (`EmptyEffectSnapshotProvider` — every
-        // lookup misses regardless of eligibility) — the ground truth: the
-        // multiply fill composited against the REAL red background.
-        let mut live = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
-        paint_tile(
-            live.canvas(),
-            (0, 0),
-            &pool,
-            &Modifiers::new(),
-            &vp,
-            &crate::render::images::EmptyImageProvider,
-            &crate::render::instances::EmptyInstanceProvider,
-            &crate::text::fonts::FontStore::new(),
-            &crate::render::text::EmptyTextLayoutProvider,
-            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
-            crate::render::lod::lod_flags_for(vp.scale),
-            false,
-            None,
-        );
-
-        // ATTEMPTED CACHE: a snapshot IS available for the leaf (as the render
-        // pre-pass would build if `should_cache_effect_leaf` said yes). Whether
-        // `paint_subtree` actually USES it depends on the eligibility gate
-        // under test.
-        let eff = EffectiveLocal::from_shape(&leaf);
-        let (_, _, padded_w, padded_h) = padded_local_box(&leaf, &eff);
-        let mut bake = surfaces::raster_n32_premul((
-            padded_w.ceil().max(1.0) as i32,
-            padded_h.ceil().max(1.0) as i32,
-        ))
-        .expect("bake surface");
-        bake.canvas().clear(skia_safe::Color::TRANSPARENT);
-        bake_effect_leaf(bake.canvas(), &leaf, &eff, true);
-        let provider = SingleSnapshotProvider { id: 2, image: bake.image_snapshot() };
-
-        let mut attempted_cache = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
-        paint_tile(
-            attempted_cache.canvas(),
-            (0, 0),
-            &pool,
-            &Modifiers::new(),
-            &vp,
-            &crate::render::images::EmptyImageProvider,
-            &crate::render::instances::EmptyInstanceProvider,
-            &crate::text::fonts::FontStore::new(),
-            &crate::render::text::EmptyTextLayoutProvider,
-            &provider,
-            crate::render::lod::lod_flags_for(vp.scale),
-            false,
-            None,
-        );
-
-        // The overlap of leaf + background MUST be identical between the two
-        // renders — a cached leaf is only ever correct if it's visually
-        // equivalent to the live path. BEFORE the fix, `attempted_cache` reads
-        // GREEN (the multiply degenerated to `src` on transparent, then
-        // SrcOver-blitted over the red background); the live path reads BLACK
-        // (true red×green multiply). AFTER the fix they must match.
-        assert_px_close(
-            read_px(&mut attempted_cache, 100, 100),
-            read_px(&mut live, 100, 100),
-            2,
-            "multiply-fill leaf must not diverge between live and cache-attempted renders",
         );
     }
 
@@ -2197,7 +2059,6 @@ use crate::tiles::grid::TILE_SIZE;
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
-            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             crate::render::lod::lod_flags_for(vp.scale),
             false, // fast_mode off — full fidelity
             Some(&relevant),
@@ -2247,7 +2108,6 @@ use crate::tiles::grid::TILE_SIZE;
             &crate::render::instances::EmptyInstanceProvider,
             &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
-            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
             crate::render::lod::lod_flags_for(test_viewport().scale),
             false, // fast_mode off — full fidelity
             Some(&relevant),

@@ -65,7 +65,6 @@ mod input;
 mod tiles;
 mod tile_space;
 mod snapshot_variants;
-mod effect_bake;
 mod compose;
 mod frame;
 mod evict;
@@ -272,21 +271,16 @@ pub struct RenderState {
     /// separate asset channel; the `render()` pre-pass lazily decodes any
     /// referenced-but-undecoded entry before the tile walk.
     assets: AssetStore,
-    /// UNIFIED SNAPSHOT POOL (8d.1/8d.3, decision 2): the ONE budgeted
-    /// `makeImageSnapshot` cache effect-leaf caching (8d.1), instance/variant
-    /// snapshots (8d.3), and level-2 layer caching (8d.2a) all allocate from —
-    /// NOT three independent maps. Two consumers today:
-    ///   * `SnapshotKey::EffectLeaf` — `bake_effect_leaves` bakes each eligible
-    ///     visible leaf ONCE (keyed by node id + step); the paint walk blits it per
-    ///     tile instead of rebuilding the live filter chain.
-    ///   * `SnapshotKey::Variant` — `snapshot_referenced_variants` bakes each
-    ///     referenced VARIANT subtree ONCE (keyed by variant id + step), SHARED
-    ///     across every instance of it; the paint walk blits it per instance.
+    /// BUDGETED SNAPSHOT POOL (8d.3): the ONE `makeImageSnapshot` cache. Effects
+    /// bake INTO tiles since audit BLOK 4 / P4 (no per-leaf snapshots), so the one
+    /// consumer is `SnapshotKey::Variant` — `snapshot_referenced_variants` bakes
+    /// each referenced VARIANT subtree ONCE (keyed by variant id + step), SHARED
+    /// across every instance of it; the paint walk blits it per instance.
     ///
-    /// `apply_deltas` invalidates a touched leaf/variant snapshot (content change);
+    /// `apply_deltas` invalidates a touched variant snapshot (content change);
     /// a zoom-step crossing re-bakes (the step is part of the key) so a zoomed-in
-    /// instance is SHARP. Wired into `vram_report` (`snapshot_est`) + 8b.2 cross-pool
-    /// eviction (instances at the `ColdInstances` slot, leaves at `Level2Layers`).
+    /// instance is SHARP. Wired into `vram_report` + 8b.2 cross-pool eviction
+    /// (instances at the `ColdInstances` slot).
     snapshot_pool: SnapshotPool,
     /// The production text font registry (D14). Seeded with bundled defaults at
     /// init; app fonts pushed via `register_font` on a SEPARATE channel (bytes

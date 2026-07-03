@@ -103,7 +103,7 @@ pub fn draw_inner_shadows(
         canvas.draw_path(&path, &paint);
         // PAINT BREAKDOWN: one inner-shadow filter pass drawn.
         crate::metrics::with_paint(|p| p.inner_shadows = p.inner_shadows.saturating_add(1));
-        // METRICS (8d.1): no longer bumped here — see the drop-shadow note above.
-        // `effect_rebakes` counts actual snapshot re-bakes, not live filter builds.
+        // Live chain build = re-filter volume (see the drop-shadow note).
+        crate::metrics::bump_effect_rebakes(1);
     }
 }

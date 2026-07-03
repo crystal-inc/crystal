@@ -5,7 +5,6 @@
 
 use skia_safe::{Canvas, Matrix, Paint, Rect};
 
-use crate::render::effect_cache::{blit_effect_leaf, should_cache_effect_leaf};
 use crate::render::effects::{
     draw_drop_shadows, draw_inner_shadows, is_backdrop_node, painted_outset, push_layer_blurs,
 };
@@ -240,69 +239,19 @@ pub(super) fn paint_subtree(
     // must still paint blurred. NOT LOD-gated (blur ≠ shadow). Counted into the
     // same per-frame save_layer tally as the D2/D4 layers (step 1b telemetry).
     //
-    // FAST-MODE (B1): a layer blur's `save_layer` + Gaussian
-    // image filter is one of the heaviest per-frame costs, so it is SKIPPED while a
-    // pan/zoom/drag is in flight. `blur_layers` stays 0, so the matching `restore()`
-    // loop below pops nothing — the node paints sharp (un-blurred) for the brief
-    // motion window, then the settle re-bake restores the blur at full fidelity.
-    // EFFECT-LEAF CACHE eligibility — computed HERE (before the blur push) so a
-    // cached leaf SKIPS the live `push_layer_blurs`: its layer blur is now baked
-    // INTO the snapshot (`bake_effect_leaf`), so applying it live too would
-    // double-blur AND re-introduce the per-tile clipping (the rectangular-blob bug +
-    // the 3.3ms/tile flush). The full eligibility doc is on the blit below.
-    // NOTE: a cached snapshot IS used during fast-mode (no `!fast_mode` term). The
-    // snapshot is pre-baked (drop+inner shadows + layer blur baked in), so blitting
-    // it is ONE cheap texture draw — NOT the expensive live filter chain fast-mode
-    // exists to skip. Dropping it during a gesture only to re-show it at rest is what
-    // made effects FLICKER on every pan/zoom ("blur, no blur, blur"); keeping the
-    // cheap blit holds the effect steady through motion (a zoom blits the last-baked
-    // step stretched — slightly soft, never absent). Only an UNCACHED effect leaf
-    // (no snapshot — e.g. a frame WITH children) still drops live in fast-mode.
-    let effect_cached = intersects
-        && pass.show_shadows
-        && should_cache_effect_leaf(s, pass.pool, pass.modifiers)
-        && pass.effect_snapshots.effect_snapshot(id).is_some();
+    // BAKE-TOGETHER (audit BLOK 4 / P4): effects paint LIVE into every tile —
+    // INCLUDING in fast-mode. The tile bake writes the CACHE, so dropping the
+    // filter here would bake an effect-less tile that persists until the settle
+    // re-bake → the "blur, no blur" flicker on every pan/zoom. The filter runs
+    // inside the bleed scratch (`bake_tile_with_bleed`), so it samples neighbor
+    // pixels across the tile edge and the result is seam-free; cached tiles then
+    // hold the FINAL pixels, so a static view pays zero filter work.
 
-    // A CACHED leaf skips the live blur (baked into its snapshot, blitted below).
-    // Otherwise apply it LIVE — INCLUDING in fast-mode. The tile bake writes the
-    // CACHE, so dropping the blur here bakes a blur-LESS tile that persists until the
-    // settle re-bake → the "blur, no blur" FLICKER on every pan/zoom. Cached
-    // tiles must stay full-fidelity (dropping effects only works on a transient
-    // target that is never cached); we have no transient path, so the bake stays
-    // full-fidelity and motion-speed comes from the stale-blit + the per-frame
-    // tile-bake cap instead.
-    let blur_layers = if effect_cached {
-        0
-    } else {
-        push_layer_blurs(canvas, s)
-    };
+    let blur_layers = push_layer_blurs(canvas, s);
     bump_save_layer_count(blur_layers as u32);
     crate::metrics::with_paint(|p| {
         p.blur_layers = p.blur_layers.saturating_add(blur_layers as u32)
     });
-    // METRICS (8d.1): the layer-blur `save_layer`s are NOT counted as effect
-    // re-bakes — `effect_rebakes` now counts actual snapshot bakes in the
-    // effect-leaf cache pre-pass (`engine::bake_effect_leaves`), and a layer blur
-    // wraps the node's whole scope live (it's not cached by the leaf path). The
-    // save-layer tally above still tracks the group-composition + blur layers.
-
-    // EFFECT-LEAF SNAPSHOT CACHE (8d.1): an eligible effect leaf with a baked
-    // snapshot this frame is BLITTED ONCE — drop shadows + body (fills/strokes) +
-    // inner shadows in a single image draw — instead of rebuilding the live filter
-    // chain in EVERY tile it touches. The blit replaces the whole drop→body→inner
-    // sequence below (and the separate inner-shadow pass after the child loop), so
-    // an `effect_cached` leaf skips them. A MISS (ineligible, over the 4096² cap,
-    // gesturing, or no pre-pass) leaves `effect_cached` false → the live path runs
-    // unchanged. The eligibility gate excludes containers/image/text/instance/slice
-    // and a gesturing leaf, so a cached leaf's body is exactly fills+strokes —
-    // matching what `bake_effect_leaf` reproduced.
-    // FAST-MODE (B1): a cached effect-leaf snapshot BAKES IN the drop + inner shadows
-    // (+ the layer blur), and blitting it is ONE texture draw — cheap enough to keep
-    // ON during a gesture. We deliberately DO blit it in fast-mode (the `!fast_mode`
-    // term was removed from `effect_cached` above): dropping the cheap cached effect
-    // only to re-show it at rest is exactly the per-motion FLICKER the user reported.
-    // Only an UNCACHED effect (no snapshot) still falls to the live path, which is
-    // gated below to fills/strokes only in fast-mode (the expensive filter stays off).
 
     // BACKGROUND BLUR (C.6): a backdrop node's OWN body (fills/strokes/shadows)
     // is NOT baked into any tile — it reads the composited backdrop beneath it,
@@ -323,15 +272,6 @@ pub(super) fn paint_subtree(
             // no fills/strokes for slices; any that arrive are ignored). A
             // slice paints no effects either — it's a marker.
             draw_slice_marker(canvas, &eff, body_opacity, pass.screen_scale, !pass.fast_mode);
-        } else if effect_cached {
-            // CACHE HIT: one blit of the pre-baked shape+effects snapshot,
-            // positioned by the canvas's world matrix, with node opacity folded in.
-            // No live filter chain is built this tile (the whole win).
-            let snapshot = pass
-                .effect_snapshots
-                .effect_snapshot(id)
-                .expect("checked in effect_cached");
-            blit_effect_leaf(canvas, snapshot, s, &eff, body_opacity);
         } else {
             // Drop shadows UNDER the body (TS parity: shadow containers sit
             // before the main graphics), LOD-gated. InnerShadow (C.2) and
@@ -533,13 +473,9 @@ pub(super) fn paint_subtree(
     // "drop/inner znikają, blur zostaje"). Painted only when this node's own
     // body is in the tile (`intersects`) — the inner shadow is the shape's own
     // silhouette, never a child's. A non-slice kind only (slices are markers).
-    // SKIPPED when `effect_cached` — the blit above already baked this leaf's
-    // inner shadows OVER its body (a leaf has no children, so there's nothing
-    // between the body and the inner shadow that the snapshot misses).
     // Renders in fast-mode too — a cached tile must carry its inner shadow.
     if intersects
         && shadows_visible
-        && !effect_cached
         && !is_backdrop
         && !matches!(s.kind, Kind::Slice)
     {

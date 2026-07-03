@@ -1,5 +1,4 @@
 use skia_safe::Image;
-use crate::render::effect_cache::EffectSnapshotProvider;
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::text::{CachedText, TextLayoutProvider};
@@ -39,24 +38,6 @@ pub(super) struct RenderedInstances<'a>(pub(super) &'a std::collections::HashMap
 impl InstanceProvider for RenderedInstances<'_> {
     fn variant_snapshot(&self, variant_id: u32) -> Option<(&Image, f32, f32)> {
         self.0.get(&variant_id).map(|(img, w, h)| (img, *w, *h))
-    }
-}
-
-
-/// A read-only view over the effect-leaf snapshots baked THIS frame (8d.1), handed
-/// to the paint walk (mirrors `RenderedInstances`). The render pre-pass
-/// `bake_effect_leaves` bakes every eligible visible effect leaf into the shared
-/// `SnapshotPool` and extracts the `Image` handles into a map up front (a pool
-/// borrow can't coexist with the read-only paint provider), so a per-tile lookup is
-/// a pure `&Image` borrow with no `&mut` contention. A node ABSENT from the map
-/// (ineligible, over the 4096² cap, gesturing, or a failed bake) → the paint walk
-/// takes the live filter path for it.
-pub(super) struct EffectSnapshots<'a>(pub(super) &'a std::collections::HashMap<u32, Image>);
-
-
-impl EffectSnapshotProvider for EffectSnapshots<'_> {
-    fn effect_snapshot(&self, node_id: u32) -> Option<&Image> {
-        self.0.get(&node_id)
     }
 }
 

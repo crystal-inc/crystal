@@ -1,16 +1,15 @@
-// Unified snapshot pool (phase 8d.1): the ONE budgeted `makeImageSnapshot`-backed
-// texture cache that level-2 layer caching (8d.2a), effect-leaf caching (THIS
-// task), and instance snapshots (8d.3) all allocate from — decision 2 (structural):
-// NOT three independent snapshot maps.
+// Budgeted snapshot pool (phase 8d.3): the ONE `makeImageSnapshot`-backed
+// texture cache instance/variant snapshots allocate from. (Effect leaves were a
+// second consumer until audit BLOK 4 / P4 — effects now bake INTO tiles via the
+// bleed scratch, so the per-leaf snapshot slot is gone.)
 //
 // WHAT IT CACHES. A `key → CachedSnapshot { image, step, bytes, last_used }` map.
 // Each entry is a Skia GPU `Image` (`surface.image_snapshot()`) of some painted
 // thing, baked at a quantized `step` (the zoom-stepped resolution, see
 // `stepped_snapshot_step`), with its exact VRAM `bytes` recorded at bake (so 8b
 // cross-pool eviction can sum a sub-budget without re-deriving) and a `last_used`
-// frame stamp (the LRU key). The KEY identifies the cached thing; for effect
-// leaves (this task's consumer) it's `SnapshotKey::EffectLeaf(node_id)` and a
-// SEPARATE `content_version` field guards content staleness (see `get_or_bake`).
+// frame stamp (the LRU key). A SEPARATE `content_version` field guards content
+// staleness (see `get_or_bake`).
 //
 // ZOOM-STEPPED RESOLUTION (ported from PixiJS `shapes/applyEffects.ts`
 // `steppedCacheResolution`). `makeImageSnapshot` bakes at the CURRENT size
@@ -114,16 +113,12 @@ pub fn fits_cap(padded_w: f32, padded_h: f32, step: f32) -> bool {
     dev_w <= MAX_SNAPSHOT_TEXTURE_PX && dev_h <= MAX_SNAPSHOT_TEXTURE_PX
 }
 
-/// The key identifying a cached snapshot. One variant per consumer of the unified
-/// pool (decision 2): effect leaves (8d.1) and instance/component variants (8d.3);
-/// level-2 layers (8d.2a) add their own. Keeping them in ONE enum keyed map is what
-/// makes the pool a single budgeted allocator rather than three independent maps.
+/// The key identifying a cached snapshot. One variant per consumer of the pool;
+/// a future consumer (e.g. level-2 layers, 8d.2a) adds its own. Keeping them in
+/// ONE enum keyed map is what makes the pool a single budgeted allocator rather
+/// than independent maps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SnapshotKey {
-    /// An effect-bearing LEAF node's baked shape+effects (8d.1). Keyed by node id;
-    /// content staleness is a SEPARATE `content_version` on the entry (see
-    /// `get_or_bake`), so a geometry/fill/effect edit re-bakes without a key change.
-    EffectLeaf(u32),
     /// A component VARIANT's baked subtree snapshot (8d.3). Keyed by the interned
     /// variant id an instance's `instance_variant` references — so distinct
     /// instances of ONE variant SHARE a single snapshot (TS parity: one texture per
@@ -179,17 +174,6 @@ impl SnapshotPool {
 
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
-    }
-
-    /// DIAGNOSTIC (bake-together investigation): number of cached `EffectLeaf`
-    /// snapshots — the per-element effect textures whose total bytes are reported
-    /// as `snapshot_est`. Confirms how many separate effect snapshots the pool holds
-    /// vs how many scene nodes actually carry effects (`effect_node_count`).
-    pub fn effect_leaf_count(&self) -> usize {
-        self.entries
-            .keys()
-            .filter(|k| matches!(k, SnapshotKey::EffectLeaf(_)))
-            .count()
     }
 
     /// DIAGNOSTIC: number of cached `Variant` (instance) snapshots — the share
@@ -280,8 +264,8 @@ impl SnapshotPool {
     }
 
     /// Drop the cached snapshot for `key` (a content-change invalidation). No-op
-    /// when absent. The delta-apply touched-set drives this for effect leaves AND
-    /// variants — a touched leaf / a touched variant subtree drops its snapshot.
+    /// when absent. The delta-apply touched-set drives this — a touched variant
+    /// subtree drops its snapshot.
     pub fn invalidate(&mut self, key: SnapshotKey) {
         if let Some(old) = self.entries.remove(&key) {
             self.bytes -= old.bytes;
@@ -291,7 +275,7 @@ impl SnapshotPool {
     /// Drop every `SnapshotKey::Variant(id)` entry whose id FAILS `keep` (8d.3) —
     /// the pre-pass passes "is this variant still referenced by some instance?", so
     /// a variant whose every instance was deleted / re-pointed drops in one pass.
-    /// `EffectLeaf` entries are untouched. Keeps the byte accounting in lockstep.
+    /// Keeps the byte accounting in lockstep.
     pub fn retain_variants(&mut self, keep: impl Fn(u32) -> bool) {
         let drop: Vec<SnapshotKey> = self
             .entries
@@ -306,10 +290,9 @@ impl SnapshotPool {
         }
     }
 
-    /// Σ bytes of the `SnapshotKey::Variant` entries only (8d.3) — the attributed
-    /// instance-snapshot VRAM share. `byte_usage()` covers ALL keys (leaves +
-    /// variants); this splits out the variant portion so `vram_report` can keep
-    /// reporting `instance_est` without double-counting it under `snapshot_est`.
+    /// Σ bytes of the `SnapshotKey::Variant` entries (8d.3) — the attributed
+    /// instance-snapshot VRAM share (with Variant as the pool's one consumer this
+    /// equals `byte_usage()`; kept as the explicit `instance_est` source).
     pub fn variant_byte_usage(&self) -> usize {
         self.entries
             .iter()
@@ -324,24 +307,6 @@ impl SnapshotPool {
         self.bytes = 0;
     }
 
-    /// Drop every `SnapshotKey::EffectLeaf(_)` entry, leaving `Variant` entries
-    /// intact (#1 M3). A shadows / solid-fill LOD flip stales effect-leaf snapshots
-    /// (they bake those layers in), but variant snapshots don't depend on those
-    /// flags — clearing them too is pure over-eviction. Keeps the byte accounting
-    /// in lockstep.
-    pub fn clear_effect_leaves(&mut self) {
-        let drop: Vec<SnapshotKey> = self
-            .entries
-            .keys()
-            .filter(|k| matches!(k, SnapshotKey::EffectLeaf(_)))
-            .copied()
-            .collect();
-        for key in drop {
-            if let Some(old) = self.entries.remove(&key) {
-                self.bytes -= old.bytes;
-            }
-        }
-    }
 
     /// Evict snapshots LRU-oldest-first until at least `need` bytes are freed (or
     /// none remain), keeping every entry in `keep` (the WARM set — referenced by a
@@ -458,10 +423,10 @@ mod tests {
 
     #[test]
     fn first_get_bakes_and_second_is_a_hit() {
-        // A leaf-with-shadow is cached on first paint; the second paint at the
-        // SAME step + content is a cache HIT (no re-bake) — the task's hit test.
+        // An entry is cached on first bake; the second lookup at the SAME step +
+        // content is a cache HIT (no re-bake).
         let mut pool = SnapshotPool::new();
-        let key = SnapshotKey::EffectLeaf(42);
+        let key = SnapshotKey::Variant(42);
         let mut bakes = 0;
         let mut bake = || {
             bakes += 1;
@@ -480,7 +445,7 @@ mod tests {
         // A delta touches the node's geometry/effects → its content_version bumps
         // → the next get_or_bake re-bakes (invalidate + bake).
         let mut pool = SnapshotPool::new();
-        let key = SnapshotKey::EffectLeaf(7);
+        let key = SnapshotKey::Variant(7);
         let mut bakes = 0;
         let mut bake = || {
             bakes += 1;
@@ -499,7 +464,7 @@ mod tests {
         // band 1 to band 2) re-bakes at the new resolution. A pan/zoom WITHIN the
         // band reuses (covered by the hit test).
         let mut pool = SnapshotPool::new();
-        let key = SnapshotKey::EffectLeaf(9);
+        let key = SnapshotKey::Variant(9);
         let mut bakes = 0;
         let mut bake = || {
             bakes += 1;
@@ -515,7 +480,7 @@ mod tests {
     #[test]
     fn invalidate_drops_the_entry_and_its_bytes() {
         let mut pool = SnapshotPool::new();
-        let key = SnapshotKey::EffectLeaf(5);
+        let key = SnapshotKey::Variant(5);
         pool.get_or_bake(key, 1.0, 0, 1, || Some(solid_snapshot(64, 64, Color::RED)));
         assert_eq!(pool.len(), 1);
         assert_eq!(pool.byte_usage(), 64 * 64 * 4);
@@ -528,16 +493,16 @@ mod tests {
     #[test]
     fn byte_usage_sums_entries_and_rebake_replaces_not_adds() {
         let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::EffectLeaf(1), 1.0, 0, 1, || {
+        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 1, || {
             Some(solid_snapshot(10, 10, Color::RED))
         });
-        pool.get_or_bake(SnapshotKey::EffectLeaf(2), 1.0, 0, 1, || {
+        pool.get_or_bake(SnapshotKey::Variant(2), 1.0, 0, 1, || {
             Some(solid_snapshot(20, 20, Color::BLUE))
         });
         assert_eq!(pool.byte_usage(), 10 * 10 * 4 + 20 * 20 * 4);
         // Re-bake leaf 1 at a new content version with a DIFFERENT size — the byte
         // accounting must REPLACE the old entry's bytes, not stack them.
-        pool.get_or_bake(SnapshotKey::EffectLeaf(1), 1.0, 1, 2, || {
+        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 1, 2, || {
             Some(solid_snapshot(30, 30, Color::GREEN))
         });
         assert_eq!(pool.byte_usage(), 30 * 30 * 4 + 20 * 20 * 4);
@@ -548,7 +513,7 @@ mod tests {
         // A GPU alloc failure (bake → None) leaves no entry — the caller falls
         // back to the live path and retries next frame.
         let mut pool = SnapshotPool::new();
-        let key = SnapshotKey::EffectLeaf(3);
+        let key = SnapshotKey::Variant(3);
         let got = pool.get_or_bake(key, 1.0, 0, 1, || None);
         assert!(got.is_none());
         assert_eq!(pool.len(), 0);
@@ -559,13 +524,13 @@ mod tests {
     fn evict_lru_sheds_coldest_first_and_keeps_warm() {
         let mut pool = SnapshotPool::new();
         // Three snapshots, stamped at increasing frames → 1 is coldest.
-        pool.get_or_bake(SnapshotKey::EffectLeaf(1), 1.0, 0, 1, || {
+        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 1, || {
             Some(solid_snapshot(50, 50, Color::RED))
         });
-        pool.get_or_bake(SnapshotKey::EffectLeaf(2), 1.0, 0, 2, || {
+        pool.get_or_bake(SnapshotKey::Variant(2), 1.0, 0, 2, || {
             Some(solid_snapshot(50, 50, Color::BLUE))
         });
-        pool.get_or_bake(SnapshotKey::EffectLeaf(3), 1.0, 0, 3, || {
+        pool.get_or_bake(SnapshotKey::Variant(3), 1.0, 0, 3, || {
             Some(solid_snapshot(50, 50, Color::GREEN))
         });
         let entry_bytes = 50 * 50 * 4;
@@ -574,27 +539,9 @@ mod tests {
         assert_eq!(dropped, 1);
         assert_eq!(freed, entry_bytes);
         // The COLDEST (leaf 1, last_used 1) is gone; 2 and 3 remain.
-        assert!(!pool.is_valid(SnapshotKey::EffectLeaf(1), 1.0, 0));
-        assert!(pool.is_valid(SnapshotKey::EffectLeaf(2), 1.0, 0));
-        assert!(pool.is_valid(SnapshotKey::EffectLeaf(3), 1.0, 0));
-    }
-
-    #[test]
-    fn variant_and_effect_leaf_share_one_pool_with_split_byte_accounting() {
-        // 8d.3: both consumers allocate from ONE pool. `byte_usage()` covers BOTH;
-        // `variant_byte_usage()` is the variant share only (so VRAM isn't
-        // double-counted between `instance_est` and `snapshot_est`).
-        let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::EffectLeaf(1), 1.0, 0, 1, || {
-            Some(solid_snapshot(10, 10, Color::RED))
-        });
-        pool.get_or_bake(SnapshotKey::Variant(2), 1.0, 0, 1, || {
-            Some(solid_snapshot(20, 20, Color::BLUE))
-        });
-        assert_eq!(pool.byte_usage(), 10 * 10 * 4 + 20 * 20 * 4);
-        assert_eq!(pool.variant_byte_usage(), 20 * 20 * 4, "variant share only");
-        // The effect-leaf share = total − variant share (how `vram_report` splits).
-        assert_eq!(pool.byte_usage() - pool.variant_byte_usage(), 10 * 10 * 4);
+        assert!(!pool.is_valid(SnapshotKey::Variant(1), 1.0, 0));
+        assert!(pool.is_valid(SnapshotKey::Variant(2), 1.0, 0));
+        assert!(pool.is_valid(SnapshotKey::Variant(3), 1.0, 0));
     }
 
     #[test]
@@ -608,15 +555,11 @@ mod tests {
         pool.get_or_bake(SnapshotKey::Variant(2), 1.0, 0, 1, || {
             Some(solid_snapshot(10, 10, Color::BLUE))
         });
-        pool.get_or_bake(SnapshotKey::EffectLeaf(3), 1.0, 0, 1, || {
-            Some(solid_snapshot(10, 10, Color::GREEN))
-        });
         // Keep only variant 1; variant 2 is unreferenced.
         pool.retain_variants(|id| id == 1);
         assert!(pool.is_valid(SnapshotKey::Variant(1), 1.0, 0), "referenced variant kept");
         assert!(!pool.is_valid(SnapshotKey::Variant(2), 1.0, 0), "unreferenced variant dropped");
-        assert!(pool.is_valid(SnapshotKey::EffectLeaf(3), 1.0, 0), "effect leaf untouched");
-        assert_eq!(pool.byte_usage(), 10 * 10 * 4 * 2, "byte accounting tracks the drop");
+        assert_eq!(pool.byte_usage(), 10 * 10 * 4, "byte accounting tracks the drop");
     }
 
     #[test]
@@ -658,53 +601,32 @@ mod tests {
     }
 
     #[test]
-    fn clear_effect_leaves_drops_only_effect_leaves() {
-        // A LOD flip drops effect-leaf snapshots (they bake shadow / fill layers in)
-        // but must LEAVE variant snapshots intact (they don't depend on those flags).
-        let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 1, || {
-            Some(solid_snapshot(10, 10, Color::RED))
-        });
-        pool.get_or_bake(SnapshotKey::EffectLeaf(2), 1.0, 0, 1, || {
-            Some(solid_snapshot(10, 10, Color::BLUE))
-        });
-        pool.clear_effect_leaves();
-        assert!(pool.is_valid(SnapshotKey::Variant(1), 1.0, 0), "variant snapshot kept");
-        assert!(
-            !pool.is_valid(SnapshotKey::EffectLeaf(2), 1.0, 0),
-            "effect-leaf snapshot dropped"
-        );
-        assert_eq!(pool.byte_usage(), 10 * 10 * 4, "byte accounting tracks the drop");
-    }
-
-    #[test]
-    fn evict_lru_keep_filter_protects_one_key_kind() {
-        // The eviction `keep` closure can protect effect leaves while shedding cold
-        // variants (the ColdInstances slot's filter) — proves the unified pool can
-        // evict per-key-kind for the cross-pool priority order.
+    fn evict_lru_keep_filter_protects_kept_keys() {
+        // The eviction `keep` closure protects selected keys (the warm-variant
+        // filter) while shedding the cold rest — the cross-pool priority order.
         let mut pool = SnapshotPool::new();
         pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 1, || {
             Some(solid_snapshot(50, 50, Color::RED))
         });
-        pool.get_or_bake(SnapshotKey::EffectLeaf(2), 1.0, 0, 1, || {
+        pool.get_or_bake(SnapshotKey::Variant(2), 1.0, 0, 1, || {
             Some(solid_snapshot(50, 50, Color::BLUE))
         });
-        // Evict cold variants only; keep all effect leaves. Frame past the stamps.
+        // Evict cold entries but keep variant 2 (warm). Frame past the stamps.
         let (freed, dropped) =
-            pool.evict_lru(usize::MAX, |k| matches!(k, SnapshotKey::EffectLeaf(_)), 10);
-        assert_eq!(dropped, 1, "only the variant is a candidate");
+            pool.evict_lru(usize::MAX, |k| matches!(k, SnapshotKey::Variant(2)), 10);
+        assert_eq!(dropped, 1, "only the cold unprotected variant is a candidate");
         assert_eq!(freed, 50 * 50 * 4);
         assert!(!pool.is_valid(SnapshotKey::Variant(1), 1.0, 0), "cold variant shed");
-        assert!(pool.is_valid(SnapshotKey::EffectLeaf(2), 1.0, 0), "effect leaf protected");
+        assert!(pool.is_valid(SnapshotKey::Variant(2), 1.0, 0), "kept variant protected");
     }
 
     #[test]
     fn evict_lru_never_sheds_a_warm_or_this_frame_entry() {
         let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::EffectLeaf(1), 1.0, 0, 5, || {
+        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 5, || {
             Some(solid_snapshot(50, 50, Color::RED))
         });
-        pool.get_or_bake(SnapshotKey::EffectLeaf(2), 1.0, 0, 5, || {
+        pool.get_or_bake(SnapshotKey::Variant(2), 1.0, 0, 5, || {
             Some(solid_snapshot(50, 50, Color::BLUE))
         });
         // Both used THIS frame (5) → neither is a candidate even under pressure.

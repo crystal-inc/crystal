@@ -16,7 +16,6 @@ pub mod chrome;
 // Effect-leaf caching (phase 8d.1): the first consumer of the unified
 // `SnapshotPool`. Bakes a LEAF node's shape+effects once into a snapshot and blits
 // it per tile instead of rebuilding the live filter chain every tile.
-pub mod effect_cache;
 pub mod effects;
 // Cross-pool priority VRAM eviction (phase 8b.2): the app-driven policy that
 // holds total GPU memory under the soft target by shedding the lowest-value
@@ -52,7 +51,7 @@ pub mod warmup;
 
 pub use background::{paint_background, BackgroundPattern, BackgroundState};
 pub use chrome::paint_chrome;
-pub use engine::{RenderState, MAX_IMAGE_UPLOADS_PER_FRAME, MAX_SNAPSHOT_BAKES_PER_FRAME};
+pub use engine::{RenderState, MAX_IMAGE_UPLOADS_PER_FRAME, MAX_SNAPSHOT_BAKES_PER_FRAME, MAX_TILE_BAKES_PER_FRAME};
 pub use eviction::{compute_warm_set, EvictPool, EvictionReport, WarmSet};
 pub use frame::{run_frame, run_reindex, Clock, FrameType};
 pub use lod::{lod_flags_for, next_lod_flags, path_simplify_threshold, LodFlags};
