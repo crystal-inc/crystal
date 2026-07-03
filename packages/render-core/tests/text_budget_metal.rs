@@ -188,3 +188,41 @@ fn text_layout_budget_caps_per_frame_and_drains() {
     assert_eq!(total_laid, NODES, "every visible text node lays out eventually");
     assert!(frames >= 4, "the 200-node drain spans multiple frames (got {frames})");
 }
+
+#[test]
+fn text_layout_budget_guarantees_progress_past_the_deadline() {
+    // B#22: a frame whose budget is ALREADY spent when the text pass runs
+    // (deadline in the past — the earlier passes ate it) must still make
+    // minimum progress, or a heavy scene would defer everything forever.
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("text_budget_progress: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    const NODES: u32 = 40;
+    assert_eq!(state.apply_deltas(&many_text_nodes(NODES)), 0);
+
+    let clock = InstantClock { start: Instant::now() };
+    let mut total = 0u32;
+    for frame in 0..32 {
+        state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+        // ZERO frame budget: the deadline is past the moment the pass starts.
+        state.render(0.0, &clock);
+        total += frame_metrics().text_nodes_laid_out;
+        if total >= NODES {
+            eprintln!("drained in {} frames", frame + 1);
+            break;
+        }
+    }
+    assert_eq!(
+        total, NODES,
+        "the zero-budget drain must still converge via the minimum-progress guarantee"
+    );
+}
