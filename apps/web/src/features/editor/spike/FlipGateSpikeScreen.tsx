@@ -173,11 +173,17 @@ export function FlipGateSpikeScreen() {
     // (a tile whose content changed re-rasterized) — used for first-frame +
     // IME-repaint correctness, which a glyph-pixel diff can't carry reliably in
     // this minimal harness (the production MSDF atlas bootstrap isn't replicated).
+    // Ostatni koszt TS-strony klatki (TsEngineTiming.totalMs) z sinka metryk —
+    // emitowany PO core.render tej samej klatki, więc odczyt na kolejnym rAF
+    // (krok osi pacing) dotyczy tej właśnie, ukończonej klatki.
+    let lastTsEngineTotalMs = 0;
     interface RenderRecord {
       at: number;
       code: number;
       instanceRebakes: number;
       tilesRerastered: number;
+      /** Czas wywołania wasm `core.render` (ms) — składnik pomiaru PRACY klatki. */
+      wasmRenderMs: number;
     }
     let renderLog: RenderRecord[] = [];
     let logging = false;
@@ -435,6 +441,9 @@ export function FlipGateSpikeScreen() {
             deltaMs: delta,
             frameType: lastRender ? lastRender.code : (m ? m.frameType : null),
             instanceRebakes: m?.instanceRebakes ?? 0,
+            // PRACA klatki (nie timestamp callbacku): TS-etapy + wasm render —
+            // bezpośredni pomiar "czy robota mieści się w budżecie" (gate p95).
+            workMs: lastRender ? lastRender.wasmRenderMs + lastTsEngineTotalMs : undefined,
           });
           // Drive an edit every other frame to keep the engine busy.
           if (editN < PACING_FRAMES && frames.length % 2 === 0) {
@@ -603,7 +612,9 @@ export function FlipGateSpikeScreen() {
         const wrapped: LoadedRenderCore = {
           ...loaded,
           render: (now: number, budget: number) => {
+            const w0 = performance.now();
             const code = innerRender(now, budget);
+            const wasmRenderMs = performance.now() - w0;
             if (logging) {
               const m = loaded.readFrameMetrics();
               renderLog.push({
@@ -611,6 +622,7 @@ export function FlipGateSpikeScreen() {
                 code,
                 instanceRebakes: m.instanceRebakes,
                 tilesRerastered: m.tilesRerastered,
+                wasmRenderMs,
               });
               // Bound the log so a long pacing run doesn't grow unboundedly.
               if (renderLog.length > 4000) renderLog = renderLog.slice(-2000);
@@ -658,6 +670,9 @@ export function FlipGateSpikeScreen() {
 
         engine = createRenderCoreEngine(wrapped, canvas);
         engine.init(container, provider, presenceProvider);
+        engine.setFrameMetricsSink((m) => {
+          lastTsEngineTotalMs = m.tsEngine.totalMs;
+        });
 
         global.runGate = runGate;
         global.setText = setText;

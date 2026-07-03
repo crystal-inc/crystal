@@ -37,6 +37,16 @@ export interface FrameSample {
    * cache — surfaced in the pacing readout, NOT a gate threshold.
    */
   instanceRebakes: number;
+  /**
+   * Measured main-thread WORK of the frame's engine pass (ms): the TS-engine
+   * stage total (`TsEngineTiming.totalMs` — serialize/viewport/chrome/presence/
+   * background) + the wasm `core.render` call duration. This is the DIRECT
+   * "does the work fit the frame budget" measure — inter-frame deltas can't
+   * distinguish scheduler jitter from real work (pacing diagnosis 2026-07-03),
+   * so the budget intent is gated on THIS number (p95 < FRAME_BUDGET_MS), not
+   * on callback timestamps. Optional: older samples / non-instrumented frames.
+   */
+  workMs?: number;
 }
 
 /** Default frame-budget boundary (ms) — 60fps. A frame at/under this is on-time. */
@@ -178,6 +188,10 @@ export interface PacingStats {
    * gated separately against {@link PACING_PARTIAL_MAX_DELTA_MS}.
    */
   maxPartialDeltaMs: number;
+  /** p50/p95/p99 of the measured per-frame engine WORK (ms) — the direct
+   * frame-budget gate (`workStats.p95 < FRAME_BUDGET_MS`); zeros when no
+   * samples carried `workMs`. */
+  workStats: LatencyStats;
   /** Max `instanceRebakes` seen on any single frame (cache-thrash signal). */
   maxInstanceRebakes: number;
   /** Total `instanceRebakes` across all sampled frames. */
@@ -206,7 +220,9 @@ export function pacingStats(
   let totalRebakes = 0;
   let maxPartialDelta = 0;
   const pacedDeltas: number[] = [];
+  const workSamples: number[] = [];
   for (const s of samples) {
+    if (s.workMs !== undefined) workSamples.push(s.workMs);
     if (s.instanceRebakes > maxRebakes) maxRebakes = s.instanceRebakes;
     totalRebakes += s.instanceRebakes;
     if (s.frameType === 1) {
@@ -233,6 +249,7 @@ export function pacingStats(
     // there's no evidence of jank to fail on.
     onTimeRatio: paced > 0 ? onTime / paced : 1,
     deltaStats: latencyStats(pacedDeltas),
+    workStats: latencyStats(workSamples),
     maxPartialDeltaMs: maxPartialDelta,
     maxInstanceRebakes: maxRebakes,
     totalInstanceRebakes: totalRebakes,
