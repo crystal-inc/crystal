@@ -9,7 +9,7 @@ use crate::scene::paint_data::{AutoResize, StrokePosition, TextAlign, TextTrunca
 use crate::text::doc::{TextData, TextParagraph};
 use crate::text::fonts::FontStore;
 
-use super::lists::{list_indent, list_prefix};
+use super::lists::{compute_list_item_indices, list_indent, list_prefix};
 use super::style::{build_paragraph, collect_decoration_overlays};
 use super::textcase::build_pm_range;
 use super::{CachedText, DecorationOverlay, ListPrefix, ParagraphPmRange, TextStroke};
@@ -75,17 +75,24 @@ pub fn layout_text(
     version: u64,
     stroke: Option<TextStroke>,
 ) -> CachedText {
+    // P0 #11: the per-list-run ordinal for every paragraph, computed ONCE from
+    // the full flat sequence (document order) — see `compute_list_item_indices`.
+    // Threaded into every `lay_out_paragraph` call below (pass 1, the
+    // truncation re-fit, and the stroke pass) so a marker's number always
+    // reflects its position within its OWN list run, not its nesting level.
+    let item_indices = compute_list_item_indices(&text.paragraphs);
+
     // PASS 1 — lay out every paragraph at its full (unbudgeted) line count.
     let mut laid = Vec::with_capacity(text.paragraphs.len());
     for (pi, para) in text.paragraphs.iter().enumerate() {
-        laid.push(lay_out_paragraph(fonts, para, pi, box_w, None, None));
+        laid.push(lay_out_paragraph(fonts, para, pi, box_w, None, None, item_indices[pi]));
     }
 
     // Compute the node-level line budget for Ending truncation, then re-fit any
     // paragraph that straddles / overruns the budget. `None` (no truncation) skips
     // the whole pass — the laid paragraphs from pass 1 are final.
     if matches!(text.truncation, TextTruncation::Ending) {
-        apply_truncation(fonts, text, box_w, box_h, &mut laid);
+        apply_truncation(fonts, text, box_w, box_h, &item_indices, &mut laid);
     }
 
     let mut cached = assemble(version, box_w, box_h, laid);
@@ -99,7 +106,8 @@ pub fn layout_text(
     // count (so a truncated heading's stroke ends with the glyphs, not beyond).
     if let Some(stroke) = stroke {
         if stroke.width > 0.0 {
-            cached.stroke_paragraphs = Some(build_stroke_paragraphs(fonts, text, box_w, &cached, stroke));
+            cached.stroke_paragraphs =
+                Some(build_stroke_paragraphs(fonts, text, box_w, &cached, &item_indices, stroke));
             cached.stroke_position = stroke.position;
         }
     }
@@ -119,6 +127,7 @@ fn build_stroke_paragraphs(
     text: &TextData,
     box_w: f32,
     cached: &CachedText,
+    item_indices: &[u32],
     stroke: TextStroke,
 ) -> Vec<Paragraph> {
     // Center strokes at the raw width (the stroke straddles the glyph outline).
@@ -142,7 +151,8 @@ fn build_stroke_paragraphs(
             }
             _ => None,
         };
-        let laid = lay_out_paragraph(fonts, src, slot, box_w, max_lines, Some(&transform));
+        let laid =
+            lay_out_paragraph(fonts, src, slot, box_w, max_lines, Some(&transform), item_indices[slot]);
         out.push(laid.paragraph);
     }
     out
@@ -206,6 +216,7 @@ fn lay_out_paragraph(
     box_w: f32,
     max_lines: Option<usize>,
     style_transform: Option<&dyn Fn(&TextStyle) -> TextStyle>,
+    item_index: u32,
 ) -> LaidParagraph {
     let (x_origin, avail) = paragraph_inset(para, box_w);
     let mut paragraph = build_paragraph(fonts, para, avail, max_lines, style_transform);
@@ -225,7 +236,7 @@ fn lay_out_paragraph(
         .unwrap_or(body_font_size * 0.8);
     let li = list_indent(para);
     let indent = x_origin - li;
-    let prefix = list_prefix(para).map(|glyph| ListPrefix {
+    let prefix = list_prefix(para, item_index).map(|glyph| ListPrefix {
         glyph,
         x: indent + li / 3.0,
         baseline_y,
@@ -280,6 +291,7 @@ fn apply_truncation(
     text: &TextData,
     box_w: f32,
     box_h: f32,
+    item_indices: &[u32],
     laid: &mut Vec<LaidParagraph>,
 ) {
     // Lines that fit in the fixed box height: walk the stacked paragraphs adding
@@ -318,8 +330,15 @@ fn apply_truncation(
             // remaining budget with an ellipsis on the last visible line, then
             // stop (every later paragraph is beyond the budget).
             let para = &text.paragraphs[lp.source_index];
-            let mut refit =
-                lay_out_paragraph(fonts, para, lp.source_index, box_w, Some(remaining), None);
+            let mut refit = lay_out_paragraph(
+                fonts,
+                para,
+                lp.source_index,
+                box_w,
+                Some(remaining),
+                None,
+                item_indices[lp.source_index],
+            );
             // 9b.8 truncated-tail clamp: the re-fit paragraph's PAINTED text ends
             // at the last visible line; record that painted end so caret /
             // selection queries for a PM pos in the hidden tail clamp to the

@@ -29,9 +29,9 @@ use skia_safe::{
 
 use render_core::delta::generated_layout_v2::{
     BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    IMAGE_FIT_FILL, KIND_IMAGE, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT,
-    SECTION_BIT_IMAGE, UPSERT_CORE_SIZE,
+    IMAGE_FIT_COVER, IMAGE_FIT_FILL, KIND_IMAGE, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H,
+    OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W,
+    OFFSET_X, OFFSET_Y, OP_UPSERT, SECTION_BIT_IMAGE, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::{Clock, RenderState, Viewport};
@@ -81,11 +81,40 @@ fn image_core(id: u32, x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
 
 /// The 8-byte IMAGE section (assetId u32 + fit u8 + pad×3).
 fn image_section(asset_id: u32) -> Vec<u8> {
+    image_section_fit(asset_id, IMAGE_FIT_FILL)
+}
+
+/// Same as `image_section` with an explicit fit byte (fill / contain / cover).
+fn image_section_fit(asset_id: u32, fit: u8) -> Vec<u8> {
     let mut b = Vec::with_capacity(8);
     b.extend_from_slice(&asset_id.to_le_bytes());
-    b.push(IMAGE_FIT_FILL);
+    b.push(fit);
     b.extend_from_slice(&[0u8; 3]);
     b
+}
+
+/// One UPSERT record (CORE + IMAGE section) appended to a BULK delta buffer
+/// under construction — the shared per-node building block the multi-node
+/// tests below use instead of the single-node `one_image_scene`.
+fn push_image_upsert(buf: &mut Vec<u8>, id: u32, x: f32, y: f32, w: f32, h: f32, section: Vec<u8>) {
+    let core = image_core(id, x, y, w, h);
+    buf.push(OP_UPSERT);
+    buf.extend_from_slice(&[0u8; 3]);
+    buf.extend_from_slice(&((UPSERT_CORE_SIZE + section.len()) as u32).to_le_bytes());
+    buf.extend_from_slice(&core);
+    buf.extend_from_slice(&section);
+}
+
+/// A BULK delta header (magic + version + `count` ops + BULK flag) — the
+/// shared prefix every multi-node scene builder below writes before appending
+/// its own `push_image_upsert` calls.
+fn bulk_header(count: u32) -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&count.to_le_bytes());
+    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    buf
 }
 
 /// A BULK delta with one image node at `(x, y)`, `w`×`h`, referencing `asset_id`.
@@ -447,5 +476,199 @@ fn per_frame_image_uploads_are_capped_by_the_budget() {
     );
     eprintln!(
         "{{\"event\":\"upload_timeslice\",\"n_images\":{N},\"budget\":{budget},\"max_uploads_per_frame\":{max_uploads_seen},\"frames_to_resolve\":{frames_to_resolve}}}"
+    );
+}
+
+/// (FIX #6) SHARED-ASSET MIPMAP GATE: a hero node draws an asset UPSCALED (no
+/// downscale) while a thumbnail node draws the SAME asset DOWNSCALED. Before
+/// the fix, the per-asset footprint aggregate was the MAX across referencing
+/// nodes — so the gate saw only the hero's at/above-native footprint and never
+/// mipmapped, leaving the thumbnail aliased forever. The fix aggregates via
+/// MIN for the mip decision, so ANY downscaling referencing node wins.
+#[test]
+fn mipmap_gate_uses_any_downscaling_referencing_node_not_the_largest() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("shared_asset_mipmap: no system-default Metal device — skipping");
+        return;
+    };
+    let mut state = RenderState::new(ctx, screen, viewport());
+
+    // ONE asset (200px native), referenced by TWO nodes:
+    //   hero:      300×300 box → upscale (no downscale on its own).
+    //   thumbnail: 40×40 box   → downscale.
+    state.register_asset(1, solid_png(Color::from_rgb(0, 200, 0)));
+    let mut buf = bulk_header(2);
+    push_image_upsert(&mut buf, 10, 20.0, 20.0, 300.0, 300.0, image_section(1));
+    push_image_upsert(&mut buf, 11, 340.0, 20.0, 40.0, 40.0, image_section(1));
+    state.apply_deltas(&buf);
+
+    // Frame 1 defers the first decode (placeholder); frame 2 decodes + uploads
+    // + applies the gate against the just-learned native size.
+    render_once(&mut state);
+    render_once(&mut state);
+
+    assert!(
+        state.asset_mipmapped(1),
+        "a shared asset must mip when ANY referencing node (the thumbnail) downscales it, \
+         even though the hero alone draws it upscaled"
+    );
+}
+
+/// (FIX #7) COVER-FIT FOOTPRINT: a WIDE, SHORT box (200×25) covers a SQUARE
+/// (250×250) native asset. Cover scales by the axis that DICTATES the
+/// max-scale — here the width (200/250 = 0.8) — producing a 200×200 painted
+/// dst, not the box's own 200×25. Before the fix the upload footprint was the
+/// raw AABB box (200×25), starving the upload to a ~32px-tall texture for a
+/// region that's actually sampled at ~200px tall.
+#[test]
+fn cover_fit_footprint_follows_the_dst_rect_not_the_raw_box() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("cover_footprint: no system-default Metal device — skipping");
+        return;
+    };
+    let mut state = RenderState::new(ctx, screen, viewport());
+
+    const NATIVE: i32 = 250;
+    let mut png_surface = surfaces::raster_n32_premul((NATIVE, NATIVE)).expect("raster");
+    png_surface.canvas().clear(Color::from_rgb(0, 200, 0));
+    let png = png_surface
+        .image_snapshot()
+        .encode(None, EncodedImageFormat::PNG, None)
+        .expect("png")
+        .as_bytes()
+        .to_vec();
+    state.register_asset(1, png);
+
+    let mut buf = bulk_header(1);
+    push_image_upsert(&mut buf, 10, 20.0, 20.0, 200.0, 25.0, image_section_fit(1, IMAGE_FIT_COVER));
+    state.apply_deltas(&buf);
+
+    // Frame 1 defers the decode (placeholder, AABB-only footprint since native
+    // isn't known yet); frame 2 decodes (native size now known) and re-derives
+    // the fit-aware footprint from the cover `dst` rect.
+    render_once(&mut state);
+    render_once(&mut state);
+
+    let (uw, uh) = state.asset_upload_px(1);
+    // The fixed footprint (≈200×200, stepped/capped at native 250×250) is FAR
+    // taller than the pre-fix AABB-based one would have been (height ≈32, the
+    // stepped target for a raw 25px-tall box). Assert the fixed height clears
+    // that pre-fix ceiling by a wide margin — a tight >=100 bound that only
+    // the fit-aware footprint (not the raw box) can satisfy.
+    assert!(
+        uh >= 100,
+        "cover's dst-rect footprint must size the upload from the ~200px-tall \
+         painted region, not the box's own 25px height — got {uw}×{uh}"
+    );
+    eprintln!("{{\"event\":\"cover_footprint\",\"upload_px\":[{uw},{uh}]}}");
+}
+
+/// A deterministic clock for the decode-budget test below. Unlike `InstantClock`
+/// (real wall time, too fast/variable for a tiny test asset's decode to
+/// reliably exhaust a budget), this reproduces the REAL cost asymmetry the
+/// production pipeline has: the pre-pass's per-footprint check
+/// (`decode_referenced_assets`) is CHEAP (a HashMap/Vec op — no decode), while
+/// the post-paint upgrade's per-item work (`ensure_asset_uploaded`, when it
+/// decodes) is the EXPENSIVE part (60–326 ms in production). The first
+/// `switch_after` calls advance by `pre_step` (cheap — lets the pre-pass queue
+/// the WHOLE batch into `deferred` well within its own half-budget deadline);
+/// every call after that advances by `post_step` (expensive — trips the
+/// post-paint budget quickly, so only a few items decode before it stops).
+/// A FRESH instance is used for every `render()` call in the test (the clock
+/// carries no state `RenderState` itself depends on across frames), so each
+/// frame gets the same cheap-then-expensive shape from scratch.
+struct StepClock {
+    t: std::cell::Cell<f64>,
+    calls: std::cell::Cell<u32>,
+    switch_after: u32,
+    pre_step: f64,
+    post_step: f64,
+}
+impl Clock for StepClock {
+    fn now_ms(&self) -> f64 {
+        let v = self.t.get();
+        let n = self.calls.get();
+        let step = if n < self.switch_after { self.pre_step } else { self.post_step };
+        self.t.set(v + step);
+        self.calls.set(n + 1);
+        v
+    }
+}
+
+/// (FIX #22) DECODE BUDGET: a batch of NEWLY-referenced images (never decoded)
+/// all become visible on the same frame. Before the fix, the post-paint
+/// upgrade pass decoded EVERY one of them in a single `render()` call — no
+/// deadline, only the (post-decode) upload COUNT was budgeted (the sibling
+/// `per_frame_image_uploads_are_capped_by_the_budget` test above only checks
+/// `image_uploads`, which is why it didn't catch this — `image_decodes` was
+/// unbounded even though `image_uploads` was fine). With a step-clock
+/// simulating a tight shared per-frame budget, one `render()` call must decode
+/// ONLY PART of the batch (progress guaranteed, never zero — see the pure
+/// `upgrade_budget_tests` in `assets.rs` — but never the WHOLE batch either);
+/// repeated renders drain the rest, and every asset eventually resolves —
+/// nothing is permanently lost.
+#[test]
+fn deferred_decode_batch_spreads_across_frames_under_a_tight_budget() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("decode_budget: no system-default Metal device — skipping");
+        return;
+    };
+    let mut state = RenderState::new(ctx, screen, viewport());
+
+    const N: u32 = 40;
+    let mut buf = bulk_header(N);
+    for i in 0..N {
+        state.register_asset(i + 1, solid_png(Color::from_rgb((i * 5) as u8, 100, 200)));
+        // Tiny (4×4) nodes packed tightly near the origin so the whole batch
+        // lands in a handful of tiles — keeps paint's OWN clock checks (a
+        // batch boundary every 16 painted tiles) out of the picture.
+        push_image_upsert(
+            &mut buf,
+            10 + i,
+            (i % 8) as f32 * 4.0,
+            (i / 8) as f32 * 4.0,
+            4.0,
+            4.0,
+            image_section(i + 1),
+        );
+    }
+    state.apply_deltas(&buf);
+
+    // A realistic 16ms frame budget. `switch_after` sits just past the
+    // pre-pass's own clock reads (1 frame-start + N footprint checks, all
+    // CHEAP) so the whole 40-asset batch reliably lands in `deferred`; a
+    // handful of items into the post-paint upgrade the clock flips to the
+    // EXPENSIVE step, tripping the shared deadline well before all 40 decode.
+    let budget_ms = 16.0;
+    let make_clock = || StepClock {
+        t: std::cell::Cell::new(0.0),
+        calls: std::cell::Cell::new(0),
+        switch_after: N + 1 + 5, // frame-start + N footprint checks + 5 cheap upgrade items
+        pre_step: 0.01,
+        post_step: 20.0, // > budget_ms → a single expensive call trips the deadline
+    };
+
+    state.render(budget_ms, &make_clock());
+    let decodes_frame1 = frame_metrics().image_decodes;
+    assert!(
+        decodes_frame1 >= 1,
+        "frame 1 makes SOME progress (the progress guarantee), got {decodes_frame1}"
+    );
+    assert!(
+        decodes_frame1 < N,
+        "a tight budget must NOT decode the WHOLE batch in one frame, got {decodes_frame1}/{N}"
+    );
+
+    // Repeated renders (the SAME tight per-frame shape every time — a fresh
+    // clock per call, since nothing in `RenderState` depends on clock state
+    // surviving across frames) eventually resolve the WHOLE batch — nothing
+    // lost, just spread across frames.
+    for _ in 0..300 {
+        state.render(budget_ms, &make_clock());
+    }
+    let missing: Vec<u32> = (0..N).filter(|&i| !state.asset_texture_resident(i + 1)).collect();
+    assert!(missing.is_empty(), "every asset must eventually resolve, missing ids: {missing:?}");
+    eprintln!(
+        "{{\"event\":\"decode_budget\",\"decodes_frame1\":{decodes_frame1},\"total_assets\":{N}}}"
     );
 }

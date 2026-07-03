@@ -335,6 +335,40 @@ impl ShapesPool {
         out
     }
 
+    /// Would linking `child_id`'s parent to `new_parent_id` close a parent-link
+    /// cycle? The wire-boundary guard `apply_delta_v2` calls on every UPSERT
+    /// (P0 #13, primary defense) — checked against the pool's CURRENT state, so
+    /// it catches both a same-buffer cycle (an UPSERT whose parent chain already
+    /// loops back to itself) and a cycle assembled across two buffers (a later
+    /// UPSERT whose new parent's EXISTING chain already reaches `child_id`,
+    /// planted by an earlier buffer). Self-parent (`new_parent_id == child_id`)
+    /// is the trivial one-hop case. An unknown ancestor (forward reference) is
+    /// treated as root — same convention as `parent_world_affine` — so the
+    /// documented forward-parent-reference contract (a child upserted before its
+    /// parent) is unaffected. The hop cap mirrors `parent_world_affine`'s: it
+    /// can only be reached by an ALREADY-cyclic pool (impossible once this guard
+    /// is the sole write path — see `ShapesPool::remove`'s doc comment for the
+    /// defense-in-depth backstops downstream).
+    pub fn would_create_parent_cycle(&self, child_id: u32, new_parent_id: u32) -> bool {
+        if new_parent_id == child_id {
+            return true;
+        }
+        let mut current = new_parent_id;
+        let mut hops = 0usize;
+        while current != ROOT_PARENT {
+            if current == child_id {
+                return true;
+            }
+            let Some(shape) = self.get(current) else { return false };
+            if hops >= 10_000 {
+                return false;
+            }
+            current = shape.parent;
+            hops += 1;
+        }
+        false
+    }
+
     /// Add (`+1`) or remove (`-1`) one shape's contribution to the per-kind /
     /// per-feature live counts. Called with the OLD shape (delta `-1`) before an
     /// in-place upsert overwrites it, and with the NEW shape (delta `+1`) after —
@@ -563,6 +597,17 @@ impl ShapesPool {
     /// the cascaded descendants — so callers (the tile grid re-sync) can drop
     /// exactly those entries without diffing the pool. Empty if the id is
     /// unknown.
+    ///
+    /// DEFENSE-IN-DEPTH (P0 #13): `apply_delta_v2`'s `would_create_parent_cycle`
+    /// guard is the PRIMARY defense — a delta can no longer construct a
+    /// parent-link cycle (self-parent, or A→B→A) in the first place. The
+    /// `visited` set below is a backstop in case a cycle ever reaches this
+    /// method some other way (a future direct `upsert` caller, a test, a bug in
+    /// the guard): without it, a self-parent or 2-cycle's `by_parent` children
+    /// list re-discovers the same id forever, growing `to_remove` unbounded and
+    /// hanging the render thread (confirmed: 4+ s / ~17 MB/s before this fix).
+    /// A legitimate subtree never revisits an id, so the set costs one hash
+    /// lookup per node on the happy path.
     pub fn remove(&mut self, id: u32) -> Vec<u32> {
         if !self.id_to_idx.contains_key(&id) {
             return Vec::new();
@@ -571,8 +616,12 @@ impl ShapesPool {
         // Collect the full subtree (the node + every descendant) first, so we
         // can drop them in one pass without invalidating indices mid-walk.
         let mut to_remove: Vec<u32> = Vec::new();
+        let mut visited: HashSet<u32> = HashSet::new();
         let mut stack = vec![id];
         while let Some(current) = stack.pop() {
+            if !visited.insert(current) {
+                continue; // already processed — a malformed cycle, not a real subtree
+            }
             to_remove.push(current);
             if let Some(children) = self.by_parent.get(&current) {
                 stack.extend(children.iter().copied());

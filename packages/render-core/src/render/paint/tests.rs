@@ -11,7 +11,7 @@ use crate::render::transform::local_matrix;
 use crate::render::viewport::Viewport;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{
-    BlendMode, Effect, EffectKind, Fill, GradientStop, Paint as PaintData,
+    BlendMode, Effect, EffectKind, Fill, GradientStop, ImageFit, ImageRef, Paint as PaintData,
 };
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
@@ -56,6 +56,24 @@ use crate::tiles::grid::TILE_SIZE;
             w,
             h,
             fills: solid_fills(fill),
+            ..Shape::default()
+        }
+    }
+
+    /// An unregistered image node (no `ImageProvider` entry → the opaque gray
+    /// placeholder, `#E8E8E8`) — no fills/strokes, so this exercises the
+    /// image-specific drawable path in `effective_drawables`, not the
+    /// fill/stroke count.
+    fn image_node(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32) -> Shape {
+        Shape {
+            id,
+            parent,
+            kind: Kind::Image,
+            x,
+            y,
+            w,
+            h,
+            image: Some(ImageRef { asset_id: 1, fit: ImageFit::Fill }),
             ..Shape::default()
         }
     }
@@ -651,6 +669,186 @@ use crate::tiles::grid::TILE_SIZE;
         }
         // The product alpha is exactly 0.5 (128) — neither path double-applies.
         assert_px_close(read_px(&mut opt, 100, 100), [255, 0, 0, 128], 2, "single child at 0.5");
+    }
+
+    #[test]
+    fn group_opacity_isolates_overlapping_image_children() {
+        // P0 AUDIT FIX #3: `effective_drawables` counted only fills/strokes, so
+        // TWO overlapping IMAGE children (no fills/strokes of their own) always
+        // summed to 0 — the container's opacity<1 layer was wrongly elided, the
+        // exact leak D2/bug#5 fixed for fills. Both images are unregistered (no
+        // `ImageProvider` entry), so each paints the SAME opaque gray placeholder
+        // `#E8E8E8` — without isolation the overlap double-composites (higher
+        // alpha) than a single placeholder at the group's opacity.
+        //
+        // Frame id=1 (50,50) 100×100, NO fill, opacity 0.5. Two overlapping image
+        // children (no fills/strokes):
+        //   image id=2 LOCAL (0,0) 80×80   → world (50..130)
+        //   image id=3 LOCAL (30,30) 80×80 → world (80..160)
+        let mut pool = ShapesPool::new();
+        let mut f = frame(1, 0, 50.0, 50.0, 100.0, 100.0, 0); // no fill
+        f.opacity = 0.5;
+        pool.upsert(f);
+        pool.upsert(image_node(2, 1, 0.0, 0.0, 80.0, 80.0));
+        pool.upsert(image_node(3, 1, 30.0, 30.0, 80.0, 80.0));
+
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+
+        // Reference: a LONE placeholder at the group's product opacity (0.5) —
+        // what the overlap must read once isolation folds the group to one
+        // flattened sheet before fading (same color both images share, so a
+        // correct isolation reads IDENTICAL to a single placeholder at 0.5;
+        // the leak instead double-composites to a HIGHER alpha).
+        let mut ref_pool = ShapesPool::new();
+        let mut single = image_node(1, 0, 80.0, 80.0, 80.0, 80.0);
+        single.opacity = 0.5;
+        ref_pool.upsert(single);
+        let mut reference = paint_to_surface(&ref_pool, &Modifiers::new(), &test_viewport());
+
+        // Overlap world (85,125) — inside both images' overlap region (80..130,
+        // 80..130) but well clear of the centered photo-icon glyph each
+        // placeholder draws (icon geometry sits near each image's own center,
+        // (90,90) and (120,120) respectively — (85,125) is >30px from both).
+        assert_px_close(
+            read_px(&mut surface, 85, 125),
+            read_px(&mut reference, 85, 125),
+            3,
+            "overlapping image children must isolate: overlap == a single placeholder at 0.5, not a double composite",
+        );
+    }
+
+    // ── P0 AUDIT FIX #4: effect-leaf cache must not swallow non-Normal blend ──
+
+    struct SingleSnapshotProvider {
+        id: u32,
+        image: skia_safe::Image,
+    }
+
+    impl crate::render::effect_cache::EffectSnapshotProvider for SingleSnapshotProvider {
+        fn effect_snapshot(&self, node_id: u32) -> Option<&skia_safe::Image> {
+            if node_id == self.id {
+                Some(&self.image)
+            } else {
+                None
+            }
+        }
+    }
+
+    #[test]
+    fn multiply_fill_leaf_is_never_cached_against_a_real_background() {
+        // `bake_effect_leaf` bakes a leaf onto a TRANSPARENT offscreen surface.
+        // A MULTIPLY fill against a transparent destination degenerates to
+        // `src` (see `build_composite_scene`'s note above: "multiply(src,
+        // dst=0, dst_a=0) = src·(1−0) = src") — so baking it in and later
+        // alpha-blitting the snapshot over the REAL scene background silently
+        // turns the multiply into a plain Normal composite, losing the blend's
+        // interaction with whatever the live tile paints beneath it.
+        // `should_cache_effect_leaf` must refuse to cache such a leaf so it
+        // always takes the live path (which composites against the true
+        // in-tile background).
+        //
+        // Background: opaque RED rect id=1, spans the whole probed region.
+        // Leaf: opaque GREEN MULTIPLY fill + a visible drop shadow (so it is
+        // otherwise cache-ELIGIBLE — leaf kind, no children, no gesture, has a
+        // visible effect) id=2, overlapping the background.
+        use crate::render::effect_cache::{bake_effect_leaf, padded_local_box};
+        use crate::scene::modifiers::EffectiveLocal;
+
+        let mut pool = ShapesPool::new();
+        pool.upsert(rect(1, 0, 0.0, 0.0, 300.0, 300.0, 0xFF0000FF));
+        let mut leaf = rect(2, 0, 50.0, 50.0, 100.0, 100.0, 0);
+        leaf.fills = vec![Fill {
+            visible: true,
+            blend_mode: BlendMode::Multiply,
+            opacity: 1.0,
+            paint: PaintData::Solid { rgba: 0x00FF00FF },
+        }];
+        // Offset the shadow FAR from the body (well outside the leaf's own
+        // silhouette) so it can't dominate the probed pixel itself — the shadow
+        // is drawn first, under the body, at the SAME local rect shifted by
+        // `offset`; a large offset keeps this test's discriminating pixel
+        // (inside the body) uncontaminated by the leaf's OWN shadow, so what's
+        // "beneath" the multiply fill there is genuinely the true destination
+        // (the real scene background in the live render; TRANSPARENT in the
+        // bake) — not the shadow's opaque core. The effect only needs to be
+        // VISIBLE for cache eligibility; its own painted position is unrelated
+        // to the multiply-vs-background bug under test.
+        leaf.effects = vec![Effect {
+            kind: EffectKind::DropShadow,
+            visible: true,
+            rgba: 0x000000FF,
+            offset: (400.0, 400.0),
+            radius: 4.0,
+            spread: 0.0,
+        }];
+        pool.upsert(leaf.clone());
+
+        let vp = test_viewport();
+
+        // BASELINE: always-live render (`EmptyEffectSnapshotProvider` — every
+        // lookup misses regardless of eligibility) — the ground truth: the
+        // multiply fill composited against the REAL red background.
+        let mut live = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
+        paint_tile(
+            live.canvas(),
+            (0, 0),
+            &pool,
+            &Modifiers::new(),
+            &vp,
+            &crate::render::images::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
+            &crate::text::fonts::FontStore::new(),
+            &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::effect_cache::EmptyEffectSnapshotProvider,
+            crate::render::lod::lod_flags_for(vp.scale),
+            false,
+            None,
+        );
+
+        // ATTEMPTED CACHE: a snapshot IS available for the leaf (as the render
+        // pre-pass would build if `should_cache_effect_leaf` said yes). Whether
+        // `paint_subtree` actually USES it depends on the eligibility gate
+        // under test.
+        let eff = EffectiveLocal::from_shape(&leaf);
+        let (_, _, padded_w, padded_h) = padded_local_box(&leaf, &eff);
+        let mut bake = surfaces::raster_n32_premul((
+            padded_w.ceil().max(1.0) as i32,
+            padded_h.ceil().max(1.0) as i32,
+        ))
+        .expect("bake surface");
+        bake.canvas().clear(skia_safe::Color::TRANSPARENT);
+        bake_effect_leaf(bake.canvas(), &leaf, &eff, true);
+        let provider = SingleSnapshotProvider { id: 2, image: bake.image_snapshot() };
+
+        let mut attempted_cache = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
+        paint_tile(
+            attempted_cache.canvas(),
+            (0, 0),
+            &pool,
+            &Modifiers::new(),
+            &vp,
+            &crate::render::images::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
+            &crate::text::fonts::FontStore::new(),
+            &crate::render::text::EmptyTextLayoutProvider,
+            &provider,
+            crate::render::lod::lod_flags_for(vp.scale),
+            false,
+            None,
+        );
+
+        // The overlap of leaf + background MUST be identical between the two
+        // renders — a cached leaf is only ever correct if it's visually
+        // equivalent to the live path. BEFORE the fix, `attempted_cache` reads
+        // GREEN (the multiply degenerated to `src` on transparent, then
+        // SrcOver-blitted over the red background); the live path reads BLACK
+        // (true red×green multiply). AFTER the fix they must match.
+        assert_px_close(
+            read_px(&mut attempted_cache, 100, 100),
+            read_px(&mut live, 100, 100),
+            2,
+            "multiply-fill leaf must not diverge between live and cache-attempted renders",
+        );
     }
 
     #[test]

@@ -160,21 +160,43 @@ pub extern "C" fn reinit_gl(width: i32, height: i32) -> i32 {
 /// Apply a TS delta buffer (`ptr`/`len` into the WASM heap) onto the scene pool,
 /// then re-index ONLY the touched shapes' tiles. See `RenderState::apply_deltas`.
 ///
+/// # Returns (render-core-audit P0 #19 — the FFI status-code contract)
+/// - `0` — applied successfully.
+/// - `-1`..`-8` — the buffer was REJECTED; the value is the negative
+///   `DeltaError::code()` of the variant that rejected it (see that enum's doc
+///   comment in `scene::apply_delta_v2` for the fixed mapping: `Magic` -1,
+///   `Version` -2, `UnknownOp` -3, `UnknownKind` -4, `Truncated` -5,
+///   `BadReorder` -6, `BodyLenMismatch` -7, `ParentCycle` -8). A non-BULK
+///   buffer can fail PARTWAY through, leaving earlier records in the buffer
+///   already applied to the scene pool without a matching tile re-index — see
+///   `RenderState::apply_deltas`'s doc comment for the full partial-apply
+///   contract. **The caller's only legal next call after a negative return is a
+///   BULK buffer** (a full resync); this crate does not attempt to reconcile a
+///   partial apply any other way.
+/// - `-9` — the core is not initialized (`init_gl` was never called or failed).
+///   Reserved separately from the `DeltaError` range above so callers can tell
+///   "buffer rejected" from "nothing to apply to" apart; this scenario should
+///   never occur in practice (the JS shell always calls `init_gl` before its
+///   first `apply_deltas`), but the FFI boundary still needs a defined value
+///   for it now that the signature is a status code instead of `()`.
+/// - A null pointer or zero-length buffer is treated as a benign no-op (`0`),
+///   the same as before this method returned a status — it never reaches the
+///   delta parser, so it can't produce a `DeltaError`.
+///
 /// # Safety
 /// `ptr`/`len` must describe a valid byte range inside the WASM linear memory
 /// for the duration of the call (the JS side writes it via `HEAPU8` before
-/// calling). A malformed delta returns without re-indexing.
+/// calling).
 #[no_mangle]
-pub extern "C" fn apply_deltas(ptr: *const u8, len: usize) {
+pub extern "C" fn apply_deltas(ptr: *const u8, len: usize) -> i32 {
     if ptr.is_null() || len == 0 {
-        return;
+        return 0;
     }
     let buf = unsafe { std::slice::from_raw_parts(ptr, len) };
-    STATE.with(|s| {
-        if let Some(state) = s.borrow_mut().as_mut() {
-            state.apply_deltas(buf);
-        }
-    });
+    STATE.with(|s| match s.borrow_mut().as_mut() {
+        Some(state) => state.apply_deltas(buf),
+        None => -9,
+    })
 }
 
 /// Register an image asset's ENCODED bytes (PNG/JPEG/…) under `id`. The bytes are
@@ -600,7 +622,9 @@ pub extern "C" fn saved_layer_count() -> u32 {
 //   304  u32   text_nodes_scanned      (text nodes the layout pre-pass iterated — the O(N) driver)
 //   308  u32   text_nodes_laid_out     (of those, actually re-laid-out; scanned >> laid_out = pure scan)
 //   312  u32   retained_tiles          (previous-gen snapshots live at frame end — the settle retain under-layer)
-//   316  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
+//   ── retained-generation VRAM attribution (FIX #18), appended at the END ──
+//   316  f64   vram_retained_est       (Σ w×h×4 over retained_prev — the settle spike, split out of the residual)
+//   324  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
 
 /// Fixed serialized size of the `read_frame_metrics` buffer (see the layout
 /// table above). 15 leading `u32` (the FrameMetrics-derived block +
@@ -612,9 +636,11 @@ pub extern "C" fn saved_layer_count() -> u32 {
 /// content-staleness counters (`stale_content_tiles` / `visible_cached_tiles`) ⇒
 /// 212, then 2 `u32` phantom-pixel counters (`phantom_pixels` / `phantom_checked`)
 /// ⇒ 220, then 1 `u32` `phantom_us` (the probe's own timing pass) ⇒ 224, then the
-/// 20 `u32` paint-breakdown counters (11 per-kind + 9 per-op draw tally) ⇒ 304.
+/// 20 `u32` paint-breakdown counters (11 per-kind + 9 per-op draw tally) ⇒ 304,
+/// then 3 trailing `u32` (`text_nodes_scanned` / `text_nodes_laid_out` /
+/// `retained_tiles`) ⇒ 316, then 1 `f64` `vram_retained_est` (FIX #18) ⇒ 324.
 /// Every addition is appended at the END so pre-existing offsets stay put.
-const FRAME_METRICS_BYTES: usize = 316;
+const FRAME_METRICS_BYTES: usize = 324;
 
 /// Static return buffer for `read_frame_metrics`. Safe because the core is
 /// single-threaded (one main thread, one render): JS reads the bytes
@@ -769,6 +795,16 @@ pub extern "C" fn read_frame_metrics() -> *const u8 {
     // pre-existing offset stays put. Retained previous-generation snapshots live at
     // frame end — > 0 during a settle = the under-layer is active + covering.
     put_u32(buf, m.retained_tiles);
+    drop(put_u32);
+    // RETAINED-GENERATION VRAM ATTRIBUTION (FIX #18), appended at END so every
+    // pre-existing offset stays put. The settle under-layer's byte share, split
+    // out of `text_atlas_residual` (where the spike used to hide). From `v`.
+    let mut put_f64 = |buf: &mut [u8; FRAME_METRICS_BYTES], val: f64| {
+        buf[o..o + 8].copy_from_slice(&val.to_le_bytes());
+        o += 8;
+    };
+    put_f64(buf, v.retained_est as f64);
+    drop(put_f64);
     debug_assert_eq!(o, FRAME_METRICS_BYTES);
 
     // SAFETY: single-threaded; the static outlives the call, JS reads

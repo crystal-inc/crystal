@@ -388,6 +388,39 @@ pub fn with_metrics(f: impl FnOnce(&mut FrameMetrics)) {
     FRAME_METRICS.with(|m| f(&mut m.borrow_mut()));
 }
 
+// ──────────────────── DELTA-APPLY ERROR TALLY (render-core-audit P0 #19) ─────
+//
+// A SESSION-LIFETIME counter, deliberately NOT part of `FrameMetrics` (which
+// `reset_frame_metrics` zeroes every `render()` call) — a rejected delta is a
+// rare, cross-frame diagnostic event, not a per-frame render statistic. It is
+// also NOT part of the `read_frame_metrics` wasm read-back's fixed byte layout
+// (growing that wire format needs a matching TS parser change + a new field
+// slot, which is out of scope for this fix — the caller already gets full
+// context from `apply_deltas`'s own `i32` return value; this counter exists
+// only to let `RenderState::apply_deltas` log ONCE instead of once per failed
+// call, in case a caller keeps resending the same malformed buffer).
+thread_local! {
+    static DELTA_ERROR_COUNT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Bump the cumulative (session-lifetime) count of `apply_deltas` calls that
+/// returned an error, and return the count AFTER bumping. Callers log only on
+/// the first occurrence (`== 1`) so a caller that keeps resending the same
+/// rejected buffer (e.g. before its own re-BULK lands) never spams the console.
+pub fn bump_delta_error_count() -> u32 {
+    DELTA_ERROR_COUNT.with(|c| {
+        let n = c.get().saturating_add(1);
+        c.set(n);
+        n
+    })
+}
+
+/// Read the cumulative delta-apply error count (session lifetime, never reset
+/// by `reset_frame_metrics`). Exposed for tests.
+pub fn delta_error_count() -> u32 {
+    DELTA_ERROR_COUNT.with(|c| c.get())
+}
+
 /// One VRAM snapshot (phase 8a.2) — the GPU memory the renderer holds.
 ///
 /// GROUND TRUTH vs ATTRIBUTED. `resource_count` / `resource_bytes` /
@@ -443,6 +476,15 @@ pub struct VramReport {
     /// `Budgeted::Yes` GPU surfaces); this is the attributed split, mirroring
     /// `tile_est` / `instance_est` (which now also comes from the same pool).
     pub snapshot_est: usize,
+    /// Attributed RETAINED previous-generation tile-snapshot bytes (FIX #18): Σ
+    /// over `retained_prev` entries of `w × h × 4`. The zoom-settle anti-blank
+    /// under-layer — previously invisible here (its bytes landed in the misleading
+    /// `text_atlas_residual`), which hid a transient pinned spike of up to the
+    /// whole visible set exactly in the settle frame the eviction decides on.
+    /// UPPER BOUND: a snapshot whose live tile surface was not yet rewritten
+    /// still SHARES the texture (Skia copy-on-write), so the true resident cost
+    /// can be lower until the settle re-bake lands. Empty (0) at rest.
+    pub retained_est: usize,
     /// DIAGNOSTIC residual: `resource_bytes − (tile + instance + image)`,
     /// clamped at 0. A rough proxy for the text-atlas + Skia-internal share.
     /// MAY be 0 when the known pools over-estimate vs Skia's packing — never

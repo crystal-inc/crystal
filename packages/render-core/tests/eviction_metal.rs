@@ -145,6 +145,14 @@ fn many_images_scene() -> Vec<u8> {
 }
 
 fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
+    make_metal_sized(SURFACE)
+}
+
+/// Like `make_metal` but with an explicit surface size — the retained-layer
+/// tests need a LARGER screen (more visible tiles) so the settle's fresh-scale
+/// coverage cannot complete inside one timesliced frame (the clock is checked
+/// every `NODE_BATCH` tiles, so even a ~0 budget paints ~16).
+fn make_metal_sized(px: i32) -> Option<(gpu::DirectContext, skia_safe::Surface)> {
     let device = MTLCreateSystemDefaultDevice()?;
     let command_queue = device.newCommandQueue()?;
     let backend = unsafe {
@@ -154,7 +162,7 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
         )
     };
     let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let image_info = ImageInfo::new((px, px), ColorType::RGBA8888, AlphaType::Premul, None);
     let surface = gpu::surfaces::render_target(
         &mut ctx,
         Budgeted::Yes,
@@ -522,5 +530,202 @@ fn forced_effect_snapshot_eviction_holds_the_line_to_the_warm_working_set() {
     assert!(
         min_visible_snapshot_est > 0,
         "(c) the warm working set survives: a visible leaf's snapshot is always resident (floor is the warm set, not zero)"
+    );
+}
+
+// ââ RETAINED PREVIOUS-GENERATION (zoom-settle) layer â FIX #18 ââââââââââââââââ
+
+/// The 64-byte CORE block for one plain filled RECT (fills section only â no
+/// effects, so no snapshot pool in play; the retained tests isolate the tile +
+/// retain machinery).
+fn plain_rect_core(id: u32, x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
+    let mut core = vec![0u8; UPSERT_CORE_SIZE];
+    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
+    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&0u32.to_le_bytes());
+    core[OFFSET_KIND] = KIND_RECT;
+    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
+    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
+    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
+    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
+    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
+    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
+        .copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
+    core
+}
+
+/// A BULK delta of a few plain rects around the origin â enough content that the
+/// visible tiles bake and the settle retains them.
+fn plain_rects_scene() -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&4u32.to_le_bytes());
+    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    for i in 0..4u32 {
+        let id = i + 1;
+        let x = ((i % 2) as f32) * 300.0;
+        let y = ((i / 2) as f32) * 300.0;
+        let core = plain_rect_core(id, x, y, 200.0, 200.0);
+        let fills = snap_fills_section(0xFF3366FF ^ (i << 8));
+        buf.push(OP_UPSERT);
+        buf.extend_from_slice(&[0u8; 3]);
+        buf.extend_from_slice(&((UPSERT_CORE_SIZE + fills.len()) as u32).to_le_bytes());
+        buf.extend_from_slice(&core);
+        buf.extend_from_slice(&fills);
+    }
+    buf
+}
+
+/// Surface size for the retained-layer tests: 4Ã4 visible tiles at scale 1, so
+/// after a Ã1.5 settle the outgoing generation needs ~25 fresh tiles to cover â
+/// more than one tiny-budget frame paints (~16, the batch-boundary clock floor)
+/// â keeping the retained under-layer alive across frame boundaries.
+const RETAIN_SURFACE: i32 = 2048;
+
+/// FIX #18 (a) â ATTRIBUTION. While the zoom-settle retained under-layer bridges
+/// the re-bake, its bytes must be VISIBLE in `vram_report` (`retained_est`, one
+/// 512Â² RGBA8 snapshot per retained tile) instead of hiding in the
+/// `text_atlas_residual` â and the attribution must return to ZERO once the
+/// coverage-drain empties the layer (no leak). Default (roomy) budget: this test
+/// pins the ACCOUNTING, no eviction fires.
+#[test]
+fn retained_settle_layer_is_attributed_in_vram_report_and_drains() {
+    use render_core::tiles::pool::TILE_BYTES;
+
+    let Some((ctx, screen)) = make_metal_sized(RETAIN_SURFACE) else {
+        eprintln!("retained_attribution: no system-default Metal device â skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: RETAIN_SURFACE as f32,
+        surface_h: RETAIN_SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::new(ctx, screen, viewport);
+    state.apply_deltas(&plain_rects_scene());
+    let clock = InstantClock { start: Instant::now() };
+
+    // Bake + settle at scale 1 (full budget â Full frames, tiles cached).
+    for _ in 0..4 {
+        state.set_viewport(0.0, 0.0, 1.0, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
+        state.render(1000.0, &clock);
+    }
+    assert_eq!(
+        state.vram_report().retained_est,
+        0,
+        "at rest the retained layer is empty â zero attributed bytes"
+    );
+
+    // Zoom to 1.5 and HOLD: the render-driven settle fires after SETTLE_FRAMES
+    // stable frames and retains the outgoing on-screen tiles. A TINY paint budget
+    // keeps the fresh-scale re-bake partial, so the retained under-layer is alive
+    // (bridging) at frame end â exactly the spike FIX #18 attributes.
+    let mut retained_tiles = 0usize;
+    let mut retained_est = 0usize;
+    for _ in 0..8 {
+        state.set_viewport(0.0, 0.0, 1.5, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
+        state.render(0.01, &clock);
+        retained_tiles = frame_metrics().retained_tiles as usize;
+        if retained_tiles > 0 {
+            retained_est = state.vram_report().retained_est;
+            break;
+        }
+    }
+    assert!(
+        retained_tiles > 0,
+        "the settle populated the retained under-layer (coverage-aware retain active)"
+    );
+    assert_eq!(
+        retained_est,
+        retained_tiles * TILE_BYTES,
+        "every retained 512Â² snapshot is attributed at wÃhÃ4 in vram_report â the settle spike is visible, not buried in the residual"
+    );
+
+    // Full-budget frames complete the fresh-scale bake â the coverage-drain
+    // empties the layer â the attribution follows it back to zero.
+    for _ in 0..32 {
+        state.set_viewport(0.0, 0.0, 1.5, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
+        state.render(1000.0, &clock);
+        if frame_metrics().retained_tiles == 0 {
+            break;
+        }
+    }
+    assert_eq!(
+        frame_metrics().retained_tiles,
+        0,
+        "the retained layer drains once the fresh bake covers the screen"
+    );
+    assert_eq!(
+        state.vram_report().retained_est,
+        0,
+        "the attribution returns to zero with the drain â no leaked accounting"
+    );
+}
+
+/// The FORCED tiny cap for the retained-eviction test: 24 MiB (soft target
+/// 19.2 MiB) over the image-heavy scene â sustained over-target pressure, so the
+/// cross-pool eviction runs on the settle frame while the retained layer is alive.
+const RETAIN_CAP: usize = 24 * 1024 * 1024;
+
+/// FIX #18 (b) â EVICTABILITY + PRIORITY. Under genuine VRAM pressure the
+/// retained settle under-layer is an eviction pool like any other â slot 0
+/// (`EvictPool::RetainedPrev`), shed FIRST (it is transient, one generation
+/// stale, and self-draining; a momentary settle-periphery blank beats churning
+/// the reusable cold pools). Its drops must show in `EvictionReport.retained`.
+/// The no-pressure case is covered by the attribution test above (the layer
+/// survives untouched â the zoom-settle-blank fix is not regressed).
+#[test]
+fn retained_prev_is_shed_first_under_vram_pressure() {
+    let Some((ctx, screen)) = make_metal_sized(RETAIN_SURFACE) else {
+        eprintln!("retained_eviction: no system-default Metal device â skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: RETAIN_SURFACE as f32,
+        surface_h: RETAIN_SURFACE as f32,
+        ..Viewport::default()
+    };
+    let budget = VramBudget::with_cap_bytes(RETAIN_CAP);
+    let mut state = RenderState::with_budget(ctx, screen, viewport, budget);
+    for i in 0..N_IMAGES {
+        let id = i + 1;
+        let c = Color::from_rgb((10 + i * 5) as u8, (200 - i * 3) as u8, (50 + i * 4) as u8);
+        state.register_asset(id, solid_png(c));
+    }
+    state.apply_deltas(&many_images_scene());
+    let clock = InstantClock { start: Instant::now() };
+
+    // Pan through the first images at scale 1 â sustained over-target pressure
+    // (resident textures + tiles exceed the 19.2 MiB soft target every frame).
+    for i in 0..16 {
+        let ty = -(i as f32) * 600.0;
+        state.set_viewport(0.0, ty, 1.0, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
+        state.render(16.0, &clock);
+    }
+
+    // Zoom in at the current pan and HOLD. The settle retains the outgoing
+    // on-screen tiles; the tiny paint budget keeps the re-bake partial so the
+    // layer is alive when the post-frame eviction runs â which, over target,
+    // must shed it FIRST and tally the drops.
+    let ty = -15.0 * 600.0;
+    let mut saw_retained_evict = false;
+    for _ in 0..8 {
+        state.set_viewport(0.0, ty, 1.5, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
+        state.render(0.01, &clock);
+        if state.last_eviction_report().retained > 0 {
+            saw_retained_evict = true;
+            break;
+        }
+    }
+    assert!(
+        saw_retained_evict,
+        "under VRAM pressure the settle's retained under-layer is shed at slot 0 \
+         and its drops are visible in EvictionReport.retained"
     );
 }

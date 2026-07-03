@@ -26,6 +26,17 @@ use super::slice::draw_slice_marker;
 use super::telemetry::{bump_paint_kind, bump_save_layer_count, tracked_save_layer};
 use super::PaintPass;
 
+/// Recursion-depth cap for `paint_subtree` (P0 #13, defense-in-depth). This
+/// function recurses through the REAL Rust call stack (unlike the explicit-
+/// stack DFS in `ShapesPool::remove` / `update_subtree_tiles`), so a
+/// parent-link cycle would stack-overflow-abort here instead of hang. The
+/// primary defense is `apply_delta_v2`'s `would_create_parent_cycle` wire
+/// guard, which makes a cycle unconstructible in the first place — this cap
+/// mirrors the codebase's existing hop-cap convention (`ShapesPool::
+/// owning_variants_of` / `parent_world_affine`, 10_000) so it should never
+/// actually trigger in practice.
+const MAX_PAINT_DEPTH: usize = 10_000;
+
 /// Recursively paint a shape and its subtree into the tile canvas.
 ///
 /// * `pass` — the walk-wide read-only inputs (pool, modifiers, tile cell,
@@ -33,6 +44,8 @@ use super::PaintPass;
 /// * `parent_matrix` — the parent's accumulated WORLD matrix (D10: matrices
 ///   compose hierarchically; includes any dragged ancestor's overlay).
 /// * `world_opacity` — accumulated ancestor opacity (multiplicative).
+/// * `depth` — recursion depth from the root of this walk (0 at the root
+///   call in `entry.rs`); see `MAX_PAINT_DEPTH`.
 ///
 /// The node's WHOLE scope — body, clip, children — runs under one
 /// `save()` + `concat(local)`, so a frame's clip naturally rotates with the
@@ -45,6 +58,7 @@ pub(super) fn paint_subtree(
     id: u32,
     parent_matrix: &Matrix,
     world_opacity: f32,
+    depth: usize,
 ) {
     let Some(s) = pass.pool.get(id) else {
         return;
@@ -52,6 +66,16 @@ pub(super) fn paint_subtree(
 
     // Skip invisible subtrees entirely (children inherit invisibility).
     if !s.visible {
+        return;
+    }
+
+    // Defense-in-depth cycle guard (P0 #13) — see `MAX_PAINT_DEPTH`. Bails out
+    // of this node (and everything below it) without painting rather than
+    // recursing further — matching the hop-cap convention's "stop, don't
+    // panic" behavior. Only reachable if a parent-link cycle somehow slipped
+    // past `apply_delta_v2`'s wire guard, or a legitimate subtree nests
+    // absurdly (10_000+) deep — both pathological, neither a real document.
+    if depth >= MAX_PAINT_DEPTH {
         return;
     }
 
@@ -434,7 +458,7 @@ pub(super) fn paint_subtree(
                             body_opacity,
                         );
                     }
-                    paint_text(canvas, pass.fonts, cached, 0.0, 0.0, v_offset);
+                    paint_text(canvas, pass.fonts, cached, 0.0, 0.0, v_offset, body_opacity);
                 }
             }
             // Strokes after fills (TS parity — see the module PAINT SCOPE
@@ -496,7 +520,7 @@ pub(super) fn paint_subtree(
         // subtree, children paint at the ancestor opacity (the layer applies
         // s.opacity once on the flattened group), so overlapping children no
         // longer multiply their alphas independently — that's the flatten.
-        paint_subtree(canvas, pass, child, &world_matrix, child_opacity);
+        paint_subtree(canvas, pass, child, &world_matrix, child_opacity, depth + 1);
     }
 
     // INNER SHADOWS (C.2): OVER the body AND over the children — TS parity:

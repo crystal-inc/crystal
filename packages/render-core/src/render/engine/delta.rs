@@ -1,5 +1,5 @@
 use crate::render::snapshot_cache::SnapshotKey;
-use crate::scene::apply_delta_v2::{AppliedDelta, apply_delta_v2};
+use crate::scene::apply_delta_v2::{AppliedDelta, DeltaError, apply_delta_v2};
 use crate::tiles::grid::TileGrid;
 use super::RenderState;
 use super::tile_space::clamped_bake_scale;
@@ -49,9 +49,29 @@ impl RenderState {
     /// node; same pattern as the engine-side SpatialIndexSystem). A BULK buffer
     /// rebuilds the grid from scratch. Single-source dirty: the tile grid's
     /// `update`/`remove` is what marks tiles dirty — there is NO second diff pass.
-    /// A malformed delta returns without re-indexing (apply_delta_v2 fails fast;
-    /// header-level failures don't mutate the pool).
-    pub fn apply_deltas(&mut self, buf: &[u8]) {
+    ///
+    /// STATUS-CODE CONTRACT (render-core-audit P0 #19). Returns `0` on success, or
+    /// a NEGATIVE `DeltaError::code()` (see that enum's doc comment for the fixed
+    /// mapping) when `apply_delta_v2` rejected the buffer. Two failure shapes:
+    ///
+    /// - **Header-level** (`Magic` / `Version`) — the buffer is rejected BEFORE any
+    ///   mutation; the pool and grid are untouched.
+    /// - **Body-level** (everything else) — a non-BULK buffer can fail on record N
+    ///   after records 1..N-1 already mutated the pool (`apply_delta_v2` applies
+    ///   records as it walks them; it is not transactional). This method does NOT
+    ///   re-index the tile grid in that case, so the pool and grid can disagree
+    ///   with each other AND with the TS scene. **The only legal next call after a
+    ///   negative return is a BULK buffer** — it unconditionally clears + rebuilds
+    ///   both the pool and the grid from scratch (see the `applied.bulk` branch
+    ///   below), so the caller never needs to reconcile a partial apply
+    ///   field-by-field. Callers MUST NOT keep sending non-BULK deltas after a
+    ///   negative status.
+    ///
+    /// On error this also bumps the session-lifetime `metrics::delta_error_count`
+    /// and, on the FIRST such error this session, emits a one-shot `eprintln!`
+    /// diagnostic (never per-call — a caller retry-looping the same rejected
+    /// buffer must not spam the console; see `metrics::bump_delta_error_count`).
+    pub fn apply_deltas(&mut self, buf: &[u8]) -> i32 {
         // METRICS (8a.1): wall-clock the whole delta apply and accumulate the
         // microseconds into `FrameMetrics.delta_apply_us`. `Instant` is the
         // monotonic wall clock on both native and `wasm32-unknown-emscripten`
@@ -59,17 +79,39 @@ impl RenderState {
         // `apply_deltas_inner` carries the real work + its early returns, so the
         // timing brackets every exit path uniformly.
         let start = std::time::Instant::now();
-        self.apply_deltas_inner(buf);
+        let result = self.apply_deltas_inner(buf);
         let micros = start.elapsed().as_micros().min(u32::MAX as u128) as u32;
         crate::metrics::with_metrics(|m| {
             m.delta_apply_us = m.delta_apply_us.saturating_add(micros)
         });
+
+        match result {
+            Ok(()) => 0,
+            Err(err) => {
+                let code = err.code();
+                let occurrence = crate::metrics::bump_delta_error_count();
+                if occurrence == 1 {
+                    // One-shot: only the FIRST rejected delta this session logs.
+                    // `apply_deltas` runs on the hot per-frame path (TS calls it
+                    // every time it has pending scene changes), so a caller that
+                    // keeps resending the same malformed buffer while it works out
+                    // its own recovery must never turn into per-call console spam.
+                    eprintln!(
+                        "render-core: apply_deltas rejected a delta buffer \
+                         (code={code}, variant={}, buf_len={}) — the pool may be \
+                         partially applied; the only legal recovery is a BULK \
+                         re-apply. (This message prints once per session.)",
+                        err.name(),
+                        buf.len(),
+                    );
+                }
+                code
+            }
+        }
     }
 
-    fn apply_deltas_inner(&mut self, buf: &[u8]) {
-        let Ok(applied) = apply_delta_v2(&mut self.pool, buf) else {
-            return;
-        };
+    fn apply_deltas_inner(&mut self, buf: &[u8]) -> Result<(), DeltaError> {
+        let applied = apply_delta_v2(&mut self.pool, buf)?;
 
         if applied.bulk {
             // Full reset: new id space, new scene — rebuild the grid wholesale
@@ -110,7 +152,7 @@ impl RenderState {
             self.bake_scale = clamped_bake_scale(self.viewport.scale, self.viewport.dpr);
             reindex_grid(self);
             self.baked_step = self.zoom_step;
-            return;
+            return Ok(());
         }
 
         // Incremental: O(touched subtrees), not O(scene). A root-level REORDER
@@ -167,6 +209,7 @@ impl RenderState {
         // delta lands MID-ZOOM (grid baked at a stale band) the touched entries
         // mix spaces until the settle re-tile bumps `bake_scale` to the live band —
         // the same accepted mid-sweep caveat as the stale-scale blit (see `render`).
+        Ok(())
     }
 
 }

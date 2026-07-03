@@ -262,8 +262,24 @@ fn read_box(
     ChromeBox {
         x: f32_at(buf, base + off_x),
         y: f32_at(buf, base + off_y),
-        w: f32_at(buf, base + off_w),
-        h: f32_at(buf, base + off_h),
+        // `.max(0.0)` (P0 #16): the ONE shared decode path every `ChromeBox`
+        // (selection / hover / label / corner-handles / remote-selection) goes
+        // through, so sanitizing `w`/`h` HERE closes the wire boundary for all
+        // of them at once, per the fix's own instruction ("one boundary, not
+        // inside the drawing code"). Without it, a corrupted/fuzzed negative
+        // (or NaN) `w`/`h` reaches `render/chrome.rs::draw_corner_handles`
+        // unchanged: `max_radius = w.min(h) * 0.5` goes negative (or NaN), and
+        // the very next line, `radii[i].clamp(0.0, max_radius)`, panics —
+        // `f32::clamp` unconditionally `assert!(min <= max)`, in every build
+        // profile including wasm (confirmed reproducible via the
+        // `corner_handle_with_negative_*`/`_with_nan_dimensions_does_not_
+        // panic` tests in `render/chrome.rs`'s own test module, which decode a
+        // hand-built wire buffer through this exact function). `f32::max`
+        // returns the OTHER operand when either side is NaN, so this handles
+        // NaN and negative magnitude in the SAME expression. A legitimate
+        // (already non-negative) box is untouched.
+        w: f32_at(buf, base + off_w).max(0.0),
+        h: f32_at(buf, base + off_h).max(0.0),
         rotation: f32_at(buf, base + off_rotation),
     }
 }
@@ -358,13 +374,16 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     }
 
     // -- marquee rect (gated on flag) — axis-aligned, no rotation field ----
+    // The ONE `ChromeBox` NOT built via `read_box` (no rotation field to read)
+    // — `.max(0.0)` on w/h repeats that helper's P0 #16 guard by hand so the
+    // "one boundary" claim holds for every box kind, not five of six.
     if has_marquee {
         let rec = c.take(CHROME_MARQUEE_RECT_SIZE)?;
         state.marquee = Some(ChromeBox {
             x: f32_at(rec, CHROME_MARQUEE_OFFSET_X),
             y: f32_at(rec, CHROME_MARQUEE_OFFSET_Y),
-            w: f32_at(rec, CHROME_MARQUEE_OFFSET_W),
-            h: f32_at(rec, CHROME_MARQUEE_OFFSET_H),
+            w: f32_at(rec, CHROME_MARQUEE_OFFSET_W).max(0.0),
+            h: f32_at(rec, CHROME_MARQUEE_OFFSET_H).max(0.0),
             rotation: 0.0,
         });
     }
@@ -924,5 +943,74 @@ mod tests {
         let mut buf = build_chrome_buffer();
         buf.truncate(buf.len() - 1);
         assert_eq!(decode_chrome(&buf), Err(DeltaError::Truncated));
+    }
+
+    // ── P0 #16: negative/NaN box dimensions are sanitized at decode ────────
+
+    /// A minimal buffer with exactly ONE corner-handle record (box 10,20,
+    /// `w`×`h`, rotation 0), no other records, no trailing blob.
+    fn build_corner_handle_only_buffer(w: f32, h: f32) -> Vec<u8> {
+        let mut buf = vec![0u8; CHROME_HEADER_SIZE];
+        buf[CHROME_HEADER_OFFSET_CORNERHANDLECOUNT..CHROME_HEADER_OFFSET_CORNERHANDLECOUNT + 2]
+            .copy_from_slice(&1u16.to_le_bytes());
+
+        let mut corner = vec![0u8; CHROME_CORNER_HANDLE_RECORD_SIZE];
+        corner[CHROME_CORNER_HANDLE_OFFSET_X..CHROME_CORNER_HANDLE_OFFSET_X + 4]
+            .copy_from_slice(&10.0f32.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_Y..CHROME_CORNER_HANDLE_OFFSET_Y + 4]
+            .copy_from_slice(&20.0f32.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_W..CHROME_CORNER_HANDLE_OFFSET_W + 4]
+            .copy_from_slice(&w.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_H..CHROME_CORNER_HANDLE_OFFSET_H + 4]
+            .copy_from_slice(&h.to_le_bytes());
+        corner[CHROME_CORNER_HANDLE_OFFSET_R0..CHROME_CORNER_HANDLE_OFFSET_R0 + 4]
+            .copy_from_slice(&4.0f32.to_le_bytes());
+        buf.extend_from_slice(&corner);
+        buf
+    }
+
+    #[test]
+    fn decode_clamps_negative_corner_handle_dimensions_to_zero() {
+        let buf = build_corner_handle_only_buffer(-100.0, -50.0);
+        let chrome = decode_chrome(&buf).expect("valid chrome buffer decodes");
+        let bbox = &chrome.corner_handles[0].bbox;
+        assert_eq!(bbox.w, 0.0, "negative w must clamp to 0.0, not pass through raw");
+        assert_eq!(bbox.h, 0.0, "negative h must clamp to 0.0, not pass through raw");
+    }
+
+    #[test]
+    fn decode_clamps_nan_corner_handle_dimensions_to_a_finite_value() {
+        let buf = build_corner_handle_only_buffer(f32::NAN, f32::NAN);
+        let chrome = decode_chrome(&buf).expect("valid chrome buffer decodes");
+        let bbox = &chrome.corner_handles[0].bbox;
+        assert!(bbox.w.is_finite(), "NaN w must not pass through raw, got {}", bbox.w);
+        assert!(bbox.h.is_finite(), "NaN h must not pass through raw, got {}", bbox.h);
+    }
+
+    #[test]
+    fn decode_leaves_ordinary_corner_handle_dimensions_untouched() {
+        let buf = build_corner_handle_only_buffer(100.0, 50.0);
+        let chrome = decode_chrome(&buf).expect("valid chrome buffer decodes");
+        let bbox = &chrome.corner_handles[0].bbox;
+        assert_eq!((bbox.w, bbox.h), (100.0, 50.0));
+    }
+
+    #[test]
+    fn decode_clamps_negative_marquee_dimensions_to_zero() {
+        // The marquee box is NOT built via `read_box` (no rotation field) — a
+        // separate call site the fix must also cover.
+        let mut buf = vec![0u8; CHROME_HEADER_SIZE];
+        buf[CHROME_HEADER_OFFSET_FLAGS..CHROME_HEADER_OFFSET_FLAGS + 2]
+            .copy_from_slice(&CHROME_HEADER_FLAG_HAS_MARQUEE.to_le_bytes());
+        let mut marquee = vec![0u8; CHROME_MARQUEE_RECT_SIZE];
+        marquee[CHROME_MARQUEE_OFFSET_W..CHROME_MARQUEE_OFFSET_W + 4]
+            .copy_from_slice(&(-30.0f32).to_le_bytes());
+        marquee[CHROME_MARQUEE_OFFSET_H..CHROME_MARQUEE_OFFSET_H + 4]
+            .copy_from_slice(&(-20.0f32).to_le_bytes());
+        buf.extend_from_slice(&marquee);
+
+        let chrome = decode_chrome(&buf).expect("valid chrome buffer decodes");
+        let m = chrome.marquee.expect("marquee present");
+        assert_eq!((m.w, m.h), (0.0, 0.0));
     }
 }

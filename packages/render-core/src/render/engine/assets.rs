@@ -1,5 +1,6 @@
 use skia_safe::{AlphaType, ColorType, Data, Image, ImageInfo};
 use crate::render::Clock;
+use crate::render::images::{fit_device_footprint, AssetFootprint};
 use super::{MAX_IMAGE_UPLOADS_PER_FRAME, RenderState};
 use super::raster::ensure_asset_uploaded;
 use super::snapshot_variants::node_overlaps_range;
@@ -71,25 +72,109 @@ pub(super) struct AssetEntry {
 
 
 /// The per-asset device footprint accumulated across this frame's referencing
-/// visible nodes (8e.1 gated mipmaps): `(max_device_w, max_device_h)`. The LARGEST
-/// on-screen draw size decides the mipmap gate — if even the biggest footprint is
-/// below the asset's native pixel size, EVERY referencing node downscales it, so it
-/// wants mipmaps; if the biggest is at/above native, the asset is drawn ≥1:1 by at
-/// least that node and a mip chain would be wasted (the "prefer mip iff ANY node
-/// downscales" rule reduces to "max footprint < native").
-type AssetFootprints = std::collections::HashMap<u32, (f32, f32)>;
+/// visible nodes (8e.1 gated mipmaps + 8e.2 footprint-downscale). See
+/// `AssetFootprint`'s doc for why this carries BOTH a MAX (upload sizing) and a
+/// MIN (mipmap gate — FIX #6) rollup, not a single `(w, h)` pair.
+type AssetFootprints = std::collections::HashMap<u32, AssetFootprint>;
+
+
+/// FIX #17 — CPU-SIDE ASSET BUDGET: the byte cap on the RE-DERIVABLE decoded
+/// rasters (`cpu_source` of ENCODED-path entries). 128 MiB ≈ 32 full-HD RGBA
+/// rasters — roomy for a heavy editing session, small next to the wasm heap
+/// ceiling the unbounded growth was marching toward. (Flutter's `ImageCache`
+/// ships 100 MB for the same role; we round to a power of two.)
+pub(super) const CPU_ASSET_BUDGET_BYTES: usize = 128 * 1024 * 1024;
+
+
+/// Estimated CPU bytes a resident `cpu_source` holds: `w × h × 4`. For the RGBA
+/// path this is exact (a real raster); for the encoded path `cpu_source` is a
+/// lazy image whose decoded plane materializes in Skia's CPU cache while in use
+/// — `w × h × 4` is the honest upper bound either way.
+fn cpu_source_bytes_est(entry: &AssetEntry) -> usize {
+    entry
+        .cpu_source
+        .as_ref()
+        .map(|img| (img.width() as usize) * (img.height() as usize) * 4)
+        .unwrap_or(0)
+}
+
+
+/// FIX #17 — enforce the CPU-side asset budget. Closes the audit's confirmed
+/// unbounded-growth finding: `unregister_asset` has no production caller, so
+/// without a cap every decoded raster of the session accumulates on the wasm
+/// heap forever. POLICY (the minimal mechanism that closes the unboundedness):
+///
+///   * EVICTABLE — the decoded raster (`cpu_source`) of an ENCODED-path entry
+///     (`bytes` non-empty) is a CACHE: it re-derives from `bytes` via
+///     `ensure_cpu_source` on the next upload need. Over budget → dropped
+///     LRU-oldest (`last_used`) first. The cost of coming back is one re-decode
+///     stall — a conscious trade, consistent with the crate's C.5 stance.
+///   * NEVER EVICTED — an RGBA-path entry's `cpu_source` (`bytes` EMPTY): the
+///     decode happened in TS (`createImageBitmap`) and the raster was handed
+///     over ready; it is the ONLY pixel source on this side and there is NO
+///     re-push path, so dropping it would be PERMANENT data loss (the node
+///     would placeholder forever). It is counted in the separately-reported
+///     pinned share (`cpu_asset_bytes`), never against the enforced budget.
+///   * NOT CAPPED — `bytes` (the encoded source) is DOCUMENT data, not cache:
+///     it cannot be re-derived on this side, so it is bounded by the document's
+///     images (same as the TS side holds), not by this budget.
+///   * NO whole-`AssetEntry` sweep — an entry momentarily unreferenced by every
+///     shape can be re-referenced by undo/redo; an RGBA entry swept then would
+///     lose its only pixel source. Capping the cache LAYER (rasters) alone
+///     closes the unbounded growth without that risk.
+///   * THIS-FRAME PROTECTION — an entry referenced this frame (`last_used ==
+///     frame`) is never a candidate (mirrors `evict_cold_images`' thrash
+///     guard); if the this-frame working set alone exceeds the budget, the
+///     floor is that warm set (the same scope the VRAM policy documents).
+///
+/// Returns the estimated bytes freed (0 on the under-budget common path, which
+/// costs one O(assets) sum and no allocation).
+pub(super) fn enforce_cpu_asset_budget(
+    assets: &mut super::AssetStore,
+    frame: u64,
+    budget_bytes: usize,
+) -> usize {
+    // Only ENCODED-path rasters count against (and are shed by) the budget.
+    let mut evictable_total: usize = assets
+        .values()
+        .filter(|e| !e.bytes.is_empty())
+        .map(cpu_source_bytes_est)
+        .sum();
+    if evictable_total <= budget_bytes {
+        return 0;
+    }
+
+    let mut candidates: Vec<(u32, u64, usize)> = assets
+        .iter()
+        .filter(|(_, e)| !e.bytes.is_empty() && e.cpu_source.is_some() && e.last_used != frame)
+        .map(|(id, e)| (*id, e.last_used, cpu_source_bytes_est(e)))
+        .collect();
+    candidates.sort_by_key(|&(_, last_used, _)| last_used); // oldest first
+
+    let mut freed = 0usize;
+    for (id, _, px) in candidates {
+        if evictable_total <= budget_bytes {
+            break;
+        }
+        if let Some(entry) = assets.get_mut(&id) {
+            // Drop ONLY the raster; `bytes` stays (the durable re-decode source).
+            entry.cpu_source = None;
+            evictable_total = evictable_total.saturating_sub(px);
+            freed += px;
+        }
+    }
+    freed
+}
 
 
 /// An asset whose FIRST decode was deferred past this frame's paint (8e.1
 /// placeholder-then-upgrade): the gate wants its real pixels but it wasn't
 /// decoded yet, so the paint drew the gray placeholder. Carries the device
-/// footprint captured this frame so the post-paint decode can apply the mipmap
-/// gate against the just-learned native size.
+/// footprint aggregate captured this frame so the post-paint decode can apply
+/// the sizing + mipmap gate against the just-learned native size.
 pub(super) struct DeferredDecode {
     asset_id: u32,
-    /// Largest device footprint across this frame's referencing visible nodes.
-    device_w: f32,
-    device_h: f32,
+    footprint: AssetFootprint,
 }
 
 
@@ -135,10 +220,14 @@ pub(super) fn decode_referenced_assets(
     // so an asset whose node WILL paint into a scheduled tile is decoded this frame
     // — using the live scale here would mis-classify nodes at any unsettled zoom.
     let bake_vp = state.bake_viewport();
-    let (_visible, interest) = visible_interest_rects(&bake_vp);
+    let (visible, interest) = visible_interest_rects(&bake_vp);
     let scale = bake_vp.scale;
     let dpr = bake_vp.dpr;
     let mut footprints: AssetFootprints = AssetFootprints::new();
+    // Assets referenced by a node overlapping the VISIBLE range (not just the
+    // interest ring) — these get the per-frame upload budget FIRST (see the
+    // ordering below).
+    let mut visible_assets: std::collections::HashSet<u32> = std::collections::HashSet::new();
     // Iterate ONLY the image-node bucket (O(nodes-per-kind), not O(scene)): the working set is the
     // scene's image nodes, never the whole pool. Collected first so the immutable
     // bucket borrow doesn't overlap the per-id `world_aabb` borrows below.
@@ -153,17 +242,37 @@ pub(super) fn decode_referenced_assets(
         if !node_overlaps_range(&state.pool, &state.modifiers, id, interest, scale, dpr) {
             continue;
         }
-        // The node's device footprint = its world box size × the bake factor
-        // (`scale × dpr`). The visible node's draw size in device pixels — what
-        // the mipmap gate compares against the asset's native pixel size.
+        if node_overlaps_range(&state.pool, &state.modifiers, id, visible, scale, dpr) {
+            visible_assets.insert(image_ref.asset_id);
+        }
         let Some(aabb) = state.pool.world_aabb(id, &state.modifiers) else {
             continue;
         };
         let factor = scale * dpr;
-        let (dw, dh) = (aabb.w * factor, aabb.h * factor);
-        let entry = footprints.entry(image_ref.asset_id).or_insert((0.0, 0.0));
-        entry.0 = entry.0.max(dw);
-        entry.1 = entry.1.max(dh);
+        // FIX #7 — FIT-AWARE FOOTPRINT: once the asset's native pixel size is
+        // already known (decoded), the node's ACTUAL painted footprint is the
+        // `fit_dst` rect, not the raw world AABB — `cover`/`fill` in a
+        // mismatched-aspect box can paint LARGER than the box in the axis that
+        // isn't dictating the scale (see `fit_device_footprint`'s doc). A
+        // NEVER-DECODED asset (native size not known yet — the very value the
+        // pending decode is about to produce) falls back to the AABB
+        // approximation for this one frame; the very next frame (now decoded)
+        // recomputes with the accurate fit-aware footprint.
+        let native_dims = state
+            .assets
+            .get(&image_ref.asset_id)
+            .and_then(|entry| entry.cpu_source.as_ref())
+            .map(|native| (native.width() as f32, native.height() as f32));
+        let (dw, dh) = if let Some((native_w, native_h)) = native_dims {
+            let eff = state.modifiers.effective_local(shape);
+            fit_device_footprint(image_ref.fit, eff.w, eff.h, native_w, native_h, factor)
+        } else {
+            (aabb.w * factor, aabb.h * factor)
+        };
+        footprints
+            .entry(image_ref.asset_id)
+            .or_default()
+            .accumulate(dw, dh);
     }
 
     let frame = state.frame_counter;
@@ -183,7 +292,18 @@ pub(super) fn decode_referenced_assets(
     // so a frame with N first-decodes + M re-uploads never exceeds the cap total.
     {
         let RenderState { assets, ctx, .. } = state;
-        for (asset_id, (device_w, device_h)) in footprints {
+        // UPLOAD ORDER — VISIBLE FIRST, then DETERMINISTIC (asset id). The
+        // footprints map iterates in arbitrary HashMap order, so under the
+        // per-frame upload budget (`MAX_IMAGE_UPLOADS_PER_FRAME`) an ON-SCREEN
+        // asset could lose its slot to an interest-ring PREFETCH — the user
+        // watches a placeholder while the budget warms an off-screen neighbor
+        // (and the same nondeterminism made the forced-eviction re-upload probe
+        // flaky). Visible assets take the budget + the decode deadline first;
+        // the ring fills with whatever remains, and equal-class order is by id
+        // so a re-run reproduces.
+        let mut ordered: Vec<(u32, AssetFootprint)> = footprints.into_iter().collect();
+        ordered.sort_by_key(|&(id, _)| (!visible_assets.contains(&id), id));
+        for (asset_id, footprint) in ordered {
             // S1 DEADLINE: once the decode pass has spent its slice of the frame
             // budget, STOP — the remaining footprints are retried next frame (they
             // re-derive every call, so decode is naturally resumable). Checked
@@ -211,7 +331,7 @@ pub(super) fn decode_referenced_assets(
                 // Over budget → leave this asset's texture as-is for this frame (stale
                 // blit or placeholder); it's still referenced next frame, so it retries
                 // then. The timeslice spreads a big batch across frames (no 2.5s freeze).
-                ensure_asset_uploaded(entry, ctx, device_w, device_h, remaining);
+                ensure_asset_uploaded(entry, ctx, footprint, remaining);
                 // The texture just became available (the off-thread RGBA first upload,
                 // or a post-eviction re-upload) → any cached tile of a referencing node
                 // still shows the placeholder, so it must re-raster.
@@ -221,11 +341,7 @@ pub(super) fn decode_referenced_assets(
                 continue;
             }
             // First-decode path → DEFER past paint (placeholder this frame, pop next).
-            deferred.push(DeferredDecode {
-                asset_id,
-                device_w,
-                device_h,
-            });
+            deferred.push(DeferredDecode { asset_id, footprint });
         }
     }
 
@@ -255,6 +371,35 @@ pub(super) fn decode_referenced_assets(
 }
 
 
+/// FIX #22 — S1 BUDGET for the post-paint upgrade loop. Whether the loop should
+/// STOP before processing deferred item `i`: the DECODE this loop performs
+/// (`Image::from_encoded`, 60–326 ms per the module doc) is the expensive part,
+/// and pre-fix it ran UNCONDITIONALLY for every entry in `deferred` — a
+/// first-open batch of N never-decoded images blocked the render thread for
+/// N × 60–326 ms, violating the crate's own "budget every unbounded pass" rule
+/// (the pre-pass right above already honors it).
+///
+/// The FIRST item (`i == 0`) always proceeds — a frame with deferred work
+/// always makes SOME progress, even if an earlier pass this frame (pre-pass
+/// decode, tile paint) already spent the whole shared budget; mirrors the
+/// progress guarantee `run_frame` / `run_reindex` give their own batches.
+/// Every item after that is gated on the SAME shared per-frame deadline
+/// (`frame_start_ms` + `budget_ms`) the rest of `render()` uses.
+///
+/// No separate continuation cursor is needed: `decode_referenced_assets`
+/// re-derives `deferred` fresh every call, and an asset still lacking BOTH
+/// `cpu_source` and `gpu_texture` is re-queued automatically — so a tail
+/// stopped early here is naturally retried next frame (mirrors the pre-pass's
+/// own resumability, documented on `decode_referenced_assets`).
+fn upgrade_budget_exhausted(
+    i: usize,
+    clock: &impl Clock,
+    frame_start_ms: f64,
+    budget_ms: f64,
+) -> bool {
+    i > 0 && clock.now_ms() - frame_start_ms >= budget_ms
+}
+
 /// POST-PAINT UPGRADE (8e.1 placeholder-then-upgrade). For each asset whose first
 /// decode `decode_referenced_assets` deferred past this frame's paint: decode +
 /// upload it (applying the mipmap gate against the now-known native size), then
@@ -262,19 +407,37 @@ pub(super) fn decode_referenced_assets(
 /// tiles with the real image — a POP, not a stall. The placeholder the paint drew
 /// this frame is already submitted to the screen, so the expensive `from_encoded`
 /// runs OFF the visible frame's critical path (web: on-thread, but after the
-/// placeholder is shown; the decode cost lands between submit and the next rAF).
-/// Returns `true` if any asset actually upgraded (got its GPU texture + dirtied
-/// its referencing nodes' tiles) this frame — the caller forces the frame
-/// `Partial` so the render-on-demand loop runs the follow-up frame that PAINTS the
-/// upgrade. Without that, at REST the loop sleeps right after this post-submit
-/// upload and the gray placeholder persists until the next interaction wakes it
-/// (the "image placeholder / ghost that clears on a 1px pan" bug).
-pub(super) fn upgrade_deferred_assets(state: &mut RenderState, deferred: &[DeferredDecode]) -> bool {
+/// placeholder is shown; the decode cost lands between submit and the next rAF)
+/// — but it is still BOUNDED (FIX #22, `upgrade_budget_exhausted`): a heavy
+/// first-open batch decodes a FEW assets per call, not the whole batch in one
+/// block; the rest wait for the next `render()` call (naturally resumed, see
+/// `upgrade_budget_exhausted`'s doc).
+///
+/// Returns `true` when the render-on-demand loop must stay awake for a follow-up
+/// frame — either because an asset actually upgraded this call (got its GPU
+/// texture + dirtied tiles, so the next frame must PAINT the upgrade — without
+/// this, at REST the loop sleeps right after this post-submit upload and the
+/// gray placeholder persists until the next interaction wakes it) OR because the
+/// budget stopped this call with deferred work still unprocessed (so the retry
+/// actually happens next frame instead of the loop sleeping on an unfinished
+/// batch).
+pub(super) fn upgrade_deferred_assets(
+    state: &mut RenderState,
+    deferred: &[DeferredDecode],
+    clock: &impl Clock,
+    frame_start_ms: f64,
+    budget_ms: f64,
+) -> bool {
     if deferred.is_empty() {
         return false;
     }
     let mut upgraded = false;
-    for d in deferred {
+    let mut processed_all = true;
+    for (i, d) in deferred.iter().enumerate() {
+        if upgrade_budget_exhausted(i, clock, frame_start_ms, budget_ms) {
+            processed_all = false;
+            break;
+        }
         let Some(entry) = state.assets.get_mut(&d.asset_id) else {
             continue;
         };
@@ -283,7 +446,7 @@ pub(super) fn upgrade_deferred_assets(state: &mut RenderState, deferred: &[Defer
         // frame), spreading a big first-paint batch across frames.
         let remaining = MAX_IMAGE_UPLOADS_PER_FRAME
             .saturating_sub(crate::metrics::image_uploads_this_frame());
-        ensure_asset_uploaded(entry, &mut state.ctx, d.device_w, d.device_h, remaining);
+        ensure_asset_uploaded(entry, &mut state.ctx, d.footprint, remaining);
         // Only dirty tiles if the upload actually produced a texture — a malformed
         // asset OR a budget-deferred upload stays `None` (placeholder persists) and
         // is retried next frame.
@@ -308,7 +471,7 @@ pub(super) fn upgrade_deferred_assets(state: &mut RenderState, deferred: &[Defer
         }
         upgraded = true;
     }
-    upgraded
+    upgraded || !processed_all
 }
 
 
@@ -430,6 +593,31 @@ impl RenderState {
         self.assets.get(&id).is_some_and(|e| e.cpu_source.is_some())
     }
 
+    /// CPU-side asset memory report (FIX #17): `(evictable_est, rgba_pinned_est)`
+    /// in estimated bytes. `evictable_est` is the encoded-path decoded-raster
+    /// share the CPU budget governs (`enforce_cpu_asset_budget`); `rgba_pinned_est`
+    /// is the RGBA-path share that is NEVER evicted — those rasters are the only
+    /// pixel source on this side (the TS decode has no re-push path), so they are
+    /// reported separately instead of budgeted (see the policy comment on
+    /// `enforce_cpu_asset_budget`).
+    pub fn cpu_asset_bytes(&self) -> (usize, usize) {
+        let mut evictable = 0usize;
+        let mut pinned = 0usize;
+        for e in self.assets.values() {
+            let est = e
+                .cpu_source
+                .as_ref()
+                .map(|img| (img.width() as usize) * (img.height() as usize) * 4)
+                .unwrap_or(0);
+            if e.bytes.is_empty() {
+                pinned += est;
+            } else {
+                evictable += est;
+            }
+        }
+        (evictable, pinned)
+    }
+
     /// TEST PROBE (phase 8e.1): whether asset `id`'s RESIDENT GPU texture carries
     /// a mip chain (the gated-mipmap decision for the current footprint). `false`
     /// when not resident OR uploaded plain (only ever drawn at/above native size).
@@ -530,9 +718,9 @@ mod rgba_asset_tests {
     #[test]
     fn raster_from_rgba_rejects_malformed_input() {
         // One byte short of 2×2×4 = 16.
-        assert!(raster_from_rgba(&vec![0u8; 15], 2, 2).is_none(), "short buffer rejected");
+        assert!(raster_from_rgba(&[0u8; 15], 2, 2).is_none(), "short buffer rejected");
         // One byte long.
-        assert!(raster_from_rgba(&vec![0u8; 17], 2, 2).is_none(), "over-long buffer rejected");
+        assert!(raster_from_rgba(&[0u8; 17], 2, 2).is_none(), "over-long buffer rejected");
         // Zero dimensions.
         assert!(raster_from_rgba(&[], 0, 4).is_none(), "zero width rejected");
         assert!(raster_from_rgba(&[], 4, 0).is_none(), "zero height rejected");
@@ -572,5 +760,238 @@ mod rgba_asset_tests {
             entry.cpu_source.is_some() || entry.gpu_texture.is_some(),
             "RGBA asset resolves pre-paint (no deferred decode)"
         );
+    }
+}
+
+#[cfg(test)]
+mod upgrade_budget_tests {
+    //! Pure (non-GPU) coverage for FIX #22's loop-control gate
+    //! (`upgrade_budget_exhausted`): the post-paint upgrade pass must decode AT
+    //! LEAST one deferred asset per call (progress guarantee — a frame with
+    //! deferred work is never fully starved) but must STOP once the shared
+    //! per-frame deadline is spent, leaving the rest for the next call.
+
+    use super::upgrade_budget_exhausted;
+    use crate::render::Clock;
+
+    /// Advances by a fixed `step` on every `now_ms()` call — deterministic,
+    /// mirrors the `FakeClock` used by `run_frame`'s own tests.
+    struct FakeClock {
+        t: std::cell::Cell<f64>,
+        step: f64,
+    }
+    impl FakeClock {
+        fn new(step: f64) -> Self {
+            Self { t: std::cell::Cell::new(0.0), step }
+        }
+    }
+    impl Clock for FakeClock {
+        fn now_ms(&self) -> f64 {
+            let v = self.t.get();
+            self.t.set(v + self.step);
+            v
+        }
+    }
+
+    #[test]
+    fn first_item_always_proceeds_even_with_zero_budget() {
+        // i == 0 short-circuits the clock check entirely (the `&&`'s left side
+        // is false) — a frame with deferred work always attempts the first
+        // item, regardless of how spent the shared budget already is.
+        let clock = FakeClock::new(1_000_000.0);
+        let frame_start_ms = clock.now_ms();
+        assert!(
+            !upgrade_budget_exhausted(0, &clock, frame_start_ms, 0.0),
+            "index 0 is never gated — the progress guarantee"
+        );
+    }
+
+    #[test]
+    fn later_items_stop_once_the_shared_deadline_is_spent() {
+        let clock = FakeClock::new(5.0);
+        let frame_start_ms = clock.now_ms(); // 0.0; next now_ms() returns 5.0
+        assert!(
+            upgrade_budget_exhausted(1, &clock, frame_start_ms, 4.0),
+            "5ms elapsed >= a 4ms budget → stop before processing item 1"
+        );
+    }
+
+    #[test]
+    fn later_items_proceed_while_budget_remains() {
+        let clock = FakeClock::new(1.0);
+        let frame_start_ms = clock.now_ms(); // 0.0; next now_ms() returns 1.0
+        assert!(
+            !upgrade_budget_exhausted(1, &clock, frame_start_ms, 10.0),
+            "1ms elapsed < a 10ms budget → keep going"
+        );
+    }
+
+    #[test]
+    fn deadline_check_reads_the_clock_only_when_needed() {
+        // A budget so tight it's already spent by the time item 1 is checked,
+        // but item 5 must ALSO stop (not resume) — the gate doesn't reset once
+        // tripped within one call.
+        let clock = FakeClock::new(2.0);
+        let frame_start_ms = clock.now_ms();
+        assert!(upgrade_budget_exhausted(1, &clock, frame_start_ms, 1.0));
+        assert!(upgrade_budget_exhausted(5, &clock, frame_start_ms, 1.0));
+    }
+}
+
+#[cfg(test)]
+mod cpu_budget_tests {
+    //! FIX #17 — pure (non-GPU) coverage for the CPU-side asset budget
+    //! (`enforce_cpu_asset_budget`). The policy under test: encoded-path decoded
+    //! rasters are a budgeted LRU cache (droppable — they re-derive from `bytes`
+    //! via re-decode), RGBA-path rasters are NEVER dropped (only pixel source, no
+    //! re-push path — dropping = permanent data loss), and `bytes` always stays.
+
+    use super::super::raster::ensure_cpu_source;
+    use super::super::AssetStore;
+    use super::{enforce_cpu_asset_budget, raster_from_rgba, AssetEntry};
+    use skia_safe::{surfaces, Color, EncodedImageFormat};
+
+    /// `w·h·4` opaque RGBA bytes of one solid color.
+    fn solid_rgba(w: u32, h: u32) -> Vec<u8> {
+        let mut out = Vec::with_capacity((w * h * 4) as usize);
+        for _ in 0..(w * h) {
+            out.extend_from_slice(&[10, 200, 30, 255]);
+        }
+        out
+    }
+
+    /// An ENCODED-path entry (non-empty `bytes`, decoded raster resident) — the
+    /// budget's evictable shape. `bytes` is a dummy marker for the tests that
+    /// never re-decode; the re-decode test builds a REAL PNG instead.
+    fn encoded_entry(px: u32, last_used: u64) -> AssetEntry {
+        AssetEntry {
+            bytes: vec![0xAB; 16], // non-empty ⇒ encoded path (re-decodable)
+            cpu_source: raster_from_rgba(&solid_rgba(px, px), px, px),
+            gpu_texture: None,
+            mipmapped: false,
+            upload_px: (0, 0),
+            last_used,
+        }
+    }
+
+    /// An RGBA-path entry (EMPTY `bytes`) — the unevictable shape.
+    fn rgba_entry(px: u32, last_used: u64) -> AssetEntry {
+        AssetEntry {
+            bytes: Vec::new(), // empty ⇒ RGBA path (cpu_source is the ONLY source)
+            cpu_source: raster_from_rgba(&solid_rgba(px, px), px, px),
+            gpu_texture: None,
+            mipmapped: false,
+            upload_px: (0, 0),
+            last_used,
+        }
+    }
+
+    const PX: u32 = 64;
+    const ENTRY_BYTES: usize = (PX as usize) * (PX as usize) * 4; // 16 KiB
+
+    #[test]
+    fn over_budget_drops_lru_oldest_rasters_and_keeps_bytes() {
+        // 4 encoded entries (64 KiB total) under a 2-entry (32 KiB) budget →
+        // the two OLDEST (last_used 1, 2) lose their raster; the two newest keep
+        // theirs; every entry keeps its encoded `bytes` (the re-decode source).
+        let mut assets = AssetStore::new();
+        for (id, used) in [(1u32, 1u64), (2, 2), (3, 3), (4, 4)] {
+            assets.insert(id, encoded_entry(PX, used));
+        }
+        let freed = enforce_cpu_asset_budget(&mut assets, 100, 2 * ENTRY_BYTES);
+        assert_eq!(freed, 2 * ENTRY_BYTES, "exactly the over-budget share freed");
+        assert!(assets[&1].cpu_source.is_none(), "oldest raster dropped");
+        assert!(assets[&2].cpu_source.is_none(), "second-oldest raster dropped");
+        assert!(assets[&3].cpu_source.is_some(), "newer raster kept");
+        assert!(assets[&4].cpu_source.is_some(), "newest raster kept");
+        for id in 1..=4u32 {
+            assert!(!assets[&id].bytes.is_empty(), "encoded bytes always stay (id {id})");
+        }
+    }
+
+    #[test]
+    fn under_budget_is_a_no_op() {
+        let mut assets = AssetStore::new();
+        assets.insert(1, encoded_entry(PX, 1));
+        let freed = enforce_cpu_asset_budget(&mut assets, 100, 4 * ENTRY_BYTES);
+        assert_eq!(freed, 0);
+        assert!(assets[&1].cpu_source.is_some(), "under budget → nothing dropped");
+    }
+
+    #[test]
+    fn rgba_rasters_are_never_dropped_even_at_zero_budget() {
+        // An RGBA raster is the ONLY pixel source (no re-push path) — even a
+        // zero budget must not touch it; it doesn't count against the budget at
+        // all (the evictable total is encoded-path only, so enforce no-ops here).
+        let mut assets = AssetStore::new();
+        assets.insert(1, rgba_entry(PX, 1));
+        let freed = enforce_cpu_asset_budget(&mut assets, 100, 0);
+        assert_eq!(freed, 0);
+        assert!(
+            assets[&1].cpu_source.is_some(),
+            "the RGBA-path raster is permanent — dropping it would be data loss"
+        );
+    }
+
+    #[test]
+    fn this_frame_entries_are_protected_from_the_drop() {
+        // Both entries over a zero budget, but entry 2 was referenced THIS frame
+        // (last_used == frame) → only entry 1 sheds (the thrash guard, mirroring
+        // `evict_cold_images`). The floor is the warm working set.
+        let frame = 9u64;
+        let mut assets = AssetStore::new();
+        assets.insert(1, encoded_entry(PX, 3));
+        assets.insert(2, encoded_entry(PX, frame));
+        enforce_cpu_asset_budget(&mut assets, frame, 0);
+        assert!(assets[&1].cpu_source.is_none(), "cold raster dropped");
+        assert!(
+            assets[&2].cpu_source.is_some(),
+            "a raster referenced this frame is never dropped out from under its upload"
+        );
+    }
+
+    #[test]
+    fn dropped_raster_recovers_via_re_decode_from_bytes() {
+        // The full FIX #17 round trip on a REAL encoded asset: decoded raster
+        // dropped by the budget → `ensure_cpu_source` re-materializes it from
+        // `bytes` (one re-decode — the documented recovery cost).
+        let mut surface = surfaces::raster_n32_premul((8, 8)).expect("raster");
+        surface.canvas().clear(Color::from_rgb(10, 200, 30));
+        let png = surface
+            .image_snapshot()
+            .encode(None, EncodedImageFormat::PNG, None)
+            .expect("png")
+            .as_bytes()
+            .to_vec();
+
+        let mut assets = AssetStore::new();
+        let mut entry = AssetEntry {
+            bytes: png,
+            cpu_source: None,
+            gpu_texture: None,
+            mipmapped: false,
+            upload_px: (0, 0),
+            last_used: 1,
+        };
+        // Materialize once (the "first decode"), then budget-drop it.
+        assert!(ensure_cpu_source(&mut entry), "valid PNG decodes");
+        assert!(entry.cpu_source.is_some());
+        assets.insert(1, entry);
+        enforce_cpu_asset_budget(&mut assets, 100, 0);
+        let entry = assets.get_mut(&1).expect("entry");
+        assert!(entry.cpu_source.is_none(), "budget dropped the raster");
+        assert!(!entry.bytes.is_empty(), "the encoded source survived the drop");
+
+        // Re-reference → the upload path's `ensure_cpu_source` re-decodes.
+        crate::metrics::reset_frame_metrics();
+        assert!(ensure_cpu_source(entry), "re-decode from bytes succeeds");
+        assert!(entry.cpu_source.is_some(), "the raster is back");
+        assert_eq!(
+            crate::metrics::frame_metrics().image_decodes,
+            1,
+            "recovery costs exactly one re-decode (the conscious FIX #17 trade)"
+        );
+        let img = entry.cpu_source.as_ref().expect("raster");
+        assert_eq!((img.width(), img.height()), (8, 8), "the re-decoded raster is intact");
     }
 }

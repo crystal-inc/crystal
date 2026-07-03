@@ -1,6 +1,4 @@
 import { defineConfig, devices } from '@playwright/test';
-import { homedir } from 'os';
-import { resolve } from 'path';
 
 /**
  * Headless Playwright gate for the render-core editor (Task 9e.2b).
@@ -10,23 +8,16 @@ import { resolve } from 'path';
  * live document — a permanent automated proof the fork is editor-ready
  * before the default flip.
  *
- * Browser: the repo's CI/dev environment has Playwright's Chromium cached
- * under the default `~/Library/Caches/ms-playwright`, so a plain `chromium`
- * launch resolves it. We pin `executablePath` to the cached full Chromium
- * (NOT the headless shell) because render-core needs a working WebGL2
- * context, and pass swiftshader flags so GL works under headless.
+ * Browser: render-core needs a working WebGL2 context, so tests must run the
+ * FULL Chromium build (not the headless shell, whose GL support is limited).
+ * `channel: 'chromium'` is Playwright's supported way to force that — unlike
+ * a hardcoded `executablePath` it survives Playwright version bumps (the old
+ * pin to `chromium-1217` broke silently when 1.60 moved to `chromium-1223`).
+ * Swiftshader flags below make GL work under headless.
  */
 
 const PORT = 5173;
 const BASE_URL = `http://localhost:${PORT}`;
-
-// Cached full Chromium (Google Chrome for Testing) — better headless WebGL2
-// than the headless shell. Falls back to Playwright's default resolution if
-// the pinned path is absent (e.g. a different cache version on CI).
-const CACHED_CHROMIUM = resolve(
-  homedir(),
-  'Library/Caches/ms-playwright/chromium-1217/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
-);
 
 export default defineConfig({
   testDir: './e2e',
@@ -46,9 +37,10 @@ export default defineConfig({
   use: {
     baseURL: BASE_URL,
     headless: true,
+    // Full Chromium (new headless), not the headless shell — see header comment.
+    channel: 'chromium',
     // Software GL so WebGL2 (render-core's Ganesh surface) initializes headless.
     launchOptions: {
-      executablePath: CACHED_CHROMIUM,
       args: [
         '--use-gl=angle',
         '--use-angle=swiftshader',
