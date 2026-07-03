@@ -115,6 +115,9 @@ interface FlipGateGlobal {
   runGate?: () => Promise<FlipGateScorecard>;
   /** Diagnostics probe — set a text, settle, return the painted-region luma sig. */
   probeText?: (text: string) => Promise<{ text: string; lumaSig: number; nonZeroSamples: number }>;
+  /** Diagnostics — raw text setter (no settle, no pixel sampling); lets an external
+   *  profiler replicate the pacing axis's exact edit cadence in isolation. */
+  setText?: (text: string) => void;
   scorecard: FlipGateScorecard | null;
 }
 
@@ -657,6 +660,7 @@ export function FlipGateSpikeScreen() {
         engine.init(container, provider, presenceProvider);
 
         global.runGate = runGate;
+        global.setText = setText;
         global.probeText = async (text: string) => {
           setText(text);
           for (let i = 0; i < 8; i++) await nextFrame();

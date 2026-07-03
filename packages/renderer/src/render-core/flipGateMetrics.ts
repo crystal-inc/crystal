@@ -42,6 +42,22 @@ export interface FrameSample {
 /** Default frame-budget boundary (ms) — 60fps. A frame at/under this is on-time. */
 export const FRAME_BUDGET_MS = 16.7;
 
+/**
+ * Vsync-jitter headroom for the ON-TIME classification (render-core audit,
+ * flip-gate pacing diagnosis 2026-07-03). On a 60Hz display the REAL rAF
+ * period is 16.667ms with ±~0.5ms scheduler jitter, so a razor-sharp
+ * `delta <= 16.7` misclassifies roughly HALF of perfectly-vsynced frames as
+ * late — measured empirically: a pacing window with an EMPTY main thread
+ * (CPU profile showed no function over 2ms, max delta 19.8ms) still read
+ * onTime = exactly 50.0%, p50 = 16.7ms, on hardware Metal AND SwiftShader
+ * alike. (The sharp gate only ever passes on a 120Hz display, where deltas
+ * sit at ~8.3ms.) The semantic this axis wants is "did we MISS a vsync": a
+ * missed vsync lands at ~2 periods (~33ms), so the standard dropped-frame
+ * boundary of 1.5× the period (25ms) separates the two populations cleanly
+ * while still catching every real 30fps-style stutter.
+ */
+export const ON_TIME_VSYNC_HEADROOM = 1.5;
+
 /** Axis-2 gate: caret input→paint p95 must be strictly under this (ms). */
 export const CARET_P95_GATE_MS = 20;
 
@@ -142,7 +158,7 @@ export interface PacingStats {
   partialRatio: number;
   /** Frames counted toward the pacing % (total − Partial). */
   pacedFrames: number;
-  /** Of `pacedFrames`, how many had `deltaMs <= budgetMs` (on-time). */
+  /** Of `pacedFrames`, how many hit the next vsync — `deltaMs <= budgetMs × ON_TIME_VSYNC_HEADROOM`. */
   onTimeFrames: number;
   /** `onTimeFrames / pacedFrames` — the axis-4 number (1 when no paced frames). */
   onTimeRatio: number;
@@ -195,7 +211,9 @@ export function pacingStats(
       continue;
     }
     pacedDeltas.push(s.deltaMs);
-    if (s.deltaMs <= budgetMs) onTime++;
+    // On-time = hit the next vsync (within jitter headroom), NOT `<= budget`
+    // razor-sharp — see ON_TIME_VSYNC_HEADROOM for the 60Hz-jitter rationale.
+    if (s.deltaMs <= budgetMs * ON_TIME_VSYNC_HEADROOM) onTime++;
   }
   const paced = pacedDeltas.length;
   return {
