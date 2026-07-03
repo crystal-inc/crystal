@@ -123,11 +123,20 @@ impl Affine {
 
     /// AABB of the local rect `(0, 0, w, h)`'s 4 mapped corners.
     pub fn map_rect_aabb(&self, w: f32, h: f32) -> Aabb {
+        self.map_rect_aabb_ltrb(0.0, 0.0, w, h)
+    }
+
+    /// AABB of an arbitrary LOCAL rect `(x0, y0)..(x1, y1)` mapped through this
+    /// affine — the per-side-reach twin of [`Self::map_rect_aabb`] (P3): a drop
+    /// shadow's offset is LOCAL (it rotates with the node), so the tile indexer
+    /// inflates the LOCAL rect per side and maps the inflated corners, instead
+    /// of outsetting the already-mapped AABB (wrong under rotation).
+    pub fn map_rect_aabb_ltrb(&self, x0: f32, y0: f32, x1: f32, y1: f32) -> Aabb {
         let corners = [
-            self.map_point(0.0, 0.0),
-            self.map_point(w, 0.0),
-            self.map_point(0.0, h),
-            self.map_point(w, h),
+            self.map_point(x0, y0),
+            self.map_point(x1, y0),
+            self.map_point(x0, y1),
+            self.map_point(x1, y1),
         ];
         let (mut min_x, mut min_y) = corners[0];
         let (mut max_x, mut max_y) = corners[0];

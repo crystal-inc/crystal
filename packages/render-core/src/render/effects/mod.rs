@@ -85,7 +85,7 @@ pub use backdrop::{draw_backdrop_pass, is_backdrop_node};
 pub use blur::push_layer_blurs;
 pub use drop_shadow::draw_drop_shadows;
 pub use inner_shadow::draw_inner_shadows;
-pub use reach::painted_outset;
+pub use reach::{painted_outset, painted_outset_per_side};
 
 /// Gaussian σ for a shadow/blur `radius` (see the module SIGMA note —
 /// NOT the 0.577·r + 0.5 approximation).

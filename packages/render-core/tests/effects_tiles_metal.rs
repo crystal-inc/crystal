@@ -261,6 +261,72 @@ fn warm_idle_frame_rebuilds_no_effect_chains() {
 }
 
 
+#[test]
+fn far_reaching_shadow_tail_paints_past_the_tile_boundary() {
+    // P3 (per-side painted reach). A drop shadow's Gaussian WRITES out to 3σ =
+    // 1.5·radius past the silhouette (σ = radius/2, see `shadow_sigma`) — but the
+    // shared reach used by the tile-indexing + cull twins historically inflated by
+    // `radius` only (engine-formula parity). A node whose box+radius ends BEFORE a
+    // tile boundary while its true 3σ tail crosses it was never indexed into the
+    // next tile → the walk pruned it there → the faint outer tail was CLIPPED dead
+    // at the tile edge. Geometry chosen to straddle exactly that gap:
+    //   box bottom 300, radius 200 → old reach bottom = 500 < 512 (tile row 0 only)
+    //                                true write reach  = 600 ≥ 512 (row 1 needed!)
+    // The box is 400 wide so the 2D coverage at the probe isn't slashed by the
+    // finite lateral extent (halfwidth 200 = 2σ → lateral factor ~0.95).
+    // The probe pixel sits in tile row 1 at 2.15σ below the silhouette (~1.6%
+    // coverage → alpha ≈ 4/255) — nonzero ONLY when row 1 is indexed + culled in.
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("far_shadow_tail: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+
+    // BLACK shadow: the composed screen is opaque over the LIGHT canvas
+    // background, so the probe reads RGB darkening vs a reference background
+    // pixel (the alpha channel is 255 everywhere post-compose).
+    let mut buf = bulk_header(1);
+    let mut sections = fills_section(RED);
+    sections.extend_from_slice(&effects_section(SHADOW, (0.0, 0.0), 200.0, 0.0));
+    let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
+    write_upsert(&mut buf, &core_bytes(1, 0, KIND_RECT, 312.0, 200.0, 400.0, 100.0, mask), &sections);
+    state.apply_deltas(&buf);
+
+    // Drain to Full so every scheduled tile (row 0 AND row 1) is baked + blitted.
+    for _ in 0..8 {
+        render_once(&mut state);
+    }
+
+    let px = state.read_screen_rgba_for_test();
+    let red = |x: i32, y: i32| px[(y as usize * SURFACE as usize + x as usize) * 4] as i32;
+    // Reference background far from the node and its shadow.
+    let bg = red(60, 950);
+    // Sanity: the near shadow field (row 0, 0.4σ below the silhouette → ~34%
+    // black coverage) is clearly darker than the background.
+    assert!(
+        red(512, 340) < bg - 30,
+        "sanity: the near shadow field below the box must be clearly visible (near {} vs bg {bg})",
+        red(512, 340)
+    );
+    // THE GAP BAND: 2.15σ below the silhouette (vertical Φ(−2.15) ≈ 1.6% ×
+    // ~0.95 lateral for the 400-wide box ≈ 1.5% coverage ≈ −3..−4 RGB),
+    // INSIDE tile row 1 (y > 512).
+    let tail = red(512, 515);
+    assert!(
+        tail <= bg - 2,
+        "the shadow's outer tail must cross the tile boundary (RGB at (512,515) = {tail}, bg {bg}); \
+         no darkening means the reach under-covered the 3σ write extent and the \
+         tile-index/cull twins clipped the tail at the tile edge"
+    );
+}
+
 /// A BULK scene of `count` small shadowed RECT leaves packed in a dense grid so a
 /// large fraction is VISIBLE at once at any working zoom — the heavy-effects field
 /// that, on a zoom SETTLE, used to re-bake EVERY visible leaf in one frame (the

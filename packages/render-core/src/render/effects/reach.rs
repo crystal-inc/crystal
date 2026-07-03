@@ -1,45 +1,70 @@
-//! Painted reach: how far a shape's paint (stroke outset + effect padding +
+//! Painted reach: how far a shape's paint (stroke outset + effect write-extent +
 //! arrowhead/text-stroke reach) extends past its transform box. The ONE shared
 //! reach used by BOTH twins (tile indexing + per-tile cull) so the dirty
-//! footprint and painted pixels can't drift. Engine parity with
-//! `bounds.ts getNodeRotatedVisualBounds`.
+//! footprint and painted pixels can't drift.
+//!
+//! PER-SIDE + 3σ (audit BLOK 4 / P3 — a DELIBERATE departure from the engine's
+//! `getEffectPadding` formula). Two corrections over the historical
+//! engine-parity scalar:
+//!
+//! * **Blur write-extent is 1.5·radius, not radius.** Our shadow/blur σ is
+//!   `radius / 2` (`shadow_sigma`, Figma-parity goldens) and a Gaussian writes
+//!   out to ~3σ — so the painted tail reaches `1.5 × radius` past the
+//!   silhouette. Inflating by `radius` under-covered the faint 2σ..3σ band: a
+//!   large shadow whose box+radius ended just before a tile boundary was never
+//!   indexed into the next tile, and its outer tail was CLIPPED dead at the
+//!   tile edge (with effects baking INTO tiles, the twins are the only thing
+//!   standing between a far tail and a visible straight cut).
+//! * **Per-side, not uniform.** A drop shadow's offset pushes its write extent
+//!   to ONE side; padding all four sides by `offset + radius + spread`
+//!   over-covered the back side (wasted tiles) while the engine variant
+//!   (`radius + spread + max|offset|`) under-covered the front side. The
+//!   per-side reach is exact per edge; the scalar [`painted_outset`] folds it
+//!   by max for consumers that only need a bound.
+//!
+//! The engine's TS bounds (`bounds.ts getNodeRotatedVisualBounds`) keep their
+//! own formula for hit-test/selection — those care about the PERCEPTIBLE box,
+//! not the filter's write extent, so the divergence is intentional and only
+//! affects render-core's internal dirty space.
 
 use crate::render::arrows::ARROWHEAD_LENGTH;
-use crate::scene::paint_data::{ArrowheadKind, StrokePosition};
+use crate::scene::paint_data::{ArrowheadKind, EffectKind, StrokePosition};
 use crate::scene::shape::{Kind, Shape};
 
-/// How far this shape's PAINT reaches outside its transform box, in
-/// local/world units (ancestor scale is 1 on the wire). ENGINE PARITY
-/// (`bounds.ts getNodeRotatedVisualBounds`): **stroke outset + effect
-/// padding, SUMMED** — a stroke-ring shadow reaches
-/// `stroke_outset + offset + radius + spread` past the box, so a max of the
-/// two categories under-covers it; the engine sums for exactly this reason.
+/// A Gaussian blur's write extent past the silhouette: 3σ at σ = radius/2 (see
+/// `shadow_sigma` — kept in lockstep by the `blur_write_reach_is_three_sigma`
+/// test so the two can't drift).
+#[inline]
+fn blur_write_reach(radius: f32) -> f32 {
+    radius * 1.5
+}
+
+/// Per-side painted reach in LOCAL units — `[left, top, right, bottom]`: how far
+/// this shape's paint extends past each edge of its transform box.
 ///
 /// * **stroke outset** — inside → 0, center → w/2, outside → w, max over
-///   visible strokes (engine: `bounds.ts getNodeStrokeOutset`);
-/// * **effect padding** — `radius + spread + max(|off.x|, |off.y|)`, max over
-///   ALL visible effects, blur included (EXACTLY the engine
-///   `getEffectPadding` formula — parity required by matrix §4 / spec §14.7);
-/// * **arrowhead reach** — heads draw past the polyline bbox (wings reach
-///   `ARROWHEAD_LENGTH` back from the tip at ±30°, lateral ≈ 6: 10·sin 30° =
-///   5 off-axis + half the fixed `ARROWHEAD_STROKE_WIDTH` = 2 wing stroke;
-///   circle dots r = `ARROWHEAD_LENGTH / 2`), so any present head on a shape
-///   with a visible stroke contributes a conservative `ARROWHEAD_LENGTH`.
-///   The engine has no arrowhead concept, so this component has no parity
-///   anchor — it competes by MAX against the sum: heads are excluded from
-///   shadow geometry in v1 (they cast no shadow), so their reach is
-///   independent of effects and never needs to stack on the padding.
+///   visible strokes; uniform (a stroke band rings the silhouette).
+/// * **drop shadow** — per side: `grow = spread + 1.5·radius` (the dilate +
+///   Gaussian write extent), then `left = max(0, −off.x + grow)`,
+///   `right = max(0, off.x + grow)`, same for top/bottom with `off.y`; max
+///   over visible drop shadows. The offset is LOCAL (it rides inside the
+///   node's matrix scope), so callers inflate the LOCAL rect BEFORE mapping
+///   to a world AABB — under rotation the shadow rotates with the node.
+/// * **layer blur** — symmetric `1.5·radius` on every side (it wraps the
+///   node's whole scope).
+/// * **inner shadow / backgroundBlur** — 0 outward: an inner shadow is
+///   SrcIn-clipped to the silhouette; a backdrop node's frost paints in the
+///   screen-space backdrop pass, never into tiles.
+/// * **stroke + shadow SUM** (not max): a stroke-ring's shadow lands
+///   `stroke_outset + shadow reach` past the box.
+/// * **text-stroke / arrowhead reach** — uniform, folded by max (see
+///   [`painted_outset`]'s doc).
 ///
-/// This is the ONE shared reach function used by BOTH twins — tile indexing
-/// (`wasm_api::update_subtree_tiles`) and the per-tile paint cull
-/// (`paint.rs::paint_subtree`) — so the dirty footprint and the painted
-/// pixels can't drift apart (closes the KNOWN CULLING GAP, C.1 step 1b).
-///
-/// KNOWN v1 LIMIT (documented, engine has the same shape): the padding is
-/// PER-NODE. A layer blur on a container pads the container's own box only —
-/// a child protruding far outside a blurred non-clipping frame can bleed its
-/// blur past the padded bounds. Engine parity over completeness.
-pub fn painted_outset(shape: &Shape) -> f32 {
+/// KNOWN v1 LIMIT (unchanged): the reach is PER-NODE. A layer blur on a
+/// container pads the container's own box only — a child protruding far
+/// outside a blurred non-clipping frame can bleed its blur past the padded
+/// bounds.
+pub fn painted_outset_per_side(shape: &Shape) -> [f32; 4] {
     let mut stroke_outset: f32 = 0.0;
     let mut has_paintable_stroke = false;
     for stroke in shape.strokes.iter().filter(|s| s.visible) {
@@ -54,51 +79,78 @@ pub fn painted_outset(shape: &Shape) -> f32 {
         stroke_outset = stroke_outset.max(outset);
     }
 
-    let mut effect_padding: f32 = 0.0;
+    // [left, top, right, bottom] effect write-extent, max over visible effects.
+    let mut fx = [0.0_f32; 4];
     for effect in shape.effects.iter().filter(|e| e.visible) {
-        // C.2 DECISION (engine parity): ALL visible effect kinds pad, INCLUDING
-        // InnerShadow — the engine's `getEffectPadding` (bounds.ts) iterates
-        // every visible effect with no kind filter. An inner shadow never
-        // paints OUTSIDE the silhouette (SrcIn-clipped), so this is harmless
-        // over-padding: a few extra tiles may be scheduled/cull-passed, but no
-        // pixel is missed. We KEEP parity over a micro-optimization so the
-        // dirty footprint can't drift from the engine's bounds.
-        let offset_reach = effect.offset.0.abs().max(effect.offset.1.abs());
-        effect_padding = effect_padding.max(effect.radius + effect.spread + offset_reach);
+        match effect.kind {
+            EffectKind::DropShadow => {
+                let grow = effect.spread + blur_write_reach(effect.radius);
+                let (dx, dy) = effect.offset;
+                fx[0] = fx[0].max((-dx + grow).max(0.0));
+                fx[1] = fx[1].max((-dy + grow).max(0.0));
+                fx[2] = fx[2].max((dx + grow).max(0.0));
+                fx[3] = fx[3].max((dy + grow).max(0.0));
+            }
+            EffectKind::Blur => {
+                let reach = blur_write_reach(effect.radius);
+                for side in &mut fx {
+                    *side = side.max(reach);
+                }
+            }
+            // Inner shadow: SrcIn-clipped to the silhouette — never paints
+            // outside the box. BackgroundBlur: painted in the screen-space
+            // backdrop pass, not into tiles. Both are 0 outward.
+            EffectKind::InnerShadow | EffectKind::BackgroundBlur => {}
+        }
     }
 
-    // SUM, not max (engine parity — see the doc comment): the shadow of a
-    // stroke ring lands `stroke_outset + effect_padding` past the box.
-    let mut reach = stroke_outset + effect_padding;
+    // SUM stroke + effect per side: the shadow of a stroke ring lands
+    // `stroke_outset + write extent` past the box.
+    let mut reach = fx.map(|side| stroke_outset + side);
 
     // Text strokes (B.9) paint a stroked foreground over the glyphs, reaching
-    // ~stroke width outside the glyph edges. Fold the max visible stroke width
-    // into the reach so a stroked heading's overhang tiles are scheduled dirty
-    // (the glyph paint can extend up to stroke.width beyond the transform box
-    // on each side). A text stroke isn't a normal `getNodeStrokeOutset` path,
-    // so it's an extra reach term maxed against the base (consistent with how
-    // arrowhead reach is folded in below).
-    let text_stroke_reach = if matches!(shape.kind, Kind::Text) {
-        shape
+    // ~stroke width outside the glyph edges on every side — an extra uniform
+    // term maxed against the base (it isn't a `getNodeStrokeOutset` path).
+    if matches!(shape.kind, Kind::Text) {
+        let text_stroke_reach = shape
             .strokes
             .iter()
             .filter(|s| s.visible)
             .map(|s| s.width)
-            .fold(0.0_f32, f32::max)
-    } else {
-        0.0
-    };
-    reach = reach.max(text_stroke_reach);
+            .fold(0.0_f32, f32::max);
+        for side in &mut reach {
+            *side = side.max(text_stroke_reach);
+        }
+    }
 
+    // Arrowheads draw past the polyline bbox (wings reach `ARROWHEAD_LENGTH`
+    // back from the tip at ±30°; circle dots r = length/2) — a conservative
+    // uniform term maxed against the base: heads are excluded from shadow
+    // geometry in v1 (they cast no shadow), so their reach never needs to
+    // stack on the effect extent.
     if has_paintable_stroke {
         if let Some(points) = &shape.points {
             if points.start_arrowhead != ArrowheadKind::None
                 || points.end_arrowhead != ArrowheadKind::None
             {
-                reach = reach.max(ARROWHEAD_LENGTH);
+                for side in &mut reach {
+                    *side = side.max(ARROWHEAD_LENGTH);
+                }
             }
         }
     }
 
     reach
+}
+
+/// Scalar painted reach: the max over [`painted_outset_per_side`]'s four sides.
+/// The uniform bound for consumers that don't need per-edge precision — the
+/// sub-pixel cull, eviction interest classification, variant overlap, font
+/// visibility, and the content-invalidation regions (which operate on an
+/// ALREADY-MAPPED world AABB, where a per-side inflate would be wrong under
+/// rotation anyway). The load-bearing twins (tile indexing + per-tile cull)
+/// use the per-side variant on the LOCAL rect instead.
+pub fn painted_outset(shape: &Shape) -> f32 {
+    let [l, t, r, b] = painted_outset_per_side(shape);
+    l.max(t).max(r).max(b)
 }

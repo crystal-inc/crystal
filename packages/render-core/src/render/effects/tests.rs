@@ -551,26 +551,29 @@ use std::path::PathBuf;
     // ── step 1b: painted_outset (the shared reach function) ──────────────
 
     #[test]
-    fn painted_outset_matches_the_engine_formulas() {
-        // Effect padding (engine getEffectPadding): radius + spread +
-        // max(|off.x|, |off.y|). The task's hand-pinned case: 10×10 rect,
-        // dropShadow r=8 offset (0,4) spread 2 → 8 + 2 + 4 = 14, and the
-        // world AABB widens to (86, 86, 38, 38) for a shape at (100,100).
+    fn painted_outset_covers_the_filter_write_extent() {
+        // P3: the scalar folds the per-side reach by max. DropShadow r=8
+        // offset (0,4) spread 2 → grow = 2 + 1.5·8 = 14 → sides [l 14, t 10,
+        // r 14, b 18] → scalar 18 (the bottom, where the offset pushes the
+        // 3σ tail). The world AABB widens by the scalar bound to
+        // (82, 82, 46, 46) for a 10×10 shape at (100,100).
         let mut s = filled_rect(100.0, 100.0, 10.0, 10.0, RED);
         s.effects = vec![drop_shadow(BLACK, (0.0, 4.0), 8.0, 2.0)];
-        assert_eq!(painted_outset(&s), 14.0);
+        assert_eq!(painted_outset_per_side(&s), [14.0, 10.0, 14.0, 18.0]);
+        assert_eq!(painted_outset(&s), 18.0);
         let mut pool = ShapesPool::new();
         pool.upsert(s);
         let aabb = pool
             .world_aabb(1, &Modifiers::new())
             .unwrap()
-            .outset(14.0);
-        assert_eq!((aabb.x, aabb.y, aabb.w, aabb.h), (86.0, 86.0, 38.0, 38.0));
+            .outset(18.0);
+        assert_eq!((aabb.x, aabb.y, aabb.w, aabb.h), (82.0, 82.0, 46.0, 46.0));
 
-        // Blur pads too (engine formula iterates ALL visible effects).
+        // Layer blur writes to 3σ = 1.5·radius, symmetric on every side.
         let mut s = filled_rect(0.0, 0.0, 10.0, 10.0, RED);
         s.effects = vec![layer_blur(10.0)];
-        assert_eq!(painted_outset(&s), 10.0);
+        assert_eq!(painted_outset_per_side(&s), [15.0; 4]);
+        assert_eq!(painted_outset(&s), 15.0);
 
         // Stroke outset (engine getNodeStrokeOutset): inside → 0,
         // center → w/2, outside → w; max over VISIBLE strokes.
@@ -586,14 +589,41 @@ use std::path::PathBuf;
         s.strokes = vec![hidden, solid_stroke(RED, 6.0, StrokePosition::Center)];
         assert_eq!(painted_outset(&s), 3.0);
 
-        // Stroke outset + effect padding SUM (engine parity — bounds.ts
-        // getNodeRotatedVisualBounds line 163): the shadow of a stroke ring
-        // reaches stroke_outset + offset + radius + spread past the box, so
-        // max(20, 14) = 20 would under-cover the band at 20 + 14 = 34.
+        // Stroke outset + effect write-extent SUM per side: the shadow of a
+        // stroke ring reaches stroke_outset + shadow reach past the box —
+        // a max would under-cover the band. Sides = 20 + [14, 10, 14, 18].
         let mut s = filled_rect(0.0, 0.0, 10.0, 10.0, RED);
         s.strokes = vec![solid_stroke(RED, 20.0, StrokePosition::Outside)];
         s.effects = vec![drop_shadow(BLACK, (0.0, 4.0), 8.0, 2.0)];
-        assert_eq!(painted_outset(&s), 34.0);
+        assert_eq!(painted_outset_per_side(&s), [34.0, 30.0, 34.0, 38.0]);
+        assert_eq!(painted_outset(&s), 38.0);
+    }
+
+    #[test]
+    fn per_side_reach_is_asymmetric_and_ignores_inward_effects() {
+        // Offset pushes the write extent to one side; the back side shrinks to
+        // zero when the offset exceeds the grow. Shadow off (30, 0), r=8, s=2:
+        // grow = 14 → left max(0, −30+14) = 0, right 44, top/bottom 14.
+        let mut s = filled_rect(0.0, 0.0, 10.0, 10.0, RED);
+        s.effects = vec![drop_shadow(BLACK, (30.0, 0.0), 8.0, 2.0)];
+        assert_eq!(painted_outset_per_side(&s), [0.0, 14.0, 44.0, 14.0]);
+
+        // Inner shadow is SrcIn-clipped to the silhouette; backgroundBlur
+        // paints in the screen-space backdrop pass — neither reaches outward.
+        let mut s = filled_rect(0.0, 0.0, 10.0, 10.0, RED);
+        s.effects = vec![inner_shadow(BLACK, (10.0, 10.0), 20.0, 5.0)];
+        assert_eq!(painted_outset_per_side(&s), [0.0; 4]);
+        assert_eq!(painted_outset(&s), 0.0);
+    }
+
+    #[test]
+    fn blur_write_reach_is_three_sigma() {
+        // Lockstep guard: the reach's 1.5·radius IS 3 × `shadow_sigma(radius)`
+        // (σ = radius/2). If the σ mapping ever changes, this fails and the
+        // reach must follow — the write extent and the filter can't drift.
+        let mut s = filled_rect(0.0, 0.0, 10.0, 10.0, RED);
+        s.effects = vec![layer_blur(20.0)];
+        assert_eq!(painted_outset(&s), 3.0 * shadow_sigma(20.0));
     }
 
     #[test]

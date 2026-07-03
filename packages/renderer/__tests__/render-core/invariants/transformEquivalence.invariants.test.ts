@@ -51,7 +51,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, type BaseNode } from '@repo/engine/nodes';
 import type { Stroke, Effect } from '@repo/paint';
 import { BLACK } from '@repo/paint';
 import {
@@ -383,9 +383,14 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
     getRotatedCornersWorld(eff.x, eff.y, effSize.width, effSize.height, eff.rotation),
   );
 
-  // Pair 6 — painted outset = stroke outset + effect padding (the sum, engine
-  // parity with Rust painted_outset for the rect family).
-  const paintedOutset = getNodeStrokeOutset(leaf) + getEffectPadding(leaf);
+  // Pair 6 — scalar painted reach: the max over PER-SIDE write extents,
+  // mirroring render-core's `painted_outset_per_side` (audit BLOK 4 / P3): a
+  // drop shadow's Gaussian WRITES to 3σ = 1.5·radius (σ = radius/2), pushed
+  // asymmetrically by the offset; the stroke outset SUMS onto each side.
+  // Deliberately NOT the engine's `getEffectPadding` (that's the perceptible
+  // box for hit-test/selection) — the corpus pins the filter WRITE extent the
+  // Rust tile-index/cull twins schedule by.
+  const paintedOutset = perSideWriteReachMax(leaf);
 
   return {
     cornersBounds,
@@ -395,6 +400,26 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
     modifierAabb,
     paintedOutset,
   };
+}
+
+/** The corpus-local mirror of render-core's `painted_outset` (max over the
+ *  per-side write extents). Corpus effects are all drop shadows, so only that
+ *  arm is modeled; the blur/inner/backdrop arms are pinned by render-core's
+ *  own unit tests. */
+function perSideWriteReachMax(leaf: BaseNode): number {
+  const strokeOutset = getNodeStrokeOutset(leaf);
+  const fx = [0, 0, 0, 0]; // left, top, right, bottom
+  for (const e of leaf.components.effects?.effects ?? []) {
+    if (!e.visible) continue;
+    const grow = (e.spread ?? 0) + 1.5 * e.radius;
+    const dx = e.offset?.x ?? 0;
+    const dy = e.offset?.y ?? 0;
+    fx[0] = Math.max(fx[0]!, Math.max(0, -dx + grow));
+    fx[1] = Math.max(fx[1]!, Math.max(0, -dy + grow));
+    fx[2] = Math.max(fx[2]!, Math.max(0, dx + grow));
+    fx[3] = Math.max(fx[3]!, Math.max(0, dy + grow));
+  }
+  return Math.max(...fx.map((side) => strokeOutset + side));
 }
 
 // ── Numeric helpers ──────────────────────────────────────────────────────────
@@ -494,7 +519,7 @@ describe('transform-math TS↔Rust equivalence corpus (§14.7)', () => {
     for (const { inputs, expected } of corpus.cases) {
       const { graph } = buildGraph(inputs);
       const leaf = graph.getNode('leaf')!;
-      const recomputed = getNodeStrokeOutset(leaf) + getEffectPadding(leaf);
+      const recomputed = perSideWriteReachMax(leaf);
       expect(r6(recomputed)).toBe(r6(expected.paintedOutset));
       expect(expected.paintedOutset).toBeGreaterThanOrEqual(0);
     }
