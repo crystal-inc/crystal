@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { maybeCleanupNode, shouldCleanupNode } from '../../src/operations/cleanup';
+import { setPlainTextOnYFragment } from '../../src/nodes/text/plainText';
 
 describe('shouldCleanupNode', () => {
   it('true when width <= 0', () => {
@@ -55,6 +56,26 @@ describe('shouldCleanupNode', () => {
     // returns true for that case.
     const node = createNode('text', {
       transform: { x: 0, y: 0, width: 100, height: 24, rotation: 0 },
+    });
+    expect(shouldCleanupNode(node)).toBe(true);
+  });
+
+  it('false for a ZERO-size text node whose doc has content (autoresize race)', () => {
+    // The text box is DERIVED (auto-resize) and the extents measure is async —
+    // right after typing, the node can still carry width = 0 for a frame. The
+    // content validate must decide ALONE for such types: a non-empty doc is
+    // real content, and the exit-editing cleanup must never sweep it (the
+    // type-then-Escape race found by the render-core audit's e2e pass).
+    const node = createNode('text', {
+      transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
+    });
+    setPlainTextOnYFragment(node.components.text!.doc, 'hello rc');
+    expect(shouldCleanupNode(node)).toBe(false);
+  });
+
+  it('true for a ZERO-size text node with an empty doc (content validate still cleans)', () => {
+    const node = createNode('text', {
+      transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
     });
     expect(shouldCleanupNode(node)).toBe(true);
   });
