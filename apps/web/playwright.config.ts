@@ -52,30 +52,34 @@ export default defineConfig({
     trace: 'off',
     screenshot: 'off',
   },
-  // TWO ENVIRONMENTS, BOTH BY DEFAULT (render-core audit, 2026-07-03).
-  // `chromium` = headless + SwiftShader (software GL): deterministic, runs
-  // anywhere. `chromium-gpu` = headed on the REAL hardware GL stack (ANGLE
-  // Metal on macOS) — the pacing diagnosis showed backend-identical numbers
-  // can hide backend-specific behavior, so every run exercises both. To run a
-  // SINGLE environment, name it explicitly:
-  //   pnpm --filter web test:e2e                                  # both
-  //   pnpm --filter web exec playwright test --project=chromium     # software only
-  //   pnpm --filter web exec playwright test --project=chromium-gpu # hardware only
+  // TWO ENVIRONMENTS (render-core audit, 2026-07-03). The EVERYDAY default is
+  // the single `chromium` project: headless + SwiftShader (software GL) —
+  // deterministic, no windows, laptop stays usable. `chromium-gpu` re-runs the
+  // SAME specs headed on the REAL hardware GL stack (ANGLE Metal on macOS;
+  // ~4× faster on the SSIM corpus, and it catches backend-specific behavior) —
+  // opt IN after landing meaningful changes:
+  //   pnpm --filter web test:e2e                                    # everyday (software only)
+  //   E2E_GPU=1 pnpm --filter web test:e2e                          # BOTH (before merge / after changes)
+  //   E2E_GPU=1 pnpm --filter web exec playwright test --project=chromium-gpu  # hardware only
   projects: [
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },
-    {
-      name: 'chromium-gpu',
-      use: {
-        ...devices['Desktop Chrome'],
-        headless: false,
-        // Hardware GL: DROP the swiftshader launch args from the base `use` —
-        // real ANGLE (Metal on macOS) initializes WebGL2 headed.
-        launchOptions: { args: [] },
-      },
-    },
+    ...(process.env.E2E_GPU
+      ? [
+          {
+            name: 'chromium-gpu',
+            use: {
+              ...devices['Desktop Chrome'],
+              headless: false,
+              // Hardware GL: DROP the swiftshader launch args from the base
+              // `use` — real ANGLE (Metal on macOS) initializes WebGL2 headed.
+              launchOptions: { args: [] },
+            },
+          },
+        ]
+      : []),
   ],
   webServer: {
     // Web app only (no backend) on render-core. `--host` so the server binds
