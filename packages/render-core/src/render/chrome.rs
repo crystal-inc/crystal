@@ -225,7 +225,12 @@ pub fn paint_chrome(
     }
 
     // ── SELECTION boxes + handles ───────────────────────────────────────
-    for sel in &chrome.selection {
+    // BLOK 3.4: the pass is BOUNDED — off-screen boxes are culled and the
+    // secondary per-node outlines cap out (see `selection_draw_plan`), so a
+    // select-all on a huge doc can't turn the per-frame chrome pass into an
+    // unbounded O(selection) stroke storm (the tldraw #8314 failure mode).
+    for &idx in &selection_draw_plan(&chrome.selection, viewport, MAX_SECONDARY_SELECTION_BOXES) {
+        let sel = &chrome.selection[idx];
         let corners = device_corners(&sel.bbox, viewport);
         // Component selections use the purple accent; everything else uses the
         // theme selection color.
@@ -392,6 +397,55 @@ fn draw_handles(
         canvas.draw_rect(r, &fill);
         canvas.draw_rect(r, &border);
     }
+}
+
+/// BLOK 3.4: cap on the SECONDARY (non-primary, handle-less) per-node outline
+/// boxes drawn per frame. With hundreds of nodes selected the per-node outlines
+/// are visual noise anyway — the primary combined bbox (always drawn) carries
+/// the selection; a stable first-N subset avoids any frame-to-frame blinking.
+pub const MAX_SECONDARY_SELECTION_BOXES: usize = 128;
+
+/// The bounded draw plan for the selection pass: indices into `selection` that
+/// actually stroke this frame, preserving order. Rules:
+///   * OFF-SCREEN boxes are culled (their device AABB misses the surface — a
+///     rotated box is culled by the AABB of its rotated corners, conservative);
+///   * PRIMARY / handle-bearing / drop-target boxes always draw (bounded by
+///     nature — one primary, a handful of drop targets);
+///   * secondary outlines draw up to `cap` (stable first-N — no blinking).
+///
+/// Pure — unit-tested without a GPU.
+pub fn selection_draw_plan(
+    selection: &[crate::scene::chrome_state::ChromeSelection],
+    viewport: &Viewport,
+    cap: usize,
+) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut secondary = 0usize;
+    for (i, sel) in selection.iter().enumerate() {
+        let corners = device_corners(&sel.bbox, viewport);
+        let (mut min_x, mut min_y) = corners[0];
+        let (mut max_x, mut max_y) = corners[0];
+        for &(x, y) in &corners[1..] {
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+        }
+        let on_screen =
+            max_x >= 0.0 && max_y >= 0.0 && min_x <= viewport.surface_w && min_y <= viewport.surface_h;
+        if !on_screen {
+            continue;
+        }
+        let is_secondary = !sel.is_primary && !sel.show_handles && !sel.is_drop_target;
+        if is_secondary {
+            if secondary >= cap {
+                continue;
+            }
+            secondary += 1;
+        }
+        out.push(i);
+    }
+    out
 }
 
 /// Draw the four corner-radius drag handles for a single rounded node. Each
@@ -1104,5 +1158,61 @@ mod tests {
         // pixel-wise by `draw_chrome_corner_radius` in `testing.rs`'s golden —
         // this is just the no-panic half of that same claim, cheaply).
         decode_and_paint_corner_handle(100.0, 50.0);
+    }
+}
+
+#[cfg(test)]
+mod selection_plan_tests {
+    use super::*;
+    use crate::scene::chrome_state::{ChromeBox, ChromeSelection};
+
+    fn vp() -> Viewport {
+        Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: 1000.0,
+            surface_h: 1000.0,
+            ..Viewport::default()
+        }
+    }
+
+    fn sel(x: f32, primary: bool) -> ChromeSelection {
+        ChromeSelection {
+            bbox: ChromeBox { x, y: 10.0, w: 50.0, h: 50.0, rotation: 0.0 },
+            is_component: false,
+            is_primary: primary,
+            show_handles: primary,
+            is_drop_target: false,
+            handle_mask: 0,
+        }
+    }
+
+    #[test]
+    fn off_screen_boxes_are_culled() {
+        // One on-screen primary, one FAR off-screen secondary.
+        let selection = vec![sel(10.0, true), sel(50_000.0, false)];
+        let plan = selection_draw_plan(&selection, &vp(), 128);
+        assert_eq!(plan, vec![0], "the off-screen box must be culled");
+    }
+
+    #[test]
+    fn secondary_outlines_cap_but_primary_always_draws() {
+        // Primary LAST so the cap logic can't ride on ordering.
+        let mut selection: Vec<ChromeSelection> =
+            (0..300).map(|i| sel(10.0 + (i % 15) as f32, false)).collect();
+        selection.push(sel(20.0, true));
+        let plan = selection_draw_plan(&selection, &vp(), 128);
+        // 128 secondary + the primary.
+        assert_eq!(plan.len(), 129);
+        assert!(plan.contains(&300), "the primary combined bbox always draws");
+        // Stable first-N subset: the first 128 secondaries, in order.
+        assert_eq!(&plan[..128], &(0..128).collect::<Vec<_>>()[..]);
+    }
+
+    #[test]
+    fn zero_cap_still_draws_the_primary() {
+        let selection = vec![sel(10.0, false), sel(20.0, true)];
+        let plan = selection_draw_plan(&selection, &vp(), 0);
+        assert_eq!(plan, vec![1]);
     }
 }
