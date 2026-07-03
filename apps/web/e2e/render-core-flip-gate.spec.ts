@@ -137,6 +137,16 @@ test.describe('render-core flip gate', () => {
       card.pacing.stats.deltaStats.p99,
       'p99 inter-frame delta inside the vsync train (<1.5×period)',
     ).toBeLessThan(16.7 * 1.5);
+    // THE DIRECT BUDGET GATE (pacing diagnosis 2026-07-03): measured per-frame
+    // engine WORK (TS stages + wasm render) must fit the 60fps budget — this is
+    // the "no frame's work may exceed 16.7ms" intent, gated on the work itself
+    // rather than on scheduler-jittered callback timestamps. Measured headroom
+    // today: edit-frame work is ~2–4ms.
+    expect(card.pacing.stats.workStats.count, 'work samples recorded').toBeGreaterThan(0);
+    expect(
+      card.pacing.stats.workStats.p95,
+      'p95 per-frame engine work < 16.7ms frame budget',
+    ).toBeLessThan(16.7);
     expect(card.pacing.pass).toBe(true);
 
     // AXIS 3 — IME PIPELINE pass for every path (glyph-correctness NOT asserted,
