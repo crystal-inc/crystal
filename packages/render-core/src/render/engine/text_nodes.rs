@@ -37,6 +37,12 @@ use super::RenderState;
 /// lands, their tiles are re-dirtied so the textless bakes are overwritten.
 pub const MAX_TEXT_LAYOUTS_PER_FRAME: u32 = 64;
 
+/// B#22 PROGRESS GUARANTEE: even when the shared S1 deadline is already spent
+/// (earlier passes ate the whole frame budget), lay out at least this many
+/// nodes — otherwise a heavy frame could defer EVERYTHING every frame and the
+/// drain would never converge (perpetual Partial, text never appearing).
+pub(super) const MIN_TEXT_LAYOUT_PROGRESS: u32 = 8;
+
 pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_ms: impl Fn() -> f64) {
     // O(1) SHORT-CIRCUIT: no text nodes → nothing to lay out. Drop any lingering
     // cache (equivalent to the `retain` against an empty live set below) and skip
@@ -173,7 +179,7 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
         }
         if over_budget
             || laid_out_this_frame >= MAX_TEXT_LAYOUTS_PER_FRAME
-            || now_ms() >= deadline_ms
+            || (laid_out_this_frame >= MIN_TEXT_LAYOUT_PROGRESS && now_ms() >= deadline_ms)
         {
             over_budget = true;
             state.deferred_text_ids.insert(id);
