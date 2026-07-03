@@ -38,7 +38,13 @@ export interface RenderCoreModule {
   _malloc: (size: number) => number;
   _free: (ptr: number) => void;
   // Tiling renderer exports (Task D.6).
-  _apply_deltas: (ptr: number, len: number) => void;
+  /**
+   * Returns the render-core-audit P0 #19 status code: `0` on success, `-1`..`-8`
+   * a rejected buffer (see `@repo/renderer/render-core/deltaApplyStatus`'s
+   * `DELTA_ERROR_CODE` for the mapping — mirrors Rust's `DeltaError::code()`),
+   * `-9` if the core isn't initialized.
+   */
+  _apply_deltas: (ptr: number, len: number) => number;
   _set_viewport: (
     x: number,
     y: number,
@@ -156,8 +162,10 @@ export interface LoadedRenderCore {
   /**
    * Copy a delta `ArrayBuffer` into the wasm heap and apply it to the Rust
    * scene mirror (bulk or incremental — the header carries the BULK flag).
+   * Returns the render-core-audit P0 #19 status code (see `_apply_deltas`'s
+   * doc above) — `RenderCoreCanvasEngine` owns the recovery ladder.
    */
-  applyDeltas: (buf: ArrayBuffer) => void;
+  applyDeltas: (buf: ArrayBuffer) => number;
   /** Push the camera into the Rust core. */
   setViewport: (
     x: number,
@@ -463,8 +471,9 @@ export async function loadRenderCore(
       const bytes = new Uint8Array(buf);
       const ptr = module._malloc(bytes.length);
       module.HEAPU8.set(bytes, ptr);
-      module._apply_deltas(ptr, bytes.length);
+      const status = module._apply_deltas(ptr, bytes.length);
       module._free(ptr);
+      return status;
     },
     setViewport: (x, y, scale, w, h, dpr) =>
       module._set_viewport(x, y, scale, w, h, dpr),
