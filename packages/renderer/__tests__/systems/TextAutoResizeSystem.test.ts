@@ -91,6 +91,12 @@ function makeContext(graph: ReturnType<typeof createStandaloneSceneGraph>) {
       graph.updateComponent(id, key, partial),
     commitEphemeral: commitEphemeralMock,
     commit: commitMock,
+    getEditingState: () => ({
+      nodeId: null as string | null,
+      cursorPos: 0,
+      selectionStart: null,
+      selectionEnd: null,
+    }),
   };
 
   return { state, commitEphemeralMock, commitMock };
@@ -404,6 +410,45 @@ describe('TextAutoResizeSystem', () => {
       const after = g.getNode(node.id)!;
       expect(after.components.transform.width).toBe(137);
       expect(after.components.transform.height).toBe(41);
+    });
+
+    it('the node being EDITED ignores the one-frame-stale read-back and measures in-thread', () => {
+      // Typing flow: the keystroke lands in the doc THIS frame, but the
+      // read-back extents come from the PREVIOUS render()'s layout (systems run
+      // before the core render) — one frame stale, so the box would trail the
+      // caret by a frame. For the node under ACTIVE text editing the system
+      // measures in-thread instead (one node, cheap — the PixiJS backend does
+      // this for every node), so the box tracks the keystroke same-frame.
+      const g = createStandaloneSceneGraph();
+      const node = createNode('text', {
+        transform: { x: 0, y: 0, width: 1, height: 1 },
+      });
+      g.addNode(node);
+      setAutoResize(g, node.id, 'auto-both');
+      writeContent(g, node.id, makeParagraphJSON('Hello'));
+
+      // The read-back returns distinctive STALE extents; the editing node must
+      // NOT adopt them.
+      setActiveTextLayoutSource({
+        getLayoutSnapshot: () => null,
+        getExtents: (id) => (id === node.id ? { width: 137, height: 41 } : null),
+      });
+
+      const { state } = makeContext(g);
+      state.getEditingState = () => ({
+        nodeId: node.id,
+        cursorPos: 0,
+        selectionStart: null,
+        selectionEnd: null,
+      });
+      const system = new TextAutoResizeSystem();
+      system.init({ state } as never);
+      system.update();
+
+      const after = g.getNode(node.id)!;
+      expect(after.components.transform.width).not.toBe(137);
+      expect(after.components.transform.width).toBeGreaterThan(1);
+      expect(after.components.transform.height).not.toBe(41);
     });
 
     it('falls back to in-thread measurement when the source MISSES (no zero-collapse)', () => {

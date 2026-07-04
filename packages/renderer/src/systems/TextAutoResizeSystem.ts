@@ -183,7 +183,14 @@ export class TextAutoResizeSystem implements EngineSystem {
     transform: TransformComponent,
     mode: 'auto-height' | 'auto-width' | 'auto-both',
   ): { width: number; height: number; singleLineHeight: number } {
-    const fromSource = resolveExtentsFromSource(nodeId);
+    // The node under ACTIVE text editing measures IN-THREAD: the read-back
+    // extents come from the PREVIOUS render()'s layout (systems run before the
+    // core render), so during typing they are one keystroke stale and the box
+    // would trail the caret by a frame. In-thread layout of the ONE edited
+    // node is cheap (the PixiJS backend measures every node this way) and
+    // tracks the keystroke same-frame.
+    const isEditing = this.context.state.getEditingState().nodeId === nodeId;
+    const fromSource = isEditing ? null : resolveExtentsFromSource(nodeId);
     if (fromSource) {
       // Extents are already physical (render-core paints in screen space). For
       // auto-width the content never wraps, so the single-line height IS the
