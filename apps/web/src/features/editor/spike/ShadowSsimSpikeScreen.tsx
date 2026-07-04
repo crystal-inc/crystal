@@ -34,6 +34,7 @@ import {
   type DivergentRegion,
 } from '@repo/renderer/render-core/parityAttribution';
 import { projectNodeBoxes } from '@repo/renderer/render-core/projectNodeBoxes';
+import { projectLabelBoxes } from '@repo/renderer/render-core/projectLabelBoxes';
 import { SHADOW_CORPUS, type CorpusCamera } from '@repo/renderer/render-core/shadowCorpus';
 import { createEngine, createRenderCoreEngine } from '../core/engine/setupEngine';
 import { presenceProvider } from '../core/engine/presenceProvider';
@@ -406,14 +407,27 @@ export function ShadowSsimSpikeScreen() {
 
       // Project node AABBs into the captured device-pixel space for attribution.
       const boxes = activeGraph
-        ? projectNodeBoxes(activeGraph, {
-            x: cam.x,
-            y: cam.y,
-            scale: cam.scale,
-            dpr,
-            deviceWidth: rc.width,
-            deviceHeight: rc.height,
-          })
+        ? [
+            ...projectNodeBoxes(activeGraph, {
+              x: cam.x,
+              y: cam.y,
+              scale: cam.scale,
+              dpr,
+              deviceWidth: rc.width,
+              deviceHeight: rc.height,
+            }),
+            // Container LABELS are chrome (no node AABB) — without their own
+            // boxes a label's glyph-rasterizer diff attributes to kinds:[] and
+            // roams between re-baseline and must-fix (see projectLabelBoxes).
+            ...projectLabelBoxes({
+              graph: activeGraph,
+              presence: presenceProvider,
+              viewport: { x: cam.x, y: cam.y, scale: cam.scale },
+              dpr,
+              deviceWidth: rc.width,
+              deviceHeight: rc.height,
+            }),
+          ]
         : [];
       const regions = attributeDivergence(ssim.windows, boxes, { ssimThreshold: PARITY_SSIM_GATE });
       const verdict = parityVerdict(ssim.mssim, regions, {

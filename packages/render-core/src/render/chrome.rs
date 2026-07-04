@@ -60,6 +60,14 @@ const CURSOR_ARROW_PX: f32 = 14.0;
 const REMOTE_SELECTION_STROKE_PX: f32 = 1.5;
 /// Label / cursor-name text gap from its anchor, CSS px (× dpr).
 const TEXT_GAP_PX: f32 = 4.0;
+
+/// Gap between a container label's TEXT BOTTOM and the node's top edge, in CSS
+/// px — MUST equal the TS `CONTAINER_LABEL_GAP_PX` (renderer `config.ts`): the
+/// shared layout pass (`layoutContainerLabels`) computes pixi's anchors with
+/// it, and the wire ships only the node box, so this pass re-derives the same
+/// anchor. Drift here = every label sits offset vs the PixiJS twin (the SSIM
+/// corpus caught exactly that as roaming label-band divergences).
+const CONTAINER_LABEL_GAP_PX: f32 = 6.0;
 /// Corner-radius handle circle radius in CSS px (× dpr). Mirrors the TS
 /// `CORNER_RADIUS_HANDLE_RADIUS`.
 const CORNER_HANDLE_RADIUS_PX: f32 = 3.5;
@@ -307,13 +315,19 @@ pub fn paint_chrome(
                     continue;
                 }
                 let corners = device_corners(&label.bbox, viewport);
-                // Anchor at the box's top-left corner, lifted by the gap + font
-                // ascent so the text sits just ABOVE the box.
+                // Anchor semantics = the PixiJS twin (`ContainerLabelRenderer`:
+                // `text.anchor.set(0, 1)` at the shared-layout anchor): the
+                // text's BOTTOM-left sits `CONTAINER_LABEL_GAP_PX` above the
+                // node's rotated top-left corner. Skia's draw_text_blob anchors
+                // at the alphabetic BASELINE, so lift by the font's descent —
+                // without it every label sat ~descent lower than pixi's (the
+                // roaming label-band SSIM divergence).
                 let font_px = label.font_size * dpr;
                 let font = Font::from_typeface(typeface.clone(), font_px);
+                let (_, metrics) = font.metrics();
                 let (tl, ..) = (corners[0], corners[1], corners[2], corners[3]);
                 let baseline_x = tl.0;
-                let baseline_y = tl.1 - TEXT_GAP_PX * dpr;
+                let baseline_y = tl.1 - CONTAINER_LABEL_GAP_PX * dpr - metrics.descent;
                 let mut paint = Paint::default();
                 paint.set_anti_alias(true);
                 paint.set_color(rgba_color(label.color));
