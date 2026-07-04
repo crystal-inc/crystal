@@ -282,3 +282,71 @@ fn scroll_back_after_offscreen_dirty_shows_fresh_content() {
          at the rect's OLD position on the first frame back)"
     );
 }
+
+/// MID-ZOOM DELTA SPACE-CONSISTENCY (the README "delta landing MID-ZOOM mixes
+/// spaces" caveat — pinned here to retire it). While a zoom sweep is IN FLIGHT
+/// (live scale ≠ the stable bake scale; no settle), an incremental delta moves
+/// a rect. The canonical tile index is SCALE-INVARIANT (C.8) and the schedule
+/// maps canonical dirt into the STABLE bake space, so the edit must paint at
+/// its new world position projected at the LIVE scale — softly (stale-stretch
+/// is fine), but at the CORRECT screen coords, before any settle re-tile.
+#[test]
+fn a_delta_landing_mid_zoom_paints_at_the_correct_live_position() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("mid_zoom_delta: no system-default Metal device — skipping");
+        return;
+    };
+    let mut state = fresh_state(ctx, screen);
+
+    // One green rect at world (100,100)-(300,300).
+    let mut buf = header(1, HEADER_FLAG_BULK);
+    write_upsert(
+        &mut buf,
+        &core_bytes(1, 0, KIND_RECT, 100.0, 100.0, 200.0, 200.0, SECTION_BIT_FILLS),
+        &fills_section(GREEN),
+    );
+    state.apply_deltas(&buf);
+
+    // Settle at 1.0 first (a clean baked base)…
+    let full = StepClock::new(0.0);
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    for _ in 0..4 {
+        state.render(1_000.0, &full);
+    }
+
+    // …then sweep the zoom WITHOUT settling: a fresh scale every frame keeps
+    // the settle re-tile from firing (live ≠ bake space from here on).
+    for (i, s) in [1.1f32, 1.2, 1.3, 1.4, 1.5].iter().enumerate() {
+        let _ = i;
+        state.set_viewport(0.0, 0.0, *s, SURFACE as f32, SURFACE as f32, 1.0);
+        state.render(1_000.0, &full);
+    }
+
+    // Mid-sweep: MOVE the rect to world (400,100) and keep sweeping (no settle).
+    let mut mv = header(1, 0u16);
+    write_upsert(
+        &mut mv,
+        &core_bytes(1, 0, KIND_RECT, 400.0, 100.0, 200.0, 200.0, SECTION_BIT_FILLS),
+        &fills_section(GREEN),
+    );
+    state.apply_deltas(&mv);
+    for s in [1.55f32, 1.6] {
+        state.set_viewport(0.0, 0.0, s, SURFACE as f32, SURFACE as f32, 1.0);
+        state.render(1_000.0, &full);
+    }
+
+    // At live scale 1.6: new center world (500,200) → screen (800,320) must be
+    // green; the OLD center world (200,200) → screen (320,320) must be page bg.
+    let at_new = state.sample_pixels(800, 320, 1, 1);
+    let at_old = state.sample_pixels(320, 320, 1, 1);
+    assert!(
+        is_greenish(&at_new),
+        "mid-zoom delta must paint at the NEW world position projected at the \
+         LIVE scale (screen 800,320), got rgba={at_new:?} — bake/live space mixing"
+    );
+    assert!(
+        !is_greenish(&at_old),
+        "the rect's OLD position must be cleared mid-sweep (screen 320,320), \
+         got rgba={at_old:?} — stale content at the pre-move coords"
+    );
+}
