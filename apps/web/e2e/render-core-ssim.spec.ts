@@ -52,6 +52,10 @@ declare global {
       ready: boolean;
       runCorpus?: () => Promise<ScorecardRow[]>;
       scorecard: ScorecardRow[];
+      /** Diagnostics used by the mid-gesture geometry test (see the harness). */
+      debugApplyCamera?: (sceneId: string, cam: { x: number; y: number; scale: number }) => Promise<boolean>;
+      setCamera?: (cam: { x: number; y: number; scale: number }) => void;
+      samplePx?: (x: number, y: number) => { r: number; g: number; b: number; a: number } | null;
     };
   }
 }
@@ -195,5 +199,94 @@ test.describe('render-core SSIM parity corpus', () => {
       stale,
       `stale KNOWN_DIVERGENCES entries (now PASSING — remove from the baseline): ${stale.join(', ')}`,
     ).toEqual([]);
+  });
+});
+
+/**
+ * MID-GESTURE geometry gate (the "shrink/grow while zooming" bug class).
+ *
+ * The settled corpus above can NEVER catch a misprojection that only exists
+ * mid-gesture: `debugApplyCamera` settles every step, and a settled frame
+ * re-bakes at the final scale. This test drives a LIVE scale sweep frame-by-
+ * frame with the raw `setCamera` (no settle, exactly like a user's pinch) and,
+ * per frame, checks a known rect edge sits at `world × scale`: a pixel just
+ * INSIDE the expected edge must be content, a pixel just OUTSIDE must be page
+ * background. Stale-blitted tiles are FINE (the blit scales the old texture to
+ * the correct geometry) — what must never happen is the edge landing away from
+ * `world × scale` (a tile projected with the wrong factor, the instances-1k
+ * "kurczenie/powiększanie" report of 2026-07-03).
+ *
+ * Failure budget: uncovered tiles mid-drain legitimately show background for a
+ * frame or two (a MISS, not a misprojection), so the gate is a pass-RATE (≥85%)
+ * plus a no-consecutive-run bound (a real misprojection tracks the wrong factor
+ * for a whole scale band → a long consecutive failure run; transient coverage
+ * gaps scatter).
+ */
+test.describe('render-core mid-gesture geometry', () => {
+  test('live zoom sweep keeps a known edge at world × scale', async ({ page }) => {
+    test.setTimeout(240_000);
+    await openHarness(page);
+
+    const result = await page.evaluate(async () => {
+      const g = window.__SHADOW_SSIM__!;
+      // mixed-1k at camera (0,0): grid rect0 spans world (0..100, 0..100) — a
+      // solid LCG fill on the page background (30,30,30). Its RIGHT edge is the
+      // probe target: expected at 100·scale CSS px.
+      await g.debugApplyCamera!('mixed-1k', { x: 0, y: 0, scale: 1 });
+      const nextFrame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => r()));
+      for (let i = 0; i < 10; i++) await nextFrame();
+
+      const dpr = window.devicePixelRatio || 1;
+      const WORLD_EDGE = 100;
+      const EDGE_MARGIN_DEV = 5; // AA fringe + snap tolerance, device px
+      const isBg = (p: { r: number; g: number; b: number } | null): boolean =>
+        p != null && Math.abs(p.r - 30) + Math.abs(p.g - 30) + Math.abs(p.b - 30) <= 40;
+
+      const steps: number[] = [];
+      for (let s = 1.0; s > 0.35; s -= 0.03) steps.push(s);
+      for (let s = 0.35; s <= 2.0; s += 0.045) steps.push(s);
+      for (let s = 2.0; s >= 1.0; s -= 0.05) steps.push(s);
+
+      let pass = 0;
+      let worstRun = 0;
+      let run = 0;
+      const failures: Array<{ s: number; inside: string; outside: string }> = [];
+      for (const s of steps) {
+        g.setCamera!({ x: 0, y: 0, scale: s });
+        await nextFrame();
+        const edgeDev = WORLD_EDGE * s * dpr;
+        const yDev = Math.round(50 * s * dpr); // mid-height of the rect row
+        const inside = g.samplePx!(Math.round(edgeDev - EDGE_MARGIN_DEV), yDev);
+        const outside = g.samplePx!(Math.round(edgeDev + EDGE_MARGIN_DEV), yDev);
+        const ok = inside != null && !isBg(inside) && isBg(outside);
+        if (ok) {
+          pass++;
+          run = 0;
+        } else {
+          run++;
+          worstRun = Math.max(worstRun, run);
+          if (failures.length < 8) {
+            failures.push({
+              s: +s.toFixed(3),
+              inside: inside ? `${inside.r},${inside.g},${inside.b}` : 'null',
+              outside: outside ? `${outside.r},${outside.g},${outside.b}` : 'null',
+            });
+          }
+        }
+      }
+      return { total: steps.length, pass, worstRun, failures };
+    });
+
+    const rate = result.pass / result.total;
+    expect(
+      rate,
+      `mid-gesture edge pass-rate ${(rate * 100).toFixed(1)}% (${result.pass}/${result.total}); ` +
+        `first failures: ${JSON.stringify(result.failures)}`,
+    ).toBeGreaterThanOrEqual(0.85);
+    expect(
+      result.worstRun,
+      `edge misprojected for ${result.worstRun} CONSECUTIVE frames (a scale band tracked the ` +
+        `wrong factor); first failures: ${JSON.stringify(result.failures)}`,
+    ).toBeLessThanOrEqual(6);
   });
 });
