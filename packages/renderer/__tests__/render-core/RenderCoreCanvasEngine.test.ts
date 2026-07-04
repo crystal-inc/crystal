@@ -1146,6 +1146,41 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
+    it('a frame after the loop slept reports deltaMs 0 — an idle pause is not a stall', () => {
+      // Render-on-demand: the loop sleeps when drained. Without a baseline
+      // reset at the sleep point, the FIRST frame after wake reported
+      // deltaMs = the whole idle gap — a phantom "multi-second stall" on the
+      // HUD / bench aggregates (totalFrameUs single-digit ms, deltaMs ≈ the
+      // pause length). The wake frame must report 0, like the (re)register path.
+      const { core } = metricsCore();
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+
+      const samples: FrameMetricsSample[] = [];
+      engine.setFrameMetricsSink((s) => samples.push(s));
+
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 1 });
+      engine.markDirty();
+      flushFrames(3); // render + drain → the loop goes to sleep
+      const before = samples.length;
+      expect(before).toBeGreaterThan(0);
+
+      // Simulate a long idle pause: performance.now jumps far ahead.
+      const nowSpy = vi.spyOn(performance, 'now').mockReturnValue(1e9);
+      graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 2 });
+      engine.markDirty();
+      flushFrames(1);
+      nowSpy.mockRestore();
+
+      expect(samples.length).toBeGreaterThan(before);
+      expect(samples[before]!.deltaMs).toBe(0);
+
+      engine.destroy();
+    });
+
     it('is zero-cost when no sink is registered (never reads metrics)', () => {
       const { core } = metricsCore();
       const readSpy = vi.spyOn(core, 'readFrameMetrics');

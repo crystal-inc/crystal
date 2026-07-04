@@ -763,6 +763,12 @@ export class RenderCoreCanvasEngine {
       this.rafId = requestAnimationFrame(this.tick);
     } else {
       this.rafId = null;
+      // Going to SLEEP (render-on-demand). Reset the metrics delta baseline so
+      // the first frame after wake reports deltaMs 0 instead of the whole sleep
+      // gap — an idle pause is not a frame stall, and the phantom "~3s spike"
+      // it painted on the HUD / bench aggregates has been misread as one twice
+      // (deltaMs ≈ the probe's idle wait, totalFrameUs single-digit ms).
+      this.lastMetricsTimestamp = 0;
     }
   };
 
