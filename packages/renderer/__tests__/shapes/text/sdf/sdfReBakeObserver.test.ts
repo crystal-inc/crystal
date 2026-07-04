@@ -167,6 +167,42 @@ describe('attachSdfReBakeObserver', () => {
     expect(prewarm.tryAppendNewCodepoints).not.toHaveBeenCalled();
   });
 
+  it('a codepoint the bake cannot cover is attempted ONCE, not on every mutation (no-glyph retry loop)', async () => {
+    // THE USER-REPORTED SPIKE LOOP: a doc containing a character the font has
+    // NO GLYPH for. The bake attempt completes but `font.chars` never gains
+    // the codepoint, so the naive diff (docCps − chars) re-queued a futile
+    // worker bake on EVERY scene mutation — recurring 60–100 ms render spikes
+    // on a tiny one-text workspace. The observer must negative-cache the
+    // attempted-and-not-gained codepoints per BitmapFont instance and skip
+    // them until the font is REPLACED (a fresh instance legitimately retries).
+    const scene = makeScene({ textNodeIds: ['n1'] });
+    const entry = fakeFontEntry('Inter', 400, false);
+    registeredMock.mockReturnValue([entry]);
+    const tuple = fontTupleKey('Inter', 400, false);
+    scanMock.mockReturnValue(new Map([[tuple, new Set([0x2603])]])); // ☃ — no glyph
+    const existingFont = { chars: { H: {} } }; // append will NOT add ☃
+    Cache.set('Inter-400-normal-MSDF-bitmap', existingFont as any);
+    const prewarm = makePrewarmStub(); // append resolves true but chars unchanged
+    attachSdfReBakeObserver({ scene: scene as any, prewarm });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(prewarm.tryAppendNewCodepoints).toHaveBeenCalledTimes(1);
+
+    // Two more mutations: the unbakeable ☃ must NOT re-queue the worker.
+    scene.fire(new Set(['n1']));
+    await new Promise((r) => setTimeout(r, 0));
+    scene.fire(new Set(['n1']));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(prewarm.tryAppendNewCodepoints).toHaveBeenCalledTimes(1);
+    expect(prewarm.onFontRegistered).not.toHaveBeenCalled();
+
+    // A REPLACED BitmapFont (full re-bake / new subset merge) resets the
+    // negative cache — one fresh attempt is legitimate.
+    Cache.set('Inter-400-normal-MSDF-bitmap', { chars: { H: {} } } as any);
+    scene.fire(new Set(['n1']));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(prewarm.tryAppendNewCodepoints).toHaveBeenCalledTimes(2);
+  });
+
   it('uses incremental append when font exists and a new codepoint appears', async () => {
     const scene = makeScene({ textNodeIds: ['n1'] });
     const entry = fakeFontEntry('Roboto', 400, false);

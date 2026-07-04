@@ -1093,6 +1093,7 @@ function PaintBreakdownPanel({ frame, onClose }: { frame: ProfilerFrame; onClose
         render {renderMs.toFixed(2)}ms · tile_paint {tilePaintMs.toFixed(2)}ms · walk{' '}
         {s.paintWalkNodes} nodes · {summary.totalShapes} shapes / {summary.totalOps} ops
       </div>
+      <PassSplit s={s} />
       {empty ? (
         <div className="text-foreground-muted">nothing painted this frame (pure pan / blit)</div>
       ) : (
@@ -1102,6 +1103,51 @@ function PaintBreakdownPanel({ frame, onClose }: { frame: ProfilerFrame; onClose
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Per-PASS µs split of the selected frame — the "where did 100ms go when
+ * tile_paint was 0.2ms" attribution (user-reported small-scene spikes). Every
+ * pass the wasm frame times is listed when non-trivial, plus the residual
+ * (`total − Σ passes`): a large residual means the cost sits in un-timed glue
+ * and needs a new pass timer, not guesswork.
+ */
+function PassSplit({ s }: { s: ProfilerFrame['snapshot'] }) {
+  const passes: [string, number][] = [
+    ['delta_apply', s.deltaApplyUs],
+    ['reindex', s.reindexUs],
+    ['decode', s.decodeUs],
+    ['inst_snapshot', s.instanceSnapshotUs],
+    ['text_layout', s.textLayoutUs],
+    ['tile_paint', s.tilePaintUs],
+    ['blit_visible', s.blitVisibleUs],
+    ['blit_backdrop', s.blitBackdropUs],
+    ['blit_chrome', s.blitChromeUs],
+    ['flush_submit', s.flushSubmitUs],
+    ['phantom', s.phantomUs],
+  ];
+  const sum = passes.reduce((a, [, us]) => a + us, 0);
+  const residual = Math.max(0, s.totalFrameUs - sum);
+  const shown = passes.filter(([, us]) => us >= 100); // ≥0.1ms — hide noise
+  return (
+    <div className="mb-1">
+      <div className="mb-0.5 font-semibold text-foreground-muted">passes (µs)</div>
+      <ul className="grid grid-cols-2 gap-x-3 space-y-px">
+        {shown.map(([label, us]) => (
+          <li key={label} className="flex items-baseline justify-between gap-2">
+            <span className="text-foreground-muted">{label}</span>
+            <span className="tabular-nums text-foreground">{us}</span>
+          </li>
+        ))}
+        <li className="flex items-baseline justify-between gap-2">
+          <span className={residual > 5000 ? 'font-semibold text-red-400' : 'text-foreground-muted'}>
+            unattributed
+          </span>
+          <span className="tabular-nums text-foreground">{residual}</span>
+        </li>
+      </ul>
+    </div>
   );
 }
 
