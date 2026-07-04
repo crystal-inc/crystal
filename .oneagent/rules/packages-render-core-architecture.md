@@ -150,10 +150,12 @@ uniform-reach inflation is also resolved: `painted_outset_per_side` returns a pe
 margins apply only to LAYER BLUR (geometric shadows are Skia path filters — they need no
 scratch margin and paint direct-to-tile). What remains:
 
-- **Instance snapshots are zoom-flat (C.7), and nested instances aren't recursed.** Each
-  variant is snapshotted at device factor 1.0 (one snapshot pixel per variant local unit,
-  capped at `MAX_SNAPSHOT_PX` 2048) — the SAME blur-at-zoom tradeoff the PixiJS
-  renderer has; a zoom-stepped re-bake is deferred. Variants referenced by fewer than
+- **Instance snapshots re-bake at the EXACT settled scale (C.7 resolved); nested
+  instances aren't recursed.** A settled zoom re-bakes each referenced variant at the
+  settled `bake_scale` (the same anchor tiles bake at, floored at 1×, capped at
+  `MAX_SNAPSHOT_RESOLUTION` 4× and the 4096² texture cap), so a settled instance is
+  exactly as sharp as the tiles around it — mid-sweep frames blit the previous snapshot
+  stretched (transient softness, same as tiles). Variants referenced by fewer than
   `VARIANT_SNAPSHOT_MIN_INSTANCES` (3, counted scene-wide so the decision is
   camera-independent) skip snapshotting and paint inline. An instance whose variant
   itself contains instances is not recursively expanded in v1.

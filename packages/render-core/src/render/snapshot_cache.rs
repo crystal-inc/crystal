@@ -37,11 +37,6 @@ use std::collections::HashMap;
 
 use skia_safe::Image;
 
-// ZOOM_LADDER: the generated quantized zoom ladder shared with the TS shell's
-// LOD_LADDER (drift-guarded by the deltaLayoutV2 test). Used to band the snapshot
-// resolution so it's constant within a band (no mid-zoom re-bake).
-use crate::delta::generated_layout_v2::ZOOM_LADDER;
-
 /// Hard cap on a snapshot's device pixel dimension (Skia / the GPU clamp/fail
 /// above ~4096²). Ported from PixiJS `MAX_CACHE_TEXTURE_PX`. A padded effect box
 /// whose device size exceeds this in either axis falls back to the live filter.
@@ -51,53 +46,32 @@ pub const MAX_SNAPSHOT_TEXTURE_PX: f32 = 4096.0;
 /// enormous texture. Ported from PixiJS `MAX_CACHE_RESOLUTION`.
 pub const MAX_SNAPSHOT_RESOLUTION: f32 = 4.0;
 
-/// Snap a continuous scale to its `ZOOM_LADDER` band — the largest ladder value
-/// `<= scale`, clamped to the ladder ends. The Rust twin of TS `quantizeZoom`
-/// (`core/lod.ts`): idempotent within a band, so `band(band(x)) == band(x)`.
-/// Non-finite / non-positive input clamps to the smallest band.
-fn quantize_zoom(scale: f32) -> f32 {
-    let min = ZOOM_LADDER[0];
-    let max = ZOOM_LADDER[ZOOM_LADDER.len() - 1];
-    if !scale.is_finite() || scale <= 0.0 {
-        return min;
-    }
-    if scale <= min {
-        return min;
-    }
-    if scale >= max {
-        return max;
-    }
-    let mut step = min;
-    for &rung in ZOOM_LADDER.iter() {
-        if rung <= scale {
-            step = rung;
-        } else {
-            break;
-        }
-    }
-    step
-}
-
-/// The zoom-stepped snapshot resolution for a viewport `scale` × `dpr`. Ported
-/// faithfully from PixiJS `steppedCacheResolution`:
+/// The snapshot resolution for a viewport `scale` × `dpr`:
 ///   * invalid scale (0 / NaN / ∞) → the 1× step (a degenerate viewport never
 ///     demands a giant or zero-resolution texture);
-///   * below 1× the snapshot is already oversampled → floor at the 1× step;
-///   * at-or-above 1× the quantized `ZOOM_LADDER` band IS the step (constant
-///     within the band, so NO re-bake mid-zoom — only on a step crossing);
+///   * below 1× the snapshot is already oversampled → floor at the 1× step
+///     (a downscaled blit looks good; no re-bake churn on zoom-out);
+///   * at-or-above 1× the EXACT settled scale IS the step — the same anchor
+///     tiles bake at after a settle re-tile, so a settled instance is exactly
+///     as sharp as the tiles around it. The caller passes the DEBOUNCED
+///     `bake_scale` (which moves only on settle / the mid-sweep stretch cap),
+///     so a continuous zoom sweep still re-bakes nothing — the debounce lives
+///     in the INPUT, not in a ladder quantization here. (The old ladder band
+///     left an intra-band settle — zoom 1.5 on the [1,2) band — baked at 1.0
+///     and stretched 1.5×: visibly soft against pixel-exact tiles, snapping
+///     sharp only at a band crossing — the reported sharpness pulsing.)
 ///   * clamped to `MAX_SNAPSHOT_RESOLUTION`, then × dpr so the bake matches the
 ///     physical pixel grid.
 ///
 /// The returned value is the device factor a snapshot bakes at — the SAME number
 /// the entry stores as its `step` and the consumer compares against to detect a
-/// step crossing (re-bake trigger).
+/// step change (re-bake trigger).
 pub fn stepped_snapshot_step(scale: f32, dpr: f32) -> f32 {
     let dpr = if dpr > 0.0 { dpr } else { 1.0 };
     if !scale.is_finite() || scale <= 0.0 {
         return dpr; // 1× step × dpr
     }
-    let band = quantize_zoom(scale);
-    let step = if band < 1.0 { 1.0 } else { band };
+    let step = if scale < 1.0 { 1.0 } else { scale };
     step.min(MAX_SNAPSHOT_RESOLUTION) * dpr
 }
 
@@ -359,7 +333,7 @@ mod tests {
         (image, (w as usize) * (h as usize) * 4)
     }
 
-    // ── stepped_snapshot_step (ported steppedCacheResolution) ────────────────
+    // ── stepped_snapshot_step (exact settled scale; debounce lives in the input) ──
 
     #[test]
     fn step_below_one_floors_at_one_times_dpr() {
@@ -371,31 +345,33 @@ mod tests {
     }
 
     #[test]
-    fn step_at_or_above_one_uses_the_quantized_band() {
-        // At-or-above 1× the ZOOM_LADDER band is the step. The ladder is
-        // [0.1, 0.25, 0.5, 1, 2, 4, 8]; a scale of 1.4 bands to 1, 2.5 → 2, 5 → 4.
+    fn step_at_or_above_one_is_the_exact_scale() {
+        // At-or-above 1× the EXACT scale is the step — the same anchor tiles
+        // bake at after a settle re-tile, so a settled instance is exactly as
+        // sharp as the tiles around it (the old ladder band left an intra-band
+        // settle soft: 1.4 baked at 1.0 and stretched — the sharpness pulsing).
         assert_eq!(stepped_snapshot_step(1.0, 1.0), 1.0);
-        assert_eq!(stepped_snapshot_step(1.4, 1.0), 1.0);
-        assert_eq!(stepped_snapshot_step(2.5, 1.0), 2.0);
+        assert_eq!(stepped_snapshot_step(1.4, 1.0), 1.4);
+        assert_eq!(stepped_snapshot_step(2.5, 1.0), 2.5);
         assert_eq!(stepped_snapshot_step(5.0, 1.0), 4.0); // clamped at MAX_RES 4
-        assert_eq!(stepped_snapshot_step(9.0, 1.0), 4.0); // band 8 clamped to 4
+        assert_eq!(stepped_snapshot_step(9.0, 1.0), 4.0);
     }
 
     #[test]
     fn step_multiplies_by_dpr() {
-        // The band × dpr — a band-2 scale on a dpr-2 display bakes at 4.
-        assert_eq!(stepped_snapshot_step(2.5, 2.0), 4.0);
+        // The (capped) scale × dpr — 2.5 on a dpr-2 display bakes at 5.
+        assert_eq!(stepped_snapshot_step(2.5, 2.0), 5.0);
     }
 
     #[test]
-    fn step_is_constant_within_a_band_no_mid_zoom_rebake() {
-        // The KEY property (no re-bake mid-zoom): every scale in [1, 2) bands to
-        // the same step, so a zoom sweep within the band returns one constant value.
-        let a = stepped_snapshot_step(1.0, 1.0);
-        let b = stepped_snapshot_step(1.5, 1.0);
-        let c = stepped_snapshot_step(1.99, 1.0);
-        assert_eq!(a, b);
-        assert_eq!(b, c);
+    fn step_tracks_the_debounced_input_not_a_ladder() {
+        // The debounce is the CALLER's (bake_scale moves only on settle / the
+        // mid-sweep stretch cap) — the step itself tracks the input exactly, so
+        // two different settled scales give two different steps (a re-bake), and
+        // the SAME settled scale gives the same step (no churn).
+        assert_eq!(stepped_snapshot_step(1.5, 1.0), 1.5);
+        assert_ne!(stepped_snapshot_step(1.5, 1.0), stepped_snapshot_step(1.6, 1.0));
+        assert_eq!(stepped_snapshot_step(1.5, 1.0), stepped_snapshot_step(1.5, 1.0));
     }
 
     #[test]
