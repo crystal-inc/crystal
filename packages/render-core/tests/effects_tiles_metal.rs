@@ -1026,3 +1026,85 @@ fn mid_sweep_shadow_extent_stays_bounded_under_partial_frames() {
         worst.0
     );
 }
+
+/// ZOOM-END DOUBLE-COMPOSITE (backlog 17 — the user's "shadow enlarges for a
+/// split second WHEN I STOP zooming"). On the settle re-tile frame the compose
+/// draws the RETAINED generation (the outgoing band snapshot) AND the live
+/// STALE-factor tiles of that same generation — identical content, drawn
+/// twice. Opaque bodies hide it (top draw wins), but SEMI-TRANSPARENT effect
+/// pixels (shadow tails, blur halos, AA edges) composite twice and DARKEN —
+/// a one-frame "shadow got bigger/stronger" flash at zoom end. This pins the
+/// deep-shadow pixel on the first post-re-tile frame against the settled
+/// value: they must match within rounding.
+#[test]
+fn zoom_end_retile_frame_does_not_double_composite_the_shadow() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("zoom_end_double: no system-default Metal device — skipping");
+        return;
+    };
+    let dpr = 2.0f32;
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.set_background(0x1E1E1E, 0x444444, 0);
+
+    // DENSE field (the browser repro ran on effects-2k): 480 shadowed leaves —
+    // the post-stop drain spans MULTIPLE frames, so an edge tile keeps showing
+    // the retained+stale sandwich for a while (the spiral re-bakes center
+    // first). Probe the deep shadow of the leaf at world (200, 80) — near the
+    // edge of the s=1.9 visible rect.
+    state.apply_deltas(&many_shadowed_leaves(480));
+
+    let clock = InstantClock { start: Instant::now() };
+    let probe = |state: &mut RenderState, s: f32| -> (u8, u8, u8) {
+        // Leaf id 38 at world (200, 80), 30×30 → bottom edge 110; deep shadow
+        // ~5 world below at (215, 115).
+        let x = ((215.0 + 40.0) * s * dpr) as i32;
+        let y = ((115.0 + 40.0) * s * dpr) as i32;
+        let p = state.sample_pixels(x, y, 1, 1);
+        (p[0], p[1], p[2])
+    };
+
+    // Ground truth: fully settled at 1.9.
+    for _ in 0..10 {
+        state.set_viewport(40.0, 40.0, 1.9, SURFACE as f32, SURFACE as f32, dpr);
+        state.render(1000.0, &clock);
+    }
+    let settled = probe(&mut state, 1.9);
+
+    // Restart from a settle at 0.6, live-sweep up to 1.9 (12 ms budgets), and
+    // capture the FIRST frame after the settle re-tile fires at rest.
+    for _ in 0..10 {
+        state.set_viewport(40.0, 40.0, 0.6, SURFACE as f32, SURFACE as f32, dpr);
+        state.render(1000.0, &clock);
+    }
+    let mut s = 0.6f32;
+    while s < 1.9 {
+        s += 0.09;
+        state.set_viewport(40.0, 40.0, s.min(1.9), SURFACE as f32, SURFACE as f32, dpr);
+        state.render(12.0, &clock);
+    }
+    // Zoom STOPS: render single frames at the final scale and probe EVERY one
+    // until the drain completes — no post-re-tile frame may double-darken.
+    let mut worst_delta = 0i32;
+    for _ in 0..12 {
+        state.set_viewport(40.0, 40.0, 1.9, SURFACE as f32, SURFACE as f32, dpr);
+        state.render(12.0, &clock);
+        let now = probe(&mut state, 1.9);
+        let delta = (settled.0 as i32 - now.0 as i32)
+            .max(settled.1 as i32 - now.1 as i32)
+            .max(settled.2 as i32 - now.2 as i32);
+        worst_delta = worst_delta.max(delta);
+    }
+    assert!(
+        worst_delta <= 6,
+        "a post-zoom-end frame DARKENED the deep-shadow pixel by {worst_delta}/255 vs the \
+         settled value {settled:?} — the retained generation and the stale-factor tiles \
+         composited the same semi-transparent shadow twice (the reported zoom-end flash)"
+    );
+}

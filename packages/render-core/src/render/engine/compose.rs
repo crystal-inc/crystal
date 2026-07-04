@@ -372,11 +372,13 @@ fn blit_visible(state: &mut RenderState) {
     // Split the borrow: the screen canvas + each tile surface are distinct
     // Surfaces, both living in `state` (different fields → no alias). The
     // background state is read here too (a Copy struct, distinct field).
+    let bake_scale = state.bake_scale;
     let RenderState {
         screen,
         textures,
         background,
         retained_prev,
+        bake_factors,
         ..
     } = &mut *state;
     let canvas = screen.canvas();
@@ -399,11 +401,48 @@ fn blit_visible(state: &mut RenderState) {
     // per-frame coverage-drain (frame.rs) drops each once a current-factor tile covers
     // its region.
     for (tile, rt) in retained_prev.iter() {
+        // ZOOM-END DOUBLE-COMPOSITE GUARD (backlog 17 — the one-frame "shadow got
+        // stronger" flash when a zoom stops). The retained entry is a snapshot OF
+        // the live tile taken at the settle bump; until that tile re-bakes at the
+        // new factor the live pool still holds the SAME pixels and the staged loop
+        // below draws them at the SAME projection — drawing the retained copy too
+        // composites every SEMI-TRANSPARENT pixel (shadow tails, blur halos, AA
+        // edges) twice. Skip while the identical live copy exists; once the live
+        // tile re-bakes (factor flips to current), the retained copy becomes the
+        // only old-content source for the uncovered periphery and draws again.
+        if textures.contains(*tile)
+            && bake_factors
+                .get(tile)
+                .is_some_and(|&bf| (bf - rt.factor).abs() <= 1e-3)
+        {
+            continue;
+        }
         let dest = tile_device_rect(*tile, rt.factor, &vp);
         if dest.right <= 0.0 || dest.bottom <= 0.0 || dest.left >= screen_w || dest.top >= screen_h {
             continue;
         }
+        // SHARPENING-FRONTIER GUARD (same flash, second half): while the drain is
+        // in flight a retained tile is only PARTIALLY covered by fresh
+        // current-factor tiles — its covered part would composite under the fresh
+        // content (old shadow + new shadow = double darkening along the moving
+        // frontier). Clip the covered sub-rects OUT of the retained draw: each
+        // screen region then shows exactly ONE source (fresh where baked, retained
+        // where not — the cc coverage-iterator rule, applied at draw time).
+        canvas.save();
+        let world = crate::tiles::grid::tile_baked_world_rect(*tile, rt.factor);
+        let current_bake_factor = bake_scale * vp.dpr;
+        for t in crate::tiles::grid::world_to_tiles(&world, bake_scale, vp.dpr).tiles() {
+            let covered = textures.contains(t)
+                && bake_factors
+                    .get(&t)
+                    .is_some_and(|&bf| (bf - current_bake_factor).abs() <= 1e-3);
+            if covered {
+                let cover_dest = tile_device_rect(t, current_bake_factor, &vp);
+                canvas.clip_rect(cover_dest, skia_safe::ClipOp::Difference, false);
+            }
+        }
         canvas.draw_image_rect_with_sampling_options(&rt.image, None, dest, sampling, &Paint::default());
+        canvas.restore();
     }
 
     for (tile, bf) in staged {
