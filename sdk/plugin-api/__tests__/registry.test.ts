@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { COMPAT_REGISTRY, assertRegistryTotal, supportFor } from '../src/registry';
+import { COMPAT_REGISTRY, assertRegistryTotal, supportFor, type CompatEntry } from '../src/registry';
 import { HOST_IDS } from '../src/host';
 
 describe('compat registry (SSOT)', () => {
@@ -27,5 +27,27 @@ describe('compat registry (SSOT)', () => {
 
   it('degrade-catches boolean ops as host-specific on glaze', () => {
     expect(supportFor('node.booleanOp', 'glaze')).toBe('degrade');
+  });
+
+  it('rejects a Core entry that is not "map" on every host', () => {
+    const bad: CompatEntry[] = [
+      { method: 'node.create', tier: 'core', async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'degrade' } },
+    ];
+    expect(() => assertRegistryTotal(bad)).toThrow();
+  });
+
+  it('rejects a duplicate method', () => {
+    const bad: CompatEntry[] = [
+      { method: 'node.create', tier: 'core', async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
+      { method: 'node.create', tier: 'core', async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
+    ];
+    expect(() => assertRegistryTotal(bad)).toThrow();
+  });
+
+  it('rejects an entry missing a host key', () => {
+    const bad = [
+      { method: 'node.create', tier: 'core', async: false, hosts: { figma: 'map', glaze: 'map' } } as CompatEntry,
+    ];
+    expect(() => assertRegistryTotal(bad)).toThrow();
   });
 });
