@@ -67,6 +67,13 @@ function isReBaselineNode(graph: SceneGraphLike, id: string): boolean {
   return false;
 }
 
+/** Ink pad (local units) around a text node's extent-derived box: italic slant,
+ *  side-bearings, and tall diacritics reach a couple px past the LINE extents
+ *  (Chromium's ink-overflow vs layout-overflow distinction) — the attribution
+ *  box must cover the painted ink, and text is re-baseline-classified anyway,
+ *  so the modest over-inclusion is safe. */
+const GLYPH_INK_PAD = 2;
+
 export interface ProjectNodeBoxesOptions {
   /**
    * Painted text extent (local units) for a TEXT node, read from the live
@@ -105,19 +112,21 @@ export function projectNodeBoxes(
     // classifier's own TEXT_KIND dispatch, not per-type render behavior.)
     let overflowW = 0;
     let overflowH = 0;
+    let inkPad = 0;
     if (node.type === 'text' && opts?.textExtent && node.components.transform.rotation === 0) {
       const ext = opts.textExtent(node.id);
       if (ext) {
         overflowW = Math.max(0, ext.width - node.components.transform.width);
         overflowH = Math.max(0, ext.height - node.components.transform.height);
+        inkPad = GLYPH_INK_PAD;
       }
     }
 
     // world → CSS screen → device pixels.
-    const sx = (wb.x * scale + vx) * dpr;
-    const sy = (wb.y * scale + vy) * dpr;
-    const sw = (wb.width + overflowW) * scale * dpr;
-    const sh = (wb.height + overflowH) * scale * dpr;
+    const sx = (wb.x - inkPad) * scale * dpr + vx * dpr;
+    const sy = (wb.y - inkPad) * scale * dpr + vy * dpr;
+    const sw = (wb.width + overflowW + 2 * inkPad) * scale * dpr;
+    const sh = (wb.height + overflowH + 2 * inkPad) * scale * dpr;
 
     // Cull boxes fully off-frame — they can't overlap any divergent window.
     if (sx + sw < 0 || sy + sh < 0 || sx > deviceWidth || sy > deviceHeight) continue;

@@ -43,6 +43,15 @@ pub const MAX_TEXT_LAYOUTS_PER_FRAME: u32 = 64;
 /// drain would never converge (perpetual Partial, text never appearing).
 pub(super) const MIN_TEXT_LAYOUT_PROGRESS: u32 = 8;
 
+/// BLOK 3b(i) — COST-AWARE bound on the min-progress guarantee. Min-progress is
+/// a CONVERGENCE guarantee, not a license to spend unbounded time: eight
+/// pathological nodes (10k+ glyphs each) would otherwise eat several frames'
+/// worth of wall clock inside one frame. Past this many ms BEYOND the deadline
+/// the loop yields even under the 8-node floor — at least ONE node lays out per
+/// frame regardless (the pre-check runs before each job, so job #1 always
+/// runs), which keeps the drain converging, just spread over more frames.
+pub(super) const MIN_PROGRESS_HARD_EXTRA_MS: f64 = 24.0;
+
 pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_ms: impl Fn() -> f64) {
     // O(1) SHORT-CIRCUIT: no text nodes → nothing to lay out. Drop any lingering
     // cache (equivalent to the `retain` against an empty live set below) and skip
@@ -180,6 +189,8 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
         if over_budget
             || laid_out_this_frame >= MAX_TEXT_LAYOUTS_PER_FRAME
             || (laid_out_this_frame >= MIN_TEXT_LAYOUT_PROGRESS && now_ms() >= deadline_ms)
+            || (laid_out_this_frame >= 1
+                && now_ms() >= deadline_ms + MIN_PROGRESS_HARD_EXTRA_MS)
         {
             over_budget = true;
             state.deferred_text_ids.insert(id);
