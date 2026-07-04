@@ -43,7 +43,7 @@ use render_core::delta::generated_layout_v2::{
     EFFECT_BLUR, OP_UPSERT, PAINT_SOLID, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
-use render_core::render::{Clock, RenderState, Viewport, MAX_TILE_BAKES_PER_FRAME};
+use render_core::render::{Clock, FrameType, RenderState, Viewport, MAX_TILE_BAKES_PER_FRAME};
 
 /// Offscreen surface size (device px). Large enough to hold all the test leaves at
 /// the origin so they're all visible (the bake gate is visible-only).
@@ -691,17 +691,16 @@ fn giant_sigma_blur_is_capped_to_the_margin_instead_of_seaming() {
     );
 }
 
-/// SETTLED HIGH-ZOOM CORRECTNESS (backlog 17 — the zoom effect-flicker report's
-/// deeper find). The browser probe showed: after a zoom SWEEP past the
-/// stretch-cap re-tile (1.0 → 2.1, dpr 2) the TRULY SETTLED frame paints wrong
-/// pixels on an effects scene — a uniform wrong color across rect interiors —
-/// while every gate stops at scale ≤ 2.0. The tile cache is SHARED by every
-/// node kind, so this pins the whole pipeline at the source, not effects:
-/// after the sweep + full settle, a rect's interior must be its fill color and
-/// the grid gap must stay background, and a SECOND settled read must be
-/// identical (deterministic settled state).
+/// SETTLED HIGH-ZOOM CORRECTNESS (backlog 17). No prior gate covered scale > 2
+/// (corpus max zoom-1x, mid-gesture sweep ≤ 2.0) — this pins it at the source:
+/// after a zoom sweep past the stretch-cap re-tile (1.0 → 2.1, dpr 2) and a
+/// full settle, a rect's interior is its fill color, the grid gap stays
+/// background, and a second settled read is identical (deterministic).
+/// HISTORY: the first version went red on its OWN math twice — `Viewport.tx`
+/// is WORLD-space pan ((world+tx)·factor), not the TS shell's CSS convention
+/// (the shell converts via pushCamera's x/scale), and `set_background` takes
+/// 0xRRGGBB (no alpha byte). The renderer was correct both times.
 #[test]
-#[ignore = "backlog 17 - KNOWN-RED repro (settled high-zoom tile-cache corruption); run via cargo test --features metal -- --ignored settled_frame_after. Root-cause lead: the gap pixel's green maps to world ~292 of the OLD bake space (factor 2) - an old-factor tile texture displayed under the new-factor key without a re-bake. Un-ignore with the fix."]
 fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
     let Some((ctx, screen)) = make_metal() else {
         eprintln!("settled_high_zoom: no system-default Metal device — skipping");
@@ -717,7 +716,7 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
-    state.set_background(0x1E1E1EFF, 0x444444FF, 0);
+    state.set_background(0x1E1E1E, 0x444444, 0);
 
     // effects-2k-like: a 3×3 grid of GREEN shadowed rects (pitch 140, size 100).
     let mut buf = bulk_header(9);
@@ -762,10 +761,13 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
         state.render(1000.0, &clock);
     }
 
-    // Screen positions (CSS = world·s + 40; device = CSS·dpr).
+    // Screen positions — RUST convention: `Viewport.tx` is WORLD-space pan,
+    // screen_device = (world + tx) · factor (see viewport.rs). The first
+    // version of this test mixed in the TS shell's CSS convention
+    // (world·s + tx) and went red on its own math, not on the renderer.
     let s = 2.1f32;
     let at = |wx: f32, wy: f32| -> (i32, i32) {
-        (((wx * s + 40.0) * dpr) as i32, ((wy * s + 40.0) * dpr) as i32)
+        (((wx + 40.0) * s * dpr) as i32, ((wy + 40.0) * s * dpr) as i32)
     };
     let read = |state: &mut RenderState, wx: f32, wy: f32| -> (u8, u8, u8) {
         let (x, y) = at(wx, wy);
@@ -773,8 +775,25 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
         (p[0], p[1], p[2])
     };
 
-    // Rect 1 interior (world 50,50) must be GREEN; the gap mid-point (120,50)
-    // must be near the page background (shadow reach 16 world ends well before).
+    // DIAG: horizontal green-run scan at world y=50 (device row) — actual edges
+    // vs expected (rect0 world 0..100 → device 80..500; rect1 140..240 → 668..1088).
+    {
+        let (_, y_dev) = at(50.0, 50.0);
+        let mut runs: Vec<(i32, i32)> = Vec::new();
+        let mut start: Option<i32> = None;
+        for x in 0..1024i32 {
+            let p = state.sample_pixels(x, y_dev, 1, 1);
+            if p.len() < 3 { continue; }
+            let is_green = p[1] > 150 && p[0] < 100;
+            match (is_green, start) {
+                (true, None) => start = Some(x),
+                (false, Some(s0)) => { runs.push((s0, x)); start = None; }
+                _ => {}
+            }
+        }
+        if let Some(s0) = start { runs.push((s0, 1024)); }
+        eprintln!("DIAG green runs at y_dev={y_dev}: {runs:?} (expected [168..588], [756..1176])");
+    }
     let control = read(&mut state, 50.0, 50.0);
     let gap = read(&mut state, 120.0, 50.0);
     assert!(
@@ -798,5 +817,212 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
         (control, gap),
         (control2, gap2),
         "two reads of the SAME settled state disagree — nondeterministic settled frame"
+    );
+}
+
+/// MID-SWEEP TRANSIENT SHADOW BOUND (backlog 17 — the reported ms-flicker:
+/// "drop shadow briefly ENLARGES while zooming"). During a live sweep the
+/// screen mixes fast-mode re-baked tiles (no shadows — a DIP is expected and
+/// allowed) with stale-stretched and retained-generation blits. What must
+/// NEVER happen is the shadow reading LARGER than its painted reach: per
+/// frame, the measured extent below the rect (same column scan as the settled
+/// test) must stay ≤ offset + 3σ + margin, at EVERY step of the sweep.
+#[test]
+fn mid_sweep_shadow_extent_never_exceeds_the_painted_reach() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("mid_sweep_shadow: no system-default Metal device — skipping");
+        return;
+    };
+    let dpr = 2.0f32;
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.set_background(0x1E1E1E, 0x444444, 0);
+
+    let mut buf = bulk_header(9);
+    let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
+    for i in 0..9u32 {
+        let mut sec = fills_section(0x00FF00FF);
+        sec.extend_from_slice(&effects_section_kind(EFFECT_DROP_SHADOW, 0x000000AA, (0.0, 4.0), 8.0, 0.0));
+        write_upsert(
+            &mut buf,
+            &core_bytes(i + 1, 0, KIND_RECT, ((i % 3) * 140) as f32, ((i / 3) * 140) as f32, 100.0, 100.0, mask),
+            &sec,
+        );
+    }
+    state.apply_deltas(&buf);
+
+    let clock = InstantClock { start: Instant::now() };
+    for _ in 0..6 {
+        state.set_viewport(40.0, 40.0, 1.0, SURFACE as f32, SURFACE as f32, dpr);
+        state.render(1000.0, &clock);
+    }
+
+    // Sweep up past the stretch cap and back down — measuring EVERY frame.
+    let mut steps: Vec<f32> = Vec::new();
+    let mut s = 1.0f32;
+    while s < 2.1 {
+        s += 0.11;
+        steps.push(s.min(2.1));
+    }
+    let mut down = s;
+    while down > 0.8 {
+        down -= 0.11;
+        steps.push(down.max(0.8));
+    }
+
+    // Expected painted reach below the bottom edge: offset 4 + 3σ (σ = r/2 = 4)
+    // = 16 world px, plus a generous AA/threshold margin.
+    const MAX_EXTENT_WORLD: f32 = 22.0;
+    let mut worst: (f32, f32) = (0.0, 0.0); // (scale, extent)
+    for &sv in &steps {
+        state.set_viewport(40.0, 40.0, sv, SURFACE as f32, SURFACE as f32, dpr);
+        state.render(1000.0, &clock);
+        // Column scan below rect 1's bottom edge (world x=50, y=100..135).
+        let x_dev = ((50.0 + 40.0) * sv * dpr) as i32;
+        let bottom_dev = ((100.0 + 40.0) * sv * dpr) as i32;
+        let max_scan = (35.0 * sv * dpr) as i32;
+        let mut last = -1i32;
+        for d in 2..max_scan {
+            let p = state.sample_pixels(x_dev, bottom_dev + d, 1, 1);
+            if p.len() < 3 {
+                continue;
+            }
+            let delta = (p[0] as i32 - 0x1E).abs() + (p[1] as i32 - 0x1E).abs() + (p[2] as i32 - 0x1E).abs();
+            if delta > 120 {
+                break; // next row's rect body
+            }
+            if delta > 12 {
+                last = d;
+            }
+        }
+        let extent_world = if last > 0 { last as f32 / (sv * dpr) } else { 0.0 };
+        if extent_world > worst.1 {
+            worst = (sv, extent_world);
+        }
+    }
+    assert!(
+        worst.1 <= MAX_EXTENT_WORLD,
+        "mid-sweep shadow extent exceeded its painted reach: {:.1} world px at scale {:.2} \
+         (allowed ≤ {MAX_EXTENT_WORLD}) — the reported transient shadow-enlargement flicker",
+        worst.1,
+        worst.0
+    );
+}
+
+/// MID-SWEEP TRANSIENT BOUND UNDER TIMESLICING (backlog 17, part 2). The
+/// full-budget variant above renders every sweep frame to Full — but the
+/// browser runs ~12 ms budgets, so mid-sweep frames are PARTIAL mixes of
+/// fast-mode re-bakes, stale-stretched blits, and the retained generation.
+/// Scene: a dense shadowed-leaf field (real bake load, forces Partial) with
+/// the probe rect in a CLEAR POCKET so the column scan reads only ITS shadow.
+/// Same invariant: measured extent below the probe rect must never exceed the
+/// painted reach, on ANY partial frame of the sweep.
+#[test]
+fn mid_sweep_shadow_extent_stays_bounded_under_partial_frames() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("mid_sweep_partial: no system-default Metal device — skipping");
+        return;
+    };
+    let dpr = 2.0f32;
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.set_background(0x1E1E1E, 0x444444, 0);
+
+    // Dense field: 480 small shadowed leaves (16 cols × 30 rows, pitch 40) —
+    // covers world 0..640 × 0..1200. Then CARVE a clear pocket by placing the
+    // GREEN probe rect far right of the field (world x 800..900) with nothing
+    // below or beside it for 100+ world px.
+    let mut buf = many_shadowed_leaves(480);
+    // Rebuild the header count to 481 and append the probe rect.
+    let probe_id = 481u32;
+    {
+        // many_shadowed_leaves wrote its own count header — patch it.
+        let count_off = DELTA_MAGIC_BYTES.len() + 2;
+        buf[count_off..count_off + 4].copy_from_slice(&481u32.to_le_bytes());
+    }
+    let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
+    let mut sec = fills_section(0x00FF00FF);
+    sec.extend_from_slice(&effects_section_kind(EFFECT_DROP_SHADOW, 0x000000AA, (0.0, 4.0), 8.0, 0.0));
+    write_upsert(
+        &mut buf,
+        &core_bytes(probe_id, 0, KIND_RECT, 800.0, 100.0, 100.0, 100.0, mask),
+        &sec,
+    );
+    state.apply_deltas(&buf);
+
+    let clock = InstantClock { start: Instant::now() };
+    // Settle at 1.0 with a REAL budget (drain over several frames).
+    for _ in 0..30 {
+        state.set_viewport(-500.0, 40.0, 1.0, SURFACE as f32, SURFACE as f32, dpr);
+        state.render(12.0, &clock);
+    }
+
+    // Sweep with the REAL 12 ms budget — partial frames galore.
+    let mut steps: Vec<f32> = Vec::new();
+    let mut s = 1.0f32;
+    while s < 2.1 {
+        s += 0.11;
+        steps.push(s.min(2.1));
+    }
+    let mut down = s;
+    while down > 0.8 {
+        down -= 0.11;
+        steps.push(down.max(0.8));
+    }
+
+    const MAX_EXTENT_WORLD: f32 = 22.0;
+    let mut worst: (f32, f32) = (0.0, 0.0);
+    let mut partial_frames = 0u32;
+    for &sv in &steps {
+        // Keep the probe rect's center on screen: pan so world 850 → CSS ~300.
+        let tx = 300.0 / sv - 850.0;
+        state.set_viewport(tx, 40.0, sv, SURFACE as f32, SURFACE as f32, dpr);
+        if matches!(state.render(2.0, &clock), FrameType::Partial) {
+            partial_frames += 1;
+        }
+        let x_dev = ((850.0 + tx) * sv * dpr) as i32;
+        let bottom_dev = ((200.0 + 40.0) * sv * dpr) as i32;
+        let max_scan = (60.0 * sv * dpr) as i32;
+        let mut last = -1i32;
+        for d in 2..max_scan {
+            let p = state.sample_pixels(x_dev, bottom_dev + d, 1, 1);
+            if p.len() < 3 {
+                continue;
+            }
+            let delta = (p[0] as i32 - 0x1E).abs() + (p[1] as i32 - 0x1E).abs() + (p[2] as i32 - 0x1E).abs();
+            if delta > 12 {
+                last = d;
+            }
+        }
+        let extent_world = if last > 0 { last as f32 / (sv * dpr) } else { 0.0 };
+        if extent_world > worst.1 {
+            worst = (sv, extent_world);
+        }
+    }
+    // The sweep must actually exercise TIMESLICED frames, or the bound is
+    // asserted against a vacuous (always-Full) run.
+    assert!(
+        partial_frames >= 3,
+        "the sweep never went Partial ({partial_frames} frames) — tighten the budget or \
+         densify the scene so the invariant is tested against real timesliced mixes"
+    );
+    assert!(
+        worst.1 <= MAX_EXTENT_WORLD,
+        "PARTIAL-frame sweep: shadow extent exceeded its painted reach: {:.1} world px at \
+         scale {:.2} (allowed ≤ {MAX_EXTENT_WORLD}) — the reported transient enlargement",
+        worst.1,
+        worst.0
     );
 }
