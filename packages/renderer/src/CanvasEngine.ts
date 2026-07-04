@@ -394,6 +394,14 @@ export class CanvasEngine {
     this.wake();
   }
 
+  /** Look up a registered plugin by name — same registry `EngineContext.getPlugin`
+   *  reads; exposed publicly for harness/diagnostic consumers that hold the
+   *  engine but not a plugin context (e.g. the SSIM harness reading live text
+   *  layouts off `nodeSync`). */
+  public getPlugin<T>(name: string): T | undefined {
+    return this.plugins.get(name) as T | undefined;
+  }
+
   /**
    * VERIFICATION-ONLY (Task 9c.1 shadow-SSIM harness). Force a synchronous full
    * render of the current scene, then extract the painted stage as a tightly-
