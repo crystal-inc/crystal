@@ -157,10 +157,12 @@ scratch margin and paint direct-to-tile). What remains:
   `VARIANT_SNAPSHOT_MIN_INSTANCES` (3, counted scene-wide so the decision is
   camera-independent) skip snapshotting and paint inline. An instance whose variant
   itself contains instances is not recursively expanded in v1.
-- **On-render-thread image decode (C.5).** Referenced assets are decoded in the `render()`
-  pre-pass on the render thread at first paint, not off-thread; off-thread decode is a
-  phase-8 optimization. Texture eviction is the LRU pool's byte-budget policy — there is
-  no separate asset-cache eviction.
+- **On-render-thread image decode (C.5) — resolved on the WEB path, remains on the
+  encoded fallback.** The TS shell decodes assets OFF the render thread
+  (`createImageBitmap` → `register_asset_rgba`, raw RGBA — `decodeUs` ≈ 0 in the core).
+  Only the encoded `register_asset` fallback (an older handle / a test stub / the native
+  example) still decodes in the `render()` pre-pass at first paint. Texture eviction is
+  the LRU pool's byte-budget policy — there is no separate asset-cache eviction.
 - **`backgroundBlur` IS painted (C.6 landed).** The backdrop pass (`render/effects/
   backdrop.rs` + `blit_backdrop` in `engine/compose.rs`) is implemented as a separate
   screen-space pass over the flat backdrop-node bucket (design:
