@@ -170,8 +170,6 @@ scratch margin and paint direct-to-tile). What remains:
   walk never sees `Normal` on a container — the force-normal-isolation case is correct in
   the dispatch but currently unreachable. Surfacing it needs a wire model change (a
   separate "isolate" flag); deferred.
-- Tile ranges for incremental deltas are derived at the LIVE viewport scale; a delta
-  landing MID-ZOOM mixes spaces until the settle re-tile (same caveat as the stale blit).
 
 ## Dependencies
 
