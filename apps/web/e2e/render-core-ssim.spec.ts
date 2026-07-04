@@ -88,45 +88,33 @@ async function openHarness(page: Page): Promise<void> {
  * can't rot). The findings below are flagged as must-fix follow-ups, not silently
  * accepted forever — see the agent report.
  *
- * Classifications (all proven `bestShift = 0,0`, i.e. NOT a positional/shift bug):
- *   - instances-1k[zoom-1x]   — instance-snapshot zoom-flat (render-core C.7: each
- *     variant is snapshotted at device factor 1.0, so a zoomed instance edge is
- *     softer than PixiJS's crisp re-render). Re-baseline, mis-attributed (the soft
- *     edge falls in a gap not hugging the projected instance AABB).
- *   - mixed-1k[zoom-1x]       — a dense grid where a 45° red→blue linear-gradient
- *     rect's color-interpolation divergence + a suspected stale capture band
- *     (rc≈0,0,0 vs page-bg 30,30,30 over a wide horizontal strip — the harness's
- *     known top/seam stale-read family) lands on windows attributed to the adjacent
- *     SOLID rect (gradient is sparse in the grid). MUST-FIX: confirm the black band
- *     is capture-stale vs a render-core tile-bg fill gap.
- *   - real-file[zoom-1x]      — auto-layout cards: frame-attributed regions sitting
- *     over gradient/image/text content (all re-baseline) but the divergent window
- *     straddles the frame box → frame kind wins. Re-baseline mis-attribution.
- *   - parity-surface[zoom-1x], parity-surface[fit] — the broadened B#4 band
- *     (radial/angular/diamond gradients + image): a single empty-kinds gradient/
- *     image edge fringe. Re-baseline (gradient/image authority).
- *
- * None is a proven render-core-WORSE-than-PixiJS solid-geometry bug; all are
- * gradient/instance/text/image re-baseline divergences the windowed attribution
- * assigns to an adjacent parity box at the dense zoom-1x cameras.
+ * The baseline is EMPTY: every scene × camera passes the parity gate. History of
+ * entries removed as their roots were fixed (each caught by the hygiene rule):
+ *   - instances-1k[zoom-1x] — REMOVED 2026-07-03: audit phase-B fixes
+ *     (effective_drawables counting Image/Instance as drawables, B#3).
+ *   - parity-surface[zoom-1x] / parity-surface[fit] / text-5k[zoom-1x] — REMOVED
+ *     2026-07-04: the must-fix regions were CONTAINER-LABEL bands (chrome text with
+ *     no node AABB → kinds:[] → escalated, roaming between classifications). Root
+ *     fixes: render-core labels bottom-anchor exactly like the shared layout pass
+ *     (CONTAINER_LABEL_GAP_PX + font-descent correction), and the harness
+ *     attributes label boxes via projectLabelBoxes (kind 'text', re-baseline).
+ *   - mixed-1k[zoom-1x] — REMOVED 2026-07-04: the divergence was a PRODUCTION
+ *     PixiJS bug, not render-core (render-core was CORRECT): NodeSyncRenderer's
+ *     bulk syncTree parented a SECTION's children under the section's PARENT
+ *     container (sections expose no childContainer), rendering their LOCAL coords
+ *     as WORLD coords — the mixed-1k showcase-section child painted at (120,40)
+ *     instead of (680,3580). Fixed in NodeSyncRenderer (fallback to the section
+ *     shape's OWN container, matching `expectedParentContainer`) + pinned by a
+ *     unit test. mssim went 0.9973 → 1.0 (pixel-parity).
+ *   - real-file[zoom-1x] — REMOVED 2026-07-04: six frame-attributed regions were
+ *     TEXT-OVERFLOW glyphs (fixed 40px-high title box, three laid-out lines,
+ *     truncation 'none' → glyphs paint past the transform box; both engines paint
+ *     them, rasterizers differ by ~2px — re-baseline class). The projected text
+ *     box now covers the painted extent (projectNodeBoxes textExtent option, fed
+ *     from the live PixiJS layout), so overflow diffs attribute to the text node
+ *     instead of the surrounding frame.
  */
-const KNOWN_DIVERGENCES = new Set<string>([
-  // 'instances-1k[zoom-1x]' — REMOVED 2026-07-03: the audit phase-B fixes
-  // (effective_drawables counting Image/Instance as drawables, B#3) brought the
-  // scene under the parity gate; the baseline-hygiene rule caught it PASSING.
-  'mixed-1k[zoom-1x]',
-  'real-file[zoom-1x]',
-  // 'parity-surface[zoom-1x]' / 'parity-surface[fit]' / 'text-5k[zoom-1x]' —
-  // REMOVED 2026-07-04: their must-fix regions were CONTAINER-LABEL bands all
-  // along (chrome text with no node AABB → kinds:[] → escalated; the regions
-  // ROAMED between classifications whenever surrounding pixels shifted). Two
-  // root fixes landed: render-core labels now anchor exactly like the shared
-  // layout pass (bottom-anchored at CONTAINER_LABEL_GAP_PX with font-descent
-  // correction — they sat ~4px off), and the harness attributes label boxes
-  // via projectLabelBoxes (kind 'text', re-baseline class — glyph-rasterizer
-  // differences are sign-off, not parity). The baseline-hygiene rule caught
-  // all three PASSING.
-]);
+const KNOWN_DIVERGENCES = new Set<string>([]);
 
 const rowKey = (r: ScorecardRow): string => `${r.sceneId}[${r.camera}]`;
 

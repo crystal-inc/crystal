@@ -26,7 +26,7 @@ import { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { CanvasStateProvider } from '@repo/renderer';
-import { CanvasEngine, type RenderCoreCanvasEngine } from '@repo/renderer';
+import { CanvasEngine, type NodeSyncRenderer, type RenderCoreCanvasEngine } from '@repo/renderer';
 import { computeSsim } from '@repo/renderer/render-core/ssim';
 import {
   attributeDivergence,
@@ -99,6 +99,8 @@ interface ShadowGlobal {
   runScene?: (sceneId: string) => Promise<ScorecardRow[]>;
   /** Debug probe — capture both buffers raw and report luma stats (diagnostics). */
   debugCapture?: () => Record<string, unknown>;
+  /** Diagnostic — the two diffOne-path captures as PNG data URLs (eyeball the scored buffers). */
+  debugCaptureRaw?: () => { rc: string | null; px: string | null };
   /**
    * Diagnostic — at the CURRENT viewport, capture both frames and report per-region
    * mean RGB for each renderer + whether shifting render-core by ±1px improves SSIM
@@ -405,17 +407,32 @@ export function ShadowSsimSpikeScreen() {
       }
       const ssim = computeSsim(rc, px, { windowSize: SSIM_WINDOW });
 
+      // Painted text extents off the LIVE PixiJS layout — a fixed text box with
+      // visible overflow paints glyphs past its transform box, and the
+      // attribution box must cover them (see ProjectNodeBoxesOptions.textExtent).
+      const textExtent = (nodeId: string): { width: number; height: number } | null => {
+        const shape = pixiEngine?.getPlugin<NodeSyncRenderer>('nodeSync')?.getShape(nodeId);
+        const snap = (
+          shape as { getLayoutSnapshot?: () => { layout: { inlineSize: number; blockSize: number } } | null } | undefined
+        )?.getLayoutSnapshot?.();
+        if (!snap) return null;
+        return { width: snap.layout.inlineSize, height: snap.layout.blockSize };
+      };
       // Project node AABBs into the captured device-pixel space for attribution.
       const boxes = activeGraph
         ? [
-            ...projectNodeBoxes(activeGraph, {
-              x: cam.x,
-              y: cam.y,
-              scale: cam.scale,
-              dpr,
-              deviceWidth: rc.width,
-              deviceHeight: rc.height,
-            }),
+            ...projectNodeBoxes(
+              activeGraph,
+              {
+                x: cam.x,
+                y: cam.y,
+                scale: cam.scale,
+                dpr,
+                deviceWidth: rc.width,
+                deviceHeight: rc.height,
+              },
+              { textExtent },
+            ),
             // Container LABELS are chrome (no node AABB) — without their own
             // boxes a label's glyph-rasterizer diff attributes to kinds:[] and
             // roams between re-baseline and must-fix (see projectLabelBoxes).
@@ -491,7 +508,7 @@ export function ShadowSsimSpikeScreen() {
         const row = diffOne(entry.name, sceneId, cam, settledOnApply);
         out.push(row);
         global.scorecard.push(row);
-        // eslint-disable-next-line no-console
+         
         console.log(`[shadow-ssim] ${JSON.stringify(row)}`);
         setRows((prev) => [...prev, row]);
       }
@@ -512,7 +529,7 @@ export function ShadowSsimSpikeScreen() {
       const fails = all.filter((r) => r.settled && !r.parityPass).length;
       const reBaseline = all.reduce((n, r) => n + r.reBaselineRegions.length, 0);
       const notSettled = all.filter((r) => !r.settled).length;
-      // eslint-disable-next-line no-console
+       
       console.log(
         `[shadow-ssim] CORPUS DONE — ${all.length} captures, ${fails} parity FAIL, ${reBaseline} re-baseline region(s) for sign-off, ${notSettled} NOT settled (drain artifact)`,
       );
@@ -654,6 +671,33 @@ export function ShadowSsimSpikeScreen() {
               : null,
           };
         };
+        global.debugCaptureRaw = () => {
+          // Both diffOne-path captures as PNG data URLs — for eyeballing the exact
+          // buffers the SSIM verdict scored (the live canvases can't be read:
+          // PixiJS has no preserveDrawingBuffer; render-core presents via swap).
+          const pxRaw = pixiEngine?.captureFrame() ?? null;
+          const px = pxRaw ? compositeOverBg(pxRaw) : null;
+          let rc: { data: Uint8ClampedArray; width: number; height: number } | null = null;
+          if (px && core && rcEngine) {
+            rcEngine.settleToFull();
+            core.sampleFrame(px.width, px.height);
+            rcEngine.settleToFull();
+            rc = core.sampleFrame(px.width, px.height);
+          }
+          const toUrl = (
+            f: { data: Uint8ClampedArray; width: number; height: number } | null,
+          ): string | null => {
+            if (!f) return null;
+            const c = document.createElement('canvas');
+            c.width = f.width;
+            c.height = f.height;
+            const g = c.getContext('2d');
+            if (!g) return null;
+            g.putImageData(new ImageData(new Uint8ClampedArray(f.data), f.width, f.height), 0, 0);
+            return c.toDataURL('image/png');
+          };
+          return { rc: toUrl(rc), px: toUrl(px) };
+        };
         global.debugRegion = (rx, ry, rw, rh) => {
           const pxRaw = pixiEngine?.captureFrame() ?? null;
           const px = pxRaw ? compositeOverBg(pxRaw) : null;
@@ -777,7 +821,7 @@ export function ShadowSsimSpikeScreen() {
         const msg = err instanceof Error ? err.message : String(err);
         setError(msg);
         setStatus('error');
-        // eslint-disable-next-line no-console
+         
         console.error('[shadow-ssim] init failed:', err);
       }
     })();

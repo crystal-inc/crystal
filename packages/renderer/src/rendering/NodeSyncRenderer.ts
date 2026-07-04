@@ -382,7 +382,11 @@ export class NodeSyncRenderer extends BaseRenderer {
 
     if (hasComponent(node, 'children')) {
       const shape = group.shapes.get(id);
-      const childContainer = this.getChildContainer(shape) ?? parentContainer;
+      // Fall back to the container node's OWN container (matching
+      // `expectedParentContainer`), never the node's parent container — a
+      // section exposes no childContainer, and parenting its children a level
+      // up would render their LOCAL coords as WORLD coords.
+      const childContainer = this.getChildContainer(shape) ?? shape?.container ?? parentContainer;
       const graph = this.context.state.getGraph();
       const entries = getMergedChildEntries(id, graph, this.context.localScene);
       const childrenIds = entries.map((e) => e.id);
