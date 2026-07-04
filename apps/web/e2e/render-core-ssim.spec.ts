@@ -116,15 +116,16 @@ const KNOWN_DIVERGENCES = new Set<string>([
   // scene under the parity gate; the baseline-hygiene rule caught it PASSING.
   'mixed-1k[zoom-1x]',
   'real-file[zoom-1x]',
-  'parity-surface[zoom-1x]',
-  'parity-surface[fit]',
-  // Investigated 2026-07-02 (debugRegion probe): two right-edge strips
-  // (x 792..800, y 88..600 / 24..64), kinds=[] — NO scene content there.
-  // rc mean RGB 29,29,29 vs 30,30,30 (page-bg #1e1e1e off-by-one), region
-  // MSSIM >=0.975, bestShift -2,-2 — the capture-edge/bg-rounding family
-  // (same as mixed-1k's band), not a glyph/text draw regression. All actual
-  // text diffs classify re-baseline as designed.
-  'text-5k[zoom-1x]',
+  // 'parity-surface[zoom-1x]' / 'parity-surface[fit]' / 'text-5k[zoom-1x]' —
+  // REMOVED 2026-07-04: their must-fix regions were CONTAINER-LABEL bands all
+  // along (chrome text with no node AABB → kinds:[] → escalated; the regions
+  // ROAMED between classifications whenever surrounding pixels shifted). Two
+  // root fixes landed: render-core labels now anchor exactly like the shared
+  // layout pass (bottom-anchored at CONTAINER_LABEL_GAP_PX with font-descent
+  // correction — they sat ~4px off), and the harness attributes label boxes
+  // via projectLabelBoxes (kind 'text', re-baseline class — glyph-rasterizer
+  // differences are sign-off, not parity). The baseline-hygiene rule caught
+  // all three PASSING.
 ]);
 
 const rowKey = (r: ScorecardRow): string => `${r.sceneId}[${r.camera}]`;
