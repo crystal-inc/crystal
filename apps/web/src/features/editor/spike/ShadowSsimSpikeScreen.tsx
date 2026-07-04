@@ -118,6 +118,15 @@ interface ShadowGlobal {
   readMetrics?: () => unknown;
   /** Diagnostics — single device-pixel readback off render-core's surface. */
   samplePx?: (x: number, y: number) => { r: number; g: number; b: number; a: number } | null;
+  /** SETTLED-vs-COLD self-consistency: settled frame must equal a cold re-render
+   *  of the same viewport (stale/retained tile leakage detector). */
+  selfConsistency?: (
+    sceneId: string,
+    cam: { x: number; y: number; scale: number },
+  ) => Promise<
+    | { totalPx: number; diffPx: number; maxChannelDiff: number; firstX: number; firstY: number }
+    | { error: string }
+  >;
   scorecard: ScorecardRow[];
 }
 
@@ -813,6 +822,70 @@ export function ShadowSsimSpikeScreen() {
           await nextFrame();
           await nextFrame();
           return applyCameraAndRender({ label: 'debug', ...cam });
+        };
+        global.selfConsistency = async (sceneId, cam) => {
+          // SETTLED-vs-COLD self-consistency (audit follow-up): a settled frame
+          // must equal a COLD re-render of the SAME scene at the SAME camera —
+          // any difference is retained/stale tile state leaking into the settled
+          // frame (the class behind Penpot's worst render-wasm regressions:
+          // stale tiles, content bleed). "Cold" is forced without new core API:
+          // switching to ANOTHER page and back re-seeds via BULK (page-switch
+          // semantics drop every tile texture + the grid).
+          const pageId = [...sceneIdByPage.entries()].find(([, id]) => id === sceneId)?.[0];
+          if (!pageId) return { error: `unknown scene ${sceneId}` };
+          const capture = async (): Promise<{ data: Uint8ClampedArray; width: number; height: number } | null> => {
+            const settled = await applyCameraAndRender({ label: 'self-consistency', ...cam });
+            if (!settled || !core || !rcEngine) return null;
+            const px = pixiEngine?.captureFrame() ?? null; // device-size source for sampleFrame
+            if (!px) return null;
+            rcEngine.settleToFull();
+            core.sampleFrame(px.width, px.height); // discard the possibly-stale read
+            rcEngine.settleToFull();
+            return core.sampleFrame(px.width, px.height);
+          };
+          switchToScene(pageId);
+          await nextFrame();
+          await nextFrame();
+          const warm = await capture();
+          // Force COLD: hop to any other page and back (BULK re-seed both ways).
+          const otherId = [...sceneIdByPage.keys()].find((id) => id !== pageId);
+          if (otherId) {
+            switchToScene(otherId);
+            await nextFrame();
+            rcEngine?.settleToFull();
+          }
+          switchToScene(pageId);
+          await nextFrame();
+          await nextFrame();
+          const cold = await capture();
+          if (!warm || !cold) return { error: 'capture failed' };
+          if (warm.width !== cold.width || warm.height !== cold.height) {
+            return { error: `size mismatch ${warm.width}x${warm.height} vs ${cold.width}x${cold.height}` };
+          }
+          // Count meaningfully-different pixels (tolerance 2/channel absorbs
+          // nothing — the two frames run the SAME rasterizer at the SAME scale,
+          // so anything above rounding noise is retained-state leakage).
+          let diff = 0;
+          let maxD = 0;
+          let firstX = -1;
+          let firstY = -1;
+          for (let o = 0; o < warm.data.length; o += 4) {
+            const d = Math.max(
+              Math.abs(warm.data[o]! - cold.data[o]!),
+              Math.abs(warm.data[o + 1]! - cold.data[o + 1]!),
+              Math.abs(warm.data[o + 2]! - cold.data[o + 2]!),
+            );
+            if (d > maxD) maxD = d;
+            if (d > 2) {
+              diff++;
+              if (firstX < 0) {
+                const idx = o / 4;
+                firstX = idx % warm.width;
+                firstY = Math.floor(idx / warm.width);
+              }
+            }
+          }
+          return { totalPx: warm.width * warm.height, diffPx: diff, maxChannelDiff: maxD, firstX, firstY };
         };
         global.ready = true;
         setStatus(`ready — ${SHADOW_CORPUS.length} corpus scenes seeded; click RUN CORPUS`);

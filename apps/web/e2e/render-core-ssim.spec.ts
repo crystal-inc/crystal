@@ -290,3 +290,64 @@ test.describe('render-core mid-gesture geometry', () => {
     ).toBeLessThanOrEqual(6);
   });
 });
+
+/**
+ * SETTLED-vs-COLD self-consistency (audit follow-up, 2026-07-04). A settled
+ * frame must be pixel-identical (≤2/channel rounding) to a COLD re-render of
+ * the SAME scene at the SAME camera — any difference is retained/stale tile
+ * state leaking into the settled frame: the exact regression bucket that
+ * dominated Penpot's render-wasm rollout (stale tiles, content bleed after
+ * page switch) and that a two-renderer parity sweep is structurally blind to
+ * (both captures would carry the same leaked state).
+ *
+ * CONTROL (the probe must be falsifiable): before trusting a zero-diff result,
+ * the same comparator is pointed at two DIFFERENT cameras of the same scene —
+ * it must report a large difference, proving it doesn't trivially return 0.
+ */
+test.describe('render-core settled-vs-cold self-consistency', () => {
+  test('a settled frame equals a cold re-render of the same viewport', async ({ page }) => {
+    test.setTimeout(420_000);
+    await openHarness(page);
+
+    // SENSITIVITY CONTROL: the probe's pixel comparator must be falsifiable —
+    // two different cameras of the same scene must produce visibly different
+    // frames, or a zero-diff gate result proves nothing.
+    const sensitivity = await page.evaluate(async () => {
+      const g = window.__SHADOW_SSIM__!;
+      await g.debugApplyCamera!('mixed-1k', { x: -40, y: -40, scale: 1 });
+      const at1 = g.debugRegion!(100, 100, 40, 40) as { rcMeanRgb: { r: number; g: number; b: number } };
+      await g.debugApplyCamera!('mixed-1k', { x: -400, y: -400, scale: 1 });
+      const at2 = g.debugRegion!(100, 100, 40, 40) as { rcMeanRgb: { r: number; g: number; b: number } };
+      return (
+        Math.abs(at1.rcMeanRgb.r - at2.rcMeanRgb.r) +
+        Math.abs(at1.rcMeanRgb.g - at2.rcMeanRgb.g) +
+        Math.abs(at1.rcMeanRgb.b - at2.rcMeanRgb.b)
+      );
+    });
+    expect(
+      sensitivity,
+      'sensitivity control: two different cameras must produce different pixels',
+    ).toBeGreaterThan(10);
+
+    // THE GATE: warm settled frame == cold re-render, per scene × camera.
+    const cases: Array<[string, { x: number; y: number; scale: number }]> = [
+      ['mixed-1k', { x: -40, y: -40, scale: 1 }],
+      ['real-file', { x: -40, y: -40, scale: 1 }],
+      ['effects-2k', { x: -40, y: -40, scale: 1 }],
+    ];
+    for (const [sceneId, cam] of cases) {
+      const r = await page.evaluate(
+        async ([id, c]) => window.__SHADOW_SSIM__!.selfConsistency!(id as string, c as { x: number; y: number; scale: number }),
+        [sceneId, cam] as const,
+      );
+      expect('error' in r ? `probe error: ${r.error}` : 'ok', `${sceneId} probe ran`).toBe('ok');
+      if ('error' in r) continue;
+      expect(
+        r.diffPx,
+        `${sceneId}[${cam.x},${cam.y}@${cam.scale}] settled frame differs from a cold re-render ` +
+          `by ${r.diffPx}px (max channel diff ${r.maxChannelDiff}, first at ${r.firstX},${r.firstY}) — ` +
+          `retained/stale tile state leaked into the settled frame`,
+      ).toBe(0);
+    }
+  });
+});
