@@ -1,0 +1,284 @@
+//! Per-frame schedule re-prioritization against the LIVE viewport (backlog 04
+//! follow-up; Chromium `cc` re-sorts tile priorities every frame).
+//!
+//! Two behaviors a carried `Partial` continuation must NOT break:
+//!
+//!   (a) REPRIORITIZATION — a pan mid-drain moves the visible rect; the very
+//!       next frame's budget must go to the NEW viewport's visible tiles, not
+//!       to the old queue's scrolled-away remainder. Probe: after one frame at
+//!       the new viewport, its visible content is PAINTED (not background).
+//!
+//!   (b) SCROLL-BACK FRESHNESS — a tile whose content went dirty while cached
+//!       (the B2 keep-and-rebake-in-place rule) and then left visible∪interest
+//!       before its re-bake must NOT blit its stale texture when it scrolls
+//!       back in. The old carried-queue model eventually painted it off-screen;
+//!       a rebuilt schedule drops out-of-range tiles, so the stale texture must
+//!       be dropped WITH them (the same "off-screen costs nothing" rule
+//!       `invalidate_stale_textures` applies) — otherwise scroll-back flashes
+//!       the old content until the AA-settle sweep repairs it.
+//!
+//! Skipped (logged, not failed) on a headless box with no system-default Metal
+//! device, exactly like the golden/reorder/eviction native tests.
+
+#![cfg(all(target_os = "macos", feature = "metal"))]
+
+use objc2::rc::Retained;
+use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
+
+use skia_safe::{
+    gpu::{self, mtl, Budgeted, SurfaceOrigin},
+    AlphaType, ColorType, ImageInfo,
+};
+
+use render_core::budget::VramBudget;
+use render_core::delta::generated_layout_v2::{
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
+    KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
+    OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
+    SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+};
+use render_core::render::{Clock, FrameType, RenderState, Viewport};
+
+const SURFACE: i32 = 1024;
+
+/// Scripted clock: every `now_ms` call advances by `step_ms`. A large step
+/// exhausts the frame deadline after very few tiles (forces `Partial`); a zero
+/// step never exhausts it (forces `Full`).
+struct StepClock {
+    t: std::cell::Cell<f64>,
+    step_ms: f64,
+}
+impl StepClock {
+    fn new(step_ms: f64) -> Self {
+        Self {
+            t: std::cell::Cell::new(0.0),
+            step_ms,
+        }
+    }
+}
+impl Clock for StepClock {
+    fn now_ms(&self) -> f64 {
+        let v = self.t.get();
+        self.t.set(v + self.step_ms);
+        v
+    }
+}
+
+/// The 64-byte CORE block for one node.
+#[allow(clippy::too_many_arguments)]
+fn core_bytes(id: u32, parent: u32, kind: u8, x: f32, y: f32, w: f32, h: f32, mask: u16) -> Vec<u8> {
+    let mut core = vec![0u8; UPSERT_CORE_SIZE];
+    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
+    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
+    core[OFFSET_KIND] = kind;
+    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
+    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
+    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&w.to_le_bytes());
+    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
+    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
+    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
+    core
+}
+
+/// One opaque FILL item with a solid paint, count-prefixed.
+fn fills_section(rgba: u32) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(&1u16.to_le_bytes()); // count
+    b.push(1); // visible
+    b.push(BLEND_NORMAL);
+    b.extend_from_slice(&[0u8; 2]); // pad
+    b.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
+    b.push(PAINT_SOLID);
+    b.extend_from_slice(&rgba.to_le_bytes());
+    b
+}
+
+fn write_upsert(buf: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
+    buf.push(OP_UPSERT);
+    buf.extend_from_slice(&[0u8; 3]); // pad
+    buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
+    buf.extend_from_slice(core);
+    buf.extend_from_slice(sections);
+}
+
+fn header(count: u32, flags: u16) -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&count.to_le_bytes());
+    buf.extend_from_slice(&flags.to_le_bytes());
+    buf
+}
+
+const GREEN: u32 = 0x00FF00FF;
+const RED: u32 = 0xFF0000FF;
+
+fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
+    let device = MTLCreateSystemDefaultDevice()?;
+    let command_queue = device.newCommandQueue()?;
+    let backend = unsafe {
+        mtl::BackendContext::new(
+            Retained::as_ptr(&device) as mtl::Handle,
+            Retained::as_ptr(&command_queue) as mtl::Handle,
+        )
+    };
+    let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
+    let image_info =
+        ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let surface = gpu::surfaces::render_target(
+        &mut ctx,
+        Budgeted::Yes,
+        &image_info,
+        None,
+        SurfaceOrigin::TopLeft,
+        None,
+        false,
+        None,
+    )?;
+    Some((ctx, surface))
+}
+
+fn fresh_state(ctx: gpu::DirectContext, screen: skia_safe::Surface) -> RenderState {
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop())
+}
+
+fn is_greenish(px: &[u8]) -> bool {
+    px[1] > 150 && px[0] < 100 && px[2] < 100
+}
+
+/// (a) REPRIORITIZATION. A dense rect carpet spans world x 0..20480 (40 bake
+/// tiles wide). Frame 1 at the LEFT end runs with a deadline-per-tile clock →
+/// `Partial` (a long carried queue). The viewport then jumps to the FAR RIGHT
+/// end and frame 2 runs at full budget: its visible content must be PAINTED —
+/// a stale carried queue would spend the frame on the left end's (now
+/// off-screen) tiles and leave the right end blank until frame 3.
+#[test]
+fn pan_mid_drain_repaints_the_new_viewport_first() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("partial_reprioritization: no system-default Metal device — skipping");
+        return;
+    };
+    let mut state = fresh_state(ctx, screen);
+
+    // Carpet: 80 columns × 5 rows of 240×240 rects at 256px pitch → dirty work
+    // across 40+ bake tiles horizontally, 2.5 vertically.
+    let cols = 80u32;
+    let rows = 5u32;
+    let mut buf = header(cols * rows, HEADER_FLAG_BULK);
+    let mask = SECTION_BIT_FILLS;
+    for c in 0..cols {
+        for r in 0..rows {
+            let id = 1 + c * rows + r;
+            write_upsert(
+                &mut buf,
+                &core_bytes(
+                    id,
+                    0,
+                    KIND_RECT,
+                    (c * 256) as f32,
+                    (r * 256) as f32,
+                    240.0,
+                    240.0,
+                    mask,
+                ),
+                &fills_section(GREEN),
+            );
+        }
+    }
+    state.apply_deltas(&buf);
+
+    // Frame 1 — LEFT end, deadline-starved: a big per-call clock step burns the
+    // frame budget after very few tiles → Partial with a long carried queue.
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    let starved = StepClock::new(40.0);
+    let code = state.render(50.0, &starved);
+    assert!(
+        matches!(code, FrameType::Partial),
+        "frame 1 must be Partial (carried queue) for the probe to mean anything, got {code:?}"
+    );
+
+    // Pan far right: world x 19456.. lands on screen (disjoint from frame 1's
+    // visible AND interest range).
+    state.set_viewport(-19456.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    let generous = StepClock::new(0.0);
+    state.render(1_000.0, &generous);
+
+    // The new viewport's interior must show the carpet — screen (512, 128) sits
+    // inside rect column 77 (world 19712+..19952, y 0..240 rows).
+    let px = state.sample_pixels(512, 128, 1, 1);
+    assert_eq!(px.len(), 4);
+    assert!(
+        is_greenish(&px),
+        "one full-budget frame after the pan must paint the NEW visible region \
+         (got rgba={px:?} — the budget went to the old queue's scrolled-away tiles)"
+    );
+}
+
+/// (b) SCROLL-BACK FRESHNESS. A green rect's tile is baked, then the rect MOVES
+/// far away (its old tile stays cached with the stale pixels — the B2 visible
+/// keep-and-rebake rule) and the viewport pans off before the re-bake. When the
+/// viewport returns, the first full-budget frame must show the rect GONE from
+/// its old position — not the stale cached texture.
+#[test]
+fn scroll_back_after_offscreen_dirty_shows_fresh_content() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("partial_reprioritization: no system-default Metal device — skipping");
+        return;
+    };
+    let mut state = fresh_state(ctx, screen);
+
+    // One green rect fully inside the first bake tile.
+    let mut buf = header(1, HEADER_FLAG_BULK);
+    write_upsert(
+        &mut buf,
+        &core_bytes(1, 0, KIND_RECT, 100.0, 100.0, 200.0, 200.0, SECTION_BIT_FILLS),
+        &fills_section(GREEN),
+    );
+    state.apply_deltas(&buf);
+
+    // Bake it at viewport A (Full).
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    let full = StepClock::new(0.0);
+    for _ in 0..4 {
+        state.render(1_000.0, &full);
+    }
+    let before = state.sample_pixels(200, 200, 1, 1);
+    assert!(is_greenish(&before), "precondition: the rect is painted at A (got {before:?})");
+
+    // MOVE the rect far away (incremental upsert, same id). Its old tile is
+    // VISIBLE at delta time → texture kept + grid dirtied (re-bake in place).
+    let mut mv = header(1, 0u16);
+    write_upsert(
+        &mut mv,
+        &core_bytes(1, 0, KIND_RECT, 30_000.0, 100.0, 200.0, 200.0, SECTION_BIT_FILLS),
+        &fills_section(RED),
+    );
+    state.apply_deltas(&mv);
+
+    // BEFORE rendering, pan far off (the dirty old tile leaves visible ∪
+    // interest) and let the schedule rebuild + drain there.
+    state.set_viewport(-60_000.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    for _ in 0..4 {
+        state.render(1_000.0, &full);
+    }
+
+    // Scroll BACK to A: the FIRST full-budget frame must not flash the stale
+    // texture — the rect moved away, so its old interior is page background.
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    state.render(1_000.0, &full);
+    let after = state.sample_pixels(200, 200, 1, 1);
+    assert!(
+        !is_greenish(&after),
+        "scroll-back must not blit the stale pre-move texture (got green rgba={after:?} \
+         at the rect's OLD position on the first frame back)"
+    );
+}
