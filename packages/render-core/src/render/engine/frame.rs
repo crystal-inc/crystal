@@ -401,20 +401,31 @@ impl RenderState {
         }
         state.was_interacting = interacting;
 
-        // Build (or continue) the schedule. A `Partial` continuation reuses the
-        // carried iterator so no tile is painted twice.
-        let mut pending = match state.pending.take() {
-            Some(p) => p,
-            None => {
-                // Dirty tiles since the last drain, UNION any visible tile that
-                // isn't cached yet (first paint of a freshly-scrolled-in region).
+        // Build the schedule FRESH every frame (Chromium-cc-style per-frame
+        // re-prioritization). A `Partial` continuation contributes its REMAINING
+        // tiles, but classification, range-drops, and the spiral center are
+        // re-derived against the LIVE viewport — a pan mid-drain must not spend
+        // the budget on scrolled-away tiles, and a freshly-scrolled-in blank
+        // must not wait behind the old queue's remainder for a Full drain.
+        // Nothing double-paints: a tile baked earlier in the drain left the
+        // queue, is cached at the current factor, and isn't grid-dirty.
+        let carried: Vec<Tile> = match state.pending.take() {
+            Some(p) => p.collect(),
+            None => Vec::new(),
+        };
+        let mut pending = {
+            {
+                // Dirty tiles since the last drain, UNION the carried remainder,
+                // UNION any visible tile that isn't cached yet (first paint of a
+                // freshly-scrolled-in region).
                 // The grid dirties CANONICAL tiles (scale-invariant index); map each
                 // to the BAKE tiles overlapping its world region so the schedule
                 // re-bakes the right tiles (the schedule paints in bake space). The
                 // map is over-inclusive but bounded — off-screen over-dirty is
-                // dropped by `PendingTiles` (only visible∪interest is scheduled).
+                // dropped below (with its stale texture, see the out-of-range drop).
                 let mut dirty: std::collections::HashSet<Tile> =
                     std::collections::HashSet::new();
+                dirty.extend(carried);
                 for ctile in state.grid.take_dirty() {
                     let wrect = crate::tiles::grid::tile_baked_world_rect(
                         ctile,
@@ -472,6 +483,22 @@ impl RenderState {
                     if !state.textures.contains(tile) || is_stale_factor(tile) {
                         dirty.insert(tile);
                     }
+                }
+                // OUT-OF-RANGE dirty tiles are dropped from the schedule (only
+                // visible∪interest is baked) — so a CACHED one must lose its
+                // texture NOW, or its stale pixels blit on scroll-back until the
+                // AA-settle sweep repairs them (a visible flash of old content).
+                // Same "off-screen costs nothing" rule `invalidate_stale_textures`
+                // applies: uncached tiles re-bake when they scroll back in.
+                let out_of_range: Vec<Tile> = dirty
+                    .iter()
+                    .copied()
+                    .filter(|&t| {
+                        !visible.contains(t) && !interest.contains(t) && state.textures.contains(t)
+                    })
+                    .collect();
+                for tile in out_of_range {
+                    drop_tile(state, tile);
                 }
                 let cached_snapshot: std::collections::HashSet<Tile> = visible
                     .tiles()

@@ -81,12 +81,8 @@ fn core_bytes(id: u32, x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
 /// One-paragraph one-span TEXT section carrying `text` (valid UTF-8).
 fn text_section(text: &str) -> Vec<u8> {
     let blob = text.as_bytes();
-    let mut b = Vec::new();
     // container header (12 B)
-    b.push(AUTO_RESIZE_FIXED);
-    b.push(VERTICAL_ALIGN_TOP);
-    b.push(TEXT_TRUNCATION_NONE);
-    b.push(0); // pad
+    let mut b = vec![AUTO_RESIZE_FIXED, VERTICAL_ALIGN_TOP, TEXT_TRUNCATION_NONE, 0];
     b.extend_from_slice(&(-1i32).to_le_bytes()); // maxLines: none
     b.extend_from_slice(&1u16.to_le_bytes()); // paragraphCount
     b.extend_from_slice(&[0u8; 2]); // pad2
