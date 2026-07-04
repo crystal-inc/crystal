@@ -6,17 +6,20 @@ drawing engine behind the existing `@repo/renderer` TS shell; the shell owns the
 `CanvasStateProvider` boundary, render-core never sees Zustand, React, or the document
 layer.
 
-> Status: **phase 4 complete** (toolchain spikes ✅ GO, delta boundary ✅, tiling spike
-> ✅ gate PASS, drawing parity ✅ gate PASS). The crate holds the delta reader + scene
-> mirror, the tile grid / scheduler / texture pool / timesliced frame loop, and the full
-> non-text drawing surface: every node kind, solid + gradient paints, multi-fill ordering,
-> stroke alignments + dashing, bezier paths with even-odd holes, Figma-correct drop / inner
-> shadows + layer blur, rounded / squircle frame clipping, group-opacity flatten,
-> image assets (fit / mask / mipmaps), and instance snapshots — all behind the v2 boundary
-> driving the `/spike-tiling` page. The tile-local paint walk, the scale-invariant tile
-> index (a settled zoom is a `bake_scale` bump, not a grid reindex), and stale-texture
-> content invalidation landed in C.8. **Text** is the one
-> remaining drawing domain — it comes in phase 5.
+> Status: **full drawing surface** (toolchain spikes ✅ GO, delta boundary ✅, tiling spike
+> ✅ gate PASS, drawing parity ✅ gate PASS — the SSIM corpus gate runs with an EMPTY
+> known-divergence baseline). The crate holds the delta reader + scene mirror, the tile
+> grid / scheduler / texture pool / timesliced frame loop, and every drawing domain:
+> every node kind, solid + gradient paints, multi-fill ordering, stroke alignments +
+> dashing, bezier paths with even-odd holes, drop / inner shadows + layer blur baked
+> INTO tiles (bake-together — no per-element effect snapshot pool), rounded / squircle
+> frame clipping, group-opacity flatten, image assets (fit / mask / mipmaps), instance
+> snapshots, and **text** (glyph runs from the TS layout over the wire; layout / lists /
+> textcase / decoration paint + snapshot/extents read-backs in `render/text/`). The
+> tile-local paint walk, the scale-invariant tile index (a settled zoom is a `bake_scale`
+> bump, not a grid reindex), and stale-texture content invalidation landed in C.8;
+> per-frame budgets with progress guarantees (tile bakes, text layouts, decode) landed
+> with the audit blocks.
 > Design: `docs/superpowers/specs/2026-06-09-skia-renderer-architecture-design.md`.
 
 ## Architecture (the rules that govern this crate)
@@ -44,9 +47,9 @@ The spec's load-bearing decisions — apply them when adding a target (Tauri / i
 
 - **Platform code lives only in `Surface`/context creation.** A new target adds a `Surface`, never a renderer; `#[cfg(emscripten)]` must not leak past `wasm_api.rs`.
 - **Inject time / IO / randomness — never read ambient.** `Clock` is injected (`emscripten_get_now` vs `Instant`); a monotonic clock is a documented caller obligation. Image decode and fonts cross the same way.
-- **Capabilities cross as injected traits with `Empty*` defaults** (`ImageProvider` / `InstanceProvider` / `EffectSnapshotProvider` / `TextLayoutProvider`). The paint walk stays pure — it never reaches a concrete store.
+- **Capabilities cross as injected traits with `Empty*` defaults** (`ImageProvider` / `InstanceProvider` / `TextLayoutProvider`). The paint walk stays pure — it never reaches a concrete store.
 - **Bytes travel on their own channel, not in the scene delta** (`register_font` / `register_asset`). GPU pools are ephemeral → re-push fonts + assets on context loss.
-- **One source of truth; pin unavoidable cross-language twins with an equivalence test.** `geometry::silhouette` (one outline builder), `painted_outset` (one reach); `paint::local_matrix ≡ shapes_pool::local_affine` is held by `transform_equivalence.rs`.
+- **One source of truth; pin unavoidable cross-language twins with an equivalence test.** `geometry::silhouette` (one outline builder), `painted_outset_per_side` (one painted reach — per-side `[l,t,r,b]`, scalar `painted_outset` = its max); `paint::local_matrix ≡ shapes_pool::local_affine` is held by `transform_equivalence.rs`.
 - **Chrome in device-px screen-space, content in world-units.** Handles/strokes scale `×dpr`, never `×scale`; unit conversions (deg→rad) happen at one wire boundary.
 - **Budget every unbounded pass + keep a continuation cursor.** One shared per-frame deadline, per-frame caps, `Full`/`Partial` resume. The only per-platform perf knob is the VRAM cap (`budget.rs`).
 - **O(changed), not O(scene).** Per-kind id buckets; a scale-invariant tile index so zoom never reindexes the scene.
@@ -74,12 +77,26 @@ src/
 │                        modifiers.rs (drag translation overlays), dump.rs (canonical v2 dump)
 ├── tiles/            — grid.rs (bidirectional tile↔shape + dirty), pending.rs (spiral +
 │                        4 priority classes), pool.rs (byte-budget LRU, farthest-first evict)
-├── render/           — frame.rs (timesliced run_frame, injectable Clock), paint.rs
-│                        (paint_tile: tile-local DFS over `ids_in(tile) ∪ ancestors`,
-│                        world-accumulated transforms, rotation, clip, modifiers),
-│                        effects.rs (drop/inner shadow filter chains + painted_outset reach),
-│                        images.rs (asset fit/mask/mipmaps via ImageProvider),
-│                        instances.rs (variant snapshot draw via InstanceProvider)
+├── render/           — frame.rs (timesliced run_frame, injectable Clock), bleed.rs
+│   │                    (blur-only bleed scratch: bucket ladder {0, 64, 128}px — geometric
+│   │                    shadows need no margin and paint direct-to-tile),
+│   ├── paint/         — walk.rs (paint_tile: tile-local DFS over `ids_in(tile) ∪
+│   │                    ancestors`, world transforms, rotation, clip, modifiers),
+│   │                    entry.rs, cull.rs (incl. gradient near-dot flatten), fills.rs,
+│   │                    group.rs (opacity/blend isolate), slice.rs, telemetry.rs
+│   ├── effects/       — drop_shadow.rs / inner_shadow.rs / blur.rs (filter chains),
+│   │                    backdrop.rs (screen-space backgroundBlur pass), reach.rs
+│   │                    (painted_outset_per_side — per-side painted reach)
+│   ├── text/          — glyph-run paint from the wire layout + lists/textcase/decoration,
+│   │                    snapshot.rs + readback.rs (layout snapshot / extents read-backs)
+│   ├── engine/        — compose.rs (tile schedule + bleed dispatch + backdrop blit),
+│   │                    frame.rs (retained-prev drain), tiles.rs / tile_space.rs,
+│   │                    text_nodes.rs (budgeted layouts), snapshot_variants.rs (variant
+│   │                    promotion, K=3 scene-wide), staleness.rs (content epochs),
+│   │                    assets.rs / fonts.rs / evict.rs / metrics.rs / providers.rs
+│   ├── images.rs      — asset fit/mask/mipmaps via ImageProvider
+│   ├── instances.rs   — variant snapshot draw via InstanceProvider
+│   └── chrome.rs      — device-px screen-space chrome (selection plan, container labels)
 └── testing.rs        — pub helpers: assert_image_close, golden_update_requested,
                          draw_reference_frame (shared by the metal example + golden test)
 examples/metal_window.rs — native Metal window (feature "metal")
@@ -120,19 +137,19 @@ binaries (no from-source build).
 The three perf caveats from the phase-3 spike are **resolved by C.8**: `paint_tile` now
 walks only `grid.ids_in(tile)` ∪ each candidate's ancestor chain (no whole-pool scan),
 a settled zoom is a `bake_scale` bump (no grid reindex), and stale-factor tile textures are
-content-invalidated by incoming deltas (no longer relying on LRU age-out alone). What
-remains:
+content-invalidated by incoming deltas (no longer relying on LRU age-out alone). The C.1
+uniform-reach inflation is also resolved: `painted_outset_per_side` returns a per-side
+`[l,t,r,b]` reach (directional drop shadows inflate only where they paint), and bleed
+margins apply only to LAYER BLUR (geometric shadows are Skia path filters — they need no
+scratch margin and paint direct-to-tile). What remains:
 
-- **Uniform painted-reach inflation (C.1).** `painted_outset` returns one `f32` applied
-  on all four sides of a shape's AABB — a directional drop shadow (offset only one way)
-  inflates symmetrically rather than per-side. Over-inclusive, never under: tiles are
-  correctly invalidated, just a hair more than the minimum. A per-side reach is a future
-  tightening, not a correctness gap.
 - **Instance snapshots are zoom-flat (C.7), and nested instances aren't recursed.** Each
   variant is snapshotted at device factor 1.0 (one snapshot pixel per variant local unit,
-  capped at `MAX_SNAPSHOT_PX` 2048) — the SAME blur-at-zoom tradeoff the current PixiJS
-  renderer has; a zoom-stepped re-bake (like the C.4 effect-cache ladder) is deferred.
-  An instance whose variant itself contains instances is not recursively expanded in v1.
+  capped at `MAX_SNAPSHOT_PX` 2048) — the SAME blur-at-zoom tradeoff the PixiJS
+  renderer has; a zoom-stepped re-bake is deferred. Variants referenced by fewer than
+  `VARIANT_SNAPSHOT_MIN_INSTANCES` (3, counted scene-wide so the decision is
+  camera-independent) skip snapshotting and paint inline. An instance whose variant
+  itself contains instances is not recursively expanded in v1.
 - **On-render-thread image decode (C.5).** Referenced assets are decoded in the `render()`
   pre-pass on the render thread at first paint, not off-thread; off-thread decode is a
   phase-8 optimization. Texture eviction is the LRU pool's byte-budget policy — there is
