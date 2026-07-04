@@ -690,3 +690,113 @@ fn giant_sigma_blur_is_capped_to_the_margin_instead_of_seaming() {
          sampled reach never exceeds the bleed margin"
     );
 }
+
+/// SETTLED HIGH-ZOOM CORRECTNESS (backlog 17 — the zoom effect-flicker report's
+/// deeper find). The browser probe showed: after a zoom SWEEP past the
+/// stretch-cap re-tile (1.0 → 2.1, dpr 2) the TRULY SETTLED frame paints wrong
+/// pixels on an effects scene — a uniform wrong color across rect interiors —
+/// while every gate stops at scale ≤ 2.0. The tile cache is SHARED by every
+/// node kind, so this pins the whole pipeline at the source, not effects:
+/// after the sweep + full settle, a rect's interior must be its fill color and
+/// the grid gap must stay background, and a SECOND settled read must be
+/// identical (deterministic settled state).
+#[test]
+#[ignore = "backlog 17 - KNOWN-RED repro (settled high-zoom tile-cache corruption); run via cargo test --features metal -- --ignored settled_frame_after. Root-cause lead: the gap pixel's green maps to world ~292 of the OLD bake space (factor 2) - an old-factor tile texture displayed under the new-factor key without a re-bake. Un-ignore with the fix."]
+fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("settled_high_zoom: no system-default Metal device — skipping");
+        return;
+    };
+    // dpr 2 — the browser environment the probe reproduced in (factor = 2·s).
+    let dpr = 2.0f32;
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.set_background(0x1E1E1EFF, 0x444444FF, 0);
+
+    // effects-2k-like: a 3×3 grid of GREEN shadowed rects (pitch 140, size 100).
+    let mut buf = bulk_header(9);
+    let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
+    for i in 0..9u32 {
+        let mut sec = fills_section(0x00FF00FF);
+        sec.extend_from_slice(&effects_section_kind(EFFECT_DROP_SHADOW, 0x00000066, (0.0, 4.0), 8.0, 0.0));
+        write_upsert(
+            &mut buf,
+            &core_bytes(
+                i + 1,
+                0,
+                KIND_RECT,
+                ((i % 3) * 140) as f32,
+                ((i / 3) * 140) as f32,
+                100.0,
+                100.0,
+                mask,
+            ),
+            &sec,
+        );
+    }
+    state.apply_deltas(&buf);
+
+    let clock = InstantClock { start: Instant::now() };
+    // Settle at 1.0 (the probe's starting state).
+    for _ in 0..6 {
+        state.set_viewport(40.0, 40.0, 1.0, SURFACE as f32, SURFACE as f32, dpr);
+        state.render(1000.0, &clock);
+    }
+    // LIVE zoom sweep 1.0 → 2.1 (fast-mode + the mid-sweep stretch-cap re-tile
+    // engage exactly like the user gesture the probe replayed).
+    let mut s = 1.0f32;
+    while s < 2.1 {
+        s += 0.11;
+        state.set_viewport(40.0, 40.0, s.min(2.1), SURFACE as f32, SURFACE as f32, dpr);
+        state.render(1000.0, &clock);
+    }
+    // STOP + full settle at 2.1 (repeat frames until the pipeline is quiet).
+    for _ in 0..10 {
+        state.set_viewport(40.0, 40.0, 2.1, SURFACE as f32, SURFACE as f32, dpr);
+        state.render(1000.0, &clock);
+    }
+
+    // Screen positions (CSS = world·s + 40; device = CSS·dpr).
+    let s = 2.1f32;
+    let at = |wx: f32, wy: f32| -> (i32, i32) {
+        (((wx * s + 40.0) * dpr) as i32, ((wy * s + 40.0) * dpr) as i32)
+    };
+    let read = |state: &mut RenderState, wx: f32, wy: f32| -> (u8, u8, u8) {
+        let (x, y) = at(wx, wy);
+        let p = state.sample_pixels(x, y, 1, 1);
+        (p[0], p[1], p[2])
+    };
+
+    // Rect 1 interior (world 50,50) must be GREEN; the gap mid-point (120,50)
+    // must be near the page background (shadow reach 16 world ends well before).
+    let control = read(&mut state, 50.0, 50.0);
+    let gap = read(&mut state, 120.0, 50.0);
+    assert!(
+        control.1 > 150 && control.0 < 100,
+        "settled 2.1× rect interior must be its green fill, got {control:?} — \
+         the shared tile cache painted wrong content after the zoom sweep"
+    );
+    let gap_delta =
+        (gap.0 as i32 - 0x1E).abs() + (gap.1 as i32 - 0x1E).abs() + (gap.2 as i32 - 0x1E).abs();
+    assert!(
+        gap_delta < 60,
+        "settled 2.1× grid gap must stay near the page background, got {gap:?} — \
+         effect/content bled far past its painted reach"
+    );
+
+    // DETERMINISM: a second settled read must be identical.
+    state.render(1000.0, &clock);
+    let control2 = read(&mut state, 50.0, 50.0);
+    let gap2 = read(&mut state, 120.0, 50.0);
+    assert_eq!(
+        (control, gap),
+        (control2, gap2),
+        "two reads of the SAME settled state disagree — nondeterministic settled frame"
+    );
+}
