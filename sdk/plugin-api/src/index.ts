@@ -5,3 +5,4 @@ export * from './host';
 export * from './errors';
 export * from './capabilities';
 export * from './registry';
+export * from './version';
