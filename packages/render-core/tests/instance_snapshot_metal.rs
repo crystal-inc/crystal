@@ -377,6 +377,43 @@ fn instance_snapshot_is_sharper_when_zoomed_in() {
     );
 }
 
+/// INTRA-BAND sharpness (the reported instances-1k "sharpness pulsing"). Tiles
+/// bake at the EXACT settled scale after a settle re-tile, but a snapshot baked
+/// at the quantized ladder band is stretched to the live scale — at a settled
+/// zoom of 1.5 a band-1.0 snapshot is upscaled 1.5× and visibly soft against
+/// pixel-exact tiles, snapping sharp only at the 2.0 band crossing. A settled
+/// intra-band zoom must bake the variant at the EXACT settled scale, exactly
+/// like tiles: 100×100 local at settled 1.5 → 150×150 snapshot pixels.
+#[test]
+fn instance_snapshot_bakes_at_the_exact_settled_scale_within_a_band() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("instance_snapshot_intra_band: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.apply_deltas(&variant_with_two_instances());
+
+    // Settle INSIDE the [1.0, 2.0) ladder band. The snapshot must match the
+    // settled scale (150×150×4 bytes), not the band anchor (100×100×4).
+    render_settled(&mut state, 1.5);
+    let est = state.vram_report().instance_est;
+    assert_eq!(
+        est,
+        150 * 150 * 4,
+        "settled 1.5× must bake the variant at the EXACT settled scale \
+         (150×150×4 = {}), got {est} — a band-anchor bake leaves the instance \
+         soft against pixel-exact tiles until the next band crossing",
+        150 * 150 * 4
+    );
+}
+
 /// Slice an `r`×`r` square sub-region out of a full-screen unpremultiplied
 /// RGBA8888 read-back (`SURFACE`-wide), with its top-left at device `(ox, oy)`.
 /// Returns the region row-major, one `[r·r·4]` buffer — for direct pixel compare.

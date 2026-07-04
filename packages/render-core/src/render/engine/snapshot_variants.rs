@@ -1,6 +1,4 @@
 use skia_safe::Image;
-// ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
-use crate::delta::generated_layout_v2::ZOOM_LADDER;
 use crate::render::snapshot_variant;
 use crate::render::effects::painted_outset;
 use crate::render::instances::{referenced_variant_ids, snapshot_factor_stepped};
@@ -66,14 +64,19 @@ pub(super) fn node_overlaps_range(
 }
 
 
-/// The DEBOUNCED snapshot bake step — `stepped_snapshot_step` of the SETTLED tile
-/// band (`baked_step`), NOT the live scale. A continuous zoom sweep keeps every
-/// snapshot at its current step (the blit stretches; the canvas matrix re-projects
-/// to the live scale) and a mass re-bake only fires once the zoom settles + the grid
-/// re-tiles. Shared by the variant + effect-leaf bake pre-passes.
+/// The DEBOUNCED snapshot bake step — `stepped_snapshot_step` of the EXACT
+/// settled `bake_scale` (the SAME anchor tiles bake at after a settle re-tile),
+/// NOT the live scale and NOT a ladder band. A continuous zoom sweep keeps every
+/// snapshot at its current step (`bake_scale` only moves on settle / the
+/// mid-sweep stretch cap; the blit stretches + the canvas matrix re-projects to
+/// the live scale) and a mass re-bake fires once the zoom settles + the grid
+/// re-tiles — at which point the snapshot is exactly as sharp as the tiles
+/// around it. (The old ladder band left an intra-band settle — e.g. zoom 1.5 on
+/// the [1,2) band — baked at 1.0 and stretched 1.5×: visibly soft against
+/// pixel-exact tiles, snapping sharp only at a band crossing — the reported
+/// instances-1k sharpness pulsing.)
 pub(super) fn band_snapshot_step(state: &RenderState) -> f32 {
-    let band_scale = ZOOM_LADDER[state.baked_step.min(ZOOM_LADDER.len() - 1)];
-    stepped_snapshot_step(band_scale, state.viewport.dpr)
+    stepped_snapshot_step(state.bake_scale, state.viewport.dpr)
 }
 
 
@@ -146,13 +149,13 @@ pub(super) fn snapshot_referenced_variants(
         .snapshot_pool
         .retain_variants(|id| referenced.contains(&id));
 
-    // DEBOUNCED BAKE STEP (mirrors the tile re-tiling + effect-cache debounce): the
-    // snapshot step is derived from the settled tile band (`baked_step`), NOT the
-    // live scale — so a continuous zoom SWEEP keeps every snapshot at its current
-    // step and the blit just stretches it (the canvas matrix re-projects to the live
-    // scale), and a mass re-bake only happens once the zoom SETTLES and the grid
-    // re-tiles. Without this, every band crossing mid-sweep re-baked all visible
-    // variants (the storm 8d.1 fixed for effect leaves).
+    // DEBOUNCED BAKE STEP (mirrors the tile re-tiling debounce): the snapshot
+    // step is derived from the EXACT settled `bake_scale` (the same anchor tiles
+    // bake at), NOT the live scale — so a continuous zoom SWEEP keeps every
+    // snapshot at its current step and the blit just stretches it (the canvas
+    // matrix re-projects to the live scale), and a mass re-bake happens once the
+    // zoom SETTLES and the grid re-tiles — landing the snapshot exactly as sharp
+    // as the surrounding tiles (no intra-band softness pulsing).
     let step = band_snapshot_step(state);
     let frame = state.frame_counter;
 
@@ -164,7 +167,7 @@ pub(super) fn snapshot_referenced_variants(
     // variants without one paint nothing this frame and bake once the zoom SETTLES.
     // Render-driven, not the event-driven `stable_frames` that froze after a zoom-stop
     // (re-bake then only fired on a later pan); lockstep with `start_settle_retile`,
-    // which advances `baked_step` earlier in the same settle frame.
+    // which advances `bake_scale` earlier in the same settle frame.
     if is_mid_zoom_sweep(state) {
         for variant_id in &referenced {
             let Some(variant) = state.pool.get(*variant_id) else {
