@@ -265,6 +265,12 @@ export class RenderCoreCanvasEngine {
   private readonly plugins = new Map<string, EnginePlugin>();
   private textEditing: TextEditingShim | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  /** The armed `(resolution: Ndppx)` media query — fires when devicePixelRatio
+   *  changes (monitor move / browser zoom), which ResizeObserver misses when
+   *  the CSS size stays identical. Re-armed per change (the query string
+   *  encodes the CURRENT dpr). */
+  private dprQuery: MediaQueryList | null = null;
+  private dprQueryListener: (() => void) | null = null;
   private destroyed = false;
   /** Re-arm the loop next frame to drain a timesliced (Partial) core render. */
   private corePartialPending = false;
@@ -367,15 +373,12 @@ export class RenderCoreCanvasEngine {
 
     this.dpr = window.devicePixelRatio || 1;
 
-    // Keep the GL backing store in step with the container, then repaint
-    // synchronously this iteration (resizing clears the backing store; the
-    // viewport push next frame re-syncs screen size).
-    this.resizeObserver = new ResizeObserver(() => {
+    // Keep the GL backing store in step with the container AND the display
+    // density, then repaint synchronously this iteration (resizing clears the
+    // backing store; the viewport push next frame re-syncs screen size).
+    // Re-reads the device pixel ratio on every application (A#4).
+    const applyDensity = (): void => {
       if (!this.canvas || this.destroyed) return;
-      // Re-read the device pixel ratio each resize (A#4): a monitor move between
-      // displays of different density, or a browser-zoom change, alters the dpr
-      // WITHOUT changing the CSS size — the backing store + the camera's device
-      // dims must follow it, not the once-at-init value.
       this.dpr = window.devicePixelRatio || 1;
       const w = Math.round(container.clientWidth * this.dpr);
       const h = Math.round(container.clientHeight * this.dpr);
@@ -393,8 +396,31 @@ export class RenderCoreCanvasEngine {
       this.scheduler.invalidate();
       this.renderFrame();
       this.wake();
-    });
+    };
+    this.resizeObserver = new ResizeObserver(applyDensity);
     this.resizeObserver.observe(container);
+
+    // ResizeObserver fires only on CSS-size changes — a monitor move between
+    // displays of different density (or a browser-zoom step) changes the dpr
+    // with the CSS size UNCHANGED, leaving the canvas at the old density and
+    // the browser upscaling the whole frame (uniform blur on every node kind).
+    // Watch the dpr via a resolution media query, re-arming per change (the
+    // query string encodes the CURRENT dpr, so each change needs a new query).
+    const armDprWatch = (): void => {
+      if (typeof window.matchMedia !== 'function') return; // no-mq env: RO-only
+      if (this.dprQuery && this.dprQueryListener) {
+        this.dprQuery.removeEventListener('change', this.dprQueryListener);
+      }
+      const listener = (): void => {
+        if (this.destroyed) return;
+        applyDensity();
+        armDprWatch();
+      };
+      this.dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      this.dprQueryListener = listener;
+      this.dprQuery.addEventListener('change', listener);
+    };
+    armDprWatch();
 
     this.dirtyTracker = new DirtyTracker(stateProvider, undefined, presence);
 
@@ -1240,6 +1266,11 @@ export class RenderCoreCanvasEngine {
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
+    }
+    if (this.dprQuery && this.dprQueryListener) {
+      this.dprQuery.removeEventListener('change', this.dprQueryListener);
+      this.dprQuery = null;
+      this.dprQueryListener = null;
     }
 
     if (this.context) {

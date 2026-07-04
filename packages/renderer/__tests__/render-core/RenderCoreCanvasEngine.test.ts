@@ -237,6 +237,59 @@ function makeCanvas(): HTMLCanvasElement {
   return c;
 }
 
+describe('device-pixel-ratio change without a container resize (monitor move)', () => {
+  it('resizes the backing store when dpr changes even though the CSS size did not', () => {
+    // A window dragged between displays of different density (or a browser-zoom
+    // step) changes devicePixelRatio WITHOUT changing the container's CSS size —
+    // ResizeObserver never fires, so the once-per-resize dpr re-read misses it.
+    // The engine must watch the dpr itself (resolution media query); otherwise
+    // the canvas keeps the old density and the browser upscales the whole frame:
+    // uniform blur on EVERY node kind (the reported "jakość okropna" class).
+    const mqListeners: Array<() => void> = [];
+    vi.stubGlobal('devicePixelRatio', 1);
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      media: query,
+      matches: true,
+      addEventListener: (_type: string, cb: () => void) => {
+        mqListeners.push(cb);
+      },
+      removeEventListener: (_type: string, cb: () => void) => {
+        const i = mqListeners.indexOf(cb);
+        if (i >= 0) mqListeners.splice(i, 1);
+      },
+    }));
+
+    const { core, calls } = recordingCore();
+    (core as { resizeSurface?: (w: number, h: number) => void }).resizeSurface = (w, h) => {
+      calls.push({ kind: 'resizeSurface', args: [w, h] } as never);
+    };
+    const graph = seedGraph();
+    const sp = makeStateProvider(graph);
+    const canvas = makeCanvas();
+    const engine = new RenderCoreCanvasEngine(core, canvas);
+    engine.systems.register(new SpatialIndexSystem());
+    const container = document.createElement('div');
+    Object.defineProperty(container, 'clientWidth', { value: 800 });
+    Object.defineProperty(container, 'clientHeight', { value: 600 });
+    engine.init(container, sp.provider, makePresence());
+    expect(mqListeners.length, 'the engine arms a dpr media-query watch').toBeGreaterThan(0);
+
+    // The monitor move: dpr flips to 2, CSS size unchanged, NO ResizeObserver.
+    vi.stubGlobal('devicePixelRatio', 2);
+    for (const cb of [...mqListeners]) cb();
+
+    expect(canvas.width).toBe(1600);
+    expect(canvas.height).toBe(1200);
+    const resized = calls.find(
+      (c) => (c as { kind: string }).kind === 'resizeSurface',
+    ) as unknown as { args: [number, number] } | undefined;
+    expect(resized, 'the Skia surface re-wraps to the new density').toBeDefined();
+    expect(resized!.args).toEqual([1600, 1200]);
+
+    engine.destroy();
+  });
+});
+
 describe('RenderCoreCanvasEngine', () => {
   it('registers the shared systems + interaction handlers (no rendering layer)', () => {
     const { core } = recordingCore();
