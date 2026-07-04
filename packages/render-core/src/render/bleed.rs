@@ -46,12 +46,16 @@ pub const BLEED_SURFACE_PX: i32 = TILE_SIZE as i32 + 2 * EFFECT_BLEED_PX;
 ///     allocated scratch per bucket. Need > 128 CLAMPS to 128 (the historical
 ///     fixed margin): a layer blur whose 3σ write extent exceeds 128 device px
 ///     may still seam faintly at a tile edge — the pre-adaptive status quo,
-///     accepted v1 limit. A 256 bucket (1024² scratch) was measured and
-///     REJECTED: on heavy-mixed's deep-zoom band the big-σ blur bake cliffed
-///     ~13× per tile on the 1024² surface (unexplained Skia/Metal behavior —
-///     the plain-rect microbench does NOT reproduce it; audit BLOK 6
-///     follow-up), and at those magnifications the whole tile is one smear
-///     anyway, so the clamp is imperceptible.
+///     accepted v1 limit. A 256 bucket (1024² scratch) was measured TWICE and
+///     REJECTED both times — the second run (2026-07-04) with a properly
+///     POOLED third slot, which EXPLAINED the once-mysterious cliff: the cost
+///     is the QUADRATIC painted-area growth, not a Skia anomaly. The padded
+///     relevant re-query at margin 256 paints (512+2·256)²/(512+2·128)² ≈
+///     1.78× the pixels of the 128 scratch — content paint AND the blur pass
+///     both scale with that area, compounding on dense scenes (heavy-mixed
+///     ZOOM: 2.7× per-tile, Δp95 +61% on effects-2k). All that buys is a
+///     faint seam fix for blurs whose 3σ exceeds 128 device px — where the
+///     tile is one smear anyway, so the clamp stays.
 pub const BLEED_BUCKETS: [i32; 2] = [64, 128];
 
 /// The smallest bleed bucket covering `need_px` (a layer-blur write extent in
