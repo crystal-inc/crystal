@@ -249,7 +249,7 @@ pub(super) fn paint_subtree(
     // pixels across the tile edge and the result is seam-free; cached tiles then
     // hold the FINAL pixels, so a static view pays zero filter work.
 
-    let blur_layers = push_layer_blurs(canvas, s);
+    let blur_layers = push_layer_blurs(canvas, s, pass.blur_sigma_cap);
     bump_save_layer_count(blur_layers as u32);
     crate::metrics::with_paint(|p| {
         p.blur_layers = p.blur_layers.saturating_add(blur_layers as u32)

@@ -143,6 +143,15 @@ struct PaintPass<'a> {
     /// its bake factor (full detail — the bake factor keeps every variant glyph
     /// above 1 px), so the skip stays scale-correct there too.
     factor: f32,
+    /// LAYER-BLUR σ CAP in LOCAL units (Penpot's `EFFECT_BLEED_PX` model): the
+    /// bleed margin bounds how far a layer blur may SAMPLE past the tile edge,
+    /// so a σ whose 3σ write extent exceeds the largest bucket would SEAM at
+    /// the boundary (each side of the edge misses different out-of-margin
+    /// content). Capping σ to margin/3 trades a slightly tighter — but
+    /// CONTINUOUS — blur for that discontinuity. `f32::INFINITY` off the tile
+    /// path (variant snapshots bake the whole padded subtree; the direct
+    /// bucket-0 path only ever carries sub-pixel blurs).
+    blur_sigma_cap: f32,
     /// LOD shadows flag (HELD, same model — `LodFlags::show_shadows`,
     /// `scale >= LOD_SHADOWS` with hysteresis): drop/inner shadows are SKIPPED
     /// when off. Layer blur is NOT gated — it changes the shape's own appearance
