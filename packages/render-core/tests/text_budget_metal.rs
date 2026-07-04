@@ -37,6 +37,25 @@ impl Clock for InstantClock {
     }
 }
 
+/// Scripted clock: every `now_ms` call advances by `step_ms` — models work whose
+/// per-item cost dwarfs the frame budget (the cost-aware min-progress test).
+struct StepClock {
+    t: std::cell::Cell<f64>,
+    step_ms: f64,
+}
+impl StepClock {
+    fn new(step_ms: f64) -> Self {
+        Self { t: std::cell::Cell::new(0.0), step_ms }
+    }
+}
+impl Clock for StepClock {
+    fn now_ms(&self) -> f64 {
+        let v = self.t.get();
+        self.t.set(v + self.step_ms);
+        v
+    }
+}
+
 fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
     let device = MTLCreateSystemDefaultDevice()?;
     let command_queue = device.newCommandQueue()?;
@@ -220,5 +239,44 @@ fn text_layout_budget_guarantees_progress_past_the_deadline() {
     assert_eq!(
         total, NODES,
         "the zero-budget drain must still converge via the minimum-progress guarantee"
+    );
+}
+
+/// BLOK 3b(i) — COST-AWARE min-progress: the B#22 guarantee keeps laying out
+/// past the deadline, but it must be bounded by TIME, not only by node count —
+/// eight pathological nodes (huge glyph counts) would otherwise eat several
+/// frames' worth of wall clock inside one frame. With per-layout cost far above
+/// the budget, the pass lays out AT LEAST one node (convergence) but yields
+/// BEFORE the fixed 8-node floor.
+#[test]
+fn min_progress_is_cost_aware_not_count_blind() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("text_budget_cost: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    const NODES: u32 = 40;
+    assert_eq!(state.apply_deltas(&many_text_nodes(NODES)), 0);
+
+    // Every now_ms() call advances 10 ms — each laid-out node "costs" tens of
+    // ms of wall clock, so the min-progress hard ceiling engages after the
+    // first node(s), long before the 8-node floor.
+    let slow = StepClock::new(10.0);
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    state.render(0.0, &slow);
+    let laid = frame_metrics().text_nodes_laid_out;
+    assert!(laid >= 1, "at least one node lays out per frame (convergence)");
+    assert!(
+        laid < 8,
+        "with per-node cost far above the budget the pass must yield before the \
+         8-node floor (laid {laid}) — min-progress is a convergence guarantee, \
+         not a license to spend unbounded time"
     );
 }

@@ -350,3 +350,60 @@ fn a_delta_landing_mid_zoom_paints_at_the_correct_live_position() {
          got rgba={at_old:?} — stale content at the pre-move coords"
     );
 }
+
+/// F32 PRECISION ENVELOPE (backlog 07). World coordinates cross the wire as
+/// f32 and the tile CTM multiplies them by `scale·dpr` in f32 — far from the
+/// origin the product quantizes (ULP(8e7) = 8 device px) and the STORAGE
+/// itself quantizes (ULP(5e6) = 0.5 world units), so an UNBOUNDED canvas
+/// jitters at deep zoom. The pragmatic industry envelope (Figma bounds its
+/// canvas to ±~65k) keeps everything sub-pixel: at ±131,072 world units the
+/// f32 ULP is 1/64 world unit → ≤0.25 device px at a 16× device factor. This
+/// pins that a rect at the envelope's edge paints within 1 device px of its
+/// exact position at deep zoom — the guarantee a document-coordinate clamp
+/// (the Figma model) relies on, WITHOUT camera-relative rebase machinery.
+#[test]
+fn f32_precision_stays_subpixel_within_the_document_envelope() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("f32_envelope: no system-default Metal device — skipping");
+        return;
+    };
+    let mut state = fresh_state(ctx, screen);
+
+    // A green rect at the FAR EDGE of the envelope: world x 131,000.
+    const FAR_X: f32 = 131_000.0;
+    let mut buf = header(1, HEADER_FLAG_BULK);
+    write_upsert(
+        &mut buf,
+        &core_bytes(1, 0, KIND_RECT, FAR_X, 100.0, 50.0, 50.0, SECTION_BIT_FILLS),
+        &fills_section(GREEN),
+    );
+    state.apply_deltas(&buf);
+
+    // Deep zoom onto it: scale 8, dpr 2 → device factor 16. Pan so the rect's
+    // left edge lands at screen CSS x=100 → device 200.
+    let scale = 8.0f32;
+    let dpr = 2.0f32;
+    let tx = -(FAR_X) + 100.0 / scale; // world pan: edge at CSS 100
+    let full = StepClock::new(0.0);
+    state.set_viewport(tx, -50.0, scale, SURFACE as f32, SURFACE as f32, dpr);
+    for _ in 0..6 {
+        state.render(1_000.0, &full);
+    }
+
+    // Expected edge at device x = 200 (CSS 100 × dpr 2). Probe 2px inside and
+    // 2px outside — a >1px quantization error flips one of them. Vertically the
+    // rect spans world y 100..150 → CSS (y+50)·8 = 1200..1600 … pan puts it at
+    // CSS 400..800 → device 800..1600; probe at device y=900 (inside SURFACE).
+    let inside = state.sample_pixels(202, 900, 1, 1);
+    let outside = state.sample_pixels(197, 900, 1, 1);
+    assert!(
+        is_greenish(&inside),
+        "2px inside the expected edge must be rect content (got {inside:?}) — \
+         f32 quantization pushed the edge past 1 device px inside the envelope"
+    );
+    assert!(
+        !is_greenish(&outside),
+        "2px outside the expected edge must be background (got {outside:?}) — \
+         f32 quantization pushed the edge past 1 device px inside the envelope"
+    );
+}
