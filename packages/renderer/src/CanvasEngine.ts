@@ -33,6 +33,10 @@ export class CanvasEngine {
   private plugins = new Map<string, EnginePlugin>();
   private textEditing: TextEditingShim | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  /** Armed `(resolution: Ndppx)` query — fires on devicePixelRatio changes that
+   *  ResizeObserver misses (monitor move / browser zoom); re-armed per change. */
+  private dprQuery: MediaQueryList | null = null;
+  private dprQueryListener: (() => void) | null = null;
   /**
    * Generic render-crash recovery state. A PixiJS stage render can throw
    * mid-pass and corrupt renderer-internal pooled state, blanking the WHOLE
@@ -86,8 +90,12 @@ export class CanvasEngine {
     // re-render here, the browser would paint a blank canvas for one frame and
     // the next rAF wouldn't catch up until the following frame, producing a
     // visible flicker on every resize event during a continuous drag.
-    this.resizeObserver = new ResizeObserver(() => {
+    const applyDensity = (): void => {
       if (!this.app || !this.container || this.destroyed) return;
+      // Track the LIVE display density — a monitor move / browser-zoom step
+      // changes devicePixelRatio without a CSS resize, and a stale resolution
+      // upscales the whole frame (uniform blur on every node kind).
+      this.app.renderer.resolution = window.devicePixelRatio ?? 1;
       this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
       // Resizing clears the backing store — paint synchronously THIS iteration
       // to avoid a one-frame blank flicker. poll() inside renderFrame picks up
@@ -99,8 +107,27 @@ export class CanvasEngine {
       // follow-up work the resize queued (e.g. a markAll fired during render)
       // so the loop doesn't stay asleep with pending state.
       this.wake();
-    });
+    };
+    this.resizeObserver = new ResizeObserver(applyDensity);
     this.resizeObserver.observe(container);
+    // ResizeObserver misses a pure-density change (CSS size unchanged) — watch
+    // the dpr via a resolution media query, re-armed per change (the query
+    // string encodes the CURRENT dpr). Mirrors RenderCoreCanvasEngine.
+    const armDprWatch = (): void => {
+      if (typeof window.matchMedia !== 'function') return;
+      if (this.dprQuery && this.dprQueryListener) {
+        this.dprQuery.removeEventListener('change', this.dprQueryListener);
+      }
+      const listener = (): void => {
+        if (this.destroyed) return;
+        applyDensity();
+        armDprWatch();
+      };
+      this.dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      this.dprQueryListener = listener;
+      this.dprQuery.addEventListener('change', listener);
+    };
+    armDprWatch();
     container.appendChild(app.canvas);
     this.app = app;
 
@@ -465,6 +492,11 @@ export class CanvasEngine {
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
+    }
+    if (this.dprQuery && this.dprQueryListener) {
+      this.dprQuery.removeEventListener('change', this.dprQueryListener);
+      this.dprQuery = null;
+      this.dprQueryListener = null;
     }
     this.container = null;
 
