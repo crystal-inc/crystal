@@ -637,3 +637,56 @@ fn content_staleness_scan_memoizes_within_an_epoch() {
         "a content change must invalidate the memo"
     );
 }
+
+/// BLOK-4 precondition (Penpot's `EFFECT_BLEED_PX` model): a layer blur whose
+/// 3σ write extent EXCEEDS the largest bleed bucket (128 px) must not SEAM at
+/// a tile boundary — instead its effective σ is CAPPED to margin/3, trading a
+/// slightly tighter (but CONTINUOUS) blur for the discontinuity. Same seam
+/// metric as `wide_layer_blur_does_not_seam_at_the_tile_boundary`, with a
+/// radius far past the clamp: radius 200 → σ 100 → 3σ reach 300 ≫ 128.
+#[test]
+fn giant_sigma_blur_is_capped_to_the_margin_instead_of_seaming() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("giant_sigma_cap: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+
+    let mut buf = bulk_header(2);
+    let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
+    // The blurred WHITE container spans the x=512 tile boundary; the BLACK
+    // stripe child sits at world x 700..740 — 188..228 PAST the boundary,
+    // fully inside the 128..300 band the 128px margin MISSES: tile (1,0)
+    // samples it, tile (0,0)'s scratch cuts at 512+128=640 and does not. At
+    // σ=100 its gaussian contribution at the boundary is ~6/255 — above the
+    // rounding threshold, so an uncapped σ shows a step exactly at x=512.
+    let mut blurred = fills_section(0xFFFFFFFF);
+    blurred.extend_from_slice(&effects_section_kind(EFFECT_BLUR, 0, (0.0, 0.0), 200.0, 0.0));
+    write_upsert(&mut buf, &core_bytes(1, 0, KIND_RECT, 200.0, 100.0, 700.0, 300.0, mask), &blurred);
+    let stripe = fills_section(0x000000FF);
+    write_upsert(&mut buf, &core_bytes(2, 1, KIND_RECT, 500.0, 50.0, 40.0, 200.0, SECTION_BIT_FILLS), &stripe);
+    state.apply_deltas(&buf);
+
+    for _ in 0..8 {
+        render_once(&mut state);
+    }
+
+    let px = state.read_screen_rgba_for_test();
+    let red = |x: i32, y: i32| px[(y as usize * SURFACE as usize + x as usize) * 4] as i32;
+    let y = 250;
+    let step_across = (red(516, y) - red(508, y)).abs();
+    let slope_inside = (red(508, y) - red(500, y)).abs();
+    assert!(
+        step_across <= slope_inside + 2,
+        "giant-σ layer blur seams at the tile boundary: step across {step_across} vs local \
+         slope {slope_inside} — σ must be capped to margin/3 on the scratch path so the \
+         sampled reach never exceeds the bleed margin"
+    );
+}

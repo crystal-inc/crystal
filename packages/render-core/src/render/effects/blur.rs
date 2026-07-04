@@ -17,13 +17,20 @@ use super::shadow_sigma;
 /// NOT a per-node tile effect (it reads the composited backdrop beneath the
 /// node, which a single tile never holds) — it is painted in the separate
 /// SCREEN-SPACE `draw_backdrop_pass` after the tile blit (C.6, see below).
-pub fn push_layer_blurs(canvas: &Canvas, shape: &Shape) -> usize {
+///
+/// `sigma_cap` (LOCAL units) is the Penpot `EFFECT_BLEED_PX` rule: on the tile
+/// path the bleed margin bounds how far the blur may SAMPLE past the tile
+/// edge, so σ is capped at margin/3 — a giant blur renders slightly tighter
+/// but CONTINUOUS instead of seaming at tile boundaries (each side of an edge
+/// would otherwise miss different out-of-margin content). `f32::INFINITY` off
+/// the tile path (variant snapshots).
+pub fn push_layer_blurs(canvas: &Canvas, shape: &Shape, sigma_cap: f32) -> usize {
     let mut pushed = 0;
     for effect in &shape.effects {
         if !effect.visible || effect.kind != EffectKind::Blur || effect.radius <= 0.0 {
             continue; // BackgroundBlur → draw_backdrop_pass (screen-space, C.6)
         }
-        let sigma = shadow_sigma(effect.radius);
+        let sigma = shadow_sigma(effect.radius).min(sigma_cap);
         let mut paint = Paint::default();
         paint.set_image_filter(image_filters::blur((sigma, sigma), None, None, None));
         canvas.save_layer(&SaveLayerRec::default().paint(&paint));
