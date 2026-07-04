@@ -6,3 +6,5 @@ export * from './errors';
 export * from './capabilities';
 export * from './registry';
 export * from './version';
+export * from './operation';
+export * from './recorder';
