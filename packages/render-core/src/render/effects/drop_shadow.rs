@@ -3,9 +3,12 @@
 //! `effects` module doc for the SIGMA / SPREAD / STROKE-ONLY / EFFECT-ORDER
 //! provenance notes that govern this file.
 
-use skia_safe::{image_filters, Canvas, Paint, PaintStyle, Path, PathBuilder, PathOp};
+use skia_safe::{
+    image_filters, BlurStyle, Canvas, MaskFilter, Paint, PaintStyle, Path, PathBuilder, PathOp,
+    RRect, Rect,
+};
 
-use crate::render::geometry::{ellipse_path, rounded_rect_path, silhouette};
+use crate::render::geometry::{clamp_radii, ellipse_path, rounded_rect_path, silhouette};
 use crate::render::paints::unpack_color4f;
 use crate::render::strokes::silhouette_is_closed;
 use crate::scene::modifiers::EffectiveLocal;
@@ -17,6 +20,18 @@ use super::shadow_sigma;
 /// The geometry a drop shadow is cast from, with the D3 spread route decided
 /// per kind family.
 enum ShadowGeometry {
+    /// Plain rect / circular-rrect caster (NO squircle smoothing): drawn via
+    /// `draw_rrect` + a NORMAL blur MASK filter. Ganesh serves this with the
+    /// analytic nine-patch `GrRRectBlurEffect` (no offscreen mask, profile
+    /// texture cached in the resource cache) whenever the view matrix is
+    /// scale-translate and the corners are simple-circular — and falls back
+    /// internally (still correct) for rotation / huge σ / mixed radii. The
+    /// old image-filter route rasterized a silhouette offscreen and gaussian-
+    /// blurred the bitmap for EVERY shadow (measured ~12× a plain fill on
+    /// dense fields); the mask route deletes that for the dominant caster
+    /// class (the Figma/Skia analytic-shadow model — see madebyevan.com's
+    /// fast rounded-rectangle shadows; Skia implements the same idea).
+    MaskRRect(RRect),
     /// Spread is baked into the path geometrically (rect/rrect/squircle/
     /// ellipse families + stroke rings).
     Geometric(Path),
@@ -57,6 +72,19 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
                 let radii = eff
                     .corner_radius
                     .map(|r| if r > 0.0 { (r + spread).max(0.0) } else { 0.0 });
+                if shape.corner_smoothing <= 0.0 {
+                    // Mask-filter fast path (see the variant doc). Same clamp
+                    // rounded_rect_path applies, same outset box.
+                    let clamped = clamp_radii(w, h, radii);
+                    let rect = Rect::new(-spread, -spread, w - spread, h - spread);
+                    let pts: [skia_safe::Point; 4] = [
+                        (clamped[0], clamped[0]).into(),
+                        (clamped[1], clamped[1]).into(),
+                        (clamped[2], clamped[2]).into(),
+                        (clamped[3], clamped[3]).into(),
+                    ];
+                    return Some(ShadowGeometry::MaskRRect(RRect::new_rect_radii(rect, &pts)));
+                }
                 let path = rounded_rect_path(w, h, radii, shape.corner_smoothing)
                     .with_offset((-spread, -spread));
                 Some(ShadowGeometry::Geometric(path))
@@ -149,6 +177,29 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
             continue;
         };
         let (path, morphology) = match geometry {
+            // MASK-FILTER FAST PATH: draw the caster rrect with a NORMAL blur
+            // mask filter — Ganesh's analytic nine-patch handles it with no
+            // offscreen mask when eligible (and falls back internally when
+            // not). `respect_ctm` default keeps σ in LOCAL units like the
+            // image-filter route, so the two paths stay visually equivalent.
+            ShadowGeometry::MaskRRect(rrect) => {
+                let mut paint = Paint::new(unpack_color4f(effect.rgba), None);
+                paint.set_anti_alias(true);
+                paint.set_alpha_f(paint.alpha_f() * world_opacity);
+                if effect.radius > 0.0 {
+                    let sigma = shadow_sigma(effect.radius);
+                    paint.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, sigma, None));
+                }
+                canvas.save();
+                canvas.translate(effect.offset);
+                canvas.draw_rrect(rrect, &paint);
+                canvas.restore();
+                crate::metrics::with_paint(|p| {
+                    p.drop_shadows = p.drop_shadows.saturating_add(1)
+                });
+                crate::metrics::bump_effect_rebakes(1);
+                continue;
+            }
             ShadowGeometry::Geometric(p) => (p, None),
             ShadowGeometry::Morphology(p, spread) => {
                 let filter = if spread > 0.0 {

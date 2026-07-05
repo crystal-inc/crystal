@@ -1108,3 +1108,69 @@ fn zoom_end_retile_frame_does_not_double_composite_the_shadow() {
          composited the same semi-transparent shadow twice (the reported zoom-end flash)"
     );
 }
+
+/// DIAGNOSTIC (run manually: `-- --ignored effect_cost_split`): attribute the
+/// per-tile bake cost between plain fills / drop shadows / layer blurs on the
+/// SAME dense grid — the number that ranks the optimization candidates.
+#[test]
+#[ignore = "diagnostic timing split, run manually"]
+fn effect_cost_split() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("effect_cost_split: no Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let build = |kind: u8| -> Vec<u8> {
+        // 16×30 grid of 30×30 leaves, pitch 40 (the many_shadowed_leaves shape),
+        // effect per `kind`: 0 = none, 1 = drop shadow, 2 = layer blur.
+        let count = 480u32;
+        let mut buf = bulk_header(count);
+        for i in 0..count {
+            let x = (i % 16) as f32 * 40.0;
+            let y = (i / 16) as f32 * 40.0;
+            let mask = if kind == 0 { SECTION_BIT_FILLS } else { SECTION_BIT_FILLS | SECTION_BIT_EFFECTS };
+            let mut sec = fills_section(if i % 2 == 0 { RED } else { BLUE });
+            if kind == 1 {
+                sec.extend_from_slice(&effects_section_kind(EFFECT_DROP_SHADOW, 0x00000066, (0.0, 4.0), 8.0, 0.0));
+            } else if kind == 2 {
+                sec.extend_from_slice(&effects_section_kind(EFFECT_BLUR, 0, (0.0, 0.0), 8.0, 0.0));
+            }
+            write_upsert(&mut buf, &core_bytes(i + 1, 0, KIND_RECT, x, y, 30.0, 30.0, mask), &sec);
+        }
+        buf
+    };
+    for (name, kind) in [("plain", 0u8), ("dropShadow", 1u8), ("layerBlur", 2u8)] {
+        let Some((ctx2, screen2)) = make_metal() else { return };
+        let mut state = RenderState::with_budget(ctx2, screen2, viewport, VramBudget::desktop());
+        state.set_background(0x1E1E1E, 0x444444, 0);
+        state.apply_deltas(&build(kind));
+        let clock = InstantClock { start: Instant::now() };
+        // Warm settle.
+        for _ in 0..6 {
+            state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+            state.render(1000.0, &clock);
+        }
+        // COLD repaint ×5: re-apply the bulk (drops tiles) and time the settled repaint.
+        let mut total_us = 0u128;
+        let total_tiles = 0u32;
+        for _ in 0..5 {
+            state.apply_deltas(&build(kind));
+            let t0 = Instant::now();
+            for _ in 0..4 {
+                state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+                state.render(1000.0, &clock);
+            }
+            total_us += t0.elapsed().as_micros();
+        }
+        eprintln!("COST {name}: {total_us} µs total repaint ×5");
+        let _ = total_tiles;
+        drop(state);
+    }
+    drop((ctx, screen));
+}

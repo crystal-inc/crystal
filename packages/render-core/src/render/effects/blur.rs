@@ -2,7 +2,7 @@
 //! wrapping the node's whole painting scope. BackgroundBlur is NOT here — it is
 //! the screen-space backdrop pass (`backdrop.rs`).
 
-use skia_safe::{canvas::SaveLayerRec, image_filters, Canvas, Paint};
+use skia_safe::{canvas::SaveLayerRec, image_filters, Canvas, Paint, Rect};
 
 use crate::scene::paint_data::EffectKind;
 use crate::scene::shape::Shape;
@@ -24,7 +24,21 @@ use super::shadow_sigma;
 /// but CONTINUOUS instead of seaming at tile boundaries (each side of an edge
 /// would otherwise miss different out-of-margin content). `f32::INFINITY` off
 /// the tile path (variant snapshots).
-pub fn push_layer_blurs(canvas: &Canvas, shape: &Shape, sigma_cap: f32) -> usize {
+///
+/// `bounds` (node-LOCAL space, the CTM at this call) bounds the layer
+/// allocation: an UNBOUNDED `save_layer` allocates a full-canvas offscreen —
+/// on the 768² bleed scratch that made ONE small blurred leaf cost a
+/// whole-scratch layer, and a dense field paid it PER SHAPE (measured 91×
+/// plain fills; the heavy-mixed effects mule). The caller passes the shape's
+/// painted box (box ∪ painted reach) for leaves and clipping frames — their
+/// content cannot paint outside it — and `None` for open containers (children
+/// may overflow arbitrarily; correctness over the win there).
+pub fn push_layer_blurs(
+    canvas: &Canvas,
+    shape: &Shape,
+    sigma_cap: f32,
+    bounds: Option<Rect>,
+) -> usize {
     let mut pushed = 0;
     for effect in &shape.effects {
         if !effect.visible || effect.kind != EffectKind::Blur || effect.radius <= 0.0 {
@@ -33,7 +47,11 @@ pub fn push_layer_blurs(canvas: &Canvas, shape: &Shape, sigma_cap: f32) -> usize
         let sigma = shadow_sigma(effect.radius).min(sigma_cap);
         let mut paint = Paint::default();
         paint.set_image_filter(image_filters::blur((sigma, sigma), None, None, None));
-        canvas.save_layer(&SaveLayerRec::default().paint(&paint));
+        let mut rec = SaveLayerRec::default().paint(&paint);
+        if let Some(ref b) = bounds {
+            rec = rec.bounds(b);
+        }
+        canvas.save_layer(&rec);
         pushed += 1;
         // Live chain build = re-filter volume (see the drop-shadow note).
         crate::metrics::bump_effect_rebakes(1);
