@@ -18,11 +18,18 @@ export function runCheck(args: readonly string[], io: CheckIO): number {
   const jsonIdx = args.indexOf('--json');
   const jsonPath = jsonIdx >= 0 ? args[jsonIdx + 1] : undefined;
 
-  const { methods, unknown } = analyzeSource(io.readFile(file));
+  let code: string;
+  try {
+    code = io.readFile(file);
+  } catch (err) {
+    io.write(`cannot read ${file}: ${(err as Error).message}`);
+    return 2;
+  }
+  const { methods, unknown } = analyzeSource(code);
   const reports = buildReports(methods);
 
   io.write(formatReports(reports));
-  if (unknown.size > 0) io.write(`\nunmapped API-shaped calls (no registry entry): ${[...unknown].join(', ')}`);
+  if (unknown.size > 0) io.write(`\nunmapped API-shaped calls (no syntax-map entry): ${[...unknown].join(', ')}`);
 
   if (jsonPath) io.writeJson(jsonPath, { methods: [...methods], reports });
 

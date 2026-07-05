@@ -6,10 +6,10 @@ const isApiShaped = (name: string): boolean => name in SYNTAX_TO_METHOD;
 
 /**
  * Imperative verb prefixes that mark a call as "universal-API-shaped". A camel
- * hump after the verb (`createRectangle`, `doSomethingWeird`) keeps this narrow
+ * hump after the verb (`createRectangle`, `createWeirdThing`) keeps this narrow
  * enough that built-in method calls (`Math.max`, `console.log`) never match.
  */
-const API_SHAPED_CALL = /^(create|add|set|get|append|remove|do)[A-Z]/;
+const API_SHAPED_CALL = /^(create|add|set|get|append|remove)[A-Z]/;
 
 export function analyzeSource(code: string): { methods: Set<string>; unknown: Set<string> } {
   const project = new Project({ useInMemoryFileSystem: true });

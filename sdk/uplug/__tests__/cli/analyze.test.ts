@@ -19,9 +19,9 @@ describe('analyzeSource', () => {
   });
 
   it('flags a universal-looking call it cannot map as unknown, not silently dropped', () => {
-    const { methods, unknown } = analyzeSource('u.doSomethingWeird();');
+    const { methods, unknown } = analyzeSource('u.createWeirdThing();');
     expect(methods.size).toBe(0);
-    expect(unknown.has('doSomethingWeird')).toBe(true);
+    expect(unknown.has('createWeirdThing')).toBe(true);
   });
 
   it('ignores non-API identifiers', () => {
