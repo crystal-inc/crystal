@@ -1,0 +1,571 @@
+/**
+ * PURE reducers for the DEV-only render-core perf overlay (profiler). They turn a
+ * rolling window of per-frame {@link FrameMetricsSnapshot}s (each tagged with the
+ * JS timestamp + rAF inter-frame delta the engine sink supplied) into the three
+ * derived views the overlay paints — the windowed frame-time stats, the per-pass
+ * breakdown, the spike captures — plus the NDJSON record serialization.
+ *
+ * Everything here is PURE (no DOM, no React, no Performance API) so it can be
+ * unit-tested against synthetic snapshots. The overlay component is the only DOM;
+ * its math lives here. The percentile + min/max math is REUSED from the renderer's
+ * `flipGateMetrics` (`latencyStats`) so the overlay and the flip gate agree on the
+ * same nearest-rank-with-interpolation definition.
+ */
+
+import type { FrameMetricsSnapshot, PaintBreakdown } from '@repo/renderer';
+import type { TsEngineTiming } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
+import type { WorkerLaneSnapshot } from '@repo/renderer/render-core/renderInstrumentation';
+import { latencyStats, type LatencyStats } from '@repo/renderer/render-core/flipGateMetrics';
+
+/** 60fps frame budget (ms) — the over-budget threshold + the graph reference line. */
+export const FRAME_BUDGET_MS = 16.7;
+
+/**
+ * One captured frame: the render-core snapshot plus the two JS-side timings the
+ * sink supplies — the sample timestamp and the rAF inter-frame delta. This is the
+ * unit the rolling window, the record buffer, and the NDJSON export all carry.
+ */
+export interface ProfilerFrame {
+  snapshot: FrameMetricsSnapshot;
+  /** `performance.now()` at the read-back (ms). */
+  timestampMs: number;
+  /** Inter-frame delta since the previous sample (ms; `0` on the first). */
+  deltaMs: number;
+  /**
+   * The TS-engine per-stage timings (ms) the shell measured around this frame's
+   * own work — serialize / viewport / chrome / presence / background + their Σ.
+   * Optional so a frame published before the foundation landed (or a synthetic
+   * test frame) degrades to "no ts-engine cost" rather than throwing.
+   */
+  tsEngine?: TsEngineTiming;
+}
+
+/** The all-zero TS-engine timing — used when a frame carries no `tsEngine`. */
+const ZERO_TS_ENGINE: TsEngineTiming = {
+  serializeMs: 0,
+  viewportMs: 0,
+  chromeMs: 0,
+  presenceMs: 0,
+  backgroundMs: 0,
+  totalMs: 0,
+};
+
+/** Read a frame's `tsEngine` timing, defaulting to all-zero when absent. */
+export function frameTsEngine(frame: ProfilerFrame): TsEngineTiming {
+  return frame.tsEngine ?? ZERO_TS_ENGINE;
+}
+
+/**
+ * The µs field a pass reads — either a real `FrameMetricsSnapshot` numeric field
+ * or the synthetic `'delta_apply'` key (mapped to `deltaApplyUs`, shown alongside
+ * the render passes even though render-core reports it separately).
+ */
+export type PassKey = keyof FrameMetricsSnapshot | 'delta_apply';
+
+/** A single render pass: its wire field, a short label, and the colour to paint it. */
+export interface PassDescriptor {
+  /** The `FrameMetricsSnapshot` µs field this pass reads (or `'delta_apply'`). */
+  key: PassKey;
+  /** Short label shown in the breakdown bar + legend. */
+  label: string;
+  /** Stable hue (CSS colour) for the stacked segment + legend swatch. */
+  color: string;
+}
+
+/**
+ * The per-pass µs fields, in paint order, with stable colours: 10 render passes,
+ * then the opt-in phantom probe, then the synthetic `delta_apply` (12 total).
+ * `tile_paint` (the big one) gets the most saturated hue so the dominant pass reads
+ * at a glance. The order matches render-core's pre-pass → tile-paint → blit → submit
+ * pipeline.
+ */
+export const PASS_DESCRIPTORS: readonly PassDescriptor[] = [
+  { key: 'reindexUs', label: 'reindex', color: '#7c7cff' },
+  { key: 'decodeUs', label: 'decode', color: '#5fb3b3' },
+  { key: 'instanceSnapshotUs', label: 'instance', color: '#6699cc' },
+  { key: 'textLayoutUs', label: 'text', color: '#9b59b6' },
+  { key: 'tilePaintUs', label: 'tile_paint', color: '#e74c3c' },
+  { key: 'blitVisibleUs', label: 'blit_visible', color: '#2ecc71' },
+  { key: 'blitBackdropUs', label: 'blit_backdrop', color: '#27ae60' },
+  { key: 'blitChromeUs', label: 'blit_chrome', color: '#16a085' },
+  { key: 'flushSubmitUs', label: 'flush_submit', color: '#f1c40f' },
+  // Opt-in phantom-pixel probe — its own pass so enabling it never inflates
+  // `tile_paint`. 0 (a no-width segment) when the toggle is off.
+  { key: 'phantomUs', label: 'phantom', color: '#e84393' },
+  { key: 'delta_apply', label: 'delta_apply', color: '#95a5a6' },
+] as const;
+
+/**
+ * Read a pass's µs from a snapshot. `delta_apply` is the synthetic key for
+ * `deltaApplyUs` (the delta-apply pass is reported separately from the render
+ * passes by render-core but is shown alongside them in the breakdown).
+ */
+export function passMicros(snapshot: FrameMetricsSnapshot, pass: PassDescriptor): number {
+  if (pass.key === 'delta_apply') return snapshot.deltaApplyUs;
+  const v = snapshot[pass.key];
+  return typeof v === 'number' ? v : 0;
+}
+
+/**
+ * The TRUE render cost (µs) = Σ of every pass — what the main thread actually spent
+ * rendering THIS frame. UNLIKE `totalFrameUs`, which is a wall-to-wall timer that
+ * also counts the idle gap BEFORE a render-on-demand wake frame: after an idle
+ * sleep, `totalFrameUs` can read 700 ms while the frame did 0.4 ms of real work.
+ * Spike detection, the over-budget count, and the headline all key off THIS so an
+ * idle-wake frame is never mistaken for jank (forensics: it over-counted ~90%).
+ */
+export function renderCostUs(snapshot: FrameMetricsSnapshot): number {
+  let sum = 0;
+  for (const pass of PASS_DESCRIPTORS) sum += passMicros(snapshot, pass);
+  return sum;
+}
+
+/** One pass's contribution to a (set of) frame(s): label, colour, µs, and %-of-total. */
+export interface PassBreakdownSegment {
+  label: string;
+  color: string;
+  /** Microseconds (summed over the frames, if a window). */
+  micros: number;
+  /** Fraction in [0, 1] of the breakdown's total µs (0 when total is 0). */
+  fraction: number;
+}
+
+/** A full per-pass breakdown: every pass segment + the summed total µs. */
+export interface PassBreakdown {
+  segments: PassBreakdownSegment[];
+  /** Σ of every pass's µs (the breakdown denominator — NOT `totalFrameUs`). */
+  totalMicros: number;
+}
+
+/**
+ * Reduce one or more snapshots to the per-pass breakdown: each pass's summed µs +
+ * its fraction of the SUM-OF-PASSES total. The denominator is the sum of the pass
+ * µs (not `totalFrameUs`, which includes glue slop) so the fractions add to 1 —
+ * the bar is a clean stacked decomposition of the measured passes.
+ */
+export function computePassBreakdown(
+  snapshots: readonly FrameMetricsSnapshot[],
+): PassBreakdown {
+  const micros = PASS_DESCRIPTORS.map((pass) =>
+    snapshots.reduce((sum, s) => sum + passMicros(s, pass), 0),
+  );
+  const totalMicros = micros.reduce((a, b) => a + b, 0);
+  const segments = PASS_DESCRIPTORS.map((pass, i) => ({
+    label: pass.label,
+    color: pass.color,
+    micros: micros[i]!,
+    fraction: totalMicros > 0 ? micros[i]! / totalMicros : 0,
+  }));
+  return { segments, totalMicros };
+}
+
+/** The windowed frame-time readout (ms) — p50/p95/max + over-budget count. */
+export interface FrameTimeStats {
+  /** Per-frame `totalFrameUs / 1000` (ms) over the window — the sparkline series. */
+  frameMs: number[];
+  /** p50 / p95 / max / min / mean of `frameMs` (reuses `latencyStats`). */
+  stats: LatencyStats;
+  /** Frames in the window whose `frameMs` exceeded the budget (the red bars). */
+  overBudgetCount: number;
+}
+
+/**
+ * Reduce a window of frames to the frame-time readout: the per-frame ms series,
+ * its p50/p95/max (via the shared `latencyStats`), and the over-budget count. The
+ * series feeds the sparkline; the stats feed the readout line.
+ */
+export function computeFrameTimeStats(
+  frames: readonly ProfilerFrame[],
+  budgetMs: number = FRAME_BUDGET_MS,
+): FrameTimeStats {
+  // RENDER COST (Σ passes), NOT `totalFrameUs` — the latter counts the pre-frame
+  // idle gap on render-on-demand wake frames and would paint them red as false jank.
+  const frameMs = frames.map((f) => renderCostUs(f.snapshot) / 1000);
+  let overBudget = 0;
+  for (const ms of frameMs) if (ms > budgetMs) overBudget++;
+  return { frameMs, stats: latencyStats(frameMs), overBudgetCount: overBudget };
+}
+
+/** A frozen over-budget frame, with its dominant passes for the spike list. */
+export interface SpikeCapture {
+  /** `performance.now()` of the spike frame (ms). */
+  timestampMs: number;
+  /** Seconds since the first observed frame (for the "@ +12.3s" label). */
+  relativeSeconds: number;
+  /** The spike frame's total time (ms) — `totalFrameUs / 1000`. */
+  frameMs: number;
+  /** The full snapshot (recorded so the export carries the whole frame). */
+  snapshot: FrameMetricsSnapshot;
+  /** The top passes by µs (descending), for the one-line cause summary. */
+  topPasses: { label: string; micros: number }[];
+}
+
+/**
+ * Decide whether `frame` is a spike (over `thresholdMs`) and, if so, build its
+ * capture: the relative timestamp + the dominant passes (top `topN` by µs). Pure
+ * — the overlay calls this per frame and pushes the non-null results into a bounded
+ * pinned list. `originMs` is the first observed frame's timestamp (for the relative
+ * "@ +Ns" label). Returns `null` for an on-budget frame.
+ */
+export function captureSpike(
+  frame: ProfilerFrame,
+  originMs: number,
+  thresholdMs: number = FRAME_BUDGET_MS,
+  topN = 4,
+): SpikeCapture | null {
+  // Spike = real RENDER COST over budget, NOT `totalFrameUs` (which counts the idle
+  // gap on a render-on-demand wake → would pin a 700ms "spike" that did ~0 work).
+  const frameMs = renderCostUs(frame.snapshot) / 1000;
+  if (frameMs <= thresholdMs) return null;
+  const topPasses = PASS_DESCRIPTORS.map((pass) => ({
+    label: pass.label,
+    micros: passMicros(frame.snapshot, pass),
+  }))
+    .filter((p) => p.micros > 0)
+    .sort((a, b) => b.micros - a.micros)
+    .slice(0, topN);
+  return {
+    timestampMs: frame.timestampMs,
+    relativeSeconds: Math.max(0, (frame.timestampMs - originMs) / 1000),
+    frameMs,
+    snapshot: frame.snapshot,
+    topPasses,
+  };
+}
+
+/**
+ * Push `frame` onto a bounded ring of frames, dropping the oldest when over
+ * `cap`. Returns the next array + how many were dropped THIS push (0 or 1). The
+ * record buffer uses this so a long recording can't OOM. Pure — the caller owns
+ * the running dropped-count accumulation.
+ */
+export function pushBounded<T>(
+  buffer: readonly T[],
+  item: T,
+  cap: number,
+): { buffer: T[]; dropped: number } {
+  if (cap <= 0) return { buffer: [], dropped: 1 };
+  const next = [...buffer, item];
+  if (next.length <= cap) return { buffer: next, dropped: 0 };
+  const overflow = next.length - cap;
+  return { buffer: next.slice(overflow), dropped: overflow };
+}
+
+/**
+ * Serialize recorded frames to NDJSON — one JSON object per line, each the flat
+ * `{ t, dt, ...snapshot }` of a frame (timestamp `t` ms, inter-frame delta `dt`
+ * ms, then every snapshot field). Newline-terminated lines, no trailing blank
+ * line beyond the final newline, so it streams cleanly into jq / a log analyzer.
+ */
+export function serializeNdjson(frames: readonly ProfilerFrame[]): string {
+  return frames
+    .map((f) =>
+      JSON.stringify({ t: f.timestampMs, dt: f.deltaMs, ...f.snapshot }),
+    )
+    .join('\n');
+}
+
+// ── v2: frame-budget split ───────────────────────────────────────────────────
+
+/** Re-export the LoAF reducer + shapes so the overlay imports them from one place. */
+export { loafStats, type LoafEntry, type LoafStats } from '@repo/renderer/render-core/flipGateMetrics';
+
+/**
+ * The three buckets a frame's real rAF budget (`dt`, ms) splits into — so the
+ * user sees WHERE the frame's time went at a glance:
+ *
+ *   - `wasmRenderMs` — render-core's whole `render()` (`totalFrameUs / 1000`).
+ *   - `tsEngineMs`   — the shell's per-frame JS work (`tsEngine.totalMs`).
+ *   - `browserGapMs` — `dt − wasm − ts`, clamped ≥0 = React / event handling /
+ *                      GPU-wait / general browser overhead the profiler can't see.
+ *
+ * A large `browserGapMs` is the signal "the cost is NOT our render" — it's the
+ * browser/GPU. `dtMs` is the denominator the stacked bar normalizes against.
+ */
+export interface FrameBudgetSplit {
+  /** The real inter-frame budget (ms) — the bar's total width. */
+  dtMs: number;
+  /** render-core `render()` time (ms). */
+  wasmRenderMs: number;
+  /** TS-engine shell work (ms) — Σ of the `tsEngine` stages. */
+  tsEngineMs: number;
+  /** Unexplained remainder (ms, clamped ≥0) — browser / event / GPU-wait. */
+  browserGapMs: number;
+}
+
+/**
+ * Split one frame's rAF budget into the wasm-render / ts-engine / browser-gap
+ * buckets. Pure. The gap is clamped at 0 so measurement slop (the three measured
+ * costs slightly exceeding `dt`) never paints a negative segment. When `dt` is 0
+ * (the first frame, no delta yet) every bucket is 0 — the bar renders empty
+ * rather than dividing by zero.
+ */
+export function computeFrameBudgetSplit(frame: ProfilerFrame): FrameBudgetSplit {
+  const dtMs = Math.max(0, frame.deltaMs);
+  const wasmRenderMs = frame.snapshot.totalFrameUs / 1000;
+  const tsEngineMs = frameTsEngine(frame).totalMs;
+  const browserGapMs = Math.max(0, dtMs - wasmRenderMs - tsEngineMs);
+  return { dtMs, wasmRenderMs, tsEngineMs, browserGapMs };
+}
+
+/**
+ * The same three-bucket split over a WINDOW of frames — each bucket is the MEAN
+ * across the frames (so the avg bar is comparable to the current bar). Empty
+ * window → all zeros.
+ */
+export function computeAvgBudgetSplit(frames: readonly ProfilerFrame[]): FrameBudgetSplit {
+  if (frames.length === 0) return { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 };
+  const acc = { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 };
+  for (const f of frames) {
+    const s = computeFrameBudgetSplit(f);
+    acc.dtMs += s.dtMs;
+    acc.wasmRenderMs += s.wasmRenderMs;
+    acc.tsEngineMs += s.tsEngineMs;
+    acc.browserGapMs += s.browserGapMs;
+  }
+  const n = frames.length;
+  return {
+    dtMs: acc.dtMs / n,
+    wasmRenderMs: acc.wasmRenderMs / n,
+    tsEngineMs: acc.tsEngineMs / n,
+    browserGapMs: acc.browserGapMs / n,
+  };
+}
+
+// ── v2: ts-engine per-stage breakdown ────────────────────────────────────────
+
+/** A `TsEngineTiming` stage that maps to a labelled, coloured bucket. */
+export interface TsStageDescriptor {
+  /** The `TsEngineTiming` ms field this stage reads. */
+  key: keyof Omit<TsEngineTiming, 'totalMs'>;
+  /** Short label for the breakdown bar + legend. */
+  label: string;
+  /** Stable hue for the stacked segment + legend swatch. */
+  color: string;
+}
+
+/** The five TS-engine stages, in push order, with stable colours. */
+export const TS_STAGE_DESCRIPTORS: readonly TsStageDescriptor[] = [
+  { key: 'serializeMs', label: 'serialize', color: '#8e44ad' },
+  { key: 'viewportMs', label: 'viewport', color: '#2980b9' },
+  { key: 'chromeMs', label: 'chrome', color: '#16a085' },
+  { key: 'presenceMs', label: 'presence', color: '#d35400' },
+  { key: 'backgroundMs', label: 'background', color: '#7f8c8d' },
+] as const;
+
+/** One TS-stage's contribution: label, colour, ms, and %-of-ts-total. */
+export interface TsStageSegment {
+  label: string;
+  color: string;
+  /** Milliseconds (summed over the frames, if a window). */
+  ms: number;
+  /** Fraction in [0, 1] of the ts-engine total (0 when total is 0). */
+  fraction: number;
+}
+
+/** A full ts-engine breakdown: every stage segment + the summed total ms. */
+export interface TsStageBreakdown {
+  segments: TsStageSegment[];
+  /** Σ of every stage's ms. */
+  totalMs: number;
+}
+
+/**
+ * Reduce one or more frames to the TS-engine per-stage breakdown: each stage's
+ * summed ms + its fraction of the SUM-OF-STAGES total (so the fractions add to 1
+ * and the bar is a clean decomposition of the measured stages).
+ */
+export function computeTsStageBreakdown(frames: readonly ProfilerFrame[]): TsStageBreakdown {
+  const ms = TS_STAGE_DESCRIPTORS.map((stage) =>
+    frames.reduce((sum, f) => sum + frameTsEngine(f)[stage.key], 0),
+  );
+  const totalMs = ms.reduce((a, b) => a + b, 0);
+  const segments = TS_STAGE_DESCRIPTORS.map((stage, i) => ({
+    label: stage.label,
+    color: stage.color,
+    ms: ms[i]!,
+    fraction: totalMs > 0 ? ms[i]! / totalMs : 0,
+  }));
+  return { segments, totalMs };
+}
+
+// ── v2: worker-lane backed-up detection ──────────────────────────────────────
+
+/** Queue depth at or above which a worker lane is flagged "backed up" (red). */
+export const LANE_BACKED_UP_THRESHOLD = 2;
+
+/** A worker lane's UI-ready readout: its snapshot + whether it's backed up. */
+export interface LaneReadout {
+  /** The lane's display label (e.g. `'image-decode'`). */
+  label: string;
+  /** The raw lane snapshot (active / peak / completed / last+max ms). */
+  lane: WorkerLaneSnapshot;
+  /** `true` when `active >= LANE_BACKED_UP_THRESHOLD` — the lane is congested. */
+  backedUp: boolean;
+}
+
+/**
+ * Decide whether a worker lane is backed up: `active` in-flight tasks at or above
+ * {@link LANE_BACKED_UP_THRESHOLD}. A backed-up lane is the "this worker is the
+ * bottleneck" signal the overlay highlights.
+ */
+export function isLaneBackedUp(
+  lane: WorkerLaneSnapshot,
+  threshold: number = LANE_BACKED_UP_THRESHOLD,
+): boolean {
+  return lane.active >= threshold;
+}
+
+/** Build a {@link LaneReadout} from a label + snapshot (backed-up computed). */
+export function laneReadout(
+  label: string,
+  lane: WorkerLaneSnapshot,
+  threshold: number = LANE_BACKED_UP_THRESHOLD,
+): LaneReadout {
+  return { label, lane, backedUp: isLaneBackedUp(lane, threshold) };
+}
+
+// ── v2: current-vs-avg current-frame summary ─────────────────────────────────
+
+/** The dominant render pass of a frame: its label + ms (0 when no pass ran). */
+export interface DominantPass {
+  label: string;
+  ms: number;
+}
+
+/**
+ * The headline numbers for the CURRENT frame — its `dt`, total render time, and
+ * dominant pass — shown large at the top of the overlay (the v1 overlay only
+ * surfaced the 30f average, which the user couldn't read per-frame).
+ */
+export interface CurrentFrameSummary {
+  /** The frame's real inter-frame delta (ms). */
+  dtMs: number;
+  /** render-core `render()` wall-to-wall timer (ms) — `totalFrameUs / 1000`. NOTE:
+   *  counts the idle gap before a render-on-demand wake; for "is this jank?" read
+   *  `renderCostMs` instead. Kept as the frame INTERVAL readout. */
+  totalFrameMs: number;
+  /** The TRUE main-thread render cost (ms) = Σ passes — the honest "did this frame
+   *  do expensive work?" number, free of the idle-wake over-count. */
+  renderCostMs: number;
+  /** TS-engine shell work (ms). */
+  tsEngineMs: number;
+  /** The single most expensive render pass this frame. */
+  dominant: DominantPass;
+}
+
+/**
+ * Reduce one frame to its headline summary: dt, total render ms, ts-engine ms,
+ * and the dominant render pass (the largest-µs pass, `{ label: '—', ms: 0 }` when
+ * every pass is zero). Pure — the overlay calls it on the latest window frame.
+ */
+export function computeCurrentFrameSummary(frame: ProfilerFrame): CurrentFrameSummary {
+  let dominant: DominantPass = { label: '—', ms: 0 };
+  for (const pass of PASS_DESCRIPTORS) {
+    const ms = passMicros(frame.snapshot, pass) / 1000;
+    if (ms > dominant.ms) dominant = { label: pass.label, ms };
+  }
+  return {
+    dtMs: Math.max(0, frame.deltaMs),
+    totalFrameMs: frame.snapshot.totalFrameUs / 1000,
+    renderCostMs: renderCostUs(frame.snapshot) / 1000,
+    tsEngineMs: frameTsEngine(frame).totalMs,
+    dominant,
+  };
+}
+
+// ── paint breakdown (per-kind + per-op drill-down) ───────────────────────────
+
+/** One paint-breakdown field that maps to a labelled, grouped row. */
+export interface PaintFieldDescriptor {
+  /** The `PaintBreakdown` field this row reads. */
+  key: keyof PaintBreakdown;
+  /** Short label shown in the drill-down panel. */
+  label: string;
+}
+
+/**
+ * The 11 per-KIND shape counters, in `NodeType` order. These say WHICH node kinds
+ * the paint pass drew this frame — the "what's on screen" half of a `tile_paint`
+ * spike's explanation.
+ */
+export const PAINT_KIND_DESCRIPTORS: readonly PaintFieldDescriptor[] = [
+  { key: 'rect', label: 'rect' },
+  { key: 'frame', label: 'frame' },
+  { key: 'ellipse', label: 'ellipse' },
+  { key: 'line', label: 'line' },
+  { key: 'arrow', label: 'arrow' },
+  { key: 'path', label: 'path' },
+  { key: 'slice', label: 'slice' },
+  { key: 'section', label: 'section' },
+  { key: 'image', label: 'image' },
+  { key: 'instance', label: 'instance' },
+  { key: 'text', label: 'text' },
+] as const;
+
+/**
+ * The 9 per-OP draw counters. These say WHAT the painted shapes cost — fills,
+ * strokes, glyph runs, image draws, clips, shadows, blur layers — the "why is it
+ * expensive" half. A solid rect is cheap; the same rect with a gradient, a stroke,
+ * a clip, and a drop shadow bumps four op counters.
+ */
+export const PAINT_OP_DESCRIPTORS: readonly PaintFieldDescriptor[] = [
+  { key: 'solidFills', label: 'solid_fills' },
+  { key: 'gradientFills', label: 'gradient_fills' },
+  { key: 'strokes', label: 'strokes' },
+  { key: 'glyphRuns', label: 'glyph_runs' },
+  { key: 'imageDraws', label: 'image_draws' },
+  { key: 'clips', label: 'clips' },
+  { key: 'dropShadows', label: 'drop_shadows' },
+  { key: 'innerShadows', label: 'inner_shadows' },
+  { key: 'blurLayers', label: 'blur_layers' },
+] as const;
+
+/** One drilled-down paint row: label + summed count over the frame(s). */
+export interface PaintBreakdownRow {
+  label: string;
+  count: number;
+}
+
+/**
+ * The drill-down view of the paint pass: the non-zero per-kind + per-op rows
+ * (descending by count), plus the two totals. `nonZero` filters so the panel shows
+ * only what actually drew — a frame with 3 rects lists `rect: 3`, not 20 zero rows.
+ */
+export interface PaintBreakdownSummary {
+  /** Per-kind shape rows (non-zero, descending). */
+  kinds: PaintBreakdownRow[];
+  /** Per-op draw rows (non-zero, descending). */
+  ops: PaintBreakdownRow[];
+  /** Σ of every per-kind count (shapes painted). */
+  totalShapes: number;
+  /** Σ of every per-op count (draw operations). */
+  totalOps: number;
+}
+
+/**
+ * Reduce one or more snapshots' `paint` blocks to the drill-down summary: each
+ * non-zero per-kind + per-op counter summed over the frames, sorted descending,
+ * plus the two totals. Pure — the overlay calls it on the clicked frame (or the
+ * window) to explain WHAT the paint pass drew. The full (incl. zero) data is always
+ * in the NDJSON stream via `serializeNdjson`; this is just the UI-facing reduction.
+ */
+export function summarizePaintBreakdown(
+  snapshots: readonly FrameMetricsSnapshot[],
+): PaintBreakdownSummary {
+  const sum = (key: keyof PaintBreakdown): number =>
+    snapshots.reduce((acc, s) => acc + s.paint[key], 0);
+  const rows = (descriptors: readonly PaintFieldDescriptor[]): PaintBreakdownRow[] =>
+    descriptors
+      .map((d) => ({ label: d.label, count: sum(d.key) }))
+      .filter((r) => r.count > 0)
+      .sort((a, b) => b.count - a.count);
+  const kinds = rows(PAINT_KIND_DESCRIPTORS);
+  const ops = rows(PAINT_OP_DESCRIPTORS);
+  return {
+    kinds,
+    ops,
+    totalShapes: kinds.reduce((a, r) => a + r.count, 0),
+    totalOps: ops.reduce((a, r) => a + r.count, 0),
+  };
+}

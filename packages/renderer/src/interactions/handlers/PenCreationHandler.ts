@@ -4,7 +4,11 @@ import { createNode, type PathVertex } from '@repo/engine/nodes';
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
-import { CONNECT_DIST, type PenPreviewRenderer } from '../../rendering/PenPreviewRenderer';
+import {
+  CONNECT_DIST,
+  type PenPreviewRenderer,
+  type PenPreviewState,
+} from '../../rendering/PenPreviewRenderer';
 import { isKey } from '../../shortcuts/matching';
 
 interface SubPath {
@@ -35,6 +39,25 @@ export class PenCreationHandler extends BaseInputHandler {
 
   private getPreview(): PenPreviewRenderer | undefined {
     return this.context.getPlugin<PenPreviewRenderer>('pen-preview');
+  }
+
+  /**
+   * The live in-progress pen-creation state, or null when no pen gesture is
+   * active. The SAME shape `setPreview` hands the PixiJS `PenPreviewRenderer`,
+   * exposed so the engine chrome builder (`collectPenCreationChrome`, 9b.12) can
+   * read it each frame and emit the creation chrome onto the chrome channel — the
+   * path that survives the render-core flip when `PenPreviewRenderer` stops
+   * running. Returns a fresh snapshot each call (live arrays referenced by value,
+   * not cloned — the caller only reads).
+   */
+  getPenPreviewState(): PenPreviewState | null {
+    if (!this._isDrawing) return null;
+    return {
+      vertices: this.currentVertices,
+      completedSubPaths: this.completedSubPaths,
+      cursorWorld: this.cursorWorld,
+      parentOffset: this.parentOffset,
+    };
   }
 
   private updatePreview(): void {

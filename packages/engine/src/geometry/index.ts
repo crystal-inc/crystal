@@ -26,7 +26,12 @@ export {
   computeRotate,
   collectDescendantSnapshots,
 } from './transform';
-export { flipTransform, type FlipAxis } from './flip';
+export {
+  flipTransform,
+  visualToStoredCorner,
+  type FlipAxis,
+  type CornerIndex as FlipCornerIndex,
+} from './flip';
 export { fitBoundsToViewport } from './fitBounds';
 export {
   MIN_ZOOM,

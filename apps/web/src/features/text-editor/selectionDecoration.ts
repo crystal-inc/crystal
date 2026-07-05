@@ -86,6 +86,50 @@ export interface SelectionDecorationPluginContext {
    * Returns `null` when no node is being edited (matching {@link getNode}).
    */
   getNodeId(): string | null;
+  /**
+   * READ-BACK-FIRST layout source (9d.2). Under the forked render-core engine
+   * there is no PixiJS `TextShape`, so the caret/selection geometry must come
+   * from render-core's glyph-complete layout READ-BACK (`getLayoutSnapshot`,
+   * 9b.8). Returns the snapshot when render-core has laid the node out, or
+   * `null` on a cache MISS (the first edit frame / a just-invalidated node —
+   * render-core's render pre-pass hasn't run for it yet) AND under the PixiJS
+   * backend (no source registered). On `null` the plugin falls back to an
+   * in-thread `layoutTextDoc` THAT frame, so the caret is never missing.
+   *
+   * Optional — when absent (e.g. older callers / tests) the plugin always uses
+   * the in-thread path, matching the pre-9d.2 behavior exactly.
+   */
+  getLayoutSnapshot?(nodeId: string): LayoutResult | null;
+}
+
+/**
+ * READ-BACK-FIRST text layout for the editing node: the render-core layout
+ * snapshot when present AND non-null, else an in-thread `layoutTextDoc` THAT
+ * frame. This is the 9d.2 seam — the steady state uses the read-back (cheap,
+ * glyph-accurate, matches the painted glyphs by construction), the fallback
+ * covers the render-before-read race so the caret/selection is never missing.
+ *
+ * `nodeId` is `null` only in test stubs that don't drive the read-back path; a
+ * null id skips the snapshot and goes straight to the in-thread layout.
+ */
+function resolveEditingLayout(
+  ctx: SelectionDecorationPluginContext,
+  nodeId: string | null,
+  text: TextComponent,
+  transform: TransformComponent,
+): LayoutResult {
+  if (nodeId !== null && ctx.getLayoutSnapshot) {
+    const snapshot = ctx.getLayoutSnapshot(nodeId);
+    if (snapshot) return snapshot;
+  }
+  return layoutTextDoc(text.doc, {
+    boxWidth: transform.width,
+    boxHeight: transform.height,
+    autoResize: text.autoResize,
+    verticalAlign: text.verticalAlign,
+    textTruncation: text.textTruncation,
+    maxLines: text.maxLines,
+  });
 }
 
 /**
@@ -206,14 +250,7 @@ export function selectionDecorationPlugin(
           }
 
           const { text, transform } = node.components;
-          const layout = layoutTextDoc(text.doc, {
-            boxWidth: transform.width,
-            boxHeight: transform.height,
-            autoResize: text.autoResize,
-            verticalAlign: text.verticalAlign,
-            textTruncation: text.textTruncation,
-            maxLines: text.maxLines,
-          });
+          const layout = resolveEditingLayout(ctx, nodeId, text, transform);
 
           const anchor = screenPosToPMPos({
             screenX: event.clientX,
@@ -245,14 +282,12 @@ export function selectionDecorationPlugin(
             } catch {
               return;
             }
-            const liveLayout = layoutTextDoc(liveNode.components.text.doc, {
-              boxWidth: liveNode.components.transform.width,
-              boxHeight: liveNode.components.transform.height,
-              autoResize: liveNode.components.text.autoResize,
-              verticalAlign: liveNode.components.text.verticalAlign,
-              textTruncation: liveNode.components.text.textTruncation,
-              maxLines: liveNode.components.text.maxLines,
-            });
+            const liveLayout = resolveEditingLayout(
+              ctx,
+              liveNodeId,
+              liveNode.components.text,
+              liveNode.components.transform,
+            );
             const head = screenPosToPMPos({
               screenX: ev.clientX,
               screenY: ev.clientY,
@@ -346,14 +381,7 @@ function expandAndDispatch(
   }
 
   const { text, transform } = node.components;
-  const layout = layoutTextDoc(text.doc, {
-    boxWidth: transform.width,
-    boxHeight: transform.height,
-    autoResize: text.autoResize,
-    verticalAlign: text.verticalAlign,
-    textTruncation: text.textTruncation,
-    maxLines: text.maxLines,
-  });
+  const layout = resolveEditingLayout(ctx, nodeId, text, transform);
 
   const pmPos = screenPosToPMPos({
     screenX: event.clientX,
@@ -478,16 +506,13 @@ class SelectionDecorationView {
     }
 
     const { text, transform } = node.components;
+    const nodeId = this.ctx.getNodeId();
     let layout: LayoutResult;
     try {
-      layout = layoutTextDoc(text.doc, {
-        boxWidth: transform.width,
-        boxHeight: transform.height,
-        autoResize: text.autoResize,
-        verticalAlign: text.verticalAlign,
-        textTruncation: text.textTruncation,
-        maxLines: text.maxLines,
-      });
+      // Read-back-first (9d.2): render-core snapshot when present, else
+      // in-thread `layoutTextDoc` — the fallback covers the first-frame race so
+      // the caret/selection is never missing.
+      layout = resolveEditingLayout(this.ctx, nodeId, text, transform);
     } catch (err) {
       // Containment boundary: a malformed fragment, NaN dimensions, or mark
       // schema mismatch must not bubble up through PM's update cycle. Clear

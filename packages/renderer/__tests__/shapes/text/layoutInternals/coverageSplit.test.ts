@@ -4,7 +4,7 @@ import type { UnwrappedRun } from '../../../../src/shapes/text/wrap';
 
 // Mock the harfbuzzjs layer — coverage check needs hb + a font.
 // `null` from `getHarfBuzz` triggers the cold-start path (pass-through).
-const { getHarfBuzzMock, registryMock, coveredCodepoints, registeredFamilies } = vi.hoisted(() => ({
+const { getHarfBuzzMock, coveredCodepoints, registeredFamilies } = vi.hoisted(() => ({
   getHarfBuzzMock: vi.fn(() => null as unknown),
   registryMock: vi.fn(),
   coveredCodepoints: new Map<string, Set<number>>(),

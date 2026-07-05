@@ -1,5 +1,18 @@
-import { getRotatedCornersWorld, type ViewportState } from '@repo/engine/geometry';
-import { getDisplayConfig, getParentingConfig, type BaseNode } from '@repo/engine/nodes';
+import {
+  getRotatedCornersWorld,
+  type ViewportState,
+  type WorldTransformCache,
+} from '@repo/engine/geometry';
+import {
+  getDisplayConfig,
+  getParentingConfig,
+  hasComponent,
+  type BaseNode,
+} from '@repo/engine/nodes';
+import type { SceneGraphLike } from '@repo/engine/scene';
+import type { PresenceProvider } from '../../core/PresenceProvider';
+import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
+import { CONTAINER_LABEL_GAP_PX, CONTAINER_LABEL_MIN_WIDTH_PX } from '../../config';
 
 interface GraphShim {
   getParent(id: string): BaseNode | null;
@@ -82,4 +95,182 @@ export function eligibleForLabel(node: BaseNode, graph: GraphShim): boolean {
   if (parent && getDisplayConfig(parent).hidesChildContainerLabels) return false;
 
   return true;
+}
+
+/**
+ * Measured screen-space extent of a rendered label. The width drives ellipsis
+ * truncation + collision; the height is the second axis of the collision AABB.
+ * The two consumers supply different measurers — the live PixiJS renderer reads
+ * its `Text` instance's `width`/`height`; the engine-drawn chrome collect helper
+ * uses an offscreen canvas `measureText` (matching the legacy behaviour) — but
+ * both feed THIS one layout pass so they can't drift.
+ */
+export interface LabelMeasure {
+  width: number;
+  height: number;
+}
+
+/** The theme-driven colors a label can take (PixiJS 24-bit fills). */
+export interface ContainerLabelColors {
+  /** The idle gray (theme-default) label color. */
+  default: number;
+  /** Selection accent — used when the node is selected or hovered. */
+  selection: number;
+  /** Component accent (purple) — used when the node is a component/component-set. */
+  component: number;
+}
+
+/** A single eligible container label, fully laid out and surviving collision. */
+export interface LaidOutContainerLabel {
+  nodeId: string;
+  /** Already-ellipsized text (the final string to draw). */
+  text: string;
+  /** Screen-space anchor (bottom-left of the text, lifted above the box). */
+  anchorX: number;
+  anchorY: number;
+  /** Measured screen-space size of the (ellipsized) text. */
+  screenWidth: number;
+  screenHeight: number;
+  /** World box (top-left + size + rotation in DEGREES) — drives the chrome wire. */
+  world: { x: number; y: number; width: number; height: number; rotationDeg: number };
+  /** Font size in CSS px (per the node's `getDisplayConfig`). */
+  fontSize: number;
+  /** Resolved PixiJS 24-bit fill color. */
+  color: number;
+  selected: boolean;
+  hovered: boolean;
+}
+
+export interface LayoutContainerLabelsInputs {
+  graph: SceneGraphLike;
+  presence: PresenceProvider;
+  worldTransformCache: WorldTransformCache;
+  viewport: ViewportState;
+  selectedIds: Set<string>;
+  hoveredId: string | null;
+  colors: ContainerLabelColors;
+  /** Measure the rendered extent of `text` at `fontSize` (CSS px). */
+  measure: (text: string, fontSize: number) => LabelMeasure;
+}
+
+/**
+ * The single container-label layout pass shared by the live PixiJS
+ * `ContainerLabelRenderer` and the engine-drawn `collectContainerLabelsChrome`.
+ * Walks every eligible node, computes its screen anchor (presence-aware world
+ * transform → screen), resolves its color, truncates the name to fit the box
+ * width with an ellipsis (hiding labels narrower than the min), then places the
+ * survivors largest-NODE-area-first and drops any whose AABB overlaps an
+ * already-placed one. Returns the ordered surviving labels (largest first).
+ *
+ * Pure: no engine/renderer state beyond the injected inputs. The `measure`
+ * callback is the only side-channel — both consumers feed it their own text
+ * metrics (Pixi `Text` vs canvas `measureText`), so the ellipsis decision is
+ * theirs but the eligibility/anchor/collision logic lives here once.
+ */
+export function layoutContainerLabels(
+  inputs: LayoutContainerLabelsInputs,
+): LaidOutContainerLabel[] {
+  const { graph, presence, worldTransformCache, viewport, selectedIds, hoveredId, colors, measure } =
+    inputs;
+
+  // Phase 1: collect eligible nodes + their anchors, sorted by node area so the
+  // collision pass keeps the largest container's label and hides smaller ones.
+  interface Pending {
+    id: string;
+    node: BaseNode;
+    anchor: LabelAnchor;
+    world: LaidOutContainerLabel['world'];
+    area: number;
+  }
+  const pending: Pending[] = [];
+  for (const [id, node] of graph.getAllNodes()) {
+    if (!eligibleForLabel(node, graph)) continue;
+    const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
+    const size = getEffectiveLocalSize(graph, presence, id) ?? node.components.transform;
+    const anchor = computeContainerLabelLayout(
+      world.x,
+      world.y,
+      size.width,
+      size.height,
+      world.rotation,
+      viewport,
+      CONTAINER_LABEL_GAP_PX,
+    );
+    pending.push({
+      id,
+      node,
+      anchor,
+      world: {
+        x: world.x,
+        y: world.y,
+        width: size.width,
+        height: size.height,
+        rotationDeg: world.rotation,
+      },
+      area: size.width * size.height,
+    });
+  }
+  pending.sort((a, b) => b.area - a.area);
+
+  // Phase 2: per label, resolve color + truncate + collision-check.
+  const placedAABBs: { x: number; y: number; w: number; h: number }[] = [];
+  const out: LaidOutContainerLabel[] = [];
+
+  for (const { id, node, anchor, world } of pending) {
+    if (anchor.maxWidth < CONTAINER_LABEL_MIN_WIDTH_PX) continue;
+
+    const isSelected = selectedIds.has(id);
+    const isHovered = hoveredId === id;
+    const isComponent = hasComponent(node, 'component');
+    const color = isComponent
+      ? colors.component
+      : isSelected || isHovered
+        ? colors.selection
+        : colors.default;
+    const fontSize = getDisplayConfig(node).containerLabelFontSizePx;
+
+    // Truncate the name to fit the box width. `truncateToWidth`'s strict-< guard
+    // truncates at exact-equal widths (sub-pixel clip safety), matching the
+    // legacy `text.width >= maxWidth` check.
+    const text = truncateToWidth(
+      node.name,
+      anchor.maxWidth,
+      (s) => measure(s, fontSize).width,
+    );
+    const final = measure(text, fontSize);
+
+    const aabb = {
+      x: anchor.x,
+      y: anchor.y - final.height,
+      w: final.width,
+      h: final.height,
+    };
+    const collides = placedAABBs.some(
+      (b) =>
+        !(
+          aabb.x + aabb.w <= b.x ||
+          b.x + b.w <= aabb.x ||
+          aabb.y + aabb.h <= b.y ||
+          b.y + b.h <= aabb.y
+        ),
+    );
+    if (collides) continue;
+    placedAABBs.push(aabb);
+
+    out.push({
+      nodeId: id,
+      text,
+      anchorX: anchor.x,
+      anchorY: anchor.y,
+      screenWidth: final.width,
+      screenHeight: final.height,
+      world,
+      fontSize,
+      color,
+      selected: isSelected,
+      hovered: isHovered,
+    });
+  }
+
+  return out;
 }

@@ -709,3 +709,49 @@ describe('SceneGraph MVP', () => {
     });
   });
 });
+
+describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () => {
+  it('bulk append inside batchUpdate stays near-linear (10k roots well under the quadratic wall)', () => {
+    // The nested-transaction path used to re-scan ALL of yNodes and re-sort the
+    // siblings on EVERY addNode — O(n²·log n) for a batched bulk insert. A 10k
+    // append then took >10s (and the flat-100k bench scene never finished);
+    // with the per-transaction sibling cache it is a sub-second O(n·log n).
+    // Generous 3s gate: an order-of-magnitude below the quadratic wall, an
+    // order above a slow-CI linear run.
+    const graph = createStandaloneSceneGraph();
+    const t0 = performance.now();
+    graph.batchUpdate(() => {
+      for (let i = 0; i < 10_000; i++) {
+        graph.addNode(createNode('rect', { transform: { x: i, y: 0, width: 10, height: 10 } }), null);
+      }
+    });
+    const elapsed = performance.now() - t0;
+    expect(graph.getRootIds().length).toBe(10_000);
+    expect(elapsed).toBeLessThan(3_000);
+  });
+
+  it('interleaved positional inserts, moves and removes inside one batch order like the unbatched ops', () => {
+    // The per-transaction sibling cache must reproduce EXACTLY what the live
+    // yNodes scan produced: positional inserts against mid-batch state, a move
+    // into the same batch-built parent, and a removal that later positional
+    // inserts must not count.
+    const run = (batched: boolean) => {
+      const g = createStandaloneSceneGraph();
+      const node = (id: string) =>
+        ({ ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }), id }) as BaseNode;
+      const body = () => {
+        g.addNode(node('a'), null);
+        g.addNode(node('b'), null);
+        g.addNode(node('c'), null, 1);        // between a and b
+        g.addNode(node('d'), null, 0);        // at the front
+        g.removeNode('b');
+        g.addNode(node('e'), null, 2);        // positional AFTER the removal
+        g.moveNode('a', null, 0);             // reposition within the same parent
+      };
+      if (batched) g.batchUpdate(body);
+      else body();
+      return [...g.getRootIds()];
+    };
+    expect(run(true)).toEqual(run(false));
+  });
+});

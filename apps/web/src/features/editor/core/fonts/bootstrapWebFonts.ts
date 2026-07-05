@@ -25,6 +25,29 @@ import {
   getSdfPrewarm,
   getCurrentSdfDocExtractor,
 } from './sdfPrewarmHost';
+import { resolveCanvasBackend } from '../engine/engineFlip';
+
+/**
+ * TODO(retire-pixi): the MSDF / SDF glyph-atlas pipeline is a PixiJS-only concern
+ * — render-core (the default backend) renders text natively through Skia and
+ * needs no atlas. This predicate gates every MSDF-only step (the msdfgen prewarm
+ * worker, the per-doc re-bake observer, the subset-load fetches, the bake
+ * strategy) so the render-core happy path NEVER spins up the worker, bakes an
+ * atlas, or fetches a font subset — that was redundant work on every non-Inter
+ * font apply. Font REGISTRATION (harfbuzzjs byte bus) + the font-load observer +
+ * `setCurrentDocFontCount` stay ungated: render-core needs the bytes + the LRU
+ * sizing too. When the PixiJS backend is retired, delete this predicate, its
+ * gated blocks, and the whole `sdfPrewarmHost` + MSDF atlas subsystem together.
+ *
+ * Known limitation: a mid-session render-core→PixiJS AUTO-fallback (render-core
+ * init failure) leaves this `false`, so dynamically-baked (non-Inter) fonts FOUT
+ * on that rare degraded path — bundled Inter still paints from its static atlas.
+ * The `?renderer=pixi` kill-switch resolves to `'pixi'` here, so an intentional
+ * PixiJS session is fully baked.
+ */
+function pixiMsdfEnabled(): boolean {
+  return resolveCanvasBackend() === 'pixi';
+}
 
 let bootstrapped: Promise<void> | null = null;
 
@@ -71,11 +94,12 @@ export function bootstrapBundledFonts(): Promise<void> {
     // `loadHarfBuzz` is idempotent — the `registerFont` calls below share
     // this same in-flight promise instead of starting a fresh init.
     const hbPromise = loadHarfBuzz();
-    // Spin up SDF prewarm. The per-doc glyph extractor is installed
-    // separately by `createDocObserverHandle` (via `setSdfDocExtractor`)
-    // so the host can be initialised before any doc has opened — the
-    // prewarm bridge no-ops until an extractor lands.
-    initSdfPrewarmHost();
+    // Spin up the SDF prewarm — PixiJS-only (TODO(retire-pixi)). render-core
+    // renders text natively via Skia and never bakes an atlas, so skipping the
+    // prewarm here means no msdfgen worker + no WASM fetch on the render-core
+    // happy path. The per-doc glyph extractor is installed separately by
+    // `createDocObserverHandle`; the prewarm bridge no-ops until one lands.
+    if (pixiMsdfEnabled()) initSdfPrewarmHost();
     try {
       // Register Inter (all 4 weight/italic slots) from static MSDF
       // atlases + bundled TTFs. The MSDF entries are placed under the
@@ -187,7 +211,8 @@ export function createDocObserverHandle(
   initialScene: WorkspacePage['sceneGraph'],
   loader: FontLoader = getSharedFontLoader(),
 ): DocObserverHandle {
-  initSdfPrewarmHost();
+  // TODO(retire-pixi): MSDF prewarm is PixiJS-only — render-core never bakes.
+  if (pixiMsdfEnabled()) initSdfPrewarmHost();
 
   let reBakeUnsub: (() => void) | null = null;
   let subsetUnsub: (() => void) | null = null;
@@ -215,11 +240,19 @@ export function createDocObserverHandle(
     myExtractor = extractor;
     setSdfDocExtractor(extractor);
 
+    // The extractor + font-count gating stay ungated so `isCurrent()` and the
+    // harfbuzz LRU sizing work on BOTH backends. The bake-driving observers are
+    // PixiJS-only: on render-core the prewarm is never inited, so `getSdfPrewarm()`
+    // is null (re-bake observer skipped) and the subset observer — which fetches
+    // subsets to grow the MSDF atlas — is gated off too (render-core has the full
+    // TTF via the byte bus, no subsets needed). TODO(retire-pixi).
     const prewarm = getSdfPrewarm();
     if (prewarm) {
       reBakeUnsub = attachSdfReBakeObserver({ scene, prewarm });
     }
-    subsetUnsub = attachSubsetLoadObserver({ scene, loader });
+    if (pixiMsdfEnabled()) {
+      subsetUnsub = attachSubsetLoadObserver({ scene, loader });
+    }
     fontLoadUnsub = attachFontLoadObserver({ scene, loader });
   }
 
@@ -317,7 +350,9 @@ export async function loadDocumentFonts(
     // demand. MUST happen BEFORE the fan-out so the first eviction check
     // already sees the inflated cap.
     setCurrentDocFontCount(fontCount);
-    setSdfDocStrategy({ strategy, topNFamilies });
+    // TODO(retire-pixi): the bake strategy drives the msdfgen prewarm (PixiJS-
+    // only); render-core never bakes, so skip the write on its happy path.
+    if (pixiMsdfEnabled()) setSdfDocStrategy({ strategy, topNFamilies });
   }
 
   if (scanned.length === 0) return { scanned, failed: [] };

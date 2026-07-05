@@ -58,6 +58,17 @@ export function attachSdfReBakeObserver(
 ): () => void {
   const { scene, prewarm } = opts;
   const inFlight = new Map<string, Promise<void>>();
+  // NEGATIVE-COVERAGE CACHE (the no-glyph retry loop, user-reported spike).
+  // A doc codepoint the font simply has NO GLYPH for never lands in
+  // `font.chars`, so the naive diff (docCps − chars) re-queued a futile worker
+  // bake on EVERY scene mutation — a tiny workspace with one such character
+  // spiked 60–100 ms recurrently. After an attempt, whatever is STILL absent
+  // from `chars` is recorded per-BitmapFont-INSTANCE and skipped. Keyed by the
+  // font object in a WeakMap so the cache self-invalidates exactly when a
+  // retry becomes legitimate: a full re-bake / subset merge installs a NEW
+  // BitmapFont instance (a later-arriving subset may genuinely cover the cp),
+  // while the in-place append path mutates the same instance (cache holds).
+  const unbakeable = new WeakMap<object, Set<number>>();
 
   // The per-tuple bake pass: for every registered font, append any doc
   // codepoints its atlas is missing. Called on each scene mutation AND once at
@@ -138,7 +149,9 @@ export function attachSdfReBakeObserver(
       const fontCharsDict = font ? (font.chars as Record<string, unknown>) : null;
       const newCps = new Set<number>();
       if (fontCharsDict) {
+        const knownUnbakeable = unbakeable.get(font as object);
         for (const cp of docCps) {
+          if (knownUnbakeable?.has(cp)) continue; // attempted before, no glyph
           if (!(String.fromCodePoint(cp) in fontCharsDict)) newCps.add(cp);
         }
         if (newCps.size === 0) continue;
@@ -148,7 +161,29 @@ export function attachSdfReBakeObserver(
         ? prewarm
             .tryAppendNewCodepoints(entry, font, newCps)
             .then((appended) => {
-              return appended ? undefined : prewarm.onFontRegistered(entry);
+              if (!appended) {
+                // Structural failure (atlas out of space / no atlas state) —
+                // the full re-bake installs a FRESH BitmapFont instance, so
+                // the negative cache resets with it (correct: the rebuilt
+                // atlas may lay out differently).
+                return prewarm.onFontRegistered(entry);
+              }
+              // Append "succeeded" — anything STILL absent from `chars` was
+              // dropped as a genuine no-glyph codepoint (the append filters
+              // via `nominalGlyph` before ever calling the worker). Record it
+              // per font instance so the next scene mutation skips it instead
+              // of re-diffing + re-queueing forever (the user-visible spike
+              // loop on a doc containing one such character).
+              const dict = font.chars as Record<string, unknown>;
+              const still = [...newCps].filter(
+                (cp) => !(String.fromCodePoint(cp) in dict),
+              );
+              if (still.length > 0) {
+                const set = unbakeable.get(font as object) ?? new Set<number>();
+                for (const cp of still) set.add(cp);
+                unbakeable.set(font as object, set);
+              }
+              return undefined;
             })
         : prewarm.onFontRegistered(entry)
       )

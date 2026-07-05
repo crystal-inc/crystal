@@ -6,7 +6,13 @@ import { useMountEffect } from '@repo/shared/react';
 
 type Route =
   | { screen: 'picker' }
-  | { screen: 'editor'; workspaceId: string };
+  | { screen: 'editor'; workspaceId: string }
+  | { screen: 'bench'; sceneId: string }
+  | { screen: 'spike-tiling'; sceneId: string }
+  | { screen: 'spike-integration' }
+  | { screen: 'spike-rendercore-engine' }
+  | { screen: 'spike-shadow-ssim' }
+  | { screen: 'spike-flip-gate' };
 
 interface RoutePattern {
   match: (path: string) => Route | null;
@@ -14,6 +20,49 @@ interface RoutePattern {
 }
 
 const routePatterns: RoutePattern[] = [
+  // Dev-only phase-9 9a end-to-end live-doc integration spike (GATE-ZERO).
+  {
+    match: (path) => (path === '/spike-integration' ? { screen: 'spike-integration' } : null),
+    toPath: (route) => (route.screen === 'spike-integration' ? '/spike-integration' : null),
+  },
+  // Dev-only phase-9 9b.9 forked-engine validation (the capstone proof).
+  {
+    match: (path) =>
+      path === '/spike-rendercore-engine' ? { screen: 'spike-rendercore-engine' } : null,
+    toPath: (route) =>
+      route.screen === 'spike-rendercore-engine' ? '/spike-rendercore-engine' : null,
+  },
+  // Dev-only phase-9 9c.1 shadow render + SSIM dual-render parity harness.
+  {
+    match: (path) =>
+      path === '/spike-shadow-ssim' ? { screen: 'spike-shadow-ssim' } : null,
+    toPath: (route) =>
+      route.screen === 'spike-shadow-ssim' ? '/spike-shadow-ssim' : null,
+  },
+  // Dev-only phase-9 9d.1 flip gate harness (latency / pacing / IME).
+  {
+    match: (path) =>
+      path === '/spike-flip-gate' ? { screen: 'spike-flip-gate' } : null,
+    toPath: (route) =>
+      route.screen === 'spike-flip-gate' ? '/spike-flip-gate' : null,
+  },
+  // Dev-only tiling-renderer spike (D.6) — must match before the editor pattern.
+  {
+    match: (path) => {
+      const m = path.match(/^\/spike-tiling\/(.+)$/);
+      return m ? { screen: 'spike-tiling', sceneId: m[1] } : null;
+    },
+    toPath: (route) =>
+      route.screen === 'spike-tiling' ? `/spike-tiling/${route.sceneId}` : null,
+  },
+  // Dev-only perf-baseline harness — must match before the editor pattern.
+  {
+    match: (path) => {
+      const m = path.match(/^\/bench\/(.+)$/);
+      return m ? { screen: 'bench', sceneId: m[1] } : null;
+    },
+    toPath: (route) => (route.screen === 'bench' ? `/bench/${route.sceneId}` : null),
+  },
   {
     match: (path) => {
       const m = path.match(/^\/editor\/(.+)$/);

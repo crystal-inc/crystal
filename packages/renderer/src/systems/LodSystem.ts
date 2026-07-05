@@ -1,5 +1,5 @@
 // packages/renderer/src/systems/LodSystem.ts
-import type { EngineContext } from '../core/EnginePlugin';
+import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
 import type { DirtyFlags } from '../types';
 import { lodFlagsFor, nextLodFlags, type LodFlags } from '../core/lod';
@@ -26,11 +26,11 @@ import { lodFlagsFor, nextLodFlags, type LodFlags } from '../core/lod';
  */
 export class LodSystem implements EngineSystem {
   readonly name = 'lod';
-  private context!: EngineContext;
+  private context!: SharedEngineContext;
   /** The flags currently published on the context (the hysteresis "prev"). */
   private current: LodFlags | null = null;
 
-  init(context: EngineContext): void {
+  init(context: SharedEngineContext): void {
     this.context = context;
     // Seed flags from the initial viewport (no hysteresis on the first read) so
     // the first frame's shapes redraw against the correct LOD — e.g. a

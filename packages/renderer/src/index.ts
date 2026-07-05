@@ -1,7 +1,7 @@
 // packages/renderer/src/index.ts
 // Types
 export type { CanvasStateProvider, DirtyFlags, InteractionMode, EditingState } from './types';
-export type { Disposable, EnginePlugin, EngineContext } from './core/EnginePlugin';
+export type { Disposable, EnginePlugin, EngineContext, SharedEngineContext } from './core/EnginePlugin';
 export type {
   PresenceProvider,
   GesturePresence,
@@ -26,6 +26,25 @@ export {
 
 // Engine
 export { CanvasEngine } from './CanvasEngine';
+
+// Forked render-core engine (drives @repo/render-core instead of PixiJS, behind
+// the flip flag — default OFF). The host injects the loaded render-core handle.
+export {
+  RenderCoreCanvasEngine,
+  type RenderCoreHandle,
+  type FrameMetricsSink,
+  type FrameMetricsSample,
+} from './render-core/RenderCoreCanvasEngine';
+export {
+  parseFrameMetrics,
+  FRAME_METRICS_BYTES,
+  PAINT_BREAKDOWN_ZERO,
+  type FrameMetricsSnapshot,
+  type PaintBreakdown,
+} from './render-core/FrameMetricsSnapshot';
+export { ChromeProducer } from './render-core/ChromeProducer';
+export { SnapGuideStore } from './render-core/SnapGuideStore';
+export type { ViewportSink } from './systems/ViewportManager';
 
 // Layers
 export { SystemLayer } from './systems/SystemLayer';
@@ -116,7 +135,7 @@ export {
 export { calculateActiveFontCap } from './shapes/text/sdf/calculateActiveFontCap';
 export { attachSdfReBakeObserver } from './shapes/text/sdf/sdfReBakeObserver';
 export { seedStaticAtlasAtlasState } from './shapes/text/sdf/seedStaticAtlasAtlasState';
-export { onFontRegistered } from './shapes/text/harfbuzzjs/fontRegistry';
+export { onFontRegistered, getAllRegistered } from './shapes/text/harfbuzzjs/fontRegistry';
 export type { RegisteredFont } from './shapes/text/harfbuzzjs/fontRegistry';
 // CSS font-family string helper — quotes the family + appends the same
 // Inter / sans-serif fallback chain `buildCanvasFontString` uses. Surface

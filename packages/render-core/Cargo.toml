@@ -1,0 +1,74 @@
+[package]
+name = "render-core"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["rlib"]
+
+# Emscripten emits the glue .js+.wasm ONLY when linking a binary — an empty main
+# is mandatory (pattern from rust-skia/wasm-example and Penpot render-wasm). The
+# explicit name avoids the package default ("render-core.js"); the build scripts
+# copy "render_core.js".
+[[bin]]
+name = "render_core"
+path = "src/main.rs"
+
+[dependencies]
+skia-safe = { version = "0.97", features = ["gl", "textlayout"] }
+
+[features]
+default = []
+# The published rust-skia prebuilt binaries for aarch64-apple-darwin always
+# bundle `textlayout` alongside `metal` (the `…-metal-pdf` set without textlayout
+# is NOT published, so requesting metal alone 404s and falls back to a from-source
+# build needing ninja/gn). Pulling in textlayout makes the build script request a
+# published artifact (`…-gl-…-metal-pdf-textlayout`) → clean prebuilt download.
+metal = ["skia-safe/metal", "skia-safe/textlayout"]
+
+[[example]]
+name = "metal_window"
+required-features = ["metal"]
+
+# Native headless benchmark runner (phase 8a.2): offscreen Metal + fixed camera
+# script over the committed scene fixtures → per-frame NDJSON. The PRIMARY phase-8
+# measurement surface (the GATE-8a tiling-hypothesis pass measures against it).
+[[example]]
+name = "bench"
+required-features = ["metal"]
+
+[[test]]
+name = "golden_metal"
+required-features = ["metal"]
+
+# objc2-* are needed by both the metal_window example (window surface) and the
+# golden_metal test (offscreen surface): create a system-default Metal device +
+# command queue and pass their raw pointers to skia's gpu::mtl::BackendContext.
+# Versions/features mirror the upstream skia-safe metal-window example's
+# dev-dependencies (skia-safe-0.97.2/Cargo.toml), broadened with the Device/
+# Resource/Texture features the offscreen test uses.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+winit = "0.30.2"
+raw-window-handle = "0.6.0"
+objc2 = { version = "0.6.3", default-features = false }
+objc2-core-foundation = { version = "0.3.2", default-features = false }
+objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["objc2-core-foundation", "objc2-metal", "CAMetalLayer"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "NSView", "NSResponder"] }
+
+# figma_squircle is TEST-ONLY: the Rust port of the figma-squircle JS reference,
+# used by render/geometry.rs to cross-verify our squircle (corner smoothing)
+# path against an independent implementation. Never a runtime dependency.
+[dev-dependencies]
+figma_squircle = "0.1.0"
+# TEST-ONLY: property-based / fuzz-style testing (mirrors fast-check on the TS
+# side — see .oneagent/rules/testing-conventions.md at the repo root). Backs
+# tests/delta_fuzz.rs, the safety net over the v2 delta reader
+# (src/scene/apply_delta_v2.rs) ahead of the P0 #12/#13 fixes.
+proptest = "1.11.0"
+# TEST-ONLY: parse the cross-language transform-equivalence corpus
+# (tests/fixtures/transform_corpus.json, authored by @repo/renderer's
+# transformEquivalence.invariants.test.ts). Both already in the lockfile as
+# transitive deps; pinned here so the equivalence test can deserialize the corpus.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

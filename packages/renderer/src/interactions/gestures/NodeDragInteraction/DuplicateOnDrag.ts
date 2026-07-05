@@ -1,6 +1,6 @@
 import { duplicateNodes } from '@repo/engine/operations';
 import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
-import type { EngineContext } from '../../../core/EnginePlugin';
+import type { SharedEngineContext } from '../../../core/EnginePlugin';
 
 /**
  * Duplicate multiple nodes for multi-selection alt+drag.
@@ -18,7 +18,7 @@ import type { EngineContext } from '../../../core/EnginePlugin';
  * was duplicated.
  */
 export function duplicateAllForDrag(
-  context: EngineContext,
+  context: SharedEngineContext,
   nodeIds: string[],
   primaryId: string,
 ): string | null {

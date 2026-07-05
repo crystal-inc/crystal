@@ -6,8 +6,6 @@ import { layoutTextDoc } from '../../../src/shapes/text/layout';
 import { makeFragmentFromSpec, NO_WRAP_OPTS } from './_fixtures';
 import type { LayoutOptions } from '../../../src/shapes/text/types';
 
-const DEFAULT_LINE_HEIGHT = 16 * 1.2;
-
 /** Build a fragment containing a single empty paragraph (no text nodes). */
 function makeEmptyParagraphFragment(): Y.XmlFragment {
   const ydoc = new Y.Doc();

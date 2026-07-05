@@ -4,16 +4,17 @@
  * SceneGraphLike are stale — the in-flight values live in `PresenceProvider`.
  * Renderers and helpers that compute handles, selection bounds, or snap
  * targets from the dragged nodes must merge overrides to stay in sync with
- * what `NodeSyncRenderer` is actually drawing.
+ * what the body renderer is actually drawing.
  *
- * Presence override x/y are LOCAL (parent-relative) — they replace
- * `node.components.transform.x/y` verbatim. `width`/`height` are also local.
- * `rotation` matches the node's local rotation field. These helpers convert
- * those into effective world-space values by adding the parent's world
- * offset, mirroring how the renderer ends up placing the shape on screen.
+ * Presence override x/y are WORLD-space (see {@link PresenceProvider}) — they
+ * are already the node's intended world position, so the effective world
+ * transform reads them VERBATIM (no parent-offset math). `width`/`height` are
+ * local sizes; `rotation` is the local rotation field. World-space x/y is what
+ * makes chrome backend-agnostic (no preview-vs-committed-parent ambiguity) and
+ * multiplayer-ready (a remote peer reads the world position directly).
  */
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { getParentWorldOffset, type WorldTransformCache } from '@repo/engine/geometry';
+import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { PresenceProvider } from './PresenceProvider';
 
 export interface EffectiveWorldTransform {
@@ -28,11 +29,13 @@ export interface EffectiveLocalSize {
 }
 
 /**
- * Returns the effective world transform for a node, merging any local
- * presence override on top of the cached graph world transform.
+ * Returns the effective world transform for a node, merging any presence
+ * override on top of the cached graph world transform.
  *
- * Presence x/y are local — we add the parent's world offset so callers can
- * consume the result as a proper world-space transform.
+ * Presence x/y are WORLD-space, so they ARE the effective world position — read
+ * verbatim, no parent-offset math. This is what makes the conversion immune to a
+ * drag's preview-reparent (the override doesn't depend on which parent the node
+ * currently belongs to).
  */
 export function getEffectiveWorldTransform(
   graph: SceneGraphLike,
@@ -44,17 +47,11 @@ export function getEffectiveWorldTransform(
   const override = presence.getLocalPresence()?.overrides.get(nodeId);
   if (!override) return { x: world.x, y: world.y, rotation: world.rotation };
 
-  let x = world.x;
-  let y = world.y;
-  if (override.x !== undefined || override.y !== undefined) {
-    const node = graph.getNode(nodeId);
-    const parentOffset = node
-      ? getParentWorldOffset(graph, node.parentId)
-      : { x: 0, y: 0 };
-    if (override.x !== undefined) x = override.x + parentOffset.x;
-    if (override.y !== undefined) y = override.y + parentOffset.y;
-  }
-  return { x, y, rotation: override.rotation ?? world.rotation };
+  return {
+    x: override.x ?? world.x,
+    y: override.y ?? world.y,
+    rotation: override.rotation ?? world.rotation,
+  };
 }
 
 /**
