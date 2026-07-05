@@ -1,0 +1,493 @@
+// GENERATED — edit schema/delta-v2.json
+#![allow(dead_code)]
+
+// Magic 'GLZD' bytes read little-endian as a u32.
+pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
+pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
+pub const DELTA_V2_VERSION: u16 = 2;
+
+pub const HEADER_SIZE: usize = 12;
+pub const RECORD_TAG_V2_SIZE: usize = 8;
+pub const UPSERT_CORE_SIZE: usize = 64;
+pub const REMOVE_SIZE: usize = 4;
+
+pub const OP_UPSERT: u8 = 1;
+pub const OP_REMOVE: u8 = 2;
+pub const OP_REORDER: u8 = 3;
+
+pub const KIND_RECT: u8 = 1;
+pub const KIND_FRAME: u8 = 2;
+pub const KIND_ELLIPSE: u8 = 3;
+pub const KIND_LINE: u8 = 4;
+pub const KIND_ARROW: u8 = 5;
+pub const KIND_PATH: u8 = 6;
+pub const KIND_SLICE: u8 = 7;
+pub const KIND_SECTION: u8 = 8;
+pub const KIND_IMAGE: u8 = 9;
+pub const KIND_TEXT: u8 = 10;
+pub const KIND_INSTANCE: u8 = 11;
+
+pub const PAINT_SOLID: u8 = 1;
+pub const PAINT_LINEAR: u8 = 2;
+pub const PAINT_RADIAL: u8 = 3;
+pub const PAINT_ANGULAR: u8 = 4;
+pub const PAINT_DIAMOND: u8 = 5;
+
+pub const EFFECT_DROP_SHADOW: u8 = 1;
+pub const EFFECT_INNER_SHADOW: u8 = 2;
+pub const EFFECT_BLUR: u8 = 3;
+pub const EFFECT_BACKGROUND_BLUR: u8 = 4;
+
+pub const BLEND_PASS_THROUGH: u8 = 0;
+pub const BLEND_NORMAL: u8 = 1;
+pub const BLEND_MULTIPLY: u8 = 2;
+pub const BLEND_SCREEN: u8 = 3;
+pub const BLEND_OVERLAY: u8 = 4;
+pub const BLEND_DARKEN: u8 = 5;
+pub const BLEND_LIGHTEN: u8 = 6;
+pub const BLEND_COLOR_DODGE: u8 = 7;
+pub const BLEND_COLOR_BURN: u8 = 8;
+pub const BLEND_HARD_LIGHT: u8 = 9;
+pub const BLEND_SOFT_LIGHT: u8 = 10;
+pub const BLEND_DIFFERENCE: u8 = 11;
+pub const BLEND_EXCLUSION: u8 = 12;
+pub const BLEND_HUE: u8 = 13;
+pub const BLEND_SATURATION: u8 = 14;
+pub const BLEND_COLOR: u8 = 15;
+pub const BLEND_LUMINOSITY: u8 = 16;
+
+// UPSERT v2 sectionMask bits — which variable sections follow the CORE block.
+pub const SECTION_BIT_FILLS: u16 = 1;
+pub const SECTION_BIT_STROKES: u16 = 2;
+pub const SECTION_BIT_EFFECTS: u16 = 4;
+pub const SECTION_BIT_POINTS: u16 = 8;
+pub const SECTION_BIT_PATH: u16 = 16;
+pub const SECTION_BIT_IMAGE: u16 = 32;
+pub const SECTION_BIT_TEXT: u16 = 64;
+
+// Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
+// rules, image fits) — shared with the TS writer through this one schema.
+pub const STROKE_POSITION_CENTER: u8 = 0;
+pub const STROKE_POSITION_INSIDE: u8 = 1;
+pub const STROKE_POSITION_OUTSIDE: u8 = 2;
+
+pub const ARROWHEAD_NONE: u8 = 0;
+pub const ARROWHEAD_ARROW: u8 = 1;
+pub const ARROWHEAD_CIRCLE: u8 = 2;
+
+pub const VERTEX_STRAIGHT: u8 = 0;
+pub const VERTEX_MIRRORED: u8 = 1;
+pub const VERTEX_ASYMMETRIC: u8 = 2;
+pub const VERTEX_DISCONNECTED: u8 = 3;
+
+pub const FILL_RULE_NONZERO: u8 = 0;
+pub const FILL_RULE_EVENODD: u8 = 1;
+
+pub const IMAGE_FIT_FILL: u8 = 0;
+pub const IMAGE_FIT_CONTAIN: u8 = 1;
+pub const IMAGE_FIT_COVER: u8 = 2;
+
+// TEXT section sub-enums (mirror the engine text-schema unions). Shared with
+// the TS writer through this one schema.
+pub const TEXT_ALIGN_LEFT: u8 = 0;
+pub const TEXT_ALIGN_CENTER: u8 = 1;
+pub const TEXT_ALIGN_RIGHT: u8 = 2;
+pub const TEXT_ALIGN_JUSTIFY: u8 = 3;
+
+pub const TEXT_CASE_NONE: u8 = 0;
+pub const TEXT_CASE_UPPER: u8 = 1;
+pub const TEXT_CASE_LOWER: u8 = 2;
+pub const TEXT_CASE_TITLE: u8 = 3;
+pub const TEXT_CASE_SMALL_CAPS: u8 = 4;
+
+pub const TEXT_DECORATION_NONE: u8 = 0;
+pub const TEXT_DECORATION_UNDERLINE: u8 = 1;
+pub const TEXT_DECORATION_STRIKE: u8 = 2;
+pub const TEXT_DECORATION_UNDERLINE_STRIKE: u8 = 3;
+
+pub const LINE_HEIGHT_UNIT_AUTO: u8 = 0;
+pub const LINE_HEIGHT_UNIT_PX: u8 = 1;
+pub const LINE_HEIGHT_UNIT_PERCENT: u8 = 2;
+
+pub const LETTER_SPACING_UNIT_PX: u8 = 0;
+pub const LETTER_SPACING_UNIT_PERCENT: u8 = 1;
+
+pub const VERTICAL_ALIGN_TOP: u8 = 0;
+pub const VERTICAL_ALIGN_MIDDLE: u8 = 1;
+pub const VERTICAL_ALIGN_BOTTOM: u8 = 2;
+
+pub const TEXT_TRUNCATION_NONE: u8 = 0;
+pub const TEXT_TRUNCATION_ENDING: u8 = 1;
+
+pub const AUTO_RESIZE_FIXED: u8 = 0;
+pub const AUTO_RESIZE_AUTO_HEIGHT: u8 = 1;
+pub const AUTO_RESIZE_AUTO_WIDTH: u8 = 2;
+pub const AUTO_RESIZE_AUTO_BOTH: u8 = 3;
+
+pub const LIST_STYLE_NONE: u8 = 0;
+pub const LIST_STYLE_DOT: u8 = 1;
+pub const LIST_STYLE_DASH: u8 = 2;
+pub const LIST_STYLE_CIRCLE: u8 = 3;
+pub const LIST_STYLE_DECIMAL: u8 = 4;
+pub const LIST_STYLE_LOWER_ALPHA: u8 = 5;
+pub const LIST_STYLE_UPPER_ALPHA: u8 = 6;
+pub const LIST_STYLE_LOWER_ROMAN: u8 = 7;
+pub const LIST_STYLE_UPPER_ROMAN: u8 = 8;
+
+// TEXT section fixed-record sizes + field offsets. The section is a container
+// header, then paragraphCount paragraphs (each a header + spanCount spans),
+// then ONE trailing UTF-8 blob the spans index into via [runningOffset, +byteLen).
+pub const TEXT_CONTAINER_HEADER_SIZE: usize = 12;
+pub const TEXT_PARAGRAPH_HEADER_SIZE: usize = 16;
+pub const TEXT_SPAN_RECORD_SIZE: usize = 52;
+
+pub const TEXT_CONTAINER_OFFSET_AUTORESIZE: usize = 0;
+pub const TEXT_CONTAINER_OFFSET_VERTICALALIGN: usize = 1;
+pub const TEXT_CONTAINER_OFFSET_TEXTTRUNCATION: usize = 2;
+pub const TEXT_CONTAINER_OFFSET__PAD: usize = 3;
+pub const TEXT_CONTAINER_OFFSET_MAXLINES: usize = 4;
+pub const TEXT_CONTAINER_OFFSET_PARAGRAPHCOUNT: usize = 8;
+pub const TEXT_CONTAINER_OFFSET__PAD2: usize = 10;
+
+pub const TEXT_PARAGRAPH_OFFSET_SPANCOUNT: usize = 0;
+pub const TEXT_PARAGRAPH_OFFSET_TEXTALIGN: usize = 2;
+pub const TEXT_PARAGRAPH_OFFSET_LISTSTYLE: usize = 3;
+pub const TEXT_PARAGRAPH_OFFSET_PARAGRAPHSPACING: usize = 4;
+pub const TEXT_PARAGRAPH_OFFSET_PARAGRAPHINDENT: usize = 8;
+pub const TEXT_PARAGRAPH_OFFSET_LISTLEVEL: usize = 12;
+pub const TEXT_PARAGRAPH_OFFSET__PAD: usize = 14;
+
+pub const TEXT_SPAN_OFFSET_FONTID: usize = 0;
+pub const TEXT_SPAN_OFFSET_PMSTART: usize = 4;
+pub const TEXT_SPAN_OFFSET_BYTELEN: usize = 8;
+pub const TEXT_SPAN_OFFSET_FONTSIZE: usize = 12;
+pub const TEXT_SPAN_OFFSET_FONTWEIGHT: usize = 16;
+pub const TEXT_SPAN_OFFSET_COLOR: usize = 20;
+pub const TEXT_SPAN_OFFSET_LETTERSPACING: usize = 24;
+pub const TEXT_SPAN_OFFSET_LINEHEIGHT: usize = 28;
+pub const TEXT_SPAN_OFFSET_LINEHEIGHTUNIT: usize = 32;
+pub const TEXT_SPAN_OFFSET_LETTERSPACINGUNIT: usize = 33;
+pub const TEXT_SPAN_OFFSET_FONTSTYLE: usize = 34;
+pub const TEXT_SPAN_OFFSET_TEXTCASE: usize = 35;
+pub const TEXT_SPAN_OFFSET_TEXTDECORATION: usize = 36;
+pub const TEXT_SPAN_OFFSET_DECORATIONSTYLE: usize = 37;
+pub const TEXT_SPAN_OFFSET__PAD: usize = 38;
+pub const TEXT_SPAN_OFFSET_DECORATIONCOLOR: usize = 40;
+pub const TEXT_SPAN_OFFSET_DECORATIONTHICKNESS: usize = 44;
+pub const TEXT_SPAN_OFFSET_DECORATIONOFFSET: usize = 48;
+
+// CHROME channel enums (mirror the renderer chrome theme + snap axes). Shared
+// with the TS writer through this one schema.
+pub const CHROME_THEME_LIGHT: u8 = 0;
+pub const CHROME_THEME_DARK: u8 = 1;
+
+pub const SNAP_AXIS_X: u8 = 0;
+pub const SNAP_AXIS_Y: u8 = 1;
+
+// CHROME channel fixed-record sizes + field offsets. The channel is a header,
+// then selectionCount selection records, snapLineCount snap-line records, an
+// optional marquee rect (flags.hasMarquee), an optional hover rect
+// (flags.hasHover), labelCount label records, cursorCount cursor records,
+// cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
+// measureLineCount measure-line records, remoteSelectionCount remote-selection
+// records, then ONE trailing UTF-8 blob the label/cursor records index into by
+// *ByteLen. Corner-handle, path-vertex, measure-line, AND remote-selection
+// records carry no blob content (they sit before the blob, after the cursors —
+// corner handles, then path vertices, then measure lines, then remote selections).
+pub const CHROME_HEADER_SIZE: usize = 32;
+pub const CHROME_SELECTION_RECORD_SIZE: usize = 24;
+pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = 8;
+pub const CHROME_MARQUEE_RECT_SIZE: usize = 16;
+pub const CHROME_HOVER_RECT_SIZE: usize = 20;
+pub const CHROME_LABEL_RECORD_SIZE: usize = 32;
+pub const CHROME_CURSOR_RECORD_SIZE: usize = 16;
+pub const CHROME_CORNER_HANDLE_RECORD_SIZE: usize = 36;
+pub const CHROME_PATH_VERTEX_RECORD_SIZE: usize = 28;
+pub const CHROME_MEASURE_LINE_RECORD_SIZE: usize = 20;
+pub const CHROME_REMOTE_SELECTION_RECORD_SIZE: usize = 24;
+pub const CHROME_PEN_GUIDE_RECORD_SIZE: usize = 20;
+
+pub const CHROME_HEADER_OFFSET_SELECTIONCOUNT: usize = 0;
+pub const CHROME_HEADER_OFFSET_SNAPLINECOUNT: usize = 2;
+pub const CHROME_HEADER_OFFSET_LABELCOUNT: usize = 4;
+pub const CHROME_HEADER_OFFSET_CURSORCOUNT: usize = 6;
+pub const CHROME_HEADER_OFFSET_FLAGS: usize = 8;
+pub const CHROME_HEADER_OFFSET_THEME: usize = 10;
+pub const CHROME_HEADER_OFFSET__PAD: usize = 11;
+pub const CHROME_HEADER_OFFSET_SELECTIONCOLOR: usize = 12;
+pub const CHROME_HEADER_OFFSET_PRIMARYCOLOR: usize = 16;
+pub const CHROME_HEADER_OFFSET_CORNERHANDLECOUNT: usize = 20;
+pub const CHROME_HEADER_OFFSET_PATHVERTEXCOUNT: usize = 22;
+pub const CHROME_HEADER_OFFSET_MEASURELINECOUNT: usize = 24;
+pub const CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT: usize = 26;
+pub const CHROME_HEADER_OFFSET_PENGUIDECOUNT: usize = 28;
+pub const CHROME_HEADER_OFFSET__PAD2: usize = 30;
+
+pub const CHROME_SELECTION_OFFSET_X: usize = 0;
+pub const CHROME_SELECTION_OFFSET_Y: usize = 4;
+pub const CHROME_SELECTION_OFFSET_W: usize = 8;
+pub const CHROME_SELECTION_OFFSET_H: usize = 12;
+pub const CHROME_SELECTION_OFFSET_ROTATION: usize = 16;
+pub const CHROME_SELECTION_OFFSET_FLAGS: usize = 20;
+pub const CHROME_SELECTION_OFFSET_HANDLEMASK: usize = 21;
+pub const CHROME_SELECTION_OFFSET__PAD: usize = 22;
+
+pub const CHROME_SNAP_LINE_OFFSET_AXIS: usize = 0;
+pub const CHROME_SNAP_LINE_OFFSET__PAD: usize = 1;
+pub const CHROME_SNAP_LINE_OFFSET_VALUE: usize = 4;
+
+pub const CHROME_MARQUEE_OFFSET_X: usize = 0;
+pub const CHROME_MARQUEE_OFFSET_Y: usize = 4;
+pub const CHROME_MARQUEE_OFFSET_W: usize = 8;
+pub const CHROME_MARQUEE_OFFSET_H: usize = 12;
+
+pub const CHROME_HOVER_OFFSET_X: usize = 0;
+pub const CHROME_HOVER_OFFSET_Y: usize = 4;
+pub const CHROME_HOVER_OFFSET_W: usize = 8;
+pub const CHROME_HOVER_OFFSET_H: usize = 12;
+pub const CHROME_HOVER_OFFSET_ROTATION: usize = 16;
+
+pub const CHROME_LABEL_OFFSET_X: usize = 0;
+pub const CHROME_LABEL_OFFSET_Y: usize = 4;
+pub const CHROME_LABEL_OFFSET_W: usize = 8;
+pub const CHROME_LABEL_OFFSET_H: usize = 12;
+pub const CHROME_LABEL_OFFSET_ROTATION: usize = 16;
+pub const CHROME_LABEL_OFFSET_FONTSIZEPX: usize = 20;
+pub const CHROME_LABEL_OFFSET_COLOR: usize = 24;
+pub const CHROME_LABEL_OFFSET_FLAGS: usize = 28;
+pub const CHROME_LABEL_OFFSET__PAD: usize = 29;
+pub const CHROME_LABEL_OFFSET_TEXTBYTELEN: usize = 30;
+
+pub const CHROME_CURSOR_OFFSET_X: usize = 0;
+pub const CHROME_CURSOR_OFFSET_Y: usize = 4;
+pub const CHROME_CURSOR_OFFSET_COLOR: usize = 8;
+pub const CHROME_CURSOR_OFFSET_NAMEBYTELEN: usize = 12;
+pub const CHROME_CURSOR_OFFSET__PAD: usize = 14;
+
+pub const CHROME_CORNER_HANDLE_OFFSET_X: usize = 0;
+pub const CHROME_CORNER_HANDLE_OFFSET_Y: usize = 4;
+pub const CHROME_CORNER_HANDLE_OFFSET_W: usize = 8;
+pub const CHROME_CORNER_HANDLE_OFFSET_H: usize = 12;
+pub const CHROME_CORNER_HANDLE_OFFSET_ROTATION: usize = 16;
+pub const CHROME_CORNER_HANDLE_OFFSET_R0: usize = 20;
+pub const CHROME_CORNER_HANDLE_OFFSET_R1: usize = 24;
+pub const CHROME_CORNER_HANDLE_OFFSET_R2: usize = 28;
+pub const CHROME_CORNER_HANDLE_OFFSET_R3: usize = 32;
+
+pub const CHROME_PATH_VERTEX_OFFSET_AX: usize = 0;
+pub const CHROME_PATH_VERTEX_OFFSET_AY: usize = 4;
+pub const CHROME_PATH_VERTEX_OFFSET_INX: usize = 8;
+pub const CHROME_PATH_VERTEX_OFFSET_INY: usize = 12;
+pub const CHROME_PATH_VERTEX_OFFSET_OUTX: usize = 16;
+pub const CHROME_PATH_VERTEX_OFFSET_OUTY: usize = 20;
+pub const CHROME_PATH_VERTEX_OFFSET_FLAGS: usize = 24;
+pub const CHROME_PATH_VERTEX_OFFSET__PAD: usize = 25;
+
+pub const CHROME_MEASURE_LINE_OFFSET_X1: usize = 0;
+pub const CHROME_MEASURE_LINE_OFFSET_Y1: usize = 4;
+pub const CHROME_MEASURE_LINE_OFFSET_X2: usize = 8;
+pub const CHROME_MEASURE_LINE_OFFSET_Y2: usize = 12;
+pub const CHROME_MEASURE_LINE_OFFSET_FLAGS: usize = 16;
+pub const CHROME_MEASURE_LINE_OFFSET__PAD: usize = 17;
+
+pub const CHROME_REMOTE_SELECTION_OFFSET_X: usize = 0;
+pub const CHROME_REMOTE_SELECTION_OFFSET_Y: usize = 4;
+pub const CHROME_REMOTE_SELECTION_OFFSET_W: usize = 8;
+pub const CHROME_REMOTE_SELECTION_OFFSET_H: usize = 12;
+pub const CHROME_REMOTE_SELECTION_OFFSET_ROTATION: usize = 16;
+pub const CHROME_REMOTE_SELECTION_OFFSET_COLOR: usize = 20;
+
+pub const CHROME_PEN_GUIDE_OFFSET_X1: usize = 0;
+pub const CHROME_PEN_GUIDE_OFFSET_Y1: usize = 4;
+pub const CHROME_PEN_GUIDE_OFFSET_X2: usize = 8;
+pub const CHROME_PEN_GUIDE_OFFSET_Y2: usize = 12;
+pub const CHROME_PEN_GUIDE_OFFSET_FLAGS: usize = 16;
+pub const CHROME_PEN_GUIDE_OFFSET__PAD: usize = 17;
+
+// CHROME flag-mask bits, derived from each record's `bits` declaration.
+pub const CHROME_HEADER_FLAG_HAS_MARQUEE: u16 = 0x01;
+pub const CHROME_HEADER_FLAG_HAS_HOVER: u16 = 0x02;
+pub const CHROME_SELECTION_FLAG_IS_COMPONENT: u8 = 0x01;
+pub const CHROME_SELECTION_FLAG_IS_PRIMARY: u8 = 0x02;
+pub const CHROME_SELECTION_FLAG_SHOW_HANDLES: u8 = 0x04;
+pub const CHROME_SELECTION_FLAG_IS_DROP_TARGET: u8 = 0x08;
+pub const CHROME_LABEL_FLAG_SELECTED: u8 = 0x01;
+pub const CHROME_LABEL_FLAG_HOVERED: u8 = 0x02;
+pub const CHROME_PATH_VERTEX_FLAG_HAS_IN: u8 = 0x01;
+pub const CHROME_PATH_VERTEX_FLAG_HAS_OUT: u8 = 0x02;
+pub const CHROME_MEASURE_LINE_FLAG_START_TICK: u8 = 0x01;
+pub const CHROME_MEASURE_LINE_FLAG_END_TICK: u8 = 0x02;
+pub const CHROME_MEASURE_LINE_FLAG_EQUAL_MARK: u8 = 0x04;
+pub const CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND: u8 = 0x01;
+pub const CHROME_PEN_GUIDE_FLAG_IS_HINT: u8 = 0x02;
+pub const CHROME_PEN_GUIDE_FLAG_IS_CONNECT: u8 = 0x04;
+
+// PATH vertex handleFlags bits (handleIn / handleOut present).
+pub const HANDLE_FLAG_IN: u8 = 1;
+pub const HANDLE_FLAG_OUT: u8 = 2;
+
+// Flag-mask bits, derived from the schema's `bits` declarations (1 << index).
+pub const HEADER_FLAG_BULK: u16 = 0x01;
+pub const CORE_FLAG_VISIBLE: u8 = 0x01;
+pub const CORE_FLAG_CLIP_CONTENT: u8 = 0x02;
+pub const CORE_FLAG_FLIP_HORIZONTAL: u8 = 0x04;
+
+// Offsets relative to the start of the UPSERT CORE block (after the 8 B tag).
+pub const OFFSET_ID: usize = 0;
+pub const OFFSET_PARENT: usize = 4;
+pub const OFFSET_KIND: usize = 8;
+pub const OFFSET_FLAGS: usize = 9;
+pub const OFFSET_BLENDMODE: usize = 10;
+pub const OFFSET__PAD: usize = 11;
+pub const OFFSET_X: usize = 12;
+pub const OFFSET_Y: usize = 16;
+pub const OFFSET_W: usize = 20;
+pub const OFFSET_H: usize = 24;
+pub const OFFSET_ROTATION: usize = 28;
+pub const OFFSET_OPACITY: usize = 32;
+pub const OFFSET_CORNERRADIUS: usize = 36;
+pub const OFFSET_CORNERSMOOTHING: usize = 52;
+pub const OFFSET_SECTIONMASK: usize = 56;
+pub const OFFSET__PAD2: usize = 58;
+pub const OFFSET__RESERVED: usize = 60;
+
+// View constants shared with the TS shell (zoom ladder + LOD thresholds).
+pub const ZOOM_LADDER: [f32; 7] = [0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
+pub const LOD_SHADOWS: f32 = 0.25;
+pub const LOD_SOLID_FILLS: f32 = 0.35;
+pub const LOD_HIDE_TEXT: f32 = 0.12;
+pub const LOD_MIN_LABEL: f32 = 0.2;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layout_constants_v2() {
+        assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
+        assert_eq!(DELTA_V2_VERSION, 2);
+        assert_eq!(HEADER_SIZE, 12);
+        assert_eq!(RECORD_TAG_V2_SIZE, 8);
+        assert_eq!(UPSERT_CORE_SIZE, 64);
+        assert_eq!(REMOVE_SIZE, 4);
+        assert_eq!(OFFSET_ID, 0);
+        assert_eq!(OFFSET_KIND, 8);
+        assert_eq!(OFFSET_BLENDMODE, 10);
+        assert_eq!(OFFSET_X, 12);
+        assert_eq!(OFFSET_CORNERRADIUS, 36);
+        assert_eq!(OFFSET_CORNERSMOOTHING, 52);
+        assert_eq!(OFFSET_SECTIONMASK, 56);
+        assert_eq!(OP_UPSERT, 1);
+        assert_eq!(OP_REMOVE, 2);
+        assert_eq!(OP_REORDER, 3);
+        assert_eq!(KIND_SECTION, 8);
+        assert_eq!(KIND_TEXT, 10);
+        assert_eq!(KIND_INSTANCE, 11);
+        assert_eq!(PAINT_DIAMOND, 5);
+        assert_eq!(EFFECT_BACKGROUND_BLUR, 4);
+        assert_eq!(BLEND_PASS_THROUGH, 0);
+        assert_eq!(BLEND_NORMAL, 1);
+        assert_eq!(BLEND_MULTIPLY, 2);
+        assert_eq!(BLEND_LUMINOSITY, 16);
+        assert_eq!(SECTION_BIT_FILLS, 1);
+        assert_eq!(SECTION_BIT_IMAGE, 32);
+        assert_eq!(SECTION_BIT_TEXT, 64);
+        assert_eq!(TEXT_ALIGN_JUSTIFY, 3);
+        assert_eq!(TEXT_CASE_SMALL_CAPS, 4);
+        assert_eq!(TEXT_DECORATION_UNDERLINE_STRIKE, 3);
+        assert_eq!(LINE_HEIGHT_UNIT_PERCENT, 2);
+        assert_eq!(LETTER_SPACING_UNIT_PERCENT, 1);
+        assert_eq!(VERTICAL_ALIGN_BOTTOM, 2);
+        assert_eq!(TEXT_TRUNCATION_ENDING, 1);
+        assert_eq!(AUTO_RESIZE_AUTO_BOTH, 3);
+        assert_eq!(LIST_STYLE_UPPER_ROMAN, 8);
+        assert_eq!(TEXT_CONTAINER_HEADER_SIZE, 12);
+        assert_eq!(TEXT_PARAGRAPH_HEADER_SIZE, 16);
+        assert_eq!(TEXT_SPAN_RECORD_SIZE, 52);
+        assert_eq!(TEXT_CONTAINER_OFFSET_PARAGRAPHCOUNT, 8);
+        assert_eq!(TEXT_PARAGRAPH_OFFSET_PARAGRAPHSPACING, 4);
+        assert_eq!(TEXT_SPAN_OFFSET_BYTELEN, 8);
+        assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
+        assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
+        // CHROME channel — fixed-record sizes + key offsets + flag bits.
+        assert_eq!(CHROME_HEADER_SIZE, 32);
+        assert_eq!(CHROME_SELECTION_RECORD_SIZE, 24);
+        assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
+        assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
+        assert_eq!(CHROME_HOVER_RECT_SIZE, 20);
+        assert_eq!(CHROME_LABEL_RECORD_SIZE, 32);
+        assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
+        assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 36);
+        assert_eq!(CHROME_PATH_VERTEX_RECORD_SIZE, 28);
+        assert_eq!(CHROME_MEASURE_LINE_RECORD_SIZE, 20);
+        assert_eq!(CHROME_REMOTE_SELECTION_RECORD_SIZE, 24);
+        assert_eq!(CHROME_PEN_GUIDE_RECORD_SIZE, 20);
+        assert_eq!(CHROME_HEADER_OFFSET_PENGUIDECOUNT, 28);
+        assert_eq!(CHROME_PEN_GUIDE_OFFSET_FLAGS, 16);
+        assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND, 0x01);
+        assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_HINT, 0x02);
+        assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_CONNECT, 0x04);
+        assert_eq!(CHROME_HEADER_OFFSET_FLAGS, 8);
+        assert_eq!(CHROME_HEADER_OFFSET_SELECTIONCOLOR, 12);
+        assert_eq!(CHROME_HEADER_OFFSET_PRIMARYCOLOR, 16);
+        assert_eq!(CHROME_HEADER_OFFSET_CORNERHANDLECOUNT, 20);
+        assert_eq!(CHROME_HEADER_OFFSET_PATHVERTEXCOUNT, 22);
+        assert_eq!(CHROME_HEADER_OFFSET_MEASURELINECOUNT, 24);
+        assert_eq!(CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT, 26);
+        assert_eq!(CHROME_REMOTE_SELECTION_OFFSET_ROTATION, 16);
+        assert_eq!(CHROME_REMOTE_SELECTION_OFFSET_COLOR, 20);
+        assert_eq!(CHROME_MEASURE_LINE_OFFSET_X1, 0);
+        assert_eq!(CHROME_MEASURE_LINE_OFFSET_X2, 8);
+        assert_eq!(CHROME_MEASURE_LINE_OFFSET_FLAGS, 16);
+        assert_eq!(CHROME_MEASURE_LINE_FLAG_START_TICK, 0x01);
+        assert_eq!(CHROME_MEASURE_LINE_FLAG_END_TICK, 0x02);
+        assert_eq!(CHROME_CORNER_HANDLE_OFFSET_ROTATION, 16);
+        assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R0, 20);
+        assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R3, 32);
+        assert_eq!(CHROME_SELECTION_OFFSET_ROTATION, 16);
+        assert_eq!(CHROME_SELECTION_OFFSET_FLAGS, 20);
+        assert_eq!(CHROME_SELECTION_OFFSET_HANDLEMASK, 21);
+        assert_eq!(CHROME_SNAP_LINE_OFFSET_VALUE, 4);
+        assert_eq!(CHROME_LABEL_OFFSET_COLOR, 24);
+        assert_eq!(CHROME_LABEL_OFFSET_TEXTBYTELEN, 30);
+        assert_eq!(CHROME_CURSOR_OFFSET_COLOR, 8);
+        assert_eq!(CHROME_CURSOR_OFFSET_NAMEBYTELEN, 12);
+        assert_eq!(CHROME_THEME_LIGHT, 0);
+        assert_eq!(CHROME_THEME_DARK, 1);
+        assert_eq!(SNAP_AXIS_X, 0);
+        assert_eq!(SNAP_AXIS_Y, 1);
+        assert_eq!(CHROME_HEADER_FLAG_HAS_MARQUEE, 0x01);
+        assert_eq!(CHROME_HEADER_FLAG_HAS_HOVER, 0x02);
+        assert_eq!(CHROME_SELECTION_FLAG_IS_COMPONENT, 0x01);
+        assert_eq!(CHROME_SELECTION_FLAG_IS_DROP_TARGET, 0x08);
+        assert_eq!(CHROME_LABEL_FLAG_SELECTED, 0x01);
+        assert_eq!(CHROME_LABEL_FLAG_HOVERED, 0x02);
+        assert_eq!(STROKE_POSITION_CENTER, 0);
+        assert_eq!(STROKE_POSITION_INSIDE, 1);
+        assert_eq!(STROKE_POSITION_OUTSIDE, 2);
+        assert_eq!(ARROWHEAD_NONE, 0);
+        assert_eq!(ARROWHEAD_ARROW, 1);
+        assert_eq!(ARROWHEAD_CIRCLE, 2);
+        assert_eq!(VERTEX_STRAIGHT, 0);
+        assert_eq!(VERTEX_MIRRORED, 1);
+        assert_eq!(VERTEX_ASYMMETRIC, 2);
+        assert_eq!(VERTEX_DISCONNECTED, 3);
+        assert_eq!(FILL_RULE_NONZERO, 0);
+        assert_eq!(FILL_RULE_EVENODD, 1);
+        assert_eq!(IMAGE_FIT_FILL, 0);
+        assert_eq!(IMAGE_FIT_CONTAIN, 1);
+        assert_eq!(IMAGE_FIT_COVER, 2);
+        assert_eq!(HANDLE_FLAG_IN, 0b01);
+        assert_eq!(HANDLE_FLAG_OUT, 0b10);
+        assert_eq!(CORE_FLAG_VISIBLE, 0x01);
+        assert_eq!(CORE_FLAG_CLIP_CONTENT, 0x02);
+        assert_eq!(CORE_FLAG_FLIP_HORIZONTAL, 0x04);
+        assert_eq!(ZOOM_LADDER.len(), 7);
+        assert_eq!(ZOOM_LADDER[0], 0.1);
+        assert_eq!(ZOOM_LADDER[6], 8.0);
+        assert_eq!(LOD_SHADOWS, 0.25);
+        assert_eq!(LOD_SOLID_FILLS, 0.35);
+        assert_eq!(LOD_HIDE_TEXT, 0.12);
+        assert_eq!(LOD_MIN_LABEL, 0.2);
+    }
+}

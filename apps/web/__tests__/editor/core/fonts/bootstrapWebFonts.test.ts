@@ -17,6 +17,8 @@ const {
   attachSubsetLoadObserverMock,
   attachFontLoadObserverMock,
   axiosGetMock,
+  resolveCanvasBackendMock,
+  initSdfPrewarmHostMock,
 } = vi.hoisted(() => ({
   registerFontMock: vi.fn().mockResolvedValue(undefined),
   bootstrapInterFromMsdfMock: vi.fn().mockResolvedValue(undefined),
@@ -41,7 +43,18 @@ const {
   // through the font loader. Bootstrap of Inter goes through
   // `bootstrapInterFromMsdfMock` above, not axios directly in this test.
   axiosGetMock: vi.fn(() => Promise.resolve({ data: new ArrayBuffer(0) })),
+  // The flip flag (engineFlip.resolveCanvasBackend). Defaults to 'pixi' in
+  // beforeEach so the existing SDF-wiring assertions hold; the render-core gate
+  // block below flips it to 'render-core'.
+  resolveCanvasBackendMock: vi.fn(() => 'pixi' as 'pixi' | 'render-core'),
+  // Spy on the prewarm init so we can assert it's gated off on render-core.
+  initSdfPrewarmHostMock: vi.fn(),
 }));
+
+// Models the gate's `getSdfPrewarm()` linkage: the prewarm instance exists ONLY
+// after `initSdfPrewarmHost()` ran (so on render-core, where init is gated off,
+// `getSdfPrewarm()` is null → the re-bake observer is skipped). Reset per test.
+let prewarmInited = false;
 
 // Stub the renderer surface the bootstrap depends on so the test runs
 // without harfbuzzjs WASM init / a real PixiJS Cache.
@@ -88,18 +101,26 @@ vi.mock('@/features/editor/core/fonts/bootstrapInterFromMsdf', () => ({
 // the dispose's "am I still the owner?" check resolves deterministically.
 let currentDocExtractor: unknown = null;
 vi.mock('@/features/editor/core/fonts/sdfPrewarmHost', () => ({
-  initSdfPrewarmHost: vi.fn(),
+  initSdfPrewarmHost: () => {
+    prewarmInited = true;
+    initSdfPrewarmHostMock();
+  },
   setSdfDocExtractor: vi.fn((e: unknown) => {
     currentDocExtractor = e;
     setSdfDocExtractorMock(e);
   }),
   getCurrentSdfDocExtractor: vi.fn(() => currentDocExtractor),
   setSdfDocStrategy: setSdfDocStrategyMock,
-  // Returning a non-null sentinel lets the rebake-observer attach branch
-  // run so the per-scene-rewire tests can exercise it. Tests that only
-  // care about font-load/warm-cache behaviour are unaffected — they don't
-  // assert against the prewarm reference.
-  getSdfPrewarm: vi.fn(() => ({})),
+  // The prewarm exists only after init ran — so on render-core (init gated off)
+  // this is null and the re-bake observer attach branch is skipped, exactly as
+  // in production. On 'pixi' (the test default) init runs → non-null → re-bake
+  // attaches, keeping the existing per-scene-rewire assertions valid.
+  getSdfPrewarm: vi.fn(() => (prewarmInited ? {} : null)),
+}));
+
+// Stub the flip flag so the gate (`pixiMsdfEnabled`) is controllable per test.
+vi.mock('@/features/editor/core/engine/engineFlip', () => ({
+  resolveCanvasBackend: resolveCanvasBackendMock,
 }));
 
 // `import axios from 'axios'` resolves through the module's `default`
@@ -140,6 +161,11 @@ beforeEach(() => {
   attachSubsetLoadObserverMock.mockReset().mockImplementation(() => vi.fn());
   attachFontLoadObserverMock.mockReset().mockImplementation(() => vi.fn());
   axiosGetMock.mockClear();
+  // Default backend = PixiJS so the existing SDF-wiring assertions hold; the
+  // render-core gate block overrides this per test.
+  resolveCanvasBackendMock.mockReset().mockReturnValue('pixi');
+  initSdfPrewarmHostMock.mockReset();
+  prewarmInited = false;
 });
 
 describe('bootstrapBundledFonts integration with Inter MSDF bootstrap', () => {
@@ -788,5 +814,72 @@ describe('createDocObserverHandle', () => {
     expect(winnerFontUnsub).toHaveBeenCalledTimes(1);
     // Now the extractor slot IS cleared (winner was the owner).
     expect(setSdfDocExtractorMock).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe('render-core backend gates the MSDF / SDF pipeline (TODO retire-pixi)', () => {
+  function fakeScene(label: string) {
+    return {
+      getAllNodes: () => new Map(),
+      subscribeAll: () => () => {},
+      __label: label,
+    } as unknown as Parameters<
+      typeof import('@/features/editor/core/fonts/bootstrapWebFonts').createDocObserverHandle
+    >[0];
+  }
+  function makePage(fonts: { family: string; weight: number; italic: boolean }[]) {
+    scanDocFontsMock.mockReturnValue(fonts);
+    return {
+      sceneGraph: {
+        getAllNodes: () => new Map(),
+        subscribeAll: () => () => {},
+      } as unknown as Parameters<
+        typeof import('@/features/editor/core/fonts/bootstrapWebFonts').loadDocumentFonts
+      >[0]['sceneGraph'],
+    };
+  }
+
+  it('createDocObserverHandle: no prewarm + no re-bake/subset observers, but font-load + extractor stay wired', async () => {
+    vi.resetModules();
+    resolveCanvasBackendMock.mockReturnValue('render-core');
+    const { createDocObserverHandle } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    const scene = fakeScene('rc');
+    createDocObserverHandle(scene);
+
+    // The expensive PixiJS-only MSDF pipeline is OFF on render-core.
+    expect(initSdfPrewarmHostMock).not.toHaveBeenCalled();
+    expect(attachSdfReBakeObserverMock).not.toHaveBeenCalled(); // prewarm null → branch skipped
+    expect(attachSubsetLoadObserverMock).not.toHaveBeenCalled(); // gated off
+    // The byte-bus font-load observer + the extractor (for isCurrent()) stay ON
+    // — render-core needs the bytes, and the StrictMode identity guard still works.
+    expect(attachFontLoadObserverMock).toHaveBeenCalledTimes(1);
+    expect(attachFontLoadObserverMock.mock.calls[0]?.[0]?.scene).toBe(scene);
+    expect(setSdfDocExtractorMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('loadDocumentFonts: writes the harfbuzz font-count (both backends) but NOT the bake strategy', async () => {
+    vi.resetModules();
+    resolveCanvasBackendMock.mockReturnValue('render-core');
+    const { loadDocumentFonts } = await import(
+      '@/features/editor/core/fonts/bootstrapWebFonts'
+    );
+    await loadDocumentFonts(makePage([{ family: 'A', weight: 400, italic: false }]));
+
+    expect(setCurrentDocFontCountMock).toHaveBeenCalledWith(1); // harfbuzz LRU — both backends
+    expect(setSdfDocStrategyMock).not.toHaveBeenCalled(); // drives the msdfgen prewarm — PixiJS-only
+  });
+
+  it('bootstrapBundledFonts: still registers Inter (byte bus) but never spins up the prewarm', async () => {
+    vi.resetModules();
+    resolveCanvasBackendMock.mockReturnValue('render-core');
+    const bootstrapBundledFonts = (
+      await import('@/features/editor/core/fonts/bootstrapWebFonts')
+    ).bootstrapBundledFonts;
+    await bootstrapBundledFonts();
+
+    expect(bootstrapInterFromMsdfMock).toHaveBeenCalled(); // Inter bytes reach Skia via registration
+    expect(initSdfPrewarmHostMock).not.toHaveBeenCalled(); // no msdfgen worker / WASM fetch
   });
 });

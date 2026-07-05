@@ -13,13 +13,14 @@ import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geom
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import { hasComponent, roundTransform } from '@repo/engine/nodes';
 import { getNodeAutoLayout } from '@repo/engine/layout';
-import type { EngineContext } from '../../core/EnginePlugin';
+import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { NodeTransformOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
-import type { SelectionHit } from '../../rendering/SelectionRenderer';
+import { hitTestHandles, type SelectionHit } from '../helpers/chromeHitTest';
+import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
 import type { SnapRenderer } from '../../rendering/SnapRenderer';
 import { hasMod } from '@repo/shared';
-import { isKey } from '../../shortcuts/matching';
+import { isModifierKeyEvent } from '../../shortcuts/matching';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
 
@@ -70,15 +71,46 @@ export class TransformInteraction implements CanvasInteraction {
   isActive = false;
 
   private readonly onKeyChange = (e: KeyboardEvent) => {
-    if (!isKey(e, ['shift', 'alt'])) return;
+    // shift/alt drive the transform math; mod (Ctrl/Cmd) toggles the snap
+    // bypass — all three must re-run applyTransform so the live preview + snap
+    // guides update the instant the user presses or releases the modifier.
+    // Keyed on the physical modifier KEY (press AND release) rather than the
+    // held state: on a Shift/Alt keyUP the matching e.shiftKey/e.altKey flag is
+    // already false, so a held-state check would miss the release and the
+    // constraint would stick on. Recompute from the LAST pointer position so the
+    // preview snaps without the pointer moving.
+    if (!isModifierKeyEvent(e)) return;
     this.applyTransform(e);
   };
 
-  private readonly context: EngineContext;
-  constructor(context: EngineContext) { this.context = context; }
+  private readonly context: SharedEngineContext;
+  constructor(context: SharedEngineContext) { this.context = context; }
 
-  private getSelectionRenderer() {
-    return this.context.getPlugin<{ hitTestHandles(x: number, y: number): SelectionHit }>('selection');
+  /**
+   * Render-AGNOSTIC handle hit-test: build the selection's screen-space handle +
+   * rotate-corner geometry from the engine context (the SAME effective transforms
+   * the chrome pass draws) and pick the handle / rotate arc under the screen point.
+   *
+   * Replaces the old `getPlugin('selection').hitTestHandles(...)` path, which only
+   * worked under the PixiJS engine (where `SelectionRenderer` registered the
+   * `'selection'` plugin AND stored the handle geometry as a draw side effect).
+   * Under the forked render-core engine the `'selection'` plugin is the
+   * `SelectionHandler` (no `hitTestHandles`), so handle-grab silently never started.
+   * Sourcing the geometry here makes handle-grab work on BOTH backends.
+   */
+  private hitTestSelectionHandles(screenX: number, screenY: number): SelectionHit {
+    const { selectedIds, hoveredId } = this.context.state.getSelection();
+    if (selectedIds.size === 0) return null;
+    const geometry = buildSelectionHitGeometry({
+      selectedIds,
+      graph: this.context.state.getGraph(),
+      presence: this.context.presence,
+      worldTransformCache: this.context.worldTransformCache,
+      viewport: this.context.state.getViewport(),
+      editingNodeId: this.context.state.getEditingState().nodeId,
+      hoveredId,
+    });
+    return hitTestHandles(screenX, screenY, geometry);
   }
 
   private getCursorManager() {
@@ -91,9 +123,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     const screenX = e.clientX - canvasRect.left;
     const screenY = e.clientY - canvasRect.top;
-    const selectionRenderer = this.getSelectionRenderer();
-    if (!selectionRenderer) return false;
-    const hit = selectionRenderer.hitTestHandles(screenX, screenY);
+    const hit = this.hitTestSelectionHandles(screenX, screenY);
     if (!hit) return false;
 
     const graph = this.context.state.getGraph();
@@ -171,13 +201,17 @@ export class TransformInteraction implements CanvasInteraction {
     this.applyTransform(e);
   }
 
-  private applyTransform(e: { shiftKey: boolean; altKey: boolean }): void {
+  private applyTransform(e: { shiftKey: boolean; altKey: boolean; metaKey: boolean; ctrlKey: boolean }): void {
     if (!this.state) return;
 
     const { mode, handle, startWorldCursor, startNodes, startDescendants, startBounds, startCenter, startAngle } = this.state;
     const worldPoint = this.lastWorldPoint;
     const shift = e.shiftKey;
     const alt = e.altKey;
+    // Ctrl (Cmd on macOS) temporarily disables snapping for this frame — the
+    // resize math runs un-snapped and the guides are cleared. Mirrors the drag
+    // path's `!hasMod(e)` bypass in NodeDragInteraction.
+    const snapBypass = hasMod(e);
 
     const delta: Point = {
       x: worldPoint.x - startWorldCursor.x,
@@ -205,8 +239,8 @@ export class TransformInteraction implements CanvasInteraction {
       return;
     }
 
-    // --- Snap logic (resize mode only, unrotated, no shift) ---
-    if (mode === 'resize' && handle && !shift) {
+    // --- Snap logic (resize mode only, unrotated, no shift, no mod bypass) ---
+    if (mode === 'resize' && handle && !shift && !snapBypass) {
       const snapRenderer = this.context.getPlugin<SnapRenderer>('snap');
       const isSingle = startNodes.size === 1;
 
@@ -291,7 +325,8 @@ export class TransformInteraction implements CanvasInteraction {
         }
       }
     } else if (mode === 'resize') {
-      // Shift held or no handle — clear guides
+      // Shift held, no handle, or Ctrl/Cmd snap-bypass — clear guides (both the
+      // Pixi draw and, via getGuides(), the chrome feed).
       this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
     }
 
@@ -335,14 +370,17 @@ export class TransformInteraction implements CanvasInteraction {
       const node = graph.getNode(id);
       if (!node) continue;
 
-      const inWorldSpace = startNodes.has(id);
-      const offset = inWorldSpace
+      // Override x/y are WORLD (see NodeTransformOverride). The primary `startNodes`
+      // partials are already computed in world space; DESCENDANT partials are local
+      // to their parent, so lift only those to world (+ parent offset).
+      const liftToWorld = !startNodes.has(id);
+      const offset = liftToWorld
         ? getParentWorldOffset(graph, node.parentId)
         : { x: 0, y: 0 };
 
       const override: NodeTransformOverride = {};
-      if (partial.x !== undefined) override.x = Math.round(partial.x - offset.x);
-      if (partial.y !== undefined) override.y = Math.round(partial.y - offset.y);
+      if (partial.x !== undefined) override.x = Math.round(partial.x + offset.x);
+      if (partial.y !== undefined) override.y = Math.round(partial.y + offset.y);
       if (partial.width !== undefined) override.width = partial.width;
       if (partial.height !== undefined) override.height = partial.height;
       if (partial.rotation !== undefined) override.rotation = partial.rotation;
@@ -466,12 +504,9 @@ export class TransformInteraction implements CanvasInteraction {
       return;
     }
 
-    const selectionRenderer = this.getSelectionRenderer();
-    if (!selectionRenderer) return;
-
     const screenX = e.clientX - canvasRect.left;
     const screenY = e.clientY - canvasRect.top;
-    const hit = selectionRenderer.hitTestHandles(screenX, screenY);
+    const hit = this.hitTestSelectionHandles(screenX, screenY);
 
     if (hit?.type === 'handle') {
       cursorManager?.setTemporary(HANDLE_CURSORS[hit.position]);

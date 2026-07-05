@@ -25,6 +25,8 @@ import {
   selectionDecorationPlugin,
   type EditingNodeSnapshot,
 } from '@/features/text-editor/selectionDecoration';
+import { layoutTextDoc, type LayoutResult } from '@repo/renderer/shapes/text/layout';
+import { mapPMPosToLayout } from '@repo/renderer/shapes/text/caretPosition';
 
 interface StubSelection {
   from: number;
@@ -408,6 +410,121 @@ describe('selectionDecorationPlugin — selection band', () => {
     setSelection({ from: 1, to: 5, empty: false });
     triggerUpdate();
     expect(overlayChildren(view)).toHaveLength(0);
+  });
+});
+
+describe('selectionDecorationPlugin — read-back-first layout source (9d.2)', () => {
+  /**
+   * Build the in-thread layout for the editing node — used both as the
+   * "render-core snapshot" a hitting source returns AND as the oracle the
+   * read-back caret is compared against (9b.8 guarantees they agree).
+   */
+  function inThreadLayout(snapshot: EditingNodeSnapshot): LayoutResult {
+    const { text, transform } = snapshot.components;
+    return layoutTextDoc(text.doc, {
+      boxWidth: transform.width,
+      boxHeight: transform.height,
+      autoResize: text.autoResize,
+      verticalAlign: text.verticalAlign,
+      textTruncation: text.textTruncation,
+      maxLines: text.maxLines,
+    });
+  }
+
+  function buildView(opts: {
+    getLayoutSnapshot: (nodeId: string) => LayoutResult | null;
+    snapshot: EditingNodeSnapshot;
+    selection: StubSelection;
+  }): { children: HTMLElement[]; cleanup: () => void } {
+    const dom = document.createElement('div');
+    dom.className = 'ProseMirror';
+    const host = document.createElement('div');
+    host.style.position = 'absolute';
+    host.appendChild(dom);
+    document.body.appendChild(host);
+
+    const fakeView = {
+      dom,
+      state: { selection: opts.selection, storedMarks: null },
+    } as unknown as EditorView;
+
+    const plugin = selectionDecorationPlugin({
+      getNode: () => opts.snapshot,
+      getNodeId: () => 'node-1',
+      getLayoutSnapshot: opts.getLayoutSnapshot,
+    });
+    const pluginView = plugin.spec.view!(fakeView);
+    const overlay = host.querySelector('.glaze-selection-overlay') as HTMLElement;
+    return {
+      children: Array.from(overlay.children) as HTMLElement[],
+      cleanup: () => {
+        pluginView.destroy?.();
+        host.remove();
+      },
+    };
+  }
+
+  it('uses the read-back snapshot when it HITS (caret matches in-thread within 0.5px)', () => {
+    const snapshot = makeSnapshot('hello world');
+    const oracle = inThreadLayout(snapshot);
+    // In-thread caret left for pmPos 6 (after "hello").
+    const oracleCaret = mapPMPosToLayout({
+      pmPos: 6,
+      layout: oracle,
+      containerInlineSize: 200,
+      storedMarks: null,
+    });
+
+    const { children, cleanup } = buildView({
+      // Source HITS — returns the same layout the canvas paints from.
+      getLayoutSnapshot: () => oracle,
+      snapshot,
+      selection: { from: 6, to: 6, empty: true },
+    });
+    activeCleanup = cleanup;
+
+    expect(children).toHaveLength(1);
+    expect(children[0]!.className).toBe('glaze-caret');
+    // The caret left from the read-back path matches the in-thread oracle.
+    expect(pxNumber(children[0]!.style.left)).toBeCloseTo(oracleCaret.inlineStart, 1);
+  });
+
+  it('FALLS BACK to in-thread when the source MISSES — caret never missing (the gate)', () => {
+    const snapshot = makeSnapshot('hello world');
+    let snapshotCalls = 0;
+    const { children, cleanup } = buildView({
+      // The first-edit-frame race: render-core hasn't laid the node out yet →
+      // null. The plugin MUST fall back to in-thread so the caret still paints.
+      getLayoutSnapshot: () => {
+        snapshotCalls += 1;
+        return null;
+      },
+      snapshot,
+      selection: { from: 6, to: 6, empty: true },
+    });
+    activeCleanup = cleanup;
+
+    // The read-back was consulted (proving read-back-FIRST) ...
+    expect(snapshotCalls).toBeGreaterThan(0);
+    // ... and the caret is STILL present (in-thread fallback fired).
+    expect(children).toHaveLength(1);
+    expect(children[0]!.className).toBe('glaze-caret');
+    expect(pxNumber(children[0]!.style.left)).toBeGreaterThan(0);
+  });
+
+  it('selection rects fall back to in-thread on a source MISS', () => {
+    const snapshot = makeSnapshot('hello');
+    const { children, cleanup } = buildView({
+      getLayoutSnapshot: () => null,
+      snapshot,
+      selection: { from: 1, to: 6, empty: false },
+    });
+    activeCleanup = cleanup;
+
+    // The selection band is present despite the read-back miss.
+    expect(children).toHaveLength(1);
+    expect(children[0]!.className).toBe('glaze-text-selection');
+    expect(pxNumber(children[0]!.style.width)).toBeGreaterThan(0);
   });
 });
 

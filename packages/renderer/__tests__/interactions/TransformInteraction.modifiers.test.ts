@@ -1,0 +1,192 @@
+/**
+ * TransformInteraction — modifier behaviors on resize / rotate.
+ *
+ * - Resize + Shift = constrain aspect ratio (proportional).
+ * - Resize + Alt   = resize from the center (symmetric).
+ * - Rotate + Shift = snap to 15° increments.
+ *
+ * AND — the critical live behavior — a modifier key pressed or RELEASED
+ * MID-gesture (without moving the pointer) must recompute the result from the
+ * last pointer position and re-write presence. The bug being fixed: the keyup
+ * that releases Shift/Alt never recomputed (the modifier-held check went false,
+ * and the physical modifier key name was filtered out), so the constraint stuck.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode } from '@repo/engine/nodes';
+import { WorldTransformCache } from '@repo/engine/geometry';
+import type { CanvasStateProvider } from '../../src/types';
+import type { EngineContext } from '../../src/core/EnginePlugin';
+import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+
+interface PresenceOverride {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  rotation?: number;
+}
+interface Presence {
+  kind: string;
+  overrides: Map<string, PresenceOverride>;
+}
+
+function setup() {
+  const graph = createStandaloneSceneGraph();
+  // A single 100×80 node at world (100,50). Its right-edge midpoint ('e' handle)
+  // sits at world (200,90); its se corner at (200,130); nw corner at (100,50).
+  graph.addNode({ ...createNode('rect', { transform: { x: 100, y: 50, width: 100, height: 80 } }), id: 'a' });
+  const selectedIds = new Set<string>(['a']);
+  let lastPresence: Presence | null = null;
+
+  // Capture the registered keyboard callbacks so the test can fire a mid-gesture
+  // keydown/keyup without moving the pointer.
+  const keydownCbs = new Set<(e: KeyboardEvent) => void>();
+  const keyupCbs = new Set<(e: KeyboardEvent) => void>();
+
+  const state = {
+    getGraph: () => graph,
+    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+    getEditingState: () => ({ nodeId: null }),
+  } as unknown as CanvasStateProvider;
+
+  const ctx = {
+    state,
+    keyboard: {
+      onKeydown: (cb: (e: KeyboardEvent) => void) => { keydownCbs.add(cb); return () => keydownCbs.delete(cb); },
+      onKeyup: (cb: (e: KeyboardEvent) => void) => { keyupCbs.add(cb); return () => keyupCbs.delete(cb); },
+    },
+    worldTransformCache: new WorldTransformCache(),
+    presence: {
+      getLocalPresence: () => lastPresence,
+      setLocalPresence: (p: Presence | null) => { lastPresence = p; },
+    },
+    getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
+  } as unknown as EngineContext;
+
+  const fireKeydown = (e: Partial<KeyboardEvent>) => { for (const cb of keydownCbs) cb(e as KeyboardEvent); };
+  const fireKeyup = (e: Partial<KeyboardEvent>) => { for (const cb of keyupCbs) cb(e as KeyboardEvent); };
+
+  return { graph, ctx, getPresence: () => lastPresence, fireKeydown, fireKeyup };
+}
+
+const RECT = { left: 0, top: 0 } as DOMRect;
+
+function ptr(type: string, screenX: number, screenY: number, mods: { shiftKey?: boolean; altKey?: boolean; metaKey?: boolean; ctrlKey?: boolean } = {}): PointerEvent {
+  return {
+    clientX: screenX,
+    clientY: screenY,
+    shiftKey: mods.shiftKey ?? false,
+    altKey: mods.altKey ?? false,
+    metaKey: mods.metaKey ?? false,
+    ctrlKey: mods.ctrlKey ?? false,
+    type,
+  } as unknown as PointerEvent;
+}
+
+describe('TransformInteraction resize modifiers', () => {
+  it('Shift constrains aspect ratio (proportional resize from se corner)', () => {
+    const { ctx, getPresence } = setup();
+    const t = new TransformInteraction(ctx);
+    // Grab the se corner at world (200,130).
+    t.onPointerDown(ptr('pointerdown', 200, 130), { x: 200, y: 130 }, RECT);
+    // Drag +100 x, +0 y WITHOUT shift → free resize: width 200, height 80.
+    t.onPointerMove(ptr('pointermove', 300, 130), { x: 300, y: 130 }, RECT);
+    const free = getPresence()!.overrides.get('a')!;
+    expect(free.width).toBe(200);
+    expect(free.height).toBe(80);
+
+    // Same drag WITH shift → proportional: width scales 2×, height scales 2× too
+    // (aspect ratio 100/80 = 1.25 preserved → 200×160).
+    t.onPointerMove(ptr('pointermove', 300, 130, { shiftKey: true }), { x: 300, y: 130 }, RECT);
+    const prop = getPresence()!.overrides.get('a')!;
+    expect(prop.width).toBe(200);
+    expect(prop.height).toBe(160);
+  });
+
+  it('Alt resizes from the center (opposite edge moves too)', () => {
+    const { ctx, getPresence } = setup();
+    const t = new TransformInteraction(ctx);
+    // Grab the e handle at world (200,90).
+    t.onPointerDown(ptr('pointerdown', 200, 90), { x: 200, y: 90 }, RECT);
+    // Drag +40 x WITHOUT alt → width 140, x unchanged at 100.
+    t.onPointerMove(ptr('pointermove', 240, 90), { x: 240, y: 90 }, RECT);
+    const free = getPresence()!.overrides.get('a')!;
+    expect(free.width).toBe(140);
+    expect(free.x).toBe(100);
+
+    // Same drag WITH alt → symmetric: both edges move, width grows by 2×40 = 80
+    // → width 180, x shifts left to keep center fixed (100 - 40 = 60).
+    t.onPointerMove(ptr('pointermove', 240, 90, { altKey: true }), { x: 240, y: 90 }, RECT);
+    const sym = getPresence()!.overrides.get('a')!;
+    expect(sym.width).toBe(180);
+    expect(sym.x).toBe(60);
+  });
+});
+
+describe('TransformInteraction rotate modifiers', () => {
+  it('Shift snaps rotation to 15° increments', () => {
+    const { ctx, getPresence } = setup();
+    const t = new TransformInteraction(ctx);
+    // Grab a rotate handle just outside the nw corner (world 100,50 → screen 94,44).
+    t.onPointerDown(ptr('pointerdown', 94, 44), { x: 94, y: 44 }, RECT);
+    // Node center is (150,90). Start angle ≈ atan2(44-90, 94-150). Rotate to a
+    // cursor that yields ~20° of delta WITHOUT shift → unsnapped (not a multiple
+    // of 15). WITH shift it snaps to the nearest 15° multiple.
+    // Place the cursor straight left of center for a clean angle.
+    t.onPointerMove(ptr('pointermove', 60, 96), { x: 60, y: 96 }, RECT);
+    const free = getPresence()!.overrides.get('a')!.rotation!;
+
+    t.onPointerMove(ptr('pointermove', 60, 96, { shiftKey: true }), { x: 60, y: 96 }, RECT);
+    const snapped = getPresence()!.overrides.get('a')!.rotation!;
+    // Snapped rotation must be a multiple of 15°.
+    expect(Math.abs(snapped % 15)).toBeLessThan(1e-6);
+    // And it differs from the free (unsnapped) value.
+    expect(snapped).not.toBe(free);
+  });
+});
+
+describe('TransformInteraction live mid-gesture modifier recompute (snap without moving)', () => {
+  it('Shift keydown mid-resize recomputes to proportional WITHOUT a pointer move', () => {
+    const { ctx, getPresence, fireKeydown } = setup();
+    const t = new TransformInteraction(ctx);
+    t.onPointerDown(ptr('pointerdown', 200, 130), { x: 200, y: 130 }, RECT);
+    // Free drag to the se: width 200, height 80.
+    t.onPointerMove(ptr('pointermove', 300, 130), { x: 300, y: 130 }, RECT);
+    expect(getPresence()!.overrides.get('a')!.height).toBe(80);
+
+    // Press Shift WITHOUT moving the pointer → recompute to proportional.
+    fireKeydown({ key: 'Shift', shiftKey: true, altKey: false, metaKey: false, ctrlKey: false });
+    expect(getPresence()!.overrides.get('a')!.height).toBe(160);
+  });
+
+  it('Shift keyup mid-resize recomputes back to free WITHOUT a pointer move', () => {
+    const { ctx, getPresence, fireKeyup } = setup();
+    const t = new TransformInteraction(ctx);
+    t.onPointerDown(ptr('pointerdown', 200, 130), { x: 200, y: 130 }, RECT);
+    // Drag WITH shift held → proportional (height 160).
+    t.onPointerMove(ptr('pointermove', 300, 130, { shiftKey: true }), { x: 300, y: 130 }, RECT);
+    expect(getPresence()!.overrides.get('a')!.height).toBe(160);
+
+    // Release Shift WITHOUT moving the pointer. The keyup event reports
+    // shiftKey:false — the old code's `isKey(e, 'shift')` went false and the
+    // physical 'Shift' key was filtered out, so NO recompute fired and the
+    // proportional lock stuck. It must now recompute back to free (height 80).
+    fireKeyup({ key: 'Shift', shiftKey: false, altKey: false, metaKey: false, ctrlKey: false });
+    expect(getPresence()!.overrides.get('a')!.height).toBe(80);
+  });
+
+  it('Alt keyup mid-resize recomputes back to corner-anchored WITHOUT a pointer move', () => {
+    const { ctx, getPresence, fireKeyup } = setup();
+    const t = new TransformInteraction(ctx);
+    t.onPointerDown(ptr('pointerdown', 200, 90), { x: 200, y: 90 }, RECT);
+    // Drag WITH alt held → symmetric (x 60, width 180).
+    t.onPointerMove(ptr('pointermove', 240, 90, { altKey: true }), { x: 240, y: 90 }, RECT);
+    expect(getPresence()!.overrides.get('a')!.x).toBe(60);
+
+    // Release Alt without moving → recompute back to corner-anchored (x 100).
+    fireKeyup({ key: 'Alt', shiftKey: false, altKey: false, metaKey: false, ctrlKey: false });
+    expect(getPresence()!.overrides.get('a')!.x).toBe(100);
+  });
+});

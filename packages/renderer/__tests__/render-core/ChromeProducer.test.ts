@@ -1,0 +1,341 @@
+/**
+ * Gap 1 (9b.13): under the forked render-core engine the transient GESTURE chrome
+ * — marquee rubber-band, snap guide lines, and the pen-creation preview — has no
+ * PixiJS renderer to draw it (`getPlugin('marquee' | 'snap' | 'pen-preview')`
+ * returns undefined under the fork). `ChromeProducer` must gather that chrome from
+ * the live gesture state each frame so it flows to `set_chrome` instead.
+ *
+ * These tests drive `ChromeProducer.build()` with a render-agnostic context whose
+ * `getPlugin` exposes the gesture state the way the fork's plugin set does:
+ *   - 'selection' → SelectionHandler (exposes `marquee` getter),
+ *   - 'snap'      → SnapGuideStore   (exposes `getGuides`),
+ *   - 'pen-creation' → PenCreationHandler (exposes `getPenPreviewState`).
+ */
+import { describe, it, expect } from 'vitest';
+import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
+import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode, type NodeComponents } from '@repo/engine/nodes';
+import type { SnapLine } from '@repo/engine/snapping';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import type { DirtyFlags } from '../../src/types';
+import type { PresenceProvider } from '../../src/core/PresenceProvider';
+import type { CanvasStateProvider } from '../../src/types';
+import type { MarqueeState } from '../../src/interactions/gestures/MarqueeInteraction';
+import type { PenPreviewState } from '../../src/rendering/PenPreviewRenderer';
+import { ChromeProducer } from '../../src/render-core/ChromeProducer';
+import { FULL_DETAIL } from '../../src/core/lod';
+import { CONTAINER_LABEL_COLOR_LIGHT } from '../../src/config';
+
+interface Plugins {
+  marquee?: MarqueeState | null;
+  snapGuides?: readonly SnapLine[];
+  pen?: PenPreviewState | null;
+}
+
+interface ContextOptions {
+  graph?: SceneGraph;
+  selectedIds?: Set<string>;
+  hoveredId?: string | null;
+  lodFlags?: SharedEngineContext['lodFlags'];
+  /** A live viewport getter so a test can mutate pan / scale between builds. */
+  getViewport?: () => { x: number; y: number; scale: number };
+}
+
+function makeContext(plugins: Plugins = {}, opts: ContextOptions = {}): SharedEngineContext {
+  const graph = opts.graph ?? createStandaloneSceneGraph();
+
+  const presence: PresenceProvider = {
+    getLocalPresence: () => null,
+    getRemotePresences: () => new Map(),
+    setLocalPresence: () => {},
+    subscribe: () => () => {},
+  } as unknown as PresenceProvider;
+
+  const state = {
+    getGraph: () => graph,
+    getSelection: () => ({
+      selectedIds: opts.selectedIds ?? new Set<string>(),
+      hoveredId: opts.hoveredId ?? null,
+      dropTargetFrameId: null,
+    }),
+    getViewport: opts.getViewport ?? (() => ({ x: 0, y: 0, scale: 1 })),
+    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+    getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff, primaryColor: 0xff00ffff }),
+    getEditingPathId: () => null,
+    getEditingState: () => ({ nodeId: null }),
+  } as unknown as CanvasStateProvider;
+
+  // The fork's plugin set: 'selection' is the SelectionHandler (marquee getter),
+  // 'snap' is the SnapGuideStore (getGuides), 'pen-creation' is the handler.
+  const selection = { marquee: plugins.marquee ?? null };
+  const snap = { getGuides: () => plugins.snapGuides ?? [] };
+  const penHandler = { getPenPreviewState: () => plugins.pen ?? null };
+
+  return {
+    canvas: undefined as unknown as HTMLCanvasElement,
+    state,
+    presence,
+    keyboard: {} as never,
+    dirtyTracker: { flush: () => ({}) as never, markAll: () => {}, markNode: () => {} },
+    getPlugin: <T>(name: string): T | undefined => {
+      if (name === 'selection') return selection as unknown as T;
+      if (name === 'snap') return snap as unknown as T;
+      if (name === 'pen-creation') return penHandler as unknown as T;
+      return undefined;
+    },
+    requestRender: () => {},
+    textEditing: null,
+    worldTransformCache: new WorldTransformCache(),
+    spatialIndex: new SpatialIndex(),
+    localScene: new LocalScene(graph),
+    lodFlags: opts.lodFlags ?? { ...FULL_DETAIL },
+  };
+}
+
+describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
+  it('emits no transient chrome when no gesture is active', () => {
+    const chrome = new ChromeProducer(makeContext()).build();
+    expect(chrome.marquee).toBeNull();
+    expect(chrome.snapLines).toEqual([]);
+    expect(chrome.penGuides).toEqual([]);
+  });
+
+  it('includes the marquee rect (min corner + abs size) from the active marquee', () => {
+    const chrome = new ChromeProducer(
+      makeContext({ marquee: { startX: 50, startY: 80, currentX: 10, currentY: 20 } }),
+    ).build();
+    // start (50,80) → current (10,20): normalized to top-left (10,20), size (40,60).
+    expect(chrome.marquee).toEqual({ x: 10, y: 20, w: 40, h: 60 });
+  });
+
+  it('includes the active snap guides on the chrome state', () => {
+    const guides: SnapLine[] = [
+      { axis: 'x', value: 100, sourceId: 's1' },
+      { axis: 'y', value: 250, sourceId: 's2' },
+    ];
+    const chrome = new ChromeProducer(makeContext({ snapGuides: guides })).build();
+    expect(chrome.snapLines).toEqual([
+      { axis: 0, value: 100 },
+      { axis: 1, value: 250 },
+    ]);
+  });
+
+  it('includes pen-creation chrome (vertices + rubber-band guide) from the pen gesture', () => {
+    const pen: PenPreviewState = {
+      vertices: [
+        { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+        { x: 40, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+      ],
+      completedSubPaths: [],
+      cursorWorld: { x: 80, y: 30 },
+      parentOffset: { x: 0, y: 0 },
+    };
+    const chrome = new ChromeProducer(makeContext({ pen })).build();
+    // Two anchor squares for the two placed vertices.
+    expect(chrome.pathVertices.length).toBeGreaterThanOrEqual(2);
+    // One rubber-band guide: last vertex (40,0) → cursor (80,30).
+    const rubber = chrome.penGuides.find((g) => g.isRubberBand);
+    expect(rubber).toMatchObject({ x1: 40, y1: 0, x2: 80, y2: 30 });
+  });
+});
+
+/**
+ * Production-wiring coverage for the frame-name container labels (the bug a user
+ * hit on the live render-core `/editor`: a top-level frame showed NO name). The
+ * gesture-transient tests above seed an EMPTY graph and never assert labels emit,
+ * so they don't guard the `ChromeProducer.build → collectContainerLabelsChrome`
+ * wire. These do: drive the FULL producer with real frame nodes and assert the
+ * label record reaches `chrome.labels` with the show/hide rules
+ *   (top-level shows, nested-in-frame hides, LOD gate, ellipsis, collision).
+ *
+ * Anchor/font/color resolution + the deterministic 8px/char measurer live in the
+ * shared `layoutContainerLabels` (covered by its own suite); here we assert the
+ * producer ROUTES through it for a real scene. The DOM canvas measurer is absent
+ * under jsdom, so the producer falls back to a `{ width: 0 }` box — which makes
+ * `truncateToWidth` keep the full name (0 < maxWidth always) — so ellipsis is
+ * driven from the dedicated layout suite, not here.
+ */
+function addFrame(
+  graph: SceneGraph,
+  name: string,
+  transform: { x: number; y: number; width: number; height: number },
+  parentId: string | null = null,
+): string {
+  const node = createNode('frame', { transform });
+  node.name = name;
+  graph.addNode(node, parentId);
+  return node.id;
+}
+
+describe('ChromeProducer — container labels (frame names)', () => {
+  it('emits a label for a top-level frame carrying its world box + name', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'Frame 1', { x: 10, y: 20, width: 300, height: 150 });
+
+    const chrome = new ChromeProducer(makeContext({}, { graph })).build();
+
+    expect(chrome.labels).toHaveLength(1);
+    expect(chrome.labels[0]).toMatchObject({
+      x: 10,
+      y: 20,
+      w: 300,
+      h: 150,
+      rotation: 0,
+      fontSize: 11,
+      text: 'Frame 1',
+    });
+    // Idle (unselected, unhovered) → theme-default gray, opaque (0xRRGGBBAA).
+    expect(chrome.labels[0]!.color).toBe(((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0);
+    expect(chrome.labels[0]!.selected).toBe(false);
+  });
+
+  it('HIDES the label of a frame nested inside another frame (nested-hide)', () => {
+    const graph = createStandaloneSceneGraph();
+    const outerId = addFrame(graph, 'Outer', { x: 0, y: 0, width: 400, height: 400 });
+    addFrame(graph, 'Inner', { x: 20, y: 20, width: 100, height: 100 }, outerId);
+
+    const chrome = new ChromeProducer(makeContext({}, { graph })).build();
+
+    // Only the top-level frame labels; the nested child is suppressed.
+    expect(chrome.labels.map((l) => l.text)).toEqual(['Outer']);
+  });
+
+  it('HIDES all labels below LOD_MIN_LABEL (showContainerLabels false)', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'Frame 1', { x: 0, y: 0, width: 300, height: 150 });
+
+    const chrome = new ChromeProducer(
+      makeContext({}, { graph, lodFlags: { ...FULL_DETAIL, showContainerLabels: false } }),
+    ).build();
+
+    expect(chrome.labels).toEqual([]);
+  });
+
+  it('flags a selected frame label as selected (color resolution covered by the layout suite)', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'Picked', { x: 0, y: 0, width: 300, height: 150 });
+
+    const idle = new ChromeProducer(makeContext({}, { graph })).build();
+    const picked = new ChromeProducer(
+      makeContext({}, { graph, selectedIds: new Set([id]) }),
+    ).build();
+
+    expect(idle.labels[0]!.selected).toBe(false);
+    expect(picked.labels[0]!.selected).toBe(true);
+    // Selection flips the color away from the idle gray default.
+    expect(picked.labels[0]!.color).not.toBe(idle.labels[0]!.color);
+  });
+});
+
+/**
+ * #6: the container-label layout is the ONLY O(scene) collector (it walks
+ * `getAllNodes()` + `measureText`s every label). It used to re-run on EVERY awake
+ * frame, including every Partial-settle drain frame — a fixed O(scene) per-frame
+ * tax. The producer now caches it and recomputes only on a label-relevant
+ * `DirtyFlags` change.
+ *
+ * The cache is asserted BEHAVIOURALLY: a rename that ISN'T signalled in `dirty`
+ * stays STALE (proof the scene wasn't re-walked); the same rename WITH its dirty
+ * signal rebuilds. Pan / fill-only edits keep the cache; scale / transform /
+ * selection rebuild it.
+ */
+function emptyDirty(): DirtyFlags {
+  return {
+    isEmpty: true,
+    nodes: new Set<string>(),
+    nodeTouches: new Map<string, Set<keyof NodeComponents>>(),
+    viewport: false,
+    selection: false,
+    background: false,
+    cursor: false,
+    editing: false,
+    variables: false,
+    presence: false,
+  };
+}
+
+describe('ChromeProducer — container-label caching (#6)', () => {
+  it('reuses the cached layout until a label-relevant input changes', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'Frame 1', { x: 0, y: 0, width: 300, height: 150 });
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+
+    expect(producer.build(emptyDirty()).labels.map((l) => l.text)).toEqual(['Frame 1']);
+
+    // Rename WITHOUT signalling a node-dirty: the cache must hold (the STALE label is
+    // the proof it did not re-walk the scene). The real engine always signals a rename.
+    graph.updateNode(id, { name: 'Renamed' });
+    expect(producer.build(emptyDirty()).labels.map((l) => l.text)).toEqual(['Frame 1']);
+
+    // Signal the node change (a rename lands the id in `dirty.nodes` with no component
+    // touch → structural) → the layout re-runs and reflects it.
+    const renamed: DirtyFlags = { ...emptyDirty(), isEmpty: false, nodes: new Set([id]) };
+    expect(producer.build(renamed).labels.map((l) => l.text)).toEqual(['Renamed']);
+  });
+
+  it('keeps the cache on a pure pan and a fill-only edit', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'F', { x: 0, y: 0, width: 300, height: 150 });
+    let viewport = { x: 0, y: 0, scale: 1 };
+    const producer = new ChromeProducer(makeContext({}, { graph, getViewport: () => viewport }));
+    producer.build(emptyDirty());
+    graph.updateNode(id, { name: 'STALE' }); // only a re-run would surface this
+
+    // Pure PAN (viewport flag set, scale unchanged) → labels are pan-invariant → cache holds.
+    viewport = { x: -500, y: 200, scale: 1 };
+    const pan: DirtyFlags = { ...emptyDirty(), isEmpty: false, viewport: true };
+    expect(producer.build(pan).labels.map((l) => l.text)).toEqual(['F']);
+
+    // FILL-only edit → not label-relevant (DENY-list) → cache holds.
+    const fill: DirtyFlags = {
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([id]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['fills'])]]),
+    };
+    expect(producer.build(fill).labels.map((l) => l.text)).toEqual(['F']);
+  });
+
+  it('rebuilds on a scale change, a transform touch, and a selection change', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'F', { x: 0, y: 0, width: 300, height: 150 });
+    let viewport = { x: 0, y: 0, scale: 1 };
+    const producer = new ChromeProducer(makeContext({}, { graph, getViewport: () => viewport }));
+    producer.build(emptyDirty());
+
+    // SCALE change (ellipsis + min-width gate + collision scale with zoom) → rebuild.
+    graph.updateNode(id, { name: 'S' });
+    viewport = { x: 0, y: 0, scale: 2 };
+    expect(
+      producer.build({ ...emptyDirty(), isEmpty: false, viewport: true }).labels.map((l) => l.text),
+    ).toEqual(['S']);
+
+    // TRANSFORM touch (move / resize) → rebuild.
+    graph.updateNode(id, { name: 'T' });
+    const move: DirtyFlags = {
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([id]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['transform'])]]),
+    };
+    expect(producer.build(move).labels.map((l) => l.text)).toEqual(['T']);
+
+    // SELECTION change (label color is selection-aware) → rebuild.
+    graph.updateNode(id, { name: 'X' });
+    expect(
+      producer.build({ ...emptyDirty(), isEmpty: false, selection: true }).labels.map((l) => l.text),
+    ).toEqual(['X']);
+
+    // COMPONENT-marker touch (it recolors the label to the purple component color) →
+    // rebuild. Defence-in-depth: in practice the marker co-bundles a structural change.
+    graph.updateNode(id, { name: 'C' });
+    const comp: DirtyFlags = {
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([id]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['component'])]]),
+    };
+    expect(producer.build(comp).labels.map((l) => l.text)).toEqual(['C']);
+  });
+});

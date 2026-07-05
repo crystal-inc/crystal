@@ -44,7 +44,8 @@ export interface LocalSceneSize {
  */
 export class LocalScene {
   private readonly ghosts = new Map<NodeId, BaseNode>();
-  /** realId → new parent. `null` = reparented onto the document root. */
+  // Value is the claimed parent: a ghost id, a real id, or `null` for the
+  // document root (preview a node moving OUT of its committed frame to root).
   private readonly reparents = new Map<NodeId, NodeId | null>();
   private readonly overrides = new Map<NodeId, Partial<NodeComponents>>();
   private readonly hidden = new Set<NodeId>();
@@ -130,21 +131,30 @@ export class LocalScene {
   // ─── Reparent ────────────────────────────────────────────────────────────
 
   /**
-   * Move a node — real OR ghost — under a ghost parent, a committed REAL
-   * parent, or the document root (`null`).
+   * Move a node — real OR ghost — under a parent that is a ghost, a real
+   * committed node, or `null` (the document root).
    *
-   * - **Real source**: records a claim in `reparents` so the renderer's
-   *   merged child view sees the real node under the new parent (ghost,
-   *   real, or root) instead of its committed parent. Original SceneGraph
-   *   is untouched.
+   * - **Ghost parent**: the classic preview-into-a-staged-container case
+   *   (`createComponent` / `wrapInContainer`). The merged child view reads the
+   *   ghost's children plus any reals reparented into it.
+   * - **Real parent**: preview an existing node moving INTO a real committed
+   *   frame (the drag-into-frame gesture). The committed SceneGraph is left
+   *   untouched; the renderer's merged view reads the claim from `reparents`.
+   * - **`null` parent (root)**: preview a node moving OUT of its committed
+   *   frame to the document root (drag-to-canvas). Only meaningful for a real
+   *   source whose committed parent is NOT already root.
+   *   `getEffectiveChildEntries` / `getEffectiveParentId` are already
+   *   parent-agnostic, so each case needs no special handling beyond the claim.
+   *
+   * - **Real source**: records a claim in `reparents` so the merged child view
+   *   sees the real node under the new parent instead of its committed parent.
    * - **Ghost source**: rewrites the ghost's stored `parentId` in place
-   *   (equivalent to `addNode(ghost, newParent)`). Lets `createComponent`
-   *   / `wrapInContainer` operate on mixed selections of ghosts + reals.
-   * - **Unknown source id**: silently no-ops (the caller may pass ids from
-   *   an earlier batch that have since been removed).
-   * - **Unknown PARENT id** (neither a ghost, nor a committed real node, nor
-   *   `null`): throws — a reparent under a parent that doesn't exist in
-   *   either view is a programming error, not a benign no-op.
+   *   (equivalent to `addNode(ghost, newParent)`).
+   * - **Unknown source id**: silently no-ops (the caller may pass ids from an
+   *   earlier batch that have since been removed).
+   *
+   * Throws ONLY when a non-null parent is unknown to BOTH the overlay and the
+   * committed scene — a typo guard, not a ghost-vs-real restriction.
    */
   reparent(id: NodeId, parentId: NodeId | null, index?: string): void {
     const parentKnown =

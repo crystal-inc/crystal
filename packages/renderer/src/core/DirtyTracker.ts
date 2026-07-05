@@ -4,7 +4,13 @@ import type { NodeComponents } from '@repo/engine/nodes';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import type { GesturePresence, PresenceProvider } from './PresenceProvider';
 
-const ALL_SENTINEL = '__all__';
+/**
+ * Sentinel id in `DirtyFlags.nodes` meaning "full sync" (a page switch or a
+ * synthetic `markAll()`). Exported so consumers that read the flushed node set
+ * directly (the render-core fork's shared-drain handoff) can detect it without
+ * hardcoding the string.
+ */
+export const ALL_SENTINEL = '__all__';
 
 function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
   if (a.size !== b.size) return false;

@@ -1,0 +1,2127 @@
+//! Test-only helpers (image comparison, golden-update env). Exposed as a pub
+//! module so both integration tests (render_core::testing::…) and in-crate
+//! unit tests (crate::testing::…) can use it.
+use skia_safe::{Data, Image};
+
+/// Whether the test run asked to (re)generate golden baselines. Only a truthy
+/// value counts — `UPDATE_GOLDEN=0` / empty does NOT regenerate, so an
+/// accidentally-exported-but-disabled variable can't silently rewrite goldens.
+pub fn golden_update_requested() -> bool {
+    matches!(std::env::var("UPDATE_GOLDEN").as_deref(), Ok(v) if !v.is_empty() && v != "0")
+}
+
+/// The deterministic reference frame shared by the `metal_window` example and
+/// the `golden_metal` offscreen test (vertical gradient + 3 proportional rects;
+/// no text — text is phase 5). ONE drawing routine so the interactive example
+/// and the golden can't drift apart. GPU-independent: takes any Skia canvas.
+#[allow(deprecated)] // gradient_shader::linear — the stable helper the upstream example uses
+pub fn draw_reference_frame(canvas: &skia_safe::Canvas, w: f32, h: f32) {
+    use skia_safe::{gradient_shader, Color, Color4f, Paint, Point, Rect, TileMode};
+
+    canvas.clear(Color::WHITE);
+
+    // Vertical gradient background.
+    let mut bg = Paint::default();
+    bg.set_anti_alias(true);
+    bg.set_shader(gradient_shader::linear(
+        (Point::new(0.0, 0.0), Point::new(0.0, h)),
+        &[Color::from_rgb(40, 60, 120), Color::from_rgb(180, 60, 90)][..],
+        None,
+        TileMode::Clamp,
+        None,
+        None,
+    ));
+    canvas.draw_rect(Rect::from_xywh(0.0, 0.0, w, h), &bg);
+
+    // Three solid rects laid out proportionally across the canvas.
+    let colors = [
+        Color4f::new(0.95, 0.85, 0.20, 1.0),
+        Color4f::new(0.20, 0.80, 0.50, 1.0),
+        Color4f::new(0.90, 0.30, 0.30, 1.0),
+    ];
+    let rect_w = w * 0.20;
+    let rect_h = h * 0.30;
+    let gap = w * 0.05;
+    let total = rect_w * 3.0 + gap * 2.0;
+    let start_x = (w - total) / 2.0;
+    let y = (h - rect_h) / 2.0;
+    for (i, c) in colors.iter().enumerate() {
+        let x = start_x + (rect_w + gap) * i as f32;
+        let mut paint = Paint::new(*c, None);
+        paint.set_anti_alias(true);
+        canvas.draw_rect(Rect::from_xywh(x, y, rect_w, rect_h), &paint);
+    }
+}
+
+/// The B.1 text golden: lay out + paint ONE paragraph ("The quick brown fox",
+/// bundled Inter `inter-400-normal` 24px black) into `canvas`, exercising the
+/// production layout-then-paint split (`layout_text` → `paint_text`). Like
+/// `draw_reference_frame`, it's GPU-agnostic (takes any Skia canvas) so the same
+/// routine runs under the offscreen Metal golden. The layout runs ONCE here
+/// (the pre-pass's job); `paint_text` only blits the cached paragraph.
+pub fn draw_text_single(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+    let span = TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: "The quick brown fox".to_string(),
+        font_size: 24.0,
+        font_weight: 400,
+        color: 0x000000FF, // opaque black, 0xRRGGBBAA
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::default(),
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::default(),
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+    let text = TextData {
+        paragraphs: vec![TextParagraph {
+            align: TextAlign::default(),
+            list_style: ListStyle::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans: vec![span],
+        }],
+        ..Default::default()
+    };
+
+    // PRE-PASS step: lay out ONCE at a fixed box width.
+    let cached = layout_text(&fonts, &text, 220.0, f32::MAX, 1, None);
+    // PAINT step: blit the cached paragraph at a known origin (no layout).
+    paint_text(canvas, &fonts, &cached, 16.0, 24.0, 0.0, 1.0);
+}
+
+/// The B.2 text-marks golden: ONE paragraph whose runs exercise the per-run
+/// mark mapping added in `span_to_text_style` — regular 400, bold 700 (the
+/// `wght` variable axis must make it visibly heavier), synthetic italic, a
+/// wide letter-spacing run, and a red colored run. Like `draw_text_single` it
+/// runs the production layout-then-paint split and is GPU-agnostic.
+pub fn draw_text_marks(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+
+    // A span builder defaulting every field; callers override the few they test.
+    let span = |text: &str,
+                alias: &str,
+                weight: i32,
+                italic: bool,
+                color: u32,
+                letter_spacing: f32,
+                ls_unit: LetterSpacingUnit| TextSpan {
+        font_id: 0,
+        font_alias: alias.to_string(),
+        pm_start: 0,
+        text: text.to_string(),
+        font_size: 22.0,
+        font_weight: weight,
+        color,
+        letter_spacing,
+        letter_spacing_unit: ls_unit,
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::default(),
+        italic,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+
+    let spans = vec![
+        // regular 400
+        span("Reg ", "inter-400-normal", 400, false, 0x000000FF, 0.0, LetterSpacingUnit::Px),
+        // bold 700 — proven heavier than 400 only if the wght axis applies.
+        span("Bold ", "inter-700-normal", 700, false, 0x000000FF, 0.0, LetterSpacingUnit::Px),
+        // synthetic italic (roman variable Inter → Skia skews it).
+        span("Ital ", "inter-400-italic", 400, true, 0x000000FF, 0.0, LetterSpacingUnit::Px),
+        // wide letter spacing (px).
+        span("Wide ", "inter-400-normal", 400, false, 0x000000FF, 6.0, LetterSpacingUnit::Px),
+        // colored run (red).
+        span("Red", "inter-400-normal", 400, false, 0xFF0000FF, 0.0, LetterSpacingUnit::Px),
+    ];
+
+    let text = TextData {
+        paragraphs: vec![TextParagraph {
+            align: TextAlign::default(),
+            list_style: ListStyle::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans,
+        }],
+        ..Default::default()
+    };
+
+    // PRE-PASS: lay out ONCE at a wide box (single line). PAINT: blit cached.
+    let cached = layout_text(&fonts, &text, 240.0, f32::MAX, 1, None);
+    paint_text(canvas, &fonts, &cached, 12.0, 24.0, 0.0, 1.0);
+}
+
+/// The B.3 line-height + alignment golden. Stacks four paragraphs to make both
+/// new behaviors visible: a px line-height block (roomy), a percent line-height
+/// block (roomy, less than px), an auto line-height block (tight font metrics),
+/// and a JUSTIFIED block in a fixed-width box (inter-word slack stretches every
+/// line but the last to both edges). Paragraphs 1–3 wrap to multiple lines (the
+/// box is narrow) so the per-line spacing difference between px/percent and auto
+/// is unmistakable. GPU-agnostic, runs the production layout-then-paint split.
+pub fn draw_text_lineheight(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+
+    // A span builder defaulting every field; callers set text + line height.
+    let span = |text: &str, line_height: f32, lh_unit: LineHeightUnit| TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: text.to_string(),
+        font_size: 16.0,
+        font_weight: 400,
+        color: 0x000000FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::Px,
+        line_height,
+        line_height_unit: lh_unit,
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+
+    let para = |align: TextAlign, span: TextSpan| TextParagraph {
+        align,
+        list_style: ListStyle::default(),
+        paragraph_spacing: 0.0,
+        paragraph_indent: 0.0,
+        list_level: 0,
+        spans: vec![span],
+    };
+
+    // The narrow box paragraphs 1–3 lay out into (wraps them to 2+ lines so the
+    // per-LINE spacing difference is visible within each block) AND the box the
+    // justified paragraph stretches across.
+    let box_w = 150.0_f32;
+
+    // Each paragraph is laid out into its OWN TextData so they get independent
+    // line heights; we stack them vertically by hand to control the gaps. The
+    // text is long enough to wrap so the intra-block line spacing shows.
+    let lh_px = TextData {
+        paragraphs: vec![para(
+            TextAlign::Left,
+            span("px line height wraps wide", 34.0, LineHeightUnit::Px),
+        )],
+        ..Default::default()
+    };
+    let lh_pct = TextData {
+        paragraphs: vec![para(
+            TextAlign::Left,
+            span("percent line height wraps", 170.0, LineHeightUnit::Percent),
+        )],
+        ..Default::default()
+    };
+    let lh_auto = TextData {
+        paragraphs: vec![para(
+            TextAlign::Left,
+            span("auto line height wraps tight", 0.0, LineHeightUnit::Auto),
+        )],
+        ..Default::default()
+    };
+    let justified = TextData {
+        paragraphs: vec![para(
+            TextAlign::Justify,
+            span("justify stretches lines to both edges", 0.0, LineHeightUnit::Auto),
+        )],
+        ..Default::default()
+    };
+
+    let cached_px = layout_text(&fonts, &lh_px, box_w, f32::MAX, 1, None);
+    let cached_pct = layout_text(&fonts, &lh_pct, box_w, f32::MAX, 1, None);
+    let cached_auto = layout_text(&fonts, &lh_auto, box_w, f32::MAX, 1, None);
+    let cached_just = layout_text(&fonts, &justified, box_w, f32::MAX, 1, None);
+
+    // Stack them top-to-bottom, each starting just below the previous block.
+    let x = 8.0_f32;
+    let mut y = 4.0_f32;
+    for cached in [&cached_px, &cached_pct, &cached_auto, &cached_just] {
+        paint_text(canvas, &fonts, cached, x, y, 0.0, 1.0);
+        y += cached.total_height + 6.0;
+    }
+}
+
+/// The B.4 text-decoration golden: one paragraph per decoration variant, stacked
+/// vertically — underline, strikethrough, underline+strike (combined), a wavy
+/// underline, a dotted underline, a custom-colored (red) underline on black
+/// text, and a run with an explicit `decoration_offset` (exercises the D5
+/// self-painted overlay — its underline sits lower than the default). Each line
+/// is short + on its own paragraph so the styles read distinctly. GPU-agnostic;
+/// runs the production layout-then-paint split.
+pub fn draw_text_decoration(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+
+    // A span builder defaulting every field; callers set the decoration knobs.
+    let span = |text: &str,
+                decoration: TextDecoration,
+                style: u8,
+                color: u32,
+                thickness: f32,
+                offset: f32| TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: text.to_string(),
+        font_size: 20.0,
+        font_weight: 400,
+        color: 0x000000FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::Px,
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::Auto,
+        italic: false,
+        text_case: TextCase::default(),
+        decoration,
+        decoration_style: style,
+        decoration_color: color,
+        decoration_thickness: thickness,
+        decoration_offset: offset,
+    };
+
+    let para = |span: TextSpan| TextParagraph {
+        align: TextAlign::Left,
+        list_style: ListStyle::default(),
+        paragraph_spacing: 0.0,
+        paragraph_indent: 0.0,
+        list_level: 0,
+        spans: vec![span],
+    };
+
+    // Each variant in its own TextData so they stack with controlled gaps.
+    let blocks = [
+        para(span("Underline", TextDecoration::Underline, 0, 0, 0.0, 0.0)),
+        para(span("Strikethrough", TextDecoration::Strike, 0, 0, 0.0, 0.0)),
+        para(span("Under + strike", TextDecoration::UnderlineStrike, 0, 0, 0.0, 0.0)),
+        para(span("Wavy under", TextDecoration::Underline, 1, 0, 0.0, 0.0)),
+        para(span("Dotted under", TextDecoration::Underline, 2, 0, 0.0, 0.0)),
+        // Red underline on black text (custom decoration color).
+        para(span("Red underline", TextDecoration::Underline, 0, 0xFF0000FF, 0.0, 0.0)),
+        // D5: explicit offset pushes the self-painted underline well below the
+        // baseline (thicker, too, so it's unmistakable in the golden).
+        para(span("Offset under", TextDecoration::Underline, 0, 0, 3.0, 7.0)),
+    ];
+
+    let box_w = 240.0_f32;
+    let cached: Vec<_> = blocks
+        .iter()
+        .map(|b| {
+            let data = TextData {
+                paragraphs: vec![b.clone()],
+                ..Default::default()
+            };
+            layout_text(&fonts, &data, box_w, f32::MAX, 1, None)
+        })
+        .collect();
+
+    let x = 8.0_f32;
+    let mut y = 6.0_f32;
+    for c in &cached {
+        paint_text(canvas, &fonts, c, x, y, 0.0, 1.0);
+        y += c.total_height + 10.0;
+    }
+}
+
+/// The B.5 textCase golden: four rows, each laying out the SAME source string
+/// under a different `text_case` so the transform is obvious — UPPER (all caps),
+/// lower (all lowercase), Title Case (each word capitalized), and small-caps
+/// (the `smcp` OpenType feature → small-capital letterforms where Inter supports
+/// it). GPU-agnostic; runs the production layout-then-paint split.
+pub fn draw_text_case(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+
+    // Same source string per row so the transform is the only difference.
+    const SRC: &str = "Hello World";
+
+    let span = |case: TextCase| TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: SRC.to_string(),
+        font_size: 22.0,
+        font_weight: 400,
+        color: 0x000000FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::Px,
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::Auto,
+        italic: false,
+        text_case: case,
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+
+    let para = |span: TextSpan| TextParagraph {
+        align: TextAlign::Left,
+        list_style: ListStyle::default(),
+        paragraph_spacing: 0.0,
+        paragraph_indent: 0.0,
+        list_level: 0,
+        spans: vec![span],
+    };
+
+    let box_w = 240.0_f32;
+    let cases = [
+        TextCase::Upper,
+        TextCase::Lower,
+        TextCase::Title,
+        TextCase::SmallCaps,
+    ];
+    let cached: Vec<_> = cases
+        .iter()
+        .map(|&case| {
+            let data = TextData {
+                paragraphs: vec![para(span(case))],
+                ..Default::default()
+            };
+            layout_text(&fonts, &data, box_w, f32::MAX, 1, None)
+        })
+        .collect();
+
+    let x = 8.0_f32;
+    let mut y = 10.0_f32;
+    for c in &cached {
+        paint_text(canvas, &fonts, c, x, y, 0.0, 1.0);
+        y += c.total_height + 14.0;
+    }
+}
+
+/// The B.6 paragraph-spacing + indent + list-marker golden. Lays out, in ONE
+/// `TextData` (so inter-paragraph spacing is exercised by `layout_text`): two
+/// normal paragraphs separated by `paragraph_spacing`, a first-line-indented
+/// paragraph, a bulleted (Dot) two-item list, and an ordered list showing
+/// decimal / lower-alpha / lower-roman markers (each list has exactly ONE item
+/// here, so its ordinal is "1."/"a."/"i." regardless of numbering scheme —
+/// see `render::text::lists::compute_list_item_indices` for the per-list
+/// sequential-numbering fix (P0 #11), exercised by its own unit tests since it
+/// needs 2+ items per list to be visible). Indent + gutter push the body text
+/// right of each marker.
+/// GPU-agnostic; runs the production layout-then-paint split.
+pub fn draw_text_lists(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+
+    let span = |text: &str| TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: text.to_string(),
+        font_size: 15.0,
+        font_weight: 400,
+        color: 0x000000FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::Px,
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::Auto,
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+
+    let para = |text: &str,
+                list_style: ListStyle,
+                list_level: u16,
+                paragraph_spacing: f32,
+                paragraph_indent: f32| TextParagraph {
+        align: TextAlign::Left,
+        list_style,
+        paragraph_spacing,
+        paragraph_indent,
+        list_level,
+        spans: vec![span(text)],
+    };
+
+    let text = TextData {
+        paragraphs: vec![
+            // Two normal paragraphs; the second carries spacing ABOVE it.
+            para("First paragraph.", ListStyle::None, 0, 0.0, 0.0),
+            para("Spaced below.", ListStyle::None, 0, 18.0, 0.0),
+            // First-line indent (a leading gap before the text).
+            para("Indented start.", ListStyle::None, 0, 18.0, 28.0),
+            // Bulleted list (two items, same marker).
+            para("Bullet one", ListStyle::Dot, 0, 12.0, 0.0),
+            para("Bullet two", ListStyle::Dot, 0, 0.0, 0.0),
+            // Ordered list: decimal / alpha / roman — one item each, so every
+            // marker is the run's FIRST ordinal ("1." / "a." / "i.") under
+            // either the old or the fixed numbering scheme (golden-neutral).
+            para("Decimal item", ListStyle::Decimal, 0, 12.0, 0.0),
+            para("Alpha item", ListStyle::LowerAlpha, 0, 0.0, 0.0),
+            para("Roman item", ListStyle::LowerRoman, 0, 0.0, 0.0),
+        ],
+        ..Default::default()
+    };
+
+    // ONE layout (the spacing stacking is internal to it). PAINT blits cached
+    // body paragraphs; markers lay out their 1–3 glyphs in paint.
+    let cached = layout_text(&fonts, &text, 240.0, f32::MAX, 1, None);
+    paint_text(canvas, &fonts, &cached, 8.0, 8.0, 0.0, 1.0);
+}
+
+/// The B.7 vertical-align golden. Three FIXED-size boxes stacked vertically, each
+/// with the SAME short text but a different `vertical_align` (Top / Middle /
+/// Bottom). A stroked rect outlines each box so the text's position RELATIVE to
+/// its box is obvious — top text hugs the box top, middle sits centered, bottom
+/// sits at the box floor. The `v_offset` is computed exactly as the `paint.rs`
+/// `Kind::Text` arm does (cheap, from the cached `total_height` + box height) so
+/// the golden exercises the real B.7 dispatch logic. GPU-agnostic.
+pub fn draw_text_valign(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase,
+        TextDecoration, VerticalAlign,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+    use skia_safe::{Color, Paint, Rect};
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+
+    let span = TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: "Aligned".to_string(),
+        font_size: 22.0,
+        font_weight: 400,
+        color: 0x000000FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::Px,
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::Auto,
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+
+    let make = |valign: VerticalAlign| TextData {
+        auto_resize: AutoResize::Fixed,
+        vertical_align: valign,
+        paragraphs: vec![TextParagraph {
+            align: TextAlign::Left,
+            list_style: ListStyle::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans: vec![span.clone()],
+        }],
+        ..Default::default()
+    };
+
+    // Three fixed boxes stacked to fit the 256² golden, each tall enough to give
+    // the one short text line clear vertical slack to align within.
+    let box_w = 200.0_f32;
+    let box_h = 72.0_f32;
+    let x = 12.0_f32;
+    let gap = 10.0_f32;
+
+    let mut outline = Paint::default();
+    outline.set_anti_alias(true);
+    outline.set_style(skia_safe::paint::Style::Stroke);
+    outline.set_stroke_width(1.0);
+    outline.set_color(Color::from_rgb(150, 150, 150));
+
+    for (i, valign) in [
+        VerticalAlign::Top,
+        VerticalAlign::Middle,
+        VerticalAlign::Bottom,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let top = 12.0 + (box_h + gap) * i as f32;
+        // The box outline so the alignment is visible relative to the box.
+        canvas.draw_rect(Rect::from_xywh(x, top, box_w, box_h), &outline);
+
+        let text = make(valign);
+        let cached = layout_text(&fonts, &text, box_w, f32::MAX, 1, None);
+        // SAME v_offset math as the paint.rs Kind::Text arm (FIXED box only).
+        let v_offset = match valign {
+            VerticalAlign::Top => 0.0,
+            VerticalAlign::Middle => ((box_h - cached.total_height) / 2.0).max(0.0),
+            VerticalAlign::Bottom => (box_h - cached.total_height).max(0.0),
+        };
+        paint_text(canvas, &fonts, &cached, x, top, v_offset, 1.0);
+    }
+}
+
+/// The B.8 truncation golden. TWO fixed boxes, each a long single paragraph with
+/// `truncation == Ending`, exercising the two ways the line budget is reached:
+///   (a) `max_lines: Some(2)` in a tall box → the budget is the maxLines cap, so
+///       the text ends "…" after exactly 2 lines.
+///   (b) `max_lines: None` in a box only tall enough for ~3 lines → the budget is
+///       the height-fit count, so the "…" lands at the height cut.
+/// Each box is outlined so the cut is obvious relative to its frame. The layout
+/// runs ONCE per box (the pre-pass's job); `paint_text` only blits the cached,
+/// already-truncated paragraph. GPU-agnostic.
+pub fn draw_text_truncate(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase,
+        TextDecoration, TextTruncation,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+    use skia_safe::{Color, Paint, Rect};
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+
+    // A long paragraph that wraps to many lines inside the narrow box below.
+    let long = "The quick brown fox jumps over the lazy dog and keeps on running \
+                far past the edge of the visible box";
+    let span = TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: long.to_string(),
+        font_size: 18.0,
+        font_weight: 400,
+        color: 0x000000FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::Px,
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::Auto,
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+
+    let make = |max_lines: Option<u32>| TextData {
+        auto_resize: AutoResize::Fixed,
+        truncation: TextTruncation::Ending,
+        max_lines,
+        paragraphs: vec![TextParagraph {
+            align: TextAlign::Left,
+            list_style: ListStyle::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans: vec![span.clone()],
+        }],
+        ..Default::default()
+    };
+
+    let mut outline = Paint::default();
+    outline.set_anti_alias(true);
+    outline.set_style(skia_safe::paint::Style::Stroke);
+    outline.set_stroke_width(1.0);
+    outline.set_color(Color::from_rgb(150, 150, 150));
+
+    let box_w = 220.0_f32;
+    let x = 12.0_f32;
+
+    // Box (a): maxLines = 2, in a TALL box (height never limits) → "…" after 2 lines.
+    let top_a = 12.0_f32;
+    let box_h_a = 100.0_f32;
+    canvas.draw_rect(Rect::from_xywh(x, top_a, box_w, box_h_a), &outline);
+    let cached_a = layout_text(&fonts, &make(Some(2)), box_w, box_h_a, 1, None);
+    paint_text(canvas, &fonts, &cached_a, x, top_a, 0.0, 1.0);
+
+    // Box (b): no maxLines, in a SHORT box tall enough for ~3 lines → "…" at the cut.
+    let top_b = top_a + box_h_a + 16.0;
+    let box_h_b = 70.0_f32;
+    canvas.draw_rect(Rect::from_xywh(x, top_b, box_w, box_h_b), &outline);
+    let cached_b = layout_text(&fonts, &make(None), box_w, box_h_b, 1, None);
+    paint_text(canvas, &fonts, &cached_b, x, top_b, 0.0, 1.0);
+}
+
+/// The B.9 text-stroke golden. ONE heading-size run ("STROKE") with a visible
+/// 3px black stroke over an amber fill — exercising the foreground-paint stroke
+/// pass (stroke paragraphs painted UNDER the fill, peeking out around the glyph
+/// edges) — AND a node-level drop shadow on the text node, exercising the
+/// `paint_text_shadows` glyph-shadow path (a text node's box silhouette is None,
+/// so the generic drop-shadow path casts nothing — the shadow is OF the glyphs).
+/// The shadow is painted first (under the glyphs), then the stroke + fill via
+/// `paint_text`. GPU-agnostic; runs the production layout-then-paint split with a
+/// stroke threaded into `layout_text` exactly as the wasm pre-pass does.
+pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text, paint_text_shadows, TextStroke};
+    use crate::scene::paint_data::{
+        Effect, EffectKind, LetterSpacingUnit, LineHeightUnit, ListStyle, StrokePosition, TextAlign,
+        TextCase, TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+    let span = TextSpan {
+        font_id: 0,
+        font_alias: "inter-700-normal".to_string(),
+        pm_start: 0,
+        text: "STROKE".to_string(),
+        font_size: 64.0,
+        font_weight: 700,
+        // Amber fill so the black stroke around the glyph edges is unmistakable.
+        color: 0xF5A623FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::default(),
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::default(),
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+    let text = TextData {
+        paragraphs: vec![TextParagraph {
+            align: TextAlign::default(),
+            list_style: ListStyle::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans: vec![span],
+        }],
+        ..Default::default()
+    };
+
+    // The v1 single stroke: black, 3px, OUTSIDE — threaded into layout exactly as
+    // the wasm pre-pass extracts the first visible stroke. Outside reproduces the
+    // historical 2x-under-fill behavior, so this golden stays byte-identical.
+    let stroke = TextStroke {
+        width: 3.0,
+        color: 0x000000FF,
+        position: StrokePosition::Outside,
+    };
+    let cached = layout_text(&fonts, &text, 320.0, f32::MAX, 1, Some(stroke));
+
+    // A node-level drop shadow on the text node — soft, offset down-right.
+    let shadow = Effect {
+        kind: EffectKind::DropShadow,
+        visible: true,
+        rgba: 0x000000B0, // semi-transparent black
+        offset: (6.0, 6.0),
+        radius: 8.0,
+        spread: 0.0,
+    };
+
+    let x = 20.0_f32;
+    let y = 40.0_f32;
+    // Shadow first (under the glyphs), then the stroke + fill via paint_text.
+    paint_text_shadows(canvas, &cached, x, y, 0.0, std::slice::from_ref(&shadow), 1.0);
+    paint_text(canvas, &fonts, &cached, x, y, 0.0, 1.0);
+}
+
+/// Text STROKE ALIGNMENT golden: the same word painted three times, top→bottom,
+/// with the three stroke positions — CENTER, INSIDE, OUTSIDE — each a thick RED
+/// stroke over a BLACK fill on white so the band placement is unmistakable.
+/// EXPECT: center → red straddles each glyph outline (red on BOTH sides of the
+/// edge); inside → red only WITHIN the black glyphs (no red beyond their edges);
+/// outside → red only AROUND the glyphs (interior stays black, the halo extends
+/// OUTWARD). Proves the double-width + mask-by-fill recipe per `StrokePosition`.
+/// GPU-agnostic; runs the production layout-then-paint split.
+pub fn draw_text_stroke_positions(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text, TextStroke};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, StrokePosition, TextAlign, TextCase,
+        TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+    let make_text = || {
+        let span = TextSpan {
+            font_id: 0,
+            font_alias: "inter-700-normal".to_string(),
+            pm_start: 0,
+            text: "Stroke".to_string(),
+            font_size: 52.0,
+            font_weight: 700,
+            color: 0x000000FF, // opaque BLACK fill, 0xRRGGBBAA
+            letter_spacing: 0.0,
+            letter_spacing_unit: LetterSpacingUnit::default(),
+            line_height: 0.0,
+            line_height_unit: LineHeightUnit::default(),
+            italic: false,
+            text_case: TextCase::default(),
+            decoration: TextDecoration::default(),
+            decoration_style: 0,
+            decoration_color: 0,
+            decoration_thickness: 0.0,
+            decoration_offset: 0.0,
+        };
+        TextData {
+            paragraphs: vec![TextParagraph {
+                align: TextAlign::default(),
+                list_style: ListStyle::default(),
+                paragraph_spacing: 0.0,
+                paragraph_indent: 0.0,
+                list_level: 0,
+                spans: vec![span],
+            }],
+            ..Default::default()
+        }
+    };
+
+    for (row, position) in [
+        StrokePosition::Center,
+        StrokePosition::Inside,
+        StrokePosition::Outside,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let text = make_text();
+        let stroke = TextStroke {
+            width: 4.0,
+            color: 0xFF0000FF, // opaque RED stroke
+            position,
+        };
+        let cached = layout_text(&fonts, &text, 360.0, f32::MAX, 1, Some(stroke));
+        paint_text(canvas, &fonts, &cached, 24.0, 26.0 + row as f32 * 78.0, 0.0, 1.0);
+    }
+}
+
+/// The B.10 font-fallback golden. HONEST SCOPE: this golden shows
+/// "Hello Świat Привет" — Latin + Polish (Ś) + Cyrillic (Привет), ALL of which
+/// are REAL glyphs in the bundled Inter (Inter covers Latin / Latin-Ext / Greek
+/// / Cyrillic / Vietnamese). It proves the per-grapheme fallback WIRING does not
+/// break normal multi-script text: a registered (non-empty) fallback chain rides
+/// on every run's family list, yet Inter still owns and paints all the glyphs it
+/// covers.
+///
+/// CJK + emoji are NOT in this golden — sourcing a Noto CJK subset + a color
+/// emoji font requires network access this environment does not have, and a
+/// golden showing TOFU BOXES would be a LIE (it would bake "missing glyph"
+/// rectangles as if they were correct). Their rendering is instead proven by:
+///   * the unit tests in `render::text` (the chain IS appended to the family
+///     list, the emoji alias IS present, layout doesn't panic with a populated
+///     chain), and
+///   * the architecture: in PRODUCTION, CJK + emoji fonts are registered
+///     dynamically via `register_font` (`is_fallback` / `is_emoji`), at which
+///     point SkParagraph resolves their graphemes down this exact family list.
+///
+/// To exercise the append at RENDER time (not just in unit tests), we register a
+/// fallback alias here (re-using the Inter bytes — Inter already covers every
+/// grapheme in the string, so the fallback never actually gets consulted; its
+/// only job is to make the chain non-empty so the family-list append runs in the
+/// real layout path). GPU-agnostic; runs the production layout-then-paint split.
+pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::text::{layout_text, paint_text};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::{FontFlags, FontStore};
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let mut fonts = FontStore::with_bundled();
+    // Populate the fallback chain so the family-list append runs in the real
+    // render path. Re-uses Inter bytes (deterministic, no network) — Inter covers
+    // every grapheme below, so the fallback is never consulted; it only proves the
+    // chain doesn't break shaping. A genuine CJK/emoji font would slot in here in
+    // production via the A.4 register_font channel.
+    let inter = include_bytes!("text/text_fonts/Inter-Regular.ttf");
+    fonts.register(
+        inter,
+        "fallback-noto",
+        FontFlags {
+            is_fallback: true,
+            is_emoji: false,
+        },
+    );
+
+    let span = TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        // Latin + Polish (Ś) + Cyrillic (Привет) — all real Inter glyphs.
+        text: "Hello Świat Привет".to_string(),
+        font_size: 32.0,
+        font_weight: 400,
+        color: 0x000000FF,
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::default(),
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::default(),
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+    let text = TextData {
+        paragraphs: vec![TextParagraph {
+            align: TextAlign::default(),
+            list_style: ListStyle::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans: vec![span],
+        }],
+        ..Default::default()
+    };
+
+    let cached = layout_text(&fonts, &text, 240.0, f32::MAX, 1, None);
+    paint_text(canvas, &fonts, &cached, 16.0, 40.0, 0.0, 1.0);
+}
+
+/// The 7a.3 screen-space chrome golden. Builds a `ChromeState` exercising every
+/// chrome kind — one selected node box (with all 8 handles), a vertical snap
+/// line, a hover outline, a marquee, a container label ("Frame 1"), and a remote
+/// cursor ("Ann") — and paints it via the production `paint_chrome` over a white
+/// background, at a test viewport (scale 1, dpr 2). The dpr-2 viewport proves the
+/// constant-device-px sizing: handles + hairlines bake at 2× CSS px regardless of
+/// zoom. GPU-agnostic (takes any Skia canvas, like the text goldens).
+pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::Viewport;
+    use crate::scene::chrome_state::{
+        ChromeBox, ChromeCursor, ChromeLabel, ChromeSelection, ChromeState, SnapLine,
+    };
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let fonts = FontStore::with_bundled();
+
+    // A test viewport: scale 1, dpr 2, no pan. The 256² golden is device px, so a
+    // CSS-px world box of ~90×56 at (40,60) lands well inside the frame after the
+    // ×2 device factor.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    let chrome = ChromeState {
+        selection: vec![ChromeSelection {
+            // World box → device (×2): (40,60) 64×40 → (80,120) 128×80.
+            bbox: ChromeBox {
+                x: 40.0,
+                y: 60.0,
+                w: 64.0,
+                h: 40.0,
+                rotation: 0.0,
+            },
+            is_component: false,
+            is_primary: true,
+            show_handles: true,
+            is_drop_target: false,
+            handle_mask: 0xFF, // all 8 handles
+        }],
+        // Vertical snap line at world x = 30 → device x = 60, spanning the height.
+        snap_lines: vec![SnapLine { axis: 0, value: 30.0 }],
+        // A marquee in the lower-right quadrant.
+        marquee: Some(ChromeBox {
+            x: 70.0,
+            y: 8.0,
+            w: 40.0,
+            h: 24.0,
+            rotation: 0.0,
+        }),
+        // A hover outline on a second box.
+        hover: Some(ChromeBox {
+            x: 20.0,
+            y: 8.0,
+            w: 36.0,
+            h: 24.0,
+            rotation: 0.0,
+        }),
+        labels: vec![ChromeLabel {
+            // Anchored above the selection box.
+            bbox: ChromeBox {
+                x: 40.0,
+                y: 60.0,
+                w: 64.0,
+                h: 40.0,
+                rotation: 0.0,
+            },
+            font_size: 11.0,
+            color: 0x0D99FFFF, // chrome blue, opaque
+            selected: true,
+            hovered: false,
+            text: "Frame 1".to_string(),
+        }],
+        cursors: vec![ChromeCursor {
+            x: 60.0,
+            y: 90.0,
+            color: 0xFF6B00FF, // orange, opaque
+            name: "Ann".to_string(),
+        }],
+        corner_handles: vec![],
+        path_vertices: vec![],
+        measure_lines: vec![],
+        remote_selections: vec![],
+        pen_guides: vec![],
+        selection_color: 0x0D99FFFF, // chrome blue
+        primary_color: 0x9747FFFF,   // component purple
+        theme: 1,                    // dark
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
+}
+
+/// 7c.1: the OBJECT-SNAPPING guide chrome — the red full-bleed snap lines a real
+/// edge/center drag produces (a vertical EDGE guide, a vertical CENTER guide, and
+/// a horizontal EDGE guide), painted via the production `paint_chrome` at dpr 2
+/// over a white background. EXPECT: three 1px-per-dpr red lines spanning the whole
+/// viewport — two vertical (at world x = 30 and x = 96), one horizontal (world y =
+/// 70) — proving the snap-guide draw is the snap red, full-bleed, and projects through
+/// the SAME viewport mapping the content blit uses (no swim).
+pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::Viewport;
+    use crate::scene::chrome_state::{ChromeState, SnapLine};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world coords ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    let chrome = ChromeState {
+        selection: vec![],
+        // Two vertical guides (an edge at x=30 → device 60, a center at x=96 →
+        // device 192) and one horizontal guide (an edge at y=70 → device 140).
+        snap_lines: vec![
+            SnapLine { axis: 0, value: 30.0 },
+            SnapLine { axis: 0, value: 96.0 },
+            SnapLine { axis: 1, value: 70.0 },
+        ],
+        marquee: None,
+        hover: None,
+        labels: vec![],
+        cursors: vec![],
+        corner_handles: vec![],
+        path_vertices: vec![],
+        measure_lines: vec![],
+        remote_selections: vec![],
+        pen_guides: vec![],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 1,
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
+}
+
+/// 7b.1: the full SELECTION chrome — a MULTI-selection (two per-node light
+/// outlines + a primary combined bbox WITH handles + a size badge below it), a
+/// ROTATED component node (purple box + purple handles), and a DROP-TARGET frame
+/// (thick dashed outline). Paints via the production `paint_chrome` at dpr 2.
+/// EXPECT: lighter per-node outlines, a full-alpha blue combined bbox with white
+/// constant-px handles, a "200 × 130" badge below it, a 30°-rotated purple box
+/// with purple handles, and a dashed drop-target rectangle.
+pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeSelection, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world boxes ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // Two selected primitives: A at (10,10) 60×40, B at (90,80) 50×30. Combined
+    // bbox spans (10,10)..(140,110) = 130×100. (World px; ×2 device.)
+    let box_a = ChromeBox { x: 10.0, y: 10.0, w: 60.0, h: 40.0, rotation: 0.0 };
+    let box_b = ChromeBox { x: 90.0, y: 80.0, w: 50.0, h: 30.0, rotation: 0.0 };
+    let combined = ChromeBox { x: 10.0, y: 10.0, w: 130.0, h: 100.0, rotation: 0.0 };
+
+    let secondary = |bbox: ChromeBox, is_component: bool| ChromeSelection {
+        bbox,
+        is_component,
+        is_primary: false,
+        show_handles: false,
+        is_drop_target: false,
+        handle_mask: 0,
+    };
+
+    let chrome = ChromeState {
+        selection: vec![
+            // Drop-target frame (drawn first, behind): big dashed rect.
+            ChromeSelection {
+                bbox: ChromeBox { x: 4.0, y: 4.0, w: 122.0, h: 60.0, rotation: 0.0 },
+                is_component: false,
+                is_primary: false,
+                show_handles: false,
+                is_drop_target: true,
+                handle_mask: 0,
+            },
+            // Two per-node light outlines.
+            secondary(box_a, false),
+            secondary(box_b, false),
+            // The primary combined bbox WITH all 8 handles.
+            ChromeSelection {
+                bbox: combined.clone(),
+                is_component: false,
+                is_primary: true,
+                show_handles: true,
+                is_drop_target: false,
+                handle_mask: 0xFF,
+            },
+            // A rotated COMPONENT node: purple box + purple handles.
+            ChromeSelection {
+                bbox: ChromeBox { x: 60.0, y: 88.0, w: 44.0, h: 28.0, rotation: 0.52 },
+                is_component: true,
+                is_primary: true,
+                show_handles: true,
+                is_drop_target: false,
+                handle_mask: 0xFF,
+            },
+        ],
+        snap_lines: vec![],
+        marquee: None,
+        hover: None,
+        // The size badge below the combined bbox: "200 × 130" reads in CSS px in
+        // production; here we pass the combined world size so the badge text is
+        // "130 × 100" — anchored just below the bbox.
+        labels: vec![ChromeLabel {
+            bbox: ChromeBox {
+                x: combined.x,
+                y: combined.y + combined.h + 4.0,
+                w: combined.w,
+                h: 0.0,
+                rotation: 0.0,
+            },
+            font_size: 11.0,
+            color: 0x0D99FFFF,
+            selected: true,
+            hovered: false,
+            text: "130 × 100".to_string(),
+        }],
+        cursors: vec![],
+        corner_handles: vec![],
+        path_vertices: vec![],
+        measure_lines: vec![],
+        remote_selections: vec![],
+        pen_guides: vec![],
+        selection_color: 0x0D99FFFF, // chrome blue
+        primary_color: 0x9747FFFF,   // component purple
+        theme: 1,                    // dark
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
+}
+
+/// 7b.2: the HOVER chrome — a 1px selection-color outline around a hovered
+/// (unselected) node. Paints TWO hovered boxes via the production `paint_chrome`
+/// at dpr 2: an axis-aligned one and a 30°-rotated one to prove the hover outline
+/// follows the box rotation (`device_corners`). No selection / handles / labels —
+/// the hover outline shows ONLY when the hovered node is not the selection (that
+/// gating lives TS-side in `collectHoverChrome`); here we feed the box directly.
+/// EXPECT: two thin blue rectangles (one upright, one tilted), no handles.
+pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world boxes ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // Only ONE hover box is ever live in production, but the golden draws the
+    // pass twice across two paints to show both the axis-aligned and rotated look
+    // in a single frame.
+    let upright = ChromeState {
+        selection: vec![],
+        snap_lines: vec![],
+        marquee: None,
+        hover: Some(ChromeBox { x: 16.0, y: 16.0, w: 64.0, h: 40.0, rotation: 0.0 }),
+        labels: vec![],
+        cursors: vec![],
+        corner_handles: vec![],
+        path_vertices: vec![],
+        measure_lines: vec![],
+        remote_selections: vec![],
+        pen_guides: vec![],
+        selection_color: 0x0D99FFFF, // chrome blue
+        primary_color: 0x9747FFFF,   // component purple
+        theme: 1,                    // dark
+    };
+    paint_chrome(canvas, &upright, &viewport, &fonts, true);
+
+    let rotated = ChromeState {
+        selection: vec![],
+        snap_lines: vec![],
+        marquee: None,
+        hover: Some(ChromeBox { x: 60.0, y: 70.0, w: 56.0, h: 34.0, rotation: 0.52 }),
+        labels: vec![],
+        cursors: vec![],
+        corner_handles: vec![],
+        path_vertices: vec![],
+        measure_lines: vec![],
+        remote_selections: vec![],
+        pen_guides: vec![],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 1,
+    };
+    paint_chrome(canvas, &rotated, &viewport, &fonts, true);
+}
+
+/// 7b.3: the CORNER-RADIUS chrome — the four inset circles you drag to round a
+/// rect's corners. Paints TWO `ChromeCornerHandles` via the production
+/// `paint_chrome` at dpr 2: an axis-aligned rounded rect (uniform radius 20) and
+/// a rotated one (per-corner radii) to prove the inset math + box rotation. No
+/// selection box is drawn here — the gating (single node + cornerRadius + ≥40px)
+/// lives TS-side in `collectCornerHandlesChrome`; here we feed the handles
+/// directly. EXPECT: four small white circles inset into each rect's corners.
+pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeCornerHandles, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world boxes ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // Axis-aligned rounded rect, uniform radius 20.
+    let upright = ChromeState {
+        corner_handles: vec![ChromeCornerHandles {
+            bbox: ChromeBox { x: 16.0, y: 16.0, w: 80.0, h: 56.0, rotation: 0.0 },
+            radii: [20.0, 20.0, 20.0, 20.0],
+        }],
+        selection_color: 0x0D99FFFF, // chrome blue
+        primary_color: 0x9747FFFF,
+        theme: 1,
+        ..ChromeState::default()
+    };
+    paint_chrome(canvas, &upright, &viewport, &fonts, true);
+
+    // Rotated rect with per-corner radii — TL near zero (handle falls back to the
+    // 16px floor), the rest larger.
+    let rotated = ChromeState {
+        corner_handles: vec![ChromeCornerHandles {
+            bbox: ChromeBox { x: 56.0, y: 86.0, w: 72.0, h: 48.0, rotation: 0.42 },
+            radii: [0.0, 12.0, 24.0, 18.0],
+        }],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 1,
+        ..ChromeState::default()
+    };
+    paint_chrome(canvas, &rotated, &viewport, &fonts, true);
+}
+
+/// 7b.4: the PATH-EDIT overlay chrome — per-vertex anchor squares + bezier
+/// control-handle stub lines + circles for a path being edited. Paints TWO
+/// `ChromeState`s via the production `paint_chrome` at dpr 2: an axis-aligned
+/// 3-vertex path (the middle vertex carries BOTH handles) and a ROTATED 2-vertex
+/// path (proving the world points land correctly under rotation — the bug-fix
+/// path). The wire carries ABSOLUTE world points; the TS `collectPathEditChrome`
+/// computes them via `pathEditVerticesWorld`, here we feed precomputed world
+/// points directly. EXPECT: small white squares at each anchor + small white
+/// circles at each handle endpoint, with thin connecting lines.
+pub fn draw_chrome_pathedit(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::Viewport;
+    use crate::scene::chrome_state::{ChromePathVertex, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world points ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // Axis-aligned 3-vertex path: endpoints with no handles, middle vertex with
+    // both an in- and out-handle (a smooth point). World points already resolved.
+    let axis_aligned = ChromeState {
+        path_vertices: vec![
+            ChromePathVertex {
+                ax: 24.0,
+                ay: 40.0,
+                in_x: 0.0,
+                in_y: 0.0,
+                out_x: 0.0,
+                out_y: 0.0,
+                has_in: false,
+                has_out: false,
+            },
+            ChromePathVertex {
+                ax: 64.0,
+                ay: 64.0,
+                in_x: 44.0,
+                in_y: 48.0,
+                out_x: 84.0,
+                out_y: 80.0,
+                has_in: true,
+                has_out: true,
+            },
+            ChromePathVertex {
+                ax: 104.0,
+                ay: 40.0,
+                in_x: 0.0,
+                in_y: 0.0,
+                out_x: 0.0,
+                out_y: 0.0,
+                has_in: false,
+                has_out: false,
+            },
+        ],
+        selection_color: 0x0D99FFFF, // chrome blue
+        primary_color: 0x9747FFFF,
+        theme: 1,
+        ..ChromeState::default()
+    };
+    paint_chrome(canvas, &axis_aligned, &viewport, &fonts, true);
+
+    // Rotated 2-vertex path: world points that lie along a ~30° line (mimics what
+    // `pathEditVerticesWorld` produces for a rotated node), the second vertex with
+    // an out-handle. Proves the overlay tracks rotated geometry.
+    let rotated = ChromeState {
+        path_vertices: vec![
+            ChromePathVertex {
+                ax: 40.0,
+                ay: 120.0,
+                in_x: 0.0,
+                in_y: 0.0,
+                out_x: 0.0,
+                out_y: 0.0,
+                has_in: false,
+                has_out: false,
+            },
+            ChromePathVertex {
+                ax: 92.0,
+                ay: 150.0,
+                in_x: 0.0,
+                in_y: 0.0,
+                out_x: 116.0,
+                out_y: 168.0,
+                has_in: false,
+                has_out: true,
+            },
+        ],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 1,
+        ..ChromeState::default()
+    };
+    paint_chrome(canvas, &rotated, &viewport, &fonts, true);
+}
+
+/// 7b.5: the CONTAINER-LABELS chrome — the "Frame 1" / "Component" name text
+/// above each frame/section/component-set box. Builds a `ChromeState` with FIVE
+/// labels (no selection/handles/hover — labels only) and paints via the
+/// production `paint_chrome` at dpr 2: a gray idle label, a blue selected label,
+/// a purple component label, an already-ellipsized one, and a rotated one (its
+/// box rotation tilts the anchor). The TS side owns eligibility / anchor /
+/// ellipsis / collision / LOD (covered by TS unit tests) and emits the FINAL
+/// surviving labels — so this golden just proves the engine draws multiple
+/// labels with the correct colors + anchors. Each label carries the node's WORLD
+/// box; Rust anchors the text just above the box's projected top-left.
+/// GPU-agnostic (takes any Skia canvas, like the other chrome goldens).
+pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world boxes ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // A label builder: a box + the resolved color + text. The text anchors above
+    // the box top-left (Rust lifts by the gap + ascent), so we stagger the boxes
+    // vertically so the five labels don't overlap in the 256² frame.
+    let label = |x: f32, y: f32, w: f32, rotation: f32, color: u32, selected: bool, text: &str| {
+        ChromeLabel {
+            bbox: ChromeBox {
+                x,
+                y,
+                w,
+                h: 24.0,
+                rotation,
+            },
+            font_size: 11.0,
+            color,
+            selected,
+            hovered: false,
+            text: text.to_string(),
+        }
+    };
+
+    let chrome = ChromeState {
+        labels: vec![
+            // Gray idle (light-theme default `0x555555` → RGBA `0x555555FF`). Box
+            // tops are staggered ~24 world units apart; at dpr 2 (×2 device) all
+            // five anchors land inside the 256² frame.
+            label(16.0, 18.0, 100.0, 0.0, 0x555555FF, false, "Frame 1"),
+            // Blue selected (selection accent).
+            label(16.0, 42.0, 100.0, 0.0, 0x0D99FFFF, true, "Selected"),
+            // Purple component (the component accent `0x9747FF`).
+            label(16.0, 66.0, 100.0, 0.0, 0x9747FFFF, false, "Component"),
+            // Already-ellipsized (TS owns the truncation; this is the final text).
+            label(16.0, 90.0, 80.0, 0.0, 0x555555FF, false, "Long fra…"),
+            // Rotated box → the label anchor tilts with the box top-left.
+            label(56.0, 116.0, 90.0, 0.42, 0x555555FF, false, "Rotated"),
+        ],
+        selection_color: 0x0D99FFFF, // chrome blue
+        primary_color: 0x9747FFFF,   // component purple
+        theme: 0,                    // light
+        ..ChromeState::default()
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
+}
+
+/// 8c.1: container labels GATED OFF by LOD. The SAME label set as
+/// `draw_chrome_labels`, but painted with the held `show_labels` flag FALSE (the
+/// state a viewport below `LOD_MIN_LABEL` produces). EXPECT a blank white frame —
+/// the LOD gate suppresses every container label below the threshold (TS parity:
+/// ContainerLabelRenderer hides labels at far zoom-out). All the OTHER chrome
+/// (selection, handles, snap, hover, cursors) is unaffected — only labels gate —
+/// but this fixture carries labels only, so the whole frame is empty.
+pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // Scale 0.15 < LOD_MIN_LABEL (0.2): the held `show_labels` flag is OFF.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 0.15,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    let chrome = ChromeState {
+        labels: vec![
+            ChromeLabel {
+                bbox: ChromeBox {
+                    x: 16.0,
+                    y: 18.0,
+                    w: 100.0,
+                    h: 24.0,
+                    rotation: 0.0,
+                },
+                font_size: 11.0,
+                color: 0x555555FF,
+                selected: false,
+                hovered: false,
+                text: "Frame 1".to_string(),
+            },
+            ChromeLabel {
+                bbox: ChromeBox {
+                    x: 16.0,
+                    y: 42.0,
+                    w: 100.0,
+                    h: 24.0,
+                    rotation: 0.0,
+                },
+                font_size: 11.0,
+                color: 0x0D99FFFF,
+                selected: true,
+                hovered: false,
+                text: "Selected".to_string(),
+            },
+        ],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 0,
+        ..ChromeState::default()
+    };
+
+    // show_labels = false → the LOD gate skips the whole label pass.
+    paint_chrome(canvas, &chrome, &viewport, &fonts, false);
+}
+
+/// 7c.2: the LIVE-MEASUREMENT chrome — red dimension lines from a
+/// dragged box to its nearest neighbors + parent edges, each with a red distance
+/// NUMBER at the segment midpoint and short perpendicular end-ticks. Builds a
+/// `ChromeState` with three `measure_lines` (gap to a left sibling, a top sibling,
+/// and a right parent edge) plus their red number labels, and paints via the
+/// production `paint_chrome` at dpr 2. The COMPUTE lives in the engine
+/// (`computeMeasurements`, TS-unit-tested); this golden proves the engine draws
+/// red 1px segments + constant-px ticks + the red numbers. GPU-agnostic.
+pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeMeasureLine, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world coords ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // The dragged box (drawn as a blue selection outline for context) at (44,50)
+    // 50×40 → left=44 right=94 top=50 bottom=90.
+    let dragged = ChromeBox { x: 44.0, y: 50.0, w: 50.0, h: 40.0, rotation: 0.0 };
+
+    // A red distance number anchored at a segment midpoint.
+    let number = |mx: f32, my: f32, text: &str| ChromeLabel {
+        bbox: ChromeBox { x: mx, y: my, w: 0.0, h: 0.0, rotation: 0.0 },
+        font_size: 11.0,
+        color: 0xFF0000FF, // measure red, straight alpha
+        selected: false,
+        hovered: false,
+        text: text.to_string(),
+    };
+
+    let chrome = ChromeState {
+        selection: vec![crate::scene::chrome_state::ChromeSelection {
+            bbox: dragged.clone(),
+            is_component: false,
+            is_primary: true,
+            show_handles: false,
+            is_drop_target: false,
+            handle_mask: 0,
+        }],
+        measure_lines: vec![
+            // LEFT gap: sibling right edge at x=14 → dragged left at x=44, at y=70.
+            ChromeMeasureLine {
+                x1: 14.0,
+                y1: 70.0,
+                x2: 44.0,
+                y2: 70.0,
+                start_tick: true,
+                end_tick: true,
+                equal_mark: false,
+            },
+            // TOP gap: sibling bottom at y=14 → dragged top at y=50, at x=69.
+            ChromeMeasureLine {
+                x1: 69.0,
+                y1: 14.0,
+                x2: 69.0,
+                y2: 50.0,
+                start_tick: true,
+                end_tick: true,
+                equal_mark: false,
+            },
+            // RIGHT gap: dragged right at x=94 → a neighbor left edge at x=110, at y=70.
+            ChromeMeasureLine {
+                x1: 94.0,
+                y1: 70.0,
+                x2: 110.0,
+                y2: 70.0,
+                start_tick: true,
+                end_tick: true,
+                equal_mark: false,
+            },
+        ],
+        labels: vec![
+            number(29.0, 70.0, "30"),  // left gap midpoint
+            number(69.0, 32.0, "36"),  // top gap midpoint
+            number(102.0, 70.0, "16"), // right gap midpoint
+        ],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 0,
+        ..ChromeState::default()
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
+}
+
+/// Render the equal-spacing affordance (7c.3) for a golden: a dragged box centered
+/// between two neighbors so its two X gaps equalize. The matched gaps draw as red
+/// `equal_mark` measure lines (segment + end-ticks + the small `=` at midpoint),
+/// each with its red distance number. Mirrors `draw_chrome_measure`'s setup. COMPUTE
+/// is the engine's `computeEqualSpacing` (TS-unit-tested); this is render-only.
+pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeMeasureLine, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // Dragged box left=70 right=110 (40 wide), top=50 bottom=90, at y-center=70.
+    let dragged = ChromeBox { x: 70.0, y: 50.0, w: 40.0, h: 40.0, rotation: 0.0 };
+    // Left neighbor right edge = 40 → left gap 30. Right neighbor left edge = 140 →
+    // right gap 30. Gaps equal → both matched. Equal-spacing numbers are MAGENTA
+    // (0xRRGGBBAA = 0xFF00FFFF) so the markers read as one set vs plain red measures.
+    let number = |mx: f32, my: f32, text: &str| ChromeLabel {
+        bbox: ChromeBox { x: mx, y: my, w: 0.0, h: 0.0, rotation: 0.0 },
+        font_size: 11.0,
+        color: 0xFF00FFFF,
+        selected: false,
+        hovered: false,
+        text: text.to_string(),
+    };
+
+    let chrome = ChromeState {
+        selection: vec![crate::scene::chrome_state::ChromeSelection {
+            bbox: dragged.clone(),
+            is_component: false,
+            is_primary: true,
+            show_handles: false,
+            is_drop_target: false,
+            handle_mask: 0,
+        }],
+        measure_lines: vec![
+            // Left equal gap: 40 → 70 at y=70, with the `=` marker.
+            ChromeMeasureLine {
+                x1: 40.0,
+                y1: 70.0,
+                x2: 70.0,
+                y2: 70.0,
+                start_tick: true,
+                end_tick: true,
+                equal_mark: true,
+            },
+            // Right equal gap: 110 → 140 at y=70, with the `=` marker.
+            ChromeMeasureLine {
+                x1: 110.0,
+                y1: 70.0,
+                x2: 140.0,
+                y2: 70.0,
+                start_tick: true,
+                end_tick: true,
+                equal_mark: true,
+            },
+        ],
+        labels: vec![
+            number(55.0, 70.0, "30"),  // left gap midpoint
+            number(125.0, 70.0, "30"), // right gap midpoint
+        ],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 0,
+        ..ChromeState::default()
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
+}
+
+/// Render Alt/Option measure-on-hover (7c.3) for a golden: a selected box + a
+/// hovered box offset diagonally, with the red H + V dimension lines spanning the
+/// two gaps + their distance numbers (plain measure lines, no `=` mark). COMPUTE is
+/// the engine's `computeAltMeasure` (TS-unit-tested); this is render-only.
+pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeMeasureLine, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // Selected box left=20 right=60 top=20 bottom=60 (center 40,40).
+    let selected = ChromeBox { x: 20.0, y: 20.0, w: 40.0, h: 40.0, rotation: 0.0 };
+    // Hovered box left=100 right=140 top=110 bottom=150 (right + below).
+    let hovered = ChromeBox { x: 100.0, y: 110.0, w: 40.0, h: 40.0, rotation: 0.0 };
+    // H gap = 100 - 60 = 40 at selected center-y = 40. V gap = 110 - 60 = 50 at
+    // selected center-x = 40.
+
+    let number = |mx: f32, my: f32, text: &str| ChromeLabel {
+        bbox: ChromeBox { x: mx, y: my, w: 0.0, h: 0.0, rotation: 0.0 },
+        font_size: 11.0,
+        color: 0xFF0000FF,
+        selected: false,
+        hovered: false,
+        text: text.to_string(),
+    };
+
+    let outline = |bbox: ChromeBox, primary: bool| crate::scene::chrome_state::ChromeSelection {
+        bbox,
+        is_component: false,
+        is_primary: primary,
+        show_handles: false,
+        is_drop_target: false,
+        handle_mask: 0,
+    };
+
+    let chrome = ChromeState {
+        selection: vec![outline(selected.clone(), true), outline(hovered.clone(), false)],
+        measure_lines: vec![
+            // H dimension line: selected.right(60) → hovered.left(100) at y=40.
+            ChromeMeasureLine {
+                x1: 60.0,
+                y1: 40.0,
+                x2: 100.0,
+                y2: 40.0,
+                start_tick: true,
+                end_tick: true,
+                equal_mark: false,
+            },
+            // V dimension line: selected.bottom(60) → hovered.top(110) at x=40.
+            ChromeMeasureLine {
+                x1: 40.0,
+                y1: 60.0,
+                x2: 40.0,
+                y2: 110.0,
+                start_tick: true,
+                end_tick: true,
+                equal_mark: false,
+            },
+        ],
+        labels: vec![
+            number(80.0, 40.0, "40"), // H gap midpoint
+            number(40.0, 85.0, "50"), // V gap midpoint
+        ],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 0,
+        ..ChromeState::default()
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
+}
+
+/// 7f.3: the MULTIPLAYER CURSORS chrome — two remote collaborators' interpolated
+/// cursors (distinct colors + names) PLUS their colored selection boxes, drawn via
+/// the production `paint_chrome` at dpr 2. The cursor draw + the colored
+/// remote-selection box are the two 7f.3 additions; this golden proves multi-cursor
+/// rendering, per-cursor color, the name labels, AND the dedicated colored
+/// remote-selection box (each in that peer's color, distinct from the local
+/// selectionRecord). The cursor POSITIONS here are the EASED output of
+/// `RemoteCursorInterpolator` (a settled frame); the interpolator's gliding +
+/// settling is proven by its TS unit tests. GPU-agnostic.
+pub fn draw_chrome_cursors(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeCursor, ChromeRemoteSelection, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world coords ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // Two peers: "Ann" (orange) with a selection in the upper-left, "Bob" (blue)
+    // with a selection (slightly rotated) in the lower-right. Each cursor color
+    // matches its selection-box color so the pairing reads.
+    let ann = 0xFF6B00FFu32; // orange
+    let bob = 0x0D99FFFFu32; // blue
+
+    let chrome = ChromeState {
+        remote_selections: vec![
+            ChromeRemoteSelection {
+                bbox: ChromeBox { x: 16.0, y: 16.0, w: 64.0, h: 40.0, rotation: 0.0 },
+                color: ann,
+            },
+            ChromeRemoteSelection {
+                bbox: ChromeBox { x: 70.0, y: 80.0, w: 50.0, h: 34.0, rotation: 0.42 },
+                color: bob,
+            },
+        ],
+        cursors: vec![
+            // Eased positions near each peer's selection box.
+            ChromeCursor { x: 24.0, y: 60.0, color: ann, name: "Ann".to_string() },
+            ChromeCursor { x: 92.0, y: 100.0, color: bob, name: "Bob".to_string() },
+        ],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 0, // light
+        ..ChromeState::default()
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
+}
+
+/// 9b.5: the CANVAS-BACKGROUND COLOR golden. Paints the background pass with a
+/// NON-default page color (a teal `#1E6E64`) + the `Plain` pattern (dot grid
+/// suppressed) at a normal zoom, proving the document's `canvasBackground.color`
+/// is HONORED (not the old hardcoded grey) and that `Plain` hides the dots.
+/// EXPECT: a uniform teal field, no dots. GPU-agnostic (takes any Skia canvas).
+pub fn draw_background_color(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
+    use crate::render::Viewport;
+
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+    let bg = BackgroundState {
+        bg_color: 0x1E6E64, // teal — clearly NOT the default #f6f7f8
+        dot_color: 0xE0E0E0,
+        pattern: BackgroundPattern::Plain, // dot grid off → uniform field
+    };
+    paint_background(canvas, &bg, &viewport);
+}
+
+/// 9b.5: the DOT-GRID golden at a NORMAL working zoom. Paints the background pass
+/// with the default-ish page color + the `Dots` pattern at a zoom where the dot
+/// grid is fully visible, proving the lattice draws at the LOD-folded spacing.
+/// EXPECT: a light field with a regular grid of small dots. To make the dots
+/// readable the viewport scale is set so the folded on-screen spacing is well
+/// above the LOD floor. GPU-agnostic.
+pub fn draw_background_dot_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
+    use crate::render::Viewport;
+
+    // scale 4, dpr 2 → folded dot spacing clears the LOD threshold (4 doubles to
+    // 32 CSS px → 64 device px) so the lattice is sparse + clearly visible. Scale
+    // 4 < PIXEL_GRID_MIN_SPACING (8) so the pixel grid does NOT appear yet → the
+    // dot grid is at full crossfade.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 4.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+    let bg = BackgroundState {
+        bg_color: 0xF6F7F8,
+        dot_color: 0x808080, // mid-grey so the dots read against the light field
+        pattern: BackgroundPattern::Dots,
+    };
+    paint_background(canvas, &bg, &viewport);
+}
+
+/// 9b.5: the DOT-GRID at FAR zoom-out — the LOD FOLD keeps it SPARSE. Paints the
+/// background pass at a tiny scale (0.05): the on-screen dot spacing starts well
+/// below the LOD threshold and the fold doubles it up until it clears 24 CSS px,
+/// so the lattice stays a sparse, readable grid instead of an unreadable dense
+/// fog. EXPECT: a light field with a WIDELY-spaced dot grid (the far-zoom LOD
+/// thinning — faithful to the TS `drawDotGrid` fold, where dots remain drawn but
+/// thinned rather than vanishing). GPU-agnostic.
+pub fn draw_background_dot_grid_far(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
+    use crate::render::Viewport;
+
+    // scale 0.05, dpr 2: 1 world unit = 0.05 CSS px; the fold doubles toward the
+    // 24px LOD threshold, so on-screen dots land a constant ~24–48 CSS px apart —
+    // a sparse grid no matter how far out the user zooms.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 0.05,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+    let bg = BackgroundState {
+        bg_color: 0xF6F7F8,
+        dot_color: 0x808080,
+        pattern: BackgroundPattern::Dots,
+    };
+    paint_background(canvas, &bg, &viewport);
+}
+
+/// 9b.5: the fine PIXEL-GRID golden at HIGH zoom. Paints the background pass at a
+/// scale ABOVE `PIXEL_GRID_MIN_SPACING * 2` so the 1px world grid is fully present
+/// (and the dot grid has crossfaded OUT). EXPECT: a light field with faint thin
+/// gridlines one world unit apart, NO dots. GPU-agnostic.
+pub fn draw_background_pixel_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
+    use crate::render::Viewport;
+
+    // scale 20, dpr 2: > PIXEL_GRID_MIN_SPACING(8)·2 = 16 → pixel grid fully
+    // present (presence == 1) AND the dot grid suppressed (1 - presence == 0). One
+    // world unit = 20 CSS px = 40 device px → ~6 visible gridlines across 256².
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 20.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+    let bg = BackgroundState {
+        bg_color: 0xF6F7F8,
+        dot_color: 0x202020, // dark so the 15%-alpha lines read against the field
+        pattern: BackgroundPattern::Dots,
+    };
+    paint_background(canvas, &bg, &viewport);
+}
+
+/// C.6: the backgroundBlur (frosted glass) backdrop pass golden. Paints a SHARP
+/// two-color backdrop (left half deep blue, right half orange) straight to the
+/// canvas, then runs `draw_backdrop_pass` over a single translucent frosted panel
+/// straddling the color seam. EXPECT: a rounded panel in the middle whose region
+/// shows the two colors BLURRED into each other across the seam (frosted glass)
+/// while the seam OUTSIDE the panel stays a hard edge — proving backgroundBlur now
+/// paints a blurred backdrop instead of nothing (the phase-9 regression fix).
+/// GPU-agnostic (any Skia canvas), so the same reference runs on Metal + raster.
+pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
+    use crate::render::effects::draw_backdrop_pass;
+    use crate::render::Viewport;
+    use crate::scene::modifiers::Modifiers;
+    use crate::scene::paint_data::{BlendMode, Effect, EffectKind, Fill, Paint as PaintData};
+    use crate::scene::shape::{Kind, Shape};
+    use crate::scene::shapes_pool::ShapesPool;
+
+    let seam = w * 0.5;
+
+    // SHARP backdrop: left deep blue, right orange — the composited screen the
+    // frosted panel reads + blurs.
+    let mut left = skia_safe::Paint::default();
+    left.set_color(skia_safe::Color::from_argb(255, 30, 60, 200));
+    canvas.draw_rect(skia_safe::Rect::new(0.0, 0.0, seam, h), &left);
+    let mut right = skia_safe::Paint::default();
+    right.set_color(skia_safe::Color::from_argb(255, 230, 140, 30));
+    canvas.draw_rect(skia_safe::Rect::new(seam, 0.0, w, h), &right);
+
+    // A translucent rounded panel straddling the seam, with a backgroundBlur.
+    let panel = Shape {
+        id: 1,
+        parent: 0,
+        kind: Kind::Rect,
+        x: w * 0.2,
+        y: h * 0.25,
+        w: w * 0.6,
+        h: h * 0.5,
+        corner_radius: [w * 0.06; 4],
+        fills: vec![Fill {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            opacity: 0.35, // translucent — required for the frost to show
+            paint: PaintData::Solid { rgba: 0xFFFFFFFF },
+        }],
+        effects: vec![Effect {
+            kind: EffectKind::BackgroundBlur,
+            visible: true,
+            rgba: 0,
+            offset: (0.0, 0.0),
+            radius: w * 0.08, // a healthy blur radius relative to the panel
+            spread: 0.0,
+        }],
+        ..Shape::default()
+    };
+    let mut pool = ShapesPool::new();
+    pool.upsert(panel);
+
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: w,
+        surface_h: h,
+    };
+    let ids: Vec<u32> = pool.effect_node_ids().collect();
+    draw_backdrop_pass(canvas, &pool, &Modifiers::new(), &viewport, &ids);
+}
+
+/// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
+/// compare channel-by-channel, failing if more than `max_frac` of all RGBA
+/// channels differ by more than `tol` (absolute, 0..=255). Channel granularity
+/// (not whole-pixel) is the simpler budget for GPU rasterization that isn't
+/// bit-exact across drivers; note it is mildly LOOSER per-pixel than a
+/// whole-pixel count (each bad channel counts against a 4× denominator).
+pub fn assert_image_close(actual_png: &[u8], expected_png: &[u8], tol: u8, max_frac: f64) {
+    let dec = |b: &[u8]| {
+        let img = Image::from_encoded(Data::new_copy(b)).expect("decode png");
+        let w = img.width();
+        let h = img.height();
+        let info = skia_safe::ImageInfo::new(
+            (w, h),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let row_bytes = (w * 4) as usize;
+        let mut buf = vec![0u8; row_bytes * h as usize];
+        assert!(
+            img.read_pixels(
+                &info,
+                &mut buf,
+                row_bytes,
+                (0, 0),
+                skia_safe::image::CachingHint::Allow
+            ),
+            "read_pixels"
+        );
+        (w, h, buf)
+    };
+    let (aw, ah, a) = dec(actual_png);
+    let (ew, eh, e) = dec(expected_png);
+    assert_eq!((aw, ah), (ew, eh), "image dimensions differ");
+    let mut diff = 0usize;
+    for (x, y) in a.iter().zip(e.iter()) {
+        if x.abs_diff(*y) > tol {
+            diff += 1;
+        }
+    }
+    let frac = diff as f64 / a.len() as f64;
+    assert!(
+        frac <= max_frac,
+        "images differ: {:.4} of channels exceed tol {} (max {:.4})",
+        frac,
+        tol,
+        max_frac
+    );
+}

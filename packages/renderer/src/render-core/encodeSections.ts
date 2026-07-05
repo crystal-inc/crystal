@@ -1,0 +1,474 @@
+import type {
+  ArrowheadComponent,
+  ImageComponent,
+  PathComponent,
+  PointsComponent,
+} from '@repo/engine/nodes';
+import { IMAGE_PAINT_PLACEHOLDER } from '@repo/paint';
+import type { ColorStop, Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
+import {
+  ARROWHEADS,
+  AUTO_RESIZE_MODES,
+  BLEND_MODES,
+  EFFECT_TYPES,
+  FILL_RULES,
+  HANDLE_FLAG_IN,
+  HANDLE_FLAG_OUT,
+  IMAGE_FITS,
+  LETTER_SPACING_UNITS,
+  LINE_HEIGHT_UNITS,
+  LIST_STYLES,
+  PAINT_TYPES,
+  STROKE_POSITIONS,
+  TEXT_ALIGNS,
+  TEXT_CASES,
+  TEXT_CONTAINER_HEADER_SIZE,
+  TEXT_CONTAINER_OFFSETS,
+  TEXT_DECORATIONS,
+  TEXT_PARAGRAPH_HEADER_SIZE,
+  TEXT_PARAGRAPH_OFFSETS,
+  TEXT_SPAN_OFFSETS,
+  TEXT_SPAN_RECORD_SIZE,
+  TEXT_TRUNCATIONS,
+  VERTEX_TYPES,
+  VERTICAL_ALIGNS,
+} from './generated/deltaLayoutV2';
+
+/**
+ * Pure per-section encoders for the v2 delta wire format. Each section item is
+ * sized by its `measure*` twin BEFORE the buffer is allocated (two-pass) and
+ * written by its `encode*` function, which returns the NEW offset so the
+ * caller can chain writes. All multi-byte values are little-endian; DataView
+ * needs no alignment, so the layout adds no padding beyond what the wire
+ * design declares.
+ *
+ * Every wire enum (stroke position, arrowheads, vertex types, fill rules,
+ * image fits, handle flags) comes from the generated `deltaLayoutV2` module —
+ * one schema (`delta-v2.json`) feeds both this writer and the Rust reader, so
+ * the two sides can't drift.
+ */
+
+/** Fixed item / block sizes (bytes). */
+const FILL_HEADER_SIZE = 8; // visible u8 + blendMode u8 + pad u16 + opacity f32
+const STROKE_HEADER_SIZE = 12; // visible u8 + blendMode u8 + position u8 + pad u8 + opacity f32 + width f32
+const EFFECT_SIZE = 24;
+const PATH_VERTEX_SIZE = 28;
+const IMAGE_REF_SIZE = 8;
+
+function clampByte(normalized: number): number {
+  return Math.max(0, Math.min(255, Math.round(normalized * 255)));
+}
+
+/**
+ * Guard for every u16 count on the wire (section items, gradient stops,
+ * points, sub-paths, vertices). A count above 0xffff would silently truncate
+ * in `setUint16` and desync the reader — throw at the write site instead.
+ * Returns the count so it can wrap the write expression in place.
+ */
+export function assertU16Count(count: number, what: string): number {
+  if (count > 0xffff) {
+    throw new Error(`delta v2: ${what} count ${count} exceeds u16 max (65535)`);
+  }
+  return count;
+}
+
+/**
+ * Pack a color as **0xRRGGBBAA** with STRAIGHT alpha — the alpha byte is the
+ * color's own `a` channel only. Fill/stroke `opacity` travels as its own f32
+ * field and is NEVER premultiplied into this u32.
+ */
+export function packRgbaStraight(color: RGBA): number {
+  return (
+    ((clampByte(color.r) << 24) |
+      (clampByte(color.g) << 16) |
+      (clampByte(color.b) << 8) |
+      clampByte(color.a)) >>>
+    0
+  );
+}
+
+/** Map a fill/stroke blend mode byte — absent → 1 (normal), NEVER 0 (pass-through). */
+function paintBlendByte(blendMode: Fill['blendMode']): number {
+  return BLEND_MODES[blendMode ?? 'normal'];
+}
+
+// ---------------------------------------------------------------------------
+// PAINT (shared by fill + stroke)
+// ---------------------------------------------------------------------------
+
+function measurePaint(paint: Paint): number {
+  switch (paint.type) {
+    case 'solid':
+      return 1 + 4; // paintType + rgba
+    case 'image':
+      return 1 + 4; // encoded as a solid placeholder (paintType + rgba)
+    case 'linear-gradient':
+      return 1 + 2 + paint.stops.length * 8 + 4; // + angle
+    case 'radial-gradient':
+    case 'diamond-gradient':
+      return 1 + 2 + paint.stops.length * 8 + 16; // + cx, cy, rx, ry
+    case 'angular-gradient':
+      return 1 + 2 + paint.stops.length * 8 + 12; // + cx, cy, angle
+  }
+}
+
+/** Write the gradient stop list (position f32 + straight-alpha rgba u32 each). */
+function writeStops(view: DataView, off: number, stops: readonly ColorStop[]): number {
+  for (const stop of stops) {
+    view.setFloat32(off, stop.position, true);
+    view.setUint32(off + 4, packRgbaStraight(stop.color), true);
+    off += 8;
+  }
+  return off;
+}
+
+function writePaint(view: DataView, off: number, paint: Paint): number {
+  switch (paint.type) {
+    case 'solid':
+      view.setUint8(off, PAINT_TYPES.solid);
+      view.setUint32(off + 1, packRgbaStraight(paint.color), true);
+      return off + 5;
+    case 'image':
+      // Image fills flatten to the shared placeholder solid (image-fill rendering
+      // isn't in the delta protocol yet) — identical to the PixiJS shell, so both
+      // backends paint the same grey instead of dropping the fill.
+      view.setUint8(off, PAINT_TYPES.solid);
+      view.setUint32(off + 1, packRgbaStraight(IMAGE_PAINT_PLACEHOLDER), true);
+      return off + 5;
+    case 'linear-gradient': {
+      view.setUint8(off, PAINT_TYPES.linear);
+      view.setUint16(off + 1, assertU16Count(paint.stops.length, 'gradient stop'), true);
+      off = writeStops(view, off + 3, paint.stops);
+      view.setFloat32(off, paint.angle, true);
+      return off + 4;
+    }
+    case 'radial-gradient':
+    case 'diamond-gradient': {
+      view.setUint8(off, paint.type === 'radial-gradient' ? PAINT_TYPES.radial : PAINT_TYPES.diamond);
+      view.setUint16(off + 1, assertU16Count(paint.stops.length, 'gradient stop'), true);
+      off = writeStops(view, off + 3, paint.stops);
+      view.setFloat32(off, paint.center.x, true);
+      view.setFloat32(off + 4, paint.center.y, true);
+      view.setFloat32(off + 8, paint.radius.x, true);
+      view.setFloat32(off + 12, paint.radius.y, true);
+      return off + 16;
+    }
+    case 'angular-gradient': {
+      view.setUint8(off, PAINT_TYPES.angular);
+      view.setUint16(off + 1, assertU16Count(paint.stops.length, 'gradient stop'), true);
+      off = writeStops(view, off + 3, paint.stops);
+      view.setFloat32(off, paint.center.x, true);
+      view.setFloat32(off + 4, paint.center.y, true);
+      view.setFloat32(off + 8, paint.angle, true);
+      return off + 12;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// FILL
+// ---------------------------------------------------------------------------
+
+export function measureFill(fill: Fill): number {
+  return FILL_HEADER_SIZE + measurePaint(fill.paint);
+}
+
+export function encodeFill(view: DataView, off: number, fill: Fill): number {
+  view.setUint8(off, fill.visible ? 1 : 0);
+  view.setUint8(off + 1, paintBlendByte(fill.blendMode));
+  // _pad u16 @2 stays zero (fresh buffer).
+  view.setFloat32(off + 4, fill.opacity, true);
+  return writePaint(view, off + FILL_HEADER_SIZE, fill.paint);
+}
+
+// ---------------------------------------------------------------------------
+// STROKE
+// ---------------------------------------------------------------------------
+
+export function measureStroke(stroke: Stroke): number {
+  return STROKE_HEADER_SIZE + measurePaint(stroke.paint);
+}
+
+export function encodeStroke(view: DataView, off: number, stroke: Stroke): number {
+  view.setUint8(off, stroke.visible ? 1 : 0);
+  view.setUint8(off + 1, paintBlendByte(stroke.blendMode));
+  view.setUint8(off + 2, STROKE_POSITIONS[stroke.position]);
+  // _pad u8 @3 stays zero.
+  view.setFloat32(off + 4, stroke.opacity, true);
+  view.setFloat32(off + 8, stroke.width, true);
+  return writePaint(view, off + STROKE_HEADER_SIZE, stroke.paint);
+}
+
+// ---------------------------------------------------------------------------
+// EFFECT
+// ---------------------------------------------------------------------------
+
+export function measureEffect(_effect: Effect): number {
+  return EFFECT_SIZE;
+}
+
+export function encodeEffect(view: DataView, off: number, effect: Effect): number {
+  view.setUint8(off, EFFECT_TYPES[effect.type]);
+  view.setUint8(off + 1, effect.visible ? 1 : 0);
+  // _pad u16 @2 stays zero.
+  view.setUint32(off + 4, effect.color !== undefined ? packRgbaStraight(effect.color) : 0, true);
+  view.setFloat32(off + 8, effect.offset?.x ?? 0, true);
+  view.setFloat32(off + 12, effect.offset?.y ?? 0, true);
+  view.setFloat32(off + 16, effect.radius, true);
+  view.setFloat32(off + 20, effect.spread ?? 0, true);
+  return off + EFFECT_SIZE;
+}
+
+// ---------------------------------------------------------------------------
+// POINTS (line / arrow) — whole section incl. count + arrowheads
+// ---------------------------------------------------------------------------
+
+export function measurePoints(points: PointsComponent): number {
+  return 4 + points.points.length * 8; // count u16 + arrowheads u8×2 + (x,y) f32 pairs
+}
+
+export function encodePoints(
+  view: DataView,
+  off: number,
+  points: PointsComponent,
+  arrowheads: ArrowheadComponent | undefined,
+): number {
+  view.setUint16(off, assertU16Count(points.points.length, 'point'), true);
+  view.setUint8(off + 2, ARROWHEADS[arrowheads?.startArrowhead ?? 'none']);
+  view.setUint8(off + 3, ARROWHEADS[arrowheads?.endArrowhead ?? 'none']);
+  off += 4;
+  for (const [x, y] of points.points) {
+    view.setFloat32(off, x, true);
+    view.setFloat32(off + 4, y, true);
+    off += 8;
+  }
+  return off;
+}
+
+// ---------------------------------------------------------------------------
+// PATH — whole section incl. fillRule + sub-path headers
+// ---------------------------------------------------------------------------
+
+export function measurePath(path: PathComponent): number {
+  let size = 4; // fillRule u8 + pad u8 + subPathCount u16
+  for (const sub of path.subPaths) {
+    size += 4 + sub.vertices.length * PATH_VERTEX_SIZE; // closed u8 + pad u8 + vertexCount u16
+  }
+  return size;
+}
+
+export function encodePath(view: DataView, off: number, path: PathComponent): number {
+  view.setUint8(off, FILL_RULES[path.fillRule]);
+  // _pad u8 @1 stays zero.
+  view.setUint16(off + 2, assertU16Count(path.subPaths.length, 'subPath'), true);
+  off += 4;
+  for (const sub of path.subPaths) {
+    view.setUint8(off, sub.closed ? 1 : 0);
+    // _pad u8 @1 stays zero.
+    view.setUint16(off + 2, assertU16Count(sub.vertices.length, 'vertex'), true);
+    off += 4;
+    for (const v of sub.vertices) {
+      view.setFloat32(off, v.x, true);
+      view.setFloat32(off + 4, v.y, true);
+      view.setFloat32(off + 8, v.handleIn?.x ?? 0, true);
+      view.setFloat32(off + 12, v.handleIn?.y ?? 0, true);
+      view.setFloat32(off + 16, v.handleOut?.x ?? 0, true);
+      view.setFloat32(off + 20, v.handleOut?.y ?? 0, true);
+      view.setUint8(off + 24, VERTEX_TYPES[v.vertexType]);
+      let handleFlags = 0;
+      if (v.handleIn !== null) handleFlags |= HANDLE_FLAG_IN;
+      if (v.handleOut !== null) handleFlags |= HANDLE_FLAG_OUT;
+      view.setUint8(off + 25, handleFlags);
+      // _pad u8x2 @26 stays zero.
+      off += PATH_VERTEX_SIZE;
+    }
+  }
+  return off;
+}
+
+// ---------------------------------------------------------------------------
+// IMAGE — asset reference only. By design, image bytes cross via the SEPARATE
+// asset channel (register_asset), NOT this delta wire — only the assetId is in
+// the wire record.
+// ---------------------------------------------------------------------------
+
+export function measureImageRef(_image: ImageComponent): number {
+  return IMAGE_REF_SIZE;
+}
+
+export function encodeImageRef(
+  view: DataView,
+  off: number,
+  assetId: number,
+  fit: ImageComponent['fit'],
+): number {
+  view.setUint32(off, assetId, true);
+  view.setUint8(off + 4, IMAGE_FITS[fit]);
+  // _pad u8x3 @5 stays zero.
+  return off + IMAGE_REF_SIZE;
+}
+
+// ---------------------------------------------------------------------------
+// TEXT — flat doc → container header + per-paragraph [header + N span records]
+// + ONE trailing UTF-8 blob the spans index into via [runningOffset, +byteLen).
+//
+// The shape carried here is FLAT (`FlatTextDoc`): the serializer flattens a
+// text node's `Y.XmlFragment` (PM-JSON) into this before measure/encode, so
+// the wire writer never touches ProseMirror/Yjs. The span text is encoded ONCE
+// in the trailing blob; each span record stores only `byteLen` (its slice
+// length) — the reader rebuilds each span's `[start, start+byteLen)` window by
+// accumulating byteLens in span order, exactly the order written here.
+// ---------------------------------------------------------------------------
+
+/** Decoration-style sub-enum — local to text (not in the shared enum maps). */
+const DECORATION_STYLES = { solid: 0, wavy: 1, dotted: 2, dashed: 3 } as const;
+
+export interface FlatTextSpan {
+  fontId: number;
+  /** Source PM position (code-unit) of this span's first character. */
+  pmStart: number;
+  text: string;
+  fontSize: number;
+  fontWeight: number;
+  /** 0xRRGGBBAA straight. */
+  color: number;
+  letterSpacing: number;
+  letterSpacingUnit: 'px' | 'percent';
+  lineHeight: number;
+  lineHeightUnit: 'auto' | 'px' | 'percent';
+  fontStyle: 'normal' | 'italic';
+  textCase: 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
+  textDecoration: 'none' | 'underline' | 'strike' | 'underline-strike';
+  decorationStyle: 'solid' | 'wavy' | 'dotted' | 'dashed' | null;
+  /** 0xRRGGBBAA straight, or null to inherit from the run color. */
+  decorationColor: number | null;
+  decorationThickness: number | null;
+  decorationOffset: number | null;
+}
+
+export interface FlatTextParagraph {
+  textAlign: 'left' | 'center' | 'right' | 'justify';
+  listStyle:
+    | 'none'
+    | 'dot'
+    | 'dash'
+    | 'circle'
+    | 'decimal'
+    | 'lower-alpha'
+    | 'upper-alpha'
+    | 'lower-roman'
+    | 'upper-roman';
+  paragraphSpacing: number;
+  paragraphIndent: number;
+  listLevel: number;
+  spans: FlatTextSpan[];
+}
+
+export interface FlatTextDoc {
+  autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
+  verticalAlign: 'top' | 'middle' | 'bottom';
+  textTruncation: 'none' | 'ending';
+  maxLines: number | null;
+  paragraphs: FlatTextParagraph[];
+}
+
+/** UTF-8 byte length of a string (shared encoder; node + browser have it). */
+const utf8Encoder = new TextEncoder();
+
+function utf8ByteLength(text: string): number {
+  return utf8Encoder.encode(text).length;
+}
+
+export function measureText(doc: FlatTextDoc): number {
+  let size = TEXT_CONTAINER_HEADER_SIZE;
+  for (const paragraph of doc.paragraphs) {
+    size += TEXT_PARAGRAPH_HEADER_SIZE + paragraph.spans.length * TEXT_SPAN_RECORD_SIZE;
+    for (const span of paragraph.spans) size += utf8ByteLength(span.text);
+  }
+  return size;
+}
+
+export function encodeText(view: DataView, off: number, doc: FlatTextDoc): number {
+  const start = off;
+
+  // Container header.
+  view.setUint8(off + TEXT_CONTAINER_OFFSETS.autoResize, AUTO_RESIZE_MODES[doc.autoResize]);
+  view.setUint8(off + TEXT_CONTAINER_OFFSETS.verticalAlign, VERTICAL_ALIGNS[doc.verticalAlign]);
+  view.setUint8(off + TEXT_CONTAINER_OFFSETS.textTruncation, TEXT_TRUNCATIONS[doc.textTruncation]);
+  // _pad u8 @3 stays zero.
+  view.setInt32(off + TEXT_CONTAINER_OFFSETS.maxLines, doc.maxLines ?? -1, true);
+  view.setUint16(
+    off + TEXT_CONTAINER_OFFSETS.paragraphCount,
+    assertU16Count(doc.paragraphs.length, 'paragraph'),
+    true,
+  );
+  // _pad2 u16 @10 stays zero.
+  off += TEXT_CONTAINER_HEADER_SIZE;
+
+  // The trailing blob starts after EVERY paragraph header + span record. Track
+  // the running blob offset (relative to `start`) so each span record carries
+  // its slice length while the bytes accumulate at the tail.
+  let blobOff =
+    off -
+    start +
+    doc.paragraphs.reduce(
+      (n, p) => n + TEXT_PARAGRAPH_HEADER_SIZE + p.spans.length * TEXT_SPAN_RECORD_SIZE,
+      0,
+    );
+  blobOff += start; // back to absolute
+
+  for (const paragraph of doc.paragraphs) {
+    view.setUint16(
+      off + TEXT_PARAGRAPH_OFFSETS.spanCount,
+      assertU16Count(paragraph.spans.length, 'span'),
+      true,
+    );
+    view.setUint8(off + TEXT_PARAGRAPH_OFFSETS.textAlign, TEXT_ALIGNS[paragraph.textAlign]);
+    view.setUint8(off + TEXT_PARAGRAPH_OFFSETS.listStyle, LIST_STYLES[paragraph.listStyle]);
+    view.setFloat32(off + TEXT_PARAGRAPH_OFFSETS.paragraphSpacing, paragraph.paragraphSpacing, true);
+    view.setFloat32(off + TEXT_PARAGRAPH_OFFSETS.paragraphIndent, paragraph.paragraphIndent, true);
+    view.setUint16(off + TEXT_PARAGRAPH_OFFSETS.listLevel, paragraph.listLevel, true);
+    // _pad u16 @14 stays zero.
+    off += TEXT_PARAGRAPH_HEADER_SIZE;
+
+    for (const span of paragraph.spans) {
+      const bytes = utf8Encoder.encode(span.text);
+      view.setUint32(off + TEXT_SPAN_OFFSETS.fontId, span.fontId, true);
+      view.setUint32(off + TEXT_SPAN_OFFSETS.pmStart, span.pmStart, true);
+      view.setUint32(off + TEXT_SPAN_OFFSETS.byteLen, bytes.length, true);
+      view.setFloat32(off + TEXT_SPAN_OFFSETS.fontSize, span.fontSize, true);
+      view.setUint32(off + TEXT_SPAN_OFFSETS.fontWeight, span.fontWeight, true);
+      view.setUint32(off + TEXT_SPAN_OFFSETS.color, span.color >>> 0, true);
+      view.setFloat32(off + TEXT_SPAN_OFFSETS.letterSpacing, span.letterSpacing, true);
+      view.setFloat32(off + TEXT_SPAN_OFFSETS.lineHeight, span.lineHeight, true);
+      view.setUint8(off + TEXT_SPAN_OFFSETS.lineHeightUnit, LINE_HEIGHT_UNITS[span.lineHeightUnit]);
+      view.setUint8(
+        off + TEXT_SPAN_OFFSETS.letterSpacingUnit,
+        LETTER_SPACING_UNITS[span.letterSpacingUnit],
+      );
+      view.setUint8(off + TEXT_SPAN_OFFSETS.fontStyle, span.fontStyle === 'italic' ? 1 : 0);
+      view.setUint8(off + TEXT_SPAN_OFFSETS.textCase, TEXT_CASES[span.textCase]);
+      view.setUint8(off + TEXT_SPAN_OFFSETS.textDecoration, TEXT_DECORATIONS[span.textDecoration]);
+      view.setUint8(
+        off + TEXT_SPAN_OFFSETS.decorationStyle,
+        span.decorationStyle !== null ? DECORATION_STYLES[span.decorationStyle] : 0,
+      );
+      // _pad u16 @38 stays zero.
+      view.setUint32(
+        off + TEXT_SPAN_OFFSETS.decorationColor,
+        span.decorationColor !== null ? span.decorationColor >>> 0 : 0,
+        true,
+      );
+      view.setFloat32(off + TEXT_SPAN_OFFSETS.decorationThickness, span.decorationThickness ?? 0, true);
+      view.setFloat32(off + TEXT_SPAN_OFFSETS.decorationOffset, span.decorationOffset ?? 0, true);
+      off += TEXT_SPAN_RECORD_SIZE;
+
+      // Append the span's UTF-8 bytes into the trailing blob region.
+      for (let i = 0; i < bytes.length; i++) view.setUint8(blobOff + i, bytes[i] as number);
+      blobOff += bytes.length;
+    }
+  }
+
+  // `off` is now at the start of the blob; `blobOff` is at its end (= total).
+  return blobOff;
+}

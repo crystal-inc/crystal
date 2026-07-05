@@ -1,0 +1,688 @@
+// Bidirectional tile↔shape grid with invalidation.
+//
+// COORDINATE-SPACE RULE (load-bearing):
+//   tile = floor(world_bounds × scale × dpr / TILE_SIZE)
+//
+// There is NO viewport translation (pan) in this formula. Pan changes only
+// WHICH tiles are of interest (what to draw), NEVER a shape's tile assignment.
+// `world_to_tiles` takes only `(bounds, scale, dpr)` — pan is intentionally
+// absent from the signature, so pan-invariance holds by construction. A change
+// of the quantized scale STEP is a new coordinate space (full invalidation),
+// but that is the caller's concern; `world_to_tiles` just uses the scale given.
+//
+// EDGE CONVENTION (exclusive far edge):
+//   A shape covers the half-open device interval [min, max) on each axis. A far
+//   edge landing EXACTLY on a tile boundary belongs to the LOWER tile — so a
+//   512-wide box at the origin (device span [0, 512)) covers tile 0 ONLY, not
+//   tiles 0 and 1. The near edge is inclusive: a box starting exactly on a
+//   boundary belongs to the tile it opens. A degenerate (zero-size) box still
+//   covers the single tile containing its origin.
+
+use std::collections::{HashMap, HashSet};
+
+/// Tile edge length in device pixels. A shape's device-space AABB is divided by
+/// this to find the covered tiles.
+pub const TILE_SIZE: f32 = 512.0;
+
+/// The FIXED device factor the tile→shape index is keyed at (scale 1 × dpr 1) —
+/// SCALE-INVARIANT. The schedule/bake run at the live bake factor; the index never
+/// re-keys on zoom, so a zoom no longer triggers an O(scene) reindex (only deltas
+/// mutate it). Queried by world footprint via `ids_in_world`.
+pub const CANONICAL_INDEX_FACTOR: f32 = 1.0;
+
+/// A tile coordinate: `(col, row)`. Tiles may be negative on an infinite canvas
+/// (a shape at negative world coordinates maps to negative tile indices).
+pub type Tile = (i32, i32);
+
+/// A world-space axis-aligned bounding box. Kept standalone (rather than reusing
+/// the shape record) so the grid stays a pure spatial primitive.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bounds {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// The inclusive rect of tiles a bounds covers. A shape spanning a tile boundary
+/// covers multiple tiles; the range iterates every `(col, row)` it touches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TileRange {
+    pub min_col: i32,
+    pub min_row: i32,
+    pub max_col: i32,
+    pub max_row: i32,
+}
+
+impl TileRange {
+    /// An empty range that covers NO tiles. Represented as `max < min`, so the
+    /// inclusive `min..=max` iteration in `tiles()` yields nothing. Used as the
+    /// fail-safe sentinel for non-finite / garbage bounds (see `world_to_tiles`).
+    pub fn empty() -> Self {
+        TileRange {
+            min_col: 0,
+            min_row: 0,
+            max_col: -1,
+            max_row: -1,
+        }
+    }
+
+    /// Whether this range covers zero tiles (either axis collapsed to `max < min`).
+    pub fn is_empty(&self) -> bool {
+        self.max_col < self.min_col || self.max_row < self.min_row
+    }
+
+    /// Iterate every `(col, row)` tile in the inclusive range, row-major. An empty
+    /// range (`max < min` on either axis) yields nothing.
+    pub fn tiles(&self) -> impl Iterator<Item = Tile> + '_ {
+        let cols = self.min_col..=self.max_col;
+        cols.flat_map(move |col| (self.min_row..=self.max_row).map(move |row| (col, row)))
+    }
+
+    /// Whether `tile` falls inside this inclusive range.
+    pub fn contains(&self, tile: Tile) -> bool {
+        let (col, row) = tile;
+        col >= self.min_col && col <= self.max_col && row >= self.min_row && row <= self.max_row
+    }
+}
+
+/// Lower tile index for a near (inclusive) device coordinate.
+fn floor_tile(coord: f32) -> i32 {
+    (coord / TILE_SIZE).floor() as i32
+}
+
+/// Upper tile index for a far (exclusive) device coordinate. A far edge landing
+/// exactly on a boundary belongs to the lower tile, so we take the tile
+/// containing `far - epsilon`. We never return below `min` (handled by the
+/// caller via `max`), so a degenerate box collapses onto its near tile.
+fn ceil_exclusive_tile(near: f32, far: f32) -> i32 {
+    if far <= near {
+        // Degenerate / zero-size on this axis: just the near tile.
+        floor_tile(near)
+    } else {
+        // `far` is exclusive: the last covered tile contains `far` minus a
+        // sliver. `ceil(far / TILE_SIZE) - 1` maps an exact boundary back to the
+        // lower tile while a far edge strictly inside a tile keeps that tile.
+        (far / TILE_SIZE).ceil() as i32 - 1
+    }
+}
+
+/// Map a world-space bounds to the inclusive tile range it covers, in DEVICE
+/// space (`world × scale × dpr`, NO pan). `scale` and `dpr` both multiply and
+/// compose; they are kept distinct in the signature but combined in the formula.
+pub fn world_to_tiles(bounds: &Bounds, scale: f32, dpr: f32) -> TileRange {
+    // Fail safe on garbage input: a non-finite (±inf / NaN) coordinate would
+    // saturate `(coord / TILE_SIZE).floor() as i32` to i32::{MIN,MAX} (or 0 for
+    // NaN), producing a range spanning ~i32::MIN..=i32::MAX whose `tiles()` would
+    // try to iterate ~4 billion² tiles and wedge the render thread. A non-finite
+    // shape occupies no tiles instead (it won't render — correct for garbage).
+    if !bounds.x.is_finite()
+        || !bounds.y.is_finite()
+        || !bounds.w.is_finite()
+        || !bounds.h.is_finite()
+    {
+        return TileRange::empty();
+    }
+
+    let factor = scale * dpr;
+    let dev_x = bounds.x * factor;
+    let dev_y = bounds.y * factor;
+    let dev_w = bounds.w * factor;
+    let dev_h = bounds.h * factor;
+
+    let near_x = dev_x;
+    let far_x = dev_x + dev_w;
+    let near_y = dev_y;
+    let far_y = dev_y + dev_h;
+
+    let min_col = floor_tile(near_x);
+    let min_row = floor_tile(near_y);
+    let max_col = ceil_exclusive_tile(near_x, far_x).max(min_col);
+    let max_row = ceil_exclusive_tile(near_y, far_y).max(min_row);
+
+    TileRange {
+        min_col,
+        min_row,
+        max_col,
+        max_row,
+    }
+}
+
+/// The WORLD-space rect a tile `(col, row)` baked at device factor `bake_factor`
+/// covers — the inverse of the indexer's `world × factor / TILE_SIZE` mapping. A
+/// 512-device-px tile at factor `bf` spans `512 / bf` world units, so the tile's
+/// world rect is `[col·TILE/bf, (col+1)·TILE/bf)` on each axis. This is the SAME
+/// projection the stale-scale blit uses (`wasm_api::blit_visible`) — kept here as
+/// a pure helper so the C.8 step-3 stale-texture invalidation can reconstruct a
+/// baked tile's world footprint without Skia. A non-positive factor (never with a
+/// real dpr/scale) yields a degenerate zero rect at the origin.
+pub fn tile_baked_world_rect(tile: Tile, bake_factor: f32) -> Bounds {
+    if bake_factor <= 0.0 {
+        return Bounds { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
+    }
+    let (col, row) = tile;
+    let inv = 1.0 / bake_factor;
+    Bounds {
+        x: col as f32 * TILE_SIZE * inv,
+        y: row as f32 * TILE_SIZE * inv,
+        w: TILE_SIZE * inv,
+        h: TILE_SIZE * inv,
+    }
+}
+
+/// Closed-interval AABB overlap of two world `Bounds` (touching edges count as
+/// overlap — a deliberate one-sided superset, matching the paint cull's
+/// `rects_touch`: invalidating one extra edge-adjacent tile is harmless, missing
+/// one would leave stale content). Used by C.8 step-3 stale-texture invalidation.
+pub fn bounds_overlap(a: &Bounds, b: &Bounds) -> bool {
+    a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h
+}
+
+/// Bidirectional tile↔shape grid. Two maps are kept consistent on every op:
+///
+///   * `tile_to_ids`: which shape ids occupy a tile (paint-phase lookup).
+///   * `id_to_tiles`: which tiles a shape occupies (invalidation lookup).
+///
+/// Dirty tiles accumulate across ops and are drained via `take_dirty`.
+pub struct TileGrid {
+    tile_to_ids: HashMap<Tile, HashSet<u32>>,
+    id_to_tiles: HashMap<u32, TileRange>,
+    dirty: HashSet<Tile>,
+}
+
+impl TileGrid {
+    pub fn new() -> Self {
+        Self {
+            tile_to_ids: HashMap::new(),
+            id_to_tiles: HashMap::new(),
+            dirty: HashSet::new(),
+        }
+    }
+
+    /// Record a shape's tiles in both maps and mark them dirty. If the id already
+    /// exists, this behaves like `update` (old∪new dirtied).
+    pub fn insert(&mut self, id: u32, range: TileRange) {
+        if self.id_to_tiles.contains_key(&id) {
+            self.update(id, range);
+            return;
+        }
+        self.add_to_tiles(id, range);
+        self.id_to_tiles.insert(id, range);
+        self.mark_dirty(range);
+    }
+
+    /// Replace a shape's tiles. The UNION of the OLD tiles and the NEW tiles is
+    /// dirtied — both the vacated and the newly-covered tiles need
+    /// re-rasterization. No-op-equivalent if the range is unchanged (the union
+    /// is still dirtied, which is correct: the shape itself changed).
+    pub fn update(&mut self, id: u32, range: TileRange) {
+        if let Some(&old) = self.id_to_tiles.get(&id) {
+            // Common hot case: a shape whose appearance changed (recolor / opacity
+            // / fill) but whose AABB is unchanged. The tiles still need
+            // re-rasterization, but the map membership is identical — skip the
+            // remove-all + add-all churn (re-hashing every tile of a large
+            // multi-tile shape every frame) and just re-dirty the range.
+            if old == range {
+                self.mark_dirty(range);
+                return;
+            }
+            self.remove_from_tiles(id, old);
+            self.mark_dirty(old);
+        }
+        self.add_to_tiles(id, range);
+        self.id_to_tiles.insert(id, range);
+        self.mark_dirty(range);
+    }
+
+    /// Drop a shape; its OLD tiles become dirty. No-op if the id is unknown.
+    pub fn remove(&mut self, id: u32) {
+        if let Some(old) = self.id_to_tiles.remove(&id) {
+            self.remove_from_tiles(id, old);
+            self.mark_dirty(old);
+        }
+    }
+
+    /// Drain the accumulated dirty tiles since the last drain. Order is
+    /// unspecified (HashSet) — callers that need determinism sort the result.
+    pub fn take_dirty(&mut self) -> Vec<Tile> {
+        self.dirty.drain().collect()
+    }
+
+    /// Mark ONE individual tile dirty (B2). Used by the no-flicker invalidation
+    /// paths (`update_lod_flags`, `invalidate_stale_textures`) to force a still-on-
+    /// screen cached tile to re-bake IN PLACE — its texture is kept (drawn stale)
+    /// until the re-bake overwrites it, never dropped to a blank. Distinct from the
+    /// range-based `mark_dirty` (which dirties a whole shape's tile span).
+    pub fn mark_tile_dirty(&mut self, tile: Tile) {
+        self.dirty.insert(tile);
+    }
+
+    /// Shape ids occupying `tile`. Empty set if none.
+    pub fn ids_in(&self, tile: Tile) -> Option<&HashSet<u32>> {
+        self.tile_to_ids.get(&tile)
+    }
+
+    /// Candidate ids for a WORLD-space rect against the CANONICALLY-indexed grid:
+    /// the union of the id sets of every canonical cell the rect overlaps. The grid
+    /// is indexed at the fixed `CANONICAL_INDEX_FACTOR` (scale-invariant), but the
+    /// schedule paints BAKE-scale tiles — so it queries by a bake tile's WORLD
+    /// footprint (`tile_baked_world_rect`) instead of a same-space tile key. This
+    /// decouples the index scale from the bake scale: a zoom no longer re-keys the
+    /// index, so it no longer triggers an O(scene) reindex (only deltas mutate it).
+    pub fn ids_in_world(&self, bounds: &Bounds) -> HashSet<u32> {
+        let range = world_to_tiles(bounds, CANONICAL_INDEX_FACTOR, 1.0);
+        let mut out = HashSet::new();
+        for tile in range.tiles() {
+            if let Some(ids) = self.tile_to_ids.get(&tile) {
+                out.extend(ids.iter().copied());
+            }
+        }
+        out
+    }
+
+    /// Tiles a shape currently occupies, if tracked.
+    pub fn tiles_of(&self, id: u32) -> Option<TileRange> {
+        self.id_to_tiles.get(&id).copied()
+    }
+
+    fn add_to_tiles(&mut self, id: u32, range: TileRange) {
+        for tile in range.tiles() {
+            self.tile_to_ids.entry(tile).or_default().insert(id);
+        }
+    }
+
+    fn remove_from_tiles(&mut self, id: u32, range: TileRange) {
+        for tile in range.tiles() {
+            if let Some(ids) = self.tile_to_ids.get_mut(&tile) {
+                ids.remove(&id);
+                if ids.is_empty() {
+                    self.tile_to_ids.remove(&tile);
+                }
+            }
+        }
+    }
+
+    fn mark_dirty(&mut self, range: TileRange) {
+        for tile in range.tiles() {
+            self.dirty.insert(tile);
+        }
+    }
+}
+
+impl Default for TileGrid {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Convenience: a single-tile range.
+    fn one(col: i32, row: i32) -> TileRange {
+        TileRange {
+            min_col: col,
+            min_row: row,
+            max_col: col,
+            max_row: row,
+        }
+    }
+
+    #[test]
+    fn world_to_tiles_maps_a_512_box_at_origin_to_one_tile() {
+        // Device span on each axis is [0, 512). Exclusive far-edge convention:
+        // the edge landing exactly on the (1,1) boundary belongs to the lower
+        // tile, so the box covers tile (0,0) ONLY.
+        let bounds = Bounds {
+            x: 0.0,
+            y: 0.0,
+            w: 512.0,
+            h: 512.0,
+        };
+        let range = world_to_tiles(&bounds, 1.0, 1.0);
+        assert_eq!(range, one(0, 0));
+        let tiles: Vec<Tile> = range.tiles().collect();
+        assert_eq!(tiles, vec![(0, 0)]);
+    }
+
+    #[test]
+    fn a_box_straddling_a_tile_boundary_covers_multiple_tiles() {
+        // Device span [400, 700) on each axis → cols 0..=1, rows 0..=1 (4 tiles).
+        let bounds = Bounds {
+            x: 400.0,
+            y: 400.0,
+            w: 300.0,
+            h: 300.0,
+        };
+        let range = world_to_tiles(&bounds, 1.0, 1.0);
+        assert_eq!(
+            range,
+            TileRange {
+                min_col: 0,
+                min_row: 0,
+                max_col: 1,
+                max_row: 1,
+            }
+        );
+        let mut tiles: Vec<Tile> = range.tiles().collect();
+        tiles.sort_unstable();
+        assert_eq!(tiles, vec![(0, 0), (0, 1), (1, 0), (1, 1)]);
+    }
+
+    #[test]
+    fn pan_does_not_change_tile_assignment() {
+        // THE load-bearing test. `world_to_tiles` has no pan parameter — by
+        // construction the assignment depends only on world × scale × dpr. Two
+        // calls with the same args are identical regardless of any viewport pan
+        // the caller might be applying elsewhere.
+        let bounds = Bounds {
+            x: 123.0,
+            y: 456.0,
+            w: 200.0,
+            h: 80.0,
+        };
+        let a = world_to_tiles(&bounds, 1.0, 1.0);
+        let b = world_to_tiles(&bounds, 1.0, 1.0);
+        assert_eq!(a, b);
+        // Pan is intentionally absent from the signature: there is no third
+        // translation argument to pass, so panning can never re-assign tiles.
+    }
+
+    #[test]
+    fn update_dirties_union_of_old_and_new_tiles() {
+        let mut grid = TileGrid::new();
+        grid.insert(1, one(0, 0));
+        // Drain the insert's dirty so we isolate the update's contribution.
+        let _ = grid.take_dirty();
+
+        grid.update(1, one(5, 5));
+        let mut dirty = grid.take_dirty();
+        dirty.sort_unstable();
+        assert!(dirty.contains(&(0, 0)), "old tile must be dirty");
+        assert!(dirty.contains(&(5, 5)), "new tile must be dirty");
+
+        // The shape is now in (5,5) and no longer in (0,0).
+        assert!(grid.ids_in((5, 5)).unwrap().contains(&1));
+        assert!(grid.ids_in((0, 0)).is_none());
+    }
+
+    #[test]
+    fn remove_dirties_old_tiles() {
+        let mut grid = TileGrid::new();
+        grid.insert(
+            1,
+            TileRange {
+                min_col: 0,
+                min_row: 0,
+                max_col: 0,
+                max_row: 1,
+            },
+        );
+        let _ = grid.take_dirty();
+
+        grid.remove(1);
+        let mut dirty = grid.take_dirty();
+        dirty.sort_unstable();
+        assert_eq!(dirty, vec![(0, 0), (0, 1)]);
+
+        // Id no longer present in either tile.
+        assert!(grid.ids_in((0, 0)).is_none());
+        assert!(grid.ids_in((0, 1)).is_none());
+        assert!(grid.tiles_of(1).is_none());
+    }
+
+    #[test]
+    fn maps_stay_consistent_after_a_sequence_of_ops() {
+        // Bidirectional invariant: for every (id, range) in id_to_tiles, every
+        // tile in range lists id in tile_to_ids; and no tile lists an id whose
+        // id_to_tiles range doesn't cover that tile.
+        let mut grid = TileGrid::new();
+
+        let ops: &[(&str, u32, TileRange)] = &[
+            ("insert", 1, one(0, 0)),
+            (
+                "insert",
+                2,
+                TileRange {
+                    min_col: 1,
+                    min_row: 0,
+                    max_col: 2,
+                    max_row: 1,
+                },
+            ),
+            ("insert", 3, one(0, 0)),
+            ("update", 1, one(5, 5)),
+            (
+                "update",
+                2,
+                TileRange {
+                    min_col: 0,
+                    min_row: 0,
+                    max_col: 0,
+                    max_row: 0,
+                },
+            ),
+            ("remove", 3, one(0, 0)),
+            ("insert", 4, one(-2, -3)),
+            ("update", 4, one(-2, -3)), // same range — still consistent
+            ("remove", 1, one(0, 0)),
+        ];
+
+        for (op, id, range) in ops {
+            match *op {
+                "insert" => grid.insert(*id, *range),
+                "update" => grid.update(*id, *range),
+                "remove" => grid.remove(*id),
+                _ => unreachable!(),
+            }
+            assert_invariant(&grid);
+        }
+    }
+
+    /// Forward + reverse consistency check between the two maps.
+    fn assert_invariant(grid: &TileGrid) {
+        // Forward: every shape's range tiles list the shape.
+        for (id, range) in &grid.id_to_tiles {
+            for tile in range.tiles() {
+                let ids = grid
+                    .tile_to_ids
+                    .get(&tile)
+                    .unwrap_or_else(|| panic!("tile {tile:?} missing for id {id}"));
+                assert!(
+                    ids.contains(id),
+                    "tile {tile:?} should list id {id}, has {ids:?}"
+                );
+            }
+        }
+        // Reverse: every (tile, id) entry is backed by a covering range, and no
+        // empty buckets linger.
+        for (tile, ids) in &grid.tile_to_ids {
+            assert!(!ids.is_empty(), "empty bucket left at {tile:?}");
+            for id in ids {
+                let range = grid
+                    .id_to_tiles
+                    .get(id)
+                    .unwrap_or_else(|| panic!("id {id} listed in tile {tile:?} but untracked"));
+                assert!(
+                    range.contains(*tile),
+                    "id {id} listed in tile {tile:?} but its range {range:?} doesn't cover it"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn scale_changes_tile_coverage() {
+        // Same world bounds: at scale 1 it fits in one tile; at scale 2 the
+        // device AABB is twice as large and spans more tiles.
+        let bounds = Bounds {
+            x: 0.0,
+            y: 0.0,
+            w: 400.0,
+            h: 400.0,
+        };
+        let at1 = world_to_tiles(&bounds, 1.0, 1.0);
+        // Device span [0, 400) → tile 0 only on each axis.
+        assert_eq!(at1, one(0, 0));
+
+        let at2 = world_to_tiles(&bounds, 2.0, 1.0);
+        // Device span [0, 800) → cols/rows 0..=1.
+        assert_eq!(
+            at2,
+            TileRange {
+                min_col: 0,
+                min_row: 0,
+                max_col: 1,
+                max_row: 1,
+            }
+        );
+
+        let count1 = at1.tiles().count();
+        let count2 = at2.tiles().count();
+        assert!(
+            count2 > count1,
+            "scale 2 ({count2} tiles) must cover more than scale 1 ({count1} tiles)"
+        );
+    }
+
+    #[test]
+    fn dpr_composes_with_scale_in_the_formula() {
+        // Sanity that dpr multiplies just like scale: scale=1,dpr=2 matches
+        // scale=2,dpr=1 (the formula is world × scale × dpr).
+        let bounds = Bounds {
+            x: 0.0,
+            y: 0.0,
+            w: 400.0,
+            h: 400.0,
+        };
+        let scale2 = world_to_tiles(&bounds, 2.0, 1.0);
+        let dpr2 = world_to_tiles(&bounds, 1.0, 2.0);
+        assert_eq!(scale2, dpr2);
+    }
+
+    #[test]
+    fn same_range_update_skips_map_churn() {
+        // A shape spanning multiple tiles whose appearance changed but AABB did
+        // not. The same-range guard skips the remove-all + add-all churn but MUST
+        // still dirty the range (re-rasterization) and leave the maps untouched.
+        let mut grid = TileGrid::new();
+        let range = TileRange {
+            min_col: 0,
+            min_row: 0,
+            max_col: 2,
+            max_row: 2,
+        };
+        grid.insert(1, range);
+        let _ = grid.take_dirty(); // isolate the update's contribution
+
+        grid.update(1, range);
+
+        // The whole range is re-dirtied so the tiles get re-rasterized.
+        let mut dirty = grid.take_dirty();
+        dirty.sort_unstable();
+        let mut expected: Vec<Tile> = range.tiles().collect();
+        expected.sort_unstable();
+        assert_eq!(dirty, expected, "same-range update must re-dirty the range");
+
+        // The stored range is untouched and the maps stay consistent — proof the
+        // guard avoided the churn (TileRange: PartialEq lets us check this).
+        assert_eq!(grid.tiles_of(1), Some(range));
+        assert_invariant(&grid);
+    }
+
+    #[test]
+    fn non_finite_bounds_produce_no_tiles() {
+        // Garbage bounds (±inf / NaN) must fail safe to an EMPTY range covering
+        // zero tiles, NOT a near-full i32 range that would hang `tiles()`.
+        for bad in [f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
+            let bounds = Bounds {
+                x: bad,
+                y: 0.0,
+                w: 100.0,
+                h: 100.0,
+            };
+            let range = world_to_tiles(&bounds, 1.0, 1.0);
+            assert!(range.is_empty(), "non-finite bounds must yield an empty range");
+            assert_eq!(range.tiles().count(), 0, "empty range must yield zero tiles");
+        }
+
+        // A NaN in another field (w) is caught too.
+        let bounds = Bounds {
+            x: 0.0,
+            y: 0.0,
+            w: f32::NAN,
+            h: 100.0,
+        };
+        let range = world_to_tiles(&bounds, 1.0, 1.0);
+        assert_eq!(range.tiles().count(), 0);
+
+        // Inserting an empty range adds the id to no tiles and dirties nothing.
+        let mut grid = TileGrid::new();
+        grid.insert(7, range);
+        assert!(grid.take_dirty().is_empty(), "empty range must dirty nothing");
+        assert_invariant(&grid);
+        // No tile bucket references the id — it occupies no tiles.
+        assert_eq!(range.tiles().next(), None);
+    }
+
+    // ── C.8 step 3: stale-texture invalidation geometry ─────────────────
+
+    #[test]
+    fn tile_baked_world_rect_inverts_the_indexer_mapping() {
+        // At factor 1, tile (1,1) covers world [512,1024) on each axis.
+        let r = tile_baked_world_rect((1, 1), 1.0);
+        assert_eq!((r.x, r.y, r.w, r.h), (512.0, 512.0, 512.0, 512.0));
+        // At factor 2 (zoomed in 2×), a tile covers half the world span: 256 units.
+        let r2 = tile_baked_world_rect((1, 1), 2.0);
+        assert_eq!((r2.x, r2.y, r2.w, r2.h), (256.0, 256.0, 256.0, 256.0));
+        // A garbage factor yields a degenerate rect (guarded, never panics).
+        let bad = tile_baked_world_rect((1, 1), 0.0);
+        assert_eq!((bad.w, bad.h), (0.0, 0.0));
+    }
+
+    #[test]
+    fn bounds_overlap_detects_touch_and_disjoint() {
+        let a = Bounds { x: 0.0, y: 0.0, w: 100.0, h: 100.0 };
+        // Overlapping.
+        assert!(bounds_overlap(&a, &Bounds { x: 50.0, y: 50.0, w: 100.0, h: 100.0 }));
+        // Edge-touching counts as overlap (closed interval — deliberate superset).
+        assert!(bounds_overlap(&a, &Bounds { x: 100.0, y: 0.0, w: 10.0, h: 10.0 }));
+        // Clearly disjoint.
+        assert!(!bounds_overlap(&a, &Bounds { x: 200.0, y: 200.0, w: 10.0, h: 10.0 }));
+    }
+
+    #[test]
+    fn stale_tile_at_other_factor_overlaps_a_touched_world_region() {
+        // A node touched at world (560, 560) 50×50. A tile baked at factor 1 that
+        // covers that region (tile (1,1) → world [512,1024)) overlaps and must be
+        // invalidated; a far tile (tile (5,5) → world [2560,3072)) does not.
+        let node = Bounds { x: 560.0, y: 560.0, w: 50.0, h: 50.0 };
+        assert!(bounds_overlap(&tile_baked_world_rect((1, 1), 1.0), &node), "covering tile overlaps");
+        assert!(!bounds_overlap(&tile_baked_world_rect((5, 5), 1.0), &node), "far tile disjoint");
+    }
+
+    #[test]
+    fn negative_world_coords_map_to_negative_tiles() {
+        // A box at negative world coordinates maps to negative tile indices —
+        // tiles are unbounded on an infinite canvas. Device span [-600, -100)
+        // → cols/rows -2..=-1 (floor(-600/512) = -2, exclusive far at -100 is in
+        // tile -1).
+        let bounds = Bounds {
+            x: -600.0,
+            y: -600.0,
+            w: 500.0,
+            h: 500.0,
+        };
+        let range = world_to_tiles(&bounds, 1.0, 1.0);
+        assert_eq!(
+            range,
+            TileRange {
+                min_col: -2,
+                min_row: -2,
+                max_col: -1,
+                max_row: -1,
+            }
+        );
+    }
+}

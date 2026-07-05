@@ -1,13 +1,21 @@
-import type { Point } from '@repo/engine/geometry';
-import type { EngineContext } from '../../core/EnginePlugin';
+import { visualToStoredCorner, type Point } from '@repo/engine/geometry';
+import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { NodeTransformOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
-import type { CornerIndex, CornerRadiusHit } from '../../rendering/CornerRadiusRenderer';
+import type { CornerIndex, CornerRadiusHit } from '../helpers/chromeHitTest';
+import { hitTestCornerHandles } from '../helpers/chromeHitTest';
+import { buildCornerRadiusHitHandles } from '../helpers/selectionHitGeometry';
 
 interface CornerRadiusState {
   gestureId: string;
   nodeId: string;
-  cornerIndex: CornerIndex;
+  /**
+   * The STORED `cornerRadius` index this gesture writes — the box corner the user
+   * grabbed (`hit.cornerIndex`) mapped through `visualToStoredCorner` for a flipped
+   * node, so editing a flipped node's visually-rounded corner touches the radius
+   * actually painted there (BUG#4).
+   */
+  storedCornerIndex: CornerIndex;
   startRadius: number | [number, number, number, number];
   cornerScreen: Point;
   diagNorm: Point;
@@ -33,11 +41,31 @@ export class CornerRadiusInteraction implements CanvasInteraction {
   private cursorSet = false;
   isActive = false;
 
-  private readonly context: EngineContext;
-  constructor(context: EngineContext) { this.context = context; }
+  private readonly context: SharedEngineContext;
+  constructor(context: SharedEngineContext) { this.context = context; }
 
-  private getCornerRadiusRenderer() {
-    return this.context.getPlugin<{ hitTest(x: number, y: number): CornerRadiusHit | null }>('cornerRadius');
+  /**
+   * Render-AGNOSTIC corner-handle hit-test: build the four corner-radius handles'
+   * screen positions from the engine context (the SAME world transforms + radii the
+   * chrome pass draws) and pick the handle under the screen point.
+   *
+   * Replaces the old `getPlugin('cornerRadius').hitTest(...)` path, which only
+   * worked under the PixiJS engine (where `CornerRadiusRenderer` registered the
+   * `'cornerRadius'` plugin AND stored the handle geometry as a draw side effect).
+   * Under the forked render-core engine that plugin doesn't exist, so the gesture
+   * silently never started. Sourcing the geometry here makes it work on BOTH backends.
+   */
+  private hitTestCorner(screenX: number, screenY: number): CornerRadiusHit | null {
+    const { selectedIds } = this.context.state.getSelection();
+    if (selectedIds.size === 0) return null;
+    const handles = buildCornerRadiusHitHandles({
+      selectedIds,
+      graph: this.context.state.getGraph(),
+      presence: this.context.presence,
+      worldTransformCache: this.context.worldTransformCache,
+      viewport: this.context.state.getViewport(),
+    });
+    return hitTestCornerHandles(screenX, screenY, handles);
   }
 
   private getCursorManager() {
@@ -47,9 +75,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
   onPointerDown(e: PointerEvent, _worldPoint: Point, canvasRect: DOMRect): boolean {
     const screenX = e.clientX - canvasRect.left;
     const screenY = e.clientY - canvasRect.top;
-    const cornerRadiusRenderer = this.getCornerRadiusRenderer();
-    if (!cornerRadiusRenderer) return false;
-    const hit = cornerRadiusRenderer.hitTest(screenX, screenY);
+    const hit = this.hitTestCorner(screenX, screenY);
     if (!hit) return false;
 
     const { selectedIds } = this.context.state.getSelection();
@@ -66,7 +92,10 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const sin = Math.sin(rad);
 
     const t = node.components.transform;
-    // Compute corner screen position
+    // The box corners don't move under a flip — only WHICH stored radius paints at
+    // each corner does. So the screen projection uses the plain box-corner frac
+    // (`hit.cornerIndex`), while the WRITE index is remapped through the flip.
+    const storedCornerIndex = visualToStoredCorner(hit.cornerIndex, t.flipHorizontal ?? false);
     const cx = (world.x + t.width / 2) * viewport.scale + viewport.x;
     const cy = (world.y + t.height / 2) * viewport.scale + viewport.y;
     const frac = CORNER_FRACS[hit.cornerIndex];
@@ -87,7 +116,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     this.state = {
       gestureId,
       nodeId,
-      cornerIndex: hit.cornerIndex,
+      storedCornerIndex,
       startRadius: currentRadius,
       cornerScreen: { x: cornerScreenX, y: cornerScreenY },
       diagNorm: { x: dx / len, y: dy / len },
@@ -111,7 +140,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const screenX = e.clientX - canvasRect.left;
     const screenY = e.clientY - canvasRect.top;
 
-    const { nodeId, cornerIndex, cornerScreen, diagNorm, perCorner } = this.state;
+    const { nodeId, storedCornerIndex, cornerScreen, diagNorm, perCorner } = this.state;
 
     // Project cursor onto the diagonal
     const cursorDx = screenX - cornerScreen.x;
@@ -134,7 +163,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
       const arr: [number, number, number, number] = Array.isArray(current)
         ? [...current]
         : [current, current, current, current];
-      arr[cornerIndex] = rounded;
+      arr[storedCornerIndex] = rounded;
       nextRadius = arr;
     } else {
       nextRadius = rounded;
@@ -192,9 +221,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
   onHover(e: PointerEvent, canvasRect: DOMRect): void {
     const screenX = e.clientX - canvasRect.left;
     const screenY = e.clientY - canvasRect.top;
-    const cornerRadiusRenderer = this.getCornerRadiusRenderer();
-    if (!cornerRadiusRenderer) return;
-    const hit = cornerRadiusRenderer.hitTest(screenX, screenY);
+    const hit = this.hitTestCorner(screenX, screenY);
     const cursorManager = this.getCursorManager();
 
     if (hit) {

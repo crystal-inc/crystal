@@ -13,7 +13,16 @@ export interface Disposable {
 
 export interface EnginePlugin extends Disposable {
   readonly name: string;
-  init(context: EngineContext): void;
+  /**
+   * Typed against the render-AGNOSTIC {@link SharedEngineContext} so systems +
+   * interaction handlers (which never touch Pixi) register + run under BOTH the
+   * PixiJS `CanvasEngine` and the forked `RenderCoreCanvasEngine`. PixiJS-only
+   * `rendering/` plugins (`BaseRenderer`) narrow this to the full
+   * {@link EngineContext} in their override — TS class methods are bivariant, so
+   * a renderer that reads `context.app` / `context.layers` is sound because the
+   * PixiJS engine always passes the full context to the rendering layer.
+   */
+  init(context: SharedEngineContext): void;
 }
 
 /**
@@ -28,14 +37,23 @@ export interface TextEditingShim {
   destroy(): void;
 }
 
-export interface EngineContext {
-  app: Application;
+/**
+ * The render-AGNOSTIC slice of the engine context — every field a system or
+ * interaction handler reads. Deliberately Pixi-FREE: hit-testing goes through
+ * the engine `spatialIndex`, presence/state/keyboard/dirty are all backend-
+ * neutral. Both the PixiJS `EngineContext` (which extends it with the Pixi
+ * `app` + display-list `layers`) AND the forked `RenderCoreCanvasEngine`'s
+ * context satisfy this, so the SAME systems + handlers register + run verbatim
+ * under either renderer.
+ *
+ * Systems (`EngineSystem.init`) and interaction handlers (`InputHandler.init`)
+ * are typed against THIS, not `EngineContext`. The PixiJS-only `rendering/`
+ * layer (`BaseRenderer.init`) is typed against the full `EngineContext` because
+ * its plugins build Pixi display objects off `app` / `layers` — the fork omits
+ * that layer entirely (render-core paints from the delta + chrome + presence).
+ */
+export interface SharedEngineContext {
   canvas: HTMLCanvasElement;
-  layers: {
-    background: Container;
-    content: Container;
-    ui: Container;
-  };
   state: CanvasStateProvider;
   presence: PresenceProvider;
   keyboard: KeyboardEmitter;
@@ -67,4 +85,20 @@ export interface EngineContext {
    * change triggers `dirtyTracker.markAll()` so dependent work re-runs.
    */
   lodFlags: LodFlags;
+}
+
+/**
+ * The full PixiJS engine context — the render-agnostic shared fields plus the
+ * Pixi `Application` + the three display-list `layers`. Only the PixiJS
+ * `CanvasEngine` builds this; only the `rendering/` layer + the two Pixi-coupled
+ * plugins (`ViewportManager` via `layers.content`, `EyedropperHandler` via
+ * `app.renderer.extract`) read the Pixi fields. Unchanged by the flip.
+ */
+export interface EngineContext extends SharedEngineContext {
+  app: Application;
+  layers: {
+    background: Container;
+    content: Container;
+    ui: Container;
+  };
 }

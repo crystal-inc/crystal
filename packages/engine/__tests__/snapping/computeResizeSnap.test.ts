@@ -226,4 +226,34 @@ describe('computeResizeSnap', () => {
     expect(result.bounds.width).toBe(101); // snapped to 201 (closer)
     expect(result.guides).toContainEqual({ axis: 'x', value: 201, sourceId: 's2' });
   });
+
+  // Completeness: the moving free edge cross-matches EVERY target key
+  // (left/right/centerX), not just the same-named one. Pins the 1×3 fan-out.
+  it('right edge snaps to sibling centerX (cross-match)', () => {
+    // moving.right = 200; sibling centerX = 198 → delta 2, snap right→198.
+    const resizedBounds = { x: 100, y: 50, width: 100, height: 80 };
+    const freeEdges = getFreeEdges('e', false);
+    const targets: SnapTarget[] = [
+      { id: 's1', bounds: { x: 148, y: 0, width: 100, height: 50 } },
+    ];
+
+    const result = computeResizeSnap(resizedBounds, freeEdges, targets, threshold);
+
+    expect(result.bounds.width).toBe(98); // right snapped to 198
+    expect(result.guides).toContainEqual({ axis: 'x', value: 198, sourceId: 's1' });
+  });
+
+  it('bottom edge snaps to sibling centerY (cross-match)', () => {
+    // moving.bottom = 150; sibling centerY = 148 → delta 2, snap bottom→148.
+    const resizedBounds = { x: 50, y: 50, width: 80, height: 100 };
+    const freeEdges = getFreeEdges('s', false);
+    const targets: SnapTarget[] = [
+      { id: 's1', bounds: { x: 200, y: 98, width: 50, height: 100 } },
+    ];
+
+    const result = computeResizeSnap(resizedBounds, freeEdges, targets, threshold);
+
+    expect(result.bounds.height).toBe(98); // bottom snapped to 148
+    expect(result.guides).toContainEqual({ axis: 'y', value: 148, sourceId: 's1' });
+  });
 });

@@ -1,0 +1,56 @@
+// Test/image-comparison helpers. Always public so the golden integration tests
+// can reach it as `render_core::testing::assert_image_close`. Only depends on
+// skia-safe (always present), so it compiles in every build configuration.
+pub mod testing;
+
+// Binary delta-boundary layout (TS writer ↔ Rust reader), generated from
+// schema/delta-v2.json. See scripts/generate-delta-layout.ts.
+pub mod delta;
+
+// Rust scene mirror: flat shape pool + delta apply (reader half of the
+// renderer-v2 delta boundary).
+pub mod scene;
+
+// Tile grid: bidirectional tile↔shape mapping + invalidation (the spatial core
+// of the renderer-v2 perf hypothesis — tiling + culling + cache).
+pub mod tiles;
+
+// Render loop: the timesliced frame scheduler (Full/Partial) over scheduled
+// tiles, with an injectable clock. The real Skia paint plugs in at D.5.
+pub mod render;
+
+// Text subsystem: the font registry (emscripten-safe TypefaceFontProvider path)
+// every text-layout call resolves against. Layout + the doc mirror land later.
+pub mod text;
+
+// Per-frame measurement counters (phase 8a.1): the measurement harness the
+// render loop bumps at its work sites and the export/bench reads once per frame.
+pub mod metrics;
+
+// VRAM budget (phase 8b.1): the absolute GPU-memory byte ceiling, the Skia-LRU
+// backstop that enforces it, and the tile-pool sub-budget derived from it.
+pub mod budget;
+
+pub fn raster_smoke() -> Vec<u8> {
+    use skia_safe::{surfaces, Color, Paint, Rect};
+    let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
+    let canvas = surface.canvas();
+    canvas.clear(Color::WHITE);
+    let mut paint = Paint::default();
+    paint.set_color(Color::from_rgb(255, 0, 0));
+    canvas.draw_rect(Rect::from_xywh(8.0, 8.0, 48.0, 48.0), &paint);
+    let image = surface.image_snapshot();
+    let data = image
+        .encode(None, skia_safe::EncodedImageFormat::PNG, None)
+        .expect("png");
+    data.as_bytes().to_vec()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn raster_smoke_produces_png() {
+        let png = super::raster_smoke();
+        assert_eq!(&png[1..4], b"PNG");
+    }
+}

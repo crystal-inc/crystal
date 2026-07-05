@@ -8,7 +8,7 @@ export const FillSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('image'), assetId: z.string() }),
 ])
 
-/** A solid border. Vendor-neutral: CSS borders + inside-aligned strokes both map here. */
+/** A solid border. Vendor-neutral: CSS borders and inside-aligned strokes both map here. */
 export const StrokeSchema = z.object({ color: ColorSchema, weight: z.number().nonnegative() })
 
 /** A drop/inner shadow (CSS `box-shadow`). Blur radius + spread in px; offset in px. */

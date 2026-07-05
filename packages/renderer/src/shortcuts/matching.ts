@@ -54,6 +54,19 @@ export function matchShortcutKey(e: KeyboardEvent, candidates: string[]): string
 }
 
 /**
+ * True when the event is the press OR release of a modifier KEY itself
+ * (Shift / Alt / Meta / Control), keyed on the physical key — NOT on the held
+ * modifier state. Needed for live mid-gesture recompute: on a Shift/Alt KEYUP
+ * the corresponding `e.shiftKey`/`e.altKey` flag is already `false`, so a
+ * held-state check (`isKey(e, 'shift')`) misses the release. Matching `e.key`
+ * catches both edges so a gesture can recompute the instant the modifier
+ * changes, without the pointer moving (the snap-without-moving behavior).
+ */
+export function isModifierKeyEvent(e: KeyboardEvent): boolean {
+  return e.key === 'Shift' || e.key === 'Alt' || e.key === 'Meta' || e.key === 'Control';
+}
+
+/**
  * Unified key/modifier check — true if the event matches any of the given names.
  *
  * Accepts two kinds of names:

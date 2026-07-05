@@ -1,0 +1,958 @@
+//! Unit tests for the text layout / paint / read-back subsystem.
+
+use super::*;
+use super::style::span_to_text_style;
+use crate::scene::paint_data::{
+    AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase,
+    TextDecoration, TextTruncation,
+};
+use crate::text::doc::{TextData, TextParagraph, TextSpan};
+use crate::text::fonts::FontStore;
+
+    fn span(text: &str, alias: &str, size: f32, color: u32) -> TextSpan {
+        TextSpan {
+            font_id: 0,
+            font_alias: alias.to_string(),
+            pm_start: 0,
+            text: text.to_string(),
+            font_size: size,
+            font_weight: 400,
+            color,
+            letter_spacing: 0.0,
+            letter_spacing_unit: LetterSpacingUnit::default(),
+            line_height: 0.0,
+            line_height_unit: LineHeightUnit::default(),
+            italic: false,
+            text_case: TextCase::default(),
+            decoration: TextDecoration::default(),
+            decoration_style: 0,
+            decoration_color: 0,
+            decoration_thickness: 0.0,
+            decoration_offset: 0.0,
+        }
+    }
+
+    fn paragraph(spans: Vec<TextSpan>) -> TextParagraph {
+        TextParagraph {
+            align: TextAlign::default(),
+            list_style: ListStyle::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans,
+        }
+    }
+
+    #[test]
+    fn effective_layout_box_uses_modifier_width_when_active() {
+        // No active modifier → the committed box is used verbatim (fixed mode).
+        assert_eq!(
+            effective_layout_box(AutoResize::Fixed, (200.0, 80.0), None),
+            (200.0, 80.0),
+        );
+        // Active resize modifier → its live width/height win over the committed box.
+        assert_eq!(
+            effective_layout_box(AutoResize::Fixed, (200.0, 80.0), Some((90.0, 50.0))),
+            (90.0, 50.0),
+        );
+        // Auto-width hugs content regardless of modifier (lays out unbounded), so the
+        // modifier width does NOT clamp wrapping — it only changes the box height.
+        let (w, h) = effective_layout_box(AutoResize::AutoWidth, (200.0, 80.0), Some((90.0, 50.0)));
+        assert_eq!(w, f32::MAX);
+        assert_eq!(h, 50.0);
+    }
+
+    #[test]
+    fn narrower_modifier_width_wraps_into_more_lines() {
+        // Resizing a text box NARROWER must re-wrap the paragraph into MORE lines
+        // live (the live-resize bug): the layout honors the active modifier width.
+        let fonts = FontStore::with_bundled();
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![span(
+                "The quick brown fox jumps over the lazy dog",
+                "inter-400-normal",
+                20.0,
+                0x000000FF,
+            )])],
+            ..Default::default()
+        };
+
+        // Committed (wide) box — derive the constraint with NO modifier.
+        let (cw, ch) = effective_layout_box(AutoResize::Fixed, (400.0, 100.0), None);
+        let wide = layout_text(&fonts, &text, cw, ch, 1, None);
+        let wide_lines: usize = wide.paragraphs[0].get_line_metrics().len();
+
+        // Active resize modifier shrinks the width — same node, same content.
+        let (nw, nh) = effective_layout_box(AutoResize::Fixed, (400.0, 100.0), Some((120.0, 100.0)));
+        let narrow = layout_text(&fonts, &text, nw, nh, 1, None);
+        let narrow_lines: usize = narrow.paragraphs[0].get_line_metrics().len();
+
+        assert!(
+            narrow_lines > wide_lines,
+            "narrow modifier ({nw}) should wrap into more lines than committed ({cw}): \
+             narrow={narrow_lines} wide={wide_lines}",
+        );
+    }
+
+    #[test]
+    fn list_paragraph_gets_a_prefix_and_indented_origin() {
+        let fonts = FontStore::with_bundled();
+        let mut bullet = paragraph(vec![span("First item", "inter-400-normal", 16.0, 0x000000FF)]);
+        bullet.list_style = ListStyle::Dot;
+        let text = TextData {
+            paragraphs: vec![bullet],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1, None);
+        // Body text is pushed right into the column past the gutter.
+        assert_eq!(cached.x_origins[0], 24.0);
+        let prefix = cached.prefixes[0].as_ref().expect("bullet prefix");
+        assert_eq!(prefix.glyph, "\u{2022}");
+        // Marker sits inside the gutter, left of the body text (x = 24).
+        assert!(prefix.x > 0.0 && prefix.x < cached.x_origins[0]);
+        assert!(prefix.baseline_y > 0.0);
+    }
+
+    #[test]
+    fn paragraph_spacing_adds_gap_above_later_paragraphs() {
+        let fonts = FontStore::with_bundled();
+        let mut second = paragraph(vec![span("second", "inter-400-normal", 16.0, 0x000000FF)]);
+        second.paragraph_spacing = 30.0;
+        let text = TextData {
+            paragraphs: vec![
+                paragraph(vec![span("first", "inter-400-normal", 16.0, 0x000000FF)]),
+                second,
+            ],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1, None);
+        // The second paragraph's top is its first-paragraph height PLUS the gap.
+        let first_height = cached.block_offsets[1] - 30.0;
+        assert!(first_height > 0.0);
+        assert!(cached.block_offsets[1] >= first_height + 30.0);
+    }
+
+    #[test]
+    fn upper_preserves_grapheme_count_mapping() {
+        let (t, map) = apply_text_case("aß", TextCase::Upper); // ß → "SS"
+        assert_eq!(t, "ASS");
+        assert_eq!(map, vec![0, 1, 1]); // out chars A,S,S → source idx 0,1,1
+    }
+
+    #[test]
+    fn lower_and_title_and_smallcaps_map_correctly() {
+        // Lower: identity-length mapping.
+        let (t, map) = apply_text_case("HeLLo", TextCase::Lower);
+        assert_eq!(t, "hello");
+        assert_eq!(map, vec![0, 1, 2, 3, 4]);
+
+        // Title: first letter of each whitespace word uppercased, rest lower.
+        let (t, map) = apply_text_case("hello world", TextCase::Title);
+        assert_eq!(t, "Hello World");
+        assert_eq!(map, vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+
+        // SmallCaps does NOT transform the string (it's a font feature) → identity.
+        let (t, map) = apply_text_case("abc", TextCase::SmallCaps);
+        assert_eq!(t, "abc");
+        assert_eq!(map, vec![0, 1, 2]);
+
+        // None → identity.
+        let (t, map) = apply_text_case("abc", TextCase::None);
+        assert_eq!(t, "abc");
+        assert_eq!(map, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn layout_produces_one_paragraph_per_logical_paragraph_with_stacked_offsets() {
+        let fonts = FontStore::with_bundled();
+        let text = TextData {
+            paragraphs: vec![
+                paragraph(vec![span("The quick brown fox", "inter-400-normal", 24.0, 0x000000FF)]),
+                paragraph(vec![span("jumps over", "inter-400-normal", 24.0, 0x000000FF)]),
+            ],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 7, None);
+
+        assert_eq!(cached.version, 7);
+        assert_eq!(cached.box_w, 1000.0);
+        assert_eq!(cached.paragraphs.len(), 2);
+        assert_eq!(cached.block_offsets.len(), 2);
+        // First paragraph sits at the top; the second is below it.
+        assert_eq!(cached.block_offsets[0], 0.0);
+        assert!(cached.block_offsets[1] > 0.0);
+        assert!(cached.total_height >= cached.block_offsets[1]);
+        // B.1 leaves indent + list markers untouched.
+        assert_eq!(cached.x_origins, vec![0.0, 0.0]);
+        assert!(cached.prefixes.iter().all(|p| p.is_none()));
+    }
+
+    #[test]
+    fn empty_text_lays_out_to_zero_paragraphs() {
+        let fonts = FontStore::with_bundled();
+        let cached = layout_text(&fonts, &TextData::default(), 500.0, f32::MAX, 1, None);
+        assert!(cached.paragraphs.is_empty());
+        assert_eq!(cached.total_height, 0.0);
+    }
+
+    #[test]
+    fn text_extents_returns_content_width_and_total_height() {
+        let fonts = FontStore::with_bundled();
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![span(
+                "The quick brown fox",
+                "inter-400-normal",
+                24.0,
+                0x000000FF,
+            )])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
+        let (w, h) = text_extents(&cached);
+        assert_eq!(w, cached.content_width);
+        assert_eq!(h, cached.total_height);
+        // A laid-out non-empty single line has positive extents.
+        assert!(w > 0.0);
+        assert!(h > 0.0);
+    }
+
+    #[test]
+    fn narrower_box_wraps_to_a_taller_layout() {
+        // The layout box width drives wrapping — a narrow box is taller. This
+        // is exactly why a box-width change must invalidate the cache.
+        let fonts = FontStore::with_bundled();
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![span(
+                "The quick brown fox jumps over the lazy dog",
+                "inter-400-normal",
+                24.0,
+                0x000000FF,
+            )])],
+            ..Default::default()
+        };
+        let wide = layout_text(&fonts, &text, 2000.0, f32::MAX, 1, None);
+        let narrow = layout_text(&fonts, &text, 120.0, f32::MAX, 1, None);
+        assert!(narrow.total_height > wide.total_height);
+    }
+
+    fn long_paragraph() -> TextData {
+        paragraph_text(paragraph(vec![span(
+            "The quick brown fox jumps over the lazy dog and keeps running far past the box edge",
+            "inter-400-normal",
+            18.0,
+            0x000000FF,
+        )]))
+    }
+
+    fn paragraph_text(p: TextParagraph) -> TextData {
+        TextData {
+            paragraphs: vec![p],
+            ..Default::default()
+        }
+    }
+
+    fn line_count(cached: &CachedText) -> usize {
+        cached
+            .paragraphs
+            .iter()
+            .map(|p| p.get_line_metrics().len())
+            .sum()
+    }
+
+    #[test]
+    fn ending_truncation_caps_lines_at_max_lines() {
+        let fonts = FontStore::with_bundled();
+        let mut text = long_paragraph();
+        text.truncation = TextTruncation::Ending;
+        text.max_lines = Some(2);
+        // Tall box → height never limits; the maxLines cap drives the budget.
+        let cached = layout_text(&fonts, &text, 160.0, 1000.0, 1, None);
+        assert_eq!(line_count(&cached), 2);
+    }
+
+    #[test]
+    fn ending_truncation_caps_lines_at_box_height() {
+        let fonts = FontStore::with_bundled();
+        let mut text = long_paragraph();
+        text.truncation = TextTruncation::Ending;
+        text.max_lines = None;
+        // Lay out unbounded first to learn the per-line height, then pick a box
+        // height that fits exactly 3 lines and assert the cut lands there.
+        let unbounded = layout_text(&fonts, &text, 160.0, f32::MAX, 1, None);
+        let line_h = unbounded.total_height / line_count(&unbounded) as f32;
+        assert!(line_count(&unbounded) > 3, "needs to overflow 3 lines");
+        let box_h = line_h * 3.0 + line_h * 0.5; // room for 3 lines, not 4
+        let cached = layout_text(&fonts, &text, 160.0, box_h, 1, None);
+        assert_eq!(line_count(&cached), 3);
+    }
+
+    #[test]
+    fn no_truncation_ignores_box_height() {
+        // truncation == None → box_h is irrelevant; a tiny box keeps every line.
+        let fonts = FontStore::with_bundled();
+        let text = long_paragraph();
+        let tall = layout_text(&fonts, &text, 160.0, f32::MAX, 1, None);
+        let tiny = layout_text(&fonts, &text, 160.0, 1.0, 1, None);
+        assert_eq!(line_count(&tall), line_count(&tiny));
+    }
+
+    #[test]
+    fn ending_truncation_budget_is_at_least_one_line() {
+        // A zero-height box would compute a 0-line budget; `.max(1)` keeps one
+        // line (with the ellipsis) rather than dropping the text entirely.
+        let fonts = FontStore::with_bundled();
+        let mut text = long_paragraph();
+        text.truncation = TextTruncation::Ending;
+        text.max_lines = None;
+        let cached = layout_text(&fonts, &text, 160.0, 0.0, 1, None);
+        assert_eq!(line_count(&cached), 1);
+    }
+
+    #[test]
+    fn fallback_chain_is_appended_to_run_families() {
+        // B.10 wiring: register a SECOND font under a fallback alias (re-using the
+        // bundled Inter bytes — we only need the chain to be NON-EMPTY, not actual
+        // CJK coverage), then assert the run's family list is [run alias, fallback
+        // alias]. This proves `span_to_text_style` appends `fonts.fallback_chain()`
+        // after the run's own family without needing a CJK/emoji font.
+        use crate::text::fonts::FontFlags;
+        let mut fonts = FontStore::with_bundled();
+        let inter = include_bytes!("../../text/text_fonts/Inter-Regular.ttf");
+        fonts.register(
+            inter,
+            "noto-fallback",
+            FontFlags {
+                is_fallback: true,
+                is_emoji: false,
+            },
+        );
+        assert!(
+            !fonts.fallback_chain().is_empty(),
+            "registering a fallback must populate the chain"
+        );
+
+        let s = span("Hello", "inter-400-normal", 16.0, 0x000000FF);
+        let style = span_to_text_style(&fonts, &s);
+        let fams = style.font_families();
+        let families: Vec<&str> = fams.iter().collect();
+        // Run's own family first, then the appended fallback alias.
+        assert_eq!(families.first(), Some(&"inter-400-normal"));
+        assert!(
+            families.contains(&"noto-fallback"),
+            "fallback alias must be appended to the family list, got {families:?}"
+        );
+    }
+
+    #[test]
+    fn empty_fallback_chain_leaves_only_the_run_family() {
+        // With the default bundled store (Inter only), the chain is empty, so the
+        // family list is just the run alias — byte-identical to pre-B.10 (this is
+        // why existing goldens don't shift: an empty-chain append is a no-op).
+        let fonts = FontStore::with_bundled();
+        assert!(fonts.fallback_chain().is_empty());
+        let s = span("Hello", "inter-400-normal", 16.0, 0x000000FF);
+        let style = span_to_text_style(&fonts, &s);
+        let fams = style.font_families();
+        let families: Vec<&str> = fams.iter().collect();
+        assert_eq!(families, vec!["inter-400-normal"]);
+    }
+
+    #[test]
+    fn emoji_alias_is_present_in_run_families_when_registered() {
+        // An emoji font registered with is_emoji + is_fallback rides the chain;
+        // the run's family list must include it so emoji graphemes can resolve.
+        use crate::text::fonts::FontFlags;
+        let mut fonts = FontStore::with_bundled();
+        let inter = include_bytes!("../../text/text_fonts/Inter-Regular.ttf");
+        fonts.register(
+            inter,
+            "emoji",
+            FontFlags {
+                is_fallback: true,
+                is_emoji: true,
+            },
+        );
+        let s = span("hi", "inter-400-normal", 16.0, 0x000000FF);
+        let style = span_to_text_style(&fonts, &s);
+        let fams = style.font_families();
+        let families: Vec<&str> = fams.iter().collect();
+        assert!(families.contains(&"emoji"), "got {families:?}");
+        // Not duplicated even though it's both is_fallback and is_emoji.
+        assert_eq!(families.iter().filter(|f| **f == "emoji").count(), 1);
+    }
+
+    #[test]
+    fn layout_does_not_panic_with_a_populated_fallback_chain() {
+        // The whole observable wiring: a populated chain must lay out cleanly.
+        use crate::text::fonts::FontFlags;
+        let mut fonts = FontStore::with_bundled();
+        let inter = include_bytes!("../../text/text_fonts/Inter-Regular.ttf");
+        fonts.register(
+            inter,
+            "noto-fallback",
+            FontFlags {
+                is_fallback: true,
+                is_emoji: false,
+            },
+        );
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![span(
+                "Hello Świat Привет",
+                "inter-400-normal",
+                24.0,
+                0x000000FF,
+            )])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1, None);
+        assert_eq!(cached.paragraphs.len(), 1);
+        assert!(cached.total_height > 0.0);
+    }
+
+    #[test]
+    fn ending_truncation_distributes_budget_across_paragraphs() {
+        // Three single-line paragraphs, budget of 2 → first two kept, third
+        // dropped from the cache.
+        let fonts = FontStore::with_bundled();
+        let mut text = TextData {
+            paragraphs: vec![
+                paragraph(vec![span("one", "inter-400-normal", 18.0, 0x000000FF)]),
+                paragraph(vec![span("two", "inter-400-normal", 18.0, 0x000000FF)]),
+                paragraph(vec![span("three", "inter-400-normal", 18.0, 0x000000FF)]),
+            ],
+            ..Default::default()
+        };
+        text.truncation = TextTruncation::Ending;
+        text.max_lines = Some(2);
+        let cached = layout_text(&fonts, &text, 400.0, 1000.0, 1, None);
+        assert_eq!(cached.paragraphs.len(), 2);
+    }
+
+    // ─────────────────────── GEOMETRY READ-BACK (C.1) ──────────────────────
+
+    /// Build a two-paragraph node where each span's `pm_start` follows PM's
+    /// position model (position 0 inside `doc`; +1 to enter each paragraph block;
+    /// text contributes `text.length`). Paragraph 1 = "Hello" (pm 1..6), close +1
+    /// (pm 6), open next +1 → "World" at pm 7..12.
+    fn two_paragraph_node() -> TextData {
+        let mut p1 = span("Hello", "inter-400-normal", 24.0, 0x000000FF);
+        p1.pm_start = 1;
+        let mut p2 = span("World", "inter-400-normal", 24.0, 0x000000FF);
+        p2.pm_start = 7;
+        TextData {
+            paragraphs: vec![paragraph(vec![p1]), paragraph(vec![p2])],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn pm_ranges_track_each_paragraphs_pm_span() {
+        let fonts = FontStore::with_bundled();
+        let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
+        assert_eq!(cached.pm_ranges.len(), 2);
+        assert_eq!(cached.pm_ranges[0].pm_start, 1);
+        assert_eq!(cached.pm_ranges[0].code_unit_len, 5);
+        assert_eq!(cached.pm_ranges[1].pm_start, 7);
+        assert_eq!(cached.pm_ranges[1].code_unit_len, 5);
+        // No textCase transform → identity mapping (no per-paragraph map).
+        assert!(cached.pm_ranges[0].source_to_painted.is_none());
+        assert!(cached.pm_ranges[1].source_to_painted.is_none());
+    }
+
+    #[test]
+    fn caret_advances_within_and_across_paragraphs() {
+        let fonts = FontStore::with_bundled();
+        let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
+        // Within paragraph 1: caret advances left-to-right.
+        let (x0, y0, h0) = caret_rect_for(&cached, 1); // before 'H'
+        let (x1, _, _) = caret_rect_for(&cached, 2); // before 'e'
+        assert!(x1 > x0, "caret should advance within a paragraph: {x0} -> {x1}");
+        assert!(h0 > 0.0, "caret height should be positive");
+        // Paragraph 2's caret sits BELOW paragraph 1 (stacked block offset).
+        let (_, y_p2, _) = caret_rect_for(&cached, 7); // before 'W'
+        assert!(y_p2 > y0, "second paragraph caret is below the first: {y0} -> {y_p2}");
+        // The second paragraph's first-char y matches its block offset region.
+        assert!(y_p2 >= cached.block_offsets[1] - 1.0);
+    }
+
+    #[test]
+    fn caret_at_paragraph_boundary_prefers_the_following_paragraph() {
+        let fonts = FontStore::with_bundled();
+        let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
+        // pm 7 is the start of paragraph 2 — the caret lands on paragraph 2's
+        // leading edge, not paragraph 1's trailing edge (different y).
+        let (_, y_p1_end, _) = caret_rect_for(&cached, 6); // end of paragraph 1
+        let (_, y_p2_start, _) = caret_rect_for(&cached, 7); // start of paragraph 2
+        assert!(y_p2_start > y_p1_end, "boundary yields to the next line");
+    }
+
+    #[test]
+    fn selection_spans_lines_across_paragraphs() {
+        let fonts = FontStore::with_bundled();
+        let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
+        // Select from inside paragraph 1 (pm 3) through inside paragraph 2 (pm 9).
+        let rects = selection_rects_for(&cached, 3, 9);
+        assert!(rects.len() >= 2, "selection touches both paragraphs: {rects:?}");
+        // Rects on different lines have different y (one per paragraph here).
+        let ys: Vec<f32> = rects.iter().map(|r| r.1).collect();
+        assert!(
+            ys.windows(2).any(|w| (w[0] - w[1]).abs() > 0.5),
+            "selection rects span more than one line: {ys:?}"
+        );
+        // Every rect has positive extent.
+        assert!(rects.iter().all(|r| r.2 > 0.0 && r.3 > 0.0));
+    }
+
+    #[test]
+    fn collapsed_selection_yields_no_rects() {
+        let fonts = FontStore::with_bundled();
+        let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
+        assert!(selection_rects_for(&cached, 4, 4).is_empty());
+    }
+
+    #[test]
+    fn point_to_pos_round_trips_against_caret_rect() {
+        let fonts = FontStore::with_bundled();
+        let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
+        // For several PM positions, the caret rect's point maps back to the pos.
+        for pm in [1u32, 2, 3, 4, 7, 8, 9] {
+            let (x, y, h) = caret_rect_for(&cached, pm);
+            // Probe slightly to the RIGHT of the caret + mid-height so we land
+            // squarely inside the following glyph's cell, not on the boundary.
+            let probe_x = x + 1.0;
+            let probe_y = y + h * 0.5;
+            let got = pm_pos_at_point(&cached, probe_x, probe_y);
+            assert_eq!(got, pm, "point round-trip for pm {pm}: got {got}");
+        }
+    }
+
+    #[test]
+    fn point_above_first_line_clamps_to_first_paragraph() {
+        let fonts = FontStore::with_bundled();
+        let cached = layout_text(&fonts, &two_paragraph_node(), 1000.0, f32::MAX, 1, None);
+        // A point well above the text resolves into paragraph 1 (pm 1..6).
+        let pos = pm_pos_at_point(&cached, 0.0, -100.0);
+        assert!((1..=6).contains(&pos), "clamped into paragraph 1: {pos}");
+    }
+
+    #[test]
+    fn caret_maps_through_upper_textcase_length_change() {
+        // 'ß' → "SS" under UPPER: source 1 code unit, painted 2. The source→painted
+        // map must let the caret land correctly past the transformed run.
+        let fonts = FontStore::with_bundled();
+        let mut s = span("aßb", "inter-400-normal", 24.0, 0x000000FF);
+        s.pm_start = 1;
+        s.text_case = TextCase::Upper;
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![s])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
+        // A length-changing transform builds the per-paragraph source→painted map.
+        let range = &cached.pm_ranges[0];
+        assert_eq!(range.code_unit_len, 3, "source is 3 code units: a ß b");
+        let map = range.source_to_painted.as_ref().expect("transform map");
+        // source offsets: 0(a) 1(ß) 2(b) 3(end) → painted: 0 1 3 4 ('A' 'SS' 'B').
+        assert_eq!(map, &vec![0, 1, 3, 4]);
+        // Caret before 'b' (source pm 3) must sit AFTER the painted "SS" (2 units).
+        let (x_before_ss, _, _) = caret_rect_for(&cached, 2); // before ß → after 'A'
+        let (x_before_b, _, _) = caret_rect_for(&cached, 3); // before b → after "SS"
+        assert!(
+            x_before_b > x_before_ss,
+            "caret advances across the 2-unit painted 'SS': {x_before_ss} -> {x_before_b}"
+        );
+    }
+
+    #[test]
+    fn snapshot_serializes_per_paragraph_lines_and_runs() {
+        let fonts = FontStore::with_bundled();
+        let text = two_paragraph_node();
+        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
+        let buf = serialize_layout_snapshot(&cached, &text);
+        // Header: version byte then line_count == 2.
+        assert_eq!(buf[0], LAYOUT_SNAPSHOT_VERSION);
+        let line_count = u32::from_le_bytes(buf[1..5].try_into().unwrap());
+        assert_eq!(line_count, 2);
+        // First line: read block_start, baseline, height, x_origin, pm_start,
+        // pm_end, run_count (offset starts after the version byte).
+        let mut off = 5usize;
+        let read_f32 = |b: &[u8], o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        let read_u32 = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        let block_start = read_f32(&buf, off);
+        let baseline = read_f32(&buf, off + 4);
+        let height = read_f32(&buf, off + 8);
+        let _x_origin = read_f32(&buf, off + 12);
+        let pm_start = read_u32(&buf, off + 16);
+        let pm_end = read_u32(&buf, off + 20);
+        let run_count = read_u32(&buf, off + 24);
+        assert_eq!(block_start, 0.0, "first paragraph at the top");
+        assert!(baseline > 0.0 && height > 0.0);
+        assert_eq!(pm_start, 1);
+        assert_eq!(pm_end, 6);
+        assert_eq!(run_count, 1);
+        off += 28;
+        // First (only) run of line 0: pm 1..6, positive width.
+        let run_pm_start = read_u32(&buf, off);
+        let run_pm_end = read_u32(&buf, off + 4);
+        let _x_offset = read_f32(&buf, off + 8);
+        let width = read_f32(&buf, off + 12);
+        assert_eq!(run_pm_start, 1);
+        assert_eq!(run_pm_end, 6);
+        assert!(width > 0.0, "run has a measured width");
+        off += 16;
+        // sourceText: "Hello" (5 bytes, pre-textCase).
+        let src_len = read_u32(&buf, off) as usize;
+        off += 4;
+        assert_eq!(src_len, 5);
+        assert_eq!(&buf[off..off + src_len], b"Hello");
+        off += src_len;
+        // step_count == source code units == 5; advances strictly increasing,
+        // run-local (relative to the run's own left edge, first ~ width of 'H').
+        let step_count = read_u32(&buf, off) as usize;
+        off += 4;
+        assert_eq!(step_count, 5);
+        let mut prev_advance = 0.0_f32;
+        for i in 0..step_count {
+            let src_cu = read_u32(&buf, off);
+            let advance = read_f32(&buf, off + 4);
+            off += 8;
+            assert_eq!(src_cu, i as u32, "step source offset is its index");
+            assert!(
+                advance > prev_advance,
+                "glyph advances increase: {prev_advance} -> {advance}"
+            );
+            prev_advance = advance;
+        }
+        // The last step's advance ≈ the run width (cumulative trailing edge).
+        assert!((prev_advance - width).abs() < 0.5);
+    }
+
+    #[test]
+    fn snapshot_advances_position_caret_mid_word() {
+        // The glyph-complete snapshot must let a caret land BETWEEN glyphs of a
+        // word — the precision the editor needs after the flip. We decode the
+        // run's advances and check the mid-word offset matches what the discrete
+        // `caret_rect_for` query reports for the same PM position (same SkParagraph
+        // layout, so they must agree within sub-pixel).
+        let fonts = FontStore::with_bundled();
+        let mut s = span("Hello", "inter-400-normal", 24.0, 0x000000FF);
+        s.pm_start = 1;
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![s])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
+        let buf = serialize_layout_snapshot(&cached, &text);
+
+        // Walk to the run's advances (header + line header + run header + source).
+        let read_f32 = |b: &[u8], o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        let read_u32 = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        let mut off = 5usize + 24 + 4; // version+count, line geom, run_count
+        off += 16; // run pm_start/pm_end/x_offset/width
+        let x_offset = read_f32(&buf, off - 8);
+        let src_len = read_u32(&buf, off) as usize;
+        off += 4 + src_len;
+        let step_count = read_u32(&buf, off) as usize;
+        off += 4;
+        let mut advances = Vec::with_capacity(step_count);
+        for _ in 0..step_count {
+            advances.push(read_f32(&buf, off + 4));
+            off += 8;
+        }
+
+        // Caret before 'l' (the 3rd char, pm 3 → run-local source offset 2): the
+        // run-local x is advances[2 - 1] (trailing edge of source unit 1, 'e').
+        // The discrete caret query for pm 3 reports the same paragraph-local x.
+        let mid_local = x_offset + advances[1];
+        let (caret_x, _, _) = caret_rect_for(&cached, 3);
+        assert!(
+            (mid_local - caret_x).abs() < 0.5,
+            "snapshot advance positions caret mid-word: {mid_local} vs query {caret_x}"
+        );
+    }
+
+    #[test]
+    fn snapshot_advances_track_multi_run_line() {
+        // Two runs on one paragraph (regular + bold). The second run's advances
+        // are RUN-LOCAL (start near 0), and the second run's x_offset accounts for
+        // the first run's width — so a caret across the run boundary is precise.
+        let fonts = FontStore::with_bundled();
+        let mut r0 = span("Hello ", "inter-400-normal", 24.0, 0x000000FF);
+        r0.pm_start = 1;
+        let mut r1 = span("World", "inter-700-normal", 24.0, 0x000000FF);
+        r1.pm_start = 7;
+        r1.font_weight = 700;
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![r0, r1])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
+        let buf = serialize_layout_snapshot(&cached, &text);
+
+        let read_f32 = |b: &[u8], o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        let read_u32 = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        // Skip version + line_count + line geom (24) → run_count.
+        let mut off = 5usize + 24;
+        let run_count = read_u32(&buf, off);
+        off += 4;
+        assert_eq!(run_count, 2);
+        // Run 0.
+        let r0_x_offset = read_f32(&buf, off + 8);
+        let r0_width = read_f32(&buf, off + 12);
+        off += 16;
+        let r0_src_len = read_u32(&buf, off) as usize;
+        off += 4 + r0_src_len;
+        let r0_steps = read_u32(&buf, off) as usize;
+        off += 4 + r0_steps * 8;
+        assert!(r0_x_offset.abs() < 0.5, "first run starts at the line left");
+        // Run 1: x_offset ≈ run 0's right edge; its advances are run-local.
+        let r1_x_offset = read_f32(&buf, off + 8);
+        off += 16;
+        let r1_src_len = read_u32(&buf, off) as usize;
+        assert_eq!(&buf[off + 4..off + 4 + r1_src_len], b"World");
+        off += 4 + r1_src_len;
+        let r1_steps = read_u32(&buf, off) as usize;
+        off += 4;
+        let first_advance = read_f32(&buf, off + 4);
+        assert!(
+            r1_x_offset >= r0_x_offset + r0_width - 0.5,
+            "second run is offset past the first: {r1_x_offset} vs {}",
+            r0_x_offset + r0_width
+        );
+        assert!(r1_steps == 5 && first_advance > 0.0, "run-local advances start near 0");
+        // Caret at the run boundary (pm 7, start of "World"): the snapshot places
+        // it at run1.x_offset, matching the discrete query.
+        let (caret_x, _, _) = caret_rect_for(&cached, 7);
+        assert!(
+            (r1_x_offset - caret_x).abs() < 1.0,
+            "run-boundary caret matches: snapshot {r1_x_offset} vs query {caret_x}"
+        );
+    }
+
+    #[test]
+    fn truncated_tail_caret_clamps_to_visible_edge() {
+        // A single-line-budget ellipsized paragraph: a caret PM pos in the HIDDEN
+        // tail must clamp to the visible trailing edge (not index past the painted
+        // glyphs → empty rect / NaN). With max_lines = 1 the wrapped text past the
+        // first visible line is ellipsized away.
+        let fonts = FontStore::with_bundled();
+        let mut s = span(
+            "The quick brown fox jumps over the lazy dog again and again",
+            "inter-400-normal",
+            24.0,
+            0x000000FF,
+        );
+        s.pm_start = 1;
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![s])],
+            truncation: TextTruncation::Ending,
+            max_lines: Some(1),
+            ..Default::default()
+        };
+        // Narrow box forces wrapping; box height irrelevant (max_lines caps it).
+        let cached = layout_text(&fonts, &text, 160.0, f32::MAX, 1, None);
+        // The paragraph was ellipsized → a painted cap is recorded.
+        let cap = cached.pm_ranges[0]
+            .painted_code_unit_len
+            .expect("ellipsized paragraph records a painted cap");
+        assert!(cap > 0, "painted cap is positive");
+
+        // A caret deep in the hidden tail (near the source end) resolves to a
+        // finite rect on the first visible line, at-or-before the visible edge.
+        let (x_edge, _, _) = caret_rect_for(&cached, cached.pm_ranges[0].pm_start + cap);
+        let tail_pos = cached.pm_ranges[0].pm_start + cached.pm_ranges[0].code_unit_len;
+        let (x_tail, y_tail, h_tail) = caret_rect_for(&cached, tail_pos);
+        assert!(x_tail.is_finite() && y_tail.is_finite() && h_tail.is_finite());
+        assert!(
+            x_tail <= x_edge + 0.5,
+            "hidden-tail caret clamps to the visible edge: tail {x_tail} <= edge {x_edge}"
+        );
+        // A selection reaching into the hidden tail still yields finite rects.
+        let rects = selection_rects_for(&cached, cached.pm_ranges[0].pm_start, tail_pos);
+        assert!(!rects.is_empty(), "selection into the tail still bands the visible text");
+        assert!(rects.iter().all(|r| r.0.is_finite() && r.2.is_finite()));
+    }
+
+    // ───────────── NUMERIC-FONT-ID PUSH PATH (9b.6) ─────────────
+    //
+    // The flip bug: the TS serializer writes each span's font as a NUMERIC id
+    // (`fontIdFor` → 1, 2, …), so a wire span resolves its family to the alias
+    // `{id}-{weight}-{style}` (see `apply_delta_v2::font_alias`). The font push
+    // registers Inter's bytes via `register_font(id, bytes, weight, style)`,
+    // which keys the face under the SAME alias. These tests prove a span carrying
+    // the numeric alias resolves to the REAL Inter face (not the fallback), so
+    // real document text renders as Inter once the push lands.
+
+    /// The canonical run→alias the wire span resolves to AND `register_font`
+    /// keys on — `{id}-{weight}-{style}`, kept in lockstep with the three Rust
+    /// copies + the TS `fontAlias`.
+    fn numeric_alias(id: u32, weight: u32, italic: bool) -> String {
+        format!("{id}-{weight}-{}", if italic { "italic" } else { "normal" })
+    }
+
+    #[test]
+    fn font_pushed_under_numeric_id_renders_as_real_inter() {
+        // Push Inter under the SERIALIZER's numeric id (id=7) — what the bootstrap
+        // font-push does via `register_font(7, inter_bytes, 400, normal)`. The wire
+        // span carries `font_id=7` → family alias "7-400-normal".
+        use crate::text::fonts::FontFlags;
+        let inter = include_bytes!("../../text/text_fonts/Inter-Regular.ttf");
+
+        let mut pushed = FontStore::new();
+        let alias = numeric_alias(7, 400, false);
+        assert!(
+            pushed.register(inter, &alias, FontFlags::default()),
+            "numeric-id Inter registration must decode"
+        );
+
+        // A span carrying the numeric alias (id=7) lays out with positive width:
+        // the face resolved + shaped glyphs.
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![span(
+                "The quick brown fox",
+                &alias,
+                24.0,
+                0x000000FF,
+            )])],
+            ..Default::default()
+        };
+        let cached = layout_text(&pushed, &text, 1000.0, f32::MAX, 1, None);
+        let (w, _h) = text_extents(&cached);
+        assert!(w > 0.0, "numeric-id Inter must shape glyphs");
+
+        // CROSS-CHECK: the numeric-aliased face IS Inter — its content width
+        // matches the SAME text laid out against the bundled literal-alias Inter
+        // (same bytes → same face → identical metrics). A fallback/tofu face
+        // would measure differently.
+        let bundled = FontStore::with_bundled();
+        let bundled_text = TextData {
+            paragraphs: vec![paragraph(vec![span(
+                "The quick brown fox",
+                "inter-400-normal",
+                24.0,
+                0x000000FF,
+            )])],
+            ..Default::default()
+        };
+        let bundled_cached = layout_text(&bundled, &bundled_text, 1000.0, f32::MAX, 1, None);
+        let (bw, _bh) = text_extents(&bundled_cached);
+        assert!(
+            (w - bw).abs() < 0.5,
+            "numeric-id face must be Inter (width {w} vs bundled Inter {bw})"
+        );
+    }
+
+    #[test]
+    fn span_weight_and_style_select_the_matching_numeric_face() {
+        // Each (weight, style) slot pushes under its own numeric alias. The span's
+        // weight/style build the alias it resolves to — proving the push must use
+        // the face whose weight/style match the id's tuple (the cross-check the TS
+        // round-trip test asserts on the write side).
+        use crate::text::fonts::FontFlags;
+        let inter = include_bytes!("../../text/text_fonts/Inter-Regular.ttf");
+
+        let mut fonts = FontStore::new();
+        // The four bundled slots, registered under the numeric scheme (ids the
+        // serializer would assign to Inter's four tuples).
+        for (id, weight, italic) in [
+            (1u32, 400u32, false),
+            (2, 700, false),
+            (3, 400, true),
+            (4, 700, true),
+        ] {
+            let alias = numeric_alias(id, weight, italic);
+            assert!(fonts.register(inter, &alias, FontFlags::default()));
+            assert!(fonts.uses_family(&alias));
+        }
+
+        // A bold-italic span (id=4) resolves its own numeric alias, not another
+        // slot's — `span_to_text_style` puts the run's own family first.
+        let mut s = span("Bold italic", &numeric_alias(4, 700, true), 22.0, 0x000000FF);
+        s.font_weight = 700;
+        s.italic = true;
+        let style = span_to_text_style(&fonts, &s);
+        let fams = style.font_families();
+        let families: Vec<&str> = fams.iter().collect();
+        assert_eq!(families.first(), Some(&"4-700-italic"));
+    }
+
+    /// A text node whose glyphs overflow its box must be indexed / culled by the GLYPH
+    /// extent (`total_height`), not the box height, so the tiles BELOW the box still
+    /// include it — the fix for the "bottom half of a line ragged-cut, worse at higher
+    /// zoom" bug (the paint walk was pruning the overflow in those tiles).
+    #[test]
+    fn text_extent_height_covers_glyph_overflow() {
+        // No cached layout yet (first frame before the pre-pass) → the box height.
+        assert_eq!(text_extent_height(80.0, None), 80.0);
+        // Content SHORTER than the box → the box height (the node still owns its box).
+        assert_eq!(text_extent_height(80.0, Some(60.0)), 80.0);
+        // Content TALLER than the box (e.g. 3-4 lines in an 80px box) → the glyph
+        // extent, so the overflow tiles cover the node instead of pruning it.
+        assert_eq!(text_extent_height(80.0, Some(126.0)), 126.0);
+    }
+
+    /// P0 #2: `paint_text` must apply the text node's OWN opacity — before the
+    /// fix it ignored the parameter entirely (`paint_text_shadows`, painted
+    /// right next to it for the same node, already faded correctly, so the
+    /// bug was an inconsistency WITHIN one node, not a missing concept).
+    /// CPU-raster (no GPU/Metal needed) — draws the same cached layout at
+    /// three opacities and compares raw pixel buffers directly.
+    #[test]
+    fn paint_text_applies_node_opacity_and_hides_glyphs_at_zero() {
+        let fonts = FontStore::with_bundled();
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![span(
+                "Opacity",
+                "inter-400-normal",
+                40.0,
+                0x000000FF,
+            )])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 200.0, f32::MAX, 1, None);
+
+        const W: i32 = 64;
+        const H: i32 = 64;
+        let info = skia_safe::ImageInfo::new_n32_premul((W, H), None);
+        let row_bytes = (W * 4) as usize;
+
+        let read_back = |canvas: &skia_safe::Canvas| -> Vec<u8> {
+            let mut buf = vec![0u8; row_bytes * H as usize];
+            assert!(
+                canvas.read_pixels(&info, &mut buf, row_bytes, (0, 0)),
+                "read_pixels"
+            );
+            buf
+        };
+
+        let render_at_opacity = |opacity: f32| -> Vec<u8> {
+            let mut surface = skia_safe::surfaces::raster_n32_premul((W, H)).expect("raster surface");
+            let canvas = surface.canvas();
+            canvas.clear(skia_safe::Color::WHITE);
+            paint_text(canvas, &fonts, &cached, 4.0, 4.0, 0.0, opacity);
+            read_back(canvas)
+        };
+
+        let blank = {
+            let mut surface = skia_safe::surfaces::raster_n32_premul((W, H)).expect("raster surface");
+            surface.canvas().clear(skia_safe::Color::WHITE);
+            read_back(surface.canvas())
+        };
+
+        let opaque = render_at_opacity(1.0);
+        let faded = render_at_opacity(0.3);
+        let invisible = render_at_opacity(0.0);
+
+        assert_ne!(
+            opaque, blank,
+            "sanity check: opacity 1.0 must actually paint something"
+        );
+        assert_ne!(
+            opaque, faded,
+            "opacity 0.3 must NOT be pixel-identical to opacity 1.0 (the fade bug)"
+        );
+        assert_eq!(
+            invisible, blank,
+            "opacity 0.0 must paint nothing — identical to an untouched blank canvas"
+        );
+    }

@@ -10,7 +10,7 @@
  * so the caller can swap the drag target.
  */
 import type { Point } from '@repo/engine/geometry';
-import type { EngineContext } from '../../../core/EnginePlugin';
+import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import { duplicateAllForDrag } from './DuplicateOnDrag';
 import { DragTracker } from '../../helpers/DragTracker';
 
@@ -18,9 +18,9 @@ export class AltDragDuplicator {
   private readonly tracker = new DragTracker();
   private sourceNodeIds: string[] = [];
   private primaryId: string | null = null;
-  private readonly context: EngineContext;
+  private readonly context: SharedEngineContext;
 
-  constructor(context: EngineContext) {
+  constructor(context: SharedEngineContext) {
     this.context = context;
   }
 

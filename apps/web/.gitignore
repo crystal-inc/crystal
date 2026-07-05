@@ -23,3 +23,9 @@ dist-ssr
 *.sln
 *.sw?
 .assetpack/
+
+# Playwright (headless gesture gate) artifacts
+/test-results/
+/playwright-report/
+/blob-report/
+/.playwright/

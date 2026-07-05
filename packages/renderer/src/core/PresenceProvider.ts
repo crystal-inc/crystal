@@ -19,15 +19,19 @@ export type GestureKind =
 /** Per-node override written during a gesture. */
 export interface NodeTransformOverride {
   /**
-   * Local (parent-relative) position. Replaces node.components.transform.(x,y)
-   * when rendering — the node's parent in the SceneGraph is the reference
-   * frame. Used by `resize`/`rotate`/`corner-radius` gestures which never
-   * reparent; `drag` mutates the graph live with an ephemeral origin and
-   * does NOT write to presence.
+   * WORLD-space position of the node's top-left (NOT parent-local). This is the
+   * single source of truth for "where the node is during the gesture": chrome
+   * reads it verbatim, and each backend body renderer converts it to its own
+   * local frame (render-core: a translation delta off the committed parent;
+   * PixiJS: local within the reparented container). World-space is what keeps the
+   * override unambiguous across a `drag`'s preview-reparent (the body lives under
+   * the preview parent while the graph still says the committed one) AND
+   * multiplayer-ready (a remote peer renders the ghost from the world position
+   * directly, without the producer's local LocalScene state).
    */
   x?: number;
   y?: number;
-  /** Local dimensions. Overrides node.components.transform.(width,height). */
+  /** Local dimensions (parent-independent at scale 1). Overrides transform.(width,height). */
   width?: number;
   height?: number;
   /** Rotation in degrees (matches TransformComponent). Overrides transform.rotation. */

@@ -3,14 +3,25 @@ import { getCleanupConfig } from '../nodes/typeConfig/accessors';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 
 /**
- * Two predicates composed by OR:
- *   1. Universal correctness: `width <= 0 || height <= 0` — applies to every type.
+ * Two predicates:
+ *   1. Universal correctness: `width <= 0 || height <= 0` — applies to types
+ *      WITHOUT their own `cleanup.validate`.
  *   2. Per-type `validate` from `NodeTypeConfig.cleanup` — optional, used for
- *      content-based cleanup (text uses this for empty PM doc).
+ *      content-based cleanup (text uses this for empty PM doc). When present it
+ *      DECIDES ALONE, even for a zero-size box: such a type's box is derived
+ *      from its content (text auto-resize), and the measure is asynchronous —
+ *      a text node the user just typed into can still carry `width = 0` for a
+ *      frame or two while the extents read-back catches up. Deciding by the
+ *      transient box there deleted a NON-empty text node on a fast
+ *      type-then-Escape (the exit-editing cleanup race); content is the ground
+ *      truth, the box is an artifact of when the measure landed.
  *
  * Pure — no side effects.
  */
 export function shouldCleanupNode(node: BaseNode): boolean {
+  const validate = getCleanupConfig(node).validate;
+  if (validate) return validate(node);
+
   const { width, height } = node.components.transform;
   if (width <= 0 || height <= 0) {
     // A path with real geometry is a legitimate thin shape — a 1px rule or a
@@ -20,7 +31,7 @@ export function shouldCleanupNode(node: BaseNode): boolean {
     if ((node.components.path?.subPaths.length ?? 0) > 0) return false;
     return true;
   }
-  return getCleanupConfig(node).validate?.(node) ?? false;
+  return false;
 }
 
 /**

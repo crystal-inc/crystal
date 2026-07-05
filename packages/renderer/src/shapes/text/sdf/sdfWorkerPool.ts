@@ -1,5 +1,9 @@
 import type { SdfGenResponse } from './workerMessages';
 import type { GenerateInput, SdfWorkerHost } from './sdfWorkerHost';
+import {
+  reportFontBakeEnqueued,
+  reportFontBakeComplete,
+} from '../../../render-core/renderInstrumentation';
 
 export interface SdfWorkerPool {
   initWasm(bytes: ArrayBuffer): Promise<void>;
@@ -56,7 +60,22 @@ export function createSdfWorkerPool(workers: readonly SdfWorkerHost[]): SdfWorke
         nextIndex = (nextIndex + 1) % workers.length;
         affinity.set(input.fontKey, index);
       }
-      return workers[index]!.generate(input);
+      // DEV-tools instrumentation: surface the worker-lane queue depth + bake
+      // duration to the profiler's threads view. Cheap counter writes; the
+      // profiler pulls a snapshot, nothing is pushed per bake.
+      reportFontBakeEnqueued();
+      const startMs = performance.now();
+      const done = (): void => reportFontBakeComplete(performance.now() - startMs);
+      return workers[index]!.generate(input).then(
+        (res) => {
+          done();
+          return res;
+        },
+        (err: unknown) => {
+          done();
+          throw err;
+        },
+      );
     },
     destroy(): void {
       for (const w of workers) w.destroy();

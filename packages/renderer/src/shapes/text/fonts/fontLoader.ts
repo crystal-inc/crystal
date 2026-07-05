@@ -206,7 +206,7 @@ const CSS_BARE_BLOCK_PATTERN = /@font-face\s*\{([\s\S]*?)\}/g;
  * Parse every `@font-face` block in a CSS response. Returns one entry per
  * declared subset, each with the binary URL, the raw `unicode-range`
  * descriptor (CSS syntax — `U+0000-007F, U+0100-017F`), and a human label
- * if present in a `/* … *​/` comment above the block.
+ * if present in a CSS block comment above the block.
  *
  * Used by the multi-subset registration path to fetch Polish (latin-ext),
  * Cyrillic, etc. subsets and feed each as its own typeface to harfbuzzjs.

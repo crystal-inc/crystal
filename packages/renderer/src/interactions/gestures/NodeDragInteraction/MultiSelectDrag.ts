@@ -1,12 +1,12 @@
-import { getWorldTransform, getParentWorldOffset, type Point } from '@repo/engine/geometry';
+import { getWorldTransform, type Point } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../../types';
 
 /**
- * Tracks and moves other selected nodes during multi-selection drag.
- * Caches world-space start positions on init, applies cursor delta on move
- * via direct `updateComponent` calls (wrapped by the caller in a tracked
- * or ephemeral transact).
+ * Tracks other selected nodes during multi-selection drag.
+ * Caches each non-primary node's world-space start position on init; the
+ * owning gesture reads them via `getStartPositions()` to build per-node
+ * presence translation overrides every frame (overlay model — no graph write).
  */
 export class MultiSelectDrag {
   private startPositions = new Map<string, { x: number; y: number }>();
@@ -30,22 +30,11 @@ export class MultiSelectDrag {
   }
 
   /**
-   * Apply the current drag delta to every non-primary dragged node. Caller
-   * wraps this in either `commitEphemeral` (pointermove) or `commit(label)`
-   * (pointerup reapply) as appropriate.
+   * Non-primary dragged nodes' cached world-space start positions. The gesture
+   * reads these to build per-node presence translation overrides each frame.
    */
-  commitMove(dx: number, dy: number, state: CanvasStateProvider): void {
-    const graph = state.getGraph();
-
-    for (const [id, startWorld] of this.startPositions) {
-      const node = graph.getNode(id);
-      if (!node) continue;
-      const parentOffset = getParentWorldOffset(graph, node.parentId);
-      state.updateComponent(id, 'transform', {
-        x: startWorld.x + dx - parentOffset.x,
-        y: startWorld.y + dy - parentOffset.y,
-      });
-    }
+  getStartPositions(): ReadonlyMap<string, { x: number; y: number }> {
+    return this.startPositions;
   }
 
   /** Compute combined world-space bounds of all dragged nodes at target positions. */
@@ -88,11 +77,6 @@ export class MultiSelectDrag {
   /** All dragged node IDs (primary + others). */
   getAllDraggedIds(): string[] {
     return [this.primaryId, ...this.startPositions.keys()];
-  }
-
-  /** Non-primary dragged IDs. */
-  getOtherDraggedIds(): string[] {
-    return [...this.startPositions.keys()];
   }
 
   clear(): void {
