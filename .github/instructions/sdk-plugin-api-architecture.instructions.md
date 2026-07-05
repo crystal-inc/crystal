@@ -1,0 +1,1 @@
+../../.oneagent/rules/sdk-plugin-api-architecture.md
