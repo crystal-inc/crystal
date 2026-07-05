@@ -249,7 +249,24 @@ pub(super) fn paint_subtree(
     // pixels across the tile edge and the result is seam-free; cached tiles then
     // hold the FINAL pixels, so a static view pays zero filter work.
 
-    let blur_layers = push_layer_blurs(canvas, s, pass.blur_sigma_cap);
+    // LAYER-ALLOCATION BOUNDS: a leaf (no children) or a CLIPPING frame cannot
+    // paint outside its box + painted reach (strokes, shadows, the blur's own
+    // 3σ write extent — all folded into `painted_outset`), so the blur layer
+    // allocates shape-sized instead of scratch-sized (the measured 91×-plain
+    // cost of unbounded per-shape layers on dense fields). Open containers
+    // (children may overflow) keep the unbounded layer.
+    let blur_bounds = if !is_container || clips {
+        let reach = crate::render::effects::painted_outset(s);
+        Some(skia_safe::Rect::new(
+            -reach,
+            -reach,
+            eff.w + reach,
+            eff.h + reach,
+        ))
+    } else {
+        None
+    };
+    let blur_layers = push_layer_blurs(canvas, s, pass.blur_sigma_cap, blur_bounds);
     bump_save_layer_count(blur_layers as u32);
     crate::metrics::with_paint(|p| {
         p.blur_layers = p.blur_layers.saturating_add(blur_layers as u32)
