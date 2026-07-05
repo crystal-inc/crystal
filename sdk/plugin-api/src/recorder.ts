@@ -63,6 +63,7 @@ export function createRecorder(
     createRectangle() {
       const id = newId();
       ops.push({ kind: 'create', ref: id, nodeKind: 'rect' });
+      // CONTRACT: a host's create-apply MUST default a new rect to these same values (x:0,y:0,100x100,'Rectangle') — they are the in-closure read-your-writes baseline and are intentionally NOT emitted as set ops. A follow-on task may instead emit them as explicit set ops to make the stream self-contained.
       buffers.set(id, { x: 0, y: 0, width: 100, height: 100, name: 'Rectangle' });
       return stageHandle(id);
     },
