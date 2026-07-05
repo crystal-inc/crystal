@@ -82,7 +82,7 @@ mod reach;
 mod tests;
 
 pub use backdrop::{draw_backdrop_pass, is_backdrop_node};
-pub use blur::push_layer_blurs;
+pub use blur::{fused_leaf_blur_sigma, push_layer_blurs};
 pub use drop_shadow::draw_drop_shadows;
 pub use inner_shadow::draw_inner_shadows;
 pub use reach::{painted_outset, painted_outset_per_side};

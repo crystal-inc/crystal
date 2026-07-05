@@ -1138,14 +1138,22 @@ fn effect_cost_split() {
             let mut sec = fills_section(if i % 2 == 0 { RED } else { BLUE });
             if kind == 1 {
                 sec.extend_from_slice(&effects_section_kind(EFFECT_DROP_SHADOW, 0x00000066, (0.0, 4.0), 8.0, 0.0));
-            } else if kind == 2 {
-                sec.extend_from_slice(&effects_section_kind(EFFECT_BLUR, 0, (0.0, 0.0), 8.0, 0.0));
+            } else if kind >= 2 {
+                let radius = match kind { 3 => 4.0, 2 => 8.0, 4 => 16.0, _ => 32.0 };
+                sec.extend_from_slice(&effects_section_kind(EFFECT_BLUR, 0, (0.0, 0.0), radius, 0.0));
             }
             write_upsert(&mut buf, &core_bytes(i + 1, 0, KIND_RECT, x, y, 30.0, 30.0, mask), &sec);
         }
         buf
     };
-    for (name, kind) in [("plain", 0u8), ("dropShadow", 1u8), ("layerBlur", 2u8)] {
+    for (name, kind) in [
+        ("plain", 0u8),
+        ("dropShadow", 1u8),
+        ("layerBlur-r4", 3u8),
+        ("layerBlur-r8", 2u8),
+        ("layerBlur-r16", 4u8),
+        ("layerBlur-r32", 5u8),
+    ] {
         let Some((ctx2, screen2)) = make_metal() else { return };
         let mut state = RenderState::with_budget(ctx2, screen2, viewport, VramBudget::desktop());
         state.set_background(0x1E1E1E, 0x444444, 0);
@@ -1173,4 +1181,69 @@ fn effect_cost_split() {
         drop(state);
     }
     drop((ctx, screen));
+}
+
+/// LEAF-SOLID BLUR FUSION correctness (backlog 19). A solid-fill leaf's layer
+/// blur now rides the fill paint as a MASK blur (exact by linearity:
+/// blur(c·α) = c·blur(α)) instead of a per-shape save_layer. Pin the gaussian
+/// properties of the fused result: the interior far from edges is EXACTLY the
+/// fill color, the original edge midpoint sits at ~half coverage, and the
+/// falloff is symmetric around the edge.
+#[test]
+fn fused_leaf_blur_matches_gaussian_properties() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("fused_blur: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.set_background(0x000000, 0x444444, 0);
+
+    // One GREEN solid leaf, layer blur radius 16 (σ 8) — the fused route.
+    let mut buf = bulk_header(1);
+    let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
+    let mut sec = fills_section(0x00FF00FF);
+    sec.extend_from_slice(&effects_section_kind(EFFECT_BLUR, 0, (0.0, 0.0), 16.0, 0.0));
+    write_upsert(&mut buf, &core_bytes(1, 0, KIND_RECT, 100.0, 100.0, 100.0, 100.0, mask), &sec);
+    state.apply_deltas(&buf);
+
+    let clock = InstantClock { start: Instant::now() };
+    for _ in 0..6 {
+        state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+        state.render(1000.0, &clock);
+    }
+    let px = |state: &mut RenderState, x: i32, y: i32| -> (i32, i32, i32) {
+        let p = state.sample_pixels(x, y, 1, 1);
+        (p[0] as i32, p[1] as i32, p[2] as i32)
+    };
+
+    // Interior (center, 50px from every edge ≫ 3σ=24): the untouched fill.
+    let center = px(&mut state, 150, 150);
+    assert!(
+        center.1 >= 253 && center.0 <= 2,
+        "blurred solid interior must stay the exact fill color, got {center:?}"
+    );
+    // The original left edge (x=100) at mid-height: ~half coverage of green
+    // over black → g ≈ 128 (generous band for the analytic profile).
+    let edge = px(&mut state, 100, 150);
+    assert!(
+        (90..=165).contains(&edge.1),
+        "edge midpoint must sit near half coverage, got {edge:?}"
+    );
+    // Symmetric falloff: g(edge−d) + g(edge+d) ≈ full coverage for d inside 3σ.
+    for d in [4i32, 8, 12] {
+        let outside = px(&mut state, 100 - d, 150).1;
+        let inside = px(&mut state, 100 + d, 150).1;
+        let sum = outside + inside;
+        assert!(
+            (220..=290).contains(&sum),
+            "gaussian symmetry broken at d={d}: outside {outside} + inside {inside} = {sum}"
+        );
+    }
 }

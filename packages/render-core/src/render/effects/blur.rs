@@ -4,10 +4,57 @@
 
 use skia_safe::{canvas::SaveLayerRec, image_filters, Canvas, Paint, Rect};
 
-use crate::scene::paint_data::EffectKind;
+use crate::scene::paint_data::{EffectKind, Paint as PaintData};
 use crate::scene::shape::Shape;
 
 use super::shadow_sigma;
+
+/// LEAF-SOLID LAYER-BLUR FUSION (consumed by the paint walk). For a LEAF whose
+/// visible fills are ALL solid — no strokes, no shadow effects, exactly one
+/// visible layer blur — the blur equals a MASK blur of the silhouette times
+/// the constant fill color, EXACTLY (linearity: blur(c·α) = c·blur(α)). The
+/// walk then skips the per-shape `save_layer` (the measured ~250 ms per-layer
+/// floor on a dense 480-leaf field) and rides the σ on the fill paint as a
+/// mask filter — where the rect family hits Ganesh's analytic nine-patch,
+/// exactly like the mask-filter shadows. Shadows are excluded because a layer
+/// blur must blur the shadow too; strokes/gradients because coverage-blur ×
+/// paint is only exact for a constant color. Returns the (capped) σ when
+/// eligible; `None` keeps the save_layer route.
+pub fn fused_leaf_blur_sigma(shape: &Shape, is_container: bool, sigma_cap: f32) -> Option<f32> {
+    if is_container {
+        return None;
+    }
+    let mut blur_radius: Option<f32> = None;
+    for e in shape.effects.iter().filter(|e| e.visible) {
+        match e.kind {
+            EffectKind::Blur if e.radius > 0.0 => {
+                if blur_radius.is_some() {
+                    return None; // stacked blurs — keep the layered route
+                }
+                blur_radius = Some(e.radius);
+            }
+            EffectKind::Blur => {}
+            // A layer blur must blur shadows too — fusion can't.
+            EffectKind::DropShadow | EffectKind::InnerShadow => return None,
+            EffectKind::BackgroundBlur => {}
+        }
+    }
+    let radius = blur_radius?;
+    if shape.strokes.iter().any(|st| st.visible && st.width > 0.0) {
+        return None;
+    }
+    let mut any_fill = false;
+    for f in shape.fills.iter().filter(|f| f.visible) {
+        any_fill = true;
+        if !matches!(f.paint, PaintData::Solid { .. }) {
+            return None; // gradient/image: coverage-blur × paint is not exact
+        }
+    }
+    if !any_fill {
+        return None; // nothing the mask filter could carry (e.g. text)
+    }
+    Some(shadow_sigma(radius).min(sigma_cap))
+}
 
 /// Push one `save_layer` per visible layer-blur effect of `shape` (σ =
 /// radius/2 each, array order = nested order — PixiJS applies its filter list

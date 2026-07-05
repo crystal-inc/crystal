@@ -6,8 +6,8 @@
 use skia_safe::{Canvas, Matrix, Paint, Rect};
 
 use crate::render::effects::{
-    draw_drop_shadows, draw_inner_shadows, is_backdrop_node, painted_outset_per_side,
-    push_layer_blurs,
+    draw_drop_shadows, draw_inner_shadows, fused_leaf_blur_sigma, is_backdrop_node,
+    painted_outset_per_side, push_layer_blurs,
 };
 use crate::render::geometry::silhouette;
 use crate::render::images::draw_image;
@@ -255,6 +255,10 @@ pub(super) fn paint_subtree(
     // allocates shape-sized instead of scratch-sized (the measured 91×-plain
     // cost of unbounded per-shape layers on dense fields). Open containers
     // (children may overflow) keep the unbounded layer.
+    // LEAF-SOLID FUSION (see fused_leaf_blur_sigma): the common blurred-chip
+    // case skips the save_layer entirely — the σ rides the fill paint as a
+    // mask filter (exact for solid fills; analytic for the rect family).
+    let fused_blur = fused_leaf_blur_sigma(s, is_container, pass.blur_sigma_cap);
     let blur_bounds = if !is_container || clips {
         let reach = crate::render::effects::painted_outset(s);
         Some(skia_safe::Rect::new(
@@ -266,7 +270,11 @@ pub(super) fn paint_subtree(
     } else {
         None
     };
-    let blur_layers = push_layer_blurs(canvas, s, pass.blur_sigma_cap, blur_bounds);
+    let blur_layers = if fused_blur.is_some() {
+        0
+    } else {
+        push_layer_blurs(canvas, s, pass.blur_sigma_cap, blur_bounds)
+    };
     bump_save_layer_count(blur_layers as u32);
     crate::metrics::with_paint(|p| {
         p.blur_layers = p.blur_layers.saturating_add(blur_layers as u32)
@@ -393,6 +401,7 @@ pub(super) fn paint_subtree(
                 // byte-identical.
                 !pass.fast_mode,
                 pass.path_simplify_area,
+                fused_blur,
             );
             // TEXT (B.1): blit the node's already-laid-out paragraphs. The
             // EXPENSIVE layout ran ONCE in the render pre-pass and is cached by
