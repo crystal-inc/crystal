@@ -139,41 +139,31 @@ Requires the pinned toolchain (Rust + Emscripten); setup + version pins live in
 `docs/renderer-v2-toolchain.md`. Native + wasm builds use skia-safe **prebuilt** Skia
 binaries (no from-source build).
 
-## Known v1 limitations (accepted through phase 4; revisit later)
+## Known v1 limitations (accepted for v1; revisit later)
 
-The three perf caveats from the phase-3 spike are **resolved by C.8**: `paint_tile` now
-walks only `grid.ids_in(tile)` ∪ each candidate's ancestor chain (no whole-pool scan),
-a settled zoom is a `bake_scale` bump (no grid reindex), and stale-factor tile textures are
-content-invalidated by incoming deltas (no longer relying on LRU age-out alone). The C.1
-uniform-reach inflation is also resolved: `painted_outset_per_side` returns a per-side
-`[l,t,r,b]` reach (directional drop shadows inflate only where they paint), and bleed
-margins apply only to LAYER BLUR (geometric shadows are Skia path filters — they need no
-scratch margin and paint direct-to-tile). What remains:
-
-- **Instance snapshots re-bake at the EXACT settled scale (C.7 resolved); nested
-  instances aren't recursed.** A settled zoom re-bakes each referenced variant at the
-  settled `bake_scale` (the same anchor tiles bake at, floored at 1×, capped at
+- **Nested instances aren't recursed.** A settled zoom re-bakes each referenced variant
+  at the settled `bake_scale` (the same anchor tiles bake at, floored at 1×, capped at
   `MAX_SNAPSHOT_RESOLUTION` 4× and the 4096² texture cap), so a settled instance is
   exactly as sharp as the tiles around it — mid-sweep frames blit the previous snapshot
   stretched (transient softness, same as tiles). Variants referenced by fewer than
   `VARIANT_SNAPSHOT_MIN_INSTANCES` (3, counted scene-wide so the decision is
   camera-independent) skip snapshotting and paint inline. An instance whose variant
-  itself contains instances is not recursively expanded in v1.
-- **On-render-thread image decode (C.5) — resolved on the WEB path, remains on the
-  encoded fallback.** The TS shell decodes assets OFF the render thread
-  (`createImageBitmap` → `register_asset_rgba`, raw RGBA — `decodeUs` ≈ 0 in the core).
-  Only the encoded `register_asset` fallback (an older handle / a test stub / the native
-  example) still decodes in the `render()` pre-pass at first paint. Texture eviction is
-  the LRU pool's byte-budget policy — there is no separate asset-cache eviction.
-- **`backgroundBlur` IS painted (C.6 landed).** The backdrop pass (`render/effects/
-  backdrop.rs` + `blit_backdrop` in `engine/compose.rs`) is implemented as a separate
-  screen-space pass over the flat backdrop-node bucket (design:
-  `docs/renderer-v2-backdrop-pass-design.md`). It cascades ancestor `visible` (audit fix
-  B#5); ancestor `clip_content` cascading is a known follow-up — a backdrop node inside a
-  clipping ancestor frame is not clipped by it yet.
-- **Container `Normal` isolate-without-blend is unreachable (C.4 follow-up).** A container
-  with an explicit `Normal` blend should isolate its subtree into a plain layer (no blend),
-  but the wire maps a "normal" container to `pass-through` (`coreBlendMode`), so the paint
+  itself contains instances is not recursively expanded.
+- **The encoded image-decode fallback decodes on the render thread.** The web path
+  decodes assets OFF the render thread (`createImageBitmap` → `register_asset_rgba`, raw
+  RGBA — `decodeUs` ≈ 0 in the core). Only the encoded `register_asset` fallback (an
+  older handle / a test stub / the native Metal example, which has no `createImageBitmap`)
+  still decodes in the `render()` pre-pass at first paint. Texture eviction is the LRU
+  pool's byte-budget policy — there is no separate asset-cache eviction.
+- **A backdrop node isn't clipped by a clipping ancestor.** The backdrop pass
+  (`render/effects/backdrop.rs` + `blit_backdrop` in `engine/compose.rs`) paints
+  `backgroundBlur` as a separate screen-space pass over the flat backdrop-node bucket
+  (design: `docs/renderer-v2-backdrop-pass-design.md`) and cascades ancestor `visible`,
+  but not ancestor `clip_content` — a backdrop node inside a clipping ancestor frame is
+  not clipped by it yet.
+- **Container `Normal` isolate-without-blend is unreachable.** A container with an
+  explicit `Normal` blend should isolate its subtree into a plain layer (no blend), but
+  the wire maps a "normal" container to `pass-through` (`coreBlendMode`), so the paint
   walk never sees `Normal` on a container — the force-normal-isolation case is correct in
   the dispatch but currently unreachable. Surfacing it needs a wire model change (a
   separate "isolate" flag); deferred.
