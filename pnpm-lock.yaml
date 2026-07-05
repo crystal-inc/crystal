@@ -980,7 +980,7 @@ importers:
         specifier: catalog:testing
         version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(happy-dom@20.9.0)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)(tsx@4.22.3)
 
-  sdk/plugin-api:
+  sdk/uplug:
     devDependencies:
       '@repo/eslint-config':
         specifier: workspace:*

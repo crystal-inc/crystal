@@ -1,11 +1,11 @@
 ---
-name: "@uplug/plugin-api architecture"
-description: "Architecture and API docs for @uplug/plugin-api"
-globs: "sdk/plugin-api/**"
-applyTo: "sdk/plugin-api/**"
+name: "@uplug/sdk architecture"
+description: "Architecture and API docs for @uplug/sdk"
+globs: "sdk/uplug/**"
+applyTo: "sdk/uplug/**"
 ---
 
-# @uplug/plugin-api
+# @uplug/sdk
 
 An open-source SDK for building design-tool plugins that run on Figma, glaze and Penpot,
 from a single source. Maintained by the glaze team; contributions welcome.
