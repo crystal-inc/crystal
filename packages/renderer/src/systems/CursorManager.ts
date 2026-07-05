@@ -1,15 +1,15 @@
 // packages/renderer/src/systems/CursorManager.ts
-import type { EngineContext } from '../core/EnginePlugin';
+import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
 
 const CREATION_TOOLS = new Set(['frame', 'shapes', 'pen', 'text']);
 
 export class CursorManager implements EngineSystem {
   readonly name = 'cursorManager';
-  private context!: EngineContext;
+  private context!: SharedEngineContext;
   private temporaryCursor: string | null = null;
 
-  init(context: EngineContext): void {
+  init(context: SharedEngineContext): void {
     this.context = context;
   }
 

@@ -1,0 +1,404 @@
+//! Text layout pre-pass (EXPENSIVE, once per node per content/size change):
+//! builds + lays out one `SkParagraph` per logical paragraph, stroke paragraphs,
+//! truncation fit, and stacks them into the public `CachedText`.
+
+use skia_safe::{textlayout::{Paragraph, TextStyle}, Paint};
+
+use crate::render::paints::rgba_color;
+use crate::scene::paint_data::{AutoResize, StrokePosition, TextAlign, TextTruncation};
+use crate::text::doc::{TextData, TextParagraph};
+use crate::text::fonts::FontStore;
+
+use super::lists::{compute_list_item_indices, list_indent, list_prefix};
+use super::style::{build_paragraph, collect_decoration_overlays};
+use super::textcase::build_pm_range;
+use super::{CachedText, DecorationOverlay, ListPrefix, ParagraphPmRange, TextStroke};
+
+/// The constraint width to lay out at, by the node's auto-resize mode. Auto-width
+/// modes hug the content (no wrapping — break only on hard newlines) by laying
+/// out at an effectively unbounded width; fixed / auto-height modes wrap inside
+/// the box width. The pre-pass keys staleness on this EFFECTIVE width, not the
+/// raw box width, so toggling auto-width re-lays-out.
+pub fn layout_width(mode: AutoResize, box_w: f32) -> f32 {
+    match mode {
+        AutoResize::AutoWidth | AutoResize::AutoBoth => f32::MAX,
+        AutoResize::Fixed | AutoResize::AutoHeight => box_w,
+    }
+}
+
+/// The constraint `(box_w, box_h)` a text node lays out at, honoring an ACTIVE
+/// RESIZE MODIFIER box. During a resize gesture the renderer writes a per-id box
+/// override (`set_modifier_box`) every frame with the LIVE width/height — the
+/// graph isn't mutated until commit. The text layout must re-wrap to that live
+/// width so wrapping updates per frame (PixiJS parity); without this the
+/// paragraph stays wrapped to the COMMITTED width until pointerup.
+///
+/// `committed` is the node's committed `(w, h)`; `modifier_box` is the active
+/// gesture box's `(w, h)` (`None` when no resize/scale/rotate gesture is on this
+/// node). When a modifier is active its dimensions win; otherwise the committed
+/// dimensions are used. The returned width is run through `layout_width` so the
+/// auto-resize mode (auto-width hugs content) still governs wrapping — a resized
+/// auto-width box keeps laying out unbounded, a resized fixed box re-wraps to the
+/// dragged width. The height is the effective box height verbatim (drives the
+/// truncation height-fit budget + staleness key, same as the committed path).
+pub fn effective_layout_box(
+    mode: AutoResize,
+    committed: (f32, f32),
+    modifier_box: Option<(f32, f32)>,
+) -> (f32, f32) {
+    let (w, h) = modifier_box.unwrap_or(committed);
+    (layout_width(mode, w), h)
+}
+
+/// PRE-PASS (EXPENSIVE): lay out `text` at constraint width `box_w` × `box_h`,
+/// stamping `version` onto the result. Builds + lays out one `SkParagraph` per
+/// logical paragraph. Call ONLY when a node's cache is missing or stale — NEVER
+/// from `paint_text`.
+///
+/// TRUNCATION (B.8): when `text.truncation == Ending`, the layout is a TWO-PASS
+/// fit. Pass 1 lays out every paragraph unbounded (as before) to learn each
+/// paragraph's line count + height; from those we derive a NODE-LEVEL line
+/// budget = `min(max_lines, lines-that-fit-in-box_h).max(1)`. Pass 2 distributes
+/// the budget across paragraphs in order — paragraphs fully within the budget are
+/// kept as-is, the paragraph where the budget runs out is REBUILT with
+/// `set_max_lines(remaining) + set_ellipsis("…")` and re-laid-out (so the "…"
+/// lands on its last visible line), and paragraphs entirely beyond the budget are
+/// DROPPED from the cache. With `truncation == None` this reduces to the original
+/// single-pass behavior (the common case + every non-truncated node — they get
+/// `box_h` but ignore it). The truncated paragraphs are what's cached, so
+/// `paint_text` stays layout-free.
+pub fn layout_text(
+    fonts: &FontStore,
+    text: &TextData,
+    box_w: f32,
+    box_h: f32,
+    version: u64,
+    stroke: Option<TextStroke>,
+) -> CachedText {
+    // P0 #11: the per-list-run ordinal for every paragraph, computed ONCE from
+    // the full flat sequence (document order) — see `compute_list_item_indices`.
+    // Threaded into every `lay_out_paragraph` call below (pass 1, the
+    // truncation re-fit, and the stroke pass) so a marker's number always
+    // reflects its position within its OWN list run, not its nesting level.
+    let item_indices = compute_list_item_indices(&text.paragraphs);
+
+    // PASS 1 — lay out every paragraph at its full (unbudgeted) line count.
+    let mut laid = Vec::with_capacity(text.paragraphs.len());
+    for (pi, para) in text.paragraphs.iter().enumerate() {
+        laid.push(lay_out_paragraph(fonts, para, pi, box_w, None, None, item_indices[pi]));
+    }
+
+    // Compute the node-level line budget for Ending truncation, then re-fit any
+    // paragraph that straddles / overruns the budget. `None` (no truncation) skips
+    // the whole pass — the laid paragraphs from pass 1 are final.
+    if matches!(text.truncation, TextTruncation::Ending) {
+        apply_truncation(fonts, text, box_w, box_h, &item_indices, &mut laid);
+    }
+
+    let mut cached = assemble(version, box_w, box_h, laid);
+
+    // STROKE PASS (B.9, D15): build a parallel paragraph set whose runs carry a
+    // stroked foreground paint, at the SAME box width so positions match the
+    // fill paragraphs. Only the laid-out `Paragraph`s are needed — overlays /
+    // prefixes / metrics are painted with the FILL pass, so the stroke set is a
+    // pure visual underlay. The line budget that truncation produced is mirrored
+    // by capping each stroke paragraph at the matching fill paragraph's line
+    // count (so a truncated heading's stroke ends with the glyphs, not beyond).
+    if let Some(stroke) = stroke {
+        if stroke.width > 0.0 {
+            cached.stroke_paragraphs =
+                Some(build_stroke_paragraphs(fonts, text, box_w, &cached, &item_indices, stroke));
+            cached.stroke_position = stroke.position;
+        }
+    }
+
+    cached
+}
+
+/// Build the STROKE paragraph set (B.9): one laid-out `Paragraph` per FILL
+/// paragraph slot, each run's foreground swapped for a stroked `SkPaint`. Laid
+/// out at the same `box_w`, and capped at the fill paragraph's final line count
+/// (post-truncation) with an ellipsis so a truncated node's stroke matches its
+/// fill. Source paragraphs are taken in fill-cache slot order; truncation only
+/// ever DROPS trailing paragraphs, so the first `cached.paragraphs.len()` source
+/// paragraphs line up 1:1 with the cached slots.
+fn build_stroke_paragraphs(
+    fonts: &FontStore,
+    text: &TextData,
+    box_w: f32,
+    cached: &CachedText,
+    item_indices: &[u32],
+    stroke: TextStroke,
+) -> Vec<Paragraph> {
+    // Center strokes at the raw width (the stroke straddles the glyph outline).
+    // Inside/outside bake a DOUBLED band that `paint_text` masks by the fill to
+    // keep only the inner / outer half (the double-width + mask-by-fill model).
+    let stroke_w = if matches!(stroke.position, StrokePosition::Center) {
+        stroke.width
+    } else {
+        stroke.width * 2.0
+    };
+    let transform = move |base: &TextStyle| stroke_text_style(base, stroke.color, stroke_w);
+    let mut out = Vec::with_capacity(cached.paragraphs.len());
+    for (slot, fill_para) in cached.paragraphs.iter().enumerate() {
+        let Some(src) = text.paragraphs.get(slot) else {
+            break; // fill cache never has more slots than source paragraphs
+        };
+        // Match the fill paragraph's (possibly truncated) line count.
+        let max_lines = match cached.box_h {
+            _ if matches!(text.truncation, TextTruncation::Ending) => {
+                Some(fill_para.get_line_metrics().len().max(1))
+            }
+            _ => None,
+        };
+        let laid =
+            lay_out_paragraph(fonts, src, slot, box_w, max_lines, Some(&transform), item_indices[slot]);
+        out.push(laid.paragraph);
+    }
+    out
+}
+
+/// Build a stroked-foreground `TextStyle` from a fill run's `base` style: clone
+/// it (so font / size / spacing / variation axes are preserved) and replace its
+/// foreground paint with a Stroke-style `SkPaint` of exactly `width`. The caller
+/// (`build_stroke_paragraphs`) passes the position-adjusted width — raw for
+/// center, doubled for inside/outside (the doubled band is masked by the fill in
+/// `paint_text`). No blend mode here: `paint_text` does the per-position layering.
+fn stroke_text_style(base: &TextStyle, stroke_color: u32, width: f32) -> TextStyle {
+    let mut s = base.clone();
+    let mut p = Paint::default();
+    p.set_style(skia_safe::paint::Style::Stroke);
+    p.set_stroke_width(width);
+    p.set_color(rgba_color(stroke_color));
+    p.set_anti_alias(true);
+    s.set_foreground_paint(&p);
+    s
+}
+
+/// One paragraph laid out, plus the geometry `layout_text` derives from it. Kept
+/// internal — `layout_text` stacks these into the public `CachedText`.
+struct LaidParagraph {
+    paragraph: Paragraph,
+    /// Index of the source paragraph (used by decoration overlays).
+    source_index: usize,
+    x_origin: f32,
+    prefix: Option<ListPrefix>,
+    /// Inter-paragraph gap ABOVE this paragraph (0 for the first).
+    gap_above: f32,
+    /// Decoration overlays measured against THIS layout (re-measured on re-fit).
+    overlays: Vec<DecorationOverlay>,
+    /// PM range + source→painted code-unit map for the caret read-back (C.1).
+    pm_range: ParagraphPmRange,
+}
+
+/// The effective layout width of a paragraph: `box_w` minus its first-line indent
+/// (left-aligned only) and its list gutter. Both narrow the column so the body
+/// wraps inside the reduced width. Returns `(indent + gutter, available_width)`.
+fn paragraph_inset(para: &TextParagraph, box_w: f32) -> (f32, f32) {
+    let indent = if matches!(para.align, TextAlign::Left) {
+        para.paragraph_indent
+    } else {
+        0.0
+    };
+    let li = list_indent(para);
+    let avail = (box_w - indent - li).max(1.0);
+    (indent + li, avail)
+}
+
+/// Build + lay out ONE paragraph at constraint width derived from `box_w`,
+/// capping it at `max_lines` (with an ellipsis on the last visible line) when
+/// `Some`. Derives the x origin, list marker, and decoration overlays. The
+/// inter-paragraph gap-above is recorded so the stack in `assemble` can place it.
+fn lay_out_paragraph(
+    fonts: &FontStore,
+    para: &TextParagraph,
+    source_index: usize,
+    box_w: f32,
+    max_lines: Option<usize>,
+    style_transform: Option<&dyn Fn(&TextStyle) -> TextStyle>,
+    item_index: u32,
+) -> LaidParagraph {
+    let (x_origin, avail) = paragraph_inset(para, box_w);
+    let mut paragraph = build_paragraph(fonts, para, avail, max_lines, style_transform);
+    paragraph.layout(avail);
+
+    // D5: measure the self-painted offset-underline segments against THIS layout.
+    let mut overlays = Vec::new();
+    collect_decoration_overlays(&paragraph, para, source_index, &mut overlays);
+
+    // Marker geometry: gutter inline x, body first-line baseline (0.7× size).
+    let first_span = para.spans.first();
+    let body_font_size = first_span.map(|s| s.font_size).unwrap_or(16.0);
+    let body_color = first_span.map(|s| s.color).unwrap_or(0x000000FF);
+    let baseline_y = paragraph
+        .get_line_metrics_at(0)
+        .map(|m| m.baseline as f32)
+        .unwrap_or(body_font_size * 0.8);
+    let li = list_indent(para);
+    let indent = x_origin - li;
+    let prefix = list_prefix(para, item_index).map(|glyph| ListPrefix {
+        glyph,
+        x: indent + li / 3.0,
+        baseline_y,
+        font_size: body_font_size * 0.7,
+        color: body_color,
+    });
+
+    LaidParagraph {
+        paragraph,
+        source_index,
+        x_origin,
+        prefix,
+        gap_above: if source_index > 0 {
+            para.paragraph_spacing
+        } else {
+            0.0
+        },
+        overlays,
+        pm_range: build_pm_range(para),
+    }
+}
+/// Painted code-unit count of a laid-out paragraph's LAST VISIBLE LINE end (the
+/// 9b.8 truncated-tail clamp source). For an ellipsized paragraph the painted
+/// text stops on the last visible line BEFORE the source end; this returns that
+/// painted end-index (the last line metric's `end_index`, which is a UTF-16
+/// code-unit offset into the PAINTED text). `None` when the paragraph has no
+/// line metrics. The ellipsis glyph itself is appended by Skia past
+/// `end_index`, so clamping to `end_index` keeps the caret at the last REAL
+/// painted glyph's trailing edge, not inside the "…".
+fn painted_last_visible_end(paragraph: &Paragraph) -> Option<u32> {
+    paragraph
+        .get_line_metrics()
+        .last()
+        .map(|m| m.end_index as u32)
+}
+
+/// Apply Ending truncation IN PLACE on the pass-1 paragraphs. Computes the
+/// node-level line budget from the pass-1 line counts + heights, then distributes
+/// it: full paragraphs kept, the straddling paragraph re-fit with an ellipsis,
+/// the rest dropped.
+///
+/// MULTI-PARAGRAPH BEHAVIOR (documented choice): the budget is a single line
+/// count shared across the stacked paragraphs, consumed in document order — so a
+/// node with several short paragraphs ellipsizes on whichever paragraph the line
+/// budget runs out in, and later paragraphs vanish entirely. The
+/// height-fit count walks the SAME stacked heights the paint uses (each
+/// paragraph's measured height plus its gap-above), so the cut lands where the
+/// box actually overflows. Single-paragraph nodes (the common case) reduce to
+/// `set_max_lines(budget) + set_ellipsis` on the one paragraph.
+fn apply_truncation(
+    fonts: &FontStore,
+    text: &TextData,
+    box_w: f32,
+    box_h: f32,
+    item_indices: &[u32],
+    laid: &mut Vec<LaidParagraph>,
+) {
+    // Lines that fit in the fixed box height: walk the stacked paragraphs adding
+    // each line's height (+ the gap above each paragraph) until the box is full.
+    let mut lines_fit_in_height = 0usize;
+    let mut acc_h = 0.0_f32;
+    'outer: for lp in laid.iter() {
+        acc_h += lp.gap_above;
+        for m in lp.paragraph.get_line_metrics() {
+            if acc_h + m.height as f32 > box_h {
+                break 'outer;
+            }
+            acc_h += m.height as f32;
+            lines_fit_in_height += 1;
+        }
+    }
+
+    let max_lines = text.max_lines.map(|n| n as usize).unwrap_or(usize::MAX);
+    let budget = max_lines.min(lines_fit_in_height).max(1);
+
+    // Distribute the budget across paragraphs in order.
+    let mut remaining = budget;
+    let mut kept: Vec<LaidParagraph> = Vec::with_capacity(laid.len());
+    for lp in laid.drain(..) {
+        if remaining == 0 {
+            // Budget exhausted — this and every later paragraph is dropped.
+            break;
+        }
+        let line_count = lp.paragraph.get_line_metrics().len();
+        if line_count <= remaining {
+            // Fits whole — keep it and consume its lines.
+            remaining -= line_count;
+            kept.push(lp);
+        } else {
+            // The budget runs out inside this paragraph: re-fit it capped at the
+            // remaining budget with an ellipsis on the last visible line, then
+            // stop (every later paragraph is beyond the budget).
+            let para = &text.paragraphs[lp.source_index];
+            let mut refit = lay_out_paragraph(
+                fonts,
+                para,
+                lp.source_index,
+                box_w,
+                Some(remaining),
+                None,
+                item_indices[lp.source_index],
+            );
+            // 9b.8 truncated-tail clamp: the re-fit paragraph's PAINTED text ends
+            // at the last visible line; record that painted end so caret /
+            // selection queries for a PM pos in the hidden tail clamp to the
+            // visible trailing edge instead of indexing past the painted glyphs.
+            refit.pm_range.painted_code_unit_len = painted_last_visible_end(&refit.paragraph);
+            kept.push(refit);
+            break;
+        }
+    }
+    *laid = kept;
+}
+
+/// Stack the laid-out paragraphs into the public `CachedText` — compute block
+/// offsets (gap-above + measured height), the widest content, and gather the
+/// per-paragraph fields. The same for the truncated and non-truncated paths.
+fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> CachedText {
+    let mut paragraphs = Vec::with_capacity(laid.len());
+    let mut block_offsets = Vec::with_capacity(laid.len());
+    let mut x_origins = Vec::with_capacity(laid.len());
+    let mut prefixes = Vec::with_capacity(laid.len());
+    let mut pm_ranges = Vec::with_capacity(laid.len());
+    let mut decoration_overlays = Vec::new();
+    let mut block_y = 0.0_f32;
+    // Overlays carry the SOURCE paragraph index; after dropping/reordering on
+    // truncation they must point at the cache slot, so remap source → slot.
+    for (slot, mut lp) in laid.into_iter().enumerate() {
+        block_y += lp.gap_above;
+        for ov in lp.overlays.iter_mut() {
+            ov.paragraph = slot;
+        }
+        decoration_overlays.append(&mut lp.overlays);
+        x_origins.push(lp.x_origin);
+        prefixes.push(lp.prefix);
+        pm_ranges.push(lp.pm_range);
+        block_offsets.push(block_y);
+        block_y += lp.paragraph.height();
+        paragraphs.push(lp.paragraph);
+    }
+    // Widest unwrapped content across paragraphs — drives auto-width sizing and
+    // the C.2 read-back. The paragraph's own x origin (indent + list gutter)
+    // shifts the content right, so include it in the occupied width.
+    let content_width = paragraphs
+        .iter()
+        .zip(x_origins.iter())
+        .map(|(p, x)| p.max_intrinsic_width() + *x)
+        .fold(0.0_f32, f32::max);
+    CachedText {
+        version,
+        box_w,
+        box_h,
+        paragraphs,
+        // Filled by `layout_text` after assembly when the node carries a stroke.
+        stroke_paragraphs: None,
+        stroke_position: StrokePosition::Center,
+        block_offsets,
+        x_origins,
+        prefixes,
+        total_height: block_y,
+        content_width,
+        decoration_overlays,
+        pm_ranges,
+    }
+}

@@ -1,0 +1,532 @@
+import { describe, it, expect } from 'vitest';
+import type { FrameMetricsSnapshot, PaintBreakdown } from '@repo/renderer';
+import { PAINT_BREAKDOWN_ZERO } from '@repo/renderer';
+import type { TsEngineTiming } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
+import type { WorkerLaneSnapshot } from '@repo/renderer/render-core/renderInstrumentation';
+import {
+  FRAME_BUDGET_MS,
+  PASS_DESCRIPTORS,
+  TS_STAGE_DESCRIPTORS,
+  LANE_BACKED_UP_THRESHOLD,
+  passMicros,
+  computePassBreakdown,
+  computeFrameTimeStats,
+  captureSpike,
+  pushBounded,
+  serializeNdjson,
+  computeFrameBudgetSplit,
+  computeAvgBudgetSplit,
+  computeTsStageBreakdown,
+  computeCurrentFrameSummary,
+  summarizePaintBreakdown,
+  isLaneBackedUp,
+  laneReadout,
+  loafStats,
+  type ProfilerFrame,
+  type LoafEntry,
+} from '@/features/editor/devtools/profiler/profilerReducers';
+
+/** A zero-valued snapshot with the given overrides — keeps the tests terse. */
+function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
+  const zero = {
+    frameType: 0,
+    tilesPainted: 0,
+    tilesPendingRemaining: 0,
+    cacheHits: 0,
+    cacheMisses: 0,
+    tilesRerastered: 0,
+    evictions: 0,
+    saveLayers: 0,
+    effectRebakes: 0,
+    instanceRebakes: 0,
+    paintWalkNodes: 0,
+    reindexActive: 0,
+    imageDecodes: 0,
+    deltaApplyUs: 0,
+    vramResourceCount: 0,
+    vramResourceBytes: 0,
+    vramPurgeableBytes: 0,
+    vramTileEst: 0,
+    vramInstanceEst: 0,
+    vramImageEst: 0,
+    vramTextAtlasResidual: 0,
+    reindexUs: 0,
+    decodeUs: 0,
+    instanceSnapshotUs: 0,
+    textLayoutUs: 0,
+    tilePaintUs: 0,
+    blitVisibleUs: 0,
+    blitBackdropUs: 0,
+    blitChromeUs: 0,
+    flushSubmitUs: 0,
+    totalFrameUs: 0,
+    imageUploads: 0,
+    blankVisibleTiles: 0,
+    blitStretchMilli: 0,
+    snapshotVariantCount: 0,
+    effectNodeCount: 0,
+    tilesBlitted: 0,
+    staleTilesBlitted: 0,
+    ghostsPruned: 0,
+    bakeScaleMilli: 0,
+    liveScaleMilli: 0,
+    staleContentTiles: 0,
+    visibleCachedTiles: 0,
+    phantomPixels: 0,
+    phantomChecked: 0,
+    phantomUs: 0,
+    paint: { ...PAINT_BREAKDOWN_ZERO },
+  } satisfies FrameMetricsSnapshot;
+  return { ...zero, ...over };
+}
+
+/** A `PaintBreakdown` from per-field overrides, the rest zero — keeps tests terse. */
+function paint(over: Partial<PaintBreakdown> = {}): PaintBreakdown {
+  return { ...PAINT_BREAKDOWN_ZERO, ...over };
+}
+
+function frame(over: Partial<FrameMetricsSnapshot>, timestampMs = 0, deltaMs = 0): ProfilerFrame {
+  return { snapshot: snap(over), timestampMs, deltaMs };
+}
+
+/** A `TsEngineTiming` from per-stage overrides; `totalMs` defaults to the Σ. */
+function ts(over: Partial<TsEngineTiming> = {}): TsEngineTiming {
+  const serializeMs = over.serializeMs ?? 0;
+  const viewportMs = over.viewportMs ?? 0;
+  const chromeMs = over.chromeMs ?? 0;
+  const presenceMs = over.presenceMs ?? 0;
+  const backgroundMs = over.backgroundMs ?? 0;
+  const sum = serializeMs + viewportMs + chromeMs + presenceMs + backgroundMs;
+  return {
+    serializeMs,
+    viewportMs,
+    chromeMs,
+    presenceMs,
+    backgroundMs,
+    totalMs: over.totalMs ?? sum,
+  };
+}
+
+/** A frame carrying a `tsEngine` timing + an explicit `dt`. */
+function frameTs(
+  over: Partial<FrameMetricsSnapshot>,
+  tsEngine: TsEngineTiming,
+  deltaMs = 0,
+  timestampMs = 0,
+): ProfilerFrame {
+  return { snapshot: snap(over), timestampMs, deltaMs, tsEngine };
+}
+
+/** A `WorkerLaneSnapshot` from overrides (zeros elsewhere). */
+function lane(over: Partial<WorkerLaneSnapshot> = {}): WorkerLaneSnapshot {
+  return {
+    active: 0,
+    peakActive: 0,
+    completed: 0,
+    lastDurationMs: 0,
+    maxDurationMs: 0,
+    ...over,
+  };
+}
+
+describe('passMicros', () => {
+  it('reads a render-pass µs field', () => {
+    expect(passMicros(snap({ tilePaintUs: 1234 }), PASS_DESCRIPTORS.find((p) => p.label === 'tile_paint')!)).toBe(1234);
+  });
+
+  it('maps the synthetic delta_apply key to deltaApplyUs', () => {
+    const deltaPass = PASS_DESCRIPTORS.find((p) => p.label === 'delta_apply')!;
+    expect(passMicros(snap({ deltaApplyUs: 77 }), deltaPass)).toBe(77);
+  });
+});
+
+describe('computePassBreakdown', () => {
+  it('computes per-pass µs + fraction summing to 1 over a single frame', () => {
+    const s = snap({ tilePaintUs: 7000, blitVisibleUs: 2000, reindexUs: 1000 });
+    const bd = computePassBreakdown([s]);
+    expect(bd.totalMicros).toBe(10000);
+    const tile = bd.segments.find((seg) => seg.label === 'tile_paint')!;
+    const blit = bd.segments.find((seg) => seg.label === 'blit_visible')!;
+    const reindex = bd.segments.find((seg) => seg.label === 'reindex')!;
+    expect(tile.fraction).toBeCloseTo(0.7, 5);
+    expect(blit.fraction).toBeCloseTo(0.2, 5);
+    expect(reindex.fraction).toBeCloseTo(0.1, 5);
+    const sumFraction = bd.segments.reduce((a, seg) => a + seg.fraction, 0);
+    expect(sumFraction).toBeCloseTo(1, 5);
+  });
+
+  it('sums µs across multiple frames (rolling average input)', () => {
+    const bd = computePassBreakdown([snap({ tilePaintUs: 1000 }), snap({ tilePaintUs: 3000 })]);
+    const tile = bd.segments.find((seg) => seg.label === 'tile_paint')!;
+    expect(tile.micros).toBe(4000);
+    expect(bd.totalMicros).toBe(4000);
+  });
+
+  it('returns zero fractions (no NaN) for an all-zero / empty input', () => {
+    const bd = computePassBreakdown([]);
+    expect(bd.totalMicros).toBe(0);
+    expect(bd.segments.every((seg) => seg.fraction === 0)).toBe(true);
+    const bd2 = computePassBreakdown([snap()]);
+    expect(bd2.segments.every((seg) => seg.fraction === 0)).toBe(true);
+  });
+
+  it('includes delta_apply as a segment alongside the render passes', () => {
+    const bd = computePassBreakdown([snap({ tilePaintUs: 1000, deltaApplyUs: 1000 })]);
+    const delta = bd.segments.find((seg) => seg.label === 'delta_apply')!;
+    expect(delta.micros).toBe(1000);
+    expect(delta.fraction).toBeCloseTo(0.5, 5);
+  });
+});
+
+describe('computeFrameTimeStats', () => {
+  // The series is RENDER COST (Σ passes), not `totalFrameUs` (which counts the idle
+  // gap before a render-on-demand wake). A single pass stands in for the cost here.
+  it('converts render cost (Σ passes) → ms series and reports p50/p95/max', () => {
+    const frames = [
+      frame({ tilePaintUs: 10_000 }), // 10ms
+      frame({ tilePaintUs: 20_000 }), // 20ms
+      frame({ tilePaintUs: 30_000 }), // 30ms
+    ];
+    const ft = computeFrameTimeStats(frames);
+    expect(ft.frameMs).toEqual([10, 20, 30]);
+    expect(ft.stats.p50).toBeCloseTo(20, 5);
+    expect(ft.stats.max).toBe(30);
+    expect(ft.stats.min).toBe(10);
+  });
+
+  it('counts over-budget frames against the default 16.7ms budget', () => {
+    const frames = [
+      frame({ tilePaintUs: 5_000 }), // 5ms — ok
+      frame({ tilePaintUs: 16_700 }), // 16.7ms — exactly budget, NOT over
+      frame({ tilePaintUs: 33_000 }), // 33ms — over
+      frame({ tilePaintUs: 99_000 }), // 99ms — over
+    ];
+    const ft = computeFrameTimeStats(frames);
+    expect(ft.overBudgetCount).toBe(2);
+  });
+
+  it('ignores an idle-wake frame (huge totalFrameUs, zero render cost)', () => {
+    // A render-on-demand wake: 700ms wall-clock but ~0 real work → NOT over budget.
+    const frames = [frame({ totalFrameUs: 700_000 })];
+    expect(computeFrameTimeStats(frames).overBudgetCount).toBe(0);
+  });
+
+  it('respects a custom budget', () => {
+    const frames = [frame({ tilePaintUs: 9_000 }), frame({ tilePaintUs: 12_000 })];
+    expect(computeFrameTimeStats(frames, 10).overBudgetCount).toBe(1);
+  });
+
+  it('is empty-safe', () => {
+    const ft = computeFrameTimeStats([]);
+    expect(ft.frameMs).toEqual([]);
+    expect(ft.stats.count).toBe(0);
+    expect(ft.overBudgetCount).toBe(0);
+  });
+});
+
+describe('captureSpike', () => {
+  it('returns null for an on-budget frame', () => {
+    expect(captureSpike(frame({ tilePaintUs: 10_000 }, 100), 0)).toBeNull();
+  });
+
+  it('returns null for an idle-wake frame (huge totalFrameUs, ~0 render cost)', () => {
+    // A 700ms wall-clock wake that did no work must NOT be pinned as a spike.
+    expect(captureSpike(frame({ totalFrameUs: 700_000 }, 100), 0)).toBeNull();
+  });
+
+  it('captures an over-budget frame with relative seconds + dominant passes', () => {
+    const f = frame(
+      { totalFrameUs: 98_400, tilePaintUs: 70_000, blitVisibleUs: 12_000, decodeUs: 9_000, reindexUs: 5_000 },
+      12_300, // 12.3s after origin 0
+    );
+    const cap = captureSpike(f, 0);
+    expect(cap).not.toBeNull();
+    // frameMs is the RENDER COST (Σ passes = 70+12+9+5 = 96), not totalFrameUs (98.4).
+    expect(cap!.frameMs).toBeCloseTo(96.0, 3);
+    expect(cap!.relativeSeconds).toBeCloseTo(12.3, 3);
+    // Top passes sorted descending by µs.
+    expect(cap!.topPasses.map((p) => p.label)).toEqual([
+      'tile_paint',
+      'blit_visible',
+      'decode',
+      'reindex',
+    ]);
+    expect(cap!.topPasses[0]!.micros).toBe(70_000);
+  });
+
+  it('respects a custom threshold + topN', () => {
+    const f = frame({ totalFrameUs: 25_000, tilePaintUs: 10_000, blitVisibleUs: 8_000, flushSubmitUs: 5_000 });
+    // Below 30ms threshold → null.
+    expect(captureSpike(f, 0, 30)).toBeNull();
+    // Above 20ms threshold, topN = 2 → only the two biggest passes.
+    const cap = captureSpike(f, 0, 20, 2);
+    expect(cap!.topPasses).toHaveLength(2);
+    expect(cap!.topPasses.map((p) => p.label)).toEqual(['tile_paint', 'blit_visible']);
+  });
+
+  it('clamps relativeSeconds to 0 for a frame before the origin', () => {
+    const cap = captureSpike(frame({ tilePaintUs: 50_000 }, 5), 100);
+    expect(cap!.relativeSeconds).toBe(0);
+  });
+});
+
+describe('pushBounded', () => {
+  it('appends below the cap with no drop', () => {
+    const r = pushBounded([1, 2], 3, 5);
+    expect(r.buffer).toEqual([1, 2, 3]);
+    expect(r.dropped).toBe(0);
+  });
+
+  it('drops the oldest at the cap', () => {
+    const r = pushBounded([1, 2, 3], 4, 3);
+    expect(r.buffer).toEqual([2, 3, 4]);
+    expect(r.dropped).toBe(1);
+  });
+
+  it('treats a zero/negative cap as drop-everything', () => {
+    const r = pushBounded([1, 2], 3, 0);
+    expect(r.buffer).toEqual([]);
+    expect(r.dropped).toBe(1);
+  });
+});
+
+describe('serializeNdjson', () => {
+  it('emits one JSON object per line with flat t/dt + snapshot fields', () => {
+    const frames = [
+      frame({ totalFrameUs: 10_000, tilePaintUs: 5_000 }, 100, 16),
+      frame({ totalFrameUs: 20_000, tilePaintUs: 9_000 }, 116, 17),
+    ];
+    const ndjson = serializeNdjson(frames);
+    const lines = ndjson.split('\n');
+    expect(lines).toHaveLength(2);
+    const first = JSON.parse(lines[0]!);
+    expect(first.t).toBe(100);
+    expect(first.dt).toBe(16);
+    expect(first.totalFrameUs).toBe(10_000);
+    expect(first.tilePaintUs).toBe(5_000);
+    const second = JSON.parse(lines[1]!);
+    expect(second.t).toBe(116);
+    expect(second.totalFrameUs).toBe(20_000);
+  });
+
+  it('is empty-safe', () => {
+    expect(serializeNdjson([])).toBe('');
+  });
+
+  it('each line round-trips through JSON.parse', () => {
+    const ndjson = serializeNdjson([frame({ totalFrameUs: 12_345 }, 1, 2)]);
+    for (const line of ndjson.split('\n')) {
+      expect(() => JSON.parse(line)).not.toThrow();
+    }
+  });
+});
+
+describe('PASS_DESCRIPTORS', () => {
+  it('covers all 11 passes (9 render + phantom probe + delta_apply)', () => {
+    // effect_bake dropped with the per-leaf snapshot pre-pass (audit BLOK 4 / P4
+    // — effects bake INTO tiles, so their cost lives inside tile_paint).
+    expect(PASS_DESCRIPTORS).toHaveLength(11);
+  });
+
+  it('exposes the budget constant', () => {
+    expect(FRAME_BUDGET_MS).toBeCloseTo(16.7, 5);
+  });
+});
+
+describe('computeFrameBudgetSplit', () => {
+  it('splits dt into wasm + ts + gap, all summing back to dt', () => {
+    // dt = 16, wasm = 10 (10_000µs), ts = 3 → gap = 3.
+    const f = frameTs({ totalFrameUs: 10_000 }, ts({ serializeMs: 2, chromeMs: 1 }), 16);
+    const split = computeFrameBudgetSplit(f);
+    expect(split.dtMs).toBe(16);
+    expect(split.wasmRenderMs).toBe(10);
+    expect(split.tsEngineMs).toBe(3);
+    expect(split.browserGapMs).toBe(3);
+    expect(split.wasmRenderMs + split.tsEngineMs + split.browserGapMs).toBeCloseTo(split.dtMs, 5);
+  });
+
+  it('clamps the browser gap at 0 when wasm + ts exceed dt (measurement slop)', () => {
+    // wasm 12ms + ts 6ms = 18ms > dt 16ms → gap clamps to 0.
+    const f = frameTs({ totalFrameUs: 12_000 }, ts({ serializeMs: 6 }), 16);
+    const split = computeFrameBudgetSplit(f);
+    expect(split.browserGapMs).toBe(0);
+  });
+
+  it('defaults ts-engine to 0 when the frame carries no tsEngine', () => {
+    const f = frame({ totalFrameUs: 5_000 }, 0, 16);
+    const split = computeFrameBudgetSplit(f);
+    expect(split.tsEngineMs).toBe(0);
+    expect(split.wasmRenderMs).toBe(5);
+    expect(split.browserGapMs).toBe(11);
+  });
+
+  it('is zero across the board for a dt-less first frame', () => {
+    const f = frameTs({ totalFrameUs: 10_000 }, ts({ serializeMs: 2 }), 0);
+    const split = computeFrameBudgetSplit(f);
+    expect(split.dtMs).toBe(0);
+    expect(split.browserGapMs).toBe(0);
+  });
+});
+
+describe('computeAvgBudgetSplit', () => {
+  it('averages each bucket across the window', () => {
+    const frames = [
+      frameTs({ totalFrameUs: 10_000 }, ts({ serializeMs: 2 }), 16), // wasm10 ts2 gap4
+      frameTs({ totalFrameUs: 20_000 }, ts({ serializeMs: 4 }), 30), // wasm20 ts4 gap6
+    ];
+    const avg = computeAvgBudgetSplit(frames);
+    expect(avg.dtMs).toBe(23);
+    expect(avg.wasmRenderMs).toBe(15);
+    expect(avg.tsEngineMs).toBe(3);
+    expect(avg.browserGapMs).toBe(5);
+  });
+
+  it('is empty-safe', () => {
+    const avg = computeAvgBudgetSplit([]);
+    expect(avg).toEqual({ dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 });
+  });
+});
+
+describe('computeTsStageBreakdown', () => {
+  it('covers the five stages', () => {
+    expect(TS_STAGE_DESCRIPTORS).toHaveLength(5);
+  });
+
+  it('computes per-stage ms + fractions summing to 1', () => {
+    const f = frameTs({}, ts({ serializeMs: 6, chromeMs: 3, presenceMs: 1 }), 16);
+    const bd = computeTsStageBreakdown([f]);
+    expect(bd.totalMs).toBe(10);
+    const serialize = bd.segments.find((s) => s.label === 'serialize')!;
+    const chrome = bd.segments.find((s) => s.label === 'chrome')!;
+    expect(serialize.fraction).toBeCloseTo(0.6, 5);
+    expect(chrome.fraction).toBeCloseTo(0.3, 5);
+    expect(bd.segments.reduce((a, s) => a + s.fraction, 0)).toBeCloseTo(1, 5);
+  });
+
+  it('sums stages across frames + is zero-safe', () => {
+    const bd = computeTsStageBreakdown([
+      frameTs({}, ts({ viewportMs: 1 }), 16),
+      frameTs({}, ts({ viewportMs: 3 }), 16),
+    ]);
+    expect(bd.segments.find((s) => s.label === 'viewport')!.ms).toBe(4);
+    const empty = computeTsStageBreakdown([]);
+    expect(empty.totalMs).toBe(0);
+    expect(empty.segments.every((s) => s.fraction === 0)).toBe(true);
+    // A frame with no tsEngine contributes zero, no NaN.
+    const noTs = computeTsStageBreakdown([frame({}, 0, 16)]);
+    expect(noTs.segments.every((s) => s.fraction === 0)).toBe(true);
+  });
+});
+
+describe('computeCurrentFrameSummary', () => {
+  it('reports dt, total render ms, ts ms, and the dominant pass', () => {
+    const f = frameTs(
+      { totalFrameUs: 22_000, tilePaintUs: 15_000, blitVisibleUs: 4_000 },
+      ts({ serializeMs: 2 }),
+      18,
+    );
+    const summary = computeCurrentFrameSummary(f);
+    expect(summary.dtMs).toBe(18);
+    expect(summary.totalFrameMs).toBe(22); // wall-clock timer
+    expect(summary.renderCostMs).toBe(19); // Σ passes (15 + 4) — the honest cost
+    expect(summary.tsEngineMs).toBe(2);
+    expect(summary.dominant.label).toBe('tile_paint');
+    expect(summary.dominant.ms).toBe(15);
+  });
+
+  it('reports a placeholder dominant pass when every pass is zero', () => {
+    const summary = computeCurrentFrameSummary(frame({ totalFrameUs: 1_000 }, 0, 16));
+    expect(summary.dominant).toEqual({ label: '—', ms: 0 });
+  });
+});
+
+describe('isLaneBackedUp / laneReadout', () => {
+  it('flags backed up at or above the threshold', () => {
+    expect(isLaneBackedUp(lane({ active: 0 }))).toBe(false);
+    expect(isLaneBackedUp(lane({ active: 1 }))).toBe(false);
+    expect(isLaneBackedUp(lane({ active: LANE_BACKED_UP_THRESHOLD }))).toBe(true);
+    expect(isLaneBackedUp(lane({ active: 5 }))).toBe(true);
+  });
+
+  it('respects a custom threshold', () => {
+    expect(isLaneBackedUp(lane({ active: 1 }), 1)).toBe(true);
+    expect(isLaneBackedUp(lane({ active: 3 }), 4)).toBe(false);
+  });
+
+  it('builds a readout with the backed-up flag', () => {
+    const ro = laneReadout('font-bake', lane({ active: 3, lastDurationMs: 12 }));
+    expect(ro.label).toBe('font-bake');
+    expect(ro.lane.lastDurationMs).toBe(12);
+    expect(ro.backedUp).toBe(true);
+  });
+});
+
+describe('loafStats (re-exported v2)', () => {
+  it('aggregates count, worst duration, and total blocking', () => {
+    const entries: LoafEntry[] = [
+      { durationMs: 60, blockingDurationMs: 10 },
+      { durationMs: 120, blockingDurationMs: 70 },
+      { durationMs: 55, blockingDurationMs: 5 },
+    ];
+    const stats = loafStats(entries);
+    expect(stats.count).toBe(3);
+    expect(stats.maxDurationMs).toBe(120);
+    expect(stats.totalBlockingMs).toBe(85);
+  });
+
+  it('is empty-safe', () => {
+    const stats = loafStats([]);
+    expect(stats).toEqual({ count: 0, maxDurationMs: 0, totalBlockingMs: 0 });
+  });
+});
+
+describe('summarizePaintBreakdown', () => {
+  it('lists only non-zero per-kind + per-op rows, descending, with totals', () => {
+    const s = snap({
+      paint: paint({
+        rect: 3,
+        text: 5,
+        frame: 1,
+        solidFills: 4,
+        glyphRuns: 5,
+        strokes: 2,
+      }),
+    });
+    const summary = summarizePaintBreakdown([s]);
+    // Per-kind: text(5) > rect(3) > frame(1); zeros (ellipse, line, …) dropped.
+    expect(summary.kinds).toEqual([
+      { label: 'text', count: 5 },
+      { label: 'rect', count: 3 },
+      { label: 'frame', count: 1 },
+    ]);
+    // Per-op: glyph_runs(5) > solid_fills(4) > strokes(2); zeros dropped.
+    expect(summary.ops).toEqual([
+      { label: 'glyph_runs', count: 5 },
+      { label: 'solid_fills', count: 4 },
+      { label: 'strokes', count: 2 },
+    ]);
+    expect(summary.totalShapes).toBe(9); // 3 + 5 + 1
+    expect(summary.totalOps).toBe(11); // 4 + 5 + 2
+  });
+
+  it('sums the paint blocks across a window of frames', () => {
+    const a = snap({ paint: paint({ rect: 2, solidFills: 2 }) });
+    const b = snap({ paint: paint({ rect: 3, ellipse: 1, solidFills: 4 }) });
+    const summary = summarizePaintBreakdown([a, b]);
+    expect(summary.kinds).toEqual([
+      { label: 'rect', count: 5 },
+      { label: 'ellipse', count: 1 },
+    ]);
+    expect(summary.ops).toEqual([{ label: 'solid_fills', count: 6 }]);
+    expect(summary.totalShapes).toBe(6);
+    expect(summary.totalOps).toBe(6);
+  });
+
+  it('returns empty rows + zero totals for an all-zero paint block', () => {
+    const summary = summarizePaintBreakdown([snap()]);
+    expect(summary.kinds).toEqual([]);
+    expect(summary.ops).toEqual([]);
+    expect(summary.totalShapes).toBe(0);
+    expect(summary.totalOps).toBe(0);
+  });
+});

@@ -49,6 +49,7 @@ import {
   type DocObserverHandle,
 } from '../fonts/bootstrapWebFonts';
 import { seedManyNodes } from './devSeed';
+import { installDevDebug } from './devDebug';
 
 type BootState =
   | { state: 'loading'; doc: null }
@@ -200,6 +201,8 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     // product feature — tree-shaken out of production builds.
     if (import.meta.env.DEV) {
       installDevSeed(doc);
+      // Dev-only document-read hook for the headless gesture gate (Playwright).
+      installDevDebug(doc);
     }
 
     // Note: `setCurrentDoc` is intentionally NOT called here. Publication of

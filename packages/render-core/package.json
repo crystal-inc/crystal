@@ -1,0 +1,14 @@
+{
+  "name": "@repo/render-core",
+  "version": "0.0.0",
+  "private": true,
+  "exports": {
+    "./dist/*": "./dist/*"
+  },
+  "scripts": {
+    "test": "bash scripts/test.sh",
+    "check-types": "cargo check",
+    "lint": "cargo clippy -- -D warnings",
+    "build:wasm": "bash scripts/build-wasm.sh"
+  }
+}

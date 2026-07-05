@@ -59,6 +59,7 @@ src/
 │   ├── MarqueeRenderer.ts
 │   ├── InstanceRenderer.ts     — texture-snapshot instance rendering
 │   ├── SnapRenderer.ts
+│   ├── HoverRenderer.ts        — hover outline in selectionColor (skipped for selected nodes)
 │   ├── PathEditRenderer.ts
 │   ├── PenPreviewRenderer.ts, PencilPreviewRenderer.ts
 │   ├── GradientPatternCache.ts
@@ -373,7 +374,7 @@ Non-glyph overlays go through legacy PixiJS primitives because they're cheap: te
 
 ### Layout-snapshot contract
 
-`TextShape.getLayoutSnapshot()` returns the raw `LayoutResult` (`{ layout, fragment, … }`) — same shape it returned before the cutover. Editor overlays (`TextEditOverlayRenderer`, `mapPMPosToLayout`, `screenPosToPMPos`) consume the snapshot unchanged, so caret / selection / hit-testing code never had to know the rendering pipeline changed.
+`TextShape.getLayoutSnapshot()` returns the raw `LayoutResult` (`{ layout, fragment, … }`) — same shape it returned before the cutover. Editor overlays (the DOM caret/selection in `apps/web`, via `mapPMPosToLayout` / `buildSelectionRects` / `screenPosToPMPos`) consume the snapshot unchanged, so caret / selection / hit-testing code never had to know the rendering pipeline changed.
 
 ### Helpers (unchanged across the cutover)
 
@@ -390,13 +391,13 @@ Two pure mappers translate PM positions to node-local geometry. Both take an opt
 - **COLRv1 color emoji** — not yet supported by the SDF baker; affected glyphs render with alpha coverage only.
 - **Decoration sub-marks** — only the four `textDecoration` states (`none`/`underline`/`strike`/`underline-strike`) are drawn. The richer dashed/wavy sub-marks from the engine schema are not yet rendered.
 
-## Text-edit overlay
+## Text-edit caret + selection (DOM overlay, geometry from the engine layout)
 
-`TextEditOverlayRenderer` (`src/rendering/TextEditOverlayRenderer.ts`) draws the in-canvas caret + selection rectangles while a text node is being edited. It lives on the **ui** layer, activates from the editing state (`getEditingState().nodeId`), and reads the active node's layout via duck-typed `getLayoutSnapshot()` on the `NodeSyncRenderer` shape registry — no `instanceof TextShape` coupling. The renderer is split into orchestrator + `textOverlay/{drawCaret, drawSelection, snapshotLookup}.ts`; the orchestrator owns the container hierarchy (selection layer behind, caret in front) and the blink ticker, and the helpers do the geometry.
+The in-canvas PixiJS caret/selection renderer (`TextEditOverlayRenderer`) is RETIRED. While a text node is being edited, the caret and selection rectangles are absolutely-positioned DOM elements owned by `apps/web`'s text-editor feature (`selectionDecoration.ts`) — but their GEOMETRY comes from this package's text layout, not from browser ranges: `mapPMPosToLayout` (caret), `buildSelectionRects` (selection bands, 4px marker on empty lines), and `screenPosToPMPos` (click/drag-select) are computed off the same `LayoutResult` the glyphs are painted from, so the DOM overlay can never drift from the canvas text. Blink is CSS (`step-end`, 530ms phases) with `prefers-reduced-motion` / forced-colors accommodations; the selection band uses the theme `--selection` at opacity 0.35. `CURSOR_BLINK_INTERVAL` in `config.ts` is no longer consumed.
 
-Caret behavior: 1px screen-stable vertical line, height = `fontSize × lineHeight` at the cursor, color sampled from the active text-color mark, `CURSOR_BLINK_INTERVAL` (530ms) blink that resets to "solid" on every cursor / selection change. Hidden when the selection has a range.
+## Hover outline
 
-Selection behavior: per-line rectangles built via `buildSelectionRects`, painted with the theme's `selectionColor` at alpha 0.3, with a 4px marker rect drawn on empty lines inside the range. The caret is suppressed whenever the selection is non-collapsed.
+`HoverRenderer` (ui layer) draws a 1px outline in the theme's `selectionColor` around the hovered node, skipped when the node is already in the selection.
 
 ## Config (`src/config.ts`)
 

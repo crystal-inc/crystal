@@ -1,4 +1,4 @@
-import { rgbaToCss, type Paint } from '@repo/paint';
+import { rgbaToCss, IMAGE_PAINT_PLACEHOLDER, type Paint } from '@repo/paint';
 
 export function paintToCss(paint: Paint): string {
   if (paint.type === 'solid') {
@@ -12,10 +12,10 @@ export function paintToCss(paint: Paint): string {
     const stops = paint.stops.map((s) => `${rgbaToCss(s.color)} ${s.position * 100}%`).join(', ');
     return `radial-gradient(circle at ${paint.center.x * 100}% ${paint.center.y * 100}%, ${stops})`;
   }
-  // Image paints aren't editable in the color picker — render a neutral preview
-  // swatch (the live image is painted on canvas, not in this DOM preview).
+  // Image paints aren't editable in the color picker — render the shared neutral
+  // placeholder swatch (the live image is painted on canvas, not in this DOM preview).
   if (paint.type === 'image') {
-    return rgbaToCss({ r: 0.91, g: 0.91, b: 0.91, a: 1 });
+    return rgbaToCss(IMAGE_PAINT_PLACEHOLDER);
   }
   // angular/diamond — fallback to linear preview
   const stops = paint.stops;

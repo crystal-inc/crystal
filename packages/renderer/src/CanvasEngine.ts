@@ -1,4 +1,4 @@
-import { Application, Container, GraphicsContextSystem, GlobalResourceRegistry } from 'pixi.js';
+import { Application, Container, GraphicsContextSystem, GlobalResourceRegistry, Rectangle } from 'pixi.js';
 import type { CanvasStateProvider } from './types';
 import type { EngineContext } from './core/EnginePlugin';
 import type { PresenceProvider } from './core/PresenceProvider';
@@ -33,6 +33,10 @@ export class CanvasEngine {
   private plugins = new Map<string, EnginePlugin>();
   private textEditing: TextEditingShim | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  /** Armed `(resolution: Ndppx)` query — fires on devicePixelRatio changes that
+   *  ResizeObserver misses (monitor move / browser zoom); re-armed per change. */
+  private dprQuery: MediaQueryList | null = null;
+  private dprQueryListener: (() => void) | null = null;
   /**
    * Generic render-crash recovery state. A PixiJS stage render can throw
    * mid-pass and corrupt renderer-internal pooled state, blanking the WHOLE
@@ -86,8 +90,12 @@ export class CanvasEngine {
     // re-render here, the browser would paint a blank canvas for one frame and
     // the next rAF wouldn't catch up until the following frame, producing a
     // visible flicker on every resize event during a continuous drag.
-    this.resizeObserver = new ResizeObserver(() => {
+    const applyDensity = (): void => {
       if (!this.app || !this.container || this.destroyed) return;
+      // Track the LIVE display density — a monitor move / browser-zoom step
+      // changes devicePixelRatio without a CSS resize, and a stale resolution
+      // upscales the whole frame (uniform blur on every node kind).
+      this.app.renderer.resolution = window.devicePixelRatio ?? 1;
       this.app.renderer.resize(this.container.clientWidth, this.container.clientHeight);
       // Resizing clears the backing store — paint synchronously THIS iteration
       // to avoid a one-frame blank flicker. poll() inside renderFrame picks up
@@ -99,8 +107,27 @@ export class CanvasEngine {
       // follow-up work the resize queued (e.g. a markAll fired during render)
       // so the loop doesn't stay asleep with pending state.
       this.wake();
-    });
+    };
+    this.resizeObserver = new ResizeObserver(applyDensity);
     this.resizeObserver.observe(container);
+    // ResizeObserver misses a pure-density change (CSS size unchanged) — watch
+    // the dpr via a resolution media query, re-armed per change (the query
+    // string encodes the CURRENT dpr). Mirrors RenderCoreCanvasEngine.
+    const armDprWatch = (): void => {
+      if (typeof window.matchMedia !== 'function') return;
+      if (this.dprQuery && this.dprQueryListener) {
+        this.dprQuery.removeEventListener('change', this.dprQueryListener);
+      }
+      const listener = (): void => {
+        if (this.destroyed) return;
+        applyDensity();
+        armDprWatch();
+      };
+      this.dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      this.dprQueryListener = listener;
+      this.dprQuery.addEventListener('change', listener);
+    };
+    armDprWatch();
     container.appendChild(app.canvas);
     this.app = app;
 
@@ -394,6 +421,50 @@ export class CanvasEngine {
     this.wake();
   }
 
+  /** Look up a registered plugin by name — same registry `EngineContext.getPlugin`
+   *  reads; exposed publicly for harness/diagnostic consumers that hold the
+   *  engine but not a plugin context (e.g. the SSIM harness reading live text
+   *  layouts off `nodeSync`). */
+  public getPlugin<T>(name: string): T | undefined {
+    return this.plugins.get(name) as T | undefined;
+  }
+
+  /**
+   * VERIFICATION-ONLY (Task 9c.1 shadow-SSIM harness). Force a synchronous full
+   * render of the current scene, then extract the painted stage as a tightly-
+   * packed RGBA8888 device-pixel buffer (top-left origin, row-major). Used by the
+   * dual-render parity harness to SSIM-diff the PixiJS frame against render-core's
+   * — the PixiJS reference capture. Returns `null` before `init()` completes.
+   *
+   * NOT a production path: the render-on-demand loop never calls this. It marks
+   * the scene dirty + renders inline so the extract sees the up-to-date frame
+   * (PixiJS's `extract` re-renders the target into an offscreen RT, so it does not
+   * depend on `preserveDrawingBuffer` of the on-screen canvas).
+   */
+  public captureFrame(): {
+    data: Uint8ClampedArray;
+    width: number;
+    height: number;
+  } | null {
+    if (!this.app || !this.context || this.destroyed) return null;
+    // Drain any pending state into a fresh paint so the extract is current.
+    this.dirtyTracker?.markAll();
+    this.scheduler.invalidate();
+    this.renderFrame();
+    // Extract the FULL SCREEN region (not the stage content bbox) so the buffer
+    // is the same device size as the render-core read-back. `extract.pixels`
+    // (synchronous in Pixi 8) renders the target into an offscreen RT and reads
+    // it back — independent of on-screen drawing-buffer preservation. The `frame`
+    // is in renderer CSS units; the returned buffer is device-pixel sized
+    // (frame × resolution), RGBA8888, top-left origin.
+    const screen = this.app.renderer.screen;
+    const { pixels, width, height } = this.app.renderer.extract.pixels({
+      target: this.app.stage,
+      frame: new Rectangle(0, 0, screen.width, screen.height),
+    });
+    return { data: Uint8ClampedArray.from(pixels), width, height };
+  }
+
   destroy(): void {
     this.destroyed = true;
 
@@ -421,6 +492,11 @@ export class CanvasEngine {
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
+    }
+    if (this.dprQuery && this.dprQueryListener) {
+      this.dprQuery.removeEventListener('change', this.dprQueryListener);
+      this.dprQuery = null;
+      this.dprQueryListener = null;
     }
     this.container = null;
 

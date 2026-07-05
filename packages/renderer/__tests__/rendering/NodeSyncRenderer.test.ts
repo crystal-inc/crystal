@@ -115,6 +115,34 @@ function flushAll(renderer: NodeSyncRenderer): void {
   renderer.update({ ...emptyDirty(), nodes: new Set(['__all__']) });
 }
 
+describe('NodeSyncRenderer syncTree parenting', () => {
+  it('parents a container child under the container shape even when the shape exposes no childContainer (section)', () => {
+    // Sections (unlike frames) expose NO `childContainer` getter — the bulk
+    // syncTree path must fall back to the section shape's OWN container, not
+    // the section's parent container. With the wrong fallback the child lands
+    // under the page root and its LOCAL coords are rendered as WORLD coords
+    // (the mixed-1k showcase-section child painted at (120,40) instead of
+    // (680,3580)). The incremental dirty path (`expectedParentContainer`)
+    // already had the correct fallback — this pins the bulk path to match.
+    const { renderer, graph } = mountRendererWithLocalScene();
+
+    const section = createNode('section', {
+      transform: { x: 560, y: 3540, width: 160, height: 120, rotation: 0 },
+    });
+    graph.addNode(section, null);
+    const child = makeRect('section-child');
+    graph.addNode({ ...child, parentId: section.id }, section.id);
+
+    flushAll(renderer);
+
+    const sectionShape = renderer.getShape(section.id) as unknown as FakeShape;
+    const childShape = renderer.getShape(child.id) as unknown as FakeShape;
+    expect(sectionShape).toBeDefined();
+    expect(childShape).toBeDefined();
+    expect(childShape.container.parent).toBe(sectionShape.container);
+  });
+});
+
 describe('NodeSyncRenderer + LocalScene integration', () => {
   it('renders a ghost node added via localScene.addNode', () => {
     const { renderer, localScene } = mountRendererWithLocalScene();

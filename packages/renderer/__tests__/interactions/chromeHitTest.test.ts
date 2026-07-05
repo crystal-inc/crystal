@@ -1,0 +1,210 @@
+import { describe, it, expect } from 'vitest';
+import {
+  cornerHandleScreenPositions,
+  hitTestCornerHandles,
+  hitTestHandles,
+  hitTestLabel,
+  type LabelHitInfo,
+  type SelectionHitGeometry,
+} from '../../src/interactions/helpers/chromeHitTest';
+import {
+  CORNER_RADIUS_HANDLE_HIT,
+  SELECTION_HANDLE_SIZE,
+  SELECTION_ROTATE_ZONE,
+} from '../../src/config';
+import type { ViewportState } from '@repo/engine/geometry';
+
+// A simple unrotated 100×60 box at screen (10,10). Handles are the 8 named
+// screen points; corners carry their outward unit vector for the rotate arc.
+function geometry(): SelectionHitGeometry {
+  const x = 10;
+  const y = 10;
+  const w = 100;
+  const h = 60;
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const corner = (px: number, py: number) => {
+    const dx = px - cx;
+    const dy = py - cy;
+    const len = Math.sqrt(dx * dx + dy * dy) || 1;
+    return { pos: { x: px, y: py }, outX: dx / len, outY: dy / len };
+  };
+  return {
+    handles: [
+      { position: 'nw', screenX: x, screenY: y },
+      { position: 'ne', screenX: x + w, screenY: y },
+      { position: 'se', screenX: x + w, screenY: y + h },
+      { position: 'sw', screenX: x, screenY: y + h },
+    ],
+    corners: [
+      corner(x, y),
+      corner(x + w, y),
+      corner(x + w, y + h),
+      corner(x, y + h),
+    ],
+  };
+}
+
+describe('hitTestHandles', () => {
+  it('hits a handle when the point is within the handle radius', () => {
+    const hit = hitTestHandles(10, 10, geometry());
+    expect(hit).toEqual({ type: 'handle', position: 'nw' });
+  });
+
+  it('returns null when far from any handle or corner', () => {
+    const hit = hitTestHandles(60, 40, geometry());
+    expect(hit).toBeNull();
+  });
+
+  it('detects the rotation arc just outside a corner', () => {
+    // Diagonally outward from the nw corner (10,10), past the handle radius
+    // but within the rotate zone.
+    const offset = SELECTION_HANDLE_SIZE / 2 + SELECTION_ROTATE_ZONE / 2;
+    const d = offset / Math.SQRT2;
+    const hit = hitTestHandles(10 - d, 10 - d, geometry());
+    expect(hit).toEqual({ type: 'rotate' });
+  });
+
+  it('prefers a handle hit over the rotate arc', () => {
+    // Exactly on the corner → handle wins.
+    const hit = hitTestHandles(110, 10, geometry());
+    expect(hit).toEqual({ type: 'handle', position: 'ne' });
+  });
+
+  it('returns null with no handles and no corners', () => {
+    expect(hitTestHandles(0, 0, { handles: [], corners: [] })).toBeNull();
+  });
+});
+
+const identityViewport: ViewportState = { x: 0, y: 0, scale: 1 };
+
+describe('cornerHandleScreenPositions', () => {
+  it('insets each corner by its radius (no rotation, scale 1, no pan)', () => {
+    // 100×100 box at world (0,0), radius 30 on every corner. The handle insets
+    // 30 world units (= 30 screen px at scale 1) inward from each corner.
+    const handles = cornerHandleScreenPositions({
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      rotation: 0,
+      radii: [30, 30, 30, 30],
+      viewport: identityViewport,
+    });
+    expect(handles).toHaveLength(4);
+    // TL (0,0) → inset (+30,+30); BR (100,100) → inset (-30,-30); etc.
+    expect(handles[0]).toMatchObject({ cornerIndex: 0, screenX: 30, screenY: 30 });
+    expect(handles[1]).toMatchObject({ cornerIndex: 1, screenX: 70, screenY: 30 });
+    expect(handles[2]).toMatchObject({ cornerIndex: 2, screenX: 70, screenY: 70 });
+    expect(handles[3]).toMatchObject({ cornerIndex: 3, screenX: 30, screenY: 70 });
+  });
+
+  it('floors the inset at 16 screen px for a near-zero radius', () => {
+    const handles = cornerHandleScreenPositions({
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      rotation: 0,
+      radii: [0, 0, 0, 0],
+      viewport: identityViewport,
+    });
+    // 16px floor → TL inset to (16,16).
+    expect(handles[0]).toMatchObject({ screenX: 16, screenY: 16 });
+  });
+
+  it('clamps the inset at half the smaller dimension (radius cannot exceed it)', () => {
+    // 100×40 box, radius 100 → clamped to min(w,h)/2 = 20.
+    const handles = cornerHandleScreenPositions({
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 40,
+      rotation: 0,
+      radii: [100, 100, 100, 100],
+      viewport: identityViewport,
+    });
+    // TL (0,0) inset by 20 → (20,20).
+    expect(handles[0]).toMatchObject({ screenX: 20, screenY: 20 });
+  });
+
+  it('honors the viewport pan + scale in the screen projection', () => {
+    const handles = cornerHandleScreenPositions({
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      rotation: 0,
+      radii: [30, 30, 30, 30],
+      viewport: { x: 100, y: 50, scale: 2 },
+    });
+    // Center world (50,50) → screen (50*2+100, 50*2+50) = (200,150). TL local
+    // inset point (-50+30, -50+30) = (-20,-20) world → ×2 screen = (-40,-40).
+    expect(handles[0]!.screenX).toBeCloseTo(160, 6);
+    expect(handles[0]!.screenY).toBeCloseTo(110, 6);
+  });
+});
+
+describe('hitTestCornerHandles', () => {
+  const handles = cornerHandleScreenPositions({
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 100,
+    rotation: 0,
+    radii: [30, 30, 30, 30],
+    viewport: identityViewport,
+  });
+
+  it('hits the corner whose handle is within the hit radius', () => {
+    expect(hitTestCornerHandles(30, 30, handles)).toEqual({
+      type: 'cornerRadius',
+      cornerIndex: 0,
+    });
+    expect(hitTestCornerHandles(70, 70, handles)).toEqual({
+      type: 'cornerRadius',
+      cornerIndex: 2,
+    });
+  });
+
+  it('hits at the edge of the hit radius but not beyond it', () => {
+    expect(
+      hitTestCornerHandles(30 + CORNER_RADIUS_HANDLE_HIT, 30, handles),
+    ).toEqual({ type: 'cornerRadius', cornerIndex: 0 });
+    expect(
+      hitTestCornerHandles(30 + CORNER_RADIUS_HANDLE_HIT + 1, 30, handles),
+    ).toBeNull();
+  });
+
+  it('returns null far from every handle and with no handles', () => {
+    expect(hitTestCornerHandles(50, 50, handles)).toBeNull();
+    expect(hitTestCornerHandles(0, 0, [])).toBeNull();
+  });
+});
+
+describe('hitTestLabel', () => {
+  // Label anchor is the bottom-left; rect = [anchorX, anchorX+w] × [anchorY-h, anchorY].
+  const labels: LabelHitInfo[] = [
+    { nodeId: 'a', anchorX: 10, anchorY: 20, width: 40, height: 12 },
+  ];
+
+  it('returns the node id for a point inside the label rect', () => {
+    expect(hitTestLabel(30, 15, labels)).toBe('a');
+  });
+
+  it('returns null for a point outside every label', () => {
+    expect(hitTestLabel(200, 200, labels)).toBeNull();
+  });
+
+  it('returns null for an empty label list', () => {
+    expect(hitTestLabel(30, 15, [])).toBeNull();
+  });
+
+  it('returns the FIRST containing label when rects overlap (front-to-back order)', () => {
+    const overlapping: LabelHitInfo[] = [
+      { nodeId: 'front', anchorX: 0, anchorY: 20, width: 50, height: 12 },
+      { nodeId: 'back', anchorX: 0, anchorY: 20, width: 50, height: 12 },
+    ];
+    expect(hitTestLabel(10, 15, overlapping)).toBe('front');
+  });
+});

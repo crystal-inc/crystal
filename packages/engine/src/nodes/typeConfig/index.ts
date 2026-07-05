@@ -6,6 +6,7 @@ export {
   getGeometryConfig,
   getAutoLayoutConfig,
   getAutoLayoutConfigByType,
+  shouldAlwaysPixelSnap,
   getCreationConfigByType,
   getEditingConfig,
   getEditingConfigByType,

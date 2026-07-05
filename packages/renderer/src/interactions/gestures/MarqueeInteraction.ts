@@ -9,7 +9,7 @@
  */
 import { getIntersectionArea, getNodeVisualBounds, marqueeOverlapsOutline, type Bounds, type Point } from '@repo/engine/geometry';
 import { getHitTestConfig } from '@repo/engine/nodes';
-import type { EngineContext } from '../../core/EnginePlugin';
+import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { MIN_DRAG_THRESHOLD } from '../../config';
 import type { MarqueeRenderer } from '../../rendering/MarqueeRenderer';
@@ -27,8 +27,8 @@ export class MarqueeInteraction implements CanvasInteraction {
   private previousSelection: Set<string> = new Set();
   private _renderer: MarqueeRenderer | undefined;
 
-  private readonly context: EngineContext;
-  constructor(context: EngineContext) { this.context = context; }
+  private readonly context: SharedEngineContext;
+  constructor(context: SharedEngineContext) { this.context = context; }
 
   private get renderer(): MarqueeRenderer | undefined {
     this._renderer ??= this.context.getPlugin<MarqueeRenderer>('marquee');

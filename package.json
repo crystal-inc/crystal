@@ -43,6 +43,7 @@
     "shared:test:watch": "pnpm --filter=@repo/shared test:watch",
     "shared:check-types": "pnpm --filter=@repo/shared check-types",
     "lint:no-fnt": "! grep -rn '\\.fnt' packages/renderer/src apps/web/src --include='*.ts' --include='*.tsx' || (echo 'ERROR: static .fnt references must not be reintroduced' && exit 1)",
+    "gen:delta": "pnpm dlx tsx scripts/generate-delta-layout.ts",
     "sync:agents": "pnpm dlx oneagent@latest generate -y",
     "sync:rules": "pnpm dlx tsx scripts/sync-readme-rules.ts && pnpm sync:agents",
     "postinstall": "pnpm sync:rules && pnpm setup:submodules",

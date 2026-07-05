@@ -5,6 +5,7 @@ import { ySyncPlugin } from 'y-prosemirror';
 import type * as Y from 'yjs';
 import { textSchema, type TextPreset } from '@repo/engine/nodes';
 import { fontFamilyWithFallback } from '@repo/renderer';
+import { resolveLayoutSnapshotFromSource } from '@repo/renderer/render-core/activeTextLayoutSource';
 import { buildNavigationKeymap, buildTextKeymap } from './keymap';
 import { buildPresetStoredMarks } from './storedMarks';
 import {
@@ -150,6 +151,13 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
       // transform + viewport state give us the screen-space origin and
       // rotation we need to undo). See `selectionDecoration.ts`.
       getNodeId: () => nodeId,
+      // READ-BACK-FIRST layout source (9d.2). Under the forked render-core
+      // engine this returns render-core's glyph-complete layout snapshot; under
+      // PixiJS (no source registered) it returns `null` so the plugin uses the
+      // in-thread `layoutTextDoc` exactly as before. The plugin falls back to
+      // in-thread on a `null` MISS either way, so the first-frame race is
+      // covered without a missing caret.
+      getLayoutSnapshot: resolveLayoutSnapshotFromSource,
     }),
     // Navigation keymap sits BEFORE `buildTextKeymap` (which trails in
     // `keymap(baseKeymap)`) so engine-driven ArrowUp/Down/Home/End win over

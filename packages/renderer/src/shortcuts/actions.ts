@@ -6,7 +6,7 @@ import {
 import { deepCloneSubtree } from '@repo/engine/scene';
 import { maybeAbsorbAfterPlace, maybeCleanupNode } from '@repo/engine/operations';
 
-import type { EngineContext } from '../core/EnginePlugin';
+import type { SharedEngineContext } from '../core/EnginePlugin';
 
 /**
  * In-memory clipboard for canvas-node copy. The system clipboard is
@@ -31,7 +31,7 @@ export function getInternalClipboard(): readonly string[] {
 }
 
 /** Enter text editing mode on selected text node. */
-export function handleEnterEditing(context: EngineContext): void {
+export function handleEnterEditing(context: SharedEngineContext): void {
   const { selectedIds } = context.state.getSelection();
   if (selectedIds.size !== 1) return;
   const nodeId = selectedIds.values().next().value as string;
@@ -42,7 +42,7 @@ export function handleEnterEditing(context: EngineContext): void {
 }
 
 /** Remove all selected nodes and their descendants. */
-export function handleDelete(context: EngineContext): void {
+export function handleDelete(context: SharedEngineContext): void {
   const { selectedIds } = context.state.getSelection();
   if (selectedIds.size === 0) return;
 
@@ -80,7 +80,7 @@ export function handleDelete(context: EngineContext): void {
 }
 
 /** Boolean operation on selected paths: union (u), subtract (s), intersect (i), exclude (e). */
-export function handleBooleanOp(context: EngineContext, key: string): void {
+export function handleBooleanOp(context: SharedEngineContext, key: string): void {
   const op = key as 'u' | 's' | 'i' | 'e';
   const { selectedIds } = context.state.getSelection();
   if (selectedIds.size < 2) return;
@@ -134,7 +134,7 @@ export function handleBooleanOp(context: EngineContext, key: string): void {
  * engine APIs (`deepCloneSubtree`, `hasComponent`, `maybeAbsorbAfterPlace`,
  * `createInstance`) that the interaction layer otherwise stays clear of.
  */
-export function pasteNodeIds(context: EngineContext, nodeIds: readonly string[]): string[] {
+export function pasteNodeIds(context: SharedEngineContext, nodeIds: readonly string[]): string[] {
   if (nodeIds.length === 0) return [];
   const graph = context.state.getGraph();
   const newIds: string[] = [];
@@ -193,7 +193,7 @@ export function pasteNodeIds(context: EngineContext, nodeIds: readonly string[])
 }
 
 /** Convert selected shape to a path node. */
-export function handleFlatten(context: EngineContext): void {
+export function handleFlatten(context: SharedEngineContext): void {
   const { selectedIds } = context.state.getSelection();
   if (selectedIds.size !== 1) return;
 

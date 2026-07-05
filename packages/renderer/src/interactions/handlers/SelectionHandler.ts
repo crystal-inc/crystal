@@ -1,7 +1,7 @@
 import { screenToWorld, screenDistanceToWorld, getNodeVisualBounds, type Point } from '@repo/engine/geometry';
 import { hitTest, findClickTarget } from '@repo/engine/scene';
 import { hasComponent, isTextEditable } from '@repo/engine/nodes';
-import type { EngineContext } from '../../core/EnginePlugin';
+import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import type { CanvasInteraction } from '../CanvasInteraction';
@@ -44,7 +44,7 @@ export class SelectionHandler extends BaseInputHandler {
 
   isActiveInMode(mode: InteractionMode): boolean { return mode === 'select' || mode === 'pathEdit'; }
 
-  init(context: EngineContext): void {
+  init(context: SharedEngineContext): void {
     super.init(context);
     this.marqueeInteraction = new MarqueeInteraction(context);
     this.transformInteraction = new TransformInteraction(context);

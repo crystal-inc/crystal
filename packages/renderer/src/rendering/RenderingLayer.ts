@@ -16,7 +16,7 @@ export abstract class BaseRenderer implements EnginePlugin {
   abstract destroy(): void;
 }
 
-export class RenderingLayer extends EngineLayer {
+export class RenderingLayer extends EngineLayer<EngineContext> {
   render(dirty: DirtyFlags): void {
     for (const plugin of this.plugins) {
       const renderer = plugin as BaseRenderer;

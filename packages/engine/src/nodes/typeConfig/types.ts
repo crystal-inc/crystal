@@ -47,6 +47,11 @@ export interface ParentingConfig {
 export interface GeometryConfig {
   /** Primitive shape representation. `'none'` for marker-only types like slice. */
   primitive: 'rect' | 'ellipse' | 'polyline' | 'path' | 'none';
+  /** This type's position/size are ALWAYS snapped to whole pixels on commit,
+   *  even when the user's pixel-grid preference is off. Containers (frame,
+   *  section) set this so they stay pixel-aligned regardless of the toggle;
+   *  leaf shapes leave it false and only snap when the preference is enabled. */
+  alwaysPixelSnaps: boolean;
 }
 
 export interface AutoLayoutConfig {
