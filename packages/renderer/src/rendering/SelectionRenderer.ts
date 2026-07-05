@@ -4,31 +4,29 @@ import type { EngineContext } from '../core/EnginePlugin';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import { computeCombinedBounds, type Point, type HandlePosition } from '@repo/engine/geometry';
-import { hasComponent, shouldHideSelectionHandles, type BaseNode } from '@repo/engine/nodes';
+import { shouldHideSelectionHandles, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import {
-  SELECTION_HANDLE_SIZE,
-  SELECTION_ROTATE_ZONE,
-} from '../config';
+import { SELECTION_HANDLE_SIZE } from '../config';
 import { SizeLabel } from './helpers/SizeLabel';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../core/effectiveTransform';
+import {
+  HANDLE_BIT,
+  handleMaskForNode,
+  handlePointsFromCorners,
+  rotatedScreenCorners,
+  screenBoxFromWorld,
+} from './helpers/selectionGeometry';
+import {
+  hitTestHandles,
+  type CornerHitInfo,
+  type HandleHitInfo,
+  type SelectionHit,
+} from '../interactions/helpers/chromeHitTest';
 
-export interface HandleHit {
-  type: 'handle';
-  position: HandlePosition;
-}
-
-export interface RotateHit {
-  type: 'rotate';
-}
-
-export type SelectionHit = HandleHit | RotateHit | null;
-
-interface HandleInfo {
-  position: HandlePosition;
-  screenX: number;
-  screenY: number;
-}
+// Re-export the hit-test types from their owning module so existing importers
+// (TransformInteraction) keep `import type { SelectionHit } from '.../SelectionRenderer'`
+// working — single source of truth lives in chromeHitTest.
+export type { HandleHit, RotateHit, SelectionHit } from '../interactions/helpers/chromeHitTest';
 
 export class SelectionRenderer extends BaseRenderer {
   readonly name = 'selection';
@@ -43,9 +41,9 @@ export class SelectionRenderer extends BaseRenderer {
   private combinedBoxGraphics!: Graphics;
   private handleGraphics!: Graphics;
   private sizeLabel!: SizeLabel;
-  private handles: HandleInfo[] = [];
+  private handles: HandleHitInfo[] = [];
   /** Each corner with its outward direction (away from bounding box center) */
-  private corners: { pos: Point; outX: number; outY: number }[] = [];
+  private corners: CornerHitInfo[] = [];
 
   init(context: EngineContext): void {
     super.init(context);
@@ -135,13 +133,14 @@ export class SelectionRenderer extends BaseRenderer {
     }
 
     const world = getEffectiveWorldTransform(graph, this.context.worldTransformCache, this.context.presence, id);
-    const cx = (world.x + width / 2) * viewport.scale + viewport.x;
-    const cy = (world.y + height / 2) * viewport.scale + viewport.y;
-    const w = width * viewport.scale;
-    const h = height * viewport.scale;
-    const rad = (world.rotation * Math.PI) / 180;
+    const screenBox = screenBoxFromWorld(
+      { x: world.x, y: world.y, width, height, rotation: world.rotation },
+      viewport,
+    );
+    const cx = screenBox.x + screenBox.w / 2;
+    const cy = screenBox.y + screenBox.h / 2;
 
-    const corners = this.getRotatedCorners(cx, cy, w, h, rad) as [Point, Point, Point, Point];
+    const corners = rotatedScreenCorners(screenBox);
 
     this.boundaryGraphics.moveTo(corners[0].x, corners[0].y);
     for (let i = 1; i < 4; i++) {
@@ -150,30 +149,12 @@ export class SelectionRenderer extends BaseRenderer {
     this.boundaryGraphics.closePath();
     this.boundaryGraphics.stroke({ color: selectionColor, width: 1 });
 
-    const midpoints: [Point, Point, Point, Point] = [
-      {
-        x: (corners[0].x + corners[1].x) / 2,
-        y: (corners[0].y + corners[1].y) / 2,
-      },
-      {
-        x: (corners[1].x + corners[2].x) / 2,
-        y: (corners[1].y + corners[2].y) / 2,
-      },
-      {
-        x: (corners[2].x + corners[3].x) / 2,
-        y: (corners[2].y + corners[3].y) / 2,
-      },
-      {
-        x: (corners[3].x + corners[0].x) / 2,
-        y: (corners[3].y + corners[0].y) / 2,
-      },
-    ];
-
+    const pts = handlePointsFromCorners(corners);
     const allHandles: [HandlePosition, Point][] = [
-      ['nw', corners[0]], ['n', midpoints[0]], ['ne', corners[1]],
-      ['e', midpoints[1]],
-      ['se', corners[2]], ['s', midpoints[2]], ['sw', corners[3]],
-      ['w', midpoints[3]],
+      ['nw', pts.nw], ['n', pts.n], ['ne', pts.ne],
+      ['e', pts.e],
+      ['se', pts.se], ['s', pts.s], ['sw', pts.sw],
+      ['w', pts.w],
     ];
 
     const handlePositions = this.filterHandlesForNode(node, allHandles);
@@ -209,7 +190,7 @@ export class SelectionRenderer extends BaseRenderer {
     // position never triggers a resize gesture. Rotation still works via
     // this.corners above.
 
-    const bottomMid = midpoints[2];
+    const bottomMid = pts.s;
     this.sizeLabel.update(bottomMid.x, bottomMid.y, width, height);
   }
 
@@ -242,13 +223,11 @@ export class SelectionRenderer extends BaseRenderer {
       const size = getEffectiveLocalSize(graph, this.context.presence, id) ?? node.components.transform;
       const { width, height } = size;
       const world = getEffectiveWorldTransform(graph, this.context.worldTransformCache, this.context.presence, id);
-      const cx = (world.x + width / 2) * viewport.scale + viewport.x;
-      const cy = (world.y + height / 2) * viewport.scale + viewport.y;
-      const w = width * viewport.scale;
-      const h = height * viewport.scale;
       const rad = (world.rotation * Math.PI) / 180;
 
-      const corners = this.getRotatedCorners(cx, cy, w, h, rad) as [Point, Point, Point, Point];
+      const corners = rotatedScreenCorners(
+        screenBoxFromWorld({ x: world.x, y: world.y, width, height, rotation: world.rotation }, viewport),
+      );
       this.boundaryGraphics.moveTo(corners[0].x, corners[0].y);
       for (let i = 1; i < 4; i++) {
         this.boundaryGraphics.lineTo(corners[i]!.x, corners[i]!.y);
@@ -331,37 +310,15 @@ export class SelectionRenderer extends BaseRenderer {
     this.sizeLabel.update(sx + sw / 2, sy + sh, bounds.width, bounds.height);
   }
 
-  private getRotatedCorners(
-    cx: number, cy: number,
-    w: number, h: number,
-    rad: number,
-  ): Point[] {
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
-    const hw = w / 2;
-    const hh = h / 2;
-
-    return [
-      { x: cx + (-hw) * cos - (-hh) * sin, y: cy + (-hw) * sin + (-hh) * cos },
-      { x: cx + hw * cos - (-hh) * sin, y: cy + hw * sin + (-hh) * cos },
-      { x: cx + hw * cos - hh * sin, y: cy + hw * sin + hh * cos },
-      { x: cx + (-hw) * cos - hh * sin, y: cy + (-hw) * sin + hh * cos },
-    ];
-  }
-
   private filterHandlesForNode(
     node: BaseNode,
     handles: [HandlePosition, Point][],
   ): [HandlePosition, Point][] {
-    if (!hasComponent(node, 'text')) return handles;
-    const autoResize = node.components.text?.autoResize ?? 'auto-width';
-    if (autoResize === 'fixed') return handles;
-
-    const SIDE: HandlePosition[] = ['e', 'w'];
-    const SIDE_AND_CORNER: HandlePosition[] = ['e', 'w', 'nw', 'ne', 'se', 'sw'];
-    const allowed = autoResize === 'auto-width' ? SIDE : SIDE_AND_CORNER;
-
-    return handles.filter(([pos]) => allowed.includes(pos));
+    // Source of truth for which handles a node shows is the shared mask used by
+    // the engine-drawn chrome path — filter the screen points by it so the two
+    // renderers can never disagree on the handle set.
+    const mask = handleMaskForNode(node);
+    return handles.filter(([pos]) => (mask & HANDLE_BIT[pos]) !== 0);
   }
 
   private drawHandles(handlePositions: [HandlePosition, Point][], selectionColor: number): void {
@@ -376,31 +333,10 @@ export class SelectionRenderer extends BaseRenderer {
   }
 
   hitTestHandles(screenX: number, screenY: number): SelectionHit {
-    const hitRadius = SELECTION_HANDLE_SIZE / 2 + 2;
-
-    for (const handle of this.handles) {
-      const dx = screenX - handle.screenX;
-      const dy = screenY - handle.screenY;
-      if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-        return { type: 'handle', position: handle.position };
-      }
-    }
-
-    const rotateRadius = SELECTION_HANDLE_SIZE / 2 + SELECTION_ROTATE_ZONE;
-    for (const corner of this.corners) {
-      const dx = screenX - corner.pos.x;
-      const dy = screenY - corner.pos.y;
-      const dist = dx * dx + dy * dy;
-      if (dist > hitRadius * hitRadius && dist <= rotateRadius * rotateRadius) {
-        const len = Math.sqrt(dist);
-        const dotProduct = (dx / len) * corner.outX + (dy / len) * corner.outY;
-        if (dotProduct > 0.3) {
-          return { type: 'rotate' };
-        }
-      }
-    }
-
-    return null;
+    return hitTestHandles(screenX, screenY, {
+      handles: this.handles,
+      corners: this.corners,
+    });
   }
 
   destroy(): void {

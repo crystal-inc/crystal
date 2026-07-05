@@ -1,0 +1,451 @@
+// GENERATED — edit schema/delta-v2.json
+
+// Magic 'GLZD' bytes read little-endian as a u32.
+export const DELTA_MAGIC_LE = 0x445a4c47;
+export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
+export const DELTA_V2_VERSION = 2;
+
+export const HEADER_SIZE = 12;
+export const RECORD_TAG_V2_SIZE = 8;
+export const UPSERT_CORE_SIZE = 64;
+export const REMOVE_SIZE = 4;
+
+export const OPS = {
+  UPSERT: 1,
+  REMOVE: 2,
+  REORDER: 3,
+} as const;
+
+export const KINDS_V2 = {
+  rect: 1,
+  frame: 2,
+  ellipse: 3,
+  line: 4,
+  arrow: 5,
+  path: 6,
+  slice: 7,
+  section: 8,
+  image: 9,
+  text: 10,
+  instance: 11,
+} as const;
+
+export const PAINT_TYPES = {
+  solid: 1,
+  linear: 2,
+  radial: 3,
+  angular: 4,
+  diamond: 5,
+} as const;
+
+export const EFFECT_TYPES = {
+  dropShadow: 1,
+  innerShadow: 2,
+  blur: 3,
+  backgroundBlur: 4,
+} as const;
+
+export const BLEND_MODES = {
+  'pass-through': 0,
+  normal: 1,
+  multiply: 2,
+  screen: 3,
+  overlay: 4,
+  darken: 5,
+  lighten: 6,
+  'color-dodge': 7,
+  'color-burn': 8,
+  'hard-light': 9,
+  'soft-light': 10,
+  difference: 11,
+  exclusion: 12,
+  hue: 13,
+  saturation: 14,
+  color: 15,
+  luminosity: 16,
+} as const;
+
+// UPSERT v2 sectionMask bits — which variable sections follow the CORE block.
+export const SECTION_BITS = {
+  fills: 1,
+  strokes: 2,
+  effects: 4,
+  points: 8,
+  path: 16,
+  image: 32,
+  text: 64,
+} as const;
+
+// Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
+// rules, image fits) — shared with the Rust reader through this one schema.
+export const STROKE_POSITIONS = {
+  center: 0,
+  inside: 1,
+  outside: 2,
+} as const;
+
+export const ARROWHEADS = {
+  none: 0,
+  arrow: 1,
+  circle: 2,
+} as const;
+
+export const VERTEX_TYPES = {
+  straight: 0,
+  mirrored: 1,
+  asymmetric: 2,
+  disconnected: 3,
+} as const;
+
+export const FILL_RULES = {
+  nonzero: 0,
+  evenodd: 1,
+} as const;
+
+export const IMAGE_FITS = {
+  fill: 0,
+  contain: 1,
+  cover: 2,
+} as const;
+
+// TEXT section sub-enums (mirror the engine text-schema unions). Shared with
+// the Rust reader through this one schema.
+export const TEXT_ALIGNS = {
+  left: 0,
+  center: 1,
+  right: 2,
+  justify: 3,
+} as const;
+
+export const TEXT_CASES = {
+  none: 0,
+  upper: 1,
+  lower: 2,
+  title: 3,
+  'small-caps': 4,
+} as const;
+
+export const TEXT_DECORATIONS = {
+  none: 0,
+  underline: 1,
+  strike: 2,
+  'underline-strike': 3,
+} as const;
+
+export const LINE_HEIGHT_UNITS = {
+  auto: 0,
+  px: 1,
+  percent: 2,
+} as const;
+
+export const LETTER_SPACING_UNITS = {
+  px: 0,
+  percent: 1,
+} as const;
+
+export const VERTICAL_ALIGNS = {
+  top: 0,
+  middle: 1,
+  bottom: 2,
+} as const;
+
+export const TEXT_TRUNCATIONS = {
+  none: 0,
+  ending: 1,
+} as const;
+
+export const AUTO_RESIZE_MODES = {
+  fixed: 0,
+  'auto-height': 1,
+  'auto-width': 2,
+  'auto-both': 3,
+} as const;
+
+export const LIST_STYLES = {
+  none: 0,
+  dot: 1,
+  dash: 2,
+  circle: 3,
+  decimal: 4,
+  'lower-alpha': 5,
+  'upper-alpha': 6,
+  'lower-roman': 7,
+  'upper-roman': 8,
+} as const;
+
+// TEXT section fixed-record sizes + field offsets. The section is a container
+// header, then paragraphCount paragraphs (each a header + spanCount spans),
+// then ONE trailing UTF-8 blob the spans index into via [runningOffset, +byteLen).
+export const TEXT_CONTAINER_HEADER_SIZE = 12;
+export const TEXT_PARAGRAPH_HEADER_SIZE = 16;
+export const TEXT_SPAN_RECORD_SIZE = 52;
+
+export const TEXT_CONTAINER_OFFSETS = {
+  autoResize: 0,
+  verticalAlign: 1,
+  textTruncation: 2,
+  _pad: 3,
+  maxLines: 4,
+  paragraphCount: 8,
+  _pad2: 10,
+} as const;
+
+export const TEXT_PARAGRAPH_OFFSETS = {
+  spanCount: 0,
+  textAlign: 2,
+  listStyle: 3,
+  paragraphSpacing: 4,
+  paragraphIndent: 8,
+  listLevel: 12,
+  _pad: 14,
+} as const;
+
+export const TEXT_SPAN_OFFSETS = {
+  fontId: 0,
+  pmStart: 4,
+  byteLen: 8,
+  fontSize: 12,
+  fontWeight: 16,
+  color: 20,
+  letterSpacing: 24,
+  lineHeight: 28,
+  lineHeightUnit: 32,
+  letterSpacingUnit: 33,
+  fontStyle: 34,
+  textCase: 35,
+  textDecoration: 36,
+  decorationStyle: 37,
+  _pad: 38,
+  decorationColor: 40,
+  decorationThickness: 44,
+  decorationOffset: 48,
+} as const;
+
+// CHROME channel enums (mirror the renderer chrome theme + snap axes). Shared
+// with the Rust reader through this one schema.
+export const CHROME_THEMES = {
+  light: 0,
+  dark: 1,
+} as const;
+
+export const SNAP_AXES = {
+  x: 0,
+  y: 1,
+} as const;
+
+// CHROME channel fixed-record sizes + field offsets. The channel is a header,
+// then selectionCount selection records, snapLineCount snap-line records, an
+// optional marquee rect (flags.hasMarquee), an optional hover rect
+// (flags.hasHover), labelCount label records, cursorCount cursor records,
+// cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
+// measureLineCount measure-line records, remoteSelectionCount remote-selection
+// records, then ONE trailing UTF-8 blob the label/cursor records index into by
+// *ByteLen. Corner-handle, path-vertex, measure-line, AND remote-selection
+// records carry no blob content (they sit before the blob, after the cursors —
+// corner handles, then path vertices, then measure lines, then remote selections).
+export const CHROME_HEADER_SIZE = 32;
+export const CHROME_SELECTION_RECORD_SIZE = 24;
+export const CHROME_SNAP_LINE_RECORD_SIZE = 8;
+export const CHROME_MARQUEE_RECT_SIZE = 16;
+export const CHROME_HOVER_RECT_SIZE = 20;
+export const CHROME_LABEL_RECORD_SIZE = 32;
+export const CHROME_CURSOR_RECORD_SIZE = 16;
+export const CHROME_CORNER_HANDLE_RECORD_SIZE = 36;
+export const CHROME_PATH_VERTEX_RECORD_SIZE = 28;
+export const CHROME_MEASURE_LINE_RECORD_SIZE = 20;
+export const CHROME_REMOTE_SELECTION_RECORD_SIZE = 24;
+export const CHROME_PEN_GUIDE_RECORD_SIZE = 20;
+
+export const CHROME_HEADER_OFFSETS = {
+  selectionCount: 0,
+  snapLineCount: 2,
+  labelCount: 4,
+  cursorCount: 6,
+  flags: 8,
+  theme: 10,
+  _pad: 11,
+  selectionColor: 12,
+  primaryColor: 16,
+  cornerHandleCount: 20,
+  pathVertexCount: 22,
+  measureLineCount: 24,
+  remoteSelectionCount: 26,
+  penGuideCount: 28,
+  _pad2: 30,
+} as const;
+
+export const CHROME_SELECTION_OFFSETS = {
+  x: 0,
+  y: 4,
+  w: 8,
+  h: 12,
+  rotation: 16,
+  flags: 20,
+  handleMask: 21,
+  _pad: 22,
+} as const;
+
+export const CHROME_SNAP_LINE_OFFSETS = {
+  axis: 0,
+  _pad: 1,
+  value: 4,
+} as const;
+
+export const CHROME_MARQUEE_OFFSETS = {
+  x: 0,
+  y: 4,
+  w: 8,
+  h: 12,
+} as const;
+
+export const CHROME_HOVER_OFFSETS = {
+  x: 0,
+  y: 4,
+  w: 8,
+  h: 12,
+  rotation: 16,
+} as const;
+
+export const CHROME_LABEL_OFFSETS = {
+  x: 0,
+  y: 4,
+  w: 8,
+  h: 12,
+  rotation: 16,
+  fontSizePx: 20,
+  color: 24,
+  flags: 28,
+  _pad: 29,
+  textByteLen: 30,
+} as const;
+
+export const CHROME_CURSOR_OFFSETS = {
+  x: 0,
+  y: 4,
+  color: 8,
+  nameByteLen: 12,
+  _pad: 14,
+} as const;
+
+export const CHROME_CORNER_HANDLE_OFFSETS = {
+  x: 0,
+  y: 4,
+  w: 8,
+  h: 12,
+  rotation: 16,
+  r0: 20,
+  r1: 24,
+  r2: 28,
+  r3: 32,
+} as const;
+
+export const CHROME_PATH_VERTEX_OFFSETS = {
+  ax: 0,
+  ay: 4,
+  inX: 8,
+  inY: 12,
+  outX: 16,
+  outY: 20,
+  flags: 24,
+  _pad: 25,
+} as const;
+
+export const CHROME_MEASURE_LINE_OFFSETS = {
+  x1: 0,
+  y1: 4,
+  x2: 8,
+  y2: 12,
+  flags: 16,
+  _pad: 17,
+} as const;
+
+export const CHROME_REMOTE_SELECTION_OFFSETS = {
+  x: 0,
+  y: 4,
+  w: 8,
+  h: 12,
+  rotation: 16,
+  color: 20,
+} as const;
+
+export const CHROME_PEN_GUIDE_OFFSETS = {
+  x1: 0,
+  y1: 4,
+  x2: 8,
+  y2: 12,
+  flags: 16,
+  _pad: 17,
+} as const;
+
+// CHROME flag-mask bits, derived from each record's `bits` declaration.
+export const CHROME_HEADER_FLAGS = {
+  HAS_MARQUEE: 0x01,
+  HAS_HOVER: 0x02,
+} as const;
+export const CHROME_SELECTION_FLAGS = {
+  IS_COMPONENT: 0x01,
+  IS_PRIMARY: 0x02,
+  SHOW_HANDLES: 0x04,
+  IS_DROP_TARGET: 0x08,
+} as const;
+export const CHROME_LABEL_FLAGS = {
+  SELECTED: 0x01,
+  HOVERED: 0x02,
+} as const;
+export const CHROME_PATH_VERTEX_FLAGS = {
+  HAS_IN: 0x01,
+  HAS_OUT: 0x02,
+} as const;
+export const CHROME_MEASURE_LINE_FLAGS = {
+  START_TICK: 0x01,
+  END_TICK: 0x02,
+  EQUAL_MARK: 0x04,
+} as const;
+export const CHROME_PEN_GUIDE_FLAGS = {
+  IS_RUBBER_BAND: 0x01,
+  IS_HINT: 0x02,
+  IS_CONNECT: 0x04,
+} as const;
+
+// PATH vertex handleFlags bits (handleIn / handleOut present).
+export const HANDLE_FLAG_IN = 1;
+export const HANDLE_FLAG_OUT = 2;
+
+// Flag-mask bits, derived from the schema's `bits` declarations (1 << index).
+export const HEADER_FLAGS = {
+  BULK: 0x01,
+} as const;
+export const CORE_FLAGS = {
+  VISIBLE: 0x01,
+  CLIP_CONTENT: 0x02,
+  FLIP_HORIZONTAL: 0x04,
+} as const;
+
+// Offsets relative to the start of the UPSERT CORE block (after the 8 B tag).
+export const CORE_OFFSETS = {
+  id: 0,
+  parent: 4,
+  kind: 8,
+  flags: 9,
+  blendMode: 10,
+  _pad: 11,
+  x: 12,
+  y: 16,
+  w: 20,
+  h: 24,
+  rotation: 28,
+  opacity: 32,
+  cornerRadius: 36,
+  cornerSmoothing: 52,
+  sectionMask: 56,
+  _pad2: 58,
+  _reserved: 60,
+} as const;
+
+// View constants shared with the Rust core (zoom ladder + LOD thresholds).
+// Drift-guarded against src/core/lod.ts + src/config.ts by deltaLayoutV2.test.ts.
+export const ZOOM_LADDER = [0.1, 0.25, 0.5, 1, 2, 4, 8] as const;
+export const LOD_SHADOWS = 0.25;
+export const LOD_SOLID_FILLS = 0.35;
+export const LOD_HIDE_TEXT = 0.12;
+export const LOD_MIN_LABEL = 0.2;

@@ -1,0 +1,199 @@
+{
+  "magic": "GLZD", "version": 2,
+  "header": [
+    { "name": "magic", "type": "u8x4" },
+    { "name": "version", "type": "u16" },
+    { "name": "count", "type": "u32" },
+    { "name": "flags", "type": "u16", "bits": ["bulk"] }
+  ],
+  "ops": { "UPSERT": 1, "REMOVE": 2, "REORDER": 3 },
+  "recordTag": [
+    { "name": "op", "type": "u8" },
+    { "name": "_pad", "type": "u8x3" },
+    { "name": "bodyLen", "type": "u32" }
+  ],
+  "removeRecord": [
+    { "name": "id", "type": "u32" }
+  ],
+  "upsertCore": [
+    { "name": "id", "type": "u32" },
+    { "name": "parent", "type": "u32" },
+    { "name": "kind", "type": "u8" },
+    { "name": "flags", "type": "u8", "bits": ["visible", "clipContent", "flipHorizontal"] },
+    { "name": "blendMode", "type": "u8" },
+    { "name": "_pad", "type": "u8" },
+    { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+    { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
+    { "name": "rotation", "type": "f32" },
+    { "name": "opacity", "type": "f32" },
+    { "name": "cornerRadius", "type": "f32x4" },
+    { "name": "cornerSmoothing", "type": "f32" },
+    { "name": "sectionMask", "type": "u16" },
+    { "name": "_pad2", "type": "u16" },
+    { "name": "_reserved", "type": "u32" }
+  ],
+  "kinds": {
+    "rect": 1, "frame": 2, "ellipse": 3, "line": 4, "arrow": 5,
+    "path": 6, "slice": 7, "section": 8, "image": 9, "text": 10,
+    "instance": 11
+  },
+  "paintTypes": { "solid": 1, "linear": 2, "radial": 3, "angular": 4, "diamond": 5 },
+  "effectTypes": { "dropShadow": 1, "innerShadow": 2, "blur": 3, "backgroundBlur": 4 },
+  "blendModes": {
+    "pass-through": 0, "normal": 1, "multiply": 2, "screen": 3, "overlay": 4,
+    "darken": 5, "lighten": 6, "color-dodge": 7, "color-burn": 8,
+    "hard-light": 9, "soft-light": 10, "difference": 11, "exclusion": 12,
+    "hue": 13, "saturation": 14, "color": 15, "luminosity": 16
+  },
+  "sectionBits": { "fills": 1, "strokes": 2, "effects": 4, "points": 8, "path": 16, "image": 32, "text": 64 },
+  "strokePositions": { "center": 0, "inside": 1, "outside": 2 },
+  "arrowheads": { "none": 0, "arrow": 1, "circle": 2 },
+  "vertexTypes": { "straight": 0, "mirrored": 1, "asymmetric": 2, "disconnected": 3 },
+  "fillRules": { "nonzero": 0, "evenodd": 1 },
+  "imageFits": { "fill": 0, "contain": 1, "cover": 2 },
+  "handleFlags": { "in": 1, "out": 2 },
+  "textAligns": { "left": 0, "center": 1, "right": 2, "justify": 3 },
+  "textCases": { "none": 0, "upper": 1, "lower": 2, "title": 3, "small-caps": 4 },
+  "textDecorations": { "none": 0, "underline": 1, "strike": 2, "underline-strike": 3 },
+  "lineHeightUnits": { "auto": 0, "px": 1, "percent": 2 },
+  "letterSpacingUnits": { "px": 0, "percent": 1 },
+  "verticalAligns": { "top": 0, "middle": 1, "bottom": 2 },
+  "textTruncations": { "none": 0, "ending": 1 },
+  "autoResizeModes": { "fixed": 0, "auto-height": 1, "auto-width": 2, "auto-both": 3 },
+  "listStyles": { "none": 0, "dot": 1, "dash": 2, "circle": 3, "decimal": 4, "lower-alpha": 5, "upper-alpha": 6, "lower-roman": 7, "upper-roman": 8 },
+  "chromeTheme": { "light": 0, "dark": 1 },
+  "snapAxes": { "x": 0, "y": 1 },
+  "chromeLayout": {
+    "_comment": "Separate per-frame chrome channel (NOT a node section — no sectionBit). Pushed each frame the chrome changes; O(selection). All coords WORLD-space (the render-core chrome pass projects to screen). Buffer order: chromeHeader, then selectionCount selectionRecords, snapLineCount snapLineRecords, marqueeRect IF flags.hasMarquee, hoverRect IF flags.hasHover, labelCount labelRecords, cursorCount cursorRecords, cornerHandleCount cornerHandleRecords, pathVertexCount pathVertexRecords, measureLineCount measureLineRecords, remoteSelectionCount remoteSelectionRecords, penGuideCount penGuideRecords, then ONE trailing UTF-8 blob holding the label texts + cursor names in record order (each slice = its byteLen). Corner-handle, path-vertex, measure-line, remote-selection, AND pen-guide records carry NO blob content, so they sit AFTER the cursors and BEFORE the blob (corner handles, then path vertices, then measure lines, then remote selections, then pen guides), leaving the blob walk (label texts then cursor names) unchanged. Measure lines are the live-drag dimension segments (7c.2); their distance NUMBERS reuse the labelRecord (red color, anchored at each segment midpoint), so no new label type. Remote selections (7f.3) are colored selection boxes for each remote collaborator, drawn in THAT user's color (per-record color, distinct from the local selectionRecord which derives color from flags+theme). Pen guides (9b.12) are the PEN-CREATION affordances drawn in the selection color: the rubber-band segment from the last placed vertex to the live cursor (isRubberBand: a line (x1,y1)->(x2,y2)) and the vertex hint ring / connect cross (isHint: a ring at (x1,y1); +isConnect: an amber close-path cross at (x1,y1)). The pen's vertex squares + bezier control handles REUSE the pathVertexRecord (same screen-space shapes as path-edit). That ordering is the encoder/decoder contract.",
+    "chromeHeader": [
+      { "name": "selectionCount", "type": "u16" },
+      { "name": "snapLineCount", "type": "u16" },
+      { "name": "labelCount", "type": "u16" },
+      { "name": "cursorCount", "type": "u16" },
+      { "name": "flags", "type": "u16", "bits": ["hasMarquee", "hasHover"] },
+      { "name": "theme", "type": "u8" },
+      { "name": "_pad", "type": "u8" },
+      { "name": "selectionColor", "type": "u32" },
+      { "name": "primaryColor", "type": "u32" },
+      { "name": "cornerHandleCount", "type": "u16" },
+      { "name": "pathVertexCount", "type": "u16" },
+      { "name": "measureLineCount", "type": "u16" },
+      { "name": "remoteSelectionCount", "type": "u16" },
+      { "name": "penGuideCount", "type": "u16" },
+      { "name": "_pad2", "type": "u16" }
+    ],
+    "selectionRecord": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
+      { "name": "rotation", "type": "f32" },
+      { "name": "flags", "type": "u8", "bits": ["isComponent", "isPrimary", "showHandles", "isDropTarget"] },
+      { "name": "handleMask", "type": "u8" },
+      { "name": "_pad", "type": "u16" }
+    ],
+    "snapLineRecord": [
+      { "name": "axis", "type": "u8" }, { "name": "_pad", "type": "u8x3" },
+      { "name": "value", "type": "f32" }
+    ],
+    "marqueeRect": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" }
+    ],
+    "hoverRect": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
+      { "name": "rotation", "type": "f32" }
+    ],
+    "labelRecord": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
+      { "name": "rotation", "type": "f32" }, { "name": "fontSizePx", "type": "f32" },
+      { "name": "color", "type": "u32" },
+      { "name": "flags", "type": "u8", "bits": ["selected", "hovered"] },
+      { "name": "_pad", "type": "u8" }, { "name": "textByteLen", "type": "u16" }
+    ],
+    "cursorRecord": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "color", "type": "u32" },
+      { "name": "nameByteLen", "type": "u16" }, { "name": "_pad", "type": "u16" }
+    ],
+    "cornerHandleRecord": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
+      { "name": "rotation", "type": "f32" },
+      { "name": "r0", "type": "f32" }, { "name": "r1", "type": "f32" },
+      { "name": "r2", "type": "f32" }, { "name": "r3", "type": "f32" }
+    ],
+    "pathVertexRecord": [
+      { "name": "ax", "type": "f32" }, { "name": "ay", "type": "f32" },
+      { "name": "inX", "type": "f32" }, { "name": "inY", "type": "f32" },
+      { "name": "outX", "type": "f32" }, { "name": "outY", "type": "f32" },
+      { "name": "flags", "type": "u8", "bits": ["hasIn", "hasOut"] },
+      { "name": "_pad", "type": "u8x3" }
+    ],
+    "measureLineRecord": [
+      { "name": "x1", "type": "f32" }, { "name": "y1", "type": "f32" },
+      { "name": "x2", "type": "f32" }, { "name": "y2", "type": "f32" },
+      { "name": "flags", "type": "u8", "bits": ["startTick", "endTick", "equalMark"] },
+      { "name": "_pad", "type": "u8x3" }
+    ],
+    "remoteSelectionRecord": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
+      { "name": "rotation", "type": "f32" },
+      { "name": "color", "type": "u32" }
+    ],
+    "penGuideRecord": [
+      { "name": "x1", "type": "f32" }, { "name": "y1", "type": "f32" },
+      { "name": "x2", "type": "f32" }, { "name": "y2", "type": "f32" },
+      { "name": "flags", "type": "u8", "bits": ["isRubberBand", "isHint", "isConnect"] },
+      { "name": "_pad", "type": "u8x3" }
+    ]
+  },
+  "textLayout": {
+    "containerHeader": [
+      { "name": "autoResize", "type": "u8" },
+      { "name": "verticalAlign", "type": "u8" },
+      { "name": "textTruncation", "type": "u8" },
+      { "name": "_pad", "type": "u8" },
+      { "name": "maxLines", "type": "i32" },
+      { "name": "paragraphCount", "type": "u16" },
+      { "name": "_pad2", "type": "u16" }
+    ],
+    "paragraphHeader": [
+      { "name": "spanCount", "type": "u16" },
+      { "name": "textAlign", "type": "u8" },
+      { "name": "listStyle", "type": "u8" },
+      { "name": "paragraphSpacing", "type": "f32" },
+      { "name": "paragraphIndent", "type": "f32" },
+      { "name": "listLevel", "type": "u16" },
+      { "name": "_pad", "type": "u16" }
+    ],
+    "spanRecord": [
+      { "name": "fontId", "type": "u32" },
+      { "name": "pmStart", "type": "u32" },
+      { "name": "byteLen", "type": "u32" },
+      { "name": "fontSize", "type": "f32" },
+      { "name": "fontWeight", "type": "i32" },
+      { "name": "color", "type": "u32" },
+      { "name": "letterSpacing", "type": "f32" },
+      { "name": "lineHeight", "type": "f32" },
+      { "name": "lineHeightUnit", "type": "u8" },
+      { "name": "letterSpacingUnit", "type": "u8" },
+      { "name": "fontStyle", "type": "u8" },
+      { "name": "textCase", "type": "u8" },
+      { "name": "textDecoration", "type": "u8" },
+      { "name": "decorationStyle", "type": "u8" },
+      { "name": "_pad", "type": "u16" },
+      { "name": "decorationColor", "type": "u32" },
+      { "name": "decorationThickness", "type": "f32" },
+      { "name": "decorationOffset", "type": "f32" }
+    ]
+  },
+  "viewConstants": {
+    "zoomLadder": [0.1, 0.25, 0.5, 1, 2, 4, 8],
+    "lodShadows": 0.25,
+    "lodSolidFills": 0.35,
+    "lodHideText": 0.12,
+    "lodMinLabel": 0.2
+  }
+}

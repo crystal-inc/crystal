@@ -2,9 +2,14 @@ import { describe, it, expect } from 'vitest';
 import {
   computeContainerLabelLayout,
   eligibleForLabel,
+  layoutContainerLabels,
   truncateToWidth,
+  type ContainerLabelColors,
 } from '../../../src/rendering/helpers/containerLabelLayout';
+import { WorldTransformCache } from '@repo/engine/geometry';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
+import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 
 const VIEWPORT_ID = { x: 0, y: 0, scale: 1 } as const;
 
@@ -173,5 +178,148 @@ describe('eligibleForLabel', () => {
       children: { clipContent: false },
     } });
     expect(eligibleForLabel(inner, makeGraph({ outer, inner }))).toBe(true);
+  });
+});
+
+// ── layoutContainerLabels (the shared pass) ──────────────────────────────────
+
+function lframe(
+  id: string,
+  name: string,
+  over: Partial<BaseNode['components']['transform']> = {},
+  components: Partial<BaseNode['components']> = {},
+): BaseNode {
+  return {
+    id,
+    type: 'frame',
+    name,
+    parentId: null,
+    components: {
+      transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0, ...over },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: true },
+      ...components,
+    },
+  } as BaseNode;
+}
+
+function lgraph(nodes: Record<string, BaseNode>): SceneGraphLike {
+  return {
+    getNode: (id: string) => nodes[id],
+    getParent: (id: string) => {
+      const n = nodes[id];
+      return n?.parentId ? (nodes[n.parentId] ?? null) : null;
+    },
+    getChildIds: () => [],
+    getRootIds: () => Object.keys(nodes),
+    getAllNodes: () => new Map(Object.entries(nodes)),
+    getVersion: () => 1,
+    getAncestors: () => [],
+  } as unknown as SceneGraphLike;
+}
+
+const lpresence: PresenceProvider = {
+  getLocalPresence: () => null,
+  getRemotePresences: () => new Map(),
+  setLocalPresence: () => {},
+  subscribe: () => () => {},
+} as unknown as PresenceProvider;
+
+const COLORS: ContainerLabelColors = { default: 0x555555, selection: 0x0d99ff, component: 0x9747ff };
+// 8px/char wide, height = fontSize.
+const lmeasure = (text: string, fontSize: number) => ({ width: text.length * 8, height: fontSize });
+
+function layoutInputs(over: Partial<Parameters<typeof layoutContainerLabels>[0]> = {}) {
+  return {
+    graph: lgraph({}),
+    presence: lpresence,
+    worldTransformCache: new WorldTransformCache(),
+    viewport: { x: 0, y: 0, scale: 1 },
+    selectedIds: new Set<string>(),
+    hoveredId: null,
+    colors: COLORS,
+    measure: lmeasure,
+    ...over,
+  };
+}
+
+describe('layoutContainerLabels', () => {
+  it('lays out one label per eligible frame with its world box + screen anchor', () => {
+    const graph = lgraph({ a: lframe('a', 'Frame A', { x: 10, y: 20, width: 200, height: 80 }) });
+    const out = layoutContainerLabels(layoutInputs({ graph }));
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({
+      nodeId: 'a',
+      text: 'Frame A',
+      world: { x: 10, y: 20, width: 200, height: 80, rotationDeg: 0 },
+    });
+  });
+
+  it('skips primitives (not eligible)', () => {
+    const rect = lframe('r', 'R', { width: 50, height: 50 });
+    (rect as unknown as { type: string }).type = 'rect';
+    delete (rect.components as { children?: unknown }).children;
+    expect(layoutContainerLabels(layoutInputs({ graph: lgraph({ r: rect }) }))).toEqual([]);
+  });
+
+  it('resolves the idle color (gray) when not selected/hovered/component', () => {
+    const graph = lgraph({ a: lframe('a', 'F') });
+    expect(layoutContainerLabels(layoutInputs({ graph }))[0]!.color).toBe(0x555555);
+  });
+
+  it('resolves the selection accent when selected', () => {
+    const graph = lgraph({ a: lframe('a', 'F') });
+    const out = layoutContainerLabels(layoutInputs({ graph, selectedIds: new Set(['a']) }));
+    expect(out[0]!.color).toBe(0x0d99ff);
+    expect(out[0]!.selected).toBe(true);
+  });
+
+  it('resolves the selection accent when hovered', () => {
+    const graph = lgraph({ a: lframe('a', 'F') });
+    const out = layoutContainerLabels(layoutInputs({ graph, hoveredId: 'a' }));
+    expect(out[0]!.color).toBe(0x0d99ff);
+    expect(out[0]!.hovered).toBe(true);
+  });
+
+  it('resolves the component purple — overriding selection — for a component node', () => {
+    const graph = lgraph({
+      c: lframe('c', 'Comp', {}, { component: { isComponent: true } as never }),
+    });
+    const out = layoutContainerLabels(layoutInputs({ graph, selectedIds: new Set(['c']) }));
+    expect(out[0]!.color).toBe(0x9747ff);
+  });
+
+  it('truncates a name wider than the box to fit with an ellipsis', () => {
+    const graph = lgraph({ a: lframe('a', 'Very long frame name', { width: 40, height: 30 }) });
+    const out = layoutContainerLabels(layoutInputs({ graph }));
+    expect(out[0]!.text.endsWith('…')).toBe(true);
+    expect(out[0]!.text.length).toBeLessThan('Very long frame name'.length);
+  });
+
+  it('hides a label whose box is narrower than the min width', () => {
+    const graph = lgraph({ a: lframe('a', 'A', { width: 8, height: 100 }) });
+    expect(layoutContainerLabels(layoutInputs({ graph }))).toEqual([]);
+  });
+
+  it('keeps the larger node and drops a colliding smaller one (largest-area-first)', () => {
+    const graph = lgraph({
+      big: lframe('big', 'Big frame', { x: 0, y: 0, width: 200, height: 200 }),
+      small: lframe('small', 'Small', { x: 2, y: 0, width: 50, height: 50 }),
+    });
+    const out = layoutContainerLabels(layoutInputs({ graph }));
+    const ids = out.map((l) => l.nodeId);
+    expect(ids).toContain('big');
+    expect(ids).not.toContain('small');
+    // Survivors are ordered largest-area-first.
+    expect(out[0]!.nodeId).toBe('big');
+  });
+
+  it('keeps both labels when they do not collide', () => {
+    const graph = lgraph({
+      a: lframe('a', 'A frame', { x: 0, y: 0, width: 100, height: 100 }),
+      b: lframe('b', 'B frame', { x: 0, y: 400, width: 100, height: 100 }),
+    });
+    const out = layoutContainerLabels(layoutInputs({ graph }));
+    expect(out.map((l) => l.nodeId).sort()).toEqual(['a', 'b']);
   });
 });

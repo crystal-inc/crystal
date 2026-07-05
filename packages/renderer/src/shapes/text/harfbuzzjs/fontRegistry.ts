@@ -347,14 +347,9 @@ export async function registerFont(
       const face = new hb.Face(blob, 0);
       const font = new hb.Font(face);
 
-      let fontFace: FontFace;
-      try {
-        fontFace = await registerBrowserFontFace(family, buffer, weight, italic, unicodeRange);
-      } catch (e) {
-        // harfbuzzjs handles use FinalizationRegistry — no explicit free
-        // needed. Let GC reclaim `face` / `font` / `blob`.
-        throw e;
-      }
+      // On failure no explicit cleanup is needed: harfbuzzjs handles use
+      // FinalizationRegistry, so GC reclaims `face` / `font` / `blob`.
+      const fontFace = await registerBrowserFontFace(family, buffer, weight, italic, unicodeRange);
 
       const unicodeRanges = unicodeRange ? parseCssUnicodeRange(unicodeRange) : undefined;
       const entry: RegisteredFont = {

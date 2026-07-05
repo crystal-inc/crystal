@@ -4,7 +4,6 @@ import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { textSchema } from '@repo/engine/nodes';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
 import { makeFragmentFromSpec, NO_WRAP_OPTS } from './_fixtures';
-import type { LayoutOptions } from '../../../src/shapes/text/types';
 
 /** Two-paragraph fragment where para 1 is empty and para 2 has paragraphSpacing. */
 function makeEmptyFirstParaThenContent(paragraphSpacing: number): Y.XmlFragment {

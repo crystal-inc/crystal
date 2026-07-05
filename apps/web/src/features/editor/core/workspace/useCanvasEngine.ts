@@ -1,27 +1,56 @@
 /**
- * Initializes the PixiJS canvas engine inside the given container ref and
- * wires:
+ * Initializes the live canvas engine inside the given container ref and wires:
  *  - the preview consumer (subscribes to bridge preview payloads, applies
  *    them as LocalScene ghosts, re-installs on page switch)
  *  - canvas viewport-size tracking (ResizeObserver → useCanvasViewportSizeStore)
+ *  - font-ready re-renders (CSS `loadingdone` + MSDF registration)
+ *
+ * Which engine runs is THE FLIP (`resolveCanvasBackend`): PixiJS `CanvasEngine`
+ * (default) or the forked `RenderCoreCanvasEngine` (Skia/Rust/WASM via
+ * render-core). Both receive the SAME production `stateProvider` /
+ * `presenceProvider`, so committing gestures mutate the real document either way.
+ *
+ * The render-core path loads its WASM asynchronously; if that load (or its
+ * GL init) fails — OR an unrecoverable context loss occurs mid-session — the
+ * hook FALLS BACK to PixiJS for the rest of the session WITHOUT bricking the
+ * editor (the document is never touched; render-core is read-only over it).
  *
  * Returns nothing — the engine takes over the DOM container on mount and
- * cleans up (engine, observer, subscriptions) on unmount.
+ * cleans up (engine, GL canvas, WASM, observer, subscriptions) on unmount.
  *
  * Mount ONCE at the editor's canvas root.
  */
 
 import type { RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { onMsdfRegistered } from '@repo/renderer';
-import { createEngine } from '@/features/editor/core/engine/setupEngine';
+import { onMsdfRegistered, type RenderCoreCanvasEngine, type CanvasEngine } from '@repo/renderer';
+import { createEngine, createRenderCoreEngine } from '@/features/editor/core/engine/setupEngine';
 import { installDevCanvasHooks } from '@/features/editor/core/workspace/installDevCanvasHooks';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { resolveCanvasBackend } from '@/features/editor/core/engine/engineFlip';
+import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/spike/loadRenderCore';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
+import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
+import {
+  publishFrameMetrics,
+  setProfilerBackend,
+  registerDebugTilesHandler,
+  registerPhantomCheckHandler,
+} from '@/features/editor/devtools/profiler/frameMetricsBus';
+
+/**
+ * The minimal engine surface the ancillary wiring (font re-render listeners +
+ * the preview consumer) depends on — shared verbatim by both backends.
+ */
+interface LiveEngine {
+  markDirty(): void;
+  getLocalScene(): ReturnType<CanvasEngine['getLocalScene']>;
+  destroy(): void;
+}
 
 export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>): void {
   useMountEffect(() => {
@@ -29,10 +58,12 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     if (!container) return;
 
     let cancelled = false;
-    const engine = createEngine();
+
+    // Production state/presence — the SAME instances both backends receive, so
+    // committing gestures (drag/resize/create/…) route through `doc.atomic`.
     const provider = createStateProvider();
 
-    // Track CSS size of the canvas mount for viewport-focus math.
+    // Track CSS size of the canvas mount for viewport-focus math (shared).
     useCanvasViewportSizeStore.getState().setSize(container.clientWidth, container.clientHeight);
     const resizeObserver = new ResizeObserver(([entry]) => {
       if (!entry) return;
@@ -41,55 +72,48 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     });
     resizeObserver.observe(container);
 
-    // Holds teardown for the preview consumer subscription; set after init resolves.
-    let previewTeardown: (() => void) | null = null;
-    // Teardown for the webfont-ready re-render listener (see below).
-    let fontTeardown: (() => void) | null = null;
+    // The currently-mounted engine + its post-init ancillary teardown. Re-pointed
+    // on a mid-session fallback (fork → PixiJS).
+    let engine: LiveEngine | null = null;
+    let ancillaryTeardown: (() => void) | null = null;
+    // Render-core's loaded handle (GL context + WASM) — torn down on unmount /
+    // fallback. Null on the PixiJS path.
+    let renderCore: LoadedRenderCore | null = null;
+    // The GL canvas render-core paints into (it owns the WebGL surface). Removed
+    // on unmount / fallback. Null on the PixiJS path.
+    let glCanvas: HTMLCanvasElement | null = null;
+    // One-way latch — once we've fallen back to PixiJS for this session we never
+    // thrash back to render-core (a failing fork shouldn't flicker).
+    let fellBack = false;
 
-    engine.init(container, provider, presenceProvider).then(() => {
-      if (cancelled) {
-        engine.destroy();
-        return;
-      }
-
-      // Google fonts (e.g. from a .fig import) load asynchronously; PixiJS text
+    /**
+     * Wire the post-init ancillary every backend shares: font-ready re-renders
+     * + the preview consumer (re-installed on page switch). Returns its teardown.
+     */
+    function wireAncillary(live: LiveEngine): () => void {
+      // Google fonts (e.g. from a .fig import) load asynchronously; text
       // measured before the face arrives renders in a fallback. Re-sync the
       // whole scene whenever any font finishes loading so glyphs reflow into the
       // real typeface.
-      const onFontsLoaded = (): void => engine.markDirty();
+      const onFontsLoaded = (): void => live.markDirty();
       document.fonts?.addEventListener?.('loadingdone', onFontsLoaded);
 
       // MSDF BitmapFonts (baked by the dynamic SDF worker; see sdfPrewarm)
-      // register OUTSIDE `document.fonts` — they live in PixiJS's Cache, not
-      // the CSS FontFaceSet. Without this kick the engine never knows to
-      // retry a text node whose first recompute happened before its MSDF
-      // landed, and the run renders blank until something else dirties it.
-      const offMsdf = onMsdfRegistered(() => {
-        engine.markDirty();
-      });
-
-      fontTeardown = () => {
-        document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
-        offMsdf();
-      };
-
-      // Dev-only debug hooks (window.__fitContent/__focusRect/__focusNode/
-      // __setPage/__PIXI_APP__) for driving the canvas from the console or a
-      // headless screenshot harness. Stripped from production builds by the
-      // DEV guard.
-      if (import.meta.env.DEV) {
-        installDevCanvasHooks(engine, provider);
-      }
+      // register OUTSIDE `document.fonts` — they live in PixiJS's Cache, not the
+      // CSS FontFaceSet. Without this kick the engine never knows to retry a text
+      // node whose first recompute happened before its MSDF landed, and the run
+      // renders blank until something else dirties it.
+      const offMsdf = onMsdfRegistered(() => live.markDirty());
 
       // Wire the preview consumer for the active page; re-install on page switch.
       let previewCtrl: AbortController | null = null;
       let installedGraph: unknown = null;
 
       function reconcile(): void {
-        // Fast-return when the graph identity hasn't changed — the scene
-        // store fires for any field change (selection version, page id, …),
-        // not just graph swaps. Without this guard we'd tear down + reinstall
-        // the consumer on every unrelated store update.
+        // Fast-return when the graph identity hasn't changed — the scene store
+        // fires for any field change (selection version, page id, …), not just
+        // graph swaps. Without this guard we'd tear down + reinstall the consumer
+        // on every unrelated store update.
         const sceneGraph = useSceneStore.getState().graph;
         if (sceneGraph === installedGraph && previewCtrl && sceneGraph !== null) return;
         previewCtrl?.abort();
@@ -97,7 +121,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         installedGraph = null;
         if (!sceneGraph) return;
 
-        const localScene = engine.getLocalScene();
+        const localScene = live.getLocalScene();
         if (!localScene) return;
 
         previewCtrl = new AbortController();
@@ -111,40 +135,199 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           // consumer. Currently the only producer is @repo/ai/bridge, which
           // writes payloads under 'ai/preview/<runId>'.
           keyPattern: 'ai/preview/*',
-          // Mirror preview-active state into a session-local store so the
-          // host UI (e.g. AutocompleteExperiment's key-hint chip) can show /
-          // hide in lockstep with the overlay.
+          // Mirror preview-active state into a session-local store so the host UI
+          // (e.g. AutocompleteExperiment's key-hint chip) can show / hide in
+          // lockstep with the overlay.
           onPreviewActiveChange: useAiPreviewStore.getState().setGhostVisible,
         });
 
         // LocalScene mutations are visible to the renderer only via dirty pull.
-        const offLocalScene = localScene.subscribe(() => {
-          engine.markDirty();
-        });
+        const offLocalScene = localScene.subscribe(() => live.markDirty());
         previewCtrl.signal.addEventListener('abort', offLocalScene, { once: true });
       }
 
       reconcile();
       const unsubScene = useSceneStore.subscribe(reconcile);
 
-      previewTeardown = () => {
+      return () => {
+        document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
+        offMsdf();
         unsubScene();
         previewCtrl?.abort();
         previewCtrl = null;
         installedGraph = null;
+        // Dev-only: the render-core profiler handlers close over the engine, so
+        // clear them on teardown/fallback — otherwise toggling a profiler
+        // checkbox after the fork is gone would call into a destroyed engine.
+        // (Whole block is tree-shaken from production.)
+        if (import.meta.env.DEV) {
+          registerDebugTilesHandler(null);
+          registerPhantomCheckHandler(null);
+        }
       };
-    }).catch((err) => {
-      if (!cancelled) console.error('CanvasEngine init failed:', err);
-    });
+    }
+
+    /** Build the PixiJS engine + wire ancillary once its async init resolves. */
+    function mountPixi(): void {
+      if (cancelled) return;
+      const pixi = createEngine();
+      engine = pixi;
+      pixi.init(container!, provider, presenceProvider).then(() => {
+        if (cancelled) {
+          pixi.destroy();
+          return;
+        }
+        ancillaryTeardown = wireAncillary(pixi);
+        // Under the PixiJS kill-switch there are no render-core metrics — tell the
+        // profiler overlay to degrade (dev-only).
+        if (import.meta.env.DEV) setProfilerBackend('pixi');
+        // Dev-only canvas debug hooks (window.__fitContent/__focusRect/__focusNode/
+        // __setPage/__PIXI_APP__) for console + headless screenshot driving. PixiJS
+        // path only — they expose the Pixi Application; stripped from prod by the DEV guard.
+        if (import.meta.env.DEV) installDevCanvasHooks(pixi, provider);
+      }).catch((err) => {
+        if (!cancelled) console.error('CanvasEngine init failed:', err);
+      });
+    }
+
+    /**
+     * Mid-session fallback: tear down the half-built render-core fork (GL +
+     * WASM) and build PixiJS for the rest of the session. The document is
+     * untouched — render-core is read-only over the scene — so the user keeps
+     * editing seamlessly. One-way (the `fellBack` latch prevents thrash).
+     */
+    function fallbackToPixi(reason: string, err?: unknown): void {
+      if (cancelled || fellBack) return;
+      fellBack = true;
+      // [TRAIL-DEBUG] record the fallback so a headless probe can read the reason.
+      const __d = (window as unknown as { __BACKEND_DEBUG?: Record<string, unknown> }).__BACKEND_DEBUG;
+      if (__d) { __d.fellBack = true; __d.fallbackReason = `${reason}: ${err instanceof Error ? err.message : String(err)}`; }
+      console.warn(`[useCanvasEngine] render-core unavailable — falling back to PixiJS: ${reason}`, err);
+      ancillaryTeardown?.();
+      ancillaryTeardown = null;
+      if (import.meta.env.DEV) setDevSamplePixel(null);
+      engine?.destroy();
+      engine = null;
+      renderCore?.teardown();
+      renderCore = null;
+      glCanvas?.remove();
+      glCanvas = null;
+      mountPixi();
+    }
+
+    /**
+     * Build the render-core fork: create the GL canvas (device-pixel sized),
+     * load the WASM + init_gl, construct the fork over the REAL provider, init.
+     * On any failure during the async load it falls back to PixiJS.
+     */
+    function mountRenderCore(): void {
+      const dpr = window.devicePixelRatio || 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(container!.clientWidth * dpr);
+      canvas.height = Math.round(container!.clientHeight * dpr);
+      canvas.style.position = 'absolute';
+      canvas.style.inset = '0';
+      canvas.style.width = '100%';
+      canvas.style.height = '100%';
+      canvas.style.touchAction = 'none';
+      container!.appendChild(canvas);
+      glCanvas = canvas;
+
+      loadRenderCore(canvas, {
+        onContextRestored: (reinitOk) => {
+          if (cancelled) return;
+          if (reinitOk) {
+            (engine as RenderCoreCanvasEngine | null)?.reapplyAfterRestore?.();
+          } else {
+            // The re-acquired context couldn't be wrapped — the fork can't
+            // paint. Fall back so the session isn't a black canvas.
+            fallbackToPixi('WebGL context restore failed');
+          }
+        },
+      }).then((loaded) => {
+        if (cancelled) {
+          loaded.teardown();
+          canvas.remove();
+          if (glCanvas === canvas) glCanvas = null;
+          return;
+        }
+        renderCore = loaded;
+        try {
+          const fork = createRenderCoreEngine(loaded, canvas);
+          engine = fork;
+          // The fork's init is synchronous; it pushes fonts/background/text-layout
+          // source internally (see RenderCoreCanvasEngine.init).
+          fork.init(container!, provider, presenceProvider);
+          ancillaryTeardown = wireAncillary(fork);
+          // Dev-only: expose the render-core device-pixel sampler + a settle
+          // drive so the e2e image-paint gate can force a fresh frame (the GL
+          // surface doesn't preserve the drawing buffer) then assert a node
+          // painted a real bitmap.
+          if (import.meta.env.DEV) {
+            setDevSamplePixel(
+              (x, y) => loaded.samplePixel(x, y),
+              () => fork.settleToFull(),
+            );
+            // Feed the perf-overlay bus: each rendered frame's render-core metrics
+            // flow through the engine sink to the profiler. Zero-cost in prod
+            // (this whole block is stripped) and when no overlay subscribes.
+            setProfilerBackend('render-core');
+            fork.setFrameMetricsSink((sample) =>
+              publishFrameMetrics({
+                snapshot: sample.snapshot,
+                timestampMs: sample.timestampMs,
+                deltaMs: sample.deltaMs,
+                tsEngine: sample.tsEngine,
+              }),
+            );
+            // Let the profiler's tile-debug checkbox drive render-core's overlay.
+            registerDebugTilesHandler((on) => fork.setDebugTiles(on));
+            // Let the profiler's phantom-check checkbox drive render-core's probe.
+            registerPhantomCheckHandler((on) => fork.setPhantomCheck(on));
+          }
+        } catch (err) {
+          fallbackToPixi('render-core engine init threw', err);
+        }
+      }).catch((err) => {
+        // loadRenderCore rejected (WASM fetch, GL acquire, or init_gl non-zero).
+        fallbackToPixi('render-core failed to load', err);
+      });
+    }
+
+    // [TRAIL-DEBUG] expose the backend decision + fallback reason so a headless
+    // Playwright session can confirm which renderer actually mounted.
+    if (import.meta.env.DEV) {
+      (window as unknown as { __BACKEND_DEBUG?: unknown }).__BACKEND_DEBUG = {
+        resolved: resolveCanvasBackend(),
+        viteFlag: import.meta.env.VITE_RENDER_CORE ?? '(undefined)',
+        urlOverride: new URLSearchParams(window.location.search).get('renderer'),
+        lsOverride: (() => { try { return window.localStorage.getItem('renderer'); } catch { return 'THREW'; } })(),
+        mounted: null,
+        fellBack: false,
+        fallbackReason: null,
+      };
+    }
+    const __dbg = (window as unknown as { __BACKEND_DEBUG?: Record<string, unknown> }).__BACKEND_DEBUG;
+    if (resolveCanvasBackend() === 'render-core') {
+      if (__dbg) __dbg.mounted = 'render-core(attempt)';
+      mountRenderCore();
+    } else {
+      if (__dbg) __dbg.mounted = 'pixi';
+      mountPixi();
+    }
 
     return () => {
       cancelled = true;
       resizeObserver.disconnect();
-      previewTeardown?.();
-      previewTeardown = null;
-      fontTeardown?.();
-      fontTeardown = null;
-      engine.destroy();
+      ancillaryTeardown?.();
+      ancillaryTeardown = null;
+      if (import.meta.env.DEV) setDevSamplePixel(null);
+      engine?.destroy();
+      engine = null;
+      renderCore?.teardown();
+      renderCore = null;
+      glCanvas?.remove();
+      glCanvas = null;
     };
   });
 }

@@ -1,0 +1,92 @@
+import { describe, it, expect } from 'vitest';
+import { collectHoverChrome } from '../../src/render-core/collectHoverChrome';
+import { WorldTransformCache } from '@repo/engine/geometry';
+import type { SceneGraphLike } from '@repo/engine/scene';
+import type { BaseNode } from '@repo/engine/nodes';
+import type { PresenceProvider } from '../../src/core/PresenceProvider';
+
+function makeNode(
+  id: string,
+  over: Partial<BaseNode['components']['transform']> = {},
+): BaseNode {
+  return {
+    id,
+    type: 'rect' as never,
+    name: id,
+    parentId: null,
+    components: {
+      transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0, ...over },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+    },
+  } as unknown as BaseNode;
+}
+
+function makeGraph(nodes: Record<string, BaseNode>): SceneGraphLike {
+  return {
+    getNode: (id: string) => nodes[id],
+    getParent: () => null,
+    getChildIds: () => [],
+    getRootIds: () => Object.keys(nodes),
+    getAllNodes: () => new Map(Object.entries(nodes)),
+    getVersion: () => 1,
+    getAncestors: () => [],
+  } as unknown as SceneGraphLike;
+}
+
+const noPresence: PresenceProvider = {
+  getLocalPresence: () => null,
+  getRemotePresences: () => new Map(),
+  setLocalPresence: () => {},
+  subscribe: () => () => {},
+} as unknown as PresenceProvider;
+
+function inputs(over: Partial<Parameters<typeof collectHoverChrome>[0]>) {
+  return {
+    hoveredId: null,
+    selectedIds: new Set<string>(),
+    tool: 'move',
+    graph: makeGraph({}),
+    presence: noPresence,
+    worldTransformCache: new WorldTransformCache(),
+    ...over,
+  };
+}
+
+describe('collectHoverChrome', () => {
+  it('returns null when nothing is hovered', () => {
+    expect(collectHoverChrome(inputs({ hoveredId: null }))).toBeNull();
+  });
+
+  it('returns the hovered node world box under the move tool', () => {
+    const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 80, height: 40 }) });
+    const box = collectHoverChrome(inputs({ hoveredId: 'a', graph }));
+    expect(box).toEqual({ x: 10, y: 20, w: 80, h: 40, rotation: 0 });
+  });
+
+  it('converts the hovered node rotation from engine degrees to wire radians', () => {
+    const graph = makeGraph({ a: makeNode('a', { x: 0, y: 0, width: 60, height: 30, rotation: 45 }) });
+    const box = collectHoverChrome(inputs({ hoveredId: 'a', graph }));
+    expect(box).not.toBeNull();
+    // The engine speaks degrees; the chrome wire + Rust paint pass consume radians.
+    expect(box!.rotation).toBeCloseTo(Math.PI / 4, 6);
+  });
+
+  it('returns null when the hovered node is also selected (selection box wins)', () => {
+    const graph = makeGraph({ a: makeNode('a') });
+    const box = collectHoverChrome(
+      inputs({ hoveredId: 'a', selectedIds: new Set(['a']), graph }),
+    );
+    expect(box).toBeNull();
+  });
+
+  it('returns null when the active tool is not move', () => {
+    const graph = makeGraph({ a: makeNode('a') });
+    const box = collectHoverChrome(inputs({ hoveredId: 'a', tool: 'rectangle', graph }));
+    expect(box).toBeNull();
+  });
+
+  it('returns null when the hovered id has no node in the graph', () => {
+    const box = collectHoverChrome(inputs({ hoveredId: 'ghost', graph: makeGraph({}) }));
+    expect(box).toBeNull();
+  });
+});

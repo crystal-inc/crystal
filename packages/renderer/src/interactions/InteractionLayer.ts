@@ -1,4 +1,4 @@
-import type { EnginePlugin, EngineContext } from '../core/EnginePlugin';
+import type { EnginePlugin, SharedEngineContext } from '../core/EnginePlugin';
 import { EngineLayer } from '../core/EngineLayer';
 import type { InteractionMode } from '../types';
 
@@ -14,9 +14,9 @@ export interface InputHandler extends EnginePlugin {
 export abstract class BaseInputHandler implements InputHandler {
   abstract readonly name: string;
   abstract readonly priority: number;
-  protected context!: EngineContext;
+  protected context!: SharedEngineContext;
 
-  init(context: EngineContext): void { this.context = context; }
+  init(context: SharedEngineContext): void { this.context = context; }
   isActiveInMode(_mode: InteractionMode): boolean { return true; }
   abstract canHandle(event: PointerEvent, canvas: HTMLCanvasElement): boolean;
   abstract onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void;
@@ -29,7 +29,7 @@ export class InteractionLayer extends EngineLayer {
   private mode: InteractionMode = 'select';
   private activeHandler: InputHandler | null = null;
 
-  initAll(context: EngineContext): void {
+  initAll(context: SharedEngineContext): void {
     this.plugins.sort((a, b) => (b as InputHandler).priority - (a as InputHandler).priority);
     super.initAll(context);
   }

@@ -1,6 +1,6 @@
 import { screenDistanceToWorld, type Point } from '@repo/engine/geometry';
 import type { PathVertex } from '@repo/engine/nodes';
-import type { EngineContext } from '../../core/EnginePlugin';
+import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { isKey } from '../../shortcuts/matching';
 
@@ -15,7 +15,7 @@ interface SelectedElement {
 }
 
 export class PathEditInteraction implements CanvasInteraction {
-  private context: EngineContext;
+  private context: SharedEngineContext;
   private selected: SelectedElement | null = null;
   private dragStart: Point | null = null;
   private originalVertex: PathVertex | null = null;
@@ -30,7 +30,7 @@ export class PathEditInteraction implements CanvasInteraction {
 
   private unsubKeyboard?: () => void;
 
-  constructor(context: EngineContext) {
+  constructor(context: SharedEngineContext) {
     this.context = context;
     this.unsubKeyboard = context.keyboard.onKeydown((e: KeyboardEvent) => {
       if (this.selectedVertices.size === 0) return;

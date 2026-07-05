@@ -1,5 +1,5 @@
 import { hasComponent } from '@repo/engine/nodes';
-import type { EngineContext } from '../core/EnginePlugin';
+import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
 import { COMPONENT_SET_PADDING } from '../config';
 
@@ -9,10 +9,10 @@ import { COMPONENT_SET_PADDING } from '../config';
  */
 export class ComponentSetResizer implements EngineSystem {
   readonly name = 'componentSetResizer';
-  private context!: EngineContext;
+  private context!: SharedEngineContext;
   private lastVersion = -1;
 
-  init(context: EngineContext): void {
+  init(context: SharedEngineContext): void {
     this.context = context;
   }
 
@@ -66,7 +66,7 @@ export class ComponentSetResizer implements EngineSystem {
 
   private computeChildrenLocalBounds(
     childrenIds: readonly string[],
-    graph: ReturnType<EngineContext['state']['getGraph']>,
+    graph: ReturnType<SharedEngineContext['state']['getGraph']>,
   ) {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
 

@@ -1,0 +1,341 @@
+// Cross-language proof: TS wrote each fixture's `.bin` (the `DeltaSerializerV2`
+// writer), the Rust reader (`apply_delta_v2`) reconstructs the pool, and
+// `dump_json_v2` must EQUAL the committed `.expected.json` that TS authored
+// from the SAME bytes (which also pins the REORDERed child order
+// cross-language).
+//
+// This is NOT a tautology: the bytes come from the TS writer, the dump comes
+// from the Rust reader + dump. Equality means the two independent halves agree
+// on the binary delta boundary down to the f32 bits.
+//
+// Regenerate / bless the fixtures with:
+//   UPDATE_FIXTURES=1 pnpm --filter @repo/renderer exec vitest run \
+//     __tests__/render-core/genFixturesV2.test.ts
+
+use std::fs;
+use std::path::PathBuf;
+
+use render_core::scene::{
+    apply_delta_v2, decode_chrome, dump_json_v2, ChromeCornerHandles, ChromeMeasureLine,
+    ChromePathVertex, ChromePenGuide, ChromeRemoteSelection, ChromeStateBox, Kind, ShapesPool,
+    SnapLine,
+};
+use render_core::scene::paint_data::{
+    AutoResize, LetterSpacingUnit, LineHeightUnit, TextAlign, TextDecoration, VerticalAlign,
+};
+
+fn fixtures_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+}
+
+/// Apply the named `.bin` files (in order) into a fresh pool, dump it, and
+/// assert byte-equality against `<expected_stem>.expected.json`.
+fn assert_fixture_v2(bins: &[&str], expected_stem: &str) {
+    let dir = fixtures_dir();
+    let mut pool = ShapesPool::new();
+    for bin in bins {
+        let bytes = fs::read(dir.join(bin))
+            .unwrap_or_else(|e| panic!("read fixture {bin}: {e}"));
+        apply_delta_v2(&mut pool, &bytes)
+            .unwrap_or_else(|e| panic!("apply_delta_v2 {bin}: {e:?}"));
+    }
+    let got = dump_json_v2(&pool);
+    let expected_path = dir.join(format!("{expected_stem}.expected.json"));
+    let expected = fs::read_to_string(&expected_path)
+        .unwrap_or_else(|e| panic!("read {expected_stem}.expected.json: {e}"));
+    assert_eq!(
+        got,
+        expected.trim(),
+        "Rust pool dump diverged from the TS-authored expected.json for `{expected_stem}` \
+         — the writer and reader disagree on the delta boundary"
+    );
+}
+
+#[test]
+fn v2_mixed_kinds() {
+    // One node of every serializable kind, all five paint types, all four
+    // effect types, an outside stroke, the corner tuple + smoothing,
+    // flipHorizontal and blend bytes — in one bulk buffer.
+    assert_fixture_v2(&["v2-mixed-kinds.bin"], "v2-mixed-kinds");
+}
+
+#[test]
+fn v2_reorder_after_bulk() {
+    // Bulk, then an incremental with a frame-level AND a root-level REORDER —
+    // the expected dump's ordered `children` / `roots` lists pin the
+    // post-reorder order.
+    assert_fixture_v2(
+        &[
+            "v2-reorder-after-bulk.bulk.bin",
+            "v2-reorder-after-bulk.delta.bin",
+        ],
+        "v2-reorder-after-bulk",
+    );
+}
+
+#[test]
+fn v2_remove_cascade_with_sections() {
+    // Bulk with a frame holding sectioned children, then a REMOVE of the
+    // frame — the cascade must drop the children; only the sibling survives.
+    assert_fixture_v2(
+        &[
+            "v2-remove-cascade-with-sections.bulk.bin",
+            "v2-remove-cascade-with-sections.delta.bin",
+        ],
+        "v2-remove-cascade-with-sections",
+    );
+}
+
+#[test]
+fn v2_text() {
+    // The cross-language dump parity (Rust reader vs TS-authored expected.json).
+    assert_fixture_v2(&["v2-text.bin"], "v2-text");
+
+    // Direct structural assertions against the decoded TextData.
+    let buf = std::fs::read(fixtures_dir().join("v2-text.bin")).expect("read v2-text.bin");
+    let mut pool = ShapesPool::new();
+    let applied = apply_delta_v2(&mut pool, &buf).expect("text delta applies");
+    let id = applied.upserted[0];
+    let shape = pool.get(id).unwrap();
+    assert!(matches!(shape.kind, Kind::Text));
+
+    let td = shape.text.as_ref().expect("text data present");
+    assert_eq!(td.auto_resize, AutoResize::AutoHeight);
+    assert_eq!(td.vertical_align, VerticalAlign::Top);
+    assert_eq!(td.max_lines, None); // wire -1 sentinel → no cap
+    assert_eq!(td.paragraphs.len(), 2);
+
+    // Paragraph 0: left-aligned, two spans (bold + italic).
+    let p0 = &td.paragraphs[0];
+    assert_eq!(p0.align, TextAlign::Left);
+    assert_eq!(p0.spans.len(), 2);
+
+    let bold = &p0.spans[0];
+    assert_eq!(bold.text, "Bold ");
+    assert_eq!(bold.font_id, 1);
+    assert_eq!(bold.font_weight, 700);
+    assert_eq!(bold.color, 0xFF0000FF);
+    assert!(!bold.italic);
+    assert_eq!(bold.font_alias, "1-700-normal");
+
+    let italic = &p0.spans[1];
+    assert_eq!(italic.text, "italic");
+    assert_eq!(italic.font_id, 2);
+    assert!(italic.italic);
+    assert_eq!(italic.font_alias, "2-400-italic");
+    assert_eq!(italic.decoration, TextDecoration::Underline);
+    assert_eq!(italic.line_height_unit, LineHeightUnit::Percent);
+    assert_eq!(italic.letter_spacing_unit, LetterSpacingUnit::Px);
+
+    // Paragraph 1: center-aligned, one span ("green").
+    let p1 = &td.paragraphs[1];
+    assert_eq!(p1.align, TextAlign::Center);
+    assert_eq!(p1.spans.len(), 1);
+    assert_eq!(p1.spans[0].text, "green");
+    assert_eq!(p1.spans[0].color, 0x00FF00FF);
+    assert_eq!(p1.spans[0].font_alias, "3-400-normal");
+}
+
+#[test]
+fn chrome_roundtrip() {
+    // The chrome CHANNEL boundary: TS `serializeChrome` wrote `chrome.bin` from a
+    // known `FlatChromeState`; the Rust `decode_chrome` reconstructs it. Equality
+    // means the TS encoder and the Rust decoder agree on the chrome wire layout
+    // down to the f32 bits + the trailing UTF-8 blob. (Generated by the same
+    // genFixturesV2 test that emits the scene deltas.)
+    let bytes = fs::read(fixtures_dir().join("chrome.bin")).expect("read chrome.bin");
+    let chrome = decode_chrome(&bytes).expect("chrome.bin decodes");
+
+    // Header.
+    assert_eq!(chrome.theme, 1); // dark
+    assert_eq!(chrome.selection_color, 0x0D99FFFF);
+    assert_eq!(chrome.primary_color, 0x7B61FFFF);
+
+    // Selection.
+    assert_eq!(chrome.selection.len(), 1);
+    let sel = &chrome.selection[0];
+    assert_eq!(
+        sel.bbox,
+        ChromeStateBox {
+            x: 10.0,
+            y: 20.0,
+            w: 100.0,
+            h: 50.0,
+            rotation: 0.5,
+        }
+    );
+    assert!(sel.is_component);
+    assert!(sel.is_primary);
+    assert!(sel.show_handles);
+    assert!(!sel.is_drop_target);
+    assert_eq!(sel.handle_mask, 0xFF);
+
+    // Snap lines (axis 0 = vertical, axis 1 = horizontal).
+    assert_eq!(
+        chrome.snap_lines,
+        vec![
+            SnapLine { axis: 0, value: 12.5 },
+            SnapLine { axis: 1, value: 42.0 },
+        ]
+    );
+
+    // Marquee present (rotation forced to 0), hover present (a rotated world box —
+    // exercises the hover record POPULATED across the wire, the one offset-drift
+    // blind spot previously only tested via its absence).
+    assert_eq!(
+        chrome.marquee,
+        Some(ChromeStateBox {
+            x: 5.0,
+            y: 6.0,
+            w: 7.0,
+            h: 8.0,
+            rotation: 0.0,
+        })
+    );
+    let hover = chrome.hover.expect("hover box present");
+    let hover_eps = 1e-4_f32;
+    assert!((hover.x - 11.0).abs() <= hover_eps);
+    assert!((hover.y - 22.0).abs() <= hover_eps);
+    assert!((hover.w - 33.0).abs() <= hover_eps);
+    assert!((hover.h - 44.0).abs() <= hover_eps);
+    assert!((hover.rotation - std::f32::consts::FRAC_PI_6).abs() <= hover_eps);
+
+    // Label text + flags from the trailing blob.
+    assert_eq!(chrome.labels.len(), 1);
+    let label = &chrome.labels[0];
+    assert_eq!(label.text, "Frame 1");
+    assert_eq!(label.font_size, 11.0);
+    assert_eq!(label.color, 0xFFFFFFFF);
+    assert!(label.selected);
+    assert!(!label.hovered);
+
+    // Cursor name from the trailing blob.
+    assert_eq!(chrome.cursors.len(), 1);
+    let cursor = &chrome.cursors[0];
+    assert_eq!(cursor.name, "Ann");
+    assert_eq!((cursor.x, cursor.y), (30.0, 40.0));
+    assert_eq!(cursor.color, 0xFF00FFFF);
+
+    // Corner-radius handles: the eligible node's world box + the four effective
+    // radii (TL/TR/BR/BL). The TS encoder wrote raw radii (no inset math); the
+    // Rust pass applies the screen-px offsets at draw time.
+    assert_eq!(chrome.corner_handles.len(), 1);
+    assert_eq!(
+        chrome.corner_handles[0],
+        ChromeCornerHandles {
+            bbox: ChromeStateBox {
+                x: 10.0,
+                y: 20.0,
+                w: 100.0,
+                h: 50.0,
+                rotation: 0.5,
+            },
+            radii: [4.0, 8.0, 12.0, 16.0],
+        }
+    );
+
+    // Path-edit overlay vertex: ABSOLUTE world anchor + the two handle ENDPOINTS
+    // (the TS collector applied the node's effective world affine; the wire
+    // carries world points, not offsets). Both handles present here.
+    assert_eq!(chrome.path_vertices.len(), 1);
+    assert_eq!(
+        chrome.path_vertices[0],
+        ChromePathVertex {
+            ax: 200.0,
+            ay: 210.0,
+            in_x: 190.0,
+            in_y: 205.0,
+            out_x: 215.0,
+            out_y: 218.0,
+            has_in: true,
+            has_out: true,
+        }
+    );
+
+    // Live-measurement dimension lines: PURE WORLD segments (the TS collector
+    // emits the segment; the distance NUMBER rides the label path). Line 0 = a
+    // plain drag gap (both end-ticks, no equal mark); line 1 = a 7c.3
+    // equal-spacing segment carrying the new equalMark flag bit.
+    assert_eq!(chrome.measure_lines.len(), 2);
+    assert_eq!(
+        chrome.measure_lines[0],
+        ChromeMeasureLine {
+            x1: 50.0,
+            y1: 60.0,
+            x2: 150.0,
+            y2: 60.0,
+            start_tick: true,
+            end_tick: true,
+            equal_mark: false,
+        }
+    );
+    assert_eq!(
+        chrome.measure_lines[1],
+        ChromeMeasureLine {
+            x1: 50.0,
+            y1: 80.0,
+            x2: 150.0,
+            y2: 80.0,
+            start_tick: true,
+            end_tick: false,
+            equal_mark: true,
+        }
+    );
+
+    // Remote-collaborator selection box (7f.3): a rotated world box in the peer's
+    // color. The TS encoder wrote the dedicated remoteSelectionRecord; the Rust
+    // decoder reads it back — proving the new wire path round-trips cross-language.
+    assert_eq!(chrome.remote_selections.len(), 1);
+    assert_eq!(
+        chrome.remote_selections[0],
+        ChromeRemoteSelection {
+            bbox: ChromeStateBox {
+                x: 70.0,
+                y: 80.0,
+                w: 60.0,
+                h: 40.0,
+                rotation: 0.3,
+            },
+            color: 0x33CC88FF,
+        }
+    );
+
+    // Pen-creation guides (9b.12): a rubber-band segment + a hint+connect
+    // affordance. The TS encoder wrote the dedicated penGuideRecord; the Rust
+    // decoder reads it back — proving the new wire path round-trips cross-language.
+    assert_eq!(chrome.pen_guides.len(), 2);
+    assert_eq!(
+        chrome.pen_guides[0],
+        ChromePenGuide {
+            x1: 300.0,
+            y1: 310.0,
+            x2: 330.0,
+            y2: 340.0,
+            is_rubber_band: true,
+            is_hint: false,
+            is_connect: false,
+        }
+    );
+    assert_eq!(
+        chrome.pen_guides[1],
+        ChromePenGuide {
+            x1: 300.0,
+            y1: 310.0,
+            x2: 0.0,
+            y2: 0.0,
+            is_rubber_band: false,
+            is_hint: true,
+            is_connect: true,
+        }
+    );
+}
+
+#[test]
+fn v2_instance_snapshot() {
+    // An instance node (kind=instance) carries its variant's interned id in the
+    // CORE `_reserved` slot — this pins the Rust reader's `_reserved` →
+    // `instance_variant` decode against the TS writer cross-language.
+    assert_fixture_v2(&["v2-instance-snapshot.bin"], "v2-instance-snapshot");
+}

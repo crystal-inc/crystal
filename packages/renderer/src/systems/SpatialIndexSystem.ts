@@ -4,7 +4,7 @@ import {
   type SpatialIndex,
 } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { EngineContext } from '../core/EnginePlugin';
+import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { DirtyFlags } from '../types';
 import type { EngineSystem } from './SystemLayer';
 
@@ -79,9 +79,9 @@ export function reconcileSpatialIndex(
  */
 export class SpatialIndexSystem implements EngineSystem {
   readonly name = 'spatialIndex';
-  private context!: EngineContext;
+  private context!: SharedEngineContext;
 
-  init(context: EngineContext): void {
+  init(context: SharedEngineContext): void {
     this.context = context;
     // Initial full rebuild so the index is populated before the first query.
     reconcileSpatialIndex(

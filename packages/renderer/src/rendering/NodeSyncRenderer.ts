@@ -1,6 +1,7 @@
 // packages/renderer/src/rendering/NodeSyncRenderer.ts
 import { Container, type Application } from 'pixi.js';
 import { hasComponent, type BaseNode, type NodeComponents } from '@repo/engine/nodes';
+import { effectiveBodyParentOffset } from '../render-core/effectiveBodyParentOffset';
 import type { EngineContext } from '../core/EnginePlugin';
 import type { GestureKind, NodeTransformOverride } from '../core/PresenceProvider';
 import { BaseRenderer } from './RenderingLayer';
@@ -381,7 +382,11 @@ export class NodeSyncRenderer extends BaseRenderer {
 
     if (hasComponent(node, 'children')) {
       const shape = group.shapes.get(id);
-      const childContainer = this.getChildContainer(shape) ?? parentContainer;
+      // Fall back to the container node's OWN container (matching
+      // `expectedParentContainer`), never the node's parent container — a
+      // section exposes no childContainer, and parenting its children a level
+      // up would render their LOCAL coords as WORLD coords.
+      const childContainer = this.getChildContainer(shape) ?? shape?.container ?? parentContainer;
       const graph = this.context.state.getGraph();
       const entries = getMergedChildEntries(id, graph, this.context.localScene);
       const childrenIds = entries.map((e) => e.id);
@@ -459,13 +464,30 @@ export class NodeSyncRenderer extends BaseRenderer {
 
   private applyOverride(node: BaseNode, override: NodeTransformOverride): BaseNode {
     const t = node.components.transform;
+    // Override x/y are WORLD. This node's PIXI container is parented under its
+    // EFFECTIVE parent (see `expectedParentContainer` — the LocalScene reparent
+    // target during a drag, else the committed parent), so the node's LOCAL
+    // transform within that container is `world − effectiveParentOffset`. For
+    // non-reparenting gestures (resize/rotate/scale) effective == committed, so
+    // this is the plain world→parent-local conversion.
+    let x = t.x;
+    let y = t.y;
+    if (override.x !== undefined || override.y !== undefined) {
+      const off = effectiveBodyParentOffset(
+        this.context.state.getGraph(),
+        this.context.localScene,
+        node.id,
+      );
+      if (override.x !== undefined) x = override.x - off.x;
+      if (override.y !== undefined) y = override.y - off.y;
+    }
     const merged: BaseNode = {
       ...node,
       components: {
         ...node.components,
         transform: {
-          x: override.x ?? t.x,
-          y: override.y ?? t.y,
+          x,
+          y,
           width: override.width ?? t.width,
           height: override.height ?? t.height,
           rotation: override.rotation ?? t.rotation,
