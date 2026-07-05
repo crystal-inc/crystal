@@ -72,7 +72,7 @@ pub trait Clock {
 /// # Budget edge case
 /// The clock is checked only AFTER a batch of `node_batch` tiles is painted, so
 /// at least one batch is always painted before the loop can stop. With
-/// `budget_ms <= 0` the first post-batch check fires immediately and returns
+/// `budget_ms <= 0` the first post-tile check fires immediately and returns
 /// `Partial` (unless that batch already drained `pending`, in which case `Full`).
 // The eight params are cohesive frame-loop knobs (budget, clock, batch size, the
 // two caps, the cost reader, the paint closure) — splitting them into a struct
@@ -82,13 +82,11 @@ pub fn run_frame(
     pending: &mut impl Iterator<Item = Tile>,
     budget_ms: f64,
     clock: &impl Clock,
-    node_batch: usize,
     max_tiles: usize,
     max_cost: u32,
     read_cost: impl Fn() -> u32,
     mut paint_tile: impl FnMut(Tile),
 ) -> FrameType {
-    let batch = node_batch.max(1);
     let max_tiles = max_tiles.max(1);
     let start = clock.now_ms();
     let mut painted: usize = 0;
@@ -122,9 +120,14 @@ pub fn run_frame(
                     return FrameType::Partial;
                 }
 
-                // Check the clock only on a batch boundary (timeslice
-                // granularity), never per tile.
-                if painted.is_multiple_of(batch) && clock.now_ms() - start >= budget_ms {
+                // Check the clock after EVERY tile. The old batch-boundary
+                // cadence (every 16) let a heavy-scene frame record ~16 × the
+                // per-tile cost before the FIRST clock read — measured on
+                // heavy-mixed interaction as 50 ms of tile_paint inside a
+                // 16 ms budget (tiles there cost ~3 ms each: dense nodes +
+                // effects + text). One `now_ms` per tile is noise (≤ the tile
+                // cap per frame); the worst overshoot is now ONE tile's cost.
+                if clock.now_ms() - start >= budget_ms {
                     return FrameType::Partial;
                 }
             }
@@ -137,7 +140,9 @@ pub fn run_frame(
 /// Run one timesliced slice of the SETTLE REINDEX (C.8 step 2): re-derive root
 /// subtrees from `roots[*next..]` under a time budget, advancing `*next` past
 /// every root processed this frame. Structurally the twin of [`run_frame`] —
-/// same batch-boundary clock cadence, same `Full`/`Partial` contract — but it
+/// same `Full`/`Partial` contract — but it keeps a BATCH clock cadence (per-
+/// root cost is µs-scale, so a per-item clock read would dominate; unlike the
+/// per-TILE deadline in run_frame, where one item costs milliseconds) and it
 /// walks a SLICE of a `&[u32]` by index instead of draining an iterator, so the
 /// continuation is a single `usize` the caller carries across frames (the grid
 /// being rebuilt lives in caller state, mutated by `process_root`).
@@ -217,6 +222,35 @@ mod tests {
     }
 
     #[test]
+    fn heavy_tiles_stop_at_the_deadline_not_the_batch_boundary() {
+        // A tile costing 3 ms under a 16 ms budget must stop after ~6 tiles —
+        // the deadline check runs PER TILE. The old every-`batch` cadence let
+        // a heavy frame record ~16 × 3 = 48 ms of tile paint before the first
+        // clock read (the measured 50 ms tile_paint / 100 ms frames on
+        // heavy-mixed interaction).
+        struct SharedClock(std::rc::Rc<std::cell::Cell<f64>>);
+        impl Clock for SharedClock {
+            fn now_ms(&self) -> f64 {
+                self.0.get()
+            }
+        }
+        let t = std::rc::Rc::new(std::cell::Cell::new(0.0));
+        let clock = SharedClock(t.clone());
+        let tiles: Vec<Tile> = (0..64).map(|i| (i, 0)).collect();
+        let mut pending = tiles.into_iter();
+        let mut painted = 0u32;
+        let result = run_frame(&mut pending, 16.0, &clock, usize::MAX, u32::MAX, || 0, |_t| {
+            t.set(t.get() + 3.0); // each tile costs 3 ms of wall clock
+            painted += 1;
+        });
+        assert!(matches!(result, FrameType::Partial));
+        assert!(
+            painted <= 7,
+            "the deadline must stop a heavy-tile frame near the budget              (painted {painted}, ~16/3+1 expected), not at a 16-tile batch boundary"
+        );
+    }
+
+    #[test]
     fn all_tiles_fit_in_budget_returns_full() {
         // A small tile set + a clock that barely advances + a generous budget →
         // every tile painted, FrameType::Full.
@@ -226,7 +260,7 @@ mod tests {
         let clock = FakeClock::new(0.1);
         let mut painted = Vec::new();
 
-        let result = run_frame(&mut pending, 1000.0, &clock, 2, usize::MAX, u32::MAX, || 0, |t| painted.push(t));
+        let result = run_frame(&mut pending, 1000.0, &clock, usize::MAX, u32::MAX, || 0, |t| painted.push(t));
 
         assert_eq!(result, FrameType::Full, "every tile fit → Full");
         assert_eq!(painted, tiles, "paint must be called for every tile, in order");
@@ -244,7 +278,7 @@ mod tests {
         let clock = FakeClock::new(10.0);
         let mut painted = Vec::new();
 
-        let result = run_frame(&mut pending, 10.0, &clock, 1, usize::MAX, u32::MAX, || 0, |t| painted.push(t));
+        let result = run_frame(&mut pending, 10.0, &clock, usize::MAX, u32::MAX, || 0, |t| painted.push(t));
 
         assert_eq!(result, FrameType::Partial, "budget hit → Partial");
         assert_eq!(painted, vec![(0, 0)], "only the first tile painted this frame");
@@ -268,14 +302,14 @@ mod tests {
         // Frame 1: budget 10ms, 10ms/check, batch 1 → stops after the first tile.
         let clock1 = FakeClock::new(10.0);
         let mut painted_a = Vec::new();
-        let r1 = run_frame(&mut pending, 10.0, &clock1, 1, usize::MAX, u32::MAX, || 0, |t| painted_a.push(t));
+        let r1 = run_frame(&mut pending, 10.0, &clock1, usize::MAX, u32::MAX, || 0, |t| painted_a.push(t));
         assert_eq!(r1, FrameType::Partial);
         assert_eq!(painted_a, vec![(0, 0)], "frame 1 painted set A");
 
         // Frame 2: generous budget → drains the rest.
         let clock2 = FakeClock::new(0.1);
         let mut painted_b = Vec::new();
-        let r2 = run_frame(&mut pending, 1000.0, &clock2, 1, usize::MAX, u32::MAX, || 0, |t| painted_b.push(t));
+        let r2 = run_frame(&mut pending, 1000.0, &clock2, usize::MAX, u32::MAX, || 0, |t| painted_b.push(t));
         assert_eq!(r2, FrameType::Full, "frame 2 drained pending → Full");
         assert_eq!(
             painted_b,
@@ -299,53 +333,36 @@ mod tests {
     }
 
     #[test]
-    fn clock_is_checked_per_batch_not_per_tile() {
-        // node_batch = 4. The clock jumps over budget on its very first elapsed
-        // read, but the check only happens AT a batch boundary — so the loop
-        // paints the full batch of 4 before stopping. Pinning the painted count
-        // to 4 (the batch size) proves the granularity is the batch, not the tile.
-        let tiles = vec![
-            (0, 0),
-            (1, 0),
-            (2, 0),
-            (3, 0),
-            (4, 0),
-            (5, 0),
-            (6, 0),
-            (7, 0),
-        ];
+    fn clock_is_checked_per_tile() {
+        // The deadline check runs after EVERY tile (the old per-batch cadence
+        // let a heavy frame record batch × per-tile-cost before the first
+        // read — the 50 ms tile_paint on heavy-mixed). The clock jumps over
+        // budget on its first elapsed read → exactly ONE tile paints.
+        let tiles = vec![(0, 0), (1, 0), (2, 0), (3, 0)];
         let mut pending = tiles.into_iter();
-        // step 1000ms: start read = 0 (now 1000), first batch-boundary check
-        // reads 1000, elapsed 1000 >= 1 → stop. But only after 4 tiles painted.
         let clock = FakeClock::new(1000.0);
         let mut painted = Vec::new();
 
-        let result = run_frame(&mut pending, 1.0, &clock, 4, usize::MAX, u32::MAX, || 0, |t| painted.push(t));
+        let result = run_frame(&mut pending, 1.0, &clock, usize::MAX, u32::MAX, || 0, |t| painted.push(t));
 
         assert_eq!(result, FrameType::Partial);
-        assert_eq!(
-            painted.len(),
-            4,
-            "the current batch of 4 completes before the per-batch check stops it"
-        );
-        assert_eq!(painted, vec![(0, 0), (1, 0), (2, 0), (3, 0)]);
-        // The remaining 4 tiles stay in pending for the next frame.
-        assert_eq!(pending.count(), 4, "the second batch remains in pending");
+        assert_eq!(painted, vec![(0, 0)], "the deadline stops after the first tile");
+        assert_eq!(pending.count(), 3, "the rest remains in pending");
     }
 
     #[test]
-    fn zero_budget_paints_one_batch_then_stops() {
-        // budget <= 0: the first post-batch clock check fires immediately. With
-        // batch 2, exactly one batch (2 tiles) is painted before stopping.
+    fn zero_budget_paints_one_tile_then_stops() {
+        // budget <= 0: the first post-tile clock check fires immediately —
+        // exactly ONE tile is painted (the progress guarantee) before stopping.
         let tiles = vec![(0, 0), (1, 0), (2, 0), (3, 0)];
         let mut pending = tiles.into_iter();
         let clock = FakeClock::new(5.0);
         let mut painted = Vec::new();
 
-        let result = run_frame(&mut pending, 0.0, &clock, 2, usize::MAX, u32::MAX, || 0, |t| painted.push(t));
+        let result = run_frame(&mut pending, 0.0, &clock, usize::MAX, u32::MAX, || 0, |t| painted.push(t));
 
-        assert_eq!(result, FrameType::Partial, "zero budget stops after one batch");
-        assert_eq!(painted, vec![(0, 0), (1, 0)], "exactly one batch painted");
+        assert_eq!(result, FrameType::Partial, "zero budget stops after one tile");
+        assert_eq!(painted, vec![(0, 0)], "exactly one tile painted");
     }
 
     #[test]
@@ -355,7 +372,7 @@ mod tests {
         let clock = FakeClock::new(1000.0);
         let mut paint_calls = 0;
 
-        let result = run_frame(&mut pending, 0.0, &clock, 1, usize::MAX, u32::MAX, || 0, |_| paint_calls += 1);
+        let result = run_frame(&mut pending, 0.0, &clock, usize::MAX, u32::MAX, || 0, |_| paint_calls += 1);
 
         assert_eq!(result, FrameType::Full, "an empty schedule is trivially Full");
         assert_eq!(paint_calls, 0, "paint is never called for an empty schedule");
@@ -369,7 +386,7 @@ mod tests {
         let clock = FakeClock::new(10.0); // budget hit after the first tile
         let mut painted = Vec::new();
 
-        let result = run_frame(&mut pending, 10.0, &clock, 0, usize::MAX, u32::MAX, || 0, |t| painted.push(t));
+        let result = run_frame(&mut pending, 10.0, &clock, usize::MAX, u32::MAX, || 0, |t| painted.push(t));
 
         assert_eq!(result, FrameType::Partial);
         assert_eq!(painted, vec![(0, 0)], "batch 0 behaves like batch 1");
