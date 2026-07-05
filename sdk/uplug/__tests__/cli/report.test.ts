@@ -24,6 +24,17 @@ describe('buildReports', () => {
     expect(isBlockedEverywhere(buildReports(new Set(['node.autoLayoutGrid'])))).toEqual([]);
   });
 
+  it('isBlockedEverywhere returns a method unavailable on every host', () => {
+    // No registry method is unavailable on all three hosts, so hand-craft the reports.
+    const entry = { method: 'x.blocked', support: 'unavailable' as const };
+    const reports = (['figma', 'glaze', 'penpot'] as const).map((host) => ({
+      host,
+      entries: [entry],
+      unavailable: ['x.blocked'],
+    }));
+    expect(isBlockedEverywhere(reports)).toEqual(['x.blocked']);
+  });
+
   it('formatReports mentions each host and a convert/unavailable line', () => {
     const out = formatReports(buildReports(new Set(['node.gradientFill', 'variables.set'])));
     expect(out).toContain('figma');
