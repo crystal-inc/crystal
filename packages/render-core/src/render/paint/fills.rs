@@ -43,6 +43,7 @@ use crate::scene::shape::{Kind, Shape};
 /// `color.a × fill.opacity × world_opacity` for solids and extending it to
 /// gradients.
 #[inline]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_shape_fills(
     canvas: &Canvas,
     s: &Shape,
@@ -51,6 +52,14 @@ pub(super) fn draw_shape_fills(
     flatten_gradients: bool,
     anti_alias: bool,
     path_simplify_area: f32,
+    // LEAF-SOLID LAYER-BLUR FUSION (see the walk's gate): for a leaf whose
+    // fills are ALL solid (no strokes, no shadows), a layer blur equals a
+    // MASK blur of the silhouette times the constant color — mathematically
+    // EXACT by linearity (blur(c·α) = c·blur(α)) — so the blur rides the fill
+    // paint as a mask filter instead of a per-shape save_layer offscreen (the
+    // measured ~250 ms per-layer floor on dense fields), and the rect family
+    // hits Ganesh's analytic nine-patch exactly like the shadows.
+    body_mask_blur_sigma: Option<f32>,
 ) {
     if matches!(s.kind, Kind::Line | Kind::Arrow) {
         return; // stroke-only kinds — see the doc note above
@@ -70,6 +79,17 @@ pub(super) fn draw_shape_fills(
             skia_paint(&fill.paint, fill.opacity, eff.w, eff.h, flatten_gradients, anti_alias);
         paint.set_blend_mode(skia_blend(fill.blend_mode));
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
+        if let Some(sigma) = body_mask_blur_sigma {
+            paint.set_mask_filter(skia_safe::MaskFilter::blur(
+                skia_safe::BlurStyle::Normal,
+                sigma,
+                None,
+            ));
+            // The fused mask blur IS a live filter evaluation — keep the
+            // re-filter volume metric (`effect_rebakes`) meaningful across the
+            // layered and fused routes.
+            crate::metrics::bump_effect_rebakes(1);
+        }
         canvas.draw_path(&path, &paint);
         // PAINT BREAKDOWN: a flattened gradient paints as a solid (its first stop),
         // so it costs like a solid — attribute it as solid when `flatten_gradients`.

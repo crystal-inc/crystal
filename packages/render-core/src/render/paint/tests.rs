@@ -817,7 +817,9 @@ use crate::tiles::grid::TILE_SIZE;
         blended.blend_mode = BlendMode::Multiply;
         pool.upsert(blended);
         pool.upsert(rect(5, 4, 0.0, 0.0, 80.0, 80.0, 0xFF0000FF));
-        // (c) C.1 blur layer on a leaf.
+        // (c) C.1 blur layer on a leaf — with a visible STROKE so the leaf-solid
+        // fusion gate declines it (a fused solid leaf pushes NO layer by design;
+        // the layered route remains for stroked/gradient/shadowed casters).
         let mut blurred = rect(6, 0, 300.0, 0.0, 80.0, 80.0, 0xFF0000FF);
         blurred.effects = vec![Effect {
             kind: EffectKind::Blur,
@@ -827,13 +829,37 @@ use crate::tiles::grid::TILE_SIZE;
             radius: 8.0,
             spread: 0.0,
         }];
+        blurred.strokes = vec![crate::scene::paint_data::Stroke {
+            paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
+            width: 2.0,
+            position: crate::scene::paint_data::StrokePosition::Center,
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            opacity: 1.0,
+        }];
         pool.upsert(blurred);
+        // (d) FUSED blur: a solid stroke-less leaf — the mask-filter fusion
+        // handles it with ZERO save_layers (backlog 19).
+        let mut fused = rect(7, 0, 450.0, 0.0, 80.0, 80.0, 0x00FF00FF);
+        fused.effects = vec![Effect {
+            kind: EffectKind::Blur,
+            visible: true,
+            rgba: 0,
+            offset: (0.0, 0.0),
+            radius: 8.0,
+            spread: 0.0,
+        }];
+        pool.upsert(fused);
 
         reset_save_layer_count();
         let _ = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
-        // Exactly: 1 (D2 flatten) + 1 (D4 blend) + 1 (blur) = 3. Single-drawable
-        // containers and the pass-through default push none.
-        assert_eq!(save_layer_count(), 3, "one layer each for D2, D4, blur");
+        // Exactly: 1 (D2 flatten) + 1 (D4 blend) + 1 (layered blur — stroked
+        // leaf) = 3; the FUSED solid leaf adds none.
+        assert_eq!(
+            save_layer_count(),
+            3,
+            "one layer each for D2, D4, layered blur; the fused solid leaf pushes none"
+        );
 
         // A second frame with NO group/blur layers resets to 0.
         let mut plain = ShapesPool::new();
