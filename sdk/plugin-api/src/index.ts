@@ -8,3 +8,5 @@ export * from './registry';
 export * from './version';
 export * from './operation';
 export * from './recorder';
+export * from './backend';
+export type { EditOpts, EditReturn } from './edit';
