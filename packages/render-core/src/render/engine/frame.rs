@@ -13,10 +13,6 @@ use super::text_nodes::layout_text_nodes;
 use super::tile_space::{bake_space_viewport, count_blank_visible, mark_bake_tile_dirty, retile_needed, tile_on_screen, viewport_center_tile, visible_interest_rects};
 use super::tiles::{drop_tile, start_settle_retile};
 
-/// Per-frame node-batch granularity for the timeslice clock check.
-const NODE_BATCH: usize = 16;
-
-
 /// S1 UNIFIED PER-FRAME DEADLINE. Fraction of the frame budget the decode/upload
 /// pre-pass may consume before it yields, so a heavy upload batch can't eat the
 /// whole frame and starve the tile paint (the measured 90ms decode pass that
@@ -573,7 +569,7 @@ impl RenderState {
             // `Partial`; the loop re-arms and finishes next frame (the wake loop
             // drains Partial to completion even with no input).
             let paint_budget_ms = remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms());
-            let frame_type_result = run_frame(&mut pending, paint_budget_ms, clock, NODE_BATCH, MAX_TILE_BAKES_PER_FRAME, MAX_SAVE_LAYERS_PER_FRAME, crate::render::paint::save_layer_count, |tile| {
+            let frame_type_result = run_frame(&mut pending, paint_budget_ms, clock, MAX_TILE_BAKES_PER_FRAME, MAX_SAVE_LAYERS_PER_FRAME, crate::render::paint::save_layer_count, |tile| {
                 paint_one_tile(
                     ctx, textures, pool, grid, modifiers, viewport, &images, &instances, fonts,
                     &text_layouts, bleed_scratches, lod, fast_mode, tile,

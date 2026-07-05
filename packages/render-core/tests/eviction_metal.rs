@@ -599,6 +599,17 @@ fn retained_settle_layer_is_attributed_in_vram_report_and_drains() {
             "every retained 512² snapshot is attributed at w×h×4 in vram_report"
         );
     }
+    // DRAIN TO REST. With the PER-TILE deadline (the heavy-mixed 50 ms
+    // tile_paint fix) a 0.01 ms budget paints exactly ONE tile per frame — the
+    // old per-batch cadence overshot to a full 16-tile batch, which this test
+    // implicitly relied on to finish the drain within the 8 frames above.
+    // Drive bounded extra frames until the visible set re-bakes.
+    let mut extra = 0;
+    while frame_metrics().retained_tiles > 0 && extra < 64 {
+        state.set_viewport(0.0, 0.0, 1.9, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
+        state.render(0.01, &clock);
+        extra += 1;
+    }
     // LEAK-FREE (the coverage-drain fix): at rest after the settle, NOTHING may
     // stay pinned — the pre-fix drain left entries whose covering bake tiles
     // fell OFF-SCREEN (never scheduled → never "covered" → pinned until a pan).
