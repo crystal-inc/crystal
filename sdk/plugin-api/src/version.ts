@@ -1,6 +1,6 @@
 import type { Capability } from './capabilities';
 import type { HostId } from './host';
-import { SDK_API_VERSION } from './index';
+import { SDK_API_VERSION } from './apiVersion';
 
 export interface HostProfile {
   host: HostId;
