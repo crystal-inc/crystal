@@ -59,7 +59,6 @@ export const CAPABILITIES: readonly CapabilityDescriptor[] = [
   { method: 'node.cornerRadius', tier: 'core', configField: 'cornerRadius', op: 'set-corner',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'uniform AND per-corner' },
   { method: 'node.clipContent',  tier: 'core', configField: 'clipContent',  op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'frame/board clip toggle' },
   { method: 'node.solidFill',    tier: 'core', configField: 'fills',        op: 'set-fills',   async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
-  { method: 'node.solidStroke',  tier: 'core', configField: 'strokes',      op: 'set-strokes', async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
   { method: 'node.dropShadow',   tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'effects not yet in the write surface (no set-effects op) — support reflects host capability, not writability' },
   { method: 'node.innerShadow',  tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
   { method: 'node.layerBlur',    tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
@@ -73,6 +72,7 @@ export const CAPABILITIES: readonly CapabilityDescriptor[] = [
   // returns the FIRST match (`node.solidFill`) by design — the paint-type
   // classifier picks the precise capability.
   { method: 'node.gradientFill', tier: 'extended', configField: 'fills',    op: 'set-fills',   async: false, hosts: M({ figma: 'degrade', glaze: 'map', penpot: 'map' }), note: 'linear maps on all hosts; radial degrades on figma (→ Unavailable) but is native on penpot/glaze' },
+  { method: 'node.solidStroke',  tier: 'extended', configField: 'strokes',  op: 'set-strokes', async: false, hosts: M({ figma: 'degrade', glaze: 'map', penpot: 'degrade' }), note: 'strokes native on glaze; deferred on figma/penpot (→ Unavailable) until wired' },
   { method: 'node.imageFill',    tier: 'extended', configField: null,       op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'degrade' }), note: 'async on penpot (uploadMedia); scaleMode degrade' },
   { method: 'text.setCharacters',tier: 'extended', configField: null,       op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'degrade', penpot: 'map' }), note: 'glaze setter drops lists/structure' },
   { method: 'node.autoLayoutFlex',tier: 'extended',configField: null,       op: null,          async: false, hosts: M({ figma: 'map', glaze: 'emulate', penpot: 'map' }) },
