@@ -42,10 +42,10 @@ type ScalarValue = number | string | boolean;
 /**
  * Mappable scalar prop → the glaze COMPONENT + key it writes. The Record's keys
  * are the SOLE source of truth for "which scalars have a faithful glaze
- * component mapping": positional/size in `transform`, display flags in
- * `appearance`. `scalarRoute` resolves a route (or `null` for an
- * accepted-but-dropped scalar, or throws) so the validate pass and the apply
- * pass share the exact same allowlist and error.
+ * COMPONENT mapping": positional/size in `transform`, display flags in
+ * `appearance`. (`name` is NOT here — it's a node-LEVEL field, not a component;
+ * see {@link applyScalar}.) `scalarRoute` resolves a component route or throws so
+ * the validate pass and the apply pass share the exact same allowlist and error.
  */
 const SCALAR_ROUTING: Record<string, { component: 'transform' | 'appearance'; key: string }> = {
   x: { component: 'transform', key: 'x' },
@@ -59,31 +59,25 @@ const SCALAR_ROUTING: Record<string, { component: 'transform' | 'appearance'; ke
 };
 
 /**
- * Scalars glaze ACCEPTS but cannot deliver through the injected operations
- * surface. `name` is a node-level field on a glaze node, but the surface exposes
- * no rename and `insertNode`'s node bag (as modeled here) carries no name — so
- * there is no faithful write path. Every created node carries a DEFAULT name, so
- * rejecting it would break every `create`; instead we accept it (never reject a
- * plain create) and drop it at flush rather than fabricate a write. A documented
- * gap, not a silent degrade of an arbitrary field.
+ * Resolve a component-backed scalar's glaze route, or throw the honest degrade
+ * for a genuinely-unmapped scalar (blendMode / clipContent / characters). `name`
+ * never reaches here — it's intercepted as a node-level field first.
  */
-const DROPPED_SCALARS = new Set<string>(['name']);
-
-/**
- * Resolve a scalar's glaze route: a component route, `null` for an
- * accepted-but-dropped scalar (name), or throw the honest degrade for an
- * unmapped scalar (blendMode / clipContent / characters).
- */
-const scalarRoute = (prop: string): { component: 'transform' | 'appearance'; key: string } | null => {
+const scalarRoute = (prop: string): { component: 'transform' | 'appearance'; key: string } => {
   const route = SCALAR_ROUTING[prop];
   if (route) return route;
-  if (DROPPED_SCALARS.has(prop)) return null;
   throw new Unavailable('node.' + prop, 'glaze', `scalar "${prop}" has no faithful glaze mapping yet`);
 };
 
 const applyScalar = (handle: GlazeHandle, prop: string, value: ScalarValue): void => {
-  const route = scalarRoute(prop); // reject unmapped, drop accepted-but-undeliverable (name)
-  if (route === null) return;
+  // `name` is a node-LEVEL field (glaze's `InsertNodeInput.node` carries a
+  // top-level `name`), NOT a component — buffer it onto the handle so flush can
+  // carry it through `insertNode`. A real, faithful mapping; never dropped.
+  if (prop === 'name') {
+    handle.name = String(value);
+    return;
+  }
+  const route = scalarRoute(prop); // reject genuinely-unmapped scalars (blendMode / clipContent / …)
   const bucket = (handle.components[route.component] ??= {});
   bucket[route.key] = value;
 };
@@ -184,7 +178,11 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
     // --- pure validators (mirror the mutators exactly) ---
     assertNodeKind: assertKnownNodeKind,
     assertScalar: (prop) => {
-      scalarRoute(prop); // resolve-or-throw, discard the route
+      // `name` is mappable (carried through `insertNode`'s top-level name on a NEW
+      // node), so it must PASS pre-flight. An existing-node rename has no clean
+      // surface path and degrades honestly at flush (throws) — never a silent drop.
+      if (prop === 'name') return;
+      scalarRoute(prop); // resolve-or-throw for component scalars, discard the route
     },
     assertFills: (paints) => {
       // Run the converter and DISCARD — throws the same typed error the write
@@ -235,13 +233,16 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
         }
 
         if (handle.refKind === 'new') {
-          // ONE insertNode carrying the full component bag (transform / appearance
-          // / cornerRadius) plus fills + strokes — glaze materializes the node in a
-          // single command.
+          // ONE insertNode carrying the node-level name plus the full component bag
+          // (transform / appearance / cornerRadius) plus fills + strokes — glaze
+          // materializes the node in a single command.
           const components: Record<string, unknown> = { ...handle.components };
           if (handle.fills) components.fills = handle.fills;
           if (handle.strokes) components.strokes = handle.strokes;
-          const r = await surface.insertNode({ parentId: null, node: { type: handle.nodeKind, components } });
+          const r = await surface.insertNode({
+            parentId: null,
+            node: { type: handle.nodeKind, ...(handle.name !== undefined ? { name: handle.name } : {}), components },
+          });
           if (!r.ok) throw new Unavailable('flush', 'glaze', r.error?.message ?? 'insertNode failed');
           handle.realId = r.data?.nodeId;
           continue;
@@ -251,6 +252,13 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
         // one updateComponent per touched component, one insertCollectionItem per fill/stroke.
         const id = handle.realId;
         if (id === undefined) continue; // an 'existing' handle always carries realId; defensive
+        if (handle.name !== undefined) {
+          // No clean single-node rename exists in the injected surface
+          // (`WorkspaceActions` has no `updateNode({ name })`; `renameSelection` is
+          // pattern-based/multi). Degrade HONESTLY rather than silently drop — the
+          // common NEW-node rename path IS wired (via `insertNode`'s top-level name).
+          throw new Unavailable('rename', 'glaze', 'renaming an existing node is not yet wired');
+        }
         for (const [component, patch] of Object.entries(handle.components)) {
           const r = await surface.updateComponent({ nodeId: id, key: component, patch });
           if (!r.ok) throw new Unavailable('flush', 'glaze', r.error?.message ?? 'updateComponent failed');

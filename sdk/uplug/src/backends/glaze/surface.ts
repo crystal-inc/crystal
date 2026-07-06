@@ -89,7 +89,11 @@ export interface GlazeOpResult<T = unknown> {
 export interface GlazeSurface {
   insertNode(input: {
     parentId: string | null;
-    node: { type: string; components?: Record<string, unknown> };
+    // `name` is a node-LEVEL field on glaze's real `InsertNodeInput.node`
+    // (`Omit<Partial<BaseNode>, 'components'> & { type; components? }` carries a
+    // top-level `name`), so a created node can be named in the same command — it
+    // is NOT a component patch.
+    node: { type: string; name?: string; components?: Record<string, unknown> };
     index?: number;
   }): Promise<GlazeOpResult<{ nodeId: string }>>;
   updateComponent(input: { nodeId: string; key: string; patch: Record<string, unknown> }): Promise<GlazeOpResult>;
@@ -121,6 +125,10 @@ export interface GlazeSurface {
  * - `refKind` — `'new'` (created in this stream, `realId` filled after flush's
  *   `insertNode`) vs `'existing'` (pre-hydrated external ref, `realId` from the
  *   start).
+ * - `name` — the node-LEVEL name (NOT a component). Buffered here from a
+ *   `set-scalar 'name'` and carried through `insertNode`'s top-level `name` on a
+ *   NEW node. On an EXISTING node there is no clean single-node rename in the
+ *   surface, so flush degrades honestly (throws) rather than dropping it.
  * - `components` — per-component patch bags keyed by component name
  *   (`transform` / `appearance` / `cornerRadius`), each a partial of that
  *   component's fields.
@@ -132,6 +140,7 @@ export interface GlazeHandle {
   refKind: 'new' | 'existing';
   realId?: string;
   nodeKind: NodeKind;
+  name?: string;
   components: Record<string, Record<string, unknown>>;
   fills?: Record<string, unknown>[];
   strokes?: Record<string, unknown>[];
