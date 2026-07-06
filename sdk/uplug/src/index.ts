@@ -5,6 +5,8 @@ export * from './capabilities';
 export * from './capabilities/descriptor';
 export * from './version';
 export * from './operation';
+export * from './create/config';
+export * from './create/defaults';
 export * from './recorder';
 export * from './backend';
 export * from './paint';
