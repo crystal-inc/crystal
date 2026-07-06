@@ -9,7 +9,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./figma": "./src/backends/figma/index.ts"
+    "./figma": "./src/backends/figma/index.ts",
+    "./penpot": "./src/backends/penpot/index.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -22,6 +23,7 @@
   },
   "devDependencies": {
     "@figma/plugin-typings": "^1.130.0",
+    "@penpot/plugin-types": "^1.4.2",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "tsx": "catalog:",
