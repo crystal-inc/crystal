@@ -89,6 +89,44 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     expect(rectsOf(page).length).toBe(1);
   });
 
+  it('leaves NO orphan node when a create degrades on a radial-gradient fill (atomic pre-flight)', async () => {
+    const { figma, page } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await expect(
+      universal.createRectangle({ fills: [radialGradient({ stops: [{ color: '#f00', position: 0 }] })] }),
+    ).rejects.toThrow(Unavailable);
+    // The whole op stream is validated BEFORE the first figma.* mutation, so the
+    // rejected commit never materialized (or appended) the rectangle.
+    expect(page.children.length).toBe(0);
+  });
+
+  it('leaves NO orphan node when a create degrades on a non-empty stroke (atomic pre-flight)', async () => {
+    const { figma, page } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await expect(
+      universal.createRectangle({ strokes: [stroke({ color: '#000000', width: 2 })] }),
+    ).rejects.toThrow(Unavailable);
+    expect(page.children.length).toBe(0);
+  });
+
+  it('resolves a hydrated EXTERNAL ref through ctx on commit (edits in place, creates nothing)', async () => {
+    const { figma, page, makeNode } = createFakeFigma();
+    const seed = makeNode('RECTANGLE'); // registered for getNodeByIdAsync, not parented
+    seed.x = 1;
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await universal.edit('Move seed', { hydrate: [nodeId(seed.id)] }, (tx) => {
+      tx.node(nodeId(seed.id)).x = 42;
+    });
+
+    // commit pre-hydrated the external id, put it in ctx, and applyOp resolved
+    // the set-scalar against it — no new node created.
+    expect(seed.x).toBe(42);
+    expect(page.children.length).toBe(0);
+  });
+
   it('round-trips selection() + hydrate() for a pre-existing node', async () => {
     const { figma, page, makeNode } = createFakeFigma();
     const seed = makeNode('RECTANGLE');
