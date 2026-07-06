@@ -11,7 +11,7 @@ import { makeStrictProxy } from '../unimplemented';
  * mappable kinds only — the façade never constructs a `line` handle with a kind.
  */
 const PENPOT_TYPE: Partial<Record<NodeKind, string>> = {
-  rect: 'rect',
+  rect: 'rectangle',
   ellipse: 'ellipse',
   frame: 'board',
   text: 'text',
