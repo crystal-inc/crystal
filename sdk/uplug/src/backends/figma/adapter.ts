@@ -246,6 +246,9 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       for (const paint of paints) figmaConverter.paintToHost(paint);
     },
     assertStrokes: assertStrokesEmpty,
+    assertCorner: (_value) => {
+      // corner is always mappable on figma (uniform + per-corner) — no degrade.
+    },
 
     resolveExisting: async (id) => {
       const node = await figma.getNodeByIdAsync(String(id));

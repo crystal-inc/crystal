@@ -14,6 +14,12 @@ export * from './capabilities/descriptor';
 // Operation, NodeKind, NodeSnapshot, CornerRadius, NodeId, nodeId,
 // validateOps, dumpOps, InvalidOpError.
 export * from './ir';
+// The typed error `routeSetOp` throws when a `create` op's config carries an
+// unmapped field — reachable at `backend.commit(ops)`, so a consumer must be
+// able to `instanceof`-catch it. Surfaced by an EXPLICIT named re-export (NOT a
+// barrel `export *` from './ir/route') so `routeSetOp` itself stays internal
+// (Task 4 deliberately trimmed it from the public surface).
+export { InvalidConfigFieldError } from './ir/route';
 
 // --- Paint / stroke value types ---
 export * from './paint';
