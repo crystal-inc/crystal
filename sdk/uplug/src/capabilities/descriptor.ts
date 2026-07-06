@@ -72,7 +72,7 @@ export const CAPABILITIES: readonly CapabilityDescriptor[] = [
   // (a solid vs gradient paint is classified at runtime). `descriptorForConfigField('fills')`
   // returns the FIRST match (`node.solidFill`) by design — the paint-type
   // classifier picks the precise capability.
-  { method: 'node.gradientFill', tier: 'extended', configField: 'fills',    op: 'set-fills',   async: false, hosts: M({ figma: 'map', glaze: 'emulate', penpot: 'degrade' }), note: '3 incompatible models; angular/diamond degrade on penpot' },
+  { method: 'node.gradientFill', tier: 'extended', configField: 'fills',    op: 'set-fills',   async: false, hosts: M({ figma: 'degrade', glaze: 'map', penpot: 'map' }), note: 'linear maps on all hosts; radial degrades on figma (→ Unavailable) but is native on penpot/glaze' },
   { method: 'node.imageFill',    tier: 'extended', configField: null,       op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'degrade' }), note: 'async on penpot (uploadMedia); scaleMode degrade' },
   { method: 'text.setCharacters',tier: 'extended', configField: null,       op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'degrade', penpot: 'map' }), note: 'glaze setter drops lists/structure' },
   { method: 'node.autoLayoutFlex',tier: 'extended',configField: null,       op: null,          async: false, hosts: M({ figma: 'map', glaze: 'emulate', penpot: 'map' }) },

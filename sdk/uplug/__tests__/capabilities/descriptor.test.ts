@@ -33,6 +33,15 @@ describe('capability descriptor SSOT', () => {
     expect(d?.op).toBe('set-scalar');
     for (const h of HOST_IDS) expect(d?.hosts[h]).toBe('map');
   });
+
+  it('node.gradientFill reports conservative-accurate stances: figma degrades (radial → Unavailable), penpot/glaze map natively', () => {
+    // The neutral IR expresses only linear + radial gradients (no angular/diamond).
+    // Linear maps on all three hosts; radial degrades on figma but is native on
+    // penpot/glaze — so the single widened `fills` row is worst-case-accurate.
+    expect(supportFor('node.gradientFill', 'figma')).toBe('degrade');
+    expect(supportFor('node.gradientFill', 'penpot')).toBe('map');
+    expect(supportFor('node.gradientFill', 'glaze')).toBe('map');
+  });
 });
 
 // Coverage migrated verbatim from the retired __tests__/registry.test.ts so no
