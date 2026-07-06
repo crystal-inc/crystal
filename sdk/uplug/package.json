@@ -10,6 +10,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./figma": "./src/backends/figma/index.ts",
+    "./glaze": "./src/backends/glaze/index.ts",
     "./penpot": "./src/backends/penpot/index.ts"
   },
   "scripts": {

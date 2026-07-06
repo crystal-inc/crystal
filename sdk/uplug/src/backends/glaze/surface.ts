@@ -7,8 +7,14 @@
  * value produced against these interfaces is assignable to the real engine
  * types at the host boundary because the fields line up 1:1.
  *
- * (Task 3 adds `GlazeSurface` / `GlazeHandle` alongside these paint types.)
+ * The same NEUTRAL rule holds for `GlazeSurface` / `GlazeHandle` below: they
+ * mirror the shape of glaze's real async write surface
+ * (`@repo/workspace`'s `WorkspaceActions` — `insertNode` / `updateComponent` /
+ * `insertCollectionItem` / `removeNode`, each returning an `OperationResult`)
+ * by STRUCTURE, so the host injects its concrete surface and the SDK never
+ * imports it.
  */
+import type { NodeKind } from '../../ir/operation';
 
 /** Straight (non-premultiplied) RGBA, every channel normalized to 0..1. */
 export interface GlazeRGBA {
@@ -53,4 +59,81 @@ export interface GlazeStroke {
   position: 'inside' | 'outside' | 'center';
   opacity: number;
   visible: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// The injected async write surface + the buffered handle (Task 3).
+//
+// glaze is an ASYNC-COMMAND host: unlike figma/penpot (live-handle mutation),
+// every write is an awaited command returning an `OperationResult`. The adapter
+// therefore BUFFERS mutations into a `GlazeHandle` during the engine's sync
+// apply pass and translates the buffered stream into awaited `surface.*` calls
+// in `flush`. These interfaces mirror `@repo/workspace`'s `WorkspaceActions`
+// STRUCTURALLY — no `@repo/*` import.
+// ---------------------------------------------------------------------------
+
+/** glaze's operation-result envelope — mirrors `OperationResult<T>` by structure. */
+export interface GlazeOpResult<T = unknown> {
+  ok: boolean;
+  data?: T;
+  error?: { code: string; message: string };
+}
+
+/**
+ * The narrow async command surface the glaze host injects. Mirrors the subset of
+ * `WorkspaceActions` this adapter needs — a new node is ONE `insertNode` carrying
+ * the full component bag; edits to an existing node are per-component
+ * `updateComponent` + per-item `insertCollectionItem`. Reads (`getNodeSnapshot` /
+ * `getSelection`) are synchronous snapshots.
+ */
+export interface GlazeSurface {
+  insertNode(input: {
+    parentId: string | null;
+    node: { type: string; components?: Record<string, unknown> };
+    index?: number;
+  }): Promise<GlazeOpResult<{ nodeId: string }>>;
+  updateComponent(input: { nodeId: string; key: string; patch: Record<string, unknown> }): Promise<GlazeOpResult>;
+  insertCollectionItem(input: {
+    nodeId: string;
+    collection: 'fills' | 'strokes' | 'effects';
+    item: Record<string, unknown>;
+    index?: number;
+  }): Promise<GlazeOpResult>;
+  removeNode(input: { nodeIds: readonly string[] }): Promise<GlazeOpResult>;
+  getNodeSnapshot(id: string): {
+    type: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    rotation: number;
+    name: string;
+    opacity: number;
+    visible: boolean;
+    locked: boolean;
+  } | null;
+  getSelection(): readonly string[];
+}
+
+/**
+ * The buffered handle a glaze commit accumulates. Nothing is sent to `surface`
+ * until `flush`:
+ * - `refKind` — `'new'` (created in this stream, `realId` filled after flush's
+ *   `insertNode`) vs `'existing'` (pre-hydrated external ref, `realId` from the
+ *   start).
+ * - `components` — per-component patch bags keyed by component name
+ *   (`transform` / `appearance` / `cornerRadius`), each a partial of that
+ *   component's fields.
+ * - `fills` / `strokes` — buffered collection items (full glaze fill/stroke
+ *   objects).
+ * - `removed` — a delete was requested for this handle.
+ */
+export interface GlazeHandle {
+  refKind: 'new' | 'existing';
+  realId?: string;
+  nodeKind: NodeKind;
+  components: Record<string, Record<string, unknown>>;
+  fills?: Record<string, unknown>[];
+  strokes?: Record<string, unknown>[];
+  removed?: boolean;
 }
