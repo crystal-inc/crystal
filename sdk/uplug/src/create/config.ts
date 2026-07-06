@@ -1,8 +1,15 @@
 import { type CornerRadius, type NodeId, type NodeKind, type Operation } from '../ir/operation';
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
-import { configFields, descriptorForConfigField } from '../capabilities/descriptor';
+import { configFields } from '../capabilities/descriptor';
+import { InvalidConfigFieldError, routeSetOp } from '../ir/route';
 import { DEFAULTS } from './defaults';
+
+// `routeSetOp` + `InvalidConfigFieldError` now live in the neutral `ir/` core so
+// the host-agnostic backend engine can reach them without importing this
+// (frontend) module. Re-exported here so existing importers keep resolving them
+// from `create/config`.
+export { InvalidConfigFieldError, routeSetOp };
 
 /** Properties every node kind accepts on create. */
 export interface BaseConfig {
@@ -52,17 +59,6 @@ export interface CreateConfigMap {
 /** The create-config type for a given node kind. */
 export type CreateConfigFor<K extends NodeKind> = CreateConfigMap[K];
 
-/** Thrown when a create-config / staged field can't be mapped to an operation — never silent. */
-export class InvalidConfigFieldError extends Error {
-  constructor(
-    readonly field: string,
-    reason: string,
-  ) {
-    super(`invalid write-surface field "${field}": ${reason}`);
-    this.name = 'InvalidConfigFieldError';
-  }
-}
-
 /** Merge a user config over its type defaults — the payload a `create` op carries. */
 export function resolveCreateConfig<K extends NodeKind>(
   kind: K,
@@ -74,33 +70,6 @@ export function resolveCreateConfig<K extends NodeKind>(
     if (value !== undefined) resolved[field] = value;
   }
   return resolved;
-}
-
-/**
- * The SINGLE field → `Operation` routing point, shared by `configToOps` (create
- * path) and the recorder's staged setter (post-create tweaks). The `Operation`
- * KIND is read from the field's capability-descriptor row (`op`), never a
- * parallel field→op map. A field with no descriptor row that maps it — or a
- * descriptor row whose `op` has no representable operation in this plan — throws,
- * never silent.
- */
-export function routeSetOp(field: string, ref: NodeId, value: unknown): Operation {
-  const op = descriptorForConfigField(field)?.op;
-  switch (op) {
-    case 'set-fills':
-      return { kind: 'set-fills', ref, value: value as Paint[] };
-    case 'set-strokes':
-      return { kind: 'set-strokes', ref, value: value as Stroke[] };
-    case 'set-corner':
-      return { kind: 'set-corner', ref, value: value as CornerRadius };
-    case 'set-scalar':
-      return { kind: 'set-scalar', ref, prop: field, value: value as number | string | boolean };
-    default:
-      throw new InvalidConfigFieldError(
-        field,
-        op == null ? 'no capability descriptor row maps it' : `op "${op}" is not representable in this plan`,
-      );
-  }
 }
 
 /**

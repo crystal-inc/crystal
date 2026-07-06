@@ -1,1 +1,0 @@
-export { createFigmaBackend } from './backend';

@@ -9,7 +9,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./figma": "./src/figma/index.ts"
+    "./figma": "./src/backends/figma/index.ts"
   },
   "scripts": {
     "test": "vitest run",
