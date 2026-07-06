@@ -4,7 +4,7 @@ import { type Capabilities, type Capability } from '../capabilities';
 import { type NodeId, type NodeKind, type NodeSnapshot, type Operation, nodeId } from '../operation';
 import { Unavailable } from '../errors';
 import { supportFor } from '../capabilities/descriptor';
-import { applyOp } from './apply';
+import { applyOp, assertOpApplicable } from './apply';
 
 /** The read-only scalar surface the backend reads to build a {@link NodeSnapshot}. */
 interface ReadableNode {
@@ -110,6 +110,11 @@ export function createFigmaBackend(figma: PluginAPI): HostBackend {
         const node = await figma.getNodeByIdAsync(String(id));
         if (node) ctx.set(id, node as SceneNode);
       }
+      // Pre-flight the WHOLE stream read-only before any figma.* mutation. A
+      // stream that degrades partway (e.g. a create whose fills is a radial
+      // gradient, or a non-empty stroke) throws HERE — before the first node is
+      // materialized — so a rejected commit leaves no orphan on the canvas.
+      for (const op of ops) assertOpApplicable(op);
       for (const op of ops) applyOp(figma, ctx, op);
     },
 
