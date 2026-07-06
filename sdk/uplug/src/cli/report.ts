@@ -1,10 +1,10 @@
-import { COMPAT_REGISTRY, supportFor, type Support } from '../registry';
+import { CAPABILITIES, supportFor, type Support } from '../capabilities/descriptor';
 import { HOST_IDS, type HostId } from '../host';
 
 export interface MethodSupport { method: string; support: Support | 'missing' }
 export interface HostReport { host: HostId; entries: MethodSupport[]; unavailable: string[] }
 
-const KNOWN = new Set(COMPAT_REGISTRY.map((e) => e.method));
+const KNOWN = new Set(CAPABILITIES.map((c) => c.method));
 
 export function buildReports(usedMethods: ReadonlySet<string>): HostReport[] {
   const used = [...usedMethods].sort();

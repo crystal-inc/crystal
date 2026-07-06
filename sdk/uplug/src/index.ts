@@ -2,7 +2,7 @@ export { SDK_API_VERSION } from './apiVersion';
 export * from './host';
 export * from './errors';
 export * from './capabilities';
-export * from './registry';
+export * from './capabilities/descriptor';
 export * from './version';
 export * from './operation';
 export * from './recorder';

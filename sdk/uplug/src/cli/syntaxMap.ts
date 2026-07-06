@@ -1,7 +1,7 @@
 /**
  * Maps a syntactic name a plugin author writes (a method call or a settable
- * property) to a COMPAT_REGISTRY method key. Extend this table as the
- * universal.* surface grows; keys on the right MUST exist in the registry.
+ * property) to a capability-descriptor method key. Extend this table as the
+ * universal.* surface grows; keys on the right MUST exist in the descriptor.
  */
 export const SYNTAX_TO_METHOD: Record<string, string> = {
   // creation

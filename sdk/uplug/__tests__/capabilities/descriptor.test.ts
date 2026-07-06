@@ -1,0 +1,88 @@
+import { describe, it, expect } from 'vitest';
+import {
+  CAPABILITIES,
+  supportFor,
+  assertRegistryTotal,
+  descriptorForConfigField,
+  configFields,
+  type CapabilityDescriptor,
+} from '../../src/capabilities/descriptor';
+import { HOST_IDS } from '../../src/host';
+
+describe('capability descriptor SSOT', () => {
+  it('is total (every row covers every host) and Core rows are map everywhere', () => {
+    expect(() => assertRegistryTotal()).not.toThrow();
+  });
+
+  it('preserves the prior facts: variables.set unavailable on penpot', () => {
+    expect(supportFor('variables.set', 'penpot')).toBe('unavailable');
+  });
+
+  it('maps config field "fills" to a descriptor with a set-fills op', () => {
+    const d = descriptorForConfigField('fills');
+    expect(d?.op).toBe('set-fills');
+  });
+
+  it('every configField is unique and resolvable', () => {
+    const fields = [...configFields()];
+    for (const f of fields) expect(descriptorForConfigField(f)).toBeDefined();
+  });
+
+  it('node.transform carries a set-scalar op and figma/glaze/penpot all map', () => {
+    const d = CAPABILITIES.find((c) => c.method === 'node.transform');
+    expect(d?.op).toBe('set-scalar');
+    for (const h of HOST_IDS) expect(d?.hosts[h]).toBe('map');
+  });
+});
+
+// Coverage migrated verbatim from the retired __tests__/registry.test.ts so no
+// facts / totality-guard negative paths are lost when COMPAT_REGISTRY folds in.
+describe('compat facts (folded into the descriptor)', () => {
+  it('is total: every entry covers every host', () => {
+    expect(() => assertRegistryTotal()).not.toThrow();
+  });
+
+  it('every Core method is "map" on all three hosts', () => {
+    for (const e of CAPABILITIES.filter((x) => x.tier === 'core')) {
+      for (const h of HOST_IDS) {
+        expect(e.hosts[h]).toBe('map');
+      }
+    }
+  });
+
+  it('records the factual gap: variables are unavailable on penpot', () => {
+    expect(supportFor('variables.set', 'penpot')).toBe('unavailable');
+    expect(supportFor('variables.set', 'figma')).toBe('map');
+  });
+
+  it('records the corner-radius Core row (per-corner)', () => {
+    const e = CAPABILITIES.find((x) => x.method === 'node.cornerRadius');
+    expect(e?.tier).toBe('core');
+  });
+
+  it('degrade-catches boolean ops as host-specific on glaze', () => {
+    expect(supportFor('node.booleanOp', 'glaze')).toBe('degrade');
+  });
+
+  it('rejects a Core entry that is not "map" on every host', () => {
+    const bad: CapabilityDescriptor[] = [
+      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'degrade' } },
+    ];
+    expect(() => assertRegistryTotal(bad)).toThrow();
+  });
+
+  it('rejects a duplicate method', () => {
+    const bad: CapabilityDescriptor[] = [
+      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
+      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
+    ];
+    expect(() => assertRegistryTotal(bad)).toThrow();
+  });
+
+  it('rejects an entry missing a host key', () => {
+    const bad = [
+      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map' } } as CapabilityDescriptor,
+    ];
+    expect(() => assertRegistryTotal(bad)).toThrow();
+  });
+});
