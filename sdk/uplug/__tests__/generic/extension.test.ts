@@ -54,6 +54,7 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
     assertScalar: () => {},
     assertFills: () => {},
     assertStrokes: () => {},
+    assertCorner: () => {},
     resolveExisting: async () => null,
     hydrate: async () => new Map(),
     selection: async () => [],

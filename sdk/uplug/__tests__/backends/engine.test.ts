@@ -51,6 +51,7 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
       if (opts.failFills) throw new Unavailable('node.fill', 'glaze', 'fills unsupported in this fake');
     },
     assertStrokes: () => {},
+    assertCorner: () => {},
     resolveExisting: async () => null,
     hydrate: async () => new Map(),
     selection: async () => [],

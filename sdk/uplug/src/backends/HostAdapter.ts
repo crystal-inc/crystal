@@ -32,6 +32,7 @@ export interface HostAdapter<Handle> {
   assertScalar(prop: string): void;
   assertFills(paints: Paint[]): void;
   assertStrokes(strokes: Stroke[]): void;
+  assertCorner(value: CornerRadius): void;
 
   // --- reads + identity ---
   /** Live handle for an already-existing node (external-ref pre-hydration); null when absent. */

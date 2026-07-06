@@ -97,7 +97,8 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         adapter.assertStrokes(op.value);
         return;
       case 'set-corner':
-        return; // corner radius is always mappable
+        adapter.assertCorner(op.value);
+        return;
       case 'remove':
         return; // ref resolution is a runtime ctx concern, not a degrade
       default: {
