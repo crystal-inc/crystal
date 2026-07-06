@@ -1,5 +1,5 @@
 import { HOST_IDS, type HostId, type Tier } from '../host';
-import type { Operation } from '../operation';
+import type { Operation } from '../ir/operation';
 
 export type Support = 'map' | 'emulate' | 'degrade' | 'unavailable';
 

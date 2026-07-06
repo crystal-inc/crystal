@@ -1,4 +1,4 @@
-import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type Operation, nodeId } from './operation';
+import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type Operation, nodeId } from './ir/operation';
 import type { Paint } from './paint';
 import type { Stroke } from './stroke';
 import {

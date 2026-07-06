@@ -1,6 +1,6 @@
 import { expectTypeOf, test } from 'vitest';
 import type { OpKind } from '../../src/capabilities/descriptor';
-import type { Operation } from '../../src/operation';
+import type { Operation } from '../../src/ir/operation';
 
 // OpKind is DERIVED from Operation (minus 'remove'), so it can never advertise a
 // write path the operation union doesn't carry. This types-test pins that tie:

@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { createFigmaBackend } from '../../src/figma/backend';
 import { createUniversal } from '../../src/backend';
 import { applyOp } from '../../src/figma/apply';
-import { nodeId, type NodeId, type Operation } from '../../src/operation';
+import { nodeId, type NodeId, type Operation } from '../../src/ir/operation';
 import { solid, linearGradient, radialGradient } from '../../src/paint';
 import { stroke } from '../../src/stroke';
 import { Unavailable } from '../../src/errors';

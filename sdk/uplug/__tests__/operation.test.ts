@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { nodeId, type NodeKind, type NodeSnapshot, type Operation } from '../src/operation';
+import { nodeId, type NodeKind, type NodeSnapshot, type Operation } from '../src/ir/operation';
 import { solid } from '../src/paint';
 import { stroke } from '../src/stroke';
 

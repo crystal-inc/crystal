@@ -1,5 +1,5 @@
 /// <reference types="@figma/plugin-typings" />
-import { type CornerRadius, type NodeId, type NodeKind, type Operation } from '../operation';
+import { type CornerRadius, type NodeId, type NodeKind, type Operation } from '../ir/operation';
 import type { Paint as NeutralPaint } from '../paint';
 import type { Stroke } from '../stroke';
 import { Unavailable } from '../errors';

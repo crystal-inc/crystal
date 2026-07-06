@@ -1,0 +1,39 @@
+import { type Operation } from './operation';
+
+export class InvalidOpError extends Error {
+  constructor(msg: string) { super(msg); this.name = 'InvalidOpError'; }
+}
+
+const isScalar = (v: unknown): v is number | string | boolean =>
+  typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean';
+
+/** Structural verifier for the IR — every op well-formed before it reaches a backend. */
+export function validateOps(ops: readonly Operation[]): void {
+  ops.forEach((op, i) => {
+    const at = (m: string): never => { throw new InvalidOpError(`op[${i}] ${op.kind}: ${m}`); };
+    if (typeof op.ref !== 'string') at('missing ref');
+    switch (op.kind) {
+      case 'create':
+        if (typeof op.nodeKind !== 'string') at('missing nodeKind');
+        if (op.config === null || typeof op.config !== 'object') at('config must be an object');
+        break;
+      case 'set-scalar':
+        if (typeof op.prop !== 'string') at('missing prop');
+        if (!isScalar(op.value)) at('value must be number|string|boolean');
+        break;
+      case 'set-fills':
+      case 'set-strokes':
+        if (!Array.isArray(op.value)) at('value must be an array');
+        break;
+      case 'set-corner':
+        if (!(typeof op.value === 'number' || Array.isArray(op.value))) at('value must be number|tuple');
+        break;
+      case 'remove':
+        break;
+      default: {
+        const _never: never = op;
+        throw new InvalidOpError(`unknown op kind: ${JSON.stringify(_never)}`);
+      }
+    }
+  });
+}

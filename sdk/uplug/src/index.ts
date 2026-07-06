@@ -4,7 +4,7 @@ export * from './errors';
 export * from './capabilities';
 export * from './capabilities/descriptor';
 export * from './version';
-export * from './operation';
+export * from './ir';
 export * from './create/config';
 export * from './create/defaults';
 export * from './recorder';

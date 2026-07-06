@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { configToOps, resolveCreateConfig, InvalidConfigFieldError } from '../../src/create/config';
 import { DEFAULTS } from '../../src/create/defaults';
-import { nodeId } from '../../src/operation';
+import { nodeId } from '../../src/ir/operation';
 import { solid } from '../../src/paint';
 
 describe('configToOps', () => {

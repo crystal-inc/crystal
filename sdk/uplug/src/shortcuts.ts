@@ -1,5 +1,5 @@
 import type { Tx } from './recorder';
-import type { NodeId } from './operation';
+import type { NodeId } from './ir/operation';
 import type { EllipseConfig, FrameConfig, LineConfig, RectConfig, TextConfig } from './create/config';
 
 /**

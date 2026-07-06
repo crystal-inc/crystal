@@ -1,4 +1,4 @@
-import { type CornerRadius, type NodeId, type NodeKind, type Operation } from '../operation';
+import { type CornerRadius, type NodeId, type NodeKind, type Operation } from '../ir/operation';
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
 import { configFields, descriptorForConfigField } from '../capabilities/descriptor';
