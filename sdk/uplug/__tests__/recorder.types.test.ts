@@ -1,5 +1,5 @@
 import { expectTypeOf, test } from 'vitest';
-import type { Staged } from '../src/recorder';
+import type { Staged } from '../src/frontends/universal/recorder';
 
 test('Staged<"rect"> exposes fills / strokes / cornerRadius', () => {
   expectTypeOf<Staged<'rect'>>().toHaveProperty('fills');

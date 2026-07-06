@@ -1,16 +1,7 @@
-import type { HostId } from './host';
-import type { Capabilities } from './capabilities';
-import { type NodeId, type NodeSnapshot, type Operation } from './ir/operation';
+import type { HostId } from '../../host';
+import type { HostBackend } from '../../backends/HostBackend';
 import { runEdit, type EditOpts, type EditReturn, type Tx } from './edit';
 import { createShortcuts, type Shortcuts } from './shortcuts';
-
-export interface HostBackend {
-  readonly capabilities: Capabilities;
-  hydrate(ids: readonly NodeId[]): Promise<ReadonlyMap<NodeId, NodeSnapshot>>;
-  selection(): Promise<readonly NodeId[]>;
-  commit(label: string, ops: Operation[]): Promise<void>;
-  newId(): NodeId;
-}
 
 /**
  * The write surface. `edit()` is the general entry point for multi-step actions;

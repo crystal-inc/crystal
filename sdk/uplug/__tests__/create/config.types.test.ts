@@ -1,5 +1,5 @@
 import { expectTypeOf, test } from 'vitest';
-import type { RectConfig, EllipseConfig, LineConfig, TextConfig } from '../../src/create/config';
+import type { RectConfig, EllipseConfig, LineConfig, TextConfig } from '../../src/frontends/universal/create/config';
 
 test('RectConfig accepts fills / strokes / cornerRadius', () => {
   expectTypeOf<RectConfig>().toHaveProperty('fills');

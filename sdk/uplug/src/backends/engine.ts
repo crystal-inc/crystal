@@ -1,4 +1,4 @@
-import type { HostBackend } from '../backend';
+import type { HostBackend } from './HostBackend';
 import { type NodeId, type Operation } from '../ir/operation';
 import { validateOps } from '../ir/validate';
 import { routeSetOp } from '../ir/route';

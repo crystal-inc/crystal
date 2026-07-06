@@ -1,5 +1,5 @@
-import type { HostBackend } from '../src/backend';
-import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type Operation, nodeId } from '../src/recorder';
+import type { HostBackend } from '../src/backends/HostBackend';
+import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type Operation, nodeId } from '../src/frontends/universal/recorder';
 import type { Paint } from '../src/paint';
 import type { Stroke } from '../src/stroke';
 import { cap, type Capabilities } from '../src/capabilities';

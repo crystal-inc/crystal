@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createRecorder, nodeId, HydrationError, type NodeSnapshot, type Operation } from '../src/recorder';
+import { createRecorder, nodeId, HydrationError, type NodeSnapshot, type Operation } from '../src/frontends/universal/recorder';
 import { solid, linearGradient } from '../src/paint';
 
 const snap = (id: string, over: Partial<NodeSnapshot> = {}): NodeSnapshot => ({

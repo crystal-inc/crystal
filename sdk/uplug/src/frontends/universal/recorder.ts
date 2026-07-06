@@ -1,6 +1,7 @@
-import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type Operation, nodeId } from './ir/operation';
-import type { Paint } from './paint';
-import type { Stroke } from './stroke';
+import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type Operation, nodeId } from '../../ir/operation';
+import { routeSetOp } from '../../ir/route';
+import type { Paint } from '../../paint';
+import type { Stroke } from '../../stroke';
 import {
   type CreateConfigFor,
   type EllipseConfig,
@@ -9,9 +10,8 @@ import {
   type RectConfig,
   type TextConfig,
   configToOps,
-  routeSetOp,
 } from './create/config';
-import { configFields } from './capabilities/descriptor';
+import { configFields } from '../../capabilities/descriptor';
 
 export { nodeId };
 export type { CornerRadius, NodeId, NodeKind, NodeSnapshot, Operation };

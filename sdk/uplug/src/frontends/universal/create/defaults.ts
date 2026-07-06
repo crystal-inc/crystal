@@ -1,4 +1,4 @@
-import type { NodeKind } from '../ir/operation';
+import type { NodeKind } from '../../../ir/operation';
 
 /** The scalar defaults every created node starts from (defaults ⊕ user config). */
 export interface CreateDefaults {

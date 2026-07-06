@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { configToOps, resolveCreateConfig, InvalidConfigFieldError } from '../../src/create/config';
-import { DEFAULTS } from '../../src/create/defaults';
+import { configToOps, resolveCreateConfig } from '../../src/frontends/universal/create/config';
+import { InvalidConfigFieldError } from '../../src/ir/route';
+import { DEFAULTS } from '../../src/frontends/universal/create/defaults';
 import { nodeId } from '../../src/ir/operation';
 import { solid } from '../../src/paint';
 
