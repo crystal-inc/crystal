@@ -1,0 +1,108 @@
+import { HOST_IDS, type HostId, type Tier } from '../host';
+
+export type Support = 'map' | 'emulate' | 'degrade' | 'unavailable';
+
+/** The create-config op a capability emits into the recorder / analyzer stream. */
+export type OpKind =
+  | 'create'
+  | 'set-scalar'
+  | 'set-fills'
+  | 'set-strokes'
+  | 'set-corner'
+  | 'set-effects';
+
+/**
+ * The single source of truth for the write surface. Each row carries a
+ * capability's per-host support (the retired COMPAT_REGISTRY facts, verbatim)
+ * PLUS the create-config metadata later tasks derive from:
+ *  - `configField` — the create-config field that maps to this capability
+ *    (or `null` for capabilities with no create-config field, e.g. raw
+ *    operations like remove/reparent or host-specific escape hatches).
+ *  - `op` — the `OpKind` this capability emits (or `null`).
+ *
+ * Flip a capability's per-host support by editing ONE cell here.
+ */
+export interface CapabilityDescriptor {
+  method: string;
+  tier: Tier;
+  configField: string | null;
+  op: OpKind | null;
+  /** async on universal.* (async-max: async if async on ANY host). */
+  async: boolean;
+  hosts: Record<HostId, Support>;
+  note?: string;
+}
+
+const M = (hosts: Record<HostId, Support>) => hosts;
+
+export const CAPABILITIES: readonly CapabilityDescriptor[] = [
+  // ---- Core (lossless-common; must be 'map' on all hosts) ----
+  { method: 'node.create',       tier: 'core', configField: null,           op: 'create',      async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'rect·ellipse·frame(=board)·text·path' },
+  { method: 'node.remove',       tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'node.reparent',     tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'node.transform',    tier: 'core', configField: 'x',            op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'x,y,rotation; w/h via resize()' },
+  { method: 'node.opacity',      tier: 'core', configField: 'opacity',      op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'node.visible',      tier: 'core', configField: 'visible',      op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'node.locked',       tier: 'core', configField: 'locked',       op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'node.blendMode',    tier: 'core', configField: 'blendMode',    op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'casing map + 2 Figma-only degrade' },
+  { method: 'node.cornerRadius', tier: 'core', configField: 'cornerRadius', op: 'set-corner',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'uniform AND per-corner' },
+  { method: 'node.solidFill',    tier: 'core', configField: 'fills',        op: 'set-fills',   async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'node.solidStroke',  tier: 'core', configField: 'strokes',      op: 'set-strokes', async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'node.dropShadow',   tier: 'core', configField: 'effects',      op: 'set-effects', async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'node.innerShadow',  tier: 'core', configField: 'effects',      op: 'set-effects', async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'node.layerBlur',    tier: 'core', configField: 'effects',      op: 'set-effects', async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'text.characters',   tier: 'core', configField: 'characters',   op: 'set-scalar',  async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'GETTER only' },
+  { method: 'selection.read',    tier: 'core', configField: null,           op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'pluginData.set',    tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+
+  // ---- Extended (emulate/degrade per host) ----
+  // `node.gradientFill` shares the `fills` config field with `node.solidFill`
+  // (a solid vs gradient paint is classified at runtime). `descriptorForConfigField('fills')`
+  // returns the FIRST match (`node.solidFill`) by design — the paint-type
+  // classifier picks the precise capability. Same shape for the `effects` field
+  // (dropShadow / innerShadow / layerBlur all share it).
+  { method: 'node.gradientFill', tier: 'extended', configField: 'fills',    op: 'set-fills',   async: false, hosts: M({ figma: 'map', glaze: 'emulate', penpot: 'degrade' }), note: '3 incompatible models; angular/diamond degrade on penpot' },
+  { method: 'node.imageFill',    tier: 'extended', configField: null,       op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'degrade' }), note: 'async on penpot (uploadMedia); scaleMode degrade' },
+  { method: 'text.setCharacters',tier: 'extended', configField: null,       op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'degrade', penpot: 'map' }), note: 'glaze setter drops lists/structure' },
+  { method: 'node.autoLayoutFlex',tier: 'extended',configField: null,       op: null,          async: false, hosts: M({ figma: 'map', glaze: 'emulate', penpot: 'map' }) },
+  { method: 'node.strokeDash',   tier: 'extended', configField: null,       op: null,          async: false, hosts: M({ figma: 'map', glaze: 'degrade', penpot: 'degrade' }), note: 'figma number[] vs penpot enum; glaze none' },
+  { method: 'node.group',        tier: 'extended', configField: null,       op: null,          async: false, hosts: M({ figma: 'map', glaze: 'degrade', penpot: 'map' }), note: 'glaze has no group primitive -> frame' },
+
+  // ---- Host-specific (raw only) ----
+  { method: 'node.constraints',  tier: 'host-specific', configField: null,  op: null,          async: false, hosts: M({ figma: 'map', glaze: 'unavailable', penpot: 'map' }), note: 'glaze gap; enum mismatch even figma<->penpot' },
+  { method: 'node.booleanOp',    tier: 'host-specific', configField: null,  op: null,          async: false, hosts: M({ figma: 'map', glaze: 'degrade', penpot: 'map' }), note: 'glaze flattens to static path' },
+  { method: 'node.autoLayoutGrid',tier: 'host-specific',configField: null,  op: null,          async: false, hosts: M({ figma: 'map', glaze: 'unavailable', penpot: 'map' }) },
+  { method: 'node.variantProps', tier: 'host-specific', configField: null,  op: null,          async: false, hosts: M({ figma: 'map', glaze: 'degrade', penpot: 'map' }), note: '3 incompatible variant models' },
+  { method: 'variables.set',     tier: 'host-specific', configField: null,  op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'unavailable' }), note: 'penpot plugin surface has NO variables API' },
+];
+
+export function supportFor(method: string, host: HostId): Support | undefined {
+  return CAPABILITIES.find((c) => c.method === method)?.hosts[host];
+}
+
+/**
+ * The FIRST descriptor whose `configField` equals `field`. When a field is
+ * shared across rows (`fills`, `effects`), this returns the base capability
+ * (solidFill / dropShadow); the runtime classifier resolves the precise one.
+ */
+export function descriptorForConfigField(field: string): CapabilityDescriptor | undefined {
+  return CAPABILITIES.find((c) => c.configField === field);
+}
+
+export function configFields(): Set<string> {
+  return new Set(CAPABILITIES.map((c) => c.configField).filter((f): f is string => f !== null));
+}
+
+export function assertRegistryTotal(entries: readonly CapabilityDescriptor[] = CAPABILITIES): void {
+  const seen = new Set<string>();
+  for (const e of entries) {
+    if (seen.has(e.method)) throw new Error(`duplicate capability method: ${e.method}`);
+    seen.add(e.method);
+    for (const h of HOST_IDS) {
+      if (e.hosts[h] === undefined) throw new Error(`capability ${e.method} missing host ${h}`);
+    }
+    if (e.tier === 'core' && HOST_IDS.some((h) => e.hosts[h] !== 'map')) {
+      throw new Error(`Core method ${e.method} must be "map" on all hosts`);
+    }
+  }
+}
