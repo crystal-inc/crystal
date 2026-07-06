@@ -4,7 +4,7 @@ import type { Paint as NeutralPaint } from '../paint';
 import type { Stroke } from '../stroke';
 import { Unavailable } from '../errors';
 import { routeSetOp } from '../create/config';
-import { convertPaintToFigma } from './convert/paint';
+import { convertPaintToFigma } from '../convert/figma/paint';
 
 /**
  * The narrow set of props the backend writes on a scene node. The figma

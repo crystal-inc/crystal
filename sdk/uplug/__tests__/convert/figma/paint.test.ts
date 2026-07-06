@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { convertPaintToFigma } from '../../../src/figma/convert/paint';
+import { convertPaintToFigma } from '../../../src/convert/figma/paint';
 import { solid, linearGradient, radialGradient } from '../../../src/paint';
 import { Unavailable } from '../../../src/errors';
 
