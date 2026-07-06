@@ -1,15 +1,17 @@
 import { HOST_IDS, type HostId, type Tier } from '../host';
+import type { Operation } from '../operation';
 
 export type Support = 'map' | 'emulate' | 'degrade' | 'unavailable';
 
-/** The create-config op a capability emits into the recorder / analyzer stream. */
-export type OpKind =
-  | 'create'
-  | 'set-scalar'
-  | 'set-fills'
-  | 'set-strokes'
-  | 'set-corner'
-  | 'set-effects';
+/**
+ * The create-config op a capability emits into the recorder / analyzer stream.
+ * DERIVED from the real `Operation` stream (minus `remove`, which isn't a
+ * config-driven set op) so this can never advertise a write path the operation
+ * union doesn't actually carry — any op named in the descriptor that isn't a
+ * real `Operation['kind']` is a compile error. `operation.ts` does not import
+ * this module, so the `import type` is acyclic.
+ */
+export type OpKind = Exclude<Operation['kind'], 'remove'>;
 
 /**
  * The single source of truth for the write surface. Each row carries a
@@ -58,9 +60,9 @@ export const CAPABILITIES: readonly CapabilityDescriptor[] = [
   { method: 'node.clipContent',  tier: 'core', configField: 'clipContent',  op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'frame/board clip toggle' },
   { method: 'node.solidFill',    tier: 'core', configField: 'fills',        op: 'set-fills',   async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
   { method: 'node.solidStroke',  tier: 'core', configField: 'strokes',      op: 'set-strokes', async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
-  { method: 'node.dropShadow',   tier: 'core', configField: 'effects',      op: 'set-effects', async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
-  { method: 'node.innerShadow',  tier: 'core', configField: 'effects',      op: 'set-effects', async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
-  { method: 'node.layerBlur',    tier: 'core', configField: 'effects',      op: 'set-effects', async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'node.dropShadow',   tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'effects not yet in the write surface (no set-effects op) — support reflects host capability, not writability' },
+  { method: 'node.innerShadow',  tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'node.layerBlur',    tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
   { method: 'text.characters',   tier: 'core', configField: 'characters',   op: 'set-scalar',  async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'GETTER only' },
   { method: 'selection.read',    tier: 'core', configField: null,           op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
   { method: 'pluginData.set',    tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
@@ -69,8 +71,7 @@ export const CAPABILITIES: readonly CapabilityDescriptor[] = [
   // `node.gradientFill` shares the `fills` config field with `node.solidFill`
   // (a solid vs gradient paint is classified at runtime). `descriptorForConfigField('fills')`
   // returns the FIRST match (`node.solidFill`) by design — the paint-type
-  // classifier picks the precise capability. Same shape for the `effects` field
-  // (dropShadow / innerShadow / layerBlur all share it).
+  // classifier picks the precise capability.
   { method: 'node.gradientFill', tier: 'extended', configField: 'fills',    op: 'set-fills',   async: false, hosts: M({ figma: 'map', glaze: 'emulate', penpot: 'degrade' }), note: '3 incompatible models; angular/diamond degrade on penpot' },
   { method: 'node.imageFill',    tier: 'extended', configField: null,       op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'degrade' }), note: 'async on penpot (uploadMedia); scaleMode degrade' },
   { method: 'text.setCharacters',tier: 'extended', configField: null,       op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'degrade', penpot: 'map' }), note: 'glaze setter drops lists/structure' },

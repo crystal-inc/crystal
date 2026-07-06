@@ -80,8 +80,9 @@ export function resolveCreateConfig<K extends NodeKind>(
  * The SINGLE field → `Operation` routing point, shared by `configToOps` (create
  * path) and the recorder's staged setter (post-create tweaks). The `Operation`
  * KIND is read from the field's capability-descriptor row (`op`), never a
- * parallel field→op map. A field with a descriptor row but no representable
- * operation in this plan (e.g. `effects` → `set-effects`) throws — never silent.
+ * parallel field→op map. A field with no descriptor row that maps it — or a
+ * descriptor row whose `op` has no representable operation in this plan — throws,
+ * never silent.
  */
 export function routeSetOp(field: string, ref: NodeId, value: unknown): Operation {
   const op = descriptorForConfigField(field)?.op;
