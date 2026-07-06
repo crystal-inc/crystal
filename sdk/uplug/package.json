@@ -12,7 +12,8 @@
     "./figma": "./src/backends/figma/index.ts",
     "./glaze": "./src/backends/glaze/index.ts",
     "./penpot": "./src/backends/penpot/index.ts",
-    "./facade/figma": "./src/frontends/facade/figma/figmaFacade.ts"
+    "./facade/figma": "./src/frontends/facade/figma/figmaFacade.ts",
+    "./facade/penpot": "./src/frontends/facade/penpot/penpotFacade.ts"
   },
   "scripts": {
     "test": "vitest run",
