@@ -26,6 +26,15 @@ export interface CapabilityDescriptor {
   method: string;
   tier: Tier;
   configField: string | null;
+  /**
+   * Extra create-config fields this ONE capability owns beyond its
+   * representative `configField`. `node.transform` is the sole capability for
+   * every positional/identity scalar (x·y·width·height·rotation·name); the
+   * descriptor keeps `x` as its representative field and lists the rest here,
+   * so `descriptorForConfigField('width')` / `configFields()` resolve them from
+   * the SAME row — the op is never duplicated into a parallel field→op map.
+   */
+  configFieldAliases?: readonly string[];
   op: OpKind | null;
   /** async on universal.* (async-max: async if async on ANY host). */
   async: boolean;
@@ -40,12 +49,13 @@ export const CAPABILITIES: readonly CapabilityDescriptor[] = [
   { method: 'node.create',       tier: 'core', configField: null,           op: 'create',      async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'rect·ellipse·frame(=board)·text·path' },
   { method: 'node.remove',       tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
   { method: 'node.reparent',     tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
-  { method: 'node.transform',    tier: 'core', configField: 'x',            op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'x,y,rotation; w/h via resize()' },
+  { method: 'node.transform',    tier: 'core', configField: 'x', configFieldAliases: ['y', 'width', 'height', 'rotation', 'name'], op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'x,y,width,height,rotation,name' },
   { method: 'node.opacity',      tier: 'core', configField: 'opacity',      op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
   { method: 'node.visible',      tier: 'core', configField: 'visible',      op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
   { method: 'node.locked',       tier: 'core', configField: 'locked',       op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
   { method: 'node.blendMode',    tier: 'core', configField: 'blendMode',    op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'casing map + 2 Figma-only degrade' },
   { method: 'node.cornerRadius', tier: 'core', configField: 'cornerRadius', op: 'set-corner',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'uniform AND per-corner' },
+  { method: 'node.clipContent',  tier: 'core', configField: 'clipContent',  op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'frame/board clip toggle' },
   { method: 'node.solidFill',    tier: 'core', configField: 'fills',        op: 'set-fills',   async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
   { method: 'node.solidStroke',  tier: 'core', configField: 'strokes',      op: 'set-strokes', async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
   { method: 'node.dropShadow',   tier: 'core', configField: 'effects',      op: 'set-effects', async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
@@ -81,16 +91,26 @@ export function supportFor(method: string, host: HostId): Support | undefined {
 }
 
 /**
- * The FIRST descriptor whose `configField` equals `field`. When a field is
- * shared across rows (`fills`, `effects`), this returns the base capability
- * (solidFill / dropShadow); the runtime classifier resolves the precise one.
+ * The FIRST descriptor whose `configField` (or one of its `configFieldAliases`)
+ * equals `field`. When a field is shared across rows (`fills`, `effects`), this
+ * returns the base capability (solidFill / dropShadow); the runtime classifier
+ * resolves the precise one. Alias matches (e.g. `width` → `node.transform`) are
+ * considered only after no primary `configField` matches.
  */
 export function descriptorForConfigField(field: string): CapabilityDescriptor | undefined {
-  return CAPABILITIES.find((c) => c.configField === field);
+  return (
+    CAPABILITIES.find((c) => c.configField === field) ??
+    CAPABILITIES.find((c) => c.configFieldAliases?.includes(field))
+  );
 }
 
 export function configFields(): Set<string> {
-  return new Set(CAPABILITIES.map((c) => c.configField).filter((f): f is string => f !== null));
+  const fields = new Set<string>();
+  for (const c of CAPABILITIES) {
+    if (c.configField !== null) fields.add(c.configField);
+    for (const alias of c.configFieldAliases ?? []) fields.add(alias);
+  }
+  return fields;
 }
 
 export function assertRegistryTotal(entries: readonly CapabilityDescriptor[] = CAPABILITIES): void {

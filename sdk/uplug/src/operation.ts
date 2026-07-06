@@ -1,17 +1,40 @@
+import type { Paint } from './paint';
+import type { Stroke } from './stroke';
+
 export type NodeId = string & { readonly __node: unique symbol };
 export const nodeId = (s: string): NodeId => s as NodeId;
 
+/** The createable node kinds for this plan (extend by adding a row + config later). */
+export type NodeKind = 'rect' | 'ellipse' | 'frame' | 'text' | 'line';
+
+/** Per-corner radius, or a single uniform value. */
+export type CornerRadius = number | [number, number, number, number];
+
+/** The readable common shape a host hydrates a node into. */
 export interface NodeSnapshot {
   readonly id: NodeId;
-  readonly kind: 'rect' | 'ellipse' | 'frame' | 'text' | 'path';
+  readonly kind: NodeKind;
   readonly x: number;
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  readonly rotation: number;
   readonly name: string;
+  readonly opacity: number;
+  readonly visible: boolean;
+  readonly locked: boolean;
 }
 
+/**
+ * The self-contained write stream. A `create` op CARRIES its fully-resolved
+ * config (defaults ⊕ overrides) so a host can materialize the node from the
+ * create op alone — no out-of-band defaults contract. The typed `set-*` ops
+ * then re-state exactly the fields the author touched.
+ */
 export type Operation =
-  | { kind: 'create'; ref: NodeId; nodeKind: NodeSnapshot['kind'] }
-  | { kind: 'set'; ref: NodeId; prop: string; value: unknown }
+  | { kind: 'create'; ref: NodeId; nodeKind: NodeKind; config: Record<string, unknown> }
+  | { kind: 'set-scalar'; ref: NodeId; prop: string; value: number | string | boolean }
+  | { kind: 'set-fills'; ref: NodeId; value: Paint[] }
+  | { kind: 'set-strokes'; ref: NodeId; value: Stroke[] }
+  | { kind: 'set-corner'; ref: NodeId; value: CornerRadius }
   | { kind: 'remove'; ref: NodeId };
