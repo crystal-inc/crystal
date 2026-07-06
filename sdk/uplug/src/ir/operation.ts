@@ -1,5 +1,5 @@
-import type { Paint } from './paint';
-import type { Stroke } from './stroke';
+import type { Paint } from '../paint';
+import type { Stroke } from '../stroke';
 
 export type NodeId = string & { readonly __node: unique symbol };
 export const nodeId = (s: string): NodeId => s as NodeId;

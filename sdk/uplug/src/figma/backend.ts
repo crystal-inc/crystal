@@ -1,7 +1,7 @@
 /// <reference types="@figma/plugin-typings" />
 import type { HostBackend } from '../backend';
 import { type Capabilities, type Capability } from '../capabilities';
-import { type NodeId, type NodeKind, type NodeSnapshot, type Operation, nodeId } from '../operation';
+import { type NodeId, type NodeKind, type NodeSnapshot, type Operation, nodeId } from '../ir/operation';
 import { Unavailable } from '../errors';
 import { supportFor } from '../capabilities/descriptor';
 import { applyOp, assertOpApplicable } from './apply';

@@ -1,6 +1,6 @@
 import type { HostId } from './host';
 import type { Capabilities } from './capabilities';
-import { type NodeId, type NodeSnapshot, type Operation } from './operation';
+import { type NodeId, type NodeSnapshot, type Operation } from './ir/operation';
 import { runEdit, type EditOpts, type EditReturn, type Tx } from './edit';
 import { createShortcuts, type Shortcuts } from './shortcuts';
 
