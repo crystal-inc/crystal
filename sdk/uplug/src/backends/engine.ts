@@ -1,0 +1,138 @@
+import type { HostBackend } from '../backend';
+import { type NodeId, type Operation } from '../ir/operation';
+import { validateOps } from '../ir/validate';
+import { routeSetOp } from '../ir/route';
+import { Unavailable } from '../errors';
+import type { HostAdapter } from './HostAdapter';
+
+/**
+ * Build a {@link HostBackend} from a per-host {@link HostAdapter}. This is the
+ * host-AGNOSTIC apply / pre-flight / commit engine — lifted out of the figma
+ * backend so every host shares ONE copy. Adding a host = writing ONE adapter.
+ *
+ * `commit` reproduces the original figma flow generically:
+ *   1. `validateOps` — structural verify (well-formed IR).
+ *   2. `assertOne` over the WHOLE stream — read-only atomic pre-flight; a stream
+ *      that degrades partway throws BEFORE the first mutation, so a rejected
+ *      commit leaves no orphan on the host canvas.
+ *   3. pre-hydrate EXTERNAL refs (targeted by a non-create op but not created in
+ *      this stream) via `adapter.resolveExisting`, so the sync apply pass can
+ *      resolve them from ctx without an async lookup mid-apply.
+ *   4. `applyOne` over the stream — the actual mutations.
+ */
+export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
+  const resolve = (ctx: Map<NodeId, H>, ref: NodeId): H => {
+    const handle = ctx.get(ref);
+    if (handle === undefined) {
+      throw new Unavailable('node.resolve', adapter.host, `node "${String(ref)}" is not in this commit's context`);
+    }
+    return handle;
+  };
+
+  /**
+   * Apply ONE neutral {@link Operation} through the adapter, mutating `ctx`
+   * (refs → live handles created earlier in this same commit, or pre-hydrated).
+   * A `create` materializes + records the node, then applies its resolved
+   * config's fields by routing each through the SAME `routeSetOp` SSOT the set
+   * handlers use. Exhaustive over the `Operation` union — the `never` default
+   * fails compilation if a variant is added.
+   */
+  const applyOne = (ctx: Map<NodeId, H>, op: Operation): void => {
+    switch (op.kind) {
+      case 'create': {
+        const handle = adapter.createNode(op.nodeKind);
+        ctx.set(op.ref, handle);
+        for (const [field, value] of Object.entries(op.config)) {
+          if (value === undefined) continue;
+          applyOne(ctx, routeSetOp(field, op.ref, value));
+        }
+        return;
+      }
+      case 'set-scalar':
+        adapter.setScalar(resolve(ctx, op.ref), op.prop, op.value);
+        return;
+      case 'set-fills':
+        adapter.setFills(resolve(ctx, op.ref), op.value);
+        return;
+      case 'set-strokes':
+        adapter.setStrokes(resolve(ctx, op.ref), op.value);
+        return;
+      case 'set-corner':
+        adapter.setCorner(resolve(ctx, op.ref), op.value);
+        return;
+      case 'remove':
+        adapter.remove(resolve(ctx, op.ref));
+        ctx.delete(op.ref);
+        return;
+      default: {
+        const _never: never = op;
+        throw new Unavailable('node.apply', adapter.host, `unhandled operation: ${JSON.stringify(_never)}`);
+      }
+    }
+  };
+
+  /**
+   * PURE, READ-ONLY pre-flight: throw EXACTLY what {@link applyOne} would throw
+   * for this op WITHOUT touching the host or `ctx`. Mirrors the apply dispatch
+   * 1:1 and shares its throwing decisions (the adapter's `assert*` + `routeSetOp`)
+   * so validate and apply can never diverge. Exhaustive over the union.
+   */
+  const assertOne = (op: Operation): void => {
+    switch (op.kind) {
+      case 'create': {
+        adapter.assertNodeKind(op.nodeKind);
+        for (const [field, value] of Object.entries(op.config)) {
+          if (value === undefined) continue;
+          assertOne(routeSetOp(field, op.ref, value));
+        }
+        return;
+      }
+      case 'set-scalar':
+        adapter.assertScalar(op.prop);
+        return;
+      case 'set-fills':
+        adapter.assertFills(op.value);
+        return;
+      case 'set-strokes':
+        adapter.assertStrokes(op.value);
+        return;
+      case 'set-corner':
+        return; // corner radius is always mappable
+      case 'remove':
+        return; // ref resolution is a runtime ctx concern, not a degrade
+      default: {
+        const _never: never = op;
+        throw new Unavailable('node.validate', adapter.host, `unhandled operation: ${JSON.stringify(_never)}`);
+      }
+    }
+  };
+
+  return {
+    capabilities: adapter.capabilities,
+    hydrate: (ids) => adapter.hydrate(ids),
+    selection: () => adapter.selection(),
+    newId: () => adapter.newId(),
+
+    commit: async (_label: string, ops: Operation[]) => {
+      validateOps(ops);
+      // Atomic pre-flight over the WHOLE stream BEFORE any mutation — a degrade
+      // (radial gradient, non-empty stroke, unmappable scalar) throws here, so a
+      // rejected commit never materialized a node.
+      for (const op of ops) assertOne(op);
+
+      const ctx = new Map<NodeId, H>();
+      // Pre-hydrate any ref an op targets that ISN'T created in this same stream
+      // (an edit against an existing node), so the sync apply pass can resolve it.
+      const created = new Set<NodeId>();
+      for (const op of ops) if (op.kind === 'create') created.add(op.ref);
+      const external = new Set<NodeId>();
+      for (const op of ops) if (!created.has(op.ref)) external.add(op.ref);
+      for (const id of external) {
+        const handle = await adapter.resolveExisting(id);
+        if (handle !== null) ctx.set(id, handle); // absent → resolve throws honestly at apply
+      }
+
+      for (const op of ops) applyOne(ctx, op);
+    },
+  };
+}

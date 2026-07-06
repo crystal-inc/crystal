@@ -1,12 +1,11 @@
 /// <reference types="@figma/plugin-typings" />
 import { describe, it, expect } from 'vitest';
-import { createFigmaBackend } from '../../src/figma/backend';
-import { createUniversal } from '../../src/backend';
-import { applyOp } from '../../src/figma/apply';
-import { nodeId, type NodeId, type Operation } from '../../src/ir/operation';
-import { solid, linearGradient, radialGradient } from '../../src/paint';
-import { stroke } from '../../src/stroke';
-import { Unavailable } from '../../src/errors';
+import { createFigmaBackend } from '../../../src/backends/figma';
+import { createUniversal } from '../../../src/backend';
+import { nodeId, type Operation } from '../../../src/ir/operation';
+import { solid, linearGradient, radialGradient } from '../../../src/paint';
+import { stroke } from '../../../src/stroke';
+import { Unavailable } from '../../../src/errors';
 import { createFakeFigma, type FakeNode } from './_fakeFigma';
 
 const rectsOf = (page: { children: FakeNode[] }) => page.children.filter((c) => c.type === 'RECTANGLE');
@@ -167,23 +166,27 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     expect(universal.host).toBe('figma');
   });
 
-  it('degrades a hand-built set-strokes op with content via applyOp directly', () => {
-    const { figma } = createFakeFigma();
-    const ctx = new Map<NodeId, SceneNode>();
+  it('degrades a hand-built set-strokes op with content (atomic — leaves no orphan)', async () => {
+    const { figma, page } = createFakeFigma();
+    const backend = createFigmaBackend(figma);
     const ref = nodeId('tmp-1');
-    applyOp(figma, ctx, { kind: 'create', ref, nodeKind: 'rect', config: {} });
-    const op: Operation = { kind: 'set-strokes', ref, value: [stroke({ color: '#000000', width: 1 })] };
-    expect(() => applyOp(figma, ctx, op)).toThrow(Unavailable);
+    const ops: Operation[] = [
+      { kind: 'create', ref, nodeKind: 'rect', config: {} },
+      { kind: 'set-strokes', ref, value: [stroke({ color: '#000000', width: 1 })] },
+    ];
+    await expect(backend.commit('Strokes', ops)).rejects.toThrow(Unavailable);
+    expect(page.children.length).toBe(0); // pre-flight rejected before the create mutated
   });
 
-  it('removes a node via applyOp remove', () => {
+  it('removes a created node within one commit', async () => {
     const { figma, page } = createFakeFigma();
-    const ctx = new Map<NodeId, SceneNode>();
+    const backend = createFigmaBackend(figma);
     const ref = nodeId('tmp-1');
-    applyOp(figma, ctx, { kind: 'create', ref, nodeKind: 'rect', config: {} });
-    expect(page.children.length).toBe(1);
-    applyOp(figma, ctx, { kind: 'remove', ref });
+    const ops: Operation[] = [
+      { kind: 'create', ref, nodeKind: 'rect', config: {} },
+      { kind: 'remove', ref },
+    ];
+    await backend.commit('Create then remove', ops);
     expect(page.children.length).toBe(0);
-    expect(ctx.has(ref)).toBe(false);
   });
 });
