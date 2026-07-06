@@ -7,4 +7,6 @@ export * from './version';
 export * from './operation';
 export * from './recorder';
 export * from './backend';
+export * from './paint';
+export * from './stroke';
 export type { EditOpts, EditReturn } from './edit';
