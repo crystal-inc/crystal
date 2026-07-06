@@ -1,0 +1,151 @@
+/// <reference types="@figma/plugin-typings" />
+import { describe, it, expect } from 'vitest';
+import { createFigmaBackend } from '../../src/figma/backend';
+import { createUniversal } from '../../src/backend';
+import { applyOp } from '../../src/figma/apply';
+import { nodeId, type NodeId, type Operation } from '../../src/operation';
+import { solid, linearGradient, radialGradient } from '../../src/paint';
+import { stroke } from '../../src/stroke';
+import { Unavailable } from '../../src/errors';
+import { createFakeFigma, type FakeNode } from './_fakeFigma';
+
+const rectsOf = (page: { children: FakeNode[] }) => page.children.filter((c) => c.type === 'RECTANGLE');
+
+describe('createFigmaBackend — op stream → figma.*', () => {
+  it('materializes a rectangle with position, resize, corner + a linear-gradient fill', async () => {
+    const { figma, page } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await universal.createRectangle({
+      x: 10,
+      width: 200,
+      cornerRadius: 8,
+      fills: [
+        linearGradient({
+          angle: 90,
+          stops: [
+            { color: '#ff0000', position: 0 },
+            { color: '#0000ff', position: 1 },
+          ],
+        }),
+      ],
+    });
+
+    const rects = rectsOf(page);
+    expect(rects.length).toBe(1);
+    const node = rects[0]!;
+    expect(node.x).toBe(10);
+    expect(node.width).toBe(200); // applied via node.resize(w, h)
+    expect(node.cornerRadius).toBe(8);
+
+    const fill = node.fills[0]!;
+    expect(fill.type).toBe('GRADIENT_LINEAR');
+    if (fill.type !== 'GRADIENT_LINEAR') throw new Error('expected GRADIENT_LINEAR');
+    expect(fill.gradientStops.length).toBe(2);
+    expect(fill.gradientStops[0]!.color.r).toBeGreaterThan(0.9); // stop 0 red-ish
+    expect(fill.gradientStops[0]!.color.b).toBeLessThan(0.1);
+    expect(fill.gradientStops[1]!.color.b).toBeGreaterThan(0.9); // stop 1 blue-ish
+    expect(fill.gradientStops[1]!.color.r).toBeLessThan(0.1);
+    expect(fill.gradientTransform).toBeDefined();
+  });
+
+  it('maps a solid fill to SOLID with opacity 1', async () => {
+    const { figma, page } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await universal.createRectangle({ fills: [solid('#00ff00')] });
+
+    const node = rectsOf(page)[0]!;
+    const fill = node.fills[0]!;
+    expect(fill.type).toBe('SOLID');
+    if (fill.type !== 'SOLID') throw new Error('expected SOLID');
+    expect(fill.color).toEqual({ r: 0, g: 1, b: 0 });
+    expect(fill.opacity).toBe(1);
+  });
+
+  it('rejects (typed Unavailable) a radial-gradient fill — no faithful figma transform yet', async () => {
+    const { figma } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await expect(
+      universal.createRectangle({ fills: [radialGradient({ stops: [{ color: '#f00', position: 0 }] })] }),
+    ).rejects.toThrow(Unavailable);
+  });
+
+  it('rejects (typed Unavailable) a NON-EMPTY stroke — honest degrade, no stroke converter yet', async () => {
+    const { figma } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await expect(
+      universal.createRectangle({ strokes: [stroke({ color: '#000000', width: 2 })] }),
+    ).rejects.toThrow(Unavailable);
+  });
+
+  it('treats an EMPTY strokes array as a no-op (skip, not throw)', async () => {
+    const { figma, page } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await universal.createRectangle({ strokes: [] });
+    expect(rectsOf(page).length).toBe(1);
+  });
+
+  it('round-trips selection() + hydrate() for a pre-existing node', async () => {
+    const { figma, page, makeNode } = createFakeFigma();
+    const seed = makeNode('RECTANGLE');
+    seed.x = 5;
+    seed.y = 6;
+    seed.resize(30, 40);
+    seed.rotation = 15;
+    seed.name = 'Seed';
+    seed.opacity = 0.5;
+    seed.visible = false;
+    seed.locked = true;
+    page.selection = [seed];
+
+    const backend = createFigmaBackend(figma);
+    const sel = await backend.selection();
+    expect(sel).toEqual([seed.id]);
+
+    const map = await backend.hydrate(sel);
+    const snap = map.get(sel[0]!);
+    expect(snap).toEqual({
+      id: seed.id,
+      kind: 'rect',
+      x: 5,
+      y: 6,
+      width: 30,
+      height: 40,
+      rotation: 15,
+      name: 'Seed',
+      opacity: 0.5,
+      visible: false,
+      locked: true,
+    });
+  });
+
+  it('exposes the figma host on the universal surface', async () => {
+    const { figma } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+    expect(universal.host).toBe('figma');
+  });
+
+  it('degrades a hand-built set-strokes op with content via applyOp directly', () => {
+    const { figma } = createFakeFigma();
+    const ctx = new Map<NodeId, SceneNode>();
+    const ref = nodeId('tmp-1');
+    applyOp(figma, ctx, { kind: 'create', ref, nodeKind: 'rect', config: {} });
+    const op: Operation = { kind: 'set-strokes', ref, value: [stroke({ color: '#000000', width: 1 })] };
+    expect(() => applyOp(figma, ctx, op)).toThrow(Unavailable);
+  });
+
+  it('removes a node via applyOp remove', () => {
+    const { figma, page } = createFakeFigma();
+    const ctx = new Map<NodeId, SceneNode>();
+    const ref = nodeId('tmp-1');
+    applyOp(figma, ctx, { kind: 'create', ref, nodeKind: 'rect', config: {} });
+    expect(page.children.length).toBe(1);
+    applyOp(figma, ctx, { kind: 'remove', ref });
+    expect(page.children.length).toBe(0);
+    expect(ctx.has(ref)).toBe(false);
+  });
+});
