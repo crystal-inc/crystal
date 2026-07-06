@@ -1,0 +1,113 @@
+import type { GlazeSurface } from '../../../src/backends/glaze/surface';
+
+/**
+ * A PURE in-memory {@link GlazeSurface} — the glaze equivalent of `_fakeFigma` /
+ * `_fakePenpot`. Underscore-prefixed so vitest's test discovery ignores it.
+ *
+ * glaze is a DEFERRED / async-command host: the adapter buffers every mutation
+ * during the engine's sync apply pass and drains the buffer into awaited
+ * `surface.*` calls in `flush`. This fake records those calls into a live
+ * `nodes` array so a test can assert what the adapter ACTUALLY sent.
+ *
+ * It NEVER converts paints. `insertNode` stores whatever `components` bag the
+ * adapter handed it (the real `glazeConverter` already produced the glaze
+ * fill/stroke shapes), so the assertions verify the REAL converter, not a fake
+ * stand-in. Reads (`getNodeSnapshot` / `getSelection`) come from a seedable
+ * store so an edit stream can hydrate + target pre-existing nodes.
+ */
+
+/** A glaze snapshot as `getNodeSnapshot` returns it (no `id` — the caller keys by id). */
+export type GlazeSnapshot = NonNullable<ReturnType<GlazeSurface['getNodeSnapshot']>>;
+
+/** A seedable node: a snapshot plus the id it is stored under. */
+export type SeedNode = GlazeSnapshot & { id: string };
+
+/** One recorded node the fake materialized from an `insertNode` call. */
+export interface RecordedNode {
+  id: string;
+  type: string;
+  name?: string;
+  components: Record<string, unknown>;
+}
+
+/** One recorded `updateComponent` call — lets a test prove a fresh create used NO per-component write. */
+export interface UpdateComponentCall {
+  nodeId: string;
+  key: string;
+  patch: Record<string, unknown>;
+}
+
+export interface FakeGlaze {
+  surface: GlazeSurface;
+  /** Live array of every node materialized via `insertNode` (post-flush). */
+  nodes: RecordedNode[];
+  /** Every `updateComponent` the adapter sent — empty for a fresh NEW-node create. */
+  updateComponentCalls: UpdateComponentCall[];
+  /** Register a pre-existing node so `getNodeSnapshot(id)` resolves it (hydrate / resolveExisting). */
+  seed(node: SeedNode): void;
+  /** Set what `getSelection()` returns. */
+  setSelection(ids: readonly string[]): void;
+}
+
+export function createFakeGlaze(): FakeGlaze {
+  const nodes: RecordedNode[] = [];
+  const updateComponentCalls: UpdateComponentCall[] = [];
+  const snapshots = new Map<string, GlazeSnapshot>();
+  let selection: readonly string[] = [];
+  let n = 0;
+
+  const findById = (id: string): RecordedNode | undefined => nodes.find((r) => r.id === id);
+
+  const surface: GlazeSurface = {
+    insertNode: async (input) => {
+      const id = `glz-${++n}`;
+      nodes.push({
+        id,
+        type: input.node.type,
+        name: input.node.name,
+        components: input.node.components ?? {},
+      });
+      return { ok: true, data: { nodeId: id } };
+    },
+    updateComponent: async ({ nodeId, key, patch }) => {
+      updateComponentCalls.push({ nodeId, key, patch });
+      const rec = findById(nodeId);
+      if (rec) {
+        const bucket = (rec.components[key] as Record<string, unknown> | undefined) ?? {};
+        Object.assign(bucket, patch);
+        rec.components[key] = bucket;
+      }
+      return { ok: true };
+    },
+    insertCollectionItem: async ({ nodeId, collection, item }) => {
+      const rec = findById(nodeId);
+      if (rec) {
+        const arr = (rec.components[collection] as unknown[] | undefined) ?? [];
+        arr.push(item);
+        rec.components[collection] = arr;
+      }
+      return { ok: true };
+    },
+    removeNode: async ({ nodeIds }) => {
+      for (const id of nodeIds) {
+        const i = nodes.findIndex((r) => r.id === id);
+        if (i >= 0) nodes.splice(i, 1);
+      }
+      return { ok: true };
+    },
+    getNodeSnapshot: (id) => snapshots.get(id) ?? null,
+    getSelection: () => selection,
+  };
+
+  return {
+    surface,
+    nodes,
+    updateComponentCalls,
+    seed: ({ id, ...snap }) => {
+      snapshots.set(id, snap);
+    },
+    setSelection: (ids) => {
+      selection = ids;
+    },
+  };
+}

@@ -2,77 +2,223 @@ import { describe, it, expect } from 'vitest';
 import { createGlazeBackend } from '../../../src/backends/glaze';
 import { createUniversal } from '../../../src/frontends/universal/universal';
 import { nodeId } from '../../../src/ir/operation';
+import { solid, linearGradient, radialGradient } from '../../../src/paint';
+import { stroke } from '../../../src/stroke';
 import { Unavailable } from '../../../src/errors';
-import type { GlazeSurface } from '../../../src/backends/glaze/surface';
+import type { GlazeFill, GlazeStroke } from '../../../src/backends/glaze/surface';
+import { createFakeGlaze, type RecordedNode } from './_fakeGlaze';
 
-type InsertCall = {
-  parentId: string | null;
-  node: { type: string; name?: string; components?: Record<string, unknown> };
-  index?: number;
-};
-
-/**
- * A MINIMAL inline fake {@link GlazeSurface} — records every `insertNode` so a
- * test can assert the node name is carried through (the Task-3 review found it
- * was SILENTLY DROPPED). `snapshots` seeds pre-existing nodes so an edit stream
- * can hydrate + target them (used by the existing-node rename degrade test).
- * A minimal inline fake here (not `_fakeGlaze.ts`) because Task 4 hasn't landed
- * that shared helper yet.
- */
-function createFakeGlaze(snapshots: Record<string, ReturnType<GlazeSurface['getNodeSnapshot']>> = {}) {
-  const inserts: InsertCall[] = [];
-  let n = 0;
-  const surface: GlazeSurface = {
-    insertNode: async (input) => {
-      inserts.push(input);
-      return { ok: true, data: { nodeId: `glaze-real-${++n}` } };
-    },
-    updateComponent: async () => ({ ok: true }),
-    insertCollectionItem: async () => ({ ok: true }),
-    removeNode: async () => ({ ok: true }),
-    getNodeSnapshot: (id) => snapshots[id] ?? null,
-    getSelection: () => [],
-  };
-  return { surface, inserts };
+/** Loose view over a recorded node's buffered component bag (fake stores it as `Record<string, unknown>`). */
+interface Components {
+  transform?: Record<string, number>;
+  appearance?: Record<string, unknown>;
+  cornerRadius?: Record<string, number>;
+  fills?: GlazeFill[];
+  strokes?: GlazeStroke[];
 }
+const componentsOf = (node: RecordedNode): Components => node.components as Components;
+
+const SEED_RECT = {
+  type: 'rect',
+  x: 0,
+  y: 0,
+  width: 10,
+  height: 10,
+  rotation: 0,
+  name: 'a',
+  opacity: 1,
+  visible: true,
+  locked: false,
+} as const;
+
+describe('createGlazeBackend — op stream → deferred surface.* (buffer-then-flush)', () => {
+  it('materializes a rectangle in ONE insertNode carrying the FULL component bag (no per-component updateComponent)', async () => {
+    const fake = createFakeGlaze();
+    const universal = createUniversal(createGlazeBackend(fake.surface));
+
+    await universal.createRectangle({
+      x: 10,
+      width: 200,
+      cornerRadius: 8,
+      fills: [
+        linearGradient({
+          angle: 90,
+          stops: [
+            { color: '#ff0000', position: 0 },
+            { color: '#0000ff', position: 1 },
+          ],
+        }),
+      ],
+    });
+
+    // ONE node, materialized by exactly ONE insertNode. A fresh NEW-node create
+    // carries transform / appearance / cornerRadius / fills in the insertNode's
+    // component bag — it does NOT dribble them in via later updateComponent calls.
+    expect(fake.nodes.length).toBe(1);
+    expect(fake.updateComponentCalls.length).toBe(0);
+
+    const node = fake.nodes[0]!;
+    expect(node.type).toBe('rect');
+
+    const comps = componentsOf(node);
+    expect(comps.transform!.x).toBe(10);
+    expect(comps.transform!.width).toBe(200);
+    expect(comps.cornerRadius).toEqual({ radius: 8 });
+
+    const paint = comps.fills![0]!.paint;
+    expect(paint.type).toBe('linear-gradient');
+    if (paint.type !== 'linear-gradient') throw new Error('expected linear-gradient');
+    expect(paint.angle).toBe(90);
+    expect(paint.stops.length).toBe(2);
+    // RGBA stops (0..1 channels) — stop 0 red-ish, stop 1 blue-ish
+    expect(paint.stops[0]!.color).toEqual({ r: 1, g: 0, b: 0, a: 1 });
+    expect(paint.stops[1]!.color).toEqual({ r: 0, g: 0, b: 1, a: 1 });
+  });
+
+  it('maps a solid fill to { type: solid, color: RGBA }', async () => {
+    const fake = createFakeGlaze();
+    const universal = createUniversal(createGlazeBackend(fake.surface));
+
+    await universal.createRectangle({ fills: [solid('#00ff00')] });
+
+    const comps = componentsOf(fake.nodes[0]!);
+    expect(comps.fills![0]!.paint).toEqual({ type: 'solid', color: { r: 0, g: 1, b: 0, a: 1 } });
+  });
+
+  it('renders a radial-gradient fill NATIVELY — the capability figma degrades to Unavailable', async () => {
+    // radial is native on glaze (like penpot) — figma would throw Unavailable here.
+    const fake = createFakeGlaze();
+    const universal = createUniversal(createGlazeBackend(fake.surface));
+
+    await universal.createRectangle({
+      fills: [
+        radialGradient({
+          stops: [
+            { color: '#f00', position: 0 },
+            { color: '#fff', position: 1 },
+          ],
+        }),
+      ],
+    });
+
+    const comps = componentsOf(fake.nodes[0]!);
+    expect(comps.fills![0]!.paint.type).toBe('radial-gradient'); // NOT a throw — the win over figma
+  });
+
+  it('renders a NON-EMPTY stroke NATIVELY — the capability figma / penpot both defer to Unavailable', async () => {
+    // glaze is the ONE host with a real stroke converter: a solid-color stroke
+    // maps to a solid-paint glaze stroke. figma and penpot both reject this
+    // exact op with a typed Unavailable (no stroke converter yet).
+    const fake = createFakeGlaze();
+    const universal = createUniversal(createGlazeBackend(fake.surface));
+
+    await universal.createRectangle({ strokes: [stroke({ color: '#000000', width: 2 })] });
+
+    expect(fake.nodes.length).toBe(1);
+    const comps = componentsOf(fake.nodes[0]!);
+    expect(comps.strokes![0]!.paint.type).toBe('solid');
+    expect(comps.strokes![0]!.width).toBe(2); // width carried through
+  });
+
+  it('creates a LINE natively — the primitive penpot rejects with Unavailable', async () => {
+    // glaze's node kinds are the neutral kinds 1:1, so `line` is native. penpot
+    // has no line primitive and throws Unavailable for the SAME universal call.
+    const fake = createFakeGlaze();
+    const universal = createUniversal(createGlazeBackend(fake.surface));
+
+    await universal.createLine();
+
+    expect(fake.nodes.length).toBe(1);
+    expect(fake.nodes[0]!.type).toBe('line');
+  });
+
+  it('leaves NO node when a create degrades on an unmapped scalar (atomic buffer-then-flush → zero inserts)', async () => {
+    // `blendMode` has no faithful glaze COMPONENT route (only transform / appearance
+    // scalars do), so the adapter's assertScalar throws in the shared engine's
+    // read-only pre-flight — BEFORE the sync apply buffers anything and BEFORE
+    // flush sends a single surface call. So nothing is ever inserted.
+    const fake = createFakeGlaze();
+    const universal = createUniversal(createGlazeBackend(fake.surface));
+
+    await expect(universal.createRectangle({ blendMode: 'multiply' })).rejects.toThrow(Unavailable);
+    expect(fake.nodes.length).toBe(0);
+  });
+
+  it('carries visible:false / locked:true onto the appearance component', async () => {
+    const fake = createFakeGlaze();
+    const universal = createUniversal(createGlazeBackend(fake.surface));
+
+    await universal.createRectangle({ visible: false, locked: true });
+
+    const comps = componentsOf(fake.nodes[0]!);
+    expect(comps.appearance!.visible).toBe(false);
+    expect(comps.appearance!.locked).toBe(true);
+  });
+
+  it('round-trips selection() + hydrate() for a seeded node (glaze type → neutral kind)', async () => {
+    const fake = createFakeGlaze();
+    fake.seed({
+      id: 'seed-1',
+      type: 'ellipse',
+      x: 5,
+      y: 6,
+      width: 30,
+      height: 40,
+      rotation: 15,
+      name: 'Seed',
+      opacity: 0.5,
+      visible: false,
+      locked: true,
+    });
+    fake.setSelection(['seed-1']);
+
+    const backend = createGlazeBackend(fake.surface);
+
+    const sel = await backend.selection();
+    expect(sel).toEqual([nodeId('seed-1')]);
+
+    const map = await backend.hydrate(sel);
+    expect(map.get(sel[0]!)).toEqual({
+      id: nodeId('seed-1'),
+      kind: 'ellipse',
+      x: 5,
+      y: 6,
+      width: 30,
+      height: 40,
+      rotation: 15,
+      name: 'Seed',
+      opacity: 0.5,
+      visible: false,
+      locked: true,
+    });
+  });
+});
 
 describe('createGlazeBackend — node name is carried through insertNode (never silently dropped)', () => {
   it('carries an EXPLICIT name through insertNode', async () => {
-    const { surface, inserts } = createFakeGlaze();
-    const universal = createUniversal(createGlazeBackend(surface));
+    const fake = createFakeGlaze();
+    const universal = createUniversal(createGlazeBackend(fake.surface));
 
     await universal.createRectangle({ name: 'Hero' });
 
-    expect(inserts).toHaveLength(1);
-    // The whole point of the fix: name lands on the node, not discarded at flush.
-    expect(inserts[0]!.node.name).toBe('Hero');
+    expect(fake.nodes).toHaveLength(1);
+    // The whole point of the Task-3 fix: name lands on the node, not discarded at flush.
+    expect(fake.nodes[0]!.name).toBe('Hero');
   });
 
   it('carries the DEFAULT name (Rectangle) through insertNode — every create names its node', async () => {
-    const { surface, inserts } = createFakeGlaze();
-    const universal = createUniversal(createGlazeBackend(surface));
+    const fake = createFakeGlaze();
+    const universal = createUniversal(createGlazeBackend(fake.surface));
 
     await universal.createRectangle();
 
-    expect(inserts[0]!.node.name).toBe('Rectangle');
+    expect(fake.nodes[0]!.name).toBe('Rectangle');
   });
 
   it('degrades HONESTLY on an EXISTING-node rename (throws Unavailable, never a silent drop)', async () => {
-    const { surface } = createFakeGlaze({
-      a: {
-        type: 'rect',
-        x: 0,
-        y: 0,
-        width: 10,
-        height: 10,
-        rotation: 0,
-        name: 'a',
-        opacity: 1,
-        visible: true,
-        locked: false,
-      },
-    });
-    const universal = createUniversal(createGlazeBackend(surface));
+    const fake = createFakeGlaze();
+    fake.seed({ id: 'a', ...SEED_RECT });
+    const universal = createUniversal(createGlazeBackend(fake.surface));
 
     await expect(
       universal.edit('Rename', { hydrate: [nodeId('a')] }, (tx) => {
