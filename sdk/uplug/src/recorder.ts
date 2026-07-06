@@ -1,10 +1,20 @@
-import { type NodeId, type NodeSnapshot, type Operation, nodeId } from './operation';
+import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type Operation, nodeId } from './operation';
+import type { Paint } from './paint';
+import type { Stroke } from './stroke';
+import {
+  type CreateConfigFor,
+  type EllipseConfig,
+  type FrameConfig,
+  type LineConfig,
+  type RectConfig,
+  type TextConfig,
+  configToOps,
+  routeSetOp,
+} from './create/config';
+import { configFields } from './capabilities/descriptor';
 
 export { nodeId };
-export type { NodeId, NodeSnapshot, Operation };
-
-const WRITABLE = ['x', 'y', 'width', 'height', 'name'] as const;
-type Writable = (typeof WRITABLE)[number];
+export type { CornerRadius, NodeId, NodeKind, NodeSnapshot, Operation };
 
 export class HydrationError extends Error {
   constructor(id: NodeId) {
@@ -13,16 +23,62 @@ export class HydrationError extends Error {
   }
 }
 
-export interface Staged {
+/** The always-present scalar + identity fields on any staged handle. */
+interface StagedBase {
   readonly ref: NodeId;
-  x: number; y: number; width: number; height: number; name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  name: string;
+  opacity: number;
+  visible: boolean;
+  locked: boolean;
 }
 
+/** Per-kind staged shape — only the fields that kind can carry. */
+interface StagedByKind {
+  rect: StagedBase & { fills: Paint[]; strokes: Stroke[]; cornerRadius: CornerRadius };
+  ellipse: StagedBase & { fills: Paint[]; strokes: Stroke[] };
+  frame: StagedBase & { fills: Paint[]; strokes: Stroke[]; cornerRadius: CornerRadius };
+  text: StagedBase & { fills: Paint[] };
+  line: StagedBase & { strokes: Stroke[] };
+}
+
+/** The wide handle `node(id)` / `selection` hand back — every writable property. */
+export interface StagedAll extends StagedBase {
+  fills: Paint[];
+  strokes: Stroke[];
+  cornerRadius: CornerRadius;
+}
+
+/**
+ * A staged handle. `Staged<'line'>` narrows to that kind's writable surface (no
+ * `fills`); the default `Staged` (any kind) is the wide `StagedAll`. Runtime
+ * reads/writes are guarded by the descriptor's `configFields()` allowlist
+ * regardless of the static type.
+ */
+export type Staged<K extends NodeKind = NodeKind> = [NodeKind] extends [K] ? StagedAll : StagedByKind[K];
+
 export interface Tx {
-  createRectangle(): Staged;
+  createRectangle(cfg?: RectConfig): Staged<'rect'>;
+  createEllipse(cfg?: EllipseConfig): Staged<'ellipse'>;
+  createFrame(cfg?: FrameConfig): Staged<'frame'>;
+  createText(cfg?: TextConfig): Staged<'text'>;
+  createLine(cfg?: LineConfig): Staged<'line'>;
   node(id: NodeId): Staged;
   readonly selection: readonly Staged[];
 }
+
+type Buffer = Record<string, unknown>;
+
+const seedFromResolved = (resolved: Record<string, unknown>): Buffer => ({
+  fills: [],
+  strokes: [],
+  cornerRadius: 0,
+  ...resolved,
+});
 
 export function createRecorder(
   hydrated: ReadonlyMap<NodeId, NodeSnapshot>,
@@ -30,28 +86,42 @@ export function createRecorder(
   newId: () => NodeId,
 ): { tx: Tx; drain(): Operation[]; revoke(): void } {
   const ops: Operation[] = [];
-  const buffers = new Map<NodeId, Record<Writable, number | string>>();
+  const buffers = new Map<NodeId, Buffer>();
   const revocers: Array<() => void> = [];
+  const valid = configFields();
 
-  const baseOf = (id: NodeId): Record<Writable, number | string> => {
+  const baseOf = (id: NodeId): Buffer => {
     const s = hydrated.get(id);
     if (!s) throw new HydrationError(id);
-    return { x: s.x, y: s.y, width: s.width, height: s.height, name: s.name };
+    return {
+      fills: [],
+      strokes: [],
+      cornerRadius: 0,
+      x: s.x,
+      y: s.y,
+      width: s.width,
+      height: s.height,
+      rotation: s.rotation,
+      name: s.name,
+      opacity: s.opacity,
+      visible: s.visible,
+      locked: s.locked,
+    };
   };
 
-  const stageHandle = (id: NodeId): Staged => {
+  const stageHandle = <K extends NodeKind = NodeKind>(id: NodeId): Staged<K> => {
     if (!buffers.has(id)) buffers.set(id, baseOf(id)); // one buffer per id (identity-stable)
     const buf = buffers.get(id)!;
-    const { proxy, revoke } = Proxy.revocable<Staged>({} as Staged, {
+    const { proxy, revoke } = Proxy.revocable({} as Staged<K>, {
       get(_t, prop) {
         if (prop === 'ref') return id;
-        if ((WRITABLE as readonly string[]).includes(prop as string)) return buf[prop as Writable];
+        if (typeof prop === 'string' && valid.has(prop)) return buf[prop];
         return undefined;
       },
       set(_t, prop, value) {
-        if (!(WRITABLE as readonly string[]).includes(prop as string)) return false;
-        buf[prop as Writable] = value as number | string;
-        ops.push({ kind: 'set', ref: id, prop: prop as string, value });
+        if (typeof prop !== 'string' || !valid.has(prop)) return false;
+        ops.push(routeSetOp(prop, id, value)); // route BEFORE mutating the buffer (throws → no partial write)
+        buf[prop] = value;
         return true;
       },
     });
@@ -59,14 +129,21 @@ export function createRecorder(
     return proxy;
   };
 
+  const createNode = <K extends NodeKind>(kind: K, cfg: CreateConfigFor<K> | undefined): Staged<K> => {
+    const id = newId();
+    const created = configToOps(kind, id, cfg ?? ({} as CreateConfigFor<K>));
+    for (const op of created) ops.push(op);
+    const head = created[0];
+    buffers.set(id, seedFromResolved(head && head.kind === 'create' ? head.config : {}));
+    return stageHandle<K>(id);
+  };
+
   const tx: Tx = {
-    createRectangle() {
-      const id = newId();
-      ops.push({ kind: 'create', ref: id, nodeKind: 'rect' });
-      // CONTRACT: a host's create-apply MUST default a new rect to these same values (x:0,y:0,100x100,'Rectangle') — they are the in-closure read-your-writes baseline and are intentionally NOT emitted as set ops. A follow-on task may instead emit them as explicit set ops to make the stream self-contained.
-      buffers.set(id, { x: 0, y: 0, width: 100, height: 100, name: 'Rectangle' });
-      return stageHandle(id);
-    },
+    createRectangle: (cfg) => createNode('rect', cfg),
+    createEllipse: (cfg) => createNode('ellipse', cfg),
+    createFrame: (cfg) => createNode('frame', cfg),
+    createText: (cfg) => createNode('text', cfg),
+    createLine: (cfg) => createNode('line', cfg),
     node(id) {
       if (!hydrated.has(id) && !buffers.has(id)) throw new HydrationError(id);
       return stageHandle(id);
