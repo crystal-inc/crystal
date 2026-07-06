@@ -41,4 +41,12 @@ export interface HostAdapter<Handle> {
   selection(): Promise<readonly NodeId[]>;
   newId(): NodeId;
   capabilities: Capabilities;
+
+  // --- optional: deferred / command hosts ---
+  /**
+   * Optional. Deferred hosts (async command surfaces) buffer mutations during
+   * apply and translate them to awaited host calls here, after the whole op
+   * stream is applied. Immediate hosts (live-handle mutation) omit it.
+   */
+  flush?(ctx: ReadonlyMap<NodeId, Handle>): Promise<void>;
 }

@@ -19,6 +19,9 @@ import type { HostAdapter } from './HostAdapter';
  *      this stream) via `adapter.resolveExisting`, so the sync apply pass can
  *      resolve them from ctx without an async lookup mid-apply.
  *   4. `applyOne` over the stream — the actual mutations.
+ *   5. `adapter.flush(ctx)` (OPTIONAL) — deferred hosts buffer during apply and
+ *      translate the buffered stream into awaited host calls here. Immediate
+ *      hosts (figma/penpot) omit `flush`, so this step is a no-op for them.
  */
 export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
   const resolve = (ctx: Map<NodeId, H>, ref: NodeId): H => {
@@ -134,6 +137,11 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
       }
 
       for (const op of ops) applyOne(ctx, op);
+
+      // Deferred hosts (async command surfaces) buffered their mutations during
+      // the sync apply pass above; `flush` translates the whole buffered stream
+      // into awaited host calls ONCE, after apply. Immediate hosts omit it.
+      if (adapter.flush) await adapter.flush(ctx);
     },
   };
 }
