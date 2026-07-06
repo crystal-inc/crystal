@@ -1,0 +1,256 @@
+import type { Penpot, Shape } from '@penpot/plugin-types';
+import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeId } from '../../ir/operation';
+import { type Capabilities, type Capability } from '../../capabilities';
+import type { Stroke } from '../../stroke';
+import { Unavailable } from '../../errors';
+import { supportFor } from '../../capabilities/descriptor';
+import { penpotConverter } from '../../convert/penpot';
+import type { HostAdapter } from '../HostAdapter';
+
+/**
+ * Every prop this adapter writes (`x`/`y`/`resize`/`rotation`/`name`/`opacity`/
+ * `hidden`/`blocked`/`borderRadius*`/`fills`/`remove`) lives on Penpot's
+ * `ShapeBase`, which EVERY member of the `Shape` union extends — so unlike the
+ * Figma `SceneNode` union (whose Slice/Section members lack `resize`/`fills`),
+ * `Shape` needs no narrowing cast. The mutation sites stay honestly typed.
+ */
+
+// ---------------------------------------------------------------------------
+// Single-source throwing checks.
+//
+// Each "what can this op NOT map?" decision lives in exactly ONE place below and
+// is consumed by BOTH the engine's mutating apply path (via the `set*` members)
+// and its pure read-only pre-flight (via the `assert*` members). The two passes
+// therefore can never diverge: adding a new mappable scalar / node kind / paint
+// case updates a single registry (or the single converter) and both pick it up.
+// ---------------------------------------------------------------------------
+
+/**
+ * `NodeKind` → penpot factory. PARTIAL on purpose: `line` has NO faithful penpot
+ * primitive (`createPath` yields a generic bezier, not a 2-point line, and the
+ * op surface can't set path points), so it is absent here and `nodeFactory`
+ * resolves it to a typed {@link Unavailable} — an honest per-host gap. `frame`
+ * maps to penpot's board (its frame primitive).
+ */
+const NODE_FACTORIES: Partial<Record<NodeKind, (penpot: Penpot) => Shape | null>> = {
+  rect: (p) => p.createRectangle(),
+  ellipse: (p) => p.createEllipse(),
+  frame: (p) => p.createBoard(),
+  // createText requires a content string + can return null; the neutral create
+  // op carries no text yet, so seed an empty text node.
+  text: (p) => p.createText(''),
+};
+
+/** Resolve the factory for a node kind, or throw the honest degrade (line). */
+const nodeFactory = (kind: NodeKind): ((penpot: Penpot) => Shape | null) => {
+  const factory = NODE_FACTORIES[kind];
+  if (!factory) {
+    throw new Unavailable('node.create', 'penpot', `penpot has no primitive for node kind "${kind}"`);
+  }
+  return factory;
+};
+
+const assertKnownNodeKind = (kind: NodeKind): void => {
+  nodeFactory(kind); // resolve-or-throw, discard the factory
+};
+
+type ScalarValue = number | string | boolean;
+type ScalarSetter = (shape: Shape, value: ScalarValue) => void;
+
+/**
+ * Mappable scalar prop → its writer. The Record's keys are the SOLE source of
+ * truth for "which scalars have a faithful penpot mapping". `scalarSetter`
+ * resolves a writer or throws, so the validate pass and the apply pass share the
+ * exact same allowlist and error.
+ *
+ * Penpot stores visibility as `hidden` (INVERSE polarity of the neutral
+ * `visible`) and lock as `blocked` — the setter inverts, and {@link toSnapshot}
+ * inverts back, so the neutral `visible`/`locked` round-trips. (`ShapeBase` also
+ * carries a `visible` prop, but `hidden` is the canonical stored property.)
+ */
+const SCALAR_SETTERS: Record<string, ScalarSetter> = {
+  x: (n, v) => {
+    n.x = v as number;
+  },
+  y: (n, v) => {
+    n.y = v as number;
+  },
+  rotation: (n, v) => {
+    n.rotation = v as number;
+  },
+  width: (n, v) => {
+    n.resize(v as number, n.height);
+  },
+  height: (n, v) => {
+    n.resize(n.width, v as number);
+  },
+  name: (n, v) => {
+    n.name = v as string;
+  },
+  opacity: (n, v) => {
+    n.opacity = v as number;
+  },
+  visible: (n, v) => {
+    n.hidden = !(v as boolean);
+  },
+  locked: (n, v) => {
+    n.blocked = v as boolean;
+  },
+};
+
+/** Resolve the writer for a scalar prop, or throw the honest degrade. */
+const scalarSetter = (prop: string): ScalarSetter => {
+  const setter = SCALAR_SETTERS[prop];
+  if (!setter) {
+    // blendMode (casing map), clipContent (rename), characters (async setter) —
+    // no faithful converter yet, so degrade honestly instead of writing garbage.
+    throw new Unavailable('node.' + prop, 'penpot', `scalar "${prop}" has no faithful penpot mapping yet`);
+  }
+  return setter;
+};
+
+const applyCorner = (shape: Shape, value: CornerRadius): void => {
+  if (typeof value === 'number') {
+    shape.borderRadius = value;
+    return;
+  }
+  const [tl, tr, br, bl] = value; // [topLeft, topRight, bottomRight, bottomLeft]
+  shape.borderRadiusTopLeft = tl;
+  shape.borderRadiusTopRight = tr;
+  shape.borderRadiusBottomRight = br;
+  shape.borderRadiusBottomLeft = bl;
+};
+
+// ---------------------------------------------------------------------------
+// Reads + capability profile.
+// ---------------------------------------------------------------------------
+
+const PENPOT_TYPE_TO_KIND: Record<string, NodeKind> = {
+  rectangle: 'rect',
+  ellipse: 'ellipse',
+  board: 'frame',
+  text: 'text',
+};
+
+const penpotTypeToKind = (type: string): NodeKind => {
+  const kind = PENPOT_TYPE_TO_KIND[type];
+  if (kind === undefined) {
+    throw new Unavailable('node.hydrate', 'penpot', `penpot shape type "${type}" is not a mappable neutral kind`);
+  }
+  return kind;
+};
+
+const toSnapshot = (id: NodeId, shape: Shape): NodeSnapshot => ({
+  id,
+  kind: penpotTypeToKind(shape.type),
+  x: shape.x,
+  y: shape.y,
+  width: shape.width,
+  height: shape.height,
+  rotation: shape.rotation,
+  name: shape.name,
+  opacity: shape.opacity,
+  visible: !shape.hidden, // inverse of the `hidden` write in SCALAR_SETTERS
+  locked: shape.blocked,
+});
+
+/**
+ * Penpot's capability profile, derived from the ONE per-host support table in the
+ * descriptor (never a parallel list). `map` → native, `emulate`/`degrade` →
+ * emulated, `unavailable`/unknown → none (and `has === false`).
+ */
+const penpotCapabilities = (): Capabilities => {
+  const support = (c: Capability) => supportFor(String(c), 'penpot');
+  return {
+    host: 'penpot',
+    has: (c) => {
+      const s = support(c);
+      return s !== undefined && s !== 'unavailable';
+    },
+    fidelity: (c) => {
+      const s = support(c);
+      if (s === undefined || s === 'unavailable') return 'none';
+      return s === 'map' ? 'native' : 'emulated';
+    },
+  };
+};
+
+/**
+ * The ONLY penpot-specific backend code. Everything host-neutral (op dispatch,
+ * atomic pre-flight, external-ref pre-hydration, commit) lives in the shared
+ * engine (`../engine.ts`); this adapter just answers each host primitive. A
+ * degrade we lack a converter for surfaces a typed {@link Unavailable} — never a
+ * silent no-op. Penpot auto-places a freshly created shape on the current page,
+ * so `createNode` never needs an explicit append (a board child would use
+ * `board.appendChild`).
+ */
+export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
+  let tmp = 0;
+  return {
+    host: 'penpot',
+    capabilities: penpotCapabilities(),
+
+    createNode: (kind) => {
+      const shape = nodeFactory(kind)(penpot);
+      if (shape === null) {
+        throw new Unavailable('node.create', 'penpot', `penpot failed to create node kind "${kind}"`);
+      }
+      return shape;
+    },
+    setScalar: (handle, prop, value) => {
+      scalarSetter(prop)(handle, value);
+    },
+    setFills: (handle, paints) => {
+      // penpotConverter.paintToHost handles solid + linear + radial (penpot is
+      // native radial) — let any typed Unavailable / InvalidPaintError propagate.
+      handle.fills = paints.map((p) => penpotConverter.paintToHost(p));
+    },
+    setStrokes: (_handle, strokes) => {
+      assertStrokesEmpty(strokes);
+    },
+    setCorner: (handle, value) => {
+      applyCorner(handle, value);
+    },
+    remove: (handle) => {
+      handle.remove();
+    },
+
+    assertNodeKind: assertKnownNodeKind,
+    assertScalar: (prop) => {
+      scalarSetter(prop); // resolve-or-throw, discard the writer
+    },
+    assertFills: (paints) => {
+      // Run the converter and DISCARD — throws the same typed error the write
+      // path throws (bad hex → InvalidPaintError), no node touched.
+      for (const paint of paints) penpotConverter.paintToHost(paint);
+    },
+    assertStrokes: assertStrokesEmpty,
+    assertCorner: (_value) => {
+      // corner is always mappable on penpot (uniform borderRadius + per-corner) — no degrade.
+    },
+
+    resolveExisting: async (id) => {
+      const page = penpot.currentPage;
+      if (page === null) return null;
+      return page.getShapeById(String(id));
+    },
+    hydrate: async (ids) => {
+      const out = new Map<NodeId, NodeSnapshot>();
+      const page = penpot.currentPage;
+      if (page === null) return out;
+      for (const id of ids) {
+        const shape = page.getShapeById(String(id));
+        if (shape) out.set(id, toSnapshot(id, shape));
+      }
+      return out;
+    },
+    selection: async () => penpot.selection.map((s) => nodeId(s.id)),
+    newId: () => nodeId(`penpot-tmp-${++tmp}`),
+  };
+}
+
+/** Non-empty strokes have no faithful converter yet — the ONE place that decision throws. */
+function assertStrokesEmpty(strokes: Stroke[]): void {
+  if (strokes.length === 0) return; // empty = no-op
+  throw new Unavailable('node.stroke', 'penpot', 'stroke → penpot conversion not yet mapped');
+}
