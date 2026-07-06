@@ -1,0 +1,130 @@
+import { describe, it, expect } from 'vitest';
+import { glazeConverter } from '../../../src/convert/glaze';
+import {
+  solid,
+  linearGradient,
+  radialGradient,
+  type LinearGradient,
+  type RadialGradient,
+  type Solid,
+} from '../../../src/paint';
+import { stroke, type Stroke } from '../../../src/stroke';
+import { Unavailable } from '../../../src/errors';
+import type { GlazeStroke } from '../../../src/backends/glaze/surface';
+
+/** neutral → glaze → neutral, one hop each way. */
+const rt = (p: Parameters<typeof glazeConverter.paintToHost>[0]) =>
+  glazeConverter.paintToNeutral(glazeConverter.paintToHost(p));
+
+describe('glazeConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
+  it('reports host: glaze', () => {
+    expect(glazeConverter.host).toBe('glaze');
+  });
+
+  describe('solids — exact for clean hexes', () => {
+    it.each(['#ff0000', '#00000080'])('%s round-trips unchanged', (hex) => {
+      const p = solid(hex);
+      expect(rt(p)).toEqual<Solid>(p);
+    });
+  });
+
+  describe('linear gradients — angle-based, exact both ways (no float drift)', () => {
+    const cases: LinearGradient[] = [
+      linearGradient({
+        angle: 0,
+        stops: [
+          { color: '#000000', position: 0 },
+          { color: '#ffffff', position: 1 },
+        ],
+      }),
+      linearGradient({
+        angle: 90,
+        stops: [
+          { color: '#112233', position: 0 },
+          { color: '#445566', position: 0.5 },
+          { color: '#778899', position: 1 },
+        ],
+      }),
+      linearGradient({
+        angle: 270,
+        stops: [
+          { color: '#abcdef', position: 0 },
+          { color: '#123456', position: 1 },
+        ],
+      }),
+    ];
+
+    it.each(cases)('angle $angle round-trips exactly', (p) => {
+      // glaze is angle-based (no endpoint matrix), so the WHOLE object survives
+      // exactly — colours, positions, AND the angle (no float tolerance needed).
+      expect(rt(p)).toEqual<LinearGradient>(p);
+    });
+  });
+
+  describe('radial gradients — native, exact both ways', () => {
+    it('a bare radial (stops only) round-trips exactly', () => {
+      const p = radialGradient({
+        stops: [
+          { color: '#ff0000', position: 0 },
+          { color: '#0000ff', position: 1 },
+        ],
+      });
+      expect(rt(p)).toEqual<RadialGradient>(p);
+    });
+
+    it('a radial with center + radius round-trips exactly', () => {
+      const p = radialGradient({
+        center: { x: 0.5, y: 0.5 },
+        radius: { x: 0.5, y: 0.25 },
+        stops: [
+          { color: '#00000080', position: 0 },
+          { color: '#ffffff', position: 1 },
+        ],
+      });
+      expect(rt(p)).toEqual<RadialGradient>(p);
+    });
+  });
+});
+
+describe('glazeConverter stroke round-trip (the FIRST real one — not a throw)', () => {
+  it('a solid-paint stroke round-trips exactly', () => {
+    const s = stroke({ color: '#00ff00', width: 2, align: 'inside', opacity: 1 });
+    const back = glazeConverter.strokeToNeutral(glazeConverter.strokeToHost(s));
+    expect(back).toEqual<Stroke>(s);
+  });
+
+  it('carries a stroke with an alpha color + fractional opacity through both channels', () => {
+    const s = stroke({ color: '#11223380', width: 4, align: 'outside', opacity: 0.5 });
+    const back = glazeConverter.strokeToNeutral(glazeConverter.strokeToHost(s));
+    expect(back).toEqual<Stroke>(s);
+  });
+
+  it('strokeToHost yields a native glaze stroke (solid paint, visible, opaque default)', () => {
+    const gs = glazeConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 }));
+    expect(gs).toEqual<GlazeStroke>({
+      paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+      width: 1,
+      position: 'center', // align omitted → glaze default
+      opacity: 1, // opacity omitted → 1
+      visible: true,
+    });
+  });
+
+  it('strokeToNeutral throws Unavailable for a gradient-paint glaze stroke (no neutral shape)', () => {
+    const gradientStroke: GlazeStroke = {
+      paint: {
+        type: 'linear-gradient',
+        angle: 45,
+        stops: [
+          { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+          { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+        ],
+      },
+      width: 3,
+      position: 'center',
+      opacity: 1,
+      visible: true,
+    };
+    expect(() => glazeConverter.strokeToNeutral(gradientStroke)).toThrow(Unavailable);
+  });
+});
