@@ -29,4 +29,40 @@ describe('analyzeSource', () => {
     expect(methods.size).toBe(0);
     expect(unknown.size).toBe(0);
   });
+
+  it('resolves create-config object KEYS to capabilities (config-on-create form)', () => {
+    const code = `
+      export function run(tx: any) {
+        tx.createRectangle({ fills: [linearGradient({ angle: 0, stops: [] })], cornerRadius: 8 });
+      }`;
+    const { methods } = analyzeSource(code);
+    expect(methods.has('node.create')).toBe(true);         // createRectangle callee
+    expect(methods.has('node.gradientFill')).toBe(true);   // via the `fills` config key
+    expect(methods.has('node.cornerRadius')).toBe(true);   // via the `cornerRadius` config key
+  });
+
+  it('resolves a config-only field (no property-set spelling) via the descriptor', () => {
+    // `clipContent` and `effects` never appear as settable-property syntactic
+    // names — they resolve ONLY through descriptorForConfigField, proving the
+    // descriptor is the SSOT for config-only fields.
+    const { methods } = analyzeSource('tx.createFrame({ clipContent: true, effects: [] });');
+    expect(methods.has('node.clipContent')).toBe(true);
+    expect(methods.has('node.dropShadow')).toBe(true); // descriptorForConfigField('effects')
+  });
+
+  it('ignores a config key with no descriptor row — no crash', () => {
+    const analyze = () => analyzeSource('tx.createRectangle({ nonsenseField: 1 });');
+    expect(analyze).not.toThrow();
+    const { methods } = analyze();
+    expect(methods.has('node.create')).toBe(true); // the create call is still counted
+    expect([...methods].some((m) => m.includes('nonsense'))).toBe(false);
+  });
+
+  it('does not treat a nested non-create call config as create-config keys', () => {
+    // `linearGradient({ stops })` has an Identifier callee (not `create*`), so its
+    // object keys must NOT be mis-read as capabilities.
+    const { methods, unknown } = analyzeSource('linearGradient({ angle: 0, stops: [] });');
+    expect(methods.size).toBe(0);
+    expect(unknown.size).toBe(0);
+  });
 });
