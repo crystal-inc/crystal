@@ -1,6 +1,6 @@
 /// <reference types="@figma/plugin-typings" />
 import { describe, it, expect } from 'vitest';
-import { angleToGradientTransform } from '../../../src/figma/convert/gradientTransform';
+import { angleToGradientTransform, gradientTransformToAngle } from '../../../src/convert/figma/gradientTransform';
 
 /** Apply the transform's first row to a point → the gradient parameter u(x, y). */
 const u = (m: Transform, x: number, y: number): number => m[0][0] * x + m[0][1] * y + m[0][2];
@@ -34,5 +34,16 @@ describe('angleToGradientTransform', () => {
     const m = angleToGradientTransform(45);
     // Corner values may fall outside [0,1] — that's the box-edge simplification, not a bug.
     expect(u(m, 1, 0)).toBeGreaterThan(u(m, 0, 1));
+  });
+});
+
+describe('gradientTransformToAngle', () => {
+  it.each([0, 90, 180, 270])('recovers the angle from angleToGradientTransform(%i)', (a) => {
+    // Round-trip: float noise + 0/360 wrap → tolerant compare to 1 decimal place.
+    expect(gradientTransformToAngle(angleToGradientTransform(a))).toBeCloseTo(a, 1);
+  });
+
+  it('normalizes into [0, 360): 0° round-trips to ~0, not 360', () => {
+    expect(gradientTransformToAngle(angleToGradientTransform(0))).toBeCloseTo(0, 1);
   });
 });

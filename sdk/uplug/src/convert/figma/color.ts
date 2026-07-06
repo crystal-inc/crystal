@@ -27,3 +27,17 @@ export function hexToFigmaRGB(hex: string): { color: { r: number; g: number; b: 
     opacity: h.length === 9 ? channel(h, 7) : 1,
   };
 }
+
+/** One 0..1 channel → a 2-digit lowercase hex byte. */
+const hexByte = (c: number): string => Math.round(c * 255).toString(16).padStart(2, '0');
+
+/**
+ * Inverse of {@link hexToFigmaRGB}: Figma's r/g/b (0..1) + a separate `opacity`
+ * (0..1) back to a CSS hex string. Emits `#rrggbb` when fully opaque; appends the
+ * alpha pair (`#rrggbbaa`) only when `opacity < 1`. Lowercase, always 2 digits per
+ * channel.
+ */
+export function figmaRGBToHex(color: { r: number; g: number; b: number }, opacity = 1): string {
+  const rgb = `#${hexByte(color.r)}${hexByte(color.g)}${hexByte(color.b)}`;
+  return opacity < 1 ? `${rgb}${hexByte(opacity)}` : rgb;
+}

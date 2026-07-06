@@ -21,3 +21,15 @@ export function angleToGradientTransform(angleDeg: number): Transform {
     [-dy, dx, 0.5 - 0.5 * (dx - dy)],
   ];
 }
+
+/**
+ * Inverse of {@link angleToGradientTransform}: recover the CSS angle from row0
+ * `[dx, dy, …]` of the gradient transform. Since `dx = sin θ` and `dy = -cos θ`,
+ * `atan2(dx, -dy) = atan2(sin θ, cos θ) = θ`. Normalized to `[0, 360)`.
+ */
+export function gradientTransformToAngle(t: Transform): number {
+  const dx = t[0][0];
+  const dy = t[0][1];
+  const deg = (Math.atan2(dx, -dy) * 180) / Math.PI;
+  return ((deg % 360) + 360) % 360;
+}
