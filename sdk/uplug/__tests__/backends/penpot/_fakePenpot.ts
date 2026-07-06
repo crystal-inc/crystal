@@ -1,0 +1,138 @@
+import type { Fill, Penpot } from '@penpot/plugin-types';
+
+/**
+ * An in-memory subset of Penpot's `Penpot` global — enough surface for the penpot
+ * backend's op-apply / hydrate / selection paths to run end-to-end with no real
+ * Penpot and no network. Underscore-prefixed so vitest's test discovery ignores it.
+ *
+ * It is a PURE STORE: it never converts paints itself. `setFills` on the adapter
+ * assigns whatever the real `penpotConverter` produced, so the fake just holds the
+ * array — the assertions therefore verify the REAL converter, not a fake stand-in.
+ *
+ * The fake is allowed the single localized `as unknown as Penpot` on the factory
+ * return (structural, not behavioural) — the object below only implements the
+ * handful of props/methods the adapter actually touches (`x`/`y`/`resize`/
+ * `rotation`/`name`/`opacity`/`hidden`/`blocked`/`fills`/`borderRadius*`/`remove`,
+ * plus `currentPage.getShapeById`, `currentPage.children`, and `selection`).
+ */
+
+/** The mutable shape record the fake materializes — penpot-shaped, backend-writable. */
+export interface FakeShape {
+  id: string;
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  name: string;
+  opacity: number;
+  /** Penpot stores visibility INVERSE of the neutral `visible` (adapter inverts). */
+  hidden: boolean;
+  /** Penpot stores lock as `blocked` (adapter passes through). */
+  blocked: boolean;
+  fills: Fill[];
+  borderRadius: number;
+  borderRadiusTopLeft: number;
+  borderRadiusTopRight: number;
+  borderRadiusBottomRight: number;
+  borderRadiusBottomLeft: number;
+  removed: boolean;
+  resize(width: number, height: number): void;
+  remove(): void;
+}
+
+export interface FakePage {
+  children: FakeShape[];
+  getShapeById(id: string): FakeShape | null;
+}
+
+export interface FakePenpot {
+  penpot: Penpot;
+  page: FakePage;
+  /** The live `penpot.selection` array (typed as `FakeShape[]` for seeding). */
+  selection: FakeShape[];
+  /** Materialize a registered, un-parented shape of `type` (for seeding selection). */
+  makeShape(type: string): FakeShape;
+}
+
+const NAME_BY_TYPE: Record<string, string> = {
+  rectangle: 'Rectangle',
+  ellipse: 'Ellipse',
+  board: 'Board',
+  text: 'Text',
+};
+
+export function createFakePenpot(): FakePenpot {
+  const byId = new Map<string, FakeShape>();
+  const children: FakeShape[] = [];
+  const selection: FakeShape[] = [];
+  let idCounter = 0;
+
+  const make = (type: string, name: string, width: number, height: number): FakeShape => {
+    const shape: FakeShape = {
+      id: `fake-${++idCounter}`,
+      type,
+      x: 0,
+      y: 0,
+      width,
+      height,
+      rotation: 0,
+      name,
+      opacity: 1,
+      hidden: false,
+      blocked: false,
+      fills: [],
+      borderRadius: 0,
+      borderRadiusTopLeft: 0,
+      borderRadiusTopRight: 0,
+      borderRadiusBottomRight: 0,
+      borderRadiusBottomLeft: 0,
+      removed: false,
+      resize: (w, h) => {
+        shape.width = w;
+        shape.height = h;
+      },
+      remove: () => {
+        shape.removed = true;
+        const i = children.indexOf(shape);
+        if (i >= 0) children.splice(i, 1);
+        byId.delete(shape.id);
+      },
+    };
+    byId.set(shape.id, shape);
+    return shape;
+  };
+
+  // Penpot auto-places a freshly created shape on the current page, so the create
+  // factories APPEND; the seed helper (`makeShape`) registers but does NOT parent.
+  const create = (type: string, name: string, width: number, height: number): FakeShape => {
+    const shape = make(type, name, width, height);
+    children.push(shape);
+    return shape;
+  };
+
+  const page: FakePage = {
+    children,
+    getShapeById: (id) => byId.get(id) ?? null,
+  };
+
+  const penpot = {
+    createRectangle: () => create('rectangle', 'Rectangle', 100, 100),
+    createEllipse: () => create('ellipse', 'Ellipse', 100, 100),
+    createBoard: () => create('board', 'Board', 100, 100),
+    // Real penpot's createText(chars) MAY return null (e.g. empty layout); this
+    // fake always returns a shape so the happy path runs — the null case is out
+    // of scope for this in-memory store.
+    createText: (_chars: string) => create('text', 'Text', 100, 20),
+    currentPage: page,
+    selection,
+  };
+
+  return {
+    penpot: penpot as unknown as Penpot,
+    page,
+    selection,
+    makeShape: (type) => make(type, NAME_BY_TYPE[type] ?? type, 100, 100),
+  };
+}
