@@ -1,15 +1,9 @@
-import { type CornerRadius, type NodeId, type NodeKind, type Operation } from '../ir/operation';
-import type { Paint } from '../paint';
-import type { Stroke } from '../stroke';
-import { configFields } from '../capabilities/descriptor';
-import { InvalidConfigFieldError, routeSetOp } from '../ir/route';
+import { type CornerRadius, type NodeId, type NodeKind, type Operation } from '../../../ir/operation';
+import type { Paint } from '../../../paint';
+import type { Stroke } from '../../../stroke';
+import { configFields } from '../../../capabilities/descriptor';
+import { InvalidConfigFieldError, routeSetOp } from '../../../ir/route';
 import { DEFAULTS } from './defaults';
-
-// `routeSetOp` + `InvalidConfigFieldError` now live in the neutral `ir/` core so
-// the host-agnostic backend engine can reach them without importing this
-// (frontend) module. Re-exported here so existing importers keep resolving them
-// from `create/config`.
-export { InvalidConfigFieldError, routeSetOp };
 
 /** Properties every node kind accepts on create. */
 export interface BaseConfig {

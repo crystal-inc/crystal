@@ -1,5 +1,5 @@
 /// <reference types="@figma/plugin-typings" />
-import type { HostBackend } from '../../backend';
+import type { HostBackend } from '../HostBackend';
 import { createBackend } from '../engine';
 import { figmaAdapter } from './adapter';
 

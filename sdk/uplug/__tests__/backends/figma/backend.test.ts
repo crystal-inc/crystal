@@ -1,7 +1,7 @@
 /// <reference types="@figma/plugin-typings" />
 import { describe, it, expect } from 'vitest';
 import { createFigmaBackend } from '../../../src/backends/figma';
-import { createUniversal } from '../../../src/backend';
+import { createUniversal } from '../../../src/frontends/universal/universal';
 import { nodeId, type Operation } from '../../../src/ir/operation';
 import { solid, linearGradient, radialGradient } from '../../../src/paint';
 import { stroke } from '../../../src/stroke';

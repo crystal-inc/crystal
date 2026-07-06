@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { createUniversal } from '../src/backend';
-import { nodeId, type NodeSnapshot } from '../src/recorder';
+import { createUniversal } from '../src/frontends/universal/universal';
+import { nodeId, type NodeSnapshot } from '../src/frontends/universal/recorder';
 import { solid } from '../src/paint';
 import { fakeBackend } from './_fakeBackend';
 

@@ -1,14 +1,14 @@
 import { createRecorder, type Tx } from './recorder';
-import type { NodeId } from './ir/operation';
+import type { NodeId } from '../../ir/operation';
 
 export type { Tx };
 export type EditReturn = void | NodeId | readonly NodeId[] | number | string | boolean | null;
 export interface EditOpts { hydrate?: readonly NodeId[] }
 
 interface MinimalBackend {
-  hydrate(ids: readonly NodeId[]): Promise<ReadonlyMap<NodeId, import('./ir/operation').NodeSnapshot>>;
+  hydrate(ids: readonly NodeId[]): Promise<ReadonlyMap<NodeId, import('../../ir/operation').NodeSnapshot>>;
   selection(): Promise<readonly NodeId[]>;
-  commit(label: string, ops: import('./ir/operation').Operation[]): Promise<void>;
+  commit(label: string, ops: import('../../ir/operation').Operation[]): Promise<void>;
   newId(): NodeId;
 }
 

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createBackend } from '../../src/backends/engine';
 import type { HostAdapter } from '../../src/backends/HostAdapter';
-import { createUniversal } from '../../src/backend';
+import { createUniversal } from '../../src/frontends/universal/universal';
 import { nodeId } from '../../src/ir/operation';
 import { solid } from '../../src/paint';
 import type { Capabilities } from '../../src/capabilities';

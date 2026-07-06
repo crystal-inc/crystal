@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createUniversal } from '../src/backend';
+import { createUniversal } from '../src/frontends/universal/universal';
 import { solid } from '../src/paint';
 import { stroke } from '../src/stroke';
 import { fakeBackend } from './_fakeBackend';
