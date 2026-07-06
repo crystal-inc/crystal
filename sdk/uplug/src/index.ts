@@ -8,6 +8,7 @@ export * from './operation';
 export * from './create/config';
 export * from './create/defaults';
 export * from './recorder';
+export * from './shortcuts';
 export * from './backend';
 export * from './paint';
 export * from './stroke';
