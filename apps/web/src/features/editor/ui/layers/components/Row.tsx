@@ -5,8 +5,8 @@ import { useSceneActions } from '@/features/editor/core/hooks'
 import { focusNodes } from '@/features/editor/core/operations/interactive'
 import { requireGraph } from '@/features/editor/core/stores/scene'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext'
 import { renameFromSelection } from '@/features/editor/core/operations/interactive/renameFromSelection'
+import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode'
 import { useLayersContext } from '../context/LayersContext'
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { resolveChildrenIds } from '@repo/engine/scene'
@@ -189,7 +189,6 @@ function RenameInput({
   lastInteractedRowId: string | null
   onComplete: () => void
 }) {
-  const doc = useWorkspaceDoc()
   const { bindings } = useDraftEditor<string>({
     external: name,
     onCommit: (next) => {
@@ -207,14 +206,12 @@ function RenameInput({
         // Single-selection (or somehow zero) — rename only this node. We
         // skip the canonical renameSelection op here because it would
         // expand the pattern (`%n` / auto-suffix); single-row rename takes
-        // the typed value verbatim.
+        // the typed value verbatim. Routes through renameComponentNode so a
+        // renamed VARIANT keeps the set's derived axis defs fresh.
         if (lastInteractedRowId) {
-          const graph = requireGraph()
-          doc
-            .atomic('Rename layer', () => {
-              graph.updateNode(lastInteractedRowId, { name: trimmed })
-            })
-            .catch((err) => console.error('Failed to rename layer', err))
+          renameComponentNode({ nodeId: lastInteractedRowId, name: trimmed }).catch((err) =>
+            console.error('Failed to rename layer', err),
+          )
         }
       }
       onComplete()

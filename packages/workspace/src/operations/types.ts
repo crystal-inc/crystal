@@ -216,6 +216,19 @@ export interface WrapVariantInComponentSetInput {
   variantId: NodeId;
 }
 
+/**
+ * Set a single typed property value on a component instance. `defId` is a
+ * `ComponentPropertyDef.id` (for VARIANT axes, the `variant:<axisName>` key
+ * derived from the set's variant child names). For a variant def, the op also
+ * recomputes the instance's `activeVariantId` via the combo→variant resolver so
+ * the renderer swaps the snapshot.
+ */
+export interface SetInstancePropertyInput {
+  instanceId: NodeId;
+  defId: string;
+  value: string | boolean;
+}
+
 // ── Variable authoring inputs (mutate the VariableStore, not the scene) ──
 export interface CreateVariableSetInput {
   set: VariableSet;
@@ -288,6 +301,7 @@ export type Operation =
   | { kind: 'applyParagraphAttr'; input: ApplyParagraphAttrInput }
   | { kind: 'applyListKind'; input: ApplyListKindInput }
   | { kind: 'wrapVariantInComponentSet'; input: WrapVariantInComponentSetInput }
+  | { kind: 'setInstanceProperty'; input: SetInstancePropertyInput }
   | { kind: 'createVariableSet'; input: CreateVariableSetInput }
   | { kind: 'setVariable'; input: SetVariableInput }
   | { kind: 'removeVariable'; input: RemoveVariableInput }

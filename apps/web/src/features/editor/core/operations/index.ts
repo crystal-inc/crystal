@@ -20,6 +20,7 @@ import { createComponent } from './component-nodes/createComponent';
 import { addVariant } from './component-nodes/addVariant';
 import { createInstance } from './component-nodes/createInstance';
 import { detachInstance } from './component-nodes/detachInstance';
+import { setInstanceProperty } from './component-nodes/setInstanceProperty';
 import { applyVariable } from './values/applyVariable';
 import { clearVariableBinding } from './values/clearVariableBinding';
 import { convertNodeType } from './convertNodeType';
@@ -65,6 +66,7 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'addVariant': return addVariant(op.input);
     case 'createInstance': return createInstance(op.input);
     case 'detachInstance': return detachInstance(op.input);
+    case 'setInstanceProperty': return setInstanceProperty(op.input);
     case 'applyVariable': return applyVariable(op.input);
     case 'clearVariableBinding': return clearVariableBinding(op.input);
     case 'convertNodeType': return convertNodeType(op.input);
@@ -115,6 +117,7 @@ export {
   addVariant,
   createInstance,
   detachInstance,
+  setInstanceProperty,
   applyVariable,
   clearVariableBinding,
   convertNodeType,

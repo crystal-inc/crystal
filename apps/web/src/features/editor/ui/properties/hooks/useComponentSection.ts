@@ -2,9 +2,11 @@ import { useSceneStore, requireGraph, useSceneNode } from '@/features/editor/cor
 import type { BaseNode } from '@repo/engine/nodes'
 import { hasComponent } from '@repo/engine/nodes'
 import type { SceneGraphLike } from '@repo/engine/scene'
-import { getVariantsOf, isComponentSetVariant } from '@repo/engine/scene'
+import { deriveVariantAxes, getVariantsOf, isComponentSetVariant, variantValuesFor } from '@repo/engine/scene'
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant'
 import { detachInstance } from '@/features/editor/core/operations/component-nodes/detachInstance'
+import { setInstanceProperty } from '@/features/editor/core/operations/component-nodes/setInstanceProperty'
+import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode'
 
 function graphChildren(graph: SceneGraphLike, parentId: string): BaseNode[] {
   return graph.getChildIds(parentId)
@@ -14,7 +16,6 @@ function graphChildren(graph: SceneGraphLike, parentId: string): BaseNode[] {
 
 export function useComponentSection(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent)
-  const updateNode = useSceneStore((s) => s.updateNode)
 
   const node = useSceneNode(nodeId)
 
@@ -44,16 +45,51 @@ export function useComponentSection(nodeId: string) {
   if (hasComponent(node, 'instance')) {
     const setNode = graph.getNode(node.components.instance.mainComponentId)
     const activeVariantId = node.components.instance.activeVariantId
+    const values = hasComponent(node, 'componentProperties')
+      ? node.components.componentProperties.values
+      : {}
 
     const variants = setNode
       ? getVariantsOf(setNode.id, (id) => graphChildren(graph, id)).map((n) => ({ id: n.id, name: n.name }))
       : []
 
+    // VARIANT axes derived LIVE from the variant child names — the source of
+    // truth. Empty for opaque / imported sets (=-free names) → the flat variant
+    // selector fallback preserves today's behavior.
+    const axisDefs = setNode && hasComponent(setNode, 'componentSet')
+      ? deriveVariantAxes(
+          setNode.id,
+          (id) => graphChildren(graph, id),
+          setNode.components.componentSet.defaultVariantId,
+        )
+      : []
+
+    // Current per-axis value: the instance's stored value, else the active
+    // variant's own coordinate (so the dropdowns reflect the rendered variant
+    // before the user touches them), else the def default.
+    const activeVariant = activeVariantId ? graph.getNode(activeVariantId) : null
+    const activeCoords = activeVariant ? variantValuesFor(activeVariant, axisDefs) : {}
+
+    const axes = axisDefs.map((def) => {
+      const stored = values[def.id]
+      return {
+        def,
+        value:
+          (typeof stored === 'string' ? stored : undefined) ??
+          activeCoords[def.id] ??
+          String(def.defaultValue),
+        options: (def.variantOptions ?? []).map((v) => ({ value: v, label: v })),
+      }
+    })
+
     return {
       type: 'instance' as const,
       componentName: setNode?.name ?? 'Unknown',
+      axes,
       variants,
       activeVariantId,
+      setAxis: (defId: string, value: string) =>
+        setInstanceProperty({ instanceId: nodeId, defId, value }),
       switchVariant: (variantId: string) =>
         updateComponent(nodeId, 'instance', { activeVariantId: variantId }),
       detach: () => detachInstance({ instanceId: nodeId }),
@@ -70,7 +106,7 @@ export function useComponentSection(nodeId: string) {
       componentName: node.name,
       variants,
       addVariant: () => addVariant({ setId: nodeId }),
-      rename: (name: string) => updateNode(nodeId, { name }),
+      rename: (name: string) => renameComponentNode({ nodeId, name }),
     }
   }
 
@@ -82,7 +118,7 @@ export function useComponentSection(nodeId: string) {
       variantName: node.name,
       parentSetId: parentSet?.id ?? null,
       addVariant: parentSet ? () => addVariant({ setId: parentSet.id }) : null,
-      rename: (name: string) => updateNode(nodeId, { name }),
+      rename: (name: string) => renameComponentNode({ nodeId, name }),
     }
   }
 

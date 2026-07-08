@@ -13,14 +13,29 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
     return (
       <Properties.Section label={data.componentName}>
         <Properties.Stack gap="1">
-          {data.variants.length > 0 && (
-            <Select
-              aria-label="Variant"
-              value={data.activeVariantId}
-              onChange={data.switchVariant}
-              options={data.variants.map((v) => ({ value: v.id, label: v.name }))}
-              className="w-full"
-            />
+          {data.axes.length > 0 ? (
+            // Grouped per-axis dropdowns — one Select per VARIANT axis.
+            data.axes.map((axis) => (
+              <Select
+                key={axis.def.id}
+                aria-label={axis.def.name}
+                value={axis.value}
+                onChange={(value) => data.setAxis(axis.def.id, value)}
+                options={axis.options}
+                className="w-full"
+              />
+            ))
+          ) : (
+            // Opaque / imported set (no derivable axes) → flat variant selector.
+            data.variants.length > 0 && (
+              <Select
+                aria-label="Variant"
+                value={data.activeVariantId}
+                onChange={data.switchVariant}
+                options={data.variants.map((v) => ({ value: v.id, label: v.name }))}
+                className="w-full"
+              />
+            )
           )}
           <div className="flex gap-3">
             <button

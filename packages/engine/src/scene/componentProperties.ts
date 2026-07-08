@@ -1,0 +1,180 @@
+import type { BaseNode, ComponentPropertyDef } from '../nodes/types';
+import { getVariantsOf } from './componentHelpers';
+
+/**
+ * Pure helpers for the VARIANT-axis component-property model (C1).
+ *
+ * A ComponentSet's variants are named with the standard `Prop=Value` variant
+ * vocabulary shared across design tools (`"Size=Small, State=Hover"`). These
+ * functions parse those names into VARIANT axes, project a variant onto its axis
+ * coordinates, and resolve an arbitrary axis-value combination back to a concrete
+ * variant id.
+ *
+ * No CRDT, no scene mutation — every function is a pure transform over plain
+ * `BaseNode`s and the derived `ComponentPropertyDef` list, so it works equally
+ * over a live `SceneGraph` (via a `getChildren` callback) and a `BaseNode[]`
+ * snapshot (the .fig import path).
+ */
+
+/**
+ * Split a variant child name into its `{ axisName: value }` coordinates.
+ *
+ * `"Size=Small, State=Hover"` → `{ Size: 'Small', State: 'Hover' }`.
+ * A name with NO `=` (an opaque / imported name like `"Variant 1"`) → `{}`, the
+ * axis-less fallback that makes callers drop to today's flat variant list.
+ * Individual `=`-free segments are skipped; both `,` and `=` sides are trimmed.
+ */
+export function parseVariantName(name: string): Record<string, string> {
+  const axes: Record<string, string> = {};
+  for (const segment of name.split(',')) {
+    const eq = segment.indexOf('=');
+    if (eq === -1) continue;
+    const key = segment.slice(0, eq).trim();
+    const value = segment.slice(eq + 1).trim();
+    if (key.length === 0) continue;
+    axes[key] = value;
+  }
+  return axes;
+}
+
+/**
+ * Union the axis names across every variant child of a ComponentSet into an
+ * ordered `ComponentPropertyDef[]` (all `type: 'variant'`).
+ *
+ * - Axis order = first-seen across variants (child order).
+ * - `variantOptions` = the distinct values for that axis, in child order.
+ * - `defaultValue` = the default variant's value for the axis (the variant whose
+ *   id is `defaultVariantId`, else the first variant).
+ * - The def `id` is the stable `variant:<axisName>` key so refs never re-key on a
+ *   value edit — the axis name is the identity of a variant property.
+ *
+ * FALLBACK: if no variant name parses to any axis (every name is `=`-free), the
+ * set is opaque → returns `[]`, and callers fall back to the flat variant list.
+ * So imported / hand-named sets never break.
+ */
+export function deriveVariantAxes(
+  setId: string,
+  getChildren: (parentId: string) => Iterable<BaseNode>,
+  defaultVariantId?: string,
+): ComponentPropertyDef[] {
+  const variants = getVariantsOf(setId, getChildren);
+  if (variants.length === 0) return [];
+
+  const parsed = variants.map((v) => parseVariantName(v.name));
+
+  // First-seen axis order, with first-seen value order per axis.
+  const axisOrder: string[] = [];
+  const valuesByAxis = new Map<string, string[]>();
+  for (const coords of parsed) {
+    for (const [axis, value] of Object.entries(coords)) {
+      let values = valuesByAxis.get(axis);
+      if (!values) {
+        values = [];
+        valuesByAxis.set(axis, values);
+        axisOrder.push(axis);
+      }
+      if (!values.includes(value)) values.push(value);
+    }
+  }
+
+  if (axisOrder.length === 0) return []; // opaque set — every name is `=`-free.
+
+  const defaultIdx = defaultVariantId
+    ? Math.max(0, variants.findIndex((v) => v.id === defaultVariantId))
+    : 0;
+  const defaultCoords = parsed[defaultIdx] ?? {};
+
+  return axisOrder.map((axis) => {
+    const variantOptions = valuesByAxis.get(axis)!;
+    const defaultValue = defaultCoords[axis] ?? variantOptions[0] ?? '';
+    return {
+      id: `variant:${axis}`,
+      name: axis,
+      type: 'variant' as const,
+      defaultValue,
+      variantOptions,
+    };
+  });
+}
+
+/**
+ * Project a variant onto its axis coordinates keyed by def id:
+ * `{ [def.id]: value }` for every axis the variant's name carries.
+ */
+export function variantValuesFor(
+  variant: BaseNode,
+  axes: readonly ComponentPropertyDef[],
+): Record<string, string> {
+  const coords = parseVariantName(variant.name);
+  const out: Record<string, string> = {};
+  for (const def of axes) {
+    const value = coords[def.name];
+    if (value !== undefined) out[def.id] = value;
+  }
+  return out;
+}
+
+/**
+ * TOTAL combo → variant id resolver. Given the desired axis values (a partial
+ * `{ defId: value }` — missing axes fall back to the def's `defaultValue`),
+ * returns the id of the best-matching variant:
+ *
+ *  1. **Exact match** — a variant matching every axis wins.
+ *  2. **Closest match** — else the variant with the most matched axes.
+ *  3. **Deterministic tie-break** — among equal-score variants, prefer the one
+ *     agreeing with the default variant on the most axes, then the earliest in
+ *     child order.
+ *
+ * ALWAYS returns a real variant id for ANY value combination (the smart-fallback
+ * behavior). Only when there are no variants at all does it fall back to
+ * `defaultVariantId`.
+ */
+export function resolveVariantId(
+  axes: readonly ComponentPropertyDef[],
+  values: Record<string, string | boolean>,
+  variants: readonly BaseNode[],
+  defaultVariantId: string,
+): string {
+  const variantAxes = axes.filter((a) => a.type === 'variant');
+  if (variants.length === 0) return defaultVariantId;
+  if (variantAxes.length === 0) return defaultVariantId;
+
+  // Desired value per axis: the instance's value if set, else the def default.
+  const desired = new Map<string, string>();
+  for (const def of variantAxes) {
+    const v = values[def.id];
+    desired.set(def.id, typeof v === 'string' ? v : String(def.defaultValue));
+  }
+
+  const coordsOf = (variant: BaseNode) => variantValuesFor(variant, variantAxes);
+
+  const defaultVariant =
+    variants.find((v) => v.id === defaultVariantId) ?? variants[0]!;
+  const defaultCoords = coordsOf(defaultVariant);
+
+  let best = variants[0]!;
+  let bestScore = -1;
+  let bestDefaultAgreement = -1;
+
+  variants.forEach((variant) => {
+    const coords = coordsOf(variant);
+    let score = 0;
+    let defaultAgreement = 0;
+    for (const def of variantAxes) {
+      if (coords[def.id] === desired.get(def.id)) score++;
+      if (coords[def.id] === defaultCoords[def.id]) defaultAgreement++;
+    }
+    // Strictly-greater comparison keeps the earliest variant on a full tie
+    // (forEach visits in child order), so the result is deterministic.
+    if (
+      score > bestScore ||
+      (score === bestScore && defaultAgreement > bestDefaultAgreement)
+    ) {
+      best = variant;
+      bestScore = score;
+      bestDefaultAgreement = defaultAgreement;
+    }
+  });
+
+  return best.id;
+}

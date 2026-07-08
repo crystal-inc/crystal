@@ -98,6 +98,22 @@ describe('capability descriptor SSOT', () => {
     }
   });
 
+  it('node.variantProps: glaze now native (map), figma native (map), penpot degrades to its library-level model', () => {
+    // C1 gave glaze a real VARIANT-axis model (parse `Prop=Value` names → axes +
+    // a total combo→variant resolver), so the glaze cell flips degrade → map.
+    expect(supportFor('node.variantProps', 'glaze')).toBe('map');
+    // figma: instance.variantProperties (read) + setProperties (write) map 1:1.
+    expect(supportFor('node.variantProps', 'figma')).toBe('map');
+    // penpot v1.4.2 shipped a variant plugin API (Variants + LibraryVariantComponent.
+    // variantProps/setVariantProperty), so penpot#7518 is PARTIALLY addressed — but
+    // at the Variant/library granularity, not a per-instance setProperties on a
+    // Shape, so it's a lossy map → degrade (NOT the old `map`, NOT `unavailable`).
+    expect(supportFor('node.variantProps', 'penpot')).toBe('degrade');
+    const d = CAPABILITIES.find((c) => c.method === 'node.variantProps');
+    expect(d?.tier).toBe('host-specific');
+    expect(d?.op).toBeNull();
+  });
+
   it('node.solidStroke reports adapter-accurate stances: native on glaze, deferred (→ Unavailable) on figma/penpot', () => {
     // The glaze adapter maps strokes natively (strokeToHost); figma + penpot
     // adapters assertStrokesEmpty and throw Unavailable on any non-empty stroke.
