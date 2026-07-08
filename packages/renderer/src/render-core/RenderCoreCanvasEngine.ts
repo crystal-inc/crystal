@@ -28,6 +28,11 @@ import {
   type RenderCoreReadbackExports,
 } from './ReadbackChannel';
 import {
+  createRenderCoreExportChannel,
+  type RenderCoreExportExports,
+  type ExportChannel,
+} from './ExportChannel';
+import {
   setActiveTextLayoutSource,
   type TextLayoutSource,
 } from './activeTextLayoutSource';
@@ -140,6 +145,16 @@ export interface RenderCoreHandle {
    * editor/auto-resize stay on their in-thread path (a graceful degrade).
    */
   readback?: RenderCoreReadbackExports;
+  /**
+   * The render-core wasm exports the RASTER-EXPORT channel reaches (X2 →
+   * Phase-7 export layer E): `_export_node` / `_export_node_len` / `HEAPU8`. The
+   * host's `loadRenderCore` module satisfies this shape directly — the SAME
+   * object as `readback`. Optional — when omitted (an older build without the
+   * `export_node` export, a test stub, or the PixiJS fallback),
+   * `getExportChannel()` returns `null` and apps/web's export op reports "raster
+   * export unavailable" (never-silent), a graceful degrade.
+   */
+  rasterExport?: RenderCoreExportExports;
 }
 
 /**
@@ -1197,6 +1212,34 @@ export class RenderCoreCanvasEngine {
 
   public getLocalScene(): LocalScene | null {
     return this.context?.localScene ?? null;
+  }
+
+  /**
+   * The render-core RASTER-EXPORT channel (X2 → Phase-7 export layer E). Returns
+   * a stable {@link ExportChannel} over THIS engine's wasm export exports, whose
+   * `exportNode` resolves the interned node id against the LIVE delta serializer
+   * AT CALL TIME — so it stays correct across page switches (each page binds a
+   * fresh serializer with a fresh interned-id space; see `bindGraph`), and
+   * degrades to `null` after `destroy` (the serializer is cleared). A
+   * user-initiated ONE-SHOT read (an Export click), never per-frame.
+   *
+   * The host (apps/web) registers the returned channel into its module-level
+   * export seam (`setActiveExportChannel`) on init + clears it on destroy — the
+   * same lifecycle as the text-layout read-back source, but pulled from OUTSIDE
+   * because that seam lives in apps/web (the renderer can't import it). REUSES
+   * {@link createRenderCoreExportChannel} verbatim — no re-implementation.
+   *
+   * Returns `null` when the handle didn't inject the export exports (an older
+   * build / a test stub / the PixiJS fallback), so the export op degrades to
+   * "raster export unavailable" (never-silent) instead of throwing.
+   */
+  public getExportChannel(): ExportChannel | null {
+    const exports = this.core?.rasterExport;
+    if (!exports) return null;
+    // Resolve the interned id against the CURRENT serializer at call time (not
+    // captured) — a page switch swaps `this.serializer` to a fresh interned-id
+    // space, and after destroy it's null (→ undefined → the channel returns null).
+    return createRenderCoreExportChannel(exports, (id) => this.serializer?.internedId(id));
   }
 
   /** DEV-TOOLS: toggle render-core's tile-boundary debug overlay + repaint. */

@@ -10,7 +10,10 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
-import { setActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
+import {
+  setActiveExportChannel,
+  getActiveExportChannel,
+} from '@/features/editor/core/engine/activeExportChannel';
 import { runExport } from '@/features/editor/core/operations/runExport';
 import { downloadBlob } from '@/shared/utils/downloadBlob';
 import { notify } from '@repo/ui-kit/feedback/notify';
@@ -88,6 +91,58 @@ describe('runExport', () => {
     expect(data).toBe(bytes);
     expect(filename).toBe('Hero@2x.png');
     expect(mime).toBe('image/png');
+  });
+
+  it('JPG → uses the active export channel bytes and downloads a .jpg', async () => {
+    await setup();
+    const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 4, 5, 6]);
+    const exportNode = vi.fn(() => bytes);
+    setActiveExportChannel({ exportNode });
+
+    const result = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'jpg', scale: 1, suffix: '', contentsOnly: true },
+    });
+
+    expect(exportNode).toHaveBeenCalledWith('rect', { scale: 1, format: 'jpg' });
+    expect(result.ok).toBe(true);
+    expect(result.data?.bytes).toBe(bytes);
+    const [data, filename, mime] = (downloadBlob as ReturnType<typeof vi.fn>).mock.calls[0]!;
+    expect(data).toBe(bytes);
+    expect(filename).toBe('Hero.jpg');
+    expect(mime).toBe('image/jpeg');
+  });
+
+  it('a registered engine channel is readable through the seam, then cleared on teardown', async () => {
+    await setup();
+    // The render-core engine registers its channel on init (the wiring this task
+    // closes); apps/web reads it through the module-level seam.
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 7]);
+    const channel = { exportNode: vi.fn(() => bytes) };
+    setActiveExportChannel(channel);
+    expect(getActiveExportChannel()).toBe(channel);
+
+    // With the channel live, the PNG path produces a real download (loop closed).
+    const ok = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'png', scale: 1, suffix: '', contentsOnly: true },
+    });
+    expect(ok.ok).toBe(true);
+    expect(downloadBlob).toHaveBeenCalledTimes(1);
+
+    // Engine teardown clears the seam (setActiveExportChannel(null)); a later
+    // export then degrades to never-silent instead of calling a dead engine.
+    setActiveExportChannel(null);
+    expect(getActiveExportChannel()).toBeNull();
+    (downloadBlob as ReturnType<typeof vi.fn>).mockClear();
+
+    const gone = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'png', scale: 1, suffix: '', contentsOnly: true },
+    });
+    expect(gone.ok).toBe(false);
+    expect(downloadBlob).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledTimes(1);
   });
 
   it('PNG with NO channel → never-silent notify, no download, ok:false', async () => {

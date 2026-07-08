@@ -148,6 +148,15 @@ export interface RenderCoreModule {
   _text_layout_snapshot_len: (id: number) => number;
   _text_extents: (id: number) => number;
   _measure_label: (ptr: number, len: number, fontSize: number) => number;
+  // OFFSCREEN RASTER-EXPORT channel (X2 → Phase-7 export). `_export_node` renders
+  // node `id`'s subtree at `scale`× its world visual bounds, encodes it
+  // (`format` 0 = PNG, 1 = JPEG @ `quality`), stashes the bytes in a static
+  // buffer, and returns its pointer; `_export_node_len` reports that buffer's
+  // length (call AFTER — the same order contract as `_sample_pixels` / the text
+  // snapshots). A zero pointer / zero length signals "no export" (unknown id /
+  // non-positive scale / over-cap size).
+  _export_node: (id: number, scale: number, format: number, quality: number) => number;
+  _export_node_len: () => number;
 }
 
 export interface LoadedRenderCore {
@@ -159,6 +168,14 @@ export interface LoadedRenderCore {
    * under the typed name the engine's `RenderCoreHandle.readback` expects.
    */
   readback: RenderCoreModule;
+  /**
+   * The RASTER-EXPORT exports (X2 → Phase-7 export layer E) the
+   * `RenderCoreCanvasEngine` builds its `ExportChannel` from (`getExportChannel`).
+   * Identical to `module` (which satisfies `RenderCoreExportExports` via
+   * `_export_node` / `_export_node_len` / `HEAPU8`); exposed under the typed name
+   * the engine's `RenderCoreHandle.rasterExport` expects.
+   */
+  rasterExport: RenderCoreModule;
   /**
    * Copy a delta `ArrayBuffer` into the wasm heap and apply it to the Rust
    * scene mirror (bulk or incremental — the header carries the BULK flag).
@@ -465,6 +482,10 @@ export async function loadRenderCore(
     // `ReadbackChannel` from (9d.2). `module` satisfies `RenderCoreReadbackExports`
     // structurally (the `_text_*` exports + `HEAPU8` / `_malloc` / `_free`).
     readback: module,
+    // The raster-export exports the engine builds its `ExportChannel` from (X2).
+    // `module` satisfies `RenderCoreExportExports` structurally (`_export_node` /
+    // `_export_node_len` / `HEAPU8`) — same object, different typed name.
+    rasterExport: module,
     isContextLost: () => contextLost,
     teardown,
     applyDeltas: (buf: ArrayBuffer) => {
