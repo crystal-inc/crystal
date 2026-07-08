@@ -1,11 +1,19 @@
 import { useSceneStore, requireGraph, useSceneNode } from '@/features/editor/core/stores/scene'
-import type { BaseNode } from '@repo/engine/nodes'
+import type { BaseNode, ComponentPropertyDef } from '@repo/engine/nodes'
 import { hasComponent } from '@repo/engine/nodes'
 import type { SceneGraphLike } from '@repo/engine/scene'
-import { deriveVariantAxes, getVariantsOf, isComponentSetVariant, variantValuesFor } from '@repo/engine/scene'
+import {
+  deriveVariantAxes,
+  findEnclosingComponentSet,
+  getVariantsOf,
+  isComponentSetVariant,
+  resolveComponentPropertyValue,
+  variantValuesFor,
+} from '@repo/engine/scene'
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant'
 import { detachInstance } from '@/features/editor/core/operations/component-nodes/detachInstance'
 import { setInstanceProperty } from '@/features/editor/core/operations/component-nodes/setInstanceProperty'
+import { setComponentPropertyRef } from '@/features/editor/core/operations/component-nodes/setComponentPropertyRef'
 import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode'
 
 function graphChildren(graph: SceneGraphLike, parentId: string): BaseNode[] {
@@ -14,26 +22,44 @@ function graphChildren(graph: SceneGraphLike, parentId: string): BaseNode[] {
     .filter((n): n is BaseNode => !!n)
 }
 
+/** All typed property defs on a set (empty if none / not a set). */
+function defsOf(setNode: BaseNode | null): ComponentPropertyDef[] {
+  return setNode && hasComponent(setNode, 'componentPropertyDefs')
+    ? setNode.components.componentPropertyDefs.definitions
+    : []
+}
+
 export function useComponentSection(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent)
 
   const node = useSceneNode(nodeId)
 
-  // Extra signature subscription for variant list changes that happen on
-  // OTHER nodes (the set's child list, each variant's name). Returns a
-  // string so Zustand compares by value — re-renders only on real changes.
+  // Extra signature subscription for changes that happen on OTHER nodes: the
+  // set's child list, each variant's name, and the set's typed property defs
+  // (drives the instance toggles + the child apply-control, which live on the
+  // instance/child but read the SET's defs). Returns a string so Zustand
+  // compares by value — re-renders only on real changes.
   useSceneStore((s) => {
     const g = s.graph
     if (!g) return ''
     const n = g.getNode(nodeId)
     if (!n) return ''
-    const setNode = hasComponent(n, 'instance')
-      ? g.getNode(n.components.instance.mainComponentId) ?? null
-      : hasComponent(n, 'componentSet') ? n : null
+    let setNode: BaseNode | null = null
+    if (hasComponent(n, 'instance')) {
+      setNode = g.getNode(n.components.instance.mainComponentId) ?? null
+    } else if (hasComponent(n, 'componentSet')) {
+      setNode = n
+    } else {
+      // A plain child inside a component subtree → its enclosing set.
+      setNode = findEnclosingComponentSet(n, (x) => g.getParent(x.id))?.set ?? null
+    }
     if (!setNode || !hasComponent(setNode, 'children')) return ''
     const parts = [setNode.name]
     for (const v of getVariantsOf(setNode.id, (id) => graphChildren(g, id))) {
       parts.push(`${v.id}:${v.name}`)
+    }
+    for (const d of defsOf(setNode)) {
+      parts.push(`def:${d.id}:${d.name}:${d.type}:${String(d.defaultValue)}`)
     }
     return parts.join('|')
   })
@@ -82,13 +108,26 @@ export function useComponentSection(nodeId: string) {
       }
     })
 
+    // Typed BOOLEAN properties → a toggle per prop, resolved (instance value ⊕
+    // def default) via the shared engine truth.
+    const allDefs = defsOf(setNode ?? null)
+    const booleans = allDefs
+      .filter((d) => d.type === 'boolean')
+      .map((def) => ({
+        def: { id: def.id, name: def.name },
+        value: resolveComponentPropertyValue(node, def.id, allDefs) === true,
+      }))
+
     return {
       type: 'instance' as const,
       componentName: setNode?.name ?? 'Unknown',
       axes,
+      booleans,
       variants,
       activeVariantId,
       setAxis: (defId: string, value: string) =>
+        setInstanceProperty({ instanceId: nodeId, defId, value }),
+      setBoolean: (defId: string, value: boolean) =>
         setInstanceProperty({ instanceId: nodeId, defId, value }),
       switchVariant: (variantId: string) =>
         updateComponent(nodeId, 'instance', { activeVariantId: variantId }),
@@ -104,6 +143,7 @@ export function useComponentSection(nodeId: string) {
     return {
       type: 'componentSet' as const,
       componentName: node.name,
+      setId: nodeId,
       variants,
       addVariant: () => addVariant({ setId: nodeId }),
       rename: (name: string) => renameComponentNode({ nodeId, name }),
@@ -119,6 +159,27 @@ export function useComponentSection(nodeId: string) {
       parentSetId: parentSet?.id ?? null,
       addVariant: parentSet ? () => addVariant({ setId: parentSet.id }) : null,
       rename: (name: string) => renameComponentNode({ nodeId, name }),
+    }
+  }
+
+  // A plain child node inside a component subtree — offer to bind its
+  // visibility to one of the enclosing set's BOOLEAN properties (the
+  // "Apply boolean property" affordance).
+  const enclosing = findEnclosingComponentSet(node, (n) => graph.getParent(n.id))
+  if (enclosing) {
+    const booleanDefs = defsOf(enclosing.set)
+      .filter((d) => d.type === 'boolean')
+      .map((d) => ({ id: d.id, name: d.name }))
+    const visibleRef = hasComponent(node, 'componentPropertyRefs')
+      ? node.components.componentPropertyRefs.visible ?? null
+      : null
+
+    return {
+      type: 'child' as const,
+      booleanDefs,
+      visibleRef,
+      bindVisible: (defId: string | null) =>
+        setComponentPropertyRef({ nodeId, field: 'visible', defId }),
     }
   }
 

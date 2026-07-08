@@ -114,6 +114,19 @@ describe('capability descriptor SSOT', () => {
     expect(d?.op).toBeNull();
   });
 
+  it('node.componentProperties: typed props map on figma/glaze, unavailable on penpot (penpot#7518)', () => {
+    // Distinct from node.variantProps — the typed BOOLEAN/TEXT/INSTANCE_SWAP model.
+    // figma componentPropertyDefinitions + setProperties map 1:1; glaze has the
+    // native typed carriers (BOOLEAN authorable + resolved end-to-end via CP-C);
+    // penpot's plugin surface has no typed component-property model → unavailable.
+    expect(supportFor('node.componentProperties', 'figma')).toBe('map');
+    expect(supportFor('node.componentProperties', 'glaze')).toBe('map');
+    expect(supportFor('node.componentProperties', 'penpot')).toBe('unavailable');
+    const d = CAPABILITIES.find((c) => c.method === 'node.componentProperties');
+    expect(d?.tier).toBe('host-specific');
+    expect(d?.op).toBeNull();
+  });
+
   it('node.solidStroke reports adapter-accurate stances: native on glaze, deferred (→ Unavailable) on figma/penpot', () => {
     // The glaze adapter maps strokes natively (strokeToHost); figma + penpot
     // adapters assertStrokesEmpty and throw Unavailable on any non-empty stroke.

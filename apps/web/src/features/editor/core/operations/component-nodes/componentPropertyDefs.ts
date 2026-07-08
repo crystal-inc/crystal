@@ -1,0 +1,176 @@
+import type {
+  OperationResult,
+  AddComponentPropertyInput,
+  EditComponentPropertyInput,
+  DeleteComponentPropertyInput,
+} from '@repo/workspace/operations';
+import type { ComponentPropertyDef, ComponentPropertyRefsComponent } from '@repo/engine/nodes';
+import { hasComponent } from '@repo/engine/nodes';
+import { generateId } from '@repo/shared';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+
+const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
+
+function readDefs(setId: string): ComponentPropertyDef[] {
+  const set = requireGraph().getNode(setId);
+  return set && hasComponent(set, 'componentPropertyDefs')
+    ? set.components.componentPropertyDefs.definitions
+    : [];
+}
+
+// ── add ──────────────────────────────────────────────────────────────────
+
+/**
+ * Internal logic for addComponentProperty — pure work, no atomic boundary.
+ * Use `addComponentProperty` (without underscore) from external callers.
+ */
+async function _addComponentProperty(
+  input: AddComponentPropertyInput,
+): Promise<OperationResult<{ defId: string }>> {
+  try {
+    const scene = useSceneStore.getState();
+    const graph = requireGraph();
+    const set = graph.getNode(input.setId);
+    if (!set || !hasComponent(set, 'componentSet')) {
+      return { ok: false, error: { code: 'not-component-set', message: 'node is not a component set' } };
+    }
+    if (input.type === 'variant') {
+      // VARIANT axes are derived from variant child names, never authored here.
+      return { ok: false, error: { code: 'variant-not-authorable', message: 'variant axes are derived from variant names' } };
+    }
+
+    // Stable generated id — a rename edits `name` only, refs never re-key.
+    const def: ComponentPropertyDef = {
+      id: generateId(),
+      name: input.name,
+      type: input.type,
+      defaultValue: input.defaultValue,
+    };
+
+    const definitions = [...readDefs(input.setId), def];
+    scene.updateComponent(input.setId, 'componentPropertyDefs', { definitions });
+
+    return { ok: true, data: { defId: def.id } };
+  } catch (e) {
+    return {
+      ok: false,
+      error: { code: 'add-component-property-failed', message: e instanceof Error ? e.message : String(e) },
+    };
+  }
+}
+
+export async function addComponentProperty(
+  input: AddComponentPropertyInput,
+): Promise<OperationResult<{ defId: string }>> {
+  const doc = getCurrentDoc();
+  if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+  return doc.atomic('Add component property', () => _addComponentProperty(input));
+}
+
+// ── edit ─────────────────────────────────────────────────────────────────
+
+async function _editComponentProperty(input: EditComponentPropertyInput): Promise<OperationResult> {
+  try {
+    const scene = useSceneStore.getState();
+    const defs = readDefs(input.setId);
+    const idx = defs.findIndex((d) => d.id === input.defId);
+    if (idx === -1) {
+      return { ok: false, error: { code: 'def-not-found', message: 'component property not found' } };
+    }
+    const next = defs.map((d) =>
+      d.id === input.defId
+        ? {
+            ...d,
+            ...(input.patch.name !== undefined ? { name: input.patch.name } : {}),
+            ...(input.patch.defaultValue !== undefined ? { defaultValue: input.patch.defaultValue } : {}),
+          }
+        : d,
+    );
+    scene.updateComponent(input.setId, 'componentPropertyDefs', { definitions: next });
+    return { ok: true };
+  } catch (e) {
+    return {
+      ok: false,
+      error: { code: 'edit-component-property-failed', message: e instanceof Error ? e.message : String(e) },
+    };
+  }
+}
+
+export async function editComponentProperty(input: EditComponentPropertyInput): Promise<OperationResult> {
+  const doc = getCurrentDoc();
+  if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+  return doc.atomic('Edit component property', () => _editComponentProperty(input));
+}
+
+// ── delete (cascades) ──────────────────────────────────────────────────────
+
+async function _deleteComponentProperty(input: DeleteComponentPropertyInput): Promise<OperationResult> {
+  try {
+    const scene = useSceneStore.getState();
+    const graph = requireGraph();
+    const set = graph.getNode(input.setId);
+    if (!set || !hasComponent(set, 'componentSet')) {
+      return { ok: false, error: { code: 'not-component-set', message: 'node is not a component set' } };
+    }
+
+    // 1. Drop the def from the set's blob.
+    const remainingDefs = readDefs(input.setId).filter((d) => d.id !== input.defId);
+    if (remainingDefs.length > 0) {
+      scene.updateComponent(input.setId, 'componentPropertyDefs', { definitions: remainingDefs });
+    } else if (hasComponent(set, 'componentPropertyDefs')) {
+      scene.removeComponent(input.setId, 'componentPropertyDefs');
+    }
+
+    // 2. CASCADE — strip the ref from every child in the set's subtree that
+    //    points at this def (never leave a dangling ref). Preserve any other
+    //    ref field on the same node.
+    for (const desc of graph.getDescendants(input.setId)) {
+      if (!hasComponent(desc, 'componentPropertyRefs')) continue;
+      const refs = desc.components.componentPropertyRefs;
+      const kept: ComponentPropertyRefsComponent = {};
+      let touched = false;
+      for (const field of REF_FIELDS) {
+        const v = refs[field];
+        if (v === undefined) continue;
+        if (v === input.defId) { touched = true; continue; }
+        kept[field] = v;
+      }
+      if (!touched) continue;
+      scene.removeComponent(desc.id, 'componentPropertyRefs');
+      if (Object.keys(kept).length > 0) {
+        scene.updateComponent(desc.id, 'componentPropertyRefs', kept);
+      }
+    }
+
+    // 3. CASCADE — strip the value from every instance of this set (never leave
+    //    a dangling value). The nested Y.Map has no single-key delete, so
+    //    clear-and-rewrite the remaining values.
+    for (const node of graph.getAllNodes().values()) {
+      if (!hasComponent(node, 'instance')) continue;
+      if (node.components.instance.mainComponentId !== input.setId) continue;
+      if (!hasComponent(node, 'componentProperties')) continue;
+      const values = node.components.componentProperties.values;
+      if (!Object.prototype.hasOwnProperty.call(values, input.defId)) continue;
+      const kept = { ...values };
+      delete kept[input.defId];
+      scene.removeComponent(node.id, 'componentProperties');
+      if (Object.keys(kept).length > 0) {
+        scene.updateComponent(node.id, 'componentProperties', { values: kept });
+      }
+    }
+
+    return { ok: true };
+  } catch (e) {
+    return {
+      ok: false,
+      error: { code: 'delete-component-property-failed', message: e instanceof Error ? e.message : String(e) },
+    };
+  }
+}
+
+export async function deleteComponentProperty(input: DeleteComponentPropertyInput): Promise<OperationResult> {
+  const doc = getCurrentDoc();
+  if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+  return doc.atomic('Delete component property', () => _deleteComponentProperty(input));
+}

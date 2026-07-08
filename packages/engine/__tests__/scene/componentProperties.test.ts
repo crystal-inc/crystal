@@ -5,6 +5,8 @@ import {
   deriveVariantAxes,
   variantValuesFor,
   resolveVariantId,
+  resolveComponentPropertyValue,
+  isChildVisibleInInstance,
 } from '../../src/scene/componentProperties';
 
 function variant(id: string, name: string): BaseNode {
@@ -146,5 +148,91 @@ describe('resolveVariantId', () => {
       'v1',
     );
     expect(id).toBe('v2');
+  });
+});
+
+// ── CP-C: typed-property resolution + child visibility ──────────────────────
+
+const BOOL_DEFS: ComponentPropertyDef[] = [
+  { id: 'b1', name: 'Show icon', type: 'boolean', defaultValue: true },
+  { id: 'b2', name: 'Show label', type: 'boolean', defaultValue: false },
+];
+
+function instanceNode(values?: Record<string, string | boolean>): BaseNode {
+  return {
+    id: 'inst',
+    type: 'frame',
+    name: 'Instance',
+    parentId: null,
+    components: {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      instance: { mainComponentId: 'set', activeVariantId: 'v1' },
+      ...(values ? { componentProperties: { values } } : {}),
+    },
+  };
+}
+
+function childNode(
+  opts: { visibleRef?: string; ownVisible?: boolean } = {},
+): BaseNode {
+  return {
+    id: 'child',
+    type: 'rect',
+    name: 'Icon',
+    parentId: 'v1',
+    components: {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      appearance: { opacity: 1, visible: opts.ownVisible ?? true, locked: false, blendMode: 'normal' },
+      ...(opts.visibleRef ? { componentPropertyRefs: { visible: opts.visibleRef } } : {}),
+    },
+  };
+}
+
+describe('resolveComponentPropertyValue', () => {
+  it("returns the instance's stored value when present", () => {
+    const inst = instanceNode({ b1: false });
+    expect(resolveComponentPropertyValue(inst, 'b1', BOOL_DEFS)).toBe(false);
+  });
+
+  it('falls back to the def default when the instance has no stored value', () => {
+    expect(resolveComponentPropertyValue(instanceNode(), 'b1', BOOL_DEFS)).toBe(true);
+    expect(resolveComponentPropertyValue(instanceNode({}), 'b2', BOOL_DEFS)).toBe(false);
+  });
+
+  it("a stored `false` wins over the def's `true` default (own-value precedence)", () => {
+    expect(resolveComponentPropertyValue(instanceNode({ b1: false }), 'b1', BOOL_DEFS)).toBe(false);
+  });
+
+  it('returns undefined for an unknown def (dangling ref)', () => {
+    expect(resolveComponentPropertyValue(instanceNode(), 'missing', BOOL_DEFS)).toBeUndefined();
+  });
+});
+
+describe('isChildVisibleInInstance', () => {
+  it('no ref → the child’s own appearance.visible (passthrough)', () => {
+    expect(isChildVisibleInInstance(childNode({ ownVisible: true }), instanceNode(), BOOL_DEFS)).toBe(true);
+    expect(isChildVisibleInInstance(childNode({ ownVisible: false }), instanceNode(), BOOL_DEFS)).toBe(false);
+  });
+
+  it('bound ref resolving false → hidden, regardless of own visible', () => {
+    const child = childNode({ visibleRef: 'b1', ownVisible: true });
+    expect(isChildVisibleInInstance(child, instanceNode({ b1: false }), BOOL_DEFS)).toBe(false);
+  });
+
+  it('bound ref resolving true → shown, regardless of own visible', () => {
+    const child = childNode({ visibleRef: 'b1', ownVisible: false });
+    expect(isChildVisibleInInstance(child, instanceNode({ b1: true }), BOOL_DEFS)).toBe(true);
+  });
+
+  it('bound ref with no instance value → the def default drives it', () => {
+    // b1 default = true → shown; b2 default = false → hidden.
+    expect(isChildVisibleInInstance(childNode({ visibleRef: 'b1' }), instanceNode(), BOOL_DEFS)).toBe(true);
+    expect(isChildVisibleInInstance(childNode({ visibleRef: 'b2' }), instanceNode(), BOOL_DEFS)).toBe(false);
+  });
+
+  it('dangling ref (def missing) → falls back to own visible', () => {
+    const child = childNode({ visibleRef: 'gone', ownVisible: false });
+    expect(isChildVisibleInInstance(child, instanceNode(), BOOL_DEFS)).toBe(false);
   });
 });
