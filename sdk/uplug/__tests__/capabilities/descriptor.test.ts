@@ -53,6 +53,16 @@ describe('capability descriptor SSOT', () => {
     expect(d?.op).toBeNull();
   });
 
+  it('runtime.ui (R4) maps on all three hosts and is an extended (not core) runtime row', () => {
+    // The iframe UI host + postMessage bridge. The neutral capability maps on all
+    // three, but the plugin-facing envelopes diverge (figma { pluginMessage } wrap
+    // both ways vs penpot pass-through), so it's `extended`, not lossless-common core.
+    for (const h of HOST_IDS) expect(supportFor('runtime.ui', h)).toBe('map');
+    const d = CAPABILITIES.find((c) => c.method === 'runtime.ui');
+    expect(d?.tier).toBe('extended');
+    expect(d?.op).toBeNull();
+  });
+
   it('node.solidStroke reports adapter-accurate stances: native on glaze, deferred (→ Unavailable) on figma/penpot', () => {
     // The glaze adapter maps strokes natively (strokeToHost); figma + penpot
     // adapters assertStrokesEmpty and throw Unavailable on any non-empty stroke.

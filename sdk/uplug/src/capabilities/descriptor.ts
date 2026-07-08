@@ -85,6 +85,10 @@ export const CAPABILITIES: readonly CapabilityDescriptor[] = [
   //     intersection glaze can serve maps on all three hosts; the full host kind
   //     sets diverge (see note), so this is `extended`, not lossless-common core. ---
   { method: 'runtime.events',    tier: 'extended', configField: null,       op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'on/off event pump. Neutral kinds = selectionchange (←selectionChanged) + pagechange (←pageChanged) + documentchange (←nodeAdded/Changed/Removed merged). figma currentpagechange→pagechange; penpot lacks documentchange, and themechange/run/close have no surface backing → Unimplemented' },
+  // --- Runtime UI host (R4) — iframe UI panel + postMessage bridge (no write op).
+  //     The neutral PluginUI speaks UNWRAPPED payloads; each façade owns its envelope,
+  //     so the plugin-facing shapes diverge (see note) → extended, not core. ---
+  { method: 'runtime.ui',        tier: 'extended', configField: null,       op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'iframe UI host + postMessage bridge. figma showUI(inline html) wraps/unwraps the { pluginMessage } envelope in BOTH directions; penpot ui.open(url) + sendMessage/onMessage pass through (no wrapper); glaze hosts the sandboxed panel iframe. Neutral PluginUI = unwrapped payloads, each façade owns its envelope' },
   { method: 'node.strokeDash',   tier: 'extended', configField: null,       op: null,          async: false, hosts: M({ figma: 'map', glaze: 'degrade', penpot: 'degrade' }), note: 'figma number[] vs penpot enum; glaze none' },
   { method: 'node.group',        tier: 'extended', configField: null,       op: null,          async: false, hosts: M({ figma: 'map', glaze: 'degrade', penpot: 'map' }), note: 'glaze has no group primitive -> frame' },
 

@@ -9,7 +9,6 @@ import type { EventsHub, NeutralEventCallback, NeutralEventKind } from '../../ru
 import type { SessionActionRunner } from '../../session/action';
 import type {
   PluginRuntime,
-  PluginUI,
   PluginUIShowOptions,
   PluginClientStorage,
   PluginViewport,
@@ -225,6 +224,118 @@ export function runFigmaPluginRich<R>(
 /** Options figma's `showUI` accepts (the neutral `kind` is supplied by the façade). */
 export type FigmaShowUIOptions = Omit<PluginUIShowOptions, 'kind'>;
 
+/** Figma's per-incoming-message props (`figma.ui.onmessage = (msg, props) => …`). */
+export interface FigmaOnMessageProperties {
+  origin: string;
+}
+
+/** A figma UI message listener — the inner (already-unwrapped) payload + its props. */
+export type FigmaMessageEventHandler = (pluginMessage: unknown, props: FigmaOnMessageProperties) => void;
+
+/** Options figma's `ui.postMessage` accepts (only `origin`; the neutral bridge ignores it). */
+export interface FigmaUIPostMessageOptions {
+  origin?: string;
+}
+
+/**
+ * The `figma.ui` surface a SESSION plugin drives — figma's `UIAPI` message slice:
+ * `postMessage` (main→UI), the settable `onmessage` plus `on` / `once` / `off`
+ * (`'message'` only, UI→main), and `resize` / `close`. The neutral {@link PluginUI}
+ * speaks UNWRAPPED payloads; this façade owns figma's `{ pluginMessage }` envelope.
+ */
+export interface FigmaUiLike {
+  postMessage(pluginMessage: unknown, options?: FigmaUIPostMessageOptions): void;
+  onmessage: FigmaMessageEventHandler | undefined;
+  on(type: 'message', callback: FigmaMessageEventHandler): void;
+  once(type: 'message', callback: FigmaMessageEventHandler): void;
+  off(type: 'message', callback: FigmaMessageEventHandler): void;
+  resize(width: number, height: number): void;
+  close(): void;
+}
+
+/**
+ * The neutral bridge delivers the RAW iframe payload. A real figma plugin UI posts
+ * `parent.postMessage({ pluginMessage: msg }, '*')`, so that raw payload is the
+ * `{ pluginMessage }` envelope — unwrap the inner `msg` for the plugin's handler.
+ * Defensively passes an already-unwrapped payload straight through.
+ */
+function unwrapPluginMessage(raw: unknown): unknown {
+  if (raw !== null && typeof raw === 'object' && 'pluginMessage' in raw) {
+    return (raw as { pluginMessage: unknown }).pluginMessage;
+  }
+  return raw;
+}
+
+/** Origin reported to `onmessage`'s props; the neutral seam carries no per-message origin. */
+const FIGMA_UI_MESSAGE_ORIGIN = '*';
+
+/**
+ * Build the `figma.ui` façade over the neutral {@link PluginRuntime}['ui']. Owns
+ * figma's `{ pluginMessage }` envelope in BOTH directions:
+ *  - `postMessage(msg)` → `runtime.ui.postMessage({ pluginMessage: msg })` (WRAP,
+ *    so the iframe reads `event.data.pluginMessage`);
+ *  - a raw inbound payload is UNWRAPPED to its `.pluginMessage` before every
+ *    `onmessage` / `on('message')` handler (since the iframe posts a
+ *    `{ pluginMessage }` envelope over the neutral bridge).
+ *
+ * A SINGLE `runtime.ui.onMessage` dispatcher is registered lazily (on the first
+ * handler) and fans out to the settable `onmessage` plus the `on('message')`
+ * listener set, so multiple listeners share one neutral subscription. `on` / `off`
+ * accept only `'message'` — any other type throws `Unimplemented('figma.ui.on:<type>')`.
+ * Wrapped in `makeStrictProxy`, so an unmapped `figma.ui.<x>` throws at access.
+ */
+function figmaUiFacade(runtime: PluginRuntime): FigmaUiLike {
+  let onmessageHandler: FigmaMessageEventHandler | undefined;
+  const listeners = new Set<FigmaMessageEventHandler>();
+  let subscribed = false;
+
+  const ensureSubscribed = (): void => {
+    if (subscribed) return;
+    subscribed = true;
+    runtime.ui.onMessage((raw) => {
+      const pluginMessage = unwrapPluginMessage(raw);
+      const props: FigmaOnMessageProperties = { origin: FIGMA_UI_MESSAGE_ORIGIN };
+      onmessageHandler?.(pluginMessage, props);
+      for (const l of [...listeners]) l(pluginMessage, props);
+    });
+  };
+
+  const on = (type: string, callback: FigmaMessageEventHandler): void => {
+    if (type !== 'message') throw new Unimplemented(`figma.ui.on:${type}`, 'figma');
+    listeners.add(callback);
+    ensureSubscribed();
+  };
+  const off = (type: string, callback: FigmaMessageEventHandler): void => {
+    if (type !== 'message') throw new Unimplemented(`figma.ui.off:${type}`, 'figma');
+    listeners.delete(callback);
+  };
+  const once = (type: string, callback: FigmaMessageEventHandler): void => {
+    const wrapped: FigmaMessageEventHandler = (msg, props) => {
+      off('message', wrapped);
+      callback(msg, props);
+    };
+    on(type, wrapped);
+  };
+
+  const impl: FigmaUiLike = {
+    postMessage: (pluginMessage) => runtime.ui.postMessage({ pluginMessage }),
+    get onmessage() {
+      return onmessageHandler;
+    },
+    set onmessage(cb: FigmaMessageEventHandler | undefined) {
+      onmessageHandler = cb;
+      if (cb) ensureSubscribed();
+    },
+    on,
+    once,
+    off,
+    resize: (width, height) => runtime.ui.resize(width, height),
+    close: () => runtime.ui.close(),
+  };
+
+  return makeStrictProxy(impl, 'figma', 'figma.ui');
+}
+
 /**
  * The long-lived figma global a SESSION plugin's `main` receives. The scene ops
  * mirror {@link FigmaLike} (they delegate to whatever action is live); the rest is
@@ -244,7 +355,7 @@ export interface FigmaSessionLike {
   once(type: FigmaEventType, callback: FigmaEventCallback): void;
   off(type: FigmaEventType, callback: FigmaEventCallback): void;
   showUI(source: string, opts?: FigmaShowUIOptions): void;
-  readonly ui: PluginUI;
+  readonly ui: FigmaUiLike;
   readonly clientStorage: PluginClientStorage;
   notify(message: string, opts?: NotifyOptions): NotifyHandle;
   readonly viewport: PluginViewport;
@@ -280,6 +391,10 @@ export function figmaSessionFacade(
     void actionRunner.run(`plugin: ${type}`, () => fire());
   });
 
+  // Built ONCE — the ui façade holds the message-dispatch state (subscribed flag,
+  // listener set, current onmessage), so `figma.ui` must be a STABLE reference.
+  const ui = figmaUiFacade(runtime);
+
   const impl: FigmaSessionLike = {
     createRectangle: () => actionRunner.current().createRectangle(),
     createEllipse: () => actionRunner.current().createEllipse(),
@@ -292,9 +407,7 @@ export function figmaSessionFacade(
     },
     ...events,
     showUI: (source, opts) => runtime.ui.show(source, { kind: 'html', ...opts }),
-    get ui() {
-      return runtime.ui;
-    },
+    ui,
     get clientStorage() {
       return runtime.storage;
     },
