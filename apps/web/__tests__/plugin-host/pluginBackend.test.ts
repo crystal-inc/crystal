@@ -142,7 +142,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     expect([...graph.getAllNodes().values()].filter((n) => n.type === 'rect')).toHaveLength(1);
   });
 
-  it('with R5 ports stubbed, figma.clientStorage.getAsync throws Unimplemented (never-silent)', async () => {
+  it('without a pluginId, figma.clientStorage.getAsync throws Unimplemented (no identity → no scoped storage)', async () => {
     let figma: FigmaSessionLike | undefined;
     await openPlugin(
       {

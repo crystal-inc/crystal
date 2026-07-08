@@ -95,7 +95,7 @@ export function PluginPanelProvider({ children }: { children: ReactNode }) {
       abortRef.current = ac;
       setOpenPlugin(entry.id);
       const surface = createWorkspaceSurface(doc, presenceProvider, ac.signal);
-      openPlugin(entry.module, entry.host, surface, { signal: ac.signal })
+      openPlugin(entry.module, entry.host, surface, { signal: ac.signal, pluginId: entry.id, doc })
         .then((session) => {
           // A close/replace that raced the async open wins — drop this session.
           if (ac.signal.aborted) {
