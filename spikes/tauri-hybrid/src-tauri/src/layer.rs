@@ -53,6 +53,54 @@ pub fn install_canvas_layer(
     (SendLayer(layer.clone()), SendLayer(layer))
 }
 
+/// iOS variant: inject the metal layer as sublayer 0 of the webview's root
+/// UIView layer, and force the webview subviews transparent so it shows through.
+#[cfg(target_os = "ios")]
+pub fn install_canvas_layer(
+    window: &tauri::WebviewWindow,
+    initial_drawable: (f64, f64),
+) -> (SendLayer, SendLayer) {
+    use objc2_ui_kit::UIView;
+
+    let layer = make_metal_layer(initial_drawable);
+
+    let view_ptr = match window.window_handle().unwrap().as_raw() {
+        RawWindowHandle::UiKit(h) => h.ui_view.as_ptr() as *mut UIView,
+        _ => panic!("expected a UiKit window handle"),
+    };
+    let view = unsafe { view_ptr.as_ref().unwrap() };
+    // UIView always has a backing layer (unlike NSView, no setWantsLayer needed).
+    let root: Retained<CALayer> = view.layer();
+
+    // Fill the whole view initially; set_canvas_rect narrows it to the hole.
+    let bounds = root.bounds();
+    layer.setFrame(bounds);
+    layer.setContentsScale(view.contentScaleFactor());
+
+    root.insertSublayer_atIndex(&layer, 0);
+
+    // The webview must be see-through for the sublayer to show. The Tauri
+    // `transparent` window option may not reach the iOS webview — force it,
+    // one level deep into the WKWebView's internal scroll view too.
+    make_webview_transparent(view);
+
+    (SendLayer(layer.clone()), SendLayer(layer))
+}
+
+/// Recursively clear opacity/background so the injected metal layer shows
+/// through the WKWebView (and its internal WKScrollView) on iOS.
+#[cfg(target_os = "ios")]
+fn make_webview_transparent(view: &objc2_ui_kit::UIView) {
+    for sub in view.subviews().iter() {
+        sub.setOpaque(false);
+        sub.setBackgroundColor(None);
+        for inner in sub.subviews().iter() {
+            inner.setOpaque(false);
+            inner.setBackgroundColor(None);
+        }
+    }
+}
+
 /// Update the layer frame (points) — call on the MAIN thread only.
 pub fn set_layer_frame(layer: &CAMetalLayer, x: f64, y: f64, w: f64, h: f64) {
     layer.setFrame(CGRect::new(CGPoint::new(x, y), CGSize::new(w, h)));

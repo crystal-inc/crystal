@@ -55,14 +55,22 @@ fn set_canvas_rect(
         let state = handle.state::<SpikeState>();
         let guard = state.main_layer.lock().unwrap();
         if let Some(layer) = guard.as_ref() {
-            // CALayer origin is bottom-left on macOS when the parent view is
-            // not flipped; convert from the CSS top-left rect.
-            let parent_h = layer
-                .0
-                .superlayer()
-                .map(|s| s.bounds().size.height)
-                .unwrap_or(h);
-            crate::layer::set_layer_frame(&layer.0, x, parent_h - y - h, w, h);
+            // macOS: the content view's CALayer is bottom-left origin (the view
+            // is not flipped), so convert from the CSS top-left rect.
+            #[cfg(target_os = "macos")]
+            {
+                let parent_h = layer
+                    .0
+                    .superlayer()
+                    .map(|s| s.bounds().size.height)
+                    .unwrap_or(h);
+                crate::layer::set_layer_frame(&layer.0, x, parent_h - y - h, w, h);
+            }
+            // iOS: UIKit layer geometry is top-left origin — pass y straight through.
+            #[cfg(target_os = "ios")]
+            {
+                crate::layer::set_layer_frame(&layer.0, x, y, w, h);
+            }
         }
     });
 }
