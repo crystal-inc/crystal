@@ -68,6 +68,11 @@ pub fn skia_blend(mode: BlendMode) -> skia_safe::BlendMode {
         BlendMode::Saturation => Sk::Saturation,
         BlendMode::Color => Sk::Color,
         BlendMode::Luminosity => Sk::Luminosity,
+        // Additive compositing: Skia's native `Plus` clamps src+dst per channel
+        // — exactly "Plus lighter" / Figma's LINEAR_DODGE. (Its darkening twin,
+        // linear-burn, has no native Skia mode and is deferred to a custom SkSL
+        // blender — roadmap P6.)
+        BlendMode::LinearDodge => Sk::Plus,
     }
 }
 
@@ -714,7 +719,7 @@ mod tests {
     }
 
     #[test]
-    fn skia_blend_maps_all_fifteen_paintable_modes() {
+    fn skia_blend_maps_all_seventeen_paintable_modes() {
         use skia_safe::BlendMode as Sk;
         let pairs = [
             (BlendMode::Normal, Sk::SrcOver),
@@ -733,6 +738,7 @@ mod tests {
             (BlendMode::Saturation, Sk::Saturation),
             (BlendMode::Color, Sk::Color),
             (BlendMode::Luminosity, Sk::Luminosity),
+            (BlendMode::LinearDodge, Sk::Plus),
         ];
         for (ours, theirs) in pairs {
             assert_eq!(skia_blend(ours), theirs, "{ours:?}");

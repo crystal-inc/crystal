@@ -723,8 +723,8 @@ pub fn draw_text_truncate(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::text::{layout_text, paint_text, paint_text_shadows, TextStroke};
     use crate::scene::paint_data::{
-        Effect, EffectKind, LetterSpacingUnit, LineHeightUnit, ListStyle, StrokePosition, TextAlign,
-        TextCase, TextDecoration,
+        BlendMode, Effect, EffectKind, LetterSpacingUnit, LineHeightUnit, ListStyle, StrokePosition,
+        TextAlign, TextCase, TextDecoration,
     };
     use crate::text::doc::{TextData, TextParagraph, TextSpan};
     use crate::text::fonts::FontStore;
@@ -778,6 +778,7 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // A node-level drop shadow on the text node — soft, offset down-right.
     let shadow = Effect {
         kind: EffectKind::DropShadow,
+        blend_mode: BlendMode::Normal,
         visible: true,
         rgba: 0x000000B0, // semi-transparent black
         offset: (6.0, 6.0),
@@ -2053,6 +2054,7 @@ pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
         }],
         effects: vec![Effect {
             kind: EffectKind::BackgroundBlur,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0,
             offset: (0.0, 0.0),

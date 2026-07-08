@@ -63,6 +63,7 @@ export const BLEND_MODES = {
   saturation: 14,
   color: 15,
   luminosity: 16,
+  'linear-dodge': 17,
 } as const;
 
 // UPSERT v2 sectionMask bits — which variable sections follow the CORE block.

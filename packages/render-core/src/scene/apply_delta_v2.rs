@@ -355,8 +355,8 @@ fn parse_strokes(c: &mut Cursor) -> Result<Vec<Stroke>, DeltaError> {
     Ok(strokes)
 }
 
-/// EFFECT (24 B): type u8 + visible u8 + pad u16 + rgba u32 + offsetX f32 +
-/// offsetY f32 + radius f32 + spread f32.
+/// EFFECT (24 B): type u8 + visible u8 + blendMode u8 + pad u8 + rgba u32 +
+/// offsetX f32 + offsetY f32 + radius f32 + spread f32.
 fn parse_effects(c: &mut Cursor) -> Result<Vec<Effect>, DeltaError> {
     let count = c.u16()? as usize;
     let mut effects = Vec::with_capacity(count.min(c.remaining() / 24));
@@ -364,10 +364,12 @@ fn parse_effects(c: &mut Cursor) -> Result<Vec<Effect>, DeltaError> {
         let kind_byte = c.u8()?;
         let kind = EffectKind::from_byte(kind_byte).ok_or(DeltaError::UnknownKind(kind_byte))?;
         let visible = c.u8()? != 0;
-        c.skip(2)?; // pad
+        let blend = blend_mode(c.u8()?)?;
+        c.skip(1)?; // pad
         effects.push(Effect {
             kind,
             visible,
+            blend_mode: blend,
             rgba: c.u32()?,
             offset: (c.f32()?, c.f32()?),
             radius: c.f32()?,
@@ -839,7 +841,8 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
 mod tests {
     use super::*;
     use crate::delta::generated_layout_v2::{
-        ARROWHEAD_ARROW, ARROWHEAD_NONE, BLEND_MULTIPLY, BLEND_NORMAL, DELTA_MAGIC_BYTES,
+        ARROWHEAD_ARROW, ARROWHEAD_NONE, BLEND_LINEAR_DODGE, BLEND_MULTIPLY, BLEND_NORMAL,
+        DELTA_MAGIC_BYTES,
         EFFECT_DROP_SHADOW, FILL_RULE_EVENODD, IMAGE_FIT_COVER, KIND_ELLIPSE, KIND_FRAME,
         KIND_IMAGE, KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT, STROKE_POSITION_INSIDE,
         VERTEX_MIRRORED, VERTEX_STRAIGHT,
@@ -1005,13 +1008,21 @@ mod tests {
         b
     }
 
-    /// A whole EFFECTS section with one drop shadow.
-    fn effects_section_one_shadow(rgba: u32, ox: f32, oy: f32, radius: f32, spread: f32) -> Vec<u8> {
+    /// A whole EFFECTS section with one drop shadow carrying `blend`.
+    fn effects_section_one_shadow(
+        rgba: u32,
+        ox: f32,
+        oy: f32,
+        radius: f32,
+        spread: f32,
+        blend: u8,
+    ) -> Vec<u8> {
         let mut b = Vec::new();
         b.extend_from_slice(&1u16.to_le_bytes());
         b.push(EFFECT_DROP_SHADOW);
         b.push(1); // visible
-        b.extend_from_slice(&[0u8; 2]); // pad
+        b.push(blend); // blendMode @2
+        b.push(0); // pad @3
         b.extend_from_slice(&rgba.to_le_bytes());
         b.extend_from_slice(&ox.to_le_bytes());
         b.extend_from_slice(&oy.to_le_bytes());
@@ -1345,7 +1356,14 @@ mod tests {
             0x336699FF,
         )]));
         sections.extend_from_slice(&strokes_section_one_solid(2.5, 0.8, 0x000000FF));
-        sections.extend_from_slice(&effects_section_one_shadow(0x00000080, 3.0, 4.0, 8.0, 1.0));
+        sections.extend_from_slice(&effects_section_one_shadow(
+            0x00000080,
+            3.0,
+            4.0,
+            8.0,
+            1.0,
+            BLEND_LINEAR_DODGE,
+        ));
         sections.extend_from_slice(&points_section(
             &[(0.0, 0.0), (100.0, 50.0)],
             ARROWHEAD_NONE,
@@ -1388,6 +1406,8 @@ mod tests {
         assert_eq!(effect.rgba, 0x00000080);
         assert_eq!(effect.offset, (3.0, 4.0));
         assert_eq!((effect.radius, effect.spread), (8.0, 1.0));
+        // Q6/Q7: the per-effect blend byte @2 decodes into blend_mode.
+        assert_eq!(effect.blend_mode, BlendMode::LinearDodge);
 
         // Points.
         let points = s.points.as_ref().unwrap();

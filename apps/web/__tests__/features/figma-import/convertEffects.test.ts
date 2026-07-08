@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { convertEffects } from '@/features/figma-import/convertEffects';
 
 describe('convertEffects', () => {
@@ -82,5 +82,34 @@ describe('convertEffects', () => {
 
     expect(effects[0].color).toBeUndefined();
     expect(effects[0].offset).toBeUndefined();
+  });
+
+  it('carries a per-effect LINEAR_DODGE blend mode as linear-dodge', () => {
+    const effects = convertEffects([
+      { type: 'DROP_SHADOW', radius: 8, blendMode: 'LINEAR_DODGE' },
+    ] as any);
+
+    expect(effects[0].blendMode).toBe('linear-dodge');
+  });
+
+  it('omits blendMode when absent or normal (default = normal)', () => {
+    const effects = convertEffects([
+      { type: 'DROP_SHADOW', radius: 8 },
+      { type: 'INNER_SHADOW', radius: 4, blendMode: 'NORMAL' },
+    ] as any);
+
+    expect(effects[0].blendMode).toBeUndefined();
+    expect(effects[1].blendMode).toBeUndefined();
+  });
+
+  it('falls back to normal + warns for an effect blend with no engine equivalent', () => {
+    const push = vi.fn();
+    const effects = convertEffects(
+      [{ type: 'DROP_SHADOW', radius: 8, blendMode: 'LINEAR_BURN' }] as any,
+      push,
+    );
+
+    expect(effects[0].blendMode).toBeUndefined();
+    expect(push).toHaveBeenCalledWith('Blend mode', expect.stringContaining('LINEAR_BURN'));
   });
 });

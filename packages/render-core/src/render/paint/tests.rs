@@ -315,6 +315,7 @@ use crate::tiles::grid::TILE_SIZE;
         let mut s = rect(1, 0, 10.0, 10.0, 0.6, 0.6, 0xFF0000FF);
         s.effects = vec![Effect {
             kind: EffectKind::DropShadow,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0x000000FF,
             offset: (0.0, 0.0),
@@ -823,6 +824,7 @@ use crate::tiles::grid::TILE_SIZE;
         let mut blurred = rect(6, 0, 300.0, 0.0, 80.0, 80.0, 0xFF0000FF);
         blurred.effects = vec![Effect {
             kind: EffectKind::Blur,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0,
             offset: (0.0, 0.0),
@@ -843,6 +845,7 @@ use crate::tiles::grid::TILE_SIZE;
         let mut fused = rect(7, 0, 450.0, 0.0, 80.0, 80.0, 0x00FF00FF);
         fused.effects = vec![Effect {
             kind: EffectKind::Blur,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0,
             offset: (0.0, 0.0),
@@ -2201,6 +2204,7 @@ use crate::tiles::grid::TILE_SIZE;
         f.effects = vec![
             Effect {
                 kind: EffectKind::DropShadow,
+                blend_mode: BlendMode::Normal,
                 visible: true,
                 rgba: 0x000000FF,
                 offset: (40.0, 40.0),
@@ -2209,6 +2213,7 @@ use crate::tiles::grid::TILE_SIZE;
             },
             Effect {
                 kind: EffectKind::InnerShadow,
+                blend_mode: BlendMode::Normal,
                 visible: true,
                 rgba: 0x000000CC,
                 offset: (0.0, 20.0),
@@ -2217,6 +2222,7 @@ use crate::tiles::grid::TILE_SIZE;
             },
             Effect {
                 kind: EffectKind::Blur,
+                blend_mode: BlendMode::Normal,
                 visible: true,
                 rgba: 0,
                 offset: (0.0, 0.0),
@@ -2374,6 +2380,7 @@ use crate::tiles::grid::TILE_SIZE;
         // x ∈ [80, 100], outside the body's left edge (x = 100).
         r.effects = vec![Effect {
             kind: EffectKind::DropShadow,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0x000000FF,
             offset: (-20.0, 0.0),
@@ -2405,6 +2412,7 @@ use crate::tiles::grid::TILE_SIZE;
         let mut r = rect(1, ROOT_PARENT, 100.0, 100.0, 100.0, 100.0, 0xFF0000FF);
         r.effects = vec![Effect {
             kind: EffectKind::Blur,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0,
             offset: (0.0, 0.0),

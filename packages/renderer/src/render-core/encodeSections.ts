@@ -51,6 +51,8 @@ import {
 /** Fixed item / block sizes (bytes). */
 const FILL_HEADER_SIZE = 8; // visible u8 + blendMode u8 + pad u16 + opacity f32
 const STROKE_HEADER_SIZE = 12; // visible u8 + blendMode u8 + position u8 + pad u8 + opacity f32 + width f32
+// type u8 + visible u8 + blendMode u8 + pad u8 + rgba u32 + offset f32x2 + radius f32 + spread f32.
+// The blendMode byte reuses the former free pad @2, so the record size is unchanged.
 const EFFECT_SIZE = 24;
 const PATH_VERTEX_SIZE = 28;
 const IMAGE_REF_SIZE = 8;
@@ -210,7 +212,8 @@ export function measureEffect(_effect: Effect): number {
 export function encodeEffect(view: DataView, off: number, effect: Effect): number {
   view.setUint8(off, EFFECT_TYPES[effect.type]);
   view.setUint8(off + 1, effect.visible ? 1 : 0);
-  // _pad u16 @2 stays zero.
+  // blendMode @2 (same absent→normal mapping fills/strokes use); _pad u8 @3 stays zero.
+  view.setUint8(off + 2, paintBlendByte(effect.blendMode));
   view.setUint32(off + 4, effect.color !== undefined ? packRgbaStraight(effect.color) : 0, true);
   view.setFloat32(off + 8, effect.offset?.x ?? 0, true);
   view.setFloat32(off + 12, effect.offset?.y ?? 0, true);

@@ -45,6 +45,7 @@ use std::path::PathBuf;
     fn drop_shadow(rgba: u32, offset: (f32, f32), radius: f32, spread: f32) -> Effect {
         Effect {
             kind: EffectKind::DropShadow,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba,
             offset,
@@ -56,6 +57,7 @@ use std::path::PathBuf;
     fn layer_blur(radius: f32) -> Effect {
         Effect {
             kind: EffectKind::Blur,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0,
             offset: (0.0, 0.0),
@@ -67,6 +69,7 @@ use std::path::PathBuf;
     fn inner_shadow(rgba: u32, offset: (f32, f32), radius: f32, spread: f32) -> Effect {
         Effect {
             kind: EffectKind::InnerShadow,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba,
             offset,
@@ -190,6 +193,39 @@ use std::path::PathBuf;
                 "{ctx}: channel {i} differs by {d} (got {got:?}, want {want:?})"
             );
         }
+    }
+
+    // ── (Q6/Q7) per-effect blend mode reaches the shadow paint ────────────
+
+    #[test]
+    fn drop_shadow_linear_dodge_blend_adds_onto_backdrop() {
+        // A hard (radius 0) opaque-RED drop shadow with linear-dodge blend,
+        // drawn OVER an opaque-GREEN backdrop: native Skia `Plus` adds the
+        // channels → yellow, so the GREEN channel survives (255). A Normal-blend
+        // shadow would OVERWRITE to red (G = 0) — the green channel is the
+        // discriminator proving the effect's blend mode actually reaches the
+        // shadow paint (Q6 end-to-end + Q7's linear-dodge → Plus mapping).
+        let mut s = filled_rect(40.0, 40.0, 120.0, 120.0, RED);
+        s.effects = vec![Effect {
+            blend_mode: BlendMode::LinearDodge,
+            ..drop_shadow(0xFF0000FF, (0.0, 0.0), 0.0, 0.0)
+        }];
+
+        let mut surface = surfaces::raster_n32_premul((384, 384)).expect("raster surface");
+        surface.canvas().clear(Color::from_argb(255, 0, 255, 0)); // opaque green backdrop
+        let eff = EffectiveLocal::from_shape(&s);
+        surface.canvas().save();
+        surface.canvas().translate((s.x, s.y));
+        draw_drop_shadows(surface.canvas(), &s, &eff, 1.0);
+        surface.canvas().restore();
+
+        // Interior (world 100,100 → inside 40..160): red + green = yellow.
+        assert_px_close(
+            read_px(&mut surface, 100, 100),
+            [255, 255, 0, 255],
+            2,
+            "linear-dodge adds red onto green",
+        );
     }
 
     // ── (a) σ = radius / 2 ────────────────────────────────────────────────
@@ -1106,6 +1142,7 @@ use std::path::PathBuf;
     fn background_blur(radius: f32) -> Effect {
         Effect {
             kind: EffectKind::BackgroundBlur,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0,
             offset: (0.0, 0.0),
