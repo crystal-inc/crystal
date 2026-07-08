@@ -37,4 +37,10 @@ export type Operation =
   | { kind: 'set-fills'; ref: NodeId; value: Paint[] }
   | { kind: 'set-strokes'; ref: NodeId; value: Stroke[] }
   | { kind: 'set-corner'; ref: NodeId; value: CornerRadius }
+  // Set ONE component/variant property on an instance node. `defId` is the
+  // property's stable host key (a glaze `def.id`, a Figma property name, or a
+  // penpot variant-axis name — the façade passes it through verbatim). NOT a
+  // create-config field (it has no `configField` row), so it is emitted directly
+  // by the façade's `setProperties`/`setVariantProperty`, never via `routeSetOp`.
+  | { kind: 'set-component-property'; ref: NodeId; defId: string; value: string | boolean }
   | { kind: 'remove'; ref: NodeId };

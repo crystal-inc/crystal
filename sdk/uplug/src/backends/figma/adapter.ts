@@ -232,6 +232,14 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
     setCorner: (handle, value) => {
       applyCorner(writable(handle), value);
     },
+    setComponentProperty: (handle, defId, value) => {
+      // figma's `InstanceNode.setProperties({ [name]: value })` — the neutral
+      // `defId` IS the figma property name (VARIANT axis or a `#X:Y`-suffixed
+      // typed prop). A non-instance node throws figma's own error at the call.
+      (handle as unknown as { setProperties(v: Record<string, string | boolean>): void }).setProperties({
+        [defId]: value,
+      });
+    },
     remove: (handle) => {
       writable(handle).remove();
     },
@@ -248,6 +256,10 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
     assertStrokes: assertStrokesEmpty,
     assertCorner: (_value) => {
       // corner is always mappable on figma (uniform + per-corner) — no degrade.
+    },
+    assertComponentProperty: (_defId, _value) => {
+      // figma has the native typed model (instance.setProperties) — always mappable.
+      // A non-instance node surfaces figma's own runtime error at apply, not here.
     },
 
     resolveExisting: async (id) => {

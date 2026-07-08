@@ -26,6 +26,13 @@ export interface HostAdapter<Handle> {
   setFills(handle: Handle, paints: Paint[]): void;
   setStrokes(handle: Handle, strokes: Stroke[]): void;
   setCorner(handle: Handle, value: CornerRadius): void;
+  /**
+   * Set ONE component/variant property on an instance handle (`defId` = the
+   * property's stable host key). figma → `instance.setProperties({ [defId]: value })`;
+   * glaze → buffers a `componentProperties.values[defId]` write; penpot → throws
+   * `Unavailable` (its plugin API has no per-instance typed/variant setter).
+   */
+  setComponentProperty(handle: Handle, defId: string, value: string | boolean): void;
   remove(handle: Handle): void;
 
   // --- pure validators (no handle; the engine's atomic pre-flight) ---
@@ -34,6 +41,8 @@ export interface HostAdapter<Handle> {
   assertFills(paints: Paint[]): void;
   assertStrokes(strokes: Stroke[]): void;
   assertCorner(value: CornerRadius): void;
+  /** Mirror {@link setComponentProperty} — throw EXACTLY what its mutator would. */
+  assertComponentProperty(defId: string, value: string | boolean): void;
 
   // --- reads + identity ---
   /** Live handle for an already-existing node (external-ref pre-hydration); null when absent. */

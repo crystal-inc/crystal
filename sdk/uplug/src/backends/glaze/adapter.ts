@@ -167,6 +167,11 @@ const toRich = (g: GlazeRichNode): RichNodeSnapshot => ({
   childrenIds: g.childrenIds.map((id) => nodeId(id)),
   ...(g.characters !== undefined ? { characters: g.characters } : {}),
   ...(g.renderedBounds !== undefined ? { renderedBounds: g.renderedBounds } : {}),
+  // Component/variant properties pass straight through — `GlazeRichNode` already
+  // carries the neutral `{ type, value }` shape (the host resolved def types +
+  // active-variant axes before crossing), so no per-property conversion here.
+  ...(g.variantProperties !== undefined ? { variantProperties: g.variantProperties } : {}),
+  ...(g.componentProperties !== undefined ? { componentProperties: g.componentProperties } : {}),
 });
 
 /**
@@ -198,6 +203,21 @@ const glazeCapabilities = (): Capabilities => {
  */
 export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
   let counter = 0;
+
+  /**
+   * Drain a handle's buffered DESIGN component-property writes through the
+   * dedicated `surface.setInstanceProperty` (one call per `defId → value`). Shared
+   * by the new- and existing-node flush paths so an instance created + configured
+   * in one stream, or an existing instance re-configured, both land the same way.
+   */
+  const drainComponentProperties = async (id: string, handle: GlazeHandle): Promise<void> => {
+    if (!handle.componentProperties) return;
+    for (const [defId, value] of Object.entries(handle.componentProperties)) {
+      const r = await surface.setInstanceProperty({ nodeId: id, defId, value });
+      if (!r.ok) throw new Unavailable('flush', 'glaze', r.error?.message ?? 'setInstanceProperty failed');
+    }
+  };
+
   return {
     host: 'glaze',
     capabilities: glazeCapabilities(),
@@ -218,6 +238,13 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
     },
     setCorner: (handle, value) => {
       applyCorner(handle, value);
+    },
+    setComponentProperty: (handle, defId, value) => {
+      // Buffer the DESIGN component-property write — flush drains it through
+      // `surface.setInstanceProperty` (NOT `updateComponent`; see the ECS-bag
+      // naming-collision note on GlazeHandle.componentProperties). glaze has the
+      // native typed model, so this never degrades.
+      (handle.componentProperties ??= {})[defId] = value;
     },
     remove: (handle) => {
       handle.removed = true;
@@ -243,6 +270,10 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
     },
     assertCorner: (_value) => {
       // corner is always mappable on glaze (uniform radius + per-corner) — no degrade.
+    },
+    assertComponentProperty: (_defId, _value) => {
+      // glaze has the native typed component-property model (setInstanceProperty) —
+      // always mappable, nothing to reject in pre-flight.
     },
 
     // --- reads + identity ---
@@ -309,6 +340,7 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
           });
           if (!r.ok) throw new Unavailable('flush', 'glaze', r.error?.message ?? 'insertNode failed');
           handle.realId = r.data?.nodeId;
+          if (handle.realId !== undefined) await drainComponentProperties(handle.realId, handle);
           continue;
         }
 
@@ -339,6 +371,7 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
             if (!r.ok) throw new Unavailable('flush', 'glaze', r.error?.message ?? 'insertCollectionItem failed');
           }
         }
+        await drainComponentProperties(id, handle);
       }
     },
   };

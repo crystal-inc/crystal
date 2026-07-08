@@ -211,6 +211,19 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
     setCorner: (handle, value) => {
       applyCorner(handle, value);
     },
+    setComponentProperty: (_handle, defId, _value) => {
+      // Honest degrade: penpot's plugin API has NO per-instance component/variant
+      // property setter — its variant surface is library-granularity + position-keyed
+      // (`LibraryVariantComponent.setVariantProperty(pos, value)`), not a per-Shape
+      // `setProperties`. So a neutral per-instance write can't map faithfully. The
+      // penpot FAÇADE already throws Unavailable for typed props before emitting an
+      // op; a variant op reaching the penpot BACKEND degrades honestly here.
+      throw new Unavailable(
+        'node.componentProperties',
+        'penpot',
+        `no per-instance component-property setter for "${defId}" (penpot variant API is library-granularity, penpot#7518)`,
+      );
+    },
     remove: (handle) => {
       handle.remove();
     },
@@ -227,6 +240,15 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
     assertStrokes: assertStrokesEmpty,
     assertCorner: (_value) => {
       // corner is always mappable on penpot (uniform borderRadius + per-corner) — no degrade.
+    },
+    assertComponentProperty: (defId, _value) => {
+      // Mirror setComponentProperty: penpot has no per-instance setter → the whole
+      // stream degrades in pre-flight, before any node is touched (never a partial).
+      throw new Unavailable(
+        'node.componentProperties',
+        'penpot',
+        `no per-instance component-property setter for "${defId}" (penpot variant API is library-granularity, penpot#7518)`,
+      );
     },
 
     resolveExisting: async (id) => {

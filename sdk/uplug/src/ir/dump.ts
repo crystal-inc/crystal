@@ -13,6 +13,8 @@ function lineForOp(op: Operation): string {
       return `set-strokes ${op.ref} [${op.value.length} stroke(s)]`;
     case 'set-corner':
       return `set-corner ${op.ref} ${String(op.value)}`;
+    case 'set-component-property':
+      return `set-component-property ${op.ref} ${op.defId}=${String(op.value)}`;
     case 'remove':
       return `remove ${op.ref}`;
     default: {

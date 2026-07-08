@@ -15,6 +15,7 @@
  * imports it.
  */
 import type { NodeKind } from '../../ir/operation';
+import type { ComponentPropertyType } from '../../ir/read';
 
 /** Straight (non-premultiplied) RGBA, every channel normalized to 0..1. */
 export interface GlazeRGBA {
@@ -121,6 +122,15 @@ export interface GlazeSurface {
     item: Record<string, unknown>;
     index?: number;
   }): Promise<GlazeOpResult>;
+  /**
+   * Set ONE resolved component/variant property on an instance node — mirrors
+   * apps/web's `setInstanceProperty` surface op (writes `componentProperties.values[defId]`
+   * and, when the def is a VARIANT axis, recomputes the active variant). A DEDICATED
+   * method (NOT `updateComponent`) precisely because glaze's `updateComponent`
+   * "component" is the ECS component bag (transform / appearance / …), whereas THIS
+   * writes a DESIGN component property — see the note on {@link GlazeHandle.componentProperties}.
+   */
+  setInstanceProperty(input: { nodeId: string; defId: string; value: string | boolean }): Promise<GlazeOpResult>;
   removeNode(input: { nodeIds: readonly string[] }): Promise<GlazeOpResult>;
   getNodeSnapshot(id: string): {
     type: string;
@@ -178,6 +188,19 @@ export interface GlazeRichNode {
   childrenIds: readonly string[];
   characters?: string;
   renderedBounds?: { x: number; y: number; width: number; height: number };
+  /**
+   * Present ONLY on a variant / instance node — the resolved VARIANT-axis values,
+   * keyed by the property's stable glaze key. The host (apps/web) resolves the
+   * instance's active variant into its axis coordinates and hands them across here.
+   */
+  variantProperties?: Record<string, string>;
+  /**
+   * Present ONLY on an instance node — the typed component properties, keyed by
+   * `def.id`. The host resolves each `componentProperties.values[defId]` against the
+   * set's `componentPropertyDefs` to attach the def `type`, so the neutral snapshot
+   * carries `{ type, value }` per entry.
+   */
+  componentProperties?: Record<string, { type: ComponentPropertyType; value: string | boolean }>;
 }
 
 /**
@@ -195,6 +218,15 @@ export interface GlazeRichNode {
  *   component's fields.
  * - `fills` / `strokes` — buffered collection items (full glaze fill/stroke
  *   objects).
+ * - `componentProperties` — buffered DESIGN component-property writes (`defId → value`),
+ *   drained by flush through `surface.setInstanceProperty`. NAMING-COLLISION NOTE:
+ *   this is NOT the `components` bag above. `components` holds glaze's ECS COMPONENTS
+ *   (the `transform` / `appearance` / `cornerRadius` data-carriers written via
+ *   `updateComponent`); `componentProperties` holds DESIGN COMPONENT properties (the
+ *   variant / boolean / text / instance-swap knobs of a component instance). Two
+ *   unrelated meanings of the word "component" — kept in separate fields, drained by
+ *   separate surface methods (`updateComponent` vs `setInstanceProperty`), so a future
+ *   reader never conflates the ECS bag with the design-component property model.
  * - `removed` — a delete was requested for this handle.
  */
 export interface GlazeHandle {
@@ -205,5 +237,6 @@ export interface GlazeHandle {
   components: Record<string, Record<string, unknown>>;
   fills?: Record<string, unknown>[];
   strokes?: Record<string, unknown>[];
+  componentProperties?: Record<string, string | boolean>;
   removed?: boolean;
 }
