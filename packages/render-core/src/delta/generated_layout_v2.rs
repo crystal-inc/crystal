@@ -55,6 +55,7 @@ pub const BLEND_HUE: u8 = 13;
 pub const BLEND_SATURATION: u8 = 14;
 pub const BLEND_COLOR: u8 = 15;
 pub const BLEND_LUMINOSITY: u8 = 16;
+pub const BLEND_LINEAR_DODGE: u8 = 17;
 
 // UPSERT v2 sectionMask bits — which variable sections follow the CORE block.
 pub const SECTION_BIT_FILLS: u16 = 1;

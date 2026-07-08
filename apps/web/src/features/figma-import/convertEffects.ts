@@ -1,5 +1,6 @@
 import type { FigmaEffect } from './parseFigFile';
 import type { Effect, EffectType, RGBA } from '@repo/paint';
+import { convertBlendMode } from './convertBlendMode';
 import type { PushWarning } from './importWarnings';
 
 // engine supports exactly these 4 effect types
@@ -44,6 +45,13 @@ export function convertEffects(effects: FigmaEffect[] | undefined, push?: PushWa
     if (e.spread != null) {
       effect.spread = e.spread;
     }
+
+    // Per-effect blend mode (Figma's DropShadowEffect/InnerShadowEffect.blendMode).
+    // Only set a non-default — omitted means the renderer's 'normal' (SrcOver).
+    // convertBlendMode surfaces a warning for anything with no engine equivalent
+    // (e.g. LINEAR_BURN) instead of dropping it silently.
+    const blendMode = convertBlendMode(e.blendMode, push);
+    if (blendMode !== 'normal') effect.blendMode = blendMode;
 
     result.push(effect);
   }

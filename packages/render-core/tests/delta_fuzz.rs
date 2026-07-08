@@ -208,7 +208,8 @@ fn effects_section_one_shadow(rgba: u32, ox: f32, oy: f32, radius: f32, spread: 
     b.extend_from_slice(&1u16.to_le_bytes());
     b.push(EFFECT_DROP_SHADOW);
     b.push(1); // visible
-    b.extend_from_slice(&[0u8; 2]); // pad
+    b.push(BLEND_NORMAL); // blendMode @2
+    b.push(0); // pad @3
     b.extend_from_slice(&rgba.to_le_bytes());
     b.extend_from_slice(&ox.to_le_bytes());
     b.extend_from_slice(&oy.to_le_bytes());

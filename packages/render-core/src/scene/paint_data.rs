@@ -14,7 +14,7 @@ use crate::delta::generated_layout_v2::{
     ARROWHEAD_ARROW, ARROWHEAD_CIRCLE, ARROWHEAD_NONE, AUTO_RESIZE_AUTO_BOTH,
     AUTO_RESIZE_AUTO_HEIGHT, AUTO_RESIZE_AUTO_WIDTH, AUTO_RESIZE_FIXED, BLEND_COLOR,
     BLEND_COLOR_BURN, BLEND_COLOR_DODGE, BLEND_DARKEN, BLEND_DIFFERENCE, BLEND_EXCLUSION,
-    BLEND_HARD_LIGHT, BLEND_HUE, BLEND_LIGHTEN, BLEND_LUMINOSITY, BLEND_MULTIPLY, BLEND_NORMAL,
+    BLEND_HARD_LIGHT, BLEND_HUE, BLEND_LIGHTEN, BLEND_LINEAR_DODGE, BLEND_LUMINOSITY, BLEND_MULTIPLY, BLEND_NORMAL,
     BLEND_OVERLAY, BLEND_PASS_THROUGH, BLEND_SATURATION, BLEND_SCREEN, BLEND_SOFT_LIGHT,
     EFFECT_BACKGROUND_BLUR, EFFECT_BLUR, EFFECT_DROP_SHADOW, EFFECT_INNER_SHADOW, FILL_RULE_EVENODD,
     FILL_RULE_NONZERO, IMAGE_FIT_CONTAIN, IMAGE_FIT_COVER, IMAGE_FIT_FILL,
@@ -52,6 +52,8 @@ pub enum BlendMode {
     Saturation,
     Color,
     Luminosity,
+    /// Additive ("Plus lighter" / Figma LINEAR_DODGE) — native Skia `Plus`.
+    LinearDodge,
 }
 
 impl BlendMode {
@@ -76,6 +78,7 @@ impl BlendMode {
             BLEND_SATURATION => Some(BlendMode::Saturation),
             BLEND_COLOR => Some(BlendMode::Color),
             BLEND_LUMINOSITY => Some(BlendMode::Luminosity),
+            BLEND_LINEAR_DODGE => Some(BlendMode::LinearDodge),
             _ => None,
         }
     }
@@ -100,6 +103,7 @@ impl BlendMode {
             BlendMode::Saturation => BLEND_SATURATION,
             BlendMode::Color => BLEND_COLOR,
             BlendMode::Luminosity => BLEND_LUMINOSITY,
+            BlendMode::LinearDodge => BLEND_LINEAR_DODGE,
         }
     }
 }
@@ -228,6 +232,10 @@ impl EffectKind {
 pub struct Effect {
     pub kind: EffectKind,
     pub visible: bool,
+    /// How the effect result composites onto what's beneath it. The writer maps
+    /// an absent blend to `Normal` (never `PassThrough`), same as fills/strokes;
+    /// shadow kinds honor it in the render pass (`set_blend_mode`).
+    pub blend_mode: BlendMode,
     /// Straight-alpha `0xRRGGBBAA`; 0 when the effect carries no color.
     pub rgba: u32,
     pub offset: (f32, f32),
@@ -711,7 +719,10 @@ mod tests {
         assert_eq!(BlendMode::from_byte(1), Some(BlendMode::Normal));
         assert_eq!(BlendMode::from_byte(2), Some(BlendMode::Multiply));
         assert_eq!(BlendMode::from_byte(16), Some(BlendMode::Luminosity));
-        assert_eq!(BlendMode::from_byte(17), None);
+        assert_eq!(BlendMode::from_byte(17), Some(BlendMode::LinearDodge));
+        assert_eq!(BlendMode::from_byte(18), None);
+        // to_byte is the exact inverse for the new mode.
+        assert_eq!(BlendMode::LinearDodge.to_byte(), 17);
     }
 
     #[test]

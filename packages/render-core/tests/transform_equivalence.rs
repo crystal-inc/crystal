@@ -219,6 +219,7 @@ fn to_stroke(spec: &StrokeSpec) -> Stroke {
 fn to_effect(spec: &EffectSpec) -> Effect {
     Effect {
         kind: EffectKind::DropShadow,
+        blend_mode: BlendMode::Normal,
         visible: spec.visible,
         rgba: 0x000000FF,
         offset: (spec.offset_x, spec.offset_y),

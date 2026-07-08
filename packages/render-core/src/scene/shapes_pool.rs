@@ -843,12 +843,13 @@ mod tests {
     }
 
     fn effect_shape(id: u32, parent: u32, visible: bool) -> Shape {
-        use crate::scene::paint_data::{Effect, EffectKind};
+        use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
         Shape {
             id,
             parent,
             effects: vec![Effect {
                 kind: EffectKind::DropShadow,
+                blend_mode: BlendMode::Normal,
                 visible,
                 rgba: 0,
                 offset: (0.0, 0.0),
