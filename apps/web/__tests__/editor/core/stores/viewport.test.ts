@@ -1,0 +1,42 @@
+import { describe, it, expect, beforeEach } from 'vitest'
+import { useViewportStore } from '@/features/editor/core/stores/viewport'
+import { useSelectionStore } from '@/features/editor/core/stores/selection'
+import { DEFAULT_VIEWPORT } from '@repo/engine/geometry'
+
+/**
+ * Any camera move — pan OR zoom — slides content under a stationary cursor, so the
+ * hover set on the last pointermove goes stale. `setViewport` is the single choke
+ * point every pan/zoom routes through (wheel/pinch + Cmd/Ctrl +/- + trackpad
+ * scroll), so clearing hover here covers them all. Only a true no-op leaves it.
+ */
+describe('useViewportStore camera move clears hover', () => {
+  beforeEach(() => {
+    useSelectionStore.setState({
+      selectedIds: new Set(),
+      hoveredId: null,
+      dropTargetFrameId: null,
+      editingPathId: null,
+    })
+    useViewportStore.setState({ ...DEFAULT_VIEWPORT })
+  })
+
+  it('clears hoveredId when the scale changes (zoom)', () => {
+    useSelectionStore.getState().setHovered('node-a')
+    useViewportStore.getState().setViewport({ scale: DEFAULT_VIEWPORT.scale * 2 })
+    expect(useSelectionStore.getState().hoveredId).toBeNull()
+    expect(useViewportStore.getState().scale).toBe(DEFAULT_VIEWPORT.scale * 2)
+  })
+
+  it('clears hoveredId when panning (x/y change)', () => {
+    useSelectionStore.getState().setHovered('node-a')
+    useViewportStore.getState().setViewport({ x: 100, y: -50 })
+    expect(useSelectionStore.getState().hoveredId).toBeNull()
+    expect(useViewportStore.getState().x).toBe(100)
+  })
+
+  it('leaves hoveredId alone on a no-op setViewport (nothing changed)', () => {
+    useSelectionStore.getState().setHovered('node-a')
+    useViewportStore.getState().setViewport({ scale: DEFAULT_VIEWPORT.scale })
+    expect(useSelectionStore.getState().hoveredId).toBe('node-a')
+  })
+})
