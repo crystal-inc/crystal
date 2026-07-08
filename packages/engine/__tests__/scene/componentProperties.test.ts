@@ -7,7 +7,10 @@ import {
   resolveVariantId,
   resolveComponentPropertyValue,
   isChildVisibleInInstance,
+  resolveInstanceSwapTarget,
 } from '../../src/scene/componentProperties';
+import { createNode } from '../../src/nodes/factory';
+import { createStandaloneSceneGraph } from '../../src/testing';
 
 function variant(id: string, name: string): BaseNode {
   return {
@@ -234,5 +237,71 @@ describe('isChildVisibleInInstance', () => {
   it('dangling ref (def missing) → falls back to own visible', () => {
     const child = childNode({ visibleRef: 'gone', ownVisible: false });
     expect(isChildVisibleInInstance(child, instanceNode(), BOOL_DEFS)).toBe(false);
+  });
+});
+
+// ── CP-E: instance-swap target resolution ───────────────────────────────────
+
+describe('resolveInstanceSwapTarget', () => {
+  /** A graph of named componentSets, each with a given default variant. */
+  function makeGraphWithSets(sets: Record<string, string>) {
+    const g = createStandaloneSceneGraph();
+    const ids = new Map<string, string>();
+    for (const [key, defaultVariantId] of Object.entries(sets)) {
+      const set = createNode('frame', { componentSet: { defaultVariantId } });
+      g.addNode(set, null);
+      ids.set(key, set.id);
+    }
+    return { g, id: (key: string): string => ids.get(key) ?? '' };
+  }
+
+  /** A nested instance carrying a `mainComponent` ref (or none). */
+  function nested(mainRef?: string): BaseNode {
+    return {
+      id: 'nested',
+      type: 'frame',
+      name: 'Nested',
+      parentId: 'v1',
+      components: {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        instance: { mainComponentId: 'src', activeVariantId: 'own-variant' },
+        ...(mainRef ? { componentPropertyRefs: { mainComponent: mainRef } } : {}),
+      },
+    };
+  }
+
+  it('swap value on the instance → the target set’s default variant', () => {
+    const { g, id } = makeGraphWithSets({ X: 'x-default', Y: 'y-default' });
+    const defs: ComponentPropertyDef[] = [
+      { id: 's1', name: 'Icon', type: 'instanceSwap', defaultValue: id('X') },
+    ];
+    // Instance overrides s1 → set Y → Y's default variant.
+    const inst = instanceNode({ s1: id('Y') });
+    expect(resolveInstanceSwapTarget(inst, nested('s1'), defs, g)).toBe('y-default');
+  });
+
+  it('no instance value → the def’s default target set’s default variant', () => {
+    const { g, id } = makeGraphWithSets({ X: 'x-default' });
+    const defs: ComponentPropertyDef[] = [
+      { id: 's1', name: 'Icon', type: 'instanceSwap', defaultValue: id('X') },
+    ];
+    expect(resolveInstanceSwapTarget(instanceNode(), nested('s1'), defs, g)).toBe('x-default');
+  });
+
+  it('no mainComponent ref → null (nested instance keeps its own variant)', () => {
+    const { g, id } = makeGraphWithSets({ X: 'x-default' });
+    const defs: ComponentPropertyDef[] = [
+      { id: 's1', name: 'Icon', type: 'instanceSwap', defaultValue: id('X') },
+    ];
+    expect(resolveInstanceSwapTarget(instanceNode({ s1: id('X') }), nested(), defs, g)).toBeNull();
+  });
+
+  it('target set missing / not a componentSet → null', () => {
+    const { g } = makeGraphWithSets({});
+    const defs: ComponentPropertyDef[] = [
+      { id: 's1', name: 'Icon', type: 'instanceSwap', defaultValue: 'no-such-set' },
+    ];
+    expect(resolveInstanceSwapTarget(instanceNode({ s1: 'no-such-set' }), nested('s1'), defs, g)).toBeNull();
   });
 });

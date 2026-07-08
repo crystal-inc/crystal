@@ -1,30 +1,46 @@
 import { useState } from 'react'
+import { Select } from '@repo/ui-kit/inputs/Select'
 import { useComponentProperties } from '../hooks/useComponentProperties'
 import { Properties } from '../index'
 
 /**
  * The component-property authoring editor, shown on a selected component SET.
- * Lists the set's typed properties (BOOLEAN today) and offers a "+ Boolean
- * property" affordance — the "create property" UX. Create / edit-default /
- * delete each route through `core/operations` (`doc.atomic`), so every change is
- * one undo step. Delete CASCADES (strips dangling refs + instance values) in the
- * op layer.
+ * Lists the set's typed properties (BOOLEAN + INSTANCE_SWAP) and offers
+ * "+ Boolean property" / "+ Instance-swap property" affordances — the "create
+ * property" UX. Create / edit-default / delete each route through
+ * `core/operations` (`doc.atomic`), so every change is one undo step. Delete
+ * CASCADES (strips dangling refs + instance values) in the op layer.
  */
 export function ComponentPropertiesEditor({ setId }: { setId: string }) {
   const data = useComponentProperties(setId)
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState<null | 'boolean' | 'instanceSwap'>(null)
   const [name, setName] = useState('')
   const [defaultOn, setDefaultOn] = useState(true)
+  const [targetSetId, setTargetSetId] = useState('')
 
   if (!data) return null
 
-  const submit = () => {
+  const nameById = new Map(data.componentSets.map((s) => [s.id, s.name]))
+
+  const reset = () => {
+    setName('')
+    setDefaultOn(true)
+    setTargetSetId('')
+    setOpen(null)
+  }
+
+  const submitBoolean = () => {
     const trimmed = name.trim()
     if (!trimmed) return
     void data.addBoolean(trimmed, defaultOn)
-    setName('')
-    setDefaultOn(true)
-    setOpen(false)
+    reset()
+  }
+
+  const submitSwap = () => {
+    const trimmed = name.trim()
+    if (!trimmed || !targetSetId) return
+    void data.addInstanceSwap(trimmed, targetSetId)
+    reset()
   }
 
   return (
@@ -41,6 +57,13 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
                 onChange={(e) => data.editProperty(def.id, { defaultValue: e.target.checked })}
               />
             )}
+            {def.type === 'instanceSwap' && (
+              <span className="truncate text-[10px] text-foreground-muted">
+                {typeof def.defaultValue === 'string'
+                  ? (nameById.get(def.defaultValue) ?? 'Component')
+                  : 'Component'}
+              </span>
+            )}
             <button
               type="button"
               aria-label={`Delete ${def.name}`}
@@ -52,7 +75,7 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
           </div>
         ))}
 
-        {open ? (
+        {open === 'boolean' && (
           <div className="flex flex-col gap-1">
             <label className="flex items-center gap-2 text-[11px]">
               <span className="text-foreground-muted">Name</span>
@@ -61,7 +84,7 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') submit()
+                  if (e.key === 'Enter') submitBoolean()
                 }}
                 className="flex-1 rounded bg-[var(--panel-input-bg)] px-1.5 py-0.5 text-foreground outline-none"
                 autoFocus
@@ -80,27 +103,88 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
               <button
                 type="button"
                 className="text-[11px] text-foreground-muted transition-colors hover:text-foreground"
-                onClick={submit}
+                onClick={submitBoolean}
               >
                 Create
               </button>
               <button
                 type="button"
                 className="text-[11px] text-foreground-muted transition-colors hover:text-foreground"
-                onClick={() => setOpen(false)}
+                onClick={reset}
               >
                 Cancel
               </button>
             </div>
           </div>
-        ) : (
-          <button
-            type="button"
-            className="text-left text-[11px] text-foreground-muted transition-colors hover:text-foreground"
-            onClick={() => setOpen(true)}
-          >
-            + Boolean property
-          </button>
+        )}
+
+        {open === 'instanceSwap' && (
+          <div className="flex flex-col gap-1">
+            <label className="flex items-center gap-2 text-[11px]">
+              <span className="text-foreground-muted">Name</span>
+              <input
+                aria-label="Swap property name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') submitSwap()
+                }}
+                className="flex-1 rounded bg-[var(--panel-input-bg)] px-1.5 py-0.5 text-foreground outline-none"
+                autoFocus
+              />
+            </label>
+            <label className="flex items-center gap-2 text-[11px]">
+              <span className="text-foreground-muted">Default</span>
+              <Select
+                aria-label="Default target component"
+                value={targetSetId}
+                onChange={setTargetSetId}
+                options={[
+                  { value: '', label: 'Select a component…' },
+                  ...data.componentSets.map((s) => ({ value: s.id, label: s.name })),
+                ]}
+                className="flex-1"
+              />
+            </label>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                className="text-[11px] text-foreground-muted transition-colors hover:text-foreground disabled:opacity-40"
+                disabled={!targetSetId}
+                onClick={submitSwap}
+              >
+                Create
+              </button>
+              <button
+                type="button"
+                className="text-[11px] text-foreground-muted transition-colors hover:text-foreground"
+                onClick={reset}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {open === null && (
+          <div className="flex flex-col gap-1">
+            <button
+              type="button"
+              className="text-left text-[11px] text-foreground-muted transition-colors hover:text-foreground"
+              onClick={() => setOpen('boolean')}
+            >
+              + Boolean property
+            </button>
+            {data.componentSets.length > 0 && (
+              <button
+                type="button"
+                className="text-left text-[11px] text-foreground-muted transition-colors hover:text-foreground"
+                onClick={() => setOpen('instanceSwap')}
+              >
+                + Instance-swap property
+              </button>
+            )}
+          </div>
         )}
       </Properties.Stack>
     </Properties.Section>

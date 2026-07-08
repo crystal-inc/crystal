@@ -780,17 +780,101 @@ describe('DeltaSerializerV2', () => {
     expect(view.getUint32(childSec + 4, true)).toBe(0); // characters unbound
     expect(view.getUint32(childSec + 8, true)).toBe(0); // mainComponent unbound
 
-    // INSTANCE values section (its only section): count u16, then defId u32 +
-    // kind u8 (0 = bool) + value u8.
+    // INSTANCE section: a refs PREFIX (visible/characters/mainComponent u32×3,
+    // all 0 for this outer instance) THEN count u16, then defId u32 + kind u8
+    // (0 = bool) + value u8.
     const instSec = instRec.bodyOff + UPSERT_CORE_SIZE;
-    expect(view.getUint16(instSec, true)).toBe(1); // one value
-    const instValueDef = view.getUint32(instSec + 2, true);
-    expect(view.getUint8(instSec + 6)).toBe(0); // PROP_VALUE_BOOL
-    expect(view.getUint8(instSec + 7)).toBe(0); // false
+    expect(view.getUint32(instSec, true)).toBe(0); // visible ref unbound
+    expect(view.getUint32(instSec + 4, true)).toBe(0); // characters ref unbound
+    expect(view.getUint32(instSec + 8, true)).toBe(0); // mainComponent ref unbound
+    const instValues = instSec + 12; // values follow the 12-byte refs prefix
+    expect(view.getUint16(instValues, true)).toBe(1); // one value
+    const instValueDef = view.getUint32(instValues + 2, true);
+    expect(view.getUint8(instValues + 6)).toBe(0); // PROP_VALUE_BOOL
+    expect(view.getUint8(instValues + 7)).toBe(0); // false
 
     // THE KEY PROPERTY: the child's `visible` ref and the instance's value key
     // resolve to the SAME interned def-id — the wire join the reader relies on.
     expect(instValueDef).toBe(childVisibleDef);
+  });
+
+  it('instance-swap (CP-E): a nested instance emits its mainComponent ref; an outer instance encodes the swap value as a ref to the target set default variant', () => {
+    // Target componentSet Y with a default variant. Source set S with an
+    // instanceSwap def `swap1`. A nested instance binds its `mainComponent` to
+    // `swap1`; an outer instance-of-S sets `swap1 = Y` → the wire must carry the
+    // nested instance's mainComponent ref AND encode the outer's value as a `ref`
+    // to Y's DEFAULT variant (engine-resolved), so the Rust lens repoints.
+    const g = createStandaloneSceneGraph();
+    // Target set Y with a default variant (a plain serializable frame — the
+    // serializer resolves set → defaultVariant → interned id; it needn't be a
+    // structurally-valid variant for this wire test).
+    const targetVariant = createNode('frame');
+    g.addNode(targetVariant, null);
+    const targetSet = createNode('frame', {
+      componentSet: { defaultVariantId: targetVariant.id },
+    });
+    g.addNode(targetSet, null);
+
+    // Source set S with an instanceSwap def `swap1`.
+    const sourceSet = createNode('frame', {
+      componentSet: { defaultVariantId: targetVariant.id },
+      componentPropertyDefs: {
+        definitions: [
+          { id: 'swap1', name: 'Icon', type: 'instanceSwap', defaultValue: targetSet.id },
+        ],
+      },
+    });
+    g.addNode(sourceSet, null);
+
+    // Nested instance: an instance carrying a mainComponent ref to `swap1`.
+    const nested = createNode('frame', {
+      instance: { mainComponentId: sourceSet.id, activeVariantId: targetVariant.id },
+      componentPropertyRefs: { mainComponent: 'swap1' },
+    });
+    g.addNode(nested, null);
+
+    // Outer instance-of-S: swaps `swap1` to target set Y.
+    const outer = createNode('frame', {
+      instance: { mainComponentId: sourceSet.id, activeVariantId: targetVariant.id },
+      componentProperties: { values: { swap1: targetSet.id } },
+    });
+    g.addNode(outer, null);
+
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
+    const view = new DataView(s.serializeBulk());
+    const records = readRecords(view);
+
+    const nestedRec = records.find(
+      (r) => view.getUint32(r.bodyOff + CORE_OFFSETS.id, true) === s.internedId(nested.id),
+    ) as DecodedRecord;
+    const outerRec = records.find(
+      (r) => view.getUint32(r.bodyOff + CORE_OFFSETS.id, true) === s.internedId(outer.id),
+    ) as DecodedRecord;
+    expect(nestedRec).toBeDefined();
+    expect(outerRec).toBeDefined();
+
+    // NESTED instance section: refs prefix — mainComponent (slot 2, +8) bound.
+    const nestedSec = nestedRec.bodyOff + UPSERT_CORE_SIZE;
+    expect(view.getUint32(nestedSec, true)).toBe(0); // visible unbound
+    expect(view.getUint32(nestedSec + 4, true)).toBe(0); // characters unbound
+    const nestedMainRef = view.getUint32(nestedSec + 8, true);
+    expect(nestedMainRef).not.toBe(0); // mainComponent bound to swap1
+    expect(view.getUint16(nestedSec + 12, true)).toBe(0); // no own values
+
+    // OUTER instance section: refs prefix all-0, then one REF value.
+    const outerSec = outerRec.bodyOff + UPSERT_CORE_SIZE;
+    expect(view.getUint32(outerSec + 8, true)).toBe(0); // outer has no mainComponent ref
+    const outerValues = outerSec + 12;
+    expect(view.getUint16(outerValues, true)).toBe(1); // one value
+    const outerValueDef = view.getUint32(outerValues + 2, true);
+    expect(view.getUint8(outerValues + 6)).toBe(2); // PROP_VALUE_REF (instanceSwap)
+    const swapTarget = view.getUint32(outerValues + 7, true);
+
+    // The swap TARGET is Y's DEFAULT variant (engine-resolved), interned.
+    expect(swapTarget).toBe(s.internedId(targetVariant.id));
+    // The wire join: the nested instance's mainComponent ref and the outer's swap
+    // value key are the SAME interned def-id (`swap1`).
+    expect(nestedMainRef).toBe(outerValueDef);
   });
 
   it('incremental REMOVE: a deleted leaf emits one REMOVE and retires its id', () => {

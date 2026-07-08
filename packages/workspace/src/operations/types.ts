@@ -240,7 +240,10 @@ export interface AddComponentPropertyInput {
   setId: NodeId;
   name: string;
   type: ComponentPropertyType;
+  /** variant→string | boolean→boolean | text→string | instanceSwap→componentSetId */
   defaultValue: string | boolean;
+  /** `'instanceSwap'` only — candidate componentSet ids, shown first in the picker. */
+  preferredValues?: string[];
 }
 
 /** Edit a typed property def in place (name / default). */

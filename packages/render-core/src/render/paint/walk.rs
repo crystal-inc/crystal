@@ -378,7 +378,21 @@ pub(super) fn paint_subtree(
             // the `instance` component carries none on the wire), so the fill/
             // stroke passes below are no-ops and the child loop is empty.
             if matches!(s.kind, Kind::Instance) {
-                if let Some(variant) = s.instance_variant {
+                // CP-E — INSTANCE-SWAP. When this instance is painted INSIDE an
+                // outer instance's subtree (`pass.overrides` set) AND it binds its
+                // `mainComponent` (slot 2) to a swap def the outer instance
+                // overrides, repoint to the target componentSet's default variant —
+                // the SAME override lens B.1a uses for `visible`, extended from
+                // "hide a child" to "swap a child's identity". Outside an instance
+                // scope, or with no swap override, `swapped` is `None` and the
+                // effective variant is the instance's own `instance_variant` —
+                // UNCHANGED (the un-swapped path is byte-identical to before).
+                let swapped = pass.overrides.and_then(|ov| {
+                    s.component_prop_refs
+                        .and_then(|refs| refs[2])
+                        .and_then(|swap_def| ov.resolve_swap(swap_def))
+                });
+                if let Some(variant) = swapped.or(s.instance_variant) {
                     // B.1a — the RESOLVED-instance snapshot key: (variant, props_hash).
                     // The pre-pass computed `props_hash` (a stable digest of the
                     // REFERENCED value subset) and the walk reads it back so the

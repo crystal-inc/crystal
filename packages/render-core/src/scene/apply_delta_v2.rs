@@ -640,17 +640,23 @@ const PROP_VALUE_BOOL: u8 = 0;
 const PROP_VALUE_TEXT: u8 = 1;
 const PROP_VALUE_REF: u8 = 2;
 
-/// Parse the COMPONENT-PROPS section (B.1a), dispatched on the node's `kind`:
+/// Parse the COMPONENT-PROPS section (B.1a + CP-E), dispatched on the node's `kind`.
 ///
-/// * `Kind::Instance` → the instance's `componentProperties` VALUES:
-///   `count u16`, then per value `defId u32 + kind u8 + payload`
-///   (bool → `u8`; text → `len u32 + len UTF-8 bytes`; ref → `target u32`).
-///   Returns them on the `component_props` slot.
-/// * any other kind (a variant-CHILD) → its `componentPropertyReferences`:
-///   three interned def-ids `[visible, characters, mainComponent] u32×3`,
-///   `0` = unbound. Returns them on the `component_prop_refs` slot (present
-///   iff any of the three is non-zero — an all-zero refs block decodes to
-///   `None`, matching the encoder skipping it).
+/// Both roles LEAD with three interned ref def-ids `[visible, characters,
+/// mainComponent] u32×3` (`0` = unbound) — a node's `componentPropertyReferences`.
+/// CP-E: the `mainComponent` ref is what a nested instance binds to an outer's
+/// INSTANCE_SWAP def; a top-level/outer instance carries `0, 0, 0`.
+///
+/// * `Kind::Instance` → the refs prefix THEN its `componentProperties` VALUES
+///   (`count u16`, then per value `defId u32 + kind u8 + payload`; bool → `u8`,
+///   text → `len u32 + UTF-8`, ref → `target u32`). An instance may be BOTH a
+///   nested instance controlled by an outer swap AND an outer instance holding its
+///   own values, so it carries both — refs on `component_prop_refs`, values on
+///   `component_props`.
+/// * any other kind (a variant-CHILD) → the refs prefix ONLY, on
+///   `component_prop_refs`.
+///
+/// Refs decode to `None` when all three are unbound.
 ///
 /// Unknown value-kind bytes are `UnknownKind` (fail-fast, like every section);
 /// every read is bounds-checked via the `Cursor`, so a malformed section is
@@ -660,6 +666,21 @@ fn parse_component_props(
     c: &mut Cursor,
     kind: &Kind,
 ) -> Result<(Option<[Option<u32>; 3]>, Option<Vec<(u32, PropValue)>>), DeltaError> {
+    // Both roles lead with the three ref def-ids; an instance additionally
+    // carries its values after them (a variant-child carries only the refs).
+    let visible = c.u32()?;
+    let characters = c.u32()?;
+    let main_component = c.u32()?;
+    let refs = [
+        (visible != 0).then_some(visible),
+        (characters != 0).then_some(characters),
+        (main_component != 0).then_some(main_component),
+    ];
+    // All-zero → the node carries no refs: decode to None (a top-level instance
+    // with only values lands here; a variant-child would not have emitted the
+    // section at all if fully unbound, but tolerate it).
+    let refs = refs.iter().any(|r| r.is_some()).then_some(refs);
+
     if matches!(kind, Kind::Instance) {
         let count = c.u16()? as usize;
         // Each value is at least defId(4) + kind(1) = 5 B; cap the reserve.
@@ -680,20 +701,9 @@ fn parse_component_props(
             };
             values.push((def_id, value));
         }
-        Ok((None, Some(values)))
+        Ok((refs, Some(values)))
     } else {
-        let visible = c.u32()?;
-        let characters = c.u32()?;
-        let main_component = c.u32()?;
-        let refs = [
-            (visible != 0).then_some(visible),
-            (characters != 0).then_some(characters),
-            (main_component != 0).then_some(main_component),
-        ];
-        // All-zero → the node carries no refs (the encoder wouldn't emit the
-        // section in that case, but tolerate it): decode to None.
-        let present = refs.iter().any(|r| r.is_some());
-        Ok((present.then_some(refs), None))
+        Ok((refs, None))
     }
 }
 
@@ -1167,9 +1177,10 @@ mod tests {
 
     // -- COMPONENT PROPS section builders (mirror encodeSections.ts) ---------
 
-    /// An INSTANCE componentProps VALUES section: count u16 + per value
-    /// `defId u32 + kind u8 + payload`. `values` are pre-flattened `(defId, kind,
-    /// payload-bytes)` tuples so a test can drive bool / text / ref directly.
+    /// The VALUES portion of an INSTANCE componentProps section: count u16 + per
+    /// value `defId u32 + kind u8 + payload`. On the wire it follows the refs
+    /// prefix (see `instance_component_props`). `values` are pre-flattened `(defId,
+    /// kind, payload-bytes)` tuples so a test can drive bool / text / ref directly.
     fn component_props_values(values: &[(u32, u8, Vec<u8>)]) -> Vec<u8> {
         let mut b = Vec::new();
         b.extend_from_slice(&(values.len() as u16).to_le_bytes());
@@ -1181,13 +1192,26 @@ mod tests {
         b
     }
 
-    /// A CHILD componentPropertyRefs section: visible / characters / mainComponent
-    /// interned def-ids (u32×3, 0 = unbound).
+    /// A componentPropertyRefs block: visible / characters / mainComponent
+    /// interned def-ids (u32×3, 0 = unbound). This is the WHOLE section for a
+    /// variant-CHILD, and the PREFIX of an instance's section.
     fn component_prop_refs(visible: u32, characters: u32, main_component: u32) -> Vec<u8> {
         let mut b = Vec::new();
         b.extend_from_slice(&visible.to_le_bytes());
         b.extend_from_slice(&characters.to_le_bytes());
         b.extend_from_slice(&main_component.to_le_bytes());
+        b
+    }
+
+    /// A full INSTANCE componentProps section (CP-E): the refs prefix (u32×3, a
+    /// nested instance's `mainComponent` binding — `0,0,0` for an outer instance)
+    /// followed by the values portion.
+    fn instance_component_props(
+        refs: (u32, u32, u32),
+        values: &[(u32, u8, Vec<u8>)],
+    ) -> Vec<u8> {
+        let mut b = component_prop_refs(refs.0, refs.1, refs.2);
+        b.extend_from_slice(&component_props_values(values));
         b
     }
 
@@ -1220,14 +1244,18 @@ mod tests {
         let (kb, pb) = prop_bool(false);
         let (kt, pt) = prop_text("Hi");
         let (kr, pr) = prop_ref(99);
-        let section = component_props_values(&[(7, kb, pb), (8, kt, pt), (9, kr, pr)]);
+        // Outer instance: refs prefix all-unbound (0,0,0) + its three values.
+        let section = instance_component_props((0, 0, 0), &[(7, kb, pb), (8, kt, pt), (9, kr, pr)]);
         write_upsert(&mut buf, &spec, &section);
 
         let mut pool = ShapesPool::new();
         apply_delta_v2(&mut pool, &buf).unwrap();
         let shape = pool.get(1).unwrap();
         assert_eq!(shape.kind, Kind::Instance);
-        assert!(shape.component_prop_refs.is_none(), "instance carries values, not refs");
+        assert!(
+            shape.component_prop_refs.is_none(),
+            "outer instance carries values, no refs (all-unbound prefix)"
+        );
         let props = shape.component_props.as_ref().expect("instance has values");
         assert_eq!(
             props,
@@ -1236,6 +1264,35 @@ mod tests {
                 (8u32, PropValue::Text("Hi".to_string())),
                 (9u32, PropValue::Ref(99)),
             ],
+        );
+    }
+
+    #[test]
+    fn nested_instance_carries_both_main_component_ref_and_values() {
+        // CP-E — a NESTED instance is BOTH swap-controlled (a `mainComponent` ref,
+        // slot 2) AND an instance with its own values. Both decode: the refs land on
+        // `component_prop_refs` (slots 0/1 unbound), the values on `component_props`.
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, true);
+        let mut spec = CoreSpec::new(1, 0, KIND_INSTANCE);
+        spec.section_mask = SECTION_BIT_COMPONENT_PROPS;
+        let (kb, pb) = prop_bool(true);
+        // mainComponent bound to def 5; one own value (def 6 = true).
+        let section = instance_component_props((0, 0, 5), &[(6, kb, pb)]);
+        write_upsert(&mut buf, &spec, &section);
+
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &buf).unwrap();
+        let shape = pool.get(1).unwrap();
+        assert_eq!(
+            shape.component_prop_refs,
+            Some([None, None, Some(5)]),
+            "the nested instance's mainComponent binds to def 5 (slot 2)",
+        );
+        assert_eq!(
+            shape.component_props.as_ref().unwrap(),
+            &vec![(6u32, PropValue::Bool(true))],
+            "its own values decode alongside the refs prefix",
         );
     }
 
@@ -1286,7 +1343,7 @@ mod tests {
         let mut spec = CoreSpec::new(1, 0, KIND_INSTANCE);
         spec.section_mask = SECTION_BIT_COMPONENT_PROPS;
         let (kb, pb) = prop_bool(true);
-        write_upsert(&mut buf, &spec, &component_props_values(&[(5, kb, pb)]));
+        write_upsert(&mut buf, &spec, &instance_component_props((0, 0, 0), &[(5, kb, pb)]));
 
         let mut pool = ShapesPool::new();
         apply_delta_v2(&mut pool, &buf).unwrap();
@@ -1304,8 +1361,8 @@ mod tests {
         write_header(&mut buf, 1, true);
         let mut spec = CoreSpec::new(1, 0, KIND_INSTANCE);
         spec.section_mask = SECTION_BIT_COMPONENT_PROPS;
-        // count 1, defId 3, kind 7 (invalid), then a stray byte.
-        let mut section = Vec::new();
+        // refs prefix (all-unbound) + count 1, defId 3, kind 7 (invalid), stray byte.
+        let mut section = component_prop_refs(0, 0, 0);
         section.extend_from_slice(&1u16.to_le_bytes());
         section.extend_from_slice(&3u32.to_le_bytes());
         section.push(7); // invalid kind

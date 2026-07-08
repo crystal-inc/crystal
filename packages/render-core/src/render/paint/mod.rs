@@ -161,6 +161,24 @@ impl<'a> OverrideContext<'a> {
             .iter()
             .any(|(d, v)| *d == def_id && matches!(v, PropValue::Bool(false)))
     }
+
+    /// CP-E — INSTANCE-SWAP. Resolve the target variant a nested instance's
+    /// `mainComponent` ref (`swap_def`) selects in THIS instance's values. The
+    /// wire carries an instanceSwap value as `Ref(target)` where `target` is the
+    /// engine-resolved DEFAULT variant of the chosen componentSet — the serializer
+    /// resolves set → defaultVariant exactly as it resolves an instance's own
+    /// `activeVariantId`, so render-core stays read-only and never has to
+    /// understand "default variant of a set". Returns `None` when the instance
+    /// didn't override this swap (keep the nested instance's own variant), the
+    /// value isn't a ref, or the target is unresolvable (`0`) — so an un-swapped
+    /// nested instance renders UNCHANGED. This is the swap twin of
+    /// `resolves_hidden`: a lens over the same values, never a materialized clone.
+    fn resolve_swap(&self, swap_def: u32) -> Option<u32> {
+        self.values.iter().find_map(|(d, v)| match v {
+            PropValue::Ref(target) if *d == swap_def && *target != 0 => Some(*target),
+            _ => None,
+        })
+    }
 }
 
 /// Read-only inputs shared by every node of one tile's paint walk (bundled so

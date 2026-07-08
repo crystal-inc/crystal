@@ -29,6 +29,41 @@ function defsOf(setNode: BaseNode | null): ComponentPropertyDef[] {
     : []
 }
 
+/** Every componentSet in the document as `{ id, name }` — the swap-target pool. */
+function allComponentSets(graph: SceneGraphLike): { id: string; name: string }[] {
+  const out: { id: string; name: string }[] = []
+  for (const n of graph.getAllNodes().values()) {
+    if (hasComponent(n, 'componentSet')) out.push({ id: n.id, name: n.name })
+  }
+  return out
+}
+
+/**
+ * Options for an instanceSwap picker: the def's `preferredValues` componentSets
+ * first (Figma parity), then every other set, each as `{ value: setId, label }`.
+ * Unknown ids are dropped.
+ */
+function swapOptionsFor(
+  def: ComponentPropertyDef,
+  sets: { id: string; name: string }[],
+): { value: string; label: string }[] {
+  const byId = new Map(sets.map((s) => [s.id, s.name]))
+  const preferred = def.preferredValues ?? []
+  const seen = new Set<string>()
+  const options: { value: string; label: string }[] = []
+  for (const id of preferred) {
+    const name = byId.get(id)
+    if (name !== undefined && !seen.has(id)) {
+      options.push({ value: id, label: name })
+      seen.add(id)
+    }
+  }
+  for (const s of sets) {
+    if (!seen.has(s.id)) options.push({ value: s.id, label: s.name })
+  }
+  return options
+}
+
 export function useComponentSection(nodeId: string) {
   const updateComponent = useSceneStore((s) => s.updateComponent)
 
@@ -118,17 +153,60 @@ export function useComponentSection(nodeId: string) {
         value: resolveComponentPropertyValue(node, def.id, allDefs) === true,
       }))
 
+    // Is this instance a NESTED instance being AUTHORED inside a component
+    // definition (an ancestor componentSet)? A placed instance on a page has no
+    // enclosing set. CP-E splits the two: a nested instance offers "apply a swap
+    // property" (bind its `mainComponent`); a placed instance offers the per-swap
+    // component picker (choose the target).
+    const enclosing = findEnclosingComponentSet(node, (n) => graph.getParent(n.id))
+    const componentSets = allComponentSets(graph)
+
+    // CP-E — INSTANCE_SWAP value pickers (placed instance): one component picker
+    // per swap def, current value = resolved target set (instance value ⊕ default),
+    // options = preferred sets first, then all sets.
+    const swaps = !enclosing
+      ? allDefs
+          .filter((d) => d.type === 'instanceSwap')
+          .map((def) => {
+            const resolved = resolveComponentPropertyValue(node, def.id, allDefs)
+            return {
+              def: { id: def.id, name: def.name },
+              value: typeof resolved === 'string' ? resolved : '',
+              options: swapOptionsFor(def, componentSets),
+            }
+          })
+      : []
+
+    // CP-E — "Apply instance-swap property" (nested instance in a definition):
+    // bind this nested instance's `mainComponent` to one of the enclosing set's
+    // instanceSwap defs.
+    const applySwapDefs = enclosing
+      ? defsOf(enclosing.set)
+          .filter((d) => d.type === 'instanceSwap')
+          .map((d) => ({ id: d.id, name: d.name }))
+      : []
+    const mainComponentRef = hasComponent(node, 'componentPropertyRefs')
+      ? node.components.componentPropertyRefs.mainComponent ?? null
+      : null
+
     return {
       type: 'instance' as const,
       componentName: setNode?.name ?? 'Unknown',
       axes,
       booleans,
+      swaps,
+      applySwapDefs,
+      mainComponentRef,
       variants,
       activeVariantId,
       setAxis: (defId: string, value: string) =>
         setInstanceProperty({ instanceId: nodeId, defId, value }),
       setBoolean: (defId: string, value: boolean) =>
         setInstanceProperty({ instanceId: nodeId, defId, value }),
+      setSwap: (defId: string, value: string) =>
+        setInstanceProperty({ instanceId: nodeId, defId, value }),
+      bindMainComponent: (defId: string | null) =>
+        setComponentPropertyRef({ nodeId, field: 'mainComponent', defId }),
       switchVariant: (variantId: string) =>
         updateComponent(nodeId, 'instance', { activeVariantId: variantId }),
       detach: () => detachInstance({ instanceId: nodeId }),
