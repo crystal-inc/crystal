@@ -1,0 +1,136 @@
+/**
+ * The neutral SESSION seam (R3). A one-shot `runWithFacade` run is a single sync
+ * `selection → hydrate → record → run → commit`. A REAL plugin is long-lived and
+ * async: it shows a UI, then reacts to UI messages + scene events over time, each
+ * reaction its OWN labeled undo entry. These types are the neutral capability
+ * surface a session façade (figma / penpot) closes over — the same seam the future
+ * SES / rquickjs sandbox will wrap unchanged.
+ *
+ * NEUTRAL by construction — no `@repo/*` import. The host (apps/web) injects the
+ * concrete ports; R3 ships the R5 ports (`ui` / `storage` / `notify` / `viewport`
+ * / `image` / `fonts`) as NEVER-SILENT `Unimplemented` stubs (see
+ * `unimplementedRuntimePorts`), so a session runs headless while R4 (ui) and R5
+ * (the rest) wire the real adapters in.
+ */
+import type { EventsHub } from '../runtime/events';
+import type { WorkspaceEventsLike } from '../runtime/ports';
+import type { RichReadBackend } from '../facade/runWithFacade';
+
+// ── R5 capability port shapes (host-injected; R3 = never-silent stubs) ──
+
+/** How a plugin UI is mounted. Figma passes inline HTML (`srcdoc`); Penpot a URL (`src`). */
+export interface PluginUIShowOptions {
+  /** `'html'` → inline srcdoc (figma.showUI); `'url'` → src (penpot.ui.open). */
+  kind: 'html' | 'url';
+  width?: number;
+  height?: number;
+  visible?: boolean;
+  title?: string;
+}
+
+/** The long-lived plugin-UI channel (R4 wires the real iframe host; R3 stubs it). */
+export interface PluginUI {
+  show(source: string, opts: PluginUIShowOptions): void;
+  postMessage(payload: unknown): void;
+  onMessage(cb: (payload: unknown) => void): void;
+  resize(width: number, height: number): void;
+  close(): void;
+}
+
+/** Per-plugin persistent key/value storage (figma.clientStorage). Penpot has none → Unimplemented. */
+export interface PluginClientStorage {
+  getAsync(key: string): Promise<unknown>;
+  setAsync(key: string, value: unknown): Promise<void>;
+  keysAsync(): Promise<string[]>;
+  deleteAsync(key: string): Promise<void>;
+}
+
+export interface NotifyOptions {
+  timeout?: number;
+  error?: boolean;
+}
+export interface NotifyHandle {
+  cancel(): void;
+}
+export interface PluginNotify {
+  show(message: string, opts?: NotifyOptions): NotifyHandle;
+}
+
+export interface PluginViewport {
+  center: { x: number; y: number };
+  zoom: number;
+  scrollAndZoomIntoView(ids: readonly string[]): void;
+}
+
+export interface PluginImageHandle {
+  hash: string;
+  getBytesAsync(): Promise<Uint8Array>;
+}
+export interface PluginImage {
+  create(bytes: Uint8Array): PluginImageHandle;
+  getByHash(hash: string): PluginImageHandle | null;
+}
+
+export interface PluginFontName {
+  family: string;
+  style: string;
+}
+export interface PluginFonts {
+  load(font: PluginFontName): Promise<void>;
+  list(): Promise<PluginFontName[]>;
+}
+
+/**
+ * The neutral capability seam a session façade closes over. `events` is the R2
+ * hub; the R5 ports are host-injected. `exportNode` is deliberately RESERVED /
+ * deferred (its render-core read-back dependency gets its own REN plan).
+ */
+export interface PluginRuntime {
+  ui: PluginUI;
+  storage: PluginClientStorage;
+  events: EventsHub;
+  fonts: PluginFonts;
+  notify: PluginNotify;
+  viewport: PluginViewport;
+  image: PluginImage;
+  /** End the session now (figma.closePlugin / penpot.closePlugin). */
+  closeSession(): void;
+}
+
+/**
+ * The host backend a long-lived session runs against: the R1 rich reads + commit
+ * ({@link RichReadBackend}), the R2 event streams ({@link WorkspaceEventsLike}),
+ * and the R5 capability ports the runtime exposes. apps/web's
+ * `createPluginBackend(surface)` produces one off a `WorkspaceSurface`.
+ */
+export interface SessionBackend extends RichReadBackend {
+  events: WorkspaceEventsLike;
+  ui: PluginUI;
+  storage: PluginClientStorage;
+  notify: PluginNotify;
+  viewport: PluginViewport;
+  image: PluginImage;
+  fonts: PluginFonts;
+}
+
+/** A live plugin session — the runtime seam plus a teardown handle. */
+export interface PluginSession {
+  runtime: PluginRuntime;
+  /** Tear the session down: dispose the events hub + fire the session signal. Idempotent. */
+  close(): void;
+}
+
+/** Optional session inputs (manifest projection is deferred to its own plan). */
+export interface OpenPluginSessionOptions {
+  /** An external signal that, when aborted, also tears the session down. */
+  signal?: AbortSignal;
+}
+
+/**
+ * The runnable plugin unit. Its `main` closes over the session-scoped host global
+ * (the figma / penpot session façade) — trusted execution today, sandbox-wrapped
+ * later without changing this shape.
+ */
+export interface PluginModule {
+  main(api: unknown): void | Promise<void>;
+}

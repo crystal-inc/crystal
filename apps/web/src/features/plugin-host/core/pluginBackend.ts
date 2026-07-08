@@ -1,0 +1,206 @@
+import type { WorkspaceSurface, WorkspaceActions } from '@repo/workspace/surface';
+import type { BaseNode, NodeId as EngineNodeId } from '@repo/engine/nodes';
+import { hasComponent } from '@repo/engine/nodes';
+import type {
+  InsertNodeInput,
+  UpdateComponentInput,
+  InsertCollectionItemInput,
+  RemoveNodeInput,
+} from '@repo/workspace/operations';
+import { nodeId, type NodeId, type NodeKind, type NodeSnapshot, type Operation } from '@uplug/sdk';
+import {
+  createGlazeBackend,
+  type GlazeSurface,
+  type GlazeRichNode,
+  type GlazeFill,
+  type GlazeStroke,
+  type GlazeEffect,
+  type GlazeCornerRadius,
+} from '@uplug/sdk/glaze';
+import { unimplementedRuntimePorts, type SessionBackend } from '@uplug/sdk/session';
+
+/**
+ * The apps/web host binding for the plugin runtime (R3): a `SessionBackend` built
+ * from a `WorkspaceSurface`. This is the ONE place `@repo/workspace` types
+ * legitimately meet the neutral `@uplug/sdk` — every other layer stays neutral.
+ *
+ * The op-flush is NOT hand-written: the SDK's glaze adapter already interprets the
+ * neutral `Operation` stream (`create` / `set-*` / `remove`) into
+ * `insertNode` / `updateComponent` / `insertCollectionItem` / `removeNode` calls.
+ * We reuse it by building a structural `GlazeSurface` whose WRITE methods route to
+ * the `WorkspaceActions` handed in by `surface.transact(label, …)` — so one
+ * `commit(label, ops)` becomes exactly one labeled undo entry. Reads come off
+ * `surface.reads`; events off `surface.events`; the R5 ports are never-silent
+ * `Unimplemented` stubs until R4 (ui) and R5 (the rest) wire real adapters.
+ */
+
+// ── BaseNode → GlazeRichNode (the R1 read direction, at the host boundary) ──
+
+type GlazeScalar = ReturnType<NonNullable<GlazeSurface['getNodeSnapshot']>> extends infer T
+  ? T extends null
+    ? never
+    : NonNullable<T>
+  : never;
+
+function baseNodeToScalar(node: BaseNode): NonNullable<GlazeScalar> {
+  const t = node.components.transform;
+  const a = node.components.appearance;
+  return {
+    type: node.type,
+    x: t.x,
+    y: t.y,
+    width: t.width,
+    height: t.height,
+    rotation: t.rotation,
+    name: node.name,
+    opacity: a.opacity,
+    visible: a.visible,
+    locked: a.locked,
+  };
+}
+
+function toGlazeCorner(node: BaseNode): GlazeCornerRadius | undefined {
+  if (!hasComponent(node, 'cornerRadius')) return undefined;
+  const c = node.components.cornerRadius.cornerRadius;
+  return typeof c === 'number'
+    ? { radius: c }
+    : { topLeft: c[0], topRight: c[1], bottomRight: c[2], bottomLeft: c[3] };
+}
+
+function baseNodeToGlazeRich(node: BaseNode, childrenIds: readonly string[]): GlazeRichNode {
+  const scalar = baseNodeToScalar(node);
+  return {
+    id: node.id,
+    ...scalar,
+    // The engine Fill/Stroke/Effect shapes mirror @repo/paint 1:1; a localized cast
+    // bridges the neutral SDK types at this host boundary. An unmappable host paint
+    // (image / angular / diamond) surfaces later as a typed `Unavailable` when the
+    // glaze adapter's host→neutral converter reads it — the never-silent read degrade.
+    fills: (hasComponent(node, 'fills') ? node.components.fills.fills : []) as unknown as GlazeFill[],
+    strokes: (hasComponent(node, 'strokes') ? node.components.strokes.strokes : []) as unknown as GlazeStroke[],
+    cornerRadius: toGlazeCorner(node),
+    effects: (hasComponent(node, 'effects') ? node.components.effects.effects : []) as unknown as GlazeEffect[],
+    blendMode: node.components.appearance.blendMode,
+    parentId: node.parentId,
+    childrenIds: [...childrenIds],
+  };
+}
+
+/**
+ * Build the structural `GlazeSurface` over the workspace surface. Writes route to
+ * the CURRENT transact's `WorkspaceActions` (set by `commit`); async rich reads
+ * come off `surface.reads` (and populate a scalar cache the sync `getNodeSnapshot`
+ * — used only by the commit's external-ref pre-hydration — serves).
+ */
+function createGlazeSurface(
+  surface: WorkspaceSurface,
+  getActions: () => WorkspaceActions,
+): GlazeSurface {
+  const snapCache = new Map<string, NonNullable<GlazeScalar>>();
+  let lastSelection: string[] = [];
+
+  /** One snapshot read → the whole page as GlazeRichNodes, populating the scalar cache. */
+  async function loadTree(): Promise<Map<string, GlazeRichNode>> {
+    const snap = await surface.reads.snapshot();
+    const childrenOf = new Map<string, string[]>();
+    for (const [id, node] of snap.nodes) {
+      const parent = node.parentId === null ? '__root__' : String(node.parentId);
+      let arr = childrenOf.get(parent);
+      if (!arr) childrenOf.set(parent, (arr = []));
+      arr.push(String(id));
+    }
+    const out = new Map<string, GlazeRichNode>();
+    for (const [id, node] of snap.nodes) {
+      out.set(String(id), baseNodeToGlazeRich(node, childrenOf.get(String(id)) ?? []));
+      snapCache.set(String(id), baseNodeToScalar(node));
+    }
+    return out;
+  }
+
+  return {
+    // WRITES → the current transact's WorkspaceActions (OperationResult ⊇ GlazeOpResult).
+    insertNode: (input) =>
+      getActions().insertNode({
+        parentId: input.parentId,
+        node: input.node as InsertNodeInput['node'],
+        index: input.index,
+      }),
+    updateComponent: (input) => getActions().updateComponent(input as UpdateComponentInput),
+    insertCollectionItem: (input) => getActions().insertCollectionItem(input as InsertCollectionItemInput),
+    removeNode: (input) => getActions().removeNode(input as unknown as RemoveNodeInput),
+
+    // SYNC reads — used only by the commit's external-ref pre-hydration; the rich
+    // reads below warm the cache (they run in `loadActionReads` before commit).
+    getNodeSnapshot: (id) => snapCache.get(id) ?? null,
+    getSelection: () => [...lastSelection],
+
+    // ASYNC rich reads → surface.reads.
+    getNodeRich: async (id) => (await loadTree()).get(id) ?? null,
+    findAll: async () => [...(await loadTree()).values()],
+    getSelectionRich: async () => {
+      const tree = await loadTree();
+      const ids = await surface.reads.getSelection();
+      lastSelection = ids.map(String);
+      return lastSelection.flatMap((id) => (tree.has(id) ? [tree.get(id)!] : []));
+    },
+    // glaze pages have MANY root nodes, not one root node — there is no single
+    // page-root shape to return (figma's page isn't a scene node either).
+    getPageRoot: async () => null,
+  };
+}
+
+/**
+ * Build a {@link SessionBackend} from a {@link WorkspaceSurface}. The R3 host entry
+ * point — `openPlugin` composes it into `openPluginSession`.
+ */
+export function createPluginBackend(surface: WorkspaceSurface): SessionBackend {
+  let currentActions: WorkspaceActions | null = null;
+  const requireActions = (): WorkspaceActions => {
+    if (!currentActions) throw new Error('pluginBackend: no active transact (a write ran outside commit)');
+    return currentActions;
+  };
+
+  const glazeSurface = createGlazeSurface(surface, requireActions);
+  const glazeBackend = createGlazeBackend(glazeSurface);
+
+  return {
+    // Reads: rich reads come off the glaze backend (which reads glazeSurface →
+    // surface.reads); selection + hydrate read surface.reads DIRECTLY (glaze's
+    // getSelection / getNodeSnapshot are SYNC, but WorkspaceReads is async).
+    selection: async () => (await surface.reads.getSelection()).map((id) => nodeId(String(id))),
+    hydrate: async (ids) => {
+      const out = new Map<NodeId, NodeSnapshot>();
+      for (const id of ids) {
+        const node = await surface.reads.getNode(id as unknown as EngineNodeId);
+        if (!node) continue;
+        const s = baseNodeToScalar(node);
+        // The neutral NodeSnapshot uses `kind`; the glaze scalar uses `type`.
+        out.set(id, { id, kind: node.type as NodeKind, x: s.x, y: s.y, width: s.width, height: s.height, rotation: s.rotation, name: s.name, opacity: s.opacity, visible: s.visible, locked: s.locked });
+      }
+      return out;
+    },
+    getNodeRich: glazeBackend.getNodeRich!,
+    findAll: glazeBackend.findAll!,
+    getSelectionRich: glazeBackend.getSelectionRich!,
+    getPageRoot: glazeBackend.getPageRoot!,
+    newId: () => glazeBackend.newId(),
+
+    // Commit: reuse the glaze adapter's op-flush, wrapped in ONE labeled transact.
+    commit: async (label: string, ops: Operation[]) => {
+      await surface.transact(label, async (actions) => {
+        currentActions = actions;
+        try {
+          await glazeBackend.commit(label, ops);
+        } finally {
+          currentActions = null;
+        }
+      });
+    },
+
+    // Events: the workspace streams (structurally a WorkspaceEventsLike).
+    events: surface.events,
+
+    // R5 ports: never-silent stubs until R4 (ui) + R5 (the rest) wire real adapters.
+    ...unimplementedRuntimePorts('glaze'),
+  };
+}

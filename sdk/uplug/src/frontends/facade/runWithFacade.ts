@@ -92,8 +92,12 @@ export async function runWithFacade<F, R>(
   return result;
 }
 
-/** A rich snapshot's scalar projection — the recorder hydrates writes off these. */
-const toScalarSnapshot = (r: RichNodeSnapshot): NodeSnapshot => ({
+/**
+ * A rich snapshot's scalar projection — the recorder hydrates writes off these.
+ * Exported so the R3 session's per-action harness (`session/action.ts`) reuses
+ * the SAME projection the one-shot rich path uses (no parallel copy).
+ */
+export const toScalarSnapshot = (r: RichNodeSnapshot): NodeSnapshot => ({
   id: r.id,
   kind: r.kind,
   x: r.x,
@@ -113,7 +117,7 @@ const toScalarSnapshot = (r: RichNodeSnapshot): NodeSnapshot => ({
  * a typed `Unavailable` rejection (the never-silent read degrade) — before any
  * façade getter is reached.
  */
-async function loadRichView(backend: RichReadBackend): Promise<RichReadView> {
+export async function loadRichView(backend: RichReadBackend): Promise<RichReadView> {
   const [all, selection, root] = await Promise.all([
     backend.findAll(),
     backend.getSelectionRich(),

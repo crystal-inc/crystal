@@ -1,0 +1,91 @@
+import type { HostId } from '../../host';
+import { createEventsHub } from '../runtime/events';
+import { createSessionActionRunner } from './action';
+import { figmaFacade, figmaSessionFacade, type FigmaLike } from '../facade/figma/figmaFacade';
+import { penpotFacade, penpotSessionFacade, type PenpotLike } from '../facade/penpot/penpotFacade';
+import { Unimplemented } from '../../errors';
+import type { OpenPluginSessionOptions, PluginModule, PluginRuntime, PluginSession, SessionBackend } from './types';
+
+/**
+ * Open a long-lived plugin session (R3).
+ *
+ * Composes the four seams: the R1 rich reads + commit and the R5 ports (from
+ * `backend`), the R2 events hub (`createEventsHub` over `backend.events`), and the
+ * per-host SESSION façade (`figmaSessionFacade` / `penpotSessionFacade` closing
+ * over a {@link createSessionActionRunner}). It then runs `pluginModule.main(global)`
+ * inside the FIRST action (`'plugin: run'` — one commit for everything `main`
+ * writes) and stays alive on a session `AbortController` until `close()` /
+ * `figma.closePlugin()` / an external `opts.signal` abort.
+ *
+ * After this resolves, `main` has run + its writes have committed; every
+ * subsequently-fired event handler runs as its OWN labeled commit. `close()`
+ * disposes the events hub and fires the session signal (idempotent, leak-free).
+ */
+export async function openPluginSession(
+  backend: SessionBackend,
+  host: HostId,
+  pluginModule: PluginModule,
+  opts: OpenPluginSessionOptions = {},
+): Promise<PluginSession> {
+  const ac = new AbortController();
+  // An external signal (workspace teardown, R4 panel close) also ends the session.
+  if (opts.signal) {
+    if (opts.signal.aborted) ac.abort();
+    else opts.signal.addEventListener('abort', () => ac.abort(), { once: true });
+  }
+
+  const hub = createEventsHub(backend.events, ac.signal);
+
+  let closed = false;
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    hub.dispose();
+    ac.abort();
+  };
+
+  const runtime: PluginRuntime = {
+    ui: backend.ui,
+    storage: backend.storage,
+    events: hub,
+    fonts: backend.fonts,
+    notify: backend.notify,
+    viewport: backend.viewport,
+    image: backend.image,
+    closeSession: close,
+  };
+
+  const runMain = buildAndRunMain(host, backend, runtime, pluginModule);
+  await runMain;
+
+  return { runtime, close };
+}
+
+/**
+ * Per-host dispatch: build the inner-per-action façade + the session action
+ * runner + the stable session global, then run `main` inside the first action.
+ * Kept separate so the composition above stays host-agnostic.
+ */
+function buildAndRunMain(
+  host: HostId,
+  backend: SessionBackend,
+  runtime: PluginRuntime,
+  pluginModule: PluginModule,
+): Promise<unknown> {
+  switch (host) {
+    case 'figma': {
+      const runner = createSessionActionRunner<FigmaLike>(backend, figmaFacade);
+      const global = figmaSessionFacade(runtime, runner);
+      return runner.run('plugin: run', () => pluginModule.main(global));
+    }
+    case 'penpot': {
+      const runner = createSessionActionRunner<PenpotLike>(backend, penpotFacade);
+      const global = penpotSessionFacade(runtime, runner);
+      return runner.run('plugin: run', () => pluginModule.main(global));
+    }
+    default:
+      // glaze is the HOST backing, never the plugin dialect — a session runs a
+      // figma OR penpot plugin. Any other host id is a never-silent error.
+      throw new Unimplemented(`session:${host}`, host);
+  }
+}

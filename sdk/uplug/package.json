@@ -13,7 +13,8 @@
     "./glaze": "./src/backends/glaze/index.ts",
     "./penpot": "./src/backends/penpot/index.ts",
     "./facade/figma": "./src/frontends/facade/figma/figmaFacade.ts",
-    "./facade/penpot": "./src/frontends/facade/penpot/penpotFacade.ts"
+    "./facade/penpot": "./src/frontends/facade/penpot/penpotFacade.ts",
+    "./session": "./src/frontends/session/index.ts"
   },
   "scripts": {
     "test": "vitest run",
