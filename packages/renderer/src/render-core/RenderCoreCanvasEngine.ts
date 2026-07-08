@@ -1057,7 +1057,12 @@ export class RenderCoreCanvasEngine {
    * the sticky `reloadRequired` hard stop has fired.
    */
   private recoverFromLateDeltaError(status: number, wasBulk: boolean): void {
-    if (this.reloadRequired) return;
+    // A late resolution can land AFTER teardown: a live `applyDeltas` rejection
+    // that drove `onHostDead` → backend fallback → `engine.destroy()` chains its
+    // `-100` here one microtask later. On a destroyed engine there's nothing to
+    // recover — arming a BULK / waking the loop would touch a disposed serializer
+    // and scheduler — so the guard makes it an inert no-op.
+    if (this.destroyed || this.reloadRequired) return;
 
     const reason = deltaApplyStatusName(status);
     console.error(

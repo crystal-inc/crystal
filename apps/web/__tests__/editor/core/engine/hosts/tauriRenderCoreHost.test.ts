@@ -187,18 +187,27 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     expect(Array.from(snap!)).toEqual([1, 2, 3]);
   });
 
-  it('applyDeltas invalidates the whole read cache', async () => {
-    const invoke = vi.fn<TauriInvoke>().mockResolvedValue([120, 40]);
+  it('applyDeltas invalidates the TEXT read caches but RETAINS frame metrics', async () => {
+    const metricsBuf = new ArrayBuffer(308);
+    new DataView(metricsBuf).setUint32(4, 9, true); // tilesPainted @ offset 4
+    const invoke = vi.fn<TauriInvoke>((cmd) =>
+      Promise.resolve(cmd === 'read_frame_metrics' ? metricsBuf : [120, 40]),
+    );
     const host = make(invoke);
     host.textExtents(1);
+    host.readFrameMetrics!(); // prime both text + metrics caches
     await flush();
     expect(host.textExtents(1)).toEqual({ width: 120, height: 40 });
+    expect(host.readFrameMetrics!().tilesPainted).toBe(9);
 
     invoke.mockClear();
     host.applyDeltas(new Uint8Array().buffer);
-    // Cache cleared → next read is a miss (null) that re-fetches.
+    // Text cache cleared → next read is a miss (null) that re-fetches.
     expect(host.textExtents(1)).toBeNull();
     expect(invoke).toHaveBeenCalledWith('text_extents', { id: 1 });
+    // Metrics change per RENDER not per delta — the snapshot SURVIVES the
+    // invalidation (still 9, not the zero-singleton) so the HUD keeps reading it.
+    expect(host.readFrameMetrics!().tilesPainted).toBe(9);
   });
 
   it('readFrameMetrics returns a zero snapshot on miss, then the parsed snapshot', async () => {
@@ -210,6 +219,40 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     expect(invoke).toHaveBeenCalledWith('read_frame_metrics');
     await flush();
     expect(host.readFrameMetrics!().tilesPainted).toBe(9);
+  });
+
+  it('readFrameMetrics self-refreshes: every call re-fires and the snapshot advances', async () => {
+    let tiles = 1;
+    const invoke = vi.fn<TauriInvoke>((cmd) => {
+      if (cmd === 'read_frame_metrics') {
+        const buf = new ArrayBuffer(308);
+        new DataView(buf).setUint32(4, tiles, true);
+        return Promise.resolve(buf);
+      }
+      return Promise.resolve(undefined);
+    });
+    const host = make(invoke);
+    host.readFrameMetrics!(); // fires refresh #1, reads tiles=1
+    await flush();
+
+    tiles = 7; // native advances between polls
+    // This call returns the still-cached #1 value AND re-fires refresh #2 (tiles=7).
+    expect(host.readFrameMetrics!().tilesPainted).toBe(1);
+    await flush();
+    // Refresh #2 has resolved → the snapshot self-updated to the new value.
+    expect(host.readFrameMetrics!().tilesPainted).toBe(7);
+  });
+
+  it('readFrameMetrics dedups concurrent in-flight refreshes', () => {
+    let resolveIt: (v: unknown) => void = () => {};
+    const invoke = vi.fn<TauriInvoke>((cmd) =>
+      cmd === 'read_frame_metrics' ? new Promise((res) => (resolveIt = res)) : Promise.resolve(undefined),
+    );
+    const host = make(invoke);
+    host.readFrameMetrics!();
+    host.readFrameMetrics!(); // in-flight → deduped, no second invoke
+    expect(invoke).toHaveBeenCalledTimes(1);
+    resolveIt(new ArrayBuffer(308));
   });
 
   it('samplePixel parses the 4 sampled bytes to RGBA 0-1', async () => {
