@@ -1,6 +1,8 @@
 /// <reference types="@figma/plugin-typings" />
 import type { Paint as NeutralPaint } from '../../../paint';
-import { type CornerRadius, type NodeKind } from '../../../ir/operation';
+import type { Stroke as NeutralStroke } from '../../../stroke';
+import { type CornerRadius, type NodeId, type NodeKind } from '../../../ir/operation';
+import type { Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
 import type { StagedAll } from '../../universal/recorder';
 import { figmaConverter } from '../../../convert/figma';
 import { makeStrictProxy } from '../unimplemented';
@@ -13,6 +15,16 @@ const FIGMA_TYPE: Record<NodeKind, string> = {
   text: 'TEXT',
   line: 'LINE',
 };
+
+/**
+ * The RICH read context an existing-node proxy closes over: the neutral snapshot
+ * it reads from, plus a `resolve` to build proxies for related nodes (children /
+ * parent). Supplied by {@link import('./figmaFacade').figmaFacade} on a rich run.
+ */
+export interface FigmaRichCtx {
+  rich: RichNodeSnapshot;
+  resolve(id: NodeId): FigmaNode | null;
+}
 
 /**
  * The slice of the figma node API this thin façade re-shapes. Reads/writes are 1:1
@@ -46,6 +58,14 @@ export interface FigmaNode {
   get fills(): readonly NeutralPaint[];
   set fills(paints: readonly Paint[]);
   resize(w: number, h: number): void;
+
+  // --- RICH read getters (present only on a rich run; read-only) ---
+  get strokes(): readonly NeutralStroke[];
+  get effects(): readonly Effect[];
+  get children(): readonly FigmaNode[];
+  get parent(): FigmaNode | null;
+  get absoluteBoundingBox(): RenderedBounds | null;
+  get characters(): string;
 }
 
 /**
@@ -55,7 +75,7 @@ export interface FigmaNode {
  * `node.constraints`, `node.strokes`, …) throws `Unimplemented('figma.node.<x>')`
  * rather than reading back a silent `undefined`.
  */
-export function figmaNodeProxy(staged: StagedAll, kind?: NodeKind): FigmaNode {
+export function figmaNodeProxy(staged: StagedAll, kind?: NodeKind, richCtx?: FigmaRichCtx): FigmaNode {
   const impl = {
     get id(): string {
       return String(staged.ref);
@@ -103,13 +123,15 @@ export function figmaNodeProxy(staged: StagedAll, kind?: NodeKind): FigmaNode {
       staged.locked = v;
     },
     get cornerRadius(): CornerRadius {
-      return staged.cornerRadius;
+      // A rich run reads the REAL corner off the existing node; the recorder path
+      // reads the bounded write buffer.
+      return richCtx ? richCtx.rich.cornerRadius : staged.cornerRadius;
     },
     set cornerRadius(v: CornerRadius) {
       staged.cornerRadius = v;
     },
     get fills(): readonly NeutralPaint[] {
-      return staged.fills;
+      return richCtx ? richCtx.rich.fills : staged.fills;
     },
     set fills(paints: readonly Paint[]) {
       staged.fills = paints.map((p) => figmaConverter.paintToNeutral(p));
@@ -124,5 +146,31 @@ export function figmaNodeProxy(staged: StagedAll, kind?: NodeKind): FigmaNode {
     Object.defineProperty(impl, 'type', { get: () => FIGMA_TYPE[kind], enumerable: true });
   }
 
-  return makeStrictProxy(impl, 'figma', 'figma.node');
+  // On a rich run, expose the read-only rich getters. Without a rich ctx they stay
+  // ABSENT, so `makeStrictProxy` keeps throwing `Unimplemented('figma.node.<x>')`
+  // for the recorder path — never a silent `undefined`.
+  if (richCtx !== undefined) {
+    const { rich, resolve } = richCtx;
+    Object.defineProperty(impl, 'strokes', { get: () => rich.strokes, enumerable: true });
+    Object.defineProperty(impl, 'effects', { get: () => rich.effects, enumerable: true });
+    Object.defineProperty(impl, 'children', {
+      get: () => rich.childrenIds.map(resolve).filter((n): n is FigmaNode => n !== null),
+      enumerable: true,
+    });
+    Object.defineProperty(impl, 'parent', {
+      get: () => (rich.parentId === null ? null : resolve(rich.parentId)),
+      enumerable: true,
+    });
+    Object.defineProperty(impl, 'absoluteBoundingBox', { get: () => rich.renderedBounds ?? null, enumerable: true });
+    // `characters` exists ONLY on a text node — a non-text node reaching for it
+    // throws `Unimplemented`, matching figma (a rectangle has no `.characters`).
+    if (rich.characters !== undefined) {
+      Object.defineProperty(impl, 'characters', { get: () => rich.characters, enumerable: true });
+    }
+  }
+
+  // The rich getters are attached at runtime (or absent → the proxy throws), so
+  // `impl`'s static shape is the non-rich subset; the cast reconciles it with the
+  // full `FigmaNode` surface the strict proxy actually guards.
+  return makeStrictProxy(impl, 'figma', 'figma.node') as FigmaNode;
 }

@@ -45,4 +45,10 @@ export const figmaConverter: HostConverter<Paint, unknown> = {
   strokeToNeutral() {
     throw new Unavailable('stroke', 'figma', 'stroke ↔ figma conversion not yet mapped');
   },
+  effectToHost() {
+    throw new Unavailable('effect', 'figma', 'effect ↔ figma conversion not yet mapped');
+  },
+  effectToNeutral() {
+    throw new Unavailable('effect', 'figma', 'effect ↔ figma conversion not yet mapped');
+  },
 };

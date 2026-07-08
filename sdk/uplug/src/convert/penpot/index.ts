@@ -59,4 +59,10 @@ export const penpotConverter: HostConverter<PenpotFill, PenpotStroke> = {
   strokeToNeutral() {
     throw new Unavailable('stroke', 'penpot', 'stroke ↔ penpot conversion not yet mapped');
   },
+  effectToHost() {
+    throw new Unavailable('effect', 'penpot', 'effect ↔ penpot conversion not yet mapped');
+  },
+  effectToNeutral() {
+    throw new Unavailable('effect', 'penpot', 'effect ↔ penpot conversion not yet mapped');
+  },
 };

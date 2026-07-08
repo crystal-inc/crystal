@@ -1,10 +1,11 @@
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeId } from '../../ir/operation';
+import type { BlendMode, RichNodeSnapshot } from '../../ir/read';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Paint } from '../../paint';
 import { Unavailable } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
 import { glazeConverter } from '../../convert/glaze';
-import type { GlazeHandle, GlazeSurface } from './surface';
+import type { GlazeCornerRadius, GlazeFill, GlazeRichNode, GlazeHandle, GlazeSurface } from './surface';
 import type { HostAdapter } from '../HostAdapter';
 
 /**
@@ -121,6 +122,53 @@ const toSnapshot = (
   locked: s.locked,
 });
 
+/** A glaze corner bag → the neutral {@link CornerRadius} (uniform number OR `[tl,tr,br,bl]`). */
+const toNeutralCorner = (c: GlazeCornerRadius | undefined): CornerRadius => {
+  if (c === undefined) return 0;
+  if ('radius' in c) return c.radius;
+  return [c.topLeft, c.topRight, c.bottomRight, c.bottomLeft];
+};
+
+/**
+ * A glaze fill wrapper → a neutral {@link Paint}. `glazeConverter.paintToNeutral`
+ * reads the paint (throwing a typed {@link Unavailable} for an unreadable type —
+ * the never-silent read degrade); the fill-level opacity folds onto the neutral
+ * paint's optional `opacity`.
+ */
+const toNeutralFill = (f: GlazeFill): Paint => {
+  const paint = glazeConverter.paintToNeutral(f.paint);
+  return f.opacity === undefined ? paint : { ...paint, opacity: f.opacity };
+};
+
+/**
+ * A raw {@link GlazeRichNode} → the neutral {@link RichNodeSnapshot}. Fills /
+ * strokes / effects route through the host→neutral converters, so an unmappable
+ * host paint / gradient stroke / effect throws a typed {@link Unavailable} at the
+ * READ boundary — never a silent drop.
+ */
+const toRich = (g: GlazeRichNode): RichNodeSnapshot => ({
+  id: nodeId(g.id),
+  kind: g.type as NodeKind,
+  x: g.x,
+  y: g.y,
+  width: g.width,
+  height: g.height,
+  rotation: g.rotation,
+  name: g.name,
+  opacity: g.opacity,
+  visible: g.visible,
+  locked: g.locked,
+  fills: g.fills.map(toNeutralFill),
+  strokes: g.strokes.map((s) => glazeConverter.strokeToNeutral(s)),
+  cornerRadius: toNeutralCorner(g.cornerRadius),
+  effects: g.effects.map((e) => glazeConverter.effectToNeutral(e)),
+  blendMode: g.blendMode as BlendMode,
+  parentId: g.parentId === null ? null : nodeId(g.parentId),
+  childrenIds: g.childrenIds.map((id) => nodeId(id)),
+  ...(g.characters !== undefined ? { characters: g.characters } : {}),
+  ...(g.renderedBounds !== undefined ? { renderedBounds: g.renderedBounds } : {}),
+});
+
 /**
  * glaze's capability profile, derived from the ONE per-host support table in the
  * descriptor (never a parallel list). `map` → native, `emulate`/`degrade` →
@@ -214,6 +262,22 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
     },
     selection: async () => surface.getSelection().map((id) => nodeId(id)),
     newId: () => nodeId(`glaze-tmp-${++counter}`),
+
+    // --- rich read port (R1): map GlazeRichNode → RichNodeSnapshot via the converters ---
+    getNodeRich: async (id) => {
+      const g = await surface.getNodeRich(String(id));
+      return g === null ? null : toRich(g);
+    },
+    findAll: async (filter) => {
+      const all = await surface.findAll();
+      const rich = all.map(toRich);
+      return filter ? rich.filter(filter) : rich;
+    },
+    getSelectionRich: async () => (await surface.getSelectionRich()).map(toRich),
+    getPageRoot: async () => {
+      const g = await surface.getPageRoot();
+      return g === null ? null : toRich(g);
+    },
 
     // --- deferred host: drain the buffered handles into awaited surface calls ---
     flush: async (ctx) => {

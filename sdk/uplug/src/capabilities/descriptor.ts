@@ -62,7 +62,12 @@ export const CAPABILITIES: readonly CapabilityDescriptor[] = [
   { method: 'node.dropShadow',   tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'effects not yet in the write surface (no set-effects op) — support reflects host capability, not writability' },
   { method: 'node.innerShadow',  tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
   { method: 'node.layerBlur',    tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
-  { method: 'text.characters',   tier: 'core', configField: 'characters',   op: 'set-scalar',  async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'GETTER only' },
+  { method: 'text.characters',   tier: 'core', configField: 'characters',   op: 'set-scalar',  async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'GETTER only (rich read)' },
+  // --- Rich reads (R1) — READ-only substrate (no write op). All three hosts expose
+  //     children/parent/a rendered box, so these are lossless-common `map`. ---
+  { method: 'node.children',     tier: 'core', configField: null,           op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'rich read — childrenIds traversal (figma children / penpot children)' },
+  { method: 'node.parent',       tier: 'core', configField: null,           op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'rich read — parentId (figma parent / penpot parent)' },
+  { method: 'node.renderedBounds',tier: 'core',configField: null,           op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'rich read — figma absoluteBoundingBox / penpot bounds' },
   { method: 'selection.read',    tier: 'core', configField: null,           op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
   { method: 'pluginData.set',    tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
 

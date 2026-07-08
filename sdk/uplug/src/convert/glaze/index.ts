@@ -1,8 +1,9 @@
 import type { HostConverter } from '../HostConverter';
 import { type Stroke, stroke } from '../../stroke';
-import type { GlazePaint, GlazeStroke } from '../../backends/glaze/surface';
+import type { GlazeEffect, GlazePaint, GlazeStroke } from '../../backends/glaze/surface';
 import { Unavailable } from '../../errors';
 import { convertPaintToGlaze, convertPaintToNeutral } from './paint';
+import { convertEffectToGlaze, convertEffectToNeutral } from './effect';
 import { glazeRGBAToHex, hexToGlazeRGBA } from './color';
 
 /**
@@ -19,10 +20,12 @@ import { glazeRGBAToHex, hexToGlazeRGBA } from './color';
  *   solid paint. A glaze stroke painted with a GRADIENT has no neutral
  *   representation, so that one case throws a typed `Unavailable`.
  */
-export const glazeConverter: HostConverter<GlazePaint, GlazeStroke> = {
+export const glazeConverter: HostConverter<GlazePaint, GlazeStroke, GlazeEffect> = {
   host: 'glaze',
   paintToHost: convertPaintToGlaze,
   paintToNeutral: convertPaintToNeutral,
+  effectToHost: convertEffectToGlaze,
+  effectToNeutral: convertEffectToNeutral,
   strokeToHost(s: Stroke): GlazeStroke {
     return {
       paint: { type: 'solid', color: hexToGlazeRGBA(s.color) },
