@@ -8,6 +8,7 @@ import {
   type SelectionHitGeometry,
 } from '../../src/interactions/helpers/chromeHitTest';
 import {
+  CONTAINER_LABEL_HIT_PADDING_PX,
   CORNER_RADIUS_HANDLE_HIT,
   SELECTION_HANDLE_SIZE,
   SELECTION_ROTATE_ZONE,
@@ -194,6 +195,16 @@ describe('hitTestLabel', () => {
 
   it('returns null for a point outside every label', () => {
     expect(hitTestLabel(200, 200, labels)).toBeNull();
+  });
+
+  it('accepts a point just outside the text but within the hit padding', () => {
+    // 1px inside the left pad (text left edge is 10; padded edge 10 - pad).
+    expect(hitTestLabel(10 - (CONTAINER_LABEL_HIT_PADDING_PX - 1), 15, labels)).toBe('a');
+  });
+
+  it('rejects a point beyond the hit padding', () => {
+    // 1px past the left pad → miss (the padding stays text-scoped, not the box).
+    expect(hitTestLabel(10 - (CONTAINER_LABEL_HIT_PADDING_PX + 1), 15, labels)).toBeNull();
   });
 
   it('returns null for an empty label list', () => {
