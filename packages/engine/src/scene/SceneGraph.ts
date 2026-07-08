@@ -37,6 +37,7 @@ import {
   CORNER_RADIUS,
   CORNER_SMOOTHING,
   EFFECTS,
+  EXPORT_SETTINGS,
   FILLS,
   IMAGE_FIT,
   IMAGE_SRC,
@@ -71,6 +72,7 @@ import {
 import type {
   ArrowheadComponent,
   ChildrenComponent,
+  ExportSettingsComponent,
   ImageComponent,
   PathComponent,
   PointsComponent,
@@ -832,6 +834,9 @@ export class SceneGraph {
     if (node.components.points) yNode.set(POINTS, deepClone(node.components.points.points));
     if (node.components.arrowheads) writeArrowheads(yNode, node.components.arrowheads);
     if (node.components.path) yNode.set(PATH, deepClone(node.components.path));
+    if (node.components.exportSettings) {
+      yNode.set(EXPORT_SETTINGS, deepClone(node.components.exportSettings.settings));
+    }
     if (node.components.component?.isComponent) yNode.set(COMPONENT_IS_COMPONENT, true);
     if (node.components.componentSet) {
       yNode.set(COMPONENT_SET_DEFAULT_VARIANT_ID, node.components.componentSet.defaultVariantId);
@@ -1272,6 +1277,13 @@ function writeComponentPartial<K extends keyof NodeComponents>(
       yNode.set(PATH, deepClone({ ...cur, ...p }));
       return;
     }
+    case 'exportSettings': {
+      // Whole-array replace (like `points`) — the settings list is edited as a
+      // unit, not diffed per-entry.
+      const p = partial as Partial<ExportSettingsComponent>;
+      if (p.settings !== undefined) yNode.set(EXPORT_SETTINGS, deepClone(p.settings));
+      return;
+    }
     case 'component': {
       const p = partial as Partial<NonNullable<NodeComponents['component']>>;
       if (p.isComponent !== undefined) yNode.set(COMPONENT_IS_COMPONENT, p.isComponent);
@@ -1365,6 +1377,7 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
     case 'points':              yNode.delete(POINTS); return;
     case 'arrowheads':          yNode.delete(ARROWHEADS_START); yNode.delete(ARROWHEADS_END); return;
     case 'path':                yNode.delete(PATH); return;
+    case 'exportSettings':      yNode.delete(EXPORT_SETTINGS); return;
     case 'component':           yNode.delete(COMPONENT_IS_COMPONENT); return;
     case 'componentSet':        yNode.delete(COMPONENT_SET_DEFAULT_VARIANT_ID); return;
     case 'instance':

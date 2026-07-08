@@ -90,6 +90,10 @@ export const ARROWHEADS_END = 'arrowheads:endArrowhead';
 
 export const PATH = 'path';
 
+// --- Export settings (bare-key JSON blob — whole-array replace, like `points`) ---
+
+export const EXPORT_SETTINGS = 'exportSettings';
+
 // --- Collections ---
 
 export const FILLS = 'fills';
@@ -122,6 +126,7 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'image',
   'effects',
   'path',
+  'exportSettings',
   'component',
   'componentSet',
   'instance',
@@ -142,6 +147,7 @@ export function componentPrefixOf(key: string): keyof NodeComponents | null {
   if (key === EFFECTS) return 'effects';
   if (key === POINTS) return 'points';
   if (key === PATH) return 'path';
+  if (key === EXPORT_SETTINGS) return 'exportSettings';
   if (key === VALUE_SOURCES) return 'valueSources';
   if (key === MODE_OVERRIDES) return 'variableModeOverrides';
   if (key === CORNER_RADIUS) return 'cornerRadius';

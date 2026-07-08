@@ -102,6 +102,19 @@ export interface FigmaNumberValue {
   units: string;
 }
 
+/**
+ * A single entry of a node's `exportSettings` in the `.fig` kiwi schema.
+ * `imageType` is the format enum (`PNG` / `JPG` / `SVG` / `PDF`), `constraint`
+ * carries the size rule (`CONTENT_SCALE` / `CONTENT_WIDTH` / `CONTENT_HEIGHT`
+ * + a numeric `value`). Every field is optional — Figma omits defaults.
+ */
+export interface FigmaExportSettings {
+  suffix?: string;
+  imageType?: string;
+  contentsOnly?: boolean;
+  constraint?: { type?: string; value?: number };
+}
+
 export interface FigmaBlob {
   bytes?: Uint8Array;
 }
@@ -191,6 +204,8 @@ export interface FigmaNodeChange {
   arcData?: { startingAngle: number; endingAngle: number; innerRadius: number };
   startArrowhead?: string;
   endArrowhead?: string;
+  // Per-node export instructions (PNG/JPG/SVG/PDF @ scale/width/height + suffix).
+  exportSettings?: FigmaExportSettings[];
   // Many more fields exist but we only type what we use
   [key: string]: unknown;
 }
