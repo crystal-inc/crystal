@@ -18,13 +18,8 @@ fn main() {
 
 #[cfg(all(target_os = "macos", feature = "metal"))]
 fn main() {
-    use objc2::{
-        rc::{autoreleasepool, Retained},
-        runtime::ProtocolObject,
-    };
+    use objc2::rc::autoreleasepool;
     use objc2_core_foundation::CGSize;
-    use objc2_metal::{MTLCommandBuffer, MTLCommandQueue};
-    use objc2_quartz_core::CAMetalDrawable;
 
     use winit::{
         application::ApplicationHandler,
@@ -33,10 +28,7 @@ fn main() {
         window::WindowId,
     };
 
-    use skia_safe::{
-        gpu::{self, backend_render_targets, mtl, SurfaceOrigin},
-        scalar, ColorType,
-    };
+    use skia_safe::scalar;
 
     let event_loop = EventLoop::new().expect("Failed to create event loop");
 
@@ -74,28 +66,13 @@ fn main() {
                             (size.width as scalar, size.height as scalar)
                         };
 
-                        let mut surface = {
-                            let texture_info = unsafe {
-                                mtl::TextureInfo::new(
-                                    Retained::as_ptr(&drawable.texture()) as mtl::Handle
-                                )
-                            };
-
-                            let backend_render_target = backend_render_targets::make_mtl(
-                                (drawable_width as i32, drawable_height as i32),
-                                &texture_info,
-                            );
-
-                            gpu::surfaces::wrap_backend_render_target(
-                                &mut context.skia,
-                                &backend_render_target,
-                                SurfaceOrigin::TopLeft,
-                                ColorType::BGRA8888,
-                                None,
-                                None,
-                            )
-                            .unwrap()
-                        };
+                        let mut surface = render_core::platform::metal::wrap_drawable(
+                            &mut context.skia,
+                            &drawable,
+                            drawable_width as i32,
+                            drawable_height as i32,
+                        )
+                        .unwrap();
 
                         // Draw at the LIVE drawable size so content tracks
                         // resizes + retina backing-scale changes.
@@ -104,15 +81,10 @@ fn main() {
                         context.skia.flush_and_submit();
                         drop(surface);
 
-                        let command_buffer = context
-                            .command_queue
-                            .commandBuffer()
-                            .expect("unable to get command buffer");
-
-                        let drawable: Retained<ProtocolObject<dyn objc2_metal::MTLDrawable>> =
-                            (&drawable).into();
-                        command_buffer.presentDrawable(&drawable);
-                        command_buffer.commit();
+                        render_core::platform::metal::present_drawable(
+                            &context.command_queue,
+                            drawable,
+                        );
                     }
                 }
                 _ => (),
@@ -131,15 +103,12 @@ fn main() {
 mod window {
     use objc2::{rc::Retained, runtime::ProtocolObject};
     use objc2_core_foundation::CGSize;
-    use objc2_metal::{MTLCommandQueue, MTLCreateSystemDefaultDevice, MTLDevice};
+    use objc2_metal::MTLCommandQueue;
     use objc2_quartz_core::CAMetalLayer;
 
     use objc2_app_kit::NSView;
 
-    use skia_safe::{
-        gpu::{self, mtl, DirectContext},
-        Canvas,
-    };
+    use skia_safe::{gpu::DirectContext, Canvas};
     use winit::{
         dpi::{LogicalSize, Size},
         event_loop::ActiveEventLoop,
@@ -165,11 +134,12 @@ mod window {
                 .create_window(window_attributes)
                 .expect("Failed to create Window");
 
-            let device = MTLCreateSystemDefaultDevice().expect("no device found");
+            // Single Metal creation path: device + queue + Skia context.
+            let metal = render_core::platform::metal::make_context().expect("no device found");
 
             let metal_layer = {
                 let layer = CAMetalLayer::new();
-                layer.setDevice(Some(&device));
+                layer.setDevice(Some(&metal.device));
                 layer.setPixelFormat(objc2_metal::MTLPixelFormat::BGRA8Unorm);
                 layer.setPresentsWithTransaction(false);
                 // Disabling this option allows Skia's Blend Mode to work.
@@ -191,24 +161,11 @@ mod window {
                 layer
             };
 
-            let command_queue = device
-                .newCommandQueue()
-                .expect("unable to get command queue");
-
-            let backend = unsafe {
-                mtl::BackendContext::new(
-                    Retained::as_ptr(&device) as mtl::Handle,
-                    Retained::as_ptr(&command_queue) as mtl::Handle,
-                )
-            };
-
-            let skia_context = gpu::direct_contexts::make_metal(&backend, None).unwrap();
-
             Self {
                 window,
                 metal_layer,
-                command_queue,
-                skia: skia_context,
+                command_queue: metal.queue,
+                skia: metal.skia,
             }
         }
     }

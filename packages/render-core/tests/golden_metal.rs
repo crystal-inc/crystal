@@ -14,13 +14,7 @@
 mod metal_golden {
     use std::path::PathBuf;
 
-    use objc2::rc::Retained;
-    use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-
-    use skia_safe::{
-        gpu::{self, mtl, Budgeted, SurfaceOrigin},
-        AlphaType, ColorType, EncodedImageFormat, ImageInfo,
-    };
+    use skia_safe::EncodedImageFormat;
 
     const SIZE: i32 = 256;
 
@@ -201,30 +195,7 @@ mod metal_golden {
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
     /// when no system-default Metal device is available (headless CI box).
     fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
-        let device = MTLCreateSystemDefaultDevice()?;
-        let command_queue = device
-            .newCommandQueue()
-            .expect("unable to create command queue");
-        let backend = unsafe {
-            mtl::BackendContext::new(
-                Retained::as_ptr(&device) as mtl::Handle,
-                Retained::as_ptr(&command_queue) as mtl::Handle,
-            )
-        };
-        let mut ctx =
-            gpu::direct_contexts::make_metal(&backend, None).expect("make_metal direct context");
-        let image_info = ImageInfo::new((SIZE, SIZE), ColorType::RGBA8888, AlphaType::Premul, None);
-        let mut surface = gpu::surfaces::render_target(
-            &mut ctx,
-            Budgeted::Yes,
-            &image_info,
-            None,
-            SurfaceOrigin::TopLeft,
-            None,
-            false,
-            None,
-        )
-        .expect("offscreen metal render target");
+        let (mut ctx, mut surface) = render_core::platform::metal::offscreen_pair(SIZE, SIZE)?;
 
         f(surface.canvas(), SIZE as f32, SIZE as f32);
         ctx.flush_and_submit();
@@ -1141,46 +1112,18 @@ mod metal_golden {
 
     #[test]
     fn golden_metal_smoke() {
-        // Create a system-default Metal device + command queue. If unavailable
-        // (e.g. a truly headless CI box with no GPU access), skip rather than
-        // fail — the harness still proves it links/compiles.
-        let Some(device) = MTLCreateSystemDefaultDevice() else {
+        // Create the offscreen Metal context + surface via the shared path. If no
+        // Metal device is available (a truly headless CI box with no GPU access),
+        // skip rather than fail — the harness still proves it links/compiles.
+        let Some((mut ctx, mut surface)) =
+            render_core::platform::metal::offscreen_pair(SIZE, SIZE)
+        else {
             eprintln!(
                 "golden_metal_smoke: no system-default Metal device available; \
                  skipping offscreen render (needs a GUI/GPU session)"
             );
             return;
         };
-        let command_queue = device
-            .newCommandQueue()
-            .expect("unable to create command queue");
-
-        let backend = unsafe {
-            mtl::BackendContext::new(
-                Retained::as_ptr(&device) as mtl::Handle,
-                Retained::as_ptr(&command_queue) as mtl::Handle,
-            )
-        };
-        let mut ctx = gpu::direct_contexts::make_metal(&backend, None)
-            .expect("make_metal direct context");
-
-        let image_info = ImageInfo::new(
-            (SIZE, SIZE),
-            ColorType::RGBA8888,
-            AlphaType::Premul,
-            None,
-        );
-        let mut surface = gpu::surfaces::render_target(
-            &mut ctx,
-            Budgeted::Yes,
-            &image_info,
-            None,
-            SurfaceOrigin::TopLeft,
-            None,
-            false,
-            None,
-        )
-        .expect("offscreen metal render target");
 
         // The SAME shared routine the metal_window example draws — one frame
         // description for both (see render_core::testing).
@@ -1227,13 +1170,7 @@ mod metal_golden {
 mod render_state_native {
     use std::time::Instant;
 
-    use objc2::rc::Retained;
-    use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-
-    use skia_safe::{
-        gpu::{self, mtl, Budgeted, SurfaceOrigin},
-        AlphaType, ColorType, ImageInfo, Surface,
-    };
+    use skia_safe::{gpu, Surface};
 
     use render_core::delta::generated_layout_v2::{
         BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
@@ -1290,36 +1227,13 @@ mod render_state_native {
 
     #[test]
     fn render_state_drives_a_frame_natively() {
-        let Some(device) = MTLCreateSystemDefaultDevice() else {
+        let Some((ctx, screen)) = fresh_metal_context() else {
             eprintln!(
                 "render_state_drives_a_frame_natively: no system-default Metal device available; \
                  skipping (needs a GUI/GPU session)"
             );
             return;
         };
-        let command_queue = device
-            .newCommandQueue()
-            .expect("unable to create command queue");
-        let backend = unsafe {
-            mtl::BackendContext::new(
-                Retained::as_ptr(&device) as mtl::Handle,
-                Retained::as_ptr(&command_queue) as mtl::Handle,
-            )
-        };
-        let mut ctx =
-            gpu::direct_contexts::make_metal(&backend, None).expect("make_metal direct context");
-        let image_info = ImageInfo::new((SIZE, SIZE), ColorType::RGBA8888, AlphaType::Premul, None);
-        let screen = gpu::surfaces::render_target(
-            &mut ctx,
-            Budgeted::Yes,
-            &image_info,
-            None,
-            SurfaceOrigin::TopLeft,
-            None,
-            false,
-            None,
-        )
-        .expect("offscreen metal render target");
 
         // Construct the lifted RenderState over the native context + surface — the
         // platform boundary is creation-only; no emscripten symbol is touched.
@@ -1350,31 +1264,7 @@ mod render_state_native {
     /// stands up an INDEPENDENT context with its own GPU resource pool. Returns
     /// `None` when no Metal device is available (headless CI).
     fn fresh_metal_context() -> Option<(gpu::DirectContext, Surface)> {
-        let device = MTLCreateSystemDefaultDevice()?;
-        let command_queue = device
-            .newCommandQueue()
-            .expect("unable to create command queue");
-        let backend = unsafe {
-            mtl::BackendContext::new(
-                Retained::as_ptr(&device) as mtl::Handle,
-                Retained::as_ptr(&command_queue) as mtl::Handle,
-            )
-        };
-        let mut ctx =
-            gpu::direct_contexts::make_metal(&backend, None).expect("make_metal direct context");
-        let image_info = ImageInfo::new((SIZE, SIZE), ColorType::RGBA8888, AlphaType::Premul, None);
-        let screen = gpu::surfaces::render_target(
-            &mut ctx,
-            Budgeted::Yes,
-            &image_info,
-            None,
-            SurfaceOrigin::TopLeft,
-            None,
-            false,
-            None,
-        )
-        .expect("offscreen metal render target");
-        Some((ctx, screen))
+        render_core::platform::metal::offscreen_pair(SIZE, SIZE)
     }
 
     /// Task 9b.3 proof: the re-init path the WebGL `webglcontextrestored` handler
@@ -1451,14 +1341,6 @@ mod render_state_native {
 mod render_state_metrics {
     use std::time::Instant;
 
-    use objc2::rc::Retained;
-    use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-
-    use skia_safe::{
-        gpu::{self, mtl, Budgeted, SurfaceOrigin},
-        AlphaType, ColorType, ImageInfo,
-    };
-
     use render_core::delta::generated_layout_v2::{
         BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
         KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
@@ -1514,36 +1396,13 @@ mod render_state_metrics {
 
     #[test]
     fn frame_metrics_populated_natively() {
-        let Some(device) = MTLCreateSystemDefaultDevice() else {
+        let Some((ctx, screen)) = render_core::platform::metal::offscreen_pair(SIZE, SIZE) else {
             eprintln!(
                 "frame_metrics_populated_natively: no system-default Metal device available; \
                  skipping (needs a GUI/GPU session)"
             );
             return;
         };
-        let command_queue = device
-            .newCommandQueue()
-            .expect("unable to create command queue");
-        let backend = unsafe {
-            mtl::BackendContext::new(
-                Retained::as_ptr(&device) as mtl::Handle,
-                Retained::as_ptr(&command_queue) as mtl::Handle,
-            )
-        };
-        let mut ctx =
-            gpu::direct_contexts::make_metal(&backend, None).expect("make_metal direct context");
-        let image_info = ImageInfo::new((SIZE, SIZE), ColorType::RGBA8888, AlphaType::Premul, None);
-        let screen = gpu::surfaces::render_target(
-            &mut ctx,
-            Budgeted::Yes,
-            &image_info,
-            None,
-            SurfaceOrigin::TopLeft,
-            None,
-            false,
-            None,
-        )
-        .expect("offscreen metal render target");
 
         let viewport = Viewport {
             scale: 1.0,
@@ -1647,11 +1506,8 @@ mod render_state_metrics {
 mod top_band_isolation {
     use std::time::Instant;
 
-    use objc2::rc::Retained;
-    use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-
     use skia_safe::{
-        gpu::{self, mtl, Budgeted, SurfaceOrigin},
+        gpu::{self, Budgeted, SurfaceOrigin},
         AlphaType, ColorType, ImageInfo,
     };
 
@@ -1677,15 +1533,12 @@ mod top_band_isolation {
     fn make_surface_with_origin(
         origin: SurfaceOrigin,
     ) -> Option<(gpu::DirectContext, skia_safe::Surface)> {
-        let device = MTLCreateSystemDefaultDevice()?;
-        let command_queue = device.newCommandQueue()?;
-        let backend = unsafe {
-            mtl::BackendContext::new(
-                Retained::as_ptr(&device) as mtl::Handle,
-                Retained::as_ptr(&command_queue) as mtl::Handle,
-            )
-        };
-        let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
+        // The shared `offscreen_pair` hardcodes a TopLeft origin, so the
+        // BottomLeft cross-origin proof below can't use it — but the context
+        // creation (device/queue/skia) still routes through the single
+        // `make_context` path; only the origin-parameterized render target stays
+        // local, in the SAME RGBA8888/Premul format as `offscreen_surface`.
+        let mut ctx = render_core::platform::metal::make_context()?.skia;
         let image_info = ImageInfo::new((SIZE, SIZE), ColorType::RGBA8888, AlphaType::Premul, None);
         let surface = gpu::surfaces::render_target(
             &mut ctx,
@@ -1900,13 +1753,7 @@ mod top_band_isolation {
 mod warmup_isolation {
     use std::time::Instant;
 
-    use objc2::rc::Retained;
-    use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-
-    use skia_safe::{
-        gpu::{self, mtl, Budgeted, SurfaceOrigin},
-        AlphaType, ColorType, ImageInfo,
-    };
+    use skia_safe::gpu;
 
     use render_core::delta::generated_layout_v2::{
         BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
@@ -1931,27 +1778,7 @@ mod warmup_isolation {
     /// headless box. Each `RenderState` gets its OWN context/surface so the two
     /// (b)-proof instances are fully independent.
     fn make_surface() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
-        let device = MTLCreateSystemDefaultDevice()?;
-        let command_queue = device.newCommandQueue()?;
-        let backend = unsafe {
-            mtl::BackendContext::new(
-                Retained::as_ptr(&device) as mtl::Handle,
-                Retained::as_ptr(&command_queue) as mtl::Handle,
-            )
-        };
-        let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-        let image_info = ImageInfo::new((SIZE, SIZE), ColorType::RGBA8888, AlphaType::Premul, None);
-        let surface = gpu::surfaces::render_target(
-            &mut ctx,
-            Budgeted::Yes,
-            &image_info,
-            None,
-            SurfaceOrigin::TopLeft,
-            None,
-            false,
-            None,
-        )?;
-        Some((ctx, surface))
+        render_core::platform::metal::offscreen_pair(SIZE, SIZE)
     }
 
     /// One visible rect at (10,10) 80×60 with a SOLID RED fill, as a BULK delta

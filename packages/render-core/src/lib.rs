@@ -31,6 +31,10 @@ pub mod metrics;
 // backstop that enforces it, and the tile-pool sub-budget derived from it.
 pub mod budget;
 
+// Per-platform surface/context creation (the ONLY place platform code lives).
+// The `metal` submodule is compiled behind the `metal` feature on Apple targets.
+pub mod platform;
+
 pub fn raster_smoke() -> Vec<u8> {
     use skia_safe::{surfaces, Color, Paint, Rect};
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
