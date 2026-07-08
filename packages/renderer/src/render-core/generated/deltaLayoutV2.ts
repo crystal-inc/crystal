@@ -3,7 +3,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 2;
+export const DELTA_V2_VERSION = 3;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
@@ -75,6 +75,7 @@ export const SECTION_BITS = {
   path: 16,
   image: 32,
   text: 64,
+  componentProps: 128,
 } as const;
 
 // Section sub-enums (stroke alignment, arrowheads, path vertex types, fill

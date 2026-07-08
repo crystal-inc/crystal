@@ -48,6 +48,15 @@ import {
  * the two sides can't drift.
  */
 
+/**
+ * B.1a — COMPONENT-PROPS section wire kinds for one instance VALUE. Must match
+ * the Rust reader's `PROP_VALUE_*` in `apply_delta_v2.rs`. `Bool` is the only one
+ * the paint walk resolves today; `Text` / `Ref` round-trip for CP-D / CP-E.
+ */
+const PROP_VALUE_BOOL = 0;
+const PROP_VALUE_TEXT = 1;
+const PROP_VALUE_REF = 2;
+
 /** Fixed item / block sizes (bytes). */
 const FILL_HEADER_SIZE = 8; // visible u8 + blendMode u8 + pad u16 + opacity f32
 const STROKE_HEADER_SIZE = 12; // visible u8 + blendMode u8 + position u8 + pad u8 + opacity f32 + width f32
@@ -474,4 +483,90 @@ export function encodeText(view: DataView, off: number, doc: FlatTextDoc): numbe
 
   // `off` is now at the start of the blob; `blobOff` is at its end (= total).
   return blobOff;
+}
+
+// ---------------------------------------------------------------------------
+// COMPONENT PROPS (B.1a) — dispatched on the node's role:
+//   * INSTANCE → its `componentProperties` VALUES: count u16, then per value
+//     `defId u32 + kind u8 + payload` (bool → u8; text → len u32 + UTF-8 bytes;
+//     ref → target u32). Def-ids are interned to u32 by the serializer BEFORE
+//     this pure encoder runs (like fontIds), so both sides key on the same id.
+//   * variant-CHILD → its `componentPropertyReferences`: three interned def-ids
+//     `[visible, characters, mainComponent] u32×3` (0 = unbound).
+//
+// The reader dispatches on `Kind::Instance`, so the two shapes share ONE section
+// bit (128). Only `bool` is READ by the render walk in B.1a; `text` / `ref`
+// round-trip so CP-D / CP-E extend paint without a wire re-bump.
+// ---------------------------------------------------------------------------
+
+/** One instance component-property value, def-id ALREADY interned to u32. */
+export type FlatPropValue =
+  | { kind: 'bool'; value: boolean }
+  | { kind: 'text'; text: string }
+  | { kind: 'ref'; target: number };
+
+export type FlatComponentProps =
+  | { role: 'values'; values: { defId: number; value: FlatPropValue }[] }
+  | { role: 'refs'; visible: number; characters: number; mainComponent: number };
+
+export function measureComponentProps(cp: FlatComponentProps): number {
+  if (cp.role === 'refs') return 12; // visible + characters + mainComponent u32×3
+  let size = 2; // count u16
+  for (const { value } of cp.values) {
+    size += 4 + 1; // defId u32 + kind u8
+    switch (value.kind) {
+      case 'bool':
+        size += 1;
+        break;
+      case 'ref':
+        size += 4;
+        break;
+      case 'text':
+        size += 4 + utf8ByteLength(value.text);
+        break;
+    }
+  }
+  return size;
+}
+
+export function encodeComponentProps(
+  view: DataView,
+  off: number,
+  cp: FlatComponentProps,
+): number {
+  if (cp.role === 'refs') {
+    view.setUint32(off, cp.visible >>> 0, true);
+    view.setUint32(off + 4, cp.characters >>> 0, true);
+    view.setUint32(off + 8, cp.mainComponent >>> 0, true);
+    return off + 12;
+  }
+  view.setUint16(off, assertU16Count(cp.values.length, 'componentProp value'), true);
+  off += 2;
+  for (const { defId, value } of cp.values) {
+    view.setUint32(off, defId >>> 0, true);
+    off += 4;
+    switch (value.kind) {
+      case 'bool':
+        view.setUint8(off, PROP_VALUE_BOOL);
+        view.setUint8(off + 1, value.value ? 1 : 0);
+        off += 2;
+        break;
+      case 'ref':
+        view.setUint8(off, PROP_VALUE_REF);
+        view.setUint32(off + 1, value.target >>> 0, true);
+        off += 5;
+        break;
+      case 'text': {
+        view.setUint8(off, PROP_VALUE_TEXT);
+        off += 1;
+        const bytes = utf8Encoder.encode(value.text);
+        view.setUint32(off, bytes.length, true);
+        off += 4;
+        for (let i = 0; i < bytes.length; i++) view.setUint8(off + i, bytes[i] as number);
+        off += bytes.length;
+        break;
+      }
+    }
+  }
+  return off;
 }

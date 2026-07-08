@@ -110,6 +110,11 @@ pub fn paint_tile(
         // INTERACTION FAST-MODE (B1): threaded from `render()` — true ONLY while a
         // pan/zoom/drag is in flight, so this tile's raster skips shadows/blur/AA.
         fast_mode,
+        // B.1a — no override lens at the tile ROOT: an override context is entered
+        // only INSIDE an instance's subtree (the walk's inline-instance branch) or
+        // for a `snapshot_variant` bake. Ordinary tile content has no instance in
+        // scope, so top-level nodes resolve no `visible` refs.
+        overrides: None,
     };
 
     let identity = Matrix::new_identity();
@@ -162,6 +167,11 @@ pub fn snapshot_variant(
     variant_x: f32,
     variant_y: f32,
     factor: f32,
+    // B.1a — the per-instance override lens for THIS bake. `Some(ctx)` bakes the
+    // variant subtree with the group's component-property overrides applied (a
+    // hidden child is skipped in the snapshot); `None` bakes the variant as-is
+    // (the zero-override / shared-per-variant snapshot, today's behavior).
+    overrides: Option<&super::OverrideContext>,
 ) {
     canvas.clear(Color::TRANSPARENT);
     let pass = PaintPass {
@@ -198,6 +208,9 @@ pub fn snapshot_variant(
         // A snapshot IS the crisp result a settled tile blits — always full fidelity
         // (shadows / blur / AA on), never the fast-mode path.
         fast_mode: false,
+        // B.1a — the group's per-instance override lens, applied to the whole
+        // variant subtree so the baked snapshot honors this group's hidden children.
+        overrides,
     };
     let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
     paint_subtree(canvas, &pass, variant_id, &base, 1.0, 0);

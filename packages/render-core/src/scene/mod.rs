@@ -18,5 +18,5 @@ pub use chrome_state::{
     ChromeState, SnapLine,
 };
 pub use dump::dump_json_v2;
-pub use shape::{Kind, Shape};
+pub use shape::{Kind, PropValue, Shape};
 pub use shapes_pool::{ShapesPool, ROOT_PARENT};

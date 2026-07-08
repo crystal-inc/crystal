@@ -25,6 +25,7 @@ import {
 } from './generated/deltaLayoutV2';
 import {
   assertU16Count,
+  encodeComponentProps,
   encodeEffect,
   encodeFill,
   encodeImageRef,
@@ -32,6 +33,7 @@ import {
   encodePoints,
   encodeStroke,
   encodeText,
+  measureComponentProps,
   measureEffect,
   measureFill,
   measureImageRef,
@@ -39,6 +41,8 @@ import {
   measurePoints,
   measureStroke,
   measureText,
+  type FlatComponentProps,
+  type FlatPropValue,
   type FlatTextDoc,
 } from './encodeSections';
 import { flattenTextDoc } from './flattenTextDoc';
@@ -108,6 +112,18 @@ export class DeltaSerializerV2 {
    */
   private readonly fontIds = new Map<string, number>();
   private nextFontId = 1;
+
+  /**
+   * `componentPropertyDef.id` (string) → interned u32 for the componentProps
+   * section (B.1a). BOTH sides of a property reference this: a variant-child's
+   * `componentPropertyReferences` (def-ids it binds to) AND an instance's
+   * `componentProperties` value keys — so the Rust reader can match a child's
+   * `visible` ref against the instance's value by the same interned id. Like the
+   * font / asset intern maps, monotonic from 1 and NOT reset by a bulk (property
+   * identity outlives the node id space).
+   */
+  private readonly componentPropDefIds = new Map<string, number>();
+  private nextComponentPropDefId = 1;
 
   /**
    * Mirror of the child order the Rust pool holds, per emitted parent (`null`
@@ -767,13 +783,27 @@ export class DeltaSerializerV2 {
 
   /**
    * Collect the node's wire sections (fixed order: fills, strokes, effects,
-   * points, path, image — each present iff non-empty/applicable) and their
-   * sectionMask. A frame with the `instance` component serializes as bare
-   * CORE (sectionMask = 0) — instances render from their variant's snapshot.
+   * points, path, image, text, componentProps — each present iff
+   * non-empty/applicable) and their sectionMask.
+   *
+   * COMPONENT PROPS (B.1a): an INSTANCE serializes as bare CORE for its variant
+   * snapshot PLUS a componentProps section carrying its `componentProperties`
+   * VALUES (so the render walk can resolve per-instance overrides). A
+   * NON-instance variant-child that binds `componentPropertyReferences`
+   * additionally emits a componentProps section carrying its 3 ref def-ids. The
+   * reader dispatches the two on `Kind::Instance`.
    */
   private sectionsOf(node: BaseNode): NodeSections {
     const sections: NodeSections = { mask: 0 };
-    if (node.components.instance !== undefined) return sections;
+    if (node.components.instance !== undefined) {
+      // Instance: bare CORE (variant snapshot) + its componentProperties values.
+      const props = node.components.componentProperties;
+      if (props !== undefined && Object.keys(props.values).length > 0) {
+        sections.componentProps = this.flattenInstanceComponentProps(props.values);
+        sections.mask |= SECTION_BITS.componentProps;
+      }
+      return sections;
+    }
 
     const fills = node.components.fills?.fills;
     if (fills !== undefined && fills.length > 0) {
@@ -813,6 +843,27 @@ export class DeltaSerializerV2 {
       );
       sections.mask |= SECTION_BITS.text;
     }
+    // B.1a — a variant-child that binds its visibility / text / nested-instance to
+    // a component property emits its `componentPropertyReferences` (interned
+    // def-ids). Emitted iff at least one slot is bound (an all-unbound refs
+    // component would just decode to `None`).
+    const refs = node.components.componentPropertyRefs;
+    if (
+      refs !== undefined &&
+      (refs.visible !== undefined ||
+        refs.characters !== undefined ||
+        refs.mainComponent !== undefined)
+    ) {
+      sections.componentProps = {
+        role: 'refs',
+        visible: refs.visible !== undefined ? this.componentPropDefIdFor(refs.visible) : 0,
+        characters:
+          refs.characters !== undefined ? this.componentPropDefIdFor(refs.characters) : 0,
+        mainComponent:
+          refs.mainComponent !== undefined ? this.componentPropDefIdFor(refs.mainComponent) : 0,
+      };
+      sections.mask |= SECTION_BITS.componentProps;
+    }
     return sections;
   }
 
@@ -826,6 +877,7 @@ export class DeltaSerializerV2 {
     if (s.path !== undefined) size += measurePath(s.path);
     if (s.image !== undefined) size += measureImageRef(s.image);
     if (s.text !== undefined) size += measureText(s.text);
+    if (s.componentProps !== undefined) size += measureComponentProps(s.componentProps);
     return size;
   }
 
@@ -852,6 +904,7 @@ export class DeltaSerializerV2 {
       off = encodeImageRef(view, off, this.assetIdFor(s.image.src), s.image.fit);
     }
     if (s.text !== undefined) off = encodeText(view, off, s.text);
+    if (s.componentProps !== undefined) off = encodeComponentProps(view, off, s.componentProps);
     return off;
   }
 
@@ -907,6 +960,45 @@ export class DeltaSerializerV2 {
     const id = this.nextFontId++;
     this.fontIds.set(key, id);
     return id;
+  }
+
+  /**
+   * Intern a component-property `def.id` string, assigning a fresh monotonic u32
+   * on first sight (B.1a). Used for BOTH a child's `componentPropertyReferences`
+   * and an instance's `componentProperties` value keys, so a `visible` ref and
+   * the instance value it resolves against carry the SAME interned id on the
+   * wire. Like `fontIdFor`, NOT reset by a bulk.
+   */
+  private componentPropDefIdFor(defId: string): number {
+    const existing = this.componentPropDefIds.get(defId);
+    if (existing !== undefined) return existing;
+    const id = this.nextComponentPropDefId++;
+    this.componentPropDefIds.set(defId, id);
+    return id;
+  }
+
+  /**
+   * Flatten an INSTANCE's `componentProperties.values` into the wire shape
+   * (def-ids interned, values kind-tagged by JS type). B.1a classifies by value
+   * type: `boolean → bool` (the ONLY kind the render walk resolves today),
+   * `string → text` (CP-D paints it; an instanceSwap value is a string too — it
+   * rides as `text` for now and CP-E refines the encode to `ref` WITHOUT a wire
+   * re-bump, since the reader already decodes all three kinds). Variant-axis
+   * values ride along harmlessly: no child references them, so they're excluded
+   * from `props_hash` and never resolved in paint.
+   */
+  private flattenInstanceComponentProps(
+    values: Record<string, string | boolean>,
+  ): FlatComponentProps {
+    const out: { defId: number; value: FlatPropValue }[] = [];
+    for (const [defId, value] of Object.entries(values)) {
+      const flat: FlatPropValue =
+        typeof value === 'boolean'
+          ? { kind: 'bool', value }
+          : { kind: 'text', text: value };
+      out.push({ defId: this.componentPropDefIdFor(defId), value: flat });
+    }
+    return { role: 'values', values: out };
   }
 
   /**
@@ -1088,6 +1180,8 @@ interface NodeSections {
   path?: PathComponent;
   image?: ImageComponent;
   text?: FlatTextDoc;
+  /** B.1a — instance `componentProperties` values OR a child's ref def-ids. */
+  componentProps?: FlatComponentProps;
 }
 
 /** Write the 12 B header at offset 0. Little-endian. */
