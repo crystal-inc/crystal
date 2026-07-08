@@ -1,6 +1,7 @@
 import { ChevronDown, Anchor } from 'lucide-react';
 import { useLayoutChild } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
+import { PropertyInput } from '../inputs';
 import type { SizingMode } from '@repo/engine/layout';
 
 // 'hug' is defined in SizingMode but not yet implemented in computeLayout
@@ -13,7 +14,7 @@ const SIZING_OPTIONS: { value: SizingMode; label: string }[] = [
 export function LayoutChildInputs({ ids }: { ids: readonly string[] }) {
   const {
     isInsideAutoLayout, parentLayout, layoutChild,
-    setSizingAlongPrimary, setSizingAlongCross, setIsAbsolute,
+    setSizingAlongPrimary, setSizingAlongCross, setPrimaryGrow, setIsAbsolute,
   } = useLayoutChild(ids);
 
   if (!isInsideAutoLayout) return null;
@@ -23,6 +24,9 @@ export function LayoutChildInputs({ ids }: { ids: readonly string[] }) {
   const currentPrimary = layoutChild?.sizingAlongPrimary ?? 'fixed';
   const currentCross = layoutChild?.sizingAlongCross ?? 'fixed';
   const isAbsolute = layoutChild?.isAbsolute ?? false;
+  // Flex-grow weight is only meaningful for a fill child on the primary axis.
+  const isFillPrimary = currentPrimary === 'fill';
+  const grow = layoutChild?.primaryGrow ?? 1;
 
   return (
     <Properties.Section
@@ -60,6 +64,19 @@ export function LayoutChildInputs({ ids }: { ids: readonly string[] }) {
           options={SIZING_OPTIONS}
         />
       </Properties.Grid>
+      {isFillPrimary && (
+        <Properties.Grid>
+          <PropertyInput
+            label='Grow'
+            ariaLabel='Grow'
+            value={grow}
+            onChange={setPrimaryGrow}
+            min={0}
+            step={1}
+            precision={2}
+          />
+        </Properties.Grid>
+      )}
     </Properties.Section>
   );
 }

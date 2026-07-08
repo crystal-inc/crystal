@@ -60,7 +60,8 @@ export function computeLayout(
   // Measure children: resolve sizes
   const resolved: Array<{ id: string; primarySize: number; crossSize: number; config: LayoutChildConfig }> = [];
   let totalFixedPrimary = 0;
-  let fillCount = 0;
+  // Sum of fill children's flex-grow weights (each `primaryGrow`, default 1).
+  let totalFillGrow = 0;
 
   for (const child of flowChildren) {
     const config = child.layoutChild ?? DEFAULT_CHILD;
@@ -69,7 +70,7 @@ export function computeLayout(
     const crossSize = isHorizontal ? t.height : t.width;
 
     if (config.sizingAlongPrimary === 'fill') {
-      fillCount++;
+      totalFillGrow += Math.max(0, config.primaryGrow ?? 1);
     } else {
       totalFixedPrimary += primarySize;
     }
@@ -80,14 +81,16 @@ export function computeLayout(
   // Gap total
   const totalGap = Math.max(0, flowChildren.length - 1) * layout.gap;
 
-  // Distribute fill space
+  // Distribute fill space by weight: each fill child gets a share of the free
+  // space proportional to its `primaryGrow` (default 1 ⇒ equal split). Like CSS
+  // `flex-grow`: size_i = remaining * grow_i / Σgrow.
   const remainingPrimary = Math.max(0, primaryAvailable - totalFixedPrimary - totalGap);
-  const fillSize = fillCount > 0 ? remainingPrimary / fillCount : 0;
 
   // Resolve final sizes
   for (const item of resolved) {
     if (item.config.sizingAlongPrimary === 'fill') {
-      item.primarySize = fillSize;
+      const grow = Math.max(0, item.config.primaryGrow ?? 1);
+      item.primarySize = totalFillGrow > 0 ? (remainingPrimary * grow) / totalFillGrow : 0;
     }
     if (item.config.sizingAlongCross === 'fill') {
       item.crossSize = crossAvailable;

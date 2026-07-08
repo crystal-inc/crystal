@@ -225,6 +225,82 @@ describe('computeLayout', () => {
     expect(result.get('c')).toEqual({ x: 185, y: 0, width: 115, height: 30 });
   });
 
+  it('splits fill space by primaryGrow weight (1:3)', () => {
+    const parentTransform = makeTransform({ width: 400, height: 100 });
+    const layout = makeLayout({ mode: 'horizontal', gap: 0 });
+    const children: ChildEntry[] = [
+      {
+        id: 'a',
+        transform: makeTransform({ width: 0, height: 30 }),
+        layoutChild: makeChild({ sizingAlongPrimary: 'fill', primaryGrow: 1 }),
+      },
+      {
+        id: 'b',
+        transform: makeTransform({ width: 0, height: 30 }),
+        layoutChild: makeChild({ sizingAlongPrimary: 'fill', primaryGrow: 3 }),
+      },
+    ];
+
+    const result = computeLayout(parentTransform, layout, children);
+
+    // available = 400, no fixed, no gap → remaining = 400, Σgrow = 4
+    // a = 400 * 1/4 = 100, b = 400 * 3/4 = 300
+    expect(result.get('a')).toEqual({ x: 0, y: 0, width: 100, height: 30 });
+    expect(result.get('b')).toEqual({ x: 100, y: 0, width: 300, height: 30 });
+  });
+
+  it('defaults primaryGrow to 1 → equal split (regression, no weight set)', () => {
+    const parentTransform = makeTransform({ width: 300, height: 100 });
+    const layout = makeLayout({ mode: 'horizontal', gap: 0 });
+    const children: ChildEntry[] = [
+      {
+        id: 'a',
+        transform: makeTransform({ width: 0, height: 30 }),
+        layoutChild: makeChild({ sizingAlongPrimary: 'fill' }),
+      },
+      {
+        id: 'b',
+        transform: makeTransform({ width: 0, height: 30 }),
+        layoutChild: makeChild({ sizingAlongPrimary: 'fill' }),
+      },
+    ];
+
+    const result = computeLayout(parentTransform, layout, children);
+
+    // no weights → each defaults to 1 → equal split (150 / 150)
+    expect(result.get('a')).toEqual({ x: 0, y: 0, width: 150, height: 30 });
+    expect(result.get('b')).toEqual({ x: 150, y: 0, width: 150, height: 30 });
+  });
+
+  it('mixes a weighted fill with a fixed child', () => {
+    const parentTransform = makeTransform({ width: 300, height: 100 });
+    const layout = makeLayout({ mode: 'horizontal', gap: 0 });
+    const children: ChildEntry[] = [
+      {
+        id: 'fixed',
+        transform: makeTransform({ width: 60, height: 30 }),
+        layoutChild: makeChild({ sizingAlongPrimary: 'fixed' }),
+      },
+      {
+        id: 'a',
+        transform: makeTransform({ width: 0, height: 30 }),
+        layoutChild: makeChild({ sizingAlongPrimary: 'fill', primaryGrow: 1 }),
+      },
+      {
+        id: 'b',
+        transform: makeTransform({ width: 0, height: 30 }),
+        layoutChild: makeChild({ sizingAlongPrimary: 'fill', primaryGrow: 2 }),
+      },
+    ];
+
+    const result = computeLayout(parentTransform, layout, children);
+
+    // remaining = 300 - 60 = 240, Σgrow = 3 → a = 80, b = 160
+    expect(result.get('fixed')).toEqual({ x: 0, y: 0, width: 60, height: 30 });
+    expect(result.get('a')).toEqual({ x: 60, y: 0, width: 80, height: 30 });
+    expect(result.get('b')).toEqual({ x: 140, y: 0, width: 160, height: 30 });
+  });
+
   it('fills children along cross axis', () => {
     const parentTransform = makeTransform({ width: 300, height: 100 });
     const layout = makeLayout({

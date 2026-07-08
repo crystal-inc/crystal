@@ -79,6 +79,7 @@ export const EDIT_LABEL = {
   autoLayout: field('Auto-layout'),
   padding: field('Padding'),
   layoutChildSizing: field('Layout child sizing'),
+  layoutChildGrow: field('Layout child grow'),
   absolutePosition: field('Absolute position'),
 } as const;
 
