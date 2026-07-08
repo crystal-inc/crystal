@@ -47,7 +47,23 @@ fn set_canvas_rect(
     dpr: f64,
 ) {
     *state.shared.drawable_size.lock().unwrap() = (w * dpr, h * dpr);
-    let _ = (app, x, y); // layer frame update lands in Task 5
+    // tauri 2's run_on_main_thread takes a zero-arg FnOnce(), so capture an
+    // AppHandle clone and use it inside instead of a handle argument.
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let state = handle.state::<SpikeState>();
+        let guard = state.main_layer.lock().unwrap();
+        if let Some(layer) = guard.as_ref() {
+            // CALayer origin is bottom-left on macOS when the parent view is
+            // not flipped; convert from the CSS top-left rect.
+            let parent_h = layer
+                .0
+                .superlayer()
+                .map(|s| s.bounds().size.height)
+                .unwrap_or(h);
+            crate::layer::set_layer_frame(&layer.0, x, parent_h - y - h, w, h);
+        }
+    });
 }
 
 /// Spike-harness only: surface a JS-computed result line on the dev-process
