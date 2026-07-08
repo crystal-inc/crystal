@@ -1,6 +1,7 @@
 import { createRecorder, type Tx } from '../universal/recorder';
 import type { NodeId, NodeSnapshot, Operation } from '../../ir/operation';
 import type { RichNodeSnapshot } from '../../ir/read';
+import type { EventsHub } from '../runtime/events';
 
 /**
  * The narrow slice of a host backend a facade run needs: read the current
@@ -49,6 +50,13 @@ export interface FacadeContext {
   selectionIds: readonly NodeId[];
   /** Present only on a rich run ({@link runWithFacadeRich}); absent on the one-shot sync path. */
   rich?: RichReadView;
+  /**
+   * Present only on a long-lived run (the R3 session, and R2 façade tests) — the
+   * neutral events hub the façade's `on` / `off` / `once` bind to. Absent on the
+   * one-shot sync path, so `figma.on(...)` / `penpot.on(...)` fall through to the
+   * strict proxy and throw `Unimplemented` (a one-shot run has no event source).
+   */
+  events?: EventsHub;
 }
 
 const isThenable = (v: unknown): v is Promise<unknown> =>

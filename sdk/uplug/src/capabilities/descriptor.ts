@@ -81,6 +81,10 @@ export const CAPABILITIES: readonly CapabilityDescriptor[] = [
   { method: 'node.imageFill',    tier: 'extended', configField: null,       op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'degrade' }), note: 'async on penpot (uploadMedia); scaleMode degrade' },
   { method: 'text.setCharacters',tier: 'extended', configField: null,       op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'degrade', penpot: 'map' }), note: 'glaze setter drops lists/structure' },
   { method: 'node.autoLayoutFlex',tier: 'extended',configField: null,       op: null,          async: false, hosts: M({ figma: 'map', glaze: 'emulate', penpot: 'map' }) },
+  // --- Runtime events (R2) — event subscription hub (no write op). The neutral
+  //     intersection glaze can serve maps on all three hosts; the full host kind
+  //     sets diverge (see note), so this is `extended`, not lossless-common core. ---
+  { method: 'runtime.events',    tier: 'extended', configField: null,       op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'on/off event pump. Neutral kinds = selectionchange (←selectionChanged) + pagechange (←pageChanged) + documentchange (←nodeAdded/Changed/Removed merged). figma currentpagechange→pagechange; penpot lacks documentchange, and themechange/run/close have no surface backing → Unimplemented' },
   { method: 'node.strokeDash',   tier: 'extended', configField: null,       op: null,          async: false, hosts: M({ figma: 'map', glaze: 'degrade', penpot: 'degrade' }), note: 'figma number[] vs penpot enum; glaze none' },
   { method: 'node.group',        tier: 'extended', configField: null,       op: null,          async: false, hosts: M({ figma: 'map', glaze: 'degrade', penpot: 'map' }), note: 'glaze has no group primitive -> frame' },
 
