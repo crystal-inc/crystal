@@ -1,5 +1,6 @@
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
+import type { Constraints } from '../constraints';
 
 export type NodeId = string & { readonly __node: unique symbol };
 export const nodeId = (s: string): NodeId => s as NodeId;
@@ -37,6 +38,9 @@ export type Operation =
   | { kind: 'set-fills'; ref: NodeId; value: Paint[] }
   | { kind: 'set-strokes'; ref: NodeId; value: Stroke[] }
   | { kind: 'set-corner'; ref: NodeId; value: CornerRadius }
+  // Set BOTH constraint axes on a node at once (the neutral `{ horizontal,
+  // vertical }`). Field-routed from the `constraints` create-config field.
+  | { kind: 'set-constraints'; ref: NodeId; value: Constraints }
   // Set ONE component/variant property on an instance node. `defId` is the
   // property's stable host key (a glaze `def.id`, a Figma property name, or a
   // penpot variant-axis name — the façade passes it through verbatim). NOT a

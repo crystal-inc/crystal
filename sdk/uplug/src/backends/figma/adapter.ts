@@ -2,9 +2,11 @@
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeId } from '../../ir/operation';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Stroke } from '../../stroke';
+import type { Constraints } from '../../constraints';
 import { Unavailable } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
 import { figmaConverter } from '../../convert/figma';
+import { neutralConstraintToFigma } from '../../convert/figma';
 import type { HostAdapter } from '../HostAdapter';
 
 /**
@@ -31,7 +33,14 @@ interface WritableNode {
   topRightRadius: number;
   bottomRightRadius: number;
   bottomLeftRadius: number;
+  constraints: Constraints2D;
   remove(): void;
+}
+
+/** The figma `Constraints` shape the adapter writes (its own 5-value enum per axis). */
+interface Constraints2D {
+  horizontal: 'MIN' | 'CENTER' | 'MAX' | 'STRETCH' | 'SCALE';
+  vertical: 'MIN' | 'CENTER' | 'MAX' | 'STRETCH' | 'SCALE';
 }
 
 const writable = (node: SceneNode): WritableNode => node as unknown as WritableNode;
@@ -232,6 +241,12 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
     setCorner: (handle, value) => {
       applyCorner(writable(handle), value);
     },
+    setConstraints: (handle, value) => {
+      writable(handle).constraints = {
+        horizontal: neutralConstraintToFigma(value.horizontal),
+        vertical: neutralConstraintToFigma(value.vertical),
+      };
+    },
     setComponentProperty: (handle, defId, value) => {
       // figma's `InstanceNode.setProperties({ [name]: value })` — the neutral
       // `defId` IS the figma property name (VARIANT axis or a `#X:Y`-suffixed
@@ -256,6 +271,9 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
     assertStrokes: assertStrokesEmpty,
     assertCorner: (_value) => {
       // corner is always mappable on figma (uniform + per-corner) — no degrade.
+    },
+    assertConstraints: (_value: Constraints) => {
+      // figma's 5-value model is the neutral model 1:1 — always mappable.
     },
     assertComponentProperty: (_defId, _value) => {
       // figma has the native typed model (instance.setProperties) — always mappable.

@@ -56,6 +56,7 @@ export const CHILDREN_LAYOUT = 'children:layout';
 // --- Layout child (per-item flex-style sizing inside an auto-layout parent) ---
 
 export const LAYOUT_CHILD = 'layoutChild';
+export const CONSTRAINTS = 'constraints';
 
 // --- Text ---
 
@@ -149,6 +150,7 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'valueSources',
   'variableModeOverrides',
   'layoutChild',
+  'constraints',
 ];
 
 /**
@@ -170,6 +172,7 @@ export function componentPrefixOf(key: string): keyof NodeComponents | null {
   if (key === MODE_OVERRIDES) return 'variableModeOverrides';
   if (key === CORNER_RADIUS) return 'cornerRadius';
   if (key === LAYOUT_CHILD) return 'layoutChild';
+  if (key === CONSTRAINTS) return 'constraints';
 
   // Prefixed keys: `<component>:<field>`
   const colonIdx = key.indexOf(':');

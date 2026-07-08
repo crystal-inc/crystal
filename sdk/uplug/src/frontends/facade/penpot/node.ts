@@ -5,6 +5,14 @@ import { type CornerRadius, type NodeId, type NodeKind } from '../../../ir/opera
 import type { ComponentPropertyValue, Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
 import type { StagedAll } from '../../universal/recorder';
 import { penpotConverter } from '../../../convert/penpot';
+import {
+  penpotHorizontalToNeutral,
+  penpotVerticalToNeutral,
+  neutralConstraintToPenpotHorizontal,
+  neutralConstraintToPenpotVertical,
+  type PenpotConstraintHorizontal,
+  type PenpotConstraintVertical,
+} from '../../../convert/penpot';
 import { makeStrictProxy } from '../unimplemented';
 import { Unavailable } from '../../../errors';
 
@@ -68,6 +76,16 @@ export interface PenpotShape {
   set blocked(v: boolean);
   get borderRadius(): CornerRadius;
   set borderRadius(v: CornerRadius);
+  /**
+   * penpot `shape.constraintsHorizontal` / `constraintsVertical` — the two axes
+   * are separate props with axis-specific edge names. Read/write penpot's own
+   * enums; the façade maps to/from the neutral value on the staged handle.
+   * Bounded read (staged buffer, default `left`/`top` for an unwritten node).
+   */
+  get constraintsHorizontal(): PenpotConstraintHorizontal;
+  set constraintsHorizontal(v: PenpotConstraintHorizontal);
+  get constraintsVertical(): PenpotConstraintVertical;
+  set constraintsVertical(v: PenpotConstraintVertical);
   get fills(): readonly NeutralPaint[];
   set fills(fills: readonly Fill[]);
   resize(w: number, h: number): void;
@@ -160,6 +178,20 @@ export function penpotShapeProxy(staged: StagedAll, kind?: NodeKind, richCtx?: P
     },
     set borderRadius(v: CornerRadius) {
       staged.cornerRadius = v;
+    },
+    get constraintsHorizontal(): PenpotConstraintHorizontal {
+      return neutralConstraintToPenpotHorizontal(staged.constraints.horizontal);
+    },
+    set constraintsHorizontal(v: PenpotConstraintHorizontal) {
+      // Write the FULL neutral pair (the recorder emits both axes as one op);
+      // preserve the current vertical value from the staged buffer.
+      staged.constraints = { ...staged.constraints, horizontal: penpotHorizontalToNeutral(v) };
+    },
+    get constraintsVertical(): PenpotConstraintVertical {
+      return neutralConstraintToPenpotVertical(staged.constraints.vertical);
+    },
+    set constraintsVertical(v: PenpotConstraintVertical) {
+      staged.constraints = { ...staged.constraints, vertical: penpotVerticalToNeutral(v) };
     },
     get fills(): readonly NeutralPaint[] {
       return richCtx ? richCtx.rich.fills : staged.fills;

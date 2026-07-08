@@ -16,6 +16,7 @@ import type {
   ComponentPropertyDef,
   ComponentPropertiesComponent,
   ComponentPropertyRefsComponent,
+  ConstraintsComponent,
   CornerRadiusComponent,
   EffectsComponent,
   ExportSettingsComponent,
@@ -43,6 +44,7 @@ import {
   VALUE_SOURCES,
   CHILDREN_CLIP,
   CHILDREN_LAYOUT,
+  CONSTRAINTS,
   LAYOUT_CHILD,
   COMPONENT_IS_COMPONENT,
   COMPONENT_PREFIXES,
@@ -195,6 +197,13 @@ function assignComponent(
         components.layoutChild = yNode.get(LAYOUT_CHILD) as LayoutChildConfig;
       } else {
         delete components.layoutChild;
+      }
+      return;
+    case 'constraints':
+      if (yNode.has(CONSTRAINTS)) {
+        components.constraints = yNode.get(CONSTRAINTS) as ConstraintsComponent;
+      } else {
+        delete components.constraints;
       }
       return;
     case 'fills':

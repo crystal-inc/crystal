@@ -1,0 +1,83 @@
+import { describe, expect, it, afterEach } from 'vitest';
+import React from 'react';
+import { screen, waitFor, cleanup } from '@testing-library/react';
+import { renderWithDoc } from '../../../../_test-utils';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { ConstraintsSection } from '@/features/editor/ui/properties/sections/ConstraintsSection';
+import { createNode } from '@repo/engine/nodes';
+import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
+
+/** Seed a plain frame + one child; render the section for that child. */
+async function renderChildInFrame(opts: { autoLayoutParent?: boolean } = {}) {
+  const utils = await renderWithDoc(<ConstraintsSection ids={['child']} />, {
+    setup: (doc) => {
+      const page = doc.getPages()[0];
+      attachSceneGraph(page.sceneGraph);
+      page.sceneGraph.addNode({
+        ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } }),
+        id: 'parent',
+      });
+      if (opts.autoLayoutParent) {
+        page.sceneGraph.updateComponent('parent', 'children', { layout: DEFAULT_LAYOUT_CONFIG });
+      }
+      page.sceneGraph.addNode(
+        { ...createNode('rect', { transform: { x: 10, y: 10, width: 20, height: 20 } }), id: 'child' },
+        'parent',
+      );
+    },
+  });
+  const page = utils.doc.getPages()[0];
+  const readConstraints = () => page.sceneGraph.getNode('child')?.components.constraints;
+  return { ...utils, readConstraints };
+}
+
+afterEach(() => cleanup());
+
+describe('ConstraintsSection', () => {
+  it('clicking the pin widget right edge sets horizontal = max', async () => {
+    const { user, readConstraints } = await renderChildInFrame();
+    await user.click(screen.getByLabelText('Constrain right'));
+    await waitFor(() => expect(readConstraints()?.horizontal).toBe('max'));
+  });
+
+  it('selecting "stretch" in the Horizontal dropdown writes the component', async () => {
+    const { user, readConstraints } = await renderChildInFrame();
+    // Open the Horizontal select and choose "Left & right" (stretch).
+    await user.click(screen.getByLabelText('Horizontal'));
+    await user.click(await screen.findByText('Left & right'));
+    await waitFor(() => expect(readConstraints()?.horizontal).toBe('stretch'));
+  });
+
+  it('is HIDDEN for a child of an auto-layout parent (mutual exclusivity)', async () => {
+    await renderChildInFrame({ autoLayoutParent: true });
+    // The whole section (its pin group) must not render.
+    expect(screen.queryByLabelText('Constraints pin')).toBeNull();
+    expect(screen.queryByLabelText('Horizontal')).toBeNull();
+  });
+
+  it('shows "Mixed" when two children carry different constraints', async () => {
+    const { user } = await renderWithDoc(<ConstraintsSection ids={['a', 'b']} />, {
+      setup: (doc) => {
+        const page = doc.getPages()[0];
+        attachSceneGraph(page.sceneGraph);
+        page.sceneGraph.addNode({
+          ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } }),
+          id: 'parent',
+        });
+        page.sceneGraph.addNode(
+          { ...createNode('rect', { transform: { x: 10, y: 10, width: 20, height: 20 } }), id: 'a' },
+          'parent',
+        );
+        page.sceneGraph.addNode(
+          { ...createNode('rect', { transform: { x: 40, y: 40, width: 20, height: 20 } }), id: 'b' },
+          'parent',
+        );
+        page.sceneGraph.updateComponent('a', 'constraints', { horizontal: 'min', vertical: 'min' });
+        page.sceneGraph.updateComponent('b', 'constraints', { horizontal: 'max', vertical: 'min' });
+      },
+    });
+    void user;
+    // Horizontal is mixed across a/b → the select shows the "Mixed" option label.
+    expect(screen.getByText('Mixed')).toBeTruthy();
+  });
+});

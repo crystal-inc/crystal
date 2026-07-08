@@ -6,6 +6,15 @@ import { convertPaintToPenpot, type PenpotStop } from './paint';
 import { penpotColorToNeutralHex } from './color';
 import { penpotPointsToAngle } from './gradient';
 
+export {
+  penpotHorizontalToNeutral,
+  penpotVerticalToNeutral,
+  neutralConstraintToPenpotHorizontal,
+  neutralConstraintToPenpotVertical,
+  type PenpotConstraintHorizontal,
+  type PenpotConstraintVertical,
+} from './constraints';
+
 /** The host's own fill representation. */
 export type PenpotFill = Fill;
 /**

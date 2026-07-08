@@ -28,6 +28,12 @@ export function validateOps(ops: readonly Operation[]): void {
       case 'set-corner':
         if (!(typeof op.value === 'number' || Array.isArray(op.value))) at('value must be number|tuple');
         break;
+      case 'set-constraints':
+        if (op.value === null || typeof op.value !== 'object') at('value must be a {horizontal,vertical} object');
+        else if (typeof op.value.horizontal !== 'string' || typeof op.value.vertical !== 'string') {
+          at('horizontal/vertical must be constraint strings');
+        }
+        break;
       case 'set-component-property':
         if (typeof op.defId !== 'string') at('missing defId');
         if (typeof op.value !== 'string' && typeof op.value !== 'boolean') at('value must be string|boolean');

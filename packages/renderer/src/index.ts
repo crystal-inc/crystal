@@ -56,6 +56,7 @@ export { ViewportManager } from './systems/ViewportManager';
 export { CursorManager } from './systems/CursorManager';
 export { ComponentSetResizer } from './systems/ComponentSetResizer';
 export { AutoLayoutSystem } from './systems/AutoLayoutSystem';
+export { ConstraintsSystem } from './systems/ConstraintsSystem';
 export { TextAutoResizeSystem } from './systems/TextAutoResizeSystem';
 export { SpatialIndexSystem, reconcileSpatialIndex } from './systems/SpatialIndexSystem';
 export { LodSystem } from './systems/LodSystem';

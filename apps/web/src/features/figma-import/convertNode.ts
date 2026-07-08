@@ -7,6 +7,7 @@ import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
 import { convertLayout, convertLayoutChild } from './convertLayout';
+import { convertConstraints } from './convertConstraints';
 import { convertVectorPath } from './convertPath';
 import { decodeVectorCommands } from './decodeVectorCommands';
 import { convertArrowheads } from './convertArrowheads';
@@ -638,6 +639,13 @@ function processNode(
   const layoutChild = convertLayoutChild(nc);
   if (layoutChild) {
     node.components.layoutChild = layoutChild;
+  }
+
+  // Constraints (pin/scale relative to the containing frame). Unknown enums →
+  // lossy-report, never silent. `null` for the default MIN/MIN (no component).
+  const constraints = convertConstraints(nc, pushForNode);
+  if (constraints) {
+    node.components.constraints = constraints;
   }
 
   // Standalone COMPONENT/SYMBOL: wrap in synthetic ComponentSet so engine

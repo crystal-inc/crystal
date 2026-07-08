@@ -63,6 +63,9 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
       case 'set-corner':
         adapter.setCorner(resolve(ctx, op.ref), op.value);
         return;
+      case 'set-constraints':
+        adapter.setConstraints(resolve(ctx, op.ref), op.value);
+        return;
       case 'set-component-property':
         adapter.setComponentProperty(resolve(ctx, op.ref), op.defId, op.value);
         return;
@@ -104,6 +107,9 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         return;
       case 'set-corner':
         adapter.assertCorner(op.value);
+        return;
+      case 'set-constraints':
+        adapter.assertConstraints(op.value);
         return;
       case 'set-component-property':
         adapter.assertComponentProperty(op.defId, op.value);

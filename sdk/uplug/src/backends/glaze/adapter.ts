@@ -1,4 +1,5 @@
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeId } from '../../ir/operation';
+import type { Constraints } from '../../constraints';
 import type { BlendMode, RichNodeSnapshot } from '../../ir/read';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Paint } from '../../paint';
@@ -239,6 +240,12 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
     setCorner: (handle, value) => {
       applyCorner(handle, value);
     },
+    setConstraints: (handle, value) => {
+      // Route through the generic component path: buffer the `constraints`
+      // component bag; flush lands it via `insertNode` (new) / `updateComponent`
+      // (existing). glaze has the native per-axis component — no degrade.
+      handle.components.constraints = { horizontal: value.horizontal, vertical: value.vertical };
+    },
     setComponentProperty: (handle, defId, value) => {
       // Buffer the DESIGN component-property write — flush drains it through
       // `surface.setInstanceProperty` (NOT `updateComponent`; see the ECS-bag
@@ -270,6 +277,9 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
     },
     assertCorner: (_value) => {
       // corner is always mappable on glaze (uniform radius + per-corner) — no degrade.
+    },
+    assertConstraints: (_value: Constraints) => {
+      // glaze has the native per-axis constraint component — always mappable.
     },
     assertComponentProperty: (_defId, _value) => {
       // glaze has the native typed component-property model (setInstanceProperty) —

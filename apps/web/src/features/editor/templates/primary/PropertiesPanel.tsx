@@ -18,6 +18,7 @@ import {
   NodeNameInput,
   FramePresetsGrid,
   TransformInputs,
+  ConstraintsSection,
   FillInputs,
   StrokeInputs,
   CornerRadiusInputs,
@@ -117,6 +118,7 @@ function SelectionInspector() {
       {singleNode && <NodeNameInput nodeId={singleNode.id} />}
       {singleNode && <ComponentSection nodeId={singleNode.id} />}
       {has('transform') && <TransformInputs ids={ids} />}
+      {has('constraints') && <ConstraintsSection ids={ids} />}
       {singleNode && <LayoutChildInputs ids={ids} />}
       {has('fill') && <FillInputs ids={ids} />}
       {has('stroke') && <StrokeInputs ids={ids} />}

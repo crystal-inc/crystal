@@ -43,6 +43,18 @@ describe('capability descriptor SSOT', () => {
     expect(supportFor('node.gradientFill', 'glaze')).toBe('map');
   });
 
+  it('node.constraints now maps on ALL hosts + carries a set-constraints op (glaze flip)', () => {
+    // The neutral 5-value superset makes figma <-> penpot lossless through glaze.
+    for (const h of HOST_IDS) expect(supportFor('node.constraints', h)).toBe('map');
+    const d = CAPABILITIES.find((c) => c.method === 'node.constraints');
+    expect(d?.op).toBe('set-constraints');
+    expect(d?.configField).toBe('constraints');
+  });
+
+  it('config field "constraints" resolves to the set-constraints op', () => {
+    expect(descriptorForConfigField('constraints')?.op).toBe('set-constraints');
+  });
+
   it('runtime.events (R2) maps on all three hosts and is an extended (not core) runtime row', () => {
     // Event subscription — the neutral intersection (selectionchange + pagechange
     // + merged documentchange) maps on all three; the full host kind sets diverge

@@ -2,6 +2,7 @@ import type { BaseNode, NodeType } from '@repo/engine/nodes';
 
 export type SectionType =
   | 'transform'
+  | 'constraints'
   | 'fill'
   | 'stroke'
   | 'cornerRadius'
@@ -16,9 +17,13 @@ export interface SectionConfig {
   type: SectionType;
 }
 
+// `constraints` is added to every type EXCEPT slice (slice is rootOnly — it has
+// no resizable parent to pin against). The section further self-gates at render:
+// it hides unless the node's parent is a resizable, NON-auto-layout container.
 export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
   rect: [
     { type: 'transform' },
+    { type: 'constraints' },
     { type: 'fill' },
     { type: 'stroke' },
     { type: 'cornerRadius' },
@@ -27,6 +32,7 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
   ],
   ellipse: [
     { type: 'transform' },
+    { type: 'constraints' },
     { type: 'fill' },
     { type: 'stroke' },
     { type: 'effects' },
@@ -34,6 +40,7 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
   ],
   frame: [
     { type: 'transform' },
+    { type: 'constraints' },
     { type: 'fill' },
     { type: 'stroke' },
     { type: 'cornerRadius' },
@@ -42,6 +49,7 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
   ],
   text: [
     { type: 'transform' },
+    { type: 'constraints' },
     { type: 'text' },
     { type: 'fill' },
     { type: 'stroke' },
@@ -50,17 +58,20 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
   ],
   line: [
     { type: 'transform' },
+    { type: 'constraints' },
     { type: 'stroke' },
     { type: 'appearance' },
   ],
   arrow: [
     { type: 'transform' },
+    { type: 'constraints' },
     { type: 'stroke' },
     { type: 'arrowheads' },
     { type: 'appearance' },
   ],
   path: [
     { type: 'transform' },
+    { type: 'constraints' },
     { type: 'fill' },
     { type: 'stroke' },
     { type: 'effects' },
@@ -68,6 +79,7 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
   ],
   image: [
     { type: 'transform' },
+    { type: 'constraints' },
     { type: 'image' },
     { type: 'appearance' },
   ],
@@ -77,6 +89,7 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
   ],
   section: [
     { type: 'transform' },
+    { type: 'constraints' },
     { type: 'fill' },
     { type: 'appearance' },
   ],

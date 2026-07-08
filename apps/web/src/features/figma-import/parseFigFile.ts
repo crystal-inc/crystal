@@ -270,6 +270,10 @@ export interface FigmaNodeChange {
   stackPositioning?: string;
   stackChildPrimaryGrow?: number;
   stackChildAlignSelf?: string;
+  // Constraints (pin/scale relative to the containing frame). Enum:
+  // 'MIN' | 'CENTER' | 'MAX' | 'STRETCH' | 'SCALE'.
+  horizontalConstraint?: string;
+  verticalConstraint?: string;
   vectorData?: FigmaVectorData;
   // Instance → main-component link. Figma stores it on `symbolData.symbolID`
   // (Sketch-era "symbol" naming), NOT a top-level `componentID`.
