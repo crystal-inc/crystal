@@ -193,6 +193,7 @@ interface SchemaV2 {
     measureLineRecord: Field[];
     remoteSelectionRecord: Field[];
     penGuideRecord: Field[];
+    layoutGridRecord: Field[];
   };
   textLayout: {
     containerHeader: Field[];
@@ -245,6 +246,7 @@ const chromePathVertexRecord = layout(schemaV2.chromeLayout.pathVertexRecord);
 const chromeMeasureLineRecord = layout(schemaV2.chromeLayout.measureLineRecord);
 const chromeRemoteSelectionRecord = layout(schemaV2.chromeLayout.remoteSelectionRecord);
 const chromePenGuideRecord = layout(schemaV2.chromeLayout.penGuideRecord);
+const chromeLayoutGridRecord = layout(schemaV2.chromeLayout.layoutGridRecord);
 
 const CHROME_HEADER_SIZE = chromeHeader.size;
 const CHROME_SELECTION_RECORD_SIZE = chromeSelectionRecord.size;
@@ -258,6 +260,7 @@ const CHROME_PATH_VERTEX_RECORD_SIZE = chromePathVertexRecord.size;
 const CHROME_MEASURE_LINE_RECORD_SIZE = chromeMeasureLineRecord.size;
 const CHROME_REMOTE_SELECTION_RECORD_SIZE = chromeRemoteSelectionRecord.size;
 const CHROME_PEN_GUIDE_RECORD_SIZE = chromePenGuideRecord.size;
+const CHROME_LAYOUT_GRID_RECORD_SIZE = chromeLayoutGridRecord.size;
 
 const magicBytesV2 = [...schemaV2.magic].map((c) => c.charCodeAt(0));
 const MAGIC_V2_LE =
@@ -344,6 +347,7 @@ function emitTsV2(): string {
   const chromeMeasureLineOffsets = chromeOffsetsBlock(chromeMeasureLineRecord);
   const chromeRemoteSelectionOffsets = chromeOffsetsBlock(chromeRemoteSelectionRecord);
   const chromePenGuideOffsets = chromeOffsetsBlock(chromePenGuideRecord);
+  const chromeLayoutGridOffsets = chromeOffsetsBlock(chromeLayoutGridRecord);
 
   const chromeHeaderFlagConsts = tsFlagConsts(
     "CHROME_HEADER",
@@ -518,6 +522,7 @@ export const CHROME_PATH_VERTEX_RECORD_SIZE = ${CHROME_PATH_VERTEX_RECORD_SIZE};
 export const CHROME_MEASURE_LINE_RECORD_SIZE = ${CHROME_MEASURE_LINE_RECORD_SIZE};
 export const CHROME_REMOTE_SELECTION_RECORD_SIZE = ${CHROME_REMOTE_SELECTION_RECORD_SIZE};
 export const CHROME_PEN_GUIDE_RECORD_SIZE = ${CHROME_PEN_GUIDE_RECORD_SIZE};
+export const CHROME_LAYOUT_GRID_RECORD_SIZE = ${CHROME_LAYOUT_GRID_RECORD_SIZE};
 
 export const CHROME_HEADER_OFFSETS = {
 ${chromeHeaderOffsets}
@@ -565,6 +570,10 @@ ${chromeRemoteSelectionOffsets}
 
 export const CHROME_PEN_GUIDE_OFFSETS = {
 ${chromePenGuideOffsets}
+} as const;
+
+export const CHROME_LAYOUT_GRID_OFFSETS = {
+${chromeLayoutGridOffsets}
 } as const;
 
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
@@ -678,6 +687,10 @@ function emitRustV2(): string {
   const chromePenGuideOffsetConsts = chromeOffsetConsts(
     "PEN_GUIDE",
     chromePenGuideRecord,
+  );
+  const chromeLayoutGridOffsetConsts = chromeOffsetConsts(
+    "LAYOUT_GRID",
+    chromeLayoutGridRecord,
   );
 
   const chromeHeaderFlagConsts = rustFlagConsts(
@@ -804,6 +817,7 @@ pub const CHROME_PATH_VERTEX_RECORD_SIZE: usize = ${CHROME_PATH_VERTEX_RECORD_SI
 pub const CHROME_MEASURE_LINE_RECORD_SIZE: usize = ${CHROME_MEASURE_LINE_RECORD_SIZE};
 pub const CHROME_REMOTE_SELECTION_RECORD_SIZE: usize = ${CHROME_REMOTE_SELECTION_RECORD_SIZE};
 pub const CHROME_PEN_GUIDE_RECORD_SIZE: usize = ${CHROME_PEN_GUIDE_RECORD_SIZE};
+pub const CHROME_LAYOUT_GRID_RECORD_SIZE: usize = ${CHROME_LAYOUT_GRID_RECORD_SIZE};
 
 ${chromeHeaderOffsetConsts}
 
@@ -828,6 +842,8 @@ ${chromeMeasureLineOffsetConsts}
 ${chromeRemoteSelectionOffsetConsts}
 
 ${chromePenGuideOffsetConsts}
+
+${chromeLayoutGridOffsetConsts}
 
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
 ${chromeHeaderFlagConsts}
@@ -919,6 +935,12 @@ mod tests {
         assert_eq!(CHROME_MEASURE_LINE_RECORD_SIZE, 20);
         assert_eq!(CHROME_REMOTE_SELECTION_RECORD_SIZE, 24);
         assert_eq!(CHROME_PEN_GUIDE_RECORD_SIZE, 20);
+        assert_eq!(CHROME_LAYOUT_GRID_RECORD_SIZE, 20);
+        // layoutGridCount reuses the former header pad slot @30 — the header size
+        // stays 32, so every earlier record's byte position is unchanged.
+        assert_eq!(CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT, 30);
+        assert_eq!(CHROME_LAYOUT_GRID_OFFSET_X, 0);
+        assert_eq!(CHROME_LAYOUT_GRID_OFFSET_COLOR, 16);
         assert_eq!(CHROME_HEADER_OFFSET_PENGUIDECOUNT, 28);
         assert_eq!(CHROME_PEN_GUIDE_OFFSET_FLAGS, 16);
         assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND, 0x01);

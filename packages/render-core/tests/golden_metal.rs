@@ -132,6 +132,12 @@ mod metal_golden {
             .join("chrome_pathedit.png")
     }
 
+    fn chrome_layout_grids_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("chrome_layout_grids.png")
+    }
+
     fn chrome_labels_golden_path() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("golden")
@@ -773,6 +779,41 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_chrome_pathedit: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// L2b: the LAYOUT-GRID overlay chrome pass — a frame's column/row grid drawn
+    /// as low-alpha world-space bands. Renders a 2-column grid (two vertical red
+    /// bands with a white gap) + a full-width row band via the production
+    /// `paint_chrome` at dpr 2 and compares against the committed golden. Proves:
+    /// the bands fill at world→device (scaling with content, not constant-px), a
+    /// 2-column grid draws exactly 2 vertical bands, and the gap between them stays
+    /// unpainted. The COMPUTE lives in the engine (`computeGridLines`) + the TS
+    /// producer (`collectLayoutGridsChrome`); this proves the render.
+    #[test]
+    fn golden_chrome_layout_grids() {
+        let Some(png) = render_offscreen(render_core::testing::draw_chrome_layout_grids) else {
+            eprintln!(
+                "golden_chrome_layout_grids: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = chrome_layout_grids_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_chrome_layout_grids: wrote baseline to {}", path.display());
             return;
         }
 

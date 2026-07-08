@@ -5,6 +5,7 @@ import type {
   FlatChromeLabel,
   FlatChromeState,
   FlatCornerHandles,
+  FlatLayoutGrid,
   FlatMeasureLine,
   FlatPathVertex,
   FlatPenGuide,
@@ -72,6 +73,13 @@ export interface ChromeStateInputs {
    * connect cross. Empty when no pen gesture is in progress.
    */
   penGuides?: readonly FlatPenGuide[];
+  /**
+   * Precomputed layout-grid overlay bands from `collectLayoutGridsChrome`, which
+   * walks EVERY frame-with-grids in the scene (not just the selection — Figma
+   * parity: grids show on unselected frames too). Empty when no frame carries a
+   * visible layout grid.
+   */
+  layoutGrids?: readonly FlatLayoutGrid[];
   /**
    * Precomputed container labels from `collectContainerLabelsChrome`, which owns
    * the full layout (eligibility + anchor + ellipsis + collision + LOD gate).
@@ -154,6 +162,7 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
     measureLines: inputs.measureLines ? [...inputs.measureLines] : [],
     remoteSelections: inputs.remoteSelections ? [...inputs.remoteSelections] : [],
     penGuides: inputs.penGuides ? [...inputs.penGuides] : [],
+    layoutGrids: inputs.layoutGrids ? [...inputs.layoutGrids] : [],
     selectionColor: inputs.selectionColor >>> 0,
     primaryColor: inputs.primaryColor >>> 0,
     theme: inputs.theme,
