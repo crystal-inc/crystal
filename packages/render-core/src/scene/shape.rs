@@ -111,13 +111,15 @@ pub struct Shape {
     /// non-zero (a live, serializable variant); `Some(0)` is normalised to `None`
     /// by the reader — a missing/unresolvable variant snapshots nothing.
     pub instance_variant: Option<u32>,
-    /// B.1a — on a VARIANT-CHILD node (non-instance): the interned def-ids this
-    /// node's `[visible, characters, mainComponent]` are bound to (Figma's
-    /// `componentPropertyReferences`), in that FIXED order. Each slot is
-    /// `Some(defId)` when bound, `None` otherwise. `Some(..)` only when the wire
-    /// carried a componentProps section for a non-instance node. Slot 0
-    /// (`visible`) is the only one the paint walk resolves in B.1a; the other two
-    /// are decoded for CP-D / CP-E.
+    /// B.1a + CP-E — the interned def-ids this node's `[visible, characters,
+    /// mainComponent]` are bound to (Figma's `componentPropertyReferences`), in
+    /// that FIXED order. Each slot is `Some(defId)` when bound, `None` otherwise.
+    /// Landed on a VARIANT-CHILD (non-instance) AND on a NESTED INSTANCE — an
+    /// instance's section carries this as a prefix BEFORE its own values, so a
+    /// nested instance is both swap-controlled (slot 2 = `mainComponent`) and an
+    /// instance with values. Slot 0 (`visible`) drives the B.1a visibility lens;
+    /// slot 2 (`mainComponent`) drives the CP-E instance-swap lens; slot 1
+    /// (`characters`) is decoded for CP-D.
     pub component_prop_refs: Option<[Option<u32>; 3]>,
     /// B.1a — on an INSTANCE node: this instance's resolved component-property
     /// VALUES (`componentProperties.values`), as `(interned defId, value)` pairs

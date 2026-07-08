@@ -46,6 +46,11 @@ async function _addComponentProperty(
       name: input.name,
       type: input.type,
       defaultValue: input.defaultValue,
+      // instanceSwap carries its candidate componentSet ids (shown first in the
+      // instance picker); other types never set it.
+      ...(input.type === 'instanceSwap' && input.preferredValues !== undefined
+        ? { preferredValues: input.preferredValues }
+        : {}),
     };
 
     const definitions = [...readDefs(input.setId), def];

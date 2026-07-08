@@ -1,5 +1,6 @@
 import type { BaseNode, ComponentPropertyDef } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
+import type { SceneGraphLike } from './SceneGraphLike';
 import { getVariantsOf } from './componentHelpers';
 
 /**
@@ -229,4 +230,41 @@ export function isChildVisibleInInstance(
   if (!ref) return ownVisible;
   const resolved = resolveComponentPropertyValue(instance, ref, defs);
   return typeof resolved === 'boolean' ? resolved : ownVisible;
+}
+
+/**
+ * CP-E — resolve the target variant a NESTED instance renders when placed inside
+ * a given OUTER instance. The engine truth that keeps hit-testing / selection in
+ * step with render-core's per-instance INSTANCE_SWAP paint resolution: a nested
+ * instance whose `componentPropertyRefs.mainComponent` binds to an instanceSwap
+ * def is repointed to the swap TARGET's default variant when the outer instance
+ * overrides that def.
+ *
+ *  - No `mainComponent` ref → `null` (the nested instance keeps its OWN variant).
+ *  - The resolved swap value (instance value ⊕ def default) is a target
+ *    componentSet id; returns that set's `componentSet.defaultVariantId`.
+ *  - A dangling def / non-string value / missing-or-non-set target / a set with no
+ *    default variant → `null`, so callers fall back to the nested instance's own
+ *    `activeVariantId` (never-silent — mirrors render-core's `resolve_swap` → keep
+ *    own variant).
+ *
+ * This is the swap twin of `isChildVisibleInInstance`: the same "instance value ⊕
+ * def default" rule (`resolveComponentPropertyValue`), applied to identity rather
+ * than visibility.
+ */
+export function resolveInstanceSwapTarget(
+  instance: BaseNode,
+  nestedChild: BaseNode,
+  defs: readonly ComponentPropertyDef[],
+  graph: SceneGraphLike,
+): string | null {
+  const ref = hasComponent(nestedChild, 'componentPropertyRefs')
+    ? nestedChild.components.componentPropertyRefs.mainComponent
+    : undefined;
+  if (!ref) return null;
+  const target = resolveComponentPropertyValue(instance, ref, defs);
+  if (typeof target !== 'string') return null;
+  const targetSet = graph.getNode(target);
+  if (!targetSet || !hasComponent(targetSet, 'componentSet')) return null;
+  return targetSet.components.componentSet.defaultVariantId || null;
 }

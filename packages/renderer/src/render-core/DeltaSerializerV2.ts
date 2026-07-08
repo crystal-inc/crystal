@@ -1,11 +1,13 @@
 import type { LocalScene, SceneGraph } from '@repo/engine/scene';
-import type {
-  ArrowheadComponent,
-  BaseNode,
-  ImageComponent,
-  NodeComponents,
-  PathComponent,
-  PointsComponent,
+import {
+  hasComponent,
+  type ArrowheadComponent,
+  type BaseNode,
+  type ComponentPropertyType,
+  type ImageComponent,
+  type NodeComponents,
+  type PathComponent,
+  type PointsComponent,
 } from '@repo/engine/nodes';
 import type { BlendMode, Effect, Fill, Stroke } from '@repo/paint';
 import {
@@ -796,10 +798,29 @@ export class DeltaSerializerV2 {
   private sectionsOf(node: BaseNode): NodeSections {
     const sections: NodeSections = { mask: 0 };
     if (node.components.instance !== undefined) {
-      // Instance: bare CORE (variant snapshot) + its componentProperties values.
+      // Instance: bare CORE (variant snapshot) + a componentProps section carrying
+      // its `componentPropertyReferences` PREFIX (CP-E — a NESTED instance binds
+      // its `mainComponent` to an outer's INSTANCE_SWAP def; an outer instance has
+      // none) FOLLOWED BY its `componentProperties` values.
       const props = node.components.componentProperties;
-      if (props !== undefined && Object.keys(props.values).length > 0) {
-        sections.componentProps = this.flattenInstanceComponentProps(props.values);
+      const refs = node.components.componentPropertyRefs;
+      const values =
+        props !== undefined ? this.flattenInstanceComponentProps(node, props.values) : [];
+      const hasRefs =
+        refs !== undefined &&
+        (refs.visible !== undefined ||
+          refs.characters !== undefined ||
+          refs.mainComponent !== undefined);
+      if (values.length > 0 || hasRefs) {
+        sections.componentProps = {
+          role: 'instance',
+          visible: refs?.visible !== undefined ? this.componentPropDefIdFor(refs.visible) : 0,
+          characters:
+            refs?.characters !== undefined ? this.componentPropDefIdFor(refs.characters) : 0,
+          mainComponent:
+            refs?.mainComponent !== undefined ? this.componentPropDefIdFor(refs.mainComponent) : 0,
+          values,
+        };
         sections.mask |= SECTION_BITS.componentProps;
       }
       return sections;
@@ -978,27 +999,69 @@ export class DeltaSerializerV2 {
   }
 
   /**
-   * Flatten an INSTANCE's `componentProperties.values` into the wire shape
-   * (def-ids interned, values kind-tagged by JS type). B.1a classifies by value
-   * type: `boolean → bool` (the ONLY kind the render walk resolves today),
-   * `string → text` (CP-D paints it; an instanceSwap value is a string too — it
-   * rides as `text` for now and CP-E refines the encode to `ref` WITHOUT a wire
-   * re-bump, since the reader already decodes all three kinds). Variant-axis
-   * values ride along harmlessly: no child references them, so they're excluded
-   * from `props_hash` and never resolved in paint.
+   * Flatten an INSTANCE's `componentProperties.values` into the wire values
+   * (def-ids interned, values kind-tagged by the DEF's type). Classification:
+   * `boolean → bool` (B.1a visibility), an `instanceSwap` def's value → `ref`
+   * (CP-E: the value is a target componentSet id; it's resolved to the target's
+   * DEFAULT variant id and interned, so the Rust lens repoints the nested
+   * instance directly to a variant it can paint), everything else `→ text` (CP-D
+   * character content; variant-axis values ride along harmlessly — no child
+   * references them, so they're excluded from `props_hash` and never resolved).
+   * The def type comes from the instance's source set (`mainComponentId`).
    */
   private flattenInstanceComponentProps(
+    instance: BaseNode,
     values: Record<string, string | boolean>,
-  ): FlatComponentProps {
+  ): { defId: number; value: FlatPropValue }[] {
+    const defTypes = this.instanceDefTypes(instance);
     const out: { defId: number; value: FlatPropValue }[] = [];
     for (const [defId, value] of Object.entries(values)) {
-      const flat: FlatPropValue =
-        typeof value === 'boolean'
-          ? { kind: 'bool', value }
-          : { kind: 'text', text: value };
+      let flat: FlatPropValue;
+      if (typeof value === 'boolean') {
+        flat = { kind: 'bool', value };
+      } else if (defTypes.get(defId) === 'instanceSwap') {
+        flat = { kind: 'ref', target: this.swapTargetVariantRef(value) };
+      } else {
+        flat = { kind: 'text', text: value };
+      }
       out.push({ defId: this.componentPropDefIdFor(defId), value: flat });
     }
-    return { role: 'values', values: out };
+    return out;
+  }
+
+  /**
+   * `def.id → type` for an instance's source-set property defs (CP-E — used to
+   * encode an instanceSwap value as a `ref` rather than `text`). Empty when the
+   * source set / its defs aren't resolvable (a dangling instance) — every value
+   * then falls back to `bool`/`text` by JS type, never crashing the serialize path.
+   */
+  private instanceDefTypes(instance: BaseNode): Map<string, ComponentPropertyType> {
+    const setId = instance.components.instance?.mainComponentId;
+    const set = setId !== undefined ? this.graph.getNode(setId) : undefined;
+    const defs =
+      set !== undefined && hasComponent(set, 'componentPropertyDefs')
+        ? set.components.componentPropertyDefs.definitions
+        : [];
+    const m = new Map<string, ComponentPropertyType>();
+    for (const d of defs) m.set(d.id, d.type);
+    return m;
+  }
+
+  /**
+   * Resolve an instanceSwap value (a TARGET componentSet id) to the interned id
+   * of that set's DEFAULT variant — the swap target the Rust lens repoints to.
+   * The engine owns "default variant of a set", so it's resolved HERE (exactly as
+   * an instance's own `activeVariantId` is), keeping render-core read-only.
+   * Returns `0` for an unresolvable target (missing set / non-set / no
+   * serializable default variant) → the lens keeps the nested instance's own
+   * variant (never-silent, no crash).
+   */
+  private swapTargetVariantRef(targetSetId: string): number {
+    const set = this.graph.getNode(targetSetId);
+    if (set !== undefined && hasComponent(set, 'componentSet')) {
+      return this.variantRef(set.components.componentSet.defaultVariantId);
+    }
+    return 0;
   }
 
   /**

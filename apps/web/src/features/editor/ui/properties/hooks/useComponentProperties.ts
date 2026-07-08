@@ -1,4 +1,4 @@
-import { useSceneNode } from '@/features/editor/core/stores/scene'
+import { useSceneNode, requireGraph } from '@/features/editor/core/stores/scene'
 import { hasComponent } from '@repo/engine/nodes'
 import {
   addComponentProperty,
@@ -23,10 +23,29 @@ export function useComponentProperties(setId: string) {
     : []
   const properties = defs.filter((d) => d.type !== 'variant')
 
+  // Every OTHER componentSet in the document — the pool of instanceSwap targets
+  // (a set can't swap to itself, so the authoring set is excluded).
+  const componentSets: { id: string; name: string }[] = []
+  for (const n of requireGraph().getAllNodes().values()) {
+    if (hasComponent(n, 'componentSet') && n.id !== setId) {
+      componentSets.push({ id: n.id, name: n.name })
+    }
+  }
+
   return {
     properties,
+    componentSets,
     addBoolean: (name: string, defaultValue: boolean) =>
       addComponentProperty({ setId, name, type: 'boolean', defaultValue }),
+    addInstanceSwap: (name: string, defaultSetId: string) =>
+      addComponentProperty({
+        setId,
+        name,
+        type: 'instanceSwap',
+        defaultValue: defaultSetId,
+        // The default target leads the picker (preferred-first).
+        preferredValues: [defaultSetId],
+      }),
     editProperty: (defId: string, patch: { name?: string; defaultValue?: string | boolean }) =>
       editComponentProperty({ setId, defId, patch }),
     removeProperty: (defId: string) => deleteComponentProperty({ setId, defId }),

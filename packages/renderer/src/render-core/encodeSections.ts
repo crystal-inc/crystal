@@ -486,17 +486,21 @@ export function encodeText(view: DataView, off: number, doc: FlatTextDoc): numbe
 }
 
 // ---------------------------------------------------------------------------
-// COMPONENT PROPS (B.1a) — dispatched on the node's role:
-//   * INSTANCE → its `componentProperties` VALUES: count u16, then per value
-//     `defId u32 + kind u8 + payload` (bool → u8; text → len u32 + UTF-8 bytes;
-//     ref → target u32). Def-ids are interned to u32 by the serializer BEFORE
-//     this pure encoder runs (like fontIds), so both sides key on the same id.
-//   * variant-CHILD → its `componentPropertyReferences`: three interned def-ids
-//     `[visible, characters, mainComponent] u32×3` (0 = unbound).
+// COMPONENT PROPS (B.1a + CP-E) — dispatched on the node's role:
+//   * INSTANCE → a REFS PREFIX (`[visible, characters, mainComponent] u32×3`,
+//     0 = unbound — its `componentPropertyReferences`, so a NESTED instance can
+//     bind its `mainComponent` to an outer's INSTANCE_SWAP def) FOLLOWED BY its
+//     `componentProperties` VALUES: count u16, then per value `defId u32 + kind
+//     u8 + payload` (bool → u8; text → len u32 + UTF-8 bytes; ref → target u32).
+//     An OUTER instance carries a `0,0,0` refs prefix. Def-ids are interned to
+//     u32 by the serializer BEFORE this pure encoder runs (like fontIds).
+//   * variant-CHILD → its `componentPropertyReferences` ONLY: the same three
+//     interned def-ids `[visible, characters, mainComponent] u32×3`.
 //
-// The reader dispatches on `Kind::Instance`, so the two shapes share ONE section
-// bit (128). Only `bool` is READ by the render walk in B.1a; `text` / `ref`
-// round-trip so CP-D / CP-E extend paint without a wire re-bump.
+// The reader dispatches on `Kind::Instance` (the instance role adds the values
+// after the shared refs prefix), so the two shapes share ONE section bit (128).
+// `bool` drives B.1a visibility; `ref` drives CP-E instance-swap; `text` rides
+// for CP-D.
 // ---------------------------------------------------------------------------
 
 /** One instance component-property value, def-id ALREADY interned to u32. */
@@ -506,27 +510,43 @@ export type FlatPropValue =
   | { kind: 'ref'; target: number };
 
 export type FlatComponentProps =
-  | { role: 'values'; values: { defId: number; value: FlatPropValue }[] }
-  | { role: 'refs'; visible: number; characters: number; mainComponent: number };
+  // A variant-child: just its three ref def-ids.
+  | { role: 'refs'; visible: number; characters: number; mainComponent: number }
+  // An instance: the refs prefix (its own `componentPropertyReferences`, all
+  // `0` for an outer instance) THEN its `componentProperties` values.
+  | {
+      role: 'instance';
+      visible: number;
+      characters: number;
+      mainComponent: number;
+      values: { defId: number; value: FlatPropValue }[];
+    };
+
+function measurePropValue(value: FlatPropValue): number {
+  switch (value.kind) {
+    case 'bool':
+      return 1;
+    case 'ref':
+      return 4;
+    case 'text':
+      return 4 + utf8ByteLength(value.text);
+  }
+}
 
 export function measureComponentProps(cp: FlatComponentProps): number {
   if (cp.role === 'refs') return 12; // visible + characters + mainComponent u32×3
-  let size = 2; // count u16
-  for (const { value } of cp.values) {
-    size += 4 + 1; // defId u32 + kind u8
-    switch (value.kind) {
-      case 'bool':
-        size += 1;
-        break;
-      case 'ref':
-        size += 4;
-        break;
-      case 'text':
-        size += 4 + utf8ByteLength(value.text);
-        break;
-    }
-  }
+  // instance: 12 (refs prefix) + 2 (count) + Σ (defId u32 + kind u8 + payload)
+  let size = 12 + 2;
+  for (const { value } of cp.values) size += 4 + 1 + measurePropValue(value);
   return size;
+}
+
+/** Write the three ref def-ids (u32×3). Shared by both roles. */
+function encodeRefs(view: DataView, off: number, cp: FlatComponentProps): number {
+  view.setUint32(off, cp.visible >>> 0, true);
+  view.setUint32(off + 4, cp.characters >>> 0, true);
+  view.setUint32(off + 8, cp.mainComponent >>> 0, true);
+  return off + 12;
 }
 
 export function encodeComponentProps(
@@ -534,12 +554,9 @@ export function encodeComponentProps(
   off: number,
   cp: FlatComponentProps,
 ): number {
-  if (cp.role === 'refs') {
-    view.setUint32(off, cp.visible >>> 0, true);
-    view.setUint32(off + 4, cp.characters >>> 0, true);
-    view.setUint32(off + 8, cp.mainComponent >>> 0, true);
-    return off + 12;
-  }
+  off = encodeRefs(view, off, cp);
+  if (cp.role === 'refs') return off;
+  // instance role: the values follow the refs prefix.
   view.setUint16(off, assertU16Count(cp.values.length, 'componentProp value'), true);
   off += 2;
   for (const { defId, value } of cp.values) {

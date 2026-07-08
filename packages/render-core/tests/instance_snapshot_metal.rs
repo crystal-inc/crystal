@@ -122,6 +122,11 @@ fn bulk_header(count: u32) -> Vec<u8> {
 
 const GREEN: u32 = 0x33CC66FF;
 const MAGENTA: u32 = 0xCC33CCFF;
+// CP-E swap targets — three visually distinct solids so a swapped nested instance
+// can be told apart from the source body (green) and from each other.
+const CYAN: u32 = 0x33CCCCFF;
+const YELLOW: u32 = 0xCCCC33FF;
+const GRAY: u32 = 0x808080FF;
 
 /// VARIANT id 10: a 100×100 green frame with a 40×40 magenta child rect (a sharp
 /// internal feature). Plus THREE instances (20, 21, 22) of variant 10 — the P7
@@ -813,10 +818,11 @@ fn under_threshold_variant_paints_inline_without_a_snapshot() {
 // today they'd share ONE variant snapshot. And instances with IDENTICAL values still
 // share ONE bake (the props_hash cache). Constants + colours are reused from above.
 
-/// An INSTANCE componentProps VALUES section (B.1a): count u16 + per value
-/// `defId u32 + kind u8(=0 bool) + value u8`.
+/// An INSTANCE componentProps section (B.1a + CP-E): a refs PREFIX (u32×3,
+/// 0=unbound — an OUTER instance carries none) followed by the bool VALUES
+/// (count u16 + per value `defId u32 + kind u8(=0 bool) + value u8`).
 fn cp_values_bool(pairs: &[(u32, bool)]) -> Vec<u8> {
-    let mut b = Vec::new();
+    let mut b = cp_refs(0, 0, 0);
     b.extend_from_slice(&(pairs.len() as u16).to_le_bytes());
     for (def, val) in pairs {
         b.extend_from_slice(&def.to_le_bytes());
@@ -826,8 +832,33 @@ fn cp_values_bool(pairs: &[(u32, bool)]) -> Vec<u8> {
     b
 }
 
-/// A CHILD componentPropertyRefs section: visible / characters / mainComponent
-/// interned def-ids (u32×3, 0 = unbound).
+/// An OUTER-INSTANCE componentProps section whose value is an instanceSwap REF
+/// (`PropValue::Ref`) — the swap TARGET (an engine-resolved default variant id).
+/// Refs prefix all-unbound (outer instance), then count u16 + per value
+/// `defId u32 + kind u8(=2 ref) + target u32`. CP-E.
+fn cp_values_ref(pairs: &[(u32, u32)]) -> Vec<u8> {
+    let mut b = cp_refs(0, 0, 0);
+    b.extend_from_slice(&(pairs.len() as u16).to_le_bytes());
+    for (def, target) in pairs {
+        b.extend_from_slice(&def.to_le_bytes());
+        b.push(2); // PROP_VALUE_REF
+        b.extend_from_slice(&target.to_le_bytes());
+    }
+    b
+}
+
+/// A NESTED-INSTANCE componentProps section (CP-E): its `mainComponent` ref
+/// (slot 2) binds it to an outer instance's INSTANCE_SWAP def, with NO own
+/// values (count 0).
+fn nested_instance_swap_ref(main_def: u32) -> Vec<u8> {
+    let mut b = cp_refs(0, 0, main_def);
+    b.extend_from_slice(&0u16.to_le_bytes()); // count 0 — no own values
+    b
+}
+
+/// A componentPropertyRefs block: visible / characters / mainComponent interned
+/// def-ids (u32×3, 0 = unbound). The whole section for a variant-CHILD, and the
+/// PREFIX of every INSTANCE section.
 fn cp_refs(visible: u32, characters: u32, main: u32) -> Vec<u8> {
     let mut b = Vec::new();
     b.extend_from_slice(&visible.to_le_bytes());
@@ -1036,5 +1067,136 @@ fn identical_override_instances_share_one_bake_distinct_groups_split() {
     assert!(
         shown.0 > 150 && shown.2 > 150 && shown.1 < 120,
         "show-group instance shows MAGENTA at its child region (child shown), got {shown:?}"
+    );
+}
+
+// ── CP-E — PER-INSTANCE INSTANCE-SWAP (the swap proof) ─────────────────────────
+//
+// The crux of CP-E: a variant containing a NESTED instance that binds its
+// `mainComponent` to an INSTANCE_SWAP def. Two outer instances give that def
+// DIFFERENT swap targets → the nested instance renders a DIFFERENT component in
+// each — even though both outer instances share ONE source variant. A third outer
+// instance leaves the swap UNSET → the nested instance renders its OWN default
+// target (the un-swapped path, unchanged). All three outer instances sit in their
+// own swap group of 1 (< the promotion threshold), so they paint INLINE and the
+// `OverrideContext::resolve_swap` lens is exercised directly (no snapshot).
+
+/// Source variant 10 (GREEN) holds a nested instance 11 whose OWN default variant
+/// is 50 (GRAY) and whose `mainComponent` binds to swap def 2. Off-screen target
+/// variants 30 (CYAN) / 40 (YELLOW) / 50 (GRAY) are the swap targets — a nested
+/// instance paints its target at the INSTANCE origin, cancelling the target's own
+/// (x,y), so placing them off-screen keeps them out of the top-level paint while
+/// still resolvable by the swap. Outer instances: 20 swaps to X (30), 21 swaps to
+/// Y (40), 22 leaves the swap UNSET (renders default 50).
+fn variant_swap_three_instances() -> Vec<u8> {
+    let mut buf = bulk_header(8);
+    let fmask = SECTION_BIT_FILLS;
+    // Source variant 10: GREEN frame at (0,0) (its top-level paint is away from
+    // every assert point).
+    write_upsert(
+        &mut buf,
+        &core_bytes(10, 0, KIND_FRAME, 0.0, 0.0, 100.0, 100.0, fmask, 0),
+        &fills_section(GREEN),
+    );
+    // Nested instance 11 (child of 10): its own default variant is 50, its
+    // mainComponent binds to swap def 2. No fills — it renders its (swapped) target.
+    write_upsert(
+        &mut buf,
+        &core_bytes(
+            11,
+            10,
+            KIND_INSTANCE,
+            0.0,
+            0.0,
+            100.0,
+            100.0,
+            SECTION_BIT_COMPONENT_PROPS,
+            50,
+        ),
+        &nested_instance_swap_ref(2),
+    );
+    // Off-screen swap targets (x = 2000 → never paints at top-level; the nested
+    // instance cancels their (x,y) and paints them at its own origin).
+    for (id, y, color) in [(30u32, 0.0f32, CYAN), (40, 200.0, YELLOW), (50, 400.0, GRAY)] {
+        write_upsert(
+            &mut buf,
+            &core_bytes(id, 0, KIND_FRAME, 2000.0, y, 100.0, 100.0, fmask, 0),
+            &fills_section(color),
+        );
+    }
+    // Outer instance 20 at (200,200): swap def 2 → target 30 (CYAN).
+    write_upsert(
+        &mut buf,
+        &core_bytes(20, 0, KIND_INSTANCE, 200.0, 200.0, 100.0, 100.0, SECTION_BIT_COMPONENT_PROPS, 10),
+        &cp_values_ref(&[(2, 30)]),
+    );
+    // Outer instance 21 at (400,400): swap def 2 → target 40 (YELLOW).
+    write_upsert(
+        &mut buf,
+        &core_bytes(21, 0, KIND_INSTANCE, 400.0, 400.0, 100.0, 100.0, SECTION_BIT_COMPONENT_PROPS, 10),
+        &cp_values_ref(&[(2, 40)]),
+    );
+    // Outer instance 22 at (600,600): NO componentProps section → swap UNSET →
+    // the nested instance renders its own default (50, GRAY).
+    write_upsert(
+        &mut buf,
+        &core_bytes(22, 0, KIND_INSTANCE, 600.0, 600.0, 100.0, 100.0, 0, 10),
+        &[],
+    );
+    buf
+}
+
+#[test]
+fn per_instance_swap_repoints_the_nested_instance_per_outer_value() {
+    // THE CRUX: instance 20 swaps its nested instance to component X (CYAN),
+    // instance 21 to component Y (YELLOW), instance 22 leaves it unset (its own
+    // default GRAY). Three swap groups of one → all INLINE (no snapshot), so this
+    // proves the `resolve_swap` lens end-to-end.
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("per_instance_swap: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.apply_deltas(&variant_swap_three_instances());
+
+    let clock = InstantClock { start: Instant::now() };
+    let mut total_rebakes = 0u32;
+    for _ in 0..6 {
+        state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+        state.render(1000.0, &clock);
+        total_rebakes += frame_metrics().instance_rebakes;
+    }
+    // Each swap group has one instance (< the promotion threshold) → painted inline.
+    assert_eq!(
+        total_rebakes, 0,
+        "three distinct swap groups of one paint inline — no snapshot bake, got {total_rebakes}"
+    );
+
+    let full = state.read_screen_rgba_for_test();
+    // Instance 20 at (200,200): its nested instance was SWAPPED to X → CYAN.
+    let x = px(&full, 250, 250);
+    assert!(
+        x.2 > 150 && x.1 > 150 && x.0 < 120,
+        "instance 20's nested instance renders target X (CYAN), got {x:?} \
+         (green = the swap didn't apply)"
+    );
+    // Instance 21 at (400,400): its nested instance was SWAPPED to Y → YELLOW.
+    let y = px(&full, 450, 450);
+    assert!(
+        y.0 > 150 && y.1 > 150 && y.2 < 120,
+        "instance 21's nested instance renders target Y (YELLOW), got {y:?}"
+    );
+    // Instance 22 at (600,600): swap UNSET → the nested instance's own default GRAY.
+    let g = px(&full, 650, 650);
+    assert!(
+        (100..=160).contains(&g.0) && (100..=160).contains(&g.1) && (100..=160).contains(&g.2),
+        "instance 22 (un-swapped) renders the nested instance's default target (GRAY), got {g:?}"
     );
 }

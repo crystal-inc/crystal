@@ -53,6 +53,40 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
               />
             </label>
           ))}
+          {/* Typed INSTANCE_SWAP properties → a component picker per prop
+              (preferred targets first), per-instance. */}
+          {data.swaps.map((s) => (
+            <label
+              key={s.def.id}
+              className="flex items-center justify-between gap-2 text-[11px] text-foreground-muted"
+            >
+              <span className="truncate">{s.def.name}</span>
+              <Select
+                aria-label={s.def.name}
+                value={s.value}
+                onChange={(value) => data.setSwap(s.def.id, value)}
+                options={s.options}
+                className="w-32"
+              />
+            </label>
+          ))}
+          {/* "Apply instance-swap property" — on a NESTED instance being authored
+              inside a component definition, bind its identity to a swap def. */}
+          {(data.applySwapDefs.length > 0 || data.mainComponentRef) && (
+            <label className="flex items-center justify-between gap-2 text-[11px] text-foreground-muted">
+              <span className="truncate">Instance swap</span>
+              <Select
+                aria-label="Apply instance-swap property"
+                value={data.mainComponentRef ?? ''}
+                onChange={(value) => data.bindMainComponent(value === '' ? null : value)}
+                options={[
+                  { value: '', label: 'None' },
+                  ...data.applySwapDefs.map((d) => ({ value: d.id, label: d.name })),
+                ]}
+                className="w-32"
+              />
+            </label>
+          )}
           <div className="flex gap-3">
             <button
               type="button"
