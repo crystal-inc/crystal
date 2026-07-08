@@ -10,6 +10,10 @@
 //!   * `render` — the loop OWNS rendering (render-on-demand); TS never calls it.
 //!   * the `*_len` companions (`selection_rects_len`, …) — the reply `Vec<u8>`
 //!     already carries its own length, so no separate length message is needed.
+//!   * `unregister_font` — a wasm no-op stub (no removal API on
+//!     `TypefaceFontProvider` in v1; a re-register replaces). It mutates no
+//!     `RenderState`, so there's nothing to marshal onto the render thread —
+//!     unlike `unregister_asset`, which DOES evict and so carries `UnregisterAsset`.
 
 use std::sync::mpsc::SyncSender;
 
