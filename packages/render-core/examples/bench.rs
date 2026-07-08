@@ -38,7 +38,7 @@ mod metal_bench {
 
     use render_core::budget::VramBudget;
     use render_core::metrics::{frame_metrics, VramReport};
-    use render_core::render::{Clock, FrameType, RenderState, Viewport};
+    use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
 
     /// The offscreen backing surface size in DEVICE px. Fixed across every run so
     /// the tile grid + cull are byte-identical; a real laptop canvas band.
@@ -48,19 +48,6 @@ mod metal_bench {
     /// Per-frame render budget (ms) — the 60 Hz frame budget, the SAME the wasm
     /// `render` export passes.
     const BUDGET_MS: f64 = 16.0;
-
-    /// A monotonic `Clock` backed by a native `Instant` — the native counterpart
-    /// of the wasm shim's `emscripten_get_now()` clock, so the timeslice budget
-    /// check inside `render` is live. Re-based per frame so each frame's budget is
-    /// measured from its own start (matching the wasm per-rAF clock).
-    struct InstantClock {
-        start: Instant,
-    }
-    impl Clock for InstantClock {
-        fn now_ms(&self) -> f64 {
-            self.start.elapsed().as_secs_f64() * 1000.0
-        }
-    }
 
     /// One camera keyframe: a viewport (pan + scale + dpr) held for `hold_frames`
     /// frames. The script is a list of these; every run replays the SAME list, so
@@ -350,9 +337,7 @@ mod metal_bench {
 
                 state.set_viewport(tx, kf.ty, scale, SURFACE_W as f32, SURFACE_H as f32, kf.dpr);
 
-                let clock = InstantClock {
-                    start: Instant::now(),
-                };
+                let clock = InstantClock::new();
                 let wall = Instant::now();
                 let ft = state.render(BUDGET_MS, &clock);
                 let ms = wall.elapsed().as_secs_f64() * 1000.0;

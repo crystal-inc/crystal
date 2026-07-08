@@ -1168,8 +1168,6 @@ mod metal_golden {
 /// the same way).
 #[cfg(all(target_os = "macos", feature = "metal"))]
 mod render_state_native {
-    use std::time::Instant;
-
     use skia_safe::{gpu, Surface};
 
     use render_core::delta::generated_layout_v2::{
@@ -1177,21 +1175,9 @@ mod render_state_native {
         KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
         OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, UPSERT_CORE_SIZE,
     };
-    use render_core::render::{Clock, FrameType, RenderState, Viewport};
+    use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
 
     const SIZE: i32 = 256;
-
-    /// A monotonic `Clock` backed by a native `Instant` — the native counterpart
-    /// of the wasm shim's `emscripten_get_now()` clock. Advances during a render
-    /// call exactly like `performance.now()`, so the timeslice budget check is live.
-    struct InstantClock {
-        start: Instant,
-    }
-    impl Clock for InstantClock {
-        fn now_ms(&self) -> f64 {
-            self.start.elapsed().as_secs_f64() * 1000.0
-        }
-    }
 
     /// Build a BULK delta buffer carrying ONE visible rect at (10,10) 80×60 — a
     /// "tiny scene" assembled from the PUBLIC generated layout constants (the same
@@ -1249,9 +1235,7 @@ mod render_state_native {
         // Apply a tiny scene, set the viewport, and drive a frame with a native clock.
         state.apply_deltas(&tiny_scene_delta());
         state.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
-        let clock = InstantClock {
-            start: Instant::now(),
-        };
+        let clock = InstantClock::new();
         let frame = state.render(16.0, &clock);
         assert!(
             matches!(frame, FrameType::Full | FrameType::Partial),
@@ -1299,9 +1283,7 @@ mod render_state_native {
         let mut state = RenderState::new(ctx, screen, viewport);
         state.apply_deltas(&tiny_scene_delta());
         state.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
-        let clock = InstantClock {
-            start: Instant::now(),
-        };
+        let clock = InstantClock::new();
         let first = state.render(16.0, &clock);
         assert!(matches!(first, FrameType::Full | FrameType::Partial));
 
@@ -1319,9 +1301,7 @@ mod render_state_native {
         let mut state2 = RenderState::new(ctx2, screen2, viewport);
         state2.apply_deltas(&tiny_scene_delta());
         state2.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
-        let clock2 = InstantClock {
-            start: Instant::now(),
-        };
+        let clock2 = InstantClock::new();
         let second = state2.render(16.0, &clock2);
         assert!(
             matches!(second, FrameType::Full | FrameType::Partial),
@@ -1339,26 +1319,15 @@ mod render_state_native {
 /// not change what is drawn (the goldens cover that).
 #[cfg(all(target_os = "macos", feature = "metal"))]
 mod render_state_metrics {
-    use std::time::Instant;
-
     use render_core::delta::generated_layout_v2::{
         BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
         KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
         OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, UPSERT_CORE_SIZE,
     };
     use render_core::metrics::frame_metrics;
-    use render_core::render::{Clock, RenderState, Viewport};
+    use render_core::render::{InstantClock, RenderState, Viewport};
 
     const SIZE: i32 = 256;
-
-    struct InstantClock {
-        start: Instant,
-    }
-    impl Clock for InstantClock {
-        fn now_ms(&self) -> f64 {
-            self.start.elapsed().as_secs_f64() * 1000.0
-        }
-    }
 
     /// Append one UPSERT record carrying a visible rect at `(x, y, w, h)` with id
     /// `id`, no parent (root). Mirrors `tiny_scene_delta`'s single-record encoding.
@@ -1415,9 +1384,7 @@ mod render_state_metrics {
 
         state.apply_deltas(&two_rect_scene());
         state.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
-        let clock = InstantClock {
-            start: Instant::now(),
-        };
+        let clock = InstantClock::new();
 
         // COLD frame: nothing is cached, so every scheduled tile is a MISS and is
         // rasterized; no hits. The paint walk visits both root rects (≥ node count).
@@ -1457,9 +1424,7 @@ mod render_state_metrics {
         // stale textures via `invalidate_stale_textures`, which is exactly the miss
         // path we want to avoid here.)
         state.set_modifier(1, 5.0, 5.0);
-        let clock2 = InstantClock {
-            start: Instant::now(),
-        };
+        let clock2 = InstantClock::new();
         let _ = state.render(16.0, &clock2);
         let warm = frame_metrics();
         assert!(
@@ -1504,8 +1469,6 @@ mod render_state_metrics {
 /// therefore covers the top band the harness flagged.
 #[cfg(all(target_os = "macos", feature = "metal"))]
 mod top_band_isolation {
-    use std::time::Instant;
-
     use skia_safe::{
         gpu::{self, Budgeted, SurfaceOrigin},
         AlphaType, ColorType, ImageInfo,
@@ -1517,18 +1480,9 @@ mod top_band_isolation {
         OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS,
         UPSERT_CORE_SIZE,
     };
-    use render_core::render::{Clock, FrameType, RenderState, Viewport};
+    use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
 
     const SIZE: i32 = 256;
-
-    struct InstantClock {
-        start: Instant,
-    }
-    impl Clock for InstantClock {
-        fn now_ms(&self) -> f64 {
-            self.start.elapsed().as_secs_f64() * 1000.0
-        }
-    }
 
     fn make_surface_with_origin(
         origin: SurfaceOrigin,
@@ -1598,7 +1552,7 @@ mod top_band_isolation {
     /// schedule), mirroring the harness's `settleToFull`. Capped so a bug can't hang.
     fn settle_to_full(state: &mut RenderState) {
         for _ in 0..64 {
-            let clock = InstantClock { start: Instant::now() };
+            let clock = InstantClock::new();
             if matches!(state.render(16.0, &clock), FrameType::Full) {
                 return;
             }
@@ -1751,8 +1705,6 @@ mod top_band_isolation {
 ///       deterministic and never bleeds into the on-screen pixels.
 #[cfg(all(target_os = "macos", feature = "metal"))]
 mod warmup_isolation {
-    use std::time::Instant;
-
     use skia_safe::gpu;
 
     use render_core::delta::generated_layout_v2::{
@@ -1761,18 +1713,9 @@ mod warmup_isolation {
         OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS,
         UPSERT_CORE_SIZE,
     };
-    use render_core::render::{Clock, RenderState, Viewport};
+    use render_core::render::{InstantClock, RenderState, Viewport};
 
     const SIZE: i32 = 256;
-
-    struct InstantClock {
-        start: Instant,
-    }
-    impl Clock for InstantClock {
-        fn now_ms(&self) -> f64 {
-            self.start.elapsed().as_secs_f64() * 1000.0
-        }
-    }
 
     /// Build a fresh offscreen Metal `DirectContext` + `Surface`, or `None` on a
     /// headless box. Each `RenderState` gets its OWN context/surface so the two
@@ -1852,7 +1795,7 @@ mod warmup_isolation {
         // leaked onto the real surface", which is exactly a uniform page color.
         state.set_background(0xF6F7F8, 0xE0E0E0, 1 /* plain */);
         state.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
-        let clock = InstantClock { start: Instant::now() };
+        let clock = InstantClock::new();
         let _ = state.render(16.0, &clock);
 
         // The whole surface must be the page background color 0xF6F7F8 → RGBA
@@ -1884,7 +1827,7 @@ mod warmup_isolation {
             let mut state = RenderState::new(ctx, surface, viewport);
             state.apply_deltas(&one_rect_scene());
             state.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
-            let clock = InstantClock { start: Instant::now() };
+            let clock = InstantClock::new();
             let _ = state.render(16.0, &clock);
             Some(read_rgba(&mut state))
         };
