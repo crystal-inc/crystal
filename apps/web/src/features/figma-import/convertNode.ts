@@ -262,10 +262,12 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
 
   if (figmaType === 'VECTOR') return 'path';
 
-  // STAR / REGULAR_POLYGON: parametric shape, not decoded by parseFigFile.
-  if (figmaType === 'STAR' || figmaType === 'REGULAR_POLYGON') {
-    return 'rect';
-  }
+  // STAR / REGULAR_POLYGON: a parametric shape whose real outline Figma
+  // pre-flattens into `fillGeometry` — the same command-blob representation a
+  // VECTOR / BOOLEAN_OPERATION / arc-ellipse uses. Route it to a `path` so the
+  // existing decode branch (convertVectorPath) preserves the true shape as an
+  // editable vector, instead of flattening it to a rectangle (shape lost).
+  if (figmaType === 'STAR' || figmaType === 'REGULAR_POLYGON') return 'path';
 
   return null;
 }
