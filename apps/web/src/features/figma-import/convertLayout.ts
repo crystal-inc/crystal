@@ -30,11 +30,15 @@ export function convertLayout(nc: NodeChange): LayoutConfig | null {
   else if (primary === 'MAX') primaryAxisAlign = 'max';
   else if (primary === 'SPACE_EVENLY' || primary === 'SPACE_BETWEEN') primaryAxisAlign = 'space-between';
 
-  // Cross axis alignment
+  // Cross axis alignment. `BASELINE` is a Figma horizontal-only counter-align
+  // that lines children up on their first text baseline — carried straight into
+  // our `'baseline'` (the engine gates it to horizontal too, so a stray BASELINE
+  // on a vertical frame degrades to top/min there, matching Figma's own gating).
   const cross = nc.stackCounterAlignItems ?? nc.stackAlign;
   let crossAxisAlign: LayoutConfig['crossAxisAlign'] = 'min';
   if (cross === 'CENTER') crossAxisAlign = 'center';
   else if (cross === 'MAX') crossAxisAlign = 'max';
+  else if (cross === 'BASELINE') crossAxisAlign = 'baseline';
 
   // Padding — Figma evolved its fields over time, resolve with fallbacks
   const uniformPad = nc.stackPadding ?? 0;
@@ -77,8 +81,16 @@ export function convertLayoutChild(nc: NodeChange): LayoutChildConfig | null {
   const sizingAlongPrimary = grow > 0 ? 'fill' as const : 'fixed' as const;
   const sizingAlongCross = nc.stackChildAlignSelf === 'STRETCH' ? 'fill' as const : 'fixed' as const;
 
-  // Only create the component if something differs from defaults
-  if (!isAbsolute && sizingAlongPrimary === 'fixed' && sizingAlongCross === 'fixed') {
+  const hasMinMax =
+    typeof nc.minWidth === 'number' ||
+    typeof nc.maxWidth === 'number' ||
+    typeof nc.minHeight === 'number' ||
+    typeof nc.maxHeight === 'number';
+
+  // Only create the component if something differs from defaults — a min/max
+  // clamp counts (a fixed/fixed non-absolute child with a maxWidth must still
+  // persist the component, or the clamp would be silently dropped).
+  if (!isAbsolute && sizingAlongPrimary === 'fixed' && sizingAlongCross === 'fixed' && !hasMinMax) {
     return null;
   }
 
@@ -87,5 +99,14 @@ export function convertLayoutChild(nc: NodeChange): LayoutChildConfig | null {
   // fill. grow === 1 is the equal-split default (engine treats undefined as 1),
   // so we keep the component minimal there and only persist a real weight.
   if (grow > 0 && grow !== 1) config.primaryGrow = grow;
+
+  // Per-child ABSOLUTE min/max clamps map 1:1 (Figma `number | null`, null ⇒ no
+  // clamp ⇒ we leave the field undefined). Only meaningful inside an auto-layout
+  // parent, but harmless to carry regardless — the engine only reads them there.
+  if (typeof nc.minWidth === 'number') config.minWidth = nc.minWidth;
+  if (typeof nc.maxWidth === 'number') config.maxWidth = nc.maxWidth;
+  if (typeof nc.minHeight === 'number') config.minHeight = nc.minHeight;
+  if (typeof nc.maxHeight === 'number') config.maxHeight = nc.maxHeight;
+
   return config;
 }

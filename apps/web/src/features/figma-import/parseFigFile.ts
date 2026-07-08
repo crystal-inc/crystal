@@ -289,6 +289,12 @@ export interface FigmaNodeChange {
   stackPositioning?: string;
   stackChildPrimaryGrow?: number;
   stackChildAlignSelf?: string;
+  // Per-child ABSOLUTE min/max clamps (auto-layout children). Figma: `number |
+  // null`, positive; null ⇒ no clamp. Map 1:1 onto our LayoutChildConfig.
+  minWidth?: number | null;
+  maxWidth?: number | null;
+  minHeight?: number | null;
+  maxHeight?: number | null;
   // Constraints (pin/scale relative to the containing frame). Enum:
   // 'MIN' | 'CENTER' | 'MAX' | 'STRETCH' | 'SCALE'.
   horizontalConstraint?: string;

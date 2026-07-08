@@ -32,8 +32,10 @@ export function AlignmentGrid({
 }) {
   const isHorizontal = mode === 'horizontal';
   const distributing = isDistributedAlign(primary);
+  const isBaseline = cross === 'baseline';
 
   return (
+    <div className='flex flex-col gap-0.5 shrink-0'>
     <div
       className='grid grid-cols-3 grid-rows-3 rounded-md gap-px shrink-0'
       style={{
@@ -81,6 +83,27 @@ export function AlignmentGrid({
             </button>
           );
         }),
+      )}
+    </div>
+      {/* Baseline cross-align — HORIZONTAL rows only (the host baseline gating).
+          Baseline doesn't fit the positional 3×3, so it's a separate toggle;
+          clicking any grid cell above switches the cross axis back to min/center/max. */}
+      {isHorizontal && (
+        <button
+          type='button'
+          aria-label='Baseline'
+          aria-pressed={isBaseline}
+          title='Align on text baseline'
+          onClick={() => onChange(primary, 'baseline')}
+          className={`flex items-center justify-center rounded-md text-[10px] leading-none transition-colors cursor-pointer ${
+            isBaseline
+              ? 'bg-primary text-primary-foreground'
+              : 'text-foreground-muted hover:text-foreground hover:bg-foreground/8'
+          }`}
+          style={{ width: 96, height: 18, background: isBaseline ? undefined : 'var(--panel-input-bg)' }}
+        >
+          Baseline
+        </button>
       )}
     </div>
   );

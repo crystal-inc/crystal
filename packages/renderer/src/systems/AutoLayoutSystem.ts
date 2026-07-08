@@ -1,9 +1,13 @@
-import { getAutoLayoutConfig, hasComponent, type NodeComponents } from '@repo/engine/nodes';
+import { getAutoLayoutConfig, hasComponent, type BaseNode, type NodeComponents } from '@repo/engine/nodes';
 import { resolveAutoLayout, type LayoutChildInput } from '@repo/engine/layout';
 import type { LayoutConfig } from '@repo/engine/layout';
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { DirtyFlags } from '../types';
 import type { EngineSystem } from './SystemLayer';
+import { layoutTextDoc } from '../shapes/text/layout';
+import { firstLineBaselineOffset } from '../shapes/text/baseline';
+import { getActiveTextLayoutSource } from '../render-core/activeTextLayoutSource';
+import type { LayoutResult } from '../shapes/text/types';
 
 const ALL_SENTINEL = '__all__';
 
@@ -32,6 +36,15 @@ export class AutoLayoutSystem implements EngineSystem {
   readonly name = 'autoLayout';
   private context!: SharedEngineContext;
   private lastVersion = -1;
+  /**
+   * True when a `baseline` frame had a text child whose baseline wasn't measured
+   * yet this pass (the FOUT window — the render-core text-layout read-back missed
+   * before render laid the node out). It forces the NEXT `update` to re-run even
+   * without a graph-version bump, so once the font/layout lands the row re-aligns
+   * off the real baseline. Self-clearing (set to whether any child is still
+   * pending each pass), so it settles the moment every baseline resolves.
+   */
+  private pendingBaseline = false;
 
   init(context: SharedEngineContext): void {
     this.context = context;
@@ -40,8 +53,12 @@ export class AutoLayoutSystem implements EngineSystem {
   update(dirty?: DirtyFlags): void {
     const graph = this.context.state.getGraph();
     const version = graph.getVersion();
-    if (version === this.lastVersion) return;
+    // The version gate is bypassed while a baseline is pending so the FOUT
+    // re-align can run on a plain re-poll (font load fires a dirty wake, but no
+    // graph mutation → version is unchanged).
+    if (version === this.lastVersion && !this.pendingBaseline) return;
     this.lastVersion = version;
+    let anyBaselinePending = false;
 
     // Collect all auto-layout frame IDs
     const autoLayoutFrames: string[] = [];
@@ -78,17 +95,33 @@ export class AutoLayoutSystem implements EngineSystem {
       const childrenIds = graph.getChildIds(frameId);
       if (childrenIds.length === 0) continue;
 
+      // `baseline` cross-align only applies to a horizontal row (host gating).
+      // Only then do we pay the text-layout cost of measuring child baselines.
+      const wantsBaseline =
+        layout.mode === 'horizontal' && layout.crossAxisAlign === 'baseline';
+
       // Build children input
       const childInputs: LayoutChildInput[] = [];
       for (const childId of childrenIds) {
         const child = graph.getNode(childId);
         if (!child) continue;
         if (!getAutoLayoutConfig(child).participates) continue;
-        childInputs.push({
+        const input: LayoutChildInput = {
           id: childId,
           transform: child.components.transform,
           layoutChild: child.components.layoutChild,
-        });
+        };
+        if (wantsBaseline) {
+          const b = this.resolveBaselineOffset(child);
+          if (b === null) {
+            // FOUT — text layout not measured yet; bottom-align this pass and
+            // re-run next poll so the row re-aligns once the baseline lands.
+            anyBaselinePending = true;
+          } else if (b !== undefined) {
+            input.baselineOffset = b;
+          }
+        }
+        childInputs.push(input);
       }
 
       const ft = frame.components.transform;
@@ -127,6 +160,43 @@ export class AutoLayoutSystem implements EngineSystem {
     if (didWrite) {
       this.lastVersion = graph.getVersion();
     }
+
+    // Carry the baseline-pending flag so the next poll re-runs (bypassing the
+    // version gate) until every baseline resolves — then it stays false and the
+    // system settles back to the pure version gate.
+    this.pendingBaseline = anyBaselinePending;
+  }
+
+  /**
+   * Resolve a child's first-line text baseline offset for `baseline` cross-align:
+   * - `undefined` — NOT a text node (settled → the child bottom-aligns permanently).
+   * - `null`      — a text node whose layout isn't measured yet (the render-core
+   *                 read-back missed this frame — FOUT; retry next pass).
+   * - `number`    — the measured offset from the child's box top to its baseline.
+   *
+   * Read-back-first: under render-core the source snapshot is authoritative (a
+   * miss is the FOUT window). Under PixiJS no source is registered, so we measure
+   * in-thread via `layoutTextDoc` (always resolves — never pending).
+   */
+  private resolveBaselineOffset(node: BaseNode): number | null | undefined {
+    if (!hasComponent(node, 'text')) return undefined;
+    const source = getActiveTextLayoutSource();
+    let layout: LayoutResult | null;
+    if (source) {
+      layout = source.getLayoutSnapshot(node.id);
+    } else {
+      const text = node.components.text;
+      layout = layoutTextDoc(text.doc, {
+        boxWidth: node.components.transform.width,
+        boxHeight: node.components.transform.height,
+        autoResize: text.autoResize,
+        verticalAlign: text.verticalAlign,
+        textTruncation: text.textTruncation,
+        maxLines: text.maxLines,
+      });
+    }
+    if (!layout) return null;
+    return firstLineBaselineOffset(layout) ?? null;
   }
 
   /**

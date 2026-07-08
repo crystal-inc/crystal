@@ -65,3 +65,45 @@ describe('convertLayoutChild — flex-grow', () => {
     expect(child?.primaryGrow).toBeUndefined();
   });
 });
+
+describe('convertLayout — baseline cross-align (L3-baseline)', () => {
+  it('maps Figma BASELINE counter-align to our baseline', () => {
+    expect(convertLayout(nc({ stackCounterAlignItems: 'BASELINE' }))?.crossAxisAlign).toBe('baseline');
+  });
+
+  it('keeps mapping the positional cross-align modes', () => {
+    expect(convertLayout(nc({ stackCounterAlignItems: 'MIN' }))?.crossAxisAlign).toBe('min');
+    expect(convertLayout(nc({ stackCounterAlignItems: 'CENTER' }))?.crossAxisAlign).toBe('center');
+    expect(convertLayout(nc({ stackCounterAlignItems: 'MAX' }))?.crossAxisAlign).toBe('max');
+  });
+});
+
+describe('convertLayoutChild — min/max sizing (L3-minmax)', () => {
+  it('carries Figma min/max width/height 1:1', () => {
+    const child = convertLayoutChild(
+      nc({ stackChildPrimaryGrow: 1, minWidth: 40, maxWidth: 200, minHeight: 10, maxHeight: 80 }),
+    );
+    expect(child?.minWidth).toBe(40);
+    expect(child?.maxWidth).toBe(200);
+    expect(child?.minHeight).toBe(10);
+    expect(child?.maxHeight).toBe(80);
+  });
+
+  it('treats null clamps as absent (no field)', () => {
+    const child = convertLayoutChild(
+      nc({ stackChildPrimaryGrow: 1, minWidth: null, maxWidth: null, minHeight: null, maxHeight: null }),
+    );
+    expect(child?.minWidth).toBeUndefined();
+    expect(child?.maxWidth).toBeUndefined();
+    expect(child?.minHeight).toBeUndefined();
+    expect(child?.maxHeight).toBeUndefined();
+  });
+
+  it('persists the component for a fixed/fixed child that only has a clamp', () => {
+    // Without the clamp this would be null (all defaults); the clamp forces it.
+    const child = convertLayoutChild(nc({ maxWidth: 120 }));
+    expect(child).not.toBeNull();
+    expect(child?.sizingAlongPrimary).toBe('fixed');
+    expect(child?.maxWidth).toBe(120);
+  });
+});
