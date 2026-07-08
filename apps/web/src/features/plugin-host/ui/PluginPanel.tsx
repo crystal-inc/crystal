@@ -14,6 +14,7 @@
  */
 
 import { Play, X } from 'lucide-react';
+import { Button } from '@repo/ui-kit/buttons/Button';
 import { PluginPanelProvider, usePluginPanel } from './context/PluginPanelContext';
 import { PluginIframe } from './PluginIframe';
 
@@ -29,29 +30,27 @@ function PluginPanelRoot() {
           return (
             <li
               key={entry.id}
-              className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-foreground/5"
+              className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-foreground/10"
             >
               <span className="flex-1 truncate text-[12px] text-foreground">{entry.name}</span>
               {running ? (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  icon={<X size={12} />}
                   onClick={actions.close}
                   aria-label={`Close ${entry.name}`}
-                  className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-foreground-muted hover:bg-foreground/10 hover:text-foreground cursor-pointer"
                 >
-                  <X size={12} />
                   Close
-                </button>
+                </Button>
               ) : (
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  icon={<Play size={12} />}
                   onClick={() => actions.run(entry)}
                   aria-label={`Run ${entry.name}`}
-                  className="flex items-center gap-1 rounded-md bg-primary px-2 py-1 text-[11px] font-medium text-primary-foreground hover:bg-primary/90 cursor-pointer"
                 >
-                  <Play size={12} />
                   Run
-                </button>
+                </Button>
               )}
             </li>
           );
@@ -60,17 +59,17 @@ function PluginPanelRoot() {
 
       {/* Install-from-URL / manifest registry is a later phase — this disabled
           affordance signals where it will live. */}
-      <button
-        type="button"
+      <Button
+        variant="ghost"
         disabled
         title="Installing plugins from a URL is coming soon"
-        className="rounded-lg border border-dashed border-foreground/15 px-2 py-2 text-[11px] text-foreground-muted opacity-60"
+        className="w-full border border-dashed border-border"
       >
         Load plugin…
-      </button>
+      </Button>
 
       {state.ui && (
-        <div className="mt-1 overflow-hidden rounded-lg border border-foreground/10">
+        <div className="overflow-hidden rounded-lg border border-border">
           <PluginIframe />
         </div>
       )}

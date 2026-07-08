@@ -71,13 +71,13 @@ export function AlignmentGrid({
                   ? onChange(primary, cellCross)
                   : onChange(cellPrimary, cellCross)
               }
-              className='group flex items-center justify-center rounded-sm transition-colors cursor-pointer hover:bg-foreground/8'
+              className='group flex items-center justify-center rounded-sm transition-colors cursor-pointer hover:bg-foreground/10'
             >
               <span
                 className={`block rounded-full transition-all ${
                   isActive
                     ? 'w-[7px] h-[7px] bg-primary'
-                    : 'w-[5px] h-[5px] bg-foreground-muted/35 group-hover:bg-foreground-muted'
+                    : 'w-[5px] h-[5px] bg-foreground-muted/25 group-hover:bg-foreground-muted'
                 }`}
               />
             </button>
@@ -98,7 +98,7 @@ export function AlignmentGrid({
           className={`flex items-center justify-center rounded-md text-[10px] leading-none transition-colors cursor-pointer ${
             isBaseline
               ? 'bg-primary text-primary-foreground'
-              : 'text-foreground-muted hover:text-foreground hover:bg-foreground/8'
+              : 'text-foreground-muted hover:text-foreground hover:bg-foreground/10'
           }`}
           style={{ width: 96, height: 18, background: isBaseline ? undefined : 'var(--panel-input-bg)' }}
         >

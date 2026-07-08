@@ -62,7 +62,7 @@ export function ConstraintsSection({ ids }: { ids: readonly string[] }) {
 
   return (
     <Properties.Section label='Constraints'>
-      <div className='flex items-center gap-3'>
+      <div className='flex items-center gap-2'>
         {/* Pin widget — 3×3: 4 edge bars + a center dot. */}
         <div
           role='group'
@@ -116,7 +116,7 @@ export function ConstraintsSection({ ids }: { ids: readonly string[] }) {
         </div>
 
         {/* Accessible dropdown fallback (full 5-value control incl. scale). */}
-        <div className='flex flex-1 flex-col gap-2'>
+        <Properties.Stack className='flex-1' gap='1.5'>
           <LabeledConstraint
             label='Horizontal'
             mixed={hMixed}
@@ -131,7 +131,7 @@ export function ConstraintsSection({ ids }: { ids: readonly string[] }) {
             options={V_OPTIONS}
             onChange={setVertical}
           />
-        </div>
+        </Properties.Stack>
       </div>
     </Properties.Section>
   );
@@ -147,17 +147,14 @@ interface LabeledConstraintProps {
 
 function LabeledConstraint({ label, mixed, value, options, onChange }: LabeledConstraintProps) {
   return (
-    <div
-      className='relative flex items-center h-7 rounded-md pl-2 gap-1 text-[11px]'
-      style={{ background: 'var(--panel-input-bg)' }}
-    >
-      <span className='text-foreground-muted shrink-0 w-16'>{label}</span>
+    <Properties.Row label={label}>
       <Select
         aria-label={label}
         value={mixed ? MIXED_SENTINEL : value ?? 'min'}
         onChange={(v) => onChange(v as ConstraintValue)}
         options={mixed ? [MIXED_OPTION, ...options] : options}
+        className='ml-2 flex-1'
       />
-    </div>
+    </Properties.Row>
   );
 }
