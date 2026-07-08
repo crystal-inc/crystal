@@ -7,6 +7,7 @@ import type {
   PluginViewport,
   PluginImage,
   PluginFonts,
+  PluginExport,
 } from './types';
 
 /**
@@ -27,6 +28,7 @@ export interface RuntimePorts {
   viewport: PluginViewport;
   image: PluginImage;
   fonts: PluginFonts;
+  export: PluginExport;
 }
 
 /**
@@ -43,5 +45,6 @@ export function unimplementedRuntimePorts(host: HostId): RuntimePorts {
     viewport: stub<PluginViewport>('viewport', host),
     image: stub<PluginImage>('image', host),
     fonts: stub<PluginFonts>('fonts', host),
+    export: stub<PluginExport>('export', host),
   };
 }

@@ -1,7 +1,7 @@
 import { type FacadeContext, type RichReadBackend, runWithFacade, runWithFacadeRich } from '../runWithFacade';
 import { makeStrictProxy } from '../unimplemented';
 import { type FigmaNode, figmaNodeProxy } from './node';
-import { type NodeId, nodeId } from '../../../ir/operation';
+import { type NodeId, type NodeKind, nodeId } from '../../../ir/operation';
 import type { RichNodeSnapshot } from '../../../ir/read';
 import type { StagedAll } from '../../universal/recorder';
 import { Unimplemented } from '../../../errors';
@@ -145,6 +145,11 @@ function figmaEventBinding(
 export function figmaFacade(ctx: FacadeContext): FigmaLike {
   const rich = ctx.rich;
 
+  // Every node proxy carries the (session-only) export capability off the context —
+  // `mk` threads it so `node.exportAsync` resolves through `runtime.export`; on the
+  // one-shot path `ctx.export` is undefined → `exportAsync` throws `Unimplemented`.
+  const mk = (staged: StagedAll, kind?: NodeKind): FigmaNode => figmaNodeProxy(staged, kind, undefined, ctx.export);
+
   // Mutually-referential proxy factory (children/parent resolve to sibling
   // proxies). Both are const arrows referenced only at call time, so no TDZ hit.
   const resolveById = (id: NodeId): FigmaNode | null => {
@@ -152,13 +157,13 @@ export function figmaFacade(ctx: FacadeContext): FigmaLike {
     return s ? makeRichNode(s) : null;
   };
   const makeRichNode = (snap: RichNodeSnapshot): FigmaNode =>
-    figmaNodeProxy(ctx.tx.node(snap.id), snap.kind, { rich: snap, resolve: resolveById });
+    figmaNodeProxy(ctx.tx.node(snap.id), snap.kind, { rich: snap, resolve: resolveById }, ctx.export);
 
   // `selection` branches on rich; `findAll` / `findOne` are attached only on a rich
   // run (absent otherwise → the strict proxy throws `Unimplemented`).
   const currentPage = {
     get selection(): readonly FigmaNode[] {
-      return rich ? rich.selection.map(makeRichNode) : ctx.selectionIds.map((id: NodeId) => figmaNodeProxy(ctx.tx.node(id)));
+      return rich ? rich.selection.map(makeRichNode) : ctx.selectionIds.map((id: NodeId) => mk(ctx.tx.node(id)));
     },
   };
   if (rich) {
@@ -180,12 +185,12 @@ export function figmaFacade(ctx: FacadeContext): FigmaLike {
   // are kind-narrowed statically, but the recorder hands back ONE uniform runtime
   // proxy for every kind, so widening to StagedAll is sound.
   const impl: Omit<FigmaLike, 'on' | 'once' | 'off'> = {
-    createRectangle: () => figmaNodeProxy(ctx.tx.createRectangle(), 'rect'),
-    createEllipse: () => figmaNodeProxy(ctx.tx.createEllipse() as StagedAll, 'ellipse'),
-    createFrame: () => figmaNodeProxy(ctx.tx.createFrame(), 'frame'),
-    createText: () => figmaNodeProxy(ctx.tx.createText() as StagedAll, 'text'),
-    createLine: () => figmaNodeProxy(ctx.tx.createLine() as StagedAll, 'line'),
-    getNodeById: (id) => (rich ? resolveById(nodeId(id)) : figmaNodeProxy(ctx.tx.node(nodeId(id)))),
+    createRectangle: () => mk(ctx.tx.createRectangle(), 'rect'),
+    createEllipse: () => mk(ctx.tx.createEllipse() as StagedAll, 'ellipse'),
+    createFrame: () => mk(ctx.tx.createFrame(), 'frame'),
+    createText: () => mk(ctx.tx.createText() as StagedAll, 'text'),
+    createLine: () => mk(ctx.tx.createLine() as StagedAll, 'line'),
+    getNodeById: (id) => (rich ? resolveById(nodeId(id)) : mk(ctx.tx.node(nodeId(id)))),
     currentPage: makeStrictProxy(currentPage, 'figma', 'figma.currentPage') as FigmaLike['currentPage'],
   };
 

@@ -131,12 +131,17 @@ function penpotEventBinding(
 export function penpotFacade(ctx: FacadeContext): PenpotLike {
   const rich = ctx.rich;
 
+  // Every shape proxy carries the (session-only) export capability off the context —
+  // `mk` threads it so `shape.export` resolves through `runtime.export`; on the
+  // one-shot path `ctx.export` is undefined → `shape.export` throws `Unimplemented`.
+  const mk = (staged: StagedAll, kind?: NodeKind): PenpotShape => penpotShapeProxy(staged, kind, undefined, ctx.export);
+
   const resolveById = (id: NodeId): PenpotShape | null => {
     const s = rich?.getNode(id);
     return s ? makeRichShape(s) : null;
   };
   const makeRichShape = (snap: RichNodeSnapshot): PenpotShape =>
-    penpotShapeProxy(ctx.tx.node(snap.id), snap.kind, { rich: snap, resolve: resolveById });
+    penpotShapeProxy(ctx.tx.node(snap.id), snap.kind, { rich: snap, resolve: resolveById }, ctx.export);
 
   const matchesCriteria = (snap: RichNodeSnapshot, c: FindShapesCriteria): boolean => {
     if (c.name !== undefined && snap.name !== c.name) return false;
@@ -159,14 +164,12 @@ export function penpotFacade(ctx: FacadeContext): PenpotLike {
   );
 
   const impl = {
-    createRectangle: () => penpotShapeProxy(ctx.tx.createRectangle(), 'rect'),
-    createEllipse: () => penpotShapeProxy(ctx.tx.createEllipse() as StagedAll, 'ellipse'),
-    createBoard: () => penpotShapeProxy(ctx.tx.createFrame(), 'frame'),
-    createText: () => penpotShapeProxy(ctx.tx.createText() as StagedAll, 'text'),
+    createRectangle: () => mk(ctx.tx.createRectangle(), 'rect'),
+    createEllipse: () => mk(ctx.tx.createEllipse() as StagedAll, 'ellipse'),
+    createBoard: () => mk(ctx.tx.createFrame(), 'frame'),
+    createText: () => mk(ctx.tx.createText() as StagedAll, 'text'),
     get selection(): readonly PenpotShape[] {
-      return rich
-        ? rich.selection.map(makeRichShape)
-        : ctx.selectionIds.map((id: NodeId) => penpotShapeProxy(ctx.tx.node(id)));
+      return rich ? rich.selection.map(makeRichShape) : ctx.selectionIds.map((id: NodeId) => mk(ctx.tx.node(id)));
     },
   } as PenpotLike;
 

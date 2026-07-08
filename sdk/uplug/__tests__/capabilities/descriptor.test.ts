@@ -110,6 +110,24 @@ describe('capability descriptor SSOT', () => {
     }
   });
 
+  it('node.export.* (D): png/jpg/svg map on all hosts, pdf UNAVAILABLE everywhere (v1) — descriptor-honest', () => {
+    // A row per format so the per-host cell reflects what the adapter ACTUALLY does.
+    for (const fmt of ['png', 'jpg', 'svg'] as const) {
+      for (const h of HOST_IDS) expect(supportFor(`node.export.${fmt}`, h)).toBe('map');
+    }
+    // PDF has no neutral pipeline (glaze produces no PDF; the per-host settings
+    // mapper throws Unavailable) → never over-reported as mapped.
+    for (const h of HOST_IDS) expect(supportFor('node.export.pdf', h)).toBe('unavailable');
+    // Export is a READ — extended tier, no write op, no create-config field.
+    for (const fmt of ['png', 'jpg', 'svg', 'pdf'] as const) {
+      const d = CAPABILITIES.find((c) => c.method === `node.export.${fmt}`);
+      expect(d?.tier).toBe('extended');
+      expect(d?.op).toBeNull();
+      expect(d?.configField).toBeNull();
+      expect(d?.async).toBe(true);
+    }
+  });
+
   it('node.variantProps: glaze now native (map), figma native (map), penpot degrades to its library-level model', () => {
     // C1 gave glaze a real VARIANT-axis model (parse `Prop=Value` names → axes +
     // a total combo→variant resolver), so the glaze cell flips degrade → map.

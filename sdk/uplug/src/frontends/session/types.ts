@@ -102,9 +102,45 @@ export interface PluginFonts {
 }
 
 /**
+ * The neutral export formats the SDK can PRODUCE. Deliberately NARROW: a host
+ * `PDF` (figma / penpot both offer it) has no neutral member here, so the per-host
+ * settings mapper turns a PDF request into a never-silent `Unavailable` rather than
+ * inventing a format the glaze export pipeline can't back (v1 gap).
+ */
+export type NeutralExportFormat = 'png' | 'jpg' | 'svg';
+
+/**
+ * The neutral export request — the SHARED axis figma `ExportSettings` and penpot
+ * `Export` both reduce onto (format + scale + contentsOnly + quality). `svg`
+ * ignores `scale`/`quality`; the raster formats honor `scale` (and `quality` for
+ * `jpg`, though neither host exposes it today).
+ */
+export interface ExportNodeOptions {
+  format: NeutralExportFormat;
+  /** Raster scale multiplier (png/jpg). Ignored for svg. */
+  scale?: number;
+  /** Clip to the node box (`true`, the host defaults) vs the subtree's union bounds (`false`). */
+  contentsOnly?: boolean;
+  /** JPG quality 0..1 (png/svg ignore it). Neither host surfaces it — reserved for the host X2 caller. */
+  quality?: number;
+}
+
+/**
+ * The plugin-facing EXPORT capability (figma `node.exportAsync` / penpot
+ * `shape.export`). `svg` resolves to a STRING (X1's serializer); `png`/`jpg`
+ * resolve to BYTES (X2's render-core raster). Host-injected: the host builds it
+ * with `createExport(port)` over the render-core/serializer bridge (R5-style).
+ */
+export interface PluginExport {
+  exportNode(id: string, opts: ExportNodeOptions): Promise<Uint8Array | string>;
+}
+
+/**
  * The neutral capability seam a session façade closes over. `events` is the R2
- * hub; the R5 ports are host-injected. `exportNode` is deliberately RESERVED /
- * deferred (its render-core read-back dependency gets its own REN plan).
+ * hub; the R5 ports (`ui` / `storage` / `notify` / `viewport` / `image` / `fonts` /
+ * `export`) are host-injected. `export` is reached via the NODE (`node.exportAsync`
+ * / `shape.export`) — the façade threads it onto every node proxy through the
+ * `FacadeContext`, so it isn't a root member of the session global.
  */
 export interface PluginRuntime {
   ui: PluginUI;
@@ -114,6 +150,7 @@ export interface PluginRuntime {
   notify: PluginNotify;
   viewport: PluginViewport;
   image: PluginImage;
+  export: PluginExport;
   /** End the session now (figma.closePlugin / penpot.closePlugin). */
   closeSession(): void;
 }
@@ -132,6 +169,7 @@ export interface SessionBackend extends RichReadBackend {
   viewport: PluginViewport;
   image: PluginImage;
   fonts: PluginFonts;
+  export: PluginExport;
 }
 
 /** A live plugin session — the runtime seam plus a teardown handle. */

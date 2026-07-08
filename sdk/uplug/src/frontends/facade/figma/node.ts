@@ -3,10 +3,46 @@ import type { Paint as NeutralPaint } from '../../../paint';
 import type { Stroke as NeutralStroke } from '../../../stroke';
 import { type CornerRadius, type NodeId, type NodeKind } from '../../../ir/operation';
 import type { ComponentPropertyValue, Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
+import type { ExportNodeOptions, PluginExport } from '../../session/types';
 import type { StagedAll } from '../../universal/recorder';
 import { figmaConverter } from '../../../convert/figma';
 import { figmaConstraintToNeutral, neutralConstraintToFigma } from '../../../convert/figma';
 import { makeStrictProxy } from '../unimplemented';
+import { Unavailable } from '../../../errors';
+
+/** The figma export settings the façade accepts (the host union + the SVG_STRING variant). */
+export type FigmaExportSettings = ExportSettings | ExportSettingsSVGString;
+
+/**
+ * Map a figma `ExportSettings` onto the neutral {@link ExportNodeOptions}. `PNG`/`JPG`
+ * carry a `SCALE` constraint (`WIDTH`/`HEIGHT` are follow-ups → default 1×); `SVG` and
+ * `SVG_STRING` both resolve to the neutral `svg`. A `PDF` (or any other host format —
+ * `JSON_REST_V1`, …) has NO neutral member, so it throws a never-silent
+ * {@link Unavailable} rather than being silently coerced. Omitted settings = figma's
+ * default (`PNG` at 1×, `contentsOnly` true).
+ */
+export function mapFigmaExportSettings(settings?: FigmaExportSettings): ExportNodeOptions {
+  if (!settings) return { format: 'png', scale: 1, contentsOnly: true };
+  const contentsOnly = settings.contentsOnly ?? true;
+  switch (settings.format) {
+    case 'PNG':
+    case 'JPG': {
+      const scale = settings.constraint?.type === 'SCALE' ? settings.constraint.value : 1;
+      return { format: settings.format === 'PNG' ? 'png' : 'jpg', scale, contentsOnly };
+    }
+    case 'SVG':
+    case 'SVG_STRING':
+      return { format: 'svg', contentsOnly };
+    case 'PDF':
+      throw new Unavailable('node.export.pdf', 'figma', 'PDF export is not available in v1');
+    default:
+      throw new Unavailable(
+        'node.export',
+        'figma',
+        `unsupported export format "${(settings as { format: string }).format}"`,
+      );
+  }
+}
 
 /** neutral node kind → the figma `SceneNode['type']` string a plugin reads back. */
 const FIGMA_TYPE: Record<NodeKind, string> = {
@@ -70,6 +106,15 @@ export interface FigmaNode {
   resize(w: number, h: number): void;
 
   /**
+   * figma `node.exportAsync(settings?)` — render THIS node to bytes (PNG/JPG) or a
+   * string (SVG / SVG_STRING). Present only on a SESSION run (the export capability
+   * is threaded via the {@link import('../runWithFacade').FacadeContext}); on a
+   * one-shot run reaching for it throws `Unimplemented('figma.node.exportAsync')`.
+   * A `PDF` request throws a never-silent `Unavailable`.
+   */
+  exportAsync(settings?: FigmaExportSettings): Promise<Uint8Array | string>;
+
+  /**
    * figma `instance.setProperties({ [name]: value })` — set one or more
    * component/variant properties on THIS instance. Each entry stages one
    * `set-component-property` op (keyed by the property's stable host key). Present
@@ -97,7 +142,12 @@ export interface FigmaNode {
  * `node.constraints`, `node.strokes`, …) throws `Unimplemented('figma.node.<x>')`
  * rather than reading back a silent `undefined`.
  */
-export function figmaNodeProxy(staged: StagedAll, kind?: NodeKind, richCtx?: FigmaRichCtx): FigmaNode {
+export function figmaNodeProxy(
+  staged: StagedAll,
+  kind?: NodeKind,
+  richCtx?: FigmaRichCtx,
+  exportCap?: PluginExport,
+): FigmaNode {
   const impl = {
     get id(): string {
       return String(staged.ref);
@@ -215,6 +265,19 @@ export function figmaNodeProxy(staged: StagedAll, kind?: NodeKind, richCtx?: Fig
     if (rich.componentProperties !== undefined) {
       Object.defineProperty(impl, 'componentProperties', { get: () => rich.componentProperties, enumerable: true });
     }
+  }
+
+  // The EXPORT capability is threaded on a SESSION run; absent on the one-shot path
+  // → `exportAsync` stays ABSENT and the strict proxy throws
+  // `Unimplemented('figma.node.exportAsync')` (a one-shot run has no export bridge).
+  if (exportCap !== undefined) {
+    // `async` so an unmappable-format throw from the mapper (PDF → Unavailable)
+    // surfaces as a REJECTED promise, matching figma's async `exportAsync`.
+    Object.defineProperty(impl, 'exportAsync', {
+      value: async (settings?: FigmaExportSettings): Promise<Uint8Array | string> =>
+        exportCap.exportNode(String(staged.ref), mapFigmaExportSettings(settings)),
+      enumerable: true,
+    });
   }
 
   // The rich getters are attached at runtime (or absent → the proxy throws), so

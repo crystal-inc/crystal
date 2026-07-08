@@ -40,6 +40,9 @@ export type {
   PluginImageHandle,
   PluginFonts,
   PluginFontName,
+  PluginExport,
+  ExportNodeOptions,
+  NeutralExportFormat,
 } from './types';
 
 // --- R5 side-channel capability factories + host-port interfaces (layer D). Each
@@ -56,6 +59,7 @@ export {
   type CreateClientStorageOptions,
 } from '../runtime/clientStorage';
 export { createFonts, type FontPort, type FontFamilyStyles } from '../runtime/fonts';
+export { createExport, ExportEmptyError, type ExportPort } from '../runtime/export';
 
 export {
   figmaSessionFacade,

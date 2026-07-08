@@ -1,8 +1,9 @@
-import type { Fill } from '@penpot/plugin-types';
+import type { Export, Fill } from '@penpot/plugin-types';
 import type { Paint as NeutralPaint } from '../../../paint';
 import type { Stroke as NeutralStroke } from '../../../stroke';
 import { type CornerRadius, type NodeId, type NodeKind } from '../../../ir/operation';
 import type { ComponentPropertyValue, Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
+import type { ExportNodeOptions, PluginExport } from '../../session/types';
 import type { StagedAll } from '../../universal/recorder';
 import { penpotConverter } from '../../../convert/penpot';
 import {
@@ -37,6 +38,28 @@ const PENPOT_TYPE: Partial<Record<NodeKind, string>> = {
   frame: 'board',
   text: 'text',
 };
+
+/**
+ * Map a penpot `Export` config onto the neutral {@link ExportNodeOptions}. `png`
+ * stays `png`, `jpeg` → `jpg`, `svg` stays `svg`; a `pdf` (or any other host type)
+ * has NO neutral member → a never-silent {@link Unavailable}. Penpot's `skipChildren`
+ * is a DIFFERENT axis from the neutral `contentsOnly` (child inclusion vs box clip),
+ * so it is deliberately NOT conflated — only the shared `scale` + `format` cross.
+ */
+export function mapPenpotExportConfig(config: Export): ExportNodeOptions {
+  switch (config.type) {
+    case 'png':
+      return { format: 'png', scale: config.scale };
+    case 'jpeg':
+      return { format: 'jpg', scale: config.scale };
+    case 'svg':
+      return { format: 'svg' };
+    case 'pdf':
+      throw new Unavailable('node.export.pdf', 'penpot', 'PDF export is not available in v1');
+    default:
+      throw new Unavailable('node.export', 'penpot', `unsupported export type "${(config as { type: string }).type}"`);
+  }
+}
 
 /**
  * The slice of the penpot shape API this thin façade re-shapes. Reads/writes are
@@ -91,6 +114,15 @@ export interface PenpotShape {
   resize(w: number, h: number): void;
 
   /**
+   * penpot `shape.export(config)` — render THIS shape to bytes (png/jpeg) or a
+   * string (svg). Present only on a SESSION run (the export capability is threaded
+   * via the {@link import('../runWithFacade').FacadeContext}); on a one-shot run
+   * reaching for it throws `Unimplemented('penpot.node.export')`. A `pdf` config
+   * throws a never-silent `Unavailable`.
+   */
+  export(config: Export): Promise<Uint8Array | string>;
+
+  /**
    * Penpot's VARIANT-axis setter (its variant model, penpot#7518) — maps one axis
    * to a `set-component-property` op. Penpot has NO figma-style bulk `setProperties`
    * / typed props, so THAT surface throws {@link Unavailable} below.
@@ -126,7 +158,12 @@ export interface PenpotShape {
  * …) throws `Unimplemented('penpot.node.<x>')` rather than reading back a silent
  * `undefined`.
  */
-export function penpotShapeProxy(staged: StagedAll, kind?: NodeKind, richCtx?: PenpotRichCtx): PenpotShape {
+export function penpotShapeProxy(
+  staged: StagedAll,
+  kind?: NodeKind,
+  richCtx?: PenpotRichCtx,
+  exportCap?: PluginExport,
+): PenpotShape {
   const impl = {
     get id(): string {
       return String(staged.ref);
@@ -259,6 +296,19 @@ export function penpotShapeProxy(staged: StagedAll, kind?: NodeKind, richCtx?: P
     if (rich.variantProperties !== undefined) {
       Object.defineProperty(impl, 'variantProps', { get: () => rich.variantProperties, enumerable: true });
     }
+  }
+
+  // The EXPORT capability is threaded on a SESSION run; absent on the one-shot path
+  // → `export` stays ABSENT and the strict proxy throws
+  // `Unimplemented('penpot.node.export')` (a one-shot run has no export bridge).
+  if (exportCap !== undefined) {
+    // `async` so an unmappable-type throw from the mapper (pdf → Unavailable)
+    // surfaces as a REJECTED promise, matching penpot's async `export`.
+    Object.defineProperty(impl, 'export', {
+      value: async (config: Export): Promise<Uint8Array | string> =>
+        exportCap.exportNode(String(staged.ref), mapPenpotExportConfig(config)),
+      enumerable: true,
+    });
   }
 
   // The rich getters are attached at runtime (or absent → the proxy throws), so

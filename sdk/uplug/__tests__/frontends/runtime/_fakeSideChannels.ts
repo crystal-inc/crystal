@@ -3,7 +3,8 @@ import type { ViewportPort, ViewportState } from '../../../src/frontends/runtime
 import type { ImageRegistryPort } from '../../../src/frontends/runtime/image';
 import type { KVPort } from '../../../src/frontends/runtime/clientStorage';
 import type { FontPort, FontFamilyStyles } from '../../../src/frontends/runtime/fonts';
-import type { NotifyHandle } from '../../../src/frontends/session/types';
+import type { ExportPort } from '../../../src/frontends/runtime/export';
+import type { ExportNodeOptions, NotifyHandle } from '../../../src/frontends/session/types';
 
 /**
  * Fake host PORTS for the R5 side-channel capability tests (layer D). Each records
@@ -108,5 +109,27 @@ export function makeFakeFontPort(families: FontFamilyStyles[] = [{ family: 'Inte
     load: async (family, style) => void loaded.push({ family, style }),
     list: async () => families.map((f) => ({ family: f.family, styles: [...f.styles] })),
     awaitReady: async () => void state.readyCalls++,
+  };
+}
+
+/**
+ * Fake EXPORT port (layer D). Records every `(id, opts)` and returns a deterministic
+ * payload per neutral format: `svg` → a `<svg …>` STRING carrying the id; `png`/`jpg`
+ * → a tiny BYTE buffer tagged with the format's ASCII code — so a test asserts both
+ * the string/bytes split AND that the façade's per-host settings mapping crossed.
+ */
+export interface FakeExportPort extends ExportPort {
+  readonly calls: { id: string; opts: ExportNodeOptions }[];
+}
+export function makeFakeExportPort(): FakeExportPort {
+  const calls: { id: string; opts: ExportNodeOptions }[] = [];
+  return {
+    calls,
+    exportNode: async (id, opts): Promise<Uint8Array | string> => {
+      calls.push({ id, opts });
+      if (opts.format === 'svg') return `<svg data-id="${id}" data-scale="${opts.scale ?? ''}"></svg>`;
+      // png/jpg → 3 bytes: format tag + scale + a marker, enough to assert non-empty bytes.
+      return new Uint8Array([opts.format === 'png' ? 0x50 : 0x4a, Math.round((opts.scale ?? 1) * 10), 0xff]);
+    },
   };
 }
