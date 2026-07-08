@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { DEFAULT_VIEWPORT, type ViewportState } from '@repo/engine/geometry';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
 let animFrameId: number | null = null;
 function cancelAnim() {
@@ -21,7 +22,18 @@ export const useViewportStore = create<ViewportStore>((set, get) => ({
   ...DEFAULT_VIEWPORT,
   setViewport: (partial) => {
     cancelAnim();
+    const prev = get();
     set((state) => ({ ...state, ...partial }));
+    const next = get();
+    // Any camera move — pan OR zoom — slides content under a stationary cursor
+    // (a trackpad two-finger scroll, a wheel/pinch, or Cmd/Ctrl +/-), so the
+    // hover set on the last pointermove is stale: the outline would cling to a
+    // node the cursor no longer covers. Clear it here, the single choke point
+    // every pan/zoom routes through; the next pointermove recomputes hover.
+    // `setHovered` no-ops when already null, so a pan/zoom stream stays cheap.
+    if (next.x !== prev.x || next.y !== prev.y || next.scale !== prev.scale) {
+      useSelectionStore.getState().setHovered(null);
+    }
   },
   resetViewport: () => {
     cancelAnim();
