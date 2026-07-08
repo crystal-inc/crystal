@@ -1,6 +1,7 @@
 export { isRGBA, type RGBA, type HSVA, type HSLA } from './rgba';
 export type {
   ColorStop,
+  GradientTransform,
   SolidPaint,
   LinearGradientPaint,
   RadialGradientPaint,

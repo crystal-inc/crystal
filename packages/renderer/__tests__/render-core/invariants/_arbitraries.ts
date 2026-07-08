@@ -78,26 +78,41 @@ const blendModeArb: fc.Arbitrary<BlendMode> = fc.constantFrom(
 
 const stopsArb = fc.array(fc.record({ position: unit01, color: rgbaArb }), { maxLength: 3 });
 
+/** Optional 2×3 gradient transform — `undefined` (axis-aligned) or 6 finite
+ *  floats — so the round-trip exercises BOTH the flag=0 and flag=1 wire paths. */
+const gradientTransformArb = fc.option(
+  fc.tuple(finiteCoord, finiteCoord, finiteCoord, finiteCoord, finiteCoord, finiteCoord),
+  { nil: undefined },
+);
+
 const paintArb: fc.Arbitrary<Paint> = fc.oneof(
   fc.record({ type: fc.constant('solid' as const), color: rgbaArb }),
-  fc.record({ type: fc.constant('linear-gradient' as const), stops: stopsArb, angle: finiteCoord }),
+  fc.record({
+    type: fc.constant('linear-gradient' as const),
+    stops: stopsArb,
+    angle: finiteCoord,
+    transform: gradientTransformArb,
+  }),
   fc.record({
     type: fc.constant('radial-gradient' as const),
     stops: stopsArb,
     center: fc.record({ x: unit01, y: unit01 }),
     radius: fc.record({ x: unit01, y: unit01 }),
+    transform: gradientTransformArb,
   }),
   fc.record({
     type: fc.constant('angular-gradient' as const),
     stops: stopsArb,
     center: fc.record({ x: unit01, y: unit01 }),
     angle: finiteCoord,
+    transform: gradientTransformArb,
   }),
   fc.record({
     type: fc.constant('diamond-gradient' as const),
     stops: stopsArb,
     center: fc.record({ x: unit01, y: unit01 }),
     radius: fc.record({ x: unit01, y: unit01 }),
+    transform: gradientTransformArb,
   }),
   // Image fills: the encoder flattens these to the shared placeholder solid, so
   // the round-trip exercises that path (image in → placeholder solid out).

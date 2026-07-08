@@ -581,9 +581,10 @@ describe('DeltaSerializerV2', () => {
     expect(records).toHaveLength(1);
     // Single record: bodyLen is exactly everything after the header + tag.
     expect(recordAt(records, 0).bodyLen).toBe(view.byteLength - HEADER_SIZE - RECORD_TAG_V2_SIZE);
-    // Independent size math: CORE + fills(2 + (8+5) + (8+1+2+3×8+16)) + strokes(2 + (12+5)) + effects(2 + 24).
+    // Independent size math: CORE + fills(2 + (8+5) + (8+1+2+3×8+16+1)) + strokes(2 + (12+5)) + effects(2 + 24).
+    // The trailing `+1` on the radial gradient body is the `hasTransform` gate byte (0 = axis-aligned).
     expect(recordAt(records, 0).bodyLen).toBe(
-      UPSERT_CORE_SIZE + (2 + 13 + 51) + (2 + 17) + (2 + 24),
+      UPSERT_CORE_SIZE + (2 + 13 + 52) + (2 + 17) + (2 + 24),
     );
   });
 

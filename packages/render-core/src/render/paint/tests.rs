@@ -501,6 +501,7 @@ use crate::tiles::grid::TILE_SIZE;
                     GradientStop { position: 1.0, rgba: 0x0000FFFF },
                 ],
                 angle: 0.0,
+                transform: None,
             },
         }];
         pool.upsert(child);
@@ -1088,6 +1089,7 @@ use crate::tiles::grid::TILE_SIZE;
                         GradientStop { position: 1.0, rgba: 0x0000FFFF },
                     ],
                     angle: 0.0,
+                    transform: None,
                 },
             },
         ];
@@ -1205,6 +1207,7 @@ use crate::tiles::grid::TILE_SIZE;
                     GradientStop { position: 1.0, rgba: 0x0000FFFF },
                 ],
                 angle: 0.0,
+                transform: None,
             },
         }];
         pool.upsert(r);
@@ -1289,6 +1292,7 @@ use crate::tiles::grid::TILE_SIZE;
                 GradientStop { position: 1.0, rgba: 0x0000FFFF },
             ],
             angle: 0.0,
+            transform: None,
         }
     }
 

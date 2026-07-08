@@ -59,6 +59,18 @@ describe('glazeConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
       // exactly — colours, positions, AND the angle (no float tolerance needed).
       expect(rt(p)).toEqual<LinearGradient>(p);
     });
+
+    it('a 2×3 transform (rotation/shear) round-trips 1:1 — glaze carries it natively', () => {
+      const p = linearGradient({
+        angle: 0,
+        stops: [
+          { color: '#ff0000', position: 0 },
+          { color: '#0000ff', position: 1 },
+        ],
+        transform: [0.8, 0.2, 0.05, -0.15, 0.9, 0.1],
+      });
+      expect(rt(p)).toEqual<LinearGradient>(p);
+    });
   });
 
   describe('radial gradients — native, exact both ways', () => {
@@ -80,6 +92,19 @@ describe('glazeConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
           { color: '#00000080', position: 0 },
           { color: '#ffffff', position: 1 },
         ],
+      });
+      expect(rt(p)).toEqual<RadialGradient>(p);
+    });
+
+    it('a radial with a 2×3 transform round-trips 1:1', () => {
+      const p = radialGradient({
+        center: { x: 0.5, y: 0.5 },
+        radius: { x: 0.5, y: 0.5 },
+        stops: [
+          { color: '#ff0000', position: 0 },
+          { color: '#0000ff', position: 1 },
+        ],
+        transform: [1, 0, 0, 0, 1, 0],
       });
       expect(rt(p)).toEqual<RadialGradient>(p);
     });

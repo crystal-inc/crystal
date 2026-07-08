@@ -1,5 +1,13 @@
-import type { FigmaPaint } from './parseFigFile';
-import { solidFill, type Fill, type Stroke, type Paint, type RGBA, type ColorStop } from '@repo/paint';
+import type { FigmaPaint, FigmaMatrix } from './parseFigFile';
+import {
+  solidFill,
+  type Fill,
+  type Stroke,
+  type Paint,
+  type RGBA,
+  type ColorStop,
+  type GradientTransform,
+} from '@repo/paint';
 import { convertBlendMode } from './convertBlendMode';
 import type { PushWarning } from './importWarnings';
 import {
@@ -7,6 +15,18 @@ import {
   radialGeometryFromTransform,
   angularGeometryFromTransform,
 } from './gradientGeometry';
+
+/**
+ * Figma's `gradientTransform` is a 2×3 affine mapping the node's normalized
+ * [0,1]² box space INTO the gradient's parametric unit space — EXACTLY the
+ * engine's `GradientTransform` convention. So it rides through unchanged
+ * (row-major `[m00, m01, m02, m10, m11, m12]`), carrying the FULL authored
+ * rotation / shear that the derived `angle`/`center`/`radius` down-projection
+ * can't hold. Absent transform → no field (axis-aligned), preserving old files.
+ */
+function toGradientTransform(t: FigmaMatrix): GradientTransform {
+  return [t.m00, t.m01, t.m02, t.m10, t.m11, t.m12];
+}
 
 function convertColor(color: { r: number; g: number; b: number; a: number }): RGBA {
   return { r: color.r, g: color.g, b: color.b, a: color.a };
@@ -34,12 +54,19 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
     return { type: 'solid', color: convertColor(paint.color) };
   }
 
+  // The raw 2×3 transform now rides onto the paint's `transform` field (the
+  // fidelity ceiling — no more silent down-projection loss for rotated/sheared
+  // gradients). The derived angle/center/radius are still computed for the
+  // legacy fields the engine's non-render consumers read.
+  const transform = t ? { transform: toGradientTransform(t) } : {};
+
   if (type === 'GRADIENT_LINEAR') {
     if (!paint.stops?.length) return undefined;
     return {
       type: 'linear-gradient',
       stops: convertStops(paint.stops),
       angle: t ? linearAngleFromTransform(t) : (paint.rotation ?? 0),
+      ...transform,
     };
   }
 
@@ -48,7 +75,7 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
     const { center, radius } = t
       ? radialGeometryFromTransform(t)
       : { center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 } };
-    return { type: 'radial-gradient', stops: convertStops(paint.stops), center, radius };
+    return { type: 'radial-gradient', stops: convertStops(paint.stops), center, radius, ...transform };
   }
 
   if (type === 'GRADIENT_ANGULAR') {
@@ -56,7 +83,7 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
     const { center, angle } = t
       ? angularGeometryFromTransform(t)
       : { center: { x: 0.5, y: 0.5 }, angle: paint.rotation ?? 0 };
-    return { type: 'angular-gradient', stops: convertStops(paint.stops), center, angle };
+    return { type: 'angular-gradient', stops: convertStops(paint.stops), center, angle, ...transform };
   }
 
   if (type === 'GRADIENT_DIAMOND') {
@@ -64,7 +91,7 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
     const { center, radius } = t
       ? radialGeometryFromTransform(t)
       : { center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 } };
-    return { type: 'diamond-gradient', stops: convertStops(paint.stops), center, radius };
+    return { type: 'diamond-gradient', stops: convertStops(paint.stops), center, radius, ...transform };
   }
 
   return undefined;

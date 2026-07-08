@@ -4,7 +4,7 @@ import { linearGradient, radialGradient, solid, type Stop } from '../../paint';
 import { Unavailable } from '../../errors';
 import { convertPaintToPenpot, type PenpotStop } from './paint';
 import { penpotColorToNeutralHex } from './color';
-import { penpotPointsToAngle } from './gradient';
+import { penpotPointsToAngle, penpotPointsToGradientTransform } from './gradient';
 
 export {
   penpotHorizontalToNeutral,
@@ -49,7 +49,11 @@ export const penpotConverter: HostConverter<PenpotFill, PenpotStroke> = {
     if (g) {
       switch (g.type) {
         case 'linear':
-          return linearGradient({ angle: penpotPointsToAngle(g), stops: g.stops.map(penpotStopToNeutral) });
+          return linearGradient({
+            angle: penpotPointsToAngle(g),
+            transform: penpotPointsToGradientTransform(g),
+            stops: g.stops.map(penpotStopToNeutral),
+          });
         case 'radial':
           return radialGradient({ stops: g.stops.map(penpotStopToNeutral) });
         default: {

@@ -86,6 +86,22 @@ fn write_stops(out: &mut String, stops: &[GradientStop]) {
     out.push(']');
 }
 
+/// Emit `,"transform_bits":[b0,…,b5]` ONLY when the gradient carries a
+/// transform. An absent transform emits nothing — so every existing
+/// axis-aligned-gradient fixture dumps byte-identically to before.
+fn write_gradient_transform(out: &mut String, transform: &Option<[f32; 6]>) {
+    if let Some(t) = transform {
+        out.push_str(",\"transform_bits\":[");
+        for (i, v) in t.iter().enumerate() {
+            if i != 0 {
+                out.push(',');
+            }
+            push_bits(out, *v);
+        }
+        out.push(']');
+    }
+}
+
 /// Paint object keyed by the wire `type` byte.
 fn write_paint(out: &mut String, paint: &Paint) {
     out.push_str("{\"type\":");
@@ -95,14 +111,15 @@ fn write_paint(out: &mut String, paint: &Paint) {
             out.push_str(",\"rgba\":");
             push_u32(out, *rgba);
         }
-        Paint::Linear { stops, angle } => {
+        Paint::Linear { stops, angle, transform } => {
             push_u32(out, PAINT_LINEAR as u32);
             out.push_str(",\"stops\":");
             write_stops(out, stops);
             out.push_str(",\"angle_bits\":");
             push_bits(out, *angle);
+            write_gradient_transform(out, transform);
         }
-        Paint::Radial { stops, center, radius } => {
+        Paint::Radial { stops, center, radius, transform } => {
             push_u32(out, PAINT_RADIAL as u32);
             out.push_str(",\"stops\":");
             write_stops(out, stops);
@@ -110,8 +127,9 @@ fn write_paint(out: &mut String, paint: &Paint) {
             write_pair_bits(out, *center);
             out.push_str(",\"radius_bits\":");
             write_pair_bits(out, *radius);
+            write_gradient_transform(out, transform);
         }
-        Paint::Angular { stops, center, angle } => {
+        Paint::Angular { stops, center, angle, transform } => {
             push_u32(out, PAINT_ANGULAR as u32);
             out.push_str(",\"stops\":");
             write_stops(out, stops);
@@ -119,8 +137,9 @@ fn write_paint(out: &mut String, paint: &Paint) {
             write_pair_bits(out, *center);
             out.push_str(",\"angle_bits\":");
             push_bits(out, *angle);
+            write_gradient_transform(out, transform);
         }
-        Paint::Diamond { stops, center, radius } => {
+        Paint::Diamond { stops, center, radius, transform } => {
             push_u32(out, PAINT_DIAMOND as u32);
             out.push_str(",\"stops\":");
             write_stops(out, stops);
@@ -128,6 +147,7 @@ fn write_paint(out: &mut String, paint: &Paint) {
             write_pair_bits(out, *center);
             out.push_str(",\"radius_bits\":");
             write_pair_bits(out, *radius);
+            write_gradient_transform(out, transform);
         }
     }
     out.push('}');
@@ -549,6 +569,7 @@ mod tests {
             paint: Paint::Linear {
                 stops: vec![GradientStop { position: 0.0, rgba: 0xFF0000FF }],
                 angle: 45.0,
+                transform: None,
             },
         });
         s.points = Some(PointsData {

@@ -85,6 +85,7 @@ function paintToDecoded(paint: Paint): DecodedPaintV2 {
         type: PAINT_TYPES.linear,
         stops: paint.stops.map((s) => ({ position: s.position, rgba: packRgba(s.color) })),
         angle: paint.angle,
+        transform: paint.transform ? [...paint.transform] : null,
       };
     case 'angular-gradient':
       return {
@@ -92,6 +93,7 @@ function paintToDecoded(paint: Paint): DecodedPaintV2 {
         stops: paint.stops.map((s) => ({ position: s.position, rgba: packRgba(s.color) })),
         center: [paint.center.x, paint.center.y],
         angle: paint.angle,
+        transform: paint.transform ? [...paint.transform] : null,
       };
     case 'radial-gradient':
     case 'diamond-gradient':
@@ -100,6 +102,7 @@ function paintToDecoded(paint: Paint): DecodedPaintV2 {
         stops: paint.stops.map((s) => ({ position: s.position, rgba: packRgba(s.color) })),
         center: [paint.center.x, paint.center.y],
         radius: [paint.radius.x, paint.radius.y],
+        transform: paint.transform ? [...paint.transform] : null,
       };
   }
 }

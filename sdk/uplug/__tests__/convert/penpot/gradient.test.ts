@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { angleToPenpotPoints, penpotPointsToAngle } from '../../../src/convert/penpot/gradient';
+import {
+  angleToPenpotPoints,
+  penpotPointsToAngle,
+  gradientTransformToPenpotPoints,
+  penpotPointsToGradientTransform,
+  type PenpotGradientPoints,
+} from '../../../src/convert/penpot/gradient';
 
 describe('angleToPenpotPoints', () => {
   it('0° runs bottom→top: start (0.5, 1), end (0.5, 0)', () => {
@@ -42,5 +48,39 @@ describe('penpotPointsToAngle', () => {
   it('reads a known vertical top→bottom gradient as 180°', () => {
     // The canonical .d.ts example: start (0.5, 0), end (0.5, 1).
     expect(penpotPointsToAngle({ startX: 0.5, startY: 0, endX: 0.5, endY: 1 })).toBeCloseTo(180, 1);
+  });
+});
+
+describe('gradientTransform ⟺ penpot handles', () => {
+  const expectPointsClose = (a: PenpotGradientPoints, b: PenpotGradientPoints) => {
+    expect(a.startX).toBeCloseTo(b.startX, 5);
+    expect(a.startY).toBeCloseTo(b.startY, 5);
+    expect(a.endX).toBeCloseTo(b.endX, 5);
+    expect(a.endY).toBeCloseTo(b.endY, 5);
+  };
+
+  it('round-trips handles → transform → handles for several axes', () => {
+    const cases: PenpotGradientPoints[] = [
+      { startX: 0, startY: 0.5, endX: 1, endY: 0.5 }, // horizontal
+      { startX: 0.5, startY: 1, endX: 0.5, endY: 0 }, // vertical (bottom→top)
+      { startX: 0.1, startY: 0.2, endX: 0.8, endY: 0.7 }, // diagonal
+    ];
+    for (const p of cases) {
+      const t = penpotPointsToGradientTransform(p);
+      expectPointsClose(gradientTransformToPenpotPoints(t), p);
+    }
+  });
+
+  it('the derived transform maps the start handle to u=0 and the end handle to u=1', () => {
+    const p: PenpotGradientPoints = { startX: 0.1, startY: 0.2, endX: 0.8, endY: 0.7 };
+    const [a, b, c] = penpotPointsToGradientTransform(p);
+    const u = (x: number, y: number) => a * x + b * y + c;
+    expect(u(p.startX, p.startY)).toBeCloseTo(0, 5);
+    expect(u(p.endX, p.endY)).toBeCloseTo(1, 5);
+  });
+
+  it('degrades a near-singular transform to the box diagonal (never throws)', () => {
+    const collapsed = gradientTransformToPenpotPoints([0, 0, 0, 0, 0, 0]);
+    expect(collapsed).toEqual({ startX: 0.5, startY: 1, endX: 0.5, endY: 0 });
   });
 });

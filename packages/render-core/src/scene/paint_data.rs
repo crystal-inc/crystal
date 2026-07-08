@@ -117,6 +117,13 @@ pub struct GradientStop {
 
 /// A paint, shared by fills and strokes. Solid carries a single straight-alpha
 /// color; gradients carry their stop list + per-type geometry params.
+///
+/// Every gradient variant carries an optional `transform`: the 2×3 affine
+/// (row-major `[m00, m01, m02, m10, m11, m12]`, box-space → gradient-unit-space)
+/// authored on the paint. `None` = axis-aligned (the wire's `hasTransform` flag
+/// was 0), rendered EXACTLY as before. `Some` = the full rotation/shear/scale
+/// the axis-aligned `angle`/`center`/`radius` can't express; the paint walk
+/// applies it as the Skia local matrix (`render/paints.rs`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Paint {
     Solid {
@@ -126,22 +133,26 @@ pub enum Paint {
         stops: Vec<GradientStop>,
         /// Degrees.
         angle: f32,
+        transform: Option<[f32; 6]>,
     },
     Radial {
         stops: Vec<GradientStop>,
         center: (f32, f32),
         radius: (f32, f32),
+        transform: Option<[f32; 6]>,
     },
     Angular {
         stops: Vec<GradientStop>,
         center: (f32, f32),
         /// Degrees.
         angle: f32,
+        transform: Option<[f32; 6]>,
     },
     Diamond {
         stops: Vec<GradientStop>,
         center: (f32, f32),
         radius: (f32, f32),
+        transform: Option<[f32; 6]>,
     },
 }
 

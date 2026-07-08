@@ -2179,3 +2179,40 @@ pub fn assert_image_close(actual_png: &[u8], expected_png: &[u8], tol: u8, max_f
         max_frac
     );
 }
+
+/// P4 gradient-transform goldens: draw a red→blue linear gradient with a
+/// non-identity 2×3 `transform`, exercising the production `skia_paint` shader
+/// path (`transform: Some(...)`). `draw_gradient_rotated` applies a 45° rotation
+/// (the ramp runs along the MAIN diagonal — red top-left, blue bottom-right);
+/// `draw_gradient_sheared` applies a shear (`t = nx + 0.5·ny`, so the iso-lines
+/// slant — a look the axis-aligned `angle` alone can't produce). Both fill the
+/// whole canvas, so a visual diff immediately shows the axis moved. The matrices
+/// mirror the `render::paints` unit tests exactly, tying the golden to pinned
+/// math.
+fn draw_gradient_with_transform(canvas: &skia_safe::Canvas, w: f32, h: f32, transform: [f32; 6]) {
+    use crate::render::paints::skia_paint;
+    use crate::scene::paint_data::{GradientStop, Paint as PaintData};
+    use skia_safe::{Color, Rect};
+
+    canvas.clear(Color::WHITE);
+    let data = PaintData::Linear {
+        stops: vec![
+            GradientStop { position: 0.0, rgba: 0xFF0000FF }, // red
+            GradientStop { position: 1.0, rgba: 0x0000FFFF }, // blue
+        ],
+        angle: 0.0, // base is left→right; the transform re-orients it
+        transform: Some(transform),
+    };
+    let paint = skia_paint(&data, 1.0, w, h, false, true);
+    canvas.draw_rect(Rect::from_xywh(0.0, 0.0, w, h), &paint);
+}
+
+/// 45° rotation → the red/blue axis runs along the main diagonal.
+pub fn draw_gradient_rotated(canvas: &skia_safe::Canvas, w: f32, h: f32) {
+    draw_gradient_with_transform(canvas, w, h, [0.5, 0.5, 0.0, -0.5, 0.5, 0.0]);
+}
+
+/// Shear → the iso-lines slant (`t = nx + 0.5·ny`).
+pub fn draw_gradient_sheared(canvas: &skia_safe::Canvas, w: f32, h: f32) {
+    draw_gradient_with_transform(canvas, w, h, [1.0, 0.5, 0.0, 0.0, 1.0, 0.0]);
+}

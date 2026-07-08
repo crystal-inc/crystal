@@ -91,20 +91,30 @@ export interface DecodedStopV2 {
   rgba: number;
 }
 
+/** The optional 2×3 gradient transform (`f32×6`), or `null` when absent. */
+export type DecodedGradientTransformV2 = [number, number, number, number, number, number] | null;
+
 export type DecodedPaintV2 =
   | { type: typeof PAINT_TYPES.solid; rgba: number }
-  | { type: typeof PAINT_TYPES.linear; stops: DecodedStopV2[]; angle: number }
+  | {
+      type: typeof PAINT_TYPES.linear;
+      stops: DecodedStopV2[];
+      angle: number;
+      transform: DecodedGradientTransformV2;
+    }
   | {
       type: typeof PAINT_TYPES.radial | typeof PAINT_TYPES.diamond;
       stops: DecodedStopV2[];
       center: [number, number];
       radius: [number, number];
+      transform: DecodedGradientTransformV2;
     }
   | {
       type: typeof PAINT_TYPES.angular;
       stops: DecodedStopV2[];
       center: [number, number];
       angle: number;
+      transform: DecodedGradientTransformV2;
     };
 
 export interface DecodedFillV2 {
@@ -372,11 +382,26 @@ function parsePaint(c: Cursor): DecodedPaintV2 {
   for (let i = 0; i < stopCount; i++) {
     stops.push({ position: c.f32(), rgba: c.u32() });
   }
-  if (type === PAINT_TYPES.linear) return { type, stops, angle: c.f32() };
-  if (type === PAINT_TYPES.angular) {
-    return { type, stops, center: [c.f32(), c.f32()], angle: c.f32() };
+  // Per-kind geometry FIRST, then the shared trailing transform gate (matches
+  // the writer's order + apply_delta_v2.rs's `parse_gradient_transform`).
+  if (type === PAINT_TYPES.linear) {
+    const angle = c.f32();
+    return { type, stops, angle, transform: parseGradientTransform(c) };
   }
-  return { type, stops, center: [c.f32(), c.f32()], radius: [c.f32(), c.f32()] };
+  if (type === PAINT_TYPES.angular) {
+    const center: [number, number] = [c.f32(), c.f32()];
+    const angle = c.f32();
+    return { type, stops, center, angle, transform: parseGradientTransform(c) };
+  }
+  const center: [number, number] = [c.f32(), c.f32()];
+  const radius: [number, number] = [c.f32(), c.f32()];
+  return { type, stops, center, radius, transform: parseGradientTransform(c) };
+}
+
+/** Read the trailing `hasTransform u8` gate + optional `f32×6`. */
+function parseGradientTransform(c: Cursor): DecodedGradientTransformV2 {
+  if (c.u8() === 0) return null;
+  return [c.f32(), c.f32(), c.f32(), c.f32(), c.f32(), c.f32()];
 }
 
 function parseFills(c: Cursor): DecodedFillV2[] {
@@ -695,22 +720,33 @@ function stopsJson(stops: readonly DecodedStopV2[]): string {
     .join(',')}]`;
 }
 
+/** Emit `,"transform_bits":[…]` ONLY when present — mirrors dump.rs. */
+function transformBitsJson(transform: DecodedGradientTransformV2): string {
+  if (transform === null) return '';
+  return `,"transform_bits":[${transform.map((v) => f32Bits(v)).join(',')}]`;
+}
+
 function paintJson(paint: DecodedPaintV2): string {
   switch (paint.type) {
     case PAINT_TYPES.solid:
       return `{"type":${paint.type},"rgba":${paint.rgba}}`;
     case PAINT_TYPES.linear:
-      return `{"type":${paint.type},"stops":${stopsJson(paint.stops)},"angle_bits":${f32Bits(paint.angle)}}`;
+      return (
+        `{"type":${paint.type},"stops":${stopsJson(paint.stops)},"angle_bits":${f32Bits(paint.angle)}` +
+        `${transformBitsJson(paint.transform)}}`
+      );
     case PAINT_TYPES.angular:
       return (
         `{"type":${paint.type},"stops":${stopsJson(paint.stops)}` +
-        `,"center_bits":${pairBitsJson(paint.center)},"angle_bits":${f32Bits(paint.angle)}}`
+        `,"center_bits":${pairBitsJson(paint.center)},"angle_bits":${f32Bits(paint.angle)}` +
+        `${transformBitsJson(paint.transform)}}`
       );
     default:
       // radial + diamond share the center/radius param shape.
       return (
         `{"type":${paint.type},"stops":${stopsJson(paint.stops)}` +
-        `,"center_bits":${pairBitsJson(paint.center)},"radius_bits":${pairBitsJson(paint.radius)}}`
+        `,"center_bits":${pairBitsJson(paint.center)},"radius_bits":${pairBitsJson(paint.radius)}` +
+        `${transformBitsJson(paint.transform)}}`
       );
   }
 }

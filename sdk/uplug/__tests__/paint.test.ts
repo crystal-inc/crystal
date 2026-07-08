@@ -24,4 +24,22 @@ describe('paint helpers', () => {
   it('rejects an empty-stops gradient', () => {
     expect(() => linearGradient({ angle: 0, stops: [] })).toThrow(InvalidPaintError);
   });
+
+  it('carries an optional 2×3 gradient transform as an independent array (no leak)', () => {
+    const t: [number, number, number, number, number, number] = [0.8, 0.2, 0.05, -0.15, 0.9, 0.1];
+    const g = linearGradient({ angle: 0, stops: [{ color: '#f00', position: 0 }], transform: t });
+    expect(g.transform).toEqual(t);
+    expect(g.transform).not.toBe(t); // copied by value
+    g.transform![2] = 99;
+    expect(t[2]).toBe(0.05); // mutation does not leak back
+
+    const r = radialGradient({ stops: [{ color: '#0f0', position: 0 }], transform: t });
+    expect(r.transform).toEqual(t);
+    expect(r.transform).not.toBe(t);
+  });
+
+  it('an absent transform stays absent (axis-aligned = identity)', () => {
+    const g = linearGradient({ angle: 30, stops: [{ color: '#000', position: 0 }] });
+    expect(g.transform).toBeUndefined();
+  });
 });

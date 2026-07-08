@@ -5,7 +5,7 @@ import type {
   PointsComponent,
 } from '@repo/engine/nodes';
 import { IMAGE_PAINT_PLACEHOLDER } from '@repo/paint';
-import type { ColorStop, Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
+import type { ColorStop, Effect, Fill, GradientTransform, Paint, RGBA, Stroke } from '@repo/paint';
 import {
   ARROWHEADS,
   AUTO_RESIZE_MODES,
@@ -107,6 +107,38 @@ function paintBlendByte(blendMode: Fill['blendMode']): number {
 // PAINT (shared by fill + stroke)
 // ---------------------------------------------------------------------------
 
+/**
+ * Every gradient body ends with a TRAILING gate: a `hasTransform u8` flag (0/1)
+ * and, when set, the 2×3 gradient `transform` as `f32×6`. The gate is appended
+ * AFTER the existing per-kind geometry (angle / center / radius), so a
+ * transform-LESS gradient adds exactly one flag byte and renders byte-identical
+ * to before (the reader takes the identity path). A transform-BEARING gradient
+ * follows the flag with 24 bytes. Solid + image paints carry no gate.
+ */
+const GRADIENT_TRANSFORM_BYTES = 24; // f32 × 6
+
+function measureGradientTransform(transform: GradientTransform | undefined): number {
+  return 1 + (transform ? GRADIENT_TRANSFORM_BYTES : 0);
+}
+
+function writeGradientTransform(
+  view: DataView,
+  off: number,
+  transform: GradientTransform | undefined,
+): number {
+  if (transform === undefined) {
+    view.setUint8(off, 0);
+    return off + 1;
+  }
+  view.setUint8(off, 1);
+  off += 1;
+  for (let i = 0; i < 6; i++) {
+    view.setFloat32(off, transform[i]!, true);
+    off += 4;
+  }
+  return off;
+}
+
 function measurePaint(paint: Paint): number {
   switch (paint.type) {
     case 'solid':
@@ -114,12 +146,12 @@ function measurePaint(paint: Paint): number {
     case 'image':
       return 1 + 4; // encoded as a solid placeholder (paintType + rgba)
     case 'linear-gradient':
-      return 1 + 2 + paint.stops.length * 8 + 4; // + angle
+      return 1 + 2 + paint.stops.length * 8 + 4 + measureGradientTransform(paint.transform); // + angle + gate
     case 'radial-gradient':
     case 'diamond-gradient':
-      return 1 + 2 + paint.stops.length * 8 + 16; // + cx, cy, rx, ry
+      return 1 + 2 + paint.stops.length * 8 + 16 + measureGradientTransform(paint.transform); // + cx, cy, rx, ry + gate
     case 'angular-gradient':
-      return 1 + 2 + paint.stops.length * 8 + 12; // + cx, cy, angle
+      return 1 + 2 + paint.stops.length * 8 + 12 + measureGradientTransform(paint.transform); // + cx, cy, angle + gate
   }
 }
 
@@ -151,7 +183,7 @@ function writePaint(view: DataView, off: number, paint: Paint): number {
       view.setUint16(off + 1, assertU16Count(paint.stops.length, 'gradient stop'), true);
       off = writeStops(view, off + 3, paint.stops);
       view.setFloat32(off, paint.angle, true);
-      return off + 4;
+      return writeGradientTransform(view, off + 4, paint.transform);
     }
     case 'radial-gradient':
     case 'diamond-gradient': {
@@ -162,7 +194,7 @@ function writePaint(view: DataView, off: number, paint: Paint): number {
       view.setFloat32(off + 4, paint.center.y, true);
       view.setFloat32(off + 8, paint.radius.x, true);
       view.setFloat32(off + 12, paint.radius.y, true);
-      return off + 16;
+      return writeGradientTransform(view, off + 16, paint.transform);
     }
     case 'angular-gradient': {
       view.setUint8(off, PAINT_TYPES.angular);
@@ -171,7 +203,7 @@ function writePaint(view: DataView, off: number, paint: Paint): number {
       view.setFloat32(off, paint.center.x, true);
       view.setFloat32(off + 4, paint.center.y, true);
       view.setFloat32(off + 8, paint.angle, true);
-      return off + 12;
+      return writeGradientTransform(view, off + 12, paint.transform);
     }
   }
 }
