@@ -3,11 +3,6 @@
 //! device is available (mirrors `golden_metal`'s behavior) so headless CI stays
 //! green. Grown further in Task 7 (the on-screen present loop).
 
-use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-    OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, UPSERT_CORE_SIZE,
-};
 use render_core::native_api::{BuiltTarget, HostConfig, HostDead, OffscreenTarget, RenderHost};
 use render_core::platform::metal;
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
@@ -28,35 +23,13 @@ fn viewport(w: f32, h: f32) -> Viewport {
     }
 }
 
-/// Build a BULK delta buffer carrying ONE visible rect at (10,10) 80×60 — copied
-/// verbatim from `golden_metal.rs`'s `tiny_scene_delta`, assembled from the PUBLIC
-/// generated layout constants so it stays in lockstep with the wire layout.
+/// The shared BULK "tiny scene" delta (ONE visible amber rect at (10,10) 80×60).
+/// Promoted to `render_core::testing::tiny_scene_delta_v2` so the `metal_window`
+/// example and these tests share ONE builder; here we drop the rect id (the tests
+/// don't drive `set_modifier`). Its solid fill is inert to these tests — they
+/// assert the buffer applies cleanly and sample the background, never the rect.
 fn tiny_scene_delta() -> Vec<u8> {
-    let mut buf = Vec::new();
-    // 12-byte header: magic, version, record count = 1, BULK flag.
-    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
-    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    buf.extend_from_slice(&1u32.to_le_bytes());
-    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-
-    // One UPSERT record: 8-byte tag (op + 3 pad + bodyLen) then the 64-byte CORE
-    // block with no trailing sections.
-    buf.push(OP_UPSERT);
-    buf.extend_from_slice(&[0u8; 3]);
-    buf.extend_from_slice(&(UPSERT_CORE_SIZE as u32).to_le_bytes());
-
-    let mut core = vec![0u8; UPSERT_CORE_SIZE];
-    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&1u32.to_le_bytes());
-    core[OFFSET_KIND] = KIND_RECT;
-    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
-    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&10.0f32.to_le_bytes());
-    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&10.0f32.to_le_bytes());
-    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&80.0f32.to_le_bytes());
-    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&60.0f32.to_le_bytes());
-    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    buf.extend_from_slice(&core);
-    buf
+    render_core::testing::tiny_scene_delta_v2().0
 }
 
 /// Drive `render` to completion (drain the timesliced schedule to a Full frame).

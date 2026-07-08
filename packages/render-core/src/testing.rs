@@ -53,6 +53,69 @@ pub fn draw_reference_frame(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     }
 }
 
+/// The shared "tiny scene" delta: a single BULK buffer carrying ONE visible rect
+/// at (10,10) 80×60 with a solid AMBER fill, id [`TINY_SCENE_RECT_ID`]. Assembled
+/// from the PUBLIC generated layout constants so it stays in lockstep with the
+/// wire layout. Shared by the `metal_window` example (seeds + cursor-drags the
+/// rect) and the `render_host_metal` integration tests (was a per-file copy).
+/// Goldens keep their own local scene builders.
+///
+/// Returns `(buffer, rect_id)` — the id lets the example target the rect with
+/// `set_modifier` for the cursor-follow drag (visual proof of the modifier
+/// channel). The fill is included (a fill-less rect draws nothing — see
+/// `render::paint::fills`) so the rect is actually visible on screen; the tests
+/// only assert the buffer applies cleanly and sample the background, so the fill
+/// is inert to them.
+pub fn tiny_scene_delta_v2() -> (Vec<u8>, u32) {
+    use crate::delta::generated_layout_v2::{
+        BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
+        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
+        OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS,
+        UPSERT_CORE_SIZE,
+    };
+
+    const RECT_ID: u32 = 1;
+    const AMBER: u32 = 0xF5A623FF; // 0xRRGGBBAA
+
+    // 12-byte header: magic, version, record count = 1, BULK flag.
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&1u32.to_le_bytes());
+    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+
+    // One solid-fill item: 8-byte item header + 5-byte solid paint.
+    let mut fills = Vec::new();
+    fills.extend_from_slice(&1u16.to_le_bytes()); // count
+    fills.push(1); // visible
+    fills.push(BLEND_NORMAL);
+    fills.extend_from_slice(&[0u8; 2]); // pad
+    fills.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
+    fills.push(PAINT_SOLID);
+    fills.extend_from_slice(&AMBER.to_le_bytes());
+
+    // 64-byte CORE block with the FILLS section bit set.
+    let mut core = vec![0u8; UPSERT_CORE_SIZE];
+    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&RECT_ID.to_le_bytes());
+    core[OFFSET_KIND] = KIND_RECT;
+    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&10.0f32.to_le_bytes());
+    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&10.0f32.to_le_bytes());
+    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&80.0f32.to_le_bytes());
+    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&60.0f32.to_le_bytes());
+    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
+    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
+
+    // UPSERT record: op + 3 pad + bodyLen, then core, then the fills section.
+    buf.push(OP_UPSERT);
+    buf.extend_from_slice(&[0u8; 3]);
+    buf.extend_from_slice(&((UPSERT_CORE_SIZE + fills.len()) as u32).to_le_bytes());
+    buf.extend_from_slice(&core);
+    buf.extend_from_slice(&fills);
+    (buf, RECT_ID)
+}
+
 /// The B.1 text golden: lay out + paint ONE paragraph ("The quick brown fox",
 /// bundled Inter `inter-400-normal` 24px black) into `canvas`, exercising the
 /// production layout-then-paint split (`layout_text` → `paint_text`). Like
