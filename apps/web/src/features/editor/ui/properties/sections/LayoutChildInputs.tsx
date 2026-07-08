@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { ChevronDown, Anchor, Ruler } from 'lucide-react';
+import { Anchor, Ruler } from 'lucide-react';
+import { Select } from '@repo/ui-kit/inputs/Select';
+import { InputRow } from '@repo/ui-kit/inputs/InputRow';
+import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { useLayoutChild } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
@@ -44,39 +47,31 @@ export function LayoutChildInputs({ ids }: { ids: readonly string[] }) {
       label='Layout child'
       action={
         <div className='flex items-center gap-0.5'>
-          <button
-            type='button'
+          <ToolIconButton
+            icon={<Ruler size={12} />}
+            active={limitsOpen}
+            showIndicator={false}
+            aria-label='Toggle size limits'
+            aria-pressed={limitsOpen}
+            title='Min / max size'
+            className='h-5 w-5 rounded-md'
             onClick={(e) => {
               e.stopPropagation();
               setShowLimits((v) => !v);
             }}
-            aria-label='Toggle size limits'
-            aria-pressed={limitsOpen}
-            title='Min / max size'
-            className={`flex items-center justify-center w-5 h-5 rounded-md cursor-pointer transition-colors ${
-              limitsOpen
-                ? 'bg-primary text-primary-foreground'
-                : 'text-foreground-muted hover:text-foreground hover:bg-surface-hover'
-            }`}
-          >
-            <Ruler size={12} />
-          </button>
-          <button
-            type='button'
+          />
+          <ToolIconButton
+            icon={<Anchor size={12} />}
+            active={isAbsolute}
+            showIndicator={false}
+            aria-label='Toggle absolute position'
+            title='Absolute position'
+            className='h-5 w-5 rounded-md'
             onClick={(e) => {
               e.stopPropagation();
               setIsAbsolute(!isAbsolute);
             }}
-            aria-label='Toggle absolute position'
-            title='Absolute position'
-            className={`flex items-center justify-center w-5 h-5 rounded-md cursor-pointer transition-colors ${
-              isAbsolute
-                ? 'bg-primary text-primary-foreground'
-                : 'text-foreground-muted hover:text-foreground hover:bg-surface-hover'
-            }`}
-          >
-            <Anchor size={12} />
-          </button>
+          />
         </div>
       }
     >
@@ -147,19 +142,16 @@ function SizeLimitInput({
   });
 
   return (
-    <div
-      className='relative flex items-center h-7 rounded-md px-2 gap-1 text-[11px]'
-      style={{ background: 'var(--panel-input-bg)' }}
-    >
-      <span className='text-foreground-muted shrink-0'>{label}</span>
+    <InputRow>
+      <span className='shrink-0 text-[11px] text-foreground-muted'>{label}</span>
       <input
         {...bindings}
         aria-label={ariaLabel}
         placeholder='–'
         inputMode='numeric'
-        className='flex-1 min-w-0 bg-transparent text-foreground outline-none'
+        className='min-w-0 flex-1 border-none bg-transparent text-right text-[11px] tabular-nums text-foreground outline-none'
       />
-    </div>
+    </InputRow>
   );
 }
 
@@ -170,28 +162,18 @@ interface LabeledSelectProps<T extends string> {
   options: readonly { value: T; label: string }[];
 }
 
-/** Input.Root-shaped wrapper around a native `<select>` — same height, bg,
- *  border, and label-prefix pattern as numeric Property inputs. */
+/** Label + the shared `Select`, laid out on a `Properties.Row` — same prefix
+ *  pattern as the numeric property inputs, no bespoke `<select>` styling. */
 function LabeledSelect<T extends string>({ label, value, onChange, options }: LabeledSelectProps<T>) {
   return (
-    <div
-      className='relative flex items-center h-7 rounded-md px-2 gap-1 text-[11px]'
-      style={{ background: 'var(--panel-input-bg)' }}
-    >
-      <span className='text-foreground-muted shrink-0'>{label}</span>
-      <select
+    <Properties.Row label={label}>
+      <Select
+        aria-label={label}
         value={value}
-        onChange={(e) => onChange(e.target.value as T)}
-        className='flex-1 bg-transparent appearance-none cursor-pointer text-foreground outline-none pr-4'
-      >
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>{o.label}</option>
-        ))}
-      </select>
-      <ChevronDown
-        size={10}
-        className='pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-foreground-muted'
+        onChange={(v) => onChange(v as T)}
+        options={[...options]}
+        className='ml-2 flex-1'
       />
-    </div>
+    </Properties.Row>
   );
 }

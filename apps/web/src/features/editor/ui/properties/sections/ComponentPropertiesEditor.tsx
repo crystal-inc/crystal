@@ -1,7 +1,46 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { X } from 'lucide-react'
 import { Select } from '@repo/ui-kit/inputs/Select'
+import { InputRow } from '@repo/ui-kit/inputs/InputRow'
+import { Toggle } from '@repo/ui-kit/inputs/Toggle'
+import { Button } from '@repo/ui-kit/buttons/Button'
+import { IconButton } from '@repo/ui-kit/buttons/IconButton'
 import { useComponentProperties } from '../hooks/useComponentProperties'
 import { Properties } from '../index'
+
+/** Labelled text field on the canonical InputRow shape — the panel's text-input
+ *  primitive stand-in (no numeric scrub, so it's not a `PropertyInput`). */
+function TextField({
+  label,
+  ariaLabel,
+  value,
+  onChange,
+  onKeyDown,
+  autoFocus,
+  className,
+}: {
+  label?: string
+  ariaLabel: string
+  value: string
+  onChange: (v: string) => void
+  onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void
+  autoFocus?: boolean
+  className?: string
+}): ReactNode {
+  return (
+    <InputRow className={className}>
+      {label && <span className="shrink-0 text-[11px] text-foreground-muted">{label}</span>}
+      <input
+        aria-label={ariaLabel}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onKeyDown}
+        autoFocus={autoFocus}
+        className="min-w-0 flex-1 border-none bg-transparent text-[11px] text-foreground outline-none"
+      />
+    </InputRow>
+  )
+}
 
 /**
  * The component-property authoring editor, shown on a selected component SET.
@@ -54,150 +93,118 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
 
   return (
     <Properties.Section label="Properties">
-      <Properties.Stack gap="1">
+      <Properties.Stack>
         {data.properties.map((def) => (
-          <div key={def.id} className="flex items-center gap-2">
+          <div key={def.id} className="flex items-center gap-1.5">
             <span className="flex-1 truncate text-[11px] text-foreground">{def.name}</span>
             {def.type === 'boolean' && (
-              <input
-                type="checkbox"
+              <Toggle
                 aria-label={`${def.name} default`}
                 checked={def.defaultValue === true}
-                onChange={(e) => data.editProperty(def.id, { defaultValue: e.target.checked })}
+                onChange={(checked) => data.editProperty(def.id, { defaultValue: checked })}
               />
             )}
             {def.type === 'text' && (
-              <input
-                aria-label={`${def.name} default`}
+              <TextField
+                className="w-28"
+                ariaLabel={`${def.name} default`}
                 value={typeof def.defaultValue === 'string' ? def.defaultValue : ''}
-                onChange={(e) => data.editProperty(def.id, { defaultValue: e.target.value })}
-                className="w-24 rounded bg-[var(--panel-input-bg)] px-1.5 py-0.5 text-[10px] text-foreground outline-none"
+                onChange={(v) => data.editProperty(def.id, { defaultValue: v })}
               />
             )}
             {def.type === 'instanceSwap' && (
-              <span className="truncate text-[10px] text-foreground-muted">
+              <span className="truncate text-[11px] text-foreground-muted">
                 {typeof def.defaultValue === 'string'
                   ? (nameById.get(def.defaultValue) ?? 'Component')
                   : 'Component'}
               </span>
             )}
-            <button
-              type="button"
-              aria-label={`Delete ${def.name}`}
-              className="text-[11px] text-foreground-muted transition-colors hover:text-foreground"
+            <IconButton
+              icon={X}
+              variant="compact"
+              ariaLabel={`Delete ${def.name}`}
+              title={`Delete ${def.name}`}
               onClick={() => data.removeProperty(def.id)}
-            >
-              ✕
-            </button>
+            />
           </div>
         ))}
 
         {open === 'boolean' && (
-          <div className="flex flex-col gap-1">
-            <label className="flex items-center gap-2 text-[11px]">
-              <span className="text-foreground-muted">Name</span>
-              <input
-                aria-label="Property name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') submitBoolean()
-                }}
-                className="flex-1 rounded bg-[var(--panel-input-bg)] px-1.5 py-0.5 text-foreground outline-none"
-                autoFocus
-              />
-            </label>
-            <label className="flex items-center gap-2 text-[11px] text-foreground-muted">
-              <input
-                type="checkbox"
+          <div className="flex flex-col gap-0.5">
+            <TextField
+              label="Name"
+              ariaLabel="Property name"
+              value={name}
+              onChange={setName}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') submitBoolean()
+              }}
+              autoFocus
+            />
+            <label className="flex items-center gap-1.5 text-[11px] text-foreground-muted">
+              <Toggle
                 aria-label="Default value"
                 checked={defaultOn}
-                onChange={(e) => setDefaultOn(e.target.checked)}
+                onChange={setDefaultOn}
               />
               <span>Default on</span>
             </label>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                className="text-[11px] text-foreground-muted transition-colors hover:text-foreground"
-                onClick={submitBoolean}
-              >
+            <div className="flex gap-1.5">
+              <Button variant="ghost" onClick={submitBoolean}>
                 Create
-              </button>
-              <button
-                type="button"
-                className="text-[11px] text-foreground-muted transition-colors hover:text-foreground"
-                onClick={reset}
-              >
+              </Button>
+              <Button variant="ghost" onClick={reset}>
                 Cancel
-              </button>
+              </Button>
             </div>
           </div>
         )}
 
         {open === 'text' && (
-          <div className="flex flex-col gap-1">
-            <label className="flex items-center gap-2 text-[11px]">
-              <span className="text-foreground-muted">Name</span>
-              <input
-                aria-label="Text property name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') submitText()
-                }}
-                className="flex-1 rounded bg-[var(--panel-input-bg)] px-1.5 py-0.5 text-foreground outline-none"
-                autoFocus
-              />
-            </label>
-            <label className="flex items-center gap-2 text-[11px]">
-              <span className="text-foreground-muted">Default</span>
-              <input
-                aria-label="Default value"
-                value={defaultText}
-                onChange={(e) => setDefaultText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') submitText()
-                }}
-                className="flex-1 rounded bg-[var(--panel-input-bg)] px-1.5 py-0.5 text-foreground outline-none"
-              />
-            </label>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                className="text-[11px] text-foreground-muted transition-colors hover:text-foreground"
-                onClick={submitText}
-              >
+          <div className="flex flex-col gap-0.5">
+            <TextField
+              label="Name"
+              ariaLabel="Text property name"
+              value={name}
+              onChange={setName}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') submitText()
+              }}
+              autoFocus
+            />
+            <TextField
+              label="Default"
+              ariaLabel="Default value"
+              value={defaultText}
+              onChange={setDefaultText}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') submitText()
+              }}
+            />
+            <div className="flex gap-1.5">
+              <Button variant="ghost" onClick={submitText}>
                 Create
-              </button>
-              <button
-                type="button"
-                className="text-[11px] text-foreground-muted transition-colors hover:text-foreground"
-                onClick={reset}
-              >
+              </Button>
+              <Button variant="ghost" onClick={reset}>
                 Cancel
-              </button>
+              </Button>
             </div>
           </div>
         )}
 
         {open === 'instanceSwap' && (
-          <div className="flex flex-col gap-1">
-            <label className="flex items-center gap-2 text-[11px]">
-              <span className="text-foreground-muted">Name</span>
-              <input
-                aria-label="Swap property name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') submitSwap()
-                }}
-                className="flex-1 rounded bg-[var(--panel-input-bg)] px-1.5 py-0.5 text-foreground outline-none"
-                autoFocus
-              />
-            </label>
-            <label className="flex items-center gap-2 text-[11px]">
-              <span className="text-foreground-muted">Default</span>
+          <div className="flex flex-col gap-0.5">
+            <TextField
+              label="Name"
+              ariaLabel="Swap property name"
+              value={name}
+              onChange={setName}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') submitSwap()
+              }}
+              autoFocus
+            />
+            <Properties.Row label="Default">
               <Select
                 aria-label="Default target component"
                 value={targetSetId}
@@ -206,53 +213,36 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
                   { value: '', label: 'Select a component…' },
                   ...data.componentSets.map((s) => ({ value: s.id, label: s.name })),
                 ]}
-                className="flex-1"
+                className="ml-2 flex-1"
               />
-            </label>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                className="text-[11px] text-foreground-muted transition-colors hover:text-foreground disabled:opacity-40"
-                disabled={!targetSetId}
-                onClick={submitSwap}
-              >
+            </Properties.Row>
+            <div className="flex gap-1.5">
+              <Button variant="ghost" disabled={!targetSetId} onClick={submitSwap}>
                 Create
-              </button>
-              <button
-                type="button"
-                className="text-[11px] text-foreground-muted transition-colors hover:text-foreground"
-                onClick={reset}
-              >
+              </Button>
+              <Button variant="ghost" onClick={reset}>
                 Cancel
-              </button>
+              </Button>
             </div>
           </div>
         )}
 
         {open === null && (
-          <div className="flex flex-col gap-1">
-            <button
-              type="button"
-              className="text-left text-[11px] text-foreground-muted transition-colors hover:text-foreground"
-              onClick={() => setOpen('boolean')}
-            >
+          <div className="flex flex-col gap-0.5">
+            <Button variant="ghost" className="justify-start" onClick={() => setOpen('boolean')}>
               + Boolean property
-            </button>
-            <button
-              type="button"
-              className="text-left text-[11px] text-foreground-muted transition-colors hover:text-foreground"
-              onClick={() => setOpen('text')}
-            >
+            </Button>
+            <Button variant="ghost" className="justify-start" onClick={() => setOpen('text')}>
               + Text property
-            </button>
+            </Button>
             {data.componentSets.length > 0 && (
-              <button
-                type="button"
-                className="text-left text-[11px] text-foreground-muted transition-colors hover:text-foreground"
+              <Button
+                variant="ghost"
+                className="justify-start"
                 onClick={() => setOpen('instanceSwap')}
               >
                 + Instance-swap property
-              </button>
+              </Button>
             )}
           </div>
         )}

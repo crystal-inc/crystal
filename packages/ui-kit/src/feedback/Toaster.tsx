@@ -30,8 +30,8 @@ function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
       className={cn(
         'pointer-events-auto flex max-w-sm items-center gap-3 rounded-xl px-4 py-2.5 text-sm shadow-lg backdrop-blur-md',
         'bg-[var(--color-surface-elevated)] text-[var(--foreground)]',
-        'border border-[var(--glass-border,rgba(0,0,0,0.08))]',
-        toast.error && 'border-l-2 border-l-red-500',
+        'border border-[var(--glass-border)]',
+        toast.error && 'border-l-2 border-l-[var(--color-danger)]',
       )}
     >
       <span className="min-w-0 flex-1">{toast.message}</span>

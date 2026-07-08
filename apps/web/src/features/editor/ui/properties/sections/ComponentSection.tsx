@@ -1,6 +1,9 @@
 import { useComponentSection } from '../hooks/useComponentSection';
 import { useSelectionActions } from '@/features/editor/core/hooks';
 import { Select } from '@repo/ui-kit/inputs/Select';
+import { InputRow } from '@repo/ui-kit/inputs/InputRow';
+import { Toggle } from '@repo/ui-kit/inputs/Toggle';
+import { Button } from '@repo/ui-kit/buttons/Button';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Properties } from '../index';
 import { ComponentPropertiesEditor } from './ComponentPropertiesEditor';
@@ -17,14 +20,15 @@ function TextPropertyInput({
 }) {
   const { bindings } = useDraftEditor<string>({ external: value, onCommit });
   return (
-    <label className="flex items-center justify-between gap-2 text-[11px] text-foreground-muted">
-      <span className="truncate">{label}</span>
-      <input
-        {...bindings}
-        aria-label={label}
-        className="w-32 rounded bg-[var(--panel-input-bg)] px-1.5 py-0.5 text-foreground outline-none"
-      />
-    </label>
+    <Properties.Row label={label}>
+      <InputRow className="w-32">
+        <input
+          {...bindings}
+          aria-label={label}
+          className="min-w-0 flex-1 border-none bg-transparent text-right text-[11px] text-foreground outline-none"
+        />
+      </InputRow>
+    </Properties.Row>
   );
 }
 
@@ -37,7 +41,7 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
   if (data.type === 'instance') {
     return (
       <Properties.Section label={data.componentName}>
-        <Properties.Stack gap="1">
+        <Properties.Stack>
           {data.axes.length > 0 ? (
             // Grouped per-axis dropdowns — one Select per VARIANT axis.
             data.axes.map((axis) => (
@@ -64,18 +68,13 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
           )}
           {/* Typed BOOLEAN properties → a toggle per prop, per-instance. */}
           {data.booleans.map((b) => (
-            <label
-              key={b.def.id}
-              className="flex items-center justify-between gap-2 text-[11px] text-foreground-muted"
-            >
-              <span className="truncate">{b.def.name}</span>
-              <input
-                type="checkbox"
+            <Properties.Row key={b.def.id} label={b.def.name}>
+              <Toggle
                 aria-label={b.def.name}
                 checked={b.value}
-                onChange={(e) => data.setBoolean(b.def.id, e.target.checked)}
+                onChange={(checked) => data.setBoolean(b.def.id, checked)}
               />
-            </label>
+            </Properties.Row>
           ))}
           {/* Typed TEXT properties → a text input per prop, per-instance (CP-D). */}
           {data.texts.map((t) => (
@@ -89,11 +88,7 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
           {/* Typed INSTANCE_SWAP properties → a component picker per prop
               (preferred targets first), per-instance. */}
           {data.swaps.map((s) => (
-            <label
-              key={s.def.id}
-              className="flex items-center justify-between gap-2 text-[11px] text-foreground-muted"
-            >
-              <span className="truncate">{s.def.name}</span>
+            <Properties.Row key={s.def.id} label={s.def.name}>
               <Select
                 aria-label={s.def.name}
                 value={s.value}
@@ -101,13 +96,12 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
                 options={s.options}
                 className="w-32"
               />
-            </label>
+            </Properties.Row>
           ))}
           {/* "Apply instance-swap property" — on a NESTED instance being authored
               inside a component definition, bind its identity to a swap def. */}
           {(data.applySwapDefs.length > 0 || data.mainComponentRef) && (
-            <label className="flex items-center justify-between gap-2 text-[11px] text-foreground-muted">
-              <span className="truncate">Instance swap</span>
+            <Properties.Row label="Instance swap">
               <Select
                 aria-label="Apply instance-swap property"
                 value={data.mainComponentRef ?? ''}
@@ -118,24 +112,16 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
                 ]}
                 className="w-32"
               />
-            </label>
+            </Properties.Row>
           )}
-          <div className="flex gap-3">
-            <button
-              type="button"
-              className="text-[11px] text-foreground-muted hover:text-foreground transition-colors"
-              onClick={data.detach}
-            >
+          <div className="flex gap-1.5">
+            <Button variant="ghost" onClick={data.detach}>
               Detach Instance
-            </button>
+            </Button>
             {data.goToComponent && (
-              <button
-                type="button"
-                className="text-[11px] text-foreground-muted hover:text-foreground transition-colors"
-                onClick={() => select(data.goToComponent!)}
-              >
+              <Button variant="ghost" onClick={() => select(data.goToComponent!)}>
                 Go to Component
-              </button>
+              </Button>
             )}
           </div>
         </Properties.Stack>
@@ -147,17 +133,13 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
     return (
       <>
         <Properties.Section label="Component Set">
-          <Properties.Stack gap="1">
+          <Properties.Stack>
             {data.variants.map((v) => (
               <span key={v.id} className="text-[11px] text-foreground-muted">{v.name}</span>
             ))}
-            <button
-              type="button"
-              className="text-[11px] text-foreground-muted hover:text-foreground transition-colors"
-              onClick={data.addVariant}
-            >
+            <Button variant="ghost" className="justify-start" onClick={data.addVariant}>
               + Add Variant
-            </button>
+            </Button>
           </Properties.Stack>
         </Properties.Section>
         <ComponentPropertiesEditor setId={data.setId} />
@@ -174,7 +156,7 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
     if (!showBoolean && !showText) return null;
     return (
       <Properties.Section label="Component Property">
-        <Properties.Stack gap="1">
+        <Properties.Stack>
           {showBoolean && (
             <Select
               aria-label="Apply boolean property"
@@ -209,14 +191,10 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
 
   return (
     <Properties.Section label="Component">
-      <Properties.Stack gap="1">
-        <button
-          type="button"
-          className="text-[11px] text-foreground-muted hover:text-foreground transition-colors"
-          onClick={data.addVariant}
-        >
+      <Properties.Stack>
+        <Button variant="ghost" className="justify-start" onClick={data.addVariant}>
           + Add Variant
-        </button>
+        </Button>
       </Properties.Stack>
     </Properties.Section>
   );

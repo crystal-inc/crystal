@@ -79,7 +79,7 @@ export function LayoutGridSection({ ids }: { ids: readonly string[] }) {
         </div>
       }
     >
-      <div className="flex flex-col gap-2 pt-1.5">
+      <Properties.Stack gap="1.5">
         {grids.map((grid, i) => (
           <GridRow
             key={i}
@@ -92,7 +92,7 @@ export function LayoutGridSection({ ids }: { ids: readonly string[] }) {
         {grids.length === 0 && (
           <div className="flex items-center h-7 text-[11px] text-foreground-muted italic opacity-60">No grids</div>
         )}
-      </div>
+      </Properties.Stack>
     </Properties.Section>
   );
 }

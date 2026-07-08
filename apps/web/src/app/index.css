@@ -34,6 +34,8 @@
   --color-border-hover: var(--border-hover);
   --color-border-elevated: var(--border-elevated);
 
+  --color-danger: var(--danger);
+
   --color-canvas-bg: var(--canvas-bg);
   --color-canvas-dot: var(--canvas-dot);
   --color-white: var(--white);
@@ -90,6 +92,9 @@
   --border: rgba(0, 0, 0, 0.08);
   --border-hover: rgba(0, 0, 0, 0.15);
   --border-elevated: rgba(255, 255, 255, 0.6);
+
+  /* Danger / error (toasts, destructive affordances) */
+  --danger: #ef4444;
 
   /* Canvas */
   --canvas-bg: #e8e9ee;
@@ -229,6 +234,9 @@
   --border: rgba(255, 255, 255, 0.1);
   --border-hover: rgba(255, 255, 255, 0.18);
   --border-elevated: rgba(255, 255, 255, 0.15);
+
+  /* Danger / error (toasts, destructive affordances) */
+  --danger: #f87171;
 
   /* Canvas */
   --canvas-bg: #0f0f14;
