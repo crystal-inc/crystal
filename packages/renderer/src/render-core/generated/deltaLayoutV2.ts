@@ -108,6 +108,8 @@ export const IMAGE_FITS = {
   fill: 0,
   contain: 1,
   cover: 2,
+  crop: 3,
+  tile: 4,
 } as const;
 
 // TEXT section sub-enums (mirror the engine text-schema unions). Shared with
