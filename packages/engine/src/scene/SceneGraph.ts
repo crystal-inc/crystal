@@ -33,6 +33,11 @@ import {
   CHILDREN_LAYOUT,
   LAYOUT_CHILD,
   COMPONENT_IS_COMPONENT,
+  COMPONENT_PROPERTIES,
+  COMPONENT_PROPERTY_DEFS,
+  COMPONENT_PROPERTY_REF_CHARACTERS,
+  COMPONENT_PROPERTY_REF_MAIN_COMPONENT,
+  COMPONENT_PROPERTY_REF_VISIBLE,
   COMPONENT_SET_DEFAULT_VARIANT_ID,
   CORNER_RADIUS,
   CORNER_SMOOTHING,
@@ -72,6 +77,9 @@ import {
 import type {
   ArrowheadComponent,
   ChildrenComponent,
+  ComponentPropertiesComponent,
+  ComponentPropertyDefsComponent,
+  ComponentPropertyRefsComponent,
   ExportSettingsComponent,
   ImageComponent,
   PathComponent,
@@ -845,6 +853,14 @@ export class SceneGraph {
       yNode.set(INSTANCE_MAIN_COMPONENT_ID, node.components.instance.mainComponentId);
       yNode.set(INSTANCE_ACTIVE_VARIANT_ID, node.components.instance.activeVariantId);
     }
+    if (node.components.componentPropertyDefs) {
+      // Single JSON blob (like `path` / `exportSettings`) — see the design note
+      // in `writeComponentPartial`'s `componentPropertyDefs` case.
+      yNode.set(COMPONENT_PROPERTY_DEFS, deepClone(node.components.componentPropertyDefs.definitions));
+    }
+    if (node.components.componentPropertyRefs) {
+      writeComponentPropertyRefs(yNode, node.components.componentPropertyRefs);
+    }
     // writeArrayCollection pushes into a fresh Y.Array without reading — safe
     // to call on a detached yNode, but kept here with the other collection
     // writers for consistency.
@@ -864,6 +880,7 @@ export class SceneGraph {
     if (node.components.text) writeText(yNode, node.components.text);
     if (node.components.valueSources) writeValueSources(yNode, node.components.valueSources);
     if (node.components.variableModeOverrides) writeModeOverrides(yNode, node.components.variableModeOverrides);
+    if (node.components.componentProperties) writeComponentProperties(yNode, node.components.componentProperties);
   }
 
   private assertNotNotifying(method: string): void {
@@ -1300,6 +1317,26 @@ function writeComponentPartial<K extends keyof NodeComponents>(
       if (p.activeVariantId !== undefined) yNode.set(INSTANCE_ACTIVE_VARIANT_ID, p.activeVariantId);
       return;
     }
+    case 'componentPropertyDefs': {
+      // Whole-blob replace (like `exportSettings` / `path`) — the def list is
+      // edited as a unit, not diffed per-entry.
+      //
+      // Design note (blob vs Y.Array): a JSON blob loses per-definition CRDT
+      // merge — two peers adding a property concurrently clobber. Accepted for
+      // v1 (matches `path`); revisit with a `Y.Array<Y.Map>` if collaborative
+      // component-authoring becomes a real workflow.
+      const p = partial as Partial<ComponentPropertyDefsComponent>;
+      if (p.definitions !== undefined) yNode.set(COMPONENT_PROPERTY_DEFS, deepClone(p.definitions));
+      return;
+    }
+    case 'componentPropertyRefs': {
+      // Per-scalar set (like `arrowheads`) — each field is an individual key.
+      writeComponentPropertyRefs(yNode, partial as Partial<ComponentPropertyRefsComponent>);
+      return;
+    }
+    case 'componentProperties':
+      writeComponentProperties(yNode, partial as Partial<ComponentPropertiesComponent>);
+      return;
     case 'fills':
     case 'strokes':
     case 'effects':
@@ -1384,6 +1421,13 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
       yNode.delete(INSTANCE_MAIN_COMPONENT_ID);
       yNode.delete(INSTANCE_ACTIVE_VARIANT_ID);
       return;
+    case 'componentPropertyDefs': yNode.delete(COMPONENT_PROPERTY_DEFS); return;
+    case 'componentPropertyRefs':
+      yNode.delete(COMPONENT_PROPERTY_REF_VISIBLE);
+      yNode.delete(COMPONENT_PROPERTY_REF_CHARACTERS);
+      yNode.delete(COMPONENT_PROPERTY_REF_MAIN_COMPONENT);
+      return;
+    case 'componentProperties': yNode.delete(COMPONENT_PROPERTIES); return;
     case 'fills':               yNode.delete(FILLS); return;
     case 'strokes':             yNode.delete(STROKES); return;
     case 'effects':             yNode.delete(EFFECTS); return;
@@ -1487,6 +1531,36 @@ function writeModeOverrides(yNode: Y.Map<unknown>, m: Partial<VariableModeOverri
     if (!nextKeys.has(k)) yMap.delete(k);
   }
   for (const [k, v] of Object.entries(m.overrides)) {
+    if (yMap.get(k) !== v) yMap.set(k, v);
+  }
+}
+
+/** 3 prefixed scalars (like `writeArrowheads`) — set only the fields present. */
+function writeComponentPropertyRefs(yNode: Y.Map<unknown>, r: Partial<ComponentPropertyRefsComponent>): void {
+  if (r.visible !== undefined) yNode.set(COMPONENT_PROPERTY_REF_VISIBLE, r.visible);
+  if (r.characters !== undefined) yNode.set(COMPONENT_PROPERTY_REF_CHARACTERS, r.characters);
+  if (r.mainComponent !== undefined) yNode.set(COMPONENT_PROPERTY_REF_MAIN_COMPONENT, r.mainComponent);
+}
+
+/**
+ * Nested `Y.Map<defId, value>` — mirrors `writeModeOverrides`'s CRDT-friendly
+ * per-key write, but is ADDITIVE: unlike modeOverrides (which treats the
+ * partial as the full desired set and deletes absent keys), this NEVER deletes
+ * keys absent from the incoming partial. Each `setInstanceProperty` writes ONE
+ * defId, so a second write on a different defId must not clobber the first —
+ * that per-property merge is the whole reason this carrier is a Y.Map, not a
+ * blob. Individual removal is out of scope for the data model (clear the whole
+ * component via `removeComponent`). Only writes changed keys to keep CRDT churn
+ * minimal.
+ */
+function writeComponentProperties(yNode: Y.Map<unknown>, c: Partial<ComponentPropertiesComponent>): void {
+  if (!c.values) return;
+  let yMap = yNode.get(COMPONENT_PROPERTIES) as Y.Map<string | boolean> | undefined;
+  if (!yMap) {
+    yMap = new Y.Map<string | boolean>();
+    yNode.set(COMPONENT_PROPERTIES, yMap);
+  }
+  for (const [k, v] of Object.entries(c.values)) {
     if (yMap.get(k) !== v) yMap.set(k, v);
   }
 }

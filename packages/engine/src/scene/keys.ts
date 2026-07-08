@@ -80,6 +80,19 @@ export const COMPONENT_SET_DEFAULT_VARIANT_ID = 'componentSet:defaultVariantId';
 export const INSTANCE_MAIN_COMPONENT_ID = 'instance:mainComponentId';
 export const INSTANCE_ACTIVE_VARIANT_ID = 'instance:activeVariantId';
 
+// --- Component properties ---
+
+/** Defs on the componentSet — single JSON blob (whole-set replace, like
+ *  `exportSettings` / `path`; see the design note in `SceneGraph`'s def writer). */
+export const COMPONENT_PROPERTY_DEFS = 'componentPropertyDefs';
+/** Per-child references (each a def id) — 3 prefixed scalars, like `arrowheads:*`. */
+export const COMPONENT_PROPERTY_REF_VISIBLE = 'componentPropertyRefs:visible';
+export const COMPONENT_PROPERTY_REF_CHARACTERS = 'componentPropertyRefs:characters';
+export const COMPONENT_PROPERTY_REF_MAIN_COMPONENT = 'componentPropertyRefs:mainComponent';
+/** Resolved per-property values on the instance — nested `Y.Map<defId, value>`
+ *  (per-property merge, like `modeOverrides`). */
+export const COMPONENT_PROPERTIES = 'componentProperties';
+
 // --- Line / arrow ---
 
 export const POINTS = 'points';
@@ -130,6 +143,9 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'component',
   'componentSet',
   'instance',
+  'componentPropertyDefs',
+  'componentPropertyRefs',
+  'componentProperties',
   'valueSources',
   'variableModeOverrides',
   'layoutChild',
@@ -148,6 +164,8 @@ export function componentPrefixOf(key: string): keyof NodeComponents | null {
   if (key === POINTS) return 'points';
   if (key === PATH) return 'path';
   if (key === EXPORT_SETTINGS) return 'exportSettings';
+  if (key === COMPONENT_PROPERTY_DEFS) return 'componentPropertyDefs';
+  if (key === COMPONENT_PROPERTIES) return 'componentProperties';
   if (key === VALUE_SOURCES) return 'valueSources';
   if (key === MODE_OVERRIDES) return 'variableModeOverrides';
   if (key === CORNER_RADIUS) return 'cornerRadius';

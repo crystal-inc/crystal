@@ -103,6 +103,25 @@ export function cloneNode(node: BaseNode): BaseNode {
   if (c.instance) {
     components.instance = { ...c.instance };
   }
+  if (c.componentPropertyDefs) {
+    // Each def is a flat object with two optional string arrays; spread the def
+    // and copy those arrays so the clone shares no nested references.
+    components.componentPropertyDefs = {
+      definitions: c.componentPropertyDefs.definitions.map((d) => ({
+        ...d,
+        ...(d.variantOptions ? { variantOptions: [...d.variantOptions] } : {}),
+        ...(d.preferredValues ? { preferredValues: [...d.preferredValues] } : {}),
+      })),
+    };
+  }
+  if (c.componentPropertyRefs) {
+    // Flat scalar refs — shallow copy is a full clone.
+    components.componentPropertyRefs = { ...c.componentPropertyRefs };
+  }
+  if (c.componentProperties) {
+    // A flat def.id → value record — copy the record so the clone is independent.
+    components.componentProperties = { values: { ...c.componentProperties.values } };
+  }
   if (c.valueSources) {
     const clonedSources: Record<string, typeof c.valueSources.sources[string]> = {};
     for (const [key, src] of Object.entries(c.valueSources.sources)) {
