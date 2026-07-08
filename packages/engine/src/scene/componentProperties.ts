@@ -1,4 +1,5 @@
 import type { BaseNode, ComponentPropertyDef } from '../nodes/types';
+import { hasComponent } from '../nodes/guards';
 import { getVariantsOf } from './componentHelpers';
 
 /**
@@ -177,4 +178,55 @@ export function resolveVariantId(
   });
 
   return best.id;
+}
+
+/**
+ * Resolve a typed property's effective value on an instance: the instance's
+ * stored value for `defId` if present, else the def's `defaultValue`.
+ *
+ * This is the shared "instance value ⊕ def default" rule every typed property
+ * (BOOLEAN / TEXT / INSTANCE_SWAP) reads through — the same source of truth
+ * render-core mirrors when it materializes an instance subtree. Returns
+ * `undefined` only when the def is unknown (a dangling ref), so callers can
+ * fall back to the node's own state.
+ */
+export function resolveComponentPropertyValue(
+  instance: BaseNode,
+  defId: string,
+  defs: readonly ComponentPropertyDef[],
+): string | boolean | undefined {
+  const values = hasComponent(instance, 'componentProperties')
+    ? instance.components.componentProperties.values
+    : undefined;
+  if (values && Object.prototype.hasOwnProperty.call(values, defId)) {
+    return values[defId];
+  }
+  return defs.find((d) => d.id === defId)?.defaultValue;
+}
+
+/**
+ * Whether a child of a component is visible when rendered inside a given
+ * instance — the engine truth used to keep hit-testing / selection in step with
+ * render-core's per-instance paint resolution (a child hidden by a BOOLEAN
+ * property must not be hittable).
+ *
+ *  - No `componentPropertyRefs.visible` ref → the child's own
+ *    `appearance.visible` (the property never touches unbound nodes).
+ *  - A `visible` ref whose def resolves to a boolean → that boolean drives
+ *    visibility (default from the def when the instance hasn't overridden it).
+ *  - A dangling ref (def missing / non-boolean value) → falls back to the
+ *    child's own `appearance.visible`, never silently forces a state.
+ */
+export function isChildVisibleInInstance(
+  child: BaseNode,
+  instance: BaseNode,
+  defs: readonly ComponentPropertyDef[],
+): boolean {
+  const ownVisible = child.components.appearance.visible;
+  const ref = hasComponent(child, 'componentPropertyRefs')
+    ? child.components.componentPropertyRefs.visible
+    : undefined;
+  if (!ref) return ownVisible;
+  const resolved = resolveComponentPropertyValue(instance, ref, defs);
+  return typeof resolved === 'boolean' ? resolved : ownVisible;
 }
