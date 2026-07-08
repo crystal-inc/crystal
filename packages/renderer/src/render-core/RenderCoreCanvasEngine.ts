@@ -23,14 +23,12 @@ import {
   reportImageDecodeComplete,
   reportDeltaApplyError,
 } from './renderInstrumentation';
-import {
-  createRenderCoreReadbackChannel,
-  type RenderCoreReadbackExports,
-} from './ReadbackChannel';
+import { decodeLayoutSnapshot } from './ReadbackChannel';
 import {
   setActiveTextLayoutSource,
   type TextLayoutSource,
 } from './activeTextLayoutSource';
+import type { RenderCoreHost } from './RenderCoreHost';
 import type { FrameMetricsSnapshot } from './FrameMetricsSnapshot';
 import {
   DELTA_APPLY_OK,
@@ -39,108 +37,12 @@ import {
 } from './deltaApplyStatus';
 
 /**
- * Structural subset of `LoadedRenderCore` (apps/web `spike/loadRenderCore.ts`)
- * the fork drives. Declared HERE so the renderer package stays free of the wasm
- * import + the `@repo/render-core` dependency — apps/web loads the module and
- * injects a handle that satisfies this shape. Mirrors the wasm export surface
- * used by the per-frame loop + the recovery/teardown paths.
+ * @deprecated Renamed to {@link RenderCoreHost} (promoted to its own module,
+ * `./RenderCoreHost`). This alias keeps existing imports (tests, setupEngine)
+ * compiling. Prefer `RenderCoreHost` in new code — the host boundary is
+ * transport-agnostic (WASM in-process OR Tauri IPC), no longer "a handle".
  */
-export interface RenderCoreHandle {
-  /**
-   * Apply a scene delta `ArrayBuffer` (bulk or incremental) to the Rust mirror.
-   *
-   * Returns the render-core-audit P0 #19 status code: `0` on success, a
-   * negative `DeltaError` code (see `deltaApplyStatus.ts`) when the buffer was
-   * rejected, or `-9` if the core isn't initialized. `RenderCoreCanvasEngine`
-   * owns the recovery ladder (log → one re-BULK → reload-required signal on a
-   * deployment-skew code) — callers of `applyDeltas` itself never need to
-   * branch on the return value beyond forwarding it.
-   */
-  applyDeltas(buf: ArrayBuffer): number;
-  /** Push the camera (world x/y + scale, device w/h, dpr) into the core. */
-  setViewport(x: number, y: number, scale: number, w: number, h: number, dpr: number): void;
-  /**
-   * Recreate the on-screen surface at a new framebuffer size (`width`/`height` in
-   * device px), reusing the GL context + every cache. The shell calls this AFTER
-   * resizing the canvas backing store on a container resize — `setViewport` alone
-   * only updates the cull math, leaving Skia drawing into the init-time-sized
-   * target (content stops tracking the canvas). Optional — an older build / test
-   * stub omits it, in which case the engine skips the re-wrap (a graceful degrade).
-   */
-  resizeSurface?(width: number, height: number): void;
-  /** DEV-TOOLS: toggle render-core's tile-boundary debug overlay. Optional. */
-  setDebugTiles?(on: boolean): void;
-  /** DEV-TOOLS: toggle render-core's phantom-pixel correctness probe. Optional. */
-  setPhantomCheck?(on: boolean): void;
-  /** Render one (possibly timesliced) frame. Returns 0 = Full, 1 = Partial, -1 = uninit. */
-  render(nowMs: number, budgetMs: number): number;
-  /** Push the per-frame chrome buffer (encoded by `serializeChrome`). Empty clears. */
-  setChrome(bytes: Uint8Array): void;
-  /** Push the canvas background: page color + dot color (0xRRGGBB) + pattern (0/1). */
-  setBackground(bgColor: number, dotColor: number, pattern: number): void;
-  /** Set a per-node drag override (interned id, world translation). */
-  setModifier(internedId: number, tx: number, ty: number): void;
-  /** Set a per-node full-box override (interned id, LOCAL box + rotation°). */
-  setModifierBox(
-    internedId: number,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    rotation: number,
-  ): void;
-  /** Set a per-node corner-radius override (interned id, [tl, tr, br, bl]). */
-  setModifierCorner(internedId: number, r0: number, r1: number, r2: number, r3: number): void;
-  /** Drop all gesture overrides. */
-  cleanModifiers(): void;
-  /**
-   * Register a font face's TTF bytes under the serializer's `fontId` (the font
-   * channel — bytes do NOT travel in the scene delta). Keyed on
-   * `{fontId}-{weight}-{style}` so a span carrying `fontId` resolves to it.
-   */
-  registerFont(
-    fontId: number,
-    bytes: Uint8Array,
-    opts: { weight: number; italic: boolean; isFallback?: boolean; isEmoji?: boolean },
-  ): void;
-  /**
-   * Register an image asset's ENCODED bytes (PNG/JPEG/…) under the serializer's
-   * `assetId` (the asset channel — bytes do NOT travel in the scene delta, only
-   * the id). The core copies the bytes off the heap and lazily decodes them at
-   * first paint; re-registering an id replaces it (stale-asset recovery). Keyed
-   * on the SAME id the wire emits (`serializer.resolveAssetId(src)`).
-   */
-  registerAsset(assetId: number, bytes: Uint8Array): void;
-  /**
-   * Register an image asset's ALREADY-DECODED raw RGBA8888 pixels under the
-   * serializer's `assetId` — the OFF-THREAD-DECODE web fast path that kills the
-   * render-thread `from_encoded` stall (the C.5 60–326 ms jank). The shell
-   * decodes the encoded image OFF the render thread in TS (browser
-   * `createImageBitmap`) and hands the tightly-packed UNPREMULTIPLIED RGBA
-   * (`w·h·4` bytes, row-major, top-left origin) here; render-core wraps them
-   * with NO decode (`decodeUs` ≈ 0). Optional — a handle that omits it (an older
-   * build / a test stub) makes the engine fall back to the encoded
-   * `registerAsset` path, so the wire stays compatible.
-   */
-  registerAssetRgba?(assetId: number, rgba: Uint8Array, width: number, height: number): void;
-  /** `true` between a context loss and a successful restore (render() no-ops). */
-  isContextLost(): boolean;
-  /**
-   * Read the LAST `render` frame's per-frame metrics + VRAM report (8a.3). The
-   * dev-tools profiler sink (`setFrameMetricsSink`) polls this AFTER each
-   * `render`. Optional — the host's `loadRenderCore` provides it; when absent
-   * the engine emits no metrics (a graceful degrade, e.g. a test stub).
-   */
-  readFrameMetrics?(): FrameMetricsSnapshot;
-  /**
-   * The render-core wasm exports the text-layout READ-BACK channel reaches
-   * (9d.2): `_text_layout_snapshot` / `_text_extents` / `HEAPU8` / `_malloc` /
-   * `_free`. The host's `loadRenderCore` module satisfies this shape directly.
-   * Optional — when omitted, the engine registers no text-layout source and the
-   * editor/auto-resize stay on their in-thread path (a graceful degrade).
-   */
-  readback?: RenderCoreReadbackExports;
-}
+export type RenderCoreHandle = RenderCoreHost;
 
 /**
  * The TS-ENGINE per-stage timing (ms) the shell measures around its own per-frame
@@ -735,35 +637,37 @@ export class RenderCoreCanvasEngine {
    * registration is a module-level singleton; `destroy` clears it.
    */
   private installTextLayoutSource(serializer: DeltaSerializerV2): void {
-    const exports = this.core?.readback;
-    if (!exports) {
+    const core = this.core;
+    if (!core) {
       setActiveTextLayoutSource(null);
       return;
     }
-    const channel = createRenderCoreReadbackChannel(exports, (id) =>
-      serializer.internedId(id),
-    );
+    // Host-owned read-backs (Task F2-1): the seam interns the string node id and
+    // asks the HOST for extents / snapshot bytes — the transport (WASM
+    // in-process, or Tauri IPC answering from a warmed cache) is the host's
+    // concern. The byte → `LayoutResult` PARSING stays engine-side
+    // (`decodeLayoutSnapshot`). Both host reads return `null` on a cache miss
+    // (unknown / not-yet-laid-out id), at which point the consumers fall back to
+    // in-thread layout THAT frame — so geometry is never missing.
     const source: TextLayoutSource = {
-      getLayoutSnapshot: (nodeId) => channel.getLayoutSnapshot(nodeId),
-      getExtents: (nodeId) => {
-        // Synchronous extents read off the same exports the channel's async
-        // `textExtents` decodes — the per-frame auto-resize system reads inline.
-        // `null` on an unknown / not-yet-laid-out id so the system falls back to
-        // an in-thread measurement (never collapsing the box to zero).
+      getLayoutSnapshot: (nodeId) => {
         const interned = serializer.internedId(nodeId);
         if (interned === undefined) return null;
-        const ptr = exports._text_extents(interned);
-        if (ptr === 0) return null;
-        // Copy off the heap before reading — `HEAPU8.buffer` detaches on wasm
-        // memory growth (see ReadbackChannel.textExtents for the same guard).
-        const view = new DataView(exports.HEAPU8.slice(ptr, ptr + 8).buffer);
-        const width = view.getFloat32(0, true);
-        const height = view.getFloat32(4, true);
-        // A zero-size read on a non-empty node means the layout cache hasn't
-        // been populated for it this frame — treat it as a miss so the caller
-        // falls back rather than collapsing the box.
-        if (width === 0 && height === 0) return null;
-        return { width, height };
+        const bytes = core.layoutSnapshot(interned);
+        if (!bytes || bytes.length === 0) return null;
+        // Decode from a tight, non-shared `ArrayBuffer`: `.slice()` copies into a
+        // fresh `Uint8Array<ArrayBuffer>` so `.buffer` is exactly the snapshot
+        // bytes (host-agnostic — any byteOffset / over-large backing buffer is
+        // normalized). A caret read, not a per-frame path, so the copy is cheap.
+        return decodeLayoutSnapshot(bytes.slice().buffer);
+      },
+      getExtents: (nodeId) => {
+        // Synchronous extents read — the per-frame auto-resize system reads
+        // inline. `null` on an unknown / not-yet-laid-out id so the system falls
+        // back to an in-thread measurement (never collapsing the box to zero).
+        const interned = serializer.internedId(nodeId);
+        if (interned === undefined) return null;
+        return core.textExtents(interned);
       },
     };
     setActiveTextLayoutSource(source);
@@ -1094,7 +998,13 @@ export class RenderCoreCanvasEngine {
     buf: ArrayBuffer,
     isBulk: boolean,
   ): number {
-    const status = core.applyDeltas(buf);
+    const result = core.applyDeltas(buf);
+    // An IPC host may answer with a Promise (the status arrives after the
+    // round-trip). Task F2-2 routes a late negative code into this same recovery
+    // ladder; here it is treated as optimistic success for the current frame.
+    // The WASM host always returns a number, so this branch is dead on web.
+    if (typeof result !== 'number') return DELTA_APPLY_OK;
+    const status = result;
     if (status === DELTA_APPLY_OK) return status;
 
     const reason = deltaApplyStatusName(status);

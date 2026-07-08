@@ -117,7 +117,12 @@ export function createEngine(): CanvasEngine {
  * selects between this and `createEngine` at construction.
  */
 export function createRenderCoreEngine(
-  core: RenderCoreHandle & { samplePixel: (x: number, y: number) => { r: number; g: number; b: number; a: number } | null },
+  // `RenderCoreHost.samplePixel` is widened to allow an IPC host's Promise; the
+  // WASM host is synchronous, so pin the sync shape here (via Omit-then-replace)
+  // for the sync `EyedropperHandler` wiring below. Task F2-2 widens the handler.
+  core: Omit<RenderCoreHandle, 'samplePixel'> & {
+    samplePixel: (x: number, y: number) => { r: number; g: number; b: number; a: number } | null;
+  },
   canvas: HTMLCanvasElement,
 ): RenderCoreCanvasEngine {
   const engine = new RenderCoreCanvasEngine(core, canvas);
