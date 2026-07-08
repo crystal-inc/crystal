@@ -19,6 +19,7 @@ import {
   LINE_HEIGHT_UNITS,
   LIST_STYLES,
   PAINT_TYPES,
+  STROKE_CAPS,
   STROKE_POSITIONS,
   TEXT_ALIGNS,
   TEXT_CASES,
@@ -59,8 +60,10 @@ const PROP_VALUE_REF = 2;
 
 /** Fixed item / block sizes (bytes). */
 const FILL_HEADER_SIZE = 8; // visible u8 + blendMode u8 + pad u16 + opacity f32
-const STROKE_HEADER_SIZE = 12; // visible u8 + blendMode u8 + position u8 + pad u8 + opacity f32 + width f32
-// type u8 + visible u8 + blendMode u8 + pad u8 + rgba u32 + offset f32x2 + radius f32 + spread f32.
+// visible u8 + blendMode u8 + position u8 + cap u8 + opacity f32 + width f32 +
+// phase f32 + dashCount u16 + pad u16 (then dashCount×f32 intervals, then PAINT).
+const STROKE_HEADER_SIZE = 20;
+// EFFECT record: type u8 + visible u8 + blendMode u8 + pad u8 + rgba u32 + offset f32x2 + radius f32 + spread f32.
 // The blendMode byte reuses the former free pad @2, so the record size is unchanged.
 const EFFECT_SIZE = 24;
 const PATH_VERTEX_SIZE = 28;
@@ -229,17 +232,30 @@ export function encodeFill(view: DataView, off: number, fill: Fill): number {
 // ---------------------------------------------------------------------------
 
 export function measureStroke(stroke: Stroke): number {
-  return STROKE_HEADER_SIZE + measurePaint(stroke.paint);
+  const dashLen = stroke.dashPattern?.length ?? 0;
+  return STROKE_HEADER_SIZE + dashLen * 4 + measurePaint(stroke.paint);
 }
 
 export function encodeStroke(view: DataView, off: number, stroke: Stroke): number {
   view.setUint8(off, stroke.visible ? 1 : 0);
   view.setUint8(off + 1, paintBlendByte(stroke.blendMode));
   view.setUint8(off + 2, STROKE_POSITIONS[stroke.position]);
-  // _pad u8 @3 stays zero.
+  // cap @3 (reuses the old _pad byte). Absent → butt.
+  view.setUint8(off + 3, STROKE_CAPS[stroke.dashCap ?? 'butt']);
   view.setFloat32(off + 4, stroke.opacity, true);
   view.setFloat32(off + 8, stroke.width, true);
-  return writePaint(view, off + STROKE_HEADER_SIZE, stroke.paint);
+  // Dash: phase f32 @12, dashCount u16 @16, _pad u16 @18, then dashCount×f32
+  // intervals. An absent/empty pattern writes dashCount 0 (solid on the reader).
+  view.setFloat32(off + 12, stroke.dashOffset ?? 0, true);
+  const dash = stroke.dashPattern ?? [];
+  view.setUint16(off + 16, assertU16Count(dash.length, 'dash interval'), true);
+  // _pad u16 @18 stays zero.
+  let intervalOff = off + STROKE_HEADER_SIZE;
+  for (const iv of dash) {
+    view.setFloat32(intervalOff, iv, true);
+    intervalOff += 4;
+  }
+  return writePaint(view, intervalOff, stroke.paint);
 }
 
 // ---------------------------------------------------------------------------

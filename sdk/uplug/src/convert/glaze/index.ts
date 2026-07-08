@@ -27,12 +27,18 @@ export const glazeConverter: HostConverter<GlazePaint, GlazeStroke, GlazeEffect>
   effectToHost: convertEffectToGlaze,
   effectToNeutral: convertEffectToNeutral,
   strokeToHost(s: Stroke): GlazeStroke {
+    const dashed = s.dashPattern !== undefined && s.dashPattern.length > 0;
     return {
       paint: { type: 'solid', color: hexToGlazeRGBA(s.color) },
       width: s.width,
       position: s.align ?? 'center',
       opacity: s.opacity ?? 1,
       visible: true,
+      // Dash rides 1:1 (glaze is native); neutral `dashPhase` ↔ glaze `dashOffset`.
+      // Only attach when actually dashed so a solid stroke stays solid.
+      ...(dashed ? { dashPattern: [...s.dashPattern!] } : {}),
+      ...(dashed && s.dashCap !== undefined ? { dashCap: s.dashCap } : {}),
+      ...(dashed && s.dashPhase !== undefined ? { dashOffset: s.dashPhase } : {}),
     };
   },
   strokeToNeutral(gs: GlazeStroke): Stroke {
@@ -43,11 +49,15 @@ export const glazeConverter: HostConverter<GlazePaint, GlazeStroke, GlazeEffect>
         `neutral stroke is solid-color only; cannot read a glaze ${gs.paint.type} stroke`,
       );
     }
+    const dashed = gs.dashPattern !== undefined && gs.dashPattern.length > 0;
     return stroke({
       color: glazeRGBAToHex(gs.paint.color),
       width: gs.width,
       align: gs.position,
       opacity: gs.opacity,
+      ...(dashed ? { dashPattern: [...gs.dashPattern!] } : {}),
+      ...(dashed && gs.dashCap !== undefined ? { dashCap: gs.dashCap } : {}),
+      ...(dashed && gs.dashOffset !== undefined ? { dashPhase: gs.dashOffset } : {}),
     });
   },
 };

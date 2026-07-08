@@ -36,6 +36,7 @@ import {
   LIST_STYLES,
   PAINT_TYPES,
   STROKE_POSITIONS,
+  STROKE_CAPS,
   TEXT_ALIGNS,
   TEXT_CASES,
   TEXT_DECORATIONS,
@@ -121,8 +122,11 @@ function strokeToDecoded(stroke: Stroke) {
     visible: stroke.visible,
     blendMode: BLEND_MODES[stroke.blendMode ?? 'normal'],
     position: STROKE_POSITIONS[stroke.position],
+    cap: STROKE_CAPS[stroke.dashCap ?? 'butt'],
     opacity: stroke.opacity,
     width: stroke.width,
+    dash: stroke.dashPattern ?? [],
+    dashPhase: stroke.dashOffset ?? 0,
     paint: paintToDecoded(stroke.paint),
   };
 }

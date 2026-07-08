@@ -17,6 +17,7 @@ import {
   EFFECT_TYPES,
   BLEND_MODES,
   SECTION_BITS,
+  STROKE_CAPS,
   CORE_FLAGS,
   OPS,
   HEADER_FLAGS,
@@ -474,10 +475,51 @@ describe('DeltaSerializerV2', () => {
     expect(view.getUint8(s0)).toBe(1); // visible
     expect(view.getUint8(s0 + 1)).toBe(BLEND_MODES.normal); // absent blendMode → 1
     expect(view.getUint8(s0 + 2)).toBe(2); // position: outside
+    expect(view.getUint8(s0 + 3)).toBe(STROKE_CAPS.butt); // absent dashCap → butt
     expect(view.getFloat32(s0 + 4, true)).toBeCloseTo(0.75); // opacity
     expect(view.getFloat32(s0 + 8, true)).toBeCloseTo(2.5); // width
-    expect(view.getUint8(s0 + 12)).toBe(PAINT_TYPES.solid);
-    expect(view.getUint32(s0 + 13, true)).toBe(0x00ff00ff);
+    expect(view.getFloat32(s0 + 12, true)).toBe(0); // phase absent → 0
+    expect(view.getUint16(s0 + 16, true)).toBe(0); // dashCount 0 → solid
+    // No intervals → PAINT starts at the 20-byte header boundary.
+    expect(view.getUint8(s0 + 20)).toBe(PAINT_TYPES.solid);
+    expect(view.getUint32(s0 + 21, true)).toBe(0x00ff00ff);
+  });
+
+  it('stroke section: dash pattern + cap + phase, then PAINT after the intervals', () => {
+    const g = createStandaloneSceneGraph();
+    g.addNode(
+      createNode('rect', {
+        fills: { fills: [] },
+        strokes: {
+          strokes: [
+            {
+              paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } },
+              width: 3,
+              opacity: 1,
+              position: 'center',
+              visible: true,
+              dashPattern: [8, 4],
+              dashCap: 'round',
+              dashOffset: 2,
+            },
+          ],
+        },
+      }),
+      null,
+    );
+    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
+    const s0 = FIRST_BODY_OFF + UPSERT_CORE_SIZE + 2;
+    expect(view.getUint8(s0 + 2)).toBe(0); // position: center
+    expect(view.getUint8(s0 + 3)).toBe(STROKE_CAPS.round); // cap
+    expect(view.getFloat32(s0 + 8, true)).toBe(3); // width
+    expect(view.getFloat32(s0 + 12, true)).toBe(2); // phase
+    expect(view.getUint16(s0 + 16, true)).toBe(2); // dashCount
+    // Intervals directly after the 20-byte header.
+    expect(view.getFloat32(s0 + 20, true)).toBe(8);
+    expect(view.getFloat32(s0 + 24, true)).toBe(4);
+    // PAINT after the 2×f32 intervals → s0 + 20 + 8 = s0 + 28.
+    expect(view.getUint8(s0 + 28)).toBe(PAINT_TYPES.solid);
+    expect(view.getUint32(s0 + 29, true)).toBe(0x0000ffff);
   });
 
   it('effect: absent color/offset/spread encode as zero defaults', () => {
@@ -581,10 +623,11 @@ describe('DeltaSerializerV2', () => {
     expect(records).toHaveLength(1);
     // Single record: bodyLen is exactly everything after the header + tag.
     expect(recordAt(records, 0).bodyLen).toBe(view.byteLength - HEADER_SIZE - RECORD_TAG_V2_SIZE);
-    // Independent size math: CORE + fills(2 + (8+5) + (8+1+2+3×8+16+1)) + strokes(2 + (12+5)) + effects(2 + 24).
-    // The trailing `+1` on the radial gradient body is the `hasTransform` gate byte (0 = axis-aligned).
+    // Independent size math: CORE + fills(2 + (8+5) + (8+1+2+3×8+16+1)) + strokes(2 + (20+5)) + effects(2 + 24).
+    // The radial gradient body's trailing `+1` is the `hasTransform` gate byte (0 = axis-aligned);
+    // the solid stroke has no dash → the 20-byte header + a 5-byte solid PAINT.
     expect(recordAt(records, 0).bodyLen).toBe(
-      UPSERT_CORE_SIZE + (2 + 13 + 52) + (2 + 17) + (2 + 24),
+      UPSERT_CORE_SIZE + (2 + 13 + 52) + (2 + 25) + (2 + 24),
     );
   });
 
@@ -632,8 +675,8 @@ describe('DeltaSerializerV2', () => {
     expect(view.getUint8(strokes + 2)).toBe(0); // invisible stroke byte
 
     // bodyLen accounts for both fills AND the stroke:
-    // CORE + fills(2 + 13 + 13) + strokes(2 + 12 + 5).
-    expect(recordAt(records, 0).bodyLen).toBe(UPSERT_CORE_SIZE + (2 + 13 + 13) + (2 + 17));
+    // CORE + fills(2 + 13 + 13) + strokes(2 + 20 + 5) — 20-byte solid-stroke header.
+    expect(recordAt(records, 0).bodyLen).toBe(UPSERT_CORE_SIZE + (2 + 13 + 13) + (2 + 25));
   });
 
   it('componentSet subtree is emitted in full: set/variant/rect as frame/frame/rect', () => {

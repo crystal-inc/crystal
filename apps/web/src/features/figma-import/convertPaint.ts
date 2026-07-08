@@ -3,6 +3,7 @@ import {
   solidFill,
   type Fill,
   type Stroke,
+  type StrokeCap,
   type Paint,
   type RGBA,
   type ColorStop,
@@ -131,11 +132,30 @@ export function convertFills(paints: FigmaPaint[] | undefined, push?: PushWarnin
   return fills;
 }
 
+/**
+ * Map Figma's node-level `strokeCap` to the engine's `dashCap`. Figma's three
+ * line-cap values map 1:1 (`NONE` → butt); its connector-only arrow caps
+ * (`ARROW_LINES`, `ARROW_EQUILATERAL`, …) have no dash-cap equivalent and
+ * degrade to `butt`.
+ */
+function convertStrokeCap(cap: string | undefined): StrokeCap {
+  switch (cap) {
+    case 'ROUND':
+      return 'round';
+    case 'SQUARE':
+      return 'square';
+    default:
+      return 'butt';
+  }
+}
+
 export function convertStrokes(
   paints: FigmaPaint[] | undefined,
   strokeWeight: number | undefined,
   strokeAlign: string | undefined,
   push?: PushWarning,
+  dashPattern?: number[],
+  strokeCap?: string,
 ): Stroke[] {
   if (!paints) return [];
 
@@ -144,6 +164,10 @@ export function convertStrokes(
     OUTSIDE: 'outside',
     CENTER: 'center',
   };
+
+  // Node-level dash + cap apply to every stroke paint of the node.
+  const dash = dashPattern && dashPattern.length > 0 ? [...dashPattern] : undefined;
+  const cap = convertStrokeCap(strokeCap);
 
   const strokes: Stroke[] = [];
   for (const p of paints) {
@@ -167,6 +191,10 @@ export function convertStrokes(
       position: positionMap[strokeAlign ?? 'CENTER'] ?? 'center',
       visible: p.visible !== false,
       blendMode: convertBlendMode(p.blendMode, push),
+      // Only attach dash fields when the node is actually dashed, so a plain
+      // stroke stays solid (absent = solid). A non-butt cap only matters when
+      // dashed, so it too rides only on dashed strokes.
+      ...(dash ? { dashPattern: dash, dashCap: cap } : {}),
     });
   }
   return strokes;

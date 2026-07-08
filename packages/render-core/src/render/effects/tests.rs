@@ -36,8 +36,11 @@ use std::path::PathBuf;
             visible: true,
             blend_mode: BlendMode::Normal,
             position,
+            cap: crate::scene::paint_data::StrokeCap::Butt,
             opacity: 1.0,
             width,
+            dash: Vec::new(),
+            dash_phase: 0.0,
             paint: PaintData::Solid { rgba },
         }
     }

@@ -27,6 +27,55 @@ function makeTextNodeWithContent(text: string) {
   return { node, ydoc };
 }
 
+describe('cloneNode — stroke dash', () => {
+  it('clones a dashed stroke with an INDEPENDENT dashPattern array', () => {
+    const node = createNode('rect', {
+      strokes: {
+        strokes: [
+          {
+            paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+            width: 2,
+            opacity: 1,
+            position: 'center',
+            visible: true,
+            dashPattern: [8, 4],
+            dashCap: 'round',
+            dashOffset: 1,
+          },
+        ],
+      },
+    });
+
+    const cloned = cloneNode(node);
+    const clonedStroke = cloned.components.strokes!.strokes[0]!;
+    expect(clonedStroke.dashPattern).toEqual([8, 4]);
+    expect(clonedStroke.dashCap).toBe('round');
+    expect(clonedStroke.dashOffset).toBe(1);
+
+    // Independent array — mutating the clone leaves the source untouched.
+    clonedStroke.dashPattern![0] = 99;
+    expect(node.components.strokes!.strokes[0]!.dashPattern).toEqual([8, 4]);
+  });
+
+  it('a stroke with no dashPattern clones as solid', () => {
+    const node = createNode('rect', {
+      strokes: {
+        strokes: [
+          {
+            paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+            width: 1,
+            opacity: 1,
+            position: 'center',
+            visible: true,
+          },
+        ],
+      },
+    });
+    const cloned = cloneNode(node);
+    expect(cloned.components.strokes!.strokes[0]!.dashPattern).toBeUndefined();
+  });
+});
+
 describe('cloneNode — text component', () => {
   it('produces a different Y.XmlFragment instance from the original', () => {
     const { node } = makeTextNodeWithContent('Hello');

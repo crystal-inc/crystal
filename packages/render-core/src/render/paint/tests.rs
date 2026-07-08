@@ -836,6 +836,9 @@ use crate::tiles::grid::TILE_SIZE;
             paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
             width: 2.0,
             position: crate::scene::paint_data::StrokePosition::Center,
+            cap: crate::scene::paint_data::StrokeCap::Butt,
+            dash: Vec::new(),
+            dash_phase: 0.0,
             visible: true,
             blend_mode: BlendMode::Normal,
             opacity: 1.0,
@@ -1255,8 +1258,11 @@ use crate::tiles::grid::TILE_SIZE;
             visible: true,
             blend_mode: BlendMode::Normal,
             position: StrokePosition::Center,
+            cap: crate::scene::paint_data::StrokeCap::Butt,
             opacity: 1.0,
             width: 8.0,
+            dash: Vec::new(),
+            dash_phase: 0.0,
             paint: PaintData::Solid { rgba: 0xFF0000FF },
         }];
         pool.upsert(r);
@@ -1278,8 +1284,11 @@ use crate::tiles::grid::TILE_SIZE;
             visible: true,
             blend_mode: BlendMode::Normal,
             position,
+            cap: crate::scene::paint_data::StrokeCap::Butt,
             opacity: 1.0,
             width,
+            dash: Vec::new(),
+            dash_phase: 0.0,
             paint: PaintData::Solid { rgba },
         }
     }
@@ -1402,8 +1411,11 @@ use crate::tiles::grid::TILE_SIZE;
                 visible: true,
                 blend_mode: BlendMode::Normal,
                 position: StrokePosition::Center,
+                cap: crate::scene::paint_data::StrokeCap::Butt,
                 opacity: 1.0,
                 width: 8.0,
+                dash: Vec::new(),
+                dash_phase: 0.0,
                 paint: red_blue_gradient(),
             }];
             let mut pool = ShapesPool::new();
@@ -1546,8 +1558,11 @@ use crate::tiles::grid::TILE_SIZE;
             visible: true,
             blend_mode: BlendMode::Normal,
             position: StrokePosition::Center,
+            cap: crate::scene::paint_data::StrokeCap::Butt,
             opacity: 1.0,
             width: 4.0,
+            dash: Vec::new(),
+            dash_phase: 0.0,
             paint: red_blue_gradient(),
         }];
         let mut pool = ShapesPool::new();
@@ -1708,8 +1723,11 @@ use crate::tiles::grid::TILE_SIZE;
             visible: true,
             blend_mode: BlendMode::Normal,
             position: StrokePosition::Center,
+            cap: crate::scene::paint_data::StrokeCap::Butt,
             opacity: 1.0,
             width: 8.0,
+            dash: Vec::new(),
+            dash_phase: 0.0,
             paint: PaintData::Solid { rgba: 0x0000FFFF },
         }];
         let mut pool = ShapesPool::new();
@@ -2201,8 +2219,11 @@ use crate::tiles::grid::TILE_SIZE;
             visible: true,
             blend_mode: BlendMode::Normal,
             position: StrokePosition::Center,
+            cap: crate::scene::paint_data::StrokeCap::Butt,
             opacity: 1.0,
             width: 8.0,
+            dash: Vec::new(),
+            dash_phase: 0.0,
             paint: PaintData::Solid { rgba: 0xFF0000FF },
         }];
         f.effects = vec![

@@ -119,5 +119,20 @@ export function equalStroke(a: Stroke, b: Stroke): boolean {
   if (a.visible !== b.visible) return false;
   if (a.position !== b.position) return false;
   if (a.blendMode !== b.blendMode) return false;
+  // Dash — a change here re-tessellates the stroke, so it's part of identity.
+  // Absent and empty patterns are both "solid", so they compare equal.
+  if ((a.dashCap ?? 'butt') !== (b.dashCap ?? 'butt')) return false;
+  if ((a.dashOffset ?? 0) !== (b.dashOffset ?? 0)) return false;
+  if (!equalDashPattern(a.dashPattern, b.dashPattern)) return false;
   return equalPaint(a.paint, b.paint);
+}
+
+function equalDashPattern(a: readonly number[] | undefined, b: readonly number[] | undefined): boolean {
+  const al = a?.length ?? 0;
+  const bl = b?.length ?? 0;
+  if (al !== bl) return false;
+  for (let i = 0; i < al; i++) {
+    if (a![i] !== b![i]) return false;
+  }
+  return true;
 }

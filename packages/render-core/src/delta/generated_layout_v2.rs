@@ -73,6 +73,10 @@ pub const STROKE_POSITION_CENTER: u8 = 0;
 pub const STROKE_POSITION_INSIDE: u8 = 1;
 pub const STROKE_POSITION_OUTSIDE: u8 = 2;
 
+pub const STROKE_CAP_BUTT: u8 = 0;
+pub const STROKE_CAP_ROUND: u8 = 1;
+pub const STROKE_CAP_SQUARE: u8 = 2;
+
 pub const ARROWHEAD_NONE: u8 = 0;
 pub const ARROWHEAD_ARROW: u8 = 1;
 pub const ARROWHEAD_CIRCLE: u8 = 2;
@@ -483,6 +487,9 @@ mod tests {
         assert_eq!(STROKE_POSITION_CENTER, 0);
         assert_eq!(STROKE_POSITION_INSIDE, 1);
         assert_eq!(STROKE_POSITION_OUTSIDE, 2);
+        assert_eq!(STROKE_CAP_BUTT, 0);
+        assert_eq!(STROKE_CAP_ROUND, 1);
+        assert_eq!(STROKE_CAP_SQUARE, 2);
         assert_eq!(ARROWHEAD_NONE, 0);
         assert_eq!(ARROWHEAD_ARROW, 1);
         assert_eq!(ARROWHEAD_CIRCLE, 2);

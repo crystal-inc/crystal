@@ -86,6 +86,12 @@ export const STROKE_POSITIONS = {
   outside: 2,
 } as const;
 
+export const STROKE_CAPS = {
+  butt: 0,
+  round: 1,
+  square: 2,
+} as const;
+
 export const ARROWHEADS = {
   none: 0,
   arrow: 1,

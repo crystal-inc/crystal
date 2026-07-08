@@ -216,6 +216,12 @@ mod metal_golden {
             .join("gradient_sheared.png")
     }
 
+    fn stroke_dash_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("stroke_dash.png")
+    }
+
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
     /// when no system-default Metal device is available (headless CI box).
     fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
@@ -1241,6 +1247,38 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_gradient_sheared: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// P1: per-stroke DASH (pattern + cap + phase). Three dashed strokes — a
+    /// dashed-center rounded rect, a round-cap "dotted" ellipse, and a dashed
+    /// OUTSIDE stroke on a sharp rect (the offscreen-layer route). Renders via
+    /// the production per-stroke paint path (`draw_shape_strokes` reads the
+    /// dash off the wire mirror) and compares against the committed golden.
+    #[test]
+    fn golden_stroke_dash() {
+        let Some(png) = render_offscreen(render_core::testing::draw_stroke_dash) else {
+            eprintln!(
+                "golden_stroke_dash: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = stroke_dash_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_stroke_dash: wrote baseline to {}", path.display());
             return;
         }
 

@@ -21,7 +21,8 @@ use crate::delta::generated_layout_v2::{
     LETTER_SPACING_UNIT_PERCENT, LETTER_SPACING_UNIT_PX, LINE_HEIGHT_UNIT_AUTO, LINE_HEIGHT_UNIT_PERCENT,
     LINE_HEIGHT_UNIT_PX, LIST_STYLE_CIRCLE, LIST_STYLE_DASH, LIST_STYLE_DECIMAL, LIST_STYLE_DOT,
     LIST_STYLE_LOWER_ALPHA, LIST_STYLE_LOWER_ROMAN, LIST_STYLE_NONE, LIST_STYLE_UPPER_ALPHA,
-    LIST_STYLE_UPPER_ROMAN, STROKE_POSITION_CENTER, STROKE_POSITION_INSIDE, STROKE_POSITION_OUTSIDE,
+    LIST_STYLE_UPPER_ROMAN, STROKE_CAP_BUTT, STROKE_CAP_ROUND, STROKE_CAP_SQUARE,
+    STROKE_POSITION_CENTER, STROKE_POSITION_INSIDE, STROKE_POSITION_OUTSIDE,
     TEXT_ALIGN_CENTER, TEXT_ALIGN_JUSTIFY, TEXT_ALIGN_LEFT, TEXT_ALIGN_RIGHT, TEXT_CASE_LOWER,
     TEXT_CASE_NONE, TEXT_CASE_SMALL_CAPS, TEXT_CASE_TITLE, TEXT_CASE_UPPER, TEXT_DECORATION_NONE,
     TEXT_DECORATION_STRIKE, TEXT_DECORATION_UNDERLINE, TEXT_DECORATION_UNDERLINE_STRIKE,
@@ -194,15 +195,52 @@ impl StrokePosition {
     }
 }
 
+/// Dash line-cap — how each dash segment's ends are shaped. Maps 1:1 to Skia's
+/// `PaintCap` (`Butt` / `Round` / `Square`). Solid (un-dashed) strokes keep the
+/// default `Butt`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StrokeCap {
+    Butt,
+    Round,
+    Square,
+}
+
+impl StrokeCap {
+    pub fn from_byte(value: u8) -> Option<Self> {
+        match value {
+            STROKE_CAP_BUTT => Some(StrokeCap::Butt),
+            STROKE_CAP_ROUND => Some(StrokeCap::Round),
+            STROKE_CAP_SQUARE => Some(StrokeCap::Square),
+            _ => None,
+        }
+    }
+
+    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    pub fn to_byte(self) -> u8 {
+        match self {
+            StrokeCap::Butt => STROKE_CAP_BUTT,
+            StrokeCap::Round => STROKE_CAP_ROUND,
+            StrokeCap::Square => STROKE_CAP_SQUARE,
+        }
+    }
+}
+
 /// One stroke of a shape's stroke list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stroke {
     pub visible: bool,
     pub blend_mode: BlendMode,
     pub position: StrokePosition,
+    /// Dash segment cap (default `Butt`).
+    pub cap: StrokeCap,
     pub opacity: f32,
     /// World units.
     pub width: f32,
+    /// Dash pattern — alternating on/off arc-lengths (world units) along the
+    /// nominal silhouette. Empty = a solid stroke.
+    pub dash: Vec<f32>,
+    /// Dash phase — offset into the pattern at the contour start (Skia `phase`).
+    pub dash_phase: f32,
     pub paint: Paint,
 }
 
