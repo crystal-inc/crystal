@@ -61,6 +61,24 @@ export interface GlazeStroke {
   visible: boolean;
 }
 
+/** A glaze corner radius — uniform, or a per-corner bag (mirrors the engine's `CornerRadiusComponent`). */
+export type GlazeCornerRadius =
+  | { radius: number }
+  | { topLeft: number; topRight: number; bottomRight: number; bottomLeft: number };
+
+/**
+ * A glaze layer effect — mirrors `@repo/paint`'s `Effect` by structure. `color` /
+ * `offset` / `spread` are shadow-only; `blur` / `backgroundBlur` carry just `radius`.
+ */
+export interface GlazeEffect {
+  type: 'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur';
+  visible: boolean;
+  color?: GlazeRGBA;
+  offset?: { x: number; y: number };
+  radius: number;
+  spread?: number;
+}
+
 // ---------------------------------------------------------------------------
 // The injected async write surface + the buffered handle (Task 3).
 //
@@ -117,6 +135,49 @@ export interface GlazeSurface {
     locked: boolean;
   } | null;
   getSelection(): readonly string[];
+
+  // --- RICH reads (async) — the substrate for reading plugins (R1). ---
+  //
+  // A `GlazeRichNode` is the scalar snapshot's SUPERSET, carrying the host fills /
+  // strokes / corner / effects / blend / hierarchy assignable straight off a real
+  // `BaseNode`. These are Promise-returning to mirror glaze's real async read
+  // surface (`WorkspaceSurface.reads`), so the same adapter drives both the R1
+  // stub and the R3 apps/web binding.
+  getNodeRich(id: string): Promise<GlazeRichNode | null>;
+  /** The whole page tree, one entry per node (parent-link + `childrenIds`). */
+  findAll(): Promise<readonly GlazeRichNode[]>;
+  getSelectionRich(): Promise<readonly GlazeRichNode[]>;
+  getPageRoot(): Promise<GlazeRichNode | null>;
+}
+
+/**
+ * A glaze node hydrated to its RICH readable shape — the host-side twin of the
+ * neutral `RichNodeSnapshot`. Assignable straight off a real `BaseNode` (glaze
+ * node types ARE the neutral kinds 1:1; fills/strokes/effects mirror `@repo/paint`;
+ * hierarchy is parent-link + a `childrenIds` list). The adapter maps this into the
+ * neutral snapshot via the host→neutral converters.
+ */
+export interface GlazeRichNode {
+  id: string;
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  name: string;
+  opacity: number;
+  visible: boolean;
+  locked: boolean;
+  fills: GlazeFill[];
+  strokes: GlazeStroke[];
+  cornerRadius?: GlazeCornerRadius;
+  effects: GlazeEffect[];
+  blendMode: string;
+  parentId: string | null;
+  childrenIds: readonly string[];
+  characters?: string;
+  renderedBounds?: { x: number; y: number; width: number; height: number };
 }
 
 /**

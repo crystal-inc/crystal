@@ -1,6 +1,7 @@
 import type { HostId } from '../host';
 import type { Capabilities } from '../capabilities';
 import type { CornerRadius, NodeId, NodeKind, NodeSnapshot } from '../ir/operation';
+import type { RichNodeSnapshot } from '../ir/read';
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
 
@@ -49,4 +50,19 @@ export interface HostAdapter<Handle> {
    * stream is applied. Immediate hosts (live-handle mutation) omit it.
    */
   flush?(ctx: ReadonlyMap<NodeId, Handle>): Promise<void>;
+
+  // --- optional: RICH read port (R1) — only session / reading hosts implement it ---
+  //
+  // The one-shot recorder path (figma / penpot adapters today) never reads richer
+  // than the scalar `hydrate`, so it OMITS these — the existing sync run is
+  // untouched. A reading host (glaze) implements them; an unmappable host paint /
+  // stroke / effect on read throws a typed `Unavailable` (never a silent drop).
+  /** The rich snapshot of one existing node, or `null` when absent. */
+  getNodeRich?(id: NodeId): Promise<RichNodeSnapshot | null>;
+  /** Every node in the page tree, optionally narrowed by a neutral predicate. */
+  findAll?(filter?: (n: RichNodeSnapshot) => boolean): Promise<RichNodeSnapshot[]>;
+  /** The current selection, rich. */
+  getSelectionRich?(): Promise<RichNodeSnapshot[]>;
+  /** The page root, rich (or `null` for an empty page). */
+  getPageRoot?(): Promise<RichNodeSnapshot | null>;
 }

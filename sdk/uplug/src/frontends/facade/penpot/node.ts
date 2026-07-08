@@ -1,9 +1,21 @@
 import type { Fill } from '@penpot/plugin-types';
 import type { Paint as NeutralPaint } from '../../../paint';
-import { type CornerRadius, type NodeKind } from '../../../ir/operation';
+import type { Stroke as NeutralStroke } from '../../../stroke';
+import { type CornerRadius, type NodeId, type NodeKind } from '../../../ir/operation';
+import type { Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
 import type { StagedAll } from '../../universal/recorder';
 import { penpotConverter } from '../../../convert/penpot';
 import { makeStrictProxy } from '../unimplemented';
+
+/**
+ * The RICH read context an existing-shape proxy closes over: the neutral snapshot
+ * plus a `resolve` for related shapes (children / parent). Supplied by
+ * {@link import('./penpotFacade').penpotFacade} on a rich run.
+ */
+export interface PenpotRichCtx {
+  rich: RichNodeSnapshot;
+  resolve(id: NodeId): PenpotShape | null;
+}
 
 /**
  * neutral node kind → the penpot `Shape['type']` string a plugin reads back.
@@ -58,6 +70,16 @@ export interface PenpotShape {
   get fills(): readonly NeutralPaint[];
   set fills(fills: readonly Fill[]);
   resize(w: number, h: number): void;
+
+  // --- RICH read getters (present only on a rich run; read-only). Penpot names:
+  // its effect vocabulary is `shadows` (drop / inner), its rendered box `bounds`. ---
+  get strokes(): readonly NeutralStroke[];
+  get shadows(): readonly Effect[];
+  get blendMode(): string;
+  get children(): readonly PenpotShape[];
+  get parent(): PenpotShape | null;
+  get bounds(): RenderedBounds | null;
+  get characters(): string;
 }
 
 /**
@@ -68,7 +90,7 @@ export interface PenpotShape {
  * …) throws `Unimplemented('penpot.node.<x>')` rather than reading back a silent
  * `undefined`.
  */
-export function penpotShapeProxy(staged: StagedAll, kind?: NodeKind): PenpotShape {
+export function penpotShapeProxy(staged: StagedAll, kind?: NodeKind, richCtx?: PenpotRichCtx): PenpotShape {
   const impl = {
     get id(): string {
       return String(staged.ref);
@@ -116,13 +138,13 @@ export function penpotShapeProxy(staged: StagedAll, kind?: NodeKind): PenpotShap
       staged.locked = v;
     },
     get borderRadius(): CornerRadius {
-      return staged.cornerRadius;
+      return richCtx ? richCtx.rich.cornerRadius : staged.cornerRadius;
     },
     set borderRadius(v: CornerRadius) {
       staged.cornerRadius = v;
     },
     get fills(): readonly NeutralPaint[] {
-      return staged.fills;
+      return richCtx ? richCtx.rich.fills : staged.fills;
     },
     set fills(fills: readonly Fill[]) {
       staged.fills = fills.map((f) => penpotConverter.paintToNeutral(f));
@@ -137,5 +159,33 @@ export function penpotShapeProxy(staged: StagedAll, kind?: NodeKind): PenpotShap
     Object.defineProperty(impl, 'type', { get: () => PENPOT_TYPE[kind], enumerable: true });
   }
 
-  return makeStrictProxy(impl, 'penpot', 'penpot.node');
+  // On a rich run, expose penpot's read-only rich getters. Without a rich ctx they
+  // stay ABSENT, so `makeStrictProxy` keeps throwing `Unimplemented` for the
+  // recorder path. `shadows` = the shadow-typed effects (penpot has no `effects`
+  // name; layer blur lives on a separate `blur` object, left `Unimplemented`).
+  if (richCtx !== undefined) {
+    const { rich, resolve } = richCtx;
+    Object.defineProperty(impl, 'strokes', { get: () => rich.strokes, enumerable: true });
+    Object.defineProperty(impl, 'shadows', {
+      get: () => rich.effects.filter((e) => e.type === 'dropShadow' || e.type === 'innerShadow'),
+      enumerable: true,
+    });
+    Object.defineProperty(impl, 'blendMode', { get: () => rich.blendMode, enumerable: true });
+    Object.defineProperty(impl, 'children', {
+      get: () => rich.childrenIds.map(resolve).filter((n): n is PenpotShape => n !== null),
+      enumerable: true,
+    });
+    Object.defineProperty(impl, 'parent', {
+      get: () => (rich.parentId === null ? null : resolve(rich.parentId)),
+      enumerable: true,
+    });
+    Object.defineProperty(impl, 'bounds', { get: () => rich.renderedBounds ?? null, enumerable: true });
+    if (rich.characters !== undefined) {
+      Object.defineProperty(impl, 'characters', { get: () => rich.characters, enumerable: true });
+    }
+  }
+
+  // The rich getters are attached at runtime (or absent → the proxy throws), so
+  // the cast reconciles `impl`'s non-rich static shape with the full `PenpotShape`.
+  return makeStrictProxy(impl, 'penpot', 'penpot.node') as PenpotShape;
 }

@@ -1,4 +1,4 @@
-import type { GlazeSurface } from '../../../src/backends/glaze/surface';
+import type { GlazeRichNode, GlazeSurface } from '../../../src/backends/glaze/surface';
 
 /**
  * A PURE in-memory {@link GlazeSurface} — the glaze equivalent of `_fakeFigma` /
@@ -47,13 +47,19 @@ export interface FakeGlaze {
   seed(node: SeedNode): void;
   /** Set what `getSelection()` returns. */
   setSelection(ids: readonly string[]): void;
+  /** Register a RICH existing node so `getNodeRich` / `findAll` / `getSelectionRich` resolve it (R1). */
+  seedRich(node: GlazeRichNode): void;
+  /** Set the id `getPageRoot()` resolves (a seeded rich node), or `null` for an empty page. */
+  setPageRoot(id: string | null): void;
 }
 
 export function createFakeGlaze(): FakeGlaze {
   const nodes: RecordedNode[] = [];
   const updateComponentCalls: UpdateComponentCall[] = [];
   const snapshots = new Map<string, GlazeSnapshot>();
+  const richNodes = new Map<string, GlazeRichNode>();
   let selection: readonly string[] = [];
+  let pageRootId: string | null = null;
   let n = 0;
 
   const findById = (id: string): RecordedNode | undefined => nodes.find((r) => r.id === id);
@@ -97,6 +103,14 @@ export function createFakeGlaze(): FakeGlaze {
     },
     getNodeSnapshot: (id) => snapshots.get(id) ?? null,
     getSelection: () => selection,
+    getNodeRich: async (id) => richNodes.get(id) ?? null,
+    findAll: async () => [...richNodes.values()],
+    getSelectionRich: async () =>
+      selection.flatMap((id) => {
+        const r = richNodes.get(id);
+        return r ? [r] : [];
+      }),
+    getPageRoot: async () => (pageRootId === null ? null : (richNodes.get(pageRootId) ?? null)),
   };
 
   return {
@@ -108,6 +122,12 @@ export function createFakeGlaze(): FakeGlaze {
     },
     setSelection: (ids) => {
       selection = ids;
+    },
+    seedRich: (node) => {
+      richNodes.set(node.id, node);
+    },
+    setPageRoot: (id) => {
+      pageRootId = id;
     },
   };
 }

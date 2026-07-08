@@ -1,5 +1,6 @@
 import { createRecorder, type Tx } from '../universal/recorder';
 import type { NodeId, NodeSnapshot, Operation } from '../../ir/operation';
+import type { RichNodeSnapshot } from '../../ir/read';
 
 /**
  * The narrow slice of a host backend a facade run needs: read the current
@@ -13,11 +14,41 @@ interface MinimalBackend {
   newId(): NodeId;
 }
 
-/** What `buildFacade` receives — the recorder tx plus the hydrated read-model. */
+/**
+ * The RICH read port a reading backend adds on top of {@link MinimalBackend} — the
+ * `HostBackend` a reading adapter (glaze) produces satisfies this structurally
+ * (R1). The rich harness pre-loads a synchronous {@link RichReadView} off it so a
+ * façade's sync getters (`node.strokes`, `node.children`, `getNodeById`) read REAL
+ * values without the plugin awaiting.
+ */
+export interface RichReadPort {
+  getNodeRich(id: NodeId): Promise<RichNodeSnapshot | null>;
+  findAll(filter?: (n: RichNodeSnapshot) => boolean): Promise<RichNodeSnapshot[]>;
+  getSelectionRich(): Promise<RichNodeSnapshot[]>;
+  getPageRoot(): Promise<RichNodeSnapshot | null>;
+}
+
+export type RichReadBackend = MinimalBackend & RichReadPort;
+
+/**
+ * A synchronous view over the pre-loaded rich reads — the façade's read source.
+ * `getNode` is an id lookup over the loaded tree + selection; `findAll` filters the
+ * loaded tree; `selection` is the rich selection in order.
+ */
+export interface RichReadView {
+  getNode(id: NodeId): RichNodeSnapshot | undefined;
+  findAll(filter?: (n: RichNodeSnapshot) => boolean): RichNodeSnapshot[];
+  getPageRoot(): RichNodeSnapshot | null;
+  readonly selection: readonly RichNodeSnapshot[];
+}
+
+/** What `buildFacade` receives — the recorder tx, the scalar read-model, and (rich runs only) the rich view. */
 export interface FacadeContext {
   tx: Tx;
   hydrated: ReadonlyMap<NodeId, NodeSnapshot>;
   selectionIds: readonly NodeId[];
+  /** Present only on a rich run ({@link runWithFacadeRich}); absent on the one-shot sync path. */
+  rich?: RichReadView;
 }
 
 const isThenable = (v: unknown): v is Promise<unknown> =>
@@ -46,6 +77,76 @@ export async function runWithFacade<F, R>(
     if (isThenable(result)) {
       throw new Error('plugin must be synchronous — no `await` inside; do async work outside the plugin run');
     }
+  } finally {
+    rec.revoke();
+  }
+  await backend.commit(label, rec.drain());
+  return result;
+}
+
+/** A rich snapshot's scalar projection — the recorder hydrates writes off these. */
+const toScalarSnapshot = (r: RichNodeSnapshot): NodeSnapshot => ({
+  id: r.id,
+  kind: r.kind,
+  x: r.x,
+  y: r.y,
+  width: r.width,
+  height: r.height,
+  rotation: r.rotation,
+  name: r.name,
+  opacity: r.opacity,
+  visible: r.visible,
+  locked: r.locked,
+});
+
+/**
+ * Pre-load the whole page tree + selection + root into a synchronous
+ * {@link RichReadView}. An unmappable host paint / stroke / effect surfaces HERE as
+ * a typed `Unavailable` rejection (the never-silent read degrade) — before any
+ * façade getter is reached.
+ */
+async function loadRichView(backend: RichReadBackend): Promise<RichReadView> {
+  const [all, selection, root] = await Promise.all([
+    backend.findAll(),
+    backend.getSelectionRich(),
+    backend.getPageRoot(),
+  ]);
+  const byId = new Map<NodeId, RichNodeSnapshot>();
+  for (const n of all) byId.set(n.id, n);
+  for (const n of selection) byId.set(n.id, n); // selection is the fresher read — it wins
+  if (root) byId.set(root.id, root);
+  return {
+    getNode: (id) => byId.get(id),
+    findAll: (filter) => (filter ? all.filter(filter) : all.slice()),
+    getPageRoot: () => root,
+    selection,
+  };
+}
+
+/**
+ * The RICH counterpart of {@link runWithFacade}: it additionally pre-loads a
+ * {@link RichReadView} so the façade's read getters (`node.strokes`, `.effects`,
+ * `.children`, `getNodeById`, `findAll`) reflect REAL existing-node values, and it
+ * ALLOWS an async plugin (a reading plugin may `await`). The recorder is hydrated
+ * off the rich tree so a plugin can still stage writes on any known node. The
+ * one-shot sync `runWithFacade` is untouched — this is a separate entry point.
+ */
+export async function runWithFacadeRich<F, R>(
+  backend: RichReadBackend,
+  label: string,
+  buildFacade: (ctx: FacadeContext) => F,
+  pluginFn: (facade: F) => R | Promise<R>,
+): Promise<R> {
+  const selectionIds = await backend.selection();
+  const rich = await loadRichView(backend);
+  const hydrated = new Map<NodeId, NodeSnapshot>();
+  for (const n of rich.findAll()) hydrated.set(n.id, toScalarSnapshot(n));
+  for (const n of rich.selection) hydrated.set(n.id, toScalarSnapshot(n));
+  const rec = createRecorder(hydrated, selectionIds, backend.newId);
+  const facade = buildFacade({ tx: rec.tx, hydrated, selectionIds, rich });
+  let result: R;
+  try {
+    result = await pluginFn(facade);
   } finally {
     rec.revoke();
   }
