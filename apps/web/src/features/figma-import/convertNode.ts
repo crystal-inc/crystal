@@ -8,6 +8,7 @@ import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
 import { convertLayout, convertLayoutChild } from './convertLayout';
 import { convertConstraints } from './convertConstraints';
+import { convertLayoutGrids } from './convertLayoutGrids';
 import { convertVectorPath } from './convertPath';
 import { decodeVectorCommands } from './decodeVectorCommands';
 import { convertArrowheads } from './convertArrowheads';
@@ -633,6 +634,13 @@ function processNode(
       clipContent: nc.frameMaskDisabled !== true,
       layout: layout ?? null,
     };
+
+    // Layout grids (columns / rows / grid overlay) — frame-only. Unmappable grid
+    // patterns are dropped with a lossy-report entry; `null` when the frame has none.
+    const layoutGrids = convertLayoutGrids(nc, pushForNode);
+    if (layoutGrids) {
+      node.components.layoutGrids = layoutGrids;
+    }
   }
 
   // Per-child auto-layout properties

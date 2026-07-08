@@ -7,6 +7,7 @@ import { figmaRGBToHex } from './color';
 import { gradientTransformToAngle } from './gradientTransform';
 
 export { figmaConstraintToNeutral, neutralConstraintToFigma } from './constraints';
+export { neutralLayoutGridsToFigma, figmaLayoutGridsToNeutral } from './layoutGrid';
 
 /**
  * The Figma {@link HostConverter} — TOTAL + BIDIRECTIONAL.

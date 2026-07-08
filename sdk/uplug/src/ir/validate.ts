@@ -34,6 +34,12 @@ export function validateOps(ops: readonly Operation[]): void {
           at('horizontal/vertical must be constraint strings');
         }
         break;
+      case 'set-layout-grids':
+        if (!Array.isArray(op.value)) at('value must be a LayoutGrid[] array');
+        else if (op.value.some((g) => g === null || typeof g !== 'object' || typeof g.pattern !== 'string')) {
+          at('each grid must be an object with a string pattern');
+        }
+        break;
       case 'set-component-property':
         if (typeof op.defId !== 'string') at('missing defId');
         if (typeof op.value !== 'string' && typeof op.value !== 'boolean') at('value must be string|boolean');

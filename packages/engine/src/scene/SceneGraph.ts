@@ -33,6 +33,7 @@ import {
   CHILDREN_LAYOUT,
   CONSTRAINTS,
   LAYOUT_CHILD,
+  LAYOUT_GRIDS,
   COMPONENT_IS_COMPONENT,
   COMPONENT_PROPERTIES,
   COMPONENT_PROPERTY_DEFS,
@@ -842,6 +843,9 @@ export class SceneGraph {
     if (node.components.constraints) {
       yNode.set(CONSTRAINTS, deepClone(node.components.constraints));
     }
+    if (node.components.layoutGrids) {
+      yNode.set(LAYOUT_GRIDS, deepClone(node.components.layoutGrids));
+    }
     if (node.components.image) writeImage(yNode, node.components.image);
     if (node.components.points) yNode.set(POINTS, deepClone(node.components.points.points));
     if (node.components.arrowheads) writeArrowheads(yNode, node.components.arrowheads);
@@ -1274,6 +1278,13 @@ function writeComponentPartial<K extends keyof NodeComponents>(
       yNode.set(CONSTRAINTS, deepClone(partial));
       return;
     }
+    case 'layoutGrids': {
+      // Whole-blob replace (like `constraints` / `exportSettings`) — the grid
+      // ARRAY is edited as a unit; callers merge onto the current value before
+      // writing (add/remove/update a grid, then write the whole `{ grids }`).
+      yNode.set(LAYOUT_GRIDS, deepClone(partial));
+      return;
+    }
     case 'text': {
       writeTextPartial(yNode, partial as Partial<TextComponent>);
       return;
@@ -1411,6 +1422,7 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
     case 'children':            yNode.delete(CHILDREN_CLIP); yNode.delete(CHILDREN_LAYOUT); return;
     case 'layoutChild':         yNode.delete(LAYOUT_CHILD); return;
     case 'constraints':         yNode.delete(CONSTRAINTS); return;
+    case 'layoutGrids':         yNode.delete(LAYOUT_GRIDS); return;
     case 'text':
       yNode.delete(TEXT_AUTO_RESIZE);
       yNode.delete(TEXT_VERTICAL_ALIGN);

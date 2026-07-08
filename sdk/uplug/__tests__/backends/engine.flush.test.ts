@@ -7,6 +7,7 @@ import type { CornerRadius } from '../../src/ir/operation';
 import { solid } from '../../src/paint';
 import type { Paint } from '../../src/paint';
 import type { Stroke } from '../../src/stroke';
+import type { LayoutGrid } from '../../src/layoutGrid';
 import type { Capabilities } from '../../src/capabilities';
 import { Unavailable } from '../../src/errors';
 
@@ -26,6 +27,7 @@ type Buffer = {
   strokes?: Stroke[];
   cornerRadius?: CornerRadius;
   constraints?: { horizontal: string; vertical: string };
+  layoutGrids?: LayoutGrid[];
   componentProperties?: Record<string, string | boolean>;
   removed?: boolean;
 };
@@ -55,6 +57,9 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
     setConstraints: (h, value) => {
       h.constraints = value;
     },
+    setLayoutGrids: (h, value) => {
+      h.layoutGrids = value;
+    },
     setComponentProperty: (h, defId, value) => {
       (h.componentProperties ??= {})[defId] = value;
     },
@@ -69,6 +74,7 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
     assertStrokes: () => {},
     assertCorner: () => {},
     assertConstraints: () => {},
+    assertLayoutGrids: () => {},
     assertComponentProperty: () => {},
     resolveExisting: async () => null,
     hydrate: async () => new Map(),

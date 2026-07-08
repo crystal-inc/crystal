@@ -81,6 +81,7 @@ const LENIENT: Array<{
 const STRICT: SectionType[] = [
   'transform',
   'constraints',
+  'layoutGrid',
   'appearance',
   'text',
   'arrowheads',

@@ -15,6 +15,8 @@ function lineForOp(op: Operation): string {
       return `set-corner ${op.ref} ${String(op.value)}`;
     case 'set-constraints':
       return `set-constraints ${op.ref} ${op.value.horizontal}/${op.value.vertical}`;
+    case 'set-layout-grids':
+      return `set-layout-grids ${op.ref} [${op.value.length} grid(s)]`;
     case 'set-component-property':
       return `set-component-property ${op.ref} ${op.defId}=${String(op.value)}`;
     case 'remove':

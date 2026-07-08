@@ -3,10 +3,11 @@ import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeI
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Stroke } from '../../stroke';
 import type { Constraints } from '../../constraints';
+import type { LayoutGrid as NeutralLayoutGrid } from '../../layoutGrid';
 import { Unavailable } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
 import { figmaConverter } from '../../convert/figma';
-import { neutralConstraintToFigma } from '../../convert/figma';
+import { neutralConstraintToFigma, neutralLayoutGridsToFigma } from '../../convert/figma';
 import type { HostAdapter } from '../HostAdapter';
 
 /**
@@ -34,6 +35,7 @@ interface WritableNode {
   bottomRightRadius: number;
   bottomLeftRadius: number;
   constraints: Constraints2D;
+  layoutGrids: ReadonlyArray<LayoutGrid>;
   remove(): void;
 }
 
@@ -247,6 +249,13 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
         vertical: neutralConstraintToFigma(value.vertical),
       };
     },
+    setLayoutGrids: (handle, value) => {
+      // figma's `FrameNode.layoutGrids` is the native overlay array; the neutral
+      // superset maps 1:1 outbound (neutralLayoutGridsToFigma never degrades — only
+      // an unmappable color would throw InvalidPaintError). A non-frame handle
+      // surfaces figma's own runtime error at the assignment, not a silent drop.
+      writable(handle).layoutGrids = neutralLayoutGridsToFigma(value);
+    },
     setComponentProperty: (handle, defId, value) => {
       // figma's `InstanceNode.setProperties({ [name]: value })` — the neutral
       // `defId` IS the figma property name (VARIANT axis or a `#X:Y`-suffixed
@@ -274,6 +283,13 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
     },
     assertConstraints: (_value: Constraints) => {
       // figma's 5-value model is the neutral model 1:1 — always mappable.
+    },
+    assertLayoutGrids: (value: NeutralLayoutGrid[]) => {
+      // Run the (outbound-total) converter and DISCARD — throws the same
+      // InvalidPaintError the write path would on a malformed grid color, no
+      // node touched. The frame-only handle check surfaces at apply (figma's own
+      // runtime error on a non-frame), matching the setComponentProperty pattern.
+      neutralLayoutGridsToFigma(value);
     },
     assertComponentProperty: (_defId, _value) => {
       // figma has the native typed model (instance.setProperties) — always mappable.

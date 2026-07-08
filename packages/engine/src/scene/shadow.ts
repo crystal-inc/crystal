@@ -22,6 +22,7 @@ import type {
   ExportSettingsComponent,
   FillComponent,
   ImageComponent,
+  LayoutGridComponent,
   NodeComponents,
   NodeType,
   PathComponent,
@@ -61,6 +62,7 @@ import {
   FILLS,
   IMAGE_FIT,
   IMAGE_SRC,
+  LAYOUT_GRIDS,
   INSTANCE_ACTIVE_VARIANT_ID,
   INSTANCE_MAIN_COMPONENT_ID,
   MODE_OVERRIDES,
@@ -204,6 +206,13 @@ function assignComponent(
         components.constraints = yNode.get(CONSTRAINTS) as ConstraintsComponent;
       } else {
         delete components.constraints;
+      }
+      return;
+    case 'layoutGrids':
+      if (yNode.has(LAYOUT_GRIDS)) {
+        components.layoutGrids = yNode.get(LAYOUT_GRIDS) as LayoutGridComponent;
+      } else {
+        delete components.layoutGrids;
       }
       return;
     case 'fills':

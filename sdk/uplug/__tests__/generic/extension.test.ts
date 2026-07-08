@@ -48,6 +48,9 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
     setConstraints: (h, value) => {
       h.constraints = value;
     },
+    setLayoutGrids: (h, value) => {
+      h.layoutGrids = value;
+    },
     setComponentProperty: (h, defId, value) => {
       const props = (h.componentProperties as Record<string, unknown> | undefined) ?? {};
       props[defId] = value;
@@ -64,6 +67,7 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
     assertStrokes: () => {},
     assertCorner: () => {},
     assertConstraints: () => {},
+    assertLayoutGrids: () => {},
     assertComponentProperty: () => {},
     resolveExisting: async () => null,
     hydrate: async () => new Map(),

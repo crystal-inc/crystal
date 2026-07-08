@@ -14,6 +14,7 @@ export {
   type PenpotConstraintHorizontal,
   type PenpotConstraintVertical,
 } from './constraints';
+export { neutralLayoutGridsToPenpotGuides, penpotGuidesToNeutralLayoutGrids } from './layoutGrid';
 
 /** The host's own fill representation. */
 export type PenpotFill = Fill;

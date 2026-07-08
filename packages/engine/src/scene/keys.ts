@@ -58,6 +58,10 @@ export const CHILDREN_LAYOUT = 'children:layout';
 export const LAYOUT_CHILD = 'layoutChild';
 export const CONSTRAINTS = 'constraints';
 
+// --- Layout grids (frames only; column/row/grid overlay definitions — JSON blob) ---
+
+export const LAYOUT_GRIDS = 'layoutGrids';
+
 // --- Text ---
 
 export const TEXT_AUTO_RESIZE = 'text:autoResize';
@@ -151,6 +155,7 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'variableModeOverrides',
   'layoutChild',
   'constraints',
+  'layoutGrids',
 ];
 
 /**
@@ -173,6 +178,7 @@ export function componentPrefixOf(key: string): keyof NodeComponents | null {
   if (key === CORNER_RADIUS) return 'cornerRadius';
   if (key === LAYOUT_CHILD) return 'layoutChild';
   if (key === CONSTRAINTS) return 'constraints';
+  if (key === LAYOUT_GRIDS) return 'layoutGrids';
 
   // Prefixed keys: `<component>:<field>`
   const colonIdx = key.indexOf(':');

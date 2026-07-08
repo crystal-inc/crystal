@@ -34,6 +34,7 @@ import { removeNode } from './removeNode';
 import { reorderChildren } from './reorderChildren';
 import { updateComponent } from './updateComponent';
 import { setConstraints } from './setConstraints';
+import { setLayoutGrids } from './setLayoutGrids';
 import { insertCollectionItem, updateCollectionItem, removeCollectionItem } from './collectionItems';
 import { duplicateNodes } from './duplicateNodes';
 import { moveSelection } from './moveSelection';
@@ -140,6 +141,7 @@ export {
   reorderChildren,
   updateComponent,
   setConstraints,
+  setLayoutGrids,
   insertCollectionItem,
   updateCollectionItem,
   removeCollectionItem,
