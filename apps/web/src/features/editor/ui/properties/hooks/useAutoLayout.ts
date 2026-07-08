@@ -181,6 +181,8 @@ export function useLayoutChild(ids: readonly string[]) {
       write(EDIT_LABEL.layoutChildSizing, { sizingAlongPrimary: v }),
     setSizingAlongCross: (v: LayoutChildConfig['sizingAlongCross']) =>
       write(EDIT_LABEL.layoutChildSizing, { sizingAlongCross: v }),
+    setPrimaryGrow: (v: number) =>
+      write(EDIT_LABEL.layoutChildGrow, { primaryGrow: v }),
     setIsAbsolute: (v: boolean) =>
       write(EDIT_LABEL.absolutePosition, { isAbsolute: v }),
   };

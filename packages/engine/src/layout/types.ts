@@ -49,4 +49,14 @@ export interface LayoutChildConfig {
   sizingAlongCross: SizingMode;
   /** When true, child is removed from auto-layout flow (position: absolute) */
   isAbsolute: boolean;
+  /**
+   * Flex-grow weight among `fill` siblings on the primary axis (like CSS
+   * `flex-grow`). Only meaningful when `sizingAlongPrimary === 'fill'`: the free
+   * space is split in proportion to each fill child's weight. Defaults to `1`
+   * (undefined ⇒ 1), so a set of fill children with no explicit weight share the
+   * space equally — the original behavior. Figma's public model is binary
+   * (`layoutGrow` 0/1) and Penpot's plugin API exposes only a fill/auto enum, so
+   * a numeric weight is a glaze/CSS superset both hosts map onto (their fill ⇒ 1).
+   */
+  primaryGrow?: number;
 }

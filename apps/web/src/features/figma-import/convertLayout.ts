@@ -70,8 +70,11 @@ export function convertLayout(nc: NodeChange): LayoutConfig | null {
  */
 export function convertLayoutChild(nc: NodeChange): LayoutChildConfig | null {
   const isAbsolute = nc.stackPositioning === 'ABSOLUTE';
-  // engine sizing is fill|fixed|hug, no numeric flex-grow
-  const sizingAlongPrimary = (nc.stackChildPrimaryGrow && nc.stackChildPrimaryGrow > 0) ? 'fill' as const : 'fixed' as const;
+  // Figma's `stackChildPrimaryGrow` is the backing float for the binary "Fill
+  // container" toggle — the public model only emits 0 or 1. `> 0` ⇒ the child
+  // fills the primary axis; the exact value is its flex-grow weight.
+  const grow = nc.stackChildPrimaryGrow ?? 0;
+  const sizingAlongPrimary = grow > 0 ? 'fill' as const : 'fixed' as const;
   const sizingAlongCross = nc.stackChildAlignSelf === 'STRETCH' ? 'fill' as const : 'fixed' as const;
 
   // Only create the component if something differs from defaults
@@ -79,5 +82,10 @@ export function convertLayoutChild(nc: NodeChange): LayoutChildConfig | null {
     return null;
   }
 
-  return { sizingAlongPrimary, sizingAlongCross, isAbsolute };
+  const config: LayoutChildConfig = { sizingAlongPrimary, sizingAlongCross, isAbsolute };
+  // Carry a non-trivial grow weight so it isn't silently collapsed to a plain
+  // fill. grow === 1 is the equal-split default (engine treats undefined as 1),
+  // so we keep the component minimal there and only persist a real weight.
+  if (grow > 0 && grow !== 1) config.primaryGrow = grow;
+  return config;
 }
