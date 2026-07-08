@@ -69,6 +69,7 @@ mod frame;
 mod evict;
 mod staleness;
 mod metrics;
+mod export;
 
 /// SETTLE-BAKE BUDGET (BUG#5 follow-up — continuous-zoom stutter fix). The mid-sweep
 /// skip defers ALL snapshot bakes during a continuous zoom. When the zoom SETTLES the
