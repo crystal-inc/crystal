@@ -211,6 +211,9 @@ function buildMixedKinds(): Fixture {
               { position: 0.5, color: { r: 1, g: 0, b: 1, a: 0.5 } },
               { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
             ],
+            // A non-identity 2×3 transform (rotation + shear) — exercises the
+            // present-transform wire path cross-language (TS write → Rust read).
+            transform: [0.8, 0.2, 0.05, -0.15, 0.9, 0.1],
           },
           opacity: 1,
           visible: true,

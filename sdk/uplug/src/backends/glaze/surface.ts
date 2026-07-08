@@ -38,13 +38,17 @@ export interface GlazeColorStop {
  */
 export type GlazePaint =
   | { type: 'solid'; color: GlazeRGBA }
-  | { type: 'linear-gradient'; angle: number; stops: GlazeColorStop[] }
+  | { type: 'linear-gradient'; angle: number; stops: GlazeColorStop[]; transform?: GlazeGradientTransform }
   | {
       type: 'radial-gradient';
       center?: { x: number; y: number };
       radius?: { x: number; y: number };
       stops: GlazeColorStop[];
+      transform?: GlazeGradientTransform;
     };
+
+/** glaze's 2×3 row-major gradient transform (box → gradient-unit space), 1:1 with the engine's `GradientTransform`. */
+export type GlazeGradientTransform = [number, number, number, number, number, number];
 
 /** A glaze fill wrapper: a paint plus its display flags. */
 export interface GlazeFill {

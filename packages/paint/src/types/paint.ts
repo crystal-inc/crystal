@@ -5,6 +5,20 @@ export interface ColorStop {
   color: RGBA;
 }
 
+/**
+ * A 2×3 affine gradient transform, row-major: `[m00, m01, m02, m10, m11, m12]`
+ * mapping the node's NORMALIZED [0,1]² box space INTO the gradient's parametric
+ * unit space (a point maps via `x' = m00·x + m01·y + m02`,
+ * `y' = m10·x + m11·y + m12`). This is the FULL affine — rotation + shear +
+ * scale + translate — the axis-aligned `angle`/`center`/`radius` fields can't
+ * represent. When present it is the source of truth for the gradient's
+ * orientation (the renderer applies it as the Skia local matrix); the
+ * `angle`/`center`/`radius` fields remain as the derived/legacy convenience the
+ * engine's non-render consumers read. Absent = axis-aligned (identity),
+ * preserving every current gradient exactly.
+ */
+export type GradientTransform = [number, number, number, number, number, number];
+
 export interface SolidPaint {
   type: 'solid';
   color: RGBA;
@@ -14,6 +28,7 @@ export interface LinearGradientPaint {
   type: 'linear-gradient';
   stops: ColorStop[];
   angle: number; // degrees 0-360
+  transform?: GradientTransform;
 }
 
 export interface RadialGradientPaint {
@@ -21,6 +36,7 @@ export interface RadialGradientPaint {
   stops: ColorStop[];
   center: { x: number; y: number }; // 0-1 normalized to node bounds
   radius: { x: number; y: number };
+  transform?: GradientTransform;
 }
 
 export interface AngularGradientPaint {
@@ -28,6 +44,7 @@ export interface AngularGradientPaint {
   stops: ColorStop[];
   center: { x: number; y: number };
   angle: number;
+  transform?: GradientTransform;
 }
 
 export interface DiamondGradientPaint {
@@ -35,6 +52,7 @@ export interface DiamondGradientPaint {
   stops: ColorStop[];
   center: { x: number; y: number };
   radius: { x: number; y: number };
+  transform?: GradientTransform;
 }
 
 export type GradientPaint =

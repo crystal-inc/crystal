@@ -204,6 +204,18 @@ mod metal_golden {
             .join("background_blur.png")
     }
 
+    fn gradient_rotated_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("gradient_rotated.png")
+    }
+
+    fn gradient_sheared_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("gradient_sheared.png")
+    }
+
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
     /// when no system-default Metal device is available (headless CI box).
     fn render_offscreen(f: impl FnOnce(&skia_safe::Canvas, f32, f32)) -> Option<Vec<u8>> {
@@ -1168,6 +1180,67 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_background_blur: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// P4: a red→blue linear gradient with a 45° ROTATION transform — the ramp
+    /// runs along the main diagonal (red top-left, blue bottom-right), proving
+    /// the 2×3 transform re-orients the gradient through the production
+    /// `skia_paint` shader path.
+    #[test]
+    fn golden_gradient_rotated() {
+        let Some(png) = render_offscreen(render_core::testing::draw_gradient_rotated) else {
+            eprintln!(
+                "golden_gradient_rotated: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = gradient_rotated_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_gradient_rotated: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// P4: the same gradient with a SHEAR transform — the iso-lines slant (a look
+    /// the axis-aligned `angle` alone can't produce; this closes the documented
+    /// linear shear gap).
+    #[test]
+    fn golden_gradient_sheared() {
+        let Some(png) = render_offscreen(render_core::testing::draw_gradient_sheared) else {
+            eprintln!(
+                "golden_gradient_sheared: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = gradient_sheared_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_gradient_sheared: wrote baseline to {}", path.display());
             return;
         }
 

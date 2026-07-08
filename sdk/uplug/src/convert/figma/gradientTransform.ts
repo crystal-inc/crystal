@@ -1,4 +1,23 @@
 /// <reference types="@figma/plugin-typings" />
+import type { GradientTransform } from '../../paint';
+
+/**
+ * A neutral 2×3 gradient transform (row-major flat-6, box → gradient-unit space)
+ * IS a Figma `Transform` with the rows unflattened — both use the identical
+ * `u(x, y) = row0 · (x, y, 1)` box→unit convention, so this is a pure reshape,
+ * NOT a lossy re-projection.
+ */
+export function flatToFigmaTransform(t: GradientTransform): Transform {
+  return [
+    [t[0], t[1], t[2]],
+    [t[3], t[4], t[5]],
+  ];
+}
+
+/** Inverse reshape: a Figma `Transform` back to the neutral flat-6. */
+export function figmaTransformToFlat(t: Transform): GradientTransform {
+  return [t[0][0], t[0][1], t[0][2], t[1][0], t[1][1], t[1][2]];
+}
 
 /**
  * Build the Figma `gradientTransform` for a LINEAR gradient at `angleDeg`.

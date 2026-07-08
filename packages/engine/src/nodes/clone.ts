@@ -14,6 +14,9 @@ export function clonePaint(paint: Paint): Paint {
   return {
     ...paint,
     stops: paint.stops.map((s) => ({ ...s, color: { ...s.color } })),
+    // The 2×3 gradient transform is a fixed-length tuple — copy it by value so
+    // a clone never shares the source array (mutating one wouldn't leak).
+    ...(paint.transform ? { transform: [...paint.transform] as typeof paint.transform } : {}),
   } as Paint;
 }
 

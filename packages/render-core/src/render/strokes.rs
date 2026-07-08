@@ -664,6 +664,7 @@ mod tests {
                     GradientStop { position: 1.0, rgba: BLUE },
                 ],
                 angle: 0.0,
+                transform: None,
             },
         }];
         let mut surface = stroke_surface(&s, None);

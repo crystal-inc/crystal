@@ -232,3 +232,63 @@ describe('cloneNode — layoutChild component', () => {
     expect(cloneNode(node).components.layoutChild).toBeUndefined();
   });
 });
+
+describe('cloneNode — gradient transform', () => {
+  it('deep-clones a gradient transform tuple (independent array, mutation does not leak)', () => {
+    const node = createNode('rect');
+    node.components.fills = {
+      fills: [
+        {
+          paint: {
+            type: 'linear-gradient',
+            angle: 0,
+            stops: [
+              { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+            ],
+            transform: [0, -1, 1, 1, 0, 0],
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    };
+
+    const cloned = cloneNode(node);
+    const original = node.components.fills!.fills[0]!.paint;
+    const clonePaint = cloned.components.fills!.fills[0]!.paint;
+    if (original.type !== 'linear-gradient' || clonePaint.type !== 'linear-gradient') {
+      throw new Error('expected linear gradients');
+    }
+
+    // Values preserved, array is a NEW instance.
+    expect(clonePaint.transform).toEqual([0, -1, 1, 1, 0, 0]);
+    expect(clonePaint.transform).not.toBe(original.transform);
+
+    // Mutating the clone's transform does NOT leak into the original.
+    clonePaint.transform![2] = 99;
+    expect(original.transform).toEqual([0, -1, 1, 1, 0, 0]);
+  });
+
+  it('an absent transform stays absent through a clone (axis-aligned = identity)', () => {
+    const node = createNode('rect');
+    node.components.fills = {
+      fills: [
+        {
+          paint: {
+            type: 'linear-gradient',
+            angle: 45,
+            stops: [{ position: 0, color: { r: 1, g: 1, b: 1, a: 1 } }],
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    };
+
+    const cloned = cloneNode(node);
+    const clonePaint = cloned.components.fills!.fills[0]!.paint;
+    if (clonePaint.type !== 'linear-gradient') throw new Error('expected linear gradient');
+    expect(clonePaint.transform).toBeUndefined();
+  });
+});

@@ -262,6 +262,25 @@ fn blend_mode(byte: u8) -> Result<BlendMode, DeltaError> {
     BlendMode::from_byte(byte).ok_or(DeltaError::UnknownKind(byte))
 }
 
+/// Parse the TRAILING gradient-transform gate: a `hasTransform u8` flag and,
+/// when set, the 2×3 affine as `f32×6`. A `0` flag → `None` (axis-aligned,
+/// byte-for-byte the pre-transform behavior); a `1` flag → `Some([f32; 6])`.
+/// Every read is `Cursor`-bounds-checked, so a truncated buffer surfaces as
+/// `Truncated`, never a panic.
+fn parse_gradient_transform(c: &mut Cursor) -> Result<Option<[f32; 6]>, DeltaError> {
+    if c.u8()? == 0 {
+        return Ok(None);
+    }
+    Ok(Some([
+        c.f32()?,
+        c.f32()?,
+        c.f32()?,
+        c.f32()?,
+        c.f32()?,
+        c.f32()?,
+    ]))
+}
+
 /// Parse one PAINT block (shared by fills + strokes).
 fn parse_paint(c: &mut Cursor) -> Result<Paint, DeltaError> {
     let paint_type = c.u8()?;
@@ -286,26 +305,51 @@ fn parse_paint(c: &mut Cursor) -> Result<Paint, DeltaError> {
             rgba: c.u32()?,
         });
     }
+    // Per-kind geometry, then the shared trailing transform gate (same order the
+    // TS writer emits: geometry FIRST, `hasTransform` flag LAST).
     match paint_type {
-        PAINT_LINEAR => Ok(Paint::Linear {
-            stops,
-            angle: c.f32()?,
-        }),
-        PAINT_RADIAL => Ok(Paint::Radial {
-            stops,
-            center: (c.f32()?, c.f32()?),
-            radius: (c.f32()?, c.f32()?),
-        }),
-        PAINT_ANGULAR => Ok(Paint::Angular {
-            stops,
-            center: (c.f32()?, c.f32()?),
-            angle: c.f32()?,
-        }),
-        PAINT_DIAMOND => Ok(Paint::Diamond {
-            stops,
-            center: (c.f32()?, c.f32()?),
-            radius: (c.f32()?, c.f32()?),
-        }),
+        PAINT_LINEAR => {
+            let angle = c.f32()?;
+            let transform = parse_gradient_transform(c)?;
+            Ok(Paint::Linear {
+                stops,
+                angle,
+                transform,
+            })
+        }
+        PAINT_RADIAL => {
+            let center = (c.f32()?, c.f32()?);
+            let radius = (c.f32()?, c.f32()?);
+            let transform = parse_gradient_transform(c)?;
+            Ok(Paint::Radial {
+                stops,
+                center,
+                radius,
+                transform,
+            })
+        }
+        PAINT_ANGULAR => {
+            let center = (c.f32()?, c.f32()?);
+            let angle = c.f32()?;
+            let transform = parse_gradient_transform(c)?;
+            Ok(Paint::Angular {
+                stops,
+                center,
+                angle,
+                transform,
+            })
+        }
+        PAINT_DIAMOND => {
+            let center = (c.f32()?, c.f32()?);
+            let radius = (c.f32()?, c.f32()?);
+            let transform = parse_gradient_transform(c)?;
+            Ok(Paint::Diamond {
+                stops,
+                center,
+                radius,
+                transform,
+            })
+        }
         other => Err(DeltaError::UnknownKind(other)),
     }
 }
@@ -1065,6 +1109,7 @@ mod tests {
             b.extend_from_slice(&rgba.to_le_bytes());
         }
         b.extend_from_slice(&angle.to_le_bytes());
+        b.push(0); // hasTransform = 0 (axis-aligned)
         b
     }
 
@@ -1449,6 +1494,7 @@ mod tests {
                     GradientStop { position: 1.0, rgba: 0x0000FFFF },
                 ],
                 angle: 90.0,
+                transform: None,
             }
         );
     }

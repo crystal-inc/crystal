@@ -11,8 +11,18 @@ const assertHex = (s: string): void => { if (!isValidHex(s)) throw new InvalidPa
 
 export interface Solid { type: 'solid'; color: Hex; opacity?: number }
 export interface Stop { color: Hex; position: number }
-export interface LinearGradient { type: 'linear-gradient'; angle: number; stops: Stop[]; opacity?: number }
-export interface RadialGradient { type: 'radial-gradient'; center?: Point; radius?: Point; stops: Stop[]; opacity?: number }
+/**
+ * An optional 2×3 affine gradient transform, row-major
+ * `[m00, m01, m02, m10, m11, m12]`, mapping the node's box space → gradient-unit
+ * space (the SAME convention as glaze's engine `GradientTransform` and Figma's
+ * `gradientTransform`: `u(x, y) = m00·x + m01·y + m02`). Absent = axis-aligned
+ * (identity), so a transform-less gradient is unchanged. Carries rotation AND
+ * shear — the axis-only `angle` cannot express shear, so a bearing transform is
+ * the faithful path and `angle` becomes a derived fallback.
+ */
+export type GradientTransform = [number, number, number, number, number, number];
+export interface LinearGradient { type: 'linear-gradient'; angle: number; stops: Stop[]; opacity?: number; transform?: GradientTransform }
+export interface RadialGradient { type: 'radial-gradient'; center?: Point; radius?: Point; stops: Stop[]; opacity?: number; transform?: GradientTransform }
 export type Paint = Solid | LinearGradient | RadialGradient;
 
 const clampStops = (stops: Stop[]): Stop[] => {
@@ -27,15 +37,17 @@ export function solid(color: Hex, opacity?: number): Solid {
   assertHex(color);
   return opacity === undefined ? { type: 'solid', color } : { type: 'solid', color, opacity };
 }
-export function linearGradient(o: { angle: number; stops: Stop[]; opacity?: number }): LinearGradient {
+export function linearGradient(o: { angle: number; stops: Stop[]; opacity?: number; transform?: GradientTransform }): LinearGradient {
   const g: LinearGradient = { type: 'linear-gradient', angle: o.angle, stops: clampStops(o.stops) };
   if (o.opacity !== undefined) g.opacity = o.opacity;
+  if (o.transform) g.transform = [...o.transform];
   return g;
 }
-export function radialGradient(o: { center?: Point; radius?: Point; stops: Stop[]; opacity?: number }): RadialGradient {
+export function radialGradient(o: { center?: Point; radius?: Point; stops: Stop[]; opacity?: number; transform?: GradientTransform }): RadialGradient {
   const g: RadialGradient = { type: 'radial-gradient', stops: clampStops(o.stops) };
   if (o.center) g.center = o.center;
   if (o.radius) g.radius = o.radius;
   if (o.opacity !== undefined) g.opacity = o.opacity;
+  if (o.transform) g.transform = [...o.transform];
   return g;
 }

@@ -118,6 +118,58 @@ describe('convertFills', () => {
     }
   });
 
+  it('carries the raw 2×3 gradientTransform onto the paint (no down-projection loss)', () => {
+    // A rotation + shear matrix the axis-aligned angle/center/radius can't hold.
+    const m = { m00: 0.8, m01: 0.3, m02: 0.05, m10: -0.2, m11: 0.9, m12: 0.1 };
+    const fills = convertFills([
+      {
+        type: 'GRADIENT_LINEAR',
+        stops: [
+          { color: { r: 1, g: 0, b: 0, a: 1 }, position: 0 },
+          { color: { r: 0, g: 0, b: 1, a: 1 }, position: 1 },
+        ],
+        transform: m,
+      },
+    ] as any);
+
+    expect(fills[0].paint.type).toBe('linear-gradient');
+    if (fills[0].paint.type === 'linear-gradient') {
+      // Row-major [m00, m01, m02, m10, m11, m12] — rides through unchanged.
+      expect(fills[0].paint.transform).toEqual([0.8, 0.3, 0.05, -0.2, 0.9, 0.1]);
+      // Legacy angle is still derived (the non-render convenience).
+      expect(typeof fills[0].paint.angle).toBe('number');
+    }
+  });
+
+  it('carries the transform onto every gradient kind (radial / angular / diamond)', () => {
+    const m = { m00: 1.2, m01: 0.1, m02: -0.1, m10: 0.05, m11: 1.1, m12: -0.2 };
+    const want = [1.2, 0.1, -0.1, 0.05, 1.1, -0.2];
+    for (const type of ['GRADIENT_RADIAL', 'GRADIENT_ANGULAR', 'GRADIENT_DIAMOND'] as const) {
+      const fills = convertFills([
+        { type, stops: [{ color: { r: 1, g: 1, b: 1, a: 1 }, position: 0 }], transform: m },
+      ] as any);
+      const paint = fills[0].paint;
+      if (paint.type !== 'solid' && paint.type !== 'image') {
+        expect(paint.transform).toEqual(want);
+      }
+    }
+  });
+
+  it('leaves transform absent (axis-aligned) when the gradient has no matrix', () => {
+    const fills = convertFills([
+      {
+        type: 'GRADIENT_LINEAR',
+        stops: [{ color: { r: 1, g: 0, b: 0, a: 1 }, position: 0 }],
+        rotation: 30,
+      },
+    ] as any);
+
+    if (fills[0].paint.type === 'linear-gradient') {
+      expect(fills[0].paint.transform).toBeUndefined();
+      expect(fills[0].paint.angle).toBe(30);
+    }
+  });
+
   it('defaults opacity to 1 and visible to true', () => {
     const fills = convertFills([
       { type: 'SOLID', color: { r: 0, g: 0, b: 0, a: 1 } },

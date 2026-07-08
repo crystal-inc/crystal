@@ -24,6 +24,8 @@ export function convertPaintToGlaze(paint: NeutralPaint): GlazePaint {
         type: 'linear-gradient',
         angle: paint.angle,
         stops: paint.stops.map((s) => ({ position: s.position, color: hexToGlazeRGBA(s.color) })),
+        // glaze carries the full 2×3 transform natively — no down-projection.
+        ...(paint.transform ? { transform: [...paint.transform] } : {}),
       };
     case 'radial-gradient':
       return {
@@ -31,6 +33,7 @@ export function convertPaintToGlaze(paint: NeutralPaint): GlazePaint {
         stops: paint.stops.map((s) => ({ position: s.position, color: hexToGlazeRGBA(s.color) })),
         ...(paint.center ? { center: paint.center } : {}),
         ...(paint.radius ? { radius: paint.radius } : {}),
+        ...(paint.transform ? { transform: [...paint.transform] } : {}),
       };
     default: {
       const _never: never = paint;
@@ -53,12 +56,14 @@ export function convertPaintToNeutral(gp: GlazePaint): NeutralPaint {
       return linearGradient({
         angle: gp.angle,
         stops: gp.stops.map((s) => ({ color: glazeRGBAToHex(s.color), position: s.position })),
+        ...(gp.transform ? { transform: [...gp.transform] } : {}),
       });
     case 'radial-gradient':
       return radialGradient({
         stops: gp.stops.map((s) => ({ color: glazeRGBAToHex(s.color), position: s.position })),
         ...(gp.center ? { center: gp.center } : {}),
         ...(gp.radius ? { radius: gp.radius } : {}),
+        ...(gp.transform ? { transform: [...gp.transform] } : {}),
       });
     default: {
       const _never: never = gp;

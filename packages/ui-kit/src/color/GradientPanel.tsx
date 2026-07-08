@@ -1,5 +1,12 @@
 import { useState, useCallback } from 'react';
-import { rgbaToHsva, hsvaToRgba, type GradientPaint, type ColorStop, type HSVA } from '@repo/paint';
+import {
+  rgbaToHsva,
+  hsvaToRgba,
+  type GradientPaint,
+  type GradientTransform,
+  type ColorStop,
+  type HSVA,
+} from '@repo/paint';
 import { GradientStopBar } from './GradientStopBar';
 import { SaturationBrightnessArea } from './SaturationBrightnessArea';
 import { HueSlider } from './HueSlider';
@@ -14,6 +21,31 @@ const GRADIENT_TYPES: { value: GradientType; label: string }[] = [
   { value: 'angular-gradient', label: 'Angular' },
   { value: 'diamond-gradient', label: 'Diamond' },
 ];
+
+/**
+ * A rotation (degrees, about the normalized box centre) → the 2×3 gradient
+ * `transform` — the minimum-viable authoring of P4's affine on EVERY gradient
+ * kind (radial / angular / diamond have no `angle` field, so this is their only
+ * rotate control; for linear it composes on top of the axis). `T = translate(c)
+ * · R(deg) · translate(-c)` with `c = (0.5, 0.5)`. `0°` maps back to `undefined`
+ * (axis-aligned), keeping a non-rotated gradient's model clean. Full on-canvas
+ * handles that also express shear/scale are the richer follow-up.
+ */
+export function rotationToGradientTransform(deg: number): GradientTransform | undefined {
+  const norm = ((deg % 360) + 360) % 360;
+  if (norm === 0) return undefined;
+  const rad = (norm * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return [cos, -sin, 0.5 - 0.5 * (cos - sin), sin, cos, 0.5 - 0.5 * (sin + cos)];
+}
+
+/** Read the rotation (degrees, 0–359) back from a transform's linear part. */
+export function rotationFromGradientTransform(transform: GradientTransform | undefined): number {
+  if (!transform) return 0;
+  const deg = (Math.atan2(transform[3], transform[0]) * 180) / Math.PI;
+  return Math.round(((deg % 360) + 360) % 360);
+}
 
 interface GradientPanelProps {
   paint: GradientPaint;
@@ -61,6 +93,19 @@ export function GradientPanel({ paint, onChange }: GradientPanelProps) {
     [paint, onChange],
   );
 
+  const handleRotateChange = useCallback(
+    (deg: number) => {
+      const transform = rotationToGradientTransform(deg);
+      // Replace the whole paint (transform present, or omitted when 0 → axis-
+      // aligned); the fill/stroke update path persists the paint as one field.
+      const next = { ...paint } as GradientPaint;
+      if (transform) next.transform = transform;
+      else delete next.transform;
+      onChange(next);
+    },
+    [paint, onChange],
+  );
+
   return (
     <div className="flex flex-col gap-2">
       <div className="flex gap-1">
@@ -87,6 +132,21 @@ export function GradientPanel({ paint, onChange }: GradientPanelProps) {
           />
         </div>
       )}
+
+      {/* Rotation → the 2×3 `transform` (P4). Available on every gradient kind —
+          for radial/angular/diamond it's the only rotate control. Wrapped in a
+          <label> so the input has an accessible name (no test-only props). */}
+      <label className="flex items-center gap-2">
+        <span className="text-[10px] text-foreground-muted">Rotate</span>
+        <input
+          type="number"
+          className="bg-surface-secondary text-foreground text-xs font-mono px-1.5 py-0.5 rounded w-16"
+          value={rotationFromGradientTransform(paint.transform)}
+          onChange={(e) => handleRotateChange(Number(e.target.value))}
+          min={0}
+          max={360}
+        />
+      </label>
 
       <SaturationBrightnessArea hsva={stopHsva} onChange={handleStopColorChange} />
       <HueSlider hsva={stopHsva} onChange={handleStopColorChange} />

@@ -2,7 +2,7 @@
 import type { Paint as NeutralPaint } from '../../paint';
 import { Unavailable } from '../../errors';
 import { hexToFigmaRGB } from './color';
-import { angleToGradientTransform } from './gradientTransform';
+import { angleToGradientTransform, flatToFigmaTransform } from './gradientTransform';
 
 /**
  * Convert a neutral {@link NeutralPaint} into a Figma `Paint` (the ambient global
@@ -28,7 +28,11 @@ export function convertPaintToFigma(paint: NeutralPaint): Paint {
           const c = hexToFigmaRGB(s.color);
           return { position: s.position, color: { r: c.color.r, g: c.color.g, b: c.color.b, a: c.opacity } };
         }),
-        gradientTransform: angleToGradientTransform(paint.angle),
+        // A bearing transform (rotation/shear) maps 1:1 to Figma's gradientTransform
+        // (same box→unit convention); axis-aligned gradients fall back to the angle.
+        gradientTransform: paint.transform
+          ? flatToFigmaTransform(paint.transform)
+          : angleToGradientTransform(paint.angle),
         opacity: paint.opacity ?? 1,
       };
     }

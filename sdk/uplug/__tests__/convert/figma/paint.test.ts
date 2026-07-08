@@ -51,6 +51,21 @@ describe('convertPaintToFigma', () => {
       expect(p.gradientTransform).toBeDefined();
       expect(p.opacity).toBe(1);
     });
+
+    it('reshapes a bearing 2×3 transform 1:1 to gradientTransform (not the angle path)', () => {
+      const p = convertPaintToFigma(
+        linearGradient({
+          angle: 0, // ignored — the explicit transform wins
+          stops: [{ color: '#000000', position: 0 }, { color: '#ffffff', position: 1 }],
+          transform: [0.8, 0.2, 0.05, -0.15, 0.9, 0.1],
+        }),
+      );
+      if (p.type !== 'GRADIENT_LINEAR') throw new Error('expected GRADIENT_LINEAR');
+      expect(p.gradientTransform).toEqual([
+        [0.8, 0.2, 0.05],
+        [-0.15, 0.9, 0.1],
+      ]);
+    });
   });
 
   describe('radial-gradient', () => {

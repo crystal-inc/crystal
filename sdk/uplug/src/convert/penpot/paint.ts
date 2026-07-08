@@ -2,7 +2,7 @@ import type { Fill, Gradient } from '@penpot/plugin-types';
 import type { Paint as NeutralPaint, Stop as NeutralStop } from '../../paint';
 import { Unavailable } from '../../errors';
 import { neutralHexToPenpot } from './color';
-import { angleToPenpotPoints } from './gradient';
+import { angleToPenpotPoints, gradientTransformToPenpotPoints } from './gradient';
 
 /** One Penpot gradient stop — the element type of {@link Gradient.stops}. */
 export type PenpotStop = Gradient['stops'][number];
@@ -36,10 +36,15 @@ export function convertPaintToPenpot(paint: NeutralPaint): Fill {
       return { fillColor, fillOpacity: fillOpacity * (paint.opacity ?? 1) };
     }
     case 'linear-gradient': {
+      // A bearing transform maps to Penpot handles via the matrix axis (shear is
+      // dropped — see gradientTransformToPenpotPoints); axis-aligned uses the angle.
+      const points = paint.transform
+        ? gradientTransformToPenpotPoints(paint.transform)
+        : angleToPenpotPoints(paint.angle);
       return {
         fillColorGradient: {
           type: 'linear',
-          ...angleToPenpotPoints(paint.angle),
+          ...points,
           width: 1,
           stops: paint.stops.map(neutralStopToPenpot),
         },
