@@ -8,7 +8,7 @@ use render_core::delta::generated_layout_v2::{
     KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
     OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, UPSERT_CORE_SIZE,
 };
-use render_core::native_api::{BuiltTarget, HostConfig, OffscreenTarget, RenderHost};
+use render_core::native_api::{BuiltTarget, HostConfig, HostDead, OffscreenTarget, RenderHost};
 use render_core::platform::metal;
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
 
@@ -168,4 +168,135 @@ fn spawn_failure_reports_error() {
         },
     );
     assert!(err.is_err());
+}
+
+// ──────────────────── TASK 7: export-parity + error semantics ────────────────
+//
+// The native analog of `tests/wasm_exports_consistency.rs`: call EVERY export
+// twin once against a live host and assert it doesn't wedge the thread, plus the
+// wasm error-code contract for `apply_deltas` and the dead-host `HostDead` path.
+
+#[test]
+fn host_export_parity_smoke() {
+    let Some(mut host) = spawn_offscreen_host() else {
+        eprintln!("host_export_parity_smoke: no Metal device; skipping");
+        return;
+    };
+
+    // Apply a scene so the read-backs below drive a real render-until-Full.
+    assert_eq!(host.apply_deltas(tiny_scene_delta()).unwrap(), 0);
+
+    // ── every void setter, once ──────────────────────────────────────────────
+    host.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0)
+        .unwrap();
+    host.set_background(0xF6F7F8, 0xE0E0E0, 1).unwrap();
+    host.set_chrome(Vec::new()).unwrap(); // empty buf clears chrome
+    host.set_fast_mode(true).unwrap();
+    host.clear_fast_mode().unwrap();
+    host.set_debug_tiles(true).unwrap();
+    host.set_debug_tiles(false).unwrap();
+    host.set_phantom_check(true).unwrap();
+    host.set_phantom_check(false).unwrap();
+    host.set_modifier(1, 5.0, 5.0).unwrap();
+    host.set_modifier_box(1, 0.0, 0.0, 40.0, 40.0, 0.0).unwrap();
+    host.set_modifier_corner(1, [2.0, 2.0, 2.0, 2.0]).unwrap();
+    host.clean_modifiers().unwrap();
+
+    // ── font channel: garbage TTF bytes are TOLERATED (the decode fails and is
+    // dropped — never a panic), mirroring the wasm path. The host must stay live. ─
+    host.register_font(7, vec![0xAB; 32], 400, 0, 0).unwrap();
+    assert!(host.is_alive(), "a bad-font register must not kill the host");
+
+    // ── asset channel ────────────────────────────────────────────────────────
+    host.register_asset(1, vec![0x89, 0x50, 0x4E, 0x47]).unwrap(); // PNG-ish stub
+    host.unregister_asset(1).unwrap();
+    // 2×2 opaque-white RGBA raster (w*h*4 = 16 bytes).
+    host.register_asset_rgba(2, vec![0xFF; 16], 2, 2).unwrap();
+
+    // ── resize the on-screen surface (offscreen rebuild) → 0 ok ───────────────
+    assert_eq!(host.resize_surface(300, 300).unwrap(), 0);
+
+    // ── telemetry read-backs ─────────────────────────────────────────────────
+    let _layers = host.saved_layer_count().unwrap(); // any value; just exercises it
+    let metrics = host.read_frame_metrics().unwrap();
+    assert_eq!(metrics.len(), 308, "frame-metrics buffer is the fixed 308-byte wire");
+
+    // ── text read-backs on a MISSING id → documented wasm miss conventions ────
+    let missing = 999u32;
+    assert_eq!(host.caret_rect_for(missing, 0).unwrap(), [0.0, 0.0, 0.0]);
+    assert_eq!(host.text_extents(missing).unwrap(), [0.0, 0.0]);
+    assert_eq!(host.pm_pos_at_point(missing, 1.0, 1.0).unwrap(), 0);
+    assert!(host.text_layout_snapshot(missing).unwrap().is_empty());
+    // A live-host `selection_rects_for` miss returns the 4-byte count-0 list
+    // (`[0,0,0,0]`), the same shape a hit produces (a length-prefixed rect list) —
+    // NOT an empty Vec. (The empty-Vec miss is the wasm None-STATE path, which a
+    // live host never hits.)
+    assert_eq!(
+        host.selection_rects_for(missing, 0, 1).unwrap(),
+        0u32.to_le_bytes().to_vec(),
+        "selection miss = count-0 list",
+    );
+
+    // ── measure_label: the bundled Inter typeface is built into every
+    // RenderState (FontStore::with_bundled), so a real single-line width comes
+    // back > 0.0 (the container-label collision-avoidance read-back). ──────────
+    let w = host.measure_label("Hi", 12.0).unwrap();
+    assert!(w > 0.0, "bundled Inter measures a non-zero label width, got {w}");
+
+    host.shutdown();
+}
+
+#[test]
+fn apply_deltas_error_codes_match_wasm_contract() {
+    let Some(mut host) = spawn_offscreen_host() else {
+        eprintln!("apply_deltas_error_codes_match_wasm_contract: no Metal device; skipping");
+        return;
+    };
+
+    // ADAPTATION vs brief: the brief asserts `vec![0xDE, 0xAD]` → -1 "bad magic",
+    // but `apply_delta_v2` checks `buf.len() < HEADER_SIZE` (12) BEFORE the magic,
+    // so a 2-byte buffer is TRUNCATED (-5), not MAGIC (-1). We pin both:
+    //   * a too-short buffer → -5 (Truncated), documenting the length-first order.
+    assert_eq!(host.apply_deltas(vec![0xDE, 0xAD]).unwrap(), -5, "too short → Truncated");
+
+    //   * a full-length buffer with a corrupted magic byte → -1 (Magic).
+    let mut bad_magic = tiny_scene_delta();
+    bad_magic[0] ^= 0xFF; // break the 4-byte magic while keeping the length valid
+    assert_eq!(host.apply_deltas(bad_magic).unwrap(), -1, "bad magic");
+
+    // Version error: corrupt the version field (u16 LE at header offset 4) → -2.
+    let mut bad_version = tiny_scene_delta();
+    bad_version[4] = 0xFF; // version becomes 255 ≠ DELTA_V2_VERSION (2)
+    assert_eq!(host.apply_deltas(bad_version).unwrap(), -2, "foreign version");
+
+    // A null/empty buffer is a benign no-op (0), same as the wasm boundary.
+    assert_eq!(host.apply_deltas(Vec::new()).unwrap(), 0, "empty buffer no-ops");
+
+    // After the errors, a BULK buffer must RECOVER the pool cleanly.
+    assert_eq!(host.apply_deltas(tiny_scene_delta()).unwrap(), 0, "BULK recovery");
+
+    host.shutdown();
+}
+
+#[test]
+fn dead_host_returns_host_dead() {
+    let Some(mut host) = spawn_offscreen_host() else {
+        eprintln!("dead_host_returns_host_dead: no Metal device; skipping");
+        return;
+    };
+    assert!(host.is_alive());
+
+    // `shutdown(&mut self)` is idempotent (Task 7 API resolution) and does NOT
+    // consume the handle, so post-shutdown calls can be asserted `HostDead`.
+    host.shutdown();
+    assert!(!host.is_alive());
+
+    // Both a fire-and-forget and a request-reply export return HostDead now.
+    assert_eq!(host.set_fast_mode(true), Err(HostDead));
+    assert_eq!(host.apply_deltas(Vec::new()), Err(HostDead));
+    assert_eq!(host.sample_pixels(0, 0, 1, 1), Err(HostDead));
+
+    // A second shutdown is a harmless no-op.
+    host.shutdown();
+    assert!(!host.is_alive());
 }

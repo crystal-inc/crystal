@@ -494,11 +494,21 @@ fn handle(
 ) -> bool {
     match msg {
         Msg::ApplyDeltas { buf, reply } => {
+            // Mirror the wasm boundary: a null/empty buffer is a benign no-op (0),
+            // never reaching the delta parser (so it can't produce a `DeltaError`).
+            if buf.is_empty() {
+                let _ = reply.send(0);
+                return false;
+            }
             let code = state.apply_deltas(&buf);
             let _ = reply.send(code);
             true
         }
         Msg::RegisterAsset { id, bytes } => {
+            // Wasm skips an empty range (`len == 0` → early return). No-op here too.
+            if bytes.is_empty() {
+                return false;
+            }
             state.register_asset(id, bytes);
             true
         }
@@ -508,6 +518,9 @@ fn handle(
             width,
             height,
         } => {
+            if rgba.is_empty() {
+                return false;
+            }
             state.register_asset_rgba(id, rgba, width, height);
             true
         }
@@ -522,6 +535,9 @@ fn handle(
             style,
             flags,
         } => {
+            if bytes.is_empty() {
+                return false;
+            }
             state.register_font(id, &bytes, weight, style, flags);
             true
         }
