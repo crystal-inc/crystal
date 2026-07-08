@@ -5,6 +5,7 @@ import { type CornerRadius, type NodeId, type NodeKind } from '../../../ir/opera
 import type { ComponentPropertyValue, Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
 import type { StagedAll } from '../../universal/recorder';
 import { figmaConverter } from '../../../convert/figma';
+import { figmaConstraintToNeutral, neutralConstraintToFigma } from '../../../convert/figma';
 import { makeStrictProxy } from '../unimplemented';
 
 /** neutral node kind → the figma `SceneNode['type']` string a plugin reads back. */
@@ -55,6 +56,15 @@ export interface FigmaNode {
   set locked(v: boolean);
   get cornerRadius(): CornerRadius;
   set cornerRadius(v: CornerRadius);
+  /**
+   * figma `node.constraints` — the child's `{ horizontal, vertical }` pin/scale
+   * relative to its containing frame. Read/write are figma's own enum
+   * (`MIN|CENTER|MAX|STRETCH|SCALE`); the façade maps to/from the neutral value on
+   * the staged handle. The getter is a BOUNDED read (the staged buffer — the
+   * default `MIN/MIN` for an existing node not written this run).
+   */
+  get constraints(): Constraints;
+  set constraints(v: Constraints);
   get fills(): readonly NeutralPaint[];
   set fills(paints: readonly Paint[]);
   resize(w: number, h: number): void;
@@ -141,6 +151,18 @@ export function figmaNodeProxy(staged: StagedAll, kind?: NodeKind, richCtx?: Fig
     },
     set cornerRadius(v: CornerRadius) {
       staged.cornerRadius = v;
+    },
+    get constraints(): Constraints {
+      return {
+        horizontal: neutralConstraintToFigma(staged.constraints.horizontal),
+        vertical: neutralConstraintToFigma(staged.constraints.vertical),
+      };
+    },
+    set constraints(v: Constraints) {
+      staged.constraints = {
+        horizontal: figmaConstraintToNeutral(v.horizontal),
+        vertical: figmaConstraintToNeutral(v.vertical),
+      };
     },
     get fills(): readonly NeutralPaint[] {
       return richCtx ? richCtx.rich.fills : staged.fills;

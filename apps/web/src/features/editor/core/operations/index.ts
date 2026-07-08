@@ -33,6 +33,7 @@ import { convertNodeType } from './convertNodeType';
 import { removeNode } from './removeNode';
 import { reorderChildren } from './reorderChildren';
 import { updateComponent } from './updateComponent';
+import { setConstraints } from './setConstraints';
 import { insertCollectionItem, updateCollectionItem, removeCollectionItem } from './collectionItems';
 import { duplicateNodes } from './duplicateNodes';
 import { moveSelection } from './moveSelection';
@@ -138,6 +139,7 @@ export {
   removeNode,
   reorderChildren,
   updateComponent,
+  setConstraints,
   insertCollectionItem,
   updateCollectionItem,
   removeCollectionItem,

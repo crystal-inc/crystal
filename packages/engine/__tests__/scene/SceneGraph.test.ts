@@ -343,6 +343,40 @@ describe('SceneGraph MVP', () => {
       expect(graph.getNode('a')?.components.cornerRadius).toBeUndefined();
     });
 
+    it('constraints — addNode carries it, updateComponent patches, removeComponent clears', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('a'),
+        components: {
+          ...makeRect('a').components,
+          constraints: { horizontal: 'stretch', vertical: 'scale' },
+        },
+      });
+      expect(graph.getNode('a')?.components.constraints).toEqual({ horizontal: 'stretch', vertical: 'scale' });
+
+      graph.updateComponent('a', 'constraints', { horizontal: 'center', vertical: 'max' });
+      expect(graph.getNode('a')?.components.constraints).toEqual({ horizontal: 'center', vertical: 'max' });
+
+      graph.removeComponent('a', 'constraints');
+      expect(graph.getNode('a')?.components.constraints).toBeUndefined();
+    });
+
+    it('constraints — structural sharing: an unrelated edit keeps the same reference', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('a'),
+        components: {
+          ...makeRect('a').components,
+          constraints: { horizontal: 'max', vertical: 'min' },
+        },
+      });
+      const first = graph.getNode('a')!;
+      graph.updateComponent('a', 'transform', { x: 42 });
+      const second = graph.getNode('a')!;
+      expect(Object.is(first, second)).toBe(false);
+      expect(Object.is(first.components.constraints, second.components.constraints)).toBe(true);
+    });
+
     it('text doc is stored as Y.XmlFragment under the hood', () => {
       const { graph, ydoc } = freshGraph();
       // Seed a Y.XmlFragment with a known paragraph so we can assert the

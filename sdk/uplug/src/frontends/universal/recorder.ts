@@ -1,4 +1,5 @@
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type Operation, nodeId } from '../../ir/operation';
+import type { Constraints } from '../../constraints';
 import { componentPropertyOp, routeSetOp } from '../../ir/route';
 import type { Paint } from '../../paint';
 import type { Stroke } from '../../stroke';
@@ -35,6 +36,13 @@ interface StagedBase {
   opacity: number;
   visible: boolean;
   locked: boolean;
+  /**
+   * Per-axis pin/scale behaviour. Present on every kind (constraints are a
+   * child-of-frame property on all scene nodes in both hosts). Seeded to the
+   * neutral default `{ horizontal: 'min', vertical: 'min' }`; the façade reads /
+   * writes it through its host-shaped get/set.
+   */
+  constraints: Constraints;
   /**
    * Stage a `set-component-property` op for one component/variant property on this
    * node (`defId` = the property's stable host key). NOT a settable field (it has
@@ -85,6 +93,7 @@ const seedFromResolved = (resolved: Record<string, unknown>): Buffer => ({
   fills: [],
   strokes: [],
   cornerRadius: 0,
+  constraints: { horizontal: 'min', vertical: 'min' },
   ...resolved,
 });
 
@@ -105,6 +114,7 @@ export function createRecorder(
       fills: [],
       strokes: [],
       cornerRadius: 0,
+      constraints: { horizontal: 'min', vertical: 'min' },
       x: s.x,
       y: s.y,
       width: s.width,

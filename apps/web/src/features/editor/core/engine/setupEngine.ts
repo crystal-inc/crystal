@@ -27,6 +27,7 @@ import {
   InstanceRenderer,
   ComponentSetResizer,
   AutoLayoutSystem,
+  ConstraintsSystem,
   TextAutoResizeSystem,
   SpatialIndexSystem,
   LodSystem,
@@ -59,6 +60,10 @@ export function createEngine(): CanvasEngine {
   engine.systems.register(new ViewportManager());
   engine.systems.register(new CursorManager());
   engine.systems.register(new AutoLayoutSystem());
+  // ConstraintsSystem AFTER AutoLayoutSystem: a constraints frame nested in an
+  // auto-layout frame is moved/sized by auto-layout first, then this system sees
+  // the size delta and cascades pin/scale to its (non-auto-layout) grandchildren.
+  engine.systems.register(new ConstraintsSystem());
   engine.systems.register(new TextAutoResizeSystem());
   engine.systems.register(new ComponentSetResizer());
 
@@ -131,6 +136,10 @@ export function createRenderCoreEngine(
   engine.systems.register(new ViewportManager(engine.viewportSink));
   engine.systems.register(new CursorManager());
   engine.systems.register(new AutoLayoutSystem());
+  // ConstraintsSystem AFTER AutoLayoutSystem: a constraints frame nested in an
+  // auto-layout frame is moved/sized by auto-layout first, then this system sees
+  // the size delta and cascades pin/scale to its (non-auto-layout) grandchildren.
+  engine.systems.register(new ConstraintsSystem());
   engine.systems.register(new TextAutoResizeSystem());
   engine.systems.register(new ComponentSetResizer());
   // SnapGuideStore: the backend-neutral 'snap' plugin. Under PixiJS the SnapRenderer

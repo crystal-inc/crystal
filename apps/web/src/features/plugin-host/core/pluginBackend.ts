@@ -7,6 +7,7 @@ import type {
   UpdateComponentInput,
   InsertCollectionItemInput,
   RemoveNodeInput,
+  SetInstancePropertyInput,
 } from '@repo/workspace/operations';
 import { nodeId, type NodeId, type NodeKind, type NodeSnapshot, type Operation } from '@uplug/sdk';
 import {
@@ -143,6 +144,12 @@ function createGlazeSurface(
       }),
     updateComponent: (input) => getActions().updateComponent(input as UpdateComponentInput),
     insertCollectionItem: (input) => getActions().insertCollectionItem(input as InsertCollectionItemInput),
+    setInstanceProperty: (input) =>
+      getActions().setInstanceProperty({
+        instanceId: input.nodeId,
+        defId: input.defId,
+        value: input.value,
+      } as SetInstancePropertyInput),
     removeNode: (input) => getActions().removeNode(input as unknown as RemoveNodeInput),
 
     // SYNC reads — used only by the commit's external-ref pre-hydration; the rich

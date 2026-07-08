@@ -31,6 +31,7 @@ import {
   VALUE_SOURCES,
   CHILDREN_CLIP,
   CHILDREN_LAYOUT,
+  CONSTRAINTS,
   LAYOUT_CHILD,
   COMPONENT_IS_COMPONENT,
   COMPONENT_PROPERTIES,
@@ -838,6 +839,9 @@ export class SceneGraph {
     if (node.components.layoutChild) {
       yNode.set(LAYOUT_CHILD, deepClone(node.components.layoutChild));
     }
+    if (node.components.constraints) {
+      yNode.set(CONSTRAINTS, deepClone(node.components.constraints));
+    }
     if (node.components.image) writeImage(yNode, node.components.image);
     if (node.components.points) yNode.set(POINTS, deepClone(node.components.points.points));
     if (node.components.arrowheads) writeArrowheads(yNode, node.components.arrowheads);
@@ -1264,6 +1268,12 @@ function writeComponentPartial<K extends keyof NodeComponents>(
       yNode.set(LAYOUT_CHILD, deepClone(partial));
       return;
     }
+    case 'constraints': {
+      // Whole-blob replace (like `layoutChild`) — the two-axis constraint bag is
+      // edited as a unit; callers merge onto the current value before writing.
+      yNode.set(CONSTRAINTS, deepClone(partial));
+      return;
+    }
     case 'text': {
       writeTextPartial(yNode, partial as Partial<TextComponent>);
       return;
@@ -1400,6 +1410,7 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
     case 'cornerSmoothing':     yNode.delete(CORNER_SMOOTHING); return;
     case 'children':            yNode.delete(CHILDREN_CLIP); yNode.delete(CHILDREN_LAYOUT); return;
     case 'layoutChild':         yNode.delete(LAYOUT_CHILD); return;
+    case 'constraints':         yNode.delete(CONSTRAINTS); return;
     case 'text':
       yNode.delete(TEXT_AUTO_RESIZE);
       yNode.delete(TEXT_VERTICAL_ALIGN);

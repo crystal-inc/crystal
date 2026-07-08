@@ -4,6 +4,7 @@ import type { CornerRadius, NodeId, NodeKind, NodeSnapshot } from '../ir/operati
 import type { RichNodeSnapshot } from '../ir/read';
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
+import type { Constraints } from '../constraints';
 
 /**
  * The ENTIRE host-specific backend surface. The shared engine (`engine.ts`) owns
@@ -27,6 +28,14 @@ export interface HostAdapter<Handle> {
   setStrokes(handle: Handle, strokes: Stroke[]): void;
   setCorner(handle: Handle, value: CornerRadius): void;
   /**
+   * Set BOTH constraint axes on a handle (the neutral `{ horizontal, vertical }`).
+   * figma → `node.constraints = { horizontal, vertical }` (neutral→figma enum);
+   * penpot → `shape.constraintsHorizontal`/`constraintsVertical` (neutral→penpot
+   * enums); glaze → buffers the `constraints` component. The 5-value model is
+   * identical across hosts, so this never degrades.
+   */
+  setConstraints(handle: Handle, value: Constraints): void;
+  /**
    * Set ONE component/variant property on an instance handle (`defId` = the
    * property's stable host key). figma → `instance.setProperties({ [defId]: value })`;
    * glaze → buffers a `componentProperties.values[defId]` write; penpot → throws
@@ -41,6 +50,8 @@ export interface HostAdapter<Handle> {
   assertFills(paints: Paint[]): void;
   assertStrokes(strokes: Stroke[]): void;
   assertCorner(value: CornerRadius): void;
+  /** Mirror {@link setConstraints} — throw EXACTLY what its mutator would (nothing today: always mappable). */
+  assertConstraints(value: Constraints): void;
   /** Mirror {@link setComponentProperty} — throw EXACTLY what its mutator would. */
   assertComponentProperty(defId: string, value: string | boolean): void;
 

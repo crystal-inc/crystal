@@ -57,6 +57,19 @@ export interface ChildrenComponent {
   layout?: LayoutConfig | null;
 }
 
+/**
+ * Per-axis pin/scale behaviour for a child when its (non-auto-layout) parent
+ * frame resizes — the classic design-tool constraints model. Glaze-neutral
+ * superset that BOTH Figma (`MIN|CENTER|MAX|STRETCH|SCALE`) and Penpot
+ * (`left/right/leftright/center/scale`) map to losslessly.
+ */
+export type ConstraintValue = 'min' | 'max' | 'center' | 'stretch' | 'scale';
+
+export interface ConstraintsComponent {
+  horizontal: ConstraintValue;
+  vertical: ConstraintValue;
+}
+
 export interface TextComponent {
   // Container-level — applies to the whole bounding box, never per-range.
   //
@@ -266,6 +279,7 @@ export interface NodeComponents {
   // ── Layout ────────────────────────────
   children?: ChildrenComponent;
   layoutChild?: LayoutChildConfig;
+  constraints?: ConstraintsComponent;
 
   // ── Content ───────────────────────────
   text?: TextComponent;

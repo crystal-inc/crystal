@@ -24,6 +24,7 @@ export { InvalidConfigFieldError } from './ir/route';
 // --- Paint / stroke value types ---
 export * from './paint';
 export * from './stroke';
+export * from './constraints';
 
 // --- Convert (host paint/stroke conversion contract) ---
 export type { HostConverter } from './convert/HostConverter';

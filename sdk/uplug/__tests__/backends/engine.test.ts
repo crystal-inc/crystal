@@ -41,6 +41,9 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
     setCorner: (h, value) => {
       h.cornerRadius = value;
     },
+    setConstraints: (h, value) => {
+      h.constraints = value;
+    },
     setComponentProperty: (h, defId, value) => {
       const props = (h.componentProperties as Record<string, unknown> | undefined) ?? {};
       props[defId] = value;
@@ -57,6 +60,7 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
     },
     assertStrokes: () => {},
     assertCorner: () => {},
+    assertConstraints: () => {},
     assertComponentProperty: () => {},
     resolveExisting: async () => null,
     hydrate: async () => new Map(),

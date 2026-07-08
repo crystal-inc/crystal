@@ -143,6 +143,11 @@ export function cloneNode(node: BaseNode): BaseNode {
     // Was previously omitted, so duplicating a fill child dropped its sizing.
     components.layoutChild = { ...c.layoutChild };
   }
+  if (c.constraints) {
+    // Flat two-axis constraint bag ({ horizontal, vertical }) — shallow copy is a
+    // full clone; a duplicated child keeps its pin/scale behaviour.
+    components.constraints = { ...c.constraints };
+  }
 
   return {
     id: node.id,

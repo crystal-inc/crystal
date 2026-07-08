@@ -2,9 +2,14 @@ import type { Penpot, Shape } from '@penpot/plugin-types';
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeId } from '../../ir/operation';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Stroke } from '../../stroke';
+import type { Constraints } from '../../constraints';
 import { Unavailable } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
 import { penpotConverter } from '../../convert/penpot';
+import {
+  neutralConstraintToPenpotHorizontal,
+  neutralConstraintToPenpotVertical,
+} from '../../convert/penpot';
 import type { HostAdapter } from '../HostAdapter';
 
 /**
@@ -211,6 +216,11 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
     setCorner: (handle, value) => {
       applyCorner(handle, value);
     },
+    setConstraints: (handle, value) => {
+      // `constraintsHorizontal`/`constraintsVertical` live on penpot's `ShapeBase`.
+      handle.constraintsHorizontal = neutralConstraintToPenpotHorizontal(value.horizontal);
+      handle.constraintsVertical = neutralConstraintToPenpotVertical(value.vertical);
+    },
     setComponentProperty: (_handle, defId, _value) => {
       // Honest degrade: penpot's plugin API has NO per-instance component/variant
       // property setter — its variant surface is library-granularity + position-keyed
@@ -240,6 +250,9 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
     assertStrokes: assertStrokesEmpty,
     assertCorner: (_value) => {
       // corner is always mappable on penpot (uniform borderRadius + per-corner) — no degrade.
+    },
+    assertConstraints: (_value: Constraints) => {
+      // penpot's per-axis constraints are the neutral 5-value model 1:1 — always mappable.
     },
     assertComponentProperty: (defId, _value) => {
       // Mirror setComponentProperty: penpot has no per-instance setter → the whole

@@ -1,6 +1,7 @@
 import { type CornerRadius, type NodeId, type Operation } from './operation';
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
+import type { Constraints } from '../constraints';
 import { descriptorForConfigField } from '../capabilities/descriptor';
 
 /** Thrown when a create-config / staged field can't be mapped to an operation — never silent. */
@@ -36,6 +37,8 @@ export function routeSetOp(field: string, ref: NodeId, value: unknown): Operatio
       return { kind: 'set-strokes', ref, value: value as Stroke[] };
     case 'set-corner':
       return { kind: 'set-corner', ref, value: value as CornerRadius };
+    case 'set-constraints':
+      return { kind: 'set-constraints', ref, value: value as Constraints };
     case 'set-scalar':
       return { kind: 'set-scalar', ref, prop: field, value: value as number | string | boolean };
     default:

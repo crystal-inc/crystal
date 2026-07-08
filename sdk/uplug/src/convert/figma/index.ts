@@ -6,6 +6,8 @@ import { convertPaintToFigma } from './paint';
 import { figmaRGBToHex } from './color';
 import { gradientTransformToAngle } from './gradientTransform';
 
+export { figmaConstraintToNeutral, neutralConstraintToFigma } from './constraints';
+
 /**
  * The Figma {@link HostConverter} — TOTAL + BIDIRECTIONAL.
  *

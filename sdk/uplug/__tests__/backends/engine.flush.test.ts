@@ -25,6 +25,7 @@ type Buffer = {
   fills: Paint[];
   strokes?: Stroke[];
   cornerRadius?: CornerRadius;
+  constraints?: { horizontal: string; vertical: string };
   componentProperties?: Record<string, string | boolean>;
   removed?: boolean;
 };
@@ -51,6 +52,9 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
     setCorner: (h, value) => {
       h.cornerRadius = value;
     },
+    setConstraints: (h, value) => {
+      h.constraints = value;
+    },
     setComponentProperty: (h, defId, value) => {
       (h.componentProperties ??= {})[defId] = value;
     },
@@ -64,6 +68,7 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
     },
     assertStrokes: () => {},
     assertCorner: () => {},
+    assertConstraints: () => {},
     assertComponentProperty: () => {},
     resolveExisting: async () => null,
     hydrate: async () => new Map(),
