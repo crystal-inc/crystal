@@ -1,6 +1,7 @@
 mod layer;
 mod render;
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
@@ -10,6 +11,50 @@ struct SpikeState {
     shared: Arc<render::RenderShared>,
     /// Only ever touched inside run_on_main_thread closures.
     main_layer: Mutex<Option<render::SendLayer>>,
+}
+
+/// G4 — binary delta channel: raw request body in, 1-byte ack out.
+#[tauri::command]
+fn apply_deltas(
+    state: tauri::State<'_, SpikeState>,
+    request: tauri::ipc::Request<'_>,
+) -> tauri::ipc::Response {
+    let len = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes.len(),
+        _ => 0,
+    };
+    debug_assert!(len > 0, "expected a raw binary body");
+    state.shared.delta_count.fetch_add(1, Ordering::Relaxed);
+    tauri::ipc::Response::new(vec![1u8])
+}
+
+/// G1 — pointer echo: stores X for the mover, returns it (JS measures RTT).
+#[tauri::command]
+fn set_pointer(state: tauri::State<'_, SpikeState>, x: f64) -> f64 {
+    state.shared.cursor_x_bits.store((x as f32).to_bits(), Ordering::Relaxed);
+    x
+}
+
+/// Canvas geometry from the webview's ResizeObserver (Task 5 wires the layer update).
+#[tauri::command]
+fn set_canvas_rect(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, SpikeState>,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    dpr: f64,
+) {
+    *state.shared.drawable_size.lock().unwrap() = (w * dpr, h * dpr);
+    let _ = (app, x, y); // layer frame update lands in Task 5
+}
+
+/// Spike-harness only: surface a JS-computed result line on the dev-process
+/// stdout so headless runs can capture gate numbers.
+#[tauri::command]
+fn log_result(line: String) {
+    println!("[harness] {line}");
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -31,6 +76,12 @@ pub fn run() {
             std::thread::spawn(move || render::render_thread_main(render_layer, thread_shared));
             Ok(())
         })
+        .invoke_handler(tauri::generate_handler![
+            apply_deltas,
+            set_pointer,
+            set_canvas_rect,
+            log_result
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
