@@ -87,6 +87,7 @@ const STRICT: SectionType[] = [
   'arrowheads',
   'image',
   'autoLayout',
+  'export',
 ];
 
 export function getMultiSelectionSections(
