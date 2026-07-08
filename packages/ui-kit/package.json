@@ -26,6 +26,8 @@
     "./inputs/parseCssShorthand": "./src/inputs/parseCssShorthand.ts",
     "./inputs/SegmentedControl": "./src/inputs/SegmentedControl.tsx",
     "./layout/PropertyGrid": "./src/layout/PropertyGrid.tsx",
+    "./feedback/notify": "./src/feedback/notify.ts",
+    "./feedback/Toaster": "./src/feedback/Toaster.tsx",
     "./list/drag": "./src/list/drag/index.ts",
     "./color": "./src/color/index.ts",
     "./overlays": "./src/overlays/index.ts",
@@ -58,6 +60,7 @@
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
     "clsx": "^2.1.1",
+    "framer-motion": "^12.42.0",
     "lucide-react": "catalog:",
     "react": "catalog:react-19",
     "react-dom": "catalog:react-19"

@@ -1,4 +1,5 @@
 import type { WorkspaceSurface, WorkspaceActions } from '@repo/workspace/surface';
+import type { WorkspaceDoc } from '@repo/workspace';
 import type { BaseNode, NodeId as EngineNodeId } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import type {
@@ -17,9 +18,22 @@ import {
   type GlazeEffect,
   type GlazeCornerRadius,
 } from '@uplug/sdk/glaze';
-import { unimplementedRuntimePorts, type SessionBackend } from '@uplug/sdk/session';
+import {
+  unimplementedRuntimePorts,
+  createNotify,
+  createViewport,
+  createImage,
+  createClientStorage,
+  createFonts,
+  type SessionBackend,
+} from '@uplug/sdk/session';
 import { getPluginBridge } from './bridge';
 import { createUiHost } from './uiHost';
+import { createNotifyPort } from './ports/notifyPort';
+import { createViewportPort } from './ports/viewportPort';
+import { createImagePort } from './ports/imagePort';
+import { createClientStoragePort } from './ports/clientStoragePort';
+import { createFontsPort } from './ports/fontsPort';
 
 /**
  * The apps/web host binding for the plugin runtime (R3): a `SessionBackend` built
@@ -151,11 +165,32 @@ function createGlazeSurface(
   };
 }
 
+/** Host inputs the R5 side-channel ports need beyond the read/write surface. */
+export interface PluginBackendOptions {
+  /**
+   * The running plugin's id — scopes its private `clientStorage` IndexedDB so two
+   * plugins never see each other's keys. ABSENT → clientStorage stays the
+   * never-silent `Unimplemented` stub (no plugin identity, no scoped storage).
+   */
+  pluginId?: string;
+  /**
+   * The mounted `WorkspaceDoc` — backs `figma.createImage` / `getImageByHash`
+   * against the doc's content-addressed image registry. ABSENT → the image port
+   * stays the never-silent stub.
+   */
+  doc?: WorkspaceDoc;
+}
+
 /**
  * Build a {@link SessionBackend} from a {@link WorkspaceSurface}. The R3 host entry
- * point — `openPlugin` composes it into `openPluginSession`.
+ * point — `openPlugin` composes it into `openPluginSession`. R5 wires the five
+ * side-channel ports (notify / viewport / image / clientStorage / fonts) over the
+ * host's existing infra, replacing R3's never-silent stubs.
  */
-export function createPluginBackend(surface: WorkspaceSurface): SessionBackend {
+export function createPluginBackend(
+  surface: WorkspaceSurface,
+  { pluginId, doc }: PluginBackendOptions = {},
+): SessionBackend {
   let currentActions: WorkspaceActions | null = null;
   const requireActions = (): WorkspaceActions => {
     if (!currentActions) throw new Error('pluginBackend: no active transact (a write ran outside commit)');
@@ -164,6 +199,7 @@ export function createPluginBackend(surface: WorkspaceSurface): SessionBackend {
 
   const glazeSurface = createGlazeSurface(surface, requireActions);
   const glazeBackend = createGlazeBackend(glazeSurface);
+  const stubs = unimplementedRuntimePorts('glaze');
 
   return {
     // Reads: rich reads come off the glaze backend (which reads glazeSurface →
@@ -202,13 +238,22 @@ export function createPluginBackend(surface: WorkspaceSurface): SessionBackend {
     // Events: the workspace streams (structurally a WorkspaceEventsLike).
     events: surface.events,
 
-    // R5 ports: never-silent stubs until R5 wires the real adapters (notify /
-    // viewport / image / clientStorage / fonts).
-    ...unimplementedRuntimePorts('glaze'),
+    // Base: never-silent stubs. Every real port below overrides its stub; a
+    // channel whose host dep is absent (image without a doc, clientStorage
+    // without a pluginId) KEEPS its stub, so the access still throws at the site.
+    ...stubs,
 
-    // R4: the real UI host — a plugin's `figma.showUI` / `postMessage` now reach
-    // the sandboxed iframe panel (over the shared app-wide bridge). Overrides the
-    // `ui` stub spread just above.
+    // R4: the real UI host — a plugin's `figma.showUI` / `postMessage` reach the
+    // sandboxed iframe panel over the shared app-wide bridge.
     ui: createUiHost(getPluginBridge()),
+
+    // R5 side-channels. notify / viewport / fonts need no per-session identity;
+    // image needs the doc's registry; clientStorage needs the pluginId to scope
+    // its private IndexedDB.
+    notify: createNotify(createNotifyPort()),
+    viewport: createViewport(createViewportPort(surface)),
+    fonts: createFonts(createFontsPort(surface)),
+    image: doc ? createImage(createImagePort(doc)) : stubs.image,
+    storage: pluginId ? createClientStorage(createClientStoragePort(pluginId)) : stubs.storage,
   };
 }

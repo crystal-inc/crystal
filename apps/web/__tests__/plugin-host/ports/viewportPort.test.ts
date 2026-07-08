@@ -1,0 +1,67 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import type { Bounds } from '@repo/engine/geometry';
+import type { WorkspaceSurface } from '@repo/workspace/surface';
+import { createViewportPort } from '@/features/plugin-host/core/ports/viewportPort';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
+
+/** A minimal fake surface exposing only what the viewport port touches. */
+function makeSurface(rendered: Record<string, Bounds>) {
+  const focusBounds = vi.fn();
+  const getRenderedBounds = vi.fn(async (id: string) => rendered[id] ?? null);
+  const surface = {
+    reads: { getRenderedBounds },
+    controls: { focusBounds },
+  } as unknown as WorkspaceSurface;
+  return { surface, focusBounds, getRenderedBounds };
+}
+
+describe('viewportPort', () => {
+  beforeEach(() => {
+    // canvas 800×600, identity pan/scale.
+    useCanvasViewportSizeStore.setState({ width: 800, height: 600 });
+    useViewportStore.setState({ x: 0, y: 0, scale: 1 });
+  });
+
+  it('scrollAndZoomIntoView unions the nodes rendered bounds → focusBounds', async () => {
+    const { surface, focusBounds } = makeSurface({
+      a: { x: 0, y: 0, width: 100, height: 50 },
+      b: { x: 200, y: 100, width: 50, height: 50 },
+    });
+    const port = createViewportPort(surface);
+
+    port.focusBounds(['a', 'b']);
+
+    await vi.waitFor(() => expect(focusBounds).toHaveBeenCalledTimes(1));
+    expect(focusBounds).toHaveBeenCalledWith({ x: 0, y: 0, width: 250, height: 150 });
+  });
+
+  it('does not focus when no node resolves to bounds', async () => {
+    const { surface, focusBounds } = makeSurface({});
+    const port = createViewportPort(surface);
+    port.focusBounds(['ghost']);
+    // give the async resolution a tick
+    await new Promise((r) => setTimeout(r, 0));
+    expect(focusBounds).not.toHaveBeenCalled();
+  });
+
+  it('reads center (world point at canvas center) + zoom', () => {
+    useViewportStore.setState({ x: 0, y: 0, scale: 2 });
+    const { surface } = makeSurface({});
+    const port = createViewportPort(surface);
+    // center pixel (400,300) → world ((400-0)/2, (300-0)/2) = (200,150); zoom = scale.
+    expect(port.getViewport()).toEqual({ x: 200, y: 150, zoom: 2 });
+  });
+
+  it('setCenter / setZoom write through the store, preserving center on zoom', () => {
+    const { surface } = makeSurface({});
+    const port = createViewportPort(surface);
+
+    port.setCenter(100, 100); // scale 1 → x = 400 - 100 = 300, y = 300 - 100 = 200
+    expect(useViewportStore.getState()).toMatchObject({ x: 300, y: 200, scale: 1 });
+
+    port.setZoom(2); // center (100,100) held → x = 400 - 200 = 200, y = 300 - 200 = 100
+    expect(useViewportStore.getState()).toMatchObject({ x: 200, y: 100, scale: 2 });
+    expect(port.getViewport()).toEqual({ x: 100, y: 100, zoom: 2 });
+  });
+});

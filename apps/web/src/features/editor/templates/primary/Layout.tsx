@@ -1,3 +1,4 @@
+import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { Editor } from '@/features/editor/ui/editor';
 import { Panel } from '@/features/editor/ui/panel';
 import { PrimaryLayersPanel } from './LayersPanel';
@@ -77,6 +78,9 @@ function PrimaryEditor() {
         <PanelsCollapsedProvider>
           <PrimaryEditorBody />
           <VariableManager />
+          {/* The one app-wide toast host — the plugin `notify` side-channel and
+              the variable-apply counts both surface here (mounted once). */}
+          <Toaster />
         </PanelsCollapsedProvider>
       </PrimaryNavProvider>
     </VariableManagerVisibilityProvider>
