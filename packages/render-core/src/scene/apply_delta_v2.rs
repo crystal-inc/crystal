@@ -511,13 +511,57 @@ fn parse_path(c: &mut Cursor) -> Result<PathData, DeltaError> {
     })
 }
 
-/// IMAGE (8 B): assetId u32 + fit u8 + pad u8×3.
+// IMAGE flags-byte bits — gate the OPTIONAL tone / crop / tile blocks. Mirror
+// the TS writer's `imageRefFlags` (encodeSections.ts).
+const IMAGE_FLAG_ADJUST: u8 = 1;
+const IMAGE_FLAG_CROP: u8 = 2;
+const IMAGE_FLAG_TILE: u8 = 4;
+
+/// IMAGE (VARIABLE, flags-gated — 8..64 B):
+///   base 8 B : assetId u32 + fit u8 + flags u8 + _pad u16
+///   [ADJUST] 28 B : f32×7 (exposure … shadows)
+///   [CROP]   24 B : f32×6 (2×3 affine [a, b, tx, c, d, ty])
+///   [TILE]    4 B : f32   (tileScale)
+/// Every read is cursor-bounds-checked; the whole record must still land on
+/// `body_end` (checked by the caller → `BodyLenMismatch`).
 fn parse_image(c: &mut Cursor) -> Result<ImageRef, DeltaError> {
     let asset_id = c.u32()?;
     let fit_byte = c.u8()?;
     let fit = ImageFit::from_byte(fit_byte).ok_or(DeltaError::UnknownKind(fit_byte))?;
-    c.skip(3)?; // pad
-    Ok(ImageRef { asset_id, fit })
+    let flags = c.u8()?;
+    c.skip(2)?; // _pad u16
+
+    let adjust = if flags & IMAGE_FLAG_ADJUST != 0 {
+        let mut a = [0.0f32; 7];
+        for slot in a.iter_mut() {
+            *slot = c.f32()?;
+        }
+        Some(a)
+    } else {
+        None
+    };
+    let crop = if flags & IMAGE_FLAG_CROP != 0 {
+        let mut m = [0.0f32; 6];
+        for slot in m.iter_mut() {
+            *slot = c.f32()?;
+        }
+        Some(m)
+    } else {
+        None
+    };
+    let tile_scale = if flags & IMAGE_FLAG_TILE != 0 {
+        Some(c.f32()?)
+    } else {
+        None
+    };
+
+    Ok(ImageRef {
+        asset_id,
+        fit,
+        adjust,
+        crop,
+        tile_scale,
+    })
 }
 
 /// The font alias the FontStore is keyed by: `{font_id}-{weight}-{style}`,
@@ -1869,6 +1913,7 @@ mod tests {
             Some(ImageRef {
                 asset_id: 42,
                 fit: ImageFit::Cover,
+                ..Default::default()
             })
         );
     }

@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { convertFills, convertStrokes, hasImageFill, convertImageFit } from '@/features/figma-import/convertPaint';
+import {
+  convertFills,
+  convertStrokes,
+  hasImageFill,
+  convertImageFit,
+  convertImageCropTile,
+} from '@/features/figma-import/convertPaint';
 
 describe('convertFills', () => {
   it('returns empty array for undefined input', () => {
@@ -303,12 +309,12 @@ describe('convertImageFit', () => {
     expect(convertImageFit('FIT')).toBe('contain');
   });
 
-  it('maps Figma CROP to cover (closest approximation)', () => {
-    expect(convertImageFit('CROP')).toBe('cover');
+  it('maps Figma CROP to the engine crop fit (P3, no longer collapsed to cover)', () => {
+    expect(convertImageFit('CROP')).toBe('crop');
   });
 
-  it('maps Figma TILE to cover (no tiling support)', () => {
-    expect(convertImageFit('TILE')).toBe('cover');
+  it('maps Figma TILE to the engine tile fit (P3, no longer collapsed to cover)', () => {
+    expect(convertImageFit('TILE')).toBe('tile');
   });
 
   it('defaults undefined to cover (Figma default scale mode is FILL)', () => {
@@ -317,6 +323,30 @@ describe('convertImageFit', () => {
 
   it('falls back to cover for an unknown scale mode', () => {
     expect(convertImageFit('SOMETHING_NEW')).toBe('cover');
+  });
+});
+
+describe('convertImageCropTile', () => {
+  const matrix = { m00: 0.5, m01: 0, m02: 0.25, m10: 0, m11: 0.5, m12: 0.1 };
+
+  it('maps the paint transform to a cropTransform under crop fit', () => {
+    expect(convertImageCropTile({ type: 'IMAGE', transform: matrix }, 'crop')).toEqual({
+      cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+    });
+  });
+
+  it('maps the paint scale to tileScale under tile fit', () => {
+    expect(convertImageCropTile({ type: 'IMAGE', scale: 2 }, 'tile')).toEqual({ tileScale: 2 });
+  });
+
+  it('returns no extras for fill / contain / cover fit', () => {
+    expect(convertImageCropTile({ type: 'IMAGE', transform: matrix, scale: 2 }, 'cover')).toEqual({});
+    expect(convertImageCropTile({ type: 'IMAGE', transform: matrix }, 'contain')).toEqual({});
+  });
+
+  it('returns no crop when the transform is absent, no tile when scale is non-positive', () => {
+    expect(convertImageCropTile({ type: 'IMAGE' }, 'crop')).toEqual({});
+    expect(convertImageCropTile({ type: 'IMAGE', scale: 0 }, 'tile')).toEqual({});
   });
 });
 

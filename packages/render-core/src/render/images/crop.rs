@@ -1,0 +1,45 @@
+// ── Crop (P3) ────────────────────────────────────────────────────────────────
+
+use skia_safe::{Image, Rect};
+
+/// The source-pixel sub-rect a `crop` fit samples, derived from the 2×3 affine
+/// crop transform (`None` = identity = full image). The transform maps the box's
+/// unit square into normalized (0..1) source space; the axis-aligned bounding
+/// box of the four mapped corners, clamped to [0, 1] and scaled to pixels, is
+/// the sampled rect. This is EXACT for an axis-aligned crop (the common case:
+/// `b == c == 0`) and degrades to the bounding region for a rotated/skewed crop
+/// (a documented v1 limitation — no rotated sub-image sampling yet).
+pub(super) fn crop_src_rect(image: &Image, crop: Option<[f32; 6]>) -> Rect {
+    let iw = image.width() as f32;
+    let ih = image.height() as f32;
+    let [a, b, tx, c, d, ty] = crop.unwrap_or([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+    // Map the unit-square corners (0,0),(1,0),(0,1),(1,1) into source space.
+    let corners = [
+        (tx, ty),
+        (a + tx, c + ty),
+        (b + tx, d + ty),
+        (a + b + tx, c + d + ty),
+    ];
+    let (mut min_x, mut min_y, mut max_x, mut max_y) =
+        (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+    for (x, y) in corners {
+        min_x = min_x.min(x);
+        min_y = min_y.min(y);
+        max_x = max_x.max(x);
+        max_y = max_y.max(y);
+    }
+    let clamp01 = |v: f32| v.clamp(0.0, 1.0);
+    let l = clamp01(min_x) * iw;
+    let t = clamp01(min_y) * ih;
+    let mut r = clamp01(max_x) * iw;
+    let mut btm = clamp01(max_y) * ih;
+    // Guard against a degenerate (zero-area) crop — fall back to at least a
+    // 1px-wide/high sampled rect so Skia has a valid source region.
+    if r <= l {
+        r = (l + 1.0).min(iw.max(1.0));
+    }
+    if btm <= t {
+        btm = (t + 1.0).min(ih.max(1.0));
+    }
+    Rect::from_ltrb(l, t, r, btm)
+}

@@ -70,6 +70,9 @@ export const EDIT_LABEL = {
   // Image
   image: field('Image'),
   removeImage: field('Remove image'),
+  imageFit: field('Image fit'),
+  imageAdjust: field('Image adjustment'),
+  imageTileScale: field('Image tile scale'),
 
   // Arrowheads
   startArrowhead: field('Start arrowhead'),

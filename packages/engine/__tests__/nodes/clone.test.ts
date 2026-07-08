@@ -341,3 +341,47 @@ describe('cloneNode — gradient transform', () => {
     expect(clonePaint.transform).toBeUndefined();
   });
 });
+
+describe('cloneNode — image adjustments / crop / tile', () => {
+  it('deep-clones the image node adjustments + crop tuple (independent objects)', () => {
+    const node = createNode('image');
+    node.components.image = {
+      src: 'data:x',
+      fit: 'crop',
+      adjustments: {
+        exposure: 0.2,
+        contrast: -0.1,
+        saturation: 0.3,
+        temperature: 0,
+        tint: 0,
+        highlights: 0.4,
+        shadows: -0.5,
+      },
+      cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.25],
+      tileScale: 1,
+    };
+
+    const cloned = cloneNode(node);
+    const src = node.components.image!;
+    const dst = cloned.components.image!;
+
+    // Value equality preserved.
+    expect(dst.adjustments).toEqual(src.adjustments);
+    expect(dst.cropTransform).toEqual(src.cropTransform);
+    expect(dst.fit).toBe('crop');
+    expect(dst.tileScale).toBe(1);
+    // But independent references — mutating the clone can't touch the source.
+    expect(dst.adjustments).not.toBe(src.adjustments);
+    expect(dst.cropTransform).not.toBe(src.cropTransform);
+  });
+
+  it('a plain image (no adjustments/crop/tile) clones with the fields still absent', () => {
+    const node = createNode('image');
+    node.components.image = { src: 'data:x', fit: 'cover' };
+    const cloned = cloneNode(node);
+    expect(cloned.components.image).toEqual({ src: 'data:x', fit: 'cover' });
+    expect(cloned.components.image!.adjustments).toBeUndefined();
+    expect(cloned.components.image!.cropTransform).toBeUndefined();
+    expect(cloned.components.image!.tileScale).toBeUndefined();
+  });
+});

@@ -922,7 +922,7 @@ export class DeltaSerializerV2 {
     if (s.points !== undefined) off = encodePoints(view, off, s.points, s.arrowheads);
     if (s.path !== undefined) off = encodePath(view, off, s.path);
     if (s.image !== undefined) {
-      off = encodeImageRef(view, off, this.assetIdFor(s.image.src), s.image.fit);
+      off = encodeImageRef(view, off, this.assetIdFor(s.image.src), s.image);
     }
     if (s.text !== undefined) off = encodeText(view, off, s.text);
     if (s.componentProps !== undefined) off = encodeComponentProps(view, off, s.componentProps);

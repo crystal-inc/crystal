@@ -255,7 +255,37 @@ fn write_image(out: &mut String, image: &ImageRef) {
     push_u32(out, image.asset_id);
     out.push_str(",\"fit\":");
     push_u32(out, image.fit.to_byte() as u32);
+    // Optional tone / crop / tile blocks — floats dumped as their f32 bit
+    // pattern (like every other float here), so the TS `imageJson` twin can
+    // byte-match without float-formatting ambiguity. `null` when absent.
+    out.push_str(",\"adjust_bits\":");
+    match &image.adjust {
+        Some(a) => write_f32_bits_array(out, a),
+        None => out.push_str("null"),
+    }
+    out.push_str(",\"crop_bits\":");
+    match &image.crop {
+        Some(m) => write_f32_bits_array(out, m),
+        None => out.push_str("null"),
+    }
+    out.push_str(",\"tile_scale_bits\":");
+    match image.tile_scale {
+        Some(s) => push_bits(out, s),
+        None => out.push_str("null"),
+    }
     out.push('}');
+}
+
+/// Append `[b0,b1,…]` — each element as its f32 bit pattern (`push_bits`).
+fn write_f32_bits_array(out: &mut String, values: &[f32]) {
+    out.push('[');
+    for (i, v) in values.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        push_bits(out, *v);
+    }
+    out.push(']');
 }
 
 /// Append a JSON string literal (quotes + escapes) — mirrors `JSON.stringify`

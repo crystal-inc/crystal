@@ -436,12 +436,25 @@ pub struct PathData {
     pub sub_paths: Vec<SubPath>,
 }
 
-/// How an image asset fits its node box.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// `crop` / `tile` fit bytes. The generated enum front-loads only
+// fill/contain/cover (0/1/2); the wire reserves 3/4 for crop/tile. Kept LOCAL
+// here (not in the generated layout) so this hand-written record never depends
+// on a schema regen — the values match what a front-loaded IMAGE_FIT_CROP/TILE
+// would carry, so this reader and the TS writer's `imageFitByte` agree.
+const IMAGE_FIT_CROP: u8 = 3;
+const IMAGE_FIT_TILE: u8 = 4;
+
+/// How an image asset fits its node box. `Crop` selects a source sub-region
+/// (via `ImageRef::crop`); `Tile` repeats the source (scaled by
+/// `ImageRef::tile_scale`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ImageFit {
+    #[default]
     Fill,
     Contain,
     Cover,
+    Crop,
+    Tile,
 }
 
 impl ImageFit {
@@ -450,6 +463,8 @@ impl ImageFit {
             IMAGE_FIT_FILL => Some(ImageFit::Fill),
             IMAGE_FIT_CONTAIN => Some(ImageFit::Contain),
             IMAGE_FIT_COVER => Some(ImageFit::Cover),
+            IMAGE_FIT_CROP => Some(ImageFit::Crop),
+            IMAGE_FIT_TILE => Some(ImageFit::Tile),
             _ => None,
         }
     }
@@ -460,6 +475,8 @@ impl ImageFit {
             ImageFit::Fill => IMAGE_FIT_FILL,
             ImageFit::Contain => IMAGE_FIT_CONTAIN,
             ImageFit::Cover => IMAGE_FIT_COVER,
+            ImageFit::Crop => IMAGE_FIT_CROP,
+            ImageFit::Tile => IMAGE_FIT_TILE,
         }
     }
 }
@@ -468,10 +485,22 @@ impl ImageFit {
 /// SEPARATE asset channel (`register_asset`), NOT the delta wire — only the
 /// `asset_id` is in this wire record; the mirror resolves it against the
 /// asset store at paint time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// The optional tone / crop / tile blocks (P2/P3) are flags-gated on the wire,
+/// so a plain image record stays 8 bytes and only carries the parameters it
+/// actually uses. `Eq` is dropped (the payload is `f32`); `PartialEq` stays.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ImageRef {
     pub asset_id: u32,
     pub fit: ImageFit,
+    /// 7 tone adjustments (exposure, contrast, saturation, temperature, tint,
+    /// highlights, shadows), each in `[-1, 1]`. `None` = neutral (no filter).
+    pub adjust: Option<[f32; 7]>,
+    /// Crop transform: a row-major 2×3 affine `[a, b, tx, c, d, ty]` in
+    /// normalized source space. `None` = full image. Used when `fit == Crop`.
+    pub crop: Option<[f32; 6]>,
+    /// Tile repetition scale. `None` = 1. Used when `fit == Tile`.
+    pub tile_scale: Option<f32>,
 }
 
 // -- TEXT section sub-enums --------------------------------------------------
@@ -787,6 +816,11 @@ mod tests {
         assert_eq!(FillRule::from_byte(1), Some(FillRule::EvenOdd));
         assert_eq!(FillRule::from_byte(2), None);
         assert_eq!(ImageFit::from_byte(2), Some(ImageFit::Cover));
-        assert_eq!(ImageFit::from_byte(3), None);
+        assert_eq!(ImageFit::from_byte(3), Some(ImageFit::Crop));
+        assert_eq!(ImageFit::from_byte(4), Some(ImageFit::Tile));
+        assert_eq!(ImageFit::from_byte(5), None);
+        // Round-trip every fit byte through to_byte for the two new variants.
+        assert_eq!(ImageFit::Crop.to_byte(), 3);
+        assert_eq!(ImageFit::Tile.to_byte(), 4);
     }
 }

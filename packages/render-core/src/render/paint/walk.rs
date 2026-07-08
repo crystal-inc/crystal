@@ -346,7 +346,7 @@ pub(super) fn paint_subtree(
                         canvas,
                         &eff,
                         pass.images.image(image.asset_id),
-                        image.fit,
+                        image,
                         s.corner_smoothing,
                         body_opacity,
                     );

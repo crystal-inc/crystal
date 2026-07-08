@@ -46,8 +46,11 @@ import {
   EFFECTS,
   EXPORT_SETTINGS,
   FILLS,
+  IMAGE_ADJUSTMENTS,
+  IMAGE_CROP,
   IMAGE_FIT,
   IMAGE_SRC,
+  IMAGE_TILE_SCALE,
   INSTANCE_ACTIVE_VARIANT_ID,
   INSTANCE_MAIN_COMPONENT_ID,
   MODE_OVERRIDES,
@@ -1293,6 +1296,9 @@ function writeComponentPartial<K extends keyof NodeComponents>(
       const p = partial as Partial<ImageComponent>;
       if (p.src !== undefined) yNode.set(IMAGE_SRC, p.src);
       if (p.fit !== undefined) yNode.set(IMAGE_FIT, p.fit);
+      if (p.adjustments !== undefined) yNode.set(IMAGE_ADJUSTMENTS, deepClone(p.adjustments));
+      if (p.cropTransform !== undefined) yNode.set(IMAGE_CROP, [...p.cropTransform]);
+      if (p.tileScale !== undefined) yNode.set(IMAGE_TILE_SCALE, p.tileScale);
       return;
     }
     case 'points': {
@@ -1433,7 +1439,7 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
       yNode.delete(TEXT_HANGING_LIST);
       yNode.delete(TEXT_DOC);
       return;
-    case 'image':               yNode.delete(IMAGE_SRC); yNode.delete(IMAGE_FIT); return;
+    case 'image':               yNode.delete(IMAGE_SRC); yNode.delete(IMAGE_FIT); yNode.delete(IMAGE_ADJUSTMENTS); yNode.delete(IMAGE_CROP); yNode.delete(IMAGE_TILE_SCALE); return;
     case 'points':              yNode.delete(POINTS); return;
     case 'arrowheads':          yNode.delete(ARROWHEADS_START); yNode.delete(ARROWHEADS_END); return;
     case 'path':                yNode.delete(PATH); return;
@@ -1516,6 +1522,14 @@ function writeTextPartial(yNode: Y.Map<unknown>, p: Partial<TextComponent>): voi
 function writeImage(yNode: Y.Map<unknown>, i: ImageComponent): void {
   yNode.set(IMAGE_SRC, i.src);
   yNode.set(IMAGE_FIT, i.fit);
+  // Optional tone / crop / tile fields — stored only when present so a plain
+  // image keeps a minimal Y.Map (and the shadow rebuild leaves them undefined).
+  if (i.adjustments !== undefined) yNode.set(IMAGE_ADJUSTMENTS, deepClone(i.adjustments));
+  else yNode.delete(IMAGE_ADJUSTMENTS);
+  if (i.cropTransform !== undefined) yNode.set(IMAGE_CROP, [...i.cropTransform]);
+  else yNode.delete(IMAGE_CROP);
+  if (i.tileScale !== undefined) yNode.set(IMAGE_TILE_SCALE, i.tileScale);
+  else yNode.delete(IMAGE_TILE_SCALE);
 }
 
 function writeArrowheads(yNode: Y.Map<unknown>, a: ArrowheadComponent): void {

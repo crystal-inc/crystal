@@ -1,10 +1,15 @@
-import type {
-  ArrowheadComponent,
-  ImageComponent,
-  PathComponent,
-  PointsComponent,
+import {
+  cropTransformIsIdentity,
+  type ArrowheadComponent,
+  type ImageComponent,
+  type PathComponent,
+  type PointsComponent,
 } from '@repo/engine/nodes';
-import { IMAGE_PAINT_PLACEHOLDER } from '@repo/paint';
+import {
+  IMAGE_ADJUSTMENT_ORDER,
+  IMAGE_PAINT_PLACEHOLDER,
+  imageAdjustmentsAreNeutral,
+} from '@repo/paint';
 import type { ColorStop, Effect, Fill, GradientTransform, Paint, RGBA, Stroke } from '@repo/paint';
 import {
   ARROWHEADS,
@@ -67,7 +72,23 @@ const STROKE_HEADER_SIZE = 20;
 // The blendMode byte reuses the former free pad @2, so the record size is unchanged.
 const EFFECT_SIZE = 24;
 const PATH_VERTEX_SIZE = 28;
-const IMAGE_REF_SIZE = 8;
+
+// IMAGE ref wire layout (VARIABLE, flags-gated). The record grows only for the
+// non-default parameters an image actually carries, so a plain image stays 8 B:
+//   base 8 B : assetId u32 + fit u8 + flags u8 + _pad u16
+//   [ADJUST] 28 B : f32×7 in IMAGE_ADJUSTMENT_ORDER (exposure … shadows)
+//   [CROP]   24 B : f32×6 — a 2×3 affine [a, b, tx, c, d, ty]
+//   [TILE]    4 B : f32   — tileScale
+// Fully loaded = 8 + 28 + 24 + 4 = 64 B. The Rust `parse_image` reads the exact
+// same layout, cursor-bounds-checked, landing on body_end.
+const IMAGE_REF_BASE_SIZE = 8;
+const IMAGE_ADJUST_BLOCK_SIZE = 28;
+const IMAGE_CROP_BLOCK_SIZE = 24;
+const IMAGE_TILE_BLOCK_SIZE = 4;
+
+const IMAGE_FLAG_ADJUST = 1;
+const IMAGE_FLAG_CROP = 2;
+const IMAGE_FLAG_TILE = 4;
 
 function clampByte(normalized: number): number {
   return Math.max(0, Math.min(255, Math.round(normalized * 255)));
@@ -352,20 +373,75 @@ export function encodePath(view: DataView, off: number, path: PathComponent): nu
 // the wire record.
 // ---------------------------------------------------------------------------
 
-export function measureImageRef(_image: ImageComponent): number {
-  return IMAGE_REF_SIZE;
+/**
+ * The flags byte for an image's OPTIONAL blocks — one bit each for a non-neutral
+ * tone adjust, a real (non-identity) crop under `crop` fit, and a non-default
+ * tile scale under `tile` fit. Crop/tile bits are tied to their fit mode so a
+ * stale crop matrix left on a `cover` image never rides the wire. Shared by
+ * `measureImageRef` + `encodeImageRef` so the two-pass size + write agree.
+ */
+function imageRefFlags(image: ImageComponent): number {
+  let flags = 0;
+  if (!imageAdjustmentsAreNeutral(image.adjustments)) flags |= IMAGE_FLAG_ADJUST;
+  if (
+    image.fit === 'crop' &&
+    image.cropTransform !== undefined &&
+    !cropTransformIsIdentity(image.cropTransform)
+  ) {
+    flags |= IMAGE_FLAG_CROP;
+  }
+  if (image.fit === 'tile' && image.tileScale !== undefined && image.tileScale !== 1) {
+    flags |= IMAGE_FLAG_TILE;
+  }
+  return flags;
+}
+
+export function measureImageRef(image: ImageComponent): number {
+  const flags = imageRefFlags(image);
+  let size = IMAGE_REF_BASE_SIZE;
+  if (flags & IMAGE_FLAG_ADJUST) size += IMAGE_ADJUST_BLOCK_SIZE;
+  if (flags & IMAGE_FLAG_CROP) size += IMAGE_CROP_BLOCK_SIZE;
+  if (flags & IMAGE_FLAG_TILE) size += IMAGE_TILE_BLOCK_SIZE;
+  return size;
 }
 
 export function encodeImageRef(
   view: DataView,
   off: number,
   assetId: number,
-  fit: ImageComponent['fit'],
+  image: ImageComponent,
 ): number {
+  const flags = imageRefFlags(image);
   view.setUint32(off, assetId, true);
-  view.setUint8(off + 4, IMAGE_FITS[fit]);
-  // _pad u8x3 @5 stays zero.
-  return off + IMAGE_REF_SIZE;
+  // The generated IMAGE_FITS enum carries all five fits (crop=3, tile=4) — no local table.
+  view.setUint8(off + 4, IMAGE_FITS[image.fit]);
+  view.setUint8(off + 5, flags);
+  // _pad u16 @6 stays zero.
+  let p = off + IMAGE_REF_BASE_SIZE;
+
+  if (flags & IMAGE_FLAG_ADJUST) {
+    // adjustments is present + non-neutral when the flag is set.
+    const a = image.adjustments!;
+    for (const k of IMAGE_ADJUSTMENT_ORDER) {
+      view.setFloat32(p, a[k], true);
+      p += 4;
+    }
+  }
+  if (flags & IMAGE_FLAG_CROP) {
+    const [a, b, tx, c, d, ty] = image.cropTransform!;
+    view.setFloat32(p, a, true);
+    view.setFloat32(p + 4, b, true);
+    view.setFloat32(p + 8, tx, true);
+    view.setFloat32(p + 12, c, true);
+    view.setFloat32(p + 16, d, true);
+    view.setFloat32(p + 20, ty, true);
+    p += IMAGE_CROP_BLOCK_SIZE;
+  }
+  if (flags & IMAGE_FLAG_TILE) {
+    view.setFloat32(p, image.tileScale!, true);
+    p += IMAGE_TILE_BLOCK_SIZE;
+  }
+  return p;
 }
 
 // ---------------------------------------------------------------------------

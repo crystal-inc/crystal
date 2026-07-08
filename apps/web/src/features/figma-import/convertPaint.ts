@@ -9,6 +9,7 @@ import {
   type ColorStop,
   type GradientTransform,
 } from '@repo/paint';
+import type { ImageFit, ImageCropTransform } from '@repo/engine/nodes';
 import { convertBlendMode } from './convertBlendMode';
 import type { PushWarning } from './importWarnings';
 import {
@@ -206,20 +207,50 @@ export function convertStrokes(
  * Beware the terminology clash: Figma's `FILL` means "scale to fill the box,
  * cropping the overflow" — that is CSS `object-fit: cover`, NOT the engine's
  * `'fill'` (which STRETCHES and distorts). Figma's default scale mode is `FILL`,
- * so an absent value maps to `cover` too. `CROP`/`TILE` have no exact engine
- * equivalent (custom crop transform / tiling) and approximate to `cover`.
+ * so an absent value maps to `cover` too. `CROP` / `TILE` now map faithfully to
+ * the engine's `'crop'` / `'tile'` (P3) instead of collapsing to `cover` — the
+ * crop sub-rect and tile scale ride along via `convertImageCropTile`.
  */
-export function convertImageFit(scaleMode: string | undefined): 'fill' | 'contain' | 'cover' {
+export function convertImageFit(scaleMode: string | undefined): ImageFit {
   switch (scaleMode) {
     case 'FIT':
       return 'contain';
-    case 'FILL':
     case 'CROP':
+      return 'crop';
     case 'TILE':
+      return 'tile';
+    case 'FILL':
       return 'cover';
     default:
       return 'cover';
   }
+}
+
+/**
+ * The crop / tile extras for an image paint, keyed to the resolved `fit`. Figma
+ * stores an image's crop as a 2×3 affine in the paint's `transform` (used under
+ * CROP) and its tile repetition in `scale` (used under TILE), so those map onto
+ * the engine's `cropTransform` (`[m00, m01, m02, m10, m11, m12]`) and
+ * `tileScale`. Returns an empty object for the other fit modes.
+ *
+ * NOTE (follow-up): Figma's 7 tone `filters` (exposure/contrast/… → the
+ * engine's `adjustments`) are NOT extracted here — the `.fig` kiwi Paint field
+ * names for them aren't surfaced by the parser yet. The engine/wire/UI carry
+ * `adjustments` end-to-end; wiring the `.fig` extraction is a follow-up once
+ * the kiwi field names are verified against a real file.
+ */
+export function convertImageCropTile(
+  paint: FigmaPaint,
+  fit: ImageFit,
+): { cropTransform?: ImageCropTransform; tileScale?: number } {
+  if (fit === 'crop' && paint.transform) {
+    const t = paint.transform;
+    return { cropTransform: [t.m00, t.m01, t.m02, t.m10, t.m11, t.m12] };
+  }
+  if (fit === 'tile' && typeof paint.scale === 'number' && paint.scale > 0) {
+    return { tileScale: paint.scale };
+  }
+  return {};
 }
 
 export function hasImageFill(paints: FigmaPaint[] | undefined): FigmaPaint | undefined {

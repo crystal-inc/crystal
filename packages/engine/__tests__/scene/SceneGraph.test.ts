@@ -679,6 +679,71 @@ describe('SceneGraph MVP', () => {
       graph.removeComponent('n', 'exportSettings');
       expect(graph.getNode('n')!.components.exportSettings).toBeUndefined();
     });
+
+    it('image adjustments / cropTransform / tileScale round-trip through Yjs', () => {
+      const { graph } = freshGraph();
+      const adjustments = {
+        exposure: 0.3,
+        contrast: -0.2,
+        saturation: 0.1,
+        temperature: 0.5,
+        tint: -0.4,
+        highlights: 0.6,
+        shadows: -0.7,
+      };
+      graph.addNode({
+        ...makeRect('img'),
+        type: 'image',
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          image: {
+            src: 'data:png',
+            fit: 'crop',
+            adjustments,
+            cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+            tileScale: 2,
+          },
+        },
+      });
+      const n = graph.getNode('img')!;
+      expect(n.components.image?.fit).toBe('crop');
+      expect(n.components.image?.adjustments).toEqual(adjustments);
+      expect(n.components.image?.cropTransform).toEqual([0.5, 0, 0.25, 0, 0.5, 0.1]);
+      expect(n.components.image?.tileScale).toBe(2);
+    });
+
+    it('image partial update writes the new tone/crop/tile fields', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('img'),
+        type: 'image',
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          image: { src: 'data:png', fit: 'cover' },
+        },
+      });
+      graph.updateComponent('img', 'image', {
+        fit: 'tile',
+        tileScale: 0.5,
+        adjustments: {
+          exposure: 0.1,
+          contrast: 0,
+          saturation: 0,
+          temperature: 0,
+          tint: 0,
+          highlights: 0,
+          shadows: 0,
+        },
+      });
+      const n = graph.getNode('img')!;
+      expect(n.components.image?.fit).toBe('tile');
+      expect(n.components.image?.tileScale).toBe(0.5);
+      expect(n.components.image?.adjustments?.exposure).toBe(0.1);
+      // src preserved by the partial write.
+      expect(n.components.image?.src).toBe('data:png');
+    });
   });
 
   describe('same-transaction recreation', () => {

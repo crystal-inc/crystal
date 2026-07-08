@@ -2,7 +2,13 @@ import { generateId } from '@repo/shared';
 import type { FigmaBlob, FigmaGUID, FigmaNodeChange as NodeChange } from './parseFigFile';
 import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
-import { convertFills, convertStrokes, hasImageFill, convertImageFit } from './convertPaint';
+import {
+  convertFills,
+  convertStrokes,
+  hasImageFill,
+  convertImageFit,
+  convertImageCropTile,
+} from './convertPaint';
 import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
@@ -22,7 +28,13 @@ import {
   applyComponentPropertyAssignments,
 } from './convertComponentProperties';
 import type { PushWarning } from './importWarnings';
-import { createNode, type BaseNode, type NodeType, type SubPath } from '@repo/engine/nodes';
+import {
+  createNode,
+  type BaseNode,
+  type ImageComponent,
+  type NodeType,
+  type SubPath,
+} from '@repo/engine/nodes';
 
 // figma variables not yet imported
 
@@ -346,10 +358,11 @@ function resolveImageSrc(
   nc: NodeChange,
   blobs: FigmaBlob[],
   zipImages: Map<string, Uint8Array>,
-): { src: string; fit: 'fill' | 'contain' | 'cover' } | null {
+): ImageComponent | null {
   const imgPaint = hasImageFill(nc.fillPaints) ?? hasImageFill(nc.backgroundPaints);
   if (!imgPaint) return null;
   const fit = convertImageFit(imgPaint.imageScaleMode);
+  const extras = convertImageCropTile(imgPaint, fit);
 
   // Detect MIME type from image bytes
   function detectMime(bytes: Uint8Array): string {
@@ -377,7 +390,7 @@ function resolveImageSrc(
     const hashHex = Array.from(imgPaint.image.hash).map(b => b.toString(16).padStart(2, '0')).join('');
     const imgBytes = zipImages.get(hashHex);
     if (imgBytes) {
-      return { src: toDataUrl(imgBytes), fit };
+      return { src: toDataUrl(imgBytes), fit, ...extras };
     }
   }
 
@@ -386,7 +399,7 @@ function resolveImageSrc(
   if (blobIndex != null && blobIndex >= 0 && blobIndex < blobs.length) {
     const blob = blobs[blobIndex];
     if (blob?.bytes) {
-      return { src: toDataUrl(blob.bytes), fit };
+      return { src: toDataUrl(blob.bytes), fit, ...extras };
     }
   }
 
@@ -538,7 +551,7 @@ function processNode(
   if (nodeType === 'image') {
     const resolved = resolveImageSrc(nc, blobs, zipImages);
     if (resolved) {
-      node.components.image = { src: resolved.src, fit: resolved.fit };
+      node.components.image = resolved;
     }
   }
 

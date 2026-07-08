@@ -69,7 +69,20 @@ const KNOWN_CAP_BYTES = new Set<number>(Object.values(STROKE_CAPS));
 const KNOWN_ARROWHEAD_BYTES = new Set<number>(Object.values(ARROWHEADS));
 const KNOWN_VERTEX_BYTES = new Set<number>(Object.values(VERTEX_TYPES));
 const KNOWN_FILL_RULE_BYTES = new Set<number>(Object.values(FILL_RULES));
-const KNOWN_FIT_BYTES = new Set<number>(Object.values(IMAGE_FITS));
+// The generated IMAGE_FITS enum front-loads fill/contain/cover (0/1/2); the wire
+// reserves 3/4 for crop/tile (hand-written record — see encodeSections.ts).
+const IMAGE_FIT_CROP_BYTE = 3;
+const IMAGE_FIT_TILE_BYTE = 4;
+const KNOWN_FIT_BYTES = new Set<number>([
+  ...Object.values(IMAGE_FITS),
+  IMAGE_FIT_CROP_BYTE,
+  IMAGE_FIT_TILE_BYTE,
+]);
+
+// IMAGE flags-byte bits — gate the optional tone / crop / tile blocks.
+const IMAGE_FLAG_ADJUST = 1;
+const IMAGE_FLAG_CROP = 2;
+const IMAGE_FLAG_TILE = 4;
 const KNOWN_TEXT_ALIGN_BYTES = new Set<number>(Object.values(TEXT_ALIGNS));
 const KNOWN_TEXT_CASE_BYTES = new Set<number>(Object.values(TEXT_CASES));
 const KNOWN_TEXT_DECORATION_BYTES = new Set<number>(Object.values(TEXT_DECORATIONS));
@@ -169,6 +182,12 @@ export interface DecodedPathV2 {
 export interface DecodedImageV2 {
   assetId: number;
   fit: number;
+  /** 7 tone adjustments (f32) when the ADJUST flag is set, else null. */
+  adjust: number[] | null;
+  /** 2×3 affine crop (6 f32) when the CROP flag is set, else null. */
+  crop: number[] | null;
+  /** tileScale (f32) when the TILE flag is set, else null. */
+  tileScale: number | null;
 }
 
 export interface DecodedSpanV2 {
@@ -506,8 +525,13 @@ function parsePath(c: Cursor): DecodedPathV2 {
 function parseImage(c: Cursor): DecodedImageV2 {
   const assetId = c.u32();
   const fit = assertKnown(c.u8(), KNOWN_FIT_BYTES, 'image fit');
-  c.skip(3); // pad
-  return { assetId, fit };
+  const flags = c.u8();
+  c.skip(2); // _pad u16
+  const adjust =
+    (flags & IMAGE_FLAG_ADJUST) !== 0 ? Array.from({ length: 7 }, () => c.f32()) : null;
+  const crop = (flags & IMAGE_FLAG_CROP) !== 0 ? Array.from({ length: 6 }, () => c.f32()) : null;
+  const tileScale = (flags & IMAGE_FLAG_TILE) !== 0 ? c.f32() : null;
+  return { assetId, fit, adjust, crop, tileScale };
 }
 
 /**
@@ -808,7 +832,16 @@ function pathJson(path: DecodedPathV2): string {
 }
 
 function imageJson(image: DecodedImageV2): string {
-  return `{"asset_id":${image.assetId},"fit":${image.fit}}`;
+  // Mirror the Rust dump's `write_image`: floats as f32 bit patterns, optional
+  // blocks as `null` when absent, so the two dumps byte-match.
+  const adjustBits =
+    image.adjust !== null ? `[${image.adjust.map(f32Bits).join(',')}]` : 'null';
+  const cropBits = image.crop !== null ? `[${image.crop.map(f32Bits).join(',')}]` : 'null';
+  const tileScaleBits = image.tileScale !== null ? `${f32Bits(image.tileScale)}` : 'null';
+  return (
+    `{"asset_id":${image.assetId},"fit":${image.fit}` +
+    `,"adjust_bits":${adjustBits},"crop_bits":${cropBits},"tile_scale_bits":${tileScaleBits}}`
+  );
 }
 
 function spanJson(span: DecodedSpanV2): string {
