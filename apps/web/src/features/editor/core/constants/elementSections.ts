@@ -12,7 +12,8 @@ export type SectionType =
   | 'text'
   | 'arrowheads'
   | 'image'
-  | 'autoLayout';
+  | 'autoLayout'
+  | 'export';
 
 export interface SectionConfig {
   type: SectionType;
@@ -30,6 +31,7 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'cornerRadius' },
     { type: 'effects' },
     { type: 'appearance' },
+    { type: 'export' },
   ],
   ellipse: [
     { type: 'transform' },
@@ -38,6 +40,7 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'stroke' },
     { type: 'effects' },
     { type: 'appearance' },
+    { type: 'export' },
   ],
   frame: [
     { type: 'transform' },
@@ -48,6 +51,7 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'cornerRadius' },
     { type: 'effects' },
     { type: 'appearance' },
+    { type: 'export' },
   ],
   text: [
     { type: 'transform' },
@@ -57,12 +61,14 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'stroke' },
     { type: 'effects' },
     { type: 'appearance' },
+    { type: 'export' },
   ],
   line: [
     { type: 'transform' },
     { type: 'constraints' },
     { type: 'stroke' },
     { type: 'appearance' },
+    { type: 'export' },
   ],
   arrow: [
     { type: 'transform' },
@@ -70,6 +76,7 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'stroke' },
     { type: 'arrowheads' },
     { type: 'appearance' },
+    { type: 'export' },
   ],
   path: [
     { type: 'transform' },
@@ -78,22 +85,26 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'stroke' },
     { type: 'effects' },
     { type: 'appearance' },
+    { type: 'export' },
   ],
   image: [
     { type: 'transform' },
     { type: 'constraints' },
     { type: 'image' },
     { type: 'appearance' },
+    { type: 'export' },
   ],
   slice: [
     { type: 'transform' },
     { type: 'appearance' },
+    { type: 'export' },
   ],
   section: [
     { type: 'transform' },
     { type: 'constraints' },
     { type: 'fill' },
     { type: 'appearance' },
+    { type: 'export' },
   ],
 };
 

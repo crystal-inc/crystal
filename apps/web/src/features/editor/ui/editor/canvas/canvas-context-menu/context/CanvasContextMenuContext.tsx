@@ -7,6 +7,7 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { convertNodeTypeFromSelection } from '@/features/editor/core/operations/interactive/convertNodeTypeFromSelection';
+import { exportSelectionFromContext } from '@/features/editor/core/operations/interactive/exportSelectionFromContext';
 import { findNodesWithSame } from '@/features/editor/core/utils/findNodesWithSame';
 
 interface State {
@@ -22,6 +23,7 @@ interface Actions {
   selectAllWithSameFill: () => void;
   selectAllWithSameStroke: () => void;
   selectAllWithSameType: () => void;
+  export: () => void;
 }
 
 interface Meta {
@@ -38,6 +40,9 @@ interface Meta {
   /** True when there's exactly one node selected. Gates "Select all with
    *  same type". */
   canSelectSameType: boolean;
+  /** True when the selection is non-empty. Gates "Export…" (any node is
+   *  exportable — SVG always, PNG/JPG via render-core). */
+  canExport: boolean;
   /** True when at least one of the action items is eligible. Read by
    *  `Trigger` (capture-phase gate) and `Content` (conditional render). */
   hasAnyAction: boolean;
@@ -95,6 +100,8 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
   const canSelectSameStroke =
     focused != null && hasComponent(focused, 'strokes') && focused.components.strokes.strokes.length > 0;
 
+  const canExport = hasSelection;
+
   const hasAnyAction =
     canWrap ||
     canUngroup ||
@@ -102,7 +109,8 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
     canConvertToFrame ||
     canSelectSameFill ||
     canSelectSameStroke ||
-    canSelectSameType;
+    canSelectSameType ||
+    canExport;
 
   const actions: Actions = {
     wrapInContainer: () => wrapInContainerFromSelection('frame'),
@@ -121,6 +129,7 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
       if (!graph || !focused) return;
       setSelection(findNodesWithSame(graph, focused.id, 'type'));
     },
+    export: () => void exportSelectionFromContext(),
   };
 
   const value: ContextValue = {
@@ -134,6 +143,7 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
       canSelectSameFill,
       canSelectSameStroke,
       canSelectSameType,
+      canExport,
       hasAnyAction,
     },
   };

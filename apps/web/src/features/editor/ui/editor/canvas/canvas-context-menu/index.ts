@@ -9,6 +9,7 @@ import { SelectAllWithSameFillItem } from './components/SelectAllWithSameFillIte
 import { SelectAllWithSameStrokeItem } from './components/SelectAllWithSameStrokeItem';
 import { SelectAllWithSameTypeItem } from './components/SelectAllWithSameTypeItem';
 import { SelectSameSeparator } from './components/SelectSameSeparator';
+import { ExportItem } from './components/ExportItem';
 
 export { useCanvasContextMenu, CanvasContextMenuProvider } from './context/CanvasContextMenuContext';
 
@@ -20,6 +21,7 @@ export const CanvasContextMenu = {
   ConvertToSectionItem,
   ConvertToFrameItem,
   UngroupItem,
+  ExportItem,
   SelectSameSeparator,
   SelectAllWithSameFillItem,
   SelectAllWithSameStrokeItem,

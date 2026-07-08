@@ -1,0 +1,96 @@
+import type { OperationResult } from '@repo/workspace/operations';
+import type { ExportSetting } from '@repo/engine/nodes';
+import { serializeNodeToSvg } from '@repo/engine/svg-export';
+import { notify } from '@repo/ui-kit/feedback/notify';
+import { requireGraph } from '@/features/editor/core/stores/scene';
+import { getActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
+import { createTextGeometryProvider } from '@/features/editor/core/operations/textGeometryProvider';
+import { downloadBlob } from '@/shared/utils/downloadBlob';
+
+export interface RunExportInput {
+  nodeId: string;
+  setting: ExportSetting;
+}
+
+/** What a successful export produced (returned for the caller / tests; the file
+ *  is already downloaded by the time this resolves). Exactly one of
+ *  `svg` / `bytes` is set. */
+export interface ExportPayload {
+  filename: string;
+  svg?: string;
+  bytes?: Uint8Array;
+}
+
+const MIME: Record<ExportSetting['format'], string> = {
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  pdf: 'application/pdf',
+};
+
+/** `${name}${suffix}${@Nx if scale>1}.${format}`, name sanitized for a filename
+ *  (matches common design-tool naming). */
+function exportFilename(name: string, setting: ExportSetting): string {
+  const base = (name || 'export').replace(/[\\/:*?"<>|]/g, '-').trim() || 'export';
+  const scaleTag = setting.scale > 1 ? `@${setting.scale}x` : '';
+  return `${base}${setting.suffix}${scaleTag}.${setting.format}`;
+}
+
+/**
+ * EXPORT one node in one format, then trigger a browser download (layer E, the
+ * point of the feature). Not a scene mutation — export is a READ, so there is no
+ * `doc.atomic` / undo entry.
+ *
+ *  - `svg`      → X1 pure-engine serializer (`serializeNodeToSvg`) with apps/web's
+ *                 `TextGeometryProvider`; downloads the SVG text. Lossy conversions
+ *                 (angular gradients, backdrop blur, …) are surfaced via `notify`
+ *                 (never-silent), the file still downloads.
+ *  - `png`/`jpg`→ X2 render-core offscreen raster via the active export channel.
+ *                 A `null` (no live render-core channel registered / unknown id /
+ *                 over-cap) reports via `notify` and returns `ok:false` — never a
+ *                 truncated/empty file.
+ *  - `pdf`      → documented v1 gap (the web Skia build lacks the `pdf` feature) →
+ *                 `notify('PDF export…')`, `ok:false`. Never a broken file.
+ */
+export async function runExport(input: RunExportInput): Promise<OperationResult<ExportPayload>> {
+  const { nodeId, setting } = input;
+  const graph = requireGraph();
+  const node = graph.getNode(nodeId);
+  if (!node) {
+    return { ok: false, error: { code: 'no-node', message: `Node ${nodeId} not found` } };
+  }
+  const filename = exportFilename(node.name, setting);
+
+  if (setting.format === 'svg') {
+    const { svg, report } = serializeNodeToSvg(graph, nodeId, {
+      text: createTextGeometryProvider(graph),
+      contentsOnly: setting.contentsOnly ?? true,
+    });
+    downloadBlob(svg, filename, MIME.svg);
+    if (report.lossy.length > 0) {
+      const approx = report.lossy.reduce((n, e) => n + e.count, 0);
+      notify(`Exported ${filename} with ${approx} approximation${approx === 1 ? '' : 's'}`);
+    }
+    return { ok: true, data: { filename, svg } };
+  }
+
+  if (setting.format === 'png' || setting.format === 'jpg') {
+    const channel = getActiveExportChannel();
+    const bytes = channel?.exportNode(nodeId, { scale: setting.scale, format: setting.format });
+    if (!bytes) {
+      notify(`${setting.format.toUpperCase()} export needs the render-core renderer — coming soon`, {
+        error: true,
+      });
+      return {
+        ok: false,
+        error: { code: 'raster-unavailable', message: `${setting.format} export unavailable` },
+      };
+    }
+    downloadBlob(bytes, filename, MIME[setting.format]);
+    return { ok: true, data: { filename, bytes } };
+  }
+
+  // pdf — documented v1 gap.
+  notify('PDF export coming soon');
+  return { ok: false, error: { code: 'pdf-unavailable', message: 'PDF export not available in v1' } };
+}

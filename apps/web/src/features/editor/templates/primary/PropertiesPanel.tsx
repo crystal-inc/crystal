@@ -35,6 +35,7 @@ import {
   ModeOverrideSection,
   LayoutChildInputs,
   AlignDistributeSection,
+  ExportSection,
 } from '@/features/editor/ui/properties/sections';
 
 export function PrimaryPropertiesPanel() {
@@ -133,6 +134,7 @@ function SelectionInspector() {
       {has('appearance') && <AppearanceInputs ids={ids} />}
       {has('arrowheads') && <ArrowheadInputs ids={ids} />}
       {has('image') && <ImageInputs ids={ids} />}
+      {has('export') && <ExportSection ids={ids} />}
     </Properties.Stack>
   );
 }

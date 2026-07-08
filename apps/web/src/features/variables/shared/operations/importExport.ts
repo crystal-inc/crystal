@@ -20,18 +20,12 @@ import {
 } from '@repo/engine/variables';
 import { generateId } from '@repo/shared';
 import { type WorkspaceDoc, propagateAllValueSources } from '@repo/workspace';
+import { downloadBlob } from '@/shared/utils/downloadBlob';
 
 export function exportVariables(doc: WorkspaceDoc): void {
   const data = serializeVariableStore(doc.variableStore);
   const json = JSON.stringify(data, null, 2);
-  const blob = new Blob([json], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'variables.tokens.json';
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadBlob(json, 'variables.tokens.json', 'application/json');
 }
 
 export type ImportResult =
