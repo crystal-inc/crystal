@@ -68,7 +68,15 @@ export function cloneNode(node: BaseNode): BaseNode {
     components.arrowheads = { ...c.arrowheads };
   }
   if (c.image) {
-    components.image = { ...c.image };
+    components.image = {
+      ...c.image,
+      // Deep-copy the nested value objects so a clone can never share (and
+      // then mutate) the source's adjustment object / crop tuple.
+      ...(c.image.adjustments ? { adjustments: { ...c.image.adjustments } } : {}),
+      ...(c.image.cropTransform
+        ? { cropTransform: [...c.image.cropTransform] as [number, number, number, number, number, number] }
+        : {}),
+    };
   }
   if (c.effects) {
     components.effects = {

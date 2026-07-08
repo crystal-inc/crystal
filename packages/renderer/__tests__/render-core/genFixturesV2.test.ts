@@ -297,7 +297,24 @@ function buildMixedKinds(): Fixture {
   g.addNode(section, null);
   const image = createNode('image', {
     transform: { x: 20, y: 20, width: 64, height: 48 },
-    image: { src: 'https://example.com/cat.png', fit: 'cover' },
+    // fit 'crop' with a non-identity cropTransform AND non-neutral tone
+    // adjustments — exercises the P2/P3 variable-length ImageRef (ADJUST|CROP
+    // flags → a 60-byte record) through the REAL Rust reader in
+    // fixtures_roundtrip, not just the TS round-trip.
+    image: {
+      src: 'https://example.com/cat.png',
+      fit: 'crop',
+      adjustments: {
+        exposure: 0.25,
+        contrast: -0.1,
+        saturation: 0.5,
+        temperature: 0.2,
+        tint: -0.3,
+        highlights: 0.4,
+        shadows: -0.15,
+      },
+      cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+    },
     cornerRadius: { cornerRadius: 7 },
     effects: {
       effects: [

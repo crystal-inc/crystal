@@ -1,5 +1,5 @@
 import type * as Y from 'yjs';
-import type { Fill, Stroke, Effect, BlendMode, RGBA } from '@repo/paint';
+import type { Fill, Stroke, Effect, BlendMode, RGBA, ImageAdjustments } from '@repo/paint';
 import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
 import type { ColorModifier } from '../variables/types';
 
@@ -163,9 +163,63 @@ export interface ArrowheadComponent {
   endArrowhead: 'none' | 'arrow' | 'circle';
 }
 
+/**
+ * How the raster fits the node box.
+ *   * `fill` / `contain` / `cover` — scale the whole image (stretch / letterbox
+ *     / max-cover-clip).
+ *   * `crop` — select a sub-region of the source via `cropTransform`.
+ *   * `tile` — repeat the source across the box, scaled by `tileScale`.
+ */
+export type ImageFit = 'fill' | 'contain' | 'cover' | 'crop' | 'tile';
+
+/**
+ * Crop transform: a row-major 2×3 affine matrix `[a, b, tx, c, d, ty]` mapping
+ * the node box's unit square into the source image's normalized (0..1) space.
+ * Identity (`IDENTITY_CROP_TRANSFORM`) selects the full image. Mirrors Figma's
+ * `imageTransform` (used under its CROP scale mode) so an imported crop
+ * round-trips losslessly. Only meaningful when `fit === 'crop'`.
+ */
+export type ImageCropTransform = readonly [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+
+/** The identity 2×3 crop transform — selects the whole source image. */
+export const IDENTITY_CROP_TRANSFORM: ImageCropTransform = [1, 0, 0, 0, 1, 0];
+
+/** True when a crop transform is (within epsilon) the identity — full image. */
+export function cropTransformIsIdentity(t: ImageCropTransform): boolean {
+  const EPS = 1e-6;
+  const [a, b, tx, c, d, ty] = t;
+  return (
+    Math.abs(a - 1) <= EPS &&
+    Math.abs(b) <= EPS &&
+    Math.abs(tx) <= EPS &&
+    Math.abs(c) <= EPS &&
+    Math.abs(d - 1) <= EPS &&
+    Math.abs(ty) <= EPS
+  );
+}
+
 export interface ImageComponent {
   src: string;
-  fit: 'fill' | 'contain' | 'cover';
+  fit: ImageFit;
+  /**
+   * Tone adjustments (7 floats, each `-1..1`). Absent = neutral (no tone
+   * filter). Applied to every fit mode.
+   */
+  adjustments?: ImageAdjustments;
+  /**
+   * Crop sub-region (2×3 affine, normalized source space). Absent = full
+   * image. Consumed when `fit === 'crop'`.
+   */
+  cropTransform?: ImageCropTransform;
+  /** Tile repetition scale (`> 0`). Absent = 1. Consumed when `fit === 'tile'`. */
+  tileScale?: number;
 }
 
 export interface EffectsComponent {

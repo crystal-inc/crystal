@@ -77,6 +77,9 @@ export const TEXT_DOC = 'text:doc';
 
 export const IMAGE_SRC = 'image:src';
 export const IMAGE_FIT = 'image:fit';
+export const IMAGE_ADJUSTMENTS = 'image:adjustments';
+export const IMAGE_CROP = 'image:crop';
+export const IMAGE_TILE_SCALE = 'image:tileScale';
 
 // --- Components / variants / instances ---
 

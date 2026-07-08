@@ -115,7 +115,7 @@ mod tests {
     }
 
     fn image_ref() -> Option<ImageRef> {
-        Some(ImageRef { asset_id: 1, fit: ImageFit::Fill })
+        Some(ImageRef { asset_id: 1, fit: ImageFit::Fill, ..Default::default() })
     }
 
     // P0 AUDIT FIX #3: `effective_drawables` counted only fills/strokes, so an

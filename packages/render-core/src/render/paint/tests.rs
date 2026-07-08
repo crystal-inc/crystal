@@ -73,7 +73,7 @@ use crate::tiles::grid::TILE_SIZE;
             y,
             w,
             h,
-            image: Some(ImageRef { asset_id: 1, fit: ImageFit::Fill }),
+            image: Some(ImageRef { asset_id: 1, fit: ImageFit::Fill, ..Default::default() }),
             ..Shape::default()
         }
     }

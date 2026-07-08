@@ -60,8 +60,11 @@ import {
   EFFECTS,
   EXPORT_SETTINGS,
   FILLS,
+  IMAGE_ADJUSTMENTS,
+  IMAGE_CROP,
   IMAGE_FIT,
   IMAGE_SRC,
+  IMAGE_TILE_SCALE,
   LAYOUT_GRIDS,
   INSTANCE_ACTIVE_VARIANT_ID,
   INSTANCE_MAIN_COMPONENT_ID,
@@ -250,10 +253,20 @@ function assignComponent(
       return;
     case 'image':
       if (yNode.has(IMAGE_SRC)) {
-        components.image = {
+        const image: ImageComponent = {
           src: yNode.get(IMAGE_SRC) as string,
           fit: yNode.get(IMAGE_FIT) as ImageComponent['fit'],
         };
+        if (yNode.has(IMAGE_ADJUSTMENTS)) {
+          image.adjustments = yNode.get(IMAGE_ADJUSTMENTS) as ImageComponent['adjustments'];
+        }
+        if (yNode.has(IMAGE_CROP)) {
+          image.cropTransform = yNode.get(IMAGE_CROP) as ImageComponent['cropTransform'];
+        }
+        if (yNode.has(IMAGE_TILE_SCALE)) {
+          image.tileScale = yNode.get(IMAGE_TILE_SCALE) as number;
+        }
+        components.image = image;
       } else {
         delete components.image;
       }

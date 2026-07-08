@@ -19,7 +19,12 @@ import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
-import { IMAGE_PAINT_PLACEHOLDER } from '@repo/paint';
+import { cropTransformIsIdentity } from '@repo/engine/nodes';
+import {
+  IMAGE_ADJUSTMENT_ORDER,
+  IMAGE_PAINT_PLACEHOLDER,
+  imageAdjustmentsAreNeutral,
+} from '@repo/paint';
 import type { Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../../src/render-core/DeltaSerializerV2';
@@ -253,9 +258,40 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
           }
         : null;
     const imageComp = node.components.image;
+    // Replicate `encodeImageRef`'s fit byte (crop=3/tile=4 extend the enum) and
+    // its flags-gating (which optional blocks ride the wire) as the INDEPENDENT
+    // expected value the decoder must reproduce.
+    const imageFitByte =
+      imageComp === undefined
+        ? 0
+        : imageComp.fit === 'crop'
+          ? 3
+          : imageComp.fit === 'tile'
+            ? 4
+            : IMAGE_FITS[imageComp.fit];
     const image =
       imageComp !== undefined
-        ? { assetId: assetIdFor(imageComp.src), fit: IMAGE_FITS[imageComp.fit] }
+        ? {
+            assetId: assetIdFor(imageComp.src),
+            fit: imageFitByte,
+            adjust:
+              imageComp.adjustments !== undefined &&
+              !imageAdjustmentsAreNeutral(imageComp.adjustments)
+                ? IMAGE_ADJUSTMENT_ORDER.map((k) => imageComp.adjustments![k])
+                : null,
+            crop:
+              imageComp.fit === 'crop' &&
+              imageComp.cropTransform !== undefined &&
+              !cropTransformIsIdentity(imageComp.cropTransform)
+                ? [...imageComp.cropTransform]
+                : null,
+            tileScale:
+              imageComp.fit === 'tile' &&
+              imageComp.tileScale !== undefined &&
+              imageComp.tileScale !== 1
+                ? imageComp.tileScale
+                : null,
+          }
         : null;
 
     const textComp = node.components.text;

@@ -195,10 +195,46 @@ const pathArb: fc.Arbitrary<PathComponent> = fc.record({
   ),
 });
 
-/** Small src pool so the serializer's asset-id interning DEDUPE is exercised. */
+/** f32-lattice float in a modest range (fast-check's float() is 32-bit). */
+const imageFloatArb = fc.float({ noNaN: true, noDefaultInfinity: true });
+
+const imageAdjustmentsArb = fc.record({
+  exposure: imageFloatArb,
+  contrast: imageFloatArb,
+  saturation: imageFloatArb,
+  temperature: imageFloatArb,
+  tint: imageFloatArb,
+  highlights: imageFloatArb,
+  shadows: imageFloatArb,
+});
+
+const cropTransformArb = fc.tuple(
+  imageFloatArb,
+  imageFloatArb,
+  imageFloatArb,
+  imageFloatArb,
+  imageFloatArb,
+  imageFloatArb,
+) as fc.Arbitrary<[number, number, number, number, number, number]>;
+
+/**
+ * Small src pool so the serializer's asset-id interning DEDUPE is exercised.
+ * fit spans all five modes (incl. the P3 `crop`/`tile`) and the optional
+ * tone/crop/tile fields are `option`-nil so a plain image (all absent) and a
+ * fully-loaded one both round-trip.
+ */
 const imageArb: fc.Arbitrary<ImageComponent> = fc.record({
   src: fc.constantFrom('asset://a.png', 'asset://b.png', 'asset://c.png'),
-  fit: fc.constantFrom('fill' as const, 'contain' as const, 'cover' as const),
+  fit: fc.constantFrom(
+    'fill' as const,
+    'contain' as const,
+    'cover' as const,
+    'crop' as const,
+    'tile' as const,
+  ),
+  adjustments: fc.option(imageAdjustmentsArb, { nil: undefined }),
+  cropTransform: fc.option(cropTransformArb, { nil: undefined }),
+  tileScale: fc.option(imageFloatArb, { nil: undefined }),
 });
 
 /** Every kind the v2 wire speaks, including 'text'. */
