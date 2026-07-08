@@ -168,6 +168,55 @@ export interface FigmaBlob {
   bytes?: Uint8Array;
 }
 
+// ---- Component properties (fig-kiwi names) ----
+//
+// The `.fig` kiwi schema names these `componentPropDefs` / `componentPropRefs` /
+// `componentPropAssignments` (verified against the reverse-engineered kiwi
+// schema — NOT the plugin-API `componentPropertyDefinitions`). A def's identity
+// is a GUID; its display name may carry Figma's `#X:Y` collision suffix.
+
+/** BOOL / TEXT / COLOR / INSTANCE_SWAP — there is NO `VARIANT` type here (variant
+ *  axes are derived from variant child names). `COLOR` has no glaze equivalent. */
+export type FigmaComponentPropType = 'BOOL' | 'TEXT' | 'COLOR' | 'INSTANCE_SWAP';
+
+/** Which node field a child binds to its property. */
+export type FigmaComponentPropNodeField =
+  | 'VISIBLE'
+  | 'TEXT_DATA'
+  | 'OVERRIDDEN_SYMBOL_ID'
+  | 'INHERIT_FILL_STYLE_ID';
+
+/** A property value — exactly one of the three fields is populated per the kiwi
+ *  union (bool → BOOL, text → TEXT, guid → INSTANCE_SWAP / COLOR-style). */
+export interface FigmaComponentPropValue {
+  boolValue?: boolean;
+  textValue?: FigmaTextData;
+  guidValue?: FigmaGUID;
+}
+
+/** A typed property definition, on a component set (or standalone component). */
+export interface FigmaComponentPropDef {
+  id?: FigmaGUID;
+  name?: string;
+  initialValue?: FigmaComponentPropValue;
+  type?: FigmaComponentPropType;
+  isDeleted?: boolean;
+  preferredValues?: { stringValues?: string[] };
+}
+
+/** A child node's binding of one node field to a property def. */
+export interface FigmaComponentPropRef {
+  defID?: FigmaGUID;
+  componentPropNodeField?: FigmaComponentPropNodeField;
+  isDeleted?: boolean;
+}
+
+/** An instance's assigned value for one property def. */
+export interface FigmaComponentPropAssignment {
+  defID?: FigmaGUID;
+  value?: FigmaComponentPropValue;
+}
+
 export interface FigmaNodeChange {
   guid?: FigmaGUID;
   componentID?: FigmaGUID;
@@ -226,9 +275,18 @@ export interface FigmaNodeChange {
   // (Sketch-era "symbol" naming), NOT a top-level `componentID`.
   symbolData?: {
     symbolID?: FigmaGUID;
-    // Per-descendant overrides applied on this instance. `guidPath.guids` is the
-    // path of source guids to the overridden node; we match the deepest.
-    symbolOverrides?: Array<{ guidPath?: { guids?: FigmaGUID[] }; fillPaints?: FigmaPaint[] }>;
+    // Per-descendant overrides applied on this instance. Each entry is a (sparse)
+    // NodeChange keyed by `guidPath.guids` (the path of source guids to the
+    // overridden node; we match the deepest). We type only the fields we read:
+    // fill recolor (`fillPaints`), child visibility (`visible`), text content
+    // (`textData.characters`), and a nested-instance swap (`symbolData.symbolID`).
+    symbolOverrides?: Array<{
+      guidPath?: { guids?: FigmaGUID[] };
+      fillPaints?: FigmaPaint[];
+      visible?: boolean;
+      textData?: FigmaTextData;
+      symbolData?: { symbolID?: FigmaGUID };
+    }>;
   };
   // Figma's RESOLVED per-descendant instance content (flattened through nesting):
   // each entry shares the override `guidPath` space AND carries the same LOCAL
@@ -255,6 +313,12 @@ export interface FigmaNodeChange {
   endArrowhead?: string;
   // Per-node export instructions (PNG/JPG/SVG/PDF @ scale/width/height + suffix).
   exportSettings?: FigmaExportSettings[];
+  // Component properties. `componentPropDefs` on a component set / standalone
+  // component; `componentPropRefs` on a child that binds a node field to a def;
+  // `componentPropAssignments` on an instance (its per-property values).
+  componentPropDefs?: FigmaComponentPropDef[];
+  componentPropRefs?: FigmaComponentPropRef[];
+  componentPropAssignments?: FigmaComponentPropAssignment[];
   // Many more fields exist but we only type what we use
   [key: string]: unknown;
 }

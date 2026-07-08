@@ -1,0 +1,270 @@
+import { describe, it, expect } from 'vitest';
+import { convertFigmaTree, buildComponentLibrary } from '@/features/figma-import/convertNode';
+import { createWarningCollector, type ImportWarning } from '@/features/figma-import/importWarnings';
+import { treeNode } from './_fixtures';
+import type { FigmaTreeNode } from '@/features/figma-import/buildTree';
+import type { FigmaGUID } from '@/features/figma-import/parseFigFile';
+import type { BaseNode, ComponentPropertyDef } from '@repo/engine/nodes';
+
+const g = (localID: number): FigmaGUID => ({ sessionID: 0, localID });
+const tx = (x: number, y: number) => ({ m00: 1, m01: 0, m02: x, m10: 0, m11: 1, m12: y });
+
+/** Build a commandsBlob from [tag, ...floats] tuples (1=MOVE 2=LINE 0=CLOSE). */
+function cmdBlob(...cmds: number[][]): Uint8Array {
+  const size = cmds.reduce((n, c) => n + 1 + (c.length - 1) * 4, 0);
+  const bytes = new Uint8Array(size);
+  const dv = new DataView(bytes.buffer);
+  let o = 0;
+  for (const [tag, ...fl] of cmds) {
+    bytes[o++] = tag!;
+    for (const f of fl) { dv.setFloat32(o, f, true); o += 4; }
+  }
+  return bytes;
+}
+const triangle = () => cmdBlob([1, 0, 0], [2, 10, 0], [2, 0, 10], [0]); // bbox 0,0,10,10 / 3 verts
+
+/** Run conversion with a live warning collector. */
+function convert(nodes: FigmaTreeNode[], library = new Map<string, FigmaTreeNode>()) {
+  const collector = createWarningCollector();
+  const result = convertFigmaTree(nodes, [{ bytes: triangle() }], new Map(), library, collector.push);
+  return { ...result, warnings: collector.warnings };
+}
+const byName = (nodes: BaseNode[], name: string) => nodes.find((n) => n.name === name)!;
+const defsOf = (set: BaseNode): ComponentPropertyDef[] =>
+  set.components.componentPropertyDefs?.definitions ?? [];
+const cpWarn = (warnings: ImportWarning[]) => warnings.filter((w) => w.feature === 'Component property');
+
+// ── Variant axes (child names) merged with typed defs ───────────────────────
+
+describe('component-property import — variant axes + typed defs', () => {
+  it('derives VARIANT axes from variant child names onto the set', () => {
+    const set = treeNode('COMPONENT_SET', 'Button', { guid: g(10) }, [
+      treeNode('COMPONENT', 'Size=Small, State=Default', { guid: g(1) }),
+      treeNode('COMPONENT', 'Size=Large, State=Hover', { guid: g(2) }),
+    ]);
+    const { nodes } = convert([set]);
+    const defs = defsOf(byName(nodes, 'Button'));
+
+    const size = defs.find((d) => d.id === 'variant:Size')!;
+    const state = defs.find((d) => d.id === 'variant:State')!;
+    expect(size).toMatchObject({ type: 'variant', name: 'Size', variantOptions: ['Small', 'Large'] });
+    expect(state).toMatchObject({ type: 'variant', name: 'State', variantOptions: ['Default', 'Hover'] });
+  });
+
+  it('maps a BOOLEAN def and merges it after the variant axes', () => {
+    const set = treeNode('COMPONENT_SET', 'Button', {
+      guid: g(10),
+      componentPropDefs: [
+        { id: g(100), name: 'Show icon#1:0', type: 'BOOL', initialValue: { boolValue: true } },
+      ],
+    }, [
+      treeNode('COMPONENT', 'State=Default', { guid: g(1) }),
+      treeNode('COMPONENT', 'State=Hover', { guid: g(2) }),
+    ]);
+    const { nodes } = convert([set]);
+    const defs = defsOf(byName(nodes, 'Button'));
+
+    // variant axis first, typed def after.
+    expect(defs[0]!.type).toBe('variant');
+    const bool = defs.find((d) => d.id === 'cpd:0:100')!;
+    // #1:0 suffix stripped for display; stable id derived from the def GUID.
+    expect(bool).toMatchObject({ id: 'cpd:0:100', name: 'Show icon', type: 'boolean', defaultValue: true });
+  });
+
+  it('maps a TEXT def with its default characters', () => {
+    const set = treeNode('COMPONENT_SET', 'Card', {
+      guid: g(10),
+      componentPropDefs: [
+        { id: g(101), name: 'Label', type: 'TEXT', initialValue: { textValue: { characters: 'Hi' } } },
+      ],
+    }, [treeNode('COMPONENT', 'Default', { guid: g(1) })]);
+    const { nodes } = convert([set]);
+    const label = defsOf(byName(nodes, 'Card')).find((d) => d.id === 'cpd:0:101')!;
+    expect(label).toMatchObject({ type: 'text', name: 'Label', defaultValue: 'Hi' });
+  });
+
+  it('maps an INSTANCE_SWAP def, resolving its default target to a componentSet id', () => {
+    const iconSet = treeNode('COMPONENT_SET', 'IconSet', { guid: g(50) }, [
+      treeNode('COMPONENT', 'IconA', { guid: g(51) }),
+    ]);
+    const host = treeNode('COMPONENT_SET', 'Host', {
+      guid: g(10),
+      componentPropDefs: [
+        { id: g(102), name: 'Icon', type: 'INSTANCE_SWAP', initialValue: { guidValue: g(51) }, preferredValues: { stringValues: ['keyA'] } },
+      ],
+    }, [treeNode('COMPONENT', 'Default', { guid: g(1) })]);
+
+    const { nodes } = convert([iconSet, host]);
+    const iconSetNode = byName(nodes, 'IconSet');
+    const swap = defsOf(byName(nodes, 'Host')).find((d) => d.id === 'cpd:0:102')!;
+    expect(swap).toMatchObject({ type: 'instanceSwap', name: 'Icon', defaultValue: iconSetNode.id, preferredValues: ['keyA'] });
+  });
+
+  it('attaches typed defs of a STANDALONE component onto its synthetic set', () => {
+    const standalone = treeNode('COMPONENT', 'Chip', {
+      guid: g(1),
+      componentPropDefs: [{ id: g(100), name: 'On', type: 'BOOL', initialValue: { boolValue: false } }],
+    });
+    const { nodes } = convert([standalone]);
+    const syntheticSet = byName(nodes, 'variant-set');
+    expect(defsOf(syntheticSet).find((d) => d.id === 'cpd:0:100')).toMatchObject({ type: 'boolean', name: 'On' });
+  });
+
+  it('leaves componentPropertyDefs unset for an opaque set with no axes or typed defs', () => {
+    const set = treeNode('COMPONENT_SET', 'Opaque', { guid: g(10) }, [
+      treeNode('COMPONENT', 'Variant 1', { guid: g(1) }),
+      treeNode('COMPONENT', 'Variant 2', { guid: g(2) }),
+    ]);
+    const { nodes } = convert([set]);
+    expect(byName(nodes, 'Opaque').components.componentPropertyDefs).toBeUndefined();
+  });
+});
+
+// ── Child refs → componentPropertyRefs ──────────────────────────────────────
+
+describe('component-property import — child refs', () => {
+  it('maps VISIBLE / TEXT_DATA / OVERRIDDEN_SYMBOL_ID node fields onto refs', () => {
+    const set = treeNode('COMPONENT_SET', 'Button', { guid: g(10) }, [
+      treeNode('COMPONENT', 'Default', { guid: g(1) }, [
+        treeNode('RECTANGLE', 'icon', { guid: g(20), componentPropRefs: [{ defID: g(100), componentPropNodeField: 'VISIBLE' }] }),
+        treeNode('TEXT', 'label', { guid: g(21), textData: { characters: 'x' }, componentPropRefs: [{ defID: g(101), componentPropNodeField: 'TEXT_DATA' }] }),
+        treeNode('INSTANCE', 'nested', { guid: g(22), componentPropRefs: [{ defID: g(102), componentPropNodeField: 'OVERRIDDEN_SYMBOL_ID' }] }),
+      ]),
+    ]);
+    const { nodes } = convert([set]);
+
+    expect(byName(nodes, 'icon').components.componentPropertyRefs).toEqual({ visible: 'cpd:0:100' });
+    expect(byName(nodes, 'label').components.componentPropertyRefs).toEqual({ characters: 'cpd:0:101' });
+    expect(byName(nodes, 'nested').components.componentPropertyRefs).toEqual({ mainComponent: 'cpd:0:102' });
+  });
+
+  it('skips a deleted ref', () => {
+    const set = treeNode('COMPONENT_SET', 'S', { guid: g(10) }, [
+      treeNode('COMPONENT', 'Default', { guid: g(1) }, [
+        treeNode('RECTANGLE', 'r', { guid: g(20), componentPropRefs: [{ defID: g(100), componentPropNodeField: 'VISIBLE', isDeleted: true }] }),
+      ]),
+    ]);
+    const { nodes } = convert([set]);
+    expect(byName(nodes, 'r').components.componentPropertyRefs).toBeUndefined();
+  });
+});
+
+// ── Instance assignments → componentProperties.values ───────────────────────
+
+describe('component-property import — instance values', () => {
+  it('maps componentPropAssignments (bool + text) onto componentProperties.values', () => {
+    const instance = treeNode('INSTANCE', 'Use', {
+      guid: g(200),
+      componentPropAssignments: [
+        { defID: g(100), value: { boolValue: false } },
+        { defID: g(101), value: { textValue: { characters: 'Hello' } } },
+      ],
+    });
+    const { nodes } = convert([instance]);
+    expect(byName(nodes, 'Use').components.componentProperties).toEqual({
+      values: { 'cpd:0:100': false, 'cpd:0:101': 'Hello' },
+    });
+  });
+
+  it('resolves an instance-swap assignment value to a componentSet id', () => {
+    const iconSet = treeNode('COMPONENT_SET', 'IconSet', { guid: g(50) }, [
+      treeNode('COMPONENT', 'IconA', { guid: g(51) }),
+    ]);
+    const instance = treeNode('INSTANCE', 'Use', {
+      guid: g(200),
+      componentPropAssignments: [{ defID: g(102), value: { guidValue: g(51) } }],
+    });
+    const { nodes } = convert([iconSet, instance]);
+    const iconSetNode = byName(nodes, 'IconSet');
+    expect(byName(nodes, 'Use').components.componentProperties!.values['cpd:0:102']).toBe(iconSetNode.id);
+  });
+});
+
+// ── symbolOverrides — visible applied, text/swap warned ─────────────────────
+
+describe('component-property import — instance symbol overrides', () => {
+  // Component "Icon" 24×24 with a single vector "glyph" (triangle geometry, blob 0).
+  function iconLibrary() {
+    const glyph = treeNode('VECTOR', 'glyph', {
+      guid: g(52), transform: tx(0, 0), size: { x: 10, y: 10 },
+      fillGeometry: [{ commandsBlob: 0 }], fillPaints: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0, a: 1 }, visible: true }],
+    });
+    const comp = treeNode('COMPONENT', 'Icon', { guid: g(50), size: { x: 24, y: 24 } }, [glyph]);
+    return buildComponentLibrary([treeNode('CANVAS', 'lib', {}, [comp])]);
+  }
+
+  it('applies a visible=false override by hiding the matched flattened node', () => {
+    const instance = treeNode('INSTANCE', 'Use', {
+      guid: g(200), size: { x: 24, y: 24 },
+      symbolData: {
+        symbolID: g(50),
+        symbolOverrides: [{ guidPath: { guids: [g(152)] }, visible: false }],
+      },
+      derivedSymbolData: [
+        { guidPath: { guids: [g(152)] }, size: { x: 10, y: 10 }, transform: tx(0, 0), fillGeometry: [{ commandsBlob: 0 }] },
+      ],
+    });
+    const { nodes } = convert([instance], iconLibrary());
+    expect(byName(nodes, 'glyph').components.appearance.visible).toBe(false);
+  });
+
+  it('warns (never-silent) for a per-instance text or swap override on flattened content', () => {
+    const instance = treeNode('INSTANCE', 'Use', {
+      guid: g(200), size: { x: 24, y: 24 },
+      symbolData: {
+        symbolID: g(50),
+        symbolOverrides: [
+          { guidPath: { guids: [g(152)] }, textData: { characters: 'Overridden' } },
+          { guidPath: { guids: [g(153)] }, symbolData: { symbolID: g(999) } },
+        ],
+      },
+    });
+    const { warnings } = convert([instance], iconLibrary());
+    const reasons = cpWarn(warnings).map((w) => w.reason);
+    expect(reasons.some((r) => r.includes('text override'))).toBe(true);
+    expect(reasons.some((r) => r.includes('component-swap override'))).toBe(true);
+  });
+});
+
+// ── Never-silent — unmappable kinds warn ────────────────────────────────────
+
+describe('component-property import — lossy-report (unmappable kinds)', () => {
+  it('warns for a COLOR component-property def (no glaze equivalent)', () => {
+    const set = treeNode('COMPONENT_SET', 'S', {
+      guid: g(10),
+      componentPropDefs: [{ id: g(100), name: 'Tint', type: 'COLOR', initialValue: { guidValue: g(999) } }],
+    }, [treeNode('COMPONENT', 'Default', { guid: g(1) })]);
+    const { nodes, warnings } = convert([set]);
+    expect(cpWarn(warnings).some((w) => w.reason.includes('unsupported type') && w.reason.includes('COLOR'))).toBe(true);
+    expect(defsOf(byName(nodes, 'S')).some((d) => d.id === 'cpd:0:100')).toBe(false);
+  });
+
+  it('warns for an INHERIT_FILL_STYLE_ID ref field (no glaze equivalent)', () => {
+    const set = treeNode('COMPONENT_SET', 'S', { guid: g(10) }, [
+      treeNode('COMPONENT', 'Default', { guid: g(1) }, [
+        treeNode('RECTANGLE', 'r', { guid: g(20), componentPropRefs: [{ defID: g(100), componentPropNodeField: 'INHERIT_FILL_STYLE_ID' }] }),
+      ]),
+    ]);
+    const { nodes, warnings } = convert([set]);
+    expect(cpWarn(warnings).some((w) => w.reason.includes('INHERIT_FILL_STYLE_ID'))).toBe(true);
+    expect(byName(nodes, 'r').components.componentPropertyRefs).toBeUndefined();
+  });
+
+  it('warns when an instance swap value cannot be resolved to a component', () => {
+    const instance = treeNode('INSTANCE', 'Use', {
+      guid: g(200),
+      componentPropAssignments: [{ defID: g(102), value: { guidValue: g(999) } }],
+    });
+    const { nodes, warnings } = convert([instance]);
+    expect(cpWarn(warnings).some((w) => w.reason.includes("couldn't be resolved"))).toBe(true);
+    // The unresolved value is dropped, not stored as a dangling guid.
+    expect(byName(nodes, 'Use').components.componentProperties).toBeUndefined();
+  });
+
+  it('does not warn for a clean component set with no typed properties', () => {
+    const set = treeNode('COMPONENT_SET', 'Clean', { guid: g(10) }, [
+      treeNode('COMPONENT', 'Size=Small', { guid: g(1) }),
+    ]);
+    expect(cpWarn(convert([set]).warnings)).toEqual([]);
+  });
+});

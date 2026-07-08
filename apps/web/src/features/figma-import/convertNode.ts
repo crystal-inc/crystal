@@ -14,6 +14,11 @@ import { convertExportSettings } from './convertExportSettings';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { resolveInstances, guidKey, instanceComponentGuid } from './resolveInstances';
 import { resolveDefaultVariants } from './resolveDefaultVariants';
+import {
+  applyComponentPropertyRefs,
+  applyComponentPropertyDefs,
+  applyComponentPropertyAssignments,
+} from './convertComponentProperties';
 import type { PushWarning } from './importWarnings';
 import { createNode, type BaseNode, type NodeType, type SubPath } from '@repo/engine/nodes';
 
@@ -159,11 +164,19 @@ function geomSignature(subPaths: readonly SubPath[]): string {
  * Operand overrides (a boolean op's input vectors) resolve to a signature no
  * flattened node has (the boolean renders as its result only) → no target,
  * correct: the operands aren't drawn.
+ *
+ * Beyond fill recolor, a `visible: false` override hides the matched node. Text
+ * (`characters`) and component-swap overrides target nodes the geometry bridge
+ * can't match to flattened content (a text node has no path signature; a swap
+ * repoints a nested subtree), so — never-silent — they warn: faithful
+ * per-instance text/swap resolution is the Layer B renderer rework.
  */
 function applyInstanceOverrides(
   instanceNc: NodeChange,
   flattenedDescendants: BaseNode[],
   blobs: FigmaBlob[],
+  push: PushWarning,
+  instanceId: string,
 ): void {
   const overrides = instanceNc.symbolData?.symbolOverrides;
   if (!overrides || overrides.length === 0) return;
@@ -190,11 +203,35 @@ function applyInstanceOverrides(
   }
 
   for (const ov of overrides) {
-    if (!ov.fillPaints) continue;
     const sig = sigByGuid.get(deepGuidKey(ov.guidPath?.guids));
     const target = sig ? nodeBySig.get(sig) : undefined;
-    if (target && target.components.fills) {
+
+    // Fill recolor — apply when the bridge matched a target. An unmatched fill
+    // override is legitimately common (a boolean-op operand isn't drawn), so it
+    // stays silent, matching the pre-existing behavior.
+    if (ov.fillPaints && target?.components.fills) {
       target.components.fills = { fills: convertFills(ov.fillPaints) };
+    }
+
+    // Visibility — hide the matched node.
+    if (ov.visible === false && target) {
+      target.components.appearance = { ...target.components.appearance, visible: false };
+    }
+
+    // Text / swap overrides can't be matched to flattened content — never-silent.
+    if (ov.textData?.characters != null) {
+      push(
+        'Component property',
+        'a per-instance text override was dropped (per-instance text needs the instance renderer)',
+        instanceId,
+      );
+    }
+    if (ov.symbolData?.symbolID) {
+      push(
+        'Component property',
+        'a per-instance component-swap override was dropped (per-instance swap needs the instance renderer)',
+        instanceId,
+      );
     }
   }
 }
@@ -588,7 +625,7 @@ function processNode(
       // overflows (the engine doesn't scale a frame's children). Uniform per-axis
       // ratio applied to every descendant's local transform + path geometry.
       scaleFlattenedSubtree(flattened, nc.size, componentSize);
-      applyInstanceOverrides(nc, flattened, blobs);
+      applyInstanceOverrides(nc, flattened, blobs, push, node.id);
     }
     const layout = convertLayout(nc);
     node.components.children = {
@@ -666,6 +703,13 @@ export function convertFigmaTree(
   // Pass 3 — fill defaultVariantId on real ComponentSets (synthetic Sets
   // already had it set during Pass 1's wrap step).
   resolveDefaultVariants(nodes);
+
+  // Pass 4-6 — component properties (CP-F). Refs first (independent); defs after
+  // Pass 3 so variant axes see the default variant; assignments resolve swap
+  // guids against the completed guid map.
+  applyComponentPropertyRefs(nodes, ncMap, push);
+  applyComponentPropertyDefs(nodes, ncMap, guidMap, push);
+  applyComponentPropertyAssignments(nodes, ncMap, guidMap, push);
 
   return { nodes, rootIds };
 }
