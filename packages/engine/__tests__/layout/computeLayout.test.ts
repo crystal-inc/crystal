@@ -145,6 +145,56 @@ describe('computeLayout', () => {
     expect(result.get('c')).toEqual({ x: 170, y: 0, width: 30, height: 20 });
   });
 
+  it('distributes space-evenly on primary axis (equal gaps incl. ends)', () => {
+    const parentTransform = makeTransform({ width: 210, height: 100 });
+    const layout = makeLayout({ mode: 'horizontal', primaryAxisAlign: 'space-evenly' });
+    const children: ChildEntry[] = [
+      { id: 'a', transform: makeTransform({ width: 30, height: 20 }), layoutChild: makeChild() },
+      { id: 'b', transform: makeTransform({ width: 30, height: 20 }), layoutChild: makeChild() },
+      { id: 'c', transform: makeTransform({ width: 30, height: 20 }), layoutChild: makeChild() },
+    ];
+
+    const result = computeLayout(parentTransform, layout, children);
+
+    // sizes = 90, free = 210 - 90 = 120, gap = 120 / (3 + 1) = 30, leading pad = 30
+    expect(result.get('a')).toEqual({ x: 30, y: 0, width: 30, height: 20 });
+    expect(result.get('b')).toEqual({ x: 90, y: 0, width: 30, height: 20 });
+    expect(result.get('c')).toEqual({ x: 150, y: 0, width: 30, height: 20 });
+    // trailing pad also 30: last child ends at 180, parent inner end = 210
+  });
+
+  it('distributes space-around on primary axis (half-pad at the ends)', () => {
+    const parentTransform = makeTransform({ width: 210, height: 100 });
+    const layout = makeLayout({ mode: 'horizontal', primaryAxisAlign: 'space-around' });
+    const children: ChildEntry[] = [
+      { id: 'a', transform: makeTransform({ width: 30, height: 20 }), layoutChild: makeChild() },
+      { id: 'b', transform: makeTransform({ width: 30, height: 20 }), layoutChild: makeChild() },
+      { id: 'c', transform: makeTransform({ width: 30, height: 20 }), layoutChild: makeChild() },
+    ];
+
+    const result = computeLayout(parentTransform, layout, children);
+
+    // sizes = 90, free = 120, gap = 120 / 3 = 40, leading pad = gap / 2 = 20
+    expect(result.get('a')).toEqual({ x: 20, y: 0, width: 30, height: 20 });
+    expect(result.get('b')).toEqual({ x: 90, y: 0, width: 30, height: 20 });
+    expect(result.get('c')).toEqual({ x: 160, y: 0, width: 30, height: 20 });
+    // trailing pad also 20: last child ends at 190, parent inner end = 210
+  });
+
+  it('centers a single child under space-evenly and space-around', () => {
+    const parentTransform = makeTransform({ width: 200, height: 100 });
+    const child: ChildEntry[] = [
+      { id: 'a', transform: makeTransform({ width: 40, height: 20 }), layoutChild: makeChild() },
+    ];
+
+    // free = 200 - 40 = 160 → both modes place the lone child centered (x = 80)
+    const evenly = computeLayout(parentTransform, makeLayout({ primaryAxisAlign: 'space-evenly' }), child);
+    expect(evenly.get('a')).toEqual({ x: 80, y: 0, width: 40, height: 20 });
+
+    const around = computeLayout(parentTransform, makeLayout({ primaryAxisAlign: 'space-around' }), child);
+    expect(around.get('a')).toEqual({ x: 80, y: 0, width: 40, height: 20 });
+  });
+
   it('fills children along primary axis', () => {
     const parentTransform = makeTransform({ width: 300, height: 100 });
     const layout = makeLayout({ mode: 'horizontal', gap: 10 });

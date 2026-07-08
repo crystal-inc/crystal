@@ -2,13 +2,16 @@ import { useState, type ComponentType } from 'react';
 import {
   Rows3,
   Columns3,
-  AlignHorizontalSpaceBetween,
-  AlignVerticalSpaceBetween,
   type LucideProps,
 } from 'lucide-react';
 import { PropertyInput } from '../inputs';
 import { PaddingShorthandInput } from '../inputs/PaddingShorthandInput';
 import { useAutoLayout } from '../hooks/useAutoLayout';
+import {
+  isDistributedAlign,
+  type PrimaryAxisAlign,
+} from '@repo/engine/layout';
+import { Select, type SelectOption } from '@repo/ui-kit/inputs/Select';
 import { PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
 import {
   LinkCornersIcon,
@@ -36,6 +39,17 @@ const MODE_BUTTONS: {
   { value: 'none',       title: 'No layout',         Icon: NoLayoutIcon },
   { value: 'vertical',   title: 'Vertical layout',   Icon: Rows3 },
   { value: 'horizontal', title: 'Horizontal layout', Icon: Columns3 },
+];
+
+/** Primary-axis distribution options. `'packed'` covers all the positional
+ *  modes (min/center/max) — those are chosen via the alignment grid, so
+ *  selecting it just leaves distribution mode. The three `space-*` values map
+ *  1:1 to `PrimaryAxisAlign`. */
+const DISTRIBUTION_OPTIONS: SelectOption[] = [
+  { value: 'packed',        label: 'Packed' },
+  { value: 'space-between', label: 'Space between' },
+  { value: 'space-around',  label: 'Space around' },
+  { value: 'space-evenly',  label: 'Space evenly' },
 ];
 
 export function AutoLayoutModeSelector({ ids }: { ids: readonly string[] }) {
@@ -91,11 +105,9 @@ export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
 
   if (!hasAutoLayout) return null;
 
-  const isSpaceBetween = layout!.primaryAxisAlign === 'space-between';
-  const SpaceBetweenIcon =
-    layout!.mode === 'horizontal'
-      ? AlignHorizontalSpaceBetween
-      : AlignVerticalSpaceBetween;
+  const distribution: string = isDistributedAlign(layout!.primaryAxisAlign)
+    ? layout!.primaryAxisAlign
+    : 'packed';
 
   return (
     <PropertyStack gap='2'>
@@ -109,21 +121,15 @@ export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
         />
         <div className='flex-1 flex flex-col gap-0.5'>
           <PropertyInput label='Gap' value={layout!.gap} onChange={setGap} min={0} nodeId={firstId} target={{ kind: 'layout', field: 'gap' }} />
-          <button
-            type='button'
-            onClick={() => setPrimaryAxisAlign(isSpaceBetween ? 'min' : 'space-between')}
-            className={`flex items-center justify-center h-7 rounded-md transition-colors cursor-pointer ${
-              isSpaceBetween ? 'bg-accent text-white' : 'text-foreground-muted hover:text-foreground'
-            }`}
-            style={
-              isSpaceBetween
-                ? undefined
-                : { background: 'var(--panel-input-bg)' }
+          <Select
+            aria-label='Distribution'
+            className='w-full'
+            value={distribution}
+            options={DISTRIBUTION_OPTIONS}
+            onChange={(v) =>
+              setPrimaryAxisAlign(v === 'packed' ? 'min' : (v as PrimaryAxisAlign))
             }
-            title='Space between — distribute items evenly'
-          >
-            <SpaceBetweenIcon size={13} />
-          </button>
+          />
           <div className='flex items-stretch gap-0.5'>
             <div className='flex-1'>
               <PaddingShorthandInput layout={layout!} onCommit={patchLayout} />

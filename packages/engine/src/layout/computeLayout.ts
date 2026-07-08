@@ -101,13 +101,28 @@ export function computeLayout(
   let primaryOffset: number;
   let spaceBetween = layout.gap;
 
+  // Free space the distribution modes spread. Like the existing `space-between`
+  // branch, the distribute modes IGNORE the fixed `gap` (distribution replaces
+  // the gap) — `totalContentPrimary - totalGap` is the pure sum of child sizes,
+  // so this is `primaryAvailable − Σ childSizes`.
+  const distributableFree = primaryAvailable - (totalContentPrimary - totalGap);
+  const n = resolved.length;
+
   if (layout.primaryAxisAlign === 'center') {
     primaryOffset = (primaryAvailable - totalContentPrimary) / 2;
   } else if (layout.primaryAxisAlign === 'max') {
     primaryOffset = primaryAvailable - totalContentPrimary;
-  } else if (layout.primaryAxisAlign === 'space-between' && resolved.length > 1) {
+  } else if (layout.primaryAxisAlign === 'space-between' && n > 1) {
     primaryOffset = 0;
-    spaceBetween = (primaryAvailable - (totalContentPrimary - totalGap)) / (resolved.length - 1);
+    spaceBetween = distributableFree / (n - 1);
+  } else if (layout.primaryAxisAlign === 'space-evenly') {
+    // equal gaps everywhere incl. both ends: (n + 1) equal slots
+    spaceBetween = distributableFree / (n + 1);
+    primaryOffset = spaceBetween;
+  } else if (layout.primaryAxisAlign === 'space-around') {
+    // each child gets an equal margin on both sides → end pads are half the gap
+    spaceBetween = distributableFree / n;
+    primaryOffset = spaceBetween / 2;
   } else {
     primaryOffset = 0;
   }
