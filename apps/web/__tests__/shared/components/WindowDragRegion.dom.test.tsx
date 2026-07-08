@@ -10,11 +10,26 @@ function setPlatform(value: string) {
   });
 }
 
-describe('WindowDragRegion', () => {
-  afterEach(() => setPlatform(''));
+function setUserAgent(value: string) {
+  Object.defineProperty(window.navigator, 'userAgent', {
+    value,
+    configurable: true,
+  });
+}
 
-  it('renders an aria-hidden macOS window-drag strip on macOS', () => {
+const CHROME_MAC =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36';
+const ELECTRON_MAC = `${CHROME_MAC} Electron/30.0.0`;
+
+describe('WindowDragRegion', () => {
+  afterEach(() => {
+    setPlatform('');
+    setUserAgent('');
+  });
+
+  it('renders an aria-hidden window-drag strip in the macOS Electron desktop app', () => {
     setPlatform('MacIntel');
+    setUserAgent(ELECTRON_MAC);
     const { container } = render(<WindowDragRegion />);
 
     const region = container.querySelector('div[aria-hidden="true"]');
@@ -25,8 +40,19 @@ describe('WindowDragRegion', () => {
     expect(region?.className).toContain('top-0');
   });
 
-  it('renders nothing off macOS', () => {
+  it('renders NOTHING in a macOS browser (no Electron) — the strip must not cover the canvas top', () => {
+    // The bug: a plain macOS browser rendered this `-webkit-app-region: drag`
+    // strip over the top 32px of the full-bleed canvas, swallowing pointer
+    // events so container labels near the top edge became un-hoverable.
+    setPlatform('MacIntel');
+    setUserAgent(CHROME_MAC);
+    const { container } = render(<WindowDragRegion />);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it('renders nothing off macOS (even under Electron — no hiddenInset title bar)', () => {
     setPlatform('Win32');
+    setUserAgent(ELECTRON_MAC);
     const { container } = render(<WindowDragRegion />);
     expect(container.firstChild).toBeNull();
   });
