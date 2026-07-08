@@ -148,6 +148,14 @@ export function cloneNode(node: BaseNode): BaseNode {
     // full clone; a duplicated child keeps its pin/scale behaviour.
     components.constraints = { ...c.constraints };
   }
+  if (c.layoutGrids) {
+    // Grid array — each grid is a flat object whose only nested member is the
+    // `color` RGBA, so spread-the-grid + copy-the-color is a full deep clone
+    // (distinct array, distinct entries, distinct color objects).
+    components.layoutGrids = {
+      grids: c.layoutGrids.grids.map((g) => ({ ...g, color: { ...g.color } })),
+    };
+  }
 
   return {
     id: node.id,

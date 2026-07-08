@@ -168,6 +168,25 @@ export interface FigmaBlob {
   bytes?: Uint8Array;
 }
 
+/**
+ * A single entry of a frame's `layoutGrids` in the `.fig` kiwi schema. The
+ * internal enum names mirror the plugin API (verified for constraints, which
+ * share this uppercase convention): `pattern` ∈ `COLUMNS`/`ROWS`/`GRID`,
+ * `alignment` ∈ `MIN`/`MAX`/`STRETCH`/`CENTER`. `sectionSize` is the band width /
+ * cell edge, `gutterSize` the gap, `offset` the outer margin, `count` the number
+ * of columns/rows. Every field is optional — Figma omits defaults.
+ */
+export interface FigmaLayoutGrid {
+  pattern?: string;
+  alignment?: string;
+  sectionSize?: number;
+  gutterSize?: number;
+  offset?: number;
+  count?: number;
+  visible?: boolean;
+  color?: FigmaColor;
+}
+
 // ---- Component properties (fig-kiwi names) ----
 //
 // The `.fig` kiwi schema names these `componentPropDefs` / `componentPropRefs` /
@@ -274,6 +293,8 @@ export interface FigmaNodeChange {
   // 'MIN' | 'CENTER' | 'MAX' | 'STRETCH' | 'SCALE'.
   horizontalConstraint?: string;
   verticalConstraint?: string;
+  // Layout grids (columns / rows / grid overlay on a frame).
+  layoutGrids?: FigmaLayoutGrid[];
   vectorData?: FigmaVectorData;
   // Instance → main-component link. Figma stores it on `symbolData.symbolID`
   // (Sketch-era "symbol" naming), NOT a top-level `componentID`.

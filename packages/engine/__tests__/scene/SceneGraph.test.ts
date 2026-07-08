@@ -377,6 +377,65 @@ describe('SceneGraph MVP', () => {
       expect(Object.is(first.components.constraints, second.components.constraints)).toBe(true);
     });
 
+    it('layoutGrids — addNode carries it, updateComponent patches, removeComponent clears', () => {
+      const { graph } = freshGraph();
+      const columns = {
+        pattern: 'columns' as const,
+        visible: true,
+        color: { r: 1, g: 0, b: 0, a: 0.1 },
+        count: 12,
+        size: 80,
+        gutter: 20,
+        margin: 16,
+        alignment: 'stretch' as const,
+      };
+      graph.addNode({
+        ...makeRect('a'),
+        components: {
+          ...makeRect('a').components,
+          layoutGrids: { grids: [columns] },
+        },
+      });
+      expect(graph.getNode('a')?.components.layoutGrids).toEqual({ grids: [columns] });
+
+      const rows = { ...columns, pattern: 'rows' as const };
+      graph.updateComponent('a', 'layoutGrids', { grids: [columns, rows] });
+      expect(graph.getNode('a')?.components.layoutGrids?.grids).toHaveLength(2);
+      expect(graph.getNode('a')?.components.layoutGrids?.grids[1]?.pattern).toBe('rows');
+
+      graph.removeComponent('a', 'layoutGrids');
+      expect(graph.getNode('a')?.components.layoutGrids).toBeUndefined();
+    });
+
+    it('layoutGrids — structural sharing: an unrelated edit keeps the same reference', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('a'),
+        components: {
+          ...makeRect('a').components,
+          layoutGrids: {
+            grids: [
+              {
+                pattern: 'grid',
+                visible: true,
+                color: { r: 0, g: 0, b: 0, a: 1 },
+                count: 0,
+                size: 24,
+                gutter: 0,
+                margin: 0,
+                alignment: 'stretch',
+              },
+            ],
+          },
+        },
+      });
+      const first = graph.getNode('a')!;
+      graph.updateComponent('a', 'transform', { x: 42 });
+      const second = graph.getNode('a')!;
+      expect(Object.is(first, second)).toBe(false);
+      expect(Object.is(first.components.layoutGrids, second.components.layoutGrids)).toBe(true);
+    });
+
     it('text doc is stored as Y.XmlFragment under the hood', () => {
       const { graph, ydoc } = freshGraph();
       // Seed a Y.XmlFragment with a known paragraph so we can assert the

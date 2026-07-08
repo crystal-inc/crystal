@@ -1,5 +1,6 @@
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type Operation, nodeId } from '../../ir/operation';
 import type { Constraints } from '../../constraints';
+import type { LayoutGrid } from '../../layoutGrid';
 import { componentPropertyOp, routeSetOp } from '../../ir/route';
 import type { Paint } from '../../paint';
 import type { Stroke } from '../../stroke';
@@ -43,6 +44,13 @@ interface StagedBase {
    * writes it through its host-shaped get/set.
    */
   constraints: Constraints;
+  /**
+   * The frame's layout-grid overlay array. Present on every kind's buffer (like
+   * `constraints`), seeded to `[]`; the façade reads / writes it through its
+   * host-shaped get/set (figma `frame.layoutGrids`, penpot `board.guides`). A
+   * non-frame host node rejects the write at apply (never a silent drop).
+   */
+  layoutGrids: LayoutGrid[];
   /**
    * Stage a `set-component-property` op for one component/variant property on this
    * node (`defId` = the property's stable host key). NOT a settable field (it has
@@ -94,6 +102,7 @@ const seedFromResolved = (resolved: Record<string, unknown>): Buffer => ({
   strokes: [],
   cornerRadius: 0,
   constraints: { horizontal: 'min', vertical: 'min' },
+  layoutGrids: [],
   ...resolved,
 });
 
@@ -115,6 +124,7 @@ export function createRecorder(
       strokes: [],
       cornerRadius: 0,
       constraints: { horizontal: 'min', vertical: 'min' },
+  layoutGrids: [],
       x: s.x,
       y: s.y,
       width: s.width,

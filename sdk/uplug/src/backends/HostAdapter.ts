@@ -5,6 +5,7 @@ import type { RichNodeSnapshot } from '../ir/read';
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
 import type { Constraints } from '../constraints';
+import type { LayoutGrid } from '../layoutGrid';
 
 /**
  * The ENTIRE host-specific backend surface. The shared engine (`engine.ts`) owns
@@ -36,6 +37,14 @@ export interface HostAdapter<Handle> {
    */
   setConstraints(handle: Handle, value: Constraints): void;
   /**
+   * Replace the WHOLE layout-grid overlay array on a frame handle (the neutral
+   * `LayoutGrid[]`). figma → `frame.layoutGrids = [...]` (neutral→figma grids);
+   * penpot → `board.guides = [...]` (neutral→penpot column/row/square guides);
+   * glaze → buffers the `layoutGrids` component. The neutral superset covers both
+   * hosts, so this never degrades on a frame; a non-frame host node rejects it.
+   */
+  setLayoutGrids(handle: Handle, value: LayoutGrid[]): void;
+  /**
    * Set ONE component/variant property on an instance handle (`defId` = the
    * property's stable host key). figma → `instance.setProperties({ [defId]: value })`;
    * glaze → buffers a `componentProperties.values[defId]` write; penpot → throws
@@ -52,6 +61,8 @@ export interface HostAdapter<Handle> {
   assertCorner(value: CornerRadius): void;
   /** Mirror {@link setConstraints} — throw EXACTLY what its mutator would (nothing today: always mappable). */
   assertConstraints(value: Constraints): void;
+  /** Mirror {@link setLayoutGrids} — throw EXACTLY what its mutator would (a bad grid pattern/color). */
+  assertLayoutGrids(value: LayoutGrid[]): void;
   /** Mirror {@link setComponentProperty} — throw EXACTLY what its mutator would. */
   assertComponentProperty(defId: string, value: string | boolean): void;
 

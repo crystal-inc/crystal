@@ -3,6 +3,7 @@ import type { BaseNode, NodeType } from '@repo/engine/nodes';
 export type SectionType =
   | 'transform'
   | 'constraints'
+  | 'layoutGrid'
   | 'fill'
   | 'stroke'
   | 'cornerRadius'
@@ -41,6 +42,7 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
   frame: [
     { type: 'transform' },
     { type: 'constraints' },
+    { type: 'layoutGrid' },
     { type: 'fill' },
     { type: 'stroke' },
     { type: 'cornerRadius' },

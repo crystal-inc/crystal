@@ -1,6 +1,7 @@
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
 import type { Constraints } from '../constraints';
+import type { LayoutGrid } from '../layoutGrid';
 
 export type NodeId = string & { readonly __node: unique symbol };
 export const nodeId = (s: string): NodeId => s as NodeId;
@@ -41,6 +42,9 @@ export type Operation =
   // Set BOTH constraint axes on a node at once (the neutral `{ horizontal,
   // vertical }`). Field-routed from the `constraints` create-config field.
   | { kind: 'set-constraints'; ref: NodeId; value: Constraints }
+  // Replace the WHOLE layout-grid array on a frame (the neutral `LayoutGrid[]`).
+  // Field-routed from the `layoutGrids` create-config field.
+  | { kind: 'set-layout-grids'; ref: NodeId; value: LayoutGrid[] }
   // Set ONE component/variant property on an instance node. `defId` is the
   // property's stable host key (a glaze `def.id`, a Figma property name, or a
   // penpot variant-axis name — the façade passes it through verbatim). NOT a

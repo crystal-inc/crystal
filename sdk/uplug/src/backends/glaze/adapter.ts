@@ -1,5 +1,7 @@
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeId } from '../../ir/operation';
 import type { Constraints } from '../../constraints';
+import type { LayoutGrid } from '../../layoutGrid';
+import { hexToGlazeRGBA } from '../../convert/glaze/color';
 import type { BlendMode, RichNodeSnapshot } from '../../ir/read';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Paint } from '../../paint';
@@ -89,6 +91,16 @@ const toGlazeFill = (paint: Paint): Record<string, unknown> => ({
   paint: glazeConverter.paintToHost(paint),
   opacity: paint.opacity ?? 1,
   visible: true,
+});
+
+/**
+ * Build the glaze `layoutGrids` component bag from the neutral grids — the only
+ * per-grid conversion is the color (neutral hex → `GlazeRGBA`); pattern /
+ * alignment / count / size / gutter / margin are glaze's names 1:1. Throws
+ * `InvalidPaintError` on a malformed hex (never a silent drop).
+ */
+const toGlazeLayoutGrids = (grids: readonly LayoutGrid[]): Record<string, unknown> => ({
+  grids: grids.map((g) => ({ ...g, color: hexToGlazeRGBA(g.color) })),
 });
 
 const applyCorner = (handle: GlazeHandle, value: CornerRadius): void => {
@@ -246,6 +258,12 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
       // (existing). glaze has the native per-axis component — no degrade.
       handle.components.constraints = { horizontal: value.horizontal, vertical: value.vertical };
     },
+    setLayoutGrids: (handle, value) => {
+      // Buffer the `layoutGrids` component (whole-array replace); flush lands it
+      // via `insertNode` (new) / `updateComponent` (existing). glaze has the
+      // native layout-grid overlay component — no degrade.
+      handle.components.layoutGrids = toGlazeLayoutGrids(value);
+    },
     setComponentProperty: (handle, defId, value) => {
       // Buffer the DESIGN component-property write — flush drains it through
       // `surface.setInstanceProperty` (NOT `updateComponent`; see the ECS-bag
@@ -280,6 +298,12 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
     },
     assertConstraints: (_value: Constraints) => {
       // glaze has the native per-axis constraint component — always mappable.
+    },
+    assertLayoutGrids: (value: LayoutGrid[]) => {
+      // Mirror setLayoutGrids: run the converter and DISCARD — throws the same
+      // InvalidPaintError on a malformed grid color, no handle touched. glaze has
+      // the native layout-grid overlay component, so nothing else degrades.
+      toGlazeLayoutGrids(value);
     },
     assertComponentProperty: (_defId, _value) => {
       // glaze has the native typed component-property model (setInstanceProperty) —

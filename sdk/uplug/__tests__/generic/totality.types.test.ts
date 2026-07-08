@@ -35,6 +35,7 @@ const _cover = {
   'set-strokes': true,
   'set-corner': true,
   'set-constraints': true,
+  'set-layout-grids': true,
   'set-component-property': true,
   remove: true,
 } satisfies Record<Operation['kind'], true>;

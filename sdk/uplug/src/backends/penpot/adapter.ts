@@ -3,12 +3,14 @@ import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeI
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Stroke } from '../../stroke';
 import type { Constraints } from '../../constraints';
+import type { LayoutGrid as NeutralLayoutGrid } from '../../layoutGrid';
 import { Unavailable } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
 import { penpotConverter } from '../../convert/penpot';
 import {
   neutralConstraintToPenpotHorizontal,
   neutralConstraintToPenpotVertical,
+  neutralLayoutGridsToPenpotGuides,
 } from '../../convert/penpot';
 import type { HostAdapter } from '../HostAdapter';
 
@@ -221,6 +223,15 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
       handle.constraintsHorizontal = neutralConstraintToPenpotHorizontal(value.horizontal);
       handle.constraintsVertical = neutralConstraintToPenpotVertical(value.vertical);
     },
+    setLayoutGrids: (handle, value) => {
+      // Penpot's layout-grid overlay is a `Board`'s `guides` array. Only a board
+      // carries them — a non-board shape has no faithful surface, so degrade
+      // honestly (mirrors the `line`-create gap) rather than dropping silently.
+      if (handle.type !== 'board') {
+        throw new Unavailable('node.layoutGrids', 'penpot', `layout grids require a board; got shape type "${handle.type}"`);
+      }
+      handle.guides = neutralLayoutGridsToPenpotGuides(value);
+    },
     setComponentProperty: (_handle, defId, _value) => {
       // Honest degrade: penpot's plugin API has NO per-instance component/variant
       // property setter — its variant surface is library-granularity + position-keyed
@@ -253,6 +264,13 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
     },
     assertConstraints: (_value: Constraints) => {
       // penpot's per-axis constraints are the neutral 5-value model 1:1 — always mappable.
+    },
+    assertLayoutGrids: (value: NeutralLayoutGrid[]) => {
+      // Run the (outbound-total) converter and DISCARD — throws the same
+      // InvalidPaintError on a malformed grid color the write path would. The
+      // board-only handle check surfaces at apply (no handle in pre-flight),
+      // matching the setComponentProperty non-instance pattern.
+      neutralLayoutGridsToPenpotGuides(value);
     },
     assertComponentProperty: (defId, _value) => {
       // Mirror setComponentProperty: penpot has no per-instance setter → the whole

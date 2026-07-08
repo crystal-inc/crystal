@@ -1,5 +1,5 @@
 import type * as Y from 'yjs';
-import type { Fill, Stroke, Effect, BlendMode } from '@repo/paint';
+import type { Fill, Stroke, Effect, BlendMode, RGBA } from '@repo/paint';
 import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
 import type { ColorModifier } from '../variables/types';
 
@@ -68,6 +68,48 @@ export type ConstraintValue = 'min' | 'max' | 'center' | 'stretch' | 'scale';
 export interface ConstraintsComponent {
   horizontal: ConstraintValue;
   vertical: ConstraintValue;
+}
+
+/**
+ * Column / row / uniform-grid overlay on a frame — a design aid (and future snap
+ * target). Glaze-neutral superset that BOTH Figma
+ * (`RowsColsLayoutGrid`/`GridLayoutGrid`) and Penpot (`GuideColumn`/`GuideRow`/
+ * `GuideSquare`) map to losslessly.
+ *
+ * - `columns` → vertical bands on the x-axis; `rows` → horizontal bands on the
+ *   y-axis; `grid` → a repeating square cell grid on BOTH axes.
+ * - `count`/`size`/`gutter`/`margin`/`alignment` drive the columns/rows patterns;
+ *   `grid` uses only `size` (the cell edge) and ignores the rest.
+ */
+export type LayoutGridPattern = 'columns' | 'rows' | 'grid';
+
+/**
+ * How fixed-size column/row bands are placed within the frame. `stretch`
+ * distributes `count` bands across the available extent (size auto-computed);
+ * `min`/`max`/`center` place `count` fixed-`size` bands packed against the
+ * start / end / middle. Ignored for the `grid` pattern.
+ */
+export type LayoutGridAlignment = 'min' | 'max' | 'center' | 'stretch';
+
+export interface LayoutGrid {
+  pattern: LayoutGridPattern;
+  visible: boolean;
+  /** Band / cell color (usually a low-alpha red). */
+  color: RGBA;
+  /** Number of columns/rows; ignored for `grid`. */
+  count: number;
+  /** Band width (columns) / height (rows) / cell edge (grid); ignored when `alignment === 'stretch'`. */
+  size: number;
+  /** Gap between bands; ignored for `grid`. */
+  gutter: number;
+  /** Outer margin from the frame edges; ignored for `grid`. */
+  margin: number;
+  /** Placement of fixed-size bands; ignored for `grid`. */
+  alignment: LayoutGridAlignment;
+}
+
+export interface LayoutGridComponent {
+  grids: LayoutGrid[];
 }
 
 export interface TextComponent {
@@ -280,6 +322,7 @@ export interface NodeComponents {
   children?: ChildrenComponent;
   layoutChild?: LayoutChildConfig;
   constraints?: ConstraintsComponent;
+  layoutGrids?: LayoutGridComponent;
 
   // ── Content ───────────────────────────
   text?: TextComponent;
