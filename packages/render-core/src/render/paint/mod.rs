@@ -162,6 +162,23 @@ impl<'a> OverrideContext<'a> {
             .any(|(d, v)| *d == def_id && matches!(v, PropValue::Bool(false)))
     }
 
+    /// CP-D — TEXT (characters). Resolve the override STRING a variant-child's
+    /// `characters` ref (`char_def`) selects in THIS instance's values. Returns
+    /// `Some(&str)` ONLY when the instance carries an explicit `PropValue::Text`
+    /// for `char_def` — a MISSING value (the instance didn't override this text
+    /// property) yields `None`, so the text node keeps its OWN wire content (the
+    /// variant's base string). A non-text value never overrides (defensive — only
+    /// `text` defs drive `characters`). This is the text twin of `resolves_hidden`
+    /// / `resolve_swap`: a lens over the same values, never a materialized clone —
+    /// the paint walk re-lays-out the returned string in the node's base style
+    /// instead of mutating the mirror.
+    fn resolve_text(&self, char_def: u32) -> Option<&str> {
+        self.values.iter().find_map(|(d, v)| match v {
+            PropValue::Text(s) if *d == char_def => Some(s.as_str()),
+            _ => None,
+        })
+    }
+
     /// CP-E — INSTANCE-SWAP. Resolve the target variant a nested instance's
     /// `mainComponent` ref (`swap_def`) selects in THIS instance's values. The
     /// wire carries an instanceSwap value as `Ref(target)` where `target` is the

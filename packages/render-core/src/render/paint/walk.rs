@@ -14,7 +14,7 @@ use crate::render::images::draw_image;
 use crate::render::instances::draw_instance;
 use crate::render::paints::skia_blend;
 use crate::render::strokes::draw_shape_strokes;
-use crate::render::text::{paint_text, paint_text_shadows, text_extent_height};
+use crate::render::text::{override_text_hash, paint_text, paint_text_shadows, text_extent_height};
 use crate::render::transform::local_matrix;
 use crate::scene::paint_data::{AutoResize, BlendMode, VerticalAlign};
 use crate::scene::shape::Kind;
@@ -468,7 +468,28 @@ pub(super) fn paint_subtree(
                 // extreme zoom-out a glyph just collapses into a cheap sub-pixel
                 // smudge (Skia clips it) — never a box. A cache miss (text not laid
                 // out yet) simply paints nothing.
-                if let Some(cached) = pass.text_layout.layout(id) {
+                // CP-D — TEXT (characters). Inside an instance's variant subtree
+                // (`pass.overrides` set), a text node whose `characters` ref
+                // (slot 1) resolves an override STRING re-lays-out that string in
+                // the node's BASE STYLE — baked by the render pre-pass, keyed by
+                // `(id, override_text_hash)`. Paint THAT layout instead of the
+                // node's own. Any miss — no override lens (ordinary text), an
+                // un-overridden instance (`resolve_text` → None), a base style the
+                // node lacks (override not baked), or the snapshot path (never bakes
+                // override text) — falls back to `layout(id)` (the node's own base
+                // text). So the un-overridden path is byte-identical to before.
+                let cached = pass
+                    .overrides
+                    .and_then(|ov| {
+                        s.component_prop_refs
+                            .and_then(|refs| refs[1])
+                            .and_then(|char_def| ov.resolve_text(char_def))
+                            .and_then(|text| {
+                                pass.text_layout.layout_override(id, override_text_hash(text))
+                            })
+                    })
+                    .or_else(|| pass.text_layout.layout(id));
+                if let Some(cached) = cached {
                     // Vertical-align shift (B.7) — CHEAP, computed here per frame,
                     // NO layout (reads the cached `total_height`). Only a FIXED box
                     // has slack to distribute; auto modes hug content so the box

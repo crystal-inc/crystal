@@ -37,11 +37,12 @@ use skia_safe::{
 
 use render_core::budget::VramBudget;
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    KIND_FRAME, KIND_INSTANCE, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID,
-    OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y,
-    OFFSET__RESERVED, OP_REMOVE, OP_UPSERT, PAINT_SOLID, REMOVE_SIZE, SECTION_BIT_COMPONENT_PROPS,
-    SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    AUTO_RESIZE_FIXED, BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION,
+    HEADER_FLAG_BULK, KIND_FRAME, KIND_INSTANCE, KIND_RECT, KIND_TEXT, LIST_STYLE_NONE,
+    OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT,
+    OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_REMOVE, OP_UPSERT,
+    PAINT_SOLID, REMOVE_SIZE, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_FILLS, SECTION_BIT_TEXT,
+    TEXT_ALIGN_LEFT, TEXT_TRUNCATION_NONE, UPSERT_CORE_SIZE, VERTICAL_ALIGN_TOP,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::{Clock, RenderState, Viewport};
@@ -1198,5 +1199,205 @@ fn per_instance_swap_repoints_the_nested_instance_per_outer_value() {
     assert!(
         (100..=160).contains(&g.0) && (100..=160).contains(&g.1) && (100..=160).contains(&g.2),
         "instance 22 (un-swapped) renders the nested instance's default target (GRAY), got {g:?}"
+    );
+}
+
+// ── CP-D — PER-INSTANCE TEXT (characters) OVERRIDE (the text proof) ─────────────
+//
+// The crux of CP-D: a variant containing a TEXT child that binds its `characters`
+// to a TEXT def. Two outer instances give that def DIFFERENT override strings → the
+// text child renders DIFFERENT content in each — even though both share ONE source
+// variant. A third instance leaves the override UNSET → the text child renders its
+// OWN base string. All three instances sit below the promotion threshold (< 3) so
+// they paint INLINE (where text renders), exercising the override lens end-to-end
+// with no snapshot involved. Text is BLACK on the light background, so per-instance
+// INK COVERAGE (dark pixels in the text box) tells the strings apart.
+
+/// An INSTANCE componentProps section whose value is a characters (TEXT) override:
+/// refs prefix all-unbound (an outer instance carries none), then count u16 + per
+/// value `defId u32 + kind u8(=1 text) + len u32 + UTF-8 bytes`. CP-D.
+fn cp_values_text(pairs: &[(u32, &str)]) -> Vec<u8> {
+    let mut b = cp_refs(0, 0, 0);
+    b.extend_from_slice(&(pairs.len() as u16).to_le_bytes());
+    for (def, text) in pairs {
+        b.extend_from_slice(&def.to_le_bytes());
+        b.push(1); // PROP_VALUE_TEXT
+        b.extend_from_slice(&(text.len() as u32).to_le_bytes());
+        b.extend_from_slice(text.as_bytes());
+    }
+    b
+}
+
+/// One-paragraph one-span TEXT section carrying `text` (valid UTF-8) at `size`px,
+/// BLACK (`0x000000FF`), fixed box. Mirrors the proven `text_budget` span layout
+/// (52-byte span record at the generated offsets), but opaque so it actually paints.
+fn cp_text_section(text: &str, size: f32) -> Vec<u8> {
+    let blob = text.as_bytes();
+    // container header (12 B): auto-resize / vertical-align / truncation + pad, maxLines,
+    // paragraphCount, pad2.
+    let mut b = vec![AUTO_RESIZE_FIXED, VERTICAL_ALIGN_TOP, TEXT_TRUNCATION_NONE, 0];
+    b.extend_from_slice(&(-1i32).to_le_bytes()); // maxLines: none
+    b.extend_from_slice(&1u16.to_le_bytes()); // paragraphCount
+    b.extend_from_slice(&[0u8; 2]); // pad2
+    // paragraph header (16 B)
+    b.extend_from_slice(&1u16.to_le_bytes()); // spanCount
+    b.push(TEXT_ALIGN_LEFT);
+    b.push(LIST_STYLE_NONE);
+    b.extend_from_slice(&0f32.to_le_bytes()); // paragraphSpacing
+    b.extend_from_slice(&0f32.to_le_bytes()); // paragraphIndent
+    b.extend_from_slice(&0u16.to_le_bytes()); // listLevel
+    b.extend_from_slice(&[0u8; 2]); // pad
+    // span record (52 B — exact generated_layout_v2 offsets)
+    let mut span = vec![0u8; 52];
+    span[0..4].copy_from_slice(&1u32.to_le_bytes()); // fontId (falls back to bundled Inter)
+    span[4..8].copy_from_slice(&0u32.to_le_bytes()); // pmStart
+    span[8..12].copy_from_slice(&(blob.len() as u32).to_le_bytes()); // byteLen
+    span[12..16].copy_from_slice(&size.to_le_bytes()); // fontSize
+    span[16..20].copy_from_slice(&400i32.to_le_bytes()); // fontWeight
+    span[20..24].copy_from_slice(&0x000000FFu32.to_le_bytes()); // color: opaque BLACK (0xRRGGBBAA)
+    span[24..28].copy_from_slice(&0f32.to_le_bytes()); // letterSpacing
+    span[28..32].copy_from_slice(&0f32.to_le_bytes()); // lineHeight
+    // units/fontStyle/textCase/decoration bytes stay 0 (their none/auto encodings)
+    b.extend_from_slice(&span);
+    b.extend_from_slice(blob);
+    b
+}
+
+/// Variant 10 (200×48 transparent frame at world 0,0) holds a TEXT child 11 whose
+/// `characters` binds to def 1, base string "Base". THREE instances (< the P7
+/// threshold → INLINE): 20 at (200,200) overrides to "HHHHHHHH" (wide ink), 21 at
+/// (400,400) overrides to "." (minimal ink), 22 at (600,600) leaves it UNSET (base
+/// "Base"). The variant itself paints at world (0,0) — a base-text reference.
+fn variant_characters_override_three_instances() -> Vec<u8> {
+    let mut buf = bulk_header(5);
+    // Variant frame 10 — no fill (transparent) so the black glyphs read on the bg.
+    write_upsert(
+        &mut buf,
+        &core_bytes(10, 0, KIND_FRAME, 0.0, 0.0, 200.0, 48.0, 0, 0),
+        &[],
+    );
+    // Text child 11: a TEXT section ("Base") THEN a componentProps refs block binding
+    // `characters` (slot 1) to def 1 — the fixed wire section order (text before props).
+    let mut child = cp_text_section("Base", 32.0);
+    child.extend_from_slice(&cp_refs(0, 1, 0));
+    write_upsert(
+        &mut buf,
+        &core_bytes(
+            11,
+            10,
+            KIND_TEXT,
+            0.0,
+            0.0,
+            200.0,
+            48.0,
+            SECTION_BIT_TEXT | SECTION_BIT_COMPONENT_PROPS,
+            0,
+        ),
+        &child,
+    );
+    // Instance 20: def1 = "HHHHHHHH" (wide ink).
+    write_upsert(
+        &mut buf,
+        &core_bytes(20, 0, KIND_INSTANCE, 200.0, 200.0, 200.0, 48.0, SECTION_BIT_COMPONENT_PROPS, 10),
+        &cp_values_text(&[(1, "HHHHHHHH")]),
+    );
+    // Instance 21: def1 = "." (minimal ink).
+    write_upsert(
+        &mut buf,
+        &core_bytes(21, 0, KIND_INSTANCE, 400.0, 400.0, 200.0, 48.0, SECTION_BIT_COMPONENT_PROPS, 10),
+        &cp_values_text(&[(1, ".")]),
+    );
+    // Instance 22: NO componentProps → the text child renders its OWN base "Base".
+    write_upsert(
+        &mut buf,
+        &core_bytes(22, 0, KIND_INSTANCE, 600.0, 600.0, 200.0, 48.0, 0, 10),
+        &[],
+    );
+    buf
+}
+
+/// Count BLACK-ink pixels (all RGB channels < 128) in a device-space box — the ink
+/// coverage of whatever text painted there. Text is opaque black on the light bg, so
+/// this cleanly separates strings by how much they draw.
+fn ink_in_box(full: &[u8], x0: usize, y0: usize, w: usize, h: usize) -> usize {
+    let mut n = 0;
+    for y in y0..y0 + h {
+        for x in x0..x0 + w {
+            let (r, g, b, _) = px(full, x, y);
+            if r < 128 && g < 128 && b < 128 {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+#[test]
+fn per_instance_characters_override_renders_different_text_per_outer_value() {
+    // THE CRUX: instance 20 shows "HHHHHHHH", instance 21 shows ".", instance 22
+    // shows the base "Base" — same variant, three DIFFERENT rendered strings. All
+    // three < the promotion threshold → INLINE, so this proves the `resolve_text`
+    // lens + the per-(node, string) override layout end-to-end (no snapshot).
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("per_instance_characters: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.apply_deltas(&variant_characters_override_three_instances());
+
+    let clock = InstantClock { start: Instant::now() };
+    let mut total_rebakes = 0u32;
+    for _ in 0..6 {
+        state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+        state.render(1000.0, &clock);
+        total_rebakes += frame_metrics().instance_rebakes;
+    }
+    // Below the threshold → painted inline, never snapshot-baked (a snapshot would
+    // render NO text — the CP-D force-inline / inline-first scope).
+    assert_eq!(
+        total_rebakes, 0,
+        "three instances (< threshold) paint inline — no snapshot bake, got {total_rebakes}"
+    );
+
+    let full = state.read_screen_rgba_for_test();
+    // Ink coverage in each instance's text box (device == world at scale 1, dpr 1).
+    let ink_base = ink_in_box(&full, 0, 0, 200, 48); // top-level variant base "Base"
+    let ink_a = ink_in_box(&full, 200, 200, 200, 48); // instance 20 → "HHHHHHHH"
+    let ink_b = ink_in_box(&full, 400, 400, 200, 48); // instance 21 → "."
+    let ink_c = ink_in_box(&full, 600, 600, 200, 48); // instance 22 → base "Base"
+
+    // All three instances render SOME text (none blank).
+    assert!(ink_a > 0, "instance A rendered no text (ink {ink_a})");
+    assert!(ink_b > 0, "instance B rendered no text (ink {ink_b})");
+    assert!(ink_c > 0, "instance C rendered no text (ink {ink_c})");
+
+    // A ("HHHHHHHH", 8 solid strokes) draws FAR more ink than B (".") — so instance A
+    // and instance B render DIFFERENT strings (the per-instance override applied).
+    assert!(
+        ink_a > ink_b * 4,
+        "A ('HHHHHHHH') must draw much more ink than B ('.'): a={ink_a} b={ink_b} \
+         (equal ⇒ the per-instance text override didn't apply)"
+    );
+    // C (base "Base") is a middle string — more ink than the lone ".", less than the
+    // wide "HHHHHHHH" — so all THREE are distinguishable.
+    assert!(
+        ink_c > ink_b && ink_a > ink_c,
+        "the three strings are distinct: A={ink_a} > C={ink_c} > B={ink_b}"
+    );
+    // C (no override) renders the SAME as the variant's own base text — its ink
+    // coverage matches the top-level base render (both "Base"), proving a
+    // no-override instance falls back to the node's own content.
+    let base_diff = (ink_c as i64 - ink_base as i64).unsigned_abs();
+    assert!(
+        base_diff < 24,
+        "instance C (no override) must render the variant's BASE text: C={ink_c} vs base={ink_base} \
+         (diff {base_diff})"
     );
 }

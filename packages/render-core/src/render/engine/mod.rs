@@ -164,6 +164,16 @@ type AssetStore = std::collections::HashMap<u32, AssetEntry>;
 type TextLayoutCache = std::collections::HashMap<u32, CachedText>;
 
 
+/// CP-D — per-(text node, override-string) laid-out TEXT OVERRIDE, keyed
+/// `(node_id, override_text_hash)`. The `render()` pre-pass `layout_override_text_nodes`
+/// lays out each characters-overridden text node's OVERRIDE string ONCE (in the node's
+/// base style), so the per-tile paint walk (inside an instance's variant subtree) blits
+/// the cached paragraphs via `TextLayouts::layout_override` and never lays out. Two
+/// instances overriding the same node with the same string SHARE one entry (the string
+/// hash keys it); pruned to the working set each frame like `text_layout`.
+type OverrideTextLayoutCache = std::collections::HashMap<(u32, u64), CachedText>;
+
+
 /// Everything the renderer holds between calls. One per render thread (the WASM
 /// main thread, or a native bench thread). The emscripten FFI shim keeps the
 /// FFI-singleton (a `thread_local` `Option<RenderState>`) so the `extern "C"`
@@ -292,6 +302,13 @@ pub struct RenderState {
     /// or layout box width changes; the per-tile paint walk reads it read-only
     /// and never lays out. Holds Skia `Paragraph` handles → render-side only.
     text_layout: TextLayoutCache,
+    /// CP-D — PER-(NODE, OVERRIDE-STRING) TEXT-OVERRIDE LAYOUT CACHE. The `render()`
+    /// pre-pass `layout_override_text_nodes` walks each instance's variant subtree for
+    /// text nodes bound to a `characters` def and lays out the instance's override
+    /// string ONCE (in the node's base style), keyed `(node_id, override_text_hash)`;
+    /// the per-tile paint walk blits it (inside the instance's override lens) instead
+    /// of the node's own base text. Empty for docs with no characters overrides.
+    text_override_layout: OverrideTextLayoutCache,
     /// PRODUCTION phase-7 chrome mirror (7a.2): the decoded editor chrome
     /// (selection + handles, snap guides, marquee, hover, container labels,
     /// remote cursors), pushed each frame via `set_chrome`. Skia-free — the 7a.3
@@ -517,6 +534,7 @@ impl RenderState {
             // The warm-up's bundled store, reused (it warmed the glyph shader).
             fonts,
             text_layout: TextLayoutCache::new(),
+            text_override_layout: OverrideTextLayoutCache::new(),
             chrome: ChromeState::default(),
             // Default canvas background (workspace default `#f6f7f8` / dots) until
             // TS pushes the document's via `set_background`.

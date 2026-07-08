@@ -233,6 +233,38 @@ export function isChildVisibleInInstance(
 }
 
 /**
+ * CP-D — resolve the CHARACTERS a text child renders when placed inside a given
+ * instance. The engine truth that keeps hit-testing / selection / a future
+ * doc-materialization in step with render-core's per-instance TEXT paint
+ * resolution: a text child whose `componentPropertyRefs.characters` binds to a
+ * text def shows the instance's overridden string instead of its own content.
+ *
+ *  - No `characters` ref → `null` (the text node keeps its OWN content).
+ *  - Otherwise the resolved value (instance value ⊕ def default) IS the override
+ *    string — so a non-overriding instance shows the def default and an
+ *    overriding one shows its stored value.
+ *  - A dangling def / non-string value → `null`, so callers fall back to the
+ *    node's own content (never-silent — mirrors render-core's `resolve_text` →
+ *    keep own text).
+ *
+ * This is the text twin of `isChildVisibleInInstance` / `resolveInstanceSwapTarget`:
+ * the same "instance value ⊕ def default" rule (`resolveComponentPropertyValue`),
+ * applied to text CONTENT rather than visibility or identity.
+ */
+export function resolveTextOverride(
+  instance: BaseNode,
+  textChild: BaseNode,
+  defs: readonly ComponentPropertyDef[],
+): string | null {
+  const ref = hasComponent(textChild, 'componentPropertyRefs')
+    ? textChild.components.componentPropertyRefs.characters
+    : undefined;
+  if (!ref) return null;
+  const resolved = resolveComponentPropertyValue(instance, ref, defs);
+  return typeof resolved === 'string' ? resolved : null;
+}
+
+/**
  * CP-E — resolve the target variant a NESTED instance renders when placed inside
  * a given OUTER instance. The engine truth that keeps hit-testing / selection in
  * step with render-core's per-instance INSTANCE_SWAP paint resolution: a nested

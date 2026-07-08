@@ -23,6 +23,7 @@
 use skia_safe::{textlayout::Paragraph, Color};
 
 use crate::scene::paint_data::StrokePosition;
+use crate::text::doc::{TextData, TextParagraph};
 
 mod layout;
 mod lists;
@@ -51,6 +52,52 @@ pub use textcase::apply_text_case;
 /// matters — the layout starts at the box top (y = 0), so glyphs overflow downward.
 pub fn text_extent_height(box_h: f32, total_height: Option<f32>) -> f32 {
     box_h.max(total_height.unwrap_or(box_h))
+}
+
+/// CP-D — a STABLE digest of a characters-override string, the second half of the
+/// per-node override-layout cache key `(node_id, text_hash)`. Computed identically
+/// in the render PRE-PASS (which bakes the override layout) and the paint walk
+/// (which looks it up from `OverrideContext::resolve_text`), so the two can never
+/// drift — a mismatch would be a silent cache miss (base text painted instead of
+/// the override). Two instances overriding the SAME text node with the SAME string
+/// therefore SHARE one override layout.
+pub fn override_text_hash(s: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    s.hash(&mut h);
+    h.finish()
+}
+
+/// CP-D — build the override `TextData` a characters-overridden text node lays out
+/// as: the `override_str` as ONE run in the node's BASE STYLE (the node's own first
+/// paragraph's first span — font / size / weight / color / spacing / decoration),
+/// keeping the node's container attrs (auto-resize / vertical-align / truncation /
+/// max-lines) and its first paragraph's block attrs (align / list / indent). This is
+/// Figma's TEXT-property semantic: the override replaces the WHOLE content, collapsing
+/// to one styled run. Returns `None` for a node with no paragraph/span (nothing to
+/// take a base style from) — the walk then skips the override gracefully (renders the
+/// base / nothing), never panics.
+pub fn override_text_data(base: &TextData, override_str: &str) -> Option<TextData> {
+    let first_para = base.paragraphs.first()?;
+    let first_span = first_para.spans.first()?;
+    let mut span = first_span.clone();
+    span.text = override_str.to_string();
+    span.pm_start = 0;
+    let para = TextParagraph {
+        align: first_para.align,
+        list_style: first_para.list_style,
+        paragraph_spacing: first_para.paragraph_spacing,
+        paragraph_indent: first_para.paragraph_indent,
+        list_level: first_para.list_level,
+        spans: vec![span],
+    };
+    Some(TextData {
+        auto_resize: base.auto_resize,
+        vertical_align: base.vertical_align,
+        truncation: base.truncation,
+        max_lines: base.max_lines,
+        paragraphs: vec![para],
+    })
 }
 
 /// The single v1 text stroke baked into the layout cache. The pre-pass extracts
@@ -223,6 +270,18 @@ pub struct CachedText {
 /// greeked) paints nothing. Keeps `paint.rs` free of the wasm_api cache type.
 pub trait TextLayoutProvider {
     fn layout(&self, node_id: u32) -> Option<&CachedText>;
+
+    /// CP-D — the per-(node, override-string) TEXT-OVERRIDE layout, or `None` when
+    /// no override was baked for `(node_id, text_hash)` this frame. Consulted by the
+    /// paint walk ONLY inside an instance's variant subtree, when a text node's
+    /// `characters` ref resolves an override string (`OverrideContext::resolve_text`)
+    /// whose `override_text_hash` keys this lookup. A miss falls back to `layout`
+    /// (the node's own base text) — so an un-overridden instance and the snapshot
+    /// path (which never bakes override text) are unaffected. Default `None` keeps
+    /// `EmptyTextLayoutProvider` + every non-frame provider correct without change.
+    fn layout_override(&self, _node_id: u32, _text_hash: u64) -> Option<&CachedText> {
+        None
+    }
 }
 
 /// A `TextLayoutProvider` that always misses — for tests / snapshots that don't
