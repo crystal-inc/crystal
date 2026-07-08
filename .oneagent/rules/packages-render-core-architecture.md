@@ -26,7 +26,10 @@ layer.
 > tile-local paint walk, the scale-invariant tile index (a settled zoom is a `bake_scale`
 > bump, not a grid reindex), and stale-texture content invalidation landed in C.8;
 > per-frame budgets with progress guarantees (tile bakes, text layouts, decode) landed
-> with the audit blocks.
+> with the audit blocks. The **native driver** landed too: `platform::metal` (the sole
+> Metal creation path) + a `native_api::RenderHost` running the same `RenderState` on a
+> dedicated render thread behind a channel that mirrors the wasm exports 1:1 — the
+> off-thread Metal render the D0c spike voted GO.
 > Design: `docs/superpowers/specs/2026-06-09-skia-renderer-architecture-design.md`.
 
 ## Architecture (the rules that govern this crate)
@@ -77,6 +80,17 @@ src/
 │                        Holds RenderState: grid reindex (incremental per touched subtree;
 │                        full on BULK), stale-scale blit, debounced re-tiling (a settled
 │                        zoom is a bake_scale bump, not a reindex).
+├── platform/         — per-platform context/surface creation (the ONLY platform code)
+│   └── metal.rs      — MetalContext/make_context, offscreen_surface/offscreen_pair,
+│                        wrap_drawable/present_drawable, SendLayer + LayerTarget
+│                        (on-screen: nextDrawable → swap_screen → present) (feature "metal")
+├── native_api/       — native twin of wasm_api: RenderHost owns RenderState on a render
+│   │                    thread; channel Msgs mirror the wasm exports 1:1 (void =
+│   │                    fire-and-forget, value-returning = request-reply; same metrics
+│   │                    layout via the shared pack_frame_metrics). Render-on-demand loop
+│   │                    (idle = park on recv, zero frames); dead thread = HostDead.
+│   ├── mod.rs        — RenderHost (spawn/builder, export twins, shutdown+Drop join) + run loop
+│   └── frame_target.rs — FrameTarget seam: OffscreenTarget (flush) vs LayerTarget (swap+present)
 ├── delta/            — generated_layout_v2.rs (codegen from schema/delta-v2.json — do not edit)
 ├── scene/            — shape.rs, shapes_pool.rs (flat mirror + by_parent + world_xy),
 │                        apply_delta_v2.rs (validating reader → AppliedDelta touched/removed ids),
@@ -106,9 +120,11 @@ src/
 │   └── chrome.rs      — device-px screen-space chrome (selection plan, container labels)
 └── testing.rs        — pub helpers: assert_image_close, golden_update_requested,
                          draw_reference_frame (shared by the metal example + golden test)
-examples/metal_window.rs — native Metal window (feature "metal")
+examples/metal_window.rs — native Metal window, driven by RenderHost on-screen (feature "metal")
 tests/                — golden_metal.rs (offscreen Metal golden), fixtures_roundtrip.rs
-                         (cross-language fixtures from @repo/renderer's generator test)
+                         (cross-language fixtures from @repo/renderer's generator test),
+                         render_host_metal.rs (native-driver guard: lifecycle, export-parity
+                         smoke, error-code contract, dead-host)
 golden/               — committed golden PNGs (regenerate with UPDATE_GOLDEN=1)
 schema/delta-v2.json  — single source of truth for the delta layout (pnpm gen:delta)
 scripts/build-wasm.sh — emscripten build → dist/render_core.{js,wasm} (+ gzip size for the G5 gate)
@@ -125,10 +141,50 @@ reader) so the two sides can't drift — see the delta codegen in `@repo/rendere
 `render-core/` folder and this crate's `src/delta/`. Versioned with a magic + version byte;
 mismatch fails fast.
 
+## Native driver (`native_api` + `platform::metal`)
+
+On web the render runs on the main thread (the D0c verdict); native Metal runs it OFF the
+input thread. `native_api::RenderHost` owns the same `RenderState` on a dedicated
+`render-core` thread and callers talk to it over `mpsc`. **Spawn/builder model:**
+`RenderHost::spawn(build, config)` runs the `build` closure (the only `Send + 'static`
+thing that crosses) ON the render thread, because `DirectContext` / `Surface` / the
+`FrameTarget` are `!Send` — the closure hands back a `BuiltTarget`, and a `sync_channel`
+rendezvous blocks the caller until the thread reports build success (`SpawnError` on
+failure). The export twins split by return: void exports (`set_viewport`,
+`register_font`, `set_modifier`, …) are fire-and-forget `send`; value-returning ones
+(`apply_deltas`, `resize_surface`, `sample_pixels`, the text read-backs, `read_frame_metrics`)
+are blocking request-reply over a one-shot `sync_channel(1)`. A read-back that arrives
+while the scene is dirty renders-until-`Full` FIRST, so `apply_deltas` then `sample_pixels`
+reads the fresh frame with no `wait_idle` API. The loop is render-on-demand: it parks on
+`recv` when clean (zero idle frames) and paints one frame per turn while dirty.
+
+**`FrameTarget`** is the only per-frame platform seam — `begin_frame` before
+`RenderState::render`, `end_frame` after. `OffscreenTarget` renders into the persistent
+screen surface and just flushes (tests + bench); `LayerTarget` (`platform::metal`) pulls a
+fresh `CAMetalLayer` drawable each `begin_frame`, wraps it, `swap_screen`s it in as the
+screen surface, and presents it in `end_frame` — each frame in its own `autoreleasepool`.
+`swap_screen` is a same-size surface swap (Metal drawable rotation, no invalidation). The
+`SendLayer` newtype crosses the main→render boundary (the layer is created main-thread but
+only DRAWN render-thread).
+
+**Liveness:** any channel error (thread panicked / receiver dropped) surfaces as
+`Err(HostDead)` from every method — there is no `-9` "no state" path inside a LIVE host
+(that wasm code only fired before `init_gl`; here the state is built before the handle
+exists). `shutdown(&mut self)` is idempotent (a second call is a no-op) and `Drop` joins
+the thread, so a dropped host never leaks it. The shell maps `HostDead` to the
+wasm-fallback path.
+
+**Parity guard:** `tests/render_host_metal.rs` pins the twin contract — host lifecycle,
+an export-parity smoke over the mirrored surface, the error-code contract (`-5` / `-1` /
+`-2` + BULK recovery), and dead-host behavior. The 308-byte frame-metrics layout is
+single-sourced through the shared `pack_frame_metrics` (wasm_api delegates to it), so the
+native `read_frame_metrics` can't drift from the wasm export.
+
 ## Commands
 
 ```bash
 cargo test                                  # native raster smoke + unit tests
+cargo test --features metal                 # + Metal goldens + the native-driver guard (render_host_metal)
 cargo check                                 # type/borrow check (mapped to `check-types`)
 cargo clippy -- -D warnings                 # lint
 bash scripts/build-wasm.sh                  # emscripten WASM build → dist/ (needs active emsdk)
