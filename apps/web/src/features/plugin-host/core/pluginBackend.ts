@@ -18,6 +18,8 @@ import {
   type GlazeCornerRadius,
 } from '@uplug/sdk/glaze';
 import { unimplementedRuntimePorts, type SessionBackend } from '@uplug/sdk/session';
+import { getPluginBridge } from './bridge';
+import { createUiHost } from './uiHost';
 
 /**
  * The apps/web host binding for the plugin runtime (R3): a `SessionBackend` built
@@ -200,7 +202,13 @@ export function createPluginBackend(surface: WorkspaceSurface): SessionBackend {
     // Events: the workspace streams (structurally a WorkspaceEventsLike).
     events: surface.events,
 
-    // R5 ports: never-silent stubs until R4 (ui) + R5 (the rest) wire real adapters.
+    // R5 ports: never-silent stubs until R5 wires the real adapters (notify /
+    // viewport / image / clientStorage / fonts).
     ...unimplementedRuntimePorts('glaze'),
+
+    // R4: the real UI host — a plugin's `figma.showUI` / `postMessage` now reach
+    // the sandboxed iframe panel (over the shared app-wide bridge). Overrides the
+    // `ui` stub spread just above.
+    ui: createUiHost(getPluginBridge()),
   };
 }

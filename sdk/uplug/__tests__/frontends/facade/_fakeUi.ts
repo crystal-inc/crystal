@@ -67,13 +67,20 @@ export function makeUiRuntime(ui: PluginUI, host: HostId): PluginRuntime {
 }
 
 /**
- * A {@link SessionActionRunner} whose members throw if reached. The `ui.*` façade
- * tests drive only `showUI` / `ui.*` — the scene-op delegation never fires, so the
- * runner is a never-invoked placeholder (a call is a test bug, hence the throw).
+ * A {@link SessionActionRunner} for the `ui.*` façade tests. The session ui façade
+ * now wraps every inbound-message dispatch in `run('plugin: message', …)` so a
+ * scene write in `onmessage` becomes one undo entry — therefore `run` must invoke
+ * its handler (synchronously; these tests' handlers touch no scene ops, so the
+ * commit path is irrelevant and skipped). `current` / `commitBoundary` still throw:
+ * a scene op reaching them is a test bug (this suite never exercises scene ops).
  */
 export function stubActionRunner<F>(): SessionActionRunner<F> {
   const fail = (): never => {
     throw new Error('stubActionRunner: scene ops are not exercised by ui façade tests');
   };
-  return { run: fail, current: fail, commitBoundary: fail };
+  return {
+    run: <R,>(_label: string, handler: () => R | Promise<R>) => Promise.resolve(handler()),
+    current: fail,
+    commitBoundary: fail,
+  };
 }

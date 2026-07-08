@@ -283,8 +283,17 @@ const FIGMA_UI_MESSAGE_ORIGIN = '*';
  * listener set, so multiple listeners share one neutral subscription. `on` / `off`
  * accept only `'message'` — any other type throws `Unimplemented('figma.ui.on:<type>')`.
  * Wrapped in `makeStrictProxy`, so an unmapped `figma.ui.<x>` throws at access.
+ *
+ * `invoke` wraps the per-message handler dispatch. On the default (one-shot / test)
+ * path it calls the dispatch directly; a SESSION run (see {@link figmaSessionFacade})
+ * passes a wrapper that runs each inbound message through `runAction`, so a scene
+ * write inside `figma.ui.onmessage` lands as its OWN labeled undo entry — the same
+ * per-boundary commit model the event handlers use.
  */
-function figmaUiFacade(runtime: PluginRuntime): FigmaUiLike {
+function figmaUiFacade(
+  runtime: PluginRuntime,
+  invoke: (dispatch: () => void) => void = (dispatch) => dispatch(),
+): FigmaUiLike {
   let onmessageHandler: FigmaMessageEventHandler | undefined;
   const listeners = new Set<FigmaMessageEventHandler>();
   let subscribed = false;
@@ -293,10 +302,12 @@ function figmaUiFacade(runtime: PluginRuntime): FigmaUiLike {
     if (subscribed) return;
     subscribed = true;
     runtime.ui.onMessage((raw) => {
-      const pluginMessage = unwrapPluginMessage(raw);
-      const props: FigmaOnMessageProperties = { origin: FIGMA_UI_MESSAGE_ORIGIN };
-      onmessageHandler?.(pluginMessage, props);
-      for (const l of [...listeners]) l(pluginMessage, props);
+      invoke(() => {
+        const pluginMessage = unwrapPluginMessage(raw);
+        const props: FigmaOnMessageProperties = { origin: FIGMA_UI_MESSAGE_ORIGIN };
+        onmessageHandler?.(pluginMessage, props);
+        for (const l of [...listeners]) l(pluginMessage, props);
+      });
     });
   };
 
@@ -393,7 +404,14 @@ export function figmaSessionFacade(
 
   // Built ONCE — the ui façade holds the message-dispatch state (subscribed flag,
   // listener set, current onmessage), so `figma.ui` must be a STABLE reference.
-  const ui = figmaUiFacade(runtime);
+  // Each inbound UI message dispatch runs inside its own `runAction`, so a scene
+  // write in `figma.ui.onmessage` becomes exactly one undo entry (mirroring the
+  // per-firing commit the `on(...)` scene-event handlers get).
+  const ui = figmaUiFacade(runtime, (dispatch) => {
+    void actionRunner.run('plugin: message', () => {
+      dispatch();
+    });
+  });
 
   const impl: FigmaSessionLike = {
     createRectangle: () => actionRunner.current().createRectangle(),
