@@ -1,6 +1,7 @@
 import type { FigmaPaint } from './parseFigFile';
 import { solidFill, type Fill, type Stroke, type Paint, type RGBA, type ColorStop } from '@repo/paint';
 import { convertBlendMode } from './convertBlendMode';
+import type { PushWarning } from './importWarnings';
 import {
   linearAngleFromTransform,
   radialGeometryFromTransform,
@@ -69,20 +70,29 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
   return undefined;
 }
 
-export function convertFills(paints: FigmaPaint[] | undefined): Fill[] {
+export function convertFills(paints: FigmaPaint[] | undefined, push?: PushWarning): Fill[] {
   if (!paints) return [];
 
   const fills: Fill[] = [];
   for (const p of paints) {
-    // image fills handled via node type promotion, see convertNode
-    if (p.type === 'IMAGE' || p.type === 'EMOJI') continue;
+    // Image fills aren't dropped — the node is promoted to an engine `image`
+    // node instead (see convertNode), so no warning here.
+    if (p.type === 'IMAGE') continue;
+    // Emoji-sticker paints have no engine equivalent — surface the drop.
+    if (p.type === 'EMOJI') {
+      push?.('Emoji fill', "An emoji sticker fill isn't supported and was dropped");
+      continue;
+    }
 
     const paint = convertPaintType(p);
-    if (!paint) continue;
+    if (!paint) {
+      push?.('Fill', `An unsupported ${p.type ?? 'unknown'} fill was dropped`);
+      continue;
+    }
 
     const opacity = p.opacity ?? 1;
     const visible = p.visible !== false;
-    const blendMode = convertBlendMode(p.blendMode);
+    const blendMode = convertBlendMode(p.blendMode, push);
 
     if (paint.type === 'solid') {
       fills.push(solidFill(paint.color, { opacity, visible, blendMode }));
@@ -98,6 +108,7 @@ export function convertStrokes(
   paints: FigmaPaint[] | undefined,
   strokeWeight: number | undefined,
   strokeAlign: string | undefined,
+  push?: PushWarning,
 ): Stroke[] {
   if (!paints) return [];
 
@@ -109,10 +120,18 @@ export function convertStrokes(
 
   const strokes: Stroke[] = [];
   for (const p of paints) {
-    if (p.type === 'IMAGE' || p.type === 'EMOJI') continue;
+    // Unlike fills, an image/emoji STROKE isn't representable at all (no node
+    // promotion applies to strokes) — surface it rather than dropping silently.
+    if (p.type === 'IMAGE' || p.type === 'EMOJI') {
+      push?.('Stroke', `A ${p.type === 'IMAGE' ? 'image' : 'emoji'} stroke isn't supported and was dropped`);
+      continue;
+    }
 
     const paint = convertPaintType(p);
-    if (!paint) continue;
+    if (!paint) {
+      push?.('Stroke', `An unsupported ${p.type ?? 'unknown'} stroke was dropped`);
+      continue;
+    }
 
     strokes.push({
       paint,
@@ -120,7 +139,7 @@ export function convertStrokes(
       opacity: p.opacity ?? 1,
       position: positionMap[strokeAlign ?? 'CENTER'] ?? 'center',
       visible: p.visible !== false,
-      blendMode: convertBlendMode(p.blendMode),
+      blendMode: convertBlendMode(p.blendMode, push),
     });
   }
   return strokes;

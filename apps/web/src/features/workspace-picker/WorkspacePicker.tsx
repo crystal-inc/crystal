@@ -3,8 +3,9 @@ import { Plus, Trash2, FileUp } from 'lucide-react';
 import { workspaceDbName } from '@repo/workspace';
 import { useWorkspaceIndex } from '@/features/editor/core/hooks';
 import { useNavigation } from '@/app/router';
-import { importFigFile } from '@/features/figma-import';
+import { importFigFile, type ImportWarning } from '@/features/figma-import';
 import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
+import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
 import { WindowDragRegion } from '@/shared/components/WindowDragRegion';
 import { previewStyle } from '@/shared/utils/workspaceGradient';
 import blueLogo from '@/assets/icons/blue_logo.svg';
@@ -28,6 +29,10 @@ export function WorkspacePicker() {
   const { entries, createWorkspace, removeWorkspace } = useWorkspaceIndex();
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  // A completed-but-imperfect `.fig` import awaiting the user's acknowledgement.
+  // The workspace already exists (persisted); navigation is gated so its fidelity
+  // losses are seen first — the same "Open workspace" gate web-import uses.
+  const [pending, setPending] = useState<{ workspaceId: string; warnings: ImportWarning[] } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { navigate } = useNavigation();
 
@@ -43,9 +48,13 @@ export function WorkspacePicker() {
     if (!file) return;
     setImporting(true);
     setImportError(null);
+    setPending(null);
     try {
-      const { workspaceId } = await importFigFile(file);
-      openEditor(workspaceId);
+      const { workspaceId, warnings } = await importFigFile(file);
+      // Clean import → open straight away (unchanged UX). Imperfect import →
+      // hold on the picker with an amber summary until the user proceeds.
+      if (warnings.length > 0) setPending({ workspaceId, warnings });
+      else openEditor(workspaceId);
     } catch (err) {
       console.error('.fig import error:', err);
       setImportError(err instanceof Error ? err.message : 'Import failed');
@@ -110,6 +119,28 @@ export function WorkspacePicker() {
         {importError && (
           <div className="mb-4 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-[13px] text-red-500">
             {importError}
+          </div>
+        )}
+
+        {pending && (
+          <div className="mb-4 flex flex-col gap-2">
+            <ImportWarningsSummary warnings={pending.warnings.map((w) => w.reason)} />
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPending(null)}
+                className="h-8 rounded-lg px-3 text-[12px] text-foreground-muted transition-colors hover:bg-surface-hover"
+              >
+                Dismiss
+              </button>
+              <button
+                type="button"
+                onClick={() => openEditor(pending.workspaceId)}
+                className="h-8 rounded-lg bg-primary px-4 text-[12px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+              >
+                Open workspace
+              </button>
+            </div>
           </div>
         )}
 

@@ -7,6 +7,7 @@ import {
   type LetterSpacingValue,
 } from '@repo/engine/nodes';
 import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
+import type { PushWarning } from './importWarnings';
 
 // Order matters: substring matching means longer/more-specific keys must come
 // first so e.g. "ExtraBold" doesn't get short-circuited by "Bold".
@@ -209,13 +210,18 @@ function convertHyperlink(raw: unknown): { type: 'url' | 'node'; value: string }
   return null;
 }
 
-export function convertText(node: NodeChange): TextComponent {
+export function convertText(node: NodeChange, push?: PushWarning): TextComponent {
   const fontSizeRaw = finiteOr(node.fontSize, 14);
   const fontSize = fontSizeRaw > 0 ? fontSizeRaw : 14;
   // Resolve to a family we can actually load + render; a custom or unavailable
-  // font (someone imported a file using a face we don't ship) maps to Inter,
-  // silently — same substitution policy as web-import.
-  const fontFamily = resolveAvailableFontFamily(node.fontName?.family);
+  // font (someone imported a file using a face we don't ship) maps to Inter.
+  // Under the lossy-import contract we now surface the substitution (the web-import
+  // path stays silent for now — the two converters are independent).
+  const requestedFamily = node.fontName?.family;
+  const fontFamily = resolveAvailableFontFamily(requestedFamily);
+  if (requestedFamily && fontFamily.toLowerCase() !== requestedFamily.toLowerCase()) {
+    push?.('Font', `Font "${requestedFamily}" isn't available and was replaced with ${fontFamily}`);
+  }
   const fontWeight = parseFontWeight(node.fontName?.style);
   const fontStyle = parseFontStyle(node.fontName?.style);
   const lineHeight = convertLineHeight(node.lineHeight);

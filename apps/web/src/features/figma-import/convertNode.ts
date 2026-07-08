@@ -14,6 +14,7 @@ import { convertExportSettings } from './convertExportSettings';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { resolveInstances, guidKey, instanceComponentGuid } from './resolveInstances';
 import { resolveDefaultVariants } from './resolveDefaultVariants';
+import type { PushWarning } from './importWarnings';
 import { createNode, type BaseNode, type NodeType, type SubPath } from '@repo/engine/nodes';
 
 // figma variables not yet imported
@@ -366,10 +367,16 @@ function processNode(
   componentLibrary: Map<string, FigmaTreeNode>,
   currentCanvasGuids: Set<string>,
   flattenChain: Set<string>,
+  push: PushWarning,
 ): string | null {
   const nc = treeNode.node;
   const nodeType = mapNodeType(treeNode.type, nc, treeNode.children.length > 0);
-  if (!nodeType) return null;
+  if (!nodeType) {
+    // CONNECTOR / NONE, or any type with no engine equivalent — the whole layer
+    // (and its subtree) is skipped. Surface it instead of dropping silently.
+    push('Layer type', `"${nc.name ?? treeNode.type}" (${treeNode.type}) isn't a supported layer type and was skipped`);
+    return null;
+  }
 
   const transform = convertTransform(nc.transform, nc.size);
   const node = createNode(nodeType, { transform });
@@ -377,6 +384,10 @@ function processNode(
   // Override id and set metadata
   node.id = generateId();
   node.name = nc.name ?? nodeType;
+
+  // Node-scoped warning pusher — attaches this node's id to every loss recorded
+  // by the per-component converters below.
+  const pushForNode: PushWarning = (feature, reason) => push(feature, reason, node.id);
 
   // Promote node to document root with absolute world coords.
   function promoteToRoot(): void {
@@ -418,7 +429,7 @@ function processNode(
     opacity: nc.opacity ?? 1,
     visible: nc.visible !== false,
     locked: false,
-    blendMode: convertBlendMode(nc.blendMode),
+    blendMode: convertBlendMode(nc.blendMode, pushForNode),
   };
 
   // Fills: frames use backgroundPaints, other shapes use fillPaints
@@ -426,7 +437,7 @@ function processNode(
     const paintSource = ((nodeType === 'frame' || nodeType === 'section') && nc.backgroundPaints?.length)
       ? nc.backgroundPaints
       : nc.fillPaints;
-    const fills = convertFills(paintSource);
+    const fills = convertFills(paintSource, pushForNode);
     if (fills.length > 0 || node.components.fills) {
       node.components.fills = { fills };
     }
@@ -436,7 +447,7 @@ function processNode(
   // has no strokes component by default (e.g. text — TextShape renders node
   // strokes as glyph outlines). Otherwise an authored stroke is silently lost.
   {
-    const strokes = convertStrokes(nc.strokePaints, nc.strokeWeight, nc.strokeAlign);
+    const strokes = convertStrokes(nc.strokePaints, nc.strokeWeight, nc.strokeAlign, pushForNode);
     if (node.components.strokes || strokes.length > 0) {
       node.components.strokes = { strokes };
     }
@@ -466,7 +477,7 @@ function processNode(
   // effects component by default (e.g. section — SectionShape inherits
   // BaseShape's effect application). Otherwise an authored shadow is lost.
   {
-    const effects = convertEffects(nc.effects);
+    const effects = convertEffects(nc.effects, pushForNode);
     if (node.components.effects || effects.length > 0) {
       node.components.effects = { effects };
     }
@@ -474,7 +485,7 @@ function processNode(
 
   // Text
   if (nodeType === 'text') {
-    node.components.text = convertText(nc);
+    node.components.text = convertText(nc, pushForNode);
   }
 
   // Image
@@ -568,7 +579,7 @@ function processNode(
     };
     const flattenStart = allNodes.length;
     for (const child of childrenTree) {
-      processNode(child, node.id, childWorldOffset, treeNode.type, blobs, zipImages, allNodes, guidMap, ncMap, componentLibrary, currentCanvasGuids, childFlattenChain);
+      processNode(child, node.id, childWorldOffset, treeNode.type, blobs, zipImages, allNodes, guidMap, ncMap, componentLibrary, currentCanvasGuids, childFlattenChain, push);
     }
     if (flattenedInstance) {
       const flattened = allNodes.slice(flattenStart);
@@ -614,6 +625,9 @@ export function convertFigmaTree(
   blobs: FigmaBlob[],
   zipImages: Map<string, Uint8Array>,
   componentLibrary: Map<string, FigmaTreeNode> = new Map(),
+  /** Lossy-import collector. Defaults to a no-op so unit tests that don't care
+   *  about warnings can call with the original argument list. */
+  push: PushWarning = () => {},
 ): ConvertResult {
   const nodes: BaseNode[] = [];
   const rootIds: string[] = [];
@@ -624,7 +638,7 @@ export function convertFigmaTree(
   // Pass 1 — build engine nodes, register Figma guids against engine ids,
   // synthetically wrap standalone COMPONENT/SYMBOL in a ComponentSet.
   for (const child of canvasChildren) {
-    const id = processNode(child, null, { x: 0, y: 0 }, null, blobs, zipImages, nodes, guidMap, ncMap, componentLibrary, currentCanvasGuids, new Set());
+    const id = processNode(child, null, { x: 0, y: 0 }, null, blobs, zipImages, nodes, guidMap, ncMap, componentLibrary, currentCanvasGuids, new Set(), push);
     if (id) {
       rootIds.push(id);
     }
