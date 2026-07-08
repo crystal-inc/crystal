@@ -6,6 +6,18 @@ import type { RichNodeSnapshot } from '../../../ir/read';
 import type { StagedAll } from '../../universal/recorder';
 import { Unimplemented } from '../../../errors';
 import type { EventsHub, NeutralEventCallback, NeutralEventKind } from '../../runtime/events';
+import type { SessionActionRunner } from '../../session/action';
+import type {
+  PluginRuntime,
+  PluginUI,
+  PluginUIShowOptions,
+  PluginClientStorage,
+  PluginViewport,
+  PluginImageHandle,
+  PluginFontName,
+  NotifyOptions,
+  NotifyHandle,
+} from '../../session/types';
 
 /** The figma event types `figma.on` / `once` / `off` accept (the full host set — unmapped ones throw at call time). */
 export type FigmaEventType =
@@ -68,8 +80,16 @@ export interface FigmaLike {
  * per-kind callback arg — figma's `selectionchange` / `currentpagechange` fire
  * arg-free, `documentchange` passes the batched neutral delta straight through.
  * An unmapped type throws `Unimplemented('figma.on:<type>')` at the access site.
+ *
+ * `invoke(type, fire)` wraps the actual callback dispatch. On the one-shot / R2
+ * path it defaults to a direct call; a SESSION run passes a wrapper that runs
+ * each handler through `runAction` so the handler's writes commit as their own
+ * labeled undo entry (R3).
  */
-function figmaEventBinding(hub: EventsHub): Pick<FigmaLike, 'on' | 'once' | 'off'> {
+function figmaEventBinding(
+  hub: EventsHub,
+  invoke: (type: FigmaEventType, fire: () => void) => void = (_type, fire) => fire(),
+): Pick<FigmaLike, 'on' | 'once' | 'off'> {
   const registry = new Map<FigmaEventType, Map<FigmaEventCallback, NeutralEventCallback<NeutralEventKind>>>();
 
   const neutralFor = (type: FigmaEventType): NeutralEventKind => {
@@ -80,8 +100,8 @@ function figmaEventBinding(hub: EventsHub): Pick<FigmaLike, 'on' | 'once' | 'off
 
   const on = (type: FigmaEventType, callback: FigmaEventCallback): void => {
     const neutral = neutralFor(type);
-    const adapted: NeutralEventCallback<NeutralEventKind> =
-      neutral === 'documentchange' ? (payload) => callback(payload) : () => callback();
+    const adapted: NeutralEventCallback<NeutralEventKind> = (payload) =>
+      invoke(type, () => (neutral === 'documentchange' ? callback(payload) : callback()));
     hub.on(neutral, adapted);
     let byCb = registry.get(type);
     if (!byCb) registry.set(type, (byCb = new Map()));
@@ -200,4 +220,95 @@ export function runFigmaPluginRich<R>(
   pluginFn: (figma: FigmaLike) => R | Promise<R>,
 ): Promise<R> {
   return runWithFacadeRich(backend, 'figma-plugin', figmaFacade, pluginFn);
+}
+
+/** Options figma's `showUI` accepts (the neutral `kind` is supplied by the façade). */
+export type FigmaShowUIOptions = Omit<PluginUIShowOptions, 'kind'>;
+
+/**
+ * The long-lived figma global a SESSION plugin's `main` receives. The scene ops
+ * mirror {@link FigmaLike} (they delegate to whatever action is live); the rest is
+ * the long-lived surface a one-shot run never had — `showUI` / `ui` /
+ * `clientStorage` / `notify` / `viewport` / image / fonts / `closePlugin` /
+ * `commitUndo`, plus the session `on` / `once` / `off`.
+ */
+export interface FigmaSessionLike {
+  createRectangle(): FigmaNode;
+  createEllipse(): FigmaNode;
+  createFrame(): FigmaNode;
+  createText(): FigmaNode;
+  createLine(): FigmaNode;
+  getNodeById(id: string): FigmaNode | null;
+  readonly currentPage: FigmaLike['currentPage'];
+  on(type: FigmaEventType, callback: FigmaEventCallback): void;
+  once(type: FigmaEventType, callback: FigmaEventCallback): void;
+  off(type: FigmaEventType, callback: FigmaEventCallback): void;
+  showUI(source: string, opts?: FigmaShowUIOptions): void;
+  readonly ui: PluginUI;
+  readonly clientStorage: PluginClientStorage;
+  notify(message: string, opts?: NotifyOptions): NotifyHandle;
+  readonly viewport: PluginViewport;
+  createImage(bytes: Uint8Array): PluginImageHandle;
+  getImageByHash(hash: string): PluginImageHandle | null;
+  loadFontAsync(font: PluginFontName): Promise<void>;
+  listAvailableFontsAsync(): Promise<PluginFontName[]>;
+  closePlugin(message?: string): void;
+  commitUndo(): void;
+}
+
+/**
+ * The SESSION variant of the figma façade (R3). Unlike {@link figmaFacade} (one
+ * run, one commit), this is the STABLE `figma` global a long-lived plugin holds:
+ *
+ * - Scene ops (`createRectangle` / `getNodeById` / `currentPage`) delegate to the
+ *   `actionRunner`'s CURRENT inner façade — so a write inside `main()` lands in the
+ *   run action, and a write inside an event handler lands in THAT handler's action.
+ * - `on` / `once` / `off` map onto `runtime.events`, each handler dispatch wrapped
+ *   in its own `runAction` (a labeled undo entry per event firing).
+ * - The long-lived R5 surface maps 1:1 onto `runtime.*`; with R3's never-silent
+ *   stubs, `figma.showUI` / `figma.clientStorage.getAsync` throw `Unimplemented`.
+ * - `closePlugin` ends the session; `commitUndo` forces a commit boundary.
+ *
+ * The one-shot `runFigmaPlugin` / `runWithFacade` path is UNTOUCHED. All wrapped in
+ * `makeStrictProxy`, so any unmapped figma root API throws at the access site.
+ */
+export function figmaSessionFacade(
+  runtime: PluginRuntime,
+  actionRunner: SessionActionRunner<FigmaLike>,
+): FigmaSessionLike {
+  const events = figmaEventBinding(runtime.events, (type, fire) => {
+    void actionRunner.run(`plugin: ${type}`, () => fire());
+  });
+
+  const impl: FigmaSessionLike = {
+    createRectangle: () => actionRunner.current().createRectangle(),
+    createEllipse: () => actionRunner.current().createEllipse(),
+    createFrame: () => actionRunner.current().createFrame(),
+    createText: () => actionRunner.current().createText(),
+    createLine: () => actionRunner.current().createLine(),
+    getNodeById: (id) => actionRunner.current().getNodeById(id),
+    get currentPage() {
+      return actionRunner.current().currentPage;
+    },
+    ...events,
+    showUI: (source, opts) => runtime.ui.show(source, { kind: 'html', ...opts }),
+    get ui() {
+      return runtime.ui;
+    },
+    get clientStorage() {
+      return runtime.storage;
+    },
+    notify: (message, opts) => runtime.notify.show(message, opts),
+    get viewport() {
+      return runtime.viewport;
+    },
+    createImage: (bytes) => runtime.image.create(bytes),
+    getImageByHash: (hash) => runtime.image.getByHash(hash),
+    loadFontAsync: (font) => runtime.fonts.load(font),
+    listAvailableFontsAsync: () => runtime.fonts.list(),
+    closePlugin: (_message) => runtime.closeSession(),
+    commitUndo: () => actionRunner.commitBoundary(),
+  };
+
+  return makeStrictProxy(impl, 'figma', 'figma');
 }

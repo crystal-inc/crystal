@@ -5,11 +5,12 @@ import { descriptorForConfigField } from '../capabilities/descriptor';
 
 /** Thrown when a create-config / staged field can't be mapped to an operation — never silent. */
 export class InvalidConfigFieldError extends Error {
-  constructor(
-    readonly field: string,
-    reason: string,
-  ) {
+  // Explicit field (not a parameter property) so the file stays erasable-syntax
+  // clean for apps that consume the SDK as SOURCE (`erasableSyntaxOnly`).
+  readonly field: string;
+  constructor(field: string, reason: string) {
     super(`invalid write-surface field "${field}": ${reason}`);
+    this.field = field;
     this.name = 'InvalidConfigFieldError';
   }
 }

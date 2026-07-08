@@ -6,6 +6,8 @@ import type { RichNodeSnapshot } from '../../../ir/read';
 import type { StagedAll } from '../../universal/recorder';
 import { Unimplemented } from '../../../errors';
 import type { EventsHub, NeutralEventCallback, NeutralEventKind } from '../../runtime/events';
+import type { SessionActionRunner } from '../../session/action';
+import type { PluginRuntime, PluginViewport } from '../../session/types';
 
 /** The penpot event types `penpot.on` accepts (the full host set — unmapped ones throw at call time). */
 export type PenpotEventType =
@@ -78,16 +80,20 @@ export interface PenpotLike {
  * delivers the selected id array, `pagechange` the neutral active-page id. An
  * unmapped type throws `Unimplemented('penpot.on:<type>')` at the access site.
  */
-function penpotEventBinding(hub: EventsHub): Pick<PenpotLike, 'on' | 'off'> {
+function penpotEventBinding(
+  hub: EventsHub,
+  invoke: (type: PenpotEventType, fire: () => void) => void = (_type, fire) => fire(),
+): Pick<PenpotLike, 'on' | 'off'> {
   const unsubs = new Map<symbol, () => void>();
 
   const on = (type: PenpotEventType, callback: PenpotEventCallback): symbol => {
     const neutral = PENPOT_EVENT_KIND[type];
     if (!neutral) throw new Unimplemented(`penpot.on:${type}`, 'penpot');
-    const adapted: NeutralEventCallback<NeutralEventKind> = (payload) => {
-      if (payload.kind === 'selectionchange') callback(payload.selectedIds);
-      else if (payload.kind === 'pagechange') callback(payload.activePageId);
-    };
+    const adapted: NeutralEventCallback<NeutralEventKind> = (payload) =>
+      invoke(type, () => {
+        if (payload.kind === 'selectionchange') callback(payload.selectedIds);
+        else if (payload.kind === 'pagechange') callback(payload.activePageId);
+      });
     hub.on(neutral, adapted);
     const id = Symbol(type);
     unsubs.set(id, () => hub.off(neutral, adapted));
@@ -205,4 +211,81 @@ export function runPenpotPluginRich<R>(
   pluginFn: (penpot: PenpotLike) => R | Promise<R>,
 ): Promise<R> {
   return runWithFacadeRich(backend, 'penpot-plugin', penpotFacade, pluginFn);
+}
+
+/** Penpot's `ui` channel — URL-mounted (`open(name, url, opts)`), unwrapped message passing. */
+export interface PenpotSessionUI {
+  open(name: string, url: string, opts?: { width?: number; height?: number }): void;
+  sendMessage(message: unknown): void;
+  onMessage(callback: (message: unknown) => void): void;
+}
+
+/**
+ * The long-lived penpot global a SESSION plugin's `main` receives. Scene ops
+ * mirror {@link PenpotLike} (delegating to the live action); the long-lived surface
+ * adds `ui` (URL-mounted), `viewport`, `closePlugin`, and the session `on` / `off`.
+ * Penpot has NO `clientStorage` — reaching for it falls through the strict proxy
+ * and throws `Unimplemented('penpot.clientStorage')` (never-silent, per Rule 2).
+ */
+export interface PenpotSessionLike {
+  createRectangle(): PenpotShape;
+  createEllipse(): PenpotShape;
+  createBoard(): PenpotShape;
+  createText(): PenpotShape;
+  readonly selection: readonly PenpotShape[];
+  readonly root: PenpotShape | null;
+  readonly currentPage: PenpotLike['currentPage'];
+  on(type: PenpotEventType, callback: PenpotEventCallback): symbol;
+  off(listenerId: symbol): void;
+  readonly ui: PenpotSessionUI;
+  readonly viewport: PluginViewport;
+  closePlugin(): void;
+}
+
+/**
+ * The SESSION variant of the penpot façade (R3) — the STABLE `penpot` global a
+ * long-lived plugin holds. Scene ops delegate to the `actionRunner`'s CURRENT
+ * inner façade; `on` / `off` map onto `runtime.events` with each handler dispatch
+ * wrapped in its own `runAction` (penpot's implicit per-batch undo grouping ==
+ * our per-handler commit); `ui` / `viewport` map onto `runtime.*` (never-silent
+ * stubs in R3); `closePlugin` ends the session. The one-shot `runPenpotPlugin`
+ * path is UNTOUCHED. Wrapped in `makeStrictProxy` — unmapped root APIs throw.
+ */
+export function penpotSessionFacade(
+  runtime: PluginRuntime,
+  actionRunner: SessionActionRunner<PenpotLike>,
+): PenpotSessionLike {
+  const events = penpotEventBinding(runtime.events, (type, fire) => {
+    void actionRunner.run(`plugin: ${type}`, () => fire());
+  });
+
+  const ui: PenpotSessionUI = {
+    open: (name, url, opts) => runtime.ui.show(url, { kind: 'url', title: name, ...opts }),
+    sendMessage: (message) => runtime.ui.postMessage(message),
+    onMessage: (callback) => runtime.ui.onMessage(callback),
+  };
+
+  const impl = {
+    createRectangle: () => actionRunner.current().createRectangle(),
+    createEllipse: () => actionRunner.current().createEllipse(),
+    createBoard: () => actionRunner.current().createBoard(),
+    createText: () => actionRunner.current().createText(),
+    get selection() {
+      return actionRunner.current().selection;
+    },
+    get root() {
+      return actionRunner.current().root;
+    },
+    get currentPage() {
+      return actionRunner.current().currentPage;
+    },
+    ...events,
+    ui,
+    get viewport() {
+      return runtime.viewport;
+    },
+    closePlugin: () => runtime.closeSession(),
+  } as PenpotSessionLike;
+
+  return makeStrictProxy(impl, 'penpot', 'penpot');
 }
