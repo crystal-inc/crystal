@@ -16,9 +16,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use render_core::scene::{
-    apply_delta_v2, decode_chrome, dump_json_v2, ChromeCornerHandles, ChromeMeasureLine,
-    ChromePathVertex, ChromePenGuide, ChromeRemoteSelection, ChromeStateBox, Kind, ShapesPool,
-    SnapLine,
+    apply_delta_v2, decode_chrome, dump_json_v2, ChromeCornerHandles, ChromeLayoutGrid,
+    ChromeMeasureLine, ChromePathVertex, ChromePenGuide, ChromeRemoteSelection, ChromeStateBox,
+    Kind, ShapesPool, SnapLine,
 };
 use render_core::scene::paint_data::{
     AutoResize, LetterSpacingUnit, LineHeightUnit, TextAlign, TextDecoration, VerticalAlign,
@@ -329,6 +329,20 @@ fn chrome_roundtrip() {
             is_hint: true,
             is_connect: true,
         }
+    );
+
+    // Layout-grid overlay bands (L2b): a 2-column grid's two vertical world bands.
+    // The TS encoder wrote the dedicated layoutGridRecord group (APPENDED after the
+    // pen guides); the Rust decoder reads it back at that position — proving the
+    // appended wire path round-trips cross-language + sits where the reader walks.
+    assert_eq!(chrome.layout_grids.len(), 2);
+    assert_eq!(
+        chrome.layout_grids[0],
+        ChromeLayoutGrid { x: 400.0, y: 410.0, w: 20.0, h: 200.0, color: 0xFF000033 }
+    );
+    assert_eq!(
+        chrome.layout_grids[1],
+        ChromeLayoutGrid { x: 440.0, y: 410.0, w: 20.0, h: 200.0, color: 0xFF000033 }
     );
 }
 

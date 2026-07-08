@@ -1044,6 +1044,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         measure_lines: vec![],
         remote_selections: vec![],
         pen_guides: vec![],
+        layout_grids: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1096,6 +1097,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         measure_lines: vec![],
         remote_selections: vec![],
         pen_guides: vec![],
+        layout_grids: vec![],
         selection_color: 0x0D99FFFF,
         primary_color: 0x9747FFFF,
         theme: 1,
@@ -1204,6 +1206,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         measure_lines: vec![],
         remote_selections: vec![],
         pen_guides: vec![],
+        layout_grids: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1253,6 +1256,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         measure_lines: vec![],
         remote_selections: vec![],
         pen_guides: vec![],
+        layout_grids: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1271,6 +1275,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         measure_lines: vec![],
         remote_selections: vec![],
         pen_guides: vec![],
+        layout_grids: vec![],
         selection_color: 0x0D99FFFF,
         primary_color: 0x9747FFFF,
         theme: 1,
@@ -1330,6 +1335,53 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         ..ChromeState::default()
     };
     paint_chrome(canvas, &rotated, &viewport, &fonts, true);
+}
+
+/// L2b: the LAYOUT-GRID overlay chrome — a frame's column/row grid drawn as
+/// low-alpha world-space bands. Paints TWO `ChromeState`s via the production
+/// `paint_chrome` at dpr 2: a 2-COLUMN grid (two vertical red bands with a gap
+/// between them) and a single ROW band below it. The COMPUTE lives in the engine
+/// (`computeGridLines`) + the TS producer (`collectLayoutGridsChrome`, which walks
+/// EVERY frame-with-grids — Figma parity); here we feed the projected world bands
+/// directly. EXPECT: two translucent red vertical bands (with a white gap) + one
+/// translucent red horizontal band, all scaling with the world (not constant-px).
+pub fn draw_chrome_layout_grids(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::Viewport;
+    use crate::scene::chrome_state::{ChromeLayoutGrid, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world coords ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // A low-alpha red (RGBA straight `0xRRGGBBAA`) — the usual grid overlay color.
+    const GRID_RED: u32 = 0xFF00_0033;
+
+    // 2-column grid: two vertical bands (x 24..48 and 72..96) spanning the frame's
+    // height (y 16..96), plus one full-width row band (y 108..124). All WORLD
+    // coords; the chrome pass projects with world_to_device (×2 here).
+    let chrome = ChromeState {
+        layout_grids: vec![
+            ChromeLayoutGrid { x: 24.0, y: 16.0, w: 24.0, h: 80.0, color: GRID_RED },
+            ChromeLayoutGrid { x: 72.0, y: 16.0, w: 24.0, h: 80.0, color: GRID_RED },
+            ChromeLayoutGrid { x: 24.0, y: 108.0, w: 72.0, h: 16.0, color: GRID_RED },
+        ],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 1,
+        ..ChromeState::default()
+    };
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
 /// 7b.4: the PATH-EDIT overlay chrome — per-vertex anchor squares + bezier

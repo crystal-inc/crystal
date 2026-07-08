@@ -568,7 +568,8 @@ function buildText(): Fixture {
  * + a cursor "Ann" + a corner-handle record + a path-vertex record + two measure
  * lines, the second carrying the 7c.3 equalMark flag, + a 7f.3 remote-selection
  * box in a peer color + two 9b.12 pen-guide records (a rubber band + a hint+connect
- * affordance)) via the TS `serializeChrome` encoder. The Rust `chrome_roundtrip` integration test reads
+ * affordance) + two L2b layout-grid bands (a 2-column grid's vertical world bands))
+ * via the TS `serializeChrome` encoder. The Rust `chrome_roundtrip` integration test reads
  * these bytes,
  * `decode_chrome`s them,
  * and asserts the decoded content — the TS-encode ↔ Rust-decode proof for the
@@ -633,6 +634,13 @@ function buildChromeState(): FlatChromeState {
     penGuides: [
       { x1: 300, y1: 310, x2: 330, y2: 340, isRubberBand: true, isHint: false, isConnect: false },
       { x1: 300, y1: 310, x2: 0, y2: 0, isRubberBand: false, isHint: true, isConnect: true },
+    ],
+    // Layout-grid overlay bands (L2b): a 2-column grid's two vertical world bands —
+    // pins the TS-write ↔ Rust-decode of the new APPENDED layoutGridRecord group
+    // cross-language (proving the append sits at the position the Rust reader walks).
+    layoutGrids: [
+      { x: 400, y: 410, w: 20, h: 200, color: 0xff000033 },
+      { x: 440, y: 410, w: 20, h: 200, color: 0xff000033 },
     ],
     selectionColor: 0x0d99ffff,
     primaryColor: 0x7b61ffff,

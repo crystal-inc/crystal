@@ -17,6 +17,8 @@ import {
   CHROME_LABEL_FLAGS,
   CHROME_LABEL_OFFSETS,
   CHROME_LABEL_RECORD_SIZE,
+  CHROME_LAYOUT_GRID_OFFSETS,
+  CHROME_LAYOUT_GRID_RECORD_SIZE,
   CHROME_MARQUEE_RECT_SIZE,
   CHROME_MEASURE_LINE_FLAGS,
   CHROME_MEASURE_LINE_OFFSETS,
@@ -102,6 +104,10 @@ function fullState(): FlatChromeState {
       { x1: 300, y1: 310, x2: 330, y2: 340, isRubberBand: true, isHint: false, isConnect: false },
       { x1: 300, y1: 310, x2: 0, y2: 0, isRubberBand: false, isHint: true, isConnect: true },
     ],
+    layoutGrids: [
+      { x: 400, y: 410, w: 20, h: 200, color: 0xff000033 },
+      { x: 440, y: 410, w: 20, h: 200, color: 0xff000033 },
+    ],
     selectionColor: 0x0d99ffff,
     primaryColor: 0x7b61ffff,
     theme: 'dark',
@@ -133,6 +139,7 @@ describe('encodeChrome', () => {
     expect(view.getUint16(CHROME_HEADER_OFFSETS.measureLineCount, true)).toBe(2);
     expect(view.getUint16(CHROME_HEADER_OFFSETS.remoteSelectionCount, true)).toBe(2);
     expect(view.getUint16(CHROME_HEADER_OFFSETS.penGuideCount, true)).toBe(2);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.layoutGridCount, true)).toBe(2);
 
     const flags = view.getUint16(CHROME_HEADER_OFFSETS.flags, true);
     expect(flags & CHROME_HEADER_FLAGS.HAS_MARQUEE).toBeTruthy();
@@ -262,6 +269,18 @@ describe('encodeChrome', () => {
       off += CHROME_PEN_GUIDE_RECORD_SIZE;
     }
 
+    // Layout-grid records (APPENDED after pen guides, before the blob; no blob
+    // content). This walk proves the appended record group sits at exactly the
+    // position the Rust decoder reads it from.
+    for (const grid of state.layoutGrids) {
+      expect(view.getFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.x, true)).toBe(grid.x);
+      expect(view.getFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.y, true)).toBe(grid.y);
+      expect(view.getFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.w, true)).toBe(grid.w);
+      expect(view.getFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.h, true)).toBe(grid.h);
+      expect(view.getUint32(off + CHROME_LAYOUT_GRID_OFFSETS.color, true)).toBe(grid.color);
+      off += CHROME_LAYOUT_GRID_RECORD_SIZE;
+    }
+
     // Trailing blob: label texts then cursor names, in record order.
     const decode = new TextDecoder();
     for (let i = 0; i < state.labels.length; i++) {
@@ -294,6 +313,7 @@ describe('encodeChrome', () => {
       measureLines: [],
       remoteSelections: [],
       penGuides: [],
+      layoutGrids: [],
       selectionColor: 0,
       primaryColor: 0,
       theme: 'light',
