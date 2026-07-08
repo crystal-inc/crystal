@@ -19,10 +19,14 @@
  *   - VALUE reads (`textExtents` / `layoutSnapshot` / `readFrameMetrics`) are
  *     SYNC-OR-CACHED: a miss returns null (or a zero snapshot for metrics) AND
  *     fires ONE background `invoke` (in-flight-deduped per key) that warms the
- *     cache for the NEXT frame. The WHOLE cache is invalidated on every
+ *     cache for the NEXT frame. The TEXT caches are invalidated on every
  *     `applyDeltas` (coarse v1 — per-node precision is a Phase-3 tune; consumers
  *     tolerate a null via their in-thread fallback + per-frame re-poll). An epoch
- *     guard drops a refresh that resolves after an intervening invalidation.
+ *     guard drops a text refresh that resolves after an intervening invalidation.
+ *     `readFrameMetrics` is the EXCEPTION: metrics change per RENDER not per
+ *     delta, so its cache SURVIVES invalidation and self-refreshes on every call
+ *     (unconditional write, no epoch guard) at the HUD's poll cadence — otherwise
+ *     a per-delta clear would leave the HUD reading the zero-singleton always.
  *   - `samplePixel` returns the invoke promise directly (async eyedropper read).
  *   - `render` never invokes (the native side self-schedules its own frame loop);
  *     `isContextLost` is always false (no GL context to lose on the TS side).
@@ -178,7 +182,10 @@ export function createTauriRenderCoreHost(
     epoch++;
     extentsCache.clear();
     snapshotCache.clear();
-    frameMetricsCache = null;
+    // frameMetricsCache is DELIBERATELY NOT cleared here: frame metrics change
+    // per RENDER, not per delta. Invalidating on every `applyDeltas` would leave
+    // the HUD reading the zero-singleton almost always. Metrics self-refresh on
+    // each `readFrameMetrics()` call (below) at the poll cadence instead.
   }
 
   /** Background refresh for a read key, deduped in-flight and epoch-guarded. */
@@ -281,13 +288,16 @@ export function createTauriRenderCoreHost(
       return null;
     },
     readFrameMetrics(): FrameMetricsSnapshot {
-      if (frameMetricsCache === null) {
-        refresh('frame_metrics', async (isCurrent) => {
-          const r = await invoke!('read_frame_metrics');
-          const bytes = toBytes(r);
-          if (bytes && isCurrent()) frameMetricsCache = parseFrameMetrics(toArrayBuffer(bytes));
-        });
-      }
+      // Return the cached snapshot AND re-fire a refresh on EVERY call: metrics
+      // live outside the per-delta epoch (they change per render), so the cache
+      // survives `invalidateCaches()` and self-updates at the HUD's poll cadence.
+      // The write is unconditional (no epoch guard) — dedup keeps it to one
+      // in-flight invoke at a time.
+      refresh('frame_metrics', async () => {
+        const r = await invoke!('read_frame_metrics');
+        const bytes = toBytes(r);
+        if (bytes) frameMetricsCache = parseFrameMetrics(toArrayBuffer(bytes));
+      });
       return frameMetricsCache ?? ZERO_FRAME_METRICS;
     },
     samplePixel(x, y): Promise<RGBA | null> | null {

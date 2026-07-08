@@ -223,6 +223,44 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
     engine.destroy();
   });
 
+  it('a late applyDeltas resolution after destroy() is inert (no recovery, no throw)', async () => {
+    // init bulk OK (0), then a controllable pending Promise for the incremental
+    // push. The engine is destroyed BEFORE the late status arrives; when the
+    // Promise then resolves to a transport error, the chained recovery reaches a
+    // DESTROYED engine one microtask later and must be a harmless no-op.
+    let resolveLate: (code: number) => void = () => {};
+    const late = new Promise<number>((res) => {
+      resolveLate = res;
+    });
+    const { core } = asyncRecordingCore([0, late]);
+    const graph = seedGraph();
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(new SpatialIndexSystem());
+    engine.init(document.createElement('div'), makeStateProvider(graph).provider, makePresence());
+    flushFrames(1); // init BULK — consumes the scripted 0.
+
+    graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 999 });
+    engine.markDirty();
+    flushFrames(1); // incremental push returns the pending `late` Promise.
+
+    // Tear down BEFORE the late status arrives.
+    engine.destroy();
+
+    const markDirtySpy = vi.spyOn(engine, 'markDirty');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    // Late transport error resolves onto the DESTROYED engine.
+    resolveLate(-100);
+    await flushMicrotasks(); // if recovery ran (or threw), it would surface here.
+
+    // No recovery side-effects: the guarded recovery early-returns, so it neither
+    // logs, re-arms a BULK, nor wakes the loop via markDirty.
+    expect(markDirtySpy).not.toHaveBeenCalled();
+    expect(errorSpy).not.toHaveBeenCalled();
+
+    errorSpy.mockRestore();
+  });
+
   it('treats a pending async applyDeltas as success for the current frame', () => {
     // init bulk OK (0), then a never-resolving Promise for the incremental push.
     const pending = new Promise<number>(() => {});
