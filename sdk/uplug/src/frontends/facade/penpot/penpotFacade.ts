@@ -7,7 +7,7 @@ import type { StagedAll } from '../../universal/recorder';
 import { Unimplemented } from '../../../errors';
 import type { EventsHub, NeutralEventCallback, NeutralEventKind } from '../../runtime/events';
 import type { SessionActionRunner } from '../../session/action';
-import type { PluginRuntime, PluginViewport } from '../../session/types';
+import type { NotifyHandle, PluginFontName, PluginRuntime, PluginViewport } from '../../session/types';
 
 /** The penpot event types `penpot.on` accepts (the full host set — unmapped ones throw at call time). */
 export type PenpotEventType =
@@ -228,11 +228,53 @@ export interface PenpotSessionUI {
 }
 
 /**
+ * Notify options a penpot plugin may pass — the NON-button subset of figma's
+ * options. Penpot has no notify concept, so its notify is a glaze-hosted DEGRADE
+ * (a buttonless toast); omitting `button` from the type makes the degrade
+ * structural — a penpot plugin can never request an action button.
+ */
+export interface PenpotNotifyOptions {
+  timeout?: number;
+  error?: boolean;
+}
+
+/**
+ * The result of penpot's `uploadMediaData` (a DEGRADED view of penpot's real
+ * `ImageData`). Penpot's upload is async + name/mimeType-carrying and returns a
+ * rich `ImageData { id, width, height, mtype, keepAspectRatio, data() }`; the
+ * glaze content-addressed registry supplies only the content hash (as `id`) + the
+ * bytes back via `data()`. `width`/`height`/`keepAspectRatio` are DROPPED (glaze
+ * doesn't decode dimensions here) — the recorded shape divergence.
+ */
+export interface PenpotUploadedMedia {
+  /** Penpot uses `id`; glaze's content hash stands in here (divergence). */
+  id: string;
+  name: string;
+  mtype: string;
+  data(): Promise<Uint8Array | null>;
+}
+
+/**
+ * Penpot's `fonts` surface — a DEGRADED view. Penpot's real `FontsContext`
+ * (`all: Font[]` sync, `findByName`/`findById` returning rich `Font` objects with
+ * `applyToText`/`variants`) has no neutral equivalent; penpot ALSO loads fonts
+ * implicitly (no `loadFontAsync`). So only the available-family listing crosses —
+ * asynchronously, as lightweight `{ family, style }`, without the apply methods.
+ */
+export interface PenpotSessionFonts {
+  all(): Promise<PluginFontName[]>;
+}
+
+/**
  * The long-lived penpot global a SESSION plugin's `main` receives. Scene ops
  * mirror {@link PenpotLike} (delegating to the live action); the long-lived surface
- * adds `ui` (URL-mounted), `viewport`, `closePlugin`, and the session `on` / `off`.
- * Penpot has NO `clientStorage` — reaching for it falls through the strict proxy
- * and throws `Unimplemented('penpot.clientStorage')` (never-silent, per Rule 2).
+ * adds `ui` (URL-mounted), `viewport`, `closePlugin`, and the session `on` / `off`,
+ * plus the R5 side-channels penpot can serve: `notify` (DEGRADE — buttonless glaze
+ * toast; penpot has no native notify), `uploadMediaData` (DEGRADE — glaze image
+ * registry, see {@link PenpotUploadedMedia}), and `fonts` (DEGRADE — see
+ * {@link PenpotSessionFonts}). Penpot has NO `clientStorage` — reaching for it falls
+ * through the strict proxy and throws `Unimplemented('penpot.clientStorage')`
+ * (never-silent, per Rule 2; the capability is NEVER constructed here).
  */
 export interface PenpotSessionLike {
   createRectangle(): PenpotShape;
@@ -246,17 +288,32 @@ export interface PenpotSessionLike {
   off(listenerId: symbol): void;
   readonly ui: PenpotSessionUI;
   readonly viewport: PluginViewport;
+  notify(message: string, opts?: PenpotNotifyOptions): NotifyHandle;
+  uploadMediaData(name: string, data: Uint8Array, mimeType: string): Promise<PenpotUploadedMedia>;
+  readonly fonts: PenpotSessionFonts;
   closePlugin(): void;
 }
 
 /**
- * The SESSION variant of the penpot façade (R3) — the STABLE `penpot` global a
+ * The SESSION variant of the penpot façade (R3 + R5) — the STABLE `penpot` global a
  * long-lived plugin holds. Scene ops delegate to the `actionRunner`'s CURRENT
  * inner façade; `on` / `off` map onto `runtime.events` with each handler dispatch
  * wrapped in its own `runAction` (penpot's implicit per-batch undo grouping ==
- * our per-handler commit); `ui` / `viewport` map onto `runtime.*` (never-silent
- * stubs in R3); `closePlugin` ends the session. The one-shot `runPenpotPlugin`
- * path is UNTOUCHED. Wrapped in `makeStrictProxy` — unmapped root APIs throw.
+ * our per-handler commit); `ui` / `viewport` map onto `runtime.*`; `closePlugin`
+ * ends the session.
+ *
+ * The R5 side-channels penpot can serve map onto `runtime.*` as DEGRADES (penpot
+ * has no native notify, its media upload has a different shape, and its font model
+ * doesn't fit the neutral load/list seam):
+ *  - `notify` → `runtime.notify.show` with NO button (buttonless degrade).
+ *  - `uploadMediaData` → `runtime.image.create`, reshaped to {@link PenpotUploadedMedia}
+ *    (glaze content hash as `id`; width/height dropped).
+ *  - `fonts.all()` → `runtime.fonts.list()` (family listing only; no apply methods).
+ * There is deliberately NO `clientStorage` — penpot has none, so it's never
+ * constructed and falls through the strict proxy to `Unimplemented`.
+ *
+ * The one-shot `runPenpotPlugin` path is UNTOUCHED. Wrapped in `makeStrictProxy` —
+ * unmapped root APIs throw.
  */
 export function penpotSessionFacade(
   runtime: PluginRuntime,
@@ -287,6 +344,10 @@ export function penpotSessionFacade(
     'penpot.ui',
   );
 
+  // DEGRADE: penpot has no native font API that fits the neutral seam. Built once
+  // for a stable reference; `all()` maps to the neutral family listing only.
+  const fonts: PenpotSessionFonts = { all: () => runtime.fonts.list() };
+
   const impl = {
     createRectangle: () => actionRunner.current().createRectangle(),
     createEllipse: () => actionRunner.current().createEllipse(),
@@ -306,6 +367,14 @@ export function penpotSessionFacade(
     get viewport() {
       return runtime.viewport;
     },
+    // DEGRADE: buttonless toast — the non-button opts subset only reaches the port.
+    notify: (message: string, opts?: PenpotNotifyOptions): NotifyHandle => runtime.notify.show(message, opts),
+    // DEGRADE: glaze image registry; width/height/keepAspectRatio dropped, hash → id.
+    uploadMediaData: async (name: string, data: Uint8Array, mimeType: string): Promise<PenpotUploadedMedia> => {
+      const handle = await runtime.image.create(data);
+      return { id: handle.hash, name, mtype: mimeType, data: () => handle.getBytesAsync() };
+    },
+    fonts,
     closePlugin: () => runtime.closeSession(),
   } as PenpotSessionLike;
 

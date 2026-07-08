@@ -45,9 +45,21 @@ export interface PluginClientStorage {
   deleteAsync(key: string): Promise<void>;
 }
 
+/**
+ * An optional action button on a notification (figma's `NotificationOptions.button`).
+ * `action` returning `false` keeps the toast open; the host toast honors it. Penpot
+ * has no notify concept, so its façade degrades to a BUTTONLESS toast (this field is
+ * never populated on the penpot path).
+ */
+export interface NotifyButton {
+  text: string;
+  action: () => boolean | void;
+}
 export interface NotifyOptions {
+  /** Auto-dismiss delay in ms (figma's `timeout`; the port renames it `timeoutMs`). */
   timeout?: number;
   error?: boolean;
+  button?: NotifyButton;
 }
 export interface NotifyHandle {
   cancel(): void;
@@ -64,10 +76,17 @@ export interface PluginViewport {
 
 export interface PluginImageHandle {
   hash: string;
-  getBytesAsync(): Promise<Uint8Array>;
+  /** Resolves the stored bytes, or `null` when the hash is not in the registry. */
+  getBytesAsync(): Promise<Uint8Array | null>;
 }
 export interface PluginImage {
-  create(bytes: Uint8Array): PluginImageHandle;
+  /**
+   * Register bytes → a content-addressed handle. ASYNC (unlike figma's sync
+   * `createImage`) because the glaze doc image registry hashes + writes
+   * asynchronously — a figma plugin must `await figma.createImage(bytes)`.
+   */
+  create(bytes: Uint8Array): Promise<PluginImageHandle>;
+  /** A lazy handle for a hash; `getBytesAsync()` resolves `null` if absent. */
   getByHash(hash: string): PluginImageHandle | null;
 }
 
@@ -78,6 +97,8 @@ export interface PluginFontName {
 export interface PluginFonts {
   load(font: PluginFontName): Promise<void>;
   list(): Promise<PluginFontName[]>;
+  /** Resolve once the host's font subsystem is ready (figma has no equivalent — loadFontAsync IS the wait). */
+  awaitReady(): Promise<void>;
 }
 
 /**
