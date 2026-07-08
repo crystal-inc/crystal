@@ -273,7 +273,15 @@ export function penpotSessionFacade(
       open: (name, url, opts) => runtime.ui.show(url, { kind: 'url', title: name, ...opts }),
       resize: (width, height) => runtime.ui.resize(width, height),
       sendMessage: (message) => runtime.ui.postMessage(message),
-      onMessage: (callback) => runtime.ui.onMessage(callback),
+      // Each inbound UI message runs as its OWN labeled action, so a scene write in
+      // penpot.ui.onMessage becomes exactly one undo entry (penpot's implicit
+      // per-batch grouping == our per-handler commit, matching the event handlers).
+      onMessage: (callback) =>
+        runtime.ui.onMessage((message) => {
+          void actionRunner.run('plugin: message', () => {
+            callback(message);
+          });
+        }),
     },
     'penpot',
     'penpot.ui',
