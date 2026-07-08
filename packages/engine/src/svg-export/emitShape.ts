@@ -1,0 +1,118 @@
+import type { BaseNode } from '../nodes/types';
+import { hasComponent } from '../nodes/guards';
+import { getGeometryConfig } from '../nodes/typeConfig';
+import { nodeToSubPaths } from '../paths';
+import { fmt } from './format';
+import { escapeXmlAttr } from './escapeXml';
+import { fillToAttrs, strokeToAttrs } from './emitPaint';
+import { subPathsToPathD, roundedRectPathD } from './emitPath';
+import { emitTextBody } from './emitText';
+import type { SerializeContext } from './context';
+
+/**
+ * The node's OWN body markup — geometry / text / image — in node-local coords.
+ * Does NOT include children or the group wrapper (the walker in `serialize.ts`
+ * owns those). Returns `''` for a body-less node (e.g. slice).
+ */
+export function emitShapeBody(node: BaseNode, ctx: SerializeContext): string {
+  if (hasComponent(node, 'text')) return emitTextBody(node, ctx);
+  if (hasComponent(node, 'image')) return emitImageBody(node, ctx);
+  return emitGeometryBody(node, ctx);
+}
+
+function emitImageBody(node: BaseNode, ctx: SerializeContext): string {
+  if (!hasComponent(node, 'image')) return '';
+  const t = node.components.transform;
+  const src = node.components.image.src;
+  // preserveAspectRatio="none" mirrors the default 'fill' fit (stretch to box).
+  return `<image href="${escapeXmlAttr(src)}" x="0" y="0" width="${fmt(t.width, ctx.precision)}" height="${fmt(t.height, ctx.precision)}" preserveAspectRatio="none"/>`;
+}
+
+interface Geometry {
+  tag: string;
+  attrs: string;
+  /** Present only for `evenodd`; SVG's `nonzero` default is left implicit. */
+  fillRule?: 'evenodd';
+}
+
+function geometry(node: BaseNode, ctx: SerializeContext): Geometry | null {
+  const t = node.components.transform;
+  const p = ctx.precision;
+  switch (getGeometryConfig(node).primitive) {
+    case 'rect':
+      return rectGeometry(node, ctx);
+    case 'ellipse':
+      return {
+        tag: 'ellipse',
+        attrs: `cx="${fmt(t.width / 2, p)}" cy="${fmt(t.height / 2, p)}" rx="${fmt(t.width / 2, p)}" ry="${fmt(t.height / 2, p)}"`,
+      };
+    case 'polyline': {
+      const d = subPathsToPathD(nodeToSubPaths(node), p);
+      return d ? { tag: 'path', attrs: `d="${d}"` } : null;
+    }
+    case 'path': {
+      const d = subPathsToPathD(nodeToSubPaths(node), p);
+      if (!d) return null;
+      const rule = hasComponent(node, 'path') ? node.components.path.fillRule : 'nonzero';
+      return { tag: 'path', attrs: `d="${d}"`, fillRule: rule === 'evenodd' ? 'evenodd' : undefined };
+    }
+    case 'none':
+      return null;
+  }
+}
+
+function rectGeometry(node: BaseNode, ctx: SerializeContext): Geometry {
+  const t = node.components.transform;
+  const p = ctx.precision;
+  const box = `x="0" y="0" width="${fmt(t.width, p)}" height="${fmt(t.height, p)}"`;
+
+  if (hasComponent(node, 'cornerSmoothing') && node.components.cornerSmoothing.cornerSmoothing > 0) {
+    ctx.report.add('squircle-approximated', 'corner smoothing approximated as rounded corners');
+  }
+
+  const radius = hasComponent(node, 'cornerRadius') ? node.components.cornerRadius.cornerRadius : 0;
+  if (Array.isArray(radius)) {
+    const [tl, tr, br, bl] = radius;
+    if (tl === tr && tr === br && br === bl) {
+      const rr = tl > 0 ? ` rx="${fmt(tl, p)}" ry="${fmt(tl, p)}"` : '';
+      return { tag: 'rect', attrs: `${box}${rr}` };
+    }
+    return { tag: 'path', attrs: `d="${roundedRectPathD(t.width, t.height, radius, p)}"` };
+  }
+  const rr = radius > 0 ? ` rx="${fmt(radius, p)}" ry="${fmt(radius, p)}"` : '';
+  return { tag: 'rect', attrs: `${box}${rr}` };
+}
+
+function emitGeometryBody(node: BaseNode, ctx: SerializeContext): string {
+  const geom = geometry(node, ctx);
+  if (!geom) return '';
+
+  if (hasComponent(node, 'arrowheads')) {
+    const a = node.components.arrowheads;
+    if (a.startArrowhead !== 'none' || a.endArrowhead !== 'none') {
+      ctx.report.add('arrowhead-unsupported', 'line/arrow arrowheads not emitted as geometry');
+    }
+  }
+
+  const fillAttrs = (hasComponent(node, 'fills') ? node.components.fills.fills : [])
+    .map((f) => fillToAttrs(f, ctx))
+    .filter((x): x is string => x !== null);
+  const strokeAttrs = (hasComponent(node, 'strokes') ? node.components.strokes.strokes : [])
+    .map((s) => strokeToAttrs(s, ctx))
+    .filter((x): x is string => x !== null);
+
+  const rule = geom.fillRule ? ` fill-rule="${geom.fillRule}"` : '';
+
+  // Common case — at most one fill and one stroke fold into a single element.
+  if (fillAttrs.length <= 1 && strokeAttrs.length <= 1) {
+    const fill = fillAttrs[0] ?? 'fill="none"';
+    const stroke = strokeAttrs[0] ? ` ${strokeAttrs[0]}` : '';
+    return `<${geom.tag} ${geom.attrs} ${fill}${stroke}${rule}/>`;
+  }
+
+  // Multiple fills/strokes stack as separate coincident elements (bottom→top).
+  const layers: string[] = [];
+  for (const fill of fillAttrs) layers.push(`<${geom.tag} ${geom.attrs} ${fill} stroke="none"${rule}/>`);
+  for (const stroke of strokeAttrs) layers.push(`<${geom.tag} ${geom.attrs} fill="none" ${stroke}${rule}/>`);
+  return layers.join('');
+}
