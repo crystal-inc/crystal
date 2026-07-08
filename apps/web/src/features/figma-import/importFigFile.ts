@@ -13,6 +13,7 @@ import type { BaseNode } from '@repo/engine/nodes';
 import { parseFigFile } from './parseFigFile';
 import { buildTree } from './buildTree';
 import { convertFigmaTree, buildComponentLibrary } from './convertNode';
+import { createWarningCollector, type ImportWarning } from './importWarnings';
 
 // Document fonts (Roboto, Pacifico, …) are NOT loaded at import time —
 // the parse step only produces a workspace doc on disk. When the user
@@ -61,11 +62,17 @@ export interface FigmaImportResult {
   /** The new workspace to navigate to. The editor opens it from persistence —
    *  the import's own doc handle is already released (see `createImportedWorkspace`). */
   workspaceId: string;
+  /** Client-side fidelity losses recorded during conversion (unsupported layer
+   *  types, blend modes, effects, emoji paints, substituted fonts, …). Empty when
+   *  the import was clean. The workspace picker surfaces these in an amber summary
+   *  and gates navigation behind an explicit "Open workspace" click. */
+  warnings: ImportWarning[];
 }
 
 export async function importFigFile(file: File): Promise<FigmaImportResult> {
   const { nodeChanges, blobs, zipImages } = await parseFigFile(file);
   const tree = buildTree(nodeChanges);
+  const { warnings, push } = createWarningCollector();
 
   // tree root is DOCUMENT, children are CANVAS (pages)
   const canvasNodes = tree.children.filter((c) => c.type === 'CANVAS');
@@ -105,7 +112,7 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
     await doc.atomic('Import Figma file', async () => {
       for (let i = 0; i < canvasNodes.length; i++) {
         const canvas = canvasNodes[i]!;
-        const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs, zipImages, componentLibrary);
+        const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs, zipImages, componentLibrary, push);
         // The converter emits children-before-parents (a node is appended after
         // its subtree). `insertNodeForest` assumes parents-first, so walk the
         // tree breadth-first from the roots to reorder before handing it off.
@@ -116,5 +123,5 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
     });
   });
 
-  return { workspaceId };
+  return { workspaceId, warnings };
 }

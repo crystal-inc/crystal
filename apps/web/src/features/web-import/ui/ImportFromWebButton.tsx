@@ -16,6 +16,7 @@ import { useMountEffect } from '@repo/shared/react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { importWebPage } from '@/features/web-import/core/importWebPage';
 import { captureErrorMessage } from '@/features/web-import/api/captureClient';
+import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
 
 interface ImportFromWebButtonProps {
   /** Called with the new workspace id once the user proceeds. */
@@ -144,21 +145,7 @@ export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
             </div>
           )}
 
-          {pending && (
-            <div
-              role='status'
-              className='flex flex-col gap-1.5 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[12px] text-amber-500'
-            >
-              <span className='font-medium'>
-                Imported with {pending.warnings.length} warning{pending.warnings.length === 1 ? '' : 's'}
-              </span>
-              <ul className='list-disc list-inside space-y-0.5 text-amber-500/90 max-h-28 overflow-y-auto'>
-                {pending.warnings.map((warning, i) => (
-                  <li key={i}>{warning}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+          {pending && <ImportWarningsSummary warnings={pending.warnings} />}
         </div>
 
         <div className='flex items-center justify-end gap-2 px-5 py-4 border-t border-[var(--panel-separator)]'>
