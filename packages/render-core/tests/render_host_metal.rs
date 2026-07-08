@@ -145,9 +145,12 @@ fn spawn_failure_reports_error() {
 
 // ──────────────────── TASK 7: export-parity + error semantics ────────────────
 //
-// The native analog of `tests/wasm_exports_consistency.rs`: call EVERY export
-// twin once against a live host and assert it doesn't wedge the thread, plus the
-// wasm error-code contract for `apply_deltas` and the dead-host `HostDead` path.
+// The native analog of `tests/wasm_exports_consistency.rs`: call every export
+// that HAS a `Msg` twin once against a live host and assert it doesn't wedge the
+// thread, plus the wasm error-code contract for `apply_deltas` and the dead-host
+// `HostDead` path. The twin-less exports (see `native_api::messages` module doc:
+// `init_gl` / `reinit_gl` / `render` / the `*_len` companions / the
+// `unregister_font` no-op) have no host method to exercise here.
 
 #[test]
 fn host_export_parity_smoke() {

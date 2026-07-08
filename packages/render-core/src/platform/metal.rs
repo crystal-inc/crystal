@@ -125,15 +125,17 @@ pub fn present_drawable(
 /// `nextDrawable`/`present` from a background thread when each frame runs in its
 /// own `autoreleasepool`.
 ///
-/// SAFETY: after the render thread is spawned, ONLY it touches drawables; the
-/// main thread's remaining interaction is CA property writes (`setDrawableSize`,
-/// frame) which are internally synchronized. Adapted verbatim (pattern + safety
-/// argument) from the spike's `SendLayer`
-/// (`spikes/tauri-hybrid/src-tauri/src/render.rs`).
+/// SAFETY: after the render thread is spawned, the layer is touched EXCLUSIVELY
+/// by that thread — drawable acquisition/present AND every CA property write
+/// (`setDrawableSize` is driven by the render-thread `resize` closure, see
+/// `LayerTarget`). The main thread performs NO CA writes on this layer post-spawn,
+/// so there is no cross-thread aliasing at all — the ownership is single-threaded,
+/// not merely serialized by Core Animation. Adapted (pattern + safety argument)
+/// from the spike's `SendLayer` (`spikes/tauri-hybrid/src-tauri/src/render.rs`).
 pub struct SendLayer(pub Retained<CAMetalLayer>);
 
-// SAFETY: see the type doc — the layer is only DRAWN from the render thread; CA
-// property writes from other threads are internally synchronized by Core Animation.
+// SAFETY: see the type doc — post-spawn the render thread is the layer's SOLE
+// accessor (draws + all CA property writes); the main thread never touches it.
 unsafe impl Send for SendLayer {}
 
 /// On-screen [`FrameTarget`](crate::native_api::FrameTarget): each `begin_frame`

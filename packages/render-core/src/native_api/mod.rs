@@ -430,7 +430,7 @@ fn run_thread(
                     render_until_full(&mut *target, &mut ctx, &mut state, budget_ms, &clock);
                     dirty = false;
                 }
-                if handle(msg, &mut state, &mut target, &mut resize) {
+                if handle(msg, &mut state, &mut resize) {
                     dirty = true;
                 }
             }
@@ -486,12 +486,7 @@ fn render_until_full(
 /// pure queries return `false`.
 ///
 /// `Shutdown` is handled by the loop, never here.
-fn handle(
-    msg: Msg,
-    state: &mut RenderState,
-    _target: &mut Box<dyn FrameTarget>,
-    resize: &mut ResizeFn,
-) -> bool {
+fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
     match msg {
         Msg::ApplyDeltas { buf, reply } => {
             // Mirror the wasm boundary: a null/empty buffer is a benign no-op (0),
