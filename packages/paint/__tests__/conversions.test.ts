@@ -10,6 +10,7 @@ import {
   rgbaToPixi,
   rgbaToCss,
   cssToPixi,
+  cssToRgba32,
 } from '../src/conversions';
 import type { RGBA } from '../src/types/rgba';
 
@@ -110,6 +111,24 @@ describe('output conversions', () => {
   it('cssToPixi returns 0x000000 for invalid input', () => {
     expect(cssToPixi('not-a-color')).toBe(0x000000);
     expect(cssToPixi('')).toBe(0x000000);
+  });
+
+  it('cssToRgba32 packs 0xRRGGBBAA, defaulting alpha to opaque', () => {
+    expect(cssToRgba32('#4f6ef7')).toBe(0x4f6ef7ff);
+    expect(cssToRgba32('#f00')).toBe(0xff0000ff);
+    expect(cssToRgba32('rgb(255, 0, 0)')).toBe(0xff0000ff);
+    expect(cssToRgba32('cornflowerblue')).toBe(0x6495edff);
+  });
+
+  it('cssToRgba32 carries the alpha channel through', () => {
+    expect(cssToRgba32('#4f6ef780')).toBe(0x4f6ef780);
+    expect(cssToRgba32('rgba(79, 110, 247, 0.6)')).toBe(0x4f6ef799);
+    expect(cssToRgba32('rgba(0, 0, 0, 0)')).toBe(0x00000000);
+  });
+
+  it('cssToRgba32 returns opaque black for invalid input', () => {
+    expect(cssToRgba32('not-a-color')).toBe(0x000000ff);
+    expect(cssToRgba32('')).toBe(0x000000ff);
   });
 
 });

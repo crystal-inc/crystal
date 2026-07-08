@@ -13,7 +13,7 @@ import { createInstanceSync } from '@/features/editor/core/operations/component-
 import { getCurrentDoc } from './currentDoc';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
 
-import { cssToPixi } from '@repo/paint';
+import { cssToPixi, cssToRgba32 } from '@repo/paint';
 
 let cachedTheme: string | null = null;
 let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null = null;
@@ -65,8 +65,11 @@ export function createStateProvider(): CanvasStateProvider {
       const primaryRaw = style.getPropertyValue('--primary').trim() || '#4f6ef7';
       const selectionRaw = style.getPropertyValue('--selection').trim() || '#2196F3';
       const background = cssToPixi(canvasBg.color);
-      const primaryColor = cssToPixi(primaryRaw);
-      const selectionColor = cssToPixi(selectionRaw);
+      // Accent colors ride the render-core chrome wire, which is 0xRRGGBBAA
+      // straight — so they carry alpha (a translucent `--selection` is honored);
+      // `background` / `dotColor` feed the opaque background pass and stay 0xRRGGBB.
+      const primaryColor = cssToRgba32(primaryRaw);
+      const selectionColor = cssToRgba32(selectionRaw);
 
       cachedTheme = cacheKey;
       cachedThemeResult = {

@@ -116,6 +116,13 @@ export const MASK_FILL_COLOR = 0xffffff;
 // selection aware, ellipsis truncation, collision avoidance).
 export const CONTAINER_LABEL_GAP_PX = 6;
 export const CONTAINER_LABEL_MIN_WIDTH_PX = 16;
+/**
+ * Screen-px padding added around a container label's TEXT extent when hit-testing
+ * it (hover + click-to-select), so pointing at the name is a touch more forgiving
+ * than a pixel-exact glyph box — while staying well within the text, never the
+ * frame's body.
+ */
+export const CONTAINER_LABEL_HIT_PADDING_PX = 8;
 export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;
 export const CONTAINER_LABEL_COLOR_DARK = 0xb3b3b3;
 export const CONTAINER_LABEL_HOVER_ALPHA = 0.7;
