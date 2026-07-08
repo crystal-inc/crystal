@@ -43,6 +43,16 @@ describe('capability descriptor SSOT', () => {
     expect(supportFor('node.gradientFill', 'glaze')).toBe('map');
   });
 
+  it('runtime.events (R2) maps on all three hosts and is an extended (not core) runtime row', () => {
+    // Event subscription — the neutral intersection (selectionchange + pagechange
+    // + merged documentchange) maps on all three; the full host kind sets diverge
+    // (penpot has no documentchange/themechange stream), so it's `extended`.
+    for (const h of HOST_IDS) expect(supportFor('runtime.events', h)).toBe('map');
+    const d = CAPABILITIES.find((c) => c.method === 'runtime.events');
+    expect(d?.tier).toBe('extended');
+    expect(d?.op).toBeNull();
+  });
+
   it('node.solidStroke reports adapter-accurate stances: native on glaze, deferred (→ Unavailable) on figma/penpot', () => {
     // The glaze adapter maps strokes natively (strokeToHost); figma + penpot
     // adapters assertStrokesEmpty and throw Unavailable on any non-empty stroke.

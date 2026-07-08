@@ -4,6 +4,39 @@ import { type FigmaNode, figmaNodeProxy } from './node';
 import { type NodeId, nodeId } from '../../../ir/operation';
 import type { RichNodeSnapshot } from '../../../ir/read';
 import type { StagedAll } from '../../universal/recorder';
+import { Unimplemented } from '../../../errors';
+import type { EventsHub, NeutralEventCallback, NeutralEventKind } from '../../runtime/events';
+
+/** The figma event types `figma.on` / `once` / `off` accept (the full host set — unmapped ones throw at call time). */
+export type FigmaEventType =
+  | 'selectionchange'
+  | 'currentpagechange'
+  | 'documentchange'
+  | 'run'
+  | 'close'
+  | 'drop'
+  | 'stylechange'
+  | 'timerstart'
+  | 'timerstop'
+  | 'timerpause'
+  | 'timerresume'
+  | 'timerdone';
+
+/** A figma event listener. Figma delivers a payload only for `documentchange`; the others fire arg-free. */
+export type FigmaEventCallback = (event?: unknown) => void;
+
+/**
+ * figma event type → the neutral hub kind it maps to. The lifecycle events
+ * (`run` / `close`), `drop`, `stylechange`, and the timer family have NO
+ * surface-stream backing in R2, so they are ABSENT here → the façade throws
+ * `Unimplemented('figma.on:<type>')`. `run` / `close` are session-emitted and
+ * are deferred to R3 (the session runner), not the events hub.
+ */
+const FIGMA_EVENT_KIND: Partial<Record<FigmaEventType, NeutralEventKind>> = {
+  selectionchange: 'selectionchange',
+  currentpagechange: 'pagechange',
+  documentchange: 'documentchange',
+};
 
 /** The slice of the figma plugin root (`figma`) this thin façade re-shapes. */
 export interface FigmaLike {
@@ -21,6 +54,57 @@ export interface FigmaLike {
     /** Rich run only — the first matching scene node, or `null`. */
     findOne(callback: (node: FigmaNode) => boolean): FigmaNode | null;
   };
+  /** Session run only — subscribe to a scene event. Throws `Unimplemented` on the one-shot path or for an unmapped type. */
+  on(type: FigmaEventType, callback: FigmaEventCallback): void;
+  /** Session run only — subscribe once; the listener auto-removes after its first delivery. */
+  once(type: FigmaEventType, callback: FigmaEventCallback): void;
+  /** Session run only — remove a previously-registered `(type, callback)` listener. */
+  off(type: FigmaEventType, callback: FigmaEventCallback): void;
+}
+
+/**
+ * Bind figma's `on` / `once` / `off` (keyed by `(type, callback)`) onto the
+ * neutral {@link EventsHub}. The adapter reshapes each neutral payload to figma's
+ * per-kind callback arg — figma's `selectionchange` / `currentpagechange` fire
+ * arg-free, `documentchange` passes the batched neutral delta straight through.
+ * An unmapped type throws `Unimplemented('figma.on:<type>')` at the access site.
+ */
+function figmaEventBinding(hub: EventsHub): Pick<FigmaLike, 'on' | 'once' | 'off'> {
+  const registry = new Map<FigmaEventType, Map<FigmaEventCallback, NeutralEventCallback<NeutralEventKind>>>();
+
+  const neutralFor = (type: FigmaEventType): NeutralEventKind => {
+    const neutral = FIGMA_EVENT_KIND[type];
+    if (!neutral) throw new Unimplemented(`figma.on:${type}`, 'figma');
+    return neutral;
+  };
+
+  const on = (type: FigmaEventType, callback: FigmaEventCallback): void => {
+    const neutral = neutralFor(type);
+    const adapted: NeutralEventCallback<NeutralEventKind> =
+      neutral === 'documentchange' ? (payload) => callback(payload) : () => callback();
+    hub.on(neutral, adapted);
+    let byCb = registry.get(type);
+    if (!byCb) registry.set(type, (byCb = new Map()));
+    byCb.set(callback, adapted);
+  };
+
+  const off = (type: FigmaEventType, callback: FigmaEventCallback): void => {
+    const neutral = neutralFor(type);
+    const adapted = registry.get(type)?.get(callback);
+    if (!adapted) return;
+    hub.off(neutral, adapted);
+    registry.get(type)!.delete(callback);
+  };
+
+  const once = (type: FigmaEventType, callback: FigmaEventCallback): void => {
+    const wrapped: FigmaEventCallback = (event) => {
+      off(type, wrapped);
+      callback(event);
+    };
+    on(type, wrapped);
+  };
+
+  return { on, once, off };
 }
 
 /**
@@ -76,7 +160,7 @@ export function figmaFacade(ctx: FacadeContext): FigmaLike {
   // rect/frame handles already carry the full StagedAll surface; ellipse/text/line
   // are kind-narrowed statically, but the recorder hands back ONE uniform runtime
   // proxy for every kind, so widening to StagedAll is sound.
-  const impl: FigmaLike = {
+  const impl: Omit<FigmaLike, 'on' | 'once' | 'off'> = {
     createRectangle: () => figmaNodeProxy(ctx.tx.createRectangle(), 'rect'),
     createEllipse: () => figmaNodeProxy(ctx.tx.createEllipse() as StagedAll, 'ellipse'),
     createFrame: () => figmaNodeProxy(ctx.tx.createFrame(), 'frame'),
@@ -85,7 +169,12 @@ export function figmaFacade(ctx: FacadeContext): FigmaLike {
     getNodeById: (id) => (rich ? resolveById(nodeId(id)) : figmaNodeProxy(ctx.tx.node(nodeId(id)))),
     currentPage: makeStrictProxy(currentPage, 'figma', 'figma.currentPage') as FigmaLike['currentPage'],
   };
-  return makeStrictProxy(impl, 'figma', 'figma');
+
+  // `on` / `once` / `off` are attached only on a session run (`ctx.events` present).
+  // Absent otherwise → the strict proxy throws `Unimplemented('figma.on')` on access.
+  if (ctx.events) Object.assign(impl, figmaEventBinding(ctx.events));
+
+  return makeStrictProxy(impl as FigmaLike, 'figma', 'figma');
 }
 
 /**
