@@ -213,9 +213,16 @@ export function runPenpotPluginRich<R>(
   return runWithFacadeRich(backend, 'penpot-plugin', penpotFacade, pluginFn);
 }
 
-/** Penpot's `ui` channel — URL-mounted (`open(name, url, opts)`), unwrapped message passing. */
+/**
+ * Penpot's `ui` channel — URL-mounted (`open(name, url, opts)`), PASS-THROUGH
+ * message passing (penpot's iframe reads `event.data` directly and posts a raw
+ * payload, so there is NO `{ pluginMessage }` envelope, unlike figma). Penpot has
+ * NO `ui.close` — a plugin closes its UI via `penpot.closePlugin()`; reaching for
+ * `penpot.ui.close` falls through the strict proxy and throws `Unimplemented`.
+ */
 export interface PenpotSessionUI {
   open(name: string, url: string, opts?: { width?: number; height?: number }): void;
+  resize(width: number, height: number): void;
   sendMessage(message: unknown): void;
   onMessage(callback: (message: unknown) => void): void;
 }
@@ -259,11 +266,18 @@ export function penpotSessionFacade(
     void actionRunner.run(`plugin: ${type}`, () => fire());
   });
 
-  const ui: PenpotSessionUI = {
-    open: (name, url, opts) => runtime.ui.show(url, { kind: 'url', title: name, ...opts }),
-    sendMessage: (message) => runtime.ui.postMessage(message),
-    onMessage: (callback) => runtime.ui.onMessage(callback),
-  };
+  // Pass-through in both directions (no envelope) + never-silent on unmapped
+  // members (`penpot.ui.close` throws — penpot closes via `closePlugin`).
+  const ui = makeStrictProxy<PenpotSessionUI>(
+    {
+      open: (name, url, opts) => runtime.ui.show(url, { kind: 'url', title: name, ...opts }),
+      resize: (width, height) => runtime.ui.resize(width, height),
+      sendMessage: (message) => runtime.ui.postMessage(message),
+      onMessage: (callback) => runtime.ui.onMessage(callback),
+    },
+    'penpot',
+    'penpot.ui',
+  );
 
   const impl = {
     createRectangle: () => actionRunner.current().createRectangle(),
