@@ -29,6 +29,7 @@ import { installDevCanvasHooks } from '@/features/editor/core/workspace/installD
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { resolveCanvasBackend } from '@/features/editor/core/engine/engineFlip';
+import { setActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
 import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/spike/loadRenderCore';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
@@ -205,6 +206,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       console.warn(`[useCanvasEngine] render-core unavailable — falling back to PixiJS: ${reason}`, err);
       ancillaryTeardown?.();
       ancillaryTeardown = null;
+      // The fork owned the raster-export channel — clear it so PNG/JPG export
+      // reports never-silent ("unavailable") instead of calling a torn-down engine
+      // (PixiJS has no export channel).
+      setActiveExportChannel(null);
       if (import.meta.env.DEV) setDevSamplePixel(null);
       engine?.destroy();
       engine = null;
@@ -259,6 +264,14 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           // source internally (see RenderCoreCanvasEngine.init).
           fork.init(container!, provider, presenceProvider);
           ancillaryTeardown = wireAncillary(fork);
+          // Register the render-core RASTER-EXPORT channel into apps/web's export
+          // seam (X2 → Phase-7 export E) so runExport's PNG/JPG path reaches a real
+          // channel. Bound to the fork's private wasm module + live delta serializer
+          // — resolved at call time, so it stays correct across page switches.
+          // Cleared on fallback / unmount (below), mirroring the text-layout source.
+          // `null` when the wasm build lacks the export exports → runExport stays
+          // never-silent ("raster export unavailable"). NOT a dev-only feature.
+          setActiveExportChannel(fork.getExportChannel());
           // Dev-only: expose the render-core device-pixel sampler + a settle
           // drive so the e2e image-paint gate can force a fresh frame (the GL
           // surface doesn't preserve the drawing buffer) then assert a node
@@ -321,6 +334,9 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       resizeObserver.disconnect();
       ancillaryTeardown?.();
       ancillaryTeardown = null;
+      // Clear the raster-export seam so a post-unmount export can't reach a
+      // destroyed engine (idempotent; a no-op on the PixiJS path).
+      setActiveExportChannel(null);
       if (import.meta.env.DEV) setDevSamplePixel(null);
       engine?.destroy();
       engine = null;

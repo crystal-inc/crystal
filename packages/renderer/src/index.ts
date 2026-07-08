@@ -35,6 +35,21 @@ export {
   type FrameMetricsSink,
   type FrameMetricsSample,
 } from './render-core/RenderCoreCanvasEngine';
+// Raster-export channel (X2 → Phase-7 export layer E). `RenderCoreCanvasEngine
+// .getExportChannel()` returns an `ExportChannel`; the host registers it into its
+// export seam. `RenderCoreExportExports` is the wasm-export shape the host injects
+// via `RenderCoreHandle.rasterExport`.
+export {
+  createRenderCoreExportChannel,
+  createStubExportChannel,
+  EXPORT_FORMAT_CODE,
+  DEFAULT_JPEG_QUALITY,
+  type ExportChannel,
+  type ExportFormat,
+  type ExportNodeOptions,
+  type ExportNodeIdResolver,
+  type RenderCoreExportExports,
+} from './render-core/ExportChannel';
 export {
   parseFrameMetrics,
   FRAME_METRICS_BYTES,
