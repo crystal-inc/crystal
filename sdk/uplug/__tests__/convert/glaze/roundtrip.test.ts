@@ -124,6 +124,26 @@ describe('glazeConverter stroke round-trip (the FIRST real one — not a throw)'
     expect(back).toEqual<Stroke>(s);
   });
 
+  it('carries a DASHED stroke (pattern + cap + phase) 1:1 — glaze is native', () => {
+    const s = stroke({
+      color: '#000000',
+      width: 2,
+      align: 'center',
+      opacity: 1,
+      dashPattern: [8, 4],
+      dashCap: 'round',
+      dashPhase: 1,
+    });
+    const back = glazeConverter.strokeToNeutral(glazeConverter.strokeToHost(s));
+    expect(back).toEqual<Stroke>(s);
+  });
+
+  it('a solid (no-dash) stroke stays solid — no dash fields leak onto the host or neutral', () => {
+    const gs = glazeConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 }));
+    expect(gs.dashPattern).toBeUndefined();
+    expect(glazeConverter.strokeToNeutral(gs).dashPattern).toBeUndefined();
+  });
+
   it('strokeToHost yields a native glaze stroke (solid paint, visible, opaque default)', () => {
     const gs = glazeConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 }));
     expect(gs).toEqual<GlazeStroke>({

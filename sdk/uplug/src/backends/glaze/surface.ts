@@ -64,6 +64,10 @@ export interface GlazeStroke {
   position: 'inside' | 'outside' | 'center';
   opacity: number;
   visible: boolean;
+  /** Native per-stroke dash (mirrors the engine's Stroke): pattern + cap + phase offset. */
+  dashPattern?: number[];
+  dashCap?: 'butt' | 'round' | 'square';
+  dashOffset?: number;
 }
 
 /** A glaze corner radius — uniform, or a per-corner bag (mirrors the engine's `CornerRadiusComponent`). */

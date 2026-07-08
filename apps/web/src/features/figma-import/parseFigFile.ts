@@ -253,6 +253,10 @@ export interface FigmaNodeChange {
   strokePaints?: FigmaPaint[];
   strokeWeight?: number;
   strokeAlign?: string;
+  /** Node-level dash pattern (alternating on/off arc-lengths). */
+  dashPattern?: number[];
+  /** Node-level stroke cap: 'NONE' | 'ROUND' | 'SQUARE' | arrow caps. */
+  strokeCap?: string;
   effects?: FigmaEffect[];
   cornerRadius?: number;
   rectangleTopLeftCornerRadius?: number;

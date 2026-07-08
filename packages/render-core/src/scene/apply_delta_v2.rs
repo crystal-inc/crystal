@@ -45,7 +45,7 @@ use crate::delta::generated_layout_v2::{
 use super::paint_data::{
     ArrowheadKind, AutoResize, BlendMode, Effect, EffectKind, Fill, FillRule, GradientStop,
     ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit, ListStyle, Paint, PathData, PathVertex,
-    PointsData, Stroke, StrokePosition, SubPath, TextAlign, TextCase, TextDecoration,
+    PointsData, Stroke, StrokeCap, StrokePosition, SubPath, TextAlign, TextCase, TextDecoration,
     TextTruncation, VertexType, VerticalAlign,
 };
 use super::path_simplify::{compute_effective_areas, SIMPLIFY_MIN_VERTICES};
@@ -373,26 +373,38 @@ fn parse_fills(c: &mut Cursor) -> Result<Vec<Fill>, DeltaError> {
     Ok(fills)
 }
 
-/// STROKE: visible u8 + blendMode u8 + position u8 + pad u8 + opacity f32 +
-/// width f32 + PAINT.
+/// STROKE: visible u8 + blendMode u8 + position u8 + cap u8 + opacity f32 +
+/// width f32 + phase f32 + dashCount u16 + pad u16 + dashCount×f32 intervals +
+/// PAINT.
 fn parse_strokes(c: &mut Cursor) -> Result<Vec<Stroke>, DeltaError> {
     let count = c.u16()? as usize;
-    let mut strokes = Vec::with_capacity(count.min(c.remaining() / 12));
+    let mut strokes = Vec::with_capacity(count.min(c.remaining() / 20));
     for _ in 0..count {
         let visible = c.u8()? != 0;
         let blend = blend_mode(c.u8()?)?;
         let position_byte = c.u8()?;
         let position =
             StrokePosition::from_byte(position_byte).ok_or(DeltaError::UnknownKind(position_byte))?;
-        c.skip(1)?; // pad
+        let cap_byte = c.u8()?;
+        let cap = StrokeCap::from_byte(cap_byte).ok_or(DeltaError::UnknownKind(cap_byte))?;
         let opacity = c.f32()?;
         let width = c.f32()?;
+        let dash_phase = c.f32()?;
+        let dash_count = c.u16()? as usize;
+        c.skip(2)?; // pad
+        let mut dash = Vec::with_capacity(dash_count.min(c.remaining() / 4));
+        for _ in 0..dash_count {
+            dash.push(c.f32()?);
+        }
         strokes.push(Stroke {
             visible,
             blend_mode: blend,
             position,
+            cap,
             opacity,
             width,
+            dash,
+            dash_phase,
             paint: parse_paint(c)?,
         });
     }
@@ -1130,9 +1142,12 @@ mod tests {
         b.push(1); // visible
         b.push(BLEND_MULTIPLY);
         b.push(STROKE_POSITION_INSIDE);
-        b.push(0); // pad
+        b.push(0); // cap (butt)
         b.extend_from_slice(&opacity.to_le_bytes());
         b.extend_from_slice(&width.to_le_bytes());
+        b.extend_from_slice(&0f32.to_le_bytes()); // dash phase
+        b.extend_from_slice(&0u16.to_le_bytes()); // dashCount 0 → solid
+        b.extend_from_slice(&0u16.to_le_bytes()); // pad
         b.push(PAINT_SOLID);
         b.extend_from_slice(&rgba.to_le_bytes());
         b

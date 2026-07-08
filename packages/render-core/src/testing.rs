@@ -53,6 +53,113 @@ pub fn draw_reference_frame(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     }
 }
 
+/// P1 stroke-dash golden: three dashed strokes exercising every dash route —
+/// (a) a rounded rect with a dashed CENTER stroke, (b) a round-cap "dotted"
+/// ellipse (`[0, gap]` + round cap → dots), and (c) a sharp rect with a dashed
+/// OUTSIDE stroke (which forces the offscreen-layer route, since a dash needs
+/// real stroke geometry, not the drrect fast path). Each is drawn through the
+/// production per-stroke paint path (`draw_shape_strokes` reads `stroke.dash` /
+/// `stroke.dash_phase` / `stroke.cap` off the wire mirror). GPU-agnostic.
+pub fn draw_stroke_dash(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::strokes::draw_shape_strokes;
+    use crate::scene::modifiers::EffectiveLocal;
+    use crate::scene::paint_data::{Paint, Stroke, StrokeCap, StrokePosition};
+    use crate::scene::shape::{Kind, Shape};
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let dashed_stroke = |rgba: u32,
+                         width: f32,
+                         position: StrokePosition,
+                         cap: StrokeCap,
+                         dash: Vec<f32>|
+     -> Stroke {
+        Stroke {
+            visible: true,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            position,
+            cap,
+            opacity: 1.0,
+            width,
+            dash,
+            dash_phase: 0.0,
+            paint: Paint::Solid { rgba },
+        }
+    };
+
+    let draw = |canvas: &skia_safe::Canvas, shape: Shape| {
+        let eff = EffectiveLocal::from_shape(&shape);
+        canvas.save();
+        canvas.translate((shape.x, shape.y));
+        draw_shape_strokes(canvas, &shape, &eff, 1.0, false, true);
+        canvas.restore();
+    };
+
+    // (a) rounded rect, dashed center stroke (blue).
+    draw(
+        canvas,
+        Shape {
+            id: 1,
+            kind: Kind::Rect,
+            x: 24.0,
+            y: 24.0,
+            w: 90.0,
+            h: 64.0,
+            corner_radius: [14.0; 4],
+            strokes: vec![dashed_stroke(
+                0x2266EEFF,
+                4.0,
+                StrokePosition::Center,
+                StrokeCap::Butt,
+                vec![14.0, 8.0],
+            )],
+            ..Shape::default()
+        },
+    );
+
+    // (b) ellipse, round-cap "dotted" stroke (red) — [0, gap] + round cap.
+    draw(
+        canvas,
+        Shape {
+            id: 2,
+            kind: Kind::Ellipse,
+            x: 142.0,
+            y: 24.0,
+            w: 90.0,
+            h: 64.0,
+            strokes: vec![dashed_stroke(
+                0xEE3333FF,
+                6.0,
+                StrokePosition::Center,
+                StrokeCap::Round,
+                vec![0.0, 16.0],
+            )],
+            ..Shape::default()
+        },
+    );
+
+    // (c) sharp rect, dashed OUTSIDE stroke (green) — the layer route.
+    draw(
+        canvas,
+        Shape {
+            id: 3,
+            kind: Kind::Rect,
+            x: 70.0,
+            y: 132.0,
+            w: 116.0,
+            h: 80.0,
+            strokes: vec![dashed_stroke(
+                0x22AA55FF,
+                6.0,
+                StrokePosition::Outside,
+                StrokeCap::Butt,
+                vec![16.0, 10.0],
+            )],
+            ..Shape::default()
+        },
+    );
+}
+
 /// The B.1 text golden: lay out + paint ONE paragraph ("The quick brown fox",
 /// bundled Inter `inter-400-normal` 24px black) into `canvas`, exercising the
 /// production layout-then-paint split (`layout_text` → `paint_text`). Like

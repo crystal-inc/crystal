@@ -12,6 +12,7 @@ import {
   SECTION_BITS,
   CORE_FLAGS,
   STROKE_POSITIONS,
+  STROKE_CAPS,
   ARROWHEADS,
   VERTEX_TYPES,
   FILL_RULES,
@@ -104,6 +105,7 @@ describe('delta layout v2', () => {
 
   it('pins the section sub-enums (schema-generated, mirrored by Rust)', () => {
     expect(STROKE_POSITIONS).toEqual({ center: 0, inside: 1, outside: 2 });
+    expect(STROKE_CAPS).toEqual({ butt: 0, round: 1, square: 2 });
     expect(ARROWHEADS).toEqual({ none: 0, arrow: 1, circle: 2 });
     expect(VERTEX_TYPES).toEqual({ straight: 0, mirrored: 1, asymmetric: 2, disconnected: 3 });
     expect(FILL_RULES).toEqual({ nonzero: 0, evenodd: 1 });

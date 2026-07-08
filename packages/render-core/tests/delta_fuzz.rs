@@ -187,16 +187,20 @@ fn fills_section(items: &[Vec<u8>]) -> Vec<u8> {
     b
 }
 
-/// A whole STROKES section with one inside-aligned solid stroke.
+/// A whole STROKES section with one inside-aligned solid stroke (v2 20-byte
+/// header: … + cap u8 + phase f32 + dashCount u16 + pad u16 + intervals).
 fn strokes_section_one_solid(width: f32, opacity: f32, rgba: u32) -> Vec<u8> {
     let mut b = Vec::new();
     b.extend_from_slice(&1u16.to_le_bytes());
     b.push(1); // visible
     b.push(BLEND_MULTIPLY);
     b.push(STROKE_POSITION_INSIDE);
-    b.push(0); // pad
+    b.push(0); // cap (butt)
     b.extend_from_slice(&opacity.to_le_bytes());
     b.extend_from_slice(&width.to_le_bytes());
+    b.extend_from_slice(&0f32.to_le_bytes()); // dash phase
+    b.extend_from_slice(&0u16.to_le_bytes()); // dashCount 0 → solid
+    b.extend_from_slice(&0u16.to_le_bytes()); // pad
     b.push(PAINT_SOLID);
     b.extend_from_slice(&rgba.to_le_bytes());
     b

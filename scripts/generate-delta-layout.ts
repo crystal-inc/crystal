@@ -164,6 +164,7 @@ interface SchemaV2 {
   blendModes: Record<string, number>;
   sectionBits: Record<string, number>;
   strokePositions: Record<string, number>;
+  strokeCaps: Record<string, number>;
   arrowheads: Record<string, number>;
   vertexTypes: Record<string, number>;
   fillRules: Record<string, number>;
@@ -415,6 +416,10 @@ ${tsDictEntries(schemaV2.sectionBits)}
 // rules, image fits) — shared with the Rust reader through this one schema.
 export const STROKE_POSITIONS = {
 ${tsDictEntries(schemaV2.strokePositions)}
+} as const;
+
+export const STROKE_CAPS = {
+${tsDictEntries(schemaV2.strokeCaps)}
 } as const;
 
 export const ARROWHEADS = {
@@ -748,6 +753,8 @@ ${rustDictConsts("SECTION_BIT", schemaV2.sectionBits, "u16")}
 // rules, image fits) — shared with the TS writer through this one schema.
 ${rustDictConsts("STROKE_POSITION", schemaV2.strokePositions, "u8")}
 
+${rustDictConsts("STROKE_CAP", schemaV2.strokeCaps, "u8")}
+
 ${rustDictConsts("ARROWHEAD", schemaV2.arrowheads, "u8")}
 
 ${rustDictConsts("VERTEX", schemaV2.vertexTypes, "u8")}
@@ -984,6 +991,9 @@ mod tests {
         assert_eq!(STROKE_POSITION_CENTER, 0);
         assert_eq!(STROKE_POSITION_INSIDE, 1);
         assert_eq!(STROKE_POSITION_OUTSIDE, 2);
+        assert_eq!(STROKE_CAP_BUTT, 0);
+        assert_eq!(STROKE_CAP_ROUND, 1);
+        assert_eq!(STROKE_CAP_SQUARE, 2);
         assert_eq!(ARROWHEAD_NONE, 0);
         assert_eq!(ARROWHEAD_ARROW, 1);
         assert_eq!(ARROWHEAD_CIRCLE, 2);

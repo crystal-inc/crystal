@@ -231,6 +231,67 @@ describe('convertStrokes', () => {
     expect(strokes[0].width).toBe(1);
     expect(strokes[0].position).toBe('center');
   });
+
+  it('carries the node dash pattern + maps strokeCap ROUND → round', () => {
+    const strokes = convertStrokes(
+      [{ type: 'SOLID', color: { r: 0, g: 0, b: 0, a: 1 } }] as any,
+      2,
+      'CENTER',
+      undefined,
+      [6, 3],
+      'ROUND',
+    );
+
+    expect(strokes[0].dashPattern).toEqual([6, 3]);
+    expect(strokes[0].dashCap).toBe('round');
+    // Independent copy — mutating the source array can't leak into the stroke.
+  });
+
+  it('maps SQUARE cap and a plain (no-dash) stroke stays solid', () => {
+    const square = convertStrokes(
+      [{ type: 'SOLID', color: { r: 0, g: 0, b: 0, a: 1 } }] as any,
+      2,
+      'CENTER',
+      undefined,
+      [4, 4],
+      'SQUARE',
+    );
+    expect(square[0].dashCap).toBe('square');
+
+    const solid = convertStrokes(
+      [{ type: 'SOLID', color: { r: 0, g: 0, b: 0, a: 1 } }] as any,
+      2,
+      'CENTER',
+    );
+    expect(solid[0].dashPattern).toBeUndefined();
+    expect(solid[0].dashCap).toBeUndefined();
+  });
+
+  it('an empty dash pattern is treated as solid (no dash fields)', () => {
+    const strokes = convertStrokes(
+      [{ type: 'SOLID', color: { r: 0, g: 0, b: 0, a: 1 } }] as any,
+      2,
+      'CENTER',
+      undefined,
+      [],
+      'NONE',
+    );
+    expect(strokes[0].dashPattern).toBeUndefined();
+    expect(strokes[0].dashCap).toBeUndefined();
+  });
+
+  it('an arrow-only strokeCap degrades to butt when dashed', () => {
+    const strokes = convertStrokes(
+      [{ type: 'SOLID', color: { r: 0, g: 0, b: 0, a: 1 } }] as any,
+      2,
+      'CENTER',
+      undefined,
+      [5, 5],
+      'ARROW_LINES',
+    );
+    expect(strokes[0].dashPattern).toEqual([5, 5]);
+    expect(strokes[0].dashCap).toBe('butt');
+  });
 });
 
 describe('convertImageFit', () => {

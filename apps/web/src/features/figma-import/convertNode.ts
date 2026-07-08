@@ -486,7 +486,14 @@ function processNode(
   // has no strokes component by default (e.g. text — TextShape renders node
   // strokes as glyph outlines). Otherwise an authored stroke is silently lost.
   {
-    const strokes = convertStrokes(nc.strokePaints, nc.strokeWeight, nc.strokeAlign, pushForNode);
+    const strokes = convertStrokes(
+      nc.strokePaints,
+      nc.strokeWeight,
+      nc.strokeAlign,
+      pushForNode,
+      nc.dashPattern,
+      nc.strokeCap,
+    );
     if (node.components.strokes || strokes.length > 0) {
       node.components.strokes = { strokes };
     }

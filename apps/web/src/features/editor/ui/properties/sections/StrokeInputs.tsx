@@ -17,6 +17,33 @@ const POSITION_OPTIONS = [
   { value: 'outside', label: 'Outside' },
 ];
 
+type DashStyle = 'solid' | 'dashed' | 'dotted' | 'custom';
+
+const DASH_STYLE_OPTIONS = [
+  { value: 'solid', label: 'Solid' },
+  { value: 'dashed', label: 'Dashed' },
+  { value: 'dotted', label: 'Dotted' },
+  { value: 'custom', label: 'Custom' },
+];
+
+/** Canonical "Dashed" preset (butt-cap on/off) — the seed the preset applies. */
+const DASHED_PATTERN = [8, 4] as const;
+
+/**
+ * Classify a stroke's dash for the dropdown. Derived purely from the data (no
+ * local UI state): absent/empty = Solid, a `[0, gap]` round-cap array = Dotted,
+ * any other array = Custom (its dash/gap/offset become editable). "Dashed" is a
+ * one-click PRESET action, not a derived state — it seeds `[8, 4]`, which then
+ * reads back as Custom so the user can tweak the exact numbers (mirrors Figma,
+ * whose stroke UI is ultimately dash + gap number fields).
+ */
+function dashStyleOf(stroke: Stroke): DashStyle {
+  const p = stroke.dashPattern;
+  if (!p || p.length === 0) return 'solid';
+  if (p.length === 2 && p[0] === 0) return 'dotted';
+  return 'custom';
+}
+
 export function StrokeInputs({ ids }: { ids: readonly string[] }) {
   const { strokes, addStroke, removeStroke, updateStroke, toggleStrokeVisibility } = useStroke(ids);
   const nodeId = ids.length === 1 ? ids[0] : '';
@@ -51,6 +78,7 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
             onToggleVisibility={() => toggleStrokeVisibility(i)}
             onRemove={() => removeStroke(i)}
             onPickColor={(color) => updateStroke(i, { paint: { type: 'solid', color } })}
+            onPatch={(patch) => updateStroke(i, patch)}
           />
         ))}
         {strokes.length === 0 && (
@@ -68,7 +96,7 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
 function StrokeRow({
   nodeId, stroke,
   onPaintChange, onOpacityChange, onWidthChange, onPositionChange, onBlendModeChange,
-  onToggleVisibility, onRemove, onPickColor,
+  onToggleVisibility, onRemove, onPickColor, onPatch,
 }: {
   nodeId: string;
   stroke: Stroke;
@@ -80,11 +108,38 @@ function StrokeRow({
   onToggleVisibility: () => void;
   onRemove: () => void;
   onPickColor: (color: RGBA) => void;
+  onPatch: (patch: Partial<Stroke>) => void;
 }) {
   const strokeKey = useStableTargetKey(stroke.referenceId);
   const paintTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'paint' };
   const opacityTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'opacity' };
   const widthTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'width' };
+
+  const dashStyle = dashStyleOf(stroke);
+  const dashLen = stroke.dashPattern?.[0] ?? 0;
+  const dashGap = stroke.dashPattern?.[1] ?? 0;
+  const dashOffset = stroke.dashOffset ?? 0;
+
+  const onDashStyleChange = (style: DashStyle) => {
+    switch (style) {
+      case 'solid':
+        // Empty pattern = solid (the wire + engine both read empty as solid).
+        onPatch({ dashPattern: [], dashCap: 'butt', dashOffset: 0 });
+        break;
+      case 'dashed':
+        onPatch({ dashPattern: [...DASHED_PATTERN], dashCap: 'butt' });
+        break;
+      case 'dotted':
+        // A zero-length dash with a round cap paints dots.
+        onPatch({ dashPattern: [0, Math.max(2, Math.round(stroke.width * 2))], dashCap: 'round' });
+        break;
+      case 'custom':
+        onPatch({
+          dashPattern: stroke.dashPattern?.length ? [...stroke.dashPattern] : [...DASHED_PATTERN],
+        });
+        break;
+    }
+  };
 
   return (
     <Properties.Stack>
@@ -120,6 +175,48 @@ function StrokeRow({
           className="flex-1"
         />
       </InputRow>
+      <InputRow className="group">
+        <Select
+          aria-label="Stroke style"
+          value={dashStyle}
+          onChange={(v) => onDashStyleChange(v as DashStyle)}
+          options={DASH_STYLE_OPTIONS}
+          className="flex-1"
+        />
+      </InputRow>
+      {dashStyle === 'custom' && (
+        <InputRow className="group">
+          <PropertyInput
+            nodeId={nodeId}
+            label="Dash"
+            ariaLabel="Dash length"
+            value={dashLen}
+            onChange={(d) => onPatch({ dashPattern: [d, dashGap] })}
+            min={0}
+            variant="inline"
+            className="!w-14 !px-1"
+          />
+          <PropertyInput
+            nodeId={nodeId}
+            label="Gap"
+            ariaLabel="Dash gap"
+            value={dashGap}
+            onChange={(g) => onPatch({ dashPattern: [dashLen, g] })}
+            min={0}
+            variant="inline"
+            className="!w-14 !px-1"
+          />
+          <PropertyInput
+            nodeId={nodeId}
+            label="Offset"
+            ariaLabel="Dash offset"
+            value={dashOffset}
+            onChange={(o) => onPatch({ dashOffset: o })}
+            variant="inline"
+            className="!w-14 !px-1"
+          />
+        </InputRow>
+      )}
       {stroke.blendMode && stroke.blendMode !== 'normal' && (
         <InputRow>
           <Select

@@ -141,6 +141,11 @@ const strokeArb: fc.Arbitrary<Stroke> = fc.record(
     position: fc.constantFrom('center' as const, 'inside' as const, 'outside' as const),
     visible: fc.boolean(),
     blendMode: blendModeArb,
+    // Dash: an arbitrary interval array (incl. empty + odd counts — the wire
+    // roundtrip must preserve whatever is written), cap, and phase.
+    dashPattern: fc.array(dimension, { maxLength: 4 }),
+    dashCap: fc.constantFrom('butt' as const, 'round' as const, 'square' as const),
+    dashOffset: finiteCoord,
   },
   { requiredKeys: ['paint', 'width', 'opacity', 'position', 'visible'] },
 );

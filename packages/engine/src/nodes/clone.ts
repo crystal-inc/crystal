@@ -34,7 +34,13 @@ export function cloneNode(node: BaseNode): BaseNode {
   }
   if (c.strokes) {
     components.strokes = {
-      strokes: c.strokes.strokes.map((s) => ({ ...s, paint: clonePaint(s.paint) })),
+      strokes: c.strokes.strokes.map((s) => ({
+        ...s,
+        paint: clonePaint(s.paint),
+        // Copy the dash array by value — a shared reference would let a clone's
+        // edits leak into the source stroke (and vice versa).
+        ...(s.dashPattern ? { dashPattern: [...s.dashPattern] } : {}),
+      })),
     };
   }
   if (c.cornerRadius) {

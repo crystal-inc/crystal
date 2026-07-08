@@ -31,6 +31,7 @@ import {
   DELTA_V2_VERSION,
   DELTA_MAGIC_LE,
   STROKE_POSITIONS,
+  STROKE_CAPS,
   ARROWHEADS,
   VERTEX_TYPES,
   FILL_RULES,
@@ -64,6 +65,7 @@ const KIND_NAME_BY_BYTE: Record<number, string> = Object.fromEntries(
 const KNOWN_BLEND_BYTES = new Set<number>(Object.values(BLEND_MODES));
 const KNOWN_EFFECT_BYTES = new Set<number>(Object.values(EFFECT_TYPES));
 const KNOWN_POSITION_BYTES = new Set<number>(Object.values(STROKE_POSITIONS));
+const KNOWN_CAP_BYTES = new Set<number>(Object.values(STROKE_CAPS));
 const KNOWN_ARROWHEAD_BYTES = new Set<number>(Object.values(ARROWHEADS));
 const KNOWN_VERTEX_BYTES = new Set<number>(Object.values(VERTEX_TYPES));
 const KNOWN_FILL_RULE_BYTES = new Set<number>(Object.values(FILL_RULES));
@@ -128,8 +130,11 @@ export interface DecodedStrokeV2 {
   visible: boolean;
   blendMode: number;
   position: number;
+  cap: number;
   opacity: number;
   width: number;
+  dash: number[];
+  dashPhase: number;
   paint: DecodedPaintV2;
 }
 
@@ -424,10 +429,15 @@ function parseStrokes(c: Cursor): DecodedStrokeV2[] {
     const visible = c.u8() !== 0;
     const blendMode = assertKnown(c.u8(), KNOWN_BLEND_BYTES, 'blend');
     const position = assertKnown(c.u8(), KNOWN_POSITION_BYTES, 'stroke position');
-    c.skip(1); // pad
+    const cap = assertKnown(c.u8(), KNOWN_CAP_BYTES, 'stroke cap');
     const opacity = c.f32();
     const width = c.f32();
-    strokes.push({ visible, blendMode, position, opacity, width, paint: parsePaint(c) });
+    const dashPhase = c.f32();
+    const dashCount = c.u16();
+    c.skip(2); // pad
+    const dash: number[] = [];
+    for (let j = 0; j < dashCount; j++) dash.push(c.f32());
+    strokes.push({ visible, blendMode, position, cap, opacity, width, dash, dashPhase, paint: parsePaint(c) });
   }
   return strokes;
 }
