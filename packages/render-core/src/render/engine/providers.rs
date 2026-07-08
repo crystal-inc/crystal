@@ -20,24 +20,43 @@ impl ImageProvider for DecodedAssets<'_> {
 }
 
 
-/// A read-only view over the variant snapshots baked THIS frame (8d.3), handed to
-/// the paint walk. Each entry is the extracted snapshot `Image` plus the variant's
-/// LOCAL `(w, h)` — the bake is zoom-stepped, so the image's PIXEL size is
-/// `w·step × h·step`, NOT the local box; `draw_instance` draws it into `(0, 0, w,
-/// h)`, so the higher-resolution band's pixels resolve sharp. SHARED across every
-/// instance of one variant (TS parity: one texture per variant).
+/// A read-only view over the RESOLVED-instance snapshots baked THIS frame (8d.3 +
+/// B.1a), handed to the paint walk. Each entry is the extracted snapshot `Image`
+/// plus the variant's LOCAL `(w, h)` — the bake is zoom-stepped, so the image's
+/// PIXEL size is `w·step × h·step`, NOT the local box; `draw_instance` draws it
+/// into `(0, 0, w, h)`, so the higher-resolution band's pixels resolve sharp.
 ///
-/// Built by the `render()` pre-pass (`snapshot_referenced_variants`), which bakes
-/// each referenced variant into the unified `SnapshotPool` keyed
-/// `SnapshotKey::Variant(id)` and extracts the immutable `Image` handles up front
-/// (a pool borrow can't coexist with the read-only paint provider) — so a per-tile
-/// lookup is a pure borrow with no `&mut` contention.
-pub(super) struct RenderedInstances<'a>(pub(super) &'a std::collections::HashMap<u32, (Image, f32, f32)>);
+/// Two maps, both built by `snapshot_referenced_variants`:
+/// * `.0` — `(variant_id, props_hash) → (Image, w, h)`: the baked snapshots. An
+///   override GROUP gets its own entry (distinct `props_hash`); the zero-override
+///   key (`props_hash == 0`) is shared across every no-override instance of the
+///   variant (TS parity: one texture per variant).
+/// * `.1` — `instance_id → props_hash`: the walk reads back the SAME hash the
+///   pre-pass grouped/baked by, so its `(variant, props_hash)` lookup key matches
+///   the bake key exactly (referenced-only digest, computed ONCE in the pre-pass).
+///
+/// The `Image` handles are extracted up front (a pool borrow can't coexist with
+/// the read-only paint provider) — so a per-tile lookup is a pure borrow with no
+/// `&mut` contention.
+pub(super) struct RenderedInstances<'a>(
+    pub(super) &'a std::collections::HashMap<(u32, u64), (Image, f32, f32)>,
+    pub(super) &'a std::collections::HashMap<u32, u64>,
+);
 
 
 impl InstanceProvider for RenderedInstances<'_> {
-    fn variant_snapshot(&self, variant_id: u32) -> Option<(&Image, f32, f32)> {
-        self.0.get(&variant_id).map(|(img, w, h)| (img, *w, *h))
+    fn resolved_instance_snapshot(
+        &self,
+        variant_id: u32,
+        props_hash: u64,
+    ) -> Option<(&Image, f32, f32)> {
+        self.0
+            .get(&(variant_id, props_hash))
+            .map(|(img, w, h)| (img, *w, *h))
+    }
+
+    fn props_hash(&self, instance_id: u32) -> u64 {
+        self.1.get(&instance_id).copied().unwrap_or(0)
     }
 }
 

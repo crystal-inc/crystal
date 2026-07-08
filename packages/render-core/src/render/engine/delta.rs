@@ -1,4 +1,3 @@
-use crate::render::snapshot_cache::SnapshotKey;
 use crate::scene::apply_delta_v2::{AppliedDelta, DeltaError, apply_delta_v2};
 use crate::tiles::grid::TileGrid;
 use super::RenderState;
@@ -32,7 +31,9 @@ fn repaint_variant_instances(state: &mut RenderState, applied: &AppliedDelta) {
         dirty_variants.extend(state.pool.owning_variants_of(id));
     }
     for v in dirty_variants {
-        state.snapshot_pool.invalidate(SnapshotKey::Variant(v));
+        // B.1a — a variant content change stales ALL its override groups (every
+        // `(v, props_hash)`), not just the zero-override key.
+        state.snapshot_pool.invalidate_variant(v);
         // `instances_of` returns an owned Vec so the `&state.pool` borrow ends before
         // `update_subtree_tiles` takes `&mut state` (collect-then-mutate).
         for inst in state.pool.instances_of(v) {

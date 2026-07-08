@@ -733,6 +733,66 @@ describe('DeltaSerializerV2', () => {
     expect(view.getUint32(bodyOff + CORE_OFFSETS._reserved, true)).toBe(0);
   });
 
+  it('component props (B.1a): a variant-child ref and the instance value share one interned def-id', () => {
+    // A variant-child binds its visibility to component-property `p1`
+    // (`componentPropertyReferences.visible`); an instance sets `p1 = false`
+    // (`componentProperties.values`). Both must serialize the SAME interned
+    // def-id under the componentProps section (bit 128), so the Rust reader can
+    // match the child's `visible` ref against the instance's value.
+    const g = createStandaloneSceneGraph();
+    // Child: a rect with NO fills (empty) so its ONLY section is componentProps.
+    const child = createNode('rect', {
+      fills: { fills: [] },
+      componentPropertyRefs: { visible: 'p1' },
+    });
+    g.addNode(child, null);
+    // Instance: a frame carrying the `instance` marker + a componentProperties
+    // value for `p1`. An instance serializes as bare CORE + the values section.
+    const instance = createNode('frame', {
+      instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+      componentProperties: { values: { p1: false } },
+    });
+    g.addNode(instance, null);
+
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
+    const view = new DataView(s.serializeBulk());
+    const records = readRecords(view);
+
+    const childRec = records.find(
+      (r) => view.getUint32(r.bodyOff + CORE_OFFSETS.id, true) === s.internedId(child.id),
+    ) as DecodedRecord;
+    const instRec = records.find(
+      (r) => view.getUint32(r.bodyOff + CORE_OFFSETS.id, true) === s.internedId(instance.id),
+    ) as DecodedRecord;
+    expect(childRec).toBeDefined();
+    expect(instRec).toBeDefined();
+
+    // Both nodes carry the componentProps section bit.
+    const childMask = view.getUint16(childRec.bodyOff + CORE_OFFSETS.sectionMask, true);
+    const instMask = view.getUint16(instRec.bodyOff + CORE_OFFSETS.sectionMask, true);
+    expect(childMask & SECTION_BITS.componentProps).toBeTruthy();
+    expect(instMask & SECTION_BITS.componentProps).toBeTruthy();
+
+    // CHILD refs section (its only section): visible u32, characters u32, main u32.
+    const childSec = childRec.bodyOff + UPSERT_CORE_SIZE;
+    const childVisibleDef = view.getUint32(childSec, true);
+    expect(childVisibleDef).not.toBe(0); // bound
+    expect(view.getUint32(childSec + 4, true)).toBe(0); // characters unbound
+    expect(view.getUint32(childSec + 8, true)).toBe(0); // mainComponent unbound
+
+    // INSTANCE values section (its only section): count u16, then defId u32 +
+    // kind u8 (0 = bool) + value u8.
+    const instSec = instRec.bodyOff + UPSERT_CORE_SIZE;
+    expect(view.getUint16(instSec, true)).toBe(1); // one value
+    const instValueDef = view.getUint32(instSec + 2, true);
+    expect(view.getUint8(instSec + 6)).toBe(0); // PROP_VALUE_BOOL
+    expect(view.getUint8(instSec + 7)).toBe(0); // false
+
+    // THE KEY PROPERTY: the child's `visible` ref and the instance's value key
+    // resolve to the SAME interned def-id — the wire join the reader relies on.
+    expect(instValueDef).toBe(childVisibleDef);
+  });
+
   it('incremental REMOVE: a deleted leaf emits one REMOVE and retires its id', () => {
     const g = createStandaloneSceneGraph();
     const r = createNode('rect');

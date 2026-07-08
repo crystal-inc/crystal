@@ -335,7 +335,10 @@ impl RenderState {
         // paint walk blits per instance — each variant snapshot is baked ONCE here
         // (shared across its instances) at the zoom-stepped resolution.
         let instance_snapshot_start = crate::metrics::now();
-        let instance_images = snapshot_referenced_variants(state);
+        // B.1a — the pre-pass returns the RESOLVED snapshots keyed
+        // `(variant_id, props_hash)` PLUS the per-instance `props_hash` map the
+        // walk reads back so its lookup key matches the bake key.
+        let (instance_images, instance_hashes) = snapshot_referenced_variants(state);
         crate::metrics::with_metrics(|m| {
             m.instance_snapshot_us = crate::metrics::elapsed_us(instance_snapshot_start)
         });
@@ -545,9 +548,10 @@ impl RenderState {
             // Read-only decoded-asset provider for this frame (the pre-pass
             // already decoded everything referenced).
             let images = DecodedAssets(&state.assets);
-            // Read-only variant-snapshot provider (C.7 — the pre-pass snapshotted
-            // every referenced variant; the images were extracted just above).
-            let instances = RenderedInstances(&instance_images);
+            // Read-only resolved-instance snapshot provider (C.7 + B.1a — the
+            // pre-pass baked every referenced group; the images + per-instance
+            // props_hashes were extracted just above).
+            let instances = RenderedInstances(&instance_images, &instance_hashes);
             // Read-only laid-out-text provider (B.1 — the pre-pass laid out every
             // text node just above; paint only blits the cached paragraphs).
             let fonts = &state.fonts;

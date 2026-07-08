@@ -15,9 +15,9 @@
 
 use crate::delta::generated_layout_v2::{
     DELTA_MAGIC_LE, DELTA_V2_VERSION, HEADER_FLAG_BULK, HEADER_SIZE, OP_REMOVE, OP_REORDER,
-    OP_UPSERT, RECORD_TAG_V2_SIZE, REMOVE_SIZE, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
-    SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES, SECTION_BIT_TEXT,
-    UPSERT_CORE_SIZE,
+    OP_UPSERT, RECORD_TAG_V2_SIZE, REMOVE_SIZE, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_EFFECTS,
+    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES,
+    SECTION_BIT_TEXT, UPSERT_CORE_SIZE,
 };
 use crate::delta::generated_layout_v2::{
     TEXT_CONTAINER_HEADER_SIZE, TEXT_CONTAINER_OFFSET_AUTORESIZE, TEXT_CONTAINER_OFFSET_MAXLINES,
@@ -49,7 +49,7 @@ use super::paint_data::{
     TextTruncation, VertexType, VerticalAlign,
 };
 use super::path_simplify::{compute_effective_areas, SIMPLIFY_MIN_VERTICES};
-use super::shape::{Kind, Shape};
+use super::shape::{Kind, PropValue, Shape};
 use super::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 
@@ -632,6 +632,71 @@ fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
     })
 }
 
+/// Wire byte for a componentProps VALUE's kind (INSTANCE side). `Bool` is the
+/// only one the paint walk resolves in B.1a; `Text` / `Ref` round-trip for
+/// CP-D / CP-E. Kept local — these never appear in the shared schema (the
+/// section is hand-walked like TEXT).
+const PROP_VALUE_BOOL: u8 = 0;
+const PROP_VALUE_TEXT: u8 = 1;
+const PROP_VALUE_REF: u8 = 2;
+
+/// Parse the COMPONENT-PROPS section (B.1a), dispatched on the node's `kind`:
+///
+/// * `Kind::Instance` → the instance's `componentProperties` VALUES:
+///   `count u16`, then per value `defId u32 + kind u8 + payload`
+///   (bool → `u8`; text → `len u32 + len UTF-8 bytes`; ref → `target u32`).
+///   Returns them on the `component_props` slot.
+/// * any other kind (a variant-CHILD) → its `componentPropertyReferences`:
+///   three interned def-ids `[visible, characters, mainComponent] u32×3`,
+///   `0` = unbound. Returns them on the `component_prop_refs` slot (present
+///   iff any of the three is non-zero — an all-zero refs block decodes to
+///   `None`, matching the encoder skipping it).
+///
+/// Unknown value-kind bytes are `UnknownKind` (fail-fast, like every section);
+/// every read is bounds-checked via the `Cursor`, so a malformed section is
+/// `Truncated`, never a panic.
+#[allow(clippy::type_complexity)]
+fn parse_component_props(
+    c: &mut Cursor,
+    kind: &Kind,
+) -> Result<(Option<[Option<u32>; 3]>, Option<Vec<(u32, PropValue)>>), DeltaError> {
+    if matches!(kind, Kind::Instance) {
+        let count = c.u16()? as usize;
+        // Each value is at least defId(4) + kind(1) = 5 B; cap the reserve.
+        let mut values = Vec::with_capacity(count.min(c.remaining() / 5));
+        for _ in 0..count {
+            let def_id = c.u32()?;
+            let kind_byte = c.u8()?;
+            let value = match kind_byte {
+                PROP_VALUE_BOOL => PropValue::Bool(c.u8()? != 0),
+                PROP_VALUE_REF => PropValue::Ref(c.u32()?),
+                PROP_VALUE_TEXT => {
+                    let len = c.u32()? as usize;
+                    let bytes = c.take(len)?;
+                    let text = std::str::from_utf8(bytes).map_err(|_| DeltaError::Truncated)?;
+                    PropValue::Text(text.to_owned())
+                }
+                other => return Err(DeltaError::UnknownKind(other)),
+            };
+            values.push((def_id, value));
+        }
+        Ok((None, Some(values)))
+    } else {
+        let visible = c.u32()?;
+        let characters = c.u32()?;
+        let main_component = c.u32()?;
+        let refs = [
+            (visible != 0).then_some(visible),
+            (characters != 0).then_some(characters),
+            (main_component != 0).then_some(main_component),
+        ];
+        // All-zero → the node carries no refs (the encoder wouldn't emit the
+        // section in that case, but tolerate it): decode to None.
+        let present = refs.iter().any(|r| r.is_some());
+        Ok((present.then_some(refs), None))
+    }
+}
+
 /// Parse one UPSERT body (CORE + mask-gated sections) into a `Shape`.
 fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Result<Shape, DeltaError> {
     if body_end - body_off < UPSERT_CORE_SIZE {
@@ -682,6 +747,14 @@ fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Result<Shape, D
     } else {
         None
     };
+    // B.1a — COMPONENT-PROPS section (bit 128), dispatched on `kind`: an instance
+    // carries its `componentProperties` values, a variant-child carries its 3
+    // `componentPropertyReferences` def-ids. Parsed AFTER text (fixed wire order).
+    let (component_prop_refs, component_props) = if section_mask & SECTION_BIT_COMPONENT_PROPS != 0 {
+        parse_component_props(&mut c, &kind)?
+    } else {
+        (None, None)
+    };
 
     // The parsed length must agree exactly with the record's declared bodyLen.
     if c.pos != body_end {
@@ -731,6 +804,8 @@ fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Result<Shape, D
         image,
         text,
         instance_variant,
+        component_prop_refs,
+        component_props,
     })
 }
 
@@ -844,8 +919,8 @@ mod tests {
         ARROWHEAD_ARROW, ARROWHEAD_NONE, BLEND_LINEAR_DODGE, BLEND_MULTIPLY, BLEND_NORMAL,
         DELTA_MAGIC_BYTES,
         EFFECT_DROP_SHADOW, FILL_RULE_EVENODD, IMAGE_FIT_COVER, KIND_ELLIPSE, KIND_FRAME,
-        KIND_IMAGE, KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT, STROKE_POSITION_INSIDE,
-        VERTEX_MIRRORED, VERTEX_STRAIGHT,
+        KIND_IMAGE, KIND_INSTANCE, KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT,
+        SECTION_BIT_COMPONENT_PROPS, STROKE_POSITION_INSIDE, VERTEX_MIRRORED, VERTEX_STRAIGHT,
     };
 
     // -- byte-by-byte v2 buffer builders ------------------------------------
@@ -1088,6 +1163,160 @@ mod tests {
         b.push(fit);
         b.extend_from_slice(&[0u8; 3]); // pad
         b
+    }
+
+    // -- COMPONENT PROPS section builders (mirror encodeSections.ts) ---------
+
+    /// An INSTANCE componentProps VALUES section: count u16 + per value
+    /// `defId u32 + kind u8 + payload`. `values` are pre-flattened `(defId, kind,
+    /// payload-bytes)` tuples so a test can drive bool / text / ref directly.
+    fn component_props_values(values: &[(u32, u8, Vec<u8>)]) -> Vec<u8> {
+        let mut b = Vec::new();
+        b.extend_from_slice(&(values.len() as u16).to_le_bytes());
+        for (def_id, kind, payload) in values {
+            b.extend_from_slice(&def_id.to_le_bytes());
+            b.push(*kind);
+            b.extend_from_slice(payload);
+        }
+        b
+    }
+
+    /// A CHILD componentPropertyRefs section: visible / characters / mainComponent
+    /// interned def-ids (u32×3, 0 = unbound).
+    fn component_prop_refs(visible: u32, characters: u32, main_component: u32) -> Vec<u8> {
+        let mut b = Vec::new();
+        b.extend_from_slice(&visible.to_le_bytes());
+        b.extend_from_slice(&characters.to_le_bytes());
+        b.extend_from_slice(&main_component.to_le_bytes());
+        b
+    }
+
+    /// A bool value payload (1 B).
+    fn prop_bool(v: bool) -> (u8, Vec<u8>) {
+        (PROP_VALUE_BOOL, vec![u8::from(v)])
+    }
+    /// A text value payload (len u32 + UTF-8 bytes).
+    fn prop_text(s: &str) -> (u8, Vec<u8>) {
+        let mut p = Vec::new();
+        p.extend_from_slice(&(s.len() as u32).to_le_bytes());
+        p.extend_from_slice(s.as_bytes());
+        (PROP_VALUE_TEXT, p)
+    }
+    /// A ref value payload (target u32).
+    fn prop_ref(target: u32) -> (u8, Vec<u8>) {
+        (PROP_VALUE_REF, target.to_le_bytes().to_vec())
+    }
+
+    #[test]
+    fn instance_component_props_values_round_trip() {
+        // An instance (kind=instance) carrying THREE componentProperties values —
+        // one of each wire kind — round-trips onto `component_props`. Only Bool is
+        // read by paint (B.1a), but Text + Ref decode so CP-D / CP-E ride the same
+        // wire without a re-bump.
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, true);
+        let mut spec = CoreSpec::new(1, 0, KIND_INSTANCE);
+        spec.section_mask = SECTION_BIT_COMPONENT_PROPS;
+        let (kb, pb) = prop_bool(false);
+        let (kt, pt) = prop_text("Hi");
+        let (kr, pr) = prop_ref(99);
+        let section = component_props_values(&[(7, kb, pb), (8, kt, pt), (9, kr, pr)]);
+        write_upsert(&mut buf, &spec, &section);
+
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &buf).unwrap();
+        let shape = pool.get(1).unwrap();
+        assert_eq!(shape.kind, Kind::Instance);
+        assert!(shape.component_prop_refs.is_none(), "instance carries values, not refs");
+        let props = shape.component_props.as_ref().expect("instance has values");
+        assert_eq!(
+            props,
+            &vec![
+                (7u32, PropValue::Bool(false)),
+                (8u32, PropValue::Text("Hi".to_string())),
+                (9u32, PropValue::Ref(99)),
+            ],
+        );
+    }
+
+    #[test]
+    fn variant_child_component_prop_refs_round_trip() {
+        // A NON-instance variant-child carrying a `visible` ref (slot 0) round-trips
+        // onto `component_prop_refs`; an unbound slot decodes to None.
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, true);
+        let mut spec = CoreSpec::new(1, 0, KIND_RECT);
+        spec.section_mask = SECTION_BIT_COMPONENT_PROPS;
+        // visible = def 42, characters unbound, mainComponent unbound.
+        let section = component_prop_refs(42, 0, 0);
+        write_upsert(&mut buf, &spec, &section);
+
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &buf).unwrap();
+        let shape = pool.get(1).unwrap();
+        assert!(shape.component_props.is_none(), "a child carries refs, not values");
+        assert_eq!(
+            shape.component_prop_refs,
+            Some([Some(42), None, None]),
+            "visible ref decodes into slot 0; unbound slots are None",
+        );
+    }
+
+    #[test]
+    fn all_unbound_child_refs_decode_to_none() {
+        // An all-zero refs block (no slot bound) decodes to None (not Some of all-None).
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, true);
+        let mut spec = CoreSpec::new(1, 0, KIND_FRAME);
+        spec.section_mask = SECTION_BIT_COMPONENT_PROPS;
+        write_upsert(&mut buf, &spec, &component_prop_refs(0, 0, 0));
+
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &buf).unwrap();
+        assert!(pool.get(1).unwrap().component_prop_refs.is_none());
+    }
+
+    #[test]
+    fn component_props_section_follows_text_in_wire_order() {
+        // The componentProps section (bit 128) is parsed AFTER text (bit 64): an
+        // instance carrying BOTH decodes both without a BodyLenMismatch. (Instances
+        // don't normally carry text, but this pins the fixed section ORDER.)
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, true);
+        let mut spec = CoreSpec::new(1, 0, KIND_INSTANCE);
+        spec.section_mask = SECTION_BIT_COMPONENT_PROPS;
+        let (kb, pb) = prop_bool(true);
+        write_upsert(&mut buf, &spec, &component_props_values(&[(5, kb, pb)]));
+
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &buf).unwrap();
+        assert_eq!(
+            pool.get(1).unwrap().component_props.as_ref().unwrap(),
+            &vec![(5u32, PropValue::Bool(true))],
+        );
+    }
+
+    #[test]
+    fn unknown_component_prop_value_kind_is_unknown_kind() {
+        // A value kind byte outside {0,1,2} fails fast as UnknownKind (like every
+        // other section's enum-drift guard), not a misleading Truncated.
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, true);
+        let mut spec = CoreSpec::new(1, 0, KIND_INSTANCE);
+        spec.section_mask = SECTION_BIT_COMPONENT_PROPS;
+        // count 1, defId 3, kind 7 (invalid), then a stray byte.
+        let mut section = Vec::new();
+        section.extend_from_slice(&1u16.to_le_bytes());
+        section.extend_from_slice(&3u32.to_le_bytes());
+        section.push(7); // invalid kind
+        section.push(0); // stray payload byte so bodyLen has content
+        write_upsert(&mut buf, &spec, &section);
+
+        let mut pool = ShapesPool::new();
+        assert_eq!(
+            apply_delta_v2(&mut pool, &buf),
+            Err(DeltaError::UnknownKind(7)),
+        );
     }
 
     /// BULK buffer: ellipse id=1 at root with TWO solid fills.

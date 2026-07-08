@@ -177,7 +177,7 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
                 let frame = state.frame_counter;
                 let (snap_freed, dropped) = state.snapshot_pool.evict_lru(
                     need - freed,
-                    |key| matches!(key, SnapshotKey::Variant(_)),
+                    |key| matches!(key, SnapshotKey::ResolvedInstance { .. }),
                     frame,
                 );
                 // Observability parity with every other slot (the audit's missing
@@ -305,8 +305,11 @@ fn evict_cold_instances(
     let (freed, dropped) = state.snapshot_pool.evict_lru(
         need,
         |key| match key {
-            // Protect warm variants (referenced by a visible instance this frame).
-            SnapshotKey::Variant(id) => warm.warm_variants.contains(id),
+            // Protect warm variants (referenced by a visible instance this frame) —
+            // every B.1a override group of a warm variant is protected together.
+            SnapshotKey::ResolvedInstance { variant_id, .. } => {
+                warm.warm_variants.contains(variant_id)
+            }
         },
         frame,
     );

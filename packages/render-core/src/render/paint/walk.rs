@@ -24,7 +24,7 @@ use super::fills::draw_shape_fills;
 use super::group::effective_drawables;
 use super::slice::draw_slice_marker;
 use super::telemetry::{bump_paint_kind, bump_save_layer_count, tracked_save_layer};
-use super::PaintPass;
+use super::{OverrideContext, PaintPass};
 
 /// Recursion-depth cap for `paint_subtree` (P0 #13, defense-in-depth). This
 /// function recurses through the REAL Rust call stack (unlike the explicit-
@@ -67,6 +67,26 @@ pub(super) fn paint_subtree(
     // Skip invisible subtrees entirely (children inherit invisibility).
     if !s.visible {
         return;
+    }
+
+    // ── B.1a — PER-INSTANCE VISIBILITY OVERRIDE ──────────────────────────────
+    // When painting inside an instance's variant subtree (`pass.overrides` set),
+    // a node whose `componentPropertyRefs.visible` (slot 0) resolves FALSE against
+    // THIS instance's `componentProperties` is skipped — the SAME early-return as
+    // `!s.visible` above, but driven by the instance's per-property values instead
+    // of the node's own flag. This is the whole B.1a paint mechanism: no
+    // materialized override-applied clone, just a lens on the existing inline walk,
+    // so instance A can hide a child while instance B (same variant) shows it.
+    // (characters / mainComponent refs ride the SAME `component_prop_refs`; their
+    // PAINT resolution is CP-D / CP-E — decoded now, not acted on here.)
+    if let Some(ov) = pass.overrides {
+        if let Some(refs) = s.component_prop_refs {
+            if let Some(visible_def) = refs[0] {
+                if ov.resolves_hidden(visible_def) {
+                    return;
+                }
+            }
+        }
     }
 
     // Defense-in-depth cycle guard (P0 #13) — see `MAX_PAINT_DEPTH`. Bails out
@@ -359,9 +379,23 @@ pub(super) fn paint_subtree(
             // stroke passes below are no-ops and the child loop is empty.
             if matches!(s.kind, Kind::Instance) {
                 if let Some(variant) = s.instance_variant {
-                    if let Some(snapshot) = pass.instances.variant_snapshot(variant) {
+                    // B.1a — the RESOLVED-instance snapshot key: (variant, props_hash).
+                    // The pre-pass computed `props_hash` (a stable digest of the
+                    // REFERENCED value subset) and the walk reads it back so the
+                    // lookup key matches the bake key exactly. `props_hash == 0` is
+                    // the zero-override shared-per-variant snapshot (common case).
+                    let props_hash = pass.instances.props_hash(id);
+                    if let Some(snapshot) =
+                        pass.instances.resolved_instance_snapshot(variant, props_hash)
+                    {
                         draw_instance(canvas, Some(snapshot), body_opacity);
                     } else if let Some(v) = pass.pool.get(variant) {
+                        // INLINE FALLBACK (below the snapshot promotion threshold):
+                        // walk the variant subtree live THROUGH this instance's
+                        // override lens, so a per-instance-hidden child is skipped.
+                        // `component_props` present ⇒ build the lens; absent ⇒ None
+                        // (renders the variant as-is, exactly as before B.1a).
+                        let overrides = s.component_props.as_deref().map(OverrideContext::new);
                         let (vx, vy) = (v.x, v.y);
                         canvas.save();
                         canvas.translate((-vx, -vy));
@@ -369,6 +403,7 @@ pub(super) fn paint_subtree(
                             world_matrix * Matrix::translate((-vx, -vy));
                         let inline_pass = PaintPass {
                             relevant: None,
+                            overrides: overrides.as_ref(),
                             ..*pass
                         };
                         paint_subtree(

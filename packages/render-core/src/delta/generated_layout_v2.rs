@@ -4,7 +4,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 2;
+pub const DELTA_V2_VERSION: u16 = 3;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
@@ -65,6 +65,7 @@ pub const SECTION_BIT_POINTS: u16 = 8;
 pub const SECTION_BIT_PATH: u16 = 16;
 pub const SECTION_BIT_IMAGE: u16 = 32;
 pub const SECTION_BIT_TEXT: u16 = 64;
+pub const SECTION_BIT_COMPONENT_PROPS: u16 = 128;
 
 // Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
 // rules, image fits) — shared with the TS writer through this one schema.
@@ -366,7 +367,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 2);
+        assert_eq!(DELTA_V2_VERSION, 3);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         assert_eq!(UPSERT_CORE_SIZE, 64);
@@ -393,6 +394,7 @@ mod tests {
         assert_eq!(SECTION_BIT_FILLS, 1);
         assert_eq!(SECTION_BIT_IMAGE, 32);
         assert_eq!(SECTION_BIT_TEXT, 64);
+        assert_eq!(SECTION_BIT_COMPONENT_PROPS, 128);
         assert_eq!(TEXT_ALIGN_JUSTIFY, 3);
         assert_eq!(TEXT_CASE_SMALL_CAPS, 4);
         assert_eq!(TEXT_DECORATION_UNDERLINE_STRIKE, 3);

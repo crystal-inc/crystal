@@ -54,6 +54,26 @@ impl Kind {
     }
 }
 
+/// One instance component-property VALUE (B.1a — CP component-properties). The
+/// wire carries the value's kind byte so the reader round-trips all three
+/// property flavors even though only `Bool` is READ by the paint walk today:
+///
+/// * `Bool` — a `boolean` def's value → drives a variant-child's `visible` ref
+///   (the ONLY kind resolved in paint for B.1a).
+/// * `Text` — a `text` def's value → a variant-child's `characters` ref (decoded
+///   now; PAINTED by CP-D).
+/// * `Ref` — an `instanceSwap` def's value = an interned target id → a nested
+///   instance's `mainComponent` ref (decoded now; PAINTED by CP-E).
+///
+/// Decoding all three keeps the wire stable across CP-D / CP-E — those tasks
+/// extend the paint resolution without a delta re-bump.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum PropValue {
+    Bool(bool),
+    Text(String),
+    Ref(u32),
+}
+
 /// A single mirrored shape. `parent == 0` means root (no parent).
 ///
 /// Paint sections (`fills` / `strokes` / `effects` / `points` / `path` /
@@ -91,6 +111,21 @@ pub struct Shape {
     /// non-zero (a live, serializable variant); `Some(0)` is normalised to `None`
     /// by the reader — a missing/unresolvable variant snapshots nothing.
     pub instance_variant: Option<u32>,
+    /// B.1a — on a VARIANT-CHILD node (non-instance): the interned def-ids this
+    /// node's `[visible, characters, mainComponent]` are bound to (Figma's
+    /// `componentPropertyReferences`), in that FIXED order. Each slot is
+    /// `Some(defId)` when bound, `None` otherwise. `Some(..)` only when the wire
+    /// carried a componentProps section for a non-instance node. Slot 0
+    /// (`visible`) is the only one the paint walk resolves in B.1a; the other two
+    /// are decoded for CP-D / CP-E.
+    pub component_prop_refs: Option<[Option<u32>; 3]>,
+    /// B.1a — on an INSTANCE node: this instance's resolved component-property
+    /// VALUES (`componentProperties.values`), as `(interned defId, value)` pairs
+    /// in wire order. `Some(..)` only when the wire carried a componentProps
+    /// section for an instance. The paint walk resolves a variant-child's
+    /// `visible` ref against these; `props_hash` (the snapshot cache key) is a
+    /// stable digest of the REFERENCED subset (see `snapshot_variants`).
+    pub component_props: Option<Vec<(u32, PropValue)>>,
 }
 
 impl Default for Shape {
@@ -122,6 +157,8 @@ impl Default for Shape {
             image: None,
             text: None,
             instance_variant: None,
+            component_prop_refs: None,
+            component_props: None,
         }
     }
 }

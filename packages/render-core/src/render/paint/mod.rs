@@ -110,6 +110,7 @@ use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::text::TextLayoutProvider;
 use crate::scene::modifiers::Modifiers;
+use crate::scene::shape::PropValue;
 use crate::scene::shapes_pool::ShapesPool;
 use crate::text::fonts::FontStore;
 
@@ -127,6 +128,40 @@ mod tests;
 pub use cull::relevant_ids_for_tile;
 pub use entry::{paint_tile, snapshot_variant};
 pub use telemetry::{reset_save_layer_count, save_layer_count};
+
+/// B.1a — the per-instance component-property OVERRIDE LENS threaded through an
+/// instance's variant subtree (both the inline paint in `walk::paint_subtree` and
+/// the offscreen `snapshot_variant` bake). It borrows the instance's
+/// `componentProperties` values; the paint walk consults it at EVERY node to
+/// resolve that node's `componentPropertyRefs.visible` (slot 0) — the ONLY ref
+/// resolved in B.1a (characters / mainComponent decode for CP-D / CP-E).
+///
+/// READ-ONLY OVER THE SCENE (the load-bearing invariant): this is a paint-time
+/// lens, never a materialized override-applied clone — nothing here mutates the
+/// mirror, so the "render-core never mutates the scene" rule holds by construction.
+#[derive(Clone, Copy)]
+pub struct OverrideContext<'a> {
+    values: &'a [(u32, PropValue)],
+}
+
+impl<'a> OverrideContext<'a> {
+    /// Wrap an instance's `componentProperties` values as an override lens.
+    pub fn new(values: &'a [(u32, PropValue)]) -> Self {
+        Self { values }
+    }
+
+    /// Whether def `def_id` resolves to `Bool(false)` in this instance's values —
+    /// i.e. a variant-child whose `visible` ref binds to `def_id` must be SKIPPED.
+    /// A MISSING value (the instance didn't override this property) is NOT hidden:
+    /// the node keeps its own wire `visible` flag (the engine default lands there
+    /// via CP-C). A non-bool value never hides (defensive — only `boolean` defs
+    /// drive `visible`).
+    fn resolves_hidden(&self, def_id: u32) -> bool {
+        self.values
+            .iter()
+            .any(|(d, v)| *d == def_id && matches!(v, PropValue::Bool(false)))
+    }
+}
 
 /// Read-only inputs shared by every node of one tile's paint walk (bundled so
 /// the recursion's signature stays within clippy's argument budget).
@@ -217,4 +252,12 @@ struct PaintPass<'a> {
     /// actively moving. A snapshot bake always passes `false` (it IS the crisp result
     /// a settled tile blits).
     fast_mode: bool,
+    /// B.1a — the ACTIVE per-instance component-property override lens, or `None`
+    /// outside an instance's variant subtree. Set at exactly two entry points:
+    /// (a) the INLINE-instance branch in `paint_subtree` (built from the instance's
+    /// `component_props`), and (b) the `snapshot_variant` bake (built from a group's
+    /// representative instance). It is threaded DOWN to children via `..*pass`, so a
+    /// variant-child anywhere in the subtree resolves its `visible` ref against the
+    /// instance's values. `None` for ordinary tile content (no instance in scope).
+    overrides: Option<&'a OverrideContext<'a>>,
 }

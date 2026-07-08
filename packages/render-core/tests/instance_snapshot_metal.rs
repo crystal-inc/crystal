@@ -40,8 +40,8 @@ use render_core::delta::generated_layout_v2::{
     BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
     KIND_FRAME, KIND_INSTANCE, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID,
     OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y,
-    OFFSET__RESERVED, OP_REMOVE, OP_UPSERT, PAINT_SOLID, REMOVE_SIZE, SECTION_BIT_FILLS,
-    UPSERT_CORE_SIZE,
+    OFFSET__RESERVED, OP_REMOVE, OP_UPSERT, PAINT_SOLID, REMOVE_SIZE, SECTION_BIT_COMPONENT_PROPS,
+    SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::{Clock, RenderState, Viewport};
@@ -802,5 +802,239 @@ fn under_threshold_variant_paints_inline_without_a_snapshot() {
     assert!(
         body2[1] > 180 && body2[0] < 80,
         "the second instance must inline-paint as well, got {body2:?}"
+    );
+}
+
+// ── B.1a — PER-INSTANCE COMPONENT-PROPERTY OVERRIDES (the crux proof) ──────────
+//
+// The whole point of B.1a: two instances of ONE variant, whose variant-child binds
+// its VISIBILITY to a component property, render DIFFERENTLY when the instances give
+// that property different values — one shows the child, one hides it — even though
+// today they'd share ONE variant snapshot. And instances with IDENTICAL values still
+// share ONE bake (the props_hash cache). Constants + colours are reused from above.
+
+/// An INSTANCE componentProps VALUES section (B.1a): count u16 + per value
+/// `defId u32 + kind u8(=0 bool) + value u8`.
+fn cp_values_bool(pairs: &[(u32, bool)]) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(&(pairs.len() as u16).to_le_bytes());
+    for (def, val) in pairs {
+        b.extend_from_slice(&def.to_le_bytes());
+        b.push(0); // PROP_VALUE_BOOL
+        b.push(u8::from(*val));
+    }
+    b
+}
+
+/// A CHILD componentPropertyRefs section: visible / characters / mainComponent
+/// interned def-ids (u32×3, 0 = unbound).
+fn cp_refs(visible: u32, characters: u32, main: u32) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(&visible.to_le_bytes());
+    b.extend_from_slice(&characters.to_le_bytes());
+    b.extend_from_slice(&main.to_le_bytes());
+    b
+}
+
+/// Variant 10: a 100×100 GREEN frame with a 40×40 MAGENTA child at local (30,30)
+/// that binds its VISIBILITY to component-property def 1. TWO instances (< the P7
+/// threshold → INLINE paint, exercising the OverrideContext lens directly):
+/// 20 at (200,200) with def1 = TRUE (child SHOWN), 21 at (400,400) with def1 =
+/// FALSE (child HIDDEN).
+fn variant_visible_override_two_instances() -> Vec<u8> {
+    let mut buf = bulk_header(4);
+    write_upsert(
+        &mut buf,
+        &core_bytes(10, 0, KIND_FRAME, 0.0, 0.0, 100.0, 100.0, SECTION_BIT_FILLS, 0),
+        &fills_section(GREEN),
+    );
+    // Child 11: magenta fill + a visible ref to def 1 (fills THEN componentProps —
+    // the fixed wire order).
+    let mut child = fills_section(MAGENTA);
+    child.extend_from_slice(&cp_refs(1, 0, 0));
+    write_upsert(
+        &mut buf,
+        &core_bytes(
+            11,
+            10,
+            KIND_RECT,
+            30.0,
+            30.0,
+            40.0,
+            40.0,
+            SECTION_BIT_FILLS | SECTION_BIT_COMPONENT_PROPS,
+            0,
+        ),
+        &child,
+    );
+    // Instance 20: def1 = true → SHOW the child.
+    write_upsert(
+        &mut buf,
+        &core_bytes(20, 0, KIND_INSTANCE, 200.0, 200.0, 100.0, 100.0, SECTION_BIT_COMPONENT_PROPS, 10),
+        &cp_values_bool(&[(1, true)]),
+    );
+    // Instance 21: def1 = false → HIDE the child.
+    write_upsert(
+        &mut buf,
+        &core_bytes(21, 0, KIND_INSTANCE, 400.0, 400.0, 100.0, 100.0, SECTION_BIT_COMPONENT_PROPS, 10),
+        &cp_values_bool(&[(1, false)]),
+    );
+    buf
+}
+
+#[test]
+fn per_instance_visible_override_hides_only_that_instances_child() {
+    // THE CRUX: instance 20 (def1=true) SHOWS the variant's child; instance 21
+    // (def1=false) HIDES it — same variant, different per-instance rendering.
+    // Two instances < the promotion threshold → the INLINE path, so this proves the
+    // OverrideContext lens with NO snapshot involved.
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("per_instance_override: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.apply_deltas(&variant_visible_override_two_instances());
+
+    let clock = InstantClock { start: Instant::now() };
+    let mut total_rebakes = 0u32;
+    for _ in 0..6 {
+        state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+        state.render(1000.0, &clock);
+        total_rebakes += frame_metrics().instance_rebakes;
+    }
+    // Below the threshold → painted inline, never snapshot-baked.
+    assert_eq!(
+        total_rebakes, 0,
+        "two instances (< threshold) paint inline — no snapshot bake, got {total_rebakes}"
+    );
+
+    let full = state.read_screen_rgba_for_test();
+    // Instance 20 at (200,200): its child sits at world (230..270); (250,250) must be
+    // MAGENTA (the child is SHOWN for def1=true).
+    let shown = px(&full, 250, 250);
+    assert!(
+        shown.0 > 150 && shown.2 > 150 && shown.1 < 120,
+        "instance 20 (visible=true) must SHOW the magenta child, got {shown:?}"
+    );
+    // Instance 21 at (400,400): its child would sit at world (430..470); (450,450)
+    // must be GREEN (the child is HIDDEN for def1=false → the body shows through).
+    let hidden = px(&full, 450, 450);
+    assert!(
+        hidden.1 > 150 && hidden.0 < 120 && hidden.2 < 120,
+        "instance 21 (visible=false) must HIDE its child → green body, got {hidden:?} \
+         (magenta = the per-instance override didn't apply)"
+    );
+    // Instance 20's non-child body corner stays green (sanity: the whole instance
+    // isn't magenta — only the child region is).
+    let body20 = px(&full, 210, 210);
+    assert!(
+        body20.1 > 150 && body20.0 < 120,
+        "instance 20's body is green outside the child, got {body20:?}"
+    );
+}
+
+/// Variant 10 + SIX instances: 20/21/22 with def1 = FALSE (hide), 23/24/25 with
+/// def1 = TRUE (show). Each override GROUP has 3 instances = the promotion
+/// threshold, so BOTH groups snapshot-bake — ONCE per group (3 identical props
+/// share one bake), the two groups getting DISTINCT snapshots.
+fn variant_two_override_groups_six_instances() -> Vec<u8> {
+    let mut buf = bulk_header(8);
+    write_upsert(
+        &mut buf,
+        &core_bytes(10, 0, KIND_FRAME, 0.0, 0.0, 100.0, 100.0, SECTION_BIT_FILLS, 0),
+        &fills_section(GREEN),
+    );
+    let mut child = fills_section(MAGENTA);
+    child.extend_from_slice(&cp_refs(1, 0, 0));
+    write_upsert(
+        &mut buf,
+        &core_bytes(
+            11,
+            10,
+            KIND_RECT,
+            30.0,
+            30.0,
+            40.0,
+            40.0,
+            SECTION_BIT_FILLS | SECTION_BIT_COMPONENT_PROPS,
+            0,
+        ),
+        &child,
+    );
+    // HIDE group (def1=false): 20 (100,100), 21 (100,300), 22 (100,500).
+    for (i, y) in [100.0f32, 300.0, 500.0].iter().enumerate() {
+        write_upsert(
+            &mut buf,
+            &core_bytes(20 + i as u32, 0, KIND_INSTANCE, 100.0, *y, 100.0, 100.0, SECTION_BIT_COMPONENT_PROPS, 10),
+            &cp_values_bool(&[(1, false)]),
+        );
+    }
+    // SHOW group (def1=true): 23 (400,100), 24 (400,300), 25 (400,500).
+    for (i, y) in [100.0f32, 300.0, 500.0].iter().enumerate() {
+        write_upsert(
+            &mut buf,
+            &core_bytes(23 + i as u32, 0, KIND_INSTANCE, 400.0, *y, 100.0, 100.0, SECTION_BIT_COMPONENT_PROPS, 10),
+            &cp_values_bool(&[(1, true)]),
+        );
+    }
+    buf
+}
+
+#[test]
+fn identical_override_instances_share_one_bake_distinct_groups_split() {
+    // GROUPING PROOF: two override groups of one variant (3 hide + 3 show). Each
+    // group's 3 IDENTICAL-props instances share ONE bake (props_hash cache), and the
+    // two groups get DISTINCT snapshots → `instance_rebakes == 2` on the cold frame
+    // (NOT 1 shared-per-variant, NOT 6 per-instance). The pixels prove each group
+    // renders its own resolved content.
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("override_grouping: no system-default Metal device — skipping");
+        return;
+    };
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    state.apply_deltas(&variant_two_override_groups_six_instances());
+
+    let clock = InstantClock { start: Instant::now() };
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    state.render(1000.0, &clock);
+    let cold = frame_metrics();
+    assert_eq!(
+        cold.instance_rebakes, 2,
+        "two override groups (3 hide + 3 show) bake ONCE each — identical props share, \
+         different props split — got {} (1 = still shared-per-variant, 6 = no sharing)",
+        cold.instance_rebakes
+    );
+
+    // Drive a few more frames so every promoted group's instances have repainted.
+    for _ in 0..4 {
+        state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+        state.render(1000.0, &clock);
+    }
+    let full = state.read_screen_rgba_for_test();
+    // HIDE-group instance 20 at (100,100): child region (130..170) → GREEN (hidden).
+    let hidden = px(&full, 150, 150);
+    assert!(
+        hidden.1 > 150 && hidden.0 < 120 && hidden.2 < 120,
+        "hide-group instance shows GREEN at its child region (child hidden), got {hidden:?}"
+    );
+    // SHOW-group instance 23 at (400,100): child region (430..470) → MAGENTA (shown).
+    let shown = px(&full, 450, 150);
+    assert!(
+        shown.0 > 150 && shown.2 > 150 && shown.1 < 120,
+        "show-group instance shows MAGENTA at its child region (child shown), got {shown:?}"
     );
 }
