@@ -111,6 +111,12 @@ export function cloneNode(node: BaseNode): BaseNode {
       overrides: { ...c.variableModeOverrides.overrides },
     };
   }
+  if (c.layoutChild) {
+    // Flat per-child auto-layout config (sizing, primaryGrow, alignSelf, …) —
+    // shallow copy is a full clone, matching the other flat components above.
+    // Was previously omitted, so duplicating a fill child dropped its sizing.
+    components.layoutChild = { ...c.layoutChild };
+  }
 
   return {
     id: node.id,
