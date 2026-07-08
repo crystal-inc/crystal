@@ -5,13 +5,15 @@ export type Support = 'map' | 'emulate' | 'degrade' | 'unavailable';
 
 /**
  * The create-config op a capability emits into the recorder / analyzer stream.
- * DERIVED from the real `Operation` stream (minus `remove`, which isn't a
- * config-driven set op) so this can never advertise a write path the operation
- * union doesn't actually carry — any op named in the descriptor that isn't a
- * real `Operation['kind']` is a compile error. `operation.ts` does not import
- * this module, so the `import type` is acyclic.
+ * DERIVED from the real `Operation` stream (minus the ops that are NOT
+ * config-driven set ops: `remove`, and `set-component-property` — the latter is
+ * emitted directly by the façade's `setProperties`/`setVariantProperty`, never via
+ * a create-config field, so no descriptor row maps it). This can never advertise a
+ * write path the operation union doesn't actually carry — any op named in the
+ * descriptor that isn't a real `Operation['kind']` is a compile error.
+ * `operation.ts` does not import this module, so the `import type` is acyclic.
  */
-export type OpKind = Exclude<Operation['kind'], 'remove'>;
+export type OpKind = Exclude<Operation['kind'], 'remove' | 'set-component-property'>;
 
 /**
  * The single source of truth for the write surface. Each row carries a

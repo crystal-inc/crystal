@@ -2,10 +2,11 @@ import type { Fill } from '@penpot/plugin-types';
 import type { Paint as NeutralPaint } from '../../../paint';
 import type { Stroke as NeutralStroke } from '../../../stroke';
 import { type CornerRadius, type NodeId, type NodeKind } from '../../../ir/operation';
-import type { Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
+import type { ComponentPropertyValue, Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
 import type { StagedAll } from '../../universal/recorder';
 import { penpotConverter } from '../../../convert/penpot';
 import { makeStrictProxy } from '../unimplemented';
+import { Unavailable } from '../../../errors';
 
 /**
  * The RICH read context an existing-shape proxy closes over: the neutral snapshot
@@ -71,6 +72,21 @@ export interface PenpotShape {
   set fills(fills: readonly Fill[]);
   resize(w: number, h: number): void;
 
+  /**
+   * Penpot's VARIANT-axis setter (its variant model, penpot#7518) — maps one axis
+   * to a `set-component-property` op. Penpot has NO figma-style bulk `setProperties`
+   * / typed props, so THAT surface throws {@link Unavailable} below.
+   */
+  setVariantProperty(property: string, value: string): void;
+  /**
+   * TYPED component properties are UNAVAILABLE on penpot (its plugin API has no
+   * BOOLEAN / TEXT / INSTANCE_SWAP model, penpot#7518). This getter always throws
+   * `Unavailable` — never-silent, matching the descriptor's penpot `unavailable`.
+   */
+  get componentProperties(): Record<string, ComponentPropertyValue>;
+  /** Figma-style bulk typed setter — UNAVAILABLE on penpot; always throws `Unavailable`. */
+  setProperties(values: Record<string, string | boolean>): void;
+
   // --- RICH read getters (present only on a rich run; read-only). Penpot names:
   // its effect vocabulary is `shadows` (drop / inner), its rendered box `bounds`. ---
   get strokes(): readonly NeutralStroke[];
@@ -80,6 +96,8 @@ export interface PenpotShape {
   get parent(): PenpotShape | null;
   get bounds(): RenderedBounds | null;
   get characters(): string;
+  /** Penpot `variantProps` — a variant's current axis values (rich run only). */
+  get variantProps(): Record<string, string>;
 }
 
 /**
@@ -153,6 +171,26 @@ export function penpotShapeProxy(staged: StagedAll, kind?: NodeKind, richCtx?: P
       staged.width = w;
       staged.height = h;
     },
+    // VARIANT axis set maps (penpot's variant model); the neutral op is per-property.
+    setVariantProperty(property: string, value: string): void {
+      staged.setComponentProperty(property, value);
+    },
+    // TYPED props are unavailable on penpot — both the read and the bulk setter throw
+    // `Unavailable` (never-silent) rather than exposing a shape penpot can't back.
+    get componentProperties(): Record<string, ComponentPropertyValue> {
+      throw new Unavailable(
+        'penpot.componentProperties',
+        'penpot',
+        'penpot has no typed component-property plugin model (penpot#7518)',
+      );
+    },
+    setProperties(_values: Record<string, string | boolean>): void {
+      throw new Unavailable(
+        'penpot.setProperties',
+        'penpot',
+        'penpot has no per-instance typed component-property setter (penpot#7518)',
+      );
+    },
   };
 
   if (kind !== undefined) {
@@ -182,6 +220,12 @@ export function penpotShapeProxy(staged: StagedAll, kind?: NodeKind, richCtx?: P
     Object.defineProperty(impl, 'bounds', { get: () => rich.renderedBounds ?? null, enumerable: true });
     if (rich.characters !== undefined) {
       Object.defineProperty(impl, 'characters', { get: () => rich.characters, enumerable: true });
+    }
+    // VARIANT axes READ maps on penpot (its variant model). Present only on a
+    // variant/instance node → a plain node reaching for `variantProps` throws
+    // `Unimplemented`. (Typed `componentProperties` above is UNAVAILABLE regardless.)
+    if (rich.variantProperties !== undefined) {
+      Object.defineProperty(impl, 'variantProps', { get: () => rich.variantProperties, enumerable: true });
     }
   }
 

@@ -1,5 +1,5 @@
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type Operation, nodeId } from '../../ir/operation';
-import { routeSetOp } from '../../ir/route';
+import { componentPropertyOp, routeSetOp } from '../../ir/route';
 import type { Paint } from '../../paint';
 import type { Stroke } from '../../stroke';
 import {
@@ -35,6 +35,14 @@ interface StagedBase {
   opacity: number;
   visible: boolean;
   locked: boolean;
+  /**
+   * Stage a `set-component-property` op for one component/variant property on this
+   * node (`defId` = the property's stable host key). NOT a settable field (it has
+   * no create-config route) — a dedicated emit method, so it lives on the handle
+   * for the façade's `setProperties`/`setVariantProperty` to call. On a non-instance
+   * node the op simply no-ops at the host (only instances carry the carriers).
+   */
+  setComponentProperty(defId: string, value: string | boolean): void;
 }
 
 /** Per-kind staged shape — only the fields that kind can carry. */
@@ -115,6 +123,14 @@ export function createRecorder(
     const { proxy, revoke } = Proxy.revocable({} as Staged<K>, {
       get(_t, prop) {
         if (prop === 'ref') return id;
+        // A dedicated op emitter (like `ref`, not a `valid` config field): the
+        // façade's setProperties/setVariantProperty push a set-component-property
+        // op through the ONE `componentPropertyOp` factory.
+        if (prop === 'setComponentProperty') {
+          return (defId: string, value: string | boolean): void => {
+            ops.push(componentPropertyOp(id, defId, value));
+          };
+        }
         if (typeof prop === 'string' && valid.has(prop)) return buf[prop];
         return undefined;
       },

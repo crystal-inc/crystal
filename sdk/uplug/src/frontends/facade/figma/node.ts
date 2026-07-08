@@ -2,7 +2,7 @@
 import type { Paint as NeutralPaint } from '../../../paint';
 import type { Stroke as NeutralStroke } from '../../../stroke';
 import { type CornerRadius, type NodeId, type NodeKind } from '../../../ir/operation';
-import type { Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
+import type { ComponentPropertyValue, Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
 import type { StagedAll } from '../../universal/recorder';
 import { figmaConverter } from '../../../convert/figma';
 import { makeStrictProxy } from '../unimplemented';
@@ -59,6 +59,14 @@ export interface FigmaNode {
   set fills(paints: readonly Paint[]);
   resize(w: number, h: number): void;
 
+  /**
+   * figma `instance.setProperties({ [name]: value })` — set one or more
+   * component/variant properties on THIS instance. Each entry stages one
+   * `set-component-property` op (keyed by the property's stable host key). Present
+   * on every node (a write); a non-instance target no-ops at the host.
+   */
+  setProperties(values: Record<string, string | boolean>): void;
+
   // --- RICH read getters (present only on a rich run; read-only) ---
   get strokes(): readonly NeutralStroke[];
   get effects(): readonly Effect[];
@@ -66,6 +74,10 @@ export interface FigmaNode {
   get parent(): FigmaNode | null;
   get absoluteBoundingBox(): RenderedBounds | null;
   get characters(): string;
+  /** figma `instance.variantProperties` — a variant/instance's current axis values. */
+  get variantProperties(): Record<string, string>;
+  /** figma `instance.componentProperties` — the instance's typed `{ type, value }` props. */
+  get componentProperties(): Record<string, ComponentPropertyValue>;
 }
 
 /**
@@ -140,6 +152,11 @@ export function figmaNodeProxy(staged: StagedAll, kind?: NodeKind, richCtx?: Fig
       staged.width = w;
       staged.height = h;
     },
+    setProperties(values: Record<string, string | boolean>): void {
+      // figma's setProperties writes many at once; the neutral op is per-property,
+      // so fan the record out into one `set-component-property` op per entry.
+      for (const [defId, value] of Object.entries(values)) staged.setComponentProperty(defId, value);
+    },
   };
 
   if (kind !== undefined) {
@@ -166,6 +183,15 @@ export function figmaNodeProxy(staged: StagedAll, kind?: NodeKind, richCtx?: Fig
     // throws `Unimplemented`, matching figma (a rectangle has no `.characters`).
     if (rich.characters !== undefined) {
       Object.defineProperty(impl, 'characters', { get: () => rich.characters, enumerable: true });
+    }
+    // `variantProperties` / `componentProperties` exist ONLY on a variant / instance
+    // node — a plain node reaching for either throws `Unimplemented`, matching figma
+    // (a rectangle has no `.componentProperties`). Absent → the strict proxy throws.
+    if (rich.variantProperties !== undefined) {
+      Object.defineProperty(impl, 'variantProperties', { get: () => rich.variantProperties, enumerable: true });
+    }
+    if (rich.componentProperties !== undefined) {
+      Object.defineProperty(impl, 'componentProperties', { get: () => rich.componentProperties, enumerable: true });
     }
   }
 

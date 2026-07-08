@@ -37,12 +37,21 @@ export interface UpdateComponentCall {
   patch: Record<string, unknown>;
 }
 
+/** One recorded `setInstanceProperty` call — a DESIGN component-property write (not the ECS bag). */
+export interface SetInstancePropertyCall {
+  nodeId: string;
+  defId: string;
+  value: string | boolean;
+}
+
 export interface FakeGlaze {
   surface: GlazeSurface;
   /** Live array of every node materialized via `insertNode` (post-flush). */
   nodes: RecordedNode[];
   /** Every `updateComponent` the adapter sent — empty for a fresh NEW-node create. */
   updateComponentCalls: UpdateComponentCall[];
+  /** Every `setInstanceProperty` (DESIGN component-property write) the adapter sent. */
+  setInstancePropertyCalls: SetInstancePropertyCall[];
   /** Register a pre-existing node so `getNodeSnapshot(id)` resolves it (hydrate / resolveExisting). */
   seed(node: SeedNode): void;
   /** Set what `getSelection()` returns. */
@@ -56,6 +65,7 @@ export interface FakeGlaze {
 export function createFakeGlaze(): FakeGlaze {
   const nodes: RecordedNode[] = [];
   const updateComponentCalls: UpdateComponentCall[] = [];
+  const setInstancePropertyCalls: SetInstancePropertyCall[] = [];
   const snapshots = new Map<string, GlazeSnapshot>();
   const richNodes = new Map<string, GlazeRichNode>();
   let selection: readonly string[] = [];
@@ -94,6 +104,19 @@ export function createFakeGlaze(): FakeGlaze {
       }
       return { ok: true };
     },
+    setInstanceProperty: async ({ nodeId, defId, value }) => {
+      setInstancePropertyCalls.push({ nodeId, defId, value });
+      // Mirror the real op onto a `componentProperties.values` bag on the record so
+      // a test can also read the resulting state (not just the call log).
+      const rec = findById(nodeId);
+      if (rec) {
+        const props = (rec.components.componentProperties as { values?: Record<string, unknown> } | undefined) ?? {};
+        const values = props.values ?? {};
+        values[defId] = value;
+        rec.components.componentProperties = { ...props, values };
+      }
+      return { ok: true };
+    },
     removeNode: async ({ nodeIds }) => {
       for (const id of nodeIds) {
         const i = nodes.findIndex((r) => r.id === id);
@@ -117,6 +140,7 @@ export function createFakeGlaze(): FakeGlaze {
     surface,
     nodes,
     updateComponentCalls,
+    setInstancePropertyCalls,
     seed: ({ id, ...snap }) => {
       snapshots.set(id, snap);
     },

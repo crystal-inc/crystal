@@ -45,3 +45,16 @@ export function routeSetOp(field: string, ref: NodeId, value: unknown): Operatio
       );
   }
 }
+
+/**
+ * Build a `set-component-property` op. UNLIKE {@link routeSetOp}, this is NOT
+ * field-driven: component/variant properties have no create-config `configField`
+ * row, so they can't be routed by field name. The façade's `setProperties` /
+ * `setVariantProperty` (via the recorder's `setComponentProperty` handle method)
+ * constructs the op through this ONE factory, keeping op literals out of the
+ * recorder — the same single-op-construction discipline `routeSetOp` gives the
+ * field path.
+ */
+export function componentPropertyOp(ref: NodeId, defId: string, value: string | boolean): Operation {
+  return { kind: 'set-component-property', ref, defId, value };
+}

@@ -61,6 +61,25 @@ export interface RenderedBounds {
 }
 
 /**
+ * The neutral component-property kind — mirrors Figma's `ComponentPropertyType`
+ * (`'VARIANT' | 'BOOLEAN' | 'TEXT' | 'INSTANCE_SWAP'`) by STRUCTURE, lowercased to
+ * the SDK's neutral casing. `'slot'` (Figma-only) and `'color'` (a fig-kiwi-only
+ * import kind) are intentionally absent — a façade reaching a snapshot carrying one
+ * would surface it verbatim, but neither is authorable through the get/set surface.
+ */
+export type ComponentPropertyType = 'variant' | 'boolean' | 'text' | 'instanceSwap';
+
+/**
+ * One resolved component-property value on an instance — mirrors a Figma
+ * `instance.componentProperties[name]` entry (`{ type, value }`) by structure.
+ * `value` is a string for variant/text/instanceSwap, a boolean for boolean.
+ */
+export interface ComponentPropertyValue {
+  readonly type: ComponentPropertyType;
+  readonly value: string | boolean;
+}
+
+/**
  * The RICH read snapshot — a strict SUPERSET of the scalar {@link NodeSnapshot}.
  * A host hydrates an existing node into this so a reading plugin sees REAL fills,
  * strokes, corner, effects, blend mode, and hierarchy (not only the bounded write
@@ -81,4 +100,18 @@ export interface RichNodeSnapshot extends NodeSnapshot {
   readonly characters?: string;
   /** The measured page-space rectangle, when the host can supply one. */
   readonly renderedBounds?: RenderedBounds;
+  /**
+   * Present ONLY on a variant / instance node — the resolved VARIANT-axis values,
+   * keyed by the property's stable host key (Figma `instance.variantProperties`,
+   * glaze's resolved axis coordinates). Absent on a plain node, so a façade
+   * reaching for it there throws (never a silent empty map).
+   */
+  readonly variantProperties?: Record<string, string>;
+  /**
+   * Present ONLY on an instance node — the typed component properties (BOOLEAN /
+   * TEXT / INSTANCE_SWAP, plus VARIANT), keyed by the property's stable host key
+   * (Figma `instance.componentProperties`, glaze `componentProperties.values` ⊕ the
+   * set's def types). Absent on a non-instance node.
+   */
+  readonly componentProperties?: Record<string, ComponentPropertyValue>;
 }
