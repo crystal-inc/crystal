@@ -1,8 +1,32 @@
 import { useComponentSection } from '../hooks/useComponentSection';
 import { useSelectionActions } from '@/features/editor/core/hooks';
 import { Select } from '@repo/ui-kit/inputs/Select';
+import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Properties } from '../index';
 import { ComponentPropertiesEditor } from './ComponentPropertiesEditor';
+
+/** Per-instance TEXT property input — draft + commit-on-Enter/blur (CP-D). */
+function TextPropertyInput({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string;
+  value: string;
+  onCommit: (next: string) => void;
+}) {
+  const { bindings } = useDraftEditor<string>({ external: value, onCommit });
+  return (
+    <label className="flex items-center justify-between gap-2 text-[11px] text-foreground-muted">
+      <span className="truncate">{label}</span>
+      <input
+        {...bindings}
+        aria-label={label}
+        className="w-32 rounded bg-[var(--panel-input-bg)] px-1.5 py-0.5 text-foreground outline-none"
+      />
+    </label>
+  );
+}
 
 export function ComponentSection({ nodeId }: { nodeId: string }) {
   const data = useComponentSection(nodeId);
@@ -52,6 +76,15 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
                 onChange={(e) => data.setBoolean(b.def.id, e.target.checked)}
               />
             </label>
+          ))}
+          {/* Typed TEXT properties → a text input per prop, per-instance (CP-D). */}
+          {data.texts.map((t) => (
+            <TextPropertyInput
+              key={t.def.id}
+              label={t.def.name}
+              value={t.value}
+              onCommit={(next) => data.setText(t.def.id, next)}
+            />
           ))}
           {/* Typed INSTANCE_SWAP properties → a component picker per prop
               (preferred targets first), per-instance. */}
@@ -133,23 +166,39 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
   }
 
   if (data.type === 'child') {
-    // Apply-to-layer: bind this child's visibility to a boolean property.
-    // Only shown when there's something to bind (a boolean def exists) or an
-    // existing binding to reveal.
-    if (data.booleanDefs.length === 0 && !data.visibleRef) return null;
+    // Apply-to-layer: bind this child's visibility to a boolean property, and (on a
+    // TEXT child) its content to a text property. Only shown when there's something
+    // to bind (a def exists) or an existing binding to reveal.
+    const showBoolean = data.booleanDefs.length > 0 || data.visibleRef !== null;
+    const showText = data.textDefs.length > 0 || data.charactersRef !== null;
+    if (!showBoolean && !showText) return null;
     return (
       <Properties.Section label="Component Property">
         <Properties.Stack gap="1">
-          <Select
-            aria-label="Apply boolean property"
-            value={data.visibleRef ?? ''}
-            onChange={(value) => data.bindVisible(value === '' ? null : value)}
-            options={[
-              { value: '', label: 'None' },
-              ...data.booleanDefs.map((d) => ({ value: d.id, label: d.name })),
-            ]}
-            className="w-full"
-          />
+          {showBoolean && (
+            <Select
+              aria-label="Apply boolean property"
+              value={data.visibleRef ?? ''}
+              onChange={(value) => data.bindVisible(value === '' ? null : value)}
+              options={[
+                { value: '', label: 'None' },
+                ...data.booleanDefs.map((d) => ({ value: d.id, label: d.name })),
+              ]}
+              className="w-full"
+            />
+          )}
+          {showText && (
+            <Select
+              aria-label="Apply text property"
+              value={data.charactersRef ?? ''}
+              onChange={(value) => data.bindCharacters(value === '' ? null : value)}
+              options={[
+                { value: '', label: 'None' },
+                ...data.textDefs.map((d) => ({ value: d.id, label: d.name })),
+              ]}
+              className="w-full"
+            />
+          )}
         </Properties.Stack>
       </Properties.Section>
     );

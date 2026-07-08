@@ -1,5 +1,9 @@
-use crate::render::text::{CachedText, TextStroke, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, text_extents as text_extents_query};
+use std::collections::HashSet;
+
+use crate::render::text::{CachedText, TextStroke, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, override_text_data, override_text_hash, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, text_extents as text_extents_query};
 use crate::scene::paint_data::{AutoResize, Paint as PaintData, VerticalAlign};
+use crate::scene::shape::{Kind, PropValue};
+use crate::text::doc::TextData;
 use crate::text::fonts::measure_label_width;
 use crate::tiles::grid::{Bounds, tile_baked_world_rect};
 use super::tile_space::visible_interest_rects;
@@ -222,6 +226,118 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     // the schedule is built — so the overflow tiles are scheduled + painted this frame.
     for id in reindex_overflow {
         update_subtree_tiles(state, id);
+    }
+}
+
+
+/// CP-D — TEXT-OVERRIDE LAYOUT PRE-PASS. For every instance carrying a characters
+/// override, walk its variant subtree for text nodes bound to a `characters` def
+/// (slot 1) and lay out the instance's override STRING ONCE — in the node's BASE
+/// style (`override_text_data`) — keyed `(node_id, override_text_hash)`. The per-tile
+/// paint walk then blits that cached layout (inside the instance's override lens)
+/// instead of the node's own base text; a miss falls back to the base layout, so an
+/// un-overridden node is unchanged.
+///
+/// Runs AFTER `layout_text_nodes` (it needs no base layout — the base STYLE comes
+/// straight off the node's `TextData`) and BEFORE the tile walk. STALENESS mirrors the
+/// base pass: a `(node, hash)` entry re-lays-out only when the node's version or
+/// effective box changed (the string is IN the key, so a different override is a
+/// distinct entry). Entries no longer referenced this frame — instance deleted, value
+/// changed to a different string, or the ref/def dropped — are pruned, so the cache
+/// tracks the live override set.
+pub(super) fn layout_override_text_nodes(state: &mut RenderState) {
+    // O(1) SHORT-CIRCUIT: no instances OR no text → no characters override possible.
+    if state.pool.instance_count() == 0 || state.pool.text_count() == 0 {
+        if !state.text_override_layout.is_empty() {
+            state.text_override_layout.clear();
+        }
+        return;
+    }
+
+    /// One override-layout job — owned so no pool borrow is held across the layout.
+    struct Job {
+        node: u32,
+        hash: u64,
+        data: TextData,
+        box_w: f32,
+        box_h: f32,
+        version: u64,
+        stroke: Option<TextStroke>,
+    }
+    let mut jobs: Vec<Job> = Vec::new();
+    // Every `(node, hash)` referenced this frame — retention set (prunes stale keys).
+    let mut seen: HashSet<(u32, u64)> = HashSet::new();
+
+    let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
+    for iid in instance_ids {
+        let Some(inst) = state.pool.get(iid) else { continue };
+        let Some(vid) = inst.instance_variant else { continue };
+        let Some(props) = inst.component_props.as_deref() else { continue };
+        // Only an instance carrying at least one Text value can override characters
+        // (a Text PropValue is produced ONLY by a text/characters property).
+        if !props.iter().any(|(_, v)| matches!(v, PropValue::Text(_))) {
+            continue;
+        }
+        // Walk the variant subtree (iterative DFS, hop-capped like `collect_referenced_defids`).
+        let mut stack: Vec<u32> = vec![vid];
+        let mut hops = 0usize;
+        while let Some(nid) = stack.pop() {
+            hops += 1;
+            if hops > 10_000 {
+                break;
+            }
+            let Some(n) = state.pool.get(nid) else { continue };
+            stack.extend(state.pool.children_of(nid).iter().copied());
+            if !matches!(n.kind, Kind::Text) {
+                continue;
+            }
+            // The text node's `characters` ref (slot 1) → the instance's Text value.
+            let Some(char_def) = n.component_prop_refs.and_then(|r| r[1]) else { continue };
+            let Some(PropValue::Text(s)) =
+                props.iter().find(|(d, _)| *d == char_def).map(|(_, v)| v)
+            else {
+                continue;
+            };
+            let hash = override_text_hash(s);
+            let key = (nid, hash);
+            seen.insert(key);
+
+            let Some(text) = n.text.as_ref() else { continue }; // no base style — skip gracefully
+            let mode = text.auto_resize;
+            let (box_w, box_h) = effective_layout_box(mode, (n.w, n.h), None);
+            let version = state.pool.version_of(nid);
+            // Skip a fresh, same-box entry — the override is hot for this (node, string).
+            if let Some(cached) = state.text_override_layout.get(&key) {
+                if cached.version == version && cached.box_w == box_w && cached.box_h == box_h {
+                    continue;
+                }
+            }
+            let Some(data) = override_text_data(text, s) else { continue };
+            let stroke = n
+                .strokes
+                .iter()
+                .find(|st| st.visible && st.width > 0.0)
+                .and_then(|st| match &st.paint {
+                    PaintData::Solid { rgba } => Some(TextStroke {
+                        width: st.width,
+                        color: *rgba,
+                        position: st.position,
+                    }),
+                    _ => None,
+                });
+            jobs.push(Job { node: nid, hash, data, box_w, box_h, version, stroke });
+        }
+    }
+
+    // Prune entries no longer referenced (instance removed, value changed, ref dropped).
+    state.text_override_layout.retain(|k, _| seen.contains(k));
+
+    // (Re)lay-out the collected jobs. `state.fonts` (shared) + `state.text_override_layout`
+    // (mut) are disjoint fields; `layout_text` returns an owned `CachedText` so the
+    // borrows don't overlap.
+    for job in jobs {
+        let cached = layout_text(&state.fonts, &job.data, job.box_w, job.box_h, job.version, job.stroke);
+        state.text_override_layout.insert((job.node, job.hash), cached);
     }
 }
 

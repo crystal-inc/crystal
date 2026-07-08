@@ -13,9 +13,10 @@ import { Properties } from '../index'
  */
 export function ComponentPropertiesEditor({ setId }: { setId: string }) {
   const data = useComponentProperties(setId)
-  const [open, setOpen] = useState<null | 'boolean' | 'instanceSwap'>(null)
+  const [open, setOpen] = useState<null | 'boolean' | 'text' | 'instanceSwap'>(null)
   const [name, setName] = useState('')
   const [defaultOn, setDefaultOn] = useState(true)
+  const [defaultText, setDefaultText] = useState('')
   const [targetSetId, setTargetSetId] = useState('')
 
   if (!data) return null
@@ -25,6 +26,7 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
   const reset = () => {
     setName('')
     setDefaultOn(true)
+    setDefaultText('')
     setTargetSetId('')
     setOpen(null)
   }
@@ -33,6 +35,13 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
     const trimmed = name.trim()
     if (!trimmed) return
     void data.addBoolean(trimmed, defaultOn)
+    reset()
+  }
+
+  const submitText = () => {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    void data.addText(trimmed, defaultText)
     reset()
   }
 
@@ -55,6 +64,14 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
                 aria-label={`${def.name} default`}
                 checked={def.defaultValue === true}
                 onChange={(e) => data.editProperty(def.id, { defaultValue: e.target.checked })}
+              />
+            )}
+            {def.type === 'text' && (
+              <input
+                aria-label={`${def.name} default`}
+                value={typeof def.defaultValue === 'string' ? def.defaultValue : ''}
+                onChange={(e) => data.editProperty(def.id, { defaultValue: e.target.value })}
+                className="w-24 rounded bg-[var(--panel-input-bg)] px-1.5 py-0.5 text-[10px] text-foreground outline-none"
               />
             )}
             {def.type === 'instanceSwap' && (
@@ -104,6 +121,52 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
                 type="button"
                 className="text-[11px] text-foreground-muted transition-colors hover:text-foreground"
                 onClick={submitBoolean}
+              >
+                Create
+              </button>
+              <button
+                type="button"
+                className="text-[11px] text-foreground-muted transition-colors hover:text-foreground"
+                onClick={reset}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {open === 'text' && (
+          <div className="flex flex-col gap-1">
+            <label className="flex items-center gap-2 text-[11px]">
+              <span className="text-foreground-muted">Name</span>
+              <input
+                aria-label="Text property name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') submitText()
+                }}
+                className="flex-1 rounded bg-[var(--panel-input-bg)] px-1.5 py-0.5 text-foreground outline-none"
+                autoFocus
+              />
+            </label>
+            <label className="flex items-center gap-2 text-[11px]">
+              <span className="text-foreground-muted">Default</span>
+              <input
+                aria-label="Default value"
+                value={defaultText}
+                onChange={(e) => setDefaultText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') submitText()
+                }}
+                className="flex-1 rounded bg-[var(--panel-input-bg)] px-1.5 py-0.5 text-foreground outline-none"
+              />
+            </label>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                className="text-[11px] text-foreground-muted transition-colors hover:text-foreground"
+                onClick={submitText}
               >
                 Create
               </button>
@@ -174,6 +237,13 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
               onClick={() => setOpen('boolean')}
             >
               + Boolean property
+            </button>
+            <button
+              type="button"
+              className="text-left text-[11px] text-foreground-muted transition-colors hover:text-foreground"
+              onClick={() => setOpen('text')}
+            >
+              + Text property
             </button>
             {data.componentSets.length > 0 && (
               <button

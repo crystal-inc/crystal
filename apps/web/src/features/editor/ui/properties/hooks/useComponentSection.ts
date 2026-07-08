@@ -153,6 +153,18 @@ export function useComponentSection(nodeId: string) {
         value: resolveComponentPropertyValue(node, def.id, allDefs) === true,
       }))
 
+    // CP-D — typed TEXT properties → a text input per prop, resolved (instance
+    // value ⊕ def default) via the shared engine truth. Per-instance override.
+    const texts = allDefs
+      .filter((d) => d.type === 'text')
+      .map((def) => {
+        const resolved = resolveComponentPropertyValue(node, def.id, allDefs)
+        return {
+          def: { id: def.id, name: def.name },
+          value: typeof resolved === 'string' ? resolved : '',
+        }
+      })
+
     // Is this instance a NESTED instance being AUTHORED inside a component
     // definition (an ancestor componentSet)? A placed instance on a page has no
     // enclosing set. CP-E splits the two: a nested instance offers "apply a swap
@@ -194,6 +206,7 @@ export function useComponentSection(nodeId: string) {
       componentName: setNode?.name ?? 'Unknown',
       axes,
       booleans,
+      texts,
       swaps,
       applySwapDefs,
       mainComponentRef,
@@ -202,6 +215,8 @@ export function useComponentSection(nodeId: string) {
       setAxis: (defId: string, value: string) =>
         setInstanceProperty({ instanceId: nodeId, defId, value }),
       setBoolean: (defId: string, value: boolean) =>
+        setInstanceProperty({ instanceId: nodeId, defId, value }),
+      setText: (defId: string, value: string) =>
         setInstanceProperty({ instanceId: nodeId, defId, value }),
       setSwap: (defId: string, value: string) =>
         setInstanceProperty({ instanceId: nodeId, defId, value }),
@@ -252,12 +267,27 @@ export function useComponentSection(nodeId: string) {
       ? node.components.componentPropertyRefs.visible ?? null
       : null
 
+    // CP-D — "Apply text property" is offered ONLY on a TEXT child (characters
+    // binds text CONTENT). A `text` component marks the node as a text node.
+    const textDefs = hasComponent(node, 'text')
+      ? defsOf(enclosing.set)
+          .filter((d) => d.type === 'text')
+          .map((d) => ({ id: d.id, name: d.name }))
+      : []
+    const charactersRef = hasComponent(node, 'componentPropertyRefs')
+      ? node.components.componentPropertyRefs.characters ?? null
+      : null
+
     return {
       type: 'child' as const,
       booleanDefs,
       visibleRef,
+      textDefs,
+      charactersRef,
       bindVisible: (defId: string | null) =>
         setComponentPropertyRef({ nodeId, field: 'visible', defId }),
+      bindCharacters: (defId: string | null) =>
+        setComponentPropertyRef({ nodeId, field: 'characters', defId }),
     }
   }
 

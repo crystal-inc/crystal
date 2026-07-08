@@ -2,7 +2,7 @@ use skia_safe::Image;
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::text::{CachedText, TextLayoutProvider};
-use super::{AssetStore, TextLayoutCache};
+use super::{AssetStore, OverrideTextLayoutCache, TextLayoutCache};
 
 /// A read-only view over the decoded images of an `AssetStore`, handed to the
 /// paint walk for one frame. Built by the `render()` pre-pass AFTER every
@@ -61,15 +61,26 @@ impl InstanceProvider for RenderedInstances<'_> {
 }
 
 
-/// A read-only view over the `TextLayoutCache`, handed to the paint walk for one
-/// frame (mirrors `DecodedAssets` / `RenderedInstances`). The pre-pass laid out
-/// every text node BEFORE the tile walk, so a lookup is a pure `&CachedText`
-/// borrow — no `&mut` during paint.
-pub(super) struct TextLayouts<'a>(pub(super) &'a TextLayoutCache);
+/// A read-only view over the `TextLayoutCache` (`.0`) + the CP-D per-(node,
+/// override-string) `OverrideTextLayoutCache` (`.1`), handed to the paint walk for
+/// one frame (mirrors `DecodedAssets` / `RenderedInstances`). Both pre-passes laid
+/// out their text BEFORE the tile walk, so a lookup is a pure `&CachedText` borrow —
+/// no `&mut` during paint.
+pub(super) struct TextLayouts<'a>(
+    pub(super) &'a TextLayoutCache,
+    pub(super) &'a OverrideTextLayoutCache,
+);
 
 
 impl TextLayoutProvider for TextLayouts<'_> {
     fn layout(&self, node_id: u32) -> Option<&CachedText> {
         self.0.get(&node_id)
+    }
+
+    /// CP-D — the override layout for `(node_id, text_hash)`, baked by
+    /// `layout_override_text_nodes`. `None` (a miss) makes the walk fall back to the
+    /// node's own base text — so an un-overridden node paints exactly as before.
+    fn layout_override(&self, node_id: u32, text_hash: u64) -> Option<&CachedText> {
+        self.1.get(&(node_id, text_hash))
     }
 }

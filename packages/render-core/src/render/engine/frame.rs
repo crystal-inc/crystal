@@ -9,7 +9,7 @@ use super::evict::run_priority_eviction_if_over_target;
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels, tile_content_hash};
-use super::text_nodes::layout_text_nodes;
+use super::text_nodes::{layout_override_text_nodes, layout_text_nodes};
 use super::tile_space::{bake_space_viewport, count_blank_visible, mark_bake_tile_dirty, retile_needed, tile_on_screen, viewport_center_tile, visible_interest_rects};
 use super::tiles::{drop_tile, start_settle_retile};
 
@@ -353,6 +353,11 @@ impl RenderState {
         // layouts defer to later frames instead of stacking into this one.
         let layout_deadline_ms = frame_start_ms + budget_ms;
         layout_text_nodes(state, layout_deadline_ms, || clock.now_ms());
+        // CP-D — lay out any characters OVERRIDE string (in the node's base style)
+        // referenced by an instance, keyed `(node, override_text_hash)`. Cheap in the
+        // common no-override doc (O(1) instance/text short-circuit); the paint walk
+        // then blits it inside the instance's override lens instead of the base text.
+        layout_override_text_nodes(state);
         crate::metrics::with_metrics(|m| {
             m.text_layout_us = crate::metrics::elapsed_us(text_layout_start)
         });
@@ -555,7 +560,7 @@ impl RenderState {
             // Read-only laid-out-text provider (B.1 — the pre-pass laid out every
             // text node just above; paint only blits the cached paragraphs).
             let fonts = &state.fonts;
-            let text_layouts = TextLayouts(&state.text_layout);
+            let text_layouts = TextLayouts(&state.text_layout, &state.text_override_layout);
             let bake_factor = viewport.factor();
             // HELD LOD flags for this frame (updated with hysteresis just above).
             let lod = state.lod_flags;

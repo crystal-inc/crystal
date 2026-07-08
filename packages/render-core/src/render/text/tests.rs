@@ -956,3 +956,71 @@ use crate::text::fonts::FontStore;
             "opacity 0.0 must paint nothing — identical to an untouched blank canvas"
         );
     }
+
+    // ── CP-D — TEXT (characters) override helpers ────────────────────────────
+
+    #[test]
+    fn override_text_hash_is_stable_and_distinguishes_strings() {
+        // Same string → same digest (the pre-pass bake key must match the walk lookup).
+        assert_eq!(override_text_hash("Submit"), override_text_hash("Submit"));
+        // Different strings → different digests (distinct override layouts).
+        assert_ne!(override_text_hash("Submit"), override_text_hash("Go"));
+    }
+
+    #[test]
+    fn override_text_data_replaces_content_in_the_base_style() {
+        // Base node: one paragraph, one span "Base" at 24px / red — the base STYLE.
+        let base = TextData {
+            paragraphs: vec![paragraph(vec![span("Base", "inter-400-normal", 24.0, 0xFF0000FF)])],
+            ..Default::default()
+        };
+        let out = override_text_data(&base, "Submit").expect("base has a span");
+        assert_eq!(out.paragraphs.len(), 1);
+        assert_eq!(out.paragraphs[0].spans.len(), 1, "the override collapses to ONE run");
+        let s = &out.paragraphs[0].spans[0];
+        assert_eq!(s.text, "Submit", "content replaced by the override string");
+        // The base style is preserved on the override run.
+        assert_eq!(s.font_size, 24.0);
+        assert_eq!(s.color, 0xFF0000FF);
+        assert_eq!(s.font_alias, "inter-400-normal");
+    }
+
+    #[test]
+    fn override_text_data_is_none_for_an_empty_doc() {
+        // A node with no paragraph/span has no base style → skip gracefully (never panic).
+        assert!(override_text_data(&TextData::default(), "x").is_none());
+    }
+
+    #[test]
+    fn override_layout_differs_from_base_for_a_different_string_and_matches_for_the_same() {
+        // The per-(node) override layout is `layout_text(override_text_data(...))`. A
+        // DIFFERENT override string yields a DIFFERENT laid-out width than the node's
+        // own base text; the SAME string reproduces the base geometry (a no-override
+        // instance — string == base — is byte-identical to the base layout).
+        let fonts = FontStore::with_bundled();
+        let base = TextData {
+            paragraphs: vec![paragraph(vec![span("Base", "inter-400-normal", 20.0, 0x000000FF)])],
+            ..Default::default()
+        };
+        let base_layout = layout_text(&fonts, &base, f32::MAX, f32::MAX, 1, None);
+
+        // A much wider override → a wider laid-out content width.
+        let wide = override_text_data(&base, "Submit the whole form now").unwrap();
+        let wide_layout = layout_text(&fonts, &wide, f32::MAX, f32::MAX, 1, None);
+        assert!(
+            wide_layout.content_width > base_layout.content_width + 1.0,
+            "a longer override string lays out WIDER than the base: override={} base={}",
+            wide_layout.content_width,
+            base_layout.content_width,
+        );
+
+        // The SAME string as the base reproduces the base geometry.
+        let same = override_text_data(&base, "Base").unwrap();
+        let same_layout = layout_text(&fonts, &same, f32::MAX, f32::MAX, 1, None);
+        assert!(
+            (same_layout.content_width - base_layout.content_width).abs() < 0.5,
+            "an override equal to the base lays out identically: override={} base={}",
+            same_layout.content_width,
+            base_layout.content_width,
+        );
+    }

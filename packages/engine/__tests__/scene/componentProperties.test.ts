@@ -7,6 +7,7 @@ import {
   resolveVariantId,
   resolveComponentPropertyValue,
   isChildVisibleInInstance,
+  resolveTextOverride,
   resolveInstanceSwapTarget,
 } from '../../src/scene/componentProperties';
 import { createNode } from '../../src/nodes/factory';
@@ -237,6 +238,55 @@ describe('isChildVisibleInInstance', () => {
   it('dangling ref (def missing) → falls back to own visible', () => {
     const child = childNode({ visibleRef: 'gone', ownVisible: false });
     expect(isChildVisibleInInstance(child, instanceNode(), BOOL_DEFS)).toBe(false);
+  });
+});
+
+// ── CP-D: text (characters) override resolution ─────────────────────────────
+
+const TEXT_DEFS: ComponentPropertyDef[] = [
+  { id: 't1', name: 'Label', type: 'text', defaultValue: 'Button' },
+];
+
+/** A text child carrying a `characters` ref (or none). */
+function textChild(opts: { charactersRef?: string } = {}): BaseNode {
+  return {
+    id: 'label',
+    type: 'text',
+    name: 'Label',
+    parentId: 'v1',
+    components: {
+      transform: { x: 0, y: 0, width: 40, height: 16, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      ...(opts.charactersRef ? { componentPropertyRefs: { characters: opts.charactersRef } } : {}),
+    },
+  };
+}
+
+describe('resolveTextOverride', () => {
+  it('no characters ref → null (the text node keeps its own content)', () => {
+    expect(resolveTextOverride(instanceNode({ t1: 'Submit' }), textChild(), TEXT_DEFS)).toBeNull();
+  });
+
+  it("bound ref with an instance override → the instance's stored string", () => {
+    const child = textChild({ charactersRef: 't1' });
+    expect(resolveTextOverride(instanceNode({ t1: 'Submit' }), child, TEXT_DEFS)).toBe('Submit');
+  });
+
+  it('bound ref with no instance value → the def default string', () => {
+    // t1 default = "Button" → a non-overriding instance resolves to it.
+    expect(resolveTextOverride(instanceNode(), textChild({ charactersRef: 't1' }), TEXT_DEFS)).toBe('Button');
+  });
+
+  it('two instances: A overrides, B falls back to the default', () => {
+    const child = textChild({ charactersRef: 't1' });
+    // Instance A set to "Submit"; instance B never touched → the default "Button".
+    expect(resolveTextOverride(instanceNode({ t1: 'Submit' }), child, TEXT_DEFS)).toBe('Submit');
+    expect(resolveTextOverride(instanceNode(), child, TEXT_DEFS)).toBe('Button');
+  });
+
+  it('dangling ref (def missing) → null (falls back to own content)', () => {
+    const child = textChild({ charactersRef: 'gone' });
+    expect(resolveTextOverride(instanceNode(), child, TEXT_DEFS)).toBeNull();
   });
 });
 

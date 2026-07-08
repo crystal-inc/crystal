@@ -37,6 +37,8 @@ export function useComponentProperties(setId: string) {
     componentSets,
     addBoolean: (name: string, defaultValue: boolean) =>
       addComponentProperty({ setId, name, type: 'boolean', defaultValue }),
+    addText: (name: string, defaultValue: string) =>
+      addComponentProperty({ setId, name, type: 'text', defaultValue }),
     addInstanceSwap: (name: string, defaultSetId: string) =>
       addComponentProperty({
         setId,
