@@ -1,6 +1,7 @@
 mod layer;
 mod render;
 
+use std::borrow::Cow;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
@@ -81,6 +82,21 @@ pub fn run() {
         .manage(SpikeState {
             shared: shared.clone(),
             main_layer: Mutex::new(None),
+        })
+        // G4 transport comparison: a custom URI scheme the page POSTs deltas to
+        // via native fetch(), to measure protocol RTT against Tauri's invoke IPC.
+        // On macOS the page reaches it at `glz://localhost/ipc` (custom-scheme
+        // origin form); permissive CORS so the tauri://localhost page can fetch it.
+        .register_uri_scheme_protocol("glz", |_ctx, request: tauri::http::Request<Vec<u8>>| {
+            let is_options = request.method() == tauri::http::Method::OPTIONS;
+            tauri::http::Response::builder()
+                .status(if is_options { 204u16 } else { 200u16 })
+                .header(tauri::http::header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .header(tauri::http::header::ACCESS_CONTROL_ALLOW_METHODS, "POST, GET, OPTIONS")
+                .header(tauri::http::header::ACCESS_CONTROL_ALLOW_HEADERS, "*")
+                .header(tauri::http::header::CONTENT_TYPE, "text/plain")
+                .body(Cow::Owned(b"ok".to_vec()))
+                .unwrap()
         })
         .setup(move |app| {
             let window = app.get_webview_window("main").expect("main window");
