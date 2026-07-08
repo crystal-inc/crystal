@@ -12,6 +12,14 @@ export interface LayoutChildInput {
   id: string;
   transform: TransformComponent;
   layoutChild?: LayoutChildConfig;
+  /**
+   * Distance from the child's box top to its FIRST text baseline (px). Supplied
+   * by the renderer's `AutoLayoutSystem` for text children when the parent frame
+   * uses `crossAxisAlign: 'baseline'`. `undefined` ⇒ the child bottom-aligns
+   * (a non-text child, or a text child whose layout isn't measured yet — the
+   * FOUT window; the next layout pass re-feeds the real offset and re-aligns).
+   */
+  baselineOffset?: number;
 }
 
 const DEFAULT_CHILD: LayoutChildConfig = {
@@ -19,6 +27,16 @@ const DEFAULT_CHILD: LayoutChildConfig = {
   sizingAlongCross: 'fixed',
   isAbsolute: false,
 };
+
+/** Clamp a size to `[min, max]`; `undefined` bounds are "no clamp". `max` is
+ *  applied before `min` so a `min > max` config resolves to `min` (min wins,
+ *  matching CSS min/max resolution). */
+function clampSize(value: number, min: number | undefined, max: number | undefined): number {
+  let out = value;
+  if (max !== undefined) out = Math.min(out, max);
+  if (min !== undefined) out = Math.max(out, min);
+  return out;
+}
 
 /**
  * Pure layout computation. Returns a map of child ID → computed local position/size.
@@ -57,43 +75,98 @@ export function computeLayout(
 
   if (flowChildren.length === 0) return results;
 
-  // Measure children: resolve sizes
-  const resolved: Array<{ id: string; primarySize: number; crossSize: number; config: LayoutChildConfig }> = [];
+  // Measure children: resolve cross sizes + fixed primary sizes, and record the
+  // per-child primary clamp bounds so the freeze-redistribute solver below can
+  // resolve fill children against their min/max. Each child's absolute
+  // min/max width/height maps onto the primary/cross axes by the parent's mode.
+  interface Resolved {
+    id: string;
+    primarySize: number; // final for fixed; filled in by the solver for fill
+    crossSize: number; // final (already clamped)
+    isFill: boolean;
+    weight: number; // fill flex-grow weight (0 for fixed)
+    loPrimary: number | undefined; // primary-axis min clamp
+    hiPrimary: number | undefined; // primary-axis max clamp
+    baselineOffset: number | undefined;
+  }
+  const resolved: Resolved[] = [];
   let totalFixedPrimary = 0;
-  // Sum of fill children's flex-grow weights (each `primaryGrow`, default 1).
-  let totalFillGrow = 0;
 
   for (const child of flowChildren) {
     const config = child.layoutChild ?? DEFAULT_CHILD;
     const t = child.transform;
-    const primarySize = isHorizontal ? t.width : t.height;
-    const crossSize = isHorizontal ? t.height : t.width;
+    const measuredPrimary = isHorizontal ? t.width : t.height;
+    const measuredCross = isHorizontal ? t.height : t.width;
 
-    if (config.sizingAlongPrimary === 'fill') {
-      totalFillGrow += Math.max(0, config.primaryGrow ?? 1);
-    } else {
+    const minPrimary = isHorizontal ? config.minWidth : config.minHeight;
+    const maxPrimary = isHorizontal ? config.maxWidth : config.maxHeight;
+    const minCross = isHorizontal ? config.minHeight : config.minWidth;
+    const maxCross = isHorizontal ? config.maxHeight : config.maxWidth;
+
+    // Cross size: a fill child stretches to the available cross extent; a fixed
+    // child keeps its measured size. Either way the absolute min/max clamp wins.
+    const crossBase = config.sizingAlongCross === 'fill' ? crossAvailable : measuredCross;
+    const crossSize = clampSize(crossBase, minCross, maxCross);
+
+    const isFill = config.sizingAlongPrimary === 'fill';
+    let primarySize = 0;
+    if (!isFill) {
+      primarySize = clampSize(measuredPrimary, minPrimary, maxPrimary);
       totalFixedPrimary += primarySize;
     }
 
-    resolved.push({ id: child.id, primarySize, crossSize, config });
+    resolved.push({
+      id: child.id,
+      primarySize,
+      crossSize,
+      isFill,
+      weight: isFill ? Math.max(0, config.primaryGrow ?? 1) : 0,
+      loPrimary: minPrimary,
+      hiPrimary: maxPrimary,
+      baselineOffset: child.baselineOffset,
+    });
   }
 
   // Gap total
   const totalGap = Math.max(0, flowChildren.length - 1) * layout.gap;
 
-  // Distribute fill space by weight: each fill child gets a share of the free
-  // space proportional to its `primaryGrow` (default 1 ⇒ equal split). Like CSS
-  // `flex-grow`: size_i = remaining * grow_i / Σgrow.
-  const remainingPrimary = Math.max(0, primaryAvailable - totalFixedPrimary - totalGap);
+  // Free primary space the fill children share (like CSS `flex-grow`).
+  const freePool = Math.max(0, primaryAvailable - totalFixedPrimary - totalGap);
 
-  // Resolve final sizes
-  for (const item of resolved) {
-    if (item.config.sizingAlongPrimary === 'fill') {
-      const grow = Math.max(0, item.config.primaryGrow ?? 1);
-      item.primarySize = totalFillGrow > 0 ? (remainingPrimary * grow) / totalFillGrow : 0;
-    }
-    if (item.config.sizingAlongCross === 'fill') {
-      item.crossSize = crossAvailable;
+  // Iterative freeze-redistribute solver (standard flex min/max resolution):
+  // distribute `freePool` among the fill children by weight; any fill child
+  // whose proportional size violates its primary-axis clamp is CLAMPED + FROZEN,
+  // its size removed from the pool, and the remainder redistributed among the
+  // still-flexible children. Each pass freezes ≥1 violator (or assigns + stops),
+  // so it terminates in ≤ (fillCount + 1) passes — bounded, no infinite loop.
+  const fillItems = resolved.filter((r) => r.isFill);
+  if (fillItems.length > 0) {
+    const frozen = new Set<string>();
+    let remainingFree = freePool;
+    for (let pass = 0; pass <= fillItems.length; pass++) {
+      const flexible = fillItems.filter((r) => !frozen.has(r.id));
+      if (flexible.length === 0) break;
+      const totalWeight = flexible.reduce((s, r) => s + r.weight, 0);
+      const proposals = flexible.map((r) => ({
+        r,
+        proposed: totalWeight > 0 ? (remainingFree * r.weight) / totalWeight : 0,
+      }));
+      const violators = proposals.filter(
+        (p) =>
+          (p.r.loPrimary !== undefined && p.proposed < p.r.loPrimary) ||
+          (p.r.hiPrimary !== undefined && p.proposed > p.r.hiPrimary),
+      );
+      if (violators.length === 0) {
+        for (const p of proposals) p.r.primarySize = p.proposed;
+        break;
+      }
+      for (const v of violators) {
+        const clamped = clampSize(v.proposed, v.r.loPrimary, v.r.hiPrimary);
+        v.r.primarySize = clamped;
+        frozen.add(v.r.id);
+        remainingFree -= clamped;
+      }
+      if (remainingFree < 0) remainingFree = 0;
     }
   }
 
@@ -130,15 +203,34 @@ export function computeLayout(
     primaryOffset = 0;
   }
 
+  // Baseline cross-align (horizontal only — the host baseline gating): line each
+  // child up so its first text baseline sits at `maxBaseline` from the row top.
+  // A child's effective baseline is its `baselineOffset` (from the renderer's
+  // text layout) or, absent that, its cross size (bottom-align) — so non-text
+  // children and FOUT-window text children hang from the bottom.
+  const useBaseline = isHorizontal && layout.crossAxisAlign === 'baseline';
+  let maxBaseline = 0;
+  if (useBaseline) {
+    for (const item of resolved) {
+      const eff = item.baselineOffset ?? item.crossSize;
+      if (eff > maxBaseline) maxBaseline = eff;
+    }
+  }
+
   // Position each child
   let cursor = primaryOffset;
   for (const item of resolved) {
     let crossOffset: number;
-    if (layout.crossAxisAlign === 'center') {
+    if (useBaseline) {
+      const eff = item.baselineOffset ?? item.crossSize;
+      crossOffset = maxBaseline - eff;
+    } else if (layout.crossAxisAlign === 'center') {
       crossOffset = (crossAvailable - item.crossSize) / 2;
     } else if (layout.crossAxisAlign === 'max') {
       crossOffset = crossAvailable - item.crossSize;
     } else {
+      // 'min' — and 'baseline' in a (non-horizontal) vertical layout, which has
+      // no baseline meaning, falls back to top/start alignment.
       crossOffset = 0;
     }
 
@@ -174,26 +266,45 @@ export function computeHugSize(
     };
   }
 
+  // A hug frame respects each child's absolute min/max clamp (a min-width child
+  // widens the hug; a max caps it), so measure from the CLAMPED sizes.
+  const useBaseline = isHorizontal && layout.crossAxisAlign === 'baseline';
   let primaryTotal = 0;
   let maxCross = 0;
+  // Baseline hug: the row height is `maxBaseline + maxDescent` (max ascent above
+  // the shared baseline + max descent below it), which can exceed `maxCross`
+  // because baseline-aligned children spread vertically.
+  let maxBaseline = 0;
+  let maxDescent = 0;
   const gap = Math.max(0, flowChildren.length - 1) * layout.gap;
 
   for (const child of flowChildren) {
+    const config = child.layoutChild ?? DEFAULT_CHILD;
     const t = child.transform;
-    const primary = isHorizontal ? t.width : t.height;
-    const cross = isHorizontal ? t.height : t.width;
+    const minPrimary = isHorizontal ? config.minWidth : config.minHeight;
+    const maxPrimary = isHorizontal ? config.maxWidth : config.maxHeight;
+    const minCross = isHorizontal ? config.minHeight : config.minWidth;
+    const maxCrossClamp = isHorizontal ? config.maxHeight : config.maxWidth;
+    const primary = clampSize(isHorizontal ? t.width : t.height, minPrimary, maxPrimary);
+    const cross = clampSize(isHorizontal ? t.height : t.width, minCross, maxCrossClamp);
     primaryTotal += primary;
     maxCross = Math.max(maxCross, cross);
+    if (useBaseline) {
+      const eff = child.baselineOffset ?? cross;
+      maxBaseline = Math.max(maxBaseline, eff);
+      maxDescent = Math.max(maxDescent, cross - eff);
+    }
   }
 
   primaryTotal += gap;
+  const crossExtent = useBaseline ? maxBaseline + maxDescent : maxCross;
 
   return {
     width: isHorizontal
       ? layout.paddingLeft + primaryTotal + layout.paddingRight
-      : layout.paddingLeft + maxCross + layout.paddingRight,
+      : layout.paddingLeft + crossExtent + layout.paddingRight,
     height: isHorizontal
-      ? layout.paddingTop + maxCross + layout.paddingBottom
+      ? layout.paddingTop + crossExtent + layout.paddingBottom
       : layout.paddingTop + primaryTotal + layout.paddingBottom,
   };
 }

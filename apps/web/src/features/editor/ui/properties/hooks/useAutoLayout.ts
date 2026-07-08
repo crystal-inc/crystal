@@ -173,6 +173,28 @@ export function useLayoutChild(ids: readonly string[]) {
       updateComponent(id, 'layoutChild', { ...current, ...partial });
     });
 
+  /** Set (number) or clear (`undefined`) a per-child min/max clamp. Clearing
+   *  DELETES the key so the engine reads it as "no clamp" — a spread of
+   *  `{ key: undefined }` would leave the key present, so build the next config
+   *  with an explicit delete. */
+  const writeSizeLimit = (
+    key: 'minWidth' | 'maxWidth' | 'minHeight' | 'maxHeight',
+    v: number | undefined,
+  ) =>
+    edit(EDIT_LABEL.layoutChildSizeLimit, (id) => {
+      const fresh = requireGraph().getNode(id);
+      if (!fresh) return;
+      const current: LayoutChildConfig = fresh.components.layoutChild ?? {
+        sizingAlongPrimary: 'fixed',
+        sizingAlongCross: 'fixed',
+        isAbsolute: false,
+      };
+      const next: LayoutChildConfig = { ...current };
+      if (v === undefined) delete next[key];
+      else next[key] = v;
+      updateComponent(id, 'layoutChild', next);
+    });
+
   return {
     isInsideAutoLayout,
     parentLayout,
@@ -183,6 +205,10 @@ export function useLayoutChild(ids: readonly string[]) {
       write(EDIT_LABEL.layoutChildSizing, { sizingAlongCross: v }),
     setPrimaryGrow: (v: number) =>
       write(EDIT_LABEL.layoutChildGrow, { primaryGrow: v }),
+    setMinWidth: (v: number | undefined) => writeSizeLimit('minWidth', v),
+    setMaxWidth: (v: number | undefined) => writeSizeLimit('maxWidth', v),
+    setMinHeight: (v: number | undefined) => writeSizeLimit('minHeight', v),
+    setMaxHeight: (v: number | undefined) => writeSizeLimit('maxHeight', v),
     setIsAbsolute: (v: boolean) =>
       write(EDIT_LABEL.absolutePosition, { isAbsolute: v }),
   };

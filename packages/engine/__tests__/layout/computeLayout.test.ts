@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { computeLayout, computeHugSize } from '../../src/layout/computeLayout';
+import {
+  computeLayout,
+  computeHugSize,
+  type LayoutChildInput,
+} from '../../src/layout/computeLayout';
 import type { LayoutConfig, LayoutChildConfig } from '../../src/layout/types';
 import type { TransformComponent } from '../../src/nodes/types';
 
@@ -387,5 +391,179 @@ describe('computeHugSize', () => {
     // width = paddingLeft + max(60, 100, 80) + paddingRight = 10 + 100 + 10 = 120
     // height = paddingTop + 25 + gap + 40 + gap + 30 + paddingBottom = 10 + 25 + 8 + 40 + 8 + 30 + 10 = 131
     expect(result).toEqual({ width: 120, height: 131 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// L3-baseline — cross-axis baseline alignment (horizontal only)
+// ---------------------------------------------------------------------------
+
+describe('computeLayout — baseline cross-align', () => {
+  it('aligns children on their text baseline at max(offsets)', () => {
+    const parentTransform = makeTransform({ width: 400, height: 100 });
+    const layout = makeLayout({
+      mode: 'horizontal',
+      crossAxisAlign: 'baseline',
+      widthSizing: 'fixed',
+      heightSizing: 'fixed',
+    });
+    const children: LayoutChildInput[] = [
+      { id: 'a', transform: makeTransform({ width: 50, height: 30 }), layoutChild: makeChild(), baselineOffset: 10 },
+      { id: 'b', transform: makeTransform({ width: 60, height: 40 }), layoutChild: makeChild(), baselineOffset: 20 },
+      { id: 'c', transform: makeTransform({ width: 40, height: 25 }), layoutChild: makeChild(), baselineOffset: 15 },
+    ];
+
+    const result = computeLayout(parentTransform, layout, children);
+
+    // maxBaseline = 20 → crossOffset = 20 - baselineOffset.
+    expect(result.get('a')).toEqual({ x: 0, y: 10, width: 50, height: 30 });
+    expect(result.get('b')).toEqual({ x: 50, y: 0, width: 60, height: 40 });
+    expect(result.get('c')).toEqual({ x: 110, y: 5, width: 40, height: 25 });
+
+    // Every child's baseline (y + baselineOffset) lands on the same line.
+    expect(result.get('a')!.y + 10).toBe(20);
+    expect(result.get('b')!.y + 20).toBe(20);
+    expect(result.get('c')!.y + 15).toBe(20);
+  });
+
+  it('bottom-aligns a non-text child (no baselineOffset) to the baseline', () => {
+    const parentTransform = makeTransform({ width: 400, height: 100 });
+    const layout = makeLayout({
+      mode: 'horizontal',
+      crossAxisAlign: 'baseline',
+      widthSizing: 'fixed',
+      heightSizing: 'fixed',
+    });
+    const children: LayoutChildInput[] = [
+      { id: 'text', transform: makeTransform({ width: 50, height: 30 }), layoutChild: makeChild(), baselineOffset: 10 },
+      // No baselineOffset → effective baseline = crossSize (bottom-align).
+      { id: 'rect', transform: makeTransform({ width: 60, height: 50 }), layoutChild: makeChild() },
+    ];
+
+    const result = computeLayout(parentTransform, layout, children);
+
+    // maxBaseline = max(10, 50) = 50. rect hangs from the top, its bottom edge
+    // (0 + 50) on the baseline; text's baseline (40 + 10) also on 50.
+    expect(result.get('rect')).toEqual({ x: 50, y: 0, width: 60, height: 50 });
+    expect(result.get('text')).toEqual({ x: 0, y: 40, width: 50, height: 30 });
+    expect(result.get('rect')!.y + 50).toBe(50);
+    expect(result.get('text')!.y + 10).toBe(50);
+  });
+
+  it('falls back to top-align for baseline in a VERTICAL layout (no baseline meaning)', () => {
+    const parentTransform = makeTransform({ width: 200, height: 400 });
+    const layout = makeLayout({
+      mode: 'vertical',
+      crossAxisAlign: 'baseline',
+      widthSizing: 'fixed',
+      heightSizing: 'fixed',
+    });
+    const children: LayoutChildInput[] = [
+      { id: 'a', transform: makeTransform({ width: 40, height: 20 }), layoutChild: makeChild(), baselineOffset: 8 },
+    ];
+    const result = computeLayout(parentTransform, layout, children);
+    // Vertical → baseline degrades to min (cross offset 0).
+    expect(result.get('a')).toEqual({ x: 0, y: 0, width: 40, height: 20 });
+  });
+
+  it('computeHugSize accounts for baseline (maxBaseline + maxDescent)', () => {
+    const layout = makeLayout({
+      mode: 'horizontal',
+      crossAxisAlign: 'baseline',
+      widthSizing: 'hug',
+      heightSizing: 'hug',
+    });
+    const children: LayoutChildInput[] = [
+      { id: 'a', transform: makeTransform({ width: 50, height: 30 }), layoutChild: makeChild(), baselineOffset: 25 },
+      { id: 'b', transform: makeTransform({ width: 60, height: 40 }), layoutChild: makeChild(), baselineOffset: 10 },
+    ];
+    const hug = computeHugSize(layout, children);
+    // maxBaseline = max(25, 10) = 25; maxDescent = max(30-25, 40-10) = 30.
+    // crossExtent (height) = 25 + 30 = 55 (> plain maxCross 40).
+    expect(hug.height).toBe(55);
+    expect(hug.width).toBe(110);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// L3-minmax — per-child min/max width/height (freeze-redistribute solver)
+// ---------------------------------------------------------------------------
+
+describe('computeLayout — per-child min/max sizing', () => {
+  it('freeze-redistribute: a maxWidth-capped fill child frees space to its sibling', () => {
+    const parentTransform = makeTransform({ width: 300, height: 50 });
+    const layout = makeLayout({ mode: 'horizontal', widthSizing: 'fixed', heightSizing: 'fixed' });
+    const children: LayoutChildInput[] = [
+      { id: 'a', transform: makeTransform({ width: 10, height: 30 }), layoutChild: makeChild({ sizingAlongPrimary: 'fill', maxWidth: 100 }) },
+      { id: 'b', transform: makeTransform({ width: 10, height: 30 }), layoutChild: makeChild({ sizingAlongPrimary: 'fill' }) },
+    ];
+    const result = computeLayout(parentTransform, layout, children);
+    // Equal split would be 150 each; a caps at 100, freeing 50 → b absorbs to 200.
+    expect(result.get('a')!.width).toBe(100);
+    expect(result.get('b')!.width).toBe(200);
+    expect(result.get('b')!.x).toBe(100);
+  });
+
+  it('minWidth floors a fill child on a shrinking row; the sibling shrinks', () => {
+    const parentTransform = makeTransform({ width: 100, height: 50 });
+    const layout = makeLayout({ mode: 'horizontal', widthSizing: 'fixed', heightSizing: 'fixed' });
+    const children: LayoutChildInput[] = [
+      { id: 'a', transform: makeTransform({ width: 10, height: 30 }), layoutChild: makeChild({ sizingAlongPrimary: 'fill', minWidth: 80 }) },
+      { id: 'b', transform: makeTransform({ width: 10, height: 30 }), layoutChild: makeChild({ sizingAlongPrimary: 'fill' }) },
+    ];
+    const result = computeLayout(parentTransform, layout, children);
+    // Equal split 50 each; a floors to 80, leaving 20 for b.
+    expect(result.get('a')!.width).toBe(80);
+    expect(result.get('b')!.width).toBe(20);
+  });
+
+  it('clamps a FIXED child to its max on the primary axis', () => {
+    const parentTransform = makeTransform({ width: 300, height: 50 });
+    const layout = makeLayout({ mode: 'horizontal', widthSizing: 'fixed', heightSizing: 'fixed' });
+    const children: LayoutChildInput[] = [
+      { id: 'a', transform: makeTransform({ width: 200, height: 30 }), layoutChild: makeChild({ maxWidth: 100 }) },
+    ];
+    const result = computeLayout(parentTransform, layout, children);
+    expect(result.get('a')!.width).toBe(100);
+  });
+
+  it('clamps a cross-axis FILL child to its max on the cross axis', () => {
+    const parentTransform = makeTransform({ width: 300, height: 200 });
+    const layout = makeLayout({ mode: 'horizontal', widthSizing: 'fixed', heightSizing: 'fixed' });
+    const children: LayoutChildInput[] = [
+      { id: 'a', transform: makeTransform({ width: 50, height: 10 }), layoutChild: makeChild({ sizingAlongCross: 'fill', maxHeight: 80 }) },
+    ];
+    const result = computeLayout(parentTransform, layout, children);
+    // crossAvailable = 200, capped to maxHeight 80.
+    expect(result.get('a')!.height).toBe(80);
+  });
+
+  it('a min-width child widens a hug frame', () => {
+    const layout = makeLayout({ mode: 'horizontal', widthSizing: 'hug', heightSizing: 'hug' });
+    const children: LayoutChildInput[] = [
+      { id: 'a', transform: makeTransform({ width: 20, height: 30 }), layoutChild: makeChild({ minWidth: 60 }) },
+      { id: 'b', transform: makeTransform({ width: 30, height: 30 }), layoutChild: makeChild() },
+    ];
+    const hug = computeHugSize(layout, children);
+    // primary width = clamp(20, 60, -) + 30 = 60 + 30 = 90.
+    expect(hug.width).toBe(90);
+  });
+
+  it('three fill children, mixed clamps — freeze-redistribute converges', () => {
+    const parentTransform = makeTransform({ width: 300, height: 50 });
+    const layout = makeLayout({ mode: 'horizontal', widthSizing: 'fixed', heightSizing: 'fixed' });
+    const children: LayoutChildInput[] = [
+      { id: 'a', transform: makeTransform({ width: 10, height: 30 }), layoutChild: makeChild({ sizingAlongPrimary: 'fill', maxWidth: 50 }) },
+      { id: 'b', transform: makeTransform({ width: 10, height: 30 }), layoutChild: makeChild({ sizingAlongPrimary: 'fill', minWidth: 120 }) },
+      { id: 'c', transform: makeTransform({ width: 10, height: 30 }), layoutChild: makeChild({ sizingAlongPrimary: 'fill' }) },
+    ];
+    const result = computeLayout(parentTransform, layout, children);
+    // Equal split 100 each. a caps at 50 (frees 50), b floors at 120 (needs +20).
+    // Remaining pool after a,b frozen: 300 - 50 - 120 = 130 → c = 130.
+    expect(result.get('a')!.width).toBe(50);
+    expect(result.get('b')!.width).toBe(120);
+    expect(result.get('c')!.width).toBe(130);
+    const sum = result.get('a')!.width + result.get('b')!.width + result.get('c')!.width;
+    expect(sum).toBe(300);
   });
 });

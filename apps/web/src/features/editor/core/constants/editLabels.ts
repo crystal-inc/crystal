@@ -80,6 +80,7 @@ export const EDIT_LABEL = {
   padding: field('Padding'),
   layoutChildSizing: field('Layout child sizing'),
   layoutChildGrow: field('Layout child grow'),
+  layoutChildSizeLimit: field('Layout child size limit'),
   absolutePosition: field('Absolute position'),
 } as const;
 
