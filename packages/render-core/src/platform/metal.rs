@@ -9,12 +9,12 @@
 //! TopLeft, drawable = BGRA8888 / TopLeft — so pixels are byte-identical to
 //! before this dedup.
 
-use objc2::rc::Retained;
+use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::ProtocolObject;
 use objc2_metal::{
     MTLCommandBuffer, MTLCommandQueue, MTLCreateSystemDefaultDevice, MTLDevice, MTLDrawable,
 };
-use objc2_quartz_core::CAMetalDrawable;
+use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 
 use skia_safe::{
     gpu::{self, backend_render_targets, mtl, Budgeted, SurfaceOrigin},
@@ -115,4 +115,91 @@ pub fn present_drawable(
     let drawable: Retained<ProtocolObject<dyn MTLDrawable>> = (&drawable).into();
     command_buffer.presentDrawable(&drawable);
     command_buffer.commit();
+}
+
+// ───────────────────────── on-screen target (Task 8) ─────────────────────────
+
+/// A `CAMetalLayer` that crosses the main→render thread boundary. The layer is
+/// created on the MAIN thread (it must be attached to an `NSView`), but drawable
+/// acquisition + present happen on the RENDER thread. Core Animation permits
+/// `nextDrawable`/`present` from a background thread when each frame runs in its
+/// own `autoreleasepool`.
+///
+/// SAFETY: after the render thread is spawned, ONLY it touches drawables; the
+/// main thread's remaining interaction is CA property writes (`setDrawableSize`,
+/// frame) which are internally synchronized. Adapted verbatim (pattern + safety
+/// argument) from the spike's `SendLayer`
+/// (`spikes/tauri-hybrid/src-tauri/src/render.rs`).
+pub struct SendLayer(pub Retained<CAMetalLayer>);
+
+// SAFETY: see the type doc — the layer is only DRAWN from the render thread; CA
+// property writes from other threads are internally synchronized by Core Animation.
+unsafe impl Send for SendLayer {}
+
+/// On-screen [`FrameTarget`](crate::native_api::FrameTarget): each `begin_frame`
+/// pulls a fresh `CAMetalLayer` drawable, wraps it into a Skia surface, and swaps
+/// it in as `RenderState`'s screen; `end_frame` flushes the recorded GPU work and
+/// presents that drawable. This is the exact target the Tauri shell reuses in
+/// Phase 3.
+///
+/// DRAWABLE SIZE is driven ENTIRELY on the render thread by the caller's `resize`
+/// closure (it calls `setDrawableSize` synchronously with rebuilding the screen
+/// surface to the same size). So `begin_frame`'s `swap_screen` always sees a
+/// drawable whose size matches the current screen — there is no cross-thread size
+/// race (the main thread never calls `setDrawableSize` while the loop runs).
+pub struct LayerTarget {
+    layer: SendLayer,
+    queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
+    /// The drawable acquired in `begin_frame`, presented + released in `end_frame`.
+    pending: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
+}
+
+impl LayerTarget {
+    /// `layer` + `queue` are constructed on the render thread inside the host
+    /// builder (both are !Send, so the target itself is !Send — only the builder
+    /// closure crosses the thread boundary).
+    pub fn new(layer: SendLayer, queue: Retained<ProtocolObject<dyn MTLCommandQueue>>) -> Self {
+        Self {
+            layer,
+            queue,
+            pending: None,
+        }
+    }
+}
+
+impl crate::native_api::FrameTarget for LayerTarget {
+    fn begin_frame(
+        &mut self,
+        ctx: &mut gpu::DirectContext,
+        state: &mut crate::render::RenderState,
+    ) -> bool {
+        // PER-FRAME AUTORELEASEPOOL (the spike's obligation): the drawable + the
+        // transient wrap objects are autoreleased; draining the pool each frame
+        // keeps render-thread memory bounded. The acquired drawable is `Retained`,
+        // so it ESCAPES the pool (stashed in `pending`); the Skia `Surface` holds
+        // its own refs, so it survives the pool too.
+        autoreleasepool(|_| {
+            let Some(drawable) = self.layer.0.nextDrawable() else {
+                // Pool momentarily exhausted — skip the frame. `nextDrawable`
+                // usually BLOCKS (swapchain backpressure), so this is rare.
+                return false;
+            };
+            let size = self.layer.0.drawableSize();
+            let (w, h) = (size.width as i32, size.height as i32);
+            let Some(surface) = wrap_drawable(ctx, &drawable, w, h) else {
+                return false; // wrap failed — drop the drawable, skip this frame.
+            };
+            state.swap_screen(surface);
+            self.pending = Some(drawable);
+            true
+        })
+    }
+
+    fn end_frame(&mut self, ctx: &mut gpu::DirectContext) {
+        ctx.flush_and_submit();
+        if let Some(drawable) = self.pending.take() {
+            // The present's command buffer is autoreleased — drain it here.
+            autoreleasepool(|_| present_drawable(&self.queue, drawable));
+        }
+    }
 }

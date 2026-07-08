@@ -1,9 +1,12 @@
-// Ported 1:1 from the upstream skia-safe metal-window example
-// (skia-safe-0.97.2/examples/metal-window/main.rs), with the frame content
-// simplified to a gradient + 3 rects (no text — text is phase 5).
+// On-screen proof of the native driver: a winit window whose CAMetalLayer is
+// driven by a `RenderHost` render thread through the tile pipeline (NOT the old
+// inline `draw_reference_frame` gradient). The window shows the shared tiny
+// scene (an amber rect on a plain background); moving the cursor translates the
+// rect via the `set_modifier` channel; resize + Esc-to-quit exercise the rest of
+// the host surface.
 //
-// This example must COMPILE (proves native Metal links); it is NOT meant to be
-// run headlessly (it opens an interactive window + blocks an event loop).
+// This is the exact `FrameTarget` (LayerTarget) the Tauri shell reuses in Phase
+// 3. Build proves native Metal links; the interactive run is the visual gate.
 #![allow(deprecated)]
 
 #[cfg(not(target_os = "macos"))]
@@ -19,29 +22,53 @@ fn main() {
 #[cfg(all(target_os = "macos", feature = "metal"))]
 fn main() {
     use objc2::rc::autoreleasepool;
-    use objc2_core_foundation::CGSize;
 
     use winit::{
         application::ApplicationHandler,
-        event::WindowEvent,
+        event::{ElementState, KeyEvent, WindowEvent},
         event_loop::{ActiveEventLoop, EventLoop},
+        keyboard::{Key, NamedKey},
         window::WindowId,
     };
 
-    use skia_safe::scalar;
+    use render_core::native_api::RenderHost;
 
     let event_loop = EventLoop::new().expect("Failed to create event loop");
 
     struct Application {
-        context: Option<window::Context>,
+        // The window must outlive the host (dropping it tears down the surface).
+        window: Option<winit::window::Window>,
+        host: Option<RenderHost>,
+        /// The tiny-scene rect id — the `set_modifier` target for cursor-follow.
+        rect_id: u32,
+        /// Device-pixel ratio (viewport dpr); world = device / dpr at scale 1.
+        dpr: f32,
     }
 
-    let mut application = Application { context: None };
+    let mut application = Application {
+        window: None,
+        host: None,
+        rect_id: 0,
+        dpr: 1.0,
+    };
+
+    impl Application {
+        /// Stop + join the render thread (idempotent). Called on close / Esc.
+        fn stop(&mut self) {
+            if let Some(host) = self.host.as_mut() {
+                host.shutdown();
+            }
+        }
+    }
 
     impl ApplicationHandler for Application {
         fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-            assert!(self.context.is_none());
-            self.context = Some(window::Context::new(event_loop))
+            assert!(self.window.is_none());
+            let (window, host, rect_id, dpr) = window::spawn(event_loop);
+            self.window = Some(window);
+            self.host = Some(host);
+            self.rect_id = rect_id;
+            self.dpr = dpr;
         }
 
         fn window_event(
@@ -50,41 +77,46 @@ fn main() {
             _window_id: WindowId,
             event: WindowEvent,
         ) {
-            let context = &mut self.context.as_mut().unwrap();
             match event {
-                WindowEvent::CloseRequested => event_loop.exit(),
-                WindowEvent::Resized(size) => {
-                    context
-                        .metal_layer
-                        .setDrawableSize(CGSize::new(size.width as f64, size.height as f64));
-                    context.window.request_redraw()
+                WindowEvent::CloseRequested => {
+                    self.stop();
+                    event_loop.exit();
                 }
-                WindowEvent::RedrawRequested => {
-                    if let Some(drawable) = context.metal_layer.nextDrawable() {
-                        let (drawable_width, drawable_height) = {
-                            let size = context.metal_layer.drawableSize();
-                            (size.width as scalar, size.height as scalar)
-                        };
-
-                        let mut surface = render_core::platform::metal::wrap_drawable(
-                            &mut context.skia,
-                            &drawable,
-                            drawable_width as i32,
-                            drawable_height as i32,
-                        )
-                        .unwrap();
-
-                        // Draw at the LIVE drawable size so content tracks
-                        // resizes + retina backing-scale changes.
-                        window::draw(surface.canvas(), drawable_width, drawable_height);
-
-                        context.skia.flush_and_submit();
-                        drop(surface);
-
-                        render_core::platform::metal::present_drawable(
-                            &context.command_queue,
-                            drawable,
-                        );
+                WindowEvent::KeyboardInput {
+                    event:
+                        KeyEvent {
+                            logical_key: Key::Named(NamedKey::Escape),
+                            state: ElementState::Pressed,
+                            ..
+                        },
+                    ..
+                } => {
+                    self.stop();
+                    event_loop.exit();
+                }
+                WindowEvent::Resized(size) => {
+                    let (w, h) = (size.width as i32, size.height as i32);
+                    if let Some(host) = self.host.as_ref() {
+                        // The render thread's `resize` closure owns `setDrawableSize`
+                        // (kept in lockstep with the screen surface — see LayerTarget),
+                        // so the main thread only forwards the new size + viewport.
+                        let _ = host.resize_surface(w, h);
+                        let _ = host.set_viewport(0.0, 0.0, 1.0, w as f32, h as f32, self.dpr);
+                    }
+                }
+                WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                    self.dpr = scale_factor as f32;
+                }
+                WindowEvent::CursorMoved { position, .. } => {
+                    // `position` is physical (device) px; world = device / dpr at
+                    // scale 1. Center the 80×60 rect (base origin 10,10) on the
+                    // cursor via a translation modifier — the visual modifier proof.
+                    if let Some(host) = self.host.as_ref() {
+                        let wx = position.x as f32 / self.dpr;
+                        let wy = position.y as f32 / self.dpr;
+                        let tx = wx - 10.0 - 40.0;
+                        let ty = wy - 10.0 - 30.0;
+                        let _ = host.set_modifier(self.rect_id, tx, ty);
                     }
                 }
                 _ => (),
@@ -96,19 +128,22 @@ fn main() {
     // https://github.com/rust-windowing/winit/issues/3668
     autoreleasepool(|_| {
         event_loop.run_app(&mut application).expect("run() failed");
-    })
+    });
 }
 
 #[cfg(all(target_os = "macos", feature = "metal"))]
 mod window {
-    use objc2::{rc::Retained, runtime::ProtocolObject};
+    use objc2::runtime::ProtocolObject;
+    use objc2_app_kit::NSView;
     use objc2_core_foundation::CGSize;
-    use objc2_metal::MTLCommandQueue;
+    use objc2_metal::{MTLCommandQueue, MTLPixelFormat};
     use objc2_quartz_core::CAMetalLayer;
 
-    use objc2_app_kit::NSView;
+    use render_core::native_api::{BuiltTarget, HostConfig, RenderHost, ResizeFn};
+    use render_core::platform::metal::{make_context, offscreen_surface, LayerTarget, SendLayer};
+    use render_core::render::Viewport;
+    use render_core::testing::tiny_scene_delta_v2;
 
-    use skia_safe::{gpu::DirectContext, Canvas};
     use winit::{
         dpi::{LogicalSize, Size},
         event_loop::ActiveEventLoop,
@@ -116,64 +151,112 @@ mod window {
         window::{Window, WindowAttributes},
     };
 
-    pub struct Context {
-        pub window: Window,
-        pub metal_layer: Retained<CAMetalLayer>,
-        pub command_queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
-        pub skia: DirectContext,
-    }
+    /// Build the window + CAMetalLayer (main thread), spawn the `RenderHost` whose
+    /// builder wires a `LayerTarget` over that layer (render thread), then seed the
+    /// tiny scene. Returns `(window, host, rect_id, dpr)`.
+    pub fn spawn(event_loop: &ActiveEventLoop) -> (Window, RenderHost, u32, f32) {
+        let logical = LogicalSize::new(800, 600);
+        let mut attrs = WindowAttributes::default();
+        attrs.inner_size = Some(Size::new(logical));
+        attrs.title = "render-core · RenderHost (Metal)".to_string();
 
-    impl Context {
-        pub fn new(event_loop: &ActiveEventLoop) -> Self {
-            let size = LogicalSize::new(800, 600);
-            let mut window_attributes = WindowAttributes::default();
-            window_attributes.inner_size = Some(Size::new(size));
-            window_attributes.title = "Skia Metal Winit Example".to_string();
+        let window = event_loop
+            .create_window(attrs)
+            .expect("Failed to create Window");
 
-            let window = event_loop
-                .create_window(window_attributes)
-                .expect("Failed to create Window");
+        // Device (physical) pixels + dpr — the viewport works in device px, so the
+        // drawable, the screen surface, and the viewport all use these.
+        let dpr = window.scale_factor() as f32;
+        let phys = window.inner_size();
+        let dev_w = phys.width as i32;
+        let dev_h = phys.height as i32;
 
-            // Single Metal creation path: device + queue + Skia context.
-            let metal = render_core::platform::metal::make_context().expect("no device found");
+        // Create + attach the CAMetalLayer on the MAIN thread (NSView is
+        // main-thread-owned). Its device is set later ON THE RENDER THREAD so the
+        // layer, the Skia context, and the present queue all share one MTLDevice.
+        let layer = {
+            let layer = CAMetalLayer::new();
+            layer.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
+            layer.setPresentsWithTransaction(false);
+            // Lets Skia's blend modes work (framebuffer is not write-only).
+            layer.setFramebufferOnly(false);
+            layer.setDrawableSize(CGSize::new(dev_w as f64, dev_h as f64));
 
-            let metal_layer = {
-                let layer = CAMetalLayer::new();
-                layer.setDevice(Some(&metal.device));
-                layer.setPixelFormat(objc2_metal::MTLPixelFormat::BGRA8Unorm);
-                layer.setPresentsWithTransaction(false);
-                // Disabling this option allows Skia's Blend Mode to work.
-                // More about: https://developer.apple.com/documentation/quartzcore/cametallayer/1478168-framebufferonly
-                layer.setFramebufferOnly(false);
-                layer.setDrawableSize(CGSize::new(size.width as f64, size.height as f64));
-
-                let view_ptr = match window.window_handle().unwrap().as_raw() {
-                    raw_window_handle::RawWindowHandle::AppKit(appkit) => {
-                        appkit.ns_view.as_ptr() as *mut NSView
-                    }
-                    _ => panic!("Wrong window handle type"),
-                };
-                let view = unsafe { view_ptr.as_ref().unwrap() };
-
-                view.setWantsLayer(true);
-                view.setLayer(Some(&layer.clone().into_super()));
-
-                layer
+            let view_ptr = match window.window_handle().unwrap().as_raw() {
+                raw_window_handle::RawWindowHandle::AppKit(appkit) => {
+                    appkit.ns_view.as_ptr() as *mut NSView
+                }
+                _ => panic!("Wrong window handle type"),
             };
+            let view = unsafe { view_ptr.as_ref().unwrap() };
+            view.setWantsLayer(true);
+            view.setLayer(Some(&layer.clone().into_super()));
+            layer
+        };
 
-            Self {
-                window,
-                metal_layer,
-                command_queue: metal.queue,
-                skia: metal.skia,
-            }
-        }
-    }
+        // The layer crosses to the render thread as a `SendLayer` (only the render
+        // thread draws it after spawn — see the SendLayer safety doc).
+        let send_layer = SendLayer(layer);
 
-    /// Renders the shared reference frame (gradient + 3 rects) at the given
-    /// drawable size — the SAME routine the golden_metal offscreen test bakes,
-    /// so the example and the golden can't drift apart.
-    pub fn draw(canvas: &Canvas, w: f32, h: f32) {
-        render_core::testing::draw_reference_frame(canvas, w, h);
+        let host = RenderHost::spawn(
+            move || {
+                // Capture the WHOLE `SendLayer` (Send), not its `.0` field: Rust
+                // 2021 disjoint closure capture would otherwise grab the !Send
+                // `Retained<CAMetalLayer>` directly and defeat the Send wrapper.
+                let send_layer = send_layer;
+                // Build the GPU context ON the render thread (DirectContext !Send).
+                let metal = make_context()?;
+                let layer = send_layer.0;
+                // Unify devices: the layer draws with the SAME device Skia renders
+                // with (and the queue presents on).
+                layer.setDevice(Some(&metal.device));
+                let mut skia = metal.skia;
+
+                // Initial screen = a device-size offscreen placeholder; the first
+                // `begin_frame` swaps a real drawable in over it.
+                let screen = offscreen_surface(&mut skia, dev_w, dev_h)?;
+
+                // The `resize` closure runs ON the render thread inside
+                // `resize_screen`, so it owns `setDrawableSize` — keeping the CA
+                // drawable size in lockstep with the rebuilt screen surface (no
+                // cross-thread size race; the main thread never touches it).
+                let resize_layer: objc2::rc::Retained<CAMetalLayer> = layer.clone();
+                let resize: ResizeFn = Box::new(move |ctx, w, h| {
+                    resize_layer.setDrawableSize(CGSize::new(w as f64, h as f64));
+                    offscreen_surface(ctx, w, h)
+                });
+
+                let queue: objc2::rc::Retained<ProtocolObject<dyn MTLCommandQueue>> = metal.queue;
+                let target = Box::new(LayerTarget::new(SendLayer(layer), queue));
+
+                Some(BuiltTarget {
+                    ctx: skia,
+                    screen,
+                    target,
+                    resize,
+                })
+            },
+            HostConfig {
+                viewport: Viewport {
+                    scale: 1.0,
+                    dpr,
+                    surface_w: dev_w as f32,
+                    surface_h: dev_h as f32,
+                    ..Default::default()
+                },
+                budget: None,
+                frame_budget_ms: 16.0,
+            },
+        )
+        .expect("spawn render host (needs a Metal GPU + GUI session)");
+
+        // Seed the scene: a plain dark background + the shared tiny amber rect,
+        // then a viewport push to trigger the first render.
+        let (delta, rect_id) = tiny_scene_delta_v2();
+        let _ = host.set_background(0x1F2430, 0x2A2F3A, 1 /* plain */);
+        let _ = host.apply_deltas(delta);
+        let _ = host.set_viewport(0.0, 0.0, 1.0, dev_w as f32, dev_h as f32, dpr);
+
+        (window, host, rect_id, dpr)
     }
 }
