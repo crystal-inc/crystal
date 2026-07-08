@@ -1,0 +1,173 @@
+//! The render-thread message enum — a 1:1 mirror of the wasm export surface
+//! (`wasm_api.rs`). Every export that mutates or queries `RenderState` gets one
+//! variant. Value-returning exports carry a `Reply<T>` one-shot channel; the
+//! host method blocks on it (request-reply). Fire-and-forget exports carry no
+//! reply (the host method returns as soon as the message is queued).
+//!
+//! Exports WITHOUT a twin here (by design):
+//!   * `init_gl` / `reinit_gl` — construction lives in the builder + the spawn
+//!     path, not a runtime message.
+//!   * `render` — the loop OWNS rendering (render-on-demand); TS never calls it.
+//!   * the `*_len` companions (`selection_rects_len`, …) — the reply `Vec<u8>`
+//!     already carries its own length, so no separate length message is needed.
+
+use std::sync::mpsc::SyncSender;
+
+/// A one-shot reply channel for a request-reply export. Built with
+/// `mpsc::sync_channel(1)` per call; the handler sends exactly one value.
+pub(crate) type Reply<T> = SyncSender<T>;
+
+/// One variant per wasm export (see the module doc for the exclusions).
+pub(crate) enum Msg {
+    // ── mutations (fire-and-forget) ──────────────────────────────────────────
+    RegisterAsset {
+        id: u32,
+        bytes: Vec<u8>,
+    },
+    RegisterAssetRgba {
+        id: u32,
+        rgba: Vec<u8>,
+        width: u32,
+        height: u32,
+    },
+    UnregisterAsset {
+        id: u32,
+    },
+    RegisterFont {
+        id: u32,
+        bytes: Vec<u8>,
+        weight: u32,
+        style: u8,
+        flags: u8,
+    },
+    SetViewport {
+        x: f32,
+        y: f32,
+        scale: f32,
+        width: f32,
+        height: f32,
+        dpr: f32,
+    },
+    SetFastMode {
+        on: bool,
+    },
+    ClearFastMode,
+    SetDebugTiles {
+        on: bool,
+    },
+    SetPhantomCheck {
+        on: bool,
+    },
+    SetBackground {
+        bg_color: u32,
+        dot_color: u32,
+        pattern: u32,
+    },
+    SetChrome {
+        buf: Vec<u8>,
+    },
+    SetModifier {
+        id: u32,
+        tx: f32,
+        ty: f32,
+    },
+    SetModifierBox {
+        id: u32,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        rotation: f32,
+    },
+    SetModifierCorner {
+        id: u32,
+        radii: [f32; 4],
+    },
+    CleanModifiers,
+
+    // ── mutations that return a status code (request-reply) ──────────────────
+    ApplyDeltas {
+        buf: Vec<u8>,
+        reply: Reply<i32>,
+    },
+    ResizeSurface {
+        width: i32,
+        height: i32,
+        reply: Reply<i32>,
+    },
+
+    // ── read-backs (request-reply) ───────────────────────────────────────────
+    SavedLayerCount {
+        reply: Reply<u32>,
+    },
+    ReadFrameMetrics {
+        reply: Reply<Vec<u8>>, // 308 bytes
+    },
+    CaretRectFor {
+        id: u32,
+        pm_pos: u32,
+        reply: Reply<[f32; 3]>,
+    },
+    SelectionRectsFor {
+        id: u32,
+        from: u32,
+        to: u32,
+        reply: Reply<Vec<u8>>,
+    },
+    PmPosAtPoint {
+        id: u32,
+        x: f32,
+        y: f32,
+        reply: Reply<u32>,
+    },
+    TextLayoutSnapshot {
+        id: u32,
+        reply: Reply<Vec<u8>>,
+    },
+    TextExtents {
+        id: u32,
+        reply: Reply<[f32; 2]>,
+    },
+    SamplePixels {
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        reply: Reply<Vec<u8>>,
+    },
+    MeasureLabel {
+        text: String,
+        font_size: f32,
+        reply: Reply<f32>,
+    },
+
+    // ── lifecycle ────────────────────────────────────────────────────────────
+    Shutdown,
+}
+
+impl Msg {
+    /// A read-back reads state that a pending render would change (the screen
+    /// surface for `SamplePixels`; the per-node text-layout cache the `render()`
+    /// pre-pass fills for the text queries; the LAST frame's counters for
+    /// `SavedLayerCount` / `ReadFrameMetrics`). The loop renders-until-`Full`
+    /// BEFORE answering these when the state is dirty — that is what makes the
+    /// integration tests deterministic without a `wait_idle` API.
+    ///
+    /// `ApplyDeltas` / `ResizeSurface` are NOT read-backs: they mutate and reply
+    /// with a status code IMMEDIATELY (before the render pass), matching the wasm
+    /// contract where the caller gets the code synchronously.
+    pub(crate) fn is_readback(&self) -> bool {
+        matches!(
+            self,
+            Msg::SavedLayerCount { .. }
+                | Msg::ReadFrameMetrics { .. }
+                | Msg::CaretRectFor { .. }
+                | Msg::SelectionRectsFor { .. }
+                | Msg::PmPosAtPoint { .. }
+                | Msg::TextLayoutSnapshot { .. }
+                | Msg::TextExtents { .. }
+                | Msg::SamplePixels { .. }
+                | Msg::MeasureLabel { .. }
+        )
+    }
+}

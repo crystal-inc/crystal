@@ -8,6 +8,7 @@ use render_core::delta::generated_layout_v2::{
     KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
     OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, UPSERT_CORE_SIZE,
 };
+use render_core::native_api::{BuiltTarget, HostConfig, OffscreenTarget, RenderHost};
 use render_core::platform::metal;
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
 
@@ -15,13 +16,14 @@ const SIZE: i32 = 256;
 
 /// Mirror how `golden_metal`'s `render_state_native` module builds its Viewport
 /// (copied, not invented — the crate's `Viewport` fields are `surface_w` /
-/// `surface_h`, not `width` / `height`).
-fn viewport() -> Viewport {
+/// `surface_h`, not `width` / `height`). Parameterized `(w, h)` so the host
+/// lifecycle tests can request their own surface size.
+fn viewport(w: f32, h: f32) -> Viewport {
     Viewport {
         scale: 1.0,
         dpr: 1.0,
-        surface_w: SIZE as f32,
-        surface_h: SIZE as f32,
+        surface_w: w,
+        surface_h: h,
         ..Viewport::default()
     }
 }
@@ -80,7 +82,7 @@ fn swap_screen_keeps_composition() {
     // owns one reference while we keep one to mint a fresh surface on the SAME GPU
     // context (surfaces are context-bound — a swap target must share the context).
     let mut ctx = ctx;
-    let mut state = RenderState::new(ctx.clone(), screen, viewport());
+    let mut state = RenderState::new(ctx.clone(), screen, viewport(SIZE as f32, SIZE as f32));
 
     // A background color makes the sampled pixel provably non-zero, so the
     // before/after equality actually witnesses a recompose (a fresh un-painted
@@ -105,4 +107,65 @@ fn swap_screen_keeps_composition() {
     let after = state.sample_pixels(128, 128, 1, 1);
 
     assert_eq!(before, after, "fresh screen must recompose identically");
+}
+
+// ──────────────────── TASK 6: RenderHost lifecycle ──────────────────────────
+//
+// The native driver: a render thread owning `RenderState` behind an
+// export-mirroring channel. Each test skips gracefully when no Metal device is
+// available (offscreen probe first), so headless CI stays green.
+
+/// Build a live host over a 256² offscreen Metal surface, or `None` on a headless
+/// box. The builder closure runs ON the render thread (DirectContext/Surface are
+/// !Send) and hands back everything the loop needs.
+fn spawn_offscreen_host() -> Option<RenderHost> {
+    // Metal availability probe: if we can't even mint an offscreen pair here, the
+    // builder would return `None` on the thread and spawn would fail — skip.
+    metal::offscreen_pair(64, 64)?;
+    RenderHost::spawn(
+        || {
+            let (ctx, screen) = metal::offscreen_pair(SIZE, SIZE)?;
+            Some(BuiltTarget {
+                ctx,
+                screen,
+                target: Box::new(OffscreenTarget),
+                resize: Box::new(metal::offscreen_surface),
+            })
+        },
+        HostConfig {
+            viewport: viewport(SIZE as f32, SIZE as f32),
+            budget: None,
+            frame_budget_ms: 16.0,
+        },
+    )
+    .ok()
+}
+
+#[test]
+fn host_spawns_renders_and_shuts_down() {
+    let Some(mut host) = spawn_offscreen_host() else {
+        eprintln!("host_spawns_renders_and_shuts_down: no Metal device; skipping");
+        return;
+    };
+    assert!(host.is_alive());
+    assert_eq!(host.apply_deltas(tiny_scene_delta()).unwrap(), 0);
+    let px = host.sample_pixels(128, 128, 1, 1).unwrap();
+    assert_eq!(px.len(), 4);
+    host.shutdown(); // must join without hanging
+    assert!(!host.is_alive());
+}
+
+#[test]
+fn spawn_failure_reports_error() {
+    // A builder that always yields `None` (no target) must surface a spawn error,
+    // NOT a live host — this path is independent of Metal availability.
+    let err = RenderHost::spawn(
+        || None,
+        HostConfig {
+            viewport: viewport(64.0, 64.0),
+            budget: None,
+            frame_budget_ms: 16.0,
+        },
+    );
+    assert!(err.is_err());
 }
