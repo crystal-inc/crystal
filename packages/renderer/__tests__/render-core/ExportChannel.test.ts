@@ -1,0 +1,114 @@
+import { describe, it, expect } from 'vitest';
+import {
+  createRenderCoreExportChannel,
+  createStubExportChannel,
+  EXPORT_FORMAT_CODE,
+  DEFAULT_JPEG_QUALITY,
+  type RenderCoreExportExports,
+} from '../../src/render-core/ExportChannel';
+
+/**
+ * Mock the `_export_node` exports + a heap. The mock writes a known byte sequence
+ * at a fixed pointer and reports its length, mirroring the wasm static-buffer
+ * convention; `exportNode` must read exactly those bytes off the heap. This is the
+ * load-bearing test: it pins the TS binding to the Rust byte contract (the same
+ * shape as `readback.test.ts`'s `samplePixel` mock).
+ */
+function mockModule(payload: number[]): {
+  mod: RenderCoreExportExports;
+  calls: { id: number; scale: number; format: number; quality: number }[];
+} {
+  const PTR = 128;
+  const heap = new Uint8Array(1024);
+  heap.set(payload, PTR);
+  const calls: { id: number; scale: number; format: number; quality: number }[] = [];
+  const mod: RenderCoreExportExports = {
+    _export_node: (id, scale, format, quality) => {
+      calls.push({ id, scale, format, quality });
+      return PTR;
+    },
+    _export_node_len: () => payload.length,
+    HEAPU8: heap,
+  };
+  return { mod, calls };
+}
+
+// A minimal, valid-looking PNG magic + a few bytes — the channel is format-opaque
+// (the bytes are whatever Rust encoded), so any distinctive sequence pins the copy.
+const FAKE_PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02, 0x03];
+const FAKE_JPG = [0xff, 0xd8, 0xff, 0xe0, 0xaa, 0xbb];
+
+describe('createRenderCoreExportChannel', () => {
+  it('copies the exact encoded bytes off the heap (PNG)', () => {
+    const { mod, calls } = mockModule(FAKE_PNG);
+    const channel = createRenderCoreExportChannel(mod, () => 7);
+
+    const bytes = channel.exportNode('node-a', { scale: 2, format: 'png' });
+
+    expect(bytes).not.toBeNull();
+    expect(Array.from(bytes!)).toEqual(FAKE_PNG);
+    // A fresh copy, not a view onto the (detachable) heap.
+    expect(bytes!.byteLength).toBe(FAKE_PNG.length);
+    // Interned id + scale + the PNG format code + default quality crossed correctly.
+    expect(calls).toEqual([
+      { id: 7, scale: 2, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
+    ]);
+  });
+
+  it('maps the jpg format code and passes an explicit quality', () => {
+    const { mod, calls } = mockModule(FAKE_JPG);
+    const channel = createRenderCoreExportChannel(mod, () => 3);
+
+    const bytes = channel.exportNode('node-b', { scale: 1, format: 'jpg', quality: 80 });
+
+    expect(Array.from(bytes!)).toEqual(FAKE_JPG);
+    expect(calls[0]).toEqual({ id: 3, scale: 1, format: EXPORT_FORMAT_CODE.jpg, quality: 80 });
+  });
+
+  it('rounds a fractional quality to an integer for the u32 FFI', () => {
+    const { mod, calls } = mockModule(FAKE_JPG);
+    const channel = createRenderCoreExportChannel(mod, () => 1);
+    channel.exportNode('n', { scale: 1, format: 'jpg', quality: 82.7 });
+    expect(calls[0]!.quality).toBe(83);
+  });
+
+  it('returns null for an unknown / retired id without calling wasm', () => {
+    const { mod, calls } = mockModule(FAKE_PNG);
+    const channel = createRenderCoreExportChannel(mod, () => undefined);
+    expect(channel.exportNode('gone', { scale: 2, format: 'png' })).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it('returns null for a non-positive scale without calling wasm', () => {
+    const { mod, calls } = mockModule(FAKE_PNG);
+    const channel = createRenderCoreExportChannel(mod, () => 7);
+    expect(channel.exportNode('n', { scale: 0, format: 'png' })).toBeNull();
+    expect(channel.exportNode('n', { scale: -1, format: 'png' })).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it('returns null when render-core produced an empty buffer (never-silent)', () => {
+    // len 0 → "no export" (unknown id / over-cap / alloc failure on the Rust side).
+    const { mod } = mockModule([]);
+    const channel = createRenderCoreExportChannel(mod, () => 5);
+    expect(channel.exportNode('n', { scale: 2, format: 'png' })).toBeNull();
+  });
+
+  it('returns null when the pointer is 0', () => {
+    const heap = new Uint8Array(64);
+    const mod: RenderCoreExportExports = {
+      _export_node: () => 0,
+      _export_node_len: () => 4,
+      HEAPU8: heap,
+    };
+    const channel = createRenderCoreExportChannel(mod, () => 9);
+    expect(channel.exportNode('n', { scale: 1, format: 'png' })).toBeNull();
+  });
+});
+
+describe('createStubExportChannel', () => {
+  it('always returns null (export unavailable)', () => {
+    const channel = createStubExportChannel();
+    expect(channel.exportNode('any', { scale: 2, format: 'png' })).toBeNull();
+  });
+});

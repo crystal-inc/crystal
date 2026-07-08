@@ -215,3 +215,72 @@ pub fn snapshot_variant(
     let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
     paint_subtree(canvas, &pass, variant_id, &base, 1.0, 0);
 }
+
+/// Render node `id`'s subtree into `canvas` for an OFFSCREEN EXPORT (X2 — PNG/JPG
+/// bake). CTX-AGNOSTIC exactly like `snapshot_variant`: the caller owns the surface
+/// (a GPU offscreen target in `wasm_api`, a raster surface in tests), so this never
+/// touches the GPU context. It reuses the SAME `paint_subtree` walk — the one hot
+/// paint core — so every fill/stroke/effect/clip/image renders identically to the
+/// on-screen canvas.
+///
+/// Differs from `snapshot_variant` in exactly what an export needs over a snapshot:
+///   * the caller supplies the full world→surface `base` matrix (`S(scale) ·
+///     T(-origin) · parent_world` — see `engine::export`), so the node lands at its
+///     WORLD placement clipped to `origin`-relative export pixels, ancestor
+///     transforms included;
+///   * the LIVE `instances` + `text_layout` providers are passed IN (a snapshot
+///     defers both), so an exported subtree's component instances and text paint
+///     rather than dropping out;
+///   * `clear` is caller-chosen — TRANSPARENT for PNG, WHITE for JPEG (JPEG has no
+///     alpha; flattening onto white matches the Figma/Penpot JPG convention).
+///
+/// `factor` is the export device factor (= `scale`): it drives the pass's per-shape
+/// sub-pixel / gradient-perceptibility decisions so they stay scale-correct at the
+/// chosen export resolution. Full fidelity throughout — no LOD, no fast-mode, no
+/// tile prune (the whole subtree is wanted).
+#[allow(clippy::too_many_arguments)]
+pub fn paint_export_subtree(
+    canvas: &Canvas,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
+    id: u32,
+    base: &Matrix,
+    factor: f32,
+    clear: Color,
+) {
+    canvas.clear(clear);
+    let pass = PaintPass {
+        pool,
+        modifiers,
+        // The whole subtree is wanted — no tile cell to cull against.
+        tile_world: Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX),
+        factor,
+        // One surface, no tile boundary to seam a blur at — never cap σ.
+        blur_sigma_cap: f32::INFINITY,
+        // An export is a crisp, full-fidelity result: shadows on, no LOD skips.
+        show_shadows: true,
+        screen_scale: factor,
+        images,
+        // LIVE instance snapshots (unlike a variant snapshot, which defers nested
+        // instances) — an exported subtree's component instances paint.
+        instances,
+        // Whole subtree — no tile prune.
+        relevant: None,
+        fonts,
+        // LIVE laid-out text (unlike a variant snapshot, which defers text) — an
+        // exported subtree's text paints from the warm layout cache.
+        text_layout,
+        // Full path detail — 0.0 is the identity threshold (no geometry LOD).
+        path_simplify_area: 0.0,
+        // Always full fidelity — an export is the crisp result, never the fast path.
+        fast_mode: false,
+        // No instance-override lens at the export root (the walk enters one itself
+        // inside any nested instance's subtree).
+        overrides: None,
+    };
+    paint_subtree(canvas, &pass, id, base, 1.0, 0);
+}
