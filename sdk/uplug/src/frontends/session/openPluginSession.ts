@@ -52,6 +52,7 @@ export async function openPluginSession(
     notify: backend.notify,
     viewport: backend.viewport,
     image: backend.image,
+    export: backend.export,
     closeSession: close,
   };
 
@@ -74,12 +75,14 @@ function buildAndRunMain(
 ): Promise<unknown> {
   switch (host) {
     case 'figma': {
-      const runner = createSessionActionRunner<FigmaLike>(backend, figmaFacade);
+      // Thread the export capability onto every per-action FacadeContext, so each
+      // node proxy the action builds carries `node.exportAsync` (→ runtime.export).
+      const runner = createSessionActionRunner<FigmaLike>(backend, (ctx) => figmaFacade({ ...ctx, export: runtime.export }));
       const global = figmaSessionFacade(runtime, runner);
       return runner.run('plugin: run', () => pluginModule.main(global));
     }
     case 'penpot': {
-      const runner = createSessionActionRunner<PenpotLike>(backend, penpotFacade);
+      const runner = createSessionActionRunner<PenpotLike>(backend, (ctx) => penpotFacade({ ...ctx, export: runtime.export }));
       const global = penpotSessionFacade(runtime, runner);
       return runner.run('plugin: run', () => pluginModule.main(global));
     }

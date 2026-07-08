@@ -2,6 +2,7 @@ import { createRecorder, type Tx } from '../universal/recorder';
 import type { NodeId, NodeSnapshot, Operation } from '../../ir/operation';
 import type { RichNodeSnapshot } from '../../ir/read';
 import type { EventsHub } from '../runtime/events';
+import type { PluginExport } from '../session/types';
 
 /**
  * The narrow slice of a host backend a facade run needs: read the current
@@ -57,6 +58,13 @@ export interface FacadeContext {
    * strict proxy and throw `Unimplemented` (a one-shot run has no event source).
    */
   events?: EventsHub;
+  /**
+   * Present only on a long-lived SESSION run — the host-injected EXPORT capability
+   * the façade threads onto every node proxy (`node.exportAsync` / `shape.export`).
+   * Absent on the one-shot sync path, so a node's `exportAsync` falls through to the
+   * strict proxy and throws `Unimplemented` (a one-shot run has no export bridge).
+   */
+  export?: PluginExport;
 }
 
 const isThenable = (v: unknown): v is Promise<unknown> =>

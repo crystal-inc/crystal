@@ -3,12 +3,14 @@ import { createViewport } from '../../../src/frontends/runtime/viewport';
 import { createImage } from '../../../src/frontends/runtime/image';
 import { createClientStorage } from '../../../src/frontends/runtime/clientStorage';
 import { createFonts } from '../../../src/frontends/runtime/fonts';
+import { createExport } from '../../../src/frontends/runtime/export';
 import {
   makeFakeNotifyPort,
   makeFakeViewportPort,
   makeFakeImageRegistryPort,
   makeFakeKVPort,
   makeFakeFontPort,
+  makeFakeExportPort,
 } from '../runtime/_fakeSideChannels';
 import type { EventsHub } from '../../../src/frontends/runtime/events';
 import type { PluginRuntime, PluginUI } from '../../../src/frontends/session/types';
@@ -29,6 +31,7 @@ export function makeSideChannelRuntime() {
     image: makeFakeImageRegistryPort(),
     kv: makeFakeKVPort(),
     fonts: makeFakeFontPort([{ family: 'Inter', styles: ['Regular', 'Bold'] }]),
+    export: makeFakeExportPort(),
   };
   const events: EventsHub = { on() {}, off() {}, dispose() {} };
   const ui: PluginUI = {
@@ -46,6 +49,7 @@ export function makeSideChannelRuntime() {
     viewport: createViewport(ports.viewport),
     image: createImage(ports.image),
     fonts: createFonts(ports.fonts),
+    export: createExport(ports.export),
     closeSession: () => {},
   };
   return { runtime, ports };
