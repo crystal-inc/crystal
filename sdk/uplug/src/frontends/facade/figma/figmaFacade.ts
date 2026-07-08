@@ -370,7 +370,8 @@ export interface FigmaSessionLike {
   readonly clientStorage: PluginClientStorage;
   notify(message: string, opts?: NotifyOptions): NotifyHandle;
   readonly viewport: PluginViewport;
-  createImage(bytes: Uint8Array): PluginImageHandle;
+  /** ASYNC — the glaze doc image registry hashes/writes asynchronously (figma's is sync). */
+  createImage(bytes: Uint8Array): Promise<PluginImageHandle>;
   getImageByHash(hash: string): PluginImageHandle | null;
   loadFontAsync(font: PluginFontName): Promise<void>;
   listAvailableFontsAsync(): Promise<PluginFontName[]>;

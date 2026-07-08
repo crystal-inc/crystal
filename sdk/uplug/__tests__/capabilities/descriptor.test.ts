@@ -63,6 +63,41 @@ describe('capability descriptor SSOT', () => {
     expect(d?.op).toBeNull();
   });
 
+  it('runtime side-channels (R5) report honest per-host stances', () => {
+    // notify: figma full (msg+timeout+error+button+cancel); penpot has no notify →
+    // degrade to a buttonless glaze toast; glaze backs it.
+    expect(supportFor('runtime.notify', 'figma')).toBe('map');
+    expect(supportFor('runtime.notify', 'penpot')).toBe('degrade');
+    expect(supportFor('runtime.notify', 'glaze')).toBe('map');
+
+    // viewport: center/zoom/scrollAndZoomIntoView map on all three (→ focusBounds).
+    for (const h of HOST_IDS) expect(supportFor('runtime.viewport', h)).toBe('map');
+
+    // image: figma createImage/getImageByHash map; penpot uploadMediaData is a
+    // DIFFERENT shape (async, name+mimeType, ImageData.id) → degrade.
+    expect(supportFor('runtime.image', 'figma')).toBe('map');
+    expect(supportFor('runtime.image', 'penpot')).toBe('degrade');
+    expect(supportFor('runtime.image', 'glaze')).toBe('map');
+
+    // clientStorage: figma maps; penpot has NONE → UNAVAILABLE (never constructed).
+    expect(supportFor('runtime.clientStorage', 'figma')).toBe('map');
+    expect(supportFor('runtime.clientStorage', 'penpot')).toBe('unavailable');
+    expect(supportFor('runtime.clientStorage', 'glaze')).toBe('map');
+
+    // fonts: figma loadFontAsync/listAvailableFontsAsync map; penpot loads fonts
+    // implicitly + rich Font model → degrade (family listing only).
+    expect(supportFor('runtime.fonts', 'figma')).toBe('map');
+    expect(supportFor('runtime.fonts', 'penpot')).toBe('degrade');
+    expect(supportFor('runtime.fonts', 'glaze')).toBe('map');
+
+    // all R5 rows are extended (plugin-facing shapes diverge), no write op.
+    for (const method of ['runtime.notify', 'runtime.viewport', 'runtime.image', 'runtime.clientStorage', 'runtime.fonts']) {
+      const d = CAPABILITIES.find((c) => c.method === method);
+      expect(d?.tier).toBe('extended');
+      expect(d?.op).toBeNull();
+    }
+  });
+
   it('node.solidStroke reports adapter-accurate stances: native on glaze, deferred (→ Unavailable) on figma/penpot', () => {
     // The glaze adapter maps strokes natively (strokeToHost); figma + penpot
     // adapters assertStrokesEmpty and throw Unavailable on any non-empty stroke.
