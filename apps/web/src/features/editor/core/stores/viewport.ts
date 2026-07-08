@@ -30,9 +30,12 @@ export const useViewportStore = create<ViewportStore>((set, get) => ({
     // hover set on the last pointermove is stale: the outline would cling to a
     // node the cursor no longer covers. Clear it here, the single choke point
     // every pan/zoom routes through; the next pointermove recomputes hover.
-    // `setHovered` no-ops when already null, so a pan/zoom stream stays cheap.
+    // Only reach into the selection store when there's actually a hover to drop
+    // (mirrors SelectionHandler's guard) — so a pan/zoom STREAM does nothing after
+    // the first frame; the reads above are O(1) ref lookups, no allocation.
     if (next.x !== prev.x || next.y !== prev.y || next.scale !== prev.scale) {
-      useSelectionStore.getState().setHovered(null);
+      const selection = useSelectionStore.getState();
+      if (selection.hoveredId !== null) selection.setHovered(null);
     }
   },
   resetViewport: () => {
