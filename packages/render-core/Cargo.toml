@@ -24,7 +24,7 @@ default = []
 # is NOT published, so requesting metal alone 404s and falls back to a from-source
 # build needing ninja/gn). Pulling in textlayout makes the build script request a
 # published artifact (`…-gl-…-metal-pdf-textlayout`) → clean prebuilt download.
-metal = ["skia-safe/metal", "skia-safe/textlayout"]
+metal = ["skia-safe/metal", "skia-safe/textlayout", "dep:objc2", "dep:objc2-core-foundation", "dep:objc2-metal", "dep:objc2-quartz-core"]
 
 [[example]]
 name = "metal_window"
@@ -41,19 +41,23 @@ required-features = ["metal"]
 name = "golden_metal"
 required-features = ["metal"]
 
-# objc2-* are needed by both the metal_window example (window surface) and the
-# golden_metal test (offscreen surface): create a system-default Metal device +
-# command queue and pass their raw pointers to skia's gpu::mtl::BackendContext.
+# Apple-native Metal surface creation (src/platform/metal.rs). Optional —
+# activated by the `metal` feature; compiled for macOS and iOS targets.
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+objc2 = { version = "0.6.3", default-features = false, optional = true }
+objc2-core-foundation = { version = "0.3.2", default-features = false, optional = true }
+objc2-metal = { version = "0.3.2", default-features = false, optional = true, features = ["MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, optional = true, features = ["objc2-core-foundation", "objc2-metal", "CAMetalLayer"] }
+
+# objc2-app-kit + winit + raw-window-handle are needed ONLY by the metal_window
+# example (window surface: CAMetalLayer/NSView/winit). The device/queue/skia
+# creation moved to src/platform/metal.rs (real deps above); these stay
+# example-local dev-dependencies.
 # Versions/features mirror the upstream skia-safe metal-window example's
-# dev-dependencies (skia-safe-0.97.2/Cargo.toml), broadened with the Device/
-# Resource/Texture features the offscreen test uses.
+# dev-dependencies (skia-safe-0.97.2/Cargo.toml).
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 winit = "0.30.2"
 raw-window-handle = "0.6.0"
-objc2 = { version = "0.6.3", default-features = false }
-objc2-core-foundation = { version = "0.3.2", default-features = false }
-objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture"] }
-objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["objc2-core-foundation", "objc2-metal", "CAMetalLayer"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "NSView", "NSResponder"] }
 
 # figma_squircle is TEST-ONLY: the Rust port of the figma-squircle JS reference,
