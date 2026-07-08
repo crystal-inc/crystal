@@ -65,7 +65,8 @@ function inputs(over: Partial<Parameters<typeof collectContainerLabelsChrome>[0]
     selectedIds: new Set<string>(),
     hoveredId: null,
     theme: 'light' as const,
-    selectionColor: 0x0d99ff,
+    // Accent arrives packed 0xRRGGBBAA (the chrome-wire format getTheme now emits).
+    selectionColor: 0x0d99ffff,
     lodFlags: FULL_DETAIL,
     measure,
     ...over,
@@ -119,7 +120,7 @@ describe('collectContainerLabelsChrome', () => {
   it('colors a selected label with the selection accent', () => {
     const graph = makeGraph({ a: frame('a', 'F') });
     const labels = collectContainerLabelsChrome(
-      inputs({ graph, selectedIds: new Set(['a']), selectionColor: 0x0d99ff }),
+      inputs({ graph, selectedIds: new Set(['a']), selectionColor: 0x0d99ffff }),
     );
     expect(labels[0]!.color).toBe(((0x0d99ff << 8) | 0xff) >>> 0);
     expect(labels[0]!.selected).toBe(true);

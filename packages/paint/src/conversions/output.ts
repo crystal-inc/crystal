@@ -18,3 +18,23 @@ export function cssToPixi(raw: string): number {
   if (!parsed) return 0x000000;
   return (round255(parsed.r ?? 0) << 16) | (round255(parsed.g ?? 0) << 8) | round255(parsed.b ?? 0);
 }
+
+/**
+ * Parses any CSS color string into a packed `0xRRGGBBAA` straight-alpha integer.
+ * The 32-bit sibling of {@link cssToPixi}: it keeps the alpha channel instead of
+ * dropping it. This is the render-core chrome-wire color format — the Rust side
+ * unpacks R from the top byte and A from the bottom (`0xRRGGBBAA`). Alpha comes
+ * from the string (`rgba(…)` / `#RRGGBBAA`), defaulting to opaque; an
+ * unparseable string is opaque black.
+ */
+export function cssToRgba32(raw: string): number {
+  const parsed = rgb(parse(raw));
+  if (!parsed) return 0x000000ff;
+  return (
+    ((round255(parsed.r ?? 0) << 24) |
+      (round255(parsed.g ?? 0) << 16) |
+      (round255(parsed.b ?? 0) << 8) |
+      round255(parsed.alpha ?? 1)) >>>
+    0
+  );
+}

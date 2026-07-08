@@ -476,6 +476,22 @@ export class RenderCoreCanvasEngine {
       }
     }
 
+    // Container-label click-to-select: `SelectionHandler` resolves
+    // `getPlugin('containerLabels').hitTestLabel` to select a frame/section by
+    // clicking its NAME label. Under PixiJS that provider was the
+    // `ContainerLabelRenderer`; the fork paints labels from render-core, so the
+    // label-layout owner (`ChromeProducer`) answers the hit test. Registered as
+    // the same-named provider so the shared handler needs no engine-specific branch.
+    const labelHitProvider: EnginePlugin & {
+      hitTestLabel(x: number, y: number): string | null;
+    } = {
+      name: 'containerLabels',
+      init: () => {},
+      destroy: () => {},
+      hitTestLabel: (x, y) => this.chromeProducer?.hitTestLabel(x, y) ?? null,
+    };
+    this.plugins.set('containerLabels', labelHitProvider);
+
     // Pointer input → InteractionLayer, with pointer capture for off-canvas drag.
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointermove', this.onPointer);

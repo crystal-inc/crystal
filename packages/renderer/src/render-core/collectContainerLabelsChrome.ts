@@ -41,6 +41,7 @@ import {
   layoutContainerLabels,
   type ContainerLabelColors,
   type LabelMeasure,
+  type LaidOutContainerLabel,
 } from '../rendering/helpers/containerLabelLayout';
 import { degToRad, type FlatChromeLabel } from './encodeChrome';
 
@@ -52,7 +53,11 @@ export interface CollectContainerLabelsChromeInputs {
   selectedIds: Set<string>;
   hoveredId: string | null;
   theme: 'light' | 'dark';
-  /** The theme selection accent (PixiJS 24-bit fill) — applied to selected/hovered labels. */
+  /**
+   * The theme selection accent, 0xRRGGBBAA straight (the chrome-wire format).
+   * Labels apply their OWN alpha policy (opaque, or dimmed on hover), so only
+   * this accent's RGB is used — the alpha byte is dropped where `colors` is built.
+   */
   selectionColor: number;
   /** Drives the LOD gate — labels vanish when `showContainerLabels` is false. */
   lodFlags: LodFlags;
@@ -93,18 +98,28 @@ export function createCanvasLabelMeasurer():
  * `layoutContainerLabels`; this maps its survivors to wire records (world box,
  * rotation via `degToRad`, color as 0xRRGGBBAA straight).
  */
-export function collectContainerLabelsChrome(
+/**
+ * Run the shared container-label layout for the chrome inputs — the single pass
+ * behind BOTH the drawn labels (`collectContainerLabelsChrome`, below) and the
+ * click-to-select hit test (`ChromeProducer.hitTestLabel`), so the two can't
+ * drift. Empty when LOD hides labels. Returns the laid-out survivors (screen
+ * anchor + measured TEXT extent per label) — the hit test consumes the text
+ * extent only, so a label is clickable exactly where its name is painted.
+ */
+export function laidOutContainerLabels(
   inputs: CollectContainerLabelsChromeInputs,
-): FlatChromeLabel[] {
+): LaidOutContainerLabel[] {
   if (!inputs.lodFlags.showContainerLabels) return [];
 
   const colors: ContainerLabelColors = {
     default: inputs.theme === 'dark' ? CONTAINER_LABEL_COLOR_DARK : CONTAINER_LABEL_COLOR_LIGHT,
-    selection: inputs.selectionColor,
+    // The accent arrives packed 0xRRGGBBAA; the label color model is 24-bit RGB
+    // (each label composes its own alpha below), so drop the accent's alpha byte.
+    selection: inputs.selectionColor >>> 8,
     component: CONTAINER_LABEL_COMPONENT_COLOR,
   };
 
-  const laid = layoutContainerLabels({
+  return layoutContainerLabels({
     graph: inputs.graph,
     presence: inputs.presence,
     worldTransformCache: inputs.worldTransformCache,
@@ -114,8 +129,12 @@ export function collectContainerLabelsChrome(
     colors,
     measure: inputs.measure,
   });
+}
 
-  return laid.map((l) => {
+export function collectContainerLabelsChrome(
+  inputs: CollectContainerLabelsChromeInputs,
+): FlatChromeLabel[] {
+  return laidOutContainerLabels(inputs).map((l) => {
     // 24-bit fill → 0xRRGGBBAA straight. A hovered-but-unselected label dims to
     // CONTAINER_LABEL_HOVER_ALPHA (matching the live ContainerLabelRenderer's
     // Pixi alpha); everything else is opaque. The wire's only per-label alpha is
