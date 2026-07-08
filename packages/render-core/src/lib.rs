@@ -35,6 +35,13 @@ pub mod budget;
 // The `metal` submodule is compiled behind the `metal` feature on Apple targets.
 pub mod platform;
 
+// Native driver: the render thread owning `RenderState` behind an
+// export-mirroring channel (the native analog of `wasm_api.rs`). Gated to the
+// native Metal build — it must NOT leak into the featureless or emscripten
+// builds (it depends on `platform::metal`-shaped construction + std threads).
+#[cfg(all(feature = "metal", not(target_os = "emscripten")))]
+pub mod native_api;
+
 pub fn raster_smoke() -> Vec<u8> {
     use skia_safe::{surfaces, Color, Paint, Rect};
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
