@@ -1,13 +1,16 @@
 import { rgbaToHex, rgbaToHex8 } from '@repo/paint';
-import type { FigmaNodeChange as NodeChange, FigmaNumberValue, FigmaPaint } from './parseFigFile';
+import type { FigmaFontName, FigmaNodeChange as NodeChange, FigmaNumberValue, FigmaPaint } from './parseFigFile';
 import {
   buildTextDocFragment,
+  buildTextListDocFragment,
+  type LineMeta,
   type TextComponent,
   type LineHeightValue,
   type LetterSpacingValue,
 } from '@repo/engine/nodes';
 import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
 import type { PushWarning } from './importWarnings';
+import { buildStyledParagraphs } from './convertTextRuns';
 
 // Order matters: substring matching means longer/more-specific keys must come
 // first so e.g. "ExtraBold" doesn't get short-circuited by "Bold".
@@ -210,41 +213,83 @@ function convertHyperlink(raw: unknown): { type: 'url' | 'node'; value: string }
   return null;
 }
 
-export function convertText(node: NodeChange, push?: PushWarning): TextComponent {
-  const fontSizeRaw = finiteOr(node.fontSize, 14);
+/** A single PM mark carried by a text run (the `{ value, variableRef }` shape). */
+export type RunMark = { type: string; attrs: { value: unknown; variableRef: null } };
+
+/**
+ * The subset of a text node's fields that drive a run's typography marks. The
+ * node itself satisfies this (it carries the base style); a per-run
+ * `styleOverrideTable` entry is merged onto the base to produce a run-specific
+ * source (see `convertTextRuns`). Every field is optional — an absent field
+ * falls through to the schema default in `buildRunMarks`.
+ */
+export interface TextStyleSource {
+  fontSize?: number;
+  fontName?: FigmaFontName;
+  lineHeight?: FigmaNumberValue;
+  letterSpacing?: FigmaNumberValue;
+  textDecoration?: string;
+  textCase?: string;
+  fillPaints?: FigmaPaint[];
+  textDecorationStyle?: unknown;
+  textDecorationOffset?: unknown;
+  textDecorationThickness?: unknown;
+  textDecorationColor?: unknown;
+  textDecorationSkipInk?: unknown;
+  hyperlink?: unknown;
+}
+
+export interface BuildRunMarksOptions {
+  push?: PushWarning;
+  /**
+   * Dedupe set for font-substitution warnings, so a substituted family is
+   * reported once per node instead of once per run that uses it.
+   */
+  seenFontSubs?: Set<string>;
+}
+
+/**
+ * Assemble the typography marks for ONE run from its resolved style source.
+ * The base run passes the node itself; a per-run run passes the node's base
+ * style with the run's `styleOverrideTable` entry overlaid (base ⊕ override).
+ * Reuses every per-field converter, so a run's marks are identical to what the
+ * single-run path produced before mixed runs existed.
+ */
+export function buildRunMarks(source: TextStyleSource, opts: BuildRunMarksOptions = {}): RunMark[] {
+  const { push, seenFontSubs } = opts;
+
+  const fontSizeRaw = finiteOr(source.fontSize, 14);
   const fontSize = fontSizeRaw > 0 ? fontSizeRaw : 14;
   // Resolve to a family we can actually load + render; a custom or unavailable
   // font (someone imported a file using a face we don't ship) maps to Inter.
-  // Under the lossy-import contract we now surface the substitution (the web-import
-  // path stays silent for now — the two converters are independent).
-  const requestedFamily = node.fontName?.family;
+  // Under the lossy-import contract we surface the substitution — once per
+  // requested family per node (the dedupe set), so a mixed-run doc that reuses
+  // the same substituted family across runs doesn't spam the report.
+  const requestedFamily = source.fontName?.family;
   const fontFamily = resolveAvailableFontFamily(requestedFamily);
   if (requestedFamily && fontFamily.toLowerCase() !== requestedFamily.toLowerCase()) {
-    push?.('Font', `Font "${requestedFamily}" isn't available and was replaced with ${fontFamily}`);
+    if (!seenFontSubs?.has(requestedFamily)) {
+      seenFontSubs?.add(requestedFamily);
+      push?.('Font', `Font "${requestedFamily}" isn't available and was replaced with ${fontFamily}`);
+    }
   }
-  const fontWeight = parseFontWeight(node.fontName?.style);
-  const fontStyle = parseFontStyle(node.fontName?.style);
-  const lineHeight = convertLineHeight(node.lineHeight);
-  const letterSpacing = convertLetterSpacing(node.letterSpacing);
-  const textDecoration = convertTextDecoration(node.textDecoration);
-  const textCase = convertTextCase(node.textCase);
-  const textAlign = convertTextAlign(node.textAlignHorizontal);
-  const paragraphSpacing = finiteOr(node.paragraphSpacing, 0);
-  const paragraphIndent = finiteOr(node.paragraphIndent, 0);
-  const characters = node.textData?.characters ?? '';
+  const fontWeight = parseFontWeight(source.fontName?.style);
+  const fontStyle = parseFontStyle(source.fontName?.style);
+  const lineHeight = convertLineHeight(source.lineHeight);
+  const letterSpacing = convertLetterSpacing(source.letterSpacing);
+  const textDecoration = convertTextDecoration(source.textDecoration);
+  const textCase = convertTextCase(source.textCase);
+  const color = convertTextColor(source.fillPaints);
 
   // Decoration sub-marks default null (= no override).
-  const textDecorationStyle = convertDecorationStyle(node.textDecorationStyle);
-  const textDecorationOffset = convertNumericOrNull(node.textDecorationOffset);
-  const textDecorationThickness = convertNumericOrNull(node.textDecorationThickness);
-  const textDecorationColor = convertDecorationColor(node.textDecorationColor);
-  const textDecorationSkipInk = convertBooleanOrNull(node.textDecorationSkipInk);
-  const hyperlink = convertHyperlink(node.hyperlink);
+  const textDecorationStyle = convertDecorationStyle(source.textDecorationStyle);
+  const textDecorationOffset = convertNumericOrNull(source.textDecorationOffset);
+  const textDecorationThickness = convertNumericOrNull(source.textDecorationThickness);
+  const textDecorationColor = convertDecorationColor(source.textDecorationColor);
+  const textDecorationSkipInk = convertBooleanOrNull(source.textDecorationSkipInk);
+  const hyperlink = convertHyperlink(source.hyperlink);
 
-  // Assemble the typography marks carried by every character run, then hand
-  // the paragraphs to `buildTextDocFragment` (below) for fragment construction.
-  const color = convertTextColor(node.fillPaints);
-  const marks: { type: string; attrs: { value: unknown; variableRef: null } }[] = [
+  const marks: RunMark[] = [
     { type: 'fontSize',       attrs: { value: fontSize,       variableRef: null } },
     { type: 'fontFamily',     attrs: { value: fontFamily,     variableRef: null } },
     { type: 'fontWeight',     attrs: { value: fontWeight,     variableRef: null } },
@@ -277,29 +322,99 @@ export function convertText(node: NodeChange, push?: PushWarning): TextComponent
     marks.push({ type: 'hyperlink',               attrs: { value: hyperlink,               variableRef: null } });
   }
 
-  const paragraphAttrs = { textAlign, paragraphSpacing, paragraphIndent };
+  return marks;
+}
 
-  // `.fig` stores hard line breaks as line-break characters inside `characters`.
-  // The schema has no inline break node — the editor models each break as its
-  // own paragraph (Enter = new paragraph), and the layout only breaks BETWEEN
-  // paragraphs (an inline '\n' tokenizes as collapsible whitespace, not a
-  // break). So split into one paragraph per line; otherwise multi-line text
-  // imports collapsed onto a single line. `''.split(...)` yields `['']`, which
-  // keeps the empty-text case as one empty paragraph (PM needs >= 1 block).
-  //
-  // Split on every line-break code point \u2014 the set Python's str.splitlines()
-  // recognises, broader than JS's LineTerminator (\n \r U+2028 U+2029): CRLF
-  // (first, so it counts as one break not two), LF, CR, VT (U+000B), FF
-  // (U+000C), FS/GS/RS (U+001C-U+001E), NEL (U+0085), LS (U+2028), PS (U+2029).
-  // Figma emits \n (Enter) and U+2028 (Shift+Enter); the rest guard against
-  // text pasted in from other sources.
-  const lines = characters.split(/\r\n|[\n\r\v\f\x1c\x1d\x1e\u0085\u2028\u2029]/);
-  const fragment = buildTextDocFragment(
-    lines.map((line) => ({
-      attrs: paragraphAttrs,
-      runs: line.length > 0 ? [{ text: line, marks }] : [],
-    })),
-  );
+/** Node-level paragraph attrs (Figma stores these per node, not per run). */
+export function paragraphAttrsFor(node: NodeChange): {
+  textAlign: 'left' | 'center' | 'right' | 'justify';
+  paragraphSpacing: number;
+  paragraphIndent: number;
+} {
+  return {
+    textAlign: convertTextAlign(node.textAlignHorizontal),
+    paragraphSpacing: finiteOr(node.paragraphSpacing, 0),
+    paragraphIndent: finiteOr(node.paragraphIndent, 0),
+  };
+}
+
+/**
+ * Split `characters` into per-line segments, each with its code-unit start
+ * offset into the original string. Mirrors `String.split` on the line-break
+ * set below exactly, but keeps the offset so the per-run styleID lookup can
+ * index back into `characterStyleIDs`.
+ *
+ * `.fig` stores hard line breaks as line-break characters inside `characters`.
+ * The schema has no inline break node — the editor models each break as its own
+ * paragraph (Enter = new paragraph), and the layout only breaks BETWEEN
+ * paragraphs. So one segment per line; `''` yields a single empty segment,
+ * keeping the empty-text case as one empty paragraph (PM needs >= 1 block).
+ *
+ * The break set is the one Python's `str.splitlines()` recognises, broader than
+ * JS's LineTerminator: CRLF (first, so it counts as one break not two), LF, CR,
+ * VT (U+000B), FF (U+000C), FS/GS/RS (U+001C-U+001E), NEL (U+0085), LS (U+2028),
+ * PS (U+2029). Figma emits LF (Enter) and U+2028 (Shift+Enter); the rest guard
+ * against text pasted in from other sources.
+ */
+export function splitTextIntoLineSegments(characters: string): { text: string; start: number }[] {
+  const pattern = /\r\n|[\n\r\v\f\x1c\x1d\x1e\u0085\u2028\u2029]/g;
+  const segments: { text: string; start: number }[] = [];
+  let last = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(characters)) !== null) {
+    segments.push({ text: characters.slice(last, match.index), start: last });
+    last = match.index + match[0].length;
+  }
+  segments.push({ text: characters.slice(last), start: last });
+  return segments;
+}
+
+/**
+ * Map the node's per-line list metadata (`textData.lines`) to a `LineMeta[]`
+ * parallel to the paragraphs. Missing / all-plain metadata → every line plain
+ * (the flat-paragraph path). A line-count mismatch is surfaced (never-silent)
+ * and handled defensively: extra lines default to plain, missing lines pad plain.
+ *
+ * `indentationLevel` is 0-based (0 = the outermost list level), matching the
+ * renderer's `computeListInfo` nesting model — schema-confirmed against the
+ * fig-kiwi `TextLineData`, pending validation against a real `.fig`.
+ */
+function buildLineMetas(node: NodeChange, count: number, push?: PushWarning): LineMeta[] {
+  const lines = node.textData?.lines;
+  if (!lines || lines.length === 0) {
+    return Array.from({ length: count }, () => ({ type: 'plain' as const, level: 0 }));
+  }
+  if (lines.length !== count) {
+    push?.(
+      'List',
+      `list line count (${lines.length}) doesn't match paragraph count (${count}) — some list formatting may be dropped`,
+    );
+  }
+  const metas: LineMeta[] = [];
+  for (let i = 0; i < count; i++) {
+    const lineType = lines[i]?.lineType;
+    const type =
+      lineType === 'ORDERED_LIST' ? 'ordered' : lineType === 'UNORDERED_LIST' ? 'unordered' : 'plain';
+    const rawLevel = lines[i]?.indentationLevel;
+    const level = typeof rawLevel === 'number' && rawLevel > 0 ? Math.floor(rawLevel) : 0;
+    metas.push({ type, level });
+  }
+  return metas;
+}
+
+export function convertText(node: NodeChange, push?: PushWarning): TextComponent {
+  // One paragraph per hard-break line, each carrying its per-run marks (mixed
+  // inline styles). A doc with no per-run style data collapses to one run per
+  // line with the node's base marks — identical to the pre-mixed-run behavior.
+  const paragraphs = buildStyledParagraphs(node, push);
+
+  // List metadata routes the paragraphs through the list-aware builder; an
+  // all-plain doc stays flat (regression-safe).
+  const lineMetas = buildLineMetas(node, paragraphs.length, push);
+  const hasList = lineMetas.some((m) => m.type !== 'plain');
+  const fragment = hasList
+    ? buildTextListDocFragment(paragraphs, lineMetas)
+    : buildTextDocFragment(paragraphs);
 
   return {
     autoResize: convertAutoResize(node.textAutoResize),
