@@ -168,3 +168,33 @@ describe('cloneNode — valueSources component', () => {
     expect(paint).not.toBe(node.components.fills!.fills[0]!.paint);
   });
 });
+
+describe('cloneNode — layoutChild component', () => {
+  it('clones the per-child auto-layout config (incl. primaryGrow) as a distinct object', () => {
+    const node = createNode('rect');
+    node.components.layoutChild = {
+      sizingAlongPrimary: 'fill',
+      sizingAlongCross: 'fixed',
+      isAbsolute: false,
+      primaryGrow: 3,
+    };
+
+    const cloned = cloneNode(node);
+
+    expect(cloned.components.layoutChild).toEqual({
+      sizingAlongPrimary: 'fill',
+      sizingAlongCross: 'fixed',
+      isAbsolute: false,
+      primaryGrow: 3,
+    });
+    // distinct object — mutating the clone must not touch the original
+    expect(cloned.components.layoutChild).not.toBe(node.components.layoutChild);
+    cloned.components.layoutChild!.primaryGrow = 99;
+    expect(node.components.layoutChild!.primaryGrow).toBe(3);
+  });
+
+  it('omits layoutChild when the source has none', () => {
+    const node = createNode('rect');
+    expect(cloneNode(node).components.layoutChild).toBeUndefined();
+  });
+});
