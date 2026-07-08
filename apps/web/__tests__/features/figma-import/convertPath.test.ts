@@ -176,6 +176,37 @@ describe('convertVectorPath (blob-backed geometry)', () => {
   });
 });
 
+describe('star / regular-polygon → path', () => {
+  // A pentagon-ish closed outline — Figma flattens a STAR/REGULAR_POLYGON's
+  // parametric shape into fillGeometry exactly like a VECTOR, so the same
+  // command-blob decode applies. The exact shape is irrelevant to the routing.
+  const pentagonBlob = () =>
+    cmdBlob([1, 12, 0], [2, 24, 9], [2, 19, 24], [2, 5, 24], [2, 0, 9], [0]);
+
+  it('maps a STAR node to a path via its fillGeometry (was flattened to rect)', () => {
+    const star = treeNode('STAR', 'Star 1', {
+      size: { x: 24, y: 24 },
+      fillGeometry: [{ commandsBlob: 0, windingRule: 'NONZERO' }],
+    });
+    const { nodes } = convertFigmaTree([star], [{ bytes: pentagonBlob() }], new Map());
+    const node = nodes.find((n) => n.name === 'Star 1');
+    expect(node?.type, 'STAR must become an editable path, not a rect').toBe('path');
+    expect(node?.components.path?.subPaths.length).toBeGreaterThan(0);
+    expect(node?.components.path?.subPaths[0]!.closed).toBe(true);
+  });
+
+  it('maps a REGULAR_POLYGON node to a path via its fillGeometry', () => {
+    const polygon = treeNode('REGULAR_POLYGON', 'Polygon 1', {
+      size: { x: 24, y: 24 },
+      fillGeometry: [{ commandsBlob: 0, windingRule: 'NONZERO' }],
+    });
+    const { nodes } = convertFigmaTree([polygon], [{ bytes: pentagonBlob() }], new Map());
+    const node = nodes.find((n) => n.name === 'Polygon 1');
+    expect(node?.type, 'REGULAR_POLYGON must become an editable path, not a rect').toBe('path');
+    expect(node?.components.path?.subPaths.length).toBeGreaterThan(0);
+  });
+});
+
 describe('arc ellipse → path', () => {
   const triangleBlob = () => cmdBlob([1, 0, 0], [2, 10, 0], [2, 0, 10], [0]);
   const FULL_DISC = { startingAngle: 0, endingAngle: Math.PI * 2, innerRadius: 0 };
