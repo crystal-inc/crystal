@@ -126,6 +126,15 @@ const RENDER_BUDGET_MS = 16;
  */
 const SETTLE_MAX_FRAMES = 240;
 
+/**
+ * Synthetic status code for an IPC transport failure — a `Promise`-returning
+ * `applyDeltas` that REJECTED (the round-trip errored, e.g. the native host died
+ * mid-call) rather than resolving to a `DeltaError`. Out of the Rust
+ * `DeltaError` range (-1..-9) on purpose. Recovered exactly like a decode error:
+ * arm a full re-BULK resync on the next frame.
+ */
+const DELTA_TRANSPORT_ERROR = -100;
+
 /** The all-zero TS-engine timing — the baseline before the first metrics frame. */
 const ZERO_TS_ENGINE_TIMING: TsEngineTiming = {
   serializeMs: 0,
@@ -1000,10 +1009,19 @@ export class RenderCoreCanvasEngine {
   ): number {
     const result = core.applyDeltas(buf);
     // An IPC host may answer with a Promise (the status arrives after the
-    // round-trip). Task F2-2 routes a late negative code into this same recovery
-    // ladder; here it is treated as optimistic success for the current frame.
-    // The WASM host always returns a number, so this branch is dead on web.
-    if (typeof result !== 'number') return DELTA_APPLY_OK;
+    // round-trip). Treat it as optimistic success for THIS frame — the frame
+    // proceeds without blocking — and route a LATE negative code (or a rejected
+    // round-trip) into the SAME recovery ladder the sync path uses, on the NEXT
+    // frame (`recoverFromLateDeltaError`). The WASM host always returns a number,
+    // so this branch is inert on web.
+    if (typeof result !== 'number') {
+      result
+        .then((code) => {
+          if (code < DELTA_APPLY_OK) this.recoverFromLateDeltaError(code, isBulk);
+        })
+        .catch(() => this.recoverFromLateDeltaError(DELTA_TRANSPORT_ERROR, isBulk));
+      return DELTA_APPLY_OK;
+    }
     const status = result;
     if (status === DELTA_APPLY_OK) return status;
 
@@ -1025,6 +1043,37 @@ export class RenderCoreCanvasEngine {
     }
 
     return this.applyDeltaWithRecovery(core, serializer, serializer.serializeBulk(), true);
+  }
+
+  /**
+   * Recover from a LATE async `applyDeltas` failure (Task F2-2) — a
+   * `Promise`-returning host whose status arrived after the frame committed, or a
+   * rejected round-trip ({@link DELTA_TRANSPORT_ERROR}). The sync path re-BULKs
+   * IN-FRAME; a late error can't, so this arms the SAME ladder for the NEXT
+   * frame: log + report, then either fire the sticky reload signal on a
+   * deployment-skew code (a re-BULK can never fix it) or set `needsBulk` so the
+   * next `pushAndRender` sends a full resync. `markDirty` wakes the loop so the
+   * recovery frame runs even when no user action follows the error. Skipped once
+   * the sticky `reloadRequired` hard stop has fired.
+   */
+  private recoverFromLateDeltaError(status: number, wasBulk: boolean): void {
+    if (this.reloadRequired) return;
+
+    const reason = deltaApplyStatusName(status);
+    console.error(
+      `render-core: async apply_deltas rejected a ${wasBulk ? 'BULK' : 'incremental'} delta ` +
+        `(code=${status}, variant=${reason}, wasBulk=${wasBulk}). ` +
+        'Arming a full re-BULK resync on the next frame.',
+    );
+    reportDeltaApplyError(status, reason, wasBulk);
+
+    if (isDeploymentSkewStatus(status)) {
+      this.signalReloadRequired(status, reason);
+      return;
+    }
+
+    this.needsBulk = true;
+    this.markDirty();
   }
 
   /**
