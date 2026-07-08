@@ -107,7 +107,7 @@ describe('delta layout v2', () => {
     expect(ARROWHEADS).toEqual({ none: 0, arrow: 1, circle: 2 });
     expect(VERTEX_TYPES).toEqual({ straight: 0, mirrored: 1, asymmetric: 2, disconnected: 3 });
     expect(FILL_RULES).toEqual({ nonzero: 0, evenodd: 1 });
-    expect(IMAGE_FITS).toEqual({ fill: 0, contain: 1, cover: 2 });
+    expect(IMAGE_FITS).toEqual({ fill: 0, contain: 1, cover: 2, crop: 3, tile: 4 });
     expect(HANDLE_FLAG_IN).toBe(0b01);
     expect(HANDLE_FLAG_OUT).toBe(0b10);
   });

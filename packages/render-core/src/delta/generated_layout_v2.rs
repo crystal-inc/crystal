@@ -88,6 +88,8 @@ pub const FILL_RULE_EVENODD: u8 = 1;
 pub const IMAGE_FIT_FILL: u8 = 0;
 pub const IMAGE_FIT_CONTAIN: u8 = 1;
 pub const IMAGE_FIT_COVER: u8 = 2;
+pub const IMAGE_FIT_CROP: u8 = 3;
+pub const IMAGE_FIT_TILE: u8 = 4;
 
 // TEXT section sub-enums (mirror the engine text-schema unions). Shared with
 // the TS writer through this one schema.
