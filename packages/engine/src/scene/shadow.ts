@@ -13,6 +13,9 @@ import type {
   AppearanceComponent,
   ArrowheadComponent,
   BaseNode,
+  ComponentPropertyDef,
+  ComponentPropertiesComponent,
+  ComponentPropertyRefsComponent,
   CornerRadiusComponent,
   EffectsComponent,
   ExportSettingsComponent,
@@ -43,6 +46,11 @@ import {
   LAYOUT_CHILD,
   COMPONENT_IS_COMPONENT,
   COMPONENT_PREFIXES,
+  COMPONENT_PROPERTIES,
+  COMPONENT_PROPERTY_DEFS,
+  COMPONENT_PROPERTY_REF_CHARACTERS,
+  COMPONENT_PROPERTY_REF_MAIN_COMPONENT,
+  COMPONENT_PROPERTY_REF_VISIBLE,
   COMPONENT_SET_DEFAULT_VARIANT_ID,
   CORNER_RADIUS,
   CORNER_SMOOTHING,
@@ -268,6 +276,28 @@ function assignComponent(
         delete components.instance;
       }
       return;
+    case 'componentPropertyDefs':
+      // Blob carrier (like `path` / `exportSettings`) — whole array under one key.
+      if (yNode.has(COMPONENT_PROPERTY_DEFS)) {
+        components.componentPropertyDefs = {
+          definitions: yNode.get(COMPONENT_PROPERTY_DEFS) as ComponentPropertyDef[],
+        };
+      } else {
+        delete components.componentPropertyDefs;
+      }
+      return;
+    case 'componentPropertyRefs': {
+      const refs = readComponentPropertyRefs(yNode);
+      if (refs) components.componentPropertyRefs = refs;
+      else delete components.componentPropertyRefs;
+      return;
+    }
+    case 'componentProperties': {
+      const props = readComponentProperties(yNode);
+      if (props) components.componentProperties = props;
+      else delete components.componentProperties;
+      return;
+    }
     case 'valueSources': {
       const sources = readValueSources(yNode);
       if (sources) components.valueSources = sources;
@@ -373,4 +403,28 @@ function readModeOverrides(yNode: Y.Map<unknown>): VariableModeOverridesComponen
     overrides[key] = value;
   });
   return { overrides };
+}
+
+/** 3 prefixed scalars (like `arrowheads:*`) — the component is present iff any is set. */
+function readComponentPropertyRefs(yNode: Y.Map<unknown>): ComponentPropertyRefsComponent | undefined {
+  const hasVisible = yNode.has(COMPONENT_PROPERTY_REF_VISIBLE);
+  const hasCharacters = yNode.has(COMPONENT_PROPERTY_REF_CHARACTERS);
+  const hasMain = yNode.has(COMPONENT_PROPERTY_REF_MAIN_COMPONENT);
+  if (!hasVisible && !hasCharacters && !hasMain) return undefined;
+  const refs: ComponentPropertyRefsComponent = {};
+  if (hasVisible) refs.visible = yNode.get(COMPONENT_PROPERTY_REF_VISIBLE) as string;
+  if (hasCharacters) refs.characters = yNode.get(COMPONENT_PROPERTY_REF_CHARACTERS) as string;
+  if (hasMain) refs.mainComponent = yNode.get(COMPONENT_PROPERTY_REF_MAIN_COMPONENT) as string;
+  return refs;
+}
+
+/** Nested `Y.Map<defId, value>` (mirrors `readModeOverrides`). */
+function readComponentProperties(yNode: Y.Map<unknown>): ComponentPropertiesComponent | undefined {
+  const yMap = yNode.get(COMPONENT_PROPERTIES) as Y.Map<string | boolean> | undefined;
+  if (!yMap || yMap.size === 0) return undefined;
+  const values: Record<string, string | boolean> = {};
+  yMap.forEach((value, key) => {
+    values[key] = value;
+  });
+  return { values };
 }

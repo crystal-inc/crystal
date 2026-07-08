@@ -179,6 +179,52 @@ export interface InstanceComponent {
   activeVariantId: string;
 }
 
+// --- Component properties ---
+
+/**
+ * The four component-property kinds. `variant` is derived from variant child
+ * names (`Prop=Value`); the other three are typed properties that bind a child
+ * node's visibility / text content / nested-instance target to a value on the
+ * instance.
+ */
+export type ComponentPropertyType = 'variant' | 'boolean' | 'text' | 'instanceSwap';
+
+export interface ComponentPropertyDef {
+  /** Stable generated id — the identity of the def. NOT a name suffix; a rename
+   *  edits `name` only and refs never re-key. */
+  id: string;
+  /** Display name; for `'variant'`, the axis name used in child names. */
+  name: string;
+  type: ComponentPropertyType;
+  /** variant→string | boolean→boolean | text→string | instanceSwap→componentSetId */
+  defaultValue: string | boolean;
+  /** `'variant'` only — the axis's values. */
+  variantOptions?: string[];
+  /** `'instanceSwap'` only — candidate componentSet ids, shown first. */
+  preferredValues?: string[];
+}
+
+/** On the componentSet node (the frame carrying the `componentSet` flag). */
+export interface ComponentPropertyDefsComponent {
+  definitions: ComponentPropertyDef[];   // ordered; identity = def.id
+}
+
+/**
+ * On a child node inside a component/variant subtree. Each field is a `def.id`
+ * that binds this node's visibility / text content / nested-instance target to
+ * a component property.
+ */
+export interface ComponentPropertyRefsComponent {
+  visible?: string;        // a 'boolean' def id → drives this node's visibility
+  characters?: string;     // a 'text' def id → drives this text node's content
+  mainComponent?: string;  // an 'instanceSwap' def id → drives this nested instance's target
+}
+
+/** On the instance node — resolved per-property values (incl. variant-axis values). */
+export interface ComponentPropertiesComponent {
+  values: Record<string, string | boolean>;   // def.id → value
+}
+
 // --- Value sources ---
 
 export interface ValueSource {
@@ -235,6 +281,11 @@ export interface NodeComponents {
   component?: ComponentComponent;
   componentSet?: ComponentSetComponent;
   instance?: InstanceComponent;
+
+  // ── Component properties ──────────────
+  componentPropertyDefs?: ComponentPropertyDefsComponent;    // on the set
+  componentPropertyRefs?: ComponentPropertyRefsComponent;    // on child nodes
+  componentProperties?: ComponentPropertiesComponent;        // on the instance
 
   // ── Variables ──────────────────────
   valueSources?: ValueSourcesComponent;
