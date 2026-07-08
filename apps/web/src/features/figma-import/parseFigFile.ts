@@ -82,8 +82,57 @@ export interface FigmaFontName {
   postscript: string;
 }
 
+/**
+ * One entry of a text node's `styleOverrideTable` — a SPARSE per-run style
+ * override. In the `.fig` kiwi schema each entry is itself a (partial)
+ * `NodeChange` carrying a `styleID` plus ONLY the text fields that differ from
+ * the node's base style; every unset field falls back to the base. `styleID`
+ * matches the values stored in `characterStyleIDs`. We type only the fields we
+ * read; the index signature keeps the rest of the dynamically-decoded entry
+ * accessible for never-silent detection (e.g. `fontVariations`).
+ *
+ * Confirmed against the fig-kiwi schema (`TextData.styleOverrideTable: NodeChange[]`).
+ */
+export interface FigmaTextStyleOverride {
+  styleID?: number;
+  fontName?: FigmaFontName;
+  fontSize?: number;
+  textDecoration?: string;
+  textCase?: string;
+  letterSpacing?: FigmaNumberValue;
+  lineHeight?: FigmaNumberValue;
+  fillPaints?: FigmaPaint[];
+  hyperlink?: unknown;
+  fontVariations?: unknown[];
+  [key: string]: unknown;
+}
+
+/**
+ * Per-line list/paragraph metadata (`TextData.lines[]` in the kiwi schema),
+ * one entry per hard-break line of `characters`. `lineType` gives the list
+ * membership; `indentationLevel` gives the 0-based nesting depth (Figma
+ * reconstructs the list tree from consecutive indentation, not structural
+ * nesting). There is NO per-line ordered-list start offset in the schema —
+ * ordered lists always begin at 1.
+ */
+export interface FigmaTextLineData {
+  /** 'PLAIN' | 'ORDERED_LIST' | 'UNORDERED_LIST' */
+  lineType?: string;
+  indentationLevel?: number;
+}
+
 export interface FigmaTextData {
   characters?: string;
+  /**
+   * One styleID per UTF-16 code unit of `characters` (`0` = the node's base
+   * style). Each value indexes `styleOverrideTable`. Length should equal
+   * `characters.length` (both code-unit based).
+   */
+  characterStyleIDs?: number[];
+  /** Sparse per-run style overrides, keyed by `styleID`. */
+  styleOverrideTable?: FigmaTextStyleOverride[];
+  /** Per-line list/paragraph metadata, parallel to the hard-break lines. */
+  lines?: FigmaTextLineData[];
 }
 
 export interface FigmaVectorData {
