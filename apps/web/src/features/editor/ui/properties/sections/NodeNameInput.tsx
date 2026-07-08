@@ -5,6 +5,7 @@ import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { usePages } from '@/features/editor/core/hooks';
 import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
+import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 
 /** Selected-node header — a panel header with a leading icon, name, subtitle,
@@ -15,7 +16,6 @@ import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 export function NodeNameInput({ nodeId }: { nodeId: string }) {
   const nodeName = useSceneStore((s) => s.getNode(nodeId)?.name);
   const nodeType = useSceneStore((s) => s.getNode(nodeId)?.type);
-  const updateNode = useSceneStore((s) => s.updateNode);
 
   // Ancestor frames, top-down ("Hero › Card"). Returned as a string so the
   // selector re-renders only when the path text actually changes.
@@ -55,7 +55,7 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
             inputRef={inputRef}
             name={nodeName}
             onCommit={(next) => {
-              updateNode(nodeId, { name: next });
+              void renameComponentNode({ nodeId, name: next });
               setIsEditing(false);
             }}
           />

@@ -33,6 +33,7 @@ export type {
   ApplyParagraphAttrInput,
   ApplyListKindInput,
   WrapVariantInComponentSetInput,
+  SetInstancePropertyInput,
   CreateVariableSetInput,
   SetVariableInput,
   RemoveVariableInput,

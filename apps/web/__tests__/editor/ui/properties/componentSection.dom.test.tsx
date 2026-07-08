@@ -1,0 +1,111 @@
+/**
+ * Integration test — grouped per-axis VARIANT dropdowns in the property panel's
+ * ComponentSection (C1). Renders the section for a real instance backed by a
+ * `Size × State` component set and drives the custom `Select` the way a user
+ * does, asserting against `doc.scene` (the instance's resolved `activeVariantId`),
+ * never callback spies.
+ *
+ * Covers:
+ *  - a `Size × State` set → an instance shows TWO labelled dropdowns.
+ *  - changing `State` resolves `activeVariantId` to the matching variant.
+ *  - an OPAQUE set (=-free variant names) → the flat variant selector fallback.
+ */
+import { describe, expect, it, afterEach } from 'vitest';
+import React from 'react';
+import { screen, cleanup, waitFor } from '@testing-library/react';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { insertNode } from '@/features/editor/core/operations/insertNode';
+import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
+import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
+import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
+import { ComponentSection } from '@/features/editor/ui/properties/sections/ComponentSection';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { renderWithDoc } from '../../../_test-utils';
+
+afterEach(cleanup);
+
+/** Build a component set from a single frame + variants (one per `names` entry,
+ *  or a single default variant when `names` is null), optionally renaming each to
+ *  a grid name, then create one instance. */
+async function seedSet(
+  doc: WorkspaceDoc,
+  names: string[] | null,
+): Promise<{ setId: string; variantIds: string[]; instanceId: string }> {
+  setCurrentDoc(doc);
+  const page = doc.getPages()[0]!;
+  attachSceneGraph(page.sceneGraph);
+
+  const f = await insertNode({
+    parentId: null,
+    node: {
+      type: 'frame',
+      components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+    } as never,
+  });
+  const c = await createComponent({ nodeIds: [f.data!.nodeId] });
+  const setId = c.data!.setId as string;
+
+  const target = names ? names.length : 1;
+  for (let i = 1; i < target; i++) await addVariant({ setId });
+
+  const variantIds = [...page.sceneGraph.getChildIds(setId)];
+
+  if (names) {
+    await doc.atomic('seed variant names', () => {
+      variantIds.forEach((id, i) => page.sceneGraph.updateNode(id, { name: names[i]! }));
+    });
+    await doc.atomic('seed default variant', () => {
+      page.sceneGraph.updateComponent(setId, 'componentSet', { defaultVariantId: variantIds[0]! });
+    });
+  }
+
+  const inst = await createInstance({ componentSetId: setId, position: { x: 300, y: 300 } });
+  return { setId, variantIds, instanceId: inst.data!.instanceId as string };
+}
+
+const GRID = [
+  'Size=Small, State=Default', // v0 (default)
+  'Size=Large, State=Default', // v1
+  'Size=Small, State=Hover',   // v2
+  'Size=Large, State=Hover',   // v3
+];
+
+describe('ComponentSection — grouped VARIANT axes', () => {
+  it('shows two labelled dropdowns and resolves activeVariantId when an axis changes', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const seeded = await seedSet(doc, GRID);
+
+    rendered.rerender(<ComponentSection nodeId={seeded.instanceId} />);
+
+    const sizeTrigger = await screen.findByRole('combobox', { name: 'Size' });
+    const stateTrigger = await screen.findByRole('combobox', { name: 'State' });
+
+    // Active variant is v0 (Small, Default) → the triggers reflect it.
+    expect(sizeTrigger.textContent).toContain('Small');
+    expect(stateTrigger.textContent).toContain('Default');
+
+    // Change State → Hover. With Size unspecified (default Small), the resolver
+    // lands on v2 (Small, Hover).
+    await user.click(stateTrigger);
+    await user.click(await screen.findByRole('option', { name: 'Hover' }));
+
+    const page = doc.getPages()[0]!;
+    await waitFor(() => {
+      const inst = page.sceneGraph.getNode(seeded.instanceId)!;
+      expect(inst.components.instance!.activeVariantId).toBe(seeded.variantIds[2]);
+    });
+  });
+
+  it('falls back to the flat variant selector for an opaque (=-free) set', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const seeded = await seedSet(rendered.doc, null);
+
+    rendered.rerender(<ComponentSection nodeId={seeded.instanceId} />);
+
+    // The flat variant selector is present; no per-axis dropdown exists.
+    expect(await screen.findByRole('combobox', { name: 'Variant' })).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Size' })).toBeNull();
+  });
+});
