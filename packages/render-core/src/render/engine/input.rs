@@ -108,6 +108,21 @@ impl RenderState {
         true
     }
 
+    /// Replace the screen surface WITHOUT invalidating tiles/caches. The screen is
+    /// recomposed from cached tile textures every frame (`blit_visible`), so a
+    /// fresh target of the SAME dimensions is sound — on Metal the swapchain
+    /// drawable rotates per frame, so the on-screen driver swaps the screen surface
+    /// each frame before rendering. Dimension CHANGES must go through
+    /// `resize_screen`, which owns the invalidation story.
+    pub fn swap_screen(&mut self, screen: Surface) {
+        debug_assert_eq!(
+            (screen.width(), screen.height()),
+            (self.screen.width(), self.screen.height()),
+            "swap_screen is same-size only; use resize_screen for size changes"
+        );
+        self.screen = screen;
+    }
+
     /// Update the viewport (pan/zoom/dpr/surface-size).
     ///
     /// DEBOUNCE MODEL. This NO LONGER reindexes on a zoom-band crossing. During an
