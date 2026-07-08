@@ -1,7 +1,8 @@
-import type {
-  PrimaryAxisAlign,
-  CrossAxisAlign,
-  LayoutMode,
+import {
+  isDistributedAlign,
+  type PrimaryAxisAlign,
+  type CrossAxisAlign,
+  type LayoutMode,
 } from '@repo/engine/layout';
 
 type Pos = 'min' | 'center' | 'max';
@@ -14,9 +15,9 @@ const POSITIONS: Pos[] = ['min', 'center', 'max'];
  * For horizontal layout, columns map to primary, rows to cross.
  * For vertical layout, columns map to cross, rows to primary.
  *
- * When `primary === 'space-between'` the items are distributed along the
- * primary axis — the grid still lets the user adjust the cross alignment
- * without leaving the distribute mode.
+ * When `primary` is a distribution mode (`space-between`/`space-around`/
+ * `space-evenly`) the items are distributed along the primary axis — the grid
+ * still lets the user adjust the cross alignment without leaving that mode.
  */
 export function AlignmentGrid({
   primary,
@@ -30,7 +31,7 @@ export function AlignmentGrid({
   onChange: (primary: PrimaryAxisAlign, cross: CrossAxisAlign) => void;
 }) {
   const isHorizontal = mode === 'horizontal';
-  const distributing = primary === 'space-between';
+  const distributing = isDistributedAlign(primary);
 
   return (
     <div
@@ -60,12 +61,12 @@ export function AlignmentGrid({
             <button
               key={`${rowVal}-${colVal}`}
               type='button'
-              // Preserve space-between when active — clicking only re-targets
+              // Preserve the active distribution mode — clicking only re-targets
               // the cross axis instead of dropping the user back to a single
               // positional alignment.
               onClick={() =>
                 distributing
-                  ? onChange('space-between', cellCross)
+                  ? onChange(primary, cellCross)
                   : onChange(cellPrimary, cellCross)
               }
               className='group flex items-center justify-center rounded-sm transition-colors cursor-pointer hover:bg-foreground/8'

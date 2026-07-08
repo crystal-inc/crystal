@@ -1,7 +1,15 @@
 export type LayoutMode = 'horizontal' | 'vertical';
 
-/** Primary axis alignment (like justify-content) */
-export type PrimaryAxisAlign = 'min' | 'center' | 'max' | 'space-between';
+/** Primary axis alignment (like CSS `justify-content`).
+ *  `min`/`center`/`max` pack the children; `space-*` distribute the free space
+ *  (the full CSS flexbox superset). */
+export type PrimaryAxisAlign =
+  | 'min'
+  | 'center'
+  | 'max'
+  | 'space-between'
+  | 'space-around'
+  | 'space-evenly';
 
 /** Cross axis alignment (like align-items) */
 export type CrossAxisAlign = 'min' | 'center' | 'max';

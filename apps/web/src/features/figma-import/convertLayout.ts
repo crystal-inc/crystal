@@ -16,12 +16,19 @@ export function convertLayout(nc: NodeChange): LayoutConfig | null {
 
   const layoutMode = mode === 'HORIZONTAL' ? 'horizontal' : 'vertical';
 
-  // Primary axis alignment
+  // Primary axis alignment. Figma's internal `StackJustify` enum carries the
+  // packed modes plus a single distribution mode — spelled `SPACE_EVENLY` in
+  // older `.fig` schemas and `SPACE_BETWEEN` in newer ones (the plugin API only
+  // exposes `SPACE_BETWEEN`). BOTH are visually CSS `space-between`; Figma has
+  // no true space-around/space-evenly, so both map to our `'space-between'`
+  // (mapping SPACE_EVENLY to our new `'space-evenly'` would wrongly add end
+  // pads Figma never had). The engine's extra distribution modes are
+  // author-only (Penpot/CSS superset), never sourced from a Figma import.
   const primary = nc.stackPrimaryAlignItems ?? nc.stackJustify;
   let primaryAxisAlign: LayoutConfig['primaryAxisAlign'] = 'min';
   if (primary === 'CENTER') primaryAxisAlign = 'center';
   else if (primary === 'MAX') primaryAxisAlign = 'max';
-  else if (primary === 'SPACE_EVENLY') primaryAxisAlign = 'space-between'; // engine has no space-around/space-evenly
+  else if (primary === 'SPACE_EVENLY' || primary === 'SPACE_BETWEEN') primaryAxisAlign = 'space-between';
 
   // Cross axis alignment
   const cross = nc.stackCounterAlignItems ?? nc.stackAlign;
