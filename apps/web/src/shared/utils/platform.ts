@@ -1,29 +1,24 @@
 /**
- * True when the app runs in macOS window chrome (frameless Electron with
- * `titleBarStyle: 'hiddenInset'`, where the traffic lights occupy the top-left
- * 32px drag strip). Used to render the window-drag region. (Floating-panel
- * traffic-light clearance is deferred for now — the web build floats panels a
- * uniform 8px on every side regardless of platform.)
+ * True only in the macOS Electron DESKTOP app — where the window is frameless
+ * (`titleBarStyle: 'hiddenInset'` in apps/desktop) and needs a `-webkit-app-region:
+ * drag` strip to be movable. Requires BOTH macOS AND the Electron shell.
  *
- * `navigator.platform` is deprecated but matches the existing repo convention;
- * the CSS drag property is a no-op off macOS anyway.
+ * A plain macOS BROWSER must be false: the strip is NOT inert there — its div
+ * (default `pointer-events: auto`, and `app-region: drag` swallows every pointer
+ * event in its rect) would sit over the top 32px of the full-bleed canvas and
+ * make container labels near the top edge un-hoverable / un-clickable.
  *
- * MUST also require the Electron shell: a plain macOS BROWSER has no frameless
- * window to drag, and the region isn't inert there — the div (default
- * `pointer-events: auto`) sits over the top 32px of the full-bleed canvas and
- * swallows pointer events, so container labels near the top edge become
- * un-hoverable / un-clickable. Gating on the Electron UA keeps the strip to the
- * desktop build, where it belongs.
+ * The window-drag strip is DESKTOP chrome and ideally shouldn't live in apps/web
+ * at all. Because the desktop renderer IS apps/web (`electron.vite.config`
+ * `renderer.root: ../web`), the desktop can OWN it by injecting the drag-region
+ * DOM from its PRELOAD (`apps/desktop/src/preload` → `document.body`) — then
+ * apps/web carries none of this and this predicate disappears. This runtime gate
+ * is the interim until that move.
  *
- * TODO(desktop-chrome): the cleaner long-term shape is a BUILD-TIME desktop flag
- * (an electron-vite `define`, false in apps/web's own vite build) so this
- * desktop-only chrome is tree-shaken out of the web bundle entirely, instead of
- * a runtime UA sniff. It can't move to apps/desktop as its own component — the
- * desktop renderer IS apps/web (`electron.vite.config` `renderer.root: ../web`),
- * so there's no separate desktop DOM to host it; the desktop-ness is a build/
- * runtime condition, not a component location. (`window.electron` from the
- * preload is a sturdier runtime signal than the UA if we keep it runtime.)
+ * `navigator.platform` is deprecated but matches the repo convention. The UA
+ * `Electron` check is safe today (apps/desktop sets no custom UA); `window.electron`
+ * from the preload is a sturdier signal if this stays runtime.
  */
-export function isMacWindowChrome(): boolean {
+export function isMacDesktopApp(): boolean {
   return navigator.platform.startsWith('Mac') && navigator.userAgent.includes('Electron');
 }
