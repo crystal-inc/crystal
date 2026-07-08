@@ -10,6 +10,7 @@ import { convertLayout, convertLayoutChild } from './convertLayout';
 import { convertVectorPath } from './convertPath';
 import { decodeVectorCommands } from './decodeVectorCommands';
 import { convertArrowheads } from './convertArrowheads';
+import { convertExportSettings } from './convertExportSettings';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { resolveInstances, guidKey, instanceComponentGuid } from './resolveInstances';
 import { resolveDefaultVariants } from './resolveDefaultVariants';
@@ -505,6 +506,13 @@ function processNode(
     if (arrowheads) {
       node.components.arrowheads = arrowheads;
     }
+  }
+
+  // Export settings — attach on ANY node type (a designer can mark any layer
+  // for export). Data-only: never rendered; backs the future export panel.
+  const exportSettings = convertExportSettings(nc);
+  if (exportSettings.length > 0) {
+    node.components.exportSettings = { settings: exportSettings };
   }
 
   // Component / ComponentSet flags. ComponentSet also gets the component

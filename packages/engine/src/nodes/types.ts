@@ -145,6 +145,27 @@ export interface PathComponent {
   fillRule: FillRule;
 }
 
+/**
+ * A single export instruction: render this node to `format` at `scale`,
+ * appending `suffix` to the filename. A vendor-neutral superset of Figma's
+ * `ExportSettings` (`format` + `constraint {SCALE|WIDTH|HEIGHT, value}` +
+ * `suffix` + `contentsOnly`) and Penpot's `Export` (`type` + `scale` +
+ * `suffix`). Purely data — never rendered; consumed by the future export
+ * panel + `exportAsync`.
+ */
+export interface ExportSetting {
+  format: 'png' | 'jpg' | 'svg' | 'pdf';
+  /** Output scale multiplier (1 = 1×). WIDTH/HEIGHT constraints normalize to 1. */
+  scale: number;
+  suffix: string;
+  /** When true, export only the node's contents (exclude the node's own frame). */
+  contentsOnly?: boolean;
+}
+
+export interface ExportSettingsComponent {
+  settings: ExportSetting[];
+}
+
 export interface ComponentComponent {
   isComponent: true;
 }
@@ -206,6 +227,9 @@ export interface NodeComponents {
   arrowheads?: ArrowheadComponent;
   image?: ImageComponent;
   path?: PathComponent;
+
+  // ── Export ────────────────────────────
+  exportSettings?: ExportSettingsComponent;
 
   // ── Component system ──────────────────
   component?: ComponentComponent;

@@ -87,6 +87,13 @@ export function cloneNode(node: BaseNode): BaseNode {
       fillRule: c.path.fillRule,
     };
   }
+  if (c.exportSettings) {
+    // Flat data-carrier: each setting is a shallow object, so map+spread is a
+    // full deep clone (distinct array, distinct entries).
+    components.exportSettings = {
+      settings: c.exportSettings.settings.map((s) => ({ ...s })),
+    };
+  }
   if (c.component) {
     components.component = { ...c.component };
   }

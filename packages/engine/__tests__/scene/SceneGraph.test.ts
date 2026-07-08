@@ -544,6 +544,48 @@ describe('SceneGraph MVP', () => {
       expect(n.components.points?.points).toEqual([[0, 0], [10, 10]]);
       expect(n.components.path?.fillRule).toBe('nonzero');
     });
+
+    it('exportSettings round-trip', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('n'),
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          exportSettings: {
+            settings: [
+              { format: 'png', scale: 2, suffix: '@2x' },
+              { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+            ],
+          },
+        },
+      });
+      const n = graph.getNode('n')!;
+      expect(n.components.exportSettings?.settings).toEqual([
+        { format: 'png', scale: 2, suffix: '@2x' },
+        { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+      ]);
+    });
+
+    it('exportSettings can be updated and removed', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('n'),
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          exportSettings: { settings: [{ format: 'png', scale: 1, suffix: '' }] },
+        },
+      });
+      graph.updateComponent('n', 'exportSettings', {
+        settings: [{ format: 'jpg', scale: 3, suffix: '@3x' }],
+      });
+      expect(graph.getNode('n')!.components.exportSettings?.settings).toEqual([
+        { format: 'jpg', scale: 3, suffix: '@3x' },
+      ]);
+      graph.removeComponent('n', 'exportSettings');
+      expect(graph.getNode('n')!.components.exportSettings).toBeUndefined();
+    });
   });
 
   describe('same-transaction recreation', () => {

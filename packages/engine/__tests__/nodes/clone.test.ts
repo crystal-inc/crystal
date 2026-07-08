@@ -169,6 +169,40 @@ describe('cloneNode — valueSources component', () => {
   });
 });
 
+describe('cloneNode — exportSettings component', () => {
+  it('deep-clones the settings array as a distinct array of distinct entries', () => {
+    const node = createNode('rect');
+    node.components.exportSettings = {
+      settings: [
+        { format: 'png', scale: 2, suffix: '@2x' },
+        { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+      ],
+    };
+
+    const cloned = cloneNode(node);
+
+    expect(cloned.components.exportSettings).toEqual({
+      settings: [
+        { format: 'png', scale: 2, suffix: '@2x' },
+        { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+      ],
+    });
+    // distinct array + distinct entry objects
+    expect(cloned.components.exportSettings).not.toBe(node.components.exportSettings);
+    expect(cloned.components.exportSettings!.settings).not.toBe(node.components.exportSettings.settings);
+    expect(cloned.components.exportSettings!.settings[0]).not.toBe(node.components.exportSettings.settings[0]);
+
+    // mutating the clone must not leak into the original
+    cloned.components.exportSettings!.settings[0]!.scale = 99;
+    expect(node.components.exportSettings.settings[0]!.scale).toBe(2);
+  });
+
+  it('omits exportSettings when the source has none', () => {
+    const node = createNode('rect');
+    expect(cloneNode(node).components.exportSettings).toBeUndefined();
+  });
+});
+
 describe('cloneNode — layoutChild component', () => {
   it('clones the per-child auto-layout config (incl. primaryGrow) as a distinct object', () => {
     const node = createNode('rect');

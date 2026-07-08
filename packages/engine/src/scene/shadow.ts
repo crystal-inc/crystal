@@ -15,6 +15,7 @@ import type {
   BaseNode,
   CornerRadiusComponent,
   EffectsComponent,
+  ExportSettingsComponent,
   FillComponent,
   ImageComponent,
   NodeComponents,
@@ -46,6 +47,7 @@ import {
   CORNER_RADIUS,
   CORNER_SMOOTHING,
   EFFECTS,
+  EXPORT_SETTINGS,
   FILLS,
   IMAGE_FIT,
   IMAGE_SRC,
@@ -233,6 +235,15 @@ function assignComponent(
     case 'path':
       if (yNode.has(PATH)) components.path = yNode.get(PATH) as PathComponent;
       else delete components.path;
+      return;
+    case 'exportSettings':
+      if (yNode.has(EXPORT_SETTINGS)) {
+        components.exportSettings = {
+          settings: yNode.get(EXPORT_SETTINGS) as ExportSettingsComponent['settings'],
+        };
+      } else {
+        delete components.exportSettings;
+      }
       return;
     case 'component':
       if (yNode.get(COMPONENT_IS_COMPONENT)) components.component = { isComponent: true };
