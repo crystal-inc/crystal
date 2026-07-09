@@ -153,13 +153,6 @@ export interface RenderCoreModule {
 export interface LoadedRenderCore {
   module: RenderCoreModule;
   /**
-   * The text-layout READ-BACK exports (9d.2) the `RenderCoreCanvasEngine` uses
-   * to build its `ReadbackChannel` for the editor caret/selection + auto-resize.
-   * Identical to `module` (which satisfies `RenderCoreReadbackExports`); exposed
-   * under the typed name the engine's `RenderCoreHandle.readback` expects.
-   */
-  readback: RenderCoreModule;
-  /**
    * Copy a delta `ArrayBuffer` into the wasm heap and apply it to the Rust
    * scene mirror (bulk or incremental — the header carries the BULK flag).
    * Returns the render-core-audit P0 #19 status code (see `_apply_deltas`'s
@@ -476,10 +469,6 @@ export async function loadRenderCore(
 
   return {
     module,
-    // The text-layout read-back exports the `RenderCoreCanvasEngine` builds its
-    // `ReadbackChannel` from (9d.2). `module` satisfies `RenderCoreReadbackExports`
-    // structurally (the `_text_*` exports + `HEAPU8` / `_malloc` / `_free`).
-    readback: module,
     isContextLost: () => contextLost,
     teardown,
     applyDeltas: (buf: ArrayBuffer) => {
@@ -556,8 +545,8 @@ export async function loadRenderCore(
     },
     // HOST-OWNED text read-backs (Task F2-1). These implement EXACTLY the wasm
     // reads `RenderCoreCanvasEngine.installTextLayoutSource` used to do against
-    // the raw `readback` exports — the engine now interns the string node id and
-    // calls these, keeping the byte→LayoutResult parse engine-side.
+    // the raw wasm `_text_*` exports — the engine now interns the string node id
+    // and calls these, keeping the byte→LayoutResult parse engine-side.
     textExtents: (nodeId: number) => {
       const ptr = module._text_extents(nodeId);
       if (ptr === 0) return null;

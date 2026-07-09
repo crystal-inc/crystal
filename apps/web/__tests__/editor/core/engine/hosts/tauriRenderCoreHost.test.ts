@@ -302,6 +302,39 @@ describe('createTauriRenderCoreHost — geometry extra', () => {
       viewportH: 900,
     });
   });
+
+  it('setCanvasRect STILL invokes after the host latches dead (other voids do not)', async () => {
+    const onHostDead = vi.fn();
+    const invoke = vi.fn<TauriInvoke>().mockRejectedValue(new Error('ipc down'));
+    const host = make(invoke, onHostDead);
+
+    // Latch dead via a normal void method's first rejection.
+    host.setBackground(0x111111, 0x222222, 1);
+    await flush();
+    expect(onHostDead).toHaveBeenCalledTimes(1);
+
+    invoke.mockClear();
+    // A regular void is a no-op once dead; setCanvasRect is EXEMPT (it only
+    // touches the main-thread layer, still valid) — the dispose zero-rect must
+    // reach native or a stale Metal frame lingers behind the wasm fallback.
+    host.setViewport(1, 2, 3, 4, 5, 6);
+    expect(invoke).not.toHaveBeenCalled();
+    host.setCanvasRect(0, 0, 0, 0, 2, 900);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith('set_canvas_rect', {
+      x: 0,
+      y: 0,
+      w: 0,
+      h: 0,
+      dpr: 2,
+      viewportH: 900,
+    });
+
+    // A dead-IPC rejection on the exempt path must NOT throw + must NOT re-fire
+    // onHostDead (it's already dead; layer geometry isn't a render fault).
+    await flush();
+    expect(onHostDead).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('createTauriRenderCoreHost — default invoke resolution', () => {

@@ -28,6 +28,10 @@
  *     (unconditional write, no epoch guard) at the HUD's poll cadence — otherwise
  *     a per-delta clear would leave the HUD reading the zero-singleton always.
  *   - `samplePixel` returns the invoke promise directly (async eyedropper read).
+ *   - `setCanvasRect` is EXEMPT from the dead-latch no-op: it touches only the
+ *     injected `CAMetalLayer` on the main thread (never the RenderHost), so it
+ *     stays valid after render-thread death — the dispose zero-rect must still
+ *     reach native or a stale Metal frame lingers behind the wasm fallback.
  *   - `render` never invokes (the native side self-schedules its own frame loop);
  *     `isContextLost` is always false (no GL context to lose on the TS side).
  *
@@ -338,7 +342,17 @@ export function createTauriRenderCoreHost(
 
     // ── Phase-3 geometry extra ───────────────────────────────────────────────
     setCanvasRect(x, y, w, h, dpr, viewportH): void {
-      fireVoid('set_canvas_rect', { x, y, w, h, dpr, viewportH });
+      // EXEMPT from the dead-latch no-op (unlike every other void method):
+      // `set_canvas_rect` touches ONLY the injected `CAMetalLayer` on the main
+      // thread — it never reaches the RenderHost — so it stays VALID after
+      // render-thread death. The dispose zero-rect must still reach native, or a
+      // stale Metal frame lingers behind the wasm fallback (host-death path).
+      // Rejections are caught + ignored so a fully-dead IPC can't throw; it never
+      // latches dead (the latch is already set on that path, and a layer-geometry
+      // failure isn't a render fault).
+      void invoke!('set_canvas_rect', { x, y, w, h, dpr, viewportH }).catch(() => {
+        /* layer geometry is main-thread-only; a dead IPC just means no update */
+      });
     },
 
     // ── teardown ─────────────────────────────────────────────────────────────
