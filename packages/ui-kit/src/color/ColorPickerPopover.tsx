@@ -58,15 +58,24 @@ interface ColorPickerPopoverProps {
   className?: string;
 }
 
-function paintToDefaultGradient(
+/**
+ * Build a gradient of `type` from the current paint. Switching BETWEEN gradient
+ * kinds preserves the user's existing stops and only swaps the per-kind geometry
+ * fields (angle / center / radius); default stops are synthesized only when
+ * coming FROM a solid/image paint. This is what lets the popover's single
+ * SegmentedControl be the sole type selector without discarding edited stops.
+ */
+function paintToGradient(
   paint: Paint,
   type: GradientPaint['type'],
 ): GradientPaint {
-  const baseColor = representativeColor(paint);
-  const stops: ColorStop[] = [
-    { position: 0, color: baseColor },
-    { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
-  ];
+  const stops: ColorStop[] =
+    paint.type !== 'solid' && paint.type !== 'image'
+      ? paint.stops
+      : [
+          { position: 0, color: representativeColor(paint) },
+          { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
+        ];
   switch (type) {
     case 'linear-gradient':
       return { type, stops, angle: 0 };
@@ -118,7 +127,7 @@ export function ColorPickerPopover({
         const gradientPaint =
           paint.type !== 'solid' && paint.type !== 'image' && paint.type === tab
             ? paint
-            : paintToDefaultGradient(paint, tab);
+            : paintToGradient(paint, tab);
         onChange(gradientPaint, opacity);
       }
     },
