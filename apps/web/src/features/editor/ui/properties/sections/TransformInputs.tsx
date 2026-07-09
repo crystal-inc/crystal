@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { RotateCw, FlipHorizontal2, FlipVertical2 } from 'lucide-react';
 import type { ContainerSizingMode } from '@repo/engine/layout';
 import { getAutoLayoutConfigByType } from '@repo/engine/nodes';
@@ -113,26 +113,19 @@ function ConstraintsToggleButton({
   );
 }
 
-export function TransformInputs({
-  ids,
-  constraintsToggle,
-}: {
-  ids: readonly string[];
-  /** When provided, the Position header shows a toggle that reveals the
-   *  Constraints section (see `ConstraintsToggleButton`). Omitted when the
-   *  selection can't take constraints. */
-  constraintsToggle?: { open: boolean; onToggle: () => void };
-}) {
+export function TransformInputs({ ids }: { ids: readonly string[] }) {
   const {
     x, y, width, height, rotation, isLineOrArrow, exists,
     setX, setY, setWidth, setHeight, setRotation, toggleFlipHorizontal, toggleFlipVertical,
   } = useTransform(ids);
   const { layout, setWidthSizing, setHeightSizing } = useAutoLayout(ids);
-  // Drives the live pin glyph in the Position-header constraints toggle. Read
-  // unconditionally (hooks rule); only surfaced when `constraintsToggle` is set.
-  const { horizontal: hRaw, vertical: vRaw } = useConstraints(ids);
+  // Constraints are rarely changed, so they hide behind a toggle beside X/Y.
+  // `canConstrain` gates the toggle; the open-state is LOCAL because both the
+  // toggle AND the revealed section live here — nothing to lift or prop-drill.
+  const { canConstrain, horizontal: hRaw, vertical: vRaw } = useConstraints(ids);
   const constraintH = isMixed(hRaw) ? undefined : (hRaw as ConstraintValue | undefined);
   const constraintV = isMixed(vRaw) ? undefined : (vRaw as ConstraintValue | undefined);
+  const [constraintsOpen, setConstraintsOpen] = useState(false);
   const firstId = ids.length === 1 ? ids[0] : undefined;
   const nodes = useSceneNodes(ids);
 
@@ -212,10 +205,10 @@ export function TransformInputs({
                 mixedDetails={popover('y')}
               />
             </div>
-            {constraintsToggle && (
+            {canConstrain && (
               <ConstraintsToggleButton
-                open={constraintsToggle.open}
-                onToggle={constraintsToggle.onToggle}
+                open={constraintsOpen}
+                onToggle={() => setConstraintsOpen((o) => !o)}
                 horizontal={constraintH}
                 vertical={constraintV}
               />
@@ -245,8 +238,8 @@ export function TransformInputs({
           </Properties.Grid>
         </Properties.Stack>
       </Properties.Section>
-      {/* Revealed by the Position-header toggle — sits directly under X / Y. */}
-      {constraintsToggle?.open && <ConstraintsSection ids={ids} />}
+      {/* Revealed by the toggle beside X / Y — sits directly under Position. */}
+      {constraintsOpen && <ConstraintsSection ids={ids} />}
       <Properties.Section label='Layout'>
         <Properties.Stack>
           {supportsAutoLayout && (

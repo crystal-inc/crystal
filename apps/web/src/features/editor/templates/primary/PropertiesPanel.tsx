@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import { PanelCard } from './PanelCard';
 import {
@@ -111,11 +111,6 @@ function SelectionInspector() {
 
   const has = (type: SectionType) => sectionTypes.includes(type);
 
-  // Constraints are rarely changed, so the section is hidden behind a toggle in
-  // the Position header (mature-tool affordance). The open state is remembered
-  // across selections while the inspector stays mounted.
-  const [constraintsOpen, setConstraintsOpen] = useState(false);
-
   // A box-less container (group) is transparent for visual STYLE: a Fill /
   // Stroke / Effects edit against a selected group targets its paintable
   // children, not the group itself (a group has no body to paint or cast a
@@ -135,16 +130,7 @@ function SelectionInspector() {
       {ids.length >= 2 && <AlignDistributeSection ids={ids} />}
       {singleNode && <NodeNameInput nodeId={singleNode.id} />}
       {singleNode && <ComponentSection nodeId={singleNode.id} />}
-      {has('transform') && (
-        <TransformInputs
-          ids={ids}
-          constraintsToggle={
-            has('constraints')
-              ? { open: constraintsOpen, onToggle: () => setConstraintsOpen((o) => !o) }
-              : undefined
-          }
-        />
-      )}
+      {has('transform') && <TransformInputs ids={ids} />}
       {has('layoutGrid') && <LayoutGridSection ids={ids} />}
       {singleNode && <LayoutChildInputs ids={ids} />}
       {has('fill') && <FillInputs ids={styleIds} />}
