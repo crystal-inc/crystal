@@ -4,8 +4,9 @@
 // real Skia raster.
 
 pub mod arrows;
-// PRODUCTION canvas-background pass (9b.5): page background color + dot grid +
-// fine pixel grid, painted in screen space BEHIND the content tile blit.
+// PRODUCTION canvas-background pass (9b.5): page background color + dot grid,
+// painted in screen space BEHIND the content tile blit; the fine pixel grid is a
+// separate OVER-content overlay (`paint_pixel_grid_overlay`).
 pub mod background;
 // Margin-bleed scratch geometry (stage A1, infra): the per-side bleed margin +
 // the reused 768² scratch-surface dimension that node effects will bake through.

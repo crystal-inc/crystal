@@ -400,9 +400,10 @@ fn blit_visible(state: &mut RenderState) {
 
     // CANVAS-BACKGROUND PASS (9b.5). Paint the page baseline each frame BEFORE
     // compositing the content tiles: the document's background color (honored, not
-    // the old hardcoded grey), the dot grid, and the fine pixel grid — all in
-    // screen space, BEHIND the content. This both establishes the correct page
-    // color AND serves as the required clear (a stale-scale projection no longer
+    // the old hardcoded grey) and the dot grid — in screen space, BEHIND the
+    // content (the fine pixel grid is a separate OVER-content overlay pass). This
+    // both establishes the correct page color AND serves as the required clear (a
+    // stale-scale projection no longer
     // guarantees the cached tiles tile the screen edge-to-edge — a stretched set
     // can under-cover when zooming out — so the edge-to-edge fill is mandatory).
     paint_background(canvas, background, &vp);
