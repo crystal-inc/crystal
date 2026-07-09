@@ -83,7 +83,11 @@
  *   readFrameMetrics    | read_frame_metrics  | (none) → 308-byte metrics buffer
  *   samplePixel         | sample_pixels       | { x, y, w:1, h:1 } → 4 RGBA bytes
  *                       |                     |   x,y = DEVICE px, top-left origin
- *   setCanvasRect       | set_canvas_rect     | { x, y, w, h, dpr }   (Phase-3 extra)
+ *   setCanvasRect       | set_canvas_rect     | { x, y, w, h, dpr, viewportH } (Phase-3 extra;
+ *                       |                     |   viewportH = window.innerHeight CSS px — the
+ *                       |                     |   native FLIP anchors to the WEBVIEW bottom, not
+ *                       |                     |   the window content view, which is taller by the
+ *                       |                     |   macOS title-bar band)
  *                       |                     |   x,y,w,h = CSS px (getBoundingClientRect);
  *                       |                     |   dpr = devicePixelRatio (see wireCanvasRect.ts)
  * ═══════════════════════════════════════════════════════════════════════════
@@ -109,7 +113,7 @@ export interface TauriHostOptions {
 /** Phase-3 geometry method, exposed on the concrete host beyond `RenderCoreHost`. */
 export interface TauriRenderCoreHostExtras {
   /** Push the webview canvas rect (CSS px + dpr) so the native Metal layer aligns. */
-  setCanvasRect(x: number, y: number, w: number, h: number, dpr: number): void;
+  setCanvasRect(x: number, y: number, w: number, h: number, dpr: number, viewportH: number): void;
 }
 
 /** Lazy default invoke — resolved off `window` at call time (node/SSR safe). */
@@ -333,8 +337,8 @@ export function createTauriRenderCoreHost(
     },
 
     // ── Phase-3 geometry extra ───────────────────────────────────────────────
-    setCanvasRect(x, y, w, h, dpr): void {
-      fireVoid('set_canvas_rect', { x, y, w, h, dpr });
+    setCanvasRect(x, y, w, h, dpr, viewportH): void {
+      fireVoid('set_canvas_rect', { x, y, w, h, dpr, viewportH });
     },
 
     // ── teardown ─────────────────────────────────────────────────────────────
