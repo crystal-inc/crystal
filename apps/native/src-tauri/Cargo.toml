@@ -44,4 +44,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc
 # is forced transparent so the sublayer shows through. Feature list copied from
 # the Phase-0 spike (spikes/tauri-hybrid) — proven on the iPad simulator.
 [target.'cfg(target_os = "ios")'.dependencies]
-objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "UIView", "UIResponder"] }
+# `UIScrollView` is added on top of the spike's feature list so `layer.rs` can
+# downcast the WKWebView's internal scroll view and disable page scroll/bounce/
+# zoom (a canvas app must never scroll or pinch-zoom the PAGE).
+objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "UIView", "UIResponder", "UIScrollView"] }
