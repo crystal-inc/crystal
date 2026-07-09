@@ -26,9 +26,11 @@ import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import { DEFAULT_LAYOUT_CONFIG, resolveConstraints } from '@repo/engine/layout';
 import type { ConstraintsComponent } from '@repo/engine/nodes';
+import type { DirtyFlags } from '../../src/types';
 import type { CanvasStateProvider } from '../../src/types';
 import type { EngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+import { ConstraintsSystem } from '../../src/systems/ConstraintsSystem';
 
 interface PresenceOverride {
   x?: number;
@@ -109,6 +111,28 @@ function addChild(
 function resizeFrameWide(t: TransformInteraction) {
   t.onPointerDown(ptr('pointerdown', 100, 50), { x: 100, y: 50 }, RECT);
   t.onPointerMove(ptr('pointermove', 200, 50), { x: 200, y: 50 }, RECT);
+}
+
+/** Grab the E handle at world (100,50) and widen the frame 100→`newWidth`. */
+function resizeFrameTo(t: TransformInteraction, newWidth: number) {
+  t.onPointerDown(ptr('pointerdown', 100, 50), { x: 100, y: 50 }, RECT);
+  t.onPointerMove(ptr('pointermove', newWidth, 50), { x: newWidth, y: 50 }, RECT);
+}
+
+/** Minimal DirtyFlags for driving ConstraintsSystem.update in a test. */
+function emptyDirty(): DirtyFlags {
+  return {
+    isEmpty: true,
+    nodes: new Set(),
+    nodeTouches: new Map(),
+    viewport: false,
+    selection: false,
+    background: false,
+    cursor: false,
+    editing: false,
+    variables: false,
+    presence: false,
+  };
 }
 
 describe('TransformInteraction — frame constraint children reflow LIVE during resize', () => {
@@ -232,5 +256,91 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     // …but the auto-layout frame's child gets NO constraint override
     // (AutoLayoutSystem owns those children — the guard excludes it).
     expect(p.overrides.get('ac')).toBeUndefined();
+  });
+});
+
+/**
+ * Preview MUST equal commit for constraint children, bit-for-bit — including
+ * when `resolveConstraints` yields a FRACTIONAL size. Constraint children commit
+ * through `ConstraintsSystem` → `SceneGraph.updateComponent('transform', …)`,
+ * which rounds x/y/width/height with the engine's `roundTransform` before
+ * storing. The preview override must apply the SAME rounding to the raw resolver
+ * patch, or a child whose resolved width/height is fractional (e.g. a `scale`
+ * child) previews at the raw value and snaps ≤0.5px to the committed value on
+ * release (preview ≠ commit).
+ *
+ * A `scale` child under a 100→150 (×1.5) width resize is the clean case:
+ * width 15 → 22.5 (fractional), which the engine stores as `Math.round(22.5) = 23`.
+ * The frame sits at world (0,0), so the parent offset is 0 and the WORLD override
+ * equals the (rounded) LOCAL patch — compared directly to the commit.
+ */
+describe('TransformInteraction — constraint reflow preview matches commit exactly (no sub-px snap)', () => {
+  it('a scale child with a fractional resolved size previews ROUNDED (matching the commit), not raw', () => {
+    const graph = createStandaloneSceneGraph();
+    seedFrame(graph);
+    addChild(graph, 'c', 'f', { x: 10, y: 10, width: 15, height: 15 }, { horizontal: 'scale', vertical: 'scale' });
+
+    const { ctx, getPresence } = makeCtx(graph, new Set(['f']));
+    const t = new TransformInteraction(ctx);
+    resizeFrameTo(t, 150); // ×1.5 on width only (height unchanged)
+
+    const p = getPresence()!;
+    // Frame's own box: 150, unchanged behavior.
+    expect(p.overrides.get('f')!.width).toBe(150);
+
+    // The raw resolver — the SAME pure function ConstraintsSystem feeds the
+    // engine — yields a half-pixel width here.
+    const raw = resolveConstraints(
+      { width: 100, height: 100 },
+      { width: 150, height: 100 },
+      [{ id: 'c', transform: { x: 10, y: 10, width: 15, height: 15 }, constraints: { horizontal: 'scale', vertical: 'scale' } }],
+    );
+    expect(raw.get('c')).toEqual({ x: 15, width: 22.5 });
+
+    const override = p.overrides.get('c')!;
+    // x scaled to an integer already (10×1.5 = 15) — unchanged.
+    expect(override.x).toBe(15);
+    // width is ROUNDED to what the engine will actually store — NOT the raw 22.5.
+    expect(override.width).toBe(Math.round(22.5)); // 23
+    expect(override.width).not.toBe(22.5);
+  });
+
+  it('preview override equals what ConstraintsSystem commits, bit-for-bit', () => {
+    const child = { x: 10, y: 10, width: 15, height: 15 };
+    const scaleBoth: ConstraintsComponent = { horizontal: 'scale', vertical: 'scale' };
+
+    // ---- Preview (gesture) side ----
+    const previewGraph = createStandaloneSceneGraph();
+    seedFrame(previewGraph);
+    addChild(previewGraph, 'c', 'f', child, scaleBoth);
+    const { ctx, getPresence } = makeCtx(previewGraph, new Set(['f']));
+    const t = new TransformInteraction(ctx);
+    resizeFrameTo(t, 150);
+    const preview = getPresence()!.overrides.get('c')!;
+
+    // ---- Commit side: drive ConstraintsSystem exactly as it runs post-commit ----
+    const commitGraph = createStandaloneSceneGraph();
+    seedFrame(commitGraph);
+    addChild(commitGraph, 'c', 'f', child, scaleBoth);
+    const system = new ConstraintsSystem();
+    system.init({
+      state: {
+        getGraph: () => commitGraph,
+        updateComponent: (id: string, key: never, partial: never) =>
+          commitGraph.updateComponent(id, key, partial),
+      },
+    } as never);
+    system.update(emptyDirty()); // first sight → seed 100×100, no reflow
+    // Frame box commits ROUNDED (150) — exactly what the gesture's commit path writes.
+    commitGraph.updateComponent('f', 'transform', { width: 150 });
+    system.update(emptyDirty()); // reflow the child off the new box
+
+    const committed = commitGraph.getNode('c')!.components.transform;
+
+    // The whole point: preview == commit, no ≤0.5px snap on release. Frame at
+    // world (0,0) → the WORLD override equals the committed LOCAL transform.
+    expect(committed.width).toBe(23);
+    expect(preview.width).toBe(committed.width);
+    expect(preview.x).toBe(committed.x);
   });
 });

@@ -511,27 +511,44 @@ export class TransformInteraction implements CanvasInteraction {
       }
     }
 
-    // Presence source = the frame's own box (from `lastUpdates`) PLUS the
-    // preview-only constraint child patches. Child patches are LOCAL partials
-    // for ids not in `startNodes`, so the world-lift below handles them
-    // identically to a scaled group descendant.
+    // Presence source = the frame's own box + any group-scaled descendants
+    // (both already rounded, from `roundedUpdates`) PLUS the preview-only
+    // constraint child patches. Child patches are LOCAL partials for ids not in
+    // `startNodes`, so the world-lift below handles them identically to a scaled
+    // group descendant. Constraint children are tracked separately
+    // (`constraintChildIds`) because their patches arrive RAW — they still need
+    // the engine's write-time rounding applied so the preview equals the commit
+    // (see the override loop).
     const presenceSource = new Map<string, Partial<TransformSnapshot>>(roundedUpdates);
+    const constraintChildIds = new Set<string>();
     for (const [id, patch] of constraintPatches) {
-      if (!presenceSource.has(id)) presenceSource.set(id, patch);
+      if (!presenceSource.has(id)) {
+        presenceSource.set(id, patch);
+        constraintChildIds.add(id);
+      }
     }
 
-    // Write presence overrides (local x/y — subtract parent offset for selected
-    // nodes whose updates are in world space; descendants' partials are already
-    // in local space so no offset math). Round x/y/width/height so the live
-    // preview shows integer values matching the committed result.
+    // Write presence overrides. Override x/y are WORLD (see NodeTransformOverride);
+    // the primary `startNodes` partials are already in world space, DESCENDANT
+    // partials are local to their parent so only those lift to world (+ parent
+    // offset, which is an integer in this world model — a sum of pixel-snapped
+    // local translations).
     const overrides = new Map<string, NodeTransformOverride>();
-    for (const [id, partial] of presenceSource) {
+    for (const [id, rawPartial] of presenceSource) {
       const node = graph.getNode(id);
       if (!node) continue;
 
-      // Override x/y are WORLD (see NodeTransformOverride). The primary `startNodes`
-      // partials are already computed in world space; DESCENDANT partials are local
-      // to their parent, so lift only those to world (+ parent offset).
+      // A constraint child commits through `ConstraintsSystem` →
+      // `SceneGraph.updateComponent('transform', …)`, which rounds x/y/width/height
+      // with the engine's `roundTransform` before storing. Its raw
+      // `resolveConstraints` patch must therefore go through the SAME rounding
+      // here, or a fractional resolved size (e.g. a `scale` child) would preview
+      // at the raw value and snap ≤0.5px to the rounded committed value on
+      // release. Rounding the LOCAL patch first, then lifting x/y by the (integer)
+      // parent offset, makes the preview WORLD position identical to the committed
+      // one by construction. The frame box + group descendants are already rounded.
+      const partial = constraintChildIds.has(id) ? roundTransform(rawPartial) : rawPartial;
+
       const liftToWorld = !startNodes.has(id);
       const offset = liftToWorld
         ? getParentWorldOffset(graph, node.parentId)
