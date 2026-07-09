@@ -1,13 +1,20 @@
 # apps/native
 
-Native macOS shell for the glaze editor: a Tauri v2 app that loads `apps/web` in
-a transparent webview over a `CAMetalLayer` painted by render-core's Metal
-`RenderHost`. The Rust crate is deliberately thin — window setup, layer
+Native **macOS + iOS** shell for the glaze editor: a Tauri v2 app that loads
+`apps/web` in a transparent webview over a `CAMetalLayer` painted by render-core's
+Metal `RenderHost`. The Rust crate is deliberately thin — window setup, layer
 injection, one `RenderHost`, and one Tauri command per render-core protocol row.
 The web app is host-agnostic (since Phase 2): it auto-selects the
 `render-core-native` backend when it detects Tauri (`isTauri()`) and drives it
 through the exact same `CanvasStateProvider` shell it uses on the web, so caches,
 chrome, gestures, text editing, and undo all ride along unchanged.
+
+Both Apple targets share ONE Metal path — `host.rs` (the render thread + Skia
+context) and `commands.rs` (the 19-command surface) are platform-agnostic; only
+`layer.rs`'s view injection differs (AppKit `NSView` on macOS, UIKit `UIView` on
+iOS) and `set_layer_frame`'s y handling (macOS bottom-left flip vs iOS top-left
+straight-through). iOS is proven on the iPad **simulator** (Phase 4A); real-iPad
+is a human exit gate (see Deferred below).
 
 ## Running (dev)
 
@@ -26,6 +33,38 @@ render backend takes over the canvas.
 
 Requires the pinned toolchain (Rust 1.96.0) and `tauri-cli` 2.11.4.
 
+## Running (iOS simulator)
+
+The `gen/apple` Xcode project is generated ONCE and committed. If it is ever
+deleted, regenerate it with:
+
+```bash
+cd apps/native/src-tauri && cargo tauri ios init   # one-time scaffold
+```
+
+(Requires Xcode + the `aarch64-apple-ios-sim` Rust target; the bundle
+identifier is `com.glaze.editor` — the iOS init rejects `native` as a reserved
+keyword, so the previous `com.glaze.native` was renamed.)
+
+Then, with Vite already running (`pnpm web:dev:only`), boot a simulator and run:
+
+```bash
+xcrun simctl list devices available | grep -i ipad     # pick an iPad
+cargo tauri ios dev 'iPad Pro 11-inch (M5)'            # from src-tauri
+```
+
+The simulator shares the host loopback, so it reaches the dev server at the
+`devUrl` (`http://127.0.0.1:5173`) with no extra wiring. The first iOS build
+compiles + links render-core/Skia for the simulator target and is slow;
+subsequent builds are incremental.
+
+**Simulator caveats.** Duplicate-named simulators (two "iPad Pro 11-inch (M5)"
+etc. across installed runtimes) make `cargo tauri ios dev '<name>'` target an
+arbitrary matching UUID. Boot the exact device you want FIRST
+(`xcrun simctl boot <uuid>`) so it's the only booted match, then pass that
+name. Screenshot the running app with
+`xcrun simctl io booted screenshot /tmp/shot.png`.
+
 ## Architecture
 
 ```
@@ -35,9 +74,9 @@ apps/web (React shell, host-agnostic)
 apps/native/src-tauri/                              ▼
    ├── src/lib.rs        — Builder: managed AppState, setup (layer + host spawn),
    │                        invoke_handler with all 19 commands
-   ├── src/layer.rs      — CAMetalLayer creation + NSView injection at sublayer
-   │                        index 0 (macOS), CSS→CoreAnimation frame FLIP; main
-   │                        thread only
+   ├── src/layer.rs      — CAMetalLayer creation + view injection at sublayer
+   │                        index 0 (macOS NSView / iOS UIView), per-OS CSS→
+   │                        CoreAnimation frame y handling; main thread only
    ├── src/host.rs       — spawns the render-core RenderHost over a LayerTarget
    │                        (builder runs on the render thread; !Send target)
    └── src/commands.rs   — one #[tauri::command] per render-core protocol row,
@@ -50,8 +89,11 @@ apps/native/src-tauri/                              ▼
 
 The transparent webview composites ABOVE the Metal layer, so the editor's UI
 chrome (panels, toolbar) paints normally while the canvas "hole" shows the
-render-core scene through it. Transparency chain: window `transparent: true` +
-`macOSPrivateApi: true` + the `macos-private-api` cargo feature.
+render-core scene through it. Transparency chain: on macOS, window
+`transparent: true` + `macOSPrivateApi: true` + the `macos-private-api` cargo
+feature; on iOS the window option doesn't reach the WKWebView, so `layer.rs`'s
+`make_webview_transparent` walks two levels of subviews clearing `setOpaque` +
+`setBackgroundColor` after injecting the sublayer.
 
 ### Command surface (`commands.rs`)
 
@@ -101,12 +143,33 @@ canvas engine; the command stream flows once inside an editor route.)
 dependency with the `metal` feature. It carries no `package.json` — the pnpm
 scripts (`native:dev`) live in the root `package.json`.
 
+## iOS simulator proof (Phase 4A automated gate)
+
+The iOS port is proven on the iPad simulator, same evidence model as macOS
+Phase-3 (process stderr, not screenshots for the render path). Running
+`cargo tauri ios dev 'iPad Pro 11-inch (M5)'` against a booted iPad built +
+linked render-core/Skia for `aarch64-apple-ios-sim`, deployed the app
+(`com.glaze.editor`), and produced on the device syslog:
+
+```
+[glaze-native] setup complete: render host spawned
+```
+
+That line is the iOS-path proof: `install_canvas_layer` reached the UIView,
+injected the Metal sublayer, and `spawn_render_host` built the Metal context on
+the simulator GPU — the same `host.rs` / `commands.rs` the macOS path uses.
+A booted-simulator screenshot shows the web editor's Workspaces picker rendering
+in the webview. The default `/` route is the picker, which does not mount the
+canvas engine, so (as on macOS) the per-command `[cmd] first …` stream and the
+transparent canvas hole only appear once inside an editor route — that is the
+user-verifiable step below.
+
 ## Deferred to the user (human-only)
 
-The automated proof above confirms the native backend is selected, alive, and
-receiving the full command stream. The following are the human-run Phase-3 exit
-gate and cannot be automated headlessly (and definitely not under a locked
-screen):
+The automated proof confirms the native backend spawns and the webview renders.
+The following are human-run exit gates and cannot be automated headlessly:
+
+**macOS (Phase-3):**
 
 - **Visual parity judgment (spec G2)** — does the natively-rendered scene look
   right next to the web/WASM reference.
@@ -118,3 +181,21 @@ screen):
 - **DPR behavior** — moving the window between displays of different density (the
   `wireCanvasRect` `matchMedia` dpr watcher re-fires `set_canvas_rect`, but the
   visual crispness across the transition is a human judgment).
+
+**iOS (Phase-4A follow-ups):**
+
+- **Editor-entry command stream** — navigate the simulator into an editor route
+  and confirm the `[cmd] first set_canvas_rect / set_viewport / apply_deltas …`
+  stream flows with no `host dead` (not scriptable — the picker is `/`).
+- **Canvas-hole transparency inside the editor** — verify the injected layer
+  shows through (no WHITE hole). `make_webview_transparent` clears two subview
+  levels; if a white hole appears, go deeper into the WKWebView subtree.
+- **Real-iPad entry gate (G1–G4)** — the render-off-thread + protocol-RTT gates
+  re-run on physical hardware (the simulator uses the host GPU/loopback).
+- **Touch interaction polish** — pointer/gesture feel with touch instead of a
+  mouse (drag, marquee, transform handles at finger size).
+- **On-screen keyboard** — text editing with the software keyboard (focus,
+  viewport insets, the PM overlay under the keyboard).
+- **Safe areas** — notch / home-indicator insets vs the canvas rect + chrome.
+- **Memory pressure** — iOS jetsam limits under a large document (VRAM cap +
+  tile-cache eviction on a memory-constrained device).
