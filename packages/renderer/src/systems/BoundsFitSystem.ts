@@ -1,7 +1,6 @@
-import { hasComponent, isAutoFittingContainer } from '@repo/engine/nodes';
+import { getAutoFitPadding, hasComponent, isAutoFittingContainer } from '@repo/engine/nodes';
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
-import { COMPONENT_SET_PADDING } from '../config';
 
 /**
  * Auto-fits a container's bounds to the union of its children.
@@ -12,10 +11,10 @@ import { COMPONENT_SET_PADDING } from '../config';
  * marker (componentSet). So BOTH a group AND a componentSet refit their bounds
  * here — data-driven, no `node.type ===` branch.
  *
- * Padding is componentSet-specific — a set insets its variants by
- * `COMPONENT_SET_PADDING`, while a group hugs its content TIGHT (padding 0).
- * Resolved from the `componentSet` marker, not the type (a group carries no
- * such marker, so it refits with zero pad).
+ * Padding comes from the engine's `getAutoFitPadding(node)` accessor — a set
+ * insets its variants by 20 (the componentSet marker's `autoFitPadding`), while
+ * a group hugs its content TIGHT (0). No `hasComponent('componentSet')` branch:
+ * the generic accessor unifies the type + component surfaces.
  *
  * Skips work when the scene hasn't changed since the last update. Also
  * performs the origin-shift child-offset compensation so the container's
@@ -46,7 +45,7 @@ export class BoundsFitSystem implements EngineSystem {
       if (!localBounds) continue;
 
       // A componentSet insets its variants by a fixed pad; a group hugs tight.
-      const p = hasComponent(node, 'componentSet') ? COMPONENT_SET_PADDING : 0;
+      const p = getAutoFitPadding(node);
       const offsetX = localBounds.minX - p;
       const offsetY = localBounds.minY - p;
       const width = (localBounds.maxX - localBounds.minX) + p * 2;

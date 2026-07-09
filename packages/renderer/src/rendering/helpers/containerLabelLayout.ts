@@ -90,13 +90,15 @@ export function truncateToWidth(
  *
  * Box-less containers (groups) are excluded: they have no persistent box for a
  * label to anchor to, so — like Figma groups — they show none. Gated on the
- * generic `parenting.constrainsChildren` flag, which is false ONLY for the
- * group family (frame / section / componentSet keep it true), so this stays
- * data-driven with no `node.type ===` branch.
+ * generic `display.showsContainerLabel` flag, which is false ONLY for the group
+ * family (frame / section / componentSet keep the default true), so this stays
+ * data-driven with no `node.type ===` branch. The flag is a pure DISPLAY
+ * concern — decoupled from whether the node scales its children
+ * (`parenting.constrainsChildren`), which it formerly piggy-backed on.
  */
 export function eligibleForLabel(node: BaseNode, graph: GraphShim): boolean {
   if (!getParentingConfig(node).acceptsChildren) return false;
-  if (!getParentingConfig(node).constrainsChildren) return false;
+  if (!getDisplayConfig(node).showsContainerLabel) return false;
   if (node.components.appearance.visible === false) return false;
 
   const parent = graph.getParent(node.id);

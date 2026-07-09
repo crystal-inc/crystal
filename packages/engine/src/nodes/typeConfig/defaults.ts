@@ -11,6 +11,7 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
     scalesDescendants: true,
     constrainsChildren: true,
     autoFitsToChildren: false,
+    autoFitPadding: 0,
     absorbsSiblingsOnPlace: false,
     unwrappable: false,
     hoverBehavior: 'body',
@@ -39,12 +40,14 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
   display: {
     containerLabelFontSizePx: 11,
     hidesChildContainerLabels: false,
+    showsContainerLabel: true,
   },
 };
 
 export const DEFAULT_COMPONENT_CONFIG: ComponentConfig = {
   inertContainer: false,
   autoFitsToChildren: false,
+  autoFitPadding: 0,
   acceptsChildren: 'any',
   validate: null,
   hoverBehaviorOverride: null,

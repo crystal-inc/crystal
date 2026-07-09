@@ -35,6 +35,15 @@ export interface ParentingConfig {
    *  hardcode. Resolve with `isAutoFittingContainer(node)` (ORs this type flag
    *  with any auto-fitting component). Default: false. */
   autoFitsToChildren: boolean;
+  /** When this type auto-fits its bounds to its children (see
+   *  `autoFitsToChildren`), the inset in world-units it leaves around the
+   *  children's union. Group: 0 (hugs its content tight). The componentSet
+   *  marker carries its own non-zero pad on `ComponentConfig.autoFitPadding`
+   *  (it rides on a frame-typed node, so the value can't live on the type).
+   *  Resolve with `getAutoFitPadding(node)`, which maxes this type value with
+   *  any auto-fitting component's pad — the numeric twin of
+   *  `isAutoFittingContainer`. Default: 0. */
+  autoFitPadding: number;
   /** When this node is placed in a new location — creation (draw, programmatic
    *  insert, paste, duplicate) or move (canvas drag-end, layer-panel reparent)
    *  — the engine sweeps its new siblings and absorbs any that pass the
@@ -162,6 +171,16 @@ export interface DisplayConfig {
    * this — section is organizational, so its children get their labels.
    */
   hidesChildContainerLabels: boolean;
+  /**
+   * When true, this type shows a screen-space container name label above its
+   * bounding box (frame / section / componentSet). Box-less containers set
+   * this false — a group has no persistent box for the label to anchor to, so
+   * (like Figma groups) it shows none. Distinct from `parenting.acceptsChildren`
+   * and `parenting.constrainsChildren` — the label is a pure DISPLAY concern,
+   * decoupled from whether the node holds or scales children. Read via
+   * `getDisplayConfig(node).showsContainerLabel`. Default: true.
+   */
+  showsContainerLabel: boolean;
 }
 
 export interface NodeTypeConfig {
@@ -200,6 +219,13 @@ export interface ComponentConfig {
    *  renderer fan-out reads one predicate instead of the old
    *  `hasComponent(node,'componentSet')` hardcode. */
   autoFitsToChildren: boolean;
+  /** The inset in world-units this component-anchored auto-fitting container
+   *  leaves around its children's union — the component twin of
+   *  `ParentingConfig.autoFitPadding`. Set on `componentSet` (a set insets its
+   *  variants), replacing the renderer's former
+   *  `hasComponent(node,'componentSet') ? COMPONENT_SET_PADDING : 0` hardcode.
+   *  `getAutoFitPadding(node)` maxes this with the type value. Default: 0. */
+  autoFitPadding: number;
   /** Coarse policy for children when this component is on the parent:
    *  - 'any':  no blanket restriction (specific rules may still apply via validate)
    *  - 'none': read-only — no children accepted at all */
