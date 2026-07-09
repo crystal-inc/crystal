@@ -37,8 +37,8 @@ function makeHost(): TauriRenderCoreHostExtras & { calls: number[][] } {
   const calls: number[][] = [];
   return {
     calls,
-    setCanvasRect(x, y, w, h, dpr) {
-      calls.push([x, y, w, h, dpr]);
+    setCanvasRect(x, y, w, h, dpr, viewportH) {
+      calls.push([x, y, w, h, dpr, viewportH]);
     },
   };
 }
@@ -68,7 +68,7 @@ describe('wireCanvasRect', () => {
     FakeResizeObserver.last = null;
     FakeMediaQueryList.last = null;
     vi.stubGlobal('ResizeObserver', FakeResizeObserver);
-    vi.stubGlobal('window', { devicePixelRatio: 2 });
+    vi.stubGlobal('window', { devicePixelRatio: 2, innerHeight: 900 });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -78,7 +78,7 @@ describe('wireCanvasRect', () => {
     const host = makeHost();
     const canvas = fakeCanvas({ x: 10, y: 20, width: 300, height: 400 });
     wireCanvasRect(host, canvas);
-    expect(host.calls).toEqual([[10, 20, 300, 400, 2]]);
+    expect(host.calls).toEqual([[10, 20, 300, 400, 2, 900]]);
   });
 
   it('observes the canvas element', () => {
@@ -95,7 +95,7 @@ describe('wireCanvasRect', () => {
     FakeResizeObserver.last?.fire();
     FakeResizeObserver.last?.fire();
     expect(host.calls).toHaveLength(3); // 1 immediate + 2 layout changes
-    expect(host.calls[2]).toEqual([5, 6, 7, 8, 2]);
+    expect(host.calls[2]).toEqual([5, 6, 7, 8, 2, 900]);
   });
 
   it('falls back to dpr 1 when devicePixelRatio is absent', () => {
@@ -113,7 +113,7 @@ describe('wireCanvasRect', () => {
     expect(observer.disconnected).toBe(true);
     // dispose pushes exactly one final zero rect (hides the native layer)…
     expect(host.calls).toHaveLength(2);
-    expect(host.calls[1]).toEqual([0, 0, 0, 0, 2]);
+    expect(host.calls[1]).toEqual([0, 0, 0, 0, 2, 0]);
     observer.fire();
     // …and nothing after it
     expect(host.calls).toHaveLength(2);
@@ -121,19 +121,19 @@ describe('wireCanvasRect', () => {
 
   it('re-pushes on a dpr change via a matchMedia resolution query', () => {
     const matchMedia = vi.fn((media: string) => new FakeMediaQueryList(media) as unknown as MediaQueryList);
-    vi.stubGlobal('window', { devicePixelRatio: 2, matchMedia });
+    vi.stubGlobal('window', { devicePixelRatio: 2, innerHeight: 900, matchMedia });
     const host = makeHost();
     wireCanvasRect(host, fakeCanvas({ x: 1, y: 2, width: 3, height: 4 }));
     expect(host.calls).toHaveLength(1); // mount push
     expect(matchMedia).toHaveBeenCalledWith('(resolution: 2dppx)');
     FakeMediaQueryList.last?.fire(); // simulate a density change
     expect(host.calls).toHaveLength(2); // dpr change re-pushed
-    expect(host.calls[1]).toEqual([1, 2, 3, 4, 2]);
+    expect(host.calls[1]).toEqual([1, 2, 3, 4, 2, 900]);
   });
 
   it('tears down the dpr watch on dispose', () => {
     const matchMedia = vi.fn((media: string) => new FakeMediaQueryList(media) as unknown as MediaQueryList);
-    vi.stubGlobal('window', { devicePixelRatio: 2, matchMedia });
+    vi.stubGlobal('window', { devicePixelRatio: 2, innerHeight: 900, matchMedia });
     const host = makeHost();
     const dispose = wireCanvasRect(host, fakeCanvas({ x: 0, y: 0, width: 1, height: 1 }));
     const mql = FakeMediaQueryList.last!;
@@ -141,7 +141,7 @@ describe('wireCanvasRect', () => {
     expect(mql.removed).toBe(true);
     // one final zero-rect push from dispose, then silence
     expect(host.calls).toHaveLength(2);
-    expect(host.calls[1]).toEqual([0, 0, 0, 0, 2]);
+    expect(host.calls[1]).toEqual([0, 0, 0, 0, 2, 0]);
     mql.fire();
     expect(host.calls).toHaveLength(2);
   });

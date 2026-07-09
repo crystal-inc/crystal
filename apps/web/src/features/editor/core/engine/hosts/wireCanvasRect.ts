@@ -28,7 +28,17 @@ export function wireCanvasRect(
 ): () => void {
   const push = (): void => {
     const rect = canvas.getBoundingClientRect();
-    host.setCanvasRect(rect.x, rect.y, rect.width, rect.height, window.devicePixelRatio || 1);
+    // viewportH lets the native side anchor its bottom-left FLIP to the WEBVIEW
+    // bottom — the window content view is taller (macOS title-bar band), so
+    // flipping against it would float the layer up and leave a bottom gap.
+    host.setCanvasRect(
+      rect.x,
+      rect.y,
+      rect.width,
+      rect.height,
+      window.devicePixelRatio || 1,
+      window.innerHeight || 0,
+    );
   };
   const observer = new ResizeObserver(push);
   observer.observe(canvas);
@@ -56,6 +66,6 @@ export function wireCanvasRect(
     // Zero the native layer frame so it stops painting once the editor leaves
     // (e.g. navigating back to the workspace picker) — the layer only becomes
     // visible again on the next mount's first push.
-    host.setCanvasRect(0, 0, 0, 0, window.devicePixelRatio || 1);
+    host.setCanvasRect(0, 0, 0, 0, window.devicePixelRatio || 1, 0);
   };
 }

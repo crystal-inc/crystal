@@ -68,9 +68,13 @@ pub fn install_canvas_layer(
 /// Update the layer frame from a CSS-space (top-left origin) rect, in points.
 ///
 /// The content view's `CALayer` uses a bottom-left origin (the NSView is not
-/// flipped), so the y coordinate is flipped against the superlayer height:
-/// `y_layer = parent_h - y_css - h`. Call on the MAIN thread only.
-pub fn set_layer_frame(layer: &CAMetalLayer, x: f64, y: f64, w: f64, h: f64, parent_h: f64) {
-    let y_layer = parent_h - y - h;
+/// flipped), so the y coordinate is flipped: `y_layer = viewport_h - y_css - h`.
+/// `viewport_h` is the WEBVIEW's height (window.innerHeight) — the webview's
+/// bottom edge is flush with the content view's bottom, while its top sits
+/// below the macOS title-bar band, so anchoring the flip to the (taller)
+/// superlayer height would float the layer up by that band. Call on the MAIN
+/// thread only.
+pub fn set_layer_frame(layer: &CAMetalLayer, x: f64, y: f64, w: f64, h: f64, viewport_h: f64) {
+    let y_layer = viewport_h - y - h;
     layer.setFrame(CGRect::new(CGPoint::new(x, y_layer), CGSize::new(w, h)));
 }

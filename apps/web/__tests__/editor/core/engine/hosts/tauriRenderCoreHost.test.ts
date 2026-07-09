@@ -292,8 +292,15 @@ describe('createTauriRenderCoreHost — geometry extra', () => {
   it('setCanvasRect fires set_canvas_rect', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(undefined);
     const host = make(invoke);
-    host.setCanvasRect(1, 2, 3, 4, 2);
-    expect(invoke).toHaveBeenCalledWith('set_canvas_rect', { x: 1, y: 2, w: 3, h: 4, dpr: 2 });
+    host.setCanvasRect(1, 2, 3, 4, 2, 900);
+    expect(invoke).toHaveBeenCalledWith('set_canvas_rect', {
+      x: 1,
+      y: 2,
+      w: 3,
+      h: 4,
+      dpr: 2,
+      viewportH: 900,
+    });
   });
 });
 
