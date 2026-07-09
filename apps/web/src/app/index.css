@@ -52,9 +52,26 @@
   body {
     font-family: var(--font-sans);
   }
+
+  /* Canvas app: never scroll or rubber-band the PAGE. Harmless on desktop
+     (there's nothing to overscroll); on iOS it complements the native
+     WKScrollView hardening in apps/native so page-level bounce can't happen. */
+  html,
+  body {
+    overscroll-behavior: none;
+  }
 }
 
 :root {
+  /* Safe-area insets (iOS notch / status bar / home indicator), exposed as
+     tokens so floating chrome can clear them under `viewport-fit=cover`. On
+     every non-iOS target `env(safe-area-inset-*)` resolves to 0px, so these are
+     a no-op on desktop. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
   /* Background */
   --bg: #f8f9fb;
   --bg-secondary: #f0f1f5;
