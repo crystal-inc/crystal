@@ -69,7 +69,7 @@ export function WorkspacePicker() {
   const workspaces = entries ?? [];
 
   return (
-    <div className="min-h-screen bg-background px-6 py-16">
+    <div className="min-h-screen bg-bg px-6 py-16">
       <WindowDragRegion />
       <div className="mx-auto w-full max-w-5xl">
         {/* Brand + actions */}

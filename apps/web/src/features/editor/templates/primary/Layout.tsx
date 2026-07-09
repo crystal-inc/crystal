@@ -34,7 +34,7 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
 
   if (boot.state === 'error') {
     return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
+      <div className="min-h-screen bg-bg flex flex-col items-center justify-center gap-4">
         <p className="text-foreground-muted text-sm">Workspace failed to load</p>
         <p className="text-foreground-muted text-xs">{boot.error}</p>
         <button
@@ -50,7 +50,7 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
 
   if (boot.state === 'loading') {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="min-h-screen bg-bg flex items-center justify-center">
         <p className="text-foreground-muted text-sm">Loading...</p>
       </div>
     );
