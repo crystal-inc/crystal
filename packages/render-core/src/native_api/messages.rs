@@ -4,7 +4,9 @@
 //! host method blocks on it (request-reply). Fire-and-forget exports carry no
 //! reply (the host method returns as soon as the message is queued).
 //!
-//! Exports WITHOUT a twin here (by design):
+//! Exports WITHOUT a twin here (by design). This list is the allow-list the
+//! `tests/native_api_parity.rs` guard exempts (its `EXPORTS_WITHOUT_MSG_TWIN`);
+//! every OTHER export is asserted to have a `Msg` variant. Keep the two in sync:
 //!   * `init_gl` / `reinit_gl` — construction lives in the builder + the spawn
 //!     path, not a runtime message.
 //!   * `render` — the loop OWNS rendering (render-on-demand); TS never calls it.
