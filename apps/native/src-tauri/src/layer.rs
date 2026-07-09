@@ -50,10 +50,13 @@ pub fn install_canvas_layer(
     view.setWantsLayer(true);
     let root: Retained<CALayer> = view.layer().expect("content view has no layer");
 
-    // Fill the whole content view initially; `set_canvas_rect` (Task 3) narrows
-    // it to the canvas rect once the web layout settles.
-    let bounds = root.bounds();
-    layer.setFrame(bounds);
+    // Start with a ZERO-SIZE frame: on non-editor routes (the workspace picker)
+    // no canvas is mounted and `set_canvas_rect` never fires, so a full-window
+    // layer would paint the render-core background (dot grid) behind the whole
+    // page. The layer becomes visible only when the editor mounts and pushes
+    // its first canvas rect; leaving the editor zeroes it again (the TS
+    // `wireCanvasRect` dispose pushes a zero rect).
+    layer.setFrame(CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(0.0, 0.0)));
     let scale = view.window().map(|w| w.backingScaleFactor()).unwrap_or(2.0);
     layer.setContentsScale(scale);
 

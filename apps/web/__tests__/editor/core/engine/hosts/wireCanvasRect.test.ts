@@ -111,8 +111,12 @@ describe('wireCanvasRect', () => {
     const observer = FakeResizeObserver.last!;
     dispose();
     expect(observer.disconnected).toBe(true);
+    // dispose pushes exactly one final zero rect (hides the native layer)…
+    expect(host.calls).toHaveLength(2);
+    expect(host.calls[1]).toEqual([0, 0, 0, 0, 2]);
     observer.fire();
-    expect(host.calls).toHaveLength(1); // no further pushes after dispose
+    // …and nothing after it
+    expect(host.calls).toHaveLength(2);
   });
 
   it('re-pushes on a dpr change via a matchMedia resolution query', () => {
@@ -135,7 +139,10 @@ describe('wireCanvasRect', () => {
     const mql = FakeMediaQueryList.last!;
     dispose();
     expect(mql.removed).toBe(true);
+    // one final zero-rect push from dispose, then silence
+    expect(host.calls).toHaveLength(2);
+    expect(host.calls[1]).toEqual([0, 0, 0, 0, 2]);
     mql.fire();
-    expect(host.calls).toHaveLength(1); // no further pushes after dispose
+    expect(host.calls).toHaveLength(2);
   });
 });
