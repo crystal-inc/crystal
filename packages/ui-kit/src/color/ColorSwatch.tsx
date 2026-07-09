@@ -2,22 +2,18 @@ import type { Paint } from '@repo/paint';
 import { paintToCss } from './paintToCss';
 import { CHECKERBOARD_STYLE } from './checkerboard';
 
-/**
- * The rainbow the mixed "M" is filled with (via `background-clip: text`). A
- * multi-hue letter reads as "many different paints" while staying a single
- * glyph — so it fits a 14–18px swatch where a whole "Mixed" word would clip.
- */
-const MIXED_M_GRADIENT = 'linear-gradient(135deg, #ef4444, #f59e0b, #22c55e, #3b82f6, #a855f7)';
-
 interface ColorSwatchProps {
   paint: Paint;
   size?: number;
   onClick?: (e: React.MouseEvent) => void;
   className?: string;
   /**
-   * Multi-selection: paints diverge across the selection. Renders a rainbow
-   * "M" on a neutral swatch instead of the paint preview — a compact "Mixed"
-   * signal that fits any swatch size (the full word lives beside the swatch).
+   * Multi-selection: paints diverge across the selection. Renders a brand-
+   * gradient "M" on a neutral swatch instead of the paint preview — a compact
+   * "Mixed" signal that fits any swatch size (the full word lives beside the
+   * swatch). The "M" is filled (via `background-clip: text`) with the app's
+   * `--primary-gradient` — the SAME single brand-gradient token the primary
+   * pill uses, so the mark's colors can never drift from the logo's.
    */
   mixed?: boolean;
 }
@@ -32,7 +28,7 @@ export function ColorSwatch({ paint, size = 20, onClick, className, mixed }: Col
         className="absolute inset-0 flex items-center justify-center font-bold leading-none select-none"
         style={{
           fontSize: Math.round(size * 0.62),
-          background: MIXED_M_GRADIENT,
+          background: 'var(--primary-gradient)',
           WebkitBackgroundClip: 'text',
           backgroundClip: 'text',
           color: 'transparent',
