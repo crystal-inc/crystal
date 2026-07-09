@@ -1,14 +1,28 @@
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, isAutoFittingContainer } from '@repo/engine/nodes';
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
 import { COMPONENT_SET_PADDING } from '../config';
 
 /**
- * Auto-resizes ComponentSet nodes to fit their variant children with padding.
- * Skips work when the scene hasn't changed since the last update.
+ * Auto-fits a container's bounds to the union of its children.
+ *
+ * Generalized from the former componentSet-only resizer: it gates on the engine
+ * predicate `isAutoFittingContainer(node)`, which ORs the node-type flag
+ * (`parenting.autoFitsToChildren` — group) with the auto-fitting component
+ * marker (componentSet). So BOTH a group AND a componentSet refit their bounds
+ * here — data-driven, no `node.type ===` branch.
+ *
+ * Padding is componentSet-specific — a set insets its variants by
+ * `COMPONENT_SET_PADDING`, while a group hugs its content TIGHT (padding 0).
+ * Resolved from the `componentSet` marker, not the type (a group carries no
+ * such marker, so it refits with zero pad).
+ *
+ * Skips work when the scene hasn't changed since the last update. Also
+ * performs the origin-shift child-offset compensation so the container's
+ * top-left can move to the children's min without visually shifting them.
  */
-export class ComponentSetResizer implements EngineSystem {
-  readonly name = 'componentSetResizer';
+export class BoundsFitSystem implements EngineSystem {
+  readonly name = 'boundsFit';
   private context!: SharedEngineContext;
   private lastVersion = -1;
 
@@ -23,7 +37,7 @@ export class ComponentSetResizer implements EngineSystem {
     this.lastVersion = version;
 
     for (const [, node] of graph.getAllNodes()) {
-      if (!hasComponent(node, 'componentSet') || !hasComponent(node, 'children')) continue;
+      if (!isAutoFittingContainer(node) || !hasComponent(node, 'children')) continue;
 
       const childrenIds = graph.getChildIds(node.id);
       if (childrenIds.length === 0) continue;
@@ -31,7 +45,8 @@ export class ComponentSetResizer implements EngineSystem {
       const localBounds = this.computeChildrenLocalBounds(childrenIds, graph);
       if (!localBounds) continue;
 
-      const p = COMPONENT_SET_PADDING;
+      // A componentSet insets its variants by a fixed pad; a group hugs tight.
+      const p = hasComponent(node, 'componentSet') ? COMPONENT_SET_PADDING : 0;
       const offsetX = localBounds.minX - p;
       const offsetY = localBounds.minY - p;
       const width = (localBounds.maxX - localBounds.minX) + p * 2;

@@ -25,7 +25,7 @@ import {
   PencilPreviewRenderer,
   SnapRenderer,
   InstanceRenderer,
-  ComponentSetResizer,
+  BoundsFitSystem,
   AutoLayoutSystem,
   ConstraintsSystem,
   TextAutoResizeSystem,
@@ -65,7 +65,7 @@ export function createEngine(): CanvasEngine {
   // the size delta and cascades pin/scale to its (non-auto-layout) grandchildren.
   engine.systems.register(new ConstraintsSystem());
   engine.systems.register(new TextAutoResizeSystem());
-  engine.systems.register(new ComponentSetResizer());
+  engine.systems.register(new BoundsFitSystem());
 
   // Shape factory
   const shapeFactory = new ShapeFactory();
@@ -141,7 +141,7 @@ export function createRenderCoreEngine(
   // the size delta and cascades pin/scale to its (non-auto-layout) grandchildren.
   engine.systems.register(new ConstraintsSystem());
   engine.systems.register(new TextAutoResizeSystem());
-  engine.systems.register(new ComponentSetResizer());
+  engine.systems.register(new BoundsFitSystem());
   // SnapGuideStore: the backend-neutral 'snap' plugin. Under PixiJS the SnapRenderer
   // holds + draws the guides; the fork has no rendering layer, so this state-only
   // store receives the gestures' `setGuides`/`clearGuides` (unchanged call sites)

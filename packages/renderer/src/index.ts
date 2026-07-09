@@ -69,7 +69,7 @@ export { RenderingLayer, BaseRenderer } from './rendering/RenderingLayer';
 // Systems
 export { ViewportManager } from './systems/ViewportManager';
 export { CursorManager } from './systems/CursorManager';
-export { ComponentSetResizer } from './systems/ComponentSetResizer';
+export { BoundsFitSystem } from './systems/BoundsFitSystem';
 export { AutoLayoutSystem } from './systems/AutoLayoutSystem';
 export { ConstraintsSystem } from './systems/ConstraintsSystem';
 export { TextAutoResizeSystem } from './systems/TextAutoResizeSystem';

@@ -122,6 +122,31 @@ describe('ConstraintsSystem — mutual exclusivity with auto-layout', () => {
   });
 });
 
+describe('ConstraintsSystem — skips a constraint-less container (group)', () => {
+  it('does NOT reflow a group child with a max constraint on group resize', () => {
+    const g = createStandaloneSceneGraph();
+    // A group is `constrainsChildren: false` — it scales its children rigidly
+    // with its box, so constraint resolution must never touch them.
+    const group = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+    g.addNode(group);
+    const child = createNode('rect', { transform: { x: 10, y: 10, width: 20, height: 20 } });
+    g.addNode(child, group.id);
+    // A `max` constraint would re-pin the child to the right IF constraints ran.
+    g.updateComponent(child.id, 'constraints', { horizontal: 'max', vertical: 'min' });
+
+    const system = new ConstraintsSystem();
+    system.init(makeContext(g));
+    system.update(emptyDirty()); // seed
+    g.updateComponent(group.id, 'transform', { width: 400 });
+    system.update(emptyDirty());
+
+    // The group is skipped: the child keeps its original x (no constraint reflow).
+    const t = g.getNode(child.id)?.components.transform;
+    expect(t?.x).toBe(10);
+    expect(t?.y).toBe(10);
+  });
+});
+
 describe('ConstraintsSystem — cache pruning + re-feed', () => {
   it('prunes lastSize entries for frames removed from the graph', () => {
     const { g, frameId, childId } = seedFrameWithChild({ horizontal: 'max', vertical: 'min' });

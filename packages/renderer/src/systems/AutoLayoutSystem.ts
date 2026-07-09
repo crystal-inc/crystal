@@ -29,8 +29,8 @@ const ALL_SENTINEL = '__all__';
  * version gate returns early, no new writes land, and the render-on-demand loop
  * settles back to sleep.
  *
- * Must be registered BEFORE ComponentSetResizer in setupEngine so that
- * auto-layout positions are settled before ComponentSetResizer measures them.
+ * Must be registered BEFORE BoundsFitSystem in setupEngine so that
+ * auto-layout positions are settled before BoundsFitSystem measures them.
  */
 export class AutoLayoutSystem implements EngineSystem {
   readonly name = 'autoLayout';
