@@ -30,7 +30,7 @@ interface Actions {
 interface Meta {
   canWrap: boolean;
   /** True under the same predicate as `canWrap` (no `rootOnly` node in the
-   *  selection, shared parent). Gates "Wrap in group". */
+   *  selection). Gates "Wrap in group". */
   canGroup: boolean;
   canConvertToSection: boolean;
   canConvertToFrame: boolean;
@@ -83,11 +83,11 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
   const nodes = graph ? ids.map((id) => graph.getNode(id)).filter((n) => n != null) : [];
   const hasSelection = nodes.length > 0;
 
-  // `wrapInContainer` no-ops unless all wrapped nodes share the same parent,
-  // so the menu hides "Wrap in frame" when the selection crosses parents to
-  // avoid a click that would do nothing.
-  const sharedParent = hasSelection && nodes.every((n) => (n.parentId ?? null) === (nodes[0]!.parentId ?? null));
-  const canWrap = hasSelection && sharedParent && nodes.every((n) => !getParentingConfig(n).rootOnly);
+  // `wrapInContainer` supports cross-parent selections — it wraps at the
+  // selection's deepest common ancestor (the root when subtrees are disjoint)
+  // and reparents every node in, world-position-preserved. So the only gate is
+  // that no node is `rootOnly` (a slice can't become a wrapper's child).
+  const canWrap = hasSelection && nodes.every((n) => !getParentingConfig(n).rootOnly);
   // "Wrap in group" shares wrap-in-frame's eligibility exactly — both wrap the
   // same selection into a new container; only the container type differs.
   const canGroup = canWrap;
