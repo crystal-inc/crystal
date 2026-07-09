@@ -1,12 +1,13 @@
 /**
- * Integration test — a GROUP is a paint proxy over its children.
+ * Integration test — a GROUP is a STYLE proxy over its children.
  *
- * A group is box-less (it owns no paint box). Selecting it and editing Fill /
- * Stroke must forward the edit DOWN to the group's paintable children, while
- * transform / appearance / effects stay REAL group properties. This renders the
- * actual `PrimaryPropertiesPanel` for a single-group selection — exercising the
- * real `resolvePaintTargetIds` wiring in `SelectionInspector`, not a duplicate —
- * and asserts against `doc.scene` (the children's fills), never callback spies.
+ * A group is box-less (it owns no paint box, and no body to cast a shadow /
+ * blur from). Selecting it and editing Fill / Stroke / Effects must forward the
+ * edit DOWN to the group's paintable children, while transform / appearance
+ * stay REAL group properties. This renders the actual `PrimaryPropertiesPanel`
+ * for a single-group selection — exercising the real `resolveStyleTargetIds`
+ * wiring in `SelectionInspector`, not a duplicate — and asserts against
+ * `doc.scene` (the children's fills / effects), never callback spies.
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import React from 'react';
@@ -94,5 +95,28 @@ describe('group paint forwarding — property panel', () => {
     doc.undo.undo();
     expect(page.sceneGraph.getNode('rect-a')?.components.fills?.fills).toHaveLength(1);
     expect(page.sceneGraph.getNode('rect-b')?.components.fills?.fills).toHaveLength(1);
+  });
+
+  it('adding an effect fans out to BOTH children in one undo entry, group untouched', async () => {
+    const { doc, user } = await setupGroupSelection();
+    const page = doc.getPages()[0]!;
+
+    const before = doc.undo.undoStackLength;
+    // "Add effect" opens the type picker; picking "Drop Shadow" applies it.
+    await user.click(screen.getByRole('button', { name: 'Add effect' }));
+    await user.click(screen.getByRole('button', { name: 'Drop Shadow' }));
+
+    // Both paintable descendants gained the effect (a group has no body to cast
+    // it from, so the edit lands where it renders — the children)…
+    expect(page.sceneGraph.getNode('rect-a')?.components.effects?.effects).toHaveLength(1);
+    expect(page.sceneGraph.getNode('rect-b')?.components.effects?.effects).toHaveLength(1);
+    // …the box-less group itself never carries its OWN effects (no component)…
+    expect(page.sceneGraph.getNode('group-1')?.components.effects).toBeUndefined();
+    // …and the fan-out is a single undo step.
+    expect(doc.undo.undoStackLength).toBe(before + 1);
+
+    doc.undo.undo();
+    expect(page.sceneGraph.getNode('rect-a')?.components.effects?.effects).toHaveLength(0);
+    expect(page.sceneGraph.getNode('rect-b')?.components.effects?.effects).toHaveLength(0);
   });
 });

@@ -152,12 +152,14 @@ describe('getNodeDefaults', () => {
     const defaults = getNodeDefaults('group');
     expect(defaults).toEqual({
       children: { clipContent: false, layout: null },
-      effects: { effects: [] },
     });
-    // A group is box-less: none of the box-gated components are present.
+    // A group is box-less: none of the box-gated components are present. It
+    // carries no OWN effects either — a group has no body to cast a shadow /
+    // blur from, so an effects edit forwards to its paintable children.
     expect(defaults.fills).toBeUndefined();
     expect(defaults.strokes).toBeUndefined();
     expect(defaults.cornerRadius).toBeUndefined();
+    expect(defaults.effects).toBeUndefined();
   });
 
   it('fires the assertNever exhaustiveness guard for an unknown type', () => {

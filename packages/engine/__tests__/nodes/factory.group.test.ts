@@ -23,18 +23,18 @@ describe('createNode("group")', () => {
     expect(node.components.children!.layout).toBeNull();
   });
 
-  it('carries an effects bag (1:1 Figma shadow/blur), empty by default', () => {
+  it('carries NO effects bag (no body to cast a shadow/blur from — effects forward to children)', () => {
     const node = createNode('group');
-    expect(node.components.effects).toBeDefined();
-    expect(node.components.effects!.effects).toEqual([]);
+    expect(node.components.effects).toBeUndefined();
   });
 
-  it('does NOT carry fills, strokes, cornerRadius, cornerSmoothing', () => {
+  it('does NOT carry fills, strokes, cornerRadius, cornerSmoothing, effects', () => {
     const node = createNode('group');
     expect(node.components.fills).toBeUndefined();
     expect(node.components.strokes).toBeUndefined();
     expect(node.components.cornerRadius).toBeUndefined();
     expect(node.components.cornerSmoothing).toBeUndefined();
+    expect(node.components.effects).toBeUndefined();
   });
 });
 
@@ -96,18 +96,16 @@ describe('isAutoFittingContainer', () => {
 describe('cloneNode("group")', () => {
   it('produces an independent clone (component-driven, no shared refs)', () => {
     const node = createNode('group');
-    node.components.effects!.effects.push({ type: 'dropShadow', visible: true, radius: 4 });
     const clone = cloneNode(node);
 
     expect(clone.type).toBe('group');
+    // The container discriminator + core components are deep-cloned: equal by
+    // value, never shared by reference.
     expect(clone.components.children).toEqual(node.components.children);
     expect(clone.components.children).not.toBe(node.components.children);
-    expect(clone.components.effects!.effects).toHaveLength(1);
-    expect(clone.components.effects).not.toBe(node.components.effects);
-    expect(clone.components.effects!.effects[0]).not.toBe(node.components.effects!.effects[0]);
-
-    // Mutating the clone must not leak into the source.
-    clone.components.effects!.effects.push({ type: 'blur', visible: true, radius: 2 });
-    expect(node.components.effects!.effects).toHaveLength(1);
+    expect(clone.components.appearance).not.toBe(node.components.appearance);
+    expect(clone.components.transform).not.toBe(node.components.transform);
+    // A group carries no effects component to clone (box-less, no body).
+    expect(clone.components.effects).toBeUndefined();
   });
 });
