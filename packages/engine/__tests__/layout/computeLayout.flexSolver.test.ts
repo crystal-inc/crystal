@@ -59,7 +59,7 @@ describe('computeLayout freeze-redistribute — conservation', () => {
    * will start PASSING and `it.fails` will go red — the signal to flip it back
    * to `it(...)`.
    */
-  it.fails('does not over-allocate a max-capped fill when a min-floored sibling is present', () => {
+  it('does not over-allocate a max-capped fill when a min-floored sibling is present', () => {
     const children: LayoutChildInput[] = [
       { id: 'a', transform: t(10, 10), layoutChild: fill({ maxWidth: 30 }) },
       { id: 'b', transform: t(10, 10), layoutChild: fill({ minWidth: 80 }) },
@@ -69,6 +69,67 @@ describe('computeLayout freeze-redistribute — conservation', () => {
     expect(r.get('b')!.width).toBe(80);
     // Conservation: nothing forces overflow (Σmin = 80 ≤ 100), so the content
     // must not exceed the container.
+    expect(r.get('a')!.width + r.get('b')!.width).toBe(100);
+  });
+
+  /**
+   * Edge (a) — min floor forces overflow, mixed-sign co-violators, conserved.
+   * Container inner = 60. A is a fill capped at 20 (max violator), B is a fill
+   * floored at 80 (min violator) — both violate in the SAME pass, opposite
+   * directions. B's floor alone (80) already exceeds the container, so the ONLY
+   * honest assignment is B=80, A collapsed to 0 (a fill with no floor shrinks to
+   * zero when no space remains). The §9.7 fix freezes only B this pass (net
+   * violation +40 > 0), then A resolves to 0 with an empty pool → Σ = 80 (the
+   * minimal overflow B's floor forces, nothing more).
+   *
+   * The old both-signs-at-once freeze pinned A at its cap 20 too → A=20, B=80,
+   * Σ=100 — a spurious extra 20px of overflow on top of B's unavoidable floor.
+   */
+  it('honors a min floor that forces overflow without also over-allocating the max-capped sibling', () => {
+    const children: LayoutChildInput[] = [
+      { id: 'a', transform: t(10, 10), layoutChild: fill({ maxWidth: 20 }) },
+      { id: 'b', transform: t(10, 10), layoutChild: fill({ minWidth: 80 }) },
+    ];
+    const r = computeLayout(t(60, 50), hLayout, children);
+    expect(r.get('a')!.width).toBe(0);
+    expect(r.get('b')!.width).toBe(80);
+    // Only B's floor forces the overflow; A adds nothing to it.
+    expect(r.get('a')!.width + r.get('b')!.width).toBe(80);
+  });
+
+  /**
+   * Edge (b) — two max-capped fills whose caps leave slack (all-same-sign).
+   * Container inner = 300, both fills capped at 50. The proportional split wants
+   * 150 each; both are max violators (net violation −200 < 0), so both freeze at
+   * 50 the first pass. The freed 200px has no flexible item left to absorb it, so
+   * the fills stay at their caps and the slack is empty space the primary-axis
+   * alignment handles — sizes must NOT balloon to fill the container.
+   */
+  it('leaves both max-capped fills at their caps when the freed space has no taker', () => {
+    const children: LayoutChildInput[] = [
+      { id: 'a', transform: t(10, 10), layoutChild: fill({ maxWidth: 50 }) },
+      { id: 'b', transform: t(10, 10), layoutChild: fill({ maxWidth: 50 }) },
+    ];
+    const r = computeLayout(t(300, 50), hLayout, children);
+    expect(r.get('a')!.width).toBe(50);
+    expect(r.get('b')!.width).toBe(50);
+    expect(r.get('a')!.width + r.get('b')!.width).toBe(100);
+  });
+
+  /**
+   * Edge (c) — exact-cancel: one item's +violation equals another's −violation.
+   * Container inner = 100. A capped at 30 (proposed 50 → −20), B floored at 70
+   * (proposed 50 → +20). Net violation = 0 → the §9.7 "freeze ALL at clamped"
+   * branch runs, pinning A=30 and B=70 in one pass → Σ = 100, conserved exactly.
+   */
+  it('conserves when the min and max violations exactly cancel (total violation zero)', () => {
+    const children: LayoutChildInput[] = [
+      { id: 'a', transform: t(10, 10), layoutChild: fill({ maxWidth: 30 }) },
+      { id: 'b', transform: t(10, 10), layoutChild: fill({ minWidth: 70 }) },
+    ];
+    const r = computeLayout(t(100, 50), hLayout, children);
+    expect(r.get('a')!.width).toBe(30);
+    expect(r.get('b')!.width).toBe(70);
     expect(r.get('a')!.width + r.get('b')!.width).toBe(100);
   });
 });

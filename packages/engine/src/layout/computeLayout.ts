@@ -133,12 +133,14 @@ export function computeLayout(
   // Free primary space the fill children share (like CSS `flex-grow`).
   const freePool = Math.max(0, primaryAvailable - totalFixedPrimary - totalGap);
 
-  // Iterative freeze-redistribute solver (standard flex min/max resolution):
-  // distribute `freePool` among the fill children by weight; any fill child
-  // whose proportional size violates its primary-axis clamp is CLAMPED + FROZEN,
-  // its size removed from the pool, and the remainder redistributed among the
-  // still-flexible children. Each pass freezes ≥1 violator (or assigns + stops),
-  // so it terminates in ≤ (fillCount + 1) passes — bounded, no infinite loop.
+  // Iterative freeze-redistribute solver (CSS Flexbox §9.7 min/max resolution):
+  // distribute `freePool` among the fill children by weight, then freeze the
+  // SIGN-matching violators of the total violation (min-floored items when the
+  // net violation is positive, max-capped items when negative, all items when
+  // it's exactly zero) — never both signs in one pass. Frozen sizes leave the
+  // pool; the remainder redistributes among the still-flexible children. Each
+  // pass freezes ≥1 item (or assigns + stops), so it terminates in
+  // ≤ (fillCount + 1) passes — bounded, no infinite loop.
   const fillItems = resolved.filter((r) => r.isFill);
   if (fillItems.length > 0) {
     const frozen = new Set<string>();
@@ -147,24 +149,36 @@ export function computeLayout(
       const flexible = fillItems.filter((r) => !frozen.has(r.id));
       if (flexible.length === 0) break;
       const totalWeight = flexible.reduce((s, r) => s + r.weight, 0);
-      const proposals = flexible.map((r) => ({
-        r,
-        proposed: totalWeight > 0 ? (remainingFree * r.weight) / totalWeight : 0,
-      }));
-      const violators = proposals.filter(
-        (p) =>
-          (p.r.loPrimary !== undefined && p.proposed < p.r.loPrimary) ||
-          (p.r.hiPrimary !== undefined && p.proposed > p.r.hiPrimary),
-      );
-      if (violators.length === 0) {
-        for (const p of proposals) p.r.primarySize = p.proposed;
+      // Proposal + clamp per item; violation = clamped − proposed (signed):
+      // positive ⇒ floored up by a min (min violation), negative ⇒ capped down
+      // by a max (max violation). CSS §9.7 "Fix min/max violations".
+      const proposals = flexible.map((r) => {
+        const proposed = totalWeight > 0 ? (remainingFree * r.weight) / totalWeight : 0;
+        const clamped = clampSize(proposed, r.loPrimary, r.hiPrimary);
+        return { r, clamped, violation: clamped - proposed };
+      });
+      // §9.7 "Freeze over-flexed items": the SIGN of the total violation picks
+      // which side to freeze this pass. Freezing only the sign-matching side
+      // avoids double-applying opposite-direction corrections (a max-cap and a
+      // min-floor both pinning at once), which over-allocated the container.
+      const totalViolation = proposals.reduce((s, p) => s + p.violation, 0);
+      if (totalViolation === 0) {
+        // No net violation → accept the clamped size for every remaining
+        // flexible item and stop. Also the exact-cancel case (a max −k and a
+        // min +k net to 0): freezing all at clamped conserves the total.
+        for (const p of proposals) p.r.primarySize = p.clamped;
         break;
       }
-      for (const v of violators) {
-        const clamped = clampSize(v.proposed, v.r.loPrimary, v.r.hiPrimary);
-        v.r.primarySize = clamped;
-        frozen.add(v.r.id);
-        remainingFree -= clamped;
+      // positive → min-floors dominate → freeze MIN violations (violation > 0)
+      // negative → max-caps dominate → freeze MAX violations (violation < 0)
+      const freezePositive = totalViolation > 0;
+      for (const p of proposals) {
+        const matches = freezePositive ? p.violation > 0 : p.violation < 0;
+        if (matches) {
+          p.r.primarySize = p.clamped;
+          frozen.add(p.r.id);
+          remainingFree -= p.clamped;
+        }
       }
       if (remainingFree < 0) remainingFree = 0;
     }
