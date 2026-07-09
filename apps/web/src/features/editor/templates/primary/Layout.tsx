@@ -21,7 +21,7 @@ import { LeftGlassTray } from './shell/LeftGlassTray';
 import { WorkspacePill } from './shell/WorkspacePill';
 import { PanelsCollapsedProvider } from './shell/PanelsCollapsedProvider';
 import { usePanelsCollapsed } from './shell/PanelsCollapsedContext';
-import { SIDE_PANEL_WIDTH, LEFT_PANEL_OFFSET } from './shell/metrics';
+import { SIDE_PANEL_WIDTH, PROPERTIES_PANEL_WIDTH, LEFT_PANEL_OFFSET } from './shell/metrics';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -138,7 +138,7 @@ function PrimaryEditorBody() {
           {(!collapsed || inspectorVisible) && (
             <Panel.Provider
               side="right"
-              defaultWidth={SIDE_PANEL_WIDTH}
+              defaultWidth={PROPERTIES_PANEL_WIDTH}
               minWidth={200}
               maxWidth={600}
               storageKey={EDITOR_STORAGE_KEYS.panelWidth('right')}
