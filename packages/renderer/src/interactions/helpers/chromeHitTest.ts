@@ -11,7 +11,7 @@
 import type { Point, HandlePosition, ViewportState } from '@repo/engine/geometry';
 import { screenDistanceToWorld } from '@repo/engine/geometry';
 import {
-  CONTAINER_LABEL_HIT_PADDING_PX,
+  GRAB_HIT_PADDING,
   CORNER_RADIUS_HANDLE_HIT,
   SELECTION_HANDLE_SIZE,
   SELECTION_ROTATE_ZONE,
@@ -234,7 +234,7 @@ export interface LabelHitInfo {
  * Pick the container label under the screen point, returning its node id, or
  * null. The label's rect is `[anchorX, anchorX + width] × [anchorY - height,
  * anchorY]` (anchor is the bottom-left, matching the renderer's `anchor.set(0,
- * 1)`), inflated on every side by `CONTAINER_LABEL_HIT_PADDING_PX` so pointing at
+ * 1)`), inflated on every side by `GRAB_HIT_PADDING` (the shared grab padding) so pointing at
  * the name is a touch more forgiving than a pixel-exact glyph box. Walks `labels`
  * in order and returns the first hit — the caller orders them front-to-back
  * (reverse paint order) so the topmost label wins.
@@ -244,7 +244,7 @@ export function hitTestLabel(
   screenY: number,
   labels: readonly LabelHitInfo[],
 ): string | null {
-  const pad = CONTAINER_LABEL_HIT_PADDING_PX;
+  const pad = GRAB_HIT_PADDING;
   for (const label of labels) {
     const left = label.anchorX - pad;
     const top = label.anchorY - label.height - pad;
