@@ -171,6 +171,49 @@ canvas engine, so (as on macOS) the per-command `[cmd] first …` stream and the
 transparent canvas hole only appear once inside an editor route — that is the
 user-verifiable step below.
 
+## iPad polish (Phase 4B)
+
+Phase 4B hardens the iPad experience — all SIMULATOR-verified (no physical iPad
+exists; a recorded decision). Three pieces:
+
+- **WKWebView scroll hygiene** (`layer.rs` → `harden_webview_scroll`): the
+  WKWebView owns a private `UIScrollView`; a canvas app must never scroll,
+  rubber-band, or pinch-zoom the PAGE. On layer install we downcast the webview's
+  internal scroll view and set `bounces = false`, `scrollEnabled = false`,
+  `minimum/maximumZoomScale = 1`, `bouncesZoom = false`. Belt-and-braces on the
+  web side: `overscroll-behavior: none` on `html, body` (apps/web `index.css`).
+- **Viewport + safe areas** (apps/web): the viewport meta gains
+  `viewport-fit=cover, maximum-scale=1, user-scalable=no` (blocks double-tap /
+  pinch PAGE zoom on iOS; a no-op on desktop). `--safe-top/-bottom/-left/-right`
+  CSS tokens (`env(safe-area-inset-*)`, 0px off-iOS) are applied ONLY to the
+  edge-anchored floating chrome — the bottom toolbar clears the home indicator,
+  and the left rail / glass tray / workspace pill clear the top status-bar band
+  and the home indicator. Nothing else is restyled; desktop is unchanged.
+- **Lifecycle** (`lib.rs`): no explicit pause hook — the `RenderHost` loop is
+  render-on-demand and parks when idle, so a backgrounded app (WKWebView JS
+  suspended → no commands) stops issuing frames on its own. See the `run()` doc
+  comment for the accepted in-flight-present caveat and the render-core follow-up
+  sketch (a pause `AtomicBool`), deferred out of this shell.
+
+### iPad simulator verification checklist (human-only)
+
+Run inside an EDITOR route (the `/` picker doesn't mount the canvas). Boot the
+exact device first, then `cargo tauri ios dev 'iPad Pro 11-inch (M5)'`:
+
+- [ ] **Touch pan / zoom / drag** — one-finger drag pans the scene, pinch zooms
+      the SCENE (not the page), dragging a node / marquee works with a finger.
+- [ ] **No page scroll/bounce** — flick anywhere: the PAGE never scrolls or
+      rubber-bands, double-tap never zooms the page.
+- [ ] **On-screen keyboard + IME** — double-tap a text node: the software
+      keyboard appears, typing + IME composition land in the text, the caret
+      tracks. Confirm the keyboard doesn't leave chrome stranded under it.
+- [ ] **Rotation** — `Cmd+←` / `Cmd+→` in the Simulator: chrome re-anchors, the
+      canvas rect tracks, safe-area insets flip with the orientation.
+- [ ] **Backgrounding** — press Home (or `Cmd+Shift+H`): the app survives, and
+      returning to foreground resumes rendering without a crash.
+- [ ] **Safe areas** — no chrome sits under the home indicator or the top
+      status-bar band; the bottom toolbar and left cluster clear both edges.
+
 ## Deferred to the user (human-only)
 
 The automated proof confirms the native backend spawns and the webview renders.
@@ -203,6 +246,8 @@ The following are human-run exit gates and cannot be automated headlessly:
   mouse (drag, marquee, transform handles at finger size).
 - **On-screen keyboard** — text editing with the software keyboard (focus,
   viewport insets, the PM overlay under the keyboard).
-- **Safe areas** — notch / home-indicator insets vs the canvas rect + chrome.
+- **Safe areas** — Phase 4B anchors the chrome off `env(safe-area-inset-*)`;
+  the remaining human judgment is the canvas RECT vs the insets (the render
+  layer still fills the full viewport under the chrome by design).
 - **Memory pressure** — iOS jetsam limits under a large document (VRAM cap +
   tile-cache eviction on a memory-constrained device).
