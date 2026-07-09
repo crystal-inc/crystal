@@ -1,6 +1,8 @@
 import type { LocalScene, SceneGraph } from '@repo/engine/scene';
 import {
+  getParentingConfigByType,
   hasComponent,
+  NODE_TYPES,
   type ArrowheadComponent,
   type BaseNode,
   type ComponentPropertyType,
@@ -1256,20 +1258,31 @@ function writeHeaderV2(view: DataView, count: number, flags: number): void {
 }
 
 /**
- * CORE blend byte. Containers (frame/section kinds) with `'normal'` map to 0
- * (`pass-through` — the D4 mapping: a "normal" container does not flatten its
- * children into an isolated group). Everything else maps through
- * `BLEND_MODES` (`normal` → 1).
+ * Wire kinds that are CONTAINERS — every {@link NodeType} whose typeConfig
+ * `parenting.acceptsChildren` is `true`, mapped to its {@link KINDS_V2} wire
+ * number. DERIVED once at module load from the engine's authoritative
+ * `NODE_TYPES` list + the `getParentingConfigByType` accessor — NOT a
+ * hand-maintained list — so a new container type is picked up automatically and
+ * ONLY types that genuinely carry that config can ever appear here (`instance`,
+ * a read-only wire kind that is not a `NodeType`, can never slip in). Membership
+ * is O(1) at serialize time.
  */
-function coreBlendMode(kind: number, blendMode: BlendMode): number {
-  // CONSTRAINT: this frame/section list must stay in sync with the engine's
-  // `acceptsChildren` containers (typeConfig `parenting.acceptsChildren`) — a
-  // new container type added there must be added here too, or its "normal"
-  // blend would flatten its children into an isolated group instead of
-  // pass-through.
-  const isContainerKind =
-    kind === KINDS_V2.frame || kind === KINDS_V2.section || kind === KINDS_V2.group;
-  if (isContainerKind && blendMode === 'normal') return BLEND_MODES['pass-through'];
+export const CONTAINER_WIRE_KINDS: ReadonlySet<number> = new Set(
+  NODE_TYPES.filter((type) => getParentingConfigByType(type).acceptsChildren).map(
+    (type) => KINDS_V2[type],
+  ),
+);
+
+/**
+ * CORE blend byte. A CONTAINER kind (see {@link CONTAINER_WIRE_KINDS}) with
+ * `'normal'` maps to 0 (`pass-through` — the D4 mapping: a "normal" container
+ * does not flatten its children into an isolated group). Everything else maps
+ * through `BLEND_MODES` (`normal` → 1).
+ */
+export function coreBlendMode(kind: number, blendMode: BlendMode): number {
+  if (blendMode === 'normal' && CONTAINER_WIRE_KINDS.has(kind)) {
+    return BLEND_MODES['pass-through'];
+  }
   return BLEND_MODES[blendMode];
 }
 

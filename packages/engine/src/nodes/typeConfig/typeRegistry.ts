@@ -65,3 +65,13 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
     },
   }),
 };
+
+/**
+ * The authoritative runtime list of every {@link NodeType} — the exhaustive
+ * keys of {@link NODE_TYPE_CONFIG}, which is a `Record<NodeType, …>` so the
+ * compiler forces it to cover the whole union. Consumers that must ENUMERATE
+ * node types at runtime read this instead of re-listing the union by hand — the
+ * list can never drift from `NodeType`. Reading a type's BEHAVIOR still goes
+ * through the accessors (`getParentingConfigByType`, …), never the raw config.
+ */
+export const NODE_TYPES = Object.keys(NODE_TYPE_CONFIG) as readonly NodeType[];
