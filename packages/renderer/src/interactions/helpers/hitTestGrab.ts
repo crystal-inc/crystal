@@ -29,7 +29,10 @@ function distanceToBounds(p: Point, b: Bounds): number {
  * each element's visual bounds by `GRAB_HIT_PADDING` SCREEN px (converted to
  * world via the viewport scale, so the reach is constant at any zoom): a
  * pointer within that reach of an element still grabs it, which keeps thin
- * strokes and small shapes easy to hit. The spatial-index candidate pre-filter
+ * strokes and small shapes easy to hit in OPEN canvas — a pointer already over
+ * another element's body resolves to that element, interior-first (see NEAREST
+ * WINS below), so the padding never lets you grab past what you're on top of.
+ * The spatial-index candidate pre-filter
  * is widened by the same padding so a near-miss node still surfaces as a
  * candidate.
  *
