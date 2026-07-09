@@ -107,7 +107,7 @@ pub(crate) enum Msg {
         reply: Reply<u32>,
     },
     ReadFrameMetrics {
-        reply: Reply<Vec<u8>>, // 308 bytes
+        reply: Reply<Vec<u8>>, // crate::render::engine::FRAME_METRICS_BYTES bytes
     },
     CaretRectFor {
         id: u32,
