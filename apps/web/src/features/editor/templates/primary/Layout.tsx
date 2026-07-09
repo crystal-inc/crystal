@@ -146,7 +146,10 @@ function PrimaryEditorBody() {
             </Panel.Provider>
           )}
         </Editor.Content>
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 scale-110 origin-bottom">
+        <div
+          className="fixed left-1/2 -translate-x-1/2 z-50 scale-110 origin-bottom"
+          style={{ bottom: 'calc(1rem + var(--safe-bottom))' }}
+        >
           <PrimaryToolbar />
         </div>
       </Editor.Shell>
