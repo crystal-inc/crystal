@@ -10,6 +10,7 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
     allowedParentTypes: null,
     scalesDescendants: true,
     constrainsChildren: true,
+    boxless: false,
     autoFitsToChildren: false,
     autoFitPadding: 0,
     absorbsSiblingsOnPlace: false,

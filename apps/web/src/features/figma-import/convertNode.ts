@@ -449,14 +449,15 @@ function processNode(
   // by the per-component converters below.
   const pushForNode: PushWarning = (feature, reason) => push(feature, reason, node.id);
 
-  // A box-less pass-through container (the engine 'group'): it refits its box to
-  // its children and has none of its own, so it carries ONLY its children +
-  // effects — fill / stroke / clip / auto-layout are dropped (never-silent below).
-  // Read from the node-TYPE auto-fit flag, NOT `nodeType === 'group'`: this is
-  // data-driven (a future box-less container inherits the behavior) and reads
-  // pure type policy — the `componentSet` marker (a frame that also auto-fits) is
-  // applied LATER in this function, so a componentSet frame is not box-less here.
-  const isBoxlessContainer = getParentingConfig(node).autoFitsToChildren;
+  // A box-less pass-through container (the engine 'group'): it has no paintable
+  // box of its own, so it carries ONLY its children + effects — fill / stroke /
+  // clip / corner are dropped (never-silent below). Read from the dedicated
+  // node-TYPE `boxless` flag, NOT `nodeType === 'group'` (data-driven: a future
+  // box-less container inherits the behavior) and NOT `autoFitsToChildren`
+  // (box-less and auto-fit are independent axes — a container could auto-fit yet
+  // own a paintable box). The `componentSet` marker (a frame, not box-less) is
+  // applied LATER in this function, so a componentSet frame keeps its box here.
+  const isBoxlessContainer = getParentingConfig(node).boxless;
 
   // Promote node to document root with absolute world coords.
   function promoteToRoot(): void {

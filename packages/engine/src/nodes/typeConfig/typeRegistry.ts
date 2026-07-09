@@ -18,7 +18,7 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
   // already equal the defaults, so — like `frame` — they're omitted.
   // `componentable` is the DEFAULT `true`: like Figma, a group CAN become a
   // component (createComponent converts a single group to a frame-variant first).
-  group:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true, constrainsChildren: false, autoFitsToChildren: true }, geometry: { primitive: 'none' }, display: { showsContainerLabel: false } }),
+  group:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true, constrainsChildren: false, boxless: true, autoFitsToChildren: true }, geometry: { primitive: 'none' }, display: { showsContainerLabel: false } }),
   rect:    defineNodeType({}),
   ellipse: defineNodeType({ geometry: { primitive: 'ellipse' } }),
   text:    defineNodeType({
