@@ -12,7 +12,6 @@ import {
   useSceneNodes,
   requireGraph,
 } from '@/features/editor/core/stores/scene';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 
@@ -29,16 +28,19 @@ import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeRead
  * - Rotation → `computeRotate` around the bbox center by the rotation delta.
  *
  * The bbox-delta paths read the graph snapshot once and apply per-id deltas
- * inside a single `doc.atomic` call — they don't go through `useEditSelection`
- * because that helper is for "same patch fan-out" cases, not for one-shot
- * graph-aware computations.
+ * inside a single synchronous `graph.batchUpdate` — the SAME undo-tracked,
+ * coalescing primitive `useEditSelection` uses. They don't go THROUGH
+ * `useEditSelection` because that helper is for "same patch fan-out" cases,
+ * not for one-shot graph-aware computations; but both route the live multi-
+ * write through `batchUpdate` so a scrub-drag on a multi-selection stays
+ * responsive on every id and collapses to one undo step (no async
+ * `doc.atomic`, no per-frame step boundary).
  *
  * Flip (`toggleFlipHorizontal` / `toggleFlipVertical`) applies per-node
  * uniformly — there's no "flip the selection as a group" mode yet.
  */
 export function useTransform(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const doc = useWorkspaceDoc();
   const edit = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
@@ -58,14 +60,10 @@ export function useTransform(ids: readonly string[]) {
     return out;
   };
 
-  const writeMulti = (
-    label: string,
-    apply: (graph: ReturnType<typeof requireGraph>) => void,
-  ) => {
+  const writeMulti = (apply: (graph: ReturnType<typeof requireGraph>) => void) => {
     if (ids.length === 0) return;
-    doc
-      .atomic(label, () => apply(requireGraph()))
-      .catch((e: unknown) => console.error(`${label} failed:`, e));
+    const graph = requireGraph();
+    graph.batchUpdate(() => apply(graph));
   };
 
   const setX = (v: number) => {
@@ -74,7 +72,7 @@ export function useTransform(ids: readonly string[]) {
       updateComponent(ids[0], 'transform', { x: v });
       return;
     }
-    writeMulti(EDIT_LABEL.x, (graph) => {
+    writeMulti((graph) => {
       const bounds = computeCombinedBounds(graph, new Set(ids));
       const dx = v - bounds.x;
       for (const id of ids) {
@@ -91,7 +89,7 @@ export function useTransform(ids: readonly string[]) {
       updateComponent(ids[0], 'transform', { y: v });
       return;
     }
-    writeMulti(EDIT_LABEL.y, (graph) => {
+    writeMulti((graph) => {
       const bounds = computeCombinedBounds(graph, new Set(ids));
       const dy = v - bounds.y;
       for (const id of ids) {
@@ -108,7 +106,7 @@ export function useTransform(ids: readonly string[]) {
       updateComponent(ids[0], 'transform', { width: v });
       return;
     }
-    writeMulti(EDIT_LABEL.width, (graph) => {
+    writeMulti((graph) => {
       const snaps = snapshotIds();
       const bounds = computeCombinedBounds(graph, new Set(ids));
       // East handle: cursor moves by (v - bounds.width) horizontally.
@@ -125,7 +123,7 @@ export function useTransform(ids: readonly string[]) {
       updateComponent(ids[0], 'transform', { height: v });
       return;
     }
-    writeMulti(EDIT_LABEL.height, (graph) => {
+    writeMulti((graph) => {
       const snaps = snapshotIds();
       const bounds = computeCombinedBounds(graph, new Set(ids));
       const deltas = computeResize(snaps, bounds, 's', { x: 0, y: v - bounds.height }, { shift: false, alt: false });
@@ -141,7 +139,7 @@ export function useTransform(ids: readonly string[]) {
       updateComponent(ids[0], 'transform', { rotation: v });
       return;
     }
-    writeMulti(EDIT_LABEL.rotation, (graph) => {
+    writeMulti((graph) => {
       const snaps = snapshotIds();
       const bounds = computeCombinedBounds(graph, new Set(ids));
       // Pick a representative current rotation — when MIXED we still need a

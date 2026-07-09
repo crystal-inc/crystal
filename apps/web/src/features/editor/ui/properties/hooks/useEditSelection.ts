@@ -1,36 +1,38 @@
 import { useCallback } from 'react';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 
 /**
  * Returns a multi-id write fan-out helper.
  *
- * Single-id: applies the per-id fn directly (no atomic — matches main convention
- * where single-id property writes are bare). Multi-id: wraps in
- * `doc.atomic(label, fn)` so all writes coalesce into one undo entry.
- * Empty ids: no-op.
+ * Fans `apply` out across every id in `ids` through the active SceneGraph's
+ * synchronous `batchUpdate` — the SAME undo-tracked primitive the single-id
+ * property path already writes through. All per-id writes land in ONE Yjs
+ * transaction (one shadow rebuild), and because `batchUpdate` never calls
+ * `stopCapturing`, consecutive edits inside the UndoManager's capture window
+ * coalesce into a SINGLE undo entry.
  *
- * The unawaited Promise is reported via `.catch` so a throwing fn surfaces
- * in the console.
+ * That makes a live drag responsive on every id at once: the color picker
+ * fires `onChange` on every pointermove, and each frame writes synchronously
+ * to all ids (no async `doc.atomic`, no per-frame ActionQueue lag) while the
+ * whole gesture collapses to one undo step (no per-frame `stopCapturing`
+ * boundary). One id or many, the behavior is identical to the single-id path.
+ *
+ * `label` is kept for call-site intent but is NOT attached to the undo entry —
+ * matching the single-id path, the coalesced fan-out is unlabeled. Empty ids:
+ * no-op.
  */
 export function useEditSelection(
   ids: readonly string[],
 ): (label: string, apply: (id: string) => void) => void {
-  const doc = useWorkspaceDoc();
   const key = ids.join(',');
   return useCallback(
-    (label, apply) => {
+    (_label, apply) => {
       if (ids.length === 0) return;
-      if (ids.length === 1) {
-        apply(ids[0]);
-        return;
-      }
-      doc
-        .atomic(label, () => {
-          for (const id of ids) apply(id);
-        })
-        .catch((e: unknown) => console.error(`${label} failed:`, e));
+      requireGraph().batchUpdate(() => {
+        for (const id of ids) apply(id);
+      });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key, doc],
+    [key],
   );
 }
