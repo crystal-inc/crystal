@@ -244,6 +244,106 @@ describe('writeResolvedValue', () => {
     });
   });
 
+  // Regression: the write-back mis-targeted the WRONG collection item when
+  // several were still unstamped. Each property-panel row addresses its item
+  // with its OWN fabricated key (`useStableTargetKey`); `ensureReferenceId`
+  // used to stamp the FIRST unstamped item, so typing into the SECOND row of a
+  // node with two fresh (unstamped) strokes landed the value on the FIRST
+  // stroke. The panel now passes the row's positional `itemIndex` on the
+  // target, which routes the stamp + write to the exact item.
+  describe('collection mis-targeting: itemIndex routes to the addressed item', () => {
+    const solid = { type: 'solid' as const, color: BLACK };
+
+    it('stroke: writing the SECOND unstamped stroke lands on strokes[1], NOT strokes[0]', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph, {
+        strokes: [
+          { paint: solid, width: 1, opacity: 1, position: 'center', visible: true },
+          { paint: solid, width: 2, opacity: 1, position: 'center', visible: true },
+        ],
+      });
+
+      // Address the SECOND stroke with its fabricated key + positional hint.
+      writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 'kB', field: 'width', itemIndex: 1 }, dim(999));
+
+      const strokes = graph.getNode(id)!.components.strokes!.strokes;
+      expect(strokes[1]?.width).toBe(999);            // addressed item got the value
+      expect(strokes[0]?.width).toBe(1);              // sibling UNTOUCHED
+      expect(strokes[1]?.referenceId).toBe('kB');     // addressed item adopted the key
+      expect(strokes[0]?.referenceId).toBeUndefined(); // sibling NOT mis-stamped
+    });
+
+    it('fill: writing the SECOND unstamped fill lands on fills[1], NOT fills[0]', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph, {
+        fills: [
+          { paint: solid, opacity: 1, visible: true },
+          { paint: solid, opacity: 0.5, visible: true },
+        ],
+      });
+
+      writeResolvedValue(graph, id, { kind: 'fill', fillKey: 'fB', field: 'opacity', itemIndex: 1 }, dim(0.2));
+
+      const fills = graph.getNode(id)!.components.fills!.fills;
+      expect(fills[1]?.opacity).toBe(0.2);
+      expect(fills[0]?.opacity).toBe(1);
+      expect(fills[1]?.referenceId).toBe('fB');
+      expect(fills[0]?.referenceId).toBeUndefined();
+    });
+
+    it('effect: writing the SECOND unstamped effect lands on effects[1], NOT effects[0]', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph, {
+        effects: [
+          { type: 'dropShadow', visible: true, radius: 4 },
+          { type: 'dropShadow', visible: true, radius: 8 },
+        ],
+      });
+
+      writeResolvedValue(graph, id, { kind: 'effect', effectKey: 'eB', field: 'radius', itemIndex: 1 }, dim(12));
+
+      const effects = graph.getNode(id)!.components.effects!.effects;
+      expect(effects[1]?.radius).toBe(12);
+      expect(effects[0]?.radius).toBe(4);
+      expect(effects[1]?.referenceId).toBe('eB');
+      expect(effects[0]?.referenceId).toBeUndefined();
+    });
+
+    it('in-order writes to two unstamped strokes each land on their own item', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph, {
+        strokes: [
+          { paint: solid, width: 1, opacity: 1, position: 'center', visible: true },
+          { paint: solid, width: 2, opacity: 1, position: 'center', visible: true },
+        ],
+      });
+
+      writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 'kA', field: 'width', itemIndex: 0 }, dim(10));
+      writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 'kB', field: 'width', itemIndex: 1 }, dim(20));
+
+      const strokes = graph.getNode(id)!.components.strokes!.strokes;
+      expect(strokes[0]?.width).toBe(10);
+      expect(strokes[1]?.width).toBe(20);
+      expect(strokes[0]?.referenceId).toBe('kA');
+      expect(strokes[1]?.referenceId).toBe('kB');
+    });
+
+    it('no itemIndex → first-unstamped fallback (single-item self-heal, 8291d49a, unchanged)', () => {
+      // Guards the 8291d49a single-stroke path: with ONE unstamped stroke and
+      // no positional hint, the write still self-heals onto strokes[0].
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph, {
+        strokes: [{ paint: solid, width: 1, opacity: 1, position: 'center', visible: true }],
+      });
+
+      writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 'sole', field: 'width' }, dim(7));
+
+      const strokes = graph.getNode(id)!.components.strokes!.strokes;
+      expect(strokes[0]?.width).toBe(7);
+      expect(strokes[0]?.referenceId).toBe('sole');
+    });
+  });
+
   describe('cornerRadius', () => {
     it('writes all as number', () => {
       const graph = createStandaloneSceneGraph();

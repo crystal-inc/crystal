@@ -46,6 +46,38 @@ function strokeWidth(doc: WorkspaceDoc, id: string): number | undefined {
   return doc.getPages()[0]!.sceneGraph.getNode(id)?.components.strokes?.strokes[0]?.width;
 }
 
+function strokeWidthAt(doc: WorkspaceDoc, id: string, i: number): number | undefined {
+  return doc.getPages()[0]!.sceneGraph.getNode(id)?.components.strokes?.strokes[i]?.width;
+}
+
+function strokeRefAt(doc: WorkspaceDoc, id: string, i: number): string | undefined {
+  return doc.getPages()[0]!.sceneGraph.getNode(id)?.components.strokes?.strokes[i]?.referenceId;
+}
+
+/** A rect with TWO fresh strokes, both UNSTAMPED (no referenceId), distinct
+ * widths — the exact shape that triggered the mis-target bug. */
+async function setupTwoStrokes() {
+  const rendered = await renderWithDoc(<div />);
+  const { doc, user } = rendered;
+  setCurrentDoc(doc);
+  const page = doc.getPages()[0]!;
+  attachSceneGraph(page.sceneGraph);
+
+  const rect = createNode('rect', {
+    transform: { x: 0, y: 0, width: 100, height: 100 },
+    strokes: {
+      strokes: [
+        { ...createDefaultStroke(), width: 1 },
+        { ...createDefaultStroke(), width: 3 },
+      ],
+    },
+  });
+  page.sceneGraph.addNode(rect);
+
+  rendered.rerender(<StrokeInputs ids={[rect.id]} />);
+  return { doc, user, nodeId: rect.id };
+}
+
 describe('StrokeInputs — width commit', () => {
   afterEach(() => cleanup());
 
@@ -75,6 +107,47 @@ describe('StrokeInputs — width commit', () => {
     await user.tab(); // blur → commit
 
     await waitFor(() => expect(strokeWidth(doc, nodeId)).toBe(12));
+  });
+
+  it('typing into the SECOND unstamped stroke targets strokes[1], leaving strokes[0] untouched', async () => {
+    const { doc, user, nodeId } = await setupTwoStrokes();
+    expect(strokeWidthAt(doc, nodeId, 0)).toBe(1);
+    expect(strokeWidthAt(doc, nodeId, 1)).toBe(3);
+
+    const inputs = screen.getAllByLabelText('Stroke width') as HTMLInputElement[];
+    expect(inputs).toHaveLength(2);
+
+    await user.click(inputs[1]!);
+    await user.clear(inputs[1]!);
+    await user.type(inputs[1]!, '9');
+    await user.keyboard('{Enter}');
+
+    // The SECOND stroke got the value; the first (where the mis-target bug
+    // used to write) is unchanged.
+    await waitFor(() => expect(strokeWidthAt(doc, nodeId, 1)).toBe(9));
+    expect(strokeWidthAt(doc, nodeId, 0)).toBe(1);
+    // Only the addressed item adopted a referenceId — its sibling stays lazy.
+    expect(strokeRefAt(doc, nodeId, 0)).toBeUndefined();
+  });
+
+  it('typing into strokes[0] then strokes[1] lands each value on its own stroke', async () => {
+    const { doc, user, nodeId } = await setupTwoStrokes();
+    const inputs = screen.getAllByLabelText('Stroke width') as HTMLInputElement[];
+
+    await user.click(inputs[0]!);
+    await user.clear(inputs[0]!);
+    await user.type(inputs[0]!, '5');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(strokeWidthAt(doc, nodeId, 0)).toBe(5));
+
+    await user.click(inputs[1]!);
+    await user.clear(inputs[1]!);
+    await user.type(inputs[1]!, '7');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(strokeWidthAt(doc, nodeId, 1)).toBe(7));
+
+    // Both persisted independently.
+    expect(strokeWidthAt(doc, nodeId, 0)).toBe(5);
   });
 });
 

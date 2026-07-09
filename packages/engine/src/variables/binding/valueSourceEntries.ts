@@ -130,10 +130,23 @@ export function clearValueSourceEntries(
  * the target addresses a non-collection field, the node has no items in that
  * collection, or some item already carries the requested id.
  *
- * Strategy when no item carries the id yet: pick the first item that has no
- * `referenceId` and stamp it. Handles "user bound a variable to fill[0] for the
- * first time" — caller supplied a fresh id via `target.fillKey`, we propagate
- * it onto the item.
+ * Strategy when no item carries the id yet:
+ *
+ *  1. If the target carries a positional `itemIndex` (the property-panel row's
+ *     index) AND the item at that index is unstamped, stamp THAT item. Each row
+ *     addresses its item with its own fabricated key, so without the index a
+ *     node with several unstamped items would mis-target: the first-unstamped
+ *     fallback below stamps `items[0]` regardless of which row was edited, and
+ *     the subsequent `findCollectionItemIndex` write then lands on the WRONG
+ *     item. The index pins the stamp to the exact item being edited.
+ *  2. Otherwise pick the first item that has no `referenceId` and stamp it —
+ *     the correct behavior when there is a single unstamped item, or when the
+ *     caller can't supply an index (variable binding via the picker).
+ *
+ * Either way the item and the caller's key then share identity — the contract
+ * `writeResolvedValue`'s `findCollectionItemIndex` lookup relies on. No-op if
+ * the target addresses a non-collection field, the node has no items in that
+ * collection, or some item already carries the requested id.
  *
  * Exported so `writeResolvedValue` can self-heal a collection write whose
  * caller never stamped the id (the trivial plain-number `setValueSource`
@@ -155,7 +168,13 @@ export function ensureCollectionReferenceId(
   if (!items || items.length === 0) return;
   if (items.some((item) => item.referenceId === loc.itemKey)) return;
 
-  const idx = items.findIndex((item) => !item.referenceId);
+  // Prefer the exact item the panel addressed (its positional index), when the
+  // hint is present, in range, and that item is still unstamped.
+  const hinted = loc.itemIndex;
+  const idx =
+    hinted !== undefined && hinted >= 0 && hinted < items.length && !items[hinted]!.referenceId
+      ? hinted
+      : items.findIndex((item) => !item.referenceId);
   if (idx < 0) return;
 
   graph.updateCollectionItem(nodeId, loc.collection, idx, {
