@@ -14,11 +14,19 @@ function inflate(b: Bounds, pad: number): Bounds {
   return { x: b.x - pad, y: b.y - pad, width: b.width + pad * 2, height: b.height + pad * 2 };
 }
 
-/** Distance from a point to an axis-aligned box; 0 when the point is inside it. */
+/**
+ * How far a box must be INFLATED to just reach the point — the per-axis (Chebyshev)
+ * distance `max(dx, dy)`, or 0 when the point is inside. Deliberately NOT Euclidean:
+ * `inflate` grows the box on each axis, so the box contains the point exactly once
+ * it's inflated by `max(dx, dy)`. Using this metric keeps the `<= pad` filter, the
+ * probe ordering, and the hit-test's AABB containment all in agreement — Euclidean
+ * over-measures a corner point, which would drop it from the padded rectangle and
+ * mis-order near-corner candidates.
+ */
 function distanceToBounds(p: Point, b: Bounds): number {
   const dx = Math.max(b.x - p.x, 0, p.x - (b.x + b.width));
   const dy = Math.max(b.y - p.y, 0, p.y - (b.y + b.height));
-  return Math.hypot(dx, dy);
+  return Math.max(dx, dy);
 }
 
 /**
@@ -88,6 +96,9 @@ export function hitTestGrab(
   // pad), and take the first hit — so the nearest GRABBABLE element wins and a
   // nearer non-grabbable one is skipped rather than blocking the grab. Distance 0
   // (pointer inside a box) is the first probe → an exact, un-padded hit-test.
+  // Cost is one hit-test walk per DISTINCT candidate distance (usually 1–3, and
+  // `boundsOf` memoizes the expensive per-candidate bounds); only a dense cluster
+  // of tiny overlapping candidates runs meaningfully more than one walk.
   const distances = [...candidateIds]
     .map((id) => distanceToBounds(worldPoint, boundsOf(id)))
     .filter((d) => d <= pad)
