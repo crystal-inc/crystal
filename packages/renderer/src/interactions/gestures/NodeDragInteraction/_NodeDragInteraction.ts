@@ -32,8 +32,9 @@
  * ephemeral per-frame write). The resulting real copies then drag through the
  * same overlay path as any node.
  */
-import { getParentWorldOffset, getNodeVisualBounds, screenDistanceToWorld, type Bounds, type Point } from '@repo/engine/geometry';
-import { hitTest, findDropTargetContainer, findClickTarget, indexBetween, type SceneGraphLike } from '@repo/engine/scene';
+import { getParentWorldOffset, type Bounds, type Point } from '@repo/engine/geometry';
+import { findDropTargetContainer, findClickTarget, indexBetween, type SceneGraphLike } from '@repo/engine/scene';
+import { hitTestGrab } from '../../helpers/hitTestGrab';
 import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
 import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 import { resolveAutoLayout, type LayoutChildInput, type LayoutConfig } from '@repo/engine/layout';
@@ -48,7 +49,7 @@ import { DragSnapHelper } from './DragSnapHelper';
 import { DragTracker } from '../../helpers/DragTracker';
 import { hasMod } from '@repo/shared';
 import { isModifierKeyEvent } from '../../../shortcuts/matching';
-import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD, SLICE_OUTLINE_HIT_PX } from '../../../config';
+import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD } from '../../../config';
 
 /**
  * Intended reorder position for the primary node within an auto-layout parent,
@@ -152,29 +153,29 @@ export class NodeDragInteraction implements CanvasInteraction {
     const graph = state.getGraph();
 
     const viewport = this.context.state.getViewport();
-    const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
-    // A selected slice should be grabbable from its interior, not just its
-    // dashed outline — pass the selection as `fullHitIds`.
+    // Body grab resolver: a selected slice is grabbable from its interior and
+    // every element's hit region is widened by GRAB_HIT_PADDING.
     const { selectedIds } = state.getSelection();
-    // Only nodes whose AABB contains the point can be the hit — feed the
-    // spatial index's result so per-node bounds work stays O(candidates).
-    const candidateIds = new Set(
-      this.context.spatialIndex.search({ x: worldPoint.x, y: worldPoint.y, width: 0, height: 0 }),
-    );
-    const rawHitId = hitTest(
-      graph,
-      worldPoint,
-      (id) => getNodeVisualBounds(graph, id),
-      sliceTolerance,
-      selectedIds,
-      candidateIds,
-    );
+    const rawHitId = hitTestGrab(graph, worldPoint, viewport, this.context.spatialIndex, selectedIds);
     if (!rawHitId) return false;
 
     const nodeId = this.resolveDragTarget(e, rawHitId, graph, state);
     if (!nodeId) return false;
 
-    this.beginDrag(nodeId, worldPoint);
+    this.beginDragFor(e, nodeId, worldPoint);
+    return true;
+  }
+
+  /**
+   * Arm a move gesture on a SPECIFIC node from `grabPoint` (world). The single
+   * entry point every grab surface funnels through: the body hit-test above,
+   * and — for surfaces painted OUTSIDE the node body (so they can't be
+   * hit-tested) — a caller that already resolved the target, e.g. a container's
+   * name LABEL sitting above the frame (SelectionHandler). A pointerup with no
+   * movement stays a pure select: `onPointerUp` commits only on a real delta.
+   */
+  beginDragFor(e: PointerEvent, nodeId: string, grabPoint: Point): void {
+    this.beginDrag(nodeId, grabPoint);
 
     // Subscribe to modifier keys for the gesture's lifetime so Shift press/release
     // re-computes the axis-lock live without a pointer move.
@@ -184,10 +185,9 @@ export class NodeDragInteraction implements CanvasInteraction {
     // Alt+drag: arm with ALL selected nodes so the entire selection is
     // duplicated once the pointer crosses the drag threshold.
     if (e.altKey) {
-      const { selectedIds } = state.getSelection();
-      this.altDuplicate.arm([...selectedIds], nodeId, worldPoint);
+      const { selectedIds } = this.context.state.getSelection();
+      this.altDuplicate.arm([...selectedIds], nodeId, grabPoint);
     }
-    return true;
   }
 
   onPointerMove(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): void {

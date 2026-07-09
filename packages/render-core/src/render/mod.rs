@@ -4,8 +4,9 @@
 // real Skia raster.
 
 pub mod arrows;
-// PRODUCTION canvas-background pass (9b.5): page background color + dot grid +
-// fine pixel grid, painted in screen space BEHIND the content tile blit.
+// PRODUCTION canvas-background pass (9b.5): page background color + dot grid,
+// painted in screen space BEHIND the content tile blit; the fine pixel grid is a
+// separate OVER-content overlay (`paint_pixel_grid_overlay`).
 pub mod background;
 // Margin-bleed scratch geometry (stage A1, infra): the per-side bleed margin +
 // the reused 768² scratch-surface dimension that node effects will bake through.
@@ -49,7 +50,9 @@ pub mod viewport;
 // not during the user's first gesture (the worst jank moment, esp. WebGL).
 pub mod warmup;
 
-pub use background::{paint_background, BackgroundPattern, BackgroundState};
+pub use background::{
+    paint_background, paint_pixel_grid_overlay, BackgroundPattern, BackgroundState,
+};
 pub use chrome::paint_chrome;
 pub use engine::{RenderState, MAX_IMAGE_UPLOADS_PER_FRAME, MAX_SNAPSHOT_BAKES_PER_FRAME, MAX_TEXT_LAYOUTS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME};
 pub use eviction::{compute_warm_set, EvictPool, EvictionReport, WarmSet};
