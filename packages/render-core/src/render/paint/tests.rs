@@ -2532,3 +2532,60 @@ use crate::tiles::grid::TILE_SIZE;
             "default-shown child must be HIDDEN when the instance overrides visible=false",
         );
     }
+
+    // ── B.1a override lens: resolve_visible / resolve_text / resolve_swap edges ──
+    // The lens methods are pure lookups over an instance's componentProperties
+    // values. The bidirectional visibility PAINT is covered above; the swap/text
+    // PAINT lives behind the metal integration tests. These pin the DEFENSIVE
+    // "wrong value kind / unbound target → None (keep base)" rules directly so
+    // they run in the default (non-metal) test build.
+
+    #[test]
+    fn resolve_visible_returns_bool_or_none_on_wrong_kind_or_missing() {
+        let values = vec![
+            (7u32, PropValue::Bool(true)),
+            (8u32, PropValue::Text("x".into())), // wrong kind for a visible def
+        ];
+        let ctx = OverrideContext::new(&values);
+        assert_eq!(ctx.resolve_visible(7), Some(true), "explicit bool wins");
+        assert_eq!(
+            ctx.resolve_visible(8),
+            None,
+            "a non-bool value never drives visible (falls back to the base flag)"
+        );
+        assert_eq!(ctx.resolve_visible(9), None, "an unbound def keeps the base flag");
+    }
+
+    #[test]
+    fn resolve_text_returns_str_or_none_on_wrong_kind_or_missing() {
+        let values = vec![
+            (3u32, PropValue::Text("Hi".into())),
+            (4u32, PropValue::Bool(true)), // wrong kind for a characters def
+        ];
+        let ctx = OverrideContext::new(&values);
+        assert_eq!(ctx.resolve_text(3), Some("Hi"), "explicit text overrides characters");
+        assert_eq!(
+            ctx.resolve_text(4),
+            None,
+            "a non-text value never overrides characters (keeps the base string)"
+        );
+        assert_eq!(ctx.resolve_text(5), None, "an unbound characters def keeps the base string");
+    }
+
+    #[test]
+    fn resolve_swap_ignores_zero_target_and_wrong_kind() {
+        let values = vec![
+            (1u32, PropValue::Ref(42)),
+            (2u32, PropValue::Ref(0)),     // 0 = unresolvable → keep own variant
+            (3u32, PropValue::Bool(true)), // wrong kind for a swap def
+        ];
+        let ctx = OverrideContext::new(&values);
+        assert_eq!(ctx.resolve_swap(1), Some(42), "a non-zero ref target swaps the variant");
+        assert_eq!(
+            ctx.resolve_swap(2),
+            None,
+            "a zero target is unresolvable → no swap (keep the nested instance's own variant)"
+        );
+        assert_eq!(ctx.resolve_swap(3), None, "a non-ref value never swaps");
+        assert_eq!(ctx.resolve_swap(9), None, "an unbound swap def keeps the instance's own variant");
+    }

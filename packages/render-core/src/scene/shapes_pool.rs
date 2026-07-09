@@ -1124,6 +1124,56 @@ mod tests {
         assert_eq!(pool.reorder_children(ROOT_PARENT, &[1]), Some(vec![]));
     }
 
+    // ── P0 #13: would_create_parent_cycle (the wire-boundary cycle guard) ────
+    // First principles: linking `child`'s parent to `new_parent` closes a cycle
+    // iff `new_parent == child` (self-parent) OR walking up `new_parent`'s
+    // EXISTING chain reaches `child`. An unknown ancestor (forward reference) is
+    // treated as root → NOT a cycle. These pin the primary defense that makes an
+    // adversarial buffer unable to construct a cycle in the first place.
+
+    #[test]
+    fn cycle_guard_flags_self_parent() {
+        // Self-parent is the trivial one-hop cycle — flagged even when the id
+        // isn't in the pool yet (the check is on the requested link, not state).
+        let pool = ShapesPool::new();
+        assert!(pool.would_create_parent_cycle(5, 5));
+    }
+
+    #[test]
+    fn cycle_guard_flags_a_direct_two_cycle_against_current_state() {
+        // Pool: 2 is a child of 1 (1 at root). Requesting 1's parent = 2 would
+        // close 1→2→1. Walk up from new_parent 2: 2's parent is 1 == child → cycle.
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape(1, ROOT_PARENT));
+        pool.upsert(shape(2, 1));
+        assert!(pool.would_create_parent_cycle(1, 2));
+    }
+
+    #[test]
+    fn cycle_guard_flags_a_multi_hop_loop() {
+        // Chain 1 ← 2 ← 3 (3 under 2 under 1). Requesting 1's parent = 3 closes
+        // 1→3→2→1. Walk up from 3 reaches 1 after two hops → cycle.
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape(1, ROOT_PARENT));
+        pool.upsert(shape(2, 1));
+        pool.upsert(shape(3, 2));
+        assert!(pool.would_create_parent_cycle(1, 3));
+    }
+
+    #[test]
+    fn cycle_guard_allows_non_cyclic_and_forward_references() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape(1, ROOT_PARENT));
+        pool.upsert(shape(2, ROOT_PARENT));
+        // Sibling reparent (1 under 2): walking up from 2 reaches root, not 1.
+        assert!(!pool.would_create_parent_cycle(1, 2));
+        // Root parent is never a cycle.
+        assert!(!pool.would_create_parent_cycle(1, ROOT_PARENT));
+        // Forward parent reference (99 not yet in the pool) → treated as root,
+        // NOT a cycle — the documented forward-reference contract is unaffected.
+        assert!(!pool.would_create_parent_cycle(5, 99));
+    }
+
     fn geo_shape(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32) -> Shape {
         Shape {
             id,
