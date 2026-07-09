@@ -44,6 +44,12 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
     // marker rides on a frame-typed node, so the flag can't live on the node
     // type; `isAutoFittingContainer(node)` unifies both surfaces.
     autoFitsToChildren: true,
+    // Inset (world-units) the set leaves around its variants' union when it
+    // auto-fits — replaces the renderer's former
+    // `hasComponent(node,'componentSet') ? COMPONENT_SET_PADDING : 0` hardcode.
+    // Mirrors the renderer's `COMPONENT_SET_PADDING` (also used by the dashed
+    // border trait); the two must stay in sync across the engine/renderer split.
+    autoFitPadding: 20,
     suppressesHoverOverride: true,
     validate: ({ parent, child }) => {
       if (hasComponent(parent, 'componentSet') && child.parentId !== parent.id) return true;

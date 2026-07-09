@@ -17,6 +17,7 @@ export {
   shouldHideSelectionHandles,
   isInertContainer,
   isAutoFittingContainer,
+  getAutoFitPadding,
   isTextEditable,
   canAcceptChild,
   canAcceptChildInGraph,

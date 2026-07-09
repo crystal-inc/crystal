@@ -35,3 +35,20 @@ describe('getDisplayConfig.hidesChildContainerLabels', () => {
     expect(getDisplayConfig(node).hidesChildContainerLabels).toBe(false);
   });
 });
+
+describe('getDisplayConfig.showsContainerLabel', () => {
+  it('frame shows a container label (default true)', () => {
+    const node = createNode('frame', {});
+    expect(getDisplayConfig(node).showsContainerLabel).toBe(true);
+  });
+
+  it('section shows a container label', () => {
+    const node = createNode('section', {});
+    expect(getDisplayConfig(node).showsContainerLabel).toBe(true);
+  });
+
+  it('group is box-less → shows no container label', () => {
+    const node = createNode('group', {});
+    expect(getDisplayConfig(node).showsContainerLabel).toBe(false);
+  });
+});
