@@ -2,6 +2,7 @@ import { Select } from '@repo/ui-kit/inputs/Select';
 import type { ConstraintValue } from '@repo/engine/nodes';
 import { Properties } from '../index';
 import { useConstraints } from '../hooks/useConstraints';
+import { constraintEdgeStates } from './constraintEdgeStates';
 import { isMixed } from '@/features/editor/core/utils/mixed';
 
 const MIXED_SENTINEL = '__mixed__';
@@ -50,18 +51,20 @@ export function ConstraintsSection({ ids }: { ids: readonly string[] }) {
   const hVal: ConstraintValue | undefined = hMixed ? undefined : (horizontal as ConstraintValue | undefined);
   const vVal: ConstraintValue | undefined = vMixed ? undefined : (vertical as ConstraintValue | undefined);
 
-  const startActiveH = hVal === 'min' || hVal === 'stretch';
-  const endActiveH = hVal === 'max' || hVal === 'stretch';
-  const startActiveV = vVal === 'min' || vVal === 'stretch';
-  const endActiveV = vVal === 'max' || vVal === 'stretch';
-  const centerH = hVal === 'center';
-  const centerV = vVal === 'center';
+  // Shared with the Position-header mini glyph, so both agree on "active".
+  const {
+    startH: startActiveH,
+    endH: endActiveH,
+    startV: startActiveV,
+    endV: endActiveV,
+    center: centerActive,
+  } = constraintEdgeStates(hVal, vVal);
 
   const edgeCls = (active: boolean) =>
     `absolute transition-colors ${active ? 'bg-primary' : 'bg-[var(--panel-separator)] hover:bg-foreground-muted'}`;
 
   return (
-    <Properties.Section label='Constraints'>
+    <Properties.Section label='Constraints' labelSize='label'>
       <div className='flex items-center gap-2'>
         {/* Pin widget — 3×3: 4 edge bars + a center dot. */}
         <div
@@ -105,12 +108,12 @@ export function ConstraintsSection({ ids }: { ids: readonly string[] }) {
           <button
             type='button'
             aria-label='Constrain center'
-            aria-pressed={centerH || centerV}
+            aria-pressed={centerActive}
             onClick={() => {
               setHorizontal('center');
               setVertical('center');
             }}
-            className={`${edgeCls(centerH || centerV)} left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full`}
+            className={`${edgeCls(centerActive)} left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full`}
             style={{ width: 8, height: 8, cursor: 'pointer' }}
           />
         </div>
