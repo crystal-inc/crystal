@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { wrapInContainer } from '../../src/operations/wrapInContainer';
+import { getWorldTransform } from '../../src/geometry';
 
 describe('wrapInContainer', () => {
   it('wraps two nodes in a new frame and preserves their absolute positions', () => {
@@ -58,20 +59,115 @@ describe('wrapInContainer', () => {
     expect(frame.components.fills?.fills).toEqual([]);
   });
 
-  it('aborts (returns null) when nodes come from different parents', () => {
-    const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 500, height: 500 } });
-    const rootRect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
-    const childRect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
-    graph.addNode(frame);
-    graph.addNode(rootRect);
-    graph.addNode(childRect, frame.id);
+  // ── Same-parent regression guard (behavior byte-identical to pre-cross-parent) ──
 
-    const result = wrapInContainer(graph, [rootRect.id, childRect.id], 'frame');
-    expect(result).toBeNull();
-    // Both nodes remain at their original parents
-    expect(graph.getNode(rootRect.id)!.parentId).toBeNull();
-    expect(graph.getNode(childRect.id)!.parentId).toBe(frame.id);
+  it('wraps a same-parent (non-root) selection under that shared parent, positions preserved', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: { x: 10, y: 10, width: 300, height: 300 } });
+    graph.addNode(frame);
+    // Two siblings inside the frame.
+    const a = createNode('rect', { transform: { x: 5, y: 5, width: 50, height: 50 } });
+    const b = createNode('rect', { transform: { x: 100, y: 5, width: 50, height: 50 } });
+    graph.addNode(a, frame.id);
+    graph.addNode(b, frame.id);
+
+    const worldA = getWorldTransform(graph, a.id);
+    const worldB = getWorldTransform(graph, b.id);
+
+    const groupId = wrapInContainer(graph, [a.id, b.id], 'group');
+    expect(groupId).not.toBeNull();
+
+    // The wrapper's common ancestor IS the shared parent frame (not root).
+    expect(graph.getNode(groupId!)!.parentId).toBe(frame.id);
+    expect(graph.getChildIds(groupId!)).toEqual(expect.arrayContaining([a.id, b.id]));
+
+    // On-screen positions unchanged.
+    expect(getWorldTransform(graph, a.id)).toMatchObject({ x: worldA.x, y: worldA.y });
+    expect(getWorldTransform(graph, b.id)).toMatchObject({ x: worldB.x, y: worldB.y });
+  });
+
+  // ── Cross-parent wrapping (the feature) ──
+
+  it('wraps two nodes in DIFFERENT frames into a group at the common ancestor (root), positions preserved', () => {
+    const graph = createStandaloneSceneGraph();
+    const frameA = createNode('frame', { transform: { x: 10, y: 10, width: 200, height: 200 } });
+    const frameB = createNode('frame', { transform: { x: 300, y: 10, width: 200, height: 200 } });
+    graph.addNode(frameA);
+    graph.addNode(frameB);
+    const a = createNode('rect', { transform: { x: 5, y: 5, width: 50, height: 50 } });
+    const b = createNode('rect', { transform: { x: 5, y: 5, width: 50, height: 50 } });
+    graph.addNode(a, frameA.id); // world (15,15)
+    graph.addNode(b, frameB.id); // world (305,15)
+
+    const worldA = getWorldTransform(graph, a.id);
+    const worldB = getWorldTransform(graph, b.id);
+
+    const groupId = wrapInContainer(graph, [a.id, b.id], 'group');
+    expect(groupId).not.toBeNull();
+
+    const group = graph.getNode(groupId!)!;
+    expect(group.type).toBe('group');
+    // Common ancestor of two disjoint subtrees is the document root.
+    expect(group.parentId).toBeNull();
+    expect(graph.getRootIds()).toContain(groupId!);
+    expect(graph.getChildIds(groupId!)).toEqual(expect.arrayContaining([a.id, b.id]));
+
+    // Both pulled out of their original frames into the group, world unchanged.
+    expect(getWorldTransform(graph, a.id)).toMatchObject({ x: worldA.x, y: worldA.y });
+    expect(getWorldTransform(graph, b.id)).toMatchObject({ x: worldB.x, y: worldB.y });
+  });
+
+  it('wraps a root node + a node inside a frame into a new frame at root, world preserved', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: { x: 100, y: 0, width: 200, height: 200 } });
+    graph.addNode(frame);
+    const rootRect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
+    const innerRect = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50 } });
+    graph.addNode(rootRect); // world (0,0)
+    graph.addNode(innerRect, frame.id); // world (110,10)
+
+    const worldRoot = getWorldTransform(graph, rootRect.id);
+    const worldInner = getWorldTransform(graph, innerRect.id);
+
+    const frameId = wrapInContainer(graph, [rootRect.id, innerRect.id], 'frame');
+    expect(frameId).not.toBeNull();
+
+    const wrapper = graph.getNode(frameId!)!;
+    expect(wrapper.parentId).toBeNull();
+    expect(graph.getChildIds(frameId!)).toEqual(
+      expect.arrayContaining([rootRect.id, innerRect.id]),
+    );
+
+    expect(getWorldTransform(graph, rootRect.id)).toMatchObject({ x: worldRoot.x, y: worldRoot.y });
+    expect(getWorldTransform(graph, innerRect.id)).toMatchObject({ x: worldInner.x, y: worldInner.y });
+  });
+
+  it('places a SECTION wrapper at root when the common ancestor is a non-section frame (allowedParentTypes)', () => {
+    const graph = createStandaloneSceneGraph();
+    // A plain frame at root holding two rects.
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 300, height: 300 } });
+    graph.addNode(frame);
+    const a = createNode('rect', { transform: { x: 5, y: 5, width: 50, height: 50 } });
+    const b = createNode('rect', { transform: { x: 100, y: 5, width: 50, height: 50 } });
+    graph.addNode(a, frame.id);
+    graph.addNode(b, frame.id);
+
+    const worldA = getWorldTransform(graph, a.id);
+    const worldB = getWorldTransform(graph, b.id);
+
+    const sectionId = wrapInContainer(graph, [a.id, b.id], 'section');
+    expect(sectionId).not.toBeNull();
+
+    const section = graph.getNode(sectionId!)!;
+    expect(section.type).toBe('section');
+    // section.allowedParentTypes = ['section']; the common-ancestor frame rejects
+    // it, so the placement walks up to the root (root always accepts).
+    expect(section.parentId).toBeNull();
+    expect(graph.getRootIds()).toContain(sectionId!);
+    // Both rects pulled out of the frame into the section, world preserved.
+    expect(graph.getChildIds(sectionId!)).toEqual(expect.arrayContaining([a.id, b.id]));
+    expect(getWorldTransform(graph, a.id)).toMatchObject({ x: worldA.x, y: worldA.y });
+    expect(getWorldTransform(graph, b.id)).toMatchObject({ x: worldB.x, y: worldB.y });
   });
 
   it('aborts (returns null) when any node fails canAcceptChild', () => {
@@ -83,5 +179,21 @@ describe('wrapInContainer', () => {
     expect(result).toBeNull();
     // graph is unchanged — slice still at root, no wrapper exists
     expect(graph.getNode(slice.id)?.parentId).toBeNull();
+  });
+
+  it('aborts (returns null) when a rootOnly slice is part of a cross-parent selection', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    graph.addNode(frame);
+    const inner = createNode('rect', { transform: { x: 5, y: 5, width: 50, height: 50 } });
+    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    graph.addNode(inner, frame.id);
+    graph.addNode(slice);
+
+    const result = wrapInContainer(graph, [inner.id, slice.id], 'frame');
+    expect(result).toBeNull();
+    // Nothing moved — the whole op aborts atomically.
+    expect(graph.getNode(inner.id)!.parentId).toBe(frame.id);
+    expect(graph.getNode(slice.id)!.parentId).toBeNull();
   });
 });

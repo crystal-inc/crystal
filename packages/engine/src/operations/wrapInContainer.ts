@@ -5,12 +5,45 @@ import { computeCombinedBounds, getWorldTransform, getParentWorldOffset } from '
 import type { NodeType } from '../nodes/types';
 
 /**
- * Wraps the given nodes in a new container node (frame, section, or group) placed at
- * their combined bounding box. The container becomes a sibling of the first
- * node's parent, and every wrapped node is reparented into it with local
- * coordinates recomputed so their on-screen positions stay identical.
+ * Deepest ancestor common to EVERY node in `ids`, or `null` (document root)
+ * when the selection spans disjoint subtrees. Each node's root→parent ancestor
+ * path is compared position-by-position; the last shared entry is the deepest
+ * common ancestor. A node is never its own ancestor, so selecting a container
+ * plus a node inside it resolves to that container's parent (both are then
+ * pulled into the wrapper as siblings).
+ */
+function deepestCommonAncestorId(graph: SceneGraphLike, ids: readonly string[]): string | null {
+  // getAncestors is nearest-first ([parent, …, root]); reverse to root-first.
+  const paths = ids.map((id) => graph.getAncestors(id).map((a) => a.id).reverse());
+  let depth = Infinity;
+  for (const p of paths) depth = Math.min(depth, p.length);
+
+  let common: string | null = null;
+  for (let i = 0; i < depth; i++) {
+    const candidate = paths[0]![i]!;
+    if (!paths.every((p) => p[i] === candidate)) break;
+    common = candidate;
+  }
+  return common;
+}
+
+/**
+ * Wraps the given nodes in a new container node (frame, section, or group).
  *
- * Returns the new container's id, or `null` if `nodeIds` is empty.
+ * The wrapper is placed at the selection's DEEPEST COMMON ANCESTOR (the
+ * document root when the selection spans disjoint subtrees), and every node —
+ * regardless of its original parent — is reparented into it keeping its
+ * on-screen (world) position. A same-parent selection resolves its common
+ * ancestor to that shared parent, so it behaves exactly as before.
+ *
+ * If the common ancestor cannot legally hold the wrapper type (e.g. a
+ * `section` wrapper whose common ancestor is a plain frame — a section may only
+ * live under a section or the root), the placement walks UP to the nearest
+ * accepting ancestor; the root always accepts a non-`rootOnly` wrapper.
+ *
+ * Returns the new container's id, or `null` when `nodeIds` is empty, a node is
+ * missing, or any node cannot be a legal child of the wrapper (e.g. a
+ * `rootOnly` slice).
  */
 export function wrapInContainer(
   graph: SceneGraphLike,
@@ -19,46 +52,53 @@ export function wrapInContainer(
 ): string | null {
   if (nodeIds.length === 0) return null;
 
-  // Pre-validate: all nodes must share the same parent.
-  const firstNode = graph.getNode(nodeIds[0]!);
-  if (!firstNode) return null;
-  const sharedParentId = firstNode.parentId ?? null;
-  for (const id of nodeIds) {
-    if ((graph.getNode(id)?.parentId ?? null) !== sharedParentId) return null;
-  }
+  const nodes = nodeIds.map((id) => graph.getNode(id));
+  if (nodes.some((n) => n == null)) return null;
 
   const bounds = computeCombinedBounds(graph, new Set(nodeIds));
-  const parentId = sharedParentId;
-  const parentOffset = getParentWorldOffset(graph, parentId);
 
   const clearFills = getCreationConfigByType(type).clearsFillsWhenUsedAsWrapper;
   const wrapper = createNode(type, {
-    transform: {
-      x: bounds.x - parentOffset.x,
-      y: bounds.y - parentOffset.y,
-      width: bounds.width,
-      height: bounds.height,
-    },
+    transform: { width: bounds.width, height: bounds.height },
     ...(clearFills && { fills: { fills: [] } }),
   });
 
-  // Pre-validate: abort atomically if any node would be an illegal child.
-  for (const id of nodeIds) {
-    const node = graph.getNode(id);
-    if (!node) return null;
-    if (!canAcceptChildInGraph(graph, wrapper, node)) return null;
+  // Every selected node must be a legal child of the wrapper (e.g. a rootOnly
+  // slice is rejected). Abort atomically BEFORE any mutation.
+  for (const node of nodes) {
+    if (!canAcceptChildInGraph(graph, wrapper, node!)) return null;
   }
 
-  // NOTE: cannot use `moveNodePreservingWorldPosition` here because the wrapper
-  // is added in the same `batchUpdate` — Yjs defers the shadow rebuild, so
+  // Wrapper parent = the deepest common ancestor that accepts the wrapper type,
+  // walking up when it (or an intermediate ancestor) rejects it. The root
+  // always accepts a non-rootOnly wrapper, so this terminates at `null`.
+  let parentId: string | null = deepestCommonAncestorId(graph, nodeIds);
+  while (parentId != null) {
+    const parentNode = graph.getNode(parentId);
+    if (parentNode == null) {
+      parentId = null;
+      break;
+    }
+    if (canAcceptChildInGraph(graph, parentNode, wrapper)) break;
+    parentId = parentNode.parentId ?? null;
+  }
+
+  const parentOffset = getParentWorldOffset(graph, parentId);
+  wrapper.components.transform.x = bounds.x - parentOffset.x;
+  wrapper.components.transform.y = bounds.y - parentOffset.y;
+
+  // NOTE: cannot use `moveNodePreservingWorldPosition` here — the wrapper is
+  // added in the same transaction, so Yjs defers the shadow rebuild and
   // `getParentWorldOffset(wrapper.id)` reads the pre-batch state (no wrapper)
-  // and returns (0,0). We use the wrapper's known world bounds directly.
+  // and returns (0,0). We use the wrapper's known world position (`bounds`)
+  // directly: each node's local offset is `worldPos - bounds`, which preserves
+  // its on-screen position whatever parent it came from (cross-parent safe).
   graph.batchUpdate(() => {
     graph.addNode(wrapper, parentId);
-    for (const id of nodeIds) {
-      const world = getWorldTransform(graph, id);
-      graph.moveNode(id, wrapper.id);
-      graph.updateComponent(id, 'transform', {
+    for (const node of nodes) {
+      const world = getWorldTransform(graph, node!.id);
+      graph.moveNode(node!.id, wrapper.id);
+      graph.updateComponent(node!.id, 'transform', {
         x: world.x - bounds.x,
         y: world.y - bounds.y,
       });
