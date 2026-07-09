@@ -1,6 +1,6 @@
 use skia_safe::{gpu, sampling_options::FilterMode, Color, Paint, SamplingOptions, Surface};
 use crate::render::{LodFlags, Viewport, paint_tile};
-use crate::render::background::paint_background;
+use crate::render::background::{paint_background, paint_pixel_grid_overlay};
 use crate::render::bleed::{bake_tile_with_bleed, bleed_bucket_for};
 use crate::render::chrome::paint_chrome;
 use crate::render::effects::{draw_backdrop_pass, is_backdrop_node};
@@ -245,6 +245,13 @@ pub(super) fn time_compose_passes(state: &mut RenderState) {
     blit_backdrop(state);
     crate::metrics::with_metrics(|m| m.blit_backdrop_us = crate::metrics::elapsed_us(t));
 
+    // PIXEL-GRID OVERLAY: the fine 1px grid drawn OVER the composited content
+    // (and backdrop) and UNDER chrome — a precision aid that reads on TOP of
+    // elements at high zoom. A no-op below the pixel-grid fade-in band (a single
+    // comparison), so it costs nothing at normal working zoom — untimed for that
+    // reason (no metrics-struct field for a pass that's usually a no-op).
+    blit_pixel_grid_overlay(state);
+
     let t = crate::metrics::now();
     blit_chrome(state);
     crate::metrics::with_metrics(|m| m.blit_chrome_us = crate::metrics::elapsed_us(t));
@@ -252,6 +259,14 @@ pub(super) fn time_compose_passes(state: &mut RenderState) {
     let t = crate::metrics::now();
     state.ctx.flush_and_submit();
     crate::metrics::with_metrics(|m| m.flush_submit_us = crate::metrics::elapsed_us(t));
+}
+
+
+/// The fine pixel-grid PRECISION OVERLAY (see `paint_pixel_grid_overlay`), drawn
+/// OVER the composited content + backdrop and UNDER chrome so at high zoom the grid
+/// reads on TOP of elements. A no-op below the pixel-grid fade-in band.
+fn blit_pixel_grid_overlay(state: &mut RenderState) {
+    paint_pixel_grid_overlay(state.screen.canvas(), &state.background, &state.viewport);
 }
 
 
