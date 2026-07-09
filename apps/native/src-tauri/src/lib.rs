@@ -12,7 +12,7 @@ mod host;
 #[cfg(target_os = "macos")]
 mod layer;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
 
@@ -32,8 +32,11 @@ const DEFAULT_BG_PATTERN: u32 = 0;
 /// Shared app state: the render host + the main-thread layer handle.
 pub(crate) struct AppState {
     /// The render-core host. Kept alive here so its render thread outlives setup;
-    /// the command surface (`commands.rs`) forwards into it.
-    pub(crate) host: Mutex<Option<RenderHost>>,
+    /// the command surface (`commands.rs`) forwards into it. Wrapped in `Arc` so
+    /// the blocking read-back/`apply_deltas` commands can clone the handle into a
+    /// `spawn_blocking` closure (off Tauri's main thread) without moving the
+    /// non-`'static` `State` borrow.
+    pub(crate) host: Arc<Mutex<Option<RenderHost>>>,
     /// Main-thread-only layer handle for `set_layer_frame` updates (used by
     /// `set_canvas_rect`). Held so the injected layer outlives setup.
     pub(crate) main_layer: Mutex<Option<SendLayer>>,
@@ -44,7 +47,7 @@ pub(crate) struct AppState {
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState {
-            host: Mutex::new(None),
+            host: Arc::new(Mutex::new(None)),
             main_layer: Mutex::new(None),
         })
         .setup(|app| {
@@ -87,23 +90,11 @@ pub fn run() {
                             dev_h as f32,
                             scale as f32,
                         );
-                        // Non-visual render proof (GUI screen capture is blocked
-                        // while the macOS session is locked): a read-back renders
-                        // until `Full` before answering, so a non-empty metrics
-                        // buffer proves the Metal pipeline produced a frame.
-                        if let Ok(bytes) = host.read_frame_metrics() {
-                            eprintln!(
-                                "[glaze-native] first frame metrics: {} bytes",
-                                bytes.len()
-                            );
-                        }
-                        if let Ok(n) = host.saved_layer_count() {
-                            eprintln!("[glaze-native] saved_layer_count = {n}");
-                        }
 
                         let state = app.state::<AppState>();
-                        *state.host.lock().unwrap() = Some(host);
-                        *state.main_layer.lock().unwrap() = Some(main_layer);
+                        *state.host.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
+                        *state.main_layer.lock().unwrap_or_else(|e| e.into_inner()) =
+                            Some(main_layer);
                     }
                     Err(_) => {
                         eprintln!(

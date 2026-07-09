@@ -11,8 +11,16 @@ import type { TauriRenderCoreHostExtras } from './tauriRenderCoreHost';
  * — the same units the wasm sizing path reads from the element; conversion is a
  * render-side concern, not the shell's.
  *
- * Returns a dispose fn that disconnects the observer; `mountNative` calls it on
- * teardown / fallback.
+ * A `ResizeObserver` fires only on CSS-size changes — dragging the window to a
+ * display of different density (or a browser-zoom step) changes `dpr` with the
+ * CSS rect UNCHANGED, so the layer's device-px drawable would drift from the
+ * screen. We mirror the wasm engine's `armDprWatch` pattern: a `matchMedia`
+ * resolution query re-fires `setCanvasRect` on every dpr change, re-arming per
+ * change (the query string encodes the CURRENT dpr, so each change needs a fresh
+ * query).
+ *
+ * Returns a dispose fn that disconnects the observer + tears down the dpr watch;
+ * `mountNative` calls it on teardown / fallback.
  */
 export function wireCanvasRect(
   host: TauriRenderCoreHostExtras,
@@ -24,6 +32,26 @@ export function wireCanvasRect(
   };
   const observer = new ResizeObserver(push);
   observer.observe(canvas);
+
+  let dprQuery: MediaQueryList | null = null;
+  let dprListener: (() => void) | null = null;
+  const armDprWatch = (): void => {
+    if (typeof window.matchMedia !== 'function') return; // no-mq env: RO-only
+    if (dprQuery && dprListener) dprQuery.removeEventListener('change', dprListener);
+    const listener = (): void => {
+      push();
+      armDprWatch();
+    };
+    dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    dprListener = listener;
+    dprQuery.addEventListener('change', listener);
+  };
+
   push(); // fire once at mount so the layer is placed before the first layout event
-  return () => observer.disconnect();
+  armDprWatch();
+
+  return () => {
+    observer.disconnect();
+    if (dprQuery && dprListener) dprQuery.removeEventListener('change', dprListener);
+  };
 }

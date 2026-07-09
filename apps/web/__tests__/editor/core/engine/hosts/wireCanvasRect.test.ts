@@ -43,9 +43,30 @@ function makeHost(): TauriRenderCoreHostExtras & { calls: number[][] } {
   };
 }
 
+/** A fake MediaQueryList capturing its change listener so tests can fire a dpr change. */
+class FakeMediaQueryList {
+  static last: FakeMediaQueryList | null = null;
+  listener: (() => void) | null = null;
+  removed = false;
+  constructor(public readonly media: string) {
+    FakeMediaQueryList.last = this;
+  }
+  addEventListener(_type: string, cb: () => void): void {
+    this.listener = cb;
+  }
+  removeEventListener(): void {
+    this.removed = true;
+    this.listener = null;
+  }
+  fire(): void {
+    this.listener?.();
+  }
+}
+
 describe('wireCanvasRect', () => {
   beforeEach(() => {
     FakeResizeObserver.last = null;
+    FakeMediaQueryList.last = null;
     vi.stubGlobal('ResizeObserver', FakeResizeObserver);
     vi.stubGlobal('window', { devicePixelRatio: 2 });
   });
@@ -91,6 +112,30 @@ describe('wireCanvasRect', () => {
     dispose();
     expect(observer.disconnected).toBe(true);
     observer.fire();
+    expect(host.calls).toHaveLength(1); // no further pushes after dispose
+  });
+
+  it('re-pushes on a dpr change via a matchMedia resolution query', () => {
+    const matchMedia = vi.fn((media: string) => new FakeMediaQueryList(media) as unknown as MediaQueryList);
+    vi.stubGlobal('window', { devicePixelRatio: 2, matchMedia });
+    const host = makeHost();
+    wireCanvasRect(host, fakeCanvas({ x: 1, y: 2, width: 3, height: 4 }));
+    expect(host.calls).toHaveLength(1); // mount push
+    expect(matchMedia).toHaveBeenCalledWith('(resolution: 2dppx)');
+    FakeMediaQueryList.last?.fire(); // simulate a density change
+    expect(host.calls).toHaveLength(2); // dpr change re-pushed
+    expect(host.calls[1]).toEqual([1, 2, 3, 4, 2]);
+  });
+
+  it('tears down the dpr watch on dispose', () => {
+    const matchMedia = vi.fn((media: string) => new FakeMediaQueryList(media) as unknown as MediaQueryList);
+    vi.stubGlobal('window', { devicePixelRatio: 2, matchMedia });
+    const host = makeHost();
+    const dispose = wireCanvasRect(host, fakeCanvas({ x: 0, y: 0, width: 1, height: 1 }));
+    const mql = FakeMediaQueryList.last!;
+    dispose();
+    expect(mql.removed).toBe(true);
+    mql.fire();
     expect(host.calls).toHaveLength(1); // no further pushes after dispose
   });
 });
