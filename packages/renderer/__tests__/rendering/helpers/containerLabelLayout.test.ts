@@ -163,6 +163,20 @@ describe('eligibleForLabel', () => {
     expect(eligibleForLabel(inner, makeGraph({ outer, inner }))).toBe(false);
   });
 
+  it('returns false for a frame nested inside a group (group hides child labels, like a frame)', () => {
+    const group = makeNode({ id: 'g', type: 'group', parentId: null, components: {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: false },
+    } });
+    const inner = makeNode({ id: 'inner', type: 'frame', parentId: 'g', components: {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: true },
+    } });
+    expect(eligibleForLabel(inner, makeGraph({ g: group, inner }))).toBe(false);
+  });
+
   it('returns true for a frame inside a section (section is organizational)', () => {
     const section = makeNode({ id: 'sec', type: 'section', parentId: null, components: {
       transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },

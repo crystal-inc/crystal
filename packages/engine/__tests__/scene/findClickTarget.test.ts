@@ -111,3 +111,57 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     expect(findClickTarget(graph, rect.id, new Set())).toBe(rect.id);
   });
 });
+
+describe('findClickTarget — a group is an atomic selection unit', () => {
+  it('clicking a group child selects the group (not the child) when nothing is selected', () => {
+    // Group G (top-level) > Rect C. Hit = C → G (the group is a unit; it is
+    // NOT auto-open just because it sits at the root, unlike frame/section).
+    const graph = createStandaloneSceneGraph();
+    const g = createNode('group');
+    const c = createNode('rect');
+    graph.addNode(g);
+    graph.addNode(c, g.id);
+    expect(findClickTarget(graph, c.id, new Set())).toBe(g.id);
+  });
+
+  it('after selecting the group, clicking its child returns the child (you have entered it)', () => {
+    const graph = createStandaloneSceneGraph();
+    const g = createNode('group');
+    const c = createNode('rect');
+    graph.addNode(g);
+    graph.addNode(c, g.id);
+    expect(findClickTarget(graph, c.id, new Set([g.id]))).toBe(c.id);
+  });
+
+  it('nested groups drill one level per click: leaf → outermost, then inward', () => {
+    // Group G1 > Group G2 > Rect leaf.
+    const graph = createStandaloneSceneGraph();
+    const g1 = createNode('group');
+    const g2 = createNode('group');
+    const leaf = createNode('rect');
+    graph.addNode(g1);
+    graph.addNode(g2, g1.id);
+    graph.addNode(leaf, g2.id);
+
+    // Nothing selected → outermost group.
+    expect(findClickTarget(graph, leaf.id, new Set())).toBe(g1.id);
+    // G1 selected → next group in.
+    expect(findClickTarget(graph, leaf.id, new Set([g1.id]))).toBe(g2.id);
+    // G2 selected → the leaf itself.
+    expect(findClickTarget(graph, leaf.id, new Set([g2.id]))).toBe(leaf.id);
+  });
+
+  it('a group INSIDE a top-level frame: clicking the leaf selects the group (frame is click-into)', () => {
+    // Frame F (top-level, click-into) > Group G > Rect leaf. F is auto-open, so
+    // its direct child G is reachable — but G is the selection unit, so a click
+    // on G's descendant resolves to G.
+    const graph = createStandaloneSceneGraph();
+    const f = createNode('frame');
+    const g = createNode('group');
+    const leaf = createNode('rect');
+    graph.addNode(f);
+    graph.addNode(g, f.id);
+    graph.addNode(leaf, g.id);
+    expect(findClickTarget(graph, leaf.id, new Set())).toBe(g.id);
+  });
+});
