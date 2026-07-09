@@ -16,7 +16,9 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
   // Box-less auto-fitting container. Only what DIFFERS from the defaults is
   // spelled out (deep-merged): `scalesDescendants: true` / `absorbsSiblingsOnPlace: false`
   // already equal the defaults, so — like `frame` — they're omitted.
-  group:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true, constrainsChildren: false, autoFitsToChildren: true }, geometry: { primitive: 'none' }, componentSystem: { componentable: false } }),
+  // `componentable` is the DEFAULT `true`: like Figma, a group CAN become a
+  // component (createComponent converts a single group to a frame-variant first).
+  group:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true, constrainsChildren: false, autoFitsToChildren: true }, geometry: { primitive: 'none' } }),
   rect:    defineNodeType({}),
   ellipse: defineNodeType({ geometry: { primitive: 'ellipse' } }),
   text:    defineNodeType({
