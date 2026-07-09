@@ -95,6 +95,13 @@ pub fn run() {
                         *state.host.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
                         *state.main_layer.lock().unwrap_or_else(|e| e.into_inner()) =
                             Some(main_layer);
+
+                        // Setup breadcrumb (debug only): distinguishes "Rust host
+                        // never spawned" from "webview never sent commands" during
+                        // the headless integration proof. Paired with the per-
+                        // command `[cmd] first …` stream in `commands.rs`.
+                        #[cfg(debug_assertions)]
+                        eprintln!("[glaze-native] setup complete: render host spawned");
                     }
                     Err(_) => {
                         eprintln!(
