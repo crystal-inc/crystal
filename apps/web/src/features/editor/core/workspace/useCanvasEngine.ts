@@ -5,15 +5,17 @@
  *  - canvas viewport-size tracking (ResizeObserver → useCanvasViewportSizeStore)
  *  - font-ready re-renders (CSS `loadingdone` + MSDF registration)
  *
- * Which engine runs is THE FLIP (`resolveCanvasBackend`): PixiJS `CanvasEngine`
- * (default) or the forked `RenderCoreCanvasEngine` (Skia/Rust/WASM via
- * render-core). Both receive the SAME production `stateProvider` /
- * `presenceProvider`, so committing gestures mutate the real document either way.
+ * The engine is `RenderCoreCanvasEngine` (Skia/Rust compiled to WASM). It loads
+ * its WASM asynchronously and paints into a GL surface it owns; it is read-only
+ * over the document, so committing gestures mutate the real document through the
+ * shared production `stateProvider` / `presenceProvider`. `resolveCanvasBackend`
+ * selects it by default; `?renderer=pixi` is a legacy kill-switch (pending
+ * removal) that swaps in the retired engine for the session.
  *
- * The render-core path loads its WASM asynchronously; if that load (or its
- * GL init) fails — OR an unrecoverable context loss occurs mid-session — the
- * hook FALLS BACK to PixiJS for the rest of the session WITHOUT bricking the
- * editor (the document is never touched; render-core is read-only over it).
+ * If the WASM load (or its GL init) fails — or an unrecoverable context loss
+ * occurs mid-session — the hook degrades for the rest of the session WITHOUT
+ * bricking the editor (the document is never touched; the engine is read-only
+ * over it).
  *
  * Returns nothing — the engine takes over the DOM container on mount and
  * cleans up (engine, GL canvas, WASM, observer, subscriptions) on unmount.
