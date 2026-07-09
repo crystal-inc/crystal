@@ -20,6 +20,21 @@ export interface ParentingConfig {
   /** When this container resizes, do its descendants scale with the new bounds?
    *  Frames: true (default). Sections: false. */
   scalesDescendants: boolean;
+  /** When this container resizes, do its children reflow per their own
+   *  constraints (`true`) or scale rigidly with the container (`false`)?
+   *  Frame / section: true (children honour their constraints). Group: false
+   *  (a group is constraint-less — its children move/scale with it as one).
+   *  Read by the renderer fan-out's ConstraintsSystem + TransformInteraction;
+   *  the engine only owns the field + default. Default: true. */
+  constrainsChildren: boolean;
+  /** Does this container continuously refit its own bounds to the union of its
+   *  children (`true`) or keep an author-set box (`false`)? Group: true (a
+   *  group has no independent box — it always hugs its content). Also true for
+   *  the componentSet marker (see `ComponentConfig.autoFitsToChildren`), which
+   *  generalizes the renderer's former `hasComponent(node,'componentSet')`
+   *  hardcode. Resolve with `isAutoFittingContainer(node)` (ORs this type flag
+   *  with any auto-fitting component). Default: false. */
+  autoFitsToChildren: boolean;
   /** When this node is placed in a new location — creation (draw, programmatic
    *  insert, paste, duplicate) or move (canvas drag-end, layer-panel reparent)
    *  — the engine sweeps its new siblings and absorbs any that pass the
@@ -177,6 +192,14 @@ export interface ComponentConfig {
   /** When this component is on a node, the node is "inert" — skipped by snap
    *  targeting, hit-testing bubbles through, drop-target detection excludes it. */
   inertContainer: boolean;
+  /** When this component is on a node, the node continuously refits its bounds
+   *  to the union of its children — the component-anchored twin of
+   *  `ParentingConfig.autoFitsToChildren`. Set on `componentSet` (a frame-typed
+   *  node carrying the marker), which is why the flag can't live on the node
+   *  type alone. `isAutoFittingContainer(node)` ORs the two surfaces so the
+   *  renderer fan-out reads one predicate instead of the old
+   *  `hasComponent(node,'componentSet')` hardcode. */
+  autoFitsToChildren: boolean;
   /** Coarse policy for children when this component is on the parent:
    *  - 'any':  no blanket restriction (specific rules may still apply via validate)
    *  - 'none': read-only — no children accepted at all */

@@ -5,6 +5,7 @@ import type { ColorModifier } from '../variables/types';
 
 export type NodeType =
   | 'frame'
+  | 'group'
   | 'rect'
   | 'ellipse'
   | 'text'

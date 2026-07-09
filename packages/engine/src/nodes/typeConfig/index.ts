@@ -16,6 +16,7 @@ export {
   getDisplayConfig,
   shouldHideSelectionHandles,
   isInertContainer,
+  isAutoFittingContainer,
   isTextEditable,
   canAcceptChild,
   canAcceptChildInGraph,

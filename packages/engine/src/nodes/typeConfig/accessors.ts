@@ -2,6 +2,7 @@ import { hasComponent } from '../guards';
 import type { BaseNode, NodeType } from '../types';
 import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import {
+  AUTO_FITTING_COMPONENTS,
   COMPONENT_CONFIG,
   COMPONENTS_SUPPRESSING_HOVER_OVERRIDE,
   COMPONENTS_WITH_HOVER_OVERRIDE,
@@ -141,6 +142,26 @@ export function getDisplayConfig(node: BaseNode): DisplayConfig {
 
 export function isInertContainer(node: BaseNode): boolean {
   for (const key of INERT_COMPONENTS) {
+    if (hasComponent(node, key)) return true;
+  }
+  return false;
+}
+
+/**
+ * Does this node continuously refit its bounds to the union of its children?
+ *
+ * ORs the two config surfaces that can carry the flag:
+ *  - `getParentingConfig(node).autoFitsToChildren` — node-type level (group).
+ *  - any component on the node whose `COMPONENT_CONFIG` sets
+ *    `autoFitsToChildren` (componentSet — a frame-typed node with the marker).
+ *
+ * Mirrors `isInertContainer`. The renderer fan-out's ComponentSetResizer reads
+ * this instead of the former `hasComponent(node,'componentSet')` hardcode, so
+ * the auto-fit behaviour now covers groups for free.
+ */
+export function isAutoFittingContainer(node: BaseNode): boolean {
+  if (getParentingConfig(node).autoFitsToChildren) return true;
+  for (const key of AUTO_FITTING_COMPONENTS) {
     if (hasComponent(node, key)) return true;
   }
   return false;
