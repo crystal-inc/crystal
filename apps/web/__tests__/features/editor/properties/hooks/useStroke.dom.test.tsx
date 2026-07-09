@@ -7,7 +7,21 @@ import { WorkspaceDocProvider } from '@/features/editor/core/workspace/Workspace
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useStroke } from '@/features/editor/ui/properties/hooks/useStroke';
 import { createNode } from '@repo/engine/nodes';
-import { createDefaultStroke } from '@repo/paint';
+import { createDefaultStroke, type Stroke } from '@repo/paint';
+
+const stroke = (
+  r: number,
+  g: number,
+  b: number,
+  width = 1,
+  position: Stroke['position'] = 'center',
+): Stroke => ({
+  paint: { type: 'solid', color: { r, g, b, a: 1 } },
+  width,
+  opacity: 1,
+  position,
+  visible: true,
+});
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
@@ -81,5 +95,81 @@ describe('useStroke', () => {
     });
     expect(page.sceneGraph.getNode('a')?.components.strokes?.strokes[0]?.width).toBe(1);
     expect(page.sceneGraph.getNode('b')?.components.strokes?.strokes[0]?.width).toBe(1);
+  });
+});
+
+describe('useStroke — mixed (whole-section)', () => {
+  it('reports mixed=true when nodes carry different stroke lists', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [stroke(1, 0, 0)] } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [stroke(0, 0, 1)] } }), id: 'b' });
+
+    const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
+    expect(result.current.mixed).toBe(true);
+    expect(result.current.strokes).toHaveLength(0);
+  });
+
+  it('is NOT mixed when strokes are identical but carry different referenceIds', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    const s = stroke(1, 0, 0);
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [{ ...s, referenceId: 'r1' }] } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [{ ...s, referenceId: 'r2' }] } }), id: 'b' });
+
+    const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
+    expect(result.current.mixed).toBe(false);
+    expect(result.current.strokes).toHaveLength(1);
+  });
+
+  it('collapseTo replaces every list with one stroke, keeping seed geometry, in ONE undo', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    // a's first stroke seeds the collapsed geometry (width 4, inside).
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [stroke(1, 0, 0, 4, 'inside'), stroke(0, 0, 1)] } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [stroke(0, 1, 0)] } }), id: 'b' });
+
+    doc.undo.stopCapturing();
+    const baseline = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
+    expect(result.current.mixed).toBe(true);
+
+    await act(async () => {
+      result.current.collapseTo({ type: 'solid', color: { r: 1, g: 1, b: 0, a: 1 } }, 0.5);
+    });
+
+    const sa = page.sceneGraph.getNode('a')?.components.strokes?.strokes;
+    const sb = page.sceneGraph.getNode('b')?.components.strokes?.strokes;
+    expect(sa).toHaveLength(1);
+    expect(sb).toHaveLength(1);
+    expect(sa?.[0]?.paint).toEqual({ type: 'solid', color: { r: 1, g: 1, b: 0, a: 1 } });
+    expect(sa?.[0]?.opacity).toBe(0.5);
+    // Seed geometry (width 4 / inside) preserved on BOTH — a color pick never
+    // resets the stroke's weight or alignment.
+    expect(sa?.[0]?.width).toBe(4);
+    expect(sa?.[0]?.position).toBe('inside');
+    expect(sb?.[0]?.width).toBe(4);
+    expect(sb?.[0]?.position).toBe('inside');
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+
+    await act(async () => {
+      doc.undo.undo();
+    });
+    expect(page.sceneGraph.getNode('a')?.components.strokes?.strokes).toHaveLength(2);
+    expect(page.sceneGraph.getNode('b')?.components.strokes?.strokes).toHaveLength(1);
+  });
+
+  it('clearAll removes every stroke from every selected node', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [stroke(1, 0, 0), stroke(0, 0, 1)] } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [stroke(0, 1, 0)] } }), id: 'b' });
+
+    const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
+    await act(async () => {
+      result.current.clearAll();
+    });
+    expect(page.sceneGraph.getNode('a')?.components.strokes?.strokes ?? []).toHaveLength(0);
+    expect(page.sceneGraph.getNode('b')?.components.strokes?.strokes ?? []).toHaveLength(0);
   });
 });

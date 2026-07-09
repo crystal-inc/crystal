@@ -27,10 +27,14 @@ const solidFill = (r: number, g: number, b: number): Fill => ({
 });
 
 /**
- * Seed a group at a distinctive x=234 with two rect children carrying DIFFERENT
- * fills, select the group, render the properties panel.
+ * Seed a group at a distinctive x=234 with two rect children. `childFills`
+ * controls the paint: by default both children carry the SAME red fill, so the
+ * Fill section is UNIFORM (its "Add fill" affordance appends + forwards). Pass
+ * divergent fills to exercise the whole-section "Mixed" state instead.
  */
-async function setupGroupSelection() {
+async function setupGroupSelection(
+  childFills: { a: Fill; b: Fill } = { a: solidFill(1, 0, 0), b: solidFill(1, 0, 0) },
+) {
   const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {
     setup: (doc) => {
       const page = doc.getPages()[0]!;
@@ -42,14 +46,14 @@ async function setupGroupSelection() {
 
       const rectA = createNode('rect', {
         transform: { x: 10, y: 10, width: 50, height: 50 },
-        fills: { fills: [solidFill(1, 0, 0)] },
+        fills: { fills: [childFills.a] },
       });
       rectA.id = 'rect-a';
       page.sceneGraph.addNode(rectA, group.id);
 
       const rectB = createNode('rect', {
         transform: { x: 80, y: 80, width: 50, height: 50 },
-        fills: { fills: [solidFill(0, 0, 1)] },
+        fills: { fills: [childFills.b] },
       });
       rectB.id = 'rect-b';
       page.sceneGraph.addNode(rectB, group.id);
@@ -126,5 +130,43 @@ describe('group paint forwarding — property panel', () => {
     doc.undo.undo();
     expect(page.sceneGraph.getNode('rect-a')?.components.effects?.effects).toHaveLength(0);
     expect(page.sceneGraph.getNode('rect-b')?.components.effects?.effects).toHaveLength(0);
+  });
+});
+
+describe('group paint forwarding — mixed children', () => {
+  it('shows the whole-section Mixed state when the children\'s fills diverge', async () => {
+    await setupGroupSelection({ a: solidFill(1, 0, 0), b: solidFill(0, 0, 1) });
+    // The section swaps its "Add fill" affordance for the mixed-collapse one.
+    expect(screen.getByRole('button', { name: 'Replace mixed fills' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add fill' })).toBeNull();
+    // Two "Mixed" labels — the ui-kit swatch's built-in mixed glyph + the row label.
+    expect(screen.getAllByText('Mixed').length).toBeGreaterThan(0);
+  });
+
+  it('collapsing the mixed fill forwards ONE fill to BOTH children in one undo, group untouched', async () => {
+    const { doc, user } = await setupGroupSelection({ a: solidFill(1, 0, 0), b: solidFill(0, 0, 1) });
+    const page = doc.getPages()[0]!;
+
+    const before = doc.undo.undoStackLength;
+    await user.click(screen.getByRole('button', { name: 'Replace mixed fills' }));
+
+    // Both descendants collapse to exactly ONE fill (the divergence is gone)…
+    expect(page.sceneGraph.getNode('rect-a')?.components.fills?.fills).toHaveLength(1);
+    expect(page.sceneGraph.getNode('rect-b')?.components.fills?.fills).toHaveLength(1);
+    // …the box-less group never becomes a paint target…
+    expect(page.sceneGraph.getNode('group-1')?.components.fills).toBeUndefined();
+    // …and the collapse is a single undo step.
+    expect(doc.undo.undoStackLength).toBe(before + 1);
+
+    doc.undo.undo();
+    // Undo restores the original divergent fills on both children.
+    expect(page.sceneGraph.getNode('rect-a')?.components.fills?.fills?.[0]?.paint).toEqual({
+      type: 'solid',
+      color: { r: 1, g: 0, b: 0, a: 1 },
+    });
+    expect(page.sceneGraph.getNode('rect-b')?.components.fills?.fills?.[0]?.paint).toEqual({
+      type: 'solid',
+      color: { r: 0, g: 0, b: 1, a: 1 },
+    });
   });
 });
