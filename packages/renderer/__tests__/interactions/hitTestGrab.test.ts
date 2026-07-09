@@ -46,6 +46,15 @@ describe('hitTestGrab — GRAB_HIT_PADDING widens the hit region', () => {
     expect(hitTestGrab(graph, { x: RIGHT + (reach + 0.5), y: 50 }, vp2, spatialIndex, none)).toBeNull();
     expect(hitTestGrab(graph, { x: RIGHT + (reach - 0.5), y: 50 }, vp2, spatialIndex, none)).toBe('a');
   });
+
+  it('grabs the element from OFF a corner when within the padding on EACH axis', () => {
+    const { graph, spatialIndex } = setup();
+    // (RIGHT + pad-1) on BOTH axes — off the bottom-right corner, within the pad on
+    // each axis (max-axis distance pad-1 <= pad) even though the straight-line
+    // distance (~1.4×) exceeds it. The padding is a rectangle, not a rounded blob.
+    const off = RIGHT + (GRAB_HIT_PADDING - 1);
+    expect(hitTestGrab(graph, { x: off, y: off }, vp1, spatialIndex, none)).toBe('a');
+  });
 });
 
 describe('hitTestGrab — the NEAREST element wins where two paddings overlap', () => {
@@ -78,6 +87,20 @@ describe('hitTestGrab — the NEAREST element wins where two paddings overlap', 
     const { graph, spatialIndex } = twoRects();
     // Distance 0 to A → un-padded exact hit, regardless of B being topmost.
     expect(hitTestGrab(graph, { x: 50, y: 50 }, vp1, spatialIndex, none)).toBe('A');
+  });
+
+  it('skips a NEARER non-grabbable (invisible) element and grabs the farther visible one', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('rect', { transform: { x: 104, y: 0, width: 100, height: 100 }, appearance: { visible: false } }),
+      id: 'inv',
+    });
+    graph.addNode({ ...createNode('rect', { transform: { x: 106, y: 0, width: 100, height: 100 } }), id: 'vis' });
+    const spatialIndex = new SpatialIndex();
+    reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+    // x=103: 1px from 'inv' (invisible → hitTest skips it), 3px from 'vis' → the
+    // probe advances past the nearer non-grabbable one and grabs 'vis'.
+    expect(hitTestGrab(graph, { x: 103, y: 50 }, vp1, spatialIndex, none)).toBe('vis');
   });
 });
 
