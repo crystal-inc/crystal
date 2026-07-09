@@ -1,4 +1,4 @@
-import type { KVPort } from '@uplug/sdk/session';
+import type { KVPort } from '@glaze/universal-plugin/session';
 
 /**
  * The apps/web CLIENT-STORAGE port (R5b): a NEW per-plugin IndexedDB key/value

@@ -1,10 +1,10 @@
-import type { HostId } from '@uplug/sdk';
+import type { HostId } from '@glaze/universal-plugin';
 import {
   openPluginSession,
   type PluginModule,
   type PluginSession,
   type OpenPluginSessionOptions,
-} from '@uplug/sdk/session';
+} from '@glaze/universal-plugin/session';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { createPluginBackend } from './pluginBackend';

@@ -1,0 +1,1 @@
+../../.oneagent/rules/sdk-universal-plugin-architecture.md

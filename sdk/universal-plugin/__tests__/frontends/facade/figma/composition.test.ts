@@ -10,7 +10,7 @@ import { createFakeGlaze } from '../../../backends/glaze/_fakeGlaze';
 import { createFakeFigma } from '../../../backends/figma/_fakeFigma';
 
 /**
- * The composition proof for `@uplug/sdk`: ONE Figma-style plugin, written once
+ * The composition proof for `@glaze/universal-plugin`: ONE Figma-style plugin, written once
  * against the `figma.*` API, runs UNCHANGED on the penpot, glaze, AND figma
  * backends. This is the reverse-path headline — "any plugin → everywhere".
  *

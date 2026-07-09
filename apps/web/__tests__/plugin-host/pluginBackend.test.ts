@@ -11,7 +11,7 @@ import { createSceneReads } from '@/features/workspace-surface/reads/scene';
 import { createSelectionReads } from '@/features/workspace-surface/reads/selection';
 import * as actions from '@/features/editor/core/operations';
 import { openPlugin } from '@/features/plugin-host/core/openPlugin';
-import type { FigmaSessionLike } from '@uplug/sdk/session';
+import type { FigmaSessionLike } from '@glaze/universal-plugin/session';
 
 /** A push-driven AsyncIterable per event stream (only selectionChanged is exercised). */
 function pushable<T>() {

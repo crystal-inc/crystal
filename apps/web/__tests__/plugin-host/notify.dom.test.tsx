@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, waitFor, act, cleanup } from '@testing-library/react';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
-import type { NotifyHandle } from '@uplug/sdk/session';
+import type { NotifyHandle } from '@glaze/universal-plugin/session';
 import { createNotifyPort } from '@/features/plugin-host/core/ports/notifyPort';
 
 afterEach(() => {

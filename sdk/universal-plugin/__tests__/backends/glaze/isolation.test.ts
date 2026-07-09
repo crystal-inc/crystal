@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createGlazeBackend } from '@uplug/sdk/glaze';
+import { createGlazeBackend } from '@glaze/universal-plugin/glaze';
 
 // The core barrel must NOT transitively import the glaze adapter, so a non-glaze
 // bundle never pulls glaze code. Assert src/index.ts references no glaze adapter

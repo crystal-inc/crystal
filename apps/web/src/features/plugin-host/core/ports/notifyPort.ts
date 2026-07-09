@@ -1,5 +1,5 @@
 import { notify } from '@repo/ui-kit/feedback/notify';
-import type { NotifyPort } from '@uplug/sdk/session';
+import type { NotifyPort } from '@glaze/universal-plugin/session';
 
 /**
  * The apps/web NOTIFY port (R5b): the SDK's neutral `createNotify` capability

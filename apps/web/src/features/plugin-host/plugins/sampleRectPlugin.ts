@@ -14,8 +14,8 @@
  * user's installed plugins). This sample is a stand-in, not a marketplace.
  */
 
-import type { PluginModule } from '@uplug/sdk/session';
-import type { FigmaSessionLike } from '@uplug/sdk/session';
+import type { PluginModule } from '@glaze/universal-plugin/session';
+import type { FigmaSessionLike } from '@glaze/universal-plugin/session';
 
 /**
  * The plugin's UI, mounted as an inline-HTML `srcdoc` iframe (figma's model). The

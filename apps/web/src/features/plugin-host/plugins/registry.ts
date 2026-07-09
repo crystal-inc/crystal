@@ -9,8 +9,8 @@
  * unchanged — only the source of `PluginEntry`s changes.
  */
 
-import type { HostId } from '@uplug/sdk';
-import type { PluginModule } from '@uplug/sdk/session';
+import type { HostId } from '@glaze/universal-plugin';
+import type { PluginModule } from '@glaze/universal-plugin/session';
 import { sampleRectPlugin } from './sampleRectPlugin';
 
 /** One installable/runnable plugin the panel lists. */

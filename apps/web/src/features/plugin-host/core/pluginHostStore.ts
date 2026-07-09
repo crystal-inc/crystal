@@ -8,7 +8,7 @@
  * this store only through `core/hooks/usePluginHost.ts` — never directly.
  *
  * The `ui` slot is the neutral, unwrapped view model written by `core/uiHost.ts`
- * (the `@uplug/sdk` `PluginUI` impl). `source` is inline HTML (`kind: 'html'`,
+ * (the `@glaze/universal-plugin` `PluginUI` impl). `source` is inline HTML (`kind: 'html'`,
  * figma.showUI) or a URL (`kind: 'url'`, penpot.ui.open); R4c's `PluginIframe`
  * renders it as `srcdoc` / `src` accordingly.
  */

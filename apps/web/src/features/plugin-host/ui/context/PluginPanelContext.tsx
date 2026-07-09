@@ -26,7 +26,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { PluginSession } from '@uplug/sdk/session';
+import type { PluginSession } from '@glaze/universal-plugin/session';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
