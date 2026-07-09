@@ -33,15 +33,19 @@ export function useConstraints(ids: readonly string[]) {
   const parentById = useMemo(() => new Map(parents.map((p) => [p.id, p])), [parents]);
 
   // A node is constrainable only when EVERY selected node's parent is a
-  // resizable, non-auto-layout container (frame / section at root excluded — a
-  // root node has no resizing parent to pin against).
+  // resizable, non-auto-layout container that CONSTRAINS its children (frame /
+  // section at root excluded — a root node has no resizing parent to pin
+  // against). A group parent scales its children instead of pinning them
+  // (`constrainsChildren === false`), so a group's child shows no Constraints
+  // section.
   const canConstrain =
     nodes.length > 0 &&
     nodes.every((n) => {
       if (!n.parentId) return false;
       const parent = parentById.get(n.parentId);
       if (!parent) return false;
-      return getParentingConfig(parent).acceptsChildren && !hasAutoLayout(parent);
+      const parenting = getParentingConfig(parent);
+      return parenting.acceptsChildren && parenting.constrainsChildren && !hasAutoLayout(parent);
     });
 
   const horizontal: WithMixed<ConstraintValue> | undefined = read((n) => getNodeConstraints(n).horizontal);

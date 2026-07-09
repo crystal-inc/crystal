@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { renderWithDoc } from '../../../_test-utils';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { insertNode } from '@/features/editor/core/operations/insertNode';
+import { wrapInContainer } from '@/features/editor/core/operations/wrapInContainer';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
@@ -40,6 +41,38 @@ describe('component-nodes (canonical)', () => {
     expect(set).toBeDefined();
     expect(hasComponent(set, 'componentSet')).toBe(true);
     expect(r.data!.variantIds.length).toBe(1);
+  });
+
+  it('createComponent converts a single GROUP to a frame variant (children preserved, one undo entry)', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as any);
+
+    // A rect wrapped in a group — the group is the single container we componentize.
+    const rect = await insertNode({
+      parentId: null,
+      node: {
+        type: 'rect',
+        components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } },
+      } as never,
+    });
+    const grp = await wrapInContainer({ nodeIds: [rect.data!.nodeId], type: 'group' });
+    expect(grp.ok).toBe(true);
+    expect(page.sceneGraph.getNode(grp.data!.containerId)!.type).toBe('group');
+
+    const baseline = doc.undo.undoStackLength;
+    const r = await createComponent({ nodeIds: [grp.data!.containerId] });
+    expect(r.ok).toBe(true);
+
+    // The variant (the formerly-group node) is now a FRAME, not a group — a
+    // componentSet variant must be a frame (convertNodeType flipped it in place).
+    const variantId = r.data!.variantIds[0]!;
+    const variant = page.sceneGraph.getNode(variantId)!;
+    expect(variant.type).toBe('frame');
+    // Children preserved: the original rect is still the variant's child.
+    expect(page.sceneGraph.getChildIds(variantId)).toContain(rect.data!.nodeId);
+    // The whole action is a single undo entry.
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
   });
 
   it('createComponent returns an error for an empty nodeIds array', async () => {

@@ -17,6 +17,7 @@ interface State {
 
 interface Actions {
   wrapInContainer: () => void;
+  wrapInGroup: () => void;
   convertToSection: () => void;
   convertToFrame: () => void;
   ungroup: () => void;
@@ -28,6 +29,9 @@ interface Actions {
 
 interface Meta {
   canWrap: boolean;
+  /** True under the same predicate as `canWrap` (no `rootOnly` node in the
+   *  selection, shared parent). Gates "Wrap in group". */
+  canGroup: boolean;
   canConvertToSection: boolean;
   canConvertToFrame: boolean;
   canUngroup: boolean;
@@ -84,6 +88,9 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
   // avoid a click that would do nothing.
   const sharedParent = hasSelection && nodes.every((n) => (n.parentId ?? null) === (nodes[0]!.parentId ?? null));
   const canWrap = hasSelection && sharedParent && nodes.every((n) => !getParentingConfig(n).rootOnly);
+  // "Wrap in group" shares wrap-in-frame's eligibility exactly — both wrap the
+  // same selection into a new container; only the container type differs.
+  const canGroup = canWrap;
   const canUngroup = hasSelection && nodes.every((n) => getParentingConfig(n).unwrappable);
   const canConvertToSection =
     hasSelection && graph != null && nodes.every((n) => n.type === 'frame' && canConvertNodeType(graph, n.id, 'section'));
@@ -104,6 +111,7 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
 
   const hasAnyAction =
     canWrap ||
+    canGroup ||
     canUngroup ||
     canConvertToSection ||
     canConvertToFrame ||
@@ -114,6 +122,7 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
 
   const actions: Actions = {
     wrapInContainer: () => wrapInContainerFromSelection('frame'),
+    wrapInGroup: () => wrapInContainerFromSelection('group'),
     convertToSection: () => convertNodeTypeFromSelection('section'),
     convertToFrame: () => convertNodeTypeFromSelection('frame'),
     ungroup: () => unwrapContainerFromSelection(),
@@ -137,6 +146,7 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
     actions,
     meta: {
       canWrap,
+      canGroup,
       canConvertToSection,
       canConvertToFrame,
       canUngroup,

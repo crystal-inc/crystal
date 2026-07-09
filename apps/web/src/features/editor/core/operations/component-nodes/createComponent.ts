@@ -4,7 +4,7 @@ import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { hasComponent, getComponentSystemConfig } from '@repo/engine/nodes';
 import { isInsideComponent, filterToTopLevel } from '@repo/engine/scene';
-import { wrapInContainer } from '@repo/engine/operations';
+import { wrapInContainer, convertNodeType } from '@repo/engine/operations';
 import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 
 /**
@@ -45,10 +45,21 @@ async function _createComponent(
 
     const topLevel = filterToTopLevel(graph, selectedIds);
 
-    // A single frame/wrapper becomes a component in place — no extra wrapping.
-    // Everything else (primitives, multi-selection) is wrapped via wrapInContainer.
-    const singleFrame = topLevel.length === 1 && hasComponent(graph.getNode(topLevel[0]!)!, 'children');
-    const componentNodeId = singleFrame ? topLevel[0]! : wrapInContainer(graph, topLevel, 'frame')!;
+    // A single container (frame / group) becomes a component in place — no extra
+    // wrapping. Everything else (primitives, multi-selection) is wrapped in a frame.
+    const singleContainer = topLevel.length === 1 && hasComponent(graph.getNode(topLevel[0]!)!, 'children');
+
+    // A componentSet variant must be a FRAME — the set wrapper + instance
+    // snapshot/resize assume frame bounds, and a group is box-less (auto-fit, no
+    // explicit box). So a single group is converted to a frame in place FIRST
+    // (convertNodeType preserves every component, incl. `children.clipContent:false`,
+    // so the resulting component doesn't clip). `getNodeDefaults('group')` gives a
+    // group `children.clipContent:false`; a frame keeps whatever it's converted from.
+    if (singleContainer && graph.getNode(topLevel[0]!)!.type !== 'frame') {
+      convertNodeType(graph, topLevel[0]!, 'frame');
+    }
+
+    const componentNodeId = singleContainer ? topLevel[0]! : wrapInContainer(graph, topLevel, 'frame')!;
     const componentName = graph.getNode(componentNodeId)!.name;
 
     // Wrap in a ComponentSet FIRST — the variant must NOT have its `component`

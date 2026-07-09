@@ -7,14 +7,14 @@ import { ConstraintsSection } from '@/features/editor/ui/properties/sections/Con
 import { createNode } from '@repo/engine/nodes';
 import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
 
-/** Seed a plain frame + one child; render the section for that child. */
-async function renderChildInFrame(opts: { autoLayoutParent?: boolean } = {}) {
+/** Seed a container parent + one child; render the section for that child. */
+async function renderChildInFrame(opts: { autoLayoutParent?: boolean; parentType?: 'frame' | 'group' } = {}) {
   const utils = await renderWithDoc(<ConstraintsSection ids={['child']} />, {
     setup: (doc) => {
       const page = doc.getPages()[0];
       attachSceneGraph(page.sceneGraph);
       page.sceneGraph.addNode({
-        ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } }),
+        ...createNode(opts.parentType ?? 'frame', { transform: { x: 0, y: 0, width: 200, height: 200 } }),
         id: 'parent',
       });
       if (opts.autoLayoutParent) {
@@ -51,6 +51,13 @@ describe('ConstraintsSection', () => {
   it('is HIDDEN for a child of an auto-layout parent (mutual exclusivity)', async () => {
     await renderChildInFrame({ autoLayoutParent: true });
     // The whole section (its pin group) must not render.
+    expect(screen.queryByLabelText('Constraints pin')).toBeNull();
+    expect(screen.queryByLabelText('Horizontal')).toBeNull();
+  });
+
+  it('is HIDDEN for a child of a GROUP parent (a group scales its children, does not constrain them)', async () => {
+    await renderChildInFrame({ parentType: 'group' });
+    // Group's `constrainsChildren === false` → no Constraints section for its child.
     expect(screen.queryByLabelText('Constraints pin')).toBeNull();
     expect(screen.queryByLabelText('Horizontal')).toBeNull();
   });

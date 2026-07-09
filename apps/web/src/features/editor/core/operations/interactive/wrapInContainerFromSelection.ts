@@ -3,12 +3,13 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { wrapInContainer } from '@/features/editor/core/operations/wrapInContainer';
 
 /**
- * Interactive "Wrap in frame / section" behavior — reads from the selection
- * store and delegates to the canonical wrapInContainer op, then sets selection
- * to the new container. The canonical op wraps itself in `doc.atomic` so the
- * resulting mutation lands as a single undo entry.
+ * Interactive "Wrap in frame / section / group" behavior — reads from the
+ * selection store and delegates to the canonical wrapInContainer op, then sets
+ * selection to the new container. The canonical op wraps itself in `doc.atomic`
+ * so the resulting mutation lands as a single undo entry. `'group'` is the
+ * Cmd+G path (WRAP, not an in-place type conversion).
  */
-export async function wrapInContainerFromSelection(type: 'frame' | 'section' = 'frame'): Promise<void> {
+export async function wrapInContainerFromSelection(type: 'frame' | 'section' | 'group' = 'frame'): Promise<void> {
   const { selectedIds, setSelection } = useSelectionStore.getState();
   if (selectedIds.size === 0) return;
 

@@ -17,6 +17,7 @@ export function EditorCanvas() {
       </CanvasContextMenu.Trigger>
       <CanvasContextMenu.Content>
         <CanvasContextMenu.WrapInFrameItem />
+        <CanvasContextMenu.WrapInGroupItem />
         <CanvasContextMenu.ConvertToSectionItem />
         <CanvasContextMenu.ConvertToFrameItem />
         <CanvasContextMenu.UngroupItem />
