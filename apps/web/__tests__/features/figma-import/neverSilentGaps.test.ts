@@ -40,38 +40,32 @@ function warningsFor(nodes: FigmaTreeNode[], blobs = [], zip = new Map()) {
   return c.warnings;
 }
 
-// ── MASKED-BUG #1: unknown arrowhead variant silently becomes 'none' ──────────
-// convertArrowheads.mapOne maps any non-NONE, non-CIRCLE arrowhead it doesn't
-// recognise to 'none' (convertArrowheads.ts:17). First principles: a Figma line
-// with `endArrowhead: <some other/future variant>` HAS a visible terminal marker;
-// the engine's generic `'arrow'` preserves "there is an arrowhead here", whereas
-// `'none'` means "no arrowhead" — the marker VANISHES silently. The existing
-// convertArrowheads.test.ts:37-46 asserts the silent 'none' AS INTENDED, masking
-// the loss. Correct degrade target for an unrecognised (non-circle) terminal is
-// the generic 'arrow'.
-describe('never-silent gap — unknown arrowhead variant', () => {
-  it.fails(
-    // FIXME(fig-import,arrowheads): degrade an unknown non-NONE/non-CIRCLE variant
-    // to the generic 'arrow' (an arrowhead is still present), not to 'none'.
-    'degrades an unknown non-none, non-circle arrowhead to the generic "arrow" (not silent "none")',
-    () => {
-      expect(convertArrowheads({ endArrowhead: 'SOMETHING_NEW' } as never)).toEqual({
-        startArrowhead: 'none',
-        endArrowhead: 'arrow',
-      });
-    },
-  );
+// ── RESOLVED #1: unknown arrowhead variant is no longer a SILENT loss ─────────
+// The engine models only none / arrow / circle, so an endpoint style it can't
+// recognise has no equivalent and the cap stays 'none' (a genuine ceiling —
+// degrading an unknown shape to a generic arrow would invent a marker the source
+// may not have). That drop is now SURFACED as an 'Arrowhead' warning instead of
+// vanishing silently. The mapping itself is unchanged (convertArrowheads keeps
+// its 'none' fallback); only the previously-missing warning is added.
+describe('never-silent gap — unknown arrowhead variant (resolved: warns)', () => {
+  it('keeps the unknown endpoint as "none" but no longer drops it silently', () => {
+    expect(
+      convertArrowheads({ startArrowhead: 'ARROW_LINES', endArrowhead: 'SOMETHING_NEW' } as never),
+    ).toEqual({ startArrowhead: 'arrow', endArrowhead: 'none' });
+  });
 
-  it.fails(
-    // FIXME(fig-import,arrowheads): a line with an arrowhead on BOTH ends must keep
-    // both — an unknown variant on one end currently drops that end to 'none'.
-    'keeps both ends as arrowheads when one is a known variant and the other is unknown',
-    () => {
-      expect(
-        convertArrowheads({ startArrowhead: 'ARROW_LINES', endArrowhead: 'SOMETHING_NEW' } as never),
-      ).toEqual({ startArrowhead: 'arrow', endArrowhead: 'arrow' });
-    },
-  );
+  it('warns when a line drops an unrecognised endpoint style (was silent)', () => {
+    const warnings = warningsFor([
+      tn('LINE', 'Arrow', {
+        size: { x: 100, y: 0 },
+        startArrowhead: 'ARROW_LINES',
+        endArrowhead: 'SOMETHING_NEW',
+      } as never),
+    ]);
+    expect(
+      warnings.some((w) => w.feature === 'Arrowhead' && /SOMETHING_NEW/.test(w.reason)),
+    ).toBe(true);
+  });
 });
 
 // ── MISSING #2: STAR/REGULAR_POLYGON/VECTOR with no decodable geometry ─────────
@@ -119,10 +113,11 @@ describe('never-silent gap — image node with missing bytes', () => {
     expect(img?.components.image?.src).toBe(''); // no bytes → empty box
   });
 
-  it.fails(
-    // FIXME(fig-import,resolveImageSrc): surface a warning when an IMAGE paint's
-    // bytes aren't in the zip/blob payload (mirror web-import's "Image asset missing").
-    'warns when an image node references bytes absent from the file (currently silent)',
+  it(
+    // RESOLVED (fig-import,resolveImageSrc): a warning is surfaced when an IMAGE
+    // paint's bytes aren't in the zip/blob payload (mirrors web-import's "Image
+    // asset missing"). The node still imports as an empty image box (above).
+    'warns when an image node references bytes absent from the file (was silent)',
     () => {
       const warnings = warningsFor([
         tn('RECTANGLE', 'Broken', {

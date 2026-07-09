@@ -411,6 +411,11 @@ function resolveImageSrc(
     }
   }
 
+  // The paint references an image, but its bytes are absent from the payload
+  // (no matching hash in the zip images, no valid blob). The layer still imports
+  // as an image node, but with an empty box — surface why instead of leaving a
+  // silent blank.
+  push?.('Image', 'The image data was missing from the imported file, so this layer imported empty');
   return null;
 }
 
@@ -602,7 +607,7 @@ function processNode(
   // Arrowheads (arrow nodes — mapNodeType promotes LINE to 'arrow' when there
   // is anything to render).
   if (nodeType === 'arrow') {
-    const arrowheads = convertArrowheads(nc);
+    const arrowheads = convertArrowheads(nc, pushForNode);
     if (arrowheads) {
       node.components.arrowheads = arrowheads;
     }
