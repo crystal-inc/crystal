@@ -126,38 +126,44 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
     <Properties.Section label="Properties">
       <Properties.Stack>
         {data.properties.map((def) => (
-          <div key={def.id} className="flex items-center gap-1.5">
-            <span className="flex-1 truncate text-label text-foreground">{def.name}</span>
-            {def.type === 'boolean' && (
-              <Toggle
-                aria-label={`${def.name} default`}
-                checked={def.defaultValue === true}
-                onChange={(checked) => data.editProperty(def.id, { defaultValue: checked })}
+          <Properties.Field
+            key={def.id}
+            gutter={
+              <IconButton
+                icon={X}
+                variant="compact"
+                ariaLabel={`Delete ${def.name}`}
+                title={`Delete ${def.name}`}
+                onClick={() => data.removeProperty(def.id)}
               />
-            )}
-            {def.type === 'text' && (
-              <DefaultTextField
-                className="w-28"
-                ariaLabel={`${def.name} default`}
-                value={typeof def.defaultValue === 'string' ? def.defaultValue : ''}
-                onCommit={(v) => data.editProperty(def.id, { defaultValue: v })}
-              />
-            )}
-            {def.type === 'instanceSwap' && (
-              <span className="truncate text-label text-foreground-muted">
-                {typeof def.defaultValue === 'string'
-                  ? (nameById.get(def.defaultValue) ?? 'Component')
-                  : 'Component'}
-              </span>
-            )}
-            <IconButton
-              icon={X}
-              variant="compact"
-              ariaLabel={`Delete ${def.name}`}
-              title={`Delete ${def.name}`}
-              onClick={() => data.removeProperty(def.id)}
-            />
-          </div>
+            }
+          >
+            <div className="flex items-center gap-1.5">
+              <span className="flex-1 truncate text-label text-foreground">{def.name}</span>
+              {def.type === 'boolean' && (
+                <Toggle
+                  aria-label={`${def.name} default`}
+                  checked={def.defaultValue === true}
+                  onChange={(checked) => data.editProperty(def.id, { defaultValue: checked })}
+                />
+              )}
+              {def.type === 'text' && (
+                <DefaultTextField
+                  className="w-28"
+                  ariaLabel={`${def.name} default`}
+                  value={typeof def.defaultValue === 'string' ? def.defaultValue : ''}
+                  onCommit={(v) => data.editProperty(def.id, { defaultValue: v })}
+                />
+              )}
+              {def.type === 'instanceSwap' && (
+                <span className="truncate text-label text-foreground-muted">
+                  {typeof def.defaultValue === 'string'
+                    ? (nameById.get(def.defaultValue) ?? 'Component')
+                    : 'Component'}
+                </span>
+              )}
+            </div>
+          </Properties.Field>
         ))}
 
         {open === 'boolean' && (

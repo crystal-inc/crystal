@@ -120,39 +120,46 @@ export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
           onChange={(p, c) => patchLayout({ primaryAxisAlign: p, crossAxisAlign: c })}
         />
         <div className='flex-1 flex flex-col gap-0.5'>
-          <PropertyInput label='Gap' value={layout!.gap} onChange={setGap} min={0} nodeId={firstId} target={{ kind: 'layout', field: 'gap' }} />
-          <Select
-            aria-label='Distribution'
-            className='w-full'
-            value={distribution}
-            options={DISTRIBUTION_OPTIONS}
-            onChange={(v) =>
-              setPrimaryAxisAlign(v === 'packed' ? 'min' : (v as PrimaryAxisAlign))
+          <Properties.Field>
+            <PropertyInput label='Gap' value={layout!.gap} onChange={setGap} min={0} nodeId={firstId} target={{ kind: 'layout', field: 'gap' }} />
+          </Properties.Field>
+          <Properties.Field>
+            <Select
+              aria-label='Distribution'
+              className='w-full'
+              value={distribution}
+              options={DISTRIBUTION_OPTIONS}
+              onChange={(v) =>
+                setPrimaryAxisAlign(v === 'packed' ? 'min' : (v as PrimaryAxisAlign))
+              }
+            />
+          </Properties.Field>
+          <Properties.Field
+            gutter={
+              <button
+                type='button'
+                onClick={() => setPerSidePadding((v) => !v)}
+                title={perSidePadding ? 'Combined padding' : 'Per-side padding'}
+                className='flex items-center justify-center w-7 h-7 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer shrink-0'
+              >
+                {perSidePadding ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
+              </button>
             }
-          />
-          <div className='flex items-stretch gap-0.5'>
-            <div className='flex-1'>
-              <PaddingShorthandInput layout={layout!} onCommit={patchLayout} />
-            </div>
-            <button
-              type='button'
-              onClick={() => setPerSidePadding((v) => !v)}
-              title={perSidePadding ? 'Combined padding' : 'Per-side padding'}
-              className='flex items-center justify-center w-7 h-7 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer shrink-0'
-            >
-              {perSidePadding ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
-            </button>
-          </div>
+          >
+            <PaddingShorthandInput layout={layout!} onCommit={patchLayout} />
+          </Properties.Field>
         </div>
       </div>
 
       {perSidePadding && (
-        <Properties.Grid>
-          <PropertyInput label={<PaddingTopIcon />}    value={layout!.paddingTop}    onChange={setPaddingTop}    min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingTop' }} />
-          <PropertyInput label={<PaddingRightIcon />}  value={layout!.paddingRight}  onChange={setPaddingRight}  min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingRight' }} />
-          <PropertyInput label={<PaddingBottomIcon />} value={layout!.paddingBottom} onChange={setPaddingBottom} min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingBottom' }} />
-          <PropertyInput label={<PaddingLeftIcon />}   value={layout!.paddingLeft}   onChange={setPaddingLeft}   min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingLeft' }} />
-        </Properties.Grid>
+        <Properties.Field>
+          <Properties.Grid>
+            <PropertyInput label={<PaddingTopIcon />}    value={layout!.paddingTop}    onChange={setPaddingTop}    min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingTop' }} />
+            <PropertyInput label={<PaddingRightIcon />}  value={layout!.paddingRight}  onChange={setPaddingRight}  min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingRight' }} />
+            <PropertyInput label={<PaddingBottomIcon />} value={layout!.paddingBottom} onChange={setPaddingBottom} min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingBottom' }} />
+            <PropertyInput label={<PaddingLeftIcon />}   value={layout!.paddingLeft}   onChange={setPaddingLeft}   min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingLeft' }} />
+          </Properties.Grid>
+        </Properties.Field>
       )}
     </PropertyStack>
   );

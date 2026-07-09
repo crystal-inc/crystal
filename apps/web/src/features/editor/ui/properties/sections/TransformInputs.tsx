@@ -251,30 +251,32 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
             </div>
           )}
           <div className={supportsAutoLayout ? 'mb-2' : undefined}>
-            <Properties.Grid>
-              <PropertyInput
-                nodeId={firstId}
-                target={{ kind: 'transform', field: 'width' }}
-                label={wLabel}
-                value={valueOrFallback<number>(width, 0)}
-                onChange={setWidth}
-                readOnly={isLineOrArrow}
-                min={1}
-                mixed={isMixed(width)}
-                mixedDetails={popover('width')}
-              />
-              <PropertyInput
-                nodeId={firstId}
-                target={{ kind: 'transform', field: 'height' }}
-                label={hLabel}
-                value={valueOrFallback<number>(height, 0)}
-                onChange={setHeight}
-                readOnly={isLineOrArrow}
-                min={1}
-                mixed={isMixed(height)}
-                mixedDetails={popover('height')}
-              />
-            </Properties.Grid>
+            <Properties.Field>
+              <Properties.Grid>
+                <PropertyInput
+                  nodeId={firstId}
+                  target={{ kind: 'transform', field: 'width' }}
+                  label={wLabel}
+                  value={valueOrFallback<number>(width, 0)}
+                  onChange={setWidth}
+                  readOnly={isLineOrArrow}
+                  min={1}
+                  mixed={isMixed(width)}
+                  mixedDetails={popover('width')}
+                />
+                <PropertyInput
+                  nodeId={firstId}
+                  target={{ kind: 'transform', field: 'height' }}
+                  label={hLabel}
+                  value={valueOrFallback<number>(height, 0)}
+                  onChange={setHeight}
+                  readOnly={isLineOrArrow}
+                  min={1}
+                  mixed={isMixed(height)}
+                  mixedDetails={popover('height')}
+                />
+              </Properties.Grid>
+            </Properties.Field>
           </div>
           {supportsAutoLayout && <AutoLayoutDetails ids={layoutModeIds} />}
         </Properties.Stack>

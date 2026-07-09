@@ -30,30 +30,35 @@ export function ExportRow({
 }) {
   return (
     <Properties.Stack gap="1.5">
-      <div className="flex items-center gap-1.5">
-        <div className="flex-1">
-          <Select
-            aria-label="Export format"
-            value={setting.format}
-            onChange={(v) => onUpdate({ format: v as ExportSetting['format'] })}
-            options={FORMAT_OPTIONS}
-          />
-        </div>
-        <IconButton icon={Download} variant="compact" title="Export" onClick={onExport} />
-        <IconButton icon={X} variant="compact" title="Remove export" onClick={onRemove} />
-      </div>
-
-      <Properties.Grid>
-        <PropertyInput
-          ariaLabel="Scale"
-          label="Scale"
-          value={setting.scale}
-          min={0.1}
-          step={1}
-          onChange={(v) => onUpdate({ scale: v })}
+      <Properties.Field
+        gutter={
+          <>
+            <IconButton icon={Download} variant="compact" title="Export" onClick={onExport} />
+            <IconButton icon={X} variant="compact" title="Remove export" onClick={onRemove} />
+          </>
+        }
+      >
+        <Select
+          aria-label="Export format"
+          value={setting.format}
+          onChange={(v) => onUpdate({ format: v as ExportSetting['format'] })}
+          options={FORMAT_OPTIONS}
         />
-        <SuffixInput suffix={setting.suffix} onCommit={(suffix) => onUpdate({ suffix })} />
-      </Properties.Grid>
+      </Properties.Field>
+
+      <Properties.Field>
+        <Properties.Grid>
+          <PropertyInput
+            ariaLabel="Scale"
+            label="Scale"
+            value={setting.scale}
+            min={0.1}
+            step={1}
+            onChange={(v) => onUpdate({ scale: v })}
+          />
+          <SuffixInput suffix={setting.suffix} onCommit={(suffix) => onUpdate({ suffix })} />
+        </Properties.Grid>
+      </Properties.Field>
     </Properties.Stack>
   );
 }

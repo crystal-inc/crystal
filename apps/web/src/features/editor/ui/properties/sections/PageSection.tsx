@@ -33,30 +33,34 @@ export function PageSection() {
   return (
     <Properties.Section label='Canvas' defaultOpen={false}>
       <Properties.Stack gap='2'>
-        <SegmentedControl<CanvasBackgroundPattern>
-          value={canvasBg.pattern}
-          onChange={(pattern) => setCanvasBackground({ pattern })}
-          options={[
-            { value: 'dots', title: 'Dotted', content: <Grid3X3 size={14} /> },
-            { value: 'plain', title: 'Plain', content: <Square size={14} /> },
-          ]}
-        />
+        <Properties.Field>
+          <SegmentedControl<CanvasBackgroundPattern>
+            value={canvasBg.pattern}
+            onChange={(pattern) => setCanvasBackground({ pattern })}
+            options={[
+              { value: 'dots', title: 'Dotted', content: <Grid3X3 size={14} /> },
+              { value: 'plain', title: 'Plain', content: <Square size={14} /> },
+            ]}
+          />
+        </Properties.Field>
 
-        <button
-          type='button'
-          onClick={(e) =>
-            setAnchorRect(
-              (e.currentTarget as HTMLElement).getBoundingClientRect(),
-            )
-          }
-          className='flex items-center gap-2 h-7 px-2 rounded-md cursor-pointer text-label text-foreground hover:bg-[var(--surface-hover)] transition-colors'
-          style={{
-            background: 'var(--panel-input-bg)',
-          }}
-        >
-          <ColorSwatch paint={paint} size={14} />
-          <span className='tabular-nums truncate flex-1 text-left'>{hex}</span>
-        </button>
+        <Properties.Field>
+          <button
+            type='button'
+            onClick={(e) =>
+              setAnchorRect(
+                (e.currentTarget as HTMLElement).getBoundingClientRect(),
+              )
+            }
+            className='flex items-center gap-2 h-7 px-2 rounded-md cursor-pointer text-label text-foreground hover:bg-[var(--surface-hover)] transition-colors w-full'
+            style={{
+              background: 'var(--panel-input-bg)',
+            }}
+          >
+            <ColorSwatch paint={paint} size={14} />
+            <span className='tabular-nums truncate flex-1 text-left'>{hex}</span>
+          </button>
+        </Properties.Field>
         {anchorRect && (
           <ColorPickerPopover
             paint={paint}
