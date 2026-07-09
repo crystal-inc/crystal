@@ -83,23 +83,22 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
     }
     case 'g': {
       const groupChildren = walk(node, { ...ctx, transform, inheritedStyle: toInheritedStyle(style) });
-      // TODO(svg-import): once the engine gains a 'group' node type, emit
-      // `createNode('group', ...)` here instead of a frame. SVG <g> is
-      // semantically a pure grouping primitive (no fill, no clip) — using
-      // a frame is the closest current substitute but adds frame-only
-      // semantics (clipContent, layout) that <g> never implied.
+      // SVG <g> is a pure grouping primitive — a transform + children container
+      // with no box of its own (no fill, no stroke, no clip). The engine's
+      // 'group' node is the faithful mapping: `getNodeDefaults('group')` seeds
+      // the container discriminator (`children.clipContent: false`) + an empty
+      // `effects` bag and DELIBERATELY no fills/strokes/cornerRadius, so the
+      // downstream box-gates skip it. No frame-only semantics are grafted on.
       //
       // Transform stays {0,0,0,0} here — `parseSvg` runs a post-pass
-      // (`relocalizeFrame`) after the async <text> resolution step that
-      // computes the tight bbox bottom-up. Localizing here would freeze
-      // the group's bbox before text placeholders learn their real size.
-      const groupFrame = createNode('frame', {
-        transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
-        children: { clipContent: false },
-        fills: { fills: [] },
+      // (`relocalizeFrame`) that computes the tight bbox bottom-up (a group
+      // auto-fits to its children). Localizing here would freeze the group's
+      // bbox before any late-resolved descendant learns its real size.
+      const group = createNode('group', {
+        transform: { x: 0, y: 0, width: 0, height: 0 },
       });
-      (groupFrame as { _children?: BaseNode[] })._children = groupChildren;
-      return [groupFrame];
+      (group as { _children?: BaseNode[] })._children = groupChildren;
+      return [group];
     }
     case 'use': {
       const hrefRaw = node.attributes.href ?? node.attributes['xlink:href'] ?? '';
