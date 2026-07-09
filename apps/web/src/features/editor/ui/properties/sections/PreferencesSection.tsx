@@ -16,16 +16,18 @@ export function PreferencesSection() {
   return (
     <Properties.Section label='Preferences' defaultOpen={false}>
       <Properties.Stack gap='2'>
-        <SegmentedControl<'light' | 'dark'>
-          value={theme}
-          onChange={setTheme}
-          options={[
-            { value: 'light', title: 'Light', content: <Sun size={14} /> },
-            { value: 'dark', title: 'Dark', content: <Moon size={14} /> },
-          ]}
-        />
+        <Properties.Field>
+          <SegmentedControl<'light' | 'dark'>
+            value={theme}
+            onChange={setTheme}
+            options={[
+              { value: 'light', title: 'Light', content: <Sun size={14} /> },
+              { value: 'dark', title: 'Dark', content: <Moon size={14} /> },
+            ]}
+          />
+        </Properties.Field>
 
-        <Properties.Grid>
+        <Properties.Field>
           <PropertyInput
             label={<Type size={12} />}
             value={baseFontSize}
@@ -36,8 +38,7 @@ export function PreferencesSection() {
             min={1}
             max={100}
           />
-          <div />
-        </Properties.Grid>
+        </Properties.Field>
       </Properties.Stack>
     </Properties.Section>
   );

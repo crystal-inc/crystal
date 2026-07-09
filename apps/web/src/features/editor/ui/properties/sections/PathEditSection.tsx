@@ -96,45 +96,51 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
   return (
     <Properties.Section label="Path Edit">
       <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-caption text-foreground-muted w-12">Vertex</span>
-          <select
-            value={sel ? `${sel.si}-${sel.vi}` : ''}
-            onChange={(e) => {
-              const [si, vi] = e.target.value.split('-').map(Number)
-              setSelectedVertex({ si: si!, vi: vi! })
-            }}
-            className="flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
-            style={{ background: 'var(--panel-input-bg)' }}
-          >
-            {vertexOptions.map((opt) => (
-              <option key={`${opt.si}-${opt.vi}`} value={`${opt.si}-${opt.vi}`}>
-                Vertex {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        <Properties.Field>
+          <div className="flex items-center gap-2">
+            <span className="text-caption text-foreground-muted w-12">Vertex</span>
+            <select
+              value={sel ? `${sel.si}-${sel.vi}` : ''}
+              onChange={(e) => {
+                const [si, vi] = e.target.value.split('-').map(Number)
+                setSelectedVertex({ si: si!, vi: vi! })
+              }}
+              className="flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
+              style={{ background: 'var(--panel-input-bg)' }}
+            >
+              {vertexOptions.map((opt) => (
+                <option key={`${opt.si}-${opt.vi}`} value={`${opt.si}-${opt.vi}`}>
+                  Vertex {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </Properties.Field>
 
         {sel && currentVertex && (
           <>
-            <Properties.Grid>
-              <PropertyInput label="X" value={currentVertex.x} onChange={(v) => updateVertex(sel.si, sel.vi, { x: v })} />
-              <PropertyInput label="Y" value={currentVertex.y} onChange={(v) => updateVertex(sel.si, sel.vi, { y: v })} />
-            </Properties.Grid>
+            <Properties.Field>
+              <Properties.Grid>
+                <PropertyInput label="X" value={currentVertex.x} onChange={(v) => updateVertex(sel.si, sel.vi, { x: v })} />
+                <PropertyInput label="Y" value={currentVertex.y} onChange={(v) => updateVertex(sel.si, sel.vi, { y: v })} />
+              </Properties.Grid>
+            </Properties.Field>
 
-            <div className="flex items-center gap-2">
-              <span className="text-caption text-foreground-muted w-12">Type</span>
-              <select
-                value={currentVertex.vertexType}
-                onChange={(e) => updateVertex(sel.si, sel.vi, { vertexType: e.target.value as VertexType })}
-                className="flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
-                style={{ background: 'var(--panel-input-bg)' }}
-              >
-                {VERTEX_TYPES.map((vt) => (
-                  <option key={vt.value} value={vt.value}>{vt.label}</option>
-                ))}
-              </select>
-            </div>
+            <Properties.Field>
+              <div className="flex items-center gap-2">
+                <span className="text-caption text-foreground-muted w-12">Type</span>
+                <select
+                  value={currentVertex.vertexType}
+                  onChange={(e) => updateVertex(sel.si, sel.vi, { vertexType: e.target.value as VertexType })}
+                  className="flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
+                  style={{ background: 'var(--panel-input-bg)' }}
+                >
+                  {VERTEX_TYPES.map((vt) => (
+                    <option key={vt.value} value={vt.value}>{vt.label}</option>
+                  ))}
+                </select>
+              </div>
+            </Properties.Field>
 
             {currentSubPath && (
               <button

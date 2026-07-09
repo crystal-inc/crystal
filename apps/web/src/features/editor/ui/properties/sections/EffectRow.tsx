@@ -59,46 +59,59 @@ export function EffectRow({
 
   return (
     <Properties.Stack gap="1.5">
-      <div className="flex items-center gap-1.5">
-        <IconButton
-          icon={ChevronDown}
-          variant="compact"
-          size={10}
-          onClick={() => setExpanded((v) => !v)}
-          className={expanded ? '' : '-rotate-90'}
-        />
-        <span className="flex-1 text-label text-foreground-secondary">
-          {EFFECT_LABELS[effect.type]}
-        </span>
-        <IconButton icon={effect.visible ? Eye : EyeOff} variant="compact" onClick={() => onUpdate({ visible: !effect.visible })} />
-        <IconButton icon={X} variant="compact" onClick={onRemove} />
-      </div>
+      <Properties.Field
+        gutter={
+          <>
+            <IconButton icon={effect.visible ? Eye : EyeOff} variant="compact" onClick={() => onUpdate({ visible: !effect.visible })} />
+            <IconButton icon={X} variant="compact" onClick={onRemove} />
+          </>
+        }
+      >
+        <div className="flex items-center gap-1.5">
+          <IconButton
+            icon={ChevronDown}
+            variant="compact"
+            size={10}
+            onClick={() => setExpanded((v) => !v)}
+            className={expanded ? '' : '-rotate-90'}
+          />
+          <span className="flex-1 text-label text-foreground-secondary">
+            {EFFECT_LABELS[effect.type]}
+          </span>
+        </div>
+      </Properties.Field>
 
       {expanded && (
         <div className="flex flex-col gap-1.5 pt-1.5">
           {isShadow && (
             <>
-              <InputRow>
-                <ColorInput
-                  paint={{ type: 'solid', color: effectColor }}
-                  opacity={1}
-                  onPaintChange={(paint) => {
-                    if (paint.type === 'solid') onUpdate({ color: paint.color });
-                  }}
-                  nodeId={nodeId}
-                  target={target('color')}
-                />
-              </InputRow>
-              <Properties.Grid>
-                <PropertyInput label={<MoveHorizontal size={11} />} value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} nodeId={nodeId} target={target('offsetX')} />
-                <PropertyInput label={<MoveVertical size={11} />} value={effect.offset?.y ?? 0} onChange={(v) => onUpdate({ offset: { x: effect.offset?.x ?? 0, y: v } })} nodeId={nodeId} target={target('offsetY')} />
-                <PropertyInput label={<CircleDashed size={11} />} value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
-                <PropertyInput label={<Maximize2 size={11} />} value={effect.spread ?? 0} onChange={(v) => onUpdate({ spread: v })} min={0} nodeId={nodeId} target={target('spread')} />
-              </Properties.Grid>
+              <Properties.Field>
+                <InputRow>
+                  <ColorInput
+                    paint={{ type: 'solid', color: effectColor }}
+                    opacity={1}
+                    onPaintChange={(paint) => {
+                      if (paint.type === 'solid') onUpdate({ color: paint.color });
+                    }}
+                    nodeId={nodeId}
+                    target={target('color')}
+                  />
+                </InputRow>
+              </Properties.Field>
+              <Properties.Field>
+                <Properties.Grid>
+                  <PropertyInput label={<MoveHorizontal size={11} />} value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} nodeId={nodeId} target={target('offsetX')} />
+                  <PropertyInput label={<MoveVertical size={11} />} value={effect.offset?.y ?? 0} onChange={(v) => onUpdate({ offset: { x: effect.offset?.x ?? 0, y: v } })} nodeId={nodeId} target={target('offsetY')} />
+                  <PropertyInput label={<CircleDashed size={11} />} value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
+                  <PropertyInput label={<Maximize2 size={11} />} value={effect.spread ?? 0} onChange={(v) => onUpdate({ spread: v })} min={0} nodeId={nodeId} target={target('spread')} />
+                </Properties.Grid>
+              </Properties.Field>
             </>
           )}
           {!isShadow && (
-            <PropertyInput label={<CircleDashed size={11} />} value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
+            <Properties.Field>
+              <PropertyInput label={<CircleDashed size={11} />} value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
+            </Properties.Field>
           )}
         </div>
       )}

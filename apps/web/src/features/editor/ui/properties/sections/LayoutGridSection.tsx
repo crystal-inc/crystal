@@ -112,48 +112,57 @@ function GridRow({
 
   return (
     <Properties.Stack gap="1.5">
-      <div className="flex items-center gap-1.5">
-        <div className="flex-1">
-          <Select
-            aria-label="Grid pattern"
-            value={grid.pattern}
-            onChange={(v) => onUpdate({ pattern: v as LayoutGridPattern })}
-            options={PATTERN_OPTIONS}
-          />
-        </div>
-        <IconButton
-          icon={grid.visible ? Eye : EyeOff}
-          variant="compact"
-          title={grid.visible ? 'Hide grid' : 'Show grid'}
-          onClick={onToggleVisible}
+      <Properties.Field
+        gutter={
+          <>
+            <IconButton
+              icon={grid.visible ? Eye : EyeOff}
+              variant="compact"
+              title={grid.visible ? 'Hide grid' : 'Show grid'}
+              onClick={onToggleVisible}
+            />
+            <IconButton icon={X} variant="compact" title="Remove grid" onClick={onRemove} />
+          </>
+        }
+      >
+        <Select
+          aria-label="Grid pattern"
+          value={grid.pattern}
+          onChange={(v) => onUpdate({ pattern: v as LayoutGridPattern })}
+          options={PATTERN_OPTIONS}
         />
-        <IconButton icon={X} variant="compact" title="Remove grid" onClick={onRemove} />
-      </div>
+      </Properties.Field>
 
       {isUniform ? (
-        <Properties.Grid>
-          <PropertyInput ariaLabel="Size" label="Size" value={grid.size} min={1} onChange={(v) => onUpdate({ size: v })} />
-          <GridColorControl color={grid.color} onChange={(color) => onUpdate({ color })} />
-        </Properties.Grid>
+        <Properties.Field>
+          <Properties.Grid>
+            <PropertyInput ariaLabel="Size" label="Size" value={grid.size} min={1} onChange={(v) => onUpdate({ size: v })} />
+            <GridColorControl color={grid.color} onChange={(color) => onUpdate({ color })} />
+          </Properties.Grid>
+        </Properties.Field>
       ) : (
         <>
-          <Properties.Grid>
-            <PropertyInput ariaLabel="Count" label="Count" value={grid.count} min={1} onChange={(v) => onUpdate({ count: v })} />
-            <PropertyInput ariaLabel="Size" label="Size" value={grid.size} min={0} onChange={(v) => onUpdate({ size: v })} />
-            <PropertyInput ariaLabel="Gutter" label="Gutter" value={grid.gutter} min={0} onChange={(v) => onUpdate({ gutter: v })} />
-            <PropertyInput ariaLabel="Margin" label="Margin" value={grid.margin} min={0} onChange={(v) => onUpdate({ margin: v })} />
-          </Properties.Grid>
-          <div className="flex items-center gap-1.5">
-            <div className="flex-1">
-              <Select
-                aria-label="Grid alignment"
-                value={grid.alignment}
-                onChange={(v) => onUpdate({ alignment: v as LayoutGridAlignment })}
-                options={ALIGN_OPTIONS}
-              />
+          <Properties.Field>
+            <Properties.Grid>
+              <PropertyInput ariaLabel="Count" label="Count" value={grid.count} min={1} onChange={(v) => onUpdate({ count: v })} />
+              <PropertyInput ariaLabel="Size" label="Size" value={grid.size} min={0} onChange={(v) => onUpdate({ size: v })} />
+              <PropertyInput ariaLabel="Gutter" label="Gutter" value={grid.gutter} min={0} onChange={(v) => onUpdate({ gutter: v })} />
+              <PropertyInput ariaLabel="Margin" label="Margin" value={grid.margin} min={0} onChange={(v) => onUpdate({ margin: v })} />
+            </Properties.Grid>
+          </Properties.Field>
+          <Properties.Field>
+            <div className="flex items-center gap-1.5">
+              <div className="flex-1">
+                <Select
+                  aria-label="Grid alignment"
+                  value={grid.alignment}
+                  onChange={(v) => onUpdate({ alignment: v as LayoutGridAlignment })}
+                  options={ALIGN_OPTIONS}
+                />
+              </div>
+              <GridColorControl color={grid.color} onChange={(color) => onUpdate({ color })} />
             </div>
-            <GridColorControl color={grid.color} onChange={(color) => onUpdate({ color })} />
-          </div>
+          </Properties.Field>
         </>
       )}
     </Properties.Stack>

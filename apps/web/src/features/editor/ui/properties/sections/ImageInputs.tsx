@@ -87,27 +87,31 @@ export function ImageInputs({ ids }: { ids: readonly string[] }) {
           )}
         </div>
 
-        <Properties.Row label="Fit">
-          <Select
-            aria-label="Image fit"
-            value={concreteFit}
-            onChange={(v) => setFit(v as ImageFit)}
-            options={IMAGE_FIT_OPTIONS}
-          />
-        </Properties.Row>
-
-        {concreteFit === 'tile' && (
-          <Properties.Row label="Tile scale">
-            <PropertyInput
-              ariaLabel="Tile scale"
-              value={valueOrFallback(tileScale, 1)}
-              onChange={(v) => setTileScale(v > 0 ? v : 1)}
-              min={0.1}
-              step={0.1}
-              precision={2}
-              mixed={isMixed(tileScale)}
+        <Properties.Field>
+          <Properties.Row label="Fit">
+            <Select
+              aria-label="Image fit"
+              value={concreteFit}
+              onChange={(v) => setFit(v as ImageFit)}
+              options={IMAGE_FIT_OPTIONS}
             />
           </Properties.Row>
+        </Properties.Field>
+
+        {concreteFit === 'tile' && (
+          <Properties.Field>
+            <Properties.Row label="Tile scale">
+              <PropertyInput
+                ariaLabel="Tile scale"
+                value={valueOrFallback(tileScale, 1)}
+                onChange={(v) => setTileScale(v > 0 ? v : 1)}
+                min={0.1}
+                step={0.1}
+                precision={2}
+                mixed={isMixed(tileScale)}
+              />
+            </Properties.Row>
+          </Properties.Field>
         )}
       </Properties.Stack>
 
@@ -117,16 +121,18 @@ export function ImageInputs({ ids }: { ids: readonly string[] }) {
         {IMAGE_ADJUSTMENT_ORDER.map((field) => {
           const val = adjustment(field);
           return (
-            <Properties.Row key={field} label={ADJUSTMENT_LABELS[field]}>
-              <PropertyInput
-                ariaLabel={ADJUSTMENT_LABELS[field]}
-                value={Math.round(valueOrFallback<number>(val, 0) * 100)}
-                onChange={(v) => setAdjustment(field, v / 100)}
-                min={-100}
-                max={100}
-                mixed={isMixed(val)}
-              />
-            </Properties.Row>
+            <Properties.Field key={field}>
+              <Properties.Row label={ADJUSTMENT_LABELS[field]}>
+                <PropertyInput
+                  ariaLabel={ADJUSTMENT_LABELS[field]}
+                  value={Math.round(valueOrFallback<number>(val, 0) * 100)}
+                  onChange={(v) => setAdjustment(field, v / 100)}
+                  min={-100}
+                  max={100}
+                  mixed={isMixed(val)}
+                />
+              </Properties.Row>
+            </Properties.Field>
           );
         })}
       </Properties.Stack>

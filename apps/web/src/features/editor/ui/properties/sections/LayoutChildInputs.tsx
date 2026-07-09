@@ -75,40 +75,46 @@ export function LayoutChildInputs({ ids }: { ids: readonly string[] }) {
         </div>
       }
     >
-      <Properties.Grid>
-        <LabeledSelect
-          label={primaryLabel}
-          value={currentPrimary}
-          onChange={setSizingAlongPrimary}
-          options={SIZING_OPTIONS}
-        />
-        <LabeledSelect
-          label={crossLabel}
-          value={currentCross}
-          onChange={setSizingAlongCross}
-          options={SIZING_OPTIONS}
-        />
-      </Properties.Grid>
-      {isFillPrimary && (
+      <Properties.Field>
         <Properties.Grid>
-          <PropertyInput
-            label='Grow'
-            ariaLabel='Grow'
-            value={grow}
-            onChange={setPrimaryGrow}
-            min={0}
-            step={1}
-            precision={2}
+          <LabeledSelect
+            label={primaryLabel}
+            value={currentPrimary}
+            onChange={setSizingAlongPrimary}
+            options={SIZING_OPTIONS}
+          />
+          <LabeledSelect
+            label={crossLabel}
+            value={currentCross}
+            onChange={setSizingAlongCross}
+            options={SIZING_OPTIONS}
           />
         </Properties.Grid>
+      </Properties.Field>
+      {isFillPrimary && (
+        <Properties.Field>
+          <Properties.Grid>
+            <PropertyInput
+              label='Grow'
+              ariaLabel='Grow'
+              value={grow}
+              onChange={setPrimaryGrow}
+              min={0}
+              step={1}
+              precision={2}
+            />
+          </Properties.Grid>
+        </Properties.Field>
       )}
       {limitsOpen && (
-        <Properties.Grid>
-          <SizeLimitInput label='Min W' ariaLabel='Min width'  value={layoutChild?.minWidth}  onCommit={setMinWidth} />
-          <SizeLimitInput label='Max W' ariaLabel='Max width'  value={layoutChild?.maxWidth}  onCommit={setMaxWidth} />
-          <SizeLimitInput label='Min H' ariaLabel='Min height' value={layoutChild?.minHeight} onCommit={setMinHeight} />
-          <SizeLimitInput label='Max H' ariaLabel='Max height' value={layoutChild?.maxHeight} onCommit={setMaxHeight} />
-        </Properties.Grid>
+        <Properties.Field>
+          <Properties.Grid>
+            <SizeLimitInput label='Min W' ariaLabel='Min width'  value={layoutChild?.minWidth}  onCommit={setMinWidth} />
+            <SizeLimitInput label='Max W' ariaLabel='Max width'  value={layoutChild?.maxWidth}  onCommit={setMaxWidth} />
+            <SizeLimitInput label='Min H' ariaLabel='Min height' value={layoutChild?.minHeight} onCommit={setMinHeight} />
+            <SizeLimitInput label='Max H' ariaLabel='Max height' value={layoutChild?.maxHeight} onCommit={setMaxHeight} />
+          </Properties.Grid>
+        </Properties.Field>
       )}
     </Properties.Section>
   );

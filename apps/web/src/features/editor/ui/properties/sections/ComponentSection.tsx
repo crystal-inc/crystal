@@ -68,51 +68,58 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
           )}
           {/* Typed BOOLEAN properties → a toggle per prop, per-instance. */}
           {data.booleans.map((b) => (
-            <Properties.Row key={b.def.id} label={b.def.name}>
-              <Toggle
-                aria-label={b.def.name}
-                checked={b.value}
-                onChange={(checked) => data.setBoolean(b.def.id, checked)}
-              />
-            </Properties.Row>
+            <Properties.Field key={b.def.id}>
+              <Properties.Row label={b.def.name}>
+                <Toggle
+                  aria-label={b.def.name}
+                  checked={b.value}
+                  onChange={(checked) => data.setBoolean(b.def.id, checked)}
+                />
+              </Properties.Row>
+            </Properties.Field>
           ))}
           {/* Typed TEXT properties → a text input per prop, per-instance (CP-D). */}
           {data.texts.map((t) => (
-            <TextPropertyInput
-              key={t.def.id}
-              label={t.def.name}
-              value={t.value}
-              onCommit={(next) => data.setText(t.def.id, next)}
-            />
+            <Properties.Field key={t.def.id}>
+              <TextPropertyInput
+                label={t.def.name}
+                value={t.value}
+                onCommit={(next) => data.setText(t.def.id, next)}
+              />
+            </Properties.Field>
           ))}
           {/* Typed INSTANCE_SWAP properties → a component picker per prop
               (preferred targets first), per-instance. */}
           {data.swaps.map((s) => (
-            <Properties.Row key={s.def.id} label={s.def.name}>
-              <Select
-                aria-label={s.def.name}
-                value={s.value}
-                onChange={(value) => data.setSwap(s.def.id, value)}
-                options={s.options}
-                className="w-32"
-              />
-            </Properties.Row>
+            <Properties.Field key={s.def.id}>
+              <Properties.Row label={s.def.name}>
+                <Select
+                  aria-label={s.def.name}
+                  value={s.value}
+                  onChange={(value) => data.setSwap(s.def.id, value)}
+                  options={s.options}
+                  className="w-32"
+                />
+              </Properties.Row>
+            </Properties.Field>
           ))}
           {/* "Apply instance-swap property" — on a NESTED instance being authored
               inside a component definition, bind its identity to a swap def. */}
           {(data.applySwapDefs.length > 0 || data.mainComponentRef) && (
-            <Properties.Row label="Instance swap">
-              <Select
-                aria-label="Apply instance-swap property"
-                value={data.mainComponentRef ?? ''}
-                onChange={(value) => data.bindMainComponent(value === '' ? null : value)}
-                options={[
-                  { value: '', label: 'None' },
-                  ...data.applySwapDefs.map((d) => ({ value: d.id, label: d.name })),
-                ]}
-                className="w-32"
-              />
-            </Properties.Row>
+            <Properties.Field>
+              <Properties.Row label="Instance swap">
+                <Select
+                  aria-label="Apply instance-swap property"
+                  value={data.mainComponentRef ?? ''}
+                  onChange={(value) => data.bindMainComponent(value === '' ? null : value)}
+                  options={[
+                    { value: '', label: 'None' },
+                    ...data.applySwapDefs.map((d) => ({ value: d.id, label: d.name })),
+                  ]}
+                  className="w-32"
+                />
+              </Properties.Row>
+            </Properties.Field>
           )}
           <div className="flex gap-1.5">
             <Button variant="ghost" onClick={data.detach}>

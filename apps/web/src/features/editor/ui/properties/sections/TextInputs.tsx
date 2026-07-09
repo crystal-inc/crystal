@@ -232,123 +232,143 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
       }
     >
       <Properties.Stack>
-        <FontPicker
-          value={fontFamilyValue}
-          mixed={isMixed(fontFamily)}
-          onChange={(v) => {
-            detach(FONT_FAMILY_TARGET);
-            mark('fontFamily', v);
-            // Preload the (new family, current weight) tuple — MIXED weight
-            // falls back to 400 because there's no single tuple to preload;
-            // the per-weight load fires when the user touches that select.
-            const weight = isMixed(fontWeight) ? 400 : Number(fontWeight);
-            ensureCanvasFont(v, weight);
-          }}
-        />
-        <Properties.Grid>
-          <Select
-            aria-label="Font weight"
-            value={isMixed(fontWeight) ? MIXED_SENTINEL : String(fontWeight)}
+        <Properties.Field>
+          <FontPicker
+            value={fontFamilyValue}
+            mixed={isMixed(fontFamily)}
             onChange={(v) => {
-              if (v === MIXED_SENTINEL) return;
-              detach(FONT_WEIGHT_TARGET);
-              mark('fontWeight', Number(v));
-              if (!isMixed(fontFamily) && typeof fontFamily === 'string') {
-                ensureCanvasFont(fontFamily, Number(v));
-              }
+              detach(FONT_FAMILY_TARGET);
+              mark('fontFamily', v);
+              // Preload the (new family, current weight) tuple — MIXED weight
+              // falls back to 400 because there's no single tuple to preload;
+              // the per-weight load fires when the user touches that select.
+              const weight = isMixed(fontWeight) ? 400 : Number(fontWeight);
+              ensureCanvasFont(v, weight);
             }}
-            options={isMixed(fontWeight) ? [MIXED_OPTION, ...weightOptions] : weightOptions}
           />
-          <PropertyInput
-            nodeId={firstId}
-            target={FONT_SIZE_TARGET}
-            label="Size"
-            value={valueOrFallback<number>(fontSize, 16)}
-            onChange={(v) => { detach(FONT_SIZE_TARGET); mark('fontSize', v); }}
-            mixed={isMixed(fontSize)}
-            min={1}
-          />
-        </Properties.Grid>
-        <Properties.Grid>
-          <LineHeightInput
-            lineHeight={lineHeight}
-            onCommit={(next) => {
-              detach(LINE_HEIGHT_TARGET);
-              mark('lineHeight', next);
+        </Properties.Field>
+        <Properties.Field>
+          <Properties.Grid>
+            <Select
+              aria-label="Font weight"
+              value={isMixed(fontWeight) ? MIXED_SENTINEL : String(fontWeight)}
+              onChange={(v) => {
+                if (v === MIXED_SENTINEL) return;
+                detach(FONT_WEIGHT_TARGET);
+                mark('fontWeight', Number(v));
+                if (!isMixed(fontFamily) && typeof fontFamily === 'string') {
+                  ensureCanvasFont(fontFamily, Number(v));
+                }
+              }}
+              options={isMixed(fontWeight) ? [MIXED_OPTION, ...weightOptions] : weightOptions}
+            />
+            <PropertyInput
+              nodeId={firstId}
+              target={FONT_SIZE_TARGET}
+              label="Size"
+              value={valueOrFallback<number>(fontSize, 16)}
+              onChange={(v) => { detach(FONT_SIZE_TARGET); mark('fontSize', v); }}
+              mixed={isMixed(fontSize)}
+              min={1}
+            />
+          </Properties.Grid>
+        </Properties.Field>
+        <Properties.Field>
+          <Properties.Grid>
+            <LineHeightInput
+              lineHeight={lineHeight}
+              onCommit={(next) => {
+                detach(LINE_HEIGHT_TARGET);
+                mark('lineHeight', next);
+              }}
+              nodeId={firstId}
+              target={LINE_HEIGHT_TARGET}
+              binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)}
+            />
+            <LetterSpacingInput
+              letterSpacing={letterSpacing}
+              onCommit={(next) => {
+                detach(LETTER_SPACING_TARGET);
+                mark('letterSpacing', next);
+              }}
+              nodeId={firstId}
+              target={LETTER_SPACING_TARGET}
+              binding={getBindingForTarget(bindings, LETTER_SPACING_TARGET)}
+            />
+          </Properties.Grid>
+        </Properties.Field>
+        <Properties.Field>
+          <TextAlignButtons
+            textAlign={textAlign}
+            verticalAlign={verticalAlign}
+            onTextAlignChange={(v) => paragraph('textAlign', v)}
+            onVerticalAlignChange={(v) => {
+              edit(EDIT_LABEL.verticalAlign, (id) => updateComponent(id, 'text', { verticalAlign: v }));
             }}
-            nodeId={firstId}
-            target={LINE_HEIGHT_TARGET}
-            binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)}
           />
-          <LetterSpacingInput
-            letterSpacing={letterSpacing}
-            onCommit={(next) => {
-              detach(LETTER_SPACING_TARGET);
-              mark('letterSpacing', next);
-            }}
-            nodeId={firstId}
-            target={LETTER_SPACING_TARGET}
-            binding={getBindingForTarget(bindings, LETTER_SPACING_TARGET)}
-          />
-        </Properties.Grid>
-        <TextAlignButtons
-          textAlign={textAlign}
-          verticalAlign={verticalAlign}
-          onTextAlignChange={(v) => paragraph('textAlign', v)}
-          onVerticalAlignChange={(v) => {
-            edit(EDIT_LABEL.verticalAlign, (id) => updateComponent(id, 'text', { verticalAlign: v }));
-          }}
-        />
+        </Properties.Field>
         {showAdvanced && (
           <>
-            <Properties.Row label="Decoration">
-              <ToggleGroup
-                options={DECORATION_OPTIONS}
-                value={textDecoration}
-                onChange={(v) => { detach(TEXT_DECORATION_TARGET); mark('textDecoration', v); }}
-              />
-            </Properties.Row>
-            <Properties.Row label="Case">
-              <ToggleGroup
-                options={CASE_OPTIONS}
-                value={textCase}
-                onChange={(v) => { detach(TEXT_CASE_TARGET); mark('textCase', v); }}
-              />
-            </Properties.Row>
-            <Properties.Divider />
-            <Properties.Row label="Vertical trim">
-              <ToggleGroup
-                options={TRIM_OPTIONS}
-                value={leadingTrim}
-                onChange={(v) => edit(EDIT_LABEL.leadingTrim, (id) => updateComponent(id, 'text', { leadingTrim: v as 'none' | 'cap-height' }))}
-              />
-            </Properties.Row>
-            <Properties.Row label="List style">
-              <ToggleGroup
-                options={LIST_STYLE_OPTIONS}
-                value={listStyle}
-                onChange={(v) => list(v)}
-              />
-            </Properties.Row>
-            <Properties.Row label="Paragraph spacing">
-              <div className="w-24">
-                <PropertyInput
-                  nodeId={firstId}
-                  target={PARAGRAPH_SPACING_TARGET}
-                  value={valueOrFallback<number>(paragraphSpacing, 0)}
-                  onChange={(v) => { detach(PARAGRAPH_SPACING_TARGET); paragraph('paragraphSpacing', v); }}
-                  mixed={isMixed(paragraphSpacing)}
-                  min={0}
+            <Properties.Field>
+              <Properties.Row label="Decoration">
+                <ToggleGroup
+                  options={DECORATION_OPTIONS}
+                  value={textDecoration}
+                  onChange={(v) => { detach(TEXT_DECORATION_TARGET); mark('textDecoration', v); }}
                 />
-              </div>
-            </Properties.Row>
-            <Properties.Row label="Truncate text">
-              <ToggleGroup
-                options={TRUNCATE_OPTIONS}
-                value={textTruncation}
-                onChange={(v) => edit(EDIT_LABEL.textTruncation, (id) => updateComponent(id, 'text', { textTruncation: v as 'none' | 'ending' }))}
-              />
-            </Properties.Row>
+              </Properties.Row>
+            </Properties.Field>
+            <Properties.Field>
+              <Properties.Row label="Case">
+                <ToggleGroup
+                  options={CASE_OPTIONS}
+                  value={textCase}
+                  onChange={(v) => { detach(TEXT_CASE_TARGET); mark('textCase', v); }}
+                />
+              </Properties.Row>
+            </Properties.Field>
+            <Properties.Divider />
+            <Properties.Field>
+              <Properties.Row label="Vertical trim">
+                <ToggleGroup
+                  options={TRIM_OPTIONS}
+                  value={leadingTrim}
+                  onChange={(v) => edit(EDIT_LABEL.leadingTrim, (id) => updateComponent(id, 'text', { leadingTrim: v as 'none' | 'cap-height' }))}
+                />
+              </Properties.Row>
+            </Properties.Field>
+            <Properties.Field>
+              <Properties.Row label="List style">
+                <ToggleGroup
+                  options={LIST_STYLE_OPTIONS}
+                  value={listStyle}
+                  onChange={(v) => list(v)}
+                />
+              </Properties.Row>
+            </Properties.Field>
+            <Properties.Field>
+              <Properties.Row label="Paragraph spacing">
+                <div className="w-24">
+                  <PropertyInput
+                    nodeId={firstId}
+                    target={PARAGRAPH_SPACING_TARGET}
+                    value={valueOrFallback<number>(paragraphSpacing, 0)}
+                    onChange={(v) => { detach(PARAGRAPH_SPACING_TARGET); paragraph('paragraphSpacing', v); }}
+                    mixed={isMixed(paragraphSpacing)}
+                    min={0}
+                  />
+                </div>
+              </Properties.Row>
+            </Properties.Field>
+            <Properties.Field>
+              <Properties.Row label="Truncate text">
+                <ToggleGroup
+                  options={TRUNCATE_OPTIONS}
+                  value={textTruncation}
+                  onChange={(v) => edit(EDIT_LABEL.textTruncation, (id) => updateComponent(id, 'text', { textTruncation: v as 'none' | 'ending' }))}
+                />
+              </Properties.Row>
+            </Properties.Field>
           </>
         )}
       </Properties.Stack>
