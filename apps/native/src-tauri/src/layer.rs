@@ -113,6 +113,11 @@ pub fn install_canvas_layer(
     // two levels deep into the WKWebView's internal scroll view.
     make_webview_transparent(view);
 
+    // A canvas app must NOT scroll/bounce/pinch-zoom the PAGE — those gestures
+    // belong to the editor (pan/zoom the scene), not the WKWebView's own scroll
+    // view. Disable them on the internal `UIScrollView`.
+    harden_webview_scroll(view);
+
     (SendLayer(layer.clone()), SendLayer(layer))
 }
 
@@ -126,6 +131,45 @@ fn make_webview_transparent(view: &objc2_ui_kit::UIView) {
         for inner in sub.subviews().iter() {
             inner.setOpaque(false);
             inner.setBackgroundColor(None);
+        }
+    }
+}
+
+/// Walk the webview subtree (same two levels the transparency loop relies on) and
+/// disable page scroll/bounce/zoom on the WKWebView's internal `UIScrollView`.
+///
+/// The WKWebView owns a private `WKScrollView` (a `UIScrollView` subclass) as its
+/// first subview; every touch that isn't consumed by page content otherwise pans
+/// or rubber-bands the page and pinch-zooms it. A canvas editor routes those
+/// gestures to the scene through pointer events, so the page scroll view must be
+/// inert. We locate it by downcasting each subview to `UIScrollView` (objc2's
+/// class-checked `downcast_ref`, the mirror of an `isKindOfClass:` test) rather
+/// than assuming a fixed subview index.
+#[cfg(target_os = "ios")]
+fn harden_webview_scroll(view: &objc2_ui_kit::UIView) {
+    use objc2_ui_kit::UIScrollView;
+
+    fn disable_page_gestures(scroll: &UIScrollView) {
+        // No rubber-band overscroll at the page edges.
+        scroll.setBounces(false);
+        // No page panning at all — the canvas owns pan.
+        scroll.setScrollEnabled(false);
+        // Pin the zoom range to 1× and kill zoom rubber-banding so double-tap /
+        // pinch can never scale the PAGE (CSS `user-scalable=no` alone doesn't
+        // reliably stop WKWebView's own pinch zoom).
+        scroll.setMinimumZoomScale(1.0);
+        scroll.setMaximumZoomScale(1.0);
+        scroll.setBouncesZoom(false);
+    }
+
+    for sub in view.subviews().iter() {
+        if let Some(scroll) = sub.downcast_ref::<UIScrollView>() {
+            disable_page_gestures(scroll);
+        }
+        for inner in sub.subviews().iter() {
+            if let Some(scroll) = inner.downcast_ref::<UIScrollView>() {
+                disable_page_gestures(scroll);
+            }
         }
     }
 }

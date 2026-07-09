@@ -44,6 +44,25 @@ pub(crate) struct AppState {
 }
 
 /// Desktop / mobile entry point invoked by `main.rs`.
+///
+/// ## iOS lifecycle (backgrounding)
+///
+/// iOS kills an app that touches the GPU while backgrounded, so a naive
+/// always-on render loop would be a crash risk. This shell is safe by
+/// construction WITHOUT an explicit pause hook: the render-core `RenderHost`
+/// loop is render-on-demand — it parks on its channel `recv` when idle and only
+/// wakes on a command that implies a visual change. When iOS resigns-active the
+/// WKWebView suspends its JS, so no `apply_deltas`/`set_viewport`/… commands are
+/// dispatched and the render thread naturally parks (zero frames) until the app
+/// returns to foreground. The only unguarded window is an in-flight present at
+/// the exact instant of suspension.
+///
+/// `RenderHost` (`render_core::native_api`) exposes NO pause/resume primitive
+/// today (methods: `apply_deltas`, `set_viewport`, `set_fast_mode`, read-backs,
+/// `shutdown`), and adding one is out of scope for this shell. If the in-flight
+/// window ever proves to matter on a physical device, the fix is a pause
+/// `AtomicBool` on the render loop in render-core, wired here from a Tauri
+/// `RunEvent` — recorded as a follow-up, not built for the simulator-verified v1.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
