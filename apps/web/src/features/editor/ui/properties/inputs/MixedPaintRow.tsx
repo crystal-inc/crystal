@@ -16,7 +16,8 @@ const SEED_PAINT: Paint = { type: 'solid', color: { r: 0.5, g: 0.5, b: 0.5, a: 1
  * The single row the Fill / Stroke section shows when a multi-selection's paint
  * LISTS diverge (different color, count, or paint) — the whole-section "Mixed"
  * state. It signals the divergence (the ui-kit `ColorSwatch`'s `mixed` mode: a
- * rainbow "M") beside a "Mixed" label, and offers the two collapse affordances:
+ * brand-gradient "M") beside a "Mixed" label, and offers the two collapse
+ * affordances:
  *
  * - Pick a color on the swatch → `onCollapse(paint, opacity)` replaces every
  *   node's whole paint list with that ONE paint (live on every pointermove, one
