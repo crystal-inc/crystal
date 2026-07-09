@@ -5,6 +5,29 @@ use super::RenderState;
 use super::tile_space::{viewport_center_tile, zoom_step};
 use super::tiles::update_subtree_tiles;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Whether a [`RenderState::swap_screen`] is size-compatible: the incoming
+/// surface must match the held screen EXACTLY (dimension changes route through
+/// `resize_screen`, which owns tile/cache invalidation). Extracted as a pure
+/// decision so the release-build mismatch guard is unit-testable without a live
+/// GPU surface (a `swap_screen` mismatch panics under `debug_assert` in tests).
+pub(crate) fn swap_screen_size_ok(old: (i32, i32), new: (i32, i32)) -> bool {
+    old == new
+}
+
+/// One-shot warning for a release-build `swap_screen` size mismatch — the swap is
+/// skipped, so this fires at most once to flag the caller bug without spamming.
+fn warn_swap_screen_size_mismatch_once(old: (i32, i32), new: (i32, i32)) {
+    static WARNED: AtomicBool = AtomicBool::new(false);
+    if !WARNED.swap(true, Ordering::Relaxed) {
+        eprintln!(
+            "render-core: swap_screen size mismatch ({old:?} != {new:?}); swap skipped — \
+             dimension changes must route through resize_screen"
+        );
+    }
+}
+
 /// INTERACTION FAST-MODE viewport ENGAGE threshold — pan magnitude (B1 flicker
 /// fix). A `set_viewport` whose pan delta this frame is below this many DEVICE
 /// pixels does NOT count as significant viewport motion (so it can't engage
@@ -114,12 +137,22 @@ impl RenderState {
     /// drawable rotates per frame, so the on-screen driver swaps the screen surface
     /// each frame before rendering. Dimension CHANGES must go through
     /// `resize_screen`, which owns the invalidation story.
+    ///
+    /// A mismatched size is a caller bug: debug builds panic (the `debug_assert`),
+    /// but release builds must NOT render into a mismatched target — the swap is
+    /// SKIPPED (old surface kept) with a one-shot `eprintln`, so a stray same-frame
+    /// resize can never silently blit into the wrong dimensions.
     pub fn swap_screen(&mut self, screen: Surface) {
-        debug_assert_eq!(
-            (screen.width(), screen.height()),
-            (self.screen.width(), self.screen.height()),
-            "swap_screen is same-size only; use resize_screen for size changes"
-        );
+        let old = (self.screen.width(), self.screen.height());
+        let new = (screen.width(), screen.height());
+        if !swap_screen_size_ok(old, new) {
+            debug_assert!(
+                false,
+                "swap_screen is same-size only ({old:?} != {new:?}); use resize_screen for size changes"
+            );
+            warn_swap_screen_size_mismatch_once(old, new);
+            return;
+        }
         self.screen = screen;
     }
 
@@ -357,4 +390,21 @@ impl RenderState {
         }
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::swap_screen_size_ok;
+
+    #[test]
+    fn swap_screen_size_ok_accepts_same_size_only() {
+        // Same dimensions → the swap is sound (per-frame drawable rotation).
+        assert!(swap_screen_size_ok((256, 256), (256, 256)));
+        assert!(swap_screen_size_ok((1, 1), (1, 1)));
+        // Any mismatch (width, height, or both) → reject: it must route through
+        // resize_screen, which owns tile/cache invalidation.
+        assert!(!swap_screen_size_ok((256, 256), (256, 255)));
+        assert!(!swap_screen_size_ok((256, 256), (255, 256)));
+        assert!(!swap_screen_size_ok((256, 256), (512, 512)));
+    }
 }

@@ -111,7 +111,12 @@ pub fn present_drawable(
     queue: &ProtocolObject<dyn MTLCommandQueue>,
     drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
 ) {
-    let command_buffer = queue.commandBuffer().expect("unable to get command buffer");
+    // Under device pressure `commandBuffer()` can return nil. Skip this present
+    // (drop the drawable unpresented) rather than `.expect`-panicking — one
+    // skipped present beats a dead render thread.
+    let Some(command_buffer) = queue.commandBuffer() else {
+        return;
+    };
     let drawable: Retained<ProtocolObject<dyn MTLDrawable>> = (&drawable).into();
     command_buffer.presentDrawable(&drawable);
     command_buffer.commit();
@@ -157,6 +162,9 @@ pub struct LayerTarget {
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     /// The drawable acquired in `begin_frame`, presented + released in `end_frame`.
     pending: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
+    /// Debug-only latch: the one-time queue↔layer device-parity check has run.
+    #[cfg(debug_assertions)]
+    device_checked: bool,
 }
 
 impl LayerTarget {
@@ -168,6 +176,32 @@ impl LayerTarget {
             layer,
             queue,
             pending: None,
+            #[cfg(debug_assertions)]
+            device_checked: false,
+        }
+    }
+
+    /// DEBUG-ONLY device-parity check, run once on the first drawable acquisition.
+    /// The command queue and the layer MUST belong to the same `MTLDevice` — a
+    /// cross-device pairing has undefined present ordering. Checked HERE (not in
+    /// `new`) because a `CAMetalLayer`'s `device` is only reliably set once Core
+    /// Animation has vended its first drawable (the main thread may attach the
+    /// layer to the view before its device is assigned); `begin_frame`'s first
+    /// successful `nextDrawable` is the earliest point BOTH devices are known.
+    #[cfg(debug_assertions)]
+    fn debug_assert_device_parity(&mut self) {
+        if self.device_checked {
+            return;
+        }
+        self.device_checked = true;
+        if let Some(layer_device) = self.layer.0.device() {
+            let queue_device = self.queue.device();
+            debug_assert_eq!(
+                Retained::as_ptr(&layer_device),
+                Retained::as_ptr(&queue_device),
+                "LayerTarget queue and layer must share one MTLDevice (cross-device \
+                 present ordering is undefined)"
+            );
         }
     }
 }
@@ -189,6 +223,8 @@ impl crate::native_api::FrameTarget for LayerTarget {
                 // usually BLOCKS (swapchain backpressure), so this is rare.
                 return false;
             };
+            #[cfg(debug_assertions)]
+            self.debug_assert_device_parity();
             let size = self.layer.0.drawableSize();
             let (w, h) = (size.width as i32, size.height as i32);
             let Some(surface) = wrap_drawable(ctx, &drawable, w, h) else {
