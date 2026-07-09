@@ -6,7 +6,7 @@ import type { BlendMode } from './blend';
  * `PaintCap`). `'butt'` (flat) is the default; `'round'` renders a "dotted"
  * pattern (a `[0, gap]` array with round caps draws dots); `'square'` extends
  * the cap by half the stroke width. This is the neutral superset both hosts
- * map to — Figma's `strokeCap` maps directly, Penpot's preset `strokeStyle`
+ * map to — the mainstream tool's `strokeCap` maps directly, Penpot's preset `strokeStyle`
  * degrades to/from it (see `docs/.../paint-stroke-effect-spec.md` P1.0).
  */
 export type StrokeCap = 'butt' | 'round' | 'square';
@@ -28,7 +28,7 @@ export interface Stroke {
   /**
    * Dash pattern — an arbitrary array of alternating on/off arc-lengths (world
    * units, along the nominal silhouette). Absent or empty = a solid stroke.
-   * Superset of Figma's `dashPattern` / Penpot's `strokeStyle` enum: `dashed`
+   * Superset of the mainstream tool's `dashPattern` / Penpot's `strokeStyle` enum: `dashed`
    * ⇒ `[width*2, width]`, `dotted` ⇒ `[0, width*2]` with `dashCap: 'round'`.
    */
   dashPattern?: number[];

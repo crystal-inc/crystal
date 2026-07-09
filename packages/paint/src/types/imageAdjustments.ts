@@ -1,6 +1,6 @@
 /**
  * Per-image tone adjustments — seven scalar controls, each in the range
- * `[-1, 1]` with `0` = neutral (no change). Mirrors the Figma `ImageFilters`
+ * `[-1, 1]` with `0` = neutral (no change). Mirrors the mainstream tool's `ImageFilters`
  * model exactly (identical field names + ranges), so an image imported from a
  * `.fig` round-trips losslessly and a plugin descriptor can be honest about the
  * shape it speaks.

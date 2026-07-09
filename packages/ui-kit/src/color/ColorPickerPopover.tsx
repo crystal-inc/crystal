@@ -64,18 +64,27 @@ interface ColorPickerPopoverProps {
  * fields (angle / center / radius); default stops are synthesized only when
  * coming FROM a solid/image paint. This is what lets the popover's single
  * SegmentedControl be the sole type selector without discarding edited stops.
+ *
+ * The kind-agnostic `transform` (the affine that carries a gradient's rotation —
+ * a radial/diamond's ONLY rotate control, see GradientPanel) is preserved across
+ * a switch INTO the transform-driven kinds (radial ⇄ diamond), so rotating a
+ * radial then switching to diamond keeps the rotation. It is deliberately NOT
+ * carried onto the angle-driven kinds (linear / angular): those represent rotation
+ * via their own `angle` field and expose no Rotate control, so a carried transform
+ * would apply an invisible, uneditable rotation there.
  */
 function paintToGradient(
   paint: Paint,
   type: GradientPaint['type'],
 ): GradientPaint {
-  const stops: ColorStop[] =
-    paint.type !== 'solid' && paint.type !== 'image'
-      ? paint.stops
-      : [
-          { position: 0, color: representativeColor(paint) },
-          { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
-        ];
+  const fromGradient = paint.type !== 'solid' && paint.type !== 'image';
+  const stops: ColorStop[] = fromGradient
+    ? paint.stops
+    : [
+        { position: 0, color: representativeColor(paint) },
+        { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
+      ];
+  const transform = fromGradient ? paint.transform : undefined;
   switch (type) {
     case 'linear-gradient':
       return { type, stops, angle: 0 };
@@ -85,6 +94,7 @@ function paintToGradient(
         stops,
         center: { x: 0.5, y: 0.5 },
         radius: { x: 0.5, y: 0.5 },
+        ...(transform && { transform }),
       };
     case 'angular-gradient':
       return { type, stops, center: { x: 0.5, y: 0.5 }, angle: 0 };
@@ -94,6 +104,7 @@ function paintToGradient(
         stops,
         center: { x: 0.5, y: 0.5 },
         radius: { x: 0.5, y: 0.5 },
+        ...(transform && { transform }),
       };
   }
 }

@@ -75,8 +75,8 @@ export interface ChromeStateInputs {
   penGuides?: readonly FlatPenGuide[];
   /**
    * Precomputed layout-grid overlay bands from `collectLayoutGridsChrome`, which
-   * walks EVERY frame-with-grids in the scene (not just the selection — Figma
-   * parity: grids show on unselected frames too). Empty when no frame carries a
+   * walks EVERY frame-with-grids in the scene (not just the selection — the
+   * reference tool shows grids on unselected frames too). Empty when no frame carries a
    * visible layout grid.
    */
   layoutGrids?: readonly FlatLayoutGrid[];

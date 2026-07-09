@@ -130,7 +130,7 @@ describe('collectLayoutGridsChrome', () => {
     expect(bands).toContainEqual({ x: 50, y: 50, w: 50, h: 30, color: RED_U32 });
   });
 
-  it('walks EVERY frame-with-grids, not just one (Figma parity)', () => {
+  it('walks EVERY frame-with-grids, not just one (reference-tool parity)', () => {
     const graph = makeGraph({
       a: makeFrame('a', { x: 0, y: 0, width: 200, height: 100 }, [grid({ count: 1, size: 40 })]),
       b: makeFrame('b', { x: 300, y: 0, width: 200, height: 100 }, [grid({ count: 1, size: 40 })]),

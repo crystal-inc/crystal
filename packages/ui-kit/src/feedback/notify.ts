@@ -86,7 +86,7 @@ export function clearAllToasts(): void {
 
 /**
  * Show a toast. Returns a {@link ToastHandle} whose `dismiss()` cancels it early
- * (mirrors figma's `figma.notify(...)` → `.cancel()`). Auto-dismisses after
+ * (mirrors the mainstream tool's plugin-host `notify(...)` → `.cancel()`). Auto-dismisses after
  * `durationMs` unless it's sticky.
  */
 export function notify(message: string, opts: ToastOptions = {}): ToastHandle {
