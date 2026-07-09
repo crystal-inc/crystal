@@ -30,20 +30,18 @@ export function ExportRow({
 }) {
   return (
     <Properties.Stack gap="1.5">
-      <Properties.Field
-        gutter={
-          <>
-            <IconButton icon={Download} variant="compact" title="Export" onClick={onExport} />
-            <IconButton icon={X} variant="compact" title="Remove export" onClick={onRemove} />
-          </>
-        }
-      >
-        <Select
-          aria-label="Export format"
-          value={setting.format}
-          onChange={(v) => onUpdate({ format: v as ExportSetting['format'] })}
-          options={FORMAT_OPTIONS}
-        />
+      <Properties.Field gutter={<IconButton icon={X} variant="compact" title="Remove export" onClick={onRemove} />}>
+        <div className="flex items-center gap-1.5">
+          <div className="min-w-0 flex-1">
+            <Select
+              aria-label="Export format"
+              value={setting.format}
+              onChange={(v) => onUpdate({ format: v as ExportSetting['format'] })}
+              options={FORMAT_OPTIONS}
+            />
+          </div>
+          <IconButton icon={Download} variant="compact" title="Export" onClick={onExport} />
+        </div>
       </Properties.Field>
 
       <Properties.Field>
