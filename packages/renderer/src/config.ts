@@ -23,7 +23,7 @@ export const SLICE_OUTLINE_HIT_PX = 6;
  * (÷ scale); the label resolver (`hitTestLabel`) in screen px (labels are
  * screen-space). One constant, every surface.
  */
-export const GRAB_HIT_PADDING = 8;
+export const GRAB_HIT_PADDING = 5;
 
 // Hover outline — same color as selection, just thicker and no handles.
 export const HOVER_OUTLINE_WIDTH = 1;
