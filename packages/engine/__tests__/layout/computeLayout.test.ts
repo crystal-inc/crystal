@@ -558,11 +558,15 @@ describe('computeLayout — per-child min/max sizing', () => {
       { id: 'c', transform: makeTransform({ width: 10, height: 30 }), layoutChild: makeChild({ sizingAlongPrimary: 'fill' }) },
     ];
     const result = computeLayout(parentTransform, layout, children);
-    // Equal split 100 each. a caps at 50 (frees 50), b floors at 120 (needs +20).
-    // Remaining pool after a,b frozen: 300 - 50 - 120 = 130 → c = 130.
+    // Equal split 100 each → clamped a=50 (−50), b=120 (+20), c=100 (0).
+    // CSS §9.7: total violation = −30 < 0, so freeze only the MAX violator (a);
+    // b is a MIN violator and stays flexible. Remaining pool 300 − 50 = 250
+    // splits 1:1 between b and c → 125 each. b's floor 120 is satisfied (a min
+    // is a floor, not a pin), so b grows past it. c gets its equal share, not
+    // the whole surplus.
     expect(result.get('a')!.width).toBe(50);
-    expect(result.get('b')!.width).toBe(120);
-    expect(result.get('c')!.width).toBe(130);
+    expect(result.get('b')!.width).toBe(125);
+    expect(result.get('c')!.width).toBe(125);
     const sum = result.get('a')!.width + result.get('b')!.width + result.get('c')!.width;
     expect(sum).toBe(300);
   });
