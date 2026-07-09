@@ -36,15 +36,17 @@ function distanceToBounds(p: Point, b: Bounds): number {
  * is widened by the same padding so a near-miss node still surfaces as a
  * candidate.
  *
- * NEAREST WINS. When two elements sit close together their padding haloes
+ * NEAREST GRABBABLE WINS. When elements sit close together their padding haloes
  * overlap; a plain padded hit-test would return whichever is topmost in z-order,
- * so a pointer in the gap could grab the FARTHER element. Instead we measure the
- * pointer's distance to each candidate's REAL bounds and inflate every box by
- * only that nearest distance (capped at the pad). At that inflation ONLY the
- * closest element(s) contain the point, so `hitTest` — with its own z-order /
- * inert / slice rules intact — returns the NEAREST grabbable node. A pointer
- * INSIDE any element gives distance 0, so interior hits behave exactly like a
- * plain hit-test.
+ * so a pointer in the gap could grab the FARTHER element. Instead we probe
+ * `hitTest` at each candidate's REAL-bounds distance in ASCENDING order (capped at
+ * the pad) and return the first that resolves — the CLOSEST element, with
+ * `hitTest`'s own z-order / inert / slice rules intact. Because each probe only
+ * inflates far enough to reach that distance, a nearer NON-grabbable thing (an
+ * inert component-set, an invisible node) is transparently SKIPPED and the probe
+ * advances to the next distance, rather than blocking the grab. A pointer INSIDE
+ * an element has distance 0, so interior hits behave exactly like a plain
+ * hit-test on the first probe.
  *
  * Returns the raw deepest-visible hit id (callers apply their own drill via
  * `findClickTarget`), or `null` when nothing is within reach.
@@ -82,37 +84,28 @@ export function hitTestGrab(
     return b;
   };
 
-  // The nearest candidate's distance drives the inflation, so the closest element
-  // wins the overlap. Inside an element → 0 → an un-padded (exact) hit-test.
-  let nearest = Infinity;
-  for (const id of candidateIds) {
-    const d = distanceToBounds(worldPoint, boundsOf(id));
-    if (d < nearest) nearest = d;
-  }
-  const reach = Math.min(nearest, pad);
+  // Probe hit-test at each candidate's distance, closest first (capped at the
+  // pad), and take the first hit — so the nearest GRABBABLE element wins and a
+  // nearer non-grabbable one is skipped rather than blocking the grab. Distance 0
+  // (pointer inside a box) is the first probe → an exact, un-padded hit-test.
+  const distances = [...candidateIds]
+    .map((id) => distanceToBounds(worldPoint, boundsOf(id)))
+    .filter((d) => d <= pad)
+    .sort((a, b) => a - b);
 
-  const hit = hitTest(
-    graph,
-    worldPoint,
-    (id) => inflate(boundsOf(id), reach),
-    sliceTolerance,
-    selectedIds,
-    candidateIds,
-  );
-  if (hit !== null) return hit;
-
-  // The nearest box's node wasn't grabbable (e.g. an inert container lies between
-  // the pointer and a real element). Fall back to the full-padding lenient pass
-  // so a near-miss still grabs SOMETHING within reach — the pre-nearest behaviour.
-  if (reach < pad) {
-    return hitTest(
+  let probed = -1;
+  for (const reach of distances) {
+    if (reach === probed) continue; // equidistant candidate → identical probe
+    probed = reach;
+    const hit = hitTest(
       graph,
       worldPoint,
-      (id) => inflate(boundsOf(id), pad),
+      (id) => inflate(boundsOf(id), reach),
       sliceTolerance,
       selectedIds,
       candidateIds,
     );
+    if (hit !== null) return hit;
   }
   return null;
 }

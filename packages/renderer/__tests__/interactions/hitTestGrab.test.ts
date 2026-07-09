@@ -80,3 +80,20 @@ describe('hitTestGrab — the NEAREST element wins where two paddings overlap', 
     expect(hitTestGrab(graph, { x: 50, y: 50 }, vp1, spatialIndex, none)).toBe('A');
   });
 });
+
+describe('hitTestGrab — padding does not reach a child through its frame body', () => {
+  // Frame 'f' [0,0,200,200] with a small child 'c' [20,20,20,20] (world) inside it.
+  // A pointer a few px OUTSIDE 'c' but INSIDE 'f' sits on the frame body (distance 0
+  // to 'f'), so the closest probe is exact and grabs the FRAME, not the child — the
+  // padding never reaches past what the pointer is already on top of. Guards against
+  // a regression to a blanket full-pad hit that would grab the child.
+  it('grabs the frame, not the child just beside the pointer inside it', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } }), id: 'f' });
+    graph.addNode({ ...createNode('rect', { transform: { x: 20, y: 20, width: 20, height: 20 } }), id: 'c' }, 'f');
+    const spatialIndex = new SpatialIndex();
+    reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+    // (43,30): 3px right of 'c'’s right edge (40), well inside 'f'.
+    expect(hitTestGrab(graph, { x: 43, y: 30 }, vp1, spatialIndex, none)).toBe('f');
+  });
+});
