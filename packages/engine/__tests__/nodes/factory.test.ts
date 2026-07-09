@@ -2,8 +2,27 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { createNode, createImageNode } from '../../src/nodes/factory';
+import { getNodeDefaults } from '../../src/nodes/defaults';
+import type { NodeType } from '../../src/nodes/types';
 import { setIdGenerator } from '@repo/shared';
 import { hasComponent } from '../../src/nodes/guards';
+
+// Enumerated via a `satisfies Record<NodeType, true>` so adding a NodeType
+// fails THIS list to compile until it's added here too — the test can never
+// silently skip a new type.
+const ALL_NODE_TYPES = Object.keys({
+  frame: true,
+  group: true,
+  rect: true,
+  ellipse: true,
+  text: true,
+  line: true,
+  arrow: true,
+  image: true,
+  path: true,
+  slice: true,
+  section: true,
+} satisfies Record<NodeType, true>) as NodeType[];
 
 describe('createNode', () => {
   let counter = 0;
@@ -119,6 +138,32 @@ describe('createNode', () => {
     if (hasComponent(node, 'fills')) {
       expect(node.components.fills.fills[0]?.paint).toMatchObject({ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } });
     }
+  });
+});
+
+describe('getNodeDefaults', () => {
+  it('yields defaults for every NodeType without throwing', () => {
+    for (const type of ALL_NODE_TYPES) {
+      expect(() => getNodeDefaults(type)).not.toThrow();
+    }
+  });
+
+  it('keeps the group defaults byte-identical (container discriminator, no box)', () => {
+    const defaults = getNodeDefaults('group');
+    expect(defaults).toEqual({
+      children: { clipContent: false, layout: null },
+      effects: { effects: [] },
+    });
+    // A group is box-less: none of the box-gated components are present.
+    expect(defaults.fills).toBeUndefined();
+    expect(defaults.strokes).toBeUndefined();
+    expect(defaults.cornerRadius).toBeUndefined();
+  });
+
+  it('fires the assertNever exhaustiveness guard for an unknown type', () => {
+    // A bogus type reaches the `default:` branch, which calls `assertNever`.
+    // (In production a new NodeType would fail the build here instead.)
+    expect(() => getNodeDefaults('bogus' as NodeType)).toThrow(/unhandled case/);
   });
 });
 
