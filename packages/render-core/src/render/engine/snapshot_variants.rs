@@ -246,10 +246,23 @@ pub(super) fn snapshot_referenced_variants(
     // per-variant structural property; the props_hash filters each instance's
     // values to it. Grouping instances by (variant, props_hash) is what lets
     // identical-override instances SHARE one bake while different overrides split.
-    let mut variant_refs: HashMap<u32, Vec<u32>> = HashMap::new();
-    for &vid in &referenced {
-        variant_refs.insert(vid, collect_referenced_defids(&state.pool, vid));
+    //
+    // CACHED across frames (finding #3): `collect_referenced_defids` walks the whole
+    // variant subtree, so recomputing it EVERY frame cost O(Σ variant-subtree) on the
+    // zoom-interaction-hot path. The referenced set only changes on a delta, which
+    // sets `variant_refs_dirty`; a continuous zoom sweep applies no delta, so the
+    // subtree walks run ONCE after an edit and are skipped on every sweep frame.
+    // Output is byte-identical either way — the cached values are exactly what the
+    // per-frame rebuild produced.
+    if state.variant_refs_dirty {
+        state.variant_refs.clear();
+        for &vid in &referenced {
+            let defids = collect_referenced_defids(&state.pool, vid);
+            state.variant_refs.insert(vid, defids);
+        }
+        state.variant_refs_dirty = false;
     }
+    let variant_refs = &state.variant_refs;
     let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
     // group → total instance count (camera-independent — the P7 promotion gate,
     // generalized per-GROUP; a zero-override variant is exactly one group, so this

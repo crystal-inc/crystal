@@ -262,8 +262,8 @@ pub struct ChromeState {
     /// ring / connect cross for the active pen gesture. Empty when not drawing.
     pub pen_guides: Vec<ChromePenGuide>,
     /// Layout-grid overlay bands (L2b) — the column/row/grid overlay rects for
-    /// EVERY frame carrying a visible layout grid (not just the selection — Figma
-    /// parity). Empty when no frame has a grid.
+    /// EVERY frame carrying a visible layout grid (not just the selection —
+    /// mainstream-tool parity). Empty when no frame has a grid.
     pub layout_grids: Vec<ChromeLayoutGrid>,
     /// Theme selection accent color (RGBA), straight from the header.
     pub selection_color: u32,

@@ -116,6 +116,12 @@ impl RenderState {
     fn apply_deltas_inner(&mut self, buf: &[u8]) -> Result<(), DeltaError> {
         let applied = apply_delta_v2(&mut self.pool, buf)?;
 
+        // A scene mutation may change which component-property def-ids a variant
+        // subtree references, so the B.1a `variant_refs` cache is now stale — the
+        // snapshot pre-pass rebuilds it lazily. (A pan/zoom applies no delta, so
+        // the cache stays warm across a whole zoom sweep — finding #3.)
+        self.variant_refs_dirty = true;
+
         if applied.bulk {
             // Full reset: new id space, new scene — rebuild the grid wholesale
             // and drop any Partial continuation (it was scheduled against the

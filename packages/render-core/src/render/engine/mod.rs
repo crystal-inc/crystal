@@ -456,6 +456,18 @@ pub struct RenderState {
     /// (the diff baseline). `None` until the first enabled check; recreated with
     /// the whole `RenderState` on a context-loss reinit.
     phantom_temp: Option<Surface>,
+    /// B.1a VARIANT-REFS CACHE: `variant_id → sorted referenced component-property
+    /// def-ids` (`collect_referenced_defids`). This is a purely STRUCTURAL property
+    /// of each variant subtree — it changes ONLY on a delta (a node added/removed or
+    /// a `componentPropertyRefs` edit), never on a pan/zoom. The variant-snapshot
+    /// pre-pass recomputes it lazily gated on `variant_refs_dirty`, so a continuous
+    /// zoom sweep (no deltas) reuses it and pays ZERO per-variant subtree walks on
+    /// the interaction-hot path (was O(Σ variant-subtree) EVERY frame).
+    variant_refs: std::collections::HashMap<u32, Vec<u32>>,
+    /// Set TRUE by `apply_deltas` (any scene mutation may change a variant subtree's
+    /// referenced defs); cleared after the snapshot pre-pass rebuilds `variant_refs`.
+    /// Starts TRUE so the first pass computes the cache.
+    variant_refs_dirty: bool,
 }
 
 
@@ -565,6 +577,8 @@ impl RenderState {
             bleed_scratches: BleedScratches::default(),
             phantom_check: false,
             phantom_temp: None,
+            variant_refs: std::collections::HashMap::new(),
+            variant_refs_dirty: true,
         }
     }
 

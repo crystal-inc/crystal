@@ -141,8 +141,8 @@ impl RenderState {
     /// surface-alloc failure — the TS caller decodes empty as "no export" and
     /// reports it.
     ///
-    /// JPEG (no alpha) flattens onto a WHITE background (Figma/Penpot JPG
-    /// convention); PNG clears to transparent.
+    /// JPEG (no alpha) flattens onto a WHITE background (the mainstream tools'
+    /// JPG convention); PNG clears to transparent.
     pub fn export_node(&mut self, id: u32, scale: f32, format: u32, quality: u32) -> Vec<u8> {
         if scale <= 0.0 || export_encoded_format(format).is_none() {
             return Vec::new();

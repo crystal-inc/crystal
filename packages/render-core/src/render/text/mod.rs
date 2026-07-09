@@ -73,7 +73,7 @@ pub fn override_text_hash(s: &str) -> u64 {
 /// paragraph's first span — font / size / weight / color / spacing / decoration),
 /// keeping the node's container attrs (auto-resize / vertical-align / truncation /
 /// max-lines) and its first paragraph's block attrs (align / list / indent). This is
-/// Figma's TEXT-property semantic: the override replaces the WHOLE content, collapsing
+/// the mainstream tool's TEXT-property semantic: the override replaces the WHOLE content, collapsing
 /// to one styled run. Returns `None` for a node with no paragraph/span (nothing to
 /// take a base style from) — the walk then skips the override gracefully (renders the
 /// base / nothing), never panics.

@@ -112,7 +112,7 @@ pub struct Shape {
     /// by the reader — a missing/unresolvable variant snapshots nothing.
     pub instance_variant: Option<u32>,
     /// B.1a + CP-E — the interned def-ids this node's `[visible, characters,
-    /// mainComponent]` are bound to (Figma's `componentPropertyReferences`), in
+    /// mainComponent]` are bound to (the mainstream tool's `componentPropertyReferences`), in
     /// that FIXED order. Each slot is `Some(defId)` when bound, `None` otherwise.
     /// Landed on a VARIANT-CHILD (non-instance) AND on a NESTED INSTANCE — an
     /// instance's section carries this as a prefix BEFORE its own values, so a
