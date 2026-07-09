@@ -47,3 +47,36 @@ describe('hitTestGrab — GRAB_HIT_PADDING widens the hit region', () => {
     expect(hitTestGrab(graph, { x: RIGHT + (reach - 0.5), y: 50 }, vp2, spatialIndex, none)).toBe('a');
   });
 });
+
+describe('hitTestGrab — the NEAREST element wins where two paddings overlap', () => {
+  // A on the left (right edge x=100), B on the right (left edge x=106): a 6-unit
+  // gap, narrower than 2×GRAB_HIT_PADDING, so both haloes cover the middle. B is
+  // added LAST → topmost in z-order, which a plain padded hit-test would return
+  // for ANY point in the overlap. The nearest-wins logic must beat that.
+  function twoRects() {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'A' });
+    graph.addNode({ ...createNode('rect', { transform: { x: 106, y: 0, width: 100, height: 100 } }), id: 'B' });
+    const spatialIndex = new SpatialIndex();
+    reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+    return { graph, spatialIndex };
+  }
+
+  it('grabs the LEFT rect when the pointer is closer to it — beating z-order', () => {
+    const { graph, spatialIndex } = twoRects();
+    // x=102: 2 from A (edge 100), 4 from B (edge 106) → A is nearer, though B is on top.
+    expect(hitTestGrab(graph, { x: 102, y: 50 }, vp1, spatialIndex, none)).toBe('A');
+  });
+
+  it('grabs the RIGHT rect when the pointer is closer to it', () => {
+    const { graph, spatialIndex } = twoRects();
+    // x=104: 4 from A, 2 from B → B is nearer.
+    expect(hitTestGrab(graph, { x: 104, y: 50 }, vp1, spatialIndex, none)).toBe('B');
+  });
+
+  it('a pointer inside the LEFT rect grabs it even with the RIGHT rect on top nearby', () => {
+    const { graph, spatialIndex } = twoRects();
+    // Distance 0 to A → un-padded exact hit, regardless of B being topmost.
+    expect(hitTestGrab(graph, { x: 50, y: 50 }, vp1, spatialIndex, none)).toBe('A');
+  });
+});
