@@ -5,10 +5,21 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { wrapInContainer as engineWrapInContainer, maybeAbsorbAfterPlace } from '@repo/engine/operations';
 
 /**
+ * The engine's `wrapInContainer` already supports `'group'` (the Cmd+G path);
+ * the canonical `WrapInContainerInput` still narrows `type` to `frame | section`.
+ * Accept the broader union at this app boundary — a superset parameter stays
+ * assignable to the `WorkspaceActions` contract (function params are contravariant),
+ * so the operations barrel still satisfies the interface.
+ */
+export type WrapInContainerAppInput = Omit<WrapInContainerInput, 'type'> & {
+  type?: 'frame' | 'section' | 'group';
+};
+
+/**
  * Internal logic for wrapInContainer — pure work, no atomic boundary.
  * Use `wrapInContainer` (without underscore) from external callers.
  */
-export async function _wrapInContainer(input: WrapInContainerInput): Promise<OperationResult<{ containerId: NodeId }>> {
+export async function _wrapInContainer(input: WrapInContainerAppInput): Promise<OperationResult<{ containerId: NodeId }>> {
   try {
     const nodeIds = [...input.nodeIds];
     if (nodeIds.length === 0) {
@@ -36,7 +47,7 @@ export async function _wrapInContainer(input: WrapInContainerInput): Promise<Ope
  * Delegates to the engine primitive; the orchestrator's only job is typed-input
  * → engine call → OperationResult envelope.
  */
-export async function wrapInContainer(input: WrapInContainerInput): Promise<OperationResult<{ containerId: NodeId }>> {
+export async function wrapInContainer(input: WrapInContainerAppInput): Promise<OperationResult<{ containerId: NodeId }>> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
