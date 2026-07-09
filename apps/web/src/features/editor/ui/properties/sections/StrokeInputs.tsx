@@ -68,6 +68,7 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
         {strokes.map((stroke, i) => (
           <StrokeRow
             key={i}
+            index={i}
             nodeId={nodeId}
             stroke={stroke}
             onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}
@@ -94,10 +95,14 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
  * (see `FillInputs` for the same pattern).
  */
 function StrokeRow({
-  nodeId, stroke,
+  index, nodeId, stroke,
   onPaintChange, onOpacityChange, onWidthChange, onPositionChange, onBlendModeChange,
   onToggleVisibility, onRemove, onPickColor, onPatch,
 }: {
+  /** This stroke's position in `strokes[]` — passed to the write-back as
+   * `itemIndex` so a commit targets THIS stroke even when several strokes are
+   * still unstamped (see engine `ensureCollectionReferenceId`). */
+  index: number;
   nodeId: string;
   stroke: Stroke;
   onPaintChange: (paint: Stroke['paint'], opacity: number) => void;
@@ -111,9 +116,9 @@ function StrokeRow({
   onPatch: (patch: Partial<Stroke>) => void;
 }) {
   const strokeKey = useStableTargetKey(stroke.referenceId);
-  const paintTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'paint' };
-  const opacityTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'opacity' };
-  const widthTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'width' };
+  const paintTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'paint', itemIndex: index };
+  const opacityTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'opacity', itemIndex: index };
+  const widthTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'width', itemIndex: index };
 
   const dashStyle = dashStyleOf(stroke);
   const dashLen = stroke.dashPattern?.[0] ?? 0;

@@ -43,6 +43,7 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
         {fills.map((fill, i) => (
           <FillRow
             key={i}
+            index={i}
             nodeId={nodeId}
             fill={fill}
             onPaintChange={(paint, opacity) => updateFill(i, { paint, opacity })}
@@ -67,10 +68,14 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
  * `referenceId` yet (cached fallback id).
  */
 function FillRow({
-  nodeId, fill,
+  index, nodeId, fill,
   onPaintChange, onOpacityChange, onBlendModeChange,
   onToggleVisibility, onRemove, onPickColor,
 }: {
+  /** This fill's position in `fills[]` — passed to the write-back as
+   * `itemIndex` so a commit targets THIS fill even when several fills are still
+   * unstamped (see engine `ensureCollectionReferenceId`). */
+  index: number;
   nodeId: string;
   fill: Fill;
   onPaintChange: (paint: Fill['paint'], opacity: number) => void;
@@ -81,8 +86,8 @@ function FillRow({
   onPickColor: (color: RGBA) => void;
 }) {
   const fillKey = useStableTargetKey(fill.referenceId);
-  const paintTarget: BindingTarget = { kind: 'fill', fillKey, field: 'paint' };
-  const opacityTarget: BindingTarget = { kind: 'fill', fillKey, field: 'opacity' };
+  const paintTarget: BindingTarget = { kind: 'fill', fillKey, field: 'paint', itemIndex: index };
+  const opacityTarget: BindingTarget = { kind: 'fill', fillKey, field: 'opacity', itemIndex: index };
 
   return (
     <Properties.Stack gap="0.5">

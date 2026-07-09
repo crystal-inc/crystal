@@ -1,5 +1,17 @@
 import { TEXT_FIELD_SCHEMA, type TextField } from './textFields';
 
+/**
+ * `itemIndex` (on the collection variants — `fill` / `stroke` / `effect`) is a
+ * TRANSIENT positional hint the property panel attaches so the write-back can
+ * stamp the RIGHT collection item when several are still unstamped (see
+ * `ensureCollectionReferenceId`). It is deliberately EXCLUDED from
+ * `bindingTargetKey` — the serialized entry key stays
+ * `fill:${fillKey}:${field}` (a stable `valueSources` map key), so a row's
+ * position never leaks into stored identity. `parseBindingTargetKey` therefore
+ * round-trips a target WITHOUT `itemIndex` (undefined), which is correct: by the
+ * time a stored key is parsed back the item already carries its `referenceId`,
+ * so the positional hint isn't needed.
+ */
 export type BindingTarget =
   | {
       kind: 'transform';
@@ -16,9 +28,9 @@ export type BindingTarget =
     }
   | { kind: 'appearance'; field: 'opacity' }
   | { kind: 'appearance-visibility' }
-  | { kind: 'fill'; fillKey: string; field: 'paint' | 'opacity' }
-  | { kind: 'stroke'; strokeKey: string; field: 'paint' | 'opacity' | 'width' }
-  | { kind: 'effect'; effectKey: string; field: 'color' | 'radius' | 'offsetX' | 'offsetY' | 'spread' }
+  | { kind: 'fill'; fillKey: string; field: 'paint' | 'opacity'; itemIndex?: number }
+  | { kind: 'stroke'; strokeKey: string; field: 'paint' | 'opacity' | 'width'; itemIndex?: number }
+  | { kind: 'effect'; effectKey: string; field: 'color' | 'radius' | 'offsetX' | 'offsetY' | 'spread'; itemIndex?: number }
   | { kind: 'cornerRadius'; field: 'all' | 'topLeft' | 'topRight' | 'bottomRight' | 'bottomLeft' }
   | { kind: 'text'; field: TextField }
   | { kind: 'layout'; field: 'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft' | 'gap' }
