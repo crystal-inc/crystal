@@ -33,26 +33,28 @@ export function AppearanceInputs({ ids }: { ids: readonly string[] }) {
 
   return (
     <Properties.Section label="Appearance">
-      <Properties.Grid>
-        <PropertyInput
-          nodeId={nodeId}
-          target={{ kind: 'appearance', field: 'opacity' }}
-          label={<Blend size={12} />}
-          value={Math.round(valueOrFallback(opacity, 1) * 100)}
-          onChange={(v) => setOpacity(v / 100)}
-          suffix="%"
-          min={0}
-          max={100}
-          mixed={isMixed(opacity)}
-          mixedDetails={opacityItems ? <MixedValuesPopover items={opacityItems} /> : undefined}
-        />
-        <Select
-          aria-label="Blend mode"
-          value={valueOrFallback<BlendMode>(blendMode, 'normal')}
-          onChange={(v) => setBlendMode(v as BlendMode)}
-          options={BLEND_OPTIONS}
-        />
-      </Properties.Grid>
+      <Properties.Field>
+        <Properties.Grid>
+          <PropertyInput
+            nodeId={nodeId}
+            target={{ kind: 'appearance', field: 'opacity' }}
+            label={<Blend size={12} />}
+            value={Math.round(valueOrFallback(opacity, 1) * 100)}
+            onChange={(v) => setOpacity(v / 100)}
+            suffix="%"
+            min={0}
+            max={100}
+            mixed={isMixed(opacity)}
+            mixedDetails={opacityItems ? <MixedValuesPopover items={opacityItems} /> : undefined}
+          />
+          <Select
+            aria-label="Blend mode"
+            value={valueOrFallback<BlendMode>(blendMode, 'normal')}
+            onChange={(v) => setBlendMode(v as BlendMode)}
+            options={BLEND_OPTIONS}
+          />
+        </Properties.Grid>
+      </Properties.Field>
     </Properties.Section>
   );
 }
