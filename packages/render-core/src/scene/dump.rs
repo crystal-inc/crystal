@@ -18,7 +18,7 @@ use crate::delta::generated_layout_v2::{
 };
 
 use super::paint_data::{Effect, Fill, GradientStop, ImageRef, Paint, PathData, PointsData, Stroke};
-use super::shape::{Kind, Shape};
+use super::shape::{Kind, PropValue, Shape};
 use super::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 
@@ -172,10 +172,19 @@ fn write_stroke(out: &mut String, stroke: &Stroke) {
     push_u32(out, stroke.blend_mode.to_byte() as u32);
     out.push_str(",\"position\":");
     push_u32(out, stroke.position.to_byte() as u32);
+    out.push_str(",\"cap\":");
+    push_u32(out, stroke.cap.to_byte() as u32);
     out.push_str(",\"opacity_bits\":");
     push_bits(out, stroke.opacity);
     out.push_str(",\"width_bits\":");
     push_bits(out, stroke.width);
+    // Dash pattern: intervals as an f32-bits array (empty = solid), then the
+    // phase — mirrors the TS `strokeJson` twin so the dumps agree on the NEW
+    // bytes rather than passing by mutual omission.
+    out.push_str(",\"dash_bits\":");
+    write_f32_bits_array(out, &stroke.dash);
+    out.push_str(",\"dash_phase_bits\":");
+    push_bits(out, stroke.dash_phase);
     out.push_str(",\"paint\":");
     write_paint(out, &stroke.paint);
     out.push('}');
@@ -186,6 +195,10 @@ fn write_effect(out: &mut String, effect: &Effect) {
     push_u32(out, effect.kind.to_byte() as u32);
     out.push_str(",\"visible\":");
     push_bool(out, effect.visible);
+    // How the effect result composites (absent → normal, like fills/strokes) —
+    // dumped so the wire byte is under cross-language test, not mutually omitted.
+    out.push_str(",\"blend_mode\":");
+    push_u32(out, effect.blend_mode.to_byte() as u32);
     out.push_str(",\"rgba\":");
     push_u32(out, effect.rgba);
     out.push_str(",\"offset_bits\":");
@@ -272,6 +285,30 @@ fn write_image(out: &mut String, image: &ImageRef) {
     match image.tile_scale {
         Some(s) => push_bits(out, s),
         None => out.push_str("null"),
+    }
+    out.push('}');
+}
+
+/// One componentProps VALUE (B.1a) — `{"kind":<byte>,…}` keyed by the wire kind
+/// byte (bool 0 / text 1 / ref 2), matching the TS `propValueJson` twin.
+fn write_prop_value(out: &mut String, value: &PropValue) {
+    out.push_str("{\"kind\":");
+    match value {
+        PropValue::Bool(b) => {
+            push_u32(out, 0);
+            out.push_str(",\"bool\":");
+            push_bool(out, *b);
+        }
+        PropValue::Text(s) => {
+            push_u32(out, 1);
+            out.push_str(",\"text\":");
+            push_json_string(out, s);
+        }
+        PropValue::Ref(r) => {
+            push_u32(out, 2);
+            out.push_str(",\"ref\":");
+            push_u32(out, *r);
+        }
     }
     out.push('}');
 }
@@ -485,6 +522,46 @@ fn write_shape_v2(out: &mut String, pool: &ShapesPool, s: &Shape) {
     match s.instance_variant {
         Some(variant) => push_u32(out, variant),
         None => out.push_str("null"),
+    }
+
+    // B.1a — the interned `[visible, characters, mainComponent]` def-ids this node
+    // binds (null when the node carries no refs; each slot null when unbound).
+    out.push_str(",\"component_prop_refs\":");
+    match &s.component_prop_refs {
+        None => out.push_str("null"),
+        Some(refs) => {
+            out.push('[');
+            for (i, slot) in refs.iter().enumerate() {
+                if i != 0 {
+                    out.push(',');
+                }
+                match slot {
+                    Some(id) => push_u32(out, *id),
+                    None => out.push_str("null"),
+                }
+            }
+            out.push(']');
+        }
+    }
+    // B.1a — an instance's resolved componentProps VALUES ((def-id, value) pairs
+    // in wire order); null for every non-instance node.
+    out.push_str(",\"component_props\":");
+    match &s.component_props {
+        None => out.push_str("null"),
+        Some(values) => {
+            out.push('[');
+            for (i, (def_id, value)) in values.iter().enumerate() {
+                if i != 0 {
+                    out.push(',');
+                }
+                out.push_str("{\"def_id\":");
+                push_u32(out, *def_id);
+                out.push_str(",\"value\":");
+                write_prop_value(out, value);
+                out.push('}');
+            }
+            out.push(']');
+        }
     }
 
     out.push_str(",\"children\":");
