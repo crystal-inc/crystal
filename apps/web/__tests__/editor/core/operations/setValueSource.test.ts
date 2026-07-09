@@ -4,6 +4,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { Variable, VariableSet } from '@repo/engine/variables';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
+import { createDefaultStroke } from '@repo/paint';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setValueSource, clearValueSource } from '@/features/editor/core/operations/values';
@@ -154,6 +155,100 @@ describe('setValueSource', () => {
     expect(updated.components.transform.width).toBe(42);
     // No orphan entry left behind.
     expect(updated.components.valueSources).toBeUndefined();
+  });
+});
+
+/**
+ * Stroke width is a COLLECTION target (`{ kind:'stroke', strokeKey, field:'width' }`).
+ * Unlike transform (which writes straight to the component), the write-back must
+ * locate the stroke inside `strokes[]` by its `referenceId`. A freshly-added
+ * stroke has NO `referenceId`, and the property panel addresses it with a
+ * fabricated stable key (`useStableTargetKey`). The trivial plain-number commit
+ * path used to skip the `referenceId`-stamping step (`writeValueSourceEntries`),
+ * so `findCollectionItemIndex` returned -1 and the typed width was silently
+ * dropped — the field reverted to 1. These lock the collection-target commit.
+ */
+const strokeWidth = (key: string) =>
+  ({ kind: 'stroke', strokeKey: key, field: 'width' }) as const;
+
+function firstStroke(graph: SceneGraph, id: string) {
+  return graph.getNode(id)!.components.strokes!.strokes[0]!;
+}
+
+async function addRectWithStroke(doc: WorkspaceDoc, graph: SceneGraph): Promise<BaseNode> {
+  const node = createNode('rect', {
+    transform: { width: 100 },
+    strokes: { strokes: [createDefaultStroke()] }, // width 1, NO referenceId
+  });
+  await addNode(doc, graph, node);
+  return node;
+}
+
+describe('setValueSource — stroke width (collection target)', () => {
+  it('plain number "8" persists to strokes[0].width (was silently reverted to 1)', async () => {
+    const { doc, graph } = await setup();
+    const node = await addRectWithStroke(doc, graph);
+
+    // Fabricated key — the stroke has no referenceId, exactly like a fresh
+    // stroke addressed by `useStableTargetKey`.
+    const res = await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '8' });
+
+    expect(res.ok).toBe(true);
+    expect(firstStroke(graph, node.id).width).toBe(8);
+    // Plain number keeps NO source metadata.
+    expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
+  });
+
+  it('blur-style plain number "12" persists to strokes[0].width', async () => {
+    const { doc, graph } = await setup();
+    const node = await addRectWithStroke(doc, graph);
+    const res = await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '12' });
+    expect(res.ok).toBe(true);
+    expect(firstStroke(graph, node.id).width).toBe(12);
+  });
+
+  it('unit literal "8px" → width 8 + entry stored (non-trivial path not regressed)', async () => {
+    const { doc, graph } = await setup();
+    const node = await addRectWithStroke(doc, graph);
+    const res = await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '8px' });
+
+    expect(res.ok).toBe(true);
+    expect(firstStroke(graph, node.id).width).toBe(8);
+    const sources = graph.getNode(node.id)!.components.valueSources!.sources;
+    expect(Object.values(sources).map((s) => s.source)).toContain('8px');
+  });
+
+  it('plain "8" clears a prior "1rem" stroke entry and still persists width 8', async () => {
+    const { doc, graph } = await setup();
+    const node = await addRectWithStroke(doc, graph);
+
+    // Prime a non-trivial source (stamps a referenceId + stores the entry).
+    await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '1rem' });
+    expect(firstStroke(graph, node.id).width).toBe(16);
+
+    // A plain number must drop the entry AND still land — even though clearing
+    // the entry strips the stroke's (now-orphan) referenceId.
+    const res = await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '8' });
+    expect(res.ok).toBe(true);
+    expect(firstStroke(graph, node.id).width).toBe(8);
+    expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
+  });
+
+  it('reference "{border.w}" → resolved px + entry (variable binding not regressed)', async () => {
+    const { doc, graph } = await setup();
+    const node = await addRectWithStroke(doc, graph);
+    await addVariable(doc, 'border', {
+      name: 'border.w',
+      type: 'borderWidth',
+      value: { type: 'borderWidth', source: '3' } as Variable['value'],
+    });
+
+    const res = await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '{border.w}' });
+
+    expect(res.ok).toBe(true);
+    expect(firstStroke(graph, node.id).width).toBe(3);
+    const sources = graph.getNode(node.id)!.components.valueSources!.sources;
+    expect(Object.values(sources).map((s) => s.source)).toContain('{border.w}');
   });
 });
 

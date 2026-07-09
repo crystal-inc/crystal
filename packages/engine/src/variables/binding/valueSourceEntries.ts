@@ -55,7 +55,7 @@ export function writeValueSourceEntries(
   if (!node) return;
 
   for (const { target } of writes) {
-    ensureReferenceId(graph, nodeId, target);
+    ensureCollectionReferenceId(graph, nodeId, target);
   }
 
   const existing = hasComponent(node, 'valueSources')
@@ -125,16 +125,22 @@ export function clearValueSourceEntries(
 
 /**
  * Stamp `target.itemKey` onto the matching collection item's `referenceId` so
- * the item and its entry key share identity. No-op if the target addresses a
- * non-collection field, the node has no items in that collection, or some item
- * already carries the requested id.
+ * the item and its entry key share identity — the identity contract
+ * `writeResolvedValue`'s `findCollectionItemIndex` lookup relies on. No-op if
+ * the target addresses a non-collection field, the node has no items in that
+ * collection, or some item already carries the requested id.
  *
  * Strategy when no item carries the id yet: pick the first item that has no
  * `referenceId` and stamp it. Handles "user bound a variable to fill[0] for the
  * first time" — caller supplied a fresh id via `target.fillKey`, we propagate
  * it onto the item.
+ *
+ * Exported so `writeResolvedValue` can self-heal a collection write whose
+ * caller never stamped the id (the trivial plain-number `setValueSource`
+ * path: a typed stroke width has no entry to hang identity off, yet must still
+ * land on the item).
  */
-function ensureReferenceId(
+export function ensureCollectionReferenceId(
   graph: SceneGraphLike,
   nodeId: string,
   target: BindingTarget,
