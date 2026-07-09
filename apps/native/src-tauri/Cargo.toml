@@ -38,3 +38,10 @@ objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "NSView", "NSResponder", "NSWindow"] }
+
+# iOS reaches the webview through UIKit instead of AppKit: the injected Metal
+# layer goes under the WKWebView's root `UIView` layer, and the webview subtree
+# is forced transparent so the sublayer shows through. Feature list copied from
+# the Phase-0 spike (spikes/tauri-hybrid) — proven on the iPad simulator.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "UIView", "UIResponder"] }
