@@ -55,7 +55,15 @@ export interface HostAdapter<Handle> {
 
   // --- pure validators (no handle; the engine's atomic pre-flight) ---
   assertNodeKind(kind: NodeKind): void;
-  assertScalar(prop: string): void;
+  /**
+   * Mirror {@link setScalar} — throw EXACTLY what its mutator would, WITHOUT a
+   * handle. Validates BOTH the prop NAME (the adapter's scalar allowlist) AND the
+   * VALUE (via the shared `assertScalarValue` seam — today the neutral-16 blendMode
+   * domain), so a constrained-domain scalar with a bad value is rejected in
+   * pre-flight, before any node is written. Handle-dependent facts (a `clipContent`
+   * target's container-ness) still surface at apply.
+   */
+  assertScalar(prop: string, value: number | string | boolean): void;
   assertFills(paints: Paint[]): void;
   assertStrokes(strokes: Stroke[]): void;
   assertCorner(value: CornerRadius): void;

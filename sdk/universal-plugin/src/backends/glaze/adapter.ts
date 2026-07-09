@@ -2,11 +2,13 @@ import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeI
 import type { Constraints } from '../../constraints';
 import type { LayoutGrid } from '../../layoutGrid';
 import { hexToGlazeRGBA } from '../../convert/glaze/color';
-import type { BlendMode, RichNodeSnapshot } from '../../ir/read';
+import type { RichNodeSnapshot } from '../../ir/read';
+import { assertNeutralBlendMode, type BlendMode } from '../../blendMode';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Paint } from '../../paint';
 import { Unavailable } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
+import { assertScalarValue } from '../scalarValue';
 import { glazeConverter } from '../../convert/glaze';
 import type { GlazeCornerRadius, GlazeFill, GlazeRichNode, GlazeHandle, GlazeSurface } from './surface';
 import type { HostAdapter } from '../HostAdapter';
@@ -88,13 +90,17 @@ const applyScalar = (handle: GlazeHandle, prop: string, value: ScalarValue): voi
     handle.name = String(value);
     return;
   }
-  // `clipContent` writes the `children` component, which only a container (frame)
-  // carries. Native glaze would drop a `children` update on a childless node; we
+  // `clipContent` writes the `children` component. The SDK's glaze create-surface
+  // models `frame` as its only container kind, so a clipContent write targets a
+  // frame; native glaze would drop a `children` update on a non-frame node, so we
   // throw a typed Unavailable instead (never silent). Container-ness is a
   // live-handle fact, so this fires at apply — `assertScalar` passes pre-flight.
   if (prop === 'clipContent' && handle.nodeKind !== 'frame') {
-    throw new Unavailable('node.clipContent', 'glaze', `clipContent requires a container (frame); got "${handle.nodeKind}"`);
+    throw new Unavailable('node.clipContent', 'glaze', `clipContent requires a frame; got "${handle.nodeKind}"`);
   }
+  // `blendMode` is an identity string (neutral 16 ⊆ glaze's set), but an out-of-16
+  // value has no faithful target — validate before buffering (never a silent write).
+  if (prop === 'blendMode') assertNeutralBlendMode('glaze', value);
   const route = scalarRoute(prop); // reject genuinely-unmapped scalars (characters)
   const bucket = (handle.components[route.component] ??= {});
   bucket[route.key] = value;
@@ -291,12 +297,14 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
 
     // --- pure validators (mirror the mutators exactly) ---
     assertNodeKind: assertKnownNodeKind,
-    assertScalar: (prop) => {
-      // `name` is mappable (carried through `insertNode`'s top-level name on a NEW
-      // node), so it must PASS pre-flight. An existing-node rename has no clean
-      // surface path and degrades honestly at flush (throws) — never a silent drop.
-      if (prop === 'name') return;
-      scalarRoute(prop); // resolve-or-throw for component scalars, discard the route
+    assertScalar: (prop, value) => {
+      // Prop-NAME allowlist: `name` is mappable (carried through `insertNode`'s
+      // top-level name on a NEW node), so it must PASS the route check here (an
+      // existing-node rename degrades honestly at flush). Everything else
+      // resolves-or-throws its component route.
+      if (prop !== 'name') scalarRoute(prop);
+      // Prop-VALUE domain (mirrors applyScalar's value throw — blendMode's neutral 16).
+      assertScalarValue('glaze', prop, value);
     },
     assertFills: (paints) => {
       // Run the converter and DISCARD — throws the same typed error the write
