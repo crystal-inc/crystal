@@ -31,10 +31,21 @@ export interface GlazeColorStop {
   color: GlazeRGBA;
 }
 
+/** How a glaze image paint fits its node's box — mirrors `@repo/paint`'s `ImageScaleMode` 1:1. */
+export type GlazeImageScaleMode = 'fill' | 'fit' | 'crop' | 'tile';
+
 /**
- * A glaze paint — solid or gradient. glaze is ANGLE-BASED for linear gradients
- * (a CSS-style degrees value, no matrix / endpoint pair), which is why the
- * glaze converter is the simplest of the three (~1:1).
+ * A glaze paint — mirrors `@repo/paint`'s `Paint` union by STRUCTURE (every
+ * concrete kind, so an engine `Paint` is assignable straight across at the host
+ * boundary). glaze is ANGLE-BASED for linear gradients (a CSS-style degrees
+ * value, no matrix / endpoint pair), which is why the glaze converter is the
+ * simplest of the three (~1:1).
+ *
+ * The NEUTRAL SDK paint (`../../paint`) is solid / linear / radial only, so the
+ * angular / diamond / image kinds have NO neutral representation — reading one
+ * degrades HONESTLY (`convertPaintToNeutral` throws a typed `Unavailable`), never
+ * a silent drop. They live in this glaze-native union anyway so an engine `Paint`
+ * carrying them is faithfully typed here (not force-narrowed via a cast).
  */
 export type GlazePaint =
   | { type: 'solid'; color: GlazeRGBA }
@@ -45,19 +56,44 @@ export type GlazePaint =
       radius?: { x: number; y: number };
       stops: GlazeColorStop[];
       transform?: GlazeGradientTransform;
-    };
+    }
+  | {
+      type: 'angular-gradient';
+      center?: { x: number; y: number };
+      angle: number;
+      stops: GlazeColorStop[];
+      transform?: GlazeGradientTransform;
+    }
+  | {
+      type: 'diamond-gradient';
+      center?: { x: number; y: number };
+      radius?: { x: number; y: number };
+      stops: GlazeColorStop[];
+      transform?: GlazeGradientTransform;
+    }
+  | { type: 'image'; imageHash: string; scaleMode: GlazeImageScaleMode };
 
 /** glaze's 2×3 row-major gradient transform (box → gradient-unit space), 1:1 with the engine's `GradientTransform`. */
 export type GlazeGradientTransform = [number, number, number, number, number, number];
 
-/** A glaze fill wrapper: a paint plus its display flags. */
+/**
+ * A glaze fill wrapper: a paint plus its display flags. Mirrors `@repo/paint`'s
+ * `Fill` by STRUCTURE — the optional `blendMode` / `referenceId` are the same
+ * lazy handles the engine carries, so an engine `Fill` is assignable straight
+ * across (they don't cross into the neutral IR — `toNeutralFill` reads only the
+ * paint + opacity).
+ */
 export interface GlazeFill {
   paint: GlazePaint;
   opacity: number;
   visible: boolean;
+  /** Per-fill compositing mode (mirrors the engine's `Fill.blendMode`; a glaze `BlendMode` string). */
+  blendMode?: string;
+  /** Lazy external-reference handle (mirrors the engine's `Fill.referenceId`) — variable binding / animation / override. */
+  referenceId?: string;
 }
 
-/** A glaze stroke: a paint plus width, alignment, and display flags. */
+/** A glaze stroke: a paint plus width, alignment, and display flags. Mirrors `@repo/paint`'s `Stroke` by structure. */
 export interface GlazeStroke {
   paint: GlazePaint;
   width: number;
@@ -68,6 +104,10 @@ export interface GlazeStroke {
   dashPattern?: number[];
   dashCap?: 'butt' | 'round' | 'square';
   dashOffset?: number;
+  /** Per-stroke compositing mode (mirrors the engine's `Stroke.blendMode`). */
+  blendMode?: string;
+  /** Lazy external-reference handle (mirrors the engine's `Stroke.referenceId`). */
+  referenceId?: string;
 }
 
 /** A glaze corner radius — uniform, or a per-corner bag (mirrors the engine's `CornerRadiusComponent`). */
@@ -86,6 +126,10 @@ export interface GlazeEffect {
   offset?: { x: number; y: number };
   radius: number;
   spread?: number;
+  /** Per-effect compositing mode (mirrors the engine's `Effect.blendMode`; shadow types honor it). */
+  blendMode?: string;
+  /** Lazy external-reference handle (mirrors the engine's `Effect.referenceId`). */
+  referenceId?: string;
 }
 
 // ---------------------------------------------------------------------------

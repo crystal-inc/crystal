@@ -44,9 +44,15 @@ export function convertPaintToGlaze(paint: NeutralPaint): GlazePaint {
 
 /**
  * Inverse of {@link convertPaintToGlaze}: a {@link GlazePaint} back to neutral.
- * Reads every glaze paint type — solid, linear (angle straight through), and
- * radial (carrying `center` / `radius` when present). No outbound-only
- * asymmetry: glaze round-trips all three in both directions.
+ * Reads the three paint types the neutral SDK models — solid, linear (angle
+ * straight through), and radial (carrying `center` / `radius` when present); no
+ * outbound-only asymmetry, glaze round-trips those three in both directions.
+ *
+ * The glaze-native union ALSO carries `angular-gradient` / `diamond-gradient` /
+ * `image` (mirroring `@repo/paint`), which the neutral SDK (`../../paint`:
+ * solid / linear / radial only) has NO shape for. Reading one degrades HONESTLY
+ * with a typed {@link Unavailable} — the never-silent read degrade — rather than
+ * dropping the fill or fabricating a wrong neutral paint.
  */
 export function convertPaintToNeutral(gp: GlazePaint): NeutralPaint {
   switch (gp.type) {
@@ -65,6 +71,19 @@ export function convertPaintToNeutral(gp: GlazePaint): NeutralPaint {
         ...(gp.radius ? { radius: gp.radius } : {}),
         ...(gp.transform ? { transform: [...gp.transform] } : {}),
       });
+    case 'angular-gradient':
+    case 'diamond-gradient':
+      throw new Unavailable(
+        'paint.toNeutral',
+        'glaze',
+        `neutral paint has no ${gp.type} representation (solid / linear / radial only)`,
+      );
+    case 'image':
+      throw new Unavailable(
+        'paint.toNeutral',
+        'glaze',
+        'neutral paint cannot represent an image fill (solid / linear / radial only)',
+      );
     default: {
       const _never: never = gp;
       throw new Unavailable('paint.toNeutral', 'glaze', `cannot read glaze paint type: ${JSON.stringify(_never)}`);

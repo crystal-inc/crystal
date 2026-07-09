@@ -10,7 +10,7 @@ import {
 } from '../../../src/paint';
 import { stroke, type Stroke } from '../../../src/stroke';
 import { Unavailable } from '../../../src/errors';
-import type { GlazeStroke } from '../../../src/backends/glaze/surface';
+import type { GlazePaint, GlazeStroke } from '../../../src/backends/glaze/surface';
 
 /** neutral → glaze → neutral, one hop each way. */
 const rt = (p: Parameters<typeof glazeConverter.paintToHost>[0]) =>
@@ -108,6 +108,27 @@ describe('glazeConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
       });
       expect(rt(p)).toEqual<RadialGradient>(p);
     });
+  });
+});
+
+describe('paintToNeutral — never-silent degrade for glaze-native kinds with no neutral shape', () => {
+  // The glaze-native GlazePaint union faithfully mirrors @repo/paint (so an engine
+  // Fill is assignable straight into a GlazeFill at the host boundary — no cast),
+  // but the NEUTRAL SDK paint is solid / linear / radial only. Reading an
+  // angular / diamond / image paint back to neutral MUST throw a typed Unavailable
+  // (the never-silent read degrade), never drop the fill or fabricate a paint.
+  const stops = [
+    { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+    { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+  ];
+  const cases: GlazePaint[] = [
+    { type: 'angular-gradient', center: { x: 0.5, y: 0.5 }, angle: 90, stops },
+    { type: 'diamond-gradient', center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 }, stops },
+    { type: 'image', imageHash: 'abc123', scaleMode: 'fill' },
+  ];
+
+  it.each(cases)('paintToNeutral throws Unavailable for a $type glaze paint', (p) => {
+    expect(() => glazeConverter.paintToNeutral(p)).toThrow(Unavailable);
   });
 });
 

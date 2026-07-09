@@ -13,9 +13,6 @@ import {
   createGlazeBackend,
   type GlazeSurface,
   type GlazeRichNode,
-  type GlazeFill,
-  type GlazeStroke,
-  type GlazeEffect,
   type GlazeCornerRadius,
 } from '@uplug/sdk/glaze';
 import {
@@ -88,14 +85,16 @@ function baseNodeToGlazeRich(node: BaseNode, childrenIds: readonly string[]): Gl
   return {
     id: node.id,
     ...scalar,
-    // The engine Fill/Stroke/Effect shapes mirror @repo/paint 1:1; a localized cast
-    // bridges the neutral SDK types at this host boundary. An unmappable host paint
-    // (image / angular / diamond) surfaces later as a typed `Unavailable` when the
-    // glaze adapter's host→neutral converter reads it — the never-silent read degrade.
-    fills: (hasComponent(node, 'fills') ? node.components.fills.fills : []) as unknown as GlazeFill[],
-    strokes: (hasComponent(node, 'strokes') ? node.components.strokes.strokes : []) as unknown as GlazeStroke[],
+    // The SDK's GlazeFill/GlazeStroke/GlazeEffect faithfully mirror @repo/paint's
+    // Fill/Stroke/Effect by structure (every paint kind + blendMode/referenceId), so
+    // the engine arrays are DIRECTLY ASSIGNABLE here — no cast. An unmappable host
+    // paint (image / angular / diamond) surfaces later as a typed `Unavailable` when
+    // the glaze adapter's host→neutral converter reads it — the never-silent read
+    // degrade (`convertPaintToNeutral`).
+    fills: hasComponent(node, 'fills') ? node.components.fills.fills : [],
+    strokes: hasComponent(node, 'strokes') ? node.components.strokes.strokes : [],
     cornerRadius: toGlazeCorner(node),
-    effects: (hasComponent(node, 'effects') ? node.components.effects.effects : []) as unknown as GlazeEffect[],
+    effects: hasComponent(node, 'effects') ? node.components.effects.effects : [],
     blendMode: node.components.appearance.blendMode,
     parentId: node.parentId,
     childrenIds: [...childrenIds],
