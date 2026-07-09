@@ -11,7 +11,7 @@ import {
 } from '@repo/engine/geometry';
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
-import { hasComponent, roundTransform } from '@repo/engine/nodes';
+import { getParentingConfig, hasComponent, roundTransform } from '@repo/engine/nodes';
 import { getNodeAutoLayout } from '@repo/engine/layout';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { NodeTransformOverride } from '../../core/PresenceProvider';
@@ -161,6 +161,17 @@ export class TransformInteraction implements CanvasInteraction {
       );
     } else {
       mode = hasMod(e) ? 'scale' : 'resize';
+      // A single constraint-less container (group) SCALES its contents on a
+      // plain box-drag: it has no per-child constraints, so a "resize" of its
+      // box means "scale the whole subtree". Force scale so `computeScaleSingle`
+      // (which scales `startDescendants`, collected via `scalesDescendants` —
+      // true for a group) drives the descendants live in presence. Data-driven:
+      // reads the flag, never `node.type ===`.
+      if (mode === 'resize' && startNodes.size === 1) {
+        const [onlyId] = firstEntry(startNodes);
+        const only = graph.getNode(onlyId);
+        if (only && !getParentingConfig(only).constrainsChildren) mode = 'scale';
+      }
       handle = hit.position;
     }
 

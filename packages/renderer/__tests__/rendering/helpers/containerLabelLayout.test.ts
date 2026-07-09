@@ -101,6 +101,17 @@ describe('eligibleForLabel', () => {
     expect(eligibleForLabel(node, makeGraph({ r: node }))).toBe(false);
   });
 
+  it('returns false for a group (box-less container, no label)', () => {
+    // A group acceptsChildren but is constraint-less (constrainsChildren: false)
+    // — it has no persistent box to anchor a label to, so it must show none.
+    const node = makeNode({ id: 'g', type: 'group', components: {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: false },
+    } });
+    expect(eligibleForLabel(node, makeGraph({ g: node }))).toBe(false);
+  });
+
   it('returns false for a hidden frame', () => {
     const node = makeNode({ id: 'f', type: 'frame', components: {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },

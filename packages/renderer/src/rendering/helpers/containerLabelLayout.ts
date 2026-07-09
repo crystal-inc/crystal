@@ -82,13 +82,21 @@ export function truncateToWidth(
 
 /**
  * Returns true when this node should receive a container label.
- * Eligible: frame or section, visible, and not nested inside a parent that
- * suppresses child container labels (frame as parent hides; section as parent
- * shows). The frame-hides-children rule subsumes the "variant hidden,
- * component-set shown" case since a component set is itself a frame.
+ * Eligible: a boxed container (frame / section / component-set), visible, and
+ * not nested inside a parent that suppresses child container labels (frame as
+ * parent hides; section as parent shows). The frame-hides-children rule
+ * subsumes the "variant hidden, component-set shown" case since a component
+ * set is itself a frame.
+ *
+ * Box-less containers (groups) are excluded: they have no persistent box for a
+ * label to anchor to, so — like Figma groups — they show none. Gated on the
+ * generic `parenting.constrainsChildren` flag, which is false ONLY for the
+ * group family (frame / section / componentSet keep it true), so this stays
+ * data-driven with no `node.type ===` branch.
  */
 export function eligibleForLabel(node: BaseNode, graph: GraphShim): boolean {
   if (!getParentingConfig(node).acceptsChildren) return false;
+  if (!getParentingConfig(node).constrainsChildren) return false;
   if (node.components.appearance.visible === false) return false;
 
   const parent = graph.getParent(node.id);

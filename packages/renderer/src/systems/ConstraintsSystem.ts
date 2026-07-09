@@ -60,6 +60,10 @@ export class ConstraintsSystem implements EngineSystem {
       // Only plain resizable containers — auto-layout owns its own children.
       if (!getParentingConfig(node).acceptsChildren) continue;
       if (hasAutoLayout(node)) continue;
+      // A constraint-less container (group) scales its children rigidly with
+      // its box — there are no per-child constraints to resolve, so skip it.
+      // Data-driven: reads the flag, no `node.type ===` check.
+      if (!getParentingConfig(node).constrainsChildren) continue;
 
       seen.add(frameId);
       const cur = { width: node.components.transform.width, height: node.components.transform.height };
