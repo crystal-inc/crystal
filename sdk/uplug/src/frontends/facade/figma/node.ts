@@ -118,7 +118,9 @@ export interface FigmaNode {
    * figma `instance.setProperties({ [name]: value })` — set one or more
    * component/variant properties on THIS instance. Each entry stages one
    * `set-component-property` op (keyed by the property's stable host key). Present
-   * on every node (a write); a non-instance target no-ops at the host.
+   * on every node (a write), but only an instance can carry these properties: a
+   * non-instance target is REJECTED by the backend adapter with a typed
+   * `Unavailable` at commit — never a silent no-op at the host.
    */
   setProperties(values: Record<string, string | boolean>): void;
 

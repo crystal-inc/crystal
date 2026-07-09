@@ -13,12 +13,20 @@ import type { HostAdapter } from './HostAdapter';
  * `commit` reproduces the original figma flow generically:
  *   1. `validateOps` — structural verify (well-formed IR).
  *   2. `assertOne` over the WHOLE stream — read-only atomic pre-flight; a stream
- *      that degrades partway throws BEFORE the first mutation, so a rejected
- *      commit leaves no orphan on the host canvas.
+ *      that degrades on a HANDLE-FREE decision (radial gradient, non-empty stroke,
+ *      unmappable scalar) throws BEFORE the first mutation.
  *   3. pre-hydrate EXTERNAL refs (targeted by a non-create op but not created in
  *      this stream) via `adapter.resolveExisting`, so the sync apply pass can
  *      resolve them from ctx without an async lookup mid-apply.
- *   4. `applyOne` over the stream — the actual mutations.
+ *   4. `applyOne` over the stream — the actual mutations, wrapped in a rollback:
+ *      a throw that pre-flight COULDN'T catch (it depends on a live handle —
+ *      figma `setProperties` on a non-instance, penpot layout-grids on a
+ *      non-board, an unresolvable ref) can land AFTER a `create` already
+ *      materialized a node on an IMMEDIATE host. The catch removes every node
+ *      created earlier in THIS commit, so a rejected commit leaves no orphan.
+ *      (Deferred hosts buffer during apply and never touch the host until
+ *      `flush`, so their `adapter.remove` on a buffer is a harmless no-op;
+ *      pre-hydrated EXTERNAL refs are never removed — they existed before.)
  *   5. `adapter.flush(ctx)` (OPTIONAL) — deferred hosts buffer during apply and
  *      translate the buffered stream into awaited host calls here. Immediate
  *      hosts (figma/penpot) omit `flush`, so this step is a no-op for them.
@@ -148,9 +156,9 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
 
     commit: async (_label: string, ops: Operation[]) => {
       validateOps(ops);
-      // Atomic pre-flight over the WHOLE stream BEFORE any mutation — a degrade
-      // (radial gradient, non-empty stroke, unmappable scalar) throws here, so a
-      // rejected commit never materialized a node.
+      // Atomic pre-flight over the WHOLE stream BEFORE any mutation — a HANDLE-FREE
+      // degrade (radial gradient, non-empty stroke, unmappable scalar) throws here,
+      // so a rejected commit never materialized a node.
       for (const op of ops) assertOne(op);
 
       const ctx = new Map<NodeId, H>();
@@ -165,7 +173,27 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         if (handle !== null) ctx.set(id, handle); // absent → resolve throws honestly at apply
       }
 
-      for (const op of ops) applyOne(ctx, op);
+      try {
+        for (const op of ops) applyOne(ctx, op);
+      } catch (err) {
+        // A handle-DEPENDENT throw pre-flight couldn't foresee (non-instance
+        // setProperties, non-board layout-grids, an unresolvable ref) can land
+        // after an earlier `create` already materialized a node on an immediate
+        // host. Roll the commit back to leave NO orphan: remove every node
+        // created in THIS stream. `created` excludes pre-hydrated external refs,
+        // so an edited pre-existing node is never removed. Best-effort — a throw
+        // during cleanup must not mask the original error.
+        for (const ref of created) {
+          const handle = ctx.get(ref);
+          if (handle === undefined) continue; // never reached / already gone
+          try {
+            adapter.remove(handle);
+          } catch {
+            // swallow: cleanup is best-effort, the original `err` is what matters
+          }
+        }
+        throw err;
+      }
 
       // Deferred hosts (async command surfaces) buffered their mutations during
       // the sync apply pass above; `flush` translates the whole buffered stream

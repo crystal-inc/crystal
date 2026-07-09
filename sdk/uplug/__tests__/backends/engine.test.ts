@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createBackend } from '../../src/backends/engine';
 import type { HostAdapter } from '../../src/backends/HostAdapter';
 import { createUniversal } from '../../src/frontends/universal/universal';
-import { nodeId } from '../../src/ir/operation';
+import { nodeId, type Operation } from '../../src/ir/operation';
 import { solid } from '../../src/paint';
 import type { Capabilities } from '../../src/capabilities';
 import { Unavailable } from '../../src/errors';
@@ -97,5 +97,79 @@ describe('createBackend — shared engine over a HostAdapter', () => {
     await expect(universal.createRectangle({ fills: [solid('#00ff00')] })).rejects.toThrow(Unavailable);
     // The whole stream is asserted before the first mutation, so createNode never ran.
     expect(records.length).toBe(0);
+  });
+
+  it('leaves NO orphan when a handle-dependent throw lands AFTER a create (immediate-host rollback)', async () => {
+    // The pre-flight is handle-FREE, so an unresolvable ref (or a non-instance
+    // setProperties / non-board layout-grids on a real host) can only throw during
+    // apply — after an earlier `create` already materialized a node. The engine's
+    // apply-loop rollback removes it, so the rejected commit leaves zero nodes.
+    const { adapter, records } = fakeAdapter();
+    const backend = createBackend(adapter);
+    const created = nodeId('A');
+    const missing = nodeId('B'); // never created, resolveExisting → null → unresolvable at apply
+    const ops: Operation[] = [
+      { kind: 'create', ref: created, nodeKind: 'rect', config: {} },
+      { kind: 'set-scalar', ref: missing, prop: 'x', value: 5 },
+    ];
+
+    await expect(backend.commit('half-bad stream', ops)).rejects.toThrow(Unavailable);
+    // The create materialized a record, then set-scalar on the missing ref threw —
+    // rollback removed the just-created node. No orphan.
+    expect(records.length).toBe(0);
+  });
+
+  it('rollback removes ONLY nodes created in this commit — a pre-existing edited node is untouched', async () => {
+    // Pre-hydrate an existing node, then a stream that creates a new node and then
+    // throws. The rollback must remove the CREATED node but leave the pre-existing
+    // one (it lives in `ctx` via resolveExisting, not in `created`).
+    const records: Record<string, unknown>[] = [];
+    const existing: Record<string, unknown> = { kind: 'rect', id: 'E', preexisting: true };
+    records.push(existing);
+    let n = 0;
+    const adapter: HostAdapter<Record<string, unknown>> = {
+      host: 'glaze',
+      capabilities: { host: 'glaze', has: () => false, fidelity: () => 'none' },
+      createNode: (kind) => {
+        const rec: Record<string, unknown> = { kind };
+        records.push(rec);
+        return rec;
+      },
+      setScalar: (h, prop, value) => {
+        h[prop] = value;
+      },
+      setFills: () => {},
+      setStrokes: () => {},
+      setCorner: () => {},
+      setConstraints: () => {},
+      setLayoutGrids: () => {},
+      setComponentProperty: () => {},
+      remove: (h) => {
+        const i = records.indexOf(h);
+        if (i >= 0) records.splice(i, 1);
+      },
+      assertNodeKind: () => {},
+      assertScalar: () => {},
+      assertFills: () => {},
+      assertStrokes: () => {},
+      assertCorner: () => {},
+      assertConstraints: () => {},
+      assertLayoutGrids: () => {},
+      assertComponentProperty: () => {},
+      resolveExisting: async (id) => (String(id) === 'E' ? existing : null),
+      hydrate: async () => new Map(),
+      selection: async () => [],
+      newId: () => nodeId(`fake-${n++}`),
+    };
+    const backend = createBackend(adapter);
+    const ops: Operation[] = [
+      { kind: 'set-scalar', ref: nodeId('E'), prop: 'x', value: 1 }, // edit pre-existing
+      { kind: 'create', ref: nodeId('A'), nodeKind: 'rect', config: {} }, // create new
+      { kind: 'set-scalar', ref: nodeId('Z'), prop: 'x', value: 2 }, // unresolvable → throw
+    ];
+
+    await expect(backend.commit('edit + create + throw', ops)).rejects.toThrow(Unavailable);
+    // Only the pre-existing node survives; the created one was rolled back.
+    expect(records).toEqual([existing]);
   });
 });

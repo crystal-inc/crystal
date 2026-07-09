@@ -45,7 +45,19 @@ interface Constraints2D {
   vertical: 'MIN' | 'CENTER' | 'MAX' | 'STRETCH' | 'SCALE';
 }
 
-const writable = (node: SceneNode): WritableNode => node as unknown as WritableNode;
+/**
+ * Narrow a `SceneNode` to the writable surface the adapter uses. The wide
+ * `SceneNode` union has members (Slice / Section / Sticky) that lack `resize` /
+ * `fills` / corner props, so a plain `as WritableNode` won't compile — but every
+ * node this adapter CREATES (rect / ellipse / frame / text / line) carries them.
+ * We cast to the INTERSECTION `SceneNode & WritableNode`: it's a subtype of
+ * `SceneNode`, so this is a single narrowing `as` (NOT a `as unknown as`
+ * type-laundering) — the created node structurally satisfies it at runtime.
+ */
+const writable = (node: SceneNode): WritableNode => node as SceneNode & WritableNode;
+
+/** Narrow a `BaseNode` to the read-only scalar surface {@link toSnapshot} reads (same single-`as` intersection shim as {@link writable}). */
+const asReadable = (node: BaseNode): ReadableNode => node as BaseNode & ReadableNode;
 
 // ---------------------------------------------------------------------------
 // Single-source throwing checks.
@@ -174,7 +186,7 @@ const figmaTypeToKind = (type: string): NodeKind => {
 };
 
 const toSnapshot = (id: NodeId, node: BaseNode): NodeSnapshot => {
-  const n = node as unknown as ReadableNode;
+  const n = asReadable(node);
   return {
     id,
     kind: figmaTypeToKind(n.type),
@@ -259,10 +271,19 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
     setComponentProperty: (handle, defId, value) => {
       // figma's `InstanceNode.setProperties({ [name]: value })` — the neutral
       // `defId` IS the figma property name (VARIANT axis or a `#X:Y`-suffixed
-      // typed prop). A non-instance node throws figma's own error at the call.
-      (handle as unknown as { setProperties(v: Record<string, string | boolean>): void }).setProperties({
-        [defId]: value,
-      });
+      // typed prop). Only an instance carries `setProperties`; the `in` guard
+      // narrows the `SceneNode` union to `InstanceNode` so the call is typed with
+      // NO cast. A non-instance target is REJECTED with a typed `Unavailable`
+      // (never a silent no-op — see the recorder note; the op is always emitted,
+      // the host adapter is where a non-instance target is refused).
+      if (!('setProperties' in handle)) {
+        throw new Unavailable(
+          'node.componentProperties',
+          'figma',
+          `setProperties requires an instance node; got "${handle.type}"`,
+        );
+      }
+      handle.setProperties({ [defId]: value });
     },
     remove: (handle) => {
       writable(handle).remove();
@@ -292,8 +313,10 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       neutralLayoutGridsToFigma(value);
     },
     assertComponentProperty: (_defId, _value) => {
-      // figma has the native typed model (instance.setProperties) — always mappable.
-      // A non-instance node surfaces figma's own runtime error at apply, not here.
+      // figma has the native typed model (instance.setProperties) — always mappable
+      // in pre-flight (which is handle-free). Whether the TARGET is an instance is a
+      // handle-dependent fact, so a non-instance node is rejected at apply with a
+      // typed Unavailable (see setComponentProperty), never a silent no-op.
     },
 
     resolveExisting: async (id) => {

@@ -13,10 +13,14 @@ test('LineConfig rejects fills (strokes-only paintable surface)', () => {
   expectTypeOf<LineConfig>().toHaveProperty('strokes');
 });
 
-test('EllipseConfig has fills but no cornerRadius; TextConfig has characters', () => {
+test('EllipseConfig has fills but no cornerRadius; TextConfig has fills but NOT characters (getter-only)', () => {
   expectTypeOf<EllipseConfig>().toHaveProperty('fills');
   expectTypeOf<EllipseConfig>().not.toHaveProperty('cornerRadius');
-  expectTypeOf<TextConfig>().toHaveProperty('characters');
+  expectTypeOf<TextConfig>().toHaveProperty('fills');
+  // `characters` is a READ-ONLY capability — no host writes it — so it is NOT a
+  // create-config field. It must NOT appear on TextConfig (that would advertise a
+  // write path that throws Unavailable on every adapter).
+  expectTypeOf<TextConfig>().not.toHaveProperty('characters');
 });
 
 test('every config shares the BaseConfig transform fields', () => {
