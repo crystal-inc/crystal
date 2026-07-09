@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
-import type { TextComponent } from '@repo/engine/nodes';
+import { canAcceptChild, type TextComponent } from '@repo/engine/nodes';
 import { convertFigmaTree } from '@/features/figma-import/convertNode';
+import { createWarningCollector } from '@/features/figma-import/importWarnings';
 import { treeNode } from './_fixtures';
 
 /** Extract the plain text characters from a TextComponent's PM doc. */
@@ -222,5 +223,68 @@ describe('convertFigmaTree — image-filled ellipse rounding', () => {
     const { nodes } = convertFigmaTree([rect], [], new Map());
     const img = nodes.find((n) => n.type === 'image')!;
     expect(img.components.cornerRadius?.cornerRadius).toBe(13);
+  });
+});
+
+describe('convertFigmaTree — GROUP → group', () => {
+  it('maps a Figma GROUP to a box-less engine "group" with valid child links', () => {
+    const group = treeNode('GROUP', 'Icon group', { size: { x: 40, y: 40 } }, [
+      treeNode('RECTANGLE', 'bg', { size: { x: 40, y: 40 } }),
+      treeNode('TEXT', 'label', { textData: { characters: 'Hi' }, fontSize: 12 }),
+    ]);
+    const { nodes, rootIds } = convertFigmaTree([group], [], new Map());
+
+    const groupNode = nodes.find((n) => n.type === 'group')!;
+    expect(groupNode).toBeDefined();
+    expect(groupNode.name).toBe('Icon group');
+    expect(rootIds).toContain(groupNode.id);
+
+    // Box-less container: children bag present + non-clipping, no auto-layout,
+    // and DELIBERATELY no fills / strokes / cornerRadius of its own.
+    expect(groupNode.components.children?.clipContent).toBe(false);
+    expect(groupNode.components.children?.layout).toBeNull();
+    expect(groupNode.components.fills).toBeUndefined();
+    expect(groupNode.components.strokes).toBeUndefined();
+    expect(groupNode.components.cornerRadius).toBeUndefined();
+
+    // Children link back to the group AND each (parent, child) pair is a legal
+    // placement under the engine's parenting rules.
+    const kids = nodes.filter((n) => n.parentId === groupNode.id);
+    expect(kids).toHaveLength(2);
+    for (const kid of kids) {
+      expect(canAcceptChild(groupNode, kid)).toBe(true);
+    }
+  });
+
+  it('carries a GROUP effect (shadow) onto the group node', () => {
+    const group = treeNode('GROUP', 'Shadowed', {
+      size: { x: 20, y: 20 },
+      effects: [
+        { type: 'DROP_SHADOW', radius: 3, color: { r: 0, g: 0, b: 0, a: 0.4 }, offset: { x: 0, y: 1 }, visible: true },
+      ],
+    }, [treeNode('RECTANGLE', 'r')]);
+    const { nodes } = convertFigmaTree([group], [], new Map());
+    const groupNode = nodes.find((n) => n.type === 'group')!;
+    expect(groupNode.components.effects?.effects).toHaveLength(1);
+    expect(groupNode.components.effects!.effects[0].type).toBe('dropShadow');
+  });
+
+  it('never-silent: a GROUP carrying a fill/stroke drops it with a warning', () => {
+    const { push, warnings } = createWarningCollector();
+    const group = treeNode('GROUP', 'Painted', {
+      size: { x: 30, y: 30 },
+      fillPaints: [{ type: 'SOLID', color: { r: 1, g: 0, b: 0, a: 1 } } as never],
+      strokePaints: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0, a: 1 } } as never],
+      strokeWeight: 2,
+    }, [treeNode('RECTANGLE', 'r')]);
+    const { nodes } = convertFigmaTree([group], [], new Map(), new Map(), push);
+
+    const groupNode = nodes.find((n) => n.type === 'group')!;
+    // The stray box paint is dropped, not attached...
+    expect(groupNode.components.fills).toBeUndefined();
+    expect(groupNode.components.strokes).toBeUndefined();
+    // ...and never silently — each drop is reported.
+    expect(warnings.some((w) => w.feature === 'Group fill')).toBe(true);
+    expect(warnings.some((w) => w.feature === 'Group stroke')).toBe(true);
   });
 });

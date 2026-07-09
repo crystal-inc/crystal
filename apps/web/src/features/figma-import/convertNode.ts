@@ -30,6 +30,7 @@ import {
 import type { PushWarning } from './importWarnings';
 import {
   createNode,
+  getParentingConfig,
   type BaseNode,
   type ImageComponent,
   type NodeType,
@@ -269,7 +270,6 @@ function collectComponentGuids(children: readonly FigmaTreeNode[]): Set<string> 
 
 const FRAME_TYPES = new Set([
   'FRAME',
-  'GROUP',
   'COMPONENT',
   'INSTANCE',
   'SYMBOL',
@@ -286,6 +286,10 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
   // INSTANCE: instance metadata filled in by Pass 2 (resolveInstances).
   // COMPONENT / COMPONENT_SET / SYMBOL: flags applied below in processNode.
   if (figmaType === 'SECTION') return 'section';
+  // GROUP is a pure grouping container — a transform + children with no box of
+  // its own. It maps to the engine's box-less 'group' node (NOT a frame), so
+  // it carries neither fill/stroke nor clip/auto-layout (see processNode).
+  if (figmaType === 'GROUP') return 'group';
   if (FRAME_TYPES.has(figmaType)) return 'frame';
 
   // BOOLEAN_OPERATION: Figma pre-flattens the boolean result into the node's
@@ -445,6 +449,15 @@ function processNode(
   // by the per-component converters below.
   const pushForNode: PushWarning = (feature, reason) => push(feature, reason, node.id);
 
+  // A box-less pass-through container (the engine 'group'): it refits its box to
+  // its children and has none of its own, so it carries ONLY its children +
+  // effects — fill / stroke / clip / auto-layout are dropped (never-silent below).
+  // Read from the node-TYPE auto-fit flag, NOT `nodeType === 'group'`: this is
+  // data-driven (a future box-less container inherits the behavior) and reads
+  // pure type policy — the `componentSet` marker (a frame that also auto-fits) is
+  // applied LATER in this function, so a componentSet frame is not box-less here.
+  const isBoxlessContainer = getParentingConfig(node).autoFitsToChildren;
+
   // Promote node to document root with absolute world coords.
   function promoteToRoot(): void {
     node.parentId = null;
@@ -488,8 +501,15 @@ function processNode(
     blendMode: convertBlendMode(nc.blendMode, pushForNode),
   };
 
-  // Fills: frames use backgroundPaints, other shapes use fillPaints
-  if (nodeType !== 'image' && nodeType !== 'line') {
+  // Fills: frames use backgroundPaints, other shapes use fillPaints. A box-less
+  // container (group) never carries a fill — Figma groups can't hold box paint,
+  // but if one somehow arrives we DROP it with a never-silent warning instead of
+  // swallowing it.
+  if (isBoxlessContainer) {
+    if (nc.fillPaints?.length || nc.backgroundPaints?.length) {
+      pushForNode('Group fill', 'a group carried a fill (a group has no box) — dropped');
+    }
+  } else if (nodeType !== 'image' && nodeType !== 'line') {
     const paintSource = ((nodeType === 'frame' || nodeType === 'section') && nc.backgroundPaints?.length)
       ? nc.backgroundPaints
       : nc.fillPaints;
@@ -502,7 +522,12 @@ function processNode(
   // Strokes. Attach when Figma carries stroke paints even if this node type
   // has no strokes component by default (e.g. text — TextShape renders node
   // strokes as glyph outlines). Otherwise an authored stroke is silently lost.
-  {
+  // A box-less container (group) has no box to stroke — drop + warn if present.
+  if (isBoxlessContainer) {
+    if (nc.strokePaints?.length) {
+      pushForNode('Group stroke', 'a group carried a stroke (a group has no box) — dropped');
+    }
+  } else {
     const strokes = convertStrokes(
       nc.strokePaints,
       nc.strokeWeight,
@@ -653,17 +678,27 @@ function processNode(
       scaleFlattenedSubtree(flattened, nc.size, componentSize);
       applyInstanceOverrides(nc, flattened, blobs, push, node.id);
     }
-    const layout = convertLayout(nc);
-    node.components.children = {
-      clipContent: nc.frameMaskDisabled !== true,
-      layout: layout ?? null,
-    };
 
-    // Layout grids (columns / rows / grid overlay) — frame-only. Unmappable grid
-    // patterns are dropped with a lossy-report entry; `null` when the frame has none.
-    const layoutGrids = convertLayoutGrids(nc, pushForNode);
-    if (layoutGrids) {
-      node.components.layoutGrids = layoutGrids;
+    if (isBoxlessContainer) {
+      // A group keeps its default box-less children bag (clipContent: false, no
+      // auto-layout, no grids). Figma groups don't clip or host layout; if this
+      // one requested clipping (a mask) we DROP it — never-silent.
+      if (nc.frameMaskDisabled === false) {
+        pushForNode('Group clip', 'a group requested clipping (a group never clips) — dropped');
+      }
+    } else {
+      const layout = convertLayout(nc);
+      node.components.children = {
+        clipContent: nc.frameMaskDisabled !== true,
+        layout: layout ?? null,
+      };
+
+      // Layout grids (columns / rows / grid overlay) — frame-only. Unmappable grid
+      // patterns are dropped with a lossy-report entry; `null` when the frame has none.
+      const layoutGrids = convertLayoutGrids(nc, pushForNode);
+      if (layoutGrids) {
+        node.components.layoutGrids = layoutGrids;
+      }
     }
   }
 
