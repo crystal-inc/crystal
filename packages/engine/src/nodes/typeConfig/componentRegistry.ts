@@ -39,6 +39,11 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
   componentSet: {
     ...DEFAULT,
     inertContainer: true,
+    // A componentSet auto-resizes to fit its variant children — the
+    // component-anchored twin of `ParentingConfig.autoFitsToChildren`. The
+    // marker rides on a frame-typed node, so the flag can't live on the node
+    // type; `isAutoFittingContainer(node)` unifies both surfaces.
+    autoFitsToChildren: true,
     suppressesHoverOverride: true,
     validate: ({ parent, child }) => {
       if (hasComponent(parent, 'componentSet') && child.parentId !== parent.id) return true;
@@ -83,6 +88,12 @@ const ALL_KEYS = Object.keys(COMPONENT_CONFIG) as (keyof NodeComponents)[];
 /** Keys that make a node inert (snap, hit-test, drop-target skip). */
 export const INERT_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
   ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].inertContainer);
+
+/** Keys whose presence makes a node refit its bounds to its children's union
+ *  (currently `componentSet`). ORed with the type-level
+ *  `ParentingConfig.autoFitsToChildren` by `isAutoFittingContainer`. */
+export const AUTO_FITTING_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
+  ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].autoFitsToChildren);
 
 /** Components whose presence on the parent fully blocks any children (read-only). */
 export const PARENT_RESTRICTING_COMPONENTS: ReadonlyArray<keyof NodeComponents> =

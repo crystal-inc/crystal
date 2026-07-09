@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import { createNode } from '../../src/nodes/factory';
+import { cloneNode } from '../../src/nodes/clone';
+import {
+  getParentingConfig,
+  getParentingConfigByType,
+  isAutoFittingContainer,
+} from '../../src/nodes/typeConfig/accessors';
+
+describe('createNode("group")', () => {
+  it('returns a group node with transform + appearance', () => {
+    const node = createNode('group');
+    expect(node.type).toBe('group');
+    expect(node.name).toBe('Group');
+    expect(node.components.transform).toBeDefined();
+    expect(node.components.appearance).toBeDefined();
+  });
+
+  it('carries a children bag (container discriminator) that never clips', () => {
+    const node = createNode('group');
+    expect(node.components.children).toBeDefined();
+    expect(node.components.children!.clipContent).toBe(false);
+    expect(node.components.children!.layout).toBeNull();
+  });
+
+  it('carries an effects bag (1:1 Figma shadow/blur), empty by default', () => {
+    const node = createNode('group');
+    expect(node.components.effects).toBeDefined();
+    expect(node.components.effects!.effects).toEqual([]);
+  });
+
+  it('does NOT carry fills, strokes, cornerRadius, cornerSmoothing', () => {
+    const node = createNode('group');
+    expect(node.components.fills).toBeUndefined();
+    expect(node.components.strokes).toBeUndefined();
+    expect(node.components.cornerRadius).toBeUndefined();
+    expect(node.components.cornerSmoothing).toBeUndefined();
+  });
+});
+
+describe('group parenting config', () => {
+  it('is a box-less, constraint-less, auto-fitting container', () => {
+    const node = createNode('group');
+    const p = getParentingConfig(node);
+    expect(p.acceptsChildren).toBe(true);
+    expect(p.unwrappable).toBe(true);
+    expect(p.constrainsChildren).toBe(false);
+    expect(p.autoFitsToChildren).toBe(true);
+  });
+
+  it('leaves the generic defaults unchanged for frame', () => {
+    const frame = getParentingConfigByType('frame');
+    expect(frame.constrainsChildren).toBe(true);
+    expect(frame.autoFitsToChildren).toBe(false);
+  });
+
+  it('leaves the generic defaults unchanged for section', () => {
+    const section = getParentingConfigByType('section');
+    expect(section.constrainsChildren).toBe(true);
+    expect(section.autoFitsToChildren).toBe(false);
+  });
+});
+
+describe('isAutoFittingContainer', () => {
+  it('is true for a group (node-type flag)', () => {
+    expect(isAutoFittingContainer(createNode('group'))).toBe(true);
+  });
+
+  it('is true for a componentSet-flagged frame (component flag)', () => {
+    const set = createNode('frame');
+    set.components.componentSet = { defaultVariantId: 'v1' };
+    set.components.component = { isComponent: true };
+    expect(isAutoFittingContainer(set)).toBe(true);
+  });
+
+  it('is false for a plain frame / section', () => {
+    expect(isAutoFittingContainer(createNode('frame'))).toBe(false);
+    expect(isAutoFittingContainer(createNode('section'))).toBe(false);
+  });
+});
+
+describe('cloneNode("group")', () => {
+  it('produces an independent clone (component-driven, no shared refs)', () => {
+    const node = createNode('group');
+    node.components.effects!.effects.push({ type: 'dropShadow', visible: true, radius: 4 });
+    const clone = cloneNode(node);
+
+    expect(clone.type).toBe('group');
+    expect(clone.components.children).toEqual(node.components.children);
+    expect(clone.components.children).not.toBe(node.components.children);
+    expect(clone.components.effects!.effects).toHaveLength(1);
+    expect(clone.components.effects).not.toBe(node.components.effects);
+    expect(clone.components.effects!.effects[0]).not.toBe(node.components.effects!.effects[0]);
+
+    // Mutating the clone must not leak into the source.
+    clone.components.effects!.effects.push({ type: 'blur', visible: true, radius: 2 });
+    expect(node.components.effects!.effects).toHaveLength(1);
+  });
+});

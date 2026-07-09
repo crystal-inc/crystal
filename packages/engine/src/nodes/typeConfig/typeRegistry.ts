@@ -13,6 +13,10 @@ export function defineNodeType(overrides: DeepPartial<NodeTypeConfig> = {}): Nod
 
 export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
   frame:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true, hoverBehavior: 'body-when-empty' }, geometry: { alwaysPixelSnaps: true }, autoLayout: { hosts: true }, creation: { clearsFillsWhenUsedAsWrapper: true }, display: { hidesChildContainerLabels: true } }),
+  // Box-less auto-fitting container. Only what DIFFERS from the defaults is
+  // spelled out (deep-merged): `scalesDescendants: true` / `absorbsSiblingsOnPlace: false`
+  // already equal the defaults, so — like `frame` — they're omitted.
+  group:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true, constrainsChildren: false, autoFitsToChildren: true }, geometry: { primitive: 'none' }, componentSystem: { componentable: false } }),
   rect:    defineNodeType({}),
   ellipse: defineNodeType({ geometry: { primitive: 'ellipse' } }),
   text:    defineNodeType({

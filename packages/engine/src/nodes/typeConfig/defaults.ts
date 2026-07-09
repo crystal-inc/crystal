@@ -9,6 +9,8 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
     rootOnly: false,
     allowedParentTypes: null,
     scalesDescendants: true,
+    constrainsChildren: true,
+    autoFitsToChildren: false,
     absorbsSiblingsOnPlace: false,
     unwrappable: false,
     hoverBehavior: 'body',
@@ -42,6 +44,7 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
 
 export const DEFAULT_COMPONENT_CONFIG: ComponentConfig = {
   inertContainer: false,
+  autoFitsToChildren: false,
   acceptsChildren: 'any',
   validate: null,
   hoverBehaviorOverride: null,

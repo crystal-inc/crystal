@@ -8,6 +8,7 @@ export const DEFAULT_NODE_NAMES: Record<NodeType, string> = {
   rect: 'Rectangle',
   ellipse: 'Ellipse',
   frame: 'Frame',
+  group: 'Group',
   text: 'Text',
   line: 'Line',
   arrow: 'Arrow',
@@ -75,6 +76,15 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
         cornerRadius: DEFAULT_CORNER_RADIUS,
         cornerSmoothing: DEFAULT_CORNER_SMOOTHING,
         children: { clipContent: true, layout: null },
+        effects: { effects: [] },
+      };
+    case 'group':
+      // Box-less container: the `children` bag is the container discriminator
+      // (never clips — a group has no box), the `effects` bag is present for
+      // 1:1 Figma shadow/blur. Deliberately NO fills/strokes/cornerRadius —
+      // their absence is what makes downstream box-gates skip the group.
+      return {
+        children: { clipContent: false, layout: null },
         effects: { effects: [] },
       };
     case 'text': {
