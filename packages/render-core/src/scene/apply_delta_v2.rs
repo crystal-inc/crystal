@@ -1029,7 +1029,7 @@ mod tests {
         ARROWHEAD_ARROW, ARROWHEAD_NONE, BLEND_LINEAR_DODGE, BLEND_MULTIPLY, BLEND_NORMAL,
         DELTA_MAGIC_BYTES,
         EFFECT_DROP_SHADOW, FILL_RULE_EVENODD, IMAGE_FIT_COVER, KIND_ELLIPSE, KIND_FRAME,
-        KIND_IMAGE, KIND_INSTANCE, KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT,
+        KIND_GROUP, KIND_IMAGE, KIND_INSTANCE, KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT,
         SECTION_BIT_COMPONENT_PROPS, STROKE_POSITION_INSIDE, VERTEX_MIRRORED, VERTEX_STRAIGHT,
     };
 
@@ -1494,6 +1494,53 @@ mod tests {
         ]);
         write_upsert(&mut buf, &spec, &sections);
         buf
+    }
+
+    #[test]
+    fn group_decodes_as_body_less_container_with_effect_and_children() {
+        // A `group` is a BODY-LESS pass-through container: no fills/strokes/clip
+        // on the wire, but it MAY carry an `effects` section (1:1 the mainstream
+        // tool — the engine seeds an effects bag). It decodes to `Kind::Group`,
+        // its effect round-trips, and its children attach under it (the container
+        // is structure-driven via parent links, not per-kind).
+        let mut buf = Vec::new();
+        write_header(&mut buf, 3, true);
+
+        // Group id=1 at root, one drop shadow, NO fills/strokes/clip.
+        let mut group = CoreSpec::new(1, 0, KIND_GROUP);
+        group.w = 200.0;
+        group.h = 120.0;
+        group.opacity = 0.5; // group opacity applies as a composition layer
+        group.section_mask = SECTION_BIT_EFFECTS;
+        let sections =
+            effects_section_one_shadow(0x00000080, 2.0, 3.0, 6.0, 0.0, BLEND_NORMAL);
+        write_upsert(&mut buf, &group, &sections);
+
+        // Two rect children paint THROUGH the group.
+        write_upsert(&mut buf, &CoreSpec::new(2, 1, KIND_RECT), &[]);
+        write_upsert(&mut buf, &CoreSpec::new(3, 1, KIND_RECT), &[]);
+
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &buf).unwrap();
+
+        let g = pool.get(1).unwrap();
+        assert_eq!(g.kind, Kind::Group);
+        // Body-less: no fills, no strokes, no clip; not an instance.
+        assert!(g.fills.is_empty());
+        assert!(g.strokes.is_empty());
+        assert!(!g.clip_content);
+        assert_eq!(g.instance_variant, None);
+        assert_eq!(g.opacity, 0.5);
+        // The group's own effect round-trips.
+        assert_eq!(g.effects.len(), 1);
+        let effect = &g.effects[0];
+        assert_eq!(effect.kind, EffectKind::DropShadow);
+        assert!(effect.visible);
+        assert_eq!(effect.rgba, 0x00000080);
+        assert_eq!(effect.offset, (2.0, 3.0));
+        assert_eq!((effect.radius, effect.spread), (6.0, 0.0));
+        // Children attach under the group (pass-through container).
+        assert_eq!(pool.children_of(1), &[2, 3]);
     }
 
     /// BULK buffer: frame id=1 with three rect children 2, 3, 4 (in order).

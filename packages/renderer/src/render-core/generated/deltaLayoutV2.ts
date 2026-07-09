@@ -28,6 +28,7 @@ export const KINDS_V2 = {
   image: 9,
   text: 10,
   instance: 11,
+  group: 12,
 } as const;
 
 export const PAINT_TYPES = {

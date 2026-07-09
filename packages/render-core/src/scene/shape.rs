@@ -3,8 +3,8 @@
 // as a child list on the shape.
 
 use crate::delta::generated_layout_v2::{
-    KIND_ARROW, KIND_ELLIPSE, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, KIND_LINE, KIND_PATH,
-    KIND_RECT, KIND_SECTION, KIND_SLICE, KIND_TEXT,
+    KIND_ARROW, KIND_ELLIPSE, KIND_FRAME, KIND_GROUP, KIND_IMAGE, KIND_INSTANCE, KIND_LINE,
+    KIND_PATH, KIND_RECT, KIND_SECTION, KIND_SLICE, KIND_TEXT,
 };
 
 use super::paint_data::{BlendMode, Effect, Fill, ImageRef, PathData, PointsData, Stroke};
@@ -32,6 +32,14 @@ pub enum Kind {
     Instance,
     /// A text node (phase 5). Its decoded paragraphs/spans land on `Shape::text`.
     Text,
+    /// A group — a BODY-LESS pass-through container (≈ a frame with no fills/
+    /// strokes and `clip_content == false`). On the wire it carries no fill/
+    /// stroke/clip sections; it MAY carry opacity/blend/effects (1:1 Figma —
+    /// the engine seeds an `effects` bag). In the paint walk it establishes the
+    /// child container + applies its own opacity/blend/effect layers, and its
+    /// children paint THROUGH — the container decisions are structure-driven
+    /// (`children_of`), so no per-kind body work runs for it.
+    Group,
 }
 
 impl Kind {
@@ -49,6 +57,7 @@ impl Kind {
             KIND_IMAGE => Some(Kind::Image),
             KIND_INSTANCE => Some(Kind::Instance),
             KIND_TEXT => Some(Kind::Text),
+            KIND_GROUP => Some(Kind::Group),
             _ => None,
         }
     }
