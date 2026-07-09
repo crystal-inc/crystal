@@ -53,6 +53,15 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'appearance' },
     { type: 'export' },
   ],
+  // Group is a box-less container: no fill / stroke / corner radius (it has none
+  // in its component bag), but it carries opacity/blend (appearance) + effects.
+  group: [
+    { type: 'transform' },
+    { type: 'constraints' },
+    { type: 'effects' },
+    { type: 'appearance' },
+    { type: 'export' },
+  ],
   text: [
     { type: 'transform' },
     { type: 'constraints' },

@@ -9,6 +9,7 @@ export const NODE_TYPE_ICONS: Record<NodeType, LucideIcon> = {
   line: Minus,
   arrow: ArrowRight,
   frame: Frame,
+  group: Group,
   image: ImageIcon,
   path: PenTool,
   slice: Scissors,
