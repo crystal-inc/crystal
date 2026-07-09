@@ -19,7 +19,6 @@ import {
   NodeNameInput,
   FramePresetsGrid,
   TransformInputs,
-  ConstraintsSection,
   LayoutGridSection,
   FillInputs,
   StrokeInputs,
@@ -146,7 +145,6 @@ function SelectionInspector() {
           }
         />
       )}
-      {has('constraints') && constraintsOpen && <ConstraintsSection ids={ids} />}
       {has('layoutGrid') && <LayoutGridSection ids={ids} />}
       {singleNode && <LayoutChildInputs ids={ids} />}
       {has('fill') && <FillInputs ids={styleIds} />}

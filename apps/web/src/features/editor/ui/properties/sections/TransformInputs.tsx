@@ -11,6 +11,7 @@ import { AutoLayoutModeSelector, AutoLayoutDetails } from './AutoLayoutSection';
 import { HugIcon } from './icons/HugIcon';
 import { FixedIcon } from './icons/FixedIcon';
 import { ConstraintsMiniIcon } from './icons/ConstraintsMiniIcon';
+import { ConstraintsSection } from './ConstraintsSection';
 import { useConstraints } from '../hooks/useConstraints';
 import type { ConstraintValue } from '@repo/engine/nodes';
 import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
@@ -104,7 +105,7 @@ function ConstraintsToggleButton({
       title={open ? 'Hide constraints' : 'Show constraints'}
       aria-label='Toggle constraints'
       aria-pressed={open}
-      className='flex items-center justify-center w-6 h-6 rounded-md transition-colors cursor-pointer hover:bg-surface-hover'
+      className='flex items-center justify-center h-7 w-7 shrink-0 rounded-md transition-colors cursor-pointer hover:bg-surface-hover'
       style={open ? { background: 'color-mix(in srgb, var(--primary) 12%, transparent)' } : undefined}
     >
       <ConstraintsMiniIcon horizontal={horizontal} vertical={vertical} size={14} />
@@ -184,60 +185,68 @@ export function TransformInputs({
 
   return (
     <>
-      <Properties.Section
-        label='Position'
-        action={
-          constraintsToggle && (
-            <ConstraintsToggleButton
-              open={constraintsToggle.open}
-              onToggle={constraintsToggle.onToggle}
-              horizontal={constraintH}
-              vertical={constraintV}
-            />
-          )
-        }
-      >
-        <Properties.Grid>
-          <PropertyInput
-            nodeId={firstId}
-            target={{ kind: 'transform', field: 'x' }}
-            label='X'
-            value={valueOrFallback<number>(x, 0)}
-            onChange={setX}
-            mixed={isMixed(x)}
-            mixedDetails={popover('x')}
-          />
-          <PropertyInput
-            nodeId={firstId}
-            target={{ kind: 'transform', field: 'y' }}
-            label='Y'
-            value={valueOrFallback<number>(y, 0)}
-            onChange={setY}
-            mixed={isMixed(y)}
-            mixedDetails={popover('y')}
-          />
-          <PropertyInput
-            label={<RotateCw size={12} />}
-            value={valueOrFallback<number>(rotation, 0)}
-            onChange={setRotation}
-            suffix='°'
-            mixed={isMixed(rotation)}
-            mixedDetails={popover('rotation')}
-          />
-          <div className='flex items-center gap-0.5'>
-            <FlipButton
-              onClick={toggleFlipHorizontal}
-              title='Flip horizontal'
-              icon={<FlipHorizontal2 size={14} />}
-            />
-            <FlipButton
-              onClick={toggleFlipVertical}
-              title='Flip vertical'
-              icon={<FlipVertical2 size={14} />}
-            />
+      <Properties.Section label='Position'>
+        <Properties.Stack gap='1.5'>
+          {/* X / Y share a row with the constraints toggle — clicking it reveals
+              the Constraints section right below (mature-tool affordance). */}
+          <div className='flex items-center gap-1.5'>
+            <div className='flex-1 min-w-0'>
+              <PropertyInput
+                nodeId={firstId}
+                target={{ kind: 'transform', field: 'x' }}
+                label='X'
+                value={valueOrFallback<number>(x, 0)}
+                onChange={setX}
+                mixed={isMixed(x)}
+                mixedDetails={popover('x')}
+              />
+            </div>
+            <div className='flex-1 min-w-0'>
+              <PropertyInput
+                nodeId={firstId}
+                target={{ kind: 'transform', field: 'y' }}
+                label='Y'
+                value={valueOrFallback<number>(y, 0)}
+                onChange={setY}
+                mixed={isMixed(y)}
+                mixedDetails={popover('y')}
+              />
+            </div>
+            {constraintsToggle && (
+              <ConstraintsToggleButton
+                open={constraintsToggle.open}
+                onToggle={constraintsToggle.onToggle}
+                horizontal={constraintH}
+                vertical={constraintV}
+              />
+            )}
           </div>
-        </Properties.Grid>
+          <Properties.Grid>
+            <PropertyInput
+              label={<RotateCw size={12} />}
+              value={valueOrFallback<number>(rotation, 0)}
+              onChange={setRotation}
+              suffix='°'
+              mixed={isMixed(rotation)}
+              mixedDetails={popover('rotation')}
+            />
+            <div className='flex items-center gap-0.5'>
+              <FlipButton
+                onClick={toggleFlipHorizontal}
+                title='Flip horizontal'
+                icon={<FlipHorizontal2 size={14} />}
+              />
+              <FlipButton
+                onClick={toggleFlipVertical}
+                title='Flip vertical'
+                icon={<FlipVertical2 size={14} />}
+              />
+            </div>
+          </Properties.Grid>
+        </Properties.Stack>
       </Properties.Section>
+      {/* Revealed by the Position-header toggle — sits directly under X / Y. */}
+      {constraintsToggle?.open && <ConstraintsSection ids={ids} />}
       <Properties.Section label='Layout'>
         <Properties.Stack>
           {supportsAutoLayout && (
