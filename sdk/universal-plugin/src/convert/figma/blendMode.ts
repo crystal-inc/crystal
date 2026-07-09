@@ -1,13 +1,13 @@
 /// <reference types="@figma/plugin-typings" />
-import type { BlendMode as NeutralBlendMode } from '../../ir/read';
-import { Unavailable } from '../../errors';
+import { assertNeutralBlendMode, type BlendMode as NeutralBlendMode } from '../../blendMode';
 
 /**
  * Neutral → Figma blend-mode casing map. Figma stores blend modes UPPERCASE with
  * `_`-separated words (plus `PASS_THROUGH` / `LINEAR_BURN` / `LINEAR_DODGE`, which
  * only Figma has); the neutral 16 lowercase CSS modes are a strict SUBSET, so every
  * neutral mode has a lossless Figma target. Total 1:1 — no degrade. An unrecognised
- * neutral string (outside the 16) throws `Unavailable`, never a silent bad write.
+ * neutral string (outside the 16) throws `Unavailable` (via the shared
+ * `assertNeutralBlendMode`), never a silent bad write.
  */
 const NEUTRAL_TO_FIGMA: Record<NeutralBlendMode, BlendMode> = {
   normal: 'NORMAL',
@@ -29,9 +29,8 @@ const NEUTRAL_TO_FIGMA: Record<NeutralBlendMode, BlendMode> = {
 };
 
 export function neutralBlendModeToFigma(v: string): BlendMode {
-  const out = NEUTRAL_TO_FIGMA[v as NeutralBlendMode];
-  if (out === undefined) {
-    throw new Unavailable('node.blendMode', 'figma', `unknown blend mode: ${JSON.stringify(v)}`);
-  }
-  return out;
+  // Single-source value check: throws a typed `Unavailable` for anything outside the
+  // neutral 16 and narrows `v` to `NeutralBlendMode`, so the map lookup is total.
+  assertNeutralBlendMode('figma', v);
+  return NEUTRAL_TO_FIGMA[v];
 }

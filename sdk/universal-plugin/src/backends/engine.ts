@@ -108,7 +108,7 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         return;
       }
       case 'set-scalar':
-        adapter.assertScalar(op.prop);
+        adapter.assertScalar(op.prop, op.value);
         return;
       case 'set-fills':
         adapter.assertFills(op.value);

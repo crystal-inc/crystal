@@ -8,6 +8,7 @@ import { Unavailable } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
 import { figmaConverter } from '../../convert/figma';
 import { neutralBlendModeToFigma, neutralConstraintToFigma, neutralLayoutGridsToFigma } from '../../convert/figma';
+import { assertScalarValue } from '../scalarValue';
 import type { HostAdapter } from '../HostAdapter';
 
 /**
@@ -325,11 +326,13 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
     },
 
     assertNodeKind: assertKnownNodeKind,
-    assertScalar: (prop) => {
-      // `clipContent` is frame-only; whether the TARGET is a frame is a live-handle
-      // fact, so the guard fires at apply (see setClipsContent), not here.
-      if (prop === 'clipContent') return;
-      scalarSetter(prop); // resolve-or-throw, discard the writer
+    assertScalar: (prop, value) => {
+      // Prop-NAME allowlist: `clipContent` is frame-only; whether the TARGET is a
+      // frame is a live-handle fact, so that guard fires at apply (see
+      // setClipsContent), not here — everything else resolves-or-throws its writer.
+      if (prop !== 'clipContent') scalarSetter(prop);
+      // Prop-VALUE domain (mirrors the mutator's value throw — blendMode's neutral 16).
+      assertScalarValue('figma', prop, value);
     },
     assertFills: (paints) => {
       // Run the converter and DISCARD — throws the same typed Unavailable (radial

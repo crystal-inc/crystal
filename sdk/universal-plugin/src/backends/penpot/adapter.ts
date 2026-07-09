@@ -1,12 +1,13 @@
 import type { Penpot, Shape } from '@penpot/plugin-types';
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeId } from '../../ir/operation';
 import { type Capabilities, type Capability } from '../../capabilities';
-import type { BlendMode } from '../../ir/read';
+import { assertNeutralBlendMode } from '../../blendMode';
 import type { Stroke } from '../../stroke';
 import type { Constraints } from '../../constraints';
 import type { LayoutGrid as NeutralLayoutGrid } from '../../layoutGrid';
 import { Unavailable } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
+import { assertScalarValue } from '../scalarValue';
 import { penpotConverter } from '../../convert/penpot';
 import {
   neutralConstraintToPenpotHorizontal,
@@ -105,9 +106,11 @@ const SCALAR_SETTERS: Record<string, ScalarSetter> = {
     n.blocked = v as boolean;
   },
   // Penpot's `ShapeBase.blendMode` IS the neutral 16 lowercase CSS modes 1:1 (on
-  // every shape) — a straight identity assignment, no converter.
+  // every shape) — a straight identity assignment after the value is validated
+  // against the neutral vocabulary (an out-of-16 value throws, never a silent write).
   blendMode: (n, v) => {
-    n.blendMode = v as BlendMode;
+    assertNeutralBlendMode('penpot', v);
+    n.blendMode = v;
   },
 };
 
@@ -282,11 +285,13 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
     },
 
     assertNodeKind: assertKnownNodeKind,
-    assertScalar: (prop) => {
-      // `clipContent` is board-only; whether the TARGET is a board is a live-handle
-      // fact, so the guard fires at apply (see setClipContent), not here.
-      if (prop === 'clipContent') return;
-      scalarSetter(prop); // resolve-or-throw, discard the writer
+    assertScalar: (prop, value) => {
+      // Prop-NAME allowlist: `clipContent` is board-only; whether the TARGET is a
+      // board is a live-handle fact, so that guard fires at apply (see
+      // setClipContent), not here — everything else resolves-or-throws its writer.
+      if (prop !== 'clipContent') scalarSetter(prop);
+      // Prop-VALUE domain (mirrors the mutator's value throw — blendMode's neutral 16).
+      assertScalarValue('penpot', prop, value);
     },
     assertFills: (paints) => {
       // Run the converter and DISCARD — throws the same typed error the write

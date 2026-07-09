@@ -1,38 +1,24 @@
 import type { Hex, Paint } from '../paint';
 import type { Stroke } from '../stroke';
+import type { BlendMode } from '../blendMode';
 import type { CornerRadius, NodeId, NodeSnapshot } from './operation';
 
 /**
  * The neutral RICH read model — the superset both Figma and Penpot map to.
  *
  * NEUTRAL by construction: like `paint.ts` / `stroke.ts` / `backends/glaze/surface.ts`,
- * there is deliberately NO `@repo/*` import here. `BlendMode` / `Effect` mirror
- * `@repo/paint`'s runtime shapes by STRUCTURE only, and the read superset mirrors
- * what BOTH `@figma/plugin-typings` and `@penpot/plugin-types` expose. Host-specific
- * getters that only one tool has (Figma `absoluteTransform` matrix, component /
- * instance metadata; Penpot `flipX` / `growType` / `blur`) are intentionally ABSENT,
- * so a façade reaching for one throws `Unimplemented` at the access site rather than
+ * there is deliberately NO `@repo/*` import here. `Effect` mirrors `@repo/paint`'s
+ * runtime shape by STRUCTURE only (the neutral `BlendMode` vocabulary lives in its
+ * own module, `../blendMode`), and the read superset mirrors what BOTH
+ * `@figma/plugin-typings` and `@penpot/plugin-types` expose. Host-specific getters
+ * that only one tool has (Figma `absoluteTransform` matrix, component / instance
+ * metadata; Penpot `flipX` / `growType` / `blur`) are intentionally ABSENT, so a
+ * façade reaching for one throws `Unimplemented` at the access site rather than
  * reading back a partial neutral value.
  */
 
-/** The 16 CSS blend modes, lowercase — Penpot + glaze store this casing 1:1; Figma's UPPERCASE maps down. */
-export type BlendMode =
-  | 'normal'
-  | 'multiply'
-  | 'screen'
-  | 'overlay'
-  | 'darken'
-  | 'lighten'
-  | 'color-dodge'
-  | 'color-burn'
-  | 'hard-light'
-  | 'soft-light'
-  | 'difference'
-  | 'exclusion'
-  | 'hue'
-  | 'saturation'
-  | 'color'
-  | 'luminosity';
+/** Re-exported for consumers that reach the read model for the neutral blend-mode type (defined in `../blendMode`). */
+export type { BlendMode };
 
 /** Neutral effect kind — mirrors `@repo/paint`'s `EffectType` by structure. */
 export type EffectType = 'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur';
