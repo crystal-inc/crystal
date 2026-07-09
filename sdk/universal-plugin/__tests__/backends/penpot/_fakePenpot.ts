@@ -31,12 +31,16 @@ export interface FakeShape {
   hidden: boolean;
   /** Penpot stores lock as `blocked` (adapter passes through). */
   blocked: boolean;
+  /** `ShapeBase.blendMode` — the neutral 16 lowercase CSS modes 1:1, on every shape. */
+  blendMode: string;
   fills: Fill[];
   borderRadius: number;
   borderRadiusTopLeft: number;
   borderRadiusTopRight: number;
   borderRadiusBottomRight: number;
   borderRadiusBottomLeft: number;
+  /** `Board.clipContent` — ONLY a board carries it (present for board shapes). */
+  clipContent?: boolean;
   removed: boolean;
   resize(width: number, height: number): void;
   remove(): void;
@@ -82,12 +86,16 @@ export function createFakePenpot(): FakePenpot {
       opacity: 1,
       hidden: false,
       blocked: false,
+      blendMode: 'normal',
       fills: [],
       borderRadius: 0,
       borderRadiusTopLeft: 0,
       borderRadiusTopRight: 0,
       borderRadiusBottomRight: 0,
       borderRadiusBottomLeft: 0,
+      // Only a board carries `clipContent` — a rect/ellipse/text must NOT have the
+      // key, so the adapter's board guard rejects a clipContent write on it.
+      ...(type === 'board' ? { clipContent: false } : {}),
       removed: false,
       resize: (w, h) => {
         shape.width = w;

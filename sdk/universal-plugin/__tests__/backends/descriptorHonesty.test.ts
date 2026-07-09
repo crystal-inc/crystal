@@ -11,73 +11,120 @@ import { linearGradient } from '../../src/paint';
 import type { HostBackend } from '../../src/backends/HostBackend';
 import { createFakeFigma } from './figma/_fakeFigma';
 import { createFakePenpot } from './penpot/_fakePenpot';
-import { createFakeGlaze } from './glaze/_fakeGlaze';
+import { createFakeGlaze, type RecordedNode } from './glaze/_fakeGlaze';
 
 /**
- * FIRST-PRINCIPLES descriptor-honesty audit against the REAL adapters (real
- * adapter + shared engine over each host's in-memory fake) — NOT the permissive
+ * FIRST-PRINCIPLES adapter-honesty audit against the REAL adapters (real adapter +
+ * shared engine over each host's in-memory fake) — NOT the permissive
  * `__tests__/_fakeBackend.ts`, whose `set-scalar` handler is `nd[op.prop] = value`
  * (sets ANY scalar, never validates). That leniency is exactly what masked the
  * `text.characters` write bug a reviewer caught.
  *
- * These probes exercise the SAME class of masking for TWO rows that were NOT
- * given the `text.characters` fix (`op:null`, `configField:null`):
- *
- *   `node.blendMode`  — descriptor: tier `core`, configField `blendMode`,
- *                       op `set-scalar`, hosts all `map`.
- *   `node.clipContent`— descriptor: tier `core`, configField `clipContent`,
- *                       op `set-scalar`, hosts all `map`.
- *
- * Being `core`, the totality guard FORCES `map` on every host, so
- * `capabilities.has(...)` returns `true` and `fidelity(...)` returns `'native'`
- * on figma / glaze / penpot. But NO adapter has `blendMode` / `clipContent` in
- * its scalar allowlist (`figma` SCALAR_SETTERS / `penpot` SCALAR_SETTERS / `glaze`
- * SCALAR_ROUTING all omit them and their own comments say "no faithful converter
- * yet"), so the advertised write throws `Unavailable` on ALL THREE. `has()` lies.
- *
- * These tests PASS: they characterize the real never-silent throw (honest) while
- * asserting the `has()===true` the descriptor advertises next to it — making the
- * DESCRIPTOR LIE visible in the suite. The fix is the `text.characters` treatment
- * (`op:null` + `configField:null`, move out of `core`), reported to the author.
+ * `node.blendMode` and `node.clipContent` are BOTH tier `core`, op `set-scalar`,
+ * hosts all `map` — a REAL, achievable capability, NOT a lie: every host natively
+ * exposes a settable blend mode (`MinimalBlendMixin.blendMode` / penpot
+ * `ShapeBase.blendMode` / glaze `AppearanceComponent.blendMode`) and a settable
+ * frame/board clip toggle (`BaseFrameMixin.clipsContent` / penpot `Board.clipContent`
+ * / glaze `ChildrenComponent.clipContent`). These probes hold the descriptor
+ * HONEST: the advertised write must actually SUCCEED on all three hosts and land
+ * the value — and the container-only `clipContent` write must throw a typed
+ * `Unavailable` on a NON-container (never a silent no-op).
  */
-describe('DESCRIPTOR LIE — node.blendMode advertised core/map but the real write throws on every host', () => {
-  const hosts: readonly { host: string; build: () => HostBackend }[] = [
-    { host: 'figma', build: () => createFigmaBackend(createFakeFigma().figma) },
-    { host: 'penpot', build: () => createPenpotBackend(createFakePenpot().penpot) },
-    { host: 'glaze', build: () => createGlazeBackend(createFakeGlaze().surface) },
-  ];
+const last = <T>(arr: readonly T[]): T | undefined => arr[arr.length - 1];
 
-  for (const { host, build } of hosts) {
-    it(`[${host}] has('node.blendMode')===true + fidelity native, yet createRectangle({blendMode}) throws Unavailable`, async () => {
-      const backend = build();
+/** A recorded glaze node's buffered component bag, typed for readback (fake stores `Record<string, unknown>`). */
+const glazeComps = (
+  node: RecordedNode | undefined,
+): { appearance?: Record<string, unknown>; children?: Record<string, unknown> } =>
+  (node?.components ?? {}) as { appearance?: Record<string, unknown>; children?: Record<string, unknown> };
+
+interface HostProbe {
+  host: string;
+  /** The value that lands on the host node for neutral `blendMode: 'multiply'` (Figma UPPERCASES). */
+  expectedBlend: string;
+  build: () => {
+    backend: HostBackend;
+    lastBlendMode(): string | undefined;
+    lastClipContent(): boolean | undefined;
+  };
+}
+
+const PROBES: readonly HostProbe[] = [
+  {
+    host: 'figma',
+    expectedBlend: 'MULTIPLY',
+    build: () => {
+      const f = createFakeFigma();
+      return {
+        backend: createFigmaBackend(f.figma),
+        lastBlendMode: () => last(f.page.children)?.blendMode,
+        lastClipContent: () => last(f.page.children)?.clipsContent,
+      };
+    },
+  },
+  {
+    host: 'penpot',
+    expectedBlend: 'multiply',
+    build: () => {
+      const p = createFakePenpot();
+      return {
+        backend: createPenpotBackend(p.penpot),
+        lastBlendMode: () => last(p.page.children)?.blendMode,
+        lastClipContent: () => last(p.page.children)?.clipContent,
+      };
+    },
+  },
+  {
+    host: 'glaze',
+    expectedBlend: 'multiply',
+    build: () => {
+      const g = createFakeGlaze();
+      return {
+        backend: createGlazeBackend(g.surface),
+        lastBlendMode: () => glazeComps(last(g.nodes)).appearance?.blendMode as string | undefined,
+        lastClipContent: () => glazeComps(last(g.nodes)).children?.clipContent as boolean | undefined,
+      };
+    },
+  },
+];
+
+describe('HONEST capability — node.blendMode: advertised core/map AND the real write lands on every host', () => {
+  for (const { host, expectedBlend, build } of PROBES) {
+    it(`[${host}] has('node.blendMode')===true + native, and createRectangle({blendMode}) lands the value`, async () => {
+      const probe = build();
       // What the descriptor advertises (core → map → available + native):
-      expect(backend.capabilities.has(cap('node.blendMode'))).toBe(true);
-      expect(backend.capabilities.fidelity(cap('node.blendMode'))).toBe('native');
-      // What the REAL adapter does — the advertised write path is unhonourable:
-      await expect(
-        createUniversal(backend).createRectangle({ blendMode: 'multiply' }),
-      ).rejects.toThrow(Unavailable);
+      expect(probe.backend.capabilities.has(cap('node.blendMode'))).toBe(true);
+      expect(probe.backend.capabilities.fidelity(cap('node.blendMode'))).toBe('native');
+      // What the REAL adapter now does — the advertised write SUCCEEDS + lands:
+      await createUniversal(probe.backend).createRectangle({ blendMode: 'multiply' });
+      expect(probe.lastBlendMode()).toBe(expectedBlend);
     });
   }
 });
 
-describe('DESCRIPTOR LIE — node.clipContent advertised core/map but the real write throws on every host', () => {
-  const hosts: readonly { host: string; build: () => HostBackend }[] = [
-    { host: 'figma', build: () => createFigmaBackend(createFakeFigma().figma) },
-    { host: 'penpot', build: () => createPenpotBackend(createFakePenpot().penpot) },
-    { host: 'glaze', build: () => createGlazeBackend(createFakeGlaze().surface) },
-  ];
-
-  for (const { host, build } of hosts) {
-    it(`[${host}] has('node.clipContent')===true + fidelity native, yet createFrame({clipContent}) throws Unavailable`, async () => {
-      const backend = build();
-      expect(backend.capabilities.has(cap('node.clipContent'))).toBe(true);
-      expect(backend.capabilities.fidelity(cap('node.clipContent'))).toBe('native');
-      await expect(
-        createUniversal(backend).createFrame({ clipContent: true }),
-      ).rejects.toThrow(Unavailable);
+describe('HONEST capability — node.clipContent: advertised core/map AND the real write lands on every host', () => {
+  for (const { host, build } of PROBES) {
+    it(`[${host}] has('node.clipContent')===true + native, and createFrame({clipContent}) lands the value`, async () => {
+      const probe = build();
+      expect(probe.backend.capabilities.has(cap('node.clipContent'))).toBe(true);
+      expect(probe.backend.capabilities.fidelity(cap('node.clipContent'))).toBe('native');
+      await createUniversal(probe.backend).createFrame({ clipContent: true });
+      expect(probe.lastClipContent()).toBe(true);
     });
   }
+
+  it.each(PROBES.map((p) => p.host))(
+    '[%s] a set-scalar clipContent on a NON-container (rect) throws Unavailable (container guard, never silent)',
+    async (host) => {
+      const { backend } = PROBES.find((p) => p.host === host)!.build();
+      const ref = nodeId('r-1');
+      const ops: Operation[] = [
+        { kind: 'create', ref, nodeKind: 'rect', config: {} },
+        { kind: 'set-scalar', ref, prop: 'clipContent', value: true },
+      ];
+      await expect(backend.commit('clip a rect', ops)).rejects.toThrow(Unavailable);
+    },
+  );
 });
 
 /**

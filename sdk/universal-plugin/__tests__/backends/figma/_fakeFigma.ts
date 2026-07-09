@@ -23,12 +23,16 @@ export interface FakeNode {
   opacity: number;
   visible: boolean;
   locked: boolean;
+  /** `MinimalBlendMixin.blendMode` — on every scene node. */
+  blendMode: BlendMode;
   fills: Paint[];
   cornerRadius: number;
   topLeftRadius: number;
   topRightRadius: number;
   bottomRightRadius: number;
   bottomLeftRadius: number;
+  /** `BaseFrameMixin.clipsContent` — ONLY frames carry it (present for FRAME nodes). */
+  clipsContent?: boolean;
   removed: boolean;
   resize(width: number, height: number): void;
   remove(): void;
@@ -73,12 +77,17 @@ export function createFakeFigma(): FakeFigma {
       opacity: 1,
       visible: true,
       locked: false,
+      blendMode: 'NORMAL',
       fills: [],
       cornerRadius: 0,
       topLeftRadius: 0,
       topRightRadius: 0,
       bottomRightRadius: 0,
       bottomLeftRadius: 0,
+      // Only a frame carries `clipsContent` (BaseFrameMixin) — a rect/ellipse must
+      // NOT have the key, so `'clipsContent' in node` is false and the adapter's
+      // container guard rejects a clipContent write on it.
+      ...(type === 'FRAME' ? { clipsContent: false } : {}),
       removed: false,
       resize: (w, h) => {
         node.width = w;

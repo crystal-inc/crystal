@@ -1,6 +1,7 @@
 import type { Penpot, Shape } from '@penpot/plugin-types';
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeId } from '../../ir/operation';
 import { type Capabilities, type Capability } from '../../capabilities';
+import type { BlendMode } from '../../ir/read';
 import type { Stroke } from '../../stroke';
 import type { Constraints } from '../../constraints';
 import type { LayoutGrid as NeutralLayoutGrid } from '../../layoutGrid';
@@ -103,17 +104,44 @@ const SCALAR_SETTERS: Record<string, ScalarSetter> = {
   locked: (n, v) => {
     n.blocked = v as boolean;
   },
+  // Penpot's `ShapeBase.blendMode` IS the neutral 16 lowercase CSS modes 1:1 (on
+  // every shape) — a straight identity assignment, no converter.
+  blendMode: (n, v) => {
+    n.blendMode = v as BlendMode;
+  },
 };
 
-/** Resolve the writer for a scalar prop, or throw the honest degrade. */
+/**
+ * Resolve the writer for a scalar prop, or throw the honest degrade.
+ *
+ * `clipContent` is NOT in this registry — it is a board-only, handle-dependent
+ * write, routed by `setScalar` through {@link setClipContent} so its container
+ * guard fires at APPLY (not pre-flight).
+ */
 const scalarSetter = (prop: string): ScalarSetter => {
   const setter = SCALAR_SETTERS[prop];
   if (!setter) {
-    // blendMode (casing map), clipContent (rename), characters (async setter) —
-    // no faithful converter yet, so degrade honestly instead of writing garbage.
+    // characters (async setter) — no faithful converter yet, so degrade honestly
+    // instead of writing garbage.
     throw new Unavailable('node.' + prop, 'penpot', `scalar "${prop}" has no faithful penpot mapping yet`);
   }
   return setter;
+};
+
+/**
+ * Board-only `clipContent` write. `clipContent` lives on penpot's `Board` (its
+ * frame primitive), so `handle.type === 'board'` narrows the `Shape` union to
+ * `Board` (no cast) AND rejects a non-board target with a typed {@link Unavailable}
+ * — mirroring the `setLayoutGrids` board guard. Native Penpot silently ignores the
+ * assignment on a non-board shape (the prop isn't there); we throw instead (never
+ * silent). Container-ness is a live-handle fact, so this fires at apply —
+ * `assertScalar('clipContent')` passes pre-flight.
+ */
+const setClipContent = (handle: Shape, value: boolean): void => {
+  if (handle.type !== 'board') {
+    throw new Unavailable('node.clipContent', 'penpot', `clipContent requires a board; got shape type "${handle.type}"`);
+  }
+  handle.clipContent = value;
 };
 
 const applyCorner = (shape: Shape, value: CornerRadius): void => {
@@ -205,6 +233,10 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
       return shape;
     },
     setScalar: (handle, prop, value) => {
+      if (prop === 'clipContent') {
+        setClipContent(handle, value as boolean);
+        return;
+      }
       scalarSetter(prop)(handle, value);
     },
     setFills: (handle, paints) => {
@@ -251,6 +283,9 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
 
     assertNodeKind: assertKnownNodeKind,
     assertScalar: (prop) => {
+      // `clipContent` is board-only; whether the TARGET is a board is a live-handle
+      // fact, so the guard fires at apply (see setClipContent), not here.
+      if (prop === 'clipContent') return;
       scalarSetter(prop); // resolve-or-throw, discard the writer
     },
     assertFills: (paints) => {

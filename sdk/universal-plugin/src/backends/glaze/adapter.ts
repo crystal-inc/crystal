@@ -43,15 +43,20 @@ const assertKnownNodeKind = (_kind: NodeKind): void => {
 
 type ScalarValue = number | string | boolean;
 
+/** The glaze ECS components a scalar can route into. */
+type ScalarComponent = 'transform' | 'appearance' | 'children';
+
 /**
  * Mappable scalar prop → the glaze COMPONENT + key it writes. The Record's keys
  * are the SOLE source of truth for "which scalars have a faithful glaze
- * COMPONENT mapping": positional/size in `transform`, display flags in
- * `appearance`. (`name` is NOT here — it's a node-LEVEL field, not a component;
- * see {@link applyScalar}.) `scalarRoute` resolves a component route or throws so
- * the validate pass and the apply pass share the exact same allowlist and error.
+ * COMPONENT mapping": positional/size in `transform`, display flags + blend mode
+ * in `appearance`, clip toggle in `children`. (`name` is NOT here — it's a
+ * node-LEVEL field, not a component; see {@link applyScalar}.) `blendMode` is an
+ * identity string (the neutral 16 ⊆ glaze's `AppearanceComponent.blendMode` set,
+ * so no converter). `scalarRoute` resolves a component route or throws so the
+ * validate pass and the apply pass share the exact same allowlist and error.
  */
-const SCALAR_ROUTING: Record<string, { component: 'transform' | 'appearance'; key: string }> = {
+const SCALAR_ROUTING: Record<string, { component: ScalarComponent; key: string }> = {
   x: { component: 'transform', key: 'x' },
   y: { component: 'transform', key: 'y' },
   width: { component: 'transform', key: 'width' },
@@ -60,14 +65,16 @@ const SCALAR_ROUTING: Record<string, { component: 'transform' | 'appearance'; ke
   opacity: { component: 'appearance', key: 'opacity' },
   visible: { component: 'appearance', key: 'visible' },
   locked: { component: 'appearance', key: 'locked' },
+  blendMode: { component: 'appearance', key: 'blendMode' },
+  clipContent: { component: 'children', key: 'clipContent' },
 };
 
 /**
  * Resolve a component-backed scalar's glaze route, or throw the honest degrade
- * for a genuinely-unmapped scalar (blendMode / clipContent / characters). `name`
- * never reaches here — it's intercepted as a node-level field first.
+ * for a genuinely-unmapped scalar (`characters`). `name` never reaches here — it's
+ * intercepted as a node-level field first.
  */
-const scalarRoute = (prop: string): { component: 'transform' | 'appearance'; key: string } => {
+const scalarRoute = (prop: string): { component: ScalarComponent; key: string } => {
   const route = SCALAR_ROUTING[prop];
   if (route) return route;
   throw new Unavailable('node.' + prop, 'glaze', `scalar "${prop}" has no faithful glaze mapping yet`);
@@ -81,7 +88,14 @@ const applyScalar = (handle: GlazeHandle, prop: string, value: ScalarValue): voi
     handle.name = String(value);
     return;
   }
-  const route = scalarRoute(prop); // reject genuinely-unmapped scalars (blendMode / clipContent / …)
+  // `clipContent` writes the `children` component, which only a container (frame)
+  // carries. Native glaze would drop a `children` update on a childless node; we
+  // throw a typed Unavailable instead (never silent). Container-ness is a
+  // live-handle fact, so this fires at apply — `assertScalar` passes pre-flight.
+  if (prop === 'clipContent' && handle.nodeKind !== 'frame') {
+    throw new Unavailable('node.clipContent', 'glaze', `clipContent requires a container (frame); got "${handle.nodeKind}"`);
+  }
+  const route = scalarRoute(prop); // reject genuinely-unmapped scalars (characters)
   const bucket = (handle.components[route.component] ??= {});
   bucket[route.key] = value;
 };

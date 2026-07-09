@@ -7,7 +7,7 @@ import type { LayoutGrid as NeutralLayoutGrid } from '../../layoutGrid';
 import { Unavailable } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
 import { figmaConverter } from '../../convert/figma';
-import { neutralConstraintToFigma, neutralLayoutGridsToFigma } from '../../convert/figma';
+import { neutralBlendModeToFigma, neutralConstraintToFigma, neutralLayoutGridsToFigma } from '../../convert/figma';
 import type { HostAdapter } from '../HostAdapter';
 
 /**
@@ -25,6 +25,8 @@ interface WritableNode {
   opacity: number;
   visible: boolean;
   locked: boolean;
+  /** `MinimalBlendMixin.blendMode` — present on every scene node. */
+  blendMode: BlendMode;
   readonly width: number;
   readonly height: number;
   resize(width: number, height: number): void;
@@ -126,17 +128,46 @@ const SCALAR_SETTERS: Record<string, ScalarSetter> = {
   locked: (n, v) => {
     n.locked = v as boolean;
   },
+  // `MinimalBlendMixin.blendMode` is on every scene node — the neutral 16 lowercase
+  // CSS modes are a strict subset of Figma's UPPERCASE set, so the casing map is
+  // lossless (see `neutralBlendModeToFigma`).
+  blendMode: (n, v) => {
+    n.blendMode = neutralBlendModeToFigma(v as string);
+  },
 };
 
-/** Resolve the writer for a scalar prop, or throw the honest degrade. */
+/**
+ * Resolve the writer for a scalar prop, or throw the honest degrade.
+ *
+ * `clipContent` is NOT in this registry — it is a frame-only, handle-dependent
+ * write (Figma spells it `clipsContent`), routed by `setScalar` through
+ * {@link setClipsContent} so its container guard fires at APPLY (not pre-flight).
+ */
 const scalarSetter = (prop: string): ScalarSetter => {
   const setter = SCALAR_SETTERS[prop];
   if (!setter) {
-    // blendMode (casing map), clipContent (rename), characters (async setter) —
-    // no faithful converter yet, so degrade honestly instead of writing garbage.
+    // characters (async setter) — no faithful converter yet, so degrade honestly
+    // instead of writing garbage.
     throw new Unavailable('node.' + prop, 'figma', `scalar "${prop}" has no faithful figma mapping yet`);
   }
   return setter;
+};
+
+/**
+ * Frame-only `clipsContent` write. `clipsContent` lives on `BaseFrameMixin`, so
+ * only a frame (or another container) carries it — the `'clipsContent' in handle`
+ * check narrows the `SceneNode` union to those members (no cast) AND rejects a
+ * non-container target with a typed {@link Unavailable}. Native Figma would
+ * silently no-op the assignment on a rect/ellipse; we throw instead (never silent).
+ * The container-ness is a live-handle fact, so this can only be decided at apply —
+ * `assertScalar('clipContent')` passes pre-flight, mirroring the layout-grids /
+ * component-property handle-dependent guards.
+ */
+const setClipsContent = (handle: SceneNode, value: boolean): void => {
+  if (!('clipsContent' in handle)) {
+    throw new Unavailable('node.clipContent', 'figma', `clipsContent requires a frame; got "${handle.type}"`);
+  }
+  handle.clipsContent = value;
 };
 
 const applyCorner = (node: WritableNode, value: CornerRadius): void => {
@@ -243,6 +274,10 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       return node;
     },
     setScalar: (handle, prop, value) => {
+      if (prop === 'clipContent') {
+        setClipsContent(handle, value as boolean);
+        return;
+      }
       scalarSetter(prop)(writable(handle), value);
     },
     setFills: (handle, paints) => {
@@ -291,6 +326,9 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
 
     assertNodeKind: assertKnownNodeKind,
     assertScalar: (prop) => {
+      // `clipContent` is frame-only; whether the TARGET is a frame is a live-handle
+      // fact, so the guard fires at apply (see setClipsContent), not here.
+      if (prop === 'clipContent') return;
       scalarSetter(prop); // resolve-or-throw, discard the writer
     },
     assertFills: (paints) => {
