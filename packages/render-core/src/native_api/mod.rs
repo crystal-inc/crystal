@@ -425,10 +425,16 @@ fn run_thread(
             Some(Msg::Shutdown) => break,
             Some(msg) => {
                 // A read-back must reflect the latest scene: render-until-Full
-                // FIRST when dirty, then answer off the fresh content.
+                // FIRST when dirty, then answer off the fresh content. Clear
+                // `dirty` ONLY if Full was actually reached — if `begin_frame`
+                // bailed every iteration (on-screen no-drawable), the scene is
+                // still unrendered and must stay armed for the next turn.
                 if msg.is_readback() && dirty {
-                    render_until_full(&mut *target, &mut ctx, &mut state, budget_ms, &clock);
-                    dirty = false;
+                    let reached_full =
+                        render_until_full(&mut *target, &mut ctx, &mut state, budget_ms, &clock);
+                    if reached_full {
+                        dirty = false;
+                    }
                 }
                 if handle(msg, &mut state, &mut resize) {
                     dirty = true;
@@ -462,21 +468,26 @@ fn run_thread(
 /// Drain the timesliced schedule to a `Full` frame (used before answering a
 /// read-back). Bounded by the target's ability to present — a skipped frame
 /// (no drawable) stops the loop so the read-back answers off current content.
+///
+/// Returns `true` iff a `Full` frame was actually reached. A `false` return
+/// means `begin_frame` bailed (no drawable) before any `Full` frame, so the
+/// caller must KEEP the scene marked dirty — clearing it would strand the
+/// pending scene change until the next unrelated message.
 fn render_until_full(
     target: &mut dyn FrameTarget,
     ctx: &mut DirectContext,
     state: &mut RenderState,
     budget_ms: f64,
     clock: &InstantClock,
-) {
+) -> bool {
     loop {
         if !target.begin_frame(ctx, state) {
-            break;
+            return false;
         }
         let ft = state.render(budget_ms, clock);
         target.end_frame(ctx);
         if ft == crate::render::FrameType::Full {
-            break;
+            return true;
         }
     }
 }
@@ -663,5 +674,77 @@ fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
         }
         // The loop intercepts Shutdown; it never reaches the handler.
         Msg::Shutdown => false,
+    }
+}
+
+#[cfg(all(test, feature = "metal"))]
+mod tests {
+    use super::*;
+    use crate::platform::metal;
+    use crate::render::{RenderState, Viewport};
+
+    /// A `FrameTarget` whose `begin_frame` fails `fail` times (mimicking an
+    /// on-screen target with no drawable this instant) then presents normally.
+    struct FlakyTarget {
+        fail: u32,
+    }
+
+    impl FrameTarget for FlakyTarget {
+        fn begin_frame(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
+            if self.fail > 0 {
+                self.fail -= 1;
+                return false;
+            }
+            true
+        }
+
+        fn end_frame(&mut self, ctx: &mut DirectContext) {
+            ctx.flush_and_submit();
+        }
+    }
+
+    fn viewport(w: f32, h: f32) -> Viewport {
+        Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: w,
+            surface_h: h,
+            ..Viewport::default()
+        }
+    }
+
+    /// RC-I2: `render_until_full` must report whether a `Full` frame was actually
+    /// reached, so the read-back loop only clears `dirty` when the scene truly
+    /// rendered. A `begin_frame` bail (no drawable) returns `false` → `dirty`
+    /// stays armed and the pending scene change is not stranded.
+    #[test]
+    fn render_until_full_reports_whether_full_was_reached() {
+        const SIZE: i32 = 64;
+        let Some((ctx, screen)) = metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!(
+                "render_until_full_reports_whether_full_was_reached: no Metal device; skipping"
+            );
+            return;
+        };
+        let mut ctx = ctx;
+        let mut state = RenderState::new(ctx.clone(), screen, viewport(SIZE as f32, SIZE as f32));
+        // A real scene so a Full frame is meaningful (not a trivially-empty pass).
+        assert!(state.apply_deltas(&crate::testing::tiny_scene_delta_v2().0) >= 0);
+        let clock = InstantClock::new();
+
+        // begin_frame bails on the first call → no Full frame reached → false,
+        // and the scene is still unrendered (must stay dirty).
+        let mut bailing = FlakyTarget { fail: 1 };
+        assert!(
+            !render_until_full(&mut bailing, &mut ctx, &mut state, 16.0, &clock),
+            "a no-drawable bail must report Full NOT reached",
+        );
+
+        // A presenting target drains the schedule to Full → true.
+        let mut presenting = FlakyTarget { fail: 0 };
+        assert!(
+            render_until_full(&mut presenting, &mut ctx, &mut state, 16.0, &clock),
+            "a presenting target drains to Full",
+        );
     }
 }
