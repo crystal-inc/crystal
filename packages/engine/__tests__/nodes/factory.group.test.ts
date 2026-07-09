@@ -45,19 +45,33 @@ describe('group parenting config', () => {
     expect(p.acceptsChildren).toBe(true);
     expect(p.unwrappable).toBe(true);
     expect(p.constrainsChildren).toBe(false);
+    expect(p.boxless).toBe(true);
     expect(p.autoFitsToChildren).toBe(true);
   });
 
   it('leaves the generic defaults unchanged for frame', () => {
     const frame = getParentingConfigByType('frame');
     expect(frame.constrainsChildren).toBe(true);
+    expect(frame.boxless).toBe(false);
     expect(frame.autoFitsToChildren).toBe(false);
   });
 
   it('leaves the generic defaults unchanged for section', () => {
     const section = getParentingConfigByType('section');
     expect(section.constrainsChildren).toBe(true);
+    expect(section.boxless).toBe(false);
     expect(section.autoFitsToChildren).toBe(false);
+  });
+
+  it('boxless and autoFitsToChildren are independent axes (decoupled flags)', () => {
+    // frame: box (boxless:false) + fixed bounds (autoFits:false)
+    const frame = getParentingConfigByType('frame');
+    expect(frame.boxless).toBe(false);
+    expect(frame.autoFitsToChildren).toBe(false);
+    // group: no box (boxless:true) + auto-fitting bounds (autoFits:true)
+    const group = getParentingConfigByType('group');
+    expect(group.boxless).toBe(true);
+    expect(group.autoFitsToChildren).toBe(true);
   });
 });
 

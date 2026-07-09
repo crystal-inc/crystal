@@ -27,6 +27,16 @@ export interface ParentingConfig {
    *  Read by the renderer fan-out's ConstraintsSystem + TransformInteraction;
    *  the engine only owns the field + default. Default: true. */
   constrainsChildren: boolean;
+  /** This container has NO paintable box: no fills, strokes, clip, or corner
+   *  radius. It may still carry effects / opacity / blend (whole-subtree
+   *  treatments). Group: true. Frame / section: false — they own a box the
+   *  designer paints. Read via `getParentingConfig(node).boxless` by consumers
+   *  (e.g. the .fig importer) that must decide whether to attach box paint.
+   *  Distinct from `autoFitsToChildren`: box-less ("no paint box") and
+   *  auto-fitting ("bounds hug children") are INDEPENDENT axes — a future
+   *  container could auto-fit AND own a paintable box, or vice versa. Don't
+   *  collapse them. Default: false. */
+  boxless: boolean;
   /** Does this container continuously refit its own bounds to the union of its
    *  children (`true`) or keep an author-set box (`false`)? Group: true (a
    *  group has no independent box — it always hugs its content). Also true for
