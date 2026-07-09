@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 
-import { isMacWindowChrome } from '@/shared/utils/platform';
+import { isMacDesktopApp } from '@/shared/utils/platform';
 
 /**
  * Invisible macOS-only strip pinned to the top of the viewport that lets the
@@ -18,7 +18,7 @@ import { isMacWindowChrome } from '@/shared/utils/platform';
  * out with `style={{ WebkitAppRegion: 'no-drag' }}`.
  */
 export function WindowDragRegion() {
-  if (!isMacWindowChrome()) return null;
+  if (!isMacDesktopApp()) return null;
   return (
     <div
       aria-hidden

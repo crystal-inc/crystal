@@ -29,9 +29,13 @@ export interface CanvasStateProvider {
   getActiveTool(): { activeTool: string; activeSubTool: string };
   getTheme(): {
     theme: 'light' | 'dark';
+    /** Dot-grid color, 0xRRGGBB (the background pass is opaque). */
     dotColor: number;
+    /** Canvas background fill, 0xRRGGBB. */
     background: number;
+    /** Primary accent, 0xRRGGBBAA straight — the chrome-wire format (carries alpha). */
     primaryColor: number;
+    /** Selection accent, 0xRRGGBBAA straight — the chrome-wire format (carries alpha). */
     selectionColor: number;
     backgroundPattern: 'dots' | 'plain';
     canvasColor: string;
