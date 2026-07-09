@@ -67,8 +67,6 @@ pub fn install_canvas_layer(
 /// The content view's `CALayer` uses a bottom-left origin (the NSView is not
 /// flipped), so the y coordinate is flipped against the superlayer height:
 /// `y_layer = parent_h - y_css - h`. Call on the MAIN thread only.
-// Wired by `set_canvas_rect` in Task 3 (the command surface); unused until then.
-#[allow(dead_code)]
 pub fn set_layer_frame(layer: &CAMetalLayer, x: f64, y: f64, w: f64, h: f64, parent_h: f64) {
     let y_layer = parent_h - y - h;
     layer.setFrame(CGRect::new(CGPoint::new(x, y_layer), CGSize::new(w, h)));

@@ -7,6 +7,7 @@
 //! WASM for the SCENE — but the Metal layer already paints render-core's
 //! background (canvas colour + dot grid) behind the transparent canvas hole.
 
+mod commands;
 mod host;
 #[cfg(target_os = "macos")]
 mod layer;
@@ -29,13 +30,13 @@ const DEFAULT_DOT_COLOR: u32 = 0x00D3_D3D3;
 const DEFAULT_BG_PATTERN: u32 = 0;
 
 /// Shared app state: the render host + the main-thread layer handle.
-struct AppState {
+pub(crate) struct AppState {
     /// The render-core host. Kept alive here so its render thread outlives setup;
-    /// Task 3's commands forward into it.
-    host: Mutex<Option<RenderHost>>,
+    /// the command surface (`commands.rs`) forwards into it.
+    pub(crate) host: Mutex<Option<RenderHost>>,
     /// Main-thread-only layer handle for `set_layer_frame` updates (used by
-    /// `set_canvas_rect` in Task 3). Held so the injected layer outlives setup.
-    main_layer: Mutex<Option<SendLayer>>,
+    /// `set_canvas_rect`). Held so the injected layer outlives setup.
+    pub(crate) main_layer: Mutex<Option<SendLayer>>,
 }
 
 /// Desktop / mobile entry point invoked by `main.rs`.
@@ -113,6 +114,27 @@ pub fn run() {
             }
             Ok(())
         })
+        .invoke_handler(tauri::generate_handler![
+            commands::apply_deltas,
+            commands::set_chrome,
+            commands::set_viewport,
+            commands::resize_surface,
+            commands::set_background,
+            commands::set_modifier,
+            commands::set_modifier_box,
+            commands::set_modifier_corner,
+            commands::clean_modifiers,
+            commands::set_debug_tiles,
+            commands::set_phantom_check,
+            commands::register_font,
+            commands::register_asset,
+            commands::register_asset_rgba,
+            commands::text_extents,
+            commands::text_layout_snapshot,
+            commands::read_frame_metrics,
+            commands::sample_pixels,
+            commands::set_canvas_rect,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
