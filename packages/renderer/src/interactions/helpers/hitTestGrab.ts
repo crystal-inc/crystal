@@ -14,6 +14,13 @@ function inflate(b: Bounds, pad: number): Bounds {
   return { x: b.x - pad, y: b.y - pad, width: b.width + pad * 2, height: b.height + pad * 2 };
 }
 
+/** Distance from a point to an axis-aligned box; 0 when the point is inside it. */
+function distanceToBounds(p: Point, b: Bounds): number {
+  const dx = Math.max(b.x - p.x, 0, p.x - (b.x + b.width));
+  const dy = Math.max(b.y - p.y, 0, p.y - (b.y + b.height));
+  return Math.hypot(dx, dy);
+}
+
 /**
  * The BODY grab resolver — the counterpart to a container's `hitTestLabel`.
  *
@@ -25,6 +32,16 @@ function inflate(b: Bounds, pad: number): Bounds {
  * strokes and small shapes easy to hit. The spatial-index candidate pre-filter
  * is widened by the same padding so a near-miss node still surfaces as a
  * candidate.
+ *
+ * NEAREST WINS. When two elements sit close together their padding haloes
+ * overlap; a plain padded hit-test would return whichever is topmost in z-order,
+ * so a pointer in the gap could grab the FARTHER element. Instead we measure the
+ * pointer's distance to each candidate's REAL bounds and inflate every box by
+ * only that nearest distance (capped at the pad). At that inflation ONLY the
+ * closest element(s) contain the point, so `hitTest` — with its own z-order /
+ * inert / slice rules intact — returns the NEAREST grabbable node. A pointer
+ * INSIDE any element gives distance 0, so interior hits behave exactly like a
+ * plain hit-test.
  *
  * Returns the raw deepest-visible hit id (callers apply their own drill via
  * `findClickTarget`), or `null` when nothing is within reach.
@@ -49,12 +66,50 @@ export function hitTestGrab(
       height: pad * 2,
     }),
   );
-  return hitTest(
+
+  // Cache each candidate's REAL visual bounds — used both to measure the nearest
+  // distance AND as the base the hit-test inflates, so the two can never diverge.
+  const boundsById = new Map<string, Bounds>();
+  const boundsOf = (id: string): Bounds => {
+    let b = boundsById.get(id);
+    if (b === undefined) {
+      b = getNodeVisualBounds(graph, id);
+      boundsById.set(id, b);
+    }
+    return b;
+  };
+
+  // The nearest candidate's distance drives the inflation, so the closest element
+  // wins the overlap. Inside an element → 0 → an un-padded (exact) hit-test.
+  let nearest = Infinity;
+  for (const id of candidateIds) {
+    const d = distanceToBounds(worldPoint, boundsOf(id));
+    if (d < nearest) nearest = d;
+  }
+  const reach = Math.min(nearest, pad);
+
+  const hit = hitTest(
     graph,
     worldPoint,
-    (id) => inflate(getNodeVisualBounds(graph, id), pad),
+    (id) => inflate(boundsOf(id), reach),
     sliceTolerance,
     selectedIds,
     candidateIds,
   );
+  if (hit !== null) return hit;
+
+  // The nearest box's node wasn't grabbable (e.g. an inert container lies between
+  // the pointer and a real element). Fall back to the full-padding lenient pass
+  // so a near-miss still grabs SOMETHING within reach — the pre-nearest behaviour.
+  if (reach < pad) {
+    return hitTest(
+      graph,
+      worldPoint,
+      (id) => inflate(boundsOf(id), pad),
+      sliceTolerance,
+      selectedIds,
+      candidateIds,
+    );
+  }
+  return null;
 }
