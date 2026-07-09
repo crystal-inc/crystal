@@ -436,22 +436,21 @@ pub fn set_canvas_rect(
     let _ = dpr;
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        #[cfg(target_os = "macos")]
+        // Both Apple targets update the injected layer's frame; `set_layer_frame`
+        // owns the per-OS y handling (macOS bottom-left flip against `viewport_h`
+        // = window.innerHeight vs iOS top-left straight-through). On macOS the
+        // content view is TALLER by the title-bar band and the webview's bottom
+        // edge — not its top — is flush with it, so the flip anchors to
+        // `viewport_h` rather than the superlayer height.
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         {
             let state = handle.state::<AppState>();
             let guard = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(layer) = guard.as_ref() {
-                // The content view's `CALayer` is bottom-left origin; the FLIP is
-                // done inside `set_layer_frame`. It must anchor to the WEBVIEW's
-                // height (`viewport_h` = window.innerHeight, sent by the TS side):
-                // the content view is TALLER by the macOS title-bar band, and the
-                // webview's bottom edge — not its top — is flush with the content
-                // view's bottom, so flipping against the superlayer height floats
-                // the layer up by the title-bar height (visible bottom gap).
                 crate::layer::set_layer_frame(&layer.0, x, y, w, h, viewport_h);
             }
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         {
             let _ = (&handle, x, y, w, h, viewport_h);
         }

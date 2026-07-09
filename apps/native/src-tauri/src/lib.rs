@@ -10,7 +10,7 @@
 
 mod commands;
 mod host;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod layer;
 
 use std::sync::{Arc, Mutex};
@@ -52,7 +52,7 @@ pub fn run() {
             main_layer: Mutex::new(None),
         })
         .setup(|app| {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             {
                 let window = app.get_webview_window("main").expect("main window");
                 let scale = window.scale_factor().unwrap_or(2.0);
