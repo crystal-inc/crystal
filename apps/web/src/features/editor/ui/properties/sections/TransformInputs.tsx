@@ -215,6 +215,8 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
               />
             </Properties.Grid>
           </Properties.Field>
+          {/* Revealed by the toggle beside X / Y — sits directly under them. */}
+          {constraintsOpen && <ConstraintsSection ids={ids} />}
           <Properties.Field>
             <Properties.Grid>
               <PropertyInput
@@ -241,8 +243,6 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
           </Properties.Field>
         </Properties.Stack>
       </Properties.Section>
-      {/* Revealed by the toggle beside X / Y — sits directly under Position. */}
-      {constraintsOpen && <ConstraintsSection ids={ids} />}
       <Properties.Section label='Layout'>
         <Properties.Stack>
           {supportsAutoLayout && (

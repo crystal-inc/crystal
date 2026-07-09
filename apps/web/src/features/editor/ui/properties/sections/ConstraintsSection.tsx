@@ -63,8 +63,12 @@ export function ConstraintsSection({ ids }: { ids: readonly string[] }) {
   const edgeCls = (active: boolean) =>
     `absolute transition-colors ${active ? 'bg-primary' : 'bg-[var(--panel-separator)] hover:bg-foreground-muted'}`;
 
+  // Rendered inline (revealed by the Position toggle) directly under X / Y — a
+  // light labelled block, NOT a bordered sub-section, so it reads as part of
+  // Position rather than a nested section.
   return (
-    <Properties.Section label='Constraints' labelSize='label'>
+    <div>
+      <div className='mb-1.5 text-label font-medium text-foreground-secondary'>Constraints</div>
       <div className='flex items-center gap-2'>
         {/* Pin widget — 3×3: 4 edge bars + a center dot. */}
         <div
@@ -136,7 +140,7 @@ export function ConstraintsSection({ ids }: { ids: readonly string[] }) {
           />
         </Properties.Stack>
       </div>
-    </Properties.Section>
+    </div>
   );
 }
 
