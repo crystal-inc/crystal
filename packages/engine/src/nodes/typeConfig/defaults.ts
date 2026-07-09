@@ -15,6 +15,7 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
     autoFitPadding: 0,
     absorbsSiblingsOnPlace: false,
     unwrappable: false,
+    removeWhenEmpty: false,
     hoverBehavior: 'body',
   },
   geometry: {

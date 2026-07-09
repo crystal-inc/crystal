@@ -49,6 +49,12 @@ describe('group parenting config', () => {
     expect(p.autoFitsToChildren).toBe(true);
   });
 
+  it('cannot exist empty (removeWhenEmpty), unlike frame / section', () => {
+    expect(getParentingConfigByType('group').removeWhenEmpty).toBe(true);
+    expect(getParentingConfigByType('frame').removeWhenEmpty).toBe(false);
+    expect(getParentingConfigByType('section').removeWhenEmpty).toBe(false);
+  });
+
   it('leaves the generic defaults unchanged for frame', () => {
     const frame = getParentingConfigByType('frame');
     expect(frame.constrainsChildren).toBe(true);

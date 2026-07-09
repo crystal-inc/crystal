@@ -68,6 +68,12 @@ export interface ParentingConfig {
    *  for frames and sections. Can be flipped on for any container type
    *  whose UX should support this gesture. */
   unwrappable: boolean;
+  /** This container cannot exist without children — when its last child is
+   *  removed or reparented out, the container itself is removed (cascading to
+   *  its own parent). Group: true. Frame / section: false — they may be empty.
+   *  Read via `getParentingConfig(node).removeWhenEmpty`; the cascade itself
+   *  is the `pruneEmptyAncestors` operation. Default: false. */
+  removeWhenEmpty: boolean;
   /** Where hover highlight applies on this type.
    *  - 'body': cursor anywhere over the node triggers hover (leaves, instances).
    *  - 'label-only': only the name label triggers hover; body is "see-through" for
