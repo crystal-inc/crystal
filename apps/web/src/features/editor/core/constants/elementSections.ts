@@ -53,11 +53,17 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'appearance' },
     { type: 'export' },
   ],
-  // Group is a box-less container: no fill / stroke / corner radius (it has none
-  // in its component bag), but it carries opacity/blend (appearance) + effects.
+  // Group is box-less: it owns no paint box of its own (no corner radius). But
+  // it is transparent for paint — a Fill / Stroke edit made against a selected
+  // group is forwarded down to its paintable children (see
+  // `resolvePaintTargetIds`), so both sections are offered here. Opacity/blend
+  // (appearance) + effects stay REAL group properties (the group flattens for
+  // those).
   group: [
     { type: 'transform' },
     { type: 'constraints' },
+    { type: 'fill' },
+    { type: 'stroke' },
     { type: 'effects' },
     { type: 'appearance' },
     { type: 'export' },
