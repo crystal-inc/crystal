@@ -35,6 +35,7 @@ export {
   type FrameMetricsSink,
   type FrameMetricsSample,
 } from './render-core/RenderCoreCanvasEngine';
+export type { RenderCoreHost } from './render-core/RenderCoreHost';
 export {
   parseFrameMetrics,
   FRAME_METRICS_BYTES,
