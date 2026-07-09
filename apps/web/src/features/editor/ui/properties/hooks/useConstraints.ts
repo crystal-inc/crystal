@@ -4,6 +4,7 @@ import { getNodeConstraints, hasAutoLayout } from '@repo/engine/layout';
 import { useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { setConstraints } from '@/features/editor/core/operations/setConstraints';
+import { reportOpFailure } from '@/features/editor/core/operations/reportOpFailure';
 import type { WithMixed } from '@/features/editor/core/utils/mixed';
 
 /**
@@ -51,10 +52,10 @@ export function useConstraints(ids: readonly string[]) {
     horizontal,
     vertical,
     setHorizontal: (v: ConstraintValue) => {
-      void setConstraints({ nodeIds: ids, patch: { horizontal: v } });
+      reportOpFailure(setConstraints({ nodeIds: ids, patch: { horizontal: v } }), 'Update constraints');
     },
     setVertical: (v: ConstraintValue) => {
-      void setConstraints({ nodeIds: ids, patch: { vertical: v } });
+      reportOpFailure(setConstraints({ nodeIds: ids, patch: { vertical: v } }), 'Update constraints');
     },
   };
 }

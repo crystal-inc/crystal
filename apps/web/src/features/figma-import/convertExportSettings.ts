@@ -1,5 +1,6 @@
 import type { FigmaExportSettings, FigmaNodeChange } from './parseFigFile';
 import type { ExportSetting } from '@repo/engine/nodes';
+import type { PushWarning } from './importWarnings';
 
 /**
  * Map a Figma `imageType` enum to the engine's export format. Accepts the
@@ -20,36 +21,51 @@ function mapFormat(raw: string | undefined): ExportSetting['format'] | null {
  * Derive the export scale from a Figma export constraint. Only a SCALE
  * constraint maps cleanly to the engine's `scale` field; WIDTH / HEIGHT
  * constraints have no scalar equivalent in our superset, so they normalize to
- * 1× (a documented lossy conversion — the pixel target is dropped). Absent
- * constraint → Figma's default of 1×.
+ * 1× (a lossy conversion — the pixel target is dropped, reported via `push`).
+ * Absent constraint → Figma's default of 1×. `normalizedFrom` names the dropped
+ * constraint type when a normalization happened, else `undefined`.
  */
-function mapScale(constraint: FigmaExportSettings['constraint']): number {
-  if (!constraint) return 1;
+function mapScale(
+  constraint: FigmaExportSettings['constraint'],
+): { scale: number; normalizedFrom?: string } {
+  if (!constraint) return { scale: 1 };
   const type = (constraint.type ?? 'CONTENT_SCALE').toUpperCase();
-  if (type.includes('SCALE')) return constraint.value ?? 1;
+  if (type.includes('SCALE')) return { scale: constraint.value ?? 1 };
   // WIDTH / HEIGHT — no scalar equivalent; fall back to 1×.
-  return 1;
+  return { scale: 1, normalizedFrom: type };
 }
 
 /**
  * Convert a Figma node's `exportSettings` array into the engine's neutral
- * `ExportSetting[]`. Entries with an unrepresentable format are skipped.
- * Returns `[]` when the node carries no export settings.
+ * `ExportSetting[]`. Returns `[]` when the node carries no export settings.
+ *
+ * Never-silent (routes through the lossy-report `push`):
+ *  - an unrepresentable `imageType` (e.g. WEBP) → the entry is dropped + warned.
+ *  - a WIDTH / HEIGHT export constraint → normalized to 1× (the pixel target is
+ *    dropped) + warned; only SCALE targets map to the engine's scalar `scale`.
  */
-export function convertExportSettings(nc: FigmaNodeChange): ExportSetting[] {
+export function convertExportSettings(nc: FigmaNodeChange, push?: PushWarning): ExportSetting[] {
   const raw = nc.exportSettings;
   if (!raw || raw.length === 0) return [];
 
   const result: ExportSetting[] = [];
   for (const e of raw) {
     const format = mapFormat(e.imageType);
-    if (!format) continue;
+    if (!format) {
+      push?.('Export', `An unsupported "${e.imageType ?? 'unknown'}" export format was dropped`);
+      continue;
+    }
 
-    const setting: ExportSetting = {
-      format,
-      scale: mapScale(e.constraint),
-      suffix: e.suffix ?? '',
-    };
+    const { scale, normalizedFrom } = mapScale(e.constraint);
+    if (normalizedFrom) {
+      const dimension = normalizedFrom.includes('WIDTH') ? 'width' : 'height';
+      push?.(
+        'Export',
+        `A fixed-${dimension} export target was normalized to 1× (only scale export targets are supported)`,
+      );
+    }
+
+    const setting: ExportSetting = { format, scale, suffix: e.suffix ?? '' };
     if (e.contentsOnly != null) setting.contentsOnly = e.contentsOnly;
     result.push(setting);
   }

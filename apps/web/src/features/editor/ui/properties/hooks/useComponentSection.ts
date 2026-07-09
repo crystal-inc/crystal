@@ -15,6 +15,7 @@ import { detachInstance } from '@/features/editor/core/operations/component-node
 import { setInstanceProperty } from '@/features/editor/core/operations/component-nodes/setInstanceProperty'
 import { setComponentPropertyRef } from '@/features/editor/core/operations/component-nodes/setComponentPropertyRef'
 import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode'
+import { switchInstanceVariant } from '@/features/editor/core/operations/component-nodes/switchInstanceVariant'
 
 function graphChildren(graph: SceneGraphLike, parentId: string): BaseNode[] {
   return graph.getChildIds(parentId)
@@ -40,7 +41,7 @@ function allComponentSets(graph: SceneGraphLike): { id: string; name: string }[]
 
 /**
  * Options for an instanceSwap picker: the def's `preferredValues` componentSets
- * first (Figma parity), then every other set, each as `{ value: setId, label }`.
+ * first (the conventional order), then every other set, each as `{ value: setId, label }`.
  * Unknown ids are dropped.
  */
 function swapOptionsFor(
@@ -65,8 +66,6 @@ function swapOptionsFor(
 }
 
 export function useComponentSection(nodeId: string) {
-  const updateComponent = useSceneStore((s) => s.updateComponent)
-
   const node = useSceneNode(nodeId)
 
   // Extra signature subscription for changes that happen on OTHER nodes: the
@@ -223,7 +222,7 @@ export function useComponentSection(nodeId: string) {
       bindMainComponent: (defId: string | null) =>
         setComponentPropertyRef({ nodeId, field: 'mainComponent', defId }),
       switchVariant: (variantId: string) =>
-        updateComponent(nodeId, 'instance', { activeVariantId: variantId }),
+        switchInstanceVariant({ instanceId: nodeId, variantId }),
       detach: () => detachInstance({ instanceId: nodeId }),
       goToComponent: setNode?.id ?? null,
     }

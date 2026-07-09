@@ -242,13 +242,24 @@ export function convertImageFit(scaleMode: string | undefined): ImageFit {
 export function convertImageCropTile(
   paint: FigmaPaint,
   fit: ImageFit,
+  push?: PushWarning,
 ): { cropTransform?: ImageCropTransform; tileScale?: number } {
-  if (fit === 'crop' && paint.transform) {
-    const t = paint.transform;
-    return { cropTransform: [t.m00, t.m01, t.m02, t.m10, t.m11, t.m12] };
+  if (fit === 'crop') {
+    if (paint.transform) {
+      const t = paint.transform;
+      return { cropTransform: [t.m00, t.m01, t.m02, t.m10, t.m11, t.m12] };
+    }
+    // A CROP scale mode with no crop transform — the sub-rect is lost, so the
+    // image falls back to a plain crop-fit with no offset. Surface the drop.
+    push?.('Image', 'A cropped image had no crop transform — its crop region was dropped');
   }
-  if (fit === 'tile' && typeof paint.scale === 'number' && paint.scale > 0) {
-    return { tileScale: paint.scale };
+  if (fit === 'tile') {
+    if (typeof paint.scale === 'number' && paint.scale > 0) {
+      return { tileScale: paint.scale };
+    }
+    // A TILE scale mode with a missing / non-positive scale — the repetition
+    // can't be derived, so the tiling is dropped. Surface it.
+    push?.('Image', 'A tiled image had no positive tile scale — its tiling was dropped');
   }
   return {};
 }

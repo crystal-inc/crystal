@@ -36,5 +36,12 @@ export function openPlugin(
   opts: OpenPluginOptions = {},
 ): Promise<PluginSession> {
   const { pluginId, doc, ...sessionOpts } = opts;
-  return openPluginSession(createPluginBackend(surface, { pluginId, doc }), host, module, sessionOpts);
+  // Thread the session signal to the backend so its UI host drops bridge
+  // subscriptions on teardown (the panel aborts this signal on close/replace).
+  return openPluginSession(
+    createPluginBackend(surface, { pluginId, doc, signal: sessionOpts.signal }),
+    host,
+    module,
+    sessionOpts,
+  );
 }

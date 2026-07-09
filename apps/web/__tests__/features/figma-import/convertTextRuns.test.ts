@@ -133,7 +133,7 @@ describe('buildStyledParagraphs — fallback + never-silent', () => {
     const [para] = buildStyledParagraphs(node, push);
     expect(para?.runs).toHaveLength(1);
     expect(para?.runs[0]?.text).toBe('abcd');
-    expect(push).toHaveBeenCalledWith('mixed-text', expect.stringContaining('length'));
+    expect(push).toHaveBeenCalledWith('Mixed text', expect.stringContaining('length'));
   });
 
   it('warns once when a run carries font variations (variable-font axes) it cannot model', () => {
@@ -144,7 +144,18 @@ describe('buildStyledParagraphs — fallback + never-silent', () => {
       styleOverrideTable: [{ styleID: 1, fontVariations: [{ axis: 'wght', value: 650 }] }],
     });
     buildStyledParagraphs(node, push);
-    expect(push).toHaveBeenCalledWith('mixed-text', expect.stringContaining('font variations'));
+    expect(push).toHaveBeenCalledWith('Mixed text', expect.stringContaining('font variations'));
+  });
+
+  it('warns when a run references a style id absent from the override table', () => {
+    const push = vi.fn();
+    const node = makeNode({
+      characters: 'ab',
+      characterStyleIDs: [0, 7], // style id 7 has no entry in the table
+      styleOverrideTable: [{ styleID: 1, fontName: BOLD }],
+    });
+    buildStyledParagraphs(node, push);
+    expect(push).toHaveBeenCalledWith('Mixed text', expect.stringContaining('style id 7'));
   });
 
   it('reports a substituted font once per family across runs', () => {

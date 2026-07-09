@@ -34,8 +34,8 @@ const DASHED_PATTERN = [8, 4] as const;
  * local UI state): absent/empty = Solid, a `[0, gap]` round-cap array = Dotted,
  * any other array = Custom (its dash/gap/offset become editable). "Dashed" is a
  * one-click PRESET action, not a derived state — it seeds `[8, 4]`, which then
- * reads back as Custom so the user can tweak the exact numbers (mirrors Figma,
- * whose stroke UI is ultimately dash + gap number fields).
+ * reads back as Custom so the user can tweak the exact numbers (mirrors common
+ * design tools, whose stroke UI is ultimately dash + gap number fields).
  */
 function dashStyleOf(stroke: Stroke): DashStyle {
   const p = stroke.dashPattern;

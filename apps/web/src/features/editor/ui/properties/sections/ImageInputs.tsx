@@ -17,7 +17,7 @@ const IMAGE_FIT_OPTIONS: { value: string; label: string }[] = [
   { value: 'tile', label: 'Tile' },
 ];
 
-/** Designer-facing labels for the 7 tone adjustments (Figma-parity names). */
+/** Designer-facing labels for the 7 tone adjustments (conventional names). */
 const ADJUSTMENT_LABELS: Record<keyof ImageAdjustments, string> = {
   exposure: 'Exposure',
   contrast: 'Contrast',

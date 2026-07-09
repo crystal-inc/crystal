@@ -1,12 +1,11 @@
 import type { WorkspaceSurface, WorkspaceActions } from '@repo/workspace/surface';
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { BaseNode, NodeId as EngineNodeId } from '@repo/engine/nodes';
+import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import type {
   InsertNodeInput,
   UpdateComponentInput,
   InsertCollectionItemInput,
-  RemoveNodeInput,
   SetInstancePropertyInput,
 } from '@repo/workspace/operations';
 import { nodeId, type NodeId, type NodeKind, type NodeSnapshot, type Operation } from '@uplug/sdk';
@@ -150,7 +149,9 @@ function createGlazeSurface(
         defId: input.defId,
         value: input.value,
       } as SetInstancePropertyInput),
-    removeNode: (input) => getActions().removeNode(input as unknown as RemoveNodeInput),
+    // The GlazeSurface removeNode input `{ nodeIds: readonly string[] }` is
+    // structurally identical to `RemoveNodeInput` (engine `NodeId` = string) — no cast.
+    removeNode: (input) => getActions().removeNode(input),
 
     // SYNC reads — used only by the commit's external-ref pre-hydration; the rich
     // reads below warm the cache (they run in `loadActionReads` before commit).
@@ -186,6 +187,13 @@ export interface PluginBackendOptions {
    * stays the never-silent stub.
    */
   doc?: WorkspaceDoc;
+  /**
+   * The session's abort signal (the panel aborts it on close/replace/unmount).
+   * Threaded to the UI host so its bridge subscriptions are dropped on teardown —
+   * `session.close()` does not call `PluginUI.close()`, so this is the reliable
+   * cleanup hook that stops the shared bridge from leaking a dead session's handler.
+   */
+  signal?: AbortSignal;
 }
 
 /**
@@ -196,7 +204,7 @@ export interface PluginBackendOptions {
  */
 export function createPluginBackend(
   surface: WorkspaceSurface,
-  { pluginId, doc }: PluginBackendOptions = {},
+  { pluginId, doc, signal }: PluginBackendOptions = {},
 ): SessionBackend {
   let currentActions: WorkspaceActions | null = null;
   const requireActions = (): WorkspaceActions => {
@@ -216,7 +224,9 @@ export function createPluginBackend(
     hydrate: async (ids) => {
       const out = new Map<NodeId, NodeSnapshot>();
       for (const id of ids) {
-        const node = await surface.reads.getNode(id as unknown as EngineNodeId);
+        // The SDK's branded `NodeId` (`string & …`) is a subtype of the engine's
+        // `NodeId` (= plain string) that `reads.getNode` expects — no cast needed.
+        const node = await surface.reads.getNode(id);
         if (!node) continue;
         const s = baseNodeToScalar(node);
         // The neutral NodeSnapshot uses `kind`; the glaze scalar uses `type`.
@@ -251,8 +261,9 @@ export function createPluginBackend(
     ...stubs,
 
     // R4: the real UI host — a plugin's `figma.showUI` / `postMessage` reach the
-    // sandboxed iframe panel over the shared app-wide bridge.
-    ui: createUiHost(getPluginBridge()),
+    // sandboxed iframe panel over the shared app-wide bridge. The session signal
+    // drops this session's bridge subscriptions on teardown (no cross-run leak).
+    ui: createUiHost(getPluginBridge(), signal),
 
     // R5 side-channels. notify / viewport / fonts need no per-session identity;
     // image needs the doc's registry; clientStorage needs the pluginId to scope

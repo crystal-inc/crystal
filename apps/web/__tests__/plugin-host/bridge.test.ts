@@ -186,6 +186,37 @@ describe('createPluginBridge', () => {
 
       expect(cb).not.toHaveBeenCalled();
     });
+
+    it('onMessage returns an unsubscribe that stops a later message reaching the old handler', () => {
+      const iframe = makeIframeWindow();
+      bridge.registerIframe(iframe.win);
+      const cb = vi.fn();
+      const off = bridge.onMessage(cb);
+
+      // Delivered while subscribed.
+      hostWindow.dispatch({ n: 1 }, iframe.win);
+      expect(cb).toHaveBeenCalledTimes(1);
+
+      // After unsubscribe, a subsequent message must NOT reach the handler.
+      off();
+      hostWindow.dispatch({ n: 2 }, iframe.win);
+      expect(cb).toHaveBeenCalledTimes(1);
+    });
+
+    it('unsubscribing one handler leaves the others receiving messages', () => {
+      const iframe = makeIframeWindow();
+      bridge.registerIframe(iframe.win);
+      const stays = vi.fn();
+      const goes = vi.fn();
+      bridge.onMessage(stays);
+      const off = bridge.onMessage(goes);
+
+      off();
+      hostWindow.dispatch({ ok: true }, iframe.win);
+
+      expect(goes).not.toHaveBeenCalled();
+      expect(stays).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('dispose', () => {

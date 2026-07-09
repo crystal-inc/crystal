@@ -195,6 +195,9 @@ function applyInstanceOverrides(
   const overrides = instanceNc.symbolData?.symbolOverrides;
   if (!overrides || overrides.length === 0) return;
 
+  // Attach the instance id to any loss recorded while recoloring its overrides.
+  const pushForInstance: PushWarning = (feature, reason) => push(feature, reason, instanceId);
+
   // override guid → shape signature (via the derived entry that shares the guid space)
   const sigByGuid = new Map<string, string>();
   for (const e of instanceNc.derivedSymbolData ?? []) {
@@ -224,7 +227,7 @@ function applyInstanceOverrides(
     // override is legitimately common (a boolean-op operand isn't drawn), so it
     // stays silent, matching the pre-existing behavior.
     if (ov.fillPaints && target?.components.fills) {
-      target.components.fills = { fills: convertFills(ov.fillPaints) };
+      target.components.fills = { fills: convertFills(ov.fillPaints, pushForInstance) };
     }
 
     // Visibility — hide the matched node.
@@ -358,11 +361,12 @@ function resolveImageSrc(
   nc: NodeChange,
   blobs: FigmaBlob[],
   zipImages: Map<string, Uint8Array>,
+  push?: PushWarning,
 ): ImageComponent | null {
   const imgPaint = hasImageFill(nc.fillPaints) ?? hasImageFill(nc.backgroundPaints);
   if (!imgPaint) return null;
   const fit = convertImageFit(imgPaint.imageScaleMode);
-  const extras = convertImageCropTile(imgPaint, fit);
+  const extras = convertImageCropTile(imgPaint, fit, push);
 
   // Detect MIME type from image bytes
   function detectMime(bytes: Uint8Array): string {
@@ -549,7 +553,7 @@ function processNode(
 
   // Image
   if (nodeType === 'image') {
-    const resolved = resolveImageSrc(nc, blobs, zipImages);
+    const resolved = resolveImageSrc(nc, blobs, zipImages, pushForNode);
     if (resolved) {
       node.components.image = resolved;
     }
@@ -564,7 +568,7 @@ function processNode(
     if (geometrySource === 'stroke') {
       // strokeGeometry is an already-outlined region: paint it with the stroke
       // color as a fill, and drop the stroke so the outline isn't re-stroked.
-      node.components.fills = { fills: convertFills(nc.strokePaints) };
+      node.components.fills = { fills: convertFills(nc.strokePaints, pushForNode) };
       if (node.components.strokes) node.components.strokes = { strokes: [] };
     }
   }
@@ -580,7 +584,7 @@ function processNode(
 
   // Export settings — attach on ANY node type (a designer can mark any layer
   // for export). Data-only: never rendered; backs the future export panel.
-  const exportSettings = convertExportSettings(nc);
+  const exportSettings = convertExportSettings(nc, pushForNode);
   if (exportSettings.length > 0) {
     node.components.exportSettings = { settings: exportSettings };
   }
