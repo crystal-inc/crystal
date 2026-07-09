@@ -2,7 +2,7 @@ import type { CreateComponentInput, OperationResult } from '@repo/workspace/oper
 import type { NodeId } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { hasComponent, getComponentSystemConfig } from '@repo/engine/nodes';
+import { hasComponent, getComponentSystemConfig, DEFAULT_NODE_NAMES } from '@repo/engine/nodes';
 import { isInsideComponent, filterToTopLevel } from '@repo/engine/scene';
 import { wrapInContainer, convertNodeType } from '@repo/engine/operations';
 import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
@@ -49,18 +49,46 @@ async function _createComponent(
     // wrapping. Everything else (primitives, multi-selection) is wrapped in a frame.
     const singleContainer = topLevel.length === 1 && hasComponent(graph.getNode(topLevel[0]!)!, 'children');
 
+    // Capture the container's type BEFORE any conversion — `convertNodeType`
+    // flips the type but leaves the name untouched, so naming the set below
+    // compares the name against the ORIGINAL type's default (see the naming
+    // note below).
+    const originalContainerType = singleContainer ? graph.getNode(topLevel[0]!)!.type : 'frame';
+
     // A componentSet variant must be a FRAME — the set wrapper + instance
     // snapshot/resize assume frame bounds, and a group is box-less (auto-fit, no
     // explicit box). So a single group is converted to a frame in place FIRST
     // (convertNodeType preserves every component, incl. `children.clipContent:false`,
     // so the resulting component doesn't clip). `getNodeDefaults('group')` gives a
     // group `children.clipContent:false`; a frame keeps whatever it's converted from.
+    //
+    // The conversion is a precondition, not a best-effort: if the container's
+    // parent rejects a frame, we cannot legally build a variant from it — bail
+    // out with a typed error rather than proceeding to violate the "a variant
+    // must be a frame" invariant asserted a few lines down.
     if (singleContainer && graph.getNode(topLevel[0]!)!.type !== 'frame') {
-      convertNodeType(graph, topLevel[0]!, 'frame');
+      if (!convertNodeType(graph, topLevel[0]!, 'frame')) {
+        return {
+          ok: false,
+          error: {
+            code: 'convert-failed',
+            message: 'could not convert the container to a frame (parent rejects a frame child)',
+          },
+        };
+      }
     }
 
     const componentNodeId = singleContainer ? topLevel[0]! : wrapInContainer(graph, topLevel, 'frame')!;
-    const componentName = graph.getNode(componentNodeId)!.name;
+    const containerName = graph.getNode(componentNodeId)!.name;
+
+    // Name the set from the container ONLY when the user gave it a real name.
+    // A container still carrying its auto-generated default name ('Frame',
+    // 'Group', …) conveys no user intent, so the set gets the neutral
+    // 'Component' — never the raw container name. (Comparing against the
+    // ORIGINAL type's default matters for a converted group: it's now a frame
+    // but still named 'Group'.)
+    const componentName =
+      containerName === DEFAULT_NODE_NAMES[originalContainerType] ? 'Component' : containerName;
 
     // Wrap in a ComponentSet FIRST — the variant must NOT have its `component`
     // flag yet, otherwise the hierarchy rule "variants can only live inside a
@@ -70,7 +98,7 @@ async function _createComponent(
     applyComponentSetWrapFlags(scene, setId, componentNodeId);
 
     scene.updateNode(componentNodeId, { name: 'Default' });
-    scene.updateNode(setId, { name: componentName !== 'frame' ? componentName : 'Component' });
+    scene.updateNode(setId, { name: componentName });
 
     const variantIds = [...graph.getChildIds(setId)] as NodeId[];
     return { ok: true, data: { setId: setId as NodeId, variantIds } };
