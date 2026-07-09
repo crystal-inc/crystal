@@ -33,6 +33,7 @@ import { createStateProvider } from '@/features/editor/core/engine/stateProvider
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { resolveCanvasBackend, type CanvasBackend } from '@/features/editor/core/engine/engineFlip';
 import { createTauriRenderCoreHost } from '@/features/editor/core/engine/hosts/tauriRenderCoreHost';
+import { wireCanvasRect } from '@/features/editor/core/engine/hosts/wireCanvasRect';
 import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/spike/loadRenderCore';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
@@ -86,6 +87,9 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     // The native (Tauri IPC) render-core host — torn down on unmount / fallback.
     // Null on the WASM + PixiJS paths.
     let nativeHost: ReturnType<typeof createTauriRenderCoreHost> | null = null;
+    // Disconnects the native canvas-rect ResizeObserver (set_canvas_rect wiring).
+    // Null on the WASM + PixiJS paths.
+    let nativeCanvasRectDispose: (() => void) | null = null;
     // The canvas render-core uses (the WASM path owns a WebGL surface on it; the
     // native path uses it only for input sizing / geometry — no GL). Removed on
     // unmount / fallback. Null on the PixiJS path.
@@ -215,6 +219,8 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       engine = null;
       renderCore?.teardown();
       renderCore = null;
+      nativeCanvasRectDispose?.();
+      nativeCanvasRectDispose = null;
       nativeHost?.teardown();
       nativeHost = null;
       glCanvas?.remove();
@@ -368,6 +374,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         // source internally (see RenderCoreCanvasEngine.init).
         fork.init(container!, provider, presenceProvider);
         ancillaryTeardown = wireAncillary(fork);
+        // Align the native Metal layer to the webview canvas: push its CSS rect +
+        // dpr once now and on every layout change (set_canvas_rect). No-op on the
+        // other backends (this path only).
+        nativeCanvasRectDispose = wireCanvasRect(host, canvas);
         if (import.meta.env.DEV) {
           // No `setDevSamplePixel` on native: the eyedropper read-back is async
           // (IPC), while the dev sampler hook is synchronous — Phase 3 wires it.

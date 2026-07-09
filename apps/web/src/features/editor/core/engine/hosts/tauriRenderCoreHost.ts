@@ -1,6 +1,6 @@
 /**
  * `TauriRenderCoreHost` — the IPC transport implementation of `RenderCoreHost`
- * (aliased `RenderCoreHandle` in `@repo/renderer`) that drives the NATIVE Metal
+ * (`@repo/renderer`) that drives the NATIVE Metal
  * render-core across the Tauri v2 command boundary. The `RenderCoreCanvasEngine`
  * fork holds this instead of the in-process WASM handle; every method it calls
  * becomes a Tauri `invoke(...)`.
@@ -44,30 +44,48 @@
  * Tauri runtime — so the header is THE protocol). Non-binary calls pass a plain
  * JSON args object.
  *
+ * UNITS below are exactly what the WASM path sends at each call site — the Rust
+ * side must interpret them identically. Citations point at the wasm caller.
+ *
  *   method              | command             | payload
  *   --------------------|---------------------|----------------------------------
  *   applyDeltas         | apply_deltas        | body: delta bytes
  *   setChrome           | set_chrome          | body: chrome bytes
  *   setViewport         | set_viewport        | { x, y, scale, w, h, dpr }
- *   resizeSurface       | resize_surface      | { width, height }
+ *                       |                     |   x,y = WORLD-units pan (screen px ÷ scale);
+ *                       |                     |   scale = unitless zoom; w,h = DEVICE px
+ *                       |                     |   (canvas.width/height); dpr = devicePixelRatio.
+ *                       |                     |   (RenderCoreCanvasEngine.pushCamera, L1173-1175)
+ *   resizeSurface       | resize_surface      | { width, height } — DEVICE px (clientW/H × dpr)
+ *                       |                     |   (RenderCoreCanvasEngine.applyDensity, L294-303)
  *   setBackground       | set_background      | { bgColor, dotColor, pattern }
- *   setModifier         | set_modifier        | { id, tx, ty }
+ *                       |                     |   bgColor,dotColor = 0xRRGGBB u32; pattern u32
+ *                       |                     |   = 1 plain / 0 dots (RenderCoreCanvasEngine L955)
+ *   setModifier         | set_modifier        | { id, tx, ty } — tx,ty = WORLD-units LOCAL delta
+ *                       |                     |   (PresenceModifierBridge L287-289)
  *   setModifierBox      | set_modifier_box    | { id, x, y, w, h, rotation }
- *   setModifierCorner   | set_modifier_corner | { id, r0, r1, r2, r3 }
+ *                       |                     |   x,y,w,h = LOCAL world-units box; rotation = DEGREES
+ *                       |                     |   (engine passthrough; PresenceModifierBridge L16,L305)
+ *   setModifierCorner   | set_modifier_corner | { id, r0, r1, r2, r3 } — world-units radii
+ *                       |                     |   [tl,tr,br,bl] (PresenceModifierBridge L276)
  *   cleanModifiers      | clean_modifiers     | (none)
- *   setDebugTiles       | set_debug_tiles     | { on }
- *   setPhantomCheck     | set_phantom_check   | { on }
+ *   setDebugTiles       | set_debug_tiles     | { on } — bool
+ *   setPhantomCheck     | set_phantom_check   | { on } — bool
  *   registerFont        | register_font       | body: [u32 id, u32 weight,
  *                       |                     |        u32 style(italic?1:0),
  *                       |                     |        u32 flags] LE ++ ttf bytes
  *                       |                     |   flags: bit0 isFallback, bit1 isEmoji
  *   registerAsset       | register_asset      | body: [u32 id] LE ++ encoded bytes
  *   registerAssetRgba   | register_asset_rgba | body: [u32 id, u32 w, u32 h] LE ++ rgba
- *   textExtents         | text_extents        | { id } → [w, h]
+ *                       |                     |   w,h = pixels; rgba = w·h·4 unpremult bytes
+ *   textExtents         | text_extents        | { id } → [w, h] — world-units extents
  *   layoutSnapshot      | text_layout_snapshot| { id } → ArrayBuffer
  *   readFrameMetrics    | read_frame_metrics  | (none) → 308-byte metrics buffer
  *   samplePixel         | sample_pixels       | { x, y, w:1, h:1 } → 4 RGBA bytes
+ *                       |                     |   x,y = DEVICE px, top-left origin
  *   setCanvasRect       | set_canvas_rect     | { x, y, w, h, dpr }   (Phase-3 extra)
+ *                       |                     |   x,y,w,h = CSS px (getBoundingClientRect);
+ *                       |                     |   dpr = devicePixelRatio (see wireCanvasRect.ts)
  * ═══════════════════════════════════════════════════════════════════════════
  */
 import type { RGBA } from '@repo/paint';
@@ -75,7 +93,7 @@ import {
   parseFrameMetrics,
   FRAME_METRICS_BYTES,
   type FrameMetricsSnapshot,
-  type RenderCoreHandle as RenderCoreHost,
+  type RenderCoreHost,
 } from '@repo/renderer';
 
 export type TauriInvoke = (cmd: string, args?: unknown) => Promise<unknown>;
