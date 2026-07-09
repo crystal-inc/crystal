@@ -56,6 +56,14 @@ async function setupGroupSelection() {
 
       attachSceneGraph(page.sceneGraph);
       useSelectionStore.getState().setSelection([group.id]);
+
+      // Close the seed's capture window so the edit each test performs is a
+      // fresh discrete action — the >500ms gap a real user leaves between
+      // creating nodes and editing them. The paint fan-out is now a plain
+      // synchronous, undo-tracked `graph.batchUpdate` (matching the single-id
+      // path), so without this boundary the edit would coalesce into the seed
+      // writes and the "one undo entry" assertions would read one step short.
+      doc.undo.stopCapturing();
     },
   });
   return rendered;

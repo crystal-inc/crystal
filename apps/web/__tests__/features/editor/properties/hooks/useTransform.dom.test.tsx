@@ -85,12 +85,18 @@ describe('useTransform', () => {
     });
     // bbox.x = 10 → setting X to 100 means dx = 90 → a.x=100, b.x=120.
 
+    // Close the capture window opened by the seed writes so the scrub below is
+    // a fresh discrete action — the >500ms gap a real user leaves between
+    // creating nodes and editing them. Without it the multi-write (now a plain
+    // synchronous, undo-tracked `graph.batchUpdate`, matching the single-id
+    // path) would coalesce into the seed's stack item.
+    doc.undo.stopCapturing();
+
     const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useTransform(['a', 'b']), { wrapper });
-    await act(async () => {
+    // The multi-write is synchronous — no async atomic to drain.
+    act(() => {
       result.current.setX(100);
-      await Promise.resolve();
-      await Promise.resolve();
     });
 
     expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(100);
@@ -100,6 +106,44 @@ describe('useTransform', () => {
     await act(async () => {
       doc.undo.undo();
     });
+    expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(10);
+    expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(30);
+  });
+
+  it('collapses a rapid multi-id setX scrub burst into ONE undo entry', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({
+      ...createNode('rect', { transform: { x: 10, y: 0, width: 10, height: 10 } }),
+      id: 'a',
+    });
+    page.sceneGraph.addNode({
+      ...createNode('rect', { transform: { x: 30, y: 0, width: 10, height: 10 } }),
+      id: 'b',
+    });
+    // Fresh discrete action after the seed (see the setX test above).
+    doc.undo.stopCapturing();
+
+    const baseline = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useTransform(['a', 'b']), { wrapper });
+    // A live scrub-drag on the X field: several bbox-delta writes in one
+    // synchronous burst. Each recomputes the bbox off the (synchronously
+    // committed) prior frame, so the deltas chain: 10→100→200→300.
+    act(() => {
+      result.current.setX(100);
+      result.current.setX(200);
+      result.current.setX(300);
+    });
+
+    // Three scrub frames → ONE undo entry (anti-spam), final position on both.
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(300);
+    expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(320);
+
+    act(() => {
+      doc.undo.undo();
+    });
+    // One undo unwinds the whole burst on both ids.
     expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(10);
     expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(30);
   });

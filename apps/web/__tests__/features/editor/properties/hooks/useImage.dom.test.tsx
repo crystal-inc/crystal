@@ -49,6 +49,9 @@ describe('useImage', () => {
     page.sceneGraph.addNode({ ...createNode('image', { image: { src: 'data:a' } }), id: 'a' });
     page.sceneGraph.addNode({ ...createNode('image', { image: { src: 'data:b' } }), id: 'b' });
 
+    // Fresh discrete action after the seed (the >500ms gap a real user leaves);
+    // the fan-out is now a synchronous, undo-tracked `graph.batchUpdate`.
+    doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useImage(['a', 'b']), { wrapper });
     await act(async () => {

@@ -64,6 +64,9 @@ describe('useCornerRadius', () => {
       id: 'b',
     });
 
+    // Fresh discrete action after the seed (the >500ms gap a real user leaves);
+    // the fan-out is now a synchronous, undo-tracked `graph.batchUpdate`.
+    doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useCornerRadius(['a', 'b']), { wrapper });
     await act(async () => {
