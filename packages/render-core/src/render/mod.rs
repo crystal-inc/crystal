@@ -49,7 +49,9 @@ pub mod viewport;
 // not during the user's first gesture (the worst jank moment, esp. WebGL).
 pub mod warmup;
 
-pub use background::{paint_background, BackgroundPattern, BackgroundState};
+pub use background::{
+    paint_background, paint_pixel_grid_overlay, BackgroundPattern, BackgroundState,
+};
 pub use chrome::paint_chrome;
 pub use engine::{RenderState, MAX_IMAGE_UPLOADS_PER_FRAME, MAX_SNAPSHOT_BAKES_PER_FRAME, MAX_TEXT_LAYOUTS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME};
 pub use eviction::{compute_warm_set, EvictPool, EvictionReport, WarmSet};
