@@ -347,6 +347,47 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
     expect(graph.getNode('child')!.components.transform.x).toBe(10);
     expect(graph.getNode('child')!.components.transform.y).toBe(160);
   });
+
+  function groupChildSetup() {
+    const graph = createStandaloneSceneGraph();
+    // Group at (300,0) 300×300 holding a single child at group-local (10,10).
+    // A group cannot exist empty, so dragging its only child out must remove it.
+    graph.addNode({ ...createNode('group', { transform: { x: 300, y: 0, width: 300, height: 300 } }), id: 'g1' });
+    graph.addNode({ ...createNode('rect', { transform: { x: 10, y: 10, width: 80, height: 80 } }), id: 'child' }, 'g1');
+
+    const selectedIds = new Set<string>(['child']);
+    const rec: Recording = { commits: [], commitEphemeralCount: 0 };
+    const state = makeProvider(graph, selectedIds, rec);
+    const localScene = new LocalScene(graph);
+    const spatialIndex = new SpatialIndex();
+    reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+    const presence = makePresence();
+    const ctx = {
+      app: {}, canvas: document.createElement('canvas'),
+      layers: { background: {}, content: {}, ui: { addChild: vi.fn() } },
+      state, presence: presence.provider,
+      keyboard: { onKeydown: vi.fn(() => () => {}), onKeyup: vi.fn(() => () => {}) },
+      dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
+      getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
+      requestRender: vi.fn(), textEditing: null,
+      worldTransformCache: new WorldTransformCache(), spatialIndex, localScene, lodFlags: {},
+    } as unknown as EngineContext;
+    return { graph, localScene, presence, rec, drag: new NodeDragInteraction(ctx) };
+  }
+
+  it('dragging a group’s only child out to root removes the now-empty group on commit', async () => {
+    const { graph, drag } = groupChildSetup();
+
+    // Grab child at world center (350,50), drag far to empty canvas (50,200).
+    drag.onPointerDown(pdown(350, 50), { x: 350, y: 50 }, RECT);
+    drag.onPointerMove(pmove(50, 200), { x: 50, y: 200 }, RECT);
+
+    await drag.onPointerUp(pup());
+
+    // Child reparented to root and survives; the emptied group is gone.
+    expect(graph.getNode('child')!.parentId).toBeNull();
+    expect(graph.getNode('g1')).toBeUndefined();
+  });
 });
 
 describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => {

@@ -35,7 +35,7 @@
 import { getParentWorldOffset, getNodeVisualBounds, screenDistanceToWorld, type Bounds, type Point } from '@repo/engine/geometry';
 import { hitTest, findDropTargetContainer, findClickTarget, indexBetween, type SceneGraphLike } from '@repo/engine/scene';
 import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
-import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
+import { maybeAbsorbAfterPlace, pruneEmptyAncestors } from '@repo/engine/operations';
 import { resolveAutoLayout, type LayoutChildInput, type LayoutConfig } from '@repo/engine/layout';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { NodeTransformOverride } from '../../../core/PresenceProvider';
@@ -419,6 +419,11 @@ export class NodeDragInteraction implements CanvasInteraction {
           ) {
             state.reorderChildren(reorderIntent.parentId, reorderIntent.order);
           }
+        }
+        // 4. The primary node left `originalParentId` — prune it if it can't
+        //    exist empty (a group), cascading up. Same commit → one undo step.
+        if (finalParentId !== originalParentId) {
+          pruneEmptyAncestors(graph, originalParentId);
         }
       });
       maybeAbsorbAfterPlace(state.getGraph(), nodeId);
