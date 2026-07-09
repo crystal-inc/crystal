@@ -113,3 +113,35 @@ describe('output conversions', () => {
   });
 
 });
+
+// First-principles edge coverage: the conversion outputs are gamut-clamped
+// (clamp01) and byte-rounded (Math.round(v*255)). Neither the clamp nor the
+// half-up rounding boundary was exercised by the happy-path tests above.
+describe('gamut clamping + rounding (edge cases)', () => {
+  it('rgbaToHex clamps out-of-[0,1] channels to the sRGB gamut', () => {
+    // r > 1 → ff, g < 0 → 00, b = 1 → ff. Clean values (no 0.5 rounding ambiguity).
+    expect(rgbaToHex({ r: 1.5, g: -0.5, b: 1, a: 1 })).toBe('#ff00ff');
+    expect(rgbaToHex({ r: 2, g: -1, b: 0, a: 1 })).toBe('#ff0000');
+  });
+
+  it('rgbaToHex8 clamps colour AND alpha to [0,1]', () => {
+    expect(rgbaToHex8({ r: 2, g: -1, b: 2, a: 5 })).toBe('#ff00ffff');
+    expect(rgbaToHex8({ r: 1, g: 1, b: 1, a: -3 })).toBe('#ffffff00');
+  });
+
+  it('rgbaToPixi clamps out-of-range channels', () => {
+    expect(rgbaToPixi({ r: 2, g: -1, b: 2, a: 1 })).toBe(0xff00ff);
+    expect(rgbaToPixi({ r: -5, g: -5, b: -5, a: 1 })).toBe(0x000000);
+  });
+
+  it('rgbaToPixi rounds a mid-channel half UP (Math.round(127.5)=128=0x80)', () => {
+    // 0.5 * 255 = 127.5 → Math.round → 128 → 0x80. Pins the rounding direction.
+    expect(rgbaToPixi({ r: 0.5, g: 0, b: 0, a: 1 })).toBe(0x800000);
+  });
+
+  it('hexToRgba returns opaque black for an unparseable string', () => {
+    expect(hexToRgba('#zzz')).toEqual({ r: 0, g: 0, b: 0, a: 1 });
+    // The explicit alpha arg is honoured even on the not-a-colour fallback.
+    expect(hexToRgba('nonsense', 0.25)).toEqual({ r: 0, g: 0, b: 0, a: 0.25 });
+  });
+});
