@@ -1722,6 +1722,41 @@ mod tests {
     }
 
     #[test]
+    fn self_parent_upsert_is_rejected_as_parent_cycle() {
+        // P0 #13 wire guard: an UPSERT whose parent == its own id closes a
+        // one-hop cycle and must fail fast as ParentCycle (never land in the
+        // pool). Derived from the guard's `new_parent_id == child_id` rule.
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, true);
+        write_upsert(&mut buf, &CoreSpec::new(1, 1, KIND_FRAME), &[]); // parent == id
+        let mut pool = ShapesPool::new();
+        assert_eq!(apply_delta_v2(&mut pool, &buf), Err(DeltaError::ParentCycle));
+        assert!(pool.is_empty(), "a rejected cycle must not land in the pool");
+    }
+
+    #[test]
+    fn two_buffer_cycle_is_rejected_at_the_closing_upsert() {
+        // Buffer 1 establishes 1←2 (2 under 1). Buffer 2 tries to reparent 1
+        // under 2 — closing 1→2→1. The guard walks 2's EXISTING chain (2→1),
+        // reaches child id 1, and rejects. Pins the cross-buffer case the
+        // doc comment claims but no test exercised.
+        let mut b1 = Vec::new();
+        write_header(&mut b1, 2, true);
+        write_upsert(&mut b1, &CoreSpec::new(1, 0, KIND_FRAME), &[]);
+        write_upsert(&mut b1, &CoreSpec::new(2, 1, KIND_FRAME), &[]);
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &b1).unwrap();
+        assert_eq!(pool.children_of(1), &[2]);
+
+        let mut b2 = Vec::new();
+        write_header(&mut b2, 1, false);
+        write_upsert(&mut b2, &CoreSpec::new(1, 2, KIND_FRAME), &[]); // 1 under 2 → cycle
+        assert_eq!(apply_delta_v2(&mut pool, &b2), Err(DeltaError::ParentCycle));
+        // The pool's structure is untouched (the rejected upsert never applied).
+        assert_eq!(pool.children_of(1), &[2]);
+    }
+
+    #[test]
     fn full_section_record_round_trips_all_fields() {
         let mut buf = Vec::new();
         write_header(&mut buf, 1, true);
