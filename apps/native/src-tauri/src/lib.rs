@@ -128,6 +128,11 @@ pub fn run() {
                         eprintln!(
                             "[glaze-native] render host spawn failed (no Metal GPU / GUI session); scene falls back to WASM"
                         );
+                        // The render thread never started, so the injected
+                        // zero-size layer would be orphaned in the view. Remove it
+                        // (main-thread-safe here — setup runs on the main thread) so
+                        // nothing lingers behind the wasm-fallback canvas.
+                        main_layer.0.removeFromSuperlayer();
                     }
                 }
             }
@@ -154,6 +159,23 @@ pub fn run() {
             commands::sample_pixels,
             commands::set_canvas_rect,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app_handle, event| {
+            // Explicit shutdown on process exit: take the host out of state and
+            // stop + join its render thread. `shutdown()` is idempotent and Drop
+            // remains the backstop, but draining here guarantees the render thread
+            // is joined before the event loop tears the process down.
+            if let tauri::RunEvent::Exit = event {
+                let state = app_handle.state::<AppState>();
+                let host = state
+                    .host
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take();
+                if let Some(mut host) = host {
+                    host.shutdown();
+                }
+            }
+        });
 }
