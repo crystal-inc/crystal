@@ -1,0 +1,75 @@
+//! `CAMetalLayer` creation + injection UNDER the webview (macOS only).
+//!
+//! The window's content view (reached through `raw-window-handle`) becomes
+//! layer-backed and the Metal layer goes in at sublayer index 0 — the
+//! `WKWebView` subview's layer composites ABOVE it, so the transparent webview
+//! shows the Metal content through wherever the page is see-through (the canvas
+//! hole). Everything here runs on the MAIN thread (NSView is main-thread-owned);
+//! the layer's `MTLDevice` is set later ON THE RENDER THREAD (see `host.rs`) so
+//! the layer, the Skia context, and the present queue share one device.
+
+use objc2::rc::Retained;
+use objc2_app_kit::NSView;
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use objc2_metal::MTLPixelFormat;
+use objc2_quartz_core::{CALayer, CAMetalLayer};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+use render_core::platform::metal::SendLayer;
+
+/// Build a bare `CAMetalLayer` configured for render-core. No device is set here
+/// — the render thread sets it inside the host builder so all three (layer, Skia
+/// context, present queue) share one `MTLDevice`.
+fn make_metal_layer(drawable_size: (f64, f64)) -> Retained<CAMetalLayer> {
+    let layer = CAMetalLayer::new();
+    layer.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
+    layer.setPresentsWithTransaction(false);
+    // Lets Skia's blend modes work (the framebuffer is not write-only).
+    layer.setFramebufferOnly(false);
+    layer.setDrawableSize(CGSize::new(drawable_size.0, drawable_size.1));
+    layer
+}
+
+/// Inject the Metal layer at sublayer index 0 of the window's content view.
+///
+/// Returns `(render, main)` handles to the SAME underlying layer — the render
+/// handle crosses to the render thread (only it draws the layer after spawn), the
+/// main handle stays here for `set_layer_frame` updates driven from
+/// `run_on_main_thread` closures.
+pub fn install_canvas_layer(
+    window: &tauri::WebviewWindow,
+    initial_drawable: (f64, f64),
+) -> (SendLayer, SendLayer) {
+    let layer = make_metal_layer(initial_drawable);
+
+    let view_ptr = match window.window_handle().unwrap().as_raw() {
+        RawWindowHandle::AppKit(h) => h.ns_view.as_ptr() as *mut NSView,
+        _ => panic!("expected an AppKit window handle"),
+    };
+    let view = unsafe { view_ptr.as_ref().unwrap() };
+    view.setWantsLayer(true);
+    let root: Retained<CALayer> = view.layer().expect("content view has no layer");
+
+    // Fill the whole content view initially; `set_canvas_rect` (Task 3) narrows
+    // it to the canvas rect once the web layout settles.
+    let bounds = root.bounds();
+    layer.setFrame(bounds);
+    let scale = view.window().map(|w| w.backingScaleFactor()).unwrap_or(2.0);
+    layer.setContentsScale(scale);
+
+    root.insertSublayer_atIndex(&layer, 0);
+
+    (SendLayer(layer.clone()), SendLayer(layer))
+}
+
+/// Update the layer frame from a CSS-space (top-left origin) rect, in points.
+///
+/// The content view's `CALayer` uses a bottom-left origin (the NSView is not
+/// flipped), so the y coordinate is flipped against the superlayer height:
+/// `y_layer = parent_h - y_css - h`. Call on the MAIN thread only.
+// Wired by `set_canvas_rect` in Task 3 (the command surface); unused until then.
+#[allow(dead_code)]
+pub fn set_layer_frame(layer: &CAMetalLayer, x: f64, y: f64, w: f64, h: f64, parent_h: f64) {
+    let y_layer = parent_h - y - h;
+    layer.setFrame(CGRect::new(CGPoint::new(x, y_layer), CGSize::new(w, h)));
+}
