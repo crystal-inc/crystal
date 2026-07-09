@@ -157,4 +157,17 @@ describe('getNodeLayoutGrids', () => {
     out.push(grid({}));
     expect(node.components.layoutGrids!.grids).toHaveLength(1);
   });
+
+  it('returns an INDEPENDENT copy — mutating a returned grid (or its color) never leaks into the store', () => {
+    const node = createNode('frame', {
+      layoutGrids: { grids: [grid({ pattern: 'columns', count: 12 })] },
+    });
+    const out = getNodeLayoutGrids(node);
+    out[0]!.count = 3;
+    out[0]!.color.r = 0.5;
+
+    const stored = node.components.layoutGrids!.grids[0]!;
+    expect(stored.count).toBe(12);
+    expect(stored.color.r).toBe(1);
+  });
 });

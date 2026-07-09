@@ -1,4 +1,5 @@
-import type { BaseNode } from '../nodes/types';
+import { cropTransformIsIdentity, type BaseNode } from '../nodes/types';
+import { imageAdjustmentsAreNeutral } from '@repo/paint';
 import { hasComponent } from '../nodes/guards';
 import { getGeometryConfig } from '../nodes/typeConfig';
 import { nodeToSubPaths } from '../paths';
@@ -23,9 +24,26 @@ export function emitShapeBody(node: BaseNode, ctx: SerializeContext): string {
 function emitImageBody(node: BaseNode, ctx: SerializeContext): string {
   if (!hasComponent(node, 'image')) return '';
   const t = node.components.transform;
-  const src = node.components.image.src;
+  const img = node.components.image;
+
+  // The SVG `<image>` carries only `src` + the node box; every other image
+  // attribute is dropped (the output stretches to the box regardless). Rule 2
+  // (never-silent): record each dropped attribute.
+  if (img.fit !== 'fill') {
+    ctx.report.add('image-attributes-dropped', `image fit "${img.fit}" approximated as stretch`);
+  }
+  if (!imageAdjustmentsAreNeutral(img.adjustments)) {
+    ctx.report.add('image-attributes-dropped', 'image tone adjustments dropped');
+  }
+  if (img.cropTransform !== undefined && !cropTransformIsIdentity(img.cropTransform)) {
+    ctx.report.add('image-attributes-dropped', 'image crop dropped');
+  }
+  if (img.tileScale !== undefined && img.tileScale !== 1) {
+    ctx.report.add('image-attributes-dropped', `image tile scale ${img.tileScale} dropped`);
+  }
+
   // preserveAspectRatio="none" mirrors the default 'fill' fit (stretch to box).
-  return `<image href="${escapeXmlAttr(src)}" x="0" y="0" width="${fmt(t.width, ctx.precision)}" height="${fmt(t.height, ctx.precision)}" preserveAspectRatio="none"/>`;
+  return `<image href="${escapeXmlAttr(img.src)}" x="0" y="0" width="${fmt(t.width, ctx.precision)}" height="${fmt(t.height, ctx.precision)}" preserveAspectRatio="none"/>`;
 }
 
 interface Geometry {

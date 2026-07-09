@@ -1,4 +1,5 @@
 import type { ConstraintsComponent, ConstraintValue, TransformComponent } from '../nodes/types';
+import { assertNever } from '../utils/assert';
 
 /** One child's LOCAL (parent-relative) transform + its constraints. */
 export interface ConstraintChildInput {
@@ -65,6 +66,11 @@ function resolveAxis(
       if (nextSize !== size) out.size = nextSize;
       return out;
     }
+    default:
+      // Exhaustive over ConstraintValue; a bogus/undefined value (e.g. from a
+      // corrupt CRDT record) throws a clear error here instead of silently
+      // returning undefined and crashing the caller on `.pos`.
+      return assertNever(value);
   }
 }
 

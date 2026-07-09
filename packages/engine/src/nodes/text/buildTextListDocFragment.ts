@@ -1,6 +1,6 @@
 import type * as Y from 'yjs';
-import { createStandaloneTextFragment, type TextDocJson } from './textDocFragment';
-import type { TextDocParagraph } from './buildTextDocFragment';
+import { createStandaloneTextFragment } from './textDocFragment';
+import type { TextDocParagraph, TextDocRun } from './buildTextDocFragment';
 
 /**
  * Per-paragraph list metadata, one entry parallel to the `paragraphs` passed to
@@ -21,11 +21,18 @@ export interface LineMeta {
   startOffset?: number;
 }
 
-/** Minimal PM-JSON block used while folding the flat sequence into nested lists. */
+/**
+ * Minimal PM-JSON node used while folding the flat sequence into nested lists.
+ * Covers both container nodes (`content`) and text leaves (`text` + `marks`),
+ * so the run mapping and the final doc fit without a cast. Mirrors the run shape
+ * `buildTextDocFragment` builds from `TextDocRun`.
+ */
 interface Block {
   type: string;
   attrs?: Record<string, unknown>;
   content?: Block[];
+  text?: string;
+  marks?: TextDocRun['marks'];
 }
 
 /**
@@ -59,7 +66,7 @@ export function buildTextListDocFragment(
       type: 'text',
       marks: run.marks,
       text: run.text,
-    })) as unknown as Block[],
+    })),
   });
 
   const root: Block[] = [];
@@ -119,5 +126,5 @@ export function buildTextListDocFragment(
     itemStack[level] = item;
   }
 
-  return createStandaloneTextFragment({ type: 'doc', content: root } as unknown as TextDocJson);
+  return createStandaloneTextFragment({ type: 'doc', content: root });
 }

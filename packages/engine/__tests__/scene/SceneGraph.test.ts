@@ -744,6 +744,48 @@ describe('SceneGraph MVP', () => {
       // src preserved by the partial write.
       expect(n.components.image?.src).toBe('data:png');
     });
+
+    it('image partial UNSETS a sub-field on explicit undefined, preserves siblings on a single-field write', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('img'),
+        type: 'image',
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          image: {
+            src: 'data:png',
+            fit: 'cover',
+            adjustments: {
+              exposure: 0.2,
+              contrast: 0,
+              saturation: 0,
+              temperature: 0,
+              tint: 0,
+              highlights: 0,
+              shadows: 0,
+            },
+            cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+            tileScale: 2,
+          },
+        },
+      });
+
+      // A single-field partial ({ fit }) must NOT wipe the unrelated sub-fields.
+      graph.updateComponent('img', 'image', { fit: 'fill' });
+      const afterFit = graph.getNode('img')!;
+      expect(afterFit.components.image?.fit).toBe('fill');
+      expect(afterFit.components.image?.adjustments?.exposure).toBe(0.2);
+      expect(afterFit.components.image?.cropTransform).toEqual([0.5, 0, 0.25, 0, 0.5, 0.1]);
+      expect(afterFit.components.image?.tileScale).toBe(2);
+
+      // An explicit `undefined` CLEARS just that field, leaving the others intact.
+      graph.updateComponent('img', 'image', { adjustments: undefined });
+      const afterClear = graph.getNode('img')!;
+      expect(afterClear.components.image?.adjustments).toBeUndefined();
+      expect(afterClear.components.image?.cropTransform).toEqual([0.5, 0, 0.25, 0, 0.5, 0.1]);
+      expect(afterClear.components.image?.tileScale).toBe(2);
+    });
   });
 
   describe('same-transaction recreation', () => {
