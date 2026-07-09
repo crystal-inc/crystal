@@ -66,6 +66,12 @@
   --text-title: 14px;
   --text-display: 24px;
   --text-display-lg: 64px;
+
+  /* Properties-panel right gutter: the reserved column that holds ONLY
+     auxiliary buttons (a constraints toggle, remove, add, run…). One icon wide;
+     a row with two aux buttons grows to fit, a row with none still reserves it,
+     so inputs always end on the same line and the buttons form one column. */
+  --panel-gutter: 28px;
 }
 
 @layer base {

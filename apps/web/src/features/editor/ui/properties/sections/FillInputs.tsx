@@ -132,15 +132,17 @@ function FillRow({
         extraPickerTabs={<DocumentColors onSelect={onPickColor} />}
       />
       {fill.blendMode && fill.blendMode !== 'normal' && (
-        <InputRow>
-          <Select
-            aria-label="Fill blend mode"
-            value={fill.blendMode}
-            onChange={(v) => onBlendModeChange(v as BlendMode)}
-            options={BLEND_OPTIONS}
-            className="text-caption flex-1"
-          />
-        </InputRow>
+        <Properties.Field>
+          <InputRow>
+            <Select
+              aria-label="Fill blend mode"
+              value={fill.blendMode}
+              onChange={(v) => onBlendModeChange(v as BlendMode)}
+              options={BLEND_OPTIONS}
+              className="text-caption flex-1"
+            />
+          </InputRow>
+        </Properties.Field>
       )}
     </Properties.Stack>
   );

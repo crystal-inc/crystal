@@ -185,78 +185,86 @@ function StrokeRow({
         onRemove={onRemove}
         extraPickerTabs={<DocumentColors onSelect={onPickColor} />}
       />
-      <InputRow className="group">
-        <PropertyInput
-          nodeId={nodeId}
-          target={widthTarget}
-          label={<StrokeWidthIcon />}
-          ariaLabel="Stroke width"
-          value={stroke.width}
-          onChange={onWidthChange}
-          min={0}
-          variant="inline"
-          className="!w-14 !px-1"
-        />
-        <Select
-          aria-label="Stroke position"
-          value={stroke.position}
-          onChange={(v) => onPositionChange(v as Stroke['position'])}
-          options={POSITION_OPTIONS}
-          className="flex-1"
-        />
-      </InputRow>
-      <InputRow className="group">
-        <Select
-          aria-label="Stroke style"
-          value={dashStyle}
-          onChange={(v) => onDashStyleChange(v as DashStyle)}
-          options={DASH_STYLE_OPTIONS}
-          className="flex-1"
-        />
-      </InputRow>
-      {dashStyle === 'custom' && (
+      <Properties.Field>
         <InputRow className="group">
           <PropertyInput
             nodeId={nodeId}
-            label="Dash"
-            ariaLabel="Dash length"
-            value={dashLen}
-            onChange={(d) => onPatch({ dashPattern: [d, dashGap] })}
+            target={widthTarget}
+            label={<StrokeWidthIcon />}
+            ariaLabel="Stroke width"
+            value={stroke.width}
+            onChange={onWidthChange}
             min={0}
             variant="inline"
             className="!w-14 !px-1"
           />
-          <PropertyInput
-            nodeId={nodeId}
-            label="Gap"
-            ariaLabel="Dash gap"
-            value={dashGap}
-            onChange={(g) => onPatch({ dashPattern: [dashLen, g] })}
-            min={0}
-            variant="inline"
-            className="!w-14 !px-1"
-          />
-          <PropertyInput
-            nodeId={nodeId}
-            label="Offset"
-            ariaLabel="Dash offset"
-            value={dashOffset}
-            onChange={(o) => onPatch({ dashOffset: o })}
-            variant="inline"
-            className="!w-14 !px-1"
+          <Select
+            aria-label="Stroke position"
+            value={stroke.position}
+            onChange={(v) => onPositionChange(v as Stroke['position'])}
+            options={POSITION_OPTIONS}
+            className="flex-1"
           />
         </InputRow>
+      </Properties.Field>
+      <Properties.Field>
+        <InputRow className="group">
+          <Select
+            aria-label="Stroke style"
+            value={dashStyle}
+            onChange={(v) => onDashStyleChange(v as DashStyle)}
+            options={DASH_STYLE_OPTIONS}
+            className="flex-1"
+          />
+        </InputRow>
+      </Properties.Field>
+      {dashStyle === 'custom' && (
+        <Properties.Field>
+          <InputRow className="group">
+            <PropertyInput
+              nodeId={nodeId}
+              label="Dash"
+              ariaLabel="Dash length"
+              value={dashLen}
+              onChange={(d) => onPatch({ dashPattern: [d, dashGap] })}
+              min={0}
+              variant="inline"
+              className="!w-14 !px-1"
+            />
+            <PropertyInput
+              nodeId={nodeId}
+              label="Gap"
+              ariaLabel="Dash gap"
+              value={dashGap}
+              onChange={(g) => onPatch({ dashPattern: [dashLen, g] })}
+              min={0}
+              variant="inline"
+              className="!w-14 !px-1"
+            />
+            <PropertyInput
+              nodeId={nodeId}
+              label="Offset"
+              ariaLabel="Dash offset"
+              value={dashOffset}
+              onChange={(o) => onPatch({ dashOffset: o })}
+              variant="inline"
+              className="!w-14 !px-1"
+            />
+          </InputRow>
+        </Properties.Field>
       )}
       {stroke.blendMode && stroke.blendMode !== 'normal' && (
-        <InputRow>
-          <Select
-            aria-label="Stroke blend mode"
-            value={stroke.blendMode}
-            onChange={(v) => onBlendModeChange(v as BlendMode)}
-            options={BLEND_OPTIONS}
-            className="text-caption flex-1"
-          />
-        </InputRow>
+        <Properties.Field>
+          <InputRow>
+            <Select
+              aria-label="Stroke blend mode"
+              value={stroke.blendMode}
+              onChange={(v) => onBlendModeChange(v as BlendMode)}
+              options={BLEND_OPTIONS}
+              className="text-caption flex-1"
+            />
+          </InputRow>
+        </Properties.Field>
       )}
     </Properties.Stack>
   );

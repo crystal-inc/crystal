@@ -182,8 +182,19 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
         <Properties.Stack gap='1.5'>
           {/* X / Y share a row with the constraints toggle — clicking it reveals
               the Constraints section right below (mature-tool affordance). */}
-          <div className='flex items-center gap-1.5'>
-            <div className='flex-1 min-w-0'>
+          <Properties.Field
+            gutter={
+              canConstrain ? (
+                <ConstraintsToggleButton
+                  open={constraintsOpen}
+                  onToggle={() => setConstraintsOpen((o) => !o)}
+                  horizontal={constraintH}
+                  vertical={constraintV}
+                />
+              ) : undefined
+            }
+          >
+            <Properties.Grid>
               <PropertyInput
                 nodeId={firstId}
                 target={{ kind: 'transform', field: 'x' }}
@@ -193,8 +204,6 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
                 mixed={isMixed(x)}
                 mixedDetails={popover('x')}
               />
-            </div>
-            <div className='flex-1 min-w-0'>
               <PropertyInput
                 nodeId={firstId}
                 target={{ kind: 'transform', field: 'y' }}
@@ -204,38 +213,32 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
                 mixed={isMixed(y)}
                 mixedDetails={popover('y')}
               />
-            </div>
-            {canConstrain && (
-              <ConstraintsToggleButton
-                open={constraintsOpen}
-                onToggle={() => setConstraintsOpen((o) => !o)}
-                horizontal={constraintH}
-                vertical={constraintV}
+            </Properties.Grid>
+          </Properties.Field>
+          <Properties.Field>
+            <Properties.Grid>
+              <PropertyInput
+                label={<RotateCw size={12} />}
+                value={valueOrFallback<number>(rotation, 0)}
+                onChange={setRotation}
+                suffix='°'
+                mixed={isMixed(rotation)}
+                mixedDetails={popover('rotation')}
               />
-            )}
-          </div>
-          <Properties.Grid>
-            <PropertyInput
-              label={<RotateCw size={12} />}
-              value={valueOrFallback<number>(rotation, 0)}
-              onChange={setRotation}
-              suffix='°'
-              mixed={isMixed(rotation)}
-              mixedDetails={popover('rotation')}
-            />
-            <div className='flex items-center gap-0.5'>
-              <FlipButton
-                onClick={toggleFlipHorizontal}
-                title='Flip horizontal'
-                icon={<FlipHorizontal2 size={14} />}
-              />
-              <FlipButton
-                onClick={toggleFlipVertical}
-                title='Flip vertical'
-                icon={<FlipVertical2 size={14} />}
-              />
-            </div>
-          </Properties.Grid>
+              <div className='flex items-center gap-0.5'>
+                <FlipButton
+                  onClick={toggleFlipHorizontal}
+                  title='Flip horizontal'
+                  icon={<FlipHorizontal2 size={14} />}
+                />
+                <FlipButton
+                  onClick={toggleFlipVertical}
+                  title='Flip vertical'
+                  icon={<FlipVertical2 size={14} />}
+                />
+              </div>
+            </Properties.Grid>
+          </Properties.Field>
         </Properties.Stack>
       </Properties.Section>
       {/* Revealed by the toggle beside X / Y — sits directly under Position. */}
