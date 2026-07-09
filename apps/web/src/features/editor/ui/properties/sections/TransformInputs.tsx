@@ -10,6 +10,9 @@ import { PropertyInput } from '../inputs';
 import { AutoLayoutModeSelector, AutoLayoutDetails } from './AutoLayoutSection';
 import { HugIcon } from './icons/HugIcon';
 import { FixedIcon } from './icons/FixedIcon';
+import { ConstraintsMiniIcon } from './icons/ConstraintsMiniIcon';
+import { useConstraints } from '../hooks/useConstraints';
+import type { ConstraintValue } from '@repo/engine/nodes';
 import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 import { useSceneNodes } from '@/features/editor/core/stores/scene';
 import { MixedValuesPopover, type MixedValueItem } from '../components/MixedValuesPopover';
@@ -76,12 +79,59 @@ function SizingToggle({
   );
 }
 
-export function TransformInputs({ ids }: { ids: readonly string[] }) {
+/**
+ * The "reveal Constraints" toggle shown in the Position header. Constraints are
+ * rarely changed, so the section stays hidden until this is clicked (mirrors the
+ * mature-tool affordance). Its glyph is a LIVE miniature of the pin widget — it
+ * shows the selection's current constraints and updates as they change. The
+ * button gets a subtle accent background while the section is open.
+ */
+function ConstraintsToggleButton({
+  open,
+  onToggle,
+  horizontal,
+  vertical,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  horizontal: ConstraintValue | undefined;
+  vertical: ConstraintValue | undefined;
+}): ReactNode {
+  return (
+    <button
+      type='button'
+      onClick={onToggle}
+      title={open ? 'Hide constraints' : 'Show constraints'}
+      aria-label='Toggle constraints'
+      aria-pressed={open}
+      className='flex items-center justify-center w-6 h-6 rounded-md transition-colors cursor-pointer hover:bg-surface-hover'
+      style={open ? { background: 'color-mix(in srgb, var(--primary) 12%, transparent)' } : undefined}
+    >
+      <ConstraintsMiniIcon horizontal={horizontal} vertical={vertical} size={14} />
+    </button>
+  );
+}
+
+export function TransformInputs({
+  ids,
+  constraintsToggle,
+}: {
+  ids: readonly string[];
+  /** When provided, the Position header shows a toggle that reveals the
+   *  Constraints section (see `ConstraintsToggleButton`). Omitted when the
+   *  selection can't take constraints. */
+  constraintsToggle?: { open: boolean; onToggle: () => void };
+}) {
   const {
     x, y, width, height, rotation, isLineOrArrow, exists,
     setX, setY, setWidth, setHeight, setRotation, toggleFlipHorizontal, toggleFlipVertical,
   } = useTransform(ids);
   const { layout, setWidthSizing, setHeightSizing } = useAutoLayout(ids);
+  // Drives the live pin glyph in the Position-header constraints toggle. Read
+  // unconditionally (hooks rule); only surfaced when `constraintsToggle` is set.
+  const { horizontal: hRaw, vertical: vRaw } = useConstraints(ids);
+  const constraintH = isMixed(hRaw) ? undefined : (hRaw as ConstraintValue | undefined);
+  const constraintV = isMixed(vRaw) ? undefined : (vRaw as ConstraintValue | undefined);
   const firstId = ids.length === 1 ? ids[0] : undefined;
   const nodes = useSceneNodes(ids);
 
@@ -134,7 +184,19 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
 
   return (
     <>
-      <Properties.Section label='Position'>
+      <Properties.Section
+        label='Position'
+        action={
+          constraintsToggle && (
+            <ConstraintsToggleButton
+              open={constraintsToggle.open}
+              onToggle={constraintsToggle.onToggle}
+              horizontal={constraintH}
+              vertical={constraintV}
+            />
+          )
+        }
+      >
         <Properties.Grid>
           <PropertyInput
             nodeId={firstId}

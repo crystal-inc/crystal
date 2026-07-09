@@ -11,6 +11,12 @@ interface SectionProps {
   onOpenChange?: (next: boolean) => void;
   /** Override body container classes (default: `px-3 pb-3`). */
   bodyClassName?: string;
+  /**
+   * Label typography tier. `'section'` (default) is a top-level section header;
+   * `'label'` is a smaller sub-header for a section revealed under another (e.g.
+   * Constraints under Position). Both read from the shared `--text-*` scale.
+   */
+  labelSize?: 'section' | 'label';
 }
 
 export function Section({
@@ -21,6 +27,7 @@ export function Section({
   open: controlledOpen,
   onOpenChange,
   bodyClassName = 'px-3 pb-3',
+  labelSize = 'section',
 }: SectionProps): JSX.Element {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
   const isControlled = controlledOpen !== undefined;
@@ -46,7 +53,9 @@ export function Section({
           aria-expanded={open}
           className='flex items-center gap-1 flex-1 cursor-pointer'
         >
-          <span className='text-[12px] font-medium text-foreground-secondary'>
+          <span
+            className={`${labelSize === 'section' ? 'text-section-label' : 'text-label'} font-medium text-foreground-secondary`}
+          >
             {label}
           </span>
           <ChevronDown

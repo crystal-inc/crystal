@@ -48,6 +48,18 @@
      Fonts (<link> in index.html). */
   --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
   --font-display: 'Gabarito', 'Inter', ui-sans-serif, sans-serif;
+
+  /* UI text scale — the SINGLE source for panel/chrome font sizes. Tailwind v4
+     turns each `--text-*` into a `text-<name>` utility, so labels stay equal by
+     using the token, never a bespoke `text-[11px]`. Four tiers cover the panel:
+       section-label → section headers (Position, Fill, …)
+       label         → sub-headers + field labels + default body
+       caption       → secondary hints
+       micro         → tiny meta */
+  --text-section-label: 12px;
+  --text-label: 11px;
+  --text-caption: 10px;
+  --text-micro: 9px;
 }
 
 @layer base {
