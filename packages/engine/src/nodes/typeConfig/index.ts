@@ -23,4 +23,6 @@ export {
   canAcceptChildInGraph,
 } from './accessors';
 
+export { NODE_TYPES } from './typeRegistry';
+
 export type { CleanupConfig, DisplayConfig, SelectionConfig, SelectionVisualState } from './types';
