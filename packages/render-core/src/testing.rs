@@ -2091,10 +2091,11 @@ pub fn draw_background_dot_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
     use crate::render::Viewport;
 
-    // scale 4, dpr 2 → folded dot spacing clears the LOD threshold (4 doubles to
-    // 32 CSS px → 64 device px) so the lattice is sparse + clearly visible. Scale
-    // 4 < PIXEL_GRID_MIN_SPACING (8) so the pixel grid does NOT appear yet → the
-    // dot grid is at full crossfade.
+    // A mid zoom, dpr 2 → the folded dot spacing clears the LOD threshold (doubles
+    // up to 32 CSS px → 64 device px) so the lattice is sparse + clearly visible,
+    // and the dots are at full crossfade (at/below DOT_FADE_START). This golden
+    // paints only the baseline (paint_background); the pixel grid is the separate
+    // overlay pass, not exercised here.
     let viewport = Viewport {
         tx: 0.0,
         ty: 0.0,
@@ -2141,17 +2142,20 @@ pub fn draw_background_dot_grid_far(canvas: &skia_safe::Canvas, _w: f32, _h: f32
     paint_background(canvas, &bg, &viewport);
 }
 
-/// 9b.5: the fine PIXEL-GRID golden at HIGH zoom. Paints the background pass at a
-/// scale ABOVE `PIXEL_GRID_MIN_SPACING * 2` so the 1px world grid is fully present
-/// (and the dot grid has crossfaded OUT). EXPECT: a light field with faint thin
-/// gridlines one world unit apart, NO dots. GPU-agnostic.
+/// 9b.5: the fine PIXEL-GRID golden at HIGH zoom. Paints the background at a scale
+/// well above `PIXEL_GRID_FULL` (and above `DOT_FADE_END`) so the 1px world grid is
+/// fully present and the dot grid has crossfaded OUT. EXPECT: a light field with
+/// faint thin gridlines one world unit apart, NO dots. GPU-agnostic.
 pub fn draw_background_pixel_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
-    use crate::render::background::{paint_background, BackgroundPattern, BackgroundState};
+    use crate::render::background::{
+        paint_background, paint_pixel_grid_overlay, BackgroundPattern, BackgroundState,
+    };
     use crate::render::Viewport;
 
-    // scale 20, dpr 2: > PIXEL_GRID_MIN_SPACING(8)·2 = 16 → pixel grid fully
-    // present (presence == 1) AND the dot grid suppressed (1 - presence == 0). One
-    // world unit = 20 CSS px = 40 device px → ~6 visible gridlines across 256².
+    // scale 20, dpr 2: the pixel-grid OVERLAY is fully present (presence == 1) and
+    // the dot grid has crossfaded OUT (dot_crossfade(20) == 0). One world unit = 20
+    // CSS px = 40 device px → ~6 visible gridlines across 256². Mirrors a real
+    // frame: the baseline pass (bg color, no dots) then the overlay drawn on top.
     let viewport = Viewport {
         tx: 0.0,
         ty: 0.0,
@@ -2166,6 +2170,7 @@ pub fn draw_background_pixel_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         pattern: BackgroundPattern::Dots,
     };
     paint_background(canvas, &bg, &viewport);
+    paint_pixel_grid_overlay(canvas, &bg, &viewport);
 }
 
 /// C.6: the backgroundBlur (frosted glass) backdrop pass golden. Paints a SHARP

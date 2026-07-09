@@ -319,8 +319,9 @@ pub struct RenderState {
     /// PRODUCTION canvas-background mirror (9b.5): the document's
     /// `canvasBackground` (page color + dot/grid color + pattern), pushed via
     /// `set_background`. Drives the screen-space background pass inside
-    /// `blit_visible` — the page color clear, the dot grid, the pixel grid — all
-    /// painted BEHIND the content tiles. `Default` = the workspace default
+    /// `blit_visible` — the page color clear + the dot grid, painted BEHIND the
+    /// content tiles (the pixel grid is a separate OVER-content overlay pass).
+    /// `Default` = the workspace default
     /// (`#f6f7f8` / dots) so a never-pushed state still shows a correct baseline.
     background: BackgroundState,
     /// VRAM BUDGET (phase 8b.1): the absolute GPU-memory byte ceiling this state

@@ -15,8 +15,11 @@ import { collectPathEditChrome } from './collectPathEditChrome';
 import { collectPenCreationChrome } from './collectPenCreationChrome';
 import {
   collectContainerLabelsChrome,
+  laidOutContainerLabels,
   createCanvasLabelMeasurer,
+  type CollectContainerLabelsChromeInputs,
 } from './collectContainerLabelsChrome';
+import { hitTestLabel as pickLabelAt, type LabelHitInfo } from '../interactions/helpers/chromeHitTest';
 import type { LabelMeasure } from '../rendering/helpers/containerLabelLayout';
 import type { MarqueeState } from '../interactions/gestures/MarqueeInteraction';
 import type { PenPreviewState } from '../rendering/PenPreviewRenderer';
@@ -327,18 +330,7 @@ export class ChromeProducer {
         nodeChangeAffectsLabels(dirty);
     }
     if (rebuildLabels) {
-      this.cachedLabels = collectContainerLabelsChrome({
-        graph,
-        presence,
-        worldTransformCache: wtc,
-        viewport,
-        selectedIds,
-        hoveredId,
-        theme,
-        selectionColor,
-        lodFlags: ctx.lodFlags,
-        measure: this.measure,
-      });
+      this.cachedLabels = collectContainerLabelsChrome(this.labelInputs());
       this.lastScale = viewport.scale;
     }
 
@@ -356,6 +348,59 @@ export class ChromeProducer {
       selectionColor,
       primaryColor,
     });
+  }
+
+  /**
+   * The inputs the container-label layout needs, read from the LIVE context.
+   * Shared by the per-frame draw (`build`) and the click-to-select hit test
+   * (`hitTestLabel`) so both lay the labels out identically.
+   */
+  private labelInputs(): CollectContainerLabelsChromeInputs {
+    const ctx = this.context;
+    const { selectedIds, hoveredId } = ctx.state.getSelection();
+    const { theme, selectionColor } = ctx.state.getTheme();
+    return {
+      graph: ctx.state.getGraph(),
+      presence: ctx.presence,
+      worldTransformCache: ctx.worldTransformCache,
+      viewport: ctx.state.getViewport(),
+      selectedIds,
+      hoveredId,
+      theme,
+      selectionColor,
+      lodFlags: ctx.lodFlags,
+      measure: this.measure,
+    };
+  }
+
+  /**
+   * Screen-space hit test for click-to-select on a container's NAME label — the
+   * render-core provider behind `getPlugin('containerLabels')` that
+   * `SelectionHandler` resolves (under PixiJS the `ContainerLabelRenderer` was
+   * this plugin; the fork has no such renderer, so the label-layout owner answers
+   * instead). Re-lays out the labels at the LIVE viewport, because labels are
+   * screen-space chrome — a pan moves them, so the hit rects must track the
+   * current viewport (the same freshness the Pixi renderer had by re-laying-out
+   * each frame). ONLY the painted text extent is hittable (`screenWidth` /
+   * `screenHeight`), never the whole container width. Returns the node id under
+   * the point, or null.
+   */
+  hitTestLabel(screenX: number, screenY: number): string | null {
+    const laid = laidOutContainerLabels(this.labelInputs());
+    // `layoutContainerLabels` returns largest-node-area first (paint order); the
+    // topmost (last-drawn) label wins a hit, so present the rects front-to-back.
+    const rects: LabelHitInfo[] = [];
+    for (let i = laid.length - 1; i >= 0; i--) {
+      const l = laid[i]!;
+      rects.push({
+        nodeId: l.nodeId,
+        anchorX: l.anchorX,
+        anchorY: l.anchorY,
+        width: l.screenWidth,
+        height: l.screenHeight,
+      });
+    }
+    return pickLabelAt(screenX, screenY, rects);
   }
 
   /** Build + encode the per-frame chrome buffer for `core.setChrome(bytes)`. */

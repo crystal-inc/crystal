@@ -26,7 +26,8 @@ import type { MarqueeState } from '../../src/interactions/gestures/MarqueeIntera
 import type { PenPreviewState } from '../../src/rendering/PenPreviewRenderer';
 import { ChromeProducer } from '../../src/render-core/ChromeProducer';
 import { FULL_DETAIL } from '../../src/core/lod';
-import { CONTAINER_LABEL_COLOR_LIGHT } from '../../src/config';
+import { CONTAINER_LABEL_COLOR_LIGHT, CONTAINER_LABEL_GAP_PX } from '../../src/config';
+import { computeContainerLabelLayout } from '../../src/rendering/helpers/containerLabelLayout';
 
 interface Plugins {
   marquee?: MarqueeState | null;
@@ -226,6 +227,64 @@ describe('ChromeProducer — container labels (frame names)', () => {
     expect(picked.labels[0]!.selected).toBe(true);
     // Selection flips the color away from the idle gray default.
     expect(picked.labels[0]!.color).not.toBe(idle.labels[0]!.color);
+  });
+});
+
+/**
+ * Click-to-select on a container's NAME label. `SelectionHandler` resolves the
+ * hit test via `getPlugin('containerLabels').hitTestLabel`; under render-core the
+ * `ChromeProducer` is that provider (the Pixi `ContainerLabelRenderer` that used
+ * to answer it isn't in the fork). The hit area is the PAINTED TEXT extent only —
+ * a click past the name but still inside the (wider) frame box must NOT select.
+ */
+describe('ChromeProducer — container-label hit test (click-to-select)', () => {
+  // Deterministic measurer (jsdom has no canvas 2d): 8px/char wide, height = fontSize.
+  const hitMeasure = (text: string, fontSize: number) => ({ width: text.length * 8, height: fontSize });
+
+  function producerWithFrame() {
+    const graph = createStandaloneSceneGraph();
+    // Frame far wider (300) than its 7-char name (56px) — so a click past the
+    // text but still within the frame width proves the hit area is the TEXT.
+    const id = addFrame(graph, 'Frame 1', { x: 10, y: 20, width: 300, height: 150 });
+    const producer = new ChromeProducer(makeContext({}, { graph }), hitMeasure);
+    // Label anchor (text bottom-left) in screen space at scale 1, no pan.
+    const anchor = computeContainerLabelLayout(
+      10, 20, 300, 150, 0, { x: 0, y: 0, scale: 1 }, CONTAINER_LABEL_GAP_PX,
+    );
+    const textWidth = 'Frame 1'.length * 8; // 56
+    return { producer, id, anchor, textWidth };
+  }
+
+  it('selects the frame when the click lands on its name text', () => {
+    const { producer, id, anchor } = producerWithFrame();
+    // A couple px inside the text rect ([anchorX, anchorX+w] × [anchorY-h, anchorY]).
+    expect(producer.hitTestLabel(anchor.x + 2, anchor.y - 2)).toBe(id);
+  });
+
+  it('does NOT select past the text — even though the point is inside the frame width', () => {
+    const { producer, anchor, textWidth } = producerWithFrame();
+    const x = anchor.x + textWidth + 30; // 96: past the text (right edge 66) …
+    expect(x).toBeLessThan(10 + 300); // … but well inside the 300px-wide frame box
+    expect(producer.hitTestLabel(x, anchor.y - 2)).toBeNull();
+  });
+
+  it('does NOT select below the label, in the frame body', () => {
+    const { producer, anchor } = producerWithFrame();
+    // anchorY is the rect's bottom; a point below it is the body, not the label.
+    expect(producer.hitTestLabel(anchor.x + 2, anchor.y + 20)).toBeNull();
+  });
+
+  it('returns null when LOD hides labels', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'Frame 1', { x: 10, y: 20, width: 300, height: 150 });
+    const producer = new ChromeProducer(
+      makeContext({}, { graph, lodFlags: { ...FULL_DETAIL, showContainerLabels: false } }),
+      hitMeasure,
+    );
+    const anchor = computeContainerLabelLayout(
+      10, 20, 300, 150, 0, { x: 0, y: 0, scale: 1 }, CONTAINER_LABEL_GAP_PX,
+    );
+    expect(producer.hitTestLabel(anchor.x + 2, anchor.y - 2)).toBeNull();
   });
 });
 
