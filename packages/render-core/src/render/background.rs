@@ -54,8 +54,10 @@ const DOT_MIN_SPACING: f32 = 4.0;
 // Rust frame loop for the eyedropper (decision I4), so a per-frame alpha would add
 // wire chatter for something that's a pure fn of the scale Rust already holds;
 // (2) it MIRRORS the renderer's LOD model (`@repo/renderer` config + `core/lod`),
-// where zoom-driven visibility is classically a renderer concern; (3) it's a
-// hand-mirrored twin of the retiring PixiJS `BackgroundRenderer`. A clean future
+// where zoom-driven visibility is classically a renderer concern; (3) its
+// `DOT_SPACING`/LOD thresholds still hand-mirror the retiring PixiJS
+// `BackgroundRenderer` (the crossfade constants no longer do — see the module doc).
+// A clean future
 // split: push these THRESHOLDS from TS over the wire once, keep the cheap per-frame
 // evaluation here. Until then, this is the single source of truth for the timing.
 
@@ -138,10 +140,12 @@ fn rgb_color(rgb: u32) -> Color {
 
 /// Linear 0→1 ramp of `x` across the band [`lo`, `hi`], clamped to [0, 1]. The one
 /// place the crossfade math divides, so the one place that has to stay well-defined
-/// for EVERY tuning of the constants: the dividing branch is reached only for
+/// for every tuning of the CONSTANTS: the dividing branch is reached only for
 /// `lo < x < hi`, which forces `hi > lo`, so an empty or inverted band (`hi <= lo`)
 /// can't divide by zero — it degrades to a hard STEP at `hi` (a collapsed fade is a
-/// valid, NaN-free "instant" transition).
+/// valid, NaN-free "instant" transition). A non-finite `x` still yields `NaN` (all
+/// comparisons false → the dividing branch); callers reject that downstream via
+/// their `> 0.0` guards.
 fn ramp(x: f32, lo: f32, hi: f32) -> f32 {
     if x <= lo {
         0.0
