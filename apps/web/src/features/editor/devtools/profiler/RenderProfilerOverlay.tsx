@@ -446,7 +446,7 @@ export function RenderProfilerOverlay() {
       role="dialog"
       aria-label="Render profiler"
       style={panelStyle}
-      className="absolute z-50 rounded-md border border-border bg-background/95 font-mono text-xs text-foreground shadow-lg backdrop-blur"
+      className="absolute z-50 rounded-md border border-border bg-background/95 font-mono text-section-label text-foreground shadow-lg backdrop-blur"
     >
       {/* Draggable header */}
       <div
@@ -503,7 +503,7 @@ export function RenderProfilerOverlay() {
                 <span>
                   over budget ({thresholdMs.toFixed(1)}ms): {view.overBudget}/{view.frameMs.length}
                 </span>
-                <span className="text-[10px] opacity-60">click a bar → breakdown</span>
+                <span className="text-caption opacity-60">click a bar → breakdown</span>
               </div>
               {selectedFrame && (
                 <PaintBreakdownPanel
@@ -518,7 +518,7 @@ export function RenderProfilerOverlay() {
               <div className="mb-1 flex items-center justify-between">
                 <span className="font-semibold">tiles (correctness)</span>
                 <div className="flex items-center gap-2">
-                  <label className="flex items-center gap-1 text-[10px] text-foreground-muted">
+                  <label className="flex items-center gap-1 text-caption text-foreground-muted">
                     <input
                       type="checkbox"
                       checked={debugTiles}
@@ -531,7 +531,7 @@ export function RenderProfilerOverlay() {
                   </label>
                   {/* General phantom-pixel probe: cached tile ≠ clean re-bake =
                       trail/ghost. Opt-in (costly per-tile re-bake + read-back). */}
-                  <label className="flex items-center gap-1 text-[10px] text-foreground-muted">
+                  <label className="flex items-center gap-1 text-caption text-foreground-muted">
                     <input
                       type="checkbox"
                       checked={phantomCheck}
@@ -688,22 +688,22 @@ function CurrentFramePanel({
       <div className="mt-1 flex items-baseline gap-4">
         {/* HERO — the real render work this frame. THE jank signal; red over budget. */}
         <span
-          className={`text-2xl font-bold tabular-nums ${overBudget ? 'text-red-400' : ''}`}
+          className={`text-display font-bold tabular-nums ${overBudget ? 'text-red-400' : ''}`}
           title="render() main-thread work this frame (sum of every pass) — THE value to watch; red when over the frame budget"
         >
           {renderMs !== null ? renderMs.toFixed(1) : '—'}
-          <span className="ml-0.5 text-sm font-normal text-foreground-muted">ms render</span>
+          <span className="ml-0.5 text-title font-normal text-foreground-muted">ms render</span>
         </span>
         {/* Muted cadence. Large = idle gap (the loop slept) — informational, not jank. */}
         <span
-          className="text-xs tabular-nums text-foreground-muted"
+          className="text-section-label tabular-nums text-foreground-muted"
           title="wall-clock since the last frame. Render-on-demand sleeps when idle, so a large value is just an idle gap — NOT jank."
         >
           {summary ? summary.dtMs.toFixed(0) : '—'}
           <span className="ml-0.5">ms since{idleGap ? ' · idle' : ''}</span>
         </span>
         <span
-          className="text-xs tabular-nums text-foreground-muted"
+          className="text-section-label tabular-nums text-foreground-muted"
           title="render() wall-to-wall timer — counts the idle gap before a wake frame; not jank"
         >
           {summary ? summary.totalFrameMs.toFixed(0) : '—'}
@@ -756,7 +756,7 @@ function BudgetLegend({ split }: { split: FrameBudgetSplit }) {
     { label: 'browser/gap', color: BUDGET_COLORS.gap, ms: split.browserGapMs },
   ];
   return (
-    <ul className="mt-1 flex gap-3 text-[10px] text-foreground-muted">
+    <ul className="mt-1 flex gap-3 text-caption text-foreground-muted">
       {rows.map((r) => (
         <li key={r.label} className="flex items-center gap-1">
           <span className="inline-block h-2 w-2 rounded-sm" style={{ backgroundColor: r.color }} />
@@ -788,7 +788,7 @@ function StackedBar({ breakdown }: { breakdown: PassBreakdown }) {
 function PassLegend({ breakdown }: { breakdown: PassBreakdown }) {
   const rows = breakdown.segments.filter((s) => s.micros > 0).sort((a, b) => b.micros - a.micros);
   return (
-    <ul className="mt-1 grid grid-cols-2 gap-x-2 text-[10px] text-foreground-muted">
+    <ul className="mt-1 grid grid-cols-2 gap-x-2 text-caption text-foreground-muted">
       {rows.map((s) => (
         <li key={s.label} className="flex items-center gap-1">
           <span className="inline-block h-2 w-2 rounded-sm" style={{ backgroundColor: s.color }} />
@@ -820,7 +820,7 @@ function TsStackedBar({ breakdown }: { breakdown: TsStageBreakdown }) {
 function TsLegend({ breakdown }: { breakdown: TsStageBreakdown }) {
   const rows = breakdown.segments.filter((s) => s.ms > 0).sort((a, b) => b.ms - a.ms);
   return (
-    <ul className="mt-1 grid grid-cols-2 gap-x-2 text-[10px] text-foreground-muted">
+    <ul className="mt-1 grid grid-cols-2 gap-x-2 text-caption text-foreground-muted">
       {rows.length === 0 && <li>ts: idle</li>}
       {rows.map((s) => (
         <li key={s.label} className="flex items-center gap-1">
@@ -851,7 +851,7 @@ function LaneRow({
 }) {
   return (
     <div
-      className={`grid grid-cols-[4.75rem_1fr] items-baseline gap-x-2 py-px text-[10px] ${
+      className={`grid grid-cols-[4.75rem_1fr] items-baseline gap-x-2 py-px text-caption ${
         warn ? 'font-semibold text-red-400' : ''
       } ${accent ?? ''}`}
     >
@@ -902,7 +902,7 @@ function TileHealth({
   const stretchColor =
     stretchNow > 1.5 ? 'text-red-400' : stretchNow > 1.08 ? 'text-amber-400' : 'text-emerald-400';
   return (
-    <div className="grid grid-cols-[1fr_1fr] gap-x-3 gap-y-0.5 text-[10px]">
+    <div className="grid grid-cols-[1fr_1fr] gap-x-3 gap-y-0.5 text-caption">
       <LaneRow label="blank" warn={blankNow > 0}>
         <Metric value={`${blankNow}`} strong />
         <Metric name="peak" value={`${blankPeak}`} />
@@ -996,7 +996,7 @@ function LoafLane({ stats, recent }: { stats: LoafStats; recent: LoafEntry[] }) 
         <Metric name="block" value={`${stats.totalBlockingMs.toFixed(0)}ms`} />
       </LaneRow>
       {shown.length > 0 && (
-        <ul className="ml-[4.75rem] mt-0.5 max-h-16 space-y-0.5 overflow-auto pl-2 text-[10px]">
+        <ul className="ml-[4.75rem] mt-0.5 max-h-16 space-y-0.5 overflow-auto pl-2 text-caption">
           {shown.map((e, i) => (
             <LoafBar key={i} totalMs={e.durationMs} blockMs={e.blockingDurationMs} maxMs={maxMs} />
           ))}
@@ -1021,7 +1021,7 @@ function CountersStrip({
   const s = frame.snapshot;
   const mib = (b: number): string => (b / 1_048_576).toFixed(1);
   return (
-    <section className="grid grid-cols-2 gap-x-3 gap-y-0.5 border-t border-border pt-2 text-[10px] text-foreground-muted">
+    <section className="grid grid-cols-2 gap-x-3 gap-y-0.5 border-t border-border pt-2 text-caption text-foreground-muted">
       <span>reraster: {s.tilesRerastered}</span>
       <span>save_layers: {s.saveLayers}</span>
       <span>fx_rebake: {s.effectRebakes}</span>
@@ -1075,7 +1075,7 @@ function PaintBreakdownPanel({ frame, onClose }: { frame: ProfilerFrame; onClose
   return (
     <section
       aria-label="Paint breakdown"
-      className="mt-2 rounded border border-border bg-black/30 p-2 text-[10px]"
+      className="mt-2 rounded border border-border bg-black/30 p-2 text-caption"
     >
       <div className="mb-1 flex items-center justify-between">
         <span className="font-semibold text-foreground">paint breakdown (selected frame)</span>

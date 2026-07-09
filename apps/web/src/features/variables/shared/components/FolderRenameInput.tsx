@@ -42,7 +42,7 @@ export function FolderRenameInput({
     onCommit,
   });
   return (
-    <label className="flex flex-col gap-0.5 w-full pr-3 py-1 text-[11px]">
+    <label className="flex flex-col gap-0.5 w-full pr-3 py-1 text-label">
       <span className="sr-only">New name</span>
       <input
         autoFocus
@@ -52,12 +52,12 @@ export function FolderRenameInput({
           bindings.onKeyDown(e);
           if (e.key === 'Escape') onCancel();
         }}
-        className={`h-5 w-full px-1 rounded text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${
+        className={`h-5 w-full px-1 rounded text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${
           error ? 'ring-1 ring-red-400/50' : ''
         }`}
       />
       {error && (
-        <span className="px-1 text-[10px] text-red-400/80">{error}</span>
+        <span className="px-1 text-caption text-red-400/80">{error}</span>
       )}
     </label>
   );

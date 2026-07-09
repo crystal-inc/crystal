@@ -95,7 +95,7 @@ export function AlignmentGrid({
           aria-pressed={isBaseline}
           title='Align on text baseline'
           onClick={() => onChange(primary, 'baseline')}
-          className={`flex items-center justify-center rounded-md text-[10px] leading-none transition-colors cursor-pointer ${
+          className={`flex items-center justify-center rounded-md text-caption leading-none transition-colors cursor-pointer ${
             isBaseline
               ? 'bg-primary text-primary-foreground'
               : 'text-foreground-muted hover:text-foreground hover:bg-foreground/10'

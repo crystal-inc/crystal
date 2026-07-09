@@ -186,7 +186,7 @@ export function VariableRow({
           }`}
           onClick={handleClick}
         >
-          <span className="flex items-center gap-1.5 text-[11px] text-[var(--foreground)] truncate mr-2">
+          <span className="flex items-center gap-1.5 text-label text-[var(--foreground)] truncate mr-2">
             {icon}
             {leafName}
             {unresolved && <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />}
@@ -226,7 +226,7 @@ export function VariableRow({
       <button
         type="button"
         title={tooltip}
-        className={`relative px-2.5 py-1 rounded-md text-[11px] font-medium text-[var(--foreground)] bg-[var(--panel-input-bg)] hover:bg-[var(--surface-hover)] transition-colors truncate max-w-[140px] flex items-center gap-1 ${
+        className={`relative px-2.5 py-1 rounded-md text-label font-medium text-[var(--foreground)] bg-[var(--panel-input-bg)] hover:bg-[var(--surface-hover)] transition-colors truncate max-w-[140px] flex items-center gap-1 ${
           unresolved ? 'border-l-2 border-red-400/60 pl-2' : ''
         }`}
         onClick={handleClick}

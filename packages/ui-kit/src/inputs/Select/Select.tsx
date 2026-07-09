@@ -135,7 +135,7 @@ export function Select({
         aria-expanded={open}
         {...getReferenceProps()}
         className={cn(
-          'relative flex items-center h-7 rounded-md pl-2 pr-6 text-left text-[11px] text-foreground-secondary cursor-pointer',
+          'relative flex items-center h-7 rounded-md pl-2 pr-6 text-left text-label text-foreground-secondary cursor-pointer',
           'focus:outline-none focus:ring-1 focus:ring-primary transition-colors',
           className,
         )}
@@ -163,7 +163,7 @@ export function Select({
                     <div
                       key={item.key}
                       style={{ paddingLeft: INDENT_BASE + item.depth * INDENT_STEP }}
-                      className="pr-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--foreground-muted)] select-none"
+                      className="pr-3 py-1 text-caption font-semibold uppercase tracking-wide text-[var(--foreground-muted)] select-none"
                     >
                       {item.label}
                     </div>
@@ -184,7 +184,7 @@ export function Select({
                     {...getItemProps({ onClick: () => choose(item.value) })}
                     style={{ paddingLeft: INDENT_BASE + item.depth * INDENT_STEP }}
                     className={cn(
-                      'flex items-center gap-1.5 w-full pr-3 py-1 text-[11px] text-left rounded-[5px] transition-colors',
+                      'flex items-center gap-1.5 w-full pr-3 py-1 text-label text-left rounded-[5px] transition-colors',
                       selected
                         ? 'bg-[var(--primary)] text-white'
                         : active

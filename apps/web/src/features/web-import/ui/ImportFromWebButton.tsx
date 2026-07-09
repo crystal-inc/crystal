@@ -47,7 +47,7 @@ function CaptureStatus() {
     return () => clearInterval(id);
   });
   return (
-    <div className='flex items-center gap-2 text-[12px] text-[var(--foreground-muted)]'>
+    <div className='flex items-center gap-2 text-section-label text-[var(--foreground-muted)]'>
       <Loader2 size={13} className='animate-spin' />
       <span>{CAPTURE_STATUS_MESSAGES[index]}</span>
     </div>
@@ -91,7 +91,7 @@ export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
       <button
         type='button'
         onClick={() => setOpen(true)}
-        className='flex items-center gap-1.5 px-4 py-2 rounded-lg border border-foreground/10 text-sm font-medium text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer'
+        className='flex items-center gap-1.5 px-4 py-2 rounded-lg border border-foreground/10 text-title font-medium text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer'
       >
         <Globe size={15} />
         Import from website
@@ -100,8 +100,8 @@ export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
       <Dialog open={open} onClose={handleClose} ariaLabel='Import from website' closeOnOutsideClick glass={false} className='w-[440px] p-0'>
         <div className='flex items-center justify-between px-5 py-4 border-b border-[var(--panel-separator)]'>
           <div className='flex flex-col gap-0.5'>
-            <span className='text-sm font-semibold text-[var(--foreground)]'>Import from website</span>
-            <span className='text-[11px] text-[var(--foreground-muted)]'>Turn any live page into an editable design.</span>
+            <span className='text-title font-semibold text-[var(--foreground)]'>Import from website</span>
+            <span className='text-label text-[var(--foreground-muted)]'>Turn any live page into an editable design.</span>
           </div>
           <button
             type='button'
@@ -132,7 +132,7 @@ export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
                 }}
                 placeholder='stripe.com'
                 aria-label='Website URL'
-                className='h-10 w-full pl-9 pr-3 rounded-lg text-sm bg-[var(--panel-input-bg)] text-[var(--foreground)] placeholder:text-[var(--foreground-muted)] border border-transparent outline-none focus:border-[var(--primary)] transition-colors disabled:opacity-50'
+                className='h-10 w-full pl-9 pr-3 rounded-lg text-title bg-[var(--panel-input-bg)] text-[var(--foreground)] placeholder:text-[var(--foreground-muted)] border border-transparent outline-none focus:border-[var(--primary)] transition-colors disabled:opacity-50'
               />
             </div>
           )}
@@ -140,7 +140,7 @@ export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
           {importing && <CaptureStatus />}
 
           {error && (
-            <div role='alert' className='p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-[12px] text-red-400'>
+            <div role='alert' className='p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-section-label text-red-400'>
               {error}
             </div>
           )}
@@ -153,7 +153,7 @@ export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
             type='button'
             onClick={handleClose}
             disabled={importing}
-            className='h-8 px-3 rounded-lg text-[12px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors disabled:opacity-40'
+            className='h-8 px-3 rounded-lg text-section-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors disabled:opacity-40'
           >
             Cancel
           </button>
@@ -161,7 +161,7 @@ export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
             <button
               type='button'
               onClick={() => onImported(pending.workspaceId)}
-              className='h-8 px-4 rounded-lg text-[12px] font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors'
+              className='h-8 px-4 rounded-lg text-section-label font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors'
             >
               Open workspace
             </button>
@@ -170,7 +170,7 @@ export function ImportFromWebButton({ onImported }: ImportFromWebButtonProps) {
               type='button'
               onClick={handleImport}
               disabled={importing || url.trim().length === 0}
-              className='flex items-center gap-1.5 h-8 px-4 rounded-lg text-[12px] font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 transition-colors'
+              className='flex items-center gap-1.5 h-8 px-4 rounded-lg text-section-label font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 transition-colors'
             >
               {importing && <Loader2 size={12} className='animate-spin' />}
               {importing ? 'Importing…' : 'Import'}

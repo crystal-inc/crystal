@@ -88,7 +88,7 @@ export function ColorInput({
           <VariableBindingPill path={boundPath} className="max-w-[80px]" />
         </button>
       ) : (
-        <span className="flex-1 text-[11px] text-foreground font-mono truncate">
+        <span className="flex-1 text-label text-foreground font-mono truncate">
           {paint.type === 'solid' ? rgbaToHex(paint.color) : paint.type}
         </span>
       )}

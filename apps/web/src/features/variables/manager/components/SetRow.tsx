@@ -71,7 +71,7 @@ interface StatusIndicatorProps {
  */
 function StatusIndicator({ status, onChange }: StatusIndicatorProps) {
   const base =
-    'inline-flex items-center gap-1 h-5 px-1.5 rounded text-[10px] font-medium shrink-0 leading-none';
+    'inline-flex items-center gap-1 h-5 px-1.5 rounded text-caption font-medium shrink-0 leading-none';
 
   const tone =
     status === 'enabled'
@@ -153,7 +153,7 @@ export function SetRow({
       <button
         type="button"
         style={leftPadStyle}
-        className={`flex items-center gap-2 flex-1 min-w-0 ${paddingClass} text-[11px] text-left ${
+        className={`flex items-center gap-2 flex-1 min-w-0 ${paddingClass} text-label text-left ${
           selected ? 'text-[var(--foreground)]' : 'text-[var(--foreground-muted)]'
         }`}
         onClick={onClick}
@@ -167,7 +167,7 @@ export function SetRow({
           </span>
         )}
         <span className="truncate flex-1">{name}</span>
-        {badge && <span className="text-[9px] text-[var(--foreground-muted)] shrink-0 mr-1">{badge}</span>}
+        {badge && <span className="text-caption text-[var(--foreground-muted)] shrink-0 mr-1">{badge}</span>}
       </button>
       {status && (
         <div className="shrink-0 pr-2">
@@ -192,7 +192,7 @@ function RenameInput({
 
   return (
     <input
-      className="w-full h-7 px-3 py-1.5 text-[11px] rounded-md bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+      className="w-full h-7 px-3 py-1.5 text-label rounded-md bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
       autoFocus
       onFocus={(e) => e.currentTarget.select()}
       {...bindings}

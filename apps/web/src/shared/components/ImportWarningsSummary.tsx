@@ -18,7 +18,7 @@ export function ImportWarningsSummary({ warnings, className }: ImportWarningsSum
   return (
     <div
       role='status'
-      className={`flex flex-col gap-1.5 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[12px] text-amber-500 ${className ?? ''}`}
+      className={`flex flex-col gap-1.5 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-section-label text-amber-500 ${className ?? ''}`}
     >
       <span className='font-medium'>
         Imported with {warnings.length} warning{warnings.length === 1 ? '' : 's'}

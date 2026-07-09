@@ -90,10 +90,10 @@ export function GradientPanel({ paint, onChange }: GradientPanelProps) {
 
       {'angle' in paint && (
         <label className="flex items-center gap-2">
-          <span className="text-[10px] text-foreground-muted">Angle</span>
+          <span className="text-caption text-foreground-muted">Angle</span>
           <input
             type="number"
-            className="bg-surface-secondary text-foreground text-xs font-mono px-1.5 py-0.5 rounded w-16"
+            className="bg-surface-secondary text-foreground text-section-label font-mono px-1.5 py-0.5 rounded w-16"
             value={Math.round(paint.angle)} onChange={(e) => handleAngleChange(Number(e.target.value))} min={0} max={360}
           />
         </label>
@@ -106,10 +106,10 @@ export function GradientPanel({ paint, onChange }: GradientPanelProps) {
           <label> so the input has an accessible name (no test-only props). */}
       {!('angle' in paint) && (
         <label className="flex items-center gap-2">
-          <span className="text-[10px] text-foreground-muted">Rotate</span>
+          <span className="text-caption text-foreground-muted">Rotate</span>
           <input
             type="number"
-            className="bg-surface-secondary text-foreground text-xs font-mono px-1.5 py-0.5 rounded w-16"
+            className="bg-surface-secondary text-foreground text-section-label font-mono px-1.5 py-0.5 rounded w-16"
             value={rotationFromGradientTransform(paint.transform)}
             onChange={(e) => handleRotateChange(Number(e.target.value))}
             min={0}

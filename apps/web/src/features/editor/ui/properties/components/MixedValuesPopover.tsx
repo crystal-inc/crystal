@@ -17,7 +17,7 @@ export function MixedValuesPopover({ items }: { items: readonly MixedValueItem[]
   return (
     <ul
       tabIndex={-1}
-      className="pointer-events-none flex min-w-[160px] flex-col gap-1 p-2 text-[11px]"
+      className="pointer-events-none flex min-w-[160px] flex-col gap-1 p-2 text-label"
     >
       {items.map((item) => (
         <li key={item.id} className="flex justify-between gap-3">

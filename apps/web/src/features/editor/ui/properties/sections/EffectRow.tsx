@@ -67,7 +67,7 @@ export function EffectRow({
           onClick={() => setExpanded((v) => !v)}
           className={expanded ? '' : '-rotate-90'}
         />
-        <span className="flex-1 text-[11px] text-foreground-secondary">
+        <span className="flex-1 text-label text-foreground-secondary">
           {EFFECT_LABELS[effect.type]}
         </span>
         <IconButton icon={effect.visible ? Eye : EyeOff} variant="compact" onClick={() => onUpdate({ visible: !effect.visible })} />

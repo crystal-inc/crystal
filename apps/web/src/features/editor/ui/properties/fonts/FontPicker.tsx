@@ -49,7 +49,7 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
         ref={setTriggerEl}
         type="button"
         onClick={() => setOpen(!open)}
-        className={`w-full h-7 rounded px-2 text-[11px] text-left truncate cursor-pointer focus:outline-none ${mixed ? 'text-foreground-muted' : 'text-foreground-secondary'}`}
+        className={`w-full h-7 rounded px-2 text-label text-left truncate cursor-pointer focus:outline-none ${mixed ? 'text-foreground-muted' : 'text-foreground-secondary'}`}
         style={{ background: 'var(--panel-input-bg)' }}
       >
         {mixed ? 'Mixed' : value}
@@ -65,7 +65,7 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
               placeholder="Search fonts..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full h-7 rounded px-2 text-[11px] text-foreground-secondary bg-transparent border border-border focus:outline-none focus:border-primary"
+              className="w-full h-7 rounded px-2 text-label text-foreground-secondary bg-transparent border border-border focus:outline-none focus:border-primary"
             />
           </div>
 
@@ -88,7 +88,7 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
           <div className="max-h-72 overflow-y-auto">
             {grouped.map((group) => (
               <div key={group.value}>
-                <div className="px-3 py-1.5 text-[10px] text-foreground-tertiary font-medium">
+                <div className="px-3 py-1.5 text-caption text-foreground-tertiary font-medium">
                   {group.label}
                 </div>
                 {group.fonts.map((font) => (
@@ -113,7 +113,7 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
               </div>
             ))}
             {grouped.length === 0 && (
-              <div className="px-3 py-4 text-[11px] text-foreground-tertiary text-center">
+              <div className="px-3 py-4 text-label text-foreground-tertiary text-center">
                 No fonts found
               </div>
             )}
@@ -130,7 +130,7 @@ function CategoryChip({ label, active, onClick }: { label: string; active: boole
     <button
       type="button"
       onClick={onClick}
-      className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] cursor-pointer transition-colors ${
+      className={`shrink-0 px-2 py-0.5 rounded-full text-caption cursor-pointer transition-colors ${
         active
           ? 'bg-primary text-white'
           : 'bg-transparent text-foreground-tertiary hover:text-foreground-secondary'
@@ -174,7 +174,7 @@ function FontOption({
       type="button"
       onClick={onClick}
       {...hoverBindings}
-      className={`w-full px-3 py-1.5 text-left text-[13px] cursor-pointer truncate transition-colors ${
+      className={`w-full px-3 py-1.5 text-left text-title cursor-pointer truncate transition-colors ${
         selected
           ? 'bg-primary/10 text-primary'
           : 'text-foreground-secondary hover:bg-foreground-secondary/5'

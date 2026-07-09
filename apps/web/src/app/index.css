@@ -49,17 +49,23 @@
   --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
   --font-display: 'Gabarito', 'Inter', ui-sans-serif, sans-serif;
 
-  /* UI text scale — the SINGLE source for panel/chrome font sizes. Tailwind v4
-     turns each `--text-*` into a `text-<name>` utility, so labels stay equal by
-     using the token, never a bespoke `text-[11px]`. Four tiers cover the panel:
-       section-label → section headers (Position, Fill, …)
-       label         → sub-headers + field labels + default body
-       caption       → secondary hints
-       micro         → tiny meta */
-  --text-section-label: 12px;
-  --text-label: 11px;
+  /* UI text scale — 4 consolidated tiers, the SINGLE source for chrome font
+     sizes. Tailwind v4 turns each `--text-*` into a `text-<name>` utility, so
+     labels stay equal by using the token, NEVER a bespoke `text-[11px]`.
+       caption       (10) ← 8, 9, 10          secondary / meta
+       label         (11) ← 11                 field labels + body (default)
+       section-label (12) ← 12, text-xs        section headers
+       title         (14) ← 13, 14 (text-sm), 16   titles / buttons / emphasis
+     Display tiers for the rare big text — also tokenised so no loose value ever
+     leaks back in:
+       display    (24) ← 22, 24 (text-2xl)
+       display-lg (64) ← hero empty-state */
   --text-caption: 10px;
-  --text-micro: 9px;
+  --text-label: 11px;
+  --text-section-label: 12px;
+  --text-title: 14px;
+  --text-display: 24px;
+  --text-display-lg: 64px;
 }
 
 @layer base {

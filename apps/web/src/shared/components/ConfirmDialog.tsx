@@ -47,23 +47,23 @@ export function useConfirmDialog() {
     <Dialog open onClose={() => close(false)} ariaLabel={pending.options.title ?? 'Confirmation'} closeOnOutsideClick glass={false} className="w-[360px] p-0">
       <div className="flex flex-col gap-3 p-4">
         {pending.options.title && (
-          <span className="text-[13px] font-semibold text-[var(--foreground)]">
+          <span className="text-title font-semibold text-[var(--foreground)]">
             {pending.options.title}
           </span>
         )}
-        <div className="text-[12px] text-[var(--foreground)]">{pending.options.message}</div>
+        <div className="text-section-label text-[var(--foreground)]">{pending.options.message}</div>
         <div className="flex justify-end gap-2 pt-1">
           <button
             type="button"
             onClick={() => close(false)}
-            className="h-7 px-3 rounded-md text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
+            className="h-7 px-3 rounded-md text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
           >
             {pending.options.cancelLabel ?? 'Cancel'}
           </button>
           <button
             type="button"
             onClick={() => close(true)}
-            className={`h-7 px-3 rounded-md text-[11px] font-medium transition-colors ${
+            className={`h-7 px-3 rounded-md text-label font-medium transition-colors ${
               pending.options.destructive
                 ? 'bg-red-500 text-white hover:bg-red-600'
                 : 'bg-[var(--foreground)] text-[var(--panel-bg)]'

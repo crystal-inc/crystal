@@ -41,7 +41,7 @@ const DECORATION_OPTIONS: ToggleOption<string>[] = [
   {
     value: 'underline-strike',
     title: 'Underline + Strike',
-    render: <span className="underline [text-decoration:underline_line-through] text-[10px] leading-none">U</span>,
+    render: <span className="underline [text-decoration:underline_line-through] text-caption leading-none">U</span>,
   },
 ];
 
@@ -50,7 +50,7 @@ const CASE_OPTIONS: ToggleOption<string>[] = [
   { value: 'upper', title: 'Uppercase', render: 'AG' },
   { value: 'lower', title: 'Lowercase', render: 'ag' },
   { value: 'title', title: 'Title Case', render: 'Ag' },
-  { value: 'small-caps', title: 'Small Caps', render: <span className="lowercase">A<span className="text-[8px]">G</span></span> },
+  { value: 'small-caps', title: 'Small Caps', render: <span className="lowercase">A<span className="text-caption">G</span></span> },
 ];
 
 const TRIM_OPTIONS: ToggleOption<string>[] = [
@@ -94,7 +94,7 @@ function ToggleGroup<T extends string>({
             type="button"
             title={o.title}
             onClick={() => onChange(o.value)}
-            className={`h-7 min-w-7 px-1.5 flex items-center justify-center rounded text-[10px] cursor-pointer transition-colors ${
+            className={`h-7 min-w-7 px-1.5 flex items-center justify-center rounded text-caption cursor-pointer transition-colors ${
               isActive ? 'bg-primary/10 text-primary' : 'text-foreground-muted hover:text-foreground'
             }`}
             style={!isActive ? { background: 'var(--panel-input-bg)' } : undefined}

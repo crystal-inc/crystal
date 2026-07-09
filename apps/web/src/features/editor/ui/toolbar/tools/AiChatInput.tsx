@@ -25,7 +25,7 @@ export function AiChatInput() {
           }
         }}
         placeholder="Ask anything…"
-        className="bg-transparent outline-none flex-1 min-w-0 text-sm text-foreground placeholder:text-foreground/40"
+        className="bg-transparent outline-none flex-1 min-w-0 text-title text-foreground placeholder:text-foreground/40"
       />
       <button
         type="button"

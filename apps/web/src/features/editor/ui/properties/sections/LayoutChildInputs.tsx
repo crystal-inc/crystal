@@ -143,13 +143,13 @@ function SizeLimitInput({
 
   return (
     <InputRow>
-      <span className='shrink-0 text-[11px] text-foreground-muted'>{label}</span>
+      <span className='shrink-0 text-label text-foreground-muted'>{label}</span>
       <input
         {...bindings}
         aria-label={ariaLabel}
         placeholder='–'
         inputMode='numeric'
-        className='min-w-0 flex-1 border-none bg-transparent text-right text-[11px] tabular-nums text-foreground outline-none'
+        className='min-w-0 flex-1 border-none bg-transparent text-right text-label tabular-nums text-foreground outline-none'
       />
     </InputRow>
   );

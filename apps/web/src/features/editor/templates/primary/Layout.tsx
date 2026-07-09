@@ -36,12 +36,12 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   if (boot.state === 'error') {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
-        <p className="text-foreground-muted text-sm">Workspace failed to load</p>
-        <p className="text-foreground-muted text-xs">{boot.error}</p>
+        <p className="text-foreground-muted text-title">Workspace failed to load</p>
+        <p className="text-foreground-muted text-section-label">{boot.error}</p>
         <button
           type="button"
           onClick={() => navigate({ screen: 'picker' })}
-          className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors cursor-pointer"
+          className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-title font-medium hover:bg-primary/90 transition-colors cursor-pointer"
         >
           Back to workspaces
         </button>
@@ -52,7 +52,7 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   if (boot.state === 'loading') {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
-        <p className="text-foreground-muted text-sm">Loading...</p>
+        <p className="text-foreground-muted text-title">Loading...</p>
       </div>
     );
   }

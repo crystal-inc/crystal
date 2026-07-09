@@ -25,7 +25,7 @@ function TextPropertyInput({
         <input
           {...bindings}
           aria-label={label}
-          className="min-w-0 flex-1 border-none bg-transparent text-right text-[11px] text-foreground outline-none"
+          className="min-w-0 flex-1 border-none bg-transparent text-right text-label text-foreground outline-none"
         />
       </InputRow>
     </Properties.Row>
@@ -135,7 +135,7 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
         <Properties.Section label="Component Set">
           <Properties.Stack>
             {data.variants.map((v) => (
-              <span key={v.id} className="text-[11px] text-foreground-muted">{v.name}</span>
+              <span key={v.id} className="text-label text-foreground-muted">{v.name}</span>
             ))}
             <Button variant="ghost" className="justify-start" onClick={data.addVariant}>
               + Add Variant
