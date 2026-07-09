@@ -3,6 +3,7 @@ import type { ExportSetting } from '@repo/engine/nodes';
 import { useSceneNode } from '@/features/editor/core/stores/scene';
 import { setExportSettings } from '@/features/editor/core/operations/exportSettings';
 import { runExport } from '@/features/editor/core/operations/runExport';
+import { reportOpFailure } from '@/features/editor/core/operations/reportOpFailure';
 
 /** A fresh export row — PNG @1× with no suffix (the common design-tool default). */
 function makeDefaultExportSetting(): ExportSetting {
@@ -29,7 +30,7 @@ export function useExportSettings(ids: readonly string[]) {
 
   const write = (next: ExportSetting[]) => {
     if (!nodeId) return;
-    void setExportSettings({ nodeId, settings: next });
+    reportOpFailure(setExportSettings({ nodeId, settings: next }), 'Update export settings');
   };
 
   return {

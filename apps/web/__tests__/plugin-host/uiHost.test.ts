@@ -17,7 +17,13 @@ function makeFakeBridge() {
   const bridge: PluginBridge = {
     registerIframe: (win) => registered.push(win),
     postToUI: (payload) => posted.push(payload),
-    onMessage: (cb) => messageCallbacks.push(cb),
+    onMessage: (cb) => {
+      messageCallbacks.push(cb);
+      return () => {
+        const i = messageCallbacks.indexOf(cb);
+        if (i >= 0) messageCallbacks.splice(i, 1);
+      };
+    },
     dispose: vi.fn(),
   };
   return { bridge, registered, posted, messageCallbacks };
@@ -128,6 +134,46 @@ describe('createUiHost', () => {
 
       expect(usePluginHostStore.getState().ui).toBeNull();
       expect(registered).toEqual([null]);
+    });
+
+    it('drops every bridge subscription so the singleton bridge does not leak it', () => {
+      const { bridge, messageCallbacks } = makeFakeBridge();
+      const ui = createUiHost(bridge);
+      ui.onMessage(vi.fn());
+      ui.onMessage(vi.fn());
+      expect(messageCallbacks).toHaveLength(2);
+
+      ui.close();
+
+      expect(messageCallbacks).toHaveLength(0);
+    });
+  });
+
+  describe('teardown via the session abort signal', () => {
+    it('drops bridge subscriptions when the signal aborts (session close does not call ui.close)', () => {
+      const { bridge, messageCallbacks } = makeFakeBridge();
+      const ac = new AbortController();
+      const ui = createUiHost(bridge, ac.signal);
+      ui.onMessage(vi.fn());
+      expect(messageCallbacks).toHaveLength(1);
+
+      ac.abort();
+
+      expect(messageCallbacks).toHaveLength(0);
+    });
+
+    it('a subscription opened AFTER an abort is not retained across a second abort cycle', () => {
+      const { bridge, messageCallbacks } = makeFakeBridge();
+      const ac = new AbortController();
+      const ui = createUiHost(bridge, ac.signal);
+      ac.abort();
+
+      // The host is torn down, but a late onMessage still routes to the bridge;
+      // close() must still clear it (no signal fires twice with { once: true }).
+      ui.onMessage(vi.fn());
+      ui.close();
+
+      expect(messageCallbacks).toHaveLength(0);
     });
   });
 });

@@ -4,6 +4,7 @@ import { getNodeLayoutGrids } from '@repo/engine/layout';
 import type { RGBA } from '@repo/paint';
 import { useSceneNode } from '@/features/editor/core/stores/scene';
 import { setLayoutGrids } from '@/features/editor/core/operations/setLayoutGrids';
+import { reportOpFailure } from '@/features/editor/core/operations/reportOpFailure';
 
 /** Default overlay tint — red at 10% alpha (the conventional layout-grid color). */
 const DEFAULT_GRID_COLOR: RGBA = { r: 1, g: 0, b: 0, a: 0.1 };
@@ -44,7 +45,7 @@ export function useLayoutGrids(ids: readonly string[]) {
 
   const write = (next: LayoutGrid[]) => {
     if (!nodeId) return;
-    void setLayoutGrids({ nodeId, grids: next });
+    reportOpFailure(setLayoutGrids({ nodeId, grids: next }), 'Update layout grids');
   };
 
   return {

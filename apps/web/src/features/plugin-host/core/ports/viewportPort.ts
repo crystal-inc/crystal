@@ -1,5 +1,4 @@
 import type { Bounds } from '@repo/engine/geometry';
-import type { NodeId } from '@repo/engine/nodes';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
 import type { ViewportPort, ViewportState } from '@uplug/sdk/session';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
@@ -65,16 +64,20 @@ export function createViewportPort(surface: WorkspaceSurface): ViewportPort {
 
     focusBounds(nodeIds) {
       // The port method is sync (void); the rendered-bounds reads are async, so
-      // fire-and-forget — matching figma's non-awaited `scrollAndZoomIntoView`.
+      // fire-and-forget — matching figma's non-awaited `scrollAndZoomIntoView`. The
+      // `nodeIds` are plain strings; the engine's `NodeId` is a string alias, so
+      // no cast is needed. A rejected read surfaces via `.catch` (never-silent).
       void (async () => {
         const resolved: Bounds[] = [];
         for (const id of nodeIds) {
-          const b = await surface.reads.getRenderedBounds(id as unknown as NodeId);
+          const b = await surface.reads.getRenderedBounds(id);
           if (b) resolved.push(b);
         }
         const union = unionBounds(resolved);
         if (union) surface.controls.focusBounds(union);
-      })();
+      })().catch((err: unknown) => {
+        console.error('[plugin-host viewport] focusBounds failed', err);
+      });
     },
   };
 }

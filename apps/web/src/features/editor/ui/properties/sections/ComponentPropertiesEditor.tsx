@@ -5,6 +5,7 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow'
 import { Toggle } from '@repo/ui-kit/inputs/Toggle'
 import { Button } from '@repo/ui-kit/buttons/Button'
 import { IconButton } from '@repo/ui-kit/buttons/IconButton'
+import { useDraftEditor } from '@repo/ui-kit/hooks'
 import { useComponentProperties } from '../hooks/useComponentProperties'
 import { Properties } from '../index'
 
@@ -36,6 +37,36 @@ function TextField({
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
         autoFocus={autoFocus}
+        className="min-w-0 flex-1 border-none bg-transparent text-[11px] text-foreground outline-none"
+      />
+    </InputRow>
+  )
+}
+
+/**
+ * The persisted default-value field for a TEXT property already in the list.
+ * Unlike the create-form `TextField` (transient local state, committed on a
+ * button/Enter), this writes to the doc — so it commits the draft on blur/Enter
+ * via `useDraftEditor` rather than firing a `doc.atomic` on every keystroke (N
+ * chars would otherwise be N undo entries).
+ */
+function DefaultTextField({
+  ariaLabel,
+  value,
+  onCommit,
+  className,
+}: {
+  ariaLabel: string
+  value: string
+  onCommit: (v: string) => void
+  className?: string
+}): ReactNode {
+  const { bindings } = useDraftEditor<string>({ external: value, onCommit })
+  return (
+    <InputRow className={className}>
+      <input
+        aria-label={ariaLabel}
+        {...bindings}
         className="min-w-0 flex-1 border-none bg-transparent text-[11px] text-foreground outline-none"
       />
     </InputRow>
@@ -105,11 +136,11 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
               />
             )}
             {def.type === 'text' && (
-              <TextField
+              <DefaultTextField
                 className="w-28"
                 ariaLabel={`${def.name} default`}
                 value={typeof def.defaultValue === 'string' ? def.defaultValue : ''}
-                onChange={(v) => data.editProperty(def.id, { defaultValue: v })}
+                onCommit={(v) => data.editProperty(def.id, { defaultValue: v })}
               />
             )}
             {def.type === 'instanceSwap' && (

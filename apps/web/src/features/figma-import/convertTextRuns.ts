@@ -38,11 +38,14 @@ const RUN_STYLE_FIELDS = [
  */
 function mergeRunStyle(base: NodeChange, override: FigmaTextStyleOverride): TextStyleSource {
   const merged: Record<string, unknown> = {};
-  const baseRecord = base as unknown as Record<string, unknown>;
-  const overrideRecord = override as unknown as Record<string, unknown>;
+  // `override` carries an index signature (`[key: string]: unknown`), so its
+  // fields read as `unknown` directly; `base` reads through the `TextStyleSource`
+  // view (a narrowing cast — every field it shares matches by type), covering the
+  // decoration sub-fields base doesn't declare.
+  const baseStyle = base as TextStyleSource;
   for (const field of RUN_STYLE_FIELDS) {
-    const ov = overrideRecord[field];
-    merged[field] = ov !== undefined ? ov : baseRecord[field];
+    const ov = override[field];
+    merged[field] = ov !== undefined ? ov : baseStyle[field];
   }
   return merged as TextStyleSource;
 }
@@ -94,7 +97,7 @@ export function buildStyledParagraphs(node: NodeChange, push?: PushWarning): Tex
   // per-run styling is untrustworthy — fall back to base-only + warn.
   if (styleIDs.length !== characters.length) {
     push?.(
-      'mixed-text',
+      'Mixed text',
       `per-run style-id array length (${styleIDs.length}) doesn't match character count (${characters.length}) — per-run styles dropped`,
     );
     return asPlainParagraphs();
@@ -103,7 +106,7 @@ export function buildStyledParagraphs(node: NodeChange, push?: PushWarning): Tex
   // Never-silent: variable-font axis overrides per run aren't modeled (glyph
   // marks carry weight/style, not arbitrary axes).
   if (overrideTable.some((o) => Array.isArray(o.fontVariations) && o.fontVariations.length > 0)) {
-    push?.('mixed-text', 'per-run font variations (variable-font axes) are not preserved');
+    push?.('Mixed text', 'per-run font variations (variable-font axes) are not preserved');
   }
 
   const overrideByStyleID = new Map<number, FigmaTextStyleOverride>();
@@ -117,6 +120,15 @@ export function buildStyledParagraphs(node: NodeChange, push?: PushWarning): Tex
     const cached = marksByStyleID.get(styleID);
     if (cached) return cached;
     const override = styleID === 0 ? undefined : overrideByStyleID.get(styleID);
+    // A non-zero style id with no entry in the override table is dangling — the
+    // run silently falls back to the base style. Surface it (once per id, since
+    // the result is cached below), matching the length-mismatch guard above.
+    if (styleID !== 0 && !override) {
+      push?.(
+        'Mixed text',
+        `a text run references style id ${styleID} with no entry in the style table — its base style was used`,
+      );
+    }
     const marks = override
       ? buildRunMarks(mergeRunStyle(node, override), { push, seenFontSubs })
       : baseMarks;

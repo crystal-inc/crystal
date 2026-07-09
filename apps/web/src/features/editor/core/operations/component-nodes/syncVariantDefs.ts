@@ -1,4 +1,4 @@
-import type { SceneGraph } from '@repo/workspace';
+import type { SceneGraph } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';

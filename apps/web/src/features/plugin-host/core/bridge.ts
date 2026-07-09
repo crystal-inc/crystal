@@ -48,8 +48,13 @@ export interface PluginBridge {
   registerIframe(win: Window | null): void;
   /** main→UI: post the RAW payload to the registered iframe window (no-op if none registered). */
   postToUI(payload: unknown): void;
-  /** UI→main: subscribe to inbound messages from the registered iframe (RAW, unwrapped). */
-  onMessage(cb: (payload: unknown) => void): void;
+  /**
+   * UI→main: subscribe to inbound messages from the registered iframe (RAW,
+   * unwrapped). Returns an unsubscribe — the caller (a session's `uiHost`) MUST
+   * call it on teardown, otherwise the bridge singleton keeps a dead session's
+   * handler registered and every future message fans out to it too.
+   */
+  onMessage(cb: (payload: unknown) => void): () => void;
   /** Tear down the window listener + clear all state. Idempotent. */
   dispose(): void;
 }
@@ -139,8 +144,11 @@ export function createPluginBridge(options: CreatePluginBridgeOptions = {}): Plu
       registeredWin?.postMessage(payload, '*');
     },
     onMessage(cb) {
-      if (disposed) return;
+      if (disposed) return () => {};
       callbacks.add(cb);
+      return () => {
+        callbacks.delete(cb);
+      };
     },
     dispose() {
       if (disposed) return;

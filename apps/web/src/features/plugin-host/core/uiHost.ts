@@ -28,8 +28,22 @@ const DEFAULT_UI_HEIGHT = 200;
  * Build the `PluginUI` for a session over the given bridge. `show` writes the
  * session-local store; messaging + resize + close flow through the store and the
  * bridge. One plugin UI at a time (v1).
+ *
+ * The `signal` is the SESSION's abort signal (the panel aborts it on
+ * close/replace/unmount). Every `onMessage` subscription this host opens is
+ * unsubscribed when that signal fires OR when `close()` runs, so the shared
+ * app-wide bridge never accumulates a torn-down session's handler (a leak +
+ * duplicate-delivery across plugin runs). `session.close()` does NOT invoke
+ * `PluginUI.close()`, so the signal is the reliable teardown hook.
  */
-export function createUiHost(bridge: PluginBridge): PluginUI {
+export function createUiHost(bridge: PluginBridge, signal?: AbortSignal): PluginUI {
+  const unsubscribes = new Set<() => void>();
+  const clearSubscriptions = (): void => {
+    for (const off of unsubscribes) off();
+    unsubscribes.clear();
+  };
+  signal?.addEventListener('abort', clearSubscriptions, { once: true });
+
   return {
     show(source: string, opts: PluginUIShowOptions): void {
       usePluginHostStore.getState().setUi({
@@ -45,7 +59,7 @@ export function createUiHost(bridge: PluginBridge): PluginUI {
       bridge.postToUI(payload);
     },
     onMessage(cb: (payload: unknown) => void): void {
-      bridge.onMessage(cb);
+      unsubscribes.add(bridge.onMessage(cb));
     },
     resize(width: number, height: number): void {
       usePluginHostStore.getState().setSize(width, height);
@@ -55,6 +69,9 @@ export function createUiHost(bridge: PluginBridge): PluginUI {
       // Forget the iframe so a late UI→main message after close can't reach a
       // torn-down plugin (source identity no longer matches anything registered).
       bridge.registerIframe(null);
+      // Drop this session's bridge handlers so the singleton bridge doesn't
+      // fan future messages to a torn-down session (leak + duplicate delivery).
+      clearSubscriptions();
     },
   };
 }

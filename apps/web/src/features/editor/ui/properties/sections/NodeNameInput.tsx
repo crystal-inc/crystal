@@ -55,7 +55,9 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
             inputRef={inputRef}
             name={nodeName}
             onCommit={(next) => {
-              void renameComponentNode({ nodeId, name: next });
+              renameComponentNode({ nodeId, name: next }).catch((err: unknown) =>
+                console.error('Failed to rename node', err),
+              );
               setIsEditing(false);
             }}
           />
