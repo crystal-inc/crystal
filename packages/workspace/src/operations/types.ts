@@ -50,7 +50,12 @@ export interface MoveNodeInput {
 
 export interface WrapInContainerInput {
   nodeIds: readonly NodeId[];
-  type?: 'frame' | 'section';
+  // 'group' is the Cmd+G wrap path. The engine's `wrapInContainer` accepts all
+  // three container types, and the LocalScene preview interpreter
+  // (`applyOpToLocalScene`) builds the ghost via `createNode(type)`, so a group
+  // wrap previews generically. This is a TS-only Operation shape — it never
+  // crosses the delta wire to render-core, so widening it has no Rust impact.
+  type?: 'frame' | 'section' | 'group';
 }
 
 export interface UnwrapContainerInput {
