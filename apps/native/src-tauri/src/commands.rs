@@ -106,13 +106,17 @@ fn parse_rgba_header(buf: &[u8]) -> Option<(u32, u32, u32, &[u8])> {
 
 // ── shared forwarding helpers ────────────────────────────────────────────────
 
-/// Extract the raw invoke BODY (the binary transport). A non-raw / absent body
-/// yields an empty slice — the render-core handlers treat an empty buffer as a
-/// benign no-op, so this never fabricates a malformed payload.
-fn raw_body(request: &Request<'_>) -> Vec<u8> {
+/// Extract the raw invoke BODY (the binary transport). A body that is present but
+/// NOT `Raw` (a JSON body reaching a binary command) is a transport REGRESSION,
+/// not a benign case — so it returns `Err("expected raw body")`, which the TS host
+/// latches DEAD on (loud + correct: the wrong body shape blanks the canvas either
+/// way, so failing loudly is strictly better than a silent empty no-op). A
+/// Raw-but-EMPTY body stays a benign `Ok(empty)` — the render-core handlers treat
+/// an empty buffer as a no-op (wasm parity).
+fn raw_body(request: &Request<'_>) -> Result<Vec<u8>, String> {
     match request.body() {
-        InvokeBody::Raw(bytes) => bytes.clone(),
-        _ => Vec::new(),
+        InvokeBody::Raw(bytes) => Ok(bytes.clone()),
+        _ => Err("expected raw body".to_string()),
     }
 }
 
@@ -158,7 +162,7 @@ pub async fn apply_deltas(
     request: Request<'_>,
 ) -> Result<i32, String> {
     log_first_command("apply_deltas");
-    let bytes = raw_body(&request);
+    let bytes = raw_body(&request)?;
     let host = state.host.clone();
     tauri::async_runtime::spawn_blocking(move || with_host_arc(&host, |h| h.apply_deltas(bytes)))
         .await
@@ -170,7 +174,7 @@ pub async fn apply_deltas(
 #[tauri::command]
 pub fn set_chrome(state: State<AppState>, request: Request<'_>) -> Result<(), String> {
     log_first_command("set_chrome");
-    let bytes = raw_body(&request);
+    let bytes = raw_body(&request)?;
     with_host(state.inner(), |host| host.set_chrome(bytes))
 }
 
@@ -294,18 +298,22 @@ pub fn set_phantom_check(state: State<AppState>, on: bool) -> Result<(), String>
 
 // ── binary registrations (raw body: LE u32 header ++ bytes) ──────────────────
 
-// A malformed (short-buffer) registration is a benign no-op, NOT a rejection:
+// A malformed (short-buffer) RAW registration is a benign no-op, NOT a rejection:
 // the TS host latches DEAD on ANY rejection of a void call, so returning `Err`
 // here would kill the ENTIRE native path over one malformed font/asset. Warn and
 // return `Ok(())` — a missing glyph/image is a far smaller failure than dropping
 // to WASM for the whole session. (A well-formed registration whose HOST is dead
 // still surfaces `Err("host dead")` via `with_host` — that latch is intended.)
+//
+// A NON-raw body is different: it is a transport regression, not a content
+// problem, so `raw_body(&request)?` propagates `Err` and latches dead (loud +
+// correct). Only a short RAW buffer takes the benign warn-and-continue path.
 
 /// `register_font` — 16-byte header `[id, weight, style, flags]` ++ TTF bytes.
 #[tauri::command]
 pub fn register_font(state: State<AppState>, request: Request<'_>) -> Result<(), String> {
     log_first_command("register_font");
-    let body = raw_body(&request);
+    let body = raw_body(&request)?;
     let Some((id, weight, style, flags, rest)) = parse_font_header(&body) else {
         eprintln!("[glaze-native] register_font: short buffer (< 16B header); ignored");
         return Ok(());
@@ -320,7 +328,7 @@ pub fn register_font(state: State<AppState>, request: Request<'_>) -> Result<(),
 #[tauri::command]
 pub fn register_asset(state: State<AppState>, request: Request<'_>) -> Result<(), String> {
     log_first_command("register_asset");
-    let body = raw_body(&request);
+    let body = raw_body(&request)?;
     let Some((id, rest)) = parse_asset_header(&body) else {
         eprintln!("[glaze-native] register_asset: short buffer (< 4B header); ignored");
         return Ok(());
@@ -333,7 +341,7 @@ pub fn register_asset(state: State<AppState>, request: Request<'_>) -> Result<()
 #[tauri::command]
 pub fn register_asset_rgba(state: State<AppState>, request: Request<'_>) -> Result<(), String> {
     log_first_command("register_asset_rgba");
-    let body = raw_body(&request);
+    let body = raw_body(&request)?;
     let Some((id, w, h, rest)) = parse_rgba_header(&body) else {
         eprintln!("[glaze-native] register_asset_rgba: short buffer (< 12B header); ignored");
         return Ok(());
@@ -438,7 +446,7 @@ pub fn set_canvas_rect(
     log_first_command("set_canvas_rect");
     let _ = dpr;
     let handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
+    if let Err(e) = app.run_on_main_thread(move || {
         // Both Apple targets update the injected layer's frame; `set_layer_frame`
         // owns the per-OS y handling (macOS bottom-left flip against `viewport_h`
         // = window.innerHeight vs iOS top-left straight-through). On macOS the
@@ -457,7 +465,11 @@ pub fn set_canvas_rect(
         {
             let _ = (&handle, x, y, w, h, viewport_h);
         }
-    });
+    }) {
+        // Rare, but meaningful: the layer frame won't update, leaving a stale
+        // Metal rect. Surface it rather than swallow it.
+        eprintln!("[glaze-native] set_canvas_rect: run_on_main_thread failed: {e}");
+    }
 }
 
 #[cfg(test)]
