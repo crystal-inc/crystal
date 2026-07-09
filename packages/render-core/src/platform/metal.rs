@@ -125,17 +125,20 @@ pub fn present_drawable(
 /// `nextDrawable`/`present` from a background thread when each frame runs in its
 /// own `autoreleasepool`.
 ///
-/// SAFETY: after the render thread is spawned, the layer is touched EXCLUSIVELY
+/// SAFETY: after the render thread is spawned, the layer is MUTATED exclusively
 /// by that thread — drawable acquisition/present AND every CA property write
 /// (`setDrawableSize` is driven by the render-thread `resize` closure, see
-/// `LayerTarget`). The main thread performs NO CA writes on this layer post-spawn,
-/// so there is no cross-thread aliasing at all — the ownership is single-threaded,
-/// not merely serialized by Core Animation. Adapted (pattern + safety argument)
-/// from the spike's `SendLayer` (`spikes/tauri-hybrid/src-tauri/src/render.rs`).
+/// `LayerTarget`). The precise invariant is render-thread-exclusive MUTATION, not
+/// sole ownership: the main-thread `NSView` still RETAINS the layer (it is the
+/// view's backing layer) — but it performs NO CA property writes on it
+/// post-spawn, so there is never concurrent mutation. That is what makes `Send`
+/// sound here. Adapted (pattern + safety argument) from the spike's `SendLayer`
+/// (`spikes/tauri-hybrid/src-tauri/src/render.rs`).
 pub struct SendLayer(pub Retained<CAMetalLayer>);
 
-// SAFETY: see the type doc — post-spawn the render thread is the layer's SOLE
-// accessor (draws + all CA property writes); the main thread never touches it.
+// SAFETY: see the type doc — post-spawn the render thread is the layer's sole
+// MUTATOR (draws + all CA property writes); the retaining main-thread NSView
+// never writes CA properties on it, so there is no concurrent mutation.
 unsafe impl Send for SendLayer {}
 
 /// On-screen [`FrameTarget`](crate::native_api::FrameTarget): each `begin_frame`
