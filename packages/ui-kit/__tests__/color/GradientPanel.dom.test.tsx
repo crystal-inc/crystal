@@ -70,3 +70,54 @@ describe('<GradientPanel> rotation control → 2×3 transform', () => {
     expect(latest!.transform).toBeUndefined();
   });
 });
+
+describe('<GradientPanel> single rotation control per kind', () => {
+  const noop = () => {};
+
+  it('linear renders ONLY its native Angle — no redundant Rotate', () => {
+    const linear: GradientPaint = { type: 'linear-gradient', stops: STOPS, angle: 0 };
+    render(<GradientPanel paint={linear} onChange={noop} />);
+
+    expect(screen.getByLabelText('Angle')).toBeTruthy();
+    expect(screen.queryByLabelText('Rotate')).toBeNull();
+  });
+
+  it('angular renders ONLY its native Angle — no redundant Rotate', () => {
+    const angular: GradientPaint = {
+      type: 'angular-gradient',
+      stops: STOPS,
+      center: { x: 0.5, y: 0.5 },
+      angle: 0,
+    };
+    render(<GradientPanel paint={angular} onChange={noop} />);
+
+    expect(screen.getByLabelText('Angle')).toBeTruthy();
+    expect(screen.queryByLabelText('Rotate')).toBeNull();
+  });
+
+  it('radial renders Rotate (its sole rotation control) and no Angle', () => {
+    const radial: GradientPaint = {
+      type: 'radial-gradient',
+      stops: STOPS,
+      center: { x: 0.5, y: 0.5 },
+      radius: { x: 0.5, y: 0.5 },
+    };
+    render(<GradientPanel paint={radial} onChange={noop} />);
+
+    expect(screen.getByLabelText('Rotate')).toBeTruthy();
+    expect(screen.queryByLabelText('Angle')).toBeNull();
+  });
+
+  it('diamond renders Rotate (its sole rotation control) and no Angle', () => {
+    const diamond: GradientPaint = {
+      type: 'diamond-gradient',
+      stops: STOPS,
+      center: { x: 0.5, y: 0.5 },
+      radius: { x: 0.5, y: 0.5 },
+    };
+    render(<GradientPanel paint={diamond} onChange={noop} />);
+
+    expect(screen.getByLabelText('Rotate')).toBeTruthy();
+    expect(screen.queryByLabelText('Angle')).toBeNull();
+  });
+});
