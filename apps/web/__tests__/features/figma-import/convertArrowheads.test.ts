@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { convertArrowheads } from '@/features/figma-import/convertArrowheads';
 import { convertFigmaTree } from '@/features/figma-import/convertNode';
+import { createWarningCollector } from '@/features/figma-import/importWarnings';
 import { treeNode } from './_fixtures';
 
 describe('convertArrowheads', () => {
@@ -43,6 +44,44 @@ describe('convertArrowheads', () => {
       startArrowhead: 'ARROW_LINES',
       endArrowhead: 'SOMETHING_NEW',
     })).toEqual({ startArrowhead: 'arrow', endArrowhead: 'none' });
+  });
+});
+
+describe('convertArrowheads — lossy-endpoint warnings', () => {
+  it('warns when a non-none endpoint style has no engine equivalent', () => {
+    const push = vi.fn();
+    convertArrowheads({ endArrowhead: 'SOMETHING_NEW' }, push);
+    expect(push).toHaveBeenCalledWith('Arrowhead', expect.stringContaining('SOMETHING_NEW'));
+  });
+
+  it('does NOT warn for NONE / known / circle endpoints', () => {
+    const push = vi.fn();
+    convertArrowheads({ startArrowhead: 'NONE', endArrowhead: 'NONE' }, push);
+    convertArrowheads({ startArrowhead: 'ARROW_LINES', endArrowhead: 'CIRCLE_FILLED' }, push);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('keeps the known sibling AND warns when only one endpoint is unknown', () => {
+    const push = vi.fn();
+    const result = convertArrowheads({ startArrowhead: 'ARROW_LINES', endArrowhead: 'SOMETHING_NEW' }, push);
+    expect(result).toEqual({ startArrowhead: 'arrow', endArrowhead: 'none' });
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith('Arrowhead', expect.stringContaining('SOMETHING_NEW'));
+  });
+
+  it('surfaces the warning through the whole tree conversion (arrow node keeps importing)', () => {
+    const line = treeNode('LINE', 'Arrow', {
+      size: { x: 100, y: 0 },
+      startArrowhead: 'ARROW_LINES',
+      endArrowhead: 'SOMETHING_NEW',
+    });
+    const c = createWarningCollector();
+    const { nodes } = convertFigmaTree([line], [], new Map(), new Map(), c.push);
+
+    const arrow = nodes.find((n) => n.type === 'arrow');
+    expect(arrow, 'the line still imports as an arrow node').toBeDefined();
+    expect(arrow?.components.arrowheads).toEqual({ startArrowhead: 'arrow', endArrowhead: 'none' });
+    expect(c.warnings.some((w) => w.feature === 'Arrowhead' && /SOMETHING_NEW/.test(w.reason))).toBe(true);
   });
 });
 
