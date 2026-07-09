@@ -81,12 +81,14 @@ export function getNodeDefaults(type: NodeType): Partial<NodeComponents> {
       };
     case 'group':
       // Box-less container: the `children` bag is the container discriminator
-      // (never clips — a group has no box), the `effects` bag is present for
-      // 1:1 Figma shadow/blur. Deliberately NO fills/strokes/cornerRadius —
-      // their absence is what makes downstream box-gates skip the group.
+      // (never clips — a group has no box). Deliberately NO fills / strokes /
+      // cornerRadius / effects — their absence is what makes downstream
+      // box-gates skip the group. A group has no body to cast a shadow / blur
+      // from, so it never carries its OWN effects; a Fill / Stroke / Effects
+      // edit against a selected group forwards to its paintable children (see
+      // `resolveStyleTargetIds`), which is where those styles actually render.
       return {
         children: { clipContent: false, layout: null },
-        effects: { effects: [] },
       };
     case 'text': {
       const preset = DEFAULT_TEXT_PRESET;
