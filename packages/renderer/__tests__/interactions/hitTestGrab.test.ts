@@ -97,3 +97,32 @@ describe('hitTestGrab — padding does not reach a child through its frame body'
     expect(hitTestGrab(graph, { x: 43, y: 30 }, vp1, spatialIndex, none)).toBe('f');
   });
 });
+
+describe('hitTestGrab — a frame with a child, beside a rect: nearest OUTER edge wins', () => {
+  // Frame 'f' [0,0,100,100] holding a child 'c', and a standalone rect 'r'
+  // [106,0,100,100] to the right — a 6-unit gap, both haloes covering the middle.
+  // A pointer in the gap grabs whichever OUTER edge is closer; the child stays deep
+  // inside 'f' and never wins from outside. 'r' is added last → topmost, so this
+  // also confirms nearest beats z-order across a frame/rect pair.
+  function frameBesideRect() {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'f' });
+    graph.addNode({ ...createNode('rect', { transform: { x: 20, y: 20, width: 60, height: 60 } }), id: 'c' }, 'f');
+    graph.addNode({ ...createNode('rect', { transform: { x: 106, y: 0, width: 100, height: 100 } }), id: 'r' });
+    const spatialIndex = new SpatialIndex();
+    reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+    return { graph, spatialIndex };
+  }
+
+  it('grabs the FRAME when the gap pointer is closer to it — not its child, not the rect', () => {
+    const { graph, spatialIndex } = frameBesideRect();
+    // x=102: 2 from the frame edge (100), 4 from the rect edge (106).
+    expect(hitTestGrab(graph, { x: 102, y: 50 }, vp1, spatialIndex, none)).toBe('f');
+  });
+
+  it('grabs the RECT when the gap pointer is closer to it', () => {
+    const { graph, spatialIndex } = frameBesideRect();
+    // x=104: 4 from the frame edge, 2 from the rect edge.
+    expect(hitTestGrab(graph, { x: 104, y: 50 }, vp1, spatialIndex, none)).toBe('r');
+  });
+});
