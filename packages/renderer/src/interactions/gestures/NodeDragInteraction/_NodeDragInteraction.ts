@@ -174,7 +174,20 @@ export class NodeDragInteraction implements CanvasInteraction {
     const nodeId = this.resolveDragTarget(e, rawHitId, graph, state);
     if (!nodeId) return false;
 
-    this.beginDrag(nodeId, worldPoint);
+    this.beginDragFor(e, nodeId, worldPoint);
+    return true;
+  }
+
+  /**
+   * Arm a move gesture on a SPECIFIC node from `grabPoint` (world). The single
+   * entry point every grab surface funnels through: the body hit-test above,
+   * and — for surfaces painted OUTSIDE the node body (so they can't be
+   * hit-tested) — a caller that already resolved the target, e.g. a container's
+   * name LABEL sitting above the frame (SelectionHandler). A pointerup with no
+   * movement stays a pure select: `onPointerUp` commits only on a real delta.
+   */
+  beginDragFor(e: PointerEvent, nodeId: string, grabPoint: Point): void {
+    this.beginDrag(nodeId, grabPoint);
 
     // Subscribe to modifier keys for the gesture's lifetime so Shift press/release
     // re-computes the axis-lock live without a pointer move.
@@ -184,10 +197,9 @@ export class NodeDragInteraction implements CanvasInteraction {
     // Alt+drag: arm with ALL selected nodes so the entire selection is
     // duplicated once the pointer crosses the drag threshold.
     if (e.altKey) {
-      const { selectedIds } = state.getSelection();
-      this.altDuplicate.arm([...selectedIds], nodeId, worldPoint);
+      const { selectedIds } = this.context.state.getSelection();
+      this.altDuplicate.arm([...selectedIds], nodeId, grabPoint);
     }
-    return true;
   }
 
   onPointerMove(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): void {

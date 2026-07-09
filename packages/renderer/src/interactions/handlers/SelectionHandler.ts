@@ -34,6 +34,7 @@ export class SelectionHandler extends BaseInputHandler {
   private activeInteraction: CanvasInteraction | null = null;
   private transformInteraction!: TransformInteraction;
   private marqueeInteraction!: MarqueeInteraction;
+  private nodeDrag!: NodeDragInteraction;
   private lastPointerDownTime = 0;
   private lastPointerDownNodeId: string | null = null;
   private clickCount = 0;
@@ -48,11 +49,12 @@ export class SelectionHandler extends BaseInputHandler {
     super.init(context);
     this.marqueeInteraction = new MarqueeInteraction(context);
     this.transformInteraction = new TransformInteraction(context);
+    this.nodeDrag = new NodeDragInteraction(context);
     this.interactions = [
       new PathEditInteraction(context),
       new CornerRadiusInteraction(context),
       this.transformInteraction,
-      new NodeDragInteraction(context),
+      this.nodeDrag,
       this.marqueeInteraction,
     ];
   }
@@ -115,6 +117,15 @@ export class SelectionHandler extends BaseInputHandler {
       this.lastPointerDownTime = Date.now();
       this.lastPointerDownNodeId = labelHitId;
       this.clickCount = 1;
+      // A container's name label is a GRAB SURFACE for its node: it is painted
+      // ABOVE the body (outside the hit-test), so arm the move gesture on it
+      // directly through the same primitive the body hit funnels into. A plain
+      // click stays a pure select (a zero-move drag commits nothing); a drag
+      // moves the container — label and body share one drag path.
+      if (this.context.state.getActiveTool().activeTool === 'move') {
+        this.nodeDrag.beginDragFor(event, labelHitId, worldPoint);
+        this.activeInteraction = this.nodeDrag;
+      }
       return;
     }
 

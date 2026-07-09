@@ -101,14 +101,22 @@ interface Setup {
   state: CanvasStateProvider;
   selectedIds: Set<string>;
   canvas: HTMLCanvasElement;
+  presence: { setLocalPresence: ReturnType<typeof vi.fn> };
 }
 
-function setup(initialSelection: string[] = []): Setup {
+function setup(
+  initialSelection: string[] = [],
+  opts: { hitTestLabel?: (x: number, y: number) => string | null } = {},
+): Setup {
   const graph = createStandaloneSceneGraph();
   // Two well-separated rects so a click on (50, 50) hits 'a' and a click on
   // (220, 220) hits 'b'. The marquee handoff in test 2 stays inside 'a'.
   graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'a' });
   graph.addNode({ ...createNode('rect', { transform: { x: 200, y: 200, width: 50, height: 50 } }), id: 'b' });
+  // A frame far from a/b for the label-drag tests. Its name label is painted
+  // ABOVE the body, so a grab there (mocked via `opts.hitTestLabel`) never
+  // overlaps a/b — the body hit-test at the label point returns null.
+  graph.addNode({ ...createNode('frame', { transform: { x: 400, y: 400, width: 100, height: 100 } }), id: 'f' });
 
   const selectedIds = new Set<string>(initialSelection);
   const state = makeProvider(graph, selectedIds);
@@ -148,7 +156,10 @@ function setup(initialSelection: string[] = []): Setup {
       onKeyup: vi.fn(() => () => {}),
     } as unknown,
     dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
-    getPlugin: (_name: string) => undefined,
+    getPlugin: (name: string) =>
+      name === 'containerLabels' && opts.hitTestLabel
+        ? { hitTestLabel: opts.hitTestLabel }
+        : undefined,
     requestRender: vi.fn(),
     textEditing: null,
     worldTransformCache: new WorldTransformCache(),
@@ -159,7 +170,7 @@ function setup(initialSelection: string[] = []): Setup {
   const handler = new SelectionHandler();
   handler.init(ctx);
 
-  return { graph, handler, state, selectedIds, canvas };
+  return { graph, handler, state, selectedIds, canvas, presence };
 }
 
 function pointerEvent(
@@ -259,5 +270,47 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
 
     // No toggle — this path goes through the interaction loop (NodeDrag, etc.)
     expect(state.toggleSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe('SelectionHandler — container label is a grab surface', () => {
+  // Frame 'f' lives at (400,400)-(500,500). Its name label is painted ABOVE the
+  // body; the mock reports a label hit for points just above/around the frame
+  // top (y < 400), where the body hit-test itself returns null.
+  const labelPoint = { clientX: 410, clientY: 385 };
+  const hitTestLabel = (x: number, y: number): string | null =>
+    y < 400 && x > 380 && x < 520 ? 'f' : null;
+
+  it('dragging a container by its label moves the container', () => {
+    const { handler, state, canvas, presence } = setup([], { hitTestLabel });
+
+    // grab the label...
+    handler.onPointerDown(pointerEvent('pointerdown', labelPoint), canvas);
+    expect(state.select).toHaveBeenCalledWith(['f']);
+
+    // ...and drag +50,+50 (well past MIN_DRAG_THRESHOLD)
+    handler.onPointerMove(pointerEvent('pointermove', { clientX: 460, clientY: 435 }), canvas);
+
+    // the move gesture wrote a presence override that shifted 'f' right + down
+    expect(presence.setLocalPresence).toHaveBeenCalled();
+    const last = presence.setLocalPresence.mock.calls.at(-1)?.[0] as {
+      overrides: Map<string, { x: number; y: number }>;
+    };
+    const override = last.overrides.get('f');
+    expect(override).toBeDefined();
+    expect(override!.x).toBeGreaterThan(400);
+    expect(override!.y).toBeGreaterThan(400);
+  });
+
+  it('a plain label click selects but does NOT move the container (zero-move = pure select)', async () => {
+    const { handler, state, canvas, graph } = setup([], { hitTestLabel });
+
+    handler.onPointerDown(pointerEvent('pointerdown', labelPoint), canvas);
+    await handler.onPointerUp(pointerEvent('pointerup', labelPoint), canvas);
+
+    expect(state.select).toHaveBeenCalledWith(['f']);
+    // a click that never moved leaves the frame exactly where it was
+    expect(graph.getNode('f')!.components.transform.x).toBe(400);
+    expect(graph.getNode('f')!.components.transform.y).toBe(400);
   });
 });
