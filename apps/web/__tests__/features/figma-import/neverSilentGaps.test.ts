@@ -41,17 +41,17 @@ function warningsFor(nodes: FigmaTreeNode[], blobs = [], zip = new Map()) {
 }
 
 // ── RESOLVED #1: unknown arrowhead variant is no longer a SILENT loss ─────────
-// The engine models only none / arrow / circle, so an endpoint style it can't
-// recognise has no equivalent and the cap stays 'none' (a genuine ceiling —
-// degrading an unknown shape to a generic arrow would invent a marker the source
-// may not have). That drop is now SURFACED as an 'Arrowhead' warning instead of
-// vanishing silently. The mapping itself is unchanged (convertArrowheads keeps
-// its 'none' fallback); only the previously-missing warning is added.
-describe('never-silent gap — unknown arrowhead variant (resolved: warns)', () => {
-  it('keeps the unknown endpoint as "none" but no longer drops it silently', () => {
+// The engine already collapses every recognised arrow-family shape (triangle /
+// diamond / …) to the generic 'arrow', so an UNRECOGNISED non-NONE endpoint
+// degrades the SAME way — it keeps a visible arrow (the source drew a marker;
+// only the exact shape is unmodellable) rather than vanishing to 'none'. The
+// shape approximation is SURFACED as an 'Arrowhead' warning. Dropping to 'none'
+// would silently delete a marker the source actually had.
+describe('never-silent gap — unknown arrowhead variant (resolved: degrades + warns)', () => {
+  it('degrades the unknown endpoint to a generic arrow (marker kept, not silently dropped)', () => {
     expect(
       convertArrowheads({ startArrowhead: 'ARROW_LINES', endArrowhead: 'SOMETHING_NEW' } as never),
-    ).toEqual({ startArrowhead: 'arrow', endArrowhead: 'none' });
+    ).toEqual({ startArrowhead: 'arrow', endArrowhead: 'arrow' });
   });
 
   it('warns when a line drops an unrecognised endpoint style (was silent)', () => {

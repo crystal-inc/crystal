@@ -35,15 +35,18 @@ describe('convertArrowheads', () => {
     })).toEqual({ startArrowhead: 'arrow', endArrowhead: 'arrow' });
   });
 
-  it('returns null when an unknown variant is the only value (both ends resolve to none)', () => {
-    expect(convertArrowheads({ endArrowhead: 'SOMETHING_NEW' })).toBeNull();
+  it('shows an unknown-only endpoint as a generic arrow (marker kept, not null)', () => {
+    expect(convertArrowheads({ endArrowhead: 'SOMETHING_NEW' })).toEqual({
+      startArrowhead: 'none',
+      endArrowhead: 'arrow',
+    });
   });
 
-  it('maps unknown values to "none" while keeping a known sibling', () => {
+  it('degrades an unknown variant to a generic arrow, keeping a known sibling too', () => {
     expect(convertArrowheads({
       startArrowhead: 'ARROW_LINES',
       endArrowhead: 'SOMETHING_NEW',
-    })).toEqual({ startArrowhead: 'arrow', endArrowhead: 'none' });
+    })).toEqual({ startArrowhead: 'arrow', endArrowhead: 'arrow' });
   });
 });
 
@@ -61,10 +64,12 @@ describe('convertArrowheads — lossy-endpoint warnings', () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it('keeps the known sibling AND warns when only one endpoint is unknown', () => {
+  it('keeps both ends as arrows AND warns when only one endpoint is unknown', () => {
     const push = vi.fn();
     const result = convertArrowheads({ startArrowhead: 'ARROW_LINES', endArrowhead: 'SOMETHING_NEW' }, push);
-    expect(result).toEqual({ startArrowhead: 'arrow', endArrowhead: 'none' });
+    // Known start → 'arrow' (silent, deliberate); unknown end → generic 'arrow'
+    // (marker kept) + a single warning about the approximated shape.
+    expect(result).toEqual({ startArrowhead: 'arrow', endArrowhead: 'arrow' });
     expect(push).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledWith('Arrowhead', expect.stringContaining('SOMETHING_NEW'));
   });
@@ -80,7 +85,7 @@ describe('convertArrowheads — lossy-endpoint warnings', () => {
 
     const arrow = nodes.find((n) => n.type === 'arrow');
     expect(arrow, 'the line still imports as an arrow node').toBeDefined();
-    expect(arrow?.components.arrowheads).toEqual({ startArrowhead: 'arrow', endArrowhead: 'none' });
+    expect(arrow?.components.arrowheads).toEqual({ startArrowhead: 'arrow', endArrowhead: 'arrow' });
     expect(c.warnings.some((w) => w.feature === 'Arrowhead' && /SOMETHING_NEW/.test(w.reason))).toBe(true);
   });
 });
