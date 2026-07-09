@@ -48,6 +48,40 @@ describe('CanvasContextMenu — "Wrap in group" eligibility (meta.canGroup)', ()
     expect(screen.getByText('can-group')).toBeTruthy();
   });
 
+  it('is eligible for a CROSS-PARENT multi-selection (nodes in different frames)', async () => {
+    await renderWithDoc(
+      <CanvasContextMenuProvider>
+        <Probe />
+      </CanvasContextMenuProvider>,
+      {
+        setup: (d) => {
+          const page = d.getPages()[0];
+          attachSceneGraph(page.sceneGraph);
+          page.sceneGraph.addNode({
+            ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } }),
+            id: 'fa',
+          });
+          page.sceneGraph.addNode({
+            ...createNode('frame', { transform: { x: 300, y: 0, width: 200, height: 200 } }),
+            id: 'fb',
+          });
+          page.sceneGraph.addNode(
+            { ...createNode('rect', { transform: { x: 5, y: 5, width: 10, height: 10 } }), id: 'a' },
+            'fa',
+          );
+          page.sceneGraph.addNode(
+            { ...createNode('rect', { transform: { x: 5, y: 5, width: 10, height: 10 } }), id: 'b' },
+            'fb',
+          );
+          // Two rects living in DIFFERENT frames.
+          useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
+        },
+      },
+    );
+
+    expect(screen.getByText('can-group')).toBeTruthy();
+  });
+
   it('is NOT eligible when the selection contains a rootOnly node (slice)', async () => {
     await renderWithDoc(
       <CanvasContextMenuProvider>
