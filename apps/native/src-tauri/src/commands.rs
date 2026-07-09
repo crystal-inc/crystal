@@ -131,7 +131,10 @@ fn with_host_arc<T>(
 }
 
 /// `with_host_arc` against the state's shared host handle — the sync path used by
-/// the fire-and-forget (channel-`send`-only) commands, which never block.
+/// the fire-and-forget (channel-`send`-only) commands. The `send` itself never
+/// blocks, but acquiring the host mutex CAN wait briefly — up to ~a frame — when
+/// a blocking command (`apply_deltas` or a read-back) is mid-round-trip holding
+/// the lock (the mutex serialises all commands, one in-flight at a time in v1).
 fn with_host<T>(
     state: &AppState,
     f: impl FnOnce(&RenderHost) -> Result<T, HostDead>,

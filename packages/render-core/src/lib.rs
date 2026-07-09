@@ -38,7 +38,11 @@ pub mod platform;
 // Native driver: the render thread owning `RenderState` behind an
 // export-mirroring channel (the native analog of `wasm_api.rs`). Gated to the
 // native Metal build — it must NOT leak into the featureless or emscripten
-// builds (it depends on `platform::metal`-shaped construction + std threads).
+// builds: it drives render OFF the input thread via std threads (the native
+// model), which the single-threaded emscripten target neither has nor wants.
+// The module itself is platform-agnostic over the `FrameTarget` trait — it does
+// NOT import `platform::metal`; the concrete Metal target is supplied by the
+// caller (apps/native).
 #[cfg(all(feature = "metal", not(target_os = "emscripten")))]
 pub mod native_api;
 

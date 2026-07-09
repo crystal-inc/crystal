@@ -2,8 +2,9 @@
 //!
 //! This crate is deliberately THIN: it opens a transparent webview loading the
 //! `apps/web` editor and injects a `CAMetalLayer` behind it that a render-core
-//! `RenderHost` paints natively (Metal). All 19 protocol commands (see
-//! `commands.rs` and the TS-side table in `tauriRenderCoreHost.ts`) are wired
+//! `RenderHost` paints natively (Metal). All 18 render-core protocol commands
+//! plus the `set_canvas_rect` layer-geometry extra (see `commands.rs` and the
+//! TS-side table in `tauriRenderCoreHost.ts`) are wired
 //! into the invoke handler, so the web app selects the `render-core-native`
 //! backend and streams deltas/chrome/viewport here; the Metal layer paints the
 //! scene behind the transparent canvas hole.
