@@ -26,6 +26,7 @@ pub const KIND_SECTION: u8 = 8;
 pub const KIND_IMAGE: u8 = 9;
 pub const KIND_TEXT: u8 = 10;
 pub const KIND_INSTANCE: u8 = 11;
+pub const KIND_GROUP: u8 = 12;
 
 pub const PAINT_SOLID: u8 = 1;
 pub const PAINT_LINEAR: u8 = 2;

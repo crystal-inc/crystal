@@ -1267,7 +1267,8 @@ function coreBlendMode(kind: number, blendMode: BlendMode): number {
   // new container type added there must be added here too, or its "normal"
   // blend would flatten its children into an isolated group instead of
   // pass-through.
-  const isContainerKind = kind === KINDS_V2.frame || kind === KINDS_V2.section;
+  const isContainerKind =
+    kind === KINDS_V2.frame || kind === KINDS_V2.section || kind === KINDS_V2.group;
   if (isContainerKind && blendMode === 'normal') return BLEND_MODES['pass-through'];
   return BLEND_MODES[blendMode];
 }

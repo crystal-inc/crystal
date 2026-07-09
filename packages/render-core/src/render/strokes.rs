@@ -308,8 +308,10 @@ pub(crate) fn silhouette_is_closed(shape: &Shape) -> bool {
         | Kind::Instance
         | Kind::Ellipse
         // Text (phase 5) has no own strokes on the wire; closed is the harmless
-        // default for the exhaustiveness arm.
-        | Kind::Text => true,
+        // default for the exhaustiveness arm. Group (body-less pass-through)
+        // also carries no strokes — same harmless default.
+        | Kind::Text
+        | Kind::Group => true,
         Kind::Line | Kind::Arrow => false,
         Kind::Path => shape
             .path

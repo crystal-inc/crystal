@@ -63,6 +63,7 @@ pub(super) fn bump_paint_kind(kind: &Kind) {
             Kind::Image => &mut p.image,
             Kind::Instance => &mut p.instance,
             Kind::Text => &mut p.text,
+            Kind::Group => &mut p.group,
         };
         *c = c.saturating_add(1);
     });

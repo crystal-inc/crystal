@@ -60,6 +60,21 @@ use crate::tiles::grid::TILE_SIZE;
         }
     }
 
+    /// A body-less group container — no fills/strokes/clip on the wire; its
+    /// children paint THROUGH it (container is structure-driven, not per-kind).
+    fn group(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32) -> Shape {
+        Shape {
+            id,
+            parent,
+            kind: Kind::Group,
+            x,
+            y,
+            w,
+            h,
+            ..Shape::default()
+        }
+    }
+
     /// An unregistered image node (no `ImageProvider` entry → the opaque gray
     /// placeholder, `#E8E8E8`) — no fills/strokes, so this exercises the
     /// image-specific drawable path in `effective_drawables`, not the
@@ -388,6 +403,24 @@ use crate::tiles::grid::TILE_SIZE;
         assert_eq!(read_px(&mut surface, 130, 130), [255, 0, 0, 255]);
         // The raw local position must be empty (the pre-fix behavior painted here).
         assert_eq!(read_px(&mut surface, 30, 30), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn group_is_body_less_and_its_children_paint_through() {
+        // A group at (100,100) 200×200 has NO body (no fills/strokes/clip); its
+        // child rect at LOCAL (10,10) 50×50 → painted at WORLD (110,110)-(160,160).
+        // Mirrors `nested_child_paints_at_accumulated_world_position` but with a
+        // group parent — the container is structure-driven, so the child paints
+        // through exactly as under a fill-less frame.
+        let mut pool = ShapesPool::new();
+        pool.upsert(group(1, 0, 100.0, 100.0, 200.0, 200.0));
+        pool.upsert(rect(2, 1, 10.0, 10.0, 50.0, 50.0, 0xFF0000FF));
+
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        // Child paints at accumulated world position.
+        assert_eq!(read_px(&mut surface, 130, 130), [255, 0, 0, 255]);
+        // The group's OWN box (outside the child) is empty — it paints no body.
+        assert_eq!(read_px(&mut surface, 250, 250), [0, 0, 0, 0]);
     }
 
     #[test]
