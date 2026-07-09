@@ -13,6 +13,7 @@ import {
 } from '@/features/editor/core/constants/elementSections';
 import { getMultiSelectionSections } from '@/features/editor/core/utils/getMultiSelectionSections';
 import { hasComponent } from '@repo/engine/nodes';
+import { resolvePaintTargetIds } from '@repo/engine/scene';
 import { Properties } from '@/features/editor/ui/properties';
 import {
   NodeNameInput,
@@ -111,6 +112,15 @@ function SelectionInspector() {
 
   const has = (type: SectionType) => sectionTypes.includes(type);
 
+  // A box-less container (group) is transparent for paint: a Fill / Stroke edit
+  // against a selected group targets its paintable children, not the group
+  // itself. Every OTHER section (transform, appearance, effects, cornerRadius)
+  // stays on the raw selection — those ARE real group properties.
+  const paintIds = useMemo(
+    () => (graph ? resolvePaintTargetIds(graph, ids) : ids),
+    [graph, ids],
+  );
+
   // Empty multi-selection (every node missing from the graph) — render nothing.
   if (ids.length >= 2 && sectionTypes.length === 0) return null;
 
@@ -123,8 +133,8 @@ function SelectionInspector() {
       {has('constraints') && <ConstraintsSection ids={ids} />}
       {has('layoutGrid') && <LayoutGridSection ids={ids} />}
       {singleNode && <LayoutChildInputs ids={ids} />}
-      {has('fill') && <FillInputs ids={ids} />}
-      {has('stroke') && <StrokeInputs ids={ids} />}
+      {has('fill') && <FillInputs ids={paintIds} />}
+      {has('stroke') && <StrokeInputs ids={paintIds} />}
       {has('cornerRadius') && <CornerRadiusInputs ids={ids} />}
       {has('text') && <TextInputs ids={ids} />}
       {has('effects') && <EffectsInputs ids={ids} />}
