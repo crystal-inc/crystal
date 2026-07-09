@@ -154,6 +154,23 @@ describe('writeResolvedValue', () => {
 
       expect(graph.getNode(id)?.components.strokes?.strokes[0]?.opacity).toBe(0.7);
     });
+
+    it('self-heals: writes stroke width onto an UNSTAMPED stroke, adopting the target key', () => {
+      // A fresh stroke has no referenceId; the panel addresses it with a
+      // fabricated key. Without the self-heal the lookup misses and the write
+      // is dropped (the reported "typed width reverts to 1" bug).
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph, {
+        strokes: [{ paint: { type: 'solid', color: BLACK }, width: 1, opacity: 1, position: 'center', visible: true }],
+      });
+
+      writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 'fabricated', field: 'width' }, dim(8));
+
+      const stroke = graph.getNode(id)?.components.strokes?.strokes[0];
+      expect(stroke?.width).toBe(8);
+      // The item adopted the target key so subsequent lookups stay stable.
+      expect(stroke?.referenceId).toBe('fabricated');
+    });
   });
 
   describe('effect', () => {

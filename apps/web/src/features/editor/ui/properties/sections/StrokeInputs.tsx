@@ -161,6 +161,7 @@ function StrokeRow({
           nodeId={nodeId}
           target={widthTarget}
           label={<StrokeWidthIcon />}
+          ariaLabel="Stroke width"
           value={stroke.width}
           onChange={onWidthChange}
           min={0}
