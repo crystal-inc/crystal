@@ -1,6 +1,6 @@
 /**
  * The structural mirror of `@repo/workspace`'s `WorkspaceEvents` that the SDK's
- * runtime consumes — NEUTRAL by construction, so `@uplug/sdk` never imports
+ * runtime consumes — NEUTRAL by construction, so `@glaze/universal-plugin` never imports
  * `@repo/workspace` (same rule the read model in `ir/read.ts` and the glaze
  * backend surface follow).
  *

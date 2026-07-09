@@ -1,5 +1,5 @@
 /**
- * `createUiHost` — the apps/web implementation of the neutral `@uplug/sdk`
+ * `createUiHost` — the apps/web implementation of the neutral `@glaze/universal-plugin`
  * `PluginUI` contract (R4). It is the `ui` capability injected into the R3
  * `SessionBackend`: R3 currently seats a never-silent `Unimplemented` stub there
  * (`unimplementedRuntimePorts('glaze').ui` in `pluginBackend.ts`); R4c swaps that
@@ -16,7 +16,7 @@
  * verbatim in both directions and never inspects or rewraps it.
  */
 
-import type { PluginUI, PluginUIShowOptions } from '@uplug/sdk/session';
+import type { PluginUI, PluginUIShowOptions } from '@glaze/universal-plugin/session';
 import type { PluginBridge } from './bridge';
 import { usePluginHostStore } from './pluginHostStore';
 

@@ -10,7 +10,7 @@ import { createFakeGlaze } from '../../../backends/glaze/_fakeGlaze';
 import { createFakeFigma } from '../../../backends/figma/_fakeFigma';
 
 /**
- * The composition proof for `@uplug/sdk`: ONE Penpot-style plugin, written once
+ * The composition proof for `@glaze/universal-plugin`: ONE Penpot-style plugin, written once
  * against the `penpot.*` API, runs UNCHANGED on the figma, glaze, AND penpot
  * backends. The forward-path headline — "a penpot plugin → everywhere".
  *

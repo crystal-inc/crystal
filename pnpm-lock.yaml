@@ -328,6 +328,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@glaze/universal-plugin':
+        specifier: workspace:*
+        version: link:../../sdk/universal-plugin
       '@orpc/client':
         specifier: catalog:orpc
         version: 1.14.4(@opentelemetry/api@1.9.1)
@@ -373,9 +376,6 @@ importers:
       '@tanstack/react-query-devtools':
         specifier: catalog:react-19
         version: 5.100.14(@tanstack/react-query@5.100.14(react@19.2.4))(react@19.2.4)
-      '@uplug/sdk':
-        specifier: workspace:*
-        version: link:../../sdk/uplug
       axios:
         specifier: 'catalog:'
         version: 1.16.1
@@ -986,7 +986,7 @@ importers:
         specifier: catalog:testing
         version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(happy-dom@20.9.0)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)(tsx@4.22.3)
 
-  sdk/uplug:
+  sdk/universal-plugin:
     dependencies:
       ts-morph:
         specifier: ^24.0.0

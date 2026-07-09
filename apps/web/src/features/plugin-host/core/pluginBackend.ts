@@ -8,13 +8,13 @@ import type {
   InsertCollectionItemInput,
   SetInstancePropertyInput,
 } from '@repo/workspace/operations';
-import { nodeId, type NodeId, type NodeKind, type NodeSnapshot, type Operation } from '@uplug/sdk';
+import { nodeId, type NodeId, type NodeKind, type NodeSnapshot, type Operation } from '@glaze/universal-plugin';
 import {
   createGlazeBackend,
   type GlazeSurface,
   type GlazeRichNode,
   type GlazeCornerRadius,
-} from '@uplug/sdk/glaze';
+} from '@glaze/universal-plugin/glaze';
 import {
   unimplementedRuntimePorts,
   createNotify,
@@ -23,7 +23,7 @@ import {
   createClientStorage,
   createFonts,
   type SessionBackend,
-} from '@uplug/sdk/session';
+} from '@glaze/universal-plugin/session';
 import { getPluginBridge } from './bridge';
 import { createUiHost } from './uiHost';
 import { createNotifyPort } from './ports/notifyPort';
@@ -35,7 +35,7 @@ import { createFontsPort } from './ports/fontsPort';
 /**
  * The apps/web host binding for the plugin runtime (R3): a `SessionBackend` built
  * from a `WorkspaceSurface`. This is the ONE place `@repo/workspace` types
- * legitimately meet the neutral `@uplug/sdk` — every other layer stays neutral.
+ * legitimately meet the neutral `@glaze/universal-plugin` — every other layer stays neutral.
  *
  * The op-flush is NOT hand-written: the SDK's glaze adapter already interprets the
  * neutral `Operation` stream (`create` / `set-*` / `remove`) into
